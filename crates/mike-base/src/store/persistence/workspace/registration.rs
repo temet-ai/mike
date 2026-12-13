@@ -17,12 +17,12 @@ async fn upsert_registration_row(
     input: &RegisterWorkspaceSession<'_>,
     registered_via_str: &str,
     lease_expires_at: DateTime<Utc>,
-) -> Result<(), PersistError> {
+) -> Result<(i64, RegisteredVia), PersistError> {
     let boot_id = input
         .pid
         .and_then(|_| crate::workspace::boot_id::CURRENT_BOOT_ID.clone());
 
-    sqlx::query!(
+    let row = sqlx::query!(
         "INSERT INTO workspace.session_registrations
                      (session_id, project_id, cwd, worktree, registered_via,
                       registered_at, lease_expires_at, released_at, pid, boot_id, reaped_at)
@@ -43,7 +43,8 @@ async fn upsert_registration_row(
                          -- non-reapable again.
                          pid              = COALESCE(excluded.pid, workspace.session_registrations.pid),
                          boot_id          = COALESCE(excluded.boot_id, workspace.session_registrations.boot_id),
-                         reaped_at        = NULL",
+                         reaped_at        = NULL
+                  RETURNING project_id, registered_via",
         session_id,
         project_id,
         input.cwd,
@@ -53,9 +54,13 @@ async fn upsert_registration_row(
         input.pid,
         boot_id,
     )
-    .execute(&mut **tx)
+    .fetch_one(&mut **tx)
     .await?;
-    Ok(())
+    let via = row
+        .registered_via
+        .parse()
+        .map_err(|()| PersistError::InvalidRegisteredVia(row.registered_via))?;
+    Ok((row.project_id, via))
 }
 
 #[derive(Debug, Clone, Default, serde::Deserialize)]
@@ -204,7 +209,7 @@ impl PersistHandle {
         let place_by = Some(input.cwd)
             .filter(|cwd| !cwd.trim().is_empty())
             .or(input.project_path.filter(|path| !path.trim().is_empty()));
-        let sighting = self
+        let mut sighting = self
             .sighting(input.session_uuid, SightedVia::Registration(registered_via))?
             .with_cwd(place_by);
 
@@ -244,14 +249,12 @@ impl PersistHandle {
             }
 
             let lease_expires_at = Utc::now() + chrono::Duration::minutes(HEARTBEAT_LEASE_MINUTES);
-            let registered_via_str = registered_via.as_db_str();
-
-            upsert_registration_row(
+            let (project_id, owner) = upsert_registration_row(
                 &mut tx,
                 session_id,
                 project_id,
                 &input,
-                registered_via_str,
+                registered_via.as_db_str(),
                 lease_expires_at,
             )
             .await?;
@@ -275,6 +278,9 @@ impl PersistHandle {
             }
 
             tx.commit().await?;
+            if owner != registered_via {
+                sighting.cwd = None;
+            }
             if identity_written {
                 self.session_goals_changed(input.session_uuid);
             }
@@ -285,20 +291,11 @@ impl PersistHandle {
                     &sighting,
                     RegistrationRow {
                         flow_admission,
-                        registered_via: registered_via_str,
+                        registered_via: owner.as_db_str(),
                         lease_expires_at,
                     },
                 )
                 .await?;
-            if registered.project_path.is_some() {
-                self.session_place_map().set_place(
-                    input.session_uuid.to_string(),
-                    crate::store::persistence::session_tree::RequestPlace {
-                        project_id: registered.project_id,
-                        location_uuid: registered.location_uuid,
-                    },
-                );
-            }
             self.registrations_changed(Some(input.session_uuid));
             Ok(registered)
         })

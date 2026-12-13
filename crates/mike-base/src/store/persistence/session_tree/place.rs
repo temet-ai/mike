@@ -1,8 +1,9 @@
 use serde::Serialize;
 use uuid::Uuid;
 
-use super::admit::{Admission, Sighting};
+use super::admit::{Admission, SightedVia, Sighting};
 use crate::store::persistence::{PersistError, PersistHandle};
+use crate::workspace::RegisteredVia;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct RequestPlace {
@@ -111,7 +112,18 @@ pub async fn place_admitted(
     if !admission.needs_placement() {
         return admission;
     }
-    if let Err(error) = persist.place_session(sighting.session_uuid, cwd).await {
+    let placed = match sighting.via {
+        SightedVia::Registration(RegisteredVia::Passive) => {
+            persist
+                .place_passive_session(sighting.session_uuid, cwd)
+                .await
+        }
+        _ => persist.place_session(sighting.session_uuid, cwd).await,
+    };
+    if let Err(error) = placed {
+        persist
+            .session_place_map()
+            .forget(&sighting.session_uuid.to_string());
         tracing::warn!(
             session_id = %sighting.session_uuid,
             cwd,
@@ -120,31 +132,21 @@ pub async fn place_admitted(
         );
         return admission;
     }
-    reread_place(persist, admission).await
+    reread_place(persist, sighting.session_uuid, admission).await
 }
 
-async fn reread_place(persist: &PersistHandle, admission: Admission) -> Admission {
-    match persist
-        .session_place(SessionRef::Id(admission.session_id))
-        .await
-    {
-        Ok(Some(place)) => Admission {
-            session_id: admission.session_id,
-            project_id: place.project_id,
-            machine_uuid: place.machine_uuid,
-            location_uuid: place.location_uuid,
-            root_path: place.root_path,
-            resolution: place.resolution,
-            created: admission.created,
-        },
-        Ok(None) => admission,
+async fn reread_place(persist: &PersistHandle, session: Uuid, admission: Admission) -> Admission {
+    match super::admit::read_admission(persist, session, admission.created).await {
+        Ok(Some(placed)) => return placed,
+        Ok(None) => {}
         Err(error) => {
             tracing::warn!(
                 session_id = admission.session_id,
                 %error,
                 "the placed session's place could not be read"
             );
-            admission
         }
     }
+    persist.session_place_map().forget(&session.to_string());
+    admission
 }

@@ -101,17 +101,17 @@ async fn lesson_project(
     body: &LessonCreate,
 ) -> Result<i64, Response> {
     use crate::store::persistence::project_state::Selection;
-    let session = body
-        .session_id
-        .as_deref()
-        .and_then(|session| state.session_places.get(session));
     match handle
         .select_project_id(&body.project_path, handle.host_machine())
         .await
     {
         Ok(project_id) => Ok(project_id),
         Err(Selection::Unknown { near }) => {
-            session.ok_or_else(|| crate::web_base::selection_response(Selection::Unknown { near }))
+            let project = match body.session_id.as_deref() {
+                Some(id) => crate::extract::signals::session_project(state, id).await,
+                None => None,
+            };
+            project.ok_or_else(|| crate::web_base::selection_response(Selection::Unknown { near }))
         }
         Err(selection) => Err(crate::web_base::selection_response(selection)),
     }

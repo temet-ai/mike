@@ -15,22 +15,12 @@ use super::guards::{self, ComposeAndGuardArgs, ComposeAndGuardOutcome};
 use super::mutation_stages::{self, MutationOutcome, MutationStageParams};
 use super::{AcceptedRequest, PipelineOutcome, PipelineResult};
 
-pub async fn run_request_pipeline(
+async fn shape_request(
     state: &AppState,
-    accepted: AcceptedRequest,
-) -> Result<PipelineOutcome, ProxyError> {
-    let AcceptedRequest {
-        parts,
-        body_bytes,
-        signals,
-        session_toggles,
-        stored_body,
-    } = accepted;
-
-    let json_body: Option<Value> = serde_json::from_slice(&body_bytes).ok();
-
-    let request_id = RequestId::next();
-
+    accepted: &AcceptedRequest,
+    request_id: RequestId,
+) -> MutationOutcome {
+    let signals = &accepted.signals;
     emit_header_capture_shed_if_needed(
         state,
         request_id,
@@ -38,8 +28,26 @@ pub async fn run_request_pipeline(
         signals.dropped_header_count,
         signals.dropped_header_bytes,
     );
+    let started = std::time::Instant::now();
+    let outcome = mutation_stages::run_mutation_stages(MutationStageParams {
+        state,
+        body_bytes: &accepted.body_bytes,
+        session_toggles: &accepted.session_toggles,
+        signals,
+        request_id,
+    })
+    .await;
+    metrics::histogram!("mike_request_shaping_seconds").record(started.elapsed().as_secs_f64());
+    outcome
+}
 
+pub async fn run_request_pipeline(
+    state: &AppState,
+    accepted: AcceptedRequest,
+) -> Result<PipelineOutcome, ProxyError> {
+    let request_id = RequestId::next();
     let MutationOutcome {
+        place,
         post_filter_body,
         filter_applied,
         firing_rule_ids,
@@ -48,15 +56,18 @@ pub async fn run_request_pipeline(
         mut manifest,
         injected_reminders,
         held,
-    } = mutation_stages::run_mutation_stages(MutationStageParams {
-        state,
-        body_bytes: &body_bytes,
-        session_toggles: &session_toggles,
-        signals: &signals,
-        request_id,
-    })
-    .await;
+    } = shape_request(state, &accepted, request_id).await;
+    let AcceptedRequest {
+        parts,
+        body_bytes,
+        mut signals,
+        session_toggles,
+        stored_body,
+    } = accepted;
 
+    let json_body: Option<Value> = serde_json::from_slice(&body_bytes).ok();
+
+    signals.place = place;
     let is_count_tokens_probe = parts.uri.path().ends_with("/count_tokens");
     let compose_result = match guards::compose_and_guard(ComposeAndGuardArgs {
         state,

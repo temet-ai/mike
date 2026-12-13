@@ -23,6 +23,17 @@ impl Fixture {
         let db = acquire_ephemeral_db()
             .await?
             .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
+        Self::from_db(db).await
+    }
+
+    pub(crate) async fn shared() -> anyhow::Result<Self> {
+        let factory = crate::store::persistence::test_support::TestDb::bootstrap()
+            .await?
+            .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
+        Self::from_db(factory.acquire().await?).await
+    }
+
+    async fn from_db(db: TestDbHandle) -> anyhow::Result<Self> {
         let handle = db.persist().await?;
         let sentinel = handle.sentinel_project_id().await?;
         let machine = Uuid::new_v4();

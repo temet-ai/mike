@@ -55,6 +55,16 @@ pub(crate) async fn run_filter(
     cfg: &FilterConfig,
     turn_origin: TurnOrigin,
 ) -> FilterRun {
+    run_for_project(state, session, cfg, turn_origin, None).await
+}
+
+pub(crate) async fn run_for_project(
+    state: &AppState,
+    session: &str,
+    cfg: &FilterConfig,
+    turn_origin: TurnOrigin,
+    project_id: Option<i64>,
+) -> FilterRun {
     let toggles = state.resolve_session_toggles(session);
     let lessons = LessonSnapshot::default();
     let ctx = StageContext {
@@ -64,7 +74,7 @@ pub(crate) async fn run_filter(
         lesson_snapshot: &lessons,
         session_id: session,
         cwd: "",
-        project_id: None,
+        project_id,
         turn_origin: &turn_origin,
         request_id: RequestId::next(),
         is_tool_loop: false,

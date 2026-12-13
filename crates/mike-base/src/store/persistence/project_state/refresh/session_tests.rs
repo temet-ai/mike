@@ -30,7 +30,7 @@ async fn durable_generation_repairs_a_missed_session_notification() -> anyhow::R
     let before = fx.project("refresh-before").await?;
     let after = fx.project("refresh-after").await?;
     let session = fx
-        .session_on(None, None, Some((before, None, "operator")))
+        .session_on(Some(fx.machine), None, Some((before, None, "operator")))
         .await?;
     let map = SessionPlaceMap::default();
     let mut progress = Progress::new(SESSION_PROJECTS);
@@ -56,7 +56,7 @@ async fn failed_generation_read_keeps_the_snapshot_until_recovery() -> anyhow::R
     let before = fx.project("failure-before").await?;
     let after = fx.project("failure-after").await?;
     let session = fx
-        .session_on(None, None, Some((before, None, "operator")))
+        .session_on(Some(fx.machine), None, Some((before, None, "operator")))
         .await?;
     let map = SessionPlaceMap::default();
     let mut progress = Progress::new(SESSION_PROJECTS);
@@ -106,14 +106,16 @@ async fn deleted_session_is_removed_by_its_pending_scope() -> anyhow::Result<()>
     let fx = Fixture::new().await?;
     let project = fx.project("refresh-deleted").await?;
     let session = fx
-        .session_on(None, None, Some((project, None, "operator")))
+        .session_on(Some(fx.machine), None, Some((project, None, "git")))
         .await?;
     let map = SessionPlaceMap::default();
     load_session_projects(&fx.handle, &map).await?;
+    let before = read_generation(&fx.handle, SESSION_PROJECTS).await?;
     sqlx::query("DELETE FROM sessions.sessions WHERE session_uuid = $1")
         .bind(session)
         .execute(fx.handle.pool())
         .await?;
+    assert!(read_generation(&fx.handle, SESSION_PROJECTS).await? > before);
     let drained = Drained {
         sessions: vec![session.to_string()],
         everything: false,

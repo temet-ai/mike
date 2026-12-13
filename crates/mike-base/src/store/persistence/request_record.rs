@@ -128,6 +128,7 @@ impl PersistHandle {
         let sighting = self
             .sighting_of(&req.session_id, SightedVia::Snapshot)?
             .with_message_count(Some(req.message_count as i32));
+        let ticket = self.admission_ticket(sighting.session_uuid);
         let session_epoch = self.session_epoch();
         let mut tx = self.pool.begin().await?;
         let admission = resolve_capture_session_and_project(&mut tx, req, sighting).await?;
@@ -180,7 +181,7 @@ impl PersistHandle {
         .await?;
         tx.commit().await?;
         self.remember_committed_session(session_epoch, &req.session_id, planned.session_db_id);
-        self.publish_admitted_place(&req.session_id, &admission);
+        self.publish_admitted_place(&req.session_id, ticket, &admission);
         self.roll_session_summary_forward(
             planned.session_db_id,
             req,

@@ -160,6 +160,7 @@ impl PersistHandle {
                 repoint_project_copies(&mut tx, session.id, state.id).await?;
             }
             tx.commit().await?;
+            self.refresh_committed_place(session_uuid).await;
             Ok(SessionProjectAssignment {
                 project_id: state.id,
                 project_uuid: state.project_uuid,

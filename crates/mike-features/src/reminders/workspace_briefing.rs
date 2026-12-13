@@ -134,6 +134,14 @@ pub async fn render_workspace_briefing(
     else {
         return Err(WorkspaceBriefingOutcome::RegistrationFailed);
     };
+    if registered.project_path.is_some()
+        && state.session_places.place(session_id).is_none_or(|place| {
+            place.project_id != registered.project_id
+                || place.location_uuid != registered.location_uuid
+        })
+    {
+        return Err(WorkspaceBriefingOutcome::NoProject);
+    }
     let Ok(self_session_uuid) = session_id.parse::<uuid::Uuid>() else {
         return Err(WorkspaceBriefingOutcome::RegistrationFailed);
     };

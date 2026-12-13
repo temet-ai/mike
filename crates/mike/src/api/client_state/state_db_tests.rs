@@ -41,8 +41,8 @@ async fn placed_session(pool: &PgPool, machine: Uuid) -> anyhow::Result<Placed> 
     let session = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO sessions.sessions
-             (session_uuid, project_id, machine_uuid, location_uuid, first_seen, last_seen)
-         VALUES ($1, $2, $3, $4, now(), now())",
+             (session_uuid, project_id, machine_uuid, location_uuid, first_seen, last_seen, project_resolution)
+         VALUES ($1, $2, $3, $4, now(), now(), 'git')",
     )
     .bind(session)
     .bind(project_id)
@@ -142,16 +142,11 @@ async fn context_container_folder_body_uses_the_session_root() -> anyhow::Result
     let placed = placed_session(persist.pool(), machine).await?;
     let mut state = AppState::new(ProxyConfig::for_tests_in_memory()).await?;
     state.persist = Some(persist.clone());
-    let root = crate::api::session_context::session_root_within(
-        &state,
-        placed.session,
-        CONTAINER,
-        std::time::Duration::from_secs(30),
-    )
-    .await;
+    persist.reload_location_index().await?;
+    let place = crate::extract::signals::session_place(&state, &placed.session.to_string()).await;
+    let root = crate::api::session_context::session_root(&state, place);
     assert_eq!(root, placed.root);
-    let unplaced =
-        crate::api::session_context::session_root(&state, Uuid::new_v4(), CONTAINER).await;
-    assert_eq!(unplaced, CONTAINER);
+    assert_ne!(root, CONTAINER);
+    assert!(crate::api::session_context::session_root(&state, None).is_empty());
     db.cleanup().await
 }

@@ -39,24 +39,40 @@ impl RequestSignals {
     }
 }
 
-pub fn session_place(state: &AppState, session_id: &str, cwd: &str) -> Option<RequestPlace> {
-    if let Some(place) = state.session_places.place(session_id) {
-        return Some(place);
-    }
-    if cwd.is_empty() {
-        return None;
-    }
-    let found = state.persist()?.location_index().locate(cwd, None)?;
-    let place = RequestPlace {
-        project_id: found.project_id,
-        location_uuid: Some(found.location_uuid),
-    };
-    state.session_places.set_place(session_id.to_owned(), place);
-    Some(place)
+pub async fn session_place(state: &AppState, session: &str) -> Option<RequestPlace> {
+    let deadline = tokio::time::Instant::now() + crate::state_store::REQUEST_PRIME_BUDGET;
+    state
+        .session_places
+        .resolve(state.persist(), session, deadline)
+        .await
+        .place()
 }
 
-pub fn session_project(state: &AppState, session_id: &str, cwd: &str) -> Option<i64> {
-    session_place(state, session_id, cwd).map(|place| place.project_id)
+pub async fn session_project(state: &AppState, session: &str) -> Option<i64> {
+    session_place(state, session)
+        .await
+        .map(|place| place.project_id)
+}
+
+pub async fn prime_request(
+    state: &AppState,
+    session: &str,
+) -> (crate::state_store::Primed, Option<RequestPlace>) {
+    use tokio::time::Instant;
+    let deadline = Instant::now() + crate::state_store::REQUEST_PRIME_BUDGET;
+    let (primed, placement) = tokio::join!(
+        crate::state_store::prime_session(
+            session,
+            deadline.saturating_duration_since(Instant::now())
+        ),
+        state
+            .session_places
+            .resolve(state.persist(), session, deadline),
+    );
+    let place = placement
+        .place()
+        .filter(|place| state.session_places.place(session) == Some(*place));
+    (primed, place)
 }
 
 struct BasicFields {
@@ -158,7 +174,6 @@ impl RequestSignals {
         let cwd = derive_project_signals(json_body.as_ref(), basic.system_prompt.as_deref());
         let working_directory =
             derive_working_directory(json_body.as_ref(), basic.system_prompt.as_deref());
-        let place = session_place(state, &session_id, &cwd);
         let mutation_exempt = crate::extract::headers::is_mutation_exempt_client(&parts.headers);
 
         Ok(Self {
@@ -180,7 +195,7 @@ impl RequestSignals {
             claude_code_agent_id,
             cwd,
             working_directory,
-            place,
+            place: None,
             mutation_exempt,
         })
     }

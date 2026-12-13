@@ -33,7 +33,7 @@ mod held_context_db_tests;
 #[cfg(test)]
 mod state_memos;
 #[cfg(test)]
-mod state_prime;
+pub(crate) mod state_prime;
 
 pub use finalize::finalize_and_respond;
 pub use request_pipeline::run_request_pipeline;

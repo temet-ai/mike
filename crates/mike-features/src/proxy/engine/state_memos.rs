@@ -172,3 +172,44 @@ async fn filter_replay_unknown_recover_sends_the_first_bytes() -> anyhow::Result
     assert_eq!(later.bytes, first.bytes);
     Ok(())
 }
+
+#[tokio::test]
+async fn legacy_replay_after_reopen_rejects_reassigned_and_global_rules() -> anyhow::Result<()> {
+    use super::state_prime::filter_replay::{claude_code_body, run_for_project};
+    let (persist, db) = connect().await?;
+    let state = AppState::new(ProxyConfig::for_tests_in_memory()).await?;
+    let session = Uuid::new_v4().to_string();
+    let mut rule = append_rule(62);
+    rule.project_id = Some(1);
+    rule.text = Some(" PRIVATE-A".into());
+    let mut cfg = FilterConfig { rules: vec![rule] };
+    let first = run_for_project(&state, &session, &cfg, TurnOrigin::PrimaryFirst, Some(1)).await;
+    assert!(String::from_utf8_lossy(&first.bytes).contains("PRIVATE-A"));
+    let captured = state
+        .system_replay
+        .get(&session)
+        .ok_or_else(|| anyhow::anyhow!("no original replay"))?;
+    let mut legacy = serde_json::to_value(captured.as_ref())?;
+    let scope = legacy.as_object_mut().and_then(|obj| obj.remove("scope"));
+    assert_eq!(scope, Some(serde_json::json!({"Project":1})));
+    session_memos().put(
+        &session,
+        MemoKind::FilterReplay,
+        "",
+        serde_json::json!({"Replay":{"replay":legacy,"written_at":Utc::now()}}),
+        None,
+    );
+    reopen(&persist, &session).await?;
+    assert!(state.system_replay.has(&session));
+    for (scope, project) in [(Some(2), Some(2)), (None, Some(2)), (None, None)] {
+        cfg.rules[0].project_id = scope;
+        cfg.rules[0].text = Some(" DIFFERENT".into());
+        let later = run_for_project(&state, &session, &cfg, TurnOrigin::Primary, project).await;
+        assert_eq!(
+            later.reason.as_deref(),
+            Some("filter_replay_project_unknown")
+        );
+        assert_eq!(later.bytes, claude_code_body());
+    }
+    db.cleanup().await
+}

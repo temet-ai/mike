@@ -60,6 +60,8 @@ impl Sighting {
 #[must_use]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Admission {
+    pub(crate) placement_revision: i64,
+    pub(crate) canonical_project: Option<i64>,
     pub session_id: i64,
     pub project_id: i64,
     pub machine_uuid: Option<Uuid>,
@@ -106,6 +108,8 @@ impl PersistHandle {
 }
 
 struct Existing {
+    placement_revision: i64,
+    canonical_project: Option<i64>,
     id: i64,
     project_id: i64,
     machine_uuid: Option<Uuid>,
@@ -136,6 +140,8 @@ impl Existing {
     fn admission(self, created: bool) -> Admission {
         Admission {
             session_id: self.id,
+            placement_revision: self.placement_revision,
+            canonical_project: self.canonical_project,
             project_id: self.project_id,
             machine_uuid: self.machine_uuid,
             location_uuid: self.location_uuid,
@@ -174,21 +180,35 @@ pub async fn admit(
     complete(conn, raced, sighting).await
 }
 
+pub(super) async fn read_admission(
+    persist: &PersistHandle,
+    session: Uuid,
+    created: bool,
+) -> Result<Option<Admission>, PersistError> {
+    let mut conn = persist.pool().acquire().await?;
+    Ok(existing(&mut conn, session)
+        .await?
+        .map(|row| row.admission(created)))
+}
+
 async fn existing(
     conn: &mut PgConnection,
     session: Uuid,
 ) -> Result<Option<Existing>, PersistError> {
     Ok(sqlx::query_as!(
         Existing,
-        r#"SELECT s.id, s.project_id, s.machine_uuid, s.location_uuid,
+        r#"SELECT s.id, s.project_id, s.machine_uuid, s.location_uuid, s.placement_revision,
+                  CASE WHEN p.project_path <> $2 THEN COALESCE(p.merged_into_id,p.id) END AS canonical_project,
                   l.root_path AS "root_path?", s.project_resolution,
                   s.cwd IS NULL AS "cwd_missing!",
                   s.kind_rule, s.seat_role, s.client, s.client_version, s.permission_mode,
                   s.parent_session_id
              FROM sessions.sessions s
+             JOIN projects.projects p ON p.id = s.project_id
              LEFT JOIN projects.locations l ON l.location_uuid = s.location_uuid
             WHERE s.session_uuid = $1"#,
         session,
+        crate::store::persistence::SENTINEL_PROJECT_PATH,
     )
     .fetch_optional(conn)
     .await?)
@@ -224,12 +244,12 @@ async fn insert(conn: &mut PgConnection, sighting: &Sighting) -> Result<bool, Pe
 
 async fn complete(
     conn: &mut PgConnection,
-    mut existing: Existing,
+    mut row: Existing,
     sighting: &Sighting,
 ) -> Result<Admission, PersistError> {
-    let fills_cwd = existing.cwd_missing && sighting.cwd.is_some();
-    if existing.machine_uuid.is_none() || fills_cwd {
-        let machine = sqlx::query_scalar!(
+    let fills_cwd = row.cwd_missing && sighting.cwd.is_some();
+    if row.machine_uuid.is_none() || fills_cwd {
+        sqlx::query_scalar!(
             "UPDATE sessions.sessions s
                 SET machine_uuid = COALESCE(s.machine_uuid,
                                             (SELECT l.machine_uuid FROM projects.locations l
@@ -239,16 +259,22 @@ async fn complete(
               WHERE s.id = $1
                 AND (s.machine_uuid IS NULL OR (s.cwd IS NULL AND $3::text IS NOT NULL))
           RETURNING s.machine_uuid",
-            existing.id,
+            row.id,
             sighting.machine_uuid,
             sighting.cwd.as_deref(),
         )
         .fetch_optional(&mut *conn)
         .await?;
-        existing.machine_uuid = machine.flatten().or(existing.machine_uuid);
+        row = existing(conn, sighting.session_uuid)
+            .await?
+            .ok_or_else(|| {
+                PersistError::DataInvariant(
+                    "session disappeared during placement completion".into(),
+                )
+            })?;
     }
-    let facts = existing.facts();
-    let admission = existing.admission(false);
+    let facts = row.facts();
+    let admission = row.admission(false);
     first_sight::apply(conn, &admission, &facts, sighting).await?;
     Ok(admission)
 }

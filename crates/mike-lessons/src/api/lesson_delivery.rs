@@ -69,13 +69,13 @@ pub async fn post_for_prompt(
         return Err(StatusCode::BAD_REQUEST);
     };
     let cwd = request.cwd.as_deref().unwrap_or(&request.project);
-    request.project_id = crate::extract::signals::session_project(&state, &request.session, cwd);
-    let (context, primed, (), audience) = tokio::join!(
+    let (context, (primed, place), (), audience) = tokio::join!(
         PromptContext::load(state.persist(), session),
-        state_store::prime_session(&request.session, state_store::REQUEST_PRIME_BUDGET),
+        crate::extract::signals::prime_request(&state, &request.session),
         refresh_current_context(&state, session),
         audience::of_session(state.persist(), &request.session, Some(cwd)),
     );
+    request.project_id = place.map(|place| place.project_id);
     let lessons = if primed.known() {
         chosen(&state, &request, context, audience).await
     } else {

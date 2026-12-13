@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+migrations="$root/crates/mike-base/src/store/persistence/migrations"
+build="$migrations/20261231210300_session_local_seed.sql"
+verify="$migrations/20261231210303_verify_session_local_seed.sql"
+db="claude_proxy_test_placement_index_${RANDOM}_$$"
+docker exec mike-test-pg createdb -U postgres "$db"
+trap 'docker exec mike-test-pg dropdb -U postgres --force "$db"' EXIT
+
+scratch_sql() {
+    docker exec -i -e PGOPTIONS='-c statement_timeout=10s' mike-test-pg \
+        psql -X -v ON_ERROR_STOP=1 -U postgres -d "$db" "$@"
+}
+
+reject_index() {
+    local failure
+    if failure="$(scratch_sql -1 -f - < "$verify" 2>&1)" || [[ "$failure" != *"$1"* ]]; then
+        echo "Expected $1, got $failure" >&2
+        exit 1
+    fi
+}
+
+scratch_sql <<'SQL'
+CREATE SCHEMA sessions;
+CREATE TABLE sessions.sessions(machine_uuid uuid, last_seen timestamptz, id bigint);
+SQL
+reject_index 'Unexpected or missing'
+scratch_sql -c 'CREATE INDEX idx_sessions_machine_recent ON sessions.sessions (machine_uuid, last_seen, id)'
+reject_index 'Unexpected or missing'
+scratch_sql -c 'DROP INDEX sessions.idx_sessions_machine_recent'
+
+# An open writer blocks the first scan after the concurrent build publishes its invalid index.
+statement="$(sed '/^--/d' "$build" | tr '\n' ' ')"
+scratch_sql <<SQL
+BEGIN;
+LOCK TABLE sessions.sessions IN ROW EXCLUSIVE MODE;
+\\! PGOPTIONS='-c lock_timeout=250ms -c statement_timeout=5s' psql -X -U postgres -d "$db" -c "$statement"
+ROLLBACK;
+SQL
+reject_index 'Invalid sessions.idx_sessions_machine_recent'
+scratch_sql < "$build"
+reject_index 'Invalid sessions.idx_sessions_machine_recent'
+scratch_sql -c 'REINDEX INDEX CONCURRENTLY sessions.idx_sessions_machine_recent'
+scratch_sql -1 -f - < "$verify"
+scratch_sql -c "SELECT indisvalid, pg_get_indexdef(indexrelid) FROM pg_index
+    WHERE indexrelid = 'sessions.idx_sessions_machine_recent'::regclass"

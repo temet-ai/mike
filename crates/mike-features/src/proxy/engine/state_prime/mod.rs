@@ -1,5 +1,5 @@
 mod evicted;
-pub(super) mod filter_replay;
+pub(crate) mod filter_replay;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -93,17 +93,25 @@ struct Prepared {
     toggles: Arc<ResolvedToggles>,
 }
 
-async fn prepare(state: &AppState, session: &str) -> anyhow::Result<Prepared> {
-    let body = request_body();
+pub(crate) async fn request_signals(
+    state: &AppState,
+    session: &str,
+    body: &Bytes,
+) -> anyhow::Result<RequestSignals> {
     let (parts, ()) = axum::http::Request::builder()
         .method("POST")
         .uri("https://api.anthropic.com/v1/messages")
         .header("x-claude-code-session-id", session)
         .body(())?
         .into_parts();
-    let signals = RequestSignals::from_parts_and_body(&parts, &body, state)
+    RequestSignals::from_parts_and_body(&parts, body, state)
         .await
-        .map_err(|miss| anyhow::anyhow!("no signals for {session}: {miss:?}"))?;
+        .map_err(|miss| anyhow::anyhow!("no signals for {session}: {miss:?}"))
+}
+
+async fn prepare(state: &AppState, session: &str) -> anyhow::Result<Prepared> {
+    let body = request_body();
+    let signals = request_signals(state, session, &body).await?;
     let toggles = state.resolve_session_toggles(session);
     Ok(Prepared {
         body,

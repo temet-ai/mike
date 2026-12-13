@@ -13,7 +13,7 @@ use super::briefing::{BriefingBuildRequest, build_workspace_briefing, extract_wo
 use super::roster::RosterEntryDto;
 use crate::base_state::BaseState;
 use crate::launch::state::LaunchState;
-use crate::store::persistence::session_tree::{RequestPlace, SessionRef};
+use crate::store::persistence::session_tree::SessionRef;
 use crate::store::persistence::workspace::{
     EndRegistrationOutcome, RegisterWorkspaceSession, RegisteredWorkspaceSession,
 };
@@ -138,14 +138,7 @@ pub async fn register_session(
         Err(e) => return Err(persist_error_response(e)),
     };
 
-    bind_location(
-        &state,
-        handle,
-        &mut registered,
-        body.session_id,
-        location_project,
-    )
-    .await?;
+    bind_location(handle, &mut registered, body.session_id, location_project).await?;
     drop(placing);
 
     let busy_ids = state.in_flight.busy_session_ids();
@@ -226,18 +219,12 @@ async fn refuse_other_projects_location(
 }
 
 async fn bind_location(
-    state: &LaunchState,
     handle: &PersistHandle,
     registered: &mut RegisteredWorkspaceSession,
     session: Uuid,
     location_project: Option<LocationProject>,
 ) -> Result<(), Response> {
     let Some(LocationProject { location, project }) = location_project else {
-        if registered.project_path.is_some() {
-            state
-                .session_places
-                .set_place(session.to_string(), registered_place(registered));
-        }
         return Ok(());
     };
     handle
@@ -254,17 +241,7 @@ async fn bind_location(
             registered.machine_uuid = machine;
         }
     }
-    state
-        .session_places
-        .set_place(session.to_string(), registered_place(registered));
     Ok(())
-}
-
-fn registered_place(registered: &RegisteredWorkspaceSession) -> RequestPlace {
-    RequestPlace {
-        project_id: registered.project_id,
-        location_uuid: registered.location_uuid,
-    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -307,19 +284,14 @@ pub async fn assign_session_project(
         .assign_session_project(session_id, requested_path)
         .await
     {
-        Ok(assignment) => {
-            state
-                .session_places
-                .set(session_id.to_string(), assignment.project_id);
-            Json(AssignSessionProjectResponse {
-                session_id,
-                project_id: assignment.project_id,
-                project_path: assignment.project_path,
-                project_resolution: "operator",
-                cwd: assignment.cwd,
-            })
-            .into_response()
-        }
+        Ok(assignment) => Json(AssignSessionProjectResponse {
+            session_id,
+            project_id: assignment.project_id,
+            project_path: assignment.project_path,
+            project_resolution: "operator",
+            cwd: assignment.cwd,
+        })
+        .into_response(),
         Err(AssignSessionProjectError::UnknownSession) => super::workspace_error(
             StatusCode::NOT_FOUND,
             "unknown_session",

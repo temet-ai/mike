@@ -42,6 +42,7 @@ impl PersistHandle {
             let is_new_session = is_new_session && !self.session_set_up(&req.session_id);
             let prep = RequestEnvelopePrep::compute(req)?;
             let sighting = self.sighting_of(&req.session_id, SightedVia::Capture)?;
+            let ticket = self.admission_ticket(sighting.session_uuid);
             let session_epoch = self.session_epoch();
             let mut tx = self.pool.begin().await?;
 
@@ -95,7 +96,7 @@ impl PersistHandle {
 
             tx.commit().await?;
             self.remember_committed_session(session_epoch, &req.session_id, session_db_id);
-            self.publish_admitted_place(&req.session_id, &admission);
+            self.publish_admitted_place(&req.session_id, ticket, &admission);
             if row_inserted {
                 self.note_capture_write(req.created_at);
             }
