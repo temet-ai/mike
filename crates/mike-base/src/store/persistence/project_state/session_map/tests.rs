@@ -101,7 +101,7 @@ async fn deadline_and_negative_expiry_do_not_grant_a_project() -> anyhow::Result
 
 #[tokio::test]
 async fn admission_and_relocation_win_over_late_publications() -> anyhow::Result<()> {
-    let fx = Fixture::new().await?;
+    let fx = Fixture::shared().await?;
     let first = fx.project("repo").await?;
     let second = fx.project("repo/sub").await?;
     let root = fx.location(first, &fx.root("repo")).await?;
@@ -167,7 +167,7 @@ async fn admission_and_relocation_win_over_late_publications() -> anyhow::Result
 
 #[tokio::test]
 async fn refresh_failure_is_unknown_until_recovery_and_merge() -> anyhow::Result<()> {
-    let fx = Fixture::new().await?;
+    let fx = Fixture::shared().await?;
     let first = fx.project("old").await?;
     let next = fx.project("canonical").await?;
     let id = fx
@@ -210,7 +210,7 @@ async fn admission(fx: &Fixture, id: Uuid) -> anyhow::Result<Admission> {
 
 #[tokio::test]
 async fn committed_revision_wins_either_completion_order_across_eviction() -> anyhow::Result<()> {
-    let fx = Fixture::new().await?;
+    let fx = Fixture::shared().await?;
     let first = fx.project("earlier").await?;
     let second = fx.project("later").await?;
     for read_first in [true, false] {

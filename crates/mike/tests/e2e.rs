@@ -77,6 +77,8 @@ mod in_flight_session_requests;
 mod judge_labeling;
 #[path = "e2e/judge_promotion.rs"]
 mod judge_promotion;
+#[path = "e2e/first_request_placement.rs"]
+mod first_request_placement;
 #[path = "e2e/lesson_injection.rs"]
 mod lesson_injection;
 #[path = "e2e/lesson_relations_api.rs"]

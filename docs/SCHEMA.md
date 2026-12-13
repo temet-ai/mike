@@ -418,6 +418,7 @@ Columns added by the judgement-context migrations (definition as migrated):
 |---|---|
 | `location_uuid` | uuid REFERENCES projects.locations(location_uuid). Since #630 also part of the place keys below: a located session's project and machine are its location's |
 | `cwd` | text. The session's working directory, from its workspace registration |
+| `placement_revision` | bigint, non-null. Existing rows start at zero. New sessions and changes to project, location, resolution or machine draw a revision from `sessions.placement_revision_seq` (`20261231210302`). Admission and cache readers compare revisions for the same session UUID. |
 | `project_resolution` | text NOT NULL DEFAULT `'unresolved'` (`20260722000000_project_identity_from_session_cwd.sql`); CHECK `IN ('unresolved', 'git', 'operator', 'location')` since `20261209110004_sessions_location_resolution.sql`. `location`: placed automatically at `location_uuid` (`project_state::place`). `git`: a scratchpad session that took its parent's project with no location. `operator`: only ever an operator's own assignment, `location_uuid` NULL, never re-placed. `unresolved`: the `(no project)` sentinel. `20261219100006` rewrote every `operator` row that carried a location (an older binary's automatic bind) to `location` |
 | `machine_uuid` | uuid. Machine (`projects.machines`) the session was sighted on: written when the row is created (`session_tree::admit`, the host machine of the mike that admits it) and filled on an older row that has none; backfilled from `location_uuid`'s machine by migrations `20261118020000_session_machine.sql` and `20261212100002_sessions_machine_backfill.sql`, retagged by `merge_machine_identity`. FK `sessions_machine_fkey` since #630 (below). Read by `GET /api/sessions` (`machine` field and filter), `GET /api/sessions/{id}`, the workspace roster and `sessions.session_places`. Unindexed: the filter runs over a table of thousands of rows. |
 
@@ -443,6 +444,29 @@ location's machine (`session_tree::place::take_location_machine`) before it writ
 fill trigger `sessions_fill_machine_from_location` that `…01` added for binaries older than #630 was
 dropped with its function by `20261220100000_drop_sessions_fill_machine_trigger.sql` (#665); a located
 row written with no machine now fails `sessions_located_has_machine`.
+
+**Placement index rollout (#783).** Migration `20261231210300` builds the recent-session index concurrently. Migration `20261231210301` extends the change notifications and `20261231210302` adds revision ordering. Migration `20261231210303` checks the index before the migration run can succeed. For every database in the rollout, run the following read-only check and retain its result alongside the migration ledger.
+
+```sql
+BEGIN READ ONLY;
+SET LOCAL search_path = pg_catalog;
+SET LOCAL statement_timeout = '5s';
+SET LOCAL lock_timeout = '2s';
+SELECT indisvalid, indisready, indislive, pg_get_indexdef(indexrelid) AS definition
+FROM pg_index
+WHERE indexrelid = to_regclass('sessions.idx_sessions_machine_recent')
+  AND indrelid = 'sessions.sessions'::regclass;
+COMMIT;
+```
+
+Expect one row with all three flags true and exactly
+`CREATE INDEX idx_sessions_machine_recent ON sessions.sessions USING btree (machine_uuid, last_seen DESC, id)`.
+A missing row or different definition requires investigation. Leave an unexpected object untouched.
+An interrupted build can leave a matching invalid index that `IF NOT EXISTS` skips.
+After confirming the definition and checking `pg_stat_progress_create_index` for active work on this table,
+the rollout owner can run `REINDEX INDEX CONCURRENTLY sessions.idx_sessions_machine_recent` outside a
+transaction for the matching invalid index. Repeat the check and resume normal migrations. Leave the
+ledger intact. `scripts/test-placement-index` exercises interruption, retry and recovery on `mike-test-pg`.
 
 **Rows are created in one place.** `session_tree::admit::admit` (`store/persistence/session_tree/admit.rs`)
 is the only `INSERT INTO sessions.sessions` (`crates/mike/tests/tree_guard.rs` holds this).

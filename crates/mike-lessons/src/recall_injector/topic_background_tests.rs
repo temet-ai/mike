@@ -28,8 +28,8 @@ impl Fixture {
         let session = Uuid::new_v4();
         let project = seed_project(persist.pool(), &format!("/test/topic/{session}")).await?;
         let session_id = sqlx::query_scalar(
-            "INSERT INTO sessions.sessions(session_uuid, project_id, kind, first_seen, last_seen)
-             VALUES ($1, $2, 'interactive', now(), now()) RETURNING id",
+            "INSERT INTO sessions.sessions(session_uuid, project_id, project_resolution, kind, first_seen, last_seen)
+             VALUES ($1, $2, 'operator', 'interactive', now(), now()) RETURNING id",
         )
         .bind(session)
         .bind(project)

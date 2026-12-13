@@ -147,10 +147,13 @@ fn install_project_rules(state: &AppState, a: i64, b: i64) {
     let mut other = append_rule(784);
     other.project_id = Some(b);
     other.text = Some(" PROJECT-B".into());
+    let mut global = append_rule(785);
+    global.value = "here".into();
+    global.text = Some(" GLOBAL".into());
     state
         .filter_config
         .store(std::sync::Arc::new(crate::filter::FilterConfig {
-            rules: vec![chosen, other],
+            rules: vec![chosen, other, global],
         }));
 }
 
@@ -191,12 +194,12 @@ fn assert_delivery(outcome: &MutationOutcome, expected: Option<(i64, i64)>) {
     );
     assert_eq!(
         outcome.firing_rule_ids,
-        rule.into_iter().collect::<Vec<_>>()
+        rule.into_iter().chain([785]).collect::<Vec<_>>()
     );
     let guidance = match rule {
-        Some(783) => "project guidance PROJECT-A here",
-        Some(784) => "project guidance PROJECT-B here",
-        _ => "project guidance here",
+        Some(783) => "project guidance PROJECT-A here GLOBAL",
+        Some(784) => "project guidance PROJECT-B here GLOBAL",
+        _ => "project guidance here GLOBAL",
     };
     let expected_body =
         String::from_utf8_lossy(&claude_code_body()).replace("project guidance here", guidance);

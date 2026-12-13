@@ -1,3 +1,4 @@
+use crate::first_request_placement::{registered, registration_pending};
 use crate::test_db;
 
 use mike::state::AppState;
@@ -24,6 +25,29 @@ fn last_block_text(body: &Value) -> anyhow::Result<&str> {
         .ok_or_else(|| anyhow::anyhow!("forwarded body missing appended content block: {body}"))
 }
 
+const PROJECT_A: &str = "/Users/tester/projects/lesson-inject-demo";
+const PROJECT_B: &str = "/Users/tester/projects/lesson-inject-other";
+const LESSON_A: &str = "ALWAYS run make targets, never raw cargo nextest in this repo";
+const LESSON_B: &str = "PROJECT-B run cargo nextest in this repo";
+
+async fn seed_lessons(state: &AppState, pool: &PgPool) -> anyhow::Result<i64> {
+    let other = create_project(pool, PROJECT_B).await?;
+    locate_project_at(state, other, PROJECT_B).await?;
+    insert_lesson(pool, other, "correction", LESSON_B, "daily").await?;
+    let project_id = create_project(pool, PROJECT_A).await?;
+    locate_project_at(state, project_id, PROJECT_A).await?;
+    assert_eq!(
+        project_id_of_location(state, PROJECT_A).await?,
+        Some(project_id)
+    );
+    insert_lesson(pool, project_id, "correction", LESSON_A, "daily").await?;
+    mike::lesson_worker::refresh_lesson_cache(state).await;
+    let snap = state.injectable_lessons(Some(project_id));
+    assert_eq!(snap.len(), 1, "snapshot must hold the seeded lesson");
+    assert_eq!(snap[0].text, LESSON_A);
+    Ok(project_id)
+}
+
 async fn run_first_request_scenario(
     state: &AppState,
     pool: &PgPool,
@@ -31,55 +55,24 @@ async fn run_first_request_scenario(
     proxy_url: &str,
     mock: &MockServer,
 ) -> anyhow::Result<()> {
-    let working_dir = "/Users/tester/projects/lesson-inject-demo";
-    let lesson_text = "ALWAYS run make targets, never raw cargo nextest in this repo";
-
-    let session_a = uuid::Uuid::new_v4().to_string();
-    send_request(
-        client,
-        proxy_url,
-        &session_a,
-        &body_with_working_dir(working_dir, "first turn"),
-    )
-    .await?;
-
-    let project_id = create_project(pool, working_dir).await?;
-    locate_project_at(state, project_id, working_dir).await?;
-    assert_eq!(
-        project_id_of_location(state, working_dir).await?,
-        Some(project_id),
-        "the seeded lesson's project must be reachable through the location injection keys on"
-    );
-
-    insert_lesson(pool, project_id, "correction", lesson_text, "daily").await?;
-    mike::lesson_worker::refresh_lesson_cache(state).await;
-
-    let snap = state.injectable_lessons(Some(project_id));
-    assert_eq!(snap.len(), 1, "snapshot must hold the seeded lesson");
-    assert_eq!(snap[0].text, lesson_text);
-
-    let session_b = uuid::Uuid::new_v4().to_string();
-    send_request(
-        client,
-        proxy_url,
-        &session_b,
-        &body_with_working_dir(working_dir, "run cargo nextest in this repo"),
-    )
-    .await?;
-
+    let project_id = seed_lessons(state, pool).await?;
+    let body = body_with_working_dir(PROJECT_B, "run cargo nextest in this repo");
+    let direct = registration_pending(state);
+    send_request(client, proxy_url, &direct, &body).await?;
+    let managed = registered(state, PROJECT_A, project_id).await?;
+    send_request(client, proxy_url, &managed, &body).await?;
     let received = mock
         .received_requests()
         .await
         .ok_or_else(|| anyhow::anyhow!("wiremock recorded no requests"))?;
-    let forwarded: Value = serde_json::from_slice(
-        &received
-            .last()
-            .ok_or_else(|| anyhow::anyhow!("wiremock recorded no requests"))?
-            .body,
-    )?;
+    assert_eq!(received.len(), 2);
+    let direct: Value = serde_json::from_slice(&received[0].body)?;
+    assert_eq!(direct["messages"], body["messages"]);
+    let forwarded: Value = serde_json::from_slice(&received[1].body)?;
+    assert!(!forwarded.to_string().contains(LESSON_B));
     let text = last_block_text(&forwarded)?;
     assert!(
-        text.contains(lesson_text),
+        text.contains(LESSON_A),
         "gate-4: the real project's lesson MUST appear in the forwarded body, got: {text}"
     );
     assert!(
