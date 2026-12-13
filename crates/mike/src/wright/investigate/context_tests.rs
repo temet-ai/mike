@@ -29,7 +29,7 @@ fn binary_copy_is_made_once_and_older_copies_are_removed() -> anyhow::Result<()>
 #[test]
 fn binary_copy_still_works_after_the_running_file_is_deleted() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
-    let original = dir.path().join("sleeper");
+    let original = dir.path().join("sleep");
     std::fs::copy("/usr/bin/sleep", &original)?;
     let mut child = Command::new(&original)
         .arg("30")

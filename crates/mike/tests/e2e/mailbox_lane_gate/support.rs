@@ -1,4 +1,5 @@
 use std::net::SocketAddr;
+use std::time::Duration;
 
 use anthropic_fixtures::{
     MockResponse, RequestBody, assistant_message, text_block, tool_result_block, tool_use_block,
@@ -166,6 +167,7 @@ pub(super) async fn wait_for_session_row(
 pub(super) async fn queue_mailbox_message(
     client: &reqwest::Client,
     inspect_url: &str,
+    pool: &PgPool,
     to_session: uuid::Uuid,
     message: &str,
 ) -> anyhow::Result<uuid::Uuid> {
@@ -184,14 +186,22 @@ pub(super) async fn queue_mailbox_message(
         .as_str()
         .ok_or_else(|| anyhow::anyhow!("response missing message_uuid: {envelope:?}"))?;
     let message_uuid = uuid::Uuid::parse_str(uuid_str)?;
-    client
-        .get(format!(
-            "{inspect_url}/api/sessions/{to_session}/messages/{message_uuid}"
-        ))
-        .send()
-        .await?
-        .error_for_status()?;
-    Ok(message_uuid)
+    tokio::time::timeout(Duration::from_secs(10), async {
+        let mut poll = tokio::time::interval(Duration::from_millis(10));
+        loop {
+            poll.tick().await;
+            if sqlx::query("SELECT 1 FROM mailbox.messages WHERE message_uuid = $1")
+                .bind(message_uuid)
+                .fetch_optional(pool)
+                .await?
+                .is_some()
+            {
+                return Ok(message_uuid);
+            }
+        }
+    })
+    .await
+    .map_err(|_| anyhow::anyhow!("timed out waiting for accepted mailbox message {message_uuid}"))?
 }
 
 pub(super) async fn mailbox_row_state(
