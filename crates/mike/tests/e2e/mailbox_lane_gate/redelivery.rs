@@ -132,7 +132,7 @@ async fn mailbox_redelivered_on_second_primary_turn_then_stops_after_ack() -> an
 
     let distinctive_text = "redelivery-pin: isiZulu must be one of the 12 languages";
     let message_uuid =
-        queue_mailbox_message(&client, &inspect_url, session, distinctive_text).await?;
+        queue_mailbox_message(&client, &inspect_url, &pool, session, distinctive_text).await?;
 
     send_request(
         &client,
