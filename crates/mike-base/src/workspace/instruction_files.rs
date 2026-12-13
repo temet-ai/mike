@@ -123,6 +123,7 @@ fn skill_files(base: &Path) -> Vec<(PathBuf, InstructionKind)> {
     };
     entries
         .flatten()
+        .filter(|entry| entry.path().metadata().map_or(true, |meta| meta.is_dir()))
         .map(|entry| skills.join(entry.file_name()).join("SKILL.md"))
         .map(|rel| (rel, InstructionKind::Skill))
         .collect()
