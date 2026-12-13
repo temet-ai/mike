@@ -76,7 +76,15 @@ pub async fn run_proposer_tick(ctx: &SweepContext<'_>, toggle_on: bool) {
                 .ran(Ran::scheduled(empty, DueReason::Scheduled))
                 .await;
         }
-        Err(reason) => record.skipped(reason.recorded()),
+        Err(reason) => {
+            crate::scoped_work::execution::postpone(
+                crate::store::persistence::scoped_work::inputs::Completion::Wait(
+                    "proposer_unavailable",
+                    300,
+                ),
+            );
+            record.skipped(reason.recorded());
+        }
     }
 }
 
@@ -84,11 +92,14 @@ async fn proposer_pass(ctx: &SweepContext<'_>, toggle_on: bool) -> Result<Value,
     if !toggle_on {
         return Err(Skip::Off);
     }
-    let every = Duration::from_secs(super::SWEEP_INTERVAL.as_secs() * PROPOSER_EVERY_TICKS);
-    ctx.persist
-        .admit_llm_role(LlmRole::LessonProposer, every)
-        .await
-        .map_err(Skip::Worker)?;
+    let scoped = crate::scoped_work::execution::current().is_some();
+    if !scoped {
+        let every = Duration::from_secs(super::SWEEP_INTERVAL.as_secs() * PROPOSER_EVERY_TICKS);
+        ctx.persist
+            .admit_llm_role(LlmRole::LessonProposer, every)
+            .await
+            .map_err(Skip::Worker)?;
+    }
     let settings = ProposerSettings::load(ctx.persist).await;
     let Some(llm) = proposer_client(ctx, &settings) else {
         log_no_key();
@@ -105,7 +116,18 @@ async fn proposer_pass(ctx: &SweepContext<'_>, toggle_on: bool) -> Result<Value,
         decisions: Some(&env),
     };
     find_or_open(Some(ctx.persist), WORKER).await.started();
-    let pass = lesson_proposer::full_pass::run_full_pass(&deps).await;
+    if scoped {
+        use crate::store::persistence::scoped_work::inputs::Completion;
+        let report = lesson_proposer::corrections(&deps).await;
+        if report.budget_exhausted {
+            crate::scoped_work::execution::postpone(Completion::Wait("budget", 300));
+        }
+        if report.errors > 0 {
+            crate::scoped_work::execution::postpone(Completion::Failure("proposal_failed"));
+        }
+        return Ok(serde_json::json!({"corrections":report.candidates}));
+    }
+    let pass = lesson_proposer::full_pass::periodic(&deps).await;
     Ok(pass.counts())
 }
 

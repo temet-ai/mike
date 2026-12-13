@@ -71,11 +71,11 @@ impl Fixture {
     }
 }
 
-fn client(limiter: Arc<CallLimiter>) -> anyhow::Result<OpenRouterClient> {
+fn client(limiter: Arc<CallLimiter>, url: &str) -> anyhow::Result<OpenRouterClient> {
     Ok(OpenRouterClient::new_with_limiter(
         "test-key".to_owned(),
         "test-model".to_owned(),
-        Some(UNREACHABLE.to_owned()),
+        Some(url.to_owned()),
         Some(Duration::from_secs(2)),
         limiter,
     )?
@@ -114,7 +114,13 @@ async fn placement_pass_counts_on_the_maintenance_counter_and_leaves_the_propose
         return Ok(());
     };
     fx.lesson("Restart with start-proxy.sh.").await?;
-    let llm = client(open_limiter())?;
+    let server = wiremock::MockServer::start().await;
+    wiremock::Mock::given(wiremock::matchers::method("POST"))
+        .respond_with(wiremock::ResponseTemplate::new(400))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let llm = client(open_limiter(), &server.uri())?;
     let embedding = embedding();
     let semantic = SemanticConfig::default();
     let settings = ProposerSettings {
@@ -134,6 +140,7 @@ async fn placement_pass_counts_on_the_maintenance_counter_and_leaves_the_propose
     assert_eq!(report.failed, 1, "{report:?}");
     assert_eq!(fx.counters().await?, (0, 1));
     assert_eq!(fx.refusal("placement").await?, None);
+    fx.handle.pool().close().await;
     fx.db.cleanup().await?;
     Ok(())
 }
@@ -144,7 +151,7 @@ async fn placement_pass_refused_by_the_maintenance_cap_records_the_refusal() -> 
         return Ok(());
     };
     let lesson = fx.lesson("Restart with start-proxy.sh.").await?;
-    let llm = client(open_limiter())?;
+    let llm = client(open_limiter(), UNREACHABLE)?;
     let embedding = embedding();
     let semantic = SemanticConfig::default();
     let settings = ProposerSettings {
@@ -173,6 +180,7 @@ async fn placement_pass_refused_by_the_maintenance_cap_records_the_refusal() -> 
     let seen = fx.handle.lessons().recent_maintenance_refusals().await?;
     assert_eq!(seen.len(), 1);
     assert_eq!(seen[0].pass, "placement");
+    fx.handle.pool().close().await;
     fx.db.cleanup().await?;
     Ok(())
 }
@@ -184,7 +192,7 @@ async fn placement_pass_refused_by_the_call_limiter_records_a_provider_refusal()
         return Ok(());
     };
     fx.lesson("Restart with start-proxy.sh.").await?;
-    let llm = client(exhausted_limiter())?;
+    let llm = client(exhausted_limiter(), UNREACHABLE)?;
     let embedding = embedding();
     let semantic = SemanticConfig::default();
     let settings = ProposerSettings::default();
@@ -203,6 +211,7 @@ async fn placement_pass_refused_by_the_call_limiter_records_a_provider_refusal()
         Some(("provider_limit".to_owned(), 400))
     );
     assert_eq!(fx.counters().await?, (0, 0));
+    fx.handle.pool().close().await;
     fx.db.cleanup().await?;
     Ok(())
 }
@@ -214,7 +223,7 @@ async fn shape_pass_refused_by_the_maintenance_cap_records_the_refusal() -> anyh
     };
     let long = "Restart the proxy with start-proxy.sh after every deploy. ".repeat(20);
     fx.lesson(&long).await?;
-    let llm = client(open_limiter())?;
+    let llm = client(open_limiter(), UNREACHABLE)?;
     let embedding = embedding();
     let semantic = SemanticConfig::default();
     let settings = ProposerSettings {
@@ -237,6 +246,7 @@ async fn shape_pass_refused_by_the_maintenance_cap_records_the_refusal() -> anyh
         Some(("daily_budget".to_owned(), 0))
     );
     assert_eq!(fx.counters().await?, (0, 0));
+    fx.handle.pool().close().await;
     fx.db.cleanup().await?;
     Ok(())
 }

@@ -11,12 +11,9 @@ use crate::mike_state::InForce;
 use crate::state::AppState;
 use crate::store::persistence::PersistHandle;
 
-use crate::settings::resolve_judge_worker_llm_settings;
-
-use super::immediate::ImmediateJudge;
 use super::live_shared::LiveJudgeShared;
-use super::live_tick::{LiveTick, run_live_tick};
-use super::turn_sweep::{JudgeSweepParams, resolve_turn_judge_runtime, run_judge_sweep};
+use super::live_tick::{LiveTick, run_history};
+
 use crate::worker_state::{Cadence, DueReason, Ran, Skip, WorkerRecord, WorkerSpec};
 
 pub const WORKER: WorkerSpec =
@@ -39,8 +36,6 @@ pub fn spawn_judge_worker(state: &AppState) {
 
     let judge_cfg = state.config().steerer.judge.clone();
     let interval_secs = judge_cfg.interval_secs;
-    let backoff_base_secs = judge_cfg.backoff_base_secs;
-    let backoff_max_secs = judge_cfg.backoff_max_secs;
     let circuit_breaker_threshold = judge_cfg.circuit_breaker_threshold;
     let circuit_breaker_cooldown_base_secs = judge_cfg.circuit_breaker_cooldown_base_secs;
     let circuit_breaker_cooldown_max_secs = judge_cfg.circuit_breaker_cooldown_max_secs;
@@ -52,20 +47,7 @@ pub fn spawn_judge_worker(state: &AppState) {
     let live_config = state.live_config.clone();
     let shared = LiveJudgeShared::default();
 
-    let immediate = ImmediateJudge {
-        persist: persist.clone(),
-        llm: llm.clone(),
-        key_slot: key_slot.clone(),
-        toggles: toggles.clone(),
-        settings: settings.clone(),
-        shared: shared.clone(),
-        judge_cfg: judge_cfg.clone(),
-        shutdown: shutdown.clone(),
-    };
-    state
-        .tracker
-        .spawn(immediate.run(state.event_tx.subscribe()));
-
+    super::immediate::spawn(state, shared.clone());
     state.tracker.spawn(async move {
         run(RunArgs {
             persist,
@@ -74,8 +56,6 @@ pub fn spawn_judge_worker(state: &AppState) {
             toggles,
             settings,
             judge_cfg,
-            backoff_base_secs,
-            backoff_max_secs,
             circuit_breaker_threshold,
             circuit_breaker_cooldown_base_secs,
             circuit_breaker_cooldown_max_secs,
@@ -110,8 +90,6 @@ struct RunArgs {
     toggles: InForce,
     settings: InForce,
     judge_cfg: crate::config::steerer::JudgeConfig,
-    backoff_base_secs: i64,
-    backoff_max_secs: i64,
     circuit_breaker_threshold: u32,
     circuit_breaker_cooldown_base_secs: u64,
     circuit_breaker_cooldown_max_secs: u64,
@@ -126,8 +104,6 @@ struct JudgeTickContext<'a> {
     key_slot: &'a crate::llm::key::OpenRouterKeySlot,
     settings: &'a InForce,
     judge_cfg: &'a crate::config::steerer::JudgeConfig,
-    backoff_base_secs: i64,
-    backoff_max_secs: i64,
     shared: &'a LiveJudgeShared,
     live_config: &'a crate::config::live::LiveConfig,
     toggles: &'a InForce,
@@ -147,8 +123,6 @@ async fn run(args: RunArgs) {
         toggles,
         settings,
         judge_cfg,
-        backoff_base_secs,
-        backoff_max_secs,
         circuit_breaker_threshold,
         circuit_breaker_cooldown_base_secs,
         circuit_breaker_cooldown_max_secs,
@@ -171,14 +145,12 @@ async fn run(args: RunArgs) {
         key_slot: &key_slot,
         settings: &settings,
         judge_cfg: &judge_cfg,
-        backoff_base_secs,
-        backoff_max_secs,
         shared: &shared,
         live_config: &live_config,
         toggles: &toggles,
     };
 
-    let record = crate::worker_state::record(Some(&persist), WORKER).await;
+    let record = crate::worker_state::find_or_open(Some(&persist), WORKER).await;
     let mut wait = Duration::ZERO;
     loop {
         tokio::select! {
@@ -269,74 +241,11 @@ async fn run_one_tick(
             judge_cfg: ctx.judge_cfg,
             decisions_on: ctx.toggles.toggles().decisions,
         };
-        return run_live_tick(tick, breaker).await.defer;
+        return run_history(tick, breaker).await.defer;
     }
-    let steerer_model = ctx.live_config.load().steerer.model.clone();
-    let runtime = resolve_turn_judge_runtime(&live_settings, ctx.judge_cfg, &steerer_model);
-    let Some(effective_llm) =
-        crate::llm::key::effective_client_for(ctx.llm, ctx.key_slot, &runtime.model)
-    else {
-        log_no_api_key(&runtime.model);
-        return None;
-    };
-    let effective_llm =
-        effective_llm.with_runtime_settings(resolve_judge_worker_llm_settings(&live_settings));
-
-    let params = JudgeSweepParams {
-        model_label: &runtime.model,
-        system_prompt: &runtime.system_prompt,
-        rubric_version: &runtime.rubric_version,
-        batch: runtime.batch_size,
-        threshold: runtime.confidence_threshold,
-        backoff_base_secs: ctx.backoff_base_secs,
-        backoff_max_secs: ctx.backoff_max_secs,
-        bundle_id: live_settings.bundles.turn_judge,
-        decisions: crate::llm::decisions::point::Decider::for_point(
-            &effective_llm,
-            ctx.persist,
-            ctx.toggles.toggles().decisions,
-            &live_settings,
-            crate::analysis::judge::jev::POINT,
-        ),
-    };
-    run_sweep_and_log(ctx.persist, &effective_llm, breaker, &params).await
-}
-
-fn log_no_api_key(model: &str) {
-    tracing::warn!(
-        model,
-        "judge_worker: the model runs on OpenRouter and no OpenRouter API key is configured — skipping this sweep"
-    );
+    None
 }
 
 fn log_client_not_built() {
     tracing::warn!("judge_worker: the judge LLM client could not be built — skipping this sweep");
-}
-
-async fn run_sweep_and_log(
-    persist: &PersistHandle,
-    llm: &OpenRouterClient,
-    breaker: &mut CircuitBreaker,
-    params: &JudgeSweepParams<'_>,
-) -> Option<Duration> {
-    match run_judge_sweep(persist, llm, breaker, params).await {
-        Ok(report) => {
-            if report.labeled > 0 {
-                log_labeled(report.labeled);
-            }
-            report.defer
-        }
-        Err(e) => {
-            log_sweep_error(&e);
-            None
-        }
-    }
-}
-
-fn log_labeled(n: usize) {
-    tracing::info!(labeled = n, "judge_worker: labeled {} turn(s)", n);
-}
-
-fn log_sweep_error(e: &anyhow::Error) {
-    tracing::warn!(error = %e, "judge_worker: sweep error — will retry next interval");
 }

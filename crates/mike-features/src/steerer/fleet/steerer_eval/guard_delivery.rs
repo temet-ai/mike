@@ -71,6 +71,9 @@ pub async fn deliver_guard_fire(
     steerer: &Steerer,
     fire: &LiveFire,
 ) -> Option<uuid::Uuid> {
+    if super::super::accepted::has_output() {
+        return None;
+    }
     let plan = plan_of(fire)?;
     let uuid = uuid::Uuid::new_v4();
     let (id, authority, mode) = insert(window, steerer, fire, plan, uuid).await?;
@@ -88,16 +91,7 @@ pub async fn deliver_guard_fire(
             ),
         ),
     };
-    if plan.enqueues() {
-        let mut store = window.ctx.store.write().await;
-        crate::injection::enqueue_if_admitted(
-            &window.ctx.injection_gate,
-            &mut store,
-            &window.target.session_id,
-            reminder,
-        );
-    }
-    let _ = window.ctx.event_tx.send(ProxyEvent::SteeringFired {
+    let event = ProxyEvent::SteeringFired {
         intervention_id: u64::try_from(id).unwrap_or(0),
         session_id: window.target.session_id.clone(),
         session_uuid: window.target.session_id.clone(),
@@ -110,6 +104,23 @@ pub async fn deliver_guard_fire(
         off_thread_topic: Some(fire.question.code().to_owned()),
         payload_text: Some(fire.nudge.clone()),
         trigger_request_id: window.target.raw_id,
-    });
+    };
+    if super::super::accepted::active() {
+        super::super::accepted::broadcast(event);
+        if plan.enqueues() {
+            super::super::accepted::deliver(&reminder, false);
+        }
+        return Some(uuid);
+    }
+    if plan.enqueues() {
+        let mut store = window.ctx.store.write().await;
+        crate::injection::enqueue_if_admitted(
+            &window.ctx.injection_gate,
+            &mut store,
+            &window.target.session_id,
+            reminder,
+        );
+    }
+    let _ = window.ctx.event_tx.send(event);
     Some(uuid)
 }

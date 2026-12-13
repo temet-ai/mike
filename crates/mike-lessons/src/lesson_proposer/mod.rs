@@ -234,7 +234,12 @@ fn log_candidate_failed(verdict_id: i64, error: &CandidateError) {
     tracing::warn!(verdict_id, %error, "lesson_proposer: examining candidate failed");
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 pub async fn run_tick(deps: &ProposerDeps<'_>) -> ProposerReport {
+    run_aggregate(deps, true).await
+}
+
+async fn run_aggregate(deps: &ProposerDeps<'_>, test_candidates: bool) -> ProposerReport {
     let mut report = ProposerReport::default();
     let _guard = match deps.persist.lessons().lock_lesson_proposer().await {
         Ok(Some(guard)) => guard,
@@ -246,7 +251,9 @@ pub async fn run_tick(deps: &ProposerDeps<'_>) -> ProposerReport {
         }
     };
     replay::retry_pending(deps, &mut report).await;
-    examine_candidates(deps, &mut report).await;
+    if test_candidates {
+        examine_candidates(deps, &mut report).await;
+    }
     run_maintenance(deps, &mut report).await;
     promote_waiting(deps, &mut report).await;
     report
@@ -267,6 +274,12 @@ async fn promote_waiting(deps: &ProposerDeps<'_>, report: &mut ProposerReport) {
             report.errors += 1;
         }
     }
+}
+
+pub(crate) async fn corrections(deps: &ProposerDeps<'_>) -> ProposerReport {
+    let mut report = ProposerReport::default();
+    examine_candidates(deps, &mut report).await;
+    report
 }
 
 async fn examine_candidates(deps: &ProposerDeps<'_>, report: &mut ProposerReport) {
@@ -372,6 +385,9 @@ async fn process_one(
         .await
         .map_err(|e| CandidateError::Other(e.to_string()))?;
     guidance::record(deps, candidate, &shown, &saved.proposed.reason).await;
+    if crate::scoped_work::execution::current().is_some() {
+        return Ok(WriteOutcome::AwaitingEmbedding);
+    }
     replay::apply_saved(deps, &saved)
         .await
         .map_err(CandidateError::Other)

@@ -4,6 +4,7 @@ pub mod facts;
 pub mod reads;
 pub mod selection;
 pub mod verdict_insert;
+pub(crate) use verdict_insert::insert_v3_on;
 
 pub use eval_items::{NewSessionEndItem, SessionEndItemRow};
 pub use eval_labels::SessionEndLabelItem;

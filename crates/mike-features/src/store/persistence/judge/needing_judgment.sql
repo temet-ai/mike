@@ -12,7 +12,7 @@ SELECT s.id AS session_db_id,
               o.code = 'unknown' AS is_unknown
          FROM session_judges.verdicts v
          JOIN session_judges.outcomes o ON o.id = v.outcome_id
-        WHERE v.judge_model = $2
+        WHERE ($8::bigint IS NULL OR v.session_id=$8) AND v.judge_model = $2
           AND v.mode = 'live'
           AND v.rubric_version = $3
         ORDER BY v.session_id, v.judged_at DESC
@@ -20,14 +20,14 @@ SELECT s.id AS session_db_id,
   LEFT JOIN (
        SELECT t.session_id, max(t.created_at) AS last_turn_at
          FROM memory.operator_turns t
-        WHERE (t.opened_by IS NULL OR t.opened_by = 'operator')
+        WHERE ($8::bigint IS NULL OR t.session_id=$8) AND (t.opened_by IS NULL OR t.opened_by = 'operator')
         GROUP BY t.session_id
   ) turned ON turned.session_id = s.id
   LEFT JOIN session_judges.attempts att
          ON att.session_id = s.id
         AND att.judge_model = $2
         AND att.rubric_version = $3
- WHERE l.last_active_at < $1
+ WHERE ($8::bigint IS NULL OR s.id=$8) AND l.last_active_at < $1
    AND ($7::timestamptz IS NULL OR l.last_active_at > $7)
    AND coalesce(s.kind, 'unknown') = ANY($6::text[])
    AND turned.session_id IS NOT NULL

@@ -1,0 +1,48 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO steering.evaluations\n                           (steerer_id, session_id, operator_turn_id, status, mode, bundle_id,\n                            question, trigger_point, trigger_request_id, session_input_id)\n                       SELECT $1, $2, $3, 'dispatched', $4, $5, q.question, $6, $7, $9\n                         FROM unnest($8::text[]) AS q(question)\n                       ON CONFLICT (session_input_id,question) WHERE session_input_id IS NOT NULL\n                       DO UPDATE SET dispatched_at=now() WHERE evaluations.status='dispatched'\n                       RETURNING uuid AS \"uuid!\", question AS \"question?\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "uuid!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "steering.evaluations",
+            "name": "uuid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "question?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "steering.evaluations",
+            "name": "question"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8",
+        "Text",
+        "Int8",
+        "Text",
+        "Int8",
+        "TextArray",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "239fccb4a68a97f49753d4108049ce84109da96e8a22d421eec80b619c2eef5f"
+}

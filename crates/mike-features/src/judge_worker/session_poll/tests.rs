@@ -52,7 +52,8 @@ fn session_judge_runtime_defaults_to_three_attempts_per_day() {
     );
 }
 
-const SESSION_POLL_SOURCES: [(&str, &str); 4] = [
+const SESSION_POLL_SOURCES: [(&str, &str); 5] = [
+    ("effects.rs", include_str!("effects.rs")),
     ("cycle.rs", include_str!("cycle.rs")),
     ("verdict_write.rs", include_str!("verdict_write.rs")),
     ("mod.rs", include_str!("mod.rs")),
@@ -87,10 +88,10 @@ fn every_session_judge_llm_call_records_an_attempt() -> anyhow::Result<()> {
         .find("\n}\n")
         .ok_or_else(|| anyhow::anyhow!("call site has no enclosing end"))?;
     let arms = &tail[..end];
-    for arm in [
-        "JudgeCall::BreakerTripped",
-        "JudgeCall::Failed",
-        "JudgeCall::Verdict",
+    for (arm, write) in [
+        ("JudgeCall::BreakerTripped", "record_attempt("),
+        ("JudgeCall::Failed", "record_attempt("),
+        ("JudgeCall::Verdict", "result.store(ctx, breaker, &session)"),
     ] {
         let at = arms
             .find(arm)
@@ -100,9 +101,26 @@ fn every_session_judge_llm_call_records_an_attempt() -> anyhow::Result<()> {
             .find("JudgeCall::")
             .map_or(rest.len(), |i| i + arm.len());
         assert!(
-            rest[..next_arm].contains("record_attempt("),
+            rest[..next_arm].contains(write),
             "{arm} must record an attempt"
         );
+    }
+    let effects = include_str!("effects.rs");
+    let store = effects
+        .split_once("impl LegacyResult {")
+        .ok_or_else(|| anyhow::anyhow!("missing legacy result write"))?
+        .1;
+    assert_eq!(store.matches("record_attempt(").count(), 1);
+    assert_eq!(store.matches("legacy(").count(), 1);
+    for writer in ["async fn legacy(", "async fn v3("] {
+        let body = effects
+            .split_once(writer)
+            .ok_or_else(|| anyhow::anyhow!("missing {writer}"))?
+            .1
+            .split_once("\n}")
+            .ok_or_else(|| anyhow::anyhow!("missing end of {writer}"))?
+            .0;
+        assert_eq!(body.matches("store::record_judge_attempt(").count(), 1);
     }
     let refused = arms
         .find("JudgeCall::Refused")
@@ -110,9 +128,10 @@ fn every_session_judge_llm_call_records_an_attempt() -> anyhow::Result<()> {
     let refused_arm = &arms[refused..];
     let refused_end = refused_arm["JudgeCall::Refused".len()..]
         .find("JudgeCall::")
-        .unwrap_or(refused_arm.len());
+        .map_or(refused_arm.len(), |i| i + "JudgeCall::Refused".len());
     assert!(
-        !refused_arm[..refused_end].contains("record_attempt("),
+        !refused_arm[..refused_end].contains("record_attempt(")
+            && !refused_arm[..refused_end].contains("result.store("),
         "a refusal is not a call and records nothing"
     );
     Ok(())

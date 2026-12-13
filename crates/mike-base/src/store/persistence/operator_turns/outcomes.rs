@@ -60,6 +60,7 @@ impl PersistHandle {
                      JOIN sessions.sessions s ON s.id = t.session_id
                      JOIN sessions.session_lifecycle l ON l.session_id = t.session_id
                     WHERE t.closed_at   IS NOT NULL
+                      AND ($3::bigint IS NULL OR t.id=$3)
                       AND t.outcome_id  = 1
                       AND (t.opened_by IS NULL OR t.opened_by = 'operator')
                       AND (t.judge_rubric_version IS NULL OR t.judge_rubric_version <> $1)
@@ -71,6 +72,7 @@ impl PersistHandle {
                     LIMIT $2"#,
                 rubric_version,
                 batch,
+                crate::scoped_work::execution::current().and_then(|i| i.claim.input_turn_id),
             )
             .fetch_all(&self.pool)
             .await?;

@@ -126,6 +126,11 @@ impl Recorder<'_> {
         {
             Ok(rows) => rows.into_iter().map(|(uuid, _)| uuid).collect(),
             Err(e) => {
+                crate::scoped_work::execution::postpone(
+                    crate::store::persistence::scoped_work::inputs::Completion::Failure(
+                        "dispatch_failed",
+                    ),
+                );
                 warn!(steerer_id = steerer.id, error = %e, "steerer fleet: evaluation dispatch failed");
                 Vec::new()
             }

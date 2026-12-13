@@ -123,7 +123,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                           v.unmet_ask AS "unmet_ask!", v.user_prompt, v.final_assistant_text,
                           v.correcting_message
                      FROM memory.lesson_eligible_corrections_v v
-                    WHERE v.created_at >= $1
+                    WHERE ($3::bigint IS NULL OR v.verdict_id=$3) AND v.created_at >= $1
                       AND NOT EXISTS (
                           SELECT 1 FROM memory.lesson_proposal_evidence e
                           LEFT JOIN memory.lesson_proposal_recovery recovery
@@ -137,6 +137,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                     LIMIT $2"#,
                 since,
                 limit,
+                crate::scoped_work::execution::current().map(|j|j.source_id),
             )
             .fetch_all(&self.pool)
             .await?;
@@ -148,8 +149,18 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
     pub async fn record_evidence(self, ev: EvidenceWrite<'_>) -> Result<i64, PersistError> {
         crate::metrics::time_db("record_lesson_proposal_evidence", async move {
             let mut tx = self.pool.begin().await?;
+            let job =
+                crate::scoped_work::execution::lock_current(&mut tx, "lesson_proposer").await?;
             let id = insert_evidence(&mut tx, &ev).await?;
+            let done = crate::store::persistence::scoped_work::inputs::Completion::Accepted(
+                "proposal_evidence",
+                id,
+            );
+            if let Some(input) = job {
+                input.complete_on(&mut tx, done).await?;
+            }
             tx.commit().await?;
+            crate::scoped_work::execution::postpone(done);
             Ok(id)
         })
         .await
@@ -165,6 +176,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
             let text_sha256: Vec<u8> = sha256_bytes(normalised.as_bytes());
             let vec_literal = vector_to_text_literal(new.embedding);
             let mut tx = self.pool.begin().await?;
+            crate::scoped_work::execution::lock_current(&mut tx, "lesson_proposer").await?;
             let lesson_id = sqlx::query_scalar!(
                 "INSERT INTO memory.lessons
                     (project_id, kind_id, text, text_sha256, stage_id, source_turn_id, source_id,
@@ -216,6 +228,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
     ) -> Result<(), PersistError> {
         crate::metrics::time_db("reinforce_lesson", async move {
             let mut tx = self.pool.begin().await?;
+            crate::scoped_work::execution::lock_current(&mut tx, "lesson_proposer").await?;
             sqlx::query!(
                 "UPDATE memory.lessons
                     SET consolidation_count = consolidation_count + 1,

@@ -321,9 +321,7 @@ pub async fn record_and_broadcast(
             reply_demand(fire, &effective_authority, &addressing),
         ),
     };
-    deliver_fired_reminder(fire, &reminder, addressing.route).await;
-
-    let _ = fire.ctx.event_tx.send(ProxyEvent::SteeringFired {
+    let event = ProxyEvent::SteeringFired {
         intervention_id: intervention_db_id,
         session_id: fire.target.session_id.clone(),
         session_uuid: fire.target.session_id.clone(),
@@ -336,7 +334,15 @@ pub async fn record_and_broadcast(
         off_thread_topic: Some(fire.verdict.reason.clone()),
         payload_text: Some(nudge_message.to_owned()),
         trigger_request_id: fire.target.raw_id,
-    });
+    };
+    if super::accepted::active() {
+        super::accepted::broadcast(event);
+        super::accepted::deliver(&reminder, addressing.route == DeliveryRoute::Push);
+        return Some((intervention_uuid, reminder));
+    }
+    deliver_fired_reminder(fire, &reminder, addressing.route).await;
+
+    let _ = fire.ctx.event_tx.send(event);
 
     Some((intervention_uuid, reminder))
 }

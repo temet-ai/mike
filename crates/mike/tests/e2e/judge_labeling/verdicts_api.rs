@@ -134,5 +134,6 @@ async fn get_turn_verdicts_returns_live_shadow_and_eval_rows_whole_and_filters_b
     assert_eq!(bad.status().as_u16(), 400);
 
     shutdown.cancel();
-    Ok(())
+    pool.close().await;
+    test_db.cleanup().await
 }

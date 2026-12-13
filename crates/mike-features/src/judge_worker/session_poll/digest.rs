@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use crate::analysis::judge::truncate_chars_tail;
 use crate::store::persistence::judge::JudgeDigestRow;
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, serde::Serialize)]
 pub struct JudgeVerdict {
     pub outcome: String,
     pub quality_score: f64,

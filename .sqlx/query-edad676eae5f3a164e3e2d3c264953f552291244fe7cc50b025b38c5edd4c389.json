@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE state.steering_output o SET attempted_at=clock_timestamp()\n         FROM steering.interventions i JOIN steering.enrolments e ON e.id=i.enrolment_id\n         WHERE o.intervention_id=$1 AND o.attempted_at IS NULL AND i.id=o.intervention_id\n           AND i.session_id=$2 AND e.disenrolled_at IS NULL AND i.reverted_at IS NULL\n           AND i.acked_at IS NULL AND i.pushed_at IS NULL AND i.delivered_request_id IS NULL\n           AND (i.expires_at IS NULL OR i.expires_at>clock_timestamp())\n           AND EXISTS (SELECT 1 FROM sessions.sessions s\n                        WHERE s.id=$2 AND s.machine_uuid=$3 FOR SHARE)\n           AND EXISTS (SELECT 1 FROM state.session_work w\n                        WHERE w.id=$4 AND w.claim_expires_at>clock_timestamp())",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "edad676eae5f3a164e3e2d3c264953f552291244fe7cc50b025b38c5edd4c389"
+}

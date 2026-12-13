@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE state.session_resource_pause SET until_at=now() WHERE resource=$1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "43465f7aedf08efd9f85c4a82a3f4336ec68d6ef0d2ec861575917d1852e6330"
+}

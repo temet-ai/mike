@@ -19,10 +19,11 @@ use crate::store::persistence::{JudgeCandidateRow, PersistHandle};
 
 use super::turn_sweep_log::{
     log_already_stamped, log_below_threshold, log_mark_judge_failed_failed, log_stamp_failed,
-    log_stamped, log_sweep_breaker_open, log_sweep_deferred, log_sweep_probing,
-    log_sweep_stopped_credential_failure, log_sweep_stopped_refused, log_sweep_tripped,
-    log_turn_session_lookup_failed,
+    log_stamped, log_sweep_stopped_credential_failure, log_sweep_stopped_refused,
+    log_sweep_tripped, log_turn_session_lookup_failed,
 };
+#[cfg(any(test, feature = "test-seams"))]
+use super::turn_sweep_log::{log_sweep_breaker_open, log_sweep_deferred, log_sweep_probing};
 use super::v2_judge::verdict_usage;
 
 pub const POLICY: Policy = Policy::new("turn_judge", PEOPLE).within(DAY);
@@ -109,7 +110,72 @@ pub fn resolve_turn_judge_runtime(
     }
 }
 
-pub async fn run_judge_sweep(
+pub(super) async fn process_legacy(
+    state: &crate::state::AppState,
+    persist: &PersistHandle,
+    llm: &OpenRouterClient,
+    cfg: &crate::config::steerer::JudgeConfig,
+    turn: i64,
+) -> Result<
+    crate::store::persistence::scoped_work::inputs::Completion,
+    crate::store::persistence::PersistError,
+> {
+    use crate::store::persistence::scoped_work::inputs::Completion;
+    let settings = state.in_force.settings();
+    let runtime = resolve_turn_judge_runtime(&settings, cfg, &state.config().steerer.model);
+    let Some(client) =
+        crate::llm::key::effective_client_for(llm, &state.steerer_openrouter_key, &runtime.model)
+    else {
+        return Ok(Completion::Wait("client", 60));
+    };
+    let client = client.with_runtime_settings(crate::settings::resolve_judge_worker_llm_settings(
+        &settings,
+    ));
+    let params = JudgeSweepParams {
+        model_label: &runtime.model,
+        system_prompt: &runtime.system_prompt,
+        rubric_version: &runtime.rubric_version,
+        batch: 1,
+        threshold: runtime.confidence_threshold,
+        backoff_base_secs: cfg.backoff_base_secs,
+        backoff_max_secs: cfg.backoff_max_secs,
+        bundle_id: settings.bundles.turn_judge,
+        decisions: crate::llm::decisions::point::Decider::for_point(
+            &client,
+            persist,
+            state.in_force.toggles().decisions,
+            &settings,
+            crate::analysis::judge::jev::POINT,
+        ),
+    };
+    let Some(row) = persist
+        .claim_unjudged_turns(1, &runtime.rubric_version)
+        .await?
+        .pop()
+    else {
+        return Ok(Completion::Empty);
+    };
+    let Ok(reservation) = reserve_claim_batch(&client, false, 1) else {
+        return Ok(Completion::Wait("budget", 60));
+    };
+    let Some(attributed) = attribute_turn(persist, &client, &reservation, turn).await else {
+        return Ok(Completion::Wait("policy", 300));
+    };
+    let mut breaker = CircuitBreaker::new(
+        cfg.circuit_breaker_threshold,
+        Duration::from_secs(cfg.circuit_breaker_cooldown_base_secs),
+        Duration::from_secs(cfg.circuit_breaker_cooldown_max_secs),
+    );
+    Ok(
+        match judge_one_turn(persist, &attributed, &mut breaker, &params, &row).await {
+            ControlFlow::Continue(true) => Completion::Accepted("verdict", turn),
+            _ => Completion::Failure("legacy_judgement"),
+        },
+    )
+}
+
+#[cfg(any(test, feature = "test-seams"))]
+pub(super) async fn run_judge_sweep(
     persist: &PersistHandle,
     llm: &OpenRouterClient,
     breaker: &mut CircuitBreaker,
@@ -146,6 +212,7 @@ pub async fn run_judge_sweep(
     Ok(SweepReport::labeled(labeled))
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 async fn build_dossier_for_claimed(persist: &PersistHandle, candidates: &[JudgeCandidateRow]) {
     let turn_ids: Vec<i64> = candidates.iter().map(|c| c.turn_id).collect();
     if let Err(e) = crate::dossier::worker::build_for_claimed_turns(persist, &turn_ids).await {
@@ -153,6 +220,7 @@ async fn build_dossier_for_claimed(persist: &PersistHandle, candidates: &[JudgeC
     }
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 async fn judge_candidates(
     persist: &PersistHandle,
     llm: &OpenRouterClient,

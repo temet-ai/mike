@@ -36,7 +36,7 @@ async fn live_bundle_set_writes_live_verdict_and_projection() -> anyhow::Result<
         status, "live_ungated",
         "an ungated bundle is marked live_ungated on first sight"
     );
-    Ok(())
+    p.cleanup().await
 }
 
 #[tokio::test]
@@ -51,7 +51,7 @@ async fn live_bundle_zero_keeps_r3_path_and_writes_no_v2_verdict() -> anyhow::Re
             .fetch_one(&p.pool)
             .await?;
     assert_eq!(v2, 0);
-    Ok(())
+    p.cleanup().await
 }
 
 #[tokio::test]
@@ -80,7 +80,7 @@ async fn machine_text_close_triggers_no_judge_call_and_a_genuine_one_judges() ->
         2,
         "one call per eligible turn"
     );
-    Ok(())
+    p.cleanup().await
 }
 
 #[tokio::test]
@@ -116,7 +116,7 @@ async fn operator_turn_dto_and_verdict_history_carry_the_projection() -> anyhow:
         .unwrap_or_default();
     assert_eq!(marked.len(), 1);
     assert_eq!(marked[0]["id"], live_id);
-    Ok(())
+    p.cleanup().await
 }
 
 #[tokio::test]
@@ -164,5 +164,5 @@ async fn rejudge_run_rejudges_the_window_and_finishes() -> anyhow::Result<()> {
             .fetch_one(&p.pool)
             .await?;
     assert_eq!(status, "done");
-    Ok(())
+    p.cleanup().await
 }

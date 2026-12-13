@@ -49,6 +49,7 @@ impl crate::store::persistence::eval_repo::EvalDb<'_> {
                 q.limit,
                 &q.scope.kinds,
                 q.scope.active_since,
+                crate::scoped_work::execution::current().map(|j| j.claim.session_id()),
             )
             .fetch_all(&self.pool)
             .await?)

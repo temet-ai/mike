@@ -1,0 +1,228 @@
+use crate::scoped_work::{Executor, execution};
+use crate::state::AppState;
+use crate::store::models::RowChangedTable;
+use crate::store::persistence::scoped_work::inputs::{Completion, Input};
+use crate::store::persistence::{PersistError, PersistHandle};
+use crate::store::persistence::{eval_repo::EvalPersist as _, session_claim::Selection};
+use crate::worker_roles::{self, RoleSpec};
+use crate::worker_state::{Ran, Skip, WorkerRecord, WorkerSpec};
+use std::time::Duration;
+use tokio::task::JoinSet;
+
+#[derive(Clone, Copy)]
+pub(crate) enum Actor {
+    Turn,
+    Session,
+    Intake,
+    Steer,
+    Guard,
+    Reply,
+    Proposal,
+    Delivery,
+    Followup,
+}
+
+impl Actor {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Turn => "turn_judge",
+            Self::Session => "session_judge",
+            Self::Intake => "steering_intake",
+            Self::Steer => "fleet_steerer",
+            Self::Guard => "turn_guard_label",
+            Self::Reply => "reply_label",
+            Self::Proposal => "lesson_proposer",
+            Self::Delivery => "steering_delivery",
+            Self::Followup => "judge_effect",
+        }
+    }
+
+    fn enabled(self, state: &AppState) -> bool {
+        let t = state.in_force.toggles();
+        match self {
+            Self::Turn => t.judge_worker,
+            Self::Session | Self::Followup => t.session_judge,
+            Self::Guard => t.steerer && t.turn_guard,
+            Self::Proposal => t.judge_lessons,
+            Self::Steer | Self::Intake | Self::Delivery | Self::Reply => t.steerer,
+        }
+    }
+
+    fn requirements(self) -> Option<&'static RoleSpec> {
+        match self {
+            Self::Turn => Some(&worker_roles::JUDGE_WORKER),
+            Self::Session => Some(&worker_roles::SESSION_JUDGE),
+            Self::Intake | Self::Steer => Some(&worker_roles::STEERER),
+            Self::Reply | Self::Guard => Some(&worker_roles::EVAL),
+            Self::Proposal => Some(&worker_roles::LESSON_PROPOSER),
+            Self::Delivery | Self::Followup => None,
+        }
+    }
+}
+
+type Outcome = Result<Completion, PersistError>;
+
+pub(crate) fn spawn<F, Fut>(state: &AppState, actor: Actor, spec: WorkerSpec, execute: F)
+where
+    F: Fn(AppState, Input) -> Fut + Clone + Send + Sync + 'static,
+    Fut: Future<Output = Outcome> + Send + 'static,
+{
+    let Some(db) = state.persist.clone() else {
+        return;
+    };
+    let worker = Worker {
+        bundles: Default::default(),
+        state: state.clone(),
+        actor,
+        db,
+    };
+    state.tracker.spawn(async move {
+        let record = crate::worker_state::find_or_open(Some(&worker.db), spec).await;
+        let mut running = JoinSet::new();
+        let shutdown = worker.state.shutdown();
+        loop {
+            let since = worker.state.change_feed.generation();
+            if running.len() < 2 {
+                match worker.take().await {
+                    Ok(Some(job)) => {
+                        record.started();
+                        let run = worker.clone();
+                        let execute = execute.clone();
+                        running.spawn(async move { run.process(job, execute).await });
+                        continue;
+                    }
+                    Ok(None) if running.is_empty() => record.waiting(),
+                    Err(reason) if running.is_empty() => record.skipped(reason),
+                    _ => record.alive(),
+                }
+            }
+            let wake = worker.state.change_feed.wait_for_change(
+                &[RowChangedTable::SessionWork], since, worker.backstop(),
+            );
+            tokio::select! {
+                biased;
+                () = shutdown.cancelled() => return,
+                Some(done) = running.join_next(), if !running.is_empty() => report(&record, done).await,
+                _ = wake => {
+                    if !running.is_empty() {
+                        record.alive();
+                    }
+                }
+            }
+        }
+    });
+}
+
+#[derive(Clone)]
+struct Worker {
+    bundles: crate::judge_worker::session_end::live::ConfigMemo,
+    actor: Actor,
+    state: AppState,
+    db: PersistHandle,
+}
+
+async fn report(record: &WorkerRecord, result: Result<Outcome, tokio::task::JoinError>) {
+    match result {
+        Ok(Ok(Completion::Failure(reason))) => record.failed(reason, Ran::event(true)).await,
+        Ok(Ok(outcome)) => {
+            record
+                .ran(Ran::event(!matches!(outcome, Completion::Accepted(..))))
+                .await
+        }
+        Ok(Err(e)) => record.failed(&e.to_string(), Ran::event(true)).await,
+        Err(e) => record.failed(&e.to_string(), Ran::event(true)).await,
+    }
+}
+
+impl Worker {
+    fn backstop(&self) -> Duration {
+        if matches!(self.actor, Actor::Turn) && self.state.in_force.settings().turn_judge_immediate
+        {
+            Duration::from_secs(1)
+        } else {
+            Duration::from_secs(15)
+        }
+    }
+
+    async fn take(&self) -> Result<Option<Input>, Skip> {
+        if !self.actor.enabled(&self.state) {
+            return Err(Skip::ToggleOff);
+        }
+        let machine = self.db.host_machine().ok_or(Skip::NoHostMachine)?;
+        let boot_id = crate::mike_state::current_boot().ok_or(Skip::NoBootId)?;
+        if let Some(role) = self.actor.requirements()
+            && !self.db.may_execute_worker(role).await
+        {
+            return Err(Skip::CannotServe);
+        }
+        self.claim(Executor { machine, boot_id })
+            .await
+            .map_err(|e| {
+                tracing::warn!(actor=self.actor.name(),error = %e, "session claim failed");
+                Skip::NoTarget
+            })
+    }
+
+    async fn claim(&self, executor: Executor) -> Result<Option<Input>, PersistError> {
+        let actor = self.actor.name();
+        self.db.recover_session_work(actor).await?;
+        let mut query = Selection::default();
+        let runtime;
+        let model;
+        if matches!(self.actor, Actor::Session) {
+            let config =
+                self.state
+                    .config()
+                    .sections
+                    .get::<crate::features_settings::sections::session_judge::SessionJudgeConfig>();
+            runtime = crate::judge_worker::resolve_session_judge_runtime(
+                &self.state.in_force.settings(),
+                &config,
+            );
+            query.daily_limit = runtime.max_attempts_per_day;
+            if runtime.live_bundle_id > 0 {
+                let Some(cfg) = crate::judge_worker::session_end::live::load_config(
+                    &self.db,
+                    &self.bundles,
+                    runtime.live_bundle_id,
+                )
+                .await
+                else {
+                    return Ok(None);
+                };
+                model = cfg.model;
+                query.model = &model;
+                query.rubric = 3;
+            } else {
+                query.model = &runtime.model;
+                query.rubric = i32::try_from(config.rubric_version).unwrap_or(1);
+            }
+        }
+        self.db.eval().claim_input(actor, executor, query).await
+    }
+
+    async fn process<F, Fut>(&self, job: Input, execute: F) -> Outcome
+    where
+        F: Fn(AppState, Input) -> Fut,
+        Fut: Future<Output = Outcome>,
+    {
+        let result = execution::scoped(&self.db, &job, async {
+            let future = execute(self.state.clone(), job.clone());
+            match tokio::time::timeout(Duration::from_secs(240), future).await {
+                Ok(Ok(done)) => done,
+                Ok(Err(error)) => {
+                    tracing::warn!(actor = self.actor.name(), work_id = job.claim.id, %error, "session input failed");
+                    Completion::Failure("execution_failed")
+                }
+                Err(_) => Completion::Failure("execution_timeout_uncertain"),
+            }
+        }).await;
+        if !matches!(result, Completion::Accepted(..)) {
+            job.finish(&self.db, result).await?;
+        }
+        Ok(result)
+    }
+}
+
+#[cfg(test)]
+mod tests;

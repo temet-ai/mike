@@ -55,15 +55,37 @@ fn work_rows(plan: &Value) -> u64 {
                     "Rows Removed by Index Recheck",
                 ]
                 .iter()
-                .filter_map(|key| map.get(*key).and_then(Value::as_u64))
-                .sum::<u64>();
-                visited * map.get("Actual Loops").and_then(Value::as_u64).unwrap_or(1)
+                .filter_map(|key| map.get(*key).and_then(Value::as_f64))
+                .sum::<f64>();
+                (visited
+                    * map
+                        .get("Actual Loops")
+                        .and_then(Value::as_f64)
+                        .unwrap_or(1.0))
+                .ceil() as u64
             } else {
                 0
             };
             own + map.values().map(work_rows).sum::<u64>()
         }
         _ => 0,
+    }
+}
+
+fn bounded_selection(plan: &Value) -> bool {
+    match plan {
+        Value::Array(values) => values.iter().any(bounded_selection),
+        Value::Object(map) => {
+            let bound = match plan["Index Name"].as_str() {
+                Some("session_work_due" | "session_actor_due") => "due_at",
+                Some("session_work_input_age") => "input_closed_at",
+                _ => return map.values().any(bounded_selection),
+            };
+            plan["Index Cond"].as_str().is_some_and(|condition| {
+                condition.contains("actor_kind") && condition.contains(bound)
+            })
+        }
+        _ => false,
     }
 }
 
@@ -79,7 +101,8 @@ async fn roster_claim_ten_times_inactive_work_keeps_due_selection_bounded() -> a
         work_rows(&after) <= work_rows(&before) + 4,
         "before={before}; after={after}"
     );
-    assert!(after.to_string().contains("session_work_due"), "{after}");
+    assert!(bounded_selection(&after), "{after}");
+    assert!((1..=8).contains(&work_rows(&after)), "{after}");
     eprintln!("roster claim with 100 and 1000 inactive subjects: before={before}; after={after}");
     fx.db.cleanup().await
 }

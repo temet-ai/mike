@@ -10,7 +10,7 @@ WITH live_top AS MATERIALIZED (
            e.status, e.dispatched_at, e.verdict_json
       FROM steering.evaluations e
      WHERE $3
-       AND e.steerer_id = $1
+       AND e.steerer_id = $1 AND ($4::bigint IS NULL OR e.operator_turn_id=$4)
        AND e.status = 'resolved_pass'
        AND e.mode = 'live'
        AND e.arm IS NULL
@@ -22,7 +22,7 @@ cand AS MATERIALIZED (
     SELECT e.id, e.uuid, e.operator_turn_id, e.session_id, e.question, e.trigger_point,
            e.status, e.dispatched_at, e.verdict_json
       FROM steering.evaluations e
-     WHERE e.steerer_id = $1
+     WHERE e.steerer_id = $1 AND ($4::bigint IS NULL OR e.operator_turn_id=$4)
        AND e.status <> 'dispatched'
        AND (e.mode = 'shadow' OR e.arm = 'holdback')
        AND e.outcome_label IS NULL
@@ -30,7 +30,7 @@ cand AS MATERIALIZED (
     SELECT e.id, e.uuid, e.operator_turn_id, e.session_id, e.question, e.trigger_point,
            e.status, e.dispatched_at, e.verdict_json
       FROM steering.evaluations e
-     WHERE e.steerer_id = $1
+     WHERE e.steerer_id = $1 AND ($4::bigint IS NULL OR e.operator_turn_id=$4)
        AND e.status <> 'dispatched'
        AND e.arm = 'precheck_held'
        AND e.outcome_label IS NULL

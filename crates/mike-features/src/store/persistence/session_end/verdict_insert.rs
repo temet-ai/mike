@@ -49,38 +49,51 @@ impl crate::store::persistence::eval_repo::EvalDb<'_> {
         r: &SessionVerdictV3Row<'_>,
     ) -> Result<i64, PersistError> {
         crate::metrics::time_db("insert_session_verdict_v3", async move {
-            Ok(sqlx::query_scalar(INSERT_SQL)
-                .bind(r.session_db_id)
-                .bind(r.outcome_id)
-                .bind(r.quality_score)
-                .bind(r.rationale)
-                .bind(r.judge_model)
-                .bind(r.rubric_version)
-                .bind(r.mode)
-                .bind(r.bundle_id)
-                .bind(r.rubric_id)
-                .bind(r.end_turn_id)
-                .bind(r.end_label)
-                .bind(r.end_source)
-                .bind(r.end_rule)
-                .bind(r.end_confidence)
-                .bind(r.end_evidence)
-                .bind(r.failure)
-                .bind(&r.failure_tags)
-                .bind(r.severity)
-                .bind(&r.slices)
-                .bind(r.as_of)
-                .bind(r.digest_version)
-                .bind(r.input_text)
-                .bind(&r.llm_output)
-                .bind(&r.generation_id)
-                .bind(r.cost_usd)
-                .bind(r.prompt_tokens)
-                .bind(r.completion_tokens)
-                .bind(r.latency_ms)
-                .fetch_one(&self.pool)
-                .await?)
+            let mut tx = self.pool.begin().await?;
+            sqlx::query_scalar!("SELECT set_config('mike.session_writer','history',true)")
+                .fetch_one(&mut *tx)
+                .await?;
+            let id = insert_v3_on(&mut *tx, r).await?;
+            tx.commit().await?;
+            Ok(id)
         })
         .await
     }
+}
+
+pub(crate) async fn insert_v3_on(
+    pool: impl sqlx::PgExecutor<'_>,
+    r: &SessionVerdictV3Row<'_>,
+) -> Result<i64, PersistError> {
+    Ok(sqlx::query_scalar(INSERT_SQL)
+        .bind(r.session_db_id)
+        .bind(r.outcome_id)
+        .bind(r.quality_score)
+        .bind(r.rationale)
+        .bind(r.judge_model)
+        .bind(r.rubric_version)
+        .bind(r.mode)
+        .bind(r.bundle_id)
+        .bind(r.rubric_id)
+        .bind(r.end_turn_id)
+        .bind(r.end_label)
+        .bind(r.end_source)
+        .bind(r.end_rule)
+        .bind(r.end_confidence)
+        .bind(r.end_evidence)
+        .bind(r.failure)
+        .bind(&r.failure_tags)
+        .bind(r.severity)
+        .bind(&r.slices)
+        .bind(r.as_of)
+        .bind(r.digest_version)
+        .bind(r.input_text)
+        .bind(&r.llm_output)
+        .bind(&r.generation_id)
+        .bind(r.cost_usd)
+        .bind(r.prompt_tokens)
+        .bind(r.completion_tokens)
+        .bind(r.latency_ms)
+        .fetch_one(pool)
+        .await?)
 }

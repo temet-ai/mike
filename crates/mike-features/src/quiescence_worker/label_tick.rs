@@ -11,12 +11,11 @@ use crate::steerer::prod_point;
 use crate::steerer::reply_label::run_reply_label_pass;
 
 use super::sweep::SweepContext;
+use crate::session_jobs::Actor;
+use crate::state::AppState;
+use crate::store::persistence::{PersistError, scoped_work::inputs::Completion};
 
 pub const LABEL_EVERY_TICKS: u64 = 5;
-
-pub fn is_label_tick(tick: u64) -> bool {
-    tick > 0 && tick.is_multiple_of(LABEL_EVERY_TICKS)
-}
 
 fn eval_client(ctx: &SweepContext<'_>) -> Option<OpenRouterClient> {
     labeller_client(ctx.config, ctx.settings, ctx.usage_sink, ctx.key_slot)
@@ -57,37 +56,40 @@ async fn run_reply_labels(ctx: &SweepContext<'_>, llm: &OpenRouterClient) {
     tracing::debug!(?report, "quiescence_worker: steering reply labeller pass");
 }
 
-pub async fn run_label_tick(ctx: &SweepContext<'_>, toggle_on: bool) {
-    let every = Duration::from_secs(super::SWEEP_INTERVAL.as_secs() * LABEL_EVERY_TICKS);
-    if let Err(reason) = ctx.persist.admit_llm_role(LlmRole::Eval, every).await {
-        ctx.records.labels.skipped(reason);
-        return;
-    }
-    let Some(llm) = eval_client(ctx) else {
-        log_no_key();
-        ctx.records
-            .labels
-            .skipped(crate::worker_state::Skip::NoClient);
-        return;
+pub(super) async fn process(state: AppState, actor: Actor) -> Result<Completion, PersistError> {
+    let Some(db) = state.persist.as_ref() else {
+        return Ok(Completion::Skip);
     };
-    ctx.records.labels.started();
-    if toggle_on {
-        run_guard_labels(ctx, &llm).await;
+    let records = super::Records::open(db).await;
+    let config = state.config().steerer.clone();
+    let ctx = SweepContext {
+        persist: db,
+        store: &state.store,
+        steerer_registry: &state.steerer_registry,
+        key_slot: &state.steerer_openrouter_key,
+        config: &config,
+        settings: &state.in_force,
+        remote_control_streams: &state.remote_control_streams,
+        injection_gate: &state.injection_gate,
+        usage_sink: state.llm_usage_sink.as_ref(),
+        embedding: &state.embedding_service,
+        lessons: crate::state::lesson_hooks::hooks_in(&state.lesson_hooks),
+        toggles: &state.in_force,
+        records: &records,
+    };
+    if matches!(actor, Actor::Proposal) {
+        ctx.lessons.proposer_tick(&ctx, 5, true).await;
+    } else {
+        let Some(llm) = eval_client(&ctx) else {
+            return Ok(Completion::Wait("no_client", 300));
+        };
+        if matches!(actor, Actor::Guard) {
+            run_guard_labels(&ctx, &llm).await;
+        } else {
+            run_reply_labels(&ctx, &llm).await;
+        }
     }
-    run_reply_labels(ctx, &llm).await;
-    ctx.records
-        .labels
-        .ran(crate::worker_state::Ran::scheduled(
-            false,
-            crate::worker_state::DueReason::Scheduled,
-        ))
-        .await;
-}
-
-fn log_no_key() {
-    tracing::debug!(
-        "quiescence_worker: the steerer model runs on OpenRouter and no OpenRouter key is configured; turn guard labeller skipped"
-    );
+    Ok(Completion::Empty)
 }
 
 #[cfg(test)]
@@ -160,10 +162,15 @@ mod tests {
         assert!(boot_ignored.is_none());
     }
 
-    use super::is_label_tick;
-
     #[test]
     fn labeller_runs_every_fifth_tick() {
+        let tick = super::super::SWEEP_INTERVAL;
+        let crate::worker_state::Cadence::Every(period) = super::super::records::LABELS.cadence
+        else {
+            panic!("labels must run periodically");
+        };
+        assert_eq!(period, tick * 5);
+        let is_label_tick = |n: u32| n > 0 && (tick * n).as_secs().is_multiple_of(period.as_secs());
         assert!(!is_label_tick(0));
         assert!(!is_label_tick(4));
         assert!(is_label_tick(5));

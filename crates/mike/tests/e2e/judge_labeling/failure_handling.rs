@@ -297,6 +297,6 @@ async fn judge_sweep_backs_off_transient_exhausted_turn_with_growing_delay() -> 
     );
 
     shutdown.cancel();
-    test_db.cleanup().await?;
-    Ok(())
+    pool.close().await;
+    test_db.cleanup().await
 }

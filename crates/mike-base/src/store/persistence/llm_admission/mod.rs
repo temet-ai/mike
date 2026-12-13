@@ -41,7 +41,12 @@ impl PersistHandle {
             let mut tx = self.pool().begin().await?;
             sqlx::raw_sql("SET LOCAL lock_timeout = '2s'; SET LOCAL statement_timeout = '5s'; SELECT pg_advisory_xact_lock(771773)")
                 .execute(&mut *tx).await?;
-            let request = policy::current(&mut tx, *request).await?;
+            let mut request = policy::current(&mut tx, *request).await?;
+            let scoped=crate::scoped_work::execution::current();
+            if let Some(input)=&scoped{
+                request.context.session_id.get_or_insert(input.claim.session_id());
+                request.context.operator_turn_id=request.context.operator_turn_id.or(input.claim.input_turn_id);
+            }
             if sqlx::query_scalar!(
                 "SELECT id FROM llm.call_admissions WHERE attempt_uuid = $1",
                 request.attempt_uuid
@@ -73,6 +78,21 @@ impl PersistHandle {
                 crate::mike_state::boot::current_boot(),
                 request.fallback_limit.is_some(),
             ).fetch_one(&mut *tx).await?;
+            if let Some(input)=scoped{
+                let inserted=sqlx::query!(
+                    "INSERT INTO state.session_calls(admission_id,input_id,generation,fence,settings_version)
+                     SELECT $1,i.id,i.generation,w.fence,b.settings_version FROM state.session_inputs i
+                     JOIN state.session_work w ON w.id=i.work_id
+                     JOIN state.boots b ON b.id=w.claim_boot_id
+                     WHERE i.id=$2 AND i.generation=$3 AND i.completed_at IS NULL
+                       AND w.status='running' AND w.fence=$4 AND w.claim_expires_at>clock_timestamp()
+                       AND w.claim_boot_id=$5 AND w.claim_machine_uuid=$6
+                     FOR SHARE OF w,i",id,input.item,input.revision,input.claim.fence,
+                    input.claim.executor.boot_id,input.claim.executor.machine).execute(&mut *tx).await?;
+                if inserted.rows_affected()!=1{
+                    return Err(PersistError::DataInvariant("stale session dispatch".into()))
+                }
+            }
             tx.commit().await?;
             Ok(Ok(id))
         }).await

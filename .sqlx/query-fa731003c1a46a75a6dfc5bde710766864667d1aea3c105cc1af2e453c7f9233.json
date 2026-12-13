@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO memory.session_knowledge AS k\n            (session_id,topics,learnings,related_session_ids,verdict_id,generated_at)\n         VALUES ($1,$2,$3,$4,$5,$6)\n         ON CONFLICT (session_id) DO UPDATE SET\n           topics=EXCLUDED.topics,learnings=EXCLUDED.learnings,\n           related_session_ids=EXCLUDED.related_session_ids,verdict_id=EXCLUDED.verdict_id,\n           generated_at=EXCLUDED.generated_at\n         WHERE k.generated_at<=EXCLUDED.generated_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "TextArray",
+        "TextArray",
+        "UuidArray",
+        "Int8",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fa731003c1a46a75a6dfc5bde710766864667d1aea3c105cc1af2e453c7f9233"
+}

@@ -110,6 +110,11 @@ async fn dispatch_mode(turn: &GuardTurn<'_>, questions: &[Question], mode: Evalu
             .filter_map(|(uuid, q)| Some((Question::parse(q.as_deref()?)?, uuid)))
             .collect(),
         Err(e) => {
+            crate::scoped_work::execution::postpone(
+                crate::store::persistence::scoped_work::inputs::Completion::Failure(
+                    "guard_dispatch_failed",
+                ),
+            );
             tracing::warn!(error = %e, "turn guard: evaluation dispatch failed");
             Vec::new()
         }

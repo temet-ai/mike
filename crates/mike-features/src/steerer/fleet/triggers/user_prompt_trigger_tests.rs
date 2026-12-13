@@ -1,19 +1,15 @@
-use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::Duration;
 
 use arc_swap::ArcSwap;
 use tokio::sync::RwLock;
 use tokio_util::sync::CancellationToken;
 
-use super::super::context::FleetCtx;
-use super::user_prompt_trigger::evaluate_user_prompt_triggers;
-use crate::circuit_breaker::CircuitBreaker;
+use super::super::context::{EvalTarget, FleetCtx};
+use super::user_prompt_trigger::record_prompt;
 use crate::config::steerer::SteererConfig;
 use crate::llm::OpenRouterClient;
 use crate::steerer::registry::SteererRegistry;
 use crate::store::RequestStore;
-use crate::store::models::RequestId;
 use crate::store::persistence::test_support::{acquire_ephemeral_db, seed_project_named};
 use crate::store::retention::RetentionPolicy;
 
@@ -38,23 +34,16 @@ async fn run_user_prompt_trigger(prompt: &str) -> anyhow::Result<Option<i64>> {
     let handle = db.persist().await?;
     let project_id = seed_project_named(handle.pool(), "/tmp/user-prompt-guard", "g").await?;
     let session_uuid = uuid::Uuid::new_v4();
-    sqlx::query(
-        "INSERT INTO sessions.sessions (session_uuid, project_id, first_seen, last_seen)
-         VALUES ($1, $2, NOW(), NOW())",
+    let session_id: i64 = sqlx::query_scalar(
+        "INSERT INTO sessions.sessions (session_uuid, project_id, first_seen, last_seen, kind, kind_rule)
+         VALUES ($1, $2, NOW(), NOW(), 'interactive', 'entrypoint_cli') RETURNING id",
     )
     .bind(session_uuid)
     .bind(project_id)
-    .execute(handle.pool())
+    .fetch_one(handle.pool())
     .await?;
 
     let store = Arc::new(RwLock::new(RequestStore::new(RetentionPolicy::default())));
-    let mut request = crate::store::tests::make_test_request(
-        Some(RequestId::from_raw(700_001)),
-        &session_uuid.to_string(),
-    );
-    request.turn_origin = "primary".to_string();
-    store.write().await.insert(request);
-
     let llm = OpenRouterClient::new(
         "sk-test".to_string(),
         "test-model".to_string(),
@@ -77,19 +66,13 @@ async fn run_user_prompt_trigger(prompt: &str) -> anyhow::Result<Option<i64>> {
         injection_gate: Arc::new(crate::injection::InjectionGate),
         settings: crate::mike_state::InForce::default(),
     };
-    let mut debounce = HashMap::new();
-    let mut breaker = CircuitBreaker::new(10, Duration::from_secs(30), Duration::from_secs(600));
-    evaluate_user_prompt_triggers(
-        700_001,
-        session_uuid.to_string(),
-        prompt.to_string(),
-        &ctx,
-        &mut debounce,
-        &mut breaker,
-    )
-    .await;
+    crate::session_state::actors::calls::forget(session_id);
+    let target = EvalTarget::from_raw(session_uuid.to_string(), 700_001);
+    let recorded = record_prompt(&ctx, &target, session_uuid, session_id, prompt).await;
+    assert_eq!(recorded, prompt == GENUINE_PROMPT);
 
     let rows = ledger_row_count(handle.pool(), session_uuid).await?;
+    handle.pool().close().await;
     db.cleanup().await?;
     Ok(Some(rows))
 }

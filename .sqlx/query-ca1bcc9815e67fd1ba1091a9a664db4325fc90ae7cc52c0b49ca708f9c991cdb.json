@@ -1,23 +1,23 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT count(*) FROM state.session_work WHERE session_id = $1",
+  "query": "SELECT set_config('mike.session_writer',$1,true)",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "count",
-        "type_info": "Int8",
+        "name": "set_config",
+        "type_info": "Text",
         "origin": "Expression"
       }
     ],
     "parameters": {
       "Left": [
-        "Int8"
+        "Text"
       ]
     },
     "nullable": [
       null
     ]
   },
-  "hash": "394238b162bddf1790eaa2bc232922633a7795de7cd1fb683efb3be17ae373b2"
+  "hash": "ca1bcc9815e67fd1ba1091a9a664db4325fc90ae7cc52c0b49ca708f9c991cdb"
 }

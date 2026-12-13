@@ -246,6 +246,9 @@ async fn store_verdict(
     promoted
 }
 
+mod input;
+pub(crate) use input::process_input;
+
 async fn judge_one(
     judge: &LiveJudge<'_>,
     reservation: &Reservation,

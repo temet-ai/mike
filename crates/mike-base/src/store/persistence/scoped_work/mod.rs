@@ -1,3 +1,4 @@
+pub mod inputs;
 use sqlx::{Postgres, Transaction};
 
 use super::{PersistError, PersistHandle};

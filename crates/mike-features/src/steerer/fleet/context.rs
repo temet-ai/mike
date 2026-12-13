@@ -17,23 +17,6 @@ use crate::store::models::{Diagnostic, ProxyEvent};
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::steering::EnrolmentRow;
 
-pub struct FleetArgs {
-    pub rx: tokio::sync::broadcast::Receiver<ProxyEvent>,
-    pub event_tx: BroadcastSender<ProxyEvent>,
-    pub store: Arc<RwLock<RequestStore>>,
-    pub persist: Option<PersistHandle>,
-    pub steerer_registry: Arc<ArcSwap<SteererRegistry>>,
-    pub llm: OpenRouterClient,
-    pub key_slot: crate::llm::key::OpenRouterKeySlot,
-    pub toggles: crate::mike_state::InForce,
-    pub config: SteererConfig,
-    pub shutdown: CancellationToken,
-    pub remote_control_streams: crate::proxy::remote_control::ReplyStreams,
-    pub injection_gate: Arc<crate::injection::InjectionGate>,
-    pub settings: crate::mike_state::InForce,
-    pub live_config: Option<Arc<crate::config::live::LiveConfig>>,
-}
-
 pub struct FleetCtx {
     pub event_tx: BroadcastSender<ProxyEvent>,
     pub store: Arc<RwLock<RequestStore>>,
@@ -155,18 +138,16 @@ pub fn ledger_for<'m>(
     Some(slot)
 }
 
+#[cfg(test)]
 #[derive(Debug, Default)]
-pub struct RequestBuffer {
+pub(super) struct RequestBuffer {
     pub response_complete: bool,
     pub diagnostics: Option<Vec<Diagnostic>>,
-    pub session_id: Option<String>,
-    pub last_user_message: Option<String>,
-    pub accumulated_text: Option<String>,
-    pub stop_reason: Option<String>,
 }
 
+#[cfg(test)]
 impl RequestBuffer {
-    pub fn is_ready(&self) -> bool {
+    pub(super) fn is_ready(&self) -> bool {
         self.response_complete && self.diagnostics.is_some()
     }
 }

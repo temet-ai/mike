@@ -7,26 +7,20 @@ pub mod user_prompt_trigger;
 #[cfg(test)]
 pub mod user_prompt_trigger_tests;
 
-pub use response_trigger::evaluate_and_maybe_fire;
-pub use user_prompt_trigger::evaluate_user_prompt_triggers;
-
 use std::collections::HashMap;
-use std::time::Instant;
 
 use tracing::{debug, warn};
 
-use super::context::{DebounceLedger, EvalInputs, EvalTarget, FleetCtx, SteererSelection};
-use super::steerer_eval::{LlmCallOutcome, run_steerer_loop};
-use crate::circuit_breaker::CircuitBreaker;
+use super::context::{EvalTarget, FleetCtx, SteererSelection};
 use crate::steerer::anchor::Anchor;
 use crate::steerer::registry::{Steerer, SteererRegistry};
 use crate::store::persistence::steering::EnrolmentRow;
 
-fn is_work_lane(turn_origin: &str) -> bool {
+pub(super) fn is_work_lane(turn_origin: &str) -> bool {
     matches!(turn_origin, "primary" | "primary_first")
 }
 
-fn response_trigger_gate(
+pub(crate) fn response_trigger_gate(
     trigger_point: &str,
     stop_reason: Option<&str>,
     text_non_empty: bool,
@@ -129,27 +123,4 @@ pub async fn resolve_trigger_steerers<'r>(
         steerers,
         enrolment_by_steerer_id: Some(enrolled_map),
     })
-}
-
-pub async fn run_loop_and_record_breaker(
-    ctx: &FleetCtx,
-    target: &EvalTarget,
-    eval_inputs: &EvalInputs,
-    selection: &SteererSelection<'_>,
-    debounce: &mut HashMap<(String, i64), DebounceLedger>,
-    breaker: &mut CircuitBreaker,
-) {
-    let mut llm_outcome = LlmCallOutcome::default();
-    run_steerer_loop(
-        target,
-        eval_inputs,
-        selection,
-        ctx,
-        debounce,
-        &mut llm_outcome,
-    )
-    .await;
-    if !llm_outcome.refused {
-        breaker.record(!llm_outcome.failed, Instant::now());
-    }
 }

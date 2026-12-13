@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH due AS (UPDATE state.session_inputs SET due_at=now() WHERE id=$1 RETURNING work_id)\n         UPDATE state.session_work SET due_at=now() WHERE id IN (SELECT work_id FROM due)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "818cc540ad649e776b47567bd21ddcde91c9fc78b9adb4ae2e4b5249e77e0595"
+}

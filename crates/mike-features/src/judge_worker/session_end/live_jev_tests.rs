@@ -3,15 +3,17 @@ use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::LivePoll;
+use crate::actor_test_support::{SessionShape, seed_shaped_session};
 use crate::analysis::EmbeddingService;
 use crate::analysis::embeddings::EmbeddingConfig;
-use crate::judge_worker::ownership_test_support::Fixture;
 use crate::judge_worker::session_end::run::SessionJudgementV3;
 use crate::judge_worker::session_end::schema::SessionVerdictV3;
 use crate::llm::OpenRouterClient;
 use crate::llm::decisions::point::Decider;
 use crate::llm::decisions::record::DecisionMode;
+use crate::session_state::SessionKind;
 use crate::settings::SettingsOverlay;
+use crate::store::test_support::TestDb;
 
 fn judged_by_model() -> SessionJudgementV3 {
     SessionJudgementV3 {
@@ -63,52 +65,82 @@ async fn stub(status: u16, body: Value) -> MockServer {
     server
 }
 
-fn decider(server: &MockServer, f: &Fixture) -> anyhow::Result<Decider> {
+async fn apply(reply: Option<(u16, Value)>) -> anyhow::Result<Option<(bool, SessionJudgementV3)>> {
+    let Some(databases) = TestDb::bootstrap().await? else {
+        return Ok(None);
+    };
+    let db = databases.acquire_shared().await?;
+    let persist = db.persist().await?;
+    let session = seed_shaped_session(
+        persist.pool(),
+        persist.sentinel_project_id().await?,
+        SessionShape::live(SessionKind::Interactive),
+    )
+    .await?;
+    let updated = sqlx::query(
+        "UPDATE memory.operator_turns SET user_prompt = 'Please implement the retry',
+            final_assistant_text = 'Implemented and tested the retry.' WHERE session_id = $1",
+    )
+    .bind(session.id)
+    .execute(persist.pool())
+    .await?;
+    assert_eq!(updated.rows_affected(), 1);
+    let server = match reply {
+        Some((status, body)) => Some(stub(status, body).await),
+        None => None,
+    };
     let client = OpenRouterClient::new(
         "sk-test".to_owned(),
         "typesafe/jev-1.14".to_owned(),
-        Some(server.uri()),
+        Some(
+            server
+                .as_ref()
+                .map_or_else(|| "http://127.0.0.1:1".to_owned(), MockServer::uri),
+        ),
         None,
     )?;
-    Decider::with_mode(
-        &client,
-        &f.persist,
-        &SettingsOverlay::default(),
-        crate::judge_worker::session_poll::jev::POINT,
-        DecisionMode::On,
-    )
-    .ok_or_else(|| anyhow::anyhow!("no decider"))
-}
-
-fn poll<'a>(
-    f: &'a Fixture,
-    embedding: &'a EmbeddingService,
-    jev: Option<&'a Decider>,
-) -> LivePoll<'a> {
-    LivePoll {
-        persist: &f.persist,
-        llm: &f.llm,
-        embedding,
-        bundle_id: f.bundle.id,
+    let decider = server
+        .as_ref()
+        .map(|_| {
+            Decider::with_mode(
+                &client,
+                &persist,
+                &SettingsOverlay::default(),
+                crate::judge_worker::session_poll::jev::POINT,
+                DecisionMode::On,
+            )
+            .ok_or_else(|| anyhow::anyhow!("no decider"))
+        })
+        .transpose()?;
+    let poll = LivePoll {
+        persist: &persist,
+        llm: &client,
+        embedding: &EmbeddingService::new(&EmbeddingConfig::default()),
+        bundle_id: 0,
         lookback_hours: 24,
         max_attempts_per_day: 5,
         batch: 10,
-        turn_judge_live_bundle_id: f.bundle.id,
+        turn_judge_live_bundle_id: 0,
         turn_confidence_threshold: 0.5,
-        jev,
+        jev: decider.as_ref(),
         config_memo: Default::default(),
+    };
+    let mut judged = judged_by_model();
+    let decided = poll.apply_jev(session.id, &mut judged).await.is_some();
+    if let Some(server) = server {
+        assert_eq!(server.received_requests().await.map_or(0, |r| r.len()), 1);
     }
+    persist.pool().close().await;
+    db.cleanup().await?;
+    Ok(Some((decided, judged)))
 }
 
 #[tokio::test]
 async fn live_poll_with_the_point_off_keeps_the_models_outcome() -> anyhow::Result<()> {
-    let Some(f) = Fixture::new(1).await? else {
+    let Some((decided, judged)) = apply(None).await? else {
         return Ok(());
     };
-    let embedding = EmbeddingService::new(&EmbeddingConfig::default());
-    let mut judged = judged_by_model();
-    let decided = poll(&f, &embedding, None).apply_jev(1, &mut judged).await;
-    assert!(decided.is_none());
+    assert!(!decided);
     assert_eq!(judged.verdict.outcome, "partial");
     assert!((judged.verdict.quality_score - 0.4).abs() < 1e-9);
     Ok(())
@@ -116,17 +148,10 @@ async fn live_poll_with_the_point_off_keeps_the_models_outcome() -> anyhow::Resu
 
 #[tokio::test]
 async fn live_poll_with_the_point_on_takes_outcome_and_quality_from_jev() -> anyhow::Result<()> {
-    let Some(f) = Fixture::new(1).await? else {
+    let Some((decided, judged)) = apply(Some((200, answered()))).await? else {
         return Ok(());
     };
-    let embedding = EmbeddingService::new(&EmbeddingConfig::default());
-    let server = stub(200, answered()).await;
-    let decider = decider(&server, &f)?;
-    let mut judged = judged_by_model();
-    let decided = poll(&f, &embedding, Some(&decider))
-        .apply_jev(1, &mut judged)
-        .await;
-    assert!(decided.is_some());
+    assert!(decided);
     assert_eq!(judged.verdict.outcome, "success");
     assert!((judged.verdict.quality_score - 1.0).abs() < 1e-9);
     assert_eq!(judged.verdict.overview, "overview text");
@@ -135,17 +160,10 @@ async fn live_poll_with_the_point_on_takes_outcome_and_quality_from_jev() -> any
 
 #[tokio::test]
 async fn live_poll_with_jev_failing_keeps_the_models_outcome() -> anyhow::Result<()> {
-    let Some(f) = Fixture::new(1).await? else {
+    let Some((decided, judged)) = apply(Some((500, json!({"error": "down"})))).await? else {
         return Ok(());
     };
-    let embedding = EmbeddingService::new(&EmbeddingConfig::default());
-    let server = stub(500, json!({"error": "down"})).await;
-    let decider = decider(&server, &f)?;
-    let mut judged = judged_by_model();
-    let decided = poll(&f, &embedding, Some(&decider))
-        .apply_jev(1, &mut judged)
-        .await;
-    assert!(decided.is_none());
+    assert!(!decided);
     assert_eq!(judged.verdict.outcome, "partial");
     assert!((judged.verdict.quality_score - 0.4).abs() < 1e-9);
     Ok(())

@@ -65,6 +65,9 @@ pub async fn deliver(
     steerer: &Steerer,
     note: &JevNote<'_>,
 ) -> Option<uuid::Uuid> {
+    if super::super::accepted::has_output() {
+        return None;
+    }
     let uuid = uuid::Uuid::new_v4();
     let (id, authority, mode) = insert(window, steerer, note, uuid).await?;
     let reminder = SystemReminder {
@@ -75,16 +78,7 @@ pub async fn deliver(
         },
         payload: build_steering_block_with(note.text, ReplyDemand::None),
     };
-    {
-        let mut store = window.ctx.store.write().await;
-        crate::injection::enqueue_if_admitted(
-            &window.ctx.injection_gate,
-            &mut store,
-            &window.target.session_id,
-            reminder,
-        );
-    }
-    let _ = window.ctx.event_tx.send(ProxyEvent::SteeringFired {
+    let event = ProxyEvent::SteeringFired {
         intervention_id: u64::try_from(id).unwrap_or(0),
         session_id: window.target.session_id.clone(),
         session_uuid: window.target.session_id.clone(),
@@ -97,6 +91,21 @@ pub async fn deliver(
         off_thread_topic: Some(note.topic.to_owned()),
         payload_text: Some(note.text.to_owned()),
         trigger_request_id: window.target.raw_id,
-    });
+    };
+    if super::super::accepted::active() {
+        super::super::accepted::deliver(&reminder, false);
+        super::super::accepted::broadcast(event);
+        return Some(uuid);
+    }
+    {
+        let mut store = window.ctx.store.write().await;
+        crate::injection::enqueue_if_admitted(
+            &window.ctx.injection_gate,
+            &mut store,
+            &window.target.session_id,
+            reminder,
+        );
+    }
+    let _ = window.ctx.event_tx.send(event);
     Some(uuid)
 }

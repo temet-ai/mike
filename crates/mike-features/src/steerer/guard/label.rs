@@ -293,7 +293,9 @@ fn give_up(rows: &[&GuardLabelCandidate], error: &str) -> Vec<EvaluationLabel> {
 
 async fn may_call(turn_id: i64, budget: i64, now: Instant) -> bool {
     let state = STATE.read().await;
-    budget > 0 && state.breaker_allows(now) && state.row_allows(turn_id, now)
+    budget > 0
+        && (crate::scoped_work::execution::current().is_some() || state.breaker_allows(now))
+        && state.row_allows(turn_id, now)
 }
 
 async fn label_one(
@@ -310,8 +312,18 @@ async fn label_one(
             done
         }
         Err(e) => {
+            if crate::scoped_work::execution::blocked().is_some() {
+                return Vec::new();
+            }
             let attempts = STATE.write().await.record_failure(turn_id, &e, now);
             tracing::warn!(turn_id, attempts, error = %e, "turn guard labeller: call failed");
+            if attempts < GIVE_UP_AFTER {
+                crate::scoped_work::execution::postpone(
+                    crate::store::persistence::scoped_work::inputs::Completion::Failure(
+                        "guard_label_failed",
+                    ),
+                );
+            }
             if attempts >= GIVE_UP_AFTER {
                 give_up(rows, &e)
             } else {
@@ -346,6 +358,11 @@ async fn write_labels(persist: &PersistHandle, labels: &[EvaluationLabel]) -> u6
     match persist.steerer().apply_evaluation_labels(labels).await {
         Ok(n) => n,
         Err(error) => {
+            crate::scoped_work::execution::postpone(
+                crate::store::persistence::scoped_work::inputs::Completion::Failure(
+                    "guard_write_failed",
+                ),
+            );
             tracing::warn!(%error, count = labels.len(), "turn guard labeller: label write failed");
             0
         }
@@ -370,7 +387,15 @@ pub async fn run_pass(pass: &LabelPass<'_>) -> LabelReport {
         .steerer()
         .guard_label_candidates(steerer.id, PASS_LIMIT, settings.label_live_passes)
         .await
-        .unwrap_or_default();
+        .unwrap_or_else(|err| {
+            tracing::warn!(error = %err, "guard candidates unavailable");
+            crate::scoped_work::execution::postpone(
+                crate::store::persistence::scoped_work::inputs::Completion::Failure(
+                    "guard_read_failed",
+                ),
+            );
+            Vec::new()
+        });
     report.candidates = candidates.len();
     let ends = session_ends(pass.persist, &candidates).await;
     let mut labels = Vec::new();
@@ -400,6 +425,11 @@ pub async fn run_pass(pass: &LabelPass<'_>) -> LabelReport {
         }
     }
     labels.extend(run_calls(pass, steerer.id, pending, &ends, &mut report).await);
+    if report.waiting > 0 {
+        crate::scoped_work::execution::postpone(
+            crate::store::persistence::scoped_work::inputs::Completion::Wait("settling", 300),
+        );
+    }
     report.labelled = write_labels(pass.persist, &labels).await;
     report
 }
