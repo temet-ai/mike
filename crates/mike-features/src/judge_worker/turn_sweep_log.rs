@@ -1,3 +1,4 @@
+#[cfg(any(test, feature = "test-seams"))]
 use std::time::Duration;
 
 use crate::analysis::judge::JudgeLabel;
@@ -7,18 +8,21 @@ pub fn log_turn_session_lookup_failed(turn_id: i64, e: &PersistError) {
     tracing::warn!(turn_id, error = %e, "judge_worker: session lookup for llm call attribution failed");
 }
 
-pub fn log_sweep_deferred(defer: Duration) {
+#[cfg(any(test, feature = "test-seams"))]
+pub(super) fn log_sweep_deferred(defer: Duration) {
     tracing::debug!(
         defer_ms = defer.as_millis(),
         "judge_worker: no llm budget available — sweep deferred, nothing claimed"
     );
 }
 
-pub fn log_sweep_breaker_open() {
+#[cfg(any(test, feature = "test-seams"))]
+pub(super) fn log_sweep_breaker_open() {
     tracing::debug!("judge_worker: circuit breaker open — skipping sweep");
 }
 
-pub fn log_sweep_probing(turn_id: i64) {
+#[cfg(any(test, feature = "test-seams"))]
+pub(super) fn log_sweep_probing(turn_id: i64) {
     tracing::info!(turn_id, "judge_worker: circuit breaker probing recovery");
 }
 

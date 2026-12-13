@@ -213,7 +213,7 @@ pub(crate) async fn publish(
     let Some(row) = sqlx::query!(
         r#"SELECT e.*, (w.pending_generation = $3 AND NOT EXISTS (
               SELECT 1 FROM session_judges.verdicts v
-               WHERE v.session_id=w.session_id AND v.mode='live'
+               WHERE v.session_id=w.session_id AND v.mode = 'live'
                  AND v.id IS DISTINCT FROM e.verdict_id AND v.judged_at>e.judged_at
            )) AS "latest!"
            FROM state.session_judge_effects e

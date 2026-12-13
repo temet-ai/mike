@@ -13,13 +13,21 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 use crate::db_helpers;
 
 pub(super) struct Promoted {
-    pub(super) _db: mike::store::test_support::TestDbHandle,
+    db: mike::store::test_support::TestDbHandle,
     pub(super) pool: PgPool,
     pub(super) state: AppState,
     pub(super) or_mock: MockServer,
     pub(super) bundle_id: i64,
     pub(super) session_uuid: String,
     pub(super) turns: Vec<i64>,
+}
+
+impl Promoted {
+    pub(super) async fn cleanup(self) -> anyhow::Result<()> {
+        self.state.shutdown().cancel();
+        self.pool.close().await;
+        self.db.cleanup().await
+    }
 }
 
 fn v2_response() -> serde_json::Value {
@@ -238,7 +246,7 @@ pub(super) async fn promoted(
         .await;
     let state = judge_state(&db.database_url, or_mock.uri()).await?;
     Ok(Some(Promoted {
-        _db: db,
+        db,
         pool,
         state,
         or_mock,

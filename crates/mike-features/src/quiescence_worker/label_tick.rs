@@ -17,10 +17,6 @@ use crate::store::persistence::{PersistError, scoped_work::inputs::Completion};
 
 pub const LABEL_EVERY_TICKS: u64 = 5;
 
-pub fn is_label_tick(tick: u64) -> bool {
-    tick > 0 && tick.is_multiple_of(LABEL_EVERY_TICKS)
-}
-
 fn eval_client(ctx: &SweepContext<'_>) -> Option<OpenRouterClient> {
     labeller_client(ctx.config, ctx.settings, ctx.usage_sink, ctx.key_slot)
 }
@@ -166,10 +162,15 @@ mod tests {
         assert!(boot_ignored.is_none());
     }
 
-    use super::is_label_tick;
-
     #[test]
     fn labeller_runs_every_fifth_tick() {
+        let tick = super::super::SWEEP_INTERVAL;
+        let crate::worker_state::Cadence::Every(period) = super::super::records::LABELS.cadence
+        else {
+            panic!("labels must run periodically");
+        };
+        assert_eq!(period, tick * 5);
+        let is_label_tick = |n: u32| n > 0 && (tick * n).as_secs().is_multiple_of(period.as_secs());
         assert!(!is_label_tick(0));
         assert!(!is_label_tick(4));
         assert!(is_label_tick(5));

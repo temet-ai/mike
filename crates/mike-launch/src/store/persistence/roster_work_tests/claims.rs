@@ -56,7 +56,7 @@ async fn roster_claim_disallowed_and_ended_sessions_do_not_fill_batch() -> anyho
     assert_eq!(jobs.len(), 1);
     assert_eq!(jobs[0].claim.session_id(), eligible);
     let print_work = sqlx::query_scalar!(
-        "SELECT count(*) FROM state.session_work WHERE session_id = $1",
+        "SELECT count(*) FROM state.session_work WHERE session_id = $1 AND actor_kind = 'roster_side_call'",
         print
     )
     .fetch_one(fx.persist.pool())

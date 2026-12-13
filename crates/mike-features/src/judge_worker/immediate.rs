@@ -1,29 +1,19 @@
-use std::time::Duration;
-
 use crate::session_jobs::Actor;
 use crate::state::AppState;
 use crate::store::persistence::PersistError;
 use crate::store::persistence::scoped_work::inputs::{Completion, Input};
 use tokio_util::sync::CancellationToken;
 
-use crate::circuit_breaker::CircuitBreaker;
 use crate::llm::OpenRouterClient;
-use crate::logged::ok_or_warn;
 use crate::mike_state::InForce;
-use crate::session_state::actors;
-use crate::settings::SettingsOverlay;
-use crate::store::models::ProxyEvent;
 use crate::store::persistence::PersistHandle;
 
-use super::live_judge::{LiveJudge, announce_bundle, judge_and_promote, load_live_bundle};
+use super::live_judge::{LiveJudge, announce_bundle, load_live_bundle};
 use super::live_shared::LiveJudgeShared;
-use super::turn_sweep::reserve_claim_batch;
 use crate::worker_state::{Cadence, WorkerSpec};
 
 pub const WORKER: WorkerSpec =
     WorkerSpec::new("judge_worker:immediate", Cadence::Event { backstop: None });
-
-const PER_SESSION_LIMIT: i64 = 5;
 
 pub struct ImmediateJudge {
     pub persist: PersistHandle,
@@ -36,84 +26,7 @@ pub struct ImmediateJudge {
     pub shutdown: CancellationToken,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ImmediateTarget {
-    pub bundle_id: i64,
-    pub delay: Duration,
-}
-
-pub fn immediate_target(
-    judge_worker_on: bool,
-    overlay: &SettingsOverlay,
-    human_prompt: &str,
-) -> Option<ImmediateTarget> {
-    if !judge_worker_on || !overlay.turn_judge_immediate || overlay.turn_judge_live_bundle_id <= 0 {
-        return None;
-    }
-    if !crate::wire::genuine::is_genuine_text(human_prompt) {
-        return None;
-    }
-    Some(ImmediateTarget {
-        bundle_id: overlay.turn_judge_live_bundle_id,
-        delay: Duration::from_millis(
-            u64::try_from(overlay.turn_judge_immediate_delay_ms).unwrap_or(0),
-        ),
-    })
-}
-
 impl ImmediateJudge {
-    pub fn target_for(&self, event: &ProxyEvent) -> Option<(String, ImmediateTarget)> {
-        let ProxyEvent::OperatorTurnClosed {
-            session_id,
-            human_prompt,
-            ..
-        } = event
-        else {
-            return None;
-        };
-        let target = immediate_target(
-            self.toggles.toggles().judge_worker,
-            &self.settings.settings(),
-            human_prompt,
-        )?;
-        Some((session_id.clone(), target))
-    }
-
-    pub async fn judge_session(
-        &self,
-        session_uuid: &str,
-        target: ImmediateTarget,
-        breaker: &mut CircuitBreaker,
-    ) -> usize {
-        self.try_judge_session(session_uuid, target, breaker)
-            .await
-            .unwrap_or(0)
-    }
-
-    async fn claim_session(&self, session_uuid: &str, bundle_id: i64) -> Option<Vec<i64>> {
-        let session_db_id = ok_or_warn(
-            self.persist.resolve_session_db_id(session_uuid).await,
-            "immediate_judge.session_lookup",
-        )??;
-        if !actors::decide_one(&self.persist, &super::turn_sweep::POLICY, session_db_id)
-            .await
-            .acts()
-        {
-            return None;
-        }
-        ok_or_warn(
-            crate::dossier::worker::build_for_sessions(&self.persist, &[session_db_id]).await,
-            "immediate_judge.turn_facts_build",
-        );
-        let ids = ok_or_warn(
-            self.persist
-                .claim_live_candidates_for_session(session_db_id, bundle_id, PER_SESSION_LIMIT)
-                .await,
-            "immediate_judge.claim",
-        )?;
-        (!ids.is_empty()).then_some(ids)
-    }
-
     fn live_judge<'a>(
         &'a self,
         llm: &'a OpenRouterClient,
@@ -139,42 +52,6 @@ impl ImmediateJudge {
                 crate::analysis::judge::jev::POINT,
             ),
         }
-    }
-
-    async fn try_judge_session(
-        &self,
-        session_uuid: &str,
-        target: ImmediateTarget,
-        breaker: &mut CircuitBreaker,
-    ) -> Option<usize> {
-        let ids = self.claim_session(session_uuid, target.bundle_id).await?;
-        let judged = self.judge_claimed(&ids, target, breaker).await;
-        if judged.is_none() {
-            ok_or_warn(
-                self.persist.release_judge_leases(&ids).await,
-                "immediate_judge.release_leases",
-            );
-        }
-        judged
-    }
-
-    async fn judge_claimed(
-        &self,
-        ids: &[i64],
-        target: ImmediateTarget,
-        breaker: &mut CircuitBreaker,
-    ) -> Option<usize> {
-        let llm = crate::llm::key::keyed_client(&self.llm, &self.key_slot)?;
-        let bundle = load_live_bundle(&self.persist, &self.shared, target.bundle_id).await?;
-        announce_bundle(&self.persist, &self.shared, &bundle).await;
-        let reservation =
-            reserve_claim_batch(&llm, false, i64::try_from(ids.len()).unwrap_or(1)).ok()?;
-        let judge = self.live_judge(&llm, &bundle);
-        Some(
-            judge_and_promote(&judge, &reservation, breaker, ids)
-                .await
-                .promoted,
-        )
     }
 }
 
@@ -252,9 +129,147 @@ async fn process(
     super::live_judge::process_input(&immediate.live_judge(&client, &bundle), turn).await
 }
 
+#[cfg(any(test, feature = "test-seams"))]
+mod test_support {
+    use super::super::live_judge::judge_and_promote;
+    use super::super::turn_sweep::reserve_claim_batch;
+    use super::*;
+    use crate::circuit_breaker::CircuitBreaker;
+    use crate::logged::ok_or_warn;
+    use crate::session_state::actors;
+    use crate::settings::SettingsOverlay;
+    use crate::store::models::ProxyEvent;
+    use std::time::Duration;
+    const PER_SESSION_LIMIT: i64 = 5;
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub(in crate::judge_worker) struct ImmediateTarget {
+        pub bundle_id: i64,
+        pub delay: Duration,
+    }
+
+    pub(super) fn immediate_target(
+        judge_worker_on: bool,
+        overlay: &SettingsOverlay,
+        human_prompt: &str,
+    ) -> Option<ImmediateTarget> {
+        if !judge_worker_on
+            || !overlay.turn_judge_immediate
+            || overlay.turn_judge_live_bundle_id <= 0
+        {
+            return None;
+        }
+        if !crate::wire::genuine::is_genuine_text(human_prompt) {
+            return None;
+        }
+        Some(ImmediateTarget {
+            bundle_id: overlay.turn_judge_live_bundle_id,
+            delay: Duration::from_millis(
+                u64::try_from(overlay.turn_judge_immediate_delay_ms).unwrap_or(0),
+            ),
+        })
+    }
+
+    impl ImmediateJudge {
+        pub(in crate::judge_worker) fn target_for(
+            &self,
+            event: &ProxyEvent,
+        ) -> Option<(String, ImmediateTarget)> {
+            let ProxyEvent::OperatorTurnClosed {
+                session_id,
+                human_prompt,
+                ..
+            } = event
+            else {
+                return None;
+            };
+            let target = immediate_target(
+                self.toggles.toggles().judge_worker,
+                &self.settings.settings(),
+                human_prompt,
+            )?;
+            Some((session_id.clone(), target))
+        }
+
+        pub(in crate::judge_worker) async fn judge_session(
+            &self,
+            session_uuid: &str,
+            target: ImmediateTarget,
+            breaker: &mut CircuitBreaker,
+        ) -> usize {
+            self.try_judge_session(session_uuid, target, breaker)
+                .await
+                .unwrap_or(0)
+        }
+
+        async fn claim_session(&self, session_uuid: &str, bundle_id: i64) -> Option<Vec<i64>> {
+            let session_db_id = ok_or_warn(
+                self.persist.resolve_session_db_id(session_uuid).await,
+                "immediate_judge.session_lookup",
+            )??;
+            if !actors::decide_one(
+                &self.persist,
+                &super::super::turn_sweep::POLICY,
+                session_db_id,
+            )
+            .await
+            .acts()
+            {
+                return None;
+            }
+            ok_or_warn(
+                crate::dossier::worker::build_for_sessions(&self.persist, &[session_db_id]).await,
+                "immediate_judge.turn_facts_build",
+            );
+            let ids = ok_or_warn(
+                self.persist
+                    .claim_live_candidates_for_session(session_db_id, bundle_id, PER_SESSION_LIMIT)
+                    .await,
+                "immediate_judge.claim",
+            )?;
+            (!ids.is_empty()).then_some(ids)
+        }
+
+        async fn try_judge_session(
+            &self,
+            session_uuid: &str,
+            target: ImmediateTarget,
+            breaker: &mut CircuitBreaker,
+        ) -> Option<usize> {
+            let ids = self.claim_session(session_uuid, target.bundle_id).await?;
+            let judged = self.judge_claimed(&ids, target, breaker).await;
+            if judged.is_none() {
+                ok_or_warn(
+                    self.persist.release_judge_leases(&ids).await,
+                    "immediate_judge.release_leases",
+                );
+            }
+            judged
+        }
+
+        async fn judge_claimed(
+            &self,
+            ids: &[i64],
+            target: ImmediateTarget,
+            breaker: &mut CircuitBreaker,
+        ) -> Option<usize> {
+            let llm = crate::llm::key::keyed_client(&self.llm, &self.key_slot)?;
+            let bundle = load_live_bundle(&self.persist, &self.shared, target.bundle_id).await?;
+            announce_bundle(&self.persist, &self.shared, &bundle).await;
+            let reservation =
+                reserve_claim_batch(&llm, false, i64::try_from(ids.len()).unwrap_or(1)).ok()?;
+            let judge = self.live_judge(&llm, &bundle);
+            Some(
+                judge_and_promote(&judge, &reservation, breaker, ids)
+                    .await
+                    .promoted,
+            )
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::immediate_target;
+    use super::test_support::immediate_target;
     use crate::settings::SettingsOverlay;
 
     fn overlay(bundle: i64, immediate: bool) -> SettingsOverlay {

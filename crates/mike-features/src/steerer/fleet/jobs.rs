@@ -35,9 +35,7 @@ async fn process(ctx: &FleetCtx, job: &Input, actor: Actor) -> ResultJob {
     let Some(req) = db.fetch_request_by_id(target.raw_id).await? else {
         return Ok(Completion::Wait("capture_pending", 15));
     };
-    if req.session_id != target.session_id
-        || !matches!(req.turn_origin.as_str(), "primary" | "primary_first")
-    {
+    if req.session_id != target.session_id || !triggers::is_work_lane(&req.turn_origin) {
         return Ok(Completion::Skip);
     }
     if req
@@ -74,8 +72,6 @@ async fn intake(
     req: &InterceptedRequest,
 ) -> ResultJob {
     let prompt = strip_harness_scaffold(&req.human_prompt);
-    let human = user_prompt_trigger::typed_by_a_person(target.raw_id, &target.session_id, &prompt)
-        && crate::steerer::correction_classifier::acts(Some(db), Some(job.claim.session_id()));
     let registry = ctx.steerer_registry.load_full();
     let Some(selection) = triggers::resolve_trigger_steerers(
         ctx,
@@ -89,6 +85,14 @@ async fn intake(
     else {
         return Ok(Completion::Failure("enrolment_lookup"));
     };
+    let human = user_prompt_trigger::record_prompt(
+        ctx,
+        target,
+        job.session_uuid,
+        job.claim.session_id(),
+        &prompt,
+    )
+    .await;
     let mut steps = Vec::new();
     let completed = req.completed_at.unwrap_or_else(Utc::now);
     for (n, s) in live_before_shadow(&selection.steerers).iter().enumerate() {
@@ -110,10 +114,6 @@ async fn intake(
                 completed + chrono::Duration::seconds(wait.min(86400)),
             );
         }
-    }
-    if human {
-        user_prompt_trigger::accrete_ask_ledger(ctx, job.session_uuid, target.raw_id, &prompt)
-            .await;
     }
     if let Some(wait) = crate::scoped_work::execution::blocked() {
         return Ok(wait);

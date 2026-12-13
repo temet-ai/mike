@@ -70,7 +70,7 @@ fn sha12(text: &str) -> String {
 }
 
 struct Swept {
-    _db: mike::store::test_support::TestDbHandle,
+    db: mike::store::test_support::TestDbHandle,
     pool: PgPool,
     or_mock: MockServer,
 }
@@ -97,7 +97,7 @@ async fn run_sweep(session_id: &str, with_override: bool) -> anyhow::Result<Opti
     mike::judge_worker::run_judge_once(&state).await?;
     shutdown.cancel();
     Ok(Some(Swept {
-        _db: test_db,
+        db: test_db,
         pool,
         or_mock,
     }))
@@ -107,7 +107,7 @@ async fn run_sweep(session_id: &str, with_override: bool) -> anyhow::Result<Opti
 async fn live_sweep_appends_one_projected_live_verdict_per_judged_turn_with_the_plain_r3_id()
 -> anyhow::Result<()> {
     let session_id = "12345678-f009-4f09-8f09-f09f09f09f01";
-    let Some(Swept { _db, pool, or_mock }) = run_sweep(session_id, false).await? else {
+    let Some(Swept { db, pool, or_mock }) = run_sweep(session_id, false).await? else {
         return Ok(());
     };
     let verdicts = live_verdicts(&pool, session_id).await?;
@@ -131,14 +131,15 @@ async fn live_sweep_appends_one_projected_live_verdict_per_judged_turn_with_the_
         stored, sent,
         "each input_text equals the user message sent to OpenRouter"
     );
-    Ok(())
+    pool.close().await;
+    db.cleanup().await
 }
 
 #[tokio::test]
 async fn live_sweep_with_prompt_override_stamps_r3_plus_sha12_on_both_records() -> anyhow::Result<()>
 {
     let session_id = "12345678-f009-4f09-8f09-f09f09f09f02";
-    let Some(Swept { _db, pool, .. }) = run_sweep(session_id, true).await? else {
+    let Some(Swept { db, pool, .. }) = run_sweep(session_id, true).await? else {
         return Ok(());
     };
     let expected = format!("{JUDGE_RUBRIC_VERSION}+{}", sha12(OVERRIDE_PROMPT));
@@ -151,5 +152,6 @@ async fn live_sweep_with_prompt_override_stamps_r3_plus_sha12_on_both_records() 
             .iter()
             .all(|v| v.as_deref() == Some(expected.as_str()))
     );
-    Ok(())
+    pool.close().await;
+    db.cleanup().await
 }

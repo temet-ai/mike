@@ -55,8 +55,10 @@ CREATE FUNCTION state.session_label_input() RETURNS trigger LANGUAGE plpgsql AS 
 BEGIN
     IF TG_TABLE_NAME='evaluations' THEN
         IF NEW.status <> 'dispatched' AND NEW.operator_turn_id IS NOT NULL THEN
-            PERFORM state.queue_session_input(NEW.session_id,'turn_guard_label','guard',NEW.operator_turn_id,
-                NEW.operator_turn_id,NULL,now());
+            IF EXISTS (SELECT 1 FROM steering.steerers WHERE id = NEW.steerer_id AND kind = 'turn_guard') THEN
+                PERFORM state.queue_session_input(NEW.session_id,'turn_guard_label','guard',NEW.operator_turn_id,
+                    NEW.operator_turn_id,NULL,now());
+            END IF;
             IF NEW.intervention_uuid IS NOT NULL THEN
                 PERFORM state.queue_session_input(NEW.session_id,'reply_label','reply',i.id,
                     NEW.operator_turn_id,NULL,CASE WHEN i.delivered_request_id IS NOT NULL THEN now()+interval '10 minutes'

@@ -121,6 +121,7 @@ impl PersistHandle {
         .await
     }
 
+    #[cfg(any(test, feature = "test-seams"))]
     pub async fn claim_live_candidates_for_session(
         &self,
         session_db_id: i64,

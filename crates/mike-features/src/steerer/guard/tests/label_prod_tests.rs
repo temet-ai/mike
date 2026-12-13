@@ -81,7 +81,7 @@ async fn persist()
     let Some(test_db) = TestDb::bootstrap().await? else {
         return Ok(None);
     };
-    let db = test_db.acquire_isolated().await?;
+    let db = test_db.acquire_shared().await?;
     let handle = db.persist().await?;
     let project = handle.sentinel_project_id().await?;
     let session = sqlx::query_scalar(
@@ -114,7 +114,7 @@ async fn labeller_prod_with_the_point_off_uses_the_length_rule() {
 
 #[tokio::test]
 async fn labeller_prod_with_the_point_on_takes_jevs_answer_and_asks_once() -> anyhow::Result<()> {
-    let Some((_db, persist, session)) = persist().await? else {
+    let Some((db, persist, session)) = persist().await? else {
         return Ok(());
     };
     let server = stub(200, answered(0.1)).await;
@@ -129,13 +129,14 @@ async fn labeller_prod_with_the_point_on_takes_jevs_answer_and_asks_once() -> an
     let server = stub(200, answered(0.95)).await;
     let answers = ProdAnswers::new(Some(decider(&server, &persist)?));
     assert_eq!(answers.of(&nudge).await, Some(true));
-    Ok(())
+    persist.pool().close().await;
+    db.cleanup().await
 }
 
 #[tokio::test]
 async fn labeller_prod_with_jev_failing_uses_the_length_rule_and_stops_asking() -> anyhow::Result<()>
 {
-    let Some((_db, persist, session)) = persist().await? else {
+    let Some((db, persist, session)) = persist().await? else {
         return Ok(());
     };
     let server = stub(500, json!({"error": "down"})).await;
@@ -153,13 +154,14 @@ async fn labeller_prod_with_jev_failing_uses_the_length_rule_and_stops_asking() 
         Some(false)
     );
     assert_eq!(server.received_requests().await.map_or(0, |r| r.len()), 1);
-    Ok(())
+    persist.pool().close().await;
+    db.cleanup().await
 }
 
 #[tokio::test]
 async fn labeller_and_proposer_share_one_answer_per_message_and_previous_reply()
 -> anyhow::Result<()> {
-    let Some((_db, persist, session)) = persist().await? else {
+    let Some((db, persist, session)) = persist().await? else {
         return Ok(());
     };
     let server = stub(200, answered(0.1)).await;
@@ -185,12 +187,13 @@ async fn labeller_and_proposer_share_one_answer_per_message_and_previous_reply()
     )
     .await;
     assert_eq!(server.received_requests().await.map_or(0, |r| r.len()), 2);
-    Ok(())
+    persist.pool().close().await;
+    db.cleanup().await
 }
 
 #[tokio::test]
 async fn labeller_sends_the_previous_reply_tail_as_a_fact() -> anyhow::Result<()> {
-    let Some((_db, persist, session)) = persist().await? else {
+    let Some((db, persist, session)) = persist().await? else {
         return Ok(());
     };
     let server = stub(200, answered(0.1)).await;
@@ -206,12 +209,13 @@ async fn labeller_sends_the_previous_reply_tail_as_a_fact() -> anyhow::Result<()
     let body = String::from_utf8_lossy(&request.body).into_owned();
     assert!(body.contains("I can do the first or the second."));
     assert!(body.contains("previous_reply_tail"));
-    Ok(())
+    persist.pool().close().await;
+    db.cleanup().await
 }
 
 #[tokio::test]
 async fn prod_detect_skips_ended_session() -> anyhow::Result<()> {
-    let Some((_db, persist, session)) = persist().await? else {
+    let Some((db, persist, session)) = persist().await? else {
         return Ok(());
     };
     crate::session_state::actors::calls::remember(persist.actor_views(&[session]).await?);
@@ -229,12 +233,13 @@ async fn prod_detect_skips_ended_session() -> anyhow::Result<()> {
 
     assert_eq!(answers.of(&row).await, Some(false));
     assert_eq!(server.received_requests().await.map_or(0, |r| r.len()), 0);
-    Ok(())
+    persist.pool().close().await;
+    db.cleanup().await
 }
 
 #[tokio::test]
 async fn labeller_rechecks_missing_state_without_memoizing_the_fallback() -> anyhow::Result<()> {
-    let Some((_db, persist, session)) = persist().await? else {
+    let Some((db, persist, session)) = persist().await? else {
         return Ok(());
     };
     let missing = session + 1_000_000;
@@ -262,5 +267,6 @@ async fn labeller_rechecks_missing_state_without_memoizing_the_fallback() -> any
     assert_eq!(answers.of(&row).await, Some(false));
     assert_eq!(answers.of(&row).await, Some(false));
     assert_eq!(server.received_requests().await.map_or(0, |r| r.len()), 1);
-    Ok(())
+    persist.pool().close().await;
+    db.cleanup().await
 }

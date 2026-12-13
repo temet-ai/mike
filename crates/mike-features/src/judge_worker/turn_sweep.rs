@@ -19,10 +19,11 @@ use crate::store::persistence::{JudgeCandidateRow, PersistHandle};
 
 use super::turn_sweep_log::{
     log_already_stamped, log_below_threshold, log_mark_judge_failed_failed, log_stamp_failed,
-    log_stamped, log_sweep_breaker_open, log_sweep_deferred, log_sweep_probing,
-    log_sweep_stopped_credential_failure, log_sweep_stopped_refused, log_sweep_tripped,
-    log_turn_session_lookup_failed,
+    log_stamped, log_sweep_stopped_credential_failure, log_sweep_stopped_refused,
+    log_sweep_tripped, log_turn_session_lookup_failed,
 };
+#[cfg(any(test, feature = "test-seams"))]
+use super::turn_sweep_log::{log_sweep_breaker_open, log_sweep_deferred, log_sweep_probing};
 use super::v2_judge::verdict_usage;
 
 pub const POLICY: Policy = Policy::new("turn_judge", PEOPLE).within(DAY);
@@ -173,7 +174,8 @@ pub(super) async fn process_legacy(
     )
 }
 
-pub async fn run_judge_sweep(
+#[cfg(any(test, feature = "test-seams"))]
+pub(super) async fn run_judge_sweep(
     persist: &PersistHandle,
     llm: &OpenRouterClient,
     breaker: &mut CircuitBreaker,
@@ -210,6 +212,7 @@ pub async fn run_judge_sweep(
     Ok(SweepReport::labeled(labeled))
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 async fn build_dossier_for_claimed(persist: &PersistHandle, candidates: &[JudgeCandidateRow]) {
     let turn_ids: Vec<i64> = candidates.iter().map(|c| c.turn_id).collect();
     if let Err(e) = crate::dossier::worker::build_for_claimed_turns(persist, &turn_ids).await {
@@ -217,6 +220,7 @@ async fn build_dossier_for_claimed(persist: &PersistHandle, candidates: &[JudgeC
     }
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 async fn judge_candidates(
     persist: &PersistHandle,
     llm: &OpenRouterClient,

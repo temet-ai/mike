@@ -161,7 +161,13 @@ async fn requests_update_completion_sends_one_scoped_notification() -> anyhow::R
     ))
     .await?;
     let seen = fx.notifications_until_marker().await?;
-    assert_eq!(seen.len(), 1, "notifications: {seen:?}");
+    assert_eq!(seen.len(), 2, "notifications: {seen:?}");
+    assert_eq!(
+        seen[1],
+        serde_json::json!({
+            "table": "session_work", "op": "INSERT", "id": "state.session_work", "session_id": null
+        })
+    );
     assert_eq!(seen[0]["table"], "requests");
     assert_eq!(seen[0]["op"], "UPDATE");
     assert_eq!(seen[0]["id"], REQUEST_ID.to_string());
