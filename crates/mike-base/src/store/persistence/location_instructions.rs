@@ -1,6 +1,6 @@
 use uuid::Uuid;
 
-use super::{PersistError, PersistHandle};
+use super::PersistError;
 use crate::workspace::instruction_files::InstructionFile;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,7 +41,8 @@ impl Columns {
 
 type Tx<'a> = sqlx::Transaction<'a, sqlx::Postgres>;
 
-impl PersistHandle {
+#[cfg(any(test, feature = "test-seams"))]
+impl super::PersistHandle {
     pub async fn record_location_instructions(
         &self,
         machine: Uuid,

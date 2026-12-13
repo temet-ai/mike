@@ -2,7 +2,9 @@ use serde_json::{Value, json};
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
-use super::documents::{MachineSourceInput, RegisteredSource, SourceInput, SourceOwner};
+#[cfg(test)]
+use super::documents::{MachineSourceInput, SourceOwner};
+use super::documents::{RegisteredSource, SourceInput};
 use super::invalid;
 use crate::store::persistence::PersistError;
 use crate::store::persistence::project_state::mark_scope_writer;
@@ -45,7 +47,10 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
         tx.commit().await?;
         Ok(registered)
     }
+}
 
+#[cfg(test)]
+impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
     pub async fn stored_source_root(
         self,
         owner: SourceOwner,
