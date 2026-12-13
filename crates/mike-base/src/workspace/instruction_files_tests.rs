@@ -30,10 +30,17 @@ fn instruction_files_in_a_checkout_lists_each_kind_sorted_by_path() -> anyhow::R
     write(&root.join(".claude/rules/deep/b.md"), "rule b")?;
     write(&root.join(".claude/rules/notes.txt"), "not markdown")?;
     write(&root.join(".claude/agents/x.md"), "agent")?;
+    write(&root.join(".claude/skills/.mike-installed.json"), "{}")?;
     write(&root.join(".claude/skills/s/SKILL.md"), "skill")?;
     write(&root.join(".claude/skills/s/reference.md"), "not the skill")?;
     write(&root.join("src/CLAUDE.md"), "nested, loaded on demand")?;
 
+    let mut cache = super::Cache::new();
+    let mut bytes = 0;
+    let cached = super::cached_files(root, &mut cache, &[], &mut bytes)?;
+    assert!(cached.iter().any(|file| {
+        file.kind == InstructionKind::Skill && file.rel_path == ".claude/skills/s/SKILL.md"
+    }));
     assert_eq!(
         listed(root),
         vec![

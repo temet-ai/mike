@@ -38,7 +38,7 @@ use serde_json::{Value, json};
 
 use crate::analysis::embeddings::EmbeddingService;
 use crate::dossier::view::types::AsOf;
-use crate::llm::{LlmError, OpenRouterClient};
+use crate::llm::{LlmError, LlmRole, OpenRouterClient};
 use crate::semantic::SemanticConfig;
 use crate::semantic::neighbours::Retriever;
 use crate::semantic::retrieve::{Audience, QuerySubject, RetrievedKind, Scope, SemanticQuery};
@@ -310,6 +310,15 @@ async fn reserve_candidate(
 ) -> bool {
     if candidate.confidence < deps.settings.min_confidence {
         return true;
+    }
+    // A shared pause already supplies the retry deadline. Check it before
+    // charging today's allowance, even when the local limiter is also full.
+    let provider = deps.llm.target().provider;
+    if let Err(error) =
+        crate::scoped_work::execution::check_resource(provider, LlmRole::LessonProposer).await
+    {
+        record_candidate_error(report, candidate.verdict_id, error.into());
+        return false;
     }
     if deps.llm.budget().calls_now == 0 {
         report.budget_exhausted = true;

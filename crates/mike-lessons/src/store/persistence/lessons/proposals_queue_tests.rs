@@ -1,9 +1,10 @@
 use super::{fixture, unit_embedding};
 use crate::lesson_proposer::{
-    ProposedLesson, ProposerSettings, WriteOutcome, dedupe::Embedded, write,
+    ProposedLesson, ProposerDeps, ProposerSettings, WriteOutcome, dedupe::Embedded, write,
 };
 use crate::store::persistence::lessons::proposals::queue::SavedProposal;
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
+use crate::store::persistence::scoped_work::inputs::{Completion, Input};
 use crate::store::persistence::test_support;
 
 #[tokio::test]
@@ -323,9 +324,9 @@ async fn refused_limiter_does_not_consume_durable_proposer_allowance() -> anyhow
     let llm = crate::llm::OpenRouterClient::new_with_limiter(
         String::new(),
         "test-model".to_owned(),
+        Some("http://127.0.0.1:1".to_owned()),
         None,
-        None,
-        limiter,
+        limiter.clone(),
     )?
     .with_role(crate::llm::LlmRole::LessonProposer);
     let embedding = crate::analysis::EmbeddingService::new(&crate::analysis::EmbeddingConfig {
@@ -337,7 +338,7 @@ async fn refused_limiter_does_not_consume_durable_proposer_allowance() -> anyhow
     });
     let semantic = crate::semantic::SemanticConfig::default();
     let settings = ProposerSettings::default();
-    let deps = crate::lesson_proposer::ProposerDeps {
+    let deps = ProposerDeps {
         persist: &fx.handle,
         llm: &llm,
         embedding: &embedding,
@@ -349,7 +350,105 @@ async fn refused_limiter_does_not_consume_durable_proposer_allowance() -> anyhow
     assert_eq!(report.candidates, 1);
     assert!(report.budget_exhausted);
     assert_eq!(report.errors, 0);
+
+    let other = super::seed_verdict(
+        &fx.handle,
+        super::OTHER_SESSION,
+        fx.project_id,
+        0.9,
+        "resolved",
+        true,
+    )
+    .await?;
+    sqlx::query(
+        "INSERT INTO state.session_resource_pause(resource, until_at) VALUES
+         ('openrouter', now() + interval '2 minutes'),
+         ('openrouter/lesson_proposer', now() + interval '15 minutes')",
+    )
+    .execute(fx.handle.pool())
+    .await?;
+    let mut candidates =
+        crate::lesson_proposer::select::select_candidates(&fx.handle, &settings).await?;
+    candidates.sort_by_key(|c| c.verdict_id);
+    assert_eq!(candidates.len(), 2);
+    let first = correction_input(super::SESSION, &candidates[0])?;
+    let second = correction_input(super::OTHER_SESSION, &candidates[1])?;
+    assert_eq!(first.source_id, fx.verdict_id);
+    assert_eq!(second.source_id, other.verdict_id);
+    // A shared pause wins even if the local limiter has also run out.
+    assert_paused(&deps, &first).await;
+    limiter.reset();
+    assert!(llm.budget().calls_now > 0);
+    tokio::join!(assert_paused(&deps, &first), assert_paused(&deps, &second));
+
+    limiter.exhaust_rate();
+    let evidence_only = ProposerSettings {
+        min_confidence: 1.0,
+        ..settings.clone()
+    };
+    let report = crate::lesson_proposer::corrections(&ProposerDeps {
+        settings: &evidence_only,
+        ..deps
+    })
+    .await;
+    assert_eq!(report.evidence_only, 2);
+    assert_eq!(report.errors, 0);
+    assert!(!report.budget_exhausted);
     assert!(fx.handle.lessons().reserve_lesson_proposer_call(1).await?);
     fx.db.cleanup().await?;
     Ok(())
+}
+
+async fn assert_paused(deps: &ProposerDeps<'_>, input: &Input) {
+    let result = crate::scoped_work::execution::scoped(deps.persist, input, async {
+        let report = crate::lesson_proposer::corrections(deps).await;
+        assert_eq!(report.candidates, 1);
+        assert!(report.budget_exhausted);
+        assert_eq!(report.errors, 0);
+        Completion::Wait("budget", 300)
+    })
+    .await;
+    assert!(
+        matches!(result, Completion::Wait("resource_refused", 840..=900)),
+        "{result:?}"
+    );
+}
+
+// Selection uses the verdict ID. Admission must stop before a claim is used for a write.
+fn correction_input(
+    session: &str,
+    candidate: &crate::store::persistence::lessons::proposals::CorrectionCandidate,
+) -> anyhow::Result<Input> {
+    use crate::scoped_work::{ActorId, Executor, SubjectRef, WorkClaim, WorkKey};
+    let now = chrono::Utc::now();
+    let verdict = candidate.verdict_id;
+    Ok(Input {
+        claim: WorkClaim {
+            id: verdict,
+            key: WorkKey {
+                subject: SubjectRef::Session(candidate.session_id),
+                actor: ActorId {
+                    kind: "lesson_proposer".to_owned(),
+                    instance: String::new(),
+                },
+                purpose: "corrections".to_owned(),
+            },
+            generation: 1,
+            fence: 1,
+            executor: Executor {
+                machine: test_support::TEST_HOST_MACHINE,
+                boot_id: 1,
+            },
+            expires_at: now + chrono::Duration::minutes(5),
+            input_turn_id: Some(candidate.operator_turn_id),
+            input_changed_at: now,
+        },
+        item: verdict,
+        revision: 1,
+        event: "correction".to_owned(),
+        source_id: verdict,
+        request_id: None,
+        failures: 0,
+        session_uuid: session.parse()?,
+    })
 }
