@@ -1,13 +1,11 @@
+pub mod facts;
 use std::path::Path;
 
 use uuid::Uuid;
 
-use crate::store::persistence::location_instructions::LocationInstructions;
-use crate::store::persistence::location_lifecycle::{CheckoutMarks, CheckoutRow};
-use crate::store::persistence::location_move::LocationMove;
-use crate::store::persistence::{PersistError, PersistHandle};
+use crate::store::persistence::location_lifecycle::CheckoutMarks;
+use crate::store::persistence::location_lifecycle::CheckoutRow;
 use crate::workspace::git_repo::{RepoIdentity, off_request_threads, repo_identity};
-use crate::workspace::instruction_files::instruction_files;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct Seen {
@@ -47,80 +45,12 @@ fn knowledge_project(root: &Path) -> Option<Uuid> {
     config.get("project_uuid")?.as_str()?.parse().ok()
 }
 
-pub async fn watch_checkouts(
-    persist: &PersistHandle,
-    machine: Uuid,
-) -> Result<Vec<LocationMove>, PersistError> {
-    let rows = persist.checkout_rows(machine).await?;
-    let Some(seen) = look(&rows).await else {
-        return Ok(Vec::new());
-    };
-    persist
-        .record_checkout_marks(machine, &marks(&rows, &seen))
-        .await?;
-    if let Some(read) = read_instructions(&rows, &seen).await {
-        persist.record_location_instructions(machine, &read).await?;
-    }
-    if !any_vanished_main(&rows, &seen) {
-        return Ok(Vec::new());
-    }
-    let rows = persist.read_checkout_rows(machine).await?;
-    let Some(seen) = look(&rows).await else {
-        return Ok(Vec::new());
-    };
-    let mut moves = Vec::new();
-    for (location, root) in automatic_moves(&rows, &seen) {
-        moves.push(persist.move_location(location, &root).await?);
-    }
-    Ok(moves)
-}
-
 async fn look(rows: &[CheckoutRow]) -> Option<Vec<Seen>> {
     let reading = rows.to_vec();
     off_request_threads("checkout presence", move || {
         reading.iter().map(Seen::of).collect::<Vec<Seen>>()
     })
     .await
-}
-
-async fn read_instructions(
-    rows: &[CheckoutRow],
-    seen: &[Seen],
-) -> Option<Vec<LocationInstructions>> {
-    let present: Vec<(Uuid, String, Option<String>)> = rows
-        .iter()
-        .zip(seen)
-        .filter(|(_, seen)| seen.present)
-        .map(|(row, seen)| {
-            let branch = seen
-                .identity
-                .as_ref()
-                .and_then(|identity| identity.default_branch.clone());
-            (row.location_uuid, row.root_path.clone(), branch)
-        })
-        .collect();
-    if present.is_empty() {
-        return None;
-    }
-    off_request_threads("instruction files", move || {
-        present
-            .into_iter()
-            .map(
-                |(location_uuid, root, default_branch)| LocationInstructions {
-                    location_uuid,
-                    default_branch,
-                    files: instruction_files(Path::new(root.trim_end_matches('/'))),
-                },
-            )
-            .collect()
-    })
-    .await
-}
-
-fn any_vanished_main(rows: &[CheckoutRow], seen: &[Seen]) -> bool {
-    rows.iter()
-        .zip(seen)
-        .any(|(row, seen)| vanished_main(row, seen))
 }
 
 pub(super) fn marks(rows: &[CheckoutRow], seen: &[Seen]) -> CheckoutMarks {
@@ -130,7 +60,8 @@ pub(super) fn marks(rows: &[CheckoutRow], seen: &[Seen]) -> CheckoutMarks {
         if let Some(identity) = &seen.identity {
             let main_root = (identity.main_root != identity.checkout_root)
                 .then(|| identity.main_root.to_string_lossy().into_owned());
-            if parent_in(rows, row, main_root.as_deref()) != row.parent_location_uuid {
+            let parent = parent_in(rows, row, main_root.as_deref());
+            if parent != row.parent_location_uuid || (main_root.is_some() && parent.is_none()) {
                 marks.classify(row.location_uuid, main_root);
             }
         }

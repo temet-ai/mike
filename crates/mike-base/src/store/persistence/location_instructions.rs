@@ -1,6 +1,6 @@
 use uuid::Uuid;
 
-use super::{PersistError, PersistHandle};
+use super::PersistError;
 use crate::workspace::instruction_files::InstructionFile;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,7 +41,8 @@ impl Columns {
 
 type Tx<'a> = sqlx::Transaction<'a, sqlx::Postgres>;
 
-impl PersistHandle {
+#[cfg(any(test, feature = "test-seams"))]
+impl super::PersistHandle {
     pub async fn record_location_instructions(
         &self,
         machine: Uuid,
@@ -50,11 +51,8 @@ impl PersistHandle {
         if read.is_empty() {
             return Ok(());
         }
-        let columns = Columns::of(read);
         let mut tx = self.pool().begin().await?;
-        write_branches(&mut tx, machine, &columns).await?;
-        delete_gone_files(&mut tx, machine, &columns).await?;
-        upsert_files(&mut tx, machine, &columns).await?;
+        write_instructions(&mut tx, machine, read).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -130,5 +128,17 @@ async fn upsert_files(
     )
     .execute(&mut **tx)
     .await?;
+    Ok(())
+}
+
+pub(crate) async fn write_instructions(
+    tx: &mut Tx<'_>,
+    machine: Uuid,
+    read: &[LocationInstructions],
+) -> Result<(), PersistError> {
+    let columns = Columns::of(read);
+    write_branches(tx, machine, &columns).await?;
+    delete_gone_files(tx, machine, &columns).await?;
+    upsert_files(tx, machine, &columns).await?;
     Ok(())
 }

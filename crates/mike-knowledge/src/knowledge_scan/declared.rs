@@ -85,6 +85,16 @@ pub fn parse(
         path: config_path.to_path_buf(),
         source,
     })?;
+    let mut names = std::collections::HashSet::new();
+    for entry in &config.sources {
+        if !names.insert(&entry.name) {
+            return Err(DeclaredError::Invalid {
+                path: config_path.to_owned(),
+                name: entry.name.clone(),
+                reason: "a duplicate name",
+            });
+        }
+    }
     config
         .sources
         .into_iter()

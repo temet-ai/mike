@@ -109,28 +109,21 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
         .fetch_optional(&mut *tx)
         .await?
         .ok_or_else(|| invalid("Unknown knowledge source"))?;
+        if sqlx::query_scalar::<_, bool>(
+            "SELECT retired FROM state.knowledge_work WHERE source_uuid=$1",
+        )
+        .bind(source)
+        .fetch_optional(&mut *tx)
+        .await?
+        .unwrap_or(false)
+        {
+            return Err(invalid("Knowledge source retired by declaration"));
+        }
         if generation != input.generation {
             return Err(invalid("Scan generation conflict; rescan before retrying"));
         }
         let docs = serde_json::to_value(&input.documents)?;
-        sqlx::query!(
-            "INSERT INTO memory.knowledge_documents(source_uuid, relative_path)
-             SELECT $1, x.relative_path FROM jsonb_to_recordset($2) AS x(relative_path text)
-             ON CONFLICT(source_uuid, relative_path) DO UPDATE SET deleted_at = NULL
-             WHERE memory.knowledge_documents.deleted_at IS NOT NULL",
-            source,
-            &docs
-        )
-        .execute(&mut *tx)
-        .await?;
-        let changed = sqlx::query_file!(
-            "src/store/persistence/project_knowledge/ingest.sql",
-            source,
-            &docs
-        )
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
+        let changed = apply_documents(&mut tx, source, &docs).await?;
         sqlx::query!(
             "UPDATE memory.knowledge_documents SET deleted_at = now()
              WHERE source_uuid = $1 AND deleted_at IS NULL AND NOT EXISTS
@@ -142,58 +135,46 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
         .execute(&mut *tx)
         .await?;
         complete_scan(&mut tx, source).await?;
+        sqlx::query(
+            "UPDATE state.knowledge_work SET pending=pending+1,reason='external ingest',
+            indexed_generation=NULL,expires_at=NULL,fence=fence+1,due_at=now()
+            WHERE source_uuid=$1 AND NOT retired",
+        )
+        .bind(source)
+        .execute(&mut *tx)
+        .await?;
         tx.commit().await?;
         Ok(serde_json::json!({"generation": generation + 1,
             "documents": input.documents.len(), "revisions_written": changed}))
     }
 }
 
-impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
-    /// Records the fingerprint of the document set an ingest produced at
-    /// `generation`, so a later scan of the same set can skip the ingest.
-    pub async fn record_scan_fingerprint(
-        self,
-        source: Uuid,
-        generation: i64,
-        fingerprint: &str,
-    ) -> Result<(), PersistError> {
-        sqlx::query!(
-            "UPDATE memory.knowledge_sources
-                SET scan_fingerprint = $3, scan_fingerprint_generation = $2
-              WHERE source_uuid = $1 AND generation = $2",
-            source,
-            generation,
-            fingerprint
-        )
-        .execute(self.pool())
-        .await?;
-        Ok(())
-    }
-
-    /// Whether the source's last recorded ingest, at `generation`, had this
-    /// fingerprint.
-    pub async fn scan_fingerprint_matches(
-        self,
-        source: Uuid,
-        generation: i64,
-        fingerprint: &str,
-    ) -> Result<bool, PersistError> {
-        Ok(sqlx::query_scalar!(
-            r#"SELECT EXISTS (
-                 SELECT 1 FROM memory.knowledge_sources
-                  WHERE source_uuid = $1
-                    AND scan_fingerprint_generation = $2
-                    AND scan_fingerprint = $3) AS "matches!""#,
-            source,
-            generation,
-            fingerprint
-        )
-        .fetch_one(self.pool())
-        .await?)
-    }
+pub(crate) async fn apply_documents(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    source: Uuid,
+    docs: &Value,
+) -> Result<u64, PersistError> {
+    sqlx::query!(
+        "INSERT INTO memory.knowledge_documents(source_uuid, relative_path)
+             SELECT $1, x.relative_path FROM jsonb_to_recordset($2) AS x(relative_path text)
+             ON CONFLICT(source_uuid, relative_path) DO UPDATE SET deleted_at = NULL
+             WHERE memory.knowledge_documents.deleted_at IS NOT NULL",
+        source,
+        docs
+    )
+    .execute(&mut **tx)
+    .await?;
+    let changed = sqlx::query_file!(
+        "src/store/persistence/project_knowledge/ingest.sql",
+        source,
+        docs
+    )
+    .execute(&mut **tx)
+    .await?
+    .rows_affected();
+    Ok(changed)
 }
-
-async fn complete_scan(
+pub(crate) async fn complete_scan(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     source: Uuid,
 ) -> Result<(), PersistError> {

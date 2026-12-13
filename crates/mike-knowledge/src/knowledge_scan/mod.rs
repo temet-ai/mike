@@ -1,8 +1,11 @@
 pub mod declared;
+pub(crate) mod delta;
+mod execute;
 pub mod files;
 pub mod frontmatter;
 pub mod machine;
 pub mod sync;
+mod watch;
 
 #[cfg(test)]
 pub mod declared_tests;
@@ -26,17 +29,23 @@ mod sync_restart_db_tests;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use tokio_util::sync::CancellationToken;
+use crate::scoped_work::Executor;
+use crate::store::models::RowChangedTable;
+use crate::store::persistence::{PersistError, knowledge_work as work};
+use watch::Watches;
 
 use crate::semantic::KnowledgeState;
 use crate::store::persistence::PersistHandle;
-use crate::worker_state::{Cadence, DueReason, Ran, Skip, WorkerRecord, WorkerSpec};
+use crate::worker_state::{Cadence, Ran, Skip, WorkerRecord, WorkerSpec};
 
-pub use sync::{ScanMemo, ScanReport, scan_machine};
+const TICK: Duration = Duration::from_secs(30);
 
-const TICK: Duration = Duration::from_secs(120);
-
-pub const WORKER: WorkerSpec = WorkerSpec::new("knowledge_scan", Cadence::Every(TICK));
+pub const WORKER: WorkerSpec = WorkerSpec::new(
+    "knowledge_scan",
+    Cadence::Event {
+        backstop: Some(TICK),
+    },
+);
 
 pub fn claude_home() -> Option<PathBuf> {
     if let Some(configured) = std::env::var_os("CLAUDE_CONFIG_DIR").filter(|v| !v.is_empty()) {
@@ -57,100 +66,172 @@ pub fn spawn_knowledge_scan(state: &KnowledgeState) {
         crate::worker_state::declined(Some(&persist), WORKER, Skip::NoClaudeHome);
         return;
     };
-    let shutdown = state.shutdown();
+    let base = state.base.clone();
     state.tracker.spawn(async move {
-        run(persist, claude_home, shutdown).await;
+        run(persist, claude_home, base).await;
     });
 }
 
-async fn run(persist: PersistHandle, claude_home: PathBuf, shutdown: CancellationToken) {
-    let record = crate::worker_state::record(Some(&persist), WORKER).await;
-    let mut interval = tokio::time::interval(TICK);
-    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    let mut memo = ScanMemo::default();
-    let mut legacy_merged = false;
-    loop {
-        tokio::select! {
-            biased;
-            _ = shutdown.cancelled() => return,
-            _ = interval.tick() => {
-                tick(&persist, &claude_home, &mut memo, &mut legacy_merged, &record).await;
+const SLOTS: usize = 4;
+
+struct Worker {
+    home: PathBuf,
+    db: PersistHandle,
+    watches: Watches,
+    recovering: bool,
+    started: bool,
+    pending: Option<serde_json::Value>,
+}
+
+async fn run(db: PersistHandle, home: PathBuf, base: crate::base_state::BaseState) {
+    let record = crate::worker_state::record(Some(&db), WORKER).await;
+    let shutdown = base.shutdown();
+    let mut worker = Worker {
+        db,
+        home,
+        watches: Watches::new(),
+        recovering: true,
+        started: false,
+        pending: None,
+    };
+    tokio::select! {
+        _ = shutdown.cancelled() => (),
+        () = worker.listen(&base, &record) => (),
+    }
+}
+
+impl Worker {
+    async fn listen(&mut self, base: &crate::base_state::BaseState, record: &WorkerRecord) {
+        let mut generation = base.change_feed.generation();
+        let mut tasks = Jobs::new();
+        loop {
+            let Some(executor) = self.executor(record) else {
+                tokio::time::sleep(Duration::from_secs(5)).await;
+                continue;
+            };
+            let delay = self.schedule(&mut tasks, executor, record).await;
+            tokio::select! {
+                Some(done) = tasks.join_next(), if !tasks.is_empty() => completed(record,done).await,
+                event=self.watches.event(), if self.pending.is_none()=>{
+                    tokio::time::sleep(Duration::from_millis(120)).await;
+                    self.pending=Some(self.watches.hints(Some(event)));
+                }
+                next=base.change_feed.wait_for_change(&[RowChangedTable::Locations],generation,delay)=>{
+                    generation=next;
+                }
+            }
+        }
+    }
+
+    async fn schedule(
+        &mut self,
+        tasks: &mut Jobs,
+        executor: Executor,
+        record: &WorkerRecord,
+    ) -> Duration {
+        match self.fill(tasks, executor).await {
+            Ok(true) => {
+                record.started();
+                Duration::from_millis(100)
+            }
+            Ok(false) => {
+                if tasks.is_empty() {
+                    record.waiting();
+                } else {
+                    record.alive();
+                }
+                TICK
+            }
+            Err(e) => {
+                record.failed(&e.to_string(), Ran::event(true)).await;
+                TICK
             }
         }
     }
 }
 
-async fn tick(
-    persist: &PersistHandle,
-    claude_home: &std::path::Path,
-    memo: &mut ScanMemo,
-    legacy_merged: &mut bool,
+async fn completed(
     record: &WorkerRecord,
+    done: Result<Result<execute::Outcome, PersistError>, tokio::task::JoinError>,
 ) {
-    let Some(machine) = joined_machine(persist) else {
-        record.skipped(Skip::NoHostMachine);
-        return;
-    };
-    record.started();
-    if !*legacy_merged {
-        *legacy_merged = merge_legacy(persist, machine).await;
-    }
-    let scanned = scan_machine(persist, machine, claude_home, memo).await;
-    record_origins(persist, machine).await;
-    record_scan(record, scanned).await;
-}
-
-async fn record_scan<E: std::fmt::Display>(record: &WorkerRecord, scanned: Result<ScanReport, E>) {
-    let due = Ran::scheduled(false, DueReason::Scheduled);
-    match scanned {
-        Ok(report) => {
-            log_report(&report);
+    match done {
+        Ok(Ok(out)) if out.failed == 0 => {
+            tracing::debug!(
+                scanned = out.scanned,
+                updated = out.updated,
+                bytes = out.bytes,
+                "knowledge work completed"
+            );
+            record.ran(Ran::event(out.updated == 0)).await;
+        }
+        Ok(Ok(_)) => {
             record
-                .ran(Ran {
-                    empty: !report.changed(),
-                    ..due
-                })
-                .await;
+                .failed("knowledge work deferred", Ran::event(true))
+                .await
         }
-        Err(error) => {
-            tracing::warn!(%error, "knowledge_scan: cycle failed");
-            record.failed(&error.to_string(), due).await;
+        Ok(Err(e)) => record.failed(&e.to_string(), Ran::event(true)).await,
+        Err(e) => record.failed(&e.to_string(), Ran::event(true)).await,
+    }
+}
+
+type Jobs = tokio::task::JoinSet<Result<execute::Outcome, PersistError>>;
+
+impl Worker {
+    fn executor(&self, record: &WorkerRecord) -> Option<Executor> {
+        let Some(machine) = self.db.host_machine() else {
+            record.skipped(Skip::NoHostMachine);
+            return None;
+        };
+        let Some(boot_id) = crate::mike_state::current_boot() else {
+            record.skipped(Skip::NoBootId);
+            return None;
+        };
+        Some(Executor { machine, boot_id })
+    }
+    async fn fill(&mut self, jobs: &mut Jobs, executor: Executor) -> Result<bool, PersistError> {
+        let machine = executor.machine;
+        if !self.started {
+            let identity = crate::machine_identity::MachineIdentity {
+                machine_uuid: machine,
+            };
+            let merged =
+                crate::machine_identity::merge_legacy_at_startup(&self.db, &identity).await;
+            work::start(&self.db, machine).await?;
+            self.started = merged;
         }
+        if self.pending.is_none() {
+            self.pending = Some(self.watches.hints(None));
+        }
+        if let Some(hints) = &self.pending
+            && hints.as_array().is_some_and(|a| !a.is_empty())
+        {
+            work::enqueue(&self.db, machine, hints.clone()).await?;
+        }
+        self.pending = None;
+        if jobs.len() >= SLOTS {
+            return Ok(false);
+        }
+        if self.recovering {
+            self.recovering = work::resume(&self.db, executor).await?;
+        }
+        let jobs_due = work::claim(&self.db, executor, (SLOTS - jobs.len()) as i64).await?;
+        let active = !jobs_due.is_empty() || self.recovering;
+        for job in jobs_due {
+            let home = self.home.clone();
+            let db = self.db.clone();
+            let prepare = self.watches.prepare(&job, &home);
+            jobs.spawn(async move {
+                if let Err(error) = tokio::task::spawn_blocking(prepare).await {
+                    tracing::warn!(%error,"knowledge watch registration failed");
+                }
+                execute::run(&db, &home, &job).await
+            });
+        }
+        Ok(active)
     }
 }
 
-fn joined_machine(persist: &PersistHandle) -> Option<uuid::Uuid> {
-    let machine = persist.host_machine();
-    if machine.is_none() {
-        tracing::warn!(
-            "knowledge_scan: this server has not joined mike as a machine, skipping this cycle"
-        );
-    }
-    machine
-}
-
-async fn merge_legacy(persist: &PersistHandle, machine: uuid::Uuid) -> bool {
-    let identity = crate::machine_identity::MachineIdentity {
-        machine_uuid: machine,
-    };
-    crate::machine_identity::merge_legacy_at_startup(persist, &identity).await
-}
-
-async fn record_origins(persist: &PersistHandle, machine: uuid::Uuid) {
-    match crate::workspace::checkouts::record_origins(persist, machine).await {
-        Ok(_) => {}
-        Err(error) => tracing::warn!(%error, "knowledge_scan: recording checkout remotes failed"),
-    }
-}
-
-fn log_report(report: &ScanReport) {
-    if !report.changed() {
-        return;
-    }
-    tracing::info!(
-        scanned = report.scanned,
-        updated = report.updated,
-        failed = report.failed,
-        "knowledge_scan: cycle finished"
-    );
-}
+#[cfg(test)]
+mod recovery_db_tests;
+#[cfg(test)]
+mod work_db_tests;

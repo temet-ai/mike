@@ -62,6 +62,29 @@ async fn scan_machine_indexes_the_claude_home_sources_and_the_checkout_instructi
 
     let second = scan_machine(&handle, machine, home.path(), &mut memo).await?;
     assert_eq!((second.scanned, second.updated, second.failed), (5, 0, 0));
+    assert_eq!(second.bytes, 0);
+    let agents = home.path().join("agents");
+    let away = home.path().join("away");
+    std::fs::rename(&agents, &away)?;
+    for expected in [1, 0] {
+        let missing = scan_machine(&handle, machine, home.path(), &mut memo).await?;
+        assert_eq!(missing.failed, expected);
+        assert_eq!(live_documents(&handle, "agents").await?, ["dev.md"]);
+    }
+    std::fs::rename(&away, &agents)?;
+    assert_eq!(
+        scan_machine(&handle, machine, home.path(), &mut memo)
+            .await?
+            .failed,
+        0
+    );
+    std::fs::rename(&agents, &away)?;
+    assert_eq!(
+        scan_machine(&handle, machine, home.path(), &mut memo)
+            .await?
+            .failed,
+        1
+    );
     db.cleanup().await?;
     Ok(())
 }

@@ -76,33 +76,26 @@ pub async fn place_folder(
     Ok(Some(project))
 }
 
-pub async fn record_origins(
-    persist: &PersistHandle,
-    machine: Uuid,
-) -> Result<Vec<crate::store::persistence::location_move::LocationMove>, PersistError> {
-    for location in persist.locations_on_machine(machine).await? {
-        if let Some(origin) = own_origin(&location.root_path).await
-            && location.origin_url.as_deref() != Some(origin.as_str())
+#[cfg(any(test, feature = "test-seams"))]
+pub async fn record_origins(persist: &PersistHandle, machine: Uuid) -> Result<(), PersistError> {
+    for row in persist.read_checkout_rows(machine).await? {
+        let facts = match super::checkout_watch::facts::inspect(
+            persist,
+            machine,
+            row.location_uuid,
+            Default::default(),
+            Vec::new(),
+        )
+        .await
         {
-            persist
-                .set_location_origin(location.location_uuid, &origin)
-                .await?;
-        }
+            Err(PersistError::Database(sqlx::Error::RowNotFound)) => continue,
+            result => result?,
+        };
+        let mut tx = persist.pool().begin().await?;
+        facts.write(&mut tx, machine).await?;
+        tx.commit().await?;
     }
-    let moves = super::checkout_watch::watch_checkouts(persist, machine).await?;
-    for moved in &moves {
-        tracing::info!(location = %moved.location_uuid, from = %moved.from, to = %moved.to,
-            "checkouts: a missing checkout reappeared at a new folder; its location moved there");
-    }
-    Ok(moves)
-}
-
-async fn own_origin(root_path: &str) -> Option<String> {
-    let root = Path::new(root_path.trim_end_matches('/'));
-    let identity = repo_identity_bounded(root).await?;
-    (identity.checkout_root == root)
-        .then_some(identity.origin_url)
-        .flatten()
+    Ok(())
 }
 
 const SCRATCH_PREFIXES: [&str; 5] = [

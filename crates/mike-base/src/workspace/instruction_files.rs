@@ -56,21 +56,7 @@ pub fn instruction_files(root: &Path) -> Vec<InstructionFile> {
     let Ok(base) = std::fs::canonicalize(root) else {
         return Vec::new();
     };
-    let mut found: Vec<(PathBuf, InstructionKind)> = ROOT_FILES
-        .iter()
-        .map(|(rel, kind)| (PathBuf::from(rel), *kind))
-        .collect();
-    found.extend(markdown_under(
-        &base,
-        ".claude/rules",
-        InstructionKind::Rule,
-    ));
-    found.extend(markdown_under(
-        &base,
-        ".claude/agents",
-        InstructionKind::Agent,
-    ));
-    found.extend(skill_files(&base));
+    let found = candidates(&base);
     let mut files: Vec<InstructionFile> = found
         .into_iter()
         .filter_map(|(rel, kind)| read_file(&base, &rel, kind))
@@ -145,3 +131,71 @@ fn skill_files(base: &Path) -> Vec<(PathBuf, InstructionKind)> {
 #[cfg(test)]
 #[path = "instruction_files_tests.rs"]
 mod tests;
+
+fn candidates(base: &Path) -> Vec<(PathBuf, InstructionKind)> {
+    let mut found: Vec<(PathBuf, InstructionKind)> = ROOT_FILES
+        .iter()
+        .map(|(rel, kind)| (PathBuf::from(rel), *kind))
+        .collect();
+    found.extend(markdown_under(base, ".claude/rules", InstructionKind::Rule));
+    found.extend(markdown_under(
+        base,
+        ".claude/agents",
+        InstructionKind::Agent,
+    ));
+    found.extend(skill_files(base));
+    found
+}
+pub type Cache = std::collections::BTreeMap<String, (String, String)>;
+
+pub fn cached_files(
+    root: &Path,
+    cache: &mut Cache,
+    dirty: &[String],
+    bytes: &mut i64,
+) -> Result<Vec<InstructionFile>, crate::store::persistence::PersistError> {
+    use crate::store::persistence::PersistError;
+    let fail = |e: std::io::Error| PersistError::DataInvariant(e.to_string());
+    let base = std::fs::canonicalize(root).map_err(fail)?;
+    let mut next = Cache::new();
+    let mut files = Vec::new();
+    for (rel, kind) in candidates(&base) {
+        let path = base.join(&rel);
+        if !path.parent().is_some_and(|p| inside(&base, p)) {
+            continue;
+        }
+        let meta = match std::fs::metadata(&path) {
+            Ok(m) if m.is_file() => m,
+            Ok(_) => continue,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(fail(e)),
+        };
+        let stamp = crate::location_work::stamp(&meta);
+        let rel_path = rel.to_string_lossy().into_owned();
+        let forced = dirty
+            .iter()
+            .any(|p| p == "*" || Path::new(p) == root.join(&rel));
+        let sha256 = match cache.get(&rel_path) {
+            Some((prior, hash)) if !forced && prior == &stamp => hash.clone(),
+            _ => {
+                let body = std::fs::read(&path).map_err(fail)?;
+                if crate::location_work::stamp(&std::fs::metadata(&path).map_err(fail)?) != stamp {
+                    return Err(PersistError::DataInvariant(
+                        "instruction changed during read".into(),
+                    ));
+                }
+                *bytes += body.len() as i64;
+                hex::encode(Sha256::digest(&body))
+            }
+        };
+        next.insert(rel_path.clone(), (stamp, sha256.clone()));
+        files.push(InstructionFile {
+            rel_path,
+            kind,
+            sha256,
+            bytes: meta.len() as i64,
+        });
+    }
+    *cache = next;
+    Ok(files)
+}

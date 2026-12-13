@@ -2527,6 +2527,7 @@ dependencies = [
  "mike-codex",
  "mike-launch",
  "mike-runtime",
+ "notify",
  "proptest",
  "proptest-derive",
  "proxy-forward",

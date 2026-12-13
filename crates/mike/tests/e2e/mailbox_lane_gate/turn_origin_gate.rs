@@ -146,7 +146,7 @@ async fn mailbox_reminder_skipped_on_subagent_turn_then_delivered_on_primary_tur
 
     let distinctive_text = "gate-pin: rerun the flaky suite with --retries 2";
     let message_uuid =
-        queue_mailbox_message(&client, &inspect_url, session, distinctive_text).await?;
+        queue_mailbox_message(&client, &inspect_url, &pool, session, distinctive_text).await?;
 
     let (claimed, delivered) = mailbox_row_state(&pool, message_uuid).await?;
     assert!(!claimed, "row must be pending immediately after queueing");
@@ -205,7 +205,7 @@ async fn mailbox_reminder_skipped_on_workflow_subagent_tool_loop_turn() -> anyho
 
     let distinctive_text = "gate-pin: coordinator ruling on the verification approach";
     let message_uuid =
-        queue_mailbox_message(&client, &inspect_url, session, distinctive_text).await?;
+        queue_mailbox_message(&client, &inspect_url, &pool, session, distinctive_text).await?;
 
     let (claimed, delivered) = mailbox_row_state(&pool, message_uuid).await?;
     assert!(!claimed, "row must be pending immediately after queueing");

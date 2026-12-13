@@ -25,6 +25,7 @@ pub mod in_flight;
 pub mod lesson_cache;
 pub mod lesson_shape;
 pub mod llm;
+pub mod location_work;
 pub mod logged;
 pub mod machine_identity;
 pub mod machine_state;

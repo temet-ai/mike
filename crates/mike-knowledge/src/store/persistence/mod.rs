@@ -1,5 +1,6 @@
 pub use mike_launch::store::persistence::*;
 pub mod knowledge_repo;
+pub(crate) mod knowledge_work;
 #[cfg(test)]
 pub mod opened_by_readers_tests;
 pub mod project_knowledge;
