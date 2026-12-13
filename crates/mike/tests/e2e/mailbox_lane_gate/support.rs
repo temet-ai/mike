@@ -183,7 +183,15 @@ pub(super) async fn queue_mailbox_message(
     let uuid_str = envelope["message_uuid"]
         .as_str()
         .ok_or_else(|| anyhow::anyhow!("response missing message_uuid: {envelope:?}"))?;
-    Ok(uuid::Uuid::parse_str(uuid_str)?)
+    let message_uuid = uuid::Uuid::parse_str(uuid_str)?;
+    client
+        .get(format!(
+            "{inspect_url}/api/sessions/{to_session}/messages/{message_uuid}"
+        ))
+        .send()
+        .await?
+        .error_for_status()?;
+    Ok(message_uuid)
 }
 
 pub(super) async fn mailbox_row_state(
