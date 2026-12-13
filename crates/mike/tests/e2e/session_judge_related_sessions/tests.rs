@@ -1,4 +1,4 @@
-use crate::db_helpers;
+use crate::test_db::TestDb;
 use mike::store::persistence::knowledge_repo::KnowledgePersist as _;
 
 use super::harness::{judge_response, start_proxy_with_state};
@@ -161,11 +161,10 @@ async fn assert_recorded_llm_call_carries_related_block(pool: &PgPool) -> anyhow
 async fn judge_composes_related_sessions_block_and_writes_knowledge_not_lessons()
 -> anyhow::Result<()> {
     let upstream_mock = MockServer::start().await;
-    let Some(proxy) = db_helpers::start_proxy_with_db(&upstream_mock.uri()).await? else {
+    let Some(factory) = TestDb::bootstrap().await? else {
         return Ok(());
     };
-    let (_proxy_url, _inspect_url, shutdown, pool, test_db) = proxy.into_parts();
-    shutdown.cancel();
+    let test_db = factory.acquire_isolated().await?;
 
     let or_mock = MockServer::start().await;
     Mock::given(method("POST"))
@@ -182,16 +181,17 @@ async fn judge_composes_related_sessions_block_and_writes_knowledge_not_lessons(
         .await;
 
     let persist = test_db.persist().await?;
-    let project_id = seed_project(&pool, "judge-related-sessions-test").await?;
+    let pool = persist.pool();
+    let project_id = seed_project(pool, "judge-related-sessions-test").await?;
 
     let now = Utc::now();
     let old_enough = now - ChronoDuration::hours(2);
     let (_a_uuid, b_uuid) =
-        seed_neighbour_and_target(&pool, &persist, project_id, now, old_enough).await?;
+        seed_neighbour_and_target(pool, &persist, project_id, now, old_enough).await?;
 
-    let lessons_before = count_lessons(&pool).await?;
+    let lessons_before = count_lessons(pool).await?;
 
-    let (shutdown2, state) =
+    let (shutdown, state) =
         start_proxy_with_state(&upstream_mock.uri(), &test_db.database_url, &or_mock.uri()).await?;
 
     mike::judge_worker::run_session_judge_once(&state).await?;
@@ -204,10 +204,16 @@ async fn judge_composes_related_sessions_block_and_writes_knowledge_not_lessons(
     let call_body: serde_json::Value = serde_json::from_slice(&judge_call.body)?;
     assert_judge_call_carries_related_block(&call_body)?;
 
-    assert_knowledge_written_not_lessons(&persist, &pool, b_uuid, lessons_before).await?;
-    assert_recorded_llm_call_carries_related_block(&pool).await?;
+    shutdown.cancel();
+    state.tracker.close();
+    tokio::time::timeout(std::time::Duration::from_secs(5), state.tracker.wait())
+        .await
+        .map_err(|_| anyhow::anyhow!("session judge writes did not finish"))?;
 
-    shutdown2.cancel();
-    test_db.cleanup().await?;
-    Ok(())
+    assert_knowledge_written_not_lessons(&persist, pool, b_uuid, lessons_before).await?;
+    assert_recorded_llm_call_carries_related_block(pool).await?;
+
+    drop(state);
+    pool.close().await;
+    test_db.cleanup().await
 }
