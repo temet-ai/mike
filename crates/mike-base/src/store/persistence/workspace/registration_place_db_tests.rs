@@ -96,9 +96,12 @@ async fn placement_failure_keeps_committed_registration() -> anyhow::Result<()> 
     let admitted = admit(&mut tx, &sighting).await?;
     tx.commit().await?;
     let broken = fx.second_handle(fx.machine).await?;
+    let map = broken.session_place_map();
+    map.set(session.to_string(), fx.project("prior").await?);
     broken.pool().close().await;
     let kept = place_admitted(&broken, admitted.clone(), &sighting).await;
     assert_eq!(kept, admitted);
+    assert_eq!(map.get(&session.to_string()), None);
     let found = row(&fx, session).await?;
     assert_eq!(found.as_ref().map(|r| r.id), Some(admitted.session_id));
     assert_eq!(found.and_then(|r| r.location_uuid), None);

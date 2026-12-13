@@ -64,6 +64,12 @@ async fn recall_injection_end_to_end() -> anyhow::Result<()> {
     insert_lesson_with_topic(&pool, other, "warning", wrong, "make-targets").await?;
     let managed = registered(&state, working_dir, project_id).await?;
     let body = body_with_recall_tag(cwd, "make-targets", "ok continue");
+    let persist = state
+        .persist()
+        .ok_or_else(|| anyhow::anyhow!("missing persistence"))?;
+    let session = managed.parse()?;
+    let watch = persist.watch_placement(session);
+    let passive = watch.notify().notified();
     send_request(&client, &proxy_url, &managed, &body).await?;
 
     let received = mock
@@ -75,6 +81,12 @@ async fn recall_injection_end_to_end() -> anyhow::Result<()> {
     let forwarded: Value = serde_json::from_slice(&received[0].body)?;
     assert_recall(&forwarded, lesson_text)?;
     assert!(!forwarded.to_string().contains(wrong));
+    tokio::time::timeout(std::time::Duration::from_secs(5), passive).await?;
+    let durable = persist.session_projects_of(&[session]).await?;
+    assert_eq!(durable.len(), 1);
+    assert_eq!(durable[0].1.map(|p| p.project_id), Some(project_id));
+    assert_eq!(state.session_places.place(&managed), durable[0].1);
+
     let direct = registration_pending(&state);
     send_request(&client, &proxy_url, &direct, &body).await?;
     let received = mock

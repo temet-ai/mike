@@ -59,6 +59,25 @@ impl PersistHandle {
         session: Uuid,
         cwd: &str,
     ) -> Result<Option<Placement>, PersistError> {
+        self.place_session_with(session, cwd, Repoint::Placement)
+            .await
+    }
+
+    pub(crate) async fn place_passive_session(
+        &self,
+        session: Uuid,
+        cwd: &str,
+    ) -> Result<Option<Placement>, PersistError> {
+        self.place_session_with(session, cwd, Repoint::Passive(cwd))
+            .await
+    }
+
+    async fn place_session_with(
+        &self,
+        session: Uuid,
+        cwd: &str,
+        how: Repoint<'_>,
+    ) -> Result<Option<Placement>, PersistError> {
         let Some(machine) = self.host_machine() else {
             return Ok(None);
         };
@@ -76,18 +95,22 @@ impl PersistHandle {
             return Ok(None);
         }
         if let Some(expected) = self.expected_location(session, machine, cwd).await? {
-            return self.settle(&row, expected).await;
+            return self.settle(&row, expected, how).await;
         }
-        let row = self.leave_location(row).await?;
-        self.adopt_parent_project(&row, session, cwd).await
+        let row = self.leave_location(row, how).await?;
+        self.adopt_parent_project(&row, session, cwd, how).await
     }
 
-    async fn leave_location(&self, row: SessionRow) -> Result<SessionRow, PersistError> {
+    async fn leave_location(
+        &self,
+        row: SessionRow,
+        how: Repoint<'_>,
+    ) -> Result<SessionRow, PersistError> {
         if row.location_uuid.is_none() {
             return Ok(row);
         }
         let mut tx = self.pool().begin().await?;
-        let moved = place_moved_session(&mut tx, row.id, row.location_uuid, None).await?;
+        let moved = move_session_with(&mut tx, row.id, (row.location_uuid, None), how).await?;
         tx.commit().await?;
         if !moved {
             return Ok(row);
@@ -111,6 +134,7 @@ impl PersistHandle {
                     location,
                     source: PlacementSource::Location,
                 },
+                Repoint::Placement,
             )
             .await?;
         self.refresh_committed_place(session).await;
@@ -143,9 +167,16 @@ impl PersistHandle {
         &self,
         row: &SessionRow,
         expected: Expected,
+        how: Repoint<'_>,
     ) -> Result<Option<Placement>, PersistError> {
         let mut tx = self.pool().begin().await?;
-        place_moved_session(&mut tx, row.id, row.location_uuid, Some(expected.location)).await?;
+        move_session_with(
+            &mut tx,
+            row.id,
+            (row.location_uuid, Some(expected.location)),
+            how,
+        )
+        .await?;
         tx.commit().await?;
         let Some(located) = location_project(self.pool(), expected.location).await? else {
             return Ok(None);
@@ -283,6 +314,7 @@ impl PersistHandle {
         row: &SessionRow,
         session: Uuid,
         cwd: &str,
+        how: Repoint<'_>,
     ) -> Result<Option<Placement>, PersistError> {
         let Some(parent) = scratchpad_parent_session(cwd).filter(|parent| *parent != session)
         else {
@@ -302,7 +334,7 @@ impl PersistHandle {
             return Ok(None);
         };
         let mut tx = self.pool().begin().await?;
-        let adopted = adopt_project(&mut tx, row.id, project).await?;
+        let adopted = adopt_project(&mut tx, row.id, project, how).await?;
         tx.commit().await?;
         Ok(adopted.then_some(Placement {
             project_id: project,
@@ -321,20 +353,37 @@ struct LockedSession {
 async fn lock_session(
     tx: &mut Transaction<'_, Postgres>,
     session_id: i64,
+    how: Repoint<'_>,
 ) -> Result<Option<LockedSession>, PersistError> {
-    Ok(sqlx::query_as!(
+    let locked = sqlx::query_as!(
         LockedSession,
         "SELECT project_id, location_uuid, project_resolution
            FROM sessions.sessions WHERE id = $1 FOR NO KEY UPDATE",
         session_id,
     )
     .fetch_optional(&mut **tx)
-    .await?)
+    .await?;
+    if let Repoint::Passive(cwd) = how
+        && sqlx::query_scalar!(
+            "SELECT session_id FROM workspace.session_registrations
+              WHERE session_id = $1 AND registered_via = 'passive' AND cwd = $2
+                AND released_at IS NULL FOR UPDATE",
+            session_id,
+            cwd,
+        )
+        .fetch_optional(&mut **tx)
+        .await?
+        .is_none()
+    {
+        return Ok(None);
+    }
+    Ok(locked)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Repoint {
+enum Repoint<'a> {
     Placement,
+    Passive(&'a str),
     Repair,
 }
 
@@ -342,10 +391,10 @@ async fn repoint(
     tx: &mut Transaction<'_, Postgres>,
     session_id: i64,
     project_id: i64,
-    how: Repoint,
+    how: Repoint<'_>,
 ) -> Result<(), PersistError> {
     match how {
-        Repoint::Placement => {
+        Repoint::Placement | Repoint::Passive(_) => {
             repoint_placed_requests(tx, session_id, project_id).await?;
         }
         Repoint::Repair => repoint_requests(tx, session_id, project_id).await?,
@@ -363,22 +412,13 @@ pub async fn move_session(
     move_session_with(tx, session_id, (expected, winner), Repoint::Repair).await
 }
 
-async fn place_moved_session(
-    tx: &mut Transaction<'_, Postgres>,
-    session_id: i64,
-    expected: Option<Uuid>,
-    winner: Option<Uuid>,
-) -> Result<bool, PersistError> {
-    move_session_with(tx, session_id, (expected, winner), Repoint::Placement).await
-}
-
 async fn move_session_with(
     tx: &mut Transaction<'_, Postgres>,
     session_id: i64,
     (expected, winner): (Option<Uuid>, Option<Uuid>),
-    how: Repoint,
+    how: Repoint<'_>,
 ) -> Result<bool, PersistError> {
-    let Some(locked) = lock_session(tx, session_id).await? else {
+    let Some(locked) = lock_session(tx, session_id, how).await? else {
         return Ok(false);
     };
     let automatic = locked.project_resolution != "operator";
@@ -424,8 +464,9 @@ async fn adopt_project(
     tx: &mut Transaction<'_, Postgres>,
     session_id: i64,
     project_id: i64,
+    how: Repoint<'_>,
 ) -> Result<bool, PersistError> {
-    let Some(locked) = lock_session(tx, session_id).await? else {
+    let Some(locked) = lock_session(tx, session_id, how).await? else {
         return Ok(false);
     };
     if locked.project_resolution == "operator" || locked.location_uuid.is_some() {
@@ -441,6 +482,6 @@ async fn adopt_project(
     )
     .execute(&mut **tx)
     .await?;
-    repoint(tx, session_id, project_id, Repoint::Placement).await?;
+    repoint(tx, session_id, project_id, how).await?;
     Ok(true)
 }

@@ -37,7 +37,15 @@ impl PersistHandle {
         registration: RegistrationRow,
     ) -> Result<RegisteredWorkspaceSession, PersistError> {
         let admitted_project = admitted.project_id;
+        let previous = admitted.placement_revision;
         let placed = place_admitted(self, admitted, sighting).await;
+        if self.session_place_map().registration_needs_refresh(
+            sighting.session_uuid,
+            &placed,
+            previous,
+        ) {
+            self.refresh_committed_place(sighting.session_uuid).await;
+        }
         let project_id = if placed.project_id == admitted_project {
             registered_project
         } else {

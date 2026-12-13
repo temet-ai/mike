@@ -31,6 +31,18 @@ pub enum Unknown {
 }
 
 impl Placement {
+    fn admitted(admission: &Admission) -> Self {
+        match admission.canonical_project {
+            Some(project_id) if admission.resolution != "unresolved" => {
+                Self::Resolved(RequestPlace {
+                    project_id,
+                    location_uuid: admission.location_uuid,
+                })
+            }
+            _ => Self::Unresolved,
+        }
+    }
+
     pub fn place(self) -> Option<RequestPlace> {
         match self {
             Self::Resolved(place) => Some(place),
@@ -89,6 +101,25 @@ impl Default for SessionPlaceMap {
 }
 
 impl SessionPlaceMap {
+    pub(crate) fn registration_needs_refresh(
+        &self,
+        id: Uuid,
+        admission: &Admission,
+        previous_revision: i64,
+    ) -> bool {
+        let changed = admission.created || admission.placement_revision != previous_revision;
+        let mut shard = self.entries.shard(id);
+        let Some(entry) = shard.find(id) else {
+            return changed;
+        };
+        if entry.revision >= 0 && entry.revision != admission.placement_revision {
+            return entry.revision < admission.placement_revision;
+        }
+        entry
+            .available()
+            .map_or(changed, |cached| cached != Placement::admitted(admission))
+    }
+
     pub fn get(&self, session: &str) -> Option<i64> {
         self.place(session).map(|place| place.project_id)
     }
@@ -285,15 +316,7 @@ impl PersistHandle {
             }
             return;
         }
-        let result = match admission.canonical_project {
-            Some(project_id) if admission.resolution != "unresolved" => {
-                Placement::Resolved(RequestPlace {
-                    project_id,
-                    location_uuid: admission.location_uuid,
-                })
-            }
-            _ => Placement::Unresolved,
-        };
+        let result = Placement::admitted(admission);
         if current.revision == revision && current.available().is_some() {
             if current.status != result {
                 shard.invalidate(id);
