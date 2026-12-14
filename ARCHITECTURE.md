@@ -441,7 +441,7 @@ The mandatory sequence for every new UI element:
 ```
 1. Sketch the component API — props only, empty body is fine.
 2. Write Component.stories.svelte covering every state.
-3. Storybook (already running as `mike-stack-storybook`; else `pnpm run storybook`) — iterate on visuals.
+3. Storybook (`systemctl --user start mike-stack-storybook`, or `pnpm run storybook`) — iterate on visuals.
 4. Get design feedback (screenshot or Storybook URL).
 5. Implement the component body so all stories render correctly.
 6. Wire into a route or parent component.
@@ -463,7 +463,7 @@ src/lib/components/
 └── StatusPill.test.ts           ← unit tests for any non-trivial logic
 ```
 
-**Storybook runs on `:6006`** as the systemd user unit `mike-stack-storybook` (`pnpm run storybook` where there is no systemd). `scripts/start-proxy.sh` lists this alongside the other ports in its usage block.
+**Storybook runs on `:6006`** as the systemd user unit `mike-stack-storybook`, started by hand and not at boot (`pnpm run storybook` where there is no systemd). `scripts/start-proxy.sh` lists this alongside the other ports in its usage block.
 
 ---
 
@@ -750,7 +750,7 @@ make fmt            # cargo fmt
 # Frontend
 cd frontend
 pnpm run dev         # Vite dev server with HMR (:9990)
-pnpm run storybook   # Storybook on :6006 (the stack already runs it as mike-stack-storybook)
+pnpm run storybook   # Storybook on :6006 (or systemctl --user start mike-stack-storybook)
 pnpm run test:unit   # unit tests, through scripts/sb-test
 pnpm run build       # Production SPA build
 pnpm run lint        # eslint

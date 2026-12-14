@@ -23,6 +23,8 @@
 # terminal ran start-proxy.sh and died with that terminal, which also left the
 # Storybook MCP and the style guide (the Foundations stories) unreachable.
 STACK_UNITS=(mike-stack-proxy mike-stack-forward mike-stack-assistant mike-stack-spa mike-stack-storybook)
+# The ones that start with the machine. Storybook is installed but started by hand.
+BOOT_UNITS=(mike-stack-proxy mike-stack-forward mike-stack-assistant mike-stack-spa)
 
 stack_units_enabled() {
     [[ "${MIKE_STACK_SUPERVISOR:-systemd}" == "systemd" ]] || return 1
@@ -56,7 +58,8 @@ install_stack_units() {
         systemctl --user daemon-reload
         echo "==> Installed/updated stack units in ${dst}"
     fi
-    systemctl --user enable "${STACK_UNITS[@]/%/.service}" >/dev/null 2>&1 || true
+    systemctl --user enable "${BOOT_UNITS[@]/%/.service}" >/dev/null 2>&1 || true
+    systemctl --user disable mike-stack-storybook.service >/dev/null 2>&1 || true
     retire_job_timers
     install_dev_timers
 }
