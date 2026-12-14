@@ -15,9 +15,9 @@
 #   1. Verifies the Rust proxy at :9989 is reachable (fails fast otherwise)
 #   2. Installs frontend deps if node_modules/ is missing
 #   3. Under systemd (the normal case) restarts the units that own them,
-#      mike-stack-spa and mike-stack-storybook, and returns. Killing their
-#      processes instead would only have systemd start them again underneath a
-#      second copy.
+#      mike-stack-spa and, when it is running, mike-stack-storybook, and
+#      returns. Killing their processes instead would only have systemd start
+#      them again underneath a second copy.
 #   4. Without systemd, or on non-default ports: kills whoever is holding
 #      :9990 / :6006, starts `vite dev` and `storybook dev` in the foreground,
 #      and Ctrl-C cleans up the children via the EXIT trap
@@ -142,14 +142,21 @@ source "${SCRIPT_DIR}/lib/stack-units.sh"
 if stack_units_enabled && [[ "${SPA_PORT}" == "9990" && "${STORYBOOK_PORT}" == "6006" ]]; then
     trap - EXIT INT TERM
     install_stack_units
-    for unit in mike-stack-spa mike-stack-storybook; do
+    units=(mike-stack-spa)
+    if unit_active mike-stack-storybook; then
+        units+=(mike-stack-storybook)
+        storybook_row="    storybook:    http://127.0.0.1:${STORYBOOK_PORT}/      (log: .deploy/storybook.log; takes a few seconds to answer)"
+    else
+        storybook_row="    storybook:    not running; start it with systemctl --user start mike-stack-storybook"
+    fi
+    for unit in "${units[@]}"; do
         echo "==> Restarting ${unit}"
         unit_restart "${unit}" || echo "==> ${unit} failed to restart — see systemctl --user status ${unit}" >&2
     done
     echo
     echo "==> Frontend restarted under systemd. Rust proxy at :9988/:9989 untouched."
     echo "    web UI:       http://127.0.0.1:${SPA_PORT}/      (log: .deploy/spa.log)"
-    echo "    storybook:    http://127.0.0.1:${STORYBOOK_PORT}/      (log: .deploy/storybook.log; takes a few seconds to answer)"
+    echo "${storybook_row}"
     exit 0
 fi
 
