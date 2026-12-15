@@ -54,12 +54,12 @@ async fn passive_registration_after_the_launcher_keeps_the_launchers_folder() ->
         .await?;
     let map = handle.session_place_map();
     let ticket = handle.admission_ticket(session);
-    assert_eq!(map.get(&key), Some(project));
+    assert_eq!(fx.cached_project(session).await, Some(project));
     handle
         .register_workspace_session(registration(session, &exact, "launcher"))
         .await?;
     assert_eq!(handle.admission_ticket(session), ticket);
-    assert_eq!(map.get(&key), Some(project));
+    assert_eq!(fx.cached_project(session).await, Some(project));
 
     map.forget(&key);
     let pending = handle.admission_ticket(session);
@@ -79,7 +79,7 @@ async fn passive_registration_after_the_launcher_keeps_the_launchers_folder() ->
         .register_workspace_session(registration(session, &guessed, "launcher"))
         .await?;
     assert_ne!(handle.admission_ticket(session), pending);
-    assert_eq!(map.get(&key), Some(other));
+    assert_eq!(fx.cached_project(session).await, Some(other));
     assert_eq!(fx.placed(session).await?.location, Some(next));
     fx.db.cleanup().await
 }
@@ -103,10 +103,7 @@ async fn the_launcher_replaces_an_earlier_passive_guess() -> anyhow::Result<()> 
         .register_workspace_session(registration(session, &exact, "launcher"))
         .await?;
     assert_eq!(fx.placed(session).await?.location, Some(next));
-    assert_eq!(
-        handle.session_place_map().get(&session.to_string()),
-        Some(second)
-    );
+    assert_eq!(fx.cached_project(session).await, Some(second));
     assert_eq!(
         recorded(handle, session).await?,
         (exact.clone(), exact, "launcher".to_owned())
@@ -175,9 +172,6 @@ async fn delayed_passive_placement_cannot_move_a_newer_managed_registration() ->
         recorded(&managed, session).await?,
         (root.clone(), root, "hook".into())
     );
-    assert_eq!(
-        fx.handle.session_place_map().get(&session.to_string()),
-        Some(a)
-    );
+    assert_eq!(fx.cached_project(session).await, Some(a));
     fx.db.cleanup().await
 }
