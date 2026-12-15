@@ -1,6 +1,7 @@
 use uuid::Uuid;
 
 use crate::store::persistence::PersistHandle;
+use crate::store::persistence::session_tree::RequestPlace;
 use crate::store::persistence::test_support::{TestDbHandle, acquire_ephemeral_db, seed_project};
 
 pub(crate) struct Fixture {
@@ -162,6 +163,25 @@ impl Fixture {
             location,
             resolution,
         })
+    }
+
+    pub(crate) async fn cached_place(&self, session: Uuid) -> Option<RequestPlace> {
+        let test_database_limit = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+        self.handle
+            .session_place_map()
+            .resolve(
+                Some(&self.handle),
+                &session.to_string(),
+                test_database_limit,
+            )
+            .await
+            .place()
+    }
+
+    pub(crate) async fn cached_project(&self, session: Uuid) -> Option<i64> {
+        self.cached_place(session)
+            .await
+            .map(|place| place.project_id)
     }
 
     pub(crate) async fn request_projects(&self, session: Uuid) -> anyhow::Result<Vec<i64>> {

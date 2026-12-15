@@ -127,7 +127,7 @@ async fn admission_and_relocation_win_over_late_publications() -> anyhow::Result
     );
     drop(pending);
     assert_eq!(
-        map.place(&key),
+        fx.cached_place(id).await,
         Some(RequestPlace {
             project_id: second,
             location_uuid: Some(deeper)
