@@ -143,7 +143,13 @@ async fn context_container_folder_body_uses_the_session_root() -> anyhow::Result
     let mut state = AppState::new(ProxyConfig::for_tests_in_memory()).await?;
     state.persist = Some(persist.clone());
     persist.reload_location_index().await?;
-    let place = crate::extract::signals::session_place(&state, &placed.session.to_string()).await;
+    let session = placed.session.to_string();
+    let test_database_limit = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+    let loaded = state
+        .session_places
+        .resolve(state.persist(), &session, test_database_limit);
+    assert!(loaded.await.place().is_some());
+    let place = crate::extract::signals::session_place(&state, &session).await;
     let root = crate::api::session_context::session_root(&state, place);
     assert_eq!(root, placed.root);
     assert_ne!(root, CONTAINER);
