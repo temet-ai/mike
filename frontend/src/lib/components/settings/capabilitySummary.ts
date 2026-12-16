@@ -1,5 +1,4 @@
-import { REMOVED_LEASE_JOBS } from './leaseJobNames';
-import { STALE_HEARTBEAT_SECONDS, parseJobsDetail, parseLeaseDetail } from './capabilityJobs';
+import { leaseReport, parseJobsDetail } from './capabilityJobs';
 
 /**
  * One line of facts for a capability row whose API text is a paragraph of machine output: the
@@ -23,14 +22,14 @@ function summarizeRaw(id: string, detail: string): string | null {
 	const n = (pattern: RegExp): string | null => pattern.exec(detail)?.[1] ?? null;
 	switch (id) {
 		case 'llm_worker_lease': {
-			const entries = parseLeaseDetail(detail).filter((e) => !REMOVED_LEASE_JOBS.has(e.job));
-			if (entries.length === 0) return null;
-			const own = entries.filter((e) => e.machine === null).length;
-			const other = entries.length - own;
-			const stale = entries.filter(
-				(e) => (e.heartbeatSeconds ?? 0) > STALE_HEARTBEAT_SECONDS
-			).length;
-			return `${own} jobs here · ${other} on other machines${stale > 0 ? ` · ${stale} with a stale heartbeat` : ''}`;
+			const { entries, problems } = leaseReport(detail);
+			if (!entries.length && !problems.size) return null;
+			const here = entries.filter((e) => e.machine === null).length;
+			const parts = [];
+			if (problems.size)
+				parts.push(`${problems.size} need${problems.size === 1 ? 's' : ''} attention`);
+			if (entries.length) parts.push(`${here} here`, `${entries.length - here} on other machines`);
+			return parts.join(' · ');
 		}
 		case 'scheduled_jobs': {
 			const jobs = parseJobsDetail(detail, '');

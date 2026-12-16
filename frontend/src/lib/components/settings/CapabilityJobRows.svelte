@@ -4,13 +4,8 @@
 	import DisclosureMarker from '$lib/components/shared/DisclosureMarker.svelte';
 	import Tooltip from '$lib/components/shared/Tooltip.svelte';
 	import { getScheduledJobs } from '$lib/api/scheduledJobs';
-	import { REMOVED_LEASE_JOBS, leaseJobName } from './leaseJobNames';
-	import {
-		STALE_HEARTBEAT_SECONDS,
-		formatHeartbeat,
-		parseJobsDetail,
-		parseLeaseDetail
-	} from './capabilityJobs';
+	import { leaseJobName } from './leaseJobNames';
+	import { leaseReport, formatHeartbeat, parseJobsDetail } from './capabilityJobs';
 
 	interface Props {
 		kind: 'lease' | 'jobs';
@@ -20,11 +15,7 @@
 
 	const { kind, detail, fix }: Props = $props();
 
-	const lease = $derived(
-		kind === 'lease'
-			? parseLeaseDetail(detail).filter((entry) => !REMOVED_LEASE_JOBS.has(entry.job))
-			: []
-	);
+	const { entries: lease, problems } = $derived(leaseReport(kind === 'lease' ? detail : ''));
 	let scheduledNames = $state<ReadonlyMap<string, string>>(new Map());
 	let ownName = $state('This machine');
 	$effect(() => {
@@ -61,7 +52,7 @@
 	} as const;
 </script>
 
-{#if lease.length === 0 && jobs.length === 0}
+{#if lease.length === 0 && problems.size === 0 && jobs.length === 0}
 	<p class="cj-raw">{localiseUtc(detail)}</p>
 	{#if fix}<p class="cj-fix">
 			<span class="cj-fix-lead">Fix:</span>
@@ -70,6 +61,12 @@
 {:else}
 	<div class="cj" data-slot="capability-job-rows">
 		{#if kind === 'lease'}
+			{#each problems as [job, reason] (job)}
+				<div class="cj-line cj-group">
+					<span class="cj-name">{leaseJobName(job, scheduledNames)}</span>
+					<span class="cj-value cj-stale">{reason}</span>
+				</div>
+			{/each}
 			{#if ownJobs.length > 0}
 				<button
 					type="button"
@@ -104,7 +101,6 @@
 				</button>
 				{#if machineOpen[group.machine]}
 					{#each group.entries as entry (entry.job)}
-						{@const stale = (entry.heartbeatSeconds ?? 0) > STALE_HEARTBEAT_SECONDS}
 						<div class="cj-line cj-lease">
 							<Tooltip text={entry.job}>
 								{#snippet child({ props })}
@@ -113,7 +109,7 @@
 									</span>
 								{/snippet}
 							</Tooltip>
-							<span class="cj-value" class:cj-stale={stale}>
+							<span class="cj-value">
 								{formatHeartbeat(entry.heartbeatSeconds ?? 0)}
 							</span>
 						</div>
