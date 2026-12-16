@@ -114,7 +114,7 @@ const SPECS: Spec[] = [
 		id: 'kit_reviews',
 		label: 'Daily kit reviews',
 		description:
-			'Updates the ask-kit kits, labels new lookups, and has a Claude Code session review each of the three kits with the most open questions in a git worktree.',
+			'Updates the ask-kit kits, labels new lookups, and has a Claude Code session review three kits and merge what each one fixes.',
 		schedule: 'daily, once between 02:15 and 04:59 UTC (04:15 to 06:59 in Johannesburg)',
 		group: 'learning_and_memory',
 		window: win('day', [2, 3, 4], 15),
