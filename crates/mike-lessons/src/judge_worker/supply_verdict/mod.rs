@@ -34,6 +34,7 @@ use tokio::time::{MissedTickBehavior, interval};
 
 use crate::lesson_proposer::ProposerSettings;
 use crate::lessons_settings::meta_memory_loop::SUPPLY_VERDICT_PROMPT_KEY;
+use crate::llm::decisions::point::Decider;
 use crate::llm::{LlmCallContext, LlmError, LlmRole, OpenRouterClient};
 use crate::memory_workers::{SUPPLY_VERDICT, Skip};
 use crate::session_state::actors::{self, DAY, Inputs, PEOPLE_AND_SEATS, Policy};
@@ -77,7 +78,7 @@ const STANDING_OVERLAP_MINUTES: i64 = 60;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tick {
     Off,
-    NotLeader,
+    NotAdmitted(crate::worker_state::Skip),
     NoClient,
     Ran(Pass),
 }
@@ -167,7 +168,7 @@ pub trait SupplyJudge {
 }
 
 struct ModelJudge {
-    llm: OpenRouterClient,
+    llm: Result<OpenRouterClient, String>,
     model: String,
     system: String,
 }
@@ -187,7 +188,11 @@ impl SupplyJudge for ModelJudge {
         user: &str,
         purpose: Purpose,
     ) -> Result<Judgment, JudgeError> {
-        let llm = self.llm.with_call_context(
+        let client = self
+            .llm
+            .as_ref()
+            .map_err(|reason| JudgeError::RateLimited(reason.clone()))?;
+        let llm = client.with_call_context(
             LlmCallContext::for_session(Some(item.session_id), purpose.actor())
                 .with_turn(Some(item.turn_id)),
         );
@@ -226,27 +231,41 @@ pub async fn run_tick(state: &AppState, persist: &PersistHandle, now: DateTime<U
     tick
 }
 
-pub(super) fn closed_gate(judge_lessons: bool, leader: bool) -> Option<Tick> {
+pub(super) fn closed_gate(
+    judge_lessons: bool,
+    admission: Result<(), crate::worker_state::Skip>,
+) -> Option<Tick> {
     if !judge_lessons {
         return Some(Tick::Off);
     }
-    (!leader).then_some(Tick::NotLeader)
+    admission.err().map(Tick::NotAdmitted)
 }
 
 async fn gated_tick(state: &AppState, persist: &PersistHandle, now: DateTime<Utc>) -> Tick {
     let judge_lessons = state.in_force.toggles().judge_lessons;
-    let leader = judge_lessons && persist.holds_worker_role(LEASE_ROLE, TICK_INTERVAL).await;
-    if let Some(skip) = closed_gate(judge_lessons, leader) {
+    let decider = state.decision_env().and_then(|env| env.decider(jev::POINT));
+    let role = if decider.as_ref().is_some_and(Decider::applies) {
+        LEASE_ROLE
+    } else {
+        &crate::worker_roles::SUPPLY_VERDICT_MODEL
+    };
+    let admission = if judge_lessons {
+        persist.worker_role_admission(role, TICK_INTERVAL).await
+    } else {
+        Ok(())
+    };
+    if let Some(skip) = closed_gate(judge_lessons, admission) {
         return skip;
     }
     let settings = ProposerSettings::load(persist).await;
-    judge_with_model(state, persist, settings, now).await
+    judge_with_model(state, persist, settings, decider, now).await
 }
 
 pub async fn run_now(state: &AppState, persist: &PersistHandle, now: DateTime<Utc>) -> Tick {
     let tick = if state.in_force.toggles().judge_lessons {
+        let decider = state.decision_env().and_then(|env| env.decider(jev::POINT));
         let settings = ProposerSettings::load(persist).await;
-        judge_with_model(state, persist, settings, now).await
+        judge_with_model(state, persist, settings, decider, now).await
     } else {
         Tick::Off
     };
@@ -258,7 +277,7 @@ pub fn skip_of(tick: Tick) -> Result<Pass, Skip> {
     match tick {
         Tick::Ran(pass) => Ok(pass),
         Tick::Off => Err(Skip::Off),
-        Tick::NotLeader => Err(Skip::NotLeader),
+        Tick::NotAdmitted(reason) => Err(Skip::Worker(reason)),
         Tick::NoClient => Err(Skip::NoClient),
     }
 }
@@ -281,20 +300,33 @@ async fn judge_with_model(
     state: &AppState,
     persist: &PersistHandle,
     settings: ProposerSettings,
+    decider: Option<Decider>,
     now: DateTime<Utc>,
 ) -> Tick {
-    let Some(llm) = client(state, &settings.effective_model) else {
+    let llm = client(state, &settings.effective_model);
+    if llm.is_none() && !decider.as_ref().is_some_and(Decider::applies) {
         return Tick::NoClient;
     };
+    let verdict = crate::store::persistence::worker_leases::gate::model_verdict(
+        &persist.capabilities().await,
+        LEASE_ROLE.name,
+        &crate::llm::model_ref::ModelRef::parse(&settings.effective_model),
+        now,
+    );
     let judge = ModelJudge {
-        llm,
+        llm: match verdict {
+            crate::machine_state::Verdict::No(reason) => Err(reason),
+            _ => llm.ok_or_else(|| "no client for the fallback judge".to_owned()),
+        },
         model: settings.effective_model,
         system: system_prompt(persist).await,
     };
     find_or_open(Some(persist), WORKER).await.started();
-    let env = state.decision_env();
-    match jev::JevJudge::new(&judge, env.as_ref()) {
-        Some(decided) => Tick::Ran(judge_batch(persist, &decided, now).await),
+    match decider {
+        Some(decider) => {
+            let decided = jev::JevJudge::new(&judge, decider);
+            Tick::Ran(judge_batch(persist, &decided, now).await)
+        }
         None => Tick::Ran(judge_batch(persist, &judge, now).await),
     }
 }
@@ -400,7 +432,7 @@ pub async fn judge_batch(
         }
     };
     judge_pending(persist, judge, ready, now, &mut pass).await;
-    if !pass.database_failed && !pass.rate_limited {
+    if !pass.database_failed && (!pass.rate_limited || judge.decides_without_model()) {
         rejudge::rejudge(persist, judge, now, &mut pass).await;
     }
     pass

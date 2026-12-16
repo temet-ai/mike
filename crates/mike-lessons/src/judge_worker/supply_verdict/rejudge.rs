@@ -38,7 +38,6 @@ pub(super) async fn rejudge(
             }
             Ok(Judged::RateLimited) => {
                 pass.rate_limited = true;
-                break;
             }
             Err(()) => {
                 pass.database_failed = true;

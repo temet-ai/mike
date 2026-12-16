@@ -149,7 +149,7 @@ pub(crate) fn yielding_list_reads(persist: &PersistHandle) -> u64 {
 }
 
 #[derive(Default)]
-struct VerdictMemo(DashMap<&'static str, (Instant, u64, Verdict)>);
+struct VerdictMemo(DashMap<&'static str, (Instant, u64, Need, Verdict)>);
 
 #[derive(Default)]
 struct VerdictLog(DashMap<&'static str, Verdict>);
@@ -166,12 +166,15 @@ pub(super) async fn may_hold(persist: &PersistHandle, spec: &'static RoleSpec) -
     if let Some(entry) = memo.0.get(spec.name)
         && entry.0.elapsed() < VERDICT_FOR
         && entry.1 == version
+        && entry.2 == spec.needs
     {
-        return entry.2.clone();
+        return entry.3.clone();
     }
     let verdict = decide(persist, spec).await;
-    memo.0
-        .insert(spec.name, (Instant::now(), version, verdict.clone()));
+    memo.0.insert(
+        spec.name,
+        (Instant::now(), version, spec.needs, verdict.clone()),
+    );
     log_change(persist, spec.name, &verdict);
     verdict
 }
@@ -229,7 +232,13 @@ fn probe_period() -> TimeDelta {
 }
 
 fn failing_too_long(link: &str, now: DateTime<Utc>) -> Option<String> {
-    let since = link_state::get(link)?.failing_since?;
+    let row = link_state::get(link)?;
+    let since = row.failing_since?;
+    if link.starts_with("provider:")
+        && row.recent_calls.last().copied().unwrap_or(since) <= now - probe_period() * 2
+    {
+        return None;
+    }
     (since <= now - probe_period()).then(|| {
         format!(
             "{link} has been failing since {}",
@@ -246,6 +255,11 @@ async fn model_in_force(persist: &PersistHandle, need: &ModelNeed) -> Option<Mod
         .flatten()
         .and_then(|value| value.as_str().map(str::to_owned))
         .unwrap_or_default();
+    if need.key == crate::settings::meta_decisions::MODEL_KEY && own.trim().is_empty() {
+        return Some(ModelRef::parse(
+            crate::settings::meta_decisions::DEFAULT_MODEL,
+        ));
+    }
     let resolved = crate::llm::provider::resolve(need.tier, own.trim());
     let resolved = resolved.trim();
     (!resolved.is_empty()).then(|| ModelRef::parse(resolved))
@@ -383,4 +397,24 @@ async fn chain_verdict(persist: &PersistHandle, caps: &Capabilities, key: &str) 
     let models = chain_models(persist, key).await;
     let machines = machines(persist).await;
     chain_verdict_among(caps, persist.host_machine(), &machines, &models, Utc::now())
+}
+
+#[test]
+fn idle_provider_rechecks_after_two_probe_periods_from_last_timeout() {
+    use crate::state_store::LinkRow;
+
+    let key = link_state::provider_key("test-timeout");
+    let now = Utc::now();
+    link_state::restore(vec![(
+        key.clone(),
+        LinkRow {
+            failing_since: Some(now - TimeDelta::days(3)),
+            recent_calls: vec![now],
+            ..LinkRow::default()
+        },
+    )]);
+    let due = now + probe_period() * 2;
+    assert!(failing_too_long(&key, due - TimeDelta::seconds(1)).is_some());
+    assert!(failing_too_long(&key, due).is_none());
+    link_state::clear(&key);
 }

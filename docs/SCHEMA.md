@@ -775,6 +775,10 @@ and their fallback window, the reranker breaker). Primary key `(machine_uuid, li
 or `side_call:<model>`. Columns: `failures`, `failing_since`, `announced`, `open_until`, `cooldown_ms`,
 `hold_until`, `hold_wait_ms`, `timeout_streak`, `recent_calls TIMESTAMPTZ[]`, `last_failure JSONB`,
 `updated_at`. Loaded whole for this machine at boot (`llm/link_state.rs::restore`).
+A provider timeout records its latest time as the only entry in `recent_calls`, retaining
+`failing_since` for the start of the streak. After one probe period of failure, lease admission
+blocks the affected provider until two probe periods have elapsed since its last timeout.
+Older rows without a last timeout use the start of the streak. The next successful call clears it.
 
 ### `state.llm_limiter_windows`
 
