@@ -51,7 +51,7 @@ make_ask_kit() {
 echo "ask-kit $*" >>"$STUB_DIR/calls.log"
 case "$1 $2" in
   "kit update") cat "$STUB_DIR/update.json"; exit "$(cat "$STUB_DIR/update.rc" 2>/dev/null || echo 0)" ;;
-  "improve --label") cat "$STUB_DIR/label.json"; exit "$(cat "$STUB_DIR/label.rc" 2>/dev/null || echo 0)" ;;
+  "improve --label") cat "$STUB_DIR/label.err" >&2 2>/dev/null; cat "$STUB_DIR/label.json"; exit "$(cat "$STUB_DIR/label.rc" 2>/dev/null || echo 0)" ;;
   "improve --json") cat "$STUB_DIR/queue.json"; exit "$(cat "$STUB_DIR/queue.rc" 2>/dev/null || echo 0)" ;;
 esac
 echo "unexpected: $*" >&2
@@ -312,6 +312,17 @@ reset_fix
 queue "$RANKED"
 run_job "${JOBCMD[@]}"
 check "labelling success is in the summary" "step 3: improve --label labelled 12 chain(s)" "$ERR"
+reset_fix
+queue "$RANKED"
+: >"$FIX/label.json"
+echo 124 >"$FIX/label.rc"
+printf 'web: 5 of 5\ncode: 20 of 204\ngit: 12 of 22\ncode: 40 of 204\n' >"$FIX/label.err"
+run_job "${JOBCMD[@]}"
+check "a labelling timeout counts the labels it kept" "step 3: improve --label labelled 57 chain(s) in 1500s; the next run takes the rest" "$ERR"
+[[ $RC -eq 0 ]] && ok "a labelling timeout that kept labels does not fail the job" || bad "a labelling timeout that kept labels does not fail the job" "rc=$RC"
+echo "" >"$FIX/label.err"
+run_job "${JOBCMD[@]}"
+check "a labelling timeout that kept nothing fails" "step 3: improve --label timed out after 1500s with nothing labelled" "$ERR"
 
 # Step 4 failures.
 reset_fix
