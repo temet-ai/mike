@@ -252,7 +252,13 @@ label_err="$log_dir/improve-label.err"
 label_rc=$?
 labelled="$(jq -r '[(.labelled // [])[] | .labelled // 0] | add // 0' "$label_json" 2>/dev/null || echo "?")"
 if (( label_rc == 124 )); then
-  fail "step 3: improve --label timed out after ${label_timeout}s ($labelled chains labelled)"
+  # Labels are stored batch by batch, so a timeout keeps the ones it wrote ("<kit>: <done> of <due>") and the next run takes the rest.
+  labelled="$(awk '/^[^ ]+: [0-9]+ of [0-9]+$/ { n[$1] = $2 } END { for (k in n) t += n[k]; print t + 0 }' "$label_err")"
+  if (( labelled > 0 )); then
+    note "step 3: improve --label labelled $labelled chain(s) in ${label_timeout}s; the next run takes the rest"
+  else
+    fail "step 3: improve --label timed out after ${label_timeout}s with nothing labelled: $(tail -n 1 "$label_err")"
+  fi
 elif (( label_rc != 0 )); then
   fail "step 3: improve --label exit $label_rc after $labelled chains labelled: $(tail -n 1 "$label_err")"
 else
