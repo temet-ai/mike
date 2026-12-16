@@ -187,7 +187,22 @@ Checkout inspection updates origin, branch and the broader instruction inventory
 Only a vanished main checkout triggers a move lookup. If more than 64 candidates
 would need inspection the worker leaves the location in place.
 
+When the checkout directory is missing and the location is already marked gone,
+the catalog keeps its pending generation and stops scheduling retries. The checkout
+observer still reconciles the location. A change to its presence, root or owner
+makes the catalog due again. An incoming file hint can also wake it. Permission
+errors and missing directories at locations still marked present retain backoff.
+
 ## Verification and rollout
+
+Run the [session state checks](measurements/session-state.sql) on omit to compare
+the last 24 hours with the current backlog. Use the same time boundaries for all
+calls, decisions and completed inputs. Count admission refusals separately from
+missing results. A peer label in a briefing may still await client acknowledgement.
+
+```sh
+docker exec -i armitage-pg psql -U mike_adhoc -d claude_proxy -X < docs/measurements/session-state.sql
+```
 
 Regression tests cover duplicate source updates, competing claims, a newer generation during a
 run, stale completion, restart, withheld peers, failed refresh and shared final-call contention.
