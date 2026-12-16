@@ -103,15 +103,90 @@ async fn three_judged_items(f: &Fixture) -> anyhow::Result<[i64; 3]> {
     Ok([old, hand, model])
 }
 
+async fn admitted_while_claude_is_failing(f: &Fixture) -> anyhow::Result<()> {
+    use crate::llm::link_state;
+    use crate::machine_state::{Capability, CapabilityRow, join::join_as};
+    use crate::state_store::LinkRow;
+
+    let handle = &f.handle;
+    join_as(
+        handle,
+        uuid::Uuid::new_v4(),
+        "judge",
+        &crate::worker_roles::names(),
+    )
+    .await?;
+    handle
+        .record_capabilities(&[
+            CapabilityRow::new(Capability::OpenRouterKey, true, None),
+            CapabilityRow::new(Capability::ClaudeCli, true, None),
+        ])
+        .await?;
+    sqlx::query(
+        "INSERT INTO config.settings(key, value) VALUES ('judge_lessons.model', to_jsonb('claude/sonnet'::text))
+         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+    ).execute(handle.pool()).await?;
+    link_state::save(
+        &link_state::provider_key("claude"),
+        LinkRow {
+            failing_since: Some(Utc::now() - Duration::minutes(11)),
+            timeout_streak: 1,
+            ..LinkRow::default()
+        },
+    );
+    assert!(
+        !handle
+            .may_execute_worker(&crate::worker_roles::SUPPLY_VERDICT_MODEL)
+            .await
+    );
+    assert!(
+        handle
+            .holds_worker_role(super::LEASE_ROLE, super::TICK_INTERVAL)
+            .await
+    );
+    Ok(())
+}
+
 #[tokio::test]
 async fn supply_verdict_rejudge_replaces_old_question_set_jev_verdicts_only() -> anyhow::Result<()>
 {
     let f = Fixture::boot().await?;
+    admitted_while_claude_is_failing(&f).await?;
     let [old, hand, model] = three_judged_items(&f).await?;
-    let judge = JevLike {
-        verdict: "not_applicable",
-        decides: true,
+    let server = crate::reminders::supply_floor::rows_tests::stub(
+        200,
+        serde_json::json!({
+            "model": "typesafe/jev-1.14",
+            "answers": {
+                "situation_met": {"type": "noul", "noul": 0.1},
+                "next_message_corrects_memory": {"type": "noul", "noul": 0.1},
+                "acted_on_memory": {"type": "noul", "noul": 0.9}
+            },
+            "usage": {"input_tokens": 10, "output_tokens": 1, "cost": 0.00001}
+        }),
+    )
+    .await;
+    let client = crate::llm::OpenRouterClient::new(
+        "sk-test".to_owned(),
+        "typesafe/jev-1.14".to_owned(),
+        Some(server.uri()),
+        None,
+    )?;
+    let decider = crate::llm::decisions::point::Decider::for_point(
+        &client,
+        &f.handle,
+        true,
+        &crate::settings::SettingsOverlay::default(),
+        jev::POINT,
+    )
+    .ok_or_else(|| anyhow::anyhow!("no supply decider"))?;
+    let model_name = decider.model().to_owned();
+    let fallback = super::ModelJudge {
+        llm: Err("Claude unavailable".to_owned()),
+        model: "claude/sonnet".to_owned(),
+        system: String::new(),
     };
+    let judge = jev::JevJudge::new(&fallback, decider);
     let now = Utc::now() + Duration::hours(1);
 
     let before = f.handle.lessons().supply_history_progress().await?;
@@ -129,7 +204,7 @@ async fn supply_verdict_rejudge_replaces_old_question_set_jev_verdicts_only() ->
         (
             "not_applicable".to_owned(),
             Some(jev::QUESTION_SET.to_owned()),
-            "jev-test".to_owned(),
+            model_name,
             None
         )
     );

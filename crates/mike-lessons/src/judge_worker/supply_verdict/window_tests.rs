@@ -32,13 +32,13 @@ fn every_tick() -> Vec<super::Tick> {
     use super::{Pass, Tick};
     let all = [
         Tick::Off,
-        Tick::NotLeader,
+        Tick::NotAdmitted(crate::worker_state::Skip::LeaseHeldElsewhere),
         Tick::NoClient,
         Tick::Ran(Pass::default()),
     ];
     for tick in all {
         match tick {
-            Tick::Off | Tick::NotLeader | Tick::NoClient | Tick::Ran(_) => {}
+            Tick::Off | Tick::NotAdmitted(_) | Tick::NoClient | Tick::Ran(_) => {}
         }
     }
     all.to_vec()
@@ -50,10 +50,21 @@ fn closed_gate_with_judging_on_and_the_lease_held_opens_whatever_the_hour_or_tra
     use super::{Tick, closed_gate, skip_of};
     use crate::memory_workers::Skip;
 
-    assert_eq!(closed_gate(true, true), None);
-    assert_eq!(closed_gate(false, true), Some(Tick::Off));
-    assert_eq!(closed_gate(false, false), Some(Tick::Off));
-    assert_eq!(closed_gate(true, false), Some(Tick::NotLeader));
+    use crate::worker_state::Skip as Reason;
+    assert_eq!(closed_gate(true, Ok(())), None);
+    assert_eq!(closed_gate(false, Ok(())), Some(Tick::Off));
+    for reason in [
+        Reason::LeaseHeldElsewhere,
+        Reason::MachineFenced,
+        Reason::NewerBuild,
+        Reason::CannotServe,
+        Reason::StateUnavailable,
+    ] {
+        assert_eq!(closed_gate(false, Err(reason)), Some(Tick::Off));
+        let tick =
+            closed_gate(true, Err(reason)).ok_or_else(|| anyhow::anyhow!("admission opened"))?;
+        assert_eq!(skip_of(tick).map_err(Skip::recorded), Err(reason));
+    }
 
     for tick in every_tick() {
         let skip = skip_of(tick).err();

@@ -212,3 +212,41 @@ async fn completion_records_the_generation_before_the_read() -> anyhow::Result<(
     assert_eq!(Progress::new("projection").processed, None);
     Ok(())
 }
+
+#[tokio::test(start_paused = true)]
+async fn reconnect_during_failed_apply_retries_only_the_latest_generation() -> anyhow::Result<()> {
+    let (mut follower, feed, shutdown) = follower();
+    follower.name = super::super::PROJECT_LOCATIONS;
+    let source = Arc::new(AtomicI64::new(1));
+    let read = Arc::clone(&source);
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let task = tokio::spawn(follower.run(
+        move || {
+            let current = read.load(Ordering::SeqCst);
+            async move { Ok(current) }
+        },
+        move || {
+            let current = source.load(Ordering::SeqCst);
+            let _ = tx.send(current);
+            if current == 1 {
+                feed.resync();
+                for generation in 2..=4 {
+                    source.store(generation, Ordering::SeqCst);
+                    feed.record(
+                        RowChangedTable::ChangeGenerations,
+                        Some(super::super::PROJECT_LOCATIONS),
+                    );
+                }
+            }
+            async move { if current == 1 { Err(failed()) } else { Ok(()) } }
+        },
+    ));
+    assert_eq!(rx.recv().await, Some(1));
+    tokio::time::advance(Duration::from_secs(1)).await;
+    assert_eq!(rx.recv().await, Some(4));
+    tokio::time::advance(RECONCILE_EVERY).await;
+    shutdown.cancel();
+    task.await?;
+    assert_eq!(rx.recv().await, None);
+    Ok(())
+}

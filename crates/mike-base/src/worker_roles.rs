@@ -57,7 +57,8 @@ pub static LESSON_PROPOSER: RoleSpec = role(
     "lesson_proposer",
     Need::Models(&[model("judge_lessons.model", ModelTier::Fast)]),
 );
-pub static SUPPLY_VERDICT: RoleSpec = role(
+pub static SUPPLY_VERDICT: RoleSpec = role("supply_verdict", DECISIONS_LOOP.needs);
+pub static SUPPLY_VERDICT_MODEL: RoleSpec = role(
     "supply_verdict",
     Need::Models(&[model("judge_lessons.model", ModelTier::Fast)]),
 );
@@ -133,6 +134,9 @@ pub static KNOWN_ROLES: [&RoleSpec; 24] = [
 
 impl RoleSpec {
     pub fn needs_setting(&self, key: &str) -> bool {
+        if self == &SUPPLY_VERDICT && SUPPLY_VERDICT_MODEL.needs_setting(key) {
+            return true;
+        }
         let slot_tier = crate::llm::provider::slot_for_key(key).map(|slot| slot.tier);
         match self.needs {
             Need::Models(models) => models.iter().any(|need| {

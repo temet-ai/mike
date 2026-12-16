@@ -286,7 +286,7 @@ impl PersistHandle {
             .is_ok()
     }
 
-    async fn worker_role_admission(
+    pub async fn worker_role_admission(
         &self,
         spec: &'static RoleSpec,
         loop_interval: Duration,

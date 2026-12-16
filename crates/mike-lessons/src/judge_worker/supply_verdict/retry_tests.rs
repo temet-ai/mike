@@ -356,6 +356,8 @@ async fn rate_refusal_preserves_failure_count_and_waits_two_hours() -> anyhow::R
         .supplied_items_for_session(f.session, 10, 0)
         .await?;
     assert_eq!(rows[0].judge_failures, 1);
+    assert_eq!(rows[0].last_judge_error.as_deref(), Some("bad json"));
+    assert_eq!(rows[0].judge_outcome.as_deref(), Some("rate_limited"));
     let retry = rows[0]
         .judge_retry_after
         .ok_or_else(|| anyhow::anyhow!("no retry time"))?;

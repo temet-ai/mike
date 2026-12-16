@@ -8,6 +8,28 @@ use crate::store::persistence::{PersistError, PersistHandle, project_state::mark
 use uuid::Uuid;
 
 impl Claim {
+    pub(crate) async fn wait_for_checkout(&self, db: &PersistHandle) -> Result<bool, PersistError> {
+        let mut tx = db.pool().begin().await?;
+        self.lock(&mut tx).await?;
+        let parked = sqlx::query(
+            "UPDATE state.knowledge_work w SET expires_at=NULL, attempts=0, last_error=NULL,
+                    reason='checkout_absent', due_at='infinity'
+               FROM projects.locations l
+              WHERE w.id=$1 AND w.fence=$2 AND w.pending=$3 AND w.purpose='catalog'
+                AND w.expires_at>clock_timestamp()
+                AND l.location_uuid=w.location_uuid AND l.gone_at IS NOT NULL",
+        )
+        .bind(self.id)
+        .bind(self.fence)
+        .bind(self.pending)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected()
+            == 1;
+        tx.commit().await?;
+        Ok(parked)
+    }
+
     pub(crate) async fn publish_catalog(
         &self,
         db: &PersistHandle,

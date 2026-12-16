@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use super::prompt::Answer;
 use super::span_text::{Shown, shown_turns, tool_lines};
 use super::{JudgeError, Judgment, Purpose, SupplyJudge};
-use crate::llm::decisions::env::{DecisionEnv, head_chars, tail_chars};
+use crate::llm::decisions::env::{head_chars, tail_chars};
 use crate::llm::decisions::operator_text::typed_by_operator;
 use crate::llm::decisions::point::{Asked, Decider, noul};
 use crate::llm::decisions::{Question, record::DecisionSubject};
@@ -250,16 +250,15 @@ pub struct JevJudge<'a, J> {
 }
 
 impl<'a, J: SupplyJudge> JevJudge<'a, J> {
-    pub fn new(inner: &'a J, env: Option<&DecisionEnv>) -> Option<Self> {
-        let env = env?;
-        Some(Self {
+    pub fn new(inner: &'a J, decider: Decider) -> Self {
+        Self {
             inner,
-            decider: env.decider(POINT)?,
-            model: env.model(),
+            model: decider.model().to_owned(),
+            decider,
             tripped: AtomicBool::new(false),
             inner_refused: AtomicBool::new(false),
             last_was_jev: AtomicBool::new(false),
-        })
+        }
     }
 
     async fn ask_inner(

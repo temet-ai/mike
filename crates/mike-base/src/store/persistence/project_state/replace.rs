@@ -106,16 +106,19 @@ impl PersistHandle {
                  SELECT rtrim(l.root_path, '/') AS root, COALESCE(p.merged_into_id, p.id) AS project_id
                    FROM projects.locations l JOIN projects.projects p ON p.id = l.project_id
                   WHERE l.location_uuid = $1
-               )
-               SELECT s.id, s.location_uuid
+               ), candidates AS MATERIALIZED (
+               SELECT s.id, s.location_uuid, s.cwd
                  FROM sessions.sessions s, target t
                 WHERE s.machine_uuid = $2
                   AND projects.session_is_automatic(s.project_resolution, s.location_uuid)
                   AND s.cwd IS NOT NULL
                   AND (rtrim(s.cwd, '/') = t.root OR starts_with(rtrim(s.cwd, '/'), t.root || '/'))
                   AND (s.location_uuid IS DISTINCT FROM $1 OR s.project_id IS DISTINCT FROM t.project_id)
-                  AND projects.deepest_location($2, s.cwd) = $1
-                ORDER BY s.id"#,
+               )
+               SELECT id AS "id!", location_uuid AS "location_uuid?"
+                 FROM candidates
+                WHERE projects.deepest_location($2, cwd) = $1
+                ORDER BY id"#,
             location,
             machine,
         )

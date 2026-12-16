@@ -70,6 +70,7 @@ fn save(provider: Provider, streak: u32) {
     let key = link_state::provider_key(provider.as_str());
     let row = LinkRow {
         timeout_streak: link_state::count(streak),
+        recent_calls: (streak > 0).then(chrono::Utc::now).into_iter().collect(),
         failing_since: link_state::failing_since(&key, streak > 0),
         ..LinkRow::default()
     };

@@ -93,7 +93,9 @@ pub(super) async fn judge_one(
         }
         Err(JudgeError::RateLimited(error)) => {
             memo.until = Some(now + Duration::hours(super::DEFER_HOURS));
-            memo.last_error = Some(error);
+            if memo.failures == 0 {
+                memo.last_error = Some(error);
+            }
             memo.outcome = "rate_limited".to_owned();
             (Judged::RateLimited, None)
         }
