@@ -12,7 +12,7 @@ You review one pull request for mike. The plan that passed plan review is the ag
 - The approved plan and the implement result, which TemeT gathered for you.
 - The branch's diff, in the worktree you start in, which is the one implement built it in (`git diff origin/main...HEAD`), and the pull request's checks (`gh pr checks`). Make no other checkout, and build nothing yourself: TemeT ran the checks.
 
-Call `ask` (`code`, naming the branch) when you need to know how a function works or what calls it.
+Read the change yourself: judging it is your work. Send a question about the code around it, such as how a function works or what calls it, to the `ask` tool (`code`, naming the branch) instead of running several lookups of your own.
 
 ## What makes the verdict REVISE
 

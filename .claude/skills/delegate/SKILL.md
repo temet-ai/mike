@@ -1,6 +1,6 @@
 ---
 name: delegate
-description: "Orchestrate a multi-step build/refactor/migration with tiered model routing: the main session briefs and reviews, haiku agents do recon, and sonnet agents do the well-specified implementation. Use it when most of the work is easy enough to brief; do complex work in the main session instead. Use when the user wants substantial work done while conserving expensive-model tokens, e.g. \"/delegate build the importer per docs/spec.md\" or \"/delegate refactor the auth module\"."
+description: "Orchestrate a multi-step build/refactor/migration with tiered model routing: the main session briefs and reviews, haiku agents do recon, and opus agents at medium effort do the well-specified implementation. Use it when most of the work is easy enough to brief; do complex work in the main session instead. Use when the user wants substantial work done while conserving expensive-model tokens, e.g. \"/delegate build the importer per docs/spec.md\" or \"/delegate refactor the auth module\"."
 argument-hint: <work description, or a path to a spec/plan file>
 ---
 
@@ -40,7 +40,7 @@ one after another, you have defaulted to the wrong engine — re-read `reference
   rule to justify it. **Deliver to the exact channel and format the user named** — plain text stays
   plain text, not a `Write`; any substitution needs a question first, never an "outcome is the same"
   claim. An autonomous run does not license these disruptive-against-intent actions; it forbids them.
-- **Set `model:` explicitly on every Workflow `agent()` call** — `'sonnet'` for implementation,
+- **Set `model:` explicitly on every Workflow `agent()` call** — `'opus'` with `effort: 'medium'` for implementation,
   `'haiku'` for recon. Workflow agents otherwise inherit the main-loop model and silently multiply cost.
 - **A run that outlives this session keeps its state in a work thread in mike** (`/thread:new`,
   `/thread:checkpoint`, a `handoff` entry for the next session), never in a `worklog.md` file.

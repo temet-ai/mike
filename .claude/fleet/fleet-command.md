@@ -23,7 +23,7 @@ Write the definition with `define_fleet`; mike starts it. Do not coordinate, lau
 1. **Load the tools.** `ToolSearch select:mcp__mike__define_fleet,mcp__mike__get_fleet`.
 2. **Create the fleet.** `define_fleet` with `slug` (short, lower case, hyphens), `project_path` (the main checkout, never a linked worktree) and a `patch` with `goal` (one sentence, what is true when it is done), `ask` (the operator's words, verbatim), `repo` (the main checkout, a full path) and `branch` (the one branch every seat commits to).
 3. **Criteria.** `criteria.C1` and so on, three to seven. `text`: the operator's words; distinguish authorized amendments from interpretation. `check`: outcome evidence, including delivered behavior, and where it is observed (the judge reads only the report, the floor's output and this); label derived checks. Observe a served site's live page. `paths`: repository-relative files traced from caller through final implementation, across crates. Assign each to a task's `files` or `new_files`; mike checks declared coverage, never infers paths from prose.
-4. **Seats.** Workers use an appropriate model: fable for heavy complexity, opus for hard work, sonnet for day-to-day work, haiku for low-complexity tasks. A failed haiku task reruns on sonnet.
+4. **Seats.** Workers use an appropriate model: fable for heavy complexity, opus at high effort for hard work and at medium for day-to-day work, haiku for low-complexity tasks. A failed haiku task reruns on opus at medium effort.
 
    | Item | `model` | `agent` | `contract` |
    |---|---|---|---|
