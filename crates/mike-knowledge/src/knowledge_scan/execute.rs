@@ -95,9 +95,16 @@ async fn commit_checkout(
 async fn catalog(db: &PersistHandle, home: &Path, job: &Claim) -> anyhow::Result<Outcome> {
     let mut error = None;
     let mut specs = if let Some(root) = &job.checkout {
+        let directory = tokio::fs::read_dir(root).await;
+        if let Err(e) = &directory
+            && e.kind() == std::io::ErrorKind::NotFound
+            && job.wait_for_checkout(db).await?
+        {
+            return Ok(Outcome::default());
+        }
         let mut specs = builtin_specs(root, home);
         let declarations = declared::read(root).await;
-        match (declarations, tokio::fs::read_dir(root).await) {
+        match (declarations, directory) {
             (Ok(found), Ok(_)) => specs.extend(found.into_iter().map(Spec::from)),
             (Err(e), _) => error = Some(e.to_string()),
             (_, Err(e)) => error = Some(e.to_string()),

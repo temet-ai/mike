@@ -115,6 +115,7 @@ async fn changed_source_publishes_search_while_missing_peer_backs_off() -> anyho
     assert_eq!(execute::run(&db, home.path(), &resumed).await?.updated, 1);
     assert!(search(&db).await?.is_empty());
     verify_retirement(&db, ex, source, &config, home.path()).await?;
+    verify_absence(&db, ex, loc, root.path(), home.path()).await?;
     super::recovery_db_tests::load(&db, project, home.path()).await?;
     fixture.cleanup().await
 }
@@ -204,5 +205,49 @@ async fn embedding_limit(db: &PersistHandle) -> anyhow::Result<()> {
         mock.peak.load(std::sync::atomic::Ordering::SeqCst),
         settings.concurrency
     );
+    Ok(())
+}
+
+async fn verify_absence(
+    db: &PersistHandle,
+    ex: Executor,
+    location: Uuid,
+    root: &Path,
+    home: &Path,
+) -> anyhow::Result<()> {
+    let temporary = durable_tempdir()?;
+    let moved = temporary.path().join("away");
+    std::fs::rename(root, &moved)?;
+    sqlx::query("UPDATE projects.locations SET gone_at=now() WHERE location_uuid=$1")
+        .bind(location)
+        .execute(db.pool())
+        .await?;
+    let job = work::claim(db, ex, 16)
+        .await?
+        .into_iter()
+        .find(|j| j.location_uuid == Some(location) && j.purpose == "catalog")
+        .ok_or_else(|| anyhow::anyhow!("missing catalog"))?;
+    assert_eq!(execute::run(db, home, &job).await?.failed, 0);
+    let waiting: bool = sqlx::query_scalar(
+        "SELECT pending>processed AND due_at='infinity' AND expires_at IS NULL
+            AND last_error IS NULL AND attempts=0 FROM state.knowledge_work WHERE id=$1",
+    )
+    .bind(job.id)
+    .fetch_one(db.pool())
+    .await?;
+    assert!(waiting);
+    std::fs::rename(moved, root)?;
+    sqlx::query("UPDATE projects.locations SET gone_at=NULL WHERE location_uuid=$1")
+        .bind(location)
+        .execute(db.pool())
+        .await?;
+    let revived = work::claim(db, ex, 16)
+        .await?
+        .into_iter()
+        .find(|j| j.id == job.id)
+        .ok_or_else(|| anyhow::anyhow!("catalog did not resume"))?;
+    assert!(revived.pending > job.pending);
+    assert!(job.wait_for_checkout(db).await.is_err());
+    assert_eq!(execute::run(db, home, &revived).await?.failed, 0);
     Ok(())
 }
