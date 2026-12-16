@@ -15,6 +15,7 @@ const WATCH_LIMIT: usize = 512;
 const ROUTE_LIMIT: usize = 512;
 const CHANNEL: usize = 256;
 const PER_ROUTE: usize = 32;
+const PATHS_PER_HINT: usize = 128;
 
 pub(super) struct Watches {
     registry: Arc<std::sync::Mutex<Registry>>,
@@ -68,6 +69,11 @@ impl Watches {
         Ok(self.routes.len())
     }
 
+    #[cfg(test)]
+    pub(super) fn set_overflow(&self) {
+        self.overflow.store(true, Ordering::Release);
+    }
+
     pub async fn event(&mut self) -> Event {
         match self.rx.recv().await {
             Some(event) => event,
@@ -76,15 +82,7 @@ impl Watches {
     }
 
     pub fn hints(&mut self, first: Option<Event>) -> Value {
-        if self.overflow.swap(false, Ordering::AcqRel) {
-            tracing::warn!("knowledge watch overflow, scheduling inventories");
-            return Value::Array(
-                self.routes
-                    .keys()
-                    .map(|id| json!({"id":id,"reason":"overflow","paths":["*"]}))
-                    .collect(),
-            );
-        }
+        let overflow = self.overflow.swap(false, Ordering::AcqRel);
         let mut paths = HashSet::new();
         for event in first
             .into_iter()
@@ -93,10 +91,20 @@ impl Watches {
         {
             paths.extend(event.paths);
         }
-        if paths.is_empty() {
-            return json!([]);
+        let mut hints = route(&self.routes, &paths);
+        if overflow {
+            tracing::warn!("knowledge watch overflow, scheduling inventories");
+            let unnamed: Vec<_> = self
+                .routes
+                .keys()
+                .filter(|id| !hints.contains_key(id))
+                .copied()
+                .collect();
+            for id in unnamed {
+                hints.insert(id, json!({"id":id,"reason":"overflow","paths":[]}));
+            }
         }
-        route(&self.routes, &paths)
+        hints.into_values().collect()
     }
 
     pub fn prepare(&mut self, job: &Claim, home: &Path) -> impl FnOnce() + Send + 'static {
@@ -237,8 +245,8 @@ struct Route {
     catalog: bool,
 }
 
-fn route(routes: &HashMap<i64, Route>, paths: &HashSet<PathBuf>) -> Value {
-    let mut hints = Vec::new();
+fn route(routes: &HashMap<i64, Route>, paths: &HashSet<PathBuf>) -> HashMap<i64, Value> {
+    let mut hints = HashMap::new();
     for (id, roots) in routes {
         let matches: Vec<_> = paths
             .iter()
@@ -248,19 +256,14 @@ fn route(routes: &HashMap<i64, Route>, paths: &HashSet<PathBuf>) -> Value {
                     .iter()
                     .any(|r| (!roots.catalog && path.starts_with(r)) || r.starts_with(path))
             })
-            .take(129)
+            .take(PATHS_PER_HINT)
             .collect();
         if matches.is_empty() {
             continue;
         }
-        let paths = if matches.len() > 128 {
-            json!(["*"])
-        } else {
-            json!(matches)
-        };
-        hints.push(json!({"id":id,"paths":paths,"reason":"filesystem"}));
+        hints.insert(*id, json!({"id":id,"paths":matches,"reason":"filesystem"}));
     }
-    Value::Array(hints)
+    hints
 }
 
 #[cfg(test)]
@@ -281,15 +284,45 @@ mod tests {
         }
         let paths = HashSet::from([PathBuf::from("/a/old"), PathBuf::from("/b/new")]);
         let hints = route(&routes, &paths);
-        let ids = hints
-            .as_array()
-            .ok_or_else(|| anyhow::anyhow!("missing event batch"))?
-            .iter()
-            .filter_map(|r| r["id"].as_i64())
-            .collect::<HashSet<_>>();
+        let ids = hints.into_keys().collect::<HashSet<_>>();
         assert_eq!(ids, HashSet::from([1, 2]));
-        let burst = (0..129).map(|i| PathBuf::from(format!("/a/{i}"))).collect();
-        assert_eq!(route(&routes, &burst)[0]["paths"], json!(["*"]));
+        let burst: HashSet<_> = (0..129).map(|i| PathBuf::from(format!("/a/{i}"))).collect();
+        let hints = route(&routes, &burst);
+        let named: HashSet<PathBuf> = serde_json::from_value(hints[&1]["paths"].clone())?;
+        assert_eq!(named.len(), PATHS_PER_HINT);
+        assert!(named.is_subset(&burst));
+        Ok(())
+    }
+
+    #[test]
+    fn overflow_keeps_the_received_name_and_hints_each_route_once() -> anyhow::Result<()> {
+        let mut watches = Watches::new();
+        for (id, path) in [(1, "/a"), (2, "/b"), (3, "/c")] {
+            watches.routes.insert(
+                id,
+                Route {
+                    paths: vec![path.into()],
+                    catalog: false,
+                },
+            );
+        }
+        watches.set_overflow();
+        let event = Event::new(EventKind::Any).add_path("/a/one.md".into());
+        let hints = watches.hints(Some(event));
+        let mut hints = hints
+            .as_array()
+            .cloned()
+            .ok_or_else(|| anyhow::anyhow!("missing hints"))?;
+        hints.sort_by_key(|h| h["id"].as_i64());
+        assert_eq!(
+            hints,
+            [
+                json!({"id":1,"reason":"filesystem","paths":["/a/one.md"]}),
+                json!({"id":2,"reason":"overflow","paths":[]}),
+                json!({"id":3,"reason":"overflow","paths":[]}),
+            ]
+        );
+        assert_eq!(watches.hints(None), json!([]));
         Ok(())
     }
 }

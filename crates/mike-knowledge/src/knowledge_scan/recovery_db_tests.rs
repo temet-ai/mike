@@ -1,12 +1,13 @@
 use super::{
-    Jobs, SLOTS, Watches, Worker,
+    Jobs, SLOTS, Watches, Worker, execute,
     scan_test_support::{durable_tempdir, executor, write},
 };
 use crate::scoped_work::Executor;
 use crate::store::persistence::{
     PersistHandle, knowledge_work as work, test_support::seed_machine,
 };
-use std::path::Path;
+use notify::{Event, EventKind};
+use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
 pub(super) async fn load(db: &PersistHandle, project: i64, home: &Path) -> anyhow::Result<()> {
@@ -35,7 +36,7 @@ pub(super) async fn load(db: &PersistHandle, project: i64, home: &Path) -> anyho
         exercise(db, home, boot, &path, size).await?;
         start = size + 1;
     }
-    Ok(())
+    unchanged_files_stay_unread(db, project, home).await
 }
 
 fn worker(db: &PersistHandle, home: &Path, recovering: bool) -> Worker {
@@ -162,7 +163,7 @@ async fn interrupt(db: &PersistHandle, home: &Path, machine: Uuid, id: i64) -> a
     Ok(())
 }
 
-#[derive(sqlx::FromRow)]
+#[derive(sqlx::FromRow, Debug, Default, PartialEq)]
 struct Stats {
     revisions: i64,
     updates: i64,
@@ -173,6 +174,17 @@ struct Stats {
 }
 
 impl Stats {
+    fn since(&self, prior: &Self) -> Self {
+        Self {
+            revisions: self.revisions - prior.revisions,
+            updates: self.updates - prior.updates,
+            body: self.body - prior.body,
+            checkout: self.checkout - prior.checkout,
+            unchanged: self.unchanged - prior.unchanged,
+            files: self.files - prior.files,
+        }
+    }
+
     fn one_edit(&self, prior: &Self, len: usize, checkout: usize) {
         assert_eq!(self.revisions - prior.revisions, 1);
         assert_eq!(self.updates - prior.updates, 1);
@@ -228,4 +240,242 @@ async fn verify_drained(
     .await?;
     assert_eq!(current, body);
     Ok(())
+}
+
+const AGENTS: &str = "agents of the first location";
+const CLAUDE: &str = "claude instructions, longer than the agents file beside it";
+const ROWS: usize = 7;
+const FILES: i64 = 6;
+
+struct Pair<'a> {
+    db: &'a PersistHandle,
+    home: &'a Path,
+    boot: Executor,
+    watches: Watches,
+    first: PathBuf,
+    second: PathBuf,
+}
+
+async fn unchanged_files_stay_unread(
+    db: &PersistHandle,
+    project: i64,
+    home: &Path,
+) -> anyhow::Result<()> {
+    let machine = seed_machine(db.pool(), Uuid::new_v4()).await?;
+    let roots = durable_tempdir()?;
+    let (first, second) = (roots.path().join("a"), roots.path().join("b"));
+    write(&first.join("AGENTS.md"), AGENTS)?;
+    write(&first.join("CLAUDE.md"), CLAUDE)?;
+    write(&second.join("AGENTS.md"), "second location")?;
+    sqlx::query(
+        "INSERT INTO projects.locations(machine_uuid,project_id,root_path)
+        SELECT $1,$2,path FROM unnest($3::text[]) AS t(path)",
+    )
+    .bind(machine)
+    .bind(project)
+    .bind([&first, &second].map(|p| p.to_string_lossy().into_owned()))
+    .execute(db.pool())
+    .await?;
+    let boot = executor(db, machine).await?;
+    let mut pair = Pair {
+        db,
+        home,
+        boot,
+        watches: Watches::new(),
+        first,
+        second,
+    };
+    assert_eq!(pair.run_due().await?, ROWS);
+    pair.overflow_reads_only_the_named_file().await?;
+    pair.overflow_reads_only_a_changed_file().await?;
+    let ids = pair.schedule_first_location().await?;
+    pair.crossing_the_deadline_leaves_the_audit_due(&ids)
+        .await?;
+    pair.audit_reads_both_files_and_moves_the_deadline(&ids)
+        .await
+}
+
+impl Pair<'_> {
+    async fn run_due(&mut self) -> anyhow::Result<usize> {
+        let mut total = 0;
+        loop {
+            let jobs = work::claim(self.db, self.boot, 16).await?;
+            if jobs.is_empty() {
+                return Ok(total);
+            }
+            total += jobs.len();
+            self.run(jobs).await?;
+        }
+    }
+
+    async fn run(&mut self, jobs: Vec<work::Claim>) -> anyhow::Result<()> {
+        for job in &jobs {
+            drop(self.watches.prepare(job, self.home));
+        }
+        let runs = jobs.iter().map(|job| execute::run(self.db, self.home, job));
+        for out in futures::future::try_join_all(runs).await? {
+            assert_eq!(out.failed, 0);
+        }
+        Ok(())
+    }
+
+    async fn stats(&self) -> anyhow::Result<Stats> {
+        stats(self.db, self.boot.machine).await
+    }
+
+    async fn hint(&mut self, named: Option<&Path>) -> anyhow::Result<()> {
+        let event = named.map(|path| Event::new(EventKind::Any).add_path(path.to_owned()));
+        let hints = self.watches.hints(event);
+        work::enqueue(self.db, self.boot.machine, hints).await?;
+        Ok(())
+    }
+
+    async fn overflow_reads_only_the_named_file(&mut self) -> anyhow::Result<()> {
+        let named = self.first.join("AGENTS.md");
+        let read = AGENTS.len() as i64;
+        for arrives_with_overflow in [true, false] {
+            let before = self.stats().await?;
+            self.watches.set_overflow();
+            if arrives_with_overflow {
+                self.hint(Some(&named)).await?;
+            } else {
+                self.hint(None).await?;
+                self.hint(Some(&named)).await?;
+            }
+            assert_eq!(self.run_due().await?, ROWS);
+            assert_eq!(
+                self.stats().await?.since(&before),
+                Stats {
+                    body: read,
+                    checkout: read,
+                    unchanged: read,
+                    files: FILES,
+                    ..Stats::default()
+                },
+                "named file arrives with the overflow: {arrives_with_overflow}"
+            );
+        }
+        Ok(())
+    }
+
+    async fn overflow_reads_only_a_changed_file(&mut self) -> anyhow::Result<()> {
+        let before = self.stats().await?;
+        self.watches.set_overflow();
+        self.hint(None).await?;
+        assert_eq!(self.run_due().await?, ROWS);
+        let idle = self.stats().await?;
+        assert_eq!(
+            idle.since(&before),
+            Stats {
+                files: FILES,
+                ..Stats::default()
+            }
+        );
+        let body = "second location, rewritten without an event";
+        write(&self.second.join("AGENTS.md"), body)?;
+        self.watches.set_overflow();
+        self.hint(None).await?;
+        assert_eq!(self.run_due().await?, ROWS);
+        assert_eq!(
+            self.stats().await?.since(&idle),
+            Stats {
+                revisions: 1,
+                updates: 1,
+                body: body.len() as i64,
+                checkout: body.len() as i64,
+                files: FILES,
+                ..Stats::default()
+            }
+        );
+        Ok(())
+    }
+
+    async fn crossing_the_deadline_leaves_the_audit_due(
+        &mut self,
+        ids: &[i64],
+    ) -> anyhow::Result<()> {
+        let ordinary = work::claim(self.db, self.boot, 16).await?;
+        assert_eq!(ordinary.len(), ids.len());
+        assert!(ordinary.iter().all(|job| !job.audit));
+        sqlx::query(
+            "UPDATE state.knowledge_work SET audit_at='2026-01-01 00:00:00+00' WHERE id=ANY($1)",
+        )
+        .bind(ids)
+        .execute(self.db.pool())
+        .await?;
+        let before = self.stats().await?;
+        self.run(ordinary).await?;
+        assert_eq!(
+            self.stats().await?.since(&before),
+            Stats {
+                files: 4,
+                ..Stats::default()
+            }
+        );
+        assert_eq!(
+            self.count_rows(
+                ids,
+                "SELECT count(*) FROM state.knowledge_work WHERE id=ANY($1) AND expires_at IS NULL
+                 AND audit_at='2026-01-01 00:00:00+00' AND due_at<=now()"
+            )
+            .await?,
+            2
+        );
+        Ok(())
+    }
+
+    async fn audit_reads_both_files_and_moves_the_deadline(
+        &mut self,
+        ids: &[i64],
+    ) -> anyhow::Result<()> {
+        let before = self.stats().await?;
+        let audits = work::claim(self.db, self.boot, 16).await?;
+        assert_eq!(audits.len(), ids.len());
+        assert!(audits.iter().all(|job| job.audit));
+        self.run(audits).await?;
+        let read = (AGENTS.len() + CLAUDE.len()) as i64;
+        assert_eq!(
+            self.stats().await?.since(&before),
+            Stats {
+                body: read,
+                checkout: read,
+                unchanged: read,
+                files: 4,
+                ..Stats::default()
+            }
+        );
+        assert_eq!(
+            self.count_rows(
+                ids,
+                "SELECT count(*) FROM state.knowledge_work WHERE id=ANY($1)
+                 AND audit_at BETWEEN now()+interval '23 hours 59 minutes' AND now()+interval '24 hours'
+                 AND due_at>now() AND due_at<=now()+interval '15 minutes'"
+            )
+            .await?,
+            2
+        );
+        Ok(())
+    }
+
+    async fn schedule_first_location(&self) -> anyhow::Result<Vec<i64>> {
+        let ids: Vec<i64> = sqlx::query_scalar(
+            "UPDATE state.knowledge_work w SET audit_at=now()+interval '1 hour', due_at=now()
+            FROM projects.locations l WHERE l.location_uuid=w.location_uuid
+            AND w.machine_uuid=$1 AND l.root_path=$2 AND w.purpose IN ('checkout','collect')
+            RETURNING w.id",
+        )
+        .bind(self.boot.machine)
+        .bind(self.first.to_string_lossy().as_ref())
+        .fetch_all(self.db.pool())
+        .await?;
+        assert_eq!(ids.len(), 2);
+        Ok(ids)
+    }
+
+    async fn count_rows(&self, ids: &[i64], query: &'static str) -> anyhow::Result<i64> {
+        Ok(sqlx::query_scalar(query)
+            .bind(ids)
+            .fetch_one(self.db.pool())
+            .await?)
+    }
 }

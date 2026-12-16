@@ -57,12 +57,11 @@ pub(crate) fn collect(
     let before = identity(root)?;
     let paths = files::selected(root, spec.kind, &spec.scope)?;
     let mut result = Delta::default();
-    let force = audit || dirty.iter().any(|p| p == "*");
     for path in paths {
         let key = files::relative(root, &path);
         let old = previous.remove(&key);
         let stamp = identity(&path)?;
-        let event = force || dirty.iter().any(|p| path == Path::new(p));
+        let event = audit || dirty.iter().any(|p| path == Path::new(p));
         let entry = match old {
             Some(file) if !event && file.stamp == stamp => file,
             old => {

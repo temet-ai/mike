@@ -114,17 +114,16 @@ async fn catalog(db: &PersistHandle, home: &Path, job: &Claim) -> anyhow::Result
         anyhow::ensure!(job.location_uuid.is_none(), "location owner changed");
         machine::machine_specs(home).into()
     };
-    let mut present = Vec::new();
+    let mut listed = Vec::new();
     for spec in specs.drain(..) {
-        if spec.declared
-            || tokio::fs::metadata(&spec.root)
-                .await
-                .is_ok_and(|m| m.is_dir())
-        {
-            present.push(spec);
+        let exists = tokio::fs::metadata(&spec.root)
+            .await
+            .is_ok_and(|m| m.is_dir());
+        if spec.declared || exists {
+            listed.push((spec, exists));
         }
     }
-    let failed = job.publish_catalog(db, &present, error.as_deref()).await?;
+    let failed = job.publish_catalog(db, &listed, error.as_deref()).await?;
     Ok(Outcome {
         failed: usize::from(failed),
         ..Outcome::default()
@@ -162,11 +161,13 @@ async fn source(db: &PersistHandle, job: &Claim, id: uuid::Uuid) -> anyhow::Resu
             "the source root {} does not exist or is inaccessible: {e}",
             spec.root.display()
         );
-        let repeated = job.last_failure.as_ref() == Some(&message)
-            && job.generation == job.last_failure_generation;
-        job.defer(db, &message).await?;
+        let waits =
+            e.kind() == std::io::ErrorKind::NotFound && job.wait_for_root(db, &message).await?;
+        if !waits {
+            job.defer(db, &message).await?;
+        }
         return Ok(Outcome {
-            failed: usize::from(!repeated),
+            failed: usize::from(!job.already_failed(&message)),
             ..Outcome::default()
         });
     }
