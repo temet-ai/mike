@@ -1,3 +1,5 @@
+import { REMOVED_LEASE_JOBS } from './leaseJobNames';
+
 /**
  * The capability API reports "LLM worker ownership" and "Scheduled jobs" as one text each. These helpers
  * split that text into one entry per job so the page can show a row per job and keep the raw text behind
@@ -20,7 +22,8 @@ export function parseLeaseDetail(detail: string): LeaseEntry[] {
 	if (own) {
 		for (const job of own[1]!.split(',')) {
 			const name = job.trim();
-			if (name) entries.push({ job: name, machine: null, heartbeatSeconds: null });
+			if (name && name !== 'no role')
+				entries.push({ job: name, machine: null, heartbeatSeconds: null });
 		}
 	}
 	for (const match of detail.matchAll(OTHER_HOLDER)) {
@@ -91,5 +94,28 @@ export function formatHeartbeat(seconds: number): string {
 	return `${Math.round(seconds / 86400)} d ago`;
 }
 
-/** A heartbeat older than ten minutes is the row worth noticing. */
-export const STALE_HEARTBEAT_SECONDS = 600;
+const ROLE_PROBLEMS: Readonly<Record<string, string>> = {
+	'held by nobody': 'No holder',
+	'lease expired': 'Lease expired',
+	'holder down': 'Machine down',
+	'not admitted': 'Not admitted',
+	stopped: 'Worker stopped',
+	retired: 'Retired'
+};
+
+export function leaseReport(detail: string) {
+	const problems = new Map<string, string>();
+	const status = detail.split('Role status: ')[1];
+	for (const part of status?.replace(/\.$/, '').split('; ') ?? []) {
+		const match = /^([a-z0-9_]+) is ([a-z ]+)$/.exec(part);
+		if (!match) continue;
+		const [, job, reason] = match;
+		if (job && reason && !REMOVED_LEASE_JOBS.has(job)) {
+			problems.set(job, ROLE_PROBLEMS[reason] ?? reason);
+		}
+	}
+	const entries = parseLeaseDetail(detail).filter(
+		({ job }) => !REMOVED_LEASE_JOBS.has(job) && !problems.has(job)
+	);
+	return { entries, problems };
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatHeartbeat, parseJobsDetail, parseLeaseDetail } from './capabilityJobs';
+import { leaseReport, formatHeartbeat, parseJobsDetail, parseLeaseDetail } from './capabilityJobs';
 
 describe('parseLeaseDetail', () => {
 	it('splits this machine and the others into one entry per job', () => {
@@ -13,6 +13,30 @@ describe('parseLeaseDetail', () => {
 			{ job: 'steerer', machine: '3c997988', heartbeatSeconds: 29 }
 		]);
 	});
+	it('shows refused and expired roles separately from recorded holders', async () => {
+		const detail =
+			'Machine abcd holds no role. Another machine holds rerank_nightly (machine 1234, last heartbeat 12 s ago), judge_worker (machine 5678, last heartbeat 810 s ago). Role status: eval is held by nobody; rerank_nightly is lease expired; supply_verdict is not admitted.';
+		const { entries, problems } = leaseReport(detail);
+		expect(entries.map((e) => e.job)).toEqual(['judge_worker']);
+		expect([...problems]).toEqual([
+			['eval', 'No holder'],
+			['rerank_nightly', 'Lease expired'],
+			['supply_verdict', 'Not admitted']
+		]);
+		const { summarizeCapability } = await import('./capabilitySummary');
+		expect(summarizeCapability('llm_worker_lease', detail)).toBe(
+			'3 need attention · 0 here · 1 on other machines'
+		);
+	});
+
+	it('keeps local failures visible without a remote holder', () => {
+		const { entries, problems } = leaseReport(
+			'Machine abcd holds judge_worker. Another machine holds no role. Role status: judge_worker is stopped.'
+		);
+		expect(entries).toEqual([]);
+		expect(problems.get('judge_worker')).toBe('Worker stopped');
+	});
+
 	it('yields nothing for text of another shape', () => {
 		expect(parseLeaseDetail('All workers are idle.')).toEqual([]);
 	});
