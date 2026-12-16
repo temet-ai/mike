@@ -227,7 +227,7 @@ pub(super) const DECISIONS_LOOP: Job = Job {
 pub(super) const KIT_REVIEWS: Job = Job {
     name: "kit_reviews",
     label: "Daily kit reviews",
-    description: "Updates the ask-kit kits on this and the other machines, labels new lookups, and has a Claude Code session review each of the three kits with the most open questions in a git worktree of the kit's repository, committing there without pushing.",
+    description: "Updates the ask-kit kits on this and the other machines, labels new lookups, and has a Claude Code session review three kits: any with a fix still unmerged, the one with the most signals, and those reviewed longest ago. A session merges its fix, and the kits are updated on every machine afterwards.",
     script: "scripts/kit-reviews",
     checkout_only: true,
     mike_command: None,
@@ -245,7 +245,7 @@ pub(super) const KIT_REVIEWS: Job = Job {
     enabled_key: KIT_REVIEWS_ENABLED_KEY,
     enabled_by_default: false,
     schedule_text: "daily, once between 02:15 and 04:59 UTC (04:15 to 06:59 in Johannesburg)",
-    failure_hint: "It runs `ask-kit` (ASK_KIT_BIN, else ask-kit on PATH, else ~/.local/bin/ask-kit, version 0.8.0 or newer) and `claude -p` (CLAUDE_BIN, else claude on PATH, else ~/.local/bin/claude) through the proxy on localhost:9988. The last lines say which step failed: a kit or machine that could not be updated, labelling that could not reach its model, or a kit whose review session failed or timed out.",
+    failure_hint: "It runs `ask-kit` (ASK_KIT_BIN, else ask-kit on PATH, else ~/.local/bin/ask-kit, version 0.8.0 or newer) and `claude -p` (CLAUDE_BIN, else claude on PATH, else ~/.local/bin/claude) through the proxy on localhost:9988. The last lines say which step failed: a kit or machine that could not be updated, labelling that could not reach its model, a kit whose review session failed, timed out or left a fix unmerged, or a machine that did not get what was merged.",
 };
 
 pub(crate) static JOBS: [Job; 8] = [

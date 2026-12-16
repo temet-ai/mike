@@ -264,8 +264,8 @@ export const SETTING_COPY: Record<string, SettingCopy> = {
 	},
 	'kit_reviews.enabled': {
 		description:
-			'Daily between 04:15 and 06:59 SAST: review the three ask-kit kits with the most open questions.',
-		hint: 'Runs scripts/kit-reviews. It updates the kits on this machine and the others, labels new lookups, and starts one Claude Code session (Sonnet, through this proxy) per kit in a new git worktree that commits and never pushes. Each session sends the kit’s journal text, which holds the questions sessions asked, to Anthropic. The machine whose ask-kit config names the other machines runs it. Off by default.'
+			'Daily between 04:15 and 06:59 SAST: review three ask-kit kits, merge what they fix and update it on every machine.',
+		hint: 'Runs scripts/kit-reviews. It updates the kits on this machine and the others, labels new lookups, and starts one Claude Code session (Opus at medium effort, through this proxy) for each of three kits: any with a fix still unmerged, the one with the most signals, then those reviewed longest ago. Each tests its fix and merges it, with no person reading it first, and the kits are then updated on every machine. Each session sends the kit’s journal text, which holds the questions sessions asked, to Anthropic. The machine whose ask-kit config names the other machines runs it. Off by default.'
 	},
 	'rerank.enabled': {
 		description:

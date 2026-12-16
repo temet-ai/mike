@@ -30,10 +30,16 @@ printf '{"machines":["uberwald"]}\n' >"$HOME_DIR/.config/ask-kit/config.json"
 FIX="$SCRATCH/fix"
 mkdir -p "$FIX"
 
+g() { git -C "$1" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false "${@:2}"; }
+# A kit's checkout with an origin whose default branch is main.
 mkrepo() {
   mkdir -p "$1"
-  git -C "$1" init -q
-  git -C "$1" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false commit -q --allow-empty -m init
+  git -C "$1" init -q -b main
+  g "$1" commit -q --allow-empty -m init
+  git init -q --bare -b main "$1.origin"
+  git -C "$1" remote add origin "$1.origin"
+  git -C "$1" push -q origin main
+  git -C "$1" fetch -q origin
 }
 
 make_ask_kit() {
@@ -61,6 +67,7 @@ make_ask_kit 0.10.2
 mkdir -p "$SCRATCH/claude-bin"
 cat >"$SCRATCH/claude-bin/claude" <<'STUB'
 #!/usr/bin/env bash
+[[ "$1" == plugin ]] && { echo "claude $*" >>"$STUB_DIR/calls.log"; exit 0; }
 n=$(( $(ls "$STUB_DIR"/claude-*.txt 2>/dev/null | wc -l) + 1 ))
 {
   echo "pwd=$(pwd -P)"
@@ -69,6 +76,7 @@ n=$(( $(ls "$STUB_DIR"/claude-*.txt 2>/dev/null | wc -l) + 1 ))
   echo "stdin=$(cat 2>/dev/null | wc -c | tr -d ' ')"
 } >"$STUB_DIR/claude-$n.txt"
 kit="$(basename "$(pwd -P)")"
+[[ -f "$STUB_DIR/claude-do-$kit" ]] && . "$STUB_DIR/claude-do-$kit"
 [[ -f "$STUB_DIR/claude-sleep-$kit" ]] && exec sleep 30
 exit "$(cat "$STUB_DIR/claude-rc-$kit" 2>/dev/null || echo 0)"
 STUB
@@ -100,17 +108,19 @@ claude_runs() { ls "$FIX"/claude-[0-9]*.txt 2>/dev/null | wc -l | tr -d ' '; }
 for kit in mike fleet docs extra ops; do mkrepo "$SCRATCH/kits/$kit"; done
 mkdir -p "$SCRATCH/cache/node_modules/@temet-ai/ask-kit/domains/code"
 mkrepo "$SCRATCH/askkit-origin"
-git -C "$SCRATCH/askkit-origin" branch -q -M main
 git clone -q "$SCRATCH/askkit-origin" "$SCRATCH/askkit-checkout"
 git -C "$SCRATCH/askkit-origin" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false commit -q --allow-empty -m newer
 mkdir -p "$SCRATCH/askkit-checkout/domains/code"
 mkdir -p "$SCRATCH/askkit-checkout/domains/sessions"
 mkdir -p "$SCRATCH/nobin"
+# First on PATH in every case, so no case reaches the real npm, ssh or claude.
+for tool in npm ssh; do printf '#!/usr/bin/env bash\necho "%s $*" | head -n 1 >>"$STUB_DIR/calls.log"\n[[ "$*" == "prefix -g" ]] && echo /opt/global\nexit 0\n' "$tool" >"$SCRATCH/nobin/$tool"; chmod +x "$SCRATCH/nobin/$tool"; done
+ln -sf "$SCRATCH/claude-bin/claude" "$SCRATCH/nobin/claude"
 
 RANKED='[
  {"kit":"code","source":"'"$SCRATCH"'/cache/node_modules/@temet-ai/ask-kit/domains/code","questions":9,"signals":40,"state":"pending"},
- {"kit":"mike","source":"'"$SCRATCH"'/kits/mike","questions":3,"signals":5,"state":"pending"},
- {"kit":"fleet","source":"'"$SCRATCH"'/kits/fleet","questions":2,"signals":1,"state":"pending"},
+ {"kit":"mike","source":"'"$SCRATCH"'/kits/mike","questions":3,"signals":5,"state":"pending","previous":{"at":"2026-11-23T00:00:00Z"}},
+ {"kit":"fleet","source":"'"$SCRATCH"'/kits/fleet","questions":2,"signals":6,"state":"pending","previous":{"at":"2026-12-01T00:00:00Z"}},
  {"kit":"docs","source":"'"$SCRATCH"'/kits/docs","questions":2,"signals":9,"state":"pending"},
  {"kit":"extra","source":"'"$SCRATCH"'/kits/extra","questions":0,"signals":4,"state":"pending"},
  {"kit":"ops","source":"'"$SCRATCH"'/kits/ops","questions":0,"signals":0,"state":"no-new-evidence"}
@@ -120,8 +130,8 @@ RANKED='[
 reset_fix
 run_job "${JOBCMD[@]}" --print
 [[ $RC -eq 0 ]] && ok "--print exits 0" || bad "--print exits 0" "rc=$RC $OUT $ERR"
-check "--print shows the brief" "Do not push, merge, tag, release" "$OUT"
-check "--print names the model" "model:   sonnet" "$OUT"
+check "--print shows the brief" "A fix you make is finished only when it is merged" "$OUT"
+check "--print names the model" "model:   opus, effort medium" "$OUT"
 [[ -z "$(calls)" && "$(claude_runs)" == 0 ]] && ok "--print calls neither ask-kit nor claude" || bad "--print calls neither ask-kit nor claude" "$(calls)"
 run_job "${JOBCMD[@]}" --bogus
 [[ $RC -eq 2 ]] && ok "an unknown argument exits 2" || bad "an unknown argument exits 2" "rc=$RC"
@@ -156,7 +166,7 @@ run_job env CLAUDE_BIN="$SCRATCH/claude-bin/claude" "$JOB"
 [[ $RC -eq 0 ]] && ok "ask-kit is found in ~/.local/bin" || bad "ask-kit is found in ~/.local/bin" "rc=$RC $ERR"
 rm -rf "$HOME_DIR/.local"
 
-# The whole run: three kits, ranked by open questions then signals.
+# The whole run: the kit with the most signals, then the ones reviewed longest ago (never first).
 reset_fix
 queue "$RANKED"
 run_job "${JOBCMD[@]}"
@@ -167,26 +177,66 @@ check "labelling ran with --max 400" "ask-kit improve --label --max 400" "$(call
 check "the queue was read offline" "ask-kit improve --json --offline" "$(calls)"
 [[ "$(claude_runs)" == 3 ]] && ok "three claude sessions ran" || bad "three claude sessions ran" "$(claude_runs)"
 first="$(cat "$FIX/claude-1.txt")"; second="$(cat "$FIX/claude-2.txt")"; third="$(cat "$FIX/claude-3.txt")"
-check "the kit with the most questions goes first, from its source" "pwd=$SCRATCH/kits/mike" "$first"
-check "a tie on questions goes to the kit with more signals" "pwd=$SCRATCH/kits/docs" "$second"
-check "then the next kit" "pwd=$SCRATCH/kits/fleet" "$third"
+check "the kit with the most signals goes first, from its source" "pwd=$SCRATCH/kits/docs" "$first"
+check "then a kit that was never reviewed" "pwd=$SCRATCH/kits/extra" "$second"
+check "then the one reviewed longest ago" "pwd=$SCRATCH/kits/mike" "$third"
 check "claude goes through the proxy" "base=http://localhost:9988" "$first"
-check "claude runs headless on the default model" "--model sonnet" "$first"
+check "claude runs headless on the default model" "--model opus --effort medium" "$first"
 check "claude runs with bypassPermissions" "--permission-mode bypassPermissions" "$first"
 check "claude is started with -p and a brief" "args=-p Today is $TODAY." "$first"
 check "claude gets no stdin" "stdin=0" "$first"
-check "the brief names the kit" 'Review the ask-kit kit "mike"' "$first"
+check "the brief names the kit" 'Review the ask-kit kit "docs"' "$first"
 check "the brief names the branch" "review-$TODAY" "$first"
-check "the brief forbids pushing and paid tests" "Do not push, merge, tag, release, or run paid tests" "$first"
+check "the brief has the session merge its fix" "git push origin HEAD:main" "$first"
+check "the brief starts from the default branch as it is now" "git -C $SCRATCH/kits/docs fetch origin" "$first"
+check "the brief forbids publishing and paid tests" "Do not tag, publish to npm, or run paid tests" "$first"
+check "the brief forbids new limits on investigators" "Add no limits to what an investigator may run" "$first"
+lacks "with nothing left over the brief names no earlier branch" "Earlier reviews left fixes" "$first"
+check "the kits are updated again after the reviews" "2" "$(calls | grep -c 'kit update --machines --json')"
+check "the summary says what went live" "step 5: 1 kit checkout(s) brought up to date after the reviews" "$ERR"
 check "the brief forbids the phone" "Do not touch the phone, adb or scrcpy" "$first"
-check "the brief asks for a session note" 'titled "Kit review: mike"' "$first"
-check "the brief gives the no-change record command" "improve mike --record" "$first"
+check "the brief asks for a session note" 'titled "Kit review: docs"' "$first"
+check "the brief gives the no-change record command" "improve docs --record" "$first"
 lacks "the kit with no questions or signals is not reviewed" "pwd=$SCRATCH/kits/ops" "$first$second$third"
-lacks "a fourth kit is not reviewed" "pwd=$SCRATCH/kits/extra" "$first$second$third"
+lacks "a fourth kit is not reviewed" "pwd=$SCRATCH/kits/fleet" "$first$second$third"
 check "a kit whose source is an installed copy is skipped with a reason" "skipping code" "$OUT"
 check "the summary names the skipped kit" "skipped code (installed copy, KIT_REVIEWS_ASK_KIT unset)" "$ERR"
-check "the summary names the reviewed kits" "reviewed 3 kit(s) (mike docs fleet)" "$ERR"
+check "the summary names the reviewed kits" "reviewed 3 kit(s) (docs extra mike)" "$ERR"
 [[ -f "$SCRATCH/state/$TODAY/review-mike.log" ]] && ok "each session's output goes to its log" || bad "each session's output goes to its log"
+
+# A fix left on a review branch: its kit goes first, the brief names the branch, and the job fails
+# until the branch is merged.
+reset_fix
+queue "$RANKED"
+git -C "$SCRATCH/kits/fleet" switch -q -c review-2026-12-01
+echo fix >"$SCRATCH/kits/fleet/fix"; g "$SCRATCH/kits/fleet" add fix; g "$SCRATCH/kits/fleet" commit -q -m fix
+git -C "$SCRATCH/kits/fleet" switch -q main
+run_job "${JOBCMD[@]}"
+check "a kit with an unmerged review branch goes first" "pwd=$SCRATCH/kits/fleet" "$(cat "$FIX/claude-1.txt")"
+check "its brief names the branch" "never merged, on: review-2026-12-01." "$(cat "$FIX/claude-1.txt")"
+[[ $RC -eq 1 ]] && ok "a fix still unmerged after its session fails the job" || bad "a fix still unmerged after its session fails the job" "rc=$RC"
+check "the branch is named in the summary" "step 4: fleet has fixes that were not merged, on review-2026-12-01" "$ERR"
+reset_fix
+queue "$RANKED"
+echo 'git push -q origin review-2026-12-01:main 2>/dev/null && git branch -q -D review-2026-12-01' >"$FIX/claude-do-fleet"
+run_job "${JOBCMD[@]}"
+[[ $RC -eq 0 ]] && ok "a session that merges it clears the failure" || bad "a session that merges it clears the failure" "rc=$RC $ERR"
+
+# ask-kit itself: a newer version on its main is installed on this machine and the others.
+reset_fix
+queue '[]'
+printf '{"name":"@temet-ai/ask-kit","version":"0.8.1"}\n' >"$SCRATCH/askkit-origin/package.json"
+g "$SCRATCH/askkit-origin" add package.json; g "$SCRATCH/askkit-origin" commit -q -m 0.8.1
+queue "$RANKED"
+run_job env KIT_REVIEWS_ASK_KIT="$SCRATCH/askkit-checkout" ASK_KIT_BIN="$SCRATCH/bin-0.8.0/ask-kit" CLAUDE_BIN="$SCRATCH/claude-bin/claude" "$JOB"
+check "its main is installed here" "npm install -g --prefix /opt/global github:temet-ai/ask-kit" "$(calls)"
+check "the plugin is updated here" "claude plugin update ask-kit@temet-ai" "$(calls)"
+check "and on the other machines" "uberwald" "$(calls | grep '^ssh')"
+check "the summary names the version and machine" "step 5: ask-kit 0.8.1 installed on uberwald" "$ERR"
+reset_fix
+queue "$RANKED"
+run_job env KIT_REVIEWS_ASK_KIT="$SCRATCH/askkit-checkout" ASK_KIT_BIN="$SCRATCH/bin-0.10.2/ask-kit" CLAUDE_BIN="$SCRATCH/claude-bin/claude" "$JOB"
+lacks "a version already installed is left alone" "npm install" "$(calls)"
 
 # An installed copy is reviewed from the ask-kit checkout.
 reset_fix
@@ -194,7 +244,7 @@ queue "$RANKED"
 run_job env KIT_REVIEWS_ASK_KIT="$SCRATCH/askkit-checkout" ASK_KIT_BIN="$SCRATCH/bin-0.8.0/ask-kit" CLAUDE_BIN="$SCRATCH/claude-bin/claude" "$JOB"
 [[ $RC -eq 0 ]] && ok "a run with the ask-kit checkout exits 0" || bad "a run with the ask-kit checkout exits 0" "rc=$RC $ERR"
 check "the code kit runs from the checkout's domain folder" "pwd=$SCRATCH/askkit-checkout/domains/code" "$(cat "$FIX/claude-1.txt")"
-[[ "$(git -C "$SCRATCH/askkit-checkout" log -1 --format=%s)" == newer ]] && ok "the checkout is brought up to origin/main" || bad "the checkout is brought up to origin/main"
+[[ "$(git -C "$SCRATCH/askkit-checkout" log -1 --format=%s)" == 0.8.1 ]] && ok "the checkout is brought up to origin/main" || bad "the checkout is brought up to origin/main"
 check "the brief names the checkout as the repository" "in the repository $SCRATCH/askkit-checkout" "$(cat "$FIX/claude-1.txt")"
 [[ "$(claude_runs)" == 3 ]] && ok "the skipped kit no longer takes one of the three slots" || bad "the skipped kit no longer takes one of the three slots" "$(claude_runs)"
 reset_fix
@@ -271,7 +321,7 @@ run_job "${JOBCMD[@]}"
 [[ $RC -eq 1 ]] && ok "a failed session ends the job non-zero" || bad "a failed session ends the job non-zero" "rc=$RC"
 check "the failed kit is named with its exit code" "step 4: mike review exit 3" "$ERR"
 [[ "$(claude_runs)" == 3 ]] && ok "a failed session does not stop the next kit" || bad "a failed session does not stop the next kit" "$(claude_runs)"
-check "the other kits are still counted as reviewed" "reviewed 2 kit(s) (docs fleet)" "$ERR"
+check "the other kits are still counted as reviewed" "reviewed 2 kit(s) (docs extra)" "$ERR"
 reset_fix
 queue "$RANKED"
 touch "$FIX/claude-sleep-mike"

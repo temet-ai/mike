@@ -1,19 +1,23 @@
 #!/usr/bin/env bash
 # kit-reviews — once a day, bring every ask-kit kit up to date on this machine and the others,
-# label the new lookups with their questions, and have a Claude Code session review each of the
-# three kits with the most open questions, following the ask-kit-improve skill.
+# label the new lookups with their questions, and have a Claude Code session review three kits,
+# following the ask-kit-improve skill. A fix is merged the same night and live the same morning.
 #
 # The scheduled job kit_reviews runs this script (switch: kit_reviews.enabled, off by default).
 # Steps, each logged under $KIT_REVIEWS_STATE/<date>/:
 #   1. find ask-kit (ASK_KIT_BIN, else PATH, else ~/.local/bin/ask-kit); it must be 0.8.0 or newer
 #   2. ask-kit kit update --machines --json
 #   3. ask-kit improve --label --max 400
-#   4. ask-kit improve --json --offline, then one `claude -p` per kit (at most three)
+#   4. ask-kit improve --json --offline, then one `claude -p` per kit (at most three): first each kit
+#      with a review branch that was never merged, then the kit with the most signals since its last
+#      review, then those whose last review is longest ago, never reviewed first
+#   5. ask-kit kit update --machines again, and ask-kit itself when its main has a newer version, so
+#      what was merged runs on every machine
 # A session starts from the kit's source checkout, through this machine's proxy so the run is
 # captured like any other session. It works in a new git worktree of the kit's repository on a
-# branch review-<date>, commits there and pushes, merges, tags and releases nothing. The fix is
-# not live until a person merges it, so a review that changed nothing is recorded as no-change
-# and any other review stays unrecorded, with its prepared record named in a mike session note.
+# branch review-<date>, tests its fix once, merges it to the default branch, deletes the branch and
+# records the review. It tags nothing and publishes nothing to npm. A review branch that still holds
+# unmerged commits when its session ends fails the job, and that kit goes first the next night.
 #
 # Every machine with a checkout runs the job, and one does the work: the machine whose ask-kit config
 # names the others (`machines`). The rest stand aside, exit 0.
@@ -27,7 +31,8 @@
 # thing written to stderr, so the job history shows why. A failing step never stops the next.
 #
 # Usage: scripts/kit-reviews [--print]   --print shows the commands and the brief, runs nothing.
-# Environment: ASK_KIT_BIN, CLAUDE_BIN, KIT_REVIEWS_MODEL (default sonnet), KIT_REVIEWS_ASK_KIT,
+# Environment: ASK_KIT_BIN, CLAUDE_BIN, KIT_REVIEWS_MODEL (default opus), KIT_REVIEWS_EFFORT (default
+# medium), KIT_REVIEWS_ASK_KIT,
 # KIT_REVIEWS_STATE (default ~/.local/state/mike-kit-reviews), KIT_REVIEWS_KIT_TIMEOUT (seconds
 # per kit, default 2100), KIT_REVIEWS_BUDGET (seconds for the whole run, default 7200, the job's
 # timeout), KIT_REVIEWS_MIN_KIT_SECS (a kit with less time left is not started, default 300),
@@ -35,7 +40,8 @@
 # ANTHROPIC_BASE_URL (default http://localhost:9988).
 set -uo pipefail
 
-model="${KIT_REVIEWS_MODEL:-sonnet}"
+model="${KIT_REVIEWS_MODEL:-opus}"
+effort="${KIT_REVIEWS_EFFORT:-medium}"
 state_root="${KIT_REVIEWS_STATE:-$HOME/.local/state/mike-kit-reviews}"
 kit_timeout="${KIT_REVIEWS_KIT_TIMEOUT:-2100}"
 budget="${KIT_REVIEWS_BUDGET:-7200}"
@@ -43,6 +49,7 @@ update_timeout="${KIT_REVIEWS_UPDATE_TIMEOUT:-600}"
 label_timeout="${KIT_REVIEWS_LABEL_TIMEOUT:-1500}"
 min_kit_secs="${KIT_REVIEWS_MIN_KIT_SECS:-300}"
 min_ask_kit="0.8.0"
+closing_secs=60 # kept back for step 5
 max_kits=3
 today="$(date -u +%F)"
 print=0
@@ -110,6 +117,28 @@ ask_kit_version() {
   return 1
 }
 
+default_branch() {
+  git -C "$1" symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null || echo origin/main
+}
+
+# The local review branches of a repository whose commits are not on its default branch.
+unmerged_reviews() {
+  local repo="$1" base branch
+  base="$(default_branch "$repo")"
+  git -C "$repo" rev-parse -q --verify "$base" >/dev/null 2>&1 || return 0
+  while IFS= read -r branch; do
+    grep -q '^+' < <(git -C "$repo" cherry "$base" "$branch" 2>/dev/null) && printf '%s\n' "$branch"
+  done < <(git -C "$repo" for-each-ref --format='%(refname:short)' 'refs/heads/review-*')
+  return 0
+}
+
+# Run on each machine: ask-kit's main, for Claude Code (the plugin) and for the other agents (npm's
+# global folder, or ~/.local where it was installed there). Nothing is published.
+install_ask_kit='export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:/opt/homebrew/bin:$PATH"
+p="$HOME/.local"; [ -d "$p/lib/node_modules/@temet-ai/ask-kit" ] || p="$(npm prefix -g)"
+npm install -g --prefix "$p" github:temet-ai/ask-kit >/dev/null 2>&1 || exit 3
+if command -v claude >/dev/null 2>&1; then claude plugin marketplace update temet-ai >/dev/null 2>&1 && claude plugin update ask-kit@temet-ai >/dev/null 2>&1 || exit 4; fi'
+
 claude_bin="${CLAUDE_BIN:-$(command -v claude || true)}"
 [[ -z "$claude_bin" && -x "$HOME/.local/bin/claude" ]] && claude_bin="$HOME/.local/bin/claude"
 
@@ -121,33 +150,41 @@ record_dir="$log_dir/records"
 worktree_root="$log_dir/worktrees"
 
 brief_for() {
-  local kit="$1" source="$2" repo="$3" questions="$4" signals="$5"
+  local kit="$1" source="$2" repo="$3" questions="$4" signals="$5" left="$6" base="$7" merge
+  if [[ "$kit" == code || "$kit" == sessions ]]; then
+    merge="Raise the patch version in package.json, package-lock.json, server.json, .claude-plugin/plugin.json and gemini-extension.json, push the branch, open a pull request with \`gh pr create\`, wait for its checks with \`gh pr checks --watch\` and merge it with \`gh pr merge --squash\`."
+  else
+    merge="Raise the version in ask-kit.toml, rebase on $base and push to it: \`git push origin HEAD:${base#origin/}\`."
+  fi
   cat <<EOF
 Today is $today.
 
 Review the ask-kit kit "$kit", and only that kit, by following the ask-kit-improve skill. Its evidence is \`$ask_kit improve $kit\`. The kit's source is $source in the repository $repo. It has $questions open questions and $signals signals.
 
-- Work in a new git worktree of $repo on a new branch review-$today (review-$today-2 if that exists), made with \`git -C $repo worktree add -b <branch> $worktree_root/$kit HEAD\`. Never edit the live checkout. Commit your changes in the worktree.
-- Do not push, merge, tag, release, or run paid tests (\`kit test\`, benchmarks, model replays). Do not touch the phone, adb or scrcpy.
+- Work in a new git worktree of $repo on a new branch review-$today (review-$today-2 if that exists), made with \`git -C $repo fetch origin && git -C $repo worktree add -b <branch> $worktree_root/$kit $base\`. Never edit the live checkout. Commit your changes in the worktree.
+${left:+- Earlier reviews left fixes that were never merged, on: $left. Take from them first what still applies, so it is not written again, and delete each of those branches and its worktree once its work is on $base or no longer needed.
+}- A fix you make is finished only when it is merged. Run the repository's own tests once, then merge it yourself, in this session, without asking anyone. $merge Then remove the worktree and delete the branch.
+- Add no limits to what an investigator may run: no list of allowed commands, no fence around folders, no refusal for lack of permission. The session that asks has already settled that.
+- Do not tag, publish to npm, or run paid tests (\`kit test\`, benchmarks, model replays). Do not touch the phone, adb or scrcpy.
 - Give a cause only to a chain you worked out from its transcript, and leave the rest out of the record. Run a new or changed script live and read-only before you name a question it answers; a fixture does not show that it works.
-- Save the completion record as $record_dir/$kit.json, outside the repository.
-- The fix is not live until a person merges the branch, so do not record a changed review. If nothing needed changing, record it with outcome no-change: \`$ask_kit improve $kit --record $record_dir/$kit.json\`. Otherwise leave the review unrecorded, with the record prepared at that path.
-- Finish by writing a mike session note of kind report titled "Kit review: $kit" (the write_session_note tool, or ask about mike). It states the outcome (recorded no-change, or changes prepared and not recorded), the prepared record path, the branch and worktree path, the questions addressed in their own words, and each check run with its result.
+- Save the completion record as $record_dir/$kit.json, outside the repository, and record the review: \`$ask_kit improve $kit --record $record_dir/$kit.json\`. Its outcome is changed, with the commit on $base, once the fix is merged; no-change when nothing needed changing; blocked, with what is missing, when a fix could not be merged.
+- Finish by writing a mike session note of kind report titled "Kit review: $kit" (the write_session_note tool, or ask about mike). It states the outcome, the merged commit, the questions addressed in their own words, and each check run with its result.
 EOF
 }
 
 if (( print )); then
   echo "ask-kit: ${ask_kit:-not found} ($([[ -n "$ask_kit" ]] && ask_kit_version "$ask_kit" || echo unknown))"
   echo "claude:  ${claude_bin:-not found}"
-  echo "model:   $model"
+  echo "model:   $model, effort $effort"
   echo "logs:    $log_dir"
   echo "limits:  $kit_timeout s per kit, $budget s in all, at most $max_kits kits"
   echo "step 2:  ask-kit kit update --machines --json"
   echo "step 3:  ask-kit improve --label --max 400"
-  echo "step 4:  ask-kit improve --json --offline; per kit: ANTHROPIC_BASE_URL=${ANTHROPIC_BASE_URL:-http://localhost:9988} claude -p <brief> --model $model --permission-mode bypassPermissions"
+  echo "step 4:  ask-kit improve --json --offline; per kit: ANTHROPIC_BASE_URL=${ANTHROPIC_BASE_URL:-http://localhost:9988} claude -p <brief> --model $model --effort $effort --permission-mode bypassPermissions"
+  echo "step 5:  ask-kit kit update --machines --json; ask-kit itself when its main has a newer version"
   echo "asking:  ${KIT_REVIEWS_ASK_KIT:-KIT_REVIEWS_ASK_KIT unset: kits whose source is an installed copy are skipped}"
   echo
-  brief_for "<kit>" "<source>" "<repository>" "<n>" "<n>"
+  brief_for "<kit>" "<source>" "<repository>" "<n>" "<n>" "" origin/main
   exit 0
 fi
 
@@ -229,19 +266,30 @@ if ! "$ask_kit" improve --json --offline >"$queue_json" 2>"$log_dir/improve-queu
   finish
 fi
 
-candidates="$(jq -c '[.kits[] | select((.questions // 0) > 0 or (.signals // 0) > 0)]
-  | sort_by([-(.questions // 0), -(.signals // 0)]) | .[]' "$queue_json")"
-if [[ -z "$candidates" ]]; then
-  note "step 4: no kit has open questions or signals"
-  finish
-fi
-
 installed_copy() {
   case "$1" in
     */plugins/cache/* | */.claude/plugins/* | */node_modules/*) return 0 ;;
     *) return 1 ;;
   esac
 }
+
+unfinished=()
+while IFS=$'\t' read -r kit source; do
+  [[ -n "$source" ]] && ! installed_copy "$source" || continue
+  repo="$(git -C "$source" rev-parse --show-toplevel 2>/dev/null)" || continue
+  [[ -n "$(unmerged_reviews "$repo")" ]] && unfinished+=("$kit")
+done < <(jq -r '.kits[] | [.kit, (.source // "")] | @tsv' "$queue_json")
+
+candidates="$(jq -c --arg unfinished "${unfinished[*]-}" '($unfinished | split(" ")) as $u
+  | def n(f): -(f // 0);
+  [.kits[] | select(((.questions // 0) > 0 or (.signals // 0) > 0 or (.kit | IN($u[]))))]
+  | (map(select(.kit | IN($u[]))) | sort_by(.previous.at // "")) as $first
+  | (map(select(.kit | IN($u[]) | not)) | sort_by([n(.signals), n(.questions)])) as $rest
+  | $first + $rest[0:1] + ($rest[1:] | sort_by([(.previous.at // ""), n(.signals), n(.questions)])) | .[]' "$queue_json")"
+if [[ -z "$candidates" ]]; then
+  note "step 4: no kit has open questions or signals"
+  finish
+fi
 
 ask_kit_current() {
   "$tmo" -k 10 60 git -C "$KIT_REVIEWS_ASK_KIT" fetch -q origin main </dev/null >/dev/null 2>&1 &&
@@ -294,20 +342,22 @@ while IFS= read -r row; do
     fail "step 4: $kit not reviewed: no claude binary (set CLAUDE_BIN or put claude on PATH)"
     continue
   fi
-  remaining=$((budget - (SECONDS - started_at) - 60))
+  remaining=$((budget - (SECONDS - started_at) - closing_secs))
   allowed=$(( remaining < kit_timeout ? remaining : kit_timeout ))
   if (( allowed < min_kit_secs )); then
     fail "step 4: $kit not reviewed: ${remaining}s of the ${budget}s run left"
     continue
   fi
-  brief="$(brief_for "$kit" "$source" "$repo" "$questions" "$signals")"
+  base="$(default_branch "$repo")"
+  left="$(unmerged_reviews "$repo" | paste -sd, - | sed 's/,/, /g')"
+  brief="$(brief_for "$kit" "$source" "$repo" "$questions" "$signals" "$left" "$base")"
   session_log="$log_dir/review-$kit.log"
   say "reviewing $kit ($questions questions, $signals signals, up to ${allowed}s); log $session_log"
   (
     cd "$source" || exit 1
     ANTHROPIC_BASE_URL="${ANTHROPIC_BASE_URL:-http://localhost:9988}" \
       "$tmo" -k 30 "$allowed" "$claude_bin" -p "$brief" \
-        --model "$model" \
+        --model "$model" --effort "$effort" \
         --permission-mode bypassPermissions
   ) >"$session_log" 2>&1 </dev/null
   rc=$?
@@ -318,10 +368,42 @@ while IFS= read -r row; do
   else
     reviewed+=("$kit")
   fi
+  "$tmo" -k 10 60 git -C "$repo" fetch -q origin </dev/null >/dev/null 2>&1
+  left="$(unmerged_reviews "$repo" | paste -sd, - | sed 's/,/, /g')"
+  [[ -n "$left" ]] && fail "step 4: $kit has fixes that were not merged, on $left; it goes first in the next run"
 done <<<"$candidates"
 
 line="step 4: reviewed ${#reviewed[@]} kit(s)"
 (( ${#reviewed[@]} )) && line="$line (${reviewed[*]})"
 (( ${#skipped[@]} )) && line="$line; skipped ${skipped[*]}"
 note "$line"
+
+live_json="$log_dir/kit-update-after.json"
+"$tmo" -k 30 "$update_timeout" "$ask_kit" kit update --machines --json >"$live_json" 2>"$log_dir/kit-update-after.err" </dev/null
+if jq -e . "$live_json" >/dev/null 2>&1; then
+  note "step 5: $(jq -r '[(.kits // [])[], ((.machines // [])[] | (.kits // [])[]) | select(.state == "updated")] | length' "$live_json") kit checkout(s) brought up to date after the reviews"
+else
+  fail "step 5: kit update after the reviews gave no JSON: $(tail -n 1 "$log_dir/kit-update-after.err")"
+fi
+
+merged_version=""
+[[ -n "${KIT_REVIEWS_ASK_KIT:-}" ]] &&
+  "$tmo" -k 10 60 git -C "$KIT_REVIEWS_ASK_KIT" fetch -q origin main </dev/null >/dev/null 2>&1 &&
+  merged_version="$(git -C "$KIT_REVIEWS_ASK_KIT" show origin/main:package.json 2>/dev/null | jq -r '.version // empty' 2>/dev/null)"
+if [[ -n "$merged_version" ]] && ! version_at_least "$version" "$merged_version"; then
+  for host in "" $(jq -r '.machines[] | if type == "object" then .host else . end' "$ask_kit_config"); do
+    [[ "$host" =~ ^[A-Za-z0-9._@-]*$ && "$host" != -* ]] || continue
+    if [[ -z "$host" ]]; then
+      "$tmo" -k 30 300 sh -c "$install_ask_kit" </dev/null
+    else
+      "$tmo" -k 30 300 ssh -o BatchMode=yes -o ConnectTimeout=10 "$host" "$install_ask_kit" </dev/null
+    fi
+    rc=$?
+    if (( rc )); then
+      fail "step 5: ask-kit $merged_version not installed on ${host:-this machine} (exit $rc; 3 is npm, 4 is the plugin)"
+    else
+      note "step 5: ask-kit $merged_version installed on ${host:-this machine}"
+    fi
+  done
+fi
 finish
