@@ -12,8 +12,8 @@
 | Work | Worker | Engine |
 |---|---|---|
 | File inventory, "where is X", call-site enumeration, recon | `Explore` agent, `model: "haiku"` | Workflow `agent()` when ≥2 recon lanes run together; Agent tool for a lone scout |
-| Implementation, tests, mechanical refactors, doc updates from a clear spec | project specialist agent if one exists (check `.claude/agents/`), else `general-purpose`, `model: "sonnet"` | **Workflow** — fan out the work-list; Agent tool only for a steered fix chain |
-| Web/library research | `researcher` agent if present, else `general-purpose` + WebSearch, `model: "sonnet"` | Workflow when ≥2 questions; Agent tool for one |
+| Implementation, tests, mechanical refactors, doc updates from a clear spec | project specialist agent if one exists (check `.claude/agents/`), else `general-purpose`, `model: "opus"`, medium effort | **Workflow** — fan out the work-list; Agent tool only for a steered fix chain |
+| Web/library research | `researcher` agent if present, else `general-purpose` + WebSearch, `model: "opus"`, medium effort | Workflow when ≥2 questions; Agent tool for one |
 | Plan decisions, dispatch prompts, diff review, conflict resolution | **you**, main loop | — |
 
 The Engine column is the default; Step 2b is the full decision. When a phase has ≥2 independent
@@ -51,7 +51,7 @@ genuinely sequential, then the Workflow tool over the discovered work-list. The 
 
 Hard rules when using the Workflow tool under /delegate:
 
-- **Set `model:` explicitly on every `agent()` call** (`'sonnet'` for implementation,
+- **Set `model:` explicitly on every `agent()` call** (`'opus'` with `effort: 'medium'` for implementation,
   `'haiku'` for recon). Workflow agents otherwise inherit the main-loop model — on a
   Fable session that silently multiplies the cost this skill exists to avoid.
 - Every `agent()` prompt carries the same six dispatch elements as Step 3 (spec excerpt,
