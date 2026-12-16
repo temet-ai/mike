@@ -18,6 +18,10 @@ Environment=MIKE_SPA_ENABLED=0
 Environment=MALLOC_ARENA_MAX=2
 ExecStart=/usr/bin/env bash -c 'set -a; [ -f .env ] && . ./.env; set +a; exec .deploy/mike.deployed'
 UnsetEnvironment=CLAUDE_CODE_SESSION_ID CLAUDE_EFFORT CLAUDE_CODE_CHILD_SESSION CLAUDE_CODE_BRIDGE_SESSION_ID CLAUDE_CODE_MESSAGING_SOCKET CLAUDE_CODE_MESSAGING_TOKEN MAX_THINKING_TOKENS
+# mike finishes its writes on SIGTERM and exits by itself within 60 s
+# (crates/mike/src/serve/shutdown.rs). Without this line the machine's default
+# applies, and Omarchy sets that to 2 s, which killed mike before it was done.
+TimeoutStopSec=75
 Restart=always
 RestartSec=5
 StandardOutput=append:@PROJECT_ROOT@/.deploy/mike.log
