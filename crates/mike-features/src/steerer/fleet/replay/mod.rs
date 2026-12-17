@@ -8,6 +8,8 @@ mod tests;
 pub mod tests_db;
 #[cfg(test)]
 pub mod tests_visibility;
+pub mod thread;
+pub mod visits;
 
 use std::sync::Arc;
 use std::time::Duration;

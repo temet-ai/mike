@@ -46,6 +46,7 @@ mod sweep;
 mod system_prompt_identity;
 mod tool_definitions;
 mod verifier_replay;
+mod verifier_replay_thread;
 
 pub(super) use args::*;
 
