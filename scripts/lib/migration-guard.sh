@@ -10,6 +10,12 @@
 #   migration_versions_at_commit <repo> <sha>   the same, read from a commit with git
 #   migration_versions_in_binary <bin>          what <bin> --list-embedded-migrations prints
 #   <versions> | migration_guard <bin>          0 when the sets match; else says what differs
+#   migration_order_guard <repo> <main> <sha>   0 when every migration <sha> adds to <main> has a
+#                                               higher version than main's newest
+#
+# `mike serve` refuses to start on a pending migration older than one already applied
+# (refuse_out_of_order in mike-base), so a pull request that adds one would merge and then fail
+# to deploy on every machine. CI runs migration_order_guard on each pull request.
 #
 # Versions are the digits before the first `_` of each `.sql` file; `.down.sql` files are
 # left out, as `mike --list-embedded-migrations` leaves out down migrations.
@@ -77,5 +83,19 @@ migration_guard() {
     [[ -z "${missing}" ]] || echo "  missing from the binary: $(migration_guard_summary "${missing}")" >&2
     [[ -z "${extra}" ]] || echo "  in the binary but not in the source: $(migration_guard_summary "${extra}")" >&2
     echo "  A build cache restored a stale compile of crate mike; rebuild with MIKE_DEPLOY_BUILD_CACHE=cargo, or clear the stale entry." >&2
+    return 1
+}
+
+migration_order_guard() {
+    local on_main at_sha newest version
+    local -a low=()
+    on_main="$(migration_versions_at_commit "$1" "$2")" || return 1
+    at_sha="$(migration_versions_at_commit "$1" "$3")" || return 1
+    newest="$(printf '%s\n' "${on_main}" | tail -n 1)"
+    while IFS= read -r version; do
+        if [[ -n "${version}" && "${version}" < "${newest}" ]]; then low+=("${version}"); fi
+    done < <(LC_ALL=C comm -13 <(printf '%s\n' "${on_main}") <(printf '%s\n' "${at_sha}"))
+    [[ "${#low[@]}" -gt 0 ]] || return 0
+    echo "migration-guard: ${low[*]} sorts below ${newest}, the newest migration on main. mike serve refuses a migration older than one already applied, so this would fail to deploy on every machine. Rename it to a version above ${newest}, and change the number wherever the change uses it." >&2
     return 1
 }

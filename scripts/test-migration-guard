@@ -75,6 +75,26 @@ has "a missing binary: refused" "1|" "$(guard "$want" "$scratch/absent")"
 has "commit piped into the guard: accepted" "0|" \
     "$(printf '%s\n' "$(migration_versions_at_commit "$scratch/repo" "$sha")" | migration_guard "$three" 2>&1; echo "$?|")"
 
+# ── migration_order_guard ────────────────────────────────────────────────────
+git -C "$scratch/repo" add -A
+git -C "$scratch/repo" -c user.name=t -c user.email=t@t commit -qm two
+newer="$(git -C "$scratch/repo" rev-parse HEAD)"
+: >"$dir/20260103120000_between.sql"
+git -C "$scratch/repo" add -A
+git -C "$scratch/repo" -c user.name=t -c user.email=t@t commit -qm three
+between="$(git -C "$scratch/repo" rev-parse HEAD)"
+order() { local out; out="$(migration_order_guard "$scratch/repo" "$1" "$2" 2>&1)"; echo "$?|$out"; }
+eq "order: no new migration is accepted" "0|" "$(order "$sha" "$sha")"
+eq "order: one above main's newest is accepted" "0|" "$(order "$sha" "$newer")"
+eq "order: two above main's newest are accepted" "0|" "$(order "$sha" "$between")"
+eq "order: a branch behind main that adds none is accepted" "0|" "$(order "$newer" "$sha")"
+result="$(order "$newer" "$between")"
+has "order: a free number below main's newest is refused" "1|" "$result"
+has "order: the refusal names both versions" "20260103120000 sorts below 20260104000000" "$result"
+has "order: a commit without the folder is refused" "1|migration-guard: commit" "$(order "$sha" absent)"
+has "CI runs the order guard on pull requests" "scripts/check-migration-order" \
+    "$(cat "$root/.github/workflows/rust-quality.yml")"
+
 # ── every deploy path runs the guard ─────────────────────────────────────────
 for script in scripts/deploy-proxy.sh scripts/lib/deploy-archive-build.sh scripts/deploy-release-build; do
     text="$(cat "$root/$script")"

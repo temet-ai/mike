@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Fails when a commit adds a migration numbered below the newest one on main: mike serve refuses
+# such a migration, so the change would merge and then deploy nowhere. CI runs it on every pull
+# request that changes Rust or SQL.
+#
+# Usage: scripts/check-migration-order [MAIN] [COMMIT]     defaults: origin/main HEAD
+# Exit: 0 = in order, 1 = out of order or a commit could not be read.
+set -euo pipefail
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=lib/migration-guard.sh
+source "$root/scripts/lib/migration-guard.sh"
+migration_order_guard "$root" "${1:-origin/main}" "${2:-HEAD}"
