@@ -149,9 +149,30 @@
 			ACTOR_WORK.map((actor) => actor.actor)
 		);
 
+		await expect(row.getByRole('link', { name: 'open Workers' })).toHaveAttribute(
+			'href',
+			expect.stringMatching(/\/settings\/workers$/)
+		);
+		const nameOf = (actor: HTMLElement) =>
+			actor.querySelector('[data-slot="actor-name"]')!.textContent!.trim();
+		await expect(actors.map(nameOf)).toEqual([
+			'Turn judge',
+			'Session judge',
+			'Judge effect',
+			'Steering intake',
+			'Fleet steerer',
+			'Steering delivery',
+			'Turn guard label',
+			'Reply label',
+			'Lesson proposer',
+			'Roster side call',
+			'Supply verdict',
+			'Knowledge catalog'
+		]);
+
 		const columns = within(table)
 			.getAllByRole('columnheader')
-			.map((header) => header.textContent?.trim());
+			.map((header) => header.textContent!.trim().replace(/\s+/g, ' '));
 		/** One actor's rendered figures, keyed by the header each one sits under. */
 		const figuresOf = (name: string) => {
 			const actor = table.querySelector<HTMLElement>(`[data-actor="${name}"]`)!;
@@ -186,14 +207,13 @@
 		const heading = (actor: HTMLElement) => actor.querySelector('th')!;
 		const healthyColor = getComputedStyle(heading(actors[0]!)).color;
 		for (const actor of actors) {
-			const name = actor.dataset.actor!;
-			if (name === 'fleet_steerer') {
+			if (actor.dataset.actor === 'fleet_steerer') {
 				await expect(heading(actor)).toHaveTextContent(
 					'refused or waiting for 15 h · asks the same again'
 				);
 				await expect(getComputedStyle(heading(actor)).color).not.toBe(healthyColor);
 			} else {
-				await expect(heading(actor).textContent?.trim()).toBe(name);
+				await expect(heading(actor).textContent!.trim()).toBe(nameOf(actor));
 				await expect(getComputedStyle(heading(actor)).color).toBe(healthyColor);
 			}
 		}

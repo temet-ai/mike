@@ -35,10 +35,11 @@ function summarizeRaw(id: string, detail: string): string | null {
 	const n = (pattern: RegExp): string | null => pattern.exec(detail)?.[1] ?? null;
 	switch (id) {
 		case 'llm_worker_lease': {
-			const { entries, problems } = leaseReport(detail);
-			if (!entries.length && !problems.size) return null;
+			const { entries, problems, notKnown } = leaseReport(detail);
+			if (!entries.length && !problems.size && !notKnown) return null;
 			const here = entries.filter((e) => e.machine === null).length;
 			const parts = [];
+			if (notKnown) parts.push('role status not known');
 			if (problems.size)
 				parts.push(`${problems.size} need${problems.size === 1 ? 's' : ''} attention`);
 			if (entries.length) parts.push(`${here} here`, `${entries.length - here} on other machines`);

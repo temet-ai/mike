@@ -8,12 +8,15 @@
 	import type { ActorProblem, ActorWork } from '$lib/api/capabilities';
 	import { formatCount, formatTimeSpent } from '$lib/time';
 	import { formatAge } from './capabilityJobs';
+	import { leaseJobName } from './leaseJobNames';
 
 	interface Props {
 		work: ActorWork[];
 	}
 
 	const { work }: Props = $props();
+
+	const NO_SCHEDULED_NAMES: ReadonlyMap<string, string> = new Map();
 
 	const COLUMNS: DataTableColumn[] = [
 		{ key: 'actor', label: 'Actor' },
@@ -23,11 +26,32 @@
 		{ key: 'refused', label: 'Refused', align: 'end' },
 		{ key: 'waiting', label: 'Waiting', align: 'end' },
 		{ key: 'scheduled', label: 'Scheduled', align: 'end' },
-		{ key: 'left_out', label: 'Left out', align: 'end' },
-		{ key: 'off', label: 'Off', align: 'end' },
+		{
+			key: 'left_out',
+			label: 'Left out',
+			align: 'end',
+			tooltip: 'Sessions the actor never takes, such as print sessions or a day without activity.'
+		},
+		{
+			key: 'off',
+			label: 'Off',
+			align: 'end',
+			tooltip: 'Switched off, or the only machine that can do it is down.'
+		},
 		{ key: 'failed', label: 'Failed', align: 'end' },
-		{ key: 'repeated_calls', label: 'Repeated calls', align: 'end' },
-		{ key: 'p95', label: 'p95', align: 'end' }
+		{
+			key: 'repeated_calls',
+			label: 'Repeated calls',
+			align: 'end',
+			tooltip:
+				'Calls that asked again what was already answered, of all calls in the last 24 hours.'
+		},
+		{
+			key: 'p95',
+			label: 'p95',
+			align: 'end',
+			tooltip: '95 of 100 results came within this time after the change, last 24 hours.'
+		}
 	];
 
 	interface Figure {
@@ -95,7 +119,7 @@
 			<tbody class="sw-actor" data-actor={a.actor} data-problem={problem ? '' : undefined}>
 				<DataTableRow>
 					<th class="sw-head" scope="rowgroup" colspan={COLUMNS.length}>
-						<span class="sw-name">{a.actor}</span>
+						<span data-slot="actor-name">{leaseJobName(a.actor, NO_SCHEDULED_NAMES)}</span>
 						{#if problem}
 							<span class="sw-problem">
 								{a.problems.map((p) => problemWords(a, p)).join(' · ')}
@@ -134,8 +158,15 @@
 	.sw-actor :global(td) {
 		padding-inline: var(--space-2);
 	}
-	.sw :global(thead th:first-child) {
-		padding-left: 0;
+	/* Capitals and old-style digits would misspell the one header that is a symbol. */
+	.sw :global(thead th:last-child) {
+		font-family: var(--font-mono, monospace);
+		text-transform: none;
+		letter-spacing: normal;
+	}
+	/* The icon's hit area ends at the table's edge, so it adds no scroll width. */
+	.sw :global(thead th:last-child .dt-help)::after {
+		right: calc(-1 * var(--space-2));
 	}
 	.sw-actor :global(td) {
 		padding-block: 0 var(--space-2);
@@ -149,14 +180,11 @@
 		background: var(--surface-2);
 	}
 	.sw-head {
-		padding: var(--space-2) 0 0;
+		padding: var(--space-2) var(--space-2) 0;
 		text-align: left;
 		font-size: var(--text-sm);
 		font-weight: var(--weight-medium);
 		color: var(--text-1);
-	}
-	.sw-name {
-		font-family: var(--font-mono, monospace);
 	}
 	.sw-problem {
 		margin-left: var(--space-2);

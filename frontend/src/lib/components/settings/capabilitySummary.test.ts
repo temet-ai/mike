@@ -46,6 +46,16 @@ describe('summarizeCapability', () => {
 		).toBeNull();
 	});
 
+	it('starts the worker ownership line with the role status when it is not known', () => {
+		const line = (held: string) =>
+			summarizeCapability(
+				'llm_worker_lease',
+				`Machine abcd holds ${held}. Another machine holds no role. Role status is not known; last read at 2026-12-17 02:10:00 UTC.`
+			);
+		expect(line('judge_worker')).toBe('role status not known · 1 here · 0 on other machines');
+		expect(line('no role')).toBe('role status not known');
+	});
+
 	it('says how many jobs this machine may not run', () => {
 		expect(
 			summarizeCapability(
