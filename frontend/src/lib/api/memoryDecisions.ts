@@ -2,7 +2,11 @@ import { ApiError } from '$lib/api';
 import { cachedGet, invalidateApiCache } from '$lib/stores/cache/apiCache.svelte';
 import type { LessonDto } from '$lib/types';
 
-export type RunKind = 'session' | 'nightly' | 'gc';
+export type RunKind = 'session' | 'nightly' | 'upkeep' | 'gc';
+
+/** The kinds the memory page's runs strip shows, in the order it shows them. */
+export const RUN_STRIP_KINDS = ['session', 'upkeep', 'gc'] as const satisfies readonly RunKind[];
+export type RunStripKind = (typeof RUN_STRIP_KINDS)[number];
 export type RunTrigger = 'schedule' | 'startup_catchup' | 'manual';
 export type RunStatus = 'running' | 'completed' | 'partial' | 'failed';
 export type ActionKind =
@@ -149,6 +153,18 @@ export async function getConsolidationRuns(
 		}
 		return (await res.json()) as Paged<ConsolidationRun>;
 	});
+}
+
+/**
+ * The newest run of each kind in `RUN_STRIP_KINDS`, in that order. Each kind is asked for
+ * separately, so a busy day of session runs cannot push the newest upkeep or expiry run out
+ * of the answer. One failed request fails the whole call.
+ */
+export async function getLatestConsolidationRuns(): Promise<ConsolidationRun[]> {
+	const pages = await Promise.all(
+		RUN_STRIP_KINDS.map((kind) => getConsolidationRuns({ kind, limit: 1 }))
+	);
+	return pages.flatMap((page) => page.items);
 }
 
 export async function getConsolidationRun(
