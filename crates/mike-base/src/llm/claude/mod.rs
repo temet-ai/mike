@@ -10,6 +10,8 @@ use crate::environment::{Environment, ProcessEnvironment};
 use limit::LimitGate;
 use thread::Thread;
 
+#[cfg(any(test, feature = "test-seams"))]
+pub mod bin_env;
 pub mod limit;
 #[cfg(test)]
 mod tests;
@@ -32,6 +34,10 @@ pub struct ClaudeRequest<'a> {
 }
 
 pub fn binary() -> String {
+    #[cfg(any(test, feature = "test-seams"))]
+    if let Some(bin) = bin_env::pointed_at() {
+        return bin;
+    }
     std::env::var(BIN_ENV)
         .ok()
         .filter(|v| !v.is_empty())

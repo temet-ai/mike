@@ -1,8 +1,9 @@
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
-use super::test_support::{BinEnv, TestSink, TestVerdict, test_schema};
+use super::test_support::{TestSink, TestVerdict, test_schema};
 use super::*;
+use crate::llm::claude::bin_env::BinEnv;
 use crate::llm::provider::tests::InstalledProvider;
 
 const CLI_SUCCESS: &str = r#"{"is_error":false,"subtype":"success","session_id":"sess-1","usage":{"input_tokens":3,"cache_creation_input_tokens":100,"cache_read_input_tokens":20,"output_tokens":9},"modelUsage":{"claude-sonnet-5-5":{}},"structured_output":{"label":true},"result":"{\"label\":true}","type":"result"}"#;

@@ -1,6 +1,7 @@
 use super::{EvalWindow, WindowState};
 use crate::llm::decisions::point::{Asked, Decider};
 use crate::llm::decisions::record::DecisionSubject;
+use crate::session_state::actors::calls::current_view;
 use crate::steerer::checklist_point::{self, Checked, Criterion, Evidence, Part};
 use crate::steerer::registry::Steerer;
 use crate::steerer::verdict::SteererVerdict;
@@ -10,8 +11,11 @@ pub struct JevChecklist {
     checked: Checked,
 }
 
-fn decider_for(window: &EvalWindow<'_>) -> Option<Decider> {
+async fn decider_for(window: &EvalWindow<'_>) -> Option<Decider> {
     let persist = window.ctx.persist.as_ref()?;
+    if let Some(scope) = window.scope() {
+        current_view(persist, scope.session_db_id).await;
+    }
     Decider::for_point(
         window.base_llm,
         persist,
@@ -53,7 +57,8 @@ pub async fn earlier_part(
     state: &mut WindowState<'_>,
     asked: &[Criterion],
 ) -> bool {
-    let (Some(context), Some(decider)) = (&state.verifier_context, decider_for(window)) else {
+    let decider = decider_for(window).await;
+    let (Some(context), Some(decider)) = (&state.verifier_context, decider) else {
         return false;
     };
     let evidence = Evidence {
@@ -100,7 +105,7 @@ pub async fn run(
             },
         });
     }
-    let decider = decider_for(window)?;
+    let decider = decider_for(window).await?;
     let earlier = match window.scope() {
         Some(s) => {
             checklist_point::earlier_turns(

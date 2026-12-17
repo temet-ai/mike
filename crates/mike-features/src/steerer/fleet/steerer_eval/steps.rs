@@ -119,14 +119,14 @@ pub async fn resolve_verdict_for_steerer(
         session_block: &session_block,
         keep_text: window.ctx.settings.settings().steerer_retain_pass_verdicts,
     };
-    portions::read(window, steerer, state, &writer).await?;
+    Box::pin(portions::read(window, steerer, state, &writer)).await?;
     let user_msg = judge_message(window, steerer, state, &session_block);
-    let jev = checklist_seam::run(window, steerer, state).await;
+    let jev = Box::pin(checklist_seam::run(window, steerer, state)).await;
     let (verdict, jev_decided) = match jev.as_ref().filter(|j| !j.fires()) {
         Some(quiet) => (quiet.no_fire().await, true),
         None => {
             let scope = (window, steerer);
-            let written = written_verdict(scope, state, &writer, Part::Last).await?;
+            let written = Box::pin(written_verdict(scope, state, &writer, Part::Last)).await?;
             match jev.as_ref() {
                 Some(jev) => (jev.fire_with(&written).await, true),
                 None => {

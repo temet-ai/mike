@@ -1,5 +1,5 @@
 use super::*;
-use crate::llm::openrouter::test_support::BinEnv;
+use crate::llm::claude::bin_env::BinEnv;
 use crate::llm::openrouter::thread_call::Continued;
 use crate::llm::{LlmRole, OpenRouterClient};
 

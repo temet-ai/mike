@@ -14,7 +14,7 @@ pub mod record;
 pub mod rollout;
 pub mod steps;
 #[cfg(test)]
-mod tests;
+pub mod tests;
 pub mod turn_notes;
 pub mod verdict_call;
 pub mod verifier_seam;
@@ -223,7 +223,7 @@ async fn judge_past_gate(
         state.outcome.abstain(steerer, reason);
         return Exit::not_judged(StepOutcome::Continue, reason);
     }
-    let resolved = match resolve_verdict_for_steerer(window, steerer, state).await {
+    let resolved = match Box::pin(resolve_verdict_for_steerer(window, steerer, state)).await {
         Ok(resolved) => resolved,
         Err(exit) => return exit,
     };
@@ -277,7 +277,7 @@ async fn evaluate_one_steerer(
         return StepOutcome::Continue;
     }
     let rows = dispatch_rows(window, steerer).await;
-    let exit = judge_past_gate(window, steerer, state, &rows).await;
+    let exit = Box::pin(judge_past_gate(window, steerer, state, &rows)).await;
     resolve_exit(window.recorder.as_ref(), &rows, *exit.resolution).await;
     exit.step
 }
