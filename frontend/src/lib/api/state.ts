@@ -1,4 +1,5 @@
 import { ApiError } from '$lib/api';
+import type { ActorWork } from '$lib/api/capabilities';
 
 /**
  * Read-only clients for mike's state routes (crates/mike/src/api/state_routes/). The Rust
@@ -171,6 +172,21 @@ export interface Fact {
 	observed_at: string;
 }
 
+export interface FlaggedRole {
+	role: string;
+	status: string;
+	holder_machine: string | null;
+	skip_detail: string | null;
+}
+
+export interface RolesSummary {
+	known: boolean;
+	read_at: string | null;
+	/** Null while the roles are not known. */
+	counts: Record<string, number> | null;
+	flagged: FlaggedRole[] | null;
+}
+
 export interface MikeState {
 	status: string;
 	alerts: Fact[];
@@ -178,8 +194,15 @@ export interface MikeState {
 	read_at: string | null;
 	/** The remaining sections are read by other pages; the banner needs only the facts above. */
 	machines: unknown[];
-	roles: unknown[];
-	state: unknown;
+	/** Null when the last read is over two minutes old. */
+	roles: unknown[] | null;
+	roles_known: boolean;
+	roles_read_at: string | null;
+	/** Null while the figures are not known. */
+	work: ActorWork[] | null;
+	work_known: boolean;
+	work_read_at: string | null;
+	state: { roles?: RolesSummary };
 }
 
 export function getMikeState(): Promise<MikeState> {

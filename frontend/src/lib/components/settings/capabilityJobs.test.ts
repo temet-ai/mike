@@ -37,6 +37,35 @@ describe('parseLeaseDetail', () => {
 		expect(problems.get('judge_worker')).toBe('Worker stopped');
 	});
 
+	it('keeps a role whose reason holds digits, colons, slashes, dots and brackets', () => {
+		const { problems, reasons, notKnown } = leaseReport(
+			'Machine abcd holds no role. Another machine holds no role. Role status: knowledge_embedding is not admitted (the embedder: connection refused (os error 61) at http://127.0.0.1:11434); steerer is stopped.'
+		);
+		expect([...problems]).toEqual([
+			['knowledge_embedding', 'Not admitted'],
+			['steerer', 'Worker stopped']
+		]);
+		expect([...reasons]).toEqual([
+			[
+				'knowledge_embedding',
+				'the embedder: connection refused (os error 61) at http://127.0.0.1:11434'
+			]
+		]);
+		expect(notKnown).toBeNull();
+	});
+
+	it.each([
+		['last read at 2026-12-17 02:10:00 UTC', 'not known; last read at 2026-12-17 02:10:00 UTC'],
+		['not read since this process started', 'not known; not read since this process started']
+	])('reads no role from the not-known sentence: %s', (when, notKnown) => {
+		const report = leaseReport(
+			`Machine abcd holds judge_worker. Another machine holds no role. Role status is not known; ${when}.`
+		);
+		expect(report.entries.map((e) => e.job)).toEqual(['judge_worker']);
+		expect(report.problems.size).toBe(0);
+		expect(report.notKnown).toBe(notKnown);
+	});
+
 	it('yields nothing for text of another shape', () => {
 		expect(parseLeaseDetail('All workers are idle.')).toEqual([]);
 	});
@@ -55,6 +84,15 @@ describe('parseJobsDetail', () => {
 		]);
 		expect(jobs[0]!.finishedAt).toBe('2026-12-04T03:30:00Z');
 		expect(jobs[0]!.fix).toBe('Run the script by hand.');
+	});
+
+	it('reads a job this machine may not run as not admitted, whatever the reason says', () => {
+		const detail =
+			'Learning promotion: This machine may not run this job now: machine fenced. | Weekly learning audit: This machine may not run this job now: cannot serve: the last call failed with 401. Machine 0b302364-c161-47e5-8a34-62be46ac12d5 holds it.';
+		expect(parseJobsDetail(detail, '').map((j) => [j.name, j.status])).toEqual([
+			['Learning promotion', 'not_admitted'],
+			['Weekly learning audit', 'not_admitted']
+		]);
 	});
 });
 

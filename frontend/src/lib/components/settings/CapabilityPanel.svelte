@@ -10,6 +10,7 @@
 	import { parseJobsDetail } from './capabilityJobs';
 	import { localiseUtc } from './capabilityTime';
 	import DbCostStatement from './DbCostStatement.svelte';
+	import ScopedWorkTable from './ScopedWorkTable.svelte';
 	import SettingsSection from './SettingsSection.svelte';
 	import { StatusMark } from '$lib/components/ui/status-mark';
 	import type { CapabilityRow } from '$lib/api/capabilities';
@@ -57,7 +58,7 @@
 >
 	{#each capabilities as row (row.id)}
 		{@const configPage = CONFIG_PAGE[row.id]}
-		{@const summary = summarizeCapability(row.id, row.detail)}
+		{@const summary = summarizeCapability(row.id, row.detail, row.work)}
 		{@const isJobs = row.id === 'scheduled_jobs'}
 		{@const action = fixAction(row.id)}
 		{@const failing = isJobs
@@ -123,6 +124,8 @@
 								detail={row.detail}
 								fix={row.fix}
 							/>
+						{:else if row.work}
+							<ScopedWorkTable work={row.work} />
 						{:else if summary !== null && row.id !== 'db_cost'}
 							<p class="cap-detail">{localiseUtc(openDetail(row.id, row.detail))}</p>
 						{/if}
