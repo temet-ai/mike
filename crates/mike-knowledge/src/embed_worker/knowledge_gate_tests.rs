@@ -106,19 +106,31 @@ async fn lead_sweep_found_nothing_skips_the_pick_until_a_knowledge_item_changes(
     let (_server, service) = embedding_server().await;
     let lease = Duration::from_secs(30);
     let mut upkeep = SweepUpkeep::default();
-    assert!(lead_sweep(&persist, &service, &mut breaker(), &mut upkeep, lease).await?);
+    assert!(
+        lead_sweep(&persist, &service, &mut breaker(), &mut upkeep, lease)
+            .await?
+            .led()
+    );
     assert!(nothing_to_embed(&persist, Utc::now()));
     let kind = kind(&pool).await?;
     let item = waiting_item(&pool, &kind, 1, "0 seconds").await?;
     fed.feed
         .record(crate::store::models::RowChangedTable::Requests, None);
-    assert!(lead_sweep(&persist, &service, &mut breaker(), &mut upkeep, lease).await?);
+    assert!(
+        lead_sweep(&persist, &service, &mut breaker(), &mut upkeep, lease)
+            .await?
+            .led()
+    );
     assert!(
         item_exists(&pool, item).await?,
         "an idle tick read the pick of items to embed"
     );
     fed.feed.record(RowChangedTable::KnowledgeItems, None);
-    assert!(lead_sweep(&persist, &service, &mut breaker(), &mut upkeep, lease).await?);
+    assert!(
+        lead_sweep(&persist, &service, &mut breaker(), &mut upkeep, lease)
+            .await?
+            .led()
+    );
     assert!(
         !item_exists(&pool, item).await?,
         "a knowledge item change did not wake the pick"

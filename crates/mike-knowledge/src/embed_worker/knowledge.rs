@@ -202,13 +202,19 @@ pub async fn sweep_if_leader(
         interval,
     )
     .await?;
-    Ok(sweep == Sweep::Led)
+    Ok(sweep.led())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Sweep {
     Led,
     StoodDown(Refusal),
+}
+
+impl Sweep {
+    pub(super) fn led(&self) -> bool {
+        matches!(self, Self::Led)
+    }
 }
 
 async fn admitted(
@@ -370,13 +376,13 @@ pub async fn run(
     }
 }
 
-struct SweepCtx<'a> {
-    persist: &'a PersistHandle,
-    service: &'a EmbeddingService,
-    record: &'a WorkerRecord,
+pub(super) struct SweepCtx<'a> {
+    pub(super) persist: &'a PersistHandle,
+    pub(super) service: &'a EmbeddingService,
+    pub(super) record: &'a WorkerRecord,
 }
 
-async fn sweep_logging_errors(
+pub(super) async fn sweep_logging_errors(
     ctx: &SweepCtx<'_>,
     breaker: &mut CircuitBreaker,
     upkeep: &mut SweepUpkeep,

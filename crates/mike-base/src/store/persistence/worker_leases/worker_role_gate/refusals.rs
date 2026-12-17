@@ -16,9 +16,7 @@ async fn stored(
     };
     record.refused(refusal);
     let machine = uuid_of(persist)?;
-    persist
-        .upsert_worker_rows(machine, &[record.row()])
-        .await?;
+    persist.upsert_worker_rows(machine, &[record.row()]).await?;
     let row = persist
         .load_worker_row(machine, WORKER.name)
         .await?

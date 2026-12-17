@@ -3,9 +3,9 @@ use sha2::{Digest, Sha256};
 
 use super::prompt::{user_message, valid};
 use super::{JudgeError, Judgment, SupplyJudge};
-use crate::store::persistence::PersistHandle;
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
 use crate::store::persistence::supplied_items::{JudgmentInput, NewVerdict, PendingVerdict};
+use crate::store::persistence::{PersistError, PersistHandle};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Purpose {
@@ -40,11 +40,16 @@ pub(super) enum Judged {
     Failed,
     Unsure,
     Skipped,
-    RateLimited,
+    RateLimited(String),
 }
 
 pub(super) fn fingerprint(input: &str) -> String {
     hex::encode(Sha256::digest(input.as_bytes()))
+}
+
+fn storage_failed(step: &str, error: &PersistError) -> String {
+    tracing::warn!(%error, step, "supply_verdict: a verdict could not be stored");
+    format!("{step}: {error}")
 }
 
 pub(super) async fn judge_one(
@@ -53,7 +58,7 @@ pub(super) async fn judge_one(
     item: &PendingVerdict,
     write: Write,
     now: DateTime<Utc>,
-) -> Result<Judged, ()> {
+) -> Result<Judged, String> {
     let user = user_message(item);
     let purpose = if write == Write::New {
         Purpose::Live
@@ -69,7 +74,7 @@ pub(super) async fn judge_one(
     let claim = lessons
         .claim_supply_judgment(item, input, now)
         .await
-        .map_err(|error| tracing::warn!(%error, "supply_verdict: claim failed"))?;
+        .map_err(|error| storage_failed("claim", &error))?;
     let Some(claim) = claim else {
         return Ok(Judged::Skipped);
     };
@@ -94,10 +99,10 @@ pub(super) async fn judge_one(
         Err(JudgeError::RateLimited(error)) => {
             memo.until = Some(now + Duration::hours(super::DEFER_HOURS));
             if memo.failures == 0 {
-                memo.last_error = Some(error);
+                memo.last_error = Some(error.clone());
             }
             memo.outcome = "rate_limited".to_owned();
-            (Judged::RateLimited, None)
+            (Judged::RateLimited(error), None)
         }
         other => {
             let error = match other {
@@ -131,6 +136,6 @@ pub(super) async fn judge_one(
     let stored = lessons
         .finish_supply_judgment(&claim, &memo, verdict.as_ref())
         .await
-        .map_err(|error| tracing::warn!(%error, "supply_verdict: completion failed"))?;
+        .map_err(|error| storage_failed("completion", &error))?;
     Ok(if stored { outcome } else { Judged::Skipped })
 }

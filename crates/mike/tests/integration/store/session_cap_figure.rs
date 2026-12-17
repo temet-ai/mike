@@ -5,12 +5,8 @@ use crate::test_db::TestDb;
 
 async fn session(pool: &PgPool) -> anyhow::Result<i64> {
     let uuid = uuid::Uuid::new_v4();
-    let project: i64 = sqlx::query_scalar(
-        "INSERT INTO projects.projects (path, name) VALUES ($1, 'cap-figure') RETURNING id",
-    )
-    .bind(format!("/srv/cap-figure-{}", uuid.simple()))
-    .fetch_one(pool)
-    .await?;
+    let path = format!("/srv/cap-figure-{}", uuid.simple());
+    let project = mike::store::persistence::test_support::seed_project(pool, &path).await?;
     Ok(sqlx::query_scalar(
         "INSERT INTO sessions.sessions (session_uuid, project_id, first_seen, last_seen)
          VALUES ($1, $2, now(), now()) RETURNING id",
@@ -55,8 +51,20 @@ async fn cap_figure_counts_a_rolling_day_like_admission() -> anyhow::Result<()> 
     let before = midnight - TimeDelta::hours(1);
     let after = midnight + TimeDelta::hours(1);
     for minute in 0..3 {
-        call(pool, session_id, "turn_judge", before + TimeDelta::minutes(minute)).await?;
-        call(pool, session_id, "turn_judge", after + TimeDelta::minutes(minute)).await?;
+        call(
+            pool,
+            session_id,
+            "turn_judge",
+            before + TimeDelta::minutes(minute),
+        )
+        .await?;
+        call(
+            pool,
+            session_id,
+            "turn_judge",
+            after + TimeDelta::minutes(minute),
+        )
+        .await?;
     }
     let last = after + TimeDelta::minutes(2);
     call(pool, session_id, "turn_judge", last - TimeDelta::hours(25)).await?;

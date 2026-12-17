@@ -31,6 +31,8 @@ pub fn spawn_judge_worker(state: &AppState) {
     let Some(llm) = state.judge_llm.clone() else {
         log_not_spawning_judge_disabled();
         crate::worker_state::declined(Some(&persist), WORKER, Skip::NoClient);
+        let turn = [crate::session_jobs::Actor::Turn];
+        crate::session_jobs::declined(Some(&persist), &turn, Skip::NoClient);
         return;
     };
 

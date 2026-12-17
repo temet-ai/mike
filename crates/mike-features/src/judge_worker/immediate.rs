@@ -10,10 +10,6 @@ use crate::store::persistence::PersistHandle;
 
 use super::live_judge::{LiveJudge, announce_bundle, load_live_bundle};
 use super::live_shared::LiveJudgeShared;
-use crate::worker_state::{Cadence, WorkerSpec};
-
-pub const WORKER: WorkerSpec =
-    WorkerSpec::new("judge_worker:immediate", Cadence::Event { backstop: None });
 
 pub struct ImmediateJudge {
     pub persist: PersistHandle,
@@ -56,7 +52,7 @@ impl ImmediateJudge {
 }
 
 pub(super) fn spawn(state: &AppState, shared: LiveJudgeShared) {
-    crate::session_jobs::spawn(state, Actor::Turn, WORKER, move |state, job| {
+    crate::session_jobs::spawn(state, Actor::Turn, move |state, job| {
         let shared = shared.clone();
         async move { process(state, job, shared).await }
     });

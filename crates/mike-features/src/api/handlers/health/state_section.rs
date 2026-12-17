@@ -3,8 +3,8 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::mike_state::alerts::FLAGGED_ROLE_STATUSES;
-use crate::store::persistence::state::mike_now::WorkerRoleRow;
 use crate::mike_state::{Alerts, Fact, MikeState, SettingsInForce, feed, listener};
+use crate::store::persistence::state::mike_now::WorkerRoleRow;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SettingsSection {

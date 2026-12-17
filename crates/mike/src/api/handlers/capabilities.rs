@@ -6,6 +6,8 @@ pub(crate) struct CapabilityOut {
     #[serde(flatten)]
     pub(crate) row: CapabilityRow,
     pub(crate) affects_sessions: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) work: Option<Vec<crate::store::persistence::state::actor_work::ActorWork>>,
 }
 
 impl std::ops::Deref for CapabilityOut {
@@ -59,29 +61,34 @@ pub(crate) async fn capabilities(State(state): State<AppState>) -> Json<Capabili
     let thread_delta_correction =
         crate::cache_breaks::thread_protocol::correction_capability(&state).await;
 
+    let now = chrono::Utc::now();
+    let work = crate::mike_state::work::current();
+    let scoped_work = super::scoped_work::scoped_work_row(&work, now);
+    let rows = super::capabilities_facts::merge(
+        &alerts,
+        vec![
+            steering,
+            super::capabilities_facts::placeholder("semantic_recall", "Semantic recall"),
+            weasel_intercept,
+            super::capabilities_facts::placeholder("persistence", "Persistence"),
+            knowledge,
+            rerank,
+            llm_credit,
+            remote_control_link,
+            llm_worker_lease,
+            llm_role_health,
+            worker_toggles,
+            scheduled_jobs,
+            db_cost,
+            memory_keeper,
+            prompt_cache,
+            thread_protocol,
+            thread_delta_correction,
+            scoped_work,
+        ],
+    );
     Json(CapabilitiesResponse {
-        capabilities: super::capabilities_facts::merge(
-            &alerts,
-            vec![
-                steering,
-                super::capabilities_facts::placeholder("semantic_recall", "Semantic recall"),
-                weasel_intercept,
-                super::capabilities_facts::placeholder("persistence", "Persistence"),
-                knowledge,
-                rerank,
-                llm_credit,
-                remote_control_link,
-                llm_worker_lease,
-                llm_role_health,
-                worker_toggles,
-                scheduled_jobs,
-                db_cost,
-                memory_keeper,
-                prompt_cache,
-                thread_protocol,
-                thread_delta_correction,
-            ],
-        ),
+        capabilities: super::scoped_work::with_work(rows, &work, now),
     })
 }
 

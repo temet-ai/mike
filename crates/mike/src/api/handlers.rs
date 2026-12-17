@@ -62,6 +62,7 @@ mod request_deltas;
 mod request_transform;
 mod scheduled_jobs;
 mod scheduled_jobs_status;
+pub(crate) mod scoped_work;
 mod search_body;
 mod search_own;
 mod search_reminders;
@@ -159,7 +160,7 @@ mod filter_dry_run;
 #[cfg(test)]
 mod health_03;
 #[cfg(test)]
-mod health_state_tests;
+pub(crate) mod health_state_tests;
 #[cfg(test)]
 mod health_view_tests;
 mod in_flight_requests;

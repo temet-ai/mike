@@ -149,6 +149,7 @@ fn alerts_now(
         &crate::mike_state::local::snapshot(),
         now,
     )
+    .with_work(&crate::mike_state::work::current(), now)
 }
 
 fn probes_of(

@@ -5,7 +5,7 @@ use crate::store::persistence::scoped_work::inputs::{Completion, Input};
 use crate::store::persistence::{PersistError, PersistHandle};
 use crate::store::persistence::{eval_repo::EvalPersist as _, session_claim::Selection};
 use crate::worker_roles::{self, RoleSpec};
-use crate::worker_state::{Ran, Refusal, Skip, WorkerRecord, WorkerSpec};
+use crate::worker_state::{Cadence, Ran, Refusal, Skip, WorkerRecord, WorkerSpec};
 use std::time::Duration;
 use tokio::task::JoinSet;
 
@@ -22,7 +22,35 @@ pub(crate) enum Actor {
     Followup,
 }
 
+const fn record(name: &'static str) -> WorkerSpec {
+    WorkerSpec::new(name, Cadence::Event { backstop: None })
+}
+
+pub const TURN: WorkerSpec = record("session_job:turn_judge");
+pub const SESSION: WorkerSpec = record("session_job:session_judge");
+pub const INTAKE: WorkerSpec = record("session_job:steering_intake");
+pub const STEER: WorkerSpec = record("session_job:fleet_steerer");
+pub const GUARD: WorkerSpec = record("session_job:turn_guard_label");
+pub const REPLY: WorkerSpec = record("session_job:reply_label");
+pub const PROPOSAL: WorkerSpec = record("session_job:lesson_proposer");
+pub const DELIVERY: WorkerSpec = record("session_job:steering_delivery");
+pub const FOLLOWUP: WorkerSpec = record("session_job:judge_effect");
+
 impl Actor {
+    pub(crate) fn spec(self) -> WorkerSpec {
+        match self {
+            Self::Turn => TURN,
+            Self::Session => SESSION,
+            Self::Intake => INTAKE,
+            Self::Steer => STEER,
+            Self::Guard => GUARD,
+            Self::Reply => REPLY,
+            Self::Proposal => PROPOSAL,
+            Self::Delivery => DELIVERY,
+            Self::Followup => FOLLOWUP,
+        }
+    }
+
     fn name(self) -> &'static str {
         match self {
             Self::Turn => "turn_judge",
@@ -62,7 +90,13 @@ impl Actor {
 
 type Outcome = Result<Completion, PersistError>;
 
-pub(crate) fn spawn<F, Fut>(state: &AppState, actor: Actor, spec: WorkerSpec, execute: F)
+pub(crate) fn declined(persist: Option<&PersistHandle>, actors: &[Actor], skip: Skip) {
+    for actor in actors {
+        crate::worker_state::declined(persist, actor.spec(), skip);
+    }
+}
+
+pub(crate) fn spawn<F, Fut>(state: &AppState, actor: Actor, execute: F)
 where
     F: Fn(AppState, Input) -> Fut + Clone + Send + Sync + 'static,
     Fut: Future<Output = Outcome> + Send + 'static,
@@ -77,7 +111,7 @@ where
         db,
     };
     state.tracker.spawn(async move {
-        let record = crate::worker_state::find_or_open(Some(&worker.db), spec).await;
+        let record = crate::worker_state::find_or_open(Some(&worker.db), actor.spec()).await;
         let mut running = JoinSet::new();
         let shutdown = worker.state.shutdown();
         loop {

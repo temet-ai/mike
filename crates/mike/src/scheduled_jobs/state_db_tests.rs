@@ -5,8 +5,8 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::control::{self, Control, RunRecord, Trigger};
-use super::jobs::{Job, PROMOTE};
-use super::run_now::{RefusalReason, request_job_run};
+use super::jobs::{AUDIT, Job, PROMOTE};
+use super::run_now::{self, RefusalReason, request_job_run};
 use super::runner::RunResult;
 use super::{Schedule, Worker, history, spec};
 use crate::store::persistence::PersistHandle;
@@ -121,5 +121,79 @@ async fn run_now_after_status_split() -> anyhow::Result<()> {
         anyhow::bail!("a job without a checkout must refuse Run now");
     };
     assert_eq!(refusal.reason, RefusalReason::NoScripts);
+    Ok(())
+}
+
+async fn asked_for(
+    persist: &PersistHandle,
+    job: &'static Job,
+    owner: Option<Uuid>,
+) -> anyhow::Result<(super::JobView, RefusalReason, String)> {
+    control::update(job.name, |held| {
+        *held = Control {
+            started: true,
+            root: Some("/srv/mike".into()),
+            ..Control::default()
+        };
+    });
+    let Err(refusal) = super::lease::holds(Some(persist), job, super::TICK).await else {
+        anyhow::bail!("{} was admitted", job.name);
+    };
+    let record = spec::open(Some(persist), job)
+        .await
+        .ok_or_else(|| anyhow::anyhow!("no worker record"))?;
+    record.refused(refusal);
+    let now = Utc::now();
+    let status = super::snapshot(Some(persist), job, now).await;
+    let view = super::build_view(job, &status, owner, now);
+    let refused =
+        run_now::refusal(job, &status).ok_or_else(|| anyhow::anyhow!("run now was accepted"))?;
+    Ok((view, refused.reason, refused.message))
+}
+
+#[tokio::test]
+async fn a_fenced_machine_is_not_another_owner() -> anyhow::Result<()> {
+    let (persist, _db, machine) = connect().await?;
+    persist.set_last_beat_age(std::time::Duration::from_secs(3600));
+    let (view, reason, message) = asked_for(&persist, &AUDIT, None).await?;
+    assert_eq!(view.state, super::JobState::Unavailable);
+    assert!(view.detail.contains("machine fenced"), "{}", view.detail);
+    assert!(!view.detail.contains("nother machine"), "{}", view.detail);
+    assert!(!view.detail.contains("holds it"), "{}", view.detail);
+    assert_eq!(view.next_run_at, None);
+    assert_eq!(reason, RefusalReason::NotAdmitted);
+    assert!(message.contains("machine fenced"), "{message}");
+
+    let (own, _, _) = asked_for(&persist, &AUDIT, Some(machine)).await?;
+    assert!(!own.detail.contains("holds it"), "{}", own.detail);
+    let other = Uuid::new_v4();
+    let (held, _, _) = asked_for(&persist, &AUDIT, Some(other)).await?;
+    assert!(
+        held.detail.contains(&format!("Machine {other} holds it.")),
+        "{}",
+        held.detail
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_lease_held_elsewhere_names_the_owner() -> anyhow::Result<()> {
+    let (persist, _db, _machine) = connect().await?;
+    let other = seed_machine(persist.pool(), Uuid::new_v4()).await?;
+    let held = persist
+        .claim_llm_worker_lease(AUDIT.name, other, std::time::Duration::from_secs(180), &[])
+        .await?;
+    assert!(held);
+    let owner = persist
+        .list_llm_worker_leases()
+        .await?
+        .into_iter()
+        .find(|lease| lease.role == AUDIT.name && lease.lease_fresh)
+        .map(|lease| lease.machine_uuid);
+    assert_eq!(owner, Some(other));
+    let (view, reason, _) = asked_for(&persist, &AUDIT, owner).await?;
+    assert_eq!(view.state, super::JobState::Ok);
+    assert!(view.detail.contains(&other.to_string()), "{}", view.detail);
+    assert_eq!(reason, RefusalReason::HeldElsewhere);
     Ok(())
 }

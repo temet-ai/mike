@@ -231,6 +231,7 @@ pub async fn post_verdict_pass(State(state): State<AppState>) -> Response {
             "outcome": "ran",
             "judged": pass.judged,
             "failed": pass.failed,
+            "historical_failed": pass.historical_failed,
             "database_failed": pass.database_failed,
             "rate_limited": pass.rate_limited,
         }))

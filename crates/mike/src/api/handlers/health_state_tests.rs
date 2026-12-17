@@ -8,7 +8,7 @@ use crate::mike_state::credit::{self, Credit};
 use crate::mike_state::{MikeState, cache, local};
 use crate::store::persistence::state::mike_now::MikeNowRow;
 
-fn machine_row(machine: Uuid, links: Value, dependencies: Value) -> MikeNowRow {
+pub(crate) fn machine_row(machine: Uuid, links: Value, dependencies: Value) -> MikeNowRow {
     MikeNowRow {
         machine_uuid: machine,
         name: Some("test".to_owned()),

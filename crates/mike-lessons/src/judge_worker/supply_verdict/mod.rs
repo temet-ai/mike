@@ -13,6 +13,7 @@ mod prompt_settings_tests;
 mod rejudge;
 #[cfg(test)]
 mod rejudge_tests;
+mod result;
 #[cfg(test)]
 mod retry_tests;
 pub mod span_text;
@@ -29,7 +30,7 @@ mod window_tests;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use serde_json::{Value, json};
+use serde_json::Value;
 use tokio::time::{MissedTickBehavior, interval};
 
 use crate::lesson_proposer::ProposerSettings;
@@ -42,11 +43,13 @@ use crate::settings::memory_prompts::text_from_rows;
 use crate::state::AppState;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::supplied_items::{PendingSessions, PendingVerdict};
-use crate::worker_state::{Cadence, DueReason, Ran, WorkerSpec, find_or_open};
+use crate::worker_state::{Cadence, DueReason, Refusal, WorkerSpec, find_or_open};
 pub use evaluation::Purpose;
 use evaluation::{Judged, Write, judge_one};
 pub use prompt::SYSTEM as SYSTEM_PROMPT;
 use prompt::{Answer, SYSTEM, schema};
+pub use result::Pass;
+use result::write_result;
 
 pub static POLICY: Policy = Policy::new("supply_verdict", PEOPLE_AND_SEATS).within(DAY);
 
@@ -75,47 +78,12 @@ const DEFER_HOURS: i64 = 2;
 const STANDING_LOOKBACK_DAYS: i64 = 3;
 const STANDING_OVERLAP_MINUTES: i64 = 60;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Tick {
     Off,
-    NotAdmitted(crate::worker_state::Skip),
+    NotAdmitted(Refusal),
     NoClient,
     Ran(Pass),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct Pass {
-    pub judged: usize,
-    pub rejudged: usize,
-    pub failed: usize,
-    pub unresolved: usize,
-    pub historical_unresolved: usize,
-    pub skipped: usize,
-    pub database_failed: bool,
-    pub rate_limited: bool,
-}
-
-impl Pass {
-    pub fn is_empty(&self) -> bool {
-        self.judged == 0
-            && self.rejudged == 0
-            && self.failed == 0
-            && self.unresolved == 0
-            && self.historical_unresolved == 0
-    }
-
-    pub fn counts(&self) -> Value {
-        json!({
-            "judged": self.judged,
-            "rejudged": self.rejudged,
-            "failed": self.failed,
-            "unresolved": self.unresolved,
-            "historical_unresolved": self.historical_unresolved,
-            "skipped": self.skipped,
-            "database_failed": self.database_failed,
-            "rate_limited": self.rate_limited,
-        })
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -227,14 +195,11 @@ pub fn spawn_supply_verdict(state: &AppState) {
 
 pub async fn run_tick(state: &AppState, persist: &PersistHandle, now: DateTime<Utc>) -> Tick {
     let tick = gated_tick(state, persist, now).await;
-    record(persist, tick, DueReason::Scheduled).await;
+    record(persist, &tick, DueReason::Scheduled).await;
     tick
 }
 
-pub(super) fn closed_gate(
-    judge_lessons: bool,
-    admission: Result<(), crate::worker_state::Skip>,
-) -> Option<Tick> {
+pub(super) fn closed_gate(judge_lessons: bool, admission: Result<(), Refusal>) -> Option<Tick> {
     if !judge_lessons {
         return Some(Tick::Off);
     }
@@ -269,7 +234,7 @@ pub async fn run_now(state: &AppState, persist: &PersistHandle, now: DateTime<Ut
     } else {
         Tick::Off
     };
-    record(persist, tick, DueReason::Manual).await;
+    record(persist, &tick, DueReason::Manual).await;
     tick
 }
 
@@ -282,17 +247,11 @@ pub fn skip_of(tick: Tick) -> Result<Pass, Skip> {
     }
 }
 
-async fn record(persist: &PersistHandle, tick: Tick, due: DueReason) {
+async fn record(persist: &PersistHandle, tick: &Tick, due: DueReason) {
     let record = find_or_open(Some(persist), WORKER).await;
-    match skip_of(tick) {
-        Ok(pass) => {
-            let mut ran = Ran::scheduled(pass.is_empty(), due);
-            if due == DueReason::Manual {
-                ran.trigger = crate::worker_state::Trigger::Manual;
-            }
-            record.ran(ran).await;
-        }
-        Err(reason) => record.skipped(reason.recorded()),
+    match skip_of(tick.clone()) {
+        Ok(pass) => write_result(&record, &pass, due).await,
+        Err(reason) => record.refused(reason.recorded()),
     }
 }
 
@@ -427,7 +386,7 @@ pub async fn judge_batch(
         Ok(items) => items,
         Err(error) => {
             tracing::warn!(%error, "supply_verdict: could not list items to judge");
-            pass.database_failed = true;
+            pass.storage_failed(error.to_string());
             return pass;
         }
     };
@@ -451,14 +410,14 @@ async fn judge_pending(
             Ok(Judged::Failed) => pass.failed += 1,
             Ok(Judged::Unsure) => pass.unresolved += 1,
             Ok(Judged::Skipped) => pass.skipped += 1,
-            Ok(Judged::RateLimited) => {
-                pass.rate_limited = true;
+            Ok(Judged::RateLimited(reason)) => {
+                pass.refused(reason);
                 if !judge.decides_without_model() {
                     break;
                 }
             }
-            Err(()) => {
-                pass.database_failed = true;
+            Err(error) => {
+                pass.storage_failed(error);
                 break;
             }
         }

@@ -12,7 +12,7 @@ use crate::store::RequestStore;
 use crate::store::persistence::PersistHandle;
 
 use crate::worker_state::{DueReason, Ran, Skip};
-pub use records::{LABELS, Records, WORKER};
+pub use records::{Records, WORKER};
 use sweep::SweepContext;
 
 pub mod due_wakes;
@@ -31,16 +31,7 @@ pub fn spawn_quiescence_worker(state: &AppState) {
     };
 
     for actor in [Actor::Guard, Actor::Reply, Actor::Proposal] {
-        let spec = if matches!(actor, Actor::Proposal) {
-            crate::worker_state::WorkerSpec::new(
-                crate::memory_workers::LESSON_PROPOSER,
-                crate::worker_state::Cadence::Every(Duration::from_secs(300)),
-            )
-            .role(&crate::worker_roles::LESSON_PROPOSER)
-        } else {
-            LABELS
-        };
-        session_jobs::spawn(state, actor, spec, move |state, _job| {
+        session_jobs::spawn(state, actor, move |state, _job| {
             label_tick::process(state, actor)
         });
     }

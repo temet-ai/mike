@@ -32,7 +32,7 @@ pub(crate) use root::{Presence, locate};
 pub(crate) use run_now::{RefusalReason, RunRefusal, request_run};
 pub(crate) use view::{JobState, JobView, build_view};
 
-use crate::worker_state::{DueReason, Ran, Skip, WorkerRecord};
+use crate::worker_state::{DueReason, Ran, Refusal, Skip, WorkerRecord};
 use control::{RunRecord, Trigger};
 use runner::{RunReport, RunResult, run_job, script_dir_missing};
 use schedule::Schedule;

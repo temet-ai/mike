@@ -195,7 +195,9 @@ fn owned_elsewhere(owner: Option<Uuid>) -> Assessment {
 }
 
 fn not_admitted(refusal: &Refusal, holder: Option<Uuid>) -> Assessment {
-    let held = holder.map_or_else(String::new, |machine| format!(" Machine {machine} holds it."));
+    let held = holder.map_or_else(String::new, |machine| {
+        format!(" Machine {machine} holds it.")
+    });
     let detail = format!(
         "This machine may not run this job now: {}.{held}",
         refusal.in_words()
@@ -267,7 +269,10 @@ fn gate(job: &Job, status: &JobStatus, owner: Option<Uuid>) -> Option<Assessment
     Some(if refusal.skip == Skip::LeaseHeldElsewhere {
         owned_elsewhere(owner)
     } else {
-        not_admitted(refusal, owner.filter(|owner| status.this_machine != Some(*owner)))
+        not_admitted(
+            refusal,
+            owner.filter(|owner| status.this_machine != Some(*owner)),
+        )
     })
 }
 

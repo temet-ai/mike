@@ -115,3 +115,22 @@ async fn run_now_from_the_app_is_accepted_and_queued_for_the_worker() -> anyhow:
     assert!(control_of("lessons_commit").run_requested_at.is_some());
     Ok(())
 }
+
+#[tokio::test]
+async fn run_now_on_a_machine_that_may_not_run_the_job_is_not_admitted() -> anyhow::Result<()> {
+    let job = crate::scheduled_jobs::JOBS
+        .iter()
+        .find(|job| job.name == "learning_audit")
+        .ok_or_else(|| anyhow::anyhow!("no such job"))?;
+    replace_for_tests(job.name, &ready());
+    let spec = crate::scheduled_jobs::spec::spec_of(job)
+        .ok_or_else(|| anyhow::anyhow!("the job has no worker spec"))?;
+    let record = crate::worker_state::find_or_open(None, spec).await;
+    record.skipped(crate::worker_state::Skip::MachineFenced);
+    let (status, body) = post(from_app(), job.name).await?;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["reason"], "not_admitted");
+    let message = body["error"].as_str().unwrap_or_default();
+    assert!(message.contains("machine fenced"), "{body}");
+    Ok(())
+}

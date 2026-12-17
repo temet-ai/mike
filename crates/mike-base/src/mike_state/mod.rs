@@ -8,6 +8,7 @@ pub mod in_force;
 pub mod listener;
 pub mod local;
 pub mod report;
+pub mod work;
 
 pub use alerts::{Alerts, evaluate};
 pub use boot::{current_boot, set_current_boot, subscribe_boot, wait_for_boot};

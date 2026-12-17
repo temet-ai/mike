@@ -83,7 +83,11 @@ async fn refusal_words_leave_with_the_skip_they_explain() {
     assert_eq!(drained(&queue), 1);
     assert_eq!(record.last_refusal(), Some(refusal));
     record.refused(Refusal::cannot_serve("the embedder: timed out"));
-    assert_eq!(drained(&queue), 0, "new words alone are not written at once");
+    assert_eq!(
+        drained(&queue),
+        0,
+        "new words alone are not written at once"
+    );
     for clear in [
         (|record: &WorkerRecord| record.skipped(Skip::Idle)) as fn(&WorkerRecord),
         WorkerRecord::waiting,

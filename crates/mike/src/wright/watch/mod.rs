@@ -133,12 +133,23 @@ async fn run(
     ctx.machine = ctx.persist.host_machine();
     ctx.repo_root = logs_collect::discover_root().await;
     let record = crate::worker_state::record(Some(&ctx.persist), WORKER).await;
-    let mut schedule = Schedule {
-        events: Some(events),
-        next_regular: Instant::now(),
-        event_due: None,
-        off_check: Instant::now(),
-    };
+    let schedule = Schedule::new(events);
+    watch(schedule, &toggles, &record, &shutdown, |kind| {
+        pass(&ctx, kind, &record)
+    })
+    .await;
+}
+
+async fn watch<F, Fut>(
+    mut schedule: Schedule,
+    toggles: &InForce,
+    record: &WorkerRecord,
+    shutdown: &CancellationToken,
+    mut pass: F,
+) where
+    F: FnMut(Pass) -> Fut,
+    Fut: Future<Output = ()>,
+{
     let mut enabled = toggles.toggles().wright;
     loop {
         let now_enabled = toggles.toggles().wright;
@@ -163,7 +174,7 @@ async fn run(
             continue;
         }
         if let Some(kind) = schedule.due(Instant::now()) {
-            pass(&ctx, kind, &record).await;
+            pass(kind).await;
         }
     }
 }
@@ -176,6 +187,16 @@ struct Schedule {
 }
 
 impl Schedule {
+    fn new(events: Receiver<ProxyEvent>) -> Self {
+        let now = Instant::now();
+        Self {
+            events: Some(events),
+            next_regular: now,
+            event_due: None,
+            off_check: now,
+        }
+    }
+
     pub(crate) fn wake(&self, enabled: bool) -> Instant {
         if !enabled {
             return self.off_check;

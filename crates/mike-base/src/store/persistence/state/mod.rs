@@ -1,3 +1,4 @@
+pub mod actor_work;
 pub mod boots;
 pub mod dependencies;
 pub mod expected;
@@ -10,6 +11,8 @@ pub mod settings_in_force;
 pub mod worker_memos;
 pub mod workers;
 
+#[cfg(test)]
+mod actor_work_db_tests;
 #[cfg(test)]
 mod db_test_support;
 #[cfg(test)]

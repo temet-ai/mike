@@ -88,10 +88,7 @@ pub(crate) async fn llm_worker_lease_capability(state: &AppState) -> CapabilityR
     }
 }
 
-pub(crate) fn with_role_status(
-    mut row: CapabilityRow,
-    roles: RolesAt<'_>,
-) -> CapabilityRow {
+pub(crate) fn with_role_status(mut row: CapabilityRow, roles: RolesAt<'_>) -> CapabilityRow {
     let roles = match roles {
         RolesAt::Known(roles) => roles,
         RolesAt::NotKnown { read_at } => {
