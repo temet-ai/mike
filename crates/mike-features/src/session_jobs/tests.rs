@@ -6,6 +6,7 @@ use crate::store::persistence::test_support::{
 };
 use uuid::Uuid;
 mod answers;
+mod left_out;
 mod recovery;
 mod standing;
 mod turnless;

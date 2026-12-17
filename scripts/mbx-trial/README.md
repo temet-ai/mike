@@ -124,6 +124,8 @@ reruns the build script, and cargo then recompiles the crate. `crates/mike/build
 name and bytes (`crates/mike/src/migrations_digest.rs`), and passes it to the compile as
 `MIKE_MIGRATIONS_DIGEST`; `crates/mike/src/embedded_migrations.rs`, which holds the
 `migrate!`, reads it with `env!`, so the digest is an input of the crate's key.
+`crates/mike-base/build.rs` does the same for the `migrate!` that the tests use, so a database test never
+runs without the newest migration.
 
 `mike --list-embedded-migrations` prints the digest and the embedded versions, and
 `scripts/lib/migration-guard.sh` compares them with the source's files. `deploy-proxy.sh`

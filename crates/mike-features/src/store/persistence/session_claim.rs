@@ -64,6 +64,24 @@ impl super::eval_repo::EvalDb<'_> {
         .await
     }
 
+    pub(crate) async fn settle_left_out(
+        self,
+        actor: &str,
+        batch: u32,
+    ) -> Result<u64, PersistError> {
+        crate::metrics::time_db("settle_left_out", async move {
+            let settled = sqlx::query_file!(
+                "src/store/persistence/settle_left_out.sql",
+                actor,
+                i64::from(batch)
+            )
+            .execute(&self.pool)
+            .await?;
+            Ok(settled.rows_affected())
+        })
+        .await
+    }
+
     pub(crate) async fn claim_input(
         self,
         actor: &str,

@@ -83,6 +83,59 @@ async fn late_older_evidence_precedes_an_inflight_successor_after_restart() -> a
     fx.db.cleanup().await
 }
 
+pub(super) async fn run_on(
+    db: &PersistHandle,
+    sid: i64,
+    statement: &'static str,
+) -> anyhow::Result<()> {
+    sqlx::query(statement).bind(sid).execute(db.pool()).await?;
+    Ok(())
+}
+
+async fn judge_and_label_work(db: &PersistHandle, sid: i64) -> anyhow::Result<Vec<String>> {
+    Ok(sqlx::query_scalar(
+        "SELECT actor_kind FROM state.session_work
+          WHERE session_id=$1 AND actor_kind IN ('turn_judge','session_judge','turn_guard_label')
+          ORDER BY actor_kind",
+    )
+    .bind(sid)
+    .fetch_all(db.pool())
+    .await?)
+}
+
+#[tokio::test]
+async fn a_print_session_gets_no_judge_work() -> anyhow::Result<()> {
+    let fx = Fixture::new().await?;
+    let db = &fx.persist;
+    let facts = "INSERT INTO memory.turn_facts
+                (operator_turn_id,session_id,builder_version,built_at,max_request_id,prompt_kind,
+                 prompt_kind_at_close,next_state,next_state_at_close,text_chars,text_cut_at,aborted,
+                 interrupted,close_cause,ended_on,ended_on_version,next_genuine_request_id)
+         SELECT id,session_id,'test',now(),end_request_id,'genuine','genuine','resolved','resolved',
+                1,1,false,false,'next_prompt','report','test',end_request_id
+           FROM memory.operator_turns WHERE session_id=$1";
+    let end = "UPDATE sessions.sessions SET ended_at=now(),ended_reason='released' WHERE id=$1";
+    let judges = ["session_judge", "turn_judge"];
+    let with_label = ["session_judge", "turn_guard_label", "turn_judge"];
+    for (kind, closed, later) in [
+        ("print", &[][..], &["turn_guard_label"][..]),
+        ("interactive", &judges[..], &with_label[..]),
+    ] {
+        let (sid, _) = fx.session(kind).await?;
+        assert_eq!(
+            judge_and_label_work(db, sid).await?,
+            closed,
+            "{kind} closed"
+        );
+        for (step, statement) in [("facts", facts), ("ended", end)] {
+            run_on(db, sid, statement).await?;
+            let queued = judge_and_label_work(db, sid).await?;
+            assert_eq!(queued, later, "{kind} {step}");
+        }
+    }
+    fx.db.cleanup().await
+}
+
 async fn set_host(db: &PersistHandle, sid: i64, machine: Uuid) -> anyhow::Result<()> {
     sqlx::query!(
         "UPDATE sessions.sessions SET machine_uuid=$2 WHERE id=$1",

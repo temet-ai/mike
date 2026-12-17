@@ -878,6 +878,15 @@ replacement. Partial due/expiry indexes select active work; inactive session his
 one task per session. Roster completion and its protected session-goal update share one transaction.
 See [Scoped work](SCOPED_WORK.md) for ownership and extension boundaries.
 
+`last_result` is the result of the last finished input. For the turn judge and the session judge it can
+also be `session_quiet` or `session_kind`: the row was settled as `waiting` with its inputs unfinished,
+because the claim leaves it out. See [Work the judges leave out](SCOPED_WORK.md#work-the-judges-leave-out).
+
+### `state.judged_kind(kind)` (function)
+
+`20261231210900`, IMMUTABLE. True for the kinds of session the two judges act on: `interactive`, `stage`
+and `unknown`, with null read as `unknown`. `state.queue_session_input` writes no judge work for another kind.
+
 ### `state.session_inputs`
 
 The inputs of a work row (`20261231210100`), one per event and source. `20261231210600` added how an
