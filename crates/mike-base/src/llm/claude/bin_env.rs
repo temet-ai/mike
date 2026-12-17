@@ -12,7 +12,7 @@ fn swap(bin: Option<String>) -> Option<String> {
     std::mem::replace(&mut *slot, bin)
 }
 
-pub fn pointed_at() -> Option<String> {
+pub(super) fn pointed_at() -> Option<String> {
     POINTED_AT
         .lock()
         .unwrap_or_else(PoisonError::into_inner)

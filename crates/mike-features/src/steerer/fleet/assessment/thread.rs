@@ -72,7 +72,7 @@ impl Thread {
         }
         let read = db
             .steerer()
-            .fetch_read_calls(input.claim.id, assessment.seen_at)
+            .fetch_read_calls(input.claim.id, assessment.seen_at, assessment.version)
             .await?;
         Ok(Opened::Thread(Box::new(Self {
             kept: saved

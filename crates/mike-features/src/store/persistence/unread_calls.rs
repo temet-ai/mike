@@ -53,13 +53,16 @@ impl crate::store::persistence::steerer_repo::SteererDb<'_> {
         self,
         work_id: i64,
         seen_at: DateTime<Utc>,
+        through_version: i32,
     ) -> Result<Vec<i64>, PersistError> {
         crate::metrics::time_db("fetch_read_calls", async {
             Ok(sqlx::query_scalar!(
                 r#"SELECT unnest(read_calls) AS "id!" FROM state.actor_checkpoints
-                    WHERE work_id = $1 AND created_at > $2::timestamptz - interval '2 hours'"#,
+                    WHERE work_id = $1 AND created_at > $2::timestamptz - interval '2 hours'
+                      AND version <= $3"#,
                 work_id,
-                seen_at
+                seen_at,
+                through_version
             )
             .fetch_all(&self.pool)
             .await?)

@@ -144,3 +144,43 @@ async fn a_late_input_behind_the_assessment_makes_no_call() -> anyhow::Result<()
     assert_eq!(reason, "already_assessed");
     stage.cleanup().await
 }
+
+#[tokio::test]
+async fn a_replay_rebuilds_the_message_from_the_assessment_of_that_time() -> anyhow::Result<()> {
+    use crate::steerer::fleet::replay::as_of::assemble;
+    use crate::steerer::fleet::{ReplayItem, VerifierInputBudget, load_replay_steerer};
+    let stage = Stage::new().await?;
+    stage
+        .claude
+        .says(false, &[("It ships.", "not_done", "req 1")])?;
+    let session = stage.session(&[]).await?;
+    let mut turns = Vec::new();
+    for target in ["target-1", "target-2", "target-3"] {
+        let turn = stage.turn(session, &bash(&[target]), "It is done.").await?;
+        stage.judge(session, turn, stage.here).await?;
+        turns.push(turn);
+    }
+    let mut replay = load_replay_steerer(&stage.db).await?;
+    replay.steerer.uuid = stage.verifier;
+    let item = ReplayItem {
+        turn_id: turns[1].id,
+        trigger_request_id: turns[1].judged,
+    };
+    let rebuilt = assemble(&stage.db, &item, &replay, VerifierInputBudget::V1).await?;
+    let sent = &stage.claude.calls()?[1];
+    assert_eq!(sent.from, "c0");
+    let digest = |text: &str| {
+        let from = text.find("Trajectory digest").unwrap_or(text.len());
+        let to = text.find("Populate `checklist`").unwrap_or(text.len());
+        text.get(from..to).unwrap_or_default().to_owned()
+    };
+    let continued = rebuilt.continued_message.unwrap_or_default();
+    assert!(digest(&continued).contains("target-2"), "{continued}");
+    assert_eq!(digest(&continued), digest(&sent.input));
+    assert!(
+        rebuilt
+            .user_message
+            .contains("Assessment so far (version 1)")
+    );
+    stage.cleanup().await
+}

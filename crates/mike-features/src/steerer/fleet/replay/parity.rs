@@ -214,10 +214,16 @@ async fn parity_one(
     let assembled = assemble(ph, &item, replay, VerifierInputBudget::Uncapped).await;
     row(match assembled {
         Ok(inputs) => {
+            let went_on = call.request_body.get("continues").is_some();
+            let rebuilt = inputs
+                .continued_message
+                .as_ref()
+                .filter(|_| went_on)
+                .unwrap_or(&inputs.user_message);
             if let Some(dir) = dump_dir {
-                dump_pair(dir, call.call_id, &recorded, &inputs.user_message).await;
+                dump_pair(dir, call.call_id, &recorded, rebuilt).await;
             }
-            let differences = diff_sections(&recorded, &inputs.user_message);
+            let differences = diff_sections(&recorded, rebuilt);
             if differences.is_empty() {
                 ParityStatus::Equal
             } else {

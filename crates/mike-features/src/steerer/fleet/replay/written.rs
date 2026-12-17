@@ -1,7 +1,7 @@
 use serde::Serialize;
 
 use super::ReplayItem;
-use super::as_of::{AsOfInputs, assemble};
+use super::as_of::{AsOfInputs, assemble_from_nothing};
 use super::run::ReplaySteerer;
 use super::thread::Walk;
 use super::thread_report::ThreadReport;
@@ -65,7 +65,7 @@ impl WrittenReplay<'_> {
             turn_id: visit.turn_id,
             trigger_request_id: visit.request_id,
         };
-        Ok(assemble(walk.db, &item, self.steerer, self.budget).await?)
+        Ok(assemble_from_nothing(walk.db, &item, self.steerer, self.budget).await?)
     }
 
     async fn arrive(
