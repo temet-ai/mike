@@ -29,7 +29,7 @@ pub(crate) struct Context {
 
 pub(crate) fn title(point: &str) -> String {
     format!(
-        "Jev decision point {point} under {:.0}% right",
+        "fix: Jev decision point {point} under {:.0}% right",
         BAR_SHARE * 100.0
     )
 }

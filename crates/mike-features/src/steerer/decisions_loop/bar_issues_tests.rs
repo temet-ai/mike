@@ -159,7 +159,7 @@ async fn with_no_open_issue_one_is_created_with_the_milestone_and_the_figures() 
     )
     .await;
     let want = title("turn_guard");
-    assert_eq!(want, "Jev decision point turn_guard under 75% right");
+    assert_eq!(want, "fix: Jev decision point turn_guard under 75% right");
     assert_eq!(
         tracker.calls().await,
         vec![
@@ -198,7 +198,7 @@ async fn without_the_milestone_the_issue_is_created_without_one() {
     let calls = tracker.calls().await;
     assert_eq!(
         calls.last().map(String::as_str),
-        Some("create:Jev decision point p under 75% right:None")
+        Some("create:fix: Jev decision point p under 75% right:None")
     );
 }
 

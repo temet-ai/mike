@@ -21,7 +21,7 @@ fn links(label: &str, anchor: &str, ids: &[i64]) -> String {
 }
 
 pub(crate) fn issue_title(row: &FollowupRow) -> String {
-    neutral(row.title.trim())
+    format!("fix: {}", neutral(row.title.trim()))
 }
 
 pub(crate) fn issue_body(row: &FollowupRow) -> String {

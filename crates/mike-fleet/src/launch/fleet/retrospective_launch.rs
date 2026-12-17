@@ -95,7 +95,7 @@ fn record(row: &FleetRow, def: &FleetDefinition, job: &Job) -> String {
     let retro = &def.retrospective;
     let issues = match &retro.issues_repo {
         Some(repo) => format!(
-            "For each fault in mike itself (not in the project's code), file a GitHub issue with `gh issue create -R {repo}` and list its URL in the finding; search `gh issue list -R {repo}` first so you do not file a duplicate."
+            "For each fault in mike itself (not in the project's code), file a GitHub issue with `gh issue create -R {repo} --title \"fix: <what is wrong, in at most 80 characters>\"`, open its body with one sentence that says what happens now and what is expected instead, and list its URL in the finding; search `gh issue list -R {repo}` first so you do not file a duplicate."
         ),
         None => "File no GitHub issues; put faults in mike in the finding's body.".to_string(),
     };

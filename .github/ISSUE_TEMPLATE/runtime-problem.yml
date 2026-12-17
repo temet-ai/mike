@@ -1,6 +1,6 @@
 name: Capture or runtime problem
 description: Report a non-sensitive capture, browser, MCP, or restart problem.
-title: "[runtime] "
+title: "fix: "
 body:
   - type: markdown
     attributes:
