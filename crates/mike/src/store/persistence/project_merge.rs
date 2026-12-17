@@ -73,27 +73,40 @@ async fn lock_target(
     tx: &mut Transaction<'_, Postgres>,
     target_uuid: Uuid,
 ) -> Result<(i64, String), ProjectMergeError> {
-    loop {
-        let resolved = sqlx::query!(
+    let mut target = resolve_target(tx, target_uuid).await?;
+    while !hold_unless_merged(tx, target.0).await? {
+        target = resolve_target(tx, target_uuid).await?;
+    }
+    Ok(target)
+}
+
+async fn resolve_target(
+    tx: &mut Transaction<'_, Postgres>,
+    target_uuid: Uuid,
+) -> Result<(i64, String), ProjectMergeError> {
+    let resolved = sqlx::query!(
             r#"SELECT COALESCE(t.id, p.id) AS "id!", COALESCE(t.project_path, p.project_path) AS "project_path!"
              FROM projects.projects p LEFT JOIN projects.projects t ON t.id = p.merged_into_id
              WHERE p.project_uuid = $1 AND p.id IS DISTINCT FROM projects.sentinel_id()"#,
             target_uuid,
-        )
-        .fetch_optional(&mut **tx)
-        .await?
-        .ok_or(ProjectMergeError::UnknownTarget)?;
-        let held = sqlx::query(
-            "SELECT 1 FROM projects.projects
-              WHERE id = $1 AND merged_into_id IS NULL FOR KEY SHARE",
-        )
-        .bind(resolved.id)
-        .fetch_optional(&mut **tx)
-        .await?;
-        if held.is_some() {
-            return Ok((resolved.id, resolved.project_path));
-        }
-    }
+    )
+    .fetch_optional(&mut **tx)
+    .await?
+    .ok_or(ProjectMergeError::UnknownTarget)?;
+    Ok((resolved.id, resolved.project_path))
+}
+
+async fn hold_unless_merged(
+    tx: &mut Transaction<'_, Postgres>,
+    project: i64,
+) -> Result<bool, sqlx::Error> {
+    let held = sqlx::query(
+        "SELECT 1 FROM projects.projects WHERE id = $1 AND merged_into_id IS NULL FOR KEY SHARE",
+    )
+    .bind(project)
+    .fetch_optional(&mut **tx)
+    .await?;
+    Ok(held.is_some())
 }
 
 async fn move_project_rows(
