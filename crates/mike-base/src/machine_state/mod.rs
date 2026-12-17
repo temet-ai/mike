@@ -180,6 +180,12 @@ impl Verdict {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LeftOut {
+    pub reason: String,
+    pub since: Option<DateTime<Utc>>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Capabilities {
@@ -236,8 +242,22 @@ impl Capabilities {
             })
     }
 
-    pub fn can_run_stored(&self, stored: &str) -> Verdict {
-        self.can_run(&ModelRef::parse(stored))
+    pub fn left_out(&self, model: &ModelRef) -> Option<LeftOut> {
+        let Verdict::No(reason) = self.can_run(model) else {
+            return None;
+        };
+        let provider = Capability::Provider(model.provider);
+        let failing = if self.knows(model.provider) {
+            Capability::for_provider(model.provider)
+                .iter()
+                .find_map(|capability| self.get(*capability).filter(|state| !state.ok))
+        } else {
+            self.get(provider)
+        };
+        Some(LeftOut {
+            reason,
+            since: failing.map(|state| state.since),
+        })
     }
 
     pub fn unchecked(&self, model: &ModelRef) -> Vec<Capability> {

@@ -1,6 +1,7 @@
 mod policy;
 mod receipts;
 
+use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 use super::{PersistError, PersistHandle};
@@ -22,7 +23,33 @@ pub struct AdmissionRequest {
     pub fallback_limit: Option<u32>,
 }
 
+const FALLBACK_WINDOW_SECS: i32 = 3600;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FallbackWindow {
+    pub limit: u32,
+    pub used: u32,
+    pub wait_secs: u64,
+    pub next_call_at: Option<DateTime<Utc>>,
+}
+
+impl FallbackWindow {
+    pub fn calls_left(&self) -> u32 {
+        self.limit.saturating_sub(self.used)
+    }
+}
+
 impl PersistHandle {
+    pub async fn side_call_fallback_window(
+        &self,
+        limit: u32,
+    ) -> Result<FallbackWindow, PersistError> {
+        crate::metrics::time_db("side_call_fallback_window", async {
+            fallback_window(self.pool(), limit).await
+        })
+        .await
+    }
+
     pub async fn admit_llm_call(&self, request: &AdmissionRequest) -> Result<i64, LlmError> {
         self.reserve_llm_call(request)
             .await
@@ -181,15 +208,38 @@ async fn fallback_refusal(
     let Some(limit) = request.fallback_limit else {
         return Ok(None);
     };
-    let calls = sqlx::query_file_scalar!("src/store/persistence/llm_admission/fallback_count.sql")
-        .fetch_one(&mut **tx)
-        .await?;
+    let window = fallback_window(&mut **tx, limit).await?;
     Ok(
-        (calls >= i64::from(limit)).then_some(LlmError::CeilingExceeded {
+        (window.calls_left() == 0).then_some(LlmError::FallbackAllowanceUsed {
             limit,
-            window_secs: 3600,
+            wait_secs: window.wait_secs,
         }),
     )
+}
+
+async fn fallback_window(
+    executor: impl sqlx::PgExecutor<'_>,
+    limit: u32,
+) -> Result<FallbackWindow, PersistError> {
+    let row = sqlx::query_file!(
+        "src/store/persistence/llm_admission/fallback_count.sql",
+        i64::from(limit.max(1)),
+    )
+    .fetch_one(executor)
+    .await?;
+    let used = u32::try_from(row.calls).unwrap_or(u32::MAX);
+    Ok(FallbackWindow {
+        limit,
+        used,
+        wait_secs: if used < limit {
+            0
+        } else {
+            u64::try_from(row.wait_secs.unwrap_or(FALLBACK_WINDOW_SECS))
+                .unwrap_or(1)
+                .max(1)
+        },
+        next_call_at: row.next_call_at.filter(|_| used >= limit),
+    })
 }
 
 #[cfg(test)]

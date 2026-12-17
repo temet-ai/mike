@@ -25,6 +25,7 @@ fn record_outcome(e: &LlmError) -> Option<LlmCallOutcome> {
         | LlmError::OutOfCredit { .. } => Some(LlmCallOutcome::RefusedAdmission),
         LlmError::SessionCapReached { .. } => Some(LlmCallOutcome::RefusedSessionCap),
         LlmError::CeilingExceeded { .. }
+        | LlmError::FallbackAllowanceUsed { .. }
         | LlmError::RateLimited { .. }
         | LlmError::SpendCeilingExceeded { .. } => None,
         LlmError::Schema(_) => Some(LlmCallOutcome::SchemaError),

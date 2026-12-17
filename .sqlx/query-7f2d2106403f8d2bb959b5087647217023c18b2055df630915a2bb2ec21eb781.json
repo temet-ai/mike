@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE state.session_work\n   SET status = 'pending',\n       due_at = GREATEST(due_at, now() + make_interval(secs => $6::int)),\n       attempts = CASE WHEN pending_generation > claimed_generation THEN 0\n                       ELSE GREATEST(attempts - 1, 0) END,\n       retry_reason = $5,\n       claim_machine_uuid = NULL, claim_boot_id = NULL, claim_expires_at = NULL,\n       updated_at = now()\n WHERE id = $1 AND fence = $2\n   AND claim_machine_uuid = $3 AND claim_boot_id = $4 AND status = 'running'\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Uuid",
+        "Int8",
+        "Text",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7f2d2106403f8d2bb959b5087647217023c18b2055df630915a2bb2ec21eb781"
+}

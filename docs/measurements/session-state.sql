@@ -87,6 +87,45 @@ SELECT actor_kind, status, retry_reason, count(*) AS subjects_and_instances,
        min(due_at) AS earliest_scheduled, max(last_completed_at) AS latest_completion
 FROM state.session_work WHERE status <> 'waiting'
 GROUP BY 1, 2, 3 ORDER BY 1, 2, 3;
+
+-- Minutes from the last closed turn to the refresh, over sessions whose last refresh is in the window
+-- and has nothing newer pending. Each session counts once, with its last refresh only.
+SELECT count(*) AS refreshed_sessions,
+       percentile_cont(ARRAY[0.5,0.95,0.99]) WITHIN GROUP
+           (ORDER BY extract(epoch FROM last_completed_at - input_closed_at) / 60) AS minutes_p50_p95_p99
+FROM state.session_work
+WHERE actor_kind = 'roster_side_call' AND last_result = 'roster_updated'
+  AND pending_generation = processed_generation
+  AND last_completed_at >= :'lo' AND last_completed_at < :'hi';
+
+-- Every change of a work row to failed, reopened rows included. shared_refusals is expected to be 0.
+SELECT w.actor_kind, count(*) AS changes_to_failed, count(DISTINCT f.work_id) AS rows_failed,
+       count(*) FILTER (WHERE f.retry_reason LIKE 'shared\_refusal:%') AS shared_refusals,
+       count(*) FILTER (WHERE w.status <> 'failed') AS reopened_since
+FROM state.session_work_failures f JOIN state.session_work w ON w.id = f.work_id
+WHERE f.failed_at >= :'lo' AND f.failed_at < :'hi'
+GROUP BY ROLLUP (w.actor_kind) ORDER BY 1 NULLS LAST;
+
+SELECT w.actor_kind, left(f.retry_reason, 80) AS reason, count(*) AS changes_to_failed
+FROM state.session_work_failures f JOIN state.session_work w ON w.id = f.work_id
+WHERE f.failed_at >= :'lo' AND f.failed_at < :'hi'
+GROUP BY 1, 2 ORDER BY 3 DESC, 1, 2;
+
+-- Sessions given up after the six-hour lookback without a refresh for their last closed turn.
+SELECT count(*) AS retired_after_six_hours,
+       count(*) FILTER (WHERE last_completed_at IS NULL) AS never_refreshed
+FROM state.session_work
+WHERE actor_kind = 'roster_side_call' AND last_result = 'no_longer_due'
+  AND updated_at >= :'lo' AND updated_at < :'hi'
+  AND updated_at >= input_closed_at + interval '6 hours';
+
+-- Fallback calls share one hourly allowance: 60 for the roster, 12 of the same count for Claude.
+SELECT date_trunc('hour', created_at) AS hour, count(*) AS fallback_calls,
+       count(*) FILTER (WHERE provider = 'claude') AS claude_calls
+FROM llm.call_admissions
+WHERE side_call_fallback AND created_at >= :'lo' AND created_at < :'hi'
+GROUP BY 1 ORDER BY 1;
+
 -- A roster memo shows the name included in a briefing, not a client acknowledgement.
 SELECT m.value->>'awaiting_client' AS awaiting_client,
        count(DISTINCT m.session_uuid) AS briefing_sessions,

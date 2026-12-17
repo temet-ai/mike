@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE llm.call_admissions SET created_at = created_at - interval '10 minutes 2 seconds'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "d4f37ec700079d731bc3a8ac6771ef8c9cde96631ca6f5af4b5f11d81b0ebcbb"
+}

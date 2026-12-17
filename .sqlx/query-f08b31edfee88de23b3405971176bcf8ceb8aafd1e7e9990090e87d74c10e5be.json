@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO llm.call_admissions\n               (attempt_uuid, limiter_scope, role, provider, side_call_fallback, created_at)\n           SELECT gen_random_uuid(), 'global', 'side_call', 'openrouter', true,\n                  now() - make_interval(mins => ago)\n             FROM unnest(ARRAY[50, 10]) AS ago\n           RETURNING created_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "llm.call_admissions",
+            "name": "created_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f08b31edfee88de23b3405971176bcf8ceb8aafd1e7e9990090e87d74c10e5be"
+}

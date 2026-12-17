@@ -2,7 +2,7 @@
 title: Database Schema Reference
 status: active
 created: 2026-05-01
-updated: 2026-12-08
+updated: 2026-12-17
 summary: Reference for mike's multi-schema Postgres database — tables, columns, FKs, indexes, views, and triggers. The migrations are the source of truth.
 ---
 
@@ -841,6 +841,21 @@ Pending and processed generations, due time, retry state, attempts and claim fen
 replacement. Partial due/expiry indexes select active work; inactive session history does not create
 one task per session. Roster completion and its protected session-goal update share one transaction.
 See [Scoped work](SCOPED_WORK.md) for ownership and extension boundaries.
+
+### `state.session_work_failures`
+
+One row for each change of a `state.session_work` row to `failed` (`20261231210304`), written by the
+trigger `trg_session_work_failed`, so it covers every statement that makes the change. New evidence
+reopens the work row and clears its reason; this table keeps the count, time and reason.
+
+| Column | Type | Purpose |
+|---|---|---|
+| `id` | `BIGINT` | Identity primary key |
+| `work_id` | `BIGINT NOT NULL` | References `state.session_work(id)` with `ON DELETE CASCADE`; indexed |
+| `generation` | `BIGINT NOT NULL` | The claimed input generation that failed |
+| `attempts` | `INTEGER NOT NULL` | Attempts used when it failed |
+| `retry_reason` | `TEXT NOT NULL` | Why; a refusal by a shared limit starts with `shared_refusal:` and is never expected here |
+| `failed_at` | `TIMESTAMPTZ NOT NULL` | When; indexed |
 
 ### `llm.call_admissions`
 

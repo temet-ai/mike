@@ -25,7 +25,9 @@ fn failure_outcome(e: &LlmError) -> LlmCallOutcome {
         LlmError::Http { .. } => LlmCallOutcome::HttpError,
         LlmError::Schema(_) => LlmCallOutcome::SchemaError,
         LlmError::SessionCapReached { .. } => LlmCallOutcome::RefusedSessionCap,
-        LlmError::CeilingExceeded { .. } => LlmCallOutcome::RefusedCeiling,
+        LlmError::CeilingExceeded { .. } | LlmError::FallbackAllowanceUsed { .. } => {
+            LlmCallOutcome::RefusedCeiling
+        }
         LlmError::RateLimited { .. } => LlmCallOutcome::RefusedRate,
         LlmError::SpendCeilingExceeded { .. } => LlmCallOutcome::RefusedSpend,
         LlmError::ProviderUnavailable { .. }

@@ -28,7 +28,7 @@ fn all_providers() -> Vec<(Capability, bool)> {
 
 #[test]
 fn can_run_with_no_rows_is_unknown() {
-    let verdict = Capabilities::default().can_run_stored("agy/gemini-low");
+    let verdict = Capabilities::default().can_run(&ModelRef::parse("agy/gemini-low"));
     assert_eq!(verdict, Verdict::Unknown);
 }
 
@@ -36,7 +36,7 @@ fn can_run_with_no_rows_is_unknown() {
 fn can_run_agy_without_cli_is_no() {
     let mut rows = all_providers();
     rows.push((Capability::AgyCli, false));
-    let verdict = caps(&rows).can_run_stored("agy/gemini-low");
+    let verdict = caps(&rows).can_run(&ModelRef::parse("agy/gemini-low"));
     assert!(verdict.is_no(), "{verdict:?}");
 }
 
@@ -46,7 +46,7 @@ fn can_run_provider_build_does_not_know_is_no() {
         (Capability::Provider(Provider::OpenRouter), true),
         (Capability::AgyCli, true),
     ];
-    let verdict = caps(&rows).can_run_stored("agy/gemini-low");
+    let verdict = caps(&rows).can_run(&ModelRef::parse("agy/gemini-low"));
     assert!(verdict.is_no(), "{verdict:?}");
 }
 
@@ -55,10 +55,13 @@ fn can_run_local_needs_endpoint_and_key() {
     let mut rows = all_providers();
     rows.push((Capability::LocalLlmEndpoint, true));
     rows.push((Capability::LocalLlmKey, false));
-    assert!(caps(&rows).can_run_stored("local/gemma").is_no());
+    assert!(caps(&rows).can_run(&ModelRef::parse("local/gemma")).is_no());
     rows.pop();
     rows.push((Capability::LocalLlmKey, true));
-    assert_eq!(caps(&rows).can_run_stored("local/gemma"), Verdict::Yes);
+    assert_eq!(
+        caps(&rows).can_run(&ModelRef::parse("local/gemma")),
+        Verdict::Yes
+    );
 }
 
 #[test]
@@ -66,7 +69,7 @@ fn can_run_openrouter_with_key_is_yes() {
     let mut rows = all_providers();
     rows.push((Capability::OpenRouterKey, true));
     assert_eq!(
-        caps(&rows).can_run_stored("deepseek/deepseek-v4"),
+        caps(&rows).can_run(&ModelRef::parse("deepseek/deepseek-v4")),
         Verdict::Yes
     );
 }
