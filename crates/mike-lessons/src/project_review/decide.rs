@@ -9,6 +9,7 @@ use crate::lesson_proposer::shape_rewrite::accepted_rules;
 
 const MAX_REWORDED: usize = 2;
 const MAX_NEW_FINDINGS: usize = 5;
+const ENOUGH_REWORDED: &str = "two were reworded in this review";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rewording {
@@ -221,8 +222,14 @@ impl Reading<'_> {
                 evidence,
             }),
             Err(why) => {
-                let kept = entry(lesson, Decision::Keep, &evidence);
-                self.decided.entries.push(kept);
+                let decision = if why == ENOUGH_REWORDED {
+                    Decision::Watch
+                } else {
+                    Decision::Keep
+                };
+                self.decided
+                    .entries
+                    .push(entry(lesson, decision, &evidence));
                 let finding = refused(lesson.id, &answer.text, &why);
                 self.decided.findings.push(finding);
             }
@@ -232,7 +239,7 @@ impl Reading<'_> {
     fn one_rule(&self, lesson: &Lesson, text: &str) -> Result<String, String> {
         lesson.may_be_reworded()?;
         if self.decided.rewordings.len() >= MAX_REWORDED {
-            return Err("two were reworded in this review".to_owned());
+            return Err(ENOUGH_REWORDED.to_owned());
         }
         if text.trim() == lesson.text.trim() {
             return Err("the proposed text is the same".to_owned());

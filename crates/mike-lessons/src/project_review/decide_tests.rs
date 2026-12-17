@@ -125,8 +125,8 @@ fn a_rewording_that_may_not_be_applied_becomes_a_finding() -> anyhow::Result<()>
     let applied: Vec<i64> = decided.rewordings.iter().map(|r| r.lesson.id).collect();
     assert_eq!(applied, [2, 3]);
     assert_eq!(decided.findings.len(), 2);
-    let kept: Vec<i64> = decided.entries.iter().map(|e| e.id).collect();
-    assert_eq!(kept, [1, 4]);
+    let entries: Vec<_> = decided.entries.iter().map(|e| (e.id, e.decision)).collect();
+    assert_eq!(entries, [(1, Decision::Keep), (4, Decision::Watch)]);
     Ok(())
 }
 
