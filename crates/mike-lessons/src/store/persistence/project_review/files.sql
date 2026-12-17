@@ -14,4 +14,4 @@ SELECT path, hash,
   ) f
  GROUP BY path, hash
  ORDER BY path, hash
- LIMIT 200
+ LIMIT 400

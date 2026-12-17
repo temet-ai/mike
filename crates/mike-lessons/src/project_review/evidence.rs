@@ -268,8 +268,16 @@ pub struct InstructionFile {
     pub places: String,
 }
 
+fn rank(path: &str) -> u8 {
+    if path.starts_with(".claude/agents/") {
+        2
+    } else {
+        u8::from(path.starts_with(".claude/"))
+    }
+}
+
 pub fn files_section(files: &[InstructionFile], before: &[FileRef]) -> (String, Vec<FileRef>) {
-    let mut lines: Vec<(bool, String, FileRef)> = files
+    let mut lines: Vec<((bool, u8), String, FileRef)> = files
         .iter()
         .map(|file| {
             let hash: String = file.hash.chars().take(HASH_CHARS).collect();
@@ -282,7 +290,7 @@ pub fn files_section(files: &[InstructionFile], before: &[FileRef]) -> (String, 
             let mark = if changed { " changed" } else { "" };
             let line = format!("{} {hash} {}{mark}\n", file.path, file.places);
             (
-                !changed,
+                (!changed, rank(&file.path)),
                 line,
                 FileRef {
                     path: file.path.clone(),

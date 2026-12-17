@@ -152,3 +152,19 @@ fn files_that_changed_come_first_and_the_list_keeps_its_room() {
     assert_eq!(text.matches("changed").count(), 1);
     assert!(chars(&text) <= FILES_ROOM && kept.len() == text.lines().count());
 }
+
+#[test]
+fn the_instructions_every_session_reads_are_listed_before_agent_files() {
+    let files =
+        [".claude/agents/a.md", ".claude/rules/b.md", "AGENTS.md"].map(|path| InstructionFile {
+            path: path.to_owned(),
+            hash: "aaaaaaaaaaaa".to_owned(),
+            places: "here".to_owned(),
+        });
+    let (_, kept) = files_section(&files, &[]);
+    let paths: Vec<&str> = kept.iter().map(|file| file.path.as_str()).collect();
+    assert_eq!(
+        paths,
+        ["AGENTS.md", ".claude/rules/b.md", ".claude/agents/a.md"]
+    );
+}
