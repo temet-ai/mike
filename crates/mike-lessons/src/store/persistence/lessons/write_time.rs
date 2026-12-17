@@ -201,7 +201,10 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         .await
     }
 
-    pub async fn confirm_judge_only_write_time_relations(self) -> Result<u64, PersistError> {
+    pub async fn confirm_judge_only_write_time_relations(
+        self,
+        conn: &mut PgConnection,
+    ) -> Result<u64, PersistError> {
         crate::metrics::time_db("confirm_judge_only_write_time_relations", async move {
             Ok(sqlx::query!(
                 "UPDATE memory.lesson_relations r
@@ -219,14 +222,17 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                     AND fst.id = f.stage_id
                     AND (fst.code IN ('daily', 'long_term') OR k.code = 'recurs')"
             )
-            .execute(&self.pool)
+            .execute(conn)
             .await?
             .rows_affected())
         })
         .await
     }
 
-    pub async fn apply_confirmed_lesson_relations(self) -> Result<u64, PersistError> {
+    pub async fn apply_confirmed_lesson_relations(
+        self,
+        conn: &mut PgConnection,
+    ) -> Result<u64, PersistError> {
         crate::metrics::time_db("apply_confirmed_lesson_relations", async move {
             let archived = sqlx::query_scalar!(
                 r#"WITH due AS (
@@ -309,7 +315,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                  )
                  SELECT count(*) AS "archived!" FROM archived"#
             )
-            .fetch_one(&self.pool)
+            .fetch_one(conn)
             .await?;
             Ok(u64::try_from(archived).unwrap_or(0))
         })

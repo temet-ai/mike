@@ -53,6 +53,7 @@ mod project_knowledge_session_overview;
 mod project_knowledge_slots;
 #[path = "project_pin_ttl.rs"]
 mod project_pin_ttl;
+mod project_work_window;
 #[path = "reconstruct.rs"]
 mod reconstruct;
 

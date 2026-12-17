@@ -70,7 +70,7 @@ async fn run_staged_promotion_scenario(state: &AppState, pool: &PgPool) -> anyho
 
     let id = insert_lesson(pool, project_id, "correction", "promote me", "daily").await?;
 
-    mike::lesson_worker::nightly_once(state).await;
+    mike::lesson_worker::nightly_once(state).await?;
 
     let stage: String = sqlx::query_scalar(
         "SELECT ls.code FROM memory.lessons l

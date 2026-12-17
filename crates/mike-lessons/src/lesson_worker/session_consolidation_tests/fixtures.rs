@@ -1,5 +1,5 @@
 use crate::analysis::{EmbeddingConfig, EmbeddingService};
-use crate::lesson_worker::session_consolidation::consolidate_project;
+use crate::lesson_worker::project_work_tests::support::consolidate_once;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::lessons::NewLessonWrite;
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
@@ -80,7 +80,7 @@ pub async fn seed_nearest_and_runners_up(
         .id;
     handle
         .lessons()
-        .promote_lesson_to_daily(nearest_id, &unit_vec(0), "test-model")
+        .seed_daily(nearest_id, &unit_vec(0), "test-model")
         .await?;
     for (slot, text) in [(1, "runner-up A"), (2, "runner-up B")] {
         let id = handle
@@ -99,7 +99,7 @@ pub async fn seed_nearest_and_runners_up(
             .id;
         handle
             .lessons()
-            .promote_lesson_to_daily(id, &unit_vec(slot), "test-model")
+            .seed_daily(id, &unit_vec(slot), "test-model")
             .await?;
     }
     Ok(nearest_id)
@@ -149,7 +149,6 @@ pub fn assert_full_decision_evidence(
 pub async fn seed_skip_cause_empty_embed_response(
     handle: &PersistHandle,
     pool: &sqlx::PgPool,
-    run_id: i64,
 ) -> anyhow::Result<i64> {
     let project_empty = test_support::seed_project(pool, "skip-cause-empty").await?;
     let empty_server = MockServer::start().await;
@@ -165,7 +164,7 @@ pub async fn seed_skip_cause_empty_embed_response(
         chunk_max_chars: 1500,
         allow_remote: false,
     });
-    let lesson_empty = handle
+    handle
         .lessons()
         .create_lesson_with_topic(NewLessonWrite {
             project_id: project_empty,
@@ -178,14 +177,13 @@ pub async fn seed_skip_cause_empty_embed_response(
             request_id: None,
         })
         .await?;
-    consolidate_project(handle, &empty_embedding, project_empty, 0.85, Some(run_id)).await;
-    Ok(lesson_empty.id)
+    consolidate_once(handle, &empty_embedding, project_empty).await?;
+    Ok(project_empty)
 }
 
 pub async fn seed_skip_cause_embed_http_error(
     handle: &PersistHandle,
     pool: &sqlx::PgPool,
-    run_id: i64,
 ) -> anyhow::Result<i64> {
     let project_err = test_support::seed_project(pool, "skip-cause-http-error").await?;
     let error_server = MockServer::start().await;
@@ -201,7 +199,7 @@ pub async fn seed_skip_cause_embed_http_error(
         chunk_max_chars: 1500,
         allow_remote: false,
     });
-    let lesson_err = handle
+    handle
         .lessons()
         .create_lesson_with_topic(NewLessonWrite {
             project_id: project_err,
@@ -214,14 +212,13 @@ pub async fn seed_skip_cause_embed_http_error(
             request_id: None,
         })
         .await?;
-    consolidate_project(handle, &error_embedding, project_err, 0.85, Some(run_id)).await;
-    Ok(lesson_err.id)
+    consolidate_once(handle, &error_embedding, project_err).await?;
+    Ok(project_err)
 }
 
 pub async fn seed_skip_cause_vector_search_error(
     handle: &PersistHandle,
     pool: &sqlx::PgPool,
-    run_id: i64,
 ) -> anyhow::Result<i64> {
     let project_dim = test_support::seed_project(pool, "skip-cause-dim-mismatch").await?;
     let dim_mismatch_neighbour = handle
@@ -239,11 +236,11 @@ pub async fn seed_skip_cause_vector_search_error(
         .await?;
     handle
         .lessons()
-        .promote_lesson_to_daily(dim_mismatch_neighbour.id, &unit_vec(0), "test-model")
+        .seed_daily(dim_mismatch_neighbour.id, &unit_vec(0), "test-model")
         .await?;
     let wrong_dim = vec![1.0_f32; 5];
     let (_dim_server, dim_embedding) = embedding_service_returning(wrong_dim).await;
-    let lesson_dim = handle
+    handle
         .lessons()
         .create_lesson_with_topic(NewLessonWrite {
             project_id: project_dim,
@@ -256,6 +253,6 @@ pub async fn seed_skip_cause_vector_search_error(
             request_id: None,
         })
         .await?;
-    consolidate_project(handle, &dim_embedding, project_dim, 0.85, Some(run_id)).await;
-    Ok(lesson_dim.id)
+    consolidate_once(handle, &dim_embedding, project_dim).await?;
+    Ok(project_dim)
 }

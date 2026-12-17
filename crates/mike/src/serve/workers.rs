@@ -11,6 +11,8 @@ pub(super) fn spawn_background_workers_unless_smoke_run(state: &AppState) {
     crate::semantic::spawn_record_worker(&state.knowledge_state());
 
     crate::lesson_worker::spawn_lesson_worker(state);
+    crate::lesson_worker::cache_worker::spawn_lesson_cache(state);
+    crate::lesson_worker::consolidation_worker::spawn_lesson_consolidation(state);
 
     crate::resync::worker::spawn_resync_worker(state);
 

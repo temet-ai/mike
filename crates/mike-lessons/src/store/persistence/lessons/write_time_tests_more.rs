@@ -44,7 +44,7 @@ async fn applying_archives_the_old_lesson_moves_evidence_and_inherits_relations(
     assert_eq!(
         p.fx.handle
             .lessons()
-            .confirm_judge_only_write_time_relations()
+            .confirm_judge_only_write_time_relations(&mut *p.fx.handle.pool().acquire().await?)
             .await?,
         1
     );
@@ -52,7 +52,7 @@ async fn applying_archives_the_old_lesson_moves_evidence_and_inherits_relations(
     assert_eq!(
         p.fx.handle
             .lessons()
-            .apply_confirmed_lesson_relations()
+            .apply_confirmed_lesson_relations(&mut *p.fx.handle.pool().acquire().await?)
             .await?,
         1
     );
@@ -90,7 +90,7 @@ async fn applying_archives_the_old_lesson_moves_evidence_and_inherits_relations(
     assert_eq!(
         p.fx.handle
             .lessons()
-            .apply_confirmed_lesson_relations()
+            .apply_confirmed_lesson_relations(&mut *p.fx.handle.pool().acquire().await?)
             .await?,
         0
     );

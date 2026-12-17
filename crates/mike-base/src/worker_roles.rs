@@ -104,8 +104,10 @@ pub static WORK_REGISTRY: RoleSpec = role("work_registry", Need::None);
 pub static SEARCH_EVENTS_USED: RoleSpec = role("search_events_used", Need::None);
 pub static SEAT_MEMORY_INDEX: RoleSpec = role("seat_memory_index", Need::None);
 pub static SESSION_LIFECYCLE: RoleSpec = role("session_lifecycle", Need::None);
+pub static LESSON_UPKEEP: RoleSpec = role("lesson_upkeep", Need::None);
+pub static LESSON_CONSOLIDATION: RoleSpec = role("lesson_consolidation", Need::Embedder);
 
-pub static KNOWN_ROLES: [&RoleSpec; 24] = [
+pub static KNOWN_ROLES: [&RoleSpec; 25] = [
     &JUDGE_WORKER,
     &SESSION_JUDGE,
     &STEERER,
@@ -130,6 +132,7 @@ pub static KNOWN_ROLES: [&RoleSpec; 24] = [
     &SEARCH_EVENTS_USED,
     &SEAT_MEMORY_INDEX,
     &SESSION_LIFECYCLE,
+    &LESSON_UPKEEP,
 ];
 
 impl RoleSpec {

@@ -63,6 +63,7 @@ impl crate::store::persistence::web_repo::WebDb<'_> {
         if source == target {
             return Err(ProjectMergeError::SameProject);
         }
+        crate::store::persistence::project_work::close(&mut tx, source, "merged").await?;
         let sessions_moved = move_project_rows(&mut tx, source, target).await?;
         move_scoped_rows(&mut tx, source, target).await?;
         mark_merged(&mut tx, source, target).await?;

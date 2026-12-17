@@ -34,7 +34,7 @@ async fn daily_lesson(
         .id;
     handle
         .lessons()
-        .promote_lesson_to_daily(id, &unit_vector(), model)
+        .seed_daily(id, &unit_vector(), model)
         .await?;
     Ok(id)
 }
@@ -89,14 +89,17 @@ async fn find_similar_lessons_other_model_excluded() -> anyhow::Result<()> {
 
     let found = handle
         .lessons()
-        .find_similar_lessons(SimilarLessonsQuery {
-            project_id: project,
-            embedding: &unit_vector(),
-            embedding_model: MODEL_A,
-            agent_id: None,
-            limit: 10,
-            exclude_id: 0,
-        })
+        .find_similar_lessons(
+            &mut *handle.pool().acquire().await?,
+            SimilarLessonsQuery {
+                project_id: project,
+                embedding: &unit_vector(),
+                embedding_model: MODEL_A,
+                agent_id: None,
+                limit: 10,
+                exclude_id: 0,
+            },
+        )
         .await?;
 
     let ids: Vec<i64> = found.iter().map(|lesson| lesson.id).collect();

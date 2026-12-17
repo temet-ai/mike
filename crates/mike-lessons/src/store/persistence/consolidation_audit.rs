@@ -1,5 +1,5 @@
-use chrono::{DateTime, Utc};
 use serde_json::Value as JsonValue;
+use sqlx::PgConnection;
 
 use super::PersistError;
 
@@ -25,6 +25,7 @@ pub struct ConsolidationActionRecord {
 impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
     pub async fn start_consolidation_run(
         self,
+        conn: &mut PgConnection,
         kind: &str,
         trigger: &str,
     ) -> Result<i64, PersistError> {
@@ -40,15 +41,16 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                 kind,
                 trigger,
             )
-            .fetch_one(&self.pool)
+            .fetch_one(conn)
             .await?;
             Ok(id)
         })
         .await
     }
 
-    #[rustfmt::skip]
-    pub async fn finish_consolidation_run(self,
+    pub async fn finish_consolidation_run(
+        self,
+        conn: &mut PgConnection,
         run_id: i64,
         status: &str,
         error: Option<&str>,
@@ -66,49 +68,33 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                 status,
                 error,
             )
-            .execute(&self.pool)
+            .execute(conn)
             .await?;
             Ok(())
         })
         .await
     }
 
-    pub async fn delete_consolidation_run(self, run_id: i64) -> Result<(), PersistError> {
+    pub async fn delete_consolidation_run(
+        self,
+        conn: &mut PgConnection,
+        run_id: i64,
+    ) -> Result<(), PersistError> {
         crate::metrics::time_db("delete_consolidation_run", async move {
             sqlx::query!(
                 "DELETE FROM memory.consolidation_runs WHERE id = $1",
                 run_id
             )
-            .execute(&self.pool)
+            .execute(conn)
             .await?;
             Ok(())
-        })
-        .await
-    }
-
-    pub async fn nightly_ran_since(self, since: DateTime<Utc>) -> Result<bool, PersistError> {
-        crate::metrics::time_db("nightly_ran_since", async move {
-            let ran = sqlx::query_scalar!(
-                r#"SELECT EXISTS (
-                     SELECT 1
-                       FROM memory.consolidation_runs r
-                       JOIN memory.consolidation_run_kinds k
-                         ON k.id = r.run_kind_id AND k.code = 'nightly'
-                       JOIN memory.consolidation_run_statuses s
-                         ON s.id = r.status_id AND s.code IN ('completed', 'partial')
-                      WHERE r.started_at >= $1
-                 ) AS "ran!""#,
-                since,
-            )
-            .fetch_one(&self.pool)
-            .await?;
-            Ok(ran)
         })
         .await
     }
 
     pub async fn record_consolidation_actions(
         self,
+        conn: &mut PgConnection,
         run_id: i64,
         records: &[ConsolidationActionRecord],
     ) -> Result<(), PersistError> {
@@ -137,7 +123,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                 &cols.runners_ups,
                 &cols.rank_details as &[Option<JsonValue>],
             )
-            .execute(&self.pool)
+            .execute(conn)
             .await?;
             Ok(())
         })

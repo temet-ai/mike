@@ -240,6 +240,57 @@ retries, whether or not its location is marked gone. File hints are kept but do 
 it. A catalog that finds the folder, or a change to the location, makes it due again.
 Other errors retain backoff.
 
+## Project lesson consolidation
+
+A recorded lesson starts raw. Consolidation gives it its embedding and moves it to daily, the first
+stage that sessions are given. Each night the daily lessons move to long-term and a project over its
+limit is trimmed. `state.project_work` has one row per project and purpose (`raw_to_daily`,
+`daily_to_long_term`): the claim, when it is due, its failures in a row and its last result. Which
+lessons wait is read from the lessons themselves, through the view `state.project_lessons_waiting`,
+so a merged project's lessons take their work with them.
+
+The worker `lesson_consolidation` runs on every machine with two slots. One statement claims the
+projects that wait longest, for five minutes, so of two machines one gets a project and one that
+hangs holds back no other. Lessons are embedded outside a transaction, 60 seconds each and four
+minutes a pass. One transaction then locks the project and the claim, promotes each lesson whose
+project, text revision and raw stage are still what was read, writes the run with its actions, and
+releases the claim. A run that changed no lesson is not written.
+
+| What went wrong | What happens |
+|---|---|
+| The embedder refuses a lesson (400, 413, 422) | The pass goes on. The lesson is in `refused` and is tried again after a minute, doubling to an hour. After eight attempts it is held until its text changes |
+| The machine gets no connection to the embedder | The pass stops and saves what it has. The project is due again at once, for another machine, and neither it nor the lesson is marked. This machine records that it cannot reach the embedder, asks for an early probe and claims no raw lessons until a probe of its own passes |
+| Any other embedding error, also no answer within 60 seconds, 401, 403 and 404 for a model that is not installed | The pass stops at that lesson and saves what it has. The project waits 30 seconds, doubling to ten minutes, for all machines together. The lesson is in `unanswered`, and the next pass asks it after the others |
+| The database fails | `attempts` goes up and the project waits 30 seconds, doubling to an hour |
+| The claim expired, the lesson was edited, or the project was merged | The result is dropped and the lesson stays raw |
+
+The two cases differ because a machine without a connection says nothing about the embedder, while an
+error the embedder gave would be the same for every machine. When no machine can connect, each one
+fails once and stands back, and the work goes on with the first probe that passes, at most ten minutes
+after the embedder is back. While another machine holds a project, the others look again every 30
+seconds, so one that is handed back is taken within that time.
+
+A merge is the only way a project is retired today. It locks the project first, closes its work and
+then moves its lessons. A consolidation takes its locks in the same order: project, work, lessons.
+
+What concerns the whole installation is done by the machine that holds the role `lesson_upkeep`:
+the relations between lessons, released shape holds, retirement and the removal of expired lessons.
+Upkeep has one run for each nightly hour, kept apart by the unique `cutoff` of
+`memory.consolidation_runs`. Its effects and the end of the run are one transaction under a lock. A
+machine that takes the role over while a run is working, however long, changes nothing, and it
+resumes the run of a machine that died.
+
+The state of a project, `/api/projects/{project}/state`, lists its `work`: lessons waiting and since
+when, due time, attempts, last error and result, the holder, and the refused and unanswered lessons.
+The figures for a period come from [project-work.sql](measurements/project-work.sql), and
+[project-work-window.sql](measurements/project-work-window.sql) gives the first full day on which
+every machine ran a build with this worker:
+
+```sh
+docker exec -i armitage-pg psql -U mike_adhoc -d claude_proxy -X \
+  -v lo='2026-12-16 00:00+00' -v hi='2026-12-17 00:00+00' < docs/measurements/project-work.sql
+```
+
 ## Reading the progress of an actor
 
 `state.actor_work` has one row per actor: how many pieces of work are ready, running, refused,

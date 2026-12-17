@@ -183,11 +183,11 @@ async fn infinity_5xx_returns_http_error() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
-async fn infinity_down_returns_http_error() -> anyhow::Result<()> {
+async fn infinity_down_returns_unreachable_error() -> anyhow::Result<()> {
     let svc = make_service("http://127.0.0.1:1");
     match svc.embed_batch(vec!["text".to_string()]).await {
-        Err(EmbedError::Http(_)) => {}
-        other => anyhow::bail!("expected Http error for connection refused, got: {other:?}"),
+        Err(EmbedError::Unreachable(_)) => {}
+        other => anyhow::bail!("expected Unreachable for connection refused, got: {other:?}"),
     }
     Ok(())
 }

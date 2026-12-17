@@ -1,7 +1,13 @@
+use sqlx::PgConnection;
+
 use crate::store::persistence::PersistError;
 
 impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
-    pub async fn gc_expired_lessons(self, run_id: i64) -> Result<(u64, u64), PersistError> {
+    pub async fn gc_expired_lessons(
+        self,
+        conn: &mut PgConnection,
+        run_id: i64,
+    ) -> Result<(u64, u64), PersistError> {
         crate::metrics::time_db("gc_expired_lessons", async move {
             let archived_count: i64 = sqlx::query_scalar(
                 "WITH archived AS (
@@ -49,7 +55,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                  SELECT count(*) FROM archived",
             )
             .bind(run_id)
-            .fetch_one(&self.pool)
+            .fetch_one(conn)
             .await?;
 
             Ok((archived_count as u64, 0))
@@ -59,6 +65,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
 
     pub async fn trim_lessons_to_max(
         self,
+        conn: &mut PgConnection,
         project_id: i64,
         max_count: i64,
         run_id: i64,
@@ -155,7 +162,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
             .bind(project_id)
             .bind(max_count)
             .bind(run_id)
-            .fetch_one(&self.pool)
+            .fetch_one(conn)
             .await?;
             Ok(count as u64)
         })

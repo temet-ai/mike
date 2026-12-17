@@ -1,4 +1,4 @@
-use chrono::Utc;
+use chrono::DateTime;
 use mike::store::persistence::PersistHandle;
 use mike::store::persistence::consolidation_audit::ConsolidationActionRecord;
 use mike::store::persistence::lessons::NewLessonWrite;
@@ -52,9 +52,12 @@ async fn delete_consolidation_run_removes_the_row() -> anyhow::Result<()> {
 
     let run_id = handle
         .lessons()
-        .start_consolidation_run("gc", "schedule")
+        .start_consolidation_run(&mut *handle.pool().acquire().await?, "gc", "schedule")
         .await?;
-    handle.lessons().delete_consolidation_run(run_id).await?;
+    handle
+        .lessons()
+        .delete_consolidation_run(&mut *handle.pool().acquire().await?, run_id)
+        .await?;
 
     let still_there: bool =
         sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM memory.consolidation_runs WHERE id = $1)")
@@ -89,11 +92,15 @@ async fn run_with(
 ) -> anyhow::Result<()> {
     let run = handle
         .lessons()
-        .start_consolidation_run("session", "manual")
+        .start_consolidation_run(&mut *handle.pool().acquire().await?, "session", "manual")
         .await?;
     handle
         .lessons()
-        .record_consolidation_actions(run, std::slice::from_ref(record))
+        .record_consolidation_actions(
+            &mut *handle.pool().acquire().await?,
+            run,
+            std::slice::from_ref(record),
+        )
         .await?;
     Ok(())
 }
@@ -187,46 +194,43 @@ async fn record_consolidation_actions_dedups_identical_skips_and_records_changed
 }
 
 #[tokio::test]
-async fn nightly_ran_since_ignores_failed_runs_but_honors_completed() -> anyhow::Result<()> {
+async fn upkeep_run_is_one_per_cutoff_and_fails_when_the_next_one_is_taken() -> anyhow::Result<()> {
     let Some(factory) = TestDb::bootstrap().await? else {
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
     let handle_db = factory.acquire_isolated().await?;
     let handle = handle_db.persist().await?;
+    let lessons = handle.lessons();
+    let tonight = DateTime::from_timestamp(1_797_469_200, 0).unwrap_or_default();
+    let last_night = tonight - chrono::Duration::days(1);
 
-    let since = Utc::now() - chrono::Duration::minutes(1);
+    let unfinished = lessons.open_upkeep_run(last_night, "schedule").await?;
+    assert_eq!(
+        lessons.open_upkeep_run(last_night, "schedule").await?,
+        unfinished,
+        "a second machine must find the run that exists"
+    );
+    assert!(unfinished.running);
+
+    let run = lessons.open_upkeep_run(tonight, "schedule").await?;
+    assert_ne!(run.id, unfinished.id);
+    let mut tx = handle.pool().begin().await?;
+    assert!(lessons.take_upkeep_run(&mut tx, tonight).await?);
+    lessons
+        .finish_consolidation_run(&mut tx, run.id, "completed", None)
+        .await?;
+    tx.commit().await?;
 
     assert!(
-        !handle.lessons().nightly_ran_since(since).await?,
-        "no nightly run yet must report false"
+        !lessons
+            .open_upkeep_run(last_night, "schedule")
+            .await?
+            .running
     );
-
-    let failed_run = handle
-        .lessons()
-        .start_consolidation_run("nightly", "schedule")
-        .await?;
-    handle
-        .lessons()
-        .finish_consolidation_run(failed_run, "failed", Some("boom"))
-        .await?;
-    assert!(
-        !handle.lessons().nightly_ran_since(since).await?,
-        "a failed run must not block a retry"
-    );
-
-    let ok_run = handle
-        .lessons()
-        .start_consolidation_run("nightly", "schedule")
-        .await?;
-    handle
-        .lessons()
-        .finish_consolidation_run(ok_run, "completed", None)
-        .await?;
-    assert!(
-        handle.lessons().nightly_ran_since(since).await?,
-        "a completed run must satisfy the ran-today gate"
-    );
+    assert!(!lessons.open_upkeep_run(tonight, "schedule").await?.running);
+    let mut conn = handle.pool().acquire().await?;
+    assert!(!lessons.take_upkeep_run(&mut conn, tonight).await?);
 
     handle_db.cleanup().await?;
     Ok(())

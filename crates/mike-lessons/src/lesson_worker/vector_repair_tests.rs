@@ -96,7 +96,7 @@ async fn vector_repair_fills_legacy_and_wrong_model_without_promoting_or_repeati
     .await?;
     handle
         .lessons()
-        .promote_lesson_to_daily(outdated, &vec![0.5; 768], "old-model")
+        .seed_daily(outdated, &vec![0.5; 768], "old-model")
         .await?;
     let server = MockServer::start().await;
     respond(&server, 200).await;
@@ -142,7 +142,7 @@ async fn vector_repair_failure_retains_candidate_and_recovers_after_cursor_wrap(
     .await?;
     handle
         .lessons()
-        .promote_lesson_to_daily(id, &vec![0.5; 768], "old-model")
+        .seed_daily(id, &vec![0.5; 768], "old-model")
         .await?;
     let server = MockServer::start().await;
     respond(&server, 503).await;
@@ -213,7 +213,7 @@ async fn vector_repair_excludes_expired_archived_and_unapproved_lessons() -> any
     .await?;
     handle
         .lessons()
-        .promote_lesson_to_daily(expired, &vec![0.5; 768], "old-model")
+        .seed_daily(expired, &vec![0.5; 768], "old-model")
         .await?;
     sqlx::query("UPDATE memory.lessons SET expires_at = NOW() - interval '1 day' WHERE id = $1")
         .bind(expired)
@@ -221,7 +221,7 @@ async fn vector_repair_excludes_expired_archived_and_unapproved_lessons() -> any
         .await?;
     handle
         .lessons()
-        .promote_lesson_to_daily(archived, &vec![0.5; 768], "old-model")
+        .seed_daily(archived, &vec![0.5; 768], "old-model")
         .await?;
     handle
         .lessons()
@@ -242,7 +242,7 @@ async fn vector_repair_excludes_expired_archived_and_unapproved_lessons() -> any
     assert!(
         handle
             .lessons()
-            .claim_raw_lessons_for_consolidation(project, 50)
+            .eligible_raw_lessons(project, 50)
             .await?
             .iter()
             .any(|lesson| lesson.id == raw)
@@ -271,7 +271,7 @@ async fn vector_repair_after_finding_none_stays_quiet_until_lessons_change() -> 
     .await?;
     handle
         .lessons()
-        .promote_lesson_to_daily(id, &vec![0.5; 768], "old-model")
+        .seed_daily(id, &vec![0.5; 768], "old-model")
         .await?;
     work.repair(&handle, &service(&server)).await;
     feed.record(RowChangedTable::Requests, None);
@@ -307,7 +307,7 @@ async fn vector_repair_after_finding_none_runs_again_when_the_embedder_changes()
     let id = seed(&handle, project, "Lesson embedded by the embedder in use").await?;
     handle
         .lessons()
-        .promote_lesson_to_daily(id, &vec![0.5; 768], "repair-model")
+        .seed_daily(id, &vec![0.5; 768], "repair-model")
         .await?;
     let server = MockServer::start().await;
     respond(&server, 200).await;
@@ -334,7 +334,7 @@ async fn vector_repair_reembeds_superseded_live_lesson_on_other_model() -> anyho
     for id in [replaced, replacing] {
         handle
             .lessons()
-            .promote_lesson_to_daily(id, &vec![0.5; 768], "old-model")
+            .seed_daily(id, &vec![0.5; 768], "old-model")
             .await?;
     }
     sqlx::query("UPDATE memory.lessons SET stage_id = s.id FROM memory.lesson_stages s WHERE memory.lessons.id = $1 AND s.code = 'long_term'")
