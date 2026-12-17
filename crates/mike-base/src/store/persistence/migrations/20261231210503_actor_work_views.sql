@@ -245,7 +245,8 @@ COMMENT ON VIEW state.session_work_standing IS
 --     decisions.records that is each call after the first for one point, session, judged item,
 --     question set, state and questions. For other calls it is each after the third for one actor,
 --     session, model and request, because a vote asks three times on purpose. Only bodies of one
---     stored size are read and compared, since reading every body of a week takes over 10 seconds.
+--     stored size are read and compared, since reading every body of a week takes over 10 seconds,
+--     so that count can miss a repeat.
 --   A column is null where the actor has nothing that could be counted.
 -- The planner expects one decision record for a period and then joins it to every call of the period
 -- in turn, which takes 3 seconds for a day. Without nested loops a day takes 0.2 seconds.
@@ -275,7 +276,7 @@ WITH made AS MATERIALIZED (
     SELECT a.id, NULL, a.session_id, NULL, a.role, a.outcome, NULL, a.created_at, NULL,
            coalesce(w.actor_kind, a.actor,
                     CASE a.role WHEN 'judge_worker' THEN 'turn_judge' ELSE a.role END),
-           coalesce(a.actor, a.role), false
+           coalesce(a.actor, a.role), a.outcome LIKE 'refused%'
       FROM llm.call_admissions a
       LEFT JOIN state.session_calls sc ON sc.admission_id = a.id
       LEFT JOIN state.session_inputs i ON i.id = sc.input_id
@@ -285,8 +286,7 @@ WITH made AS MATERIALIZED (
 decided AS MATERIALIZED (
     SELECT coalesce(m.actor, r.point) AS actor, r.id, r.created_at, r.point, r.session_id,
            coalesce(r.composed #>> '{verdict,item_id}', r.composed ->> 'item_id') AS item,
-           r.question_set_hash, r.state, r.questions,
-           pg_column_size(r.state) AS state_size, pg_column_size(r.questions) AS questions_size
+           r.question_set_hash, r.state, r.questions
       FROM decisions.records r
       LEFT JOIN made m ON m.generation_id = r.generation_id AND m.role = 'decision'
      WHERE r.created_at >= p_from AND r.created_at < p_to AND r.outcome = 'ok'
@@ -298,9 +298,8 @@ decided_again AS (
                                            jsonb_hash_extended(questions, 0)
                               ORDER BY created_at, id) AS nth
       FROM (SELECT d.*, count(*) OVER (PARTITION BY d.actor, d.point, d.session_id, d.item,
-                                                    d.question_set_hash, d.state_size,
-                                                    d.questions_size) AS alike
-              FROM decided d) sized
+                                                    d.question_set_hash) AS alike
+              FROM decided d) grouped
      WHERE alike > 1
 ),
 asked_again AS (
