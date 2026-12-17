@@ -104,6 +104,7 @@ where
             let mut tx = db.pool().begin().await?;
             job.lock(&mut tx).await?;
             let result = output.commit(&mut tx, job).await?;
+            output.save_assessment(&mut tx, job).await?;
             job.complete_on(&mut tx, result).await?;
             tx.commit().await?;
             if let Some(mut event) = output.event {
@@ -159,10 +160,18 @@ impl Prepared {
                 ));
             }
         }
+        Ok(result)
+    }
+
+    async fn save_assessment(
+        &mut self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        job: &Input,
+    ) -> Result<(), PersistError> {
         if let Some((expected_version, new)) = self.assessment.take() {
             job.save_checkpoint_on(tx, expected_version, &new).await?;
         }
-        Ok(result)
+        Ok(())
     }
 }
 

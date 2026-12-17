@@ -4,9 +4,9 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use axum::extract::State;
-use axum::{Json, Router};
 use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::watch;
 
 use crate::llm::claude::bin_env::BinEnv;
@@ -39,7 +39,7 @@ fn locked<T>(slot: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 impl Jev {
     pub async fn start() -> anyhow::Result<Self> {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
         let jev = Self {
             url: format!("http://{}", listener.local_addr()?),
             asked: Arc::default(),
@@ -47,8 +47,12 @@ impl Jev {
             finished: Arc::new(Mutex::new(0.1)),
             held: watch::channel(NONE).0,
         };
-        let app = Router::new().fallback(answer).with_state(jev.clone());
-        tokio::spawn(async move { axum::serve(listener, app).await });
+        let server = jev.clone();
+        tokio::spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                tokio::spawn(serve(server.clone(), stream));
+            }
+        });
         Ok(jev)
     }
 
@@ -100,7 +104,37 @@ impl Jev {
     }
 }
 
-async fn answer(State(jev): State<Jev>, Json(body): Json<Value>) -> Json<Value> {
+async fn body_of(stream: &mut TcpStream) -> Option<Value> {
+    let mut received = Vec::new();
+    loop {
+        let text = String::from_utf8_lossy(&received);
+        if let Some((head, body)) = text.split_once("\r\n\r\n") {
+            let length: usize = head.lines().find_map(|line| {
+                let (name, value) = line.split_once(':')?;
+                name.eq_ignore_ascii_case("content-length")
+                    .then(|| value.trim().parse().ok())?
+            })?;
+            if body.len() >= length {
+                return serde_json::from_str(body).ok();
+            }
+        }
+        if stream.read_buf(&mut received).await.ok()? == 0 {
+            return None;
+        }
+    }
+}
+
+async fn serve(jev: Jev, mut stream: TcpStream) -> Option<()> {
+    let asked = body_of(&mut stream).await?;
+    let said = answer(&jev, asked).await.to_string();
+    let reply = format!(
+        "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{said}",
+        said.len()
+    );
+    stream.write_all(reply.as_bytes()).await.ok()
+}
+
+async fn answer(jev: &Jev, body: Value) -> Value {
     let number = {
         let mut asked = locked(&jev.asked);
         asked.push(body.clone());
@@ -119,12 +153,12 @@ async fn answer(State(jev): State<Jev>, Json(body): Json<Value>) -> Json<Value> 
         };
         answers.insert(key.clone(), said);
     }
-    Json(json!({
+    json!({
         "id": format!("jev-{number}"),
         "model": "test/jev",
         "answers": answers,
         "usage": {"input_tokens": 100, "output_tokens": 5, "cost": 0.0001}
-    }))
+    })
 }
 
 pub async fn until(ready: impl Fn() -> bool) -> anyhow::Result<()> {

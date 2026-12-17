@@ -140,7 +140,7 @@ impl Thread {
         }
     }
 
-    fn to_save(&mut self) -> NewCheckpoint {
+    fn fitted(&mut self) -> NewCheckpoint {
         self.assessment.fit();
         let conversation = self
             .kept
@@ -155,7 +155,7 @@ impl Thread {
     }
 
     pub async fn save_portion(&mut self, db: &PersistHandle) -> Result<(), PersistError> {
-        let new = self.to_save();
+        let new = self.fitted();
         let version = self.assessment.version;
         self.assessment.version = self.input.save_portion(db, version, &new).await?;
         self.assessment.written = None;
@@ -169,6 +169,6 @@ impl Thread {
             request_id: self.judged.0,
             phase: phase_of(&self.input.event),
         });
-        (self.assessment.version, self.to_save())
+        (self.assessment.version, self.fitted())
     }
 }

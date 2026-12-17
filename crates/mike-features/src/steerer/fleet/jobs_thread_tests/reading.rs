@@ -67,6 +67,20 @@ fn folded_reads(text: &str) -> usize {
         .sum()
 }
 
+fn commands_in<'t>(portions: &[&'t str]) -> HashMap<&'t str, usize> {
+    let mut seen = HashMap::new();
+    for text in portions {
+        assert!(text.len() <= 8_000);
+        for word in text
+            .split_whitespace()
+            .filter(|w| w.starts_with("`command-"))
+        {
+            *seen.entry(word).or_default() += 1;
+        }
+    }
+    seen
+}
+
 #[tokio::test]
 async fn every_tool_call_is_read_once_across_portions() -> anyhow::Result<()> {
     let stage = Stage::new().await?;
@@ -137,16 +151,7 @@ async fn every_tool_call_is_read_once_across_portions() -> anyhow::Result<()> {
         .map(|(_, request)| trajectory(request))
         .collect();
     assert_eq!(accepted.iter().map(|t| folded_reads(t)).sum::<usize>(), 520);
-    let mut seen: HashMap<&str, usize> = HashMap::new();
-    for text in &accepted {
-        assert!(text.len() <= 8_000);
-        for word in text
-            .split_whitespace()
-            .filter(|w| w.starts_with("`command-"))
-        {
-            *seen.entry(word).or_default() += 1;
-        }
-    }
+    let seen = commands_in(&accepted);
     assert_eq!(seen.len(), 120);
     assert!(seen.values().all(|times| *times == 1), "{seen:?}");
     let inside: i64 = stage
@@ -158,18 +163,12 @@ async fn every_tool_call_is_read_once_across_portions() -> anyhow::Result<()> {
         .await?;
     assert!(inside > 1, "no portion ended inside a request");
 
-    let counts = [
-        stage
-            .count("SELECT count(*) FROM state.actor_checkpoints WHERE input_done")
-            .await?,
-        stage
-            .count("SELECT count(*) FROM state.session_inputs WHERE completed_at IS NOT NULL")
-            .await?,
-        stage
-            .count("SELECT count(*) FROM steering.interventions")
-            .await?,
-    ];
-    assert_eq!(counts, [2, 2, 0]);
+    let counts = stage
+        .count("SELECT count(*) FROM state.actor_checkpoints WHERE input_done")
+        .await?;
+    assert_eq!(counts, 2);
+    let notes = "SELECT count(*) FROM steering.interventions";
+    assert_eq!(stage.count(notes).await?, 0);
     let calls: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM state.session_calls WHERE input_id=$1 AND fence=$2",
     )

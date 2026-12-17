@@ -81,8 +81,10 @@ impl Input {
         expected_version: i32,
         new: &NewCheckpoint,
     ) -> Result<i32, PersistError> {
-        self.insert_checkpoint(tx, expected_version, new, true)
-            .await
+        let saved = self
+            .insert_checkpoint(tx, expected_version, new, true)
+            .await?;
+        the_newest(saved)
     }
 
     pub async fn save_portion(
@@ -93,9 +95,10 @@ impl Input {
     ) -> Result<i32, PersistError> {
         let mut tx = db.pool.begin().await?;
         self.lock(&mut tx).await?;
-        let version = self
+        let saved = self
             .insert_checkpoint(&mut tx, expected_version, new, false)
             .await?;
+        let version = the_newest(saved)?;
         tx.commit().await?;
         Ok(version)
     }
@@ -106,14 +109,15 @@ impl Input {
         expected_version: i32,
         new: &NewCheckpoint,
         input_done: bool,
-    ) -> Result<i32, PersistError> {
+    ) -> Result<Option<i32>, sqlx::Error> {
         sqlx::query_scalar!(
             "INSERT INTO state.actor_checkpoints
                  (work_id,version,input_id,input_done,turn_id,through_request_id,through_ord,
                   through_ask_id,fence,rubric,model,conversation,read_calls,body)
-             SELECT $1,$2::int+1,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14
-              WHERE (SELECT coalesce(max(version),0) FROM state.actor_checkpoints
-                      WHERE work_id=$1)=$2
+             SELECT w.id,$2::int+1,$3,$4,$5,$6,$7,$8,w.fence,$9,$10,$11,$12,$13
+               FROM state.session_work w
+              WHERE w.id=$1 AND (SELECT coalesce(max(version),0) FROM state.actor_checkpoints
+                                  WHERE work_id=$1)=$2
              RETURNING version",
             self.claim.id,
             expected_version,
@@ -123,7 +127,6 @@ impl Input {
             new.through_request_id,
             new.through_ord,
             new.through_ask_id,
-            self.claim.fence,
             new.rubric,
             new.model,
             new.conversation,
@@ -131,11 +134,14 @@ impl Input {
             new.body
         )
         .fetch_optional(&mut **tx)
-        .await?
-        .ok_or_else(|| {
-            PersistError::DataInvariant("a newer version of this assessment was accepted".into())
-        })
+        .await
     }
+}
+
+fn the_newest(saved: Option<i32>) -> Result<i32, PersistError> {
+    saved.ok_or_else(|| {
+        PersistError::DataInvariant("a newer version of this assessment was accepted".into())
+    })
 }
 
 #[cfg(test)]
