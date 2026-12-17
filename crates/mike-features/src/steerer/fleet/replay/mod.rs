@@ -9,6 +9,7 @@ pub mod tests_db;
 #[cfg(test)]
 pub mod tests_visibility;
 pub mod thread;
+pub mod thread_report;
 pub mod visits;
 pub mod written;
 

@@ -8,8 +8,9 @@ use serde_json::{Value, json};
 use super::VerifierReplayArgs;
 use crate::config::CliOverrides;
 use crate::llm::OpenRouterClient;
-use crate::steerer::fleet::replay::thread::{
-    Difference, ThreadReport, Walk, recorded_side, replay_threads, summary,
+use crate::steerer::fleet::replay::thread::{Walk, replay_threads};
+use crate::steerer::fleet::replay::thread_report::{
+    Difference, ThreadReport, recorded_side, summary,
 };
 use crate::steerer::fleet::replay::visits;
 use crate::steerer::fleet::replay::written::{Compared, WrittenReplay, repeats};
