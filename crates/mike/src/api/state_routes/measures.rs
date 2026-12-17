@@ -5,6 +5,8 @@ use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::state::AppState;
+use crate::store::persistence::PersistError;
+use crate::store::persistence::state::actor_work::{ActorProgress, ActorWork};
 use crate::store::persistence::state::milestone_measures::MilestoneMeasure;
 
 const DEPLOY_WINDOW_DAYS: i64 = 7;
@@ -21,6 +23,9 @@ pub(crate) struct Window {
     pub from: DateTime<Utc>,
     pub to: DateTime<Utc>,
     pub measures: Vec<MilestoneMeasure>,
+    pub actors: Vec<ActorProgress>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub work: Option<Vec<ActorWork>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -38,16 +43,29 @@ async fn window(
     state: &AppState,
     from: DateTime<Utc>,
     to: DateTime<Utc>,
+    with_work: bool,
 ) -> Result<Window, StatusCode> {
     let persist = state.persist().ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
-    let measures = persist
-        .milestone_measures(from, to)
+    let failed = |error: PersistError| {
+        tracing::warn!(%error, %from, %to, "get_measures: a measure could not be read");
+        StatusCode::INTERNAL_SERVER_ERROR
+    };
+    let measures = persist.milestone_measures(from, to).await.map_err(failed)?;
+    let actors = persist
+        .read_actor_progress(from, to)
         .await
-        .map_err(|error| {
-            tracing::warn!(%error, %from, %to, "get_measures: milestone_measures failed");
-            StatusCode::INTERNAL_SERVER_ERROR
-        })?;
-    Ok(Window { from, to, measures })
+        .map_err(failed)?;
+    let work = match with_work {
+        true => Some(persist.read_actor_work().await.map_err(failed)?),
+        false => None,
+    };
+    Ok(Window {
+        from,
+        to,
+        measures,
+        actors,
+        work,
+    })
 }
 
 pub(crate) async fn get_measures(
@@ -56,8 +74,8 @@ pub(crate) async fn get_measures(
 ) -> Result<Json<MeasuresAnswer>, StatusCode> {
     if let Some(deploy) = query.deploy {
         let span = Duration::days(DEPLOY_WINDOW_DAYS);
-        let before = window(&state, deploy - span, deploy).await?;
-        let after = window(&state, deploy, deploy + span).await?;
+        let before = window(&state, deploy - span, deploy, false).await?;
+        let after = window(&state, deploy, deploy + span, false).await?;
         return Ok(Json(MeasuresAnswer::Deploy {
             deploy,
             before,
@@ -72,6 +90,6 @@ pub(crate) async fn get_measures(
         return Err(StatusCode::BAD_REQUEST);
     }
     Ok(Json(MeasuresAnswer::Window(
-        window(&state, from, to).await?,
+        window(&state, from, to, query.to.is_none()).await?,
     )))
 }

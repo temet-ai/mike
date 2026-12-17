@@ -36,6 +36,7 @@ const FIX_ACTIONS: Record<string, FixAction> = {
 		howToText:
 			'Claude Code changed how it sends conversations: a continued conversation now carries only its new messages and a previous_message_id. Check a request without a thread against that, then fix capture before the unlinked requests reach the stored deltas.'
 	},
+	scoped_work: { label: 'open Workers', href: '/settings/workers', howTo: false },
 	scheduled_jobs: {
 		label: 'open Scheduled jobs',
 		href: '/#scheduled-jobs',

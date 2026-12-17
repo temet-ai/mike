@@ -40,7 +40,7 @@ async fn sweep_runs_on_one_of_two_lease_contenders() -> anyhow::Result<()> {
         .count();
     let held = outcomes
         .iter()
-        .filter(|outcome| matches!(outcome, PassOutcome::HeldElsewhere))
+        .filter(|outcome| matches!(outcome, PassOutcome::NotAdmitted(_)))
         .count();
     assert_eq!((swept, held), (1, 1), "{outcomes:?}");
     assert_eq!(

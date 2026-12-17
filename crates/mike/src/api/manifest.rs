@@ -392,6 +392,7 @@ mod tests {
             "prompt_cache",
             "thread_protocol",
             "thread_delta_correction",
+            "scoped_work",
         ];
         assert_eq!(rows.len(), expected_ids.len());
         for (row, expected_id) in rows.iter().zip(expected_ids) {

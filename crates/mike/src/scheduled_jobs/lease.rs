@@ -2,20 +2,25 @@ use std::time::Duration;
 
 use super::jobs::Job;
 use crate::store::persistence::PersistHandle;
+use crate::worker_state::Refusal;
 
-pub(super) async fn holds(persist: Option<&PersistHandle>, job: &Job, tick: Duration) -> bool {
+pub(super) async fn holds(
+    persist: Option<&PersistHandle>,
+    job: &Job,
+    tick: Duration,
+) -> Result<(), Refusal> {
     match persist {
         Some(persist) if job.leased => match crate::worker_roles::job(job.name) {
-            Some(spec) => persist.holds_worker_role(spec, tick).await,
+            Some(spec) => persist.worker_role_admission(spec, tick).await,
             None => {
                 tracing::warn!(
                     job = job.name,
                     "scheduled job: a leased job has no role in the registry; not running it"
                 );
-                false
+                Err(Refusal::cannot_serve("the job has no role in the registry"))
             }
         },
-        _ => true,
+        _ => Ok(()),
     }
 }
 
@@ -26,7 +31,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_per_machine_job_always_holds_its_own_run() {
-        assert!(holds(None, &PROMOTE, Duration::from_secs(60)).await);
+        assert!(holds(None, &PROMOTE, Duration::from_secs(60)).await.is_ok());
     }
 
     #[test]
@@ -42,6 +47,6 @@ mod tests {
 
     #[tokio::test]
     async fn a_leased_job_without_a_database_runs_unleased() {
-        assert!(holds(None, &AUDIT, Duration::from_secs(60)).await);
+        assert!(holds(None, &AUDIT, Duration::from_secs(60)).await.is_ok());
     }
 }

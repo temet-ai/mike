@@ -34,10 +34,12 @@ pub(crate) fn merge(alerts: &Alerts, rows: Vec<CapabilityRow>) -> Vec<Capability
             Some(fact) if fact.is_problem() || row.detail.is_empty() => CapabilityOut {
                 row: row_of(fact),
                 affects_sessions: true,
+                work: None,
             },
             _ => CapabilityOut {
                 row,
                 affects_sessions: false,
+                work: None,
             },
         })
         .collect();
@@ -49,6 +51,7 @@ pub(crate) fn merge(alerts: &Alerts, rows: Vec<CapabilityRow>) -> Vec<Capability
             .map(|fact| CapabilityOut {
                 row: row_of(fact),
                 affects_sessions: true,
+                work: None,
             }),
     );
     merged

@@ -32,7 +32,7 @@ pub(crate) use root::{Presence, locate};
 pub(crate) use run_now::{RefusalReason, RunRefusal, request_run};
 pub(crate) use view::{JobState, JobView, build_view};
 
-use crate::worker_state::{DueReason, Ran, Skip, WorkerRecord};
+use crate::worker_state::{DueReason, Ran, Refusal, Skip, WorkerRecord};
 use control::{RunRecord, Trigger};
 use runner::{RunReport, RunResult, run_job, script_dir_missing};
 use schedule::Schedule;
@@ -187,8 +187,12 @@ impl Worker {
     }
 
     fn skipped(&self, skip: Skip) {
+        self.refused(skip.into());
+    }
+
+    fn refused(&self, refusal: Refusal) {
         if let Some(record) = &self.record {
-            record.skipped(skip);
+            record.refused(refusal);
         }
     }
 
@@ -205,10 +209,9 @@ impl Worker {
             run_now::drop_request(self.job, "the working directory has no scripts folder");
             return;
         }
-        let holds = lease::holds(self.persist.as_ref(), self.job, TICK).await;
-        if !holds {
-            self.skipped(Skip::LeaseHeldElsewhere);
-            run_now::drop_request(self.job, "another machine holds the job's lease");
+        if let Err(refusal) = lease::holds(self.persist.as_ref(), self.job, TICK).await {
+            run_now::drop_request(self.job, &refusal.in_words());
+            self.refused(refusal);
             return;
         }
         let now = Utc::now();
@@ -254,7 +257,7 @@ impl Worker {
                 _ = self.shutdown.cancelled() => return None,
                 report = &mut run => return Some(report),
                 _ = beat.tick() => {
-                    lease::holds(self.persist.as_ref(), self.job, TICK).await;
+                    let _still_held = lease::holds(self.persist.as_ref(), self.job, TICK).await;
                     if let Some(record) = &self.record {
                         record.alive();
                     }

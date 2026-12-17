@@ -6,7 +6,7 @@ use crate::config::steerer::SteererConfig;
 use crate::llm::OpenRouterClient;
 use crate::session_jobs::{self, Actor};
 use crate::state::AppState;
-use crate::steerer::{WORKER, gate::strip_harness_scaffold};
+use crate::steerer::gate::strip_harness_scaffold;
 use crate::store::models::{Diagnostic, InterceptedRequest};
 use crate::store::persistence::scoped_work::inputs::{Completion, Input, Step};
 use crate::store::persistence::{PersistError, PersistHandle};
@@ -14,17 +14,22 @@ use chrono::Utc;
 
 type ResultJob = Result<Completion, PersistError>;
 
+pub(crate) fn declined(state: &AppState, skip: crate::worker_state::Skip) {
+    let actors = [Actor::Intake, Actor::Steer, Actor::Delivery];
+    session_jobs::declined(state.persist(), &actors, skip);
+}
+
 pub(crate) fn spawn(state: &AppState, config: SteererConfig, llm: OpenRouterClient) {
     for actor in [Actor::Intake, Actor::Steer] {
         let llm = llm.clone();
         let config = config.clone();
-        session_jobs::spawn(state, actor, WORKER, move |state, job| {
+        session_jobs::spawn(state, actor, move |state, job| {
             let mut ctx = super::super::fleet_context(&state, config.clone(), llm.clone());
             ctx.config = state.config().steerer.clone();
             async move { process(&ctx, &job, actor).await }
         });
     }
-    session_jobs::spawn(state, Actor::Delivery, WORKER, accepted::send);
+    session_jobs::spawn(state, Actor::Delivery, accepted::send);
 }
 
 async fn process(ctx: &FleetCtx, job: &Input, actor: Actor) -> ResultJob {

@@ -10,7 +10,7 @@ use crate::mike_state::InForce;
 use crate::session_state::actors::{Policy, SEATS};
 use crate::store::persistence::seat_memory::{SeatMemoryMarks, SeatMemoryRefresh};
 use crate::store::persistence::{PersistError, PersistHandle};
-use crate::worker_state::{Cadence, DueReason, Ran, Skip, WorkerRecord, WorkerSpec};
+use crate::worker_state::{Cadence, DueReason, Ran, WorkerRecord, WorkerSpec};
 
 #[cfg(test)]
 mod tests;
@@ -129,9 +129,9 @@ async fn work_while_on(
 }
 
 async fn step(persist: &PersistHandle, mark: &mut RefreshMark, record: &WorkerRecord) {
-    if !persist.holds_worker_role(LEASE_ROLE, TICK).await {
+    if let Err(refusal) = persist.worker_role_admission(LEASE_ROLE, TICK).await {
         *mark = RefreshMark::default();
-        record.skipped(Skip::LeaseHeldElsewhere);
+        record.refused(refusal);
         return;
     }
     record.started();

@@ -21,6 +21,8 @@ fn finish(boot_id: i64, finished_at: DateTime<Utc>, trigger: &str) -> WorkerFini
         window_start: None,
         trigger: trigger.to_owned(),
         error: None,
+        result: None,
+        useful_at: None,
         before_finished: Some(finished_at - TimeDelta::hours(6)),
         before_window: None,
         seeded: true,

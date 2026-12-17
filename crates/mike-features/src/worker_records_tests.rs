@@ -80,7 +80,7 @@ async fn declined_spawn_writes_one_record() -> anyhow::Result<()> {
     crate::resync::worker::spawn_resync_worker(&state);
 
     for (worker, reason) in [
-        (crate::steerer::WORKER.name, "no_client"),
+        (crate::session_jobs::DELIVERY.name, "no_client"),
         (crate::resync::worker::WORKER.name, "disabled_setting"),
     ] {
         let rows = wait_for_row(&persist, machine, worker).await?;

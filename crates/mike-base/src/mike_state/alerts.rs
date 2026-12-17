@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use serde::Serialize;
 use serde_json::Value;
 
-use super::cache::MikeState;
+use super::cache::{MikeState, RolesAt, not_known_since};
 use super::credit::{self, Credit};
 use super::local::{Fact, Local};
 use crate::store::persistence::state::mike_now::MikeNowRow;
@@ -236,18 +236,25 @@ fn boot_facts(machine: &MikeNowRow, now: DateTime<Utc>) -> Vec<Fact> {
 }
 
 fn role_facts(state: &MikeState, now: DateTime<Utc>) -> Vec<Fact> {
-    state
-        .roles
+    let base = fact("worker_role", "Worker role", CapabilityState::Degraded, now);
+    let roles = match state.roles_at(now) {
+        RolesAt::Known(roles) => roles,
+        RolesAt::NotKnown { read_at } => {
+            return vec![Fact {
+                state: CapabilityState::Active,
+                known: false,
+                detail: not_known_since("Worker roles are", read_at),
+                ..base
+            }];
+        }
+    };
+    roles
         .iter()
         .filter(|role| FLAGGED_ROLE_STATUSES.contains(&role.status.as_str()))
         .map(|role| Fact {
-            detail: format!(
-                "Worker role {} is {}",
-                role.role,
-                role.status.replace('_', " ")
-            ),
+            detail: format!("Worker role {} is {}", role.role, role.status_in_words()),
             fix: "See /settings/workers".to_owned(),
-            ..fact("worker_role", "Worker role", CapabilityState::Degraded, now)
+            ..base.clone()
         })
         .collect()
 }

@@ -36,7 +36,7 @@ pub(crate) async fn post_proposer_pass(State(state): State<AppState>) -> Respons
     };
     let record = find_or_open(Some(persist), WORKER).await;
     if !state.in_force.toggles().judge_lessons {
-        record.skipped(Skip::Off.recorded());
+        record.refused(Skip::Off.recorded());
         return refuse(
             StatusCode::CONFLICT,
             "the judge_lessons feature toggle is off; turn it on in /settings to run the lesson proposer",
@@ -49,7 +49,7 @@ pub(crate) async fn post_proposer_pass(State(state): State<AppState>) -> Respons
         state.llm_usage_sink.as_ref(),
         &state.steerer_openrouter_key,
     ) else {
-        record.skipped(Skip::NoClient.recorded());
+        record.refused(Skip::NoClient.recorded());
         return refuse(
             StatusCode::SERVICE_UNAVAILABLE,
             "no lesson proposer model client: set an OpenRouter key for the steerer, or choose a model in judge_lessons.model this proxy can call",

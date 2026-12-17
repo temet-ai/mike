@@ -4,6 +4,7 @@ use serde_json::Value;
 
 use crate::mike_state::alerts::FLAGGED_ROLE_STATUSES;
 use crate::mike_state::{Alerts, Fact, MikeState, SettingsInForce, feed, listener};
+use crate::store::persistence::state::mike_now::WorkerRoleRow;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SettingsSection {
@@ -39,12 +40,15 @@ pub struct FlaggedRole {
     pub role: String,
     pub status: String,
     pub holder_machine: Option<uuid::Uuid>,
+    pub skip_detail: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct RolesSection {
-    pub counts: Value,
-    pub flagged: Vec<FlaggedRole>,
+    pub known: bool,
+    pub read_at: Option<DateTime<Utc>>,
+    pub counts: Option<Value>,
+    pub flagged: Option<Vec<FlaggedRole>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -53,6 +57,7 @@ pub struct WorkerSection {
     pub role: Option<String>,
     pub status: &'static str,
     pub reason: Option<String>,
+    pub skip_detail: Option<String>,
     pub last_finished_at: Option<DateTime<Utc>>,
 }
 
@@ -61,9 +66,13 @@ pub fn worker_status(row: &crate::store::persistence::state::workers::WorkerRow)
         .last_skip
         .as_deref()
         .is_some_and(|skip| skip == "toggle_off" || skip == "disabled_setting");
+    let refused = row
+        .last_refusal()
+        .is_some_and(|refusal| refusal.skip.is_admission_refusal());
     match row.last_outcome.as_deref() {
         Some("declined") => "declined",
         Some("skipped") if off => "off",
+        Some("skipped") if refused => "not_admitted",
         Some("started") => "running",
         Some("failed") => "failing",
         _ => "idle",
@@ -80,6 +89,7 @@ fn workers() -> Vec<WorkerSection> {
                 worker: row.worker,
                 role: row.role,
                 reason: row.last_skip,
+                skip_detail: row.skip_detail,
                 last_finished_at: row.last_finished_at,
             }
         })
@@ -104,7 +114,42 @@ pub struct StateSection {
     pub notices: Vec<Fact>,
 }
 
-pub fn build(settings: &SettingsInForce, state: &MikeState, alerts: &Alerts) -> StateSection {
+fn flagged(roles: &[WorkerRoleRow]) -> Vec<FlaggedRole> {
+    roles
+        .iter()
+        .filter(|role| FLAGGED_ROLE_STATUSES.contains(&role.status.as_str()))
+        .map(|role| FlaggedRole {
+            role: role.role.clone(),
+            status: role.status.clone(),
+            holder_machine: role.holder_machine,
+            skip_detail: role.skip_detail.clone(),
+        })
+        .collect()
+}
+
+fn roles_section(state: &MikeState, now: DateTime<Utc>) -> RolesSection {
+    let roles = state.roles_at(now).known();
+    let counts = || {
+        state
+            .this_machine()
+            .map_or(Value::Object(Default::default()), |row| {
+                row.role_counts.clone()
+            })
+    };
+    RolesSection {
+        known: roles.is_some(),
+        read_at: state.read_at,
+        counts: roles.map(|_| counts()),
+        flagged: roles.map(flagged),
+    }
+}
+
+pub fn build(
+    settings: &SettingsInForce,
+    state: &MikeState,
+    alerts: &Alerts,
+    now: DateTime<Utc>,
+) -> StateSection {
     let row = state.this_machine();
     let generation_now = row.and_then(|row| row.generation_now);
     let listener = listener::current();
@@ -134,21 +179,7 @@ pub fn build(settings: &SettingsInForce, state: &MikeState, alerts: &Alerts) -> 
         },
         links: row.map_or(Value::Array(Vec::new()), |row| row.links.clone()),
         dependencies: row.map_or(Value::Array(Vec::new()), |row| row.dependencies.clone()),
-        roles: RolesSection {
-            counts: row.map_or(Value::Object(Default::default()), |row| {
-                row.role_counts.clone()
-            }),
-            flagged: state
-                .roles
-                .iter()
-                .filter(|role| FLAGGED_ROLE_STATUSES.contains(&role.status.as_str()))
-                .map(|role| FlaggedRole {
-                    role: role.role.clone(),
-                    status: role.status.clone(),
-                    holder_machine: role.holder_machine,
-                })
-                .collect(),
-        },
+        roles: roles_section(state, now),
         workers: workers(),
         alerts: alerts.alerts.clone(),
         notices: alerts.notices.clone(),

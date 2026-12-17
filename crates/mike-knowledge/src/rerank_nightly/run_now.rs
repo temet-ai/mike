@@ -6,6 +6,7 @@ use super::{Idle, LEASE_ROLE, Pass, Stop, TICK_INTERVAL, night_pass, quiet_budge
 use crate::memory_workers::Skip;
 use crate::semantic::KnowledgeState;
 use crate::store::persistence::PersistHandle;
+use crate::worker_state::Refusal;
 
 const MAX_PASSES: usize = 50;
 
@@ -14,7 +15,7 @@ pub enum RunNow {
     Ran(Value),
     NoDatabase,
     TuningOff,
-    OtherMachine,
+    NotAdmitted(Refusal),
 }
 
 struct OperatorAsked;
@@ -30,15 +31,15 @@ pub async fn run_pass_now(state: &KnowledgeState) -> RunNow {
         return RunNow::NoDatabase;
     };
     if !state.rerank_service().current_config().tuning_enabled {
-        records(&persist).await.main.skipped(Skip::Off.recorded());
+        records(&persist).await.main.refused(Skip::Off.recorded());
         return RunNow::TuningOff;
     }
-    if !persist.holds_worker_role(LEASE_ROLE, TICK_INTERVAL).await {
-        records(&persist)
-            .await
-            .main
-            .skipped(Skip::NotLeader.recorded());
-        return RunNow::OtherMachine;
+    if let Err(refusal) = persist
+        .worker_role_admission(LEASE_ROLE, TICK_INTERVAL)
+        .await
+    {
+        records(&persist).await.main.refused(refusal.clone());
+        return RunNow::NotAdmitted(refusal);
     }
     let records = records(&persist).await;
     records.main.started();

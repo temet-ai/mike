@@ -20,7 +20,8 @@ export interface CaptureGapHealth {
 }
 
 /** How one of this machine's workers stands, from its own record. */
-export type WorkerRecordStatus = 'running' | 'idle' | 'off' | 'declined' | 'failing';
+export type WorkerRecordStatus =
+	'running' | 'idle' | 'off' | 'declined' | 'failing' | 'not_admitted';
 
 /** One of this machine's worker records, as /api/health's state section carries it. */
 export interface HealthWorkerRecord {
@@ -29,6 +30,8 @@ export interface HealthWorkerRecord {
 	status: WorkerRecordStatus;
 	/** The skip reason when it declined or is off, e.g. no_checkout or disabled_setting. */
 	reason: string | null;
+	/** What the check that refused it said, e.g. the embedder's error. */
+	skip_detail?: string | null;
 	last_finished_at: string | null;
 }
 

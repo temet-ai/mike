@@ -2,13 +2,17 @@ use std::time::Duration;
 
 use tokio::time::Instant;
 
-use super::{Pass, Schedule, TICK, TOGGLE_POLL};
+use super::{Pass, Schedule, TICK, TOGGLE_POLL, WORKER, watch};
+use crate::mike_state::InForce;
+use crate::store::models::{ProxyEvent, RequestId};
+use crate::worker_state::WorkerRecord;
 
 fn schedule(next_regular: Instant) -> Schedule {
     Schedule {
         events: None,
         next_regular,
         event_due: None,
+        off_check: Instant::now(),
     }
 }
 
@@ -43,4 +47,34 @@ async fn restart_on_disable_drops_a_pending_event_pass() {
     idle.event_due = Some(start);
     idle.restart(false);
     assert_eq!(idle.due(Instant::now()), None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn switched_off_watch_is_recorded_while_events_keep_arriving() {
+    let (events, receiver) = tokio::sync::broadcast::channel(16);
+    let toggles = InForce::default();
+    assert!(!toggles.toggles().wright);
+    let record = WorkerRecord::detached(WORKER);
+    let shutdown = tokio_util::sync::CancellationToken::new();
+    let schedule = Schedule::new(receiver);
+    let traffic = async {
+        for _ in 0..58 {
+            let _received = events.send(ProxyEvent::ToolUseEnd {
+                id: RequestId::next(),
+            });
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+        shutdown.cancel();
+    };
+    let passes = std::cell::Cell::new(0);
+    tokio::join!(
+        traffic,
+        watch(schedule, &toggles, &record, &shutdown, |_| {
+            passes.set(passes.get() + 1);
+            async {}
+        })
+    );
+    assert_eq!(record.last_skip().as_deref(), Some("toggle_off"));
+    assert_eq!(record.counts_for_tests().skips, 4);
+    assert_eq!(passes.get(), 0);
 }

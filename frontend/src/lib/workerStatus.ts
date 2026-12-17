@@ -147,6 +147,12 @@ const WORKER_LOOK: Record<WorkerStatus | WorkerRecordStatus, Look> = {
 		tone: 'danger',
 		tip: 'The last pass of its worker on this machine failed.'
 	},
+	not_admitted: {
+		icon: CirclePause,
+		word: 'not its turn',
+		tone: 'quiet',
+		tip: 'This machine may not do this work now.'
+	},
 	not_started: {
 		icon: CircleDotDashed,
 		word: 'not started',
@@ -191,6 +197,9 @@ export function workerMark(
 	}
 	if (status === 'off' && plain) {
 		return { status, ...look, tip: `Its worker on this machine is off: ${plain}.` };
+	}
+	if (status === 'not_admitted' && plain) {
+		return { status, ...look, tip: `This machine may not do this work now: ${plain}.` };
 	}
 	if (status === 'failing' && plain) {
 		return {

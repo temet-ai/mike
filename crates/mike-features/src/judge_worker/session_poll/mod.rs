@@ -58,6 +58,11 @@ pub fn spawn_session_judge_worker(state: &AppState) {
         Err(e) => {
             log_client_build_failed(&e);
             crate::worker_state::declined(Some(&persist), WORKER, Skip::NoClient);
+            let jobs = [
+                crate::session_jobs::Actor::Session,
+                crate::session_jobs::Actor::Followup,
+            ];
+            crate::session_jobs::declined(Some(&persist), &jobs, Skip::NoClient);
             return;
         }
     };
@@ -69,15 +74,9 @@ pub fn spawn_session_judge_worker(state: &AppState) {
     crate::session_jobs::spawn(
         state,
         crate::session_jobs::Actor::Session,
-        WORKER,
         move |state, job| effects::judge(state, job, live.clone()),
     );
-    crate::session_jobs::spawn(
-        state,
-        crate::session_jobs::Actor::Followup,
-        WORKER,
-        effects::apply,
-    );
+    crate::session_jobs::spawn(state, crate::session_jobs::Actor::Followup, effects::apply);
     let key_slot = state.steerer_openrouter_key.clone();
     let embedding = state.embedding_service();
     let toggles = state.in_force.clone();
@@ -144,7 +143,7 @@ impl SessionJudgeWorkerDeps {
             .admit_llm_role(LlmRole::SessionJudge, poll)
             .await
         {
-            record.skipped(reason);
+            record.refused(reason);
             return;
         }
         if self.settings.settings().session_judge_live_bundle_id <= 0 {

@@ -91,8 +91,8 @@ impl PersistHandle {
         Some(Duration::from_millis(now.saturating_sub(at)))
     }
 
-    #[cfg(test)]
-    pub(crate) fn set_last_beat_age(&self, age: Duration) {
+    #[cfg(any(test, feature = "test-seams"))]
+    pub fn set_last_beat_age(&self, age: Duration) {
         let now = millis_since_epoch(Instant::now());
         let age = u64::try_from(age.as_millis()).unwrap_or(u64::MAX);
         self.memo::<LastBeat>()

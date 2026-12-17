@@ -38,7 +38,7 @@ export function parseLeaseDetail(detail: string): LeaseEntry[] {
 
 import { textReportsFailure } from '$lib/scheduledJobStatus';
 
-export type JobStatus = 'failing' | 'ok' | 'elsewhere' | 'other';
+export type JobStatus = 'failing' | 'ok' | 'elsewhere' | 'not_admitted' | 'other';
 
 export interface JobEntry {
 	name: string;
@@ -50,6 +50,8 @@ export interface JobEntry {
 	text: string;
 	fix: string;
 }
+
+const NOT_ADMITTED = 'This machine may not run this job now';
 
 function splitEntries(text: string): Array<{ name: string; text: string }> {
 	return text
@@ -70,11 +72,13 @@ export function parseJobsDetail(detail: string, fix: string): JobEntry[] {
 		const finished = /finished (\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}) UTC/.exec(text);
 		const status: JobStatus = machine
 			? 'elsewhere'
-			: textReportsFailure(text)
-				? 'failing'
-				: /succeeded/.test(text)
-					? 'ok'
-					: 'other';
+			: text.startsWith(NOT_ADMITTED)
+				? 'not_admitted'
+				: textReportsFailure(text)
+					? 'failing'
+					: /succeeded/.test(text)
+						? 'ok'
+						: 'other';
 		return {
 			name,
 			status,
@@ -86,12 +90,16 @@ export function parseJobsDetail(detail: string, fix: string): JobEntry[] {
 	});
 }
 
-/** "104 s" becomes "1 min ago"; a day or more reads in days. */
+/** An age in its largest fitting unit: 104 seconds is "2 min"; two days or more reads in days. */
+export function formatAge(seconds: number): string {
+	if (seconds < 90) return `${Math.round(seconds)} s`;
+	if (seconds < 5400) return `${Math.round(seconds / 60)} min`;
+	if (seconds < 172800) return `${Math.round(seconds / 3600)} h`;
+	return `${Math.round(seconds / 86400)} d`;
+}
+
 export function formatHeartbeat(seconds: number): string {
-	if (seconds < 90) return `${seconds} s ago`;
-	if (seconds < 5400) return `${Math.round(seconds / 60)} min ago`;
-	if (seconds < 172800) return `${Math.round(seconds / 3600)} h ago`;
-	return `${Math.round(seconds / 86400)} d ago`;
+	return `${formatAge(seconds)} ago`;
 }
 
 const ROLE_PROBLEMS: Readonly<Record<string, string>> = {
@@ -103,19 +111,28 @@ const ROLE_PROBLEMS: Readonly<Record<string, string>> = {
 	retired: 'Retired'
 };
 
+const ROLES_NOT_KNOWN = /Role status is (not known; .+?)\.?$/;
+
+/**
+ * `reasons` holds the server's own words for the roles in `problems` that carry them in brackets.
+ * `notKnown` is when the roles were last read, while their status is not known; `null` otherwise.
+ */
 export function leaseReport(detail: string) {
 	const problems = new Map<string, string>();
+	const reasons = new Map<string, string>();
+	const notKnown = ROLES_NOT_KNOWN.exec(detail)?.[1] ?? null;
 	const status = detail.split('Role status: ')[1];
 	for (const part of status?.replace(/\.$/, '').split('; ') ?? []) {
-		const match = /^([a-z0-9_]+) is ([a-z ]+)$/.exec(part);
+		const match = /^([a-z0-9_]+) is ([a-z ]+?)(?: \((.+)\))?$/s.exec(part);
 		if (!match) continue;
-		const [, job, reason] = match;
-		if (job && reason && !REMOVED_LEASE_JOBS.has(job)) {
-			problems.set(job, ROLE_PROBLEMS[reason] ?? reason);
+		const [, job, role, reason] = match;
+		if (job && role && !REMOVED_LEASE_JOBS.has(job)) {
+			problems.set(job, ROLE_PROBLEMS[role] ?? role);
+			if (reason) reasons.set(job, reason);
 		}
 	}
 	const entries = parseLeaseDetail(detail).filter(
 		({ job }) => !REMOVED_LEASE_JOBS.has(job) && !problems.has(job)
 	);
-	return { entries, problems };
+	return { entries, problems, reasons, notKnown };
 }

@@ -1,4 +1,4 @@
-use crate::mike_state::{ReloadCause, boot_live, cache, credit};
+use crate::mike_state::{ReloadCause, boot_live, cache, credit, work};
 use crate::state::AppState;
 use crate::worker_state::hours;
 
@@ -26,6 +26,7 @@ pub(super) async fn start(state: &AppState) {
         state.in_force.clone(),
         shutdown.clone(),
     ));
+    tracker.spawn(work::run(persist.clone(), shutdown.clone()));
     if let Some(machine) = persist.host_machine() {
         tracker.spawn(hours::run_flusher(persist, machine, shutdown));
     }

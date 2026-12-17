@@ -3,12 +3,49 @@ import { cachedGet } from '$lib/stores/cache/apiCache.svelte';
 
 export type CapabilityState = 'active' | 'degraded' | 'inert' | 'off';
 
+export type ActorProblem =
+	'ready_not_taken' | 'held_too_long' | 'keeps_failing' | 'repeats_calls' | 'stores_nothing';
+
+/** The standing of one actor's work now and its last 24 hours; a null count is not known. */
+export interface ActorWork {
+	actor: string;
+	/** The eight counts are null for an actor whose work is not queued per piece. */
+	ready: number | null;
+	running: number | null;
+	refused: number | null;
+	waiting: number | null;
+	scheduled: number | null;
+	left_out: number | null;
+	off: number | null;
+	failed: number | null;
+	oldest_ready_secs: number | null;
+	/** Age of the oldest refused or waiting piece. */
+	oldest_held_secs: number | null;
+	most_attempts: number | null;
+	completed: number | null;
+	useful: number | null;
+	last_useful_at: string | null;
+	p50_secs: number | null;
+	p95_secs: number | null;
+	p99_secs: number | null;
+	calls: number;
+	refused_calls: number;
+	repeated_calls: number;
+	cost_usd: number | null;
+	calls_without_price: number;
+	cost_per_useful_usd: number | null;
+	detail: Record<string, unknown> | null;
+	problems: ActorProblem[];
+}
+
 export interface CapabilityRow {
 	id: string;
 	label: string;
 	state: CapabilityState;
 	detail: string;
 	fix: string;
+	/** Only on the `scoped_work` row, and absent there while the figures are not known. */
+	work?: ActorWork[];
 }
 
 export interface CapabilitiesResponse {

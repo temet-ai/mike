@@ -32,11 +32,11 @@ fn every_tick() -> Vec<super::Tick> {
     use super::{Pass, Tick};
     let all = [
         Tick::Off,
-        Tick::NotAdmitted(crate::worker_state::Skip::LeaseHeldElsewhere),
+        Tick::NotAdmitted(crate::worker_state::Skip::LeaseHeldElsewhere.into()),
         Tick::NoClient,
         Tick::Ran(Pass::default()),
     ];
-    for tick in all {
+    for tick in &all {
         match tick {
             Tick::Off | Tick::NotAdmitted(_) | Tick::NoClient | Tick::Ran(_) => {}
         }
@@ -50,24 +50,24 @@ fn closed_gate_with_judging_on_and_the_lease_held_opens_whatever_the_hour_or_tra
     use super::{Tick, closed_gate, skip_of};
     use crate::memory_workers::Skip;
 
-    use crate::worker_state::Skip as Reason;
+    use crate::worker_state::{Refusal, Skip as Reason};
     assert_eq!(closed_gate(true, Ok(())), None);
     assert_eq!(closed_gate(false, Ok(())), Some(Tick::Off));
     for reason in [
-        Reason::LeaseHeldElsewhere,
-        Reason::MachineFenced,
-        Reason::NewerBuild,
-        Reason::CannotServe,
-        Reason::StateUnavailable,
+        Reason::LeaseHeldElsewhere.into(),
+        Reason::MachineFenced.into(),
+        Reason::NewerBuild.into(),
+        Refusal::cannot_serve("no model"),
+        Reason::StateUnavailable.into(),
     ] {
-        assert_eq!(closed_gate(false, Err(reason)), Some(Tick::Off));
-        let tick =
-            closed_gate(true, Err(reason)).ok_or_else(|| anyhow::anyhow!("admission opened"))?;
+        assert_eq!(closed_gate(false, Err(reason.clone())), Some(Tick::Off));
+        let tick = closed_gate(true, Err(reason.clone()))
+            .ok_or_else(|| anyhow::anyhow!("admission opened"))?;
         assert_eq!(skip_of(tick).map_err(Skip::recorded), Err(reason));
     }
 
     for tick in every_tick() {
-        let skip = skip_of(tick).err();
+        let skip = skip_of(tick.clone()).err();
         anyhow::ensure!(
             !matches!(skip, Some(Skip::Busy | Skip::OutsideWindow)),
             "supply verdicts are side calls on the steerer key; {tick:?} must not wait on operator idleness or a night window"

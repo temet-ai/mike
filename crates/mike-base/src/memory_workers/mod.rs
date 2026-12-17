@@ -1,6 +1,8 @@
 use chrono::{DateTime, Duration, Utc};
 use serde::Serialize;
 
+use crate::worker_state::{Refusal, Skip as Recorded};
+
 #[cfg(test)]
 mod tests;
 
@@ -10,26 +12,24 @@ pub const LESSON_PROPOSER: &str = "lesson_proposer";
 
 pub const CATCH_UP_AFTER_HOURS: i64 = 24;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Skip {
     Off,
     OutsideWindow,
     Busy,
-    NotLeader,
-    Worker(crate::worker_state::Skip),
+    Worker(Refusal),
     NoClient,
 }
 
 impl Skip {
-    pub fn recorded(self) -> crate::worker_state::Skip {
+    pub fn recorded(self) -> Refusal {
         match self {
-            Skip::Off => crate::worker_state::Skip::ToggleOff,
-            Skip::OutsideWindow => crate::worker_state::Skip::QuietWindow,
-            Skip::Busy => crate::worker_state::Skip::Idle,
+            Skip::Off => Recorded::ToggleOff.into(),
+            Skip::OutsideWindow => Recorded::QuietWindow.into(),
+            Skip::Busy => Recorded::Idle.into(),
             Skip::Worker(reason) => reason,
-            Skip::NotLeader => crate::worker_state::Skip::LeaseHeldElsewhere,
-            Skip::NoClient => crate::worker_state::Skip::NoClient,
+            Skip::NoClient => Recorded::NoClient.into(),
         }
     }
 }

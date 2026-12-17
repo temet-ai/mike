@@ -25,6 +25,7 @@ fn refusal_response(refusal: &RunRefusal) -> Response {
         RefusalReason::TurnedOff => (StatusCode::CONFLICT, "turned_off"),
         RefusalReason::NoScripts => (StatusCode::CONFLICT, "no_scripts"),
         RefusalReason::HeldElsewhere => (StatusCode::CONFLICT, "held_elsewhere"),
+        RefusalReason::NotAdmitted => (StatusCode::CONFLICT, "not_admitted"),
         RefusalReason::AlreadyRunning => (StatusCode::CONFLICT, "already_running"),
     };
     refused(status, reason, &refusal.message)

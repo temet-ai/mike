@@ -10,7 +10,7 @@ use super::{EngineerContext, RunMode, RunOutcome, RunRequest, StartRefused, reco
 use crate::state::AppState;
 use crate::store::persistence::wright::{InboxRow, Pick, RootCausePick};
 use crate::store::persistence::{PersistError, PersistHandle};
-use crate::worker_state::{Cadence, DueReason, Ran, Skip, WorkerRecord, WorkerSpec};
+use crate::worker_state::{Cadence, DueReason, Ran, Refusal, Skip, WorkerRecord, WorkerSpec};
 
 const LEASE_ROLE: &crate::worker_roles::RoleSpec = &crate::worker_roles::WRIGHT_ENGINEER;
 const TICK: Duration = Duration::from_secs(60);
@@ -81,23 +81,24 @@ async fn pass_once(state: &AppState, pass: &mut Pass<'_>) -> bool {
     let ctx = match EngineerContext::from_state(state).await {
         Ok(ctx) => ctx,
         Err(reason) => {
-            note_unavailable(pass.last_unavailable, reason);
-            pass.record.skipped(Skip::CannotServe);
+            note_unavailable(pass.last_unavailable, reason.clone());
+            pass.record.refused(Refusal::cannot_serve(reason));
             return true;
         }
     };
     if let Some(reason) = login_refusal(&ctx, pass.gate).await {
-        note_unavailable(pass.last_unavailable, reason);
+        note_unavailable(pass.last_unavailable, reason.clone());
         *pass.reconcile_due = true;
-        pass.record.skipped(Skip::CannotServe);
+        pass.record.refused(Refusal::cannot_serve(reason));
         return true;
     }
     *pass.last_unavailable = None;
-    if persist.holds_worker_role(LEASE_ROLE, TICK).await {
-        recorded_tick(&ctx, pass).await;
-    } else {
-        *pass.reconcile_due = true;
-        pass.record.skipped(Skip::LeaseHeldElsewhere);
+    match persist.worker_role_admission(LEASE_ROLE, TICK).await {
+        Ok(()) => recorded_tick(&ctx, pass).await,
+        Err(refusal) => {
+            *pass.reconcile_due = true;
+            pass.record.refused(refusal);
+        }
     }
     true
 }

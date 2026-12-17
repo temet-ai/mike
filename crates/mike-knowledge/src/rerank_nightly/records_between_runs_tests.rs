@@ -62,7 +62,11 @@ async fn pairs_record_after_its_window_pass_is_quiet_until_the_next_window() {
 #[test]
 fn pairs_record_waits_in_a_window_it_has_not_finished() {
     let records = detached();
-    records.skipped(Skip::NotLeader, at(8, 3), &two_to_six());
+    records.skipped(
+        Skip::Worker(crate::worker_state::Skip::LeaseHeldElsewhere.into()),
+        at(8, 3),
+        &two_to_six(),
+    );
     let pairs = records.pairs.row();
     assert_eq!(pairs.last_outcome.as_deref(), Some("waiting"));
     assert_eq!(pairs.quiet_until, None);

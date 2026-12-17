@@ -59,6 +59,8 @@ mod schedule_tests;
 #[cfg(test)]
 mod scheduled_job_checks_tests;
 #[cfg(test)]
+pub(crate) mod scoped_work_tests;
+#[cfg(test)]
 mod wright_state_checks_tests;
 
 pub(crate) use catalogue::{WatchContext, run_check};
@@ -133,11 +135,23 @@ async fn run(
     ctx.machine = ctx.persist.host_machine();
     ctx.repo_root = logs_collect::discover_root().await;
     let record = crate::worker_state::record(Some(&ctx.persist), WORKER).await;
-    let mut schedule = Schedule {
-        events: Some(events),
-        next_regular: Instant::now(),
-        event_due: None,
-    };
+    let schedule = Schedule::new(events);
+    watch(schedule, &toggles, &record, &shutdown, |kind| {
+        pass(&ctx, kind, &record)
+    })
+    .await;
+}
+
+async fn watch<F, Fut>(
+    mut schedule: Schedule,
+    toggles: &InForce,
+    record: &WorkerRecord,
+    shutdown: &CancellationToken,
+    mut pass: F,
+) where
+    F: FnMut(Pass) -> Fut,
+    Fut: Future<Output = ()>,
+{
     let mut enabled = toggles.toggles().wright;
     loop {
         let now_enabled = toggles.toggles().wright;
@@ -157,11 +171,12 @@ async fn run(
             }
         }
         if !enabled {
+            schedule.checked_off();
             record.skipped(Skip::ToggleOff);
             continue;
         }
         if let Some(kind) = schedule.due(Instant::now()) {
-            pass(&ctx, kind, &record).await;
+            pass(kind).await;
         }
     }
 }
@@ -170,14 +185,25 @@ struct Schedule {
     events: Option<Receiver<ProxyEvent>>,
     next_regular: Instant,
     event_due: Option<Instant>,
+    off_check: Instant,
 }
 
 impl Schedule {
-    pub(crate) fn wake(&self, enabled: bool) -> Instant {
-        let toggle_check = Instant::now() + TOGGLE_POLL;
-        if !enabled {
-            return toggle_check;
+    fn new(events: Receiver<ProxyEvent>) -> Self {
+        let now = Instant::now();
+        Self {
+            events: Some(events),
+            next_regular: now,
+            event_due: None,
+            off_check: now,
         }
+    }
+
+    pub(crate) fn wake(&self, enabled: bool) -> Instant {
+        if !enabled {
+            return self.off_check;
+        }
+        let toggle_check = Instant::now() + TOGGLE_POLL;
         self.event_due
             .map_or(self.next_regular, |due| due.min(self.next_regular))
             .min(toggle_check)
@@ -187,7 +213,13 @@ impl Schedule {
         self.event_due = None;
         if enabled {
             self.next_regular = Instant::now();
+        } else {
+            self.off_check = Instant::now();
         }
+    }
+
+    fn checked_off(&mut self) {
+        self.off_check = Instant::now() + TOGGLE_POLL;
     }
 
     fn note(&mut self, event: &Result<ProxyEvent, RecvError>) {
@@ -245,8 +277,8 @@ fn log_record_failed(check: &str, e: &PersistError) {
 
 pub(crate) async fn pass(ctx: &WatchContext, kind: Pass, record: &WorkerRecord) {
     logs_collect::collect_on_regular(ctx, kind == Pass::Regular).await;
-    if !ctx.persist.holds_worker_role(LEASE_ROLE, TICK).await {
-        record.skipped(Skip::LeaseHeldElsewhere);
+    if let Err(refusal) = ctx.persist.worker_role_admission(LEASE_ROLE, TICK).await {
+        record.refused(refusal);
         return;
     }
     record.started();

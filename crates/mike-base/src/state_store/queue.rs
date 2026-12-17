@@ -98,6 +98,11 @@ impl WriteQueue {
             .collect()
     }
 
+    #[cfg(any(test, feature = "test-seams"))]
+    pub fn drained_for_tests(&self) -> usize {
+        self.take_due(Instant::now(), true).len()
+    }
+
     pub(crate) fn requeue(&self, key: RowKey, pending: Pending) {
         self.lock().entry(key).or_insert(pending);
     }

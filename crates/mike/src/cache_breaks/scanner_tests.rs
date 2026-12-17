@@ -21,10 +21,10 @@ async fn scanner_tick_without_lease_reads_nothing() -> anyhow::Result<()> {
         &mut Scanned::default(),
     )
     .await;
-    assert!(outcome.is_none(), "a process without the lease scanned");
+    assert!(outcome.is_err(), "a process without the lease scanned");
     assert_eq!(store::cursor(base.pool()).await?, None);
 
-    let Some(scanned) = tick(&holder, &CancellationToken::new(), &mut Scanned::default()).await
+    let Ok(scanned) = tick(&holder, &CancellationToken::new(), &mut Scanned::default()).await
     else {
         anyhow::bail!("the lease holder did not scan");
     };
@@ -41,7 +41,7 @@ async fn scanner_tick_with_nothing_newly_settled_skips_the_cursor_read() -> anyh
     let holder = db.persist().await?.as_machine(Uuid::new_v4());
     let shutdown = CancellationToken::new();
     let mut scanned = Scanned::default();
-    let Some(first) = tick(&holder, &shutdown, &mut scanned).await else {
+    let Ok(first) = tick(&holder, &shutdown, &mut scanned).await else {
         anyhow::bail!("the lease holder did not scan");
     };
     first?;
@@ -49,7 +49,7 @@ async fn scanner_tick_with_nothing_newly_settled_skips_the_cursor_read() -> anyh
     let behind = -5;
     store::reset_cursor(holder.pool(), behind).await?;
 
-    let Some(idle) = tick(&holder, &shutdown, &mut scanned).await else {
+    let Ok(idle) = tick(&holder, &shutdown, &mut scanned).await else {
         anyhow::bail!("the lease holder did not scan");
     };
     idle?;
@@ -59,7 +59,7 @@ async fn scanner_tick_with_nothing_newly_settled_skips_the_cursor_read() -> anyh
         "an idle tick read and advanced the scan cursor though nothing new had settled"
     );
 
-    let Some(fresh) = tick(&holder, &shutdown, &mut Scanned::default()).await else {
+    let Ok(fresh) = tick(&holder, &shutdown, &mut Scanned::default()).await else {
         anyhow::bail!("the lease holder did not scan");
     };
     fresh?;

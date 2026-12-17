@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { ACTOR_WORK, actorWork } from '$lib/test-support/actorWorkFixtures';
 import { openDetail, summarizeCapability } from './capabilitySummary';
 
 describe('openDetail', () => {
@@ -24,5 +25,43 @@ describe('summarizeCapability', () => {
 		expect(summarizeCapability('project_knowledge', '1000+ sources embedded, 12 pending')).toBe(
 			'1,000+ embedded · 12 pending · 0 failed'
 		);
+	});
+
+	it('counts the actors and those that need attention', () => {
+		const healthy = [actorWork('turn_judge'), actorWork('reply_label')];
+		const held = actorWork('fleet_steerer', { problems: ['held_too_long', 'repeats_calls'] });
+		const failing = actorWork('judge_effect', { problems: ['keeps_failing'] });
+		const line = (work: typeof healthy) => summarizeCapability('scoped_work', 'server text', work);
+		expect(line(ACTOR_WORK)).toBe('12 actors · 1 needs attention');
+		expect(line([...healthy, held, failing])).toBe('4 actors · 2 need attention');
+		expect(line(healthy)).toBe('2 actors · none needs attention');
+	});
+
+	it('leaves the server sentence standing while the work is not known', () => {
+		expect(
+			summarizeCapability(
+				'scoped_work',
+				'The work of each actor is not known; last read at 2026-12-17 02:10:00 UTC'
+			)
+		).toBeNull();
+	});
+
+	it('starts the worker ownership line with the role status when it is not known', () => {
+		const line = (held: string) =>
+			summarizeCapability(
+				'llm_worker_lease',
+				`Machine abcd holds ${held}. Another machine holds no role. Role status is not known; last read at 2026-12-17 02:10:00 UTC.`
+			);
+		expect(line('judge_worker')).toBe('role status not known · 1 here · 0 on other machines');
+		expect(line('no role')).toBe('role status not known');
+	});
+
+	it('says how many jobs this machine may not run', () => {
+		expect(
+			summarizeCapability(
+				'scheduled_jobs',
+				'Learning promotion: This machine may not run this job now: machine fenced.'
+			)
+		).toBe('1 not admitted');
 	});
 });

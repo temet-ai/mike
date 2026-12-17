@@ -14,7 +14,11 @@ async fn lead_sweep_skipped_tick_keeps_the_daily_reconcile_clock() -> anyhow::Re
     let (_server, service) = embedding_server().await;
     let lease = Duration::from_secs(30);
     let mut upkeep = SweepUpkeep::default();
-    assert!(lead_sweep(&handle, &service, &mut breaker(), &mut upkeep, lease).await?);
+    assert!(
+        lead_sweep(&handle, &service, &mut breaker(), &mut upkeep, lease)
+            .await?
+            .led()
+    );
     let Some(first) = upkeep.reconciled_at() else {
         anyhow::bail!("the first led sweep did not reconcile the knowledge items");
     };
@@ -22,9 +26,17 @@ async fn lead_sweep_skipped_tick_keeps_the_daily_reconcile_clock() -> anyhow::Re
     for _ in 0..3 {
         open.record(false, Instant::now());
     }
-    assert!(!lead_sweep(&handle, &service, &mut open, &mut upkeep, lease).await?);
+    assert!(
+        !lead_sweep(&handle, &service, &mut open, &mut upkeep, lease)
+            .await?
+            .led()
+    );
     assert_eq!(upkeep.reconciled_at(), Some(first));
-    assert!(lead_sweep(&handle, &service, &mut breaker(), &mut upkeep, lease).await?);
+    assert!(
+        lead_sweep(&handle, &service, &mut breaker(), &mut upkeep, lease)
+            .await?
+            .led()
+    );
     assert_eq!(upkeep.reconciled_at(), Some(first));
     db.cleanup().await
 }
@@ -47,12 +59,17 @@ async fn lead_sweep_after_a_restart_or_lease_move_keeps_the_daily_reconcile() ->
             lease
         )
         .await?
+        .led()
     );
     let Some(first) = reconciled_at(&handle).await? else {
         anyhow::bail!("the first led sweep did not record its reconcile");
     };
     let mut restarted = SweepUpkeep::default();
-    assert!(lead_sweep(&handle, &service, &mut breaker(), &mut restarted, lease).await?);
+    assert!(
+        lead_sweep(&handle, &service, &mut breaker(), &mut restarted, lease)
+            .await?
+            .led()
+    );
     assert_eq!(
         reconciled_at(&handle).await?,
         Some(first),
@@ -71,6 +88,7 @@ async fn lead_sweep_after_a_restart_or_lease_move_keeps_the_daily_reconcile() ->
             lease
         )
         .await?
+        .led()
     );
     assert!(reconciled_at(&handle).await?.is_some_and(|at| at > first));
     db.cleanup().await

@@ -37,9 +37,7 @@ pub mod verifier;
 pub mod verifier_precheck;
 
 use crate::state::AppState;
-use crate::worker_state::{Cadence, Skip, WorkerSpec};
-
-pub const WORKER: WorkerSpec = WorkerSpec::new("steerer_fleet", Cadence::Event { backstop: None });
+use crate::worker_state::Skip;
 
 pub fn spawn_steerer_fleet(state: &AppState) {
     crate::llm::limiter::install_runtime(state.in_force.clone(), state.llm_usage_sink.clone());
@@ -55,7 +53,7 @@ pub fn spawn_steerer_fleet_with(
     llm: Option<crate::llm::OpenRouterClient>,
 ) {
     let Some(llm) = llm else {
-        crate::worker_state::declined(state.persist(), WORKER, Skip::NoClient);
+        fleet::jobs::declined(state, Skip::NoClient);
         return;
     };
 

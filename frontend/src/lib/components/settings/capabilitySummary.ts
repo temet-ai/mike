@@ -1,3 +1,4 @@
+import type { ActorWork } from '$lib/api/capabilities';
 import { leaseReport, parseJobsDetail } from './capabilityJobs';
 
 /**
@@ -5,9 +6,21 @@ import { leaseReport, parseJobsDetail } from './capabilityJobs';
  * numbers that say whether the subsystem is healthy. `null` means the text is short enough to show
  * as it is. The full text stays available behind the row's disclosure.
  */
-export function summarizeCapability(id: string, detail: string): string | null {
+export function summarizeCapability(
+	id: string,
+	detail: string,
+	work?: readonly ActorWork[]
+): string | null {
+	if (id === 'scoped_work') return work ? summarizeWork(work) : null;
 	const line = summarizeRaw(id, detail);
 	return line === null ? null : groupThousands(line);
+}
+
+function summarizeWork(work: readonly ActorWork[]): string {
+	const flagged = work.filter((actor) => actor.problems.length > 0).length;
+	const actors = `${work.length} ${work.length === 1 ? 'actor' : 'actors'}`;
+	if (flagged === 0) return `${actors} · none needs attention`;
+	return `${actors} · ${flagged} ${flagged === 1 ? 'needs' : 'need'} attention`;
 }
 
 /** Counts of four digits or more read with a thousands separator: "1000+" is "1,000+". */
@@ -22,10 +35,11 @@ function summarizeRaw(id: string, detail: string): string | null {
 	const n = (pattern: RegExp): string | null => pattern.exec(detail)?.[1] ?? null;
 	switch (id) {
 		case 'llm_worker_lease': {
-			const { entries, problems } = leaseReport(detail);
-			if (!entries.length && !problems.size) return null;
+			const { entries, problems, notKnown } = leaseReport(detail);
+			if (!entries.length && !problems.size && !notKnown) return null;
 			const here = entries.filter((e) => e.machine === null).length;
 			const parts = [];
+			if (notKnown) parts.push('role status not known');
 			if (problems.size)
 				parts.push(`${problems.size} need${problems.size === 1 ? 's' : ''} attention`);
 			if (entries.length) parts.push(`${here} here`, `${entries.length - here} on other machines`);
@@ -38,7 +52,8 @@ function summarizeRaw(id: string, detail: string): string | null {
 			const parts = [
 				count('failing') > 0 ? `${count('failing')} failing` : null,
 				count('ok') > 0 ? `${count('ok')} succeeded` : null,
-				count('elsewhere') > 0 ? `${count('elsewhere')} run elsewhere` : null
+				count('elsewhere') > 0 ? `${count('elsewhere')} run elsewhere` : null,
+				count('not_admitted') > 0 ? `${count('not_admitted')} not admitted` : null
 			].filter((p): p is string => p !== null);
 			return parts.join(' · ');
 		}

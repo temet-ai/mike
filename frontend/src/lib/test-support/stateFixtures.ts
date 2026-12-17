@@ -267,6 +267,11 @@ export const MIKE_STATE_OK: MikeState = {
 	read_at: T,
 	machines: [],
 	roles: [],
+	roles_known: true,
+	roles_read_at: T,
+	work: [],
+	work_known: true,
+	work_read_at: T,
 	state: {}
 };
 

@@ -1,7 +1,7 @@
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, TimeDelta, Utc};
 use serde::Serialize;
 use tokio::sync::{Notify, watch};
 use tokio_util::sync::CancellationToken;
@@ -13,6 +13,7 @@ use crate::store::persistence::{PersistError, PersistHandle};
 
 pub const REFRESH_EVERY: Duration = Duration::from_secs(30);
 pub const READ_DEADLINE: Duration = Duration::from_secs(2);
+pub const ROLES_FRESH_FOR: TimeDelta = TimeDelta::minutes(2);
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct MikeState {
@@ -22,7 +23,39 @@ pub struct MikeState {
     pub roles: Vec<WorkerRoleRow>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum RolesAt<'a> {
+    Known(&'a [WorkerRoleRow]),
+    NotKnown { read_at: Option<DateTime<Utc>> },
+}
+
+impl<'a> RolesAt<'a> {
+    pub fn known(self) -> Option<&'a [WorkerRoleRow]> {
+        match self {
+            Self::Known(roles) => Some(roles),
+            Self::NotKnown { .. } => None,
+        }
+    }
+}
+
+pub fn not_known_since(what: &str, read_at: Option<DateTime<Utc>>) -> String {
+    match read_at {
+        Some(at) => format!(
+            "{what} not known; last read at {}",
+            at.format("%Y-%m-%d %H:%M:%S UTC")
+        ),
+        None => format!("{what} not known; not read since this process started"),
+    }
+}
+
 impl MikeState {
+    pub fn roles_at(&self, now: DateTime<Utc>) -> RolesAt<'_> {
+        match self.read_at {
+            Some(at) if now - at <= ROLES_FRESH_FOR => RolesAt::Known(&self.roles),
+            read_at => RolesAt::NotKnown { read_at },
+        }
+    }
+
     pub fn this_machine(&self) -> Option<&MikeNowRow> {
         let machine = self.machine?;
         self.machines.iter().find(|row| row.machine_uuid == machine)

@@ -172,5 +172,8 @@ pub(crate) async fn snapshot(
     job: &'static Job,
     now: DateTime<Utc>,
 ) -> super::control::JobStatus {
-    super::control::status_now(job, facts(persist, job, now).await)
+    super::control::JobStatus {
+        this_machine: persist.and_then(PersistHandle::host_machine),
+        ..super::control::status_now(job, facts(persist, job, now).await)
+    }
 }

@@ -20,6 +20,7 @@ const KNOWN: &[&str] = &[
     "rerank_nightly",
     "r_weekly_running",
     "r_weekly_stale",
+    "r_quiet_nobody",
 ];
 
 const WEEKLY_JOB: crate::worker_state::WorkerSpec = crate::worker_state::WorkerSpec::new(
@@ -205,6 +206,23 @@ async fn worker_roles_view_tells_quiet_from_stopped() -> anyhow::Result<()> {
         Some(false)
     );
 
+    let quiet_rerank = WorkerRow {
+        quiet_until: Some(Utc::now() + TimeDelta::hours(1)),
+        ..record("rerank_nightly", "rerank_nightly", m.up_boot)
+    };
+    let quiet_nobody = WorkerRow {
+        quiet_until: Some(Utc::now() + TimeDelta::hours(1)),
+        ..record("w_quiet_nobody", "r_quiet_nobody", m.up_boot)
+    };
+    persist
+        .upsert_worker_rows(m.up, &[quiet_rerank, quiet_nobody])
+        .await?;
+    let night = roles(&persist).await?;
+    for role in ["rerank_nightly", "r_quiet_nobody"] {
+        assert_eq!(status(&night, role), Some("quiet_on_schedule"), "{role}");
+        assert_eq!(night.get(role).map(|r| r.lease_fresh), Some(false));
+    }
+
     db.cleanup().await?;
     Ok(())
 }
@@ -299,5 +317,49 @@ async fn unleased_role_retains_quota_and_capability_refusals() -> anyhow::Result
         assert_eq!(row.worker.as_deref(), Some("w_available"));
         assert_eq!(row.last_skip.as_deref(), skip);
     }
+    db.cleanup().await
+}
+
+#[tokio::test]
+async fn unheld_role_gives_the_reason_of_the_machine_that_could_not_take_it() -> anyhow::Result<()>
+{
+    let (db, persist) = isolated().await?;
+    let m = seed_machines(&persist).await?;
+    let second = machine(&persist).await?;
+    let second_boot = boot(
+        &persist,
+        &Boot {
+            machine: second,
+            started_secs_ago: 600.0,
+            beaten_secs_ago: Some(10.0),
+            known_roles: Some(KNOWN),
+            migration_version: None,
+        },
+    )
+    .await?;
+    let refused = WorkerRow {
+        last_skip: Some("cannot_serve".to_owned()),
+        skip_detail: Some("the embedder: connection refused".to_owned()),
+        updated_at: Some(Utc::now() - TimeDelta::seconds(20)),
+        ..record("w_embed", "r_nobody", m.up_boot)
+    };
+    let waited = WorkerRow {
+        last_skip: Some("lease_held_elsewhere".to_owned()),
+        updated_at: Some(Utc::now()),
+        ..record("w_embed", "r_nobody", second_boot)
+    };
+    persist.upsert_worker_rows(m.up, &[refused]).await?;
+    persist.upsert_worker_rows(second, &[waited]).await?;
+    let seen = roles(&persist).await?;
+    let row = seen
+        .get("r_nobody")
+        .ok_or_else(|| anyhow::anyhow!("missing role"))?;
+    assert_eq!(row.status, "not_admitted");
+    assert_eq!(row.last_skip.as_deref(), Some("cannot_serve"));
+    assert_eq!(
+        row.status_in_words(),
+        "not admitted (the embedder: connection refused)"
+    );
+    assert!(!crate::worker_roles::names().contains(&"eval"));
     db.cleanup().await
 }

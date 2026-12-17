@@ -1,4 +1,6 @@
 use super::*;
+use crate::mike_state::RolesAt;
+use crate::mike_state::cache::not_known_since;
 use crate::store::persistence::worker_leases::WorkerLeaseRow;
 use uuid::Uuid;
 
@@ -47,6 +49,7 @@ pub(crate) fn llm_worker_lease_row(
     }
     let (own, other): (Vec<_>, Vec<_>) = leases
         .iter()
+        .filter(|lease| lease.lease_fresh)
         .partition(|lease| lease.machine_uuid == machine);
     let own: Vec<String> = own.iter().map(|lease| lease.role.clone()).collect();
     let other: Vec<String> = other.into_iter().map(held_elsewhere).collect();
@@ -73,7 +76,9 @@ pub(crate) async fn llm_worker_lease_capability(state: &AppState) -> CapabilityR
     match persist.list_llm_worker_leases().await {
         Ok(leases) => with_role_status(
             llm_worker_lease_row(machine, &leases),
-            &crate::mike_state::cache().current().roles,
+            crate::mike_state::cache()
+                .current()
+                .roles_at(chrono::Utc::now()),
         ),
         Err(e) => row(
             CapabilityState::Degraded,
@@ -83,16 +88,21 @@ pub(crate) async fn llm_worker_lease_capability(state: &AppState) -> CapabilityR
     }
 }
 
-pub(crate) fn with_role_status(
-    mut row: CapabilityRow,
-    roles: &[crate::store::persistence::state::mike_now::WorkerRoleRow],
-) -> CapabilityRow {
+pub(crate) fn with_role_status(mut row: CapabilityRow, roles: RolesAt<'_>) -> CapabilityRow {
+    let roles = match roles {
+        RolesAt::Known(roles) => roles,
+        RolesAt::NotKnown { read_at } => {
+            let unknown = not_known_since("Role status is", read_at);
+            row.detail = format!("{} {unknown}.", row.detail);
+            return row;
+        }
+    };
     let flagged: Vec<String> = roles
         .iter()
         .filter(|role| {
             crate::mike_state::alerts::FLAGGED_ROLE_STATUSES.contains(&role.status.as_str())
         })
-        .map(|role| format!("{} is {}", role.role, role.status.replace('_', " ")))
+        .map(|role| format!("{} is {}", role.role, role.status_in_words()))
         .collect();
     if flagged.is_empty() {
         return row;
@@ -118,6 +128,7 @@ mod tests {
             machine_uuid: machine,
             heartbeat_at: Utc::now(),
             age_secs,
+            lease_fresh: true,
         }
     }
 

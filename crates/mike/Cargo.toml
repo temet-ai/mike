@@ -129,6 +129,7 @@ proptest-derive = "0.9"
 proc-macro2 = "1"
 serial_test = { version = "4", default-features = false }
 syn = { version = "2", default-features = false, features = ["full", "visit", "parsing"] }
+tokio = { workspace = true, features = ["test-util"] }
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "handshake"] }
 wiremock = "0.6"
 

@@ -12,8 +12,7 @@ fn role(status: &str, age: f64) -> WorkerRoleRow {
         lease_fresh: true,
         status: status.to_owned(),
         worker: Some("rerank_nightly".to_owned()),
-        last_skip: None,
-        quiet_until: None,
+        ..WorkerRoleRow::default()
     }
 }
 
@@ -38,4 +37,26 @@ fn cache_subscribe_fires_on_change_not_on_equal_refresh() {
     assert!(cache.offer(state("stopped", 70.0)));
     assert!(seen.has_changed().unwrap_or(false));
     assert_eq!(cache.current().roles[0].status, "stopped");
+}
+
+#[test]
+fn roles_are_known_for_two_minutes() {
+    let now = Utc::now();
+    let read = |age: Option<i64>| MikeState {
+        read_at: age.map(|age| now - TimeDelta::seconds(age)),
+        ..state("running", 10.0)
+    };
+    for age in [0, 119] {
+        let fresh = read(Some(age));
+        assert_eq!(fresh.roles_at(now).known().map(<[_]>::len), Some(1));
+    }
+    for age in [Some(121), None] {
+        let old = read(age);
+        assert_eq!(
+            old.roles_at(now),
+            RolesAt::NotKnown {
+                read_at: old.read_at
+            }
+        );
+    }
 }

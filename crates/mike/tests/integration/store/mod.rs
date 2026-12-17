@@ -68,6 +68,7 @@ mod scope_stage_b;
 mod session_action_list;
 #[path = "session_analyzer_overrides.rs"]
 mod session_analyzer_overrides;
+mod session_cap_figure;
 #[path = "session_flow/mod.rs"]
 mod session_flow;
 #[path = "session_identity.rs"]

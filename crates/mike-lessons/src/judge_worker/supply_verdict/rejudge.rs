@@ -21,7 +21,7 @@ pub(super) async fn rejudge(
         Ok(items) => items,
         Err(error) => {
             tracing::warn!(%error, "supply_verdict: could not list verdicts to judge again");
-            pass.database_failed = true;
+            pass.storage_failed(error.to_string());
             return;
         }
     };
@@ -33,14 +33,10 @@ pub(super) async fn rejudge(
             Ok(Judged::Stored) => pass.rejudged += 1,
             Ok(Judged::Unsure) => pass.historical_unresolved += 1,
             Ok(Judged::Skipped) => pass.skipped += 1,
-            Ok(Judged::Failed) => {
-                pass.failed += 1;
-            }
-            Ok(Judged::RateLimited) => {
-                pass.rate_limited = true;
-            }
-            Err(()) => {
-                pass.database_failed = true;
+            Ok(Judged::Failed) => pass.historical_failed += 1,
+            Ok(Judged::RateLimited(reason)) => pass.refused(reason),
+            Err(error) => {
+                pass.storage_failed(error);
                 break;
             }
         }

@@ -175,7 +175,7 @@ async fn rekey_with_unversioned_v2_rows_leaves_them_for_the_worker_to_redo() -> 
     Ok(())
 }
 
-fn disabled(service: &EmbeddingService) -> EmbeddingService {
+pub(super) fn disabled(service: &EmbeddingService) -> EmbeddingService {
     let mut config = service.current_config();
     config.enabled = false;
     EmbeddingService::new(&config)

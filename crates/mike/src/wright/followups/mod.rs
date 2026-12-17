@@ -7,7 +7,7 @@ use crate::mike_state::InForce;
 use crate::state::AppState;
 use crate::store::persistence::wright::FollowupLimits;
 use crate::store::persistence::{PersistError, PersistHandle};
-use crate::worker_state::{Cadence, DueReason, Ran, Skip, WorkerRecord, WorkerSpec};
+use crate::worker_state::{Cadence, DueReason, Ran, Refusal, Skip, WorkerRecord, WorkerSpec};
 
 pub(crate) mod body;
 pub(crate) mod context;
@@ -107,15 +107,15 @@ impl Worker {
             return;
         };
         if let Err(reason) = self.ready(&limits).await {
-            note_unavailable(&mut self.last_unavailable, reason);
-            return record.skipped(Skip::CannotServe);
+            note_unavailable(&mut self.last_unavailable, reason.clone());
+            return record.refused(Refusal::cannot_serve(reason));
         }
         self.last_unavailable = None;
         let Some(ctx) = self.ctx.as_ref() else {
             return;
         };
-        if !self.persist.holds_worker_role(LEASE_ROLE, TICK).await {
-            return record.skipped(Skip::LeaseHeldElsewhere);
+        if let Err(refusal) = self.persist.worker_role_admission(LEASE_ROLE, TICK).await {
+            return record.refused(refusal);
         }
         record.started();
         let report = tick::tick(ctx, &limits).await;

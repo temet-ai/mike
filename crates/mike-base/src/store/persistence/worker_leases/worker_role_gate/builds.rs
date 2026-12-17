@@ -16,7 +16,7 @@ fn build_n_plus_1() -> DateTime<Utc> {
     Utc::now() - TimeDelta::days(1)
 }
 
-async fn boot_on(
+pub(super) async fn boot_on(
     rig: &Rig,
     machine: &PersistHandle,
     committed_at: Option<DateTime<Utc>>,

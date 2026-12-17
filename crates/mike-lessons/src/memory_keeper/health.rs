@@ -62,7 +62,18 @@ fn skipped_row(worker: &WorkerRow) -> CapabilityRow {
     if skip == Skip::BreakerOpen.as_str() {
         return failed_row(worker);
     }
-    not_started()
+    match worker.last_refusal() {
+        Some(refusal) if refusal.skip.is_admission_refusal() => row(
+            CapabilityState::Inert,
+            format!(
+                "This machine may not build the cards now: {} (checked at {})",
+                refusal.in_words(),
+                at_text(worker.updated_at.or(worker.last_started_at))
+            ),
+            "",
+        ),
+        _ => not_started(),
+    }
 }
 
 fn finished_row(worker: &WorkerRow, empty: bool) -> CapabilityRow {

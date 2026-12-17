@@ -206,6 +206,18 @@ retries, whether or not its location is marked gone. File hints are kept but do 
 it. A catalog that finds the folder, or a change to the location, makes it due again.
 Other errors retain backoff.
 
+## Reading the progress of an actor
+
+`state.actor_work` has one row per actor: how many pieces of work are ready, running, refused,
+waiting, scheduled, left out, switched off or failed, the oldest ready age, repeated calls, p95
+latency and cost over the last day, and what needs attention. `/api/mike/state` (`work`),
+`/api/state/measures` (`actors` for a period), the Settings row "Work per session" and the Wright
+check `scoped_work_stuck` read it. "Ready" means what the claim would take.
+
+A new producer of session work adds three things with its claim: its worker record
+(`session_jobs::Actor::spec`, listed in `serve/worker_specs.rs`), its claim's rules in
+`state.session_work_standing`, and a case per rule in `session_jobs/tests/standing.rs`.
+
 ## Verification and rollout
 
 Run the [session state checks](measurements/session-state.sql) on omit to compare

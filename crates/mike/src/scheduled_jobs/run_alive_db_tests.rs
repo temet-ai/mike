@@ -53,7 +53,12 @@ async fn running_job_renews_its_lease_and_keeps_its_record_alive() -> anyhow::Re
     .execute(persist.pool())
     .await?;
     let aged = heartbeat(&persist).await?;
-    let dir = checkout("sleep 2")?;
+    let done = tempfile::tempdir()?;
+    let seen = done.path().join("beat-seen");
+    let dir = checkout(&format!(
+        "until [ -f '{}' ]; do sleep 0.05; done",
+        seen.display()
+    ))?;
     let record = spec::open(Some(&persist), &AUDIT).await;
     assert_eq!(
         record.as_ref().and_then(|r| r.row().updated_at),
@@ -71,23 +76,25 @@ async fn running_job_renews_its_lease_and_keeps_its_record_alive() -> anyhow::Re
         enabled: true,
     };
 
-    let began = Utc::now();
-    let report = worker
-        .run_alive(Duration::from_millis(200))
-        .await
-        .ok_or_else(|| anyhow::anyhow!("the run was not cancelled"))?;
-    let ended = Utc::now();
-
+    let beat = async {
+        loop {
+            let renewed = heartbeat(&persist).await? > aged + TimeDelta::seconds(90);
+            let stamped = worker.record.as_ref().and_then(|r| r.row().updated_at);
+            if renewed && stamped.is_some() {
+                return anyhow::Ok(std::fs::write(&seen, "")?);
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    let run = worker.run_alive(Duration::from_millis(200));
+    let (report, beaten) =
+        tokio::time::timeout(Duration::from_secs(20), async { tokio::join!(run, beat) })
+            .await
+            .map_err(|_| {
+                anyhow::anyhow!("no beat reached the lease and the record during the run")
+            })?;
+    beaten?;
+    let report = report.ok_or_else(|| anyhow::anyhow!("the run was not cancelled"))?;
     assert_eq!(report.result, RunResult::Succeeded);
-    let renewed = heartbeat(&persist).await?;
-    assert!(
-        renewed > aged + TimeDelta::seconds(90) && renewed < ended - TimeDelta::milliseconds(500),
-        "the beat renewed the lease during the run: {aged} -> {renewed}"
-    );
-    let stamped = worker.record.as_ref().and_then(|r| r.row().updated_at);
-    assert!(
-        stamped.is_some_and(|at| at >= began && at < ended - TimeDelta::milliseconds(500)),
-        "the beat wrote the record while the script ran: {stamped:?} in {began}..{ended}"
-    );
     Ok(())
 }

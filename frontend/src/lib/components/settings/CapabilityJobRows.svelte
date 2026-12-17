@@ -15,7 +15,12 @@
 
 	const { kind, detail, fix }: Props = $props();
 
-	const { entries: lease, problems } = $derived(leaseReport(kind === 'lease' ? detail : ''));
+	const {
+		entries: lease,
+		problems,
+		reasons,
+		notKnown
+	} = $derived(leaseReport(kind === 'lease' ? detail : ''));
 	let scheduledNames = $state<ReadonlyMap<string, string>>(new Map());
 	let ownName = $state('This machine');
 	$effect(() => {
@@ -48,6 +53,7 @@
 		failing: 'Failing',
 		ok: 'Succeeded',
 		elsewhere: 'Runs elsewhere',
+		not_admitted: 'Not admitted',
 		other: 'No run yet'
 	} as const;
 </script>
@@ -61,10 +67,17 @@
 {:else}
 	<div class="cj" data-slot="capability-job-rows">
 		{#if kind === 'lease'}
-			{#each problems as [job, reason] (job)}
+			{#if notKnown}
+				<p class="cj-note">Role status is {localiseUtc(notKnown)}</p>
+			{/if}
+			{#each problems as [job, status] (job)}
+				{@const reason = reasons.get(job)}
 				<div class="cj-line cj-group">
 					<span class="cj-name">{leaseJobName(job, scheduledNames)}</span>
-					<span class="cj-value cj-stale">{reason}</span>
+					<span class="cj-value cj-stale">{status}</span>
+					{#if reason}
+						<span class="cj-reason">{localiseUtc(reason)}</span>
+					{/if}
 				</div>
 			{/each}
 			{#if ownJobs.length > 0}
@@ -230,6 +243,18 @@
 		white-space: nowrap;
 		font-variant-numeric: tabular-nums;
 		color: var(--text-3);
+	}
+	.cj-reason {
+		grid-column: 1 / -1;
+		color: var(--text-2);
+		line-height: 1.55;
+		overflow-wrap: anywhere;
+	}
+	.cj-note {
+		margin: var(--space-1) 0 0;
+		font-size: max(12px, var(--text-floor, 0px));
+		color: var(--text-2);
+		line-height: 1.55;
 	}
 	.cj-stale {
 		color: var(--status-warning-fg);

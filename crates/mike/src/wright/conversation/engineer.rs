@@ -59,7 +59,7 @@ impl AnswerEngine for EngineerAnswers {
         settled(outcome.end, outcome.output)
     }
 
-    async fn available(&self) -> bool {
-        EngineerContext::from_state(&self.state).await.is_ok()
+    async fn available(&self) -> Result<(), String> {
+        EngineerContext::from_state(&self.state).await.map(|_| ())
     }
 }

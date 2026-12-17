@@ -88,11 +88,34 @@
       "since": null,
       "state": null
     },
-    "notices": [],
+    "notices": [
+      {
+        "affects_sessions": false,
+        "detail": "Worker roles are not known; not read since this process started",
+        "fix": "",
+        "id": "worker_role",
+        "known": false,
+        "label": "Worker role",
+        "observed_at": "2026-12-08T00:00:00Z",
+        "state": "active"
+      },
+      {
+        "affects_sessions": false,
+        "detail": "The work of each actor is not known; not read since this process started",
+        "fix": "",
+        "id": "scoped_work_problem",
+        "known": false,
+        "label": "Work per session",
+        "observed_at": "2026-12-08T00:00:00Z",
+        "state": "active"
+      }
+    ],
     "read_at": null,
     "roles": {
-      "counts": {},
-      "flagged": []
+      "counts": null,
+      "flagged": null,
+      "known": false,
+      "read_at": null
     },
     "settings": {
       "behind": null,
