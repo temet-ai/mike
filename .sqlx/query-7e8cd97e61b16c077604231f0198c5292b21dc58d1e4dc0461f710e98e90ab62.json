@@ -1,0 +1,137 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.name AS \"name!\", c.source AS \"source!\", c.cadence AS \"cadence!\",\n                      c.expects AS \"expects!\", c.probe AS \"probe!\", c.query AS \"query?\",\n                      c.params AS \"params!\", c.enabled AS \"enabled!\",\n                      c.created_at AS \"created_at!\", c.updated_at AS \"updated_at!\"\n                 FROM wright.checks c\n                 LEFT JOIN LATERAL (\n                     SELECT r.finished_at\n                       FROM wright.check_runs r\n                      WHERE r.check_name = c.name AND r.subject IS NULL AND r.outcome <> 'unknown'\n                      ORDER BY r.finished_at DESC\n                      LIMIT 1\n                 ) whole ON c.cadence = 'event'\n                WHERE c.enabled\n                  AND c.cadence = ANY($1)\n                  AND (c.cadence <> 'event'\n                       OR NOT $2\n                       OR whole.finished_at IS NULL\n                       OR whole.finished_at < now() - interval '1 hour'\n                       OR EXISTS (SELECT 1 FROM wright.problems p\n                                   WHERE p.check_name = c.name AND p.state = 'open')\n                       OR EXISTS (SELECT 1 FROM wright.check_runs r\n                                   WHERE r.check_name = c.name AND r.outcome = 'unknown'\n                                     AND r.finished_at > whole.finished_at))\n                ORDER BY c.name",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "wright.checks",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "source!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "wright.checks",
+            "name": "source"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "cadence!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "wright.checks",
+            "name": "cadence"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "expects!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "wright.checks",
+            "name": "expects"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "probe!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "wright.checks",
+            "name": "probe"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "query?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "wright.checks",
+            "name": "query"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "params!",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "wright.checks",
+            "name": "params"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "enabled!",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "wright.checks",
+            "name": "enabled"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "created_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "wright.checks",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "updated_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "wright.checks",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "7e8cd97e61b16c077604231f0198c5292b21dc58d1e4dc0461f710e98e90ab62"
+}

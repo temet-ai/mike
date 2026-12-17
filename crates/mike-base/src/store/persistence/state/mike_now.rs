@@ -43,6 +43,48 @@ pub struct MikeNowRow {
     pub spend_ceiling_usd: Option<Value>,
 }
 
+#[cfg(any(test, feature = "test-seams"))]
+impl MikeNowRow {
+    pub fn for_tests(machine_uuid: Uuid) -> Self {
+        Self {
+            machine_uuid,
+            name: None,
+            up: true,
+            up_basis: "heartbeat".to_owned(),
+            boot_id: 1,
+            boot_generation: Uuid::nil(),
+            build_version: None,
+            build_sha: None,
+            started_at: DateTime::UNIX_EPOCH,
+            stopped_at: None,
+            heartbeat_at: None,
+            db_tier: "shared".to_owned(),
+            binary_migration_max: None,
+            ledger_max: None,
+            ledger_ahead: None,
+            settings_version: Some(7),
+            settings_loaded_at: None,
+            generation_now: None,
+            settings_behind: None,
+            restart_pending: None,
+            listener: None,
+            listener_since: None,
+            last_notice_at: None,
+            feed: None,
+            feed_since: None,
+            known_roles: None,
+            expected_workers: None,
+            role_counts: Value::Null,
+            links: Value::Array(Vec::new()),
+            dependencies: Value::Array(Vec::new()),
+            limiter_windows: Value::Null,
+            spend_today: Value::Null,
+            spend_today_usd: 0.0,
+            spend_ceiling_usd: None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, sqlx::FromRow)]
 pub struct WorkerRoleRow {
     pub role: String,

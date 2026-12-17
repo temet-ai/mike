@@ -6,13 +6,20 @@ pub(crate) const STDOUT_FILE: &str = "stdout.log";
 
 pub(crate) const REFUSED_BY_API: &str = "the Claude API refused the run";
 
-pub(crate) fn api_refusal(stdout: &Path) -> Option<String> {
+fn result_line(stdout: &Path) -> Option<Value> {
     let text = std::fs::read_to_string(stdout).ok()?;
-    let result: Value = text
-        .lines()
+    text.lines()
         .rev()
         .find(|line| !line.trim().is_empty())
-        .and_then(|line| serde_json::from_str(line).ok())?;
+        .and_then(|line| serde_json::from_str(line).ok())
+}
+
+pub(crate) fn total_usd(stdout: &Path) -> Option<f64> {
+    result_line(stdout)?.get("total_cost_usd")?.as_f64()
+}
+
+pub(crate) fn api_refusal(stdout: &Path) -> Option<String> {
+    let result = result_line(stdout)?;
     let status = result.get("api_error_status")?.as_i64()?;
     let kind = result
         .get("api_error")
@@ -25,7 +32,7 @@ pub(crate) fn api_refusal(stdout: &Path) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::api_refusal;
+    use super::{api_refusal, total_usd};
 
     fn written(text: &str) -> anyhow::Result<(tempfile::TempDir, std::path::PathBuf)> {
         let dir = tempfile::tempdir()?;
@@ -45,6 +52,15 @@ mod tests {
                 "the Claude API refused the run (429 usage_limit_reached): You've hit your weekly limit"
             )
         );
+        Ok(())
+    }
+
+    #[test]
+    fn total_usd_reads_the_estimate_and_is_none_without_one() -> anyhow::Result<()> {
+        let (_dir, path) = written(r#"{"type":"result","total_cost_usd":1.25}"#)?;
+        assert_eq!(total_usd(&path), Some(1.25));
+        let (_dir, path) = written(r#"{"type":"result"}"#)?;
+        assert_eq!(total_usd(&path), None);
         Ok(())
     }
 

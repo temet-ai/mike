@@ -113,6 +113,10 @@ async fn insert_on(
             machine_uuid,
             owner_pid: pid,
             followup_id: None,
+            boot_id: None,
+            input_bytes: 0,
+            resumed_from: None,
+            compares: None,
         })
         .await?)
 }

@@ -111,7 +111,7 @@ pub(crate) enum Next {
     Until(Option<DateTime<Utc>>),
 }
 
-async fn step(convo: &Conversation, record: &WorkerRecord) -> Next {
+async fn pass(convo: &Conversation, record: &WorkerRecord) -> Next {
     if let Err(reason) = convo.engine.available().await {
         record.refused(Refusal::cannot_serve(reason));
         return waiting_elsewhere(convo).await;
@@ -174,16 +174,24 @@ pub(crate) fn idle_wait(next: Next, fed: bool, now: DateTime<Utc>) -> Duration {
     if fed { wait } else { wait.min(IDLE_POLL) }
 }
 
+pub(crate) async fn step(
+    convo: &Conversation,
+    toggles: &InForce,
+    fed: bool,
+    record: &WorkerRecord,
+) -> Duration {
+    if !toggles.toggles().wright {
+        record.skipped(Skip::ToggleOff);
+        return TOGGLE_POLL;
+    }
+    idle_wait(pass(convo, record).await, fed, Utc::now())
+}
+
 async fn run(convo: Conversation, feed: ChangeFeed, toggles: InForce, shutdown: CancellationToken) {
     let record = crate::worker_state::record(Some(&convo.persist), WORKER).await;
     loop {
         let since = feed.generation();
-        let wait = if toggles.toggles().wright {
-            idle_wait(step(&convo, &record).await, feed.is_fed(), Utc::now())
-        } else {
-            record.skipped(Skip::ToggleOff);
-            TOGGLE_POLL
-        };
+        let wait = step(&convo, &toggles, feed.is_fed(), &record).await;
         let woken = Woken {
             feed: &feed,
             since,

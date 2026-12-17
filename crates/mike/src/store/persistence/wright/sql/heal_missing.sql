@@ -3,6 +3,7 @@ WITH healed AS (
        SET state = 'healthy', healthy_at = now()
      WHERE p.check_name = $1
        AND p.state = 'open'
+       AND ($5::text IS NULL OR p.subject = $5)
        AND (p.scope, p.resource) NOT IN (SELECT * FROM unnest($2::text[], $3::text[]))
     RETURNING p.id
 ),

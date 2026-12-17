@@ -47,13 +47,7 @@ impl AnswerEngine for EngineerAnswers {
         let ctx = EngineerContext::from_state(&self.state)
             .await
             .map_err(EngineError::NotAvailable)?;
-        let run = RunRequest {
-            mode: RunMode::Answer,
-            problem_id: None,
-            followup_id: None,
-            brief: request.brief,
-            inputs: request.inputs,
-        };
+        let run = RunRequest::new(RunMode::Answer, request.brief, request.inputs);
         let handle = investigate::start_run(&ctx, run).await.map_err(refused)?;
         let outcome = investigate::wait(handle).await;
         settled(outcome.end, outcome.output)
@@ -61,5 +55,14 @@ impl AnswerEngine for EngineerAnswers {
 
     async fn available(&self) -> Result<(), String> {
         EngineerContext::from_state(&self.state).await.map(|_| ())
+    }
+
+    async fn stopped(&self) {
+        let Ok(ctx) = EngineerContext::from_state(&self.state).await else {
+            return;
+        };
+        if let Err(e) = investigate::reconcile::reconcile(&ctx.persist, &ctx.machine).await {
+            tracing::warn!(error = %e, "wright: the run of a lost reply could not be ended; the next start ends it");
+        }
     }
 }

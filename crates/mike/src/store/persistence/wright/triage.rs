@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use crate::store::persistence::PersistError;
 
 const ASSIGN: &str = include_str!("sql/triage/assign.sql");
-const MERGE: &str = include_str!("sql/triage/merge.sql");
+pub(super) const MERGE: &str = include_str!("sql/triage/merge.sql");
 const OVERDUE: &str = include_str!("sql/triage/overdue.sql");
 const RECURRING: &str = include_str!("sql/triage/recurring.sql");
 const MARK_COMMENTED: &str = include_str!("sql/triage/mark_commented.sql");
@@ -16,7 +16,8 @@ pub(crate) struct Assigned {
     pub(crate) opened: i64,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[cfg(test)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct Merged {
     pub(crate) causes: i64,
     pub(crate) problems: i64,
@@ -96,6 +97,7 @@ impl crate::store::persistence::web_repo::WebDb<'_> {
         Ok(Assigned { assigned, opened })
     }
 
+    #[cfg(test)]
     pub(crate) async fn merge_wright_causes(
         self,
         problem_id: i64,

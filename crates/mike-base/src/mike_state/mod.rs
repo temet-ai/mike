@@ -8,6 +8,7 @@ pub mod in_force;
 pub mod listener;
 pub mod local;
 pub mod report;
+pub mod signals;
 pub mod work;
 
 pub use alerts::{Alerts, evaluate};

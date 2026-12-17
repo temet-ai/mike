@@ -7,7 +7,7 @@ use super::{
     CheckRunRow, EpisodeRow, NewClientError, ProblemFilter, ProblemPage, ProblemRow, RecordedRun,
 };
 use crate::store::persistence::PersistError;
-use crate::wright::{CheckOutcome, CheckRun, Finding};
+use crate::wright::{CheckOutcome, CheckRun, Finding, RunScope};
 
 const LOCK_CHECK: &str = include_str!("sql/lock_check.sql");
 const INSERT_RUN: &str = include_str!("sql/insert_run.sql");
@@ -19,6 +19,7 @@ const ONE_PROBLEM: &str = include_str!("sql/one_problem.sql");
 const EPISODES: &str = include_str!("sql/episodes.sql");
 const LATEST_RUNS: &str = include_str!("sql/latest_runs.sql");
 const LAST_DAILY: &str = include_str!("sql/last_daily.sql");
+const OPEN_SUBJECTS: &str = include_str!("sql/open_subjects.sql");
 const INSERT_CLIENT_ERROR: &str = include_str!("sql/insert_client_error.sql");
 
 struct Columns {
@@ -51,6 +52,7 @@ fn columns(findings: &[Finding]) -> Columns {
 async fn insert_run(
     tx: &mut Transaction<'_, Postgres>,
     run: &CheckRun<'_>,
+    scope: &RunScope,
     findings: i32,
 ) -> Result<i64, sqlx::Error> {
     let error = match run.outcome {
@@ -67,6 +69,9 @@ async fn insert_run(
         .bind(error)
         .bind(run.machine)
         .bind(crate::mike_state::current_boot())
+        .bind(scope.subject.as_deref())
+        .bind((!scope.woken_by.is_empty()).then_some(&scope.woken_by))
+        .bind(scope.woken_at)
         .fetch_one(&mut **tx)
         .await
 }
@@ -75,6 +80,7 @@ async fn apply_complete(
     tx: &mut Transaction<'_, Postgres>,
     run: &CheckRun<'_>,
     run_id: i64,
+    subject: Option<&str>,
     cols: &Columns,
 ) -> Result<RecordedRun, sqlx::Error> {
     let (opened, recurred, still_open): (i64, i64, i64) = sqlx::query_as(OPEN_FINDINGS) // grader-allow: .sqlx entries cannot be written while the build is memory-blocked (operator note 8c8c8263); becomes query_file! with them
@@ -91,6 +97,7 @@ async fn apply_complete(
         .bind(&cols.scopes)
         .bind(&cols.resources)
         .bind(run_id)
+        .bind(subject)
         .fetch_one(&mut **tx)
         .await?;
     Ok(RecordedRun {
@@ -103,9 +110,18 @@ async fn apply_complete(
 }
 
 impl crate::store::persistence::web_repo::WebDb<'_> {
+    #[cfg(test)]
     pub(crate) async fn record_wright_run(
         self,
         run: &CheckRun<'_>,
+    ) -> Result<RecordedRun, PersistError> {
+        self.record_wright_run_for(run, &RunScope::default()).await
+    }
+
+    pub(crate) async fn record_wright_run_for(
+        self,
+        run: &CheckRun<'_>,
+        scope: &RunScope,
     ) -> Result<RecordedRun, PersistError> {
         let cols = match run.outcome {
             CheckOutcome::Complete(findings) => Some(columns(findings)),
@@ -119,9 +135,11 @@ impl crate::store::persistence::web_repo::WebDb<'_> {
             .bind(run.check)
             .execute(&mut *tx)
             .await?;
-        let run_id = insert_run(&mut tx, run, finding_count).await?;
+        let run_id = insert_run(&mut tx, run, scope, finding_count).await?;
         let recorded = match &cols {
-            Some(cols) => apply_complete(&mut tx, run, run_id, cols).await?,
+            Some(cols) => {
+                apply_complete(&mut tx, run, run_id, scope.subject.as_deref(), cols).await?
+            }
             None => RecordedRun {
                 run_id,
                 ..RecordedRun::default()
@@ -183,6 +201,16 @@ impl crate::store::persistence::web_repo::WebDb<'_> {
                 .fetch_all(self.pool())
                 .await?,
         )
+    }
+
+    pub(crate) async fn open_wright_subjects(
+        self,
+        check: &str,
+    ) -> Result<Vec<String>, PersistError> {
+        Ok(sqlx::query_scalar(OPEN_SUBJECTS)
+            .bind(check)
+            .fetch_all(self.pool())
+            .await?)
     }
 
     pub(crate) async fn last_wright_daily_pass(

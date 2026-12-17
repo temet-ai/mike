@@ -1213,7 +1213,8 @@ export type RowChangedTable =
 	| 'thread_card_busy_sources'
 	| 'session_goals'
 	| 'locations'
-	| 'checkout_edits';
+	| 'checkout_edits'
+	| 'request_errors';
 
 export type RowChangedOp = 'INSERT' | 'UPDATE' | 'DELETE';
 

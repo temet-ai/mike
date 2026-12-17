@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT name AS \"name!\", source AS \"source!\", cadence AS \"cadence!\",\n                      expects AS \"expects!\", probe AS \"probe!\", query AS \"query?\",\n                      params AS \"params!\", enabled AS \"enabled!\",\n                      created_at AS \"created_at!\", updated_at AS \"updated_at!\"\n                 FROM wright.checks\n                WHERE enabled AND cadence = ANY($1)\n                ORDER BY name",
+  "query": "SELECT name AS \"name!\", source AS \"source!\", cadence AS \"cadence!\",\n                      expects AS \"expects!\", probe AS \"probe!\", query AS \"query?\",\n                      params AS \"params!\", enabled AS \"enabled!\",\n                      created_at AS \"created_at!\", updated_at AS \"updated_at!\"\n                 FROM wright.checks\n                WHERE enabled AND (cadence = 'event' OR params ? 'wakes')\n                ORDER BY name",
   "describe": {
     "columns": [
       {
@@ -115,9 +115,7 @@
       }
     ],
     "parameters": {
-      "Left": [
-        "TextArray"
-      ]
+      "Left": []
     },
     "nullable": [
       false,
@@ -132,5 +130,5 @@
       false
     ]
   },
-  "hash": "c4ff2b5a11caefcd69796f7b3da5b2a7d83a14f96ef77eed1250c759d03588de"
+  "hash": "6f1e0a246a7ed03dc67ad2d3d2759ff854d260dda723083238c3a9ab8eb2a37a"
 }

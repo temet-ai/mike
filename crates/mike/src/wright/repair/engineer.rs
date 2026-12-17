@@ -61,15 +61,13 @@ impl RepairEngineer for InvestigateEngineer {
             Ok(ctx) => ctx,
             Err(reason) => return not_started(reason),
         };
+        let mode = RunMode::Repair {
+            worktree: job.worktree.clone(),
+            agent: job.agent,
+        };
         let request = RunRequest {
-            mode: RunMode::Repair {
-                worktree: job.worktree.clone(),
-                agent: job.agent,
-            },
             problem_id: job.problem_id,
-            followup_id: None,
-            brief: job.brief.clone(),
-            inputs: job.inputs.clone(),
+            ..RunRequest::new(mode, job.brief.clone(), job.inputs.clone())
         };
         match investigate::start_run(&ctx, request).await {
             Ok(handle) => {

@@ -8,6 +8,7 @@ use crate::store::persistence::change_log::ChangeLogFilter;
 use crate::store::persistence::wright::remedies::{ActionRow, PendingAction};
 
 const OWN_PREFIX: &str = "wright";
+const RECEIPTS: i64 = 50;
 
 struct Wanted {
     key: String,
@@ -52,6 +53,30 @@ async fn current(owners: &Owners, key: &str) -> Result<Option<Value>, Halt> {
         .await?
         .into_iter()
         .find_map(|(k, v)| (k == key).then_some(v)))
+}
+
+async fn made_before(
+    owners: &Owners,
+    wanted: &Wanted,
+    action_id: i64,
+) -> Result<Option<Value>, Halt> {
+    let filter = ChangeLogFilter {
+        subject_kind: Some("setting".to_owned()),
+        subject_key: Some(wanted.key.clone()),
+        limit: RECEIPTS,
+        ..ChangeLogFilter::default()
+    };
+    let changes = owners.persist.list_config_changes(&filter).await?;
+    let own: Vec<i64> = changes
+        .iter()
+        .filter(|row| row.detail["wright_action"] == action_id)
+        .map(|row| row.id)
+        .collect();
+    Ok((!own.is_empty()).then(|| effect_of(&wanted.key, &wanted.value, &own)))
+}
+
+fn effect_of(key: &str, value: &Value, change_ids: &[i64]) -> Value {
+    json!({"outcome": "set", "key": key, "value": value, "change_ids": change_ids})
 }
 
 async fn latest_change(owners: &Owners, key: &str) -> Result<Option<i64>, Halt> {
@@ -114,9 +139,12 @@ pub(crate) async fn apply(
 ) -> Result<Value, Halt> {
     let wanted = wanted(item)?;
     meta(&wanted.key)?;
+    if let Some(effect) = made_before(owners, &wanted, action_id).await? {
+        return Ok(effect);
+    }
     let source = ChangeSource::internal().with_detail("wright_action", json!(action_id));
     let (value, change_ids) = write(owners, &wanted.key, wanted.value, &source).await?;
-    Ok(json!({"outcome": "set", "key": wanted.key, "value": value, "change_ids": change_ids}))
+    Ok(effect_of(&wanted.key, &value, &change_ids))
 }
 
 pub(crate) async fn verify(owners: &Owners, effect: &Value) -> Result<Value, Halt> {
