@@ -5,11 +5,12 @@ use std::sync::{Arc, LazyLock, OnceLock};
 use arc_swap::ArcSwap;
 use chrono::{DateTime, Utc};
 use serde::Serialize;
+use uuid::Uuid;
 
 use super::jobs::Job;
 use super::runner::RunResult;
 use crate::mike_state::InForce;
-use crate::worker_state::Skip;
+use crate::worker_state::Refusal;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -61,7 +62,8 @@ pub(crate) struct JobStatus {
     pub(crate) started: bool,
     pub(crate) process_started_at: Option<DateTime<Utc>>,
     pub(crate) enabled: bool,
-    pub(crate) held_elsewhere: bool,
+    pub(crate) this_machine: Option<Uuid>,
+    pub(crate) refusal: Option<Refusal>,
     pub(crate) root: Option<PathBuf>,
     pub(crate) script_dir_missing: bool,
     pub(crate) needs_checkout: bool,
@@ -125,9 +127,10 @@ pub(crate) fn enabled(job: &Job) -> bool {
         .unwrap_or(job.enabled_by_default)
 }
 
-pub(crate) fn held_elsewhere(job: &Job) -> bool {
-    crate::worker_state::find(&super::spec::name_of(job)).is_some_and(|record| {
-        record.last_skip().as_deref() == Some(Skip::LeaseHeldElsewhere.as_str())
+fn refusal_now(job: &Job) -> Option<Refusal> {
+    let record = crate::worker_state::find(&super::spec::name_of(job))?;
+    record.last_refusal().filter(|refusal| {
+        refusal.skip.is_admission_refusal()
             && record.row().boot_id == crate::mike_state::current_boot()
     })
 }
@@ -138,7 +141,8 @@ pub(crate) fn status_now(job: &Job, facts: RunFacts) -> JobStatus {
         started: held.started,
         process_started_at: held.process_started_at,
         enabled: enabled(job),
-        held_elsewhere: held_elsewhere(job),
+        this_machine: None,
+        refusal: refusal_now(job),
         root: held.root,
         script_dir_missing: held.script_dir_missing,
         needs_checkout: held.needs_checkout,

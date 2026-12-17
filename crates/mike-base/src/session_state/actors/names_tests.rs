@@ -1,7 +1,7 @@
 use super::*;
 
 const FIGURE_SQL: &str = include_str!(
-    "../../store/persistence/migrations/20261216063405_state_session_actor_figures.sql"
+    "../../store/persistence/migrations/20261231210500_session_cap_figure_rolling.sql"
 );
 
 fn figure_actor_array() -> Vec<String> {
@@ -21,6 +21,15 @@ fn session_actor_names_match_figure_sql() {
     let in_sql = figure_actor_array();
     let in_code: Vec<String> = SESSION_ACTORS.iter().map(|s| (*s).to_owned()).collect();
     assert_eq!(in_sql, in_code);
+}
+
+#[test]
+fn cap_figure_leaves_out_the_actors_admission_leaves_out() {
+    let names: Vec<String> = UNCOUNTED_ACTORS
+        .iter()
+        .map(|actor| format!("'{actor}'"))
+        .collect();
+    assert!(FIGURE_SQL.contains(&format!("a.actor NOT IN ({})", names.join(", "))));
 }
 
 #[test]

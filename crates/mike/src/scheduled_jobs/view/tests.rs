@@ -69,7 +69,7 @@ fn a_switched_off_job_is_off_names_its_setting_and_has_no_next_run() {
 #[test]
 fn a_leased_job_owned_by_another_machine_is_ok_and_names_the_owner() {
     let mut status = ready();
-    status.held_elsewhere = true;
+    status.refusal = Some(Skip::LeaseHeldElsewhere.into());
     status.next_run_at = Some(at(15, 1, 0));
     let owner = Uuid::new_v4();
     let v = build_view(&AUDIT, &status, Some(owner), at(14, 12, 0));
@@ -84,7 +84,7 @@ fn a_leased_job_owned_by_another_machine_is_ok_and_names_the_owner() {
 #[test]
 fn a_job_owned_elsewhere_with_an_unknown_owner_is_still_ok() {
     let mut status = ready();
-    status.held_elsewhere = true;
+    status.refusal = Some(Skip::LeaseHeldElsewhere.into());
     let v = build_view(&USAGE_AUDIT, &status, None, at(14, 12, 0));
     assert_eq!(v.state, JobState::Ok);
     assert_eq!(v.owner_machine_uuid, None);
@@ -95,7 +95,7 @@ fn a_job_owned_elsewhere_with_an_unknown_owner_is_still_ok() {
 fn a_switched_off_leased_job_stays_off_even_when_owned_elsewhere() {
     let mut status = ready();
     status.enabled = false;
-    status.held_elsewhere = true;
+    status.refusal = Some(Skip::LeaseHeldElsewhere.into());
     let v = build_view(&USAGE_AUDIT, &status, Some(Uuid::new_v4()), at(14, 12, 0));
     assert_eq!(v.state, JobState::Off);
 }

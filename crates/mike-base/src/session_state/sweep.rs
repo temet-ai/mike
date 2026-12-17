@@ -6,7 +6,7 @@ use tokio_util::task::TaskTracker;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::session_state::SweepPass;
 use crate::worker_roles::{RoleSpec, SESSION_LIFECYCLE};
-use crate::worker_state::{Cadence, DueReason, Ran, Skip, WorkerRecord, WorkerSpec};
+use crate::worker_state::{Cadence, DueReason, Ran, Refusal, WorkerRecord, WorkerSpec};
 
 pub const PASS_EVERY: Duration = Duration::from_secs(3600);
 const ROLE: &RoleSpec = &SESSION_LIFECYCLE;
@@ -17,7 +17,7 @@ pub const WORKER: WorkerSpec =
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PassOutcome {
     Swept(SweepPass),
-    HeldElsewhere,
+    NotAdmitted(Refusal),
     Failed(String),
 }
 
@@ -61,8 +61,8 @@ where
 }
 
 pub async fn run_pass(persist: &PersistHandle, record: Option<&WorkerRecord>) -> PassOutcome {
-    if !persist.holds_worker_role(ROLE, PASS_EVERY).await {
-        return report(record, PassOutcome::HeldElsewhere).await;
+    if let Err(refusal) = persist.worker_role_admission(ROLE, PASS_EVERY).await {
+        return report(record, PassOutcome::NotAdmitted(refusal)).await;
     }
     if let Some(record) = record {
         record.started();
@@ -85,7 +85,7 @@ async fn report(record: Option<&WorkerRecord>, outcome: PassOutcome) -> PassOutc
         return outcome;
     };
     match &outcome {
-        PassOutcome::HeldElsewhere => record.skipped(Skip::LeaseHeldElsewhere),
+        PassOutcome::NotAdmitted(refusal) => record.refused(refusal.clone()),
         PassOutcome::Swept(pass) => {
             record
                 .ran(Ran::scheduled(!pass.changed(), DueReason::Scheduled))

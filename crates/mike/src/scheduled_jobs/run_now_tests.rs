@@ -122,7 +122,7 @@ fn refusal_covers_unstarted_and_leased_elsewhere_jobs() {
         Some(RefusalReason::NotStarted)
     );
     let mut elsewhere = ready();
-    elsewhere.held_elsewhere = true;
+    elsewhere.refusal = Some(crate::worker_state::Skip::LeaseHeldElsewhere.into());
     assert_eq!(reason_for(&elsewhere), Some(RefusalReason::HeldElsewhere));
     assert_eq!(reason_for(&ready()), None);
 }

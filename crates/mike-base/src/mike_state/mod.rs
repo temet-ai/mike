@@ -11,6 +11,6 @@ pub mod report;
 
 pub use alerts::{Alerts, evaluate};
 pub use boot::{current_boot, set_current_boot, subscribe_boot, wait_for_boot};
-pub use cache::{MikeState, cache};
+pub use cache::{MikeState, RolesAt, cache};
 pub use in_force::{InForce, ReloadCause, SettingsFinish, SettingsInForce, toggles_from_rows};
 pub use local::{Fact, Local};

@@ -137,6 +137,7 @@ async fn run(
         events: Some(events),
         next_regular: Instant::now(),
         event_due: None,
+        off_check: Instant::now(),
     };
     let mut enabled = toggles.toggles().wright;
     loop {
@@ -157,6 +158,7 @@ async fn run(
             }
         }
         if !enabled {
+            schedule.checked_off();
             record.skipped(Skip::ToggleOff);
             continue;
         }
@@ -170,14 +172,15 @@ struct Schedule {
     events: Option<Receiver<ProxyEvent>>,
     next_regular: Instant,
     event_due: Option<Instant>,
+    off_check: Instant,
 }
 
 impl Schedule {
     pub(crate) fn wake(&self, enabled: bool) -> Instant {
-        let toggle_check = Instant::now() + TOGGLE_POLL;
         if !enabled {
-            return toggle_check;
+            return self.off_check;
         }
+        let toggle_check = Instant::now() + TOGGLE_POLL;
         self.event_due
             .map_or(self.next_regular, |due| due.min(self.next_regular))
             .min(toggle_check)
@@ -187,7 +190,13 @@ impl Schedule {
         self.event_due = None;
         if enabled {
             self.next_regular = Instant::now();
+        } else {
+            self.off_check = Instant::now();
         }
+    }
+
+    fn checked_off(&mut self) {
+        self.off_check = Instant::now() + TOGGLE_POLL;
     }
 
     fn note(&mut self, event: &Result<ProxyEvent, RecvError>) {
@@ -245,8 +254,8 @@ fn log_record_failed(check: &str, e: &PersistError) {
 
 pub(crate) async fn pass(ctx: &WatchContext, kind: Pass, record: &WorkerRecord) {
     logs_collect::collect_on_regular(ctx, kind == Pass::Regular).await;
-    if !ctx.persist.holds_worker_role(LEASE_ROLE, TICK).await {
-        record.skipped(Skip::LeaseHeldElsewhere);
+    if let Err(refusal) = ctx.persist.worker_role_admission(LEASE_ROLE, TICK).await {
+        record.refused(refusal);
         return;
     }
     record.started();

@@ -144,7 +144,7 @@ impl SessionJudgeWorkerDeps {
             .admit_llm_role(LlmRole::SessionJudge, poll)
             .await
         {
-            record.skipped(reason);
+            record.refused(reason);
             return;
         }
         if self.settings.settings().session_judge_live_bundle_id <= 0 {

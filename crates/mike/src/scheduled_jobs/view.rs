@@ -5,6 +5,7 @@ use uuid::Uuid;
 use super::control::{JobStatus, RunRecord, Trigger};
 use super::jobs::Job;
 use super::runner::RunResult;
+use crate::worker_state::{Refusal, Skip};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -193,6 +194,15 @@ fn owned_elsewhere(owner: Option<Uuid>) -> Assessment {
     Assessment::new(JobState::Ok, detail, "")
 }
 
+fn not_admitted(refusal: &Refusal, holder: Option<Uuid>) -> Assessment {
+    let held = holder.map_or_else(String::new, |machine| format!(" Machine {machine} holds it."));
+    let detail = format!(
+        "This machine may not run this job now: {}.{held}",
+        refusal.in_words()
+    );
+    Assessment::new(JobState::Unavailable, detail, "")
+}
+
 fn unavailable(job: &Job, status: &JobStatus) -> Assessment {
     let detail = format!(
         "This job is the script {}, which mike runs from a source checkout or from the scripts folder of its package install. {} has no scripts folder and the package has none, so the job does not run on this machine.",
@@ -253,7 +263,12 @@ fn gate(job: &Job, status: &JobStatus, owner: Option<Uuid>) -> Option<Assessment
             None => unavailable(job, status),
         });
     }
-    status.held_elsewhere.then(|| owned_elsewhere(owner))
+    let refusal = status.refusal.as_ref()?;
+    Some(if refusal.skip == Skip::LeaseHeldElsewhere {
+        owned_elsewhere(owner)
+    } else {
+        not_admitted(refusal, owner.filter(|owner| status.this_machine != Some(*owner)))
+    })
 }
 
 fn assess(job: &Job, status: &JobStatus, owner: Option<Uuid>, now: DateTime<Utc>) -> Assessment {
@@ -286,7 +301,7 @@ pub(crate) fn build_view(
 ) -> JobView {
     let assessment = assess(job, status, owner, now);
     let scheduled_here = status.enabled
-        && !status.held_elsewhere
+        && status.refusal.is_none()
         && !status.script_dir_missing
         && !status.needs_checkout;
     let scope = if job.leased {

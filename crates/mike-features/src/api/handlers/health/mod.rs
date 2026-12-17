@@ -108,6 +108,7 @@ pub async fn health(State(state): State<AppState>) -> Json<HealthResponse> {
         &state.in_force.load(),
         &crate::mike_state::cache().current(),
         &alerts,
+        chrono::Utc::now(),
     );
 
     Json(HealthResponse {

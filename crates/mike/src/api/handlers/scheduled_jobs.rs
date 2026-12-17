@@ -49,6 +49,7 @@ async fn lease_owners(state: &AppState) -> Vec<(String, Uuid)> {
     match persist.list_llm_worker_leases().await {
         Ok(rows) => rows
             .into_iter()
+            .filter(|row| row.lease_fresh)
             .map(|row| (row.role, row.machine_uuid))
             .collect(),
         Err(e) => {

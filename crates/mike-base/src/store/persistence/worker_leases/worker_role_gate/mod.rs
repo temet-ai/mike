@@ -15,6 +15,7 @@ use crate::worker_roles::{self, RoleSpec};
 mod beats;
 mod builds;
 mod executors;
+mod refusals;
 
 const TICK: Duration = Duration::from_secs(60);
 
@@ -379,7 +380,7 @@ async fn quota_refusal_names_the_reason_and_releases_the_owned_role() -> anyhow:
     crate::llm::claude::limit::GATE.limited(std::time::Instant::now());
     assert_eq!(
         machine.admit_llm_role(LlmRole::Steerer, TICK).await,
-        Err(Skip::UsageLimited)
+        Err(Skip::UsageLimited.into())
     );
     assert_eq!(rig.holder(spec.name).await?, None);
     rig.cleanup().await

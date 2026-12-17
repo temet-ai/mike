@@ -5,7 +5,7 @@ use crate::store::persistence::scoped_work::inputs::{Completion, Input};
 use crate::store::persistence::{PersistError, PersistHandle};
 use crate::store::persistence::{eval_repo::EvalPersist as _, session_claim::Selection};
 use crate::worker_roles::{self, RoleSpec};
-use crate::worker_state::{Ran, Skip, WorkerRecord, WorkerSpec};
+use crate::worker_state::{Ran, Refusal, Skip, WorkerRecord, WorkerSpec};
 use std::time::Duration;
 use tokio::task::JoinSet;
 
@@ -92,7 +92,7 @@ where
                         continue;
                     }
                     Ok(None) if running.is_empty() => record.waiting(),
-                    Err(reason) if running.is_empty() => record.skipped(reason),
+                    Err(refusal) if running.is_empty() => record.refused(refusal),
                     _ => record.alive(),
                 }
             }
@@ -144,22 +144,20 @@ impl Worker {
         }
     }
 
-    async fn take(&self) -> Result<Option<Input>, Skip> {
+    async fn take(&self) -> Result<Option<Input>, Refusal> {
         if !self.actor.enabled(&self.state) {
-            return Err(Skip::ToggleOff);
+            return Err(Skip::ToggleOff.into());
         }
         let machine = self.db.host_machine().ok_or(Skip::NoHostMachine)?;
         let boot_id = crate::mike_state::current_boot().ok_or(Skip::NoBootId)?;
-        if let Some(role) = self.actor.requirements()
-            && !self.db.may_execute_worker(role).await
-        {
-            return Err(Skip::CannotServe);
+        if let Some(role) = self.actor.requirements() {
+            self.db.executor_admission(role).await?;
         }
         self.claim(Executor { machine, boot_id })
             .await
             .map_err(|e| {
                 tracing::warn!(actor=self.actor.name(),error = %e, "session claim failed");
-                Skip::NoTarget
+                Skip::NoTarget.into()
             })
     }
 

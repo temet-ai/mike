@@ -176,7 +176,13 @@ impl EmbeddingService {
     }
 
     pub fn is_available(&self) -> bool {
-        self.open_for(&self.snapshot_config()).is_ok()
+        self.unavailable_reason().is_none()
+    }
+
+    pub fn unavailable_reason(&self) -> Option<String> {
+        self.open_for(&self.snapshot_config())
+            .err()
+            .map(|error| error.to_string())
     }
 
     pub fn model_name(&self) -> String {

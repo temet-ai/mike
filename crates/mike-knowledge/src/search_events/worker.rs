@@ -6,7 +6,7 @@ use tokio::time::{MissedTickBehavior, interval};
 use crate::semantic::KnowledgeState;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::search_events::{USED_BATCH, UsedPass};
-use crate::worker_state::{Cadence, DueReason, Ran, Skip, WorkerRecord, WorkerSpec};
+use crate::worker_state::{Cadence, DueReason, Ran, WorkerRecord, WorkerSpec};
 
 const LEASE_ROLE: &crate::worker_roles::RoleSpec = &crate::worker_roles::SEARCH_EVENTS_USED;
 const PASS_INTERVAL: Duration = Duration::from_secs(120);
@@ -43,8 +43,11 @@ pub async fn run_pass(persist: &PersistHandle) {
 }
 
 async fn run_recorded_pass(persist: &PersistHandle, record: &WorkerRecord) {
-    if !persist.holds_worker_role(LEASE_ROLE, PASS_INTERVAL).await {
-        record.skipped(Skip::LeaseHeldElsewhere);
+    if let Err(refusal) = persist
+        .worker_role_admission(LEASE_ROLE, PASS_INTERVAL)
+        .await
+    {
+        record.refused(refusal);
         return;
     }
     record.started();

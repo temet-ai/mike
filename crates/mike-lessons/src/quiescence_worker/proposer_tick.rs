@@ -83,7 +83,7 @@ pub async fn run_proposer_tick(ctx: &SweepContext<'_>, toggle_on: bool) {
                     300,
                 ),
             );
-            record.skipped(reason.recorded());
+            record.refused(reason.recorded());
         }
     }
 }

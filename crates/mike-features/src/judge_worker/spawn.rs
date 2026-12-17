@@ -197,7 +197,7 @@ async fn tick_then_wait_out_defer(
         .admit_llm_role(crate::llm::LlmRole::JudgeWorker, ctx.interval())
         .await
     {
-        record.skipped(reason);
+        record.refused(reason);
         return ControlFlow::Continue(());
     }
     record.started();

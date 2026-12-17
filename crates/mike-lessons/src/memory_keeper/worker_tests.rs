@@ -189,7 +189,7 @@ async fn card_worker_without_lease_builds_nothing() -> anyhow::Result<()> {
     let mut keeper = Keeper::new(Instant::now());
     assert_eq!(
         keeper.tick(&f.handle, Instant::now()).await,
-        TickOutcome::NotLeader
+        TickOutcome::NotAdmitted(crate::worker_state::Skip::LeaseHeldElsewhere.into())
     );
     assert!(card(f.handle.pool(), thread_id).await?.is_none());
     f.db.cleanup().await

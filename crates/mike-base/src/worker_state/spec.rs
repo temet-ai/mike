@@ -170,6 +170,55 @@ impl Skip {
     }
 }
 
+impl Skip {
+    pub fn is_admission_refusal(self) -> bool {
+        matches!(
+            self,
+            Skip::LeaseHeldElsewhere
+                | Skip::CannotServe
+                | Skip::MachineFenced
+                | Skip::NewerBuild
+                | Skip::StateUnavailable
+        )
+    }
+
+    pub fn in_words(self) -> String {
+        self.as_str().replace('_', " ")
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Refusal {
+    pub skip: Skip,
+    pub detail: Option<String>,
+}
+
+impl Refusal {
+    pub fn cannot_serve(reason: impl Into<String>) -> Self {
+        Self::with_detail(Skip::CannotServe, reason)
+    }
+
+    pub fn with_detail(skip: Skip, reason: impl Into<String>) -> Self {
+        Self {
+            skip,
+            detail: Some(reason.into()),
+        }
+    }
+
+    pub fn in_words(&self) -> String {
+        match &self.detail {
+            Some(detail) => format!("{}: {detail}", self.skip.in_words()),
+            None => self.skip.in_words(),
+        }
+    }
+}
+
+impl From<Skip> for Refusal {
+    fn from(skip: Skip) -> Self {
+        Self { skip, detail: None }
+    }
+}
+
 pub type SeedFn =
     for<'a> fn(&'a PersistHandle) -> BoxFuture<'a, Result<Option<DateTime<Utc>>, PersistError>>;
 

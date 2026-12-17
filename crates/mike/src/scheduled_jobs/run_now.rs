@@ -7,6 +7,7 @@ use tokio::sync::Notify;
 
 use super::control::{self, JobStatus, RunFacts};
 use super::jobs::{JOBS, Job};
+use crate::worker_state::{Refusal, Skip};
 
 #[cfg(test)]
 #[path = "run_now_tests.rs"]
@@ -21,6 +22,7 @@ pub(crate) enum RefusalReason {
     TurnedOff,
     NoScripts,
     HeldElsewhere,
+    NotAdmitted,
     AlreadyRunning,
 }
 
@@ -47,6 +49,22 @@ pub(super) fn wake(name: &'static str) -> Arc<Notify> {
 
 fn utc_text(at: DateTime<Utc>) -> String {
     at.format("%Y-%m-%d %H:%M:%S UTC").to_string()
+}
+
+fn not_admitted(job: &Job, refusal: &Refusal) -> RunRefusal {
+    if refusal.skip == Skip::LeaseHeldElsewhere {
+        let why = format!(
+            "{} runs on the machine that holds its lease, not this one; start it from that machine's mike",
+            job.name
+        );
+        return refused(RefusalReason::HeldElsewhere, why);
+    }
+    let why = format!(
+        "{} may not run on this machine now: {}",
+        job.name,
+        refusal.in_words()
+    );
+    refused(RefusalReason::NotAdmitted, why)
 }
 
 pub(super) fn refusal(job: &Job, status: &JobStatus) -> Option<RunRefusal> {
@@ -78,12 +96,8 @@ pub(super) fn refusal(job: &Job, status: &JobStatus) -> Option<RunRefusal> {
         );
         return Some(refused(RefusalReason::NoScripts, why));
     }
-    if status.held_elsewhere {
-        let why = format!(
-            "{} runs on the machine that holds its lease, not this one; start it from that machine's mike",
-            job.name
-        );
-        return Some(refused(RefusalReason::HeldElsewhere, why));
+    if let Some(held) = &status.refusal {
+        return Some(not_admitted(job, held));
     }
     status.running_since.map(|since| {
         let why = format!(

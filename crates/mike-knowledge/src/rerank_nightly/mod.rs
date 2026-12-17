@@ -27,7 +27,7 @@ use crate::semantic::KnowledgeState;
 use crate::semantic::knowledge_state::KnowledgeFuture;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::search_grades::UngradedEvent;
-use crate::worker_state::{DueReason, due_window_once};
+use crate::worker_state::{DueReason, Refusal, due_window_once};
 use candidates::candidates_phase;
 use grade::{Graded, grade_event};
 use tune::{Tuned, tune_if_due};
@@ -37,12 +37,12 @@ const TICK_INTERVAL: Duration = Duration::from_secs(600);
 const GRADE_BATCH: i64 = 200;
 const SEARCH_CALLS_PER_PASS: usize = 100;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Tick {
     TuningOff,
     OutsideWindow,
     Busy,
-    NotLeader,
+    NotAdmitted(Refusal),
     Ran(Pass),
 }
 
@@ -123,7 +123,7 @@ pub fn skip_of(tick: &Tick) -> Result<&Pass, Skip> {
         Tick::TuningOff => Err(Skip::Off),
         Tick::OutsideWindow => Err(Skip::OutsideWindow),
         Tick::Busy => Err(Skip::Busy),
-        Tick::NotLeader => Err(Skip::NotLeader),
+        Tick::NotAdmitted(refusal) => Err(Skip::Worker(refusal.clone())),
     }
 }
 
@@ -145,8 +145,11 @@ async fn gated_tick(
         Some(_) => return Tick::Busy,
         None => {}
     }
-    if !persist.holds_worker_role(LEASE_ROLE, TICK_INTERVAL).await {
-        return Tick::NotLeader;
+    if let Err(refusal) = persist
+        .worker_role_admission(LEASE_ROLE, TICK_INTERVAL)
+        .await
+    {
+        return Tick::NotAdmitted(refusal);
     }
     records.main.started();
     let due = if in_window {

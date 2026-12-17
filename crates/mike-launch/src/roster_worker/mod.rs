@@ -16,7 +16,7 @@ use crate::store::persistence::launch_repo::LaunchPersist;
 use crate::store::persistence::llm_admission::FallbackWindow;
 use crate::store::persistence::roster_side_call::RosterWindow;
 use crate::store::persistence::roster_work::RosterJob;
-use crate::worker_state::{Cadence, Ran, Skip, WorkerRecord, WorkerSpec};
+use crate::worker_state::{Cadence, Ran, Refusal, Skip, WorkerRecord, WorkerSpec};
 use run::Stop;
 
 pub mod prompt;
@@ -101,8 +101,8 @@ impl Worker {
         }
         let jobs = match self.claim(MAX_CONCURRENT - running.len()).await {
             Ok(jobs) => jobs,
-            Err(skip) => {
-                record.skipped(skip);
+            Err(refusal) => {
+                record.refused(refusal);
                 return;
             }
         };
@@ -162,10 +162,10 @@ impl Worker {
             })
     }
 
-    async fn claim(&self, slots: usize) -> Result<Vec<RosterJob>, Skip> {
+    async fn claim(&self, slots: usize) -> Result<Vec<RosterJob>, Refusal> {
         if !self.state.in_force.toggles().side_calls {
             local::note(state_fact::off(Utc::now()));
-            return Err(Skip::ToggleOff);
+            return Err(Skip::ToggleOff.into());
         }
         let route = self.chain().await.call_route();
         let window = self.fallback_window(&route).await;
@@ -173,9 +173,7 @@ impl Worker {
         local::note(state_fact::running(&route, known, Utc::now()));
         let machine = self.persist.host_machine().ok_or(Skip::NoHostMachine)?;
         let boot_id = crate::mike_state::current_boot().ok_or(Skip::NoBootId)?;
-        if !self.persist.may_execute_worker(REQUIREMENTS).await {
-            return Err(Skip::CannotServe);
-        }
+        self.persist.executor_admission(REQUIREMENTS).await?;
         let slots = claimable(slots, &route, window?.as_ref())?;
         let window = RosterWindow {
             limit: i64::try_from(slots).unwrap_or(1),
@@ -187,7 +185,7 @@ impl Worker {
             .await
             .map_err(|error| {
                 tracing::warn!(%error, "side_call_roster: could not claim session work");
-                Skip::NoTarget
+                Skip::NoTarget.into()
             })
     }
 }

@@ -55,13 +55,13 @@ impl Records {
     }
 
     pub fn skipped(&self, reason: Skip, now: DateTime<Utc>, budget: &QuietBudget) {
-        self.main.skipped(reason.recorded());
+        self.main.refused(reason.clone().recorded());
         if reason == Skip::OutsideWindow {
             let next = window_start(now, budget.start_hour_utc) + chrono::Duration::days(1);
             self.main.quiet_until(next);
         }
         if reason == Skip::Off {
-            self.pairs.skipped(reason.recorded());
+            self.pairs.refused(reason.recorded());
         } else {
             self.pairs_between_runs(now, budget);
         }

@@ -7,7 +7,7 @@ use crate::base_state::BaseState;
 use crate::change_feed::{ChangeFeed, DirtySessions};
 use crate::store::models::RowChangedTable;
 use crate::store::persistence::PersistHandle;
-use crate::worker_state::{Cadence, DueReason, Ran, Skip, WorkerRecord, WorkerSpec};
+use crate::worker_state::{Cadence, DueReason, Ran, WorkerRecord, WorkerSpec};
 
 pub mod delivery;
 pub mod registry;
@@ -81,9 +81,9 @@ async fn step(
     record: &WorkerRecord,
 ) {
     let drained = dirty.drain();
-    if !persist.holds_worker_role(LEASE_ROLE, HEARTBEAT).await {
+    if let Err(refusal) = persist.worker_role_admission(LEASE_ROLE, HEARTBEAT).await {
         registry.release();
-        record.skipped(Skip::LeaseHeldElsewhere);
+        record.refused(refusal);
         return;
     }
     record.started();

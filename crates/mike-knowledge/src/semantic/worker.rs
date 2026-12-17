@@ -12,7 +12,7 @@ use crate::mike_state::InForce;
 use crate::semantic::KnowledgeState;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::semantic::{EmbedderRow, SemanticWindow};
-use crate::worker_state::{Cadence, DueReason, Ran, Skip, WorkerRecord, WorkerSpec};
+use crate::worker_state::{Cadence, DueReason, Ran, Refusal, Skip, WorkerRecord, WorkerSpec};
 
 use super::anchor_carry::{Carried, carry_anchors};
 use super::builder::{BuildReport, Builder};
@@ -422,7 +422,9 @@ async fn record_tick(worker: &WorkerRecord, result: &Result<TickReport, Semantic
     match result {
         Ok(report) if report.status == "disabled" => worker.skipped(Skip::ToggleOff),
         Ok(report) => worker.ran(ran(report_is_empty(report))).await,
-        Err(e) if e.is_embedding_disabled() => worker.skipped(Skip::CannotServe),
+        Err(e) if e.is_embedding_disabled() => {
+            worker.refused(Refusal::cannot_serve(e.to_string()));
+        }
         Err(e) => worker.failed(&e.to_string(), ran(false)).await,
     }
 }

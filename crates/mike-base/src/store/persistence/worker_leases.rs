@@ -11,6 +11,7 @@ use super::{PersistError, PersistHandle};
 use crate::llm::LlmRole;
 use crate::machine_state::Verdict as MachineVerdict;
 use crate::worker_roles::{self, RoleSpec};
+use crate::worker_state::{Refusal, Skip};
 
 pub mod gate;
 #[cfg(test)]
@@ -159,13 +160,28 @@ pub struct WorkerLeaseRow {
     pub machine_uuid: Uuid,
     pub heartbeat_at: DateTime<Utc>,
     pub age_secs: f64,
+    pub lease_fresh: bool,
 }
 
 impl PersistHandle {
+    pub async fn executor_admission(&self, spec: &'static RoleSpec) -> Result<(), Refusal> {
+        if gate::fenced(self) {
+            return Err(Skip::MachineFenced.into());
+        }
+        if gate::behind(self).await.is_some() {
+            return Err(Skip::NewerBuild.into());
+        }
+        match gate::may_hold(self, spec).await {
+            MachineVerdict::Yes => Ok(()),
+            MachineVerdict::No(reason) => Err(Refusal::cannot_serve(reason)),
+            MachineVerdict::Unknown => Err(Refusal::cannot_serve(
+                "this machine's capabilities have not been probed yet",
+            )),
+        }
+    }
+
     pub async fn may_execute_worker(&self, spec: &'static RoleSpec) -> bool {
-        !gate::fenced(self)
-            && gate::behind(self).await.is_none()
-            && gate::may_hold(self, spec).await == MachineVerdict::Yes
+        self.executor_admission(spec).await.is_ok()
     }
 
     pub async fn claim_llm_worker_lease(
@@ -243,14 +259,12 @@ impl PersistHandle {
 
     pub async fn list_llm_worker_leases(&self) -> Result<Vec<WorkerLeaseRow>, PersistError> {
         crate::metrics::time_db("list_llm_worker_leases", async move {
-            let rows = sqlx::query_as!(
-                WorkerLeaseRow,
-                r#"SELECT role,
-                          machine_uuid,
-                          heartbeat_at,
-                          EXTRACT(EPOCH FROM now() - heartbeat_at)::float8 AS "age_secs!"
-                     FROM llm.worker_leases
-                    ORDER BY role"#
+            let rows: Vec<WorkerLeaseRow> = sqlx::query_as(
+                "SELECT role, holder_machine AS machine_uuid, heartbeat_at,
+                        heartbeat_age_secs AS age_secs, lease_fresh
+                   FROM state.worker_roles
+                  WHERE holder_machine IS NOT NULL
+                  ORDER BY role",
             )
             .fetch_all(&self.pool)
             .await?;
@@ -263,7 +277,7 @@ impl PersistHandle {
         &self,
         role: LlmRole,
         loop_interval: Duration,
-    ) -> Result<(), crate::worker_state::Skip> {
+    ) -> Result<(), Refusal> {
         let Some(spec) = worker_roles::llm(role) else {
             return Ok(());
         };
@@ -271,11 +285,12 @@ impl PersistHandle {
             if let Some(machine) = self.host_machine() {
                 self.hand_back(spec.name, machine, HandBack::Quota).await;
             }
-            return Err(crate::worker_state::Skip::UsageLimited);
+            return Err(Skip::UsageLimited.into());
         }
         self.worker_role_admission(spec, loop_interval).await
     }
 
+    #[cfg(any(test, feature = "test-seams"))]
     pub async fn holds_worker_role(
         &self,
         spec: &'static RoleSpec,
@@ -290,28 +305,26 @@ impl PersistHandle {
         &self,
         spec: &'static RoleSpec,
         loop_interval: Duration,
-    ) -> Result<(), crate::worker_state::Skip> {
-        use crate::worker_state::Skip;
-
+    ) -> Result<(), Refusal> {
         let name = spec.name;
         let Some(machine) = self.host_machine() else {
             return Ok(());
         };
         if gate::fenced(self) {
-            return Err(Skip::MachineFenced);
+            return Err(Skip::MachineFenced.into());
         }
         if gate::behind(self).await.is_some() {
             self.hand_back(name, machine, HandBack::NewerBuild).await;
-            return Err(Skip::NewerBuild);
+            return Err(Skip::NewerBuild.into());
         }
-        if let MachineVerdict::No(_) = gate::may_hold(self, spec).await {
+        if let MachineVerdict::No(reason) = gate::may_hold(self, spec).await {
             self.hand_back(name, machine, HandBack::CannotRun).await;
-            return Err(Skip::CannotServe);
+            return Err(Refusal::cannot_serve(reason));
         }
         match self.lease_decision(name, machine, loop_interval).await {
             Some(true) => Ok(()),
-            Some(false) => Err(Skip::LeaseHeldElsewhere),
-            None => Err(Skip::StateUnavailable),
+            Some(false) => Err(Skip::LeaseHeldElsewhere.into()),
+            None => Err(Skip::StateUnavailable.into()),
         }
     }
 

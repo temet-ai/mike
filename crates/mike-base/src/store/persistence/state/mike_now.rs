@@ -43,7 +43,7 @@ pub struct MikeNowRow {
     pub spend_ceiling_usd: Option<Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, sqlx::FromRow)]
 pub struct WorkerRoleRow {
     pub role: String,
     pub holder_machine: Option<Uuid>,
@@ -54,6 +54,19 @@ pub struct WorkerRoleRow {
     pub worker: Option<String>,
     pub last_skip: Option<String>,
     pub quiet_until: Option<DateTime<Utc>>,
+    pub skip_detail: Option<String>,
+    pub last_result: Option<Value>,
+    pub last_useful_at: Option<DateTime<Utc>>,
+}
+
+impl WorkerRoleRow {
+    pub fn status_in_words(&self) -> String {
+        let status = self.status.replace('_', " ");
+        match &self.skip_detail {
+            Some(detail) => format!("{status} ({})", detail.replace("; ", ", ")),
+            None => status,
+        }
+    }
 }
 
 const READ_MIKE_NOW: &str = include_str!("mike_now.sql");
@@ -77,7 +90,7 @@ impl PersistHandle {
         crate::metrics::time_db("read_worker_roles", async move {
             let rows: Vec<WorkerRoleRow> = sqlx::query_as(
                 "SELECT role, holder_machine, heartbeat_at, heartbeat_age_secs, lease_fresh, status,
-                        worker, last_skip, quiet_until
+                        worker, last_skip, quiet_until, skip_detail, last_result, last_useful_at
                    FROM state.worker_roles
                   ORDER BY role",
             )

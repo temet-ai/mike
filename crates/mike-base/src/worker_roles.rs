@@ -160,7 +160,11 @@ pub fn roles_needing(key: &str, held: &[String]) -> Vec<&'static str> {
 }
 
 pub fn names() -> Vec<&'static str> {
-    KNOWN_ROLES.iter().map(|spec| spec.name).collect()
+    KNOWN_ROLES
+        .iter()
+        .filter(|spec| **spec != &EVAL)
+        .map(|spec| spec.name)
+        .collect()
 }
 
 pub fn spec(name: &str) -> Option<&'static RoleSpec> {

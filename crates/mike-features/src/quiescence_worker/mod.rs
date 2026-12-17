@@ -189,7 +189,7 @@ async fn run_steerer_ticks(ctx: &SweepContext<'_>, guard_on: bool) {
         .admit_llm_role(crate::llm::LlmRole::Steerer, SWEEP_INTERVAL)
         .await
     {
-        ctx.records.main.skipped(reason);
+        ctx.records.main.refused(reason);
         return;
     }
     ctx.records.main.started();

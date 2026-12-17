@@ -16,7 +16,7 @@ use crate::mike_state::InForce;
 use crate::state::AppState;
 use crate::store::models::RowChangedTable;
 use crate::store::persistence::PersistError;
-use crate::worker_state::{Cadence, DueReason, Ran, Skip, WorkerRecord, WorkerSpec};
+use crate::worker_state::{Cadence, DueReason, Ran, Refusal, Skip, WorkerRecord, WorkerSpec};
 
 const LEASE_ROLE: &crate::worker_roles::RoleSpec = &crate::worker_roles::WRIGHT_CONVERSATION;
 pub(crate) const TOGGLE_POLL: Duration = Duration::from_secs(15);
@@ -112,12 +112,16 @@ pub(crate) enum Next {
 }
 
 async fn step(convo: &Conversation, record: &WorkerRecord) -> Next {
-    if !convo.engine.available().await {
-        record.skipped(Skip::CannotServe);
+    if let Err(reason) = convo.engine.available().await {
+        record.refused(Refusal::cannot_serve(reason));
         return waiting_elsewhere(convo).await;
     }
-    if !convo.persist.holds_worker_role(LEASE_ROLE, IDLE_POLL).await {
-        record.skipped(Skip::LeaseHeldElsewhere);
+    if let Err(refusal) = convo
+        .persist
+        .worker_role_admission(LEASE_ROLE, IDLE_POLL)
+        .await
+    {
+        record.refused(refusal);
         return waiting_elsewhere(convo).await;
     }
     record.started();

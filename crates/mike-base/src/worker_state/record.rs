@@ -6,7 +6,8 @@ use tokio::time::Instant;
 use uuid::Uuid;
 
 use super::hours::HourCounts;
-use super::spec::{Cadence, DueReason, Skip, Trigger, WorkerSpec, due_every};
+use super::result::RunResult;
+use super::spec::{Cadence, DueReason, Trigger, WorkerSpec, due_every};
 use crate::mike_state::current_boot;
 use crate::state_store::{RowKey, RowValue, WriteQueue, queue};
 use crate::store::persistence::PersistHandle;
@@ -49,10 +50,28 @@ pub(super) struct Sink {
     pub machine: Uuid,
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Shown {
+    pub outcome: Option<String>,
+    pub skip: Option<String>,
+    pub reason: Option<String>,
+}
+
+impl Shown {
+    fn of(row: &WorkerRow) -> Self {
+        let reason = row.last_result.as_ref().and_then(|r| r["reason"].as_str());
+        Self {
+            outcome: row.last_outcome.clone(),
+            skip: row.last_skip.clone(),
+            reason: reason.map(str::to_owned),
+        }
+    }
+}
+
 pub(super) struct Held {
     pub row: WorkerRow,
     pub last_write: Option<Instant>,
-    pub written: Option<(Option<String>, Option<String>)>,
+    pub written: Option<Shown>,
     pub before_finished: Option<DateTime<Utc>>,
     pub before_window: Option<DateTime<Utc>>,
     pub seeded: bool,
@@ -185,7 +204,7 @@ impl WorkerRecord {
         held.run_generation = held.run_generation.wrapping_add(1);
         held.row.last_started_at = Some(now);
         held.row.last_outcome = Some("started".to_owned());
-        held.row.last_skip = None;
+        held.row.clear_skip();
         if let Some(wake) = held.run_wake.take() {
             wake.abort();
         }
@@ -209,14 +228,6 @@ impl WorkerRecord {
         }
     }
 
-    pub fn skipped(&self, skip: Skip) {
-        self.count(|hours| hours.skips += 1);
-        self.change(|row| {
-            row.last_outcome = Some("skipped".to_owned());
-            row.last_skip = Some(skip.as_str().to_owned());
-        });
-    }
-
     pub fn quiet_until(&self, until: DateTime<Utc>) {
         self.change(|row| row.quiet_until = Some(until));
     }
@@ -224,7 +235,7 @@ impl WorkerRecord {
     pub fn waiting(&self) {
         self.change(|row| {
             row.last_outcome = Some("waiting".to_owned());
-            row.last_skip = None;
+            row.clear_skip();
         });
     }
 
@@ -240,12 +251,13 @@ impl WorkerRecord {
             }
         });
         let outcome = if ran.empty { "ran_empty" } else { "ran" };
-        self.finish(outcome, ran, None).await;
+        self.finish(outcome, ran, None, None).await;
     }
 
     pub async fn failed(&self, error: &str, ran: Ran) {
         self.count(|hours| hours.failures += 1);
-        self.finish("failed", ran, Some(error.to_owned())).await;
+        self.finish("failed", ran, Some(error.to_owned()), None)
+            .await;
     }
 
     pub(super) fn held(&self) -> MutexGuard<'_, Held> {
@@ -255,7 +267,7 @@ impl WorkerRecord {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn count(&self, change: impl FnOnce(&mut super::hours::Counts)) {
+    pub(super) fn count(&self, change: impl FnOnce(&mut super::hours::Counts)) {
         let hour = super::hours::hour_of(Utc::now());
         change(self.held().hours.entry(hour));
     }
@@ -268,7 +280,7 @@ impl WorkerRecord {
 
     fn idle_start_deadline(&self, held: &Held) -> Option<Instant> {
         if self.inner.spec.cadence.awaited_finish()
-            || held.written.as_ref()?.0.as_deref() != Some("ran_empty")
+            || held.written.as_ref()?.outcome.as_deref() != Some("ran_empty")
         {
             return None;
         }
@@ -279,7 +291,7 @@ impl WorkerRecord {
     fn publish(&self, held: &mut Held, force: bool) {
         let now = Instant::now();
         held.row.boot_id = current_boot().or(held.row.boot_id);
-        let shown = (held.row.last_outcome.clone(), held.row.last_skip.clone());
+        let shown = Shown::of(&held.row);
         let changed = held.written.as_ref() != Some(&shown);
         let every = write_every(held.row.record_interval_secs);
         let stale = held
@@ -312,13 +324,25 @@ impl WorkerRecord {
         );
     }
 
-    async fn finish(&self, outcome: &str, ran: Ran, error: Option<String>) {
+    pub(super) async fn finish(
+        &self,
+        outcome: &str,
+        ran: Ran,
+        error: Option<String>,
+        result: Option<RunResult>,
+    ) {
+        let useful = result.as_ref().is_some_and(|result| result.useful);
+        let result = result.and_then(|result| serde_json::to_value(result).ok());
         let finish = {
             let mut held = self.held();
             let now = now_micros();
             held.row.last_finished_at = Some(now);
             held.row.last_outcome = Some(outcome.to_owned());
-            held.row.last_skip = None;
+            held.row.clear_skip();
+            held.row.last_result = result.clone();
+            if useful {
+                held.row.last_useful_at = Some(now);
+            }
             held.row.last_due = Some(ran.due.as_str().to_owned());
             held.row.last_window_start = ran.window_start.or(held.row.last_window_start);
             held.row.last_trigger = Some(ran.trigger.as_str().to_owned());
@@ -343,6 +367,8 @@ impl WorkerRecord {
                 window_start: ran.window_start,
                 trigger: ran.trigger.as_str().to_owned(),
                 error,
+                result,
+                useful_at: useful.then_some(now),
                 before_finished: held.before_finished,
                 before_window: held.before_window,
                 seeded: held.seeded,
@@ -392,13 +418,6 @@ impl WorkerRecord {
     }
 }
 
-#[cfg(test)]
-impl WorkerRecord {
-    pub(super) fn writing_to(spec: WorkerSpec, queue: Arc<WriteQueue>) -> Self {
-        Self::build(spec, None, queue, blank_row(&spec), false, true)
-    }
-}
-
 pub fn write_every(record_interval_secs: i32) -> Duration {
     let half = u64::try_from(record_interval_secs / 2).unwrap_or(0);
     WRITE_AT_MOST_EVERY.min(Duration::from_secs(half.max(1)))
@@ -411,6 +430,14 @@ pub fn now_micros() -> DateTime<Utc> {
 
 #[cfg(any(test, feature = "test-seams"))]
 impl WorkerRecord {
+    pub fn writing_to(spec: WorkerSpec, queue: Arc<WriteQueue>) -> Self {
+        Self::build(spec, None, queue, blank_row(&spec), false, true)
+    }
+
+    pub fn counts_for_tests(&self) -> super::hours::Counts {
+        *self.held().hours.entry(super::hours::hour_of(Utc::now()))
+    }
+
     pub fn set_last_finished_for_tests(&self, at: DateTime<Utc>) {
         self.held().row.last_finished_at = Some(at);
     }

@@ -14,7 +14,7 @@ use crate::state::AppState;
 use crate::store::models::RowChangedTable;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::work_threads::WorkThreadError;
-use crate::worker_state::{Cadence, DueReason, Ran, Skip, WorkerRecord, WorkerSpec};
+use crate::worker_state::{Cadence, DueReason, Ran, Refusal, Skip, WorkerRecord, WorkerSpec};
 
 pub const LEASE_ROLE: &crate::worker_roles::RoleSpec = &crate::worker_roles::MEMORY_KEEPER_CARDS;
 pub const TICK: Duration = Duration::from_secs(10);
@@ -28,11 +28,11 @@ const BREAKER_THRESHOLD: u32 = 3;
 const BREAKER_COOLDOWN_BASE: Duration = Duration::from_secs(30);
 const BREAKER_COOLDOWN_MAX: Duration = Duration::from_secs(600);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TickOutcome {
     Built(PassReport),
     Failed,
-    NotLeader,
+    NotAdmitted(Refusal),
     CircuitOpen,
 }
 
@@ -63,11 +63,11 @@ impl Keeper {
     }
 
     pub async fn tick(&mut self, persist: &PersistHandle, now: Instant) -> TickOutcome {
-        if !persist.holds_worker_role(LEASE_ROLE, TICK).await {
+        if let Err(refusal) = persist.worker_role_admission(LEASE_ROLE, TICK).await {
             self.generation = None;
             persist.forget_fresh(BUSY_SOURCES_CURRENT);
-            self.record.skipped(Skip::LeaseHeldElsewhere);
-            return TickOutcome::NotLeader;
+            self.record.refused(refusal.clone());
+            return TickOutcome::NotAdmitted(refusal);
         }
         if self.breaker.should_skip(now) {
             self.record.skipped(Skip::BreakerOpen);

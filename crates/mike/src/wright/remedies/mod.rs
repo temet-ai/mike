@@ -182,8 +182,12 @@ async fn tick(owners: &Owners, wake: &mut Wake, record: &WorkerRecord) {
     if !wake.due(latest, Instant::now()) {
         return;
     }
-    if !owners.persist.holds_worker_role(LEASE_ROLE, MAX_GAP).await {
-        return record.skipped(Skip::LeaseHeldElsewhere);
+    if let Err(refusal) = owners
+        .persist
+        .worker_role_admission(LEASE_ROLE, MAX_GAP)
+        .await
+    {
+        return record.refused(refusal);
     }
     run_pass(owners, record).await;
 }

@@ -18,7 +18,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::state::AppState;
 use crate::store::persistence::PersistHandle;
-use crate::worker_state::{Cadence, DueReason, Ran, Skip, WorkerRecord, WorkerSpec};
+use crate::worker_state::{Cadence, DueReason, Ran, Refusal, WorkerRecord, WorkerSpec};
 use detect::{Candidate, Kind, Verdict};
 use store::Found;
 
@@ -186,15 +186,15 @@ pub(crate) async fn tick(
     persist: &PersistHandle,
     shutdown: &CancellationToken,
     scanned: &mut Scanned,
-) -> Option<Result<ScanOutcome, sqlx::Error>> {
-    if !persist.holds_worker_role(LEASE_ROLE, TICK).await {
+) -> Result<Result<ScanOutcome, sqlx::Error>, Refusal> {
+    if let Err(refusal) = persist.worker_role_admission(LEASE_ROLE, TICK).await {
         *scanned = Scanned::default();
-        return None;
+        return Err(refusal);
     }
     if let Some(record) = crate::worker_state::find(WORKER.name) {
         record.started();
     }
-    Some(scan(persist, shutdown, scanned).await)
+    Ok(scan(persist, shutdown, scanned).await)
 }
 
 fn log_scan(result: &Result<ScanOutcome, sqlx::Error>) {
@@ -217,12 +217,15 @@ fn log_scan_failed(error: &sqlx::Error) {
     tracing::warn!(%error, "prompt cache scan failed");
 }
 
-async fn note_scan(record: &WorkerRecord, result: Option<&Result<ScanOutcome, sqlx::Error>>) {
+async fn note_scan(
+    record: &WorkerRecord,
+    result: Result<Result<ScanOutcome, sqlx::Error>, Refusal>,
+) {
     let ran = |empty| Ran::scheduled(empty, DueReason::Scheduled);
     match result {
-        None => record.skipped(Skip::LeaseHeldElsewhere),
-        Some(Ok(outcome)) => record.ran(ran(outcome.recorded == 0)).await,
-        Some(Err(e)) => record.failed(&e.to_string(), ran(false)).await,
+        Err(refusal) => record.refused(refusal),
+        Ok(Ok(outcome)) => record.ran(ran(outcome.recorded == 0)).await,
+        Ok(Err(e)) => record.failed(&e.to_string(), ran(false)).await,
     }
 }
 
@@ -231,10 +234,10 @@ async fn run(persist: PersistHandle, shutdown: CancellationToken) {
     let mut scanned = Scanned::default();
     loop {
         let result = tick(&persist, &shutdown, &mut scanned).await;
-        if let Some(result) = &result {
+        if let Ok(result) = &result {
             log_scan(result);
         }
-        note_scan(&record, result.as_ref()).await;
+        note_scan(&record, result).await;
         tokio::select! {
             biased;
             () = shutdown.cancelled() => return,

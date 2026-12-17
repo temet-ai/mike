@@ -1,12 +1,16 @@
 pub mod hours;
 pub mod open;
 pub mod record;
+pub mod result;
 pub mod spec;
 
 pub use hours::{find, find_or_open};
 pub use open::{SeedFuture, declined, record, record_seeded};
 pub use record::{Ran, WorkerRecord};
-pub use spec::{Cadence, DueReason, SeedFn, Skip, Trigger, WorkerSpec, due_every, due_window_once};
+pub use result::RunResult;
+pub use spec::{
+    Cadence, DueReason, Refusal, SeedFn, Skip, Trigger, WorkerSpec, due_every, due_window_once,
+};
 
 #[cfg(test)]
 mod alive_db_tests;
@@ -20,3 +24,5 @@ mod idle_db_tests;
 mod idle_tests;
 #[cfg(test)]
 mod record_tests;
+#[cfg(test)]
+mod result_tests;

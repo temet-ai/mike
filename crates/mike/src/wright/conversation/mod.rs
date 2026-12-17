@@ -69,8 +69,8 @@ pub(crate) struct AnswerRequest {
 pub(crate) trait AnswerEngine: Send + Sync {
     async fn answer(&self, request: AnswerRequest) -> Result<Value, EngineError>;
 
-    async fn available(&self) -> bool {
-        true
+    async fn available(&self) -> Result<(), String> {
+        Ok(())
     }
 }
 
