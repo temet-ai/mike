@@ -6,6 +6,7 @@ use call::is_retryable;
 pub use key_guard::missing_key_error;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
+use thread_call::{Answer, Ask};
 use tokio::time::sleep;
 
 use super::budget::Budget;
@@ -32,6 +33,7 @@ pub mod key_guard;
 pub mod key_probe;
 pub mod local_call;
 pub mod recording;
+pub mod thread_call;
 
 #[cfg(test)]
 pub mod attribution_tests;
@@ -297,27 +299,40 @@ impl OpenRouterClient {
         user: &str,
         schema: Value,
     ) -> Result<(T, CallUsage), LlmError> {
+        let ask = Ask {
+            system,
+            user,
+            schema: &schema,
+            thread: None,
+        };
+        let answer = self.answer(ask).await?;
+        Ok((answer.value, answer.usage))
+    }
+
+    async fn answer<T: DeserializeOwned>(&self, mut ask: Ask<'_>) -> Result<Answer<T>, LlmError> {
         let client = self.provider_routed();
         let transport = ModelRef::parse(&client.inner.model).provider;
         let role = client.inner.role;
-        let request = kept::verdict_request(role, &client.inner.model, (system, user, &schema));
+        let request = kept::verdict_request(role, &client.inner.model, &ask);
         if let Some(answer) = kept::kept_verdict(&request) {
             return Ok(answer);
         }
         for attempt in 1..=MAX_ATTEMPTS {
             crate::scoped_work::execution::check_resource(transport, role).await?;
             pause_for_timeouts(transport).await;
-            let outcome = client
-                .attempt_verdict::<kept::WithSource<T>>(system, user, &schema)
-                .await;
+            let outcome = client.attempt::<kept::WithSource<T>>(&ask).await;
             note_transport_outcome(transport, &outcome);
             match outcome {
-                Ok((answered, usage)) => {
-                    kept::keep_verdict(&request, &answered, &usage);
+                Ok(answered) => {
+                    kept::keep_verdict(&request, &answered);
                     health::record_success();
                     outage::note_success(role);
                     note_credit(transport, &client.credit_scope(), Credit::Answering);
-                    return Ok((answered.parsed, usage));
+                    return Ok(Answer {
+                        value: answered.value.parsed,
+                        usage: answered.usage,
+                        conversation: answered.conversation,
+                    });
                 }
                 Err(e) => {
                     if !is_retryable(&e) || attempt == MAX_ATTEMPTS {
@@ -325,6 +340,7 @@ impl OpenRouterClient {
                         note_final_failure(role, transport, &client.credit_scope(), &e);
                         return Err(e);
                     }
+                    ask = ask.from_the_start();
                     retry_delay(attempt, &e).await;
                 }
             }

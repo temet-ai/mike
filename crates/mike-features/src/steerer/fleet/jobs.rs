@@ -66,7 +66,13 @@ async fn process(ctx: &FleetCtx, job: &Input, actor: Actor) -> ResultJob {
     {
         return Ok(Completion::Skip);
     }
-    accepted::run(ctx, db, job, evaluate(ctx, db, job, &target, &req)).await
+    accepted::run(
+        ctx,
+        db,
+        job,
+        Box::pin(evaluate(ctx, db, job, &target, &req)),
+    )
+    .await
 }
 
 async fn intake(
@@ -366,3 +372,7 @@ mod tests {
         assert!(turn_is_overdue(None, now));
     }
 }
+
+#[cfg(test)]
+#[path = "jobs_thread/tests/mod.rs"]
+mod thread_tests;

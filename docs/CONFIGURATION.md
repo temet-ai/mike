@@ -2,7 +2,7 @@
 title: Configuration
 status: active
 created: 2026-07-08
-updated: 2026-12-08
+updated: 2026-12-17
 summary: Boot configuration reference — the four-layer precedence including the per-user config file, how MIKE_* environment variables map to fields, every documented knob and its real default, the variables that are special-cased or ignored, and persistent storage setup.
 ---
 
@@ -386,6 +386,13 @@ rejects `--effort` is resent without it). The call is recorded in `llm.calls` wi
 `claude`, the session id as `generation_id` and the token counts Claude reports; `cost_usd` is
 null because the call runs on the subscription, so the daily spend ceiling does not count it.
 
+The verifier's written verdicts are the one exception to `--no-session-persistence`. Claude Code saves
+those conversations, so the next check of the same session can go on from them with
+`--resume <id> --fork-session`. They run in the folder `claude-threads` under mike's state directory, and
+the transcripts are in Claude Code's own project folder for it under `~/.claude/projects`, where Claude
+Code deletes them after 30 days. With `steerer.retain_pass_verdicts` off no conversation is saved or
+continued.
+
 ### Running a worker on Codex instead of OpenRouter
 
 Any model setting that names an OpenRouter model (`steerer.model`, `judge_worker.model`,
@@ -578,7 +585,7 @@ them are off unless noted; the full feature inventory is in [`FEATURES.md`](FEAT
 
 The setting only narrows what the already-enabled verifier sends. It does not enable the verifier or any content egress, and the complete tool-call list stays available under the session's tool uses.
 
-`mike verifier-replay` rebuilds past verifier inputs for one arm (`--arm uncapped|verifier-input-v1|verifier-input-v1-wide`, from `--set <items.jsonl>`) and is a dry run unless `--execute --out <file>` is given; `--dump <file>` writes the inputs, `--max-usd` (default 15) stops a run, `--model` and `--reasoning-effort` override the live steerer values, `--prompt-file <file>` judges with that prompt in place of the stored one (to try a wording against graded history before it goes live), and `--parity-recorded <file> --out <file>` compares the rebuilt uncapped message with recorded calls without any egress. The rebuilt message includes the session's dossier block (notes already sent, what opened the turn, recent reactions) as of the replayed moment, and each report carries the verdict's `need`, an outcome that includes `need_below_level`, and `limit_at_the_time`: whether the notes sent to the session by then would have stopped the judge from being called. An item whose ask the operator did not write (a compaction request, a task notification) is reported as `machine_ask` and not judged, as on the live path. Otherwise the replay always calls the judge, so every item gets a verdict. Per-call records (request body, tokens, cost) are written to `<out>.calls.jsonl` and the per-item reports to `--out`, never to `llm.calls`.
+`mike verifier-replay` rebuilds past verifier inputs for one arm (`--arm uncapped|verifier-input-v1|verifier-input-v1-wide`, from `--set <items.jsonl>`) and is a dry run unless `--execute --out <file>` is given; `--dump <file>` writes the inputs, `--max-usd` (default 15) stops a run, `--model` and `--reasoning-effort` override the live steerer values, `--prompt-file <file>` judges with that prompt in place of the stored one (to try a wording against graded history before it goes live), and `--parity-recorded <file> --out <file>` compares the rebuilt uncapped message with recorded calls without any egress. The rebuilt message includes the session's dossier block (notes already sent, what opened the turn, recent reactions) as of the replayed moment, and each report carries the verdict's `need`, an outcome that includes `need_below_level`, and `limit_at_the_time`: whether the notes sent to the session by then would have stopped the judge from being called. An item whose ask the operator did not write (a compaction request, a task notification) is reported as `machine_ask` and not judged, as on the live path. Otherwise the replay always calls the judge, so every item gets a verdict. Per-call records (request body, tokens, cost) are written to `<out>.calls.jsonl` and the per-item reports to `--out`, never to `llm.calls`. `--thread --since <ts> --until <ts> --out <file>` judges the recorded checks of every session with two or more again, each continuing the assessment of the one before; with `--execute` it asks the decision model until `--max-usd`, and it writes the differing answers to `--out` and which side gave which to `<out>.key.jsonl`.
 
 ### Dossier builder (runtime settings)
 

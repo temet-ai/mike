@@ -40,6 +40,7 @@ pub mod tool_call_reads;
 pub mod turn_facts;
 pub mod turn_tool_call_reads;
 pub mod turn_verdicts;
+pub mod unread_calls;
 pub mod verifier_replay;
 pub mod volatile;
 pub mod workflow_judge_reads;

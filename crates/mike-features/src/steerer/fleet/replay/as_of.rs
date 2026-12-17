@@ -1,5 +1,6 @@
 use super::ReplayItem;
 use super::run::ReplaySteerer;
+use super::saved::continue_saved;
 use crate::steerer::anchor::Anchor;
 use crate::steerer::fleet::context::EvalInputs;
 use crate::steerer::fleet::input_budget::{
@@ -34,6 +35,7 @@ pub struct AsOfInputs {
     pub session_block: String,
     pub notes: SessionNotes,
     pub user_message: String,
+    pub continued_message: Option<String>,
 }
 
 async fn load_eval_inputs(
@@ -186,6 +188,23 @@ pub async fn assemble(
     replay: &ReplaySteerer,
     budget: VerifierInputBudget,
 ) -> Result<AsOfInputs, PersistError> {
+    let mut inputs = assemble_from_nothing(ph, item, replay, budget).await?;
+    let session_id = ph
+        .steerer()
+        .fetch_replay_trigger(item.trigger_request_id)
+        .await?
+        .session_db_id;
+    let judged = (item.trigger_request_id, item.turn_id);
+    continue_saved(ph, replay, session_id, judged, (&mut inputs, budget)).await?;
+    Ok(inputs)
+}
+
+pub async fn assemble_from_nothing(
+    ph: &PersistHandle,
+    item: &ReplayItem,
+    replay: &ReplaySteerer,
+    budget: VerifierInputBudget,
+) -> Result<AsOfInputs, PersistError> {
     let steerer_id = replay.steerer.id;
     let limits = replay.note_limits;
     let trigger = ph
@@ -215,5 +234,6 @@ pub async fn assemble(
         session_block,
         notes,
         user_message,
+        continued_message: None,
     })
 }

@@ -184,9 +184,26 @@ pub struct VerifierReplayArgs {
     #[arg(
         long,
         conflicts_with = "parity_recorded",
-        required_unless_present = "parity_recorded"
+        required_unless_present_any = ["parity_recorded", "thread"]
     )]
     pub set: Option<PathBuf>,
+    #[arg(
+        long,
+        requires_all = ["out", "since", "until"],
+        conflicts_with_all = ["set", "parity_recorded", "dump"],
+        help = "Judge the recorded visits of every session with two or more again, each continuing the assessment of the one before, and write the differing answers to --out"
+    )]
+    pub thread: bool,
+    #[arg(
+        long,
+        requires_all = ["thread", "execute"],
+        help = "Judge this many repeat written verdicts three ways instead: as before, from the saved assessment, and continuing the conversation of the visit before"
+    )]
+    pub written: Option<usize>,
+    #[arg(long, value_parser = parse_timestamp)]
+    pub since: Option<DateTime<Utc>>,
+    #[arg(long, value_parser = parse_timestamp)]
+    pub until: Option<DateTime<Utc>>,
     #[arg(long, value_parser = VERIFIER_REPLAY_ARMS, default_value = "verifier-input-v1")]
     pub arm: String,
     #[arg(long)]

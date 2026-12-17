@@ -2,7 +2,7 @@
 title: Adding a steerer, a judge question or judge context
 status: active
 created: 2026-10-05
-updated: 2026-11-06
+updated: 2026-12-17
 summary: The shared pieces every steerer and judge uses to decide, word, send and grade a note, and where a new one plugs in.
 ---
 
@@ -25,7 +25,7 @@ is graded by the same labels as everything else that sends a session a note. Not
 | What the judge knows about the session | The dossier's steerer sections: `SteererSection` in `dossier/view/types.rs`, rendered in `dossier/render/steerer.rs` and `steerer_notes.rs` | Named sections, loaded as of a moment, cut to a budget by one allocator. |
 | The words around a note | `steerer/inject.rs` (`build_steering_block_with`, `REPLY_LINE`) and `NUDGE_WORDING` in `steerer/verdict.rs` | The frame every note is delivered in, and the rule a judge follows when it writes one. |
 | Was the note right | `steerer/reply_label/` for steerers, `steerer/guard/label.rs` for the turn guard | Both write `outcome_label` on the note's evaluation row, which is what the quiet period and the switch-off rule read. |
-| Replaying history | `steerer/fleet/replay/` (`mike verifier-replay`) | Builds the same judge message and applies the same checks as of a past moment. |
+| Replaying history | `steerer/fleet/replay/` (`mike verifier-replay`) | Builds the same judge message and applies the same checks as of a past moment. With `--thread --since --until --out` it judges the recorded checks of each session again in order, each continuing the one before, and writes the differing answers without saying which side gave which. |
 
 ## A new steerer
 

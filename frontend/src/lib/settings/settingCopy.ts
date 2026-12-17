@@ -114,7 +114,7 @@ export const SETTING_COPY: Record<string, SettingCopy> = {
 	},
 	'steerer.retain_pass_verdicts': {
 		description: 'Keep verdicts that found nothing to correct, so the record holds every check.',
-		hint: 'Uses more storage.'
+		hint: 'Uses more storage. When off, the verifier also saves no Claude conversation to continue from.'
 	},
 	'steerer.session_note_limit': {
 		description:

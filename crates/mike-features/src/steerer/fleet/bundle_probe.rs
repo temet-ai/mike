@@ -70,6 +70,7 @@ fn verifier_context(budget: VerifierInputBudget) -> VerifierJudgeContext {
         checklist_criteria: Vec::new(),
         session_action_list: "Edit src/client.rs\nBash cargo test".to_owned(),
         budget,
+        ..VerifierJudgeContext::default()
     }
 }
 

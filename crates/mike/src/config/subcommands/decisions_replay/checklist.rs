@@ -7,7 +7,7 @@ use super::point::{Judged, Prepared, ReplayPoint};
 use crate::llm::decisions::point::Asked;
 use crate::steerer::checklist_point::questions::{key, questions};
 use crate::steerer::checklist_point::state::state;
-use crate::steerer::checklist_point::{Criterion, Evidence, POINT, QUESTION_SET, compose};
+use crate::steerer::checklist_point::{Criterion, Evidence, POINT, Part, QUESTION_SET, compose};
 use crate::store::persistence::PersistHandle;
 
 pub(super) struct Ready {
@@ -41,6 +41,7 @@ fn stored_criteria(state: &Value) -> Option<Vec<Criterion>> {
                     .get("their_words")
                     .and_then(Value::as_str)
                     .map(str::to_owned),
+                so_far: None,
             })
         })
         .collect()
@@ -105,13 +106,14 @@ impl ReplayPoint for Checklist {
 
     fn prepare(item: &Ready) -> Prepared {
         let evidence = Evidence {
+            part: Part::Last,
             trajectory: &item.trajectory,
             turn_end: &item.turn_end,
             earlier_turns: &item.earlier_turns,
         };
         Prepared {
             state: state(&item.criteria, &evidence),
-            questions: questions(&item.criteria),
+            questions: questions(&item.criteria, Part::Last),
         }
     }
 

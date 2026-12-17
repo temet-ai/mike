@@ -1,6 +1,7 @@
 pub mod as_of;
 pub mod parity;
 pub mod run;
+pub mod saved;
 pub mod sink;
 #[cfg(test)]
 mod tests;
@@ -8,6 +9,10 @@ mod tests;
 pub mod tests_db;
 #[cfg(test)]
 pub mod tests_visibility;
+pub mod thread;
+pub mod thread_report;
+pub mod visits;
+pub mod written;
 
 use std::sync::Arc;
 use std::time::Duration;

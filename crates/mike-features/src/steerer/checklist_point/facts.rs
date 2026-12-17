@@ -8,6 +8,7 @@ const EARLIER_TURN_CHARS: i32 = 300;
 const EARLIER_TURNS_SQL: &str = "SELECT right(final_assistant_text, $3)
    FROM memory.operator_turns
   WHERE session_id = $1
+    AND id > $5
     AND id < $2
     AND btrim(COALESCE(final_assistant_text, '')) <> ''
   ORDER BY created_at DESC, id DESC
@@ -31,12 +32,17 @@ pub fn ends_with_operator_question(turn_end: &str) -> bool {
     ASKING.iter().any(|phrase| last.contains(phrase))
 }
 
-pub async fn earlier_turns(pool: &PgPool, session_db_id: i64, turn_id: i64) -> Vec<String> {
+pub async fn earlier_turns(
+    pool: &PgPool,
+    session_db_id: i64,
+    (after, turn_id): (i64, i64),
+) -> Vec<String> {
     let rows: Result<Vec<String>, sqlx::Error> = sqlx::query_scalar(EARLIER_TURNS_SQL)
         .bind(session_db_id)
         .bind(turn_id)
         .bind(EARLIER_TURN_CHARS)
         .bind(EARLIER_TURNS)
+        .bind(after)
         .fetch_all(pool)
         .await;
     match rows {

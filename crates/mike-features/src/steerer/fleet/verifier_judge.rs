@@ -25,6 +25,30 @@ pub struct VerifierJudgeContext {
     pub checklist_criteria: Vec<Criterion>,
     pub session_action_list: String,
     pub budget: VerifierInputBudget,
+    pub asks: Vec<AskLedgerEntryRow>,
+    pub assessment: Option<String>,
+}
+
+impl VerifierJudgeContext {
+    pub fn has_criteria(&self) -> bool {
+        self.thread_criteria.is_some() || self.intake_criteria.is_some()
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Reads {
+    #[default]
+    TurnAndSession,
+    SessionOnly,
+    Neither,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct JudgedSession {
+    pub uuid: Uuid,
+    pub db_id: Option<i64>,
+    pub turn_id: Option<i64>,
+    pub reads: Reads,
 }
 
 const LEDGER_FETCH_LIMIT: i64 = 30;
@@ -213,24 +237,28 @@ fn log_action_counts_unavailable(session_uuid: Uuid, e: &PersistError) {
 
 async fn load_raw_verifier_context(
     ph: &PersistHandle,
-    session_uuid: Uuid,
-    session_db_id: Option<i64>,
-    turn_id_override: Option<i64>,
+    session: JudgedSession,
     budget: VerifierInputBudget,
     decider: Option<&Decider>,
 ) -> RawVerifierContext {
-    let ask_entries = fetch_ask_entries(ph, session_uuid).await;
-    let opening = fetch_opening_asks(ph, session_uuid).await;
-    let trajectory_digest =
-        fetch_trajectory_digest(ph, session_uuid, session_db_id, turn_id_override).await;
-    let (action_rows, action_counts) =
-        fetch_action_rows(ph, session_uuid, session_db_id, budget).await;
+    let ask_entries = fetch_ask_entries(ph, session.uuid).await;
+    let opening = fetch_opening_asks(ph, session.uuid).await;
+    let trajectory_digest = if session.reads == Reads::TurnAndSession {
+        fetch_trajectory_digest(ph, session.uuid, session.db_id, session.turn_id).await
+    } else {
+        String::new()
+    };
+    let (action_rows, action_counts) = if session.reads == Reads::Neither {
+        (Vec::new(), None)
+    } else {
+        fetch_action_rows(ph, session.uuid, session.db_id, budget).await
+    };
     let subject = DecisionSubject {
-        session_id: session_db_id,
-        operator_turn_id: turn_id_override,
+        session_id: session.db_id,
+        operator_turn_id: session.turn_id,
         ..DecisionSubject::default()
     };
-    let criteria = load_criteria_inputs(ph, session_uuid, session_db_id)
+    let criteria = load_criteria_inputs(ph, session.uuid, session.db_id)
         .await
         .picked(decider, &opening, &ask_entries, subject)
         .await;
@@ -247,21 +275,11 @@ async fn load_raw_verifier_context(
 
 pub async fn build_verifier_judge_context(
     ph: &PersistHandle,
-    session_uuid: Uuid,
-    session_db_id: Option<i64>,
-    turn_id_override: Option<i64>,
+    session: JudgedSession,
     budget: VerifierInputBudget,
     decider: Option<&Decider>,
 ) -> VerifierJudgeContext {
-    let raw = load_raw_verifier_context(
-        ph,
-        session_uuid,
-        session_db_id,
-        turn_id_override,
-        budget,
-        decider,
-    )
-    .await;
+    let raw = load_raw_verifier_context(ph, session, budget, decider).await;
     project_verifier_context(&raw, budget)
 }
 

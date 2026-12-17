@@ -1,5 +1,6 @@
 pub(crate) mod accepted;
 pub mod ask_ledger;
+pub mod assessment;
 pub mod bundle_probe;
 pub mod context;
 pub mod idle_judge;

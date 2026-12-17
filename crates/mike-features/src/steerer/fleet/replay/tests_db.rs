@@ -8,7 +8,7 @@ use crate::dossier::render::steerer_notes::{
     EARLIER_NOTES_HEADING, EARLIER_TURNS_HEADING, TURN_OPENING_HEADING,
 };
 use crate::steerer::fleet::input_budget::VerifierInputBudget;
-use crate::steerer::fleet::verifier_judge::build_verifier_judge_context;
+use crate::steerer::fleet::verifier_judge::{JudgedSession, Reads, build_verifier_judge_context};
 use crate::steerer::note_policy::{self, NoteRefusal};
 use crate::steerer::verdict::Need;
 use crate::store::persistence::PersistHandle;
@@ -177,9 +177,12 @@ async fn replay_rebuild_matches_live_builder_on_seeded_session() -> anyhow::Resu
     for budget in [VerifierInputBudget::Uncapped, VerifierInputBudget::V1] {
         let live = build_verifier_judge_context(
             &s.handle,
-            s.session_uuid,
-            Some(s.session_db_id),
-            Some(s.turn_id),
+            JudgedSession {
+                uuid: s.session_uuid,
+                db_id: Some(s.session_db_id),
+                turn_id: Some(s.turn_id),
+                reads: Reads::TurnAndSession,
+            },
             budget,
             None,
         )

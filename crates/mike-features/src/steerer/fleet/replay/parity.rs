@@ -10,6 +10,7 @@ use crate::dossier::render::steerer::RECENT_REACTIONS_HEADING;
 use crate::dossier::render::steerer_notes::{
     EARLIER_NOTES_HEADING, EARLIER_TURNS_HEADING, TURN_OPENING_HEADING,
 };
+use crate::steerer::fleet::assessment::render::BLOCK_HEADING;
 use crate::steerer::fleet::input_budget::VerifierInputBudget;
 use crate::store::persistence::PersistHandle;
 
@@ -26,6 +27,7 @@ const SECTION_PREFIXES: &[(&str, &str)] = &[
     ("trajectory_digest", "Trajectory digest"),
     ("session_action_list", "Session action list"),
     ("prior_fires", "Prior fires this session"),
+    ("assessment", BLOCK_HEADING),
     ("thread_criteria", "Operator-approved acceptance criteria"),
     ("intake_criteria", "Acceptance criteria authored at intake"),
     ("checklist_instruction", "Populate `checklist`"),
@@ -212,10 +214,16 @@ async fn parity_one(
     let assembled = assemble(ph, &item, replay, VerifierInputBudget::Uncapped).await;
     row(match assembled {
         Ok(inputs) => {
+            let went_on = call.request_body.get("continues").is_some();
+            let rebuilt = inputs
+                .continued_message
+                .as_ref()
+                .filter(|_| went_on)
+                .unwrap_or(&inputs.user_message);
             if let Some(dir) = dump_dir {
-                dump_pair(dir, call.call_id, &recorded, &inputs.user_message).await;
+                dump_pair(dir, call.call_id, &recorded, rebuilt).await;
             }
-            let differences = diff_sections(&recorded, &inputs.user_message);
+            let differences = diff_sections(&recorded, rebuilt);
             if differences.is_empty() {
                 ParityStatus::Equal
             } else {

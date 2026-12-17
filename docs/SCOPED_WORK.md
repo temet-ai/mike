@@ -197,16 +197,57 @@ schedule/window completions.
 
 ## Continuing actor threads
 
-Roster supplies the first durable work path. The remaining session reasoning migration is
-[#779](https://github.com/temet-ai/mike/issues/779), after the independent session scheduling work
-in [#775](https://github.com/temet-ai/mike/issues/775).
+The verifier, the steerer that compares a session's work with its acceptance criteria, continues its own
+assessment ([#779](https://github.com/temet-ai/mike/issues/779)). Its thread is the `state.session_work`
+row of one session, one steerer and the purpose `steering`, so two verifiers on a session have two.
+`state.actor_checkpoints` keeps each accepted version. Rows are only added. A version is saved under the
+claim's fence, and only when the newest version is still the one it continues from. `body` is untyped, so
+#780 and #781 can use the table.
 
-An actor checkpoint should contain a version, processed cursor, accepted assessment, supporting
-evidence references, settled decisions, unresolved questions and next expected evidence. It must
-not persist private model scratchpads. New work receives the checkpoint and changed evidence
-within an explicit context budget. Provider continuation is optional: expiry, compaction, model
-changes and machine handoff must recover from the portable checkpoint. Never share one provider
-conversation across unrelated subjects or configured actor instances.
+### What is saved
+
+The assessment (`steerer/fleet/assessment/`) holds at most 15 items: the criterion, its last status, the
+turn, request and decision behind it, and whether it is settled. It holds conclusions and references, and
+no model reasoning or tool output. A goal that Jev calls done at 0.8 or more is settled and is not asked
+about again. A rule ("never ...") and a criterion for every turn ("every", "each", "always") never settle.
+A settled item opens again, with the reason saved, when the operator corrects the session
+(`operator_correction`) or the question set or the verifier's prompt changes (`rubric`). A criterion whose
+text changed is a new one. A new model, a restart, another machine or a compacted context opens nothing.
+
+The version that ends an input is saved in the transaction that resolves its evaluation, stores its note
+and completes it. An evaluation that was declined, postponed or failed saves no final version, so its tool
+calls stay unread. An input behind the assessment ends as `already_assessed` without a call.
+
+### Reading each tool call once
+
+A call is unread when its request finished no later than the judged one and its id is in no `read_calls`
+of the thread. mike writes a request only when it finishes, so one that finishes late is found at the next
+visit. A call without a result is passed over once, kept in `later` (at most 100), and read at the next
+visit with or without its result. Calls are read oldest first, in portions of at most 500 calls and 8,000
+bytes. Each portion before the last is judged alone and saved with `input_done` false. In it only "done" and a
+rule broken at 0.8 or more count. A rule is always judged on new evidence, without its earlier answer. A claim reads at most eight portions and starts none after 90 seconds. Then the
+input waits as `more_evidence` and the next claim goes on from the last saved portion.
+
+### Continuing a Claude conversation
+
+A written verdict can continue the Claude conversation of the last accepted version. mike forks from it
+(`--resume ID --fork-session`), so the saved conversation never changes, and an answer mike did not accept
+is never continued. Claude Code keeps these conversations on the machine, in the project folder of
+`claude-threads` under mike's state directory, and deletes them after 30 days. The call is built from the
+saved assessment instead when the machine, model, effort, prompt or question set differs, when the last
+answer is older than 55 minutes (4 minutes with a five-minute cache), when it would pass 24,000 tokens, when
+the conversation is gone, or when `steerer.retain_pass_verdicts` is off. Jev, Codex and OpenRouter hold no
+conversation here. A later adapter follows the same rule: fork from the accepted version, and never resume
+by a provider's id alone.
+
+| What | Limit |
+|---|---|
+| A criterion, and the operator's words for it | 400 characters each, the middle cut out |
+| The saved assessment | 40,960 bytes; the operator's words go first |
+| The assessment in the message to Claude | 8,000 characters |
+| The request to Jev | 45,000 characters |
+| The message to Claude | 43,000 characters, 59,000 in the wide setting |
+| A continued conversation | 24,000 tokens |
 
 Project review continuity remains in #780; machine recovery and Wright continuity
 migrate in #781. They must connect a result consumer, replace the old substantive polling path and
