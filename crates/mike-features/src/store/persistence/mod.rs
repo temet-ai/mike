@@ -23,6 +23,7 @@ pub mod judge;
 pub mod judge_digest;
 pub mod memory_ask_ledger;
 pub mod prompt_stream;
+pub mod proposal_claim;
 pub mod proxy_repo;
 pub mod remote_control;
 pub mod response_intercepts;

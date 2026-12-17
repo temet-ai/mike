@@ -1,6 +1,7 @@
 WITH pick AS (
     SELECT w.id,i.id AS item,i.generation AS revision,i.event,i.source_id,i.turn_id,i.request_id,
-           i.changed_at,i.failures,s.session_uuid
+           i.changed_at,i.failures,i.answers,s.session_uuid,
+           w.actor_kind='lesson_proposer' AND state.correction_needs_call(i.source_id,$8::real) AS needs_call
       FROM state.session_work w
       JOIN sessions.sessions s ON s.id=w.session_id
       JOIN LATERAL (
@@ -9,6 +10,8 @@ WITH pick AS (
              AND (ii.due_at<=now() OR (w.actor_kind NOT IN ('turn_guard_label','reply_label')
                   AND (w.actor_kind<>'steering_delivery'
                        OR coalesce(ii.result,'') NOT IN ('awaiting_delivery','uncertain_delivery'))))
+             AND (NOT $9::boolean OR (ii.due_at<=now()
+                  AND NOT state.correction_needs_call(ii.source_id,$8::real)))
            ORDER BY ii.evidence_seq,ii.phase,ii.id LIMIT 1
       ) i ON i.due_at<=now()
              AND (w.actor_kind<>'turn_judge' OR NOT EXISTS (
@@ -49,4 +52,4 @@ RETURNING w.id,w.session_id,w.actor_instance,w.purpose,w.claimed_generation,w.fe
           w.claim_expires_at AS "expires_at!",p.item AS "item!",p.revision AS "revision!",
           p.event AS "event!",p.source_id AS "source_id!",p.turn_id AS "turn_id?",
           p.request_id AS "request_id?",p.changed_at AS "changed_at!",p.failures AS "failures!",
-          p.session_uuid AS "session_uuid!"
+          p.session_uuid AS "session_uuid!",p.answers AS "answers?",p.needs_call AS "needs_call!"

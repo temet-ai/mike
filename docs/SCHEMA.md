@@ -842,6 +842,35 @@ replacement. Partial due/expiry indexes select active work; inactive session his
 one task per session. Roster completion and its protected session-goal update share one transaction.
 See [Scoped work](SCOPED_WORK.md) for ownership and extension boundaries.
 
+### `state.session_inputs`
+
+The inputs of a work row (`20261231210100`), one per event and source. `20261231210600` added how an
+input waits. See [Waiting without asking again](SCOPED_WORK.md#waiting-without-asking-again).
+
+| Column | Type | Purpose |
+|---|---|---|
+| `answers` | `JSONB` | Model answers of earlier attempts by request fingerprint; null once the input fails or ends |
+| `refused_by` | `TEXT` | The resource and the limit of the last refusal, such as `claude: rate_limit` |
+| `refusals` | `INTEGER NOT NULL` | Attempts that had to wait because a resource refused |
+
+### `state.session_resource_pause`
+
+A resource nobody may use until `until_at` (`20261231210100`): a provider, a provider and role,
+`session/<id>`, or `allowance/lesson_proposer`. `cause` (`20261231210600`) names the limit that set it.
+
+### `state.allowance_claims`
+
+One row for each claim under a shared allowance (`20261231210600`). Rows are only added.
+
+| Column | Type | Purpose |
+|---|---|---|
+| `id` | `BIGINT` | Identity primary key |
+| `resource` | `TEXT NOT NULL` | `allowance/lesson_proposer`; indexed with `claimed_at` |
+| `input_id` | `BIGINT NOT NULL` | References `state.session_inputs(id)` with `ON DELETE CASCADE`; indexed |
+| `claimed_at` | `TIMESTAMPTZ NOT NULL` | When |
+| `outcome` | `TEXT NOT NULL` | `started` (with a call), `evidence_only` (needs none) or `used_up` (found none left) |
+| `until_at` | `TIMESTAMPTZ` | The end of the pause; set only for `used_up` |
+
 ### `state.session_work_failures`
 
 One row for each change of a `state.session_work` row to `failed` (`20261231210304`), written by the
@@ -1001,13 +1030,14 @@ first: `work_id`, `session_id`, `actor`, `actor_instance`, `input_id`, `standing
 `refused`, `waiting`, `scheduled`, `left_out`, `off`, `failed`), `held_by` (the reason), `ready_since`
 (the later of its due time and the start of the oldest boot that can take it), `changed_at`,
 `attempts`, `updated_at`. It repeats the rules of `claim_input.sql` and `roster_claim.sql`. The session
-judge's allowance is read for the model and rubric of the newest attempt.
+judge's allowance is read for the model and rubric of the newest attempt. Since `20261231210600` a
+correction that needs a call reads `refused`, `daily_allowance` while the proposer's allowance is paused.
 
 ### `state.actor_progress(p_from, p_to)` (function)
 
 `20261231210503`, STABLE. One row per actor that finished work or called a model in `[p_from, p_to)`:
 `completed`, `useful`, `last_useful_at`, `p50_secs`, `p95_secs`, `p99_secs` (change to result, without
-superseded and skipped inputs), `calls`, `refused_calls`, `repeated_calls`, `cost_usd`,
+superseded, skipped and, since `20261231210600`, turnless inputs), `calls`, `refused_calls`, `repeated_calls`, `cost_usd`,
 `calls_without_price`, `cost_per_useful_usd` and `detail` (the points asked at). A call made for a
 piece of session work counts under that work's actor. A repeated call is a successful one that asks
 again what was answered in the period: in `decisions.records` each after the first for one point,

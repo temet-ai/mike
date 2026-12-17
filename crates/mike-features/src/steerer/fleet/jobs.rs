@@ -4,7 +4,7 @@ use super::steerer_eval::{LlmCallOutcome, rollout::live_before_shadow, run_steer
 use super::triggers::{self, response_trigger, user_prompt_trigger};
 use crate::config::steerer::SteererConfig;
 use crate::llm::OpenRouterClient;
-use crate::session_jobs::{self, Actor};
+use crate::session_jobs::{self, Actor, TURN_WAIT_SECS};
 use crate::state::AppState;
 use crate::steerer::gate::strip_harness_scaffold;
 use crate::store::models::{Diagnostic, InterceptedRequest};
@@ -13,8 +13,6 @@ use crate::store::persistence::{PersistError, PersistHandle};
 use chrono::{DateTime, Utc};
 
 type ResultJob = Result<Completion, PersistError>;
-
-const TURN_WAIT_MINUTES: i64 = 5;
 
 pub(crate) fn declined(state: &AppState, skip: crate::worker_state::Skip) {
     let actors = [Actor::Intake, Actor::Steer, Actor::Delivery];
@@ -102,12 +100,18 @@ async fn intake(
     .await;
     let mut steps = Vec::new();
     let completed = req.completed_at.unwrap_or_else(Utc::now);
+    let judged = ctx.config.force_fire
+        || job.claim.input_turn_id.is_some()
+        || !turn_is_overdue(req.completed_at, Utc::now())
+        || turn_of(db, job.source_id).await?.is_some();
     for (n, s) in live_before_shadow(&selection.steerers).iter().enumerate() {
         let mut add = |event, deadline| steps.push((s.uuid.to_string(), event, deadline, n as i64));
-        if human && s.trigger_point == "user_prompt" {
+        if judged && human && s.trigger_point == "user_prompt" {
             add("user_prompt", completed)
         }
-        if triggers::response_trigger_gate(&s.trigger_point, req.stop_reason.as_deref(), true) {
+        if judged
+            && triggers::response_trigger_gate(&s.trigger_point, req.stop_reason.as_deref(), true)
+        {
             add("response", completed);
         }
         if let Some(seconds) = s.params.delivery.quiescence_after_secs {
@@ -175,15 +179,13 @@ async fn evaluate(
         return quiet(ctx, db, job, s.id).await;
     }
     if !ctx.config.force_fire && job.claim.input_turn_id.is_none() {
-        let turn = sqlx::query_scalar!(
-            "SELECT operator_turn_id FROM requests.requests WHERE id=$1",
-            job.source_id
-        )
-        .fetch_optional(db.pool())
-        .await?
-        .flatten();
+        let turn = turn_of(db, job.source_id).await?;
         if turn.is_none() {
-            return Ok(without_turn(req.completed_at, Utc::now()));
+            return Ok(if turn_is_overdue(req.completed_at, Utc::now()) {
+                Completion::Ended("no_turn")
+            } else {
+                Completion::Wait("awaiting_turn", 30)
+            });
         }
     }
     let mut inputs = EvalInputs {
@@ -238,14 +240,18 @@ async fn evaluate(
     Ok(outcome_of(outcome.refused, outcome.failed))
 }
 
-fn without_turn(completed_at: Option<DateTime<Utc>>, now: DateTime<Utc>) -> Completion {
-    let overdue =
-        completed_at.is_none_or(|at| now - at >= chrono::Duration::minutes(TURN_WAIT_MINUTES));
-    if overdue {
-        Completion::Skip
-    } else {
-        Completion::Wait("awaiting_turn", 30)
-    }
+async fn turn_of(db: &PersistHandle, request: i64) -> Result<Option<i64>, PersistError> {
+    Ok(sqlx::query_scalar!(
+        "SELECT operator_turn_id FROM requests.requests WHERE id=$1",
+        request
+    )
+    .fetch_optional(db.pool())
+    .await?
+    .flatten())
+}
+
+fn turn_is_overdue(completed_at: Option<DateTime<Utc>>, now: DateTime<Utc>) -> bool {
+    completed_at.is_none_or(|at| now - at >= chrono::Duration::seconds(TURN_WAIT_SECS.into()))
 }
 
 fn outcome_of(refused: bool, failed: bool) -> Completion {
@@ -354,9 +360,9 @@ mod tests {
     #[test]
     fn a_step_without_a_turn_stops_waiting_after_five_minutes() {
         let now = Utc::now();
-        let after = |secs| without_turn(Some(now - chrono::Duration::seconds(secs)), now);
-        assert!(matches!(after(299), Completion::Wait("awaiting_turn", 30)));
-        assert!(matches!(after(300), Completion::Skip));
-        assert!(matches!(without_turn(None, now), Completion::Skip));
+        let after = |secs| turn_is_overdue(Some(now - chrono::Duration::seconds(secs)), now);
+        assert!(!after(299));
+        assert!(after(300));
+        assert!(turn_is_overdue(None, now));
     }
 }

@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT w.id\n  FROM state.session_work w\n WHERE w.id IN (\n       SELECT i.work_id\n         FROM state.session_inputs i\n         JOIN requests.requests r ON r.id=i.request_id\n        WHERE i.turn_id IS NULL AND i.completed_at IS NULL AND i.event<>'quiescence'\n          AND r.operator_turn_id IS NULL\n          AND r.completed_at<=now()-make_interval(secs=>$1::int))\n   AND w.actor_kind='fleet_steerer' AND w.status<>'waiting'\n ORDER BY w.id\n   FOR UPDATE OF w SKIP LOCKED\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "state.session_work",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "8f1139c662454abcb9366ac60b7532dc29463ca5a5d3e69dd8da4c024e230293"
+}

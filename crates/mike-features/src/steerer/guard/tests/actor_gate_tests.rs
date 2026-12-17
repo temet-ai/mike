@@ -29,7 +29,7 @@ async fn session(persist: &PersistHandle, kind: SessionKind) -> anyhow::Result<i
     )
 }
 
-fn turn<'a>(
+pub(super) fn turn<'a>(
     persist: &'a PersistHandle,
     llm: &'a OpenRouterClient,
     session_db_id: i64,
@@ -57,7 +57,7 @@ fn turn<'a>(
     }
 }
 
-fn client() -> anyhow::Result<OpenRouterClient> {
+pub(super) fn client() -> anyhow::Result<OpenRouterClient> {
     Ok(OpenRouterClient::new(
         "test-key".to_owned(),
         "test-guard-model".to_owned(),

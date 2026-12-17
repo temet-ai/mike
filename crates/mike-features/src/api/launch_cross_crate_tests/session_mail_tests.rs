@@ -213,7 +213,8 @@ async fn mail_claim_while_the_pool_is_stalled_answers_in_budget_and_keeps_the_me
     let elapsed = started.elapsed();
     eprintln!("mail claim during a 3 s pool stall answered in {elapsed:?}");
     assert!(elapsed < Duration::from_secs(1), "{elapsed:?}");
-    stall.await?;
+    stall.abort();
+    assert!(stall.await.is_err_and(|stopped| stopped.is_cancelled()));
     let mut delivered = during.blocks;
     let settle = Instant::now() + Duration::from_secs(5);
     while delivered.is_empty() && Instant::now() < settle {

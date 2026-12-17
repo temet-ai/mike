@@ -115,7 +115,8 @@ async fn current_context_unknown_keeps_lessons_held() -> anyhow::Result<()> {
         holdings.holds(&key, 41, 1),
         "an unknown context keeps the lesson held rather than sending it again"
     );
-    stall.await?;
+    stall.abort();
+    assert!(stall.await.is_err_and(|stopped| stopped.is_cancelled()));
     begin_with(persist, &key).await?;
     assert!(current::known(&key));
     assert!(

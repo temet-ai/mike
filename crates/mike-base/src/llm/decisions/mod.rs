@@ -103,7 +103,7 @@ pub struct WireResponse {
     pub usage: WireUsage,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DecisionResponse {
     pub model: String,
     pub answers: BTreeMap<String, Answer>,

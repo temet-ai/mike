@@ -2396,6 +2396,14 @@ persist pending generations transactionally; bounded executors claim due session
 independent retries and fence completion. Each result is consumed through the existing session
 goal and peer briefing reads. Other actor/scope migrations remain tracked in milestone 15.
 
+An input that a limit makes wait keeps its accepted model answers in `state.session_inputs`
+(`scoped_work/answers.rs`), so its next attempt on any machine asks only the refused question. The
+lesson proposer takes its daily call in the transaction that claims a correction
+(`store/persistence/proposal_claim.rs`), so one claim finds a used-up allowance for all sessions and
+`state.allowance_claims` records when. The crate with the proposer's settings supplies the limit
+through `LessonHooks::proposal_allowance`. Steering steps without an operator turn end after five
+minutes by a sweep (`end_turnless_steps.sql`).
+
 Actor cache misses decline optional calls until facts are available. Background text-origin and
 main-steerer paths recheck current session state. Shared call admission records a consumed attempt
 before dispatch, with durable rolling session/provider windows and atomic receipt association.

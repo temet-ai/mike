@@ -4,6 +4,7 @@ use serde_json::Value;
 use super::CorrectionCandidate;
 use crate::lesson_proposer::prompt::ProposedLesson;
 use crate::store::persistence::PersistError;
+use crate::store::persistence::scoped_work::allowance::take_proposer_call;
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct SavedProposal {
@@ -28,21 +29,8 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
     }
 
     pub async fn reserve_lesson_proposer_call(self, cap: i64) -> Result<bool, PersistError> {
-        if cap <= 0 {
-            return Ok(false);
-        }
-        let consumed: Option<i64> = sqlx::query_scalar!(
-            "INSERT INTO memory.lesson_proposer_daily_budget (day, consumed)
-             VALUES ((NOW() AT TIME ZONE 'UTC')::date, 1)
-             ON CONFLICT (day) DO UPDATE
-                SET consumed = memory.lesson_proposer_daily_budget.consumed + 1
-              WHERE memory.lesson_proposer_daily_budget.consumed < $1
-             RETURNING consumed",
-            cap
-        )
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(consumed.is_some())
+        let mut conn = self.pool.acquire().await?;
+        Ok(take_proposer_call(&mut conn, cap).await?.is_some())
     }
 
     pub async fn save_lesson_proposal(self, saved: &SavedProposal) -> Result<(), PersistError> {

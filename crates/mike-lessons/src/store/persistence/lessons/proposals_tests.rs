@@ -1,6 +1,8 @@
 use crate::store::persistence::dossier_repo::DossierPersist as _;
 use crate::store::persistence::eval_repo::EvalPersist as _;
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
+#[path = "proposals_allowance_tests.rs"]
+mod allowance;
 #[path = "proposals_queue_tests.rs"]
 pub mod queue;
 #[path = "write_time_tests.rs"]

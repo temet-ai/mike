@@ -27,6 +27,7 @@ pub mod claude_call;
 pub mod cli_call;
 pub mod codex_call;
 pub mod jev_call;
+mod kept;
 pub mod key_guard;
 pub mod key_probe;
 pub mod local_call;
@@ -299,17 +300,24 @@ impl OpenRouterClient {
         let client = self.provider_routed();
         let transport = ModelRef::parse(&client.inner.model).provider;
         let role = client.inner.role;
+        let request = kept::verdict_request(role, &client.inner.model, (system, user, &schema));
+        if let Some(answer) = kept::kept_verdict(&request) {
+            return Ok(answer);
+        }
         for attempt in 1..=MAX_ATTEMPTS {
             crate::scoped_work::execution::check_resource(transport, role).await?;
             pause_for_timeouts(transport).await;
-            let outcome = client.attempt_verdict(system, user, &schema).await;
+            let outcome = client
+                .attempt_verdict::<kept::WithSource<T>>(system, user, &schema)
+                .await;
             note_transport_outcome(transport, &outcome);
             match outcome {
-                Ok(result) => {
+                Ok((answered, usage)) => {
+                    kept::keep_verdict(&request, &answered, &usage);
                     health::record_success();
                     outage::note_success(role);
                     note_credit(transport, &client.credit_scope(), Credit::Answering);
-                    return Ok(result);
+                    return Ok((answered.parsed, usage));
                 }
                 Err(e) => {
                     if !is_retryable(&e) || attempt == MAX_ATTEMPTS {
