@@ -1,6 +1,6 @@
 use super::questions::key;
 use super::state::{
-    Criterion, Evidence, intake_criteria, is_rule, state, tail_lines, thread_criteria,
+    Criterion, Evidence, Part, intake_criteria, is_rule, state, tail_lines, thread_criteria,
 };
 use crate::store::persistence::acceptance_criteria::{
     AcceptanceCriteriaMap, AcceptanceCriterionRow,
@@ -11,6 +11,7 @@ fn criterion(text: &str, inferred: bool) -> Criterion {
         text: text.to_owned(),
         inferred,
         context: None,
+        so_far: None,
     }
 }
 
@@ -192,6 +193,7 @@ fn state_carries_the_end_of_the_digest_every_criterion_and_the_facts() {
             criterion("No secrets leak", false),
         ],
         &Evidence {
+            part: Part::Last,
             trajectory: &long,
             turn_end: "Done. Should I deploy it now?",
             earlier_turns: &earlier,

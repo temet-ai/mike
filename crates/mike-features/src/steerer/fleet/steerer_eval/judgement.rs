@@ -28,6 +28,9 @@ pub enum Abstention {
     DebouncedByAdvice,
     Unactionable,
     RepeatsLastDelivery,
+    AlreadyAssessed,
+    AssessmentUnreadable,
+    MoreEvidence,
     Note(NoteRefusal),
 }
 
@@ -54,6 +57,9 @@ impl Abstention {
             Self::DebouncedByTime => "debounced_by_time",
             Self::DebouncedByAdvice | Self::RepeatsLastDelivery => "debounced_by_advice",
             Self::Unactionable => "unactionable",
+            Self::AlreadyAssessed => "already_assessed",
+            Self::AssessmentUnreadable => "assessment_unreadable",
+            Self::MoreEvidence => "more_evidence",
             Self::Note(refusal) => refusal.code(),
         }
     }
@@ -95,6 +101,11 @@ impl Abstention {
                 "judged: the note would repeat the last one delivered to this session"
             }
             Self::Unactionable => "not judged: the advice needs a tool that is not available here",
+            Self::AlreadyAssessed => "not judged: a later assessment already covers this request",
+            Self::AssessmentUnreadable => {
+                "not judged: the saved assessment could not be read or saved"
+            }
+            Self::MoreEvidence => "not judged yet: more tool calls are waiting to be read",
             Self::Note(NoteRefusal::SessionNoteLimit) => {
                 "not judged: this session already received its limit of notes for now"
             }

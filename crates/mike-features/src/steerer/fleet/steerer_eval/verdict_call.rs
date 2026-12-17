@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use tracing::warn;
 
 use super::record::EvaluationScope;
+use crate::llm::openrouter::thread_call::{Answer, Continued};
 use crate::llm::{LlmCallContext, LlmError, OpenRouterClient};
 use crate::steerer::fleet::context::{DebounceLedger, EvalTarget};
 use crate::steerer::registry::Steerer;
@@ -33,7 +34,7 @@ pub fn resolve_effective_client(
 }
 
 pub enum VerdictAttempt {
-    Success(SteererVerdict),
+    Success(Box<Answer<SteererVerdict>>),
     Refused,
     Failed,
 }
@@ -68,19 +69,43 @@ fn allow_debounce_retry(
     }
 }
 
+pub struct Call<'a> {
+    pub llm: &'a OpenRouterClient,
+    pub system: &'a str,
+    pub full: &'a str,
+    pub continued: Option<Continued<'a>>,
+    pub saved: bool,
+}
+
+impl Call<'_> {
+    async fn ask(&self) -> Result<Answer<SteererVerdict>, LlmError> {
+        let schema = steerer_verdict_schema();
+        if self.saved {
+            return self
+                .llm
+                .verdict_in_thread(self.system, self.full, self.continued, &schema)
+                .await;
+        }
+        let (value, usage) = self
+            .llm
+            .verdict_with_usage(self.system, self.full, schema)
+            .await?;
+        Ok(Answer {
+            value,
+            usage,
+            conversation: None,
+        })
+    }
+}
+
 pub async fn attempt_verdict(
-    effective_llm: &OpenRouterClient,
-    system: &str,
-    user_msg: &str,
+    call: &Call<'_>,
     target: &EvalTarget,
     steerer: &Steerer,
     debounce: &mut HashMap<(String, i64), DebounceLedger>,
 ) -> VerdictAttempt {
-    match effective_llm
-        .verdict::<SteererVerdict>(system, user_msg, steerer_verdict_schema())
-        .await
-    {
-        Ok(v) => VerdictAttempt::Success(v),
+    match call.ask().await {
+        Ok(answer) => VerdictAttempt::Success(Box::new(answer)),
         Err(e) if e.is_refusal() => {
             log_verdict_call_refused(target, steerer.id, &e);
             allow_debounce_retry(debounce, target, steerer.id);

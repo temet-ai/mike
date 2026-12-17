@@ -17,7 +17,10 @@ pub use facts::{earlier_turns, ends_with_operator_question};
 pub use questions::{POINT, QUESTION_SET};
 
 pub const POLICY: Policy = Policy::new(POINT, PEOPLE_AND_SEATS).within(DAY);
-pub use state::{Criterion, Evidence, MAX_CRITERIA, intake_criteria, is_rule, thread_criteria};
+pub use state::{
+    Criterion, Evidence, MAX_CRITERIA, Part, SoFar, brief, intake_criteria, is_rule,
+    stands_every_turn, thread_criteria,
+};
 
 use crate::llm::decisions::point::{Asked, Decider};
 use crate::llm::decisions::record::DecisionSubject;
@@ -50,7 +53,7 @@ pub async fn check(
         .ask(
             QUESTION_SET,
             state::state(criteria, evidence),
-            questions::questions(criteria),
+            questions::questions(criteria, evidence.part),
             subject,
             json!({ "not_done_at": NOT_DONE_AT }),
         )

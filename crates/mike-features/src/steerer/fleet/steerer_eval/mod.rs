@@ -9,6 +9,7 @@ pub mod jev_note;
 pub mod judgement;
 pub mod log;
 pub mod note_gate_seam;
+pub mod portions;
 pub mod record;
 pub mod rollout;
 pub mod steps;
@@ -17,6 +18,7 @@ mod tests;
 pub mod turn_notes;
 pub mod verdict_call;
 pub mod verifier_seam;
+pub mod writer;
 
 pub use gate_probe::steerer_gate_probe;
 
@@ -36,6 +38,7 @@ use steps::{
     resolve_verdict_for_steerer,
 };
 
+use super::assessment::thread::Thread;
 use super::context::{DebounceLedger, EvalInputs, EvalTarget, FleetCtx, SteererSelection};
 use super::intervention::{
     FireContext, deterministic_overrides, record_and_broadcast, select_nudge_message,
@@ -86,6 +89,7 @@ impl EvalWindow<'_> {
 pub struct WindowState<'s> {
     debounce: &'s mut HashMap<(String, i64), DebounceLedger>,
     verifier_context: Option<VerifierJudgeContext>,
+    thread: Option<Box<Thread>>,
     session_notes: Option<SessionNotes>,
     session_block: Option<String>,
     outcome: &'s mut LlmCallOutcome,
@@ -327,6 +331,7 @@ pub async fn run_steerer_loop(
     let mut state = WindowState {
         debounce,
         verifier_context: None,
+        thread: None,
         session_notes: None,
         session_block: None,
         outcome,

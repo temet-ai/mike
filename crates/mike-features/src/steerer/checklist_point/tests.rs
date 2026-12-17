@@ -4,7 +4,7 @@ use super::compose::{Status, compose};
 use super::questions::{
     BROKEN, CLAIMS_FINISHED, DONE, MISSING, NOT_SHOWN_BROKEN, OPEN_STATED, key, questions,
 };
-use super::state::Criterion;
+use super::state::{Criterion, Part};
 use crate::llm::decisions::point::Asked;
 use crate::llm::decisions::{Answer, Question};
 use crate::steerer::verdict::{Need, SteererVerdict};
@@ -14,6 +14,7 @@ fn criterion(text: &str, inferred: bool) -> Criterion {
         text: text.to_owned(),
         inferred,
         context: None,
+        so_far: None,
     }
 }
 
@@ -71,7 +72,7 @@ fn compose_a_missing_goal_does_not_fire_unless_the_turn_claims_the_task_finished
 
 #[test]
 fn questions_ask_whether_the_turn_claims_the_task_finished() {
-    let asked = questions(&[criterion("A", false)]);
+    let asked = questions(&[criterion("A", false)], Part::Last);
     assert!(matches!(
         asked.get(CLAIMS_FINISHED),
         Some(Question::Noul { .. })
@@ -98,10 +99,13 @@ fn options(question: Option<&Question>) -> Vec<String> {
 
 #[test]
 fn questions_ask_an_outcome_for_a_goal_and_broken_for_a_rule() {
-    let asked = questions(&[
-        criterion("PR #256 merged and deployed on omit.", false),
-        criterion("Nothing on omit is touched.", false),
-    ]);
+    let asked = questions(
+        &[
+            criterion("PR #256 merged and deployed on omit.", false),
+            criterion("Nothing on omit is touched.", false),
+        ],
+        Part::Last,
+    );
     assert_eq!(
         options(asked.get(&key(0))),
         vec![DONE, MISSING, OPEN_STATED]

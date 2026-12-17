@@ -1,3 +1,5 @@
+use serde::{Deserialize, Serialize};
+
 use super::questions::{
     BROKEN, CLAIMS_FINISHED, DONE, MISSING, NOT_SHOWN_BROKEN, OPEN_STATED, key,
 };
@@ -8,7 +10,8 @@ use crate::steerer::verdict::{ChecklistItem, Need, SteererVerdict};
 pub const NOT_DONE_AT: f64 = 0.6;
 pub const CLAIMS_FINISHED_AT: f64 = 0.7;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Status {
     Done,
     OpenStated,

@@ -10,7 +10,7 @@ use super::support::{
 use crate::settings::SettingsOverlay;
 use crate::steerer::arming::has_explicit_done_claim;
 use crate::steerer::fleet::input_budget::VerifierInputBudget;
-use crate::steerer::fleet::verifier_judge::build_verifier_judge_context;
+use crate::steerer::fleet::verifier_judge::{JudgedSession, Reads, build_verifier_judge_context};
 use crate::store::RequestStore;
 use crate::store::persistence::test_support::acquire_ephemeral_db;
 use crate::store::retention::RetentionPolicy;
@@ -83,9 +83,12 @@ async fn context_builder_under_v1_issues_recent_and_counts_not_full_list() -> an
 
     let ctx = build_verifier_judge_context(
         &handle,
-        session_uuid,
-        Some(session_db_id),
-        None,
+        JudgedSession {
+            uuid: session_uuid,
+            db_id: Some(session_db_id),
+            turn_id: None,
+            reads: Reads::TurnAndSession,
+        },
         VerifierInputBudget::V1,
         None,
     )
@@ -129,9 +132,12 @@ async fn context_builder_uncapped_issues_full_list() -> anyhow::Result<()> {
 
     let ctx = build_verifier_judge_context(
         &handle,
-        session_uuid,
-        Some(session_db_id),
-        None,
+        JudgedSession {
+            uuid: session_uuid,
+            db_id: Some(session_db_id),
+            turn_id: None,
+            reads: Reads::TurnAndSession,
+        },
         VerifierInputBudget::Uncapped,
         None,
     )

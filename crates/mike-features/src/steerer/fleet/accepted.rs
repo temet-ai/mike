@@ -1,6 +1,7 @@
 use crate::scoped_work::execution;
 use crate::state::AppState;
 use crate::store::models::{ProxyEvent, ReminderSource, SystemReminder};
+use crate::store::persistence::scoped_work::checkpoints::NewCheckpoint;
 use crate::store::persistence::scoped_work::inputs::{Completion, Input, Step};
 use crate::store::persistence::steerer_repo::SteererPersist as _;
 use crate::store::persistence::steering_evaluations::{EvaluationVerdict, resolve::resolve_on};
@@ -26,6 +27,7 @@ struct Prepared {
     advisory: bool,
     push: bool,
     event: Option<ProxyEvent>,
+    assessment: Option<(i32, NewCheckpoint)>,
 }
 
 tokio::task_local! {static OUTPUT:RefCell<Prepared>;}
@@ -58,6 +60,10 @@ pub(crate) fn resolution(
             verdict,
         })
     });
+}
+
+pub(super) fn assessment(expected_version: i32, new: NewCheckpoint) {
+    OUTPUT.with(|p| p.borrow_mut().assessment = Some((expected_version, new)));
 }
 
 pub(super) fn broadcast(event: ProxyEvent) {
@@ -152,6 +158,9 @@ impl Prepared {
                     "evaluation already resolved".into(),
                 ));
             }
+        }
+        if let Some((expected_version, new)) = self.assessment.take() {
+            job.save_checkpoint_on(tx, expected_version, &new).await?;
         }
         Ok(result)
     }

@@ -4,7 +4,9 @@ use uuid::Uuid;
 
 use super::context::{EvalInputs, EvalTarget, FleetCtx};
 use super::input_budget::{VerifierInputBudget, project_prior_fires};
-use super::verifier_judge::{VerifierJudgeContext, build_verifier_judge_context};
+use super::verifier_judge::{
+    JudgedSession, Reads, VerifierJudgeContext, build_verifier_judge_context,
+};
 use crate::llm::decisions::point::Decider;
 use crate::steerer::arming::{ArmingState, derive_arming_state, has_explicit_done_claim};
 use crate::steerer::criteria_source_point;
@@ -88,7 +90,7 @@ pub async fn verifier_arming_check(
     steerer: &Steerer,
     eval_inputs: &EvalInputs,
     session_uuid: Option<Uuid>,
-    verifier_context: &mut Option<VerifierJudgeContext>,
+    (verifier_context, reads): (&mut Option<VerifierJudgeContext>, Reads),
     target: &EvalTarget,
 ) -> bool {
     if steerer.kind != "verifier" {
@@ -123,9 +125,12 @@ pub async fn verifier_arming_check(
                 let decider = criteria_source_decider(ctx, ph);
                 let mut context = build_verifier_judge_context(
                     ph,
-                    uuid,
-                    Some(db_id),
-                    eval_inputs.judged_turn_id,
+                    JudgedSession {
+                        uuid,
+                        db_id: Some(db_id),
+                        turn_id: eval_inputs.judged_turn_id,
+                        reads,
+                    },
                     budget,
                     decider.as_ref(),
                 )
@@ -156,9 +161,12 @@ pub async fn ensure_verifier_context_fallback(
     *verifier_context = Some(
         build_verifier_judge_context(
             ph,
-            uuid,
-            None,
-            eval_inputs.judged_turn_id,
+            JudgedSession {
+                uuid,
+                db_id: None,
+                turn_id: eval_inputs.judged_turn_id,
+                reads: Reads::TurnAndSession,
+            },
             budget,
             decider.as_ref(),
         )

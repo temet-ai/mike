@@ -11,7 +11,7 @@ mod trajectory_digest_tests;
 
 const NO_OP_OPERATIONS: &[&str] = &["read", "search", "fetch"];
 
-const DIGEST_MAX_CHARS: usize = 8_000;
+pub const DIGEST_MAX_CHARS: usize = 8_000;
 const DROPPED_NOTE: &str = "... (earlier tool calls dropped at the digest cap)";
 const TARGET_CHARS: usize = 120;
 const RESULT_HEAD_CHARS: usize = 80;
@@ -161,10 +161,15 @@ fn call_line(
     )
 }
 
+struct DigestLine {
+    text: String,
+    calls: usize,
+}
+
 fn digest_lines(
     rows: &[TurnToolCallMetaRow],
     details: &HashMap<String, ToolCallDetail>,
-) -> Vec<String> {
+) -> Vec<DigestLine> {
     let mut lines = Vec::with_capacity(rows.len());
     let mut i = 0;
     while i < rows.len() {
@@ -173,17 +178,23 @@ fn digest_lines(
             while i < rows.len() && is_no_op_success(&rows[i]) {
                 i += 1;
             }
-            lines.push(folded_line(&rows[start..i], start, details));
+            lines.push(DigestLine {
+                text: folded_line(&rows[start..i], start, details),
+                calls: i - start,
+            });
         } else {
-            lines.push(call_line(&rows[i], i, details));
+            lines.push(DigestLine {
+                text: call_line(&rows[i], i, details),
+                calls: 1,
+            });
             i += 1;
         }
     }
     lines
 }
 
-fn newest_within_cap(lines: &[String]) -> String {
-    let all: usize = lines.iter().map(|l| l.len() + 1).sum();
+fn newest_within_cap(lines: &[DigestLine]) -> String {
+    let all: usize = lines.iter().map(|l| l.text.len() + 1).sum();
     let mut out = String::with_capacity(all.min(DIGEST_MAX_CHARS));
     let kept = if all <= DIGEST_MAX_CHARS {
         lines.len()
@@ -196,13 +207,13 @@ fn newest_within_cap(lines: &[String]) -> String {
             .iter()
             .rev()
             .take_while(|l| {
-                used += l.len() + 1;
+                used += l.text.len() + 1;
                 used <= budget
             })
             .count()
     };
     for line in &lines[lines.len() - kept..] {
-        out.push_str(line);
+        out.push_str(&line.text);
         out.push('\n');
     }
     out
@@ -216,4 +227,26 @@ pub fn build_trajectory_digest(
         return String::new();
     }
     newest_within_cap(&digest_lines(rows, details))
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Taken {
+    pub text: String,
+    pub calls: usize,
+}
+
+pub fn take_portion(
+    rows: &[TurnToolCallMetaRow],
+    details: &HashMap<String, ToolCallDetail>,
+) -> Taken {
+    let mut taken = Taken::default();
+    for line in digest_lines(rows, details) {
+        if taken.text.len() + line.text.len() + 1 > DIGEST_MAX_CHARS {
+            break;
+        }
+        taken.text.push_str(&line.text);
+        taken.text.push('\n');
+        taken.calls += line.calls;
+    }
+    taken
 }

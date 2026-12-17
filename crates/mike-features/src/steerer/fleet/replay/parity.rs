@@ -10,6 +10,7 @@ use crate::dossier::render::steerer::RECENT_REACTIONS_HEADING;
 use crate::dossier::render::steerer_notes::{
     EARLIER_NOTES_HEADING, EARLIER_TURNS_HEADING, TURN_OPENING_HEADING,
 };
+use crate::steerer::fleet::assessment::render::BLOCK_HEADING;
 use crate::steerer::fleet::input_budget::VerifierInputBudget;
 use crate::store::persistence::PersistHandle;
 
@@ -26,6 +27,7 @@ const SECTION_PREFIXES: &[(&str, &str)] = &[
     ("trajectory_digest", "Trajectory digest"),
     ("session_action_list", "Session action list"),
     ("prior_fires", "Prior fires this session"),
+    ("assessment", BLOCK_HEADING),
     ("thread_criteria", "Operator-approved acceptance criteria"),
     ("intake_criteria", "Acceptance criteria authored at intake"),
     ("checklist_instruction", "Populate `checklist`"),
