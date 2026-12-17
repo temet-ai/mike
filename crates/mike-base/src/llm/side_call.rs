@@ -295,10 +295,6 @@ impl SideCallChain {
             .collect()
     }
 
-    pub fn left_out(&self) -> &[SkippedModel] {
-        &self.left_out
-    }
-
     pub fn len(&self) -> usize {
         self.links.len()
     }

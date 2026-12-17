@@ -260,10 +260,6 @@ impl Capabilities {
         })
     }
 
-    pub fn can_run_stored(&self, stored: &str) -> Verdict {
-        self.can_run(&ModelRef::parse(stored))
-    }
-
     pub fn unchecked(&self, model: &ModelRef) -> Vec<Capability> {
         Capability::for_provider(model.provider)
             .iter()

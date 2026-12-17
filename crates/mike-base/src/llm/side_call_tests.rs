@@ -410,8 +410,8 @@ async fn chain_skips_links_machine_cannot_run() -> anyhow::Result<()> {
     });
 
     assert_eq!(chain.len(), 1);
-    assert_eq!(chain.left_out().len(), 1);
-    assert_eq!(chain.left_out()[0].model, "agy/gemini-low");
+    assert_eq!(chain.left_out.len(), 1);
+    assert_eq!(chain.left_out[0].model, "agy/gemini-low");
     let outcome = chain
         .verdict::<TestVerdict>("sys", "user", test_schema())
         .await?;
