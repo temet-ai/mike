@@ -11,6 +11,8 @@ use super::provisioning::{
 };
 use super::url::replace_db_name;
 
+const DROP_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
 static BOOTSTRAP: OnceCell<Option<Arc<TestDbContext>>> = OnceCell::const_new();
 
 static RUN_DB_READY: OnceCell<String> = OnceCell::const_new();
@@ -217,12 +219,20 @@ fn run_cleanup_drop(admin_url: String, db_name: String) {
     let Some(rt) = build_cleanup_runtime(&db_name) else {
         return;
     };
-    if let Err(e) = rt.block_on(drop_database(&admin_url, &db_name)) {
-        tracing::warn!(
+    let dropped = rt.block_on(async {
+        tokio::time::timeout(DROP_WAIT, drop_database(&admin_url, &db_name)).await
+    });
+    match dropped {
+        Ok(Ok(())) => {}
+        Ok(Err(e)) => tracing::warn!(
             db = %db_name,
             error = %e,
             "TestDbHandle::Drop cleanup failed; ephemeral DB may be orphaned"
-        );
+        ),
+        Err(_) => tracing::debug!(
+            db = %db_name,
+            "TestDbHandle::Drop stopped waiting; the server finishes the drop once this process closes its logins"
+        ),
     }
 }
 

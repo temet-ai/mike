@@ -161,7 +161,7 @@ where
     F: FnMut(Pass) -> Fut,
     Fut: Future<Output = bool>,
 {
-    schedule.switch(toggles.toggles().wright);
+    schedule.switch(toggles.toggles().wright, &notices.state());
     tokio::select! {
         biased;
         () = shutdown.cancelled() => return false,
@@ -215,10 +215,11 @@ impl Schedule {
             .min(Instant::now() + TOGGLE_POLL)
     }
 
-    fn switch(&mut self, enabled: bool) {
+    fn switch(&mut self, enabled: bool, state: &MikeState) {
         if enabled == self.enabled {
             return;
         }
+        self.wakes.pass_over(state);
         log_toggled(enabled);
         self.enabled = enabled;
         if enabled {

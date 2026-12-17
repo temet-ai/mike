@@ -9,8 +9,8 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::notices::Notices;
-use super::wakes::{Wakes, Woken, scopes};
+use super::notices::{Noticed, Notices};
+use super::wakes::{CHANGE_DELAY, Wakes, Woken, scopes};
 use super::{Pass, Schedule, TICK, TOGGLE_POLL, WORKER, watch};
 use crate::change_feed::ChangeFeed;
 use crate::feature_toggles::FeatureToggles;
@@ -226,7 +226,7 @@ struct Watched {
     states: Sender<Arc<MikeState>>,
     feed: ChangeFeed,
     passes: RefCell<Vec<(Duration, Pass)>>,
-    skips: RefCell<Option<String>>,
+    skips: RefCell<(Option<String>, i32)>,
 }
 
 impl Watched {
@@ -256,7 +256,7 @@ impl Watched {
                 async move { holds_role }
             })
         );
-        *self.skips.borrow_mut() = record.last_skip();
+        *self.skips.borrow_mut() = (record.last_skip(), record.counts_for_tests().skips);
     }
 
     fn woken(&self) -> Vec<(u64, Vec<Topic>)> {
@@ -329,7 +329,7 @@ async fn a_switched_off_watch_keeps_no_change_and_is_recorded_while_notices_arri
     };
     watched.run(false, true, traffic).await;
     assert!(watched.passes.borrow().is_empty());
-    assert_eq!(watched.skips.borrow().as_deref(), Some("toggle_off"));
+    assert_eq!(*watched.skips.borrow(), (Some("toggle_off".to_owned()), 4));
 }
 
 #[tokio::test(start_paused = true)]
@@ -360,11 +360,20 @@ async fn a_closed_state_channel_leaves_the_five_minute_pass() {
 
 #[tokio::test]
 async fn switching_on_makes_a_regular_pass_due_at_once_and_drops_what_was_seen() {
-    let mut schedule = Schedule::new(false, &state());
-    assert!(schedule.wake() <= Instant::now() + TOGGLE_POLL);
+    let mut schedule = Schedule::new(true, &state());
+    schedule.holds_role = true;
     schedule.next_regular = Instant::now() + TICK;
-    schedule.switch(true);
+    schedule.note(Noticed::RequestError, &state());
+    schedule.note(Noticed::State, &down(1));
+    assert!(schedule.wakes.next_due().is_some());
+
+    schedule.switch(false, &down(1));
+    assert_eq!(schedule.wakes.next_due(), None);
+    assert!(schedule.wake() <= Instant::now() + TOGGLE_POLL);
+    schedule.switch(true, &down(1));
     assert_eq!(schedule.due(Instant::now()), Some(Pass::Regular));
     assert_eq!(schedule.due(Instant::now()), None);
+    let after_both_delays = Instant::now() + CHANGE_DELAY + SECOND;
+    assert_eq!(schedule.due(after_both_delays), None);
     assert!(schedule.wake() <= Instant::now() + TOGGLE_POLL);
 }
