@@ -38,3 +38,25 @@ async fn a_lost_claim_cannot_replace_a_newer_assessment() -> anyhow::Result<()> 
     }
     stage.cleanup().await
 }
+
+#[tokio::test]
+async fn an_unreadable_assessment_ends_the_attempt_without_a_question() -> anyhow::Result<()> {
+    let stage = Stage::new().await?;
+    let session = stage.session(&["It ships."]).await?;
+    let turn = stage.turn(session, &bash(&["one"]), "It is done.").await?;
+    stage.judge(session, turn, stage.here).await?;
+    sqlx::query("UPDATE state.actor_checkpoints SET body='{\"items\": 7}'")
+        .execute(stage.db.pool())
+        .await?;
+    let turn = stage.turn(session, &bash(&["two"]), "It is done.").await?;
+    stage.queue(session, turn, stage.verifier).await?;
+    let job = stage.claim(stage.here).await?;
+    let done = stage.run(&job).await?;
+    assert!(
+        matches!(done, Completion::Failure("assessment_unreadable")),
+        "{done:?}"
+    );
+    assert_eq!(stage.jev.asked().len(), 1);
+    assert_eq!(stage.saved(&job).await?.version, 1);
+    stage.cleanup().await
+}

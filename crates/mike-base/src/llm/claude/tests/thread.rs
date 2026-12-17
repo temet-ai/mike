@@ -21,6 +21,7 @@ from=
 prev=
 for arg in "$@"; do [ "$prev" = "--resume" ] && from=$arg; prev=$arg; done
 printf '%s|%s|%s|%s\n' "$from" "$input" "$PWD" "$*" >> {log}
+if [ "$from" = "broken" ]; then echo "the service is overloaded" >&2; exit 1; fi
 if [ -n "$from" ] && [ ! -f "{saved}/$from" ]; then
   echo "No conversation found with session ID: $from" >&2; exit 1
 fi
@@ -120,5 +121,26 @@ async fn a_missing_conversation_is_answered_from_the_full_message() -> anyhow::R
         .map(|c| (c[0].as_str(), c[1].as_str()))
         .collect();
     assert_eq!(said, [("gone", "news"), ("", "everything")]);
+    Ok(())
+}
+
+#[tokio::test]
+#[serial_test::serial(llm_provider)]
+async fn a_continued_call_that_fails_is_asked_again_from_the_full_message() -> anyhow::Result<()> {
+    let claude = ThreadedClaude::install()?;
+    let schema = schema();
+    let answer = writer()?
+        .verdict_in_thread::<Value>("judge", "everything", continued("broken", "news"), &schema)
+        .await?;
+    let kept = answer
+        .conversation
+        .ok_or_else(|| anyhow::anyhow!("the answer was not kept"))?;
+    assert_eq!(kept.forked_from, None);
+    let calls = claude.calls()?;
+    let said: Vec<(&str, &str)> = calls
+        .iter()
+        .map(|c| (c[0].as_str(), c[1].as_str()))
+        .collect();
+    assert_eq!(said, [("broken", "news"), ("", "everything")]);
     Ok(())
 }

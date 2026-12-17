@@ -179,3 +179,40 @@ async fn every_tool_call_is_read_once_across_portions() -> anyhow::Result<()> {
     assert_eq!(calls, 3, "two accepted portions and one that was not");
     stage.cleanup().await
 }
+
+#[tokio::test]
+async fn a_backlog_longer_than_one_claim_goes_on_in_the_next() -> anyhow::Result<()> {
+    let stage = Stage::new().await?;
+    let session = stage.session(&["It ships."]).await?;
+    let turn = stage
+        .turn(session, &commands(0, 400), "It is done.")
+        .await?;
+    stage.queue(session, turn, stage.verifier).await?;
+    let first = stage.claim(stage.here).await?;
+    let waited = stage.run(&first).await?;
+    assert!(
+        matches!(waited, Completion::Wait("more_evidence", 1)),
+        "{waited:?}"
+    );
+    let saved = stage.saved(&first).await?;
+    assert_eq!((saved.version, saved.input_done), (8, false));
+    stage.expire(&first).await?;
+    sqlx::query("UPDATE state.session_inputs SET due_at=now() WHERE id=$1")
+        .bind(first.item)
+        .execute(stage.db.pool())
+        .await?;
+    let second = stage.claim(stage.here).await?;
+    assert_eq!((second.item, second.failures), (first.item, 0));
+    let done = stage.run(&second).await?;
+    assert!(
+        matches!(done, Completion::Accepted("evaluated", _)),
+        "{done:?}"
+    );
+    assert!(stage.saved(&second).await?.input_done);
+    let asked = stage.jev.asked();
+    let portions: Vec<&str> = asked.iter().map(trajectory).collect();
+    let seen = commands_in(&portions);
+    assert_eq!(seen.len(), 400);
+    assert!(seen.values().all(|times| *times == 1));
+    stage.cleanup().await
+}

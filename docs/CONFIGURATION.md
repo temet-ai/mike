@@ -2,7 +2,7 @@
 title: Configuration
 status: active
 created: 2026-07-08
-updated: 2026-12-08
+updated: 2026-12-17
 summary: Boot configuration reference — the four-layer precedence including the per-user config file, how MIKE_* environment variables map to fields, every documented knob and its real default, the variables that are special-cased or ignored, and persistent storage setup.
 ---
 
@@ -385,6 +385,13 @@ variables never reach it and the call does not return through mike's own proxy. 
 rejects `--effort` is resent without it). The call is recorded in `llm.calls` with transport
 `claude`, the session id as `generation_id` and the token counts Claude reports; `cost_usd` is
 null because the call runs on the subscription, so the daily spend ceiling does not count it.
+
+The verifier's written verdicts are the one exception to `--no-session-persistence`. Claude Code saves
+those conversations, so the next check of the same session can go on from them with
+`--resume <id> --fork-session`. They run in the folder `claude-threads` under mike's state directory, and
+the transcripts are in Claude Code's own project folder for it under `~/.claude/projects`, where Claude
+Code deletes them after 30 days. With `steerer.retain_pass_verdicts` off no conversation is saved or
+continued.
 
 ### Running a worker on Codex instead of OpenRouter
 
