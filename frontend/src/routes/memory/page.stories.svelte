@@ -29,7 +29,7 @@
 		{
 			id: 2,
 			uuid: '018f7000-0000-7000-8000-000000000002',
-			kind: 'nightly',
+			kind: 'upkeep',
 			trigger: 'schedule',
 			status: 'completed',
 			started_at: '2026-07-29T03:00:00Z',
@@ -327,7 +327,16 @@
 				});
 			}
 			if (url.includes('/api/memory/consolidation/runs')) {
-				return jsonResponse({ items: RUNS, total_count: RUNS.length, limit: 30, offset: 0 });
+				const search = new URL(url, 'http://localhost').searchParams;
+				const kind = search.get('kind');
+				const limit = Number(search.get('limit') ?? '50');
+				const filtered = kind ? RUNS.filter((r) => r.kind === kind) : RUNS;
+				return jsonResponse({
+					items: filtered.slice(0, limit),
+					total_count: filtered.length,
+					limit,
+					offset: 0
+				});
 			}
 			if (url.includes('/api/memory/relations/')) {
 				const match = url.match(/\/api\/memory\/relations\/(\d+)\/(confirm|reject)/);
@@ -393,7 +402,7 @@
 		const canvas = within(canvasElement);
 
 		await expect(canvas.getByText(/your files are not altered/i)).toBeInTheDocument();
-		await expect(await canvas.findByText('Last nightly run')).toBeInTheDocument();
+		await expect(await canvas.findByText('Last nightly upkeep')).toBeInTheDocument();
 		await expect(
 			await canvas.findByText(renderedText(ARCHIVED_ACTION.lesson_text))
 		).toBeInTheDocument();
