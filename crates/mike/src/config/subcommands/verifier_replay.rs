@@ -36,6 +36,14 @@ pub(super) async fn verifier_replay(args: VerifierReplayArgs, cli: CliOverrides)
     let ph = PersistHandle::connect_read_only(database_url)
         .await
         .context("verifier-replay: could not connect to the capture database")?;
+    if let Some(count) = args.written {
+        let replay = load_replay_steerer(&ph).await?;
+        let out = args.out.as_deref().context("--written requires --out")?;
+        let sink = Arc::new(FileSink::create(&calls_path_for(out))?);
+        let writer = build_client(&ph, &replay, &config, &args, &sink).await?;
+        let judges = (&replay, &writer);
+        return super::verifier_replay_thread::written(&ph, &args, cli, judges, count).await;
+    }
     if args.thread {
         return super::verifier_replay_thread::run(&ph, &args, cli).await;
     }

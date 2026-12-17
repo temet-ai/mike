@@ -194,6 +194,12 @@ pub struct VerifierReplayArgs {
         help = "Judge the recorded visits of every session with two or more again, each continuing the assessment of the one before, and write the differing answers to --out"
     )]
     pub thread: bool,
+    #[arg(
+        long,
+        requires_all = ["thread", "execute"],
+        help = "Judge this many repeat written verdicts three ways instead: as before, from the saved assessment, and continuing the conversation of the visit before"
+    )]
+    pub written: Option<usize>,
     #[arg(long, value_parser = parse_timestamp)]
     pub since: Option<DateTime<Utc>>,
     #[arg(long, value_parser = parse_timestamp)]

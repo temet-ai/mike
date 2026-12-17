@@ -7,10 +7,13 @@ use serde_json::{Value, json};
 
 use super::VerifierReplayArgs;
 use crate::config::CliOverrides;
+use crate::llm::OpenRouterClient;
 use crate::steerer::fleet::replay::thread::{
-    Difference, ThreadReport, recorded_side, replay_threads, summary,
+    Difference, ThreadReport, Walk, recorded_side, replay_threads, summary,
 };
 use crate::steerer::fleet::replay::visits;
+use crate::steerer::fleet::replay::written::{Compared, WrittenReplay, repeats};
+use crate::steerer::fleet::{ReplaySteerer, VerifierInputBudget};
 use crate::store::persistence::PersistHandle;
 
 fn order(difference: &Difference) -> u64 {
@@ -85,5 +88,68 @@ pub(super) async fn run(
         "done_by_probability": { "from": [0.0, 0.6, 0.7, 0.8, 0.9], "bands": report.bands },
     });
     println!("{}", serde_json::to_string_pretty(&printed)?);
+    Ok(())
+}
+
+fn blind_verdicts(compared: &Compared) -> (Value, Value) {
+    let mut sides = [
+        ("today", &compared.today),
+        ("saved", &compared.saved),
+        ("continued", &compared.continued),
+    ];
+    let shift = usize::try_from(compared.request_id % 6).unwrap_or(0);
+    sides.rotate_left(shift % 3);
+    if shift >= 3 {
+        sides.swap(0, 1);
+    }
+    let id = compared.request_id;
+    let [a, b, c] = sides;
+    let question = json!({
+        "id": id, "session_id": compared.session_id, "turn_id": compared.turn_id,
+        "a": a.1, "b": b.1, "c": c.1, "message": compared.message,
+    });
+    let key = json!({"id": id, "a": a.0, "b": b.0, "c": c.0, "forked": compared.forked});
+    (question, key)
+}
+
+pub(super) async fn written(
+    ph: &PersistHandle,
+    args: &VerifierReplayArgs,
+    cli: CliOverrides,
+    (steerer, writer): (&ReplaySteerer, &OpenRouterClient),
+    count: usize,
+) -> Result<()> {
+    let (Some(since), Some(until), Some(out)) = (args.since, args.until, &args.out) else {
+        anyhow::bail!("--written needs --since, --until and --out");
+    };
+    let sessions = visits::load(ph, since, until).await?;
+    let (jev, _) = super::decisions::read_only_client(cli, ph).await?;
+    let replay = WrittenReplay {
+        steerer,
+        writer,
+        budget: VerifierInputBudget::from_setting(&args.arm),
+    };
+    let mut done = Vec::new();
+    for pair in repeats(&sessions) {
+        if done.len() == count {
+            break;
+        }
+        match replay.compare(&mut Walk::new(ph, &jev), pair).await {
+            Ok(compared) => done.push(compared),
+            Err(error) => eprintln!("skipped request {}: {error}", pair.0[pair.2].request_id),
+        }
+    }
+    let (questions, keys): (Vec<Value>, Vec<Value>) = done.iter().map(blind_verdicts).unzip();
+    write_lines(out, &questions)?;
+    write_lines(&out.with_extension("key.jsonl"), &keys)?;
+    let fired = |side: fn(&Compared) -> bool| done.iter().filter(|c| side(c)).count();
+    println!(
+        "{} repeat visits; fires: today {}, saved {}, continued {}; {} continued a conversation",
+        done.len(),
+        fired(|c| c.today.fires),
+        fired(|c| c.saved.fires),
+        fired(|c| c.continued.fires),
+        fired(|c| c.forked),
+    );
     Ok(())
 }

@@ -889,6 +889,28 @@ input waits. See [Waiting without asking again](SCOPED_WORK.md#waiting-without-a
 | `refused_by` | `TEXT` | The resource and the limit of the last refusal, such as `claude: rate_limit` |
 | `refusals` | `INTEGER NOT NULL` | Attempts that had to wait because a resource refused |
 
+### `state.actor_checkpoints`
+
+What one actor has concluded about one session, one row per accepted version (`20261231210800`). Rows are
+only added. See [Continuing actor threads](SCOPED_WORK.md#continuing-actor-threads).
+
+| Column | Type | Purpose |
+|---|---|---|
+| `id` | `BIGINT` | Identity primary key |
+| `work_id` | `BIGINT NOT NULL` | References `state.session_work(id)` with `ON DELETE CASCADE`; unique with `version` |
+| `version` | `INTEGER NOT NULL` | 1 and up; a save names the version it continues from |
+| `input_id` | `BIGINT` | References `state.session_inputs(id)` with `ON DELETE SET NULL`; unique where `input_done` |
+| `input_done` | `BOOLEAN NOT NULL` | True when accepted with the input's result, false for a portion read on the way |
+| `turn_id` | `BIGINT` | The turn last judged; references `memory.operator_turns(id)` with `ON DELETE SET NULL` |
+| `through_request_id`, `through_ord` | `BIGINT`, `INTEGER NOT NULL` | The last tool call read |
+| `through_ask_id` | `BIGINT` | The newest entry of the ask ledger taken into account |
+| `fence` | `BIGINT NOT NULL` | The claim that saved it |
+| `rubric`, `model` | `TEXT NOT NULL` | The question set with a hash of the prompt, and the model that answered last |
+| `conversation` | `JSONB` | The provider conversation the next call may fork from |
+| `read_calls` | `BIGINT[] NOT NULL` | `tools.uses` ids this version read, at most 500 |
+| `body` | `JSONB NOT NULL` | The assessment |
+| `created_at` | `TIMESTAMPTZ NOT NULL` | When |
+
 ### `state.session_resource_pause`
 
 A resource nobody may use until `until_at` (`20261231210100`): a provider, a provider and role,

@@ -10,6 +10,7 @@ pub mod tests_db;
 pub mod tests_visibility;
 pub mod thread;
 pub mod visits;
+pub mod written;
 
 use std::sync::Arc;
 use std::time::Duration;
