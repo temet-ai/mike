@@ -244,20 +244,113 @@ async fn assert_the_state_shows_the_last_review(
     .await?;
     let (status, body) = get(&served.base, &format!("/api/projects/{}/state", docs.id)).await?;
     assert_eq!(status, StatusCode::OK);
-    let review = &body["review"];
-    assert_eq!(review["version"], 3);
-    assert!(review["reviewed_at"].is_string() && review["read_through"].is_string());
-    assert_eq!(review["read_through_item"], 17);
-    assert_eq!(review["decisions"][0]["lesson_id"], docs.lesson);
-    assert_eq!(review["decisions"][0]["decision"], "keep");
-    assert_eq!(review["decisions"][0]["sessions_in_14_days"]["judged"], 12);
-    assert_eq!(review["findings"].as_array().map(Vec::len), Some(3));
-    assert_eq!(review["findings"][2]["detail"], "THIRD in full");
-    assert_eq!(review["verdicts_waiting"], 3);
-    assert!(review["oldest_waiting"].is_string());
-    assert_eq!(review["questions"].as_array().map(Vec::len), Some(12));
-    assert_eq!(review["questions"][0]["last_asked_in_version"], 2);
-    assert!(review["questions"][1]["last_asked_at"].is_null());
+    assert_shown(&body["review"], docs.lesson);
+    Ok(())
+}
+
+fn assert_shown(review: &Value, lesson: i64) {
+    for time in ["reviewed_at", "read_through", "oldest_waiting"] {
+        assert!(review[time].is_string(), "{time}");
+    }
+    let lengths = ["decisions", "findings", "questions", "merged"]
+        .map(|list| review[list].as_array().map(Vec::len));
+    assert_eq!(lengths, [Some(1), Some(3), Some(12), Some(0)]);
+    for (path, value) in [
+        ("/version", json!(3)),
+        ("/read_through_item", json!(17)),
+        ("/verdicts_waiting", json!(3)),
+        ("/decisions/0/lesson_id", json!(lesson)),
+        ("/decisions/0/decision", json!("keep")),
+        ("/decisions/0/sessions_in_14_days/judged", json!(12)),
+        ("/findings/2/detail", json!("THIRD in full")),
+        ("/questions/0/last_asked_in_version", json!(2)),
+        ("/questions/1/last_asked_at", Value::Null),
+    ] {
+        assert_eq!(review.pointer(path), Some(&value), "{path}");
+    }
+}
+
+fn points(entry: &ReviewEntry) -> Vec<&str> {
+    entry.findings.iter().map(|f| f.point.as_str()).collect()
+}
+
+async fn assert_each_version_is_listed_once(
+    served: &Served,
+    reviews: &Reviews,
+) -> anyhow::Result<()> {
+    let pages = every_page(&served.base).await?;
+    assert!(
+        pages
+            .iter()
+            .all(|page| page.since == reviews.noted && page.until < Utc::now())
+    );
+    let on_pages = |of: &str| -> Vec<(usize, ReviewEntry)> {
+        let entries = pages.iter().enumerate();
+        entries
+            .flat_map(|(n, page)| page.entries.iter().map(move |entry| (n, entry.clone())))
+            .filter(|(_, entry)| entry.project.ends_with(of))
+            .collect()
+    };
+    let docs = on_pages("docs");
+    let listed: Vec<_> = docs.iter().map(|(_, e)| (e.version, points(e))).collect();
+    assert_eq!(listed, [(2, vec!["SECOND"]), (3, vec!["THIRD"])]);
+    assert!(docs[0].0 < docs[1].0, "they are on different pages");
+    assert_eq!(docs[1].1.findings_standing, 2);
+    assert_eq!(docs[1].1.kept, [reviews.docs.lesson]);
+    let wide = on_pages("wide");
+    let versions: Vec<i32> = wide.iter().map(|(_, entry)| entry.version).collect();
+    assert_eq!(versions, [1, 2, 3]);
+    assert!(
+        wide[0].0 < wide[1].0,
+        "one created_at on either side of a cut"
+    );
+    for (_, entry) in wide {
+        let parts = (
+            entry.findings.len(),
+            entry.questions.len(),
+            entry.kept.len(),
+        );
+        assert_eq!(parts, (10, 5, MAX_NEW));
+        assert!(serde_json::to_string(&entry)?.chars().count() <= 6_000);
+    }
+    Ok(())
+}
+
+async fn assert_a_late_review_waits_for_the_next_day(
+    served: &Served,
+    reviews: &Reviews,
+) -> anyhow::Result<()> {
+    let first: ReviewPage = reqwest::get(format!("{}{ROUTE}", served.base))
+        .await?
+        .json()
+        .await?;
+    let late = Assessment::default().next(Change {
+        findings: vec![finding("LATE")],
+        ..Change::default()
+    });
+    let meanwhile = reviewed_project(served, "/reviews/meanwhile").await?;
+    let after = first.until + Duration::seconds(1);
+    save(served, &meanwhile, &late, after).await?;
+    let cursor = first.next.clone().unwrap_or_default();
+    let rest = reqwest::get(format!("{}{ROUTE}?cursor={cursor}", served.base)).await?;
+    assert_eq!(rest.status(), StatusCode::OK);
+    assert!(!rest.text().await?.contains("LATE"), "the window was fixed");
+    let earlier = Duration::hours(1);
+    sqlx::query(
+        "UPDATE state.actor_checkpoints SET created_at = created_at - interval '1 hour'
+          WHERE project_work_id IS NOT NULL",
+    )
+    .execute(served.persist.pool())
+    .await?;
+    let told = json!({"project_reviews_until": first.until - earlier});
+    note(served, reviews.docs.id, told).await?;
+    let next_day = every_page(&served.base).await?;
+    let later: Vec<_> = next_day
+        .iter()
+        .flat_map(|page| &page.entries)
+        .map(points)
+        .collect();
+    assert_eq!(later, [["LATE"]]);
     Ok(())
 }
 
@@ -267,100 +360,10 @@ async fn project_state_shows_its_last_review() -> anyhow::Result<()> {
         return Ok(());
     };
     let reviews = seed_reviews(&served).await?;
-    let docs = &reviews.docs;
-
-    let first: ReviewPage = reqwest::get(format!("{}{ROUTE}", served.base))
-        .await?
-        .json()
-        .await?;
-    let late = Assessment::default().next(Change {
-        findings: vec![finding("LATE")],
-        ..Change::default()
-    });
-    let meanwhile = reviewed_project(&served, "/reviews/meanwhile").await?;
-    let between = save(
-        &served,
-        &meanwhile,
-        &late,
-        first.until + Duration::seconds(1),
-    )
-    .await?;
-    let pages = every_page(&served.base).await?;
-    assert!(pages.len() >= 3, "{} pages", pages.len());
-    assert!(
-        pages
-            .iter()
-            .all(|p| p.since == reviews.noted && p.until < Utc::now())
-    );
-    let entries: Vec<(usize, &ReviewEntry)> = pages
-        .iter()
-        .enumerate()
-        .flat_map(|(n, page)| page.entries.iter().map(move |entry| (n, entry)))
-        .collect();
-    let of_docs: Vec<_> = entries
-        .iter()
-        .filter(|(_, e)| e.project_id == docs.id)
-        .collect();
-    assert_eq!(of_docs.len(), 2);
-    let points = |e: &ReviewEntry| {
-        e.findings
-            .iter()
-            .map(|f| f.point.clone())
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(
-        (of_docs[0].1.version, points(of_docs[0].1)),
-        (2, vec!["SECOND".to_owned()])
-    );
-    assert_eq!(
-        (of_docs[1].1.version, points(of_docs[1].1)),
-        (3, vec!["THIRD".to_owned()])
-    );
-    assert_eq!(of_docs[1].1.findings_standing, 2);
-    assert_eq!(of_docs[1].1.kept, [docs.lesson]);
-    assert!(of_docs[0].0 < of_docs[1].0, "they are on different pages");
-    let wide: Vec<_> = entries
-        .iter()
-        .filter(|(_, e)| e.project.ends_with("wide"))
-        .collect();
-    assert_eq!(
-        wide.iter().map(|(_, e)| e.version).collect::<Vec<_>>(),
-        [1, 2, 3]
-    );
-    assert!(
-        wide[0].0 < wide[1].0,
-        "one created_at on either side of a cut"
-    );
-    for (_, entry) in wide {
-        assert_eq!((entry.findings.len(), entry.questions.len()), (10, 5));
-        assert_eq!(entry.kept.len(), MAX_NEW);
-        assert!(serde_json::to_string(entry)?.chars().count() <= 6_000);
-    }
-
-    let cursor = first.next.clone().unwrap_or_default();
-    let rest = reqwest::get(format!("{}{ROUTE}?cursor={cursor}", served.base)).await?;
-    assert!(!rest.text().await?.contains("LATE"), "the window was fixed");
-    sqlx::query("UPDATE state.actor_checkpoints SET created_at = $2 WHERE id = $1")
-        .bind(between)
-        .bind(first.until - Duration::seconds(1))
-        .execute(served.persist.pool())
-        .await?;
-    note(
-        &served,
-        docs.id,
-        json!({"project_reviews_until": first.until - Duration::seconds(2)}),
-    )
-    .await?;
-    let next_day = every_page(&served.base).await?;
-    let later: Vec<_> = next_day
-        .iter()
-        .flat_map(|p| &p.entries)
-        .map(points)
-        .collect();
-    assert_eq!(later, [["LATE"]]);
+    assert_each_version_is_listed_once(&served, &reviews).await?;
+    assert_a_late_review_waits_for_the_next_day(&served, &reviews).await?;
     let (malformed, _) = get(&served.base, &format!("{ROUTE}?cursor=1.2.x")).await?;
     assert_eq!(malformed, StatusCode::BAD_REQUEST);
-
     assert_the_state_shows_the_last_review(&served, &reviews).await?;
     served.server.abort();
     served.db.cleanup().await

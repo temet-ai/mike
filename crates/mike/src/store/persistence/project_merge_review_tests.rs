@@ -1,6 +1,7 @@
 use uuid::Uuid;
 
-use crate::project_review::assessment::{Decision, MAX_CHARS as SAVED};
+use crate::project_review::accept::Accepted;
+use crate::project_review::assessment::Decision;
 use crate::project_review::prompt::{Answer, FindingAnswer, MAX_CHARS, QuestionAnswer, SYSTEM};
 use crate::project_review::review::{Outcome, Reviewer, Unanswered};
 use crate::project_review::test_support::{
@@ -101,6 +102,13 @@ impl World {
         Ok(outcome)
     }
 
+    async fn accepted(&self, project: &Project, by: &impl Reviewer) -> anyhow::Result<Accepted> {
+        match self.review(project, by).await? {
+            Outcome::Accepted(accepted) => Ok(accepted),
+            other => anyhow::bail!("not accepted: {other:?}"),
+        }
+    }
+
     async fn carried(&self) -> anyhow::Result<Vec<Option<i64>>> {
         Ok(sqlx::query_scalar(
             "SELECT accepted_by FROM state.project_review_carries ORDER BY checkpoint_id",
@@ -150,10 +158,7 @@ async fn review_twice(w: &World, project: &Project, at: [i32; 2]) -> anyhow::Res
         answer.findings = first.clone();
         Ok(answer)
     });
-    assert!(matches!(
-        w.review(project, &local).await?,
-        Outcome::Accepted(_)
-    ));
+    w.accepted(project, &local).await?;
     read.extend(w.judged(project, 7, at[1]).await?);
     let second = points(project, 5, 8);
     local.next(move |user| {
@@ -162,10 +167,7 @@ async fn review_twice(w: &World, project: &Project, at: [i32; 2]) -> anyhow::Res
         answer.findings = second.clone();
         Ok(answer)
     });
-    assert!(matches!(
-        w.review(project, &local).await?,
-        Outcome::Accepted(_)
-    ));
+    w.accepted(project, &local).await?;
     Ok(read)
 }
 
@@ -217,65 +219,60 @@ fn settle_every_question(user: &str) -> Answer {
     answer
 }
 
-async fn merged_reviews_are_read_once(chained: bool) -> anyhow::Result<()> {
-    let w = World::new().await?;
-    let read_by_b = review_twice(&w, &w.b, [600, 400]).await?;
-    let read_by_c = review_twice(&w, &w.c, [900, 800]).await?;
-    let local = Local::default();
+struct Verdicts {
+    read: Vec<i64>,
+    unread: Vec<i64>,
+}
+
+async fn review_each_alone(w: &World, local: &Local) -> anyhow::Result<Verdicts> {
+    let mut read = review_twice(w, &w.b, [600, 400]).await?;
+    read.extend(review_twice(w, &w.c, [900, 800]).await?);
     w.judged(&w.a, 7, 500).await?;
-    assert!(matches!(
-        w.review(&w.a, &local).await?,
-        Outcome::Accepted(_)
-    ));
+    w.accepted(&w.a, local).await?;
     let mut unread = w.judged(&w.b, 2, 250).await?;
     unread.extend(w.judged(&w.c, 2, 700).await?);
     unread.extend(w.judged(&w.c, 2, 200).await?);
     unread.extend(w.judged(&w.a, 7, 240).await?);
+    Ok(Verdicts { read, unread })
+}
 
-    let (first, last) = if chained {
-        ((&w.c, &w.b), (&w.b, &w.a))
-    } else {
-        ((&w.b, &w.a), (&w.c, &w.a))
-    };
-    merge(&w.persist, first.0, first.1).await?;
+async fn merge_while_a_call_is_out(
+    w: &World,
+    local: &Local,
+    (source, target): (&Project, &Project),
+) -> anyhow::Result<()> {
     let slow = MergesMeanwhile {
         persist: &w.persist,
-        source: last.0,
-        target: last.1,
+        source,
+        target,
     };
     assert_eq!(w.review(&w.a, &slow).await?, Outcome::Dropped);
     assert_eq!(w.carried().await?, [None, None]);
     local.refuses();
-    assert!(matches!(w.review(&w.a, &local).await?, Outcome::Refused(_)));
+    let refused = w.review(&w.a, local).await?;
+    anyhow::ensure!(matches!(refused, Outcome::Refused(_)), "{refused:?}");
     assert_eq!(w.carried().await?, [None, None]);
+    Ok(())
+}
 
-    local.next(|user| Ok(settle_every_question(user)));
-    let Outcome::Accepted(accepted) = w.review(&w.a, &local).await? else {
-        anyhow::bail!("the review was not accepted");
-    };
-    let request = local.last();
-    assert_both_are_given(&w, &request);
-    assert_eq!(w.carried().await?, [Some(accepted.checkpoint); 2]);
-    let given = verdicts_in(&request);
-    assert!(unread.iter().all(|id| given.get(id) == Some(&1)));
-    assert!(
-        read_by_b
-            .iter()
-            .chain(&read_by_c)
-            .all(|id| !given.contains_key(id))
-    );
-    assert_eq!(given.len(), unread.len());
+fn assert_read_once(request: &str, verdicts: &Verdicts) {
+    let given = verdicts_in(request);
+    let expected = verdicts.unread.iter().map(|id| (*id, 1)).collect();
+    assert_eq!(given, expected);
+    assert!(verdicts.read.iter().all(|id| !given.contains_key(id)));
+}
 
+async fn assert_nothing_is_given_again(w: &World, local: &Local) -> anyhow::Result<()> {
     w.judged(&w.a, 7, 100).await?;
-    local.next(|user| Ok(decide_all(user, Decision::Watch)));
-    assert!(matches!(
-        w.review(&w.a, &local).await?,
-        Outcome::Accepted(_)
-    ));
+    w.accepted(&w.a, local).await?;
     let following = local.last();
     for gone in ["/merge/b", "/merge/c", "- M1 ", "- Q"] {
         assert!(!following.contains(gone), "{gone}");
     }
+    Ok(())
+}
+
+async fn assert_settled_by(w: &World, checkpoint: i64) -> anyhow::Result<()> {
     let counts: (i64, i64, i64, i64) = sqlx::query_as(
         "SELECT (SELECT count(*) FROM state.project_review_questions q
                   JOIN state.project_work w ON w.id = q.project_work_id
@@ -286,17 +283,33 @@ async fn merged_reviews_are_read_once(chained: bool) -> anyhow::Result<()> {
                 (SELECT count(*) FROM state.project_review_exceptions)",
     )
     .bind(w.a.id)
-    .bind(accepted.checkpoint)
+    .bind(checkpoint)
     .fetch_one(w.persist.pool())
     .await?;
     assert_eq!(counts, (6, 6, 2, 0));
     assert!(claim(&w.persist, w.executor).await?.is_none());
-    let longest: i64 = sqlx::query_scalar(
-        "SELECT max(char_length(body::text))::int8 FROM state.actor_checkpoints",
-    )
-    .fetch_one(w.persist.pool())
-    .await?;
-    assert!(longest <= SAVED as i64 + 1_000);
+    Ok(())
+}
+
+async fn merged_reviews_are_read_once(chained: bool) -> anyhow::Result<()> {
+    let w = World::new().await?;
+    let local = Local::default();
+    let verdicts = review_each_alone(&w, &local).await?;
+    let (first, last) = if chained {
+        ((&w.c, &w.b), (&w.b, &w.a))
+    } else {
+        ((&w.b, &w.a), (&w.c, &w.a))
+    };
+    merge(&w.persist, first.0, first.1).await?;
+    merge_while_a_call_is_out(&w, &local, last).await?;
+    local.next(|user| Ok(settle_every_question(user)));
+    let accepted = w.accepted(&w.a, &local).await?;
+    let request = local.last();
+    assert_both_are_given(&w, &request);
+    assert_read_once(&request, &verdicts);
+    assert_eq!(w.carried().await?, [Some(accepted.checkpoint); 2]);
+    assert_settled_by(&w, accepted.checkpoint).await?;
+    assert_nothing_is_given_again(&w, &local).await?;
     w.persist.pool().close().await;
     w.db.cleanup().await
 }

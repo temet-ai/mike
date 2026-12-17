@@ -845,7 +845,7 @@ consolidating the project's lessons, when it is due and what came of it. Written
 |---|---|---|
 | `id` | `BIGINT GENERATED ALWAYS AS IDENTITY` | Primary key |
 | `project_id` | `BIGINT NOT NULL` | FK → `projects.projects(id)` ON DELETE CASCADE |
-| `purpose` | `TEXT NOT NULL` | `raw_to_daily` or `daily_to_long_term` |
+| `purpose` | `TEXT NOT NULL` | `raw_to_daily`, `daily_to_long_term` or, since `20261231211100`, `memory_review` |
 | `due_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | The project is not claimed before this time |
 | `attempts` | `INT NOT NULL DEFAULT 0` | Database failures in a row |
 | `waits` | `INT NOT NULL DEFAULT 0` | Passes in a row that ended because the embedder gave no usable answer |
@@ -856,6 +856,7 @@ consolidating the project's lessons, when it is due and what came of it. Written
 | `fence` | `BIGINT NOT NULL DEFAULT 0` | Raised by every claim and by a merge; a result with an older fence is dropped |
 | `expires_at` | `TIMESTAMPTZ` | End of the claim, five minutes after it was taken |
 | `closed_at`, `closed_reason` | `TIMESTAMPTZ`, `TEXT` | Set together when the project was merged |
+| `read_judged_at`, `read_item_id` | `TIMESTAMPTZ`, `BIGINT` | The position of a `memory_review`: the last verdict it has read (`20261231211100`). Both set or neither |
 | `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
 
 **Indexes:** unique `(project_id, purpose)`; `project_work_machine` and `project_work_boot`, partial,
@@ -900,25 +901,65 @@ input waits. See [Waiting without asking again](SCOPED_WORK.md#waiting-without-a
 
 ### `state.actor_checkpoints`
 
-What one actor has concluded about one session, one row per accepted version (`20261231210800`). Rows are
-only added. See [Continuing actor threads](SCOPED_WORK.md#continuing-actor-threads).
+What one actor has concluded about one session, or a project review about its project's lessons
+(`20261231211100`), one row per accepted version (`20261231210800`). Rows are only added. See
+[Continuing actor threads](SCOPED_WORK.md#continuing-actor-threads) and
+[Project lesson review](SCOPED_WORK.md#project-lesson-review).
 
 | Column | Type | Purpose |
 |---|---|---|
 | `id` | `BIGINT` | Identity primary key |
-| `work_id` | `BIGINT NOT NULL` | References `state.session_work(id)` with `ON DELETE CASCADE`; unique with `version` |
+| `work_id` | `BIGINT` | References `state.session_work(id)` with `ON DELETE CASCADE`; unique with `version` |
+| `project_work_id` | `BIGINT` | References `state.project_work(id)` with `ON DELETE CASCADE`; unique with `version`. Exactly one of this and `work_id` is set, and a project row leaves `input_id`, `turn_id`, the `through` columns and `conversation` null |
 | `version` | `INTEGER NOT NULL` | 1 and up; a save names the version it continues from |
 | `input_id` | `BIGINT` | References `state.session_inputs(id)` with `ON DELETE SET NULL`; unique where `input_done` |
 | `input_done` | `BOOLEAN NOT NULL` | True when accepted with the input's result, false for a portion read on the way |
 | `turn_id` | `BIGINT` | The turn last judged; references `memory.operator_turns(id)` with `ON DELETE SET NULL` |
-| `through_request_id`, `through_ord` | `BIGINT`, `INTEGER NOT NULL` | The last tool call read |
+| `through_request_id`, `through_ord` | `BIGINT`, `INTEGER` | The last tool call read. Set for every session row |
 | `through_ask_id` | `BIGINT` | The newest entry of the ask ledger taken into account |
 | `fence` | `BIGINT NOT NULL` | The claim that saved it |
 | `rubric`, `model` | `TEXT NOT NULL` | The question set with a hash of the prompt, and the model that answered last |
 | `conversation` | `JSONB` | The provider conversation the next call may fork from |
-| `read_calls` | `BIGINT[] NOT NULL` | `tools.uses` ids this version read, at most 500 |
+| `read_calls` | `BIGINT[] NOT NULL` | `tools.uses` ids this version read, or `memory.supplied_items` ids for a project review, at most 500 |
 | `body` | `JSONB NOT NULL` | The assessment |
 | `created_at` | `TIMESTAMPTZ NOT NULL` | When |
+
+### `state.project_review_questions`
+
+What a review of a project's lessons could not settle (`20261231211100`, mike#800). Open while
+`closed_reason` is null.
+
+| Column | Type | Purpose |
+|---|---|---|
+| `id` | `BIGINT` | Identity primary key |
+| `project_work_id` | `BIGINT NOT NULL` | The project's review, `state.project_work(id)`; cascades |
+| `source_work_id` | `BIGINT` | The review it was opened in, when that project was merged into this one; cascades |
+| `lesson_id`, `lesson_revision` | `BIGINT NOT NULL`, `INTEGER NOT NULL` | The lesson asked about; `memory.lessons(id)`, cascades. Moves to the new text when the lesson is reworded |
+| `question`, `waits_for` | `TEXT NOT NULL` | At most 220 and 100 characters |
+| `evidence` | `BIGINT[] NOT NULL` | At most 10 supplied item ids |
+| `opened_by`, `last_shown_by`, `closed_by` | `BIGINT` | `state.actor_checkpoints(id)`, `ON DELETE SET NULL` |
+| `closed_reason`, `closed_evidence` | `TEXT`, `BIGINT[] NOT NULL` | The answer and the verdicts that settled it, or that the lesson is no longer in use |
+| `created_at` | `TIMESTAMPTZ NOT NULL` | When it was opened |
+
+### `state.project_review_carries`
+
+The last review of a merged project that the survivor's review has to read (`20261231211100`):
+`checkpoint_id` (primary key), `project_work_id` (the survivor) and `accepted_by`, the review that
+read it, null until then. All three reference with `ON DELETE CASCADE`.
+
+### `state.project_review_exceptions`
+
+Verdicts of a merged project on the wrong side of the survivor's position (`20261231211100`):
+`project_work_id`, `supplied_item_id` (primary key together, both cascade), `judged_at` and `unread`.
+`unread` true is a verdict behind the position that still has to be read, false one ahead of it that
+the merged project had read. A row applies while the verdict keeps that `judged_at`.
+
+### `state.project_verdicts_waiting` (view)
+
+Each verdict on a lesson that a project's review has still to read: `project_id`,
+`supplied_item_id`, `judged_at`, `lesson_id`, `session_id`, `verdict` (a hand verdict replaces the
+model's) and `rationale`. The claim, the review and the project state read this view. A project
+without a review row counts as having read up to 24 hours ago.
 
 ### `state.session_resource_pause`
 
@@ -5110,7 +5151,7 @@ once an hour per pass.
 
 | Column | Type | Purpose |
 |---|---|---|
-| `pass` | `TEXT PRIMARY KEY` | `shape`, `placement` or `audience` (`audience` since `20261230100005`) |
+| `pass` | `TEXT PRIMARY KEY` | `shape`, `placement`, `audience` (since `20261230100005`) or `project_review` (since `20261231211100`) |
 | `reason` | `TEXT NOT NULL` | `daily_budget` (the maintenance count reached its ceiling) or `provider_limit` (the call limiter refused the call) |
 | `cap` | `BIGINT NOT NULL` | The daily ceiling in force at the refusal |
 | `refused_at` | `TIMESTAMPTZ NOT NULL DEFAULT NOW()` | |

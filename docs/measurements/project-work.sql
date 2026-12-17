@@ -1,5 +1,5 @@
 \set ON_ERROR_STOP on
--- Lesson consolidation over one window (mike#799). Run it read-only against the capture database:
+-- Lesson consolidation (mike#799) and the projects' lesson reviews (mike#800) over one window. Run it read-only against the capture database:
 --   psql -X -v lo='2026-12-16 00:00+00' -v hi='2026-12-17 00:00+00' -f docs/measurements/project-work.sql
 -- project-work-window.sql gives the first lo and hi for which every machine ran a build with this
 -- change for 24 full hours, and no row until then. It knows a build by lesson_upkeep in the roles its
@@ -139,4 +139,97 @@ SELECT w.purpose, count(*) AS projects, count(*) FILTER (WHERE w.expires_at > no
   FROM state.project_work w WHERE w.closed_at IS NULL
  GROUP BY w.purpose ORDER BY w.purpose;
 \endif
+-- Reviews of the projects' lessons (mike#800). The window is the same lo and hi.
+SELECT EXISTS (SELECT 1 FROM information_schema.columns
+                WHERE table_schema = 'state' AND table_name = 'actor_checkpoints'
+                  AND column_name = 'project_work_id') AS has_reviews \gset
+\if :has_reviews
+-- Accepted reviews by project, what they decided, and how long the oldest verdict has waited. Projects
+-- are numbered, because the output is posted in public. The target for same_request is 0.
+WITH work AS (
+    SELECT w.id, w.project_id, w.due_at, w.last_error, row_number() OVER (ORDER BY w.id) AS project
+      FROM state.project_work w WHERE w.purpose = 'memory_review'
+), versions AS (
+    SELECT c.project_work_id, c.version, c.body,
+           count(*) OVER (PARTITION BY c.project_work_id, c.body ->> 'request_sha') AS same
+      FROM state.actor_checkpoints c
+     WHERE c.project_work_id IS NOT NULL AND c.created_at >= :'lo' AND c.created_at < :'hi'
+), decided AS (
+    SELECT v.project_work_id, count(*) FILTER (WHERE e ->> 'd' = 'keep') AS kept,
+           count(*) FILTER (WHERE e ->> 'd' = 'watch') AS watched,
+           count(*) FILTER (WHERE e ->> 'd' = 'reword') AS reworded
+      FROM versions v CROSS JOIN LATERAL jsonb_array_elements(v.body -> 'lessons') AS e
+     WHERE (e ->> 'v')::int = v.version
+     GROUP BY v.project_work_id
+), waiting AS (
+    SELECT q.project_id, count(*) AS verdicts, min(q.judged_at) AS oldest
+      FROM state.project_verdicts_waiting q GROUP BY q.project_id
+), reviews AS (
+    SELECT project_work_id, count(*) AS reviews, count(*) FILTER (WHERE same > 1) AS same_request,
+           max(char_length(body::text)) AS longest_body
+      FROM versions GROUP BY project_work_id
+)
+SELECT w.project, coalesce(r.reviews, 0) AS reviews, coalesce(r.same_request, 0) AS same_request,
+       r.longest_body, d.kept, d.watched, d.reworded, coalesce(n.verdicts, 0) AS verdicts_waiting,
+       round((extract(epoch FROM now() - n.oldest) / 3600)::numeric, 1) AS oldest_hours,
+       w.last_error IS NOT NULL AS failing
+  FROM work w
+  LEFT JOIN reviews r ON r.project_work_id = w.id
+  LEFT JOIN decided d ON d.project_work_id = w.id
+  LEFT JOIN waiting n ON n.project_id = w.project_id
+ ORDER BY reviews DESC, w.project;
+
+-- The calls: tokens, 95th percentile time and the cost where one was recorded.
+SELECT c.model, c.outcome, count(*) AS calls, round(avg(c.prompt_tokens)) AS input_tokens,
+       round(avg(c.completion_tokens)) AS output_tokens, sum(c.prompt_tokens) AS all_input_tokens,
+       round((percentile_cont(0.95) WITHIN GROUP (ORDER BY c.latency_ms) / 1000)::numeric, 1) AS p95_seconds,
+       round(sum(c.cost_usd)::numeric, 4) AS cost_usd, count(*) FILTER (WHERE c.cost_usd IS NULL) AS without_cost
+  FROM llm.calls c
+ WHERE c.actor = 'project_review' AND c.created_at >= :'lo' AND c.created_at < :'hi'
+ GROUP BY c.model, c.outcome ORDER BY c.model, c.outcome;
+\endif
+
+-- How often a lesson that meets the rewording rule went to its own project's sessions in the 14 days
+-- before hi, by route. On 16 December 2026 it was 5,025 for 69 lessons, operator's lessons left out.
+WITH judged AS (
+    SELECT i.lesson_id, i.session_id, bool_or(coalesce(v.hand_verdict, v.verdict) = 'used') AS used
+      FROM memory.supplied_item_verdicts v
+      JOIN memory.supplied_items i ON i.id = v.supplied_item_id
+      JOIN memory.lessons l ON l.id = i.lesson_id AND l.archived_at IS NULL AND l.retired_at IS NULL
+      JOIN memory.lesson_sources o ON o.id = l.source_id AND o.code <> 'operator'
+      JOIN sessions.sessions s ON s.id = i.session_id AND s.project_id = l.project_id
+     WHERE v.judged_at >= :'hi'::timestamptz - interval '14 days' AND v.judged_at < :'hi'
+     GROUP BY i.lesson_id, i.session_id
+), weak AS (
+    SELECT lesson_id FROM judged GROUP BY lesson_id
+    HAVING count(*) >= 10 AND count(*) FILTER (WHERE used) * 10 <= count(*)
+), given AS (
+    SELECT i.route, i.lesson_id, i.session_id
+      FROM weak w
+      JOIN memory.supplied_items i ON i.lesson_id = w.lesson_id
+      JOIN memory.lessons l ON l.id = i.lesson_id
+      JOIN sessions.sessions s ON s.id = i.session_id AND s.project_id = l.project_id
+     WHERE i.supplied_at >= :'hi'::timestamptz - interval '14 days' AND i.supplied_at < :'hi'
+)
+SELECT coalesce(route, 'all') AS route, count(DISTINCT lesson_id) AS lessons, count(*) AS times_given
+  FROM given GROUP BY GROUPING SETS ((route), ()) ORDER BY grouping(route), route;
+
+-- One rewording followed to a session that was given the new text and that session's verdict: the one
+-- whose new text reached most sessions. No row means that no reworded text has been judged yet.
+WITH reworded AS (
+    SELECT r.to_lesson_id AS old, r.from_lesson_id AS new, r.decided_at
+      FROM memory.lesson_relations r
+     WHERE r.decided_by = 'project_review' AND r.decided_at >= :'lo' AND r.decided_at < :'hi'
+)
+SELECT w.old AS old_lesson, w.new AS new_lesson, w.decided_at, count(DISTINCT i.session_id) AS sessions_judged,
+       count(DISTINCT i.session_id) FILTER (WHERE coalesce(v.hand_verdict, v.verdict) = 'used') AS used_in,
+       (array_agg(s.session_uuid ORDER BY v.judged_at))[1] AS first_session,
+       (array_agg(coalesce(v.hand_verdict, v.verdict) ORDER BY v.judged_at))[1] AS its_verdict,
+       (array_agg(v.judged_at ORDER BY v.judged_at))[1] AS judged_at
+  FROM reworded w
+  JOIN memory.supplied_items i ON i.lesson_id = w.new
+  JOIN memory.supplied_item_verdicts v ON v.supplied_item_id = i.id
+  JOIN sessions.sessions s ON s.id = i.session_id
+ GROUP BY w.old, w.new, w.decided_at
+ ORDER BY sessions_judged DESC, w.new LIMIT 1;
 COMMIT;

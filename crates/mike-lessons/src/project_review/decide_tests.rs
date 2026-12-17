@@ -24,11 +24,13 @@ fn weak(id: i64) -> Lesson {
 }
 
 fn input() -> Input {
-    let mut last = Assessment::default();
-    last.findings = vec![Finding {
-        id: 4,
-        ..Finding::new("own", "")
-    }];
+    let last = Assessment {
+        findings: vec![Finding {
+            id: 4,
+            ..Finding::new("own", "")
+        }],
+        ..Assessment::default()
+    };
     Input {
         project: "p".to_owned(),
         last,

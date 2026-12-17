@@ -125,27 +125,48 @@ async fn review(deps: &ProposerDeps<'_>, claim: &ReviewClaim, done: &mut Pass) -
     match desk.review(claim, &ModelReviewer { deps }).await {
         Ok(Outcome::Accepted(accepted)) => {
             done.reviews += 1;
-            tracing::info!(project_id, result = %accepted.result, "project_review: accepted");
+            log_accepted(project_id, &accepted.result);
             true
         }
         Ok(Outcome::NothingToAsk { .. } | Outcome::Dropped) => true,
         Ok(Outcome::Refused(reason)) => {
-            tracing::info!(project_id, %reason, "project_review: put back; no call was possible");
+            log_put_back(project_id, &reason);
             false
         }
         Ok(Outcome::Failed(error)) => {
-            tracing::warn!(project_id, %error, "project_review: no usable answer; tried again later");
+            log_failed(project_id, &error);
             done.error = Some(error);
             false
         }
         Err(error) => {
-            tracing::warn!(project_id, %error, "project_review: a review failed and is tried again later");
+            let error = error.to_string();
+            log_failed(project_id, &error);
             crate::logged::ok_or_warn(
-                claim.work.fail(deps.persist, &error.to_string()).await,
+                claim.work.fail(deps.persist, &error).await,
                 "save the project's retry time; its claim expires on its own",
             );
-            done.error = Some(error.to_string());
+            done.error = Some(error);
             false
         }
     }
+}
+
+fn log_accepted(project_id: i64, result: &str) {
+    tracing::info!(project_id, result, "project_review: accepted");
+}
+
+fn log_put_back(project_id: i64, reason: &str) {
+    tracing::info!(
+        project_id,
+        reason,
+        "project_review: put back; no call was possible"
+    );
+}
+
+fn log_failed(project_id: i64, error: &str) {
+    tracing::warn!(
+        project_id,
+        error,
+        "project_review: a review failed and is tried again later"
+    );
 }
