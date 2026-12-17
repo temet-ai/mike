@@ -329,13 +329,14 @@
 			if (url.includes('/api/memory/consolidation/runs')) {
 				const search = new URL(url, 'http://localhost').searchParams;
 				const kind = search.get('kind');
+				const offset = Number(search.get('offset') ?? '0');
 				const limit = Number(search.get('limit') ?? '50');
 				const filtered = kind ? RUNS.filter((r) => r.kind === kind) : RUNS;
 				return jsonResponse({
-					items: filtered.slice(0, limit),
+					items: filtered.slice(offset, offset + limit),
 					total_count: filtered.length,
 					limit,
-					offset: 0
+					offset
 				});
 			}
 			if (url.includes('/api/memory/relations/')) {

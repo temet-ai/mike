@@ -32,16 +32,22 @@ function json(body: unknown, status = 200): Response {
 	});
 }
 
-/** Answers the runs route as the server does: filtered by kind, newest first, cut at limit. */
+/** Answers the runs route as the server does: filtered by kind, newest first, paged by offset and limit. */
 function runsServer(input: RequestInfo | URL): Response {
 	const url = new URL(String(input), 'http://localhost');
 	if (url.pathname !== '/api/memory/consolidation/runs') return json({}, 404);
 	const kind = url.searchParams.get('kind');
+	const offset = Number(url.searchParams.get('offset') ?? '0');
 	const limit = Number(url.searchParams.get('limit') ?? '50');
 	const matching = STORED.filter((r) => kind === null || r.kind === kind).sort((a, b) =>
 		b.started_at.localeCompare(a.started_at)
 	);
-	return json({ items: matching.slice(0, limit), total_count: matching.length, limit, offset: 0 });
+	return json({
+		items: matching.slice(offset, offset + limit),
+		total_count: matching.length,
+		limit,
+		offset
+	});
 }
 
 describe('memory page load', () => {
