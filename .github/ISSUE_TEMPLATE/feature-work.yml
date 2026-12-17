@@ -1,11 +1,18 @@
 name: Work
 description: A change or a fix - what it is for, what changes, and what good looks like. Done when it works for a user, not when it merges.
+title: "fix: "
 body:
+  - type: markdown
+    attributes:
+      value: |
+        Title: `type: description`. The type is fix, feat, perf, refactor, docs, test or chore. The
+        description says in at most 80 characters what is wrong or missing. The issue's number goes
+        in once it is filed, as in `fix(812): find_text returns the asking session's own call`.
   - type: textarea
     id: purpose
     attributes:
       label: What it is for
-      description: The work and why it is needed, what a user can do when it is done.
+      description: "One sentence: what happens now, and what is expected instead."
     validations:
       required: true
   - type: textarea

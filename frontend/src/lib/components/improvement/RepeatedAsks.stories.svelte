@@ -43,7 +43,9 @@ prefilled issue. Empty and failed loads are covered in repeatedAsks.test.ts.
 		await expect(issueLinks).toHaveLength(REPEATS.groups.length);
 		for (const link of issueLinks) {
 			await expect(link).toHaveAttribute('target', '_blank');
-			await expect(link.getAttribute('href')).toContain('?title=Operator%20keeps%20saying');
+			await expect(link.getAttribute('href')).toContain(
+				'?title=fix%3A%20Operator%20keeps%20saying'
+			);
 		}
 
 		for (const article of articles) {
