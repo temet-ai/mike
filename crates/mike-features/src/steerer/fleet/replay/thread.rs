@@ -2,9 +2,10 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::visits::Visit;
-use crate::llm::OpenRouterClient;
-use crate::llm::decisions::DecisionRequest;
 use crate::llm::decisions::point::Asked;
+use crate::llm::decisions::record::CallResult;
+use crate::llm::decisions::{DecisionRequest, DecisionResponse};
+use crate::llm::{LlmError, OpenRouterClient};
 use crate::steerer::checklist_point::questions::{QUESTION_SET, questions};
 use crate::steerer::checklist_point::state::state;
 use crate::steerer::checklist_point::{
@@ -17,6 +18,9 @@ use crate::steerer::verifier::written_by_the_operator;
 use crate::store::persistence::steerer_repo::SteererPersist as _;
 use crate::store::persistence::unread_calls::{JudgedRequest, UnreadWindow};
 use crate::store::persistence::{PersistError, PersistHandle};
+
+const RATE_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
+const RATE_WAITS: usize = 600;
 
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct Side {
@@ -85,13 +89,28 @@ impl<'a> Walk<'a> {
         }
     }
 
+    async fn decide(
+        &self,
+        request: &DecisionRequest,
+    ) -> (CallResult, Result<DecisionResponse, LlmError>) {
+        let (_, call, result) = self.jev.decide_unrecorded(request).await;
+        (call, result)
+    }
+
     async fn ask(&self, criteria: &[Criterion], evidence: &Evidence<'_>) -> Reply {
         let request = DecisionRequest {
             model: self.jev.model().to_owned(),
             state: state(criteria, evidence),
             questions: questions(criteria, evidence.part),
         };
-        let (_, call, result) = self.jev.decide_unrecorded(&request).await;
+        let (mut call, mut result) = self.decide(&request).await;
+        for _ in 0..RATE_WAITS {
+            if !matches!(result, Err(LlmError::RateLimited { .. })) {
+                break;
+            }
+            tokio::time::sleep(RATE_WAIT).await;
+            (call, result) = self.decide(&request).await;
+        }
         let latency_ms = call.latency_ms.unwrap_or(0);
         match result {
             Ok(response) => Reply {
@@ -104,11 +123,14 @@ impl<'a> Walk<'a> {
                     ..Asked::default()
                 },
             },
-            Err(error) => Reply {
-                asked: Asked::failed_with(&error.to_string()),
-                tokens: 0,
-                latency_ms,
-            },
+            Err(error) => {
+                tracing::warn!(%error, "verifier replay: Jev did not answer");
+                Reply {
+                    asked: Asked::failed_with(&error.to_string()),
+                    tokens: 0,
+                    latency_ms,
+                }
+            }
         }
     }
 
@@ -360,15 +382,18 @@ pub async fn replay_threads(
             break;
         }
         recorded_side(visits, &mut report);
-        let mut walk = Walk::new(db, jev);
-        for visit in visits {
-            if let Err(error) = walk.visit(visit, &mut report).await {
-                tracing::warn!(request_id = visit.request_id, %error, "verifier replay: visit skipped");
-                report.failed += 1;
-            }
-        }
+        replay_session(&mut Walk::new(db, jev), visits, &mut report).await;
     }
     report
+}
+
+async fn replay_session(walk: &mut Walk<'_>, visits: &[Visit], report: &mut ThreadReport) {
+    for visit in visits {
+        if let Err(error) = walk.visit(visit, report).await {
+            tracing::warn!(request_id = visit.request_id, %error, "verifier replay: visit skipped");
+            report.failed += 1;
+        }
+    }
 }
 
 pub fn summary(side: &Side) -> Value {
@@ -381,4 +406,53 @@ pub fn summary(side: &Side) -> Value {
         "input_tokens": side.input_tokens, "p50_ms": at(50), "p95_ms": at(95),
         "calls": latencies.len(), "cost_usd": side.cost_usd, "fired": side.fired,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn visit(request_id: i64, choice: &str, probability: f64) -> Visit {
+        Visit {
+            session_id: 1,
+            request_id,
+            turn_id: request_id,
+            verdict: json!({}),
+            state: Some(json!({"criteria": {"criterion_0": {"text": "It ships."}}})),
+            answers: Some(json!({"criterion_0": {
+                "choice": choice, "probabilities": {choice: probability}
+            }})),
+            usage: Some(json!({"input_tokens": 100})),
+            latency_ms: Some(500),
+            cost_usd: Some(0.001),
+            fires: Some(false),
+        }
+    }
+
+    #[test]
+    fn the_recorded_side_counts_settled_goals_asked_again() {
+        let visits = [
+            visit(1, "done", 0.85),
+            visit(2, "missing", 0.6),
+            visit(3, "done", 0.65),
+            visit(4, "done", 0.95),
+        ];
+        let mut report = ThreadReport::default();
+        recorded_side(&visits, &mut report);
+        let side = &report.recorded;
+        assert_eq!(
+            (side.visits, side.questions, side.input_tokens),
+            (4, 4, 400)
+        );
+        assert_eq!(side.settled_asked_again, 1);
+        assert_eq!(
+            (report.bands[3].done, report.bands[3].later_missing),
+            (1, 1)
+        );
+        assert_eq!(
+            (report.bands[1].asked_again, report.bands[1].later_missing),
+            (1, 0)
+        );
+        assert_eq!(report.bands[4].done, 1);
+    }
 }

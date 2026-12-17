@@ -25,7 +25,7 @@ fn order(difference: &Difference) -> u64 {
 fn blind(difference: &Difference) -> (Value, Value) {
     let order = order(difference);
     let id = format!("{order:016x}");
-    let recorded_first = order % 2 == 0;
+    let recorded_first = order.is_multiple_of(2);
     let (a, b) = if recorded_first {
         (difference.recorded.0, difference.continued.0)
     } else {
@@ -152,4 +152,46 @@ pub(super) async fn written(
         fired(|c| c.forked),
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::steerer::checklist_point::Status;
+
+    fn difference(request_id: i64) -> Difference {
+        Difference {
+            session_id: 1,
+            request_id,
+            turn_id: 2,
+            criterion: "It ships.".to_owned(),
+            their_words: None,
+            turn_end: String::new(),
+            trajectory: String::new(),
+            recorded: (Status::Missing, 0.7),
+            continued: (Status::Done, 0.9),
+            settled: true,
+        }
+    }
+
+    #[test]
+    fn a_blind_question_names_no_side_and_its_key_does() {
+        let mut first = std::collections::BTreeSet::new();
+        for request in 0..40 {
+            let (question, key) = blind(&difference(request));
+            let text = question.to_string();
+            for side in ["recorded", "continued", "settled", "0.9"] {
+                assert!(!text.contains(side), "{side} in {text}");
+            }
+            let of_a = if question["a"] == "missing" {
+                "recorded"
+            } else {
+                "continued"
+            };
+            assert_eq!(key["a"], of_a);
+            assert_eq!(key["id"], question["id"]);
+            first.insert(of_a);
+        }
+        assert_eq!(first.len(), 2, "the order must vary");
+    }
 }
