@@ -1677,6 +1677,13 @@ table = "state.mike_now"
 reason = "mike's state for health, capabilities and the state route; refreshed on change and every 30 s"
 
 [[store]]
+file = "crates/mike-base/src/mike_state/work.rs"
+name = "WORK"
+kind = "cache_of"
+table = "state.actor_work"
+reason = "where each actor's work stands, for the state routes and the Settings row; read every 10 minutes"
+
+[[store]]
 file = "crates/mike-base/src/mike_state/credit.rs"
 name = "SEEN"
 kind = "cache_of"
