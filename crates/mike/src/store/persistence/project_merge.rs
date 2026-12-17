@@ -50,19 +50,11 @@ impl crate::store::persistence::web_repo::WebDb<'_> {
         .fetch_optional(&mut *tx)
         .await?
         .ok_or(ProjectMergeError::UnknownSource)?;
-        let resolved = sqlx::query!(
-            r#"SELECT COALESCE(t.id, p.id) AS "id!", COALESCE(t.project_path, p.project_path) AS "project_path!"
-             FROM projects.projects p LEFT JOIN projects.projects t ON t.id = p.merged_into_id
-             WHERE p.project_uuid = $1 AND p.id IS DISTINCT FROM projects.sentinel_id()"#,
-            target_uuid,
-        )
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or(ProjectMergeError::UnknownTarget)?;
-        let (target, target_path) = (resolved.id, resolved.project_path);
+        let (target, target_path) = lock_target(&mut tx, target_uuid).await?;
         if source == target {
             return Err(ProjectMergeError::SameProject);
         }
+        crate::store::persistence::project_review::carry_review(&mut tx, source, target).await?;
         crate::store::persistence::project_work::close(&mut tx, source, "merged").await?;
         let sessions_moved = move_project_rows(&mut tx, source, target).await?;
         move_scoped_rows(&mut tx, source, target).await?;
@@ -74,6 +66,33 @@ impl crate::store::persistence::web_repo::WebDb<'_> {
             target_path,
             sessions_moved,
         })
+    }
+}
+
+async fn lock_target(
+    tx: &mut Transaction<'_, Postgres>,
+    target_uuid: Uuid,
+) -> Result<(i64, String), ProjectMergeError> {
+    loop {
+        let resolved = sqlx::query!(
+            r#"SELECT COALESCE(t.id, p.id) AS "id!", COALESCE(t.project_path, p.project_path) AS "project_path!"
+             FROM projects.projects p LEFT JOIN projects.projects t ON t.id = p.merged_into_id
+             WHERE p.project_uuid = $1 AND p.id IS DISTINCT FROM projects.sentinel_id()"#,
+            target_uuid,
+        )
+        .fetch_optional(&mut **tx)
+        .await?
+        .ok_or(ProjectMergeError::UnknownTarget)?;
+        let held = sqlx::query(
+            "SELECT 1 FROM projects.projects
+              WHERE id = $1 AND merged_into_id IS NULL FOR KEY SHARE",
+        )
+        .bind(resolved.id)
+        .fetch_optional(&mut **tx)
+        .await?;
+        if held.is_some() {
+            return Ok((resolved.id, resolved.project_path));
+        }
     }
 }
 
@@ -186,3 +205,7 @@ async fn mark_merged(
 #[cfg(test)]
 #[path = "project_merge_db_tests.rs"]
 mod db_tests;
+
+#[cfg(test)]
+#[path = "project_merge_review_tests.rs"]
+mod review_tests;

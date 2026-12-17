@@ -6,35 +6,31 @@ use crate::lesson_worker::session_consolidation_tests::fixtures::{
     embedding_service_returning, unit_vec,
 };
 use crate::project_review::assessment::Decision;
-use crate::project_review::test_support::{decide_all, to_decide};
+use crate::project_review::test_support::{decide_all, lessons, to_decide};
 
 const NEW_TEXT: &str = "When a migration adds an index, build it concurrently.";
 
 async fn already_reworded_twice(w: &World, project: i64) -> anyhow::Result<i64> {
-    let mut newest = w.lesson(project, "First text of the chain.").await?;
-    for text in ["Second text.", "Third text of the chain."] {
-        let next = w.lesson(project, text).await?;
-        sqlx::query(
-            "WITH old AS (
-                 UPDATE memory.lessons SET stage_id = 4, archived_at = now(), archived_reason_id =
-                        (SELECT id FROM memory.lesson_archived_reasons WHERE code = 'superseded')
-                  WHERE id = $2
-             )
-             INSERT INTO memory.lesson_relations
-                 (from_lesson_id, to_lesson_id, kind_id, method_id, status_id, detector_version,
-                  decided_at, decided_by)
-             SELECT $1, $2, k.id, m.id, s.id, 'test', now(), 'project_review'
-               FROM memory.lesson_relation_kinds k, memory.lesson_relation_methods m,
-                    memory.lesson_relation_statuses s
-              WHERE k.code = 'supersedes' AND m.code = 'rewritten' AND s.code = 'confirmed'",
-        )
-        .bind(next)
-        .bind(newest)
-        .execute(w.persist.pool())
-        .await?;
-        newest = next;
-    }
-    Ok(newest)
+    let texts = ["First text.", "Second text.", "Third text of the chain."].map(str::to_owned);
+    let chain = lessons(&w.persist, project, &texts).await?;
+    sqlx::query(
+        "WITH old AS (
+             UPDATE memory.lessons SET stage_id = 4, archived_at = now(), archived_reason_id =
+                    (SELECT id FROM memory.lesson_archived_reasons WHERE code = 'superseded')
+              WHERE id = ANY($1[1:2])
+         )
+         INSERT INTO memory.lesson_relations
+             (from_lesson_id, to_lesson_id, kind_id, method_id, status_id, detector_version,
+              decided_at, decided_by)
+         SELECT $1[n + 1], $1[n], k.id, m.id, s.id, 'test', now(), 'project_review'
+           FROM generate_series(1, 2) AS n, memory.lesson_relation_kinds k,
+                memory.lesson_relation_methods m, memory.lesson_relation_statuses s
+          WHERE k.code = 'supersedes' AND m.code = 'rewritten' AND s.code = 'confirmed'",
+    )
+    .bind(&chain)
+    .execute(w.persist.pool())
+    .await?;
+    Ok(chain[2])
 }
 
 async fn unattended_texts(w: &World, project: i64) -> Vec<(i64, String)> {

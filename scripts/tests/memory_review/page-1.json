@@ -1,0 +1,22 @@
+{
+  "since": "2026-12-16T05:20:00Z",
+  "until": "2026-12-17T05:15:00Z",
+  "entries": [
+    {
+      "project": "docs",
+      "project_id": 7,
+      "version": 2,
+      "checkpoint_id": 41,
+      "accepted_at": "2026-12-16T08:00:00Z",
+      "kept": [101, 102],
+      "watched": [103],
+      "reworded": [{"from": 90, "to": 110}],
+      "questions": [
+        {"id": 5, "lesson_id": 103, "question": "Does it fit fleet seats?", "waits_for": "ten seat sessions"}
+      ],
+      "findings": [{"point": "FINDING-TWO lesson 101 repeats AGENTS.md", "detail": "Both say \"run one test\"."}],
+      "findings_standing": 1
+    }
+  ],
+  "next": "1765862400000000.1765948500000000.1765872000000000.41"
+}

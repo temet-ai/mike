@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use super::text::{chars, shortened};
 
 pub const MAX_LESSONS: usize = 40;
+pub const MAX_NEW: usize = 30;
 pub const MAX_CHARS: usize = 8_000;
 pub const MAX_FINDINGS: usize = 10;
 pub const POINT_CHARS: usize = 120;

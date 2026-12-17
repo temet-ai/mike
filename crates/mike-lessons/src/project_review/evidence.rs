@@ -3,7 +3,7 @@ use std::fmt::Write as _;
 
 use chrono::{DateTime, Utc};
 
-use super::assessment::{Counts, Decision, FileRef, Key, LessonEntry, MAX_LESSONS};
+use super::assessment::{Counts, Decision, FileRef, Key, LessonEntry, MAX_NEW};
 use super::text::{chars, ids, shortened};
 
 pub const MAX_VERDICTS: usize = 300;
@@ -124,7 +124,7 @@ impl Material {
             if chars(&batch.text) > 2 * room && count > 1 {
                 break;
             }
-            let fits = chars(&batch.text) <= room && batch.open.len() <= MAX_LESSONS;
+            let fits = chars(&batch.text) <= room && batch.open.len() <= MAX_NEW;
             if fits || count == 1 {
                 fitting = batch;
             }

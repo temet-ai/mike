@@ -58,6 +58,7 @@ pub(crate) static WORKERS: &[WorkerSpec] = &[
     crate::rerank_nightly::WORKER,
     crate::rerank_nightly::PAIRS,
     crate::judge_worker::supply_verdict::WORKER,
+    crate::project_review::worker::WORKER,
     crate::session_jobs::TURN,
     crate::session_jobs::SESSION,
     crate::session_jobs::FOLLOWUP,

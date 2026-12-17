@@ -21,17 +21,20 @@ fn findings(count: usize) -> Vec<Finding> {
 }
 
 #[test]
-fn forty_new_decisions_fit_beside_ten_findings_of_the_greatest_size() {
+fn every_new_decision_fits_beside_ten_findings_of_the_greatest_size() {
     let first = Assessment::default().next(Change {
-        lessons: (0..40)
+        lessons: (0..30)
             .map(|n| entry(1_000_000 + n, Decision::Watch))
             .collect(),
-        findings: findings(10),
+        findings: findings(10)
+            .iter()
+            .map(|f| f.from_project(&"project ".repeat(20)))
+            .collect(),
         questions: (0..10).map(|n| 1_000_000 + n).collect(),
         request_sha: "f".repeat(64),
         ..Change::default()
     });
-    assert_eq!((first.lessons.len(), first.findings.len()), (40, 10));
+    assert_eq!((first.lessons.len(), first.findings.len()), (MAX_NEW, 10));
     assert!(first.chars() <= MAX_CHARS, "{}", first.chars());
     assert!(chars(&first.render()) <= MAX_CHARS);
 }
