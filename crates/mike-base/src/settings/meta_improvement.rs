@@ -108,8 +108,8 @@ fn maintenance_budget_entry() -> SettingMeta {
         default: serde_json::Value::Number(serde_json::Number::from(400u64)),
         label: "Lesson maintenance calls per day",
         description: "How many model calls the lesson maintenance passes may make across \
-            today's ticks: rewriting over-long lessons into rules and deciding where each \
-            lesson belongs. These calls are counted apart from the corrections allowance, \
+            today's ticks: rewriting over-long lessons into rules, deciding where each \
+            lesson belongs and reviewing each project's lessons. These calls are counted apart from the corrections allowance, \
             so a large backlog of maintenance never uses up the calls for new corrections.",
         min_i64: Some(0),
         max_i64: Some(5000),

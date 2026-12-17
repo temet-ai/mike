@@ -478,6 +478,7 @@ These are the defaults before any preset is applied.
 | Subagent lessons (**Agent lessons**) | Off | Yes, adds lesson context | Yes, in the request to Anthropic |
 | Diagnostic reminders (**Project reminders**) | Off | Yes, adds a reminder block | Yes, in the request to Anthropic |
 | Lesson proposals and skill drafting (`judge_lessons`, needs **Steerer** on) | Off | No | Yes, to your model provider |
+| Project lesson review (`judge_lessons`) | Off | No | Yes, to your model provider |
 
 A model-backed part does nothing until you choose a provider with `mike setup models`, and
 a part whose provider is not available does not fall back to another. See [the

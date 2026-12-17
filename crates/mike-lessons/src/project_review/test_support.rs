@@ -14,10 +14,11 @@ use crate::store::persistence::project_review::ReviewClaim;
 use crate::store::persistence::test_support::seed_machine;
 
 const JUDGE: &str = "WITH n AS (
-    SELECT gen_random_uuid() AS session FROM generate_series(1, $4::int)
+    SELECT lesson, gen_random_uuid() AS session
+      FROM unnest($2::bigint[]) WITH ORDINALITY AS l(lesson, nth), generate_series(1, $4::int)
 ), s AS (
     INSERT INTO sessions.sessions (session_uuid, project_id, first_seen, last_seen)
-    SELECT session, $1, now(), now() FROM n RETURNING id
+    SELECT session, $1, now(), now() FROM n RETURNING id, session_uuid
 ), r AS (
     INSERT INTO requests.requests (session_id, project_id, method_id, path, is_streaming,
            message_count, is_tool_loop, status_id, params, last_user_message, human_prompt,
@@ -31,7 +32,8 @@ const JUDGE: &str = "WITH n AS (
     RETURNING id, session_id
 ), i AS (
     INSERT INTO memory.supplied_items (session_id, request_id, item_kind, lesson_id, route, item_text)
-    SELECT r.session_id, r.id, 'lesson', $2, 'proxy', 'given' FROM r RETURNING id
+    SELECT r.session_id, r.id, 'lesson', n.lesson, 'proxy', 'given'
+      FROM r JOIN s ON s.id = r.session_id JOIN n ON n.session = s.session_uuid RETURNING id
 )
 INSERT INTO memory.supplied_item_verdicts
        (supplied_item_id, verdict, rationale, model, input_text, judged_at)
@@ -174,7 +176,7 @@ pub async fn lessons(
 
 pub struct Judged<'a> {
     pub project: i64,
-    pub lesson: i64,
+    pub lessons: &'a [i64],
     pub label: &'a str,
     pub sessions: i32,
     pub minutes_ago: i32,
@@ -183,7 +185,7 @@ pub struct Judged<'a> {
 pub async fn judge(persist: &PersistHandle, judged: Judged<'_>) -> anyhow::Result<Vec<i64>> {
     Ok(sqlx::query_scalar(JUDGE)
         .bind(judged.project)
-        .bind(judged.lesson)
+        .bind(judged.lessons)
         .bind(judged.label)
         .bind(judged.sessions)
         .bind(judged.minutes_ago)

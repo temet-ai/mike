@@ -50,9 +50,20 @@ impl World {
         sessions: i32,
         minutes_ago: i32,
     ) -> anyhow::Result<Vec<i64>> {
+        self.judged_each((project, &[lesson]), label, sessions, minutes_ago)
+            .await
+    }
+
+    pub async fn judged_each(
+        &self,
+        (project, lessons): (i64, &[i64]),
+        label: &str,
+        sessions: i32,
+        minutes_ago: i32,
+    ) -> anyhow::Result<Vec<i64>> {
         let judged = Judged {
             project,
-            lesson,
+            lessons,
             label,
             sessions,
             minutes_ago,

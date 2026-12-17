@@ -80,18 +80,14 @@ impl World {
     }
 
     async fn judged(&self, project: &Project, sessions: i32, at: i32) -> anyhow::Result<Vec<i64>> {
-        let mut items = Vec::new();
-        for lesson in &project.lessons {
-            let judged = Judged {
-                project: project.id,
-                lesson: *lesson,
-                label: "ignored",
-                sessions,
-                minutes_ago: at,
-            };
-            items.extend(judge(&self.persist, judged).await?);
-        }
-        Ok(items)
+        let judged = Judged {
+            project: project.id,
+            lessons: &project.lessons,
+            label: "ignored",
+            sessions,
+            minutes_ago: at,
+        };
+        judge(&self.persist, judged).await
     }
 
     async fn review(&self, project: &Project, by: &impl Reviewer) -> anyhow::Result<Outcome> {

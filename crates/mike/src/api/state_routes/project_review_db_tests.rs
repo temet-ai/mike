@@ -224,7 +224,7 @@ async fn assert_the_state_shows_the_last_review(
         &served.persist,
         crate::project_review::test_support::Judged {
             project: docs.id,
-            lesson: docs.lesson,
+            lessons: &[docs.lesson],
             label: "ignored",
             sessions: 3,
             minutes_ago: 60,

@@ -29,9 +29,8 @@ async fn forty_reviews_stay_within_the_budget() -> anyhow::Result<()> {
             .map(|n| format!("Lesson {review}.{n} \"quoted\": {}", "words ".repeat(60)))
             .collect();
         let at = 1_400 - review * 20;
-        for lesson in lessons(&w.persist, project, &texts).await? {
-            w.judged((project, lesson), "ignored", 7, at).await?;
-        }
+        let new = lessons(&w.persist, project, &texts).await?;
+        w.judged_each((project, &new), "ignored", 7, at).await?;
         w.judged((project, settled), "not_applicable", 1, at)
             .await?;
         w.local.next(move |user| {
@@ -86,10 +85,8 @@ async fn open_questions_beyond_the_limit_are_asked_in_turn() -> anyhow::Result<(
     for review in 1..=9 {
         w.judged((project, busy), "ignored", 14, 1_400 - review * 20)
             .await?;
-        for lesson in &others[..6] {
-            w.judged((project, *lesson), "ignored", 1, 1_400 - review * 20)
-                .await?;
-        }
+        w.judged_each((project, &others[..6]), "ignored", 1, 1_400 - review * 20)
+            .await?;
         w.local.next(|user| Ok(decide_all(user, Decision::Watch)));
         w.accepted(project).await?;
         let request = w.local.last();

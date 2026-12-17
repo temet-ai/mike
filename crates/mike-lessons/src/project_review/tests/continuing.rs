@@ -21,11 +21,8 @@ async fn long_lessons(w: &World, project: i64) -> anyhow::Result<Vec<i64>> {
     let texts: Vec<String> = (0..30)
         .map(|n| format!("Open lesson {n}: {}", "says what to do here ".repeat(60)))
         .collect();
-    let mut verdicts = Vec::new();
-    for lesson in lessons(&w.persist, project, &texts).await? {
-        verdicts.extend(w.judged((project, lesson), "ignored", 2, 700).await?);
-    }
-    Ok(verdicts)
+    let open = lessons(&w.persist, project, &texts).await?;
+    w.judged_each((project, &open), "ignored", 2, 700).await
 }
 
 async fn review_a_with_a_finding(w: &World, a: i64) -> anyhow::Result<()> {
