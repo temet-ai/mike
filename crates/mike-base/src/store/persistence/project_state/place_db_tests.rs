@@ -3,6 +3,7 @@ use uuid::Uuid;
 use super::fixture::{Fixture, Placed};
 use super::place::PlacementSource;
 use crate::store::persistence::session_projects::AssignSessionProjectError;
+use crate::store::persistence::session_tree::tree_fixture::Repo;
 use crate::store::persistence::workspace::RegisterWorkspaceSession;
 
 fn registration(session_uuid: Uuid, cwd: &str) -> RegisterWorkspaceSession<'_> {
@@ -24,6 +25,14 @@ async fn project_count(fx: &Fixture) -> anyhow::Result<i64> {
     Ok(sqlx::query_scalar("SELECT count(*) FROM projects.projects")
         .fetch_one(fx.handle.pool())
         .await?)
+}
+
+async fn location_count(fx: &Fixture) -> anyhow::Result<i64> {
+    Ok(
+        sqlx::query_scalar("SELECT count(*) FROM projects.locations")
+            .fetch_one(fx.handle.pool())
+            .await?,
+    )
 }
 
 #[tokio::test]
@@ -238,4 +247,54 @@ async fn place_session_clears_location_rule_no_longer_gives() -> anyhow::Result<
         "the session's requests leave the old project with it"
     );
     Ok(())
+}
+
+#[tokio::test]
+async fn linked_worktree_in_a_temporary_folder_takes_its_repositorys_project() -> anyhow::Result<()>
+{
+    let fx = Fixture::new().await?;
+    let repo = Repo::new()?;
+    let project = fx.project("temp-worktree-repo").await?;
+    let location = fx.location(project, &repo.root()).await?;
+    fx.handle
+        .set_location_origin(location, &repo.origin())
+        .await?;
+    let scratch = tempfile::tempdir()?;
+    let worktree = repo.add_worktree(&scratch.path().join("worktree"))?;
+    let clone = repo.clone_to(&scratch.path().join("clone"))?;
+    let locations = location_count(&fx).await?;
+
+    let session = Uuid::new_v4();
+    let registered = fx
+        .handle
+        .register_workspace_session(registration(session, &worktree))
+        .await?;
+    let in_clone = Uuid::new_v4();
+    fx.handle
+        .register_workspace_session(registration(in_clone, &clone))
+        .await?;
+    let missed = fx.unresolved(&worktree).await?;
+    fx.requests(missed, 1).await?;
+    sqlx::query(
+        "UPDATE sessions.sessions SET first_seen = now() - interval '1 hour'
+          WHERE session_uuid = $1",
+    )
+    .bind(missed)
+    .execute(fx.handle.pool())
+    .await?;
+    assert_eq!(fx.handle.place_missed_sessions(None).await?, 1);
+
+    let by_repository = Placed {
+        project_id: project,
+        location: None,
+        resolution: "git".to_string(),
+    };
+    assert_eq!(registered.project_id, project);
+    assert_eq!(fx.placed(session).await?, by_repository);
+    assert_eq!(fx.placed(missed).await?, by_repository);
+    assert_eq!(fx.request_projects(missed).await?, vec![project]);
+    assert_eq!(fx.placed(in_clone).await?.resolution, "unresolved");
+    assert_eq!(fx.placed(in_clone).await?.project_id, fx.sentinel);
+    assert_eq!(location_count(&fx).await?, locations);
+    fx.db.cleanup().await
 }

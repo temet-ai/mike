@@ -13,6 +13,7 @@ use super::briefing::{BriefingBuildRequest, build_workspace_briefing, extract_wo
 use super::roster::RosterEntryDto;
 use crate::base_state::BaseState;
 use crate::launch::state::LaunchState;
+use crate::observability::spans::spawn_tracked;
 use crate::store::persistence::session_tree::SessionRef;
 use crate::store::persistence::workspace::{
     EndRegistrationOutcome, RegisterWorkspaceSession, RegisteredWorkspaceSession,
@@ -78,6 +79,23 @@ fn declare_client_stages(state: &LaunchState, body: &RegisterRequestBody) -> Vec
 pub async fn register_session(
     State(state): State<LaunchState>,
     Json(body): Json<RegisterRequestBody>,
+) -> Result<Json<RegisterResponseDto>, Response> {
+    let tracker = state.tracker.clone();
+    spawn_tracked(&tracker, register_and_place(state, body))
+        .await
+        .unwrap_or_else(|error| {
+            tracing::error!(%error, "a workspace registration stopped before it finished");
+            Err(super::workspace_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "registration_failed",
+                "the registration stopped before it finished".to_string(),
+            ))
+        })
+}
+
+async fn register_and_place(
+    state: LaunchState,
+    body: RegisterRequestBody,
 ) -> Result<Json<RegisterResponseDto>, Response> {
     let unknown_stages = declare_client_stages(&state, &body);
     let Some(handle) = state.persist() else {

@@ -116,6 +116,10 @@ impl PersistHandle {
         Placing { signals, session }
     }
 
+    pub(crate) fn session_is_being_placed(&self, session: Uuid) -> bool {
+        self.placement_signals().is_placing(session)
+    }
+
     pub fn watch_placement(&self, session: Uuid) -> PlacementWatch {
         let signals = self.placement_signals();
         let notify = signals.with(|sessions| {
@@ -160,7 +164,7 @@ impl PersistHandle {
         let placing = req
             .session_id
             .parse::<Uuid>()
-            .is_ok_and(|uuid| self.placement_signals().is_placing(uuid));
+            .is_ok_and(|uuid| self.session_is_being_placed(uuid));
         if row.registered && !placing {
             return Ok(None);
         }

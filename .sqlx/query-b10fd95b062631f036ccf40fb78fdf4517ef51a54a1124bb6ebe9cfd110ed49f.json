@@ -1,0 +1,61 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH unplaced AS MATERIALIZED (\n                 SELECT s.id, s.session_uuid, s.cwd\n                   FROM sessions.sessions s\n                   LEFT JOIN workspace.session_registrations r ON r.session_id = s.id\n                  WHERE s.machine_uuid = $1\n                    AND s.location_uuid IS NULL\n                    AND s.project_resolution = 'unresolved'\n                    AND NULLIF(s.cwd, '') IS NOT NULL\n                    AND ($2::timestamptz IS NULL OR s.last_seen >= $2)\n                    AND GREATEST(s.first_seen, r.registered_at) < now() - make_interval(secs => $3)\n               ), folders AS MATERIALIZED (\n                 SELECT f.cwd, projects.deepest_location($1, f.cwd) IS NOT NULL AS located\n                   FROM (SELECT DISTINCT cwd FROM unplaced) f\n               )\n               SELECT u.id AS \"id!\", u.session_uuid AS \"session_uuid!\", u.cwd AS \"cwd!\",\n                      f.located AS \"located!\"\n                 FROM unplaced u JOIN folders f ON f.cwd = u.cwd\n                ORDER BY u.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "session_uuid!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "session_uuid"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "cwd!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "cwd"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "located!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz",
+        "Float8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      null
+    ]
+  },
+  "hash": "b10fd95b062631f036ccf40fb78fdf4517ef51a54a1124bb6ebe9cfd110ed49f"
+}
