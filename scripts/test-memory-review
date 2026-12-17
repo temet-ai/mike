@@ -1,0 +1,152 @@
+#!/usr/bin/env bash
+# scripts/memory-review test suite: a stub API on this machine serves the brief and the pages of
+# project reviews in scripts/tests/memory_review (the Rust tests read the same files as the route's
+# answer), and a stub claude saves its arguments and the prompt it is given. No model, no mike.
+#
+# Usage: scripts/test-memory-review     Exit: 0 = no FAIL (a missing prerequisite is NOT RUN).
+set -uo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+JOB="$ROOT/scripts/memory-review"
+PAGES="$ROOT/scripts/tests/memory_review"
+pass=0; fail=0
+ok() { echo "PASS: $1"; pass=$((pass+1)); }
+bad() { echo "FAIL: $1"; [[ -n "${2:-}" ]] && echo "  $2"; fail=$((fail+1)); }
+check() { if [[ "$3" == *"$2"* ]]; then ok "$1"; else bad "$1" "wanted '$2'; got: ${3:0:600}"; fi; }
+lacks() { if [[ "$3" != *"$2"* ]]; then ok "$1"; else bad "$1" "did not want '$2'"; fi; }
+same() { if [[ "$2" == "$3" ]]; then ok "$1"; else bad "$1" "wanted '$2'; got '$3'"; fi; }
+
+for need in jq curl python3; do
+  command -v "$need" >/dev/null 2>&1 || { echo "NOT RUN: every case ($need is missing)"; exit 0; }
+done
+
+SCRATCH="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/test-memory-review.XXXXXX")" && pwd -P)" || exit 1
+SERVER=""
+cleanup() { [[ -n "$SERVER" ]] && kill "$SERVER" 2>/dev/null; rm -rf "$SCRATCH"; }
+trap cleanup EXIT
+
+# The stub API. The file `mode` picks the case: pages, empty, broken (page 2 always fails), flaky
+# (every page fails once), stuck (page 2 gives its own cursor again) or long (one very large page).
+# Version 1 is only in the answer to a cursor the stub did not issue.
+cat >"$SCRATCH/api.py" <<'PY'
+import http.server, json, pathlib, sys, urllib.parse
+scratch, pages = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+load = lambda name: json.loads((pages / name).read_text())
+first, second, old = load("page-1.json"), load("page-2.json"), load("page-old.json")
+failed = set()
+
+class Api(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *args): pass
+    def answer(self, status, body):
+        data = json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header("content-length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+    def do_GET(self):
+        url = urllib.parse.urlparse(self.path)
+        with open(scratch / "asked", "a") as asked: asked.write(self.path + "\n")
+        if url.path == "/api/settings":
+            return self.answer(200, {"settings": [{"key": "memory_review.brief", "value": (scratch / "brief").read_text()}]})
+        if url.path != "/api/state/project-reviews":
+            return self.answer(404, {})
+        mode = (scratch / "mode").read_text().strip()
+        cursor = urllib.parse.parse_qs(url.query).get("cursor", [None])[0]
+        if mode == "flaky" and (cursor not in failed):
+            failed.add(cursor)
+            return self.answer(500, {})
+        if mode == "empty": return self.answer(200, {**first, "entries": [], "next": None})
+        if mode == "long":
+            entry = {**first["entries"][0], "findings": [{"point": "w" * 200000, "detail": ""}]}
+            return self.answer(200, {**first, "entries": [entry], "next": None})
+        if cursor is None: return self.answer(200, first)
+        if cursor != first["next"]: return self.answer(200, old)
+        if mode == "broken": return self.answer(500, {})
+        if mode == "stuck": return self.answer(200, {**second, "next": cursor})
+        self.answer(200, second)
+
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Api)
+(scratch / "port.new").write_text(str(server.server_address[1]))
+(scratch / "port.new").rename(scratch / "port")
+server.serve_forever()
+PY
+printf 'Read what memory returned.\n\n  1. Keep "this" $HOME `line` as it is.\n2. Write the note.' >"$SCRATCH/brief"
+python3 "$SCRATCH/api.py" "$SCRATCH" "$PAGES" &
+SERVER=$!
+for _ in $(seq 100); do [[ -f "$SCRATCH/port" ]] && break; sleep 0.1; done
+[[ -f "$SCRATCH/port" ]] || { echo "FAIL: the stub API did not start"; exit 1; }
+
+cat >"$SCRATCH/claude" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$@" >"$STUB_DIR/args"
+echo "${ANTHROPIC_BASE_URL:-}" >"$STUB_DIR/base"
+cat >"$STUB_DIR/prompt"
+STUB
+chmod +x "$SCRATCH/claude"
+
+OUT=""; ERR=""; RC=0; PROMPT=""
+run_job() {
+  echo "$1" >"$SCRATCH/mode"; shift
+  rm -f "$SCRATCH/args" "$SCRATCH/prompt" "$SCRATCH/base" "$SCRATCH/asked"
+  OUT="$(env -u ANTHROPIC_BASE_URL STUB_DIR="$SCRATCH" CLAUDE_BIN="$SCRATCH/claude" MEMORY_REVIEW_RETRY_SECS=0 \
+    MIKE_INSPECT_URL="http://127.0.0.1:$(cat "$SCRATCH/port")" "$JOB" "$@" 2>"$SCRATCH/err" </dev/null)"
+  RC=$?
+  ERR="$(cat "$SCRATCH/err")"
+  PROMPT="$(cat "$SCRATCH/prompt" 2>/dev/null)"
+}
+count() { grep -oF -- "$1" <<<"$2" | wc -l | tr -d ' '; }
+UNTIL="$(jq -r .until "$PAGES/page-1.json")"
+HEAD="Today is $(date -u +%F).
+
+$(cat "$SCRATCH/brief")
+
+## Project reviews since the last daily review"
+
+run_job pages
+same "a run exits 0" 0 "$RC"
+same "the brief comes first and is unchanged" "$HEAD" "${PROMPT:0:${#HEAD}}"
+same "version 2's finding is there once" 1 "$(count FINDING-TWO "$PROMPT")"
+same "version 3's finding, from the second page, is there once" 1 "$(count FINDING-THREE "$PROMPT")"
+lacks "version 1, from before the window, is not there" FINDING-ONE "$PROMPT"
+same "each version has one heading" 2 "$(count '### docs, review' "$PROMPT")"
+check "a finding has its detail, quotes included" 'repeats AGENTS.md - Both say "run one test".' "$PROMPT"
+check "a rewording names both lessons" "Reworded lesson 90 as lesson 110." "$PROMPT"
+check "an open question is shown" "Open question 5 on lesson 103: Does it fit fleet seats?" "$PROMPT"
+check "the window is given" "from 2026-12-16T05:20:00Z to $UNTIL" "$PROMPT"
+check "the note's value is asked for" "set project_reviews_until to \"$UNTIL\"" "$PROMPT"
+same "the route was read twice" 2 "$(grep -c project-reviews "$SCRATCH/asked")"
+ARGS="$(cat "$SCRATCH/args")"
+same "claude runs headless, and the prompt is not an argument" "-p --model opus --permission-mode bypassPermissions --disallowedTools Edit Write NotebookEdit" "$(tr '\n' ' ' <<<"$ARGS" | sed 's/ *$//')"
+same "claude goes through the proxy" "http://localhost:9988" "$(cat "$SCRATCH/base")"
+
+run_job flaky
+check "a page that fails once is read again" FINDING-THREE "$PROMPT"
+same "and is still there once" 1 "$(count FINDING-TWO "$PROMPT")"
+
+run_job empty
+same "an empty window runs" 0 "$RC"
+check "an empty window says so" "No project review was accepted in that time." "$PROMPT"
+check "an empty window still asks for the value" "project_reviews_until to \"$UNTIL\"" "$PROMPT"
+
+for mode in broken stuck; do
+  run_job "$mode"
+  same "$mode: the review still runs" 0 "$RC"
+  same "$mode: the brief still comes first" "$HEAD" "${PROMPT:0:${#HEAD}}"
+  check "$mode: the prompt says the reviews could not be read" "The project reviews could not be read." "$PROMPT"
+  lacks "$mode: no entry of the first page is given" FINDING-TWO "$PROMPT"
+  lacks "$mode: no value is asked for, so the next run is given them" project_reviews_until "$PROMPT"
+  check "$mode: the log says so" "could not be read" "$ERR"
+done
+
+run_job long
+same "a prompt over 128 KB runs" 0 "$RC"
+[[ ${#PROMPT} -gt 200000 ]] && ok "and reaches claude whole" || bad "and reaches claude whole" "${#PROMPT} characters"
+
+run_job pages --print
+same "--print exits 0" 0 "$RC"
+check "--print shows the first page" FINDING-TWO "$OUT"
+check "--print shows the second page" FINDING-THREE "$OUT"
+check "--print shows the brief" 'Keep "this" $HOME `line` as it is.' "$OUT"
+[[ ! -e "$SCRATCH/args" ]] && ok "--print never starts claude" || bad "--print never starts claude" "$(cat "$SCRATCH/args")"
+
+echo "memory-review: $pass passed, $fail failed"
+[[ $fail -eq 0 ]]
