@@ -20,9 +20,14 @@
 # --checkout defaults to the repository's main checkout. DEPLOY_EVERYWHERE_POLL sets the seconds
 # between checks (30). Run by .temet/flow.toml's deploy stage after the merge; tested by
 # scripts/test-deploy-everywhere against stub machines.
+#
+# Started on another machine than omit (the deploy stage runs where the temet-work daemon is,
+# which is the Mac since 15 Dec 2026), it runs itself on omit as a systemd user unit, copies the
+# unit's log here as it grows and exits with its status. A dropped connection does not stop the
+# unit. DEPLOY_EVERYWHERE_HOST overrides the machine's name.
 set -uo pipefail
 
-usage() { sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'; }
 die() { echo "deploy-everywhere: $*" >&2; exit 2; }
 
 dry=0 timeout=3600 checkout="" want=""
@@ -38,6 +43,42 @@ while [ $# -gt 0 ]; do
 done
 case "$timeout" in ''|*[!0-9]*) die "--timeout takes whole seconds, not $timeout" ;; esac
 poll="${DEPLOY_EVERYWHERE_POLL:-30}"
+
+# hand_to_omit: run this script on omit and follow it. The wait is --timeout plus 25 minutes for
+# omit's own build, so it ends before the deploy stage's 90; the unit goes on without us.
+hand_to_omit() {
+  local on_omit="${checkout:-/mnt/data/projects/temet/temet-proxy}" run args remote deadline rc shown=0 tmp
+  case "$on_omit$want" in *[!A-Za-z0-9/._~-]*) die "unexpected characters in $on_omit or $want" ;; esac
+  args="--checkout $on_omit --timeout $timeout${want:+ $want}"
+  if [ "$dry" -eq 1 ]; then exec ssh "${ssh_opts[@]}" omit "$on_omit/scripts/deploy-everywhere --dry-run $args"; fi
+  run="mike-deploy-everywhere-$(date +%Y%m%d-%H%M%S)-$$"
+  remote=".local/state/mike/deploys/$run"
+  echo "==> this is $host: running the deploy on omit as $run (log omit:~/$remote.log)"
+  # shellcheck disable=SC2029 # the paths are built here; \$HOME and \$PATH expand on omit
+  ssh "${ssh_opts[@]}" omit "mkdir -p \"\$HOME/.local/state/mike/deploys\" && systemd-run --user --quiet --collect --expand-environment=no --unit=$run --setenv=PATH=\"\$PATH\" bash -c '$on_omit/scripts/deploy-everywhere $args >~/$remote.log 2>&1; echo \$? >~/$remote.rc'" ||
+    { echo "deploy-everywhere: could not start the deploy on omit; nothing was deployed" >&2; exit 1; }
+  tmp="$(mktemp "${TMPDIR:-/tmp}/deploy-everywhere.XXXXXX")"
+  deadline=$(( $(date +%s) + timeout + 1500 ))
+  while :; do
+    # The status first, then the log: once the status is there the log is complete.
+    rc="$(ssh "${ssh_opts[@]}" omit "cat ~/$remote.rc 2>/dev/null || true" 2>/dev/null)" || rc=""
+    if ssh "${ssh_opts[@]}" omit "tail -c +$((shown + 1)) ~/$remote.log" >"$tmp" 2>/dev/null; then
+      cat "$tmp"
+      shown=$(( shown + $(wc -c <"$tmp") ))
+      if [ -n "$rc" ]; then rm -f "$tmp"; exit "$rc"; fi
+    fi
+    if [ "$(date +%s)" -ge "$deadline" ]; then
+      rm -f "$tmp"
+      echo "deploy-everywhere: no result from omit after $((timeout + 1500)) s; $run may still be running there (log omit:~/$remote.log)" >&2
+      exit 1
+    fi
+    sleep "$poll"
+  done
+}
+
+ssh_opts=(-o BatchMode=yes -o ConnectTimeout=5)
+host="${DEPLOY_EVERYWHERE_HOST:-$(uname -n)}"
+[ "${host%%.*}" = omit ] || hand_to_omit
 
 if [ -z "$checkout" ]; then
   here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -60,7 +101,6 @@ fi
 
 names=(omit mac deus infra ha)
 health_url="http://127.0.0.1:9989/api/health"
-ssh_opts=(-o BatchMode=yes -o ConnectTimeout=5)
 # Fetch, then fast-forward: unlike `git pull` (which rebases here), a merge leaves a local
 # edit to a file the commits do not touch in place.
 omit_cmd="git -C $checkout fetch -q origin main && git -C $checkout merge -q --ff-only origin/main && $checkout/scripts/start-proxy.sh"
