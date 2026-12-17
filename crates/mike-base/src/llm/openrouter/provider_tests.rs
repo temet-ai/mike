@@ -1,34 +1,13 @@
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
-use super::test_support::{TestSink, TestVerdict, test_schema};
+use super::test_support::{BinEnv, TestSink, TestVerdict, test_schema};
 use super::*;
 use crate::llm::provider::tests::InstalledProvider;
 
 const CLI_SUCCESS: &str = r#"{"is_error":false,"subtype":"success","session_id":"sess-1","usage":{"input_tokens":3,"cache_creation_input_tokens":100,"cache_read_input_tokens":20,"output_tokens":9},"modelUsage":{"claude-sonnet-5-5":{}},"structured_output":{"label":true},"result":"{\"label\":true}","type":"result"}"#;
 
 const CLI_LOGGED_OUT: &str = r#"{"is_error":true,"subtype":"success","result":"Not logged in · Please run /login","type":"result"}"#;
-
-struct BinEnv {
-    prior: Option<std::ffi::OsString>,
-}
-
-impl BinEnv {
-    fn point_at(bin: &std::path::Path) -> Self {
-        let prior = std::env::var_os(crate::llm::claude::BIN_ENV);
-        unsafe { std::env::set_var(crate::llm::claude::BIN_ENV, bin) };
-        Self { prior }
-    }
-}
-
-impl Drop for BinEnv {
-    fn drop(&mut self) {
-        match &self.prior {
-            Some(v) => unsafe { std::env::set_var(crate::llm::claude::BIN_ENV, v) },
-            None => unsafe { std::env::remove_var(crate::llm::claude::BIN_ENV) },
-        }
-    }
-}
 
 fn fake_cli(dir: &std::path::Path, body: &str) -> anyhow::Result<PathBuf> {
     let path = dir.join("claude");

@@ -126,3 +126,24 @@ impl LlmUsageSink for TestSink {
         self.spend
     }
 }
+
+pub struct BinEnv {
+    prior: Option<std::ffi::OsString>,
+}
+
+impl BinEnv {
+    pub fn point_at(bin: &std::path::Path) -> Self {
+        let prior = std::env::var_os(crate::llm::claude::BIN_ENV);
+        unsafe { std::env::set_var(crate::llm::claude::BIN_ENV, bin) };
+        Self { prior }
+    }
+}
+
+impl Drop for BinEnv {
+    fn drop(&mut self) {
+        match &self.prior {
+            Some(v) => unsafe { std::env::set_var(crate::llm::claude::BIN_ENV, v) },
+            None => unsafe { std::env::remove_var(crate::llm::claude::BIN_ENV) },
+        }
+    }
+}

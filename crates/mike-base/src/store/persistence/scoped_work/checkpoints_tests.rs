@@ -35,10 +35,12 @@ async fn claimed(persist: &PersistHandle) -> anyhow::Result<Input> {
     .bind(machine)
     .fetch_one(persist.pool())
     .await?;
-    sqlx::query("SELECT state.queue_session_input($1,'fleet_steerer','response',1,NULL,NULL,now())")
-        .bind(session)
-        .execute(persist.pool())
-        .await?;
+    sqlx::query(
+        "SELECT state.queue_session_input($1,'fleet_steerer','response',1,NULL,NULL,now())",
+    )
+    .bind(session)
+    .execute(persist.pool())
+    .await?;
     let (id, item): (i64, i64) = sqlx::query_as(
         "UPDATE state.session_work w
             SET status='running', fence=1, claimed_generation=w.pending_generation,
