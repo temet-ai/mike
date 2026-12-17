@@ -182,7 +182,11 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         .await
     }
 
-    pub async fn release_stale_shape_findings(self, after_days: i32) -> Result<u64, PersistError> {
+    pub async fn release_stale_shape_findings(
+        self,
+        conn: &mut PgConnection,
+        after_days: i32,
+    ) -> Result<u64, PersistError> {
         crate::metrics::time_db("release_stale_shape_findings", async move {
             Ok(sqlx::query!(
                 "UPDATE memory.lesson_shape_findings
@@ -193,7 +197,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                     AND found_at < now() - make_interval(days => $1)",
                 after_days,
             )
-            .execute(&self.pool)
+            .execute(conn)
             .await?
             .rows_affected())
         })

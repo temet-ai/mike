@@ -1,4 +1,6 @@
+use chrono::{Duration, Utc};
 use mike::store::persistence::lessons_repo::LessonsPersist as _;
+use mike::store::persistence::project_work::Purpose;
 use sqlx::postgres::PgPoolOptions;
 
 use mike::store::persistence::test_support;
@@ -6,7 +8,7 @@ use mike::store::persistence::test_support;
 use crate::test_db::TestDb;
 
 #[tokio::test]
-async fn discover_idle_and_daily_projects_filter_by_stage() -> anyhow::Result<()> {
+async fn waiting_projects_filter_by_stage_and_age() -> anyhow::Result<()> {
     let Some(factory) = TestDb::bootstrap().await? else {
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
@@ -53,25 +55,31 @@ async fn discover_idle_and_daily_projects_filter_by_stage() -> anyhow::Result<()
     .execute(&pool)
     .await?;
 
-    let idle = handle.lessons().discover_idle_projects(3600).await?;
+    let idle = handle
+        .lessons()
+        .waiting_projects(Purpose::RawToDaily, Utc::now() - Duration::hours(1))
+        .await?;
     assert!(idle.contains(&idle_proj), "idle project must be discovered");
     assert!(
         !idle.contains(&fresh_proj),
-        "a project whose raw lesson is younger than idle_secs must NOT be idle"
+        "a project whose raw lesson is younger than the cutoff must NOT be idle"
     );
     assert!(
         !idle.contains(&daily_proj),
         "a daily-only project has no raw/un-embedded lessons → not idle"
     );
 
-    let daily = handle.lessons().discover_daily_projects().await?;
+    let daily = handle
+        .lessons()
+        .waiting_projects(Purpose::DailyToLongTerm, Utc::now() + Duration::minutes(1))
+        .await?;
     assert!(
         daily.contains(&daily_proj),
         "daily project must be discovered"
     );
     assert!(
         !daily.contains(&idle_proj) && !daily.contains(&fresh_proj),
-        "raw-only projects must NOT appear in discover_daily_projects"
+        "raw-only projects must NOT wait for the nightly step"
     );
 
     Ok(())

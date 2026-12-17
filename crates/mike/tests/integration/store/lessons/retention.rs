@@ -93,9 +93,12 @@ async fn gc_expired_lessons_archives_and_never_deletes_the_row() -> anyhow::Resu
 
     let run_id = handle
         .lessons()
-        .start_consolidation_run("gc", "schedule")
+        .start_consolidation_run(&mut *handle.pool().acquire().await?, "gc", "schedule")
         .await?;
-    let (archived, deleted) = handle.lessons().gc_expired_lessons(run_id).await?;
+    let (archived, deleted) = handle
+        .lessons()
+        .gc_expired_lessons(&mut *handle.pool().acquire().await?, run_id)
+        .await?;
     assert_eq!(archived, 1, "the expired daily lesson must be archived");
     assert_eq!(deleted, 0, "GC never hard-deletes — the count stays 0");
 
@@ -190,16 +193,16 @@ async fn trim_lessons_to_max_records_rank_detail() -> anyhow::Result<()> {
 
     let run_id = handle
         .lessons()
-        .start_consolidation_run("nightly", "manual")
+        .start_consolidation_run(&mut *handle.pool().acquire().await?, "nightly", "manual")
         .await?;
     let trimmed = handle
         .lessons()
-        .trim_lessons_to_max(project_id, 1, run_id)
+        .trim_lessons_to_max(&mut *handle.pool().acquire().await?, project_id, 1, run_id)
         .await?;
     assert_eq!(trimmed, 1, "exactly one excess lesson must be trimmed");
     let untried = handle
         .lessons()
-        .trim_lessons_to_max(project_id, 0, run_id)
+        .trim_lessons_to_max(&mut *handle.pool().acquire().await?, project_id, 0, run_id)
         .await?;
     assert_eq!(untried, 0, "a lesson nobody has tried yet is never trimmed");
 

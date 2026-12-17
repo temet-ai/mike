@@ -19,13 +19,13 @@ impl Refreshed {
     }
 }
 
-pub async fn refresh_lesson_cache_inner(persist: &PersistHandle, cache: &LessonCache) {
+pub async fn refresh_lesson_cache_inner(persist: &PersistHandle, cache: &LessonCache) -> bool {
     let previous = cache.load_full();
     let Ok(lessons) = snapshot::load_changed_lessons(persist, previous.lessons_fingerprint)
         .await
         .inspect_err(log_refresh_snapshot_failed)
     else {
-        return;
+        return false;
     };
     let persona_alias_map = match snapshot::load_persona_alias_map(persist).await {
         Ok(m) => m,
@@ -47,11 +47,12 @@ pub async fn refresh_lesson_cache_inner(persist: &PersistHandle, cache: &LessonC
         topic_withheld,
     };
     if !refreshed.changes(&previous) {
-        return;
+        return false;
     }
     let next = rebuild(&previous, refreshed);
     log_snapshot_refreshed(next.project_count());
     cache.store(Arc::new(next));
+    true
 }
 
 fn rebuild(previous: &LessonSnapshot, refreshed: Refreshed) -> LessonSnapshot {

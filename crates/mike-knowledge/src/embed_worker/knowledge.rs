@@ -402,12 +402,10 @@ pub(super) async fn sweep_logging_errors(
 fn classify_embedding_error(error: crate::analysis::EmbedError) -> String {
     use crate::analysis::EmbedError;
     let permanent = match &error {
-        EmbedError::Http(message) => [
-            "HTTP 400", "HTTP 401", "HTTP 403", "HTTP 404", "HTTP 413", "HTTP 422",
-        ]
-        .iter()
-        .any(|status| message.starts_with(status)),
-        EmbedError::Refused(_) => true,
+        EmbedError::Http(message) => ["HTTP 401", "HTTP 403", "HTTP 404"]
+            .iter()
+            .any(|status| message.starts_with(status)),
+        EmbedError::Rejected { .. } | EmbedError::Refused(_) => true,
         _ => false,
     };
     let category = if permanent { "permanent" } else { "transient" };
@@ -426,8 +424,17 @@ pub mod retry_tests {
                 .starts_with("[transient]")
         );
         assert!(classify_embedding_error(EmbedError::Disabled).starts_with("[transient]"));
+        for status in [400, 413, 422] {
+            let status = reqwest::StatusCode::from_u16(status).unwrap_or_default();
+            let body = "invalid input".to_owned();
+            let classified = classify_embedding_error(EmbedError::Rejected { status, body });
+            assert!(
+                classified.starts_with("[permanent] Infinity HTTP error: HTTP 4"),
+                "{classified}"
+            );
+        }
         assert!(
-            classify_embedding_error(EmbedError::Http("HTTP 400: invalid input".into()))
+            classify_embedding_error(EmbedError::Http("HTTP 404: no such model".into()))
                 .starts_with("[permanent]")
         );
     }

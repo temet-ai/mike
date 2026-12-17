@@ -833,6 +833,42 @@ holds a metadata stamp, content hash and inclusion flag. Document bodies stay in
 `memory.knowledge_revisions`. The work row's `indexed_generation` determines
 whether a collector may reuse the inventory.
 
+### `state.project_work`
+
+Migration `20261231210700_project_work.sql` (mike#799). One row per project and purpose: who is
+consolidating the project's lessons, when it is due and what came of it. Written by the
+`lesson_consolidation` worker (`mike-lessons/src/store/persistence/project_work/`) and closed by
+`project_merge.rs`. Read by `GET /api/projects/{project}/state`. The lessons that wait are in
+`state.project_lessons_waiting`. See [`SCOPED_WORK.md`](SCOPED_WORK.md#project-lesson-consolidation).
+
+| Column | Type | Purpose |
+|---|---|---|
+| `id` | `BIGINT GENERATED ALWAYS AS IDENTITY` | Primary key |
+| `project_id` | `BIGINT NOT NULL` | FK → `projects.projects(id)` ON DELETE CASCADE |
+| `purpose` | `TEXT NOT NULL` | `raw_to_daily` or `daily_to_long_term` |
+| `due_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | The project is not claimed before this time |
+| `attempts` | `INT NOT NULL DEFAULT 0` | Database failures in a row |
+| `waits` | `INT NOT NULL DEFAULT 0` | Passes in a row that ended because the embedder gave no usable answer |
+| `refused` | `JSONB NOT NULL DEFAULT '[]'` | `[{lesson_id, revision, attempts, retry_at, error}]`. `retry_at` is null once the lesson is held, after eight attempts |
+| `unanswered` | `JSONB NOT NULL DEFAULT '[]'` | `[{lesson_id, tried_at, error}]`. Asked after all others, the one tried longest ago first |
+| `last_error`, `last_result`, `last_completed_at` | `TEXT`, `TEXT`, `TIMESTAMPTZ` | The last pass. `last_error` is null after a pass that completed |
+| `machine_uuid`, `boot_id` | `UUID`, `BIGINT` | The holder while claimed. FK → `projects.machines`, `state.boots`, both ON DELETE SET NULL |
+| `fence` | `BIGINT NOT NULL DEFAULT 0` | Raised by every claim and by a merge; a result with an older fence is dropped |
+| `expires_at` | `TIMESTAMPTZ` | End of the claim, five minutes after it was taken |
+| `closed_at`, `closed_reason` | `TIMESTAMPTZ`, `TEXT` | Set together when the project was merged |
+| `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
+
+**Indexes:** unique `(project_id, purpose)`; `project_work_machine` and `project_work_boot`, partial,
+for the foreign keys.
+
+### `state.project_lessons_waiting` (view)
+
+Each lesson that waits for a step: `purpose`, `project_id`, `lesson_id`, `revision`, `since`,
+`refused_until` (`infinity` while held) and `tried_at`. For `raw_to_daily` that is a raw lesson
+without an embedding, not a fleet's `carry` candidate, with no open shape finding. For
+`daily_to_long_term` it is a daily lesson, with `since` the time of its embedding. Lessons of a merged
+project are left out. The claim, its next due time, the pass and the project state all read this view.
+
 ### `state.session_work`
 
 The first scoped queue (`20261231210001`) owns one row per session, actor instance and purpose.
@@ -2716,7 +2752,7 @@ History table for `overrides.overrides`. Every successful INSERT or PATCH writes
 | `memory.lesson_relation_kinds` | `supersedes`(1) `refines`(2) `recurs`(3) `contradicts`(4) |
 | `memory.lesson_relation_methods` | `declared`(1) `artifact_reference`(2) `adjudicated`(3) `operator`(4) `write_time`(5) `rewritten`(6) |
 | `memory.lesson_relation_statuses` | `proposed`(1) `confirmed`(2) `rejected`(3) `contested`(4) |
-| `memory.consolidation_run_kinds` | `session`(1) `nightly`(2) `gc`(3) |
+| `memory.consolidation_run_kinds` | `session`(1) `nightly`(2) `gc`(3) `upkeep`(4) |
 | `memory.consolidation_triggers` | `schedule`(1) `startup_catchup`(2) `manual`(3) |
 | `memory.consolidation_run_statuses` | `running`(1) `completed`(2) `partial`(3) `failed`(4) |
 | `memory.consolidation_action_kinds` | `promoted_to_daily`(1) `promoted_to_long_term`(2) `archived_duplicate`(3) `archived_trimmed`(4) `archived_expired`(5) `deleted_expired`(6) `evaluated`(7) |
@@ -2896,7 +2932,7 @@ Seeded rows: `prompt`(1) `assistant`(2).
 ### `memory.lessons`
 
 Operator/agent-authored memory entries scoped to a project. Pulled by `recall_project_context`. `kind_id`,
-`stage_id`, `source_id`, `archived_reason_id` are FK lookups. `request_id` is a real FK ON DELETE SET NULL. Inserts and deletes publish `proxy.row_changed` (table `lessons`), and an update publishes only when `stage_id`, `embedded_at`, `project_id` or `source_id` changed, because usage-count updates change nothing the lesson worker filters on (`20261120166400_learning_row_changed.sql`; `memory.lesson_shape_findings` publishes to the same table).
+`stage_id`, `source_id`, `archived_reason_id` are FK lookups. `request_id` is a real FK ON DELETE SET NULL. Inserts and deletes publish `proxy.row_changed` (table `lessons`), and an update publishes only when `stage_id`, `embedded_at`, `project_id`, `source_id` or `revision` changed, because usage-count updates change nothing the lesson worker filters on (`20261120166400_learning_row_changed.sql`; `memory.lesson_shape_findings` publishes to the same table).
 
 | Column | Type | Purpose |
 |---|---|---|
@@ -3079,13 +3115,16 @@ Seeded rows: `proposed`(1) `confirmed`(2) `rejected`(3) `contested`(4).
 ### `memory.consolidation_runs`
 
 Added in `20260729010000_memory_consolidation_audit.sql`. One row per consolidation pass of the lesson
-worker: `session` (`lesson_worker/session_consolidation.rs`), `nightly` (`lesson_worker/nightly.rs`) or
-`gc` (`lesson_worker/gc.rs`). Runs exist only to group and time; all meaning lives on
+workers: `session` (`lesson_worker/session_consolidation.rs`) and `nightly` (`lesson_worker/nightly.rs`)
+for one project each, `gc` (`lesson_worker/gc.rs`) and `upkeep` (`nightly.rs`) for the installation.
+Runs exist only to group and time; all meaning lives on
 `memory.consolidation_actions`, and there are deliberately no count columns here (totals are computed
-on read). The row is inserted as `running` at pass start (`start_consolidation_run`,
-`store/persistence/consolidation_audit.rs`) and updated at pass end (`finish_consolidation_run`), so a
-crashed pass shows as a stale running row; the already-ran-today gate is `status IN (completed, partial)`
-so a failed run does not block a retry. Read through `store/persistence/consolidation_reads/` for
+on read). A `session`, `nightly` or `gc` run is written in the transaction that changes its lessons
+(`store/persistence/consolidation_audit.rs`), so one without an action is not stored. An `upkeep` run
+writes no actions. It is inserted as `running` before its work and finished in the transaction of its
+effects (`store/persistence/upkeep_runs.rs`), so the run of a machine that died stays `running` and
+is resumed, and the unique `cutoff` allows one per nightly hour. A run still unfinished at the next
+nightly hour becomes `failed`. Read through `store/persistence/consolidation_reads/` for
 `GET /api/memory/consolidation/runs` and `GET /api/memory/consolidation/runs/{id}`, by the Session Flow
 projection (`session_flow/mike_memory.rs`) and the trace export (`api/session_flow/export_trace.rs`).
 
@@ -3099,12 +3138,15 @@ projection (`session_flow/mike_memory.rs`) and the trace export (`api/session_fl
 | `started_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
 | `finished_at` | `TIMESTAMPTZ NULL` | NULL exactly while `status_id = running`; set once the pass completes, partially completes, or fails |
 | `error` | `TEXT NULL` | |
+| `cutoff` | `TIMESTAMPTZ NULL` | The nightly hour an `upkeep` run belongs to; NULL for every other kind. Added in `20261231210700_project_work.sql` |
 
 **Constraints:**
 - `consolidation_runs_finished_consistent`: `(status_id = 1) = (finished_at IS NULL)`
+- `consolidation_runs_cutoff_is_upkeep`: `(cutoff IS NOT NULL) = (run_kind_id = 4)`
 
 **Indexes:**
 - `idx_consolidation_runs_started_at`: `started_at DESC` (BTree)
+- `consolidation_runs_cutoff`: unique `cutoff` (BTree)
 - `run_kind_id`/`trigger_id`/`status_id` are deliberately unindexed: static lookup tables
 
 **Triggers:** `trg_consolidation_runs_row_changed` (insert/delete) and
@@ -3123,7 +3165,7 @@ Lookup for `memory.consolidation_runs.run_kind_id`. Added in `20260729010000_mem
 | `id` | `BIGINT GENERATED ALWAYS AS IDENTITY` | Primary key |
 | `code` | `TEXT NOT NULL UNIQUE` | |
 
-Seeded rows: `session`(1) `nightly`(2) `gc`(3).
+Seeded rows: `session`(1) `nightly`(2) `gc`(3) `upkeep`(4).
 
 ---
 
@@ -4943,7 +4985,7 @@ creates a lesson, and as a scan over lessons that have no row yet on the propose
 (`crates/mike-lessons/src/lesson_proposer/shape_pass.rs`).
 
 A lesson with an unresolved non-rule row (`resolution IS NULL`) is excluded from session
-consolidation to daily (`claim_raw_lessons_for_consolidation`, `discover_idle_projects`), from
+consolidation to daily (`state.project_lessons_waiting`), from
 the proposer's auto-promotion, and, while it is still `raw`, from injection
 (`list_injectable_lessons`). The shape pass rewrites it into one to four rules
 (`resolution = 'rewritten'`: each rule is a new lesson at the same stage with a confirmed
@@ -4951,7 +4993,7 @@ the proposer's auto-promotion, and, while it is still `raw`, from injection
 `superseded` with its text kept), moves a status note out of lessons (`resolution =
 'not_a_lesson'`: archived as `not_a_lesson`, and a `handover` note written to its session when it
 has one), or gives up after three failed attempts (`resolution = 'kept'`). `kept` is also written
-at once when the lesson is recorded while the `judge_lessons` toggle is off, and by the nightly run
+at once when the lesson is recorded while the `judge_lessons` toggle is off, and by the nightly upkeep
 for a hold that has been open for 14 days.
 
 | Column | Type | Purpose |
@@ -8163,7 +8205,7 @@ the `(no project)` sentinel.
 | `trg_prompt_compositions_row_changed` | `overrides.overrides` | AFTER INSERT OR UPDATE OR DELETE | `proxy.row_changed` |
 | `trg_mailbox_messages_row_changed_update` | `mailbox.messages` | AFTER UPDATE, when a listed column changed, a hold is lifted (`held_until_turn` true to false) or a claim is released (`claimed_at` set to NULL); `20261120166100`. Each change sends one notice naming the recipient and, when the sender is another session, one naming the sender (`20261120167800`) | `proxy.row_changed` |
 | `trg_lessons_row_changed` | `memory.lessons` | AFTER INSERT OR DELETE; `20261120166400` | `proxy.row_changed`, table `lessons` |
-| `trg_lessons_row_changed_update` | `memory.lessons` | AFTER UPDATE, only when `stage_id`, `embedded_at`, `project_id` or `source_id` changed | `proxy.row_changed`, table `lessons` |
+| `trg_lessons_row_changed_update` | `memory.lessons` | AFTER UPDATE, only when `stage_id`, `embedded_at`, `project_id`, `source_id` or `revision` changed | `proxy.row_changed`, table `lessons` |
 | `trg_lesson_shape_findings_row_changed`, `trg_lesson_shape_findings_row_changed_update` | `memory.lesson_shape_findings` | AFTER INSERT OR DELETE; AFTER UPDATE only when `resolution` or `lesson_id` changed | `proxy.row_changed`, table `lessons` |
 | `trg_rejudge_runs_row_changed`, `trg_rejudge_runs_row_changed_update` | `eval.rejudge_runs` | AFTER INSERT OR DELETE; AFTER UPDATE when the row changed | `proxy.row_changed`, table `rejudge_runs` |
 | `trg_guard_thresholds_row_changed`, `trg_guard_thresholds_row_changed_update` | `steering.guard_thresholds` | AFTER INSERT OR DELETE; AFTER UPDATE when the row changed | `proxy.row_changed`, table `guard_thresholds` |

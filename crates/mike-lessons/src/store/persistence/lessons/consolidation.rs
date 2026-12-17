@@ -1,55 +1,27 @@
-use super::LessonRow;
+use chrono::{DateTime, Utc};
+use sqlx::PgConnection;
+
 use crate::store::persistence::PersistError;
 use crate::store::persistence::operator_turns::vector_to_text_literal;
 
-impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
-    pub async fn claim_raw_lessons_for_consolidation(
-        self,
-        project_id: i64,
-        batch_size: i64,
-    ) -> Result<Vec<LessonRow>, PersistError> {
-        crate::metrics::time_db("claim_raw_lessons_for_consolidation", async move {
-            let mut tx = self.pool.begin().await?;
-            let rows = sqlx::query_as!(
-                LessonRow,
-                r#"SELECT l.id AS "id!", l.project_id, p.project_path AS "project_path?", lk.code AS "kind!",
-                          l.text AS "text!", l.agent_id, ls.code AS "stage!", l.source_turn_id,
-                          l.created_at AS "created_at!", l.expires_at, l.topic
-                     FROM memory.lessons l
-                     LEFT JOIN projects.projects p ON p.id = l.project_id
-                     JOIN memory.lesson_kinds lk ON lk.id = l.kind_id
-                     JOIN memory.lesson_stages ls ON ls.id = l.stage_id
-                    WHERE l.project_id = $1
-                      AND ls.code = 'raw'
-                      AND l.embedded_at IS NULL
-                      AND l.source_id NOT IN (SELECT id FROM memory.lesson_sources WHERE code = 'carry')
-                      AND NOT EXISTS (
-                          SELECT 1 FROM memory.lesson_shape_findings f
-                           WHERE f.lesson_id = l.id AND f.resolution IS NULL
-                      )
-                    ORDER BY l.created_at ASC
-                    LIMIT $2
-                    FOR UPDATE OF l SKIP LOCKED"#,
-                project_id,
-                batch_size,
-            )
-            .fetch_all(&mut *tx)
-            .await?;
-            tx.commit().await?;
-            Ok(rows)
-        })
-        .await
-    }
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LessonVersion {
+    pub id: i64,
+    pub project_id: i64,
+    pub revision: i32,
+}
 
-    #[rustfmt::skip]
-    pub async fn promote_lesson_to_daily(self,
-        id: i64,
+impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
+    pub async fn promote_lesson_to_daily(
+        self,
+        conn: &mut PgConnection,
+        lesson: LessonVersion,
         embedding: &[f32],
         model: &str,
-    ) -> Result<(), PersistError> {
+    ) -> Result<bool, PersistError> {
         crate::metrics::time_db("promote_lesson_to_daily", async move {
             let vec_literal = vector_to_text_literal(embedding);
-            sqlx::query!(
+            let done = sqlx::query!(
                 "UPDATE memory.lessons l
                     SET stage_id        = daily_s.id,
                         embedding       = $2::text::vector,
@@ -60,21 +32,53 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                   WHERE daily_s.code = 'daily'
                     AND raw_s.code = 'raw'
                     AND l.id = $1
-                    AND l.stage_id = raw_s.id",
-                id,
+                    AND l.stage_id = raw_s.id
+                    AND l.project_id = $4
+                    AND l.revision = $5
+                    AND NOT EXISTS (
+                        SELECT 1 FROM memory.lesson_shape_findings f
+                         WHERE f.lesson_id = l.id AND f.resolution IS NULL
+                    )",
+                lesson.id,
                 vec_literal,
                 model,
+                lesson.project_id,
+                lesson.revision,
             )
-            .execute(&self.pool)
+            .execute(conn)
             .await?;
-            Ok(())
+            Ok(done.rows_affected() == 1)
         })
         .await
     }
 
+    #[cfg(any(test, feature = "test-seams"))]
+    pub async fn seed_daily(
+        self,
+        id: i64,
+        embedding: &[f32],
+        model: &str,
+    ) -> Result<bool, PersistError> {
+        let (project_id, revision) =
+            sqlx::query_as("SELECT project_id, revision FROM memory.lessons WHERE id = $1")
+                .bind(id)
+                .fetch_one(&self.pool)
+                .await?;
+        let lesson = LessonVersion {
+            id,
+            project_id,
+            revision,
+        };
+        let mut conn = self.pool.acquire().await?;
+        self.promote_lesson_to_daily(&mut conn, lesson, embedding, model)
+            .await
+    }
+
     pub async fn promote_daily_to_long_term(
         self,
+        conn: &mut PgConnection,
         project_id: i64,
+        cutoff: DateTime<Utc>,
         run_id: i64,
     ) -> Result<u64, PersistError> {
         crate::metrics::time_db("promote_daily_to_long_term", async move {
@@ -91,6 +95,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                         AND l.project_id = $1
                         AND l.stage_id = daily_s.id
                         AND l.archived_at IS NULL
+                        AND COALESCE(l.embedded_at, l.created_at) < $3
                      RETURNING l.id, l.uuid, l.text, l.project_id, l.agent_id, l.session_id, l.source_turn_id
                  ),
                  audit AS (
@@ -121,8 +126,9 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                  SELECT count(*) AS "count!" FROM promoted"#,
                 project_id,
                 run_id,
+                cutoff,
             )
-            .fetch_one(&self.pool)
+            .fetch_one(conn)
             .await?;
             Ok(count as u64)
         })

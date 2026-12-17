@@ -132,15 +132,15 @@ fn apply_setting_updates_live_config_snapshot() {
 }
 
 #[tokio::test]
-async fn connection_refused_returns_http_error() {
+async fn connection_refused_is_unreachable_and_not_an_answer() {
     let svc = EmbeddingService::new(&EmbeddingConfig {
         enabled: true,
         url: "http://127.0.0.1:1".to_string(),
         ..Default::default()
     });
     match svc.embed("hello").await {
-        Err(EmbedError::Http(_)) => {}
-        other => panic!("expected EmbedError::Http, got {other:?}"),
+        Err(EmbedError::Unreachable(_)) => {}
+        other => panic!("expected EmbedError::Unreachable, got {other:?}"),
     }
 }
 
@@ -346,6 +346,36 @@ async fn a_model_that_ollama_has_not_pulled_is_reported_with_its_message() -> an
         error.to_string().contains("try pulling it first"),
         "{error}"
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn only_400_413_and_422_are_a_refusal_of_the_text() -> anyhow::Result<()> {
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let server = MockServer::start().await;
+    let service = ollama_service(&server.uri());
+    let mut refused = Vec::new();
+    for status in [400, 401, 403, 404, 408, 413, 422, 425, 429, 500, 503] {
+        server.reset().await;
+        Mock::given(method("POST"))
+            .and(path("/v1/embeddings"))
+            .respond_with(ResponseTemplate::new(status).set_body_string("no"))
+            .mount(&server)
+            .await;
+        match service.embed("text").await {
+            Err(EmbedError::Rejected { status, body }) => {
+                assert_eq!(body, "no");
+                refused.push(status.as_u16());
+            }
+            Err(EmbedError::Http(message)) => {
+                assert!(message.starts_with(&format!("HTTP {status}")), "{message}");
+            }
+            other => anyhow::bail!("{status}: {other:?}"),
+        }
+    }
+    assert_eq!(refused, [400, 413, 422]);
     Ok(())
 }
 

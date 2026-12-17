@@ -99,11 +99,11 @@ async fn an_update_decision_stores_the_replacement_and_proposes_a_supersedes_rel
 
     f.handle
         .lessons()
-        .confirm_judge_only_write_time_relations()
+        .confirm_judge_only_write_time_relations(&mut *f.handle.pool().acquire().await?)
         .await?;
     f.handle
         .lessons()
-        .apply_confirmed_lesson_relations()
+        .apply_confirmed_lesson_relations(&mut *f.handle.pool().acquire().await?)
         .await?;
     assert_eq!(
         stage_and_text(&f, existing).await?.0,
@@ -130,14 +130,14 @@ async fn a_promoted_judge_replacement_archives_the_replaced_lesson_at_the_nightl
     assert_eq!(
         f.handle
             .lessons()
-            .confirm_judge_only_write_time_relations()
+            .confirm_judge_only_write_time_relations(&mut *f.handle.pool().acquire().await?)
             .await?,
         1
     );
     assert_eq!(
         f.handle
             .lessons()
-            .apply_confirmed_lesson_relations()
+            .apply_confirmed_lesson_relations(&mut *f.handle.pool().acquire().await?)
             .await?,
         1
     );
@@ -185,14 +185,14 @@ async fn an_update_of_an_operator_lesson_waits_for_the_operator() -> anyhow::Res
     assert_eq!(
         f.handle
             .lessons()
-            .confirm_judge_only_write_time_relations()
+            .confirm_judge_only_write_time_relations(&mut *f.handle.pool().acquire().await?)
             .await?,
         0
     );
     assert_eq!(
         f.handle
             .lessons()
-            .apply_confirmed_lesson_relations()
+            .apply_confirmed_lesson_relations(&mut *f.handle.pool().acquire().await?)
             .await?,
         0
     );

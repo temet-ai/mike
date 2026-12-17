@@ -1,6 +1,7 @@
-use super::consolidate_project;
+use super::Pass;
 use crate::analysis::embeddings::VerifiedRecord;
 use crate::analysis::{EmbeddingConfig, EmbeddingService};
+use crate::lesson_worker::project_work_tests::support::consolidate_once;
 use crate::lesson_worker::session_consolidation_tests::fixtures::unit_vec;
 use crate::store::persistence::lessons::NewLessonWrite;
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
@@ -84,23 +85,15 @@ async fn consolidation_model_changes_between_lessons_queries_and_stores_each_vec
     let neighbour_a = lesson(&handle, project, "Prior lesson on model A").await?;
     let neighbour_b = lesson(&handle, project, "Prior lesson on model B").await?;
     for (id, model) in [(neighbour_a, MODEL_A), (neighbour_b, MODEL_B)] {
-        handle
-            .lessons()
-            .promote_lesson_to_daily(id, &unit_vec(0), model)
-            .await?;
+        handle.lessons().seed_daily(id, &unit_vec(0), model).await?;
     }
     let first = lesson(&handle, project, "First raw lesson").await?;
     let second = lesson(&handle, project, "Second raw lesson").await?;
-    let run = handle
-        .lessons()
-        .start_consolidation_run("session", "manual")
-        .await?;
     let (server, embedding) = switching_service().await;
 
-    let outcome = consolidate_project(&handle, &embedding, project, 0.85, Some(run)).await;
+    let pass = consolidate_once(&handle, &embedding, project).await?;
 
-    assert!(!outcome.hard_failure);
-    assert!(!outcome.embed_call_failed);
+    assert_eq!(pass, Pass::Settled { promoted: 2 });
     let lesson_ids = [first, second];
     let mut rows = sqlx::query!(
         r#"SELECT l.embedding_model AS "lesson_model?",
@@ -108,9 +101,8 @@ async fn consolidation_model_changes_between_lessons_queries_and_stores_each_vec
                   a.counterpart_lesson_id AS "counterpart_lesson_id?"
            FROM memory.consolidation_actions a
            JOIN memory.lessons l ON l.id = a.lesson_id
-          WHERE a.run_id = $1 AND a.lesson_id = ANY($2)
+          WHERE a.lesson_id = ANY($1)
           ORDER BY a.id"#,
-        run,
         &lesson_ids[..],
     )
     .fetch_all(handle.pool())

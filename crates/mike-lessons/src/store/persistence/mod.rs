@@ -6,5 +6,7 @@ pub mod lesson_pair_candidates;
 pub mod lesson_relations;
 pub mod lessons;
 pub mod lessons_repo;
+pub mod project_work;
 pub mod supplied_items;
+pub mod upkeep_runs;
 pub use lesson_relations::{LessonRelationDraft, RelationDecisionOutcome};

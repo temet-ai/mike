@@ -35,6 +35,8 @@ const DEFAULT_INFINITY_URL: &str = "http://127.0.0.1:7997";
 
 const HTTP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(180);
 
+const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct EmbeddingConfig {
@@ -78,6 +80,15 @@ pub enum EmbedError {
 
     #[error("Infinity HTTP error: {0}")]
     Http(String),
+
+    #[error("Infinity HTTP error: no connection: {0}")]
+    Unreachable(String),
+
+    #[error("Infinity HTTP error: HTTP {status}: {body}")]
+    Rejected {
+        status: reqwest::StatusCode,
+        body: String,
+    },
 
     #[error("Infinity response parse error: {0}")]
     Parse(String),

@@ -54,14 +54,17 @@ async fn find_similar_lessons_agent_scope_filters() -> anyhow::Result<()> {
 
     let scoped_hits = handle
         .lessons()
-        .find_similar_lessons(SimilarLessonsQuery {
-            project_id,
-            embedding: &probe,
-            embedding_model: "bge-small-en-v1.5",
-            agent_id: Some(agent_db_id),
-            limit: 10,
-            exclude_id: 0_i64,
-        })
+        .find_similar_lessons(
+            &mut *handle.pool().acquire().await?,
+            SimilarLessonsQuery {
+                project_id,
+                embedding: &probe,
+                embedding_model: "bge-small-en-v1.5",
+                agent_id: Some(agent_db_id),
+                limit: 10,
+                exclude_id: 0_i64,
+            },
+        )
         .await?;
     let scoped_ids: Vec<i64> = scoped_hits.iter().map(|n| n.id).collect();
     assert!(
@@ -79,14 +82,17 @@ async fn find_similar_lessons_agent_scope_filters() -> anyhow::Result<()> {
 
     let all_hits = handle
         .lessons()
-        .find_similar_lessons(SimilarLessonsQuery {
-            project_id,
-            embedding: &probe,
-            embedding_model: "bge-small-en-v1.5",
-            agent_id: None,
-            limit: 10,
-            exclude_id: 0_i64,
-        })
+        .find_similar_lessons(
+            &mut *handle.pool().acquire().await?,
+            SimilarLessonsQuery {
+                project_id,
+                embedding: &probe,
+                embedding_model: "bge-small-en-v1.5",
+                agent_id: None,
+                limit: 10,
+                exclude_id: 0_i64,
+            },
+        )
         .await?;
     let all_ids: Vec<i64> = all_hits.iter().map(|n| n.id).collect();
     assert!(all_ids.contains(&scoped));

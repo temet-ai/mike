@@ -1,3 +1,5 @@
+use sqlx::PgConnection;
+
 use super::{LessonCandidateRow, LessonRow, SimilarLesson};
 use crate::store::persistence::PersistError;
 use crate::store::persistence::operator_turns::vector_to_text_literal;
@@ -117,6 +119,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
 
     pub async fn find_similar_lessons(
         self,
+        conn: &mut PgConnection,
         query: SimilarLessonsQuery<'_>,
     ) -> Result<Vec<SimilarLesson>, PersistError> {
         let SimilarLessonsQuery {
@@ -151,7 +154,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                         agent_id,
                         limit,
                     )
-                    .fetch_all(&self.pool)
+                    .fetch_all(conn)
                     .await?
                 }
                 None => {
@@ -173,7 +176,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                         embedding_model,
                         limit,
                     )
-                    .fetch_all(&self.pool)
+                    .fetch_all(conn)
                     .await?
                 }
             };

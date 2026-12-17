@@ -2,6 +2,7 @@ mod machines;
 mod measures;
 mod mike;
 mod project;
+mod project_work;
 mod session;
 mod session_rows;
 

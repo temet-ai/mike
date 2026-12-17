@@ -272,7 +272,7 @@ async fn judge_only_relations_confirm_after_the_replacement_is_promoted() -> any
     assert_eq!(
         p.fx.handle
             .lessons()
-            .confirm_judge_only_write_time_relations()
+            .confirm_judge_only_write_time_relations(&mut *p.fx.handle.pool().acquire().await?)
             .await?,
         0
     );
@@ -285,7 +285,7 @@ async fn judge_only_relations_confirm_after_the_replacement_is_promoted() -> any
     assert_eq!(
         p.fx.handle
             .lessons()
-            .confirm_judge_only_write_time_relations()
+            .confirm_judge_only_write_time_relations(&mut *p.fx.handle.pool().acquire().await?)
             .await?,
         1
     );
@@ -308,7 +308,7 @@ async fn a_relation_that_touches_an_operator_lesson_waits_for_the_operator() -> 
     assert_eq!(
         p.fx.handle
             .lessons()
-            .confirm_judge_only_write_time_relations()
+            .confirm_judge_only_write_time_relations(&mut *p.fx.handle.pool().acquire().await?)
             .await?,
         0
     );
@@ -316,7 +316,7 @@ async fn a_relation_that_touches_an_operator_lesson_waits_for_the_operator() -> 
     assert_eq!(
         p.fx.handle
             .lessons()
-            .apply_confirmed_lesson_relations()
+            .apply_confirmed_lesson_relations(&mut *p.fx.handle.pool().acquire().await?)
             .await?,
         0
     );
@@ -336,7 +336,7 @@ async fn a_relation_that_touches_an_operator_lesson_waits_for_the_operator() -> 
     assert_eq!(
         p.fx.handle
             .lessons()
-            .apply_confirmed_lesson_relations()
+            .apply_confirmed_lesson_relations(&mut *p.fx.handle.pool().acquire().await?)
             .await?,
         1
     );
@@ -361,14 +361,14 @@ async fn a_contradicts_relation_is_never_confirmed_or_applied() -> anyhow::Resul
     assert_eq!(
         p.fx.handle
             .lessons()
-            .confirm_judge_only_write_time_relations()
+            .confirm_judge_only_write_time_relations(&mut *p.fx.handle.pool().acquire().await?)
             .await?,
         0
     );
     assert_eq!(
         p.fx.handle
             .lessons()
-            .apply_confirmed_lesson_relations()
+            .apply_confirmed_lesson_relations(&mut *p.fx.handle.pool().acquire().await?)
             .await?,
         0
     );
@@ -394,7 +394,7 @@ async fn applying_waits_while_the_replacement_is_still_a_raw_judge_candidate() -
     assert_eq!(
         p.fx.handle
             .lessons()
-            .apply_confirmed_lesson_relations()
+            .apply_confirmed_lesson_relations(&mut *p.fx.handle.pool().acquire().await?)
             .await?,
         0
     );

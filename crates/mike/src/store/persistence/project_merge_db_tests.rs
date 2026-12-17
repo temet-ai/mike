@@ -1,4 +1,10 @@
+use crate::analysis::{EmbeddingConfig, EmbeddingService};
+use crate::lesson_worker::session_consolidation::{Pass, PassOptions, consolidate_project};
+use crate::scoped_work::Executor;
 use crate::store::persistence::launch_repo::LaunchPersist as _;
+use crate::store::persistence::lessons::NewLessonWrite;
+use crate::store::persistence::lessons_repo::LessonsPersist as _;
+use crate::store::persistence::project_work::{Claim, Progress, Ready};
 use crate::store::persistence::web_repo::WebPersist as _;
 use uuid::Uuid;
 
@@ -247,5 +253,150 @@ async fn merge_carries_check_commands_and_keeps_the_survivors() -> anyhow::Resul
         checks.lint.map(|check| (check.command, check.set_by)),
         Some(("make lint".to_owned(), CheckSetter::Fleet))
     );
+    Ok(())
+}
+
+async fn waiting_lesson(handle: &PersistHandle, project: i64) -> anyhow::Result<i64> {
+    let lesson = handle
+        .lessons()
+        .create_lesson_with_topic(NewLessonWrite {
+            project_id: project,
+            kind: "convention",
+            text: "Moves with its project",
+            topic: None,
+            source_turn_id: None,
+            agent_id: None,
+            session_db_id: None,
+            request_id: None,
+        })
+        .await?;
+    Ok(lesson.id)
+}
+
+async fn executor(db: &Db) -> anyhow::Result<Executor> {
+    let boot_id = sqlx::query_scalar(
+        "INSERT INTO state.boots (machine_uuid, boot_generation, db_tier, heartbeat_at)
+         VALUES ($1, gen_random_uuid(), 'shared', now()) RETURNING id",
+    )
+    .bind(db.machine)
+    .fetch_one(db.handle.pool())
+    .await?;
+    Ok(Executor {
+        machine: db.machine,
+        boot_id,
+    })
+}
+
+async fn claims(handle: &PersistHandle, executor: Executor) -> anyhow::Result<Vec<Claim>> {
+    let at_once = Ready::AfterIdle(chrono::Duration::seconds(-5));
+    Ok(handle
+        .lessons()
+        .claim_projects(executor, at_once, 2)
+        .await?)
+}
+
+async fn wait_until_the_merge_waits(handle: &PersistHandle) -> anyhow::Result<()> {
+    let waiting = async {
+        loop {
+            let blocked: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+                  WHERE datname = current_database() AND wait_event_type = 'Lock'
+                    AND query LIKE '%projects.projects%')",
+            )
+            .fetch_one(handle.pool())
+            .await?;
+            if blocked {
+                return anyhow::Ok(());
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(4), waiting).await?
+}
+
+async fn embedder() -> (wiremock::MockServer, EmbeddingService) {
+    let server = wiremock::MockServer::start().await;
+    let answer = serde_json::json!({"data": [{"embedding": vec![0.25_f32; 768]}]});
+    wiremock::Mock::given(wiremock::matchers::path("/embeddings"))
+        .respond_with(wiremock::ResponseTemplate::new(200).set_body_json(answer))
+        .mount(&server)
+        .await;
+    let service = EmbeddingService::new(&EmbeddingConfig {
+        enabled: true,
+        url: server.uri(),
+        ..Default::default()
+    });
+    (server, service)
+}
+
+#[tokio::test]
+async fn merging_a_project_closes_its_work_and_moves_its_lessons() -> anyhow::Result<()> {
+    let db = db().await?;
+    let handle = &db.handle;
+    let survivor = seed_project(handle.pool(), "/src/work-main").await?;
+    let source = seed_project(handle.pool(), "/src/work-wt").await?;
+    let lesson = waiting_lesson(handle, source).await?;
+    let executor = executor(&db).await?;
+    let claim = claims(handle, executor)
+        .await?
+        .pop()
+        .ok_or_else(|| anyhow::anyhow!("the project was not claimed"))?;
+    assert_eq!(claim.project_id, source);
+
+    let mut consolidation = handle.pool().begin().await?;
+    assert!(claim.lock(&mut consolidation).await?);
+    let merging = tokio::spawn({
+        let handle = handle.clone();
+        let target = uuid_of(&handle, survivor).await?;
+        async move {
+            handle
+                .web()
+                .merge_project_into(&source.to_string(), target)
+                .await
+                .map_err(|e| anyhow::anyhow!("{e:?}"))
+        }
+    });
+    wait_until_the_merge_waits(handle).await?;
+    claim
+        .wait(&mut consolidation, Progress::of(&claim), "HTTP 503")
+        .await?;
+    consolidation.commit().await?;
+    merging.await??;
+
+    let closed: (Option<String>, Option<Uuid>) = sqlx::query_as(
+        "SELECT closed_reason, machine_uuid FROM state.project_work WHERE project_id = $1",
+    )
+    .bind(source)
+    .fetch_one(handle.pool())
+    .await?;
+    assert_eq!(closed, (Some("merged".to_owned()), None));
+    let (_server, embedding) = embedder().await;
+    let options = PassOptions {
+        dedup_threshold: 0.85,
+        batch: 50,
+    };
+    assert_eq!(
+        consolidate_project(handle, &embedding, &claim, options).await?,
+        Pass::Dropped,
+        "a run still in flight must not save into a merged project"
+    );
+
+    let claimed = claims(handle, executor).await?;
+    assert_eq!(
+        claimed.iter().map(|c| c.project_id).collect::<Vec<_>>(),
+        [survivor]
+    );
+    assert_eq!(
+        consolidate_project(handle, &embedding, &claimed[0], options).await?,
+        Pass::Settled { promoted: 1 }
+    );
+    assert!(claims(handle, executor).await?.is_empty());
+    let promoted: Vec<i64> = sqlx::query_scalar(
+        "SELECT project_id FROM memory.consolidation_actions WHERE lesson_id = $1",
+    )
+    .bind(lesson)
+    .fetch_all(handle.pool())
+    .await?;
+    assert_eq!(promoted, [survivor]);
     Ok(())
 }

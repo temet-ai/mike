@@ -2,11 +2,14 @@ use std::sync::Arc;
 use std::sync::RwLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 
 use super::egress::{ALLOW_REMOTE_SETTING, permit};
 use super::record_gate::{GateState, RecordStatus, VerifiedRecord};
-use super::{DEFAULT_DIM, EmbedError, EmbeddingConfig, HTTP_TIMEOUT, prefixes_for};
+use super::{
+    CONNECT_TIMEOUT, DEFAULT_DIM, EmbedError, EmbeddingConfig, HTTP_TIMEOUT, prefixes_for,
+};
 
 #[derive(Serialize)]
 struct EmbedRequest<'a> {
@@ -47,9 +50,29 @@ impl std::fmt::Debug for EmbeddingService {
     }
 }
 
+fn transport_failure(error: &reqwest::Error) -> EmbedError {
+    if error.is_connect() {
+        EmbedError::Unreachable(error.to_string())
+    } else {
+        EmbedError::Http(error.to_string())
+    }
+}
+
+fn refusal_of(status: StatusCode, body: String) -> EmbedError {
+    match status {
+        StatusCode::BAD_REQUEST
+        | StatusCode::PAYLOAD_TOO_LARGE
+        | StatusCode::UNPROCESSABLE_ENTITY => EmbedError::Rejected { status, body },
+        _ => EmbedError::Http(format!("HTTP {status}: {body}")),
+    }
+}
+
 impl EmbeddingService {
     pub fn new(config: &EmbeddingConfig) -> Self {
-        let client = crate::http_client::client("embeddings");
+        let client = crate::http_client::builder("embeddings")
+            .connect_timeout(CONNECT_TIMEOUT)
+            .build()
+            .unwrap_or_else(|_| crate::http_client::client("embeddings"));
 
         Self {
             inner: Arc::new(Inner {
@@ -318,12 +341,12 @@ impl EmbeddingService {
             .json(&body)
             .send()
             .await
-            .map_err(|e| EmbedError::Http(e.to_string()))?;
+            .map_err(|e| transport_failure(&e))?;
 
         if !resp.status().is_success() {
             let status = resp.status();
-            let body_text = resp.text().await.unwrap_or_default();
-            return Err(EmbedError::Http(format!("HTTP {status}: {body_text}")));
+            let body = resp.text().await.unwrap_or_default();
+            return Err(refusal_of(status, body));
         }
 
         let parsed: EmbedResponse = resp
