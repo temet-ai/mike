@@ -792,7 +792,7 @@ whichever build upserted it last, and a deploy could not tell whether the new bu
   when a key is empty), `Chain` (model-chain capability requirements, from `side_calls.models`), `Embedder`,
   `Reranker`, `ClaudeCli` (the Wright engineer, conversation and watch, and memory review) or `None`.
   A role missing from the list is not known to the join, which deletes its lease rows.
-- **The lease gate** (`store/persistence/worker_leases/gate.rs`, `holds_worker_role`). Before a
+- **The lease gate** (`store/persistence/worker_leases/gate.rs`, `worker_role_admission`). Before a
   claim, `may_hold` gives `Yes`, `Unknown` or `No(reason)` for the role on this machine, kept 30 s
   and dropped when capabilities are recorded. A model's verdict (`Capabilities::can_run`) is
   `Unknown` while the machine has no `provider:` row, `No` when the build does not know the
@@ -915,9 +915,9 @@ views in [`SCHEMA.md`](SCHEMA.md#domain-state)):
   when the loop wakes more often than its cadence, as a scheduled job's 60 s tick does) and one
   `WorkerRecord` that writes `state.workers`. The record interval and the lease timeout follow the
   loop's tick; the cadence decides when a run is due. The record's calls are `started`, `ran`,
-  `skipped(Skip)`, `quiet_until`, `waiting`, `alive`, `failed` and `due`; `Skip` and `DueReason`
-  are closed lists. A routine write goes through the state writer when the outcome or skip reason
-  changes, otherwise every `record::write_every`: half the record interval, capped at 60 s. A record
+  `ran_with(RunResult)`, `skipped(Skip)`, `refused(Refusal)`, `quiet_until`, `waiting`, `alive`,
+  `failed` and `due`; `Skip` and `DueReason` are closed lists. A routine write goes through the
+  state writer when the outcome, the skip reason or the result's reason changes, otherwise every `record::write_every`: half the record interval, capped at 60 s. A record
   with the 60 s minimum interval (most loops that wake every minute or faster) therefore writes
   every 30 s; one with a longer interval writes once a minute. Each write stamps `updated_at` with
   the time it was made. A record that runs once per window (`rerank_nightly:pairs`,
@@ -931,6 +931,18 @@ views in [`SCHEMA.md`](SCHEMA.md#domain-state)):
     share the record throttle. Counters still include every pass. A suppressed start that remains
     active at the record deadline is published once. Meaningful results, failures, manual/first
     runs and window completions publish promptly. Liveness does not stand in for useful progress.
+  - **Refusals.** `worker_role_admission` (a role with a lease) and `executor_admission` (work
+    claimed per session) return the `Refusal` that the failing check made: a `Skip` and, when the
+    machine cannot do the work, the words of that check. The worker records it as `last_skip` and
+    `skip_detail`. `lease_held_elsewhere` means only that another machine holds the lease. A
+    scheduled job on a machine refused for another reason reads unavailable with that reason, and
+    "run now" answers 409 `not_admitted`.
+  - **Pass results.** `ran_with` keeps what a pass did in `last_result` (reason, counts, whether it
+    stored anything, error) and moves `last_useful_at` only when it stored something.
+    `supply_verdict` writes one (`supply_verdict/result.rs`): no eligible row is an empty run, a
+    failed selection is a failure with its error, a provider refusal is a quota wait, and a pass
+    that stored one verdict and then failed is a run that keeps the error. Verdicts judged again
+    from history are counted and are never useful.
   - **Awaited finish.** For an `Every` cadence of an hour or more and for window workers
     (`Cadence::awaited_finish`), a finish is its own statement with a 2 s deadline
     (`finish_worker`), so a run that decides the next one is in the database before the worker
@@ -964,12 +976,18 @@ views in [`SCHEMA.md`](SCHEMA.md#domain-state)):
     | `build_predates_state` | The holder's newest boot has no `known_roles` (a build older than #629) |
     | `stopped` | The holder's record for the role is not alive |
     | `off` | The alive record last skipped with `toggle_off` or `disabled_setting` |
-    | `quiet_on_schedule` | The alive record's `quiet_until` is in the future |
+    | `quiet_on_schedule` | The alive record's `quiet_until` is in the future, also when the lease is old |
+    | `lease_expired` | The lease is older than its timeout |
+    | `quota_wait` | The alive record last skipped with `usage_limited` |
+    | `not_admitted` | The alive record was refused the role; `skip_detail` says why when the machine cannot do the work |
     | `running` | The record is alive, otherwise |
-    | `held_by_nobody` | A known role with no lease row (it reads `off` when every alive record for it on an up machine is switched off) |
+    | `held_by_nobody` | A known role with no lease row. It reads `off`, `quiet_on_schedule`, `quota_wait` or `not_admitted` when that is what every alive record for it on an up machine says |
 
-    `stopped`, `holder_down`, `held_by_nobody` and `retired` are flagged
-    (`alerts::FLAGGED_ROLE_STATUSES`) by `/api/health` and `mike doctor`.
+    A role nobody holds gives the reason of a machine that could not take it before that of a
+    machine that waited for another. `stopped`, `holder_down`, `held_by_nobody`, `retired`,
+    `lease_expired` and `not_admitted` are flagged (`alerts::FLAGGED_ROLE_STATUSES`) by
+    `/api/health` and `mike doctor`. `eval` has no lease since its work is claimed per session, so
+    `worker_roles::names()` leaves it out.
 - **Dependency facts** (`state.dependencies`, one row per machine, dependency and scope):
   - `database` (`answering` or `down`, the tier in `detail`, `affects_sessions = true`), written
     when the capture-outage tracker announces an outage or a recovery
@@ -1000,6 +1018,12 @@ views in [`SCHEMA.md`](SCHEMA.md#domain-state)):
   when the settings version moves, when this process writes a boot, dependency or credit fact
   (`cache::poke`), and every 30 s. A failed read keeps the last value with its `read_at`.
   `Cache::subscribe()` fires only when the facts differ, not on an equal refresh.
+  `MikeState::roles_at(now)` is the only way to read the roles from it: a read older than two
+  minutes, or none, gives "not known" with the last read time, and the facts, the state route, the
+  health section and the lease row all show that instead of the old statuses.
+- **The work of each actor** (`mike_state/work.rs`). `state.actor_work` is read every 10 minutes
+  with a 15 s deadline, apart from the cache above, and counts as not known after 30 minutes.
+  `Alerts::with_work` adds one notice for each problem; a problem never affects sessions.
 - **One rule for health and capabilities** (`mike_state/alerts.rs`). `alerts::evaluate(state,
   local, now)` takes the cache and this process's own probes (`mike_state::local`: persistence,
   capture, embedding and the other health facts, each with `observed_at`) and returns `status`,
@@ -2041,7 +2065,7 @@ The builder is its own worker (`dossier/worker.rs`), not part of the steerer loo
 
 ### Thread cards (memory-keeper)
 
-`memory_keeper/worker.rs` keeps one card of at most 1,500 bytes per open work thread in `work.thread_cards`, so a session continuing a thread can be handed its state without a query on the prompt path. It is a background worker spawned from `serve/workers.rs` when the `memory_keeper` toggle is on; it re-reads the toggle each tick and exits when it goes off. One machine builds: the worker holds the `memory_keeper_cards` lease (`persist.holds_worker_role`) and does nothing without it. The in-process event bus is not used, because a write made through another machine's mike never reaches it; the change signal lives in the shared database instead. Every 10 s the worker reads the `thread_card_sources` row of `memory.change_generations` (one primary-key read); when it moved, it rebuilds the open threads whose own sources (thread, state, log, session links) are newer than the card's `source_max_at`. Once a minute it runs one set-based sweep from the open threads, through `work.thread_sessions`, to the newest thread-tagged note, promise and live verdict, and rebuilds the threads whose busy sources moved. A batch of dirty threads is read with six set-based queries under `try_join!` (`work_threads/cards/inputs.rs`), rendered with per-section byte budgets that sum to 1,500 and shorten an item before dropping one (`memory_keeper/cards.rs`), and written with a hash-guarded upsert followed by an update of `source_max_at` that the `thread_cards` trigger ignores. A circuit breaker pauses the worker after three failed passes; a failed build leaves the old card. The `memory_keeper` row of `/api/capabilities` reports Active, Degraded (last build failed), Inert (lease held elsewhere, or the toggle is on but the worker is not running) or Off. No model is called.
+`memory_keeper/worker.rs` keeps one card of at most 1,500 bytes per open work thread in `work.thread_cards`, so a session continuing a thread can be handed its state without a query on the prompt path. It is a background worker spawned from `serve/workers.rs` when the `memory_keeper` toggle is on; it re-reads the toggle each tick and exits when it goes off. One machine builds: the worker holds the `memory_keeper_cards` lease (`persist.worker_role_admission`) and does nothing without it. The in-process event bus is not used, because a write made through another machine's mike never reaches it; the change signal lives in the shared database instead. Every 10 s the worker reads the `thread_card_sources` row of `memory.change_generations` (one primary-key read); when it moved, it rebuilds the open threads whose own sources (thread, state, log, session links) are newer than the card's `source_max_at`. Once a minute it runs one set-based sweep from the open threads, through `work.thread_sessions`, to the newest thread-tagged note, promise and live verdict, and rebuilds the threads whose busy sources moved. A batch of dirty threads is read with six set-based queries under `try_join!` (`work_threads/cards/inputs.rs`), rendered with per-section byte budgets that sum to 1,500 and shorten an item before dropping one (`memory_keeper/cards.rs`), and written with a hash-guarded upsert followed by an update of `source_max_at` that the `thread_cards` trigger ignores. A circuit breaker pauses the worker after three failed passes; a failed build leaves the old card. The `memory_keeper` row of `/api/capabilities` reports Active, Degraded (last build failed), Inert (lease held elsewhere, or the toggle is on but the worker is not running) or Off. No model is called.
 
 Every machine, leader or not, holds the open threads' cards in memory (`state.keeper_snapshot`, `memory_keeper/snapshot.rs`), reloaded by the same loop when the `thread_cards` change counter moves (`memory_keeper/refresh.rs`). At prompt time `memory_keeper/supply.rs` resolves which open thread the prompt means from that snapshot alone: a named slug or ticket, a session linked to the thread, the session's checkout directory, a non-default branch, recency, and shared words (`resolve.rs`). It returns one card, a short list when two or three threads are close, or nothing. Every session is supplied; the 2026-11-09 to 2026-12-04 holdout, in which one session in five got no card, is ended. The card reaches a session through the route its client already uses: the `memory_keeper` block of `POST /api/sessions/{id}/context` when tether asks for it in `serves`, the `memory_keeper` field of `/api/lessons/for-prompt` for the mike mod (outside the lesson arms), both behind `client_serves_memory_keeper`, or the `memory_keeper` pipeline stage for a session neither serves. Each block is wrapped as `<system-reminder source="memory-keeper">` with a `[keeper:<hash>]` marker and is byte-identical for the same card. Each supply is recorded to `memory.keeper_supplies` from a spawned task after the answer.
 
@@ -2332,7 +2356,7 @@ The readers are the roster's `fetch_session_liveness` (which keeps its `uncaptur
 
 Every writer that ends a session writes `ended_at = greatest(now(), last_active_at)` and its reason only where the view does not already read the session as ended, so within one end the first reason is kept, and the new end is never earlier than the activity it closes. `PersistHandle::end_session`, `end_sessions` and `end_session_by_uuid` (`store/persistence/session_state/record.rs`) lock the session rows first and then run that UPDATE; the reaper (`workspace/reap_end.sql`) and the launch closures (`record_launch_closed.sql`, `record_fleet_launch_closure.sql`) carry the same guarded UPDATE in a data-modifying CTE of their own statement. A writer that also releases the registration ends the session before or in the same statement as the release, so the session reads its own reason and not `released`. Which writer sets which reason is listed in [`LAUNCH_DOMAIN.md`](LAUNCH_DOMAIN.md#how-a-session-ends).
 
-The hourly sweep, `session_state::sweep::spawn_session_lifecycle_sweep` (worker `session_lifecycle_sweep`, role `session_lifecycle` with no needs, one machine at a time through `holds_worker_role`), runs one pass at boot and then every hour (`PASS_EVERY`). Each pass first ends with reason `lapsed` every session the view reads as not ended whose `last_seen` and `last_active_at` are both more than 24 hours old (`LAPSED_AFTER_HOURS`); a live lease counts as activity through `lease_renewed_at`, so a leased session is never a candidate. It then gives a kind to every session that has none (`kind_candidates.sql`), from its launch, Wright row and cwd, or `unknown` with rule `none` when none of these applies. Both steps take 500 sessions a statement (`SWEEP_BATCH`) and stop after a short statement or 20 statements (`SWEEP_STATEMENTS`). The partial index `sessions_kind_pending_idx` keeps the kind candidates cheap to find once most sessions have one.
+The hourly sweep, `session_state::sweep::spawn_session_lifecycle_sweep` (worker `session_lifecycle_sweep`, role `session_lifecycle` with no needs, one machine at a time through `worker_role_admission`), runs one pass at boot and then every hour (`PASS_EVERY`). Each pass first ends with reason `lapsed` every session the view reads as not ended whose `last_seen` and `last_active_at` are both more than 24 hours old (`LAPSED_AFTER_HOURS`); a live lease counts as activity through `lease_renewed_at`, so a leased session is never a candidate. It then gives a kind to every session that has none (`kind_candidates.sql`), from its launch, Wright row and cwd, or `unknown` with rule `none` when none of these applies. Both steps take 500 sessions a statement (`SWEEP_BATCH`) and stop after a short statement or 20 statements (`SWEEP_STATEMENTS`). The partial index `sessions_kind_pending_idx` keeps the kind candidates cheap to find once most sessions have one.
 
 ### How the parts that act on a session decide (#634)
 
@@ -2393,8 +2417,8 @@ Dawid, a session or Wright asking what mike knows about a session, project or ma
 | `/api/sessions/{id}/state` (a number or a session uuid; 404 when unknown) | facts, place, lifecycle, the current context and all contexts, what the context holds (blocks of the latest root, held lessons, lessons decided in the context, client stages, memo kinds), calls in 24 h by actor beside `daily_call_cap`, steers, last judged turn per judge | lifecycle and 24 h calls from the `SessionView` loader (`PersistHandle::actor_views`, #634); the context from `state.current_context`; the rest from `session_rows.rs` |
 | `/api/projects/{selector}/state` | the project through `select_project`, each location with machine, default branch, instruction files and check commands (#645), sessions per location over the last `SESSION_WINDOW_DAYS` days, and the placement breakdown per machine | `select_project`, `projects.unresolved_breakdown` |
 | `/api/machines`, `/api/machines/{name}` (name or uuid) | every machine's `state.machine_now` row: build, heartbeat, up basis, roles, capabilities, sidecar | `machines_now()` and `machine_by_name_or_uuid`, the read behind `mike machine list` and the role gate |
-| `/api/mike/state` | `status`, `alerts`, `notices`, each machine's `state.mike_now` row, the worker roles and the `state` section of `/api/health` | the same `gather` as `/api/health` (`mike_state::alerts::evaluate`), so its status equals `/api/health`'s |
-| `/api/state/measures?from=&to=` or `?deploy=` | the milestone's measures for a period, or for the 7 days before and the 7 days after a deploy time | `state.milestone_measures(from, to)` |
+| `/api/mike/state` | `status`, `alerts`, `notices`, each machine's `state.mike_now` row, the worker roles (`roles`, null with `roles_known` false when the last read is over two minutes old), each actor's work (`work`, `work_known`, `work_read_at`) and the `state` section of `/api/health` | the same `gather` as `/api/health` (`mike_state::alerts::evaluate`), so its status equals `/api/health`'s |
+| `/api/state/measures?from=&to=` or `?deploy=` | the milestone's measures for a period, or for the 7 days before and the 7 days after a deploy time; `actors`, what each actor did in that period; and `work`, where each stands now, when the period ends now | `state.milestone_measures(from, to)`, `state.actor_progress(from, to)`, `state.actor_work` |
 
 **The state each decision read.** Before the stages run, `mutation_stages.rs` stamps the request's transformation manifest (`schema_version` 2) through `state_stamp::current` (`crates/mike-features/src/proxy/engine/state_stamp.rs`). The `state` object holds `settings_version`, `boot_generation` (the `state.boots` id), `session_kind` and `kind_rule` (from the actor `SessionView` cache) and `context_id`; each is null when unknown. A request that skips mutation (an exempt one) carries no `state`, and a version 1 manifest reads without it. Every `llm.calls` row carries `boot_id` and `settings_version`, which `PersistHandle::insert_llm_call` takes from the current boot and the in-force settings attached to the handle, so a call and a request trace back to the settings and process that made them.
 
@@ -2408,6 +2432,10 @@ Dawid, a session or Wright asking what mike knows about a session, project or ma
 | `setting_machine_cannot_run` | a setting in force that an up machine holding a role that needs it cannot run, or that no up machine can run, from the `setting:<key>` rows of `state.machine_now.capabilities` |
 | `judged_after_end` | judge calls (`session_judge`, `turn_judge`, `session_end_judge`, `supply_verdict`) made more than an hour after the session's `ended_at`; param `window_hours` (24) |
 | `calls_without_session` | `llm.calls` rows with no session whose actor is in `params.actors` (the `SESSION_ACTORS` list; a test keeps the two equal); param `window_hours` (24) |
+
+`scoped_work_stuck` (migration `20261231210503`) reports each actor whose `problems` in `state.actor_work` is not empty.
+
+**The work of each actor.** Every open piece of session work has one standing in `state.session_work_standing`: `ready` (the claim takes it now), `running`, `refused` (a limit, a pause, or no machine that can serve it), `waiting` (an earlier step, or asked again later), `scheduled` (due later on purpose), `left_out` (the claim never takes it), `off` (switched off, or its only machine is down) or `failed`. The view repeats the rules of the two claims, and the tests `ready_is_what_the_claim_takes` and `roster_ready_is_what_the_claim_takes` compare them. Each session loop writes its own record, `session_job:<actor>`, so a switched-off actor can be told from a running one; a delivery is judged by the record of its session's machine alone. `state.actor_work` counts the standings per actor beside the last 24 hours of `state.actor_progress` and names the problems: `ready_not_taken` (over 30 minutes), `held_too_long` (refused or waiting over 6 hours), `keeps_failing` (8 attempts), `repeats_calls` (at least 20 and 10% of a day's calls) and `stores_nothing` (a pass with a fault, and nothing stored for 6 hours). Those limits are written only there. `/api/mike/state`, `/api/state/measures`, the Settings row "Work per session" and `scoped_work_stuck` all read that view.
 
 A block sent twice stays with `injection_repeats` (§4.9). The machine probe (`crates/mike-features/src/machine_probe/`) writes a `setting:<key>` capability row for each checked model setting in force (`setting_rows`, run by `record_settings` in `refresh.rs`): `ok` says whether this machine can run what the setting names, and `detail` ends with ` | roles: <roles that need it>`.
 

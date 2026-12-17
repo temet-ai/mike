@@ -897,8 +897,11 @@ pruning of the boot that wrote it.
 | `quiet_until` | `TIMESTAMPTZ` | Until when the worker is quiet on purpose (outside its window) |
 | `last_error` | `TEXT` | The last failure's message |
 | `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
+| `skip_detail` | `TEXT` | The words of the check behind `last_skip`, when the machine cannot do the work; cleared with `last_skip` (`20261231210501`, like the next two) |
+| `last_result` | `JSONB` | What the last pass did, from a worker that reports it: `reason`, `counts`, `useful`, `error` |
+| `last_useful_at` | `TIMESTAMPTZ` | When a pass last stored something; an upsert keeps the later value |
 
-Routine writes go through the state writer when the outcome or skip reason changes, otherwise every
+Routine writes go through the state writer when the outcome, skip reason or result reason changes, otherwise every
 half `record_interval_secs` capped at 60 s (every 30 s for the 60 s minimum interval); each write
 stamps `updated_at` with the time it
 was made, and a delayed batch cannot move it backwards. A finish of a worker whose cadence is an hour or more, or a window cadence, is its own
@@ -984,10 +987,40 @@ restart is added by the reader from `SETTINGS_META`. Read by `mike print-config`
 `20261211100012_state_worker_roles_view.sql`. One row per `llm.worker_leases` row, plus one per role
 that some up machine knows and nobody leases. Columns: `role`, `holder_machine`, `heartbeat_at`,
 `heartbeat_age_secs`, `lease_fresh` (the heartbeat is within the holder record's
-`lease_timeout_secs`, or 180 s with no record), `status`, `worker`, `last_skip`, `quiet_until`.
-`status` is the first match of `retired`, `holder_down`, `build_predates_state`, `stopped`, `off`,
-`quiet_on_schedule`, `running`; a role with no lease reads `off` or `held_by_nobody`. The rules are
+`lease_timeout_secs`, or 180 s with no record), `status`, `worker`, `last_skip`, `quiet_until`,
+`skip_detail`, `last_result` and `last_useful_at` (the newest over all machines). `status` is the first
+match of `retired`, `holder_down`, `build_predates_state`, `stopped`, `off`, `quiet_on_schedule`,
+`lease_expired`, `quota_wait`, `not_admitted`, `running`; a role with no lease reads `off`,
+`quiet_on_schedule`, `quota_wait`, `not_admitted` or `held_by_nobody`. The rules are
 in [`ARCHITECTURE.md`](ARCHITECTURE.md#decision-mike-state-records-what-each-running-mike-has-loaded-runs-and-depends-on).
+
+### `state.session_work_standing` (view)
+
+`20261231210502`. One row per open `state.session_work` row, by the input its claim would look at
+first: `work_id`, `session_id`, `actor`, `actor_instance`, `input_id`, `standing` (`ready`, `running`,
+`refused`, `waiting`, `scheduled`, `left_out`, `off`, `failed`), `held_by` (the reason), `ready_since`
+(the later of its due time and the start of the oldest boot that can take it), `changed_at`,
+`attempts`, `updated_at`. It repeats the rules of `claim_input.sql` and `roster_claim.sql`. The session
+judge's allowance is read for the model and rubric of the newest attempt.
+
+### `state.actor_progress(p_from, p_to)` (function)
+
+`20261231210502`, STABLE. One row per actor that finished work or called a model in `[p_from, p_to)`:
+`completed`, `useful`, `last_useful_at`, `p50_secs`, `p95_secs`, `p99_secs` (change to result, without
+superseded and skipped inputs), `calls`, `refused_calls`, `repeated_calls`, `cost_usd`,
+`calls_without_price`, `cost_per_useful_usd` and `detail` (the points asked at). A call made for a
+piece of session work counts under that work's actor. A repeated call is a successful one that asks
+again what was answered in the period: in `decisions.records` each after the first for one point,
+session, judged item, question set, state and questions; elsewhere each after the third for one actor,
+session, model and request. The roster's figures are each session's last refresh.
+
+### `state.actor_work` (view)
+
+`20261231210502`. One row per actor with queued work, for `supply_verdict` and its history, for project
+knowledge by purpose, and for any other actor that repeats its calls: the count of each standing,
+`oldest_ready_secs`, `oldest_held_secs`, `most_attempts`, the last 24 hours of `state.actor_progress`
+and `problems`. The limits behind `problems` are in the view. Read through
+`PersistHandle::read_actor_work`.
 
 ### `state.openrouter_credit` (view)
 
@@ -5351,7 +5384,7 @@ permission, including an unavailable database. It does not count as an outbound 
 - `idx_llm_calls_role_created_at`: `(role, created_at)` (BTree) — backs the per-role spend rollup behind `GET /api/llm/spend`
 - `llm_calls_session_created_idx`: `(session_id, created_at) WHERE session_id IS NOT NULL` (`20261216063402`, built concurrently) — the session view's 24-hour call count and the session-actors figure
 
-**Function** `state.session_actor_figures(p_from timestamptz, p_to timestamptz) RETURNS TABLE(measure text, value bigint)` (`20261216063405`, #634): what the parts that act on a session did in a period, from `decisions.records` and `llm.calls`, so a period before the `actor` column reads the same way as one after. Measures: `calls_on_unattended_kinds` (judge, lesson-supply and who-wrote-this calls on print, ask_kit, wright_engineer, codex and agy sessions), `calls_after_quiet_day` (the same calls made more than 24 h after the session's previous request), `turns_judged_twice` (turns with more than one live verdict for one bundle, the first in the period), `lesson_questions_repeated_in_context` (lesson-supply questions about a lesson already asked about in the same session context), `session_calls_without_session` (calls whose actor acts on one session and that carry no session), `max_calls_one_session_24h` (most calls for one session on one UTC day) and `daily_call_cap` (the setting in force). Its actor list mirrors `SESSION_ACTORS`, checked by `session_actor_names_match_figure_sql`.
+**Function** `state.session_actor_figures(p_from timestamptz, p_to timestamptz) RETURNS TABLE(measure text, value bigint)` (`20261216063405`, replaced by `20261231210500`, #634): what the parts that act on a session did in a period, from `decisions.records` and `llm.calls`, so a period before the `actor` column reads the same way as one after. Measures: `calls_on_unattended_kinds` (judge, lesson-supply and who-wrote-this calls on print, ask_kit, wright_engineer, codex and agy sessions), `calls_after_quiet_day` (the same calls made more than 24 h after the session's previous request), `turns_judged_twice` (turns with more than one live verdict for one bundle, the first in the period), `lesson_questions_repeated_in_context` (lesson-supply questions about a lesson already asked about in the same session context), `session_calls_without_session` (calls whose actor acts on one session and that carry no session), `max_calls_one_session_24h` (the most `llm.call_attempts` of one session in the 24 hours up to a call of the period, without the actors admission leaves out) and `daily_call_cap` (the setting in force). Its actor list mirrors `SESSION_ACTORS`, checked by `session_actor_names_match_figure_sql`.
 
 **Function** `state.milestone_measures(p_from timestamptz, p_to timestamptz) RETURNS TABLE(measure text, value numeric, detail jsonb)` (`20261217100002`, #633): the milestone's measures for a period, STABLE, no stored baseline. Rows: `repeated_blocks` and `repeated_block_sessions` (`requests.injected_blocks` rows with `repeat_of_request_id`); `calls_on_unattended_kinds`, `calls_after_quiet_day`, `turns_judged_twice`, `lesson_questions_repeated_in_context`, `session_calls_without_session`, `max_calls_one_session_24h` (from `state.session_actor_figures`); `unresolved_sessions` (`detail`: reason to sessions) and `misplaced_sessions` (from `projects.unresolved_breakdown`); `steerer_repeats_after_restart`, `steerer_repeats_other_times`, `turn_judge_repeats_per_hour_after_restart`, `turn_judge_repeats_per_hour_other_times` (`detail` per machine: `{repeats, hours}`; calls with no machine sit under `unknown`). "After restart" is the 30 minutes after a `state.boots` start on the call's machine. Reader: `crates/mike-base/src/store/persistence/state/milestone_measures.rs`, served by `GET /api/state/measures`.
 
@@ -5420,7 +5453,7 @@ wait out such a holder's heartbeat either. A machine whose newest boot has no he
 stale. A machine that finds itself behind hands back every role it holds and claims none until its
 newest boot runs the newest build, and logs the change once (`gate::behind`).
 
-**The gate (#628):** before it claims, `holds_worker_role` (`store/persistence/worker_leases.rs`)
+**The gate (#628):** before it claims, `worker_role_admission` (`store/persistence/worker_leases.rs`)
 asks whether this machine may hold the role at all:
 
 - When this machine's last successful heartbeat is more than 120 s old (`FENCE_AFTER_SECS`), it holds
@@ -7798,6 +7831,7 @@ and the `wright_checks` MCP tool read and write it while mike runs.
 
 Changes to the seeded set since then:
 
+- `20261231210503_wright_scoped_work_check.sql` (#782) adds `scoped_work_stuck`: each actor in `state.actor_work` with a problem.
 - `20261217100003_wright_state_checks.sql` (#633) adds four checks that read the states, each through `bounded::findings`: `lease_without_live_holder` (`state.worker_roles` status `holder_down`, `stopped` or `held_by_nobody`), `setting_machine_cannot_run` (the `setting:<key>` rows of `state.machine_now.capabilities`: an up holder that cannot run its setting, or a setting no up machine can run), `judged_after_end` (judge calls more than an hour after `sessions.session_lifecycle.ended_at`; param `window_hours` 24) and `calls_without_session` (`llm.calls` rows with no session whose actor is in `params.actors`, the `SESSION_ACTORS` list; `window_hours` 24). A block sent twice is the existing `injection_repeats`.
 - `20261120166500_wright_waste_checks.sql` adds `idle_polls` (a statement run often by a role in `params.roles` that changes or returns almost no rows per call), `steering_work_without_reader` (steerer LLM calls made after their steerer was disabled or deleted, and acceptance-criteria writer calls made while no verifier is enabled) and `stale_launches` (open launches the launch reaper should have closed). It deletes the check `orphan_launches` and its remedy `close_orphan_launches` with every row that referred to them (investigations, follow-ups, inbox entries, the remedy's actions and changes, the check's runs, problems, episodes and causes), and narrows the `wright.remedies` CHECK constraints to the kinds `setting` and `notice` and the actions `notify_undelivered_sender`, `set_setting` and `disable_filter_rule`.
 - `20261120166950_wright_checks_heal_unchanged_evidence.sql`: `slow_queries` (new param `stale_grace_minutes`) and `idle_polls` leave a statement unflagged, so its problem heals, when nothing has called it since its evidence, and do not reopen a closed problem from evidence that has not changed.
