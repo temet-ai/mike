@@ -2413,7 +2413,9 @@ lesson proposer takes its daily call in the transaction that claims a correction
 (`store/persistence/proposal_claim.rs`), so one claim finds a used-up allowance for all sessions and
 `state.allowance_claims` records when. The crate with the proposer's settings supplies the limit
 through `LessonHooks::proposal_allowance`. Steering steps without an operator turn end after five
-minutes by a sweep (`end_turnless_steps.sql`).
+minutes by a sweep (`end_turnless_steps.sql`). Work of the two judges that their claim leaves out is
+settled every ten minutes (`session_jobs/left_out.rs`, `settle_left_out.sql`), also while a judge is
+switched off, so open rows are work that can still be done.
 
 Actor cache misses decline optional calls until facts are available. Background text-origin and
 main-steerer paths recheck current session state. Shared call admission records a consumed attempt

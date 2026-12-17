@@ -98,6 +98,25 @@ already attempted deliveries can wait independently. A session cap pauses that s
 pauses its own resource. A refusal leaves the failure count unchanged. Each executor has two
 slots. Calls time out before the five-minute claim expires.
 
+### Work the judges leave out
+
+The turn judge and the session judge act on sessions of kind `interactive`, `stage` and `unknown` that
+were active in the last 24 hours. Other work is kept out of the open rows in two ways:
+
+- `state.queue_session_input` writes nothing for these two actors when the session has another kind
+  (`state.judged_kind`). A print session still gets its other work, such as its labels.
+- Work that its claim leaves out later, because the session has been quiet for a day or got its kind
+  after its work was queued, is settled: `status` becomes `waiting` and `last_result` says
+  `session_quiet` or `session_kind`. Each machine does this at the start and every ten minutes
+  (`session_jobs/left_out.rs`), also while the judge is switched off. A row whose input changed in the
+  last minute is left for the next pass.
+
+Settled work keeps its unfinished inputs, so here `waiting` does not mean that everything was judged.
+The next input of the session makes the row pending again, and the judge takes the kept inputs first,
+oldest first. An input that arrives while the session is still quiet, such as a late end, is settled
+again by the next pass. When a session's kind changes from one the judges leave out to one they take,
+the turns closed before the change are not queued, and its next turn is.
+
 ### Waiting without asking again
 
 An input that has to wait keeps the model answers it already has, in `session_inputs.answers`. Its

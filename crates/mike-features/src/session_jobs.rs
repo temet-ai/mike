@@ -10,6 +10,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use tokio::task::JoinSet;
 
+mod left_out;
+
 #[derive(Clone, Copy)]
 pub(crate) enum Actor {
     Turn,
@@ -118,8 +120,10 @@ where
     state.tracker.spawn(async move {
         let record = crate::worker_state::find_or_open(Some(&worker.db), actor.spec()).await;
         let mut running = JoinSet::new();
+        let mut left_out = left_out::LeftOut::default();
         let shutdown = worker.state.shutdown();
         loop {
+            left_out.run_if_due(&worker.db, actor).await;
             let since = worker.state.change_feed.generation();
             if running.len() < 2 {
                 match worker.take().await {

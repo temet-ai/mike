@@ -5,7 +5,6 @@ use crate::worker_state::record::blank_row;
 struct Case {
     what: &'static str,
     actor: &'static str,
-    kind: &'static str,
     given: Vec<String>,
     standing: &'static str,
     held_by: Option<&'static str>,
@@ -56,7 +55,6 @@ fn case(
     Case {
         what,
         actor,
-        kind: "interactive",
         given,
         standing,
         held_by,
@@ -105,16 +103,16 @@ fn turn_judge_cases() -> Vec<Case> {
     );
     vec![
         case("due", "turn_judge", vec![due("turn_judge")], "ready", None),
-        Case {
-            kind: "print",
-            ..case(
-                "a print session",
-                "turn_judge",
-                vec![due("turn_judge")],
-                "left_out",
-                Some("session_kind"),
-            )
-        },
+        case(
+            "a session found to be print",
+            "turn_judge",
+            vec![
+                due("turn_judge"),
+                set("sessions.sessions", "kind = 'print'"),
+            ],
+            "left_out",
+            Some("session_kind"),
+        ),
         case(
             "a day quiet",
             "turn_judge",
@@ -270,7 +268,7 @@ async fn ready_is_what_the_claim_takes() -> anyhow::Result<()> {
     heartbeat(db, fx.executor.machine, 5.0).await?;
     let cases = [turn_judge_cases(), session_judge_cases(), step_cases()];
     for case in cases.into_iter().flatten() {
-        let (session, _) = fx.session(case.kind).await?;
+        let (session, _) = fx.session("interactive").await?;
         let clear = "DELETE FROM state.session_work WHERE session_id = $1";
         run_on(db, session, clear).await?;
         for statement in &case.given {
