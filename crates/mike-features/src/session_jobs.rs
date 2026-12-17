@@ -6,7 +6,8 @@ use crate::store::persistence::{PersistError, PersistHandle};
 use crate::store::persistence::{eval_repo::EvalPersist as _, session_claim::Selection};
 use crate::worker_roles::{self, RoleSpec};
 use crate::worker_state::{Cadence, Ran, Refusal, Skip, WorkerRecord, WorkerSpec};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 use tokio::task::JoinSet;
 
 #[derive(Clone, Copy)]
@@ -90,6 +91,9 @@ impl Actor {
 
 type Outcome = Result<Completion, PersistError>;
 
+pub(crate) const TURN_WAIT_SECS: i32 = 300;
+const SWEEP_EVERY: Duration = Duration::from_secs(15);
+
 pub(crate) fn declined(persist: Option<&PersistHandle>, actors: &[Actor], skip: Skip) {
     for actor in actors {
         crate::worker_state::declined(persist, actor.spec(), skip);
@@ -106,6 +110,7 @@ where
     };
     let worker = Worker {
         bundles: Default::default(),
+        swept: Default::default(),
         state: state.clone(),
         actor,
         db,
@@ -150,6 +155,7 @@ where
 #[derive(Clone)]
 struct Worker {
     bundles: crate::judge_worker::session_end::live::ConfigMemo,
+    swept: Arc<Mutex<Option<Instant>>>,
     actor: Actor,
     state: AppState,
     db: PersistHandle,
@@ -184,6 +190,7 @@ impl Worker {
         }
         let machine = self.db.host_machine().ok_or(Skip::NoHostMachine)?;
         let boot_id = crate::mike_state::current_boot().ok_or(Skip::NoBootId)?;
+        self.end_turnless_steps().await;
         if let Some(role) = self.actor.requirements() {
             self.db.executor_admission(role).await?;
         }
@@ -198,6 +205,9 @@ impl Worker {
     async fn claim(&self, executor: Executor) -> Result<Option<Input>, PersistError> {
         let actor = self.actor.name();
         self.db.recover_session_work(actor).await?;
+        if matches!(self.actor, Actor::Proposal) {
+            return self.claim_proposal(executor).await;
+        }
         let mut query = Selection::default();
         let runtime;
         let model;
@@ -231,6 +241,37 @@ impl Worker {
             }
         }
         self.db.eval().claim_input(actor, executor, query).await
+    }
+
+    fn sweep_is_due(&self) -> bool {
+        let mut swept = self.swept.lock().unwrap_or_else(PoisonError::into_inner);
+        let due = swept.is_none_or(|at| at.elapsed() >= SWEEP_EVERY);
+        if due {
+            *swept = Some(Instant::now());
+        }
+        due
+    }
+
+    async fn end_turnless_steps(&self) {
+        if !matches!(self.actor, Actor::Steer)
+            || self.state.config().steerer.force_fire
+            || !self.sweep_is_due()
+        {
+            return;
+        }
+        let ended = self.db.eval().end_turnless_steps(TURN_WAIT_SECS).await;
+        crate::logged::ok_or_warn(ended, "session_jobs.end_turnless_steps");
+    }
+
+    async fn claim_proposal(&self, executor: Executor) -> Result<Option<Input>, PersistError> {
+        if !self.db.eval().correction_is_due().await? {
+            return Ok(None);
+        }
+        let hooks = self.state.lesson_hooks();
+        match hooks.proposal_allowance(&self.db).await {
+            Some(allowance) => self.db.eval().claim_proposal(executor, allowance).await,
+            None => Ok(None),
+        }
     }
 
     async fn process<F, Fut>(&self, job: Input, execute: F) -> Outcome

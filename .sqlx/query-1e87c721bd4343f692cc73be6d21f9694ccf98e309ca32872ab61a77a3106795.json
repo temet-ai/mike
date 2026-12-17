@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE state.session_resource_pause\n            SET until_at=clock_timestamp()+make_interval(secs=>$2::int), cause=$3\n          WHERE resource=$1 RETURNING until_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "until_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "state.session_resource_pause",
+            "name": "until_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int4",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "1e87c721bd4343f692cc73be6d21f9694ccf98e309ca32872ab61a77a3106795"
+}

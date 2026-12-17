@@ -288,6 +288,7 @@ async fn ready_is_what_the_claim_takes() -> anyhow::Result<()> {
             model: "test/judge",
             rubric: 3,
             daily_limit: 3,
+            ..Selection::default()
         };
         let claimed = db
             .eval()
@@ -393,6 +394,7 @@ impl Loop {
         state.in_force.set_toggles(toggles);
         let worker = Worker {
             bundles: Default::default(),
+            swept: Default::default(),
             actor: Actor::Delivery,
             state,
             db: fx.persist.clone().as_machine(executor.machine),

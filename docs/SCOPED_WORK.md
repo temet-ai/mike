@@ -81,7 +81,7 @@ budget and ownership.
 | Input | Work key within the session | Consumer and evidence |
 |---|---|---|
 | Completed request on a primary lane | `steering_intake / default / live` | The fleet reads the persisted prompt, response, diagnostics and tool calls. A quiet deadline belongs to the request that established it. |
-| Prompt, response or quiet deadline | `fleet_steerer / steerer UUID / steering` | Evaluations reference the input. The first committed fire owns the request and trigger in `state.steering_output`. A step whose request has no operator turn waits for one until five minutes after the request completed, then ends as `policy_skip` so the session's later steps run. |
+| Prompt, response or quiet deadline | `fleet_steerer / steerer UUID / steering` | Evaluations reference the input. The first committed fire owns the request and trigger in `state.steering_output`. A step whose request has no operator turn waits for one until five minutes after the request completed, then ends as `no_turn` so the session's later steps run. |
 | Committed intervention | `steering_delivery / default / live` | The injection queue or remote control receives the same UUID. Check the delivered request and acknowledgement separately from the attempt. |
 | Closure or changed turn facts | `turn_judge / default / live` | The verdict and projection commit with the input receipt. Inspect the projected turn and its verdict ID. |
 | Changed session evidence | `session_judge / default / live` | A verdict saves its follow-up in the same transaction. `judge_effect` repairs the overview, knowledge and affected turn projections without calling the judge. |
@@ -97,6 +97,40 @@ predecessor also prevents an in-flight successor from committing. Labels and rec
 already attempted deliveries can wait independently. A session cap pauses that session. A provider or role refusal
 pauses its own resource. A refusal leaves the failure count unchanged. Each executor has two
 slots. Calls time out before the five-minute claim expires.
+
+### Waiting without asking again
+
+An input that has to wait keeps the model answers it already has, in `session_inputs.answers`. Its
+next attempt, on any machine, takes them in the order they were given and asks only what was not
+answered. An answer is found by a fingerprint of the role, the model and the exact request, so a
+changed request is asked anew, and the three votes of a quorum stay three answers. A reused answer
+makes no admission and no `llm.calls` row. A reused decision keeps its first record in
+`decisions.records`. The answers are cleared when the input ends, and when it fails, because an
+answer may be what failed. An attempt that dies with its process loses the answers of that attempt.
+A prompt built inside an input must therefore not carry the time of the attempt: the turn guard's
+calibration line carries the time the input changed.
+
+`session_inputs.refused_by` names the resource and the limit of the last refusal, such as
+`claude: rate_limit`, and `refusals` counts them. `session_resource_pause.cause` names the limit that
+set the pause. The limits are `session_cap`, `rate_limit`, `call_ceiling`, `usage_limit`,
+`spend_ceiling`, `out_of_credit`, `fallback_allowance`, `daily_allowance` and `unavailable`.
+
+Steps without a turn are ended by a sweep, wherever they stand in their session. Each machine runs it
+at most every 15 seconds before it claims steering steps, also while it may not run a steerer.
+Quiet deadlines are left alone, and `force_fire` switches the sweep off.
+
+### The proposer's daily allowance
+
+The lesson proposer shares one number of calls a day. A correction takes its call in the transaction
+that claims it, so no session has to start to find out that none is left. Claims wait for one row,
+`allowance/lesson_proposer` in `state.session_resource_pause`, on all machines. The first claim that
+finds no call left pauses the allowance until it can next open: midnight UTC, the start of the quiet
+hours, or the idle time of the quiet hours, and never more than an hour, so a raised limit takes
+effect within the hour. Until then no correction that needs a call is started. A correction below
+the confidence limit needs none. It is recorded as evidence during the pause, also from behind one
+that waits, which is why corrections may finish out of order. A call that the attempt did not spend,
+for example because the provider was paused, is given back. `state.allowance_claims` keeps the time
+of every claim and of every check that found the allowance used up.
 
 Steerers run in configured order, live before shadow. The executor prepares the reminder, locks
 the current input, resolves the evaluations and stores any intervention before broadcasting it.
@@ -216,7 +250,8 @@ check `scoped_work_stuck` read it. "Ready" means what the claim would take.
 
 A new producer of session work adds three things with its claim: its worker record
 (`session_jobs::Actor::spec`, listed in `serve/worker_specs.rs`), its claim's rules in
-`state.session_work_standing`, and a case per rule in `session_jobs/tests/standing.rs`.
+`state.session_work_standing`, and a case per rule in `session_jobs/tests/standing.rs`. The rule for a
+used-up allowance is compared in `proposals_allowance_tests.rs`, which has the verdicts it reads.
 
 ## Verification and rollout
 
@@ -228,6 +263,10 @@ missing results. A peer label in a briefing may still await client acknowledgeme
 ```sh
 docker exec -i armitage-pg psql -U mike_adhoc -d claude_proxy -X < docs/measurements/session-state.sql
 ```
+
+Add `-v hi='2026-12-16 23:32+00'` for the 24 hours that end at another time. The first table says
+whether each machine ran a build with kept answers throughout the window. A window in which one did
+not is no evidence for or against them.
 
 Regression tests cover duplicate source updates, competing claims, a newer generation during a
 run, stale completion, restart, withheld peers, failed refresh and shared final-call contention.

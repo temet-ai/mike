@@ -1,3 +1,4 @@
+pub mod allowance;
 pub mod inputs;
 use sqlx::{Postgres, Transaction};
 

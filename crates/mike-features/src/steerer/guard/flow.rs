@@ -300,7 +300,7 @@ async fn call_and_decide(
         .iter()
         .map(|q| (*q, choices.get(q).map_or(cfg.threshold(*q), |c| c.value)))
         .collect();
-    let block = super::calibration_input::block_for(&snapshot, &open, project_id, turn.now);
+    let block = super::calibration_input::block_for(&snapshot, &open, project_id, turn.asked_at());
     let input =
         super::calibration_input::with_block(&input_text(ctx, record, gated), block.as_ref());
     let system =

@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH held AS (SELECT until_at FROM state.session_resource_pause\n                          WHERE resource=$1 FOR UPDATE)\n           SELECT until_at>clock_timestamp() AS \"paused!\" FROM held",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "paused!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "905757bab6ddffaa1c93abf279ef3323929e88ec60d4d292c136ec6e47909450"
+}

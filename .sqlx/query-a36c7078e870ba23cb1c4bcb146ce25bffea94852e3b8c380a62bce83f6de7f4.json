@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO state.session_resource_pause(resource,until_at) VALUES ($1,now())\n         ON CONFLICT(resource) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a36c7078e870ba23cb1c4bcb146ce25bffea94852e3b8c380a62bce83f6de7f4"
+}

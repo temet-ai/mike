@@ -1,0 +1,47 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT resource,cause,ceil(extract(epoch FROM until_at-now()))::int AS \"seconds!\"\n         FROM state.session_resource_pause\n         WHERE resource=ANY($1) AND until_at>now() ORDER BY until_at DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "resource",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "state.session_resource_pause",
+            "name": "resource"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "cause",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "state.session_resource_pause",
+            "name": "cause"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "seconds!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "0eb96722f52ecdc63a7b76a08446a4349e1fa0cba784f26021032d6fc99457e6"
+}

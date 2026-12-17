@@ -5,8 +5,10 @@ use crate::store::persistence::test_support::{
     TestDb, TestDbHandle, seed_machine, seed_project, seed_session_turns,
 };
 use uuid::Uuid;
+mod answers;
 mod recovery;
 mod standing;
+mod turnless;
 
 struct Fixture {
     persist: PersistHandle,
