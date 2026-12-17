@@ -9,13 +9,11 @@ use crate::store::persistence::wright::LimitsPatch;
 use crate::wright::{CheckOutcome, CheckRun, Finding};
 
 fn request() -> RunRequest {
-    RunRequest {
-        mode: RunMode::Investigate,
-        problem_id: None,
-        followup_id: None,
-        brief: "test brief".to_owned(),
-        inputs: vec![("evidence.json".to_owned(), json!({"n": 1}))],
-    }
+    RunRequest::new(
+        RunMode::Investigate,
+        "test brief".to_owned(),
+        vec![("evidence.json".to_owned(), json!({"n": 1}))],
+    )
 }
 
 fn marker() -> String {

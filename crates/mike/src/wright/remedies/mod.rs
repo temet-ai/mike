@@ -29,6 +29,8 @@ mod measure_tests;
 #[cfg(test)]
 mod runner_tests;
 #[cfg(test)]
+mod takeover_tests;
+#[cfg(test)]
 mod undo_tests;
 #[cfg(test)]
 mod wake_tests;
@@ -156,11 +158,20 @@ async fn run_loop(owners: Owners, toggles: InForce, shutdown: CancellationToken)
             () = shutdown.cancelled() => return,
             () = tokio::time::sleep(TOGGLE_POLL) => {}
         }
-        if toggles.toggles().wright {
-            tick(&owners, &mut wake, &record).await;
-        } else {
-            record.skipped(Skip::ToggleOff);
-        }
+        step(&owners, &toggles, &mut wake, &record).await;
+    }
+}
+
+pub(crate) async fn step(
+    owners: &Owners,
+    toggles: &InForce,
+    wake: &mut Wake,
+    record: &WorkerRecord,
+) {
+    if toggles.toggles().wright {
+        tick(owners, wake, record).await;
+    } else {
+        record.skipped(Skip::ToggleOff);
     }
 }
 

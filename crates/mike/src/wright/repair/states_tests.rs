@@ -254,26 +254,26 @@ async fn batch_interrupted_after_its_merge_is_recorded_landed_without_a_new_gate
 }
 
 #[tokio::test]
-async fn repair_that_lands_posts_a_landed_event_to_its_checks_inbox() -> anyhow::Result<()> {
+async fn repair_that_lands_is_news_of_its_cause() -> anyhow::Result<()> {
     let bench = Bench::boot(fix()).await?;
-    let (_, finding) = bench.defect().await?;
+    let (problem, finding) = bench.defect().await?;
+    let web = bench.ctx.persist.web();
+    web.assign_wright_causes().await?;
     tick(&bench.ctx, true, true).await?;
     land_the_day(&bench).await?;
     let repair = bench.repair_of(finding).await?;
     assert_eq!(repair.state, states::LANDED, "reason: {:?}", repair.reason);
-    let inbox = bench
-        .ctx
-        .persist
-        .web()
-        .unread_wright_inbox(super::scratch_tests::CHECK_NAME)
-        .await?;
-    let landed = inbox
+    let cause = web
+        .wright_cause_of(problem)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("the problem has no cause"))?;
+    let news = web.wright_cause_thread(cause).await?.news.0;
+    let landed = news
         .iter()
-        .find(|event| event.kind == "repair" && event.ref_id == repair.id);
+        .find(|event| event["kind"] == "repair" && event["ref_id"] == repair.id);
     assert!(
-        landed.is_some_and(|event| event.state == states::LANDED
-            && event.summary.contains(&format!("repair {}", repair.id))),
-        "{inbox:?}"
+        landed.is_some_and(|event| event["state"] == states::LANDED),
+        "{news:?}"
     );
     bench.cleanup().await
 }

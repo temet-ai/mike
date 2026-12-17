@@ -190,7 +190,8 @@ async fn setting_machine_cannot_run_finds_holder() -> anyhow::Result<()> {
         "{:?}",
         resources(&findings)
     );
-    assert!(!resources(&findings).contains(&format!("{key} on no machine")));
+    let nobody = db.findings("setting_no_machine_can_run").await?;
+    assert!(!resources(&nobody).contains(&format!("{key} on no machine")));
     db.cleanup().await
 }
 
@@ -207,15 +208,11 @@ async fn setting_machine_cannot_run_ignores_a_machine_holding_no_needing_role() 
     let findings = db.findings("setting_machine_cannot_run").await?;
     let found = resources(&findings);
     assert!(!found.contains(&format!("{key} on {name}")), "{found:?}");
-    assert!(
-        !found.contains(&format!("{key} on no machine")),
-        "{found:?}"
-    );
     db.cleanup().await
 }
 
 #[tokio::test]
-async fn setting_machine_cannot_run_finds_setting_no_machine_runs() -> anyhow::Result<()> {
+async fn setting_no_machine_can_run_finds_setting_no_machine_runs() -> anyhow::Result<()> {
     let db = Db::boot().await?;
     let key = unique("wsc.setting");
     for _ in 0..2 {
@@ -223,7 +220,7 @@ async fn setting_machine_cannot_run_finds_setting_no_machine_runs() -> anyhow::R
         capability(&db, machine, &key, false, "no agy | roles: ").await?;
     }
 
-    let findings = db.findings("setting_machine_cannot_run").await?;
+    let findings = db.findings("setting_no_machine_can_run").await?;
     let Some(found) = findings
         .iter()
         .find(|f| f.resource == format!("{key} on no machine"))

@@ -2,7 +2,7 @@ SELECT jsonb_build_object(
            'problem_id', p.id, 'check', p.check_name, 'source', p.source, 'scope', p.scope,
            'resource', p.resource, 'state', p.state, 'opened_at', p.opened_at,
            'last_seen_at', p.last_seen_at, 'healthy_at', p.healthy_at,
-           'named_by_operator', p.id = ANY($1),
+           'cause_id', p.cause_id,
            'episodes', COALESCE(e.episodes, '[]'::jsonb),
            'findings', COALESCE(f.findings, '[]'::jsonb),
            'actions', COALESCE(a.actions, '[]'::jsonb),
@@ -43,6 +43,5 @@ SELECT jsonb_build_object(
                  ORDER BY x.id DESC) AS repairs
         FROM (SELECT * FROM wright.repairs WHERE problem_id = p.id ORDER BY id DESC LIMIT 3) x
   ) r ON true
- WHERE p.id = ANY($1) OR p.state = 'open'
- ORDER BY p.id = ANY($1) DESC, p.last_seen_at DESC, p.id DESC
- LIMIT $2
+ WHERE p.id = ANY($1)
+ ORDER BY p.last_seen_at DESC, p.id DESC

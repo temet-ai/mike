@@ -2,16 +2,18 @@ WITH f AS (
     SELECT * FROM unnest($3::text[], $4::text[], $5::jsonb[]) AS f(scope, resource, evidence)
 ),
 p AS (
-    INSERT INTO wright.problems AS pr (check_name, source, scope, resource, state, last_seen_at, statement)
+    INSERT INTO wright.problems AS pr (check_name, source, scope, resource, state, last_seen_at, statement, subject)
     SELECT $1, $2, f.scope, f.resource, 'open', now(),
-           CASE WHEN f.scope = 'query' THEN f.evidence ->> 'query' END
+           CASE WHEN f.scope = 'query' THEN f.evidence ->> 'query' END,
+           f.evidence ->> 'subject'
       FROM f
     ON CONFLICT (check_name, scope, resource)
     DO UPDATE SET state = 'open', healthy_at = NULL, last_seen_at = now(),
                   statement = CASE WHEN EXCLUDED.statement IS NOT NULL
                                     AND EXCLUDED.statement IS DISTINCT FROM pr.statement
                                    THEN EXCLUDED.statement
-                                   ELSE pr.statement END
+                                   ELSE pr.statement END,
+                  subject = COALESCE(EXCLUDED.subject, pr.subject)
     RETURNING id, scope, resource, (xmax = 0) AS inserted
 ),
 seen AS (

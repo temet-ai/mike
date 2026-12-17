@@ -29,9 +29,12 @@ bumped AS (
     RETURNING f.id
 ),
 linked AS (
-    INSERT INTO wright.followup_findings (followup_id, finding_id)
-    SELECT id, $6::bigint FROM target
-    ON CONFLICT (followup_id, finding_id) DO NOTHING
+    INSERT INTO wright.followup_findings AS ff (followup_id, finding_id, title, body)
+    SELECT id, $6::bigint, $4::text, $5::text FROM target
+    ON CONFLICT (followup_id, finding_id) DO UPDATE
+       SET body = CASE WHEN position(EXCLUDED.body IN ff.body) > 0 THEN ff.body
+                       ELSE concat_ws(E'\n\n', ff.body, EXCLUDED.title, EXCLUDED.body) END,
+           title = COALESCE(ff.title, EXCLUDED.title)
     RETURNING followup_id
 )
 SELECT id FROM target

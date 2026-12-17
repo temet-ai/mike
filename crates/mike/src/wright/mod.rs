@@ -8,6 +8,8 @@ pub mod conversation;
 pub(crate) mod definition;
 pub mod followups;
 pub mod investigate;
+#[cfg(test)]
+mod off_tests;
 pub mod remedies;
 pub mod repair;
 pub(crate) mod triage;
@@ -124,6 +126,13 @@ impl CheckOutcome {
             CheckOutcome::Unknown(_) => "unknown",
         }
     }
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct RunScope {
+    pub(crate) subject: Option<String>,
+    pub(crate) woken_by: Vec<String>,
+    pub(crate) woken_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone)]

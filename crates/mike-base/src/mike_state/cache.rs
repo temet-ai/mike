@@ -68,6 +68,7 @@ impl MikeState {
             .cloned()
             .map(|mut row| {
                 row.heartbeat_at = None;
+                row.last_notice_at = None;
                 row
             })
             .collect();

@@ -1,5 +1,6 @@
 use crate::store::persistence::launch_repo::LaunchPersist as _;
 use crate::store::persistence::web_repo::WebPersist as _;
+use crate::store::persistence::wright::remedies::Claim;
 use serde_json::json;
 
 use super::fixtures_tests::{Env, owners_for};
@@ -125,7 +126,7 @@ async fn an_action_applied_before_a_crash_is_verified_by_reading_again_not_reapp
         .tell_senders_not_delivered(&stuck.messages)
         .await?;
     web.mark_wright_applied(
-        id,
+        Claim { id, fence: 1 },
         &json!({
             "outcome": "told_senders",
             "recipient": stuck.recipient,

@@ -3,19 +3,19 @@ use std::time::Duration;
 
 use chrono::Utc;
 
-use super::brief::{
-    EVIDENCE_INPUT, SAME_CAUSE_NOTE, evidence, investigate_brief, root_cause_brief,
+use super::request::{request_for, root_cause_request_for};
+use super::{
+    EngineerContext, RunMode, RunOutcome, RunRequest, StartRefused, compare, conversation_file,
+    reconcile,
 };
-use super::{EngineerContext, RunMode, RunOutcome, RunRequest, StartRefused, reconcile};
 use crate::state::AppState;
-use crate::store::persistence::wright::{InboxRow, Pick, RootCausePick};
-use crate::store::persistence::{PersistError, PersistHandle};
+use crate::store::persistence::PersistError;
+use crate::store::persistence::wright::Pick;
 use crate::worker_state::{Cadence, DueReason, Ran, Refusal, Skip, WorkerRecord, WorkerSpec};
 
 const LEASE_ROLE: &crate::worker_roles::RoleSpec = &crate::worker_roles::WRIGHT_ENGINEER;
 const TICK: Duration = Duration::from_secs(60);
 pub(crate) const MAX_ATTEMPTS_PER_EPISODE: i64 = 2;
-const OPEN_CAUSES: i64 = 50;
 pub const WORKER: WorkerSpec =
     WorkerSpec::new("wright_engineer", Cadence::Every(TICK)).role(LEASE_ROLE);
 
@@ -45,6 +45,9 @@ async fn run(state: AppState) {
     let mut last_unavailable: Option<String> = None;
     let mut reconcile_due = true;
     let mut gate = super::login::Gate { last_renew: None };
+    if let Ok(runs) = super::context::runs_dir() {
+        conversation_file::delete_left_over(&runs);
+    }
     loop {
         tokio::select! {
             biased;
@@ -60,17 +63,24 @@ async fn run(state: AppState) {
         if !pass_once(&state, &mut pass).await {
             return;
         }
+        delete_old_conversations(&state).await;
     }
 }
 
-struct Pass<'a> {
-    last_unavailable: &'a mut Option<String>,
-    reconcile_due: &'a mut bool,
-    gate: &'a mut super::login::Gate,
-    record: &'a WorkerRecord,
+async fn delete_old_conversations(state: &AppState) {
+    if let (Some(persist), Ok(runs)) = (state.persist(), super::context::runs_dir()) {
+        conversation_file::delete_expired(persist, persist.host_machine(), &runs).await;
+    }
 }
 
-async fn pass_once(state: &AppState, pass: &mut Pass<'_>) -> bool {
+pub(crate) struct Pass<'a> {
+    pub(crate) last_unavailable: &'a mut Option<String>,
+    pub(crate) reconcile_due: &'a mut bool,
+    pub(crate) gate: &'a mut super::login::Gate,
+    pub(crate) record: &'a WorkerRecord,
+}
+
+pub(crate) async fn pass_once(state: &AppState, pass: &mut Pass<'_>) -> bool {
     if !state.in_force.toggles().wright {
         pass.record.skipped(Skip::ToggleOff);
         return true;
@@ -141,69 +151,6 @@ fn log_unavailable(reason: &str) {
     tracing::warn!(error = %reason, "wright: the engineer cannot run on this machine");
 }
 
-pub(crate) async fn request_for(
-    persist: &PersistHandle,
-    pick: Pick,
-) -> Result<Option<RunRequest>, PersistError> {
-    build_request(persist, pick.problem_id, pick.episode_id, None).await
-}
-
-pub(crate) async fn root_cause_request_for(
-    persist: &PersistHandle,
-    pick: &RootCausePick,
-) -> Result<Option<RunRequest>, PersistError> {
-    build_request(persist, pick.problem_id, pick.episode_id, Some(pick)).await
-}
-
-async fn build_request(
-    persist: &PersistHandle,
-    problem_id: i64,
-    episode_id: i64,
-    root: Option<&RootCausePick>,
-) -> Result<Option<RunRequest>, PersistError> {
-    let Some(problem) = persist.web().wright_problem(problem_id).await? else {
-        return Ok(None);
-    };
-    let Some(episode) = persist.web().wright_episode(episode_id).await? else {
-        return Ok(None);
-    };
-    let open = persist
-        .web()
-        .live_wright_followups(Some(&problem.check_name), None)
-        .await?;
-    let inbox = persist
-        .web()
-        .unread_wright_inbox(&problem.check_name)
-        .await?;
-    let causes = persist.web().list_wright_causes(OPEN_CAUSES).await?;
-    let brief = match root {
-        Some(pick) => root_cause_brief(&problem, &episode, &open, pick),
-        None => investigate_brief(&problem, &episode, &open),
-    } + &inbox_note(&inbox)
-        + "\n\n"
-        + SAME_CAUSE_NOTE;
-    let mut evidence = evidence(&problem, &episode, &open, root);
-    evidence["inbox"] = serde_json::to_value(&inbox).unwrap_or_default();
-    evidence["open_causes"] = serde_json::to_value(&causes).unwrap_or_default();
-    Ok(Some(RunRequest {
-        mode: RunMode::Investigate,
-        problem_id: Some(problem.id),
-        followup_id: root.map(|pick| pick.followup_id),
-        brief,
-        inputs: vec![(EVIDENCE_INPUT.to_owned(), evidence)],
-    }))
-}
-
-fn inbox_note(inbox: &[InboxRow]) -> String {
-    if inbox.is_empty() {
-        return String::new();
-    }
-    format!(
-        "\n\nSince Wright last looked at this check, {} things happened to its known fixes, repairs and follow-ups; they are in {EVIDENCE_INPUT} under inbox, oldest first. Start from them instead of searching for what changed.",
-        inbox.len()
-    )
-}
-
 fn log_outcome(outcome: &RunOutcome) {
     match &outcome.output {
         Ok(_) => log_finding(outcome),
@@ -212,6 +159,9 @@ fn log_outcome(outcome: &RunOutcome) {
 }
 
 fn log_finding(outcome: &RunOutcome) {
+    if outcome.mode == RunMode::Compare {
+        return;
+    }
     let out = outcome.out_dir.display().to_string();
     let end = format!("{:?}", outcome.end);
     tracing::info!(
@@ -340,12 +290,25 @@ async fn pick_and_run(ctx: &EngineerContext) -> Option<RunOutcome> {
     if repair_waiting(ctx).await || backing_off(ctx).await {
         return None;
     }
+    if let Some(request) = next_comparison(ctx).await {
+        return run_request(ctx, request).await;
+    }
     if let Some(request) = next_root_cause(ctx).await {
         return run_request(ctx, request).await;
     }
     let pick = next_pick(ctx).await?;
     let request = read_request(ctx, pick).await?;
     run_request(ctx, request).await
+}
+
+async fn next_comparison(ctx: &EngineerContext) -> Option<RunRequest> {
+    match compare::next(&ctx.persist).await {
+        Ok(request) => request,
+        Err(e) => {
+            log_pick_failed(&e);
+            None
+        }
+    }
 }
 
 async fn backing_off(ctx: &EngineerContext) -> bool {

@@ -3,7 +3,7 @@ use std::path::{Component, Path};
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::store::persistence::wright::NewFinding;
+use crate::store::persistence::wright::{FollowupDraft, NewFinding, QuestionAnswer};
 
 pub(crate) const FINDING_FILE: &str = "finding.json";
 const MAX_FILE_BYTES: usize = 256 * 1024;
@@ -14,7 +14,15 @@ const KINDS: [&str; 5] = ["code_defect", "config", "leftover", "external", "unkn
 const MAX_FOLLOWUPS: usize = 10;
 const MAX_TITLE: usize = 200;
 const FOLLOWUP_KINDS: [&str; 4] = ["check_tuning", "code_defect", "hardening", "root_cause"];
-const EVIDENCE_KINDS: [&str; 6] = ["request", "problem", "episode", "file", "log", "session"];
+const EVIDENCE_KINDS: [&str; 8] = [
+    "request", "problem", "episode", "file", "log", "session", "finding", "repair",
+];
+pub(crate) const MAX_QUESTIONS: usize = 5;
+pub(crate) const MAX_QUESTION: usize = 400;
+pub(crate) const MAX_RULED_OUT: usize = 10;
+pub(crate) const MAX_RULED_OUT_TEXT: usize = 200;
+const MAX_ANSWERS: usize = 100;
+const MAX_ANSWER: usize = 2000;
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -38,7 +46,18 @@ struct FindingDoc {
     #[serde(default)]
     followups: Vec<FollowupDoc>,
     #[serde(default)]
-    same_cause_as: Vec<i64>,
+    open_questions: Vec<String>,
+    #[serde(default)]
+    answered_questions: Vec<AnswerDoc>,
+    #[serde(default)]
+    ruled_out: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AnswerDoc {
+    id: i64,
+    answer: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -51,41 +70,64 @@ struct FollowupDoc {
     same_as: Option<i64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct FollowupDraft {
-    pub(crate) kind: String,
-    pub(crate) title: String,
-    pub(crate) body: String,
-    pub(crate) owning_part: Option<String>,
-    pub(crate) same_as: Option<i64>,
-}
-
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Validated {
     pub(crate) finding: NewFinding,
     pub(crate) followups: Vec<FollowupDraft>,
-    pub(crate) same_cause_as: Vec<i64>,
+    pub(crate) questions: Vec<String>,
+    pub(crate) answers: Vec<QuestionAnswer>,
+    pub(crate) ruled_out: Vec<String>,
 }
 
-const MAX_SAME_CAUSE: usize = 100;
-
-fn same_cause(doc: &FindingDoc) -> Result<Vec<i64>, String> {
-    if doc.same_cause_as.len() > MAX_SAME_CAUSE {
+fn one_line(field: &str, value: &str, max: usize) -> Result<String, String> {
+    let words: Vec<&str> = value
+        .split(|c: char| c.is_whitespace() || c.is_control())
+        .filter(|word| !word.is_empty())
+        .collect();
+    let line = words.join(" ");
+    let length = line.chars().count();
+    if length == 0 {
+        return Err(format!("{field} is empty"));
+    }
+    if length > max {
         return Err(format!(
-            "same_cause_as has {} entries; at most {MAX_SAME_CAUSE} are kept",
-            doc.same_cause_as.len()
+            "{field} is {length} characters; at most {max} are kept"
         ));
     }
-    if !doc.cause_established && !doc.same_cause_as.is_empty() {
-        return Err(
-            "same_cause_as is set but cause_established is false; merge causes only on a confirmed cause"
-                .to_owned(),
-        );
+    Ok(line)
+}
+
+fn lines(field: &str, values: &[String], count: usize, max: usize) -> Result<Vec<String>, String> {
+    if values.len() > count {
+        return Err(format!(
+            "{field} has {} entries; at most {count} are kept",
+            values.len()
+        ));
     }
-    let mut ids = doc.same_cause_as.clone();
-    ids.sort_unstable();
-    ids.dedup();
-    Ok(ids)
+    values
+        .iter()
+        .enumerate()
+        .map(|(n, value)| one_line(&format!("{field}[{n}]"), value, max))
+        .collect()
+}
+
+fn answers(docs: &[AnswerDoc]) -> Result<Vec<QuestionAnswer>, String> {
+    if docs.len() > MAX_ANSWERS {
+        return Err(format!(
+            "answered_questions has {} entries; at most {MAX_ANSWERS} are kept",
+            docs.len()
+        ));
+    }
+    docs.iter()
+        .enumerate()
+        .map(|(n, doc)| {
+            let field = format!("answered_questions[{n}].answer");
+            Ok(QuestionAnswer {
+                id: doc.id,
+                answer: one_line(&field, &doc.answer, MAX_ANSWER)?,
+            })
+        })
+        .collect()
 }
 
 fn suspected(doc: &FindingDoc, confirmed: Option<&str>) -> Result<String, String> {
@@ -249,7 +291,19 @@ pub(crate) fn validate(bytes: &[u8], repo: &Path) -> Result<Validated, String> {
     }
     let (confirmed_cause, owning_part) = cause(&doc, repo)?;
     let followups = followups(&doc.followups, repo)?;
-    let same_cause_as = same_cause(&doc)?;
+    let questions = lines(
+        "open_questions",
+        &doc.open_questions,
+        MAX_QUESTIONS,
+        MAX_QUESTION,
+    )?;
+    let ruled_out = lines(
+        "ruled_out",
+        &doc.ruled_out,
+        MAX_RULED_OUT,
+        MAX_RULED_OUT_TEXT,
+    )?;
+    let answers = answers(&doc.answered_questions)?;
     let finding = NewFinding {
         symptom: text("symptom", &doc.symptom)?,
         suspected_cause: suspected(&doc, confirmed_cause.as_deref())?,
@@ -263,7 +317,9 @@ pub(crate) fn validate(bytes: &[u8], repo: &Path) -> Result<Validated, String> {
     Ok(Validated {
         finding,
         followups,
-        same_cause_as,
+        questions,
+        answers,
+        ruled_out,
     })
 }
 
@@ -282,6 +338,11 @@ pub(crate) fn as_json(validated: &Validated) -> Value {
             })
         })
         .collect();
+    let answers: Vec<Value> = validated
+        .answers
+        .iter()
+        .map(|a| serde_json::json!({"id": a.id, "answer": a.answer}))
+        .collect();
     serde_json::json!({
         "symptom": finding.symptom,
         "suspected_cause": finding.suspected_cause,
@@ -292,6 +353,8 @@ pub(crate) fn as_json(validated: &Validated) -> Value {
         "remedy": finding.remedy,
         "evidence": finding.evidence,
         "followups": followups,
-        "same_cause_as": validated.same_cause_as,
+        "open_questions": validated.questions,
+        "answered_questions": answers,
+        "ruled_out": validated.ruled_out,
     })
 }

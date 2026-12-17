@@ -7934,6 +7934,7 @@ and the `wright_checks` MCP tool read and write it while mike runs.
 
 Changes to the seeded set since then:
 
+- `20261231211000_wright_causes_continue.sql` (#781) adds `setting_no_machine_can_run`, taken out of `setting_machine_cannot_run`; gives `request_failures`, `lease_without_live_holder`, both setting checks and `llm_role_errors` a `wakes` list, and the lease check and `setting_machine_cannot_run` a `subject`; and moves `lease_without_live_holder` to the cadence `event`.
 - `20261231210504_wright_scoped_work_check.sql` (#782) adds `scoped_work_stuck`: each actor in `state.actor_work` with a problem.
 - `20261217100003_wright_state_checks.sql` (#633) adds four checks that read the states, each through `bounded::findings`: `lease_without_live_holder` (`state.worker_roles` status `holder_down`, `stopped` or `held_by_nobody`), `setting_machine_cannot_run` (the `setting:<key>` rows of `state.machine_now.capabilities`: an up holder that cannot run its setting, or a setting no up machine can run), `judged_after_end` (judge calls more than an hour after `sessions.session_lifecycle.ended_at`; param `window_hours` 24) and `calls_without_session` (`llm.calls` rows with no session whose actor is in `params.actors`, the `SESSION_ACTORS` list; `window_hours` 24). A block sent twice is the existing `injection_repeats`.
 - `20261120166500_wright_waste_checks.sql` adds `idle_polls` (a statement run often by a role in `params.roles` that changes or returns almost no rows per call), `steering_work_without_reader` (steerer LLM calls made after their steerer was disabled or deleted, and acceptance-criteria writer calls made while no verifier is enabled) and `stale_launches` (open launches the launch reaper should have closed). It deletes the check `orphan_launches` and its remedy `close_orphan_launches` with every row that referred to them (investigations, follow-ups, inbox entries, the remedy's actions and changes, the check's runs, problems, episodes and causes), and narrows the `wright.remedies` CHECK constraints to the kinds `setting` and `notice` and the actions `notify_undelivered_sender`, `set_setting` and `disable_filter_rule`.
@@ -7952,11 +7953,11 @@ Changes to the seeded set since then:
 |---|---|---|
 | `name` | `TEXT PRIMARY KEY` | `^[a-z][a-z0-9_]{2,62}$` (CHECK) |
 | `source` | `TEXT NOT NULL` | `logs`, `capture_db`, `mcp_tools`, `page`, `hooks`, `workers` or `sessions` (CHECK) |
-| `cadence` | `TEXT NOT NULL` | `event` (every pass and after a failed request), `regular` (every 5 minutes) or `daily` (once a UTC day) |
+| `cadence` | `TEXT NOT NULL` | `event` (when a change in `params.wakes` happens; on the five-minute pass only with an open problem, after a failed run, with no whole run in the last hour, or without the change feed), `regular` (every 5 minutes) or `daily` (once a UTC day) |
 | `expects` | `TEXT NOT NULL` | What a healthy run looks like; non-blank (CHECK) |
 | `probe` | `TEXT NOT NULL` | `sql`, `logs` or `cold_forks` (a Rust probe) |
 | `query` | `TEXT NULL` | The read a `sql` probe runs; non-blank exactly when `probe = 'sql'` (CHECK). Returns `(scope text, resource text, evidence jsonb)` rows and reads its thresholds from `$1` |
-| `params` | `JSONB NOT NULL DEFAULT '{}'` | A JSON object bound as `$1` to a sql query; for `logs`, `{level, repeats, window_minutes}`; for `cold_forks`, `{window_hours, cache_ttl_minutes}` |
+| `params` | `JSONB NOT NULL DEFAULT '{}'` | A JSON object bound as `$1` to a sql query; for `logs`, `{level, repeats, window_minutes}`; for `cold_forks`, `{window_hours, cache_ttl_minutes}`. `wakes` lists the changes that run the check (`request_error`, `machine`, `link`, `dependency`, `role`, `settings`); `subject` (`role` or `machine`) says its query can be narrowed through `$1->'subjects'`, which the runner binds |
 | `enabled` | `BOOLEAN NOT NULL DEFAULT true` | A disabled check is not run; its runs and problems stay |
 | `created_at` / `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | `updated_at` is set by every `PATCH` |
 
@@ -7964,6 +7965,24 @@ Changes to the seeded set since then:
 `ON DELETE CASCADE`: removing a check removes its runs, problems and episodes.
 
 `wright.check_runs.boot_id` (`BIGINT`, no foreign key; `20261211100010_wright_check_runs_boot_id.sql`, #629) is the mike boot that ran the check, written by `insert_run.sql` from `mike_state::current_boot()`, so a run can be traced to the build behind it.
+
+`subject`, `woken_by` (`TEXT[]`) and `woken_at` (#781): the one role or machine a narrowed run looked at (null for a whole run), the changes that caused the run and when the first was seen. `wright.problems.subject` is the role or machine a narrowed check found the problem for, from the evidence. A run for one subject closes only problems of that subject, and `latest_runs.sql`, `action_measure.sql` and `repairs_mark_healthy.sql` do not take it for a run of another.
+
+### `wright.investigations` and `wright.findings`: continuing a cause
+
+Columns added by `20261231211000_wright_causes_continue.sql` (temet-ai/mike#781). `wright.investigations`: the mode `compare`; `boot_id`; `input_bytes` (brief and input files); `refused_output` (what a live run wrote that was not accepted, at most 16 KB); `cost_usd` (Claude Code's list-price estimate for this run alone, null when it gave none); `resumed_from` (the finding whose conversation the run continued) and `compares` (the finding a comparing run compares), both `REFERENCES wright.findings(id) ON DELETE SET NULL`. `wright.findings`: `continues` (the newest accepted finding of the cause before it), `cause_id` (the cause when it was accepted; the cause it belongs to now is that of its problem), `ruled_out` (`JSONB`, an array of texts) and `compared_at` (null until compared with the other causes).
+
+### `wright.open_questions`
+
+What an accepted finding left open (`20261231211000`, #781). Columns: `id`, `problem_id` and `finding_id` (`ON DELETE CASCADE`), `question` (1 to 400 characters, CHECK), `answer` (null while open), `answered_by` (`REFERENCES wright.findings(id) ON DELETE SET NULL`), `created_at`. A question stays open until a finding of the same cause answers it by id. It belongs to a cause through its problem, so a merge or a separation moves it.
+
+### `wright.provider_threads`
+
+The Claude conversation of an accepted finding, kept as a file on one machine (`20261231211000`, #781). `finding_id` is the primary key (`ON DELETE CASCADE`). Columns: `purpose` (`investigate` or `root_cause`), `machine_uuid`, `session_uuid`, `program` (the Claude Code executable), `model`, `context_tokens`, `total_usd`, `sha256` of the file, `last_request_at`, and `dropped_at` with `drop_reason` once the file is gone (`expired`, `not_found`, `too_long`). The rows stay for the figures.
+
+### `wright.reply_jobs` and `wright.actions`: fences
+
+`fence` (`BIGINT NOT NULL`, `20261231211000`, #781) goes up each time a reply job is claimed or an unfinished known fix is taken over. Every later write names it, so the runner that lost the work changes nothing. `reply_jobs.claim_machine_uuid` and `claim_boot_id` name the claimer.
 
 ### `wright.followups`
 
@@ -8046,7 +8065,7 @@ follow-up of its finding, each as a `NOT EXISTS` the planner turns into an anti-
 ### `wright.followup_findings`
 
 The engineer findings that evidence a follow-up: `(followup_id, finding_id)` primary key, both
-columns `ON DELETE CASCADE`, `created_at`. A `root_cause` follow-up opened from a recurring remedy
+columns `ON DELETE CASCADE`, `created_at`, and `title` and `body` (#781), the words of the linked finding; the follow-up's own are those of the finding that opened it, which can belong to another cause. A `root_cause` follow-up opened from a recurring remedy
 has none until its engineer run finishes. `idx_wright_followup_findings_finding (finding_id)`
 serves the per-problem read.
 
@@ -8058,18 +8077,18 @@ Events for Wright's engineer (temet-ai/mike#321), written as they happen by stat
 `undo_conflict`) and `wright.followups` (`filed`, `handed_off`, `fixed`, `dropped`, `stuck`), so
 every writer posts without a call site. Columns: `check_name`, `problem_id` (null for a
 follow-up), `kind` (`remedy`, `repair`, `followup`), `ref_id`, `state`, `summary`, `created_at`,
-`read_by` (`REFERENCES wright.investigations ON DELETE SET NULL`) and `read_at`. The next engineer
-run for the check reads its newest 50 unread events into `evidence.json` under `inbox`, and they
-are marked read when that run stores a finding. `wright_inbox_unread (check_name, id) WHERE
-read_at IS NULL` serves the read.
+`read_by` and `read_at` (set until #781; nothing writes them now). An engineer run reads the events of
+its cause's problems, and of the follow-ups linked to its findings, since the run of the cause's last
+accepted finding (`sql/triage/thread.sql`), so one cause cannot use up another's news.
+`idx_wright_inbox_problem` and `idx_wright_inbox_followup` serve the read.
 
 ### `wright.causes`
 
 Wright's triage groups (migration `20261117210000_wright_triage.sql`). Columns: `id`, `check_name`
 (`REFERENCES wright.checks(name) ON DELETE CASCADE`), `key` (`resource:<resource with numbers and
 hashes as N, 60 characters>` or `run:<check run id>` for a check whose `params.group_by` is `run`),
-`opened_at`, `merged_into` (`REFERENCES wright.causes(id) ON DELETE SET NULL`, set when an engineer
-finding's `same_cause_as` folds this cause into another), `notified_at` (last mail to the operator
+`opened_at`, `merged_into` (`REFERENCES wright.causes(id) ON DELETE SET NULL`, set when the run that
+compares an accepted finding, or the operator, folds this cause into another), `notified_at` (last mail to the operator
 that the cause waited), `commented_at` (last recurrence comment on its follow-up's issue).
 `UNIQUE (check_name, key)`. `wright.problems.cause_id` (`BIGINT NULL REFERENCES wright.causes(id)
 ON DELETE SET NULL`, partial index `idx_wright_problems_cause`) is set once per problem by triage.
@@ -8089,6 +8108,8 @@ wright.cause_groups(id) ON DELETE SET NULL`, partial index `idx_wright_causes_gr
 changes how the page shows a cause and has no effect on ranking). The view gains, after its
 existing columns, `pinned`, `operator_priority`, `rank_priority` (`COALESCE(operator_priority,
 priority)`) and `group_id`; every reader orders by `pinned DESC, rank_priority DESC, cause_id`.
+`retry_at` (`20261231211000`, #781) is 30 minutes after the last failed investigation, doubling with each;
+the engineer takes other causes until then.
 
 ### `wright.cause_groups`
 
@@ -8102,7 +8123,7 @@ One row per cause absorbed by a merge (migration `20261124140000_wright_cause_op
 (identity), `root_cause_id` and `absorbed_cause_id` (both `REFERENCES wright.causes(id) ON DELETE
 CASCADE`, different, indexed), `problem_ids` (`BIGINT[] NOT NULL`, the problems moved from the
 absorbed cause), `by` (`operator` or `engineer`), `created_at` and `separated_at`. An engineer
-merge (a finding's `same_cause_as`) and an operator merge (cause to cause, from the Wright page)
+merge (`same_cause_as` of the run that compares a finding) and an operator merge (cause to cause, from the Wright page)
 both write rows. Separating is allowed only on an operator merge with `separated_at` null: it
 clears the absorbed cause's `merged_into`, moves the listed problems that still sit in the root
 cause back, and sets `separated_at`. Problems opened after the merge stay in the root, because
@@ -8258,6 +8279,7 @@ the `(no project)` sentinel.
 | `trg_sessions_enrolments_row_changed_delete` | `sessions.sessions` | AFTER DELETE; `20261120170100` | `proxy.row_changed`, table `steering_enrolments`, `session_id` the deleted session's uuid |
 | `trg_change_generations_row_changed`, `trg_change_generations_row_changed_update` | `memory.change_generations` | AFTER INSERT; AFTER UPDATE OF `generation` when it changed; `20261120167900` | `proxy.row_changed`, table `change_generations`, `id` the generation's name |
 | `trg_wright_check_runs_row_changed` | `wright.check_runs` | AFTER INSERT; `20261120167900` | `proxy.row_changed`, table `wright_check_runs` |
+| `trg_request_errors_row_changed` | `requests.errors` | AFTER INSERT when the message is not `client cancelled`; `20261231211000` | `proxy.row_changed`, table `request_errors` |
 | `trg_wright_problems_row_changed`, `trg_wright_problems_row_changed_update` | `wright.problems` | AFTER INSERT; AFTER UPDATE OF `state`, `healthy_at` when either changed; `20261120167900` | `proxy.row_changed`, table `wright_problems` |
 | `trg_operator_turns_judge_queue_row_changed` | `memory.operator_turns` | AFTER UPDATE OF `judge_queued_at`, `judge_failure_reason`, `judge_next_attempt_at` when a turn is newly queued, or a queued turn's failure or backoff is cleared; one notice per transaction (constant payload); `20261120170500` | `proxy.row_changed`, table `judge_queue` |
 | `trg_turn_facts_semantic_turn_sources_inserted`, `trg_turn_facts_semantic_turn_sources_reclassified` | `memory.turn_facts` | AFTER INSERT when `prompt_kind = 'genuine'`; AFTER UPDATE OF `prompt_kind` when a row becomes genuine; the function notifies only when the session's kind maps to `operator`; one notice per transaction (constant payload); `20261120170510`, `20261214162603` | `proxy.row_changed`, table `semantic_turn_sources` |

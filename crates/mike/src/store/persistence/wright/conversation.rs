@@ -22,6 +22,7 @@ const CLAIM_NOTICES: &str = include_str!("sql/conversation/claim_notices.sql");
 const OPERATOR_SESSION: &str = include_str!("sql/conversation/operator_session.sql");
 const EXISTING_LINKS: &str = include_str!("sql/conversation/existing_links.sql");
 const EVIDENCE: &str = include_str!("sql/conversation/evidence.sql");
+const OPEN_PROBLEMS: &str = include_str!("sql/conversation/open_problems.sql");
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct LinkIds {
@@ -78,6 +79,7 @@ pub(crate) struct ClaimedJob {
     pub(crate) id: i64,
     pub(crate) message_id: i64,
     pub(crate) attempts: i32,
+    pub(crate) fence: i64,
 }
 
 #[derive(Debug, Clone)]
@@ -90,6 +92,7 @@ pub(crate) struct StoredSteer<'a> {
 #[derive(Debug, Clone)]
 pub(crate) struct StoredAnswer<'a> {
     pub(crate) job_id: i64,
+    pub(crate) fence: i64,
     pub(crate) body: &'a str,
     pub(crate) links: &'a Value,
     pub(crate) needs_decision: bool,
@@ -161,6 +164,8 @@ impl crate::store::persistence::web_repo::WebDb<'_> {
         Ok(
             sqlx::query_as(CLAIM_JOB) // grader-allow: runtime query over an include_str! file; no .sqlx entry for the wright conversation tables
                 .bind(lease_secs)
+                .bind(self.host_machine())
+                .bind(crate::mike_state::current_boot())
                 .fetch_optional(self.pool())
                 .await?,
         )
@@ -168,15 +173,16 @@ impl crate::store::persistence::web_repo::WebDb<'_> {
 
     pub(crate) async fn renew_wright_reply_lease(
         self,
-        job_id: i64,
+        job: &ClaimedJob,
         lease_secs: f64,
-    ) -> Result<(), PersistError> {
-        sqlx::query(RENEW_LEASE) // grader-allow: runtime query over an include_str! file; no .sqlx entry for the wright conversation tables
-            .bind(job_id)
+    ) -> Result<bool, PersistError> {
+        let renewed: Option<i64> = sqlx::query_scalar(RENEW_LEASE)
+            .bind(job.id)
             .bind(lease_secs)
-            .execute(self.pool())
+            .bind(job.fence)
+            .fetch_optional(self.pool())
             .await?;
-        Ok(())
+        Ok(renewed.is_some())
     }
 
     pub(crate) async fn recent_wright_messages(
@@ -207,6 +213,7 @@ impl crate::store::persistence::web_repo::WebDb<'_> {
                 .bind(steer.map(|s| s.change))
                 .bind(steer.and_then(|s| s.prior))
                 .bind(steer.and_then(|s| s.refusal))
+                .bind(answer.fence)
                 .fetch_optional(self.pool())
                 .await?,
         )
@@ -214,12 +221,13 @@ impl crate::store::persistence::web_repo::WebDb<'_> {
 
     pub(crate) async fn fail_wright_reply_job(
         self,
-        job_id: i64,
+        job: &ClaimedJob,
         reason: &str,
     ) -> Result<bool, PersistError> {
         let failed: Option<i64> = sqlx::query_scalar(FAIL_JOB)
-            .bind(job_id)
+            .bind(job.id)
             .bind(reason)
+            .bind(job.fence)
             .fetch_optional(self.pool())
             .await?;
         Ok(failed.is_some())
@@ -227,17 +235,18 @@ impl crate::store::persistence::web_repo::WebDb<'_> {
 
     pub(crate) async fn retry_wright_reply_job(
         self,
-        job_id: i64,
+        job: &ClaimedJob,
         delay_secs: f64,
         uncount: bool,
-    ) -> Result<(), PersistError> {
-        sqlx::query(RETRY_JOB) // grader-allow: runtime query over an include_str! file; no .sqlx entry for the wright conversation tables
-            .bind(job_id)
+    ) -> Result<bool, PersistError> {
+        let queued: Option<i64> = sqlx::query_scalar(RETRY_JOB)
+            .bind(job.id)
             .bind(delay_secs)
             .bind(i32::from(uncount))
-            .execute(self.pool())
+            .bind(job.fence)
+            .fetch_optional(self.pool())
             .await?;
-        Ok(())
+        Ok(queued.is_some())
     }
 
     pub(crate) async fn claim_wright_notices(self) -> Result<Vec<i64>, PersistError> {
@@ -269,14 +278,24 @@ impl crate::store::persistence::web_repo::WebDb<'_> {
         )
     }
 
-    pub(crate) async fn wright_answer_evidence(
+    pub(crate) async fn other_open_wright_problems(
         self,
         named: &[i64],
         limit: i64,
     ) -> Result<Vec<Value>, PersistError> {
-        let mut problems: Vec<Value> = sqlx::query_scalar(EVIDENCE)
+        Ok(sqlx::query_scalar(OPEN_PROBLEMS)
             .bind(named)
             .bind(limit)
+            .fetch_all(self.pool())
+            .await?)
+    }
+
+    pub(crate) async fn wright_answer_evidence(
+        self,
+        named: &[i64],
+    ) -> Result<Vec<Value>, PersistError> {
+        let mut problems: Vec<Value> = sqlx::query_scalar(EVIDENCE)
+            .bind(named)
             .fetch_all(self.pool())
             .await?;
         for problem in &mut problems {

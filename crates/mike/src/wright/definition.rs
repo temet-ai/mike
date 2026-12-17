@@ -4,6 +4,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde_json::{Map, Value};
 
+use crate::mike_state::signals::Topic;
 use crate::wright::watch::forks::ForkParams;
 use crate::wright::watch::logs::LogParams;
 use crate::wright::{Cadence, Probe, Source};
@@ -78,11 +79,53 @@ pub(crate) fn validate_params(probe: Probe, params: &Value) -> Result<(), String
     if !params.is_object() {
         return Err(format!("params is {params}; it must be a JSON object"));
     }
+    parse_wakes(params)?;
+    parse_subject(params)?;
     match probe {
         Probe::Sql => Ok(()),
         Probe::Logs => LogParams::from_value(params).map(drop),
         Probe::ColdForks => ForkParams::from_value(params).map(drop),
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SubjectKind {
+    Role,
+    Machine,
+}
+
+pub(crate) const SUBJECTS: &str = "subjects";
+const SUBJECT_KINDS: [(&str, SubjectKind); 2] = [
+    ("role", SubjectKind::Role),
+    ("machine", SubjectKind::Machine),
+];
+
+pub(crate) fn parse_wakes(params: &Value) -> Result<Vec<Topic>, String> {
+    let known = || Topic::ALL.map(Topic::code).join(", ");
+    let Some(wakes) = params.get("wakes") else {
+        return Ok(Vec::new());
+    };
+    let list = wakes
+        .as_array()
+        .ok_or_else(|| format!("params.wakes is {wakes}; it must be a list of {}", known()))?;
+    list.iter()
+        .map(|name| {
+            name.as_str()
+                .and_then(Topic::from_code)
+                .ok_or_else(|| format!("params.wakes names {name}; it must be one of {}", known()))
+        })
+        .collect()
+}
+
+pub(crate) fn parse_subject(params: &Value) -> Result<Option<SubjectKind>, String> {
+    let Some(subject) = params.get("subject") else {
+        return Ok(None);
+    };
+    SUBJECT_KINDS
+        .into_iter()
+        .find(|(code, _)| subject == code)
+        .map(|(_, kind)| Some(kind))
+        .ok_or_else(|| format!("params.subject is {subject}; it must be role or machine"))
 }
 
 static PARAM_READ: LazyLock<Option<Regex>> =
@@ -99,9 +142,15 @@ pub(crate) fn query_param_keys(query: &str) -> BTreeSet<String> {
 }
 
 pub(crate) fn validate_query_params(query: &str, params: &Value) -> Result<(), String> {
-    let missing: Vec<String> = query_param_keys(query)
+    let keys = query_param_keys(query);
+    if params.get("subject").is_some() && !keys.contains(SUBJECTS) {
+        return Err(format!(
+            "params.subject is set but the query does not read $1->'{SUBJECTS}', so a run for one subject would close the problems of the others"
+        ));
+    }
+    let missing: Vec<String> = keys
         .into_iter()
-        .filter(|key| params.get(key).is_none_or(Value::is_null))
+        .filter(|key| key != SUBJECTS && params.get(key).is_none_or(Value::is_null))
         .collect();
     if missing.is_empty() {
         return Ok(());

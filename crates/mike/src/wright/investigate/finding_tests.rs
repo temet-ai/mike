@@ -212,26 +212,64 @@ fn investigate_finding_bad_followups_are_refused_with_the_position() -> anyhow::
 }
 
 #[test]
-fn investigate_finding_same_cause_as_is_sorted_and_deduplicated() -> anyhow::Result<()> {
+fn investigate_finding_keeps_questions_answers_and_what_was_ruled_out() -> anyhow::Result<()> {
     let repo = repo()?;
-    let bytes = with("same_cause_as", json!([9, 4, 9]));
-    let validated = validate(&bytes, repo.path()).map_err(anyhow::Error::msg)?;
-    assert_eq!(validated.same_cause_as, vec![4, 9]);
-    assert_eq!(as_json(&validated)["same_cause_as"], json!([4, 9]));
+    let mut doc = established();
+    doc["open_questions"] = json!(["which caller\n  sends it twice?", "q".repeat(400)]);
+    doc["answered_questions"] = json!([{"id": 7, "answer": "the  retry"}]);
+    doc["ruled_out"] = json!(["the proxy restart"]);
+    doc["evidence"] = json!([{"kind": "finding", "ref": "9"}, {"kind": "repair", "ref": "4"}]);
+    let validated =
+        validate(doc.to_string().as_bytes(), repo.path()).map_err(anyhow::Error::msg)?;
+    assert_eq!(validated.questions[0], "which caller sends it twice?");
+    assert_eq!(validated.questions[1].chars().count(), 400);
+    assert_eq!(
+        (
+            validated.answers[0].id,
+            validated.answers[0].answer.as_str()
+        ),
+        (7, "the retry")
+    );
+    let echoed = as_json(&validated);
+    assert_eq!(echoed["ruled_out"], json!(["the proxy restart"]));
+    assert_eq!(echoed["answered_questions"][0]["id"], 7);
+    assert_eq!(echoed["open_questions"].as_array().map(Vec::len), Some(2));
     Ok(())
 }
 
 #[test]
-fn investigate_finding_same_cause_as_without_an_established_cause_is_refused() -> anyhow::Result<()>
-{
+fn investigate_finding_over_a_limit_of_questions_or_ruled_out_is_refused() -> anyhow::Result<()> {
     let repo = repo()?;
-    let mut doc = established();
-    doc["cause_established"] = json!(false);
-    doc["confirmed_cause"] = Value::Null;
-    doc["same_cause_as"] = json!([3]);
-    let Err(reason) = validate(doc.to_string().as_bytes(), repo.path()) else {
-        anyhow::bail!("merged causes on an unconfirmed cause");
-    };
-    assert!(reason.contains("same_cause_as"));
+    let cases = [
+        ("open_questions", json!(vec!["q"; 6]), "at most 5 are kept"),
+        (
+            "open_questions",
+            json!(["q", "x".repeat(401)]),
+            "open_questions[1] is 401 characters",
+        ),
+        (
+            "open_questions",
+            json!([" \n "]),
+            "open_questions[0] is empty",
+        ),
+        ("ruled_out", json!(vec!["r"; 11]), "at most 10 are kept"),
+        (
+            "ruled_out",
+            json!(["x".repeat(201)]),
+            "ruled_out[0] is 201 characters",
+        ),
+        (
+            "answered_questions",
+            json!([{"id": 1, "answer": ""}]),
+            "answered_questions[0].answer is empty",
+        ),
+        ("same_cause_as", json!([3]), "unknown field"),
+    ];
+    for (field, value, expected) in cases {
+        let Err(reason) = validate(&with(field, value), repo.path()) else {
+            anyhow::bail!("accepted a bad {field}, expected `{expected}`");
+        };
+        assert!(reason.contains(expected), "`{reason}` lacks `{expected}`");
+    }
     Ok(())
 }

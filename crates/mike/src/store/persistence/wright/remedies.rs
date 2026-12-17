@@ -12,6 +12,7 @@ const DUE: &str = include_str!("sql/remedy_due.sql");
 const UNFINISHED: &str = include_str!("sql/action_unfinished.sql");
 const LOCK_REMEDY: &str = include_str!("sql/remedy_lock.sql");
 const CLAIM: &str = include_str!("sql/action_claim.sql");
+const HELD: &str = include_str!("sql/action_held.sql");
 const PRIOR: &str = include_str!("sql/action_prior.sql");
 const APPLIED: &str = include_str!("sql/action_applied.sql");
 const VERIFIED: &str = include_str!("sql/action_verified.sql");
@@ -61,6 +62,13 @@ pub(crate) struct PendingAction {
     pub(crate) state: Option<String>,
     pub(crate) prior_state: Option<Value>,
     pub(crate) effect: Option<Value>,
+    pub(crate) fence: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Claim {
+    pub(crate) id: i64,
+    pub(crate) fence: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, sqlx::FromRow)]
@@ -182,25 +190,35 @@ impl crate::store::persistence::web_repo::WebDb<'_> {
 
     pub(crate) async fn record_wright_prior(
         self,
-        id: i64,
+        claim: Claim,
         prior: &Value,
-    ) -> Result<(), PersistError> {
-        sqlx::query(PRIOR) // grader-allow: runtime query over sql/*.sql so the parallel Wright branches need no .sqlx entries; bound by the remedies DB tests
-            .bind(id)
+    ) -> Result<bool, PersistError> {
+        let done = sqlx::query(PRIOR) // grader-allow: runtime query over sql/*.sql so the parallel Wright branches need no .sqlx entries; bound by the remedies DB tests
+            .bind(claim.id)
             .bind(prior)
+            .bind(claim.fence)
             .execute(self.pool())
             .await?;
-        Ok(())
+        Ok(done.rows_affected() == 1)
+    }
+
+    pub(crate) async fn wright_action_held(self, claim: Claim) -> Result<bool, PersistError> {
+        Ok(sqlx::query_scalar(HELD)
+            .bind(claim.id)
+            .bind(claim.fence)
+            .fetch_one(self.pool())
+            .await?)
     }
 
     pub(crate) async fn mark_wright_applied(
         self,
-        id: i64,
+        claim: Claim,
         effect: &Value,
     ) -> Result<bool, PersistError> {
         let done = sqlx::query(APPLIED) // grader-allow: runtime query over sql/*.sql so the parallel Wright branches need no .sqlx entries; bound by the remedies DB tests
-            .bind(id)
+            .bind(claim.id)
             .bind(effect)
+            .bind(claim.fence)
             .execute(self.pool())
             .await?;
         Ok(done.rows_affected() == 1)
@@ -208,12 +226,13 @@ impl crate::store::persistence::web_repo::WebDb<'_> {
 
     pub(crate) async fn mark_wright_verified(
         self,
-        id: i64,
+        claim: Claim,
         effect: &Value,
     ) -> Result<bool, PersistError> {
         let remedy: Option<String> = sqlx::query_scalar(VERIFIED)
-            .bind(id)
+            .bind(claim.id)
             .bind(effect)
+            .bind(claim.fence)
             .fetch_optional(self.pool())
             .await?;
         Ok(remedy.is_some())
@@ -221,16 +240,17 @@ impl crate::store::persistence::web_repo::WebDb<'_> {
 
     pub(crate) async fn refuse_wright_action(
         self,
-        id: i64,
+        claim: Claim,
         state: &str,
         reason: &str,
         pause_after: i32,
     ) -> Result<Option<bool>, PersistError> {
         Ok(sqlx::query_scalar(REFUSED)
-            .bind(id)
+            .bind(claim.id)
             .bind(state)
             .bind(reason)
             .bind(pause_after)
+            .bind(claim.fence)
             .fetch_optional(self.pool())
             .await?)
     }

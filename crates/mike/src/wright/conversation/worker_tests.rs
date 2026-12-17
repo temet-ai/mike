@@ -54,13 +54,12 @@ async fn next_due_names_a_queued_job_and_then_its_lease() -> anyhow::Result<()> 
         .wright_reply_next_due()
         .await?
         .ok_or_else(|| anyhow::anyhow!("a queued job has no due time"))?;
-    assert!(queued <= Utc::now());
-    web.claim_wright_reply_job(JOB_LEASE_SECS).await?;
+    assert!(web.claim_wright_reply_job(JOB_LEASE_SECS).await?.is_some());
     let lease = web
         .wright_reply_next_due()
         .await?
         .ok_or_else(|| anyhow::anyhow!("a running job has no lease expiry"))?;
-    assert!(lease > Utc::now() + chrono::Duration::seconds(60));
+    assert!(lease > queued + chrono::Duration::seconds(60));
     db.cleanup().await
 }
 

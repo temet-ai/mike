@@ -77,6 +77,11 @@ pub(crate) async fn undo(owners: &Owners, id: i64) -> Result<ActionRow, UndoErro
             return Err(UndoError::Conflict(reason));
         }
         Err(Halt::Transient(reason)) => return Err(UndoError::Unavailable(reason)),
+        Err(Halt::TakenOver) => {
+            return Err(UndoError::Unavailable(
+                "another pass holds this action".to_owned(),
+            ));
+        }
     }
     web.wright_action(id).await?.ok_or(UndoError::NotFound(id))
 }

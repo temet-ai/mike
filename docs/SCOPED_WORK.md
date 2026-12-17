@@ -221,7 +221,7 @@ assessment ([#779](https://github.com/temet-ai/mike/issues/779)). Its thread is 
 row of one session, one steerer and the purpose `steering`, so two verifiers on a session have two.
 `state.actor_checkpoints` keeps each accepted version. Rows are only added. A version is saved under the
 claim's fence, and only when the newest version is still the one it continues from. `body` is untyped, so
-#780 and #781 can use the table.
+#780 can use the table. Wright's causes have a record of their own (below).
 
 ### What is saved
 
@@ -268,8 +268,31 @@ by a provider's id alone.
 | The message to Claude | 43,000 characters, 59,000 in the wide setting |
 | A continued conversation | 24,000 tokens |
 
-Project review continuity remains in #780; machine recovery and Wright continuity
-migrate in #781. They must connect a result consumer, replace the old substantive polling path and
+## Machine recovery and Wright's causes
+
+A change of a machine, model link, dependency, worker role or setting, or a failed request, runs the Wright
+checks that depend on it ([#781](https://github.com/temet-ai/mike/issues/781)). Where a check can be narrowed,
+the run is for the machine or role that changed and closes only its problems, so one machine's failure
+leaves another's result alone. Checks that ask about every machine run whole. [ARCHITECTURE](ARCHITECTURE.md)
+lists which change wakes which check. The machine a problem is about, the machine and boot that investigate
+it and the launched session are separate facts.
+
+A cause of Wright's problems is the subject of its investigations. Its record is the findings mike accepted,
+with the questions, repairs and follow-ups that hang off them. It is read through the cause each problem
+belongs to now, so a merge or a separation moves it without another step; `state.actor_checkpoints` is keyed
+to a session's work row and cannot hold a cause. The next investigation is given that record and nothing of
+another cause. Causes are compared in a run of their own after a finding is accepted.
+
+The rule for conversations is the one above. A conversation is bound to its cause through the accepted
+finding, to its purpose, its model and its machine. The next investigation forks a copy of it while it is
+under 55 minutes old and at most 120,000 tokens, and starts from the record in every other case. What a run
+wrote that was not accepted reaches neither the conversation nor the record.
+
+An investigation, a reply and a known fix each have one result after another machine takes over. An
+investigation is accepted only while its row is live. A reply job and a known fix carry a fence that goes up
+with each claim. The figures come from [wright-causes.sql](measurements/wright-causes.sql).
+
+Project review continuity remains in #780. It must connect a result consumer, replace the old substantive polling path and
 preserve existing feature choices. #783 bounds placement-cache growth; #782 carries common progress
 reporting. The tracker records their acceptance and deployment evidence.
 

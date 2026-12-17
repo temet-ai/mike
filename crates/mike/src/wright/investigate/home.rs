@@ -8,6 +8,7 @@ use super::sandbox::{INSIDE_BIN, INSIDE_HOME, INSPECT_LISTEN};
 
 const CREDENTIALS_MARGIN_SECONDS: i64 = 600;
 const INPUT_NAME_MAX: usize = 64;
+pub(crate) const PROJECTS: &str = "projects";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct RunDir {
@@ -15,6 +16,7 @@ pub(crate) struct RunDir {
     pub(crate) input: PathBuf,
     pub(crate) output: PathBuf,
     pub(crate) home: PathBuf,
+    pub(crate) projects: PathBuf,
     pub(crate) socket: PathBuf,
     pub(crate) stdout: PathBuf,
     pub(crate) stderr: PathBuf,
@@ -27,6 +29,7 @@ impl RunDir {
             input: root.join("in"),
             output: root.join("out"),
             home: root.join("home"),
+            projects: root.join(PROJECTS),
             socket: root.join("sock").join("relay.sock"),
             stdout: root.join(super::refusal::STDOUT_FILE),
             stderr: root.join("stderr.log"),

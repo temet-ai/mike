@@ -74,6 +74,7 @@
     "mike_state::cache",
     "mike_state::credit::tests",
     "mike_state::in_force::tests",
+    "mike_state::signals",
     "observability",
     "owner_only_file",
     "pipeline",
@@ -142,7 +143,9 @@
     "workspace::instruction_files",
     "workspace::tests",
     "workspace_reaper",
-    "wright::repair::check::check_tests"
+    "wright::investigate::thread_tests",
+    "wright::repair::check::check_tests",
+    "wright::watch::schedule_tests"
   ],
   "fast_mike_harnesses": [
     "provider_setup_contracts",

@@ -57,7 +57,7 @@ pub(crate) enum FollowupError {
 
 type LiveContext = FollowupContext<ProcessRunner, LedgerSessions>;
 
-struct Worker {
+pub(crate) struct Worker {
     persist: PersistHandle,
     ctx: Option<LiveContext>,
     last_unavailable: Option<String>,
@@ -71,6 +71,14 @@ fn note_unavailable(last: &mut Option<String>, reason: String) {
 }
 
 impl Worker {
+    pub(crate) fn new(persist: PersistHandle) -> Self {
+        Self {
+            persist,
+            ctx: None,
+            last_unavailable: None,
+        }
+    }
+
     async fn limits(&self) -> Option<FollowupLimits> {
         match self.persist.web().wright_followup_limits().await {
             Ok(limits) => Some(limits),
@@ -125,16 +133,24 @@ impl Worker {
     }
 }
 
+pub(crate) async fn step(
+    worker: &mut Worker,
+    toggles: &InForce,
+    record: &WorkerRecord,
+) -> Duration {
+    if toggles.toggles().wright {
+        worker.iteration(record).await;
+        TICK
+    } else {
+        record.skipped(Skip::ToggleOff);
+        TOGGLE_POLL
+    }
+}
+
 async fn run(mut worker: Worker, toggles: InForce, shutdown: CancellationToken) {
     let record = crate::worker_state::record(Some(&worker.persist), WORKER).await;
     loop {
-        let pause = if toggles.toggles().wright {
-            worker.iteration(&record).await;
-            TICK
-        } else {
-            record.skipped(Skip::ToggleOff);
-            TOGGLE_POLL
-        };
+        let pause = step(&mut worker, &toggles, &record).await;
         tokio::select! {
             biased;
             () = shutdown.cancelled() => return,
@@ -147,11 +163,7 @@ pub fn spawn_followups_worker(state: &AppState) {
     let Some(persist) = state.persist().cloned() else {
         return tracing::debug!("wright follow-ups: not spawning without persistence");
     };
-    let worker = Worker {
-        persist,
-        ctx: None,
-        last_unavailable: None,
-    };
+    let worker = Worker::new(persist);
     let toggles = state.in_force.clone();
     state.tracker.spawn(run(worker, toggles, state.shutdown()));
     tracing::info!(
