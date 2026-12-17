@@ -10,9 +10,11 @@ use crate::steerer::gate::strip_harness_scaffold;
 use crate::store::models::{Diagnostic, InterceptedRequest};
 use crate::store::persistence::scoped_work::inputs::{Completion, Input, Step};
 use crate::store::persistence::{PersistError, PersistHandle};
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 
 type ResultJob = Result<Completion, PersistError>;
+
+const TURN_WAIT_MINUTES: i64 = 5;
 
 pub(crate) fn declined(state: &AppState, skip: crate::worker_state::Skip) {
     let actors = [Actor::Intake, Actor::Steer, Actor::Delivery];
@@ -181,7 +183,7 @@ async fn evaluate(
         .await?
         .flatten();
         if turn.is_none() {
-            return Ok(Completion::Wait("awaiting_turn", 30));
+            return Ok(without_turn(req.completed_at, Utc::now()));
         }
     }
     let mut inputs = EvalInputs {
@@ -234,6 +236,16 @@ async fn evaluate(
     )
     .await;
     Ok(outcome_of(outcome.refused, outcome.failed))
+}
+
+fn without_turn(completed_at: Option<DateTime<Utc>>, now: DateTime<Utc>) -> Completion {
+    let overdue =
+        completed_at.is_none_or(|at| now - at >= chrono::Duration::minutes(TURN_WAIT_MINUTES));
+    if overdue {
+        Completion::Skip
+    } else {
+        Completion::Wait("awaiting_turn", 30)
+    }
 }
 
 fn outcome_of(refused: bool, failed: bool) -> Completion {
@@ -332,5 +344,19 @@ fn tick_debounce(registry: &crate::steerer::registry::SteererRegistry, session: 
         if let Some(ledger) = ledger_for(&mut debounce, session, s.id) {
             ledger.tick();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_step_without_a_turn_stops_waiting_after_five_minutes() {
+        let now = Utc::now();
+        let after = |secs| without_turn(Some(now - chrono::Duration::seconds(secs)), now);
+        assert!(matches!(after(299), Completion::Wait("awaiting_turn", 30)));
+        assert!(matches!(after(300), Completion::Skip));
+        assert!(matches!(without_turn(None, now), Completion::Skip));
     }
 }
