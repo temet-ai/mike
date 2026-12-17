@@ -15,3 +15,5 @@ pub(crate) use session::get_session_state;
 mod db_tests;
 #[cfg(test)]
 mod project_db_tests;
+#[cfg(test)]
+mod work_db_tests;

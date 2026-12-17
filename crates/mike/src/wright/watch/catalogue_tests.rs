@@ -36,7 +36,11 @@ async fn every_source_has_at_least_one_seeded_check() -> anyhow::Result<()> {
     db.cleanup().await
 }
 
-const READS_THE_STATE_NOW: [&str; 2] = ["lease_without_live_holder", "setting_machine_cannot_run"];
+const READS_THE_STATE_NOW: [&str; 3] = [
+    "lease_without_live_holder",
+    "scoped_work_stuck",
+    "setting_machine_cannot_run",
+];
 
 #[tokio::test]
 async fn every_seeded_query_is_a_bounded_read_with_its_window_in_params() -> anyhow::Result<()> {
@@ -140,6 +144,7 @@ async fn the_seed_holds_every_check_with_its_thresholds_in_params() -> anyhow::R
             "repeated_messages",
             "request_failures",
             "scheduled_job_failures",
+            "scoped_work_stuck",
             "session_tool_errors",
             "setting_machine_cannot_run",
             "slow_queries",

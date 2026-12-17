@@ -6,6 +6,7 @@ use crate::store::persistence::test_support::{
 };
 use uuid::Uuid;
 mod recovery;
+mod standing;
 
 struct Fixture {
     persist: PersistHandle,

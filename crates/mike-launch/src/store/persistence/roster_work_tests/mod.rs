@@ -3,6 +3,7 @@ mod completion;
 mod refusals;
 mod scaling;
 mod source;
+mod standing;
 
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
