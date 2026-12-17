@@ -2,9 +2,11 @@ use chrono::{DateTime, Utc};
 use serde::Serialize;
 use uuid::Uuid;
 
+mod adopt;
 pub mod checks;
 pub mod locate;
 pub mod location_index;
+pub mod missed;
 pub mod place;
 mod read;
 pub mod refresh;
@@ -111,6 +113,10 @@ mod select_db_tests;
 #[cfg(test)]
 #[path = "place_db_tests.rs"]
 mod place_db_tests;
+
+#[cfg(test)]
+#[path = "missed_db_tests.rs"]
+mod missed_db_tests;
 
 #[cfg(test)]
 #[path = "replace_db_tests.rs"]

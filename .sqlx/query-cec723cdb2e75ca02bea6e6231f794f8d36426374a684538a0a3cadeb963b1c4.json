@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM workspace.session_registrations\n                               WHERE session_id = $1\n                                 AND registered_at >= now() - make_interval(secs => $2)) AS \"just!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "just!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Float8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "cec723cdb2e75ca02bea6e6231f794f8d36426374a684538a0a3cadeb963b1c4"
+}

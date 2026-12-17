@@ -98,7 +98,8 @@ impl PersistHandle {
             return self.settle(&row, expected, how).await;
         }
         let row = self.leave_location(row, how).await?;
-        self.adopt_parent_project(&row, session, cwd, how).await
+        self.adopt_without_location(&row, (session, machine), cwd, how)
+            .await
     }
 
     async fn leave_location(
@@ -309,37 +310,28 @@ impl PersistHandle {
         .await?)
     }
 
-    async fn adopt_parent_project(
+    async fn adopt_without_location(
         &self,
         row: &SessionRow,
-        session: Uuid,
+        (session, machine): (Uuid, Uuid),
         cwd: &str,
         how: Repoint<'_>,
     ) -> Result<Option<Placement>, PersistError> {
-        let Some(parent) = scratchpad_parent_session(cwd).filter(|parent| *parent != session)
+        if row.location_uuid.is_some() {
+            return Ok(None);
+        }
+        let Some((project_id, source)) =
+            self.project_without_location(session, machine, cwd).await?
         else {
             return Ok(None);
         };
-        let project = sqlx::query_scalar!(
-            r#"SELECT COALESCE(p.merged_into_id, p.id) AS "project!"
-                 FROM sessions.sessions s JOIN projects.projects p ON p.id = s.project_id
-                WHERE s.session_uuid = $1 AND s.project_resolution <> 'unresolved'
-                  AND p.project_path <> $2"#,
-            parent,
-            super::SENTINEL_PATH,
-        )
-        .fetch_optional(self.pool())
-        .await?;
-        let Some(project) = project.filter(|_| row.location_uuid.is_none()) else {
-            return Ok(None);
-        };
         let mut tx = self.pool().begin().await?;
-        let adopted = adopt_project(&mut tx, row.id, project, how).await?;
+        let adopted = adopt_project(&mut tx, row.id, project_id, how).await?;
         tx.commit().await?;
         Ok(adopted.then_some(Placement {
-            project_id: project,
+            project_id,
             location_uuid: None,
-            source: PlacementSource::ParentProject,
+            source,
         }))
     }
 }
@@ -381,7 +373,7 @@ async fn lock_session(
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Repoint<'a> {
+pub(super) enum Repoint<'a> {
     Placement,
     Passive(&'a str),
     Repair,
@@ -460,7 +452,7 @@ async fn move_session_with(
     Ok(true)
 }
 
-async fn adopt_project(
+pub(super) async fn adopt_project(
     tx: &mut Transaction<'_, Postgres>,
     session_id: i64,
     project_id: i64,
@@ -472,7 +464,7 @@ async fn adopt_project(
     if locked.project_resolution == "operator" || locked.location_uuid.is_some() {
         return Ok(false);
     }
-    if locked.project_id == project_id {
+    if locked.project_id == project_id && locked.project_resolution != "unresolved" {
         return Ok(true);
     }
     sqlx::query!(

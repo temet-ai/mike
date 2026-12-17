@@ -87,6 +87,7 @@ fn git(dir: &Path, args: &[&str]) -> anyhow::Result<()> {
 pub(crate) struct Repo {
     _tmp: tempfile::TempDir,
     pub(crate) root: PathBuf,
+    origin: String,
 }
 
 impl Repo {
@@ -97,24 +98,41 @@ impl Repo {
         let root = fs::canonicalize(tmp.path())?.join("repo");
         fs::create_dir_all(root.join("src"))?;
         git(&root, &["init", "-q"])?;
-        git(
-            &root,
-            &[
-                "remote",
-                "add",
-                "origin",
-                &format!(
-                    "git@github.com:temet-ai/tree-{}.git",
-                    Uuid::new_v4().simple()
-                ),
-            ],
-        )?;
+        let origin = format!(
+            "git@github.com:temet-ai/tree-{}.git",
+            Uuid::new_v4().simple()
+        );
+        git(&root, &["remote", "add", "origin", &origin])?;
         git(&root, &["commit", "-q", "--allow-empty", "-m", "init"])?;
-        Ok(Self { _tmp: tmp, root })
+        Ok(Self {
+            _tmp: tmp,
+            root,
+            origin,
+        })
     }
 
     pub(crate) fn root(&self) -> String {
         self.root.to_string_lossy().into_owned()
+    }
+
+    pub(crate) fn origin(&self) -> String {
+        crate::workspace::git_repo::normalize_remote(&self.origin)
+    }
+
+    pub(crate) fn add_worktree(&self, at: &Path) -> anyhow::Result<String> {
+        let at = at.to_string_lossy().into_owned();
+        git(&self.root, &["worktree", "add", "-q", "--detach", &at])?;
+        Ok(at)
+    }
+
+    pub(crate) fn clone_to(&self, at: &Path) -> anyhow::Result<String> {
+        let at = at.to_string_lossy().into_owned();
+        git(&self.root, &["clone", "-q", ".", &at])?;
+        git(
+            Path::new(&at),
+            &["remote", "set-url", "origin", &self.origin],
+        )?;
+        Ok(at)
     }
 
     pub(crate) fn cwd(&self) -> String {

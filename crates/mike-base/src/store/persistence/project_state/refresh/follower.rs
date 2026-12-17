@@ -9,7 +9,7 @@ use crate::store::models::RowChangedTable;
 
 use super::super::super::PersistError;
 
-pub(super) const RECONCILE_EVERY: Duration = Duration::from_secs(600);
+pub(in super::super) const RECONCILE_EVERY: Duration = Duration::from_secs(600);
 
 pub(super) struct Progress {
     pub(super) processed: Option<i64>,

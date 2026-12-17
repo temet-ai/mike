@@ -9,6 +9,7 @@ use crate::store::models::RowChangedTable;
 use crate::store::persistence::{PersistError, PersistHandle};
 
 mod follower;
+pub(super) use follower::RECONCILE_EVERY;
 use follower::{Follower, Progress};
 
 pub const PROJECT_LOCATIONS: &str = "project_locations";
@@ -235,11 +236,13 @@ pub fn spawn_location_refresher(
     checkpoint: Checkpoint,
 ) {
     tokio::spawn(async move {
-        follow_generation(persist.clone(), feed, dirty, checkpoint, shutdown, || {
-            let persist = persist.clone();
-            async move { refresh_locations(&persist).await }
-        })
-        .await;
+        let missed = super::missed::place_missed_until(persist.clone(), shutdown.clone());
+        let locations =
+            follow_generation(persist.clone(), feed, dirty, checkpoint, shutdown, || {
+                let persist = persist.clone();
+                async move { refresh_locations(&persist).await }
+            });
+        tokio::join!(locations, missed);
     });
 }
 

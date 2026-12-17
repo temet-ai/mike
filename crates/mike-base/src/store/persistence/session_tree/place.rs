@@ -128,7 +128,7 @@ pub async fn place_admitted(
             session_id = %sighting.session_uuid,
             cwd,
             %error,
-            "the session was admitted but could not be placed; the next sighting with a cwd places it"
+            "the session was admitted but could not be placed; the next pass over missed sessions places it"
         );
         return admission;
     }
