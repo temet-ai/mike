@@ -159,7 +159,9 @@ async fn missed_session_pass_leaves_the_rest_alone() -> anyhow::Result<()> {
     let unknown = old_session(&fx, &fx.root("alone-unknown")).await?;
     let fresh = fx.unresolved(&root).await?;
     let registered_again = old_session(&fx, &root).await?;
+    let taken = candidate(&fx, registered_again).await?;
     record_registration(&fx, registered_again, project).await?;
+    assert!(!fx.handle.place_missed_session(&taken).await?);
     let marked = old_session(&fx, &root).await?;
     let placing = fx.handle.placing_session(marked);
 
