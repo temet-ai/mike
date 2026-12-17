@@ -81,7 +81,7 @@ budget and ownership.
 | Input | Work key within the session | Consumer and evidence |
 |---|---|---|
 | Completed request on a primary lane | `steering_intake / default / live` | The fleet reads the persisted prompt, response, diagnostics and tool calls. A quiet deadline belongs to the request that established it. |
-| Prompt, response or quiet deadline | `fleet_steerer / steerer UUID / steering` | Evaluations reference the input. The first committed fire owns the request and trigger in `state.steering_output`. |
+| Prompt, response or quiet deadline | `fleet_steerer / steerer UUID / steering` | Evaluations reference the input. The first committed fire owns the request and trigger in `state.steering_output`. A step whose request has no operator turn waits for one until five minutes after the request completed, then ends as `policy_skip` so the session's later steps run. |
 | Committed intervention | `steering_delivery / default / live` | The injection queue or remote control receives the same UUID. Check the delivered request and acknowledgement separately from the attempt. |
 | Closure or changed turn facts | `turn_judge / default / live` | The verdict and projection commit with the input receipt. Inspect the projected turn and its verdict ID. |
 | Changed session evidence | `session_judge / default / live` | A verdict saves its follow-up in the same transaction. `judge_effect` repairs the overview, knowledge and affected turn projections without calling the judge. |
