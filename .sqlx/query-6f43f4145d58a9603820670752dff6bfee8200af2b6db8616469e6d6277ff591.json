@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT l.id AS \"id!\" FROM memory.lessons l\n            WHERE l.id = $1 AND l.archived_at IS NULL AND l.revision = coalesce($2, l.revision)\n              FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "memory.lessons",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "6f43f4145d58a9603820670752dff6bfee8200af2b6db8616469e6d6277ff591"
+}

@@ -1,0 +1,252 @@
+use chrono::Duration;
+use sqlx::PgConnection;
+
+use super::assessment::{Change, Decision, Key};
+use super::decide::{Decided, Rewording, entry, refused};
+use super::evidence::Batch;
+use super::prompt::{Input, Request, SYSTEM, fingerprint};
+use crate::store::persistence::lessons::shape_apply::{
+    RewrittenRule, RuleEmbedding, ShapeRewrite, Terms, rewrite_on,
+};
+use crate::store::persistence::project_review::{
+    self as store, MIN_WAITING, NewVersion, ReviewClaim,
+};
+use crate::store::persistence::{PersistError, PersistHandle};
+
+pub const DECIDED_BY: &str = "project_review";
+const DETECTOR: &str = "project-review-v1";
+const TIME_LIMIT: &str = "SET LOCAL transaction_timeout = '60s'";
+const BETWEEN_REVIEWS: Duration = Duration::hours(20);
+const AFTER_A_FULL_BATCH: Duration = Duration::hours(1);
+const RUBRIC_CHARS: usize = 12;
+
+pub struct Embedded {
+    pub rewording: Rewording,
+    pub embedding: RuleEmbedding,
+}
+
+pub struct Acceptance<'a> {
+    pub claim: &'a ReviewClaim,
+    pub input: &'a Input,
+    pub request: &'a Request,
+    pub model: &'a str,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Accepted {
+    pub version: i32,
+    pub checkpoint: i64,
+    pub reworded: Vec<(i64, i64)>,
+    pub result: String,
+}
+
+fn read_items(input: &Input, batch: &Batch) -> Vec<i64> {
+    input.material.verdicts[..batch.verdicts]
+        .iter()
+        .map(|v| v.item_id)
+        .collect()
+}
+
+fn left_waiting(input: &Input, batch: &Batch) -> usize {
+    input.material.waiting().saturating_sub(batch.verdicts)
+}
+
+fn due_in(input: &Input, batch: &Batch) -> Duration {
+    let still_enough = i64::try_from(left_waiting(input, batch)).is_ok_and(|n| n >= MIN_WAITING);
+    if batch.cut && still_enough {
+        AFTER_A_FULL_BATCH
+    } else {
+        BETWEEN_REVIEWS
+    }
+}
+
+pub async fn pass_over(
+    db: &PersistHandle,
+    claim: &ReviewClaim,
+    input: &Input,
+    batch: &Batch,
+    through: Option<Key>,
+) -> Result<bool, PersistError> {
+    let mut tx = db.pool().begin().await?;
+    sqlx::query(TIME_LIMIT).execute(&mut *tx).await?;
+    if !claim.work.lock(&mut tx).await? {
+        return Ok(false);
+    }
+    let through = claim.position().max(through.unwrap_or(claim.position()));
+    store::follow_rewordings(&mut tx, claim.work.id).await?;
+    store::close_unused_questions(&mut tx, claim.work.id, None).await?;
+    let read = read_items(input, batch);
+    store::drop_exceptions(&mut tx, claim.work.id, through, &read).await?;
+    let result = format!("nothing to ask about {} verdicts", batch.verdicts);
+    store::settle(&mut tx, &claim.work, through, Duration::zero(), &result).await?;
+    tx.commit().await?;
+    Ok(true)
+}
+
+impl Acceptance<'_> {
+    pub async fn accept(
+        &self,
+        db: &PersistHandle,
+        mut decided: Decided,
+        embedded: Vec<Embedded>,
+    ) -> Result<Option<Accepted>, PersistError> {
+        let work = &self.claim.work;
+        let mut tx = db.pool().begin().await?;
+        sqlx::query(TIME_LIMIT).execute(&mut *tx).await?;
+        if !work.lock(&mut tx).await? {
+            return Ok(None);
+        }
+        let through = self.claim.position().max(
+            self.request
+                .through
+                .unwrap_or_else(|| self.claim.position()),
+        );
+        let reworded = self.reword(&mut tx, &mut decided, embedded).await?;
+        let body = self.input.last.next(self.change(&decided, through));
+        let read = read_items(self.input, &self.request.batch);
+        let rubric: String = fingerprint(SYSTEM).chars().take(RUBRIC_CHARS).collect();
+        let version = NewVersion {
+            body: &body,
+            read: &read,
+            model: self.model,
+            rubric: &rubric,
+        };
+        let checkpoint = store::insert_version(&mut tx, work, &version).await?;
+        self.questions(&mut tx, checkpoint, &decided).await?;
+        let carried = &self.request.merged.checkpoints;
+        store::mark_carries_read(&mut tx, work.id, checkpoint, carried).await?;
+        store::drop_exceptions(&mut tx, work.id, through, &read).await?;
+        let result = self.result(body.version, &decided);
+        let due = due_in(self.input, &self.request.batch);
+        store::settle(&mut tx, work, through, due, &result).await?;
+        tx.commit().await?;
+        Ok(Some(Accepted {
+            version: body.version,
+            checkpoint,
+            reworded,
+            result,
+        }))
+    }
+
+    async fn reword(
+        &self,
+        conn: &mut PgConnection,
+        decided: &mut Decided,
+        embedded: Vec<Embedded>,
+    ) -> Result<Vec<(i64, i64)>, PersistError> {
+        if embedded.is_empty() {
+            return Ok(Vec::new());
+        }
+        let ids: Vec<i64> = embedded.iter().map(|e| e.rewording.lesson.id).collect();
+        store::lock_lessons(&mut *conn, &ids).await?;
+        let current = store::lessons(&mut *conn, &self.claim.work, &ids).await?;
+        let mut reworded = Vec::new();
+        for Embedded {
+            rewording,
+            embedding,
+        } in embedded
+        {
+            let shown = &rewording.lesson;
+            let now = current.iter().find(|lesson| lesson.id == shown.id);
+            let allowed = match now {
+                Some(now) if now.revision == shown.revision => now.may_be_reworded(),
+                _ => Err("its text changed meanwhile"),
+            };
+            let new = match allowed {
+                Ok(()) => self.replace(&mut *conn, &rewording, embedding).await?,
+                Err(_) => None,
+            };
+            if let Some(new) = new {
+                let mut done = entry(shown, Decision::Reword, &rewording.evidence);
+                done.replacement = Some(new);
+                decided.entries.push(done);
+                reworded.push((shown.id, new));
+            } else {
+                let why = allowed.err().unwrap_or("it was changed meanwhile");
+                let kept = entry(shown, Decision::Keep, &rewording.evidence);
+                decided.entries.push(kept);
+                decided
+                    .findings
+                    .push(refused(shown.id, &rewording.text, why));
+            }
+        }
+        Ok(reworded)
+    }
+
+    async fn replace(
+        &self,
+        conn: &mut PgConnection,
+        rewording: &Rewording,
+        embedding: RuleEmbedding,
+    ) -> Result<Option<i64>, PersistError> {
+        let rules = [RewrittenRule {
+            text: rewording.text.clone(),
+            embedding: Some(embedding),
+        }];
+        let rewrite = ShapeRewrite {
+            lesson_id: rewording.lesson.id,
+            rules: &rules,
+            model: self.model,
+            original_chars: rewording.lesson.text.chars().count(),
+            rationale: &rewording.reason,
+        };
+        let terms = Terms {
+            decided_by: DECIDED_BY,
+            detector: DETECTOR,
+            revision: Some(rewording.lesson.revision),
+            keeps_delivery: true,
+        };
+        let ids = rewrite_on(conn, &rewrite, &terms).await?;
+        Ok(ids.and_then(|ids| ids.first().copied()))
+    }
+
+    fn change(&self, decided: &Decided, through: Key) -> Change {
+        let open = self.request.questions.open + decided.opened.len();
+        Change {
+            position: Some(through),
+            request_sha: self.request.sha(),
+            lessons: decided.entries.clone(),
+            standing: decided.standing.clone(),
+            findings: decided.findings.clone(),
+            files: self.request.files.clone(),
+            questions: self.request.questions.shown.iter().map(|q| q.id).collect(),
+            open_questions: i64::try_from(open.saturating_sub(decided.settled.len())).unwrap_or(0),
+        }
+    }
+
+    async fn questions(
+        &self,
+        conn: &mut PgConnection,
+        checkpoint: i64,
+        decided: &Decided,
+    ) -> Result<(), PersistError> {
+        let work = self.claim.work.id;
+        let shown: Vec<i64> = self.request.questions.shown.iter().map(|q| q.id).collect();
+        store::mark_questions_shown(&mut *conn, checkpoint, &shown).await?;
+        store::close_questions(&mut *conn, work, checkpoint, &decided.settled).await?;
+        store::open_questions(&mut *conn, work, checkpoint, &decided.opened).await?;
+        store::follow_rewordings(&mut *conn, work).await?;
+        store::close_unused_questions(conn, work, Some(checkpoint)).await
+    }
+
+    fn result(&self, version: i32, decided: &Decided) -> String {
+        let count = |decision| {
+            decided
+                .entries
+                .iter()
+                .filter(|entry| entry.decision == decision)
+                .count()
+        };
+        format!(
+            "review {version} of {} verdicts, {} left: kept {}, watched {}, reworded {}, {} questions settled, {} opened, {} names dropped",
+            self.request.batch.verdicts,
+            left_waiting(self.input, &self.request.batch),
+            count(Decision::Keep),
+            count(Decision::Watch),
+            count(Decision::Reword),
+            decided.settled.len(),
+            decided.opened.len(),
+            decided.dropped
+        )
+    }
+}

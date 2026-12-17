@@ -59,11 +59,12 @@ impl PersistHandle {
         crate::metrics::time_db("actor_checkpoint", async {
             Ok(sqlx::query_as!(
                 Checkpoint,
-                "SELECT work_id,version,input_id,input_done,turn_id,through_request_id,through_ord,
+                r#"SELECT work_id AS "work_id!",version,input_id,input_done,turn_id,
+                        through_request_id AS "through_request_id!",through_ord AS "through_ord!",
                         through_ask_id,rubric,model,conversation,body,created_at
                    FROM state.actor_checkpoints
                   WHERE work_id=$1 AND ($2::timestamptz IS NULL OR created_at<=$2)
-                  ORDER BY version DESC LIMIT 1",
+                  ORDER BY version DESC LIMIT 1"#,
                 work_id,
                 at
             )
