@@ -2,7 +2,7 @@
 title: Troubleshooting
 status: active
 created: 2026-06-17
-updated: 2026-12-08
+updated: 2026-12-17
 summary: Fixes for common local runtime failures — DB reachability, port conflicts, inspect-API Host/Origin 403s, MCP connection errors, and stale frontend state.
 ---
 
@@ -57,6 +57,31 @@ container looks up. The cargo build directory (`target/` in each checkout, or th
 `CARGO_TARGET_DIR` names) is the usual culprit. `scripts/cx` reclaims space when free space is
 low; to reclaim it by hand, clear old artifacts rather than running `cargo clean`, which forces
 a cold rebuild.
+
+### `No route to host (os error 65)` on the Mac after a deploy
+
+On macOS the new build passes its smoke test, then fails under launchd with `No route to host` for
+a database on the home network, and the deploy rolls back. The network is fine: `nc` reaches the
+same address. macOS lets a launchd agent use the local network only for builds it has been told
+about, and a deploy cannot tell it about a new one. Signing the binary with a fixed certificate
+does not help, and neither does an app bundle (both tried on 17 December 2026). Programs inside a
+terminal app count as that app, which is why the smoke test passes.
+
+So the Mac's service runs mike in a herdr terminal named `mike`, through
+[`scripts/launchd/in-terminal`](../scripts/launchd/in-terminal). launchd still starts it, restarts
+it and stops it, and deploys work as before. To set it up on a Mac:
+
+1. Install herdr core (`hc`) and allow **Herdr Core** under System Settings > Privacy & Security >
+   Local Network.
+2. Copy the script to `~/.config/mike/in-terminal`.
+3. In `~/Library/LaunchAgents/ai.temet.mike.proxy.plist`, put its full path first in
+   `ProgramArguments`, before the wrapper or the `mike` path that is there, and set `ExitTimeOut`
+   to `80`. Then run `launchctl bootout gui/$(id -u)/ai.temet.mike.proxy` and
+   `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/ai.temet.mike.proxy.plist`.
+
+`hc ls` shows the terminal. mike's output still goes to `~/.local/state/mike/logs/proxy.log`.
+`mike service install` writes the launch file without this, so check it after running that. A
+database on the Mac itself, or reached over Tailscale, needs none of it.
 
 ### Database unreachable while mike runs
 
