@@ -75,6 +75,26 @@ impl PersistHandle {
         Ok(rows.rows_affected() == 1)
     }
 
+    pub async fn release_session_work(
+        &self,
+        claim: &WorkClaim,
+        reason: &str,
+        wait_secs: i32,
+    ) -> Result<bool, PersistError> {
+        let rows = sqlx::query_file!(
+            "src/store/persistence/scoped_work/release.sql",
+            claim.id,
+            claim.fence,
+            claim.executor.machine,
+            claim.executor.boot_id,
+            reason,
+            wait_secs,
+        )
+        .execute(&self.pool)
+        .await?;
+        Ok(rows.rows_affected() == 1)
+    }
+
     pub async fn recover_session_work(&self, actor: &str) -> Result<(), PersistError> {
         sqlx::query_file!("src/store/persistence/scoped_work/recover.sql", actor)
             .execute(&self.pool)

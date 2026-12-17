@@ -2,7 +2,7 @@
 title: Architecture
 status: active
 created: 2026-01-01
-updated: 2026-12-11
+updated: 2026-12-17
 summary: Design rationale, key decisions, and domain layout for mike.
 ---
 
@@ -1005,8 +1005,8 @@ views in [`SCHEMA.md`](SCHEMA.md#domain-state)):
   capture, embedding and the other health facts, each with `observed_at`) and returns `status`,
   `alerts`, `notices` and every fact. Status is `degraded` exactly when a fact with
   `affects_sessions = true` is degraded or inert. Facts that do not affect sessions (database load,
-  the judge backlog, a non-steering link, the listener, the ledger, a pending restart, flagged
-  roles) go to `notices`. Before the first probe the database reads unknown, a notice. `/api/health`
+  the judge backlog, a non-steering link, the model side calls run on, the listener, the ledger, a
+  pending restart, flagged roles) go to `notices`. Before the first probe the database reads unknown, a notice. `/api/health`
   computes its status with it and adds a `state` object (`read_at`, `settings`, `listener`, `feed`,
   `ledger`, `links`, `dependencies`, `roles`, `workers`, `alerts`, `notices`);
   `instance.boot_generation` stays where it was. `/api/capabilities` puts the session-affecting
@@ -1032,13 +1032,19 @@ work transactionally with a two-minute settling delay. Due selection applies pol
 before limiting. Each process runs at most four claimed sessions concurrently, snapshots the last
 three turns, and commits the protected goal/name/next-steps update with its fence, result and processed
 generation. New evidence arriving during a call remains pending. Results have a 15-minute minimum
-gap; failures back off from 30 minutes to 24 hours, with eight attempts held until new input. A run
+gap; failures back off from 30 minutes to 24 hours, with eight attempts held until new input. A call
+refused by a limit gives its attempt back and waits until the limit frees (`roster_worker/run.rs`,
+`Stop`); the worker claims no more sessions than the shared allowance has calls left. A run
 has a two-minute timeout and a five-minute claim; uncertain expired work waits before retrying.
 An old binary's unfenced side-call goal update is rejected during rollout. The roster uses machine
 capability admission without an installation-wide roster lease. Its completion records an event
 trigger and `input_changed` due reason. See [Scoped work](SCOPED_WORK.md).
 
-**Model chain** (`crates/mike-base/src/llm/side_call.rs`, setting `side_calls.models`): models are tried in order; the default is `local/gemma-4-12b`, then OpenRouter's flash-lite, then `claude/haiku`. A `local/<name>` model is the `Local` provider (`llm/openrouter/local_call.rs`): an OpenAI-compatible server at `llm.local.url` with the bearer key from the variable named by `llm.local.api_key_env`, called with thinking off and a JSON schema. Local calls skip the shared call limiter (it budgets paid and quota-bound models), check llama-server's `/slots` first and step aside when two or more slots are busy, and run one at a time. The other links count as role `side_call` (share 0, so only the unguaranteed pool) and use a shared fallback allowance (20 calls an hour by default, 12 for roster); a Claude usage-limit error opens that link's breaker for 15 minutes. Every link has its own breaker (three failures, 60 s to 15 min). A link that answers with a server error, 401, 402 (no credit left), 403, 404 or 429, times out or fails in transport hands the call to the next link; any other 4xx blames the request and ends the chain. An `agy/<model>` link (`llm/agy/`, `llm/openrouter/agy_call.rs`) runs the local Antigravity CLI on the account's own agy setup and settings, tools included, and reads its structured output; see [`CONFIGURATION.md`](CONFIGURATION.md#running-a-worker-on-antigravity-instead-of-openrouter).
+**Model chain** (`crates/mike-base/src/llm/side_call.rs`, setting `side_calls.models`): models are tried in order; the default is `local/gemma-4-12b`, then OpenRouter's flash-lite, then `claude/haiku`. A `local/<name>` model is the `Local` provider (`llm/openrouter/local_call.rs`): an OpenAI-compatible server at `llm.local.url` with the bearer key from the variable named by `llm.local.api_key_env`, called with thinking off and a JSON schema. Local calls skip the shared call limiter (it budgets paid and quota-bound models), check llama-server's `/slots` first and step aside when two or more slots are busy, and run one at a time. The other links count as role `side_call` (share 0, so only the unguaranteed pool) and use a shared fallback allowance, counted over every machine in `llm.call_admissions`: 60 calls an hour for the roster and 68 by default, which only the plain-words conditions use. A Claude link stops earlier in the same count, at 12 for the roster and 20 by default; a Claude usage-limit error opens that link's breaker for 15 minutes. Every link has its own breaker (three failures, 60 s to 15 min). A link that answers with a server error, 401, 402 (no credit left), 403, 404 or 429, times out or fails in transport hands the call to the next link; any other 4xx blames the request and ends the chain. An `agy/<model>` link (`llm/agy/`, `llm/openrouter/agy_call.rs`) runs the local Antigravity CLI on the account's own agy setup and settings, tools included, and reads its structured output; see [`CONFIGURATION.md`](CONFIGURATION.md#running-a-worker-on-antigravity-instead-of-openrouter).
+
+When no link answers, the chain reports the error that says most (`side_call/held_error.rs`): a failure from a model that was asked comes before any refusal, the later model's failure before an earlier one, and the shorter wait of two refusals. A link paused by its breaker counts as a 60 s refusal. The same rule holds when the slow local model and the next one run side by side (`side_call/race.rs`).
+
+**What state says**: `SideCallChain::call_route` (`side_call/route.rs`) returns the model calls run on and each earlier model that is skipped, with the reason and start from the machine's capabilities or the link's saved breaker. The roster worker decides how many sessions to claim from that route, and on every pass notes the `side_calls` fact from it (`roster_worker/state_fact.rs`), on every machine. `/api/mike/state` lists it as a notice while the first model in `side_calls.models` is skipped or the hourly allowance is used up.
 
 ### Decision: Conditions Let a Session Say "Come Back When X"
 

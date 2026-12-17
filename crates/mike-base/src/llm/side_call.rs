@@ -1,6 +1,4 @@
 use std::collections::VecDeque;
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -12,11 +10,19 @@ use super::link_state::{self, SIDE_CALL_FALLBACK};
 use super::model_ref::{ModelRef, Provider};
 use super::openrouter::note_credit_outcome;
 use super::provider::local::LOCAL_BUSY;
-use super::saved_breaker::SavedBreaker;
+use super::saved_breaker::{Pause, SavedBreaker};
 use super::{LlmError, OpenRouterClient};
 use crate::circuit_breaker::CircuitBreaker;
-use crate::machine_state::{Capabilities, Verdict};
+use crate::machine_state::Capabilities;
 use crate::state_store::LinkRow;
+
+mod held_error;
+mod race;
+mod route;
+
+use held_error::most_telling;
+use race::race;
+pub use route::{CallRoute, SkippedModel};
 
 #[cfg(test)]
 #[path = "side_call_tests.rs"]
@@ -27,10 +33,12 @@ const BREAKER_BASE_COOLDOWN: Duration = Duration::from_secs(60);
 const BREAKER_MAX_COOLDOWN: Duration = Duration::from_secs(900);
 const FALLBACK_WINDOW: Duration = Duration::from_secs(3600);
 pub const DEFAULT_ESCALATE_AFTER: Duration = Duration::from_secs(15);
-pub const DEFAULT_MAX_FALLBACK_CALLS_PER_HOUR: u32 = 20;
+pub const DEFAULT_MAX_FALLBACK_CALLS_PER_HOUR: u32 = 68;
+pub const DEFAULT_MAX_CLAUDE_CALLS_PER_HOUR: u32 = 20;
 const USAGE_LIMIT_MARKERS: [&str; 3] = ["usage limit", "limit reached", "rate_limit"];
 
 struct Link {
+    position: usize,
     client: OpenRouterClient,
     provider: Provider,
     breaker: Mutex<SavedBreaker>,
@@ -38,7 +46,7 @@ struct Link {
 }
 
 impl Link {
-    fn new(client: OpenRouterClient) -> Self {
+    fn new(position: usize, client: OpenRouterClient) -> Self {
         let provider = ModelRef::parse(client.model()).provider;
         let breaker = SavedBreaker::new(
             link_state::side_call_key(client.model()),
@@ -49,6 +57,7 @@ impl Link {
             ),
         );
         Self {
+            position,
             client,
             provider,
             breaker: Mutex::new(breaker),
@@ -67,25 +76,32 @@ impl Link {
             .should_skip(Instant::now())
     }
 
-    fn record(&self, succeeded: bool) {
+    fn pause(&self) -> Option<Pause> {
         self.breaker
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .record(succeeded, Instant::now());
+            .pause(Instant::now())
     }
 
-    fn trip(&self) {
+    fn succeeded(&self) {
         self.breaker
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .trip(Instant::now());
+            .record(true, Instant::now());
     }
 
-    fn trip_for_max_cooldown(&self) {
-        self.breaker
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .trip_for_max_cooldown(Instant::now());
+    fn failed(&self, error: &LlmError, count: impl FnOnce(&mut SavedBreaker, Instant)) {
+        let mut breaker = self.breaker.lock().unwrap_or_else(|e| e.into_inner());
+        breaker.note_error(&error.to_string());
+        count(&mut breaker, Instant::now());
+    }
+
+    fn unavailable(&self, missing: &str) -> LlmError {
+        LlmError::ProviderUnavailable {
+            model: self.client.model().to_owned(),
+            provider: self.provider.display_name(),
+            missing: missing.to_owned(),
+        }
     }
 }
 
@@ -114,10 +130,13 @@ pub struct SideCallOutcome<T> {
     pub model: String,
 }
 
+type Settled<T> = Result<SideCallOutcome<T>, LlmError>;
+
 pub struct SideCallChain {
     links: Vec<Link>,
-    left_out: Vec<String>,
+    left_out: Vec<SkippedModel>,
     max_fallback_calls_per_hour: u32,
+    max_claude_calls_per_hour: u32,
     fallback_calls: Mutex<VecDeque<Instant>>,
     escalate_after: Duration,
 }
@@ -140,6 +159,7 @@ fn falls_through(error: &LlmError) -> bool {
         | LlmError::OutputTruncated { .. }
         | LlmError::ProviderUnavailable { .. }
         | LlmError::CeilingExceeded { .. }
+        | LlmError::FallbackAllowanceUsed { .. }
         | LlmError::RateLimited { .. }
         | LlmError::SpendCeilingExceeded { .. }
         | LlmError::UsageLimited { .. }
@@ -153,6 +173,7 @@ fn is_limiter_refusal(error: &LlmError) -> bool {
     matches!(
         error,
         LlmError::CeilingExceeded { .. }
+            | LlmError::FallbackAllowanceUsed { .. }
             | LlmError::RateLimited { .. }
             | LlmError::SpendCeilingExceeded { .. }
     )
@@ -169,17 +190,19 @@ fn is_usage_limit(error: &LlmError) -> bool {
         .any(|marker| text.contains(marker))
 }
 
-fn nothing_available(links: usize, left_out: &[String]) -> LlmError {
-    let missing = if links == 0 && !left_out.is_empty() {
+fn nothing_available(links: usize, left_out: &[SkippedModel]) -> LlmError {
+    let missing = if links > 0 {
+        "no other model in the chain to ask".to_owned()
+    } else if left_out.is_empty() {
+        "the chain has no models".to_owned()
+    } else {
+        let reasons: Vec<String> = left_out
+            .iter()
+            .map(|skipped| format!("{}: {}", skipped.model, skipped.reason))
+            .collect();
         format!(
             "this machine can run no model in the chain: {}",
-            left_out.join("; ")
-        )
-    } else if links == 0 {
-        "no model in the chain could be built".to_owned()
-    } else {
-        format!(
-            "all {links} models in the chain are cooling down, busy or over the hourly fallback cap"
+            reasons.join("; ")
         )
     };
     LlmError::ProviderUnavailable {
@@ -191,9 +214,21 @@ fn nothing_available(links: usize, left_out: &[String]) -> LlmError {
 
 impl SideCallChain {
     pub fn new(clients: Vec<OpenRouterClient>) -> Self {
+        Self::with_links(
+            clients
+                .into_iter()
+                .enumerate()
+                .map(|(position, client)| Link::new(position, client))
+                .collect(),
+            Vec::new(),
+        )
+    }
+
+    fn with_links(links: Vec<Link>, left_out: Vec<SkippedModel>) -> Self {
         Self {
-            links: clients.into_iter().map(Link::new).collect(),
-            left_out: Vec::new(),
+            links,
+            left_out,
+            max_claude_calls_per_hour: DEFAULT_MAX_CLAUDE_CALLS_PER_HOUR,
             max_fallback_calls_per_hour: DEFAULT_MAX_FALLBACK_CALLS_PER_HOUR,
             fallback_calls: Mutex::new(saved_fallback_calls()),
             escalate_after: DEFAULT_ESCALATE_AFTER,
@@ -203,6 +238,20 @@ impl SideCallChain {
     pub fn with_max_fallback_calls_per_hour(mut self, max: u32) -> Self {
         self.max_fallback_calls_per_hour = max;
         self
+    }
+
+    pub fn with_max_claude_calls_per_hour(mut self, max: u32) -> Self {
+        self.max_claude_calls_per_hour = max;
+        self
+    }
+
+    pub(crate) fn fallback_limit_for(&self, provider: Provider) -> u32 {
+        match provider {
+            Provider::Claude => self
+                .max_claude_calls_per_hour
+                .min(self.max_fallback_calls_per_hour),
+            _ => self.max_fallback_calls_per_hour,
+        }
     }
 
     #[cfg(test)]
@@ -216,22 +265,19 @@ impl SideCallChain {
         capabilities: &Capabilities,
         build: impl Fn(&str) -> Option<OpenRouterClient>,
     ) -> Self {
+        let mut links = Vec::new();
         let mut left_out = Vec::new();
-        let clients = models
-            .iter()
-            .filter(|model| match capabilities.can_run_stored(model) {
-                Verdict::No(reason) => {
-                    tracing::debug!(model = %model, %reason, "side-call chain: this machine cannot run the model; leaving it out");
-                    left_out.push(format!("{model}: {reason}"));
-                    false
-                }
-                _ => true,
-            })
-            .filter_map(|model| build(model))
-            .collect();
-        let mut chain = Self::new(clients);
-        chain.left_out = left_out;
-        chain
+        for (position, model) in models.iter().enumerate() {
+            if let Some(missing) = capabilities.left_out(&ModelRef::parse(model)) {
+                tracing::debug!(model = %model, reason = %missing.reason, "side-call chain: this machine cannot run the model; leaving it out");
+                left_out.push(SkippedModel::incapable(position, model, missing));
+            } else if let Some(client) = build(model) {
+                links.push(Link::new(position, client));
+            } else {
+                left_out.push(SkippedModel::unbuilt(position, model));
+            }
+        }
+        Self::with_links(links, left_out)
     }
 
     pub fn with_call_context(mut self, context: super::LlmCallContext) -> Self {
@@ -249,7 +295,7 @@ impl SideCallChain {
             .collect()
     }
 
-    pub fn left_out(&self) -> &[String] {
+    pub fn left_out(&self) -> &[SkippedModel] {
         &self.left_out
     }
 
@@ -261,7 +307,7 @@ impl SideCallChain {
         self.links.is_empty()
     }
 
-    fn within_fallback_cap(&self) -> bool {
+    fn take_fallback_call(&self, limit: u32) -> Result<(), LlmError> {
         let now = Instant::now();
         let mut calls = self
             .fallback_calls
@@ -273,25 +319,38 @@ impl SideCallChain {
         {
             calls.pop_front();
         }
-        if calls.len() >= self.max_fallback_calls_per_hour as usize {
-            return false;
+        let allowed = limit as usize;
+        if calls.len() >= allowed {
+            let blocking = calls.get(calls.len() - allowed).or_else(|| calls.back());
+            let wait = blocking.map_or(FALLBACK_WINDOW, |at| {
+                FALLBACK_WINDOW.saturating_sub(now.duration_since(*at))
+            });
+            return Err(LlmError::FallbackAllowanceUsed {
+                limit,
+                wait_secs: wait.as_secs() + 1,
+            });
         }
         calls.push_back(now);
         save_fallback_calls(&calls);
-        true
+        Ok(())
     }
 
-    fn admit<'a>(&'a self, link: &'a Link) -> Option<Admission<'a>> {
+    fn admit<'a>(&'a self, link: &'a Link) -> Result<Admission<'a>, LlmError> {
         if link.skipped() {
-            return None;
+            return Err(link.unavailable("paused after failing"));
         }
         if let Some(gate) = &link.local_gate {
-            return gate.try_acquire().ok().map(|permit| Admission {
-                _permit: Some(permit),
-            });
+            return match gate.try_acquire() {
+                Ok(permit) => Ok(Admission {
+                    _permit: Some(permit),
+                }),
+                Err(_) => Err(link.unavailable(LOCAL_BUSY)),
+            };
         }
-        (link.client.admission_store().is_some() || self.within_fallback_cap())
-            .then_some(Admission { _permit: None })
+        if link.client.admission_store().is_none() {
+            self.take_fallback_call(self.fallback_limit_for(link.provider))?;
+        }
+        Ok(Admission { _permit: None })
     }
 
     fn note_failure(link: &Link, error: &LlmError) {
@@ -303,14 +362,14 @@ impl SideCallChain {
         }
         crate::machine_state::nudge_after_failure(link.provider, error);
         if link.provider == Provider::Claude && is_usage_limit(error) {
-            link.trip_for_max_cooldown();
+            link.failed(error, SavedBreaker::trip_for_max_cooldown);
             return;
         }
         if link.is_local() && matches!(error, LlmError::Timeout) {
-            link.trip();
+            link.failed(error, SavedBreaker::trip);
             return;
         }
-        link.record(false);
+        link.failed(error, |breaker, now| breaker.record(false, now));
     }
 
     pub async fn verdict<T: DeserializeOwned>(
@@ -326,7 +385,7 @@ impl SideCallChain {
         };
         match self.links.first().filter(|link| link.is_local()) {
             Some(local) => self.local_first(local, &ask).await,
-            None => self.in_order(0, &ask).await,
+            None => self.in_order(0, None, &ask).await,
         }
     }
 
@@ -338,100 +397,64 @@ impl SideCallChain {
         let mut attempt = std::pin::pin!(self.attempt::<T>(local, ask));
         match tokio::time::timeout(self.escalate_after, &mut attempt).await {
             Ok(settled) => self.after_local(settled, ask).await,
-            Err(_) => self.race(local, attempt, ask).await,
+            Err(_) => {
+                tracing::info!(
+                    model = local.client.model(),
+                    after_secs = self.escalate_after.as_secs(),
+                    "side call: local model is slow, asking the next one too"
+                );
+                race(local, attempt, self.in_order(1, None, ask)).await
+            }
         }
     }
 
     async fn after_local<T: DeserializeOwned>(
         &self,
-        settled: Option<Result<SideCallOutcome<T>, LlmError>>,
+        settled: Settled<T>,
         ask: &Ask<'_>,
-    ) -> Result<SideCallOutcome<T>, LlmError> {
+    ) -> Settled<T> {
         match settled {
-            Some(Ok(outcome)) => Ok(outcome),
-            Some(Err(error)) if !falls_through(&error) => Err(error),
-            _ => self.in_order(1, ask).await,
-        }
-    }
-
-    async fn race<T: DeserializeOwned, F>(
-        &self,
-        local: &Link,
-        mut attempt: Pin<&mut F>,
-        ask: &Ask<'_>,
-    ) -> Result<SideCallOutcome<T>, LlmError>
-    where
-        F: Future<Output = Option<Result<SideCallOutcome<T>, LlmError>>>,
-    {
-        tracing::info!(
-            model = local.client.model(),
-            after_secs = self.escalate_after.as_secs(),
-            "side call: local model is slow, asking the next one too"
-        );
-        let mut escalated = std::pin::pin!(self.in_order::<T>(1, ask));
-        tokio::select! {
-            settled = &mut attempt => match settled {
-                Some(Ok(outcome)) => Ok(outcome),
-                _ => escalated.await,
-            },
-            answered = &mut escalated => Self::fallback_answered(local, answered, attempt).await,
-        }
-    }
-
-    async fn fallback_answered<T, F>(
-        local: &Link,
-        answered: Result<SideCallOutcome<T>, LlmError>,
-        attempt: Pin<&mut F>,
-    ) -> Result<SideCallOutcome<T>, LlmError>
-    where
-        F: Future<Output = Option<Result<SideCallOutcome<T>, LlmError>>>,
-    {
-        if answered.is_ok() {
-            Self::note_failure(local, &LlmError::Timeout);
-            return answered;
-        }
-        match attempt.await {
-            Some(Ok(outcome)) => Ok(outcome),
-            _ => answered,
+            Err(error) if falls_through(&error) => self.in_order(1, Some(error), ask).await,
+            settled => settled,
         }
     }
 
     async fn in_order<T: DeserializeOwned>(
         &self,
         start: usize,
+        mut held: Option<LlmError>,
         ask: &Ask<'_>,
-    ) -> Result<SideCallOutcome<T>, LlmError> {
-        let mut last_error = None;
+    ) -> Settled<T> {
         for link in self.links.iter().skip(start) {
-            match self.attempt::<T>(link, ask).await {
-                None => {}
-                Some(Ok(outcome)) => return Ok(outcome),
-                Some(Err(error)) if falls_through(&error) => last_error = Some(error),
-                Some(Err(error)) => return Err(error),
+            let error = match self.attempt::<T>(link, ask).await {
+                Ok(outcome) => return Ok(outcome),
+                Err(error) => error,
+            };
+            let last = !falls_through(&error);
+            let telling = most_telling(held.take(), error);
+            if last {
+                return Err(telling);
             }
+            held = Some(telling);
         }
-        Err(last_error.unwrap_or_else(|| nothing_available(self.links.len(), &self.left_out)))
+        Err(held.unwrap_or_else(|| nothing_available(self.links.len(), &self.left_out)))
     }
 
-    async fn attempt<T: DeserializeOwned>(
-        &self,
-        link: &Link,
-        ask: &Ask<'_>,
-    ) -> Option<Result<SideCallOutcome<T>, LlmError>> {
+    async fn attempt<T: DeserializeOwned>(&self, link: &Link, ask: &Ask<'_>) -> Settled<T> {
         let _admission = self.admit(link)?;
         let client = if link.is_local() {
             link.client.clone()
         } else {
             link.client
-                .with_fallback_limit(self.max_fallback_calls_per_hour)
+                .with_fallback_limit(self.fallback_limit_for(link.provider))
         };
         let result = client
             .attempt_verdict::<T>(ask.system, ask.user, ask.schema)
             .await;
         note_credit_outcome(link.provider, &link.client.credit_scope(), &result);
-        Some(match result {
+        match result {
             Ok((value, _usage)) => {
-                link.record(true);
+                link.succeeded();
                 Ok(SideCallOutcome {
                     value,
                     model: link.client.model().to_owned(),
@@ -449,6 +472,6 @@ impl SideCallChain {
                 }
                 Err(error)
             }
-        })
+        }
     }
 }

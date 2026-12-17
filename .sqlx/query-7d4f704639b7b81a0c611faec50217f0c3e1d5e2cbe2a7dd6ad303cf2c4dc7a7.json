@@ -1,0 +1,37 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH counted AS (\n    SELECT created_at AS at FROM llm.call_admissions\n     WHERE side_call_fallback AND created_at > now() - interval '1 hour'\n    UNION ALL\n    SELECT call.at FROM state.llm_links l\n     CROSS JOIN LATERAL unnest(l.recent_calls) AS call(at)\n     WHERE l.link = 'side_call_fallback' AND call.at > now() - interval '1 hour'\n), blocking AS (\n    SELECT at + interval '1 hour' AS free_at FROM counted ORDER BY at DESC OFFSET $1::bigint - 1 LIMIT 1\n)\nSELECT (SELECT count(*) FROM counted) AS \"calls!\",\n       (SELECT free_at FROM blocking) AS \"next_call_at?\",\n       (SELECT ceil(extract(epoch FROM free_at - now()))::int FROM blocking) AS \"wait_secs?\"\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "calls!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "next_call_at?",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "wait_secs?",
+        "type_info": "Int4",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "7d4f704639b7b81a0c611faec50217f0c3e1d5e2cbe2a7dd6ad303cf2c4dc7a7"
+}

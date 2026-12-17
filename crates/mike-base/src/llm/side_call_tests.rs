@@ -21,7 +21,7 @@ async fn answering_after(label: bool, delay: std::time::Duration) -> MockServer 
     server
 }
 
-fn first_link_local(mut chain: SideCallChain) -> SideCallChain {
+pub(super) fn first_link_local(mut chain: SideCallChain) -> SideCallChain {
     if let Some(first) = chain.links.first_mut() {
         first.provider = Provider::Local;
         first.local_gate = Some(Semaphore::new(1));
@@ -105,7 +105,7 @@ async fn verdict_first_link_over_its_call_ceiling_falls_through_to_second() -> a
     Ok(())
 }
 
-async fn answering(label: bool) -> MockServer {
+pub(super) async fn answering(label: bool) -> MockServer {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/chat/completions"))
@@ -125,7 +125,7 @@ async fn failing(status: u16) -> MockServer {
     server
 }
 
-fn link(server: &MockServer, model: &str) -> anyhow::Result<OpenRouterClient> {
+pub(super) fn link(server: &MockServer, model: &str) -> anyhow::Result<OpenRouterClient> {
     Ok(client_for(server)?.with_model(model.to_owned())?)
 }
 
@@ -320,7 +320,7 @@ async fn verdict_local_link_with_its_call_in_flight_is_skipped_without_a_request
 #[tokio::test]
 async fn note_failure_local_busy_does_not_count_toward_the_breaker() -> anyhow::Result<()> {
     let server = MockServer::start().await;
-    let local = Link::new(link(&server, "local/gemma-4-12b")?);
+    let local = Link::new(0, link(&server, "local/gemma-4-12b")?);
     let busy = LlmError::ProviderUnavailable {
         model: "local/gemma-4-12b".to_owned(),
         provider: "Local server",
@@ -355,7 +355,7 @@ fn is_usage_limit_matches_the_subscription_wording_case_insensitively() {
 #[tokio::test]
 async fn note_failure_claude_usage_limit_opens_the_breaker_at_once() -> anyhow::Result<()> {
     let server = MockServer::start().await;
-    let claude = Link::new(link(&server, "claude/haiku")?);
+    let claude = Link::new(0, link(&server, "claude/haiku")?);
 
     SideCallChain::note_failure(
         &claude,
@@ -366,7 +366,9 @@ async fn note_failure_claude_usage_limit_opens_the_breaker_at_once() -> anyhow::
     Ok(())
 }
 
-fn knows_every_provider_and(extra: &[(crate::machine_state::Capability, bool)]) -> Capabilities {
+pub(super) fn knows_every_provider_and(
+    extra: &[(crate::machine_state::Capability, bool)],
+) -> Capabilities {
     use crate::machine_state::{Capability, CapabilityState};
     let now = chrono::Utc::now();
     let rows = Provider::ALL
@@ -409,6 +411,7 @@ async fn chain_skips_links_machine_cannot_run() -> anyhow::Result<()> {
 
     assert_eq!(chain.len(), 1);
     assert_eq!(chain.left_out().len(), 1);
+    assert_eq!(chain.left_out()[0].model, "agy/gemini-low");
     let outcome = chain
         .verdict::<TestVerdict>("sys", "user", test_schema())
         .await?;

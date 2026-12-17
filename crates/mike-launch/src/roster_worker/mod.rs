@@ -1,21 +1,27 @@
 use std::time::Duration;
 
+use chrono::Utc;
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
 use crate::base_state::BaseState;
+use crate::llm::side_call::CallRoute;
 use crate::llm::{LlmRole, OpenRouterClient};
+use crate::mike_state::local;
 use crate::scoped_work::Executor;
 use crate::session_state::actors::{DAY, PEOPLE_SEATS_AND_CODEX, Policy};
 use crate::store::models::RowChangedTable;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::launch_repo::LaunchPersist;
+use crate::store::persistence::llm_admission::FallbackWindow;
 use crate::store::persistence::roster_side_call::RosterWindow;
 use crate::store::persistence::roster_work::RosterJob;
 use crate::worker_state::{Cadence, Ran, Skip, WorkerRecord, WorkerSpec};
+use run::Stop;
 
 pub mod prompt;
-mod run;
+pub(crate) mod run;
+mod state_fact;
 
 pub const POLICY: Policy = Policy::new("roster_side_call", PEOPLE_SEATS_AND_CODEX)
     .within(DAY)
@@ -89,7 +95,7 @@ impl Worker {
         }
     }
 
-    async fn fill_slots(&self, running: &mut JoinSet<Result<bool, String>>, record: &WorkerRecord) {
+    async fn fill_slots(&self, running: &mut JoinSet<Result<bool, Stop>>, record: &WorkerRecord) {
         if running.len() >= MAX_CONCURRENT {
             return;
         }
@@ -115,7 +121,7 @@ impl Worker {
     async fn next_activity(
         &self,
         shutdown: &CancellationToken,
-        running: &mut JoinSet<Result<bool, String>>,
+        running: &mut JoinSet<Result<bool, Stop>>,
         generation: &mut crate::change_feed::Generation,
         record: &WorkerRecord,
     ) -> bool {
@@ -123,7 +129,7 @@ impl Worker {
             biased;
             () = shutdown.cancelled() => return false,
             Some(outcome) = running.join_next(), if !running.is_empty() => {
-                let outcome = outcome.unwrap_or_else(|_| Err("execution_stopped_uncertain".to_owned()));
+                let outcome = outcome.unwrap_or_else(|_| Err(Stop::Failed("execution_stopped_uncertain".to_owned())));
                 Self::record_completion(record, outcome).await;
             }
             changed = self.state.change_feed.wait_for_change(WATCHED, *generation, PASS_EVERY) => {
@@ -134,22 +140,43 @@ impl Worker {
         true
     }
 
-    async fn record_completion(record: &WorkerRecord, outcome: Result<bool, String>) {
+    async fn record_completion(record: &WorkerRecord, outcome: Result<bool, Stop>) {
         match outcome {
             Ok(updated) => record.ran(Ran::event(!updated)).await,
-            Err(reason) => record.failed(&reason, Ran::event(true)).await,
+            Err(Stop::Refused { .. }) => record.skipped(Skip::CallLimitReached),
+            Err(Stop::Failed(reason)) => record.failed(&reason, Ran::event(true)).await,
         }
+    }
+
+    async fn fallback_window(&self, route: &CallRoute) -> Result<Option<FallbackWindow>, Skip> {
+        if route.runs_locally || route.runs_on.is_none() {
+            return Ok(None);
+        }
+        self.persist
+            .side_call_fallback_window(route.fallback_limit)
+            .await
+            .map(Some)
+            .map_err(|error| {
+                tracing::warn!(%error, "side_call_roster: could not read the shared call allowance");
+                Skip::StateUnavailable
+            })
     }
 
     async fn claim(&self, slots: usize) -> Result<Vec<RosterJob>, Skip> {
         if !self.state.in_force.toggles().side_calls {
+            local::note(state_fact::off(Utc::now()));
             return Err(Skip::ToggleOff);
         }
+        let route = self.chain().await.call_route();
+        let window = self.fallback_window(&route).await;
+        let known = window.as_ref().ok().and_then(Option::as_ref);
+        local::note(state_fact::running(&route, known, Utc::now()));
         let machine = self.persist.host_machine().ok_or(Skip::NoHostMachine)?;
         let boot_id = crate::mike_state::current_boot().ok_or(Skip::NoBootId)?;
         if !self.persist.may_execute_worker(REQUIREMENTS).await {
             return Err(Skip::CannotServe);
         }
+        let slots = claimable(slots, &route, window?.as_ref())?;
         let window = RosterWindow {
             limit: i64::try_from(slots).unwrap_or(1),
             ..WINDOW
@@ -165,6 +192,23 @@ impl Worker {
     }
 }
 
+fn claimable(
+    slots: usize,
+    route: &CallRoute,
+    window: Option<&FallbackWindow>,
+) -> Result<usize, Skip> {
+    if route.runs_on.is_none() {
+        return Err(Skip::BreakerOpen);
+    }
+    let Some(window) = window else {
+        return Ok(slots);
+    };
+    match slots.min(window.calls_left() as usize) {
+        0 => Err(Skip::CallLimitReached),
+        allowed => Ok(allowed),
+    }
+}
+
 pub fn build_client(state: &BaseState, model: &str) -> Option<OpenRouterClient> {
     let config = state.config();
     let base = OpenRouterClient::new(
@@ -177,3 +221,7 @@ pub fn build_client(state: &BaseState, model: &str) -> Option<OpenRouterClient> 
     .with_attribution(LlmRole::SideCall, state.llm_usage_sink.as_ref());
     crate::llm::key::effective_client(&base, &state.steerer_openrouter_key)
 }
+
+#[cfg(test)]
+#[path = "claim_size_tests.rs"]
+mod claim_size_tests;

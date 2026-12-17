@@ -1,5 +1,8 @@
 use thiserror::Error;
 
+pub const SHARED_REFUSAL: &str = "shared_refusal: ";
+pub const SESSION_REFUSAL: &str = "session_refusal: ";
+
 #[derive(Debug, Error)]
 pub enum LlmError {
     #[error("LLM request timed out")]
@@ -16,6 +19,11 @@ pub enum LlmError {
 
     #[error("OpenRouter call ceiling exceeded ({limit} calls per {window_secs}s)")]
     CeilingExceeded { limit: u32, window_secs: u64 },
+
+    #[error(
+        "side-call fallback allowance used up ({limit} calls an hour shared by every machine); the next call is allowed in {wait_secs}s"
+    )]
+    FallbackAllowanceUsed { limit: u32, wait_secs: u64 },
 
     #[error("OpenRouter call rate limit exceeded ({limit}/min)")]
     RateLimited { limit: u32 },
@@ -70,6 +78,14 @@ pub enum Refusal {
     Role(i32),
 }
 
+impl Refusal {
+    pub fn wait_secs(self) -> i32 {
+        match self {
+            Self::Session(_, secs) | Self::Provider(secs) | Self::Role(secs) => secs,
+        }
+    }
+}
+
 impl LlmError {
     pub fn refusal(&self) -> Option<Refusal> {
         let seconds = |n: u64| i32::try_from(n).unwrap_or(i32::MAX).max(1);
@@ -81,6 +97,7 @@ impl LlmError {
             Self::ProviderUnavailable { .. } => Refusal::Provider(60),
             Self::OutOfCredit { .. } => Refusal::Provider(900),
             Self::SpendCeilingExceeded { .. } => Refusal::Role(300),
+            Self::FallbackAllowanceUsed { wait_secs, .. } => Refusal::Role(seconds(*wait_secs)),
             _ => return None,
         })
     }
@@ -88,6 +105,15 @@ impl LlmError {
     pub fn is_refusal(&self) -> bool {
         self.refusal().is_some()
     }
+
+    pub fn retry_reason(&self) -> String {
+        match self.refusal() {
+            Some(Refusal::Session(..)) => format!("{SESSION_REFUSAL}{self}"),
+            Some(Refusal::Provider(_) | Refusal::Role(_)) => format!("{SHARED_REFUSAL}{self}"),
+            None => self.to_string(),
+        }
+    }
+
     pub fn is_credential_failure(&self) -> bool {
         matches!(self, LlmError::Http { status: 401..=403 })
     }

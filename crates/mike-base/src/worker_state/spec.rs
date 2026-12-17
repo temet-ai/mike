@@ -136,6 +136,7 @@ pub enum Skip {
     RulesFailed,
     NoCheckout,
     ScriptDirMissing,
+    CallLimitReached,
 }
 
 impl Skip {
@@ -164,6 +165,7 @@ impl Skip {
             Skip::RulesFailed => "rules_failed",
             Skip::NoCheckout => "no_checkout",
             Skip::ScriptDirMissing => "script_dir_missing",
+            Skip::CallLimitReached => "call_limit_reached",
         }
     }
 }

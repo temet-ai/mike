@@ -46,8 +46,16 @@ A bounded pool claims independent sessions, without allocating a task for every 
 
 Each claim names its machine, boot, input generation, expiry and fence. A completion checks its
 fence and updates the roster result and processed generation together. Evidence arriving during
-an older run remains pending. Failed and uncertain runs carry a reason and retry time. Existing
-operator-owned goal fields remain protected. The old global roster-role selection is replaced;
+an older run remains pending. Failed and uncertain runs carry a reason and retry time. A call that a
+limit refused is neither: `release_session_work` puts the session back to pending, takes back the
+attempt the claim added and makes it due when the limit frees, so a refusal never counts towards the
+eight attempts. The refusal can come from the shared hourly allowance, a provider limit, the spend
+ceiling or the session's own daily cap. The row's reason then starts with `shared_refusal:`, or
+`session_refusal:` for the daily cap. A model that was reached and failed still backs off from 30
+minutes. While the shared allowance is used up the worker claims nothing, and otherwise it claims no
+more sessions than there are calls left, so the longest wait goes first when a call is free. Each
+change of a row to `failed` is kept in `state.session_work_failures`, because new evidence reopens
+the row and clears its reason. Existing operator-owned goal fields remain protected. The old global roster-role selection is replaced;
 a guard rejects unfenced side-call goal writes from an older binary during rollout.
 
 ```mermaid

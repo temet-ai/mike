@@ -188,8 +188,8 @@ async fn fallback_allowance_is_shared_across_concurrent_chains() -> anyhow::Resu
     );
     assert_eq!(usize::from(a.is_ok()) + usize::from(b.is_ok()), 1);
     assert!(
-        matches!(a, Err(LlmError::CeilingExceeded { limit: 1, .. }))
-            || matches!(b, Err(LlmError::CeilingExceeded { limit: 1, .. }))
+        matches!(a, Err(LlmError::FallbackAllowanceUsed { limit: 1, .. }))
+            || matches!(b, Err(LlmError::FallbackAllowanceUsed { limit: 1, .. }))
     );
     fx.db.cleanup().await?;
     Ok(())
@@ -260,8 +260,82 @@ async fn pre_migration_fallback_calls_remain_charged_during_rollout() -> anyhow:
         .bind(fx.machine).execute(fx.handle.pool()).await?;
     assert!(matches!(
         fx.handle.admit_llm_call(&first).await,
-        Err(LlmError::CeilingExceeded { limit: 1, .. })
+        Err(LlmError::FallbackAllowanceUsed { limit: 1, .. })
     ));
+    fx.db.cleanup().await?;
+    Ok(())
+}
+
+async fn fallback_calls(fx: &Fixture, minutes_ago: &[i32]) -> anyhow::Result<()> {
+    sqlx::query(
+        "INSERT INTO llm.call_admissions (attempt_uuid, limiter_scope, role, provider, side_call_fallback, created_at)
+         SELECT gen_random_uuid(), 'global', 'side_call', 'openrouter', true, now() - make_interval(mins => ago)
+           FROM unnest($1::int[]) AS ago",
+    )
+    .bind(minutes_ago)
+    .execute(fx.handle.pool())
+    .await?;
+    Ok(())
+}
+
+fn about(wait_secs: u64, expected: u64) -> bool {
+    (expected.saturating_sub(5)..=expected).contains(&wait_secs)
+}
+
+#[tokio::test]
+async fn fallback_wait_ends_when_the_call_that_fills_the_limit_is_an_hour_old() -> anyhow::Result<()>
+{
+    let fx = Fixture::new().await?;
+    fallback_calls(&fx, &[50, 10, 70]).await?;
+    sqlx::query("INSERT INTO state.llm_links(machine_uuid,link,recent_calls) VALUES ($1,'side_call_fallback',ARRAY[now() - interval '30 minutes'])")
+        .bind(fx.machine).execute(fx.handle.pool()).await?;
+
+    let mut asked = request(&fx).await?;
+    asked.fallback_limit = Some(2);
+    let refused = fx.handle.admit_llm_call(&asked).await;
+    assert!(
+        matches!(refused, Err(LlmError::FallbackAllowanceUsed { limit: 2, wait_secs }) if about(wait_secs, 1800)),
+        "{refused:?}"
+    );
+    let full = fx.handle.side_call_fallback_window(3).await?;
+    assert_eq!((full.used, full.calls_left()), (3, 0));
+    assert!(about(full.wait_secs, 600), "{full:?}");
+    assert!(full.next_call_at.is_some());
+    let open = fx.handle.side_call_fallback_window(4).await?;
+    assert_eq!(
+        (open.calls_left(), open.wait_secs, open.next_call_at),
+        (1, 0, None)
+    );
+    let closed = fx.handle.side_call_fallback_window(0).await?;
+    assert_eq!(closed.calls_left(), 0);
+    assert!(closed.wait_secs > 0);
+    fx.db.cleanup().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn claude_is_refused_at_its_own_limit_while_openrouter_is_admitted() -> anyhow::Result<()> {
+    use crate::llm::side_call::SideCallChain;
+    let fx = Fixture::new().await?;
+    fallback_calls(&fx, &[5; 12]).await?;
+    let chain = SideCallChain::new(Vec::new())
+        .with_max_fallback_calls_per_hour(60)
+        .with_max_claude_calls_per_hour(12);
+    let asked = |provider, request: &AdmissionRequest| AdmissionRequest {
+        provider,
+        fallback_limit: Some(chain.fallback_limit_for(provider)),
+        ..next(request)
+    };
+    let base = request(&fx).await?;
+    assert!(matches!(
+        fx.handle
+            .admit_llm_call(&asked(Provider::Claude, &base))
+            .await,
+        Err(LlmError::FallbackAllowanceUsed { limit: 12, .. })
+    ));
+    fx.handle
+        .admit_llm_call(&asked(Provider::OpenRouter, &base))
+        .await?;
     fx.db.cleanup().await?;
     Ok(())
 }
