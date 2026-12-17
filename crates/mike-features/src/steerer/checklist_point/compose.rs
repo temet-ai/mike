@@ -8,6 +8,7 @@ use crate::llm::decisions::point::Asked;
 use crate::steerer::verdict::{ChecklistItem, Need, SteererVerdict};
 
 pub const NOT_DONE_AT: f64 = 0.6;
+pub const BROKEN_AT: f64 = 0.8;
 pub const CLAIMS_FINISHED_AT: f64 = 0.7;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -66,7 +67,8 @@ pub struct Item {
 
 impl Item {
     pub fn flags(&self) -> bool {
-        !self.inferred && self.status.faulted() && self.probability >= NOT_DONE_AT
+        let bar = if self.rule { BROKEN_AT } else { NOT_DONE_AT };
+        !self.inferred && self.status.faulted() && self.probability >= bar
     }
 
     fn all_clear_confidence(&self) -> f64 {

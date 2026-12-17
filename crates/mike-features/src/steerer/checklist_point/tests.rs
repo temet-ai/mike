@@ -159,7 +159,7 @@ fn compose_fires_on_a_broken_rule_with_the_rule_nudge() {
         criterion("Done.", false),
         criterion("No secrets are logged.", false),
     ];
-    let Some(list) = compose(&answered(&[(DONE, 0.9), (BROKEN, 0.75)]), &criteria) else {
+    let Some(list) = compose(&answered(&[(DONE, 0.9), (BROKEN, 0.8)]), &criteria) else {
         panic!("answered questions must compose");
     };
     assert!(list.fires());
@@ -176,6 +176,15 @@ fn compose_fires_on_a_broken_rule_with_the_rule_nudge() {
         panic!("answered questions must compose");
     };
     assert!(!kept.fires());
+}
+
+#[test]
+fn compose_a_broken_rule_below_its_bar_does_not_fire() {
+    let criteria = [criterion("Nothing on omit is touched.", false)];
+    let Some(list) = compose(&answered(&[(BROKEN, 0.79)]), &criteria) else {
+        panic!("answered questions must compose");
+    };
+    assert!(!list.fires());
 }
 
 #[test]

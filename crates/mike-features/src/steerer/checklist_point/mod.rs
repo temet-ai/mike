@@ -12,7 +12,7 @@ mod tests;
 
 use serde_json::{Value, json};
 
-pub use compose::{Checklist, Item, NOT_DONE_AT, Status, compose};
+pub use compose::{BROKEN_AT, Checklist, Item, NOT_DONE_AT, Status, compose};
 pub use facts::{earlier_turns, ends_with_operator_question};
 pub use questions::{POINT, QUESTION_SET};
 
@@ -55,7 +55,7 @@ pub async fn check(
             state::state(criteria, evidence),
             questions::questions(criteria, evidence.part),
             subject,
-            json!({ "not_done_at": NOT_DONE_AT }),
+            json!({ "not_done_at": NOT_DONE_AT, "broken_at": BROKEN_AT }),
         )
         .await;
     let Some(checklist) = compose(&asked, criteria) else {

@@ -4,12 +4,10 @@ use sha2::{Digest, Sha256};
 
 use super::{Assessment, Because, Broken, Item, OpenedAgain, SETTLED_AT, Source};
 use crate::steerer::checklist_point::{
-    self, Checklist, Criterion, MAX_CRITERIA, NOT_DONE_AT, SoFar, Status, brief, is_rule,
+    self, BROKEN_AT, Checklist, Criterion, MAX_CRITERIA, SoFar, Status, brief, is_rule,
     stands_every_turn,
 };
 use crate::steerer::verdict::{ChecklistItem, SteererVerdict};
-
-const BROKEN_EARLY_AT: f64 = 0.8;
 
 pub struct Opening<'a> {
     pub input: i64,
@@ -305,7 +303,7 @@ impl Assessment {
 fn counts_early(status: Status, probability: Option<f64>) -> bool {
     match status {
         Status::Done => true,
-        Status::Broken => probability.unwrap_or(1.0) >= BROKEN_EARLY_AT,
+        Status::Broken => probability.unwrap_or(1.0) >= BROKEN_AT,
         _ => false,
     }
 }
@@ -327,7 +325,7 @@ impl Item {
         self.request_id = Some(seen.request_id);
         self.source = Some(seen.source);
         let probability = probability.unwrap_or(1.0);
-        self.broken = (status == Status::Broken && probability >= NOT_DONE_AT).then_some(Broken {
+        self.broken = (status == Status::Broken && probability >= BROKEN_AT).then_some(Broken {
             input: seen.input,
             probability,
         });
