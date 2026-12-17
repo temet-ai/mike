@@ -9,7 +9,8 @@ use crate::llm::{LlmError, OpenRouterClient};
 use crate::steerer::checklist_point::questions::{QUESTION_SET, questions};
 use crate::steerer::checklist_point::state::state;
 use crate::steerer::checklist_point::{
-    Criterion, Evidence, Part, Status, compose, earlier_turns, is_rule, stands_every_turn,
+    Checklist, Criterion, Evidence, Part, Status, compose, earlier_turns, intake_criteria, is_rule,
+    stands_every_turn,
 };
 use crate::steerer::fleet::assessment::fold::{Opening, Seen, Writing};
 use crate::steerer::fleet::assessment::reading::Portion;
@@ -47,6 +48,35 @@ pub struct Difference {
     pub settled: bool,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct Fire {
+    pub session_id: i64,
+    pub request_id: i64,
+    pub recorded: bool,
+    pub continued: bool,
+    pub claims_finished: f64,
+    pub flagged: Vec<(String, Status, f64)>,
+    pub turn_end: String,
+}
+
+impl Fire {
+    fn of(visit: &Visit, checklist: &Checklist) -> Self {
+        let flagged = checklist.flagged();
+        Self {
+            session_id: visit.session_id,
+            request_id: visit.request_id,
+            recorded: visit.fires == Some(true),
+            continued: checklist.fires(),
+            claims_finished: checklist.claims_finished,
+            flagged: flagged
+                .iter()
+                .map(|i| (i.criterion.clone(), i.status, i.probability))
+                .collect(),
+            turn_end: visit.turn_end().to_owned(),
+        }
+    }
+}
+
 #[derive(Debug, Default, Serialize)]
 pub struct Band {
     pub done: usize,
@@ -62,6 +92,7 @@ pub struct ThreadReport {
     pub failed: usize,
     pub bands: [Band; 5],
     pub differences: Vec<Difference>,
+    pub fires: Vec<Fire>,
 }
 
 pub struct Walk<'a> {
@@ -140,6 +171,26 @@ impl<'a> Walk<'a> {
             .fetch_judged_request(visit.request_id, visit.session_id, Some(visit.turn_id))
             .await?
             .ok_or_else(|| PersistError::DataInvariant("the judged request is gone".into()))
+    }
+
+    async fn criteria(
+        &self,
+        visit: &Visit,
+        judged: &JudgedRequest,
+    ) -> Result<Vec<Criterion>, PersistError> {
+        let map = self
+            .db
+            .steerer()
+            .fetch_acceptance_criteria_as_of(visit.session_id, judged.completed_at)
+            .await?;
+        let written = map.as_ref().map(intake_criteria).unwrap_or_default();
+        let mut criteria = visit.criteria();
+        for criterion in &mut criteria {
+            criterion.inferred = written
+                .iter()
+                .any(|w| w.inferred && w.text.ends_with(criterion.text.as_str()));
+        }
+        Ok(criteria)
     }
 
     pub async fn open(
@@ -244,7 +295,7 @@ impl<'a> Walk<'a> {
         report: &mut ThreadReport,
     ) -> Result<(), PersistError> {
         let judged = self.judged(visit).await?;
-        let criteria = visit.criteria();
+        let criteria = self.criteria(visit, &judged).await?;
         self.open(visit, &criteria, &judged).await?;
         let portion = loop {
             let portion = self.portion(visit, &judged).await?;
@@ -285,6 +336,12 @@ impl<'a> Walk<'a> {
             let fires = self.assessment.checklist(&criteria, claims).fires();
             report.continued.visits += 1;
             report.continued.fired += usize::from(fires);
+            if fires || visit.fires == Some(true) {
+                report.fires.push(Fire::of(
+                    visit,
+                    &self.assessment.checklist(&criteria, claims),
+                ));
+            }
             self.compare(visit, &criteria, report);
         }
         self.close(visit);

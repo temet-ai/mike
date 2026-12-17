@@ -55,6 +55,12 @@ fn write_differences(out: &Path, report: &ThreadReport) -> Result<()> {
     differences.sort_by_key(|difference| order(difference));
     let (questions, keys): (Vec<Value>, Vec<Value>) = differences.into_iter().map(blind).unzip();
     write_lines(out, &questions)?;
+    let fires = report
+        .fires
+        .iter()
+        .map(serde_json::to_value)
+        .collect::<Result<Vec<Value>, _>>()?;
+    write_lines(&out.with_extension("fires.jsonl"), &fires)?;
     write_lines(&out.with_extension("key.jsonl"), &keys)
 }
 

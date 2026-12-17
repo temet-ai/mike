@@ -374,5 +374,5 @@ mod tests {
 }
 
 #[cfg(test)]
-#[path = "jobs_thread_tests/mod.rs"]
+#[path = "jobs_thread/tests/mod.rs"]
 mod thread_tests;
