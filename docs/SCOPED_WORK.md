@@ -224,8 +224,8 @@ A call is unread when its request finished no later than the judged one and its 
 of the thread. mike writes a request only when it finishes, so one that finishes late is found at the next
 visit. A call without a result is passed over once, kept in `later` (at most 100), and read at the next
 visit with or without its result. Calls are read oldest first, in portions of at most 500 calls and 8,000
-bytes. Each portion before the last is judged alone, where only "done" and "broken" count, and is saved
-with `input_done` false. A claim reads at most eight portions and starts none after 90 seconds. Then the
+bytes. Each portion before the last is judged alone and saved with `input_done` false. In it only "done" and a
+rule broken at 0.8 or more count. A rule is always judged on new evidence, without its earlier answer. A claim reads at most eight portions and starts none after 90 seconds. Then the
 input waits as `more_evidence` and the next claim goes on from the last saved portion.
 
 ### Continuing a Claude conversation

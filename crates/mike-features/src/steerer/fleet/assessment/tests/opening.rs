@@ -274,3 +274,16 @@ fn with_retention_off_no_written_text_is_saved() {
     assert_eq!(a.items[0].status, Some(Status::Done));
     assert!(!a.shows_items());
 }
+
+#[test]
+fn a_rule_is_judged_on_new_evidence_and_needs_a_sure_answer_in_an_earlier_part() {
+    let criteria = [goal("Never touch omit.")];
+    let mut a = Assessment::default();
+    a.visit(&criteria, &opening(1, V4), &[(Status::Broken, 0.9)]);
+    a.open(&criteria, &opening(2, V4));
+    let asked = a.to_ask(&criteria);
+    assert_eq!(asked[0].so_far, None);
+    a.reply(&asked, &[(Status::Broken, 0.79)], &seen(2, true));
+    a.reply(&asked, &[(Status::NotShownBroken, 0.9)], &seen(2, false));
+    assert!(!a.checklist(&criteria, 0.9).fires());
+}

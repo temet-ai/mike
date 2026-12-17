@@ -9,6 +9,8 @@ use crate::steerer::checklist_point::{
 };
 use crate::steerer::verdict::{ChecklistItem, SteererVerdict};
 
+const BROKEN_EARLY_AT: f64 = 0.8;
+
 pub struct Opening<'a> {
     pub input: i64,
     pub rubric: &'a str,
@@ -184,11 +186,13 @@ impl Assessment {
                     text: listed.map_or_else(|| item.text.clone(), |c| c.text.clone()),
                     inferred: item.inferred,
                     context: listed.map_or_else(|| item.words.clone(), |c| c.context.clone()),
-                    so_far: (self.version > 0 && item.status.is_some()).then(|| SoFar {
-                        status: item.status,
-                        turn_id: item.turn_id,
-                        opened_again: item.opened_again.map(|o| o.because.as_str()),
-                    }),
+                    so_far: (self.version > 0 && item.status.is_some() && !item.is_rule()).then(
+                        || SoFar {
+                            status: item.status,
+                            turn_id: item.turn_id,
+                            opened_again: item.opened_again.map(|o| o.because.as_str()),
+                        },
+                    ),
                 }
             })
             .collect()
@@ -298,9 +302,17 @@ impl Assessment {
     }
 }
 
+fn counts_early(status: Status, probability: Option<f64>) -> bool {
+    match status {
+        Status::Done => true,
+        Status::Broken => probability.unwrap_or(1.0) >= BROKEN_EARLY_AT,
+        _ => false,
+    }
+}
+
 impl Item {
     fn take(&mut self, status: Status, probability: Option<f64>, seen: &Seen) {
-        if seen.earlier_part && !matches!(status, Status::Done | Status::Broken) {
+        if seen.earlier_part && !counts_early(status, probability) {
             return;
         }
         let broken = self.broken.filter(|b| b.input == seen.input);

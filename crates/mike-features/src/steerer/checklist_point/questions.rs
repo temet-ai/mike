@@ -66,23 +66,20 @@ fn outcome_question(criterion: &Criterion, index: usize, part: Part) -> Question
     )
 }
 
-fn rule_question(criterion: &Criterion, index: usize, part: Part) -> Question {
+fn rule_question(index: usize, part: Part) -> Question {
     let k = key(index);
     let evidence = match part {
-        Part::Last => {
-            "state.evidence (the tool calls of the work under review and the end of the turn)"
-        }
-        Part::Earlier => "state.evidence (an earlier part of the work)",
+        Part::Last => "this turn's tool calls and the end of the turn",
+        Part::Earlier => "some of this turn's tool calls",
     };
     choice(
         &format!(
-            "criteria.{k}.text is a rule the work must keep, not a task to finish.{} Does {evidence} show the work breaking it?",
-            so_far_note(criterion, index),
+            "criteria.{k}.text is a rule the work must keep, not a task to finish. Does state.evidence ({evidence}) show this turn breaking it?"
         ),
         &[
             (
                 BROKEN,
-                "A tool call or the turn's own text shows the work doing what the rule forbids.",
+                "A tool call or the turn's own text shows this turn doing what the rule forbids.",
             ),
             (
                 NOT_SHOWN_BROKEN,
@@ -106,7 +103,7 @@ pub fn questions(criteria: &[Criterion], part: Part) -> BTreeMap<String, Questio
         .enumerate()
         .map(|(i, c)| {
             let question = if c.is_rule() {
-                rule_question(c, i, part)
+                rule_question(i, part)
             } else {
                 outcome_question(c, i, part)
             };
