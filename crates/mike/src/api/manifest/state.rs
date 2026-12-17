@@ -38,6 +38,13 @@ pub(super) const ROUTES: &[RouteEntry] = &[
         "/api/state/measures",
         Coverage::Exempt { reason: KIT_READS },
     ),
+    route(
+        "GET",
+        "/api/state/project-reviews",
+        Coverage::Exempt {
+            reason: "read by scripts/memory-review, page by page, for the daily memory review's prompt; a session reads one project's review through that project's state",
+        },
+    ),
 ];
 
 pub(super) fn register(router: Router<AppState>) -> Router<AppState> {
@@ -54,4 +61,8 @@ pub(super) fn register(router: Router<AppState>) -> Router<AppState> {
         .route("/api/machines/{name}", get(state_routes::get_machine))
         .route("/api/mike/state", get(state_routes::get_mike_state))
         .route("/api/state/measures", get(state_routes::get_measures))
+        .route(
+            "/api/state/project-reviews",
+            get(state_routes::get_project_reviews),
+        )
 }

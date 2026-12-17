@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO memory.lesson_relations\n            (from_lesson_id, to_lesson_id, kind_id, method_id, status_id, evidence_json,\n             proposer_model, proposer_rationale, detector_version, decided_at, decided_by)\n         SELECT n.id, $2, rk.id, rm.id, rs.id,\n                jsonb_build_object('original_chars', $4::int, 'rule_count', cardinality($1::bigint[])),\n                $3, $5, $6, now(), $7\n           FROM UNNEST($1::bigint[]) AS n(id),\n                memory.lesson_relation_kinds rk,\n                memory.lesson_relation_methods rm,\n                memory.lesson_relation_statuses rs\n          WHERE rk.code = 'supersedes' AND rm.code = 'rewritten' AND rs.code = 'confirmed'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8",
+        "Text",
+        "Int4",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d0d74927647c94a4752fbdac309b81ce887541ff23018ae4b006a48ab25b224e"
+}

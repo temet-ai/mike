@@ -9,6 +9,7 @@ use serde::Serialize;
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use super::project_review::{ProjectReview, project_review};
 use super::project_work::{ProjectWork, project_work};
 use crate::state::AppState;
 use crate::store::persistence::project_state::{ProjectState, Selection};
@@ -43,6 +44,7 @@ pub(crate) struct ProjectStateAnswer {
     pub window_days: i64,
     pub placement_by_machine: Vec<MachineBreakdown>,
     pub work: Vec<ProjectWork>,
+    pub review: ProjectReview,
 }
 
 async fn sessions_by_location(
@@ -154,17 +156,21 @@ pub(crate) async fn get_project_state(
     let read: sqlx::Result<_> = tokio::try_join!(
         sessions_by_location(pool, &location_ids),
         placement(pool, machines),
-        project_work(pool, project.id)
+        project_work(pool, project.id),
+        project_review(pool, project.id)
     );
     match read {
-        Ok((sessions_by_location, placement_by_machine, work)) => Json(ProjectStateAnswer {
-            project,
-            sessions_by_location,
-            window_days: SESSION_WINDOW_DAYS,
-            placement_by_machine,
-            work,
-        })
-        .into_response(),
+        Ok((sessions_by_location, placement_by_machine, work, review)) => {
+            Json(ProjectStateAnswer {
+                project,
+                sessions_by_location,
+                window_days: SESSION_WINDOW_DAYS,
+                placement_by_machine,
+                work,
+                review,
+            })
+            .into_response()
+        }
         Err(error) => {
             tracing::warn!(%error, "get_project_state: read failed");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()

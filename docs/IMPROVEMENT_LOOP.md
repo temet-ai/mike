@@ -290,6 +290,17 @@ The weekly corrected-share trend (overall and per project, from the existing `ev
 action happened — but it is a trend, not a claimed effect, and the page says so once, not per
 row.
 
+### A lesson's own sessions
+
+The supply-verdict pass says for each session that was given a lesson whether it used it. Each
+project's review (mike#800, [SCOPED_WORK.md](SCOPED_WORK.md#project-lesson-review)) reads the new
+verdicts beside its last assessment and decides to keep the lesson, to watch it with a question that
+would settle it, or to reword it so that it opens with the situation it applies to. This is the only
+step that acts on `not_applicable`: retirement by outcome leaves those verdicts out. A rewording
+is followed up: the next review is shown the new text's verdicts beside the old text and its counts.
+The daily memory review is given every project review since its last run, so that it judges mike and
+does not repeat the work on each lesson.
+
 ## 6. Where this lives, and what the operator does
 
 **Sessions › What the judge did** (`/sessions/improvement`) is the landing page: what mike did

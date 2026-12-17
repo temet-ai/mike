@@ -354,7 +354,8 @@ after the embedder is back. While another machine holds a project, the others lo
 seconds, so one that is handed back is taken within that time.
 
 A merge is the only way a project is retired today. It locks the project first, closes its work and
-then moves its lessons. A consolidation takes its locks in the same order: project, work, lessons.
+then moves its lessons. It also holds the surviving project's row, so that project cannot be merged
+away meanwhile. A consolidation takes its locks in the same order: project, work, lessons.
 
 What concerns the whole installation is done by the machine that holds the role `lesson_upkeep`:
 the relations between lessons, released shape holds, retirement and the removal of expired lessons.
@@ -373,6 +374,84 @@ every machine ran a build with this worker:
 docker exec -i armitage-pg psql -U mike_adhoc -d claude_proxy -X \
   -v lo='2026-12-16 00:00+00' -v hi='2026-12-17 00:00+00' < docs/measurements/project-work.sql
 ```
+
+## Project lesson review
+
+Each project has one review of its lessons that continues from its last one (mike#800). It reads the
+new verdicts on the lessons that the project's sessions were given, settles what it can and rewords
+a lesson that keeps reaching sessions it does not fit. It is one model call per review, made by the
+worker `project_review` (`crates/mike-lessons/src/project_review/`) behind the `judge_lessons`
+toggle, with the model of `judge_lessons.model` and one call of
+`judge_lessons.maintenance_max_per_day`.
+
+### When a project is reviewed
+
+The worker looks every 15 minutes. A project is due with 20 verdicts waiting and 20 hours since its
+last review, or one hour since it when that review could not take everything and 20 or more still
+wait. The claim is a `state.project_work` row with purpose `memory_review`, with the fence, expiry
+and retry times of the consolidation above. Any machine that can run the model may take it.
+
+Which verdicts wait is defined once, in the view `state.project_verdicts_waiting`. They are read in
+the order `(judged_at, supplied_item_id)`, five minutes after they were written. The position,
+`read_judged_at` and `read_item_id`, moves only in the transaction that accepts an answer, so a
+refused, failed or lost call reads the same verdicts again. A verdict that is judged again gets a
+new `judged_at`, is read once more and is marked as judged again. A session that is placed in
+another project, other than by a merge, takes its verdicts with it, and those behind that project's
+position are not read there; the 14-day counts include them.
+
+### What a request holds
+
+| Part | At most |
+|---|---|
+| Instructions | 3,000 characters with the headings |
+| The last assessment | 8,000 |
+| Open questions | 10 questions, 4,000 |
+| Findings of merged projects | 3,000 |
+| Instruction files and check commands, by path and hash | 1,000, out of the room for evidence |
+| New verdicts | 300 verdicts, 30 lessons to decide, and the room the other parts leave of 24,000 |
+
+A lesson is settled when the last decision kept it. It is asked about again when its judged
+sessions have doubled, its text changed, or a `came_back` or `corrected_anyway` verdict arrived.
+Until then its verdicts take one line. When everything in a batch is settled, and no question on
+those lessons and nothing of a merged project waits, the position moves on without a call.
+
+### What is saved
+
+An accepted review is a version in `state.actor_checkpoints` with `project_work_id` set: per lesson
+the decision with the counts at that time, up to ten findings, the files, the ids of the questions
+shown and a hash of the request. It holds at most 40 lessons. The oldest decisions leave first; they
+stay in the older versions, where the next review still finds them. Open questions are rows of
+`state.project_review_questions`, so no limit can drop one, and at least four of the ten places go
+to the ones asked longest ago. No provider conversation is continued: two reviews of a project are
+at least an hour apart, and a Claude conversation is only continued within 55 minutes.
+
+### Rewording a lesson
+
+Code decides what may be reworded: an active lesson of this project that the operator did not write,
+judged in at least ten of its sessions in 14 days and used in at most a tenth of them, at most two a
+review. The rule is checked again in the accepting transaction. The new lesson supersedes the old
+one through the same path as the shape pass (`shape_apply.rs`), with `decided_by = 'project_review'`,
+and keeps its audience, placement and machine. A text that came from two rewordings in a row is not
+reworded again. A proposal that may not be applied is kept as a finding, and when the embedder does
+not answer the lesson is watched instead. The next review shows the new text's verdicts beside the
+old text and its counts. A reworded lesson that is kept in the project's rules file reaches that file at the
+next `learning_promote` run.
+
+### When projects are merged
+
+The merge closes the source's review and raises the fence of the survivor's, so a review in flight
+there is dropped and read again with the merged evidence. The source's open questions become the
+survivor's. Its last version is listed in `state.project_review_carries` until a review of the
+survivor has read it: every finding's main point always fits for two merged projects, and a third
+waits for the next review. Verdicts of the source on the wrong side of the survivor's position are
+listed in `state.project_review_exceptions`, so each is read once. A source's settled lessons are
+judged afresh, because another project's sessions are given them.
+
+`GET /api/projects/{project}/state` shows the last review under `review`: the decisions, findings,
+verdicts waiting, every open question and the reviews that came with merged projects.
+`GET /api/state/project-reviews` lists the accepted versions since the last daily memory review, in
+pages of at most 10,000 characters, for `scripts/memory-review`. The figures for a period are in
+[project-work.sql](measurements/project-work.sql).
 
 ## Reading the progress of an actor
 

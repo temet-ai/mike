@@ -78,6 +78,7 @@ run_script_tests() {
     phase "Call-site lookup" "$SCRIPT_DIR/test-callsites" &&
     phase "Reference fleet script" "$SCRIPT_DIR/test-fleet-ref" &&
     phase "Kit reviews job script" "$SCRIPT_DIR/test-kit-reviews" &&
+    phase "Daily memory review script" "$SCRIPT_DIR/test-memory-review" &&
     phase "Deploy fleet guard" "$SCRIPT_DIR/test-fleet-deploy-guard" &&
     phase "Deploy and heavy build decisions" "$SCRIPT_DIR/test-deploy-build" &&    phase "Deploy migration guard" "$SCRIPT_DIR/test-migration-guard" &&
     phase "ha deploy and swap" "$SCRIPT_DIR/test-ha-deploy" &&
