@@ -66,7 +66,17 @@ cat >"$scratch/bin/ssh" <<'EOF'
 while [ "$1" = -o ]; do shift 2; done
 host="$1"; shift
 echo "ssh $host $*" >>"$STUB/calls"
+# $STUB/drop holds how many of the next reads from omit fail, as on a dropped connection.
+if [ "$host" = omit ] && [ -s "$STUB/drop" ]; then
+  case "$*" in *systemd-run*) ;; *)
+    left=$(( $(cat "$STUB/drop") - 1 )); [ "$left" -gt 0 ] && echo "$left" >"$STUB/drop" || rm "$STUB/drop"
+    exit 255 ;;
+  esac
+fi
 case "$*" in
+  *systemd-run*|*.local/state/mike/deploys/*|*--dry-run*)
+    [ "$host" = omit ] && [ ! -f "$STUB/omit.down" ] || exit 255
+    DEPLOY_EVERYWHERE_HOST=omit bash -c "$*" ;;
   *deploy-proxy.sh*) echo "mac deploy output"; exit "$(cat "$STUB/mac.deploy" 2>/dev/null || echo 0)" ;;
   *api/health*) [ -f "$STUB/$host.health" ] || { echo "curl: (7) Failed to connect" >&2; exit 7; }
                 cat "$STUB/$host.health" ;;
@@ -84,7 +94,13 @@ cat >"$scratch/bin/mike" <<'EOF'
 echo "mike $*" >>"$STUB/calls"
 [ "$*" = "machine show --self --json" ] && cat "$STUB/omit.machine"
 EOF
-chmod +x "$scratch/bin/ssh" "$scratch/bin/curl" "$scratch/bin/mike"
+# systemd-run: runs the unit's command in the background, as a unit that outlives its caller.
+cat >"$scratch/bin/systemd-run" <<'EOF'
+#!/usr/bin/env bash
+while [ "${1#--}" != "$1" ]; do shift; done
+"$@" &
+EOF
+chmod +x "$scratch/bin/ssh" "$scratch/bin/curl" "$scratch/bin/mike" "$scratch/bin/systemd-run"
 
 # setup <case>: a fresh checkout at A and a stub folder for the case; sets STUB and co.
 setup() {
@@ -101,8 +117,8 @@ machine() {
 }
 all_on() { for m in omit mac deus infra ha; do machine "$m" "$1" 12.5; done; }
 run() {
-    PATH="$scratch/bin:$PATH" DEPLOY_EVERYWHERE_POLL=0 DEPLOY_EVERYWHERE_MIKE=mike \
-        "$script" --checkout "$co" "$@" 2>&1
+    PATH="$scratch/bin:$PATH" DEPLOY_EVERYWHERE_POLL="${POLL:-0}" DEPLOY_EVERYWHERE_MIKE=mike \
+        DEPLOY_EVERYWHERE_HOST="${HOST_NAME:-omit}" "$script" --checkout "$co" "$@" 2>&1
 }
 calls() { cat "$STUB/calls" 2>/dev/null; }
 count() { grep -c "^$1" "$STUB/calls" 2>/dev/null; }
@@ -220,6 +236,44 @@ out="$(run "$(git -C "$co" rev-parse HEAD)")"
 eq "off main: exits 2" 2 "$?"
 has "off main: says so" "is not on origin/main" "$out"
 eq "off main: nothing was called" "" "$(calls)"
+
+# ── 8. started on the Mac: the deploy runs on omit, and its log and status come back ──
+# The checkout given to omit needs the script itself, which the scratch repository lacks.
+from_mac() { mkdir -p "$co/scripts"; cp "$script" "$co/scripts/deploy-everywhere"; POLL=0.2 HOST_NAME=Mac.local run "$@"; }
+setup handover
+all_on "$B"
+out="$(from_mac "$B")"
+eq "from the Mac: exits 0" 0 "$?"
+has "from the Mac: says the deploy runs on omit" "this is Mac.local: running the deploy on omit" "$out"
+eq "from the Mac: the first call starts a unit on omit" 1 "$(head -n 1 "$STUB/calls" | grep -c '^ssh omit .*systemd-run --user')"
+eq "from the Mac: start-proxy.sh ran once" 1 "$(count start-proxy)"
+has "from the Mac: omit's last line comes back" "omit, mac, deus, infra and ha run ${B:0:9} or a later commit" "$(printf '%s\n' "$out" | tail -n 1)"
+eq "from the Mac: no line of omit's log is printed twice" 1 "$(printf '%s\n' "$out" | grep -c '^omit ')"
+
+setup handfail
+all_on "$B"; echo other >"$STUB/start.fail"
+out="$(from_mac "$B")"
+eq "from the Mac, omit fails: exits 1" 1 "$?"
+has "from the Mac, omit fails: the error comes back" "error: could not compile mike" "$out"
+
+setup handdrop
+all_on "$B"; echo 3 >"$STUB/drop"
+out="$(from_mac "$B")"
+eq "from the Mac, the connection drops three times: exits 0" 0 "$?"
+eq "from the Mac, the connection drops: one deploy ran" 1 "$(count start-proxy)"
+
+setup handdown
+all_on "$B"; : >"$STUB/omit.down"
+out="$(from_mac "$B")"
+eq "from the Mac, omit is unreachable: exits 1" 1 "$?"
+has "from the Mac, omit is unreachable: says nothing was deployed" "nothing was deployed" "$out"
+eq "from the Mac, omit is unreachable: no step ran" 0 "$(count start-proxy)"
+
+setup handdry
+out="$(from_mac --dry-run "$B")"
+eq "from the Mac, dry run: exits 0" 0 "$?"
+has "from the Mac, dry run: prints omit's steps" "omit:  git -C $co fetch" "$out"
+eq "from the Mac, dry run: no unit was started" 0 "$(grep -c systemd-run "$STUB/calls")"
 
 echo "test-deploy-everywhere: $pass passed, $fail failed, $notrun not run"
 [[ $fail -eq 0 ]]
