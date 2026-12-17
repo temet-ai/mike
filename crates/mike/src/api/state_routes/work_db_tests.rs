@@ -19,8 +19,9 @@ async fn scoped_work_reads_the_same_in_every_state_route() -> anyhow::Result<()>
     let pool = served.persist.pool();
     delivery_due_an_hour_ago(pool).await?;
     sqlx::query(
-        "INSERT INTO llm.calls (role, model, outcome, actor, request_body)
-         SELECT 'steerer', 'test/model', 'ok', 'steering_delivery', '{\"ask\": 1}'
+        "INSERT INTO llm.calls (role, model, outcome, actor, request_body, created_at)
+         SELECT 'steerer', 'test/model', 'ok', 'steering_delivery', '{\"ask\": 1}',
+                now() - interval '1 minute'
            FROM generate_series(1, 5)",
     )
     .execute(pool)

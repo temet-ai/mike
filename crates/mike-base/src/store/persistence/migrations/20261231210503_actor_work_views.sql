@@ -13,6 +13,8 @@ SET LOCAL lock_timeout = '2s';
 --   refused: a limit, a pause, or no machine that can serve it. ready: the claim takes it now.
 -- Two claims take parameters. The session judge's allowance is read for the model and rubric of the
 -- newest attempt, and the roster's window is the WINDOW of mike-launch's roster_worker.
+-- A machine speaks through the record its loop wrote in this boot. One without a record can take the
+-- work, so a loop that never started is noticed. A build that does not know the loop says nothing.
 CREATE VIEW state.session_work_standing AS
 WITH actors (actor, worker) AS (
     VALUES ('turn_judge', 'session_job:turn_judge'),
@@ -28,17 +30,18 @@ WITH actors (actor, worker) AS (
 ),
 loops AS MATERIALIZED (
     SELECT a.actor, m.machine_uuid, m.up, m.started_at,
-           CASE WHEN w.last_outcome = 'declined' THEN 'cannot_serve'
+           CASE WHEN NOT coalesce(b.expected_workers @> ARRAY[a.worker], true) THEN 'other_build'
+                WHEN w.last_outcome = 'declined' THEN 'cannot_serve'
                 WHEN w.last_skip IN ('toggle_off', 'disabled_setting') THEN 'off'
                 WHEN w.last_skip IN ('cannot_serve', 'machine_fenced', 'newer_build',
                                      'state_unavailable') THEN 'cannot_serve'
                 WHEN w.last_skip IN ('call_limit_reached', 'usage_limited') THEN 'call_limit'
                 ELSE 'able' END AS says
       FROM state.machine_now m
+      JOIN state.boots b ON b.id = m.boot_id
      CROSS JOIN actors a
       LEFT JOIN state.workers w
              ON w.machine_uuid = m.machine_uuid AND w.boot_id = m.boot_id AND w.worker = a.worker
-     WHERE m.boot_id IS NOT NULL
 ),
 fleet AS MATERIALIZED (
     SELECT actor,
@@ -47,7 +50,7 @@ fleet AS MATERIALIZED (
            bool_or(says = 'call_limit') AS any_limited,
            min(started_at) FILTER (WHERE says = 'able') AS able_since
       FROM loops
-     WHERE up
+     WHERE up AND says <> 'other_build'
      GROUP BY actor
 ),
 judge AS MATERIALIZED (
@@ -61,8 +64,11 @@ judge AS MATERIALIZED (
 ),
 inputs AS (
     SELECT w.id AS work_id, w.session_id, w.actor_kind AS actor, w.actor_instance,
-           i.id AS input_id, i.changed_at, i.failures AS attempts, w.updated_at,
+           i.id AS input_id, GREATEST(i.failures, w.attempts) AS attempts, w.updated_at,
+           GREATEST(i.changed_at, CASE WHEN settle.held AND l.last_active_at < now() - interval '20 hours'
+                                       THEN l.last_active_at + interval '20 hours' END) AS changed_at,
            GREATEST(i.due_at, w.due_at, t.judge_next_attempt_at, earlier.done_at,
+                    pause.until_at, tries.free_at,
                     CASE WHEN settle.held AND l.lifecycle <> 'ended'
                          THEN l.last_active_at + interval '20 hours' END) AS due_at,
            s.machine_uuid AS host,
@@ -88,10 +94,7 @@ inputs AS (
                WHEN i.due_at > now() THEN 'scheduled/due_later'
                WHEN w.due_at > now()
                    THEN 'waiting/' || coalesce(nullif(w.retry_reason, ''), 'due_later')
-               WHEN w.actor_kind NOT IN ('judge_effect', 'steering_delivery')
-                    AND EXISTS (SELECT 1 FROM state.session_resource_pause p
-                                 WHERE p.resource = 'session/' || w.session_id AND p.until_at > now())
-                   THEN 'refused/session_cap'
+               WHEN pause.until_at > now() THEN 'refused/session_cap'
                WHEN t.judge_next_attempt_at > now() THEN 'waiting/judge_backoff'
                WHEN settle.held AND l.lifecycle <> 'ended'
                     AND l.last_active_at > now() - interval '20 hours' THEN 'scheduled/session_open'
@@ -114,6 +117,9 @@ inputs AS (
                      ii.evidence_seq, ii.phase, ii.id
             LIMIT 1
            ) i
+      LEFT JOIN state.session_resource_pause pause
+             ON w.actor_kind NOT IN ('judge_effect', 'steering_delivery')
+            AND pause.resource = 'session/' || w.session_id
       LEFT JOIN memory.operator_turns t ON w.actor_kind = 'turn_judge' AND t.id = i.turn_id
       LEFT JOIN LATERAL (
            SELECT true AS held
@@ -130,24 +136,25 @@ inputs AS (
               AND (e.precedence, e.id) < (i.precedence, i.id)
            ) earlier ON true
       LEFT JOIN LATERAL (
-           SELECT bool_or(a.window_started_at >= now() - interval '24 hours'
-                          AND a.window_attempts >= j.daily_limit) AS spent,
-                  bool_or(a.consecutive_failures > 0
-                          AND a.last_attempt_at
-                              + least(interval '5 minutes'
-                                      * power(2, least(a.consecutive_failures, 10) - 1),
-                                      interval '24 hours') >= now()) AS backoff
-             FROM judge j
-             JOIN session_judges.attempts a
-               ON a.judge_model = j.judge_model AND a.rubric_version = j.rubric_version
-            WHERE w.actor_kind = 'session_judge' AND a.session_id = w.session_id
+           SELECT held.allowed_at >= now() AS spent, held.retry_at >= now() AS backoff,
+                  GREATEST(held.allowed_at, held.retry_at) AS free_at
+             FROM (SELECT CASE WHEN a.window_attempts >= j.daily_limit
+                               THEN a.window_started_at + interval '24 hours' END AS allowed_at,
+                          CASE WHEN a.consecutive_failures > 0
+                               THEN a.last_attempt_at
+                                    + least(interval '5 minutes'
+                                            * power(2, least(a.consecutive_failures, 10) - 1),
+                                            interval '24 hours') END AS retry_at
+                     FROM judge j
+                     JOIN session_judges.attempts a
+                       ON a.judge_model = j.judge_model AND a.rubric_version = j.rubric_version
+                    WHERE w.actor_kind = 'session_judge' AND a.session_id = w.session_id) held
            ) tries ON true
      WHERE w.status <> 'waiting' AND w.actor_kind <> 'roster_side_call'
 ),
 roster AS (
     SELECT w.id AS work_id, w.session_id, w.actor_kind AS actor, w.actor_instance,
-           NULL::bigint AS input_id, w.input_changed_at AS changed_at, w.attempts,
-           w.updated_at,
+           NULL::bigint AS input_id, w.attempts, w.updated_at, w.input_changed_at AS changed_at,
            GREATEST(w.due_at, w.input_closed_at + interval '2 minutes',
                     g.updated_at + interval '15 minutes') AS due_at,
            s.machine_uuid AS host,
@@ -203,7 +210,7 @@ hosted AS (
                WHEN o.actor <> 'steering_delivery' AND f.all_off THEN 'off/switched_off'
            END AS stopped,
            CASE
-               WHEN o.actor = 'steering_delivery' AND h.says <> 'able' THEN 'refused/' || h.says
+               WHEN o.actor = 'steering_delivery' AND h.says NOT IN ('able', 'other_build') THEN 'refused/' || h.says
                WHEN o.actor <> 'steering_delivery' AND NOT f.any_able
                    THEN CASE WHEN f.any_limited THEN 'refused/call_limit'
                              ELSE 'refused/cannot_serve' END
@@ -232,12 +239,13 @@ COMMENT ON VIEW state.session_work_standing IS
 --   completed, useful: inputs finished, and those that stored a result. For the roster they are the
 --     sessions whose last refresh is in the period. For supply_verdict they are verdicts stored.
 --   p50, p95, p99: seconds from the change to the result, without superseded and skipped inputs.
---   calls, refused_calls: model calls made, and calls a limit refused. A call made for a piece of
+--   calls, refused_calls: model calls made, also those without a receipt, and calls a limit refused. A call made for a piece of
 --     session work counts under the actor of that work, and detail names the points it asked at.
 --   repeated_calls: successful calls that asked again what was answered in the period. In
 --     decisions.records that is each call after the first for one point, session, judged item,
 --     question set, state and questions. For other calls it is each after the third for one actor,
---     session, model and request, because a vote asks three times on purpose.
+--     session, model and request, because a vote asks three times on purpose. Only bodies of one
+--     stored size are read and compared, since reading every body of a week takes over 10 seconds.
 --   A column is null where the actor has nothing that could be counted.
 -- The planner expects one decision record for a period and then joins it to every call of the period
 -- in turn, which takes 3 seconds for a day. Without nested loops a day takes 0.2 seconds.
@@ -263,33 +271,54 @@ WITH made AS MATERIALIZED (
       LEFT JOIN state.session_inputs i ON i.id = sc.input_id
       LEFT JOIN state.session_work w ON w.id = i.work_id
      WHERE c.created_at >= p_from AND c.created_at < p_to
+    UNION ALL
+    SELECT a.id, NULL, a.session_id, NULL, a.role, a.outcome, NULL, a.created_at, NULL,
+           coalesce(w.actor_kind, a.actor,
+                    CASE a.role WHEN 'judge_worker' THEN 'turn_judge' ELSE a.role END),
+           coalesce(a.actor, a.role), false
+      FROM llm.call_admissions a
+      LEFT JOIN state.session_calls sc ON sc.admission_id = a.id
+      LEFT JOIN state.session_inputs i ON i.id = sc.input_id
+      LEFT JOIN state.session_work w ON w.id = i.work_id
+     WHERE a.call_id IS NULL AND a.created_at >= p_from AND a.created_at < p_to
 ),
 decided AS MATERIALIZED (
-    SELECT coalesce(m.actor, r.point) AS actor,
+    SELECT coalesce(m.actor, r.point) AS actor, r.id, r.created_at, r.point, r.session_id,
            coalesce(r.composed #>> '{verdict,item_id}', r.composed ->> 'item_id') AS item,
-           row_number() OVER (
-               PARTITION BY coalesce(m.actor, r.point), r.point, r.session_id,
-                            coalesce(r.composed #>> '{verdict,item_id}', r.composed ->> 'item_id'),
-                            r.question_set_hash, jsonb_hash_extended(r.state, 0),
-                            jsonb_hash_extended(r.questions, 0)
-               ORDER BY r.created_at, r.id) AS nth
+           r.question_set_hash, r.state, r.questions,
+           pg_column_size(r.state) AS state_size, pg_column_size(r.questions) AS questions_size
       FROM decisions.records r
       LEFT JOIN made m ON m.generation_id = r.generation_id AND m.role = 'decision'
      WHERE r.created_at >= p_from AND r.created_at < p_to AND r.outcome = 'ok'
 ),
-asked AS (
-    SELECT m.actor,
-           row_number() OVER (PARTITION BY m.actor, m.session_id, m.model,
-                                           jsonb_hash_extended(m.request_body, 0)
-                              ORDER BY m.created_at, m.id) AS nth
-      FROM made m
-     WHERE m.role <> 'decision' AND m.outcome = 'ok' AND m.request_body IS NOT NULL
+decided_again AS (
+    SELECT actor,
+           row_number() OVER (PARTITION BY actor, point, session_id, item, question_set_hash,
+                                           jsonb_hash_extended(state, 0),
+                                           jsonb_hash_extended(questions, 0)
+                              ORDER BY created_at, id) AS nth
+      FROM (SELECT d.*, count(*) OVER (PARTITION BY d.actor, d.point, d.session_id, d.item,
+                                                    d.question_set_hash, d.state_size,
+                                                    d.questions_size) AS alike
+              FROM decided d) sized
+     WHERE alike > 1
+),
+asked_again AS (
+    SELECT actor,
+           row_number() OVER (PARTITION BY actor, session_id, model,
+                                           jsonb_hash_extended(request_body, 0)
+                              ORDER BY created_at, id) AS nth
+      FROM (SELECT m.*, count(*) OVER (PARTITION BY m.actor, m.session_id, m.model,
+                                                    pg_column_size(m.request_body)) AS alike
+              FROM made m
+             WHERE m.role <> 'decision' AND m.outcome = 'ok' AND m.request_body IS NOT NULL) sized
+     WHERE alike > 3
 ),
 repeats AS (
     SELECT actor, count(*) AS calls
-      FROM (SELECT actor FROM decided WHERE nth > 1
+      FROM (SELECT actor FROM decided_again WHERE nth > 1
             UNION ALL
-            SELECT actor FROM asked WHERE nth > 3) again
+            SELECT actor FROM asked_again WHERE nth > 3) again
      GROUP BY actor
 ),
 points AS (
@@ -355,7 +384,8 @@ COMMENT ON FUNCTION state.actor_progress(timestamptz, timestamptz) IS
 
 -- One row for each actor that takes work per session, judges supplied items or keeps project
 -- knowledge, and for any other actor that repeats its calls. The counts are null for an actor whose
--- work is not queued per piece. problems names what needs attention, and its limits are written
+-- work is not queued per piece. An input given up after its eighth failure counts as failed for a
+-- day. problems names what needs attention, and its limits are written
 -- only here: off, left_out and scheduled work never makes a problem.
 CREATE VIEW state.actor_work AS
 WITH actors (actor, position) AS (
@@ -368,6 +398,11 @@ WITH actors (actor, position) AS (
 pieces AS (
     SELECT actor, standing, ready_since, changed_at, attempts, updated_at
       FROM state.session_work_standing
+    UNION ALL
+    SELECT w.actor_kind, 'failed', NULL, i.changed_at, i.failures, i.completed_at
+      FROM state.session_inputs i
+      JOIN state.session_work w ON w.id = i.work_id
+     WHERE i.completed_at > now() - interval '24 hours' AND i.failures >= 8
     UNION ALL
     SELECT 'knowledge_' || k.purpose,
            CASE WHEN k.expires_at > now() THEN 'running'

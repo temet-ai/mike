@@ -105,6 +105,18 @@ async fn actor_progress_counts_repeats_and_votes() -> anyhow::Result<()> {
     finished_input(pool, first, 2, 9_000, "superseded", None).await?;
     finished_input(pool, first, 3, 9_000, "policy_skip", None).await?;
 
+    finished_input(pool, second, 4, 9_000, "policy_skip", None).await?;
+    sqlx::query("UPDATE state.session_inputs SET failures = 8 WHERE source_id = 4")
+        .execute(pool)
+        .await?;
+    sqlx::query(
+        "INSERT INTO llm.call_admissions (attempt_uuid, limiter_scope, role, provider, actor)
+         VALUES ($1, 'global', 'side_call', 'openrouter', 'thread_pick')",
+    )
+    .bind(Uuid::new_v4())
+    .execute(pool)
+    .await?;
+
     let now = Utc::now();
     let progress: HashMap<String, ActorProgress> = persist
         .read_actor_progress(now - TimeDelta::hours(1), now + TimeDelta::minutes(5))
@@ -128,13 +140,16 @@ async fn actor_progress_counts_repeats_and_votes() -> anyhow::Result<()> {
     assert_eq!(guard.calls_without_price, 7);
 
     let judge = of("turn_judge");
-    assert_eq!((judge.completed, judge.useful), (Some(3), Some(1)));
+    assert_eq!((judge.completed, judge.useful), (Some(4), Some(1)));
     for secs in [judge.p50_secs, judge.p95_secs, judge.p99_secs] {
         assert!(
             secs.is_some_and(|secs| (secs - 100.0).abs() < 5.0),
             "{secs:?}"
         );
     }
+    let picks = of("thread_pick");
+    assert_eq!((picks.calls, picks.calls_without_price), (1, 1));
+
     let earlier = persist
         .read_actor_progress(now - TimeDelta::hours(2), now - TimeDelta::hours(1))
         .await?;
@@ -147,5 +162,11 @@ async fn actor_progress_counts_repeats_and_votes() -> anyhow::Result<()> {
     let row = |actor: &str| work.iter().find(|row| row.actor == actor);
     assert_eq!(row("steering_delivery").map(|row| row.ready), Some(Some(0)));
     assert_eq!(row("supply_verdict").map(|row| row.ready), Some(None));
+    let given_up = row("turn_judge").cloned().unwrap_or_default();
+    assert_eq!(
+        (given_up.failed, given_up.most_attempts),
+        (Some(1), Some(8))
+    );
+    assert_eq!(given_up.problems, ["keeps_failing"]);
     db.cleanup().await
 }

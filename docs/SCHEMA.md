@@ -996,7 +996,7 @@ in [`ARCHITECTURE.md`](ARCHITECTURE.md#decision-mike-state-records-what-each-run
 
 ### `state.session_work_standing` (view)
 
-`20261231210502`. One row per open `state.session_work` row, by the input its claim would look at
+`20261231210503`. One row per open `state.session_work` row, by the input its claim would look at
 first: `work_id`, `session_id`, `actor`, `actor_instance`, `input_id`, `standing` (`ready`, `running`,
 `refused`, `waiting`, `scheduled`, `left_out`, `off`, `failed`), `held_by` (the reason), `ready_since`
 (the later of its due time and the start of the oldest boot that can take it), `changed_at`,
@@ -1005,7 +1005,7 @@ judge's allowance is read for the model and rubric of the newest attempt.
 
 ### `state.actor_progress(p_from, p_to)` (function)
 
-`20261231210502`, STABLE. One row per actor that finished work or called a model in `[p_from, p_to)`:
+`20261231210503`, STABLE. One row per actor that finished work or called a model in `[p_from, p_to)`:
 `completed`, `useful`, `last_useful_at`, `p50_secs`, `p95_secs`, `p99_secs` (change to result, without
 superseded and skipped inputs), `calls`, `refused_calls`, `repeated_calls`, `cost_usd`,
 `calls_without_price`, `cost_per_useful_usd` and `detail` (the points asked at). A call made for a
@@ -1016,7 +1016,7 @@ session, model and request. The roster's figures are each session's last refresh
 
 ### `state.actor_work` (view)
 
-`20261231210502`. One row per actor with queued work, for `supply_verdict` and its history, for project
+`20261231210503`. One row per actor with queued work, for `supply_verdict` and its history, for project
 knowledge by purpose, and for any other actor that repeats its calls: the count of each standing,
 `oldest_ready_secs`, `oldest_held_secs`, `most_attempts`, the last 24 hours of `state.actor_progress`
 and `problems`. The limits behind `problems` are in the view. Read through
@@ -7831,7 +7831,7 @@ and the `wright_checks` MCP tool read and write it while mike runs.
 
 Changes to the seeded set since then:
 
-- `20261231210503_wright_scoped_work_check.sql` (#782) adds `scoped_work_stuck`: each actor in `state.actor_work` with a problem.
+- `20261231210504_wright_scoped_work_check.sql` (#782) adds `scoped_work_stuck`: each actor in `state.actor_work` with a problem.
 - `20261217100003_wright_state_checks.sql` (#633) adds four checks that read the states, each through `bounded::findings`: `lease_without_live_holder` (`state.worker_roles` status `holder_down`, `stopped` or `held_by_nobody`), `setting_machine_cannot_run` (the `setting:<key>` rows of `state.machine_now.capabilities`: an up holder that cannot run its setting, or a setting no up machine can run), `judged_after_end` (judge calls more than an hour after `sessions.session_lifecycle.ended_at`; param `window_hours` 24) and `calls_without_session` (`llm.calls` rows with no session whose actor is in `params.actors`, the `SESSION_ACTORS` list; `window_hours` 24). A block sent twice is the existing `injection_repeats`.
 - `20261120166500_wright_waste_checks.sql` adds `idle_polls` (a statement run often by a role in `params.roles` that changes or returns almost no rows per call), `steering_work_without_reader` (steerer LLM calls made after their steerer was disabled or deleted, and acceptance-criteria writer calls made while no verifier is enabled) and `stale_launches` (open launches the launch reaper should have closed). It deletes the check `orphan_launches` and its remedy `close_orphan_launches` with every row that referred to them (investigations, follow-ups, inbox entries, the remedy's actions and changes, the check's runs, problems, episodes and causes), and narrows the `wright.remedies` CHECK constraints to the kinds `setting` and `notice` and the actions `notify_undelivered_sender`, `set_setting` and `disable_filter_rule`.
 - `20261120166950_wright_checks_heal_unchanged_evidence.sql`: `slow_queries` (new param `stale_grace_minutes`) and `idle_polls` leave a statement unflagged, so its problem heals, when nothing has called it since its evidence, and do not reopen a closed problem from evidence that has not changed.

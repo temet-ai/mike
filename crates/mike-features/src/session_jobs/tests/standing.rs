@@ -72,12 +72,18 @@ fn set(table: &str, change: &str) -> String {
     format!("UPDATE {table} SET {change} WHERE {key} = $1")
 }
 
-fn judge_cases() -> Vec<Case> {
-    let due = |actor: &str| queue(actor, "closed", 1, PAST);
-    let pause = "INSERT INTO state.session_resource_pause (resource, until_at)
+fn due(actor: &str) -> String {
+    queue(actor, "closed", 1, PAST)
+}
+
+fn pause() -> String {
+    "INSERT INTO state.session_resource_pause (resource, until_at)
                  VALUES ('session/' || $1, now() + interval '1 hour')"
-        .to_owned();
-    let open_turn = format!(
+        .to_owned()
+}
+
+fn open_turn() -> String {
+    format!(
         "INSERT INTO memory.turn_facts
                 (operator_turn_id, session_id, builder_version, built_at, max_request_id,
                  prompt_kind, prompt_kind_at_close, next_state, next_state_at_close, text_chars,
@@ -85,7 +91,10 @@ fn judge_cases() -> Vec<Case> {
          VALUES ({TURN}, $1, 'test', now(), {REQUEST}, 'genuine', 'genuine', 'none_session_settled',
                  'none_session_settled', 1, 1, false, false, 'next_prompt', 'report', 'test')
          ON CONFLICT (operator_turn_id) DO UPDATE SET next_state = EXCLUDED.next_state"
-    );
+    )
+}
+
+fn turn_judge_cases() -> Vec<Case> {
     let quiet = set(
         "sessions.sessions",
         "last_seen = now() - interval '25 hours', first_seen = now() - interval '26 hours'",
@@ -150,21 +159,26 @@ fn judge_cases() -> Vec<Case> {
         case(
             "an open session",
             "turn_judge",
-            vec![open_turn, queue("turn_judge", "facts", 1, PAST)],
+            vec![open_turn(), queue("turn_judge", "facts", 1, PAST)],
             "scheduled",
             Some("session_open"),
         ),
         case(
             "a paused session",
             "turn_judge",
-            vec![pause.clone(), due("turn_judge")],
+            vec![pause(), due("turn_judge")],
             "refused",
             Some("session_cap"),
         ),
+    ]
+}
+
+fn session_judge_cases() -> Vec<Case> {
+    vec![
         case(
             "effects pass a pause",
             "judge_effect",
-            vec![pause, due("judge_effect")],
+            vec![pause(), due("judge_effect")],
             "ready",
             None,
         ),
@@ -254,7 +268,8 @@ async fn ready_is_what_the_claim_takes() -> anyhow::Result<()> {
     let fx = Fixture::new().await?;
     let db = &fx.persist;
     heartbeat(db, fx.executor.machine, 5.0).await?;
-    for case in judge_cases().into_iter().chain(step_cases()) {
+    let cases = [turn_judge_cases(), session_judge_cases(), step_cases()];
+    for case in cases.into_iter().flatten() {
         let (session, _) = fx.session(case.kind).await?;
         let clear = "DELETE FROM state.session_work WHERE session_id = $1";
         run_on(db, session, clear).await?;
@@ -284,6 +299,8 @@ async fn ready_is_what_the_claim_takes() -> anyhow::Result<()> {
         run_on(db, session, clear).await?;
     }
     steps_wait_for_the_step_before(&fx).await?;
+    work_is_ready_from_the_end_of_a_pause(&fx).await?;
+    an_older_build_says_nothing_about_a_loop(&fx).await?;
     fx.db.cleanup().await
 }
 
@@ -309,6 +326,56 @@ async fn steps_wait_for_the_step_before(fx: &Fixture) -> anyhow::Result<()> {
     let after = standings(db, session, "fleet_steerer").await?;
     assert_eq!(names(after), ["ready"]);
     assert!(take().await?.is_some());
+    Ok(())
+}
+
+async fn work_is_ready_from_the_end_of_a_pause(fx: &Fixture) -> anyhow::Result<()> {
+    let db = &fx.persist;
+    sqlx::query("UPDATE state.boots SET started_at = now() - interval '1 day'")
+        .execute(db.pool())
+        .await?;
+    let (session, _) = fx.session("interactive").await?;
+    for statement in [
+        "DELETE FROM state.session_work WHERE session_id = $1".to_owned(),
+        "INSERT INTO state.session_resource_pause (resource, until_at)
+         VALUES ('session/' || $1, now() - interval '1 minute')"
+            .to_owned(),
+        queue("turn_judge", "closed", 1, "now() - interval '3 hours'"),
+    ] {
+        run_on(db, session, &statement).await?;
+    }
+    let waited: f64 = sqlx::query_scalar(
+        "SELECT EXTRACT(EPOCH FROM now() - ready_since)::float8 FROM state.session_work_standing
+          WHERE session_id = $1 AND standing = 'ready'",
+    )
+    .bind(session)
+    .fetch_one(db.pool())
+    .await?;
+    assert!((55.0..120.0).contains(&waited), "{waited}");
+    Ok(())
+}
+
+async fn an_older_build_says_nothing_about_a_loop(fx: &Fixture) -> anyhow::Result<()> {
+    let db = &fx.persist;
+    let older = executor(db).await?;
+    heartbeat(db, older.machine, 5.0).await?;
+    sqlx::query("UPDATE state.boots SET expected_workers = ARRAY['judge_worker'] WHERE id = $1")
+        .bind(older.boot_id)
+        .execute(db.pool())
+        .await?;
+    let off = WorkerRow {
+        boot_id: Some(fx.executor.boot_id),
+        last_skip: Some(Skip::ToggleOff.as_str().to_owned()),
+        ..blank_row(&super::super::TURN)
+    };
+    db.upsert_worker_rows(fx.executor.machine, &[off]).await?;
+    let said: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT held_by FROM state.session_work_standing
+          WHERE actor = 'turn_judge' AND standing = 'off'",
+    )
+    .fetch_all(db.pool())
+    .await?;
+    assert_eq!(said, ["switched_off"]);
     Ok(())
 }
 
