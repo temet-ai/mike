@@ -2,7 +2,7 @@
 title: Portable projects and project knowledge
 status: active
 created: 2026-09-20
-updated: 2026-11-15
+updated: 2026-12-17
 summary: Link checkouts on multiple machines, synchronize original documents and lessons, and retrieve project evidence through Mike MCP.
 ---
 
@@ -147,13 +147,15 @@ The built-in checkout sources are listed below.
 | `skills` | `<location root>/.claude/skills/` | `<skill>/SKILL.md`, one level down |
 | `instructions` | `<location root>/` | `CLAUDE.md`, `AGENTS.md`, `.claude/rules/` and `.claude/agents/`; excludes instruction bodies beginning with `<!-- mike-learning-generated:v1 -->` |
 
-A missing source root keeps the earlier index and records the missing-root condition. For each new or changed file the index stores UTF-8 text, a content hash and frontmatter in the revision metadata (`name`, `description`, nested `metadata.type`). The revision `kind` is
+A missing source root keeps the earlier index and records the missing-root condition once. The
+source then waits without being retried until its folder or its location returns. For each new or changed file the index stores UTF-8 text, a content hash and frontmatter in the revision metadata (`name`, `description`, nested `metadata.type`). The revision `kind` is
 the frontmatter `kind`, `type` or `metadata.type`, else `memory`, `skill` or `instruction`; the
 title is the frontmatter `name`. The frontmatter reader handles flat keys, one
 nested level, lists and folded or literal block scalars; a file whose frontmatter
 it cannot read is still indexed by its body, with `frontmatter_error` in the
 metadata. A source has a durable inventory of paths, file identities, sizes, timestamps and
-hashes. The collector opens new or changed files and paths named by write events.
+hashes. The collector opens new files, files whose size, timestamps or identity changed, and
+files named by a filesystem event. Only a content audit opens the other files.
 A file that changes during reading or contains invalid UTF-8 leaves the earlier index
 in place. A missing file under an inspected root leaves current search. Its previous
 revisions remain readable by reference. Removing a managed declaration retires its
@@ -165,17 +167,37 @@ Removing that declaration leaves the external source and its documents intact.
 
 The worker listens for local filesystem events and location changes. It checks due work
 at least every 30 seconds when idle. It schedules metadata reconciliation after
-15 minutes and a content audit after six hours. A restart schedules verification
+15 minutes. A content audit reads every file of a source or checkout once a day, with
+the first audit six hours after the source or checkout is added. The next audit moves
+24 hours ahead when an audit finishes, so one that fails or falls due during a
+reconciliation stays due. A restart schedules verification
 in pages of 32, starting with the oldest successful verification before this boot.
 Each page marks the selected rows pending in the database. An interrupted restart
 keeps those rows due and preserves independent retry deadlines. The worker
 allows four jobs at once, 512 watch routes and 512 watched directories. Excess
-directories and unavailable watchers rely on reconciliation. Each job can retain
-128 dirty paths before switching to a full content check.
+directories and unavailable watchers rely on reconciliation. When the watcher drops
+events, every watched source and checkout is compared by size and timestamps, which
+reads no unchanged file. Each job keeps the first 128 paths named by events; a file
+named beyond those is read if its size or timestamps changed.
 
-For a live check, take two snapshots of `state.knowledge_work` grouped by machine
-and purpose. Compare counters for files checked, body bytes, unchanged bytes and
-updates. For a changed file measure from the edit until `search_project_knowledge`
+A source whose folder is missing waits with `due_at` set to `infinity`. A catalog that
+finds the folder again makes the source due. The catalog runs within seconds when a
+watched built-in folder appears, and otherwise at its next reconciliation, at most
+15 minutes later or after a restart. A change to the location's presence, path or owner
+also makes the source due.
+
+For a live check, run the [knowledge read checks](measurements/knowledge-reads.sql) twice,
+24 hours apart, passing the start of the commit that the machines should run.
+
+```sh
+docker exec -i armitage-pg psql -U mike_adhoc -d claude_proxy -X -v build=<commit> < docs/measurements/knowledge-reads.sql
+```
+
+The counters accumulate, so subtract the first `body_bytes` from the second to get the bytes
+read in between. Match the sources with a missing folder by `id`: one whose folder stayed
+absent shows `waiting` true, 0 attempts and the same `fence`, which rises on every claim.
+
+For a changed file measure from the edit until `search_project_knowledge`
 returns its new text. Check the embedding worker separately when enabled.
 
 ### Where a source's root comes from

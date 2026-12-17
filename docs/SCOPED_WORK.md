@@ -2,7 +2,7 @@
 title: Scoped work and actor continuity
 status: draft
 created: 2026-12-12
-updated: 2026-12-12
+updated: 2026-12-17
 summary: Ownership, durable progress, admission and the extension contract for session, project and machine work.
 ---
 
@@ -190,8 +190,13 @@ would need inspection the worker leaves the location in place.
 When the checkout directory is missing and the location is already marked gone,
 the catalog keeps its pending generation and stops scheduling retries. The checkout
 observer still reconciles the location. A change to its presence, root or owner
-makes the catalog due again. An incoming file hint can also wake it. Permission
-errors and missing directories at locations still marked present retain backoff.
+makes the catalog due again. An incoming file hint can also wake it. For a catalog,
+permission errors and missing directories at locations still marked present retain backoff.
+
+A source whose own folder is missing records the failure once and stops scheduling
+retries, whether or not its location is marked gone. File hints are kept but do not wake
+it. A catalog that finds the folder, or a change to the location, makes it due again.
+Other errors retain backoff.
 
 ## Verification and rollout
 

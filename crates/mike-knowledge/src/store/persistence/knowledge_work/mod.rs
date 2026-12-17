@@ -83,10 +83,10 @@ impl Claim {
           dirty=CASE WHEN pending=$2 THEN '{}' ELSE dirty END,
           body_bytes=body_bytes+$4, unchanged_bytes=unchanged_bytes+$5,
           files_checked=files_checked+$6,updates=updates+$7,
-          audit_at=CASE WHEN audit_at<=now() THEN now()+interval '6 hours' ELSE audit_at END,
+          audit_at=CASE WHEN $9 THEN now()+interval '24 hours' ELSE audit_at END,
           reconcile_at=now()+interval '15 minutes',
           due_at=CASE WHEN pending>$2 THEN now() ELSE least(now()+interval '15 minutes',
-               CASE WHEN audit_at<=now() THEN 'infinity'::timestamptz ELSE audit_at END) END
+               CASE WHEN NOT $9 THEN audit_at END) END
           WHERE id=$1 AND fence=$8 AND expires_at>clock_timestamp() RETURNING id",
         )
         .bind(self.id)
@@ -97,6 +97,7 @@ impl Claim {
         .bind(cost.files)
         .bind(i64::from(cost.changed))
         .bind(self.fence)
+        .bind(self.audit)
         .fetch_one(&mut **tx)
         .await?;
         Ok(())
@@ -105,18 +106,56 @@ impl Claim {
     pub async fn defer(&self, db: &PersistHandle, error: &str) -> Result<(), PersistError> {
         let mut tx = db.pool().begin().await?;
         self.lock(&mut tx).await?;
-        if let Some(source) = self.source_uuid {
-            sqlx::query(
-                "UPDATE memory.knowledge_sources SET last_failure=$2,last_failure_at=now(),
-                last_failure_generation=generation WHERE source_uuid=$1",
-            )
-            .bind(source)
-            .bind(error)
-            .execute(&mut *tx)
-            .await?;
-        }
+        self.record_failure(&mut tx, error).await?;
         self.retry(&mut tx, error).await?;
         tx.commit().await?;
+        Ok(())
+    }
+
+    pub async fn wait_for_root(
+        &self,
+        db: &PersistHandle,
+        error: &str,
+    ) -> Result<bool, PersistError> {
+        let mut tx = db.pool().begin().await?;
+        self.lock(&mut tx).await?;
+        let parked = sqlx::query(
+            "UPDATE state.knowledge_work SET expires_at=NULL, attempts=0, last_error=NULL,
+                    reason='root_absent', due_at='infinity'
+              WHERE id=$1 AND fence=$2 AND pending=$3 AND purpose='collect'
+                AND expires_at>clock_timestamp()",
+        )
+        .bind(self.id)
+        .bind(self.fence)
+        .bind(self.pending)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected()
+            == 1;
+        if parked && !self.already_failed(error) {
+            self.record_failure(&mut tx, error).await?;
+        }
+        tx.commit().await?;
+        Ok(parked)
+    }
+
+    pub fn already_failed(&self, error: &str) -> bool {
+        self.last_failure.as_deref() == Some(error)
+            && self.last_failure_generation == self.generation
+    }
+
+    async fn record_failure(&self, tx: &mut Tx<'_>, error: &str) -> Result<(), PersistError> {
+        let Some(source) = self.source_uuid else {
+            return Ok(());
+        };
+        sqlx::query(
+            "UPDATE memory.knowledge_sources SET last_failure=$2,last_failure_at=now(),
+            last_failure_generation=generation WHERE source_uuid=$1",
+        )
+        .bind(source)
+        .bind(error)
+        .execute(&mut **tx)
+        .await?;
         Ok(())
     }
 
@@ -168,14 +207,21 @@ pub(crate) async fn enqueue(
     machine: Uuid,
     hints: Value,
 ) -> Result<(), PersistError> {
-    sqlx::query("UPDATE state.knowledge_work w SET pending=pending+1,
-        due_at=CASE WHEN expires_at IS NULL THEN now() ELSE due_at END,
+    sqlx::query(
+        "UPDATE state.knowledge_work w SET pending=pending+1,
+        due_at=CASE WHEN expires_at IS NOT NULL OR (purpose='collect' AND due_at='infinity')
+                    THEN due_at ELSE now() END,
         attempts=0,reason=h.reason,
-        dirty=CASE WHEN cardinality(dirty)+cardinality(h.paths)>128 OR '*'=ANY(dirty) THEN ARRAY['*']
-                   ELSE dirty || h.paths END
+        dirty=(SELECT coalesce(array_agg(path ORDER BY n),'{}') FROM (
+                 SELECT path,min(n) AS n FROM unnest(w.dirty || h.paths) WITH ORDINALITY u(path,n)
+                 GROUP BY path ORDER BY n LIMIT 128) kept)
         FROM jsonb_to_recordset($2) h(id bigint, paths text[], reason text)
-        WHERE w.machine_uuid=$1 AND w.id=h.id AND NOT retired")
-        .bind(machine).bind(hints).execute(db.pool()).await?;
+        WHERE w.machine_uuid=$1 AND w.id=h.id AND NOT retired",
+    )
+    .bind(machine)
+    .bind(hints)
+    .execute(db.pool())
+    .await?;
     Ok(())
 }
 

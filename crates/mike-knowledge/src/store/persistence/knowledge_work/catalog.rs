@@ -33,7 +33,7 @@ impl Claim {
     pub(crate) async fn publish_catalog(
         &self,
         db: &PersistHandle,
-        specs: &[Spec],
+        specs: &[(Spec, bool)],
         error: Option<&str>,
     ) -> Result<bool, PersistError> {
         let mut tx = db.pool().begin().await?;
@@ -65,18 +65,18 @@ impl Claim {
     async fn register(
         &self,
         tx: &mut Tx<'_>,
-        specs: &[Spec],
+        specs: &[(Spec, bool)],
     ) -> Result<(Vec<Uuid>, Vec<String>), PersistError> {
         let columns = SourceColumns {
             collectors: specs
                 .iter()
-                .map(|s| if s.declared { "declaration" } else { "builtin" }.to_owned())
+                .map(|(s, _)| if s.declared { "declaration" } else { "builtin" }.to_owned())
                 .collect(),
             owners: vec![self.location_uuid.unwrap_or(self.machine_uuid); specs.len()],
-            names: specs.iter().map(|s| s.name.clone()).collect(),
+            names: specs.iter().map(|(s, _)| s.name.clone()).collect(),
             roots: specs
                 .iter()
-                .map(|s| s.root.to_string_lossy().into_owned())
+                .map(|(s, _)| s.root.to_string_lossy().into_owned())
                 .collect(),
         };
         let rows = if self.location_uuid.is_some() {
@@ -87,9 +87,13 @@ impl Claim {
         let mut ids = Vec::new();
         let mut selected = Vec::new();
         let mut conflicts = Vec::new();
-        for (spec, row) in specs.iter().zip(rows) {
+        let mut present = Vec::new();
+        for ((spec, exists), row) in specs.iter().zip(rows) {
             if let Some(source) = row {
                 ids.push(source.source_uuid);
+                if *exists {
+                    present.push(source.source_uuid);
+                }
                 selected.push(serde_json::json!({"name":spec.name,"kind":spec.kind,"scope":spec.scope,"declared":spec.declared}));
             } else {
                 conflicts.push(spec.name.clone());
@@ -102,6 +106,7 @@ impl Claim {
              fence=w.fence+1, expires_at=NULL, indexed_generation=NULL, attempts=0, due_at=now(), reason='specification'
             WHERE w.retired OR w.specification IS DISTINCT FROM excluded.specification")
             .bind(self.machine_uuid).bind(self.location_uuid).bind(&ids).bind(&selected).execute(&mut **tx).await?;
+        wake_returned(tx, &present).await?;
         Ok((ids, conflicts))
     }
 
@@ -134,6 +139,17 @@ impl Claim {
             rows.join(", ")
         )))
     }
+}
+
+async fn wake_returned(tx: &mut Tx<'_>, present: &[Uuid]) -> Result<(), PersistError> {
+    sqlx::query(
+        "UPDATE state.knowledge_work SET due_at=now(), reason='root_returned'
+          WHERE source_uuid=ANY($1) AND purpose='collect' AND due_at='infinity' AND NOT retired",
+    )
+    .bind(present)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }
 
 async fn retire(tx: &mut Tx<'_>, location: Uuid, ids: &[Uuid]) -> Result<bool, PersistError> {
