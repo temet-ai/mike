@@ -1,0 +1,52 @@
+#!/bin/zsh -f
+# Runs mike's service in a herdr terminal (hc) named "mike", for launchd on the Mac:
+#   in-terminal COMMAND [ARGS...]      e.g. in-terminal ~/.config/openrouter/with-key ~/.local/bin/mike serve
+#
+# Why: macOS refuses a launchd agent the local network ("No route to host") for every build it has
+# not been told about, so each new mike build lost the capture database on omit. A program in a
+# herdr terminal counts as Herdr Core, which is allowed, whatever the build.
+#
+# launchd still owns the service: this script stays up while mike does, ends mike when launchd stops
+# the job, and exits when mike exits so that launchd starts it again. See mike's output with
+# `tail -f ~/.local/state/mike/logs/proxy.log`.
+set -u
+# The deploy asks a service's first program for --build-info to see if it is mike; that must do nothing here.
+[[ "${1:-}" == /* && -x "$1" ]] || { echo "usage: in-terminal /path/to/command [args...]" >&2; exit 2; }
+name=${MIKE_TERMINAL_NAME:-mike}
+record=$HOME/.local/state/mike/$name.terminal      # line 1: pid, line 2: when it started
+log=${MIKE_TERMINAL_LOG:-$HOME/.local/state/mike/logs/proxy.log}
+
+started() { LC_ALL=C ps -o lstart= -p "$1" 2>/dev/null; }
+# running: the recorded process, and not another one that was given its number since.
+running() {
+  local lines; [[ -f $record ]] || return 1
+  lines=("${(@f)$(<$record)}"); pid=${lines[1]:-}
+  [[ -n $pid && -n ${lines[2]:-} && "$(started $pid)" == "${lines[2]}" ]]
+}
+# mike drains its streams for up to 60 s after TERM.
+stop() {
+  running || { rm -f $record; return 0; }
+  kill -TERM $pid 2>/dev/null
+  for i in {1..350}; do running || break; sleep 0.2; done
+  running && kill -KILL $pid 2>/dev/null
+  rm -f $record
+}
+trap 'stop; exit 0' TERM INT HUP
+
+stop                                    # one left behind when this script itself was killed
+hc kill $name >/dev/null 2>&1
+environment=("${(@f)$(env)}")           # launchd's, so none of the terminal's own variables reach mike
+hc run --bg --rm --no-parent --outlive-parent --no-notify --name $name --cwd "$PWD" -- \
+  /usr/bin/env -i "${environment[@]}" /bin/sh -c '
+    record=$1 log=$2; shift 2
+    { echo $$; LC_ALL=C ps -o lstart= -p $$; } >"$record.new" && mv "$record.new" "$record"
+    echo "mike runs here; its output goes to $log"
+    exec "$@" >>"$log" 2>&1 </dev/null' sh "$record" "$log" "$@" ||
+  { echo "in-terminal: herdr did not start a terminal"; exit 1; }
+for i in {1..75}; do running && break; sleep 0.2; done
+running || { echo "in-terminal: nothing started in the terminal $name within 15 s"; exit 1; }
+echo "in-terminal: pid $pid runs in the herdr terminal $name"
+while running; do sleep 1; done
+echo "in-terminal: pid $pid has exited"
+rm -f $record
+exit 1
