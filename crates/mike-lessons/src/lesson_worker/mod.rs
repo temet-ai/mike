@@ -43,7 +43,8 @@ pub use crate::lesson_cache::{InjectableLesson, LessonCache, LessonRoute, Lesson
 
 const TICK_EVERY: Duration = Duration::from_secs(30);
 
-pub const WORKER: WorkerSpec = WorkerSpec::new("lesson_worker", Cadence::Every(TICK_EVERY));
+pub const WORKER: WorkerSpec =
+    WorkerSpec::new("lesson_worker", Cadence::Every(TICK_EVERY)).role(&LESSON_UPKEEP);
 
 pub fn spawn_lesson_worker(state: &AppState) {
     let Some(persist) = state.persist.clone() else {
