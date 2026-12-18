@@ -259,6 +259,9 @@ The scan starts at the newest event when it first sees a checkout; nothing earli
   is not exactly what the edit alone would give.
 - A file change left without an author is named again once, 30 seconds later, so an edit row
   stored late still names its seat.
+- The decision model is asked about a change only when the facts are new. A question whose facts
+  equal those of one answered in the last five minutes, in the second look or in another change
+  of the same file, takes that answer and makes no call.
 - Nothing before the toggle was switched on: the record starts empty.
 - The record is a rolling account of work, not a copy of the repository. It keeps the ids of
   contents git stored; it does not replace git.
