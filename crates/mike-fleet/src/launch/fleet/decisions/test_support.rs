@@ -143,20 +143,25 @@ pub fn jev_decider(
     point: &'static str,
     mode: crate::llm::decisions::record::DecisionMode,
 ) -> anyhow::Result<crate::llm::decisions::point::Decider> {
+    let overlay = crate::settings::SettingsOverlay::default();
+    jev_decider_with(server, persist, point, mode, &overlay)
+}
+
+pub fn jev_decider_with(
+    server: &wiremock::MockServer,
+    persist: &PersistHandle,
+    point: &'static str,
+    mode: crate::llm::decisions::record::DecisionMode,
+    overlay: &crate::settings::SettingsOverlay,
+) -> anyhow::Result<crate::llm::decisions::point::Decider> {
     let client = crate::llm::OpenRouterClient::new(
         "sk-test".to_owned(),
         "typesafe/jev-1.14".to_owned(),
         Some(server.uri()),
         None,
     )?;
-    crate::llm::decisions::point::Decider::with_mode(
-        &client,
-        persist,
-        &crate::settings::SettingsOverlay::default(),
-        point,
-        mode,
-    )
-    .ok_or_else(|| anyhow::anyhow!("no decider"))
+    crate::llm::decisions::point::Decider::with_mode(&client, persist, overlay, point, mode)
+        .ok_or_else(|| anyhow::anyhow!("no decider"))
 }
 
 pub fn choice_body(question: &str, key: &str, others: &[&str]) -> Value {

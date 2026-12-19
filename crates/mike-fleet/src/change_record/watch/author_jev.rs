@@ -9,7 +9,7 @@ use crate::change_record::ShellRun;
 use crate::llm::decisions::Question;
 use crate::llm::decisions::point::{Asked, Decider, choice, noul};
 use crate::llm::decisions::record::DecisionSubject;
-use crate::llm::decisions::reuse::recent_answers;
+use crate::llm::decisions::reuse::recent_own_answers;
 use crate::store::persistence::change_record::EditCall;
 
 pub const POINT: &str = "change_author";
@@ -208,9 +208,7 @@ pub fn compose(asked: &Asked, candidates: &[i64]) -> Option<(i64, f64)> {
 
 async fn answers(decider: &Decider, candidates: &[i64], facts: &Facts<'_>) -> Asked {
     let state = state(candidates, facts);
-    if let Some((_, known)) =
-        recent_answers(decider.persist(), POINT, QUESTION_SET, &state, REUSE_FOR).await
-    {
+    if let Some((_, known)) = recent_own_answers(decider, QUESTION_SET, &state, REUSE_FOR).await {
         return known;
     }
     decider

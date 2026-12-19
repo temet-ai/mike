@@ -261,7 +261,8 @@ The scan starts at the newest event when it first sees a checkout; nothing earli
   stored late still names its seat.
 - The decision model is asked about a change only when the facts are new. A question whose facts
   equal those of one answered in the last five minutes, in the second look or in another change
-  of the same file, takes that answer and makes no call.
+  of the same file, takes that answer and makes no call. Only an answer from the same model in
+  the same mode counts.
 - Nothing before the toggle was switched on: the record starts empty.
 - The record is a rolling account of work, not a copy of the repository. It keeps the ids of
   contents git stored; it does not replace git.

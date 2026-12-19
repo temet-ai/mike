@@ -4,7 +4,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 use super::Answer;
-use super::point::Asked;
+use super::point::{Asked, Decider};
 use crate::store::persistence::PersistHandle;
 
 const RECENT_SQL: &str = "SELECT id, answers
@@ -18,6 +18,7 @@ const RECENT_SQL: &str = "SELECT id, answers
     AND question_refusals = 0
     AND answers IS NOT NULL
     AND state = $3
+    AND ($5::text IS NULL OR (mode = $5 AND model_requested = $6))
   ORDER BY created_at DESC, id DESC
   LIMIT 1";
 
@@ -29,12 +30,13 @@ fn rebuilt(answers: Value) -> Option<Asked> {
     Some(Asked::answered(parsed))
 }
 
-pub async fn recent_answers(
+async fn newest(
     persist: &PersistHandle,
     point: &str,
     question_set: &str,
     state: &Value,
     within: Duration,
+    asker: Option<(&str, &str)>,
 ) -> Option<(i64, Asked)> {
     let row = crate::metrics::time_db("decision_recent_answers", async {
         sqlx::query_as::<_, (i64, Option<Value>)>(RECENT_SQL)
@@ -42,6 +44,8 @@ pub async fn recent_answers(
             .bind(question_set)
             .bind(state)
             .bind(within.as_secs_f64())
+            .bind(asker.map(|(mode, _)| mode))
+            .bind(asker.map(|(_, model)| model))
             .fetch_optional(persist.pool())
             .await
     })
@@ -50,6 +54,34 @@ pub async fn recent_answers(
     .ok()??;
     let asked = rebuilt(row.1?)?;
     Some((row.0, asked))
+}
+
+pub async fn recent_answers(
+    persist: &PersistHandle,
+    point: &str,
+    question_set: &str,
+    state: &Value,
+    within: Duration,
+) -> Option<(i64, Asked)> {
+    newest(persist, point, question_set, state, within, None).await
+}
+
+pub async fn recent_own_answers(
+    decider: &Decider,
+    question_set: &str,
+    state: &Value,
+    within: Duration,
+) -> Option<(i64, Asked)> {
+    let asker = (decider.mode.as_str(), decider.model());
+    newest(
+        decider.persist(),
+        decider.point,
+        question_set,
+        state,
+        within,
+        Some(asker),
+    )
+    .await
 }
 
 #[cfg(test)]
