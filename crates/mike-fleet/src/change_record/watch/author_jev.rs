@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
@@ -8,6 +9,7 @@ use crate::change_record::ShellRun;
 use crate::llm::decisions::Question;
 use crate::llm::decisions::point::{Asked, Decider, choice, noul};
 use crate::llm::decisions::record::DecisionSubject;
+use crate::llm::decisions::reuse::recent_own_answers;
 use crate::store::persistence::change_record::EditCall;
 
 pub const POINT: &str = "change_author";
@@ -18,6 +20,7 @@ const UNKNOWN: &str = "unknown";
 const WRITES_AT: f64 = 0.7;
 const PICK_AT: f64 = 0.6;
 const COMMAND_CHARS: usize = 300;
+const REUSE_FOR: Duration = Duration::from_secs(5 * 60);
 
 pub struct Facts<'a> {
     pub path: &'a str,
@@ -203,20 +206,28 @@ pub fn compose(asked: &Asked, candidates: &[i64]) -> Option<(i64, f64)> {
         .map(|session| (*session, probability))
 }
 
+async fn answers(decider: &Decider, candidates: &[i64], facts: &Facts<'_>) -> Asked {
+    let state = state(candidates, facts);
+    if let Some((_, known)) = recent_own_answers(decider, QUESTION_SET, &state, REUSE_FOR).await {
+        return known;
+    }
+    decider
+        .ask(
+            QUESTION_SET,
+            state,
+            questions(candidates),
+            DecisionSubject::default(),
+            json!({"writes_at": WRITES_AT, "pick_at": PICK_AT}),
+        )
+        .await
+}
+
 pub async fn resolve(
     decider: &Decider,
     candidates: &[i64],
     facts: &Facts<'_>,
 ) -> Option<Authorship> {
-    let asked = decider
-        .ask(
-            QUESTION_SET,
-            state(candidates, facts),
-            questions(candidates),
-            DecisionSubject::default(),
-            json!({"writes_at": WRITES_AT, "pick_at": PICK_AT}),
-        )
-        .await;
+    let asked = answers(decider, candidates, facts).await;
     let composed = compose(&asked, candidates);
     let score = composed.map_or(1.0, |(_, p)| p);
     let applied = if composed.is_some() && decider.applies() {

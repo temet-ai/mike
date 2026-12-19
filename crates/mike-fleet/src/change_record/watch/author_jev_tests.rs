@@ -10,6 +10,9 @@ use crate::launch::fleet::decisions::test_support::{
 use crate::llm::decisions::Answer;
 use crate::llm::decisions::record::DecisionMode;
 
+#[path = "author_jev_reuse_tests.rs"]
+mod reuse;
+
 fn edit(session: i64, text: &str) -> EditCall {
     EditCall {
         session_id: session,
