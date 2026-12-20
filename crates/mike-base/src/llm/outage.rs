@@ -55,6 +55,7 @@ pub trait NoticeSink: Send + Sync {
 #[derive(Debug, Clone, Default)]
 struct RoleRun {
     failing_since: Option<DateTime<Utc>>,
+    last_failed_at: Option<DateTime<Utc>>,
     failures: u32,
     announced: bool,
 }
@@ -74,6 +75,7 @@ impl OutageTracker {
         let mut roles = self.roles.lock().unwrap_or_else(|e| e.into_inner());
         let run = roles.get_mut(role.index())?;
         let since = *run.failing_since.get_or_insert(now);
+        run.last_failed_at = Some(now);
         run.failures = run.failures.saturating_add(1);
         let silent_for = (now - since).to_std().unwrap_or_default();
         if run.announced || silent_for < DOWN_AFTER {
@@ -115,6 +117,7 @@ impl OutageTracker {
                 failures: link_state::count(run.failures),
                 failing_since: run.failing_since,
                 announced: run.announced,
+                recent_calls: run.last_failed_at.into_iter().collect(),
                 ..LinkRow::default()
             })
     }
@@ -124,6 +127,7 @@ impl OutageTracker {
         if let Some(run) = roles.get_mut(role.index()) {
             *run = RoleRun {
                 failing_since: row.failing_since,
+                last_failed_at: row.recent_calls.last().copied(),
                 failures: link_state::uncount(row.failures),
                 announced: row.announced,
             };
