@@ -10,22 +10,25 @@ use crate::store::persistence::wright::{Inserted, NewInvestigation};
 
 pub(crate) mod admission;
 pub(crate) mod brief;
+pub(crate) mod compare;
 pub(crate) mod context;
+pub(crate) mod conversation_file;
 pub(crate) mod finding;
 mod finish;
 pub(crate) mod home;
 mod launch;
-mod login;
+pub(crate) mod login;
 pub(crate) mod process;
 pub(crate) mod reconcile;
-mod record;
 pub(crate) mod refusal;
 pub(crate) mod relay;
 pub(crate) mod relay_inside;
+pub(crate) mod request;
 pub(crate) mod sandbox;
 mod slot;
 pub(crate) mod specialist;
 pub(crate) mod supervise;
+pub(crate) mod thread;
 pub(crate) mod worker;
 
 #[cfg(test)]
@@ -33,7 +36,15 @@ mod admission_tests;
 #[cfg(test)]
 mod brief_tests;
 #[cfg(test)]
+mod cause_fixture_tests;
+#[cfg(test)]
+mod cause_tests;
+#[cfg(test)]
+mod compare_tests;
+#[cfg(test)]
 mod context_tests;
+#[cfg(test)]
+mod conversation_tests;
 #[cfg(test)]
 mod finding_tests;
 #[cfg(test)]
@@ -48,8 +59,11 @@ mod run_tests;
 mod sandbox_tests;
 #[cfg(test)]
 mod test_support;
+#[cfg(test)]
+mod thread_tests;
 
 pub(crate) use context::EngineerContext;
+use conversation_file::Resume;
 use home::RunDir;
 use relay::RelayServer;
 pub(crate) use supervise::RunEnd;
@@ -66,6 +80,7 @@ pub(crate) enum RunMode {
         agent: &'static str,
     },
     Answer,
+    Compare,
 }
 
 impl RunMode {
@@ -74,6 +89,7 @@ impl RunMode {
             RunMode::Investigate => "investigate",
             RunMode::Repair { .. } => "repair",
             RunMode::Answer => "answer",
+            RunMode::Compare => "compare",
         }
     }
 
@@ -85,6 +101,7 @@ impl RunMode {
                 agent: specialist::for_part(""),
             }),
             "answer" => Some(RunMode::Answer),
+            "compare" => Some(RunMode::Compare),
             _ => None,
         }
     }
@@ -94,21 +111,28 @@ impl RunMode {
             RunMode::Investigate => finding::FINDING_FILE,
             RunMode::Repair { .. } => "repair.json",
             RunMode::Answer => "answer.json",
+            RunMode::Compare => compare::COMPARE_FILE,
         }
     }
 
     pub(crate) fn agent(&self) -> &'static str {
         match self {
             RunMode::Repair { agent, .. } => agent,
-            RunMode::Investigate | RunMode::Answer => specialist::WRIGHT_ENGINEER,
+            RunMode::Investigate | RunMode::Answer | RunMode::Compare => {
+                specialist::WRIGHT_ENGINEER
+            }
         }
     }
 
     pub(crate) fn tools(&self) -> &'static [&'static str] {
         match self {
             RunMode::Repair { .. } => &REPAIR_TOOLS,
-            RunMode::Investigate | RunMode::Answer => &READ_TOOLS,
+            RunMode::Investigate | RunMode::Answer | RunMode::Compare => &READ_TOOLS,
         }
+    }
+
+    pub(crate) fn keeps_conversation(&self) -> bool {
+        matches!(self, RunMode::Investigate | RunMode::Compare)
     }
 }
 
@@ -119,6 +143,34 @@ pub(crate) struct RunRequest {
     pub followup_id: Option<i64>,
     pub brief: String,
     pub inputs: Vec<(String, Value)>,
+    pub continues: Option<i64>,
+    pub compares: Option<i64>,
+    pub resume: Option<Resume>,
+}
+
+impl RunRequest {
+    pub(crate) fn new(mode: RunMode, brief: String, inputs: Vec<(String, Value)>) -> Self {
+        Self {
+            mode,
+            problem_id: None,
+            followup_id: None,
+            brief,
+            inputs,
+            continues: None,
+            compares: None,
+            resume: None,
+        }
+    }
+
+    fn bytes(&self) -> i64 {
+        let inputs: usize = self
+            .inputs
+            .iter()
+            .filter_map(|(_, value)| serde_json::to_vec_pretty(value).ok())
+            .map(|text| text.len())
+            .sum();
+        i64::try_from(self.brief.len() + inputs).unwrap_or(i64::MAX)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -147,16 +199,13 @@ pub(crate) enum StartRefused {
 pub(crate) struct RunHandle {
     pub(crate) investigation_id: i64,
     pub(crate) session_uuid: Uuid,
-    pub(crate) mode: RunMode,
     pub(crate) deadline: DateTime<Utc>,
-    pub(crate) out_dir: PathBuf,
-    problem_id: Option<i64>,
-    followup_id: Option<i64>,
+    req: RunRequest,
     dir: RunDir,
     work: PathBuf,
     child: Child,
     root: i32,
-    relay: RelayServer,
+    relay: Option<RelayServer>,
     ctx: EngineerContext,
 }
 
@@ -164,6 +213,7 @@ pub(crate) struct RunHandle {
 pub(crate) struct RunOutcome {
     pub investigation_id: i64,
     pub session_uuid: Uuid,
+    pub mode: RunMode,
     pub end: RunEnd,
     pub out_dir: PathBuf,
     pub output: Result<Value, String>,
@@ -190,6 +240,10 @@ async fn claim(
         machine_uuid: ctx.machine.uuid,
         owner_pid: i32::try_from(std::process::id()).unwrap_or(i32::MAX),
         followup_id: req.followup_id,
+        boot_id: crate::mike_state::current_boot(),
+        input_bytes: req.bytes(),
+        resumed_from: req.resume.as_ref().map(|resume| resume.finding_id),
+        compares: req.compares,
     };
     match ctx.persist.web().insert_wright_run(&row).await {
         Ok(Inserted::Started {
@@ -215,7 +269,7 @@ pub(crate) async fn limited_until(ctx: &EngineerContext) -> Option<chrono::DateT
 
 pub(crate) async fn start_run(
     ctx: &EngineerContext,
-    req: RunRequest,
+    mut req: RunRequest,
 ) -> Result<RunHandle, StartRefused> {
     if !ctx.toggles.toggles().wright {
         return Err(StartRefused::Disabled);
@@ -226,6 +280,7 @@ pub(crate) async fn start_run(
     if let Some(until) = limited_until(ctx).await {
         return Err(StartRefused::Limited { until });
     }
+    req.resume = conversation_file::choose(ctx, &req).await;
     let session = Uuid::new_v4();
     let (id, deadline) = claim(ctx, &req, session).await?;
     let dir = RunDir::new(&ctx.paths.runs, id);
@@ -239,20 +294,18 @@ pub(crate) async fn start_run(
         Ok(launched) => Ok(RunHandle {
             investigation_id: id,
             session_uuid: session,
-            mode: req.mode,
             deadline,
-            out_dir: dir.output.clone(),
-            problem_id: req.problem_id,
-            followup_id: req.followup_id,
+            req,
             dir,
             work: launched.work,
             child: launched.child,
             root: launched.root,
-            relay: launched.relay,
+            relay: Some(launched.relay),
             ctx: ctx.clone(),
         }),
         Err(reason) => {
             dir.remove_home();
+            conversation_file::discard(&dir);
             let _ = ctx
                 .persist
                 .web()
@@ -266,40 +319,80 @@ pub(crate) async fn start_run(
     }
 }
 
-pub(crate) async fn wait(handle: RunHandle) -> RunOutcome {
-    let RunHandle {
-        investigation_id,
-        session_uuid,
-        mode,
-        deadline,
-        out_dir,
-        problem_id,
-        followup_id,
-        dir,
-        work,
-        mut child,
-        root,
-        relay,
-        ctx,
-        ..
-    } = handle;
-    let end = supervise::supervise(&ctx, investigation_id, &mut child, root, deadline).await;
-    relay.stop();
-    dir.remove_home();
-    let ended = finish::Ended {
-        id: investigation_id,
-        mode: &mode,
-        out: &out_dir,
-        work: &work,
-        problem_id,
-        followup_id,
+async fn attend(handle: &mut RunHandle) -> RunEnd {
+    let end = supervise::supervise(
+        &handle.ctx,
+        handle.investigation_id,
+        &mut handle.child,
+        handle.root,
+        handle.deadline,
+    )
+    .await;
+    if let Some(relay) = handle.relay.take() {
+        relay.stop();
+    }
+    handle.dir.remove_home();
+    end
+}
+
+async fn without_conversation(handle: &mut RunHandle, end: RunEnd) -> RunEnd {
+    let wrote = handle.dir.output.join(handle.req.mode.output_file());
+    if !matches!(end, RunEnd::Exited { .. }) || wrote.exists() {
+        return end;
+    }
+    let Some(reason) = conversation_file::why_not_continued(&handle.dir) else {
+        return end;
     };
-    let settled = finish::settle(&ctx, &ended, &end).await;
+    let Some(resume) = handle.req.resume.take() else {
+        return end;
+    };
+    conversation_file::forget(&handle.ctx, handle.investigation_id, &resume, reason).await;
+    let start = launch::Start {
+        id: handle.investigation_id,
+        session: handle.session_uuid,
+        deadline: handle.deadline,
+        dir: &handle.dir,
+    };
+    match launch::launch(&handle.ctx, &handle.req, &start).await {
+        Ok(launched) => {
+            handle.child = launched.child;
+            handle.root = launched.root;
+            handle.relay = Some(launched.relay);
+            handle.work = launched.work;
+            attend(handle).await
+        }
+        Err(e) => {
+            handle.dir.remove_home();
+            RunEnd::Killed {
+                reason: format!("the run could not start again without the conversation: {e}"),
+            }
+        }
+    }
+}
+
+pub(crate) async fn wait(mut handle: RunHandle) -> RunOutcome {
+    let end = attend(&mut handle).await;
+    let end = without_conversation(&mut handle, end).await;
+    let ended = finish::Ended {
+        id: handle.investigation_id,
+        session: handle.session_uuid,
+        mode: &handle.req.mode,
+        dir: &handle.dir,
+        work: &handle.work,
+        followup_id: handle.req.followup_id,
+        resumed_usd: handle
+            .req
+            .resume
+            .as_ref()
+            .and_then(|resume| resume.total_usd),
+    };
+    let settled = finish::settle(&handle.ctx, &ended, &end).await;
     RunOutcome {
-        investigation_id,
-        session_uuid,
+        investigation_id: handle.investigation_id,
+        session_uuid: handle.session_uuid,
+        mode: handle.req.mode,
         end,
-        out_dir,
+        out_dir: handle.dir.output,
         output: settled.output,
         finding_id: settled.finding_id,
     }

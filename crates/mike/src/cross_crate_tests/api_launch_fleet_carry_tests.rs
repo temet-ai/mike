@@ -307,13 +307,16 @@ async fn a_candidate_from_a_note_is_never_picked_up_by_the_lesson_consolidation(
     let claimed =
         w.f.handle
             .lessons()
-            .claim_raw_lessons_for_consolidation(w.project_id, 10)
+            .eligible_raw_lessons(w.project_id, 10)
             .await?;
     assert!(claimed.is_empty());
     assert!(
         w.f.handle
             .lessons()
-            .discover_idle_projects(0)
+            .waiting_projects(
+                crate::store::persistence::project_work::Purpose::RawToDaily,
+                Utc::now() + chrono::Duration::minutes(1),
+            )
             .await?
             .is_empty()
     );

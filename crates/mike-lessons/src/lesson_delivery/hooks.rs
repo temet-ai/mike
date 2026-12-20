@@ -9,6 +9,8 @@ use crate::state::AppState;
 use crate::state::lesson_hooks::{
     HookFuture, LessonAttribution, LessonHooks, LessonStage, SupplyCapture,
 };
+use crate::store::persistence::PersistHandle;
+use crate::store::persistence::proposal_claim::ProposalAllowance;
 use crate::store::updater::ResponseHook;
 use crate::wire::manifest::ManifestBuilder;
 
@@ -71,6 +73,13 @@ impl LessonHooks for Lessons {
                 crate::quiescence_worker::proposer_tick::run_proposer_tick(ctx, toggle_on).await;
             }
         })
+    }
+
+    fn proposal_allowance<'a>(
+        &'a self,
+        persist: &'a PersistHandle,
+    ) -> HookFuture<'a, Option<ProposalAllowance>> {
+        Box::pin(crate::lesson_proposer::quiet_budget::allowance(persist))
     }
 }
 

@@ -8,10 +8,12 @@ use crate::store::persistence::PersistHandle;
 
 const NOTHING_TO_REPAIR: &str = "lessons.no_vector_repairs";
 const LESSONS: &[RowChangedTable] = &[RowChangedTable::Lessons];
+const BREAKER_THRESHOLD: u32 = 3;
+const BREAKER_COOLDOWN: Duration = Duration::from_secs(300);
+const BREAKER_COOLDOWN_MAX: Duration = Duration::from_secs(3_600);
 const REPAIR_BACKSTOP: chrono::Duration = chrono::Duration::seconds(3_600);
 
 pub struct EmbeddingWork {
-    pub consolidation: CircuitBreaker,
     repair_breaker: CircuitBreaker,
     after_id: i64,
     settled_model: Option<String>,
@@ -20,7 +22,6 @@ pub struct EmbeddingWork {
 impl EmbeddingWork {
     pub fn new() -> Self {
         Self {
-            consolidation: breaker(),
             repair_breaker: breaker(),
             after_id: 0,
             settled_model: None,
@@ -83,11 +84,7 @@ impl EmbeddingWork {
 }
 
 fn breaker() -> CircuitBreaker {
-    CircuitBreaker::new(
-        super::CIRCUIT_BREAKER_THRESHOLD,
-        Duration::from_secs(super::CIRCUIT_BREAKER_COOLDOWN_BASE_SECS),
-        Duration::from_secs(super::CIRCUIT_BREAKER_COOLDOWN_MAX_SECS),
-    )
+    CircuitBreaker::new(BREAKER_THRESHOLD, BREAKER_COOLDOWN, BREAKER_COOLDOWN_MAX)
 }
 
 async fn repair_one(
@@ -130,7 +127,7 @@ async fn embed_vector(
     vector.map(|vector| (config.model, vector))
 }
 
-fn valid_vector(vector: &[f32], dimension: usize) -> bool {
+pub(super) fn valid_vector(vector: &[f32], dimension: usize) -> bool {
     vector.len() == dimension && vector.iter().all(|value| value.is_finite())
 }
 

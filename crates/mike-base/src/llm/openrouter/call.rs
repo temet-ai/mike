@@ -1,6 +1,7 @@
 use std::time::Instant;
 
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::recording::RecordFields;
@@ -472,7 +473,7 @@ impl OpenRouterClient {
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct CallUsage {
     pub generation_id: Option<String>,
     pub cost_usd: Option<f64>,

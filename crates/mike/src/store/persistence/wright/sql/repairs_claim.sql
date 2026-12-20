@@ -19,10 +19,14 @@ claimed AS (
     RETURNING id, finding_id, problem_id, owning_part, worktree, branch, batch_id
 ),
 earlier AS (
-    SELECT r.finding_id, string_agg(format('repair %s ended %s: %s', r.id, r.state, r.reason), E'\n' ORDER BY r.id) AS attempts
-      FROM wright.repairs r
-      JOIN claimed c ON c.finding_id = r.finding_id AND r.id < c.id
-     GROUP BY r.finding_id
+    SELECT c.finding_id,
+           string_agg(format('repair %s of finding %s ended %s: %s', r.id, r.finding_id, r.state, r.reason),
+                      E'\n' ORDER BY r.id) AS attempts
+      FROM claimed c
+      JOIN wright.problems mine ON mine.id = c.problem_id
+      JOIN wright.problems same ON same.id = mine.id OR same.cause_id = mine.cause_id
+      JOIN wright.repairs r ON r.problem_id = same.id AND r.id < c.id
+     GROUP BY c.finding_id
 )
 SELECT c.id, c.finding_id, c.problem_id, c.owning_part, c.worktree, c.branch, c.batch_id,
        p.check_name, f.symptom, f.confirmed_cause, e.attempts AS earlier

@@ -50,17 +50,18 @@ async fn claim_promote_find_archive_consolidation_chain() -> anyhow::Result<()> 
 
     let claimed = handle
         .lessons()
-        .claim_raw_lessons_for_consolidation(project_id, 50)
+        .eligible_raw_lessons(project_id, 50)
         .await?;
     assert_eq!(claimed.len(), 2, "both raw lessons must be claimable");
-    assert!(
-        claimed.iter().all(|l| l.stage == "raw"),
-        "claimed lessons must all be raw"
+    assert_eq!(
+        claimed.iter().map(|lesson| lesson.id).collect::<Vec<_>>(),
+        [raw_a.id, raw_b.id],
+        "the oldest lesson must be asked first"
     );
 
     handle
         .lessons()
-        .promote_lesson_to_daily(raw_a.id, &unit_vec(0), "bge-small-en-v1.5")
+        .seed_daily(raw_a.id, &unit_vec(0), "bge-small-en-v1.5")
         .await?;
     let stage_a: String = sqlx::query_scalar(
         "SELECT ls.code FROM memory.lessons l
@@ -70,24 +71,24 @@ async fn claim_promote_find_archive_consolidation_chain() -> anyhow::Result<()> 
     .bind(raw_a.uuid)
     .fetch_one(&pool)
     .await?;
-    assert_eq!(
-        stage_a, "daily",
-        "promote_lesson_to_daily must move raw → daily"
-    );
+    assert_eq!(stage_a, "daily", "a promoted lesson must move raw → daily");
 
     let mut near = unit_vec(0);
     near[0] = 0.999;
     near[1] = 0.0447;
     let neighbours = handle
         .lessons()
-        .find_similar_lessons(SimilarLessonsQuery {
-            project_id,
-            embedding: &near,
-            embedding_model: "bge-small-en-v1.5",
-            agent_id: None,
-            limit: 5,
-            exclude_id: raw_b.id,
-        })
+        .find_similar_lessons(
+            &mut *handle.pool().acquire().await?,
+            SimilarLessonsQuery {
+                project_id,
+                embedding: &near,
+                embedding_model: "bge-small-en-v1.5",
+                agent_id: None,
+                limit: 5,
+                exclude_id: raw_b.id,
+            },
+        )
         .await?;
     assert!(
         !neighbours.is_empty(),

@@ -20,6 +20,9 @@ pub fn install(strict: Migrator, mut serve: Migrator) {
 }
 
 #[cfg(any(test, feature = "test-seams"))]
+const _: Option<&str> = option_env!("MIKE_MIGRATIONS_DIGEST");
+
+#[cfg(any(test, feature = "test-seams"))]
 fn test_migrator() -> Migrator {
     sqlx::migrate!("./src/store/persistence/migrations")
 }

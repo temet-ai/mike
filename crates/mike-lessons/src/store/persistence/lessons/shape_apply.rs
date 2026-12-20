@@ -27,6 +27,20 @@ pub struct ShapeRewrite<'a> {
     pub rationale: &'a str,
 }
 
+pub struct Terms<'a> {
+    pub decided_by: &'a str,
+    pub detector: &'a str,
+    pub revision: Option<i32>,
+    pub keeps_delivery: bool,
+}
+
+const SHAPE_PASS: Terms<'static> = Terms {
+    decided_by: "shape_pass",
+    detector: SHAPE_DETECTOR_VERSION,
+    revision: None,
+    keeps_delivery: false,
+};
+
 fn sha_hex(text: &str) -> String {
     Sha256::digest(text.trim().to_lowercase().as_bytes())
         .iter()
@@ -50,11 +64,17 @@ fn rules_payload(rules: &[RewrittenRule]) -> Value {
     )
 }
 
-async fn lock_active(conn: &mut PgConnection, lesson_id: i64) -> Result<bool, sqlx::Error> {
+async fn lock_active(
+    conn: &mut PgConnection,
+    lesson_id: i64,
+    revision: Option<i32>,
+) -> Result<bool, sqlx::Error> {
     let locked = sqlx::query_scalar!(
         r#"SELECT l.id AS "id!" FROM memory.lessons l
-            WHERE l.id = $1 AND l.archived_at IS NULL FOR UPDATE"#,
+            WHERE l.id = $1 AND l.archived_at IS NULL AND l.revision = coalesce($2, l.revision)
+              FOR UPDATE"#,
         lesson_id,
+        revision,
     )
     .fetch_optional(conn)
     .await?;
@@ -65,25 +85,32 @@ async fn insert_replacements(
     conn: &mut PgConnection,
     lesson_id: i64,
     payload: Value,
+    keeps_delivery: bool,
 ) -> Result<Vec<i64>, sqlx::Error> {
     sqlx::query_scalar!(
         r#"INSERT INTO memory.lessons
                 (project_id, kind_id, text, text_sha256, topic, stage_id, source_turn_id,
                  source_id, agent_id, agent_instance_id, session_id, request_id,
-                 created_at, expires_at, embedding, embedding_model, embedded_at)
+                 created_at, expires_at, embedding, embedding_model, embedded_at,
+                 audience, machine_uuid, placement_id, placed_at, placement_reason,
+                 placement_covered_by)
            SELECT o.project_id, o.kind_id, r.text, decode(r.sha, 'hex'), o.topic,
                   o.stage_id, o.source_turn_id, o.source_id, o.agent_id,
                   o.agent_instance_id, o.session_id, o.request_id,
                   o.created_at, o.expires_at,
                   r.embedding::vector, r.model,
-                  CASE WHEN r.embedding IS NULL THEN NULL ELSE now() END
+                  CASE WHEN r.embedding IS NULL THEN NULL ELSE now() END,
+                  k.audience, k.machine_uuid, k.placement_id, k.placed_at, k.placement_reason,
+                  k.placement_covered_by
              FROM memory.lessons o
             CROSS JOIN jsonb_to_recordset($2::jsonb)
                   AS r(text text, sha text, embedding text, model text)
+             LEFT JOIN memory.lessons k ON k.id = o.id AND $3::boolean
             WHERE o.id = $1
         RETURNING id AS "id!""#,
         lesson_id,
         payload,
+        keeps_delivery,
     )
     .fetch_all(conn)
     .await
@@ -93,6 +120,7 @@ async fn record_replacements(
     conn: &mut PgConnection,
     ids: &[i64],
     rewrite: &ShapeRewrite<'_>,
+    terms: &Terms<'_>,
 ) -> Result<(), sqlx::Error> {
     let original_chars = i32::try_from(rewrite.original_chars).unwrap_or(i32::MAX);
     sqlx::query!(
@@ -114,7 +142,7 @@ async fn record_replacements(
              proposer_model, proposer_rationale, detector_version, decided_at, decided_by)
          SELECT n.id, $2, rk.id, rm.id, rs.id,
                 jsonb_build_object('original_chars', $4::int, 'rule_count', cardinality($1::bigint[])),
-                $3, $5, $6, now(), 'shape_pass'
+                $3, $5, $6, now(), $7
            FROM UNNEST($1::bigint[]) AS n(id),
                 memory.lesson_relation_kinds rk,
                 memory.lesson_relation_methods rm,
@@ -125,7 +153,8 @@ async fn record_replacements(
         rewrite.model,
         original_chars,
         rewrite.rationale,
-        SHAPE_DETECTOR_VERSION,
+        terms.detector,
+        terms.decided_by,
     )
     .execute(conn)
     .await?;
@@ -188,30 +217,37 @@ async fn move_evidence(
     Ok(())
 }
 
+pub async fn rewrite_on(
+    conn: &mut PgConnection,
+    rewrite: &ShapeRewrite<'_>,
+    terms: &Terms<'_>,
+) -> Result<Option<Vec<i64>>, PersistError> {
+    if !lock_active(&mut *conn, rewrite.lesson_id, terms.revision).await? {
+        return Ok(None);
+    }
+    let payload = rules_payload(rewrite.rules);
+    let ids =
+        insert_replacements(&mut *conn, rewrite.lesson_id, payload, terms.keeps_delivery).await?;
+    let first = ids.first().copied();
+    record_replacements(&mut *conn, &ids, rewrite, terms).await?;
+    move_evidence(&mut *conn, rewrite.lesson_id, first).await?;
+    archive_lesson(&mut *conn, rewrite.lesson_id, "superseded").await?;
+    resolve_finding(conn, rewrite.lesson_id, "rewritten", first).await?;
+    Ok(Some(ids))
+}
+
 impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
     pub async fn rewrite_lesson_into_rules(
         self,
         rewrite: &ShapeRewrite<'_>,
     ) -> Result<Option<Vec<i64>>, PersistError> {
-        let payload = rules_payload(rewrite.rules);
         crate::metrics::time_db("rewrite_lesson_into_rules", async move {
             let mut tx = self.pool.begin().await?;
-            if !lock_active(&mut tx, rewrite.lesson_id).await? {
-                return Ok(None);
+            let ids = rewrite_on(&mut tx, rewrite, &SHAPE_PASS).await?;
+            if ids.is_some() {
+                tx.commit().await?;
             }
-            let ids = insert_replacements(&mut tx, rewrite.lesson_id, payload).await?;
-            record_replacements(&mut tx, &ids, rewrite).await?;
-            move_evidence(&mut tx, rewrite.lesson_id, ids.first().copied()).await?;
-            archive_lesson(&mut tx, rewrite.lesson_id, "superseded").await?;
-            resolve_finding(
-                &mut tx,
-                rewrite.lesson_id,
-                "rewritten",
-                ids.first().copied(),
-            )
-            .await?;
-            tx.commit().await?;
-            Ok(Some(ids))
+            Ok(ids)
         })
         .await
     }

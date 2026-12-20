@@ -42,8 +42,8 @@ use crate::llm::{LlmError, LlmRole, OpenRouterClient};
 use crate::semantic::SemanticConfig;
 use crate::semantic::neighbours::Retriever;
 use crate::semantic::retrieve::{Audience, QuerySubject, RetrievedKind, Scope, SemanticQuery};
-use crate::store::persistence::PersistHandle;
 use crate::store::persistence::lessons::proposals::CorrectionCandidate;
+use crate::store::persistence::{PersistError, PersistHandle};
 
 pub use prompt::{ProposedLesson, SimilarCorrection};
 pub use prompts::ProposerPrompts;
@@ -327,12 +327,7 @@ async fn reserve_candidate(
     if *calls_this_tick >= 40 {
         return false;
     }
-    match deps
-        .persist
-        .lessons()
-        .reserve_lesson_proposer_call(daily_limit)
-        .await
-    {
+    match reserve_call(deps.persist, daily_limit).await {
         Ok(true) => {
             *calls_this_tick += 1;
             true
@@ -347,6 +342,16 @@ async fn reserve_candidate(
             false
         }
     }
+}
+
+async fn reserve_call(persist: &PersistHandle, daily_limit: i64) -> Result<bool, PersistError> {
+    if crate::scoped_work::execution::current().is_some() {
+        return Ok(crate::scoped_work::execution::spend_call());
+    }
+    persist
+        .lessons()
+        .reserve_lesson_proposer_call(daily_limit)
+        .await
 }
 
 async fn embedding_for_rule(

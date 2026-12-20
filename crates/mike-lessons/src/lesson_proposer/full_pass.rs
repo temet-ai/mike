@@ -45,7 +45,10 @@ async fn manual_correction(
     use crate::store::persistence::{eval_repo::EvalPersist as _, scoped_work::inputs::Completion};
     let db = deps.persist;
     let mut report = ProposerReport::default();
-    let Some(job) = db.eval().claim_correction().await? else {
+    let Some(allowance) = super::quiet_budget::allowance(db).await else {
+        return Ok(report);
+    };
+    let Some(job) = db.eval().claim_correction(allowance).await? else {
         return Ok(report);
     };
     let result = crate::scoped_work::execution::scoped(db, &job, async {

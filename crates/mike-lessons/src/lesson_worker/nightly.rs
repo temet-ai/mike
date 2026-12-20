@@ -1,117 +1,202 @@
+use chrono::{DateTime, Utc};
+use sqlx::{Acquire as _, PgConnection, Postgres, Transaction};
+
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
+use crate::store::persistence::project_work::{Claim, Progress};
 use crate::store::persistence::{PersistError, PersistHandle};
 
 const MIN_JUDGED_KEY: &str = "lesson_outcome.min_judged_supplies";
 const FLOOR_KEY: &str = "lesson_outcome.retire_floor";
-
-#[derive(Default)]
-struct NightlyTally {
-    total_promoted: u64,
-    total_trimmed: u64,
-    relations_confirmed: u64,
-    relations_applied: u64,
-    shape_released: u64,
-    superseded: u64,
-    retired_by_outcome: u64,
-    any_error: bool,
-}
-
 const SHAPE_HOLD_DAYS: i32 = 14;
 
-pub async fn run_nightly_consolidation(
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Moved {
+    pub promoted: u64,
+    pub trimmed: u64,
+}
+
+impl Moved {
+    fn nothing(self) -> bool {
+        self == Self::default()
+    }
+}
+
+pub async fn consolidate_night(
     persist: &PersistHandle,
-    max_lessons_per_project: i64,
+    claim: &Claim,
+    cutoff: DateTime<Utc>,
+    max_lessons: i64,
+) -> Result<Option<Moved>, PersistError> {
+    let mut tx = persist.pool().begin().await?;
+    if !claim.lock(&mut tx).await? {
+        return Ok(None);
+    }
+    let moved = project_step(persist, &mut tx, claim.project_id, cutoff, max_lessons).await?;
+    let result = format!("promoted {}, trimmed {}", moved.promoted, moved.trimmed);
+    claim.settle(&mut tx, Progress::of(claim), &result).await?;
+    tx.commit().await?;
+    Ok(Some(moved))
+}
+
+pub async fn project_step(
+    persist: &PersistHandle,
+    tx: &mut Transaction<'_, Postgres>,
+    project_id: i64,
+    cutoff: DateTime<Utc>,
+    max_lessons: i64,
+) -> Result<Moved, PersistError> {
+    let lessons = persist.lessons();
+    let run = lessons
+        .start_consolidation_run(&mut *tx, "nightly", "schedule")
+        .await?;
+    let moved = Moved {
+        promoted: lessons
+            .promote_daily_to_long_term(&mut *tx, project_id, cutoff, run)
+            .await?,
+        trimmed: lessons
+            .trim_lessons_to_max(&mut *tx, project_id, max_lessons, run)
+            .await?,
+    };
+    if moved.nothing() {
+        lessons.delete_consolidation_run(&mut *tx, run).await?;
+    } else {
+        lessons
+            .finish_consolidation_run(&mut *tx, run, "completed", None)
+            .await?;
+    }
+    Ok(moved)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Upkeep {
+    Finished,
+    AlreadyRan,
+    HeldElsewhere,
+}
+
+pub async fn upkeep_step(
+    persist: &PersistHandle,
+    cutoff: DateTime<Utc>,
     trigger: &str,
-) {
-    log_nightly_starting();
-
-    let Some(run_id) = open_nightly_run(persist, trigger).await else {
-        return;
-    };
-
-    let Some(project_ids) = discover_daily_projects(persist, run_id).await else {
-        return;
-    };
-
-    let mut tally = NightlyTally::default();
-    for &project_id in &project_ids {
-        promote_and_trim_project(
-            persist,
-            project_id,
-            max_lessons_per_project,
-            run_id,
-            &mut tally,
-        )
-        .await;
+) -> Result<Upkeep, PersistError> {
+    let lessons = persist.lessons();
+    let run = lessons.open_upkeep_run(cutoff, trigger).await?;
+    if !run.running {
+        return Ok(Upkeep::AlreadyRan);
     }
-
-    apply_lesson_relations(persist, &mut tally).await;
-
-    log_nightly_complete(project_ids.len(), &tally);
-    finish_nightly_run(persist, run_id, tally.any_error).await;
+    let floor = retirement_floor(persist).await;
+    let mut tx = persist.pool().begin().await?;
+    if !lessons.try_lock_upkeep(&mut tx).await? {
+        return Ok(Upkeep::HeldElsewhere);
+    }
+    if !lessons.take_upkeep_run(&mut tx, cutoff).await? {
+        return Ok(Upkeep::AlreadyRan);
+    }
+    let status = run_steps(persist, &mut tx, floor).await?;
+    lessons
+        .finish_consolidation_run(&mut tx, run.id, status, None)
+        .await?;
+    tx.commit().await?;
+    log_upkeep_finished(run.id, cutoff, status);
+    Ok(Upkeep::Finished)
 }
 
-async fn apply_lesson_relations(persist: &PersistHandle, tally: &mut NightlyTally) {
-    match persist
-        .lessons()
-        .confirm_judge_only_write_time_relations()
-        .await
-    {
-        Ok(n) => tally.relations_confirmed += n,
-        Err(e) => {
-            log_relations_failed("confirm_judge_only_write_time_relations", &e);
-            tally.any_error = true;
+async fn run_steps(
+    persist: &PersistHandle,
+    tx: &mut Transaction<'_, Postgres>,
+    floor: (i64, f64),
+) -> Result<&'static str, PersistError> {
+    let mut status = "completed";
+    for step in Step::ALL {
+        if !run_step(persist, tx, step, floor).await? {
+            status = "partial";
         }
     }
-    match persist.lessons().apply_confirmed_lesson_relations().await {
-        Ok(n) => tally.relations_applied += n,
-        Err(e) => {
-            log_relations_failed("apply_confirmed_lesson_relations", &e);
-            tally.any_error = true;
-        }
-    }
-    match persist
-        .lessons()
-        .release_stale_shape_findings(SHAPE_HOLD_DAYS)
-        .await
-    {
-        Ok(n) => tally.shape_released += n,
-        Err(e) => {
-            log_relations_failed("release_stale_shape_findings", &e);
-            tally.any_error = true;
-        }
-    }
-    retire_lessons(persist, tally).await;
+    Ok(status)
 }
 
-async fn retire_lessons(persist: &PersistHandle, tally: &mut NightlyTally) {
-    match persist.lessons().supersede_contradicted_lessons().await {
-        Ok(n) => tally.superseded += n,
-        Err(e) => {
-            log_relations_failed("supersede_contradicted_lessons", &e);
-            tally.any_error = true;
+fn log_upkeep_finished(run_id: i64, cutoff: DateTime<Utc>, status: &str) {
+    tracing::info!(run_id, %cutoff, status, "lesson_worker: installation upkeep finished");
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Step {
+    ConfirmRelations,
+    ApplyRelations,
+    ReleaseShapeFindings,
+    Supersede,
+    RetireByOutcome,
+}
+
+impl Step {
+    const ALL: [Self; 5] = [
+        Self::ConfirmRelations,
+        Self::ApplyRelations,
+        Self::ReleaseShapeFindings,
+        Self::Supersede,
+        Self::RetireByOutcome,
+    ];
+
+    async fn run(
+        self,
+        persist: &PersistHandle,
+        conn: &mut PgConnection,
+        (min_judged, floor): (i64, f64),
+    ) -> Result<u64, PersistError> {
+        let lessons = persist.lessons();
+        match self {
+            Self::ConfirmRelations => lessons.confirm_judge_only_write_time_relations(conn).await,
+            Self::ApplyRelations => lessons.apply_confirmed_lesson_relations(conn).await,
+            Self::ReleaseShapeFindings => {
+                lessons
+                    .release_stale_shape_findings(conn, SHAPE_HOLD_DAYS)
+                    .await
+            }
+            Self::Supersede => lessons.supersede_contradicted_lessons(conn).await,
+            Self::RetireByOutcome => {
+                lessons
+                    .retire_lessons_by_outcome(conn, min_judged, floor)
+                    .await
+            }
         }
     }
-    let (min_judged, floor) = retirement_floor(persist).await;
-    match persist
-        .lessons()
-        .retire_lessons_by_outcome(min_judged, floor)
-        .await
-    {
-        Ok(n) => tally.retired_by_outcome += n,
-        Err(e) => {
-            log_relations_failed("retire_lessons_by_outcome", &e);
-            tally.any_error = true;
+}
+
+async fn run_step(
+    persist: &PersistHandle,
+    tx: &mut Transaction<'_, Postgres>,
+    step: Step,
+    floor: (i64, f64),
+) -> Result<bool, PersistError> {
+    let mut savepoint = tx.begin().await?;
+    match step.run(persist, &mut savepoint, floor).await {
+        Ok(changed) => {
+            savepoint.commit().await?;
+            log_step_done(step, changed);
+            Ok(true)
+        }
+        Err(error) => {
+            savepoint.rollback().await?;
+            log_step_failed(step, &error);
+            Ok(false)
         }
     }
+}
+
+fn log_step_done(step: Step, changed: u64) {
+    tracing::info!(?step, changed, "lesson_worker: upkeep step done");
+}
+
+fn log_step_failed(step: Step, error: &PersistError) {
+    tracing::warn!(?step, %error, "lesson_worker: upkeep step failed");
 }
 
 async fn setting_or_default(persist: &PersistHandle, key: &str) -> Option<serde_json::Value> {
     match persist.setting_value(key).await {
         Ok(Some(value)) => Some(value),
         Ok(None) => meta_default(key),
-        Err(e) => {
-            log_relations_failed(key, &e);
+        Err(error) => {
+            tracing::warn!(key, %error, "lesson_worker: setting not read; using its default");
             meta_default(key)
         }
     }
@@ -136,131 +221,4 @@ async fn retirement_floor(persist: &PersistHandle) -> (i64, f64) {
         .unwrap_or(0.0)
         .clamp(0.0, 1.0);
     (min_judged, floor)
-}
-
-fn log_relations_failed(step: &str, e: &PersistError) {
-    tracing::warn!(error = %e, step, "lesson_worker: lesson relation step failed");
-}
-
-fn log_nightly_starting() {
-    tracing::info!("lesson_worker: nightly consolidation starting");
-}
-
-async fn open_nightly_run(persist: &PersistHandle, trigger: &str) -> Option<i64> {
-    match persist
-        .lessons()
-        .start_consolidation_run("nightly", trigger)
-        .await
-    {
-        Ok(id) => Some(id),
-        Err(e) => {
-            log_open_run_failed(&e);
-            None
-        }
-    }
-}
-
-fn log_open_run_failed(e: &PersistError) {
-    tracing::warn!(
-        error = %e,
-        "lesson_worker: failed to open the nightly consolidation run — skipping this pass, will retry next scheduled run"
-    );
-}
-
-async fn discover_daily_projects(persist: &PersistHandle, run_id: i64) -> Option<Vec<i64>> {
-    match persist.lessons().discover_daily_projects().await {
-        Ok(ids) => Some(ids),
-        Err(e) => {
-            log_discover_failed(&e);
-            close_failed_nightly_run(persist, run_id, &e).await;
-            None
-        }
-    }
-}
-
-fn log_discover_failed(e: &PersistError) {
-    tracing::warn!(error = %e, "lesson_worker: failed to discover daily-stage projects");
-}
-
-async fn close_failed_nightly_run(persist: &PersistHandle, run_id: i64, e: &PersistError) {
-    if let Err(finish_err) = persist
-        .lessons()
-        .finish_consolidation_run(run_id, "failed", Some(&e.to_string()))
-        .await
-    {
-        log_close_run_failed(run_id, &finish_err);
-    }
-}
-
-fn log_close_run_failed(run_id: i64, e: &PersistError) {
-    tracing::warn!(
-        error = %e,
-        run_id,
-        "lesson_worker: failed to close the nightly consolidation run"
-    );
-}
-
-async fn promote_and_trim_project(
-    persist: &PersistHandle,
-    project_id: i64,
-    max_lessons_per_project: i64,
-    run_id: i64,
-    tally: &mut NightlyTally,
-) {
-    match persist
-        .lessons()
-        .promote_daily_to_long_term(project_id, run_id)
-        .await
-    {
-        Ok(n) => tally.total_promoted += n,
-        Err(e) => {
-            log_promote_failed(project_id, &e);
-            tally.any_error = true;
-        }
-    }
-
-    match persist
-        .lessons()
-        .trim_lessons_to_max(project_id, max_lessons_per_project, run_id)
-        .await
-    {
-        Ok(n) => tally.total_trimmed += n,
-        Err(e) => {
-            log_trim_failed(project_id, &e);
-            tally.any_error = true;
-        }
-    }
-}
-
-fn log_promote_failed(project_id: i64, e: &PersistError) {
-    tracing::warn!(error = %e, project_id, "lesson_worker: promote_daily_to_long_term failed");
-}
-
-fn log_trim_failed(project_id: i64, e: &PersistError) {
-    tracing::warn!(error = %e, project_id, "lesson_worker: trim_lessons_to_max failed");
-}
-
-fn log_nightly_complete(project_count: usize, tally: &NightlyTally) {
-    tracing::info!(
-        project_count,
-        total_promoted = tally.total_promoted,
-        total_trimmed = tally.total_trimmed,
-        relations_confirmed = tally.relations_confirmed,
-        relations_applied = tally.relations_applied,
-        shape_released = tally.shape_released,
-        superseded = tally.superseded,
-        retired_by_outcome = tally.retired_by_outcome,
-        "lesson_worker: nightly consolidation complete"
-    );
-}
-
-async fn finish_nightly_run(persist: &PersistHandle, run_id: i64, any_error: bool) {
-    let status = if any_error { "partial" } else { "completed" };
-    if let Err(e) = persist
-        .lessons()
-        .finish_consolidation_run(run_id, status, None)
-        .await
-    {
-        log_close_run_failed(run_id, &e);
-    }
 }

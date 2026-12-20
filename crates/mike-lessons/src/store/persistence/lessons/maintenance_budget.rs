@@ -7,6 +7,7 @@ pub enum MaintenancePass {
     Shape,
     Placement,
     Audience,
+    ProjectReview,
 }
 
 impl MaintenancePass {
@@ -15,6 +16,7 @@ impl MaintenancePass {
             Self::Shape => "shape",
             Self::Placement => "placement",
             Self::Audience => "audience",
+            Self::ProjectReview => "project_review",
         }
     }
 }

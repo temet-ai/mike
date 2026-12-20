@@ -109,7 +109,7 @@ async fn a_rule_shaped_lesson_is_recorded_as_needing_nothing_and_stays_claimable
     let claimed = f
         .handle
         .lessons()
-        .claim_raw_lessons_for_consolidation(f.project_id, 10)
+        .eligible_raw_lessons(f.project_id, 10)
         .await?;
     assert!(claimed.iter().any(|l| l.id == id));
     Ok(())
@@ -129,7 +129,7 @@ async fn a_flagged_lesson_is_held_back_from_consolidation_idle_discovery_and_inj
     let claimed = f
         .handle
         .lessons()
-        .claim_raw_lessons_for_consolidation(f.project_id, 10)
+        .eligible_raw_lessons(f.project_id, 10)
         .await?;
     let ids: Vec<i64> = claimed.iter().map(|l| l.id).collect();
     assert!(ids.contains(&fine));
@@ -172,7 +172,7 @@ async fn without_the_proposer_a_flagged_lesson_is_recorded_as_kept_and_not_held(
     let claimed = f
         .handle
         .lessons()
-        .claim_raw_lessons_for_consolidation(f.project_id, 10)
+        .eligible_raw_lessons(f.project_id, 10)
         .await?;
     assert!(claimed.iter().any(|l| l.id == id));
     let injectable = f
@@ -197,7 +197,13 @@ async fn a_hold_left_open_for_two_weeks_is_released() -> anyhow::Result<()> {
     .bind(old)
     .execute(&f.pool)
     .await?;
-    assert!(f.handle.lessons().release_stale_shape_findings(14).await? >= 1);
+    assert!(
+        f.handle
+            .lessons()
+            .release_stale_shape_findings(&mut *f.handle.pool().acquire().await?, 14)
+            .await?
+            >= 1
+    );
     assert!(
         !f.handle
             .lessons()
@@ -334,7 +340,7 @@ async fn rewriting_archives_the_original_with_its_text_and_links_each_rule_to_it
     let claimed = f
         .handle
         .lessons()
-        .claim_raw_lessons_for_consolidation(f.project_id, 10)
+        .eligible_raw_lessons(f.project_id, 10)
         .await?;
     let claimed_ids: Vec<i64> = claimed.iter().map(|l| l.id).collect();
     assert!(ids.iter().all(|id| claimed_ids.contains(id)));
@@ -417,7 +423,7 @@ async fn three_failures_keep_the_lesson_and_release_it_for_consolidation() -> an
     let claimed = f
         .handle
         .lessons()
-        .claim_raw_lessons_for_consolidation(f.project_id, 10)
+        .eligible_raw_lessons(f.project_id, 10)
         .await?;
     assert!(claimed.iter().any(|l| l.id == id));
     Ok(())

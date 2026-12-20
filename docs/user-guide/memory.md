@@ -231,6 +231,26 @@ exclude lessons assigned to another `machine_uuid`; unassigned lessons remain el
 across machines within their project or shared scope. A machine name written only in the
 lesson's text does not set that restriction.
 
+### Lessons that mike rewords
+
+With the lesson calls on (`judge_lessons`, off in a fresh install), mike reviews the lessons of each
+project about once a day, and only when at least 20 new verdicts say what became of them. A lesson
+that reached ten or more sessions in two weeks and was used in a tenth of them or fewer may be
+rewritten so that it opens with the situation it applies to. Later sessions are given the new text,
+and the next review compares it with the old one. At most two lessons of a project are reworded in
+one review, and never one that you wrote yourself.
+
+A reworded lesson has a new id. The old one is archived as superseded, and its relation names
+`project_review`. To see what the last review of a project decided, ask Claude, or read it from
+mike:
+
+```sh
+curl -s http://localhost:9989/api/projects/<project id or path>/state | jq .review
+```
+
+It lists the decisions, the findings mike could not act on, the questions still open, and how many
+verdicts wait for the next review.
+
 ### Replace a rule deliberately
 
 Writing "the old rule is out of date" in a new lesson does not itself replace it. First
@@ -458,6 +478,7 @@ These are the defaults before any preset is applied.
 | Subagent lessons (**Agent lessons**) | Off | Yes, adds lesson context | Yes, in the request to Anthropic |
 | Diagnostic reminders (**Project reminders**) | Off | Yes, adds a reminder block | Yes, in the request to Anthropic |
 | Lesson proposals and skill drafting (`judge_lessons`, needs **Steerer** on) | Off | No | Yes, to your model provider |
+| Project lesson review (`judge_lessons`) | Off | No | Yes, to your model provider |
 
 A model-backed part does nothing until you choose a provider with `mike setup models`, and
 a part whose provider is not available does not fall back to another. See [the

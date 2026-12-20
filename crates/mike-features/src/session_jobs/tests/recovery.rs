@@ -1,9 +1,18 @@
 use super::*;
+use crate::config::persist_bootstrap::PersistLlmUsageSink;
 use crate::judge_worker::session_poll::{digest::JudgeVerdict, effects};
+use crate::llm::OpenRouterClient;
+use crate::llm::limiter::CallLimiter;
 use crate::steerer::fleet::accepted::{Delivery, prepare_delivery};
 use crate::store::models::ReminderSource;
 use crate::store::persistence::operator_turns::projection::{ProjectionMode, ProjectionParams};
 use crate::store::persistence::scoped_work::inputs::Step;
+use serde_json::{Value, json};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use tokio_util::task::TaskTracker;
+use wiremock::matchers::method;
+use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
 pub(super) async fn make_due(db: &PersistHandle, job: &Input) -> anyhow::Result<()> {
     sqlx::query!(
@@ -71,6 +80,59 @@ async fn late_older_evidence_precedes_an_inflight_successor_after_restart() -> a
     let next = fx.take().await?;
     assert_eq!(next.item, late.item);
     assert!(next.finish(db, Completion::Accepted("stored", 30)).await?);
+    fx.db.cleanup().await
+}
+
+pub(super) async fn run_on(
+    db: &PersistHandle,
+    sid: i64,
+    statement: &'static str,
+) -> anyhow::Result<()> {
+    sqlx::query(statement).bind(sid).execute(db.pool()).await?;
+    Ok(())
+}
+
+async fn judge_and_label_work(db: &PersistHandle, sid: i64) -> anyhow::Result<Vec<String>> {
+    Ok(sqlx::query_scalar(
+        "SELECT actor_kind FROM state.session_work
+          WHERE session_id=$1 AND actor_kind IN ('turn_judge','session_judge','turn_guard_label')
+          ORDER BY actor_kind",
+    )
+    .bind(sid)
+    .fetch_all(db.pool())
+    .await?)
+}
+
+#[tokio::test]
+async fn a_print_session_gets_no_judge_work() -> anyhow::Result<()> {
+    let fx = Fixture::new().await?;
+    let db = &fx.persist;
+    let facts = "INSERT INTO memory.turn_facts
+                (operator_turn_id,session_id,builder_version,built_at,max_request_id,prompt_kind,
+                 prompt_kind_at_close,next_state,next_state_at_close,text_chars,text_cut_at,aborted,
+                 interrupted,close_cause,ended_on,ended_on_version,next_genuine_request_id)
+         SELECT id,session_id,'test',now(),end_request_id,'genuine','genuine','resolved','resolved',
+                1,1,false,false,'next_prompt','report','test',end_request_id
+           FROM memory.operator_turns WHERE session_id=$1";
+    let end = "UPDATE sessions.sessions SET ended_at=now(),ended_reason='released' WHERE id=$1";
+    let judges = ["session_judge", "turn_judge"];
+    let with_label = ["session_judge", "turn_guard_label", "turn_judge"];
+    for (kind, closed, later) in [
+        ("print", &[][..], &["turn_guard_label"][..]),
+        ("interactive", &judges[..], &with_label[..]),
+    ] {
+        let (sid, _) = fx.session(kind).await?;
+        assert_eq!(
+            judge_and_label_work(db, sid).await?,
+            closed,
+            "{kind} closed"
+        );
+        for (step, statement) in [("facts", facts), ("ended", end)] {
+            run_on(db, sid, statement).await?;
+            let queued = judge_and_label_work(db, sid).await?;
+            assert_eq!(queued, later, "{kind} {step}");
+        }
+    }
     fx.db.cleanup().await
 }
 
@@ -274,5 +336,128 @@ async fn expired_publication_cannot_overwrite_recovered_summary_or_knowledge() -
     assert_eq!(row.learnings, ["latest"]);
     assert_eq!((row.owed, row.calls, row.saved), (0, 0, 2));
     assert_eq!(row.rationale.as_deref(), Some("latest"));
+    fx.db.cleanup().await
+}
+
+pub(super) struct Model {
+    server: MockServer,
+    tracker: TaskTracker,
+}
+
+fn numbered_answer(number: u64) -> Value {
+    json!({
+        "id": format!("answer-{number}"),
+        "model": "test/model",
+        "choices": [{"message": {"content": json!({"number": number}).to_string()}}],
+        "answers": {"ends": {"type": "noul", "noul": 0.9}},
+        "usage": {"cost": 0.001}
+    })
+}
+
+impl Model {
+    pub(super) async fn start() -> Self {
+        let server = MockServer::start().await;
+        let answered = AtomicU64::new(0);
+        Mock::given(method("POST"))
+            .respond_with(move |_: &Request| {
+                let number = answered.fetch_add(1, Ordering::SeqCst) + 1;
+                ResponseTemplate::new(200).set_body_json(numbered_answer(number))
+            })
+            .mount(&server)
+            .await;
+        Self {
+            server,
+            tracker: TaskTracker::new(),
+        }
+    }
+
+    pub(super) async fn client(
+        &self,
+        db: &PersistHandle,
+        role: LlmRole,
+    ) -> anyhow::Result<OpenRouterClient> {
+        let window = Duration::from_secs(60);
+        let sink = PersistLlmUsageSink::new(db.clone(), self.tracker.clone()).await;
+        Ok(OpenRouterClient::new_with_limiter(
+            "sk-test".to_owned(),
+            "test/model".to_owned(),
+            Some(self.server.uri()),
+            Some(Duration::from_secs(10)),
+            Arc::new(CallLimiter::new(100, window, 100, window)),
+        )?
+        .with_usage_sink(Arc::new(sink))
+        .with_role(role))
+    }
+
+    pub(super) async fn asked(&self, words: &str) -> usize {
+        let requests = self.server.received_requests().await.unwrap_or_default();
+        requests
+            .iter()
+            .filter(|r| String::from_utf8_lossy(&r.body).contains(words))
+            .count()
+    }
+
+    pub(super) async fn recorded(self, db: &PersistHandle) -> anyhow::Result<i64> {
+        self.tracker.close();
+        self.tracker.wait().await;
+        Ok(
+            sqlx::query_scalar("SELECT count(*) FROM llm.calls WHERE outcome='ok'")
+                .fetch_one(db.pool())
+                .await?,
+        )
+    }
+}
+
+pub(super) async fn number(llm: &OpenRouterClient, question: &str) -> Option<u64> {
+    let answer = llm.verdict::<Value>("judge", question, json!({})).await;
+    answer.ok()?["number"].as_u64()
+}
+
+pub(super) async fn pause(db: &PersistHandle, resource: &str, secs: f64) -> anyhow::Result<()> {
+    sqlx::query(
+        "INSERT INTO state.session_resource_pause(resource,until_at)
+         VALUES ($1,now()+make_interval(secs=>$2))
+         ON CONFLICT(resource) DO UPDATE SET until_at=excluded.until_at",
+    )
+    .bind(resource)
+    .bind(secs)
+    .execute(db.pool())
+    .await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn postponed_input_asks_only_the_refused_step() -> anyhow::Result<()> {
+    let fx = Fixture::new().await?;
+    let (sid, _) = fx.session("interactive").await?;
+    let db = &fx.persist;
+    let model = Model::start().await;
+    let guard = model.client(db, LlmRole::Steerer).await?;
+    let judge = model.client(db, LlmRole::JudgeWorker).await?;
+    let both = || async {
+        let first = number(&guard, "how did it end").await;
+        match (first, number(&judge, "was it right").await) {
+            (Some(_), Some(_)) => Completion::Empty,
+            _ => Completion::Failure("unanswered"),
+        }
+    };
+    fx.enqueue(sid, 1).await?;
+    let held = fx.take().await?;
+    pause(db, "openrouter/judge_worker", 60.0).await?;
+    let waited = execution::scoped(db, &held, both()).await;
+    assert!(matches!(waited, Completion::Wait("resource_refused", _)));
+    assert!(held.finish(db, waited).await?);
+
+    pause(db, "openrouter/judge_worker", 0.0).await?;
+    make_due(db, &held).await?;
+    let peer = executor(db).await?;
+    let retry = take(db, "probe", peer).await?;
+    assert_eq!(retry.item, held.item);
+    let done = execution::scoped(db, &retry, both()).await;
+    assert!(matches!(done, Completion::Empty), "{done:?}");
+    assert!(retry.finish(db, done).await?);
+    assert_eq!(model.asked("how did it end").await, 1);
+    assert_eq!(model.asked("was it right").await, 1);
+    assert_eq!(model.recorded(db).await?, 2);
     fx.db.cleanup().await
 }

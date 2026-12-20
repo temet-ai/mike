@@ -35,7 +35,7 @@ async fn daily_lesson(handle: &PersistHandle, project: i64, model: &str) -> anyh
         .await?;
     handle
         .lessons()
-        .promote_lesson_to_daily(lesson.id, &unit_vector(), model)
+        .seed_daily(lesson.id, &unit_vector(), model)
         .await?;
     Ok(lesson.id)
 }

@@ -3,6 +3,8 @@ use std::path::PathBuf;
 
 use super::*;
 
+mod thread;
+
 const SUCCESS: &str = r#"{"duration_api_ms":1231,"stop_reason":"tool_use","session_id":"706abdc8-9caf-4020-bedf-da5a7f824d54","total_cost_usd":0.00026,"usage":{"input_tokens":2,"cache_creation_input_tokens":1128,"cache_read_input_tokens":40,"output_tokens":86,"output_tokens_details":{"thinking_tokens":5}},"modelUsage":{"claude-haiku-5-5":{"inputTokens":2}},"is_error":false,"subtype":"success","result":"{\"answer\":\"hi\",\"n\":3}","structured_output":{"answer":"hi","n":3},"type":"result"}"#;
 
 const LOGGED_OUT: &str = r#"{"is_error":true,"subtype":"success","api_error_status":null,"result":"Not logged in · Please run /login","type":"result"}"#;
@@ -21,6 +23,7 @@ fn request<'a>(schema: &'a Value, effort: &'a str, timeout: Duration) -> ClaudeR
         schema,
         reasoning_effort: effort,
         timeout,
+        thread: Thread::Unsaved,
     }
 }
 
@@ -47,6 +50,7 @@ fn cli_args_run_print_mode_without_tools_settings_or_session() {
         Some("low"),
         r#"{"type":"object"}"#,
         Path::new("/tmp/w/s.txt"),
+        Thread::Unsaved,
     );
     assert_eq!(args[0], "-p");
     for flag in [
@@ -62,12 +66,12 @@ fn cli_args_run_print_mode_without_tools_settings_or_session() {
     assert!(joined.contains("--tools\u{1f}\u{1f}--model\u{1f}haiku"));
     assert!(joined.contains("--effort\u{1f}low"));
     assert!(joined.contains("--json-schema\u{1f}{\"type\":\"object\"}"));
-    assert!(joined.ends_with("--system-prompt-file\u{1f}/tmp/w/s.txt"));
+    assert!(joined.contains("--system-prompt-file\u{1f}/tmp/w/s.txt"));
 }
 
 #[test]
 fn cli_args_without_effort_omit_the_flag() {
-    let args = cli_args("opus", None, "{}", Path::new("/tmp/s.txt"));
+    let args = cli_args("opus", None, "{}", Path::new("/tmp/s.txt"), Thread::Unsaved);
     assert!(!args.iter().any(|a| a == "--effort"));
 }
 

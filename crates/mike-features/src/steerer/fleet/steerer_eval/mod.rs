@@ -9,14 +9,16 @@ pub mod jev_note;
 pub mod judgement;
 pub mod log;
 pub mod note_gate_seam;
+pub mod portions;
 pub mod record;
 pub mod rollout;
 pub mod steps;
 #[cfg(test)]
-mod tests;
+pub mod tests;
 pub mod turn_notes;
 pub mod verdict_call;
 pub mod verifier_seam;
+pub mod writer;
 
 pub use gate_probe::steerer_gate_probe;
 
@@ -36,6 +38,7 @@ use steps::{
     resolve_verdict_for_steerer,
 };
 
+use super::assessment::thread::Thread;
 use super::context::{DebounceLedger, EvalInputs, EvalTarget, FleetCtx, SteererSelection};
 use super::intervention::{
     FireContext, deterministic_overrides, record_and_broadcast, select_nudge_message,
@@ -86,6 +89,7 @@ impl EvalWindow<'_> {
 pub struct WindowState<'s> {
     debounce: &'s mut HashMap<(String, i64), DebounceLedger>,
     verifier_context: Option<VerifierJudgeContext>,
+    thread: Option<Box<Thread>>,
     session_notes: Option<SessionNotes>,
     session_block: Option<String>,
     outcome: &'s mut LlmCallOutcome,
@@ -219,7 +223,7 @@ async fn judge_past_gate(
         state.outcome.abstain(steerer, reason);
         return Exit::not_judged(StepOutcome::Continue, reason);
     }
-    let resolved = match resolve_verdict_for_steerer(window, steerer, state).await {
+    let resolved = match Box::pin(resolve_verdict_for_steerer(window, steerer, state)).await {
         Ok(resolved) => resolved,
         Err(exit) => return exit,
     };
@@ -273,7 +277,7 @@ async fn evaluate_one_steerer(
         return StepOutcome::Continue;
     }
     let rows = dispatch_rows(window, steerer).await;
-    let exit = judge_past_gate(window, steerer, state, &rows).await;
+    let exit = Box::pin(judge_past_gate(window, steerer, state, &rows)).await;
     resolve_exit(window.recorder.as_ref(), &rows, *exit.resolution).await;
     exit.step
 }
@@ -327,6 +331,7 @@ pub async fn run_steerer_loop(
     let mut state = WindowState {
         debounce,
         verifier_context: None,
+        thread: None,
         session_notes: None,
         session_block: None,
         outcome,

@@ -5,7 +5,7 @@ use super::{
     Action, Halt, Owners, PAUSE_AFTER_REFUSALS, TURN_OFF_AFTER_INEFFECTIVE, dispatch, fleet,
 };
 use crate::store::persistence::PersistError;
-use crate::store::persistence::wright::remedies::{Measured, PendingAction};
+use crate::store::persistence::wright::remedies::{Claim, Measured, PendingAction};
 
 const BATCH: i64 = 50;
 pub(crate) const RESUME_AFTER_SECS: f64 = 120.0;
@@ -16,6 +16,7 @@ pub(crate) enum Settled {
     Refused { paused: bool },
     Failed { paused: bool },
     Deferred(String),
+    TakenOver,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -40,7 +41,7 @@ impl PassReport {
                 self.failed += 1;
                 self.paused += usize::from(*paused);
             }
-            Settled::Deferred(_) => self.deferred += 1,
+            Settled::Deferred(_) | Settled::TakenOver => self.deferred += 1,
         }
     }
 }
@@ -58,34 +59,43 @@ async fn known_prior(
     owners: &Owners,
     item: &PendingAction,
     action: Action,
-    id: i64,
+    claim: Claim,
 ) -> Result<Value, Halt> {
+    let web = owners.persist.web();
     if let Some(prior) = &item.prior_state {
-        return Ok(prior.clone());
+        return kept(web.wright_action_held(claim).await?).map(|()| prior.clone());
     }
     let prior = dispatch::prior(owners, item, action).await?;
-    owners.persist.web().record_wright_prior(id, &prior).await?;
+    kept(web.record_wright_prior(claim, &prior).await?)?;
     Ok(prior)
+}
+
+fn kept(held: bool) -> Result<(), Halt> {
+    if held { Ok(()) } else { Err(Halt::TakenOver) }
 }
 
 async fn act(
     owners: &Owners,
     item: &PendingAction,
     action: Action,
-    id: i64,
+    claim: Claim,
 ) -> Result<Value, Halt> {
     let effect = match dispatch::seat(item, action)? {
         Some(seat) => match fleet::running(owners, seat).await? {
-            Some(running) => fleet::tell(owners, item, id, &running, seat).await?,
-            None => apply_owned(owners, item, action, id).await?,
+            Some(running) => {
+                kept(owners.persist.web().wright_action_held(claim).await?)?;
+                fleet::tell(owners, item, claim.id, &running, seat).await?
+            }
+            None => apply_owned(owners, item, action, claim).await?,
         },
-        None => apply_owned(owners, item, action, id).await?,
+        None => apply_owned(owners, item, action, claim).await?,
     };
-    owners
+    let applied = owners
         .persist
         .web()
-        .mark_wright_applied(id, &effect)
+        .mark_wright_applied(claim, &effect)
         .await?;
+    kept(applied)?;
     Ok(effect)
 }
 
@@ -93,17 +103,17 @@ async fn apply_owned(
     owners: &Owners,
     item: &PendingAction,
     action: Action,
-    id: i64,
+    claim: Claim,
 ) -> Result<Value, Halt> {
-    let prior = known_prior(owners, item, action, id).await?;
-    dispatch::apply(owners, item, action, id, &prior).await
+    let prior = known_prior(owners, item, action, claim).await?;
+    dispatch::apply(owners, item, action, claim.id, &prior).await
 }
 
-async fn drive(owners: &Owners, item: &PendingAction, id: i64) -> Result<Value, Halt> {
+async fn drive(owners: &Owners, item: &PendingAction, claim: Claim) -> Result<Value, Halt> {
     let action = action_of(item)?;
     let effect = match (item.state.as_deref(), &item.effect) {
         (Some("applied"), Some(effect)) => effect.clone(),
-        _ => act(owners, item, action, id).await?,
+        _ => act(owners, item, action, claim).await?,
     };
     if fleet::told(&effect) {
         return fleet::verify(owners, &effect).await;
@@ -113,30 +123,45 @@ async fn drive(owners: &Owners, item: &PendingAction, id: i64) -> Result<Value, 
 
 async fn settle(
     owners: &Owners,
-    id: i64,
+    claim: Claim,
     result: Result<Value, Halt>,
 ) -> Result<Settled, PersistError> {
     let web = owners.persist.web();
     let (state, reason) = match result {
         Ok(effect) => {
-            web.mark_wright_verified(id, &effect).await?;
-            return Ok(Settled::Verified);
+            let verified = web.mark_wright_verified(claim, &effect).await?;
+            return Ok(if verified {
+                Settled::Verified
+            } else {
+                taken_over(claim.id)
+            });
         }
+        Err(Halt::TakenOver) => return Ok(taken_over(claim.id)),
         Err(Halt::Transient(reason)) => {
-            tracing::warn!(action = id, %reason, "wright: an action is left to resume later");
+            tracing::warn!(action = claim.id, %reason, "wright: an action is left to resume later");
             return Ok(Settled::Deferred(reason));
         }
         Err(Halt::Refused(reason)) => ("refused", reason),
         Err(Halt::Failed(reason)) => ("failed", reason),
     };
     let paused = web
-        .refuse_wright_action(id, state, &reason, PAUSE_AFTER_REFUSALS)
-        .await?
-        .unwrap_or(false);
+        .refuse_wright_action(claim, state, &reason, PAUSE_AFTER_REFUSALS)
+        .await?;
+    let Some(paused) = paused else {
+        return Ok(taken_over(claim.id));
+    };
     Ok(match state {
         "refused" => Settled::Refused { paused },
         _ => Settled::Failed { paused },
     })
+}
+
+fn taken_over(action: i64) -> Settled {
+    tracing::info!(
+        action,
+        "wright: another pass took this action over; this one stops"
+    );
+    Settled::TakenOver
 }
 
 pub(crate) async fn run(
@@ -157,8 +182,12 @@ pub(crate) async fn run(
             id
         }
     };
-    let result = drive(owners, item, id).await;
-    settle(owners, id, result).await.map(Some)
+    let claim = Claim {
+        id,
+        fence: item.fence,
+    };
+    let result = drive(owners, item, claim).await;
+    settle(owners, claim, result).await.map(Some)
 }
 
 pub(crate) async fn pass(owners: &Owners) -> Result<PassReport, PersistError> {

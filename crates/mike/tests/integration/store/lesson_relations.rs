@@ -351,9 +351,13 @@ async fn retire_by_outcome_rarely_followed_lesson_leaves_supply_and_stays_search
         "the outcome record counts each judged session once by verdict"
     );
 
-    let retired_now = lessons_db.retire_lessons_by_outcome(10, 0.15).await?;
+    let retired_now = lessons_db
+        .retire_lessons_by_outcome(&mut *lessons_db.pool().acquire().await?, 10, 0.15)
+        .await?;
     let first_reason = retired(&pool, ignored).await?.1;
-    lessons_db.retire_lessons_by_outcome(10, 0.15).await?;
+    lessons_db
+        .retire_lessons_by_outcome(&mut *lessons_db.pool().acquire().await?, 10, 0.15)
+        .await?;
     let (kind, reason, by) = retired(&pool, ignored).await?;
     assert_eq!(
         reason, first_reason,
@@ -434,8 +438,12 @@ async fn adjudicated_contradiction_supersedes_only_the_older_lesson() -> anyhow:
     let relation = lessons_db.insert_lesson_relation(&agreed).await?;
     lessons_db.insert_lesson_relation(&disputed).await?;
 
-    let first = lessons_db.supersede_contradicted_lessons().await?;
-    let second = lessons_db.supersede_contradicted_lessons().await?;
+    let first = lessons_db
+        .supersede_contradicted_lessons(&mut *lessons_db.pool().acquire().await?)
+        .await?;
+    let second = lessons_db
+        .supersede_contradicted_lessons(&mut *lessons_db.pool().acquire().await?)
+        .await?;
     assert!(first >= 1);
     assert_eq!(second, 0, "a second run retires nothing new");
 

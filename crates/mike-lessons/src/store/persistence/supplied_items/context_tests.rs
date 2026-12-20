@@ -185,7 +185,11 @@ async fn outcome_counts_one_per_session_across_two_contexts() -> anyhow::Result<
     assert_eq!(judged.rows_affected(), 2);
     let outcome = f.handle.lessons().lesson_outcome(lesson).await?;
     assert_eq!((outcome.judged, outcome.ignored), (1, 1));
-    let retired = f.handle.lessons().retire_lessons_by_outcome(2, 0.5).await?;
+    let retired = f
+        .handle
+        .lessons()
+        .retire_lessons_by_outcome(&mut *f.handle.pool().acquire().await?, 2, 0.5)
+        .await?;
     assert_eq!(
         retired, 0,
         "two rows of one session are one judged session, under the minimum of two"

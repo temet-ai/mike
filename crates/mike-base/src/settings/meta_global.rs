@@ -209,7 +209,7 @@ fn steerer_llm_override_entries() -> Vec<SettingMeta> {
             applies: SettingApplies::NextCycle,
             default: serde_json::Value::Bool(true),
             label: "Retain pass verdicts",
-            description: "Whether a steerer verdict that passes, meaning it found nothing to correct, is kept in the record rather than discarded once it has been acted on. Keeping pass verdicts uses more storage but preserves a complete history of every check the steerer ran, not only the ones that found something.",
+            description: "Whether a steerer verdict that passes, meaning it found nothing to correct, is kept in the record rather than discarded once it has been acted on. Keeping pass verdicts uses more storage but preserves a complete history of every check the steerer ran, not only the ones that found something. While it is off, the verifier also keeps no text of its own written verdicts between checks and saves no Claude conversation to continue from.",
             min_i64: None,
             max_i64: None,
             min_f64: None,

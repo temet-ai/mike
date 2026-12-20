@@ -1,5 +1,9 @@
 <script lang="ts">
-	import type { ConsolidationRun, RunKind } from '$lib/api/memoryDecisions';
+	import {
+		RUN_STRIP_KINDS,
+		type ConsolidationRun,
+		type RunStripKind
+	} from '$lib/api/memoryDecisions';
 	import { formatRelative, formatClockAbsolute } from '$lib/time';
 
 	interface Props {
@@ -10,20 +14,18 @@
 
 	let { runs, nightlyHourUtc, now }: Props = $props();
 
-	const KIND_LABELS: Record<RunKind, string> = {
+	const KIND_LABELS: Record<RunStripKind, string> = {
 		session: 'Last session run',
-		nightly: 'Last nightly run',
+		upkeep: 'Last nightly upkeep',
 		gc: 'Last GC pass'
 	};
 
-	const RUN_KINDS = ['session', 'nightly', 'gc'] as const satisfies readonly RunKind[];
-
-	function mostRecent(kind: RunKind): ConsolidationRun | null {
+	function mostRecent(kind: RunStripKind): ConsolidationRun | null {
 		return runs.find((r) => r.kind === kind) ?? null;
 	}
 
 	const stripItems = $derived(
-		RUN_KINDS.map((kind) => ({ kind, label: KIND_LABELS[kind], run: mostRecent(kind) }))
+		RUN_STRIP_KINDS.map((kind) => ({ kind, label: KIND_LABELS[kind], run: mostRecent(kind) }))
 	);
 
 	function statusTone(

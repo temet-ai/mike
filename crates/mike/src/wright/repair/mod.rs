@@ -351,7 +351,7 @@ async fn live_context(
     })
 }
 
-struct Worker {
+pub(crate) struct Worker {
     persist: PersistHandle,
     shutdown: CancellationToken,
     engineer: Option<InvestigateEngineer>,
@@ -362,6 +362,18 @@ struct Worker {
 }
 
 impl Worker {
+    pub(crate) fn new(state: &AppState, persist: PersistHandle) -> Self {
+        Self {
+            persist,
+            shutdown: state.shutdown(),
+            engineer: Some(InvestigateEngineer::for_state(state)),
+            ctx: None,
+            recovered: false,
+            backoff: Backoff::new(),
+            gate: FollowGate::default(),
+        }
+    }
+
     async fn iteration(&mut self, record: &WorkerRecord) {
         if self.ctx.is_none() {
             self.ctx = live_context(&self.persist, &mut self.engineer, &self.shutdown).await;
@@ -441,16 +453,24 @@ fn log_tick(report: &TickReport) {
     }
 }
 
+pub(crate) async fn step(
+    worker: &mut Worker,
+    toggles: &InForce,
+    record: &WorkerRecord,
+) -> Duration {
+    if toggles.toggles().wright {
+        worker.iteration(record).await;
+        TICK
+    } else {
+        record.skipped(Skip::ToggleOff);
+        TOGGLE_POLL
+    }
+}
+
 async fn run(mut worker: Worker, toggles: InForce, shutdown: CancellationToken) {
     let record = crate::worker_state::record(Some(&worker.persist), WORKER).await;
     loop {
-        let pause = if toggles.toggles().wright {
-            worker.iteration(&record).await;
-            TICK
-        } else {
-            record.skipped(Skip::ToggleOff);
-            TOGGLE_POLL
-        };
+        let pause = step(&mut worker, &toggles, &record).await;
         tokio::select! {
             biased;
             () = shutdown.cancelled() => return,
@@ -463,15 +483,7 @@ pub fn spawn_wright_repair_worker(state: &AppState) {
     let Some(persist) = state.persist().cloned() else {
         return tracing::debug!("wright repair: not spawning without persistence");
     };
-    let worker = Worker {
-        persist,
-        shutdown: state.shutdown(),
-        engineer: Some(InvestigateEngineer::for_state(state)),
-        ctx: None,
-        recovered: false,
-        backoff: Backoff::new(),
-        gate: FollowGate::default(),
-    };
+    let worker = Worker::new(state, persist);
     let toggles = state.in_force.clone();
     state.tracker.spawn(run(worker, toggles, state.shutdown()));
     tracing::info!(

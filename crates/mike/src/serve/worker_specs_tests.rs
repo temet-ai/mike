@@ -27,3 +27,25 @@ fn worker_names_unique_and_roles_known() {
             .any(|name| name.starts_with(SCHEDULED_JOB_PREFIX))
     );
 }
+
+#[test]
+fn every_known_role_is_named_by_a_worker() {
+    let jobs: Vec<_> = crate::scheduled_jobs::JOBS
+        .iter()
+        .filter_map(crate::scheduled_jobs::spec::spec_of)
+        .collect();
+    let named: BTreeSet<&str> = WORKERS
+        .iter()
+        .chain(&jobs)
+        .filter_map(|spec| spec.role.map(|role| role.name))
+        .collect();
+    let missing: Vec<&str> = crate::worker_roles::KNOWN_ROLES
+        .iter()
+        .map(|role| role.name)
+        .filter(|role| *role != crate::worker_roles::EVAL.name && !named.contains(role))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "state.worker_roles reads a role no worker names as stopped: {missing:?}"
+    );
+}

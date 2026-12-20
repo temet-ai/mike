@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use super::call::UsageInfo;
+use super::kept::{keep_decision, kept_decision};
 use super::{LlmCallOutcome, LlmCallRecord, LlmError, OpenRouterClient};
 use crate::llm::CallUsage;
 use crate::llm::decisions::record::{CallResult, DecisionContext, RecordInsert};
@@ -10,6 +11,7 @@ use crate::llm::decisions::{
     DecisionOutcome, DecisionRequest, DecisionResponse, WireResponse, decisions_url, parse_response,
 };
 use crate::llm::model_ref::Provider;
+use crate::scoped_work::answers::fingerprint;
 use crate::store::persistence::PersistHandle;
 
 const RECORD_TIMEOUT: Duration = Duration::from_secs(2);
@@ -94,10 +96,16 @@ impl OpenRouterClient {
 
     pub async fn decide(&self, req: &DecisionRequest, ctx: &DecisionContext) -> DecisionOutcome {
         let request = serde_json::to_value(req).unwrap_or(Value::Null);
+        let asked = fingerprint(self.inner.role, &req.model, &request);
+        if let Some(answered) = kept_decision(&asked) {
+            return answered;
+        }
         let started = Instant::now();
         let (call, result) = self.call_decision(req, &request, started).await;
         let record_id = self.store_decision(req, &request, ctx, &call).await;
-        DecisionOutcome { record_id, result }
+        let outcome = DecisionOutcome { record_id, result };
+        keep_decision(&asked, &outcome);
+        outcome
     }
 
     pub async fn decide_unrecorded(

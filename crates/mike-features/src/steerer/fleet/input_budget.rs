@@ -308,6 +308,7 @@ pub fn project_verifier_context(
             checklist_criteria: raw.checklist_criteria.clone(),
             session_action_list: build_session_action_list(&raw.action_rows),
             budget,
+            asks: raw.ask_entries.clone(),
             ..Default::default()
         };
     };
@@ -321,6 +322,7 @@ pub fn project_verifier_context(
         checklist_criteria: raw.checklist_criteria.clone(),
         session_action_list: project_action_list(&raw.action_rows, raw.action_counts, caps),
         budget,
+        asks: raw.ask_entries.clone(),
         ..Default::default()
     }
 }
@@ -331,6 +333,22 @@ pub fn project_prior_fires(digest: String, budget: VerifierInputBudget) -> Strin
             cut_entries_head(&digest, caps.prior_fires, every_line_is_an_entry).into_owned()
         }
         None => digest,
+    }
+}
+
+pub fn project_newer_asks(
+    entries: &[AskLedgerEntryRow],
+    after: Option<i64>,
+    budget: VerifierInputBudget,
+) -> String {
+    let newer: Vec<AskLedgerEntryRow> = entries
+        .iter()
+        .filter(|entry| after.is_none_or(|seen| entry.id > seen))
+        .cloned()
+        .collect();
+    match budget.caps() {
+        Some(caps) => project_accumulated_ask(&newer, caps),
+        None => build_accumulated_ask(&newer),
     }
 }
 

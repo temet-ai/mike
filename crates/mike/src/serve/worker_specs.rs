@@ -4,6 +4,8 @@ pub(crate) const SCHEDULED_JOB_PREFIX: &str = "scheduled_job:";
 
 pub(crate) static WORKERS: &[WorkerSpec] = &[
     crate::lesson_worker::WORKER,
+    crate::lesson_worker::cache_worker::WORKER,
+    crate::lesson_worker::consolidation_worker::WORKER,
     crate::resync::worker::WORKER,
     crate::settings::running_services::WORKER,
     crate::embed_worker::WORKER,
@@ -56,6 +58,7 @@ pub(crate) static WORKERS: &[WorkerSpec] = &[
     crate::rerank_nightly::WORKER,
     crate::rerank_nightly::PAIRS,
     crate::judge_worker::supply_verdict::WORKER,
+    crate::project_review::worker::WORKER,
     crate::session_jobs::TURN,
     crate::session_jobs::SESSION,
     crate::session_jobs::FOLLOWUP,

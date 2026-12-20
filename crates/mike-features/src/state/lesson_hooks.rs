@@ -9,12 +9,14 @@ use crate::pipeline::RequestStage;
 use crate::quiescence_worker::sweep::SweepContext;
 use crate::rerank_nightly::PairsPhase;
 use crate::store::models::RequestId;
+use crate::store::persistence::PersistHandle;
+use crate::store::persistence::proposal_claim::ProposalAllowance;
 use crate::store::updater::ResponseHook;
 use crate::wire::manifest::ManifestBuilder;
 
 use super::AppState;
 
-pub type HookFuture<'a> = Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
+pub type HookFuture<'a, T = ()> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LessonStage {
@@ -68,6 +70,13 @@ pub trait LessonHooks: Send + Sync {
         tick: u64,
         toggle_on: bool,
     ) -> HookFuture<'a>;
+
+    fn proposal_allowance<'a>(
+        &'a self,
+        _persist: &'a PersistHandle,
+    ) -> HookFuture<'a, Option<ProposalAllowance>> {
+        Box::pin(async { None })
+    }
 }
 
 pub struct NoLessonHooks;

@@ -2,6 +2,7 @@ WITH refused AS (
     UPDATE wright.actions
        SET state = $2, refusal = $3, updated_at = now()
      WHERE id = $1
+       AND fence = $5
        AND state IN ('claimed', 'applied')
     RETURNING id, remedy
 )

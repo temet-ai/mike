@@ -142,3 +142,53 @@ async fn state_session_actor_figures_counts_each_measure() -> anyhow::Result<()>
     assert_eq!(got.get("daily_call_cap"), Some(&500), "{got:?}");
     fx.db.cleanup().await
 }
+
+async fn quiet_day_verdict(
+    handle: &PersistHandle,
+    session_id: i64,
+    actor: &str,
+) -> anyhow::Result<()> {
+    let mut context = DecisionContext::new("supply_verdict", DecisionMode::On, "supply_verdict_v1");
+    context.subject.session_id = Some(session_id);
+    let result = CallResult {
+        outcome: "ok",
+        generation_id: Some(format!("gen-{actor}")),
+        ..CallResult::default()
+    };
+    crate::llm::decisions::store(handle)
+        .insert_decision_record(RecordInsert {
+            context: &context,
+            model_requested: "typesafe/jev-1.14",
+            state: &json!({}),
+            questions: &json!({}),
+            request_body: &json!({}),
+            result: &result,
+            created_at: None,
+        })
+        .await?;
+    sqlx::query(
+        "INSERT INTO llm.calls (role, model, outcome, session_id, actor, generation_id)
+         VALUES ('decision', 'test/model', 'ok', $1, $2, $3)",
+    )
+    .bind(session_id)
+    .bind(actor)
+    .bind(format!("gen-{actor}"))
+    .execute(handle.pool())
+    .await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn quiet_day_and_unattended_figures_leave_out_historical_verdicts() -> anyhow::Result<()> {
+    let fx = Fixture::new().await?;
+    let pool = fx.handle.pool();
+    let quiet = quiet_session_with_old_request(&fx).await?;
+    set_kind(pool, quiet, "print", "path").await?;
+    quiet_day_verdict(&fx.handle, quiet, "supply_verdict").await?;
+    quiet_day_verdict(&fx.handle, quiet, "supply_verdict_history").await?;
+
+    let got = figures(pool).await?;
+    assert_eq!(got.get("calls_after_quiet_day"), Some(&1), "{got:?}");
+    assert_eq!(got.get("calls_on_unattended_kinds"), Some(&1), "{got:?}");
+    fx.db.cleanup().await
+}

@@ -10,6 +10,7 @@ pub mod lesson_worker;
 pub mod lessons_settings;
 pub mod memory_harvester;
 pub mod memory_keeper;
+pub mod project_review;
 pub mod quiescence_worker;
 pub mod recall_injector;
 pub mod reminders;

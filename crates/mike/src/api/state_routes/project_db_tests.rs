@@ -64,3 +64,63 @@ async fn project_state_route_lists_location_facts() -> anyhow::Result<()> {
     assert_eq!(unknown, StatusCode::NOT_FOUND);
     Ok(())
 }
+
+#[tokio::test]
+async fn project_state_lists_its_work() -> anyhow::Result<()> {
+    let Some(served) = serve().await? else {
+        return Ok(());
+    };
+    let pool = served.persist.pool();
+    let machine = Uuid::new_v4();
+    seed_named_machine(pool, machine, "workhost").await?;
+    let project = seed_project(pool, "/srv/project-work-route").await?;
+    let lessons: Vec<i64> = sqlx::query_scalar(
+        "INSERT INTO memory.lessons (project_id, kind_id, text, stage_id, source_id, created_at)
+         SELECT $1, k.id, 'waiting ' || n, st.id, src.id, now() - make_interval(mins => n)
+           FROM generate_series(10, 12) n, memory.lesson_kinds k, memory.lesson_stages st,
+                memory.lesson_sources src
+          WHERE k.code = 'convention' AND st.code = 'raw' AND src.code = 'operator'
+         RETURNING id",
+    )
+    .bind(project)
+    .fetch_all(pool)
+    .await?;
+    sqlx::query(
+        "INSERT INTO state.project_work
+             (project_id, purpose, attempts, waits, refused, unanswered, last_error, last_result,
+              last_completed_at, machine_uuid, fence, expires_at)
+         VALUES ($1, 'raw_to_daily', 2, 3,
+                 jsonb_build_array(jsonb_build_object('lesson_id', $3::bigint, 'revision', 1,
+                     'attempts', 8, 'retry_at', NULL, 'error', 'HTTP 422')),
+                 jsonb_build_array(jsonb_build_object('lesson_id', $4::bigint, 'tried_at', now(),
+                     'error', 'HTTP 503')),
+                 'HTTP 503', 'promoted 4, refused 1', now(), $2, 7, now() + interval '4 minutes')",
+    )
+    .bind(project)
+    .bind(machine)
+    .bind(lessons[0])
+    .bind(lessons[1])
+    .execute(pool)
+    .await?;
+
+    let (status, body) = get(&served.base, &format!("/api/projects/{project}/state")).await?;
+    served.server.abort();
+    served.db.cleanup().await?;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["work"].as_array().map(Vec::len), Some(1));
+    let work = &body["work"][0];
+    assert_eq!(work["purpose"], "raw_to_daily");
+    assert_eq!(work["lessons_waiting"], 3);
+    assert!(work["waiting_since"].is_string() && work["due_at"].is_string());
+    assert_eq!((&work["attempts"], &work["waits"]), (&2.into(), &3.into()));
+    assert_eq!(work["last_error"], "HTTP 503");
+    assert_eq!(work["last_result"], "promoted 4, refused 1");
+    assert_eq!(work["holder_uuid"], machine.to_string());
+    assert_eq!(work["holder_name"], "workhost");
+    assert!(work["held_until"].is_string());
+    assert_eq!(work["refused"][0]["lesson_id"], lessons[0]);
+    assert_eq!(work["refused"][0]["error"], "HTTP 422");
+    assert_eq!(work["unanswered"][0]["lesson_id"], lessons[1]);
+    Ok(())
+}

@@ -833,6 +833,43 @@ holds a metadata stamp, content hash and inclusion flag. Document bodies stay in
 `memory.knowledge_revisions`. The work row's `indexed_generation` determines
 whether a collector may reuse the inventory.
 
+### `state.project_work`
+
+Migration `20261231210700_project_work.sql` (mike#799). One row per project and purpose: who is
+consolidating the project's lessons, when it is due and what came of it. Written by the
+`lesson_consolidation` worker (`mike-lessons/src/store/persistence/project_work/`) and closed by
+`project_merge.rs`. Read by `GET /api/projects/{project}/state`. The lessons that wait are in
+`state.project_lessons_waiting`. See [`SCOPED_WORK.md`](SCOPED_WORK.md#project-lesson-consolidation).
+
+| Column | Type | Purpose |
+|---|---|---|
+| `id` | `BIGINT GENERATED ALWAYS AS IDENTITY` | Primary key |
+| `project_id` | `BIGINT NOT NULL` | FK → `projects.projects(id)` ON DELETE CASCADE |
+| `purpose` | `TEXT NOT NULL` | `raw_to_daily`, `daily_to_long_term` or, since `20261231211100`, `memory_review` |
+| `due_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | The project is not claimed before this time |
+| `attempts` | `INT NOT NULL DEFAULT 0` | Database failures in a row |
+| `waits` | `INT NOT NULL DEFAULT 0` | Passes in a row that ended because the embedder gave no usable answer |
+| `refused` | `JSONB NOT NULL DEFAULT '[]'` | `[{lesson_id, revision, attempts, retry_at, error}]`. `retry_at` is null once the lesson is held, after eight attempts |
+| `unanswered` | `JSONB NOT NULL DEFAULT '[]'` | `[{lesson_id, tried_at, error}]`. Asked after all others, the one tried longest ago first |
+| `last_error`, `last_result`, `last_completed_at` | `TEXT`, `TEXT`, `TIMESTAMPTZ` | The last pass. `last_error` is null after a pass that completed |
+| `machine_uuid`, `boot_id` | `UUID`, `BIGINT` | The holder while claimed. FK → `projects.machines`, `state.boots`, both ON DELETE SET NULL |
+| `fence` | `BIGINT NOT NULL DEFAULT 0` | Raised by every claim and by a merge; a result with an older fence is dropped |
+| `expires_at` | `TIMESTAMPTZ` | End of the claim, five minutes after it was taken |
+| `closed_at`, `closed_reason` | `TIMESTAMPTZ`, `TEXT` | Set together when the project was merged |
+| `read_judged_at`, `read_item_id` | `TIMESTAMPTZ`, `BIGINT` | The position of a `memory_review`: the last verdict it has read (`20261231211100`). Both set or neither |
+| `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
+
+**Indexes:** unique `(project_id, purpose)`; `project_work_machine` and `project_work_boot`, partial,
+for the foreign keys.
+
+### `state.project_lessons_waiting` (view)
+
+Each lesson that waits for a step: `purpose`, `project_id`, `lesson_id`, `revision`, `since`,
+`refused_until` (`infinity` while held) and `tried_at`. For `raw_to_daily` that is a raw lesson
+without an embedding, not a fleet's `carry` candidate, with no open shape finding. For
+`daily_to_long_term` it is a daily lesson, with `since` the time of its embedding. Lessons of a merged
+project are left out. The claim, its next due time, the pass and the project state all read this view.
+
 ### `state.session_work`
 
 The first scoped queue (`20261231210001`) owns one row per session, actor instance and purpose.
@@ -841,6 +878,106 @@ Pending and processed generations, due time, retry state, attempts and claim fen
 replacement. Partial due/expiry indexes select active work; inactive session history does not create
 one task per session. Roster completion and its protected session-goal update share one transaction.
 See [Scoped work](SCOPED_WORK.md) for ownership and extension boundaries.
+
+`last_result` is the result of the last finished input. For the turn judge and the session judge it can
+also be `session_quiet` or `session_kind`: the row was settled as `waiting` with its inputs unfinished,
+because the claim leaves it out. See [Work the judges leave out](SCOPED_WORK.md#work-the-judges-leave-out).
+
+### `state.judged_kind(kind)` (function)
+
+`20261231210900`, IMMUTABLE. True for the kinds of session the two judges act on: `interactive`, `stage`
+and `unknown`, with null read as `unknown`. `state.queue_session_input` writes no judge work for another kind.
+
+### `state.session_inputs`
+
+The inputs of a work row (`20261231210100`), one per event and source. `20261231210600` added how an
+input waits. See [Waiting without asking again](SCOPED_WORK.md#waiting-without-asking-again).
+
+| Column | Type | Purpose |
+|---|---|---|
+| `answers` | `JSONB` | Model answers of earlier attempts by request fingerprint; null once the input fails or ends |
+| `refused_by` | `TEXT` | The resource and the limit of the last refusal, such as `claude: rate_limit` |
+| `refusals` | `INTEGER NOT NULL` | Attempts that had to wait because a resource refused |
+
+### `state.actor_checkpoints`
+
+What one actor has concluded about one session, or a project review about its project's lessons
+(`20261231211100`), one row per accepted version (`20261231210800`). Rows are only added. See
+[Continuing actor threads](SCOPED_WORK.md#continuing-actor-threads) and
+[Project lesson review](SCOPED_WORK.md#project-lesson-review).
+
+| Column | Type | Purpose |
+|---|---|---|
+| `id` | `BIGINT` | Identity primary key |
+| `work_id` | `BIGINT` | References `state.session_work(id)` with `ON DELETE CASCADE`; unique with `version` |
+| `project_work_id` | `BIGINT` | References `state.project_work(id)` with `ON DELETE CASCADE`; unique with `version`. Exactly one of this and `work_id` is set, and a project row leaves `input_id`, `turn_id`, the `through` columns and `conversation` null |
+| `version` | `INTEGER NOT NULL` | 1 and up; a save names the version it continues from |
+| `input_id` | `BIGINT` | References `state.session_inputs(id)` with `ON DELETE SET NULL`; unique where `input_done` |
+| `input_done` | `BOOLEAN NOT NULL` | True when accepted with the input's result, false for a portion read on the way |
+| `turn_id` | `BIGINT` | The turn last judged; references `memory.operator_turns(id)` with `ON DELETE SET NULL` |
+| `through_request_id`, `through_ord` | `BIGINT`, `INTEGER` | The last tool call read. Set for every session row |
+| `through_ask_id` | `BIGINT` | The newest entry of the ask ledger taken into account |
+| `fence` | `BIGINT NOT NULL` | The claim that saved it |
+| `rubric`, `model` | `TEXT NOT NULL` | The question set with a hash of the prompt, and the model that answered last |
+| `conversation` | `JSONB` | The provider conversation the next call may fork from |
+| `read_calls` | `BIGINT[] NOT NULL` | `tools.uses` ids this version read, or `memory.supplied_items` ids for a project review, at most 500 |
+| `body` | `JSONB NOT NULL` | The assessment |
+| `created_at` | `TIMESTAMPTZ NOT NULL` | When |
+
+### `state.project_review_questions`
+
+What a review of a project's lessons could not settle (`20261231211100`, mike#800). Open while
+`closed_reason` is null.
+
+| Column | Type | Purpose |
+|---|---|---|
+| `id` | `BIGINT` | Identity primary key |
+| `project_work_id` | `BIGINT NOT NULL` | The project's review, `state.project_work(id)`; cascades |
+| `source_work_id` | `BIGINT` | The review it was opened in, when that project was merged into this one; cascades |
+| `lesson_id`, `lesson_revision` | `BIGINT NOT NULL`, `INTEGER NOT NULL` | The lesson asked about; `memory.lessons(id)`, cascades. Moves to the new text when the lesson is reworded |
+| `question`, `waits_for` | `TEXT NOT NULL` | At most 220 and 100 characters |
+| `evidence` | `BIGINT[] NOT NULL` | At most 10 supplied item ids |
+| `opened_by`, `last_shown_by`, `closed_by` | `BIGINT` | `state.actor_checkpoints(id)`, `ON DELETE SET NULL` |
+| `closed_reason`, `closed_evidence` | `TEXT`, `BIGINT[] NOT NULL` | The answer and the verdicts that settled it, or that the lesson is no longer in use |
+| `created_at` | `TIMESTAMPTZ NOT NULL` | When it was opened |
+
+### `state.project_review_carries`
+
+The last review of a merged project that the survivor's review has to read (`20261231211100`):
+`checkpoint_id` (primary key), `project_work_id` (the survivor) and `accepted_by`, the review that
+read it, null until then. All three reference with `ON DELETE CASCADE`.
+
+### `state.project_review_exceptions`
+
+Verdicts of a merged project on the wrong side of the survivor's position (`20261231211100`):
+`project_work_id`, `supplied_item_id` (primary key together, both cascade), `judged_at` and `unread`.
+`unread` true is a verdict behind the position that still has to be read, false one ahead of it that
+the merged project had read. A row applies while the verdict keeps that `judged_at`.
+
+### `state.project_verdicts_waiting` (view)
+
+Each verdict on a lesson that a project's review has still to read: `project_id`,
+`supplied_item_id`, `judged_at`, `lesson_id`, `session_id`, `verdict` (a hand verdict replaces the
+model's) and `rationale`. The claim, the review and the project state read this view. A project
+without a review row counts as having read up to 24 hours ago.
+
+### `state.session_resource_pause`
+
+A resource nobody may use until `until_at` (`20261231210100`): a provider, a provider and role,
+`session/<id>`, or `allowance/lesson_proposer`. `cause` (`20261231210600`) names the limit that set it.
+
+### `state.allowance_claims`
+
+One row for each claim under a shared allowance (`20261231210600`). Rows are only added.
+
+| Column | Type | Purpose |
+|---|---|---|
+| `id` | `BIGINT` | Identity primary key |
+| `resource` | `TEXT NOT NULL` | `allowance/lesson_proposer`; indexed with `claimed_at` |
+| `input_id` | `BIGINT NOT NULL` | References `state.session_inputs(id)` with `ON DELETE CASCADE`; indexed |
+| `claimed_at` | `TIMESTAMPTZ NOT NULL` | When |
+| `outcome` | `TEXT NOT NULL` | `started` (with a call), `evidence_only` (needs none) or `used_up` (found none left) |
+| `until_at` | `TIMESTAMPTZ` | The end of the pause; set only for `used_up` |
 
 ### `state.session_work_failures`
 
@@ -1001,13 +1138,14 @@ first: `work_id`, `session_id`, `actor`, `actor_instance`, `input_id`, `standing
 `refused`, `waiting`, `scheduled`, `left_out`, `off`, `failed`), `held_by` (the reason), `ready_since`
 (the later of its due time and the start of the oldest boot that can take it), `changed_at`,
 `attempts`, `updated_at`. It repeats the rules of `claim_input.sql` and `roster_claim.sql`. The session
-judge's allowance is read for the model and rubric of the newest attempt.
+judge's allowance is read for the model and rubric of the newest attempt. Since `20261231210600` a
+correction that needs a call reads `refused`, `daily_allowance` while the proposer's allowance is paused.
 
 ### `state.actor_progress(p_from, p_to)` (function)
 
 `20261231210503`, STABLE. One row per actor that finished work or called a model in `[p_from, p_to)`:
 `completed`, `useful`, `last_useful_at`, `p50_secs`, `p95_secs`, `p99_secs` (change to result, without
-superseded and skipped inputs), `calls`, `refused_calls`, `repeated_calls`, `cost_usd`,
+superseded, skipped and, since `20261231210600`, turnless inputs), `calls`, `refused_calls`, `repeated_calls`, `cost_usd`,
 `calls_without_price`, `cost_per_useful_usd` and `detail` (the points asked at). A call made for a
 piece of session work counts under that work's actor. A repeated call is a successful one that asks
 again what was answered in the period: in `decisions.records` each after the first for one point,
@@ -2686,7 +2824,7 @@ History table for `overrides.overrides`. Every successful INSERT or PATCH writes
 | `memory.lesson_relation_kinds` | `supersedes`(1) `refines`(2) `recurs`(3) `contradicts`(4) |
 | `memory.lesson_relation_methods` | `declared`(1) `artifact_reference`(2) `adjudicated`(3) `operator`(4) `write_time`(5) `rewritten`(6) |
 | `memory.lesson_relation_statuses` | `proposed`(1) `confirmed`(2) `rejected`(3) `contested`(4) |
-| `memory.consolidation_run_kinds` | `session`(1) `nightly`(2) `gc`(3) |
+| `memory.consolidation_run_kinds` | `session`(1) `nightly`(2) `gc`(3) `upkeep`(4) |
 | `memory.consolidation_triggers` | `schedule`(1) `startup_catchup`(2) `manual`(3) |
 | `memory.consolidation_run_statuses` | `running`(1) `completed`(2) `partial`(3) `failed`(4) |
 | `memory.consolidation_action_kinds` | `promoted_to_daily`(1) `promoted_to_long_term`(2) `archived_duplicate`(3) `archived_trimmed`(4) `archived_expired`(5) `deleted_expired`(6) `evaluated`(7) |
@@ -2866,7 +3004,7 @@ Seeded rows: `prompt`(1) `assistant`(2).
 ### `memory.lessons`
 
 Operator/agent-authored memory entries scoped to a project. Pulled by `recall_project_context`. `kind_id`,
-`stage_id`, `source_id`, `archived_reason_id` are FK lookups. `request_id` is a real FK ON DELETE SET NULL. Inserts and deletes publish `proxy.row_changed` (table `lessons`), and an update publishes only when `stage_id`, `embedded_at`, `project_id` or `source_id` changed, because usage-count updates change nothing the lesson worker filters on (`20261120166400_learning_row_changed.sql`; `memory.lesson_shape_findings` publishes to the same table).
+`stage_id`, `source_id`, `archived_reason_id` are FK lookups. `request_id` is a real FK ON DELETE SET NULL. Inserts and deletes publish `proxy.row_changed` (table `lessons`), and an update publishes only when `stage_id`, `embedded_at`, `project_id`, `source_id` or `revision` changed, because usage-count updates change nothing the lesson worker filters on (`20261120166400_learning_row_changed.sql`; `memory.lesson_shape_findings` publishes to the same table).
 
 | Column | Type | Purpose |
 |---|---|---|
@@ -3049,13 +3187,16 @@ Seeded rows: `proposed`(1) `confirmed`(2) `rejected`(3) `contested`(4).
 ### `memory.consolidation_runs`
 
 Added in `20260729010000_memory_consolidation_audit.sql`. One row per consolidation pass of the lesson
-worker: `session` (`lesson_worker/session_consolidation.rs`), `nightly` (`lesson_worker/nightly.rs`) or
-`gc` (`lesson_worker/gc.rs`). Runs exist only to group and time; all meaning lives on
+workers: `session` (`lesson_worker/session_consolidation.rs`) and `nightly` (`lesson_worker/nightly.rs`)
+for one project each, `gc` (`lesson_worker/gc.rs`) and `upkeep` (`nightly.rs`) for the installation.
+Runs exist only to group and time; all meaning lives on
 `memory.consolidation_actions`, and there are deliberately no count columns here (totals are computed
-on read). The row is inserted as `running` at pass start (`start_consolidation_run`,
-`store/persistence/consolidation_audit.rs`) and updated at pass end (`finish_consolidation_run`), so a
-crashed pass shows as a stale running row; the already-ran-today gate is `status IN (completed, partial)`
-so a failed run does not block a retry. Read through `store/persistence/consolidation_reads/` for
+on read). A `session`, `nightly` or `gc` run is written in the transaction that changes its lessons
+(`store/persistence/consolidation_audit.rs`), so one without an action is not stored. An `upkeep` run
+writes no actions. It is inserted as `running` before its work and finished in the transaction of its
+effects (`store/persistence/upkeep_runs.rs`), so the run of a machine that died stays `running` and
+is resumed, and the unique `cutoff` allows one per nightly hour. A run still unfinished at the next
+nightly hour becomes `failed`. Read through `store/persistence/consolidation_reads/` for
 `GET /api/memory/consolidation/runs` and `GET /api/memory/consolidation/runs/{id}`, by the Session Flow
 projection (`session_flow/mike_memory.rs`) and the trace export (`api/session_flow/export_trace.rs`).
 
@@ -3069,12 +3210,15 @@ projection (`session_flow/mike_memory.rs`) and the trace export (`api/session_fl
 | `started_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
 | `finished_at` | `TIMESTAMPTZ NULL` | NULL exactly while `status_id = running`; set once the pass completes, partially completes, or fails |
 | `error` | `TEXT NULL` | |
+| `cutoff` | `TIMESTAMPTZ NULL` | The nightly hour an `upkeep` run belongs to; NULL for every other kind. Added in `20261231210700_project_work.sql` |
 
 **Constraints:**
 - `consolidation_runs_finished_consistent`: `(status_id = 1) = (finished_at IS NULL)`
+- `consolidation_runs_cutoff_is_upkeep`: `(cutoff IS NOT NULL) = (run_kind_id = 4)`
 
 **Indexes:**
 - `idx_consolidation_runs_started_at`: `started_at DESC` (BTree)
+- `consolidation_runs_cutoff`: unique `cutoff` (BTree)
 - `run_kind_id`/`trigger_id`/`status_id` are deliberately unindexed: static lookup tables
 
 **Triggers:** `trg_consolidation_runs_row_changed` (insert/delete) and
@@ -3093,7 +3237,7 @@ Lookup for `memory.consolidation_runs.run_kind_id`. Added in `20260729010000_mem
 | `id` | `BIGINT GENERATED ALWAYS AS IDENTITY` | Primary key |
 | `code` | `TEXT NOT NULL UNIQUE` | |
 
-Seeded rows: `session`(1) `nightly`(2) `gc`(3).
+Seeded rows: `session`(1) `nightly`(2) `gc`(3) `upkeep`(4).
 
 ---
 
@@ -4913,7 +5057,7 @@ creates a lesson, and as a scan over lessons that have no row yet on the propose
 (`crates/mike-lessons/src/lesson_proposer/shape_pass.rs`).
 
 A lesson with an unresolved non-rule row (`resolution IS NULL`) is excluded from session
-consolidation to daily (`claim_raw_lessons_for_consolidation`, `discover_idle_projects`), from
+consolidation to daily (`state.project_lessons_waiting`), from
 the proposer's auto-promotion, and, while it is still `raw`, from injection
 (`list_injectable_lessons`). The shape pass rewrites it into one to four rules
 (`resolution = 'rewritten'`: each rule is a new lesson at the same stage with a confirmed
@@ -4921,7 +5065,7 @@ the proposer's auto-promotion, and, while it is still `raw`, from injection
 `superseded` with its text kept), moves a status note out of lessons (`resolution =
 'not_a_lesson'`: archived as `not_a_lesson`, and a `handover` note written to its session when it
 has one), or gives up after three failed attempts (`resolution = 'kept'`). `kept` is also written
-at once when the lesson is recorded while the `judge_lessons` toggle is off, and by the nightly run
+at once when the lesson is recorded while the `judge_lessons` toggle is off, and by the nightly upkeep
 for a hold that has been open for 14 days.
 
 | Column | Type | Purpose |
@@ -5007,7 +5151,7 @@ once an hour per pass.
 
 | Column | Type | Purpose |
 |---|---|---|
-| `pass` | `TEXT PRIMARY KEY` | `shape`, `placement` or `audience` (`audience` since `20261230100005`) |
+| `pass` | `TEXT PRIMARY KEY` | `shape`, `placement`, `audience` (since `20261230100005`) or `project_review` (since `20261231211100`) |
 | `reason` | `TEXT NOT NULL` | `daily_budget` (the maintenance count reached its ceiling) or `provider_limit` (the call limiter refused the call) |
 | `cap` | `BIGINT NOT NULL` | The daily ceiling in force at the refusal |
 | `refused_at` | `TIMESTAMPTZ NOT NULL DEFAULT NOW()` | |
@@ -5384,7 +5528,7 @@ permission, including an unavailable database. It does not count as an outbound 
 - `idx_llm_calls_role_created_at`: `(role, created_at)` (BTree) — backs the per-role spend rollup behind `GET /api/llm/spend`
 - `llm_calls_session_created_idx`: `(session_id, created_at) WHERE session_id IS NOT NULL` (`20261216063402`, built concurrently) — the session view's 24-hour call count and the session-actors figure
 
-**Function** `state.session_actor_figures(p_from timestamptz, p_to timestamptz) RETURNS TABLE(measure text, value bigint)` (`20261216063405`, replaced by `20261231210500`, #634): what the parts that act on a session did in a period, from `decisions.records` and `llm.calls`, so a period before the `actor` column reads the same way as one after. Measures: `calls_on_unattended_kinds` (judge, lesson-supply and who-wrote-this calls on print, ask_kit, wright_engineer, codex and agy sessions), `calls_after_quiet_day` (the same calls made more than 24 h after the session's previous request), `turns_judged_twice` (turns with more than one live verdict for one bundle, the first in the period), `lesson_questions_repeated_in_context` (lesson-supply questions about a lesson already asked about in the same session context), `session_calls_without_session` (calls whose actor acts on one session and that carry no session), `max_calls_one_session_24h` (the most `llm.call_attempts` of one session in the 24 hours up to a call of the period, without the actors admission leaves out) and `daily_call_cap` (the setting in force). Its actor list mirrors `SESSION_ACTORS`, checked by `session_actor_names_match_figure_sql`.
+**Function** `state.session_actor_figures(p_from timestamptz, p_to timestamptz) RETURNS TABLE(measure text, value bigint)` (`20261216063405`, replaced by `20261231210500` and `20261231211200`, #634): what the parts that act on a session did in a period, from `decisions.records` and `llm.calls`, so a period before the `actor` column reads the same way as one after. Measures: `calls_on_unattended_kinds` (judge, lesson-supply and who-wrote-this calls on print, ask_kit, wright_engineer, codex and agy sessions), `calls_after_quiet_day` (the same calls made more than 24 h after the session's previous request); both leave out the verdicts `supply_verdict_history` gives on old sessions. Further measures: `turns_judged_twice` (turns with more than one live verdict for one bundle, the first in the period), `lesson_questions_repeated_in_context` (lesson-supply questions about a lesson already asked about in the same session context), `session_calls_without_session` (calls whose actor acts on one session and that carry no session), `max_calls_one_session_24h` (the most `llm.call_attempts` of one session in the 24 hours up to a call of the period, without the actors admission leaves out) and `daily_call_cap` (the setting in force). Its actor list mirrors `SESSION_ACTORS`, checked by `session_actor_names_match_figure_sql`.
 
 **Function** `state.milestone_measures(p_from timestamptz, p_to timestamptz) RETURNS TABLE(measure text, value numeric, detail jsonb)` (`20261217100002`, #633): the milestone's measures for a period, STABLE, no stored baseline. Rows: `repeated_blocks` and `repeated_block_sessions` (`requests.injected_blocks` rows with `repeat_of_request_id`); `calls_on_unattended_kinds`, `calls_after_quiet_day`, `turns_judged_twice`, `lesson_questions_repeated_in_context`, `session_calls_without_session`, `max_calls_one_session_24h` (from `state.session_actor_figures`); `unresolved_sessions` (`detail`: reason to sessions) and `misplaced_sessions` (from `projects.unresolved_breakdown`); `steerer_repeats_after_restart`, `steerer_repeats_other_times`, `turn_judge_repeats_per_hour_after_restart`, `turn_judge_repeats_per_hour_other_times` (`detail` per machine: `{repeats, hours}`; calls with no machine sit under `unknown`). "After restart" is the 30 minutes after a `state.boots` start on the call's machine. Reader: `crates/mike-base/src/store/persistence/state/milestone_measures.rs`, served by `GET /api/state/measures`.
 
@@ -7831,6 +7975,7 @@ and the `wright_checks` MCP tool read and write it while mike runs.
 
 Changes to the seeded set since then:
 
+- `20261231211000_wright_causes_continue.sql` (#781) adds `setting_no_machine_can_run`, taken out of `setting_machine_cannot_run`; gives `request_failures`, `lease_without_live_holder`, both setting checks and `llm_role_errors` a `wakes` list, and the lease check and `setting_machine_cannot_run` a `subject`; and moves `lease_without_live_holder` to the cadence `event`.
 - `20261231210504_wright_scoped_work_check.sql` (#782) adds `scoped_work_stuck`: each actor in `state.actor_work` with a problem.
 - `20261217100003_wright_state_checks.sql` (#633) adds four checks that read the states, each through `bounded::findings`: `lease_without_live_holder` (`state.worker_roles` status `holder_down`, `stopped` or `held_by_nobody`), `setting_machine_cannot_run` (the `setting:<key>` rows of `state.machine_now.capabilities`: an up holder that cannot run its setting, or a setting no up machine can run), `judged_after_end` (judge calls more than an hour after `sessions.session_lifecycle.ended_at`; param `window_hours` 24) and `calls_without_session` (`llm.calls` rows with no session whose actor is in `params.actors`, the `SESSION_ACTORS` list; `window_hours` 24). A block sent twice is the existing `injection_repeats`.
 - `20261120166500_wright_waste_checks.sql` adds `idle_polls` (a statement run often by a role in `params.roles` that changes or returns almost no rows per call), `steering_work_without_reader` (steerer LLM calls made after their steerer was disabled or deleted, and acceptance-criteria writer calls made while no verifier is enabled) and `stale_launches` (open launches the launch reaper should have closed). It deletes the check `orphan_launches` and its remedy `close_orphan_launches` with every row that referred to them (investigations, follow-ups, inbox entries, the remedy's actions and changes, the check's runs, problems, episodes and causes), and narrows the `wright.remedies` CHECK constraints to the kinds `setting` and `notice` and the actions `notify_undelivered_sender`, `set_setting` and `disable_filter_rule`.
@@ -7849,11 +7994,11 @@ Changes to the seeded set since then:
 |---|---|---|
 | `name` | `TEXT PRIMARY KEY` | `^[a-z][a-z0-9_]{2,62}$` (CHECK) |
 | `source` | `TEXT NOT NULL` | `logs`, `capture_db`, `mcp_tools`, `page`, `hooks`, `workers` or `sessions` (CHECK) |
-| `cadence` | `TEXT NOT NULL` | `event` (every pass and after a failed request), `regular` (every 5 minutes) or `daily` (once a UTC day) |
+| `cadence` | `TEXT NOT NULL` | `event` (when a change in `params.wakes` happens; on the five-minute pass only with an open problem, after a failed run, with no whole run in the last hour, or without the change feed), `regular` (every 5 minutes) or `daily` (once a UTC day) |
 | `expects` | `TEXT NOT NULL` | What a healthy run looks like; non-blank (CHECK) |
 | `probe` | `TEXT NOT NULL` | `sql`, `logs` or `cold_forks` (a Rust probe) |
 | `query` | `TEXT NULL` | The read a `sql` probe runs; non-blank exactly when `probe = 'sql'` (CHECK). Returns `(scope text, resource text, evidence jsonb)` rows and reads its thresholds from `$1` |
-| `params` | `JSONB NOT NULL DEFAULT '{}'` | A JSON object bound as `$1` to a sql query; for `logs`, `{level, repeats, window_minutes}`; for `cold_forks`, `{window_hours, cache_ttl_minutes}` |
+| `params` | `JSONB NOT NULL DEFAULT '{}'` | A JSON object bound as `$1` to a sql query; for `logs`, `{level, repeats, window_minutes}`; for `cold_forks`, `{window_hours, cache_ttl_minutes}`. `wakes` lists the changes that run the check (`request_error`, `machine`, `link`, `dependency`, `role`, `settings`); `subject` (`role` or `machine`) says its query can be narrowed through `$1->'subjects'`, which the runner binds |
 | `enabled` | `BOOLEAN NOT NULL DEFAULT true` | A disabled check is not run; its runs and problems stay |
 | `created_at` / `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | `updated_at` is set by every `PATCH` |
 
@@ -7861,6 +8006,24 @@ Changes to the seeded set since then:
 `ON DELETE CASCADE`: removing a check removes its runs, problems and episodes.
 
 `wright.check_runs.boot_id` (`BIGINT`, no foreign key; `20261211100010_wright_check_runs_boot_id.sql`, #629) is the mike boot that ran the check, written by `insert_run.sql` from `mike_state::current_boot()`, so a run can be traced to the build behind it.
+
+`subject`, `woken_by` (`TEXT[]`) and `woken_at` (#781): the one role or machine a narrowed run looked at (null for a whole run), the changes that caused the run and when the first was seen. `wright.problems.subject` is the role or machine a narrowed check found the problem for, from the evidence. A run for one subject closes only problems of that subject, and `latest_runs.sql`, `action_measure.sql` and `repairs_mark_healthy.sql` do not take it for a run of another.
+
+### `wright.investigations` and `wright.findings`: continuing a cause
+
+Columns added by `20261231211000_wright_causes_continue.sql` (temet-ai/mike#781). `wright.investigations`: the mode `compare`; `boot_id`; `input_bytes` (brief and input files); `refused_output` (what a live run wrote that was not accepted, at most 16 KB); `cost_usd` (Claude Code's list-price estimate for this run alone, null when it gave none); `resumed_from` (the finding whose conversation the run continued) and `compares` (the finding a comparing run compares), both `REFERENCES wright.findings(id) ON DELETE SET NULL`. `wright.findings`: `continues` (the newest accepted finding of the cause before it), `cause_id` (the cause when it was accepted; the cause it belongs to now is that of its problem), `ruled_out` (`JSONB`, an array of texts) and `compared_at` (null until compared with the other causes).
+
+### `wright.open_questions`
+
+What an accepted finding left open (`20261231211000`, #781). Columns: `id`, `problem_id` and `finding_id` (`ON DELETE CASCADE`), `question` (1 to 400 characters, CHECK), `answer` (null while open), `answered_by` (`REFERENCES wright.findings(id) ON DELETE SET NULL`), `created_at`. A question stays open until a finding of the same cause answers it by id. It belongs to a cause through its problem, so a merge or a separation moves it.
+
+### `wright.provider_threads`
+
+The Claude conversation of an accepted finding, kept as a file on one machine (`20261231211000`, #781). `finding_id` is the primary key (`ON DELETE CASCADE`). Columns: `purpose` (`investigate` or `root_cause`), `machine_uuid`, `session_uuid`, `program` (the Claude Code executable), `model`, `context_tokens`, `total_usd`, `sha256` of the file, `last_request_at`, and `dropped_at` with `drop_reason` once the file is gone (`expired`, `not_found`, `too_long`). The rows stay for the figures.
+
+### `wright.reply_jobs` and `wright.actions`: fences
+
+`fence` (`BIGINT NOT NULL`, `20261231211000`, #781) goes up each time a reply job is claimed or an unfinished known fix is taken over. Every later write names it, so the runner that lost the work changes nothing. `reply_jobs.claim_machine_uuid` and `claim_boot_id` name the claimer.
 
 ### `wright.followups`
 
@@ -7943,7 +8106,7 @@ follow-up of its finding, each as a `NOT EXISTS` the planner turns into an anti-
 ### `wright.followup_findings`
 
 The engineer findings that evidence a follow-up: `(followup_id, finding_id)` primary key, both
-columns `ON DELETE CASCADE`, `created_at`. A `root_cause` follow-up opened from a recurring remedy
+columns `ON DELETE CASCADE`, `created_at`, and `title` and `body` (#781), the words of the linked finding; the follow-up's own are those of the finding that opened it, which can belong to another cause. A `root_cause` follow-up opened from a recurring remedy
 has none until its engineer run finishes. `idx_wright_followup_findings_finding (finding_id)`
 serves the per-problem read.
 
@@ -7955,18 +8118,18 @@ Events for Wright's engineer (temet-ai/mike#321), written as they happen by stat
 `undo_conflict`) and `wright.followups` (`filed`, `handed_off`, `fixed`, `dropped`, `stuck`), so
 every writer posts without a call site. Columns: `check_name`, `problem_id` (null for a
 follow-up), `kind` (`remedy`, `repair`, `followup`), `ref_id`, `state`, `summary`, `created_at`,
-`read_by` (`REFERENCES wright.investigations ON DELETE SET NULL`) and `read_at`. The next engineer
-run for the check reads its newest 50 unread events into `evidence.json` under `inbox`, and they
-are marked read when that run stores a finding. `wright_inbox_unread (check_name, id) WHERE
-read_at IS NULL` serves the read.
+`read_by` and `read_at` (set until #781; nothing writes them now). An engineer run reads the events of
+its cause's problems, and of the follow-ups linked to its findings, since the run of the cause's last
+accepted finding (`sql/triage/thread.sql`), so one cause cannot use up another's news.
+`idx_wright_inbox_problem` and `idx_wright_inbox_followup` serve the read.
 
 ### `wright.causes`
 
 Wright's triage groups (migration `20261117210000_wright_triage.sql`). Columns: `id`, `check_name`
 (`REFERENCES wright.checks(name) ON DELETE CASCADE`), `key` (`resource:<resource with numbers and
 hashes as N, 60 characters>` or `run:<check run id>` for a check whose `params.group_by` is `run`),
-`opened_at`, `merged_into` (`REFERENCES wright.causes(id) ON DELETE SET NULL`, set when an engineer
-finding's `same_cause_as` folds this cause into another), `notified_at` (last mail to the operator
+`opened_at`, `merged_into` (`REFERENCES wright.causes(id) ON DELETE SET NULL`, set when the run that
+compares an accepted finding, or the operator, folds this cause into another), `notified_at` (last mail to the operator
 that the cause waited), `commented_at` (last recurrence comment on its follow-up's issue).
 `UNIQUE (check_name, key)`. `wright.problems.cause_id` (`BIGINT NULL REFERENCES wright.causes(id)
 ON DELETE SET NULL`, partial index `idx_wright_problems_cause`) is set once per problem by triage.
@@ -7986,6 +8149,8 @@ wright.cause_groups(id) ON DELETE SET NULL`, partial index `idx_wright_causes_gr
 changes how the page shows a cause and has no effect on ranking). The view gains, after its
 existing columns, `pinned`, `operator_priority`, `rank_priority` (`COALESCE(operator_priority,
 priority)`) and `group_id`; every reader orders by `pinned DESC, rank_priority DESC, cause_id`.
+`retry_at` (`20261231211000`, #781) is 30 minutes after the last failed investigation, doubling with each;
+the engineer takes other causes until then.
 
 ### `wright.cause_groups`
 
@@ -7999,7 +8164,7 @@ One row per cause absorbed by a merge (migration `20261124140000_wright_cause_op
 (identity), `root_cause_id` and `absorbed_cause_id` (both `REFERENCES wright.causes(id) ON DELETE
 CASCADE`, different, indexed), `problem_ids` (`BIGINT[] NOT NULL`, the problems moved from the
 absorbed cause), `by` (`operator` or `engineer`), `created_at` and `separated_at`. An engineer
-merge (a finding's `same_cause_as`) and an operator merge (cause to cause, from the Wright page)
+merge (`same_cause_as` of the run that compares a finding) and an operator merge (cause to cause, from the Wright page)
 both write rows. Separating is allowed only on an operator merge with `separated_at` null: it
 clears the absorbed cause's `merged_into`, moves the listed problems that still sit in the root
 cause back, and sets `separated_at`. Problems opened after the merge stay in the root, because
@@ -8133,7 +8298,7 @@ the `(no project)` sentinel.
 | `trg_prompt_compositions_row_changed` | `overrides.overrides` | AFTER INSERT OR UPDATE OR DELETE | `proxy.row_changed` |
 | `trg_mailbox_messages_row_changed_update` | `mailbox.messages` | AFTER UPDATE, when a listed column changed, a hold is lifted (`held_until_turn` true to false) or a claim is released (`claimed_at` set to NULL); `20261120166100`. Each change sends one notice naming the recipient and, when the sender is another session, one naming the sender (`20261120167800`) | `proxy.row_changed` |
 | `trg_lessons_row_changed` | `memory.lessons` | AFTER INSERT OR DELETE; `20261120166400` | `proxy.row_changed`, table `lessons` |
-| `trg_lessons_row_changed_update` | `memory.lessons` | AFTER UPDATE, only when `stage_id`, `embedded_at`, `project_id` or `source_id` changed | `proxy.row_changed`, table `lessons` |
+| `trg_lessons_row_changed_update` | `memory.lessons` | AFTER UPDATE, only when `stage_id`, `embedded_at`, `project_id`, `source_id` or `revision` changed | `proxy.row_changed`, table `lessons` |
 | `trg_lesson_shape_findings_row_changed`, `trg_lesson_shape_findings_row_changed_update` | `memory.lesson_shape_findings` | AFTER INSERT OR DELETE; AFTER UPDATE only when `resolution` or `lesson_id` changed | `proxy.row_changed`, table `lessons` |
 | `trg_rejudge_runs_row_changed`, `trg_rejudge_runs_row_changed_update` | `eval.rejudge_runs` | AFTER INSERT OR DELETE; AFTER UPDATE when the row changed | `proxy.row_changed`, table `rejudge_runs` |
 | `trg_guard_thresholds_row_changed`, `trg_guard_thresholds_row_changed_update` | `steering.guard_thresholds` | AFTER INSERT OR DELETE; AFTER UPDATE when the row changed | `proxy.row_changed`, table `guard_thresholds` |
@@ -8155,6 +8320,7 @@ the `(no project)` sentinel.
 | `trg_sessions_enrolments_row_changed_delete` | `sessions.sessions` | AFTER DELETE; `20261120170100` | `proxy.row_changed`, table `steering_enrolments`, `session_id` the deleted session's uuid |
 | `trg_change_generations_row_changed`, `trg_change_generations_row_changed_update` | `memory.change_generations` | AFTER INSERT; AFTER UPDATE OF `generation` when it changed; `20261120167900` | `proxy.row_changed`, table `change_generations`, `id` the generation's name |
 | `trg_wright_check_runs_row_changed` | `wright.check_runs` | AFTER INSERT; `20261120167900` | `proxy.row_changed`, table `wright_check_runs` |
+| `trg_request_errors_row_changed` | `requests.errors` | AFTER INSERT when the message is not `client cancelled`; `20261231211000` | `proxy.row_changed`, table `request_errors` |
 | `trg_wright_problems_row_changed`, `trg_wright_problems_row_changed_update` | `wright.problems` | AFTER INSERT; AFTER UPDATE OF `state`, `healthy_at` when either changed; `20261120167900` | `proxy.row_changed`, table `wright_problems` |
 | `trg_operator_turns_judge_queue_row_changed` | `memory.operator_turns` | AFTER UPDATE OF `judge_queued_at`, `judge_failure_reason`, `judge_next_attempt_at` when a turn is newly queued, or a queued turn's failure or backoff is cleared; one notice per transaction (constant payload); `20261120170500` | `proxy.row_changed`, table `judge_queue` |
 | `trg_turn_facts_semantic_turn_sources_inserted`, `trg_turn_facts_semantic_turn_sources_reclassified` | `memory.turn_facts` | AFTER INSERT when `prompt_kind = 'genuine'`; AFTER UPDATE OF `prompt_kind` when a row becomes genuine; the function notifies only when the session's kind maps to `operator`; one notice per transaction (constant payload); `20261120170510`, `20261214162603` | `proxy.row_changed`, table `semantic_turn_sources` |

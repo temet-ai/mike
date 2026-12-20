@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE memory.lesson_proposer_daily_budget\n                SET consumed = greatest(consumed - 1, 0) WHERE day = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Date"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e7933db0ce5108bafdaa1d8664469c5464475b0bfd2f6cb70f9ed18c0b36a23c"
+}

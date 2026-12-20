@@ -102,6 +102,19 @@ impl LlmError {
         })
     }
 
+    pub fn limit_name(&self) -> &'static str {
+        match self {
+            Self::SessionCapReached { .. } => "session_cap",
+            Self::UsageLimited { .. } => "usage_limit",
+            Self::CeilingExceeded { .. } => "call_ceiling",
+            Self::RateLimited { .. } => "rate_limit",
+            Self::OutOfCredit { .. } => "out_of_credit",
+            Self::SpendCeilingExceeded { .. } => "spend_ceiling",
+            Self::FallbackAllowanceUsed { .. } => "fallback_allowance",
+            _ => "unavailable",
+        }
+    }
+
     pub fn is_refusal(&self) -> bool {
         self.refusal().is_some()
     }

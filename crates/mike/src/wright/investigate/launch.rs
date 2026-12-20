@@ -7,11 +7,13 @@ use chrono::{DateTime, Utc};
 use tokio::process::Child;
 use uuid::Uuid;
 
+use super::brief::RESUMED;
 use super::context::{EngineerContext, Program};
 use super::home::{self, HomeInputs, RunDir};
 use super::relay::{RelayServer, RelayTargets};
 use super::sandbox::{self, SandboxPlan, WorkAccess};
-use super::{RunMode, RunRequest, login, slot};
+use super::{RunMode, RunRequest, conversation_file, login, slot};
+use crate::llm::claude::thread::Thread;
 
 pub(crate) struct Launched {
     pub(crate) child: Child,
@@ -20,11 +22,27 @@ pub(crate) struct Launched {
     pub(crate) work: PathBuf,
 }
 
+fn prompt(req: &RunRequest) -> String {
+    match &req.resume {
+        Some(_) => format!("{RESUMED}\n\n{}", req.brief),
+        None => req.brief.clone(),
+    }
+}
+
+fn resume_args(req: &RunRequest) -> Vec<String> {
+    let Some(resume) = &req.resume else {
+        return Vec::new();
+    };
+    let mut args = Thread::From(&resume.session.to_string()).args();
+    args.extend(["--model".to_owned(), resume.model.clone()]);
+    args
+}
+
 pub(crate) fn claude_args(req: &RunRequest, session: Uuid) -> Vec<OsString> {
     [
         format!("{}/claude", sandbox::INSIDE_BIN),
         "-p".to_owned(),
-        req.brief.clone(),
+        prompt(req),
         "--session-id".to_owned(),
         session.to_string(),
         "--strict-mcp-config".to_owned(),
@@ -42,6 +60,7 @@ pub(crate) fn claude_args(req: &RunRequest, session: Uuid) -> Vec<OsString> {
         "json".to_owned(),
     ]
     .into_iter()
+    .chain(resume_args(req))
     .map(OsString::from)
     .collect()
 }
@@ -120,6 +139,10 @@ fn plan(
         input_dir: start.dir.input.clone(),
         output_dir: start.dir.output.clone(),
         home_files,
+        projects: req
+            .mode
+            .keeps_conversation()
+            .then(|| start.dir.projects.clone()),
         socket: start.dir.socket.clone(),
         binaries: ctx.paths.binaries.clone(),
         env: sandbox::base_env(start.id),
@@ -159,8 +182,9 @@ pub(crate) async fn launch(
     start: &Start<'_>,
 ) -> Result<Launched, String> {
     start.dir.create()?;
+    conversation_file::place(start.dir, req.resume.as_ref())?;
     home::write_inputs(start.dir, &req.inputs)?;
-    std::fs::write(start.dir.input.join("brief.txt"), &req.brief)
+    std::fs::write(start.dir.input.join("brief.txt"), prompt(req))
         .map_err(|e| format!("cannot write the brief: {e}"))?;
     let work = workspace(ctx, &req.mode).await?;
     login::renew_if_short(

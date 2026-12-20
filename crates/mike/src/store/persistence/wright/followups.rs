@@ -8,6 +8,7 @@ use uuid::Uuid;
 use crate::store::persistence::PersistError;
 
 const RECORD: &str = include_str!("sql/followups/record.sql");
+#[cfg(test)]
 const LIVE: &str = include_str!("sql/followups/live.sql");
 const LIST: &str = include_str!("sql/followups/list.sql");
 const FOR_PROBLEM: &str = include_str!("sql/followups/for_problem.sql");
@@ -104,28 +105,35 @@ pub(super) async fn with_links(
     Ok(rows)
 }
 
+pub(super) async fn record(
+    connection: &mut sqlx::PgConnection,
+    followup: &NewFollowup<'_>,
+) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar(RECORD)
+        .bind(followup.kind)
+        .bind(followup.check_name)
+        .bind(followup.owning_part)
+        .bind(followup.title)
+        .bind(followup.body)
+        .bind(followup.finding_id)
+        .bind(followup.same_as)
+        .fetch_one(connection)
+        .await
+}
+
 impl crate::store::persistence::web_repo::WebDb<'_> {
+    #[cfg(test)]
     pub(crate) async fn record_wright_followup(
         self,
         followup: &NewFollowup<'_>,
     ) -> Result<i64, PersistError> {
-        let id = sqlx::query_scalar(RECORD)
-            .bind(followup.kind)
-            .bind(followup.check_name)
-            .bind(followup.owning_part)
-            .bind(followup.title)
-            .bind(followup.body)
-            .bind(followup.finding_id)
-            .bind(followup.same_as)
-            .fetch_one(self.pool())
-            .await?;
-        // A finding linked to a live follow-up fires no trigger, and it can change which
-        // causes a root cause split into.
+        let id = record(&mut *self.pool().acquire().await?, followup).await?;
         self.feed_memos
             .record(crate::store::models::RowChangedTable::WrightFollowups, None);
         Ok(id)
     }
 
+    #[cfg(test)]
     pub(crate) async fn live_wright_followups(
         self,
         check_name: Option<&str>,

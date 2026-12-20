@@ -62,6 +62,8 @@ pub(crate) struct ClaimedRepair {
     pub(crate) symptom: Option<String>,
     pub(crate) confirmed_cause: Option<String>,
     pub(crate) earlier: Option<String>,
+    #[sqlx(skip)]
+    pub(crate) cause_thread: Option<Value>,
 }
 
 #[derive(Debug, Clone, Default)]

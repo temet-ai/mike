@@ -10,5 +10,6 @@ UPDATE wright.repairs r
          FROM wright.check_runs c
         WHERE c.check_name = p.check_name
           AND c.finished_at > r.deployed_at
-          AND c.outcome <> 'unknown')
+          AND c.outcome <> 'unknown'
+          AND (c.subject IS NULL OR c.subject = p.subject))
 RETURNING r.id

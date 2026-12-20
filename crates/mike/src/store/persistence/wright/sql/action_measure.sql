@@ -9,6 +9,7 @@ WITH due AS (
            FROM wright.check_runs cr
           WHERE cr.check_name = r.check_name
             AND cr.outcome <> 'unknown'
+            AND (cr.subject IS NULL OR cr.subject = p.subject)
             AND cr.finished_at > a.verified_at
      ) runs
      WHERE a.state = 'verified'

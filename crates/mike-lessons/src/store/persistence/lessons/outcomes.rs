@@ -1,4 +1,5 @@
 use serde::Serialize;
+use sqlx::PgConnection;
 
 use crate::store::persistence::PersistError;
 
@@ -60,6 +61,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
 
     pub async fn retire_lessons_by_outcome(
         self,
+        conn: &mut PgConnection,
         min_judged: i64,
         floor: f64,
     ) -> Result<u64, PersistError> {
@@ -67,18 +69,21 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
             let ids: Vec<i64> = sqlx::query_scalar(RETIRE_BY_OUTCOME)
                 .bind(min_judged)
                 .bind(floor)
-                .fetch_all(&self.pool)
+                .fetch_all(conn)
                 .await?;
             Ok(ids.len() as u64)
         })
         .await
     }
 
-    pub async fn supersede_contradicted_lessons(self) -> Result<u64, PersistError> {
+    pub async fn supersede_contradicted_lessons(
+        self,
+        conn: &mut PgConnection,
+    ) -> Result<u64, PersistError> {
         crate::metrics::time_db("supersede_contradicted_lessons", async move {
             let ids: Vec<i64> = sqlx::query_scalar(SUPERSEDE_CONTRADICTED)
                 .bind(crate::lesson_relations::DETECTOR_VERSION)
-                .fetch_all(&self.pool)
+                .fetch_all(conn)
                 .await?;
             Ok(ids.len() as u64)
         })

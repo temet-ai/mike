@@ -9,6 +9,7 @@ use tokio::sync::RwLock;
 use tokio_util::sync::CancellationToken;
 use tracing::warn;
 
+use super::assessment::messages::{SINCE_HEADING, block_instruction};
 use super::context::{EvalInputs, EvalTarget, FleetCtx, SteererSelection};
 use super::input_budget::{CAPPED_ACTION_LIST_HEADING, CAPPED_ASK_HEADING, VerifierInputBudget};
 use super::steerer_eval::{LlmCallOutcome, run_steerer_loop};
@@ -197,10 +198,12 @@ fn push_judge_context_parts(
         parts.push(format!("{heading}\n{}", judge_context.accumulated_ask));
     }
     if !judge_context.trajectory_digest.is_empty() {
-        parts.push(format!(
-            "Trajectory digest (this turn's tool calls, causally ordered, no-op runs compressed):\n{}",
-            judge_context.trajectory_digest
-        ));
+        let heading = if judge_context.assessment.is_some() {
+            SINCE_HEADING
+        } else {
+            "Trajectory digest (this turn's tool calls, causally ordered, no-op runs compressed):"
+        };
+        parts.push(format!("{heading}\n{}", judge_context.trajectory_digest));
     }
     if !judge_context.session_action_list.is_empty() {
         let heading = if budget.is_capped() {
@@ -219,6 +222,11 @@ fn push_judge_context_parts(
              re-fire on the same already-flagged gap:\n{}",
             judge_context.prior_fires_digest
         ));
+    }
+    if let Some(assessment) = &judge_context.assessment {
+        parts.push(assessment.clone());
+        parts.push(block_instruction(judge_context.has_criteria()));
+        return;
     }
     match judge_context.thread_criteria.as_deref() {
         Some(criteria) => {

@@ -39,6 +39,7 @@ pub(crate) struct SandboxPlan {
     pub(crate) input_dir: PathBuf,
     pub(crate) output_dir: PathBuf,
     pub(crate) home_files: Vec<(PathBuf, &'static str)>,
+    pub(crate) projects: Option<PathBuf>,
     pub(crate) socket: PathBuf,
     pub(crate) binaries: Binaries,
     pub(crate) env: Vec<(&'static str, String)>,
@@ -117,6 +118,14 @@ fn home_args(args: &mut Vec<OsString>, plan: &SandboxPlan) {
             "--ro-bind",
             source,
             &inside(INSIDE_HOME, Path::new(relative)),
+        );
+    }
+    if let Some(projects) = &plan.projects {
+        bind(
+            args,
+            "--bind",
+            projects,
+            &inside(INSIDE_HOME, Path::new(".claude/projects")),
         );
     }
     let bins = &plan.binaries;

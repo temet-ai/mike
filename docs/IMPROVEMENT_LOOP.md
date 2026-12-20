@@ -79,7 +79,8 @@ proposal pending for a backed-off retry instead of writing anything, so a model 
 archive a source or create an untraceable duplicate. The relation's `evidence_json` carries the
 verdict, the new source turn, and the related lesson's source, creation time, turn and session.
 
-The nightly consolidation run (`lesson_worker/nightly.rs`) then does two things.
+Once per nightly hour one machine runs the installation's lesson upkeep
+(`lesson_worker/nightly.rs`, role `lesson_upkeep`), which does two things with relations.
 It confirms every `proposed` write-time relation whose lessons are all judge-written, once the
 replacement has been promoted to `daily` or `long_term` (the same reinforcement rule judge
 lessons already use; the evidence behind the replaced lessons counts toward it). A relation that
@@ -104,7 +105,7 @@ the proposer budget) rewrites it into up to four rules with a `supersedes` relat
 `rewritten` to the original, which is archived as `superseded` with its text kept. A
 `verifier:` carryover note, or a status-shaped text the model finds no rule in, is archived as
 `not_a_lesson` and written to its session's notebook as a `handover` note. Three failed attempts
-leave the lesson as it is (`kept`) and release it, and so does the nightly run for any hold the
+leave the lesson as it is (`kept`) and release it, and so does the nightly upkeep for any hold the
 pass has not resolved within 14 days. With the `judge_lessons` toggle off nothing runs the pass,
 so nothing is held: the lesson is recorded as `kept`, injected as written, and the
 `record_lesson` result says the proposer is off. The pass applies to lessons already in the
@@ -178,7 +179,7 @@ A lesson candidate at stage `raw` needs a decision:
 
 - **Approve** (`POST /api/improvement/lessons/{id}/approve`, editable text) sets the lesson's
   stage to `daily` — the same stage the automatic-promotion path uses — so the very next
-  `lesson_worker` snapshot includes it for injection into later sessions of that project.
+  snapshot of the `lesson_cache` worker includes it for injection into later sessions of that project.
 - **Reject** (`POST /api/improvement/lessons/{id}/reject`) takes a reason:
   `not_a_correction`, `too_specific`, `wrong`, or `other`. Rejecting with `not_a_correction`
   additionally writes a **gold** reaction label on the turn (through the existing gold-label
@@ -288,6 +289,17 @@ The weekly corrected-share trend (overall and per project, from the existing `ev
 `base_rate` rows) sits alongside the actions on the same page, with a marker for the week each
 action happened — but it is a trend, not a claimed effect, and the page says so once, not per
 row.
+
+### A lesson's own sessions
+
+The supply-verdict pass says for each session that was given a lesson whether it used it. Each
+project's review (mike#800, [SCOPED_WORK.md](SCOPED_WORK.md#project-lesson-review)) reads the new
+verdicts beside its last assessment and decides to keep the lesson, to watch it with a question that
+would settle it, or to reword it so that it opens with the situation it applies to. This is the only
+step that acts on `not_applicable`: retirement by outcome leaves those verdicts out. A rewording
+is followed up: the next review is shown the new text's verdicts beside the old text and its counts.
+The daily memory review is given every project review since its last run, so that it judges mike and
+does not repeat the work on each lesson.
 
 ## 6. Where this lives, and what the operator does
 

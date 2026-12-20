@@ -35,6 +35,9 @@ pub mod threshold_select;
 #[path = "tests/actor_gate_tests.rs"]
 mod actor_gate_tests;
 #[cfg(test)]
+#[path = "tests/calibration_stamp_tests.rs"]
+mod calibration_stamp_tests;
+#[cfg(test)]
 #[path = "tests/gates_tests.rs"]
 pub mod gates_tests;
 #[cfg(test)]
@@ -160,4 +163,11 @@ pub struct GuardTurn<'a> {
     pub turn_judge_live: bool,
     pub note_limits: Option<NoteLimits>,
     pub now: DateTime<Utc>,
+}
+
+impl GuardTurn<'_> {
+    pub fn asked_at(&self) -> DateTime<Utc> {
+        crate::scoped_work::execution::current()
+            .map_or(self.now, |input| input.claim.input_changed_at)
+    }
 }

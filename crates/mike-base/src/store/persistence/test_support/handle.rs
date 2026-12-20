@@ -11,6 +11,8 @@ use super::provisioning::{
 };
 use super::url::replace_db_name;
 
+const DROP_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
 static BOOTSTRAP: OnceCell<Option<Arc<TestDbContext>>> = OnceCell::const_new();
 
 static RUN_DB_READY: OnceCell<String> = OnceCell::const_new();
@@ -217,13 +219,34 @@ fn run_cleanup_drop(admin_url: String, db_name: String) {
     let Some(rt) = build_cleanup_runtime(&db_name) else {
         return;
     };
-    if let Err(e) = rt.block_on(drop_database(&admin_url, &db_name)) {
-        tracing::warn!(
-            db = %db_name,
-            error = %e,
-            "TestDbHandle::Drop cleanup failed; ephemeral DB may be orphaned"
-        );
+    match rt.block_on(drop_within(DROP_WAIT, &admin_url, &db_name)) {
+        Ok(Ok(())) => {}
+        Ok(Err(e)) => log_drop_failed(&db_name, &e),
+        Err(_) => log_drop_left_to_server(&db_name),
     }
+}
+
+async fn drop_within(
+    wait: std::time::Duration,
+    admin_url: &str,
+    db_name: &str,
+) -> Result<anyhow::Result<()>, tokio::time::error::Elapsed> {
+    tokio::time::timeout(wait, drop_database(admin_url, db_name)).await
+}
+
+fn log_drop_failed(db_name: &str, e: &anyhow::Error) {
+    tracing::warn!(
+        db = %db_name,
+        error = %e,
+        "TestDbHandle::Drop cleanup failed; ephemeral DB may be orphaned"
+    );
+}
+
+fn log_drop_left_to_server(db_name: &str) {
+    tracing::debug!(
+        db = %db_name,
+        "TestDbHandle::Drop stopped waiting; the server finishes the drop once this process closes its logins"
+    );
 }
 
 #[cfg(test)]

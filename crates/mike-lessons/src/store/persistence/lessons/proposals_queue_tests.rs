@@ -450,5 +450,7 @@ fn correction_input(
         request_id: None,
         failures: 0,
         session_uuid: session.parse()?,
+        answers: None,
+        paid_call: Some(now.date_naive()),
     })
 }

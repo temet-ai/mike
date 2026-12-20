@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE state.session_inputs\n            SET result='allowance_spent', refused_by=$3, refusals=refusals+1\n          WHERE id=$1 AND generation=$2 AND completed_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e85583255d8d8c9d1f80d5ab06e6690631ec69f751ec83c0a7ac0073ad8d7717"
+}

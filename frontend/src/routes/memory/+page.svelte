@@ -18,7 +18,7 @@
 	import PatternCandidatesPanel from '$lib/components/memory/PatternCandidatesPanel.svelte';
 	import { ApiError } from '$lib/api';
 	import {
-		getConsolidationRuns,
+		getLatestConsolidationRuns,
 		getMemoryDecisions,
 		restoreLesson,
 		describeActionKind,
@@ -56,7 +56,7 @@
 	async function retryRuns(): Promise<void> {
 		runsError = null;
 		try {
-			runs = (await getConsolidationRuns({ limit: 30 })).items;
+			runs = await getLatestConsolidationRuns();
 		} catch (err) {
 			runsError = err instanceof ApiError ? err.message : String(err);
 		}

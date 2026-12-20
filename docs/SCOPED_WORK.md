@@ -81,7 +81,7 @@ budget and ownership.
 | Input | Work key within the session | Consumer and evidence |
 |---|---|---|
 | Completed request on a primary lane | `steering_intake / default / live` | The fleet reads the persisted prompt, response, diagnostics and tool calls. A quiet deadline belongs to the request that established it. |
-| Prompt, response or quiet deadline | `fleet_steerer / steerer UUID / steering` | Evaluations reference the input. The first committed fire owns the request and trigger in `state.steering_output`. A step whose request has no operator turn waits for one until five minutes after the request completed, then ends as `policy_skip` so the session's later steps run. |
+| Prompt, response or quiet deadline | `fleet_steerer / steerer UUID / steering` | Evaluations reference the input. The first committed fire owns the request and trigger in `state.steering_output`. A step whose request has no operator turn waits for one until five minutes after the request completed, then ends as `no_turn` so the session's later steps run. |
 | Committed intervention | `steering_delivery / default / live` | The injection queue or remote control receives the same UUID. Check the delivered request and acknowledgement separately from the attempt. |
 | Closure or changed turn facts | `turn_judge / default / live` | The verdict and projection commit with the input receipt. Inspect the projected turn and its verdict ID. |
 | Changed session evidence | `session_judge / default / live` | A verdict saves its follow-up in the same transaction. `judge_effect` repairs the overview, knowledge and affected turn projections without calling the judge. |
@@ -97,6 +97,59 @@ predecessor also prevents an in-flight successor from committing. Labels and rec
 already attempted deliveries can wait independently. A session cap pauses that session. A provider or role refusal
 pauses its own resource. A refusal leaves the failure count unchanged. Each executor has two
 slots. Calls time out before the five-minute claim expires.
+
+### Work the judges leave out
+
+The turn judge and the session judge act on sessions of kind `interactive`, `stage` and `unknown` that
+were active in the last 24 hours. Other work is kept out of the open rows in two ways:
+
+- `state.queue_session_input` writes nothing for these two actors when the session has another kind
+  (`state.judged_kind`). A print session still gets its other work, such as its labels.
+- Work that its claim leaves out later, because the session has been quiet for a day or got its kind
+  after its work was queued, is settled: `status` becomes `waiting` and `last_result` says
+  `session_quiet` or `session_kind`. Each machine does this at the start and every ten minutes
+  (`session_jobs/left_out.rs`), also while the judge is switched off. A row whose input changed in the
+  last minute is left for the next pass.
+
+Settled work keeps its unfinished inputs, so here `waiting` does not mean that everything was judged.
+The next input of the session makes the row pending again, and the judge takes the kept inputs first,
+oldest first. An input that arrives while the session is still quiet, such as a late end, is settled
+again by the next pass. When a session's kind changes from one the judges leave out to one they take,
+the turns closed before the change are not queued, and its next turn is.
+
+### Waiting without asking again
+
+An input that has to wait keeps the model answers it already has, in `session_inputs.answers`. Its
+next attempt, on any machine, takes them in the order they were given and asks only what was not
+answered. An answer is found by a fingerprint of the role, the model and the exact request, so a
+changed request is asked anew, and the three votes of a quorum stay three answers. A reused answer
+makes no admission and no `llm.calls` row. A reused decision keeps its first record in
+`decisions.records`. The answers are cleared when the input ends, and when it fails, because an
+answer may be what failed. An attempt that dies with its process loses the answers of that attempt.
+A prompt built inside an input must therefore not carry the time of the attempt: the turn guard's
+calibration line carries the time the input changed.
+
+`session_inputs.refused_by` names the resource and the limit of the last refusal, such as
+`claude: rate_limit`, and `refusals` counts them. `session_resource_pause.cause` names the limit that
+set the pause. The limits are `session_cap`, `rate_limit`, `call_ceiling`, `usage_limit`,
+`spend_ceiling`, `out_of_credit`, `fallback_allowance`, `daily_allowance` and `unavailable`.
+
+Steps without a turn are ended by a sweep, wherever they stand in their session. Each machine runs it
+at most every 15 seconds before it claims steering steps, also while it may not run a steerer.
+Quiet deadlines are left alone, and `force_fire` switches the sweep off.
+
+### The proposer's daily allowance
+
+The lesson proposer shares one number of calls a day. A correction takes its call in the transaction
+that claims it, so no session has to start to find out that none is left. Claims wait for one row,
+`allowance/lesson_proposer` in `state.session_resource_pause`, on all machines. The first claim that
+finds no call left pauses the allowance until it can next open: midnight UTC, the start of the quiet
+hours, or the idle time of the quiet hours, and never more than an hour, so a raised limit takes
+effect within the hour. Until then no correction that needs a call is started. A correction below
+the confidence limit needs none. It is recorded as evidence during the pause, also from behind one
+that waits, which is why corrections may finish out of order. A call that the attempt did not spend,
+for example because the provider was paused, is given back. `state.allowance_claims` keeps the time
+of every claim and of every check that found the allowance used up.
 
 Steerers run in configured order, live before shadow. The executor prepares the reminder, locks
 the current input, resolves the evaluations and stores any intervention before broadcasting it.
@@ -163,19 +216,83 @@ schedule/window completions.
 
 ## Continuing actor threads
 
-Roster supplies the first durable work path. The remaining session reasoning migration is
-[#779](https://github.com/temet-ai/mike/issues/779), after the independent session scheduling work
-in [#775](https://github.com/temet-ai/mike/issues/775).
+The verifier, the steerer that compares a session's work with its acceptance criteria, continues its own
+assessment ([#779](https://github.com/temet-ai/mike/issues/779)). Its thread is the `state.session_work`
+row of one session, one steerer and the purpose `steering`, so two verifiers on a session have two.
+`state.actor_checkpoints` keeps each accepted version. Rows are only added. A version is saved under the
+claim's fence, and only when the newest version is still the one it continues from. `body` is untyped, so
+#780 can use the table. Wright's causes have a record of their own (below).
 
-An actor checkpoint should contain a version, processed cursor, accepted assessment, supporting
-evidence references, settled decisions, unresolved questions and next expected evidence. It must
-not persist private model scratchpads. New work receives the checkpoint and changed evidence
-within an explicit context budget. Provider continuation is optional: expiry, compaction, model
-changes and machine handoff must recover from the portable checkpoint. Never share one provider
-conversation across unrelated subjects or configured actor instances.
+### What is saved
 
-Project review continuity remains in #780; machine recovery and Wright continuity
-migrate in #781. They must connect a result consumer, replace the old substantive polling path and
+The assessment (`steerer/fleet/assessment/`) holds at most 15 items: the criterion, its last status, the
+turn, request and decision behind it, and whether it is settled. It holds conclusions and references, and
+no model reasoning or tool output. A goal that Jev calls done at 0.8 or more is settled and is not asked
+about again. A rule ("never ...") and a criterion for every turn ("every", "each", "always") never settle.
+A settled item opens again, with the reason saved, when the operator corrects the session
+(`operator_correction`) or the question set or the verifier's prompt changes (`rubric`). A criterion whose
+text changed is a new one. A new model, a restart, another machine or a compacted context opens nothing.
+
+The version that ends an input is saved in the transaction that resolves its evaluation, stores its note
+and completes it. An evaluation that was declined, postponed or failed saves no final version, so its tool
+calls stay unread. An input behind the assessment ends as `already_assessed` without a call.
+
+### Reading each tool call once
+
+A call is unread when its request finished no later than the judged one and its id is in no `read_calls`
+of the thread. mike writes a request only when it finishes, so one that finishes late is found at the next
+visit. A call without a result is passed over once, kept in `later` (at most 100), and read at the next
+visit with or without its result. Calls are read oldest first, in portions of at most 500 calls and 8,000
+bytes. Each portion before the last is judged alone and saved with `input_done` false. In it only "done" and a
+rule broken at 0.8 or more count. A rule is always judged on new evidence, without its earlier answer. A claim reads at most eight portions and starts none after 90 seconds. Then the
+input waits as `more_evidence` and the next claim goes on from the last saved portion.
+
+### Continuing a Claude conversation
+
+A written verdict can continue the Claude conversation of the last accepted version. mike forks from it
+(`--resume ID --fork-session`), so the saved conversation never changes, and an answer mike did not accept
+is never continued. Claude Code keeps these conversations on the machine, in the project folder of
+`claude-threads` under mike's state directory, and deletes them after 30 days. The call is built from the
+saved assessment instead when the machine, model, effort, prompt or question set differs, when the last
+answer is older than 55 minutes (4 minutes with a five-minute cache), when it would pass 24,000 tokens, when
+the conversation is gone, or when `steerer.retain_pass_verdicts` is off. Jev, Codex and OpenRouter hold no
+conversation here. A later adapter follows the same rule: fork from the accepted version, and never resume
+by a provider's id alone.
+
+| What | Limit |
+|---|---|
+| A criterion, and the operator's words for it | 400 characters each, the middle cut out |
+| The saved assessment | 40,960 bytes; the operator's words go first |
+| The assessment in the message to Claude | 8,000 characters |
+| The request to Jev | 45,000 characters |
+| The message to Claude | 43,000 characters, 59,000 in the wide setting |
+| A continued conversation | 24,000 tokens |
+
+## Machine recovery and Wright's causes
+
+A change of a machine, model link, dependency, worker role or setting, or a failed request, runs the Wright
+checks that depend on it ([#781](https://github.com/temet-ai/mike/issues/781)). Where a check can be narrowed,
+the run is for the machine or role that changed and closes only its problems, so one machine's failure
+leaves another's result alone. Checks that ask about every machine run whole. [ARCHITECTURE](ARCHITECTURE.md)
+lists which change wakes which check. The machine a problem is about, the machine and boot that investigate
+it and the launched session are separate facts.
+
+A cause of Wright's problems is the subject of its investigations. Its record is the findings mike accepted,
+with the questions, repairs and follow-ups that hang off them. It is read through the cause each problem
+belongs to now, so a merge or a separation moves it without another step; `state.actor_checkpoints` is keyed
+to a session's work row and cannot hold a cause. The next investigation is given that record and nothing of
+another cause. Causes are compared in a run of their own after a finding is accepted.
+
+The rule for conversations is the one above. A conversation is bound to its cause through the accepted
+finding, to its purpose, its model and its machine. The next investigation forks a copy of it while it is
+under 55 minutes old and at most 120,000 tokens, and starts from the record in every other case. What a run
+wrote that was not accepted reaches neither the conversation nor the record.
+
+An investigation, a reply and a known fix each have one result after another machine takes over. An
+investigation is accepted only while its row is live. A reply job and a known fix carry a fence that goes up
+with each claim. The figures come from [wright-causes.sql](measurements/wright-causes.sql).
+
+Project review continuity remains in #780. It must connect a result consumer, replace the old substantive polling path and
 preserve existing feature choices. #783 bounds placement-cache growth; #782 carries common progress
 reporting. The tracker records their acceptance and deployment evidence.
 
@@ -206,6 +323,136 @@ retries, whether or not its location is marked gone. File hints are kept but do 
 it. A catalog that finds the folder, or a change to the location, makes it due again.
 Other errors retain backoff.
 
+## Project lesson consolidation
+
+A recorded lesson starts raw. Consolidation gives it its embedding and moves it to daily, the first
+stage that sessions are given. Each night the daily lessons move to long-term and a project over its
+limit is trimmed. `state.project_work` has one row per project and purpose (`raw_to_daily`,
+`daily_to_long_term`): the claim, when it is due, its failures in a row and its last result. Which
+lessons wait is read from the lessons themselves, through the view `state.project_lessons_waiting`,
+so a merged project's lessons take their work with them.
+
+The worker `lesson_consolidation` runs on every machine with two slots. One statement claims the
+projects that wait longest, for five minutes, so of two machines one gets a project and one that
+hangs holds back no other. Lessons are embedded outside a transaction, 60 seconds each and four
+minutes a pass. One transaction then locks the project and the claim, promotes each lesson whose
+project, text revision and raw stage are still what was read, writes the run with its actions, and
+releases the claim. A run that changed no lesson is not written.
+
+| What went wrong | What happens |
+|---|---|
+| The embedder refuses a lesson (400, 413, 422) | The pass goes on. The lesson is in `refused` and is tried again after a minute, doubling to an hour. After eight attempts it is held until its text changes |
+| The machine gets no connection to the embedder | The pass stops and saves what it has. The project is due again at once, for another machine, and neither it nor the lesson is marked. This machine records that it cannot reach the embedder, asks for an early probe and claims no raw lessons until a probe of its own passes |
+| Any other embedding error, also no answer within 60 seconds, 401, 403 and 404 for a model that is not installed | The pass stops at that lesson and saves what it has. The project waits 30 seconds, doubling to ten minutes, for all machines together. The lesson is in `unanswered`, and the next pass asks it after the others |
+| The database fails | `attempts` goes up and the project waits 30 seconds, doubling to an hour |
+| The claim expired, the lesson was edited, or the project was merged | The result is dropped and the lesson stays raw |
+
+The two cases differ because a machine without a connection says nothing about the embedder, while an
+error the embedder gave would be the same for every machine. When no machine can connect, each one
+fails once and stands back, and the work goes on with the first probe that passes, at most ten minutes
+after the embedder is back. While another machine holds a project, the others look again every 30
+seconds, so one that is handed back is taken within that time.
+
+A merge is the only way a project is retired today. It locks the project first, closes its work and
+then moves its lessons. It also holds the surviving project's row, so that project cannot be merged
+away meanwhile. A consolidation takes its locks in the same order: project, work, lessons.
+
+What concerns the whole installation is done by the machine that holds the role `lesson_upkeep`:
+the relations between lessons, released shape holds, retirement and the removal of expired lessons.
+Upkeep has one run for each nightly hour, kept apart by the unique `cutoff` of
+`memory.consolidation_runs`. Its effects and the end of the run are one transaction under a lock. A
+machine that takes the role over while a run is working, however long, changes nothing, and it
+resumes the run of a machine that died.
+
+The state of a project, `/api/projects/{project}/state`, lists its `work`: lessons waiting and since
+when, due time, attempts, last error and result, the holder, and the refused and unanswered lessons.
+The figures for a period come from [project-work.sql](measurements/project-work.sql), and
+[project-work-window.sql](measurements/project-work-window.sql) gives the first full day on which
+every machine ran a build with this worker:
+
+```sh
+docker exec -i armitage-pg psql -U mike_adhoc -d claude_proxy -X \
+  -v lo='2026-12-16 00:00+00' -v hi='2026-12-17 00:00+00' < docs/measurements/project-work.sql
+```
+
+## Project lesson review
+
+Each project has one review of its lessons that continues from its last one (mike#800). It reads the
+new verdicts on the lessons that the project's sessions were given, settles what it can and rewords
+a lesson that keeps reaching sessions it does not fit. It is one model call per review, made by the
+worker `project_review` (`crates/mike-lessons/src/project_review/`) behind the `judge_lessons`
+toggle, with the model of `judge_lessons.model` and one call of
+`judge_lessons.maintenance_max_per_day`.
+
+### When a project is reviewed
+
+The worker looks every 15 minutes. A project is due with 20 verdicts waiting and 20 hours since its
+last review, or one hour since it when that review could not take everything and 20 or more still
+wait. The claim is a `state.project_work` row with purpose `memory_review`, with the fence, expiry
+and retry times of the consolidation above. Any machine that can run the model may take it.
+
+Which verdicts wait is defined once, in the view `state.project_verdicts_waiting`. They are read in
+the order `(judged_at, supplied_item_id)`, five minutes after they were written. The position,
+`read_judged_at` and `read_item_id`, moves only in the transaction that accepts an answer, so a
+refused, failed or lost call reads the same verdicts again. A verdict that is judged again gets a
+new `judged_at`, is read once more and is marked as judged again. A session that is placed in
+another project, other than by a merge, takes its verdicts with it, and those behind that project's
+position are not read there; the 14-day counts include them.
+
+### What a request holds
+
+| Part | At most |
+|---|---|
+| Instructions | 3,000 characters with the headings |
+| The last assessment | 8,000 |
+| Open questions | 10 questions, 4,000 |
+| Findings of merged projects | 3,000 |
+| Instruction files and check commands, by path and hash | 1,000, out of the room for evidence |
+| New verdicts | 300 verdicts, 30 lessons to decide, and the room the other parts leave of 24,000 |
+
+A lesson is settled when the last decision kept it. It is asked about again when its judged
+sessions have doubled, its text changed, or a `came_back` or `corrected_anyway` verdict arrived.
+Until then its verdicts take one line. When everything in a batch is settled, and no question on
+those lessons and nothing of a merged project waits, the position moves on without a call.
+
+### What is saved
+
+An accepted review is a version in `state.actor_checkpoints` with `project_work_id` set: per lesson
+the decision with the counts at that time, up to ten findings, the files, the ids of the questions
+shown and a hash of the request. It holds at most 40 lessons. The oldest decisions leave first; they
+stay in the older versions, where the next review still finds them. Open questions are rows of
+`state.project_review_questions`, so no limit can drop one, and at least four of the ten places go
+to the ones asked longest ago. No provider conversation is continued: two reviews of a project are
+at least an hour apart, and a Claude conversation is only continued within 55 minutes.
+
+### Rewording a lesson
+
+Code decides what may be reworded: an active lesson of this project that the operator did not write,
+judged in at least ten of its sessions in 14 days and used in at most a tenth of them, at most two a
+review. The rule is checked again in the accepting transaction. The new lesson supersedes the old
+one through the same path as the shape pass (`shape_apply.rs`), with `decided_by = 'project_review'`,
+and keeps its audience, placement and machine. A text that came from two rewordings in a row is not
+reworded again. A proposal that may not be applied is kept as a finding, and when the embedder does
+not answer the lesson is watched instead. The next review shows the new text's verdicts beside the
+old text and its counts. A reworded lesson that is kept in the project's rules file reaches that file at the
+next `learning_promote` run.
+
+### When projects are merged
+
+The merge closes the source's review and raises the fence of the survivor's, so a review in flight
+there is dropped and read again with the merged evidence. The source's open questions become the
+survivor's. Its last version is listed in `state.project_review_carries` until a review of the
+survivor has read it: every finding's main point always fits for two merged projects, and a third
+waits for the next review. Verdicts of the source on the wrong side of the survivor's position are
+listed in `state.project_review_exceptions`, so each is read once. A source's settled lessons are
+judged afresh, because another project's sessions are given them.
+
+`GET /api/projects/{project}/state` shows the last review under `review`: the decisions, findings,
+verdicts waiting, every open question and the reviews that came with merged projects.
+`GET /api/state/project-reviews` lists the accepted versions since the last daily memory review, in
+pages of at most 10,000 characters, for `scripts/memory-review`. The figures for a period are in
+[project-work.sql](measurements/project-work.sql).
+
 ## Reading the progress of an actor
 
 `state.actor_work` has one row per actor: how many pieces of work are ready, running, refused,
@@ -216,7 +463,8 @@ check `scoped_work_stuck` read it. "Ready" means what the claim would take.
 
 A new producer of session work adds three things with its claim: its worker record
 (`session_jobs::Actor::spec`, listed in `serve/worker_specs.rs`), its claim's rules in
-`state.session_work_standing`, and a case per rule in `session_jobs/tests/standing.rs`.
+`state.session_work_standing`, and a case per rule in `session_jobs/tests/standing.rs`. The rule for a
+used-up allowance is compared in `proposals_allowance_tests.rs`, which has the verdicts it reads.
 
 ## Verification and rollout
 
@@ -228,6 +476,10 @@ missing results. A peer label in a briefing may still await client acknowledgeme
 ```sh
 docker exec -i armitage-pg psql -U mike_adhoc -d claude_proxy -X < docs/measurements/session-state.sql
 ```
+
+Add `-v hi='2026-12-16 23:32+00'` for the 24 hours that end at another time. The first table says
+whether each machine ran a build with kept answers throughout the window. A window in which one did
+not is no evidence for or against them.
 
 Regression tests cover duplicate source updates, competing claims, a newer generation during a
 run, stale completion, restart, withheld peers, failed refresh and shared final-call contention.

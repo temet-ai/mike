@@ -26,7 +26,7 @@ const COMPLETION_USD_PER_MILLION_TOKENS: f64 = 1.166;
 const TYPICAL_COMPLETION_TOKENS: f64 = 841.0;
 
 pub(super) async fn verifier_replay(args: VerifierReplayArgs, cli: CliOverrides) -> Result<()> {
-    let config = load::load(cli).context("failed to resolve config for verifier-replay")?;
+    let config = load::load(cli.clone()).context("failed to resolve config for verifier-replay")?;
     let Some(database_url) = config.database_url.as_deref() else {
         anyhow::bail!(
             "verifier-replay requires a database_url — persistence is not configured \
@@ -36,6 +36,17 @@ pub(super) async fn verifier_replay(args: VerifierReplayArgs, cli: CliOverrides)
     let ph = PersistHandle::connect_read_only(database_url)
         .await
         .context("verifier-replay: could not connect to the capture database")?;
+    if let Some(count) = args.written {
+        let replay = load_replay_steerer(&ph).await?;
+        let out = args.out.as_deref().context("--written requires --out")?;
+        let sink = Arc::new(FileSink::create(&calls_path_for(out))?);
+        let writer = build_client(&ph, &replay, &config, &args, &sink).await?;
+        let judges = (&replay, &writer);
+        return super::verifier_replay_thread::written(&ph, &args, cli, judges, count).await;
+    }
+    if args.thread {
+        return super::verifier_replay_thread::run(&ph, &args, cli).await;
+    }
     let mut replay = load_replay_steerer(&ph)
         .await
         .context("verifier-replay: could not load the verifier steerer")?;

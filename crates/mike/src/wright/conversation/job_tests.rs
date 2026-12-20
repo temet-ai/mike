@@ -9,7 +9,7 @@ use super::job::{JOB_LEASE_SECS, Processed};
 use super::worker::tick;
 use super::{EngineError, notice};
 use crate::store::persistence::test_support::seed_project;
-use crate::store::persistence::wright::conversation::StoredAnswer;
+use crate::store::persistence::wright::conversation::{ClaimedJob, StoredAnswer};
 
 async fn lapse_lease(db: &Db, message_id: i64) -> anyhow::Result<()> {
     sqlx::query(
@@ -54,6 +54,7 @@ async fn reply_job_left_mid_flight_resumes_after_restart_without_a_second_answer
         .web()
         .store_wright_answer(&StoredAnswer {
             job_id: crashed.id,
+            fence: crashed.fence,
             body: "a late answer from the process that died",
             links: &json!([]),
             needs_decision: false,
@@ -142,5 +143,49 @@ async fn answer_needing_a_decision_sends_one_line_and_others_send_nothing() -> a
         "{mail:?}"
     );
     assert_eq!(mail[0].lines().count(), 1);
+    db.cleanup().await
+}
+
+#[tokio::test]
+async fn a_reply_taken_over_is_answered_once() -> anyhow::Result<()> {
+    let db = Db::boot().await?;
+    let message = db.ask("ask-takeover", "what is wrong?").await?;
+    let web = db.handle.web();
+    let claim = async || -> anyhow::Result<ClaimedJob> {
+        web.claim_wright_reply_job(JOB_LEASE_SECS)
+            .await?
+            .ok_or_else(|| anyhow::anyhow!("nothing was claimed"))
+    };
+    let answer = async |job: &ClaimedJob, body: &str| {
+        web.store_wright_answer(&StoredAnswer {
+            job_id: job.id,
+            fence: job.fence,
+            body,
+            links: &json!([]),
+            needs_decision: false,
+            steer: None,
+        })
+        .await
+    };
+    let first = claim().await?;
+    assert!(web.renew_wright_reply_lease(&first, JOB_LEASE_SECS).await?);
+    lapse_lease(&db, message).await?;
+    let second = claim().await?;
+    assert_eq!(
+        (second.id, second.fence, second.attempts),
+        (first.id, first.fence + 1, 2)
+    );
+
+    assert!(!web.renew_wright_reply_lease(&first, JOB_LEASE_SECS).await?);
+    assert!(!web.retry_wright_reply_job(&first, 0.0, true).await?);
+    assert!(!web.fail_wright_reply_job(&first, "too late").await?);
+    assert_eq!(answer(&first, "late").await?, None);
+    assert_eq!(db.job_of(message).await?, ("running".to_owned(), 2));
+    assert_eq!(db.replies_to(message).await?, 0);
+
+    assert!(answer(&second, "it is the judge").await?.is_some());
+    assert_eq!(answer(&first, "late again").await?, None);
+    assert_eq!(db.replies_to(message).await?, 1);
+    assert_eq!(db.job_of(message).await?.0, "answered");
     db.cleanup().await
 }

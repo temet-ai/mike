@@ -28,7 +28,6 @@ const USAGE: &str = include_str!("sql/engineer/usage.sql");
 const END_RUN: &str = include_str!("sql/engineer/end_run.sql");
 const LIST_RUNS: &str = include_str!("sql/engineer/list_runs.sql");
 const ONE_RUN: &str = include_str!("sql/engineer/one_run.sql");
-const INSERT_FINDING: &str = include_str!("sql/engineer/insert_finding.sql");
 const LIST_FINDINGS: &str = include_str!("sql/engineer/list_findings.sql");
 const ONE_FINDING: &str = include_str!("sql/engineer/one_finding.sql");
 const LIMITS: &str = include_str!("sql/engineer/limits.sql");
@@ -116,6 +115,10 @@ pub(crate) struct NewInvestigation<'a> {
     pub(crate) machine_uuid: Option<Uuid>,
     pub(crate) owner_pid: i32,
     pub(crate) followup_id: Option<i64>,
+    pub(crate) boot_id: Option<i64>,
+    pub(crate) input_bytes: i64,
+    pub(crate) resumed_from: Option<i64>,
+    pub(crate) compares: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -204,6 +207,10 @@ impl crate::store::persistence::web_repo::WebDb<'_> {
             .bind(run.machine_uuid)
             .bind(run.owner_pid)
             .bind(run.followup_id)
+            .bind(run.boot_id)
+            .bind(run.input_bytes)
+            .bind(run.resumed_from)
+            .bind(run.compares)
             .fetch_optional(self.pool())
             .await;
         match row {
@@ -265,27 +272,6 @@ impl crate::store::persistence::web_repo::WebDb<'_> {
             .fetch_optional(self.pool())
             .await?;
         Ok(ended.is_some())
-    }
-
-    pub(crate) async fn finish_wright_run_with_finding(
-        self,
-        id: i64,
-        exit_code: Option<i32>,
-        finding: &NewFinding,
-    ) -> Result<Option<i64>, PersistError> {
-        Ok(sqlx::query_scalar(INSERT_FINDING)
-            .bind(id)
-            .bind(&finding.symptom)
-            .bind(&finding.suspected_cause)
-            .bind(finding.confirmed_cause.as_deref())
-            .bind(finding.cause_established)
-            .bind(finding.owning_part.as_deref())
-            .bind(&finding.kind)
-            .bind(&finding.remedy)
-            .bind(&finding.evidence)
-            .bind(exit_code)
-            .fetch_optional(self.pool())
-            .await?)
     }
 
     pub(crate) async fn list_wright_runs(

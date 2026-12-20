@@ -2,7 +2,7 @@
 title: Security and trust boundary
 status: active
 created: 2026-09-17
-updated: 2026-11-25
+updated: 2026-12-17
 summary: What each mike bind exposes, what the Host/Origin guard does and does not stop, where captured data lives, what leaves the machine when a feature is enabled, and how to run with nothing enabled.
 ---
 
@@ -167,6 +167,12 @@ Both checks return `403` with a JSON error body.
 Retention: `retention_sweep` is on by default and periodically deletes sessions older than
 `default_ttl` (365 days). `sweep_at_startup` is off, so nothing is deleted at boot.
 
+When the verifier's model is a Claude model, Claude Code also saves the conversations in which it judged a
+session: the operator's asks, tool-call summaries and the verdicts. They are in Claude Code's project
+folder for `claude-threads` under `~/.claude/projects` on the machine that judged, and Claude Code deletes
+them after 30 days. `steerer.retain_pass_verdicts` off stops this; conversations already saved stay until
+then.
+
 ## What leaves the machine
 
 With default settings, exactly one thing leaves: the request mike forwards to `upstream_url`,
@@ -179,7 +185,7 @@ Each of the following sends data elsewhere, and each is off by default:
 | `steerer`, `judge_worker`, `session_judge`, `judge_lessons`, `turn_guard`, `steerer.refocus.enabled`, `lesson_relations.enabled` | Conversation text — prompts, assistant turns, tool-call summaries, and stored lessons — as the body of an LLM call | `openrouter.ai`, or whatever `steerer.openrouter_base_url` names |
 | `kit_reviews.enabled` (scheduled job `kit_reviews`, `scripts/kit-reviews`; checkout only, on the machine whose ask-kit config names `machines`) | Text from the ask-kit kit journals, which hold the questions your sessions asked `ask` and the answers: to the model ask-kit's labelling step is configured with (`ask-kit improve --label`), and, through up to three `claude -p` sessions a day started with `--permission-mode bypassPermissions` through this proxy, to Anthropic. Those sessions also run commands, and push fixes to the default branch of each reviewed kit's repository with no person reading them first; the kits then run on every machine you configured. The brief forbids tagging, publishing to npm and paid tests, but nothing enforces that beyond the brief. When ask-kit's own main has a newer version, the script installs it from GitHub on this machine and, over ssh, on the others. The step before them runs `ask-kit kit update --machines`, which fast-forwards the kit checkouts on this and the other machines you configured | Anthropic (the Claude login on this machine), and whatever backend ask-kit is configured to use. The fixes go to the kits' repositories on GitHub. |
 | `embedding.enabled` with a **remote or hosted** `embedding.url` | The text being embedded: turns, lessons, project context, recall queries | Whatever that URL names. A local embedding server on `127.0.0.1` sends nothing off the machine. |
-| `mike verifier-replay --execute --out <file>` (flags `--set`, `--arm`, `--max-usd` default 15, `--model`, `--reasoning-effort`, `--prompt-file`); without `--execute` it is a dry run that sends nothing | Rebuilt verifier inputs of past turns: conversation text, tool-call lists, and the notes the session had been sent with the operator's recent replies. Per-call records go to `<out>.calls.jsonl` and reports to `--out`, never to `llm.calls` | `openrouter.ai`, or whatever `steerer.openrouter_base_url` names |
+| `mike verifier-replay --execute --out <file>` (flags `--set`, `--arm`, `--max-usd` default 15, `--model`, `--reasoning-effort`, `--prompt-file`, `--thread`, `--written`); without `--execute` it is a dry run that sends nothing | Rebuilt verifier inputs of past turns: conversation text, tool-call lists, and the notes the session had been sent with the operator's recent replies. Per-call records go to `<out>.calls.jsonl` and reports to `--out`, never to `llm.calls` | `openrouter.ai`, or whatever `steerer.openrouter_base_url` names |
 | `otel_endpoint` set | Trace spans. mike's spans carry ids, sizes and counts; no prompt or response body was found on a span attribute | Your OTel collector |
 
 On a default install an OpenRouter key is the single gate all the LLM rows share, because every

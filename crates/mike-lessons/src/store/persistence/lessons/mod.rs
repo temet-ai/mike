@@ -1,7 +1,6 @@
 pub mod audience;
 pub mod consolidation;
 pub mod detail;
-pub mod discovery;
 pub mod harvest_runs;
 pub mod injectable;
 pub mod maintenance_budget;

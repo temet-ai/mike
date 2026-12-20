@@ -360,10 +360,20 @@ async fn insert_supersedes_relation(
             );
             persist_error_response(e)
         })?;
-    if let Err(e) = handle.lessons().supersede_contradicted_lessons().await {
+    if let Err(e) = retire_superseded(handle).await {
         tracing::warn!(error = %e, lesson_id, supersedes_id, "create_lesson: retiring the superseded lesson failed");
     }
     Ok(())
+}
+
+async fn retire_superseded(
+    handle: &crate::store::persistence::PersistHandle,
+) -> Result<u64, crate::store::persistence::PersistError> {
+    let mut conn = handle.pool().acquire().await?;
+    handle
+        .lessons()
+        .supersede_contradicted_lessons(&mut conn)
+        .await
 }
 
 async fn fetch_related_and_neighbours(

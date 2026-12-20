@@ -30,7 +30,7 @@ async fn run_gc_scenario(state: &AppState, pool: &PgPool) -> anyhow::Result<()> 
     .await?;
     let live_id = insert_lesson(pool, project_id, "warning", "fresh", "daily").await?;
 
-    mike::lesson_worker::gc_once(state).await;
+    mike::lesson_worker::gc_once(state).await?;
 
     let expired_state: Option<(String, Option<String>, bool)> = sqlx::query_as(
         "SELECT ls.code, lar.code, l.archived_at IS NOT NULL
@@ -94,7 +94,7 @@ async fn run_trim_scenario(state: &AppState, pool: &PgPool) -> anyhow::Result<()
         tokio::time::sleep(std::time::Duration::from_millis(5)).await;
     }
 
-    mike::lesson_worker::nightly_once(state).await;
+    mike::lesson_worker::nightly_once(state).await?;
     assert_eq!(
         active_lessons(pool, project_id).await?,
         4,
@@ -110,7 +110,7 @@ async fn run_trim_scenario(state: &AppState, pool: &PgPool) -> anyhow::Result<()
     .bind(project_id)
     .execute(pool)
     .await?;
-    mike::lesson_worker::nightly_once(state).await;
+    mike::lesson_worker::nightly_once(state).await?;
     assert_eq!(
         active_lessons(pool, project_id).await?,
         2,

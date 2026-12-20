@@ -3,6 +3,7 @@ WITH verified AS (
        SET state = 'verified', effect = $2, verified_at = now(), updated_at = now(),
            applied_at = coalesce(applied_at, now())
      WHERE id = $1
+       AND fence = $3
        AND state IN ('claimed', 'applied')
     RETURNING remedy
 )

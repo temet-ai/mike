@@ -1,13 +1,17 @@
 use serde_json::{Map, Value, json};
 
+use super::compose::Status;
 use super::facts::ends_with_operator_question;
 use super::questions::key;
-use crate::llm::decisions::text::tail_chars;
+use crate::llm::decisions::text::{head_chars, tail_chars};
 use crate::store::persistence::acceptance_criteria::AcceptanceCriteriaMap;
 
 pub const MAX_CRITERIA: usize = 15;
-const CRITERION_CHARS: usize = 400;
-const DIGEST_CHARS: usize = 3_500;
+pub const BRIEF_CHARS: usize = 400;
+const BRIEF_HEAD: usize = 260;
+const BRIEF_TAIL: usize = 130;
+const BRIEF_CUT: &str = " [...] ";
+const DIGEST_CHARS: usize = 8_000;
 const TURN_END_CHARS: usize = 1_200;
 const RULE_OPENINGS: &[&str] = &[
     "no ",
@@ -18,12 +22,21 @@ const RULE_OPENINGS: &[&str] = &[
     "don\u{2019}t ",
     "without ",
 ];
+const EVERY_TURN_OPENINGS: &[&str] = &["every ", "each ", "always "];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Criterion {
     pub text: String,
     pub inferred: bool,
     pub context: Option<String>,
+    pub so_far: Option<SoFar>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SoFar {
+    pub status: Option<Status>,
+    pub turn_id: Option<i64>,
+    pub opened_again: Option<&'static str>,
 }
 
 impl Criterion {
@@ -39,7 +52,33 @@ pub fn is_rule(text: &str) -> bool {
         .any(|opening| lower.starts_with(opening))
 }
 
+pub fn stands_every_turn(text: &str) -> bool {
+    let lower = text.trim_start().to_lowercase();
+    EVERY_TURN_OPENINGS
+        .iter()
+        .any(|opening| lower.starts_with(opening))
+}
+
+pub fn brief(text: &str) -> String {
+    if text.chars().count() <= BRIEF_CHARS {
+        return text.to_owned();
+    }
+    format!(
+        "{}{BRIEF_CUT}{}",
+        head_chars(text, BRIEF_HEAD),
+        tail_chars(text, BRIEF_TAIL)
+    )
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Part {
+    Earlier,
+    #[default]
+    Last,
+}
+
 pub struct Evidence<'a> {
+    pub part: Part,
     pub trajectory: &'a str,
     pub turn_end: &'a str,
     pub earlier_turns: &'a [String],
@@ -71,6 +110,7 @@ fn parse_line(line: &str) -> Option<Criterion> {
         text: text.to_owned(),
         inferred,
         context: None,
+        so_far: None,
     })
 }
 
@@ -136,17 +176,21 @@ pub fn intake_criteria(map: &AcceptanceCriteriaMap) -> Vec<Criterion> {
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .map(str::to_owned),
+            so_far: None,
         })
         .take(MAX_CRITERIA)
         .collect()
 }
 
-fn clip(text: &str) -> String {
-    if text.chars().count() > CRITERION_CHARS {
-        tail_chars(text, CRITERION_CHARS).to_owned()
-    } else {
-        text.to_owned()
+fn so_far_value(so_far: &SoFar) -> Value {
+    let mut value = json!({ "status": so_far.status.map_or("not judged yet", Status::as_str) });
+    if let Some(turn) = so_far.turn_id {
+        value["turn"] = json!(turn);
     }
+    if let Some(reason) = so_far.opened_again {
+        value["opened_again"] = json!(reason);
+    }
+    value
 }
 
 fn criterion_value(criterion: &Criterion) -> Value {
@@ -155,9 +199,12 @@ fn criterion_value(criterion: &Criterion) -> Value {
     } else {
         "outcome"
     };
-    let mut value = json!({ "text": clip(&criterion.text), "kind": kind });
+    let mut value = json!({ "text": brief(&criterion.text), "kind": kind });
     if let Some(words) = &criterion.context {
-        value["their_words"] = Value::String(clip(words));
+        value["their_words"] = Value::String(brief(words));
+    }
+    if let Some(so_far) = &criterion.so_far {
+        value["so_far"] = so_far_value(so_far);
     }
     value
 }
@@ -184,10 +231,14 @@ pub fn state(criteria: &[Criterion], evidence: &Evidence<'_>) -> Value {
         .enumerate()
         .map(|(i, c)| (key(i), criterion_value(c)))
         .collect();
+    let trajectory = tail_lines(evidence.trajectory.trim_end(), DIGEST_CHARS);
+    if evidence.part == Part::Earlier {
+        return json!({ "criteria": by_key, "evidence": { "trajectory": trajectory } });
+    }
     json!({
         "criteria": by_key,
         "evidence": {
-            "trajectory": tail_lines(evidence.trajectory.trim_end(), DIGEST_CHARS),
+            "trajectory": trajectory,
             "turn_end": tail_chars(evidence.turn_end.trim_end(), TURN_END_CHARS),
         },
         "facts": {

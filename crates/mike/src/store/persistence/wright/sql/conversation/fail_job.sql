@@ -1,7 +1,7 @@
 WITH job AS (
     SELECT id, message_id
       FROM wright.reply_jobs
-     WHERE id = $1 AND state = 'running' AND answer_id IS NULL
+     WHERE id = $1 AND state = 'running' AND fence = $3 AND answer_id IS NULL
        FOR UPDATE
 ), answer AS (
     INSERT INTO wright.messages (author, body, client_msg_id, reply_to)

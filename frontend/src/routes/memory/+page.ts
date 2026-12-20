@@ -1,5 +1,5 @@
 import type { PageLoad } from './$types';
-import { getConsolidationRuns, getMemoryDecisions } from '$lib/api/memoryDecisions';
+import { getLatestConsolidationRuns, getMemoryDecisions } from '$lib/api/memoryDecisions';
 import type { ConsolidationRun, ConsolidationAction, Paged } from '$lib/api/memoryDecisions';
 import { getLessonRelations, getLessonOutcomes } from '$lib/api/memoryFeedback';
 import type { LessonRelation, LessonOutcomeSummary } from '$lib/api/memoryFeedback';
@@ -7,7 +7,6 @@ import { getSettings } from '$lib/api/settings';
 import { getFleetProjects } from '$lib/fleet/api';
 import type { FleetProjectSummary } from '$lib/fleet/types';
 
-const RUNS_LOOKBACK = 30;
 const DECISIONS_PAGE_SIZE = 50;
 const RELATIONS_PAGE_SIZE = 50;
 
@@ -38,7 +37,7 @@ export const load: PageLoad = async (): Promise<MemoryPageData> => {
 		settingsResult,
 		projectsResult
 	] = await Promise.allSettled([
-		getConsolidationRuns({ limit: RUNS_LOOKBACK }),
+		getLatestConsolidationRuns(),
 		getMemoryDecisions({ limit: DECISIONS_PAGE_SIZE }),
 		getLessonRelations({ limit: RELATIONS_PAGE_SIZE }),
 		getLessonOutcomes(),
@@ -46,7 +45,7 @@ export const load: PageLoad = async (): Promise<MemoryPageData> => {
 		getFleetProjects()
 	]);
 
-	const runs = runsResult.status === 'fulfilled' ? runsResult.value.items : null;
+	const runs = runsResult.status === 'fulfilled' ? runsResult.value : null;
 	const runsLoadError = runsResult.status === 'rejected' ? errorMessage(runsResult.reason) : null;
 
 	const decisions = decisionsResult.status === 'fulfilled' ? decisionsResult.value : null;

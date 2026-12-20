@@ -25,9 +25,20 @@
 			action_count: 2
 		},
 		{
+			id: 4,
+			uuid: '018f7000-0000-7000-8000-000000000004',
+			kind: 'nightly',
+			trigger: 'schedule',
+			status: 'failed',
+			started_at: '2026-07-29T03:00:30Z',
+			finished_at: '2026-07-29T03:00:35Z',
+			error: 'one project failed to consolidate',
+			action_count: 0
+		},
+		{
 			id: 2,
 			uuid: '018f7000-0000-7000-8000-000000000002',
-			kind: 'nightly',
+			kind: 'upkeep',
 			trigger: 'schedule',
 			status: 'completed',
 			started_at: '2026-07-29T03:00:00Z',
@@ -55,7 +66,13 @@
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await expect(canvas.getByText('Last session run')).toBeInTheDocument();
-		await expect(canvas.getByText('Last nightly run')).toBeInTheDocument();
+		const upkeepLabel = canvas.getByText('Last nightly upkeep');
+		await expect(upkeepLabel).toBeInTheDocument();
+		// The upkeep item shows the upkeep run's own status, although the list also holds a
+		// newer run of one project's nightly work with another status.
+		await expect(within(upkeepLabel.parentElement!).getByText('completed')).toBeInTheDocument();
+		await expect(canvas.queryByText('Last nightly run')).not.toBeInTheDocument();
+		await expect(canvas.queryByText('failed')).not.toBeInTheDocument();
 		await expect(canvas.getByText('Last GC pass')).toBeInTheDocument();
 		await expect(canvas.getAllByText('completed')).toHaveLength(2);
 		await expect(canvas.getByText('partial')).toBeInTheDocument();

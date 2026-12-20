@@ -2,7 +2,7 @@
 title: Learning recovery and weekly efficiency review
 status: active
 created: 2026-10-04
-updated: 2026-11-20
+updated: 2026-12-17
 summary: Diagnose lesson delivery, run the weekly audit, and reuse validated tool artifacts.
 ---
 
@@ -61,7 +61,7 @@ Promote opportunities in this order: reuse an existing tool; consolidate repeate
 
 ## Quiet overnight processing and skill publication
 
-The proposer uses one durable UTC-day consumption counter. `judge_lessons.max_per_day` is the daytime allowance. `judge_lessons.quiet_max_per_day` is a larger ceiling available only between `quiet_start_hour_utc` and `quiet_end_hour_utc` (defaults 22 and 4) and after `quiet_idle_secs` (default 300) without primary traffic, including tool continuations. An activity-check failure retains the smaller allowance. Each tick makes at most 40 new model calls; saved-output embedding retries do not consume another call. Equal start/end hours disable the quiet window. The provider governor still enforces the global dollar, rate and call ceilings. Lesson proposals have their own configurable guaranteed budget share; a locally exhausted governor is checked before reserving a durable daily attempt. The quiet allowance is a ceiling, not a promise to spend it. The shape rewrite pass and the placement pass do not draw on any of these allowances: each of their model calls is counted in `maintenance_consumed` on the same daily row and limited by `judge_lessons.maintenance_max_per_day` (default 400, no quiet-window boost), so a maintenance backlog never uses the calls kept for new corrections. The quiet boost (`quiet_max_per_day`) defaults to 0, which leaves it off.
+The proposer uses one durable UTC-day consumption counter. `judge_lessons.max_per_day` is the daytime allowance. `judge_lessons.quiet_max_per_day` is a larger ceiling available only between `quiet_start_hour_utc` and `quiet_end_hour_utc` (defaults 22 and 4) and after `quiet_idle_secs` (default 300) without primary traffic, including tool continuations. An activity-check failure retains the smaller allowance. Each tick makes at most 40 new model calls; saved-output embedding retries do not consume another call. Equal start/end hours disable the quiet window. The provider governor still enforces the global dollar, rate and call ceilings. Lesson proposals have their own configurable guaranteed budget share; a queued correction takes its daily call when it is claimed and gives it back when a locally exhausted governor refuses it. The quiet allowance is a ceiling, not a promise to spend it. The shape rewrite pass and the placement pass do not draw on any of these allowances: each of their model calls is counted in `maintenance_consumed` on the same daily row and limited by `judge_lessons.maintenance_max_per_day` (default 400, no quiet-window boost), so a maintenance backlog never uses the calls kept for new corrections. The quiet boost (`quiet_max_per_day`) defaults to 0, which leaves it off.
 
 `mike learning promote` (the `scripts/learning-promote` wrapper; `--dry-run` reports without writing) decides, for each accepted lesson of a project, the one way it reaches that project's sessions, and records the decision in `memory.lesson_routes` with the lesson revision it was decided for:
 

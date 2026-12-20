@@ -104,7 +104,9 @@ async fn agreed_supersedes_retires_the_superseded_lesson_and_agreed_refines_is_c
         .insert_lesson_relation(&agreed("refines", detail, general))
         .await?;
 
-    lessons.supersede_contradicted_lessons().await?;
+    lessons
+        .supersede_contradicted_lessons(&mut *lessons.pool().acquire().await?)
+        .await?;
 
     assert_eq!(retired_by(&pool, replaced).await?, Some(newer));
     assert_eq!(retired_by(&pool, newer).await?, None);
@@ -163,7 +165,9 @@ async fn declared_supersedes_retires_the_old_lesson_and_an_older_detector_versio
         })
         .await?;
 
-    lessons.supersede_contradicted_lessons().await?;
+    lessons
+        .supersede_contradicted_lessons(&mut *lessons.pool().acquire().await?)
+        .await?;
 
     assert_eq!(retired_by(&pool, old).await?, Some(new));
     assert_eq!(

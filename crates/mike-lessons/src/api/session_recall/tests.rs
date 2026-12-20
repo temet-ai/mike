@@ -116,7 +116,8 @@ async fn recall_while_the_pool_is_stalled_answers_in_budget_and_leaves_recall_to
     assert!(answer.is_ok());
     assert!(elapsed < Duration::from_millis(300), "{elapsed:?}");
     assert!(!is_served(&id));
-    stall.await?;
+    stall.abort();
+    assert!(stall.await.is_err_and(|stopped| stopped.is_cancelled()));
     state.shutdown().cancel();
     db.cleanup().await
 }

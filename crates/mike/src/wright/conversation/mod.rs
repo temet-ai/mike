@@ -72,6 +72,8 @@ pub(crate) trait AnswerEngine: Send + Sync {
     async fn available(&self) -> Result<(), String> {
         Ok(())
     }
+
+    async fn stopped(&self) {}
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

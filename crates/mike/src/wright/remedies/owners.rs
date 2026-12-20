@@ -39,6 +39,7 @@ pub(crate) enum Halt {
     Refused(String),
     Failed(String),
     Transient(String),
+    TakenOver,
 }
 
 impl From<PersistError> for Halt {

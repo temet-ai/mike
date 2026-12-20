@@ -43,6 +43,7 @@ fn plan(root: &Path, command: Vec<OsString>) -> anyhow::Result<SandboxPlan> {
         input_dir: run.join("in"),
         output_dir: run.join("out"),
         home_files,
+        projects: None,
         socket,
         binaries: engine.binaries,
         env: base_env(7),
@@ -193,13 +194,7 @@ fn instruction_dirs_bind_the_checkouts_agents_rules_and_skills_that_exist() -> a
 
 #[test]
 fn claude_args_restrict_tools_to_read_and_mcp_to_mike() {
-    let request = RunRequest {
-        mode: RunMode::Investigate,
-        problem_id: Some(1),
-        followup_id: None,
-        brief: "brief".to_owned(),
-        inputs: Vec::new(),
-    };
+    let request = RunRequest::new(RunMode::Investigate, "brief".to_owned(), Vec::new());
     let session = Uuid::new_v4();
     let args = strings(&relay_command(claude_args(&request, session)));
     let after = |flag: &str| {
