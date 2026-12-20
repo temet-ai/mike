@@ -76,8 +76,7 @@ def stamp_file(path: str, payload: bytes) -> None:
 
 # The certificate's key sits in the login keychain, which macOS refuses to a session it
 # did not start (ssh, a tmux server older than the login): codesign then fails with
-# errSecInternalComponent. Signing ad hoc instead keeps the deploy going; that build
-# asks for Local Network access again.
+# errSecInternalComponent. Signing ad hoc instead keeps the deploy going.
 def sign(path: str) -> None:
     command = codesign_command(path)
     signed = subprocess.run(command, stdout=subprocess.DEVNULL, check=False)
@@ -85,16 +84,14 @@ def sign(path: str) -> None:
         signed.check_returncode()
         return
     print(f"stamp_build_identity: could not sign with {SIGNING_IDENTITY} (keychain not "
-          "reachable from this session); signing ad hoc, so macOS asks for Local Network "
-          "access again", file=sys.stderr)
+          "reachable from this session); signing ad hoc", file=sys.stderr)
     subprocess.run(["codesign", "--force", "--sign", "-", path], check=True,
                    stdout=subprocess.DEVNULL)
 
 
-# macOS keeps a privacy grant such as Local Network access only while the binary's
-# designated requirement stays the same. An ad-hoc signature's requirement is the
-# content hash, so every build would ask again; a fixed certificate and identifier keep
-# one grant across builds. Without the certificate the binary is signed ad hoc.
+# A fixed certificate and identifier give every build the same designated requirement.
+# It does not keep macOS's Local Network access across builds, which follows the build's
+# UUID: docs/TROUBLESHOOTING.md, "No route to host", says how the Mac's service gets it.
 SIGNING_IDENTITY = os.environ.get("MIKE_CODESIGN_IDENTITY", "mike-local")
 SIGNING_IDENTIFIER = "ai.temet.mike"
 
