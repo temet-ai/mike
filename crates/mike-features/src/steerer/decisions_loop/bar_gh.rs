@@ -43,6 +43,19 @@ async fn run_gh(args: &[&str]) -> Result<String, String> {
     ))
 }
 
+/// What an issue's title says after its type and number, as `fix(812): `; temet-workd adds the
+/// number once the issue is filed.
+fn description(title: &str) -> &str {
+    let Some(rest) = title.strip_prefix("fix") else {
+        return title;
+    };
+    let rest = rest
+        .strip_prefix('(')
+        .and_then(|r| r.split_once(')'))
+        .map_or(rest, |(_, after)| after);
+    rest.strip_prefix(": ").unwrap_or(title)
+}
+
 fn issue_number(stdout: &str) -> Result<u32, String> {
     stdout
         .lines()
@@ -55,7 +68,8 @@ fn issue_number(stdout: &str) -> Result<u32, String> {
 #[async_trait]
 impl IssueTracker for Gh {
     async fn open_issue(&self, title: &str) -> Result<Option<u32>, String> {
-        let search = format!("{title} in:title");
+        let wanted = description(title);
+        let search = format!("{wanted} in:title");
         let out = run_gh(&[
             "issue",
             "list",
@@ -75,7 +89,7 @@ impl IssueTracker for Gh {
             .map_err(|err| format!("gh issue list gave unreadable JSON ({err}): {out:?}"))?;
         Ok(listed
             .into_iter()
-            .find(|issue| issue.title == title)
+            .find(|issue| description(&issue.title) == wanted)
             .map(|issue| issue.number))
     }
 
@@ -105,5 +119,18 @@ impl IssueTracker for Gh {
         run_gh(&["issue", "comment", &number, "--repo", REPO, "--body", body])
             .await
             .map(|_| ())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::description;
+
+    #[test]
+    fn a_title_is_found_again_with_or_without_its_type_and_number() {
+        for title in ["fix: p under 75%", "fix(361): p under 75%", "p under 75%"] {
+            assert_eq!(description(title), "p under 75%", "{title}");
+        }
+        assert_eq!(description("fixture: p"), "fixture: p");
     }
 }

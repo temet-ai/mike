@@ -32,15 +32,15 @@ function longGroup(): RepeatGroup {
 }
 
 describe('issue link', () => {
-	it('titles the issue with the first message, cut at a word boundary within 80 characters', () => {
+	it('titles the issue with the first message, cut at a word boundary within 57 characters', () => {
 		const title = issueTitle(longGroup());
-		expect(title).toBe(`Operator keeps saying: ${'word '.repeat(16).trim()}`);
-		expect(title.replace('Operator keeps saying: ', '').length).toBeLessThanOrEqual(80);
+		expect(title).toBe(`fix: Operator keeps saying: ${'word '.repeat(11).trim()}`);
+		expect(title.replace('fix: ', '').length).toBeLessThanOrEqual(80);
 	});
 
 	it('keeps a short first message whole', () => {
 		expect(issueTitle(GET_WORK_DONE)).toBe(
-			'Operator keeps saying: commit all the work that has been done'
+			'fix: Operator keeps saying: commit all the work that has been done'
 		);
 	});
 
@@ -57,7 +57,9 @@ describe('issue link', () => {
 	it('links to a new issue in the mike repository with the whole list encoded', () => {
 		const href = issueHref(ARTIFACT);
 		expect(
-			href.startsWith('https://github.com/temet-ai/mike/issues/new?title=Operator%20keeps%20saying')
+			href.startsWith(
+				'https://github.com/temet-ai/mike/issues/new?title=fix%3A%20Operator%20keeps%20saying'
+			)
 		).toBe(true);
 		expect(issueTooLong(ARTIFACT)).toBe(false);
 		const body = new URL(href).searchParams.get('body');
@@ -69,7 +71,7 @@ describe('issue link', () => {
 		expect(issueTooLong(group)).toBe(true);
 		const href = issueHref(group);
 		expect(href.length).toBeLessThan(8000);
-		expect(href).toContain('?title=Operator%20keeps%20saying');
+		expect(href).toContain('?title=fix%3A%20Operator%20keeps%20saying');
 		expect(new URL(href).searchParams.get('body')).toContain(
 			'Paste the list from your clipboard here.'
 		);

@@ -1,6 +1,6 @@
 name: Install or update problem
 description: Report a non-sensitive setup, installation, or update problem.
-title: "[install] "
+title: "fix: "
 body:
   - type: markdown
     attributes:

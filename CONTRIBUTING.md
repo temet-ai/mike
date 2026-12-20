@@ -38,3 +38,13 @@ Frontend stories and tests run through `scripts/sb-test`, never `pnpm test`.
 
 Keep a pull request to one change, with tests for it. Say in the description what it does
 for someone using mike and how you checked it.
+
+Issues and pull requests share one title form, `type(N): description`, such as
+`fix(812): find_text returns the asking session's own call`:
+
+- the type is `fix`, `feat`, `perf`, `refactor`, `docs`, `test` or `chore`;
+- N is the issue's number, in the pull request's title too. File an issue as `type: description`,
+  and the number is put in afterwards. A pull request with no issue has none;
+- the description says in at most 80 characters what is wrong or missing.
+
+An issue's text opens with one sentence: what happens now, and what is expected instead.

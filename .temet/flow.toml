@@ -3,6 +3,9 @@
 # what implement builds and what the code review judges the pull request against.
 worktrees = 1
 
+[project]
+issue_types = ["fix", "feat", "perf", "refactor", "docs", "test", "chore"]
+
 [warm]
 enabled = false
 
@@ -13,7 +16,12 @@ model = "opus"
 effort = "high"
 checkout = "folder"
 brief = """
-First read the issue against its sections: What it is for, What changes, Done when (each line \
+First read the issue's title. It reads `type(N): description`: the type is one of fix, feat, perf, \
+refactor, docs, test and chore, N is the issue's number, and the description says in at most 80 \
+characters what is wrong or missing. When it does not, correct it with \
+`gh issue edit N -R temet-ai/mike --title`. \
+Then read the issue against its sections: What it is for (one sentence: what happens now, and what \
+is expected instead), What changes, Done when (each line \
 says how and where it is checked, and one names the live figure that shows it running) and Out \
 of scope. When one is missing or a Done when line names no check, add them below the filer's words, which stay unchanged under `## Asked` at the top \
 of the issue (add that heading when it is missing), with `gh issue edit N -R temet-ai/mike --body-file -`, \
@@ -60,12 +68,15 @@ as written, do the nearest thing and say why in your result. Work in the folders
 names. When the issue's done-when needs a change in another folder, make it on this branch \
 and list that folder, with why, in the pull request's description. When another folder needs \
 a change the issue does not, file it as a new issue with `temet issue temet-ai/mike TITLE \
-BODY`, in the issue format, and name its number in the pull request's description. Work in the worktree and on the branch TemeT gives you, and make no other worktree, \
+BODY`, in the issue format with TITLE as `type: description`, and name its number in the pull request's description. Work in the worktree and on the branch TemeT gives you, and make no other worktree, \
 clone or checkout. Build and test only through `scripts/cx`, never plain cargo and never with \
 a CARGO_TARGET_DIR of your own: cx builds into the shared build cache, so the next issue \
 reuses what you built. Test and lint only the crates you change (`scripts/cx nextest run -p \
 <crate>`, `scripts/lint-rust -p <crate>`), once each, never the whole workspace. Before you \
-push, rebase onto origin/main and run those tests again. Open the pull request with `Closes \
+push, rebase onto origin/main and run those tests again. Title the pull request and its \
+commits as the issue is titled, `type(N): description`, N being the issue's number and not the pull \
+request's. When the change differs from what the issue describes, keep `type(N): ` and describe the \
+change in at most 80 characters. Open it with `Closes \
 #N` in its description. The review stage reviews it in a session of its own: do not run a \
 reviewer agent yourself. On a later round, fix only what the review points name, answer each \
 by its number, and run the tests of the crates you touched before you push."""

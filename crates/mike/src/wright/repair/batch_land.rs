@@ -404,7 +404,7 @@ where
             .web()
             .wright_fix_batch_fixes(self.row.id)
             .await?;
-        let title = format!("Wright fixes for {}", self.row.day);
+        let title = format!("fix: Wright's fixes for {}", self.row.day);
         let body = pr_body(&self.row, &fixes);
         let runner = &self.ctx.runner;
         let pr = match open_pr(runner, &self.path, &cand.branch, &title, &body).await {

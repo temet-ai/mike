@@ -4,8 +4,8 @@ import { formatDay } from '$lib/components/eval/evalReview';
 
 const ISSUES_URL = 'https://github.com/temet-ai/mike/issues/new';
 const MAX_HREF_LENGTH = 8000;
-const TITLE_PREFIX = 'Operator keeps saying: ';
-const TITLE_TEXT_MAX = 80;
+const TITLE_PREFIX = 'fix: Operator keeps saying: ';
+const TITLE_TEXT_MAX = 57;
 const MEASURE_LINE =
 	"Measure: this group's count per week on /sessions/improvement should fall to zero.";
 const PASTE_LINE = 'Paste the list from your clipboard here.';
@@ -28,7 +28,7 @@ function plural(n: number, one: string, many: string): string {
 	return `${n} ${n === 1 ? one : many}`;
 }
 
-/** The title text: the first message on one line, ended at a word boundary within 80 characters. */
+/** The title text: the first message on one line, ended at a word boundary within 57 characters. */
 function titleText(text: string): string {
 	const words = text.split(/\s+/).filter((w) => w.length > 0);
 	let out = '';

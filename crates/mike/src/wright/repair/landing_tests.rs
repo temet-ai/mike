@@ -129,7 +129,7 @@ async fn three_fixes_of_a_day_land_through_one_gate_and_one_pull_request() -> an
         .cloned()
         .unwrap_or_default();
     assert!(
-        create.contains(&format!("--title Wright fixes for {}", landed.day)),
+        create.contains(&format!("--title fix: Wright's fixes for {}", landed.day)),
         "{create}"
     );
     for finding in findings {

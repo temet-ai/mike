@@ -79,7 +79,7 @@ async fn file_new_issue_body_carries_marker_and_evidence_links() -> anyhow::Resu
     let [create] = created.as_slice() else {
         anyhow::bail!("expected one issue create, got {created:?}");
     };
-    assert!(create.has_args(&["--title=Launches are left open"]));
+    assert!(create.has_args(&["--title=fix: Launches are left open"]));
     assert!(create.has_args(&["--body-file", "-"]));
     let body = create.stdin.clone().unwrap_or_default();
     assert_eq!(body.lines().last(), Some(marker(id).as_str()));
