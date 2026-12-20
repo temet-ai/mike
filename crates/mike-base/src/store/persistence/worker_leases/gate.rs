@@ -234,7 +234,8 @@ fn probe_period() -> TimeDelta {
 fn failing_too_long(link: &str, now: DateTime<Utc>) -> Option<String> {
     let row = link_state::get(link)?;
     let since = row.failing_since?;
-    if link.starts_with("provider:")
+    let only_a_call_clears_it = link.starts_with("provider:") || link.starts_with("role:");
+    if only_a_call_clears_it
         && row.recent_calls.last().copied().unwrap_or(since) <= now - probe_period() * 2
     {
         return None;
@@ -400,21 +401,25 @@ async fn chain_verdict(persist: &PersistHandle, caps: &Capabilities, key: &str) 
 }
 
 #[test]
-fn idle_provider_rechecks_after_two_probe_periods_from_last_timeout() {
+fn idle_link_rechecks_after_two_probe_periods_from_last_failure() {
     use crate::state_store::LinkRow;
 
-    let key = link_state::provider_key("test-timeout");
     let now = Utc::now();
-    link_state::restore(vec![(
-        key.clone(),
-        LinkRow {
-            failing_since: Some(now - TimeDelta::days(3)),
-            recent_calls: vec![now],
-            ..LinkRow::default()
-        },
-    )]);
     let due = now + probe_period() * 2;
-    assert!(failing_too_long(&key, due - TimeDelta::seconds(1)).is_some());
-    assert!(failing_too_long(&key, due).is_none());
-    link_state::clear(&key);
+    for key in [
+        link_state::provider_key("test-timeout"),
+        link_state::role_key("test-timeout"),
+    ] {
+        link_state::restore(vec![(
+            key.clone(),
+            LinkRow {
+                failing_since: Some(now - TimeDelta::days(3)),
+                recent_calls: vec![now],
+                ..LinkRow::default()
+            },
+        )]);
+        assert!(failing_too_long(&key, due - TimeDelta::seconds(1)).is_some());
+        assert!(failing_too_long(&key, due).is_none());
+        link_state::clear(&key);
+    }
 }

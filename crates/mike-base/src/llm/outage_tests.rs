@@ -83,3 +83,22 @@ fn restored_announced_outage_is_not_announced_again() {
     let back = tracker.record_success(role, later);
     assert!(back.is_some_and(|notice| notice.kind == NoticeKind::Recovered));
 }
+
+#[test]
+fn a_role_row_carries_its_last_failure_through_a_restore() {
+    let role = LlmRole::LessonProposer;
+    let last = t0() + Duration::minutes(5);
+    let tracker = OutageTracker::default();
+    tracker.record_failure(role, "timed out", t0());
+    tracker.record_failure(role, "timed out", last);
+    let row = tracker.row(role);
+    assert_eq!(row.failing_since, Some(t0()));
+    assert_eq!(row.recent_calls, vec![last]);
+
+    let restored = OutageTracker::default();
+    restored.restore(role, &row);
+    assert_eq!(restored.row(role), row);
+
+    restored.record_success(role, last);
+    assert_eq!(restored.row(role), LinkRow::default());
+}

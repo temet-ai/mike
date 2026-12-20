@@ -804,6 +804,7 @@ whichever build upserted it last, and a deploy could not tell whether the new bu
   needs `key:openrouter`, `claude` `cli:claude`, `codex` `cli:codex`, `agy` `cli:agy`, `local`
   `endpoint:local_llm` and `key:local_llm`; a capability with no row is `Unknown`). A model role
   also reads `No` when the role's or the provider's breaker has been failing for 10 minutes or more.
+  Either reads `Yes` again 20 minutes after its last failed call, so one call can clear it.
   On `No` the machine hands the role back by deleting its own lease row and does not claim; on `Yes`
   or `Unknown` it claims as before. The claim also takes a row whose holder is down or behind: the
   machines `state.machine_beat` marks stale and `state.machine_build` marks behind, read at most
