@@ -7,6 +7,8 @@ use crate::lesson_proposer::relate::{
 use crate::semantic::embedder::cosine;
 use crate::store::persistence::lessons::write_time::NeighbourLesson;
 
+const STORED_IDS_END: i64 = 1_000_000_000;
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ReadFind {
     pub turn_id: i64,
@@ -202,7 +204,7 @@ impl Groups {
                 .into_iter()
                 .partition::<Vec<_>, _>(|group| group.is_for(id));
             self.groups = kept;
-            if id > 0 {
+            if id < STORED_IDS_END {
                 replaces.push(stored(near, id));
             }
             for group in folded {
@@ -222,12 +224,12 @@ impl Groups {
         let Some(project_id) = finds.first().map(|find| find.project_id) else {
             return;
         };
-        self.planned -= 1;
+        self.planned += 1;
         self.groups.push(Group {
             project_id,
             outcome,
             finds,
-            planned_id: self.planned,
+            planned_id: STORED_IDS_END + self.planned,
             embedding,
         });
     }

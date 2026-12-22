@@ -1,6 +1,6 @@
 use chrono::Utc;
 
-use super::{Groups, Outcome, ReadFind, StoredLesson};
+use super::{Groups, Outcome, ReadFind, STORED_IDS_END, StoredLesson};
 use crate::lesson_proposer::relate::{WriteAction, WriteTimeVerdict};
 use crate::store::persistence::lessons::write_time::{NeighbourLesson, PlannedRelation};
 
@@ -131,7 +131,8 @@ fn nearest_a_lesson_this_run_would_write_is_found_like_a_stored_one() {
     let mut groups = one_lesson();
     let next = find(2, 11, GUIDE);
     let near = groups.nearest(&next, vec![stored(9)]);
-    assert_eq!(near.iter().map(|l| l.id).collect::<Vec<_>>(), vec![-1, 9]);
+    let ids: Vec<_> = near.iter().map(|lesson| lesson.id).collect();
+    assert_eq!(ids, vec![STORED_IDS_END + 1, 9]);
     assert!(groups.nearest(&find(2, 11, TESTS), Vec::new()).is_empty());
 
     let skip = verdict(WriteAction::Skip { target: near[0].id }, &[]);
@@ -147,7 +148,12 @@ fn write_a_replacement_takes_over_the_lessons_it_replaces() {
     let action = WriteAction::Replace {
         replacement: "one rule for both".to_owned(),
     };
-    groups.write(next, &verdict(action, &[-1, 9]), &near, GUIDE.to_vec());
+    groups.write(
+        next,
+        &verdict(action, &[near[0].id, 9]),
+        &near,
+        GUIDE.to_vec(),
+    );
     assert_eq!(groups.groups.len(), 1);
     assert_eq!(turns(&groups.groups[0].finds), vec![2, 1]);
     assert_eq!(
@@ -161,5 +167,6 @@ fn write_a_replacement_takes_over_the_lessons_it_replaces() {
         }
     );
     let later = groups.nearest(&find(3, 12, GUIDE), vec![stored(9)]);
-    assert_eq!(later.iter().map(|l| l.id).collect::<Vec<_>>(), vec![-2]);
+    let ids: Vec<_> = later.iter().map(|lesson| lesson.id).collect();
+    assert_eq!(ids, vec![STORED_IDS_END + 2]);
 }
