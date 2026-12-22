@@ -22,6 +22,15 @@ const MACHINE_PREFIXES: [&str; 9] = [
 const IMAGE_NOTE: &str = "[Image: ";
 
 pub fn typed_by_operator(text: &str) -> Option<String> {
+    typed_or_command(text).filter(|typed| !is_slash_command(typed))
+}
+
+pub fn asked_by_operator(text: &str) -> Option<String> {
+    typed_or_command(text)
+        .filter(|typed| !is_slash_command(typed) || typed.contains(char::is_whitespace))
+}
+
+fn typed_or_command(text: &str) -> Option<String> {
     let kept = strip_image_notes(&strip_blocks(text));
     let trimmed = kept.trim();
     if trimmed.is_empty() || is_machine_text(trimmed) {
@@ -32,7 +41,6 @@ pub fn typed_by_operator(text: &str) -> Option<String> {
 
 fn is_machine_text(text: &str) -> bool {
     MACHINE_PREFIXES.iter().any(|p| text.starts_with(p))
-        || is_slash_command(text)
         || is_skill_name(text)
         || is_image_placeholders(text)
         || machine_text::classify(text).is_some()
@@ -57,7 +65,7 @@ fn is_skill_name(text: &str) -> bool {
             && w.chars()
                 .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
     };
-    text.contains('-') && words.all(lower_word)
+    text.contains('-') && words.all(lower_word) && uuid::Uuid::parse_str(text).is_err()
 }
 
 fn is_image_placeholders(text: &str) -> bool {

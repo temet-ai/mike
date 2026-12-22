@@ -1,4 +1,4 @@
-use super::operator_text::typed_by_operator;
+use super::operator_text::{asked_by_operator, typed_by_operator};
 
 fn kept(text: &str) -> Option<String> {
     typed_by_operator(text)
@@ -91,6 +91,24 @@ fn typed_by_operator_bare_skill_name_is_none() {
     assert_eq!(kept("fleet-worker"), None);
     assert!(kept("commit").is_some());
     assert!(kept("use rust-testing-practices").is_some());
+}
+
+#[test]
+fn typed_by_operator_session_id_alone_survives() {
+    let id = "fe5cb6cf-12b3-4f6d-a611-1986be9aa77d";
+    assert_eq!(kept(id).as_deref(), Some(id));
+}
+
+#[test]
+fn asked_by_operator_keeps_the_words_that_follow_a_command() {
+    let ask = "/design that animation better. that is horrible";
+    assert_eq!(asked_by_operator(ask).as_deref(), Some(ask));
+    assert_eq!(kept(ask), None);
+    assert_eq!(asked_by_operator("/commit"), None);
+    assert_eq!(
+        asked_by_operator("fix the header").as_deref(),
+        Some("fix the header")
+    );
 }
 
 #[test]

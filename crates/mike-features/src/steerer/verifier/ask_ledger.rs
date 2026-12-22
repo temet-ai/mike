@@ -1,4 +1,4 @@
-use crate::llm::decisions::operator_text::typed_by_operator;
+use crate::llm::decisions::operator_text::asked_by_operator;
 use crate::store::persistence::memory_ask_ledger::AskLedgerEntryRow;
 use crate::store::persistence::steering::PriorFireRow;
 
@@ -38,7 +38,7 @@ pub fn operator_ask(text: &str) -> Option<String> {
     if crate::wire::genuine::is_tool_prompt(text) {
         return None;
     }
-    typed_by_operator(text)
+    asked_by_operator(text)
 }
 
 pub fn written_by_the_operator(entries: Vec<AskLedgerEntryRow>) -> Vec<AskLedgerEntryRow> {
@@ -177,10 +177,12 @@ mod tests {
         for text in [
             "Base directory for this skill: /home/u/.claude/skills/deploy\n\n# Deploy",
             "[Image: original 1440x2857, displayed at 1298x2576. Multiply coordinates by 1.11 to map to original image.]",
-            "/loop 5m check the build",
+            "/compact",
         ] {
             assert_eq!(operator_ask(text), None, "{text}");
         }
+        let command = "/statusline can we remove the items in the statusline";
+        assert_eq!(operator_ask(command).as_deref(), Some(command));
         assert_eq!(
             operator_ask("[Image #1] this one is blurry[Image: source: /tmp/1.png]").as_deref(),
             Some("[Image #1] this one is blurry")
