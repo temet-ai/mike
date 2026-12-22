@@ -1,11 +1,24 @@
 use std::collections::HashSet;
 
+use super::situation::{Choice, Placed};
 use super::snapshot::InjectableLesson;
 use crate::state_store::{MemoKind, MemoView, Read};
 
 const SCORES_PER_SESSION: usize = 256;
 
 static SCORES: MemoView<f32> = MemoView::new(MemoKind::LessonScore);
+static CHOICES: MemoView<Choice> = MemoView::new(MemoKind::LessonChoice);
+
+pub(super) fn remember_chosen(session: &str, chosen: &[Placed<'_>]) {
+    for placed in chosen {
+        CHOICES.put(session, &placed.lesson.id.to_string(), placed.choice, None);
+    }
+    let scored: Vec<_> = chosen
+        .iter()
+        .map(|placed| (placed.lesson, placed.relevance))
+        .collect();
+    remember_scores(session, &scored);
+}
 
 pub fn remember_scores(session: &str, chosen: &[(&InjectableLesson, f32)]) {
     if chosen.is_empty() {
@@ -33,6 +46,14 @@ fn keep_highest(session: &str, chosen: &[(&InjectableLesson, f32)]) {
     let over = (kept.len() + fresh.len()).saturating_sub(SCORES_PER_SESSION);
     for (lesson, _) in kept.into_iter().take(over) {
         SCORES.delete(session, &lesson);
+        CHOICES.delete(session, &lesson);
+    }
+}
+
+pub fn chosen_choice(session: &str, lesson_id: i64) -> Option<Choice> {
+    match CHOICES.get(session, &lesson_id.to_string()) {
+        Read::Known(choice) => choice.map(|choice| *choice),
+        Read::Unknown => None,
     }
 }
 

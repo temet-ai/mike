@@ -5,9 +5,11 @@ WITH session AS (
      WHERE s.session_uuid = $5
 )
 INSERT INTO memory.supplied_items
-       (session_id, request_id, item_kind, lesson_id, route, score, chance, item_text)
-SELECT s.id, $1, 'lesson', l.id, u.route, u.score, 1.0, l.text
-  FROM UNNEST($2::bigint[], $3::text[], $4::float8[]) AS u(lesson_id, route, score)
+       (session_id, request_id, item_kind, lesson_id, route, score, chance, item_text,
+        chosen_by, situation_score)
+SELECT s.id, $1, 'lesson', l.id, u.route, u.score, 1.0, l.text, u.chosen_by, u.situation_score
+  FROM UNNEST($2::bigint[], $3::text[], $4::float8[], $7::text[], $8::float8[])
+       AS u(lesson_id, route, score, chosen_by, situation_score)
   JOIN memory.lessons l ON l.id = u.lesson_id
  CROSS JOIN session s
  WHERE NOT EXISTS (

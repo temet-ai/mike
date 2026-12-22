@@ -125,6 +125,17 @@ fn own_lesson_is_not_supplied_when_it_is_the_only_one_and_the_reason_says_own() 
 }
 
 #[test]
+fn supply_reason_every_match_held_by_its_situation_says_situation_held() {
+    let tally = super::supply_tally::SupplyTally {
+        pool: 3,
+        below_floor: 1,
+        situation_held: 2,
+        ..Default::default()
+    };
+    assert_eq!(tally.reason().code(), "situation_held");
+}
+
+#[test]
 fn lessons_held_at_their_current_revision_are_not_selected() {
     let snapshot = snapshot();
     let current = [HeldTag {

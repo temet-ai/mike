@@ -18,6 +18,7 @@ mod rejudge_tests;
 mod result;
 #[cfg(test)]
 mod retry_tests;
+mod situations;
 pub mod span_text;
 #[cfg(test)]
 mod span_text_tests;
@@ -196,7 +197,8 @@ pub fn spawn_supply_verdict(state: &AppState) {
 }
 
 pub async fn run_tick(state: &AppState, persist: &PersistHandle, now: DateTime<Utc>) -> Tick {
-    let tick = gated_tick(state, persist, now).await;
+    let mut tick = gated_tick(state, persist, now).await;
+    situations::refresh(&state.embedding_service(), persist, &mut tick).await;
     record(persist, &tick, DueReason::Scheduled).await;
     tick
 }
@@ -229,13 +231,14 @@ async fn gated_tick(state: &AppState, persist: &PersistHandle, now: DateTime<Utc
 }
 
 pub async fn run_now(state: &AppState, persist: &PersistHandle, now: DateTime<Utc>) -> Tick {
-    let tick = if state.in_force.toggles().judge_lessons {
+    let mut tick = if state.in_force.toggles().judge_lessons {
         let decider = state.decision_env().and_then(|env| env.decider(jev::POINT));
         let settings = ProposerSettings::load(persist).await;
         judge_with_model(state, persist, settings, decider, now).await
     } else {
         Tick::Off
     };
+    situations::refresh(&state.embedding_service(), persist, &mut tick).await;
     record(persist, &tick, DueReason::Manual).await;
     tick
 }
