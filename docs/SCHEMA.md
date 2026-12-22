@@ -175,7 +175,7 @@ two together.
 | Function | Returns | What it answers |
 |---|---|---|
 | `projects.deepest_location(machine uuid, path text, floor text DEFAULT NULL)` | `uuid` | The deepest live location on the machine that holds the path, matched on path-component boundaries (`/repo-two` is not under `/repo`). A container location and a `machine:` home match only their exact root. Never shallower than `floor`. Ties: deepest first, then `location_uuid` |
-| `projects.location_holds_projects(location uuid)` | `boolean` | Whether a live location of another project (after merges) sits strictly below this one on the same machine; a container. Derived, never stored |
+| `projects.location_holds_projects(location uuid)` | `boolean` | Whether a live location of another project (after merges) sits strictly below this one on the same machine, or the location is a folder of repositories (`repository_origins` is not NULL, `20261231215000`, #884); a container. Derived, never stored |
 | `projects.folder_holds_projects(machine uuid, folder text)` | `boolean` | Whether a live location of a project other than a machine home sits at or below the folder. The machine-home placement refuses such folders |
 | `projects.session_is_automatic(resolution text, location uuid)` | `boolean` | Whether a session may be re-placed: any resolution but `operator` (`20261219100007`; the location argument is unused) |
 | `projects.claude_project_dir(root text)` | `text` | Claude Code's folder name for a checkout under `<claude home>/projects`: every character that is not an ASCII letter or digit becomes `-` |
@@ -338,6 +338,7 @@ queries, `mailbox.session_real_project_id()` (a session's project from its worki
 | `created_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | When the row was registered (rows older than the migration carry its time). An automatic move only targets a checkout registered after the missing one was last seen |
 | `replacement_done_at` | `TIMESTAMPTZ` | When the owning machine last re-placed the automatic sessions under this root (`project_state/replace.rs`). NULL means a re-placement is owed; the owning machine's location refresher claims it. `20261209110000_project_state_locations.sql` stamped every existing row |
 | `default_branch` | `TEXT` | The branch the checkout's `refs/remotes/origin/HEAD` names, written by `workspace/checkout_watch.rs` on each knowledge scan when it differs; NULL when the checkout has none. A gone location keeps its last value (`20261216120001_locations_default_branch.sql`, #645) |
+| `repository_origins` | `TEXT[]` | For a folder that is no repository and holds two or more: the normalized remotes, sorted, of the repositories directly in it, written when a session is placed there (`project_state/folder.rs`). A repository without a remote adds nothing, so the array can be empty. The same folder on another machine is matched by them. NULL for any other location (`20261231215000_folder_of_repositories_is_a_project.sql`, #884) |
 
 `root_path` changes in place when a checkout moves (`store/persistence/location_move.rs`, `mike project move`, `POST /api/projects/locations/move`, or the automatic move in `workspace/checkout_watch.rs`); `location_uuid` stays, and the old root goes to `projects.location_former_roots`.
 

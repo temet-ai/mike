@@ -102,6 +102,7 @@ struct IndexLayout {
     worktree: Uuid,
     container: Uuid,
     held: Uuid,
+    folder: Uuid,
     home: Uuid,
     tie: Uuid,
 }
@@ -114,6 +115,18 @@ async fn index_layout(fx: &Fixture) -> anyhow::Result<IndexLayout> {
     let worktree = fx.location(repo_project, &fx.root("idx/repo/wt")).await?;
     let container = fx.location(box_project, &fx.root("idx/box")).await?;
     let held = fx.location(held_project, &fx.root("idx/box/inner")).await?;
+    let origins = ["example.com/made-up/api".to_string()];
+    let folder = fx
+        .handle
+        .add_location_holding(
+            box_project,
+            fx.machine,
+            &fx.root("idx/atlas"),
+            Some(&origins),
+        )
+        .await?
+        .location()
+        .ok_or_else(|| anyhow::anyhow!("no location for the folder of repositories"))?;
     let home = fx
         .handle
         .ensure_home_location(fx.machine, &fx.root("idx/home"))
@@ -135,6 +148,7 @@ async fn index_layout(fx: &Fixture) -> anyhow::Result<IndexLayout> {
         worktree,
         container,
         held,
+        folder,
         home,
         tie: tie_a.min(tie_b),
     })
@@ -158,6 +172,8 @@ async fn location_index_matches_sql_function() -> anyhow::Result<()> {
         (r("idx/box"), None, Some(at.container)),
         (r("idx/box/other"), None, None),
         (r("idx/box/inner/src"), None, Some(at.held)),
+        (r("idx/atlas"), None, Some(at.folder)),
+        (r("idx/atlas/api"), None, None),
         (r("idx/home"), None, Some(at.home)),
         (r("idx/home/notes"), None, None),
         (r("idx/tie/x"), None, Some(at.tie)),
