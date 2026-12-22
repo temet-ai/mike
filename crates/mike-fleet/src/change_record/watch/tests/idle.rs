@@ -18,8 +18,12 @@ fn cpu_seconds(who: libc::c_int) -> f64 {
 }
 
 fn checkout_root() -> String {
-    std::env::var("MIKE_WATCH_IDLE_ROOT")
-        .unwrap_or_else(|_| concat!(env!("CARGO_MANIFEST_DIR"), "/../..").to_string())
+    std::env::var("MIKE_WATCH_IDLE_ROOT").unwrap_or_else(|_| {
+        crate::test_paths::crate_dir()
+            .join("../..")
+            .display()
+            .to_string()
+    })
 }
 
 #[tokio::test]

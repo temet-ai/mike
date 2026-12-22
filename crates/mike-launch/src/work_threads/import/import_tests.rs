@@ -1,5 +1,4 @@
 use crate::store::persistence::launch_repo::LaunchPersist as _;
-use std::path::PathBuf;
 
 use uuid::Uuid;
 
@@ -11,7 +10,7 @@ use crate::store::persistence::test_support::{TestDbHandle, acquire_ephemeral_db
 use crate::store::persistence::work_threads::{HistoryPage, ListFilter};
 
 fn fixture_repo() -> String {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+    crate::test_paths::crate_dir()
         .join("../mike/tests/fixtures/threads/repo")
         .to_string_lossy()
         .into_owned()

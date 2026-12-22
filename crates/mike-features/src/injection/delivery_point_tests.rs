@@ -43,7 +43,7 @@ fn appends_outside_the_gate(text: &str) -> Vec<usize> {
 
 #[test]
 fn every_stage_appends_its_block_through_the_injection_delivery_point() {
-    let crates = Path::new(env!("CARGO_MANIFEST_DIR"))
+    let crates = crate::test_paths::crate_dir()
         .parent()
         .map(Path::to_path_buf)
         .unwrap_or_default();
