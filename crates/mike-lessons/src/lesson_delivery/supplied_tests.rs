@@ -1,5 +1,17 @@
-use super::{card_hashes, chosen_score, read_evidence, remember_scores};
+use std::sync::Arc;
+use std::time::Duration;
+
+use super::{
+    Placement, card_hashes, chosen_score, read_evidence, record_evidence, remember_scores,
+    scored_after_prime,
+};
+use crate::lesson_cache::situation::WantedState;
+use crate::lesson_cache::{
+    Ask, InjectableLesson, LessonRelevance, LessonRoute, LessonSituation, SessionAudience,
+};
 use crate::lesson_worker::LessonSnapshot;
+use crate::state_store::{prime_session, session_memos};
+use crate::store::persistence::lessons::situation_fixture::SituationFixture;
 
 #[test]
 fn read_evidence_names_each_lesson_route_and_splits_client_cards_from_proxy_cards() {
@@ -63,4 +75,89 @@ fn ranker_scores_reach_the_supply_record_of_the_session_that_was_ranked() {
     remember_scores(session, &[]);
     let evidence = read_evidence(session, b"", b"", &[lesson.id]);
     assert_eq!(evidence.lessons[0].score, score);
+}
+
+fn candidate(id: i64, text: &str) -> InjectableLesson {
+    InjectableLesson {
+        id,
+        kind: "correction".to_owned(),
+        text: text.to_owned(),
+        topic: None,
+        agent_id: None,
+        revision: 1,
+        route: LessonRoute::Injection,
+        source_session: None,
+        audience: None,
+    }
+}
+
+async fn chosen_in_state(session: &str, lessons: &[InjectableLesson]) -> bool {
+    let relevance = LessonRelevance::default();
+    relevance.take_pending("model", None).await;
+    let history = LessonSituation {
+        lesson_id: lessons[0].id,
+        used_mean: Some(vec![1.0, 0.0]),
+        used_n: 3,
+        not_used_mean: Some(vec![0.0, 1.0]),
+        not_used_n: 3,
+    };
+    relevance.replace_situations("model", vec![history]).await;
+    let wanted = WantedState::new(session, "cache", "cache");
+    let noted = relevance
+        .note_state("model", &wanted, &[1.0, 0.0], &[])
+        .await;
+    let chosen = relevance.select(
+        &lessons.iter().collect::<Vec<_>>(),
+        Ask {
+            session,
+            query: "cache",
+            limit: 2,
+            audience: SessionAudience::Operator,
+        },
+    );
+    noted && chosen.len() == 2
+}
+
+#[tokio::test]
+async fn record_evidence_writes_chosen_by_and_situation_score() -> anyhow::Result<()> {
+    let f = SituationFixture::shared().await?;
+    let mut ids = Vec::new();
+    for text in ["cache rule one", "cache rule two", "carried by the client"] {
+        ids.push(f.lesson(text).await?);
+    }
+    let session = f.session.to_string();
+    session_memos().install_source(Arc::new(f.handle.clone()));
+    prime_session(&session, Duration::from_secs(5)).await;
+    let lessons = [
+        candidate(ids[0], "cache one"),
+        candidate(ids[1], "cache two"),
+    ];
+    assert!(chosen_in_state(&session, &lessons).await);
+
+    let original = format!(
+        "\"Lesson recorded from earlier sessions in this project [lesson:{}] tether line \"",
+        ids[2]
+    );
+    let evidence = read_evidence(&session, original.as_bytes(), b"", &ids[..2]);
+    let evidence = scored_after_prime(&session, evidence).await;
+    let supply = (f.requests[0], f.session);
+    record_evidence(&f.handle, supply, &evidence, Placement::default()).await;
+
+    let rows: Vec<(i64, String, Option<String>, Option<f64>)> = sqlx::query_as(
+        "SELECT lesson_id, route, chosen_by, situation_score FROM memory.supplied_items
+          WHERE request_id = $1 ORDER BY lesson_id",
+    )
+    .bind(f.requests[0])
+    .fetch_all(f.handle.pool())
+    .await?;
+    let text = || Some("text".to_owned());
+    assert_eq!(
+        rows,
+        vec![
+            (ids[0], "proxy".into(), Some("situation".into()), Some(1.0)),
+            (ids[1], "proxy".into(), text(), None),
+            (ids[2], "tether".into(), text(), None),
+        ]
+    );
+    Ok(())
 }

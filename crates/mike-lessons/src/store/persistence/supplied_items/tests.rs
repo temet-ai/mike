@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 use super::{CarriedCard, NewVerdict, PendingSessions, SuppliedLesson};
 use crate::store::persistence::test_support::{
-    TestDbHandle, acquire_ephemeral_db, seed_project, seed_session_turns,
+    TestDb, TestDbHandle, acquire_ephemeral_db, seed_project, seed_session_turns,
 };
 use crate::store::persistence::{PersistError, PersistHandle};
 
@@ -28,8 +28,20 @@ impl Fixture {
         let db = acquire_ephemeral_db()
             .await?
             .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
+        Self::on(db).await
+    }
+
+    pub async fn shared() -> anyhow::Result<Self> {
+        let server = TestDb::bootstrap()
+            .await?
+            .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
+        Self::on(server.acquire().await?).await
+    }
+
+    async fn on(db: TestDbHandle) -> anyhow::Result<Self> {
         let handle = db.persist().await?;
-        let project = seed_project(handle.pool(), "/supplied-items/project").await?;
+        let path = format!("/supplied-items/{}", Uuid::new_v4());
+        let project = seed_project(handle.pool(), &path).await?;
         let session = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO sessions.sessions (session_uuid, project_id, first_seen, last_seen)
@@ -111,6 +123,7 @@ fn lesson(id: i64, route: &'static str, score: Option<f64>) -> SuppliedLesson {
         lesson_id: id,
         route,
         score,
+        choice: None,
     }
 }
 

@@ -5,6 +5,7 @@ use uuid::Uuid;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum MemoKind {
     LessonScore,
+    LessonChoice,
     SteerDebounce,
     VerdictDeferred,
     RosterDelivered,
@@ -19,8 +20,9 @@ pub enum MemoKind {
 }
 
 impl MemoKind {
-    pub const ALL: [MemoKind; 12] = [
+    pub const ALL: [MemoKind; 13] = [
         MemoKind::LessonScore,
+        MemoKind::LessonChoice,
         MemoKind::SteerDebounce,
         MemoKind::VerdictDeferred,
         MemoKind::RosterDelivered,
@@ -37,6 +39,7 @@ impl MemoKind {
     pub fn as_str(self) -> &'static str {
         match self {
             MemoKind::LessonScore => "lesson_score",
+            MemoKind::LessonChoice => "lesson_choice",
             MemoKind::SteerDebounce => "steer_debounce",
             MemoKind::VerdictDeferred => "verdict_deferred",
             MemoKind::RosterDelivered => "roster_delivered",

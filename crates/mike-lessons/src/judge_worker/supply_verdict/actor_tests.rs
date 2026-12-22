@@ -45,6 +45,7 @@ async fn supply_verdict_skips_items_of_session_quiet_past_window() -> anyhow::Re
         lesson_id: f.lessons[0],
         route: "mod",
         score: Some(0.9),
+        choice: None,
     }];
     f.handle
         .lessons()
