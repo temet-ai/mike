@@ -1,6 +1,9 @@
 use chrono::{Duration, Utc};
 
-use super::{Fixture, create_test_lesson, fixture, general_search, no_evidence, unit_embedding};
+use super::{
+    Fixture, PROJECT, SESSION, create_test_lesson, fixture, general_search, no_evidence,
+    unit_embedding,
+};
 use crate::lesson_cache::{LessonAudience, SessionAudience};
 use crate::lesson_proposer::prompt::ProposedLesson;
 use crate::store::persistence::lessons::proposals::queue::SavedProposal;
@@ -80,12 +83,10 @@ async fn stage_lesson(fx: &Fixture, source: ProposalSource, text: &str) -> anyho
             .bind(fx.turn_id)
             .fetch_one(fx.handle.pool())
             .await?;
-    Ok(fx
-        .handle
+    fx.handle
         .lessons()
         .create_candidate_lesson(
             NewCandidateLesson {
-                project_id: fx.project_id,
                 kind: "correction",
                 text,
                 source_turn_id: fx.turn_id,
@@ -99,7 +100,8 @@ async fn stage_lesson(fx: &Fixture, source: ProposalSource, text: &str) -> anyho
             },
             evidence,
         )
-        .await?)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("the session has no project"))
 }
 
 fn saved(candidate: CorrectionCandidate) -> SavedProposal {
@@ -213,6 +215,36 @@ async fn a_saved_interjection_is_not_taken_again_and_waits_for_its_embedding() -
         .await?
         .ok_or_else(|| anyhow::anyhow!("the proposed lesson was not read"))?;
     assert_eq!(card.correcting_message.as_deref(), Some(WORDS));
+    fx.db.cleanup().await?;
+    Ok(())
+}
+
+async fn place(fx: &Fixture, project: &str) -> anyhow::Result<()> {
+    fx.handle
+        .assign_session_project(SESSION.parse()?, project)
+        .await
+        .map_err(|error| anyhow::anyhow!("{error:?}"))?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_interjection_in_a_session_without_a_project_waits_for_one() -> anyhow::Result<()> {
+    let Some(fx) = fixture(0.9, "resolved", true).await? else {
+        return Ok(());
+    };
+    interject(&fx, stage_correction()).await?;
+    let candidate = candidates(&fx).await?.remove(0);
+    place(&fx, "(no project)").await?;
+    assert_eq!(candidates(&fx).await?, vec![]);
+    let lessons = fx.handle.lessons();
+    lessons
+        .save_lesson_proposal(&saved(candidate.clone()))
+        .await?;
+    assert!(lessons.pending_lesson_proposals(10).await?.is_empty());
+    place(&fx, PROJECT).await?;
+    let pending = lessons.pending_lesson_proposals(10).await?;
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].candidate, candidate);
     fx.db.cleanup().await?;
     Ok(())
 }

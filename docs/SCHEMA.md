@@ -410,6 +410,8 @@ free-text field has no equality/range predicate use.
 
 **Trigger:** `trg_session_overviews_row_changed` — AFTER UPDATE OF `overview_generated_at` when it changed; NOTIFY `proxy.row_changed`, table `session_embedding_sources` (`20261120167510`). The session vector sweep waits for it; it does not wait on `trg_sessions_row_changed`, which also fires on status changes.
 
+**Trigger:** `corrections_placed` — AFTER UPDATE OF `project_id` when the row leaves the `(no project)` sentinel (`20261231211400`, mike#570). `state.corrections_placed()` queues each eligible correction of the session from the last 30 days that has no evidence and no saved proposal for the lesson proposer, which had left it out while the session had no project.
+
 ---
 
 Columns added by the judgement-context migrations (definition as migrated):
@@ -2830,10 +2832,10 @@ History table for `overrides.overrides`. Every successful INSERT or PATCH writes
 | `memory.lesson_relation_kinds` | `supersedes`(1) `refines`(2) `recurs`(3) `contradicts`(4) |
 | `memory.lesson_relation_methods` | `declared`(1) `artifact_reference`(2) `adjudicated`(3) `operator`(4) `write_time`(5) `rewritten`(6) |
 | `memory.lesson_relation_statuses` | `proposed`(1) `confirmed`(2) `rejected`(3) `contested`(4) |
-| `memory.consolidation_run_kinds` | `session`(1) `nightly`(2) `gc`(3) `upkeep`(4) |
+| `memory.consolidation_run_kinds` | `session`(1) `nightly`(2) `gc`(3) `upkeep`(4) `project_repair`(5) |
 | `memory.consolidation_triggers` | `schedule`(1) `startup_catchup`(2) `manual`(3) |
 | `memory.consolidation_run_statuses` | `running`(1) `completed`(2) `partial`(3) `failed`(4) |
-| `memory.consolidation_action_kinds` | `promoted_to_daily`(1) `promoted_to_long_term`(2) `archived_duplicate`(3) `archived_trimmed`(4) `archived_expired`(5) `deleted_expired`(6) `evaluated`(7) |
+| `memory.consolidation_action_kinds` | `promoted_to_daily`(1) `promoted_to_long_term`(2) `archived_duplicate`(3) `archived_trimmed`(4) `archived_expired`(5) `deleted_expired`(6) `evaluated`(7) `reattributed_project`(8) |
 | `memory.consolidation_outcomes` | `applied`(1) `failed`(2) `skipped`(3) |
 | `memory.consolidation_decided_by` | `embedding_distance`(1) `rank_order`(2) `expiry`(3) |
 | `memory.lesson_injection_lanes` | `primary`(1) `subagent`(2) |
@@ -3267,7 +3269,10 @@ Lookup for `memory.consolidation_runs.run_kind_id`. Added in `20260729010000_mem
 | `id` | `BIGINT GENERATED ALWAYS AS IDENTITY` | Primary key |
 | `code` | `TEXT NOT NULL UNIQUE` | |
 
-Seeded rows: `session`(1) `nightly`(2) `gc`(3) `upkeep`(4).
+Seeded rows: `session`(1) `nightly`(2) `gc`(3) `upkeep`(4) `project_repair`(5).
+
+`project_repair` was added in `20261231211500_reattribute_sentinel_lessons.sql` (mike#570): one run that
+moved the lessons left on the `(no project)` sentinel to the project their session is in.
 
 ---
 
@@ -3375,7 +3380,11 @@ Lookup for `memory.consolidation_actions.action_kind_id`. Added in
 | `code` | `TEXT NOT NULL UNIQUE` | |
 
 Seeded rows: `promoted_to_daily`(1) `promoted_to_long_term`(2) `archived_duplicate`(3)
-`archived_trimmed`(4) `archived_expired`(5) `deleted_expired`(6) `evaluated`(7).
+`archived_trimmed`(4) `archived_expired`(5) `deleted_expired`(6) `evaluated`(7) `reattributed_project`(8).
+
+`reattributed_project` was added in `20261231211500_reattribute_sentinel_lessons.sql`: the lesson moved
+from the `(no project)` sentinel to the project in `project_id`, which is the project of its session. Its
+stage did not change, so `before_stage_id` equals `after_stage_id`.
 
 ---
 
@@ -5007,7 +5016,9 @@ Added in `20261005000000_learning_proposal_queue.sql`. One durable replay job pe
 because embedding is unavailable, the immutable proposer inputs and the wire response are saved here as
 `awaiting_embedding` and replayed once `next_attempt_at` is due (back-off `15 * 2^n` s capped at 1 h,
 `retry_count` capped at 16), ending `applied`; a job whose verdict is no longer in
-`memory.lesson_eligible_corrections_v` becomes `rejected`; a job from an interjection has no such check. JSONB holds replay DTOs, not filter keys; the
+`memory.lesson_eligible_corrections_v` becomes `rejected`; a job from an interjection has no such check. A job whose session is on the `(no project)`
+sentinel is not replayed and stays `awaiting_embedding` until the session has a project; the replay uses
+the project the session is in then, not the one in `candidate` (mike#570). JSONB holds replay DTOs, not filter keys; the
 lifecycle and budget fields are typed.
 
 | Column | Type | Purpose |
@@ -5015,7 +5026,7 @@ lifecycle and budget fields are typed.
 | `id` | `BIGINT GENERATED ALWAYS AS IDENTITY` | Primary key |
 | `verdict_id` | `BIGINT NULL UNIQUE` | FK → `memory.turn_verdicts(id)` ON DELETE CASCADE |
 | `interjection_id` | `BIGINT NULL UNIQUE` | FK → `memory.interjections(id)` ON DELETE CASCADE. CHECK `lesson_proposal_jobs_source_check`: exactly one of the two is set |
-| `candidate` | `JSONB NOT NULL` | The `CorrectionCandidate` the proposer was given |
+| `candidate` | `JSONB NOT NULL` | The `CorrectionCandidate` the proposer was given; its `project_id` is the session's project at that time |
 | `proposed` | `JSONB NOT NULL` | The `ProposedLesson` the model returned |
 | `similar` | `JSONB NOT NULL` | The similar lessons shown to the model |
 | `model` | `TEXT NOT NULL` | |
@@ -8021,7 +8032,7 @@ Changes to the seeded set since then:
 - `20261120166965_idle_polls_one_hour_window.sql` shortens `idle_polls`' window so a statement fixed early in it does not stay flagged on its old rate.
 - `20261120166800_wright_repair_22_superseded.sql` drops repair 22 and closes the two problems it served, because its target statement was replaced.
 - `20261120166990_idle_polls_statement_counters.sql` adds `wright.statement_counters` (`queryid`, `taken_at`, `calls`, `rows`, `total_ms`, `stats_since`; primary key `queryid, taken_at`). The watch runner fills it before each `idle_polls` pass (`watch/counters.rs`): a new snapshot of every statement of a role in `params.roles` once its newest is `min_window_minutes` old or its counters were reset, keeping the two newest per statement and dropping statements not seen for 6 hours. `idle_polls` now judges each statement from its newest snapshot at least `min_window_minutes` old instead of from episode bases, so a statement it never flagged is no longer judged over its whole history; the param `window_hours` goes.
-- `20261129060000_wright_corrections_without_result_daily.sql` adds `corrections_without_result` (source `workers`, daily, params `window_days` 14, `settle_days` 2, `min_lessons` 10), which until then lived only in the capture DB at cadence `regular`: it reports lessons made from corrections settled `settle_days` to `window_days` ago that never reached a session and were not rejected by the operator, grouped by why, and eligible corrections the lesson proposer never looked at. Its `reached` CTE is `MATERIALIZED`, so the delivery probes run once and not once per lesson (425,000 shared blocks a run before, 20,000 after). `20261129100000_wright_corrections_without_result_bounded.sql` ends its query in `LIMIT 200`, like every seeded query.
+- `20261129060000_wright_corrections_without_result_daily.sql` adds `corrections_without_result` (source `workers`, daily, params `window_days` 14, `settle_days` 2, `min_lessons` 10), which until then lived only in the capture DB at cadence `regular`: it reports lessons made from corrections settled `settle_days` to `window_days` ago that never reached a session and were not rejected by the operator, grouped by why, and eligible corrections the lesson proposer never looked at. Its `reached` CTE is `MATERIALIZED`, so the delivery probes run once and not once per lesson (425,000 shared blocks a run before, 20,000 after). `20261129100000_wright_corrections_without_result_bounded.sql` ends its query in `LIMIT 200`, like every seeded query. `20261231211600_wright_corrections_need_a_project.sql` leaves out corrections of sessions on the `(no project)` sentinel, which the proposer waits with (mike#570).
 - `20261124170000_wright_repeated_messages.sql` adds the check `repeated_messages`: over `window_hours` (6) of messages stored (`messages.messages.last_seen`, which is never updated after insert), it counts the copies of a message its session already stored in that window, grouped by the `predecessor_rule` of the request that first used each copy, and reports a rule with `min_repeats` (50) repeats or more that are `max_repeat_share` (0.1) or more of what it stored; the evidence names the rule, the counts, the repeated bytes, the sessions and the newest request that stored a repeat.
 - `20261127120000_wright_reads_outpace_writes_named_relations.sql` adds `wright.statement_relations(statement_text text) RETURNS TABLE (relid oid)` (SQL, `STABLE`): the relations named after FROM and JOIN in a statement, read with one regex and looked up in `pg_class` by name (an unqualified name is in schema `public`; only `r`, `p`, `v`, `m` relations outside `pg_*` and `information_schema`). `reads_outpace_writes` reads it once per busy statement instead of joining every busy statement with every relation through a per-relation regex (`b.query ~* r.pattern`), which ran busy × relations regexes on every pass.
 - `20261124150000_wright_query_checks_full_text.sql` captures the whole statement of the query checks (`slow_queries`, `reads_outpace_writes`, `idle_polls`) without touching a problem's identity. A problem is identified by `UNIQUE (check_name, scope, resource)`, and a btree entry cannot hold a whole statement (a first version of this migration that put it in the resource failed on a row of 22000 bytes), so the resource stays `query <queryid>: ` plus the first 120 characters of the collapsed text. The evidence field `query` of the three checks is the whole text (it was cut at 160, and at 4000 for `slow_queries`), and `slow_queries` compares whole collapsed texts to find a statement that came back under a new queryid (`text_key`, it compared the first 120 characters). `wright.problems.statement` (`TEXT NULL`, not indexed, null for a check that is not about a statement) holds the whole text: `open_findings.sql` sets it from the evidence `query` of a `scope = 'query'` finding on every pass and rewrites it only when it changed; the migration fills it for existing query problems, open or healthy, from `pg_stat_statements` by the queryid in the resource, where the statement is still there and starts with the text the resource names. The view `wright.cause_queue` gains `statement`, the representative problem's, after its existing columns.

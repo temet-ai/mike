@@ -372,7 +372,18 @@ prepare_mbx_build_cache() {
   # store reached 567 GB and filled / on 2026-11-16. It only touches mbx's store: with
   # target views and seeding off, no target/ is managed by mbx.
   unset MBX_GC_AUTO
-  export MBX_LEARNED_INCREMENTAL=0
+  # The first build in a new directory goes to the shared store whole, so the next checkout of
+  # the same commit restores it. After that someone is editing here: a workspace crate whose
+  # source changed compiles incrementally in this directory and stays out of the store. Without
+  # it every edited line recompiles its whole crate. The limits keep that state from filling
+  # the disk.
+  if [[ -z "${MBX_LEARNED_INCREMENTAL:-}" ]]; then
+    MBX_LEARNED_INCREMENTAL=0
+    [[ -e "$dir/.rustc_info.json" ]] && MBX_LEARNED_INCREMENTAL=1
+  fi
+  export MBX_LEARNED_INCREMENTAL
+  export MBX_GC_INCREMENTAL_MAX_SIZE="${MBX_GC_INCREMENTAL_MAX_SIZE:-20GiB}"
+  export MBX_GC_INCREMENTAL_MAX_AGE="${MBX_GC_INCREMENTAL_MAX_AGE:-3d}"
   # Workspace crates such as mike-base embed their checkout path (query_file! .sql
   # paths), so a recompile in another checkout gives different bytes and every crate
   # above it misses. Sharing the workspace root makes those bytes the same everywhere.

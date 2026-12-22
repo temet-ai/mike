@@ -3,6 +3,7 @@ use std::io::IsTerminal;
 use clap::Parser;
 use mike::cli::{BareDispatch, Command, bare_dispatch_target};
 use mike::config::CliOverrides;
+use mike::setup_host::MikeHost;
 
 #[path = "../../build_info.rs"]
 mod build_info;
@@ -67,15 +68,17 @@ fn main() -> anyhow::Result<()> {
 async fn run(cli: Cli) -> anyhow::Result<()> {
     match cli.command {
         Some(Command::Discover(args)) => mike::launch::fleet::discovery::run(args).await,
-        Some(Command::Doctor(args)) => mike::doctor::run(args, cli.overrides).await,
-        Some(Command::Setup(args)) => mike::setup::command::run(args, cli.overrides).await,
+        Some(Command::Doctor(args)) => mike::doctor::run(args, cli.overrides, &MikeHost).await,
+        Some(Command::Setup(args)) => {
+            mike::setup::command::run(args, cli.overrides, &MikeHost).await
+        }
         Some(Command::Database(args)) => {
             let config = mike::config::load(cli.overrides)?;
             mike::setup::cli::run(args, &config).await
         }
         Some(Command::Mcp(args)) => mike::setup::mcp::run(args, cli.overrides).await,
         None => match bare_dispatch_target(std::io::stdout().is_terminal()) {
-            BareDispatch::Tui => mike::tui::run(cli.overrides).await,
+            BareDispatch::Tui => mike::tui::run(cli.overrides, &MikeHost).await,
             BareDispatch::Serve => mike::serve::run(cli.overrides).await,
         },
         Some(Command::Serve) => mike::serve::run(cli.overrides).await,

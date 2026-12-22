@@ -1,0 +1,139 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT i.id, i.text, i.probability AS \"probability!\", i.session_id,\n                          s.launcher, s.launched_for,\n                          prior.id AS \"operator_turn_id!\", s.project_id,\n                          prior.user_prompt, prior.final_assistant_text\n                     FROM memory.interjections i\n                     JOIN sessions.sessions s ON s.id = i.session_id\n                    CROSS JOIN LATERAL (\n                          SELECT t.id, t.user_prompt, t.final_assistant_text, t.closed_at\n                            FROM memory.operator_turns t\n                           WHERE t.session_id = i.session_id\n                             AND t.start_request_id < i.request_id\n                           ORDER BY t.start_request_id DESC\n                           LIMIT 1) prior\n                    WHERE i.created_at >= $1\n                      AND i.kind = 'stage_correction'\n                      AND i.probability >= $3\n                      AND s.launcher = ANY($4)\n                      AND s.project_id <> projects.sentinel_id()\n                      AND COALESCE(NULLIF(btrim(s.launched_for ->> 'role'), ''),\n                                   NULLIF(btrim(s.launched_for ->> 'stage'), '')) IS NOT NULL\n                      AND prior.closed_at IS NOT NULL\n                      AND NOT EXISTS (SELECT 1 FROM memory.lesson_proposal_evidence e\n                                       WHERE e.interjection_id = i.id)\n                      AND NOT EXISTS (SELECT 1 FROM memory.lesson_proposal_jobs j\n                                       WHERE j.interjection_id = i.id)\n                    ORDER BY i.created_at, i.id\n                    LIMIT $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "memory.interjections",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "text",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memory.interjections",
+            "name": "text"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "probability!",
+        "type_info": "Float4",
+        "origin": {
+          "Table": {
+            "table": "memory.interjections",
+            "name": "probability"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "session_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "memory.interjections",
+            "name": "session_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "launcher",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "launcher"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "launched_for",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "launched_for"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "operator_turn_id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "memory.operator_turns",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "project_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "project_id"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "user_prompt",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memory.operator_turns",
+            "name": "user_prompt"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "final_assistant_text",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memory.operator_turns",
+            "name": "final_assistant_text"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Timestamptz",
+        "Int8",
+        "Float4",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "ff38560c2b20023efdc0793b328daf0004ceceb245fa214ecfd001b64c1dbd11"
+}

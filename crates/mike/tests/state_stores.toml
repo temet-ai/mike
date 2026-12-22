@@ -1614,7 +1614,7 @@ kind = "local"
 reason = "client or handle set once at startup"
 
 [[store]]
-file = "crates/mike/src/user_config/bootstrap.rs"
+file = "crates/mike-setup/src/user_config/bootstrap.rs"
 name = "PROVENANCE"
 kind = "local"
 reason = "config provenance, set once at startup"

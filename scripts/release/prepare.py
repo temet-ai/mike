@@ -95,15 +95,15 @@ def build(root, target, build_dir, env, glibc=None):
     return assets
 
 
-def deploy_build(root, target, build_dir, env, glibc=None):
+def deploy_build(root, target, build_dir, env, glibc=None, cache="mbx"):
     """Our own machines' deploy build: the infra profile through the mbx cache, so a
-    commit restores every unit it did not change. Never a release: see
-    scripts/lib/deploy-archive-build.sh."""
+    commit restores every unit it did not change, or with cache "none" for a CI runner,
+    which starts empty. Never a release: see scripts/lib/deploy-archive-build.sh."""
     assets = build_spa(root, env)
     cargo_target = target if glibc is None else f"{target}.{glibc}"
-    print(f"==> Building {cargo_target} for a deploy: profile {DEPLOY_PROFILE} through mbx", flush=True)
+    print(f"==> Building {cargo_target} for a deploy: profile {DEPLOY_PROFILE}, build cache {cache}", flush=True)
     run(["bash", str(root / "scripts/lib/deploy-archive-build.sh"), target, cargo_target,
-         cargo_path_config(root, env), str(build_dir)], cwd=root, env=env)
+         cargo_path_config(root, env), str(build_dir), cache], cwd=root, env=env)
     return assets
 
 
@@ -161,7 +161,7 @@ def take_prepare_lock(lock):
         raise busy from None
 
 
-def prepare(root, requested, target, reviewed_notices=None, glibc=None, deploy=False):
+def prepare(root, requested, target, reviewed_notices=None, glibc=None, deploy=False, cache="mbx"):
     version, commit, target, versions, env, epoch = preflight(root, requested, target, glibc)
     migrations = source_migration_inventory(root, commit)
     output = root / "dist-out"
@@ -177,7 +177,8 @@ def prepare(root, requested, target, reviewed_notices=None, glibc=None, deploy=F
             plain_directory(path)
         staging = Path(tempfile.mkdtemp(prefix=".prepare-", dir=output))
         env["SOURCE_DATE_EPOCH"] = str(epoch)
-        assets = (deploy_build if deploy else build)(root, target, build_dir, env, glibc)
+        assets = (deploy_build(root, target, build_dir, env, glibc, cache) if deploy
+                  else build(root, target, build_dir, env, glibc))
         notice = prepare_notice(root, reviewed_notices, commit, version, target, assets)
         artifacts = prepare_archives(root, staging, build_dir, version, target, epoch, env, commit, notice)
         clean_source(root, commit)
@@ -188,7 +189,7 @@ def prepare(root, requested, target, reviewed_notices=None, glibc=None, deploy=F
             "version": version, "source_commit": commit, "source_date_epoch": epoch,
             "target": target, "toolchain": versions,
             "build": {"profile": DEPLOY_PROFILE if deploy else "dist",
-                      **({"build_cache": "mbx", "purpose": "deploy to our own machines; not a release"}
+                      **({"build_cache": cache, "purpose": "deploy to our own machines; not a release"}
                          if deploy else {}),
                       "cargo_locked": True, "offline": True, "sqlx_offline": True,
                       "rust_path_remapping": PATH_DESTINATIONS,
@@ -227,11 +228,16 @@ def main():
     parser.add_argument("--deploy-build", action="store_true",
                         help=f"a deploy to our own machines, not a release: profile {DEPLOY_PROFILE} "
                              "through the mbx cache (scripts/build-local-release --deploy)")
+    parser.add_argument("--no-build-cache", action="store_true",
+                        help="with --deploy-build: plain cargo on every processor and stripped binaries, for "
+                             "a CI runner that starts empty (.github/workflows/arm-build.yml)")
     parser.add_argument("--publish", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.publish:
         raise ReleaseError("publication is unavailable: qualify the prepared archive and implement "
                            "permission-preflighted, same-byte publication before enabling it")
+    if args.no_build_cache and not args.deploy_build:
+        raise ReleaseError("--no-build-cache applies only to --deploy-build")
     if args.verify:
         if args.version or args.target or args.reviewed_notices or args.glibc or args.deploy_build:
             raise ReleaseError("--verify takes only a candidate directory, not a version, target or review input")
@@ -239,7 +245,8 @@ def main():
         print(f"Verified archived bytes and local CLI smoke: v{manifest['version']} ({manifest['target']})")
         print("Candidate remains unqualified; this does not replace clean-account/runtime checks.")
     else:
-        prepare(ROOT, args.version, args.target, args.reviewed_notices, args.glibc, args.deploy_build)
+        prepare(ROOT, args.version, args.target, args.reviewed_notices, args.glibc, args.deploy_build,
+                "none" if args.no_build_cache else "mbx")
 
 
 if __name__ == "__main__":

@@ -17,12 +17,12 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
             let rows = sqlx::query!(
                 r#"SELECT i.id, i.text, i.probability AS "probability!", i.session_id,
                           s.launcher, s.launched_for,
-                          prior.id AS "operator_turn_id!", prior.project_id AS "project_id!",
+                          prior.id AS "operator_turn_id!", s.project_id,
                           prior.user_prompt, prior.final_assistant_text
                      FROM memory.interjections i
                      JOIN sessions.sessions s ON s.id = i.session_id
                     CROSS JOIN LATERAL (
-                          SELECT t.id, t.project_id, t.user_prompt, t.final_assistant_text, t.closed_at
+                          SELECT t.id, t.user_prompt, t.final_assistant_text, t.closed_at
                             FROM memory.operator_turns t
                            WHERE t.session_id = i.session_id
                              AND t.start_request_id < i.request_id
@@ -32,6 +32,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                       AND i.kind = 'stage_correction'
                       AND i.probability >= $3
                       AND s.launcher = ANY($4)
+                      AND s.project_id <> projects.sentinel_id()
                       AND COALESCE(NULLIF(btrim(s.launched_for ->> 'role'), ''),
                                    NULLIF(btrim(s.launched_for ->> 'stage'), '')) IS NOT NULL
                       AND prior.closed_at IS NOT NULL

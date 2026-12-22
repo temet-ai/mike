@@ -30,6 +30,8 @@ for w in merged unmerged detached-main detached-orphan dirty busy nightly locked
   mkdir -p "$wt/$w/target/debug" && printf 'x\n' > "$wt/$w/target/debug/out"
   old "$wt/$w"
 done
+mkdir -p "$wt/merged/.claude/rules" && printf 'lessons\n' > "$wt/merged/.claude/rules/mike-lessons.md"
+printf '.claude/rules/mike-lessons.md\n' >> "$repo/.git/info/exclude"
 
 scratch="$roots/scratch/claude-1000"
 mkdir -p "$scratch/-proj/old-session/tasks" "$scratch/-proj/new-session" "$scratch/-proj/checkout-session/scratchpad"
@@ -51,7 +53,7 @@ grep -q "would remove worktree $wt/merged" <<< "$out" && chk pass "the idle merg
 
 echo "leftover-sweep — finished worktrees and old scratch go, work and live folders stay"
 out="$(cd "$wt/busy" && run)"
-[[ ! -d "$wt/merged" ]] && chk pass "an idle clean worktree on a merged branch is removed" || chk fail "an idle clean worktree on a merged branch is removed"
+[[ ! -d "$wt/merged" ]] && chk pass "an idle clean worktree holding only fresh standing lessons is removed" || chk fail "an idle clean worktree holding only fresh standing lessons is removed"
 [[ ! -d "$wt/unmerged" ]] && git -C "$repo" rev-parse -q --verify refs/heads/unmerged >/dev/null &&
   chk pass "an idle clean worktree on an unmerged branch is removed and its branch kept" ||
   chk fail "an idle clean worktree on an unmerged branch is removed and its branch kept"
