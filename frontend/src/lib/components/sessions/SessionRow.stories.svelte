@@ -185,7 +185,10 @@
 	play={async ({ canvasElement }) => {
 		const band = canvasElement.querySelector('.ssn-detail') as HTMLElement;
 		await expect(band.textContent).toContain('STARTED BY ask-kit');
-		// The band opens to 88px. A long prompt stops at three lines, so the line under it still fits.
-		await expect(band.scrollHeight).toBeLessThanOrEqual(88);
+		// The band opens to 88px and a long prompt runs past it, so the line about the session comes first.
+		const meta = canvasElement.querySelector('.ssn-detail-meta') as HTMLElement;
+		await expect(
+			meta.getBoundingClientRect().bottom - band.getBoundingClientRect().top
+		).toBeLessThanOrEqual(88);
 	}}
 />

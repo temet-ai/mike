@@ -173,7 +173,6 @@
 	</a>
 	<div class="ssn-detail">
 		<div class="ssn-detail-inner">
-			<p class="ssn-detail-prompt">{prompt || s.title || 'No prompt captured for this session.'}</p>
 			<div class="ssn-detail-meta">
 				<span>MODEL <b class="ssn-detail-model">{modelDisplay}</b></span>
 				<span>STATUS <b class="ssn-detail-{status.kind}">{status.label}</b></span>
@@ -194,6 +193,7 @@
 				<span>STOP <b class="ssn-detail-{status.kind}">{stopDisplay}</b></span>
 				{#if startedBy}<span>STARTED BY <b>{startedBy}</b></span>{/if}
 			</div>
+			<p class="ssn-detail-prompt">{prompt || s.title || 'No prompt captured for this session.'}</p>
 		</div>
 	</div>
 	{#if matchInfo}
@@ -477,11 +477,6 @@
 		gap: 8px;
 	}
 	.ssn-detail-prompt {
-		display: -webkit-box;
-		-webkit-box-orient: vertical;
-		-webkit-line-clamp: 3;
-		line-clamp: 3;
-		overflow: hidden;
 		margin: 0;
 		font-size: var(--text-label);
 		line-height: 1.5;
