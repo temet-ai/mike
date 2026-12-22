@@ -29,13 +29,6 @@ fn main() {
     }
 
     build_identity::emit_build_identity(&manifest_dir);
-    link_test_executables_at_a_fixed_address();
-}
-
-fn link_test_executables_at_a_fixed_address() {
-    if std::env::var_os("CARGO_CFG_TARGET_OS").is_some_and(|os| os == "linux") {
-        println!("cargo::rustc-link-arg-tests=-no-pie");
-    }
 }
 
 fn emit_migrations_digest() {
