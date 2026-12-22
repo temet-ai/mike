@@ -1,17 +1,14 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { revertIntervention } from '$lib/api/steering';
-	import { changedFilesOf, precheckOf } from '$lib/api/steering';
 	import type {
 		SessionEvaluationRow,
 		SessionSteeringRow,
 		SteeringVocabulary,
 		SteeringVocabularyItem
 	} from '$lib/api/steering';
-	import { OUTCOME_TIP, PRECHECK_QUESTION, outcomePhrase } from '$lib/steeringTimeline';
+	import { OUTCOME_TIP, outcomePhrase } from '$lib/steeringTimeline';
 	import { formatLocalClock, formatRelative } from '$lib/time';
-	import PrecheckAnswers from './PrecheckAnswers.svelte';
-	import FilesChangedCard from './files-changed-card/FilesChangedCard.svelte';
 	import {
 		interventionStatus,
 		VERDICT_LABELS,
@@ -23,7 +20,6 @@
 	import { RotateCcw } from '@lucide/svelte';
 	import { Tooltip, TooltipTrigger, TooltipContent } from '$lib/components/ui/tooltip';
 	import InjectedSteerCallout from './InjectedSteerCallout.svelte';
-	import WakeStateChip from './WakeStateChip.svelte';
 	import SteerVerdictControl from './SteerVerdictControl.svelte';
 
 	interface Props {
@@ -31,39 +27,13 @@
 		sessionBasePath: string;
 		vocabulary?: SteeringVocabulary | null;
 		evaluation?: SessionEvaluationRow | null;
-		held?: boolean;
-		evaluationsLoaded?: boolean;
 	}
 
-	let {
-		row,
-		sessionBasePath,
-		vocabulary = null,
-		evaluation = null,
-		held = false,
-		evaluationsLoaded = true
-	}: Props = $props();
+	let { row, sessionBasePath, vocabulary = null, evaluation = null }: Props = $props();
 
-	const precheck = $derived(precheckOf(evaluation));
-	const precheckApplies = $derived(
-		evaluationsLoaded && evaluation !== null && evaluation.question === PRECHECK_QUESTION
-	);
-	const outcome = $derived(outcomePhrase(evaluation, held));
-	const changed = $derived(evaluationsLoaded ? changedFilesOf(evaluation) : []);
-	const changedFacts = $derived(
-		Object.fromEntries(
-			changed.map((c) => [
-				c.path,
-				{ kind: c.kind, added: c.added, removed: c.removed, committed: c.committed }
-			])
-		)
-	);
+	const outcome = $derived(outcomePhrase(evaluation));
 	const verdictWord = $derived(
-		held
-			? 'Held'
-			: row.verdict
-				? (VERDICT_LABELS[row.verdict as Verdict] ?? row.verdict)
-				: 'unknown'
+		row.verdict ? (VERDICT_LABELS[row.verdict as Verdict] ?? row.verdict) : 'unknown'
 	);
 
 	function vocabDesc(items: SteeringVocabularyItem[], code: string): string | null {
@@ -160,9 +130,6 @@
 	}
 
 	function verdictStyle(v: string | null): string {
-		if (held) {
-			return 'color: var(--text-2); background: var(--surface-2); border-color: var(--border-subtle);';
-		}
 		switch (v) {
 			case 'fired':
 				return 'color: var(--status-success-fg); background: var(--status-success-bg); border-color: var(--status-success-border);';
@@ -193,12 +160,10 @@
 		class="iv-row__header"
 		onclick={toggle}
 		aria-expanded={expanded}
-		aria-label="Toggle intervention detail for {displayName} ({held
-			? 'held'
-			: (row.verdict ?? 'unknown verdict')})"
+		aria-label="Toggle intervention detail for {displayName} ({row.verdict ?? 'unknown verdict'})"
 	>
 		<div class="iv-row__chrome">
-			{#if !held && vocabulary && row.verdict && vocabDesc(vocabulary.verdicts, row.verdict)}
+			{#if vocabulary && row.verdict && vocabDesc(vocabulary.verdicts, row.verdict)}
 				<Tooltip>
 					<TooltipTrigger>
 						{#snippet child({ props })}
@@ -234,18 +199,6 @@
 			{/if}
 
 			<span class="iv-row__meta">
-				{#if precheck !== null && precheckApplies}
-					<Tooltip>
-						<TooltipTrigger>
-							{#snippet child({ props })}
-								<span class="iv-row__precheck iv-tip-trigger" {...props}>
-									{precheck.verdict.score.toFixed(2)}
-								</span>
-							{/snippet}
-						</TooltipTrigger>
-						<TooltipContent>Pre-check score</TooltipContent>
-					</Tooltip>
-				{/if}
 				{#if outcome !== null}
 					<Tooltip>
 						<TooltipTrigger>
@@ -378,23 +331,6 @@
 				</div>
 			{/if}
 
-			{#if precheckApplies}
-				<div class="iv-section">
-					<PrecheckAnswers {precheck} applies={true} />
-				</div>
-			{/if}
-
-			{#if changed.length > 0}
-				<div class="iv-section">
-					<FilesChangedCard
-						embedded
-						files={changed.map((c) => c.path)}
-						facts={changedFacts}
-						onRetry={() => {}}
-					/>
-				</div>
-			{/if}
-
 			{#if evaluation?.outcome_label && evaluation.labelled_at}
 				<p class="iv-labelled">
 					Labelled {evaluation.label_source ?? 'unknown'}
@@ -423,7 +359,6 @@
 					<InjectedSteerCallout payloadText={row.payload_text} />
 				</div>
 			{/if}
-			<WakeStateChip fields={row} />
 			{#if row.evaluation_uuid}
 				<SteerVerdictControl evaluationUuid={row.evaluation_uuid} />
 			{/if}
@@ -578,8 +513,7 @@
 		justify-content: flex-end;
 	}
 
-	.iv-row__confidence,
-	.iv-row__precheck {
+	.iv-row__confidence {
 		font-family: var(--font-mono, monospace);
 		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
@@ -589,10 +523,6 @@
 		font-family: var(--font-mono, monospace);
 		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
-	}
-
-	.iv-row__precheck {
-		color: var(--text-2);
 	}
 
 	.iv-row__outcome {

@@ -1,5 +1,6 @@
 pub mod dispatch;
 pub mod labels;
+pub mod operator_label;
 pub mod reads;
 pub mod resolve;
 #[cfg(test)]
@@ -9,16 +10,6 @@ use chrono::{DateTime, Utc};
 use serde::Serialize;
 
 pub use reads::{EvaluationFilter, EvaluationStatsFilter};
-
-#[derive(Debug, Clone, sqlx::FromRow)]
-pub struct EvaluationRow {
-    pub uuid: uuid::Uuid,
-    pub operator_turn_id: i64,
-    pub status: String,
-    pub intervention_uuid: Option<uuid::Uuid>,
-    pub dispatched_at: DateTime<Utc>,
-    pub resolved_at: Option<DateTime<Utc>>,
-}
 
 pub const UNRECORDED_ABSTENTION: &str = "no_judgement_recorded";
 

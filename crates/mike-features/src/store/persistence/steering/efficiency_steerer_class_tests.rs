@@ -39,8 +39,8 @@ async fn assert_classified(pool: &sqlx::PgPool) -> anyhow::Result<()> {
     }
     let ast_grep = RolloutParams::from_json(&config_of(pool, "ast-grep-over-grep").await?);
     assert_eq!(ast_grep.requires.len(), 3);
-    let verifier = RolloutParams::from_json(&config_of(pool, "verifier").await?);
-    assert_eq!(verifier.class, SteererClass::Correction);
+    let refocus = RolloutParams::from_json(&config_of(pool, "refocus").await?);
+    assert_eq!(refocus.class, SteererClass::Correction);
     Ok(())
 }
 

@@ -83,7 +83,6 @@ pub struct BackfillSummary {
     pub entries_written: u64,
     pub closes_written: u64,
     pub slowest_batch_ms: u128,
-    pub intake_recounts: Vec<crate::store::persistence::ask_ledger_backfill::IntakeRecount>,
     pub entry_counts: Vec<crate::store::persistence::dossier_entries::EntryCountRow>,
     pub steering_facts: Option<crate::dossier::steering_facts::FillReport>,
 }

@@ -337,7 +337,7 @@ mod tests {
         let intervention_uuid = Uuid::new_v4();
         assert!(matches!(
             push_source(&ReminderSource::Steerer {
-                kind: "verifier".to_string(),
+                kind: "refocus".to_string(),
                 intervention_uuid: intervention_uuid.to_string(),
                 advisory: false,
             }),
@@ -345,7 +345,7 @@ mod tests {
         ));
         assert!(
             push_source(&ReminderSource::Steerer {
-                kind: "verifier".to_string(),
+                kind: "refocus".to_string(),
                 intervention_uuid: "not-a-uuid".to_string(),
                 advisory: false,
             })

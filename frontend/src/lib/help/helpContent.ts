@@ -541,12 +541,6 @@ export const HELP_CONTENT: Record<string, HelpEntry> = {
 		short: 'Steerer type that re-grounds a session drifting off its anchored task.',
 		long: 'A steerer type that re-grounds a drifting session. Its LLM reads recent turns against the thread anchor and, when the work has wandered off topic, fires a corrective turn pointing the session back at its task.'
 	},
-	'verifier-steerer': {
-		slug: 'verifier-steerer',
-		term: 'VerifierSteerer',
-		short: 'LLM judge that cross-checks completion claims against actual response + tool calls.',
-		long: 'A steerer type that judges completion claims. A keyword/Overselling gate fires, then an LLM judge cross-checks the claim against the assistant\'s response text and tool calls; if evidence is missing it injects a plain-prose nudge naming what\'s absent, e.g. "You claimed the tests pass, but no test command ran this turn."'
-	},
 	'steering-enrolment': {
 		slug: 'steering-enrolment',
 		term: 'Enrolment',

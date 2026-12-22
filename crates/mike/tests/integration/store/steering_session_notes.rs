@@ -16,7 +16,7 @@ struct Note {
 
 async fn fired_note(f: &OpenTurnFixture) -> anyhow::Result<Note> {
     let steerer_id: i64 =
-        sqlx::query_scalar("SELECT id FROM steering.steerers WHERE kind = 'verifier' LIMIT 1")
+        sqlx::query_scalar("SELECT id FROM steering.steerers WHERE name = 'refocus'")
             .fetch_one(&f.pool)
             .await?;
     let session_db_id: i64 =
@@ -223,7 +223,7 @@ async fn a_sessions_recent_notes_carry_how_the_session_took_them() -> anyhow::Re
     let note = fired_note(&f).await?;
     let before = notes_at(&f, note.session_db_id, database_now(&f.pool).await?).await?;
     assert_eq!(before.len(), 1);
-    assert_eq!(before[0].steerer_name, "verifier");
+    assert_eq!(before[0].steerer_name, "refocus");
     assert_eq!(before[0].payload_text.as_deref(), Some("check the export"));
     assert_eq!(before[0].outcome_label, None);
 
@@ -274,7 +274,7 @@ async fn a_note_recorded_but_never_sent_does_not_count() -> anyhow::Result<()> {
     let note = fired_note(&f).await?;
     sqlx::query(
         "UPDATE steering.interventions
-            SET wake_state = 'capped_correction', delivered_request_id = NULL
+            SET delivered_request_id = NULL, expires_at = now() - interval '1 second'
           WHERE uuid = $1",
     )
     .bind(note.intervention)
@@ -284,7 +284,7 @@ async fn a_note_recorded_but_never_sent_does_not_count() -> anyhow::Result<()> {
         notes_at(&f, note.session_db_id, Utc::now())
             .await?
             .is_empty(),
-        "the turn guard records a capped correction without sending it"
+        "a note whose time ran out before a request carried it was never sent"
     );
     done(f).await
 }

@@ -81,7 +81,7 @@ async fn seed_intervention(
                 steering.modes       m,
                 steering.authorities a,
                 sessions.sessions    s
-          WHERE st.name    = 'verifier'
+          WHERE st.name    = 'refocus'
             AND v.code     = 'fired'
             AND m.code     = 'augment'
             AND a.code     = 'redirect'
@@ -151,8 +151,8 @@ fn assert_delivered_attribution_body(
     sent_request_id: i64,
     session_uuid: &str,
 ) -> anyhow::Result<()> {
-    assert_eq!(body["steerer_name"], "verifier");
-    assert_eq!(body["steerer_display_name"], "Verifier");
+    assert_eq!(body["steerer_name"], "refocus");
+    assert_eq!(body["steerer_display_name"], "Refocus");
     assert_eq!(body["steerer_model"], INTERVENTION_MODEL);
     assert_eq!(body["authority"], "redirect");
     assert_eq!(body["mode"], "augment");

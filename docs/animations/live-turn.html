@@ -162,7 +162,7 @@ footer p { color: var(--t3); font-size: 12px; margin: 0; max-width: 120ch; }
 		<div>
 			<div class="eyebrow">mike · interactive demo</div>
 			<h1>One turn, <em>live</em></h1>
-			<p class="lede">Type into the terminal and press Enter, or press <b>Play demo</b>. This local simulation follows a message through mike to Anthropic and back. Its scripted scenario includes a peer session, a subagent, mike-mcp and an optional verifier. Switch features on or off before a turn to see what changes.</p>
+			<p class="lede">Type into the terminal and press Enter, or press <b>Play demo</b>. This local simulation follows a message through mike to Anthropic and back. Its scripted scenario includes a peer session, a subagent, mike-mcp and a steerer that reads the finished turn. Switch features on or off before a turn to see what changes.</p>
 		</div>
 		<div class="bar">
 			<button class="btn primary" id="play">Play demo</button>
@@ -181,7 +181,7 @@ footer p { color: var(--t3); font-size: 12px; margin: 0; max-width: 120ch; }
 		<button class="feat" data-f="recall" aria-pressed="true"><i></i>Lessons <small>session lessons, agent_lessons</small></button>
 		<button class="feat" data-f="subagent" aria-pressed="true"><i></i>Subagent <small>Agent tool</small></button>
 		<button class="feat" data-f="mcp" aria-pressed="true"><i></i>mike-mcp call</button>
-		<button class="feat" data-f="verifier" aria-pressed="true"><i></i>Steerer fleet <small>verifier, OpenRouter</small></button>
+		<button class="feat" data-f="notes" aria-pressed="true"><i></i>Steerer fleet <small>full-suite, OpenRouter</small></button>
 		<button class="feat" data-f="weasel" aria-pressed="false"><i></i>Weasel intercept <small>["should pass"]</small></button>
 	</div>
 
@@ -220,7 +220,7 @@ footer p { color: var(--t3); font-size: 12px; margin: 0; max-width: 120ch; }
 		</section>
 	</div>
 
-	<footer><p>A scripted local simulation: it sends no prompts or model requests. Replies, lessons, tool results and row counts are illustrative; optional web fonts may load externally. The scenario assumes working persistence, configured lesson injection and an enrolled verifier whose gates pass. It shows request-time mailbox fallback with no active MCP channel or Remote Control push. Mailbox delivery prefers an active MCP channel, then Remote Control, then queued fallback; other reminder sources have separate policies. Automatic mutation features default off; ordinary subagent/MCP calls and explicitly authored mailbox messages are not feature toggles. See <code>docs/REQUEST_FLOW.md</code> and <code>docs/ARCHITECTURE.md</code> for the gates and capture limitations.</p></footer>
+	<footer><p>A scripted local simulation: it sends no prompts or model requests. Replies, lessons, tool results and row counts are illustrative; optional web fonts may load externally. The scenario assumes working persistence, configured lesson injection and a session enrolled in <code>full-suite</code>, a steerer its operator wrote. It shows request-time mailbox fallback with no active MCP channel or Remote Control push. Mailbox delivery prefers an active MCP channel, then Remote Control, then queued fallback; other reminder sources have separate policies. Automatic mutation features default off; ordinary subagent/MCP calls and explicitly authored mailbox messages are not feature toggles. See <code>docs/REQUEST_FLOW.md</code> and <code>docs/ARCHITECTURE.md</code> for the gates and capture limitations.</p></footer>
 </div>
 
 <script>
@@ -252,7 +252,7 @@ const NODES = {
 	mcp: { x: 20, y: 470, w: 175, h: 64, kind: 'agent', label: 'mike-mcp', sub: 'stdio in, HTTP out' },
 	queue: { x: 262, y: 56, w: 222, h: 76, kind: 'queue', label: 'reminder queue', sub: ['steerer + mailbox', 'drained on primary turns'] },
 	proxy: { x: 262, y: 176, w: 222, h: 244, kind: 'mike', label: 'proxy :9988', sub: '' },
-	fleet: { x: 518, y: 56, w: 210, h: 76, kind: 'fleet', label: 'steerer fleet', sub: ['verifier', 'off the hot path'] },
+	fleet: { x: 518, y: 56, w: 210, h: 76, kind: 'fleet', label: 'steerer fleet', sub: ['full-suite', 'off the hot path'] },
 	workers: { x: 518, y: 300, w: 210, h: 70, kind: 'mike', label: 'workers', sub: ['harvester · lesson_worker', 'judges'] },
 	inspect: { x: 518, y: 410, w: 210, h: 64, kind: 'mike', label: 'inspect API :9989', sub: '/api · /api/ws' },
 	anth: { x: 800, y: 200, w: 180, h: 96, kind: 'vendor', label: 'Anthropic API', sub: ['api.anthropic.com', 'the model'] },
@@ -397,7 +397,7 @@ function log(who, msg) {
 	$log.scrollTop = $log.scrollHeight;
 	$clock.textContent = `+${(simT / 1000).toFixed(1)}s`;
 }
-const TABLES = ['requests.requests', 'tools.uses', 'agents.dispatches', 'agents.instances', 'mailbox.messages', 'memory.lessons', 'steering.interventions', 'llm.calls'];
+const TABLES = ['requests.requests', 'tools.uses', 'agents.dispatches', 'agents.instances', 'mailbox.messages', 'memory.lessons', 'steering.interventions', 'steering.evaluations', 'llm.calls'];
 const counts = {};
 function dbInit() {
 	$db.replaceChildren();
@@ -439,7 +439,7 @@ function renderBody(tag) {
 function narr(n, title, text) { $nn.textContent = n; $nt.textContent = title; $nx.innerHTML = text; }
 
 /* ─── features ──────────────────────────────────────────────── */
-const F = { peer: true, recall: true, subagent: true, mcp: true, verifier: true, weasel: false };
+const F = { peer: true, recall: true, subagent: true, mcp: true, notes: true, weasel: false };
 document.querySelectorAll('.feat').forEach((b) => (b.onclick = () => {
 	if (busy) return;
 	F[b.dataset.f] = !F[b.dataset.f];
@@ -587,7 +587,6 @@ async function turnOne(prompt, r) {
 	const lessonTag = '<mem:update topic="retry-tests">Give each retry test its own tempdir().</mem:update>';
 	const draft = `Fixed retry_test.rs: each test now gets its own tempdir().${F.peer ? ' I left config.rs alone because api-refactor is changing RetryPolicy.' : ''} ${claim} ${lessonTag}`;
 	const replaced = `Fixed retry_test.rs: each test now gets its own tempdir().${F.peer ? ' I left config.rs alone because api-refactor is changing RetryPolicy.' : ''} I ran cargo test retry_: 3 passed. I haven't run the full suite. ${lessonTag}`;
-	let finalText = draft;
 	if (!await beat(r, B(), 'The main agent writes its answer', F.weasel ? 'Weasel intercept is armed, so mike buffers and scans the stream before delivery. If its byte cap is exceeded, it flushes and passes through instead; this small example stays below the cap.' : 'The final answer streams through the tee: live to your terminal, and into the parser that fills in the capture.', async () => {
 		focus(['cc', 'proxy', 'anth']);
 		think(true);
@@ -615,7 +614,6 @@ async function turnOne(prompt, r) {
 			const p = go('px2cc', C.res, 'second answer');
 			await typeLine('ans', replaced, r, 90);
 			await p;
-			finalText = replaced;
 		})) return;
 	}
 	if (!await beat(r, B(), 'Snapshot, then the web UI updates', 'Terminal snapshot writes status and an assembled response from captured blocks. Postgres <code>NOTIFY</code> becomes a <code>RowChanged</code> WebSocket event; the UI refetches relevant data through REST. Other UI surfaces can still poll.', async () => {
@@ -632,30 +630,28 @@ async function turnOne(prompt, r) {
 		dbBump('memory.lessons');
 		log('wk', 'harvester: 1 lesson (retry tests need per-test tempdirs)');
 	})) return;
-	if (F.verifier) {
-		const unbacked = finalText.includes(claim);
-		if (!await beat(r, B(), 'The steerer fleet checks the claim', 'After response and diagnostic completion, this enrolled verifier passes its invocation/arming gates and asks OpenRouter for one verdict. Only a confident candidate fire proceeds to two confirmation samples for 2-of-3 quorum. These are model judgements, not proof that a claim is true.', async () => {
+	if (F.notes) {
+		if (!await beat(r, B(), 'A steerer you wrote reads the finished turn', 'When the turn has ended, the <code>full-suite</code> steerer sends your ask, the turn\'s tool calls and its answer to a model. Its prompt says to run the full suite after a change, and this turn ran only the focused tests. A note needs two model answers that agree. They are judgements, not proof.', async () => {
 			focus(['proxy', 'fleet', 'or']);
-			await go('px2fleet', C.evt, 'ResponseComplete');
-			log('fleet', `gate: ${unbacked ? 'completion claim matched' : 'claim is hedged, gate still passes'}`);
-			await go('fleet2or', C.evt, unbacked ? 'verdict + 2 checks' : 'verdict');
-			dbBump('llm.calls', unbacked ? 3 : 1);
-			await go('or2fleet', unbacked ? C.bad : C.res, unbacked ? '2 of 3: unbacked' : 'no candidate fire');
-			log('or', unbacked ? 'scripted verdict: broad suite assurance lacks a full-suite run' : 'verdict: claims match the tool calls');
+			await go('px2fleet', C.evt, 'turn end');
+			log('fleet', 'full-suite: judging the finished turn');
+			await go('fleet2or', C.evt, 'turn summary');
+			dbBump('llm.calls'); dbBump('steering.evaluations');
+			await go('or2fleet', C.bad, 'fires: 0.94');
+			await go('fleet2or', C.evt, 'second sample');
+			dbBump('llm.calls');
+			await go('or2fleet', C.res, 'agrees: 0.91');
+			log('or', 'scripted answers: the turn ran only the focused tests');
 		})) return;
-		if (unbacked) {
-			if (!await beat(r, B(), 'A nudge is queued for your next turn', 'The verifier fires: it writes a <code>steering.interventions</code> row and enqueues a <code>[verification]</code> reminder. This scenario has no live channel, so delivery falls back to the next eligible request. With an active Remote Control stream it could be pushed earlier.', async () => {
-				focus(['fleet', 'queue']);
-				await go('fleet2q', C.mut, '[verification] nudge');
-				dbBump('steering.interventions');
-				nudgeQueued = true;
-				log('fleet', 'queued: [verification] missing evidence: the full suite never ran');
-			})) return;
-		} else {
-			if (!await beat(r, B(), 'No nudge', 'The answer only claims what the tool calls show, so the verifier does not fire.', async () => { focus(['fleet']); })) return;
-		}
+		if (!await beat(r, B(), 'A note is queued for your next turn', 'The steerer writes a <code>steering.interventions</code> row and queues a <code>&lt;system-reminder&gt;</code>. This scenario has no live channel, so the note goes out with the session\'s next request.', async () => {
+			focus(['fleet', 'queue']);
+			await go('fleet2q', C.mut, 'steering note');
+			dbBump('steering.interventions');
+			nudgeQueued = true;
+			log('fleet', 'queued: "You ran only retry_. Run the full suite before you hand this over."');
+		})) return;
 	}
-	narr('✓', 'Your turn', nudgeQueued ? 'Type a follow-up, like <i>"great, ship it"</i>. The queued verification nudge will ride along with it.' : 'Type a follow-up to run a second turn, or press Reset.');
+	narr('✓', 'Your turn', nudgeQueued ? 'Type a follow-up, like <i>"great, ship it"</i>. The queued note will ride along with it.' : 'Type a follow-up to run a second turn, or press Reset.');
 }
 
 async function turnTwo(prompt, r) {
@@ -666,16 +662,16 @@ async function turnTwo(prompt, r) {
 		chip('accept');
 		log('cc', `POST /v1/messages · primary turn · "${esc(prompt.slice(0, 60))}"`);
 	})) return;
-	if (!await beat(r, B(), nudgeQueued ? 'The queued nudge is delivered' : 'The queue is empty', nudgeQueued ? 'The drain claims the verifier\'s reminder and appends it to your message. The model now knows the full suite never ran.' : 'Nothing was queued, so the body goes out as you wrote it.', async () => {
+	if (!await beat(r, B(), nudgeQueued ? 'The queued note is delivered' : 'The queue is empty', nudgeQueued ? 'The drain claims the steerer\'s reminder and appends it to your message. The model now sees what the last turn may have left out.' : 'Nothing was queued, so the body goes out as you wrote it.', async () => {
 		chip('drain', nudgeQueued ? 'fire' : 'pass'); focus(['queue', 'proxy']);
 		if (!nudgeQueued) return;
-		await go('q2px', C.mut, '[verification]');
-		bodyAdd('+ steerer', '<system-reminder>[verification] missing evidence: the full suite never ran', 'rewritten by mike');
-		log('proxy', '+ &lt;system-reminder&gt; [verification] nudge');
+		await go('q2px', C.mut, 'steering note');
+		bodyAdd('+ steerer', '<system-reminder>Steering note from the operator\'s proxy: You ran only retry_. Run the full suite before you hand this over.', 'rewritten by mike');
+		log('proxy', '+ &lt;system-reminder&gt; steerer note');
 	})) return;
 	const nudged = nudgeQueued;
 	nudgeQueued = false;
-	if (!await beat(r, B(), nudged ? 'The model runs the full suite' : 'The model acknowledges', nudged ? 'Prompted by the nudge, the model runs the evidence it was missing before claiming it is done.' : 'This alternate scripted response adds no further verification. The simulator performs no commit or external action.', async () => {
+	if (!await beat(r, B(), nudged ? 'The model runs the full suite' : 'The model acknowledges', nudged ? 'Prompted by the note, the model runs the full suite.' : 'This alternate scripted response adds no further verification. The simulator performs no commit or external action.', async () => {
 		focus(['proxy', 'anth', 'cc']);
 		await go('px2pg', C.db, 'phase-1 stub'); dbBump('requests.requests');
 		await go('px2anth', C.req, 'forwarded');

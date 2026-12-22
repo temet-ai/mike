@@ -239,7 +239,7 @@ async fn evaluate(
             return Ok(Completion::Skip);
         }
         inputs.last_user_message = strip_harness_scaffold(&req.last_user_message);
-        inputs.tool_calls_summary = crate::steerer::verifier::summarise_tool_calls(&req.tool_calls);
+        inputs.tool_calls_summary = super::tool_call_summary::summarise_tool_calls(&req.tool_calls);
         inputs.diagnostics = diagnostics(db, job.source_id).await?;
     }
     let mut outcome = LlmCallOutcome::default();
@@ -381,7 +381,3 @@ mod tests {
         assert!(turn_is_overdue(None, now));
     }
 }
-
-#[cfg(test)]
-#[path = "jobs_thread/tests/mod.rs"]
-mod thread_tests;

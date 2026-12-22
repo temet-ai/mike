@@ -11,7 +11,6 @@ pub struct ReplyLabelCandidate {
     pub steerer_rule: Option<String>,
     pub session_id: i64,
     pub operator_turn_id: i64,
-    pub question: Option<String>,
     pub payload_text: Option<String>,
     pub trigger_request_id: Option<i64>,
     pub delivered_request_id: Option<i64>,
@@ -31,7 +30,7 @@ impl crate::store::persistence::steerer_repo::SteererDb<'_> {
             let rows = sqlx::query_as!(
                 ReplyLabelCandidate,
                 r#"SELECT e.uuid, e.steerer_id, s.name AS steerer_name, s.prompt AS steerer_rule, e.session_id,
-                          e.operator_turn_id, e.question, i.payload_text, i.trigger_request_id,
+                          e.operator_turn_id, i.payload_text, i.trigger_request_id,
                           i.delivered_request_id, r.operator_turn_id AS reply_turn_id,
                           (i.reverted_at IS NOT NULL) AS "reverted!",
                           i.revert_reason
@@ -104,7 +103,7 @@ impl crate::store::persistence::steerer_repo::SteererDb<'_> {
                            AND e.intervention_uuid IS NOT NULL
                            AND e.label_source IN ('session_reply', 'operator')
                            AND e.dispatched_at >= GREATEST(s.updated_at, $1)
-                    WHERE s.enabled AND s.deleted_at IS NULL AND s.kind <> 'turn_guard'
+                    WHERE s.enabled AND s.deleted_at IS NULL
                     GROUP BY s.id, s.name, s.updated_at
                     ORDER BY s.id"#,
                 floor,
@@ -112,6 +111,29 @@ impl crate::store::persistence::steerer_repo::SteererDb<'_> {
             .fetch_all(&self.pool)
             .await?;
             Ok(rows)
+        })
+        .await
+    }
+
+    pub async fn set_steerer_enabled_preserving_config(
+        self,
+        steerer_id: i64,
+        enabled: bool,
+        source_json: &str,
+    ) -> Result<(), PersistError> {
+        crate::metrics::time_db("set_steerer_enabled_preserving_config", async move {
+            let mut tx = self.pool.begin().await?;
+            super::super::change_log::set_change_source(&mut tx, source_json).await?;
+            sqlx::query!(
+                "UPDATE steering.steerers SET enabled = $2, updated_at = now()
+                  WHERE id = $1 AND enabled <> $2",
+                steerer_id,
+                enabled,
+            )
+            .execute(&mut *tx)
+            .await?;
+            tx.commit().await?;
+            Ok(())
         })
         .await
     }

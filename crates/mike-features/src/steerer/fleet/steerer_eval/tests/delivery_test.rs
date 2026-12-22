@@ -1,5 +1,5 @@
 use super::super::record::{ActorRef, EvaluationScope};
-use super::support::make_verifier_steerer;
+use super::support::make_steerer;
 use crate::steerer::fleet::intervention::{DeliveryRoute, addressing};
 use crate::steerer::rollout_params::{RolloutParams, SteererClass};
 
@@ -15,7 +15,7 @@ fn scope(actor: Option<ActorRef>) -> EvaluationScope {
 
 #[test]
 fn efficiency_steerer_is_appended_not_pushed() {
-    let mut steerer = make_verifier_steerer();
+    let mut steerer = make_steerer();
     steerer.params.delivery = RolloutParams::from_json(&serde_json::json!({"class": "efficiency"}));
     let a = addressing(&steerer, Some(&scope(None)));
     assert_eq!(a.route, DeliveryRoute::Append);
@@ -25,7 +25,7 @@ fn efficiency_steerer_is_appended_not_pushed() {
 
 #[test]
 fn correction_steerer_keeps_the_push() {
-    let steerer = make_verifier_steerer();
+    let steerer = make_steerer();
     assert_eq!(steerer.params.delivery.class, SteererClass::Correction);
     assert_eq!(
         addressing(&steerer, Some(&scope(None))).route,
@@ -35,7 +35,7 @@ fn correction_steerer_keeps_the_push() {
 
 #[test]
 fn an_agent_id_trigger_addresses_the_parent() {
-    let steerer = make_verifier_steerer();
+    let steerer = make_steerer();
     let actor = ActorRef {
         persona: Some("rust-developer".to_owned()),
         agent_id: Some("a1b2c3".to_owned()),

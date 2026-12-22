@@ -2,7 +2,7 @@
 @component
 Items waiting on you, grouped by project and then by the conversation they came from: a project
 band (name, full path on hover, count), then a band per conversation linking to it, then each
-item. Shared by the Lessons and Nudges lists so both read the same way.
+item.
 -->
 <script lang="ts" generics="T extends ConversationItem">
 	import type { Snippet } from 'svelte';

@@ -197,7 +197,7 @@ pub(super) const ROUTES: &[RouteEntry] = &[
         "GET",
         "/api/sessions/{id}/turns/{turn_id}/steering-facts",
         Coverage::Exempt {
-            reason: "debug view of the guard's inputs; the dossier MCP tool (JC04) carries the persisted facts",
+            reason: "debug view of a session's derived state; the dossier MCP tool (JC04) carries the persisted facts",
         },
     ),
     route(
@@ -310,10 +310,6 @@ fn register_session_turn_and_overview_routes(router: Router<AppState>) -> Router
         .route(
             "/api/sessions/{id}/ask-ledger",
             get(handlers::get_session_ask_ledger),
-        )
-        .route(
-            "/api/sessions/{id}/acceptance-criteria",
-            get(handlers::get_session_acceptance_criteria),
         )
         .route(
             "/api/sessions/{id}/turns/{turn_id}/tool-calls",

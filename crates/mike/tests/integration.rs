@@ -68,10 +68,6 @@ mod fleet_environment;
 mod fleet_run_record;
 #[path = "integration/fleet_timed_command.rs"]
 mod fleet_timed_command;
-#[path = "integration/guard_evidence.rs"]
-mod guard_evidence;
-#[path = "integration/guard_label_live_passes.rs"]
-mod guard_label_live_passes;
 #[path = "integration/heal_sentinel_session_projects.rs"]
 mod heal_sentinel_session_projects;
 #[path = "integration/improvement/mod.rs"]
@@ -160,10 +156,6 @@ mod session_narrative_overview;
 mod session_project_assignment;
 #[path = "integration/settings_service.rs"]
 mod settings_service;
-#[path = "integration/steer_guard/mod.rs"]
-mod steer_guard;
-#[path = "integration/steer_promotion/mod.rs"]
-mod steer_promotion;
 #[path = "integration/steering_facts.rs"]
 mod steering_facts;
 #[path = "integration/store/mod.rs"]
@@ -178,8 +170,6 @@ mod tool_uses_view;
 mod turn_facts;
 #[path = "integration/turn_verdicts_db.rs"]
 mod turn_verdicts_db;
-#[path = "integration/verifier_input_budget.rs"]
-mod verifier_input_budget;
 #[path = "integration/wiring_findings_db.rs"]
 mod wiring_findings_db;
 #[path = "integration/work_threads_http.rs"]

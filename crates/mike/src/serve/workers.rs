@@ -120,7 +120,7 @@ pub(super) fn spawn_background_workers_unless_smoke_run(state: &AppState) {
 
     crate::analysis::rerank::warmup::spawn_rerank_warmup(state);
 
-    crate::rerank_nightly::spawn_rerank_nightly(&state.knowledge_state());
+    crate::parts::spawn_jobs(state);
     crate::judge_worker::supply_verdict::spawn_supply_verdict(state);
     crate::project_review::worker::spawn_project_review(state);
 }

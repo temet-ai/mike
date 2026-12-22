@@ -8,10 +8,10 @@ box with every character still reachable.
 -->
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { BellRing, Bot, User } from '@lucide/svelte';
+	import { Bot, User } from '@lucide/svelte';
 
 	interface Props {
-		who: 'you' | 'claude' | 'guard';
+		who: 'you' | 'claude';
 		heading: string;
 		key?: boolean;
 		scroll?: boolean;
@@ -25,10 +25,10 @@ box with every character still reachable.
 
 <figure class="eq edge" class:edge-blue={key} data-who={who}>
 	<figcaption class="band-hd band-hd--static">
-		{#if who === 'you'}<User size={13} aria-hidden="true" />{:else if who === 'guard'}<BellRing
+		{#if who === 'you'}<User size={13} aria-hidden="true" />{:else}<Bot
 				size={13}
 				aria-hidden="true"
-			/>{:else}<Bot size={13} aria-hidden="true" />{/if}
+			/>{/if}
 		<span class="machine eq-who">{heading}</span>
 		{#if meta}<span class="band-hd__meta eq-meta">{@render meta()}</span>{/if}
 	</figcaption>

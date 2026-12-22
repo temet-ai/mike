@@ -1,6 +1,5 @@
-use super::Rig;
+use super::{RERANKS, Rig};
 use crate::machine_state::{Capability, CapabilityRow};
-use crate::worker_roles;
 
 #[tokio::test]
 async fn scoped_executor_waits_for_capability_then_admits_without_a_lease() -> anyhow::Result<()> {
@@ -8,7 +7,7 @@ async fn scoped_executor_waits_for_capability_then_admits_without_a_lease() -> a
         return Ok(());
     };
     let machine = rig.machine("cold-executor").await?;
-    let role = &worker_roles::RERANK_NIGHTLY;
+    let role = &RERANKS;
     assert!(!machine.may_execute_worker(role).await);
     machine
         .record_capabilities(&[CapabilityRow::new(
@@ -28,7 +27,7 @@ async fn scoped_executor_capability_read_failure_retries_after_hydration() -> an
         return Ok(());
     };
     let machine = rig.machine("unavailable-executor").await?;
-    let role = &worker_roles::RERANK_NIGHTLY;
+    let role = &RERANKS;
     sqlx::query("ALTER TABLE projects.machine_capabilities RENAME TO unavailable_capabilities")
         .execute(rig.base.pool())
         .await?;

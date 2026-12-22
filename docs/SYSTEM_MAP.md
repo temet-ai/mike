@@ -76,9 +76,10 @@ disagree.
 | MCP tools and profiles | `mike-mcp list-tools --core --json`, `--full --json`; `crates/mike-mcp/src/tools/catalogue.rs`, `crates/mike-mcp/src/profiles.rs` |
 | REST routes | `crates/mike/src/api/manifest/*.rs` (one file per area, each route with its MCP coverage) |
 | Pipeline stage order | `pipeline::STAGE_ORDER` in `crates/mike-features/src/pipeline/mod.rs` |
+| Parts: features that declare their own settings, toggles, jobs and routes | `crates/mike/src/parts.rs` lists them; each has a `part.rs` ([ADR 0005](adr/0005-parts.md)); check: `scripts/cx nextest run -p mike parts::` |
 | Feature toggles and defaults | `crates/mike-base/src/feature_toggles/mod.rs`; live: `GET /api/settings/features` |
 | Presets | `crates/mike-setup/src/feature_presets/plan.rs` |
-| Background workers | `crates/mike/src/serve/workers.rs` (one `spawn_*` per worker); the expected names per machine: `crates/mike/src/serve/worker_specs.rs` (`WORKERS` plus one `scheduled_job:<job>` per job); live: `state.workers` and `state.worker_roles`, `/api/health` `state.workers` and `state.roles`, `mike doctor` |
+| Background workers | `crates/mike/src/serve/workers.rs` (one `spawn_*` per worker); the expected names per machine: `crates/mike/src/serve/worker_specs.rs` (`WORKERS`, one `scheduled_job:<job>` per job, and the parts' jobs); live: `state.workers` and `state.worker_roles`, `/api/health` `state.workers` and `state.roles`, `mike doctor` |
 | Scheduled jobs | `crates/mike/src/scheduled_jobs/jobs.rs`; live: `GET /api/scheduled-jobs` |
 | Web UI routes | `frontend/src/routes/` (file routing); nav in `frontend/src/lib/components/shell/DestinationNav.svelte` |
 | Boot config and env | `mike print-config`; `crates/mike-base/src/config/schema.rs`, `config/proxy_config_defaults.rs` |
@@ -160,21 +161,20 @@ recorded in `llm.calls`.
 
 | Worker | Gate (default) | Calls a model | What it does | Surfaces | Doc |
 |---|---|---|---|---|---|
-| Steerer fleet | `steerer` (off) | yes | Enrolled steerers watch sessions for goal and anchor drift and queue `<system-reminder>` interventions; verifier and refocus steerers. Verifier input is capped per section by `steerer.verifier.input_budget` | UI `/steering`, `/steering/<id>`, `/settings/steering`; REST `/api/steerers/*`; MCP `get_verifier_rate`, `list_steerer_evaluations` | [`STEERING_EXTENSION.md`](STEERING_EXTENSION.md), user guide [steering](user-guide/steering.md) |
-| Quiescence worker | `steerer` (off) | via its ticks | Steerer ticks after quiet periods; label ticks; guard demotion; lesson proposer tick when `judge_lessons` is on; turn guard when `turn_guard` is on | — | `quiescence_worker/` |
+| Steerer fleet | `steerer` (off) | yes | Enrolled steerers watch sessions for goal and anchor drift and queue `<system-reminder>` interventions; refocus and pattern steerers. `steering_intake` records the operator's ask and queues one step per enrolled steerer | UI `/steering`, `/steering/<id>`, `/settings/steering`; REST `/api/steerers/*`; MCP `list_steerer_evaluations` | [`STEERING_EXTENSION.md`](STEERING_EXTENSION.md), user guide [steering](user-guide/steering.md) |
+| Quiescence worker | always; its jobs by `steerer` and `judge_lessons` (off) | via its jobs | Runs the reply labeller (`reply_label`, with `steerer`) and the lesson proposer (`lesson_proposer` and a 60 s tick, with `judge_lessons`) | — | `quiescence_worker/` |
 | Turn judge | `judge_worker` (off) | yes | Labels and verdicts per operator turn, and verdicts per turn a launching program opened (#696), under their own questions | UI `/sessions/labelling`, `/sessions/labelling/accuracy`; MCP `get_turn_verdicts`, `list_eval_labels`, `relay_label` | user guide [judge](user-guide/judge.md) |
 | Session judge | `session_judge` (off) | yes | Outcome and quality per session | MCP `get_session_verdicts`, `list_eval_session_end_items` | [`ARCHITECTURE.md`](ARCHITECTURE.md#decision-session-judge-per-session-outcomequality--issue-temet-aimike-private24) |
-| Turn guard | `turn_guard` (off) | yes | Four guard questions at turn end; each starts in `shadow`, promoted to `append` or `wake` by the operator | UI `/sessions/improvement/guard`; REST `/api/steering/guard/*`; `mike guard …` | [`IMPROVEMENT_LOOP.md`](IMPROVEMENT_LOOP.md) |
-| Jev decisions | `decisions` (off); each point has a mode under Decisions (`decisions.turn_guard.mode`, default `on`) | yes: Jev (`typesafe/jev-1.14`) on OpenRouter's Decisions endpoint | Narrow typed questions at decision points; code supplies the facts and decides. The turn-guard pre-check holds an `unobserved_done` fire the operator would likely accept (arm `precheck_held`). Every call, whatever its outcome, is a `decisions.records` row; labels land in `decisions.outcomes`; the `decisions_loop` job scores each point and files a finding on the `jev-decisions` work thread; the `decisions_health` wright check flags failures | `mike decisions ask\|loop\|export\|import-replay`; `mike guard precheck-replay`; spend under role `decision` at `/api/llm/spend`; REST `GET /api/decisions/calibration`, `POST /api/fleets/{fleet}/seats/{session}/stop-facts`, `POST /api/sessions/{id}/mail/reply-link`; settings `decisions.*` | [`ARCHITECTURE.md`](ARCHITECTURE.md#18b-jev-decisions), [`SCHEMA.md`](SCHEMA.md#domain-decisions) |
+| Jev decisions | `decisions` (off); each point has a mode under Decisions (`decisions.<point>.mode`, default `on`) | yes: Jev (`typesafe/jev-1.14`) on OpenRouter's Decisions endpoint | Narrow typed questions at decision points; code supplies the facts and decides. Every call, whatever its outcome, is a `decisions.records` row; labels land in `decisions.outcomes`; the `decisions_loop` job scores each point and files a finding on the `jev-decisions` work thread; the `decisions_health` wright check flags failures | `mike decisions ask\|loop\|export\|import-replay`; spend under role `decision` at `/api/llm/spend`; REST `GET /api/decisions/calibration`, `POST /api/fleets/{fleet}/seats/{session}/stop-facts`, `POST /api/sessions/{id}/mail/reply-link`; settings `decisions.*` | [`ARCHITECTURE.md`](ARCHITECTURE.md#18b-jev-decisions), [`SCHEMA.md`](SCHEMA.md#domain-decisions) |
 | Lesson workers | `lesson_worker` (on) | no (embeddings if enabled) | Three loops. `lesson_consolidation` embeds each project's new lessons and moves them to daily, and daily ones to long-term at night, one machine per project (`state.project_work`). `lesson_worker` does the installation's nightly upkeep and removes expired lessons on the machine that holds `lesson_upkeep`, and repairs vectors. `lesson_cache` refreshes the lessons sessions are given. Verify: `GET /api/projects/{project}/state` lists `work`, and `docs/measurements/project-work.sql` reports a period | UI `/memory`; REST `/api/projects/{project}/state`; MCP `record_lesson`, `list_lessons`, `delete_lesson` | [`SCOPED_WORK.md`](SCOPED_WORK.md#project-lesson-consolidation), user guide [memory](user-guide/memory.md) |
 | Lesson proposer | `judge_lessons` (off) | yes | Proposes lessons from judged turns; proposals wait on `/proposals` and `/memory`. Its audience pass gives every active lesson an audience, `operator` or `any`; delivery gives `operator` and undecided lessons only to `interactive` and `unknown` sessions, so `stage` sessions and seats get only `any` lessons (#604). A lesson from an interjection has audience `stage_role` and goes only to sessions with the same launcher and role or stage (#697). Verify: `select audience, count(*) from memory.lessons where archived_at is null group by 1` | UI `/proposals`, `/skills`; REST `/api/directive-proposals`, `/api/skills/*` | [`IMPROVEMENT_LOOP.md`](IMPROVEMENT_LOOP.md), [`LEARNING_OPERATIONS.md`](LEARNING_OPERATIONS.md) |
 | Dossier builder | `dossier_builder` (off) | no | `memory.turn_facts` per closed turn: next genuine message, how it ended, checks run | MCP `get_session_dossier`, `get_turn_facts`; `mike dossier-*` | [`ARCHITECTURE.md` §15](ARCHITECTURE.md#15-operator-turn-lifecycle) |
 | Semantic context | `semantic_context` (on, loopback embedder only) | embedder | Semantic items, pattern tagging and grouping, drift | REST `/api/semantic/*`; MCP `get_semantic_*`; `mike semantic …` | [`ARCHITECTURE.md` §15](ARCHITECTURE.md#semantic-context) |
 | Embed worker and knowledge scan | Embedding: `embedding.enabled` (off); file scan runs independently with persistence and a Claude home | embedder at `embedding.url` for embedding, not file scanning | Embeds turns, sessions and knowledge chunks; indexes changed checkout and Claude home sources through durable location and source claims, with periodic reconciliation. Machine sources are eligible across projects sharing the database | UI `/settings/embedding`; MCP `recall_similar_turns`, `search_project_knowledge` | [`PROJECT_KNOWLEDGE.md`](PROJECT_KNOWLEDGE.md) |
 | Reranker client | `rerank.enabled` (off) | reranker at `rerank.url` | `RerankService` scores search candidates against the query; `search_project_knowledge` and `recall_similar_turns` rerank their top `rerank.candidates` results and report the outcome in a `rerank` object; each call is recorded in `memory.search_events` | REST `/api/health` and `/api/capabilities` (`rerank`); settings `rerank.*` | [`ARCHITECTURE.md`](ARCHITECTURE.md#rerankservice) |
-| Overnight reranker tuner | `rerank.tuning.enabled` (off) | reranker; quiet window (`judge_lessons.quiet_*`) | `rerank_nightly` grades the day's recorded knowledge searches against 200 reranked candidates into `memory.search_grades`, then tunes the `search.ranking.*` settings, keeping a change only when the share of used references in the top 5 improves by 0.01 and no kind drops; each try is recorded in `memory.search_tuning_runs`; the same night pass writes the reranked top 10 candidates per open work thread to `work.thread_card_candidates` (the thread card's Related section) and queues reranked near-duplicate lesson pairs in `memory.lesson_pair_candidates`, which `mike detect-lesson-relations` judges first | settings `search.ranking.*`, `rerank.tuning.enabled` | [`ARCHITECTURE.md`](ARCHITECTURE.md#overnight-reranker-grading-and-ranking-tuner) |
+| Overnight reranker tuner | `rerank.tuning.enabled` (off) | reranker; quiet window (`rerank.nightly.*_hour_utc`) | `rerank_nightly` grades the day's recorded knowledge searches against 200 reranked candidates into `memory.search_grades`, then tunes the `search.ranking.*` settings, keeping a change only when the share of used references in the top 5 improves by 0.01 and no kind drops; each try is recorded in `memory.search_tuning_runs`; the same night pass writes the reranked top 10 candidates per open work thread to `work.thread_card_candidates` (the thread card's Related section) and queues reranked near-duplicate lesson pairs in `memory.lesson_pair_candidates`, which `mike detect-lesson-relations` judges first | settings `search.ranking.*`, `rerank.tuning.enabled` | [`ARCHITECTURE.md`](ARCHITECTURE.md#overnight-reranker-grading-and-ranking-tuner) |
 | Eval metrics | always | no | Daily rollups, rates and alarms over judge output | REST `/api/eval/*`; `mike eval …`; MCP `get_eval_rates`, `list_eval_alarms` | [`IMPROVEMENT_LOOP.md`](IMPROVEMENT_LOOP.md) |
-| Directive proposals | `directive_proposer` (off) | no | Proposes standing directives from corrections the operator restated across sessions, by SQL over captured data; also calibrates guard thresholds across sessions. Proposals wait on `/memory`; nothing is injected | REST `/api/cross-session/*`; MCP `get_cross_session_calibration` | [`ARCHITECTURE.md` §15](ARCHITECTURE.md#cross-session-calibration-and-directive-proposals) |
+| Directive proposals | `directive_proposer` (off) | no | Proposes standing directives from corrections the operator restated across sessions, by SQL over captured data. The same worker calibrates steerer fire thresholds across sessions. Proposals wait on `/memory`; nothing is injected | REST `/api/directive-proposals`, `/api/cross-session/thresholds`; MCP `list_directive_proposals` | [`ARCHITECTURE.md` §15](ARCHITECTURE.md#cross-session-calibration-and-directive-proposals) |
 | Change record | `change_record` (off) | no | Watches checkouts for file changes, commits, pushes and checks so `what_changed` answers without git | MCP `what_changed`; REST `/api/changes` | [`CHANGE_RECORD.md`](CHANGE_RECORD.md) |
 | Retention sweep, mailbox reaper, workspace reaper, channel-link sweep, work registry, health refresher, DB cost monitor, resync | `retention_sweep`, `channel_link_sweep`, `db_resync` (on); the rest always | no | Local housekeeping: TTL deletes (365 d default), expired mail, lapsed roster rows, channel links, DB statement budgets, fallback-to-primary resync | REST `/api/sync/status`, `/api/db-cost` | [`LOCAL_DB_FALLBACK.md`](LOCAL_DB_FALLBACK.md) |
 | Project lesson review | `judge_lessons` (off) | yes, one call a review to the `judge_lessons.model` provider, counted in `judge_lessons.maintenance_max_per_day` | One worker, `project_review`, on every machine that can run the model. A project with 20 new verdicts gets a review that continues from its last one, about once a day: it keeps, watches or rewords lessons and records findings and open questions. Verify: `GET /api/projects/{project}/state` has `review`; `GET /api/state/project-reviews` lists the accepted reviews since the last daily memory review | REST as named; daily through `scripts/memory-review` | [`SCOPED_WORK.md`](SCOPED_WORK.md#project-lesson-review), user guide [memory](user-guide/memory.md) |
@@ -182,7 +182,7 @@ recorded in `llm.calls`.
 
 #### Jev decisions layer
 
-Where the Jev decisions layer lives: the client `OpenRouterClient::decide` and the record writer are in `crates/mike-base/src/llm/` (`openrouter/jev_call.rs`, `decisions/`); the settings (`decisions.model`, `decisions.timeout_ms`, `decisions.rate_per_minute`, `decisions.max_calls_per_hour`, `decisions.daily_spend_ceiling_usd`, `decisions.turn_guard.mode`, `decisions.turn_guard.hold_below`, one `decisions.<point>.mode` per point, and `llm.budget.decision.share_pct`) are in `crates/mike-base/src/settings/meta_decisions.rs`; the pre-check is `steerer/guard/precheck_seam.rs` and `steerer/precheck/` in `crates/mike-features`, which also holds `steerer/decisions_loop.rs` and the calibration route (`api/decisions_calibration.rs`); the fleet points are `crates/mike-fleet/src/launch/fleet/decisions/`; the other points sit beside the code they replace, listed in ARCHITECTURE section 18b. The layer has 49 points: 43 in `POINTS`, 5 in `FLEET_POINTS`, and `turn_guard_precheck`. The `decisions` toggle is off by default and each point's mode (`off`, `shadow`, `on`) defaults to `on`. The scheduled job `decisions_loop` (setting `decisions_loop.enabled`, `scripts/decisions-loop`, hourly check, one run per 24 hours) and the wright check `decisions_health` (daily) watch it. To check it on a running mike, run `curl -s http://localhost:9989/api/decisions/calibration` and read `layer.on` (false names its reason in `layer.reason`: the toggle is off or there is no OpenRouter key) and each point's `score.counts.calls` over the 14-day window (`score` is null for a point that has not run). To count what the layer did in the last day, run `SELECT point, applied, count(*) FROM decisions.records WHERE created_at > now() - interval '1 day' GROUP BY 1, 2 ORDER BY 1, 2;` read-only against the capture database.
+Where the Jev decisions layer lives: the client `OpenRouterClient::decide` and the record writer are in `crates/mike-base/src/llm/` (`openrouter/jev_call.rs`, `decisions/`); the settings (`decisions.model`, `decisions.timeout_ms`, `decisions.rate_per_minute`, `decisions.max_calls_per_hour`, `decisions.daily_spend_ceiling_usd`, one `decisions.<point>.mode` per point, and `llm.budget.decision.share_pct`) are in `crates/mike-base/src/settings/meta_decisions.rs`; `crates/mike-features` holds `steerer/decisions_loop.rs` and the calibration route (`api/decisions_calibration.rs`); the fleet points are `crates/mike-fleet/src/launch/fleet/decisions/`; the other points sit beside the code they replace, listed in ARCHITECTURE section 18b. The layer has 45 points: 40 in `POINTS` and 5 in `FLEET_POINTS`. The `decisions` toggle is off by default and each point's mode (`off`, `shadow`, `on`) defaults to `on`. The scheduled job `decisions_loop` (setting `decisions_loop.enabled`, `scripts/decisions-loop`, hourly check, one run per 24 hours) and the wright check `decisions_health` (daily) watch it. To check it on a running mike, run `curl -s http://localhost:9989/api/decisions/calibration` and read `layer.on` (false names its reason in `layer.reason`: the toggle is off or there is no OpenRouter key) and each point's `score.counts.calls` over the 14-day window (`score` is null for a point that has not run). To count what the layer did in the last day, run `SELECT point, applied, count(*) FROM decisions.records WHERE created_at > now() - interval '1 day' GROUP BY 1, 2 ORDER BY 1, 2;` read-only against the capture database.
 
 ### Sessions, fleets, mail and threads (coordination)
 
@@ -226,7 +226,7 @@ Where the Jev decisions layer lives: the client `OpenRouterClient::decide` and t
 | Mike state: each running mike's loaded settings version and pending restart keys, config listener and change feed, worker records and role status, database and OpenRouter credit conditions; sessions keep their first-request toggles across a restart (temet-ai/mike#629) | `crates/mike-base/src/mike_state/`, `crates/mike-base/src/worker_state/`, `crates/mike-features/src/state/toggle_freeze.rs`, `crates/mike/src/serve/state_live.rs`, `crates/mike-setup/src/doctor/state.rs` | views `state.mike_now`, `state.worker_roles`, `state.settings_in_force`; `/api/health` `state`; `mike doctor`; `mike print-config [--machine <name\|uuid>]`; `mike migrate-check` (machine builds against the ledger); `GET /api/sessions/{id}/delivery` (frozen version). Verify: `mike doctor` shows the `Mike state` line ok, and `SELECT name, settings_version, generation_now, listener, feed, role_counts FROM state.mike_now` read-only shows every machine current and connected | [`ARCHITECTURE.md`](ARCHITECTURE.md#decision-mike-state-records-what-each-running-mike-has-loaded-runs-and-depends-on), [`SCHEMA.md`](SCHEMA.md#domain-state) |
 | Migrations: applied only by `mike serve`; other commands refuse on a mismatch | `store/persistence/migrations/` | `mike migrate-check`, `mike forget-retracted-migrations` | [`DEVELOPMENT.md`](DEVELOPMENT.md) |
 | Backfills and repairs for older captures; space reclaim | `config/subcommands/` | `mike backfill-*`, `interjections-backfill`, `reclassify-system-prompts`, `repair-session-prompts`, `restamp-sidecar-origins`, `demote-duplicate-first-turns`, `compact-request-bodies`, `reclaim-space`, `sweep-orphaned-messages` | user guide [command-line](user-guide/command-line.md#repair-and-analysis-commands) |
-| Research and tuning: eval runs and gates, semantic backtests, guard reports, steer questions, directives, verifier replay (spends money with `--execute`) | `config/subcommands/{eval,semantic,guard_report,steer_questions,directives,verifier_replay}.rs`, `eval/` | `mike eval …`, `mike semantic …`, `mike guard …`, `mike steer-questions …`, `mike directives …`, `mike verifier-replay`, `mike export-analysis-corpus` | [`IMPROVEMENT_LOOP.md`](IMPROVEMENT_LOOP.md), [`SECURITY.md`](SECURITY.md) |
+| Research and tuning: eval runs and gates, semantic backtests, directives | `config/subcommands/{semantic,directives}.rs`, `eval/` | `mike eval …`, `mike semantic …`, `mike directives …`, `mike export-analysis-corpus` | [`IMPROVEMENT_LOOP.md`](IMPROVEMENT_LOOP.md), [`SECURITY.md`](SECURITY.md) |
 | Backup, restore, upgrade check, uninstall | `uninstall/`, `scripts/release/recovery.py` | `mike uninstall [--purge]`, `scripts/release-maintenance` | [`RECOVERY.md`](RECOVERY.md), user guide [backup-and-recovery](user-guide/backup-and-recovery.md) |
 
 ## Feature toggles at a glance
@@ -246,7 +246,7 @@ wins over a code default, so an upgrade never changes what an install does.
   `change_record_tail`, `weasel_intercept`, and the
   settings `reminders.inject_lessons`, `compression_dedup.enabled`.
 - **Off by default, call a model:** `steerer`, `judge_worker`,
-  `session_judge`, `turn_guard`, `judge_lessons`.
+  `session_judge`, `judge_lessons`.
 - **Off by default, local:** `dossier_builder`, `directive_proposer`,
   `change_record`, `native_peer_mail`, `mod_lesson_delivery`,
   ten `client_serves_*` keys.
@@ -282,8 +282,8 @@ mike restamp-sidecar-origins | demote-duplicate-first-turns | origin-backfill
 mike interjections-backfill --from <ts> [--execute]
 mike compact-request-bodies | reclaim-space | sweep-orphaned-messages
 mike forget-retracted-migrations | detect-lesson-relations
-mike eval … | semantic … | guard … | steer-questions … | directives …
-mike verifier-replay | dossier-backfill | dossier-parity | dossier-render
+mike eval … | semantic … | directives …
+mike dossier-backfill | dossier-parity | dossier-render
 mike export-analysis-corpus --out
 ```
 
@@ -291,7 +291,7 @@ mike export-analysis-corpus --out
 
 ## MCP companion
 
-`crates/mike-mcp/` exposes 126 tools (`tools/catalogue.rs`) over stdio, each
+`crates/mike-mcp/` exposes 127 tools (`tools/catalogue.rs`) over stdio, each
 with a `select` projection, plus the resources `proxy://status`,
 `proxy://requests`, `proxy://sessions`, `proxy://requests/{id}`,
 `proxy://sessions/{id}`. Profiles (`profiles.rs`): `core` (the default: what
@@ -310,7 +310,7 @@ seat contracts; `mike-mcp list-tools --full --json` is the catalogue.
 route, the handler and its MCP coverage. Areas: `requests`, `sessions`,
 `session_mail`, `memory`, `lesson_delivery`, `projects`, `knowledge`,
 `filters`, `prompts`, `prompt_shaping`, `steering`,
-`evaluations`, `steer_questions`, `verdicts`, `dossier`, `eval`,
+`evaluations`, `verdicts`, `dossier`, `eval`,
 `eval_metrics`, `semantic`, `cross_session`, `improvement`, `skills`,
 `skill_outcomes`, `proposals`, `fleets`, `launches`, `workspace`, `questions`,
 `work_threads`, `changes`, `config_history`, `state`, `anthropic`, `setup`,
@@ -326,7 +326,7 @@ groups pages as Overview, Levers, Insight and System; the user guide's
 
 - **Overview:** `/`, `/projects[/<path>[/graph]]`, `/sessions`,
   `/sessions/<id>[/graph|/comms|/requests/<id>]`, `/comms`,
-  `/sessions/improvement[/guard|/lessons/<id>]`,
+  `/sessions/improvement[/lessons/<id>]`,
   `/sessions/labelling[/accuracy[/<run>[/review]]]`.
 - **Levers:** `/filter/workbench`, `/steering[/<id>]`.
 - **Insight:** `/analysis`, `/prompts[/main|/new|/subagent/<persona>|/volatile-lines]`,
@@ -386,7 +386,7 @@ Nothing but the forwarded request to `upstream_url`, until an operator turns on
 a model-calling feature (OpenRouter or a configured provider), points
 an enabled `embedding.url` or `rerank.url` service off loopback, changes the semantic
 embedder, sets `otel_endpoint`, or runs a model-backed command such as
-`detect-lesson-relations` or `verifier-replay --execute`. MCP search results and injected
+`detect-lesson-relations`. MCP search results and injected
 lessons also become context in subsequent requests to Anthropic. Model jobs routed to
 `claude/` or `codex/` use those tools' sign-ins; local CLI execution does not mean local
 model inference (`crates/mike-base/src/llm/model_ref.rs`). The ledger that
@@ -412,8 +412,6 @@ Facts a reader would otherwise rediscover the hard way.
 - `confirm_message_receipt`, `register_workspace_session` and
   `workspace_heartbeat` are in `CORE_TOOL_NAMES` but `FULL_ONLY_TOOLS` removes
   them, so they are full-only.
-- The quiescence worker, and with it the lesson proposer, runs only while
-  `steerer` is on.
 - The agent names in `AGENTS.md`'s routing table (`rust-developer`,
   `frontend-developer`, …) are user-level agents, not files in this repository;
   `.claude/agents/` holds only the two fleet agents.
@@ -446,7 +444,7 @@ command and settings pages are tested against the binary.
 | [`CONFIGURATION.md`](CONFIGURATION.md) | Every boot key and `MIKE_*` variable |
 | [`SECURITY.md`](SECURITY.md) · [`LOCAL_ACCESS.md`](LOCAL_ACCESS.md) · [`WHAT_MIKE_STORES_AND_SENDS.md`](WHAT_MIKE_STORES_AND_SENDS.md) | Trust boundary, listener policy, the stores-and-sends ledger |
 | [`INJECTION_TRUST.md`](INJECTION_TRUST.md) | Which injected text a session may act on; read before designing an injection |
-| [`STEERING_EXTENSION.md`](STEERING_EXTENSION.md) | Adding a steerer or a guard question |
+| [`STEERING_EXTENSION.md`](STEERING_EXTENSION.md) | Adding a steerer, a turn-end check or judge context |
 | [`IMPROVEMENT_LOOP.md`](IMPROVEMENT_LOOP.md) · [`LEARNING_OPERATIONS.md`](LEARNING_OPERATIONS.md) | Judge → lessons → skills, and the jobs that run it |
 | [`PROJECT_KNOWLEDGE.md`](PROJECT_KNOWLEDGE.md) | Projects, locations, knowledge sources and search |
 | [`CHANGE_RECORD.md`](CHANGE_RECORD.md) | The per-checkout record behind `what_changed` |

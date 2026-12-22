@@ -3,7 +3,7 @@ use std::collections::HashMap;
 
 use tracing::{debug, warn};
 
-use super::done_claim::{contains_bounded, has_done_claim_wording};
+use crate::dossier::build::ended_on::find_bounded;
 use crate::steerer::fleet::context::{DebounceLedger, EvalInputs, EvalTarget, FleetCtx};
 use crate::steerer::registry::Steerer;
 use crate::store::persistence::PersistError;
@@ -14,7 +14,9 @@ pub fn invocation_gate_passed(ctx: &FleetCtx, steerer: &Steerer, eval_inputs: &E
     }
     match steerer.invocation.as_str() {
         "every_turn" => true,
-        "pattern" => pattern_gate_admits(steerer, eval_inputs),
+        "pattern" => {
+            pattern_invocation_matches(steerer.pattern.as_deref().unwrap_or_default(), eval_inputs)
+        }
         other => {
             debug!(
                 invocation = other,
@@ -24,12 +26,6 @@ pub fn invocation_gate_passed(ctx: &FleetCtx, steerer: &Steerer, eval_inputs: &E
             false
         }
     }
-}
-
-pub fn pattern_gate_admits(steerer: &Steerer, eval_inputs: &EvalInputs) -> bool {
-    let pattern = steerer.pattern.as_deref().unwrap_or_default();
-    pattern_invocation_matches(pattern, eval_inputs)
-        || (steerer.kind == "verifier" && has_done_claim_wording(&eval_inputs.eval_text))
 }
 
 pub fn pattern_invocation_matches(pattern: &str, eval_inputs: &EvalInputs) -> bool {
@@ -46,7 +42,7 @@ pub fn pattern_matches(pattern: &str, text: &str) -> bool {
         .lines()
         .map(str::trim)
         .filter(|kw| !kw.is_empty())
-        .any(|kw| contains_bounded(&lower_text, &kw.to_lowercase()))
+        .any(|kw| find_bounded(&lower_text, &kw.to_lowercase()).is_some())
 }
 
 pub fn debounce_allows_fire(

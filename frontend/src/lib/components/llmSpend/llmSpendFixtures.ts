@@ -21,10 +21,10 @@ const DAY_WEIGHTS = [0.12, 0.11, 0.16, 0.13, 0.14, 0.12, 0.22] as const;
 export function buildFixtureCallers(): LlmSpendCallerDto[] {
 	return [
 		{
-			key: 'steerer:verifier',
+			key: 'steerer:monitor-over-sleep',
 			role: 'steerer',
 			steerer_id: 6,
-			label: 'Steerer · verifier',
+			label: 'Steerer · monitor-over-sleep',
 			call_count: 950,
 			cost_usd: 41.8,
 			prompt_tokens: 106_400_000,

@@ -22,7 +22,7 @@ describe('session-flow focus', () => {
 
 		for (const chip of [...REQUEST_PATH_CHIPS, ...RESPONSE_PATH_CHIPS])
 			expect(chipKeys.has(chip)).toBe(true);
-		expect(chipKeys.has('verifier')).toBe(true);
+		expect(chipKeys.has('steerer')).toBe(true);
 		expect(chipKeys.has('judge')).toBe(false);
 	});
 

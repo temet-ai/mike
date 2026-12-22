@@ -54,7 +54,6 @@ const EXAMPLES: &[(&str, &str)] = &[
     ("diagnostic_findings", "/findings/*/request_id"),
     ("diagnostic_memory", "/memory/entry_count"),
     ("get_stats", "/stats/runtime/request_count"),
-    ("get_verifier_rate", "/verifier_rate/rows/*/project_path"),
     ("list_filter_rules", "/rules/*/id"),
     ("create_filter_rule", "/rule/rule/id"),
     ("update_filter_rule", "/rule/rule/id"),
@@ -136,14 +135,6 @@ const EXAMPLES: &[(&str, &str)] = &[
     ("get_embedding_drift", "/get_embedding_drift/days/*/day"),
     ("get_session_verdicts", "/session_verdicts/verdicts"),
     ("list_eval_session_end_items", "/session_verdicts/total"),
-    (
-        "get_steer_questions",
-        "/steer_questions/questions/*/question",
-    ),
-    (
-        "list_steer_question_events",
-        "/steer_questions/events/*/scored_turn_id",
-    ),
     ("ask", "/question/question_id"),
     ("answer", "/answer/question_id"),
     ("decline", "/decline/question_id"),
@@ -153,10 +144,6 @@ const EXAMPLES: &[(&str, &str)] = &[
     ("work_thread_get", "/thread/thread/slug"),
     ("work_thread_checkpoint", "/checkpoint/created"),
     ("work_thread_add_entry", "/entry/entry/ord"),
-    (
-        "get_cross_session_calibration",
-        "/cross_session/snapshot/as_of",
-    ),
     ("list_directive_proposals", "/cross_session/proposals/*/id"),
     ("get_improvement_effects", "/improvement/actions/*/kind"),
     ("list_supplied_items", "/supplied/items/*/verdict"),

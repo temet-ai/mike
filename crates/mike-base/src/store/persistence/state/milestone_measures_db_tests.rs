@@ -97,7 +97,7 @@ async fn milestone_measures_passes_actor_figures() -> anyhow::Result<()> {
     .await?;
     sqlx::query(
         "INSERT INTO llm.calls (role, model, outcome, session_id, actor, created_at)
-         VALUES ('steerer', 'test/model', 'ok', NULL, 'turn_guard', $1)",
+         VALUES ('steerer', 'test/model', 'ok', NULL, 'fleet_steerer', $1)",
     )
     .bind(at(6, 0))
     .execute(handle.pool())

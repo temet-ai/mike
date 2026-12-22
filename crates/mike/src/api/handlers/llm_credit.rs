@@ -39,7 +39,7 @@ pub(crate) fn llm_credit_row(recent: &[LlmCallStatus]) -> CapabilityRow {
     row(
         CapabilityState::Inert,
         format!(
-            "OpenRouter has refused the last {} LLM call(s) since {since} with 402 Payment Required: the account is out of credit. The turn judge, session judge, steerers, turn guard and eval runs cannot run until it is topped up.",
+            "OpenRouter has refused the last {} LLM call(s) since {since} with 402 Payment Required: the account is out of credit. The turn judge, session judge, steerers and eval runs cannot run until it is topped up.",
             streak.len()
         ),
         format!(

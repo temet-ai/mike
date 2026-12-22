@@ -21,13 +21,8 @@ and bottom, cyan-dim wash, as the Sessions orientation strip.
 
 	const waiting = $derived<{ tab: WaitingTab; label: string; count: number }[]>([
 		{ tab: 'lessons', label: 'Lessons', count: summary?.lessonCandidateCount ?? 0 },
-		{ tab: 'nudges', label: 'Nudges to answer', count: summary?.unlabelledWakeCount ?? 0 },
 		{ tab: 'directives', label: 'Directives', count: summary?.openProposalCount ?? 0 }
 	]);
-
-	function plural(n: number, one: string, many: string): string {
-		return `${n} ${n === 1 ? one : many}`;
-	}
 </script>
 
 <div class="ims" data-slot="improvement-strip">
@@ -62,17 +57,6 @@ and bottom, cyan-dim wash, as the Sessions orientation strip.
 					<dt>Lessons approved</dt>
 					<dd class="ims-num">{summary?.week.lessonsApproved ?? 0}</dd>
 					<dd class="ims-sub">{summary?.week.lessonsRejected ?? 0} rejected</dd>
-				</div>
-				<div class="ims-fact">
-					<dt>Nudges sent</dt>
-					<dd class="ims-num">{(summary?.week.wakes ?? 0) + (summary?.week.appends ?? 0)}</dd>
-					<dd class="ims-sub">
-						{plural(summary?.week.wakes ?? 0, 'wake', 'wakes')} · {plural(
-							summary?.week.appends ?? 0,
-							'note',
-							'notes'
-						)}
-					</dd>
 				</div>
 				<div class="ims-fact">
 					<dt>Corrected turns, last week</dt>

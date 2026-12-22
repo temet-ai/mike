@@ -9,11 +9,8 @@ use tokio::sync::RwLock;
 use tokio_util::sync::CancellationToken;
 use tracing::warn;
 
-use super::assessment::messages::{SINCE_HEADING, block_instruction};
 use super::context::{EvalInputs, EvalTarget, FleetCtx, SteererSelection};
-use super::input_budget::{CAPPED_ACTION_LIST_HEADING, CAPPED_ASK_HEADING, VerifierInputBudget};
 use super::steerer_eval::{LlmCallOutcome, run_steerer_loop};
-use super::verifier_judge::VerifierJudgeContext;
 use crate::config::steerer::SteererConfig;
 use crate::llm::OpenRouterClient;
 use crate::steerer::registry::SteererRegistry;
@@ -129,19 +126,30 @@ pub async fn confirm_quorum(
     (votes_fire, votes_total)
 }
 
-pub fn build_judge_user_message(
-    inputs: &EvalInputs,
-    judge_context: Option<&VerifierJudgeContext>,
-    budget: VerifierInputBudget,
-) -> String {
-    let budgeted = budget.apply(inputs);
+fn render_diagnostics(inputs: &EvalInputs) -> String {
+    inputs
+        .diagnostics
+        .iter()
+        .map(|d| {
+            format!(
+                "[{}] {} — matched: {:?}",
+                d.category.as_str(),
+                d.advice,
+                d.matched_text
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+pub fn build_judge_user_message(inputs: &EvalInputs) -> String {
     let mut parts: Vec<String> = Vec::with_capacity(8);
 
     if !inputs.operator_ask.is_empty() {
-        parts.push(format!("User ask:\n{}", budgeted.operator_ask));
+        parts.push(format!("User ask:\n{}", inputs.operator_ask));
     }
     if !inputs.last_user_message.is_empty() && inputs.last_user_message != inputs.operator_ask {
-        parts.push(format!("Latest message:\n{}", budgeted.last_user_message));
+        parts.push(format!("Latest message:\n{}", inputs.last_user_message));
     }
     match inputs.turn_origin.as_str() {
         "subagent" => {
@@ -159,7 +167,7 @@ pub fn build_judge_user_message(
     if !inputs.tool_calls_summary.is_empty() {
         parts.push(format!(
             "Tool calls this turn:\n{}",
-            budgeted.tool_calls_summary
+            inputs.tool_calls_summary
         ));
     }
     let label = if inputs.trigger_point == "user_prompt" {
@@ -168,123 +176,19 @@ pub fn build_judge_user_message(
         "Assistant response to evaluate:"
     };
     if !inputs.eval_text.is_empty() {
-        parts.push(format!("{label}\n{}", budgeted.eval_text));
+        parts.push(format!("{label}\n{}", inputs.eval_text));
     }
-    if let Some((state_of_play, next)) = &budgeted.anchor {
+    if let Some(anchor) = &inputs.anchor {
         parts.push(format!(
-            "Session context:\nState of play: {state_of_play}\nNext: {next}"
+            "Session context:\nState of play: {}\nNext: {}",
+            anchor.state_of_play, anchor.next
         ));
     }
-    if let Some(diagnostics) = &budgeted.diagnostics {
-        parts.push(format!("Analysis findings:\n{diagnostics}"));
-    }
-    if let Some(judge_context) = judge_context {
-        push_judge_context_parts(&mut parts, judge_context, budget);
+    if !inputs.diagnostics.is_empty() {
+        parts.push(format!(
+            "Analysis findings:\n{}",
+            render_diagnostics(inputs)
+        ));
     }
     parts.join("\n\n")
-}
-
-fn push_judge_context_parts(
-    parts: &mut Vec<String>,
-    judge_context: &VerifierJudgeContext,
-    budget: VerifierInputBudget,
-) {
-    if !judge_context.accumulated_ask.is_empty() {
-        let heading = if budget.is_capped() {
-            CAPPED_ASK_HEADING
-        } else {
-            "Accumulated ask (full accreted intent across this work-thread, oldest first):"
-        };
-        parts.push(format!("{heading}\n{}", judge_context.accumulated_ask));
-    }
-    if !judge_context.trajectory_digest.is_empty() {
-        let heading = if judge_context.assessment.is_some() {
-            SINCE_HEADING
-        } else {
-            "Trajectory digest (this turn's tool calls, causally ordered, no-op runs compressed):"
-        };
-        parts.push(format!("{heading}\n{}", judge_context.trajectory_digest));
-    }
-    if !judge_context.session_action_list.is_empty() {
-        let heading = if budget.is_capped() {
-            CAPPED_ACTION_LIST_HEADING
-        } else {
-            "Session action list (issue #158 — every tool call this session has made, \
-             oldest first, unabridged; use this rather than the turn-scoped trajectory \
-             digest above when judging whether the SESSION as a whole paid its debts):"
-        };
-        parts.push(format!("{heading}\n{}", judge_context.session_action_list));
-    }
-    if !judge_context.prior_fires_digest.is_empty() {
-        parts.push(format!(
-            "Prior fires this session on this steerer (fire memory) — only fire again if \
-             the trajectory digest shows genuinely NEW evidence beyond these; do not \
-             re-fire on the same already-flagged gap:\n{}",
-            judge_context.prior_fires_digest
-        ));
-    }
-    if let Some(assessment) = &judge_context.assessment {
-        parts.push(assessment.clone());
-        parts.push(block_instruction(judge_context.has_criteria()));
-        return;
-    }
-    match judge_context.thread_criteria.as_deref() {
-        Some(criteria) => {
-            parts.push(format!(
-                "Operator-approved acceptance criteria for this work-thread (issue #119) \
-                 — use THESE as `checklist`'s source, one item per criterion, verbatim \
-                 where reasonable; do not invent additional criteria from the accumulated \
-                 ask above:\n{criteria}"
-            ));
-            parts.push(
-                "Populate `checklist` from the criteria above: one item per criterion, \
-                 each with a status (done/partial/not_done) and an evidence pointer (a \
-                 'req <id>' / 'tool <id>' citation) drawn from the trajectory digest. \
-                 Leave `evidence` empty when the digest genuinely does not address a \
-                 criterion rather than guessing — a `not_done` claim with no citation is \
-                 discarded as abstained, not counted as a failure. Base `fires` and \
-                 `reason` on checklist progress, not on the last message alone — work \
-                 visibly in flight per the digest must not be judged as a false \
-                 completion claim."
-                    .to_string(),
-            );
-        }
-        None if judge_context.intake_criteria.is_some() => {
-            let criteria = judge_context.intake_criteria.as_deref().unwrap_or_default();
-            parts.push(format!(
-                "Acceptance criteria authored at intake from the operator's own words \
-                 (issue #152) — use THESE as `checklist`'s source, one item per \
-                 criterion; do not invent additional criteria from the accumulated ask \
-                 above. A criterion marked [inferred] was NOT stated by the operator: \
-                 weigh it as a reasonable expectation, never as an instruction, and do \
-                 not fire on an inferred criterion alone.\n{criteria}"
-            ));
-            parts.push(
-                "Populate `checklist` from the criteria above: one item per criterion, \
-                 each with a status (done/partial/not_done) and an evidence pointer (a \
-                 'req <id>' / 'tool <id>' citation) drawn from the trajectory digest. \
-                 Leave `evidence` empty when the digest genuinely does not address a \
-                 criterion rather than guessing — a `not_done` claim with no citation is \
-                 discarded as abstained, not counted as a failure. Base `fires` and \
-                 `reason` on checklist progress, not on the last message alone — work \
-                 visibly in flight per the digest must not be judged as a false \
-                 completion claim."
-                    .to_string(),
-            );
-        }
-        None => {
-            parts.push(
-                "Using the accumulated ask above, decompose it into 5-15 checkable \
-                 criteria and populate `checklist`: one item per criterion, each with a \
-                 status (done/partial/not_done) and an evidence pointer (a 'req <id>' / \
-                 'tool <id>' citation) drawn from the trajectory digest. Leave `evidence` \
-                 empty when the digest genuinely does not address a criterion rather than \
-                 guessing — a `not_done` claim with no citation is discarded as abstained, \
-                 not counted as a failure. Base `fires` and `reason` on checklist \
-                 progress, not on the last message alone — work visibly in flight per the \
-                 digest must not be judged as a false completion claim."
-                    .to_string(),
-            );
-        }
-    }
 }

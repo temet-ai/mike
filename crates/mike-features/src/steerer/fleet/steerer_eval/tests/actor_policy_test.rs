@@ -4,7 +4,7 @@ use tokio::sync::RwLock;
 
 use super::super::*;
 use super::support::{
-    EligibleFleet, evaluate_turn_outcome, make_verifier_steerer, mock_openrouter_returning,
+    EligibleFleet, evaluate_turn_outcome, make_steerer, mock_openrouter_returning,
 };
 use crate::actor_test_support::{remember_view, view};
 use crate::session_state::SessionKind;
@@ -37,7 +37,7 @@ async fn main_steerer_cold_eligible_session_reaches_provider() -> anyhow::Result
     assert!(calls::cached(fixture.session_db_id).is_none());
     let outcome = evaluate_turn_outcome(
         &fixture.ctx,
-        &make_verifier_steerer(),
+        &make_steerer(),
         fixture.session_uuid.to_string(),
         None,
         inputs(),
@@ -73,7 +73,7 @@ async fn main_steerer_force_fire_respects_current_print_and_ended_policy() -> an
         fixture.ctx.config.force_fire = true;
         let outcome = evaluate_turn_outcome(
             &fixture.ctx,
-            &make_verifier_steerer(),
+            &make_steerer(),
             fixture.session_uuid.to_string(),
             None,
             inputs(),

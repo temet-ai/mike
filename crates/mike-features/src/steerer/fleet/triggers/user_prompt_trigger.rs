@@ -1,11 +1,10 @@
 use crate::session_state::actors::calls;
 use tracing::debug;
 
-use super::super::ask_ledger::{append_ask_ledger_entry_for_turn, reauthor_intake_criteria};
+use super::super::ask_ledger::{append_ask_ledger_entry_for_turn, operator_ask};
 use super::super::context::{EvalTarget, FleetCtx};
 use super::super::interjection::{self, Interjection};
 use crate::steerer::correction_classifier;
-use crate::steerer::verifier::operator_ask;
 use crate::store::persistence::PersistError;
 use crate::wire::genuine::is_genuine_text;
 use crate::wire::machine_text::{self, MachineTextKind};
@@ -68,9 +67,6 @@ pub(crate) async fn record_prompt(
     if let Some(interjection) = &interjection {
         record_interjection(ph, interjection, raw_id, decider.as_ref()).await?;
         recorded = Recorded::Interjection;
-    }
-    if acts {
-        reauthor_intake_criteria(ctx, ph, session_uuid).await;
     }
     Ok(recorded)
 }

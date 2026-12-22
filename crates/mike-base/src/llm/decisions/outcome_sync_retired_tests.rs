@@ -23,11 +23,9 @@ async fn retired_sources_stay_on_record_but_the_loop_does_not_score_them() -> an
         label(&env, record, "right", source).await?;
         retired_only_ids.push(record);
     }
-    let both = env
-        .record(NewRecord::new("verifier_precheck", "sent"))
-        .await?;
-    label(&env, both, "right", "turn_guard_label").await?;
-    label(&env, both, "wrong", "precheck_decision").await?;
+    let both = env.record(NewRecord::new("turn_judge", "sent")).await?;
+    label(&env, both, "right", "operator_label").await?;
+    label(&env, both, "wrong", "operator_gold_axes").await?;
     let store = super::store(&env.handle);
     let labelled = store.labelled_decisions(since).await?;
     let counts = store.decision_point_counts(since).await?;
@@ -36,21 +34,21 @@ async fn retired_sources_stay_on_record_but_the_loop_does_not_score_them() -> an
         .filter(|l| RETIRED_LABEL_SOURCES.iter().any(|(p, _)| *p == l.point))
         .collect();
     assert_eq!(mine.len(), 1);
-    assert_eq!(mine[0].point, "verifier_precheck");
+    assert_eq!(mine[0].point, "turn_judge");
     assert_eq!(mine[0].label, "wrong");
-    let precheck = counts
+    let judge = counts
         .iter()
-        .find(|c| c.point == "verifier_precheck")
+        .find(|c| c.point == "turn_judge")
         .map(|c| c.labelled);
-    assert_eq!(precheck, Some(1));
+    assert_eq!(judge, Some(1));
     for record in retired_only_ids {
         assert_eq!(env.labels(record).await?.len(), 1);
     }
     assert_eq!(
         env.labels(both).await?,
         vec![
-            pair("right", "turn_guard_label"),
-            pair("wrong", "precheck_decision")
+            pair("right", "operator_label"),
+            pair("wrong", "operator_gold_axes")
         ]
     );
     env.finish().await

@@ -12,8 +12,6 @@ use crate::dossier::worker::DossierRuntime;
 use crate::store::persistence::steering_facts::StaleFilter;
 use crate::store::persistence::{PersistError, PersistHandle};
 
-const INTAKE_ASK_LEDGER_LIMIT: i64 = 40;
-
 fn line(
     stage: &'static str,
     ids: &[i64],
@@ -51,7 +49,6 @@ async fn ledger_batch(
     persist: &PersistHandle,
     ids: &[i64],
     opts: &BackfillOptions,
-    summary: &mut BackfillSummary,
 ) -> Result<BackfillLine, PersistError> {
     let started = Instant::now();
     let history = persist
@@ -64,11 +61,6 @@ async fn ledger_batch(
     } else {
         builder_rows_planned(persist, ids).await?
     };
-    let recounts = persist
-        .dossier()
-        .recount_intake_maps(ids, INTAKE_ASK_LEDGER_LIMIT, opts.execute)
-        .await?;
-    summary.intake_recounts.extend(recounts);
     let mut out = line("ledger", ids, opts, started);
     out.rows_linked = history.rows_linked + builder.ledger_rows_linked;
     out.rows_unmatched = history.rows_unmatched;
@@ -104,7 +96,7 @@ pub(super) async fn run_ledger_stage(
     emit: &mut impl FnMut(&BackfillLine),
 ) -> Result<(), PersistError> {
     for chunk in ids.chunks(opts.batch_sessions) {
-        let line = ledger_batch(persist, chunk, opts, summary).await?;
+        let line = ledger_batch(persist, chunk, opts).await?;
         record(summary, &line, chunk.len());
         emit(&line);
     }

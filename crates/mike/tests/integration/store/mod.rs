@@ -2,7 +2,6 @@ mod fleet_lifecycle;
 mod fleet_obligation_refresh;
 pub(crate) mod support;
 
-mod acceptance_criteria;
 mod agents;
 mod assemble;
 mod compositions;
@@ -65,8 +64,6 @@ mod remote_control_link_health;
 #[path = "retention.rs"]
 mod retention;
 mod scope_stage_b;
-#[path = "session_action_list.rs"]
-mod session_action_list;
 #[path = "session_analyzer_overrides.rs"]
 mod session_analyzer_overrides;
 mod session_cap_figure;

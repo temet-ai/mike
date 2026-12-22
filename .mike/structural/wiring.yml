@@ -55,7 +55,7 @@ rules:
 
   - id: worker-unspawned
     kind: worker_unspawned
-    message: "{name} starts a worker but nothing calls it; call it from serve/workers.rs or delete it"
+    message: "{name} starts a worker but nothing calls it; start it from its feature's part.rs or delete it"
     declare:
       ast:
         language: rust
@@ -125,7 +125,7 @@ rules:
                   nthChild: 2
                   pattern: $PATH
       capture: PATH
-      scope: ["/api/manifest"]
+      scope: ["/api/manifest", "/part.rs"]
       except_names:
         - /api/launch-ledger/launches/{}/opened
         - /api/launch-ledger/launches/{}/outcome
@@ -135,4 +135,4 @@ rules:
     uses:
       - text: '(/api/[A-Za-z0-9_\-][A-Za-z0-9_\-./{}]*[A-Za-z0-9_}/]|/api/[A-Za-z0-9_\-])'
         scope: ["frontend/src/", "crates/", "scripts/", "mods/", "services/"]
-        except: ["/api/manifest", "route_manifest.rs"]
+        except: ["/api/manifest", "/part.rs", "route_manifest.rs"]

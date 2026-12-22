@@ -1,10 +1,9 @@
-import { TURN_GUARD_POINT, type DecisionPointRow } from '$lib/api/decisions';
+import type { DecisionPointRow } from '$lib/api/decisions';
 import { formatInterval, wilson } from './wilson';
 
 export interface RightCell {
 	counts: string;
 	interval: string;
-	holdSide: boolean;
 }
 
 export const NO_VALUE = '—';
@@ -21,20 +20,11 @@ export function matchesFilter(row: DecisionPointRow, query: string): boolean {
 
 export function rightCell(row: DecisionPointRow): RightCell {
 	const score = row.score;
-	if (score === null) return { counts: NO_VALUE, interval: '', holdSide: false };
-	if (row.point === TURN_GUARD_POINT) {
-		if (score.held_labelled === 0) return { counts: NO_VALUE, interval: '', holdSide: true };
-		return {
-			counts: `${score.held_wrong}/${score.held_labelled}`,
-			interval: formatInterval(wilson(score.held_wrong, score.held_labelled)),
-			holdSide: true
-		};
-	}
-	if (score.applied_labelled === 0) return { counts: NO_VALUE, interval: '', holdSide: false };
+	if (score === null) return { counts: NO_VALUE, interval: '' };
+	if (score.applied_labelled === 0) return { counts: NO_VALUE, interval: '' };
 	return {
 		counts: `${score.applied_right}/${score.applied_labelled}`,
-		interval: formatInterval(wilson(score.applied_right, score.applied_labelled)),
-		holdSide: false
+		interval: formatInterval(wilson(score.applied_right, score.applied_labelled))
 	};
 }
 

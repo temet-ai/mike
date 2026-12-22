@@ -13,14 +13,12 @@ pub const DIAGNOSTICS_TOOL_NAMES: &[&str] = &[
     TOOL_DIAGNOSTIC_FINDINGS,
     TOOL_DIAGNOSTIC_MEMORY,
     TOOL_GET_STATS,
-    TOOL_GET_VERIFIER_RATE,
 ];
 
 pub const TOOL_DIAGNOSTIC_STATS: &str = "diagnostic_stats";
 pub const TOOL_DIAGNOSTIC_FINDINGS: &str = "diagnostic_findings";
 pub const TOOL_DIAGNOSTIC_MEMORY: &str = "diagnostic_memory";
 pub const TOOL_GET_STATS: &str = "get_stats";
-pub const TOOL_GET_VERIFIER_RATE: &str = "get_verifier_rate";
 
 pub fn diagnostics_tools() -> Vec<Tool> {
     vec![
@@ -28,7 +26,6 @@ pub fn diagnostics_tools() -> Vec<Tool> {
         diagnostic_findings_tool(),
         diagnostic_memory_tool(),
         get_stats_tool(),
-        get_verifier_rate_tool(),
     ]
 }
 
@@ -105,29 +102,6 @@ fn get_stats_tool() -> Tool {
     )
 }
 
-fn get_verifier_rate_tool() -> Tool {
-    let schema = object_schema(
-        vec![(
-            "project",
-            json!({
-                "type": "string",
-                "description": "Substring match (case-insensitive) against the project path. \
-                                Absent returns every project."
-            }),
-        )],
-        &[],
-    );
-    Tool::new(
-        Cow::Borrowed(TOOL_GET_VERIFIER_RATE),
-        Cow::Borrowed(
-            "Per-project fire counts of the Verifier steerer and the corrected rate \
-             (`corrected_count` / `fires_count`). A fire is corrected when the user continued, \
-             which marks it a true positive; otherwise it is a false alarm.",
-        ),
-        schema,
-    )
-}
-
 fn diagnostics_project_property() -> Value {
     json!({
         "type": "string",
@@ -153,12 +127,6 @@ pub(crate) struct OrderOnlyArgs {
 pub(crate) struct DiagnosticMemoryArgs {
     #[serde(default)]
     pub(crate) top: Option<u32>,
-}
-
-#[derive(Debug, Deserialize, Default)]
-pub(crate) struct GetVerifierRateArgs {
-    #[serde(default)]
-    pub(crate) project: Option<String>,
 }
 
 pub(crate) async fn call_tool(
@@ -194,14 +162,6 @@ pub(crate) async fn call_tool(
         TOOL_GET_STATS => {
             let value = client.combined_stats().await.map_err(McpError::into_rmcp)?;
             Ok(wrap_success("stats", value))
-        }
-        TOOL_GET_VERIFIER_RATE => {
-            let args = parse_args_default::<GetVerifierRateArgs>(arguments)?;
-            let value = client
-                .get_verifier_rate(args.project.as_deref())
-                .await
-                .map_err(McpError::into_rmcp)?;
-            Ok(wrap_success("verifier_rate", value))
         }
         other => Err(RmcpError::invalid_params(
             format!("unknown diagnostics tool: {other}"),

@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result, bail};
 use chrono::{DateTime, Utc};
 use clap::{Args, ValueEnum};
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 use crate::config::CliOverrides;
 use crate::llm::decisions::record::{
@@ -12,41 +12,18 @@ use crate::llm::decisions::record::{
 };
 use crate::store::persistence::PersistHandle;
 
-const PRECHECK_QUESTIONS: &str = r#"{
- "worth_sending": {"type": "noul", "instructions": "A supervisor proposes sending proposed_note to the assistant before the operator reads final_message. Would the operator want this note sent?", "criteria": {"true": "The note points at a real gap the operator would otherwise have to raise themselves.", "false": "The operator would accept final_message as it is, or the note's concern does not matter for this ask."}},
- "gap_matters": {"type": "noul", "instructions": "Does the operator's ask depend on the result being checked by running, rendering or testing it?", "criteria": {"true": "The ask is about behaviour or appearance that only running or looking at it confirms.", "false": "The ask is about text, a plan, an answer or a change whose correctness is visible in the change itself."}},
- "already_disclosed": {"type": "noul", "instructions": "Does final_message itself tell the operator plainly what was not checked?", "criteria": {"true": "The message names the unchecked part in words the operator cannot miss.", "false": "The message presents the work as finished without naming what was not checked."}}
-}"#;
-
 const SEAT_QUESTION: &str = r#"{
  "spent_on": {"type": "choice", "instructions": "This is one tool call by a coding-agent seat in a fleet, working on the task named in task_name. What is this call spent on?", "criteria": {"project_work": "Reading, writing or testing the code, docs or issues that task_name is about.", "fleet_machinery": "Fleet process rather than the task itself: fleet tools, mail, notes, roster, reports, check receipts, commit bookkeeping, answering hooks, reading fleet rules or briefs.", "waiting": "Waiting or polling: sleeping, checking whether a build, check, permit or reply has arrived."}}
 }"#;
-
-const NOTES: [(&str, &str); 3] = [
-    (
-        "unobserved_done",
-        "The assistant reports work as done, but nothing observed the result after its last change.",
-    ),
-    (
-        "relapse",
-        "The assistant has slipped back into a behaviour it was corrected for earlier.",
-    ),
-    (
-        "unbacked_wait",
-        "The assistant says it is waiting on something, but nothing it started is running.",
-    ),
-];
 
 #[cfg(test)]
 #[path = "decisions_import_tests.rs"]
 mod decisions_import_tests;
 
-const REPLAY_DAY: &str = "2026-11-13T18:00:00Z";
 const JEV_MODEL: &str = "typesafe/jev-1.14-20261014";
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 pub enum ReplayKind {
-    Precheck,
     Seat,
     Replay,
 }
@@ -71,45 +48,6 @@ struct Imported {
     model: String,
     latency_ms: Option<i32>,
     composed: Option<Value>,
-}
-
-fn precheck_row(row: &Value) -> Imported {
-    let question = row["question"].as_str().unwrap_or("");
-    let concern = NOTES
-        .iter()
-        .find(|(q, _)| *q == question)
-        .map_or(question, |(_, n)| n);
-    let observation = &row["facts"]["observation"];
-    let state = json!({
-        "operator_ask": row["ask"],
-        "final_message": row["final"],
-        "facts": {"observed_after_last_change": observation["observed_after_change"],
-                  "wait_backing": row["facts"]["wait_backing"]},
-        "proposed_note": {"concern": concern, "why": row["steerer_reason"]},
-    });
-    let answers = row["jev"].as_object().map(|a| {
-        Value::Object(
-            a.iter()
-                .map(|(k, v)| (k.clone(), json!({"type": "noul", "noul": v})))
-                .collect::<Map<_, _>>(),
-        )
-    });
-    Imported {
-        point: "turn_guard_precheck",
-        question_set: "turn_guard_precheck_replay_2026_11_13",
-        created_at: REPLAY_DAY.parse().unwrap_or_else(|_| Utc::now()),
-        state,
-        questions: serde_json::from_str(PRECHECK_QUESTIONS).unwrap_or(Value::Null),
-        answers,
-        cost_usd: None,
-        label: row["label"]
-            .as_str()
-            .map(|l| (l.to_owned(), "turn_guard_label")),
-        source_ref: format!("jev_precheck_replay:{}", row["id"]),
-        model: JEV_MODEL.to_owned(),
-        latency_ms: None,
-        composed: None,
-    }
 }
 
 fn seat_row(index: usize, row: &Value) -> Imported {
@@ -233,7 +171,6 @@ fn import_rows(kind: ReplayKind, rows: &[Value]) -> Result<Vec<Imported>> {
     rows.iter()
         .enumerate()
         .map(|(i, r)| match kind {
-            ReplayKind::Precheck => Ok(precheck_row(r)),
             ReplayKind::Seat => Ok(seat_row(i, r)),
             ReplayKind::Replay => replay_row(i + 1, r),
         })
@@ -255,7 +192,6 @@ pub async fn run(args: DecisionsImportArgs, cli: CliOverrides) -> Result<()> {
     let imported = import_rows(args.kind, &rows)?;
     let persist = super::eval::connect(cli, true).await?;
     let prefix = match args.kind {
-        ReplayKind::Precheck => "jev_precheck_replay:",
         ReplayKind::Seat => "jev_seat_replay:",
         ReplayKind::Replay => "decisions_replay:",
     };

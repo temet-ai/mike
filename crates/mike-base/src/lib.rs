@@ -36,6 +36,7 @@ pub mod metrics;
 pub mod mike_state;
 pub mod observability;
 pub mod owner_only_file;
+pub mod parts;
 pub mod resolvers;
 pub mod runtime;
 pub mod sandbox;

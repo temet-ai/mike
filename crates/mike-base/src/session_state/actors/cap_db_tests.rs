@@ -31,7 +31,7 @@ async fn session_row(pool: &sqlx::PgPool, project: i64) -> anyhow::Result<i64> {
 async fn seed_calls(pool: &sqlx::PgPool, session_id: i64, calls: i64) -> anyhow::Result<()> {
     sqlx::query(
         "INSERT INTO llm.calls (role, model, outcome, session_id, actor)
-         SELECT 'steerer', 'test/model', 'ok', $1, 'turn_guard' FROM generate_series(1, $2)",
+         SELECT 'steerer', 'test/model', 'ok', $1, 'fleet_steerer' FROM generate_series(1, $2)",
     )
     .bind(session_id)
     .bind(calls)
@@ -94,7 +94,7 @@ async fn session_over_cap_gets_no_new_call_from_any_counting_actor() -> anyhow::
 
     let judge = base
         .with_role(LlmRole::Steerer)
-        .with_call_context(LlmCallContext::for_session(Some(session), "turn_guard"));
+        .with_call_context(LlmCallContext::for_session(Some(session), "fleet_steerer"));
     let refused = judge.verdict::<TestVerdict>("s", "u", test_schema()).await;
     assert!(matches!(refused, Err(LlmError::SessionCapReached { .. })));
 
@@ -167,7 +167,7 @@ async fn decider_call_record_carries_subject_session_and_point() -> anyhow::Resu
 #[tokio::test]
 async fn decider_with_policy_skips_print_session_without_call() -> anyhow::Result<()> {
     calls::clear();
-    static GUARD: Policy = Policy::new("turn_guard_precheck", PEOPLE).within(DAY);
+    static PRODS: Policy = Policy::new("prod_detect", PEOPLE).within(DAY);
     let fx = Fixture::new().await?;
     let session = session_row(fx.handle.pool(), fx.sentinel).await?;
     sqlx::query("UPDATE sessions.sessions SET kind = 'print', kind_rule = 'path' WHERE id = $1")
@@ -182,11 +182,11 @@ async fn decider_with_policy_skips_print_session_without_call() -> anyhow::Resul
         &base,
         &fx.handle,
         &SettingsOverlay::default(),
-        "turn_guard_precheck",
+        "prod_detect",
         DecisionMode::On,
     )
     .ok_or_else(|| anyhow::anyhow!("no decider"))?
-    .with_policy(&GUARD);
+    .with_policy(&PRODS);
     let subject = DecisionSubject {
         session_id: Some(session),
         ..DecisionSubject::default()

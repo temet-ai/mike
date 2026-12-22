@@ -33,10 +33,6 @@ fn list_steerer_evaluations_tool() -> Tool {
         vec![
             ("session", text("Session UUID.")),
             ("steerer", integer("Only this steerer id.")),
-            (
-                "question",
-                text("relapse, unbacked_wait, authorised_handback or unobserved_done."),
-            ),
             ("mode", text("live or shadow.")),
             (
                 "status",
@@ -54,7 +50,7 @@ fn list_steerer_evaluations_tool() -> Tool {
         Cow::Borrowed(TOOL_LIST_STEERER_EVALUATIONS),
         Cow::Borrowed(
             "Every recorded steerer evaluation of one session, newest first, whole rows: \
-             steerer, turn, status, mode, question, trigger, bundle, the stored verdict_json and \
+             steerer, turn, status, mode, trigger, bundle, the stored verdict_json and \
              reason, and any outcome label. A shadow row's verdict_json is what the steerer would \
              have said; shadow rows never delivered anything.",
         ),
@@ -66,7 +62,6 @@ fn list_steerer_evaluations_tool() -> Tool {
 struct ListSteererEvaluationsArgs {
     session: String,
     steerer: Option<i64>,
-    question: Option<String>,
     mode: Option<String>,
     status: Option<String>,
     limit: Option<i64>,
@@ -87,7 +82,6 @@ pub(crate) async fn call_tool(
     let args = parse_args_required::<ListSteererEvaluationsArgs>(arguments)?;
     let query = SteererEvaluationsQuery {
         steerer_id: args.steerer,
-        question: args.question.as_deref(),
         mode: args.mode.as_deref(),
         status: args.status.as_deref(),
         limit: args.limit,

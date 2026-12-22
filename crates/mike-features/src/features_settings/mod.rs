@@ -5,7 +5,6 @@ pub mod meta_dossier;
 pub mod meta_eval;
 pub mod meta_eval_alarms;
 pub mod meta_session_scoped;
-pub mod meta_turn_guard;
 pub mod overlay;
 pub mod overrides;
 pub mod sections;

@@ -10,14 +10,6 @@ pub enum RetrievalScopeSetting {
     Session,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RelapseEvidence {
-    Off,
-    Record,
-    Input,
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SemanticConfig {
     pub allow_remote_embedding: bool,
@@ -29,7 +21,6 @@ pub struct SemanticConfig {
     pub floor_sample_turns: i64,
     pub retrieval_scope: RetrievalScopeSetting,
     pub retrieval_k: usize,
-    pub relapse_evidence: RelapseEvidence,
     pub tagger_min_score: f64,
     pub cluster_floor_quantile: f64,
     pub cluster_min_members: usize,
@@ -50,7 +41,6 @@ impl Default for SemanticConfig {
             floor_sample_turns: 300,
             retrieval_scope: RetrievalScopeSetting::Operator,
             retrieval_k: 3,
-            relapse_evidence: RelapseEvidence::Record,
             tagger_min_score: 0.05,
             cluster_floor_quantile: 0.99,
             cluster_min_members: 4,
@@ -97,11 +87,6 @@ impl SemanticConfig {
             Some("session") => RetrievalScopeSetting::Session,
             _ => d.retrieval_scope,
         };
-        let relapse_evidence = match text(rows, keys::RELAPSE_EVIDENCE) {
-            Some("off") => RelapseEvidence::Off,
-            Some("input") => RelapseEvidence::Input,
-            _ => d.relapse_evidence,
-        };
         Self {
             allow_remote_embedding: flag(
                 rows,
@@ -116,7 +101,6 @@ impl SemanticConfig {
             floor_sample_turns: int(rows, keys::FLOOR_SAMPLE_TURNS, d.floor_sample_turns),
             retrieval_scope,
             retrieval_k: int(rows, keys::RETRIEVAL_K, d.retrieval_k),
-            relapse_evidence,
             tagger_min_score: float(rows, keys::TAGGER_MIN_SCORE, d.tagger_min_score),
             cluster_floor_quantile: float(
                 rows,

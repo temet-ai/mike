@@ -62,7 +62,7 @@ export interface BoardRoutes {
 
 const REQUEST_PATH_KEYS = ['r_capture', 'filters', 'composer', 'inject', 'compress'] as const;
 const RESPONSE_PATH_KEYS = ['s_capture', 'intercept', 'analyzers', 'extract', 'persist'] as const;
-const BACKGROUND_KEYS = ['judge', 'verifier', 'embed', 'mailbox', 'upkeep'] as const;
+const BACKGROUND_KEYS = ['judge', 'steerer', 'embed', 'mailbox', 'upkeep'] as const;
 const TOOL_KEYS = ['shell', 'files', 'browser', 'mike', 'xmcp'] as const;
 
 const pt = (x: number, y: number): Point => [x, y];

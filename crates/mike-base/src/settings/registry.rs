@@ -26,14 +26,23 @@ pub fn register(feature: &'static FeatureSettings) {
     }
     let mut next: Vec<&'static FeatureSettings> = current.to_vec();
     next.push(feature);
-    let mut meta = BASE_META.clone();
-    for known in &next {
-        meta.extend((known.meta)());
-    }
     let next: &'static [&'static FeatureSettings] = Vec::leak(next);
-    let meta: &'static [SettingMeta] = Vec::leak(meta);
-    *META.write().unwrap_or_else(PoisonError::into_inner) = Some(meta);
+    publish(next);
     *FEATURES.write().unwrap_or_else(PoisonError::into_inner) = next;
+}
+
+pub fn rebuild() {
+    let _writer = WRITER.lock().unwrap_or_else(PoisonError::into_inner);
+    publish(features());
+}
+
+fn publish(features: &[&'static FeatureSettings]) {
+    let mut meta = BASE_META.clone();
+    meta.extend_from_slice(&crate::parts::registered().settings);
+    for feature in features {
+        meta.extend((feature.meta)());
+    }
+    *META.write().unwrap_or_else(PoisonError::into_inner) = Some(Vec::leak(meta));
 }
 
 pub fn features() -> &'static [&'static FeatureSettings] {

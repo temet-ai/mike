@@ -92,10 +92,10 @@ pub(super) async fn run_on(
     Ok(())
 }
 
-async fn judge_and_label_work(db: &PersistHandle, sid: i64) -> anyhow::Result<Vec<String>> {
+async fn judge_work(db: &PersistHandle, sid: i64) -> anyhow::Result<Vec<String>> {
     Ok(sqlx::query_scalar(
         "SELECT actor_kind FROM state.session_work
-          WHERE session_id=$1 AND actor_kind IN ('turn_judge','session_judge','turn_guard_label')
+          WHERE session_id=$1 AND actor_kind IN ('turn_judge','session_judge')
           ORDER BY actor_kind",
     )
     .bind(sid)
@@ -116,21 +116,13 @@ async fn a_print_session_gets_no_judge_work() -> anyhow::Result<()> {
            FROM memory.operator_turns WHERE session_id=$1";
     let end = "UPDATE sessions.sessions SET ended_at=now(),ended_reason='released' WHERE id=$1";
     let judges = ["session_judge", "turn_judge"];
-    let with_label = ["session_judge", "turn_guard_label", "turn_judge"];
-    for (kind, closed, later) in [
-        ("print", &[][..], &["turn_guard_label"][..]),
-        ("interactive", &judges[..], &with_label[..]),
-    ] {
+    for (kind, expected) in [("print", &[][..]), ("interactive", &judges[..])] {
         let (sid, _) = fx.session(kind).await?;
-        assert_eq!(
-            judge_and_label_work(db, sid).await?,
-            closed,
-            "{kind} closed"
-        );
+        assert_eq!(judge_work(db, sid).await?, expected, "{kind} closed");
         for (step, statement) in [("facts", facts), ("ended", end)] {
             run_on(db, sid, statement).await?;
-            let queued = judge_and_label_work(db, sid).await?;
-            assert_eq!(queued, later, "{kind} {step}");
+            let queued = judge_work(db, sid).await?;
+            assert_eq!(queued, expected, "{kind} {step}");
         }
     }
     fx.db.cleanup().await
@@ -159,7 +151,7 @@ async fn seed_output(
            INSERT INTO steering.enrolments (session_id,steerer_id,mode_id,authority_id,enrolled_by)
            SELECT $1,st.id,m.id,a.id,'auto' FROM steering.steerers st
            CROSS JOIN steering.modes m CROSS JOIN steering.authorities a
-           WHERE st.name='turn-guard' AND m.code='drive' AND a.code='command'
+           WHERE st.name='refocus' AND m.code='drive' AND a.code='command'
            RETURNING id,steerer_id,mode_id,authority_id)
          INSERT INTO steering.interventions
              (steerer_id,enrolment_id,session_id,verdict_id,mode_id,authority_id,uuid,expires_at,payload_text)
@@ -223,7 +215,7 @@ async fn only_serving_machine_attempts_delivery_and_restart_reconciles_once() ->
             .is_none()
     );
     let input = take(&db, actor, host).await?;
-    let allow = |_: i64| Some(String::from("turn_guard"));
+    let allow = |_: i64| Some(String::from("refocus"));
     set_host(&db, sid, peer.machine).await?;
     assert!(matches!(
         prepare_delivery(&db, &input, allow).await?,

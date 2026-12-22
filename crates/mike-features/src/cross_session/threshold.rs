@@ -50,7 +50,6 @@ pub enum Decision {
     BelowBar,
     HeldHysteresis,
     HeldCooldown,
-    HeldWakeFloor,
     ShadowOnly,
     Applied,
 }
@@ -63,7 +62,6 @@ impl Decision {
             Self::BelowBar => "below_bar",
             Self::HeldHysteresis => "held_hysteresis",
             Self::HeldCooldown => "held_cooldown",
-            Self::HeldWakeFloor => "held_wake_floor",
             Self::ShadowOnly => "shadow_only",
             Self::Applied => "applied",
         }
@@ -72,15 +70,12 @@ impl Decision {
 
 pub struct DecisionInputs<'a> {
     pub current: f32,
-    pub static_threshold: f32,
     pub candidate: Option<f32>,
     pub enough_labelled: bool,
     pub mode: &'a str,
     pub hysteresis: f64,
     pub cooldown_days: i64,
     pub last_applied_at: Option<DateTime<Utc>>,
-    pub question_mode: &'a str,
-    pub allow_lowering_for_wake: bool,
     pub now: DateTime<Utc>,
 }
 
@@ -102,9 +97,6 @@ pub fn decide_threshold(i: &DecisionInputs<'_>) -> Decision {
         .is_some_and(|at| i.now - at < Duration::days(i.cooldown_days))
     {
         return Decision::HeldCooldown;
-    }
-    if i.question_mode == "wake" && candidate < i.static_threshold && !i.allow_lowering_for_wake {
-        return Decision::HeldWakeFloor;
     }
     if i.mode == "shadow" {
         return Decision::ShadowOnly;
@@ -160,19 +152,16 @@ mod tests {
     }
 
     #[test]
-    fn decide_threshold_hysteresis_cooldown_and_wake_floor() {
+    fn decide_threshold_hysteresis_and_cooldown() {
         let now = Utc::now();
         let base = DecisionInputs {
             current: 0.75,
-            static_threshold: 0.75,
             candidate: Some(0.9),
             enough_labelled: true,
             mode: "apply",
             hysteresis: 0.05,
             cooldown_days: 7,
             last_applied_at: None,
-            question_mode: "shadow",
-            allow_lowering_for_wake: false,
             now,
         };
         assert_eq!(decide_threshold(&base), Decision::Applied);
@@ -189,14 +178,6 @@ mod tests {
                 ..base
             }),
             Decision::HeldCooldown
-        );
-        assert_eq!(
-            decide_threshold(&DecisionInputs {
-                candidate: Some(0.62),
-                question_mode: "wake",
-                ..base
-            }),
-            Decision::HeldWakeFloor
         );
         assert_eq!(
             decide_threshold(&DecisionInputs {

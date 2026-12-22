@@ -254,10 +254,9 @@ and [`SECURITY.md`](SECURITY.md).
 
 ### Choosing the provider and the model for each job
 
-Every background job that calls a language model (steerers and their sub-judges, the turn judge,
-the session judge, the lesson proposer, lesson relations, the turn guard labeller) runs on the
-provider and the model its model setting names. The setting holds one string that carries both
-choices:
+Every background job that calls a language model (steerers, the turn judge, the session
+judge, the lesson proposer, lesson relations) runs on the provider and the model its
+model setting names. The setting holds one string that carries both choices:
 
 | Stored value | Provider | Model sent |
 |---|---|---|
@@ -293,8 +292,7 @@ logged-in `claude`, `codex` or `agy`) is reported `inert` by the `steering` and 
 not affected. A call that reaches an unavailable provider is refused before anything is sent, and
 nothing is recorded in `llm.calls`.
 
-Evaluation runs (`mike eval run`, `mike guard replay`, `mike verifier-replay` and the session-end
-shadow worker) keep the model they were asked to test, whatever `llm.provider` says. When that
+Evaluation runs (`mike eval run` and the session-end shadow worker) keep the model they were asked to test, whatever `llm.provider` says. When that
 model is an OpenRouter model and there is no OpenRouter key, they refuse with a message that names
 the model and the provider setting instead of calling OpenRouter with an empty key.
 
@@ -351,7 +349,7 @@ fall into three tiers:
 |---|---|
 | fast | session judge, lesson proposer, lesson-relations adjudicator |
 | standard | turn judge |
-| strong | steerers and their sub-judges, turn guard labeller, lesson-relations proposer |
+| strong | steerers, lesson-relations proposer |
 
 Each provider has one model per tier, set in twelve settings named
 `llm.provider_models.<provider>.<tier>`. The defaults are `google/gemini-3.5-flash-lite`,
@@ -385,13 +383,6 @@ variables never reach it and the call does not return through mike's own proxy. 
 rejects `--effort` is resent without it). The call is recorded in `llm.calls` with transport
 `claude`, the session id as `generation_id` and the token counts Claude reports; `cost_usd` is
 null because the call runs on the subscription, so the daily spend ceiling does not count it.
-
-The verifier's written verdicts are the one exception to `--no-session-persistence`. Claude Code saves
-those conversations, so the next check of the same session can go on from them with
-`--resume <id> --fork-session`. They run in the folder `claude-threads` under mike's state directory, and
-the transcripts are in Claude Code's own project folder for it under `~/.claude/projects`, where Claude
-Code deletes them after 30 days. With `steerer.retain_pass_verdicts` off no conversation is saved or
-continued.
 
 ### Running a worker on Codex instead of OpenRouter
 
@@ -573,20 +564,6 @@ them are off unless noted; the full feature inventory is in [`FEATURES.md`](FEAT
 | `retention_sweep.interval_secs` / `.orphan_batch_size` | `MIKE_RETENTION_SWEEP__*` | `3600` / `2000` |
 | `channel_link_sweep.interval_secs` / `.batch_size` | `MIKE_CHANNEL_LINK_SWEEP__*` | `60` / `200` |
 
-### Verifier input budget (runtime setting)
-
-`steerer.verifier.input_budget` is edited at `/settings` (Steerer group) or through `PATCH /api/settings/steerer.verifier.input_budget`, and applies at the next verifier evaluation with no restart. It has no `MIKE_*` variable.
-
-| Value | Effect |
-|---|---|
-| `verifier-input-v1` (default) | Caps each part of the verifier's user message and lists older tool calls as counts |
-| `verifier-input-v1-wide` | The same, with roughly doubled caps |
-| `uncapped` | Sends the whole message, as before the budget existed; about fifteen times more per call |
-
-The setting only narrows what the already-enabled verifier sends. It does not enable the verifier or any content egress, and the complete tool-call list stays available under the session's tool uses.
-
-`mike verifier-replay` rebuilds past verifier inputs for one arm (`--arm uncapped|verifier-input-v1|verifier-input-v1-wide`, from `--set <items.jsonl>`) and is a dry run unless `--execute --out <file>` is given; `--dump <file>` writes the inputs, `--max-usd` (default 15) stops a run, `--model` and `--reasoning-effort` override the live steerer values, `--prompt-file <file>` judges with that prompt in place of the stored one (to try a wording against graded history before it goes live), and `--parity-recorded <file> --out <file>` compares the rebuilt uncapped message with recorded calls without any egress. The rebuilt message includes the session's dossier block (notes already sent, what opened the turn, recent reactions) as of the replayed moment, and each report carries the verdict's `need`, an outcome that includes `need_below_level`, and `limit_at_the_time`: whether the notes sent to the session by then would have stopped the judge from being called. An item whose ask the operator did not write (a compaction request, a task notification) is reported as `machine_ask` and not judged, as on the live path. Otherwise the replay always calls the judge, so every item gets a verdict. Per-call records (request body, tokens, cost) are written to `<out>.calls.jsonl` and the per-item reports to `--out`, never to `llm.calls`. `--thread --since <ts> --until <ts> --out <file>` judges the recorded checks of every session with two or more again, each continuing the assessment of the one before; with `--execute` it asks the decision model until `--max-usd`, and it writes the differing answers to `--out` and which side gave which to `<out>.key.jsonl`.
-
 ### Dossier builder (runtime settings)
 
 The `dossier_builder` toggle (off by default; switched on after deploy; applies immediately, `/settings` or `PATCH /api/settings/features/dossier_builder`) builds `memory.turn_facts` for every closed operator turn from captured data. It is local: no LLM call, no HTTP request, nothing leaves the machine. Five settings tune it, all in the Dossier group at `/settings`, read at each backstop tick with no restart and no `MIKE_*` variable:
@@ -635,9 +612,9 @@ Toggles `change_record` and `change_record_tail` (global, default **off**, appli
 
 Toggles `code_scan` (global, default **on**, applies immediately) and `code_findings` (global, default **off**, applies immediately) are mike-code. `code_scan` scans each recorded file change with the built-in ast-grep rules and stores the scan and the findings the change added; it needs `change_record` and reads only local files and the database. `code_findings` adds a reminder naming the warnings and errors a session's own edit added. See [`CHANGE_RECORD.md`](CHANGE_RECORD.md#mike-code-scans).
 
-Toggle `semantic_context` (global, applies immediately, default on) runs the semantic worker: embedder checks, items, floors, the pattern tagger, candidate grouping and drift. It changes no Claude traffic. Every embed call checks that the embedding URL of that call is a loopback host (`127.0.0.0/8`, `::1`, `localhost`); a remote URL is refused unless `semantic.allow_remote_embedding` is on, so no text leaves the machine by default. The "Semantic context" group on `/settings` holds `semantic.allow_remote_embedding` (false), `semantic.sweep_interval_secs` (300), `semantic.batch_turns` (64), `semantic.ending_chars` (1024), `semantic.inline_timeout_ms` (5000), `semantic.floor_quantile` (0.999), `semantic.floor_sample_turns` (300), `semantic.retrieval_scope` (`operator`), `semantic.retrieval_k` (3), `semantic.relapse_evidence` (`record`), `semantic.tagger_min_score` (0.05), `semantic.cluster_floor_quantile` (0.99), `semantic.cluster_min_members` (4), `semantic.cluster_min_sessions` (3), `semantic.drift_z` (3.0) and `semantic.drift_min_current` (30), all read each tick.
+Toggle `semantic_context` (global, applies immediately, default on) runs the semantic worker: embedder checks, items, floors, the pattern tagger, candidate grouping and drift. It changes no Claude traffic. Every embed call checks that the embedding URL of that call is a loopback host (`127.0.0.0/8`, `::1`, `localhost`); a remote URL is refused unless `semantic.allow_remote_embedding` is on, so no text leaves the machine by default. The "Semantic context" group on `/settings` holds `semantic.allow_remote_embedding` (false), `semantic.sweep_interval_secs` (300), `semantic.batch_turns` (64), `semantic.ending_chars` (1024), `semantic.inline_timeout_ms` (5000), `semantic.floor_quantile` (0.999), `semantic.floor_sample_turns` (300), `semantic.retrieval_scope` (`operator`), `semantic.retrieval_k` (3), `semantic.tagger_min_score` (0.05), `semantic.cluster_floor_quantile` (0.99), `semantic.cluster_min_members` (4), `semantic.cluster_min_sessions` (3), `semantic.drift_z` (3.0) and `semantic.drift_min_current` (30), all read each tick.
 
-`mike semantic backfill --from <date> [--to <date>] [--execute]`, `embedders verify --since <time> [--execute]`, `anchors import --dir <fleet-mirror dir> [--execute]`, `floors recompute [--execute]`, `floors promote --pair <p> --from-id <id> [--rebundle] [--execute]`, `prune --embedder-key <key> [--execute]` and `group [--execute]` are dry runs unless `--execute` is given; `backtest retrieval|tagger|drift` are read-only.
+`mike semantic backfill --from <date> [--to <date>] [--execute]`, `embedders verify --since <time> [--execute]`, `anchors import --dir <fleet-mirror dir> [--execute]`, `floors recompute [--execute]`, `floors promote --pair <p> --from-id <id> [--execute]`, `prune --embedder-key <key> [--execute]` and `group [--execute]` are dry runs unless `--execute` is given; `backtest retrieval|tagger|drift` are read-only.
 
 ### Knowledge embedding (runtime settings)
 
@@ -670,7 +647,7 @@ The session-end judge has its own group ("Session judge"), read on the next cycl
 
 ### Limits on steering notes (runtime settings)
 
-How many steering notes one session receives, set on `/settings` in the Steerer group. They apply to every steerer and to the turn guard.
+How many steering notes one session receives, set on `/settings` in the Steerer group. They apply to every steerer.
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
@@ -678,59 +655,25 @@ How many steering notes one session receives, set on `/settings` in the Steerer 
 | `steerer.session_note_window_minutes` | `60` | 5-1440 | How far back the limit looks |
 | `steerer.wrong_note_mute_hours` | `24` | 0-168 | After a steerer's note to a session is labelled wrong, that steerer sends that session nothing for this long. 0 turns it off |
 
-### Turn guard (runtime settings)
-
-Toggle `turn_guard` (global, `LiveDisable`, default **off**) runs the turn-end guard: at each turn end it asks whether the turn relapsed after a correction, ended on a wait nothing backs, handed back an authorised step, or claimed done without observing the result. It sends captured prompt and response text to OpenRouter (its calls and the labeller's), so it ships off. In this release every answer is recorded in `steering.evaluations` as a shadow row and nothing is delivered. It also needs the seeded `turn-guard` steerer row enabled (`PATCH /api/steerers/{id}` with `{"enabled": true}`), which new sessions then auto-enrol in.
-
-| Setting | Default | Range | What it does |
-|---|---|---|---|
-| `steerer.turn_guard.max_calls_per_day` | `150` | 0-1000 | Guard calls per UTC day, quorum calls included; at the cap the open questions are recorded `daily_cap` |
-| `steerer.turn_guard.max_label_calls_per_day` | `80` | 0-1000 | Labelling calls per UTC day (billed to the eval role) |
-| `steerer.turn_guard.recall_sample_pct` | `10` | 0-100 | Share of gate-closed turn ends the labeller also labels, so recall has a denominator |
-
-Each question has a mode in `steering.question_policies` (`off` or `shadow`; `append` and `wake` belong to JC17), set on `/settings/steering`, with `PATCH /api/steering/guard/questions/{question}`, or with `mike guard mode <question> off|shadow`. Per-question confidence thresholds and floors live in the steerer row's `config`; the promotion bars are code constants. `mike guard report [--since] [--until] [--json]` prints the funnel, precision, recall and the exemption audit and exits 1 when a would-fire lands on a seat or template session; `mike guard replay-gates --since <ts>` recomputes the exemptions and gates over closed turns with no model call; `mike guard replay --since <ts> [--turns <ids.json>] [--labels <truth.json>]` replays the whole guard and reports per-question precision with Wilson intervals.
-
-### Guard question promotion (runtime settings)
-
-A guard question changes traffic only after an operator promotes it (`POST /api/steering/questions/{steerer_id}/{question}/promote`, the panel on `/settings/steering`, or `mike steer-questions promote --question Q --to append|wake [--override-reason TEXT] [--replaces-steerer N] --execute`), which re-runs the precision gate and refuses a failing gate (409, with the gate evidence) unless an override reason is given. Every change to or from `append` or `wake` writes a `steering.question_promotions` row and a `config.change_log` promotion row. Six settings in the "Steering: turn guard" group, read within a minute:
-
-| Setting | Default | Range | What it does |
-|---|---|---|---|
-| `steerer.turn_guard.holdback_pct` | `10` | 0-50 | Share of a live question's would-fires withheld at random as the control arm (a per-question override lives in `steering.question_policies.holdback_pct`) |
-| `steerer.turn_guard.wake_grace_relapse_secs` | `30` | 0-600 | Wait after the turn ends before a relapse wake is pushed |
-| `steerer.turn_guard.wake_grace_wait_secs` | `90` | 0-900 | Wait before an unbacked-wait wake is pushed |
-| `steerer.turn_guard.wake_cap_per_session_hour` | `3` | 0-20 | Guard wakes per session per rolling hour |
-| `steerer.turn_guard.auto_demote` | `true` | bool | Hourly check that demotes a live question on lost precision, measured harm, or two weeks over the wrong-wake ceiling; demotion only reduces traffic changes |
-| `steerer.turn_guard.wrong_wake_ceiling_per_week` | `2` | 0-50 | Wrong wakes a week above which a wake question drops to append |
-
-Every live fire is appended to the session's next request at once; a wake also gets a due time, and the quiescence worker's 60 s tick pushes it only if it is still undelivered, the session is idle with an open Remote Control stream, nothing now backs the wait, and the hourly cap allows it, recording why otherwise. `mike steer-questions status|effect|verify-arms|demote` read and act on the same state.
-
-### Cross-session calibration and directive proposals (runtime settings)
+### Steerer confidence thresholds and directive proposals (runtime settings)
 
 The cross-session worker re-reads its settings every 60 s and, on each new `eval.rollups` generation, runs the threshold pass and (with the `directive_proposer` toggle on; global, default **off**) the proposer. Group "Steering: cross-session calibration":
 
 | Setting | Default | What it does |
 |---|---|---|
-| `guard.calibration.input_mode` | `off` | `live` puts a `cal-v1` calibration block (per open question: labelled candidate precision, the corrected share, a fact-conditioned rate, the frustration-close share) and a fixed paragraph in the turn guard's call. Switch on only after `mike guard replay --calibration` shows precision with the block at or above precision without it |
-| `guard.calibration.min_labelled` | `20` | Labelled candidates a project needs for its own line; below it the all-projects line is used |
-| `guard.calibration.window_days` | `30` | Stated in the block's header |
-| `guard.threshold.mode` | `off` | `apply` sets each question's threshold to the lowest confidence whose Wilson lower bound clears the question's bar, within its floor and the ceiling; each applied change writes `steering.guard_thresholds` and a `config.change_log` row with via `calibration` |
-| `guard.threshold.min_labelled` | `30` | Labelled candidates needed before a threshold is calibrated |
+| `guard.threshold.mode` | `off` | `apply` sets the confidence threshold of the monitor-over-sleep steerer to the lowest confidence whose Wilson lower bound clears `guard.threshold.steerer_bar`, between a floor of 0.6 and the ceiling; each applied change writes `steering.guard_thresholds` and a `config.change_log` row with via `calibration` |
+| `guard.threshold.min_labelled` | `30` | Labelled fires needed, after weighting, before the threshold is calibrated |
 | `guard.threshold.hysteresis` | `0.05` | A candidate closer than this to the threshold in force is held |
 | `guard.threshold.cooldown_days` | `7` | A threshold changed more recently is held |
 | `guard.threshold.ceiling` | `0.95` | Upper bound on any calibrated threshold |
-| `guard.threshold.allow_lowering_for_wake` | `false` | Off keeps a wake question's threshold at or above its static value |
 | `guard.threshold.weight.operator` | `1.0` | How much one operator label counts toward a threshold's labelled total and precision (0 to 1; 0 ignores the source) |
 | `guard.threshold.weight.session_reply` | `1.0` | The same for a label taken from the session's own reply to a delivered note |
-| `guard.threshold.weight.session_end` | `0.8` | The same for a label inferred when the session ended |
-| `guard.threshold.weight.next_message` | `0.5` | The same for a label inferred from the operator's next message, the weakest source |
-| `guard.threshold.steerer_bar` | `0.75` | Wilson lower-bound precision the verifier and monitor-over-sleep steerers' fires (both steerers are off) must reach before their confidence threshold is raised; with no confidence level clearing it the pass records `below_bar` and keeps the threshold in force |
-| `directives.proposer.sources` | `["repeated_directive", "confirmed_handback"]` | Proposer sources; the tag and pattern sources are reported as unavailable |
+| `guard.threshold.steerer_bar` | `0.75` | Wilson lower-bound precision the fires of monitor-over-sleep must reach; with no confidence level clearing it the pass records `below_bar` and keeps the threshold in force |
+| `directives.proposer.sources` | `["repeated_directive"]` | Proposer sources; `recurring_failure_tag` and `recurring_pattern` are accepted and reported as unavailable |
 | `directives.proposer.window_days` | `30` | Evidence window |
 | `directives.proposer.min_sessions` | `2` | Sessions a directive must be restated in, one of them in a correcting message |
-| `directives.proposer.min_confirmed` | `3` | Confirmed authorised hand-backs needed |
 
-Proposals are listed and rejected on `/memory`; nothing is injected. `mike guard calibration [--as-of TS]` prints the snapshot; `mike directives backtest --corrections <jsonl> --turns <tsv>` reproduces `p8/directive_backtest.py`; `mike directives propose [--execute]` runs one proposer pass.
+Proposals are listed and rejected on `/memory`; nothing is injected. `mike directives backtest --corrections <jsonl> --turns <tsv>` reproduces `p8/directive_backtest.py`; `mike directives propose [--execute]` runs one proposer pass.
 
 ### Evaluation and dossier commands
 

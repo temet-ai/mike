@@ -115,6 +115,13 @@ fn classify_temet_work_openings_are_launcher() {
         "temet-work#284 is still waiting on you. If your step is done, run: temet-work ready",
         "mike#632 is still waiting on your answer",
         "Message 3 on mike#632 from reviewer-omit-115, its reviewer: please rebase",
+        "Review round 2 blocked temet-work#284. Fix each of its points:",
+        "CI failed on the commit pushed to mike#629 during its review. Fix these now",
+        "Your session has been started again so you can answer another agent of temet-work#391.",
+        "Your session ended and has been started again. You are still the reviewer of temet-work#391",
+        "Review the pull request for textkit#3: List the helpers in the README.",
+        "Round 97, stage tend. TemeT has closed what was finished.",
+        "You are this issue's planner: you plan the work.",
     ] {
         assert_eq!(typed(text), launcher_by(CaptureRule::A), "{text}");
     }
@@ -122,8 +129,44 @@ fn classify_temet_work_openings_are_launcher() {
         "why is mike#632 is still waiting on you?",
         "fix these, from the review",
         "ASDXZCz temet-work#284 is still waiting on you",
+        "Review the pull request for the reader, please",
+        "You are this issue's author, so say why",
     ] {
         assert_eq!(typed(text), person(), "{text}");
+    }
+}
+
+fn pasted(text: &str) -> String {
+    format!("<pasted_content id=\"0057\">\n{text}\n</pasted_content id=\"0057\">")
+}
+
+#[test]
+fn classify_paste_that_is_a_programs_whole_message_is_launcher() {
+    let message = pasted("temet-work: Fix these, from the review or the checks:\n- a check failed");
+    for text in [
+        message.clone(),
+        format!("[Request interrupted by user]\n{message}\n"),
+        format!(
+            "The user sent a new message while you were working:\n{message}\n\nThis is how Claude Code surfaces messages the user sends mid-turn."
+        ),
+    ] {
+        assert_eq!(typed(&text), launcher_by(CaptureRule::A), "{text}");
+    }
+    let from_a_peer = typed(&pasted("<hc from=\"t2ys\">Review found one failure</hc>"));
+    assert_eq!(from_a_peer.author, PromptAuthor::Peer);
+}
+
+#[test]
+fn classify_paste_with_typed_words_or_other_text_is_a_persons() {
+    let message = pasted("temet-work: Fix these, from the review or the checks:");
+    for text in [
+        format!("{message}\nwhy does it send you this?"),
+        format!("why does it send you this?\n{message}"),
+        format!("{message}\n{}", pasted("and this from my notes")),
+        pasted("error: could not compile `mike`"),
+        "[Request interrupted by user]\nstop, use the other branch".to_owned(),
+    ] {
+        assert_eq!(typed(&text), person(), "{text}");
     }
 }
 

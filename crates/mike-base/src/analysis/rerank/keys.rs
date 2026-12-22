@@ -1,9 +1,6 @@
 use super::RerankConfig;
 
 pub fn assign_rerank_key(config: &mut RerankConfig, key: &str, value: &serde_json::Value) -> bool {
-    if let Some(applied) = config.nightly.assign(key, value) {
-        return applied;
-    }
     match key {
         "rerank.enabled" => set(&mut config.enabled, value.as_bool()),
         "rerank.url" => set(
@@ -30,7 +27,6 @@ pub fn assign_rerank_key(config: &mut RerankConfig, key: &str, value: &serde_jso
                 .and_then(|v| usize::try_from(v).ok())
                 .map(|v| v.max(1)),
         ),
-        "rerank.tuning.enabled" => set(&mut config.tuning_enabled, value.as_bool()),
         "rerank.rescue_score" => set(&mut config.rescue_score, value.as_f64()),
         "rerank.search_no_project" => set(&mut config.search_no_project, value.as_bool()),
         "rerank.rescue_min_kept" => set(

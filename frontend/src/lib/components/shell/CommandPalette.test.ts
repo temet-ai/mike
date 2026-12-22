@@ -216,6 +216,29 @@ describe('CommandPalette — settings', () => {
 		expect(optionTexts().join(' ')).not.toContain('in its search words');
 	});
 
+	it("finds a switch that a part of mike declares by the part's own words", async () => {
+		settingsApiMock.getFeatures.mockResolvedValue([
+			{
+				key: 'sample_toggle',
+				enabled: true,
+				scope: 'global',
+				applies: 'immediate',
+				label: 'Sample switch',
+				description: 'Turns the zebra on.'
+			}
+		]);
+		const input = await renderPalette();
+		await vi.advanceTimersByTimeAsync(10);
+		for (const query of ['Sample switch', 'zebra']) {
+			typeQuery(input, query);
+			await tick();
+			expect(optionTexts()[0]).toContain('Sample switch');
+			expect(optionTexts()[0]).toContain('General › Global settings');
+		}
+		await pressEnter(input);
+		expect(gotoMock).toHaveBeenCalledWith('/settings?find=Sample%20switch');
+	});
+
 	it("opens the settings page with the switch searched for 'Live correction'", async () => {
 		const input = await renderPalette();
 		typeQuery(input, 'Live correction');

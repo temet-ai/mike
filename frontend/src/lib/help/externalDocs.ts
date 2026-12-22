@@ -51,7 +51,7 @@ export const EXTERNAL_DOCS: ExternalDoc[] = [
 	{
 		label: 'Decisions',
 		href: '/help/docs/decisions',
-		description: 'The switch, modes, track record and pre-check',
+		description: 'The switch, modes and track record',
 		group: 'project',
 		internal: true
 	},

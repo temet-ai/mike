@@ -20,15 +20,15 @@ async fn rollup(f: &Fixture, day_offset: i64, finished_hours_ago: i64) -> anyhow
 fn write(steerer: i64, rollup_id: i64, decision: &str, applied: f32) -> ThresholdWrite {
     ThresholdWrite {
         steerer_id: steerer,
-        question: "unbacked_wait".to_owned(),
+        question: "fire".to_owned(),
         scope: "global".to_owned(),
         project_id: None,
         rollup_id,
         rollup_finished_at: Utc::now(),
         window_start: Utc::now() - Duration::days(30),
         window_end: Utc::now(),
-        label_basis: "auto_shadow_gold_relayed".to_owned(),
-        question_mode: "shadow".to_owned(),
+        label_basis: "weighted_by_source".to_owned(),
+        question_mode: "append".to_owned(),
         threshold_mode: "apply".to_owned(),
         n_labelled: 40,
         precision_bar: 0.9,
@@ -79,13 +79,10 @@ async fn threshold_pass_in_apply_mode_writes_one_row_and_one_calibration_change(
     let Some(f) = fixture().await? else {
         return Ok(());
     };
-    let steerer = f
-        .handle
-        .steerer()
-        .guard_steerer()
-        .await?
-        .map(|g| g.id)
-        .unwrap_or_default();
+    let steerer: i64 =
+        sqlx::query_scalar("SELECT id FROM steering.steerers WHERE name = 'refocus'")
+            .fetch_one(f.handle.pool())
+            .await?;
     let r = rollup(&f, 1, 1).await?;
     let changes = f
         .handle
@@ -109,7 +106,7 @@ async fn threshold_pass_in_apply_mode_writes_one_row_and_one_calibration_change(
     let in_force = f
         .handle
         .steerer()
-        .thresholds_in_force(steerer, Utc::now() + Duration::minutes(1))
+        .fire_thresholds_in_force(Utc::now() + Duration::minutes(1))
         .await?;
     assert_eq!(in_force.len(), 1);
     assert!((in_force[0].applied_threshold - 0.85).abs() < 1e-6);

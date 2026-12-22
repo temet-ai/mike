@@ -35,16 +35,15 @@
 	}
 
 	const STEERER_DESCRIPTIONS: Record<string, string> = {
-		verifier:
-			'Watches for completion claims ("done", "fixed", "should work") when the evidence — ' +
-			'test runs, committed files, build output — is absent from the same turn. ' +
+		'monitor-over-sleep':
+			'Watches for a session that waits on a job with a sleep loop. ' +
 			'Fires a redirect nudge on the next turn.'
 	};
 
 	const STEERER_FIXTURE: SteererData = {
-		steererDisplayName: 'VerifierSteerer',
-		steererName: 'verifier',
-		description: STEERER_DESCRIPTIONS['verifier'] ?? null,
+		steererDisplayName: 'Monitor over sleep',
+		steererName: 'monitor-over-sleep',
+		description: STEERER_DESCRIPTIONS['monitor-over-sleep'] ?? null,
 		authority: 'redirect',
 		mode: 'augment',
 		events: [
@@ -53,17 +52,16 @@
 				verdict: 'fired',
 				confidence: 0.91,
 				gateReason:
-					'The assistant claimed completion but the test suite was not run ' +
-					'and the changed file was not committed. Fired to redirect to the verification step.',
+					'The assistant started a build in the background and then slept in a loop to wait for it. ' +
+					'Fired to redirect to Monitor.',
 				payloadText:
-					'[bigbro steerer] VerifierSteerer detected a verifier pattern.\n\n' +
-					'Current state: You claimed the task is complete, but:\n' +
-					'- No test run output was produced\n' +
-					'- The changed file (crates/mike/src/auth/jwt.rs) is uncommitted\n\n' +
+					'[bigbro steerer] Monitor over sleep detected a sleep loop.\n\n' +
+					'Current state: A build runs in the background, and:\n' +
+					'- Three Bash calls slept for 60 seconds each\n' +
+					'- None of them read the build output (.deploy/build.log)\n\n' +
 					'Next steps:\n' +
-					'(1) Run `cargo nextest run -p mike --test auth` and paste the output\n' +
-					'(2) Commit the file with a descriptive message\n' +
-					'(3) Confirm completion with the test output as evidence\n\n' +
+					'(1) Watch the build with Monitor\n' +
+					'(2) Read the output when it ends\n\n' +
 					'Please confirm alignment before proceeding.',
 				triggerRequestId: 1807,
 				sentRequestId: 1808
@@ -118,11 +116,11 @@
 
 		const nameEl = canvasElement.querySelector('.ss-name');
 		await expect(nameEl).not.toBeNull();
-		await expect(nameEl?.textContent?.trim()).toBe('VerifierSteerer');
+		await expect(nameEl?.textContent?.trim()).toBe('Monitor over sleep');
 
 		const descEl = canvasElement.querySelector('.ss-desc');
 		await expect(descEl).not.toBeNull();
-		await expect(descEl?.textContent).toContain('completion claims');
+		await expect(descEl?.textContent).toContain('sleep loop');
 
 		const expandBtn = canvas.getByRole('button', {
 			name: /show interventions|hide interventions/i

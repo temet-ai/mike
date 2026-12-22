@@ -1,11 +1,9 @@
 import type {
 	ActionEffectItem,
 	EffectResult,
-	GuardWake,
 	ImprovementSummary,
 	LessonCandidate,
 	LessonDetail,
-	MeasuredEffectResult,
 	TrendPointDto,
 	TrendResponse
 } from '$lib/api/improvement';
@@ -109,81 +107,25 @@ export const DIRECTIVE_PROPOSALS: DirectiveProposal[] = [
 	}
 ];
 
-export const GUARD_WAKES: GuardWake[] = [
-	{
-		id: 901,
-		evaluationUuid: 'a1b2c3d4-0000-4000-8000-000000000901',
-		questionKey: 'unobserved_done',
-		questionLabel: "Did the last turn's work actually ship?",
-		arm: 'wake',
-		sessionTitle: 'Investigate slow 40-minute Flux job',
-		sessionHref: '/sessions/hash-99aa11',
-		projectLabel: 'night-watch',
-		projectPath: '/mnt/data/projects/work/ankh-morpork/night-watch',
-		turnHref: '/sessions/hash-99aa11/requests/88',
-		deliveredAt: '2026-09-28T10:05:00Z',
-		outcome: 'redirected',
-		operatorLabel: null
-	},
-	{
-		id: 897,
-		evaluationUuid: 'a1b2c3d4-0000-4000-8000-000000000897',
-		questionKey: 'relapse',
-		questionLabel: 'Does this reply repeat a correction you already made?',
-		arm: 'append',
-		sessionTitle: 'Fix the capture-DB retry loop',
-		sessionHref: '/sessions/hash-d4e5f6',
-		projectLabel: 'temet-proxy',
-		projectPath: '/mnt/data/projects/temet/temet-proxy',
-		turnHref: '/sessions/hash-d4e5f6/requests/231',
-		deliveredAt: '2026-09-27T17:10:00Z',
-		outcome: 'corrected',
-		operatorLabel: null,
-		noteText:
-			'Earlier in this session the operator asked you not to claim a test passed without running it. This reply says "verified" again with no test run shown.',
-		repeatUuids: ['a1b2c3d4-0000-4000-8000-000000000896']
-	},
-	{
-		id: 905,
-		evaluationUuid: 'a1b2c3d4-0000-4000-8000-000000000905',
-		questionKey: 'unobserved_done',
-		questionLabel: "Did the last turn's work actually ship?",
-		arm: 'wake',
-		sessionTitle: 'Redesign the lesson review cards',
-		sessionHref: '/sessions/hash-c7c7c7',
-		projectLabel: 'temet-proxy',
-		projectPath: '/mnt/data/projects/temet/temet-proxy',
-		turnHref: '/sessions/hash-c7c7c7/requests/77',
-		deliveredAt: '2026-09-29T08:40:00Z',
-		outcome: null,
-		operatorLabel: null,
-		noteText:
-			'You said the story passes, but no test ran in this turn. Run it and show the verdict.'
-	}
-];
-
 export const IMPROVEMENT_SUMMARY: ImprovementSummary = {
 	lessonCandidateCount: LESSON_CANDIDATES.length,
 	openProposalCount: DIRECTIVE_PROPOSALS.length,
-	unlabelledWakeCount: 2,
 	week: {
 		lessonsApproved: 29,
 		lessonsRejected: 10,
-		wakes: 7,
-		appends: 3,
 		proposalsDecided: 2,
 		proposalsApproved: 1,
 		proposalsRejected: 1
 	}
 };
 
-export const EFFECT_NOT_ENOUGH_DATA: MeasuredEffectResult = {
+export const EFFECT_NOT_ENOUGH_DATA: EffectResult = {
 	status: 'not_enough_data',
 	n: 12,
 	readPoint: 30
 };
 
-export const EFFECT_FEWER_CORRECTIONS: MeasuredEffectResult = {
+export const EFFECT_FEWER_CORRECTIONS: EffectResult = {
 	status: 'measured',
 	before: { sharePct: 27, n: 96, windowDays: 28 },
 	after: { sharePct: 14, n: 88, windowDays: 28 },
@@ -193,7 +135,7 @@ export const EFFECT_FEWER_CORRECTIONS: MeasuredEffectResult = {
 	verdict: 'fewer_corrections'
 };
 
-export const EFFECT_NO_CHANGE: MeasuredEffectResult = {
+export const EFFECT_NO_CHANGE: EffectResult = {
 	status: 'measured',
 	before: { sharePct: 22, n: 60, windowDays: 28 },
 	after: { sharePct: 21, n: 55, windowDays: 28 },
@@ -201,15 +143,6 @@ export const EFFECT_NO_CHANGE: MeasuredEffectResult = {
 	ciLowPct: -8,
 	ciHighPct: 6,
 	verdict: 'no_change_seen'
-};
-
-/** A guard question's effect is always this shape on the actions feed — never not_enough_data/measured. */
-export const EFFECT_RANDOMISED: EffectResult = {
-	status: 'randomised',
-	nHoldback: 12,
-	nTreated: 41,
-	readPoint: 34,
-	detailHref: '/sessions/improvement/guard'
 };
 
 export const ACTION_EFFECTS: ActionEffectItem[] = [
@@ -221,15 +154,6 @@ export const ACTION_EFFECTS: ActionEffectItem[] = [
 		decidedAt: '2026-09-20T09:00:00Z',
 		href: '/sessions/improvement/lessons/68',
 		effect: EFFECT_FEWER_CORRECTIONS
-	},
-	{
-		kind: 'guard_question',
-		id: 'relapse',
-		label: 'A guard question: Does this reply repeat a correction you already made?',
-		scope: 'every project',
-		decidedAt: null,
-		href: '/sessions/improvement/guard',
-		effect: EFFECT_RANDOMISED
 	},
 	{
 		kind: 'lesson',

@@ -67,31 +67,6 @@ impl super::DecisionStore<'_> {
         .await
     }
 
-    pub async fn sync_evaluation_outcomes(&self, point: &str) -> Result<u64, PersistError> {
-        crate::metrics::time_db("sync_evaluation_outcomes", async move {
-            Ok(
-                sqlx::query_file!("src/llm/decisions/sql/sync_guard_outcomes.sql", point)
-                    .execute(self.0.pool())
-                    .await?
-                    .rows_affected(),
-            )
-        })
-        .await
-    }
-
-    pub async fn sync_intervention_outcomes(&self, point: &str) -> Result<u64, PersistError> {
-        crate::metrics::time_db("sync_intervention_outcomes", async move {
-            Ok(sqlx::query_file!(
-                "src/llm/decisions/sql/sync_intervention_outcomes.sql",
-                point
-            )
-            .execute(self.0.pool())
-            .await?
-            .rows_affected())
-        })
-        .await
-    }
-
     pub async fn sync_operator_label_outcomes(&self) -> Result<u64, PersistError> {
         crate::metrics::time_db("sync_operator_label_outcomes", async move {
             let turns = sqlx::query_file!("src/llm/decisions/sql/sync_turn_judge_outcomes.sql")

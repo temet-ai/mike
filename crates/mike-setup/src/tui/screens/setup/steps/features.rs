@@ -86,7 +86,7 @@ pub(in super::super) fn plan_panel(inputs: &FeatureInputs) -> Panel<Preset> {
             Preset::Everything,
             "Everything",
             format!(
-                "All {all} switches on the settings page, including the ones that send captured text to OpenRouter (steerers, turn judge, session judge, lesson proposer, turn guard) and the ones that rewrite requests and responses. The ones that call a model do nothing until a provider is set up in the next steps."
+                "All {all} switches on the settings page, including the ones that send captured text to OpenRouter (steerers, turn judge, session judge, lesson proposer) and the ones that rewrite requests and responses. The ones that call a model do nothing until a provider is set up in the next steps."
             ),
         )
         .command("mike features everything"),
