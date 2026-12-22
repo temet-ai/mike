@@ -116,16 +116,13 @@ async fn create_lesson_without_a_project_writes_nothing_on_the_sentinel() -> any
     let project = test_support::seed_project(handle.pool(), "create-lesson-project").await?;
     let sentinel = handle.sentinel_project_id().await?;
     let unplaced = uuid::Uuid::new_v4().to_string();
-    let placed = uuid::Uuid::new_v4().to_string();
-    for (session, project) in [(&unplaced, sentinel), (&placed, project)] {
-        test_support::seed_two_sessions(
-            handle.pool(),
-            session,
-            &uuid::Uuid::new_v4().to_string(),
-            project,
-        )
+    let placed = uuid::Uuid::new_v4();
+    test_support::seed_two_sessions(handle.pool(), &unplaced, &placed.to_string(), sentinel)
         .await?;
-    }
+    handle
+        .assign_session_project(placed, "create-lesson-project")
+        .await
+        .map_err(|error| anyhow::anyhow!("{error:?}"))?;
     let mut state = AppState::new(ProxyConfig::for_tests_in_memory()).await?;
     state.persist = Some(handle.clone());
 
@@ -135,7 +132,7 @@ async fn create_lesson_without_a_project_writes_nothing_on_the_sentinel() -> any
         StatusCode::NOT_FOUND
     );
     assert_eq!(
-        post_lesson(&state, Some(&placed)).await?,
+        post_lesson(&state, Some(&placed.to_string())).await?,
         StatusCode::CREATED
     );
     let projects: Vec<i64> = sqlx::query_scalar("SELECT project_id FROM memory.lessons")
