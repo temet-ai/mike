@@ -11,7 +11,8 @@ The worked example is `POST /api/sessions/{id}/context`: read
 
 ## 1. The handler
 
-- The handler lives in the module of the feature it serves, with its tests in a sibling file.
+- The handler lives in the `api/` of the crate that holds the feature, with its tests in a sibling file;
+  `scripts/lint-rust-architecture` refuses axum elsewhere.
 - Take `State(state)` of the feature's own layer (`KnowledgeState`, `LaunchState`, `BaseState`;
   `AppState` only from `mike-features` up), `Path(id): Path<String>`, then `Json(body)` or
   `Query(q)`; return `Result<Json<Answer>, StatusCode>`.

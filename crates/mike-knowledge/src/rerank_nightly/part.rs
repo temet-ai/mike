@@ -1,13 +1,11 @@
 use std::cmp::Ordering;
 use std::time::Duration;
 
-use axum::extract::FromRef;
-
 use super::first_ten::GRADING_PROMPT;
 use super::records::seed_from_pass_trace;
-use super::rerank_pass::rerank_pass;
 use super::spawn_rerank_nightly;
-use crate::parts::{Job, Part, PartSettings, Route, SettingReader};
+use crate::api::project_knowledge::rerank_pass::rerank_pass;
+use crate::parts::{FromRef, Job, Part, PartSettings, Route, SettingReader};
 use crate::search_ranking::tuning;
 use crate::semantic::KnowledgeState;
 use crate::settings::SettingApplies;

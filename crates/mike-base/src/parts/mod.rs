@@ -1,10 +1,5 @@
-use axum::extract::FromRef;
-use axum::handler::Handler;
-use axum::routing::{MethodRouter, delete, get, patch, post, put};
-
 use crate::feature_toggles::{FeatureToggles, ToggleApplies};
 use crate::settings::SettingMeta;
-use crate::web_base::route_manifest::RouteEntry;
 use crate::worker_state::WorkerSpec;
 
 pub mod registry;
@@ -12,6 +7,7 @@ pub mod settings;
 #[cfg(test)]
 mod tests;
 
+pub use crate::web_base::route_manifest::{FromRef, Route};
 pub use registry::{register, registered};
 pub use settings::{PartSettings, SettingReader};
 
@@ -69,37 +65,6 @@ impl<S: 'static> Job<S> {
             records,
             every_machine: None,
             start: Box::new(move |state| start(&T::from_ref(state))),
-        }
-    }
-}
-
-pub struct Route<S> {
-    pub entry: RouteEntry,
-    pub handler: MethodRouter<S>,
-    pub waited: bool,
-}
-
-impl<S: Clone + Send + Sync + 'static> Route<S> {
-    pub fn new<T: 'static>(entry: RouteEntry, handler: impl Handler<T, S>) -> Self {
-        let handler = match entry.method {
-            "GET" => get(handler),
-            "POST" => post(handler),
-            "PUT" => put(handler),
-            "PATCH" => patch(handler),
-            "DELETE" => delete(handler),
-            _ => MethodRouter::new(),
-        };
-        Self {
-            entry,
-            handler,
-            waited: false,
-        }
-    }
-
-    pub fn waited(self) -> Self {
-        Self {
-            waited: true,
-            ..self
         }
     }
 }

@@ -376,7 +376,7 @@ The path from database to MCP tool, as pointers into the sections that own each 
 
 1. **Migration** — a new file under `crates/mike-base/src/store/persistence/migrations/`; see §12 for naming, ordering and the walkthrough.
 2. **Query and sqlx cache** — `sqlx::query!`/`query_as!` in the owning `store/persistence/` module, then refresh `.sqlx/` with `scripts/sqlx-prepare` (never raw `cargo sqlx prepare`, which empties `.sqlx/` while it runs); see §9.
-3. **Inspect route** — a thin handler in the feature's module, declared in its `part.rs` with a `Coverage` choice (new routes default to `Exempt`); see §2. A setting, toggle or background job goes in the same file.
+3. **Inspect route** — a thin handler in the `api/` of the feature's crate, declared in the feature's `part.rs` with a `Coverage` choice (new routes default to `Exempt`); see §2. A setting, toggle or background job goes in the same file.
 4. **MCP tool** (only when a real workflow needs it) — the tool in `crates/mike-mcp/src/tools/<domain>.rs`, listed in `catalogue.rs` `all_tools` (and `CORE_TOOL_NAMES` if it belongs in the core profile), dispatched in `dispatch.rs` `call_tool`; `crates/mike-mcp/tests/manifest_coverage.rs` ties the tool to its manifest entry and rejects orphans; see §3.
 5. **Tests** — by the four-tier taxonomy in §8; DB-backed tests take a database through `TestDb::acquire`, `acquire_shared` or `acquire_isolated` (§9) and run with `make test-db`.
 

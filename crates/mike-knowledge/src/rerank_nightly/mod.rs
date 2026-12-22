@@ -11,7 +11,6 @@ pub mod part;
 #[cfg(test)]
 mod part_tests;
 pub mod records;
-pub mod rerank_pass;
 pub mod run_now;
 pub mod search_decide;
 pub mod tune;

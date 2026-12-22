@@ -235,6 +235,7 @@ pub mod query_vector_cache;
 pub mod read_outside;
 pub mod recent;
 pub mod rerank_page;
+pub mod rerank_pass;
 pub mod rescue;
 pub mod retrieval;
 pub mod twins;

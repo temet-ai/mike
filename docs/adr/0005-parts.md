@@ -32,7 +32,8 @@ state of its own layer, such as `KnowledgeState`, and `part()` stays generic ove
 
 **How a part is added.**
 
-1. Write the feature in one module of its crate, with a `part.rs`.
+1. Write the feature in one module of its crate, with a `part.rs`; its handlers go in that crate's
+   `api/`, the only place `scripts/lint-rust-architecture` allows axum.
    `crates/mike-knowledge/src/rerank_nightly/part.rs` is the example.
 2. Add its `part()` to `all()` in `crates/mike/src/parts.rs`.
 3. Run `scripts/cx nextest run -p mike parts::`. It names the part and the fix for a key declared

@@ -6,7 +6,7 @@ use axum::{
 };
 use serde_json::json;
 
-use super::{RunNow, run_pass_now};
+use crate::rerank_nightly::{RunNow, run_pass_now};
 use crate::semantic::KnowledgeState;
 use crate::worker_state::Skip;
 
