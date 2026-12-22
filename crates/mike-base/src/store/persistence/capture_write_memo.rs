@@ -12,7 +12,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use chrono::{DateTime, Utc};
 
-#[cfg(any(test, feature = "test-seams"))]
 use super::capture_retry::{self, WriteFailure};
 use super::{PersistError, PersistHandle};
 
@@ -97,7 +96,6 @@ impl PersistHandle {
         self.with_capture_holds(|holds| holds.newest.filter(|_| !holds.write_failed))
     }
 
-    #[cfg(any(test, feature = "test-seams"))]
     pub fn note_capture_write_outcome<T>(&self, written: &Result<T, PersistError>) {
         let outcomes = self.memo::<CaptureWriteOutcomes>();
         let counter = match written {

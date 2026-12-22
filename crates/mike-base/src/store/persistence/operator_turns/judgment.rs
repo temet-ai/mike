@@ -52,7 +52,7 @@ impl PersistHandle {
             .await?;
 
             for turn_id in &turn_ids {
-                crate::store::persistence::operator_turns::aggregates::materialize_turn_aggregates(
+                crate::store::persistence::turn_lifecycle::materialize_turn_aggregates(
                     &mut tx, *turn_id,
                 )
                 .await?;

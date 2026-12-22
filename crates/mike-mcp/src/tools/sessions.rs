@@ -189,8 +189,9 @@ fn get_session_head_tool() -> Tool {
         Cow::Borrowed(
             "Light polling variant of get_session. Returns only: session_id, last_status, \
              newest_request_id, newest_request_number, originating_operator_prompt \
-             (the user_prompt of the first operator-kind turn; null until one exists), \
-             prompt_kind_counts (turn count per prompt_kind code: operator, activity-label, \
+             (the prompt of the first turn a person or the session's launcher opened; null until one \
+             exists), prompt_kind_counts (turn count per prompt_kind code: operator, \
+             launcher-prompt, activity-label, \
              hook-feedback, teammate-message, session-recap, background-event, compaction, \
              analysis-probe; every code is present, 0 when none), kind, launcher, launched_for, lifecycle \
              (active, open, idle or ended), ended_at and ended_reason. \

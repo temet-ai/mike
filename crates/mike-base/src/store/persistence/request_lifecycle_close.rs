@@ -1,4 +1,4 @@
-use super::PersistHandle;
+use super::{PersistError, PersistHandle};
 use crate::store::models::{RequestId, is_fallback};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,6 +18,37 @@ impl AbortCause {
             AbortCause::ProxyShutdown => "proxy shut down during the request",
         }
     }
+}
+
+pub(crate) async fn find_open_turn_for_session(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    session_db_id: i64,
+) -> Result<Option<i64>, PersistError> {
+    let open_turn_id = sqlx::query_scalar!(
+        "SELECT id FROM memory.operator_turns
+          WHERE session_id = $1 AND closed_at IS NULL",
+        session_db_id,
+    )
+    .fetch_optional(&mut **tx)
+    .await?;
+    Ok(open_turn_id)
+}
+
+pub(crate) async fn close_open_turn_for_session(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    session_db_id: i64,
+) -> Result<Option<i64>, PersistError> {
+    let aborted_turn_id: Option<i64> = sqlx::query_scalar!(
+        "UPDATE memory.operator_turns t
+     SET closed_at = NOW()
+    WHERE t.session_id = $1
+      AND t.closed_at  IS NULL
+    RETURNING t.id",
+        session_db_id,
+    )
+    .fetch_optional(&mut **tx)
+    .await?;
+    Ok(aborted_turn_id)
 }
 
 impl PersistHandle {

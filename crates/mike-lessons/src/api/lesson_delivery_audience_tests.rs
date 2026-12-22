@@ -72,7 +72,7 @@ async fn given(state: &AppState, f: &Fixture) -> anyhow::Result<Vec<i64>> {
 
 #[tokio::test]
 async fn for_prompt_withholds_operator_lessons_from_stage_sessions() -> anyhow::Result<()> {
-    let f = Fixture::boot().await?;
+    let f = Fixture::shared().await?;
     let third = f.lessons[1] + 1000;
     let ids = [f.lessons[0], f.lessons[1], third];
     let state = route_on(&f, snapshot(ids)).await?;

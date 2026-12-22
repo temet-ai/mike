@@ -3,9 +3,9 @@ use std::collections::HashMap;
 use sqlx::PgConnection;
 
 use super::derive::{MessageKey, plan_sent_messages, sent_messages_split, whole_sent_envelope};
-use super::store::{SentRow, insert_sent_messages, sent_message_ids};
-#[cfg(any(test, feature = "test-seams"))]
-use super::store::{set_sent_envelopes, set_sent_message_counts};
+use super::store::{
+    SentRow, insert_sent_messages, sent_message_ids, set_sent_envelopes, set_sent_message_counts,
+};
 use crate::store::persistence::PersistError;
 use crate::store::persistence::messages::{CanonicalMessage, canonical_clean_messages};
 
@@ -83,7 +83,6 @@ pub async fn write_planned_sent_messages(
     insert_sent_messages(conn, &rows, &known).await
 }
 
-#[cfg(any(test, feature = "test-seams"))]
 pub async fn stamp_sent_plan_columns(
     conn: &mut PgConnection,
     request_id: i64,

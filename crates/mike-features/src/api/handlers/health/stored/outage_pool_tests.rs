@@ -51,13 +51,26 @@ async fn a_starved_background_pool_is_not_a_capture_outage() -> anyhow::Result<(
     db.cleanup().await
 }
 
+async fn write_one_capture(persist: &PersistHandle) -> anyhow::Result<()> {
+    let session_id = uuid::Uuid::new_v4().to_string();
+    let req = crate::store::tests::make_test_request(
+        Some(crate::store::models::RequestId::from_raw(95_401)),
+        &session_id,
+    );
+    persist
+        .capture()
+        .insert_request_initial(&req, true, crate::store::persistence::IdMode::Ensure)
+        .await?;
+    Ok(())
+}
+
 #[tokio::test]
 async fn saved_capture_writes_answer_the_outage_check_without_a_ping() -> anyhow::Result<()> {
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
     let (state, persist) = refresher_state_on_background_pool(&db).await?;
-    persist.note_capture_write_outcome(&Ok(()));
+    write_one_capture(&persist).await?;
     let stall = starve_pool(persist.capture().pool(), HOLD).await?;
     let busy = reading(&state).await;
     let idle = reading(&state).await;
@@ -83,7 +96,7 @@ async fn a_failed_capture_write_still_asks_the_database() -> anyhow::Result<()> 
         return Ok(());
     };
     let (state, persist) = refresher_state_on_background_pool(&db).await?;
-    persist.note_capture_write_outcome(&Ok(()));
+    write_one_capture(&persist).await?;
     persist.note_capture_write_outcome::<()>(&Err(sqlx::Error::PoolTimedOut.into()));
     let stall = starve_pool(persist.capture().pool(), HOLD).await?;
     let during = reading(&state).await;

@@ -69,7 +69,7 @@ The [Rust test rules](../.claude/rules/rust-database-reliability.md#tests) cover
 reuse, pure versus integration coverage, controlled clocks and waiting for complete state.
 Examples are `proxy-forward/src/health_tests.rs` for timer boundaries,
 `mike-features/src/judge_worker/ownership_tests.rs` for virtual time around real I/O,
-and `mike-capture/src/cross_crate_tests/placement_held_tests.rs` for waiting for both committed rows
+and `mike-base/src/store/placement_held_tests.rs` for waiting for both committed rows
 and in-memory release. All three paths are under `crates/`.
 
 ## Builds share one machine-wide limit

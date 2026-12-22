@@ -1,4 +1,5 @@
 pub mod agent_dispatch_reads;
+pub mod agent_instance_capture;
 pub mod agents;
 pub mod assemble;
 pub mod capture_classification;
@@ -14,6 +15,10 @@ pub mod connect_existing_tests;
 pub mod content_search;
 pub mod conversation_reads;
 pub mod dispatch_instances;
+#[cfg(test)]
+pub mod dispatch_instances_pairing_tests;
+#[cfg(test)]
+pub mod dispatch_instances_tests;
 pub mod error;
 pub mod feature_toggles;
 pub mod feed_memo;
@@ -36,11 +41,14 @@ pub mod machine_home;
 pub mod machine_merge;
 pub mod memo_slot;
 pub mod message_repair;
+#[cfg(test)]
+mod message_repair_tests;
 pub mod messages;
 pub mod meta;
 pub mod migrations;
 pub mod model_usage;
 pub mod new_session_hook;
+pub mod opening_launch;
 pub mod operator_turns;
 pub mod origin_backfill;
 pub mod placement_hold;
@@ -51,15 +59,57 @@ pub mod project_identity;
 pub mod project_placement;
 pub mod project_state;
 pub mod prompt_classification;
+#[cfg(test)]
+mod prompt_in_loop_backfill_tests;
 pub mod reconstruct;
 pub mod rehydrate;
+pub mod request_admission;
 pub mod request_body_compaction;
 pub mod request_ids;
 pub mod request_integrity_backfill;
 pub mod request_lifecycle_close;
-pub mod request_writer;
+pub mod request_record;
+pub mod request_record_insert;
+pub mod request_record_parts;
+#[cfg(test)]
+mod request_record_placement_db_tests;
+pub mod request_record_turn;
+pub mod request_snapshot;
+pub mod request_snapshot_prep;
+#[cfg(any(test, feature = "test-seams"))]
+pub mod request_snapshot_test_seams;
+#[cfg(test)]
+pub mod request_snapshot_tests_diagnostics;
+#[cfg(test)]
+pub mod request_snapshot_tests_reconnect;
+#[cfg(test)]
+pub mod request_snapshot_tests_summary;
+pub mod request_write;
+pub mod request_write_aux;
+#[cfg(test)]
+pub mod request_write_capture_integrity_tests;
+pub mod request_write_message_bridge;
+pub mod request_write_orchestrator;
+#[cfg(test)]
+pub mod request_write_tests_author_kind;
+#[cfg(test)]
+pub mod request_write_tests_dedup;
+#[cfg(test)]
+pub mod request_write_tests_message_reuse;
+#[cfg(test)]
+pub mod request_write_tests_replay;
+#[cfg(test)]
+pub mod request_write_tests_sent_body;
+#[cfg(test)]
+pub mod request_write_tests_session_prompt_lane;
+#[cfg(test)]
+pub mod request_write_tests_system_prompt_id;
+pub mod request_write_tool_io;
+pub mod request_write_worker_producer;
 pub mod retention;
 pub mod row_gate;
+#[cfg(test)]
+mod row_rewrite_tests;
 pub mod runtime;
 pub mod scoped_work;
 pub mod sent_content;
@@ -93,16 +143,22 @@ pub mod text_sanitize;
 pub mod tool_errors;
 pub mod tool_use_stats;
 pub mod tools;
+pub mod turn_lifecycle;
 pub mod turn_origin_repair;
 pub mod unresolved_session_backfill;
 pub mod work_items;
 pub mod work_items_backfill;
 pub mod worker_leases;
+#[cfg(test)]
+mod worker_repair_migration_tests;
 pub mod workspace;
 
+use std::collections::HashSet;
+use std::sync::Arc;
 use std::time::Duration;
 
 use sqlx::PgPool;
+use tokio::sync::RwLock;
 
 pub use capture_write_memo::CaptureWriteCounts;
 pub use error::PersistError;
@@ -114,7 +170,9 @@ pub use capture_classification::{extract_system_blocks_from_body, session_prompt
 #[cfg(any(test, feature = "test-seams"))]
 pub use id_resolvers::resolve_session_id;
 pub use placement_hold::{PLACEMENT_WAIT, PlacementWatch, Placing};
-pub use request_writer::{HeldPolicy, Recorded, RecordedRow};
+pub use request_record::{HeldPolicy, Recorded, RecordedRow};
+pub use request_write::IdMode;
+pub use request_write::{RequestInsertOutcome, RowInsert};
 pub use row_gate::{RowState, RowWrite, RowWriteFuture};
 
 /// Whether connecting may apply this binary's embedded migrations.
@@ -139,6 +197,7 @@ pub struct PersistHandle {
     pub pool: PgPool,
     pools: pool_classes::PoolClasses,
     active_target: ActiveDbTarget,
+    main_lane_captured: Arc<RwLock<HashSet<i64>>>,
     judge_ownership_capacity: judge_ownership::JudgeOwnershipCapacity,
     llm_leases: worker_leases::LeaseMemo,
     pub id_cache: id_cache::IdCache,

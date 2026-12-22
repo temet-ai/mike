@@ -89,10 +89,14 @@ pub async fn apply_session_lessons_counted(
         return CountedLessons::skipped();
     }
 
-    let (query, _) = super::session_lessons_query::conversation_query(body_bytes, captured_prompts);
+    let ask = super::session_lessons_query::conversation_ask(body_bytes, captured_prompts);
+    let query = ask.query;
     if !matches!(turn_origin, TurnOrigin::Primary | TurnOrigin::PrimaryFirst) {
         return CountedLessons::skipped();
     }
+    snapshot
+        .relevance
+        .want_state(session_id, &query, &ask.newest_prompt);
     if is_tool_loop && !snapshot.relevance.query_ready(session_id, &query) {
         return CountedLessons::skipped();
     }

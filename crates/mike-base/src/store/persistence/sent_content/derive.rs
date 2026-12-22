@@ -28,7 +28,7 @@ pub(crate) fn sent_messages_split(sent: &[u8]) -> bool {
     top_level_array_span(sent, "messages").is_some()
 }
 
-pub fn sent_envelope(
+pub(crate) fn sent_envelope(
     original: &[u8],
     original_envelope: Option<&[u8]>,
     sent: &[u8],

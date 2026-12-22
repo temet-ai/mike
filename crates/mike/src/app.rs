@@ -1,14 +1,10 @@
 use axum::Router;
 use axum::routing::any;
-use mike_capture::store::persistence::capture_repo::install_request_writer;
 
 use crate::proxy::handler::proxy_handler;
 use crate::state::AppState;
 
 pub fn proxy_router(state: AppState) -> Router {
-    if let Some(persist) = state.persist() {
-        install_request_writer(persist);
-    }
     let policy = crate::web_base::host_guard::LocalAccessPolicy::proxy(&state.config);
     Router::new()
         .route("/v1/{*rest}", any(proxy_handler))

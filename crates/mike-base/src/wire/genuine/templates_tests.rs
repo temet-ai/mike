@@ -6,6 +6,7 @@ fn operator(text: &str) -> PromptClass {
         last_user_message: None,
         author: "operator",
         has_agent_id: false,
+        session: SessionPromptFacts::default(),
     })
 }
 
@@ -15,6 +16,7 @@ fn live(text: &str, last_user_message: &str, author: &str, has_agent_id: bool) -
         last_user_message: Some(last_user_message),
         author,
         has_agent_id,
+        session: SessionPromptFacts::default(),
     })
 }
 

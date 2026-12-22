@@ -6,6 +6,7 @@ use super::delivery::attention_message_uuid;
 use super::registry::Registry;
 use crate::change_feed::Drained;
 use crate::store::persistence::PersistHandle;
+use crate::store::persistence::request_write::IdMode;
 use crate::store::persistence::test_support::acquire_ephemeral_db;
 
 struct Item<'a> {
@@ -40,25 +41,11 @@ async fn add_request(
     agent: Option<&str>,
     at: DateTime<Utc>,
 ) -> anyhow::Result<()> {
-    let session = persist.launch().ensure_session_exists(session_uuid).await?;
-    sqlx::query(
-        "INSERT INTO requests.requests (
-             session_id, project_id, method_id, path, is_streaming, message_count, is_tool_loop,
-             status_id, params, last_user_message, human_prompt, turn_type_id, turn_origin_id,
-             created_at, claude_code_agent_id
-         )
-         SELECT s.id, s.project_id, m.id, '/v1/messages', false, 1, false,
-                st.id, '{}'::jsonb, '', '', tt.id, o.id, $2, $3
-           FROM sessions.sessions s, requests.methods m, requests.statuses st,
-                requests.turn_types tt, requests.turn_origins o
-          WHERE s.id = $1 AND m.code = 'POST' AND st.code = 'complete'
-            AND tt.code = 'user_prompt' AND o.code = 'primary'",
-    )
-    .bind(session)
-    .bind(at)
-    .bind(agent)
-    .execute(persist.pool())
-    .await?;
+    let mut req = crate::store::tests::make_test_request_with_timestamp(None, session_uuid, at);
+    req.claude_code_agent_id = agent.map(str::to_owned);
+    persist
+        .insert_request_initial(&req, true, IdMode::Ensure)
+        .await?;
     Ok(())
 }
 

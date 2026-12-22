@@ -347,3 +347,19 @@ fn reminder_text_catalogs_only_withheld_topics_and_gives_the_rest_in_full() {
     assert!(!text.contains("prefer set-based SQL"), "{text}");
     assert!(!text.contains("toggle-naming"), "{text}");
 }
+
+#[tokio::test]
+async fn proxy_request_asks_for_the_session_state_of_its_newest_prompt() -> anyhow::Result<()> {
+    let snap = LessonSnapshot::from_pairs([(1, vec![("correction".into(), "rule".into())])]);
+    let session = uuid::Uuid::new_v4().to_string();
+    injected_ids(&snap, &session).await?;
+    let pending = snap.relevance.take_pending("model", None).await;
+    let prompt = "make targets sweep_at_startup";
+    assert_eq!(
+        pending.states,
+        vec![crate::lesson_cache::situation::WantedState::new(
+            &session, prompt, prompt
+        )]
+    );
+    Ok(())
+}

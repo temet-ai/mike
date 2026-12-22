@@ -255,7 +255,7 @@ pub(crate) async fn get_accumulated_text(
     Path(id): Path<u64>,
 ) -> Result<Json<AccumulatedTextPayload>, StatusCode> {
     if let Some(req) = held_request(&state, id).await {
-        let text = mike_capture::store::persistence::request_record_parts::held_text(&req);
+        let text = crate::store::persistence::request_record_parts::held_text(&req);
         return Ok(Json(AccumulatedTextPayload { text }));
     }
     let Some(handle) = state.persist() else {

@@ -2244,7 +2244,6 @@ dependencies = [
  "metrics-exporter-prometheus",
  "mike",
  "mike-base",
- "mike-capture",
  "mike-code",
  "mike-codex",
  "mike-features",
@@ -2342,24 +2341,6 @@ dependencies = [
  "url",
  "uuid",
  "wiremock",
-]
-
-[[package]]
-name = "mike-capture"
-version = "0.1.0-alpha.5"
-dependencies = [
- "anyhow",
- "bytes",
- "chrono",
- "hex",
- "mike-base",
- "serde",
- "serde_json",
- "sha2 0.11.1",
- "sqlx",
- "tokio",
- "tracing",
- "uuid",
 ]
 
 [[package]]

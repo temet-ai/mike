@@ -60,9 +60,7 @@ record, questions),
 `crates/mike-features` (proxy features, dossier, steering, eval), `crates/mike-lessons`
 (lessons, memory keeper, recall, lesson delivery; reached by the proxy through
 `LessonHooks`), `crates/mike-setup` (setup wizard, TUI, doctor, service, stack; on
-`mike-launch`, reached by `mike` alone, which it asks through `Host`), `crates/mike-capture`
-(writes captured requests; reached by `mike` alone,
-[ADR 0004](docs/adr/0004-shrink-mike-base.md)) and `crates/mike`
+`mike-launch`, reached by `mike` alone, which it asks through `Host`) and `crates/mike`
 (API, serve, CLI, binary). Modules keep their paths in every crate.
 Design rationale lives in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md); only
 the non-obvious parts are here.
@@ -192,7 +190,6 @@ All resolve the repo root themselves.
 | `scripts/style-guide-render` · `scripts/html-doc-render` | Render HTML docs to text and pictures; `--check` flags stale renders                                                     |
 | `scripts/read-anchored <file> <regex>`                   | Print a region with real line numbers                                                                                    |
 | `scripts/module-graph [deps\|users <module>]`          | Crate mike's module dependency graph and its largest cycle |
-| `scripts/base-replay [--areas\|--crates]`                        | How many past merges change `mike-base`, now and after each step of the plan in [ADR 0004](docs/adr/0004-shrink-mike-base.md) (only step 1 is scheduled); `--crates` shows what each crate adds to a build |
 | `scripts/publish-user-guide [--status]`                  | The guide of the latest release onto temet.ai/docs/mike/; `--status` says whether the site is behind                     |
 | `scripts/gh-cat <owner/repo> <path>`                     | Read files from other GitHub repos                                                                                       |
 | `scripts/gh-run-digest` · `scripts/gh-security-posture`  | GH Actions run digest; Dependabot and security settings                                                                  |

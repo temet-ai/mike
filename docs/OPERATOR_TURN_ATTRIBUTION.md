@@ -2,7 +2,7 @@
 title: Operator-turn attribution
 status: active
 created: 2026-09-20
-updated: 2026-12-11
+updated: 2026-12-22
 summary: Worker turn inheritance, its evidence boundaries, the historical repair command, turn disposition by prompt kind, and agent-lineage requests.
 ---
 
@@ -38,19 +38,22 @@ depends on its turn type, `dossier::genuine::classify_prompt` and `turn_disposit
 
 | Request | Effect on the open turn | Row opened |
 |---|---|---|
-| genuine operator prompt | closed | `opened_by = 'operator'` |
+| a person's prompt | closed | `opened_by = 'operator'` |
+| a prompt by the program that runs the session (TemeT, temet-work, a print run, the brief of a launched session) | closed | `opened_by = 'launcher'` |
 | in-lane machine event (hook feedback, teammate message, task notification, background event, loop wakeup, channel wake, tool loaded, compaction, mailbox delivery, steering payload, empty, harness-authored) | closed | `opened_by = 'machine'` |
 | probe (activity label, analysis probe, session recap) | untouched | none, `operator_turn_id` stays NULL |
 | agent id present, any origin | request attached | none |
-| tool loop whose typed text is a genuine operator prompt (`PromptInLoop`), and that text starts with `[Request interrupted by user` or `The user sent a new message while you were working:`, or its `x-claude-code-prompt-id` is set and differs from the one on the start request of the session's newest turn | closed | `opened_by = 'operator'` |
+| tool loop whose typed text is a person's or a launching program's prompt (`PromptInLoop`, `LauncherPromptInLoop`), and that text starts with `[Request interrupted by user` or `The user sent a new message while you were working:`, or its `x-claude-code-prompt-id` is set and differs from the one on the start request of the session's newest turn | closed | `opened_by = 'operator'` or `'launcher'` |
 | any other tool loop (no typed text, machine text, or the same prompt id with other text such as a skill's `Base directory for this skill:`) | request attached | none |
 | any other lane | request attached | none |
 
 A machine row keeps the tool loop that follows a background event attributed to a turn.
-Readers that mean "operator turn" (the turn judge claim, the session judge re-judge trigger)
-skip `opened_by` of `machine` and `agent`; NULL counts as operator. The aborted-request path
+Readers that mean "operator turn" (corrected turns, the session judge re-judge trigger) skip
+`opened_by` of `launcher`, `machine` and `agent`; NULL counts as operator. The turn judge takes
+`launcher` turns too, under their own questions. [`ARCHITECTURE.md`](ARCHITECTURE.md) ("Who wrote a
+prompt") has the rules that tell a program from a person. The aborted-request path
 applies the same table: an aborted sidecar or subagent request no longer closes the operator's turn.
-`PromptInLoop` is resolved inside the turn transaction by `turn_lifecycle/prompt_in_loop.rs` (`mike-capture`),
+A prompt in a loop is resolved inside the turn transaction by `turn_lifecycle/prompt_in_loop.rs`,
 on the capture path and the aborted-request path alike (temet-ai/mike#574).
 
 ## Agent-lineage requests
@@ -97,7 +100,7 @@ name. Existing non-null memberships are not rewritten by the repair.
 ## Query performance
 
 Capture disables PostgreSQL JIT locally within its transaction before resolving
-inheritance (`mike-capture` `store/persistence/turn_lifecycle/inheritance.rs`): compiling this small
+inheritance (`store/persistence/turn_lifecycle/inheritance.rs`): compiling this small
 recursive graph query costs more than executing its indexed lookups. Measure the query with
 `PGOPTIONS='-c jit=off'`, matching capture. The backfill uses the same attribution SQL
 (`inheritance/attribute.sql`) and transaction-local JIT setting.

@@ -1,6 +1,7 @@
 use super::prompt::user_message;
 use super::span_text::{TURN_TOOL_BYTES, shown_turns, tool_lines};
 use crate::store::persistence::supplied_items::{PendingVerdict, SpanTurn, TOOL_LINE_BYTES};
+use crate::wire::genuine::PromptAuthor;
 
 fn item(span: Vec<SpanTurn>) -> PendingVerdict {
     PendingVerdict {
@@ -13,6 +14,7 @@ fn item(span: Vec<SpanTurn>) -> PendingVerdict {
         session_id: 5,
         session_uuid: uuid::Uuid::nil(),
         turn_id: 9,
+        asker: PromptAuthor::Person,
         user_prompt: Some("can you take it over and land it".to_owned()),
         final_assistant_text: Some("Taken over; an agent is building SideNav.".to_owned()),
         tools_used: vec!["Agent".to_owned()],
@@ -75,6 +77,18 @@ fn user_message_without_machine_turns_says_the_next_message_follows_the_supplied
     let text = user_message(&item(Vec::new()));
     assert!(!text.contains("<<<machine turn"));
     assert!(text.contains("<<<operator's next message (after the supplied turn)>>>"));
+}
+
+#[test]
+fn user_message_of_a_launcher_turn_names_both_prompts_as_the_programs() {
+    let mut pending = item(Vec::new());
+    pending.asker = PromptAuthor::Launcher;
+    let text = user_message(&pending);
+    assert!(text.contains("<<<program's prompt (written by the program that runs this session"));
+    assert!(text.contains(
+        "<<<program's next prompt, read in place of the operator's next message (after the supplied turn)>>>\nthanks"
+    ));
+    assert!(!text.contains("<<<operator"), "{text}");
 }
 
 #[test]

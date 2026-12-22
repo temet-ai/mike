@@ -802,7 +802,7 @@ sessions and rows expired more than an hour ago).
 | Column | Type | Purpose |
 |---|---|---|
 | `session_uuid` | `UUID NOT NULL` | |
-| `kind` | `TEXT NOT NULL` | `lesson_score`, `steer_debounce`, `verdict_deferred`, `roster_delivered`, `notices_seen`, `agent_lessons_client`, `agent_lessons_proxy`, `wake`, `filter_replay`, `client_take` (#631's), `lesson_decided`, `side_call_backoff` (#634, `20261216063404`) |
+| `kind` | `TEXT NOT NULL` | `lesson_score`, `steer_debounce`, `verdict_deferred`, `roster_delivered`, `notices_seen`, `agent_lessons_client`, `agent_lessons_proxy`, `wake`, `filter_replay`, `client_take` (#631's), `lesson_decided`, `side_call_backoff` (#634, `20261216063404`), `lesson_choice` (#705, `20261231212403`: the rule that chose a lesson and its situation score) |
 | `subkey` | `TEXT NOT NULL` | Per kind: lesson id, `<steerer_id>:<topic>`, item id, agent type, source kind, take id, `<context_id>:<lesson_id>` (`lesson_decided`), `roster` (`side_call_backoff`), or `''` |
 | `value` | `JSONB NOT NULL` | |
 | `expires_at` | `TIMESTAMPTZ` | `wake` 5 min after the wake, `filter_replay` 1 h after last use, `verdict_deferred` the live item's lookback end (historical progress has no timer expiry) |
@@ -1955,7 +1955,7 @@ Added by `20260811010000_requests_author_kind.sql` ([issue #105](https://github.
 who authored the turn — the operator, the Claude Code harness, or an agent. The same migration added
 `requests.requests.author_kind_id BIGINT NOT NULL DEFAULT 4` (FK `requests_author_kind_id_fkey`,
 added NOT VALID then validated; index `idx_requests_author_kind_id`), set in the same INSERT that
-writes the request row (`mike-capture` `store/persistence/request_write.rs`) and re-classified by the origin
+writes the request row (`store/persistence/request_write.rs`) and re-classified by the origin
 backfill (`store/persistence/origin_backfill.rs`). Historical rows keep `unknown`; no backfill ran.
 Read by the turn-fact classifier (`turn_facts/classify_load.rs`), the prompt stream
 (`prompt_stream/j2_text.sql`), `dossier_parity_dispositions.sql` and the learning proposal queue.
@@ -2416,7 +2416,7 @@ Added by `20260625000007_stream_blocks.sql`. Closed lookup of assembled content-
 `responses.stream_blocks.block_type_id`; mirrors the CHECK/FK pattern of the legacy
 `responses.stream_delta_types`, whose `input_json` delta kind folds into the `tool_use` block kind.
 Joined by name wherever a turn's text is assembled (`store/persistence/assemble/`,
-`turn_facts/text_facts.sql`, `operator_turns/materialize.sql`, `steering/guard/replay_turns.sql`).
+`turn_facts/text_facts.sql`, `turn_lifecycle/materialize.sql`, `steering/guard/replay_turns.sql`).
 
 | Column | Type | Purpose |
 |---|---|---|
@@ -2882,7 +2882,7 @@ recomputes live only for the one open turn.
 | `subject_command` | `TEXT NULL` | Slash-command/skill that opened the turn, parsed from the opening `user_prompt`; NULL when the opening prompt is not a command invocation. Set with `subject_agent` in the INSERT that opens the turn (`open_new_turn`, `open_replacement_turn`) |
 | `subject_agent` | `TEXT NULL` | Agent persona active for the turn — the opening request's `subagent_persona`, defaulting to `main` |
 | `skills_used` | `TEXT[] NULL` | Distinct skill names invoked mid-turn via the `Skill` tool; materialized at close, mirrors `agents_dispatched` |
-| `opened_by` | `TEXT NULL` | CHECK `operator`, `machine`, `agent`. `operator`: a genuine operator prompt opened the row. `machine`: an in-lane machine event (hook feedback, teammate message, system notification, loop wakeup) opened it. `agent`: a historical row opened by a request that carried an agent id, written only by `mike origin-backfill`. NULL on rows created before migration `20260924100000`; readers treat NULL as operator |
+| `opened_by` | `TEXT NULL` | CHECK `operator`, `launcher`, `machine`, `agent`. `operator`: a person typed the prompt that opened the row. `launcher` (migration `20261231212003`): the program that runs the session wrote it, such as TemeT, temet-work or a print run (`docs/ARCHITECTURE.md`, "Who wrote a prompt"). `machine`: an in-lane machine event (hook feedback, teammate message, system notification, loop wakeup) opened it. `agent`: a historical row opened by a request that carried an agent id, written only by `mike origin-backfill`. NULL on rows created before migration `20260924100000`; readers treat NULL as operator |
 | `search_tsv` | `TSVECTOR NULL` | `GENERATED ALWAYS AS (to_tsvector('english', coalesce(user_prompt,'') \|\| ' ' \|\| coalesce(final_assistant_text,''))) STORED`; backs `idx_operator_turns_search_tsv` full-text search |
 
 `judge_model`/`judge_rubric_version` (migration `20260625000001_judge_labeling.sql`) are the judge worker's
@@ -3503,13 +3503,14 @@ candidates one filter dropped, applied in the column order below by the shared c
 | `topic_withheld` | `INTEGER NOT NULL DEFAULT 0` | Withheld because an installed skill covers its topic (mod route with the recall injector on) |
 | `jev_held_earlier` | `INTEGER NOT NULL DEFAULT 0` | Held by the Jev gate earlier in this context |
 | `below_floor` | `INTEGER NOT NULL DEFAULT 0` | Ranked under the relevance floor |
+| `situation_held` | `INTEGER NOT NULL DEFAULT 0` | Above the floor but held back by the situation rule (#705, `20261231212404`): a situation score below -0.10 on six or more judged supplies, or no use in 20 or more |
 | `over_budget` | `INTEGER NOT NULL DEFAULT 0` | Above the floor but past the 6,000-byte budget or the lesson limit |
 | `jev_held` | `INTEGER NOT NULL DEFAULT 0` | Held by the Jev `lesson_supply` gate on this call |
 | `best_score` | `REAL NULL` | The best relevance score; NULL when nothing was ranked |
 | `floor` | `REAL NULL` | The relevance floor, `max(0.05, 0.5 × best)`; NULL for an empty query |
 | `semantic_ready` | `BOOLEAN NULL` | Whether the query had a vector; NULL when ranking did not run |
 | `supplied` | `INTEGER NOT NULL` | Lessons supplied |
-| `reason` | `TEXT NOT NULL` | `supplied`, or the first filter that left no candidates: `no_candidates` (empty pool, or only non-injection and agent lessons), `own`, `held`, `topic_withheld`, `jev_held_earlier`, `below_floor`, `over_budget`, `jev_held`; `off` and `state_unknown` for the mod route's early exits (toggle off; session state did not load in time). CHECKed |
+| `reason` | `TEXT NOT NULL` | `supplied`, or the first filter that left no candidates: `no_candidates` (empty pool, or only non-injection and agent lessons), `own`, `held`, `topic_withheld`, `jev_held_earlier`, `below_floor`, `situation_held`, `over_budget`, `jev_held`; `off` and `state_unknown` for the mod route's early exits (toggle off; session state did not load in time). CHECKed |
 
 **Indexes:**
 - `idx_lesson_supply_calls_called_at`: `called_at` (BTree)
@@ -3685,10 +3686,42 @@ restore the topics each session holds in its current context.
 | `chance` | `DOUBLE PRECISION NULL` | Probability that a request like this is given the item: 1 (no holdout, deterministic ranker; cards recorded before 2026-12-04 carry the 0.8 keeper share of the ended holdout); CHECK 0 to 1 |
 | `item_text` | `TEXT NOT NULL` | The text supplied, whole |
 | `supplied_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
+| `chosen_by` | `TEXT NULL` | CHECK `IN ('situation', 'text')`. The rule that chose a lesson mike supplied (#705, `20261231212401`), from the session memo `lesson_choice`; a lesson with no memo is `text`, the rule for every lesson without a situation score. NULL on cards, topics, `standing` rows, rows older than the column, and when the session's memos did not load |
+| `situation_score` | `DOUBLE PRECISION NULL` | The situation score that ranked it; NULL unless `chosen_by` is `situation` |
 
 **Indexes:** `idx_supplied_items_request` (`request_id`), `idx_supplied_items_session_supplied`
 (`session_id, supplied_at`), `idx_supplied_items_lesson` (`lesson_id`, partial), `idx_supplied_items_thread`
 (`thread_id`, partial), `idx_supplied_items_supplied_at` (`supplied_at`).
+
+### `memory.lesson_situations`
+
+Added in `20261231212400_lesson_situations.sql` (#705). One row per lesson and embedding model: the mean
+session state of the lesson's supplies judged `used`, and of those judged `ignored` or `not_applicable`
+(a hand verdict wins; `corrected_anyway` and `came_back` are in neither). A supply's state is the mean of
+its turn's `turn_prompt` vector in `memory.semantic_items` and the three before it in the session; the
+turn is the session's latest one that started at or before the supply's request, and a supply whose turn
+has no vector on the embedder of record is not counted. Written by the supply-verdict pass
+(`store/persistence/lessons/refresh_situations.sql`), read by lesson selection
+(`lesson_worker/relevance.rs`) and `state.lesson_situation_reach`.
+
+| Column | Type | Purpose |
+|---|---|---|
+| `lesson_id` | `BIGINT NOT NULL` | FK → `memory.lessons(id)` ON DELETE CASCADE |
+| `embedding_model` | `TEXT NOT NULL` | The model of the vectors; primary key `(lesson_id, embedding_model)` |
+| `used_mean` | `VECTOR(768) NULL` | NULL exactly when `used_n` is 0 |
+| `used_n` | `INTEGER NOT NULL` | Supplies behind `used_mean` |
+| `not_used_mean` | `VECTOR(768) NULL` | NULL exactly when `not_used_n` is 0 |
+| `not_used_n` | `INTEGER NOT NULL` | Supplies behind `not_used_mean` |
+| `refreshed_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | A newer verdict, or a day, makes the row due again |
+
+### `state.lesson_situation_reach` (view)
+
+Added in `20261231212402_lesson_situation_reach.sql` (#705). One row per lesson that can be supplied by
+injection (not archived, retired or expired; accepted, or raw from the operator; routed `injection`), read
+by the memory review brief. Columns `lesson_id`, `supplied` (its `memory.supplied_items` rows on every
+route), `used_n` and `not_used_n` on the model of record, `separation` (the cosine of its two means; 1 says
+they point the same way) and `reach`: `never_supplied`; `never_used` (none used in 20 or more judged, so the rule holds it back);
+`indistinct` (six or more judged and `separation` at least 0.99); `placed` for the rest, the lessons with too little history to judge included.
 
 ### `memory.standing_lessons_seen`
 
@@ -3732,7 +3765,7 @@ neither for nor against a lesson. `/api/supplied-items/figures` counts the last 
 | `rationale`, `evidence` | `TEXT NOT NULL` | The model's reason and the words that decided it |
 | `model`, `input_text` | `TEXT NOT NULL` | The model and the exact input |
 | `judged_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | Set again when the verdict is replaced |
-| `question_set` | `TEXT NULL` | The Jev question set that wrote the verdict (`supply_verdict_v5` now); NULL for the model judge. Added by `20261230100000` (#678), which marked earlier Jev rows `supply_verdict_v4` from 2026-12-10 20:16 UTC and `supply_verdict_v3` before. The supply-verdict pass judges a Jev verdict under an older set again and replaces it, unless it has a hand verdict |
+| `question_set` | `TEXT NULL` | The Jev question set that wrote the verdict (`supply_verdict_v5` now, `supply_verdict_program_v1` for a turn a launcher opened); NULL for the model judge. Added by `20261230100000` (#678), which marked earlier Jev rows `supply_verdict_v4` from 2026-12-10 20:16 UTC and `supply_verdict_v3` before. The supply-verdict pass judges a Jev verdict under an older set again and replaces it, unless it has a hand verdict |
 | `hand_verdict` | `TEXT NULL` | Same CHECK set; NULL exactly when `hand_checked_at` is |
 | `hand_checked_by`, `hand_checked_at` | `TEXT`, `TIMESTAMPTZ` | Who checked and when |
 
@@ -4447,12 +4480,12 @@ on insert.
 | `builder_version` | `TEXT NOT NULL` | `turn-facts-v1`; a bump makes every row stale |
 | `built_at` | `TIMESTAMPTZ NOT NULL` | the moment the hindsight columns are as of |
 | `max_request_id` | `BIGINT NOT NULL` | highest `requests.id` attached to the turn at build; a later attached request makes the text facts stale |
-| `prompt_kind` | `TEXT NOT NULL` | effective kind of the opening message as of `built_at`, in J2 codes: `genuine`, `empty`, `peer-message`, `loop-wakeup`, `channel-wake`, `task-notification`, `background-event`, `tool-loaded`, `hook-feedback`, `compaction`, `analysis-probe`, `session-recap` |
-| `prompt_rule` | `TEXT` | `a`, `b`, `ab`, `c` or `envelope`; NULL when no rule fired |
+| `prompt_kind` | `TEXT NOT NULL` | effective kind of the opening message as of `built_at`, in J2 codes: `genuine`, `launcher` (a launching program's prompt), `empty`, `peer-message`, `loop-wakeup`, `channel-wake`, `task-notification`, `background-event`, `tool-loaded`, `hook-feedback`, `compaction`, `analysis-probe`, `session-recap` |
+| `prompt_rule` | `TEXT` | `a`, `b`, `ab`, `c`, `envelope` or `session`; NULL when no rule fired |
 | `prompt_kind_at_close` | `TEXT NOT NULL` | the kind as of `closed_at`, written once |
 | `prompt_rule_at_close` | `TEXT` | the rule as of `closed_at`, written once |
 | `next_state` | `TEXT NOT NULL` | `resolved`, `pending` or `none_session_settled`; CHECK ties `resolved` to a non-NULL `next_genuine_request_id` |
-| `next_genuine_request_id` | `BIGINT` | the operator's next genuine message; no foreign key, so a facts write never fails on a pruned row |
+| `next_genuine_request_id` | `BIGINT` | the next message by the same kind of author: the operator's next genuine message, or for a `launcher` row the program's next prompt; no foreign key, so a facts write never fails on a pruned row |
 | `next_genuine_turn_id` | `BIGINT` | its turn, NULL when it opened no row |
 | `next_genuine_at` | `TIMESTAMPTZ` | its `requests.created_at` |
 | `next_state_at_close` | `TEXT NOT NULL` | `next_state` as of `closed_at`, written once |
@@ -5379,9 +5412,13 @@ Capture now classifies with `dossier::genuine::classify_prompt` (rule `a` templa
 harness author, rule `envelope` from the unstripped last user message), not with a CASE over LIKE patterns;
 the table above describes the historical matching only.
 
+Migration `20261231212000_launcher_prompt_kind.sql` adds `launcher-prompt`, a prompt written by the program that
+runs the session, and `20261231212001` adds rule `session`, for a prompt decided by how the session started
+(a print run's user-agent, or the first prompt of a session a program launched).
+
 ### `prompt_kinds.classifications`
 
-One row per primary-lane `user_prompt` request that carries a prompt (grain: one row per `request_id`), written at capture whether or not the request opens an operator turn. Closed turns were backfilled by the migration. `rule` (`a`, `c`, `envelope`), `repeat_key` and `classifier_version` are NULL on rows written before migration `20260924100000`.
+One row per primary-lane `user_prompt` request that carries a prompt (grain: one row per `request_id`), written at capture whether or not the request opens an operator turn. Closed turns were backfilled by the migration. `rule` (`a`, `c`, `envelope`, `session`), `repeat_key` and `classifier_version` are NULL on rows written before migration `20260924100000`.
 
 | Column | Type | Purpose |
 |---|---|---|

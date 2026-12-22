@@ -3,6 +3,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use super::PromptKind;
+use super::markers::MID_TURN_LEAD_IN;
 
 fn compile(source: &str) -> Regex {
     match Regex::new(source) {
@@ -12,6 +13,32 @@ fn compile(source: &str) -> Regex {
 }
 
 pub const TOOL_PROMPT_PATTERN: &str = r"^\s*(A session-scoped Stop hook is now active with condition:|The [A-Za-z0-9_.-]+ plugin sent a message:|Perform a web search for the query:|You score how well a stand-in predicted|Coordinator wake for fleet )";
+
+const PROGRAM_SOURCES: [(&str, PromptKind); 8] = [
+    (r"^\s*<hc from=", PromptKind::PeerMessage),
+    (r"^\s*TemeT:", PromptKind::LauncherPrompt),
+    (
+        r"^\s*Round \d+ of \S+ on #\d+: you are step \d+ now\.",
+        PromptKind::LauncherPrompt,
+    ),
+    (r"^\s*temet-work:", PromptKind::LauncherPrompt),
+    (
+        r"^\s*Fix these, from the review or the checks:",
+        PromptKind::LauncherPrompt,
+    ),
+    (
+        r"^\s*The author pushed fixes for \S+; this is review round \d+",
+        PromptKind::LauncherPrompt,
+    ),
+    (
+        r"^\s*\S+#\d+ is still waiting on (you|your answer)\b",
+        PromptKind::LauncherPrompt,
+    ),
+    (
+        r"^\s*Message \d+ on \S+ from \S+, its \w+",
+        PromptKind::LauncherPrompt,
+    ),
+];
 
 const TEMPLATE_SOURCES: [(&str, PromptKind); 25] = [
     (TOOL_PROMPT_PATTERN, PromptKind::ToolPrompt),
@@ -83,21 +110,48 @@ const TEMPLATE_SOURCES: [(&str, PromptKind); 25] = [
     ),
 ];
 
-static TEMPLATES: LazyLock<Vec<(Regex, PromptKind)>> = LazyLock::new(|| {
-    TEMPLATE_SOURCES
+type Templates = Vec<(Regex, PromptKind)>;
+
+fn compile_all(sources: &[(&str, PromptKind)]) -> Templates {
+    sources
         .iter()
         .map(|(source, kind)| (compile(source), *kind))
         .collect()
-});
+}
+
+static PROGRAMS: LazyLock<Templates> = LazyLock::new(|| compile_all(&PROGRAM_SOURCES));
+
+static TEMPLATES: LazyLock<Templates> = LazyLock::new(|| compile_all(&TEMPLATE_SOURCES));
+
+static PLUGIN_MESSAGE: LazyLock<Regex> =
+    LazyLock::new(|| compile(r"^\s*The [A-Za-z0-9_.-]+ plugin sent a message:"));
 
 static TASK_NOTIFICATION_REWRITE: LazyLock<Regex> =
     LazyLock::new(|| compile(r"^\s*Task notification: "));
 
-pub fn match_template(text: &str) -> Option<PromptKind> {
-    TEMPLATES
+fn first_match(templates: &Templates, text: &str) -> Option<PromptKind> {
+    templates
         .iter()
         .find(|(regex, _)| regex.is_match(text))
         .map(|(_, kind)| *kind)
+}
+
+fn typed_by_a_program(text: &str) -> Option<PromptKind> {
+    let mut messages = text
+        .split(MID_TURN_LEAD_IN)
+        .filter(|message| !message.trim().is_empty());
+    let first = first_match(&PROGRAMS, messages.next()?)?;
+    messages
+        .all(|message| first_match(&PROGRAMS, message).is_some())
+        .then_some(first)
+}
+
+pub fn match_template(text: &str) -> Option<PromptKind> {
+    typed_by_a_program(text).or_else(|| first_match(&TEMPLATES, text))
+}
+
+pub fn is_plugin_message(text: &str) -> bool {
+    PLUGIN_MESSAGE.is_match(text)
 }
 
 pub fn is_task_notification_rewrite(text: &str) -> bool {

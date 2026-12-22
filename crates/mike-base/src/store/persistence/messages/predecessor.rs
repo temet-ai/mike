@@ -4,7 +4,7 @@ use sqlx::PgConnection;
 
 use crate::store::models::{InterceptedRequest, ThreadKind, ThreadLink, is_fallback};
 use crate::store::persistence::PersistError;
-use crate::store::persistence::capture_classification::is_subagent_origin;
+use crate::store::persistence::agent_instance_capture::is_subagent_origin;
 
 use super::canonicalize::CanonicalMessage;
 use super::chain_bridge::fetch_chain_bridge;

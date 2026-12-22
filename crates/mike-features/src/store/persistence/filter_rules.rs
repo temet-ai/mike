@@ -466,6 +466,10 @@ fn str_to_source(raw: &str) -> Option<RuleSource> {
 mod tests;
 
 #[cfg(test)]
+#[path = "filter_rules/junction_tests.rs"]
+pub mod junction_tests;
+
+#[cfg(test)]
 #[path = "filter_rules/scope_fixture_tests.rs"]
 mod scope_fixture;
 

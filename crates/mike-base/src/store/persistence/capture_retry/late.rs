@@ -14,7 +14,7 @@ pub async fn record(
     held: HeldPolicy,
 ) -> Option<Recorded> {
     let key = req.id;
-    let error = match write(&persist, &req, held).await {
+    let error = match persist.record_request(&req, held).await {
         Ok(recorded) => {
             if matches!(recorded, Recorded::Written(_)) {
                 ledger::note_recorded_late(key);
@@ -25,17 +25,6 @@ pub async fn record(
     };
     retry_or_give_up(persist, req, &error);
     None
-}
-
-async fn write(
-    persist: &PersistHandle,
-    req: &InterceptedRequest,
-    held: HeldPolicy,
-) -> Result<Recorded, PersistError> {
-    persist
-        .request_writer()?
-        .record_request(persist, req, held)
-        .await
 }
 
 fn retry_or_give_up(persist: PersistHandle, req: InterceptedRequest, error: &PersistError) {
@@ -74,7 +63,7 @@ async fn retry_until_recorded(persist: PersistHandle, key: RequestId, req: Inter
     let mut delay = FIRST_DELAY;
     loop {
         tokio::time::sleep(delay).await;
-        let error = match write(&persist, &req, HeldPolicy::WriteNow).await {
+        let error = match persist.record_request(&req, HeldPolicy::WriteNow).await {
             Ok(_) => return finish(key, &req),
             Err(error) => error,
         };

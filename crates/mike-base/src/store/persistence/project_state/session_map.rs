@@ -285,7 +285,7 @@ impl PersistHandle {
         SessionPlaceMap::clone(&self.memo::<SessionPlaceMap>())
     }
 
-    pub fn admission_ticket(&self, id: Uuid) -> u64 {
+    pub(crate) fn admission_ticket(&self, id: Uuid) -> u64 {
         let map = self.session_place_map();
         let mut shard = map.entries.shard(id);
         match shard.find(id) {
@@ -294,7 +294,7 @@ impl PersistHandle {
         }
     }
 
-    pub fn publish_admitted_place(&self, session: &str, ticket: u64, admission: &Admission) {
+    pub(crate) fn publish_admitted_place(&self, session: &str, ticket: u64, admission: &Admission) {
         let Ok(id) = Uuid::parse_str(session) else {
             return;
         };

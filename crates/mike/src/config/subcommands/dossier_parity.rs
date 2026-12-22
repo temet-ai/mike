@@ -20,7 +20,9 @@ use crate::store::persistence::prompt_stream::{StreamRow, StreamSource, StreamWi
 use crate::wire::genuine::disposition::{LaneFacts, TurnDisposition, turn_disposition};
 use crate::wire::genuine::repeat::repeat_key;
 use crate::wire::genuine::stream::{StreamMessage, resolve_turns};
-use crate::wire::genuine::{CaptureRule, PromptClass, PromptInput, PromptKind, classify_prompt};
+use crate::wire::genuine::{
+    CaptureRule, PromptClass, PromptInput, PromptKind, SessionPromptFacts, classify_prompt,
+};
 
 const SESSION_CHUNK: usize = 200;
 const SAMPLE_SIZE: usize = 50;
@@ -102,6 +104,7 @@ fn capture_rule(code: &str) -> Option<CaptureRule> {
         "a" => Some(CaptureRule::A),
         "c" => Some(CaptureRule::C),
         "envelope" => Some(CaptureRule::Envelope),
+        "session" => Some(CaptureRule::Session),
         _ => None,
     }
 }
@@ -115,13 +118,14 @@ fn to_message(row: &StreamRow, source: StreamSource) -> Option<StreamMessage> {
                 last_user_message: None,
                 author: row.author.as_deref().unwrap_or("operator"),
                 has_agent_id: row.has_agent_id,
+                session: SessionPromptFacts::default(),
             });
             (class, repeat_key(text))
         }
         StreamSource::Stored => {
             let kind = PromptKind::from_stored_code(row.kind_code.as_deref()?)?;
             let rule = row.rule.as_deref().and_then(capture_rule);
-            (PromptClass { kind, rule }, row.repeat_key.clone())
+            (PromptClass::new(kind, rule), row.repeat_key.clone())
         }
     };
     Some(StreamMessage {
@@ -287,18 +291,20 @@ fn record_of(row: DispositionRow) -> (DispositionRecord, DispositionChange) {
         last_user_message: Some(&row.last_user_message),
         author: &row.author,
         has_agent_id: row.has_agent_id,
+        session: SessionPromptFacts::default(),
     });
-    let disposition = match turn_disposition(
+    let planned = turn_disposition(
         &LaneFacts {
             turn_origin: &row.origin,
             is_user_prompt_type: row.turn_type == "user_prompt",
             has_agent_id: row.has_agent_id,
         },
         &class,
-    ) {
-        TurnDisposition::PromptInLoop if row.opened => TurnDisposition::OperatorTurn,
-        TurnDisposition::PromptInLoop => TurnDisposition::Attach,
-        resolved => resolved,
+    );
+    let disposition = match planned.opens_from_loop() {
+        Some(opened) if row.opened => opened,
+        Some(_) => TurnDisposition::Attach,
+        None => planned,
     };
     let effect = CaptureEffect {
         opened: row.opened,
@@ -317,8 +323,11 @@ fn record_of(row: DispositionRow) -> (DispositionRecord, DispositionChange) {
         at_capture: capture,
         disposition: match disposition {
             TurnDisposition::OperatorTurn => "operator_turn",
+            TurnDisposition::LauncherTurn => "launcher_turn",
             TurnDisposition::MachineSegment => "machine_segment",
-            TurnDisposition::Attach | TurnDisposition::PromptInLoop => "attach",
+            TurnDisposition::Attach
+            | TurnDisposition::PromptInLoop
+            | TurnDisposition::LauncherPromptInLoop => "attach",
             TurnDisposition::Ignore => "ignore",
         },
         change,

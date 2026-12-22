@@ -161,3 +161,7 @@ impl RequestStore {
         });
     }
 }
+
+#[cfg(test)]
+#[path = "terminal_snapshot_tests.rs"]
+mod tests;

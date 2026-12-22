@@ -15,12 +15,12 @@ use crate::repeated_notices::memory;
 use crate::state::AppState;
 use crate::state_store::{MemoKind, Primed, Read, prime_session, queue, session_memos, writer};
 use crate::steerer::fleet::context::DebounceLedger;
+use crate::store::models::{SystemPromptObservation, SystemPromptSource};
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::proxy_repo::ProxyPersist as _;
+use crate::store::persistence::request_write::IdMode;
 use crate::store::persistence::state::PgStateSink;
-use crate::store::persistence::test_support::{
-    TestDbHandle, acquire_ephemeral_db, seed_captured_request,
-};
+use crate::store::persistence::test_support::{TestDbHandle, acquire_ephemeral_db};
 
 async fn connect() -> anyhow::Result<(PersistHandle, TestDbHandle)> {
     let Some(db) = acquire_ephemeral_db().await? else {
@@ -136,29 +136,20 @@ async fn record_filtered_request(
     session: &str,
     rule_id: i64,
 ) -> anyhow::Result<()> {
-    let project = persist.sentinel_project_id().await?;
-    let request = seed_captured_request(persist.pool(), session, project, "primary", b"{}").await?;
-    sqlx::query(
-        "WITH prompt AS (
-             INSERT INTO system_prompts.system_prompts
-                    (prompt_sha256, blocks, first_seen_at, last_seen_at)
-             VALUES ($3, '[]'::jsonb, NOW(), NOW())
-             RETURNING id, prompt_sha256
-         ), observed AS (
-             INSERT INTO requests.system_prompts
-                    (request_id, prompt_sha256, system_prompt_id, override_applied, filter_modified)
-             SELECT $1, prompt_sha256, id, false, true FROM prompt
-             RETURNING id
-         )
-         INSERT INTO requests.system_prompt_firing_rules
-                (request_system_prompt_id, filter_rule_id, ord)
-         SELECT id, $2, 0 FROM observed",
-    )
-    .bind(request)
-    .bind(rule_id)
-    .bind(format!("{:064x}", 0x632))
-    .execute(persist.pool())
-    .await?;
+    let mut request = crate::store::tests::make_test_request(None, session);
+    request.system_prompt = SystemPromptObservation {
+        prompt_sha256: Some(format!("{:064x}", 0x632)),
+        blocks: Some(serde_json::json!([])),
+        composition_id: None,
+        composition_applied: false,
+        unknown_blocks: None,
+        filter_modified: true,
+        firing_rule_ids: vec![rule_id],
+        source: SystemPromptSource::Exact,
+    };
+    persist
+        .insert_request_initial(&request, true, IdMode::Ensure)
+        .await?;
     Ok(())
 }
 
