@@ -250,6 +250,7 @@ async fn recovery_retries_proxy_identity_after_an_outage_without_hooks() -> anyh
             home: Some(home),
             thread: Some(thread.clone()),
             cwd: None,
+            launcher_pid: None,
         },
         exchange: CaptureExchangeInput {
             id: spool.id,

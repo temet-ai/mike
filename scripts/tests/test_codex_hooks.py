@@ -351,20 +351,67 @@ sys.exit(int(os.environ.get('CURL_EXIT', '0')))
         self.assertFalse(expired.exists())
         self.assertLess((state / f"{MIKE_SESSION}.json").stat().st_size, 256)
 
-    @unittest.skipUnless(shutil.which("zsh"), "zsh is needed for the launcher")
-    def test_cdx_installs_hooks_and_preserves_codex_approval_settings(self):
+    def launch(self, command='cdx "a prompt"', codex_exit=0, **env):
         self.program("codex", """
 import sys
 with open(os.environ['CALL_LOG'], 'a') as log:
-    log.write(json.dumps({'codex': sys.argv[1:]}) + '\\n')
+    log.write(json.dumps({'codex': sys.argv[1:], 'pid': os.getpid()}) + '\\n')
+print('codex says hi')
+sys.exit(int(os.environ['CODEX_EXIT']))
 """)
-        subprocess.run(["zsh", "-f", "-c", 'source "$1"; cdx "a prompt"', "zsh",
-                        str(ROOT / "scripts/shell/cdx.zsh")], env=self.env, check=True,
-                       text=True, capture_output=True)
+        result = subprocess.run(["zsh", "-f", "-c", 'source "$1"; ' + command, "zsh",
+                                 str(ROOT / "scripts/shell/cdx.zsh")],
+                                env={**self.env, "CODEX_EXIT": str(codex_exit), **env},
+                                text=True, capture_output=True)
+        calls = self.calls()
+        self.log.unlink()
+        return result, calls
+
+    @staticmethod
+    def base_url(codex):
+        setting = next(arg for arg in codex["codex"] if arg.startswith("openai_base_url="))
+        return tomllib.loads(setting)["openai_base_url"]
+
+    @unittest.skipUnless(shutil.which("zsh"), "zsh is needed for the launcher")
+    def test_cdx_installs_hooks_and_preserves_codex_approval_settings(self):
+        result, calls = self.launch()
+        self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue((self.home / "hooks.json").exists())
-        args = self.calls()[-1]["codex"]
+        args = next(call["codex"] for call in calls if "codex" in call)
         self.assertEqual(args[-1], "a prompt")
         self.assertNotIn("--dangerously-bypass-approvals-and-sandbox", args)
+
+    @unittest.skipUnless(shutil.which("zsh"), "zsh is needed for the launcher")
+    def test_cdx_names_codex_own_pid_only_to_a_proxy_on_this_machine(self):
+        for proxy in ("http://127.0.0.1:9988", "http://localhost:9988", "http://[::1]:9988"):
+            with self.subTest(proxy=proxy):
+                _, calls = self.launch(MIKE_CDX_PROXY=proxy)
+                codex = next(call for call in calls if "codex" in call)
+                self.assertEqual(self.base_url(codex), f"{proxy}/codex/pid/{codex['pid']}")
+        for proxy in ("http://omit:9988", "http://127.0.0.1.example:9988", "http://10.0.0.7:9988"):
+            with self.subTest(proxy=proxy):
+                _, calls = self.launch(MIKE_CDX_PROXY=proxy)
+                codex = next(call for call in calls if "codex" in call)
+                self.assertEqual(self.base_url(codex), f"{proxy}/codex")
+
+    @unittest.skipUnless(shutil.which("zsh"), "zsh is needed for the launcher")
+    def test_cdx_asks_mike_to_reap_after_codex_and_keeps_its_exit_and_output(self):
+        for proxy in ("http://127.0.0.1:9988", "http://omit:9988"):
+            with self.subTest(proxy=proxy):
+                result, calls = self.launch(codex_exit=7, MIKE_CDX_PROXY=proxy)
+                self.assertEqual(result.returncode, 7)
+                self.assertTrue(result.stdout.endswith("codex says hi\n"), result.stdout)
+                self.assertIn("codex", calls[-2])
+                self.assertIn("POST", calls[-1]["args"])
+                self.assertEqual(calls[-1]["args"][-1],
+                                 "http://mike.test:9989/api/workspace/reap")
+
+    @unittest.skipUnless(shutil.which("zsh"), "zsh is needed for the launcher")
+    def test_cdx_without_mike_starts_codex_uncaptured_and_asks_for_nothing(self):
+        result, calls = self.launch(codex_exit=3, CURL_EXIT="7")
+        self.assertEqual(result.returncode, 3)
+        self.assertIn("UNCAPTURED", result.stderr)
+        self.assertEqual(calls[-1]["codex"], ["a prompt"])
 
 
 if __name__ == "__main__":
