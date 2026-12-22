@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Deploy one merged commit to every machine that runs mike, and check that each one runs it (#745).
+# Deploy one merged commit to every machine that runs mike, and check that omit and the Mac run it.
 #
 #   scripts/deploy-everywhere [--dry-run] [--timeout SECS] [--checkout DIR] [SHA]
 #
@@ -11,12 +11,14 @@
 #   2. side by side: the Mac (`ssh mac ... ./scripts/deploy-proxy.sh --release`, in the
 #      background) and deus, infra and ha (`scripts/deploy-infra --sha SHA`: deus builds and
 #      installs all three; it returns once the build is queued).
-#   3. wait up to --timeout seconds (3600: the deus build takes about 40 minutes) until each
-#      machine's /api/health build.sha is SHA or a later commit and its heartbeat
-#      (`mike machine show --self --json`, heartbeat_age_secs) is under 180 s old.
-# It ends with one line per machine. Exit 0 when omit, mac, deus, infra and ha all run SHA or a
-# later commit; 1 otherwise, naming each machine left behind and why; 2 on a usage error or a
-# SHA not on origin/main. --dry-run prints the steps with the checkout and SHA and runs none.
+#   3. wait up to --timeout seconds (1200) until omit's and the Mac's /api/health build.sha is SHA
+#      or a later commit and their heartbeat (`mike machine show --self --json`,
+#      heartbeat_age_secs) is under 180 s old. Nothing waits for deus, whose build takes about 45
+#      minutes: each of its three machines is looked at once, and is left behind only when it has
+#      missed a commit for more than a day, so one that is stuck is named at the next deploy.
+# It ends with one line per machine. Exit 0 when omit and mac run SHA or a later commit and no
+# machine is left behind; 1 otherwise, naming each machine left behind and why; 2 on a usage error
+# or a SHA not on origin/main. --dry-run prints the steps with the checkout and SHA and runs none.
 # --checkout defaults to the repository's main checkout. DEPLOY_EVERYWHERE_POLL sets the seconds
 # between checks (30). Run by .temet/flow.toml's deploy stage after the merge; tested by
 # scripts/test-deploy-everywhere against stub machines.
@@ -27,10 +29,10 @@
 # unit. DEPLOY_EVERYWHERE_HOST overrides the machine's name.
 set -uo pipefail
 
-usage() { sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,/^set -uo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; }
 die() { echo "deploy-everywhere: $*" >&2; exit 2; }
 
-dry=0 timeout=3600 checkout="" want=""
+dry=0 timeout=1200 checkout="" want=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) dry=1; shift ;;
@@ -114,7 +116,8 @@ if [ "$dry" -eq 1 ]; then
   echo "       retried once when it fails on a migration lock timeout; any other failure stops the run here"
   echo "mac:   ssh mac '$mac_cmd'"
   echo "deus, infra, ha:  $infra_cmd"
-  echo "wait:  up to $timeout s for omit, mac, deus, infra and ha to report $short or a later commit in $health_url build.sha, with a heartbeat under 180 s"
+  echo "wait:  up to $timeout s for omit and mac to report $short or a later commit in $health_url build.sha, with a heartbeat under 180 s"
+  echo "       deus, infra and ha are not waited for; one that has missed a commit for over a day fails the deploy"
   exit 0
 fi
 
@@ -124,26 +127,31 @@ bounded_to="$(command -v gtimeout || command -v timeout || true)"
 bounded() { if [ -n "$bounded_to" ]; then "$bounded_to" 30 "$@"; else "$@"; fi; }
 mike_bin="${DEPLOY_EVERYWHERE_MIKE:-$(command -v mike || echo "$HOME/.local/bin/mike")}"
 
-state=(pending pending pending pending pending)  # pending | on | failed | skipped
+state=(pending pending pending pending pending)  # pending | on | queued | failed | skipped
 seen=(- - - - -)
 why=("" "" "" "" "")
 
-# summary: one line per machine, then the verdict; exits 0 when all five run the commit or later.
+# summary: one line per machine, then the verdict; exits 0 when none is left behind.
 summary() {
-  local i n behind=""
+  local i n on="" behind="" queued=""
   echo
   for i in 0 1 2 3 4; do
     n="${names[$i]}"
     case "${state[i]}" in
       on) printf '%-6s %-10s %s\n' "$n" "${seen[i]}" "on $short or a later commit" ;;
+      queued) printf '%-6s %-10s %s\n' "$n" "${seen[i]}" "gets $short next, from deus" ;;
       failed) printf '%-6s %-10s %s\n' "$n" "${seen[i]}" "failed: ${why[i]}" ;;
       skipped) printf '%-6s %-10s %s\n' "$n" "${seen[i]}" "not started: ${why[i]}" ;;
       *) printf '%-6s %-10s %s\n' "$n" "${seen[i]}" "not on $short after $timeout s: ${why[i]}" ;;
     esac
-    [ "${state[i]}" = on ] || behind="${behind:+$behind, }$n"
+    case "${state[i]}" in
+      on) on="${on:+$on, }$n" ;;
+      queued) queued="${queued:+$queued, }$n" ;;
+      *) behind="${behind:+$behind, }$n" ;;
+    esac
   done
   if [ -z "$behind" ]; then
-    echo "deploy-everywhere: omit, mac, deus, infra and ha run $short or a later commit"
+    echo "deploy-everywhere: $on run $short or a later commit${queued:+; $queued get it next, from deus}"
     rm -rf "$logs"
     exit 0
   fi
@@ -205,7 +213,7 @@ if ! (cd "$checkout" && scripts/deploy-infra --sha "$sha") >"$logs/infra.log" 2>
 fi
 cat "$logs/infra.log"
 
-# ── 3. wait for every machine to report the commit ────────────────────────────
+# ── 3. wait for omit and the Mac to report the commit ─────────────────────────
 health_of() {
   if [ "$1" = omit ]; then bounded curl -fsS -m 5 "$health_url"
   else bounded ssh "${ssh_opts[@]}" "$1" "curl -fsS -m 5 $health_url"; fi
@@ -246,14 +254,35 @@ check() {
   contains "$got" && [ -n "$age" ] && [ "$age" -lt 180 ]
 }
 
+# behind_since <commit>: when main moved past that commit, in seconds since 1970; empty for a
+# commit this checkout does not know.
+behind_since() { git -C "$checkout" log --reverse --format=%ct "$1..$sha" 2>/dev/null | head -n 1; }
+# look_once <index>: a machine deus builds for is on the commit, or queued, or left behind when it
+# has missed a commit for more than a day. One that does not answer, or whose heartbeat is stale on
+# the right commit, is left behind too, and why says so.
+look_once() {
+  local i="$1" since
+  if check "$i"; then state[i]=on; return; fi
+  state[i]=failed
+  [ "${seen[i]}" = - ] && return
+  since="$(behind_since "${seen[i]}")"
+  [ -n "$since" ] || return
+  if [ $(( $(date +%s) - since )) -lt 86400 ]; then
+    state[i]=queued
+  else
+    why[i]="missed a commit over a day ago; ${why[i]}"
+  fi
+}
+for i in 2 3 4; do [ "${state[i]}" = pending ] && look_once "$i"; done
+
 deadline=$(( $(date +%s) + timeout ))
-echo "==> waiting up to $timeout s for every machine to report $short or a later commit"
+echo "==> waiting up to $timeout s for omit and mac to report $short or a later commit"
 while :; do
   if [ "${state[1]}" = pending ] && [ -s "$logs/mac.rc" ] && [ "$(cat "$logs/mac.rc")" != 0 ]; then
     state[1]=failed why[1]="deploy-proxy.sh on the Mac exited $(cat "$logs/mac.rc"): $(tail -n 1 "$logs/mac.log")"
   fi
   left=""
-  for i in 0 1 2 3 4; do
+  for i in 0 1; do
     [ "${state[i]}" = pending ] || continue
     if check "$i"; then state[i]=on; else left="${left:+$left, }${names[$i]} (${seen[i]})"; fi
   done

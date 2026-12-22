@@ -103,8 +103,8 @@ name = "merge"
 merge = "squash"
 check = "SQLX_OFFLINE=true nice -n 19 scripts/cx check --workspace --all-targets"
 
-# After the merge, deploy the merged commit to omit, the Mac, deus, infra and ha and wait until
-# each one's /api/health reports it (#745). The temet-work daemon runs it on its own machine,
+# After the merge, deploy the merged commit to every machine and wait until omit's and the Mac's
+# /api/health report it. deus builds it for itself, infra and ha afterwards. The temet-work daemon runs it on its own machine,
 # passing the merge commit as $1; on any machine but omit the script runs itself on omit.
 [[stage]]
 name = "deploy"

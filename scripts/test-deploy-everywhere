@@ -56,7 +56,9 @@ EOF
 chmod +x "$scratch/seed/scripts/start-proxy.sh" "$scratch/seed/scripts/deploy-infra"
 git -C "$scratch/seed" add -A && git -C "$scratch/seed" commit -q -m A
 A="$(git -C "$scratch/seed" rev-parse HEAD)"
-git -C "$scratch/seed" commit -q --allow-empty -m B; B="$(git -C "$scratch/seed" rev-parse HEAD)"
+# B is two days old, so a machine still on A has missed a commit for more than a day.
+GIT_COMMITTER_DATE="@$(( $(date +%s) - 172800 )) +0000" git -C "$scratch/seed" commit -q --allow-empty -m B
+B="$(git -C "$scratch/seed" rev-parse HEAD)"
 git -C "$scratch/seed" commit -q --allow-empty -m C; C="$(git -C "$scratch/seed" rev-parse HEAD)"
 git -C "$scratch/seed" push -q "$scratch/origin.git" main
 
@@ -133,7 +135,7 @@ has "dry run: omit fast-forwards the checkout and runs start-proxy.sh" \
 has "dry run: the Mac runs deploy-proxy.sh --release over ssh" \
     "mac:   ssh mac 'cd ~/projects/temet/mike && git fetch -q origin main && git merge -q --ff-only origin/main && ./scripts/deploy-proxy.sh --release'" "$out"
 has "dry run: deus, infra and ha get deploy-infra with the sha" "deus, infra, ha:  (cd $co && scripts/deploy-infra --sha $B)" "$out"
-has "dry run: the wait names the short sha" "report ${B:0:9} or a later commit" "$out"
+has "dry run: the wait names omit, the Mac and the short sha" "for omit and mac to report ${B:0:9} or a later commit" "$out"
 eq "dry run: no stub and no fake step was called" "" "$(calls)"
 eq "dry run: the checkout was not pulled" "$A" "$(git -C "$co" rev-parse HEAD)"
 
@@ -145,28 +147,44 @@ eq "all on: exits 0" 0 "$?"
 for m in omit mac deus infra ha; do
     has "all on: $m has an on-the-commit line" "on ${B:0:9} or a later commit" "$(line "$m" "$out")"
 done
-has "all on: the last line names all five" "omit, mac, deus, infra and ha run ${B:0:9} or a later commit" "$(printf '%s\n' "$out" | tail -n 1)"
+has "all on: the last line names all five" "omit, mac, deus, infra, ha run ${B:0:9} or a later commit" "$(printf '%s\n' "$out" | tail -n 1)"
 eq "all on: start-proxy.sh ran once" 1 "$(count start-proxy)"
 eq "all on: deploy-infra was asked for B" "deploy-infra --sha $B" "$(grep '^deploy-infra' "$STUB/calls")"
 has "all on: the Mac deploy ran over ssh" "ssh mac cd ~/projects/temet/mike && git fetch -q origin main && git merge -q --ff-only origin/main && ./scripts/deploy-proxy.sh --release" "$(calls)"
 eq "all on: omit's checkout was pulled to origin/main" "$C" "$(git -C "$co" rev-parse HEAD)"
 eq "all on: omit's start-proxy.sh ran before the Mac and deploy-infra" "start-proxy" "$(head -n 1 "$STUB/calls")"
 
-# ── 3. deus stays on the older A: exit 1 naming deus and A ───────────────────
+# ── 3. deus and what it builds for are not waited for, unless one is stuck ────
+setup queued
+all_on "$C"; machine deus "$B" 5; machine infra "$B" 5
+out="$(run "$C")"
+eq "deus and infra a commit behind: exits 0" 0 "$?"
+has "a commit behind: deus's line says the build is on its way" "gets ${C:0:9} next, from deus" "$(line deus "$out")"
+has "a commit behind: the last line says who has it and who gets it" \
+    "omit, mac, ha run ${C:0:9} or a later commit; deus, infra get it next, from deus" "$(printf '%s\n' "$out" | tail -n 1)"
+eq "a commit behind: deus was looked at once" 1 "$(grep -c '^ssh deus .*api/health' "$STUB/calls")"
+
 setup behind
-all_on "$B"; machine deus "$A" 5
-out="$(run --timeout 0 "$B")"
-eq "deus behind: exits 1" 1 "$?"
-has "deus behind: deus's line says it is not on B and reports A" \
-    "not on ${B:0:9} after 0 s: /api/health reports ${A:0:9}, heartbeat 5 s old" "$(line deus "$out")"
-has "deus behind: the last line names deus" "left behind on ${B:0:9}: deus" "$(printf '%s\n' "$out" | tail -n 1)"
-has "deus behind: infra is on the commit" "on ${B:0:9} or a later commit" "$(line infra "$out")"
+all_on "$C"; machine deus "$A" 5
+out="$(run "$C")"
+eq "deus stuck for two days: exits 1" 1 "$?"
+has "deus stuck: its line says for how long and what it reports" \
+    "failed: missed a commit over a day ago; /api/health reports ${A:0:9}, heartbeat 5 s old" "$(line deus "$out")"
+has "deus stuck: the last line names it" "left behind on ${C:0:9}: deus" "$(printf '%s\n' "$out" | tail -n 1)"
+has "deus stuck: infra is on the commit" "on ${C:0:9} or a later commit" "$(line infra "$out")"
+
+setup macbehind
+all_on "$C"; machine mac "$B" 5
+out="$(run --timeout 0 "$C")"
+eq "the Mac a commit behind: exits 1" 1 "$?"
+has "the Mac behind: its line says it is not on the commit" \
+    "not on ${C:0:9} after 0 s: /api/health reports ${B:0:9}, heartbeat 5 s old" "$(line mac "$out")"
 # ha's /api/health does not answer: named with the error.
 setup silent
 all_on "$B"; rm "$STUB/ha.health"
 out="$(run --timeout 0 "$B")"
 eq "ha silent: exits 1" 1 "$?"
-has "ha silent: ha's line gives the curl error" "/api/health did not answer: curl: (7) Failed to connect" "$(line ha "$out")"
+has "ha silent: ha's line gives the curl error" "failed: /api/health did not answer: curl: (7) Failed to connect" "$(line ha "$out")"
 
 # ── 4. omit failures: a lock timeout is retried once, anything else stops ─────
 setup lockonce
@@ -218,7 +236,7 @@ all_on "$B"; machine infra "$B" 400.7
 out="$(run --timeout 0 "$B")"
 eq "stale heartbeat: exits 1" 1 "$?"
 has "stale heartbeat: infra's line gives the heartbeat's age" \
-    "not on ${B:0:9} after 0 s: /api/health reports ${B:0:9}, heartbeat 400 s old" "$(line infra "$out")"
+    "failed: /api/health reports ${B:0:9}, heartbeat 400 s old" "$(line infra "$out")"
 has "stale heartbeat: the last line names infra" "left behind on ${B:0:9}: infra" "$(printf '%s\n' "$out" | tail -n 1)"
 
 # ── 6. the Mac deploy fails: named with its exit and last line ────────────────
@@ -247,7 +265,7 @@ eq "from the Mac: exits 0" 0 "$?"
 has "from the Mac: says the deploy runs on omit" "this is Mac.local: running the deploy on omit" "$out"
 eq "from the Mac: the first call starts a unit on omit" 1 "$(head -n 1 "$STUB/calls" | grep -c '^ssh omit .*systemd-run --user')"
 eq "from the Mac: start-proxy.sh ran once" 1 "$(count start-proxy)"
-has "from the Mac: omit's last line comes back" "omit, mac, deus, infra and ha run ${B:0:9} or a later commit" "$(printf '%s\n' "$out" | tail -n 1)"
+has "from the Mac: omit's last line comes back" "omit, mac, deus, infra, ha run ${B:0:9} or a later commit" "$(printf '%s\n' "$out" | tail -n 1)"
 eq "from the Mac: no line of omit's log is printed twice" 1 "$(printf '%s\n' "$out" | grep -c '^omit ')"
 
 setup handfail
