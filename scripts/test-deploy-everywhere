@@ -86,6 +86,7 @@ case "$*" in
   *systemd-run*|*.local/state/mike/deploys/*|*--dry-run*)
     [ "$host" = omit ] && [ ! -f "$STUB/omit.down" ] || exit 255
     DEPLOY_EVERYWHERE_HOST=omit bash -c "$*" ;;
+  *--build-only) : >"$STUB/mac.built"; exit "$(cat "$STUB/mac.build" 2>/dev/null || echo 0)" ;;
   *deploy-proxy.sh*) echo "mac deploy output"; exit "$(cat "$STUB/mac.deploy" 2>/dev/null || echo 0)" ;;
   *api/health*) [ -f "$STUB/$host.health" ] || { echo "curl: (7) Failed to connect" >&2; exit 7; }
                 cat "$STUB/$host.health" ;;
@@ -131,6 +132,8 @@ run() {
 }
 calls() { cat "$STUB/calls" 2>/dev/null; }
 count() { grep -c "^$1" "$STUB/calls" 2>/dev/null; }
+# The Mac's early build runs beside omit's step, so its call can land anywhere among the others.
+in_order() { grep -v -- '--build-only$' "$STUB/calls"; }
 line() { printf '%s\n' "$2" | grep -E "^$1 "; }
 
 # ── 1. --dry-run prints each machine's step with the sha and runs none ────────
@@ -139,8 +142,10 @@ out="$(run --dry-run "$B")"
 eq "dry run: exits 0" 0 "$?"
 has "dry run: omit fast-forwards the checkout and runs start-proxy.sh" \
     "omit:  git -C $co fetch -q origin main && git -C $co merge -q --ff-only origin/main && $co/scripts/start-proxy.sh" "$out"
-has "dry run: the Mac runs deploy-proxy.sh --release over ssh" \
-    "mac:   ssh mac 'cd ~/projects/temet/mike && git fetch -q origin main && git merge -q --ff-only origin/main && ./scripts/deploy-proxy.sh --release'" "$out"
+has "dry run: the Mac compiles while omit deploys" \
+    "mac:   ssh mac 'cd ~/projects/temet/mike && git fetch -q origin main && git merge -q --ff-only origin/main && ./scripts/deploy-proxy.sh --release --build-only'" "$out"
+has "dry run: the Mac then runs deploy-proxy.sh --release over ssh" \
+    "       ssh mac 'cd ~/projects/temet/mike && git fetch -q origin main && git merge -q --ff-only origin/main && ./scripts/deploy-proxy.sh --release'" "$out"
 has "dry run: deus, infra and ha get deploy-infra with the sha" "deus, infra, ha:  (cd $co && scripts/deploy-infra --sha $B)" "$out"
 has "dry run: the wait names omit, the Mac and the short sha" "for omit and mac to report ${B:0:9} or a later commit" "$out"
 eq "dry run: no stub and no fake step was called" "" "$(calls)"
@@ -157,9 +162,26 @@ done
 has "all on: the last line names all five" "omit, mac, deus, infra, ha run ${B:0:9} or a later commit" "$(printf '%s\n' "$out" | tail -n 1)"
 eq "all on: start-proxy.sh ran once" 1 "$(count start-proxy)"
 eq "all on: deploy-infra was asked for B" "deploy-infra --sha $B" "$(grep '^deploy-infra' "$STUB/calls")"
-has "all on: the Mac deploy ran over ssh" "ssh mac cd ~/projects/temet/mike && git fetch -q origin main && git merge -q --ff-only origin/main && ./scripts/deploy-proxy.sh --release" "$(calls)"
+eq "all on: the Mac was deployed once" 1 "$(grep -c '^ssh mac .*/deploy-proxy.sh --release$' "$STUB/calls")"
 eq "all on: omit's checkout was pulled to origin/main" "$C" "$(git -C "$co" rev-parse HEAD)"
-eq "all on: omit's start-proxy.sh ran before the Mac and deploy-infra" "start-proxy" "$(head -n 1 "$STUB/calls")"
+eq "all on: omit's start-proxy.sh ran before the Mac's deploy and deploy-infra" "start-proxy" "$(in_order | head -n 1)"
+
+# omit's step here ends only once the Mac has compiled, so it passes only when the two overlap.
+setup together
+all_on "$C"
+cat >"$co/scripts/start-proxy.sh" <<'EOF'
+#!/usr/bin/env bash
+echo "start-proxy" >>"$STUB/calls"
+for _ in $(seq 100); do [ -f "$STUB/mac.built" ] && exit 0; sleep 0.1; done
+echo "the Mac did not compile while omit did"; exit 1
+EOF
+out="$(run "$C")"
+eq "together: the Mac compiles while omit does" 0 "$?"
+
+setup macbuildfails
+all_on "$B"; echo 1 >"$STUB/mac.build"
+out="$(run "$B")"
+eq "only the Mac's early build fails: exits 0" 0 "$?"
 
 # ── 3. deus and what it builds for are not waited for, unless one is stuck ────
 setup queued
@@ -227,7 +249,7 @@ out="$(run "$B")"
 eq "lock timeout twice: exits 1" 1 "$?"
 eq "lock timeout twice: start-proxy.sh ran twice, no more" 2 "$(count start-proxy)"
 eq "lock timeout twice: deploy-infra never ran" 0 "$(count deploy-infra)"
-eq "lock timeout twice: the Mac was never deployed" 0 "$(count 'ssh mac')"
+eq "lock timeout twice: the Mac was never deployed" 0 "$(in_order | grep -c '^ssh mac')"
 
 setup other
 all_on "$B"; echo other >"$STUB/start.fail"
@@ -235,7 +257,7 @@ out="$(run "$B")"
 eq "other failure: exits 1" 1 "$?"
 eq "other failure: start-proxy.sh ran once" 1 "$(count start-proxy)"
 eq "other failure: deploy-infra never ran" 0 "$(count deploy-infra)"
-eq "other failure: no ssh call at all" 0 "$(count ssh)"
+eq "other failure: only the Mac's early build was started over ssh" 0 "$(in_order | grep -c '^ssh')"
 has "other failure: omit's line says it failed" "failed: start-proxy.sh failed" "$(line omit "$out")"
 has "other failure: the error is shown" "error: could not compile mike" "$out"
 has "other failure: the Mac is not started" "not started: the omit deploy failed" "$(line mac "$out")"
