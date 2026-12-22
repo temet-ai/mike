@@ -160,7 +160,7 @@ async fn choosing_memory_only_writes_the_flag_and_updates_the_running_config() -
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_database_url_that_fails_its_check_is_not_saved() -> anyhow::Result<()> {
     let mut harness = Harness::new()?;
     let mut step = Database::new();

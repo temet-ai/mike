@@ -1,3 +1,4 @@
+use std::io::{Read as _, Write as _};
 use std::process::{Command, Stdio};
 
 use super::{alive, children, cwd, name};
@@ -12,12 +13,17 @@ fn alive_is_true_for_this_process_and_false_for_impossible_pids() {
 #[test]
 fn children_lists_a_spawned_child_with_its_name_and_cwd() -> std::io::Result<()> {
     let folder = tempfile::tempdir()?;
-    let mut child = Command::new("sleep")
-        .arg("5")
+    let mut child = Command::new("cat")
         .current_dir(folder.path())
-        .stdin(Stdio::null())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
         .spawn()?;
     let pid = child.id();
+    let (Some(mut stdin), Some(mut stdout)) = (child.stdin.take(), child.stdout.take()) else {
+        return Err(std::io::Error::other("the child has no pipes"));
+    };
+    stdin.write_all(b"!")?;
+    stdout.read_exact(&mut [0])?;
 
     let listed = children(std::process::id()).contains(&pid);
     let child_name = name(pid);
@@ -26,7 +32,7 @@ fn children_lists_a_spawned_child_with_its_name_and_cwd() -> std::io::Result<()>
     child.wait()?;
 
     assert!(listed, "the spawned child must be listed");
-    assert_eq!(child_name.as_deref(), Some("sleep"));
+    assert_eq!(child_name.as_deref(), Some("cat"));
     assert_eq!(child_cwd, Some(folder.path().canonicalize()?));
     Ok(())
 }
