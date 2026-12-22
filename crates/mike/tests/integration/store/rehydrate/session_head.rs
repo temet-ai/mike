@@ -3,7 +3,8 @@ use chrono::Utc;
 use mike::store::persistence::rehydrate::fetch_session_head;
 
 use crate::store::rehydrate::support::{
-    seed_project, seed_request_with_status, seed_session, shared_pool, unique,
+    SeedRequest, seed_project, seed_request, seed_request_with_status, seed_session, shared_pool,
+    unique,
 };
 
 #[tokio::test]
@@ -84,5 +85,47 @@ async fn fetch_session_head_derives_last_status_live_not_from_stale_cache() -> a
     );
 
     pool.close().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn fetch_session_head_program_run_session_is_named_after_its_brief() -> anyhow::Result<()> {
+    let Some(pool) = shared_pool().await? else {
+        return Ok(());
+    };
+    let project_id = seed_project(&pool, &unique("session-head-brief")).await?;
+    let session = seed_session(&pool, uuid::Uuid::new_v4(), project_id).await?;
+    let brief = "TemeT: build the plan for #12";
+    let request = seed_request(
+        &pool,
+        SeedRequest {
+            session_id_fk: session,
+            project_id,
+            model: None,
+            turn_origin: "primary_first",
+            created_at: Utc::now(),
+            agent_instance_id: None,
+            human_prompt: brief,
+        },
+    )
+    .await?;
+    sqlx::query(
+        "WITH turn AS (
+             INSERT INTO memory.operator_turns
+                 (session_id, project_id, start_request_id, end_request_id, opened_by, user_prompt)
+             VALUES ($1, $2, $3, $3, 'launcher', $4))
+         INSERT INTO prompt_kinds.classifications (request_id, session_id, kind_id, rule)
+         SELECT $3, $1, k.id, 'a' FROM prompt_kinds.kinds k WHERE k.code = 'launcher-prompt'",
+    )
+    .bind(session)
+    .bind(project_id)
+    .bind(request)
+    .bind(brief)
+    .execute(&pool)
+    .await?;
+    let head = fetch_session_head(&pool, session)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("the session has no head"))?;
+    assert_eq!(head.originating_operator_prompt.as_deref(), Some(brief));
     Ok(())
 }

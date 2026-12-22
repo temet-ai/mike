@@ -65,7 +65,8 @@ impl PersistHandle {
             if filter.correction {
                 query
                     .push(" AND ")
-                    .push(super::correction::COUNTS_AS_CORRECTION_SQL);
+                    .push(super::correction::COUNTS_AS_CORRECTION_SQL)
+                    .push(" AND (t.opened_by IS NULL OR t.opened_by = 'operator')");
             } else if let Some(outcome) = filter.outcome.as_deref() {
                 query.push(" AND toc.code = ").push_bind(outcome);
             }
@@ -101,3 +102,7 @@ impl PersistHandle {
         .await
     }
 }
+
+#[cfg(test)]
+#[path = "listing_db_tests.rs"]
+mod listing_db_tests;

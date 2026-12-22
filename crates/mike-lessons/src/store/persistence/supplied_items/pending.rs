@@ -2,6 +2,7 @@ use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 use super::{PendingSessions, PendingVerdict};
+use crate::judge_worker::v2_judge::asker_of;
 use crate::store::persistence::PersistError;
 
 struct PendingRow {
@@ -14,6 +15,7 @@ struct PendingRow {
     session_id: i64,
     session_uuid: Uuid,
     turn_id: i64,
+    prompt_kind: String,
     user_prompt: Option<String>,
     final_assistant_text: Option<String>,
     tools_used: Option<Vec<String>>,
@@ -50,7 +52,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
     pub async fn supply_verdicts_to_rejudge(
         self,
         limit: i64,
-        question_set: &str,
+        current_question_sets: &[String],
         rubric: &str,
         now: DateTime<Utc>,
     ) -> Result<Vec<PendingVerdict>, PersistError> {
@@ -58,7 +60,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
             PendingRow,
             "src/store/persistence/supplied_items/rejudge_candidates.sql",
             limit,
-            question_set,
+            current_question_sets,
             rubric,
             now,
         )
@@ -90,6 +92,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                 session_id: r.session_id,
                 session_uuid: r.session_uuid,
                 turn_id: r.turn_id,
+                asker: asker_of(&r.prompt_kind),
                 user_prompt: r.user_prompt,
                 final_assistant_text: r.final_assistant_text,
                 tools_used: r.tools_used.unwrap_or_default(),

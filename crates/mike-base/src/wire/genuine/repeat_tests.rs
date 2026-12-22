@@ -22,7 +22,7 @@ fn message(
     StreamMessage {
         request_id: id,
         at: epoch() + Duration::seconds(seconds),
-        capture: PromptClass { kind, rule },
+        capture: PromptClass::new(kind, rule),
         repeat_key: repeat_key(text),
         turn_id: None,
     }

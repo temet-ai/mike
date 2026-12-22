@@ -264,12 +264,16 @@ async fn session_has_main_class_traffic(client: &InspectClient, session_id: &str
         return false;
     };
     let has_requests = head.get("newest_request_id").is_some_and(|v| !v.is_null());
-    let has_operator_turns = head
-        .get("prompt_kind_counts")
-        .and_then(|m| m.get("operator"))
-        .and_then(Value::as_i64)
-        .is_some_and(|n| n > 0);
-    has_requests && has_operator_turns
+    has_requests && has_a_prompt_from_outside(&head)
+}
+
+fn has_a_prompt_from_outside(head: &Value) -> bool {
+    ["operator", "launcher-prompt"].iter().any(|kind| {
+        head.get("prompt_kind_counts")
+            .and_then(|counts| counts.get(kind))
+            .and_then(Value::as_i64)
+            .is_some_and(|n| n > 0)
+    })
 }
 
 #[cfg(test)]

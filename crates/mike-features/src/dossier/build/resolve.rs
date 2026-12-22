@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use chrono::{DateTime, Duration, Utc};
 
-use crate::wire::genuine::stream::{Effective, StreamMessage, effective_kinds};
+use crate::wire::genuine::stream::{Effective, StreamMessage, effective_kinds, reply_kind};
 use crate::wire::genuine::{EffectiveRule, PromptKind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,25 +71,29 @@ pub fn rule_code(rule: EffectiveRule) -> &'static str {
         EffectiveRule::AB => "ab",
         EffectiveRule::C => "c",
         EffectiveRule::Envelope => "envelope",
+        EffectiveRule::Session => "session",
     }
 }
 
-fn own_kind(
+fn own_effective(
     stream: &[StreamMessage],
     effective: &[Option<Effective>],
     turn: &TurnRow,
-) -> (&'static str, Option<&'static str>) {
+) -> Effective {
     let found = stream
         .binary_search_by_key(&turn.start_request_id, |message| message.request_id)
         .ok()
         .and_then(|index| effective[index]);
     match (found, turn.opened_by.as_deref()) {
-        (Some(own), _) => (own.kind.j2_code(), own.rule.map(rule_code)),
-        (None, Some("agent")) => (
-            PromptKind::AgentLineage.j2_code(),
-            Some(rule_code(EffectiveRule::C)),
-        ),
-        (None, _) => (PromptKind::Empty.j2_code(), None),
+        (Some(own), _) => own,
+        (None, Some("agent")) => Effective {
+            kind: PromptKind::AgentLineage,
+            rule: Some(EffectiveRule::C),
+        },
+        (None, _) => Effective {
+            kind: PromptKind::Empty,
+            rule: None,
+        },
     }
 }
 
@@ -103,6 +107,7 @@ fn scan_following(
     stream: &[StreamMessage],
     effective: &[Option<Effective>],
     after_request_id: i64,
+    reply: PromptKind,
 ) -> Following {
     let first = stream.partition_point(|message| message.request_id <= after_request_id);
     let mut following = Following {
@@ -112,7 +117,7 @@ fn scan_following(
     };
     for (offset, later) in effective.iter().enumerate().skip(first) {
         let Some(later) = later else { continue };
-        if later.kind == PromptKind::Genuine {
+        if later.kind == reply {
             following.next = Some(offset);
             break;
         }
@@ -143,12 +148,17 @@ fn resolve_with(
     turn: &TurnRow,
     as_of: DateTime<Utc>,
 ) -> AsOf {
-    let (kind, rule) = own_kind(ctx.stream, effective, turn);
-    let following = scan_following(ctx.stream, effective, turn.start_request_id);
+    let own = own_effective(ctx.stream, effective, turn);
+    let following = scan_following(
+        ctx.stream,
+        effective,
+        turn.start_request_id,
+        reply_kind(own.kind),
+    );
     let next = following.next.map(|index| &ctx.stream[index]);
     AsOf {
-        kind,
-        rule,
+        kind: own.kind.j2_code(),
+        rule: own.rule.map(rule_code),
         next_state: next_state(next.is_some(), ctx.last_seen, as_of, ctx.settle),
         next_genuine_request_id: next.map(|message| message.request_id),
         next_genuine_turn_id: next.and_then(|message| message.turn_id),

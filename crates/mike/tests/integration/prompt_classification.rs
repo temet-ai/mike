@@ -10,6 +10,8 @@ use mike::store::test_support::{self, TestDb, TestDbHandle};
 use mike::wire::genuine::{CLASSIFIER_VERSION, CaptureRule, PromptClass, PromptKind};
 use sqlx::PgPool;
 
+#[path = "prompt_classification/history.rs"]
+mod history;
 #[path = "prompt_classification/migration.rs"]
 mod migration;
 #[path = "prompt_classification/origin.rs"]
@@ -180,10 +182,7 @@ async fn write_prompt_classification_stores_kind_rule_repeat_key_and_version() -
         return Ok(());
     };
     plain_request(&f, 9001, 0, "Tool loaded.").await?;
-    let class = PromptClass {
-        kind: PromptKind::ToolLoaded,
-        rule: Some(CaptureRule::A),
-    };
+    let class = PromptClass::new(PromptKind::ToolLoaded, Some(CaptureRule::A));
     f.handle
         .write_prompt_classification(9001, f.session_id, &class, Some("tool loaded."))
         .await?;

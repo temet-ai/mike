@@ -1,5 +1,6 @@
 use serde::Deserialize;
 
+use crate::memory_keeper::resolve_text::typed_words;
 use crate::pipeline::StageContext;
 use serde_json::value::RawValue;
 
@@ -30,10 +31,29 @@ struct Block {
     text: Option<String>,
 }
 
+const QUERY_PROMPTS: usize = 3;
+
+pub struct ConversationAsk {
+    pub query: String,
+    pub newest_prompt: String,
+}
+
+pub fn conversation_ask(body: &[u8], captured: &[String]) -> ConversationAsk {
+    let (prompts, _) = recent_user_prompts(body, captured, QUERY_PROMPTS);
+    ConversationAsk {
+        newest_prompt: prompts.first().map(|p| typed_words(p)).unwrap_or_default(),
+        query: oldest_first(prompts),
+    }
+}
+
 pub fn conversation_query(body: &[u8], captured: &[String]) -> (String, usize) {
-    let (mut prompts, count) = recent_user_prompts(body, captured, 3);
+    let (prompts, count) = recent_user_prompts(body, captured, QUERY_PROMPTS);
+    (oldest_first(prompts), count)
+}
+
+fn oldest_first(mut prompts: Vec<String>) -> String {
     prompts.reverse();
-    (prompts.join("\n"), count)
+    prompts.join("\n")
 }
 
 pub fn recent_user_prompts(body: &[u8], captured: &[String], limit: usize) -> (Vec<String>, usize) {

@@ -258,6 +258,7 @@ struct ClassificationLane<'a> {
     last_user_message: &'a str,
     is_tool_loop: bool,
     has_agent_id: bool,
+    user_agent: Option<&'a str>,
     request_body: &'a bytes::Bytes,
     session_id: &'a str,
 }
@@ -270,6 +271,7 @@ impl<'a> ClassificationLane<'a> {
             last_user_message: &intercepted.last_user_message,
             is_tool_loop: intercepted.is_tool_loop,
             has_agent_id: intercepted.claude_code_agent_id.is_some(),
+            user_agent: crate::store::persistence::opening_launch::user_agent(intercepted),
         }
     }
 }
@@ -329,6 +331,7 @@ async fn run_post_mint_attribution(args: PostMintAttributionArgs<'_>) {
             last_user_message: classification_lane.last_user_message,
             author,
             has_agent_id: classification_lane.has_agent_id,
+            user_agent: classification_lane.user_agent,
         },
     )
     .await;
@@ -348,10 +351,7 @@ fn spawn_text_origin(
     lane: &ClassificationLane<'_>,
     author: &str,
 ) {
-    use crate::wire::genuine::PromptKind;
-    let Some(recorded) =
-        recorded.filter(|r| r.class.kind == PromptKind::Genuine && r.class.rule.is_none())
-    else {
+    let Some(recorded) = recorded.filter(|r| super::text_origin_gate::undecided(r.class)) else {
         return;
     };
     if !super::text_origin_gate::asks(state.persist.as_ref(), recorded.session_db_id) {
@@ -485,3 +485,7 @@ fn bind_code_notes(state: &AppState, pipeline_request: RequestId, capture_reques
         .code_notes
         .bind_capture_id(pipeline_request.as_u64(), capture);
 }
+
+#[cfg(test)]
+#[path = "text_origin_calls_tests.rs"]
+mod text_origin_calls_tests;

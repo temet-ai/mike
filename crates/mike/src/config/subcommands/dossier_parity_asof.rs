@@ -56,6 +56,7 @@ pub(super) struct AsOfReport {
 fn opened_by(kind: PromptKind) -> &'static str {
     match kind.class() {
         DispositionClass::Operator => "operator",
+        DispositionClass::Launcher => "launcher",
         DispositionClass::InLaneMachine | DispositionClass::Probe => "machine",
         DispositionClass::LaneForeign => "agent",
     }

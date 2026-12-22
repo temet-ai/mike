@@ -248,6 +248,7 @@ pub struct PromptKindClassificationInput<'a> {
     pub last_user_message: &'a str,
     pub author: &'a str,
     pub has_agent_id: bool,
+    pub user_agent: Option<&'a str>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -262,8 +263,6 @@ pub async fn record_prompt_kind_classification(
     input: PromptKindClassificationInput<'_>,
 ) -> Option<RecordedPrompt> {
     use crate::extract::request::{TurnOrigin, TurnType};
-    use crate::wire::genuine::repeat::repeat_key;
-    use crate::wire::genuine::{PromptInput, classify_prompt};
 
     let is_operator_turn_opener = matches!(
         input.turn_origin,
@@ -277,31 +276,57 @@ pub async fn record_prompt_kind_classification(
         mark_missed(persist, input.session_id);
         return None;
     };
+    match classify_and_write(persist, &input, db_id).await {
+        Ok(recorded) => Some(recorded),
+        Err(e) => {
+            tracing::warn!(
+                request_id = %input.request_id,
+                session_id = %input.session_id,
+                error = %e,
+                "prompt_kind classification write failed (non-fatal)"
+            );
+            mark_missed(persist, input.session_id);
+            None
+        }
+    }
+}
+
+async fn classify_and_write(
+    persist: &PersistHandle,
+    input: &PromptKindClassificationInput<'_>,
+    session_db_id: i64,
+) -> Result<RecordedPrompt, PersistError> {
+    use crate::extract::request::TurnOrigin;
+    use crate::store::persistence::opening_launch::{PromptSighting, session_prompt_facts};
+    use crate::wire::genuine::repeat::repeat_key;
+    use crate::wire::genuine::{PromptInput, classify_prompt};
+
+    let request_id = input.request_id.as_u64() as i64;
+    let session = session_prompt_facts(
+        persist.pool(),
+        &PromptSighting {
+            user_agent: input.user_agent,
+            first_of_session: *input.turn_origin == TurnOrigin::PrimaryFirst,
+            session_db_id,
+            request_db_id: request_id,
+        },
+    )
+    .await?;
     let class = classify_prompt(&PromptInput {
         text: input.human_prompt,
         last_user_message: Some(input.last_user_message),
         author: input.author,
         has_agent_id: input.has_agent_id,
+        session,
     });
     let key = repeat_key(input.human_prompt);
-    let request_id = input.request_id.as_u64() as i64;
-    if let Err(e) = persist
-        .write_prompt_classification(request_id, db_id, &class, key.as_deref())
-        .await
-    {
-        tracing::warn!(
-            request_id = %input.request_id,
-            session_id = %input.session_id,
-            error = %e,
-            "prompt_kind classification write failed (non-fatal)"
-        );
-        mark_missed(persist, input.session_id);
-        return None;
-    }
-    Some(RecordedPrompt {
+    persist
+        .write_prompt_classification(request_id, session_db_id, &class, key.as_deref())
+        .await?;
+    Ok(RecordedPrompt {
         class,
         request_id,
-        session_db_id: db_id,
+        session_db_id,
     })
 }
 

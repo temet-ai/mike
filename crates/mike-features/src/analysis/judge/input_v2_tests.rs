@@ -1,13 +1,16 @@
 use chrono::Utc;
 
 use super::input_v2::{
-    INPUT_BUILDER_V2, INPUT_BUILDER_V2_0, JudgeTurnContext, build_judge_input_v2,
+    INPUT_BUILDER_V2, INPUT_BUILDER_V2_0, INPUT_BUILDER_V2_PROGRAM, JudgeTurnContext,
+    build_judge_input_v2,
 };
+use crate::wire::genuine::PromptAuthor;
 
 fn ctx(text: String, cut: i32) -> JudgeTurnContext {
     JudgeTurnContext {
         turn_id: 1,
         session_id: 1,
+        asker: PromptAuthor::Person,
         user_prompt: "fix the parser".to_owned(),
         final_assistant_text: text,
         text_cut_at: cut,
@@ -50,6 +53,23 @@ fn no_next_message_renders_none() {
             .ends_with("OPERATOR'S NEXT GENUINE MESSAGE (automated events removed):\n(none)")
     );
     assert_eq!(input.as_of, c.closed_at);
+}
+
+#[test]
+fn launcher_turn_is_labelled_as_a_programs_brief_and_its_next_prompt() {
+    let mut c = ctx("done".to_owned(), 4);
+    c.asker = PromptAuthor::Launcher;
+    c.user_prompt = "TemeT: review the plan".to_owned();
+    c.next_genuine_text = Some("TemeT: the plan passed".to_owned());
+    let input = build_judge_input_v2(&c, INPUT_BUILDER_V2);
+    assert_eq!(input.builder_version, INPUT_BUILDER_V2_PROGRAM);
+    assert!(input.text.starts_with(
+        "PROGRAM'S BRIEF OR PROMPT (written by the program that runs this session, not a person):\nTemeT: review the plan\n"
+    ));
+    assert!(input.text.ends_with(
+        "THE PROGRAM'S NEXT PROMPT (its reaction: review findings, failed checks, reminders):\nTemeT: the plan passed"
+    ));
+    assert!(!input.text.contains("OPERATOR"));
 }
 
 #[derive(serde::Deserialize)]

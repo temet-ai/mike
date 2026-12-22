@@ -188,17 +188,22 @@ async fn upsert_of_no_rows_is_a_no_op() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
-async fn fill_opened_by_updates_only_null_rows() -> anyhow::Result<()> {
+async fn fill_opened_by_updates_unset_and_operator_rows_and_no_other() -> anyhow::Result<()> {
     let Some(f) = fixture().await? else {
         return Ok(());
     };
     let unset = seed_turn(&f).await?;
     insert_request(&f, &Req::primary(9200, 100, "later")).await?;
-    let set = insert_turn(&f, &NewTurn::closed(9200, 9200, 100, 150)).await?;
-    sqlx::query("UPDATE memory.operator_turns SET opened_by = 'operator' WHERE id = $1")
-        .bind(set)
-        .execute(f.handle.pool())
-        .await?;
+    let typed = insert_turn(&f, &NewTurn::closed(9200, 9200, 100, 150)).await?;
+    insert_request(&f, &Req::primary(9300, 200, "last")).await?;
+    let agents = insert_turn(&f, &NewTurn::closed(9300, 9300, 200, 250)).await?;
+    for (turn, opened_by) in [(typed, "operator"), (agents, "agent")] {
+        sqlx::query("UPDATE memory.operator_turns SET opened_by = $2 WHERE id = $1")
+            .bind(turn)
+            .bind(opened_by)
+            .execute(f.handle.pool())
+            .await?;
+    }
     let written = f
         .handle
         .dossier()
@@ -208,18 +213,23 @@ async fn fill_opened_by_updates_only_null_rows() -> anyhow::Result<()> {
                 opened_by: "machine".to_string(),
             },
             OpenedByRow {
-                turn_id: set,
-                opened_by: "agent".to_string(),
+                turn_id: typed,
+                opened_by: "launcher".to_string(),
+            },
+            OpenedByRow {
+                turn_id: agents,
+                opened_by: "launcher".to_string(),
             },
         ])
         .await?;
-    assert_eq!(written, 1);
+    assert_eq!(written, 2);
     let stored: Vec<(i64, Option<String>)> =
         sqlx::query_as("SELECT id, opened_by FROM memory.operator_turns ORDER BY id")
             .fetch_all(f.handle.pool())
             .await?;
     assert_eq!(stored[0].1.as_deref(), Some("machine"));
-    assert_eq!(stored[1].1.as_deref(), Some("operator"));
+    assert_eq!(stored[1].1.as_deref(), Some("launcher"));
+    assert_eq!(stored[2].1.as_deref(), Some("agent"));
     assert_eq!(
         f.handle.dossier().fill_operator_turn_opened_by(&[]).await?,
         0

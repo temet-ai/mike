@@ -1,4 +1,4 @@
-SELECT count(*) FILTER (WHERE v.question_set IS NOT NULL AND v.question_set <> $1
+SELECT count(*) FILTER (WHERE v.question_set IS NOT NULL AND v.question_set <> ALL($1::text[])
            AND v.hand_verdict IS NULL) AS "pending!",
        count(*) FILTER (WHERE m.value->>'purpose' = 'history'
            AND m.value->>'outcome' = 'unsure') AS "unresolved!",

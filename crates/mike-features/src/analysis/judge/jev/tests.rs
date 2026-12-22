@@ -3,12 +3,13 @@ use std::collections::BTreeMap;
 use super::compose::{Composed, compose, label_of};
 use super::questions::{self, Shape};
 use super::state::{TurnFacts, state};
-use super::{askable, effective_shape};
+use super::{QUESTION_SET, askable, effective_shape, question_set, questions_for};
 use crate::analysis::judge::two_axis::{Delivery, Reaction};
 use crate::analysis::judge::{EvidenceQuality, JudgeLabel};
 use crate::llm::decisions::Answer;
 use crate::llm::decisions::point::Asked;
 use crate::store::persistence::operator_turns::projection::map_legacy_outcome;
+use crate::wire::genuine::PromptAuthor;
 
 fn answered(shape: Shape, yes: &[(&str, f64)]) -> Asked {
     let mut answers: BTreeMap<String, Answer> = questions::questions(shape)
@@ -235,7 +236,8 @@ fn state_cuts_the_front_of_a_long_turn_and_keeps_its_end() {
     let facts = TurnFacts {
         turn_id: 1,
         session_id: Some(2),
-        operator_request: "do it",
+        asker: PromptAuthor::Person,
+        request: "do it",
         assistant_text: &long,
         tool_call_count: 3,
         tool_error_count: 0,
@@ -264,7 +266,8 @@ fn facts<'a>(assistant_text: &'a str, next_message: Option<&'a str>) -> TurnFact
     TurnFacts {
         turn_id: 1,
         session_id: Some(2),
-        operator_request: "do it",
+        asker: PromptAuthor::Person,
+        request: "do it",
         assistant_text,
         tool_call_count: 0,
         tool_error_count: 0,
@@ -409,4 +412,61 @@ fn compose_no_real_work_does_not_stand_when_the_ask_was_delivered() -> anyhow::R
     )?;
     assert_eq!(none.delivery, Delivery::None);
     Ok(())
+}
+
+fn program_facts<'a>(next_message: Option<&'a str>) -> TurnFacts<'a> {
+    TurnFacts {
+        asker: PromptAuthor::Launcher,
+        request: "TemeT: build the plan for #12",
+        ..facts("the plan is written", next_message)
+    }
+}
+
+#[test]
+fn launcher_turn_state_names_the_program_and_not_the_operator() {
+    let turn = program_facts(Some("TemeT: REVISE, the plan has no migration step"));
+    let sent = state(&turn, true);
+    assert_eq!(sent["program_request"], "TemeT: build the plan for #12");
+    assert_eq!(
+        sent["program_next_message"],
+        "TemeT: REVISE, the plan has no migration step"
+    );
+    assert_eq!(sent["assistant_turn_end"], "the plan is written");
+    assert!(!sent.to_string().contains("operator"));
+}
+
+#[test]
+fn launcher_turn_next_prompt_that_no_person_would_type_still_counts() {
+    let slash = program_facts(Some("/commit"));
+    assert_eq!(slash.next_prompt().as_deref(), Some("/commit"));
+    let shape = Shape::TwoAxis { has_next: true };
+    assert_eq!(effective_shape(&slash, shape), shape);
+    assert!(program_facts(Some("  ")).next_prompt().is_none());
+}
+
+#[test]
+fn launcher_turn_is_asked_its_own_question_set_with_the_same_answers() {
+    let program = program_facts(Some("TemeT: go on"));
+    let person = facts("done", Some("thanks"));
+    assert_eq!(question_set(&program), "turn_judge_program_v1");
+    assert_eq!(question_set(&person), QUESTION_SET);
+    for shape in [
+        Shape::Legacy,
+        Shape::TwoAxis { has_next: true },
+        Shape::TwoAxis { has_next: false },
+    ] {
+        let of_program = questions_for(&program, shape);
+        let of_person = questions_for(&person, shape);
+        assert_eq!(
+            of_program.keys().collect::<Vec<_>>(),
+            of_person.keys().collect::<Vec<_>>()
+        );
+        let wording = format!("{of_program:?}");
+        assert!(!wording.contains("operator_request"), "{shape:?}");
+        assert!(!wording.contains("operator_next_message"), "{shape:?}");
+        assert_eq!(
+            format!("{of_person:?}"),
+            format!("{:?}", questions::questions(shape))
+        );
+    }
 }

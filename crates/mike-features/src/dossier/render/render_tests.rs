@@ -116,6 +116,30 @@ fn the_steerer_render_fills_its_typed_fields() -> anyhow::Result<()> {
 }
 
 #[test]
+fn recent_reactions_leave_out_a_launcher_turn() -> anyhow::Result<()> {
+    let mut inputs = fixture();
+    inputs.turns[1].opened_by = Some("launcher".to_owned());
+    let rendered = render_inputs(
+        &inputs,
+        &Audience::Steerer {
+            turn_id: Some(3),
+            sections: vec![SteererSection::RecentReactions],
+        },
+        Budget::Chars(24_000),
+    )?;
+    let TypedView::Steerer(view) = &rendered.typed else {
+        anyhow::bail!("expected a steerer view");
+    };
+    let turns: Vec<i64> = view
+        .recent_reactions
+        .iter()
+        .map(|r| r.operator_turn_id)
+        .collect();
+    assert_eq!(turns, vec![1]);
+    Ok(())
+}
+
+#[test]
 fn a_steerers_judge_reads_mid_turn_messages_without_claude_codes_wording() -> anyhow::Result<()> {
     let sentence = "This is how Claude Code surfaces messages the user sends mid-turn — within the running turn, often alongside the next tool result, rather than as a separate conversation turn. Address the message above as you continue this turn.";
     let mut inputs = fixture();
