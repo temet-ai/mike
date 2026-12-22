@@ -117,7 +117,7 @@ fn take_new_lesson_of_one_project_stays_there_until_a_find_of_another_joins() {
         (groups.groups.len(), numbers(&group.finds)),
         (1, vec![1, 2, 3])
     );
-    assert_eq!((group.shared, group.becomes_shared), (true, true));
+    assert_eq!((group.shared, group.becomes_shared), (true, false));
 }
 
 #[test]

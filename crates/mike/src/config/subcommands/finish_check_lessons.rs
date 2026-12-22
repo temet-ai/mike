@@ -81,11 +81,18 @@ fn new_file(path: &Path) -> Result<File> {
         .with_context(|| format!("finish-check-lessons: cannot make {}", path.display()))
 }
 
+fn discard(made: Option<&Path>) {
+    if let Some(path) = made
+        && let Err(error) = std::fs::remove_file(path)
+    {
+        eprintln!("The empty {} is still there: {error}", path.display());
+    }
+}
+
 pub(super) async fn finish_check_lessons(
     args: FinishCheckLessonsArgs,
     cli: CliOverrides,
 ) -> Result<()> {
-    let sessions = args.sessions.as_deref().map(new_file).transpose()?;
     let mut config = crate::config::load::load(cli.clone())
         .context("failed to resolve config for finish-check-lessons")?;
     let persist = super::eval::connect(cli, false).await?;
@@ -104,6 +111,7 @@ pub(super) async fn finish_check_lessons(
         args.limit,
         llm.model()
     );
+    let sessions = args.sessions.as_deref().map(new_file).transpose()?;
     let run = dry_run::run(
         &ProposerDeps {
             persist: &persist,
@@ -115,15 +123,16 @@ pub(super) async fn finish_check_lessons(
         },
         args.limit,
     )
-    .await?;
-    if let Some(mut file) = sessions {
-        file.write_all(run.sources_csv().as_bytes())
-            .context("finish-check-lessons: cannot write the sessions")?;
-    }
+    .await
+    .inspect_err(|_| discard(args.sessions.as_deref()))?;
     if args.json {
         println!("{}", serde_json::to_string_pretty(&run)?);
     } else {
         print!("{}", run.render(args.texts));
+    }
+    if let Some(mut file) = sessions {
+        file.write_all(run.sources_csv().as_bytes())
+            .context("finish-check-lessons: cannot write the sessions")?;
     }
     Ok(())
 }

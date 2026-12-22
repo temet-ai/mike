@@ -64,7 +64,7 @@ impl Group {
     fn take(&mut self, mut finds: Vec<ReadFind>, no_project: i64) {
         let projects: Vec<i64> = finds.iter().map(|find| find.project_id).collect();
         let shared = self.lesson.is_shared_with(&projects, no_project);
-        self.becomes_shared |= shared && !self.lesson.shared;
+        self.becomes_shared |= shared && !self.lesson.shared && !self.is_planned();
         self.shared = shared;
         self.lesson.shared = shared;
         self.lesson.backed_by.extend(projects);

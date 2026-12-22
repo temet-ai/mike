@@ -21,7 +21,7 @@ impl DryRun {
         if !self.written.waiting.is_empty() {
             let _ = writeln!(
                 out,
-                "Waiting ({}): no other session left out the same kind of step, so no lesson.",
+                "Waiting ({}): no lesson says it, and no other session left out the same kind of step.",
                 self.written.waiting.len()
             );
             write_finds(&mut out, &self.written.waiting, whole_finds);

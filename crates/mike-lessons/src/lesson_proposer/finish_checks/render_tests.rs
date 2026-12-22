@@ -76,7 +76,7 @@ fn render_prints_each_group_with_the_distances_and_what_was_refused() {
         "  - find 11 in project 4: Write a new thing into its list.\n    The list did not name it.\n",
         "    0.41 same    find 11: the other text\n         why\n",
         "    0.37 refused find 9: the other text\n         why\n",
-        "Waiting (1): no other session",
+        "Waiting (1): no lesson says it, and no other session",
         "    0.50 refused the new lesson of group 1: the other text\n",
         " refused lesson 33: the other text\n",
         "Without a rule (1):\n  - find 14: It waited for a review.\n",
