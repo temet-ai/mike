@@ -5,9 +5,10 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish = false
-# Its test executable starts in half the time without load-time relocations.
-build = "../test_executable.rs"
 description = "Lessons, memory keeper, recall and lesson delivery of mike (crate split S5, docs/adr/0002-split-crate-mike.md)."
+# sqlx names a query's file to the compiler only when the query returns columns. This makes every
+# query file an input of the build, so a changed INSERT or UPDATE is not left out of it.
+build = "../query_files.rs"
 
 [lib]
 name = "mike_lessons"
