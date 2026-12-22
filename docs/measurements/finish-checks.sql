@@ -20,11 +20,24 @@ WITH span AS (
     SELECT date_trunc('day', now()) + interval '1 day' AS until
 ), asked AS (
     SELECT r.id, coalesce(t.created_at, r.created_at) AS at, t.id AS turn_id, t.closed_at,
-           split_part(regexp_replace(t.final_assistant_text, '^\s+', ''), E'\n', 1) AS first_line,
+           split_part(regexp_replace(said.answer, '^\s+', ''), E'\n', 1) AS first_line,
            f.operator_turn_id AS facts_id, f.finish_check
       FROM requests.requests r
       LEFT JOIN memory.operator_turns t ON t.start_request_id = r.id
       LEFT JOIN memory.turn_facts f ON f.operator_turn_id = t.id
+      LEFT JOIN LATERAL (
+           SELECT string_agg(b.content, E'\n\n' ORDER BY b.seq_ord) AS answer
+             FROM requests.requests q
+             JOIN requests.turn_origins o ON o.id = q.turn_origin_id
+             JOIN responses.stream_blocks b ON b.request_id = q.id
+             JOIN responses.stream_block_types bt ON bt.id = b.block_type_id
+            WHERE q.operator_turn_id = t.id
+              AND o.code NOT LIKE '%sidecar'
+              AND bt.code = 'text'
+              AND btrim(b.content) <> ''
+            GROUP BY q.id
+            ORDER BY q.id DESC
+            LIMIT 1) said ON true
      WHERE r.created_at >= (SELECT until FROM span) - make_interval(days => :days)
        AND strpos(r.last_user_message, 'Check your work before you stop.') > 0
        AND r.last_user_message ~ 'Check your work before you stop\. This is what you were asked since the last check, word for word, oldest first:[ \t]*[\r\n0-9]'
