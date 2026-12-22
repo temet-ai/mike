@@ -29,16 +29,15 @@ pub async fn repository_folder_bounded(cwd: &Path) -> Option<RepositoryFolder> {
 }
 
 pub fn repository_folder(cwd: &Path, home: Option<&Path>) -> Option<RepositoryFolder> {
-    if !cwd.is_absolute() || is_transient(cwd) || !cwd.is_dir() {
+    let folder: PathBuf = cwd.components().collect();
+    let excluded = !folder.is_absolute()
+        || folder.parent().is_none()
+        || is_home(&folder, home)
+        || is_transient(&folder);
+    if excluded || folder.ancestors().any(is_checkout_root) {
         return None;
     }
-    if cwd.ancestors().any(is_checkout_root) {
-        return None;
-    }
-    cwd.ancestors()
-        .take_while(|dir| dir.parent().is_some() && !is_home(dir, home))
-        .filter(|dir| !is_transient(dir))
-        .find_map(holding_repositories)
+    holding_repositories(&folder)
 }
 
 fn is_home(dir: &Path, home: Option<&Path>) -> bool {

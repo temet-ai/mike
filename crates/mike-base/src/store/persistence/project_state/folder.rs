@@ -22,11 +22,9 @@ impl PersistHandle {
             return Ok(None);
         };
         let root = folder.root.to_string_lossy();
-        if let Some(below) = self.locate_path_within(machine, cwd, Some(&root)).await?
-            && below.root_path.trim_end_matches('/') != root
-        {
+        if let Some(location) = self.location_already_at(machine, &root).await? {
             return Ok(Some(Expected {
-                location: below.location_uuid,
+                location,
                 source: PlacementSource::Location,
             }));
         }
@@ -42,6 +40,23 @@ impl PersistHandle {
             location,
             source: PlacementSource::Folder,
         }))
+    }
+
+    async fn location_already_at(
+        &self,
+        machine: Uuid,
+        root: &str,
+    ) -> Result<Option<Uuid>, PersistError> {
+        Ok(sqlx::query_scalar!(
+            "SELECT location_uuid FROM projects.locations
+              WHERE machine_uuid = $1 AND rtrim(root_path, '/') = $2
+                AND gone_at IS NULL AND repository_origins IS NULL
+              ORDER BY location_uuid LIMIT 1",
+            machine,
+            root,
+        )
+        .fetch_optional(self.pool())
+        .await?)
     }
 
     async fn project_of_folder(

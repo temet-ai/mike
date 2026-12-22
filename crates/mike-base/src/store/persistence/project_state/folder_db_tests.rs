@@ -3,6 +3,8 @@ use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
 use super::fixture::{Fixture, Placed};
+use super::locate::location_project;
+use super::unresolved::BreakdownRow;
 use crate::store::persistence::PersistHandle;
 use crate::workspace::git_repo_test_support::write_repository;
 
@@ -102,6 +104,23 @@ async fn stored_in(fx: &Fixture, cwd: &str) -> anyhow::Result<Uuid> {
     Ok(session)
 }
 
+fn row(bucket: &str, reason: &str, sessions: i64) -> BreakdownRow {
+    BreakdownRow {
+        bucket: bucket.to_string(),
+        reason: reason.to_string(),
+        sessions,
+    }
+}
+
+async fn counted(fx: &Fixture) -> anyhow::Result<Vec<BreakdownRow>> {
+    let until = chrono::Utc::now() + chrono::Duration::minutes(1);
+    let since = until - chrono::Duration::hours(1);
+    Ok(fx
+        .handle
+        .session_breakdown(Some(fx.machine), since, until)
+        .await?)
+}
+
 fn live_in(home: &Path) {
     unsafe { std::env::set_var("HOME", home) };
 }
@@ -113,7 +132,7 @@ async fn session_in_a_folder_of_two_repositories_belongs_to_a_project_for_the_fo
     let atlas = Folder::holding("atlas", &["api", "web"])?;
 
     let in_folder = started_in(&fx, &atlas.path()).await?;
-    let in_notes = started_in(&fx, &atlas.below("notes/week-1")?).await?;
+    let again = started_in(&fx, &format!("{}/", atlas.path())).await?;
 
     assert_ne!(in_folder, nowhere(&fx));
     assert_eq!(
@@ -121,7 +140,43 @@ async fn session_in_a_folder_of_two_repositories_belongs_to_a_project_for_the_fo
         ("atlas".to_string(), atlas.path())
     );
     assert_eq!(in_folder.resolution, "location");
-    assert_eq!(in_notes, in_folder);
+    assert_eq!(again, in_folder);
+    fx.db.cleanup().await
+}
+
+#[tokio::test]
+async fn session_below_a_folder_of_repositories_in_no_repository_stays_without_a_project()
+-> anyhow::Result<()> {
+    let fx = Fixture::shared().await?;
+    let atlas = Folder::holding("atlas", &["api", "web"])?;
+
+    let before = started_in(&fx, &atlas.below("notes")?).await?;
+    let in_folder = started_in(&fx, &atlas.path()).await?;
+    let after = started_in(&fx, &atlas.below("notes/week-1")?).await?;
+    let stored = stored_in(&fx, &atlas.below("notes")?).await?;
+    fx.handle.place_missed_sessions(None).await?;
+
+    assert_ne!(in_folder, nowhere(&fx));
+    assert_eq!(before, nowhere(&fx));
+    assert_eq!(after, nowhere(&fx));
+    assert_eq!(fx.placed(stored).await?, nowhere(&fx));
+    fx.db.cleanup().await
+}
+
+#[tokio::test]
+async fn folder_of_repositories_with_a_location_keeps_it_for_the_sessions_below()
+-> anyhow::Result<()> {
+    let fx = Fixture::shared().await?;
+    let atlas = Folder::holding("atlas", &["api", "web"])?;
+    let project = fx.project("atlas-before").await?;
+    let location = fx.location(project, &atlas.path()).await?;
+
+    let in_folder = started_in(&fx, &atlas.path()).await?;
+    let below = started_in(&fx, &atlas.below("notes")?).await?;
+
+    assert_eq!(in_folder.location, Some(location));
+    assert_eq!(in_folder.project_id, project);
+    assert_eq!(below, in_folder);
     fx.db.cleanup().await
 }
 
@@ -131,7 +186,7 @@ async fn session_in_a_repository_of_the_folder_belongs_to_the_repository() -> an
     let atlas = Folder::holding("atlas", &["api", "web"])?;
     write_repository(&atlas.root.join("drafts"), None)?;
     let in_folder = started_in(&fx, &atlas.path()).await?;
-    let in_notes = started_in(&fx, &atlas.below("notes")?).await?;
+    started_in(&fx, &atlas.below("notes")?).await?;
 
     let in_api = started_in(&fx, &atlas.below("api/src")?).await?;
     let in_drafts = started_in(&fx, &atlas.below("drafts/one")?).await?;
@@ -141,22 +196,12 @@ async fn session_in_a_repository_of_the_folder_belongs_to_the_repository() -> an
         ("api".to_string(), atlas.below("api")?)
     );
     assert_eq!(in_drafts, nowhere(&fx));
-    assert_eq!(in_notes, in_folder);
+    assert_ne!(in_folder, nowhere(&fx));
     assert_ne!(in_folder.project_id, in_api.project_id);
     assert_eq!(fx.handle.stale_placements(fx.machine).await?, vec![]);
-    let until = chrono::Utc::now() + chrono::Duration::minutes(1);
-    let since = until - chrono::Duration::hours(1);
-    let rows = fx
-        .handle
-        .session_breakdown(Some(fx.machine), since, until)
-        .await?;
-    let counted: Vec<(&str, &str, i64)> = rows
-        .iter()
-        .map(|row| (row.bucket.as_str(), row.reason.as_str(), row.sessions))
-        .collect();
     assert_eq!(
-        counted,
-        vec![("located", "placed", 3), ("unresolved", "other", 1)]
+        counted(&fx).await?,
+        [row("located", "placed", 2), row("unresolved", "other", 2)]
     );
     fx.db.cleanup().await
 }
@@ -191,14 +236,15 @@ async fn session_in_a_home_folder_of_repositories_gets_no_project_for_the_folder
 -> anyhow::Result<()> {
     let fx = Fixture::shared().await?;
     let home = Folder::holding("home", &["api", "web", "code/lone/docs"])?;
-    write_repository(&home.root.join("code/atlas/site"), None)?;
-    write_repository(&home.root.join("code/atlas/shop"), None)?;
+    write_repository(&home.root.join("desk/atlas/site"), None)?;
+    write_repository(&home.root.join("desk/atlas/shop"), None)?;
     live_in(&home.root);
     started_in(&fx, &home.below("code/lone/docs")?).await?;
 
     let at_home = started_in(&fx, &home.path()).await?;
     let in_code = started_in(&fx, &home.below("code/lone")?).await?;
-    let in_atlas = started_in(&fx, &home.below("code/atlas")?).await?;
+    let in_atlas = started_in(&fx, &home.below("desk/atlas")?).await?;
+    let below_atlas = started_in(&fx, &home.below("desk/atlas/notes")?).await?;
 
     let machine_home: String =
         sqlx::query_scalar("SELECT project_path FROM projects.projects WHERE id = $1")
@@ -209,8 +255,9 @@ async fn session_in_a_home_folder_of_repositories_gets_no_project_for_the_folder
     assert_eq!(in_code, nowhere(&fx));
     assert_eq!(
         name_and_root(&fx, &in_atlas).await?,
-        ("atlas".to_string(), home.below("code/atlas")?)
+        ("atlas".to_string(), home.below("desk/atlas")?)
     );
+    assert_eq!(below_atlas, at_home);
     fx.db.cleanup().await
 }
 
@@ -240,7 +287,6 @@ async fn stored_session_in_a_folder_of_repositories_is_placed_by_the_pass() -> a
     let atlas = Folder::holding("atlas", &["api", "web"])?;
     let lone = Folder::holding("lone", &["docs"])?;
     let in_folder = stored_in(&fx, &atlas.path()).await?;
-    let in_notes = stored_in(&fx, &atlas.below("notes")?).await?;
     let in_lone = stored_in(&fx, &lone.path()).await?;
 
     fx.handle.place_missed_sessions(None).await?;
@@ -251,10 +297,10 @@ async fn stored_session_in_a_folder_of_repositories_is_placed_by_the_pass() -> a
         name_and_root(&fx, &placed).await?,
         ("atlas".to_string(), atlas.path())
     );
-    assert_eq!(fx.placed(in_notes).await?, placed);
-    for moved in [in_folder, in_notes] {
-        assert_eq!(fx.request_projects(moved).await?, vec![placed.project_id]);
-    }
+    assert_eq!(
+        fx.request_projects(in_folder).await?,
+        vec![placed.project_id]
+    );
     assert_eq!(fx.placed(in_lone).await?, nowhere(&fx));
     fx.db.cleanup().await
 }
@@ -272,5 +318,41 @@ async fn folder_of_repositories_that_becomes_a_repository_keeps_its_project() ->
 
     assert_ne!(before, nowhere(&fx));
     assert_eq!(in_notes, before);
+    fx.db.cleanup().await
+}
+
+#[tokio::test]
+async fn session_below_a_folder_of_repositories_in_a_home_folder_keeps_the_home_project()
+-> anyhow::Result<()> {
+    let fx = Fixture::shared().await?;
+    let home = format!("/home/made-up-{}", fx.machine.simple());
+    let at_home = fx
+        .handle
+        .ensure_home_location(fx.machine, &home)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("no machine home location"))?;
+    let home_project = location_project(fx.handle.pool(), at_home)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("no project for the machine home"))?
+        .project_id;
+    let atlas = fx.project("home-atlas").await?;
+    let origins = ["example.com/made-up/api".to_string()];
+    fx.handle
+        .add_location_holding(
+            atlas,
+            fx.machine,
+            &format!("{home}/desk/atlas"),
+            Some(&origins),
+        )
+        .await?;
+    let below = format!("{home}/desk/atlas/notes");
+    fx.located(&below, home_project, at_home, "location")
+        .await?;
+
+    assert_eq!(fx.handle.stale_placements(fx.machine).await?, vec![]);
+    assert_eq!(
+        counted(&fx).await?,
+        [row("located", "placed_by_parent_or_home", 1)]
+    );
     fx.db.cleanup().await
 }

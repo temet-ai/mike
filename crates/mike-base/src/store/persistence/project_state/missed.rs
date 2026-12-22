@@ -6,11 +6,12 @@ use sqlx::{Postgres, Transaction};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::adopt::linked_worktree;
 use super::place::{Repoint, adopt_project, move_session};
 use super::refresh::RECONCILE_EVERY;
 use crate::store::persistence::{PLACEMENT_WAIT, PersistError, PersistHandle};
+use crate::workspace::git_repo::repo_identity_bounded;
 use crate::workspace::git_repo_folder::repository_folder_bounded;
+use crate::workspace::home_folder::is_transient;
 
 const PLACED_LATE: &str = "mike_sessions_placed_late_total";
 
@@ -28,9 +29,13 @@ enum Target {
     Project(i64),
 }
 
-async fn placed_by_its_folder(cwd: &str) -> bool {
-    linked_worktree(cwd).await.is_some()
-        || repository_folder_bounded(Path::new(cwd)).await.is_some()
+async fn placeable_from_disk(cwd: &str) -> bool {
+    let cwd = Path::new(cwd);
+    let Some(repository) = repo_identity_bounded(cwd).await else {
+        return repository_folder_bounded(cwd).await.is_some();
+    };
+    let linked_worktree = repository.checkout_root != repository.main_root;
+    linked_worktree || (repository.origin_url.is_some() && !is_transient(&repository.checkout_root))
 }
 
 impl PersistHandle {
@@ -72,7 +77,7 @@ impl PersistHandle {
             let known = match placeable.get(&row.cwd) {
                 Some(known) => *known,
                 None => {
-                    let known = row.located || placed_by_its_folder(&row.cwd).await;
+                    let known = row.located || placeable_from_disk(&row.cwd).await;
                     placeable.insert(row.cwd.clone(), known);
                     known
                 }

@@ -46,38 +46,20 @@ fn origins(names: &[&str]) -> Vec<String> {
 }
 
 #[test]
-fn repository_folder_from_the_folder_or_a_plain_subfolder_is_the_nearest_one() -> anyhow::Result<()>
-{
+fn repository_folder_is_the_working_directory_itself_never_one_above_it() -> anyhow::Result<()> {
     let tree = Tree::new()?;
-    for name in [
-        "atlas/web",
-        "atlas/api",
-        "atlas/tools/lint",
-        "atlas/tools/fmt",
-    ] {
-        tree.repository(name, name.rsplit('/').next().unwrap_or(name))?;
+    for name in ["web", "api"] {
+        tree.repository(&format!("atlas/{name}"), name)?;
     }
-    let atlas = RepositoryFolder {
+    let atlas = Some(RepositoryFolder {
         root: tree.at("atlas"),
         origins: origins(&["api", "web"]),
-    };
-    let tools = RepositoryFolder {
-        root: tree.at("atlas/tools"),
-        origins: origins(&["fmt", "lint"]),
-    };
+    });
 
-    assert_eq!(
-        repository_folder(&tree.at("atlas"), None).as_ref(),
-        Some(&atlas)
-    );
-    assert_eq!(
-        repository_folder(&tree.folder("atlas/notes/week-1")?, None),
-        Some(atlas)
-    );
-    assert_eq!(
-        repository_folder(&tree.at("atlas/tools"), None),
-        Some(tools)
-    );
+    assert_eq!(repository_folder(&tree.at("atlas"), None), atlas);
+    assert_eq!(repository_folder(&tree.at("atlas/"), None), atlas);
+    assert_eq!(repository_folder(&tree.folder("atlas/notes")?, None), None);
+    assert_eq!(repository_folder(tree.dir.path(), None), None);
     Ok(())
 }
 
@@ -126,21 +108,14 @@ fn repository_folder_counts_repositories_without_an_origin() -> anyhow::Result<(
 }
 
 #[test]
-fn repository_folder_at_a_home_folder_or_looking_past_it_is_none() -> anyhow::Result<()> {
+fn repository_folder_at_a_home_folder_is_none() -> anyhow::Result<()> {
     let tree = Tree::new()?;
-    for name in [
-        "people/ana/api",
-        "people/ana/web",
-        "people/docs",
-        "people/site",
-    ] {
-        tree.repository(name, name.rsplit('/').next().unwrap_or(name))?;
+    for name in ["api", "web"] {
+        tree.repository(&format!("ana/{name}"), name)?;
     }
-    let home = tree.at("people/ana");
-    let notes = tree.folder("people/ana/notes")?;
+    let home = tree.at("ana");
 
     assert_eq!(repository_folder(&home, Some(&home)), None);
-    assert_eq!(repository_folder(&notes, Some(&home)), None);
     assert!(repository_folder(&home, None).is_some());
     Ok(())
 }

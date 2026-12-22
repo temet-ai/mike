@@ -9,7 +9,7 @@ use crate::store::persistence::{PersistError, PersistHandle};
 use crate::workspace::checkouts::project_for_repo;
 use crate::workspace::git_repo::{RepoIdentity, repo_identity_bounded};
 
-pub(super) async fn linked_worktree(cwd: &str) -> Option<RepoIdentity> {
+async fn linked_worktree(cwd: &str) -> Option<RepoIdentity> {
     repo_identity_bounded(Path::new(cwd))
         .await
         .filter(|identity| identity.checkout_root != identity.main_root)

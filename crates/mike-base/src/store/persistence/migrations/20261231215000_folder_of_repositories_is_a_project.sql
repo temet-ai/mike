@@ -1,9 +1,9 @@
 -- mike#884: a folder that is no repository and holds two or more repositories is a project of its own.
 -- Its location keeps the remotes of the repositories directly in it, by which the same folder is found
--- on another machine. The column is NULL for every other location. By path such a location matches only
--- its exact root, like one that holds other projects' locations: a repository in it is not its own, also
--- before that repository has a location. Placement reads the folder on disk for a cwd below the root, so
--- the breakdown takes a session stored at such a folder above its cwd as placed.
+-- on another machine. The column is NULL for every other location. The project is only for sessions in
+-- the folder itself, so a session below it stays where it was without the location: by path the location
+-- matches only its exact root, like one that holds other projects' locations, and it does not make a
+-- top-level home folder one that holds projects.
 SET LOCAL lock_timeout = '2s';
 
 ALTER TABLE projects.locations ADD COLUMN repository_origins text[];
@@ -28,6 +28,19 @@ LANGUAGE sql STABLE AS $$
           JOIN projects.projects hp ON hp.id = held.project_id
          WHERE l.location_uuid = location
            AND COALESCE(hp.merged_into_id, hp.id) <> COALESCE(lp.merged_into_id, lp.id))
+$$;
+
+CREATE OR REPLACE FUNCTION projects.folder_holds_projects(machine uuid, folder text) RETURNS boolean
+LANGUAGE sql STABLE AS $$
+    SELECT EXISTS (
+        SELECT 1
+          FROM projects.locations l
+          JOIN projects.projects p ON p.id = l.project_id
+         WHERE l.machine_uuid = machine
+           AND l.gone_at IS NULL
+           AND l.repository_origins IS NULL
+           AND NOT starts_with(p.project_path, 'machine:')
+           AND starts_with(rtrim(l.root_path, '/') || '/', rtrim(folder, '/') || '/'))
 $$;
 
 CREATE OR REPLACE FUNCTION projects.unresolved_breakdown(
@@ -89,6 +102,7 @@ WITH s AS (
              SELECT 1 FROM projects.locations other
                JOIN projects.projects op ON op.id = other.project_id
               WHERE other.machine_uuid = sh.machine_uuid AND other.gone_at IS NULL
+                AND other.repository_origins IS NULL
                 AND NOT starts_with(op.project_path, 'machine:')
                 AND starts_with(other.root_path || '/', sh.home_root || '/'
                       || split_part(substr(sh.cwd, length(sh.home_root) + 2), '/', 1) || '/'))
@@ -96,21 +110,16 @@ WITH s AS (
        LIMIT 1
     ) home ON sh.machine_uuid IS NOT NULL AND sh.cwd IS NOT NULL AND sh.home_root IS NOT NULL
               AND NOT sh.transient
-), located AS (
-  SELECT e.*, COALESCE(stored.gone_at IS NOT NULL, false) AS stored_gone,
-         CASE WHEN stored.repository_origins IS NOT NULL
-                   AND starts_with(e.cwd, rtrim(stored.root_path, '/') || '/')
-              THEN stored.location_uuid END AS folder_location
+), judged AS (
+  SELECT e.*,
+         CASE WHEN e.parent_location IS NOT NULL THEN 'parent'
+              WHEN e.winner IS NOT NULL THEN 'winner'
+              WHEN e.home_location IS NOT NULL THEN 'home'
+         END AS expected_from,
+         COALESCE(e.parent_location, e.winner, e.home_location) AS expected_location,
+         COALESCE(stored.gone_at IS NOT NULL, false) AS stored_gone
     FROM expected e
     LEFT JOIN projects.locations stored ON stored.location_uuid = e.location_uuid
-), judged AS (
-  SELECT l.*,
-         CASE WHEN l.parent_location IS NOT NULL THEN 'parent'
-              WHEN COALESCE(l.winner, l.folder_location) IS NOT NULL THEN 'winner'
-              WHEN l.home_location IS NOT NULL THEN 'home'
-         END AS expected_from,
-         COALESCE(l.parent_location, l.winner, l.folder_location, l.home_location) AS expected_location
-    FROM located l
 )
 SELECT bucket AS bucket, reason AS reason, count(*) AS sessions
   FROM (
