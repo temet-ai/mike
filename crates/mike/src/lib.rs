@@ -8,6 +8,7 @@ pub use mike_setup::{
     claude, claude_code, db_provision, doctor, feature_presets, forward, service, setup, stack,
     tui, uninstall, user_config,
 };
+pub use mike_wright::wright;
 pub mod api;
 pub mod app;
 pub mod cache_breaks;
@@ -23,7 +24,7 @@ pub mod serve;
 pub mod setup_host;
 pub(crate) mod spa;
 pub mod store;
-pub mod wright;
+pub mod wright_host;
 
 #[cfg(test)]
 mod cross_crate_tests;

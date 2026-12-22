@@ -1608,19 +1608,19 @@ kind = "local"
 reason = "config provenance, set once at startup"
 
 [[store]]
-file = "crates/mike/src/wright/conversation/worker.rs"
+file = "crates/mike-wright/src/wright/conversation/worker.rs"
 name = "WAKE"
 kind = "local"
 reason = "wake signal"
 
 [[store]]
-file = "crates/mike/src/wright/definition.rs"
+file = "crates/mike-wright/src/wright/definition.rs"
 name = "PARAM_READ"
 kind = "local"
 reason = "compiled regex constant"
 
 [[store]]
-file = "crates/mike/src/wright/watch/logs_jev.rs"
+file = "crates/mike-wright/src/wright/watch/logs_jev.rs"
 name = "MEMO"
 kind = "cache_of"
 table = "decisions.records"

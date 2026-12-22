@@ -102,7 +102,7 @@ pub(super) fn spawn_background_workers_unless_smoke_run(state: &AppState) {
     crate::cache_breaks::thread_protocol::spawn_delta_correction(state);
 
     crate::wright::watch::spawn_wright_worker(state);
-    crate::wright::remedies::spawn_remedies_worker(state);
+    crate::wright::remedies::spawn_remedies_worker(&crate::wright_host::wright_state(state));
     crate::wright::investigate::spawn_engineer_worker(state);
     crate::wright::repair::spawn_wright_repair_worker(state);
     crate::wright::followups::spawn_followups_worker(state);

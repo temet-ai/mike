@@ -2250,6 +2250,7 @@ dependencies = [
  "mike-fleet",
  "mike-lessons",
  "mike-setup",
+ "mike-wright",
  "mime_guess",
  "notify",
  "opentelemetry",
@@ -2774,6 +2775,38 @@ dependencies = [
  "toml_edit 0.25.19+spec-1.1.0",
  "tracing",
  "url",
+ "uuid",
+ "wiremock",
+]
+
+[[package]]
+name = "mike-wright"
+version = "0.1.0-alpha.5"
+dependencies = [
+ "anyhow",
+ "arc-swap",
+ "async-trait",
+ "axum",
+ "chrono",
+ "clap",
+ "futures",
+ "hex",
+ "mike-base",
+ "mike-fleet",
+ "mike-launch",
+ "regex",
+ "reqwest 0.12.28",
+ "rustix",
+ "secrecy",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "sqlx",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-util",
+ "tracing",
  "uuid",
  "wiremock",
 ]

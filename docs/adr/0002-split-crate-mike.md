@@ -3,7 +3,7 @@ title: Split crate mike into peer crates along measured seams
 status: active
 created: 2026-11-12
 updated: 2026-12-22
-summary: Crate mike (517k lines) is one compilation unit and 99% of it one dependency cycle. A layered split saves little because persistence, at the bottom, changes in 45% of commits; the split that pays makes launch, fleet, runtime, knowledge and lessons peer crates over a thin base. The untangling happens inside the one crate first, graded by scripts/crate-plan against a committed target map, and a group becomes a crate only when nothing below it reaches up into it. Stage S5 (9 crates, 705 references cut) replays history at 61% of today's recompiled lines by references; S6 puts fleet beside knowledge, features and lessons, and the replay by Cargo dependencies is 73% (the chain was 75%); S7 moves each feature's settings into its crate, and the replay is 70%. S8 takes setup out of crate mike into a crate only the binary depends on.
+summary: Crate mike (517k lines) is one compilation unit and 99% of it one dependency cycle. A layered split saves little because persistence, at the bottom, changes in 45% of commits; the split that pays makes launch, fleet, runtime, knowledge and lessons peer crates over a thin base. The untangling happens inside the one crate first, graded by scripts/crate-plan against a committed target map, and a group becomes a crate only when nothing below it reaches up into it. Stage S5 (9 crates, 705 references cut) replays history at 61% of today's recompiled lines by references; S6 puts fleet beside knowledge, features and lessons, and the replay by Cargo dependencies is 73% (the chain was 75%); S7 moves each feature's settings into its crate, and the replay is 70%. S8 takes setup out of crate mike into a crate only the binary depends on, and S9 does the same for Wright.
 session_id:
   - 6bf6170d-77c4-477e-9e50-5b6dda36334e
   - 6d890106-dde2-4b37-b2be-515a1927abb2
@@ -403,6 +403,27 @@ setting now rebuilds only `mike-lessons` and `mike`.
   of "mike units" went from 5 min 18 s to 4 min 43 s, and from the start of `mike-lessons` to the end
   of the build from 3 min 21 s to 3 min 1 s. The second runner was also faster on the crates below,
   so part of that is the runner.
+
+### S9 as built: Wright
+
+- **Crate.** `mike-wright` holds Wright whole: `wright/` (checks, known fixes, engineer, repairs,
+  follow-ups, conversation), its tables' code in `store/persistence/wright/`, its handlers in
+  `api/wright/` and its routes in `api/manifest/wright.rs`. It sits on `mike-fleet`, and only
+  `mike` depends on it. Root globs: `mike_wright` globs `mike_fleet`; `mike` re-exports `wright`,
+  `store::persistence::{wright, wright_repo}` and `api::manifest::wright`.
+- **The handlers moved too, so there is no trait over `api`.** The plan was to leave `api/wright/`
+  in crate `mike` and put what Wright needs of `api` behind a trait. Wright's code uses nothing of
+  `api` but its own 3,594 lines of handlers, and those use only `BaseState`. Leaving them would
+  have kept them compiling with crate `mike` and made most of Wright's items public.
+- **What Wright needs from above is two writes.** A known fix may change a setting or a filter
+  rule, and their services live in `mike-features`. `remedies::SettingOwner` and `RuleOwner` ask
+  for that, and `crates/mike/src/wright_host.rs` answers with the services. `WrightState` carries
+  them beside `BaseState`; `register` merges Wright's routes with that state already applied.
+- **No dependency on `mike-features`, in tests either.** A dev-dependency would recompile Wright's
+  tests on every change there. Tests that need the real settings and filter services
+  (`cross_crate_tests/wright_remedies_*`) or the scheduler's job list stay with crate `mike`.
+- **Accessor.** `persist.wright()` (`wright_repo::WrightPersist`) replaces `persist.web()` for
+  Wright's queries, as each split crate has its own.
 
 ## Consequences
 

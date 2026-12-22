@@ -60,7 +60,9 @@ record, questions),
 `crates/mike-features` (proxy features, dossier, steering, eval), `crates/mike-lessons`
 (lessons, memory keeper, recall, lesson delivery; reached by the proxy through
 `LessonHooks`), `crates/mike-setup` (setup wizard, TUI, doctor, service, stack; on
-`mike-launch`, reached by `mike` alone, which it asks through `Host`) and `crates/mike`
+`mike-launch`, reached by `mike` alone, which it asks through `Host`), `crates/mike-wright`
+(Wright's checks, fixes, engineer, repairs, tables and routes; on `mike-fleet`, reached by `mike`
+alone, which gives it the settings and filter rule owners) and `crates/mike`
 (API, serve, CLI, binary). Modules keep their paths in every crate.
 Design rationale lives in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md); only
 the non-obvious parts are here.

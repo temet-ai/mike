@@ -14,3 +14,8 @@ mod mike_state_db_tests;
 mod record_boot_db_tests;
 mod reminders_change_record_tail_tests;
 mod web_base_host_guard_proxy_tests;
+mod wright_remedies_env;
+mod wright_remedies_measure_tests;
+mod wright_remedies_takeover_tests;
+mod wright_remedies_undo_tests;
+mod wright_scheduled_job_checks_tests;

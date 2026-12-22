@@ -11,6 +11,7 @@
   "launch",
   "setup",
   "fleet",
+  "wright",
   "knowledge",
   "dossier",
   "steerer",
@@ -70,6 +71,9 @@
   "mike-setup": [
    "setup"
   ],
+  "mike-wright": [
+   "wright"
+  ],
   "mike": [
    "web",
    "serve",
@@ -101,10 +105,14 @@
   "mike-setup": [
    "mike-launch"
   ],
+  "mike-wright": [
+   "mike-fleet"
+  ],
   "mike": [
    "mike-fleet",
    "mike-lessons",
-   "mike-setup"
+   "mike-setup",
+   "mike-wright"
   ]
  },
  "stages": {
@@ -129,6 +137,7 @@
     "state"
    ],
    [
+    "wright",
     "setup",
     "web",
     "serve",
@@ -157,6 +166,7 @@
     "state"
    ],
    [
+    "wright",
     "setup",
     "web",
     "serve",
@@ -191,6 +201,7 @@
     "state"
    ],
    [
+    "wright",
     "setup",
     "web",
     "serve",
@@ -227,6 +238,7 @@
     "state"
    ],
    [
+    "wright",
     "setup",
     "web",
     "serve",
@@ -267,6 +279,7 @@
     "lessons"
    ],
    [
+    "wright",
     "setup",
     "web",
     "serve",
@@ -310,6 +323,52 @@
     "lessons"
    ],
    [
+    "wright",
+    "web",
+    "serve",
+    "cli"
+   ],
+   [
+    "bin"
+   ]
+  ],
+  "S9 + Wright": [
+   [
+    "core",
+    "wire",
+    "model",
+    "db",
+    "llm"
+   ],
+   [
+    "runtime"
+   ],
+   [
+    "launch"
+   ],
+   [
+    "setup"
+   ],
+   [
+    "fleet"
+   ],
+   [
+    "wright"
+   ],
+   [
+    "knowledge"
+   ],
+   [
+    "proxy",
+    "dossier",
+    "steerer",
+    "eval",
+    "state"
+   ],
+   [
+    "lessons"
+   ],
+   [
     "web",
     "serve",
     "cli"
@@ -328,6 +387,8 @@
   "analysis/rerank/warmup": "state",
   "anthropic_cli": "llm",
   "api": "web",
+  "api/wright": "wright",
+  "api/manifest/wright": "wright",
   "cross_crate_tests": "serve",
   "features_cross_crate_tests": "knowledge",
   "api/launch_cross_crate_tests": "state",
@@ -732,7 +793,8 @@
   "store/persistence/work_threads": "launch",
   "store/persistence/workflow_judge_reads": "eval",
   "store/persistence/workspace/roster": "db",
-  "store/persistence/wright": "web",
+  "store/persistence/wright": "wright",
+  "store/persistence/wright_repo": "wright",
   "tui": "setup",
   "types": "core",
   "uninstall": "setup",
@@ -744,7 +806,9 @@
   "work_registry_worker": "launch",
   "work_threads": "launch",
   "workspace": "db",
-  "wright": "web",
+  "wright": "wright",
+  "wright_host": "serve",
+  "test_state": "wright",
   "cache_breaks": "web",
   "dossier/as_of": "model",
   "eval_metrics/drift_alarms": "eval",
@@ -869,7 +933,7 @@
    "workspace.questions": "launch",
    "workspace.session_notes": "launch",
    "prompt_cache": "web",
-   "wright": "web"
+   "wright": "wright"
   }
  },
  "ratchet": {

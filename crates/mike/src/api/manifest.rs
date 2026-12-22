@@ -1,4 +1,5 @@
 pub use mike_fleet::api::manifest::*;
+pub use mike_wright::api::manifest::wright;
 use std::time::Duration;
 
 use axum::Router;
@@ -55,7 +56,6 @@ mod verdicts;
 mod websocket;
 mod work_threads;
 mod workspace;
-mod wright;
 
 const REQUEST_ID_HEADER: HeaderName = HeaderName::from_static("x-request-id");
 const INSPECT_TIMEOUT: Duration = Duration::from_secs(30);
@@ -165,7 +165,7 @@ pub(crate) fn local_router(state: AppState, policy: host_guard::LocalAccessPolic
     let router = client_state::register(router);
     let router = setup::register(router);
     let router = work_threads::register(router);
-    let router = wright::register(router);
+    let router = wright::register(router, crate::wright_host::wright_state(&state));
     let router = session_recall::register(router);
     let router = session_agent_context::register(router);
     let router = websocket::register(router);

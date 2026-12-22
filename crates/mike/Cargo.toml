@@ -24,7 +24,7 @@ default = []
 # ship in production binaries. Integration tests opt in by setting
 # `--features test-seams`. Keeps `nm target/release/mike`
 # free of test-seam symbols by default.
-test-seams = ["mike-base/test-seams", "mike-fleet/test-seams", "mike-features/test-seams", "mike-lessons/test-seams", "mike-setup/test-seams"]
+test-seams = ["mike-base/test-seams", "mike-fleet/test-seams", "mike-features/test-seams", "mike-lessons/test-seams", "mike-setup/test-seams", "mike-wright/test-seams"]
 # `ts-export` derives `ts_rs::TS` on the inspect-API response DTOs so the
 # frontend's TypeScript bindings are GENERATED from the Rust producers
 # instead of hand-authored beside them. Off by default — normal/release
@@ -38,6 +38,7 @@ mike-fleet = { path = "../mike-fleet" }
 mike-features = { path = "../mike-features" }
 mike-lessons = { path = "../mike-lessons" }
 mike-setup = { path = "../mike-setup" }
+mike-wright = { path = "../mike-wright" }
 anyhow = { workspace = true }
 arc-swap = "1"
 async-trait = { workspace = true }
@@ -53,7 +54,6 @@ dotenvy = "0.15"
 eventsource-stream = "0.2"
 figment = { workspace = true }
 futures = "0.3"
-hex = { workspace = true }
 http-body-util = "0.1"
 humantime = { workspace = true }
 metrics = "0.24"
@@ -66,13 +66,11 @@ rustix = { version = "1.1.6", features = ["process", "fs"] }
 # consumes this, so it stays a direct crate dep rather than a
 # `[workspace.dependencies]` entry.
 mime_guess = "2"
-regex = "1"
 reqwest = { workspace = true }
 rust-embed = "8"
 secrecy = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-sha2 = { workspace = true }
 sqlx = { workspace = true }
 tempfile = { workspace = true }
 thiserror = { workspace = true }
@@ -108,12 +106,15 @@ uuid = { workspace = true }
 # pass `--features test-seams` on the cargo test command line.
 mike = { path = ".", features = ["test-seams"] }
 futures = "0.3"
+hex = { workspace = true }
 libc = "0.2"
 insta = { version = "1", features = ["json"] }
 proptest = "1"
 proptest-derive = "0.9"
 proc-macro2 = "1"
+regex = "1"
 serial_test = { version = "4", default-features = false }
+sha2 = { workspace = true }
 syn = { version = "2", default-features = false, features = ["full", "visit", "parsing"] }
 tokio = { workspace = true, features = ["test-util"] }
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "handshake"] }

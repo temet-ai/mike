@@ -22,7 +22,6 @@ pub(crate) mod setup_state;
 pub(crate) mod state_routes;
 #[cfg(feature = "ts-export")]
 pub mod ts_export;
-pub(crate) mod wright;
 pub(crate) mod ws;
 
 #[cfg(test)]

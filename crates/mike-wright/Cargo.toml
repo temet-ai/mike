@@ -1,0 +1,51 @@
+[package]
+name = "mike-wright"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "Wright of mike: its checks, known fixes, engineer, repairs and conversation, with their tables and routes (docs/adr/0002-split-crate-mike.md)."
+
+[lib]
+name = "mike_wright"
+path = "src/lib.rs"
+
+[features]
+default = []
+# Test-only seams other crates' tests reach (see crates/mike/Cargo.toml).
+test-seams = ["mike-base/test-seams", "mike-launch/test-seams", "mike-fleet/test-seams"]
+
+[dependencies]
+mike-base = { path = "../mike-base" }
+mike-launch = { path = "../mike-launch" }
+mike-fleet = { path = "../mike-fleet" }
+anyhow = { workspace = true }
+async-trait = { workspace = true }
+axum = { version = "0.8", features = ["ws"] }
+chrono = { workspace = true }
+clap = { version = "4", features = ["derive"] }
+hex = { workspace = true }
+regex = "1"
+reqwest = { workspace = true }
+rustix = { version = "1.1.6", features = ["process", "fs"] }
+secrecy = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+sqlx = { workspace = true }
+tempfile = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { version = "0.7", features = ["rt"] }
+tracing = { workspace = true }
+uuid = { workspace = true }
+
+[dev-dependencies]
+mike-base = { path = "../mike-base", features = ["test-seams"] }
+mike-launch = { path = "../mike-launch", features = ["test-seams"] }
+mike-fleet = { path = "../mike-fleet", features = ["test-seams"] }
+arc-swap = "1"
+futures = "0.3"
+tokio = { workspace = true, features = ["test-util"] }
+wiremock = "0.6"

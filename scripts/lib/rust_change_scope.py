@@ -201,7 +201,8 @@ def area_commands(root, paths, packages):
             if targets not in mike_group["targets"] and ["--tests"] not in mike_group["targets"]:
                 mike_group["targets"].append(targets)
             mike_group["filters"].add(expression)
-    if any(path.startswith("crates/mike/src/api/manifest") for path in area_paths) \
+    if any(path.startswith(("crates/mike/src/api/manifest", "crates/mike-wright/src/api/manifest"))
+           for path in area_paths) \
             and any(p["name"] == "mike-mcp" for p in packages):
         # mike-mcp checks that every inspect route in mike's manifest has MCP coverage.
         group = groups.setdefault("mike-mcp", {"targets": [], "filters": set()})

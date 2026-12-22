@@ -4,6 +4,6 @@ function = "local_host"
 reason = "a fleet retrospective job's host label"
 
 [[host_label]]
-file = "crates/mike/src/wright/investigate/context.rs"
+file = "crates/mike-wright/src/wright/investigate/context.rs"
 function = "host_name"
 reason = "the Wright relay's display label"

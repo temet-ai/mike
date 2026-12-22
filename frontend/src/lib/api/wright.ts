@@ -4,7 +4,7 @@ import { readOperatorToken } from '$lib/wright/pairing';
 /**
  * Client for the Wright page. Wire shapes follow
  * artifacts/2026-11-14/wright/BUILD_PLAN.md and, for problems,
- * crates/mike/src/api/wright/problems.rs. The remedies, investigations, repairs and
+ * crates/mike-wright/src/api/wright/problems.rs. The remedies, investigations, repairs and
  * conversation routes are served only after their backends deploy; a 404 from one of them is
  * reported as `isNotDeployed` so the page shows an empty section, not an error.
  */
@@ -232,7 +232,7 @@ export interface MessagesPage {
 export type FollowupState = 'open' | 'filed' | 'handed_off' | 'fixed' | 'dropped' | 'stuck';
 export type FollowupKind = 'check_tuning' | 'code_defect' | 'hardening' | 'root_cause';
 
-/** One row of the register of filed work, from `crates/mike/src/api/wright/followups.rs`. */
+/** One row of the register of filed work, from `crates/mike-wright/src/api/wright/followups.rs`. */
 export interface WrightFollowup {
 	id: number;
 	kind: FollowupKind;
