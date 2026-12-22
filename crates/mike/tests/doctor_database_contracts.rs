@@ -6,7 +6,7 @@ use mike::store::test_support::{TestDb, TestDbHandle};
 use serde_json::Value;
 use sqlx::PgPool;
 
-#[path = "../src/setup/database/assessment.rs"]
+#[path = "../../mike-setup/src/setup/database/assessment.rs"]
 mod database_assessment;
 
 async fn fixture() -> Result<TestDbHandle> {
