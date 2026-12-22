@@ -8,6 +8,28 @@
 # is then written into the staged copy by scripts/lib/stamp_build_identity.py, and the deploy
 # refuses a staged binary whose --build-info does not report HEAD.
 
+# shellcheck source=sha256.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/sha256.sh"
+
+# What mike-mcp is built from. It depends on no other crate of this repository.
+MCP_BRIDGE_INPUTS=(crates/mike-mcp crates/build_identity.rs crates/build_info.rs Cargo.toml Cargo.lock rust-toolchain.toml)
+
+# mcp_bridge_stamp <checkout> <installed mike-mcp>: one hash over those files as they are now and
+# the installed binary. deploy-proxy.sh keeps the one an install leaves; while it still matches,
+# there is nothing to build. The commit in the binary cannot say so: it changes with every commit.
+# Prints nothing when no mike-mcp is installed.
+mcp_bridge_stamp() {
+    local repo="$1" installed="$2" lib files
+    lib="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/sha256.sh"
+    [[ -f "${installed}" ]] || return 0
+    files="$(cd "${repo}" && git ls-files --cached --others --exclude-standard -- "${MCP_BRIDGE_INPUTS[@]}" | sort -u)"
+    {
+        # shellcheck disable=SC2016 # $0 and $@ are the inner shell's
+        (cd "${repo}" && printf '%s\n' "${files}" | xargs bash -c 'source "$0" && sha256 "$@"' "${lib}")
+        sha256 <"${installed}"
+    } | sha256
+}
+
 # deploy_build_info_sha <binary>: the source_sha the binary reports with --build-info, printed
 # only when it reports a clean tree. Prints nothing for a missing, failing or dirty binary.
 deploy_build_info_sha() {
