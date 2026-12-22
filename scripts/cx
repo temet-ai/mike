@@ -150,17 +150,10 @@ cx_sweep() {
   GUARD_SWEEP_WAIT_SECS=0 "$SWEEPER" >&2 || true
 }
 
-# A clean checkout has no target folder yet, and the free-space read needs one.
+# A clean checkout has no target folder yet, and the free-space read needs one. Which
+# target/mbx-<number> the build takes is decided when its turn has come, below.
+[[ -n "${CX_MBX_AUTO_SLOT:-}" ]] && export CARGO_TARGET_DIR="$repo_root/target/mbx-1"
 mkdir -p "$CARGO_TARGET_DIR"
-# Builds that run at the same time each have their own target/mbx-<number>; the ones beside
-# this one that no build has touched for six hours are removed.
-if [[ "$CX_CACHE_MODE" == mbx && -n "${CX_MBX_AUTO_SLOT:-}" ]]; then
-  printf '%s\n' "$$" > "$CARGO_TARGET_DIR/.cx-builder"
-  cx_prune_stale_mbx_slots "$CARGO_TARGET_DIR"
-fi
-if [[ "$CX_CACHE_MODE" == mbx ]]; then
-  cx_mbx_share_main "$repo_root" "$CARGO_TARGET_DIR"
-fi
 free_gb="$(guard_free_gb)"
 if [[ -n "$free_gb" ]] && (( free_gb < DISK_FLOOR_GB )); then
   cx_sweep "${free_gb}G free, floor ${DISK_FLOOR_GB}G"
@@ -175,6 +168,12 @@ source "$script_dir/lib/sha256.sh"
 
 # The build slot first: a build waiting its turn must not hold a registration a sweep waits on.
 [[ -n "$cx_class" ]] && heavy_build_acquire "$cx_class" "scripts/cx $*"
+# Builds that run at the same time each have their own target/mbx-<number>; the ones beside
+# this one that no build has touched for six hours are removed.
+[[ -n "${CX_MBX_AUTO_SLOT:-}" ]] && cx_mbx_enter_slot "$repo_root/target"
+if [[ "$CX_CACHE_MODE" == mbx && "$MBX_LEARNED_INCREMENTAL" == 1 ]]; then
+  cx_mbx_share_main "$repo_root" "$CARGO_TARGET_DIR"
+fi
 guard_build_enter
 trap 'guard_build_leave; heavy_build_release' EXIT
 

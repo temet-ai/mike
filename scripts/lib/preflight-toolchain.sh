@@ -225,8 +225,7 @@ cx_cargo_subcommand() {
 # another cx is building in that one. Its path must stay the same from session to session: mbx
 # passes rustc the path of each crate's build script output, and rustc drops all of a crate's saved
 # work when an argument differs. Builds that run at the same time still get a directory each, so
-# they do not queue for cargo's lock. scripts/cx writes its process id into .cx-builder; two
-# that start in the same instant may share a directory, and the second then waits for the first.
+# they do not queue for cargo's lock.
 cx_mbx_slot() {
   local parent="$1" number=1 builder
   while builder="$(cat "$parent/mbx-$number/.cx-builder" 2>/dev/null)" && [[ -n "$builder" && "$builder" != "$$" ]] &&
@@ -234,6 +233,21 @@ cx_mbx_slot() {
     number=$((number + 1))
   done
   printf 'mbx-%s\n' "$number"
+}
+
+# cx_mbx_enter_slot <dir>: called when the build's turn has come, so that builds waiting for each
+# other share one directory. Takes the build directory by writing this process id into its
+# .cx-builder; two that get here in the same instant may share one, and the second then waits for
+# the first. The compiler's saved work belongs to the checkout, not to the directory, and holds
+# the first directory's path: a build in another one keeps none, or it would replace that work.
+cx_mbx_enter_slot() {
+  local slot
+  slot="$(cx_mbx_slot "$1")"
+  export CARGO_TARGET_DIR="$1/$slot"
+  [[ "$slot" == mbx-1 ]] || export MBX_LEARNED_INCREMENTAL=0
+  mkdir -p "$CARGO_TARGET_DIR"
+  printf '%s\n' "$$" > "$CARGO_TARGET_DIR/.cx-builder"
+  cx_prune_stale_mbx_slots "$CARGO_TARGET_DIR"
 }
 
 # cx_prune_stale_mbx_slots <build_dir>: stamps <build_dir> as used now, then removes
