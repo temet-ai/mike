@@ -361,7 +361,7 @@ session first, in the same transaction or statement, so its own reason shows ins
 | `ended_reason` | Written by | When |
 |---|---|---|
 | `released` | `end_workspace_registration` (`store/persistence/workspace/registration.rs`) | The session's SessionEnd hook ends its registration. The view also shows `released`, with no reason stored, when a binary from before #626 released the registration after the session's last activity |
-| `reaped_dead_pid` | The workspace reaper (`workspace_reaper.rs`, `workspace/reap_end.sql`) | The pid registered on this boot is no longer running |
+| `reaped_dead_pid` | The workspace reaper (`workspace_reaper.rs`, `workspace/reap_end.sql`), on its tick or through `POST /api/workspace/reap` | The pid registered on this boot is no longer running |
 | `lease_lapsed` | The workspace reaper | The registration's lease expired more than `LAPSED_LEASE_GRACE` (24 hours) ago |
 | `lapsed` | The hourly `session_lifecycle_sweep` (`session_state/sweep.rs`) | Nothing (request, heartbeat or lease renewal) has been seen from the session for 24 hours |
 | `killed` | `kill::execute` (`launch/cli/kill.rs`), through the launch ledger's close (`record_launch_closed_ending`, or `POST /api/launch-ledger/launches/{id}/closed` with `ended: "killed"` when the CLI has no database connection) | `DELETE /api/launches/{session}`, `mike spawn kill` or MCP `kill_session` closed the session's surface; also the fleet's own kills through `kill_for_server` |

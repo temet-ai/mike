@@ -2,7 +2,7 @@
 title: Architecture
 status: active
 created: 2026-01-01
-updated: 2026-12-17
+updated: 2026-12-22
 summary: Design rationale, key decisions, and domain layout for mike.
 ---
 
@@ -2153,7 +2153,7 @@ The `launch` Postgres schema (`launches`, `templates`, `runs`, `backend_validati
 
 **A failed mail sweep is tried again soon.** The same reaper tick dead-letters undelivered mail past `mailbox_delivery_ttl_minutes`. When reading the earliest undelivered message or dead-lettering the expired ones fails, the next tick comes 5 s later, doubling up to the 300 s interval while sweeps keep failing; a sweep that succeeds puts the tick back on 300 s. Before, one failed read during a database stall left expired mail undelivered and unreported for five more minutes.
 
-**The workspace reaper reads registrations only when they move.** `workspace_reaper.rs` ticks every `workspace_reap_interval_secs` (120 s) and checks the pids of the reap candidates it holds in memory with a local `kill(0)`; it reads `fetch_reap_candidates` again only when a `workspace_session_registrations` change notice arrived since its last read, when the change feed is not running, or an hour after its last read, which catches a lease passing `LAPSED_LEASE_GRACE` (renewals send no notice; a lapsed lease waits 24 h anyway). Before, every tick read the table on all five machines, about 150 reads an hour, nearly all empty (2026-11-30).
+**The workspace reaper reads registrations only when they move.** `workspace_reaper.rs` ticks every `workspace_reap_interval_secs` (120 s) and checks the pids of the reap candidates it holds in memory with a local `kill(0)`; it reads `fetch_reap_candidates` again only when a `workspace_session_registrations` change notice arrived since its last read, when the change feed is not running, or an hour after its last read, which catches a lease passing `LAPSED_LEASE_GRACE` (renewals send no notice; a lapsed lease waits 24 h anyway). Before, every tick read the table on all five machines, about 150 reads an hour, nearly all empty (2026-11-30). `POST /api/workspace/reap` runs one sweep at once, read included; `cdx` posts to it after Codex exits, so the session does not wait for the tick ([Codex capture](CODEX_CAPTURE.md#how-a-cdx-session-ends)).
 
 A launch closure, a kill and the workspace reaper also end the session they concern, with their own reason. Which writer ends a session, and how the end is read back, is in [§18c](#18c-session-state).
 
