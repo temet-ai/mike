@@ -25,18 +25,6 @@ pub enum WriteOutcome {
     Reinforced { lesson_id: i64, promoted: bool },
 }
 
-impl WriteOutcome {
-    pub fn lesson_id(self) -> Option<i64> {
-        match self {
-            Self::Created { lesson_id, .. } | Self::Reinforced { lesson_id, .. } => Some(lesson_id),
-            Self::EvidenceOnly
-            | Self::AwaitingEmbedding
-            | Self::SessionHasNoProject
-            | Self::AwaitingRepeat => None,
-        }
-    }
-}
-
 pub struct Decision<'a> {
     pub prod: bool,
     pub candidate: &'a CorrectionCandidate,
@@ -222,6 +210,7 @@ async fn create(
                 shape: Some(&assessment),
                 relations,
                 placement,
+                from_finds: None,
             },
             decision.evidence(None),
         )
@@ -255,7 +244,7 @@ pub async fn promote_waiting(
     Ok(promoted)
 }
 
-async fn maybe_promote(
+pub(super) async fn maybe_promote(
     persist: &PersistHandle,
     settings: &ProposerSettings,
     lesson_id: i64,

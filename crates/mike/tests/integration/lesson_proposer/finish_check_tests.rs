@@ -1,6 +1,7 @@
 use chrono::Utc;
+use mike::lesson_proposer::finish_checks::compare::Candidate;
 use mike::lesson_proposer::finish_checks::dry_run;
-use mike::lesson_proposer::finish_checks::groups::Outcome;
+use mike::lesson_proposer::finish_checks::groups::{Group, Outcome};
 use mike::lesson_proposer::{ProposerSettings, run_tick};
 use mike::store::persistence::dossier_repo::DossierPersist as _;
 
@@ -10,9 +11,9 @@ use crate::turn_facts::{
 };
 
 use super::interjection_tests::general_lesson;
-use super::support::{Relate, Rig, Scripted, Shape};
+use super::support::{Relate, Rig, SAID, Scripted, Shape, TRY_IT};
 
-const RELATE: &str = "You decide how one new lesson relates";
+const COMPARE: &str = "You see one new find";
 const FIND: &str = "You read one find from a check";
 
 async fn says(f: &Fixture, turn: i64, request: i64, answer: &str) -> anyhow::Result<()> {
@@ -25,6 +26,15 @@ async fn says(f: &Fixture, turn: i64, request: i64, answer: &str) -> anyhow::Res
 }
 
 async fn left_out(f: &Fixture, session: i64, base_id: i64) -> anyhow::Result<i64> {
+    left_out_as(f, session, base_id, "the guide").await
+}
+
+async fn left_out_as(
+    f: &Fixture,
+    session: i64,
+    base_id: i64,
+    missing: &str,
+) -> anyhow::Result<i64> {
     for (id, at, prompt) in [(base_id, 0, "Rename the button"), (base_id + 1, 40, "")] {
         let at = at + base_id - 71_000;
         insert_request_in(f, session, &Req::primary(id, at, prompt)).await?;
@@ -38,7 +48,8 @@ async fn left_out(f: &Fixture, session: i64, base_id: i64) -> anyhow::Result<i64
         ..NewTurn::closed(base_id + 1, base_id + 1, at + 40, at + 60)
     };
     let turn = insert_turn_in(f, session, &check).await?;
-    says(f, turn, base_id + 1, "One thing was missing: the guide.").await?;
+    let answer = format!("One thing was missing: {missing}.");
+    says(f, turn, base_id + 1, &answer).await?;
     f.handle
         .dossier()
         .upsert_turn_facts(&[sample_row(turn, session, Utc::now())])
@@ -72,6 +83,15 @@ async fn evidence(f: &Fixture) -> anyhow::Result<Vec<(i64, i64)>> {
     .await?)
 }
 
+async fn home(f: &Fixture, lesson: i64) -> anyhow::Result<(i64, Option<String>)> {
+    Ok(
+        sqlx::query_as("SELECT project_id, topic FROM memory.lessons WHERE id = $1")
+            .bind(lesson)
+            .fetch_one(f.handle.pool())
+            .await?,
+    )
+}
+
 async fn waiting(f: &Fixture) -> anyhow::Result<i64> {
     Ok(sqlx::query_scalar(
         "SELECT count(*) FROM memory.lesson_proposal_jobs WHERE status = 'awaiting_repeat'",
@@ -95,7 +115,7 @@ async fn a_find_waits_until_another_session_leaves_out_the_same() -> anyhow::Res
         "{report:?}"
     );
     assert_eq!(rig.llm_calls(FIND).await, 2);
-    assert_eq!(rig.llm_calls(RELATE).await, 0);
+    assert_eq!(rig.llm_calls(COMPARE).await, 0);
     assert_eq!(evidence(&f).await?, vec![]);
     let quiet = run_tick(&rig.deps(&f.handle)).await;
     assert_eq!((quiet.candidates, quiet.errors), (0, 0), "{quiet:?}");
@@ -111,6 +131,8 @@ async fn a_find_waits_until_another_session_leaves_out_the_same() -> anyhow::Res
         vec![(lesson, first), (lesson, again), (lesson, repeated)]
     );
     assert_eq!(waiting(&f).await?, 0);
+    assert_eq!(rig.llm_calls(COMPARE).await, 1);
+    assert_eq!(home(&f, lesson).await?, (f.project_id, None));
     f.db.cleanup().await?;
     Ok(())
 }
@@ -121,11 +143,20 @@ async fn a_lone_find_that_matches_a_lesson_gives_it_evidence_and_leaves_its_text
     let Some(f) = fixture().await? else {
         return Ok(());
     };
-    let rig = rig(Relate::Update).await?;
     let lesson = general_lesson(&f).await?;
     let find = left_out(&f, f.session_id, 71_000).await?;
+    let failing = rig(Relate::Fail).await?;
+    let report = run_tick(&failing.deps(&f.handle)).await;
+    assert_eq!((report.errors, report.reinforced), (1, 0), "{report:?}");
+    assert_eq!((evidence(&f).await?, waiting(&f).await?), (vec![], 0));
+    sqlx::query("UPDATE memory.lesson_proposal_jobs SET next_attempt_at = now()")
+        .execute(f.handle.pool())
+        .await?;
+
+    let rig = rig(Relate::Update).await?;
     let report = run_tick(&rig.deps(&f.handle)).await;
     assert_eq!((report.created, report.reinforced), (0, 1), "{report:?}");
+    assert_eq!(rig.llm_calls(FIND).await, 0);
     assert_eq!(evidence(&f).await?, vec![(lesson, find)]);
     let live: Vec<i64> =
         sqlx::query_scalar("SELECT id FROM memory.lessons WHERE archived_at IS NULL")
@@ -136,27 +167,53 @@ async fn a_lone_find_that_matches_a_lesson_gives_it_evidence_and_leaves_its_text
     Ok(())
 }
 
+fn seen(group: &Group) -> Vec<(Candidate, bool)> {
+    group
+        .finds
+        .iter()
+        .flat_map(|find| &find.compared)
+        .map(|compared| (compared.candidate, compared.same))
+        .collect()
+}
+
 #[tokio::test]
-async fn a_dry_run_decides_as_the_worker_does_and_writes_nothing() -> anyhow::Result<()> {
+async fn finds_alike_in_kind_make_one_shared_lesson_and_those_alike_in_words_do_not()
+-> anyhow::Result<()> {
     let Some(f) = fixture().await? else {
         return Ok(());
     };
-    let rig = rig(Relate::Skip).await?;
-    let other = insert_session(f.handle.pool(), f.project_id, Utc::now()).await?;
+    let no_project = f.handle.sentinel_project_id().await?;
     let mut turns = Vec::new();
-    for (session, base) in [(f.session_id, 71_000), (other, 71_100), (other, 71_200)] {
-        turns.push(left_out(&f, session, base).await?);
+    for ((missing, ..), (project, base)) in SAID.iter().zip([
+        (f.project_id, 71_000),
+        (f.project_id, 71_100),
+        (no_project, 71_200),
+    ]) {
+        let session = insert_session(f.handle.pool(), project, Utc::now()).await?;
+        turns.push(left_out_as(&f, session, base, missing).await?);
     }
-    let run = dry_run::run(&rig.deps(&f.handle), 10).await?;
+    let [listed, restored, alarm] = turns[..] else {
+        anyhow::bail!("three finds were seeded");
+    };
+
+    let dry = rig(Relate::Skip).await?;
+    let run = dry_run::run(&dry.deps(&f.handle), 10).await?;
     assert_eq!((run.finds, run.failed.len()), (3, 0), "{run:?}");
-    assert_eq!(run.written.waiting, vec![]);
     let [group] = &run.written.groups[..] else {
         anyhow::bail!("expected one group: {run:?}");
     };
-    assert!(matches!(group.outcome, Outcome::NewLesson { .. }));
     assert_eq!(
-        group.finds.iter().map(|f| f.turn_id).collect::<Vec<_>>(),
-        turns
+        (&group.outcome, group.text.as_str()),
+        (&Outcome::NewLesson, TRY_IT)
+    );
+    assert_eq!((group.project_id, group.shared), (f.project_id, true));
+    assert_eq!(
+        seen(group),
+        vec![
+            (Candidate::Find(listed), false),
+            (Candidate::Find(restored), true),
+            (Candidate::Find(listed), false),
+        ]
     );
     let written: i64 = sqlx::query_scalar(
         "SELECT (SELECT count(*) FROM memory.lesson_proposal_jobs)
@@ -166,10 +223,21 @@ async fn a_dry_run_decides_as_the_worker_does_and_writes_nothing() -> anyhow::Re
     .await?;
     assert_eq!(written, 0);
 
-    let worker = self::rig(Relate::Skip).await?;
+    let worker = rig(Relate::Skip).await?;
     let report = run_tick(&worker.deps(&f.handle)).await;
-    assert_eq!((report.created, report.reinforced), (1, 1), "{report:?}");
-    assert_eq!(evidence(&f).await?.len(), 3);
+    assert_eq!(
+        (report.created, report.awaiting_repeat),
+        (1, 2),
+        "{report:?}"
+    );
+    let given = evidence(&f).await?;
+    let lesson = given[0].0;
+    assert_eq!(given, vec![(lesson, restored), (lesson, alarm)]);
+    assert_eq!(waiting(&f).await?, 1);
+    assert_eq!(
+        home(&f, lesson).await?,
+        (f.project_id, Some("shared:before-stopping".to_owned()))
+    );
     f.db.cleanup().await?;
     Ok(())
 }

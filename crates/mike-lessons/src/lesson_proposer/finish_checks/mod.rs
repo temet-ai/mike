@@ -1,50 +1,26 @@
+pub mod compare;
 pub mod dry_run;
 pub mod groups;
 pub mod part;
+pub mod reach;
+mod render;
 
 use chrono::{Duration, Utc};
 
-use super::dedupe::Embedded;
-use super::relate::{NEIGHBOUR_MAX_DISTANCE, WriteAction, WriteTimeVerdict};
-use super::replay::{self, Spend};
+use self::compare::{Comparison, Decision, Near, NewFind};
+use self::reach::Reach;
+use super::dedupe::{self, Embedded};
 use super::select::{self, CANDIDATE_LOOKBACK_DAYS};
+use super::write;
 use super::{ProposerDeps, ProposerReport, WriteOutcome};
-use crate::store::persistence::lessons::proposals::finish_checks::{FindSearch, WaitingFind};
+use crate::lesson_shape::assess;
+use crate::store::persistence::lessons::proposals::finish_checks::{FindSearch, FromFinds};
 use crate::store::persistence::lessons::proposals::queue::SavedProposal;
+use crate::store::persistence::lessons::proposals::{EvidenceWrite, NewCandidateLesson};
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
 
-#[derive(Debug, Clone, PartialEq)]
-pub enum Decided {
-    Wait,
-    Write(WriteTimeVerdict),
-}
-
-pub fn decide(verdict: WriteTimeVerdict, left_out_before: bool) -> Decided {
-    if left_out_before {
-        return Decided::Write(verdict);
-    }
-    match &verdict.action {
-        WriteAction::Skip { .. } | WriteAction::Discard { .. } => Decided::Write(verdict),
-        WriteAction::Replace { .. } => as_evidence(verdict).map_or(Decided::Wait, Decided::Write),
-        WriteAction::Store => Decided::Wait,
-    }
-}
-
-fn as_evidence(verdict: WriteTimeVerdict) -> Option<WriteTimeVerdict> {
-    let mut matched = verdict
-        .relations
-        .iter()
-        .find(|relation| matches!(relation.kind.as_str(), "supersedes" | "refines"))?
-        .clone();
-    "recurs".clone_into(&mut matched.kind);
-    Some(WriteTimeVerdict {
-        action: WriteAction::Skip {
-            target: matched.to_lesson_id,
-        },
-        relations: vec![matched],
-        ..verdict
-    })
-}
+const DAY_IS_SPENT: &str =
+    "the day's calls for finds are spent; this find is compared at a later tick";
 
 pub async fn examine(deps: &ProposerDeps<'_>, report: &mut ProposerReport) {
     let selected = select::select_finish_checks(deps.persist, deps.settings).await;
@@ -61,8 +37,7 @@ pub async fn examine(deps: &ProposerDeps<'_>, report: &mut ProposerReport) {
 }
 
 async fn reserve(deps: &ProposerDeps<'_>, report: &mut ProposerReport) -> bool {
-    let ceiling = deps.settings.finish_checks.max_per_day;
-    match deps.persist.lessons().reserve_find_call(ceiling).await {
+    match reserve_call(deps).await {
         Ok(reserved) => {
             report.budget_exhausted |= !reserved;
             reserved
@@ -75,49 +50,79 @@ async fn reserve(deps: &ProposerDeps<'_>, report: &mut ProposerReport) -> bool {
     }
 }
 
+async fn reserve_call(deps: &ProposerDeps<'_>) -> Result<bool, String> {
+    deps.persist
+        .lessons()
+        .reserve_find_call(deps.settings.finish_checks.max_per_day)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+fn search<'a>(saved: &SavedProposal, embedded: &'a Embedded) -> FindSearch<'a> {
+    FindSearch {
+        project_id: saved.candidate.project_id,
+        session_id: saved.candidate.session_id,
+        embedding: &embedded.vector,
+        embedding_model: &embedded.model,
+        since: Utc::now() - Duration::days(CANDIDATE_LOOKBACK_DAYS),
+    }
+}
+
+async fn nearest(
+    deps: &ProposerDeps<'_>,
+    saved: &SavedProposal,
+    embedded: &Embedded,
+) -> Result<Near, String> {
+    let search = search(saved, embedded);
+    let lessons = deps.persist.lessons();
+    Ok(Near {
+        finds: lessons
+            .waiting_finds_near(search)
+            .await
+            .map_err(|e| e.to_string())?,
+        lessons: lessons
+            .lessons_near_find(search)
+            .await
+            .map_err(|e| e.to_string())?,
+    })
+}
+
+async fn compare(
+    deps: &ProposerDeps<'_>,
+    saved: &SavedProposal,
+    rule: &str,
+    near: &Near,
+) -> Result<Comparison, String> {
+    let new = NewFind {
+        rule,
+        left_out: &saved.proposed.reason,
+    };
+    let prompt = &deps.settings.finish_checks.compare_prompt;
+    compare::call(deps.llm, prompt, new, near, deps.settings.max_chars)
+        .await
+        .map_err(|e| e.to_string())
+}
+
 pub async fn apply(
     deps: &ProposerDeps<'_>,
     saved: &SavedProposal,
     rule: &str,
     embedded: &Embedded,
 ) -> Result<WriteOutcome, String> {
-    let before = waiting_finds(deps, saved, embedded).await?;
-    let left_out_before = before.iter().any(|find| find.other_session);
-    let near = replay::nearest_lessons(deps, saved, embedded).await?;
-    let decided = if near.is_empty() && !left_out_before {
-        Decided::Wait
-    } else {
-        let verdict = replay::related_verdict(deps, saved, rule, &near, Spend::Finds).await?;
-        decide(verdict, left_out_before)
-    };
-    match decided {
-        Decided::Wait => wait(deps, saved, embedded).await,
-        Decided::Write(verdict) => {
-            let outcome =
-                replay::write_down(deps, saved, false, Some(embedded), Some(&verdict)).await?;
-            give_waiting_finds(deps, outcome, &before).await?;
-            Ok(outcome)
-        }
+    let near = nearest(deps, saved, embedded).await?;
+    if near.is_empty() {
+        return wait(deps, saved, embedded).await;
     }
-}
-
-async fn waiting_finds(
-    deps: &ProposerDeps<'_>,
-    saved: &SavedProposal,
-    embedded: &Embedded,
-) -> Result<Vec<WaitingFind>, String> {
-    deps.persist
-        .lessons()
-        .waiting_finds_like(FindSearch {
-            project_id: saved.candidate.project_id,
-            session_id: saved.candidate.session_id,
-            embedding: &embedded.vector,
-            embedding_model: &embedded.model,
-            since: Utc::now() - Duration::days(CANDIDATE_LOOKBACK_DAYS),
-            max_distance: NEIGHBOUR_MAX_DISTANCE,
-        })
-        .await
-        .map_err(|e| e.to_string())
+    if !reserve_call(deps).await? {
+        return Err(DAY_IS_SPENT.to_owned());
+    }
+    match compare(deps, saved, rule, &near).await?.decision {
+        Decision::Wait => wait(deps, saved, embedded).await,
+        Decision::Evidence { lesson_id, finds } => {
+            back_lesson(deps, saved, &near, lesson_id, &finds).await
+        }
+        Decision::NewLesson { rule, finds } => new_lesson(deps, saved, &near, &rule, &finds).await,
+    }
 }
 
 async fn wait(
@@ -137,23 +142,99 @@ async fn wait(
     Ok(WriteOutcome::AwaitingRepeat)
 }
 
-async fn give_waiting_finds(
-    deps: &ProposerDeps<'_>,
-    outcome: WriteOutcome,
-    before: &[WaitingFind],
-) -> Result<(), String> {
-    let Some(lesson_id) = outcome.lesson_id() else {
-        return Ok(());
-    };
-    let turn_ids: Vec<i64> = before.iter().map(|find| find.turn_id).collect();
-    deps.persist
-        .lessons()
-        .give_finds_to_lesson(lesson_id, &turn_ids)
-        .await
-        .map_err(|e| e.to_string())?;
-    Ok(())
+fn evidence(saved: &SavedProposal, lesson_id: Option<i64>) -> EvidenceWrite<'_> {
+    EvidenceWrite {
+        source: saved.candidate.source.clone(),
+        operator_turn_id: saved.candidate.operator_turn_id,
+        lesson_id,
+        similar: &saved.similar,
+        model: &saved.model,
+        cost_usd: saved.cost_usd,
+        generation_id: saved.generation_id.as_deref(),
+        reason: &saved.proposed.reason,
+    }
 }
 
-#[cfg(test)]
-#[path = "tests.rs"]
-mod tests;
+async fn no_project(deps: &ProposerDeps<'_>) -> Result<i64, String> {
+    deps.persist
+        .sentinel_project_id()
+        .await
+        .map_err(|e| e.to_string())
+}
+
+async fn promote(deps: &ProposerDeps<'_>, lesson_id: i64) -> Result<bool, String> {
+    write::maybe_promote(deps.persist, deps.settings, lesson_id)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+async fn back_lesson(
+    deps: &ProposerDeps<'_>,
+    saved: &SavedProposal,
+    near: &Near,
+    lesson_id: i64,
+    finds: &[i64],
+) -> Result<WriteOutcome, String> {
+    let projects = near.projects_behind(saved.candidate.project_id, finds);
+    let no_project = no_project(deps).await?;
+    let shared = near
+        .lesson(lesson_id)
+        .is_some_and(|lesson| lesson.is_shared_with(&projects, no_project));
+    deps.persist
+        .lessons()
+        .back_lesson_with_finds(evidence(saved, Some(lesson_id)), finds, shared)
+        .await
+        .map_err(|e| e.to_string())?;
+    let promoted = promote(deps, lesson_id).await?;
+    Ok(WriteOutcome::Reinforced {
+        lesson_id,
+        promoted,
+    })
+}
+
+async fn new_lesson(
+    deps: &ProposerDeps<'_>,
+    saved: &SavedProposal,
+    near: &Near,
+    rule: &str,
+    finds: &[i64],
+) -> Result<WriteOutcome, String> {
+    let projects = near.projects_behind(saved.candidate.project_id, finds);
+    let reach = Reach::of(&projects, no_project(deps).await?);
+    let embedded = dedupe::embed_rule(deps.embedding, rule)
+        .await
+        .map_err(|e| e.to_string())?;
+    let assessment = assess(rule, None, deps.settings.max_chars);
+    let created = deps
+        .persist
+        .lessons()
+        .create_candidate_lesson(
+            NewCandidateLesson {
+                kind: &saved.proposed.kind,
+                text: rule,
+                source_turn_id: saved.candidate.operator_turn_id,
+                session_db_id: saved.candidate.session_id,
+                request_id: None,
+                embedding: &embedded.vector,
+                embedding_model: &embedded.model,
+                shape: Some(&assessment),
+                relations: &[],
+                placement: None,
+                from_finds: Some(FromFinds {
+                    reach,
+                    others: finds,
+                }),
+            },
+            evidence(saved, None),
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    let Some(lesson_id) = created else {
+        return Ok(WriteOutcome::SessionHasNoProject);
+    };
+    let promoted = promote(deps, lesson_id).await?;
+    Ok(WriteOutcome::Created {
+        lesson_id,
+        promoted,
+    })
+}

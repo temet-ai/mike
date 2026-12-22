@@ -1,13 +1,8 @@
-use chrono::Utc;
 use serde::Serialize;
 
-use crate::lesson_proposer::relate::{
-    NEIGHBOUR_LIMIT, NEIGHBOUR_MAX_DISTANCE, WriteAction, WriteTimeVerdict,
-};
+use super::compare::{Compared, Decision, MAX_DISTANCE, NEAREST, Near, NearFind, NearLesson};
+use super::reach::Reach;
 use crate::semantic::embedder::cosine;
-use crate::store::persistence::lessons::write_time::NeighbourLesson;
-
-const STORED_IDS_END: i64 = 1_000_000_000;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ReadFind {
@@ -18,39 +13,31 @@ pub struct ReadFind {
     pub kind: String,
     pub reason: String,
     pub missing: String,
+    pub compared: Vec<Compared>,
     #[serde(skip)]
     pub embedding: Vec<f32>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct StoredLesson {
-    pub lesson_id: i64,
-    pub text: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "outcome", rename_all = "snake_case")]
 pub enum Outcome {
-    NewLesson {
-        text: String,
-        replaces: Vec<StoredLesson>,
-    },
-    EvidenceFor(StoredLesson),
-    CoveredBy {
-        file: String,
-    },
+    NewLesson,
+    EvidenceFor { lesson_id: i64 },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Group {
-    pub project_id: i64,
     #[serde(flatten)]
     pub outcome: Outcome,
+    pub text: String,
+    pub project_id: i64,
+    pub shared: bool,
+    pub becomes_shared: bool,
     pub finds: Vec<ReadFind>,
     #[serde(skip)]
-    pub planned_id: i64,
+    lesson: NearLesson,
     #[serde(skip)]
-    pub embedding: Vec<f32>,
+    embedding: Vec<f32>,
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Serialize)]
@@ -58,178 +45,172 @@ pub struct Groups {
     pub groups: Vec<Group>,
     pub waiting: Vec<ReadFind>,
     #[serde(skip)]
-    planned: i64,
+    pub no_project: i64,
+}
+
+fn planned_id(group: usize) -> i64 {
+    -1 - i64::try_from(group).unwrap_or(i64::MAX - 1)
+}
+
+pub fn planned_group(lesson_id: i64) -> Option<usize> {
+    usize::try_from(-1 - lesson_id).ok()
 }
 
 fn distance(a: &[f32], b: &[f32]) -> f32 {
     (1.0 - cosine(a, b)) as f32
 }
 
+fn nearest<T>(mut found: Vec<T>, distance: impl Fn(&T) -> f32) -> Vec<T> {
+    found.retain(|entry| distance(entry) <= MAX_DISTANCE);
+    found.sort_by(|a, b| distance(a).total_cmp(&distance(b)));
+    found.truncate(usize::try_from(NEAREST).unwrap_or(usize::MAX));
+    found
+}
+
 impl Group {
-    fn as_neighbour(&self, find: &ReadFind) -> Option<NeighbourLesson> {
-        let Outcome::NewLesson { text, .. } = &self.outcome else {
-            return None;
-        };
-        let distance = distance(&self.embedding, &find.embedding);
-        let near = self.project_id == find.project_id && distance <= NEIGHBOUR_MAX_DISTANCE;
-        near.then(|| NeighbourLesson {
-            id: self.planned_id,
-            text: text.clone(),
-            distance,
-            source: "judge".to_owned(),
-            created_at: Utc::now(),
-            source_turn_id: Some(find.turn_id),
-            session_id: Some(find.session_id),
-        })
+    fn take(&mut self, mut finds: Vec<ReadFind>, no_project: i64) {
+        let projects: Vec<i64> = finds.iter().map(|find| find.project_id).collect();
+        let shared = self.lesson.is_shared_with(&projects, no_project);
+        self.becomes_shared |= shared && !self.lesson.shared;
+        self.shared = shared;
+        self.lesson.shared = shared;
+        self.lesson.backed_by.extend(projects);
+        self.finds.append(&mut finds);
     }
 
-    fn replaces(&self, id: i64) -> bool {
-        matches!(&self.outcome, Outcome::NewLesson { replaces, .. }
-            if replaces.iter().any(|lesson| lesson.lesson_id == id))
+    fn is_planned(&self) -> bool {
+        self.outcome == Outcome::NewLesson
     }
-
-    fn is_for(&self, id: i64) -> bool {
-        self.planned_id == id
-            || matches!(&self.outcome, Outcome::EvidenceFor(lesson) if lesson.lesson_id == id)
-    }
-}
-
-fn stored(near: &[NeighbourLesson], id: i64) -> StoredLesson {
-    let text = near
-        .iter()
-        .find(|lesson| lesson.id == id)
-        .map(|lesson| lesson.text.clone())
-        .unwrap_or_default();
-    StoredLesson {
-        lesson_id: id,
-        text,
-    }
-}
-
-fn is_like(waiting: &ReadFind, find: &ReadFind) -> bool {
-    waiting.project_id == find.project_id
-        && distance(&waiting.embedding, &find.embedding) <= NEIGHBOUR_MAX_DISTANCE
 }
 
 impl Groups {
-    pub fn left_out_before(&self, find: &ReadFind) -> bool {
-        self.waiting
+    pub fn new(no_project: i64) -> Self {
+        Self {
+            no_project,
+            ..Self::default()
+        }
+    }
+
+    pub fn near(&self, find: &ReadFind, stored: Vec<NearLesson>) -> Near {
+        let waiting = self
+            .waiting
             .iter()
-            .any(|waiting| waiting.session_id != find.session_id && is_like(waiting, find))
-    }
-
-    pub fn nearest(&self, find: &ReadFind, stored: Vec<NeighbourLesson>) -> Vec<NeighbourLesson> {
-        let mut near: Vec<_> = stored
-            .into_iter()
-            .filter(|lesson| !self.groups.iter().any(|group| group.replaces(lesson.id)))
-            .chain(
-                self.groups
-                    .iter()
-                    .filter_map(|group| group.as_neighbour(find)),
-            )
+            .filter(|waiting| waiting.session_id != find.session_id)
+            .map(|waiting| NearFind {
+                turn_id: waiting.turn_id,
+                project_id: waiting.project_id,
+                rule: waiting.rule.clone(),
+                left_out: waiting.reason.clone(),
+                distance: distance(&waiting.embedding, &find.embedding),
+            })
             .collect();
-        near.sort_by(|a, b| a.distance.total_cmp(&b.distance));
-        near.truncate(usize::try_from(NEIGHBOUR_LIMIT).unwrap_or(usize::MAX));
-        near
-    }
-
-    pub fn wait(&mut self, find: ReadFind) {
-        self.waiting.push(find);
-    }
-
-    pub fn write(
-        &mut self,
-        find: ReadFind,
-        verdict: &WriteTimeVerdict,
-        near: &[NeighbourLesson],
-        embedding: Vec<f32>,
-    ) {
-        if let WriteAction::Discard { covered_by } = &verdict.action {
-            let file = covered_by.clone();
-            self.add(Outcome::CoveredBy { file }, embedding, vec![find]);
-            return;
-        }
-        let rule = find.rule.clone();
-        let finds = self.with_waiting(find);
-        match &verdict.action {
-            WriteAction::Skip { target } => self.give(stored(near, *target), embedding, finds),
-            WriteAction::Replace { replacement } => {
-                self.replace(replacement.clone(), verdict, near, embedding, finds);
-            }
-            WriteAction::Store | WriteAction::Discard { .. } => {
-                let outcome = Outcome::NewLesson {
-                    text: rule,
-                    replaces: Vec::new(),
-                };
-                self.add(outcome, embedding, finds);
-            }
+        let planned = self
+            .groups
+            .iter()
+            .filter(|group| group.is_planned())
+            .map(|group| NearLesson {
+                distance: distance(&group.embedding, &find.embedding),
+                ..group.lesson.clone()
+            });
+        let lessons = stored
+            .into_iter()
+            .map(|lesson| self.as_backed_here(lesson))
+            .chain(planned)
+            .collect();
+        Near {
+            finds: nearest(waiting, |find: &NearFind| find.distance),
+            lessons: nearest(lessons, |lesson: &NearLesson| lesson.distance),
         }
     }
 
-    fn with_waiting(&mut self, find: ReadFind) -> Vec<ReadFind> {
+    fn as_backed_here(&self, lesson: NearLesson) -> NearLesson {
+        let known = self
+            .groups
+            .iter()
+            .find(|group| group.lesson.lesson_id == lesson.lesson_id);
+        match known {
+            Some(group) => NearLesson {
+                distance: lesson.distance,
+                ..group.lesson.clone()
+            },
+            None => lesson,
+        }
+    }
+
+    pub fn take(&mut self, find: ReadFind, decision: Decision, near: &Near, embedding: Vec<f32>) {
+        match decision {
+            Decision::Wait => self.waiting.push(find),
+            Decision::Evidence { lesson_id, finds } => {
+                let finds = self.with_waiting(find, &finds);
+                self.back(lesson_id, near, finds);
+            }
+            Decision::NewLesson { rule, finds } => {
+                let projects = near.projects_behind(find.project_id, &finds);
+                let finds = self.with_waiting(find, &finds);
+                self.plan(rule, projects, finds, embedding);
+            }
+        }
+    }
+
+    fn with_waiting(&mut self, find: ReadFind, turn_ids: &[i64]) -> Vec<ReadFind> {
         let (mut finds, waiting) = std::mem::take(&mut self.waiting)
             .into_iter()
-            .partition::<Vec<_>, _>(|waiting| is_like(waiting, &find));
+            .partition::<Vec<_>, _>(|waiting| turn_ids.contains(&waiting.turn_id));
         self.waiting = waiting;
         finds.push(find);
         finds
     }
 
-    fn give(&mut self, lesson: StoredLesson, embedding: Vec<f32>, mut finds: Vec<ReadFind>) {
+    fn back(&mut self, lesson_id: i64, near: &Near, finds: Vec<ReadFind>) {
         let known = self
             .groups
-            .iter_mut()
-            .find(|group| group.is_for(lesson.lesson_id));
-        match known {
-            Some(group) => group.finds.append(&mut finds),
-            None => self.add(Outcome::EvidenceFor(lesson), embedding, finds),
+            .iter()
+            .position(|group| group.lesson.lesson_id == lesson_id);
+        if known.is_none()
+            && let Some(lesson) = near.lesson(lesson_id)
+        {
+            self.groups.push(Group {
+                outcome: Outcome::EvidenceFor { lesson_id },
+                text: lesson.text.clone(),
+                project_id: lesson.project_id,
+                shared: lesson.shared,
+                becomes_shared: false,
+                finds: Vec::new(),
+                lesson: lesson.clone(),
+                embedding: Vec::new(),
+            });
+        }
+        let no_project = self.no_project;
+        let index = known.unwrap_or(self.groups.len().saturating_sub(1));
+        if let Some(group) = self.groups.get_mut(index) {
+            group.take(finds, no_project);
         }
     }
 
-    fn replace(
+    fn plan(
         &mut self,
         text: String,
-        verdict: &WriteTimeVerdict,
-        near: &[NeighbourLesson],
+        projects: Vec<i64>,
+        finds: Vec<ReadFind>,
         embedding: Vec<f32>,
-        mut finds: Vec<ReadFind>,
     ) {
-        let mut replaces = Vec::new();
-        for relation in &verdict.relations {
-            if !matches!(relation.kind.as_str(), "supersedes" | "refines") {
-                continue;
-            }
-            let id = relation.to_lesson_id;
-            let (folded, kept) = std::mem::take(&mut self.groups)
-                .into_iter()
-                .partition::<Vec<_>, _>(|group| group.is_for(id));
-            self.groups = kept;
-            if id < STORED_IDS_END {
-                replaces.push(stored(near, id));
-            }
-            for group in folded {
-                finds.extend(group.finds);
-                if let Outcome::NewLesson {
-                    replaces: earlier, ..
-                } = group.outcome
-                {
-                    replaces.extend(earlier);
-                }
-            }
-        }
-        self.add(Outcome::NewLesson { text, replaces }, embedding, finds);
-    }
-
-    fn add(&mut self, outcome: Outcome, embedding: Vec<f32>, finds: Vec<ReadFind>) {
-        let Some(project_id) = finds.first().map(|find| find.project_id) else {
-            return;
-        };
-        self.planned += 1;
+        let reach = Reach::of(&projects, self.no_project);
         self.groups.push(Group {
-            project_id,
-            outcome,
+            outcome: Outcome::NewLesson,
+            text: text.clone(),
+            project_id: reach.project_id,
+            shared: reach.shared,
+            becomes_shared: false,
             finds,
-            planned_id: STORED_IDS_END + self.planned,
+            lesson: NearLesson {
+                lesson_id: planned_id(self.groups.len()),
+                text,
+                project_id: reach.project_id,
+                backed_by: projects,
+                shared: reach.shared,
+                by_mike: true,
+                distance: 0.0,
+            },
             embedding,
         });
     }

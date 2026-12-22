@@ -27,6 +27,26 @@ pub(crate) enum Shape {
     TooLong,
 }
 
+pub(crate) const SAID: [(&str, &str, &str); 3] = [
+    (
+        "the backup is not in the list",
+        "Write a new backup into the list of backups.",
+        "the backup was not listed",
+    ),
+    (
+        "the backup was never restored",
+        "Restore one file from a new backup before saying it works.",
+        "the backup was never tried",
+    ),
+    (
+        "nobody heard the alarm ring",
+        "Set a new alarm off before saying it is fitted.",
+        "the alarm was never tried",
+    ),
+];
+pub(crate) const TRY_IT: &str = "Make a new thing do its job once before saying it is set up.";
+const TRIED: &str = "never tried";
+
 pub(crate) struct Scripted {
     pub(crate) relate: Relate,
     pub(crate) shape: Shape,
@@ -101,6 +121,52 @@ fn shape_answer(mode: Shape) -> Value {
     }
 }
 
+fn find_answer(user: &str) -> Value {
+    let read = SAID.iter().find(|(missing, ..)| user.contains(missing));
+    let (rule, reason) = read.map_or(
+        ("Update the guide with the page.", "the guide was left out"),
+        |(_, rule, reason)| (*rule, *reason),
+    );
+    json!({"rule": rule, "kind": "correction", "generalises": true, "reason": reason})
+}
+
+fn kind_of(left_out: &str) -> &str {
+    if left_out.contains(TRIED) {
+        TRIED
+    } else {
+        left_out
+    }
+}
+
+fn compare_answer(mode: Relate, user: &str) -> Value {
+    let mut parts = user.split("Left out: ").skip(1).map(|part| {
+        let line = part.lines().next().unwrap_or_default();
+        kind_of(line)
+    });
+    let new = parts.next().unwrap_or_default();
+    let mut answers: Vec<Value> = parts
+        .enumerate()
+        .map(|(index, left_out)| {
+            json!({
+                "id": format!("F{}", index + 1),
+                "reason": format!("{new} beside {left_out}"),
+                "same": new == left_out,
+            })
+        })
+        .collect();
+    let lessons = user.lines().filter(|line| {
+        line.strip_prefix('L')
+            .is_some_and(|n| n.parse::<usize>().is_ok())
+    });
+    answers.extend(
+        lessons.map(
+            |mark| json!({"id": mark, "reason": "it says so", "same": mode == Relate::Update}),
+        ),
+    );
+    let rule = if new == TRIED { TRY_IT } else { "" };
+    json!({"answers": answers, "rule": rule})
+}
+
 impl Respond for Scripted {
     fn respond(&self, request: &Request) -> ResponseTemplate {
         let Ok(body) = serde_json::from_slice::<Value>(&request.body) else {
@@ -119,6 +185,13 @@ impl Respond for Scripted {
             placement_answer(self.home)
         } else if system.contains("You rewrite one stored lesson") {
             shape_answer(self.shape)
+        } else if system.contains("You read one find from a check") {
+            find_answer(&user)
+        } else if system.contains("You see one new find") {
+            if self.relate == Relate::Fail {
+                return ResponseTemplate::new(500);
+            }
+            compare_answer(self.relate, &user)
         } else {
             json!({
                 "rule": "Always run the tests before claiming they pass.",
@@ -133,18 +206,35 @@ impl Respond for Scripted {
     }
 }
 
+fn embedding_of(text: &str) -> Vec<f32> {
+    let away: f32 = if text.contains("alarm") {
+        1.1
+    } else if text.contains("Restore one file") {
+        0.2
+    } else {
+        0.0
+    };
+    let mut vector = vec![0.0_f32; 768];
+    vector[0] = away.cos();
+    vector[1] = away.sin();
+    vector
+}
+
 struct UnitEmbeddings;
 
 impl Respond for UnitEmbeddings {
     fn respond(&self, request: &Request) -> ResponseTemplate {
-        let count = serde_json::from_slice::<Value>(&request.body)
+        let input = serde_json::from_slice::<Value>(&request.body)
             .ok()
-            .and_then(|body| body["input"].as_array().map(Vec::len))
-            .unwrap_or(1);
-        let mut vector = vec![0.0_f32; 768];
-        vector[0] = 1.0;
-        let data: Vec<Value> = (0..count)
-            .map(|index| json!({"embedding": vector, "index": index, "object": "embedding"}))
+            .and_then(|body| body["input"].as_array().cloned())
+            .unwrap_or_default();
+        let data: Vec<Value> = input
+            .iter()
+            .enumerate()
+            .map(|(index, text)| {
+                let vector = embedding_of(text.as_str().unwrap_or_default());
+                json!({"embedding": vector, "index": index, "object": "embedding"})
+            })
             .collect();
         ResponseTemplate::new(200).set_body_json(json!({"data": data}))
     }

@@ -38,6 +38,10 @@ impl ProposalSource {
         }
     }
 
+    pub fn waits_for_a_project(&self) -> bool {
+        self.finish_check_turn_id().is_none()
+    }
+
     pub fn stage_role(&self) -> Option<&str> {
         match self {
             Self::Interjection { stage_role, .. } => Some(stage_role),

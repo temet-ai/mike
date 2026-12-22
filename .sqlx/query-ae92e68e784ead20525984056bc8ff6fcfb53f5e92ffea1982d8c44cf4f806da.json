@@ -1,0 +1,66 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT t.id AS turn_id, s.project_id,\n                          j.proposed ->> 'rule' AS \"rule!\", j.proposed ->> 'reason' AS \"left_out!\",\n                          (j.rule_embedding <=> $4::text::vector)::float4 AS \"distance!\"\n                     FROM memory.lesson_proposal_jobs j\n                     JOIN memory.operator_turns t ON t.id = j.finish_check_turn_id\n                     JOIN sessions.sessions s ON s.id = t.session_id\n                    WHERE j.status = 'awaiting_repeat'\n                      AND t.session_id <> $1\n                      AND t.created_at >= $2\n                      AND j.rule_embedding_model = $3\n                      AND (j.rule_embedding <=> $4::text::vector) <= $5\n                    ORDER BY j.rule_embedding <=> $4::text::vector, t.id\n                    LIMIT $6",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "turn_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "memory.operator_turns",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "project_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "project_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "rule!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "left_out!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "distance!",
+        "type_info": "Float4",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Timestamptz",
+        "Text",
+        "Text",
+        "Float8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "ae92e68e784ead20525984056bc8ff6fcfb53f5e92ffea1982d8c44cf4f806da"
+}

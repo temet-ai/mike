@@ -104,7 +104,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
              LEFT JOIN memory.operator_turns c ON c.id = j.finish_check_turn_id
              JOIN sessions.sessions s ON s.id = COALESCE(v.session_id, i.session_id, c.session_id)
              WHERE j.status = 'awaiting_embedding' AND j.next_attempt_at <= NOW()
-               AND s.project_id <> projects.sentinel_id()
+               AND (j.finish_check_turn_id IS NOT NULL OR s.project_id <> projects.sentinel_id())
              ORDER BY j.updated_at, j.id LIMIT $1"#,
             limit
         )

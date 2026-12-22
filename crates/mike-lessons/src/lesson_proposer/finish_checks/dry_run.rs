@@ -1,17 +1,14 @@
-use std::fmt::Write as _;
 use std::time::Duration;
 
 use chrono::Utc;
 use futures::StreamExt as _;
 use serde::Serialize;
 
-use super::groups::{Groups, Outcome, ReadFind};
-use super::{Decided, decide};
+use super::compare::{Comparison, Decision};
+use super::groups::{Groups, ReadFind};
 use crate::analysis::embeddings::EmbedError;
 use crate::lesson_proposer::dedupe::Embedded;
 use crate::lesson_proposer::propose::propose;
-use crate::lesson_proposer::relate::WriteTimeVerdict;
-use crate::lesson_proposer::replay::{self, Spend};
 use crate::lesson_proposer::select::CANDIDATE_LOOKBACK_DAYS;
 use crate::lesson_proposer::{ProposerDeps, dedupe};
 use crate::llm::LlmError;
@@ -37,7 +34,7 @@ pub struct DryRun {
     pub written: Groups,
     pub no_rule: Vec<NoRule>,
     pub failed: Vec<NoRule>,
-    pub proposer_cost_usd: f64,
+    pub cost_usd: f64,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -74,6 +71,7 @@ pub async fn run(deps: &ProposerDeps<'_>, limit: i64) -> Result<DryRun, DryRunEr
         .await;
     let mut run = DryRun {
         finds: candidates.len(),
+        written: Groups::new(deps.persist.sentinel_project_id().await?),
         ..DryRun::default()
     };
     for read in reads {
@@ -127,9 +125,9 @@ async fn take(
     saved: &SavedProposal,
     embedded: Embedded,
 ) {
-    run.proposer_cost_usd += saved.cost_usd.unwrap_or_default();
+    run.cost_usd += saved.cost_usd.unwrap_or_default();
     let find = read_find(saved, &embedded);
-    if let Err(reason) = place(deps, &mut run.written, saved, find, &embedded).await {
+    if let Err(reason) = place(deps, run, saved, find, &embedded).await {
         run.failed.push(NoRule {
             turn_id: saved.candidate.source.id(),
             reason,
@@ -147,47 +145,49 @@ fn read_find(saved: &SavedProposal, embedded: &Embedded) -> ReadFind {
         kind: saved.proposed.kind.clone(),
         reason: saved.proposed.reason.clone(),
         missing: candidate.correcting_message.clone().unwrap_or_default(),
+        compared: Vec::new(),
         embedding: embedded.vector.clone(),
     }
 }
 
 async fn place(
     deps: &ProposerDeps<'_>,
-    written: &mut Groups,
+    run: &mut DryRun,
     saved: &SavedProposal,
-    find: ReadFind,
+    mut find: ReadFind,
     embedded: &Embedded,
 ) -> Result<(), String> {
-    let stored = replay::nearest_lessons(deps, saved, embedded).await?;
-    let near = written.nearest(&find, stored);
-    let left_out_before = written.left_out_before(&find);
-    if near.is_empty() && !left_out_before {
-        written.wait(find);
-        return Ok(());
-    }
-    wait_for_a_slot(deps).await;
-    let verdict = replay::related_verdict(deps, saved, &find.rule, &near, Spend::Uncounted).await?;
-    match decide(verdict, left_out_before) {
-        Decided::Wait => written.wait(find),
-        Decided::Write(verdict) => {
-            let embedding = stored_embedding(deps, &verdict, embedded).await?;
-            written.write(find, &verdict, &near, embedding);
-        }
-    }
+    let stored = deps
+        .persist
+        .lessons()
+        .lessons_near_find(super::search(saved, embedded))
+        .await
+        .map_err(|e| e.to_string())?;
+    let near = run.written.near(&find, stored);
+    let comparison = if near.is_empty() {
+        Comparison::alone()
+    } else {
+        wait_for_a_slot(deps).await;
+        super::compare(deps, saved, &find.rule, &near).await?
+    };
+    run.cost_usd += comparison.cost_usd.unwrap_or_default();
+    find.compared = comparison.compared;
+    let embedding = lesson_embedding(deps, &comparison.decision).await?;
+    run.written
+        .take(find, comparison.decision, &near, embedding);
     Ok(())
 }
 
-async fn stored_embedding(
+async fn lesson_embedding(
     deps: &ProposerDeps<'_>,
-    verdict: &WriteTimeVerdict,
-    embedded: &Embedded,
+    decision: &Decision,
 ) -> Result<Vec<f32>, String> {
-    match verdict.replacement() {
-        Some(text) => dedupe::embed_rule(deps.embedding, text)
+    match decision {
+        Decision::NewLesson { rule, .. } => dedupe::embed_rule(deps.embedding, rule)
             .await
             .map(|embedded| embedded.vector)
             .map_err(|e| e.to_string()),
-        None => Ok(embedded.vector.clone()),
+        Decision::Wait | Decision::Evidence { .. } => Ok(Vec::new()),
     }
 }
 
@@ -199,107 +199,3 @@ async fn wait_for_a_slot(deps: &ProposerDeps<'_>) {
         tokio::time::sleep(SLOT_WAIT).await;
     }
 }
-
-impl DryRun {
-    pub fn render(&self, whole_finds: bool) -> String {
-        let mut out = String::new();
-        for (index, group) in self.written.groups.iter().enumerate() {
-            let _ = write!(out, "Group {} (project {}): ", index + 1, group.project_id);
-            write_outcome(&mut out, &group.outcome);
-            for find in &group.finds {
-                write_find(&mut out, find, whole_finds);
-            }
-            out.push('\n');
-        }
-        write_waiting(&mut out, &self.written.waiting);
-        write_reasons(&mut out, "Without a rule", &self.no_rule);
-        write_reasons(&mut out, "Not read", &self.failed);
-        out.push_str(&self.totals());
-        out
-    }
-
-    fn totals(&self) -> String {
-        let count = |wanted: fn(&Outcome) -> bool| {
-            self.written
-                .groups
-                .iter()
-                .filter(|group| wanted(&group.outcome))
-                .count()
-        };
-        format!(
-            "Finds: {}. New lessons: {}. Lessons given evidence: {}. Already covered: {}. Waiting for a repeat: {}. Without a rule: {}. Not read: {}.\nReading the finds cost {:.4} USD; comparing their rules is not in that figure. Nothing was written.\n",
-            self.finds,
-            count(|outcome| matches!(outcome, Outcome::NewLesson { .. })),
-            count(|outcome| matches!(outcome, Outcome::EvidenceFor(_))),
-            count(|outcome| matches!(outcome, Outcome::CoveredBy { .. })),
-            self.written.waiting.len(),
-            self.no_rule.len(),
-            self.failed.len(),
-            self.proposer_cost_usd,
-        )
-    }
-}
-
-fn write_outcome(out: &mut String, outcome: &Outcome) {
-    match outcome {
-        Outcome::NewLesson { text, replaces } => {
-            let _ = writeln!(out, "NEW LESSON\n  {text}");
-            for lesson in replaces {
-                let _ = writeln!(
-                    out,
-                    "  replaces lesson {}: {}",
-                    lesson.lesson_id, lesson.text
-                );
-            }
-        }
-        Outcome::EvidenceFor(lesson) => {
-            let _ = writeln!(
-                out,
-                "EVIDENCE FOR LESSON {}\n  {}",
-                lesson.lesson_id, lesson.text
-            );
-        }
-        Outcome::CoveredBy { file } => {
-            let _ = writeln!(out, "NOTHING WRITTEN, ALREADY IN {file}");
-        }
-    }
-}
-
-fn write_find(out: &mut String, find: &ReadFind, whole: bool) {
-    let _ = writeln!(
-        out,
-        "  - turn {} in session {}: {}\n    {}",
-        find.turn_id, find.session_id, find.rule, find.reason
-    );
-    if whole {
-        for line in find.missing.lines() {
-            let _ = writeln!(out, "    | {line}");
-        }
-    }
-}
-
-fn write_waiting(out: &mut String, waiting: &[ReadFind]) {
-    if waiting.is_empty() {
-        return;
-    }
-    let _ = writeln!(out, "Left out by one session only, so no lesson:");
-    for find in waiting {
-        write_find(out, find, false);
-    }
-    out.push('\n');
-}
-
-fn write_reasons(out: &mut String, heading: &str, finds: &[NoRule]) {
-    if finds.is_empty() {
-        return;
-    }
-    let _ = writeln!(out, "{heading} ({}):", finds.len());
-    for find in finds {
-        let _ = writeln!(out, "  - turn {}: {}", find.turn_id, find.reason);
-    }
-    out.push('\n');
-}
-
-#[cfg(test)]
-#[path = "dry_run_tests.rs"]
-mod tests;

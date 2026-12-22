@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT t.id AS turn_id, t.session_id, s.project_id,\n                          prior.id AS \"prior_id!\", prior.user_prompt\n                     FROM memory.operator_turns t\n                     JOIN sessions.sessions s ON s.id = t.session_id\n                    CROSS JOIN LATERAL (\n                          SELECT p.id, p.user_prompt\n                            FROM memory.operator_turns p\n                           WHERE p.session_id = t.session_id\n                             AND p.start_request_id < t.start_request_id\n                             AND p.closed_at IS NOT NULL\n                           ORDER BY p.start_request_id DESC\n                           LIMIT 1) prior\n                    WHERE t.id = ANY($1)\n                      AND s.project_id <> projects.sentinel_id()\n                    ORDER BY t.created_at, t.id",
+  "query": "SELECT t.id AS turn_id, t.session_id, s.project_id,\n                          prior.id AS \"prior_id!\", prior.user_prompt\n                     FROM memory.operator_turns t\n                     JOIN sessions.sessions s ON s.id = t.session_id\n                    CROSS JOIN LATERAL (\n                          SELECT p.id, p.user_prompt\n                            FROM memory.operator_turns p\n                           WHERE p.session_id = t.session_id\n                             AND p.start_request_id < t.start_request_id\n                             AND p.closed_at IS NOT NULL\n                           ORDER BY p.start_request_id DESC\n                           LIMIT 1) prior\n                    WHERE t.id = ANY($1)\n                    ORDER BY t.created_at, t.id",
   "describe": {
     "columns": [
       {
@@ -72,5 +72,5 @@
       true
     ]
   },
-  "hash": "e37e8b08423edde11e3bdb49551be81bc37039193562b45b3fed3326c90c222b"
+  "hash": "464e4ec462b764dc08e2090996ffa3e69e01bfa9223ec8f6b38d37430d11de19"
 }

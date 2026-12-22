@@ -270,6 +270,7 @@ async fn create_test_lesson(fx: &Fixture, text: &str) -> anyhow::Result<i64> {
         .lessons()
         .create_candidate_lesson(
             NewCandidateLesson {
+                from_finds: None,
                 kind: "correction",
                 text,
                 source_turn_id: fx.turn_id,

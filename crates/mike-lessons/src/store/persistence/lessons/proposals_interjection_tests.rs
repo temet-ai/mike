@@ -87,6 +87,7 @@ async fn stage_lesson(fx: &Fixture, source: ProposalSource, text: &str) -> anyho
         .lessons()
         .create_candidate_lesson(
             NewCandidateLesson {
+                from_finds: None,
                 kind: "correction",
                 text,
                 source_turn_id: fx.turn_id,

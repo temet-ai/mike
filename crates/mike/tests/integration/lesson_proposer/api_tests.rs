@@ -86,6 +86,7 @@ async fn seed_pending_lesson(f: &Fixture, base_id: i64) -> anyhow::Result<(i64, 
         .lessons()
         .create_candidate_lesson(
             NewCandidateLesson {
+                from_finds: None,
                 kind: "correction",
                 text: "always run the tests before claiming they pass",
                 source_turn_id: turn,

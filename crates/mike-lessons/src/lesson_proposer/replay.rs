@@ -6,7 +6,6 @@ use super::{
 };
 use crate::bounded_map::BoundedMap;
 use crate::llm::decisions::record::DecisionSubject;
-use crate::store::persistence::PersistError;
 use crate::store::persistence::lessons::proposals::ProposalSource;
 use crate::store::persistence::lessons::proposals::queue::SavedProposal;
 use crate::store::persistence::lessons::write_time::{NeighbourLesson, NeighbourSearch};
@@ -38,48 +37,26 @@ async fn retry_one(deps: &ProposerDeps<'_>, report: &mut ProposerReport, saved: 
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Spend {
-    Corrections,
-    Finds,
-    Uncounted,
-}
-
-async fn reserved(deps: &ProposerDeps<'_>, spend: Spend) -> Result<bool, PersistError> {
-    let lessons = deps.persist.lessons();
-    match spend {
-        Spend::Uncounted => Ok(true),
-        Spend::Finds => {
-            lessons
-                .reserve_find_call(deps.settings.finish_checks.max_per_day)
-                .await
-        }
-        Spend::Corrections => {
-            let daily_limit = deps
-                .settings
-                .quiet
-                .effective_limit(deps.persist, deps.settings.max_per_day)
-                .await;
-            lessons.reserve_lesson_proposer_call(daily_limit).await
-        }
-    }
-}
-
-async fn take_from_the_day(deps: &ProposerDeps<'_>, spend: Spend) -> Result<(), String> {
-    if !reserved(deps, spend).await.map_err(|e| e.to_string())? {
-        return Err("the lesson proposer's daily call budget is spent; the write-time decision waits for the next tick".to_owned());
-    }
-    Ok(())
-}
-
 async fn model_answer(
     deps: &ProposerDeps<'_>,
     rule: &str,
     neighbours: &[NeighbourLesson],
     shown: &[GuidanceRow],
-    spend: Spend,
 ) -> Result<RelateAnswer, String> {
-    take_from_the_day(deps, spend).await?;
+    let daily_limit = deps
+        .settings
+        .quiet
+        .effective_limit(deps.persist, deps.settings.max_per_day)
+        .await;
+    let reserved = deps
+        .persist
+        .lessons()
+        .reserve_lesson_proposer_call(daily_limit)
+        .await
+        .map_err(|e| e.to_string())?;
+    if !reserved {
+        return Err("the lesson proposer's daily call budget is spent; the write-time decision waits for the next tick".to_owned());
+    }
     let system = &deps.settings.prompts.relate;
     let max_chars = deps.settings.max_chars;
     let (answer, _usage) = relate::call(deps.llm, system, rule, neighbours, shown, max_chars)
@@ -94,7 +71,6 @@ async fn decided_answer(
     rule: &str,
     neighbours: &[NeighbourLesson],
     shown: &[GuidanceRow],
-    spend: Spend,
 ) -> Result<RelateAnswer, String> {
     let subject = DecisionSubject {
         session_id: Some(saved.candidate.session_id),
@@ -108,10 +84,10 @@ async fn decided_answer(
         None => None,
     };
     let Some(mut answer) = decided else {
-        return model_answer(deps, rule, neighbours, shown, spend).await;
+        return model_answer(deps, rule, neighbours, shown).await;
     };
     if relate_pick::needs_replacement(&answer) {
-        answer.replacement = model_answer(deps, rule, neighbours, shown, spend)
+        answer.replacement = model_answer(deps, rule, neighbours, shown)
             .await
             .map(|m| m.replacement)
             .unwrap_or_default();
@@ -119,12 +95,14 @@ async fn decided_answer(
     Ok(answer)
 }
 
-pub async fn nearest_lessons(
+async fn related_verdict(
     deps: &ProposerDeps<'_>,
     saved: &SavedProposal,
+    rule: &str,
     embedded: &Embedded,
-) -> Result<Vec<NeighbourLesson>, String> {
-    deps.persist
+) -> Result<WriteTimeVerdict, String> {
+    let neighbours = deps
+        .persist
         .lessons()
         .find_lesson_neighbours(NeighbourSearch {
             project_id: saved.candidate.project_id,
@@ -135,24 +113,15 @@ pub async fn nearest_lessons(
             limit: relate::NEIGHBOUR_LIMIT,
         })
         .await
-        .map_err(|e| e.to_string())
-}
-
-pub async fn related_verdict(
-    deps: &ProposerDeps<'_>,
-    saved: &SavedProposal,
-    rule: &str,
-    neighbours: &[NeighbourLesson],
-    spend: Spend,
-) -> Result<WriteTimeVerdict, String> {
+        .map_err(|e| e.to_string())?;
     let shown = guidance::closest_to_text(deps, saved.candidate.project_id, rule).await;
-    let answer = decided_answer(deps, saved, rule, neighbours, &shown, spend).await?;
+    let answer = decided_answer(deps, saved, rule, &neighbours, &shown).await?;
     let context = NewLessonContext {
         source: saved.candidate.source.clone(),
         source_turn_id: saved.candidate.operator_turn_id,
         max_chars: deps.settings.max_chars,
     };
-    let verdict = relate::resolve(&answer, neighbours, &shown, &context);
+    let verdict = relate::resolve(&answer, &neighbours, &shown, &context);
     for note in &verdict.notes {
         tracing::warn!(
             source = ?saved.candidate.source,
@@ -216,38 +185,27 @@ pub async fn apply_saved(
     let prod = is_prod_message(deps, saved).await;
     let rule = wants_relation(deps, saved, prod);
     let embedded = embedding_for_rule(deps.embedding, rule.as_deref()).await;
+    if let (Some(rule), Some(embedded), Some(_)) = (
+        rule.as_deref(),
+        &embedded,
+        saved.candidate.source.finish_check_turn_id(),
+    ) {
+        return finish_checks::apply(deps, saved, rule, embedded).await;
+    }
     let verdict = match (rule.as_deref(), &embedded) {
-        (Some(rule), Some(embedded)) => {
-            if saved.candidate.source.finish_check_turn_id().is_some() {
-                return finish_checks::apply(deps, saved, rule, embedded).await;
-            }
-            let near = nearest_lessons(deps, saved, embedded).await?;
-            Some(related_verdict(deps, saved, rule, &near, Spend::Corrections).await?)
-        }
+        (Some(rule), Some(embedded)) => Some(related_verdict(deps, saved, rule, embedded).await?),
         _ => None,
     };
-    write_down(deps, saved, prod, embedded.as_ref(), verdict.as_ref()).await
-}
-
-pub async fn write_down(
-    deps: &ProposerDeps<'_>,
-    saved: &SavedProposal,
-    prod: bool,
-    embedded: Option<&Embedded>,
-    verdict: Option<&WriteTimeVerdict>,
-) -> Result<WriteOutcome, String> {
-    let replacement = verdict.and_then(WriteTimeVerdict::replacement);
-    let replacement_embedded = embedding_for_rule(deps.embedding, replacement).await;
+    let stored_embedding = match verdict.as_ref().and_then(WriteTimeVerdict::replacement) {
+        Some(replacement) => embedding_for_rule(deps.embedding, Some(replacement)).await,
+        None => embedded,
+    };
     let decision = write::Decision {
         prod,
         candidate: &saved.candidate,
         proposed: &saved.proposed,
-        embedding: if replacement.is_some() {
-            replacement_embedded.as_ref()
-        } else {
-            embedded
-        },
-        verdict,
+        embedding: stored_embedding.as_ref(),
+        verdict: verdict.as_ref(),
         model: &saved.model,
         cost_usd: saved.cost_usd,
         generation_id: saved.generation_id.as_deref(),

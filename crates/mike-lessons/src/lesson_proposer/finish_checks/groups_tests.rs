@@ -1,172 +1,178 @@
-use chrono::Utc;
+use super::super::compare::{Decision, NearLesson};
+use super::{Groups, Outcome, ReadFind, planned_group};
 
-use super::{Groups, Outcome, ReadFind, STORED_IDS_END, StoredLesson};
-use crate::lesson_proposer::relate::{WriteAction, WriteTimeVerdict};
-use crate::store::persistence::lessons::write_time::{NeighbourLesson, PlannedRelation};
+const NO_PROJECT: i64 = 1;
+const HALL: i64 = 7;
+const SHOP: i64 = 8;
+const LISTED: [f32; 2] = [1.0, 0.0];
+const HEARD: [f32; 2] = [0.0, 1.0];
 
-const GUIDE: [f32; 2] = [1.0, 0.0];
-const TESTS: [f32; 2] = [0.0, 1.0];
-
-fn find(turn_id: i64, session_id: i64, embedding: [f32; 2]) -> ReadFind {
+fn find(turn_id: i64, session_id: i64, project_id: i64, embedding: [f32; 2]) -> ReadFind {
     ReadFind {
         turn_id,
         session_id,
-        project_id: 1,
+        project_id,
         rule: format!("rule of turn {turn_id}"),
         kind: "correction".to_owned(),
-        reason: "the guide was not updated".to_owned(),
-        missing: "I had not updated the guide.".to_owned(),
+        reason: format!("left out in turn {turn_id}"),
+        missing: "The list did not name it.".to_owned(),
+        compared: Vec::new(),
         embedding: embedding.to_vec(),
     }
 }
 
-fn stored(id: i64) -> NeighbourLesson {
-    NeighbourLesson {
-        id,
-        text: format!("lesson {id}"),
-        distance: 0.2,
-        source: "judge".to_owned(),
-        created_at: Utc::now(),
-        source_turn_id: None,
-        session_id: None,
+fn stored(lesson_id: i64, project_id: i64) -> NearLesson {
+    NearLesson {
+        lesson_id,
+        text: format!("lesson {lesson_id}"),
+        project_id,
+        backed_by: vec![project_id],
+        shared: false,
+        by_mike: true,
+        distance: 0.4,
     }
 }
 
-fn verdict(action: WriteAction, replaced: &[i64]) -> WriteTimeVerdict {
-    WriteTimeVerdict {
-        action,
-        relations: replaced
-            .iter()
-            .map(|id| PlannedRelation {
-                to_lesson_id: *id,
-                kind: "supersedes".to_owned(),
-                distance: 0.1,
-                rationale: String::new(),
-                evidence: serde_json::json!({}),
-            })
-            .collect(),
-        ..WriteTimeVerdict::store()
-    }
+fn give(groups: &mut Groups, find: ReadFind, stored: Vec<NearLesson>, decision: Decision) {
+    let near = groups.near(&find, stored);
+    let embedding = find.embedding.clone();
+    groups.take(find, decision, &near, embedding);
 }
 
 fn turns(finds: &[ReadFind]) -> Vec<i64> {
     finds.iter().map(|find| find.turn_id).collect()
 }
 
-fn one_lesson() -> Groups {
-    let mut groups = Groups::default();
-    let guide = find(1, 10, GUIDE);
-    groups.write(guide, &WriteTimeVerdict::store(), &[], GUIDE.to_vec());
-    groups
-}
-
-#[test]
-fn left_out_before_only_another_session_of_the_project_counts() {
-    let mut groups = Groups::default();
-    groups.wait(find(1, 10, GUIDE));
-    assert!(groups.left_out_before(&find(2, 11, GUIDE)));
-    assert!(!groups.left_out_before(&find(2, 10, GUIDE)));
-    assert!(!groups.left_out_before(&find(2, 11, TESTS)));
-    let elsewhere = ReadFind {
-        project_id: 2,
-        ..find(2, 11, GUIDE)
-    };
-    assert!(!groups.left_out_before(&elsewhere));
-}
-
-#[test]
-fn write_a_new_lesson_takes_every_like_find_that_waited() {
-    let mut groups = Groups::default();
-    for waiting in [find(1, 10, GUIDE), find(2, 10, TESTS), find(3, 11, GUIDE)] {
-        groups.wait(waiting);
+fn new_lesson(finds: &[i64]) -> Decision {
+    Decision::NewLesson {
+        rule: "Write a new thing into the list it belongs to.".to_owned(),
+        finds: finds.to_vec(),
     }
-    groups.write(
-        find(4, 11, GUIDE),
-        &WriteTimeVerdict::store(),
-        &[],
-        GUIDE.to_vec(),
-    );
-    assert_eq!(turns(&groups.waiting), vec![2]);
-    assert_eq!(turns(&groups.groups[0].finds), vec![1, 3, 4]);
-    assert_eq!(
-        groups.groups[0].outcome,
-        Outcome::NewLesson {
-            text: "rule of turn 4".to_owned(),
-            replaces: Vec::new()
-        }
-    );
 }
 
 #[test]
-fn write_two_finds_for_one_stored_lesson_makes_one_group() {
-    let mut groups = Groups::default();
-    let skip = verdict(WriteAction::Skip { target: 9 }, &[]);
-    for turn in [1, 2] {
-        groups.write(find(turn, turn, GUIDE), &skip, &[stored(9)], GUIDE.to_vec());
+fn near_leaves_out_the_same_session_and_what_is_too_far() {
+    let mut groups = Groups::new(NO_PROJECT);
+    for waiting in [
+        find(1, 10, HALL, LISTED),
+        find(2, 11, SHOP, LISTED),
+        find(3, 12, SHOP, HEARD),
+    ] {
+        give(&mut groups, waiting, Vec::new(), Decision::Wait);
     }
-    assert_eq!(groups.groups.len(), 1);
-    assert_eq!(turns(&groups.groups[0].finds), vec![1, 2]);
-    assert_eq!(
-        groups.groups[0].outcome,
-        Outcome::EvidenceFor(StoredLesson {
-            lesson_id: 9,
-            text: "lesson 9".to_owned()
-        })
+    let near = groups.near(&find(4, 10, HALL, LISTED), Vec::new());
+    let seen: Vec<i64> = near.finds.iter().map(|find| find.turn_id).collect();
+    assert_eq!(seen, vec![2]);
+    assert_eq!(near.finds[0].left_out, "left out in turn 2");
+    assert_eq!(near.lessons, vec![]);
+}
+
+#[test]
+fn near_keeps_the_nearest_five_of_the_finds_and_of_the_lessons() {
+    let mut groups = Groups::new(NO_PROJECT);
+    for turn in 1..=7_u8 {
+        let away = [1.0, f32::from(turn) / 10.0];
+        let waiting = find(turn.into(), 100 + i64::from(turn), HALL, away);
+        give(&mut groups, waiting, Vec::new(), Decision::Wait);
+    }
+    let lessons = (1..=7).map(|id| stored(id, HALL)).collect();
+    let near = groups.near(&find(9, 10, HALL, LISTED), lessons);
+    let seen: Vec<i64> = near.finds.iter().map(|find| find.turn_id).collect();
+    assert_eq!(seen, vec![1, 2, 3, 4, 5]);
+    assert_eq!(near.lessons.len(), 5);
+}
+
+#[test]
+fn take_new_lesson_of_one_project_stays_there_until_a_find_of_another_joins() {
+    let mut groups = Groups::new(NO_PROJECT);
+    give(
+        &mut groups,
+        find(1, 10, HALL, LISTED),
+        Vec::new(),
+        Decision::Wait,
     );
-}
+    give(
+        &mut groups,
+        find(2, 11, HALL, LISTED),
+        Vec::new(),
+        new_lesson(&[1]),
+    );
+    assert_eq!(groups.waiting, vec![]);
+    let group = &groups.groups[0];
+    assert_eq!(group.outcome, Outcome::NewLesson);
+    assert_eq!(turns(&group.finds), vec![1, 2]);
+    assert_eq!((group.project_id, group.shared), (HALL, false));
 
-#[test]
-fn write_a_find_a_file_already_covers_leaves_the_others_waiting() {
-    let mut groups = Groups::default();
-    groups.wait(find(1, 10, GUIDE));
-    let covered_by = "AGENTS.md".to_owned();
-    let discard = verdict(WriteAction::Discard { covered_by }, &[]);
-    groups.write(find(2, 11, GUIDE), &discard, &[], GUIDE.to_vec());
-    assert_eq!(turns(&groups.waiting), vec![1]);
-    assert_eq!(turns(&groups.groups[0].finds), vec![2]);
-}
-
-#[test]
-fn nearest_a_lesson_this_run_would_write_is_found_like_a_stored_one() {
-    let mut groups = one_lesson();
-    let next = find(2, 11, GUIDE);
-    let near = groups.nearest(&next, vec![stored(9)]);
-    let ids: Vec<_> = near.iter().map(|lesson| lesson.id).collect();
-    assert_eq!(ids, vec![STORED_IDS_END + 1, 9]);
-    assert!(groups.nearest(&find(2, 11, TESTS), Vec::new()).is_empty());
-
-    let skip = verdict(WriteAction::Skip { target: near[0].id }, &[]);
-    groups.write(next, &skip, &near, GUIDE.to_vec());
-    assert_eq!(turns(&groups.groups[0].finds), vec![1, 2]);
-}
-
-#[test]
-fn write_a_replacement_takes_over_the_lessons_it_replaces() {
-    let mut groups = one_lesson();
-    let next = find(2, 11, GUIDE);
-    let near = groups.nearest(&next, vec![stored(9)]);
-    let action = WriteAction::Replace {
-        replacement: "one rule for both".to_owned(),
+    let joins = find(3, 12, SHOP, LISTED);
+    let near = groups.near(&joins, Vec::new());
+    let planned = near.lessons[0].lesson_id;
+    assert_eq!(planned_group(planned), Some(0));
+    assert_eq!(planned_group(33), None);
+    let evidence = Decision::Evidence {
+        lesson_id: planned,
+        finds: Vec::new(),
     };
-    groups.write(
-        next,
-        &verdict(action, &[near[0].id, 9]),
-        &near,
-        GUIDE.to_vec(),
-    );
-    assert_eq!(groups.groups.len(), 1);
-    assert_eq!(turns(&groups.groups[0].finds), vec![2, 1]);
+    groups.take(joins, evidence, &near, Vec::new());
+    let group = &groups.groups[0];
     assert_eq!(
-        groups.groups[0].outcome,
-        Outcome::NewLesson {
-            text: "one rule for both".to_owned(),
-            replaces: vec![StoredLesson {
-                lesson_id: 9,
-                text: "lesson 9".to_owned()
-            }]
-        }
+        (groups.groups.len(), turns(&group.finds)),
+        (1, vec![1, 2, 3])
     );
-    let later = groups.nearest(&find(3, 12, GUIDE), vec![stored(9)]);
-    let ids: Vec<_> = later.iter().map(|lesson| lesson.id).collect();
-    assert_eq!(ids, vec![STORED_IDS_END + 2]);
+    assert_eq!((group.shared, group.becomes_shared), (true, true));
+}
+
+#[test]
+fn take_new_lesson_across_projects_is_shared() {
+    let mut groups = Groups::new(NO_PROJECT);
+    give(
+        &mut groups,
+        find(1, 10, SHOP, LISTED),
+        Vec::new(),
+        Decision::Wait,
+    );
+    give(
+        &mut groups,
+        find(2, 11, NO_PROJECT, LISTED),
+        Vec::new(),
+        new_lesson(&[1]),
+    );
+    let group = &groups.groups[0];
+    assert_eq!((group.project_id, group.shared), (SHOP, true));
+    assert!(!group.becomes_shared);
+}
+
+#[test]
+fn take_evidence_for_a_stored_lesson_takes_the_like_finds_and_adds_up() {
+    let mut groups = Groups::new(NO_PROJECT);
+    give(
+        &mut groups,
+        find(1, 10, HALL, LISTED),
+        Vec::new(),
+        Decision::Wait,
+    );
+    let evidence = |finds: &[i64]| Decision::Evidence {
+        lesson_id: 33,
+        finds: finds.to_vec(),
+    };
+    give(
+        &mut groups,
+        find(2, 11, HALL, LISTED),
+        vec![stored(33, HALL)],
+        evidence(&[1]),
+    );
+    assert!(!groups.groups[0].shared);
+    give(
+        &mut groups,
+        find(3, 12, SHOP, LISTED),
+        vec![stored(33, HALL)],
+        evidence(&[]),
+    );
+    let [group] = &groups.groups[..] else {
+        panic!("one lesson, one group: {groups:?}");
+    };
+    assert_eq!(group.outcome, Outcome::EvidenceFor { lesson_id: 33 });
+    assert_eq!(group.text, "lesson 33");
+    assert_eq!(turns(&group.finds), vec![1, 2, 3]);
+    assert!(group.becomes_shared);
+    assert_eq!(groups.waiting, vec![]);
 }
