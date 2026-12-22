@@ -82,10 +82,10 @@ test('CDP events are bounded and retain no body, private header, cookie or error
 
 test('onboarding fixture validates empty, single and multiple project sets without inventing rows', () => {
   assert.deepEqual(validateProjects([], []), []);
-  assert.deepEqual(validateProjects([{ project_path: PROJECTS[1] }], [PROJECTS[1]]), [PROJECTS[1]]);
-  assert.deepEqual(validateProjects(PROJECTS.map(project_path => ({ project_path })).reverse(), PROJECTS), [...PROJECTS].reverse());
-  for (const rows of [null, 'private', [{ project_path: 'foreign' }],
-    [{ project_path: PROJECTS[0] }, { project_path: PROJECTS[0] }]]) {
+  assert.deepEqual(validateProjects([{ custom_name: PROJECTS[1] }], [PROJECTS[1]]), [PROJECTS[1]]);
+  assert.deepEqual(validateProjects(PROJECTS.map(custom_name => ({ custom_name })).reverse(), PROJECTS), [...PROJECTS].reverse());
+  for (const rows of [null, 'private', [{ custom_name: 'foreign' }],
+    [{ custom_name: PROJECTS[0] }, { custom_name: PROJECTS[0] }]]) {
     assert.throws(() => validateProjects(rows, PROJECTS));
   }
 });
@@ -122,13 +122,14 @@ test('positive socket proof requires the newly captured request identity, never 
 });
 
 
-test('project page reload keeps the exact project path and owned origin', () => {
+test('project page reload keeps the exact project and owned origin', () => {
   const base = 'http://127.0.0.1:11003';
-  const opened = projectPageUrl(base, PROJECTS[1]);
-  assert.equal(projectPageMatches(opened, base, PROJECTS[1]), true);
-  assert.equal(projectPageMatches(opened, base, PROJECTS[0]), false);
+  const uuid = 'ea90b26d-b0ea-4e34-bb42-7d4191400c2a';
+  const opened = projectPageUrl(base, uuid);
+  assert.equal(projectPageMatches(opened, base, uuid), true);
+  assert.equal(projectPageMatches(opened, base, spec.session), false);
   for (const changed of [opened.replace('11003', '11004'), opened.replace('/projects/', '/sessions/'),
     `${opened}?p=1`, `${opened}#other`, `${opened}/graph`, 'invalid']) {
-    assert.equal(projectPageMatches(changed, base, PROJECTS[1]), false);
+    assert.equal(projectPageMatches(changed, base, uuid), false);
   }
 });
