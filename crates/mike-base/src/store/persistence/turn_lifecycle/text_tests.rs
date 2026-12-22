@@ -6,8 +6,16 @@ use crate::store::persistence::test_support as test_util;
 
 const SUGGESTION: &str = "switch it off, local only for now";
 
+async fn shared_handle() -> anyhow::Result<Option<PersistHandle>> {
+    let Some(server) = test_util::TestDb::bootstrap().await? else {
+        return Ok(None);
+    };
+    Ok(Some(server.acquire().await?.persist().await?))
+}
+
 async fn seed_session(pool: &PgPool) -> anyhow::Result<(i64, i64)> {
-    let project_id = test_util::seed_project(pool, "/tmp/turn-text-fixture").await?;
+    let project = format!("/turn-text/{}", uuid::Uuid::new_v4());
+    let project_id = test_util::seed_project(pool, &project).await?;
     let session_id: i64 = sqlx::query_scalar(
         "INSERT INTO sessions.sessions (session_uuid, project_id, first_seen, last_seen)
          VALUES (gen_random_uuid(), $1, NOW(), NOW()) RETURNING id",
@@ -87,10 +95,9 @@ async fn materialized_text(handle: &PersistHandle, turn_id: i64) -> anyhow::Resu
 
 #[tokio::test]
 async fn final_text_leaves_out_suggestion_sidecar_text() -> anyhow::Result<()> {
-    let Some(db) = test_util::acquire_ephemeral_db().await? else {
+    let Some(handle) = shared_handle().await? else {
         return Ok(());
     };
-    let handle = db.persist().await?;
     let (project_id, session_id) = seed_session(&handle.pool).await?;
     let answer = seed_request(
         &handle.pool,
@@ -113,16 +120,14 @@ async fn final_text_leaves_out_suggestion_sidecar_text() -> anyhow::Result<()> {
     let text = materialized_text(&handle, turn).await?;
 
     assert_eq!(text.as_deref(), Some("All done."));
-    db.cleanup().await?;
     Ok(())
 }
 
 #[tokio::test]
 async fn final_text_is_empty_when_only_a_sidecar_spoke() -> anyhow::Result<()> {
-    let Some(db) = test_util::acquire_ephemeral_db().await? else {
+    let Some(handle) = shared_handle().await? else {
         return Ok(());
     };
-    let handle = db.persist().await?;
     let (project_id, session_id) = seed_session(&handle.pool).await?;
     let suggestion = seed_request(
         &handle.pool,
@@ -137,7 +142,6 @@ async fn final_text_is_empty_when_only_a_sidecar_spoke() -> anyhow::Result<()> {
     let text = materialized_text(&handle, turn).await?;
 
     assert_eq!(text, None);
-    db.cleanup().await?;
     Ok(())
 }
 
@@ -162,25 +166,22 @@ const NARRATED: &str = "I'll read the log first.\n\nThe disk was full.\n\nI free
 
 #[tokio::test]
 async fn final_text_of_a_narrated_turn_keeps_its_blocks_apart() -> anyhow::Result<()> {
-    let Some(db) = test_util::acquire_ephemeral_db().await? else {
+    let Some(handle) = shared_handle().await? else {
         return Ok(());
     };
-    let handle = db.persist().await?;
     let turn = seed_narrated_turn(&handle).await?;
 
     let text = materialized_text(&handle, turn).await?;
 
     assert_eq!(text.as_deref(), Some(NARRATED));
-    db.cleanup().await?;
     Ok(())
 }
 
 #[tokio::test]
 async fn final_text_after_an_inherited_refresh_keeps_its_blocks_apart() -> anyhow::Result<()> {
-    let Some(db) = test_util::acquire_ephemeral_db().await? else {
+    let Some(handle) = shared_handle().await? else {
         return Ok(());
     };
-    let handle = db.persist().await?;
     let turn = seed_narrated_turn(&handle).await?;
 
     sqlx::query("SELECT memory.refresh_inherited_turns($1)")
@@ -194,16 +195,14 @@ async fn final_text_after_an_inherited_refresh_keeps_its_blocks_apart() -> anyho
             .fetch_one(&handle.pool)
             .await?;
     assert_eq!(text.as_deref(), Some(NARRATED));
-    db.cleanup().await?;
     Ok(())
 }
 
 #[tokio::test]
 async fn text_view_of_an_open_turn_reads_as_it_will_be_stored() -> anyhow::Result<()> {
-    let Some(db) = test_util::acquire_ephemeral_db().await? else {
+    let Some(handle) = shared_handle().await? else {
         return Ok(());
     };
-    let handle = db.persist().await?;
     let turn = seed_narrated_turn(&handle).await?;
     sqlx::query("UPDATE memory.operator_turns SET closed_at = NULL WHERE id = $1")
         .bind(turn)
@@ -218,16 +217,14 @@ async fn text_view_of_an_open_turn_reads_as_it_will_be_stored() -> anyhow::Resul
     .await?;
 
     assert_eq!(text.as_deref(), Some(NARRATED));
-    db.cleanup().await?;
     Ok(())
 }
 
 #[tokio::test]
 async fn answer_of_a_narrated_turn_is_what_its_last_speaking_request_said() -> anyhow::Result<()> {
-    let Some(db) = test_util::acquire_ephemeral_db().await? else {
+    let Some(handle) = shared_handle().await? else {
         return Ok(());
     };
-    let handle = db.persist().await?;
     let turn = seed_narrated_turn(&handle).await?;
 
     let answer: Option<String> =
@@ -241,7 +238,6 @@ async fn answer_of_a_narrated_turn_is_what_its_last_speaking_request_said() -> a
         answer.as_deref(),
         Some("The disk was full.\n\nI freed 4 GB.")
     );
-    db.cleanup().await?;
     Ok(())
 }
 
@@ -251,10 +247,9 @@ async fn answer_of(handle: &PersistHandle, turn: i64) -> anyhow::Result<Option<S
 
 #[tokio::test]
 async fn answer_is_the_sessions_own_even_when_its_agent_spoke_later() -> anyhow::Result<()> {
-    let Some(db) = test_util::acquire_ephemeral_db().await? else {
+    let Some(handle) = shared_handle().await? else {
         return Ok(());
     };
-    let handle = db.persist().await?;
     let (project_id, session_id) = seed_session(&handle.pool).await?;
     let own = seed_request(
         &handle.pool,
@@ -286,16 +281,14 @@ async fn answer_is_the_sessions_own_even_when_its_agent_spoke_later() -> anyhow:
         answer_of(&handle, both).await?.as_deref(),
         Some("I found three callers.")
     );
-    db.cleanup().await?;
     Ok(())
 }
 
 #[tokio::test]
 async fn answer_of_a_turn_without_captured_blocks_is_its_stored_text() -> anyhow::Result<()> {
-    let Some(db) = test_util::acquire_ephemeral_db().await? else {
+    let Some(handle) = shared_handle().await? else {
         return Ok(());
     };
-    let handle = db.persist().await?;
     let (project_id, session_id) = seed_session(&handle.pool).await?;
     let request = seed_request(&handle.pool, session_id, project_id, "primary", &[]).await?;
     let turn = turn_over(&handle.pool, session_id, project_id, &[request]).await?;
@@ -308,7 +301,6 @@ async fn answer_of_a_turn_without_captured_blocks_is_its_stored_text() -> anyhow
 
     assert_eq!(answer_of(&handle, turn).await?.as_deref(), Some("Done."));
     assert!(handle.turn_answers(&[]).await?.is_empty());
-    db.cleanup().await?;
     Ok(())
 }
 
@@ -341,10 +333,9 @@ async fn build_facts(pool: &PgPool, turn: i64) -> anyhow::Result<()> {
 
 #[tokio::test]
 async fn facts_are_built_again_only_when_the_text_they_measure_changed() -> anyhow::Result<()> {
-    let Some(db) = test_util::acquire_ephemeral_db().await? else {
+    let Some(handle) = shared_handle().await? else {
         return Ok(());
     };
-    let handle = db.persist().await?;
     let turn = seed_narrated_turn(&handle).await?;
     build_facts(&handle.pool, turn).await?;
 
@@ -369,6 +360,5 @@ async fn facts_are_built_again_only_when_the_text_they_measure_changed() -> anyh
         .execute(&handle.pool)
         .await?;
     assert_eq!(facts_built_through(&handle.pool, turn).await?, 0);
-    db.cleanup().await?;
     Ok(())
 }

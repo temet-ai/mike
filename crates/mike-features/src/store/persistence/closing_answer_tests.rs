@@ -3,17 +3,17 @@ use uuid::Uuid;
 use super::fetch_judge_digest;
 use crate::steerer::correction_classifier::prior_turn_end;
 use crate::store::persistence::test_support::{
-    NARRATED_ANSWER, acquire_ephemeral_db, narrate_turn, seed_project, seed_session_turns,
+    NARRATED_ANSWER, TestDb, narrate_turn, seed_project, seed_session_turns,
 };
 
 #[tokio::test]
 async fn session_digest_and_correction_classifier_read_the_closing_answer() -> anyhow::Result<()> {
-    let Some(db) = acquire_ephemeral_db().await? else {
+    let Some(server) = TestDb::bootstrap().await? else {
         return Ok(());
     };
-    let persist = db.persist().await?;
-    let project = seed_project(persist.pool(), "/srv/closing-answer").await?;
+    let persist = server.acquire().await?.persist().await?;
     let uuid = Uuid::new_v4();
+    let project = seed_project(persist.pool(), &format!("/closing-answer/{uuid}")).await?;
     let session: i64 = sqlx::query_scalar(
         "INSERT INTO sessions.sessions (session_uuid, project_id, first_seen, last_seen)
          VALUES ($1, $2, now(), now()) RETURNING id",
@@ -49,5 +49,5 @@ async fn session_digest_and_correction_classifier_read_the_closing_answer() -> a
             .as_deref(),
         Some(NARRATED_ANSWER)
     );
-    db.cleanup().await
+    Ok(())
 }
