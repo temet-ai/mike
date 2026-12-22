@@ -50,8 +50,10 @@ scratch. Builds that wait for each other at the build gate share `target/mbx-1`.
 **What is still compiled from scratch, or nearly:**
 
 - A crate that this checkout restored and has never compiled, at its first change.
-- Most of the workspace after a merge that adds or changes types in a low crate such as `mike-base`. rustc
-  finds the saved work but has to redo almost all of it, with plain Cargo too.
+- Most of the workspace after a merge that adds or changes types in a low crate such as `mike-base`, as most
+  merges do. rustc finds the saved work but has to redo almost all of it, with plain Cargo too: `mike-launch`
+  takes 36 s after #841 and 40 s from nothing. So the build of every test after taking in #841 takes 889 s
+  against 1,071 s from scratch, and no cache setting gets it under half. A one-word edit in a new session takes 101 s.
 - Everything with an mbx older than 2.1.0.
 
 **Is the saved work used? Do not go by mbx's count.** `private_state_existing_compilations` in its report,

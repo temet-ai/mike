@@ -323,10 +323,19 @@ build after the commit the branch shares with `origin/main` changed. mbx takes a
 note for a first compile, which starts from the saved work and goes to the store. Edits after that
 stay private, as before.
 
-**Measured** on mike's own merges, 4 processors, `cx nextest run --workspace --no-run`, two jobs (what cx
-uses there), one build at a time, nothing else running; `after-merge.sh` repeats it.
+**Measured** on mike's own commits, 4 processors, `cx nextest run --workspace --no-run`, two jobs (what cx
+uses there), one build at a time; `after-merge.sh` repeats it. Seconds, each case once:
 
-The whole-workspace timings are still being measured.
+| Case | Before: mbx 1.22.0 | Plain Cargo | Now: mbx 2.5.1 |
+|---|---|---|---|
+| From scratch, at the commit before #841 | 1,249 | still running | 1,071 |
+| One-word edit in `mike-features`, new session | 823 | still running | **101** |
+| Taking in #841, new session | 1,349 (1) | still running | 889 |
+
+(1) In the same session, and too high: other compiles ran beside it for nine minutes.
+
+The edit compiles 24 crates and targets, 171 s of compiler time. The merge compiles 47, 1,671 s of
+compiler time, against 2,028 s for everything from scratch.
 
 **Why a merge like #841 gains little.** #841 changes 42 files in `mike-base`, which every other crate uses.
 rustc finds the saved work and then redoes nearly all of it. Seconds per library, mbx 2.5.1 in one
