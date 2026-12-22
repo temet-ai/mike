@@ -14,8 +14,10 @@
 #   3. wait up to --timeout seconds (1200) until omit's and the Mac's /api/health build.sha is SHA
 #      or a later commit and their heartbeat (`mike machine show --self --json`,
 #      heartbeat_age_secs) is under 180 s old. Nothing waits for deus, whose build takes about 45
-#      minutes: each of its three machines is looked at once, and is left behind only when it has
-#      missed a commit for more than a day, so one that is stuck is named at the next deploy.
+#      minutes. Its three machines are looked at after that, and one of them is left behind when it
+#      does not answer three looks in a row, its heartbeat is stale, deploy-infra failed, or it has
+#      missed a commit that changes the build for more than a day. So one that is stuck is named at
+#      the next deploy.
 # It ends with one line per machine. Exit 0 when omit and mac run SHA or a later commit and no
 # machine is left behind; 1 otherwise, naming each machine left behind and why; 2 on a usage error
 # or a SHA not on origin/main. --dry-run prints the steps with the checkout and SHA and runs none.
@@ -129,6 +131,7 @@ mike_bin="${DEPLOY_EVERYWHERE_MIKE:-$(command -v mike || echo "$HOME/.local/bin/
 
 state=(pending pending pending pending pending)  # pending | on | queued | failed | skipped
 seen=(- - - - -)
+beat_age=("" "" "" "" "")  # each machine's heartbeat age in seconds, empty when unknown
 why=("" "" "" "" "")
 
 # summary: one line per machine, then the verdict; exits 0 when none is left behind.
@@ -237,6 +240,7 @@ contains() {
 # check <index>: 0 when that machine reports SHA or later with a fresh heartbeat; sets seen and why.
 check() {
   local i="$1" n="${names[$1]}" h got m age beat
+  beat_age[i]=""
   if ! h="$(health_of "$n" 2>"$logs/check.err")"; then
     seen[i]=- why[i]="/api/health did not answer: $(tail -n 1 "$logs/check.err")"
     return 1
@@ -246,34 +250,13 @@ check() {
   seen[i]="${got:0:9}"
   if m="$(machine_of "$n" 2>"$logs/check.err")" &&
      age="$(printf '%s' "$m" | jq -r '.heartbeat_age_secs // empty | floor' 2>/dev/null)" && [ -n "$age" ]; then
-    beat="heartbeat $age s old"
+    beat="heartbeat $age s old" beat_age[i]="$age"
   else
     age="" beat="heartbeat unknown: $(tail -n 1 "$logs/check.err")"
   fi
   why[i]="/api/health reports ${got:0:9}, $beat"
   contains "$got" && [ -n "$age" ] && [ "$age" -lt 180 ]
 }
-
-# behind_since <commit>: when main moved past that commit, in seconds since 1970; empty for a
-# commit this checkout does not know.
-behind_since() { git -C "$checkout" log --reverse --format=%ct "$1..$sha" 2>/dev/null | head -n 1; }
-# look_once <index>: a machine deus builds for is on the commit, or queued, or left behind when it
-# has missed a commit for more than a day. One that does not answer, or whose heartbeat is stale on
-# the right commit, is left behind too, and why says so.
-look_once() {
-  local i="$1" since
-  if check "$i"; then state[i]=on; return; fi
-  state[i]=failed
-  [ "${seen[i]}" = - ] && return
-  since="$(behind_since "${seen[i]}")"
-  [ -n "$since" ] || return
-  if [ $(( $(date +%s) - since )) -lt 86400 ]; then
-    state[i]=queued
-  else
-    why[i]="missed a commit over a day ago; ${why[i]}"
-  fi
-}
-for i in 2 3 4; do [ "${state[i]}" = pending ] && look_once "$i"; done
 
 deadline=$(( $(date +%s) + timeout ))
 echo "==> waiting up to $timeout s for omit and mac to report $short or a later commit"
@@ -292,4 +275,34 @@ while :; do
   echo "==> $(date +%H:%M:%S) not yet on $short: $left; $(( deadline - now )) s left"
   sleep "$poll"
 done
+
+# behind_since <commit>: when main got its next commit that changes what a machine runs, in seconds
+# since 1970; empty when every commit since then left the build alone (docs, CI).
+behind_since() {
+  git -C "$checkout" log --reverse --format=%ct "$1..$sha" -- crates frontend services Cargo.toml Cargo.lock | head -n 1
+}
+# look_once <index>: a machine deus builds for is on the commit, gets it next, or is left behind;
+# the header says when.
+look_once() {
+  local i="$1" since try
+  for try in 1 2 3; do
+    if check "$i"; then state[i]=on; return; fi
+    [ "${seen[i]}" = - ] || break
+    [ "$try" = 3 ] || sleep "$poll"
+  done
+  state[i]=failed
+  [ "${seen[i]}" = - ] && return
+  [ -n "${beat_age[i]}" ] && [ "${beat_age[i]}" -lt 180 ] || return
+  if ! git -C "$checkout" merge-base --is-ancestor "${seen[i]}" "$sha" 2>/dev/null; then
+    why[i]="runs a commit that is not on main; ${why[i]}"
+    return
+  fi
+  since="$(behind_since "${seen[i]}")"
+  if [ -n "$since" ] && [ $(( $(date +%s) - since )) -ge 86400 ]; then
+    why[i]="missed a commit over a day ago; ${why[i]}"
+    return
+  fi
+  state[i]=queued
+}
+for i in 2 3 4; do [ "${state[i]}" = pending ] && look_once "$i"; done
 summary
