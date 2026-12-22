@@ -19,8 +19,9 @@ of 276 s. For that, mike would have had one more crate, a trait between the requ
 the writer, and a new way for a write to fail: a server started without a writer installed.
 That is not worth 2.6 s, so the code was not taken.
 
-The code, the plan file by file and the script that replays past merges against it are in
-commit `090705ac0`, in the history of pull request #855 (`git fetch origin pull/855/head`).
+The code, the plan file by file and the script that replays past merges against it are on the
+branch `claude/mike-base-split-full` (commit `090705ac0`, also in the history of pull request
+#855). Every test job passed on it.
 
 This record continues [ADR 0002](0002-split-crate-mike.md), which split crate mike into the
 crates of today.
