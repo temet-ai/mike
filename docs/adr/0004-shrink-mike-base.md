@@ -190,6 +190,9 @@ Each one that contains the `mike` library takes about 3 s to link, however small
 steps saves 4.5 s and steps 2 to 13 together save 26 s. It moves no production code and needs
 no crate and no trait.
 
+Since #844, `release_preflight` belongs to `mike-setup`. Five are left in `crates/mike`, about
+15 s.
+
 This is an estimate from the measured link times, and it is compiler time added up. The
 programs link four at a time at the end of the build, so the wait would fall by about 5 s.
 Check before doing it: `.config/nextest.toml` picks the quick tests by program name,
@@ -290,7 +293,8 @@ with step 1 in it. The files of each step are in
 
 **The check for every step** is the same three things:
 
-- `scripts/base-replay`: its first line ("as it stands") equals the row above.
+- `scripts/base-replay`: its first line ("as it stands") has the counts of the row above. The
+  seconds move with the size of `main`: with #844 merged they are 3 to 5% lower.
 - One changed line in the code that moved, before and after, as measured for step 1.
 - `cargo fmt --check`, `scripts/lint-rust` and the tests of the crates it changed, and
   `scripts/crate-plan --check`, whose line on package dependencies must say PASS. (Its count
