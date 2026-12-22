@@ -15,10 +15,26 @@ struct Installed {
 
 static INSTALLED: OnceLock<Installed> = OnceLock::new();
 
+impl Installed {
+    fn new(strict: Migrator) -> Self {
+        let mut serve = with_migrations(&strict, strict.migrations.clone());
+        serve.set_ignore_missing(true);
+        Self { strict, serve }
+    }
+
+    async fn bring_current(&self, conn: &mut PgConnection) -> Result<(), PersistError> {
+        let assessment = assess_against(&self.strict, conn).await?;
+        warn_on_newer_migrations(&assessment.missing_from_binary);
+        refuse_out_of_order(&assessment)?;
+        if assessment.leaves_work() {
+            self.serve.run(conn).await?;
+        }
+        Ok(())
+    }
+}
+
 pub fn install(strict: Migrator) {
-    let mut serve = with_migrations(&strict, strict.migrations.clone());
-    serve.set_ignore_missing(true);
-    let _ = INSTALLED.set(Installed { strict, serve });
+    let _ = INSTALLED.set(Installed::new(strict));
 }
 
 pub fn with_migrations(like: &Migrator, migrations: Cow<'static, [Migration]>) -> Migrator {
@@ -75,13 +91,7 @@ pub async fn run_patient(database_url: &str) -> Result<(), PersistError> {
     );
     let mut conn = pool::build_migration_connection(database_url).await?;
     pool::require_server_version(&mut conn).await?;
-    let assessment = assess_on(&mut conn).await?;
-    warn_on_newer_migrations(&assessment.missing_from_binary);
-    refuse_out_of_order(&assessment)?;
-    if assessment.leaves_work() {
-        installed.serve.run(&mut conn).await?;
-    }
-    Ok(())
+    installed.bring_current(&mut conn).await
 }
 
 fn refuse_out_of_order(assessment: &MigrationAssessment) -> Result<(), PersistError> {
@@ -197,17 +207,19 @@ fn detect_out_of_order(
 
 pub async fn assess(pool: &PgPool) -> Result<MigrationAssessment, PersistError> {
     let mut conn = pool.acquire().await?;
-    assess_on(&mut conn).await
+    assess_against(installed_migrator().await?, &mut conn).await
 }
 
-async fn assess_on(conn: &mut PgConnection) -> Result<MigrationAssessment, PersistError> {
+async fn assess_against(
+    known: &Migrator,
+    conn: &mut PgConnection,
+) -> Result<MigrationAssessment, PersistError> {
     let table_exists: Option<String> =
         sqlx::query_scalar("SELECT to_regclass('_sqlx_migrations')::text")
             .fetch_one(&mut *conn)
             .await?;
 
-    let embedded: HashMap<i64, (&[u8], &str)> = installed_migrator()
-        .await?
+    let embedded: HashMap<i64, (&[u8], &str)> = known
         .migrations
         .iter()
         .map(|m| (m.version, (m.checksum.as_ref(), m.description.as_ref())))
@@ -299,6 +311,10 @@ fn successful_checksums(
 #[cfg(test)]
 #[path = "migrations_newer_tests.rs"]
 pub mod newer_tests;
+
+#[cfg(test)]
+#[path = "migrations_bring_current_tests.rs"]
+mod bring_current_tests;
 
 #[cfg(test)]
 mod tests {
