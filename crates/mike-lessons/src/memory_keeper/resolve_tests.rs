@@ -140,11 +140,11 @@ fn resolve_task_notification_sharing_words_with_a_stale_thread_picks_nothing() {
 #[test]
 fn resolve_ticket_in_prompt_matches_thread_title_without_continuation() -> Result<()> {
     let threads = [
-        thread("supplier-export", "PROJ-1529 supplier charge export", 12),
+        thread("ledger-export", "PROJ-1529 ledger export", 12),
         thread("beta-cleanup", "Beta cleanup", 0),
     ];
     let pick = expect_one(run(Some("look into PROJ-1529 for me"), session(), &threads))?;
-    assert_eq!(pick.slug, "supplier-export");
+    assert_eq!(pick.slug, "ledger-export");
     assert!(!pick.signals.contains(&Signal::Deictic));
     Ok(())
 }
