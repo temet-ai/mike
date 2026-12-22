@@ -21,6 +21,7 @@ pub enum PlacementSource {
     Parent,
     Location,
     Repo,
+    Folder,
     Home,
     ParentProject,
     Operator,
@@ -224,6 +225,11 @@ impl PersistHandle {
             }));
         }
         let identity = repo_identity_bounded(Path::new(cwd)).await;
+        if identity.is_none()
+            && let Some(found) = self.folder_location(machine, cwd).await?
+        {
+            return Ok(Some(found));
+        }
         if let Some(found) = self
             .checkout_location(machine, cwd, identity.as_ref())
             .await?

@@ -29,6 +29,17 @@ impl PersistHandle {
         machine: Uuid,
         root: &str,
     ) -> Result<AddedLocation, PersistError> {
+        self.add_location_holding(project_id, machine, root, None)
+            .await
+    }
+
+    pub(super) async fn add_location_holding(
+        &self,
+        project_id: i64,
+        machine: Uuid,
+        root: &str,
+        repositories: Option<&[String]>,
+    ) -> Result<AddedLocation, PersistError> {
         let root = root.trim_end_matches('/');
         if root.is_empty() || is_transient_folder(root) {
             tracing::debug!(root, "project state: a transient folder is not a location");
@@ -38,7 +49,9 @@ impl PersistHandle {
         crate::store::persistence::project_placement::require_joined(&mut connection, machine)
             .await?;
         drop(connection);
-        let added = self.insert_location(project_id, machine, root).await?;
+        let added = self
+            .insert_location(project_id, machine, root, repositories)
+            .await?;
         if let AddedLocation::Added(location) = added {
             self.after_location_added(location, machine).await?;
         }
@@ -50,6 +63,7 @@ impl PersistHandle {
         project_id: i64,
         machine: Uuid,
         root: &str,
+        repositories: Option<&[String]>,
     ) -> Result<AddedLocation, PersistError> {
         let row = sqlx::query!(
             r#"WITH existing AS (
@@ -58,8 +72,9 @@ impl PersistHandle {
                   ORDER BY gone_at IS NULL DESC, last_seen DESC
                   LIMIT 1
                ), inserted AS (
-                 INSERT INTO projects.locations (project_id, machine_uuid, root_path)
-                 SELECT $1, $2, $3 WHERE NOT EXISTS (SELECT 1 FROM existing)
+                 INSERT INTO projects.locations
+                        (project_id, machine_uuid, root_path, repository_origins)
+                 SELECT $1, $2, $3, $4 WHERE NOT EXISTS (SELECT 1 FROM existing)
                  ON CONFLICT (machine_uuid, root_path) DO NOTHING
                  RETURNING location_uuid
                )
@@ -69,6 +84,7 @@ impl PersistHandle {
             project_id,
             machine,
             root,
+            repositories,
         )
         .fetch_one(self.pool())
         .await?;
@@ -81,7 +97,7 @@ impl PersistHandle {
         if !self.same_project(owner, project_id).await? {
             return Ok(AddedLocation::HeldByOtherProject);
         }
-        if self.touch_location(location).await? {
+        if self.touch_location(location, repositories).await? {
             self.after_location_added(location, machine).await?;
         }
         Ok(AddedLocation::Existing(location))
@@ -110,17 +126,25 @@ impl PersistHandle {
         .await?)
     }
 
-    async fn touch_location(&self, location: Uuid) -> Result<bool, PersistError> {
-        let revived = sqlx::query_scalar!(
-            r#"UPDATE projects.locations l SET last_seen = now(), gone_at = NULL
+    async fn touch_location(
+        &self,
+        location: Uuid,
+        repositories: Option<&[String]>,
+    ) -> Result<bool, PersistError> {
+        let changed = sqlx::query_scalar!(
+            r#"UPDATE projects.locations l
+                  SET last_seen = now(), gone_at = NULL, repository_origins = $2
                  FROM projects.locations before
                 WHERE l.location_uuid = $1 AND before.location_uuid = l.location_uuid
-            RETURNING before.gone_at IS NOT NULL AS "revived!""#,
-            location
+            RETURNING (before.gone_at IS NOT NULL
+                       OR before.repository_origins IS DISTINCT FROM l.repository_origins)
+                      AS "changed!""#,
+            location,
+            repositories,
         )
         .fetch_optional(self.pool())
         .await?;
-        Ok(revived.unwrap_or(false))
+        Ok(changed.unwrap_or(false))
     }
 
     pub async fn rename_project(

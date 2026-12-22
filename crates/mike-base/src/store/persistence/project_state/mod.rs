@@ -4,6 +4,7 @@ use uuid::Uuid;
 
 mod adopt;
 pub mod checks;
+mod folder;
 pub mod locate;
 pub mod location_index;
 pub mod missed;

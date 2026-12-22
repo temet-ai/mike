@@ -4,6 +4,7 @@ pub mod boot_id;
 pub mod checkout_watch;
 pub mod checkouts;
 pub mod git_repo;
+pub mod git_repo_folder;
 pub mod home_folder;
 pub mod instruction_files;
 

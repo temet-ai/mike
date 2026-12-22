@@ -21,6 +21,8 @@ impl PersistHandle {
             r#"WITH s AS (
                  SELECT s.id, s.session_uuid, s.cwd, s.location_uuid,
                         rtrim(s.cwd, '/') AS trimmed,
+                        (stored.repository_origins IS NOT NULL
+                         AND starts_with(s.cwd, rtrim(stored.root_path, '/') || '/')) AS in_folder,
                         COALESCE((rtrim(s.cwd, '/') || '/') ~ '^(/tmp/|/var/folders/|/private/tmp/|/private/var/folders/|__)'
                                  OR ((rtrim(s.cwd, '/') || '/') ~ '(/\.cache/|/\.local/state/|/warm/cwd|\{parent\})'
                                      AND (rtrim(s.cwd, '/') || '/') !~ '/\.local/state/temet-work/worktrees/'), false) AS transient,
@@ -40,6 +42,7 @@ impl PersistHandle {
                              JOIN projects.locations pl ON pl.location_uuid = ps.location_uuid AND pl.gone_at IS NULL
                             WHERE ps.session_uuid = s.parent_uuid AND ps.session_uuid <> s.session_uuid),
                           projects.deepest_location($1, s.trimmed),
+                          CASE WHEN s.in_folder THEN s.location_uuid END,
                           (SELECT l.location_uuid FROM projects.locations l
                              JOIN projects.projects lp ON lp.id = l.project_id
                             WHERE NOT s.transient AND s.home_root IS NOT NULL

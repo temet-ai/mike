@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::path::Path;
 
 use chrono::{DateTime, Utc};
 use sqlx::{Postgres, Transaction};
@@ -9,6 +10,7 @@ use super::adopt::linked_worktree;
 use super::place::{Repoint, adopt_project, move_session};
 use super::refresh::RECONCILE_EVERY;
 use crate::store::persistence::{PLACEMENT_WAIT, PersistError, PersistHandle};
+use crate::workspace::git_repo_folder::repository_folder_bounded;
 
 const PLACED_LATE: &str = "mike_sessions_placed_late_total";
 
@@ -24,6 +26,11 @@ pub struct MissedSession {
 enum Target {
     Location(Uuid),
     Project(i64),
+}
+
+async fn placed_by_its_folder(cwd: &str) -> bool {
+    linked_worktree(cwd).await.is_some()
+        || repository_folder_bounded(Path::new(cwd)).await.is_some()
 }
 
 impl PersistHandle {
@@ -65,7 +72,7 @@ impl PersistHandle {
             let known = match placeable.get(&row.cwd) {
                 Some(known) => *known,
                 None => {
-                    let known = row.located || linked_worktree(&row.cwd).await.is_some();
+                    let known = row.located || placed_by_its_folder(&row.cwd).await;
                     placeable.insert(row.cwd.clone(), known);
                     known
                 }
