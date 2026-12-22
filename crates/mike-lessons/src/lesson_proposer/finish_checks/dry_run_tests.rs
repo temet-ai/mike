@@ -44,8 +44,8 @@ fn render_prints_the_groups_the_waiting_finds_and_the_totals() {
         "  - turn 11 in session 1: ",
         "  - turn 12 in session 2: ",
         "Left out by one session only, so no lesson:\n  - turn 13 in session 3: Name the file",
-        "No rule in 1 finds:\n  - turn 14: It waited for a review.\n",
-        "4 finds: 1 new lessons, 0 lessons given evidence, 0 already covered, 1 waiting for a repeat, 1 without a rule, 0 not read.",
+        "Without a rule (1):\n  - turn 14: It waited for a review.\n",
+        "Finds: 4. New lessons: 1. Lessons given evidence: 0. Already covered: 0. Waiting for a repeat: 1. Without a rule: 1. Not read: 0.\n",
     ] {
         assert!(text.contains(expected), "{expected:?} is not in:\n{text}");
     }

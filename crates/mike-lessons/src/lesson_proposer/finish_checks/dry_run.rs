@@ -7,6 +7,7 @@ use serde::Serialize;
 
 use super::groups::{Groups, Outcome, ReadFind};
 use super::{Decided, decide};
+use crate::analysis::embeddings::EmbedError;
 use crate::lesson_proposer::dedupe::Embedded;
 use crate::lesson_proposer::propose::propose;
 use crate::lesson_proposer::relate::WriteTimeVerdict;
@@ -39,13 +40,22 @@ pub struct DryRun {
     pub proposer_cost_usd: f64,
 }
 
+#[derive(Debug, thiserror::Error)]
+pub enum DryRunError {
+    #[error(transparent)]
+    Database(#[from] PersistError),
+    #[error("no model was asked, because the rules could not be compared without embeddings: {0}")]
+    Embeddings(#[from] EmbedError),
+}
+
 enum Read {
     Rule(Box<SavedProposal>, Embedded),
     NoRule(NoRule),
     Failed(NoRule),
 }
 
-pub async fn run(deps: &ProposerDeps<'_>, limit: i64) -> Result<DryRun, PersistError> {
+pub async fn run(deps: &ProposerDeps<'_>, limit: i64) -> Result<DryRun, DryRunError> {
+    dedupe::embed_rule(deps.embedding, "Can rules be compared?").await?;
     let since = Utc::now() - chrono::Duration::days(CANDIDATE_LOOKBACK_DAYS);
     let turn_ids = deps
         .persist
@@ -202,8 +212,8 @@ impl DryRun {
             out.push('\n');
         }
         write_waiting(&mut out, &self.written.waiting);
-        write_reasons(&mut out, "No rule in", &self.no_rule);
-        write_reasons(&mut out, "Could not be read:", &self.failed);
+        write_reasons(&mut out, "Without a rule", &self.no_rule);
+        write_reasons(&mut out, "Not read", &self.failed);
         out.push_str(&self.totals());
         out
     }
@@ -217,7 +227,7 @@ impl DryRun {
                 .count()
         };
         format!(
-            "{} finds: {} new lessons, {} lessons given evidence, {} already covered, {} waiting for a repeat, {} without a rule, {} not read. Rules cost {:.4} USD. Nothing was written.\n",
+            "Finds: {}. New lessons: {}. Lessons given evidence: {}. Already covered: {}. Waiting for a repeat: {}. Without a rule: {}. Not read: {}.\nReading the finds cost {:.4} USD; comparing their rules is not in that figure. Nothing was written.\n",
             self.finds,
             count(|outcome| matches!(outcome, Outcome::NewLesson { .. })),
             count(|outcome| matches!(outcome, Outcome::EvidenceFor(_))),
@@ -283,7 +293,7 @@ fn write_reasons(out: &mut String, heading: &str, finds: &[NoRule]) {
     if finds.is_empty() {
         return;
     }
-    let _ = writeln!(out, "{heading} {} finds:", finds.len());
+    let _ = writeln!(out, "{heading} ({}):", finds.len());
     for find in finds {
         let _ = writeln!(out, "  - turn {}: {}", find.turn_id, find.reason);
     }

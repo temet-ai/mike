@@ -163,3 +163,22 @@ async fn a_dry_run_decides_as_the_worker_does_and_writes_nothing() -> anyhow::Re
     f.db.cleanup().await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn a_dry_run_without_embeddings_stops_before_it_asks_a_model() -> anyhow::Result<()> {
+    let Some(f) = fixture().await? else {
+        return Ok(());
+    };
+    let rig = rig(Relate::Skip).await?;
+    left_out(&f, f.session_id, 71_000).await?;
+    rig.embedding
+        .apply_setting("embedding.enabled", &serde_json::json!(false));
+    let run = dry_run::run(&rig.deps(&f.handle), 10).await;
+    assert!(
+        matches!(&run, Err(dry_run::DryRunError::Embeddings(_))),
+        "{run:?}"
+    );
+    assert_eq!(rig.llm_calls(FIND).await, 0);
+    f.db.cleanup().await?;
+    Ok(())
+}
