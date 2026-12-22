@@ -35,7 +35,7 @@ AXUM_ADAPTER_FILES = frozenset(
         "crates/mike/src/serve/shutdown.rs",  # Axum serve/shutdown adapter
         "crates/mike/src/spa.rs",  # embedded SPA HTTP adapter
         "crates/mike-base/src/sse/tee.rs",  # upstream stream to Axum body bridge
-        "crates/mike/src/stack/mod.rs",  # cfg(test) health server used by stop safety tests
+        "crates/mike-setup/src/stack/mod.rs",  # cfg(test) health server used by stop safety tests
         "crates/mike-base/src/extract/headers.rs",  # hop-by-hop and sensitive header handling
         "crates/mike-base/src/extract/request/fields.rs",  # inbound HTTP request extraction
         "crates/mike-base/src/extract/request/fields_tests.rs",  # inbound HTTP request extraction
