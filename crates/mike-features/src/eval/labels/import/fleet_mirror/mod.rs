@@ -195,7 +195,7 @@ mod tests {
     use super::*;
 
     fn assets_dir() -> std::path::PathBuf {
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        crate::store::persistence::test_support::crate_dir()
             .join("../../artifacts/threads/fleet-mirror")
     }
 

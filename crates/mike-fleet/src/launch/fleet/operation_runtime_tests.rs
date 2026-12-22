@@ -114,13 +114,13 @@ async fn real_rust_typescript_python_and_no_build_operations() -> anyhow::Result
         cwd.join("verify.ts"),
         "const total: number = 2 + 2; if (total !== 4) throw new Error('bad total'); console.log('typescript passed');\n",
     )?;
-    let compiler = Path::new(env!("CARGO_MANIFEST_DIR"))
+    let compiler = crate::store::persistence::test_support::crate_dir()
         .join("../../frontend/node_modules/typescript/bin/tsc")
         .canonicalize()?;
     let quoted = compiler.to_string_lossy().replace('\'', "'\\''");
     let command = format!(
         "node '{quoted}' --strict --skipLibCheck --types node --typeRoots '{}' --outDir out verify.ts && node out/verify.js",
-        Path::new(env!("CARGO_MANIFEST_DIR"))
+        crate::store::persistence::test_support::crate_dir()
             .join("../../frontend/node_modules/@types")
             .display()
     );

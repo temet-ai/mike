@@ -17,7 +17,7 @@ const FIXED_TEXT: [&str; 6] = [
 const FIXED_NUMBER: [&str; 2] = ["uptime_seconds", "knowledge_age_secs"];
 
 fn fixture_path() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/health_response.json")
+    crate::store::persistence::test_support::crate_dir().join("tests/fixtures/health_response.json")
 }
 
 fn normalise(key: Option<&str>, value: &mut Value) {

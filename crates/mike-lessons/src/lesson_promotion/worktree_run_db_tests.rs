@@ -7,7 +7,7 @@ use crate::store::persistence::lessons_repo::LessonsPersist as _;
 use crate::store::persistence::test_support::{TestDb, seed_machine, seed_project};
 
 fn folder_a_checkout_may_live_in() -> PathBuf {
-    let crate_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let crate_dir = crate::store::persistence::test_support::crate_dir();
     if !crate_dir.display().to_string().contains("/tmp/") {
         return crate_dir;
     }

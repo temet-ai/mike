@@ -70,8 +70,8 @@ fn all_turn_origins() -> Vec<TurnOrigin> {
 
 #[test]
 fn every_turn_origin_variant_is_seeded_in_migrations() -> anyhow::Result<()> {
-    let dir =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/store/persistence/migrations");
+    let dir = crate::store::persistence::test_support::crate_dir()
+        .join("src/store/persistence/migrations");
     let mut sql = String::new();
     for entry in std::fs::read_dir(&dir)? {
         let path = entry?.path();

@@ -42,6 +42,6 @@ fn the_digest_is_sixteen_hex_digits() {
 
 #[test]
 fn a_missing_directory_is_an_error() {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("no-such-migrations-dir");
+    let dir = std::path::PathBuf::from("no-such-migrations-dir");
     assert!(digest_dir(&dir).is_err());
 }
