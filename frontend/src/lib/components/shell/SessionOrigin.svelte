@@ -13,7 +13,7 @@
 	const { sessionId, project, launcher, launchedFor }: Props = $props();
 
 	const name = $derived(launcherName(launcher));
-	const parts = $derived(originParts(launchedFor));
+	const parts = $derived(originParts(launcher, launchedFor));
 	const fleetHref = $derived.by(() => {
 		const params = new URLSearchParams([
 			...(project ? [['project', project]] : []),
@@ -53,7 +53,7 @@
 		{#if parts.length > 0}
 			<span class="session-origin__sep" aria-hidden="true">·</span>
 			{#each parts as part, i (i)}
-				{#if i > 0}{' '}{/if}{@render partView(part)}
+				{i > 0 ? ' ' : ''}{@render partView(part)}
 			{/each}
 		{/if}
 	</span>

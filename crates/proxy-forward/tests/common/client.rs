@@ -20,6 +20,11 @@ pub struct ClientResponse {
     pub headers: Vec<(String, String)>,
 }
 
+pub const SESSION_ORIGIN: (&str, &str) = (
+    "x-session-origin",
+    "launcher=temet_work; issue=temet-ai/mike#629; session=683aa521-0000-4000-8000-000000000001",
+);
+
 pub async fn connect_and_request(
     proxy_addr: SocketAddr,
     host: &str,
@@ -77,6 +82,7 @@ pub async fn connect_and_request_owned(
         .header("host", format!("{host}:443"))
         .header("x-api-key", "test-key")
         .header("anthropic-version", "2023-06-01")
+        .header(SESSION_ORIGIN.0, SESSION_ORIGIN.1)
         .body(Full::new(Bytes::from(body)))
         .context("build req")?;
 
