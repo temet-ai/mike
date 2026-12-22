@@ -7,7 +7,7 @@ use crate::worker_state::WorkerSpec;
 mod tests;
 
 pub(crate) fn all() -> Vec<Part<AppState>> {
-    vec![crate::rerank_nightly::part()]
+    vec![crate::rerank_nightly::part(), crate::finish_checks::part()]
 }
 
 pub(crate) fn spawn_jobs(state: &AppState) {

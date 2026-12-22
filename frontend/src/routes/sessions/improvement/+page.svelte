@@ -17,12 +17,14 @@ See artifacts/2026-09-29/judge-pages-redesign/SPEC.md §1.
 	import type { WaitingTab } from '$lib/components/improvement/WaitingForYou.svelte';
 	import LessonCandidateList from '$lib/components/improvement/LessonCandidateList.svelte';
 	import CorrectionTrend from '$lib/components/improvement/CorrectionTrend.svelte';
+	import LeftOut from '$lib/components/improvement/LeftOut.svelte';
 	import RepeatedAsks from '$lib/components/improvement/RepeatedAsks.svelte';
 	import ActionEffectTable from '$lib/components/improvement/ActionEffectTable.svelte';
 	import DirectiveProposalsSection from '$lib/components/memory/DirectiveProposalsSection.svelte';
 	import {
 		approveLessonCandidate,
 		getCorrectionTrend,
+		getFinishChecks,
 		getRepeats,
 		listActionEffects,
 		listLessonCandidates,
@@ -30,6 +32,7 @@ See artifacts/2026-09-29/judge-pages-redesign/SPEC.md §1.
 	} from '$lib/api/improvement';
 	import type {
 		ActionEffectItem,
+		FinishChecksResponse,
 		ImprovementSummary,
 		LessonCandidate,
 		RejectReason,
@@ -79,6 +82,10 @@ See artifacts/2026-09-29/judge-pages-redesign/SPEC.md §1.
 	let repeats = $state<RepeatsResponse | null>(data.repeats);
 	// svelte-ignore state_referenced_locally (see note above)
 	let repeatsError = $state<string | null>(data.repeatsError);
+	// svelte-ignore state_referenced_locally (see note above)
+	let finishChecks = $state<FinishChecksResponse | null>(data.finishChecks);
+	// svelte-ignore state_referenced_locally (see note above)
+	let finishChecksError = $state<string | null>(data.finishChecksError);
 
 	// A decided lesson keeps its row until the next page load (stable-list-ordering); this records
 	// how each was decided so its band can say so and the counts leave it out.
@@ -195,6 +202,26 @@ See artifacts/2026-09-29/judge-pages-redesign/SPEC.md §1.
 		}
 	}
 
+	async function retryFinishChecks(): Promise<void> {
+		finishChecksError = null;
+		try {
+			finishChecks = await getFinishChecks();
+		} catch (e) {
+			finishChecksError = e instanceof Error ? e.message : String(e);
+		}
+	}
+
+	async function showOlderFinds(): Promise<void> {
+		const before = finishChecks?.next_before;
+		if (!finishChecks || before === null || before === undefined) return;
+		const older = await getFinishChecks({ days: finishChecks.days, before });
+		finishChecks = {
+			...finishChecks,
+			found: [...finishChecks.found, ...older.found],
+			next_before: older.next_before
+		};
+	}
+
 	async function approveCandidate(id: number): Promise<void> {
 		await approveLessonCandidate(id);
 		decided.set(id, 'approved');
@@ -258,6 +285,19 @@ See artifacts/2026-09-29/judge-pages-redesign/SPEC.md §1.
 						one project. If mike did each one itself, you would not have to say it again.
 					</p>
 					<RepeatedAsks {repeats} error={repeatsError} onRetry={retryRepeats} />
+				</section>
+				<section class="imp-sub" aria-labelledby="imp-left-out-hd">
+					<h2 class="imp-h2" id="imp-left-out-hd">What sessions had left out</h2>
+					<p class="imp-note">
+						Before a session stops it can be held once and shown everything you asked, word for
+						word. These are the things it then found it had not done.
+					</p>
+					<LeftOut
+						checks={finishChecks}
+						error={finishChecksError}
+						onRetry={retryFinishChecks}
+						onShowOlder={showOlderFinds}
+					/>
 				</section>
 			</section>
 			<aside class="imp-rail" id="imp-better" aria-labelledby="imp-better-hd">

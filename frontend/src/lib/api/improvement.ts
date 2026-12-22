@@ -625,6 +625,54 @@ export async function getRepeats(params: { weeks?: number } = {}): Promise<Repea
 	return send<RepeatsResponse>('GET', `/api/improvement/repeats?${qs.toString()}`);
 }
 
+export interface FinishCheckWeek {
+	week_start: string;
+	checks: number;
+	finds: number;
+}
+
+export interface FinishCheckProject {
+	project_id: number;
+	project_path: string;
+	checks: number;
+	finds: number;
+}
+
+/** One check in which a session found it had left something out, both texts whole. */
+export interface LeftOutFind {
+	turn_id: number;
+	session_id: string;
+	session_title: string | null;
+	project_id: number;
+	project_path: string;
+	at: string;
+	asks: string;
+	missing: string;
+}
+
+export interface FinishChecksResponse {
+	days: number;
+	since: string;
+	until: string;
+	checks: number;
+	finds: number;
+	/** Oldest first; the last one is the seven days that end today. */
+	weeks: FinishCheckWeek[];
+	projects: FinishCheckProject[];
+	/** Newest first. */
+	found: LeftOutFind[];
+	next_before: number | null;
+}
+
+export async function getFinishChecks(
+	params: { days?: number; before?: number } = {}
+): Promise<FinishChecksResponse> {
+	const qs = new URLSearchParams();
+	qs.set('days', String(params.days ?? 84));
+	if (params.before !== undefined) qs.set('before', String(params.before));
+	return send<FinishChecksResponse>('GET', `/api/improvement/finish-checks?${qs.toString()}`);
+}
+
 interface SummaryViewDto {
 	candidates_waiting: number;
 	directive_proposals_waiting: number;

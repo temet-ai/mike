@@ -47,6 +47,7 @@ pub struct BuildReport {
     pub stamped: u64,
     pub entries: crate::dossier::entries::EntriesReport,
     pub steering_facts: u64,
+    pub finish_checks: u64,
 }
 
 impl BuildReport {
@@ -64,6 +65,7 @@ impl BuildReport {
         self.stamped += other.stamped;
         self.entries.absorb(&other.entries);
         self.steering_facts += other.steering_facts;
+        self.finish_checks += other.finish_checks;
     }
 }
 
@@ -197,6 +199,7 @@ pub async fn build_sessions(
         report.updated += outcome.updated;
         report.reclassified += outcome.reclassified;
     }
+    report.finish_checks = crate::finish_checks::record(persist, session_ids, true).await?;
     report.stamped = persist
         .dossier()
         .stamp_turn_facts_built_at(&plan.unchanged_turn_ids, now)
