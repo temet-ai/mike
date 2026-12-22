@@ -1,10 +1,13 @@
-use super::near_lessons;
+use super::{create_lesson, near_lessons};
 use crate::analysis::embeddings::{RecordStatus, VerifiedRecord};
 use crate::config::ProxyConfig;
 use crate::state::AppState;
 use crate::store::persistence::lessons::NewLessonWrite;
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
 use crate::store::persistence::{PersistHandle, test_support};
+use axum::Json;
+use axum::extract::State;
+use axum::http::StatusCode;
 use serde_json::json;
 use wiremock::matchers::{body_partial_json, method, path};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
@@ -86,5 +89,55 @@ async fn near_lessons_model_changes_during_embedding_uses_the_vectors_model() ->
     assert_eq!(ids, vec![first]);
     assert!(!ids.contains(&other));
     server.verify().await;
+    db.cleanup().await
+}
+
+async fn post_lesson(state: &AppState, session: Option<&str>) -> anyhow::Result<StatusCode> {
+    let body = serde_json::from_value(json!({
+        "project_path": "(no project)",
+        "kind": "correction",
+        "text": "Run the narrow suite before committing",
+        "session_id": session,
+    }))?;
+    Ok(
+        match create_lesson(State(state.clone()), Json(body)).await {
+            Ok((status, _)) => status,
+            Err(response) => response.status(),
+        },
+    )
+}
+
+#[tokio::test]
+async fn create_lesson_without_a_project_writes_nothing_on_the_sentinel() -> anyhow::Result<()> {
+    let Some(db) = test_support::acquire_ephemeral_db().await? else {
+        return Ok(());
+    };
+    let handle = db.persist().await?;
+    let project = test_support::seed_project(handle.pool(), "create-lesson-project").await?;
+    let sentinel = handle.sentinel_project_id().await?;
+    let unplaced = uuid::Uuid::new_v4().to_string();
+    let placed = uuid::Uuid::new_v4();
+    test_support::seed_two_sessions(handle.pool(), &unplaced, &placed.to_string(), sentinel)
+        .await?;
+    handle
+        .assign_session_project(placed, "create-lesson-project")
+        .await
+        .map_err(|error| anyhow::anyhow!("{error:?}"))?;
+    let mut state = AppState::new(ProxyConfig::for_tests_in_memory()).await?;
+    state.persist = Some(handle.clone());
+
+    assert_eq!(post_lesson(&state, None).await?, StatusCode::NOT_FOUND);
+    assert_eq!(
+        post_lesson(&state, Some(&unplaced)).await?,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        post_lesson(&state, Some(&placed.to_string())).await?,
+        StatusCode::CREATED
+    );
+    let projects: Vec<i64> = sqlx::query_scalar("SELECT project_id FROM memory.lessons")
+        .fetch_all(handle.pool())
+        .await?;
+    assert_eq!(projects, vec![project]);
     db.cleanup().await
 }

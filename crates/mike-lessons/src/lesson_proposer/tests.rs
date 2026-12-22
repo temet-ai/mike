@@ -83,6 +83,7 @@ fn report_records_every_outcome_kind() {
     let mut report = ProposerReport::default();
     report.record(WriteOutcome::EvidenceOnly);
     report.record(WriteOutcome::AwaitingEmbedding);
+    report.record(WriteOutcome::SessionHasNoProject);
     report.record(WriteOutcome::Created {
         lesson_id: 1,
         promoted: false,
@@ -97,6 +98,7 @@ fn report_records_every_outcome_kind() {
     });
     assert_eq!(report.evidence_only, 1);
     assert_eq!(report.awaiting_embedding, 1);
+    assert_eq!(report.awaiting_project, 1);
     assert_eq!(report.created, 2);
     assert_eq!(report.reinforced, 1);
     assert_eq!(report.promoted, 2);

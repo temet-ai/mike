@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT v.verdict_id AS \"verdict_id!\", v.operator_turn_id AS \"operator_turn_id!\",\n                          v.session_id AS \"session_id!\", v.project_id AS \"project_id!\",\n                          v.confidence AS \"confidence!\", v.rationale AS \"rationale!\",\n                          v.unmet_ask AS \"unmet_ask!\", v.user_prompt, v.final_assistant_text,\n                          v.correcting_message\n                     FROM memory.lesson_eligible_corrections_v v\n                    WHERE ($3::bigint IS NULL OR v.verdict_id=$3) AND v.created_at >= $1\n                      AND NOT EXISTS (\n                          SELECT 1 FROM memory.lesson_proposal_evidence e\n                          LEFT JOIN memory.lesson_proposal_recovery recovery\n                            ON recovery.verdict_id = e.verdict_id AND recovery.recovery_state = 'needs_reproposal'\n                          WHERE e.verdict_id = v.verdict_id AND recovery.verdict_id IS NULL\n                      )\n                      AND NOT EXISTS (\n                          SELECT 1 FROM memory.lesson_proposal_jobs j WHERE j.verdict_id = v.verdict_id\n                      )\n                    ORDER BY v.created_at ASC, v.verdict_id ASC\n                    LIMIT $2",
+  "query": "SELECT v.verdict_id AS \"verdict_id!\", v.operator_turn_id AS \"operator_turn_id!\",\n                          v.session_id AS \"session_id!\", v.project_id AS \"project_id!\",\n                          v.confidence AS \"confidence!\", v.rationale AS \"rationale!\",\n                          v.unmet_ask AS \"unmet_ask!\", v.user_prompt, v.final_assistant_text,\n                          v.correcting_message\n                     FROM memory.lesson_eligible_corrections_v v\n                    WHERE ($3::bigint IS NULL OR v.verdict_id=$3) AND v.created_at >= $1\n                      AND v.project_id <> projects.sentinel_id()\n                      AND NOT EXISTS (\n                          SELECT 1 FROM memory.lesson_proposal_evidence e\n                          LEFT JOIN memory.lesson_proposal_recovery recovery\n                            ON recovery.verdict_id = e.verdict_id AND recovery.recovery_state = 'needs_reproposal'\n                          WHERE e.verdict_id = v.verdict_id AND recovery.verdict_id IS NULL\n                      )\n                      AND NOT EXISTS (\n                          SELECT 1 FROM memory.lesson_proposal_jobs j WHERE j.verdict_id = v.verdict_id\n                      )\n                    ORDER BY v.created_at ASC, v.verdict_id ASC\n                    LIMIT $2",
   "describe": {
     "columns": [
       {
@@ -134,5 +134,5 @@
       true
     ]
   },
-  "hash": "ae93811045480cab65e02f566274b7076c62e061cb21e846457166924cd44453"
+  "hash": "6339128c667c5b38012099a6fa6507fdf58909c5301923c5adfc133dc17818f1"
 }
