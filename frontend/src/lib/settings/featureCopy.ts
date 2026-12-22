@@ -1,4 +1,4 @@
-import type { FeatureDto } from '$lib/api/settings';
+import { describeToggleApplies, type FeatureDto } from '$lib/api/settings';
 
 export interface FeatureCopy {
 	label: string;
@@ -14,9 +14,16 @@ export function featureCopy(feature: FeatureDto): FeatureCopy {
 	return (
 		FEATURE_COPY[feature.key] ?? {
 			label: feature.label ?? feature.key,
-			description: feature.description ?? ''
+			description: feature.description ?? '',
+			hint: restartNote(feature.applies)
 		}
 	);
+}
+
+function restartNote(applies: string): string | undefined {
+	return applies === 'live_disable' || applies === 'on_restart'
+		? describeToggleApplies(applies)
+		: undefined;
 }
 
 export const FEATURE_COPY: Record<string, FeatureCopy> = {

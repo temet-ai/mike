@@ -18,6 +18,15 @@ describe('featureCopy', () => {
 		expect(copy).toEqual({ label: 'Sample', description: 'Turns the sample on.' });
 	});
 
+	it("says when a part's toggle needs a restart, and nothing when it does not", () => {
+		const hint = (applies: string): string | undefined => featureCopy(feature({ applies })).hint;
+
+		expect(hint('live_disable')).toContain('Turning it back on needs a restart.');
+		expect(hint('on_restart')).toBe('Applies on the next restart.');
+		expect(hint('immediate')).toBeUndefined();
+		expect(hint('new_sessions')).toBeUndefined();
+	});
+
 	it('prefers the page entry over what the part says', () => {
 		const copy = featureCopy(feature({ key: 'reminders', label: 'Other', description: 'Other' }));
 
