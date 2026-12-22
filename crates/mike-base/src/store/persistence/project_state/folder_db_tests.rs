@@ -8,19 +8,28 @@ use crate::workspace::git_repo_test_support::write_repository;
 
 struct Folder {
     root: PathBuf,
+    owner: String,
     _dir: tempfile::TempDir,
 }
 
 impl Folder {
     fn holding(name: &str, repositories: &[&str]) -> anyhow::Result<Self> {
-        Self::within("/var/tmp", name, repositories)
+        let owner = Uuid::new_v4().simple().to_string();
+        Self::within("/var/tmp", name, (&owner, repositories))
     }
 
-    fn within(parent: &str, name: &str, repositories: &[&str]) -> anyhow::Result<Self> {
+    fn within(
+        parent: &str,
+        name: &str,
+        (owner, repositories): (&str, &[&str]),
+    ) -> anyhow::Result<Self> {
         let dir = tempfile::tempdir_in(parent)?;
-        let root = dir.path().join(name);
-        std::fs::create_dir_all(root.join("notes"))?;
-        let folder = Self { root, _dir: dir };
+        let folder = Self {
+            root: dir.path().join(name),
+            owner: owner.to_string(),
+            _dir: dir,
+        };
+        folder.below("notes")?;
         for repository in repositories {
             folder.add(repository)?;
         }
@@ -28,7 +37,7 @@ impl Folder {
     }
 
     fn add(&self, repository: &str) -> anyhow::Result<()> {
-        let origin = format!("git@example.com:made-up/{repository}.git");
+        let origin = format!("git@example.com:{}/{repository}.git", self.owner);
         write_repository(&self.root.join(repository), Some(&origin))?;
         Ok(())
     }
@@ -100,7 +109,7 @@ fn live_in(home: &Path) {
 #[tokio::test]
 async fn session_in_a_folder_of_two_repositories_belongs_to_a_project_for_the_folder()
 -> anyhow::Result<()> {
-    let fx = Fixture::new().await?;
+    let fx = Fixture::shared().await?;
     let atlas = Folder::holding("atlas", &["api", "web"])?;
 
     let in_folder = started_in(&fx, &atlas.path()).await?;
@@ -118,7 +127,7 @@ async fn session_in_a_folder_of_two_repositories_belongs_to_a_project_for_the_fo
 
 #[tokio::test]
 async fn session_in_a_repository_of_the_folder_belongs_to_the_repository() -> anyhow::Result<()> {
-    let fx = Fixture::new().await?;
+    let fx = Fixture::shared().await?;
     let atlas = Folder::holding("atlas", &["api", "web"])?;
     write_repository(&atlas.root.join("drafts"), None)?;
     let in_folder = started_in(&fx, &atlas.path()).await?;
@@ -155,7 +164,7 @@ async fn session_in_a_repository_of_the_folder_belongs_to_the_repository() -> an
 #[tokio::test]
 async fn session_in_a_folder_of_one_repository_stays_without_a_project_until_a_second_is_there()
 -> anyhow::Result<()> {
-    let fx = Fixture::new().await?;
+    let fx = Fixture::shared().await?;
     let lone = Folder::holding("lone", &["api"])?;
 
     assert_eq!(started_in(&fx, &lone.path()).await?, nowhere(&fx));
@@ -168,8 +177,8 @@ async fn session_in_a_folder_of_one_repository_stays_without_a_project_until_a_s
 #[tokio::test]
 async fn session_in_a_temporary_folder_of_repositories_stays_without_a_project()
 -> anyhow::Result<()> {
-    let fx = Fixture::new().await?;
-    let temporary = Folder::within("/tmp", "atlas", &["api", "web"])?;
+    let fx = Fixture::shared().await?;
+    let temporary = Folder::within("/tmp", "atlas", ("made-up", &["api", "web"]))?;
     let kept = Folder::holding("atlas", &["api", "web"])?;
 
     assert_eq!(started_in(&fx, &temporary.path()).await?, nowhere(&fx));
@@ -180,7 +189,7 @@ async fn session_in_a_temporary_folder_of_repositories_stays_without_a_project()
 #[tokio::test]
 async fn session_in_a_home_folder_of_repositories_gets_no_project_for_the_folder()
 -> anyhow::Result<()> {
-    let fx = Fixture::new().await?;
+    let fx = Fixture::shared().await?;
     let home = Folder::holding("home", &["api", "web", "code/lone/docs"])?;
     write_repository(&home.root.join("code/atlas/site"), None)?;
     write_repository(&home.root.join("code/atlas/shop"), None)?;
@@ -207,10 +216,10 @@ async fn session_in_a_home_folder_of_repositories_gets_no_project_for_the_folder
 
 #[tokio::test]
 async fn same_repositories_in_a_folder_on_two_machines_give_one_project() -> anyhow::Result<()> {
-    let fx = Fixture::new().await?;
+    let fx = Fixture::shared().await?;
     let there = fx.second_handle(fx.other_machine).await?;
     let atlas = Folder::holding("atlas", &["api", "web"])?;
-    let copy = Folder::holding("atlas-copy", &["web", "api"])?;
+    let copy = Folder::within("/var/tmp", "atlas-copy", (&atlas.owner, &["web", "api"]))?;
     let borealis = Folder::holding("atlas", &["docs", "site"])?;
 
     let on_this = started_on(&fx, (fx.machine, &fx.handle), &atlas.path()).await?;
@@ -227,7 +236,7 @@ async fn same_repositories_in_a_folder_on_two_machines_give_one_project() -> any
 
 #[tokio::test]
 async fn stored_session_in_a_folder_of_repositories_is_placed_by_the_pass() -> anyhow::Result<()> {
-    let fx = Fixture::new().await?;
+    let fx = Fixture::shared().await?;
     let atlas = Folder::holding("atlas", &["api", "web"])?;
     let lone = Folder::holding("lone", &["docs"])?;
     let in_folder = stored_in(&fx, &atlas.path()).await?;
@@ -253,10 +262,11 @@ async fn stored_session_in_a_folder_of_repositories_is_placed_by_the_pass() -> a
 #[tokio::test]
 async fn folder_of_repositories_that_becomes_a_repository_keeps_its_project() -> anyhow::Result<()>
 {
-    let fx = Fixture::new().await?;
+    let fx = Fixture::shared().await?;
     let atlas = Folder::holding("atlas", &["api", "web"])?;
     let before = started_in(&fx, &atlas.path()).await?;
-    write_repository(&atlas.root, Some("git@example.com:made-up/atlas.git"))?;
+    let origin = format!("git@example.com:{}/atlas.git", atlas.owner);
+    write_repository(&atlas.root, Some(&origin))?;
 
     let in_notes = started_in(&fx, &atlas.below("notes")?).await?;
 
