@@ -1,11 +1,12 @@
 name: Rust quality
 
 # Lint and every test run on each pull request, each push to main, each night, on a
-# release tag and on request. The tests run in two jobs side by side: `crates` tests the
-# library crates and `mike` the crates on top of them, so each compiles only what it tests.
-# Both use the in-memory test database of scripts/test-db. On a pull request the mike job
-# also runs the wiring check on what the pull request adds: a new pub fn with no caller
-# fails it, and the other kinds are listed. scripts/nightly-tests counts the whole tree.
+# release tag and on request. The tests run in three jobs side by side: the library crates,
+# the unit tests of `mike` and `mike-mcp` on top of them, and those two crates' integration
+# tests, so each job compiles only what it tests. All use the in-memory test database of
+# scripts/test-db. On a pull request the integration job also runs the wiring check on what
+# the pull request adds: a new pub fn with no caller fails it, and the other kinds are
+# listed. scripts/nightly-tests counts the whole tree.
 # Rust that reaches main without a pull request fails the `direct` job.
 on:
   pull_request:
@@ -80,6 +81,7 @@ jobs:
       - id: setup
         uses: ./.github/actions/rust-setup
         with:
+          cache: lint
           tools: cargo-deny
 
       # Each check runs even when one before it failed, so one round shows every failure.
@@ -104,6 +106,12 @@ jobs:
       - name: Rust size and complexity lint
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: ./scripts/lint-rust
+
+      # Clippy and the tests compile the crates with their test-only features on; this is the one
+      # job that compiles what ships.
+      - name: The programs compile without the test-only features
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: cargo check --workspace --bins
 
       # A new advisory is not a pull request's fault: on a pull request cargo deny runs only
       # when it changes Cargo.lock or deny.toml. Every push to main and the nightly run check it.
@@ -131,10 +139,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - part: crates
-            packages: --workspace --exclude mike --exclude mike-mcp
-          - part: mike
-            packages: -p mike -p mike-mcp
+          - part: library crates
+            tests: --workspace --exclude mike --exclude mike-mcp
+          - part: mike units
+            tests: -p mike -p mike-mcp --lib --bins
+          - part: mike integration
+            tests: -p mike -p mike-mcp --test *
     env:
       MIKE_TEST_ADMIN_URL: postgres://postgres:postgres@127.0.0.1:6667/postgres
     steps:
@@ -147,12 +157,14 @@ jobs:
 
       - uses: ./.github/actions/rust-setup
         with:
-          cache-key: ${{ matrix.part }}
+          cache: tests
+          save-cache: ${{ matrix.part == 'mike integration' }}
 
       - name: Compile the tests
         run: |
           scripts/check-test-tiers --require-db
-          cargo nextest run ${{ matrix.packages }} --profile ci --no-run
+          set -f
+          cargo nextest run ${{ matrix.tests }} --profile ci --no-run
 
       - name: Run the tests
         run: |
@@ -160,10 +172,11 @@ jobs:
             cat "$RUNNER_TEMP/test-db.log"
             exit 1
           }
-          cargo nextest run ${{ matrix.packages }} --profile ci
+          set -f
+          cargo nextest run ${{ matrix.tests }} --profile ci
 
       - name: Wiring check on what the pull request adds
-        if: ${{ !cancelled() && matrix.part == 'mike' && github.event_name == 'pull_request' }}
+        if: ${{ !cancelled() && matrix.part == 'mike integration' && github.event_name == 'pull_request' }}
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
@@ -200,6 +213,8 @@ jobs:
 
       - uses: ./.github/actions/rust-setup
         if: ${{ steps.sql.outputs.changed == 'true' }}
+        with:
+          cache: sqlx
 
       - name: Install sqlx-cli
         if: ${{ steps.sql.outputs.changed == 'true' }}

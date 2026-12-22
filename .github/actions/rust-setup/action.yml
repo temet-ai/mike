@@ -2,9 +2,12 @@ name: Rust setup
 description: The pinned toolchain, the compiled dependencies and nextest.
 
 inputs:
-  cache-key:
-    description: Tells apart the caches of the legs of one matrix job.
-    default: ""
+  cache:
+    description: The dependency cache to restore. Jobs that build the same dependencies share one.
+    required: true
+  save-cache:
+    description: Whether this job is the one that saves that cache, on main.
+    default: "true"
   tools:
     description: More tools for taiki-e/install-action, such as cargo-deny.
     default: ""
@@ -21,8 +24,8 @@ runs:
     - name: Restore the compiled dependencies
       uses: Swatinem/rust-cache@v2
       with:
-        key: ${{ inputs.cache-key }}
-        save-if: ${{ github.ref == 'refs/heads/main' || github.head_ref == 'perf/ci-under-ten-minutes' }}
+        shared-key: ${{ inputs.cache }}
+        save-if: ${{ inputs.save-cache == 'true' && (github.ref == 'refs/heads/main' || github.head_ref == 'perf/ci-under-ten-minutes') }}
 
     - name: Install nextest and the tools asked for
       uses: taiki-e/install-action@v2

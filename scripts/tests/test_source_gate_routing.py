@@ -51,14 +51,16 @@ class SourceGateRoutingTests(unittest.TestCase):
         for job in ("lint", "tests"):
             self.assertNotRegex(block(jobs, job, 2), r"(?m)^    if:")
         tests = block(jobs, "tests", 2)
-        # Between them the two jobs name every crate.
-        self.assertIn("packages: --workspace --exclude mike --exclude mike-mcp", tests)
-        self.assertIn("packages: -p mike -p mike-mcp", tests)
-        self.assertIn("cargo nextest run ${{ matrix.packages }} --profile ci", tests)
+        # Between them the three jobs name every test of every crate.
+        self.assertIn("tests: --workspace --exclude mike --exclude mike-mcp\n", tests)
+        self.assertIn("tests: -p mike -p mike-mcp --lib --bins\n", tests)
+        self.assertIn("tests: -p mike -p mike-mcp --test *\n", tests)
+        self.assertIn("cargo nextest run ${{ matrix.tests }} --profile ci\n", tests)
+        self.assertIn("cargo check --workspace --bins", block(jobs, "lint", 2))
 
     def test_only_main_saves_the_dependency_cache(self):
         setup = (ROOT / ".github/actions/rust-setup/action.yml").read_text()
-        self.assertIn("save-if: ${{ github.ref == 'refs/heads/main' }}", setup)
+        self.assertIn("save-if: ${{ inputs.save-cache == 'true' && github.ref == 'refs/heads/main' }}", setup)
 
     def test_storybook_runs_on_pull_requests_and_not_on_a_push(self):
         jobs = block((WORKFLOWS / "storybook.yml").read_text(), "jobs")

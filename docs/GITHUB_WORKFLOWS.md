@@ -51,9 +51,11 @@ through `release-alpha.yml`, `workflow_dispatch` and `workflow_call`.
 | Nightly | Rust `lint`, `tests` and `sqlx` |
 | Release tag | Rust `lint`, `tests` and `sqlx`, then E2E, before publishing |
 
-`tests` is two jobs side by side: `crates` tests the library crates, `mike` tests crate `mike`
-and `mike-mcp`. Each compiles only what it tests, so nothing is passed between jobs. Both run
-against the test database of `scripts/test-db`, whose image builds while the crates compile.
+`tests` is three jobs side by side: the library crates, the unit tests of `mike` and
+`mike-mcp`, and those two crates' integration tests. Each compiles only what it tests, so
+nothing is passed between jobs. All run against the test database of `scripts/test-db`, whose
+image builds while the crates compile. `lint` also compiles the programs without their
+test-only features, which no other job does.
 A failure in one job does not stop the others. Setup shared by the jobs is in
 `.github/actions/rust-setup`; only `main` saves its dependency cache, because pull requests'
 copies filled the 10 GB the repository has and pushed `main`'s out.
