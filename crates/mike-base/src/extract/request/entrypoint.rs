@@ -3,6 +3,7 @@ use serde_json::Value;
 
 pub const CLAUDE_CODE_CLIENT: &str = "claude_code";
 const CLAUDE_CLI_AGENT: &str = "claude-cli/";
+const SCHEDULED_WORKLOAD: &str = "workload/cron";
 const ENTRYPOINT: &str = "cc_entrypoint=";
 const CC_VERSION: &str = "cc_version=";
 
@@ -55,11 +56,19 @@ pub fn client_from_user_agent(ua: &str) -> Option<(String, String)> {
     (!version.is_empty()).then(|| (CLAUDE_CODE_CLIENT.to_owned(), version))
 }
 
-pub fn entrypoint_from_user_agent(ua: &str) -> Option<String> {
+fn agent_items(ua: &str) -> Option<impl Iterator<Item = &str>> {
     let rest = ua.trim().strip_prefix(CLAUDE_CLI_AGENT)?;
     let inside = rest.split_once('(')?.1.split_once(')')?.0;
-    let value = inside.rsplit(',').next()?.trim();
-    (inside.contains(',') && !value.is_empty()).then(|| value.to_owned())
+    Some(inside.split(',').map(str::trim))
+}
+
+pub fn entrypoint_from_user_agent(ua: &str) -> Option<String> {
+    let value = agent_items(ua)?.nth(1)?;
+    (!value.is_empty()).then(|| value.to_owned())
+}
+
+pub fn is_scheduled_run(ua: &str) -> bool {
+    agent_items(ua).is_some_and(|mut items| items.any(|item| item == SCHEDULED_WORKLOAD))
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

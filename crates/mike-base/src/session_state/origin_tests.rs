@@ -96,6 +96,10 @@ fn classify_sdk_entrypoint_never_person() {
         Some((Launcher::OtherProgram, OriginRule::EntrypointSdk))
     );
     assert_eq!(
+        launched(&with_entrypoint(Entrypoint::AskKit)),
+        Some((Launcher::AskKit, OriginRule::EntrypointSdk))
+    );
+    assert_eq!(
         launched(&with_entrypoint(Entrypoint::Cli)),
         Some((Launcher::Person, OriginRule::EntrypointCli))
     );
