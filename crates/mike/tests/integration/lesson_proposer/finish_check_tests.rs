@@ -157,7 +157,8 @@ async fn a_dry_run_decides_as_the_worker_does_and_writes_nothing() -> anyhow::Re
     .await?;
     assert_eq!(written, 0);
 
-    let report = run_tick(&rig.deps(&f.handle)).await;
+    let worker = self::rig(Relate::Skip).await?;
+    let report = run_tick(&worker.deps(&f.handle)).await;
     assert_eq!((report.created, report.reinforced), (1, 1), "{report:?}");
     assert_eq!(evidence(&f).await?.len(), 3);
     f.db.cleanup().await?;

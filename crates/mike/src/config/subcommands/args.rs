@@ -241,7 +241,7 @@ pub struct FinishCheckLessonsArgs {
     #[arg(
         long,
         default_value_t = 200,
-        help = "Read at most this many finds, oldest first, from the last 30 days"
+        help = "Read at most this many finds, oldest first, from the last 30 days. Each takes one or two paid model calls, which the hourly call limit in Settings does not hold back"
     )]
     pub limit: i64,
     #[arg(

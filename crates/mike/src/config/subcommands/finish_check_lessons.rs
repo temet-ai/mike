@@ -8,15 +8,39 @@ use crate::analysis::embeddings::EmbeddingService;
 use crate::config::{CliOverrides, ProxyConfig};
 use crate::lesson_proposer::finish_checks::dry_run;
 use crate::lesson_proposer::{ProposerDeps, ProposerSettings};
+use crate::llm::budget::{RoleSharePcts, RoleShares};
 use crate::llm::decisions::env::DecisionEnv;
+use crate::llm::limiter::{CallLimiter, LimiterLimits};
 use crate::llm::{LlmRole, OpenRouterClient};
 use crate::semantic::SemanticConfig;
 use crate::settings::SettingsOverlay;
+
+const CALLS_PER_MINUTE: u32 = 60;
+const CALLS_PER_FIND: u32 = 3;
+
+fn limiter_for_this_run(finds: i64) -> Arc<CallLimiter> {
+    let calls = u32::try_from(finds)
+        .unwrap_or_default()
+        .saturating_mul(CALLS_PER_FIND);
+    Arc::new(CallLimiter::with_limits(LimiterLimits {
+        shares: RoleShares::from_pcts(RoleSharePcts {
+            lesson_proposer: 100,
+            ..RoleSharePcts::default()
+        }),
+        ..LimiterLimits::fixed(
+            CALLS_PER_MINUTE,
+            Duration::from_secs(60),
+            calls,
+            Duration::from_secs(86_400),
+        )
+    }))
+}
 
 fn lesson_client(
     config: &ProxyConfig,
     overlay: &SettingsOverlay,
     settings: &ProposerSettings,
+    finds: i64,
 ) -> Result<OpenRouterClient> {
     let model = settings.effective_model.clone();
     let key = crate::llm::key::cli_api_key(
@@ -32,6 +56,7 @@ fn lesson_client(
         Some(config.steerer.openrouter_base_url.clone()),
         Some(Duration::from_secs(config.steerer.request_timeout_secs)),
     )?
+    .with_limiter(limiter_for_this_run(finds))
     .with_attribution(LlmRole::LessonProposer, None))
 }
 
@@ -61,10 +86,15 @@ pub(super) async fn finish_check_lessons(
     let semantic = SemanticConfig::from_rows(&rows);
     let overlay = Arc::new(crate::settings::apply_db_rows_to_overlay(rows));
     let settings = ProposerSettings::load(&persist).await;
-    let llm = lesson_client(&config, &overlay, &settings)?;
+    let llm = lesson_client(&config, &overlay, &settings, args.limit)?;
     let toggles =
         crate::mike_state::in_force::toggles_from_rows(persist.fetch_feature_toggles().await?);
     let decisions = DecisionEnv::new(llm.clone(), persist.clone(), toggles.decisions, overlay);
+    eprintln!(
+        "Reading up to {} finds with {}. The result is printed at the end.",
+        args.limit,
+        llm.model()
+    );
     let run = dry_run::run(
         &ProposerDeps {
             persist: &persist,
@@ -83,4 +113,23 @@ pub(super) async fn finish_check_lessons(
         print!("{}", run.render(args.texts));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CALLS_PER_FIND, CALLS_PER_MINUTE, limiter_for_this_run};
+    use crate::llm::LlmRole;
+
+    #[test]
+    fn limiter_for_this_run_leaves_every_call_of_the_minute_to_the_proposer() {
+        let budget = limiter_for_this_run(200).available(LlmRole::LessonProposer);
+        assert_eq!(budget.calls_now, CALLS_PER_MINUTE);
+        assert_eq!(budget.window_remaining_calls, 200 * CALLS_PER_FIND);
+    }
+
+    #[test]
+    fn limiter_for_this_run_of_few_finds_stops_at_their_calls() {
+        let budget = limiter_for_this_run(2).available(LlmRole::LessonProposer);
+        assert_eq!(budget.calls_now, 2 * CALLS_PER_FIND);
+    }
 }
