@@ -15,7 +15,7 @@ checkout and have identical units restored, so it does not queue.
 
 `scripts/cx` sends `check`, `clippy`, `test`, `nextest` and `build` through mbx
 whenever mbx is installed and no other build directory is named, into
-`target/mbx-<session>` (`select_build_cache` in `scripts/lib/preflight-toolchain.sh`),
+`target/mbx-<number>` (`select_build_cache` in `scripts/lib/preflight-toolchain.sh`),
 so a new worktree restores from the store instead of building cold. `nextest` runs as
 `cargo-nextest` with `CARGO` set to mbx, so the `cargo test --no-run` it issues to build
 the test binaries goes through the store and nextest only runs them. `build` with
@@ -42,10 +42,10 @@ With `MIKE_BUILD_CACHE=mbx`:
   checkout's filesystem, else `.mbx-store` in the main checkout (`cx_mbx_store_dir`).
   mbx restores by hard link or clone only within one filesystem; across two it copies
   every byte, so each build directory became a full copy of its build;
-- a session builds in `target/mbx-<session>`, and each build removes the `mbx-*`
-  directories beside its own in which nothing changed for six hours
-  (`CX_MBX_SLOT_MAX_AGE_MIN`, default 360; `mbx-deploy*` stay), so a worktree that
-  many sessions worked in keeps one build per live session;
+- every session in a checkout builds in `target/mbx-1`, because rustc drops a crate's saved
+  work when the directory's path changes; a build that starts while one runs there takes the
+  next number. Each build removes the `mbx-*` directories beside its own in which nothing
+  changed for six hours (`CX_MBX_SLOT_MAX_AGE_MIN`, default 360; `mbx-deploy*` stay);
 - sccache and `RUSTC_WRAPPER` are off, and the lld `--config` arguments cx adds
   for plain cargo are not passed;
 - `MBX_TARGET_VIEWS=0` and `MBX_TARGET_SEED=0` are set, so mbx never moves,
@@ -67,7 +67,7 @@ With `MIKE_BUILD_CACHE=mbx`:
 
 Distinguish the shared **mbx store** (`MBX_CACHE_DIR`, normally
 `~/.cache/mike-mbx`) from a checkout's **build directory** (`CARGO_TARGET_DIR`,
-such as `target/mbx-<session>`). They have different owners and cleanup paths.
+such as `target/mbx-<number>`). They have different owners and cleanup paths.
 The `scripts/cargo-sweep-all` target sweep is not a substitute for mbx store
 collection. Its default discovery scope spans other projects too; inspect its
 `--dry-run` output before considering a sweep. Do not run plain Cargo in an
