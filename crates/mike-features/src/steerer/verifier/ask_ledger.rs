@@ -1,3 +1,4 @@
+use crate::llm::decisions::operator_text::asked_by_operator;
 use crate::store::persistence::memory_ask_ledger::AskLedgerEntryRow;
 use crate::store::persistence::steering::PriorFireRow;
 
@@ -33,18 +34,20 @@ pub fn classify_ask_kind(is_first: bool, text: &str) -> &'static str {
     }
 }
 
-pub fn is_operator_ask(text: &str) -> bool {
-    crate::wire::machine_text::classify(text).is_none()
-        && !crate::wire::genuine::is_tool_prompt(text)
+pub fn operator_ask(text: &str) -> Option<String> {
+    if crate::wire::genuine::is_tool_prompt(text) {
+        return None;
+    }
+    asked_by_operator(text)
 }
 
 pub fn written_by_the_operator(entries: Vec<AskLedgerEntryRow>) -> Vec<AskLedgerEntryRow> {
     entries
         .into_iter()
-        .filter(|entry| is_operator_ask(&entry.content))
-        .map(|mut entry| {
-            entry.content = crate::wire::genuine::operator_words(&entry.content);
-            entry
+        .filter_map(|mut entry| {
+            let typed = operator_ask(&entry.content)?;
+            entry.content = crate::wire::genuine::operator_words(&typed);
+            Some(entry)
         })
         .collect()
 }
@@ -166,7 +169,24 @@ mod tests {
             .map(|entry| entry.id)
             .collect();
         assert_eq!(kept, vec![1, 4]);
-        assert!(is_operator_ask("please summarise what changed today"));
+        assert!(operator_ask("please summarise what changed today").is_some());
+    }
+
+    #[test]
+    fn operator_ask_leaves_out_what_the_client_adds() {
+        for text in [
+            "Base directory for this skill: /home/u/.claude/skills/deploy\n\n# Deploy",
+            "[Image: original 1440x2857, displayed at 1298x2576. Multiply coordinates by 1.11 to map to original image.]",
+            "/compact",
+        ] {
+            assert_eq!(operator_ask(text), None, "{text}");
+        }
+        let command = "/statusline can we remove the items in the statusline";
+        assert_eq!(operator_ask(command).as_deref(), Some(command));
+        assert_eq!(
+            operator_ask("[Image #1] this one is blurry[Image: source: /tmp/1.png]").as_deref(),
+            Some("[Image #1] this one is blurry")
+        );
     }
 
     #[test]

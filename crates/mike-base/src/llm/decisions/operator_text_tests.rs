@@ -1,4 +1,4 @@
-use super::operator_text::typed_by_operator;
+use super::operator_text::{asked_by_operator, typed_by_operator};
 
 fn kept(text: &str) -> Option<String> {
     typed_by_operator(text)
@@ -94,12 +94,52 @@ fn typed_by_operator_bare_skill_name_is_none() {
 }
 
 #[test]
+fn typed_by_operator_session_id_alone_survives() {
+    let id = "fe5cb6cf-12b3-4f6d-a611-1986be9aa77d";
+    assert_eq!(kept(id).as_deref(), Some(id));
+}
+
+#[test]
+fn asked_by_operator_keeps_the_words_that_follow_a_command() {
+    let ask = "/design that animation better. that is horrible";
+    assert_eq!(asked_by_operator(ask).as_deref(), Some(ask));
+    assert_eq!(kept(ask), None);
+    assert_eq!(asked_by_operator("/commit"), None);
+    assert_eq!(
+        asked_by_operator("fix the header").as_deref(),
+        Some("fix the header")
+    );
+}
+
+#[test]
 fn typed_by_operator_image_placeholder_alone_is_none() {
     assert_eq!(kept("[Image #2]"), None);
     assert_eq!(kept("[Image #1] [Image #2]"), None);
     assert_eq!(
         kept("[Image #2] this is drawn badly").as_deref(),
         Some("[Image #2] this is drawn badly")
+    );
+}
+
+#[test]
+fn typed_by_operator_image_notes_of_the_client_are_removed() {
+    assert_eq!(
+        kept(
+            "[Image: original 2692x1420, displayed at 2576x1359. Multiply coordinates by 1.05 to map to original image.]"
+        ),
+        None
+    );
+    assert_eq!(
+        kept("[Image: source: /tmp/images/1.png] [Image: source: /tmp/images/2.png]"),
+        None
+    );
+    assert_eq!(
+        kept("[Image #1] this is drawn badly[Image: source: /tmp/images/1.png]").as_deref(),
+        Some("[Image #1] this is drawn badly")
+    );
+    assert_eq!(
+        kept("why does it say [Image: and stop").as_deref(),
+        Some("why does it say [Image: and stop")
     );
 }
 

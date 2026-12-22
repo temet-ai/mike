@@ -91,6 +91,19 @@ async fn user_prompt_trigger_skips_loop_wakeup_template_and_appends_no_ledger_ro
 }
 
 #[tokio::test]
+async fn user_prompt_trigger_skips_the_text_of_a_loaded_skill() -> anyhow::Result<()> {
+    let Some(rows) = run_user_prompt_trigger(
+        "Base directory for this skill: /home/u/.claude/skills/deploy\n\n# Deploy",
+    )
+    .await?
+    else {
+        return Ok(());
+    };
+    assert_eq!(rows, 0, "no person typed the text of a skill");
+    Ok(())
+}
+
+#[tokio::test]
 async fn user_prompt_trigger_appends_ledger_row_for_genuine_prompt() -> anyhow::Result<()> {
     let Some(rows) = run_user_prompt_trigger(GENUINE_PROMPT).await? else {
         return Ok(());

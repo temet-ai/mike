@@ -3,6 +3,7 @@ use tracing::debug;
 
 use super::super::ask_ledger::{append_ask_ledger_entry_for_turn, reauthor_intake_criteria};
 use super::super::context::{EvalTarget, FleetCtx};
+use crate::steerer::verifier::operator_ask;
 use crate::wire::genuine::is_genuine_text;
 use crate::wire::machine_text::{self, MachineTextKind};
 
@@ -68,7 +69,7 @@ fn typed_by_a_person(raw_id: u64, session_id: &str, text: &str) -> bool {
         log_machine_authored_user_prompt(raw_id, session_id, kind);
         return false;
     }
-    if !is_genuine_text(text) {
+    if !is_genuine_text(text) || operator_ask(text).is_none() {
         debug!(
             request_id = raw_id,
             session_id, "steerer fleet: non-genuine user prompt — skipping evaluation"

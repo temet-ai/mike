@@ -38,3 +38,23 @@ fn a_session_with_earlier_ledger_rows_never_gets_an_initial_row() {
 fn empty_prompts_get_no_row() {
     assert!(plan_builder_rows(&[candidate(4, 9, "   ", false)]).is_empty());
 }
+
+#[test]
+fn builder_rows_leave_out_what_no_person_typed() {
+    let rows = plan_builder_rows(&[
+        candidate(
+            5,
+            10,
+            "Base directory for this skill: /home/u/skills/deploy",
+            false,
+        ),
+        candidate(5, 11, "ship it", false),
+    ]);
+    let [row] = rows.as_slice() else {
+        panic!("one ask was typed: {rows:?}");
+    };
+    assert_eq!(
+        (row.content.as_str(), row.kind.as_str()),
+        ("ship it", "initial")
+    );
+}
