@@ -160,7 +160,7 @@ mod tests {
         for view in ["changes", "standing", "whose", "mine"] {
             assert!(text.contains(&format!("view={view}")), "{view}");
         }
-        assert!(owns(TOOL_WHAT_CHANGED) && !owns("fleet_check"));
+        assert!(owns(TOOL_WHAT_CHANGED) && !owns("list_file_writes"));
     }
 
     #[test]

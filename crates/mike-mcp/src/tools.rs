@@ -21,14 +21,6 @@ mod eval_labels;
 mod eval_metrics;
 mod eval_runs;
 mod filters;
-mod fleet_check;
-mod fleet_decide;
-mod fleet_propose;
-mod fleet_record;
-mod fleet_report;
-mod fleet_tree;
-mod fleet_views;
-mod fleets;
 mod improvement;
 mod knowledge;
 mod launches;
@@ -90,7 +82,6 @@ pub use filters::{
     TOOL_CREATE_FILTER_RULE, TOOL_DELETE_FILTER_RULE, TOOL_DRY_RUN_FILTER_RULES,
     TOOL_LIST_FILTER_RULES, TOOL_UPDATE_FILTER_RULE,
 };
-pub use fleets::{TOOL_DEFINE_FLEET, TOOL_GET_FLEET};
 pub use improvement::TOOL_GET_IMPROVEMENT_EFFECTS;
 pub use launches::{TOOL_KILL_SESSION, TOOL_LIST_LAUNCHES, TOOL_SPAWN_SESSION};
 pub use mail::{

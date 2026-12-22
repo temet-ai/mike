@@ -4,15 +4,12 @@ pub use crate::profiles::Profile;
 
 use super::{
     conditions, config_history, cross_session, diagnostics, dossier, eval_bundles, eval_labels,
-    eval_metrics, eval_runs, filters, fleets, improvement, launches, mail, memory, prompts,
-    requests, semantic, session_activity, session_notes, session_verdicts, sessions,
-    steer_questions, steering_evaluations, text_search, time_spent, turn_verdicts, turns,
-    turns_summary, workspace,
+    eval_metrics, eval_runs, filters, improvement, launches, mail, memory, prompts, requests,
+    semantic, session_activity, session_notes, session_verdicts, sessions, steer_questions,
+    steering_evaluations, text_search, time_spent, turn_verdicts, turns, turns_summary, workspace,
 };
 
 pub const CORE_TOOL_NAMES: &[&str] = &[
-    "define_fleet",
-    "get_fleet",
     "answer",
     "decline",
     "what_changed",
@@ -104,13 +101,6 @@ pub fn all_tools() -> Vec<Tool> {
     tools.extend(workspace::workspace_tools());
     tools.extend(launches::launch_tools());
     tools.extend(conditions::condition_tools());
-    tools.extend(fleets::fleet_tools());
-    tools.extend(super::fleet_tree::fleet_tree_tools());
-    tools.extend(super::fleet_check::fleet_check_tools());
-    tools.extend(super::fleet_record::fleet_record_tools());
-    tools.extend(super::fleet_propose::fleet_propose_tools());
-    tools.extend(super::fleet_report::fleet_report_tools());
-    tools.extend(super::fleet_decide::fleet_decide_tools());
     tools.extend(super::changes::changes_tools());
     tools.extend(mail::mail_tools());
     tools.extend(config_history::config_history_tools());
@@ -215,19 +205,6 @@ mod tests {
         super::super::TOOL_WAIT_FOR,
         super::super::TOOL_LIST_CONDITIONS,
         super::super::TOOL_CANCEL_CONDITION,
-        super::super::TOOL_DEFINE_FLEET,
-        super::super::TOOL_GET_FLEET,
-        "list_fleet_changes",
-        "list_fleet_results",
-        "fleet_commit",
-        "fleet_check",
-        "fleet_where",
-        "fleet_propose",
-        "fleet_split",
-        "fleet_report",
-        "get_fleet_record",
-        "fleet_verdict",
-        "fleet_decide",
         "what_changed",
         super::super::TOOL_SEND_SESSION_MESSAGE,
         super::super::TOOL_GET_SESSION_MESSAGES,

@@ -26,7 +26,6 @@ mod conditions;
 mod diagnostics;
 pub(crate) use channel::{ClaimRoutes, ClaimedChannelMessage};
 mod filters;
-mod fleets;
 mod knowledge;
 #[cfg(test)]
 mod knowledge_tests;

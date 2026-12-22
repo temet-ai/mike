@@ -4,7 +4,6 @@ use serde_json::{Map, Value};
 use crate::client::InspectClient;
 
 pub(crate) mod codex;
-pub(crate) mod retrospective;
 
 #[derive(Clone, Copy)]
 pub(crate) enum CallerSession<'a> {
@@ -12,7 +11,7 @@ pub(crate) enum CallerSession<'a> {
     Process(&'a str),
 }
 
-const SESSION_TAGGED_TOOLS: [&str; 9] = [
+const SESSION_TAGGED_TOOLS: [&str; 8] = [
     "what_changed",
     "work_thread_checkpoint",
     "work_thread_add_entry",
@@ -20,7 +19,6 @@ const SESSION_TAGGED_TOOLS: [&str; 9] = [
     "recall_similar_turns",
     "recall_project_context",
     "wait_for",
-    "get_fleet",
     "record_lesson",
 ];
 
@@ -69,7 +67,6 @@ fn supply_caller_identity(
             Value::String(session.to_string()),
         );
     }
-    supply_author(name, &mut arguments, session);
     supply_relayer(name, &mut arguments, session);
     Some(arguments)
 }
@@ -78,17 +75,6 @@ fn supply_relayer(name: &str, arguments: &mut Map<String, Value>, session: Optio
     if let Some(session) = session.filter(|value| name == "relay_label" && is_session_uuid(value)) {
         arguments
             .entry("relayed_by_session_id".to_string())
-            .or_insert_with(|| Value::String(session.to_string()));
-    }
-}
-
-fn supply_author(name: &str, arguments: &mut Map<String, Value>, session: Option<&str>) {
-    let creating = !arguments.contains_key("fleet");
-    if let Some(session) =
-        session.filter(|value| name == "define_fleet" && creating && is_session_uuid(value))
-    {
-        arguments
-            .entry("created_by".to_string())
             .or_insert_with(|| Value::String(session.to_string()));
     }
 }
@@ -193,8 +179,6 @@ async fn caller_project(
         })
 }
 
-#[cfg(test)]
-mod author_tests;
 #[cfg(test)]
 mod catalogue_tests;
 #[cfg(test)]

@@ -25,9 +25,6 @@ fn extra_arguments(tool: &str) -> Map<String, Value> {
         "get_prompt_composition" => json!({"id": "x"}),
         "list_supplied_items" => json!({"request_id": 1}),
         "wright_checks" => json!({"action": "list"}),
-        "define_fleet" => json!({"slug": "x", "project_path": "x"}),
-        "fleet_report" => json!({"exercised": {"command": "x", "exit": 0, "output_ref": "x"}}),
-        "fleet_decide" => json!({"evidence_read": ["x"]}),
         "send_session_message" => {
             json!({"to": "x", "from": "00000000-0000-4000-8000-000000000001"})
         }

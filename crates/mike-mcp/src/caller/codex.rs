@@ -94,7 +94,6 @@ pub(crate) fn requires_identity(name: &str) -> bool {
             | "write_session_note"
             | "work_thread_checkpoint"
             | "work_thread_add_entry"
-            | "define_fleet"
             | "ack_session_message"
             | "workspace_heartbeat"
     )

@@ -99,9 +99,7 @@ fn workspace_heartbeat_tool() -> Tool {
         Cow::Borrowed(TOOL_WORKSPACE_HEARTBEAT),
         Cow::Borrowed(
             "Renew this session's workspace liveness lease and check its own mailbox in one call. \
-             Served only under the `full` profile: a session launched by a fleet gets its \
-             liveness from its channel and needs no heartbeat; a session outside a fleet that \
-             wants to stay `live` on the roster calls this (MIKE_MCP_PROFILE=full). \
+             Served only under the `full` profile (MIKE_MCP_PROFILE=full). \
              Mutating. Returns `{lease_expires_at, inbox: {unconsumed, unclaimed, \
              dead_lettered_outbox}}`. Call it periodically to stay `live` on the roster; a lease \
              lapses to `stale` after 15 idle minutes, so heartbeat before a long wait. A \
@@ -223,9 +221,8 @@ fn register_workspace_session_tool() -> Tool {
              never clears an identity set mid-run. An explicit value here wins over one seeded \
              by spawn_session. Without `repo_root` the session stays unresolved and is not \
              grouped with unrelated unresolved sessions. Also the way to register when the \
-             SessionStart hook failed to. Served only under the `full` profile: a fleet seat \
-             is registered by mike at launch; a session outside a fleet whose SessionStart hook \
-             failed registers itself with this (MIKE_MCP_PROFILE=full).",
+             SessionStart hook failed to. Served only under the `full` profile \
+             (MIKE_MCP_PROFILE=full).",
         ),
         schema,
     )

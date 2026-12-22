@@ -124,9 +124,8 @@ fn confirm_message_receipt_tool() -> Tool {
              found, not that the message did not arrive. Codex capture delivery alone does not prove \
              the session read or acted on mail and does not raise confidence; its explicit ack does. \
              verify_message_read is the sender-scoped tool that \
-             reports the delivery row itself. Served only under the `full` profile: a session \
-             outside a fleet that must settle whether a peer acted on a message calls it \
-             (MIKE_MCP_PROFILE=full); a fleet seat asks the peer.",
+             reports the delivery row itself. Served only under the `full` profile \
+             (MIKE_MCP_PROFILE=full).",
         ),
         schema,
     )

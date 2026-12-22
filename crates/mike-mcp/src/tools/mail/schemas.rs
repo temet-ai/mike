@@ -257,10 +257,8 @@ pub(super) fn verify_message_read_tool() -> Tool {
              `delivered` means sent to the recipient; `consumed` means explicitly acknowledged. \
              Accepted proxy delivery alone does not prove the session read or acted on it. 404 when \
              this session did not send that message_uuid (forged, unknown, or sent by a \
-             different session). Served only under the `full` profile: a session outside a \
-             fleet that needs the delivery row of its own message calls it \
-             (MIKE_MCP_PROFILE=full); a fleet seat sees delivery in send_session_message's \
-             answer.",
+             different session). Served only under the `full` profile \
+             (MIKE_MCP_PROFILE=full).",
         ),
         schema,
     )

@@ -12,23 +12,36 @@ pub const ROUTES: &[RouteEntry] = &[
         "GET",
         "/api/fleets/by-session/{session}/status",
         Coverage::Exempt {
-            reason: "SPA drill-in from a selected fleet session; agents already hold their fleet id",
+            reason: "no session asks for it",
         },
     ),
-    route("POST", "/api/fleets", Coverage::Tool("define_fleet")),
+    route(
+        "POST",
+        "/api/fleets",
+        Coverage::Exempt {
+            reason: "no session asks for it",
+        },
+    ),
     route(
         "GET",
         "/api/fleets",
         Coverage::Exempt {
-            reason: "a listing for the operator's `mike fleet list` and the SPA; a session that \
-                     defines a fleet already holds its id and reads it with get_fleet",
+            reason: "a listing for the operator's `mike fleet list`",
         },
     ),
-    route("GET", "/api/fleets/{fleet}", Coverage::Tool("get_fleet")),
+    route(
+        "GET",
+        "/api/fleets/{fleet}",
+        Coverage::Exempt {
+            reason: "no session asks for it",
+        },
+    ),
     route(
         "PATCH",
         "/api/fleets/{fleet}",
-        Coverage::Tool("define_fleet"),
+        Coverage::Exempt {
+            reason: "no session asks for it",
+        },
     ),
     route(
         "POST",
@@ -49,40 +62,51 @@ pub const ROUTES: &[RouteEntry] = &[
     route(
         "GET",
         "/api/fleets/{fleet}/changes",
-        Coverage::Tool("list_fleet_changes"),
+        Coverage::Exempt {
+            reason: "no session asks for it",
+        },
     ),
     route(
         "GET",
         "/api/fleets/{fleet}/results",
-        Coverage::Tool("list_fleet_results"),
+        Coverage::Exempt {
+            reason: "no session asks for it",
+        },
     ),
     route(
         "GET",
         "/api/fleets/{fleet}/record",
-        Coverage::Tool("get_fleet_record"),
+        Coverage::Exempt {
+            reason: "no session asks for it",
+        },
     ),
     route(
         "GET",
         "/api/fleets/{fleet}/reuse",
         Coverage::Exempt {
-            reason: "asked by the launcher's check before a seat's slot command; a session \
-                     asking for itself reads list_fleet_results",
+            reason: "asked by the launcher's check before a seat's slot command",
         },
     ),
     route(
         "POST",
         "/api/fleets/{fleet}/commit",
-        Coverage::Tool("fleet_commit"),
+        Coverage::Exempt {
+            reason: "no session asks for it",
+        },
     ),
     route(
         "POST",
         "/api/fleets/{fleet}/integrate",
-        Coverage::AggregatedInto("fleet_commit"),
+        Coverage::Exempt {
+            reason: "no session asks for it",
+        },
     ),
     route(
         "POST",
         "/api/fleets/{fleet}/check",
-        Coverage::Tool("fleet_check"),
+        Coverage::Exempt {
+            reason: "no session asks for it",
+        },
     ),
     route(
         "POST",
@@ -95,39 +119,50 @@ pub const ROUTES: &[RouteEntry] = &[
     route(
         "GET",
         "/api/fleets/{fleet}/where",
-        Coverage::Tool("fleet_where"),
+        Coverage::Exempt {
+            reason: "no session asks for it",
+        },
     ),
     route(
         "POST",
         "/api/fleets/{fleet}/propose",
-        Coverage::Tool("fleet_propose"),
+        Coverage::Exempt {
+            reason: "no session asks for it",
+        },
     ),
     route(
         "POST",
         "/api/fleets/{fleet}/split",
-        Coverage::Tool("fleet_split"),
+        Coverage::Exempt {
+            reason: "no session asks for it",
+        },
     ),
     route(
         "POST",
         "/api/fleets/{fleet}/report",
-        Coverage::Tool("fleet_report"),
+        Coverage::Exempt {
+            reason: "no session asks for it",
+        },
     ),
     route(
         "POST",
         "/api/fleets/{fleet}/decide",
-        Coverage::Tool("fleet_decide"),
+        Coverage::Exempt {
+            reason: "no session asks for it",
+        },
     ),
     route(
         "POST",
         "/api/fleets/{fleet}/verdict",
-        Coverage::Tool("fleet_verdict"),
+        Coverage::Exempt {
+            reason: "no session asks for it",
+        },
     ),
     route(
         "GET",
         "/api/fleets/{fleet}/status",
         Coverage::Exempt {
-            reason: "read by `mike fleet status` and the status pane; the definition and its \
-                     missing items are already returned by get_fleet",
+            reason: "read by `mike fleet status` and the status pane",
         },
     ),
     route(
