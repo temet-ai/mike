@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use super::{KnownFolder, RepositoryFolder, project_of_same_folder, repository_folder};
-use crate::store::persistence::test_support::write_repository;
+use crate::workspace::git_repo_fixture::write_repository;
 
 struct Tree {
     dir: tempfile::TempDir,
