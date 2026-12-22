@@ -7,6 +7,7 @@ use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
 use tokio::process::{Child, Command};
 use tokio::time::timeout;
 
+use super::alarm::Alarm;
 use super::jobs::Job;
 
 const DRAIN_GRACE: Duration = Duration::from_secs(2);
@@ -90,9 +91,9 @@ fn classify(status: ExitStatus) -> RunResult {
     }
 }
 
-fn alarm_or_failure(result: RunResult, alarm_exit: Option<i32>) -> RunResult {
-    match (result, alarm_exit) {
-        (RunResult::Exited(code), Some(alarm)) if code == alarm => RunResult::Alarmed(code),
+fn alarm_or_failure(result: RunResult, alarm: Option<Alarm>) -> RunResult {
+    match (result, alarm) {
+        (RunResult::Exited(code), Some(alarm)) if code == alarm.exit => RunResult::Alarmed(code),
         (other, _) => other,
     }
 }
@@ -128,7 +129,11 @@ fn log_read_stopped(e: &std::io::Error) {
     tracing::debug!(error = %e, "scheduled_jobs: reading the script output stopped");
 }
 
-async fn collect<R: AsyncRead + Unpin>(reader: Option<R>, ring: &mut VecDeque<String>) {
+async fn collect<R: AsyncRead + Unpin>(
+    reader: Option<R>,
+    ring: &mut VecDeque<String>,
+    kept: usize,
+) {
     let Some(reader) = reader else {
         return;
     };
@@ -139,7 +144,7 @@ async fn collect<R: AsyncRead + Unpin>(reader: Option<R>, ring: &mut VecDeque<St
         match reader.read_until(b'\n', &mut line).await {
             Ok(0) => return,
             Ok(_) => {
-                if ring.len() == TAIL_LINES {
+                if ring.len() == kept {
                     ring.pop_front();
                 }
                 ring.push_back(String::from_utf8_lossy(&line).trim_end().to_owned());
@@ -156,6 +161,13 @@ fn last_lines(first: VecDeque<String>, second: VecDeque<String>) -> Vec<String> 
     let all: Vec<String> = first.into_iter().chain(second).collect();
     let skip = all.len().saturating_sub(TAIL_LINES);
     all.into_iter().skip(skip).collect()
+}
+
+fn alarm_lines(result: &RunResult, job: &Job, stdout: &VecDeque<String>) -> Option<Vec<String>> {
+    match result {
+        RunResult::Alarmed(_) => job.alarm?.lines(stdout),
+        _ => None,
+    }
 }
 
 fn unrunnable(why: String, started: Instant) -> RunReport {
@@ -214,13 +226,14 @@ pub(super) async fn run_job(root: &Path, job: &Job) -> RunReport {
     };
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
+    let stdout_needed = job.alarm.and_then(Alarm::stdout_lines_needed);
     let mut out_ring = VecDeque::new();
     let mut err_ring = VecDeque::new();
     let result = {
         let collecting = async {
             tokio::join!(
-                collect(stdout, &mut out_ring),
-                collect(stderr, &mut err_ring)
+                collect(stdout, &mut out_ring, stdout_needed.unwrap_or(TAIL_LINES)),
+                collect(stderr, &mut err_ring, TAIL_LINES)
             );
         };
         tokio::pin!(collecting);
@@ -234,9 +247,11 @@ pub(super) async fn run_job(root: &Path, job: &Job) -> RunReport {
             _ = &mut collecting => waiting.await,
         }
     };
-    let tail = last_lines(out_ring, err_ring);
+    let result = alarm_or_failure(result, job.alarm);
+    let tail =
+        alarm_lines(&result, job, &out_ring).unwrap_or_else(|| last_lines(out_ring, err_ring));
     RunReport {
-        result: schema_mismatch(alarm_or_failure(result, job.alarm_exit), &tail),
+        result: schema_mismatch(result, &tail),
         duration: started.elapsed(),
         tail,
     }
