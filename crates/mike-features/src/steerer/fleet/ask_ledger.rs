@@ -5,7 +5,7 @@ use uuid::Uuid;
 
 use super::context::FleetCtx;
 use crate::steerer::intake_criteria;
-use crate::steerer::verifier::{classify_ask_kind, is_operator_ask, written_by_the_operator};
+use crate::steerer::verifier::{classify_ask_kind, operator_ask, written_by_the_operator};
 use crate::store::persistence::acceptance_criteria::{AskSeen, NewCriterion};
 use crate::store::persistence::memory_ask_ledger::AskLedgerEntryRow;
 use crate::store::persistence::{PersistError, PersistHandle};
@@ -60,9 +60,10 @@ pub async fn append_ask_ledger_entry_for_turn(
     text: &str,
     decider: Option<&crate::llm::decisions::point::Decider>,
 ) {
-    if !is_operator_ask(text) {
+    let Some(typed) = operator_ask(text) else {
         return;
-    }
+    };
+    let text = typed.as_str();
     let Some(session_db_id) = resolve_session_db_id_for_ledger(ph, session_uuid).await else {
         return;
     };

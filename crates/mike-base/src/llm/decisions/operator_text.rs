@@ -19,8 +19,10 @@ const MACHINE_PREFIXES: [&str; 9] = [
     "\u{2713} built in",
 ];
 
+const IMAGE_NOTE: &str = "[Image: ";
+
 pub fn typed_by_operator(text: &str) -> Option<String> {
-    let kept = strip_blocks(text);
+    let kept = strip_image_notes(&strip_blocks(text));
     let trimmed = kept.trim();
     if trimmed.is_empty() || is_machine_text(trimmed) {
         return None;
@@ -67,6 +69,20 @@ fn is_image_placeholders(text: &str) -> bool {
                 .and_then(|p| p.strip_suffix(']'))
                 .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
         })
+}
+
+fn strip_image_notes(text: &str) -> String {
+    let mut kept = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some((before, note)) = rest.split_once(IMAGE_NOTE) {
+        let Some((_, after)) = note.split_once(']') else {
+            break;
+        };
+        kept.push_str(before);
+        rest = after;
+    }
+    kept.push_str(rest);
+    kept
 }
 
 fn strip_blocks(text: &str) -> String {

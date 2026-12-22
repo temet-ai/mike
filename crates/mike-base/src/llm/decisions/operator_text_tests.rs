@@ -104,6 +104,28 @@ fn typed_by_operator_image_placeholder_alone_is_none() {
 }
 
 #[test]
+fn typed_by_operator_image_notes_of_the_client_are_removed() {
+    assert_eq!(
+        kept(
+            "[Image: original 2692x1420, displayed at 2576x1359. Multiply coordinates by 1.05 to map to original image.]"
+        ),
+        None
+    );
+    assert_eq!(
+        kept("[Image: source: /tmp/images/1.png] [Image: source: /tmp/images/2.png]"),
+        None
+    );
+    assert_eq!(
+        kept("[Image #1] this is drawn badly[Image: source: /tmp/images/1.png]").as_deref(),
+        Some("[Image #1] this is drawn badly")
+    );
+    assert_eq!(
+        kept("why does it say [Image: and stop").as_deref(),
+        Some("why does it say [Image: and stop")
+    );
+}
+
+#[test]
 fn typed_by_operator_classified_machine_text_is_none() {
     assert_eq!(kept("Tool loaded."), None);
     assert_eq!(kept("<<autonomous-loop-dynamic>>"), None);
