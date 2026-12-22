@@ -251,7 +251,7 @@ fn lessons(
             session,
             request.project_id,
             &request.prompt,
-            audience,
+            audience.clone(),
         )
     });
     let selection = lesson_delivery::select_counted(PromptLessons {

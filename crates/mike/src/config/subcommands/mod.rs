@@ -23,6 +23,7 @@ pub mod eval;
 mod guard_precheck_replay;
 mod guard_report;
 mod import_dotenv;
+mod interjections_backfill;
 mod learning;
 mod learning_audit;
 mod lesson_injections;
@@ -95,6 +96,7 @@ pub enum ConfigCommand {
     #[command(subcommand)]
     Machine(machine::MachineCommand),
     OriginBackfill(OriginBackfillArgs),
+    InterjectionsBackfill(InterjectionsBackfillArgs),
     ResolveSessionProjects(session_projects::ResolveSessionProjectsArgs),
 }
 
@@ -185,6 +187,9 @@ async fn run_machine_command(cmd: ConfigCommand, cli: CliOverrides) -> Result<()
     match cmd {
         ConfigCommand::Machine(command) => machine::run(command, cli).await,
         ConfigCommand::OriginBackfill(args) => origin_backfill::origin_backfill(args, cli).await,
+        ConfigCommand::InterjectionsBackfill(args) => {
+            interjections_backfill::interjections_backfill(args, cli).await
+        }
         ConfigCommand::ResolveSessionProjects(args) => {
             session_projects::resolve_session_projects(args, cli).await
         }

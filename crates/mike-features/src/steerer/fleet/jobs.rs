@@ -1,7 +1,9 @@
 use super::accepted;
 use super::context::{EvalInputs, EvalTarget, FleetCtx, ledger_for};
+use super::interjection;
 use super::steerer_eval::{LlmCallOutcome, rollout::live_before_shadow, run_steerer_loop};
-use super::triggers::{self, response_trigger, user_prompt_trigger};
+use super::triggers::user_prompt_trigger::{self, Recorded};
+use super::triggers::{self, response_trigger};
 use crate::config::steerer::SteererConfig;
 use crate::llm::OpenRouterClient;
 use crate::session_jobs::{self, Actor, TURN_WAIT_SECS};
@@ -32,7 +34,7 @@ pub(crate) fn spawn(state: &AppState, config: SteererConfig, llm: OpenRouterClie
     session_jobs::spawn(state, Actor::Delivery, accepted::send);
 }
 
-async fn process(ctx: &FleetCtx, job: &Input, actor: Actor) -> ResultJob {
+pub(super) async fn process(ctx: &FleetCtx, job: &Input, actor: Actor) -> ResultJob {
     let (Some(db), Some(request)) = (&ctx.persist, job.request_id) else {
         return Ok(Completion::Skip);
     };
@@ -66,6 +68,13 @@ async fn process(ctx: &FleetCtx, job: &Input, actor: Actor) -> ResultJob {
     {
         return Ok(Completion::Skip);
     }
+    let turn = match job.claim.input_turn_id {
+        Some(turn) => Some(turn),
+        None => turn_of(db, request).await?,
+    };
+    if interjection::opened_turn(db, turn).await? {
+        return Ok(Completion::Skip);
+    }
     accepted::run(
         ctx,
         db,
@@ -96,14 +105,14 @@ async fn intake(
     else {
         return Ok(Completion::Failure("enrolment_lookup"));
     };
-    let human = user_prompt_trigger::record_prompt(
+    let recorded = user_prompt_trigger::record_prompt(
         ctx,
         target,
         job.session_uuid,
         job.claim.session_id(),
         &prompt,
     )
-    .await;
+    .await?;
     let mut steps = Vec::new();
     let completed = req.completed_at.unwrap_or_else(Utc::now);
     let judged = ctx.config.force_fire
@@ -112,7 +121,7 @@ async fn intake(
         || turn_of(db, job.source_id).await?.is_some();
     for (n, s) in live_before_shadow(&selection.steerers).iter().enumerate() {
         let mut add = |event, deadline| steps.push((s.uuid.to_string(), event, deadline, n as i64));
-        if judged && human && s.trigger_point == "user_prompt" {
+        if judged && recorded == Recorded::Prompt && s.trigger_point == "user_prompt" {
             add("user_prompt", completed)
         }
         if judged

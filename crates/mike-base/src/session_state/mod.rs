@@ -2,6 +2,7 @@ pub mod actors;
 pub mod contexts;
 pub mod current;
 pub mod identity;
+pub mod interjection;
 pub mod kind;
 pub mod lifecycle;
 pub mod origin;

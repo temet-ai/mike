@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE memory.interjections\n                    SET kind = $2, probability = $3, classified_at = now()\n                  WHERE request_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Float4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "979d23f40928abf2847f147a0e35df04c4bf5d8de9572d2d2ee766771f061119"
+}

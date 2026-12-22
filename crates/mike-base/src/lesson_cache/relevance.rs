@@ -63,29 +63,34 @@ pub struct Selection<'a> {
     pub semantic_ready: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SessionAudience {
     Operator,
     Unattended,
+    Stage { key: String, attended: bool },
 }
 
 impl SessionAudience {
-    pub fn admits(self, lesson: &InjectableLesson) -> bool {
+    pub fn admits(&self, lesson: &InjectableLesson) -> bool {
+        if let Some(LessonAudience::StageRole(role)) = &lesson.audience {
+            return matches!(self, Self::Stage { key, .. } if key == role);
+        }
         match self {
-            Self::Operator => true,
-            Self::Unattended => lesson.audience == Some(LessonAudience::Any),
+            Self::Operator | Self::Stage { attended: true, .. } => true,
+            Self::Unattended | Self::Stage { .. } => lesson.audience == Some(LessonAudience::Any),
         }
     }
 
-    pub fn code(self) -> &'static str {
+    pub fn code(&self) -> &'static str {
         match self {
             Self::Operator => "operator",
             Self::Unattended => "unattended",
+            Self::Stage { .. } => "stage",
         }
     }
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct Ask<'q> {
     pub session: &'q str,
     pub query: &'q str,

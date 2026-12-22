@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH added AS (\n                       INSERT INTO memory.interjections (session_id, request_id, text, created_at)\n                       SELECT r.session_id, r.id, $2, r.created_at\n                         FROM requests.requests r\n                        WHERE r.id = $1\n                       ON CONFLICT (request_id) DO NOTHING\n                       RETURNING kind)\n                   SELECT kind IS NULL AS \"unclassified!\" FROM added\n                   UNION ALL\n                   SELECT kind IS NULL FROM memory.interjections WHERE request_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "unclassified!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "50e40a9d822f1d25b7e94843467a7d853b59cb2e51467989a0aed5ac8e04ad80"
+}
