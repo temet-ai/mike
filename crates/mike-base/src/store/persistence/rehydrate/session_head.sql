@@ -35,20 +35,22 @@ SELECT
      LIMIT 1
  ) newest ON TRUE
  LEFT JOIN LATERAL (
-     -- Drive from classifications scoped to (session_id, kind_id) so the
-     -- planner can use idx_pk_classifications_session_kind. A session is
-     -- named after its first prompt, a person's or its launcher's. The kind
-     -- ids are resolved via an uncorrelated subquery (runs once, not per
-     -- outer row).
+     -- A session is named after its first prompt, a person's or its
+     -- launcher's: one lookup per kind on idx_pk_classifications_session_kind.
+     -- The `+ 0` is needed: a bare min() or an ORDER BY ... LIMIT 1 on
+     -- request_id lets the planner walk the whole table in request order
+     -- for a session with many rows.
      SELECT COALESCE(ot.user_prompt, sr.human_prompt) AS user_prompt
        FROM (
-           SELECT pk_cls.request_id
-             FROM prompt_kinds.classifications pk_cls
-            WHERE pk_cls.session_id = $1
-              AND pk_cls.kind_id IN (SELECT id FROM prompt_kinds.kinds
-                                      WHERE code IN ('operator', 'launcher-prompt'))
-            ORDER BY pk_cls.request_id ASC
-            LIMIT 1
+           SELECT min(of_kind.request_id) AS request_id
+             FROM prompt_kinds.kinds pk_kinds
+            CROSS JOIN LATERAL (
+                SELECT min(pk_cls.request_id + 0) AS request_id
+                  FROM prompt_kinds.classifications pk_cls
+                 WHERE pk_cls.session_id = $1
+                   AND pk_cls.kind_id = pk_kinds.id
+            ) of_kind
+            WHERE pk_kinds.code IN ('operator', 'launcher-prompt')
        ) first_cls
        JOIN memory.operator_turns ot ON ot.start_request_id = first_cls.request_id
        LEFT JOIN requests.requests sr ON sr.id = first_cls.request_id

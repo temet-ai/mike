@@ -3732,7 +3732,7 @@ neither for nor against a lesson. `/api/supplied-items/figures` counts the last 
 | `rationale`, `evidence` | `TEXT NOT NULL` | The model's reason and the words that decided it |
 | `model`, `input_text` | `TEXT NOT NULL` | The model and the exact input |
 | `judged_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | Set again when the verdict is replaced |
-| `question_set` | `TEXT NULL` | The Jev question set that wrote the verdict (`supply_verdict_v5` now); NULL for the model judge. Added by `20261230100000` (#678), which marked earlier Jev rows `supply_verdict_v4` from 2026-12-10 20:16 UTC and `supply_verdict_v3` before. The supply-verdict pass judges a Jev verdict under an older set again and replaces it, unless it has a hand verdict |
+| `question_set` | `TEXT NULL` | The Jev question set that wrote the verdict (`supply_verdict_v5` now, `supply_verdict_program_v1` for a turn a launcher opened); NULL for the model judge. Added by `20261230100000` (#678), which marked earlier Jev rows `supply_verdict_v4` from 2026-12-10 20:16 UTC and `supply_verdict_v3` before. The supply-verdict pass judges a Jev verdict under an older set again and replaces it, unless it has a hand verdict |
 | `hand_verdict` | `TEXT NULL` | Same CHECK set; NULL exactly when `hand_checked_at` is |
 | `hand_checked_by`, `hand_checked_at` | `TEXT`, `TIMESTAMPTZ` | Who checked and when |
 

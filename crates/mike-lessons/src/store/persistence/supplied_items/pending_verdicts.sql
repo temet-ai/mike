@@ -39,7 +39,6 @@ eligible AS (
               OR m.value->>'source_revision' IS DISTINCT FROM rev.source_revision)))
        AND ot.closed_at IS NOT NULL
        AND ot.closed_at < $3
-       AND f.prompt_kind = 'genuine'
        AND f.next_state <> 'pending'
        AND NOT EXISTS (
            SELECT 1 FROM memory.operator_turns st
@@ -75,7 +74,7 @@ SELECT i.id AS "id!", i.supplied_at AS "supplied_at!",
        rev.source_revision AS "source_revision!", i.item_kind AS "item_kind!", i.route AS "route!",
        i.item_text AS "item_text!", i.session_id AS "session_id!",
        s.session_uuid AS "session_uuid!", ot.id AS "turn_id!",
-       ot.user_prompt AS "user_prompt?", ot.final_assistant_text AS "final_assistant_text?",
+       f.prompt_kind AS "prompt_kind!", ot.user_prompt AS "user_prompt?", ot.final_assistant_text AS "final_assistant_text?",
        ot.tools_used AS "tools_used?", ot.files_touched AS "files_touched?",
        ot.reaction AS "reaction?", nxt.human_prompt AS "next_message?",
        f.reply_window_segment_ids AS "span_turn_ids!"

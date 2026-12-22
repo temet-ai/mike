@@ -11,7 +11,7 @@ SELECT i.item_kind, i.route,
        count(*) FILTER (WHERE coalesce((m.value->>'failures')::int, 0) > 0) AS "failing!",
        count(*) FILTER (WHERE m.value->>'outcome' = 'unsure') AS "unresolved!",
        count(*) FILTER (WHERE v.question_set IS NOT NULL AND v.hand_verdict IS NULL
-           AND v.question_set <> $2) AS "historical_pending!"
+           AND v.question_set <> ALL($2::text[])) AS "historical_pending!"
   FROM memory.supplied_items i
   JOIN sessions.sessions s ON s.id = i.session_id
   LEFT JOIN state.session_memos m ON m.session_uuid = s.session_uuid
