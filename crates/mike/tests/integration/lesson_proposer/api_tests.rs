@@ -84,7 +84,6 @@ async fn seed_pending_lesson(f: &Fixture, base_id: i64) -> anyhow::Result<(i64, 
         .lessons()
         .create_candidate_lesson(
             NewCandidateLesson {
-                project_id: f.project_id,
                 kind: "correction",
                 text: "always run the tests before claiming they pass",
                 source_turn_id: turn,
@@ -107,7 +106,8 @@ async fn seed_pending_lesson(f: &Fixture, base_id: i64) -> anyhow::Result<(i64, 
                 reason: "generalises",
             },
         )
-        .await?;
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("the session has no project"))?;
     Ok((lesson_id, turn))
 }
 
