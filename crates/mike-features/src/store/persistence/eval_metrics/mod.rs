@@ -8,6 +8,7 @@ pub mod band;
 pub mod new_rates;
 pub mod reads;
 pub mod rollup;
+pub mod settled_demotions;
 pub mod shift;
 pub mod sql_accuracy;
 pub mod sql_base_rate;

@@ -83,7 +83,18 @@ async fn switch_off(persist: &PersistHandle, svc: &SteeringService, w: &SteererL
     }
 }
 
+async fn clear_settled(persist: &PersistHandle) {
+    let settled = ok_or_warn(
+        persist.eval().clear_settled_demotions().await,
+        "steerer_demotion.clear_settled",
+    );
+    for subject in settled.into_iter().flatten() {
+        tracing::info!(%subject, "steerer demotion: alarm closed, the steerer is on again or gone");
+    }
+}
+
 pub async fn run_steerer_demotion(persist: &PersistHandle, svc: &SteeringService) {
+    clear_settled(persist).await;
     let floor = Utc::now() - chrono::Duration::hours(WINDOW_HOURS);
     let Some(windows) = ok_or_warn(
         persist.steerer().steerer_label_windows(floor).await,
