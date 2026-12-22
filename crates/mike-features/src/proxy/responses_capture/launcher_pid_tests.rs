@@ -166,23 +166,36 @@ async fn launcher_pid_reaped_before_its_exchange_is_recorded_stays_ended() -> an
     Ok(())
 }
 
+async fn capture_during_an_outage(h: &mut Harness, turn: Request<Body>) -> anyhow::Result<()> {
+    let mut without_database = h.state.clone();
+    without_database.persist = None;
+    let response = routes(without_database).oneshot(turn).await?;
+    response.into_body().collect().await?;
+    assert!(next_recorded(h).await.is_err());
+    h.state.tasks.close();
+    h.state.tasks.wait().await;
+    h.state.tasks.reopen();
+    Ok(())
+}
+
 #[tokio::test]
 async fn launcher_pid_survives_capture_recovery_after_an_outage() -> anyhow::Result<()> {
     let Some((_upstream, mut h, session)) = started().await? else {
         return Ok(());
     };
-    let mut without_database = h.state.clone();
-    without_database.persist = None;
-    let response = routes(without_database)
-        .oneshot(turn(4242, session)?)
-        .await?;
-    response.into_body().collect().await?;
-    assert!(next_recorded(&mut h).await.is_err());
-    h.state.tasks.close();
-    h.state.tasks.wait().await;
+    capture_during_an_outage(&mut h, turn(4242, session)?).await?;
 
     super::recovery::recover(h.state.clone()).await;
 
     assert_eq!(registration(&h, session).await?.0, Some(4242));
+
+    capture_during_an_outage(&mut h, turn(GONE_PID, session)?).await?;
+    super::recovery::recover(h.state.clone()).await;
+
+    assert_eq!(
+        registration(&h, session).await?.0,
+        Some(4242),
+        "a recovered capture leaves a held registration with the process that holds it"
+    );
     Ok(())
 }

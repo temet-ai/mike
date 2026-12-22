@@ -87,7 +87,7 @@ pub struct ResponsesState {
     pub client: reqwest::Client,
     pub upstreams: Arc<Upstreams>,
     pub persist: Option<PersistHandle>,
-    pub registered: Arc<Mutex<HashMap<uuid::Uuid, Instant>>>,
+    pub registered: Arc<Mutex<HashMap<(uuid::Uuid, Option<i32>), Instant>>>,
     pub recorded: Option<mpsc::UnboundedSender<Result<i64, String>>>,
     pub slots: Arc<Semaphore>,
     pub capture_root: Option<Arc<PathBuf>>,
