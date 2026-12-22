@@ -106,18 +106,9 @@ async fn an_unknown_launcher_or_kind_is_400() -> anyhow::Result<()> {
     Ok(())
 }
 
-#[tokio::test]
-async fn interjections_are_listed_by_filter_and_counted_by_week() -> anyhow::Result<()> {
-    let Some(db) = acquire_ephemeral_db().await? else {
-        return Ok(());
-    };
-    let handle = db.persist().await?;
-    seed(&handle).await?;
-    let mut state = AppState::new(ProxyConfig::for_tests_in_memory()).await?;
-    state.persist = Some(handle);
-
+fn filter_cases() -> Vec<(ListQuery, Vec<&'static str>)> {
     let none = ListQuery::default;
-    let cases = [
+    vec![
         (
             none(),
             vec!["ship it", "why so long", "do not rerun the tests"],
@@ -179,8 +170,20 @@ async fn interjections_are_listed_by_filter_and_counted_by_week() -> anyhow::Res
             },
             vec!["ship it"],
         ),
-    ];
-    for (query, expected) in cases {
+    ]
+}
+
+#[tokio::test]
+async fn interjections_are_listed_by_filter_and_counted_by_week() -> anyhow::Result<()> {
+    let Some(db) = acquire_ephemeral_db().await? else {
+        return Ok(());
+    };
+    let handle = db.persist().await?;
+    seed(&handle).await?;
+    let mut state = AppState::new(ProxyConfig::for_tests_in_memory()).await?;
+    state.persist = Some(handle);
+
+    for (query, expected) in filter_cases() {
         let asked = format!("{query:?}");
         assert_eq!(words(&state, query).await?, expected, "{asked}");
     }
