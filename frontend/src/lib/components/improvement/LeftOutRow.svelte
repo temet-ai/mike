@@ -106,9 +106,11 @@ and the whole of what it then found missing.
 		display: inline-flex;
 		flex: 0 0 auto;
 		align-items: center;
+		align-self: flex-start;
 		gap: var(--space-1);
-		padding: 0 var(--space-4) 0 var(--space-2);
+		padding: var(--space-3) var(--space-4) var(--space-3) var(--space-2);
 		font-size: var(--text-xs);
+		line-height: var(--leading-body);
 		color: var(--interactive-active-fg);
 		text-decoration: underline;
 		text-underline-offset: 2px;

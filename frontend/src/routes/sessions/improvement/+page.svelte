@@ -289,8 +289,8 @@ See artifacts/2026-09-29/judge-pages-redesign/SPEC.md §1.
 				<section class="imp-sub" aria-labelledby="imp-left-out-hd">
 					<h2 class="imp-h2" id="imp-left-out-hd">What sessions had left out</h2>
 					<p class="imp-note">
-						Before a session stops it can be held once and shown everything you asked, word for
-						word. These are the things it then found it had not done.
+						Before a session stops it can be held once and shown everything you asked. Each row is a
+						session that then found something missing; open it to read what.
 					</p>
 					<LeftOut
 						checks={finishChecks}

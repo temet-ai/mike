@@ -54,7 +54,7 @@ one line saying so; a failed load shows the load error with a retry.
 	</p>
 {:else}
 	<div class="lo">
-		<div class="lo-panel edge mech-group" data-slot="left-out-weeks">
+		<div class="lo-panel edge mech-group" data-slot="left-out">
 			<div class="lo-top">
 				<p class="lo-figure" data-testid="left-out-figure">
 					<span class="lo-big">{latest?.finds ?? 0} of {latest?.checks ?? 0} checks</span>
@@ -89,15 +89,13 @@ one line saying so; a failed load shows the load error with a retry.
 				Each bar is a week, dated by its first day. The outline is every check, the filled part the
 				checks that found something.
 			</p>
+			{#each checks.found as find (find.turn_id)}
+				<LeftOutRow {find} />
+			{/each}
 		</div>
 		{#if checks.found.length === 0}
 			<p class="lo-empty">Every check in these weeks found that nothing was missing.</p>
 		{:else}
-			<div class="lo-list edge mech-group" data-slot="left-out-finds">
-				{#each checks.found as find (find.turn_id)}
-					<LeftOutRow {find} />
-				{/each}
-			</div>
 			<div class="lo-more">
 				<span class="lo-shown">{checks.found.length} of {checks.finds} shown, newest first</span>
 				{#if checks.next_before !== null}
@@ -131,8 +129,7 @@ one line saying so; a failed load shows the load error with a retry.
 		gap: var(--space-3);
 		min-width: 0;
 	}
-	.lo-panel,
-	.lo-list {
+	.lo-panel {
 		--edge: var(--edge-sm);
 		min-width: 0;
 	}
