@@ -128,32 +128,14 @@ fn verdict(action: WriteAction, target: i64) -> WriteTimeVerdict {
 }
 
 #[tokio::test]
-async fn sentinel_session_verdict_is_selected_after_the_session_moves() -> anyhow::Result<()> {
-    let Some(fx) = fixture(0.9, "resolved", true).await? else {
-        return Ok(());
-    };
-    place(&fx, SENTINEL).await?;
-    assert_eq!(selected(&fx).await?, Vec::new());
-
-    place(&fx, PROJECT).await?;
-    let saved = saved(&fx).await?;
-    assert_eq!(saved.candidate.verdict_id, fx.verdict_id);
-    let outcome = write(&fx, &saved, None).await?;
-    assert!(
-        matches!(outcome, WriteOutcome::Created { .. }),
-        "{outcome:?}"
-    );
-    assert_eq!(session_lesson_projects(&fx).await?, vec![fx.project_id]);
-    fx.db.cleanup().await
-}
-
-#[tokio::test]
-async fn a_deferred_correction_is_queued_again_when_its_session_is_placed() -> anyhow::Result<()> {
+async fn sentinel_session_correction_waits_for_a_project_and_its_lesson_is_in_it()
+-> anyhow::Result<()> {
     let Some(fx) = fixture(0.9, "resolved", true).await? else {
         return Ok(());
     };
     let db = &fx.handle;
     place(&fx, SENTINEL).await?;
+    assert_eq!(selected(&fx).await?, Vec::new());
     clear_queue(db).await?;
     queue(db, SESSION, fx.verdict_id).await?;
     let machine = executor(db).await?;
@@ -172,6 +154,14 @@ async fn a_deferred_correction_is_queued_again_when_its_session_is_placed() -> a
         anyhow::bail!("placing the session did not queue its correction");
     };
     assert_eq!(again.source_id, fx.verdict_id);
+    let saved = saved(&fx).await?;
+    assert_eq!(saved.candidate.verdict_id, fx.verdict_id);
+    let outcome = write(&fx, &saved, None).await?;
+    assert!(
+        matches!(outcome, WriteOutcome::Created { .. }),
+        "{outcome:?}"
+    );
+    assert_eq!(session_lesson_projects(&fx).await?, vec![fx.project_id]);
     fx.db.cleanup().await
 }
 

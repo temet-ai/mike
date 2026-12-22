@@ -278,80 +278,30 @@ fn unit_embedding() -> Vec<f32> {
 }
 
 #[tokio::test]
-async fn selects_a_resolved_corrected_verdict_regardless_of_confidence() -> anyhow::Result<()> {
+async fn selection_takes_resolved_corrections_at_any_confidence_without_evidence()
+-> anyhow::Result<()> {
     let Some(fx) = fixture(0.8, "resolved", true).await? else {
         return Ok(());
     };
+    let (db, project) = (&fx.handle, fx.project_id);
+    let unsure = seed_verdict(db, OTHER_SESSION, project, 0.5, "resolved", true).await?;
+    seed_verdict(db, OTHER_SESSION, project, 0.9, "pending", false).await?;
     let since = Utc::now() - chrono::Duration::days(1);
-    let candidates = fx
-        .handle
-        .lessons()
-        .select_correction_candidates(since, 10)
-        .await?;
-    assert_eq!(candidates.len(), 1);
-    assert_eq!(candidates[0].verdict_id, fx.verdict_id);
+    let candidates = db.lessons().select_correction_candidates(since, 10).await?;
+    let selected: Vec<i64> = candidates.iter().map(|c| c.verdict_id).collect();
+    assert_eq!(selected, vec![fx.verdict_id, unsure.verdict_id]);
     assert_eq!(
         candidates[0].correcting_message.as_deref(),
         Some("that broke the build")
     );
-    fx.db.cleanup().await?;
-    Ok(())
-}
 
-#[tokio::test]
-async fn selects_a_verdict_below_the_confidence_floor_for_downstream_gating() -> anyhow::Result<()>
-{
-    let Some(fx) = fixture(0.5, "resolved", true).await? else {
-        return Ok(());
-    };
-    let since = Utc::now() - chrono::Duration::days(1);
-    let candidates = fx
-        .handle
-        .lessons()
-        .select_correction_candidates(since, 10)
+    let similar = serde_json::json!([]);
+    db.lessons()
+        .record_evidence(no_evidence(fx.verdict_id, fx.turn_id, &similar))
         .await?;
-    assert_eq!(candidates.len(), 1);
-    assert_eq!(candidates[0].verdict_id, fx.verdict_id);
-    fx.db.cleanup().await?;
-    Ok(())
-}
-
-#[tokio::test]
-async fn excludes_a_verdict_with_no_resolved_correction() -> anyhow::Result<()> {
-    let Some(fx) = fixture(0.9, "pending", false).await? else {
-        return Ok(());
-    };
-    let since = Utc::now() - chrono::Duration::days(1);
-    let candidates = fx
-        .handle
-        .lessons()
-        .select_correction_candidates(since, 10)
-        .await?;
-    assert!(candidates.is_empty());
-    fx.db.cleanup().await?;
-    Ok(())
-}
-
-#[tokio::test]
-async fn a_verdict_already_evidenced_is_not_reselected() -> anyhow::Result<()> {
-    let Some(fx) = fixture(0.9, "resolved", true).await? else {
-        return Ok(());
-    };
-    fx.handle
-        .lessons()
-        .record_evidence(no_evidence(
-            fx.verdict_id,
-            fx.turn_id,
-            &serde_json::json!([]),
-        ))
-        .await?;
-    let since = Utc::now() - chrono::Duration::days(1);
-    let candidates = fx
-        .handle
-        .lessons()
-        .select_correction_candidates(since, 10)
-        .await?;
-    assert!(candidates.is_empty());
+    let candidates = db.lessons().select_correction_candidates(since, 10).await?;
+    let selected: Vec<i64> = candidates.iter().map(|c| c.verdict_id).collect();
+    assert_eq!(selected, vec![unsure.verdict_id]);
     fx.db.cleanup().await?;
     Ok(())
 }

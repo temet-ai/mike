@@ -5,7 +5,7 @@ use sqlx::postgres::PgPoolOptions;
 use test_db::{TestDb, seed_project};
 
 const MIGRATION_SQL: &str = include_str!(
-    "../../../mike-base/src/store/persistence/migrations/20261231211400_reattribute_sentinel_lessons.sql"
+    "../../../mike-base/src/store/persistence/migrations/20261231211500_reattribute_sentinel_lessons.sql"
 );
 
 #[derive(Debug, PartialEq, sqlx::FromRow)]
