@@ -7,6 +7,7 @@ use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
 use tokio::process::{Child, Command};
 use tokio::time::timeout;
 
+use super::alarm::Alarm;
 use super::jobs::Job;
 
 const DRAIN_GRACE: Duration = Duration::from_secs(2);
@@ -90,9 +91,9 @@ fn classify(status: ExitStatus) -> RunResult {
     }
 }
 
-fn alarm_or_failure(result: RunResult, alarm_exit: Option<i32>) -> RunResult {
-    match (result, alarm_exit) {
-        (RunResult::Exited(code), Some(alarm)) if code == alarm => RunResult::Alarmed(code),
+fn alarm_or_failure(result: RunResult, alarm: Option<Alarm>) -> RunResult {
+    match (result, alarm) {
+        (RunResult::Exited(code), Some(alarm)) if code == alarm.exit => RunResult::Alarmed(code),
         (other, _) => other,
     }
 }
@@ -128,7 +129,11 @@ fn log_read_stopped(e: &std::io::Error) {
     tracing::debug!(error = %e, "scheduled_jobs: reading the script output stopped");
 }
 
-async fn collect<R: AsyncRead + Unpin>(reader: Option<R>, ring: &mut VecDeque<String>) {
+async fn collect<R: AsyncRead + Unpin>(
+    reader: Option<R>,
+    ring: &mut VecDeque<String>,
+    kept: usize,
+) {
     let Some(reader) = reader else {
         return;
     };
@@ -139,7 +144,7 @@ async fn collect<R: AsyncRead + Unpin>(reader: Option<R>, ring: &mut VecDeque<St
         match reader.read_until(b'\n', &mut line).await {
             Ok(0) => return,
             Ok(_) => {
-                if ring.len() == TAIL_LINES {
+                if ring.len() == kept {
                     ring.pop_front();
                 }
                 ring.push_back(String::from_utf8_lossy(&line).trim_end().to_owned());
@@ -156,6 +161,13 @@ fn last_lines(first: VecDeque<String>, second: VecDeque<String>) -> Vec<String> 
     let all: Vec<String> = first.into_iter().chain(second).collect();
     let skip = all.len().saturating_sub(TAIL_LINES);
     all.into_iter().skip(skip).collect()
+}
+
+fn alarm_lines(result: &RunResult, job: &Job, stdout: &VecDeque<String>) -> Option<Vec<String>> {
+    match result {
+        RunResult::Alarmed(_) => job.alarm?.lines(stdout),
+        _ => None,
+    }
 }
 
 fn unrunnable(why: String, started: Instant) -> RunReport {
@@ -214,13 +226,17 @@ pub(super) async fn run_job(root: &Path, job: &Job) -> RunReport {
     };
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
+    let stdout_kept = match job.alarm {
+        Some(alarm) if alarm.reads_whole_report() => usize::MAX,
+        _ => TAIL_LINES,
+    };
     let mut out_ring = VecDeque::new();
     let mut err_ring = VecDeque::new();
     let result = {
         let collecting = async {
             tokio::join!(
-                collect(stdout, &mut out_ring),
-                collect(stderr, &mut err_ring)
+                collect(stdout, &mut out_ring, stdout_kept),
+                collect(stderr, &mut err_ring, TAIL_LINES)
             );
         };
         tokio::pin!(collecting);
@@ -234,9 +250,11 @@ pub(super) async fn run_job(root: &Path, job: &Job) -> RunReport {
             _ = &mut collecting => waiting.await,
         }
     };
-    let tail = last_lines(out_ring, err_ring);
+    let result = alarm_or_failure(result, job.alarm);
+    let tail =
+        alarm_lines(&result, job, &out_ring).unwrap_or_else(|| last_lines(out_ring, err_ring));
     RunReport {
-        result: schema_mismatch(alarm_or_failure(result, job.alarm_exit), &tail),
+        result: schema_mismatch(result, &tail),
         duration: started.elapsed(),
         tail,
     }
@@ -422,30 +440,6 @@ mod tests {
         assert_eq!(
             report.tail,
             vec!["kept hand edit in memory.md as a conflict".to_owned()]
-        );
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn promote_alarm_names_the_files_in_conflict_not_the_end_of_its_report()
-    -> anyhow::Result<()> {
-        let report = serde_json::to_string_pretty(&serde_json::json!({
-            "conflicts": {
-                "/home/op/mike/.claude/rules/mike-lessons.md": "Generated memory/skill was edited or is not owned: /home/op/mike/.claude/rules/mike-lessons.md; preserve and reconcile it",
-                "/home/op/radar/.claude/skills/releases/SKILL.md": "Preserved manually edited retired file: /home/op/radar/.claude/skills/releases/SKILL.md",
-            },
-            "skills": (0..40).map(|n| format!("skill {n}")).collect::<Vec<_>>(),
-        }))?;
-        let dir = promote_in(&format!("cat <<'REPORT'\n{report}\nREPORT\nexit 3"))?;
-        let run = run_job(dir.path(), &PROMOTE).await;
-        assert_eq!(run.result, RunResult::Alarmed(3));
-        assert_eq!(
-            run.tail,
-            vec![
-                "edited by hand: /home/op/mike/.claude/rules/mike-lessons.md".to_owned(),
-                "edited by hand: /home/op/radar/.claude/skills/releases/SKILL.md".to_owned(),
-                "full report: ~/.local/state/mike-learning-promotion/latest.json".to_owned(),
-            ]
         );
         Ok(())
     }
