@@ -20,7 +20,8 @@
 #         An OUT that exists is continued with its store, so a case starts from nothing only in
 #         a new one. Keep it on one filesystem, or mbx copies instead of linking.
 #
-# Needs cargo-nextest on PATH, and about 25 GB for each checkout. Results: $OUT/results.tsv.
+# Needs cargo-nextest on PATH, and disk: 30 GB for the first checkout and about 10 GB for each step
+# after it. Watch it, because mbx collects nothing here. Results: $OUT/results.tsv.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -32,6 +33,12 @@ results="$OUT/results.tsv"
 
 export SQLX_OFFLINE=true CARGO_TERM_COLOR=never MBX_DISPLAY=plain MBX_SUMMARY=full CX_NO_SWEEP=1
 export MBX_CACHE_DIR="$OUT/store"
+# mbx removes saved work first, and then the store, when the disk has less free than it wants
+# (gc.min_free_size, 10% of the disk). One build of all tests can take a small disk there, and
+# every later step is then timed without saved work. So nothing is collected here.
+export MBX_GC_MIN_FREE_SIZE="${MBX_GC_MIN_FREE_SIZE-none}" MBX_GC_MAX_SIZE="${MBX_GC_MAX_SIZE-200GiB}"
+export MBX_GC_INCREMENTAL_MAX_SIZE="${MBX_GC_INCREMENTAL_MAX_SIZE-none}"
+export MBX_GC_INCREMENTAL_MAX_AGE="${MBX_GC_INCREMENTAL_MAX_AGE-none}"
 unset DATABASE_URL MIKE_SESSION_ID CARGO_TARGET_DIR
 
 size_mb() { if [[ -e "$1" ]]; then du -sm "$1" | cut -f1; else echo 0; fi; }

@@ -395,11 +395,11 @@ prepare_mbx_build_cache() {
   unset MBX_GC_AUTO
   # mbx saves the compiler's work on every workspace crate this checkout compiles, from the
   # first build on (2.1.0 and later), and compiles a changed crate from it. cx_mbx_share_main
-  # below decides which of those builds other checkouts can restore. The limits keep the saved
-  # work from filling the disk.
+  # below decides which of those builds other checkouts can restore. The size limit holds the
+  # saved work of all checkouts together, the least recently used going first; its age is left
+  # to mbx (30 days), so a checkout still has its saved work after a break.
   export MBX_LEARNED_INCREMENTAL="${MBX_LEARNED_INCREMENTAL:-1}"
   export MBX_GC_INCREMENTAL_MAX_SIZE="${MBX_GC_INCREMENTAL_MAX_SIZE:-20GiB}"
-  export MBX_GC_INCREMENTAL_MAX_AGE="${MBX_GC_INCREMENTAL_MAX_AGE:-3d}"
   # Workspace crates such as mike-base embed their checkout path (query_file! .sql
   # paths), so a recompile in another checkout gives different bytes and every crate
   # above it misses. Sharing the workspace root makes those bytes the same everywhere.
