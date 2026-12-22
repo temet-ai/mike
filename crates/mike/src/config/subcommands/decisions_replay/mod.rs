@@ -1,3 +1,4 @@
+mod compare;
 mod correction;
 mod directive;
 mod jev;
@@ -13,6 +14,8 @@ mod text_origin_captured;
 mod turn_judge;
 mod turn_review;
 
+#[cfg(test)]
+mod compare_tests;
 #[cfg(test)]
 mod run_tests;
 #[cfg(test)]
@@ -34,6 +37,8 @@ use self::summary::Summary;
 use crate::config::CliOverrides;
 use crate::store::persistence::PersistHandle;
 
+pub use self::compare::CompareTextsArgs;
+pub(super) use self::compare::run as compare_texts;
 pub(super) use self::point::known_point;
 pub(super) use self::run::SCHEMA;
 

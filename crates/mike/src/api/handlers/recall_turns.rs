@@ -120,7 +120,7 @@ async fn answer_recall(
         None
     };
 
-    let turns: Vec<SimilarTurnDto> = ranked
+    let mut turns: Vec<SimilarTurnDto> = ranked
         .into_iter()
         .take(limit as usize)
         .map(|(row, score)| {
@@ -129,6 +129,7 @@ async fn answer_recall(
             turn
         })
         .collect();
+    add_answers(handle, &mut turns).await;
     crate::search_events::record_turn_recall(
         &state.knowledge_state(),
         body.session_id.as_deref(),
@@ -144,6 +145,23 @@ async fn answer_recall(
         pending_turns,
         rerank,
     }))
+}
+
+async fn add_answers(
+    handle: &crate::store::persistence::PersistHandle,
+    turns: &mut [SimilarTurnDto],
+) {
+    let ids: Vec<i64> = turns.iter().map(|turn| turn.turn.turn_id).collect();
+    match handle.turn_answers(&ids).await {
+        Ok(mut answers) => {
+            for turn in turns {
+                turn.turn.stop_response = answers.remove(&turn.turn.turn_id);
+            }
+        }
+        Err(e) => {
+            tracing::warn!(error = %e, "recall_similar_turns: closing answers not read");
+        }
+    }
 }
 
 const RECALL_QUERY_MAX_CHARS: usize = 4096;

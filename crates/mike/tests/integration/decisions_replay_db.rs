@@ -2,7 +2,10 @@ use chrono::{DateTime, Utc};
 use mike::store::persistence::PersistHandle;
 use mike::store::persistence::web_repo::WebPersist as _;
 
-use crate::turn_facts::{Fixture, NewTurn, Req, dev_split, fixture, insert_request, insert_turn};
+use crate::turn_facts::{
+    Fixture, NewTurn, Req, attach, dev_split, fixture, insert_request, insert_text_block,
+    insert_turn,
+};
 
 async fn closed_turn(f: &Fixture, request_id: i64, at_secs: i64) -> anyhow::Result<i64> {
     insert_request(f, &Req::primary(request_id, at_secs, "fix the parser")).await?;
@@ -129,5 +132,35 @@ async fn replay_readers_return_the_labelled_items_and_write_nothing() -> anyhow:
         .await;
     assert!(write.is_err(), "the replay connection must refuse writes");
     assert_eq!(row_counts(&f).await?, before);
+    Ok(())
+}
+
+#[tokio::test]
+async fn judge_texts_give_both_ways_of_joining_a_turns_blocks() -> anyhow::Result<()> {
+    let Some(f) = fixture().await? else {
+        return Ok(());
+    };
+    let spoke = closed_turn(&f, 9700, 0).await?;
+    let silent = closed_turn(&f, 9710, 100).await?;
+    insert_request(&f, &Req::lane(9701, "monitor_sidecar", 5)).await?;
+    attach(&f, spoke, &[9700, 9701]).await?;
+    attach(&f, silent, &[9710]).await?;
+    for (request, ord, text) in [
+        (9700, 0, "Fixed it."),
+        (9700, 1, " "),
+        (9700, 2, "The tests pass."),
+        (9701, 0, "All quiet."),
+        (9710, 0, " "),
+    ] {
+        insert_text_block(&f, request, ord, text).await?;
+    }
+
+    let texts = f.handle.web().judge_texts(&[spoke, silent]).await?;
+
+    assert_eq!(texts.len(), 1, "a turn that said nothing has no text");
+    assert_eq!(texts[0].turn_id, spoke);
+    assert_eq!(texts[0].run_together, "Fixed it. The tests pass.");
+    assert_eq!(texts[0].apart, "Fixed it.\n\nThe tests pass.");
+    f.db.cleanup().await?;
     Ok(())
 }

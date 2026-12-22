@@ -9,7 +9,7 @@ async fn seed_turn_with_blocks(
 ) -> anyhow::Result<i64> {
     insert_request(f, &Req::primary(9100, 0, "ask")).await?;
     let mut all = vec![9100];
-    let mut final_text = String::new();
+    let mut said: Vec<&str> = Vec::new();
     for (id, origin, ord, content) in blocks {
         if !all.contains(id) {
             insert_request(f, &Req::lane(*id, origin, 10 + *id - 9100)).await?;
@@ -17,14 +17,14 @@ async fn seed_turn_with_blocks(
         }
         insert_text_block(f, *id, *ord, content).await?;
         if !origin.ends_with("sidecar") {
-            final_text.push_str(content);
+            said.push(content);
         }
     }
     let last = *all.last().unwrap_or(&9100);
     let turn = insert_turn(
         f,
         &NewTurn {
-            final_text: Some(&final_text),
+            final_text: Some(&said.join("\n\n")),
             ..NewTurn::closed(9100, last, 0, 100)
         },
     )
@@ -49,7 +49,7 @@ async fn text_cut_at_before_trailing_monitor_and_suggestion_blocks() -> anyhow::
     .await?;
     let facts = f.handle.dossier().load_text_facts(&[turn]).await?;
     assert_eq!(facts.len(), 1);
-    assert_eq!(facts[0].text_chars, 4754);
+    assert_eq!(facts[0].text_chars, 4584);
     assert_eq!(facts[0].text_cut_at, 4584);
     assert_eq!(
         facts[0].last_text_origin.as_deref(),
@@ -60,7 +60,7 @@ async fn text_cut_at_before_trailing_monitor_and_suggestion_blocks() -> anyhow::
     assert_eq!(spans.len(), 3);
     assert_eq!(spans[1]["origin"], "monitor_sidecar");
     assert_eq!(spans[1]["start"], 4584);
-    assert_eq!(spans[1]["end"], 4726);
+    assert_eq!(spans[1]["end"], 4584);
     assert_eq!(spans[2]["first_request_id"], 9103);
     f.db.cleanup().await?;
     Ok(())
@@ -86,10 +86,10 @@ async fn text_spans_group_consecutive_blocks_by_origin() -> anyhow::Result<()> {
     assert_eq!(spans.len(), 2);
     assert_eq!(spans[0]["origin"], "primary");
     assert_eq!(spans[0]["start"], 0);
-    assert_eq!(spans[0]["end"], 6);
+    assert_eq!(spans[0]["end"], 10);
     assert_eq!(spans[0]["first_request_id"], 9101);
     assert_eq!(spans[0]["last_request_id"], 9102);
-    assert_eq!(facts[0].text_cut_at, 6);
+    assert_eq!(facts[0].text_cut_at, 10);
     f.db.cleanup().await?;
     Ok(())
 }
@@ -102,7 +102,7 @@ async fn turn_with_only_sidecar_text_has_cut_at_zero() -> anyhow::Result<()> {
     let turn =
         seed_turn_with_blocks(&f, &[(9101, "monitor_sidecar", 0, "status".to_string())]).await?;
     let facts = f.handle.dossier().load_text_facts(&[turn]).await?;
-    assert_eq!(facts[0].text_chars, 6);
+    assert_eq!(facts[0].text_chars, 0);
     assert_eq!(facts[0].text_cut_at, 0);
     assert!(facts[0].consistent);
     f.db.cleanup().await?;
@@ -141,8 +141,8 @@ async fn mid_turn_advisor_block_is_a_span_not_behind_cut() -> anyhow::Result<()>
     )
     .await?;
     let facts = f.handle.dossier().load_text_facts(&[turn]).await?;
-    assert_eq!(facts[0].text_chars, 17);
-    assert_eq!(facts[0].text_cut_at, 17);
+    assert_eq!(facts[0].text_chars, 12);
+    assert_eq!(facts[0].text_cut_at, 12);
     assert!(facts[0].consistent);
     let spans = facts[0].text_spans.as_array().context("spans array")?;
     assert_eq!(spans.len(), 3);
@@ -166,7 +166,7 @@ async fn multibyte_text_offsets_count_characters() -> anyhow::Result<()> {
     .await?;
     let facts = f.handle.dossier().load_text_facts(&[turn]).await?;
     assert_eq!(facts[0].text_cut_at, 12);
-    assert_eq!(facts[0].text_chars, 16);
+    assert_eq!(facts[0].text_chars, 12);
     assert!(facts[0].consistent);
     f.db.cleanup().await?;
     Ok(())
@@ -180,7 +180,7 @@ async fn text_mismatch_with_final_assistant_text_marks_row_stale() -> anyhow::Re
     let turn = seed_turn_with_blocks(&f, &[(9101, "primary", 0, "abc".to_string())]).await?;
     insert_text_block(&f, 9101, 1, "later").await?;
     let facts = f.handle.dossier().load_text_facts(&[turn]).await?;
-    assert_eq!(facts[0].text_chars, 8);
+    assert_eq!(facts[0].text_chars, 10);
     assert!(!facts[0].consistent);
     f.db.cleanup().await?;
     Ok(())
@@ -216,7 +216,7 @@ async fn sidecar_contamination_in_final_text_is_still_inconsistent() -> anyhow::
     .execute(f.handle.pool())
     .await?;
     let facts = f.handle.dossier().load_text_facts(&[turn]).await?;
-    assert_eq!(facts[0].text_chars, 12);
+    assert_eq!(facts[0].text_chars, 6);
     assert!(!facts[0].consistent);
     assert_eq!(
         facts[0].text_spans.as_array().context("spans array")?.len(),

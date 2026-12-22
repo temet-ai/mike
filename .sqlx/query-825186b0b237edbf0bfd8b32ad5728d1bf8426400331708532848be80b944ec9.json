@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT ot.id, ot.opened_by, left(ot.user_prompt, 300) AS opening,\n       ot.final_assistant_text, ot.files_touched\n  FROM memory.operator_turns ot\n WHERE ot.id = ANY($1::bigint[])\n ORDER BY ot.created_at, ot.id\n",
+  "query": "SELECT ot.id, ot.opened_by, left(ot.user_prompt, 300) AS opening,\n       said.answer, ot.files_touched\n  FROM memory.operator_turns ot\n  LEFT JOIN memory.turn_answers($1) said ON said.turn_id = ot.id\n WHERE ot.id = ANY($1::bigint[])\n ORDER BY ot.created_at, ot.id\n",
   "describe": {
     "columns": [
       {
@@ -33,14 +33,9 @@
       },
       {
         "ordinal": 3,
-        "name": "final_assistant_text",
+        "name": "answer",
         "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "memory.operator_turns",
-            "name": "final_assistant_text"
-          }
-        }
+        "origin": "Expression"
       },
       {
         "ordinal": 4,
@@ -63,9 +58,9 @@
       false,
       true,
       null,
-      true,
+      null,
       true
     ]
   },
-  "hash": "9edc3ce89f15f24fc6edace9c23443980aa620d0e89aa90d5b3d859e33fd509e"
+  "hash": "825186b0b237edbf0bfd8b32ad5728d1bf8426400331708532848be80b944ec9"
 }

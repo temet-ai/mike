@@ -162,3 +162,43 @@ async fn a_promise_before_the_registry_existed_has_no_coverage() -> anyhow::Resu
     f.db.cleanup().await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn a_promise_keeps_marking_its_phrase_when_the_turns_text_is_rewritten() -> anyhow::Result<()>
+{
+    let Some(f) = fixture().await? else {
+        return Ok(());
+    };
+    let turn = promise_turn(&f).await?;
+    let promise = "I'll report back when it finishes.";
+    for (ord, text) in [(0, "The suite is running."), (1, promise)] {
+        crate::turn_facts::insert_text_block(&f, 9100, ord, text).await?;
+    }
+    sqlx::query("UPDATE memory.operator_turns SET final_assistant_text = $2 WHERE id = $1")
+        .bind(turn)
+        .bind(format!("The suite is running.{promise}"))
+        .execute(f.handle.pool())
+        .await?;
+    step(&f).await?;
+    let before = entries(&f).await?[0].data["span"].clone();
+    sqlx::query("UPDATE memory.turn_facts SET max_request_id = 0 WHERE operator_turn_id = $1")
+        .bind(turn)
+        .execute(f.handle.pool())
+        .await?;
+
+    crate::turn_facts::resolution::build(&f).await?;
+
+    let text: String =
+        sqlx::query_scalar("SELECT final_assistant_text FROM memory.operator_turns WHERE id = $1")
+            .bind(turn)
+            .fetch_one(f.handle.pool())
+            .await?;
+    assert_eq!(text, format!("The suite is running.\n\n{promise}"));
+    let moved = |edge: usize| before[edge].as_i64().map(|at| at + 2);
+    assert_eq!(
+        entries(&f).await?[0].data["span"],
+        serde_json::json!([moved(0), moved(1)])
+    );
+    f.db.cleanup().await?;
+    Ok(())
+}

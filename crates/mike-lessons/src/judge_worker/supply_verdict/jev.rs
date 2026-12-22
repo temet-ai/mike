@@ -162,7 +162,7 @@ pub fn state(item: &PendingVerdict) -> Value {
         "tools_used": item.tools_used,
         "supplied_turn_tool_calls": tool_lines(&item.supplied_tool_calls, TOOL_BYTES),
         "files_touched": files,
-        "final_reply": tail_chars(item.final_assistant_text.as_deref().unwrap_or(""), REPLY_CHARS),
+        "final_reply": tail_chars(item.final_reply.as_deref().unwrap_or(""), REPLY_CHARS),
         "machine_turns_after": machine_turns_after(&item.span),
         "turn_reaction_recorded_by_the_turn_judge": item.reaction.as_deref().unwrap_or("none"),
         next_key: next.map(|m| head_chars(&m, NEXT_CHARS)),

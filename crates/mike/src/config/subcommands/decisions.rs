@@ -21,6 +21,7 @@ pub enum DecisionsCommand {
     Export(DecisionsExportArgs),
     ImportReplay(super::decisions_import::DecisionsImportArgs),
     Replay(super::decisions_replay::DecisionsReplayArgs),
+    CompareTexts(super::decisions_replay::CompareTextsArgs),
 }
 
 #[derive(Debug, Clone, Args)]
@@ -181,5 +182,8 @@ pub async fn run(command: DecisionsCommand, cli: CliOverrides) -> Result<()> {
         DecisionsCommand::Export(args) => export(args, cli).await,
         DecisionsCommand::ImportReplay(args) => super::decisions_import::run(args, cli).await,
         DecisionsCommand::Replay(args) => super::decisions_replay::run(args, cli).await,
+        DecisionsCommand::CompareTexts(args) => {
+            super::decisions_replay::compare_texts(args, cli).await
+        }
     }
 }

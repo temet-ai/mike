@@ -125,6 +125,13 @@ implementation considers all available history. `--out` is required and overwrit
 existing file, so choose a fresh private output path. The JSONL includes request context,
 labels and answers, not just aggregate scores. Review and redact it before sharing.
 
+`mike decisions compare-texts` measures one thing: whether the turn judge agrees with the
+hand labels as often when a turn's text blocks stand a blank line apart as when they run
+together. It puts both texts together from the captured blocks, asks the model about each
+labelled turn once, and once more where the two differ, and prints counts and shares only, with
+no session text. It writes nothing. `--dry-run` counts the turns and calls without asking,
+`--limit` and `--since` bound them, and each call can incur a charge.
+
 The replay may reconstruct context rather than reproduce the original request exactly:
 
 - Text-origin replay reads the captured request body and recomputes its signals.

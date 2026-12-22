@@ -16,7 +16,7 @@ fn item(span: Vec<SpanTurn>) -> PendingVerdict {
         turn_id: 9,
         asker: PromptAuthor::Person,
         user_prompt: Some("can you take it over and land it".to_owned()),
-        final_assistant_text: Some("Taken over; an agent is building SideNav.".to_owned()),
+        final_reply: Some("Taken over; an agent is building SideNav.".to_owned()),
         tools_used: vec!["Agent".to_owned()],
         files_touched: Vec::new(),
         reaction: None,

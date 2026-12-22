@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT s.session_id AS \"session_id!\", ot.closed_at AS \"closed_at!\",\n       ot.user_prompt AS \"user_prompt!\", ot.final_text AS \"final_text!\",\n       ot.files_touched AS \"files_touched!\"\n  FROM unnest($1::bigint[]) AS s(session_id)\n  JOIN LATERAL (\n    SELECT ot.closed_at,\n           left(COALESCE(ot.user_prompt, ''), $3::int) AS user_prompt,\n           left(COALESCE(ot.final_assistant_text, ''), $3::int) AS final_text,\n           COALESCE(ot.files_touched, ARRAY[]::text[]) AS files_touched\n      FROM memory.operator_turns ot\n     WHERE ot.session_id = s.session_id AND ot.closed_at IS NOT NULL\n     ORDER BY ot.closed_at DESC, ot.id DESC LIMIT $2\n  ) ot ON true\n ORDER BY s.session_id, ot.closed_at\n",
+  "query": "SELECT s.session_id AS \"session_id!\", ot.closed_at AS \"closed_at!\",\n       ot.user_prompt AS \"user_prompt!\",\n       left(COALESCE(said.answer, ''), $3::int) AS \"final_text!\",\n       ot.files_touched AS \"files_touched!\"\n  FROM unnest($1::bigint[]) AS s(session_id)\n  JOIN LATERAL (\n    SELECT ot.id, ot.closed_at,\n           left(COALESCE(ot.user_prompt, ''), $3::int) AS user_prompt,\n           COALESCE(ot.files_touched, ARRAY[]::text[]) AS files_touched\n      FROM memory.operator_turns ot\n     WHERE ot.session_id = s.session_id AND ot.closed_at IS NOT NULL\n     ORDER BY ot.closed_at DESC, ot.id DESC LIMIT $2\n  ) ot ON true\n  LEFT JOIN LATERAL memory.turn_answers(ARRAY[ot.id]) said ON true\n ORDER BY s.session_id, ot.closed_at\n",
   "describe": {
     "columns": [
       {
@@ -54,5 +54,5 @@
       null
     ]
   },
-  "hash": "59a2dca85f24a9dc0fea271c6425ef732a811c8cd1dd271a82f0b1b0fbf9836d"
+  "hash": "fa2e5029e055bb49cbaedc36ecbc8d776cf016b12d2af6e631bd646e2760244b"
 }

@@ -181,7 +181,7 @@ fn whole_turn() -> Aggregates {
         tools_used: strings(&["Edit", "Read", "Skill"]),
         files_touched: strings(&["/a", "/b"]),
         skills_used: strings(&["fleet"]),
-        final_assistant_text: Some("First. Second.".to_string()),
+        final_assistant_text: Some("First. \n\nSecond.".to_string()),
     }
 }
 
