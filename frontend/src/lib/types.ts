@@ -1062,7 +1062,7 @@ export interface SteererDto {
 	priority: number;
 	enabled: boolean;
 	auto_enrol: boolean;
-	kind?: 'refocus' | 'memory_keeper' | 'turn_notes' | string;
+	kind?: 'refocus' | 'memory_keeper' | string;
 	project_id?: number | null;
 	project_path?: string | null;
 	prompt?: string | null;

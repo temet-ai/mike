@@ -52,21 +52,6 @@ points![
         "Jev decides whether a lesson would change what the session does next before it is supplied."
     ),
     (
-        "commit_message",
-        "Commit message check",
-        "Jev checks a session's commit message against its diff and leaves a steering note when they disagree."
-    ),
-    (
-        "rule_check",
-        "Rule check per turn",
-        "Jev checks each turn against the project's AGENTS.md and CLAUDE.md rules."
-    ),
-    (
-        "note_gate",
-        "Steering note check",
-        "Jev checks a rule note against the turn's calls and ending before it is delivered."
-    ),
-    (
         "thread_pick",
         "Thread pick",
         "Jev picks which work thread a prompt continues, or none."
@@ -239,8 +224,7 @@ pub use fleet::{FLEET_POINTS, FleetPoint};
 
 pub fn area(point: &str) -> &'static str {
     match point {
-        "commit_message" | "rule_check" | "note_gate" | "prod_detect" | "diagnostic_phrase"
-        | "weasel_after" => "steering",
+        "prod_detect" | "diagnostic_phrase" | "weasel_after" => "steering",
         "turn_judge"
         | "correction_classifier"
         | "session_judge"
@@ -254,6 +238,10 @@ pub fn area(point: &str) -> &'static str {
         p if p.starts_with("fleet_") => "fleet",
         _ => "launch, mail and tools",
     }
+}
+
+pub fn is_registered(point: &str) -> bool {
+    POINTS.iter().any(|p| p.point == point) || FLEET_POINTS.iter().any(|p| p.point == point)
 }
 
 pub fn point_setting(key: &str) -> Option<&'static PointSetting> {
@@ -369,7 +357,7 @@ mod tests {
             ),
             (TIMEOUT_MS_KEY.to_owned(), serde_json::json!(900)),
             (
-                "decisions.note_gate.mode".to_owned(),
+                "decisions.prod_detect.mode".to_owned(),
                 serde_json::json!("shadow"),
             ),
             (
@@ -382,7 +370,7 @@ mod tests {
         assert_eq!(
             overlay
                 .decisions_point_modes
-                .get("note_gate")
+                .get("prod_detect")
                 .map(String::as_str),
             Some("shadow")
         );
@@ -392,10 +380,10 @@ mod tests {
     #[test]
     fn decisions_mode_row_outside_the_enum_keeps_the_default() {
         let overlay = crate::settings::apply_db_rows_to_overlay(vec![(
-            "decisions.note_gate.mode".to_owned(),
+            "decisions.prod_detect.mode".to_owned(),
             serde_json::json!("sometimes"),
         )]);
-        assert_eq!(overlay.decisions_point_modes.get("note_gate"), None);
+        assert_eq!(overlay.decisions_point_modes.get("prod_detect"), None);
     }
 
     #[test]

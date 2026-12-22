@@ -1,7 +1,6 @@
 pub mod delivery_gate;
 pub mod gate_probe;
 pub mod gates;
-pub mod jev_note;
 pub mod judgement;
 pub mod log;
 pub mod record;
@@ -9,7 +8,6 @@ pub mod rollout;
 pub mod steps;
 #[cfg(test)]
 pub mod tests;
-pub mod turn_notes;
 pub mod verdict_call;
 
 pub use gate_probe::steerer_gate_probe;
@@ -61,7 +59,6 @@ pub struct EvalWindow<'a> {
     eval_inputs: &'a EvalInputs,
     selection: &'a SteererSelection<'a>,
     base_llm: &'a OpenRouterClient,
-    session_uuid: Option<uuid::Uuid>,
     recorder: Option<Recorder<'a>>,
 }
 
@@ -201,10 +198,6 @@ async fn evaluate_one_steerer(
         state.outcome.abstain(Abstention::ShutDown);
         return StepOutcome::StopWindow;
     }
-    if steerer.kind == "turn_notes" {
-        turn_notes::after_turn(window, steerer).await;
-        return StepOutcome::Continue;
-    }
     if !kind_supported(steerer) {
         log_unknown_kind(steerer);
         return StepOutcome::Continue;
@@ -241,8 +234,6 @@ pub async fn run_steerer_loop(
     debounce: &mut HashMap<(String, i64), DebounceLedger>,
     outcome: &mut LlmCallOutcome,
 ) -> Option<(uuid::Uuid, SystemReminder)> {
-    let session_uuid: Option<uuid::Uuid> = target.session_id.parse().ok();
-
     let Some(base_llm) = crate::llm::key::effective_client_for_any(
         &ctx.llm,
         &ctx.key_slot,
@@ -262,7 +253,6 @@ pub async fn run_steerer_loop(
         eval_inputs,
         selection,
         base_llm: &base_llm,
-        session_uuid,
         recorder: build_recorder(ctx, target, eval_inputs).await,
     };
     let mut state = WindowState {

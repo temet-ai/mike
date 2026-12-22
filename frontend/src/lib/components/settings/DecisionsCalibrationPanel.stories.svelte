@@ -44,8 +44,8 @@
 		await expect(canvas.getByText('Turn judge')).toBeVisible();
 		await expect(canvas.getAllByRole('columnheader')).toHaveLength(9);
 		await expect(row('session_judge').textContent).toContain('$0.0025');
-		await expect(row('rule_check').textContent).toContain('not run');
-		await expect(row('commit_message').textContent).toContain('off');
+		await expect(row('prod_detect').textContent).toContain('not run');
+		await expect(row('diagnostic_phrase').textContent).toContain('off');
 		await expect(row('fleet_stop_check').textContent).toContain('per fleet');
 		await expect(row('turn_judge').textContent).toContain('33/40');
 

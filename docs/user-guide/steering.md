@@ -90,69 +90,19 @@ steerer decided. A steerer's decision is one of:
 
 A fired note can later read as processed (the session took it), expired or reverted.
 
-## Get a note about a commit or a project rule
-
-**Turn notes** is a steerer that comes with mike. When a turn ends it makes two checks:
-
-- **Commit message check.** For the turn's last `git commit`, does the message describe what the
-  commit changes, and does it leave out a substantial change? mike checks a commit only when its
-  message was written in the command itself.
-- **Rule check.** Did the turn do something your project's rules forbid, or leave out something
-  they require? The rules are the list items in `AGENTS.md`, `CLAUDE.md` and `.claude/rules/`
-  that say what must, must not, always or never happen. mike compares the turn with up to five
-  that fit what it did.
-
-For example, the `docs` session commits "Put Homebrew first on the install page", and the commit
-also changes the site's stylesheet. The note names the commit and its files, and asks Claude to
-split the extra change into its own commit or add it to the message. A rule note quotes the rule
-and its file, and asks Claude to say why if the conflict was deliberate, or to bring the work
-back in line.
-
-Both checks are answered by the small model described in [Decisions](decisions.md). To use them:
-
-1. Switch on **Steerer** and **Jev decisions** at <http://localhost:9990/settings/steering>.
-   Both need an OpenRouter key.
-2. Open **Steerers** and switch on **Turn notes**. A fresh install lists it switched off.
-3. Start a new session. It is enrolled in Turn notes when it starts. For a session that is
-   already open, [enrol it yourself](#enrol-and-disenrol-a-session).
-
-You get at most one note per turn, the commit note first. A turn gets none when another
-steerer's note went out for it, or when the session already received a steering note in the last
-60 minutes (`steerer.session_note_window_minutes`). The note goes with the session's next request
-after the turn ends. To stop one of the checks and keep the other,
-set **Commit message check** or **Rule check per turn** to **Off** in the
-[Decision points table](decisions.md#set-a-mode-for-one-point).
-
-## Check why a steering note was held
-
-A rule note passes one more check before it is sent, **Steering note check**: is the rule about
-the kind of work this turn did? In **On** mode the note is held when the score is below 0.70. A
-rule about committing, for example, is held when the turn committed nothing. If the check fails or
-is off, the note goes ahead. Commit notes do not go through it.
-
-A held note does not appear in the session's **Intervention timeline**, because it was never
-sent. To read the recorded answers, run
-`mike decisions export --point note_gate --out <FILE>`. An answer of `sent` means this check let
-the note through, not that the session received it; use the timeline to check delivery. The scores
-are a model's judgement, not proof that a rule was broken.
-
-See the [point modes](decisions.md#set-a-mode-for-one-point) and
-[what these checks send](privacy.md#steering-note-check).
-
 ## What leaves your machine
 
 - **Sent to Anthropic:** yes. A note from a steerer that corrects the session is first pushed
   to it as a message over Remote Control when the session has an open Remote Control
   connection. If it has none, or another note woke the session in the last 30 seconds, the
   note is queued: mike retries the push every 10 seconds while a connection exists, and
-  otherwise adds the note to the session's next request. Notes about efficiency, notes about a
-  subagent the session dispatched, and Turn notes are always queued for the next request.
+  otherwise adds the note to the session's next request. Notes about efficiency and notes about a
+  subagent the session dispatched are always queued for the next request.
 - **Sent to another service:** yes. Each evaluation sends the session's recent prompts,
   assistant text and a summary of tool calls to the steerer's model. The model name decides
   where: a name that begins `claude/` (for example `claude/sonnet`) runs the `claude`
   program on this machine, `codex/` runs the local Codex program, and other names such as
-  `openai/…` or `google/…` go to OpenRouter. Turn notes does not use the steerer's model; its
-  checks send [commit, rule and tool-call text](privacy.md#steering-note-check) to OpenRouter.
+  `openai/…` or `google/…` go to OpenRouter.
 - **Stored:** every decision and every note, so the Monitor and the session page can show them.
 
 See [Privacy](privacy.md) for everything mike stores or sends.

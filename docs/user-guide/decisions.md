@@ -1,14 +1,14 @@
 # Let a small model make mike's quick decisions
 
-At many places mike has to answer a small question before it acts: does this commit message match
-its diff, does this message correct the previous turn, does this mail need to wake a session now. Until
-now mike answered those with keyword lists, thresholds or a larger model. With decisions
+At many places mike has to answer a small question before it acts: does this message correct the
+previous turn, would this lesson change what the session does next, does this mail need to wake a
+session now. Until now mike answered those with keyword lists, thresholds or a larger model. With decisions
 switched on, a small, fast model called Jev (`typesafe/jev-1.14`, served by OpenRouter) answers
 the question instead. Each place where mike asks is a decision point.
 
 mike supplies the facts and acts on the answer. The question is always narrow, a yes or no or a
 choice from a short list, and Jev never writes a note or takes an action itself. A decision
-changes what mike does, such as holding a note or waking a session. It does not change what you
+changes what mike does, such as holding a lesson back or waking a session. It does not change what you
 type or what Claude Code sends to Anthropic.
 
 Decisions send text from your sessions to OpenRouter, so they are off until you turn them on.
@@ -23,24 +23,21 @@ nothing here comes from a real capture.
 
 ## Follow the example correction
 
-Continue the example from [Quickstart](quickstart.md). In the `docs` session Claude has just
-moved Homebrew to the top of the install page, as you asked, and committed the work as "Put
-Homebrew first on the install page." The commit also changes the site's stylesheet, which the
-message does not mention.
+Continue the example from [Quickstart](quickstart.md). In the `docs` session Claude listed Homebrew
+second on the install page, and you wrote "Put Homebrew first on the install page."
 
-When the turn ends, mike's **Commit message check** gives Jev the message and the diff and asks
-two questions: does the message describe the changes, and does the diff hold a substantial change
-the message leaves out? If the answers say so, mike's own code writes a short note and adds it to
-the session's next request. The [Turn notes](steering.md#get-a-note-about-a-commit-or-a-project-rule)
-steerer must be on for this.
+With the [judge](judge.md) on, mike labels the turn where Claude put Homebrew second. The **Turn
+judge** point gives Jev that turn and your next message and asks yes or no questions. Two of them
+are whether your message names something the turn got wrong and whether it asks for the same thing
+again. mike's own code turns the answers into the label, here a turn you corrected.
 
-1. Open the `docs` session, then **Session controls**, then **Steering activity**, and open
-   the **Intervention timeline**. A note that was sent has a row named **Turn notes**; open it to
-   read the text.
-2. Open **Settings**, then **Steering**, and find **Commit message check** in the **Decision
-   points** table. It counts the check even when no note was needed.
-3. Treat the answer as a model's judgement. If the message was right, Claude can say so and
-   carry on.
+1. Open **Judge** and check that **Labelling** reads **On**.
+2. Open the `docs` session a little later and find the turn before your correction. Its label says
+   how you took it.
+3. Open **Settings**, then **Steering**, and find **Turn judge** in the **Decision points** table.
+   Its **Calls** went up.
+4. Treat the label as a model's judgement. If it is wrong, set the right one on the turn; the table
+   compares Jev's answers with the labels you set.
 
 ## Switch decisions on
 
@@ -82,19 +79,10 @@ the fleet's definition, under its `decisions` keys: `stop_check`, `wake_check`, 
 itself. See [Write a fleet definition](fleets/definition.md). The switch on the Steering page
 still turns all of them off at once.
 
-Three points belong to the [Turn notes](steering.md#get-a-note-about-a-commit-or-a-project-rule)
-steerer: **Commit message check**, **Rule check per turn** and **Steering note check**. The
-first two decide whether there is something to say. The third can hold a rule note that is not
-about the work the turn did. In **Shadow**, a point still sends its input to OpenRouter and
-records the answer, but the first two send no note and the third holds none. With **Steering note
-check** off or failing, rule notes go ahead. See
-[Steering](steering.md#check-why-a-steering-note-was-held) and
-[Privacy](privacy.md#steering-note-check).
-
 ## See how well each point does
 
 mike records every call: the question, the answer, how long it took, what it cost and whether
-it changed anything. There are three places to read the results.
+it changed anything. There are two places to read the results.
 
 - **Decision points** on **Settings**, **Steering**. Each row is one point. **Calls** counts the
   answers in the last 14 days and **Applied** the ones that changed what mike did. **Fail-open**
@@ -102,7 +90,6 @@ it changed anything. There are three places to read the results.
   review judged right, shown with a 95% interval so a small sample reads as a wide range.
   **Spend** is what the calls cost, and **Findings** counts problems the periodic review found;
   open a row to read them. A row that reads **not run** has had no calls in the window.
-- The session's **Intervention timeline**, which shows the notes that were sent, as in the example above.
 - For a fleet, open the fleet, click a session, and read the **Decisions** group in the
   inspector.
 
@@ -179,5 +166,5 @@ the time one call may take, and `decisions.model` names the model. Settings are 
 | A high **Fail-open** share | Calls are timing out or being refused | Check the key and the limits above; mike is using the old path meanwhile |
 | A row reading **per fleet** | The mode comes from a fleet definition | Change it in the definition |
 
-Related pages: [Steering](steering.md) for the notes these checks send, [The judge](judge.md)
-for how turns are labelled, and [Fleets](fleets/README.md).
+Related pages: [The judge](judge.md) for how turns are labelled, [Steering](steering.md) for the
+notes a session gets, and [Fleets](fleets/README.md).

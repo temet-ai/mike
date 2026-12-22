@@ -5654,7 +5654,7 @@ One row per Jev call, for every outcome, written by `OpenRouterClient::decide` a
 |---|---|---|
 | `id` | `BIGSERIAL PRIMARY KEY` | |
 | `created_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
-| `point` | `TEXT NOT NULL` | The decision point, such as `rule_check`, `turn_judge` or `fleet_effort`; CHECK `point ~ '^[a-z][a-z0-9_]{1,62}$'`. The registered points are `POINTS` in `crates/mike-base/src/settings/meta_decisions.rs` and `FLEET_POINTS` in `crates/mike-base/src/settings/meta_decisions_fleet.rs`; rows of other points are history |
+| `point` | `TEXT NOT NULL` | The decision point, such as `turn_judge`, `text_origin` or `fleet_effort`; CHECK `point ~ '^[a-z][a-z0-9_]{1,62}$'`. The registered points are `POINTS` in `crates/mike-base/src/settings/meta_decisions.rs` and `FLEET_POINTS` in `crates/mike-base/src/settings/meta_decisions_fleet.rs`; rows of other points are history |
 | `mode` | `TEXT NOT NULL` | CHECK `IN ('shadow', 'on', 'replay', 'cli')` |
 | `question_set`, `question_set_hash` | `TEXT NOT NULL` | The point's question-set name (bumped with every wording change) and the first 8 bytes of the SHA-256 of the questions sent |
 | `thresholds` | `JSONB NOT NULL DEFAULT '{}'` | The thresholds the caller composed with, such as `{"hold_below": 0.3}` |
@@ -5762,14 +5762,11 @@ One row per steerer definition. Steerers are intervention agents that can be ena
 
 Every insert, delete and changing update publishes `proxy.row_changed` (table `steerers`, `20261120167100`).
 
-`turn-notes` (kind `turn_notes`, trigger `turn_end`, invocation `every_turn`, config `{}`) leaves the notes of the
-commit message check and the rule check. `20261231212602_remove_verifier_and_turn_guard.sql` creates it with the agent
-`turn-notes-steerer`, from the `turn_guard` row: the same on or off state, mode, authority, model, priority,
-`auto_enrol` and project, and the enrolments of the sessions active in the last seven days. The same migration:
+`20261231212602_remove_verifier_and_turn_guard.sql`:
 
 - deletes the `verifier` and `turn_guard` steerers that nothing refers to, and marks the others deleted
   (`enabled = false`, `deleted_at` set) so their evaluations, interventions, thresholds and promotions stay;
-- deletes the `steering.question_policies` rows with no promotion, the `turn_guard` toggle and 30 settings,
+- deletes the `steering.question_policies` rows with no promotion, the `turn_guard` toggle and 33 settings,
   from `config.settings` and `config.machine_settings`;
 - clears the open alarms of the kinds `steer_question_eligible`, `steer_holdback_harm` and
   `steer_wrong_wake_ceiling`, and the open `steer_question_demoted` ones that name no steerer;
@@ -5794,7 +5791,7 @@ commit message check and the rule check. `20261231212602_remove_verifier_and_tur
 | `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT NOW()` | |
 | `prompt` | `TEXT NULL` | Operator-authored system prompt (tier 1 of `resolve_verdict_system_prompt`); non-NULL/non-empty wins over the agent-composition lookup and the static default |
 | `deleted_at` | `TIMESTAMPTZ NULL` | Terminal soft-delete marker; NULL = live, non-NULL = deleted |
-| `kind` | `TEXT NOT NULL DEFAULT 'refocus'` | Steerer discriminator; `refocus` \| `memory_keeper` \| `turn_notes`, plus `verifier` and `turn_guard`, which only deleted rows kept as history carry (`steerers_kind_check` CHECK) |
+| `kind` | `TEXT NOT NULL DEFAULT 'refocus'` | Steerer discriminator; `refocus` \| `memory_keeper`, plus `verifier` and `turn_guard`, which only deleted rows kept as history carry (`steerers_kind_check` CHECK) |
 | `auto_enrol` | `BOOLEAN NOT NULL DEFAULT FALSE` | `TRUE` auto-enrols every new session at session start |
 | `trigger_point` | `TEXT NOT NULL DEFAULT 'response'` | Which event type fires this steerer; `user_prompt` \| `response` \| `turn_end` (`steerers_trigger_point_check` CHECK) |
 | `invocation` | `TEXT NOT NULL DEFAULT 'every_turn'` | `every_turn` judges every matched event; `pattern` judges only when `pattern` keywords match (`steerers_invocation_check` CHECK) |

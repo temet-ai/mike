@@ -51,38 +51,6 @@ async fn directive_with_nothing_applied_or_no_real_turn_label_gets_no_label() ->
 }
 
 #[tokio::test]
-async fn a_warning_note_followed_by_a_correction_is_right_and_by_acceptance_wrong()
--> anyhow::Result<()> {
-    let Some(env) = Env::boot(3).await? else {
-        return Ok(());
-    };
-    let turns = env.turns().await?;
-    env.set_outcome(turns[0].id, "corrected", "operator")
-        .await?;
-    env.set_outcome(turns[1].id, "accepted", "operator").await?;
-    env.set_outcome(turns[2].id, "corrected", "operator")
-        .await?;
-    let mut commit = NewRecord::new("commit_message", "warned");
-    commit.operator_turn_id = Some(turns[0].id);
-    let mut rule = NewRecord::new("rule_check", "warned");
-    rule.operator_turn_id = Some(turns[1].id);
-    let mut quiet = NewRecord::new("rule_check", "none");
-    quiet.operator_turn_id = Some(turns[2].id);
-    let (c, r, q) = (
-        env.record(commit).await?,
-        env.record(rule).await?,
-        env.record(quiet).await?,
-    );
-    assert_eq!(env.sync().await?, 2);
-    let source = "operator_reaction_after_note";
-    assert_eq!(env.labels(c).await?, vec![pair("right", source)]);
-    assert_eq!(env.labels(r).await?, vec![pair("wrong", source)]);
-    assert!(env.labels(q).await?.is_empty());
-    assert_eq!(env.sync().await?, 0);
-    env.finish().await
-}
-
-#[tokio::test]
 async fn session_judge_outcome_is_scored_against_the_operators_turn_mix() -> anyhow::Result<()> {
     let Some(env) = Env::boot(3).await? else {
         return Ok(());

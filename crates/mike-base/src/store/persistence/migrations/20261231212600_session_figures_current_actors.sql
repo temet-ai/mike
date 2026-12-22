@@ -1,5 +1,5 @@
--- session_calls_without_session no longer counts the ten actors of the removed verifier, its criteria
--- writer and the turn guard. The other measures are as 20261231211200 wrote them.
+-- session_calls_without_session no longer counts the thirteen actors of the removed verifier, its
+-- criteria writer, the turn guard and the checks that spoke through the guard. The other measures are as 20261231211200 wrote them.
 SET LOCAL lock_timeout = '2s';
 
 CREATE OR REPLACE FUNCTION state.session_actor_figures(p_from timestamptz, p_to timestamptz)
@@ -100,10 +100,9 @@ SELECT 'session_calls_without_session',
            AND c.actor = ANY (ARRAY[
                'text_origin', 'turn_judge', 'session_judge', 'session_end_judge',
                'supply_verdict', 'lesson_supply', 'correction_classifier', 'probe_session',
-               'prod_detect', 'label_prelabel', 'rule_check', 'reply_label', 'fleet_steerer',
-               'note_gate', 'directive', 'weasel_after', 'fleet_stop_check', 'fleet_wake_check',
-               'fleet_commit_message', 'commit_message', 'recall_topic', 'roster_side_call',
-               'rejudge', 'eval']))
+               'prod_detect', 'label_prelabel', 'reply_label', 'fleet_steerer', 'directive',
+               'weasel_after', 'fleet_stop_check', 'fleet_wake_check', 'fleet_commit_message',
+               'recall_topic', 'roster_side_call', 'rejudge', 'eval']))
 UNION ALL
 SELECT 'max_calls_one_session_24h',
        coalesce((SELECT max(calls) FROM rolling WHERE created_at >= p_from), 0)

@@ -162,7 +162,7 @@ footer p { color: var(--t3); font-size: 12px; margin: 0; max-width: 120ch; }
 		<div>
 			<div class="eyebrow">mike · interactive demo</div>
 			<h1>One turn, <em>live</em></h1>
-			<p class="lede">Type into the terminal and press Enter, or press <b>Play demo</b>. This local simulation follows a message through mike to Anthropic and back. Its scripted scenario includes a peer session, a subagent, mike-mcp and an optional check of the project's rules. Switch features on or off before a turn to see what changes.</p>
+			<p class="lede">Type into the terminal and press Enter, or press <b>Play demo</b>. This local simulation follows a message through mike to Anthropic and back. Its scripted scenario includes a peer session, a subagent, mike-mcp and a steerer that reads the finished turn. Switch features on or off before a turn to see what changes.</p>
 		</div>
 		<div class="bar">
 			<button class="btn primary" id="play">Play demo</button>
@@ -181,7 +181,7 @@ footer p { color: var(--t3); font-size: 12px; margin: 0; max-width: 120ch; }
 		<button class="feat" data-f="recall" aria-pressed="true"><i></i>Lessons <small>session lessons, agent_lessons</small></button>
 		<button class="feat" data-f="subagent" aria-pressed="true"><i></i>Subagent <small>Agent tool</small></button>
 		<button class="feat" data-f="mcp" aria-pressed="true"><i></i>mike-mcp call</button>
-		<button class="feat" data-f="notes" aria-pressed="true"><i></i>Steerer fleet <small>turn-notes, OpenRouter</small></button>
+		<button class="feat" data-f="notes" aria-pressed="true"><i></i>Steerer fleet <small>full-suite, OpenRouter</small></button>
 		<button class="feat" data-f="weasel" aria-pressed="false"><i></i>Weasel intercept <small>["should pass"]</small></button>
 	</div>
 
@@ -220,7 +220,7 @@ footer p { color: var(--t3); font-size: 12px; margin: 0; max-width: 120ch; }
 		</section>
 	</div>
 
-	<footer><p>A scripted local simulation: it sends no prompts or model requests. Replies, lessons, tool results and row counts are illustrative; optional web fonts may load externally. The scenario assumes working persistence, configured lesson injection and a session enrolled in <code>turn-notes</code> with the <code>rule_check</code> and <code>note_gate</code> decision points on. It shows request-time mailbox fallback with no active MCP channel or Remote Control push. Mailbox delivery prefers an active MCP channel, then Remote Control, then queued fallback; other reminder sources have separate policies. Automatic mutation features default off; ordinary subagent/MCP calls and explicitly authored mailbox messages are not feature toggles. See <code>docs/REQUEST_FLOW.md</code> and <code>docs/ARCHITECTURE.md</code> for the gates and capture limitations.</p></footer>
+	<footer><p>A scripted local simulation: it sends no prompts or model requests. Replies, lessons, tool results and row counts are illustrative; optional web fonts may load externally. The scenario assumes working persistence, configured lesson injection and a session enrolled in <code>full-suite</code>, a steerer its operator wrote. It shows request-time mailbox fallback with no active MCP channel or Remote Control push. Mailbox delivery prefers an active MCP channel, then Remote Control, then queued fallback; other reminder sources have separate policies. Automatic mutation features default off; ordinary subagent/MCP calls and explicitly authored mailbox messages are not feature toggles. See <code>docs/REQUEST_FLOW.md</code> and <code>docs/ARCHITECTURE.md</code> for the gates and capture limitations.</p></footer>
 </div>
 
 <script>
@@ -252,7 +252,7 @@ const NODES = {
 	mcp: { x: 20, y: 470, w: 175, h: 64, kind: 'agent', label: 'mike-mcp', sub: 'stdio in, HTTP out' },
 	queue: { x: 262, y: 56, w: 222, h: 76, kind: 'queue', label: 'reminder queue', sub: ['steerer + mailbox', 'drained on primary turns'] },
 	proxy: { x: 262, y: 176, w: 222, h: 244, kind: 'mike', label: 'proxy :9988', sub: '' },
-	fleet: { x: 518, y: 56, w: 210, h: 76, kind: 'fleet', label: 'steerer fleet', sub: ['turn-notes', 'off the hot path'] },
+	fleet: { x: 518, y: 56, w: 210, h: 76, kind: 'fleet', label: 'steerer fleet', sub: ['full-suite', 'off the hot path'] },
 	workers: { x: 518, y: 300, w: 210, h: 70, kind: 'mike', label: 'workers', sub: ['harvester · lesson_worker', 'judges'] },
 	inspect: { x: 518, y: 410, w: 210, h: 64, kind: 'mike', label: 'inspect API :9989', sub: '/api · /api/ws' },
 	anth: { x: 800, y: 200, w: 180, h: 96, kind: 'vendor', label: 'Anthropic API', sub: ['api.anthropic.com', 'the model'] },
@@ -397,7 +397,7 @@ function log(who, msg) {
 	$log.scrollTop = $log.scrollHeight;
 	$clock.textContent = `+${(simT / 1000).toFixed(1)}s`;
 }
-const TABLES = ['requests.requests', 'tools.uses', 'agents.dispatches', 'agents.instances', 'mailbox.messages', 'memory.lessons', 'steering.interventions', 'decisions.records', 'llm.calls'];
+const TABLES = ['requests.requests', 'tools.uses', 'agents.dispatches', 'agents.instances', 'mailbox.messages', 'memory.lessons', 'steering.interventions', 'steering.evaluations', 'llm.calls'];
 const counts = {};
 function dbInit() {
 	$db.replaceChildren();
@@ -631,24 +631,24 @@ async function turnOne(prompt, r) {
 		log('wk', 'harvester: 1 lesson (retry tests need per-test tempdirs)');
 	})) return;
 	if (F.notes) {
-		if (!await beat(r, B(), 'The turn is checked against the project\'s rules', 'When the turn has ended, the <code>turn-notes</code> steerer picks the rules in <code>AGENTS.md</code> and <code>CLAUDE.md</code> that fit its tool calls and asks Jev whether one was broken. This project\'s rule says to always run the full suite after a change, and the turn ran only the focused tests. A second question asks whether the rule is about this work. These are model judgements, not proof.', async () => {
+		if (!await beat(r, B(), 'A steerer you wrote reads the finished turn', 'When the turn has ended, the <code>full-suite</code> steerer sends your ask, the turn\'s tool calls and its answer to a model. Its prompt says to run the full suite after a change, and this turn ran only the focused tests. A note needs two model answers that agree. They are judgements, not proof.', async () => {
 			focus(['proxy', 'fleet', 'or']);
 			await go('px2fleet', C.evt, 'turn end');
-			log('fleet', 'turn-notes: no commit in this turn, so the rule check runs');
-			await go('fleet2or', C.evt, 'rule_check');
-			dbBump('llm.calls'); dbBump('decisions.records');
-			await go('or2fleet', C.bad, 'rule broken: 0.94');
-			await go('fleet2or', C.evt, 'note_gate');
-			dbBump('llm.calls'); dbBump('decisions.records');
-			await go('or2fleet', C.res, 'about this work: 0.91');
-			log('or', 'scripted answers: the calls leave out the full suite the rule asks for');
+			log('fleet', 'full-suite: judging the finished turn');
+			await go('fleet2or', C.evt, 'turn summary');
+			dbBump('llm.calls'); dbBump('steering.evaluations');
+			await go('or2fleet', C.bad, 'fires: 0.94');
+			await go('fleet2or', C.evt, 'second sample');
+			dbBump('llm.calls');
+			await go('or2fleet', C.res, 'agrees: 0.91');
+			log('or', 'scripted answers: the turn ran only the focused tests');
 		})) return;
-		if (!await beat(r, B(), 'A note is queued for your next turn', 'The steerer writes a <code>steering.interventions</code> row and queues an advisory <code>&lt;system-reminder&gt;</code>. This scenario has no live channel, so the note goes out with the next request that opens a turn.', async () => {
+		if (!await beat(r, B(), 'A note is queued for your next turn', 'The steerer writes a <code>steering.interventions</code> row and queues a <code>&lt;system-reminder&gt;</code>. This scenario has no live channel, so the note goes out with the session\'s next request.', async () => {
 			focus(['fleet', 'queue']);
-			await go('fleet2q', C.mut, 'rule note');
+			await go('fleet2q', C.mut, 'steering note');
 			dbBump('steering.interventions');
 			nudgeQueued = true;
-			log('fleet', 'queued: AGENTS.md says: "Always run the full test suite after a change."');
+			log('fleet', 'queued: "You ran only retry_. Run the full suite before you hand this over."');
 		})) return;
 	}
 	narr('✓', 'Your turn', nudgeQueued ? 'Type a follow-up, like <i>"great, ship it"</i>. The queued note will ride along with it.' : 'Type a follow-up to run a second turn, or press Reset.');
@@ -662,16 +662,16 @@ async function turnTwo(prompt, r) {
 		chip('accept');
 		log('cc', `POST /v1/messages · primary turn · "${esc(prompt.slice(0, 60))}"`);
 	})) return;
-	if (!await beat(r, B(), nudgeQueued ? 'The queued note is delivered' : 'The queue is empty', nudgeQueued ? 'The drain claims the steerer\'s reminder and appends it to your message. The model now sees which rule the last turn may have broken.' : 'Nothing was queued, so the body goes out as you wrote it.', async () => {
+	if (!await beat(r, B(), nudgeQueued ? 'The queued note is delivered' : 'The queue is empty', nudgeQueued ? 'The drain claims the steerer\'s reminder and appends it to your message. The model now sees what the last turn may have left out.' : 'Nothing was queued, so the body goes out as you wrote it.', async () => {
 		chip('drain', nudgeQueued ? 'fire' : 'pass'); focus(['queue', 'proxy']);
 		if (!nudgeQueued) return;
-		await go('q2px', C.mut, 'rule note');
-		bodyAdd('+ steerer', '<system-reminder>AGENTS.md says: "Always run the full test suite after a change." This turn may conflict with it.', 'rewritten by mike');
+		await go('q2px', C.mut, 'steering note');
+		bodyAdd('+ steerer', '<system-reminder>Steering note from the operator\'s proxy: You ran only retry_. Run the full suite before you hand this over.', 'rewritten by mike');
 		log('proxy', '+ &lt;system-reminder&gt; steerer note');
 	})) return;
 	const nudged = nudgeQueued;
 	nudgeQueued = false;
-	if (!await beat(r, B(), nudged ? 'The model runs the full suite' : 'The model acknowledges', nudged ? 'Prompted by the note, the model runs the full suite the rule asks for.' : 'This alternate scripted response adds no further verification. The simulator performs no commit or external action.', async () => {
+	if (!await beat(r, B(), nudged ? 'The model runs the full suite' : 'The model acknowledges', nudged ? 'Prompted by the note, the model runs the full suite.' : 'This alternate scripted response adds no further verification. The simulator performs no commit or external action.', async () => {
 		focus(['proxy', 'anth', 'cc']);
 		await go('px2pg', C.db, 'phase-1 stub'); dbBump('requests.requests');
 		await go('px2anth', C.req, 'forwarded');

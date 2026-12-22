@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 
 use crate::cross_session::threshold::wilson_lower_bound;
 use crate::llm::decisions::loop_store::{LabelledDecision, PointCounts};
+use crate::settings::meta_decisions::is_registered;
 use crate::steerer::decisions_score::auroc;
 use crate::store::persistence::launch_repo::LaunchPersist as _;
 use crate::store::persistence::work_threads::entry::EntryInput;
@@ -235,6 +236,7 @@ async fn run_with(
     let labelled = store.labelled_decisions(since).await?;
     let scores: Vec<PointScore> = counts
         .into_iter()
+        .filter(|c| is_registered(&c.point))
         .map(|c| score_point(c, &labelled))
         .collect();
     let finding_entry = file_findings(persist, &scores).await;

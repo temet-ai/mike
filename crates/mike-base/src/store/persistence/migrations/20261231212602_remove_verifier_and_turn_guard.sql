@@ -7,48 +7,10 @@
 -- memory.acceptance_criteria_maps. A steerer with such rows is marked deleted instead, and a policy
 -- with promotions stays, because those rows refer to them.
 --
--- The commit message check and the rule check left their notes through the turn guard's steerer. They
--- get a steerer of their own, turn-notes, which starts as the guard's was: on or off, with the same
--- mode, authority and model, and with the enrolments of the sessions active in the last week, since a
--- session is only enrolled when it starts.
+-- The commit message check and the rule check left their notes through the turn guard's steerer, and
+-- the note gate read those notes before they went out. All three go with it, and so do the settings of
+-- their decision points. What they answered stays in decisions.records.
 SET LOCAL lock_timeout = '10s';
-
-ALTER TABLE steering.steerers
-    DROP CONSTRAINT steerers_kind_check,
-    ADD CONSTRAINT steerers_kind_check
-        CHECK (kind IN ('refocus', 'memory_keeper', 'verifier', 'turn_guard', 'turn_notes'));
-
-INSERT INTO agents.agents (name, description)
-SELECT 'turn-notes-steerer',
-       'Turn notes steerer - checks the turn''s commit message and the project''s rules when a turn ends'
- WHERE NOT EXISTS (SELECT 1 FROM agents.agents WHERE lower(name) = 'turn-notes-steerer');
-
-INSERT INTO steering.steerers
-    (name, display_name, description, kind, agent_id, authority_id, default_mode_id, model, priority,
-     enabled, trigger_point, invocation, auto_enrol, config, project_id)
-SELECT 'turn-notes',
-       'Turn notes',
-       'When a turn ends, checks a commit''s message against its diff and the turn against the '
-       'project''s AGENTS.md and CLAUDE.md rules, and leaves a note when one of them does not hold. '
-       'The commit_message and rule_check decision points switch each check on.',
-       'turn_notes', a.id, g.authority_id, g.default_mode_id, g.model, g.priority,
-       g.enabled AND g.deleted_at IS NULL, 'turn_end', 'every_turn', g.auto_enrol, '{}'::jsonb,
-       g.project_id
-  FROM (SELECT * FROM steering.steerers
-         WHERE kind = 'turn_guard'
-         ORDER BY (deleted_at IS NULL) DESC, id
-         LIMIT 1) g
-  JOIN agents.agents a ON lower(a.name) = 'turn-notes-steerer';
-
-INSERT INTO steering.enrolments
-    (session_id, steerer_id, mode_id, authority_id, enrolled_at, enrolled_by, disenrolled_at)
-SELECT e.session_id, n.id, e.mode_id, e.authority_id, e.enrolled_at, e.enrolled_by, e.disenrolled_at
-  FROM steering.steerers g
-  JOIN steering.enrolments e ON e.steerer_id = g.id
-  JOIN sessions.session_lifecycle l ON l.session_id = e.session_id
-                                   AND l.last_active_at > now() - interval '7 days'
-  JOIN steering.steerers n ON n.kind = 'turn_notes'
- WHERE g.kind = 'turn_guard' AND g.deleted_at IS NULL;
 
 DELETE FROM steering.question_policies p
  WHERE NOT EXISTS (SELECT 1 FROM steering.question_promotions c WHERE c.policy_id = p.id);
@@ -73,8 +35,9 @@ DELETE FROM config.feature_toggles WHERE key = 'turn_guard';
 
 CREATE TEMP TABLE removed_settings (key text PRIMARY KEY) ON COMMIT DROP;
 INSERT INTO removed_settings (key) VALUES
-    ('decisions.criteria_contract.mode'), ('decisions.criteria_source.mode'),
-    ('decisions.ended_on.mode'), ('decisions.step_class.mode'),
+    ('decisions.commit_message.mode'), ('decisions.criteria_contract.mode'),
+    ('decisions.criteria_source.mode'), ('decisions.ended_on.mode'),
+    ('decisions.note_gate.mode'), ('decisions.rule_check.mode'), ('decisions.step_class.mode'),
     ('decisions.steerer_checklist.mode'), ('decisions.turn_guard.hold_below'),
     ('decisions.turn_guard.mode'), ('decisions.verifier_precheck.mode'),
     ('decisions.wake_recheck.mode'), ('directives.proposer.min_confirmed'),
@@ -105,7 +68,8 @@ UPDATE wright.checks
              FROM jsonb_array_elements_text(params -> 'actors') WITH ORDINALITY AS actor (name, place)
             WHERE actor.name NOT IN ('criteria_contract', 'ended_on', 'steerer_checklist', 'step_class',
                                      'criteria_source', 'verifier_precheck', 'turn_guard_precheck',
-                                     'turn_guard', 'turn_guard_label', 'wake_recheck'))),
+                                     'turn_guard', 'turn_guard_label', 'wake_recheck',
+                                     'commit_message', 'rule_check', 'note_gate'))),
        updated_at = now()
  WHERE name = 'calls_without_session';
 

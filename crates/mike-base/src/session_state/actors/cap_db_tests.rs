@@ -167,7 +167,7 @@ async fn decider_call_record_carries_subject_session_and_point() -> anyhow::Resu
 #[tokio::test]
 async fn decider_with_policy_skips_print_session_without_call() -> anyhow::Result<()> {
     calls::clear();
-    static NOTES: Policy = Policy::new("note_gate", PEOPLE).within(DAY);
+    static PRODS: Policy = Policy::new("prod_detect", PEOPLE).within(DAY);
     let fx = Fixture::new().await?;
     let session = session_row(fx.handle.pool(), fx.sentinel).await?;
     sqlx::query("UPDATE sessions.sessions SET kind = 'print', kind_rule = 'path' WHERE id = $1")
@@ -182,11 +182,11 @@ async fn decider_with_policy_skips_print_session_without_call() -> anyhow::Resul
         &base,
         &fx.handle,
         &SettingsOverlay::default(),
-        "note_gate",
+        "prod_detect",
         DecisionMode::On,
     )
     .ok_or_else(|| anyhow::anyhow!("no decider"))?
-    .with_policy(&NOTES);
+    .with_policy(&PRODS);
     let subject = DecisionSubject {
         session_id: Some(session),
         ..DecisionSubject::default()

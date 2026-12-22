@@ -171,29 +171,6 @@ Every outbound model call's full body is recorded in the database, so you can re
 
 Adding a lesson or reminder to a request sends that context to the upstream provider for that request. The rewrite itself does not require a separate model provider, but other features you enable can make the additional calls listed above. [Settings](settings.md) lists the switches and their defaults. Each feature's page says what it sends: [Memory](memory.md), [Steering](steering.md), [Judge](judge.md) and [Filters](filters.md).
 
-### Steering note check
-
-The [Turn notes](steering.md#get-a-note-about-a-commit-or-a-project-rule) steerer makes up to
-three checks when a turn ends. Each one, in **On** or **Shadow** mode, sends its input to the
-decision model on OpenRouter:
-
-- **Commit message check:** up to 1,200 characters of the commit message, the names of up to 20
-  changed files and the first 7,000 characters of the diff.
-- **Rule check per turn:** up to five of the project's rules, up to 15 of the turn's tool calls
-  and the paths of up to 15 files it wrote. A tool call is its name with its command or path, up
-  to 4,000 characters when it shares words with a rule and up to 200 otherwise.
-- **Steering note check:** the candidate note, which quotes a project rule, the first 2,000
-  characters of your ask, the last 1,500 characters of the turn's ending text, and up to the
-  last 40 tool calls, each cut to 200 characters.
-
-None of them sends tool results or the full transcript, but a diff, command, path or excerpt may
-still contain private text.
-
-Turning off **Jev decisions**, or switching off **Turn notes**, stops all three. Setting one
-point to **Off** stops that check alone. Other steering calls carry on. See
-[Steering](steering.md#check-why-a-steering-note-was-held)
-and [Decisions](decisions.md#set-a-mode-for-one-point).
-
 ### The forwarding sidecar
 
 The optional sidecar sits on `127.0.0.1:9987`, opens HTTPS connections on Claude Code's behalf and signs them with a certificate authority it generates for itself. A client that trusts that authority accepts certificates the sidecar signs for any hostname. Protect its private signing key (`ca-key.pem`), which is separate from the certificate (`ca-cert.pem`) a client loads. Keep that trust limited to the intended client; do not add the CA to your system's certificate store. Keep the sidecar on `127.0.0.1`: bound to any other address, it would let other machines reach mike's local API as if they were you.

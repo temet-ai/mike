@@ -68,8 +68,8 @@ export function calibrationFixture(
 		window_days: 14,
 		last_loop_at: '2026-11-14T06:00:00Z',
 		points: [
-			point('rule_check', 'Rule check', 'steering'),
-			point('commit_message', 'Commit message check', 'steering', { mode: 'off' }),
+			point('prod_detect', 'Prod detector', 'steering'),
+			point('diagnostic_phrase', 'Diagnostic phrases', 'steering', { mode: 'off' }),
 			point('turn_judge', 'Turn judge', 'judges', {
 				score: scoreFixture('turn_judge', {
 					findings: [

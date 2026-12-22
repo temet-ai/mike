@@ -230,8 +230,7 @@ note to end, reads everything the session wrote from the note to the end of that
 `reply-labeller-v2`, `steerer/reply_label/`), and replaces any label an older labeller version wrote
 in the last 72 hours. The operator can also mark an evaluation "right" or "wrong"
 (`POST /api/steering/evaluations/{uuid}/label`), which writes `label_source = operator`. A steerer
-whose labelled notes are mostly wrong is switched off (`steerer/reply_label/demotion.rs`). The notes
-of the `turn-notes` steerer have no evaluation row, so neither label reaches them.
+whose labelled notes are mostly wrong is switched off (`steerer/reply_label/demotion.rs`).
 
 ## 5. Measuring an action's effect, honestly
 

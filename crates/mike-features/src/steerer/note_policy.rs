@@ -130,10 +130,6 @@ pub fn after_verdict(notes: Option<&SessionNotes>, need: Need) -> Option<NoteRef
     (need < required).then_some(NoteRefusal::NeedBelowLevel)
 }
 
-pub fn refusal(notes: Option<&SessionNotes>, steerer_id: i64, need: Need) -> Option<NoteRefusal> {
-    before_judging(notes, steerer_id).or_else(|| after_verdict(notes, need))
-}
-
 pub fn stop_before_quorum(
     verdict: &SteererVerdict,
     confidence_threshold: f64,
@@ -253,25 +249,6 @@ mod tests {
         assert_eq!(before_judging(Some(&wrong_then_right), 6), None);
         let long_ago = notes(vec![note(6, 25 * 60, Some("wrong"))]);
         assert_eq!(before_judging(Some(&long_ago), 6), None);
-    }
-
-    #[test]
-    fn one_question_covers_a_producer_that_judges_before_it_asks() {
-        let after_one = notes(vec![note(6, 10, None)]);
-        assert_eq!(
-            refusal(Some(&after_one), 21, Need::Medium),
-            Some(NoteRefusal::NeedBelowLevel)
-        );
-        assert_eq!(refusal(Some(&after_one), 21, Need::High), None);
-        let three = notes(vec![
-            note(6, 5, None),
-            note(15, 20, None),
-            note(7, 59, None),
-        ]);
-        assert_eq!(
-            refusal(Some(&three), 21, Need::High),
-            Some(NoteRefusal::SessionNoteLimit)
-        );
     }
 
     #[test]

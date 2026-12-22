@@ -149,17 +149,17 @@ fn a_point_is_under_the_bar_only_with_twenty_labels_and_less_than_three_quarters
 #[tokio::test]
 async fn with_no_open_issue_one_is_created_with_the_milestone_and_the_figures() {
     let tracker = Fake::new(None, true);
-    let score = scored("note_gate", 12, 12);
+    let score = scored("prod_detect", 12, 12);
     let filed = file(
         &tracker,
         &[&score],
-        &rows("note_gate", 12, 12),
+        &rows("prod_detect", 12, 12),
         &[],
         &context(),
     )
     .await;
-    let want = title("note_gate");
-    assert_eq!(want, "fix: Jev decision point note_gate under 75% right");
+    let want = title("prod_detect");
+    assert_eq!(want, "fix: Jev decision point prod_detect under 75% right");
     assert_eq!(
         tracker.calls().await,
         vec![
@@ -171,7 +171,7 @@ async fn with_no_open_issue_one_is_created_with_the_milestone_and_the_figures() 
     assert_eq!(
         filed,
         vec![BarIssue {
-            point: "note_gate".to_owned(),
+            point: "prod_detect".to_owned(),
             issue: 501,
             action: Action::Created,
             at: context().now,

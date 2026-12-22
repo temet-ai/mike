@@ -34,12 +34,6 @@ pub(crate) fn active() -> bool {
     OUTPUT.try_with(|_| ()).is_ok()
 }
 
-pub(super) fn has_output() -> bool {
-    OUTPUT
-        .try_with(|p| p.borrow().insert.is_some())
-        .unwrap_or(false)
-}
-
 pub(crate) fn intervention(insert: Insert) {
     OUTPUT.with(|p| p.borrow_mut().insert = Some(insert));
 }

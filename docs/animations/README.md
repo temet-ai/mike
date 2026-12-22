@@ -35,8 +35,8 @@ A diagram that shows a request stub before forwarding depicts the former Claude 
 The recording is [`live-turn.html`](live-turn.html), a simulated Claude Code terminal. In
 the page, type a message, or press **Play demo**, and follow it through mike: a peer session's
 mailbox message, recalled lessons, a subagent dispatched with the Agent tool, a
-mike-mcp call, the answer streaming back, the harvester and the steerer
-fleet's `turn-notes` checking the turn against the project's rules off the hot path, and
+mike-mcp call, the answer streaming back, the harvester and a steerer the operator
+wrote judging the finished turn off the hot path, and
 the queued note arriving with your next message. Features can be switched on and off before the first turn,
 including weasel intercept. Activity, the forwarded body and the Postgres rows
 written update as it runs. Open the file in a browser from a checkout.

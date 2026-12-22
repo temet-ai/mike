@@ -38,15 +38,6 @@ fn steerer_expiry_reason(
     }
 }
 
-fn turn_note_push_delivered(
-    kind: &str,
-    pushed_at: Option<chrono::DateTime<chrono::Utc>>,
-    acked_at: Option<chrono::DateTime<chrono::Utc>>,
-) -> Option<&'static str> {
-    (kind == "turn_notes" && pushed_at.is_some() && acked_at.is_some())
-        .then_some("delivered_by_push")
-}
-
 fn push_still_in_flight(
     now: chrono::DateTime<chrono::Utc>,
     pushed_at: Option<chrono::DateTime<chrono::Utc>>,
@@ -86,9 +77,7 @@ pub async fn steerer_reminder_gate(
     let now = chrono::Utc::now();
 
     let superseded = staleness.superseded && !*advisory;
-    let reason = turn_note_push_delivered(kind, staleness.pushed_at, staleness.acked_at)
-        .or_else(|| steerer_expiry_reason(now, staleness.expires_at, superseded));
-    if let Some(reason) = reason {
+    if let Some(reason) = steerer_expiry_reason(now, staleness.expires_at, superseded) {
         expire_stale_intervention(persist, session_id, intervention_uuid, uuid, reason).await;
         log_steerer_reminder_stale(session_id, intervention_uuid, kind, reason);
         return SteererGate::Stale;
@@ -193,24 +182,7 @@ fn log_steerer_reminder_push_in_flight(session_id: &str, intervention_uuid: &str
 mod tests {
     use chrono::{Duration, Utc};
 
-    use super::{push_still_in_flight, steerer_expiry_reason, turn_note_push_delivered};
-
-    #[test]
-    fn turn_note_pushed_and_acked_is_dropped_at_drain() {
-        let now = Utc::now();
-        assert_eq!(
-            turn_note_push_delivered("turn_notes", Some(now), Some(now)),
-            Some("delivered_by_push")
-        );
-        assert_eq!(
-            turn_note_push_delivered("turn_notes", Some(now), None),
-            None
-        );
-        assert_eq!(
-            turn_note_push_delivered("refocus", Some(now), Some(now)),
-            None
-        );
-    }
+    use super::{push_still_in_flight, steerer_expiry_reason};
 
     #[test]
     fn steerer_expiry_reason_past_ttl_expired() {

@@ -10,7 +10,7 @@ summary: The shared pieces every steerer and judge uses to decide, word, send an
 
 ## What this gives you
 
-A new steerer, a new check at the end of a turn or a new piece of context for a judge takes
+A new steerer, a new question at the end of a turn or a new piece of context for a judge takes
 one small change in one named place. It then obeys the same limits, speaks in the same voice and
 is graded by the same labels as everything else that sends a session a note. Nothing about
 "may this note be sent" or "what does the judge know about this session" is written twice.
@@ -19,12 +19,12 @@ is graded by the same labels as everything else that sends a session a note. Not
 
 | Job | The one place | What it gives |
 |---|---|---|
-| May this note be sent to this session now | `crates/mike-features/src/steerer/note_policy.rs` | `before_judging` (the per-session limit and the quiet period after a wrong note), `after_verdict` (is the note needed enough), `refusal` (both, for a producer that judges first), `stop_before_quorum` (the order of checks on a verdict). One set of reasons: `session_note_limit`, `quiet_after_wrong_note`, `need_below_level`. |
+| May this note be sent to this session now | `crates/mike-features/src/steerer/note_policy.rs` | `before_judging` (the per-session limit and the quiet period after a wrong note), `after_verdict` (is the note needed enough), `stop_before_quorum` (the order of checks on a verdict). One set of reasons: `session_note_limit`, `quiet_after_wrong_note`, `need_below_level`. |
 | Which notes count | `session_notes_since` in `store/persistence/steering/recent_delivery.rs` | Notes from any steerer that were delivered, pushed or are still waiting, as of a moment, each with how the session took it. |
-| How much a note is needed | `Need` and `NEED_RUBRIC` in `steerer/verdict.rs` | Low, medium or high. A judge returns it; a producer with fixed questions declares it (`Need::Medium` in `steerer/fleet/steerer_eval/turn_notes.rs`). |
+| How much a note is needed | `Need` and `NEED_RUBRIC` in `steerer/verdict.rs` | Low, medium or high. The judge returns it with its verdict. |
 | What the judge knows about the session | The dossier's steerer sections: `SteererSection` in `dossier/view/types.rs`, rendered in `dossier/render/steerer.rs` and `steerer_notes.rs` | Named sections, loaded as of a moment, cut to a budget by one allocator. |
 | The words around a note | `steerer/inject.rs` (`build_steering_block_with`, `REPLY_LINE`) and `NUDGE_WORDING` in `steerer/verdict.rs` | The frame every note is delivered in, and the rule a judge follows when it writes one. |
-| Was the note right | `steerer/reply_label/` | Writes `outcome_label` on the note's evaluation row, which is what the quiet period and the switch-off rule read. A `turn-notes` note has no evaluation row, so it gets no such label. |
+| Was the note right | `steerer/reply_label/` | Writes `outcome_label` on the note's evaluation row, which is what the quiet period and the switch-off rule read. |
 
 ## A new steerer
 
@@ -38,15 +38,19 @@ Write no code for limits, earlier notes, operator reactions or wording. If the s
 need one of those written again, the shared piece is missing something: change the shared
 piece.
 
-## A new check at the end of a turn
+## A new question at the end of a turn
 
-A check that asks Jev fixed questions about a finished turn belongs to the `turn-notes` steerer,
-which already runs the commit message check and the rule check. Put its questions in a module of
-their own beside `steerer/commit_message/` and `steerer/rule_check/`, give it a decision point in
-`crates/mike-base/src/settings/meta_decisions.rs`, and call it from `after_turn` in
-`steerer/fleet/steerer_eval/turn_notes.rs`. `after_turn` has asked the note rule by then, and
-`jev_note::deliver` records and queues the note. A turn gets one note at most, so decide where the
-new check stands in the order.
+Where it goes depends on what its answer does.
+
+- **The answer can become a note.** Make it a steerer with `trigger_point = 'turn_end'` and put the
+  question in its prompt. For example, "did this turn start a server and leave it running" is one row,
+  not code: it runs once per finished turn and keeps every limit above. When a keyword can rule out
+  most turns, set `invocation = 'pattern'` so that no model is asked about them.
+- **The answer is a fact about the turn.** Put it with the turn judge, which already asks Jev fixed
+  questions about each finished turn. For example, `backed_by_a_check` ("does the end of the turn show
+  the result of a check that was run") is one entry in `analysis/judge/jev/questions.rs`, read by
+  `analysis/judge/jev/compose.rs`. A changed set of questions gets a new `QUESTION_SET` version, so
+  that answers to different questions are never scored together.
 
 ## New context for a judge
 
@@ -63,7 +67,6 @@ new check stands in the order.
 
 ## A new producer of notes
 
-Anything that would create a row in `steering.interventions` outside the two paths above must
-ask `note_policy::refusal` first and record the reason when it is refused. Today two files
-create such rows: `steerer/fleet/intervention.rs` and
-`steerer/fleet/steerer_eval/jev_note.rs`.
+Anything that would create a row in `steering.interventions` outside the steerer path above must
+ask `note_policy::before_judging` and `note_policy::after_verdict` and record the reason when it is
+refused. Today one file creates such rows: `steerer/fleet/intervention.rs`.

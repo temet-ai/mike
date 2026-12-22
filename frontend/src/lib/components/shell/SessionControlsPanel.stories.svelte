@@ -43,7 +43,7 @@
 
 	const ENROLLABLE = [
 		{ id: 21, display_name: 'Drift watcher', enabled: true },
-		{ id: 22, display_name: 'Turn notes', enabled: true }
+		{ id: 22, display_name: 'Reorienter', enabled: true }
 	];
 
 	function stubSteeringFetch(enrolments: SessionEnrolmentRow[] = ENROLMENTS): () => void {
