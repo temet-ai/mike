@@ -20,47 +20,102 @@
 			sessionId: '683aa521-0000-4000-8000-000000000001',
 			project: '/Users/dev/myproject',
 			launcher: 'temet_work',
-			launchedFor: { issue: 'temet-ai/mike#629', stage: 'review', role: 'reviewer' }
+			launchedFor: { issue: 'temet-ai/mike#629', stage: 'review', role: 'reviewer' },
+			lastSeen: hoursAgo(1)
 		}
 	});
+
+	function hoursAgo(hours: number): string {
+		return new Date(Date.now() - hours * 3_600_000).toISOString();
+	}
+
+	function originLine(canvasElement: HTMLElement): string | undefined {
+		return canvasElement
+			.querySelector('[data-slot="session-origin"]')
+			?.textContent?.replace(/\s+/g, ' ')
+			.trim();
+	}
 </script>
 
 <Story
-	name="Who started each session"
+	name="Started for an issue"
 	tags={['data-driven']}
 	play={async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const lines = [...canvasElement.querySelectorAll('[data-slot="session-origin"]')].map((line) =>
-			line.textContent?.replace(/\s+/g, ' ').trim()
+		await expect(originLine(canvasElement)).toBe(
+			'· Started by temet-work · mike#629 review (reviewer)'
 		);
-		await expect(lines).toEqual([
-			'Started by temet-work · mike#629 review (reviewer)',
-			'Started by a mike fleet · run models-2026 seat code-1',
-			'Started by a mike job · wright engineer run 123'
-		]);
-		await expect(canvas.getByRole('link', { name: 'mike#629' })).toHaveAttribute(
+		await expect(within(canvasElement).getByRole('link', { name: 'mike#629' })).toHaveAttribute(
 			'href',
 			'https://github.com/temet-ai/mike/issues/629'
 		);
-		await expect(
-			canvas.getByRole('link', { name: 'run models-2026' }).getAttribute('href')
-		).toContain('/fleet?');
-		await expect(canvas.queryByRole('link', { name: 'run 123' })).toBeNull();
 	}}
->
-	{#snippet template(args)}
-		<div class="flex flex-col gap-2">
-			<SessionOrigin {...args} />
-			<SessionOrigin
-				{...args}
-				launcher="mike_fleet"
-				launchedFor={{ run_id: 'models-2026', seat: 'code-1' }}
-			/>
-			<SessionOrigin
-				{...args}
-				launcher="mike_job"
-				launchedFor={{ job: 'wright_engineer', run_id: '123' }}
-			/>
-		</div>
-	{/snippet}
-</Story>
+/>
+
+<Story
+	name="Asked through ask-kit"
+	tags={['data-driven']}
+	args={{
+		launcher: 'ask_kit',
+		launchedFor: { asker: '0a09ce94-0000-4000-8000-000000000002', kit: 'code' }
+	}}
+	play={async ({ canvasElement }) => {
+		await expect(originLine(canvasElement)).toBe(
+			'· Started by ask-kit · session 0a09ce94 through the code kit'
+		);
+		await expect(
+			within(canvasElement).getByRole('link', { name: 'session 0a09ce94' }).getAttribute('href')
+		).toContain('sessions/0a09ce94-0000-4000-8000-000000000002');
+	}}
+/>
+
+<Story
+	name="Mike job"
+	tags={['data-driven']}
+	args={{ launcher: 'mike_job', launchedFor: { job: 'wright_engineer', run_id: '123' } }}
+	play={async ({ canvasElement }) => {
+		await expect(originLine(canvasElement)).toBe(
+			'· Started by a mike job · wright engineer run 123'
+		);
+		await expect(within(canvasElement).queryByRole('link')).toBeNull();
+	}}
+/>
+
+<Story
+	name="Fleet run"
+	tags={['data-driven']}
+	args={{
+		launcher: 'mike_fleet',
+		launchedFor: { run_id: 'models-2026', seat: 'code-1' },
+		lastSeen: hoursAgo(100)
+	}}
+	play={async ({ canvasElement }) => {
+		await expect(originLine(canvasElement)).toBe(
+			'· Started by a mike fleet · run models-2026 seat code-1'
+		);
+		const link = within(canvasElement).getByRole('link', { name: 'run models-2026' });
+		const href = new URL(link.getAttribute('href') ?? '', window.location.href);
+		await expect(Object.fromEntries(href.searchParams)).toEqual({
+			project: '/Users/dev/myproject',
+			node: '683aa521-0000-4000-8000-000000000001',
+			window: '168'
+		});
+	}}
+/>
+
+<Story
+	name="Person"
+	tags={['data-driven']}
+	args={{ launcher: 'person', launchedFor: null }}
+	play={async ({ canvasElement }) => {
+		await expect(originLine(canvasElement)).toBeUndefined();
+	}}
+/>
+
+<Story
+	name="No launcher"
+	tags={['data-driven']}
+	args={{ launcher: null, launchedFor: null }}
+	play={async ({ canvasElement }) => {
+		await expect(originLine(canvasElement)).toBeUndefined();
+	}}
+/>

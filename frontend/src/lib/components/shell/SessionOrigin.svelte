@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import { launcherName, originParts, type OriginPart } from '$lib/sessionOrigin';
+	import { fleetWindowHours, launcherName, originParts, type OriginPart } from '$lib/sessionOrigin';
 	import type { LaunchedFor, SessionLauncher } from '$lib/types';
 
 	interface Props {
@@ -8,16 +8,18 @@
 		project: string | null;
 		launcher: SessionLauncher | null | undefined;
 		launchedFor: LaunchedFor | null | undefined;
+		lastSeen: string;
 	}
 
-	const { sessionId, project, launcher, launchedFor }: Props = $props();
+	const { sessionId, project, launcher, launchedFor, lastSeen }: Props = $props();
 
 	const name = $derived(launcherName(launcher));
 	const parts = $derived(originParts(launcher, launchedFor));
 	const fleetHref = $derived.by(() => {
 		const params = new URLSearchParams([
 			...(project ? [['project', project]] : []),
-			['node', sessionId]
+			['node', sessionId],
+			['window', String(fleetWindowHours(lastSeen, Date.now()))]
 		]);
 		return resolve(`/fleet?${params.toString()}` as `/fleet?${string}`);
 	});
@@ -49,6 +51,7 @@
 
 {#if name}
 	<span class="session-origin" data-slot="session-origin">
+		<span class="session-origin__sep" aria-hidden="true">·</span>
 		Started by {name}
 		{#if parts.length > 0}
 			<span class="session-origin__sep" aria-hidden="true">·</span>
