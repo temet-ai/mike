@@ -23,7 +23,7 @@ pub async fn session_prompt_facts(
     prompt: &PromptSighting<'_>,
 ) -> Result<SessionPromptFacts, PersistError> {
     let by_agent = SessionPromptFacts::of(prompt.user_agent, None);
-    if by_agent.entrypoint_sdk || !prompt.first_of_session {
+    if by_agent.run_by_a_program || !prompt.first_of_session {
         return Ok(by_agent);
     }
     let opening = read_opening_launch(db, prompt.session_db_id, prompt.request_db_id).await?;
