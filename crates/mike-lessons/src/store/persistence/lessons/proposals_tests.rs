@@ -3,6 +3,8 @@ use crate::store::persistence::eval_repo::EvalPersist as _;
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
 #[path = "proposals_allowance_tests.rs"]
 mod allowance;
+#[path = "proposals_placement_tests.rs"]
+mod placement;
 #[path = "proposals_queue_tests.rs"]
 pub mod queue;
 #[path = "write_time_tests.rs"]
@@ -252,7 +254,6 @@ async fn create_test_lesson(fx: &Fixture, text: &str) -> anyhow::Result<i64> {
         .lessons()
         .create_candidate_lesson(
             NewCandidateLesson {
-                project_id: fx.project_id,
                 kind: "correction",
                 text,
                 source_turn_id: fx.turn_id,
@@ -267,7 +268,7 @@ async fn create_test_lesson(fx: &Fixture, text: &str) -> anyhow::Result<i64> {
             no_evidence(fx.verdict_id, fx.turn_id, &serde_json::json!([])),
         )
         .await?;
-    Ok(lesson_id)
+    lesson_id.ok_or_else(|| anyhow::anyhow!("the session has no project"))
 }
 
 fn unit_embedding() -> Vec<f32> {
