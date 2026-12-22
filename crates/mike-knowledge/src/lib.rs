@@ -14,3 +14,5 @@ mod semantic_correction_notify_tests;
 #[cfg(test)]
 mod semantic_source_notify_tests;
 pub mod store;
+
+include!(concat!(env!("OUT_DIR"), "/query_files.rs"));

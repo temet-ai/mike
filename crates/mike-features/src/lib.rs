@@ -45,3 +45,5 @@ pub mod workspace;
 
 #[cfg(test)]
 mod worker_records_tests;
+
+include!(concat!(env!("OUT_DIR"), "/query_files.rs"));
