@@ -42,6 +42,7 @@ fn capture_rule(rule: Option<CaptureRule>) -> Option<EffectiveRule> {
         CaptureRule::A => EffectiveRule::A,
         CaptureRule::C => EffectiveRule::C,
         CaptureRule::Envelope => EffectiveRule::Envelope,
+        CaptureRule::Session => EffectiveRule::Session,
     })
 }
 
@@ -79,6 +80,13 @@ pub fn effective_kinds(stream: &[StreamMessage], as_of: DateTime<Utc>) -> Vec<Op
         .collect()
 }
 
+pub fn reply_kind(own: PromptKind) -> PromptKind {
+    match own {
+        PromptKind::LauncherPrompt => PromptKind::LauncherPrompt,
+        _ => PromptKind::Genuine,
+    }
+}
+
 fn resolve_one(
     stream: &[StreamMessage],
     effective: &[Option<Effective>],
@@ -89,10 +97,11 @@ fn resolve_one(
     let mut skipped: BTreeMap<&'static str, u32> = BTreeMap::new();
     let mut machine_segment_ids = Vec::new();
     let mut next_genuine = None;
+    let replies = reply_kind(own.kind);
     for (offset, later) in effective.iter().enumerate().skip(index + 1) {
         let Some(later) = later else { continue };
         let message = &stream[offset];
-        if later.kind == PromptKind::Genuine {
+        if later.kind == replies {
             next_genuine = Some(NextGenuine {
                 request_id: message.request_id,
                 turn_id: message.turn_id,

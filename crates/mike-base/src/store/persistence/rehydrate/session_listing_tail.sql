@@ -78,20 +78,21 @@
               LIMIT 1
          ) newest_status ON TRUE
          LEFT JOIN LATERAL (
-             -- Drive from classifications (session_id, kind_id='operator') so
-             -- idx_pk_classifications_session_kind enables seek+early-stop on
-             -- request_id ASC. kind_id resolved via uncorrelated subquery (runs
-             -- once). Mirrors the ae88b347 session_head fix.
+             -- A session is named after its first prompt, a person's or its
+             -- launcher's: one lookup per kind on
+             -- idx_pk_classifications_session_kind. session_head.sql says why
+             -- the `+ 0` is needed.
              SELECT COALESCE(ot.user_prompt, sr.human_prompt) AS user_prompt
                FROM (
-                   SELECT pk_cls.request_id
-                     FROM prompt_kinds.classifications pk_cls
-                    WHERE pk_cls.session_id = ranked.id
-                      AND pk_cls.kind_id = (
-                          SELECT id FROM prompt_kinds.kinds WHERE code = 'operator'
-                      )
-                    ORDER BY pk_cls.request_id ASC
-                    LIMIT 1
+                   SELECT min(of_kind.request_id) AS request_id
+                     FROM prompt_kinds.kinds pk_kinds
+                    CROSS JOIN LATERAL (
+                        SELECT min(pk_cls.request_id + 0) AS request_id
+                          FROM prompt_kinds.classifications pk_cls
+                         WHERE pk_cls.session_id = ranked.id
+                           AND pk_cls.kind_id = pk_kinds.id
+                    ) of_kind
+                    WHERE pk_kinds.code IN ('operator', 'launcher-prompt')
                ) first_cls
                JOIN memory.operator_turns ot
                  ON ot.start_request_id = first_cls.request_id

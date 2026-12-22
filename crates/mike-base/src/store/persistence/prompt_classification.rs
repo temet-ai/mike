@@ -68,6 +68,7 @@ pub fn capture_rule_code(rule: CaptureRule) -> &'static str {
         CaptureRule::A => "a",
         CaptureRule::C => "c",
         CaptureRule::Envelope => "envelope",
+        CaptureRule::Session => "session",
     }
 }
 

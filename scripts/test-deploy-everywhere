@@ -143,9 +143,9 @@ eq "dry run: exits 0" 0 "$?"
 has "dry run: omit fast-forwards the checkout and runs start-proxy.sh" \
     "omit:  git -C $co fetch -q origin main && git -C $co merge -q --ff-only origin/main && $co/scripts/start-proxy.sh" "$out"
 has "dry run: the Mac compiles while omit deploys" \
-    "mac:   ssh mac 'cd ~/projects/temet/mike && git fetch -q origin main && git merge -q --ff-only origin/main && ./scripts/deploy-proxy.sh --release --build-only'" "$out"
+    "mac:   ssh mac 'cd ~/projects/temet/mike && git fetch -q origin main && git merge -q --ff-only $B && ./scripts/deploy-proxy.sh --release --build-only'" "$out"
 has "dry run: the Mac then runs deploy-proxy.sh --release over ssh" \
-    "       ssh mac 'cd ~/projects/temet/mike && git fetch -q origin main && git merge -q --ff-only origin/main && ./scripts/deploy-proxy.sh --release'" "$out"
+    "       ssh mac 'cd ~/projects/temet/mike && git fetch -q origin main && git merge -q --ff-only $B && ./scripts/deploy-proxy.sh --release'" "$out"
 has "dry run: deus, infra and ha get deploy-infra with the sha" "deus, infra, ha:  (cd $co && scripts/deploy-infra --sha $B)" "$out"
 has "dry run: the wait names omit, the Mac and the short sha" "for omit and mac to report ${B:0:9} or a later commit" "$out"
 eq "dry run: no stub and no fake step was called" "" "$(calls)"
@@ -177,6 +177,21 @@ echo "the Mac did not compile while omit did"; exit 1
 EOF
 out="$(run "$C")"
 eq "together: the Mac compiles while omit does" 0 "$?"
+
+# main moves on while omit deploys C: the Mac still compiles and installs C.
+setup moved
+all_on "$C"
+cat >"$co/scripts/start-proxy.sh" <<'EOF'
+#!/usr/bin/env bash
+echo "start-proxy" >>"$STUB/calls"
+git commit -q --allow-empty -m later && git push -q origin HEAD:refs/heads/main && git reset -q --hard HEAD~1
+EOF
+out="$(run "$C")"
+eq "main moves during the deploy: exits 0" 0 "$?"
+eq "main moves during the deploy: it did move" 1 "$(git -C "$co" rev-list --count "$C..origin/main")"
+eq "main moves during the deploy: the Mac compiles and installs the commit omit pulled" "$C $C" \
+    "$(sed -n 's/^ssh mac .*--ff-only \([0-9a-f]*\) .*/\1/p' "$STUB/calls" | tr '\n' ' ' | sed 's/ $//')"
+git -C "$scratch/origin.git" update-ref refs/heads/main "$C"
 
 setup macbuildfails
 all_on "$B"; echo 1 >"$STUB/mac.build"

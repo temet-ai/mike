@@ -8,17 +8,35 @@ use crate::store::persistence::{PersistError, PersistHandle};
 use crate::wire::genuine::repeat::repeat_key;
 use crate::wire::genuine::stream::StreamMessage;
 use crate::wire::genuine::{
-    CLASSIFIER_VERSION, CaptureRule, DispositionClass, PromptClass, PromptInput, PromptKind,
-    classify_prompt,
+    CLASSIFIER_VERSION, CaptureRule, DispositionClass, OpeningLaunch, PromptClass, PromptInput,
+    PromptKind, SessionPromptFacts, classify_prompt,
 };
 
-fn reclassify_row(prompt: &PromptToClassify) -> ReclassifyRow {
-    let class = classify_prompt(&PromptInput {
+fn classify_stored(prompt: &PromptToClassify) -> PromptClass {
+    let opening = OpeningLaunch {
+        launcher: prompt.launcher.clone(),
+        has_brief: prompt.has_brief,
+    };
+    classify_prompt(&PromptInput {
         text: &prompt.human_prompt,
         last_user_message: Some(&prompt.last_user_message),
         author: &prompt.author,
         has_agent_id: prompt.has_agent_id,
-    });
+        session: SessionPromptFacts::of(prompt.user_agent.as_deref(), Some(&opening)),
+    })
+}
+
+pub fn start_classes(prompts: &[PromptToClassify]) -> HashMap<i64, DispositionClass> {
+    prompts
+        .iter()
+        .map(|prompt| (prompt.request_id, classify_stored(prompt).kind))
+        .filter(|(_, kind)| *kind != PromptKind::Empty)
+        .map(|(request_id, kind)| (request_id, kind.class()))
+        .collect()
+}
+
+fn reclassify_row(prompt: &PromptToClassify) -> ReclassifyRow {
+    let class = classify_stored(prompt);
     ReclassifyRow {
         request_id: prompt.request_id,
         session_id: prompt.session_id,
@@ -50,6 +68,7 @@ fn capture_rule_of(code: Option<&str>) -> Option<CaptureRule> {
         Some("a") => Some(CaptureRule::A),
         Some("c") => Some(CaptureRule::C),
         Some("envelope") => Some(CaptureRule::Envelope),
+        Some("session") => Some(CaptureRule::Session),
         _ => None,
     }
 }
@@ -59,10 +78,7 @@ pub fn stream_message(row: &StreamRow) -> Option<StreamMessage> {
     Some(StreamMessage {
         request_id: row.request_id,
         at: row.created_at,
-        capture: PromptClass {
-            kind,
-            rule: capture_rule_of(row.rule.as_deref()),
-        },
+        capture: PromptClass::new(kind, capture_rule_of(row.rule.as_deref())),
         repeat_key: row.repeat_key.clone(),
         turn_id: row.turn_id,
     })
@@ -78,34 +94,51 @@ pub fn group_streams(rows: &[StreamRow]) -> HashMap<i64, Vec<StreamMessage>> {
     grouped
 }
 
-pub fn opened_by_for(stream: &[StreamMessage], start_request_id: i64) -> &'static str {
-    let class = stream
-        .binary_search_by_key(&start_request_id, |message| message.request_id)
-        .ok()
-        .map(|index| stream[index].capture.kind.class());
+fn opened_by_code(class: Option<DispositionClass>) -> &'static str {
     match class {
         Some(DispositionClass::Operator) => "operator",
+        Some(DispositionClass::Launcher) => "launcher",
         Some(DispositionClass::LaneForeign) => "agent",
         _ => "machine",
     }
 }
 
+fn start_class(stream: &[StreamMessage], start_request_id: i64) -> Option<DispositionClass> {
+    stream
+        .binary_search_by_key(&start_request_id, |message| message.request_id)
+        .ok()
+        .map(|index| stream[index].capture.kind.class())
+}
+
+fn new_opener(stored: Option<&str>, class: Option<DispositionClass>) -> Option<&'static str> {
+    match (stored, class) {
+        (None, class) => Some(opened_by_code(class)),
+        (Some("operator"), Some(class)) if class != DispositionClass::Operator => {
+            Some(opened_by_code(Some(class)))
+        }
+        _ => None,
+    }
+}
+
 pub fn derive_opened_by(
     streams: &HashMap<i64, Vec<StreamMessage>>,
+    reread: &HashMap<i64, DispositionClass>,
     turns: &mut [TurnRecord],
 ) -> Vec<OpenedByRow> {
-    let empty = Vec::new();
     turns
         .iter_mut()
-        .filter(|turn| turn.opened_by.is_none())
-        .map(|turn| {
-            let stream = streams.get(&turn.session_id).unwrap_or(&empty);
-            let opened_by = opened_by_for(stream, turn.start_request_id);
-            turn.opened_by = Some(opened_by.to_string());
-            OpenedByRow {
+        .filter_map(|turn| {
+            let class = reread.get(&turn.start_request_id).copied().or_else(|| {
+                streams
+                    .get(&turn.session_id)
+                    .and_then(|stream| start_class(stream, turn.start_request_id))
+            });
+            let opened_by = new_opener(turn.opened_by.as_deref(), class)?;
+            turn.opened_by = Some(opened_by.to_owned());
+            Some(OpenedByRow {
                 turn_id: turn.turn_id,
-                opened_by: opened_by.to_string(),
-            }
+                opened_by: opened_by.to_owned(),
+            })
         })
         .collect()
 }

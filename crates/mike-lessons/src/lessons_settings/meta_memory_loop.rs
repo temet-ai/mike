@@ -172,6 +172,10 @@ statement_timeout, as AGENTS.md says) and the mike tools:
 session used it (used_references). Every tool, search_session_content included.
    - memory.supplied_items with memory.supplied_item_verdicts: lessons and thread cards put \
 into requests, and the verdict on each. Items still without a verdict are a finding too.
+   - state.lesson_situation_reach: the active lessons the situation rule cannot place. \
+never_used and indistinct lessons are candidates to rewrite or retire, never_supplied ones to \
+reword so they can be reached. Count each, and name in the finding the five with the most \
+supplies.
    Take about ten returns, the ones most likely to show a fault first: unused results, a \
 verdict other than used, a session that searched again or worked the answer out itself.
 3. For each, open the session around it (get_session_overview with select, find_text, \
@@ -258,4 +262,24 @@ pub fn entries() -> Vec<SettingMeta> {
     ];
     entries.extend(worker_prompt_entries());
     entries
+}
+
+#[cfg(test)]
+mod tests {
+    use super::MEMORY_REVIEW_BRIEF;
+
+    #[test]
+    fn memory_review_brief_default_names_lesson_situation_reach() {
+        for word in [
+            "state.lesson_situation_reach",
+            "never_used",
+            "indistinct",
+            "never_supplied",
+        ] {
+            assert!(
+                MEMORY_REVIEW_BRIEF.contains(word),
+                "the brief leaves out {word}"
+            );
+        }
+    }
 }

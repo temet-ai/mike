@@ -226,6 +226,13 @@ table = "state.session_memos"
 reason = "lesson_score memo: the score select chose for each lesson in the session"
 
 [[store]]
+file = "crates/mike-base/src/lesson_cache/scores.rs"
+name = "CHOICES"
+kind = "handle"
+table = "state.session_memos"
+reason = "lesson_choice memo: the rule that chose each lesson in the session and its situation score"
+
+[[store]]
 file = "crates/mike-base/src/lesson_cache/snapshot.rs"
 name = "CLIENT_SERVED"
 kind = "handle"
@@ -714,6 +721,18 @@ reason = "compiled regex constant"
 [[store]]
 file = "crates/mike-base/src/wire/genuine/repeat.rs"
 name = "UUID"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-base/src/wire/genuine/templates.rs"
+name = "PLUGIN_MESSAGE"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-base/src/wire/genuine/templates.rs"
+name = "PROGRAMS"
 kind = "local"
 reason = "compiled regex constant"
 

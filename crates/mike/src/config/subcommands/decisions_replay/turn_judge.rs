@@ -11,12 +11,14 @@ use crate::analysis::judge::jev::questions::{
 use crate::analysis::judge::jev::{
     self, Composed, POINT, QUESTION_SET, Shape, TurnFacts, UNCERTAIN_BELOW,
 };
+use crate::judge_worker::v2_judge::asker_of;
 use crate::llm::decisions::point::Asked;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::decisions_replay::TurnJudgeItem;
 use crate::store::persistence::eval_repo::EvalPersist as _;
 use crate::store::persistence::turn_verdicts::JudgeTurnContextRow;
 use crate::store::persistence::web_repo::WebPersist as _;
+use crate::wire::genuine::PromptAuthor;
 
 const CONTEXT_BATCH: usize = 500;
 const NOT_APPLICABLE: &str = "not_applicable";
@@ -47,18 +49,23 @@ pub(super) async fn load(
         .filter_map(|item| {
             scorable_axes(&item)?;
             let context = contexts.remove(&item.turn_id)?;
-            Some(Ready { item, context })
+            asked_by_a_person(&context).then_some(Ready { item, context })
         })
         .collect();
     let skipped = total - ready.len();
     Ok((ready, skipped))
 }
 
+pub(super) fn asked_by_a_person(context: &JudgeTurnContextRow) -> bool {
+    asker_of(&context.prompt_kind) == PromptAuthor::Person
+}
+
 pub(super) fn facts(context: &JudgeTurnContextRow) -> TurnFacts<'_> {
     TurnFacts {
         turn_id: context.turn_id,
         session_id: Some(context.session_id),
-        operator_request: &context.user_prompt,
+        asker: PromptAuthor::Person,
+        request: &context.user_prompt,
         assistant_text: &context.final_assistant_text,
         tool_call_count: context.tool_call_count,
         tool_error_count: context.tool_error_count,

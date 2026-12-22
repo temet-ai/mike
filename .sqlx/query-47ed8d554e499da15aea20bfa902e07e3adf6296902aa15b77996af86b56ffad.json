@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "WITH candidates AS (\nSELECT i.id, v.judged_at,\n       CASE v.verdict WHEN 'used' THEN 0 WHEN 'came_back' THEN 0\n            WHEN 'corrected_anyway' THEN 1 WHEN 'ignored' THEN 1 ELSE 2 END AS rank\n  FROM memory.supplied_item_verdicts v\n  JOIN memory.supplied_items i ON i.id = v.supplied_item_id\n  JOIN sessions.sessions s ON s.id = i.session_id\n  JOIN requests.requests r ON r.id = i.request_id\n  JOIN memory.operator_turns ot ON ot.id = r.operator_turn_id\n  JOIN memory.turn_facts f ON f.operator_turn_id = ot.id\n  LEFT JOIN requests.requests nxt ON nxt.id = f.next_genuine_request_id\n  LEFT JOIN state.session_memos m ON m.session_uuid = s.session_uuid\n       AND m.kind = 'verdict_deferred' AND m.subkey = i.id::text\n  JOIN memory.supply_judgment_inputs rev ON rev.supplied_item_id = i.id\n WHERE v.hand_verdict IS NULL\n   AND ((v.question_set IS NOT NULL AND v.question_set <> $2)\n        OR (m.value->>'purpose' = 'history' AND\n            (m.value->>'outcome' IS DISTINCT FROM 'settled'\n             OR m.value->>'rubric' IS DISTINCT FROM $3\n             OR m.value->>'source_revision' IS DISTINCT FROM rev.source_revision)))\n   AND ($3::text IS NULL OR m.value IS NULL OR (\n           CASE WHEN jsonb_typeof(m.value) = 'string'\n                THEN (m.value #>> '{}')::timestamptz <= $4\n                ELSE coalesce((m.value->>'until')::timestamptz <= $4, true)\n           END\n           AND coalesce((m.value->>'failures')::int, 0) < 8\n           AND (m.value->>'outcome' IS DISTINCT FROM 'unsure'\n                OR m.value->>'rubric' IS DISTINCT FROM $3\n                OR m.value->>'source_revision' IS DISTINCT FROM rev.source_revision)))\n), chosen AS (\n    SELECT id, judged_at, rank FROM candidates\n     ORDER BY rank, judged_at, id LIMIT $1::bigint\n)\nSELECT i.id AS \"id!\", i.supplied_at AS \"supplied_at!\",\n       rev.source_revision AS \"source_revision!\",\n       i.item_kind AS \"item_kind!\", i.route AS \"route!\",\n       i.item_text AS \"item_text!\", i.session_id AS \"session_id!\",\n       s.session_uuid AS \"session_uuid!\", ot.id AS \"turn_id!\",\n       ot.user_prompt AS \"user_prompt?\", ot.final_assistant_text AS \"final_assistant_text?\",\n       ot.tools_used AS \"tools_used?\", ot.files_touched AS \"files_touched?\",\n       ot.reaction AS \"reaction?\", nxt.human_prompt AS \"next_message?\",\n       f.reply_window_segment_ids AS \"span_turn_ids!\"\n  FROM chosen c\n  JOIN memory.supplied_items i ON i.id = c.id\n  JOIN memory.supply_judgment_inputs rev ON rev.supplied_item_id = i.id\n  JOIN sessions.sessions s ON s.id = i.session_id\n  JOIN requests.requests r ON r.id = i.request_id\n  JOIN memory.operator_turns ot ON ot.id = r.operator_turn_id\n  JOIN memory.turn_facts f ON f.operator_turn_id = ot.id\n  LEFT JOIN requests.requests nxt ON nxt.id = f.next_genuine_request_id\n ORDER BY c.rank, c.judged_at, c.id\n",
+  "query": "WITH candidates AS (\nSELECT i.id, v.judged_at,\n       CASE v.verdict WHEN 'used' THEN 0 WHEN 'came_back' THEN 0\n            WHEN 'corrected_anyway' THEN 1 WHEN 'ignored' THEN 1 ELSE 2 END AS rank\n  FROM memory.supplied_item_verdicts v\n  JOIN memory.supplied_items i ON i.id = v.supplied_item_id\n  JOIN sessions.sessions s ON s.id = i.session_id\n  JOIN requests.requests r ON r.id = i.request_id\n  JOIN memory.operator_turns ot ON ot.id = r.operator_turn_id\n  JOIN memory.turn_facts f ON f.operator_turn_id = ot.id\n  LEFT JOIN requests.requests nxt ON nxt.id = f.next_genuine_request_id\n  LEFT JOIN state.session_memos m ON m.session_uuid = s.session_uuid\n       AND m.kind = 'verdict_deferred' AND m.subkey = i.id::text\n  JOIN memory.supply_judgment_inputs rev ON rev.supplied_item_id = i.id\n WHERE v.hand_verdict IS NULL\n   AND ((v.question_set IS NOT NULL AND v.question_set <> ALL($2::text[]))\n        OR (m.value->>'purpose' = 'history' AND\n            (m.value->>'outcome' IS DISTINCT FROM 'settled'\n             OR m.value->>'rubric' IS DISTINCT FROM $3\n             OR m.value->>'source_revision' IS DISTINCT FROM rev.source_revision)))\n   AND ($3::text IS NULL OR m.value IS NULL OR (\n           CASE WHEN jsonb_typeof(m.value) = 'string'\n                THEN (m.value #>> '{}')::timestamptz <= $4\n                ELSE coalesce((m.value->>'until')::timestamptz <= $4, true)\n           END\n           AND coalesce((m.value->>'failures')::int, 0) < 8\n           AND (m.value->>'outcome' IS DISTINCT FROM 'unsure'\n                OR m.value->>'rubric' IS DISTINCT FROM $3\n                OR m.value->>'source_revision' IS DISTINCT FROM rev.source_revision)))\n), chosen AS (\n    SELECT id, judged_at, rank FROM candidates\n     ORDER BY rank, judged_at, id LIMIT $1::bigint\n)\nSELECT i.id AS \"id!\", i.supplied_at AS \"supplied_at!\",\n       rev.source_revision AS \"source_revision!\",\n       i.item_kind AS \"item_kind!\", i.route AS \"route!\",\n       i.item_text AS \"item_text!\", i.session_id AS \"session_id!\",\n       s.session_uuid AS \"session_uuid!\", ot.id AS \"turn_id!\",\n       f.prompt_kind AS \"prompt_kind!\", ot.user_prompt AS \"user_prompt?\", ot.final_assistant_text AS \"final_assistant_text?\",\n       ot.tools_used AS \"tools_used?\", ot.files_touched AS \"files_touched?\",\n       ot.reaction AS \"reaction?\", nxt.human_prompt AS \"next_message?\",\n       f.reply_window_segment_ids AS \"span_turn_ids!\"\n  FROM chosen c\n  JOIN memory.supplied_items i ON i.id = c.id\n  JOIN memory.supply_judgment_inputs rev ON rev.supplied_item_id = i.id\n  JOIN sessions.sessions s ON s.id = i.session_id\n  JOIN requests.requests r ON r.id = i.request_id\n  JOIN memory.operator_turns ot ON ot.id = r.operator_turn_id\n  JOIN memory.turn_facts f ON f.operator_turn_id = ot.id\n  LEFT JOIN requests.requests nxt ON nxt.id = f.next_genuine_request_id\n ORDER BY c.rank, c.judged_at, c.id\n",
   "describe": {
     "columns": [
       {
@@ -104,6 +104,17 @@
       },
       {
         "ordinal": 9,
+        "name": "prompt_kind!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memory.turn_facts",
+            "name": "prompt_kind"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
         "name": "user_prompt?",
         "type_info": "Text",
         "origin": {
@@ -114,7 +125,7 @@
         }
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "final_assistant_text?",
         "type_info": "Text",
         "origin": {
@@ -125,7 +136,7 @@
         }
       },
       {
-        "ordinal": 11,
+        "ordinal": 12,
         "name": "tools_used?",
         "type_info": "TextArray",
         "origin": {
@@ -136,7 +147,7 @@
         }
       },
       {
-        "ordinal": 12,
+        "ordinal": 13,
         "name": "files_touched?",
         "type_info": "TextArray",
         "origin": {
@@ -147,7 +158,7 @@
         }
       },
       {
-        "ordinal": 13,
+        "ordinal": 14,
         "name": "reaction?",
         "type_info": "Text",
         "origin": {
@@ -158,7 +169,7 @@
         }
       },
       {
-        "ordinal": 14,
+        "ordinal": 15,
         "name": "next_message?",
         "type_info": "Text",
         "origin": {
@@ -169,7 +180,7 @@
         }
       },
       {
-        "ordinal": 15,
+        "ordinal": 16,
         "name": "span_turn_ids!",
         "type_info": "Int8Array",
         "origin": {
@@ -183,7 +194,7 @@
     "parameters": {
       "Left": [
         "Int8",
-        "Text",
+        "TextArray",
         "Text",
         "Timestamptz"
       ]
@@ -192,6 +203,7 @@
       false,
       false,
       true,
+      false,
       false,
       false,
       false,
@@ -207,5 +219,5 @@
       false
     ]
   },
-  "hash": "0f4e196ae260e7b082a6bc0c6356392df197d7c042fc7d23e3e555d74bcdf19f"
+  "hash": "47ed8d554e499da15aea20bfa902e07e3adf6296902aa15b77996af86b56ffad"
 }
