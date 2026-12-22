@@ -28,8 +28,8 @@ impl PartSettings for FinishCheckLessons {
                 "finish_check_lessons.max_per_day",
                 100,
                 0..=1000,
-                "Finds read per day",
-                "How many finds the lesson proposer reads in a UTC day, with one model call each: what a session found it had left out when it was held before it stopped. They are not taken from the proposer's calls for corrections. 0 reads none. It works only while the judge_lessons toggle is on.",
+                "Calls for finds per day",
+                "How many model calls a UTC day the lesson proposer may spend on finds: what a session found it had left out when it was held before it stopped. Reading a find takes one call, and comparing its rule with the nearest lessons can take a second. They are not taken from the proposer's calls for corrections. 0 reads none. It works only while the judge_lessons toggle is on.",
             ),
             prompt: from.text(
                 "finish_check_lessons.prompt",

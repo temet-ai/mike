@@ -5012,7 +5012,8 @@ Index `skill_installs_project_idx` on `(project_id, folder)`.
 ### `memory.lesson_proposal_evidence`
 
 Added in migration `20260929000001_improvement_schema.sql` (JC21). One row per
-`memory.turn_verdicts` row or, since `20261231212502` (#697), `memory.interjections` row the lesson proposer (`crates/mike-lessons/src/lesson_proposer/`) has examined,
+`memory.turn_verdicts` row or, since `20261231212502` (#697), `memory.interjections` row or, since
+`20261231213005`, find (a check whose answer said what the session had left out) the lesson proposer (`crates/mike-lessons/src/lesson_proposer/`) has examined,
 whether or not it produced or reinforced a lesson. `verdict_id` is `UNIQUE` — it is both the
 anti-join key the candidate-selection query in `store/persistence/lessons/proposals.rs` uses to
 skip an already-examined verdict (`rust-database-reliability.md` allows this: the uniqueness lives on a real
@@ -5032,7 +5033,8 @@ identifier, in `CREATE TABLE` or in an `INSERT` column list.
 | `id` | `BIGINT GENERATED ALWAYS AS IDENTITY` | Primary key |
 | `lesson_id` | `BIGINT NULL` | FK → `memory.lessons(id)` ON DELETE CASCADE; NULL = examined, no lesson |
 | `verdict_id` | `BIGINT NULL UNIQUE` | FK → `memory.turn_verdicts(id)` ON DELETE CASCADE; the anti-join key and one-attempt-per-verdict invariant |
-| `interjection_id` | `BIGINT NULL UNIQUE` | FK → `memory.interjections(id)` ON DELETE CASCADE; the same for an interjection. CHECK `lesson_proposal_evidence_source_check`: exactly one of the two is set |
+| `interjection_id` | `BIGINT NULL UNIQUE` | FK → `memory.interjections(id)` ON DELETE CASCADE; the same for an interjection |
+| `finish_check_turn_id` | `BIGINT NULL UNIQUE` | FK → `memory.operator_turns(id)` ON DELETE CASCADE; the same for a find: the turn of the check. CHECK `lesson_proposal_evidence_source_check`: exactly one of the three is set. The row's `operator_turn_id` is the turn before the check |
 | `operator_turn_id` | `BIGINT NOT NULL` | FK → `memory.operator_turns(id)` ON DELETE CASCADE |
 | `similar_corrections` | `JSONB NOT NULL DEFAULT '[]'` | Up to three earlier similar corrections read before deciding, with their existing lessons if any |
 | `model` | `TEXT NOT NULL` | Proposer model id |
@@ -5046,12 +5048,14 @@ identifier, in `CREATE TABLE` or in an `INSERT` column list.
 ### `memory.lesson_proposal_jobs`
 
 Added in `20261005000000_learning_proposal_queue.sql`. One durable replay job per verdict or, since
-`20261231212501` (#697), per interjection for the lesson proposer (`crates/mike-lessons/src/lesson_proposer/`, queue code in
+`20261231212501` (#697), per interjection or, since `20261231213004`, per find for the lesson proposer (`crates/mike-lessons/src/lesson_proposer/`, queue code in
 `store/persistence/lessons/proposals/queue.rs`): when a proposal has been produced but cannot be written
 because embedding is unavailable, the immutable proposer inputs and the wire response are saved here as
 `awaiting_embedding` and replayed once `next_attempt_at` is due (back-off `15 * 2^n` s capped at 1 h,
 `retry_count` capped at 16), ending `applied`; a job whose verdict is no longer in
-`memory.lesson_eligible_corrections_v` becomes `rejected`; a job from an interjection has no such check. A job whose session is on the `(no project)`
+`memory.lesson_eligible_corrections_v` becomes `rejected`; a job from an interjection or a find has no such check. A find that no lesson and no other session's find
+matches waits as `awaiting_repeat` with its rule's embedding, and becomes `applied` when a later find of
+another session makes a lesson of both. A job whose session is on the `(no project)`
 sentinel is not replayed and stays `awaiting_embedding` until the session has a project; the replay uses
 the project the session is in then, not the one in `candidate` (mike#570). JSONB holds replay DTOs, not filter keys; the
 lifecycle and budget fields are typed.
@@ -5060,7 +5064,9 @@ lifecycle and budget fields are typed.
 |---|---|---|
 | `id` | `BIGINT GENERATED ALWAYS AS IDENTITY` | Primary key |
 | `verdict_id` | `BIGINT NULL UNIQUE` | FK → `memory.turn_verdicts(id)` ON DELETE CASCADE |
-| `interjection_id` | `BIGINT NULL UNIQUE` | FK → `memory.interjections(id)` ON DELETE CASCADE. CHECK `lesson_proposal_jobs_source_check`: exactly one of the two is set |
+| `interjection_id` | `BIGINT NULL UNIQUE` | FK → `memory.interjections(id)` ON DELETE CASCADE |
+| `finish_check_turn_id` | `BIGINT NULL UNIQUE` | FK → `memory.operator_turns(id)` ON DELETE CASCADE: the turn of the check. CHECK `lesson_proposal_jobs_source_check`: exactly one of the three is set |
+| `rule_embedding`, `rule_embedding_model` | `VECTOR(768) NULL`, `TEXT NULL` | What a later find is compared with. CHECK `lesson_proposal_jobs_awaiting_repeat_check`: both are set on an `awaiting_repeat` row, which only a find can be |
 | `candidate` | `JSONB NOT NULL` | The `CorrectionCandidate` the proposer was given; its `project_id` is the session's project at that time |
 | `proposed` | `JSONB NOT NULL` | The `ProposedLesson` the model returned |
 | `similar` | `JSONB NOT NULL` | The similar lessons shown to the model |
@@ -5069,7 +5075,7 @@ lifecycle and budget fields are typed.
 | `generation_id` | `TEXT NULL` | The provider's generation id; NULL when absent |
 | `retry_count` | `INTEGER NOT NULL DEFAULT 0` | CHECK `>= 0` |
 | `next_attempt_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
-| `status` | `TEXT NOT NULL` | CHECK `IN ('awaiting_embedding', 'rejected', 'applied')` |
+| `status` | `TEXT NOT NULL` | CHECK `IN ('awaiting_embedding', 'awaiting_repeat', 'rejected', 'applied')` |
 | `created_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
 | `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
 
@@ -5213,13 +5219,16 @@ proposal into a rule or agent file; the page shows the file and the text to add.
 ---
 
 
-### `memory.lesson_proposer_daily_budget` maintenance counter
+### `memory.lesson_proposer_daily_budget` counters
 
 `maintenance_consumed BIGINT NOT NULL DEFAULT 0` was added in migration
 `20261014230000_lesson_maintenance_budget.sql`. It counts the model calls the shape rewrite pass and
 the placement pass reserved on the UTC day in `day`, apart from `consumed`, which counts the
 correction proposer's calls. The ceiling for `maintenance_consumed` is the setting
 `judge_lessons.maintenance_max_per_day`.
+
+`finds_consumed BIGINT NOT NULL DEFAULT 0` was added in `20261231213008_lesson_proposer_finds_consumed.sql`.
+It counts the calls the proposer reserved for finds, with `finish_check_lessons.max_per_day` as its ceiling.
 
 ### `memory.lesson_maintenance_refusals`
 

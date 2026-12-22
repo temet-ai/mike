@@ -7,8 +7,8 @@ use chrono::{Duration, Utc};
 use super::dedupe::Embedded;
 use super::relate::{NEIGHBOUR_MAX_DISTANCE, WriteAction, WriteTimeVerdict};
 use super::replay::{self, Spend};
-use super::select::CANDIDATE_LOOKBACK_DAYS;
-use super::{ProposerDeps, WriteOutcome};
+use super::select::{self, CANDIDATE_LOOKBACK_DAYS};
+use super::{ProposerDeps, ProposerReport, WriteOutcome};
 use crate::store::persistence::lessons::proposals::finish_checks::{FindSearch, WaitingFind};
 use crate::store::persistence::lessons::proposals::queue::SavedProposal;
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
@@ -46,6 +46,35 @@ fn as_evidence(verdict: WriteTimeVerdict) -> Option<WriteTimeVerdict> {
     })
 }
 
+pub async fn examine(deps: &ProposerDeps<'_>, report: &mut ProposerReport) {
+    let selected = select::select_finish_checks(deps.persist, deps.settings).await;
+    let candidates = super::rows_or_log(selected);
+    report.candidates += candidates.len();
+    for candidate in &candidates {
+        if !super::provider_is_open(deps, candidate, report).await
+            || !reserve(deps, report).await
+            || !super::examine_candidate(deps, report, candidate).await
+        {
+            break;
+        }
+    }
+}
+
+async fn reserve(deps: &ProposerDeps<'_>, report: &mut ProposerReport) -> bool {
+    let ceiling = deps.settings.finish_checks.max_per_day;
+    match deps.persist.lessons().reserve_find_call(ceiling).await {
+        Ok(reserved) => {
+            report.budget_exhausted |= !reserved;
+            reserved
+        }
+        Err(error) => {
+            tracing::warn!(%error, "lesson_proposer: reserving a call for a find failed");
+            report.errors += 1;
+            false
+        }
+    }
+}
+
 pub async fn apply(
     deps: &ProposerDeps<'_>,
     saved: &SavedProposal,
@@ -58,7 +87,7 @@ pub async fn apply(
     let decided = if near.is_empty() && !left_out_before {
         Decided::Wait
     } else {
-        let verdict = replay::related_verdict(deps, saved, rule, &near, Spend::FromTheDay).await?;
+        let verdict = replay::related_verdict(deps, saved, rule, &near, Spend::Finds).await?;
         decide(verdict, left_out_before)
     };
     match decided {

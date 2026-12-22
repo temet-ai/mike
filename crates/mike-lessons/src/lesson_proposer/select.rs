@@ -4,7 +4,7 @@ use chrono::{Duration, Utc};
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::lessons::proposals::CorrectionCandidate;
 
-use super::ProposerSettings;
+use super::{CALLS_PER_TICK, ProposerSettings};
 
 pub const CANDIDATE_LOOKBACK_DAYS: i64 = 30;
 const FETCH_MULTIPLIER: i64 = 5;
@@ -45,8 +45,10 @@ pub async fn select_finish_checks(
 ) -> Result<Vec<CorrectionCandidate>, crate::store::persistence::PersistError> {
     let since = Utc::now() - Duration::days(CANDIDATE_LOOKBACK_DAYS);
     let lessons = persist.lessons();
-    let unread = lessons
-        .unread_finish_check_finds(since, settings.finish_checks.max_per_day)
-        .await?;
+    let limit = settings
+        .finish_checks
+        .max_per_day
+        .min(CALLS_PER_TICK as i64);
+    let unread = lessons.unread_finish_check_finds(since, limit).await?;
     persist.lessons().finish_check_candidates(&unread).await
 }

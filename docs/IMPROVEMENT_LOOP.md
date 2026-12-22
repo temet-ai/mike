@@ -151,6 +151,16 @@ retires the shipped skill with the fewest loads in the last 30 days (then the ol
 shipped in the last seven days, and holds the new skill back when none can be retired. The audit
 reports lessons by placement and each project's skill count against the cap.
 
+**What sessions left out:** when a program outside mike holds a session before it stops, the session
+often finds something it had missed. The proposer reads those finds too, but writes a lesson only for
+what repeats: one find waits until another session of the project leaves out the same kind of thing
+within 30 days. "The same kind" is the distance the proposer uses for a lesson's neighbours. A find
+that matches a lesson which exists is added to that lesson's evidence, and never rewrites it. The
+prompt says that the text is the session's own finding, so a lesson from it does not claim that the
+operator said anything. Finds have their own daily call limit, `finish_check_lessons.max_per_day`
+(default `100`, `0` reads none). `mike finish-check-lessons` prints the groups and the lessons it would
+write, and writes nothing.
+
 **Automatic promotion:** a lesson candidate starts at stage `raw`. Once its backing evidence (the
 original correction plus every reinforcing one) reaches `judge_lessons.auto_promote_min_evidence`
 (default `1`), the proposer promotes it to `daily` itself, with a `config.change_log` row recording

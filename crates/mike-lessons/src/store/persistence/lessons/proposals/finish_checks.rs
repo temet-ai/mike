@@ -46,10 +46,31 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         .await
     }
 
+    pub async fn reserve_find_call(self, ceiling: i64) -> Result<bool, PersistError> {
+        if ceiling <= 0 {
+            return Ok(false);
+        }
+        crate::metrics::time_db("reserve_find_call", async move {
+            Ok(sqlx::query_scalar!(
+                "INSERT INTO memory.lesson_proposer_daily_budget (day, consumed, finds_consumed)
+                 VALUES ((clock_timestamp() AT TIME ZONE 'UTC')::date, 0, 1)
+                 ON CONFLICT (day) DO UPDATE
+                    SET finds_consumed = memory.lesson_proposer_daily_budget.finds_consumed + 1
+                  WHERE memory.lesson_proposer_daily_budget.finds_consumed < $1
+                 RETURNING day",
+                ceiling,
+            )
+            .fetch_optional(&self.pool)
+            .await?
+            .is_some())
+        })
+        .await
+    }
+
     pub async fn unread_finish_check_finds(
         self,
         since: DateTime<Utc>,
-        max_per_day: i64,
+        limit: i64,
     ) -> Result<Vec<i64>, PersistError> {
         crate::metrics::time_db("unread_finish_check_finds", async move {
             Ok(sqlx::query_scalar!(
@@ -67,12 +88,9 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                     AND NOT EXISTS (SELECT 1 FROM memory.lesson_proposal_evidence e
                                      WHERE e.finish_check_turn_id = t.id)
                   ORDER BY t.created_at, t.id
-                  LIMIT greatest($2 - (
-                        SELECT count(*) FROM memory.lesson_proposal_jobs today
-                         WHERE today.finish_check_turn_id IS NOT NULL
-                           AND today.created_at >= date_trunc('day', now(), 'UTC')), 0)",
+                  LIMIT $2",
                 since,
-                max_per_day,
+                limit,
             )
             .fetch_all(&self.pool)
             .await?)

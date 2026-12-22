@@ -62,7 +62,7 @@ pub(super) async fn finish_check_lessons(
     let overlay = Arc::new(crate::settings::apply_db_rows_to_overlay(rows));
     let settings = ProposerSettings::load(&persist).await;
     let llm = lesson_client(&config, &overlay, &settings)?;
-    let toggles = crate::in_force::toggles_from_rows(persist.fetch_feature_toggles().await?);
+    let toggles = crate::mike_state::in_force::toggles_from_rows(persist.fetch_feature_toggles().await?);
     let decisions = DecisionEnv::new(llm.clone(), persist.clone(), toggles.decisions, overlay);
     let run = dry_run::run(
         &ProposerDeps {

@@ -6,6 +6,7 @@ use super::{
 };
 use crate::bounded_map::BoundedMap;
 use crate::llm::decisions::record::DecisionSubject;
+use crate::store::persistence::PersistError;
 use crate::store::persistence::lessons::proposals::ProposalSource;
 use crate::store::persistence::lessons::proposals::queue::SavedProposal;
 use crate::store::persistence::lessons::write_time::{NeighbourLesson, NeighbourSearch};
@@ -39,23 +40,33 @@ async fn retry_one(deps: &ProposerDeps<'_>, report: &mut ProposerReport, saved: 
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Spend {
-    FromTheDay,
+    Corrections,
+    Finds,
     Uncounted,
 }
 
-async fn take_from_the_day(deps: &ProposerDeps<'_>) -> Result<(), String> {
-    let daily_limit = deps
-        .settings
-        .quiet
-        .effective_limit(deps.persist, deps.settings.max_per_day)
-        .await;
-    let reserved = deps
-        .persist
-        .lessons()
-        .reserve_lesson_proposer_call(daily_limit)
-        .await
-        .map_err(|e| e.to_string())?;
-    if !reserved {
+async fn reserved(deps: &ProposerDeps<'_>, spend: Spend) -> Result<bool, PersistError> {
+    let lessons = deps.persist.lessons();
+    match spend {
+        Spend::Uncounted => Ok(true),
+        Spend::Finds => {
+            lessons
+                .reserve_find_call(deps.settings.finish_checks.max_per_day)
+                .await
+        }
+        Spend::Corrections => {
+            let daily_limit = deps
+                .settings
+                .quiet
+                .effective_limit(deps.persist, deps.settings.max_per_day)
+                .await;
+            lessons.reserve_lesson_proposer_call(daily_limit).await
+        }
+    }
+}
+
+async fn take_from_the_day(deps: &ProposerDeps<'_>, spend: Spend) -> Result<(), String> {
+    if !reserved(deps, spend).await.map_err(|e| e.to_string())? {
         return Err("the lesson proposer's daily call budget is spent; the write-time decision waits for the next tick".to_owned());
     }
     Ok(())
@@ -68,9 +79,7 @@ async fn model_answer(
     shown: &[GuidanceRow],
     spend: Spend,
 ) -> Result<RelateAnswer, String> {
-    if spend == Spend::FromTheDay {
-        take_from_the_day(deps).await?;
-    }
+    take_from_the_day(deps, spend).await?;
     let system = &deps.settings.prompts.relate;
     let max_chars = deps.settings.max_chars;
     let (answer, _usage) = relate::call(deps.llm, system, rule, neighbours, shown, max_chars)
@@ -213,7 +222,7 @@ pub async fn apply_saved(
                 return finish_checks::apply(deps, saved, rule, embedded).await;
             }
             let near = nearest_lessons(deps, saved, embedded).await?;
-            Some(related_verdict(deps, saved, rule, &near, Spend::FromTheDay).await?)
+            Some(related_verdict(deps, saved, rule, &near, Spend::Corrections).await?)
         }
         _ => None,
     };

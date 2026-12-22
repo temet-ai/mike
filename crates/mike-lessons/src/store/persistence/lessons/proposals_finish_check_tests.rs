@@ -129,7 +129,7 @@ async fn a_find_is_a_candidate_about_the_turn_before_the_check() -> anyhow::Resu
 }
 
 #[tokio::test]
-async fn a_read_find_is_not_read_again_and_counts_against_the_day() -> anyhow::Result<()> {
+async fn a_read_find_is_not_read_again() -> anyhow::Result<()> {
     let Some(fx) = fixture(0.9, "resolved", true).await? else {
         return Ok(());
     };
@@ -137,18 +137,33 @@ async fn a_read_find_is_not_read_again_and_counts_against_the_day() -> anyhow::R
     let second = left_out(&fx, OTHER_SESSION).await?;
     save(&fx, first).await?;
     let lessons = fx.handle.lessons();
-    for (max_per_day, unread) in [(0, vec![]), (1, vec![]), (2, vec![second])] {
+    for (limit, unread) in [(0, vec![]), (2, vec![second])] {
         assert_eq!(
             lessons
-                .unread_finish_check_finds(yesterday(), max_per_day)
+                .unread_finish_check_finds(yesterday(), limit)
                 .await?,
-            unread,
-            "{max_per_day} a day"
+            unread
         );
     }
     let pending = lessons.pending_lesson_proposals(10).await?;
     assert_eq!(pending.len(), 1);
     assert_eq!(pending[0].candidate, candidate(&fx, first).await?);
+    fx.db.cleanup().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn reserve_find_call_stops_at_its_own_ceiling() -> anyhow::Result<()> {
+    let Some(fx) = fixture(0.9, "resolved", true).await? else {
+        return Ok(());
+    };
+    let lessons = fx.handle.lessons();
+    assert!(lessons.reserve_lesson_proposer_call(1).await?);
+    for (ceiling, reserved) in [(0, false), (2, true), (2, true), (2, false)] {
+        assert_eq!(lessons.reserve_find_call(ceiling).await?, reserved);
+    }
+    assert!(!lessons.reserve_lesson_proposer_call(1).await?);
+    assert!(lessons.reserve_lesson_proposer_call(2).await?);
     fx.db.cleanup().await?;
     Ok(())
 }

@@ -11,6 +11,7 @@ pub mod placement_pass;
 pub mod prompt;
 pub mod prompts;
 pub mod proposal_order;
+mod propose;
 pub mod purpose;
 pub mod purpose_pick;
 pub mod quiet_budget;
@@ -43,9 +44,7 @@ use crate::llm::{LlmError, LlmRole, OpenRouterClient};
 use crate::semantic::SemanticConfig;
 use crate::semantic::neighbours::Retriever;
 use crate::semantic::retrieve::{Audience, QuerySubject, RetrievedKind, Scope, SemanticQuery};
-use crate::store::persistence::lessons::proposals::queue::SavedProposal;
 use crate::store::persistence::lessons::proposals::{CorrectionCandidate, ProposalSource};
-use crate::store::persistence::project_knowledge::GuidanceRow;
 use crate::store::persistence::{PersistError, PersistHandle};
 
 pub use finish_checks::part::FinishCheckLessons;
@@ -268,8 +267,7 @@ async fn run_aggregate(deps: &ProposerDeps<'_>, test_candidates: bool) -> Propos
     if test_candidates {
         examine_corrections(deps, &mut report).await;
     }
-    examine_interjections(deps, &mut report).await;
-    examine_finish_checks(deps, &mut report).await;
+    examine_other_sources(deps, &mut report).await;
     run_maintenance(deps, &mut report).await;
     promote_waiting(deps, &mut report).await;
     report
@@ -303,22 +301,10 @@ async fn examine_corrections(deps: &ProposerDeps<'_>, report: &mut ProposerRepor
     examine_candidates(deps, report, &rows_or_log(selected)).await;
 }
 
-async fn examine_interjections(deps: &ProposerDeps<'_>, report: &mut ProposerReport) {
+async fn examine_other_sources(deps: &ProposerDeps<'_>, report: &mut ProposerReport) {
     let selected = select::select_interjections(deps.persist, deps.settings).await;
     examine_candidates(deps, report, &rows_or_log(selected)).await;
-}
-
-async fn examine_finish_checks(deps: &ProposerDeps<'_>, report: &mut ProposerReport) {
-    let selected = select::select_finish_checks(deps.persist, deps.settings).await;
-    let candidates = rows_or_log(selected);
-    report.candidates += candidates.len();
-    for candidate in candidates.iter().take(CALLS_PER_TICK) {
-        if !provider_is_open(deps, candidate, report).await
-            || !examine_candidate(deps, report, candidate).await
-        {
-            break;
-        }
-    }
+    finish_checks::examine(deps, report).await;
 }
 
 async fn examine_candidates(
@@ -422,31 +408,6 @@ async fn embedding_for_rule(
     }
 }
 
-async fn propose(
-    deps: &ProposerDeps<'_>,
-    candidate: &CorrectionCandidate,
-) -> Result<(SavedProposal, Vec<GuidanceRow>), LlmError> {
-    let similar = similar_corrections(deps, candidate).await;
-    let shown = guidance::closest(deps, candidate).await;
-    let system = match candidate.source {
-        ProposalSource::FinishCheck(_) => &deps.settings.finish_checks.prompt,
-        ProposalSource::Verdict(_) | ProposalSource::Interjection { .. } => {
-            &deps.settings.prompts.proposer
-        }
-    };
-    let (proposed, usage) =
-        prompt::call_proposer(deps.llm, system, candidate, &similar, &shown).await?;
-    let saved = SavedProposal {
-        candidate: candidate.clone(),
-        proposed,
-        similar: similar_to_json(&similar),
-        model: deps.llm.model().to_owned(),
-        cost_usd: usage.cost_usd,
-        generation_id: usage.generation_id,
-    };
-    Ok((saved, shown))
-}
-
 async fn process_one(
     deps: &ProposerDeps<'_>,
     candidate: &CorrectionCandidate,
@@ -456,7 +417,7 @@ async fn process_one(
             .await
             .map_err(|e| CandidateError::Other(e.to_string()));
     }
-    let (saved, shown) = propose(deps, candidate).await?;
+    let (saved, shown) = propose::propose(deps, candidate).await?;
     deps.persist
         .lessons()
         .save_lesson_proposal(&saved)
