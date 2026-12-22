@@ -30,8 +30,8 @@ const fn record(name: &'static str) -> WorkerSpec {
 
 pub const TURN: WorkerSpec = record("session_job:turn_judge");
 pub const SESSION: WorkerSpec = record("session_job:session_judge");
-pub const INTAKE: WorkerSpec = record("session_job:steering_intake");
-pub const STEER: WorkerSpec = record("session_job:fleet_steerer");
+pub const INTAKE: WorkerSpec = record("session_job:steering_intake").role(&worker_roles::STEERER);
+pub const STEER: WorkerSpec = record("session_job:fleet_steerer").role(&worker_roles::STEERER);
 pub const REPLY: WorkerSpec = record("session_job:reply_label");
 pub const PROPOSAL: WorkerSpec = record("session_job:lesson_proposer");
 pub const DELIVERY: WorkerSpec = record("session_job:steering_delivery");

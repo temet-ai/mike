@@ -274,7 +274,7 @@ async fn a_note_recorded_but_never_sent_does_not_count() -> anyhow::Result<()> {
     let note = fired_note(&f).await?;
     sqlx::query(
         "UPDATE steering.interventions
-            SET delivered_request_id = NULL
+            SET delivered_request_id = NULL, expires_at = now() - interval '1 second'
           WHERE uuid = $1",
     )
     .bind(note.intervention)
@@ -284,7 +284,7 @@ async fn a_note_recorded_but_never_sent_does_not_count() -> anyhow::Result<()> {
         notes_at(&f, note.session_db_id, Utc::now())
             .await?
             .is_empty(),
-        "a note counts once a request carried it"
+        "a note whose time ran out before a request carried it was never sent"
     );
     done(f).await
 }

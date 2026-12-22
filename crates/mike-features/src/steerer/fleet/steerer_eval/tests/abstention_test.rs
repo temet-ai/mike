@@ -60,7 +60,7 @@ async fn declined_verdict_is_recorded_with_the_verdict_and_its_abstention() -> a
 
     let outcome = evaluate_turn_outcome(
         &fixture.ctx,
-        &pattern_steerer(" done"),
+        &pattern_steerer("shipped"),
         fixture.session_uuid.to_string(),
         None,
         claim_inputs("The feature has shipped."),

@@ -5,9 +5,9 @@ use mike::store::persistence::steering_evaluations::{EvaluationMode, NewEvaluati
 
 use crate::store::operator_turns::support::seed_open_turn_fixture;
 
-async fn refocus_id(pool: &sqlx::PgPool) -> anyhow::Result<i64> {
+async fn enabled_steerer_id(pool: &sqlx::PgPool) -> anyhow::Result<i64> {
     Ok(
-        sqlx::query_scalar("SELECT id FROM steering.steerers WHERE name = 'refocus'")
+        sqlx::query_scalar("SELECT id FROM steering.steerers WHERE name = 'monitor-over-sleep'")
             .fetch_one(pool)
             .await?,
     )
@@ -84,7 +84,7 @@ async fn list_quiescent_turns_finds_idle_enrolled_candidate_for_target() -> anyh
     let Some(fixture) = seed_open_turn_fixture().await? else {
         return Ok(());
     };
-    let steerer_id = refocus_id(&fixture.pool).await?;
+    let steerer_id = enabled_steerer_id(&fixture.pool).await?;
     enrol_session(&fixture.pool, &fixture.session, steerer_id).await?;
     idle_for(&fixture.pool, fixture.request_id, "1 hour").await?;
 
@@ -108,7 +108,7 @@ async fn list_quiescent_turns_excludes_unenrolled_session() -> anyhow::Result<()
     let Some(fixture) = seed_open_turn_fixture().await? else {
         return Ok(());
     };
-    let steerer_id = refocus_id(&fixture.pool).await?;
+    let steerer_id = enabled_steerer_id(&fixture.pool).await?;
     idle_for(&fixture.pool, fixture.request_id, "1 hour").await?;
     let candidates = fixture
         .handle
@@ -125,7 +125,7 @@ async fn list_quiescent_turns_empty_targets_returns_nothing() -> anyhow::Result<
     let Some(fixture) = seed_open_turn_fixture().await? else {
         return Ok(());
     };
-    let steerer_id = refocus_id(&fixture.pool).await?;
+    let steerer_id = enabled_steerer_id(&fixture.pool).await?;
     enrol_session(&fixture.pool, &fixture.session, steerer_id).await?;
     idle_for(&fixture.pool, fixture.request_id, "1 hour").await?;
     assert!(
@@ -145,7 +145,7 @@ async fn list_quiescent_turns_ignores_turns_idle_more_than_24h() -> anyhow::Resu
     let Some(fixture) = seed_open_turn_fixture().await? else {
         return Ok(());
     };
-    let steerer_id = refocus_id(&fixture.pool).await?;
+    let steerer_id = enabled_steerer_id(&fixture.pool).await?;
     enrol_session(&fixture.pool, &fixture.session, steerer_id).await?;
     idle_for(&fixture.pool, fixture.request_id, "25 hours").await?;
     let candidates = fixture
@@ -164,7 +164,7 @@ async fn list_quiescent_turns_excludes_turn_already_evaluated_at_quiescence() ->
     let Some(fixture) = seed_open_turn_fixture().await? else {
         return Ok(());
     };
-    let steerer_id = refocus_id(&fixture.pool).await?;
+    let steerer_id = enabled_steerer_id(&fixture.pool).await?;
     enrol_session(&fixture.pool, &fixture.session, steerer_id).await?;
     idle_for(&fixture.pool, fixture.request_id, "1 hour").await?;
     record_evaluation(&fixture, steerer_id, "quiescence").await?;
@@ -183,7 +183,7 @@ async fn list_quiescent_turns_includes_turn_only_evaluated_at_turn_end() -> anyh
     let Some(fixture) = seed_open_turn_fixture().await? else {
         return Ok(());
     };
-    let steerer_id = refocus_id(&fixture.pool).await?;
+    let steerer_id = enabled_steerer_id(&fixture.pool).await?;
     enrol_session(&fixture.pool, &fixture.session, steerer_id).await?;
     idle_for(&fixture.pool, fixture.request_id, "1 hour").await?;
     record_evaluation(&fixture, steerer_id, "turn_end").await?;
@@ -202,7 +202,7 @@ async fn list_quiescent_turns_excludes_turn_with_intervention_for_target() -> an
     let Some(fixture) = seed_open_turn_fixture().await? else {
         return Ok(());
     };
-    let steerer_id = refocus_id(&fixture.pool).await?;
+    let steerer_id = enabled_steerer_id(&fixture.pool).await?;
     let enrolment_id = enrol_session(&fixture.pool, &fixture.session, steerer_id).await?;
     idle_for(&fixture.pool, fixture.request_id, "1 hour").await?;
     fixture

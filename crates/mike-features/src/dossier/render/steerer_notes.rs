@@ -198,7 +198,7 @@ mod tests {
         ];
         let text = rendered(earlier_notes_section(&inputs));
         assert!(text.starts_with(EARLIER_NOTES_HEADING));
-        assert!(text.contains("from verifier: check the export (1)\n  (the session said it did not apply; the note was judged wrong)"));
+        assert!(text.contains("from refocus: check the export (1)\n  (the session said it did not apply; the note was judged wrong)"));
         assert!(text.contains("(the session acted on it; the note was judged right)"));
         assert!(text.contains("(the session's answer is not graded yet)"));
         let first = text.find("(1)").unwrap_or(usize::MAX);

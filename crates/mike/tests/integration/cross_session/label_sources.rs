@@ -94,7 +94,7 @@ fn write(steerer: i64, decision: &str, applied: f32, candidate: Option<f32>) -> 
         candidate_threshold: candidate,
         applied_threshold: applied,
         decision: decision.to_owned(),
-        detail: json!({"previous_threshold": 0.7, "bins": [], "steerer": "refocus"}),
+        detail: json!({"previous_threshold": 0.7, "bins": [], "steerer": "monitor-over-sleep"}),
     }
 }
 
@@ -136,7 +136,7 @@ async fn fire_bins_group_labels_by_confidence_edge_and_source() -> anyhow::Resul
     let Some(f) = fixture().await? else {
         return Ok(());
     };
-    let steerer = steerer_id(&f, "refocus").await?;
+    let steerer = steerer_id(&f, "monitor-over-sleep").await?;
     let seeds = [
         ("session_reply", "right", 0.96),
         ("session_reply", "right", 0.97),
@@ -173,7 +173,7 @@ async fn fire_bins_group_labels_by_confidence_edge_and_source() -> anyhow::Resul
     assert!(
         steerers
             .iter()
-            .any(|s| s.id == steerer && s.name == "refocus")
+            .any(|s| s.id == steerer && s.name == "monitor-over-sleep")
     );
     Ok(())
 }
@@ -184,7 +184,7 @@ async fn fire_thresholds_in_force_follow_the_latest_applied_row_per_steerer() ->
     let Some(f) = fixture().await? else {
         return Ok(());
     };
-    let steerer = steerer_id(&f, "refocus").await?;
+    let steerer = steerer_id(&f, "monitor-over-sleep").await?;
     f.handle
         .steerer()
         .insert_threshold_rows(&[write(steerer, "applied", 0.85, Some(0.85))])

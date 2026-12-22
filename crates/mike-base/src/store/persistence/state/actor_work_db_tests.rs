@@ -157,7 +157,7 @@ async fn actor_progress_counts_repeats_and_votes() -> anyhow::Result<()> {
 
     let work = persist.read_actor_work().await?;
     let names: Vec<&str> = work.iter().map(|row| row.actor.as_str()).collect();
-    assert_eq!(names.len(), 15, "{names:?}");
+    assert_eq!(names.len(), 14, "{names:?}");
     assert_eq!(names.first(), Some(&"turn_judge"));
     let row = |actor: &str| work.iter().find(|row| row.actor == actor);
     assert_eq!(row("steering_delivery").map(|row| row.ready), Some(Some(0)));

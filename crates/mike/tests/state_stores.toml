@@ -984,65 +984,6 @@ table = "state.session_memos"
 reason = "steer_debounce memo: turns left before a steerer topic may fire again"
 
 [[store]]
-file = "crates/mike-features/src/steerer/guard/label.rs"
-name = "STATE"
-kind = "local"
-reason = "the labeller's own backoff and breaker"
-
-[[store]]
-file = "crates/mike-features/src/steerer/guard/label_prod.rs"
-name = "ANSWERS"
-kind = "cache_of"
-table = "decisions.records"
-reason = "guard prod answers, reached through prod_point"
-
-[[store]]
-file = "crates/mike-features/src/steerer/guard/label_rules.rs"
-name = "PROD_LIST_V1"
-kind = "local"
-reason = "compiled regex constant"
-
-[[store]]
-file = "crates/mike-features/src/steerer/guard/policy.rs"
-name = "CONFIG_CACHE"
-kind = "cache_of"
-table = "config.settings"
-reason = "guard config with a 60 s TTL"
-
-[[store]]
-file = "crates/mike-features/src/steerer/guard/policy.rs"
-name = "FULL_POLICY_CACHE"
-kind = "cache_of"
-table = "config.settings"
-reason = "guard question policies with a 60 s TTL"
-
-[[store]]
-file = "crates/mike-features/src/steerer/guard/policy.rs"
-name = "POLICY_CACHE"
-kind = "cache_of"
-table = "config.settings"
-reason = "guard question modes with a 60 s TTL"
-
-[[store]]
-file = "crates/mike-features/src/steerer/guard/policy.rs"
-name = "SETTINGS_CACHE"
-kind = "cache_of"
-table = "config.settings"
-reason = "guard settings with a 60 s TTL"
-
-[[store]]
-file = "crates/mike-features/src/steerer/guard/step_class.rs"
-name = "ASK"
-kind = "local"
-reason = "compiled regex constant"
-
-[[store]]
-file = "crates/mike-features/src/steerer/guard/step_class.rs"
-name = "COMPILED"
-kind = "local"
-reason = "compiled regex constant"
-
-[[store]]
 file = "crates/mike-features/src/steerer/prod_point/cache.rs"
 name = "NudgeCache"
 kind = "cache_of"
@@ -1055,6 +996,12 @@ name = "SHARED"
 kind = "cache_of"
 table = "decisions.records"
 reason = "prod point answers; a miss reads recent_answers before the model"
+
+[[store]]
+file = "crates/mike-features/src/steerer/prod_point/mod.rs"
+name = "PROD_LIST_V1"
+kind = "local"
+reason = "compiled regex constant"
 
 [[store]]
 file = "crates/mike-features/src/store/persistence/remote_control/mod.rs"
@@ -1396,12 +1343,6 @@ file = "crates/mike-launch/src/launch/local_root.rs"
 name = "WITNESSES"
 kind = "local"
 reason = "fleet registry: local roots witnessed"
-
-[[store]]
-file = "crates/mike-launch/src/launch/open_changes.rs"
-name = "OPEN"
-kind = "local"
-reason = "hook or seam set once at startup"
 
 [[store]]
 file = "crates/mike-launch/src/launch/seat.rs"

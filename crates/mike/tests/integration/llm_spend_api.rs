@@ -325,7 +325,7 @@ async fn by_caller_and_by_day_caller_split_steerers_from_each_other_and_from_the
         .iter()
         .find(|c| c.key == "steerer:no-cat-in-bash")
         .ok_or_else(|| anyhow::anyhow!("steerer:no-cat-in-bash must be present in by_caller"))?;
-    assert_eq!(bash.label, "Steerer \u{b7} Verifier");
+    assert_eq!(bash.label, "Steerer \u{b7} No cat in Bash");
     assert_eq!(bash.call_count, 2);
     assert!((bash.cost_usd - 0.10).abs() < 1e-9);
     assert!((bash.avg_cost_per_call - 0.05).abs() < 1e-9);
