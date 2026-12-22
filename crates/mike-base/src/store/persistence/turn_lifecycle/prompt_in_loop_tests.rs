@@ -2,6 +2,7 @@ use super::disposition_for_request;
 use crate::store::models::{InterceptedRequest, RequestId, RequestStatus};
 use crate::store::persistence::request_lifecycle_close::AbortCause;
 use crate::store::persistence::{HeldPolicy, PersistHandle, test_support};
+use crate::wire::genuine::SessionPromptFacts;
 use crate::wire::genuine::disposition::TurnDisposition;
 
 const SKILL_TEXT: &str = "Base directory for this skill: /home/u/.claude/skills/deploy\n\n# Deploy";
@@ -116,7 +117,10 @@ fn prompt_in_loop_skill_text_and_markers_are_operator_class() {
     let session = uuid::Uuid::new_v4().to_string();
     for text in [SKILL_TEXT, MID_TURN, INTERRUPT, "no, the other one"] {
         let req = request(&session, &step(1, Some("a"), true, text));
-        assert_eq!(disposition_for_request(&req), TurnDisposition::PromptInLoop);
+        assert_eq!(
+            disposition_for_request(&req, SessionPromptFacts::default()),
+            TurnDisposition::PromptInLoop
+        );
     }
 }
 

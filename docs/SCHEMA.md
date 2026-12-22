@@ -2882,7 +2882,7 @@ recomputes live only for the one open turn.
 | `subject_command` | `TEXT NULL` | Slash-command/skill that opened the turn, parsed from the opening `user_prompt`; NULL when the opening prompt is not a command invocation. Set with `subject_agent` in the INSERT that opens the turn (`open_new_turn`, `open_replacement_turn`) |
 | `subject_agent` | `TEXT NULL` | Agent persona active for the turn — the opening request's `subagent_persona`, defaulting to `main` |
 | `skills_used` | `TEXT[] NULL` | Distinct skill names invoked mid-turn via the `Skill` tool; materialized at close, mirrors `agents_dispatched` |
-| `opened_by` | `TEXT NULL` | CHECK `operator`, `machine`, `agent`. `operator`: a genuine operator prompt opened the row. `machine`: an in-lane machine event (hook feedback, teammate message, system notification, loop wakeup) opened it. `agent`: a historical row opened by a request that carried an agent id, written only by `mike origin-backfill`. NULL on rows created before migration `20260924100000`; readers treat NULL as operator |
+| `opened_by` | `TEXT NULL` | CHECK `operator`, `launcher`, `machine`, `agent`. `operator`: a person typed the prompt that opened the row. `launcher` (migration `20261231212003`): the program that runs the session wrote it, such as TemeT, temet-work or a print run (`docs/ARCHITECTURE.md`, "Who wrote a prompt"). `machine`: an in-lane machine event (hook feedback, teammate message, system notification, loop wakeup) opened it. `agent`: a historical row opened by a request that carried an agent id, written only by `mike origin-backfill`. NULL on rows created before migration `20260924100000`; readers treat NULL as operator |
 | `search_tsv` | `TSVECTOR NULL` | `GENERATED ALWAYS AS (to_tsvector('english', coalesce(user_prompt,'') \|\| ' ' \|\| coalesce(final_assistant_text,''))) STORED`; backs `idx_operator_turns_search_tsv` full-text search |
 
 `judge_model`/`judge_rubric_version` (migration `20260625000001_judge_labeling.sql`) are the judge worker's
@@ -3732,7 +3732,7 @@ neither for nor against a lesson. `/api/supplied-items/figures` counts the last 
 | `rationale`, `evidence` | `TEXT NOT NULL` | The model's reason and the words that decided it |
 | `model`, `input_text` | `TEXT NOT NULL` | The model and the exact input |
 | `judged_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | Set again when the verdict is replaced |
-| `question_set` | `TEXT NULL` | The Jev question set that wrote the verdict (`supply_verdict_v5` now); NULL for the model judge. Added by `20261230100000` (#678), which marked earlier Jev rows `supply_verdict_v4` from 2026-12-10 20:16 UTC and `supply_verdict_v3` before. The supply-verdict pass judges a Jev verdict under an older set again and replaces it, unless it has a hand verdict |
+| `question_set` | `TEXT NULL` | The Jev question set that wrote the verdict (`supply_verdict_v5` now, `supply_verdict_program_v1` for a turn a launcher opened); NULL for the model judge. Added by `20261230100000` (#678), which marked earlier Jev rows `supply_verdict_v4` from 2026-12-10 20:16 UTC and `supply_verdict_v3` before. The supply-verdict pass judges a Jev verdict under an older set again and replaces it, unless it has a hand verdict |
 | `hand_verdict` | `TEXT NULL` | Same CHECK set; NULL exactly when `hand_checked_at` is |
 | `hand_checked_by`, `hand_checked_at` | `TEXT`, `TIMESTAMPTZ` | Who checked and when |
 
@@ -4447,12 +4447,12 @@ on insert.
 | `builder_version` | `TEXT NOT NULL` | `turn-facts-v1`; a bump makes every row stale |
 | `built_at` | `TIMESTAMPTZ NOT NULL` | the moment the hindsight columns are as of |
 | `max_request_id` | `BIGINT NOT NULL` | highest `requests.id` attached to the turn at build; a later attached request makes the text facts stale |
-| `prompt_kind` | `TEXT NOT NULL` | effective kind of the opening message as of `built_at`, in J2 codes: `genuine`, `empty`, `peer-message`, `loop-wakeup`, `channel-wake`, `task-notification`, `background-event`, `tool-loaded`, `hook-feedback`, `compaction`, `analysis-probe`, `session-recap` |
-| `prompt_rule` | `TEXT` | `a`, `b`, `ab`, `c` or `envelope`; NULL when no rule fired |
+| `prompt_kind` | `TEXT NOT NULL` | effective kind of the opening message as of `built_at`, in J2 codes: `genuine`, `launcher` (a launching program's prompt), `empty`, `peer-message`, `loop-wakeup`, `channel-wake`, `task-notification`, `background-event`, `tool-loaded`, `hook-feedback`, `compaction`, `analysis-probe`, `session-recap` |
+| `prompt_rule` | `TEXT` | `a`, `b`, `ab`, `c`, `envelope` or `session`; NULL when no rule fired |
 | `prompt_kind_at_close` | `TEXT NOT NULL` | the kind as of `closed_at`, written once |
 | `prompt_rule_at_close` | `TEXT` | the rule as of `closed_at`, written once |
 | `next_state` | `TEXT NOT NULL` | `resolved`, `pending` or `none_session_settled`; CHECK ties `resolved` to a non-NULL `next_genuine_request_id` |
-| `next_genuine_request_id` | `BIGINT` | the operator's next genuine message; no foreign key, so a facts write never fails on a pruned row |
+| `next_genuine_request_id` | `BIGINT` | the next message by the same kind of author: the operator's next genuine message, or for a `launcher` row the program's next prompt; no foreign key, so a facts write never fails on a pruned row |
 | `next_genuine_turn_id` | `BIGINT` | its turn, NULL when it opened no row |
 | `next_genuine_at` | `TIMESTAMPTZ` | its `requests.created_at` |
 | `next_state_at_close` | `TEXT NOT NULL` | `next_state` as of `closed_at`, written once |
@@ -5379,9 +5379,13 @@ Capture now classifies with `dossier::genuine::classify_prompt` (rule `a` templa
 harness author, rule `envelope` from the unstripped last user message), not with a CASE over LIKE patterns;
 the table above describes the historical matching only.
 
+Migration `20261231212000_launcher_prompt_kind.sql` adds `launcher-prompt`, a prompt written by the program that
+runs the session, and `20261231212001` adds rule `session`, for a prompt decided by how the session started
+(a print run's user-agent, or the first prompt of a session a program launched).
+
 ### `prompt_kinds.classifications`
 
-One row per primary-lane `user_prompt` request that carries a prompt (grain: one row per `request_id`), written at capture whether or not the request opens an operator turn. Closed turns were backfilled by the migration. `rule` (`a`, `c`, `envelope`), `repeat_key` and `classifier_version` are NULL on rows written before migration `20260924100000`.
+One row per primary-lane `user_prompt` request that carries a prompt (grain: one row per `request_id`), written at capture whether or not the request opens an operator turn. Closed turns were backfilled by the migration. `rule` (`a`, `c`, `envelope`, `session`), `repeat_key` and `classifier_version` are NULL on rows written before migration `20260924100000`.
 
 | Column | Type | Purpose |
 |---|---|---|

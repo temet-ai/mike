@@ -12,6 +12,7 @@ fn item() -> PendingVerdict {
         session_id: 5,
         session_uuid: uuid::Uuid::nil(),
         turn_id: 9,
+        asker: PromptAuthor::Person,
         user_prompt: Some("deploy it".to_owned()),
         final_assistant_text: Some("deployed through the script".to_owned()),
         tools_used: vec!["Bash".to_owned()],
@@ -89,9 +90,9 @@ fn compose_turn_reaction_no_longer_decides_the_verdict() -> anyhow::Result<()> {
     let mut corrected = item();
     corrected.reaction = Some("corrected".to_owned());
     corrected.next_message = Some("no, use the other branch".to_owned());
-    assert!(has_operator_next_message(&corrected));
+    assert!(has_next_message(&corrected));
     let asked = asked(0.9, 0.9, 0.1);
-    match compose(&asked, has_operator_next_message(&corrected)) {
+    match compose(&asked, has_next_message(&corrected)) {
         Some(Composed::Decided(answer, _)) => assert_eq!(answer.verdict, "used"),
         other => anyhow::bail!("expected used, got {other:?}"),
     }
@@ -99,14 +100,14 @@ fn compose_turn_reaction_no_longer_decides_the_verdict() -> anyhow::Result<()> {
 }
 
 #[test]
-fn has_operator_next_message_is_false_without_text_the_operator_typed() {
+fn has_next_message_is_false_without_text_the_operator_typed() {
     let mut pending = item();
     pending.next_message = None;
-    assert!(!has_operator_next_message(&pending));
+    assert!(!has_next_message(&pending));
     pending.next_message = Some("   ".to_owned());
-    assert!(!has_operator_next_message(&pending));
+    assert!(!has_next_message(&pending));
     pending.next_message = Some("thanks".to_owned());
-    assert!(has_operator_next_message(&pending));
+    assert!(has_next_message(&pending));
 }
 
 #[test]
@@ -154,7 +155,7 @@ fn compose_rationale_names_each_answer() -> anyhow::Result<()> {
     };
     assert_eq!(
         answer.rationale,
-        "Jev: situation met 0.80, acted on memory 0.90, no operator next message, so used (probability 0.72)"
+        "Jev: situation met 0.80, acted on memory 0.90, no next message, so used (probability 0.72)"
     );
     Ok(())
 }
@@ -191,7 +192,7 @@ fn state_carries_the_turn_facts_the_model_prompt_carries() {
     assert_eq!(value["tools_used"][0], "Bash");
     assert_eq!(value["final_reply"], "deployed through the script");
     assert_eq!(value["turn_reaction_recorded_by_the_turn_judge"], "none");
-    let asked = questions();
+    let asked = questions(PromptAuthor::Person);
     assert_eq!(
         asked.keys().map(String::as_str).collect::<Vec<_>>(),
         vec![ACTED, CORRECTS, SITUATION]
@@ -232,6 +233,28 @@ fn state_sends_the_operator_fields_as_typed_and_the_memory_without_machine_tags(
     assert_eq!(value["operator_next_message"], "thanks");
 }
 
+#[test]
+fn launcher_turn_is_asked_about_the_programs_prompts_kept_whole() {
+    let mut pending = item();
+    pending.asker = PromptAuthor::Launcher;
+    pending.user_prompt = Some("/build 3".to_owned());
+    pending.next_message = Some("/commit".to_owned());
+    let value = state(&pending);
+    assert_eq!(value["program_prompt"], "/build 3");
+    assert_eq!(value["program_next_message"], "/commit");
+    assert!(value.get("operator_prompt").is_none());
+    assert!(value.get("operator_next_message").is_none());
+    assert!(has_next_message(&pending));
+    let asked = questions(PromptAuthor::Launcher);
+    assert_eq!(
+        asked.keys().collect::<Vec<_>>(),
+        questions(PromptAuthor::Person).keys().collect::<Vec<_>>()
+    );
+    assert!(format!("{:?}", asked[CORRECTS]).contains("program_next_message"));
+    assert_eq!(question_set(PromptAuthor::Launcher), PROGRAM_QUESTION_SET);
+    assert_eq!(question_set(PromptAuthor::Person), QUESTION_SET);
+}
+
 fn machine_turn(id: i64, reply: &str, calls: &[&str]) -> SpanTurn {
     SpanTurn {
         turn_id: id,
@@ -267,7 +290,9 @@ fn state_carries_the_machine_turns_after_the_supplied_turn_in_order() {
     assert_eq!(after["turns"][1]["turn"], "2 of 2");
     assert_eq!(after["next_message_follows"], "machine turn 2 of 2");
     assert_eq!(after["left_out"], 0);
-    assert!(format!("{:?}", questions()[ACTED]).contains("machine_turns_after"));
+    assert!(
+        format!("{:?}", questions(PromptAuthor::Person)[ACTED]).contains("machine_turns_after")
+    );
 }
 
 #[test]

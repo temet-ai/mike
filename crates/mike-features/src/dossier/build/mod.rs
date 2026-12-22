@@ -17,6 +17,8 @@ pub mod resolve_tests;
 #[cfg(test)]
 pub mod session_class_tests;
 
+use std::collections::HashMap;
+
 use chrono::{DateTime, Duration, Utc};
 
 use crate::session_state::kind::{KindRule, SessionKind};
@@ -94,7 +96,8 @@ pub async fn plan_sessions(
         )
         .await;
     }
-    plan.opened_by = classify_step::derive_opened_by(&loaded.streams, &mut loaded.turns);
+    plan.opened_by =
+        classify_step::derive_opened_by(&loaded.streams, &HashMap::new(), &mut loaded.turns);
     let mut fresh = load_step::load_fresh(persist, &loaded, session_ids).await?;
     let stale = load_step::settled_stale_final_texts(&loaded, &fresh, now - cfg.settle);
     if persist
@@ -138,24 +141,32 @@ pub async fn classify_stage(
     now: DateTime<Utc>,
     execute: bool,
 ) -> Result<ClassifyOutcome, PersistError> {
-    if !execute {
+    let mut reread = classify_step::start_classes(
+        &persist
+            .dossier()
+            .load_operator_prompts_typed_in_loops(session_ids)
+            .await?,
+    );
+    let classified = if execute {
+        classify_step::ensure_classifications(persist, session_ids).await?
+    } else {
         let pending = persist
             .dossier()
             .load_prompts_needing_classification(session_ids, CLASSIFIER_VERSION)
             .await?;
-        let turns = persist.dossier().load_turn_records(session_ids).await?;
-        return Ok(ClassifyOutcome {
-            classified: pending.len() as u64,
-            opened_by: turns.iter().filter(|turn| turn.opened_by.is_none()).count() as u64,
-        });
-    }
-    let classified = classify_step::ensure_classifications(persist, session_ids).await?;
+        reread.extend(classify_step::start_classes(&pending));
+        pending.len() as u64
+    };
     let (streams, mut turns) = load_step::load_streams_and_turns(persist, session_ids, now).await?;
-    let rows = classify_step::derive_opened_by(&streams, &mut turns);
-    let opened_by = persist
-        .dossier()
-        .fill_operator_turn_opened_by(&rows)
-        .await?;
+    let rows = classify_step::derive_opened_by(&streams, &reread, &mut turns);
+    let opened_by = if execute {
+        persist
+            .dossier()
+            .fill_operator_turn_opened_by(&rows)
+            .await?
+    } else {
+        rows.len() as u64
+    };
     Ok(ClassifyOutcome {
         classified,
         opened_by,

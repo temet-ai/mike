@@ -1,4 +1,5 @@
 use crate::store::persistence::supplied_items::{SpanTurn, TOOL_LINE_BYTES, cut_bytes};
+use crate::wire::genuine::PromptAuthor;
 
 pub const TURN_TOOL_BYTES: usize = 3 * 1024;
 pub const MAX_MACHINE_TURNS: usize = 20;
@@ -45,12 +46,24 @@ pub fn machine_turn_name(number: usize, total: usize) -> String {
     format!("machine turn {number} of {total}")
 }
 
-pub fn next_message_name(span: &[SpanTurn]) -> String {
-    match span.len() {
-        0 => "operator's next message (after the supplied turn)".to_owned(),
-        n => format!(
-            "operator's next message (after {})",
-            machine_turn_name(n, n)
-        ),
+pub fn prompt_name(asker: PromptAuthor) -> &'static str {
+    if asker == PromptAuthor::Launcher {
+        "program's prompt (written by the program that runs this session, not a person)"
+    } else {
+        "operator prompt"
+    }
+}
+
+pub fn next_message_name(asker: PromptAuthor, span: &[SpanTurn]) -> String {
+    let after = match span.len() {
+        0 => "the supplied turn".to_owned(),
+        n => machine_turn_name(n, n),
+    };
+    if asker == PromptAuthor::Launcher {
+        format!(
+            "program's next prompt, read in place of the operator's next message (after {after})"
+        )
+    } else {
+        format!("operator's next message (after {after})")
     }
 }

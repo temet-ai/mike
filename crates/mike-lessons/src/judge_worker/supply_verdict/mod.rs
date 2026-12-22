@@ -7,6 +7,8 @@ mod completion_tests;
 mod deferred;
 mod evaluation;
 pub mod jev;
+#[cfg(test)]
+mod launcher_turn_tests;
 pub mod prompt;
 #[cfg(test)]
 mod prompt_settings_tests;
@@ -119,9 +121,9 @@ pub enum Judgment {
 pub trait SupplyJudge {
     fn model(&self) -> &str;
     fn rubric(&self) -> String {
-        self.question_set().unwrap_or(self.model()).to_owned()
+        self.model().to_owned()
     }
-    fn question_set(&self) -> Option<&str> {
+    fn question_set(&self, _item: &PendingVerdict) -> Option<&str> {
         None
     }
     fn decides_without_model(&self) -> bool {

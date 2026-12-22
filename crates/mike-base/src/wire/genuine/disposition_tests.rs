@@ -2,7 +2,7 @@ use super::disposition::{LaneFacts, TurnDisposition, carries_prompt_marker, turn
 use super::{PromptClass, PromptKind};
 
 fn class(kind: PromptKind) -> PromptClass {
-    PromptClass { kind, rule: None }
+    PromptClass::new(kind, None)
 }
 
 fn primary(kind: PromptKind) -> TurnDisposition {
@@ -55,6 +55,25 @@ fn primary_tool_loop_operator_class_is_prompt_in_loop() {
             TurnDisposition::PromptInLoop
         );
     }
+}
+
+#[test]
+fn launcher_class_opens_a_launcher_turn_from_a_prompt_and_from_a_loop() {
+    assert_eq!(
+        primary(PromptKind::LauncherPrompt),
+        TurnDisposition::LauncherTurn
+    );
+    let in_loop = tool_loop("primary", false, PromptKind::LauncherPrompt);
+    assert_eq!(in_loop, TurnDisposition::LauncherPromptInLoop);
+    assert_eq!(
+        in_loop.opens_from_loop(),
+        Some(TurnDisposition::LauncherTurn)
+    );
+    assert_eq!(
+        TurnDisposition::PromptInLoop.opens_from_loop(),
+        Some(TurnDisposition::OperatorTurn)
+    );
+    assert_eq!(TurnDisposition::Attach.opens_from_loop(), None);
 }
 
 #[test]

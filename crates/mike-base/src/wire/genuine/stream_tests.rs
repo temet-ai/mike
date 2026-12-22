@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use super::repeat::repeat_key;
 use super::stream::{StreamMessage, TurnResolution, resolve_turns};
-use super::{PromptInput, classify_prompt};
+use super::{PromptInput, SessionPromptFacts, classify_prompt};
 
 const FIXTURE: &str = include_str!("../../../../mike/tests/fixtures/dossier/j2_controls.json");
 
@@ -33,6 +33,7 @@ fn load_session(prefix: &str) -> Result<Vec<StreamMessage>> {
             last_user_message: None,
             author: message["author"].as_str().unwrap_or("operator"),
             has_agent_id: message["has_agent_id"].as_bool().unwrap_or(false),
+            session: SessionPromptFacts::default(),
         });
         stream.push(StreamMessage {
             request_id: message["request_id"].as_i64().context("request_id")?,
@@ -193,6 +194,7 @@ fn fixture_keeps_only_placeholders_for_genuine_and_short_machine_text() -> Resul
                 last_user_message: None,
                 author: message["author"].as_str().unwrap_or("operator"),
                 has_agent_id: message["has_agent_id"].as_bool().unwrap_or(false),
+                session: SessionPromptFacts::default(),
             });
             if class.kind == super::PromptKind::Genuine {
                 let placeholder = format!("operator message {request_id}");
@@ -291,6 +293,7 @@ fn fixture_request_329857_keeps_only_the_schedule_wakeup_token_so_rule_a_still_f
                 last_user_message: None,
                 author: "operator",
                 has_agent_id: false,
+                session: SessionPromptFacts::default(),
             });
             assert_eq!(class.kind, super::PromptKind::LoopWakeup);
             assert_eq!(class.rule, Some(super::CaptureRule::A));

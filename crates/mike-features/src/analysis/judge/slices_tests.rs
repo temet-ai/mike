@@ -9,12 +9,14 @@ use super::slices::{
 };
 use crate::dossier::render::judge::JudgeSectionId;
 use crate::store::persistence::turn_facts::TurnFactsRow;
+use crate::wire::genuine::PromptAuthor;
 
 fn base() -> JudgeInput {
     build_judge_input_v2(
         &JudgeTurnContext {
             turn_id: 7,
             session_id: 1,
+            asker: PromptAuthor::Person,
             user_prompt: "fix the parser".to_owned(),
             final_assistant_text: "done".to_owned(),
             text_cut_at: 4,

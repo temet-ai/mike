@@ -35,7 +35,8 @@ SELECT page.uuid AS "uuid!", s.session_uuid AS "session_uuid!", s.title AS "sess
               FROM prompt_kinds.classifications pk_cls
              WHERE s.title IS NULL
                AND pk_cls.session_id = page.session_id
-               AND pk_cls.kind_id = (SELECT id FROM prompt_kinds.kinds WHERE code = 'operator')
+               AND pk_cls.kind_id IN (SELECT id FROM prompt_kinds.kinds
+                                       WHERE code IN ('operator', 'launcher-prompt'))
              ORDER BY pk_cls.request_id ASC
              LIMIT 1
         ) first_cls

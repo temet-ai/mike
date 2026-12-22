@@ -17,8 +17,8 @@ impl SupplyJudge for JevLike {
         "jev-test"
     }
 
-    fn question_set(&self) -> Option<&str> {
-        Some(jev::QUESTION_SET)
+    fn question_set(&self, item: &PendingVerdict) -> Option<&str> {
+        Some(jev::question_set(item.asker))
     }
 
     fn decides_without_model(&self) -> bool {

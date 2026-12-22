@@ -106,7 +106,7 @@ WITH cleared AS (
     SET judge_queued_at = CASE WHEN e.eligible THEN COALESCE(t.judge_queued_at, now()) END
    FROM (SELECT w.operator_turn_id,
                 (ot.closed_at IS NOT NULL
-                 AND x.prompt_kind = 'genuine'
+                 AND x.prompt_kind IN ('genuine', 'launcher')
                  AND sessions.session_class_of(ks.kind) IS DISTINCT FROM 'synthetic'
                  AND r.claude_code_agent_id IS NULL
                  AND x.next_state IN ('resolved', 'none_session_settled')

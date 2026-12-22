@@ -2,8 +2,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::span_text::{
-    MAX_MACHINE_TURNS, Shown, TURN_TOOL_BYTES, machine_turn_name, next_message_name, shown_turns,
-    tool_lines,
+    MAX_MACHINE_TURNS, Shown, TURN_TOOL_BYTES, machine_turn_name, next_message_name, prompt_name,
+    shown_turns, tool_lines,
 };
 use crate::store::persistence::supplied_items::{PendingVerdict, SpanTurn};
 
@@ -54,7 +54,7 @@ pub fn user_message(item: &PendingVerdict) -> String {
     );
     block(
         &mut out,
-        "operator prompt",
+        prompt_name(item.asker),
         &head(item.user_prompt.as_deref().unwrap_or(""), PROMPT_CHARS),
     );
     let calls = if item.supplied_tool_calls.is_empty() {
@@ -84,7 +84,7 @@ pub fn user_message(item: &PendingVerdict) -> String {
     );
     block(
         &mut out,
-        &next_message_name(&item.span),
+        &next_message_name(item.asker, &item.span),
         &head(item.next_message.as_deref().unwrap_or("(none)"), NEXT_CHARS),
     );
     out

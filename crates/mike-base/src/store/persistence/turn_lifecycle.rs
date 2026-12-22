@@ -1,6 +1,8 @@
 #[cfg(test)]
 pub mod aggregate_tests;
 pub mod inheritance;
+#[cfg(test)]
+pub mod launcher_turns_tests;
 pub mod prompt_in_loop;
 #[cfg(test)]
 pub mod prompt_in_loop_tests;
@@ -15,7 +17,7 @@ use super::PersistError;
 use super::capture_classification::classify_author_kind;
 use crate::store::models::InterceptedRequest;
 use crate::wire::genuine::disposition::{LaneFacts, TurnDisposition, turn_disposition};
-use crate::wire::genuine::{PromptInput, classify_prompt};
+use crate::wire::genuine::{PromptInput, SessionPromptFacts, classify_prompt};
 
 pub struct TurnLifecycleCtx {
     pub session_db_id: i64,
@@ -31,12 +33,19 @@ pub struct TurnLifecycleCtx {
 pub fn opened_by_code(disposition: TurnDisposition) -> Option<&'static str> {
     match disposition {
         TurnDisposition::OperatorTurn => Some("operator"),
+        TurnDisposition::LauncherTurn => Some("launcher"),
         TurnDisposition::MachineSegment => Some("machine"),
-        TurnDisposition::PromptInLoop | TurnDisposition::Attach | TurnDisposition::Ignore => None,
+        TurnDisposition::PromptInLoop
+        | TurnDisposition::LauncherPromptInLoop
+        | TurnDisposition::Attach
+        | TurnDisposition::Ignore => None,
     }
 }
 
-pub fn disposition_for_request(req: &InterceptedRequest) -> TurnDisposition {
+pub fn disposition_for_request(
+    req: &InterceptedRequest,
+    session: SessionPromptFacts,
+) -> TurnDisposition {
     let has_agent_id = req.claude_code_agent_id.is_some();
     let author = classify_author_kind(
         &req.turn_origin,
@@ -50,6 +59,7 @@ pub fn disposition_for_request(req: &InterceptedRequest) -> TurnDisposition {
         last_user_message: Some(&req.last_user_message),
         author,
         has_agent_id,
+        session,
     });
     turn_disposition(
         &LaneFacts {
