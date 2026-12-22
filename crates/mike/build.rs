@@ -4,10 +4,13 @@ use std::path::PathBuf;
 mod build_identity;
 #[path = "src/migrations_digest.rs"]
 mod migrations_digest;
+#[path = "../query_files.rs"]
+mod query_files;
 
 const MIGRATIONS_DIR: &str = "../mike-base/src/store/persistence/migrations";
 
 fn main() {
+    query_files::main();
     if std::env::var_os("CARGO_FEATURE_TEST_SEAMS").is_none() {
         emit_migrations_digest();
     }

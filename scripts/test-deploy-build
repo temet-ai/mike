@@ -105,6 +105,42 @@ for sub in fmt metadata tree run doc ""; do
     if heavy_build_is_heavy "$sub"; then bad "${sub:-<none>} is exempt"; else ok "${sub:-<none>} is exempt"; fi
 done
 
+# ── mcp_bridge_stamp ─────────────────────────────────────────────────────────
+if command -v git >/dev/null 2>&1; then
+    repo="$scratch/repo" installed="$scratch/mike-mcp"
+    mkdir -p "$repo/crates/mike-mcp/src" "$repo/crates/mike/src"
+    echo 'fn main() {}' >"$repo/crates/mike-mcp/src/main.rs"
+    echo 'mod proxy;' >"$repo/crates/mike/src/lib.rs"
+    echo 'lock' >"$repo/Cargo.lock"
+    git -C "$repo" init -q && git -C "$repo" add -A
+    git -C "$repo" -c user.name=t -c user.email=t@t commit -q -m first
+    echo binary >"$installed"
+    differs() { if [[ "$(mcp_bridge_stamp "$repo" "$installed")" == "$stamp" ]]; then echo same; else echo differs; fi; }
+    stamp="$(mcp_bridge_stamp "$repo" "$installed")"
+    if [[ "$stamp" =~ ^[0-9a-f]{64}$ ]]; then ok "mike-mcp stamp is one hash"; else bad "mike-mcp stamp is one hash" "$stamp"; fi
+    echo 'mod store;' >>"$repo/crates/mike/src/lib.rs"
+    git -C "$repo" -c user.name=t -c user.email=t@t commit -q -am second
+    eq "a commit outside mike-mcp keeps the stamp" same "$(differs)"
+    echo '// edit' >>"$repo/crates/mike-mcp/src/main.rs"
+    eq "an edit in mike-mcp changes the stamp" differs "$(differs)"
+    git -C "$repo" checkout -q -- .
+    echo 'new' >"$repo/crates/mike-mcp/src/new.rs"
+    eq "a new file in mike-mcp changes the stamp" differs "$(differs)"
+    rm "$repo/crates/mike-mcp/src/new.rs"
+    echo 'lock 2' >"$repo/Cargo.lock"
+    eq "another dependency lock changes the stamp" differs "$(differs)"
+    git -C "$repo" checkout -q -- .
+    eq "undone edits bring the stamp back" same "$(differs)"
+    echo other >"$installed"
+    eq "another installed binary changes the stamp" differs "$(differs)"
+    eq "no installed binary gives no stamp" "" "$(mcp_bridge_stamp "$repo" "$scratch/absent")"
+else
+    skip "mike-mcp stamp needs git"
+fi
+eq "a deploy refreshes mike-mcp before the cutover, and not with --build-only" "--build-only refresh_mike_mcp Cutover:" \
+    "$(grep -oE '^    echo "==> --build-only: \$\{STAGED_BIN|\|\| refresh_mike_mcp|"==> Cutover: stopping' "$root/scripts/deploy-proxy.sh" \
+        | grep -oE -- '--build-only|refresh_mike_mcp|Cutover:' | uniq | tr '\n' ' ' | sed 's/ $//')"
+
 # ── deploy-proxy.sh wiring ───────────────────────────────────────────────────
 deploy="$root/scripts/deploy-proxy.sh"
 if grep -q 'stamp_build_identity.py" "${STAGED_BIN}"' "$deploy"; then

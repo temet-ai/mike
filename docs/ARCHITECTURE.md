@@ -2034,7 +2034,7 @@ The rules run in this order, and the first that matches decides:
 
 1. Program markers and Claude Code's templates in the text (`templates.rs`, rule `a`). The markers come first, because two of the loop-wakeup templates match anywhere in a text and a program's brief can quote them. They are a prompt that starts with `TemeT:` or `temet-work:`, TemeT's resume prompt (`Round N of … on #N: you are step N now.`), temet-work's openings, and, for a peer, `<hc from=…>`. They are also read inside Claude Code's wrapper for a prompt typed while a turn runs.
 2. The envelope of the unstripped message, then agent lineage or a harness author (rules `envelope` and `c`).
-3. What the session's start says (rule `session`, `SessionPromptFacts`). A request whose user-agent entrypoint is `sdk-cli` comes from a print run, so all its prompts are the program's. The first prompt of a session is the program's when `sessions.sessions.launcher` names a program, or when `mike_spawn` launched it with a brief (`launch.launches.prompt_present`). Later prompts in such a session are read by their text alone, so a person who types into a stage session stays `person`.
+3. What the session's start says (rule `session`, `SessionPromptFacts`). A request whose user-agent entrypoint starts with `sdk` or `ask-kit` comes from a program's run, so all its prompts are the program's. A prompt Claude Code's scheduler fired (`workload/cron` in the user-agent) is a `loop-wakeup`, unless it carries a message typed meanwhile. The first prompt of a session is the program's when `sessions.sessions.launcher` names a program, or when `mike_spawn` launched it with a brief (`launch.launches.prompt_present`). Later prompts in such a session are read by their text alone, so a person who types into a stage session stays `person`.
 4. Otherwise a person wrote it. Only these reach the `text_origin` question (`proxy/engine/text_origin_gate.rs`).
 
 `store/persistence/opening_launch.rs` reads the facts for rule 3 once, for the classification row and for `opened_by`, so the two agree. "First prompt" needs both the `primary_first` origin and no earlier operator turn in the session, because a restarted mike can mark a later request `primary_first`.
@@ -2355,7 +2355,7 @@ Codex sessions get the same facts from their observations. `observation_write::a
 | `codex` | 11 | sighted through the runtime (`SightedVia::Runtime`) or a Codex observation | `codex` |
 | `ask_kit_cwd` | 10 | the cwd contains `/.local/state/ask-kit/` or `/warm/cwd` | `ask_kit` |
 | `stage_cwd` | 10 | the cwd is a TemeT or temet-work stage folder (`session_state::kind::is_stage_cwd`): under `/.temet/worktrees/`, a `temet-work*/state/worktrees/` or `temet-work*/state/readers/` folder, or a project's `.claude/worktrees/readers` or `.claude/worktrees/issue-<number>` folder. The two cwd rules never match the same folder | `stage` |
-| `entrypoint_sdk` | 9 | a `cc_entrypoint=` value starting with `sdk` | `print` |
+| `entrypoint_sdk` | 9 | a `cc_entrypoint=` value starting with `sdk`, or with `ask-kit` (a kit that names itself, such as `ask-kit-images`) | `print`; `ask_kit` |
 | `path` | 8 | a cwd under `/tmp/` or containing `/scratchpad` | `print` |
 | `probe` | 7 | the dossier's probe regex matched the first prompt and no Jev verdict exists yet | `print` |
 | `jev_probe` | 7 | the regex did not match and the Jev verdict is yes | `print` |
@@ -2387,7 +2387,7 @@ A program that starts a session says so in the request header `x-session-origin`
 | `ask_kit_cwd` | 6 | the folders that give the kind `ask_kit` | `ask_kit` |
 | `temet_cwd` | 5 | a folder with `/.temet/` in it; one with `/.local/state/temet-work/` in it, or another stage folder `is_stage_cwd` knows | `temet_herdr`; `temet_work` |
 | `prompt` | 4 | the first prompt starts with `Label a new issue of a software project` or `Summarize the work done so far on issue #` | `temet_herdr` with `purpose` `label` or `summary` |
-| `entrypoint_sdk` | 3 | a `cc_entrypoint=` value starting with `sdk`: the session was started with `claude -p` or the SDK, so never by a person at a prompt | `other_program` |
+| `entrypoint_sdk` | 3 | a `cc_entrypoint=` value starting with `sdk`: the session was started with `claude -p` or the SDK, so never by a person at a prompt; or a value starting with `ask-kit` | `other_program`; `ask_kit` |
 | `entrypoint_cli` | 2 | any other entrypoint | `person` |
 | `none` | 1 | reserved; no writer | |
 

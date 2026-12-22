@@ -90,7 +90,7 @@ Test builds hold no migrations. A test that needs them reads the `.sql` files of
 
 On Linux, Docker Desktop excepted, `up.sh` runs the container on the machine's own network, bound to 127.0.0.1: the port proxy took a tenth of the CPU of a run.
 
-**Test executables are linked at a fixed address** on Linux (`crates/test_executable.rs`, run as the build script of the library crates with many tests). Every test is a process of its own, and a position-independent debug executable spends half of its start on 142,000 relocations. Shipped binaries are not affected.
+**Test executables are linked at a fixed address** on Linux (`crates/test_executable.rs`, called by the shared build script `crates/query_files.rs` for every crate without a `src/main.rs`). Every test is a process of its own, and a position-independent debug executable spends half of its start on 142,000 relocations. Shipped binaries are not affected.
 
 The schema checksum test compares the migrations to `crates/mike/tests/schema/migration-baseline.json`, frozen at source `3cadea314`. Existing migration versions keep their checksum.
 
