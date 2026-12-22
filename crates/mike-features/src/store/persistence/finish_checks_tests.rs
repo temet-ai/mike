@@ -98,6 +98,43 @@ impl Fixture {
         Ok(turn)
     }
 
+    async fn goes_on(&self, turn: i64, origin: &str, blocks: &[&str]) -> anyhow::Result<()> {
+        let request: i64 = sqlx::query_scalar(
+            "INSERT INTO requests.requests (
+                 session_id, project_id, method_id, path, is_streaming, message_count,
+                 is_tool_loop, status_id, params, last_user_message, human_prompt, turn_type_id,
+                 turn_origin_id, operator_turn_id, created_at, completed_at)
+             SELECT $1, $2, rm.id, '/v1/messages', true, 1, true, rs.id, '{}', '', '', rtt.id,
+                    rto.id, $3, t.created_at, t.created_at
+               FROM requests.methods rm, requests.statuses rs, requests.turn_types rtt,
+                    requests.turn_origins rto, memory.operator_turns t
+              WHERE rm.code = 'POST' AND rs.code = 'complete' AND rtt.code = 'user_prompt'
+                AND rto.code = $4 AND t.id = $3
+             RETURNING id",
+        )
+        .bind(self.session)
+        .bind(self.project)
+        .bind(turn)
+        .bind(origin)
+        .fetch_one(self.persist.pool())
+        .await?;
+        let blocks: Vec<String> = blocks.iter().map(|text| (*text).to_owned()).collect();
+        sqlx::query(
+            "INSERT INTO responses.stream_blocks (request_id, session_id, seq_ord, content,
+                                                  byte_size, content_sha256, block_type_id)
+             SELECT $1, $2, x.ord, x.text, octet_length(x.text), repeat('a', 64), bt.id
+               FROM unnest($3::text[]) WITH ORDINALITY AS x(text, ord),
+                    responses.stream_block_types bt
+              WHERE bt.code = 'text'",
+        )
+        .bind(request)
+        .bind(self.session)
+        .bind(&blocks)
+        .execute(self.persist.pool())
+        .await?;
+        Ok(())
+    }
+
     async fn build(&self) -> anyhow::Result<u64> {
         self.build_since(self.now - Duration::days(60)).await
     }
@@ -258,5 +295,42 @@ async fn load_for_a_project_counts_its_weeks_and_pages_its_finds() -> anyhow::Re
         .await?;
     let turns: Vec<i64> = rest.found.iter().map(|find| find.turn_id).collect();
     assert_eq!((turns, rest.next_before), (vec![older], None));
+    f.db.cleanup().await
+}
+
+#[tokio::test]
+async fn a_check_is_read_by_its_answer_and_not_by_what_was_said_on_the_way() -> anyhow::Result<()> {
+    let Some(f) = Fixture::new().await? else {
+        return Ok(());
+    };
+    let found = f
+        .turn(&check("1. Send it"), Some("I look at the mail."), 1)
+        .await?;
+    f.goes_on(found, "primary", &["It is still a draft."])
+        .await?;
+    f.goes_on(found, "primary", &["One thing was missing:", "the mail."])
+        .await?;
+    f.goes_on(found, "monitor_sidecar", &["{\"state\":\"done\"}"])
+        .await?;
+    let clean = f
+        .turn(&check("1. Send it"), Some("I look at the mail."), 1)
+        .await?;
+    f.goes_on(clean, "primary", &["Nothing was missing."])
+        .await?;
+
+    f.build().await?;
+    assert_eq!(
+        f.recorded().await?,
+        vec![
+            (found, Some("found".to_owned())),
+            (clean, Some("nothing".to_owned()))
+        ]
+    );
+    let report = f.report(FinishChecksQuery::default()).await?;
+    assert_eq!((report.checks, report.finds), (2, 1));
+    assert_eq!(
+        report.found[0].missing,
+        "One thing was missing:\n\nthe mail."
+    );
     f.db.cleanup().await
 }
