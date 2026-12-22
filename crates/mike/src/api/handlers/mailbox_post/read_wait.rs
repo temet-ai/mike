@@ -10,7 +10,7 @@ use axum::response::Response;
 use tokio::sync::watch;
 use uuid::Uuid;
 
-use crate::state::AppState;
+use crate::store::persistence::PersistHandle;
 
 const READ_WAIT: Duration = Duration::from_secs(2);
 
@@ -84,11 +84,11 @@ impl Drop for Mark {
 }
 
 pub(crate) async fn reads_after_sends(
-    State(state): State<AppState>,
+    State(persist): State<Option<PersistHandle>>,
     request: Request,
     next: Next,
 ) -> Response {
-    if let (Some(handle), Some(key)) = (state.persist(), mailbox_read_key(&request)) {
+    if let (Some(handle), Some(key)) = (&persist, mailbox_read_key(&request)) {
         super::writer::pending(handle).settled(key, READ_WAIT).await;
     }
     next.run(request).await

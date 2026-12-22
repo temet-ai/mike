@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use axum::Router;
 use axum::routing::any;
 
@@ -11,7 +13,7 @@ pub fn proxy_router(state: AppState) -> Router {
         .route("/v2/{*rest}", any(proxy_handler))
         .merge(crate::proxy::responses_capture::router(&state))
         .layer(axum::middleware::from_fn_with_state(
-            policy,
+            Arc::new(policy),
             crate::web_base::host_guard::guard,
         ))
         .with_state(state)
@@ -43,7 +45,7 @@ fn guarded_spa_router(
     crate::api::manifest::local_router(state, policy.clone())
         .merge(crate::spa::spa_router())
         .layer(axum::middleware::from_fn_with_state(
-            policy,
+            Arc::new(policy),
             crate::web_base::host_guard::guard,
         ))
 }

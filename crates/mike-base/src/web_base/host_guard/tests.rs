@@ -25,7 +25,7 @@ async fn rejection_precedes_read_mutation_and_upgrade_handlers() -> anyhow::Resu
             }),
         )
         .layer(axum::middleware::from_fn_with_state(
-            LocalAccessPolicy::new("127.0.0.1:9989", &[], &[]),
+            Arc::new(LocalAccessPolicy::new("127.0.0.1:9989", &[], &[])),
             guard,
         ));
     for method in [

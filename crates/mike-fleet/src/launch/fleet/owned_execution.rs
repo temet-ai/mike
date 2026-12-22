@@ -53,8 +53,8 @@ pub struct Drain {
 }
 
 impl Drain {
-    pub fn locally_settled(&self) -> bool {
-        self.known_in_this_process && self.stop_requested && self.pending.is_empty()
+    pub fn nothing_left_to_finish(&self) -> bool {
+        self.stop_requested && self.pending.is_empty()
     }
 
     fn blocked(&self) -> bool {
@@ -195,7 +195,7 @@ impl Registry {
         let waiting = async {
             loop {
                 let snapshot = run.drain();
-                if snapshot.locally_settled() || snapshot.blocked() {
+                if snapshot.nothing_left_to_finish() || snapshot.blocked() {
                     return snapshot;
                 }
                 if changed.changed().await.is_err() {

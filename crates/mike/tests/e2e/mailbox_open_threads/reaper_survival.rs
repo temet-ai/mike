@@ -7,7 +7,8 @@ use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer};
 
 use super::support::{
-    backdate_queued_at, boot_proxy, mailbox_row_state, ok_response, send_primary_turn,
+    backdate_queued_at, boot_proxy, mailbox_row_state, ok_response, queue_expired_message,
+    send_primary_turn,
 };
 
 #[tokio::test]
@@ -39,6 +40,8 @@ async fn null_recipient_rows_survive_claim_and_reaper() -> anyhow::Result<()> {
     let unrelated = uuid::Uuid::new_v4().to_string();
     seed_session(&pool, project_id, &creator).await?;
     seed_session(&pool, project_id, &unrelated).await?;
+    let quiet = uuid::Uuid::new_v4().to_string();
+    seed_session(&pool, project_id, &quiet).await?;
 
     let create_resp = client
         .post(format!("{inspect_url}/api/threads"))
@@ -76,21 +79,23 @@ async fn null_recipient_rows_survive_claim_and_reaper() -> anyhow::Result<()> {
     );
 
     backdate_queued_at(&pool, message_uuid).await?;
+    let expired_with_recipient = queue_expired_message(&pool, &quiet).await?;
     mike::mailbox_reaper::spawn_mailbox_reaper(&state);
 
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
-    loop {
-        let (_, _, dead_lettered) = mailbox_row_state(&pool, message_uuid).await?;
-        if tokio::time::Instant::now() >= deadline {
-            anyhow::ensure!(
-                !dead_lettered,
-                "a recipient-less row must never be dead-lettered by the TTL reaper \
-                 (to_session_id IS NOT NULL guards dead_letter_expired_undelivered)"
-            );
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    while !mailbox_row_state(&pool, expired_with_recipient).await?.2 {
+        anyhow::ensure!(
+            tokio::time::Instant::now() < deadline,
+            "the reaper never dead-lettered the expired message that has a recipient"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
+    let (_, _, dead_lettered) = mailbox_row_state(&pool, message_uuid).await?;
+    anyhow::ensure!(
+        !dead_lettered,
+        "a recipient-less row must never be dead-lettered by the TTL reaper \
+         (to_session_id IS NOT NULL guards dead_letter_expired_undelivered)"
+    );
     let (claimed, sent, dead_lettered) = mailbox_row_state(&pool, message_uuid).await?;
     anyhow::ensure!(
         !claimed && !sent && !dead_lettered,

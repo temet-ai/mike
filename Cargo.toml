@@ -81,6 +81,12 @@ opt-level = 3
 [profile.dev.package.memchr]
 opt-level = 3
 
+# tree_guard parses every Rust file of the repository. Unoptimised, that took 11 s, not 3.
+[profile.dev.package.syn]
+opt-level = 3
+[profile.dev.package.proc-macro2]
+opt-level = 3
+
 # Full DWARF for interactive debugging (locals/structs are invisible under the
 # dev profile's line-tables-only). Separate profile so it gets its own
 # target/debugging fingerprint dir and never invalidates the dev cache.

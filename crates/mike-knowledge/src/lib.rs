@@ -15,4 +15,4 @@ mod semantic_correction_notify_tests;
 mod semantic_source_notify_tests;
 pub mod store;
 
-include!(concat!(env!("OUT_DIR"), "/query_files.rs"));
+const _: &str = env!("QUERY_FILES_DIGEST");
