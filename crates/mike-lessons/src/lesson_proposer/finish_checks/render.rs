@@ -2,7 +2,7 @@ use std::fmt::Write as _;
 
 use super::compare::{Candidate, Compared};
 use super::dry_run::{DryRun, NoRule};
-use super::groups::{Group, Outcome, ReadFind, planned_group};
+use super::groups::{Group, Outcome, ReadFind};
 
 impl DryRun {
     pub fn render(&self, whole_finds: bool) -> String {
@@ -29,6 +29,18 @@ impl DryRun {
         write_reasons(&mut out, "Without a rule", &self.no_rule);
         write_reasons(&mut out, "Not read", &self.failed);
         out.push_str(&self.totals());
+        out
+    }
+
+    pub fn sources_csv(&self) -> String {
+        let mut out = "find,turn,session\n".to_owned();
+        for source in &self.sources {
+            let _ = writeln!(
+                out,
+                "{},{},{}",
+                source.number, source.turn_id, source.session_id
+            );
+        }
         out
     }
 
@@ -72,8 +84,8 @@ fn write_finds(out: &mut String, finds: &[ReadFind], whole: bool) {
     for find in finds {
         let _ = writeln!(
             out,
-            "  - turn {} in session {}, project {}: {}\n    {}",
-            find.turn_id, find.session_id, find.project_id, find.rule, find.reason
+            "  - find {} in project {}: {}\n    {}",
+            find.number, find.project_id, find.rule, find.reason
         );
         for compared in &find.compared {
             write_compared(out, compared);
@@ -101,11 +113,9 @@ fn write_compared(out: &mut String, compared: &Compared) {
 
 fn named(candidate: Candidate) -> String {
     match candidate {
-        Candidate::Find(turn_id) => format!("turn {turn_id}"),
-        Candidate::Lesson(lesson_id) => match planned_group(lesson_id) {
-            Some(index) => format!("the new lesson of group {}", index + 1),
-            None => format!("lesson {lesson_id}"),
-        },
+        Candidate::Find(number) => format!("find {number}"),
+        Candidate::Lesson(lesson_id) => format!("lesson {lesson_id}"),
+        Candidate::NewLessonOfGroup(group) => format!("the new lesson of group {group}"),
     }
 }
 
@@ -115,7 +125,7 @@ fn write_reasons(out: &mut String, heading: &str, finds: &[NoRule]) {
     }
     let _ = writeln!(out, "{heading} ({}):", finds.len());
     for find in finds {
-        let _ = writeln!(out, "  - turn {}: {}", find.turn_id, find.reason);
+        let _ = writeln!(out, "  - find {}: {}", find.number, find.reason);
     }
     out.push('\n');
 }

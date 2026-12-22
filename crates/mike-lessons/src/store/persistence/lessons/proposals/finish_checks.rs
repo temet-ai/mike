@@ -198,7 +198,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         crate::metrics::time_db("waiting_finds_near", async move {
             Ok(sqlx::query_as!(
                 NearFind,
-                r#"SELECT t.id AS turn_id, s.project_id,
+                r#"SELECT t.id AS find_id, s.project_id,
                           j.proposed ->> 'rule' AS "rule!", j.proposed ->> 'reason' AS "left_out!",
                           (j.rule_embedding <=> $4::text::vector)::float4 AS "distance!"
                      FROM memory.lesson_proposal_jobs j

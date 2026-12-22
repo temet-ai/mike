@@ -192,10 +192,6 @@ async fn finds_alike_in_kind_make_one_shared_lesson_and_those_alike_in_words_do_
         let session = insert_session(f.handle.pool(), project, Utc::now()).await?;
         turns.push(left_out_as(&f, session, base, missing).await?);
     }
-    let [listed, restored, alarm] = turns[..] else {
-        anyhow::bail!("three finds were seeded");
-    };
-
     let dry = rig(Relate::Skip).await?;
     let run = dry_run::run(&dry.deps(&f.handle), 10).await?;
     assert_eq!((run.finds, run.failed.len()), (3, 0), "{run:?}");
@@ -210,11 +206,13 @@ async fn finds_alike_in_kind_make_one_shared_lesson_and_those_alike_in_words_do_
     assert_eq!(
         seen(group),
         vec![
-            (Candidate::Find(listed), false),
-            (Candidate::Find(restored), true),
-            (Candidate::Find(listed), false),
+            (Candidate::Find(1), false),
+            (Candidate::Find(2), true),
+            (Candidate::Find(1), false),
         ]
     );
+    let read: Vec<(i64, i64)> = run.sources.iter().map(|s| (s.number, s.turn_id)).collect();
+    assert_eq!(read, (1..).zip(turns.clone()).collect::<Vec<_>>());
     let written: i64 = sqlx::query_scalar(
         "SELECT (SELECT count(*) FROM memory.lesson_proposal_jobs)
               + (SELECT count(*) FROM memory.lessons)",
@@ -232,7 +230,7 @@ async fn finds_alike_in_kind_make_one_shared_lesson_and_those_alike_in_words_do_
     );
     let given = evidence(&f).await?;
     let lesson = given[0].0;
-    assert_eq!(given, vec![(lesson, restored), (lesson, alarm)]);
+    assert_eq!(given, vec![(lesson, turns[1]), (lesson, turns[2])]);
     assert_eq!(waiting(&f).await?, 1);
     assert_eq!(
         home(&f, lesson).await?,

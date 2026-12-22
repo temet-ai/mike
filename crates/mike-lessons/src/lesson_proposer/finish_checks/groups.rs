@@ -6,14 +6,15 @@ use crate::semantic::embedder::cosine;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ReadFind {
-    pub turn_id: i64,
-    pub session_id: i64,
+    pub number: i64,
     pub project_id: i64,
     pub rule: String,
     pub kind: String,
     pub reason: String,
     pub missing: String,
     pub compared: Vec<Compared>,
+    #[serde(skip)]
+    pub session_id: i64,
     #[serde(skip)]
     pub embedding: Vec<f32>,
 }
@@ -46,14 +47,6 @@ pub struct Groups {
     pub waiting: Vec<ReadFind>,
     #[serde(skip)]
     pub no_project: i64,
-}
-
-fn planned_id(group: usize) -> i64 {
-    -1 - i64::try_from(group).unwrap_or(i64::MAX - 1)
-}
-
-pub fn planned_group(lesson_id: i64) -> Option<usize> {
-    usize::try_from(-1 - lesson_id).ok()
 }
 
 fn distance(a: &[f32], b: &[f32]) -> f32 {
@@ -97,7 +90,7 @@ impl Groups {
             .iter()
             .filter(|waiting| waiting.session_id != find.session_id)
             .map(|waiting| NearFind {
-                turn_id: waiting.turn_id,
+                find_id: waiting.number,
                 project_id: waiting.project_id,
                 rule: waiting.rule.clone(),
                 left_out: waiting.reason.clone(),
@@ -152,10 +145,10 @@ impl Groups {
         }
     }
 
-    fn with_waiting(&mut self, find: ReadFind, turn_ids: &[i64]) -> Vec<ReadFind> {
+    fn with_waiting(&mut self, find: ReadFind, numbers: &[i64]) -> Vec<ReadFind> {
         let (mut finds, waiting) = std::mem::take(&mut self.waiting)
             .into_iter()
-            .partition::<Vec<_>, _>(|waiting| turn_ids.contains(&waiting.turn_id));
+            .partition::<Vec<_>, _>(|waiting| numbers.contains(&waiting.number));
         self.waiting = waiting;
         finds.push(find);
         finds
@@ -203,7 +196,7 @@ impl Groups {
             becomes_shared: false,
             finds,
             lesson: NearLesson {
-                lesson_id: planned_id(self.groups.len()),
+                lesson_id: NearLesson::planned_id(self.groups.len() + 1),
                 text,
                 project_id: reach.project_id,
                 backed_by: projects,

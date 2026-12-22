@@ -13,7 +13,7 @@ const ONE_RULE: &str = "Before saying that something is set up, make it do its j
 
 fn unfiled_backup() -> NearFind {
     NearFind {
-        turn_id: 21,
+        find_id: 21,
         project_id: 7,
         rule: "Before saying a backup is set up, write it down in the list of backups.".to_owned(),
         left_out: "The backup was not in the list of backups.".to_owned(),
@@ -23,7 +23,7 @@ fn unfiled_backup() -> NearFind {
 
 fn silent_alarm() -> NearFind {
     NearFind {
-        turn_id: 22,
+        find_id: 22,
         project_id: 8,
         rule: "Before saying an alarm is fitted, set it off and listen.".to_owned(),
         left_out: "Nobody had heard the alarm ring.".to_owned(),

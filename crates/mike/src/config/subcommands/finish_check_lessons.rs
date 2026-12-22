@@ -1,3 +1,6 @@
+use std::fs::File;
+use std::io::Write as _;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -73,10 +76,16 @@ fn embedding_service(
     embedding
 }
 
+fn new_file(path: &Path) -> Result<File> {
+    File::create_new(path)
+        .with_context(|| format!("finish-check-lessons: cannot make {}", path.display()))
+}
+
 pub(super) async fn finish_check_lessons(
     args: FinishCheckLessonsArgs,
     cli: CliOverrides,
 ) -> Result<()> {
+    let sessions = args.sessions.as_deref().map(new_file).transpose()?;
     let mut config = crate::config::load::load(cli.clone())
         .context("failed to resolve config for finish-check-lessons")?;
     let persist = super::eval::connect(cli, false).await?;
@@ -107,6 +116,10 @@ pub(super) async fn finish_check_lessons(
         args.limit,
     )
     .await?;
+    if let Some(mut file) = sessions {
+        file.write_all(run.sources_csv().as_bytes())
+            .context("finish-check-lessons: cannot write the sessions")?;
+    }
     if args.json {
         println!("{}", serde_json::to_string_pretty(&run)?);
     } else {
@@ -117,7 +130,7 @@ pub(super) async fn finish_check_lessons(
 
 #[cfg(test)]
 mod tests {
-    use super::{CALLS_PER_FIND, CALLS_PER_MINUTE, limiter_for_this_run};
+    use super::{CALLS_PER_FIND, CALLS_PER_MINUTE, limiter_for_this_run, new_file};
     use crate::llm::LlmRole;
 
     #[test]
@@ -131,5 +144,14 @@ mod tests {
     fn limiter_for_this_run_of_few_finds_stops_at_their_calls() {
         let budget = limiter_for_this_run(2).available(LlmRole::LessonProposer);
         assert_eq!(budget.calls_now, 2 * CALLS_PER_FIND);
+    }
+    #[test]
+    fn new_file_never_takes_the_place_of_one_that_exists() -> anyhow::Result<()> {
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().join("sessions.csv");
+        new_file(&path)?;
+        let refused = new_file(&path).err().map(|error| error.to_string());
+        assert!(refused.is_some_and(|text| text.contains("sessions.csv")));
+        Ok(())
     }
 }

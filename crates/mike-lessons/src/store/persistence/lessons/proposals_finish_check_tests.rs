@@ -127,7 +127,7 @@ fn search(project_id: i64, session_id: i64, embedding: &[f32]) -> FindSearch<'_>
 
 async fn waiting_near(fx: &Fixture, of: FindSearch<'_>) -> anyhow::Result<Vec<(i64, i64)>> {
     let near = fx.handle.lessons().waiting_finds_near(of).await?;
-    Ok(near.iter().map(|f| (f.turn_id, f.project_id)).collect())
+    Ok(near.iter().map(|f| (f.find_id, f.project_id)).collect())
 }
 
 async fn lessons_near(fx: &Fixture, project_id: i64) -> anyhow::Result<Vec<(i64, bool, bool)>> {

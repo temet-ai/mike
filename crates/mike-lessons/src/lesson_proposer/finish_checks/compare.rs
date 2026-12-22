@@ -14,7 +14,7 @@ const NOT_ANSWERED: &str = "the model gave no answer for it";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct NearFind {
-    pub turn_id: i64,
+    pub find_id: i64,
     pub project_id: i64,
     pub rule: String,
     pub left_out: String,
@@ -33,6 +33,17 @@ pub struct NearLesson {
 }
 
 impl NearLesson {
+    pub fn planned_id(group: usize) -> i64 {
+        i64::try_from(group).map_or(i64::MIN, i64::wrapping_neg)
+    }
+
+    fn candidate(&self) -> Candidate {
+        match usize::try_from(self.lesson_id.wrapping_neg()) {
+            Ok(group) if group > 0 => Candidate::NewLessonOfGroup(group),
+            _ => Candidate::Lesson(self.lesson_id),
+        }
+    }
+
     pub fn can_reach(&self, project_id: i64) -> bool {
         self.shared || self.by_mike || self.project_id == project_id
     }
@@ -56,12 +67,12 @@ impl Near {
         self.finds.is_empty() && self.lessons.is_empty()
     }
 
-    pub fn projects_behind(&self, new_find: i64, turn_ids: &[i64]) -> Vec<i64> {
+    pub fn projects_behind(&self, new_find: i64, find_ids: &[i64]) -> Vec<i64> {
         let mut projects = vec![new_find];
         projects.extend(
             self.finds
                 .iter()
-                .filter(|find| turn_ids.contains(&find.turn_id))
+                .filter(|find| find_ids.contains(&find.find_id))
                 .map(|find| find.project_id),
         );
         projects
@@ -79,6 +90,7 @@ impl Near {
 pub enum Candidate {
     Find(i64),
     Lesson(i64),
+    NewLessonOfGroup(usize),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -201,7 +213,7 @@ fn compared(near: &Near, answer: &CompareAnswer) -> Vec<Compared> {
     let finds = near.finds.iter().enumerate().map(|(index, find)| {
         let (same, reason) = answered(answer, &format!("F{}", index + 1));
         Compared {
-            candidate: Candidate::Find(find.turn_id),
+            candidate: Candidate::Find(find.find_id),
             distance: find.distance,
             same,
             reason,
@@ -211,7 +223,7 @@ fn compared(near: &Near, answer: &CompareAnswer) -> Vec<Compared> {
     let lessons = near.lessons.iter().enumerate().map(|(index, lesson)| {
         let (same, reason) = answered(answer, &format!("L{}", index + 1));
         Compared {
-            candidate: Candidate::Lesson(lesson.lesson_id),
+            candidate: lesson.candidate(),
             distance: lesson.distance,
             same,
             reason,
@@ -244,25 +256,25 @@ pub fn settle(
     let alike: Vec<&NearFind> = near
         .finds
         .iter()
-        .filter(|find| is_same(Candidate::Find(find.turn_id)))
+        .filter(|find| is_same(Candidate::Find(find.find_id)))
         .collect();
     let told = near
         .lessons
         .iter()
-        .find(|lesson| is_same(Candidate::Lesson(lesson.lesson_id)));
+        .find(|lesson| is_same(lesson.candidate()));
     let decision = match told {
         Some(lesson) => Decision::Evidence {
             lesson_id: lesson.lesson_id,
             finds: alike
                 .iter()
                 .filter(|find| lesson.can_reach(find.project_id))
-                .map(|find| find.turn_id)
+                .map(|find| find.find_id)
                 .collect(),
         },
         None if alike.is_empty() => Decision::Wait,
         None => Decision::NewLesson {
             rule: covering_rule(new.rule, answer, max_chars),
-            finds: alike.iter().map(|find| find.turn_id).collect(),
+            finds: alike.iter().map(|find| find.find_id).collect(),
         },
     };
     (decision, compared)

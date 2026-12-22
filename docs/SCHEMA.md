@@ -5053,9 +5053,10 @@ Added in `20261005000000_learning_proposal_queue.sql`. One durable replay job pe
 because embedding is unavailable, the immutable proposer inputs and the wire response are saved here as
 `awaiting_embedding` and replayed once `next_attempt_at` is due (back-off `15 * 2^n` s capped at 1 h,
 `retry_count` capped at 16), ending `applied`; a job whose verdict is no longer in
-`memory.lesson_eligible_corrections_v` becomes `rejected`; a job from an interjection or a find has no such check. A find that no lesson and no other session's find
-matches waits as `awaiting_repeat` with its rule's embedding, and becomes `applied` when a later find of
-another session makes a lesson of both. A job whose session is on the `(no project)`
+`memory.lesson_eligible_corrections_v` becomes `rejected`; a job from an interjection or a find has no such check. A find that is not
+about the same kind of step as a lesson or another session's find waits as `awaiting_repeat` with its rule's
+embedding, and becomes `applied` when a later find of another session, in any project, makes a lesson of both.
+A job from a find does not wait for a project. Any other job whose session is on the `(no project)`
 sentinel is not replayed and stays `awaiting_embedding` until the session has a project; the replay uses
 the project the session is in then, not the one in `candidate` (mike#570). JSONB holds replay DTOs, not filter keys; the
 lifecycle and budget fields are typed.

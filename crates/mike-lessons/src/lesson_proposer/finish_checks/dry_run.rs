@@ -23,8 +23,15 @@ const SLOT_WAITS: usize = 300;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct NoRule {
-    pub turn_id: i64,
+    pub number: i64,
     pub reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FindSource {
+    pub number: i64,
+    pub turn_id: i64,
+    pub session_id: i64,
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Serialize)]
@@ -35,6 +42,8 @@ pub struct DryRun {
     pub no_rule: Vec<NoRule>,
     pub failed: Vec<NoRule>,
     pub cost_usd: f64,
+    #[serde(skip)]
+    pub sources: Vec<FindSource>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -46,7 +55,7 @@ pub enum DryRunError {
 }
 
 enum Read {
-    Rule(Box<SavedProposal>, Embedded),
+    Rule(i64, Box<SavedProposal>, Embedded),
     NoRule(NoRule),
     Failed(NoRule),
 }
@@ -64,13 +73,14 @@ pub async fn run(deps: &ProposerDeps<'_>, limit: i64) -> Result<DryRun, DryRunEr
         .lessons()
         .finish_check_candidates(&turn_ids)
         .await?;
-    let reads: Vec<Read> = futures::stream::iter(&candidates)
-        .map(|candidate| read(deps, candidate))
+    let reads: Vec<Read> = futures::stream::iter((1..).zip(&candidates))
+        .map(|(number, candidate)| read(deps, number, candidate))
         .buffered(READ_AT_ONCE)
         .collect()
         .await;
     let mut run = DryRun {
         finds: candidates.len(),
+        sources: (1..).zip(&candidates).map(source).collect(),
         written: Groups::new(deps.persist.sentinel_project_id().await?),
         ..DryRun::default()
     };
@@ -78,27 +88,36 @@ pub async fn run(deps: &ProposerDeps<'_>, limit: i64) -> Result<DryRun, DryRunEr
         match read {
             Read::NoRule(find) => run.no_rule.push(find),
             Read::Failed(find) => run.failed.push(find),
-            Read::Rule(saved, embedded) => take(deps, &mut run, &saved, embedded).await,
+            Read::Rule(number, saved, embedded) => {
+                take(deps, &mut run, number, &saved, embedded).await;
+            }
         }
     }
     Ok(run)
 }
 
-async fn read(deps: &ProposerDeps<'_>, candidate: &CorrectionCandidate) -> Read {
-    let turn_id = candidate.source.id();
-    let failed = |reason: String| Read::Failed(NoRule { turn_id, reason });
+fn source((number, candidate): (i64, &CorrectionCandidate)) -> FindSource {
+    FindSource {
+        number,
+        turn_id: candidate.source.id(),
+        session_id: candidate.session_id,
+    }
+}
+
+async fn read(deps: &ProposerDeps<'_>, number: i64, candidate: &CorrectionCandidate) -> Read {
+    let failed = |reason: String| Read::Failed(NoRule { number, reason });
     let saved = match propose_when_free(deps, candidate).await {
         Ok(saved) => saved,
         Err(error) => return failed(error.to_string()),
     };
     let Some(rule) = saved.proposed.generalising_rule() else {
         return Read::NoRule(NoRule {
-            turn_id,
+            number,
             reason: saved.proposed.reason,
         });
     };
     match dedupe::embed_rule(deps.embedding, rule).await {
-        Ok(embedded) => Read::Rule(Box::new(saved), embedded),
+        Ok(embedded) => Read::Rule(number, Box::new(saved), embedded),
         Err(error) => failed(error.to_string()),
     }
 }
@@ -122,23 +141,21 @@ async fn propose_when_free(
 async fn take(
     deps: &ProposerDeps<'_>,
     run: &mut DryRun,
+    number: i64,
     saved: &SavedProposal,
     embedded: Embedded,
 ) {
     run.cost_usd += saved.cost_usd.unwrap_or_default();
-    let find = read_find(saved, &embedded);
+    let find = read_find(number, saved, &embedded);
     if let Err(reason) = place(deps, run, saved, find, &embedded).await {
-        run.failed.push(NoRule {
-            turn_id: saved.candidate.source.id(),
-            reason,
-        });
+        run.failed.push(NoRule { number, reason });
     }
 }
 
-fn read_find(saved: &SavedProposal, embedded: &Embedded) -> ReadFind {
+fn read_find(number: i64, saved: &SavedProposal, embedded: &Embedded) -> ReadFind {
     let candidate = &saved.candidate;
     ReadFind {
-        turn_id: candidate.source.id(),
+        number,
         session_id: candidate.session_id,
         project_id: candidate.project_id,
         rule: saved.proposed.rule.trim().to_owned(),

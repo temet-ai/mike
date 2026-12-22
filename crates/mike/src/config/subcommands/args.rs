@@ -241,7 +241,7 @@ pub struct FinishCheckLessonsArgs {
     #[arg(
         long,
         default_value_t = 200,
-        help = "Read at most this many finds, oldest first, from the last 30 days. Each takes one or two paid model calls, which the hourly call limit in Settings does not hold back"
+        help = "Read at most this many finds, oldest first, from the last 30 days. Each takes up to two paid model calls, which the hourly call limit in Settings does not hold back"
     )]
     pub limit: i64,
     #[arg(
@@ -251,6 +251,12 @@ pub struct FinishCheckLessonsArgs {
     pub texts: bool,
     #[arg(long, help = "Print JSON, always with the whole texts")]
     pub json: bool,
+    #[arg(
+        long,
+        value_name = "FILE",
+        help = "Write which turn and session each numbered find is from to this new file. They are never printed"
+    )]
+    pub sessions: Option<std::path::PathBuf>,
 }
 
 #[derive(Debug, Clone, Args)]

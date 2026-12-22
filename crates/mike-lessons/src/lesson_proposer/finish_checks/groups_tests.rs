@@ -1,5 +1,5 @@
 use super::super::compare::{Decision, NearLesson};
-use super::{Groups, Outcome, ReadFind, planned_group};
+use super::{Groups, Outcome, ReadFind};
 
 const NO_PROJECT: i64 = 1;
 const HALL: i64 = 7;
@@ -7,14 +7,14 @@ const SHOP: i64 = 8;
 const LISTED: [f32; 2] = [1.0, 0.0];
 const HEARD: [f32; 2] = [0.0, 1.0];
 
-fn find(turn_id: i64, session_id: i64, project_id: i64, embedding: [f32; 2]) -> ReadFind {
+fn find(number: i64, session_id: i64, project_id: i64, embedding: [f32; 2]) -> ReadFind {
     ReadFind {
-        turn_id,
+        number,
         session_id,
         project_id,
-        rule: format!("rule of turn {turn_id}"),
+        rule: format!("rule of find {number}"),
         kind: "correction".to_owned(),
-        reason: format!("left out in turn {turn_id}"),
+        reason: format!("left out in find {number}"),
         missing: "The list did not name it.".to_owned(),
         compared: Vec::new(),
         embedding: embedding.to_vec(),
@@ -39,8 +39,8 @@ fn give(groups: &mut Groups, find: ReadFind, stored: Vec<NearLesson>, decision: 
     groups.take(find, decision, &near, embedding);
 }
 
-fn turns(finds: &[ReadFind]) -> Vec<i64> {
-    finds.iter().map(|find| find.turn_id).collect()
+fn numbers(finds: &[ReadFind]) -> Vec<i64> {
+    finds.iter().map(|find| find.number).collect()
 }
 
 fn new_lesson(finds: &[i64]) -> Decision {
@@ -61,23 +61,23 @@ fn near_leaves_out_the_same_session_and_what_is_too_far() {
         give(&mut groups, waiting, Vec::new(), Decision::Wait);
     }
     let near = groups.near(&find(4, 10, HALL, LISTED), Vec::new());
-    let seen: Vec<i64> = near.finds.iter().map(|find| find.turn_id).collect();
+    let seen: Vec<i64> = near.finds.iter().map(|find| find.find_id).collect();
     assert_eq!(seen, vec![2]);
-    assert_eq!(near.finds[0].left_out, "left out in turn 2");
+    assert_eq!(near.finds[0].left_out, "left out in find 2");
     assert_eq!(near.lessons, vec![]);
 }
 
 #[test]
 fn near_keeps_the_nearest_five_of_the_finds_and_of_the_lessons() {
     let mut groups = Groups::new(NO_PROJECT);
-    for turn in 1..=7_u8 {
-        let away = [1.0, f32::from(turn) / 10.0];
-        let waiting = find(turn.into(), 100 + i64::from(turn), HALL, away);
+    for number in 1..=7_u8 {
+        let away = [1.0, f32::from(number) / 10.0];
+        let waiting = find(number.into(), 100 + i64::from(number), HALL, away);
         give(&mut groups, waiting, Vec::new(), Decision::Wait);
     }
     let lessons = (1..=7).map(|id| stored(id, HALL)).collect();
     let near = groups.near(&find(9, 10, HALL, LISTED), lessons);
-    let seen: Vec<i64> = near.finds.iter().map(|find| find.turn_id).collect();
+    let seen: Vec<i64> = near.finds.iter().map(|find| find.find_id).collect();
     assert_eq!(seen, vec![1, 2, 3, 4, 5]);
     assert_eq!(near.lessons.len(), 5);
 }
@@ -100,14 +100,13 @@ fn take_new_lesson_of_one_project_stays_there_until_a_find_of_another_joins() {
     assert_eq!(groups.waiting, vec![]);
     let group = &groups.groups[0];
     assert_eq!(group.outcome, Outcome::NewLesson);
-    assert_eq!(turns(&group.finds), vec![1, 2]);
+    assert_eq!(numbers(&group.finds), vec![1, 2]);
     assert_eq!((group.project_id, group.shared), (HALL, false));
 
     let joins = find(3, 12, SHOP, LISTED);
     let near = groups.near(&joins, Vec::new());
     let planned = near.lessons[0].lesson_id;
-    assert_eq!(planned_group(planned), Some(0));
-    assert_eq!(planned_group(33), None);
+    assert_eq!(planned, NearLesson::planned_id(1));
     let evidence = Decision::Evidence {
         lesson_id: planned,
         finds: Vec::new(),
@@ -115,7 +114,7 @@ fn take_new_lesson_of_one_project_stays_there_until_a_find_of_another_joins() {
     groups.take(joins, evidence, &near, Vec::new());
     let group = &groups.groups[0];
     assert_eq!(
-        (groups.groups.len(), turns(&group.finds)),
+        (groups.groups.len(), numbers(&group.finds)),
         (1, vec![1, 2, 3])
     );
     assert_eq!((group.shared, group.becomes_shared), (true, true));
@@ -172,7 +171,7 @@ fn take_evidence_for_a_stored_lesson_takes_the_like_finds_and_adds_up() {
     };
     assert_eq!(group.outcome, Outcome::EvidenceFor { lesson_id: 33 });
     assert_eq!(group.text, "lesson 33");
-    assert_eq!(turns(&group.finds), vec![1, 2, 3]);
+    assert_eq!(numbers(&group.finds), vec![1, 2, 3]);
     assert!(group.becomes_shared);
     assert_eq!(groups.waiting, vec![]);
 }
