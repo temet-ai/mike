@@ -34,6 +34,8 @@ See design-spec.md §6.
 	};
 
 	const isFind = $derived((data.lesson?.foundMissing ?? null) !== null);
+	const finds = $derived(data.lesson?.findCount ?? 0);
+	const timesLeftOut = $derived(finds > 1 ? `Left out ${finds} times` : 'Left out by a session');
 	const rationaleHeading = $derived(
 		isFind ? 'Why the judge made this a rule' : 'Why the judge called this a correction'
 	);
@@ -217,9 +219,9 @@ See design-spec.md §6.
 						<div class="band-hd band-hd--static">
 							<h2 class="machine les-hd" id="les-from-hd">Where it came from</h2>
 							<span class="band-hd__meta les-meta">
-								{KIND_WORD[lesson.kind]} · proposed by {SOURCE_TEXT[lesson.source]}{proposedDay
-									? ` · ${proposedDay}`
-									: ''}
+								{isFind ? timesLeftOut : KIND_WORD[lesson.kind]} · proposed by {SOURCE_TEXT[
+									lesson.source
+								]}{proposedDay ? ` · ${proposedDay}` : ''}
 							</span>
 						</div>
 						<div class="band-body les-quotes">

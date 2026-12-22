@@ -114,7 +114,8 @@ and rejecting it with a reason leaves the band in place showing "Rejected".
 	name="From what sessions left out"
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await expect(canvas.getByText(/left out in/)).toBeInTheDocument();
+		await expect(canvas.getByText(/Left out in/)).toBeInTheDocument();
+		await expect(canvas.queryByText('Correction')).not.toBeInTheDocument();
 		await expect(canvas.getByText('2 finds')).toBeInTheDocument();
 		await userEvent.click(canvas.getByRole('button', { name: LESSON_FROM_FINDS.text }));
 		await expect(canvas.getByText('What the session found missing')).toBeInTheDocument();

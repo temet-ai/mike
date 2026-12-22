@@ -67,6 +67,8 @@ export interface LessonDetail {
 	source: LessonSource;
 	stage: 'raw' | 'daily' | 'long_term' | 'archived';
 	evidenceCount: number;
+	/** How many times sessions found they had left this out. */
+	findCount?: number;
 	/** What a session found it had left out, when that is where the lesson came from. */
 	foundMissing?: string | null;
 	createdAt: string;
@@ -370,6 +372,7 @@ export async function getLessonDetail(id: number): Promise<LessonDetail> {
 		source: c.source,
 		stage: toLessonStage(c.stage),
 		evidenceCount: c.evidence_count,
+		findCount: c.find_count ?? 0,
 		foundMissing: c.found_missing ?? null,
 		createdAt: c.created_at,
 		askText: c.user_prompt ?? '(not captured)',

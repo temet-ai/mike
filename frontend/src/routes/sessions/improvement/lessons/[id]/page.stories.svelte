@@ -158,6 +158,7 @@
 	}}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
+		await expect(canvas.getByText(/Left out 2 times · proposed by the judge/)).toBeInTheDocument();
 		await expect(canvas.getByText('What the session found missing')).toBeInTheDocument();
 		await expect(canvas.getByText(/rendered it again\.$/)).toBeInTheDocument();
 		await expect(canvas.queryByText('Your correction')).not.toBeInTheDocument();

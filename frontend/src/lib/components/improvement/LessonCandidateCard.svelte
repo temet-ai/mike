@@ -173,18 +173,20 @@ it is and shows "Approved" or "Rejected" in the footprint the buttons held.
 		</div>
 	</div>
 	<p class="lcb-src">
-		<span class="lcb-kind">{KIND_WORD[candidate.kind]}</span>
+		{#if !isFind}
+			<span class="lcb-kind">{KIND_WORD[candidate.kind]}</span>
+		{/if}
 		{#if candidate.source === 'directive'}
 			<span>· from a directive you approved</span>
 		{:else if showSession}
 			<span>
-				· {isFind ? 'left out in' : 'from your reply in'}
+				{isFind ? 'Left out in' : '· from your reply in'}
 				<a class="lcb-link" href={candidate.sessionHref}>
 					{candidate.sessionTitle}
 				</a>
 			</span>
 		{:else}
-			<span>· {isFind ? 'left out by a session' : 'from your reply'}</span>
+			<span>{isFind ? 'Left out by a session' : '· from your reply'}</span>
 		{/if}
 		<span>· {day}</span>
 		<span class="lcb-count">{counted}</span>

@@ -361,6 +361,7 @@ export const LESSON_DETAIL_FROM_FINDS: LessonDetail = {
 	id: LESSON_FROM_FINDS.id,
 	text: LESSON_FROM_FINDS.text,
 	evidenceCount: LESSON_FROM_FINDS.evidenceCount,
+	findCount: LESSON_FROM_FINDS.findCount,
 	foundMissing: LESSON_FROM_FINDS.foundMissing ?? null,
 	createdAt: LESSON_FROM_FINDS.createdAt,
 	askText: LESSON_FROM_FINDS.askText,
