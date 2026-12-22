@@ -66,21 +66,31 @@ pub(crate) async fn record_prompt(
         recorded = Recorded::Prompt;
     }
     if let Some(interjection) = &interjection {
-        let reading = interjection::record(ph, interjection, decider.as_ref()).await?;
-        if let Some(classified) = &reading.ask {
-            correction_classifier::store(ph, raw_id, classified).await;
-        }
-        debug!(
-            request_id = raw_id,
-            reason = "interjection_turn",
-            "steerer fleet: interjection recorded; no user_prompt steerer runs"
-        );
+        record_interjection(ph, interjection, raw_id, decider.as_ref()).await?;
         recorded = Recorded::Interjection;
     }
     if acts {
         reauthor_intake_criteria(ctx, ph, session_uuid).await;
     }
     Ok(recorded)
+}
+
+async fn record_interjection(
+    ph: &crate::store::persistence::PersistHandle,
+    interjection: &Interjection,
+    request_id: i64,
+    decider: Option<&crate::llm::decisions::point::Decider>,
+) -> Result<(), PersistError> {
+    let reading = interjection::record(ph, interjection, decider).await?;
+    if let Some(classified) = &reading.ask {
+        correction_classifier::store(ph, request_id, classified).await;
+    }
+    debug!(
+        request_id,
+        reason = "interjection_turn",
+        "steerer fleet: interjection recorded; no user_prompt steerer runs"
+    );
+    Ok(())
 }
 
 async fn interjection_of(

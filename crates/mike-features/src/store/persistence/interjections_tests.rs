@@ -104,6 +104,8 @@ fn day(day: u32) -> anyhow::Result<DateTime<Utc>> {
         .ok_or_else(|| anyhow::anyhow!("no such day"))
 }
 
+type Row = (String, Option<String>, Option<f32>, DateTime<Utc>);
+
 #[tokio::test]
 async fn a_second_insert_for_one_prompt_keeps_the_first_row() -> anyhow::Result<()> {
     let Some(f) = Fixture::new().await? else {
@@ -116,16 +118,14 @@ async fn a_second_insert_for_one_prompt_keeps_the_first_row() -> anyhow::Result<
     assert!(dossier.record_interjection(request, "why?").await?);
     assert!(dossier.record_interjection(request, "other words").await?);
     let row = "SELECT text, kind, probability, created_at FROM memory.interjections";
-    let waiting: Vec<(String, Option<String>, Option<f32>, DateTime<Utc>)> =
-        sqlx::query_as(row).fetch_all(f.handle.pool()).await?;
+    let waiting: Vec<Row> = sqlx::query_as(row).fetch_all(f.handle.pool()).await?;
     assert_eq!(waiting, vec![("why?".to_owned(), None, None, said_at)]);
 
     dossier
         .set_interjection_kind(request, "progress", 0.75)
         .await?;
     assert!(!dossier.record_interjection(request, "why?").await?);
-    let answered: Vec<(String, Option<String>, Option<f32>, DateTime<Utc>)> =
-        sqlx::query_as(row).fetch_all(f.handle.pool()).await?;
+    let answered: Vec<Row> = sqlx::query_as(row).fetch_all(f.handle.pool()).await?;
     assert_eq!(
         answered,
         vec![(

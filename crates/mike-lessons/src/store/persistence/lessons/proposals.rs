@@ -96,18 +96,27 @@ pub async fn insert_evidence(
     )
     .fetch_one(&mut *conn)
     .await?;
+    settle_source(conn, &ev.source, ev.lesson_id).await?;
+    Ok(id)
+}
+
+async fn settle_source(
+    conn: &mut PgConnection,
+    source: &ProposalSource,
+    lesson_id: Option<i64>,
+) -> Result<(), PersistError> {
     sqlx::query!(
         "UPDATE memory.lesson_proposal_jobs
          SET status = CASE WHEN $2::bigint IS NULL THEN 'rejected' ELSE 'applied' END,
              updated_at = NOW() WHERE verdict_id = $1 OR interjection_id = $3",
-        ev.source.verdict_id(),
-        ev.lesson_id,
-        ev.source.interjection_id(),
+        source.verdict_id(),
+        lesson_id,
+        source.interjection_id(),
     )
     .execute(&mut *conn)
     .await?;
-    sqlx::query!("UPDATE memory.lesson_proposal_recovery SET recovery_state = 'reproposed' WHERE verdict_id = $1", ev.source.verdict_id()).execute(conn).await?;
-    Ok(id)
+    sqlx::query!("UPDATE memory.lesson_proposal_recovery SET recovery_state = 'reproposed' WHERE verdict_id = $1", source.verdict_id()).execute(conn).await?;
+    Ok(())
 }
 
 pub async fn placed_project(

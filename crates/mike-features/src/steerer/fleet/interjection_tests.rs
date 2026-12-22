@@ -319,6 +319,8 @@ async fn intake_of_an_interjection_queues_no_user_prompt_steerer() -> anyhow::Re
     f.cleanup().await
 }
 
+type Row = (i64, i64, String, Option<String>, Option<f32>, bool);
+
 #[tokio::test]
 async fn intake_of_an_interjection_records_its_words_and_kind() -> anyhow::Result<()> {
     let Some(f) = Fixture::new().await? else {
@@ -334,7 +336,7 @@ async fn intake_of_an_interjection_records_its_words_and_kind() -> anyhow::Resul
     f.intake(interjection).await?;
     f.intake(interjection).await?;
 
-    let rows: Vec<(i64, i64, String, Option<String>, Option<f32>, bool)> = sqlx::query_as(
+    let rows: Vec<Row> = sqlx::query_as(
         "SELECT session_id, request_id, text, kind, probability, classified_at IS NOT NULL
            FROM memory.interjections",
     )

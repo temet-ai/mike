@@ -67,7 +67,9 @@ async fn session(
     Ok(())
 }
 
-async fn rows(db: &PersistHandle) -> anyhow::Result<Vec<(String, Option<String>, DateTime<Utc>)>> {
+type Row = (String, Option<String>, DateTime<Utc>);
+
+async fn rows(db: &PersistHandle) -> anyhow::Result<Vec<Row>> {
     Ok(sqlx::query_as(
         "SELECT text, kind, created_at FROM memory.interjections ORDER BY request_id",
     )
