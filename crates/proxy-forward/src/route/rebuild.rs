@@ -16,6 +16,8 @@ const HOP_BY_HOP: &[&str] = &[
     "proxy-connection",
 ];
 
+pub(super) const SESSION_ORIGIN_HEADER: &str = "x-session-origin";
+
 fn is_stripped_header(name: &HeaderName, connection_listed: &[String]) -> bool {
     let lower = name.as_str().to_ascii_lowercase();
     if lower == "content-length" {

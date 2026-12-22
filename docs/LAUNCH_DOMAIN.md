@@ -370,8 +370,9 @@ The value is `key=value` pairs separated by `;`. Unknown keys are ignored.
 | `asker`, `kit`, `ask` | The session that asked, the kit and the ask, for `ask_kit` |
 | `job` | The mike job, such as `wright_engineer` or `memory_review` |
 
-mike keeps the header in the captured request and drops it before the request goes upstream. A session without
-the header is not unknown: mike works out the launcher from its launch row, Wright run, folder, first prompt
+mike keeps the header in the captured request and drops it before the request goes upstream. The forward
+sidecar drops it too from what it sends past mike, so it never reaches Anthropic. A session without the
+header is not unknown: mike works out the launcher from its launch row, Wright run, folder, first prompt
 or entrypoint. `mike spawn` and fleet seats need no header, because their `launch.launches` row says the same.
 mike's own captured runs send it: Wright's sandbox (`wright/investigate/sandbox.rs`, `job=wright_<mode>`) and
 `scripts/memory-review` (`job=memory_review`). The rules, their ranks and who reads the result are in
