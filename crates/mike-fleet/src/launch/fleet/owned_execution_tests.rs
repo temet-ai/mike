@@ -1,5 +1,9 @@
 use super::*;
 
+fn settled_in_this_process(drain: &Drain) -> bool {
+    drain.known_in_this_process && drain.nothing_left_to_finish()
+}
+
 #[tokio::test]
 async fn stop_cancels_queued_and_executing_owners_without_touching_another_run()
 -> anyhow::Result<()> {
@@ -31,12 +35,9 @@ async fn stop_cancels_queued_and_executing_owners_without_touching_another_run()
     assert_eq!(registry.snapshot("first").pending.len(), 2);
     queued.receipt_recorded();
     executing.receipt_recorded();
-    assert!(
-        registry
-            .drain("first", Duration::from_secs(1))
-            .await
-            .locally_settled()
-    );
+    assert!(settled_in_this_process(
+        &registry.drain("first", Duration::from_secs(1)).await
+    ));
     unrelated.receipt_was_not_created();
     Ok(())
 }
@@ -51,15 +52,12 @@ async fn cleanup_finishing_does_not_remove_a_receipt_still_being_recorded() -> a
     fence.stopping_persisted();
     drop(fence);
     let snapshot = registry.drain("run", Duration::from_millis(5)).await;
-    assert!(!snapshot.locally_settled());
+    assert!(!settled_in_this_process(&snapshot));
     assert_eq!(snapshot.pending[0].phase, Phase::RecordingReceipt);
     registration.receipt_recorded();
-    assert!(
-        registry
-            .drain("run", Duration::from_secs(1))
-            .await
-            .locally_settled()
-    );
+    assert!(settled_in_this_process(
+        &registry.drain("run", Duration::from_secs(1)).await
+    ));
     Ok(())
 }
 
@@ -90,7 +88,7 @@ async fn failed_or_dropped_receipt_owners_remain_visible_to_stop() -> anyhow::Re
             .iter()
             .any(|entry| entry.phase == Phase::Interrupted)
     );
-    assert!(!snapshot.locally_settled());
+    assert!(!settled_in_this_process(&snapshot));
     Ok(())
 }
 
@@ -101,7 +99,7 @@ async fn restart_with_no_live_registry_is_unknown() {
         .drain("persisted-stopping-run", Duration::from_secs(1))
         .await;
     assert!(!snapshot.known_in_this_process);
-    assert!(!snapshot.locally_settled());
+    assert!(!settled_in_this_process(&snapshot));
 }
 
 #[tokio::test]
@@ -116,7 +114,7 @@ async fn drain_stopping_run_an_earlier_process_started_returns_at_once_and_stays
     };
     assert!(snapshot.stop_requested);
     assert!(!snapshot.known_in_this_process);
-    assert!(!snapshot.locally_settled());
+    assert!(!settled_in_this_process(&snapshot));
     Ok(())
 }
 
@@ -143,12 +141,9 @@ async fn explicitly_initialized_empty_run_can_stop_but_pending_work_cannot_be_er
     fence.establish_known_empty().map_err(anyhow::Error::msg)?;
     fence.stopping_persisted();
     drop(fence);
-    assert!(
-        registry
-            .drain("new-run", Duration::from_secs(1))
-            .await
-            .locally_settled()
-    );
+    assert!(settled_in_this_process(
+        &registry.drain("new-run", Duration::from_secs(1)).await
+    ));
     let other = registry.fence("other").await;
     let pending = other.register("other").map_err(anyhow::Error::msg)?;
     assert!(other.establish_known_empty().is_err());

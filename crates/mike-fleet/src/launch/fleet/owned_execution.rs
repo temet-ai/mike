@@ -53,11 +53,7 @@ pub struct Drain {
 }
 
 impl Drain {
-    pub fn locally_settled(&self) -> bool {
-        self.known_in_this_process && self.stop_requested && self.pending.is_empty()
-    }
-
-    fn nothing_left_to_finish(&self) -> bool {
+    pub fn nothing_left_to_finish(&self) -> bool {
         self.stop_requested && self.pending.is_empty()
     }
 
