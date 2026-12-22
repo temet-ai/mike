@@ -99,7 +99,7 @@ pub async fn seed_steerer_intervention(
         .execute(handle.pool())
         .await?;
     let steerer_id: i64 =
-        sqlx::query_scalar("SELECT id FROM steering.steerers WHERE name = 'verifier'")
+        sqlx::query_scalar("SELECT id FROM steering.steerers WHERE name = 'refocus'")
             .fetch_one(handle.pool())
             .await?;
     let intervention_uuid = Uuid::new_v4();
@@ -126,8 +126,6 @@ pub async fn seed_steerer_intervention(
             bundle_id: None,
             delivery_channel: None,
             addressed_to: None,
-            deliver_after: None,
-            wake_state: None,
         })
         .await?;
     Ok((session, session_id, intervention_uuid, cse_id))

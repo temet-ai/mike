@@ -47,8 +47,6 @@ async fn insert(
             bundle_id: None,
             delivery_channel: Some("append"),
             addressed_to: Some("session"),
-            deliver_after: None,
-            wake_state: None,
         })
         .await;
     match id {

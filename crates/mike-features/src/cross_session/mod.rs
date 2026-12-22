@@ -1,5 +1,4 @@
 pub mod backtest;
-pub mod calibration_block;
 pub mod effective;
 pub mod fire_pass;
 pub mod proposer;
@@ -15,7 +14,6 @@ use arc_swap::ArcSwap;
 use chrono::Utc;
 use tokio_util::sync::CancellationToken;
 
-use crate::eval::bundles::BundleCause;
 use crate::mike_state::InForce;
 use crate::state::AppState;
 use crate::store::persistence::PersistHandle;
@@ -43,7 +41,6 @@ pub fn install(snapshot: CrossSessionSnapshot) {
 pub struct CrossSessionWorker {
     pub persist: PersistHandle,
     pub toggles: InForce,
-    pub publisher: Option<Arc<crate::eval::bundles::resolver::BundlePublisher>>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
@@ -53,7 +50,6 @@ pub struct TickReport {
     pub threshold_changes: Vec<i64>,
     pub pass_outcome: Option<String>,
     pub proposer: Option<proposer::ProposerReport>,
-    pub republished: bool,
 }
 
 impl CrossSessionWorker {
@@ -85,18 +81,7 @@ impl CrossSessionWorker {
         } else {
             fresh
         };
-        let changed = snapshot.describes() != before.describes();
-        let guard = snapshot.guard_steerer_id;
         install(snapshot);
-        if changed && let (Some(publisher), Some(guard)) = (&self.publisher, guard) {
-            publisher
-                .republish(BundleCause::steerer(
-                    guard,
-                    report.threshold_changes.clone(),
-                ))
-                .await;
-            report.republished = true;
-        }
         Ok(report)
     }
 
@@ -131,7 +116,7 @@ impl CrossSessionWorker {
                 *failures = 0;
                 record
                     .ran(crate::worker_state::Ran {
-                        empty: !report.new_generation && !report.republished,
+                        empty: !report.new_generation,
                         ..pass
                     })
                     .await;
@@ -156,7 +141,6 @@ pub fn spawn_cross_session_worker(state: &AppState) {
     let worker = CrossSessionWorker {
         persist,
         toggles: state.in_force.clone(),
-        publisher: state.steerer_service().and_then(|s| s.bundle_publisher()),
     };
     let shutdown = state.shutdown();
     state.tracker.spawn(worker.run(shutdown));

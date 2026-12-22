@@ -12,7 +12,6 @@ pub fn quiescence_targets(
             Some(QuiescenceTarget {
                 steerer_id: s.id,
                 idle_after_secs: if after > 0 { after } else { default_idle_secs },
-                question: s.params.delivery.quiescence_question.clone(),
             })
         })
         .collect()
@@ -68,16 +67,15 @@ mod tests {
     }
 
     #[test]
-    fn targets_carry_question_from_params() {
+    fn targets_carry_the_idle_time_from_params() {
         let registry = SteererRegistry::from_rows(vec![row(
             7,
             true,
-            serde_json::json!({"quiescence_after_secs": 90, "quiescence_question": "unbacked_wait"}),
+            serde_json::json!({"quiescence_after_secs": 90}),
         )]);
         let targets = quiescence_targets(&registry, 600);
         assert_eq!(targets.len(), 1);
         assert_eq!(targets[0].steerer_id, 7);
         assert_eq!(targets[0].idle_after_secs, 90);
-        assert_eq!(targets[0].question.as_deref(), Some("unbacked_wait"));
     }
 }

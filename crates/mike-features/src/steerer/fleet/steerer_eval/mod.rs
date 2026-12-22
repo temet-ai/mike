@@ -1,15 +1,9 @@
-pub mod checklist_seam;
 pub mod delivery_gate;
-pub mod done_claim;
 pub mod gate_probe;
 pub mod gates;
-pub mod guard_delivery;
-pub mod guard_seam;
 pub mod jev_note;
 pub mod judgement;
 pub mod log;
-pub mod note_gate_seam;
-pub mod portions;
 pub mod record;
 pub mod rollout;
 pub mod steps;
@@ -17,15 +11,12 @@ pub mod steps;
 pub mod tests;
 pub mod turn_notes;
 pub mod verdict_call;
-pub mod verifier_seam;
-pub mod writer;
 
 pub use gate_probe::steerer_gate_probe;
 
 use std::collections::HashMap;
 
 use gates::invocation_gate_passed;
-pub use gates::pattern_gate_admits;
 
 use delivery_gate::repeats_last_delivery;
 pub use judgement::{Abstention, TurnJudgement};
@@ -38,12 +29,8 @@ use steps::{
     resolve_verdict_for_steerer,
 };
 
-use super::assessment::thread::Thread;
 use super::context::{DebounceLedger, EvalInputs, EvalTarget, FleetCtx, SteererSelection};
-use super::intervention::{
-    FireContext, deterministic_overrides, record_and_broadcast, select_nudge_message,
-};
-use super::verifier_judge::VerifierJudgeContext;
+use super::intervention::{FireContext, record_and_broadcast};
 use crate::llm::OpenRouterClient;
 use crate::steerer::note_policy::SessionNotes;
 use crate::steerer::registry::Steerer;
@@ -63,10 +50,8 @@ pub struct LlmCallOutcome {
 }
 
 impl LlmCallOutcome {
-    fn abstain(&mut self, steerer: &Steerer, reason: Abstention) {
-        if self.abstention.is_none() || steerer.kind == "verifier" {
-            self.abstention = Some(reason);
-        }
+    fn abstain(&mut self, reason: Abstention) {
+        self.abstention.get_or_insert(reason);
     }
 }
 
@@ -88,8 +73,6 @@ impl EvalWindow<'_> {
 
 pub struct WindowState<'s> {
     debounce: &'s mut HashMap<(String, i64), DebounceLedger>,
-    verifier_context: Option<VerifierJudgeContext>,
-    thread: Option<Box<Thread>>,
     session_notes: Option<SessionNotes>,
     session_block: Option<String>,
     outcome: &'s mut LlmCallOutcome,
@@ -136,26 +119,19 @@ impl Exit {
 }
 
 fn kind_supported(steerer: &Steerer) -> bool {
-    matches!(
-        steerer.kind.as_str(),
-        "refocus" | "memory_keeper" | "verifier"
-    )
+    matches!(steerer.kind.as_str(), "refocus" | "memory_keeper")
 }
 
-async fn dispatch_rows(window: &EvalWindow<'_>, steerer: &Steerer) -> Vec<uuid::Uuid> {
-    let Some(recorder) = window.recorder.as_ref() else {
-        return Vec::new();
-    };
-    let questions = vec![window.eval_inputs.question.clone()];
+async fn dispatch_row(window: &EvalWindow<'_>, steerer: &Steerer) -> Option<uuid::Uuid> {
+    let recorder = window.recorder.as_ref()?;
     let bundle_id = window.ctx.settings.settings().bundles.steerer(steerer.id);
-    recorder.dispatch(steerer, &questions, bundle_id).await
+    recorder.dispatch(steerer, bundle_id).await
 }
 
 async fn fire_steerer(
     window: &EvalWindow<'_>,
     steerer: &Steerer,
     resolved: &ResolvedVerdict,
-    nudge_message: &str,
 ) -> Exit {
     let fire = FireContext {
         ctx: window.ctx,
@@ -171,7 +147,7 @@ async fn fire_steerer(
         verdict: Some(resolved.verdict.clone()),
         abstention: None,
     };
-    match record_and_broadcast(&fire, nudge_message).await {
+    match record_and_broadcast(&fire, &resolved.verdict.nudge).await {
         Some((uuid, reminder)) => Exit {
             step: StepOutcome::Fired(uuid, reminder),
             resolution: Box::new(Resolution::Fired {
@@ -186,74 +162,34 @@ async fn fire_steerer(
     }
 }
 
-async fn fire_after_precheck(
-    window: &EvalWindow<'_>,
-    steerer: &Steerer,
-    resolved: &ResolvedVerdict,
-    nudge_message: &str,
-    rows: &[uuid::Uuid],
-    context: Option<&VerifierJudgeContext>,
-) -> Exit {
-    let precheck =
-        verifier_seam::run(window, steerer, resolved, nudge_message, rows, context).await;
-    if let Some(held) = precheck.as_ref().filter(|p| p.holds()) {
-        held.mark(false).await;
-        return Exit::would_fire(resolved.verdict.clone());
-    }
-    if !note_gate_seam::verifier_admits(window, steerer, nudge_message).await {
-        if let Some(sent) = precheck {
-            sent.mark(false).await;
-        }
-        return Exit::would_fire(resolved.verdict.clone());
-    }
-    let exit = fire_steerer(window, steerer, resolved, nudge_message).await;
-    if let Some(sent) = precheck {
-        sent.mark(matches!(exit.step, StepOutcome::Fired(..))).await;
-    }
-    exit
-}
-
 async fn judge_past_gate(
     window: &EvalWindow<'_>,
     steerer: &Steerer,
     state: &mut WindowState<'_>,
-    rows: &[uuid::Uuid],
 ) -> Exit {
     if let Some(reason) = pre_verdict_decline(window, steerer, state).await {
-        state.outcome.abstain(steerer, reason);
+        state.outcome.abstain(reason);
         return Exit::not_judged(StepOutcome::Continue, reason);
     }
     let resolved = match Box::pin(resolve_verdict_for_steerer(window, steerer, state)).await {
         Ok(resolved) => resolved,
         Err(exit) => return exit,
     };
-    let overrides = deterministic_overrides(
-        window.ctx,
-        steerer,
-        &resolved.verdict,
-        window.session_uuid,
-        window.target,
-    )
-    .await;
     let notes = state.session_notes.as_ref();
-    if let Some(reason) = post_verdict_decline(window, steerer, &resolved, &overrides, notes).await
-    {
-        state.outcome.abstain(steerer, reason);
+    if let Some(reason) = post_verdict_decline(window, steerer, &resolved, notes).await {
+        state.outcome.abstain(reason);
         return Exit::judged(resolved.verdict, reason);
     }
-    let nudge_message = select_nudge_message(&overrides, &resolved.verdict);
-    if repeats_last_delivery(window.ctx, steerer, window.scope(), &nudge_message).await {
-        state
-            .outcome
-            .abstain(steerer, Abstention::RepeatsLastDelivery);
+    let nudge = &resolved.verdict.nudge;
+    if repeats_last_delivery(window.ctx, steerer, window.scope(), nudge).await {
+        state.outcome.abstain(Abstention::RepeatsLastDelivery);
         return Exit::judged(resolved.verdict, Abstention::RepeatsLastDelivery);
     }
     if is_shadow(steerer) {
         log_shadow_would_fire(window.target, steerer.id);
         return Exit::would_fire(resolved.verdict);
     }
-    let context = state.verifier_context.as_ref();
-    fire_after_precheck(window, steerer, &resolved, &nudge_message, rows, context).await
+    fire_steerer(window, steerer, &resolved).await
 }
 
 async fn evaluate_one_steerer(
@@ -262,23 +198,24 @@ async fn evaluate_one_steerer(
     state: &mut WindowState<'_>,
 ) -> StepOutcome {
     if window.ctx.shutdown.is_cancelled() {
-        state.outcome.abstain(steerer, Abstention::ShutDown);
+        state.outcome.abstain(Abstention::ShutDown);
         return StepOutcome::StopWindow;
     }
-    if steerer.kind == "turn_guard" {
-        return guard_seam::evaluate_guard(window, steerer).await;
+    if steerer.kind == "turn_notes" {
+        turn_notes::after_turn(window, steerer).await;
+        return StepOutcome::Continue;
     }
     if !kind_supported(steerer) {
         log_unknown_kind(steerer);
         return StepOutcome::Continue;
     }
     if !invocation_gate_passed(window.ctx, steerer, window.eval_inputs) {
-        state.outcome.abstain(steerer, gate_decline_reason(steerer));
+        state.outcome.abstain(gate_decline_reason(steerer));
         return StepOutcome::Continue;
     }
-    let rows = dispatch_rows(window, steerer).await;
-    let exit = Box::pin(judge_past_gate(window, steerer, state, &rows)).await;
-    resolve_exit(window.recorder.as_ref(), &rows, *exit.resolution).await;
+    let row = dispatch_row(window, steerer).await;
+    let exit = Box::pin(judge_past_gate(window, steerer, state)).await;
+    resolve_exit(window.recorder.as_ref(), row, *exit.resolution).await;
     exit.step
 }
 
@@ -330,8 +267,6 @@ pub async fn run_steerer_loop(
     };
     let mut state = WindowState {
         debounce,
-        verifier_context: None,
-        thread: None,
         session_notes: None,
         session_block: None,
         outcome,

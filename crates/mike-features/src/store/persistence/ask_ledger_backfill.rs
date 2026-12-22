@@ -23,14 +23,6 @@ pub struct BuilderLedgerRow {
     pub created_at: DateTime<Utc>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, sqlx::FromRow)]
-pub struct IntakeRecount {
-    pub map_id: i64,
-    pub session_id: i64,
-    pub old_count: i32,
-    pub new_count: i32,
-}
-
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 pub struct HistoryLinkOutcome {
     pub rows_linked: u64,
@@ -140,37 +132,6 @@ impl crate::store::persistence::dossier_repo::DossierDb<'_> {
                     .unwrap_or(0)
                     .saturating_sub(if execute { 0 } else { rows_linked }),
             })
-        })
-        .await
-    }
-
-    pub async fn recount_intake_maps(
-        self,
-        session_ids: &[i64],
-        cap: i64,
-        execute: bool,
-    ) -> Result<Vec<IntakeRecount>, PersistError> {
-        crate::metrics::time_db("recount_intake_maps", async move {
-            let rows = if execute {
-                sqlx::query_file_as!(
-                    IntakeRecount,
-                    "src/store/persistence/ask_ledger_backfill/recount_apply.sql",
-                    session_ids,
-                    cap,
-                )
-                .fetch_all(&self.pool)
-                .await?
-            } else {
-                sqlx::query_file_as!(
-                    IntakeRecount,
-                    "src/store/persistence/ask_ledger_backfill/recount_preview.sql",
-                    session_ids,
-                    cap,
-                )
-                .fetch_all(&self.pool)
-                .await?
-            };
-            Ok(rows)
         })
         .await
     }

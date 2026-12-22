@@ -86,17 +86,6 @@
 			{ min_f64: 0, max_f64: 1000 }
 		),
 		setting(
-			'decisions.turn_guard.hold_below',
-			'float',
-			0.3,
-			'Hold below',
-			'A turn-guard nudge scoring under this value is held.',
-			{
-				min_f64: 0,
-				max_f64: 1
-			}
-		),
-		setting(
 			'decisions.turn_judge.mode',
 			'enum',
 			'on',
@@ -123,7 +112,6 @@
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await expect(canvas.getByText('Jev decisions')).toBeVisible();
-		await expect(canvas.getByText('Hold below')).toBeVisible();
 		const hourly = canvas.getByText('Calls per hour');
 		const ceiling = canvas.getByText('Daily spend ceiling (USD)');
 		await expect(ceiling).toBeVisible();

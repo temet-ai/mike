@@ -103,28 +103,44 @@ export interface SessionSteeringParams {
 
 const SESSION_STEERING_MAX_LIMIT = 500;
 
-export interface PrecheckVerdict {
-	send: boolean;
-	score: number;
-	why: string;
+export type WakeState =
+	| 'pending'
+	| 'delivering'
+	| 'pushed'
+	| 'push_failed'
+	| 'unreachable'
+	| 'appended'
+	| 'reverted'
+	| 'backed'
+	| 'capped_hour'
+	| 'capped_correction'
+	| 'expired'
+	| 'disabled'
+	| 'operator_rejected'
+	| 'abandoned';
+
+export interface WakeFields {
+	delivery_channel?: 'append' | 'wake' | null;
+	deliver_after?: string | null;
+	wake_state?: WakeState | string | null;
+	delivered_request_id?: number | null;
+	reverted_at?: string | null;
+	revert_reason?: string | null;
 }
 
-export interface Precheck {
-	record_id: number | null;
-	question_set: string;
-	answers: Record<string, number>;
-	refusals: number;
-	verdict: PrecheckVerdict;
-	fail_open: boolean;
-	error: string | null;
-}
-
-export interface ChangedFileFact {
-	path: string;
-	kind: string;
-	added: number;
-	removed: number;
-	committed: boolean | null;
+export function wakeLabel(f: WakeFields): string | null {
+	if (!f.delivery_channel) return null;
+	if (f.delivered_request_id) return `carried by request ${f.delivered_request_id}`;
+	if (f.reverted_at) return `dropped: ${f.revert_reason ?? 'reverted'}`;
+	if (f.delivery_channel === 'append') return 'queued for the next request';
+	if (f.wake_state === 'pending' && f.deliver_after) {
+		const t = new Date(f.deliver_after);
+		const hh = String(t.getUTCHours()).padStart(2, '0');
+		const mm = String(t.getUTCMinutes()).padStart(2, '0');
+		const ss = String(t.getUTCSeconds()).padStart(2, '0');
+		return `pending until ${hh}:${mm}:${ss}Z`;
+	}
+	return (f.wake_state ?? 'wake').replaceAll('_', ' ');
 }
 
 export interface SessionEvaluationRow {
@@ -177,20 +193,31 @@ export async function getSessionEvaluations(
 	});
 }
 
-export function precheckOf(evaluation: SessionEvaluationRow | null): Precheck | null {
-	const raw = evaluation?.verdict_json?.['precheck'];
-	if (typeof raw !== 'object' || raw === null) return null;
-	return raw as Precheck;
+async function send<T>(method: string, path: string, body?: unknown): Promise<T> {
+	const res = await fetch(path, {
+		method,
+		headers: { accept: 'application/json', 'content-type': 'application/json' },
+		body: body === undefined ? undefined : JSON.stringify(body)
+	});
+	if (!res.ok) {
+		let message = `${method} ${path} failed: ${res.status} ${res.statusText}`;
+		try {
+			const parsed = (await res.json()) as { error?: string };
+			if (parsed.error) message = parsed.error;
+		} catch {
+			message = `${method} ${path} failed: ${res.status}`;
+		}
+		throw new ApiError(message, res.status, path);
+	}
+	return (await res.json()) as T;
 }
 
-export function changedFilesOf(evaluation: SessionEvaluationRow | null): ChangedFileFact[] {
-	const facts = evaluation?.verdict_json?.['facts'] as
-		{ observation?: { changed?: ChangedFileFact[] } } | undefined;
-	return facts?.observation?.changed ?? [];
-}
-
-export function isHeldEvaluation(evaluation: SessionEvaluationRow): boolean {
-	return precheckOf(evaluation)?.verdict.send === false;
+export function labelEvaluation(
+	uuid: string,
+	label: 'right' | 'wrong',
+	note?: string
+): Promise<unknown> {
+	return send('POST', `/api/steering/evaluations/${uuid}/label`, { label, note });
 }
 
 export async function getSteeredRequest(requestId: number): Promise<SteeredRequestRow | null> {
@@ -379,28 +406,6 @@ export async function revertIntervention(
 		throw new ApiError(`PATCH ${path} failed: ${res.status} ${res.statusText}`, res.status, path);
 	}
 	void invalidateApiCache('/api/sessions');
-}
-
-export interface VerifierCounts {
-	fired: number;
-	delivered: number;
-	/** Live evaluations run; absent from servers older than this field. */
-	evaluated?: number;
-}
-
-export async function getVerifierCounts(sessionId: string): Promise<VerifierCounts | null> {
-	const path = `/api/sessions/${encodeURIComponent(sessionId)}/verifier-counts`;
-	try {
-		const res = await fetch(path, { headers: { accept: 'application/json' } });
-		if (res.status === 404) return null;
-		if (!res.ok) {
-			throw new ApiError(`GET ${path} failed: ${res.status} ${res.statusText}`, res.status, path);
-		}
-		return (await res.json()) as VerifierCounts;
-	} catch (err) {
-		if (err instanceof ApiError) throw err;
-		return null;
-	}
 }
 
 export async function listModels(): Promise<ModelsResponse | null> {

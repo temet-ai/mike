@@ -1,13 +1,10 @@
 use serde_json::{Value, json};
 
-use super::NoteKind;
-
 pub const CALLS_KEPT: usize = 40;
 pub const ASK_CHARS: usize = 2000;
 pub const FINAL_CHARS: usize = 1500;
 
 pub struct NoteInput<'a> {
-    pub kind: NoteKind,
     pub note: &'a str,
     pub operator_ask: &'a str,
     pub tool_lines: &'a [String],

@@ -4,17 +4,12 @@ The honest read of one action's effect: "not enough data yet" below the read poi
 before/after share with its confidence interval once it clears it. Never a bare percentage — see
 design-spec.md §4.10 and ASK.md's ruled-out list ("An effect verdict that prints a share
 difference without the interval and the read point").
-
-Takes `MeasuredEffectResult`, not the full `EffectResult` union — a guard question's `randomised`
-effect is a different measure (holdback comparison, not before/after) and is never handed to this
-component; `ActionEffectRow` renders that branch itself (ui-designer ruling, design-spec.md
-§4.8/§4.10). The narrower prop type makes that enforced by the compiler, not just by convention.
 -->
 <script lang="ts">
-	import type { MeasuredEffectResult } from '$lib/api/improvement';
+	import type { EffectResult } from '$lib/api/improvement';
 
 	interface Props {
-		effect: MeasuredEffectResult;
+		effect: EffectResult;
 	}
 
 	const { effect }: Props = $props();

@@ -63,7 +63,7 @@ mod tests {
 
     fn steerer() -> ReminderSource {
         ReminderSource::Steerer {
-            kind: "verifier".to_string(),
+            kind: "refocus".to_string(),
             intervention_uuid: Uuid::new_v4().to_string(),
             advisory: false,
         }

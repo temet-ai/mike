@@ -47,7 +47,7 @@ export const FEATURE_COPY: Record<string, FeatureCopy> = {
 		label: 'Jev decisions',
 		description:
 			"Asks Jev narrow questions at mike's decision points. Each point has its own mode below.",
-		find: 'jev typesafe openrouter pre-check precheck shadow hold nudge'
+		find: 'jev typesafe openrouter shadow'
 	},
 	side_calls: {
 		label: 'Side calls',
@@ -155,8 +155,8 @@ export const FEATURE_COPY: Record<string, FeatureCopy> = {
 	directive_proposer: {
 		label: 'Repeated-directive proposals',
 		description:
-			'Looks across sessions for directives you keep repeating and hand-backs, and records them as proposals for you to review.',
-		find: 'directive proposer rollup handback repeated asks'
+			'Looks across sessions for directives you keep repeating and records them as proposals for you to review.',
+		find: 'directive proposer rollup repeated asks'
 	},
 	judge_lessons: {
 		label: 'Lesson proposals and checks',
@@ -193,13 +193,6 @@ export const FEATURE_COPY: Record<string, FeatureCopy> = {
 		description:
 			'Periodically deletes expired sessions, orphaned messages and runtime observations under the retention settings; off, nothing is deleted.',
 		find: 'retention sweep expire delete cleanup'
-	},
-	turn_guard: {
-		label: 'Turn guard',
-		description:
-			'At the end of a turn, asks four guard questions and, once you promote one, appends a note or wakes the session.',
-		hint: 'Every question starts in shadow, where answers are only recorded, until you promote it.',
-		find: 'turn guard shadow append wake steerer'
 	},
 	wright: {
 		label: 'Wright',

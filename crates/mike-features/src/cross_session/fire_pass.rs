@@ -60,15 +60,12 @@ pub fn plan_fire(
                 &snapshot.settings,
                 &RowSpec {
                     steerer_id: steerer.id,
-                    question: "fire",
-                    project: None,
+                    steerer_name: &steerer.name,
                     rollup,
-                    question_mode: "append",
                     bar: snapshot.settings.steerer_bar,
                     floor: FIRE_FLOOR,
                     static_threshold: steerer.static_threshold,
                     previous: previous_for(&snapshot.fire_thresholds, steerer.id),
-                    steerer_name: Some(&steerer.name),
                     now,
                 },
                 &weighted,
@@ -98,7 +95,7 @@ mod tests {
     fn bin(steerer_id: i64, edge: &str, source: &str, k: i32, n: i32) -> FireBinRow {
         FireBinRow {
             steerer_id,
-            steerer_name: "verifier".to_owned(),
+            steerer_name: "monitor-over-sleep".to_owned(),
             lower_edge: edge.to_owned(),
             label_source: source.to_owned(),
             k,
@@ -117,7 +114,7 @@ mod tests {
     #[test]
     fn bin_inputs_merges_label_sources_into_one_bin_per_edge() {
         let inputs = bin_inputs(
-            &steerer(6, "verifier"),
+            &steerer(6, "monitor-over-sleep"),
             &[
                 bin(6, "0.95", "session_reply", 29, 70),
                 bin(6, "0.95", "operator", 1, 2),
@@ -139,7 +136,10 @@ mod tests {
         };
         let rows = plan_fire(
             &snapshot,
-            &[steerer(6, "verifier"), steerer(15, "monitor-over-sleep")],
+            &[
+                steerer(6, "monitor-over-sleep"),
+                steerer(15, "no-cat-in-bash"),
+            ],
             &[bin(6, "0.95", "session_reply", 29, 70)],
             rollup,
             Utc::now(),

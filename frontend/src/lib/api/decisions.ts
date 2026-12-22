@@ -26,11 +26,6 @@ export interface PointCounts {
 export interface PointScore {
 	counts: PointCounts;
 	auroc: number | null;
-	held_labelled: number;
-	held_wrong: number;
-	held_precision_lower: number | null;
-	sent_labelled: number;
-	sent_right: number;
 	labels_per_day: number;
 	labels_short: number;
 	applied_labelled: number;
@@ -62,14 +57,12 @@ export interface DecisionsCalibration {
 	points: DecisionPointRow[];
 }
 
-export const TURN_GUARD_POINT = 'turn_guard_precheck';
-
 export function modeSettingKey(point: string): string {
-	return point === TURN_GUARD_POINT ? 'decisions.turn_guard.mode' : `decisions.${point}.mode`;
+	return `decisions.${point}.mode`;
 }
 
 export function modeIsSetting(row: DecisionPointRow): boolean {
-	return row.mode_source === 'setting' || row.mode_source === 'decisions.turn_guard.mode';
+	return row.mode_source === 'setting';
 }
 
 export function offReason(layer: DecisionLayer): string {

@@ -54,30 +54,7 @@ export type EffectResult =
 			ciLowPct: number;
 			ciHighPct: number;
 			verdict: 'fewer_corrections' | 'no_change_seen';
-	  }
-	| {
-			/**
-			 * A guard question's effect is never `not_enough_data`/`measured` — those describe a
-			 * before/after share read, and a guard question is checked by randomised holdback
-			 * comparison instead (PLAN §1.2), a different method with different evidence quality.
-			 * `EffectVerdict.svelte` never handles this branch; `ActionEffectRow` renders it
-			 * directly (ui-designer ruling, design-spec.md §4.8/§4.10, artifacts commit b75aff8).
-			 */
-			status: 'randomised';
-			nHoldback: number;
-			nTreated: number;
-			readPoint: number;
-			detailHref: ResolvedPathname;
 	  };
-
-/**
- * The before/after measurement states of `EffectResult`, excluding `randomised` — a lesson's
- * or directive's effect is always one of these, never `randomised` (that shape belongs to a guard
- * question only). `EffectVerdict.svelte` takes this narrower type so the compiler enforces that
- * it never has to handle the `randomised` branch, matching the ui-designer ruling that
- * `ActionEffectRow` renders that branch itself and never hands it to `EffectVerdict`.
- */
-export type MeasuredEffectResult = Exclude<EffectResult, { status: 'randomised' }>;
 
 export interface LessonDetail {
 	id: number;
@@ -98,7 +75,7 @@ export interface LessonDetail {
 	reinforcingCorrections: EvidenceCorrection[];
 	injectionCount: number | null;
 	wentLiveAt: string | null;
-	effect: MeasuredEffectResult | null;
+	effect: EffectResult | null;
 	outcomes: LessonOutcomeCounts;
 	retirement: LessonRetirement | null;
 }
@@ -120,12 +97,11 @@ export interface LessonRetirement {
 }
 
 export interface ActionEffectItem {
-	kind: 'lesson' | 'directive' | 'guard_question';
-	id: number | string;
+	kind: 'lesson' | 'directive';
+	id: number;
 	label: string;
 	scope: string;
-	/** `null` when the wire row carries no timestamp for this action (guard questions today). */
-	decidedAt: string | null;
+	decidedAt: string;
 	href: ResolvedPathname;
 	effect: EffectResult;
 }
@@ -170,48 +146,13 @@ export interface TrendResponse {
 export interface ImprovementSummary {
 	lessonCandidateCount: number;
 	openProposalCount: number;
-	unlabelledWakeCount: number;
 	week: {
 		lessonsApproved: number;
 		lessonsRejected: number;
-		wakes: number;
-		appends: number;
 		proposalsDecided: number;
 		proposalsApproved: number;
 		proposalsRejected: number;
 	};
-}
-
-/** The wake shape the "Waiting for you" grid and the guard page both render (design-spec.md §4.5–4.6). */
-export type GuardWakeOutcome =
-	| 'accepted'
-	| 'redirected'
-	| 'corrected'
-	| 'closed_in_frustration'
-	| 'no_response'
-	| 'unclear'
-	| 'unknown'
-	| null;
-
-export interface GuardWake {
-	id: number;
-	/** The `steering.evaluations` row this wake/append came from — what the label POST addresses. */
-	evaluationUuid: string;
-	questionKey: string;
-	questionLabel: string;
-	arm: 'wake' | 'append';
-	sessionTitle: string;
-	sessionHref: ResolvedPathname;
-	projectLabel: string;
-	projectPath: string | null;
-	turnHref: ResolvedPathname;
-	deliveredAt: string;
-	outcome: GuardWakeOutcome;
-	operatorLabel: 'right' | 'wrong' | null;
-	/** The note the guard added (`steering.interventions.payload_text`), verbatim. */
-	noteText?: string | null;
-	/** Earlier evaluations of the same question in the same turn, shown as this one card. */
-	repeatUuids?: string[];
 }
 
 async function send<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -458,7 +399,6 @@ interface PeriodStatsDto {
 	window_end: string | null;
 }
 
-/** A lesson row's effect only — see `GuardEffectViewDto` for a guard question's own shape. */
 type EffectViewDto =
 	| { status: 'not_computed' }
 	| { status: 'not_enough_data'; n_before: number; n_after: number; read_point: number }
@@ -471,30 +411,6 @@ type EffectViewDto =
 			before: PeriodStatsDto;
 			after: PeriodStatsDto;
 	  };
-
-/**
- * A guard question's effect on the actions feed is never `not_enough_data`/`ready` — it is
- * always this one `randomised` shape (checked by holdback comparison, not a before/after share;
- * P2/P4, 2026-09-29, final field names in land/p2-6f856f1e). `measure_status` ("readable" once
- * P4's estimate has enough rows, "monitoring" otherwise — never an error for the whole feed) and
- * the nullable `rd`/`ci_low`/`ci_high` carry the real holdback-vs-treated estimate, but the view
- * mapping below still never renders them inline: the ui-designer ruling's copy already reads
- * correctly regardless of readiness ("collected so far ... see the full read on the guard page"),
- * and showing a second, differently-worded estimate here risks disagreeing with the guard page's
- * own (P4's `GET /api/steering/guard/effect`) — one surface owns the real number.
- */
-interface GuardEffectViewDto {
-	status: 'randomised';
-	measure: 'holdback_estimate';
-	measure_status: string;
-	n_holdback: number;
-	n_treated: number;
-	read_point: number;
-	rd: number | null;
-	ci_low: number | null;
-	ci_high: number | null;
-	detail_endpoint: string;
-}
 
 /** `interval.rs::READ_POINT_N` — not yet echoed on the `ready` branch of the wire response. */
 const FALLBACK_READ_POINT = 20;
@@ -509,7 +425,7 @@ function windowDaysOf(period: PeriodStatsDto): number {
 	return Math.max(1, Math.round((end - start) / 86_400_000));
 }
 
-function toEffectResult(dto: EffectViewDto): MeasuredEffectResult {
+function toEffectResult(dto: EffectViewDto): EffectResult {
 	if (dto.status === 'not_computed') return { status: 'not_computed' };
 	if (dto.status === 'not_enough_data') {
 		return {
@@ -539,77 +455,26 @@ function toEffectResult(dto: EffectViewDto): MeasuredEffectResult {
 	};
 }
 
-type ActionFeedItemDto =
-	| {
-			kind: 'lesson';
-			id: number;
-			text: string;
-			stage: string;
-			source: string;
-			created_at: string;
-			project: string | null;
-			effect: EffectViewDto;
-	  }
-	| { kind: 'guard_question'; id: string; mode: string; effect: GuardEffectViewDto };
-
-const GUARD_QUESTION_LABELS: Record<string, string> = {
-	relapse: 'Does this reply repeat a correction you already made?',
-	unbacked_wait: 'Did the model wait on something it never backed up?',
-	authorised_handback: 'Did the model hand back work it was authorised to keep going on?',
-	unobserved_done: "Did the last turn's work actually ship?"
-};
-
-export function guardQuestionLabel(key: string): string {
-	return GUARD_QUESTION_LABELS[key] ?? key.replaceAll('_', ' ');
-}
-
-const GUARD_QUESTION_SHORT: Record<string, string> = {
-	relapse: 'Repeats a correction',
-	unbacked_wait: 'Waits without a reason',
-	authorised_handback: 'Hands back too early',
-	unobserved_done: 'Done without checking'
-};
-
-/** A few words naming the question, for a list; the full question is its heading. */
-export function guardQuestionShortLabel(key: string): string {
-	return GUARD_QUESTION_SHORT[key] ?? guardQuestionLabel(key);
-}
-
-/**
- * `detailHref` is this app's own guard page, never P2's raw `detail_endpoint` API path
- * (ui-designer ruling) — not anchored to the specific question yet since the guard page doesn't
- * expose a per-question fragment target today.
- */
-function toGuardEffectResult(dto: GuardEffectViewDto): EffectResult {
-	return {
-		status: 'randomised',
-		nHoldback: dto.n_holdback,
-		nTreated: dto.n_treated,
-		readPoint: dto.read_point,
-		detailHref: resolve('/sessions/improvement/guard')
-	};
+interface ActionFeedItemDto {
+	kind: 'lesson';
+	id: number;
+	text: string;
+	stage: string;
+	source: string;
+	created_at: string;
+	project: string | null;
+	effect: EffectViewDto;
 }
 
 function toActionEffectItem(dto: ActionFeedItemDto): ActionEffectItem {
-	if (dto.kind === 'lesson') {
-		return {
-			kind: 'lesson',
-			id: dto.id,
-			label: `A lesson: ${dto.text}`,
-			scope: dto.project ?? 'every project',
-			decidedAt: dto.created_at,
-			href: lessonHref(dto.id),
-			effect: toEffectResult(dto.effect)
-		};
-	}
 	return {
-		kind: 'guard_question',
+		kind: 'lesson',
 		id: dto.id,
-		label: `A guard question: ${guardQuestionLabel(dto.id)}`,
-		scope: 'every project',
-		decidedAt: null,
-		href: resolve('/sessions/improvement/guard'),
-		effect: toGuardEffectResult(dto.effect)
+		label: `A lesson: ${dto.text}`,
+		scope: dto.project ?? 'every project',
+		decidedAt: dto.created_at,
+		href: lessonHref(dto.id),
+		effect: toEffectResult(dto.effect)
 	};
 }
 
@@ -763,9 +628,6 @@ export async function getRepeats(params: { weeks?: number } = {}): Promise<Repea
 interface SummaryViewDto {
 	candidates_waiting: number;
 	directive_proposals_waiting: number;
-	guard_wakes_unlabelled: number;
-	guard_wakes_7d: number;
-	guard_appends_7d: number;
 	lessons_approved_7d: number;
 	lessons_rejected_7d: number;
 	proposals_decided_7d: number;
@@ -773,20 +635,13 @@ interface SummaryViewDto {
 	proposals_rejected_7d: number;
 }
 
-/**
- * The guard counts come from the same rows as `/api/improvement/guard` (the guard steerer's
- * delivered or pushed evaluations), so the "What happened" line and the wake list beside it agree.
- */
 function toImprovementSummary(dto: SummaryViewDto): ImprovementSummary {
 	return {
 		lessonCandidateCount: dto.candidates_waiting,
 		openProposalCount: dto.directive_proposals_waiting,
-		unlabelledWakeCount: dto.guard_wakes_unlabelled,
 		week: {
 			lessonsApproved: dto.lessons_approved_7d,
 			lessonsRejected: dto.lessons_rejected_7d,
-			wakes: dto.guard_wakes_7d,
-			appends: dto.guard_appends_7d,
 			proposalsDecided: dto.proposals_decided_7d,
 			proposalsApproved: dto.proposals_approved_7d,
 			proposalsRejected: dto.proposals_rejected_7d
@@ -797,20 +652,6 @@ function toImprovementSummary(dto: SummaryViewDto): ImprovementSummary {
 export async function getImprovementSummary(): Promise<ImprovementSummary> {
 	const dto = await send<SummaryViewDto>('GET', '/api/improvement/summary');
 	return toImprovementSummary(dto);
-}
-
-/**
- * The operator's "Was this right?" verdict on a delivered wake or append
- * (`POST /api/steering/evaluations/{uuid}/label`, keyed by the evaluation's own uuid, not a
- * numeric id). Re-exported as-is by `$lib/api/guardEffect.ts` (P7) alongside its own
- * `labelGuardEvaluation` — one canonical implementation of this endpoint kept here so the
- * "Waiting for you" grid and the guard page don't drift onto two different shapes; guard-wake
- * fetching (`getDeliveredWakes`) and question effects live in `guardEffect.ts` itself.
- */
-export function labelGuardWake(evaluationUuid: string, label: 'right' | 'wrong'): Promise<unknown> {
-	return send('POST', `/api/steering/evaluations/${encodeURIComponent(evaluationUuid)}/label`, {
-		label
-	});
 }
 
 export function triggerImprovementRollup(): Promise<unknown> {

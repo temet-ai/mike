@@ -57,7 +57,7 @@ async fn prod_point_answer_read_back_after_reopen() -> anyhow::Result<()> {
         "usage": {"input_tokens": 10, "output_tokens": 1, "cost": 0.00001}
     });
     let first_model = stub(200, answered).await;
-    let first = prod_point::detect_checked(
+    let first = prod_point::detect(
         Some(&decider(&first_model, &persist)?),
         NUDGE,
         REPLY,
@@ -65,11 +65,11 @@ async fn prod_point_answer_read_back_after_reopen() -> anyhow::Result<()> {
     )
     .await;
     assert_eq!(calls(&first_model).await, 1);
-    assert!(first.is_prod && !first.failed);
+    assert!(first);
 
     SHARED.answers.clear();
     let second_model = stub(500, json!({"error": "must not be asked"})).await;
-    let second = prod_point::detect_checked(
+    let second = prod_point::detect(
         Some(&decider(&second_model, &persist)?),
         NUDGE,
         REPLY,

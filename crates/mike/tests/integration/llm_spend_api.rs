@@ -210,14 +210,14 @@ async fn steerer_id_by_name(
 async fn insert_two_steerer_calls_and_a_judge_call(
     handle: &mike::store::persistence::PersistHandle,
 ) -> anyhow::Result<()> {
-    let verifier_id = steerer_id_by_name(handle, "verifier").await?;
+    let bash_id = steerer_id_by_name(handle, "no-cat-in-bash").await?;
     let refocus_id = steerer_id_by_name(handle, "refocus").await?;
 
     handle
         .insert_llm_call(LlmCallInsert {
             role: "steerer",
             model: "deepseek/deepseek-v4.1-flash",
-            generation_id: Some("gen-verifier-1"),
+            generation_id: Some("gen-bash-1"),
             prompt_tokens: Some(1_000),
             completion_tokens: Some(200),
             reasoning_tokens: Some(0),
@@ -227,7 +227,7 @@ async fn insert_two_steerer_calls_and_a_judge_call(
             outcome: "ok",
             http_status: Some(200),
             session_id: None,
-            steerer_id: Some(verifier_id),
+            steerer_id: Some(bash_id),
             operator_turn_id: None,
             actor: None,
             request_body: None,
@@ -238,7 +238,7 @@ async fn insert_two_steerer_calls_and_a_judge_call(
         .insert_llm_call(LlmCallInsert {
             role: "steerer",
             model: "deepseek/deepseek-v4.1-flash",
-            generation_id: Some("gen-verifier-2"),
+            generation_id: Some("gen-bash-2"),
             prompt_tokens: Some(2_000),
             completion_tokens: Some(300),
             reasoning_tokens: Some(0),
@@ -248,7 +248,7 @@ async fn insert_two_steerer_calls_and_a_judge_call(
             outcome: "http_error",
             http_status: Some(500),
             session_id: None,
-            steerer_id: Some(verifier_id),
+            steerer_id: Some(bash_id),
             operator_turn_id: None,
             actor: None,
             request_body: None,
@@ -320,18 +320,18 @@ async fn by_caller_and_by_day_caller_split_steerers_from_each_other_and_from_the
         .map_err(|e| anyhow::anyhow!("handler returned an error response: {e:?}"))?
         .0;
 
-    let verifier = response
+    let bash = response
         .by_caller
         .iter()
-        .find(|c| c.key == "steerer:verifier")
-        .ok_or_else(|| anyhow::anyhow!("steerer:verifier must be present in by_caller"))?;
-    assert_eq!(verifier.label, "Steerer \u{b7} Verifier");
-    assert_eq!(verifier.call_count, 2);
-    assert!((verifier.cost_usd - 0.10).abs() < 1e-9);
-    assert!((verifier.avg_cost_per_call - 0.05).abs() < 1e-9);
-    assert!((verifier.avg_prompt_tokens - 1_500.0).abs() < 1e-9);
+        .find(|c| c.key == "steerer:no-cat-in-bash")
+        .ok_or_else(|| anyhow::anyhow!("steerer:no-cat-in-bash must be present in by_caller"))?;
+    assert_eq!(bash.label, "Steerer \u{b7} Verifier");
+    assert_eq!(bash.call_count, 2);
+    assert!((bash.cost_usd - 0.10).abs() < 1e-9);
+    assert!((bash.avg_cost_per_call - 0.05).abs() < 1e-9);
+    assert!((bash.avg_prompt_tokens - 1_500.0).abs() < 1e-9);
     assert_eq!(
-        verifier.failed_count, 1,
+        bash.failed_count, 1,
         "the http_error call must count as failed"
     );
 
@@ -365,7 +365,7 @@ async fn by_caller_and_by_day_caller_split_steerers_from_each_other_and_from_the
         .filter(|r| r.day == today)
         .map(|r| r.key.as_str())
         .collect();
-    assert!(day_keys.contains("steerer:verifier"));
+    assert!(day_keys.contains("steerer:no-cat-in-bash"));
     assert!(day_keys.contains("steerer:refocus"));
     assert!(day_keys.contains("judge_worker"));
 

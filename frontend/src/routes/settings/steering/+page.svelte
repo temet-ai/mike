@@ -2,8 +2,6 @@
 	import AppliesTag from '$lib/components/ui/applies-tag/applies-tag.svelte';
 	import SettingsPage from '$lib/components/settings/SettingsPage.svelte';
 	import PageAlarms from '$lib/components/settings/PageAlarms.svelte';
-	import GuardQuestionsPanel from '$lib/components/settings/GuardQuestionsPanel.svelte';
-	import GuardCalibrationPanel from '$lib/components/settings/GuardCalibrationPanel.svelte';
 	import DecisionsSettings from '$lib/components/settings/DecisionsSettings.svelte';
 	import DecisionsCalibrationPanel from '$lib/components/settings/DecisionsCalibrationPanel.svelte';
 	import {
@@ -474,8 +472,6 @@
 		{savingPoints}
 		rowErrors={pointErrors}
 	/>
-	<GuardQuestionsPanel />
-	<GuardCalibrationPanel />
 
 	{#if usesOpenRouter}
 		<div class="st-env" data-augmented-ui="tl-clip br-clip border">

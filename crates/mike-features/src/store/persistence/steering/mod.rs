@@ -9,9 +9,7 @@ pub mod enrol_inert_steerers_tests;
 pub mod enrolment;
 mod enrolment_memo;
 pub mod fleet;
-pub mod guard;
 pub mod intervention;
-pub mod promotion;
 pub mod recent_delivery;
 pub mod reply_labels;
 #[cfg(test)]
@@ -136,22 +134,6 @@ pub struct SessionEnrolmentRow {
 }
 
 #[derive(sqlx::FromRow, Debug)]
-pub struct VerifierRateRow {
-    pub project_path: String,
-    pub fires_count: i64,
-    pub corrected_count: i64,
-    pub delivered_count: i64,
-    pub excluded_judge_failed_count: i64,
-    pub corrected_rate: Option<f64>,
-    pub delivered_rate: Option<f64>,
-}
-
-pub struct ArmingHistoryRow {
-    pub closed_turn_count: i64,
-    pub recent_outcomes_newest_first: Vec<String>,
-}
-
-#[derive(sqlx::FromRow, Debug)]
 pub struct PriorFireRow {
     pub off_thread_topic: Option<String>,
     pub created_at: DateTime<Utc>,
@@ -219,8 +201,6 @@ pub struct NewIntervention<'a> {
     pub bundle_id: Option<i64>,
     pub delivery_channel: Option<&'a str>,
     pub addressed_to: Option<&'a str>,
-    pub deliver_after: Option<DateTime<Utc>>,
-    pub wake_state: Option<&'a str>,
 }
 
 #[derive(Debug, Clone, sqlx::FromRow, serde::Serialize)]

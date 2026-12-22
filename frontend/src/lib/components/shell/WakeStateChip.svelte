@@ -1,7 +1,7 @@
 <script lang="ts">
 	import Badge from '$lib/components/shared/Badge.svelte';
-	import { wakeLabel } from '$lib/api/steerQuestions';
-	import type { WakeFields } from '$lib/api/steerQuestions';
+	import { wakeLabel } from '$lib/api/steering';
+	import type { WakeFields } from '$lib/api/steering';
 
 	let { fields }: { fields: WakeFields } = $props();
 

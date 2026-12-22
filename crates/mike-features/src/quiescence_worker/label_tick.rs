@@ -5,9 +5,6 @@ use crate::config::steerer::SteererConfig;
 use crate::llm::key::OpenRouterKeySlot;
 use crate::llm::{LlmRole, LlmUsageSink, OpenRouterClient};
 use crate::mike_state::InForce;
-use crate::steerer::guard::label::{LabelPass, run_pass};
-use crate::steerer::guard::label_prod::ProdAnswers;
-use crate::steerer::prod_point;
 use crate::steerer::reply_label::run_reply_label_pass;
 
 use super::sweep::SweepContext;
@@ -38,17 +35,6 @@ fn labeller_client(
     crate::llm::key::effective_client(&base, key_slot)
 }
 
-async fn run_guard_labels(ctx: &SweepContext<'_>, llm: &OpenRouterClient) {
-    let report = run_pass(&LabelPass {
-        persist: ctx.persist,
-        llm,
-        toggle_on: true,
-        prod: ProdAnswers::new(ctx.decision_env(llm).decider(prod_point::POINT)),
-    })
-    .await;
-    tracing::debug!(?report, "quiescence_worker: turn guard labeller pass");
-}
-
 async fn run_reply_labels(ctx: &SweepContext<'_>, llm: &OpenRouterClient) {
     let report = run_reply_label_pass(ctx.persist, llm).await;
     tracing::debug!(?report, "quiescence_worker: steering reply labeller pass");
@@ -58,22 +44,16 @@ pub(super) async fn process(state: AppState, actor: Actor) -> Result<Completion,
     let Some(db) = state.persist.as_ref() else {
         return Ok(Completion::Skip);
     };
-    let records = super::Records::open(db).await;
     let config = state.config().steerer.clone();
     let ctx = SweepContext {
         persist: db,
-        store: &state.store,
-        steerer_registry: &state.steerer_registry,
         key_slot: &state.steerer_openrouter_key,
         config: &config,
         settings: &state.in_force,
-        remote_control_streams: &state.remote_control_streams,
-        injection_gate: &state.injection_gate,
         usage_sink: state.llm_usage_sink.as_ref(),
         embedding: &state.embedding_service,
         lessons: crate::state::lesson_hooks::hooks_in(&state.lesson_hooks),
         toggles: &state.in_force,
-        records: &records,
     };
     if matches!(actor, Actor::Proposal) {
         ctx.lessons.proposer_tick(&ctx, 5, true).await;
@@ -81,11 +61,7 @@ pub(super) async fn process(state: AppState, actor: Actor) -> Result<Completion,
         let Some(llm) = eval_client(&ctx) else {
             return Ok(Completion::Wait("no_client", 300));
         };
-        if matches!(actor, Actor::Guard) {
-            run_guard_labels(&ctx, &llm).await;
-        } else {
-            run_reply_labels(&ctx, &llm).await;
-        }
+        run_reply_labels(&ctx, &llm).await;
     }
     Ok(Completion::Empty)
 }

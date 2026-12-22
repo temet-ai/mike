@@ -34,7 +34,7 @@ pub async fn seed(handle: &PersistHandle) -> anyhow::Result<(Uuid, Uuid)> {
         .execute(handle.pool())
         .await?;
     let steerer_id: i64 =
-        sqlx::query_scalar("SELECT id FROM steering.steerers WHERE name = 'verifier'")
+        sqlx::query_scalar("SELECT id FROM steering.steerers WHERE name = 'refocus'")
             .fetch_one(handle.pool())
             .await?;
     let intervention_uuid = Uuid::new_v4();
@@ -61,8 +61,6 @@ pub async fn seed(handle: &PersistHandle) -> anyhow::Result<(Uuid, Uuid)> {
             bundle_id: None,
             delivery_channel: None,
             addressed_to: None,
-            deliver_after: None,
-            wake_state: None,
         })
         .await?;
     Ok((session, intervention_uuid))
@@ -71,7 +69,7 @@ pub async fn seed(handle: &PersistHandle) -> anyhow::Result<(Uuid, Uuid)> {
 pub fn steerer_reminder(intervention_uuid: Uuid) -> SystemReminder {
     SystemReminder {
         source: ReminderSource::Steerer {
-            kind: "verifier".to_string(),
+            kind: "refocus".to_string(),
             intervention_uuid: intervention_uuid.to_string(),
             advisory: false,
         },
@@ -158,7 +156,7 @@ async fn second_steerer_push_within_wake_interval_falls_back_to_queue() -> anyho
     deliver_or_enqueue(&deps, session, steerer_reminder(first_uuid)).await;
 
     let second_steerer_id: i64 =
-        sqlx::query_scalar("SELECT id FROM steering.steerers WHERE name = 'verifier'")
+        sqlx::query_scalar("SELECT id FROM steering.steerers WHERE name = 'refocus'")
             .fetch_one(handle.pool())
             .await?;
     let second_session_id: i64 =
@@ -190,8 +188,6 @@ async fn second_steerer_push_within_wake_interval_falls_back_to_queue() -> anyho
             bundle_id: None,
             delivery_channel: None,
             addressed_to: None,
-            deliver_after: None,
-            wake_state: None,
         })
         .await?;
 

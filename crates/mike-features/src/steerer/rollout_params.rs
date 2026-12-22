@@ -27,7 +27,6 @@ pub enum Requirement {
 pub struct RolloutParams {
     pub rollout: Rollout,
     pub quiescence_after_secs: Option<i64>,
-    pub quiescence_question: Option<String>,
     pub class: SteererClass,
     pub min_interval_secs: u64,
     pub advice_memory_hours: u64,
@@ -78,9 +77,6 @@ impl RolloutParams {
         Self {
             rollout: parse_rollout(v),
             quiescence_after_secs: present(v, "quiescence_after_secs").and_then(Value::as_i64),
-            quiescence_question: present(v, "quiescence_question")
-                .and_then(Value::as_str)
-                .map(str::to_owned),
             class,
             min_interval_secs: present(v, "min_interval_secs")
                 .and_then(Value::as_u64)
@@ -117,11 +113,8 @@ mod tests {
 
     #[test]
     fn steerer_params_quiescence_after_secs_parsed() {
-        let p = RolloutParams::from_json(
-            &json!({"quiescence_after_secs": 90, "quiescence_question": "unbacked_wait"}),
-        );
+        let p = RolloutParams::from_json(&json!({"quiescence_after_secs": 90}));
         assert_eq!(p.quiescence_after_secs, Some(90));
-        assert_eq!(p.quiescence_question.as_deref(), Some("unbacked_wait"));
     }
 
     #[test]

@@ -13,7 +13,6 @@ fn params() -> ProposerParams<'static> {
     ProposerParams {
         window_days: 30,
         min_sessions: 2,
-        min_confirmed: 3,
         rollup_id: 1,
         version: "proposer-v1",
         reject_cooldown_days: 30,

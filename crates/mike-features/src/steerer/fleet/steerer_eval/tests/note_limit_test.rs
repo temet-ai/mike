@@ -5,7 +5,7 @@ use tokio::sync::RwLock;
 use super::super::*;
 use super::command_failed_test::seed_closed_turn;
 use super::support::{
-    evaluate_turn_outcome, make_fleet_ctx, make_verifier_steerer, mock_openrouter_returning,
+    evaluate_turn_outcome, make_fleet_ctx, make_steerer, mock_openrouter_returning,
     seed_project_and_session,
 };
 use crate::llm::LlmRole;
@@ -55,9 +55,9 @@ async fn session(name: &str) -> anyhow::Result<Option<Session>> {
         .await?;
     let (project_id, session_uuid, session_db_id) = seed_project_and_session(&pool, name).await?;
     let (request_id, turn_id) = seed_closed_turn(&pool, session_db_id, project_id).await?;
-    let mut steerer = make_verifier_steerer();
+    let mut steerer = make_steerer();
     steerer.id = sqlx::query_scalar(
-        "SELECT id FROM steering.steerers WHERE kind = 'verifier' ORDER BY id LIMIT 1",
+        "SELECT id FROM steering.steerers WHERE kind = 'refocus' ORDER BY id LIMIT 1",
     )
     .fetch_one(&pool)
     .await?;

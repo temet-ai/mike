@@ -87,7 +87,7 @@
 			value: 5,
 			label: 'Quiescence fallback (mins)',
 			description:
-				'Minutes of silence on an open turn before the verifier steerer judges it without waiting.',
+				'The default idle time, in minutes, that a steerer’s quiescence target may copy.',
 			min_i64: 1,
 			max_i64: 60
 		}),
@@ -193,9 +193,9 @@
 		{
 			id: 2,
 			uuid: 'aaaaaaaa-0000-0000-0000-000000000002',
-			name: 'verifier',
-			display_name: 'Verifier',
-			description: 'Nudges when the assistant claims done without evidence.',
+			name: 'monitor-over-sleep',
+			display_name: 'Monitor over sleep',
+			description: 'Nudges when the assistant waits on a job with a sleep loop.',
 			agent_id: 2,
 			authority: 'supply_context',
 			mode: 'augment',
@@ -205,13 +205,13 @@
 			priority: 20,
 			enabled: true,
 			auto_enrol: true,
-			kind: 'verifier',
+			kind: 'refocus',
 			prompt: null,
 			project_id: 7,
 			project_path: '/Users/dev/projects/my-project',
 			trigger_point: 'response',
 			invocation: 'pattern',
-			pattern: 'done\ncompleted\ntask is finished',
+			pattern: 'sleep ',
 			config: { confidence_threshold: 0.7, debounce_turns: 1 },
 			created_at: '2026-06-29T00:00:00Z',
 			updated_at: '2026-06-29T00:00:00Z'
@@ -313,26 +313,6 @@
 				applies: existing?.applies ?? 'new_sessions'
 			});
 		}
-		if (url.includes('/api/steering/guard/metrics'))
-			return json({
-				since: '2026-09-11T00:00:00Z',
-				until: '2026-09-25T00:00:00Z',
-				metrics: [],
-				audit: { audit_set_sessions: 0, audit_set_fires: 0, offending_evaluations: [] }
-			});
-		if (url.includes('/api/steering/guard'))
-			return json({
-				enabled: false,
-				steerer_id: 17,
-				steerer_enabled: false,
-				rubric_version: 'guard-v1-2026-09',
-				gate_version: 'gate-v1',
-				steering_facts_version: 1,
-				labeller_version: 'guard-labeller-v1',
-				labeller: { state: 'ok', since: null, consecutive_failures: 0 },
-				settings: { max_calls_per_day: 150, max_label_calls_per_day: 80, recall_sample_pct: 10 },
-				questions: []
-			});
 		if (url.includes('/api/llm/providers')) {
 			const providers = buildProviders();
 			for (const p of providers.providers) {
@@ -445,7 +425,7 @@
 		await expect(configuredIntegrationsLink).not.toBeNull();
 		await expect(configuredIntegrationsLink?.textContent).toContain('Integrations');
 		await expect(canvasElement.textContent).toContain('Refocus');
-		await expect(canvasElement.textContent).toContain('Verifier');
+		await expect(canvasElement.textContent).toContain('Monitor over sleep');
 		await expect(canvasElement.querySelectorAll('[role="switch"]').length).toBeGreaterThan(0);
 		await expect(canvasElement.textContent).toContain('/Users/dev/projects/my-project');
 		await expect(canvasElement.textContent).toContain('openai/gpt-5.6-luna');

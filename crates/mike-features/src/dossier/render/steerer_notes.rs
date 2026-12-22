@@ -176,7 +176,7 @@ mod tests {
     fn note(minutes: i64, reaction: Option<&str>, label: Option<&str>) -> SessionNote {
         SessionNote {
             steerer_id: 6,
-            steerer_name: "verifier".to_owned(),
+            steerer_name: "refocus".to_owned(),
             payload_text: Some(format!("  check the export ({minutes})  ")),
             created_at: base_time() + Duration::minutes(minutes),
             outcome_label: label.map(str::to_owned),

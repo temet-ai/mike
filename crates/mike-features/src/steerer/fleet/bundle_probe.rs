@@ -1,7 +1,5 @@
 use super::context::EvalInputs;
-use super::input_budget::VerifierInputBudget;
 use super::judge::build_judge_user_message;
-use super::verifier_judge::VerifierJudgeContext;
 use crate::steerer::anchor::Anchor;
 
 const LONG_PARAGRAPH: &str = "The change touches the store, the handler and the tests. \
@@ -60,30 +58,10 @@ fn fixtures(trigger_point: &'static str) -> Vec<EvalInputs> {
     ]
 }
 
-fn verifier_context(budget: VerifierInputBudget) -> VerifierJudgeContext {
-    VerifierJudgeContext {
-        accumulated_ask: "1. add a retry\n2. keep the tests green".to_owned(),
-        trajectory_digest: "turn 1: edited the client\nturn 2: ran the tests".to_owned(),
-        prior_fires_digest: "no prior fires".to_owned(),
-        thread_criteria: Some("the retry backs off".to_owned()),
-        intake_criteria: Some("tests pass".to_owned()),
-        checklist_criteria: Vec::new(),
-        session_action_list: "Edit src/client.rs\nBash cargo test".to_owned(),
-        budget,
-        ..VerifierJudgeContext::default()
-    }
-}
-
-pub fn steerer_input_probe(kind: &str, trigger_point: &str, verifier_budget: &str) -> String {
-    let budget = if kind == "verifier" {
-        VerifierInputBudget::from_setting(verifier_budget)
-    } else {
-        VerifierInputBudget::Uncapped
-    };
-    let context = (kind == "verifier").then(|| verifier_context(budget));
+pub fn steerer_input_probe(trigger_point: &str) -> String {
     fixtures(static_trigger(trigger_point))
         .iter()
-        .map(|inputs| build_judge_user_message(inputs, context.as_ref(), budget))
+        .map(build_judge_user_message)
         .collect::<Vec<String>>()
         .join("\u{1e}")
 }

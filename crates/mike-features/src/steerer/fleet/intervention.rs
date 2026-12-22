@@ -1,4 +1,3 @@
-use crate::store::persistence::launch_repo::LaunchPersist as _;
 use crate::store::persistence::steerer_repo::SteererPersist as _;
 use tracing::{debug, info, warn};
 
@@ -11,78 +10,6 @@ use crate::steerer::verdict::SteererVerdict;
 use crate::store::models::{ProxyEvent, ReminderSource, SystemReminder};
 use crate::store::persistence::steering::{EnrolmentRow, NewIntervention};
 use crate::store::persistence::{PersistError, PersistHandle};
-
-#[derive(Default)]
-pub struct DeterministicOverrides {
-    mailbox_pending: bool,
-}
-
-impl DeterministicOverrides {
-    pub fn any(&self) -> bool {
-        self.mailbox_pending
-    }
-}
-
-async fn mailbox_pending_override(
-    ctx: &FleetCtx,
-    steerer: &Steerer,
-    verdict_fires: bool,
-    session_uuid: Option<uuid::Uuid>,
-    target: &EvalTarget,
-) -> bool {
-    if steerer.kind != "verifier" || verdict_fires {
-        return false;
-    }
-    match (ctx.persist.as_ref(), session_uuid) {
-        (Some(ph), Some(uuid)) => match ph.launch().has_pending_inbound_mail(uuid).await {
-            Ok(has_pending) => has_pending,
-            Err(e) => {
-                warn!(
-                    request_id = target.raw_id,
-                    session_id = %target.session_id,
-                    steerer_id = steerer.id,
-                    error = %e,
-                    "steerer fleet: mailbox pending check failed — skipping override (fail-open to verdict)"
-                );
-                false
-            }
-        },
-        _ => false,
-    }
-}
-
-pub async fn deterministic_overrides(
-    ctx: &FleetCtx,
-    steerer: &Steerer,
-    verdict: &SteererVerdict,
-    session_uuid: Option<uuid::Uuid>,
-    target: &EvalTarget,
-) -> DeterministicOverrides {
-    DeterministicOverrides {
-        mailbox_pending: mailbox_pending_override(
-            ctx,
-            steerer,
-            verdict.fires,
-            session_uuid,
-            target,
-        )
-        .await,
-    }
-}
-
-pub fn select_nudge_message(
-    overrides: &DeterministicOverrides,
-    verdict: &SteererVerdict,
-) -> String {
-    if overrides.mailbox_pending {
-        "You have an unread cross-session mailbox message (status: pending, unclaimed). \
-         Check your mailbox (`GET /api/sessions/{id}/messages` or the mailbox tool) before \
-         treating this session as done."
-            .to_string()
-    } else {
-        verdict.nudge.clone()
-    }
-}
 
 pub struct FireContext<'a> {
     pub ctx: &'a FleetCtx,
@@ -222,8 +149,6 @@ async fn insert_enrolled_intervention(
             delivery_channel: (addressing(fire.steerer, fire.scope).route == DeliveryRoute::Append)
                 .then_some("append"),
             addressed_to: Some(addressing(fire.steerer, fire.scope).addressed_to),
-            deliver_after: None,
-            wake_state: None,
         })
         .await
     {

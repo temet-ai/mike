@@ -322,10 +322,14 @@ mod llm_spend_tests {
 
     #[test]
     fn caller_key_and_label_steerer_with_names_uses_display_name() {
-        let (key, label) =
-            caller_key_and_label("steerer", Some(6), Some("verifier"), Some("Verifier"));
-        assert_eq!(key, "steerer:verifier");
-        assert_eq!(label, "Steerer \u{b7} Verifier");
+        let (key, label) = caller_key_and_label(
+            "steerer",
+            Some(6),
+            Some("monitor-over-sleep"),
+            Some("Monitor over sleep"),
+        );
+        assert_eq!(key, "steerer:monitor-over-sleep");
+        assert_eq!(label, "Steerer \u{b7} Monitor over sleep");
     }
 
     #[test]
@@ -337,9 +341,10 @@ mod llm_spend_tests {
 
     #[test]
     fn caller_key_and_label_steerer_name_without_display_name_still_keys_on_name() {
-        let (key, label) = caller_key_and_label("steerer", Some(6), Some("verifier"), None);
+        let (key, label) =
+            caller_key_and_label("steerer", Some(6), Some("monitor-over-sleep"), None);
         assert_eq!(
-            key, "steerer:verifier",
+            key, "steerer:monitor-over-sleep",
             "the key must use the technical name even when the display name is unavailable \
              (e.g. the by_day_caller rollup, which never fetches display_name)"
         );

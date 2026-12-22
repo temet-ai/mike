@@ -1,7 +1,5 @@
 use super::SettingsOverlay;
-use super::meta_decisions::{
-    MODEL_KEY, MODES, TIMEOUT_MS_KEY, TURN_GUARD_HOLD_BELOW_KEY, TURN_GUARD_MODE_KEY,
-};
+use super::meta_decisions::{MODEL_KEY, MODES, TIMEOUT_MS_KEY};
 
 const SHARE_KEY: &str = "llm.budget.decision.share_pct";
 
@@ -24,14 +22,6 @@ pub fn apply_decisions_row(
         },
         TIMEOUT_MS_KEY => match value.as_i64() {
             Some(ms) => overlay.decisions_timeout_ms = ms,
-            None => keep_default(key, value),
-        },
-        TURN_GUARD_MODE_KEY => match value.as_str().filter(|m| MODES.contains(m)) {
-            Some(mode) => mode.clone_into(&mut overlay.decisions_turn_guard_mode),
-            None => keep_default(key, value),
-        },
-        TURN_GUARD_HOLD_BELOW_KEY => match value.as_f64() {
-            Some(t) => overlay.decisions_turn_guard_hold_below = t,
             None => keep_default(key, value),
         },
         super::meta_decisions::RATE_KEY => match value.as_i64() {

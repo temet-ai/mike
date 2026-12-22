@@ -56,16 +56,19 @@ async fn get_session_enrolments_returns_auto_enrolled_steerers_for_new_session()
     let Some(enrolments) = body.as_array() else {
         anyhow::bail!("enrolments endpoint must return a JSON array; got {body}");
     };
-    let Some(verifier) = enrolments.iter().find(|e| e["steerer_name"] == "verifier") else {
-        anyhow::bail!("expected auto-enrolled verifier steerer; got {body}");
+    let Some(steerer) = enrolments
+        .iter()
+        .find(|e| e["steerer_name"] == "monitor-over-sleep")
+    else {
+        anyhow::bail!("expected auto-enrolled monitor-over-sleep steerer; got {body}");
     };
     anyhow::ensure!(
-        verifier["enrolled_by"] == "auto",
-        "verifier enrolment must be auto-enrolled; got {body}"
+        steerer["enrolled_by"] == "auto",
+        "the enrolment must be auto-enrolled; got {body}"
     );
     anyhow::ensure!(
-        verifier["disenrolled_at"].is_null(),
-        "auto-enrolled verifier must be active; got {body}"
+        steerer["disenrolled_at"].is_null(),
+        "auto-enrolled steerer must be active; got {body}"
     );
 
     env.shutdown.cancel();

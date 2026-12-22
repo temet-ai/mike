@@ -8,8 +8,6 @@ use serde_json::json;
 
 use super::cross_session_order as order;
 use crate::change_log::current_build;
-use crate::cross_session::CrossSessionSnapshot;
-use crate::cross_session::calibration_block::calibration_block;
 use crate::state::AppState;
 use crate::store::persistence::change_log::NewChange;
 use crate::web_base::change_source::change_source_from_headers;
@@ -29,48 +27,6 @@ fn unavailable() -> Response {
 }
 
 #[derive(Debug, Default, Deserialize)]
-pub struct AsOfQuery {
-    pub as_of: Option<chrono::DateTime<chrono::Utc>>,
-    pub project_id: Option<i64>,
-}
-
-pub async fn get_calibration(
-    State(state): State<AppState>,
-    Query(q): Query<AsOfQuery>,
-) -> Response {
-    let Some(persist) = state.persist() else {
-        return unavailable();
-    };
-    let snapshot = match q.as_of {
-        Some(at) => CrossSessionSnapshot::load_as_of(persist, at).await,
-        None => Ok((*crate::cross_session::current()).clone()),
-    };
-    match snapshot {
-        Ok(s) => {
-            let questions: Vec<(&str, f64)> = [
-                "relapse",
-                "unbacked_wait",
-                "authorised_handback",
-                "unobserved_done",
-            ]
-            .iter()
-            .map(|q| (*q, 0.75))
-            .collect();
-            let mut preview = s.clone();
-            preview.settings.input_mode = "live".to_owned();
-            let at = s.as_of.unwrap_or_else(chrono::Utc::now);
-            let block = calibration_block(&preview, &questions, q.project_id, at);
-            Json(json!({"snapshot": s, "block_if_live": block, "describes": s.describes()}))
-                .into_response()
-        }
-        Err(e) => error(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            format!("persistence error: {e}"),
-        ),
-    }
-}
-
-#[derive(Debug, Default, Deserialize)]
 pub struct PageQuery {
     pub status: Option<String>,
     pub cursor: Option<i64>,
@@ -85,12 +41,12 @@ pub async fn get_thresholds(State(state): State<AppState>, Query(q): Query<PageQ
     };
     let steerer_id = match q.steerer_id {
         Some(id) => id,
-        None => match persist.steerer().guard_steerer().await {
-            Ok(Some(guard)) => guard.id,
+        None => match persist.steerer().fire_steerers().await {
+            Ok(steerers) if !steerers.is_empty() => steerers[0].id,
             _ => {
                 return error(
                     StatusCode::NOT_FOUND,
-                    "the turn-guard steerer row is not seeded".to_owned(),
+                    "no steerer with a calibrated threshold is seeded".to_owned(),
                 );
             }
         },

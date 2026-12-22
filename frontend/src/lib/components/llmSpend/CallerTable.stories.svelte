@@ -40,15 +40,15 @@
 
 		// Groups start expanded: the steerer members render as short names, not the
 		// "Steerer · X" / "Steerer (unattributed)" labels the header already covers.
-		await expect(canvasElement.textContent).toContain('verifier');
-		await expect(canvasElement.textContent).not.toContain('Steerer · verifier');
+		await expect(canvasElement.textContent).toContain('monitor-over-sleep');
+		await expect(canvasElement.textContent).not.toContain('Steerer · monitor-over-sleep');
 		await expect(canvasElement.textContent).toContain('Unattributed');
 		await expect(canvasElement.textContent).not.toContain('Steerer (unattributed)');
 
-		const verifierLink = Array.from(canvasElement.querySelectorAll('.ct-caller-link')).find(
-			(a) => a.textContent?.trim() === 'verifier'
+		const monitorLink = Array.from(canvasElement.querySelectorAll('.ct-caller-link')).find(
+			(a) => a.textContent?.trim() === 'monitor-over-sleep'
 		) as HTMLAnchorElement;
-		await expect(verifierLink.getAttribute('href')).toBe('/steerers/6');
+		await expect(monitorLink.getAttribute('href')).toBe('/steerers/6');
 
 		const unattributedRow = Array.from(canvasElement.querySelectorAll('.ct-row')).find((row) =>
 			row.textContent?.includes('Unattributed')
@@ -72,10 +72,10 @@
 		await expect(steererToggle.getAttribute('aria-expanded')).toBe('true');
 		await userEvent.click(steererToggle);
 		await waitFor(() => expect(steererToggle.getAttribute('aria-expanded')).toBe('false'));
-		await expect(canvasElement.textContent).not.toContain('verifier');
+		await expect(canvasElement.textContent).not.toContain('monitor-over-sleep');
 		await expect(canvasElement.textContent).toContain('Turn judge');
 		await userEvent.click(steererToggle);
-		await waitFor(() => expect(canvasElement.textContent).toContain('verifier'));
+		await waitFor(() => expect(canvasElement.textContent).toContain('monitor-over-sleep'));
 
 		// Sorting by Calls reorders GROUPS by their group total (Turn judge's 2200 calls beats
 		// the Steerers group's combined 1070) — groups never interleave.

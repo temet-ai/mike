@@ -169,8 +169,6 @@ mod tool_result_post_restart;
 mod tool_results_api;
 #[path = "e2e/turn_disposition.rs"]
 mod turn_disposition;
-#[path = "e2e/verifier_input_budget.rs"]
-mod verifier_input_budget;
 #[path = "e2e/volatile_lines_api.rs"]
 mod volatile_lines_api;
 #[path = "e2e/weasel_intercept_evidence.rs"]

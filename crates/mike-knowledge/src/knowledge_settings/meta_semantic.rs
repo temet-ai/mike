@@ -9,7 +9,6 @@ pub const FLOOR_QUANTILE: &str = "semantic.floor_quantile";
 pub const FLOOR_SAMPLE_TURNS: &str = "semantic.floor_sample_turns";
 pub const RETRIEVAL_SCOPE: &str = "semantic.retrieval_scope";
 pub const RETRIEVAL_K: &str = "semantic.retrieval_k";
-pub const RELAPSE_EVIDENCE: &str = "semantic.relapse_evidence";
 pub const TAGGER_MIN_SCORE: &str = "semantic.tagger_min_score";
 pub const CLUSTER_FLOOR_QUANTILE: &str = "semantic.cluster_floor_quantile";
 pub const CLUSTER_MIN_MEMBERS: &str = "semantic.cluster_min_members";
@@ -182,15 +181,6 @@ fn use_entries() -> Vec<SettingMeta> {
             (
                 "Neighbours per query",
                 "How many similar items a consumer receives.",
-            ),
-        ),
-        choice(
-            RELAPSE_EVIDENCE,
-            "record",
-            &["off", "record", "input"],
-            (
-                "Relapse evidence",
-                "record writes similar earlier corrections into the guard's evaluation record only; input also adds the best one to the guard's prompt, which is a new bundle.",
             ),
         ),
         float(

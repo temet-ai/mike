@@ -297,7 +297,7 @@ fn steerer_core_entries() -> Vec<SettingMeta> {
             applies: SettingApplies::NextCycle,
             default: serde_json::Value::String("openai/gpt-5.6-luna".to_owned()),
             label: "Default LLM model",
-            description: "OpenRouter model the steerer fleet uses for verdict calls. The refocus, verifier, and correction sub-judges inherit this model unless they set their own override below.",
+            description: "OpenRouter model the steerer fleet uses for verdict calls. The refocus and correction sub-judges inherit this model unless they set their own override below.",
             min_i64: None,
             max_i64: None,
             min_f64: None,

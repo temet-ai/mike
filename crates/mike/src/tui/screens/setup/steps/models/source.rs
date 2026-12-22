@@ -12,7 +12,6 @@ pub(super) struct Source {
     pub(super) providers: Vec<ProviderDto>,
     pub(super) values: HashMap<String, Value>,
     pub(super) running: Vec<Job>,
-    pub(super) turn_guard: bool,
     pub(super) service_installed: bool,
     pub(super) key_variable: String,
 }
@@ -34,7 +33,6 @@ impl Source {
             providers: payload.providers,
             values,
             running: running(switches, lesson_relations),
-            turn_guard: switches.iter().any(|(k, on)| k == "turn_guard" && *on),
             service_installed,
             key_variable,
         }

@@ -5,9 +5,9 @@ use mike::store::persistence::steering_evaluations::{EvaluationMode, NewEvaluati
 
 use crate::store::operator_turns::support::seed_open_turn_fixture;
 
-async fn verifier_steerer_id(pool: &sqlx::PgPool) -> anyhow::Result<i64> {
+async fn refocus_id(pool: &sqlx::PgPool) -> anyhow::Result<i64> {
     Ok(
-        sqlx::query_scalar("SELECT id FROM steering.steerers WHERE kind = 'verifier' LIMIT 1")
+        sqlx::query_scalar("SELECT id FROM steering.steerers WHERE name = 'refocus'")
             .fetch_one(pool)
             .await?,
     )
@@ -50,18 +50,16 @@ async fn session_db_id(pool: &sqlx::PgPool, session: &str) -> anyhow::Result<i64
     )
 }
 
-fn target(steerer_id: i64, question: Option<&str>) -> QuiescenceTarget {
+fn target(steerer_id: i64) -> QuiescenceTarget {
     QuiescenceTarget {
         steerer_id,
         idle_after_secs: 60,
-        question: question.map(str::to_owned),
     }
 }
 
 async fn record_evaluation(
     fixture: &crate::store::operator_turns::support::OpenTurnFixture,
     steerer_id: i64,
-    question: Option<&str>,
     trigger_point: &'static str,
 ) -> anyhow::Result<()> {
     let new = NewEvaluation {
@@ -76,7 +74,7 @@ async fn record_evaluation(
     fixture
         .handle
         .steerer()
-        .insert_evaluations_dispatched(&new, &[question.map(str::to_owned)])
+        .insert_evaluation_dispatched(&new)
         .await?;
     Ok(())
 }
@@ -86,20 +84,19 @@ async fn list_quiescent_turns_finds_idle_enrolled_candidate_for_target() -> anyh
     let Some(fixture) = seed_open_turn_fixture().await? else {
         return Ok(());
     };
-    let steerer_id = verifier_steerer_id(&fixture.pool).await?;
+    let steerer_id = refocus_id(&fixture.pool).await?;
     enrol_session(&fixture.pool, &fixture.session, steerer_id).await?;
     idle_for(&fixture.pool, fixture.request_id, "1 hour").await?;
 
     let candidates = fixture
         .handle
-        .list_quiescent_turns(&[target(steerer_id, Some("unbacked_wait"))], 50)
+        .list_quiescent_turns(&[target(steerer_id)], 50)
         .await?;
     let Some(hit) = candidates.iter().find(|c| c.turn_id == fixture.turn_id) else {
         anyhow::bail!("an idle, enrolled open turn must be a candidate; got {candidates:?}");
     };
     assert_eq!(hit.end_request_id, fixture.request_id);
     assert_eq!(hit.steerer_id, steerer_id);
-    assert_eq!(hit.question.as_deref(), Some("unbacked_wait"));
     assert!(hit.idle_seconds >= 3600);
     fixture.pool.close().await;
     fixture.db.cleanup().await?;
@@ -111,11 +108,11 @@ async fn list_quiescent_turns_excludes_unenrolled_session() -> anyhow::Result<()
     let Some(fixture) = seed_open_turn_fixture().await? else {
         return Ok(());
     };
-    let steerer_id = verifier_steerer_id(&fixture.pool).await?;
+    let steerer_id = refocus_id(&fixture.pool).await?;
     idle_for(&fixture.pool, fixture.request_id, "1 hour").await?;
     let candidates = fixture
         .handle
-        .list_quiescent_turns(&[target(steerer_id, None)], 50)
+        .list_quiescent_turns(&[target(steerer_id)], 50)
         .await?;
     assert!(candidates.iter().all(|c| c.turn_id != fixture.turn_id));
     fixture.pool.close().await;
@@ -128,7 +125,7 @@ async fn list_quiescent_turns_empty_targets_returns_nothing() -> anyhow::Result<
     let Some(fixture) = seed_open_turn_fixture().await? else {
         return Ok(());
     };
-    let steerer_id = verifier_steerer_id(&fixture.pool).await?;
+    let steerer_id = refocus_id(&fixture.pool).await?;
     enrol_session(&fixture.pool, &fixture.session, steerer_id).await?;
     idle_for(&fixture.pool, fixture.request_id, "1 hour").await?;
     assert!(
@@ -148,12 +145,12 @@ async fn list_quiescent_turns_ignores_turns_idle_more_than_24h() -> anyhow::Resu
     let Some(fixture) = seed_open_turn_fixture().await? else {
         return Ok(());
     };
-    let steerer_id = verifier_steerer_id(&fixture.pool).await?;
+    let steerer_id = refocus_id(&fixture.pool).await?;
     enrol_session(&fixture.pool, &fixture.session, steerer_id).await?;
     idle_for(&fixture.pool, fixture.request_id, "25 hours").await?;
     let candidates = fixture
         .handle
-        .list_quiescent_turns(&[target(steerer_id, None)], 50)
+        .list_quiescent_turns(&[target(steerer_id)], 50)
         .await?;
     assert!(candidates.iter().all(|c| c.turn_id != fixture.turn_id));
     fixture.pool.close().await;
@@ -162,17 +159,18 @@ async fn list_quiescent_turns_ignores_turns_idle_more_than_24h() -> anyhow::Resu
 }
 
 #[tokio::test]
-async fn list_quiescent_turns_excludes_turn_with_same_question_evaluation() -> anyhow::Result<()> {
+async fn list_quiescent_turns_excludes_turn_already_evaluated_at_quiescence() -> anyhow::Result<()>
+{
     let Some(fixture) = seed_open_turn_fixture().await? else {
         return Ok(());
     };
-    let steerer_id = verifier_steerer_id(&fixture.pool).await?;
+    let steerer_id = refocus_id(&fixture.pool).await?;
     enrol_session(&fixture.pool, &fixture.session, steerer_id).await?;
     idle_for(&fixture.pool, fixture.request_id, "1 hour").await?;
-    record_evaluation(&fixture, steerer_id, Some("unbacked_wait"), "quiescence").await?;
+    record_evaluation(&fixture, steerer_id, "quiescence").await?;
     let candidates = fixture
         .handle
-        .list_quiescent_turns(&[target(steerer_id, Some("unbacked_wait"))], 50)
+        .list_quiescent_turns(&[target(steerer_id)], 50)
         .await?;
     assert!(candidates.iter().all(|c| c.turn_id != fixture.turn_id));
     fixture.pool.close().await;
@@ -181,37 +179,17 @@ async fn list_quiescent_turns_excludes_turn_with_same_question_evaluation() -> a
 }
 
 #[tokio::test]
-async fn list_quiescent_turns_includes_turn_with_other_question_evaluation() -> anyhow::Result<()> {
+async fn list_quiescent_turns_includes_turn_only_evaluated_at_turn_end() -> anyhow::Result<()> {
     let Some(fixture) = seed_open_turn_fixture().await? else {
         return Ok(());
     };
-    let steerer_id = verifier_steerer_id(&fixture.pool).await?;
+    let steerer_id = refocus_id(&fixture.pool).await?;
     enrol_session(&fixture.pool, &fixture.session, steerer_id).await?;
     idle_for(&fixture.pool, fixture.request_id, "1 hour").await?;
-    record_evaluation(&fixture, steerer_id, Some("relapse"), "quiescence").await?;
+    record_evaluation(&fixture, steerer_id, "turn_end").await?;
     let candidates = fixture
         .handle
-        .list_quiescent_turns(&[target(steerer_id, Some("unbacked_wait"))], 50)
-        .await?;
-    assert!(candidates.iter().any(|c| c.turn_id == fixture.turn_id));
-    fixture.pool.close().await;
-    fixture.db.cleanup().await?;
-    Ok(())
-}
-
-#[tokio::test]
-async fn list_quiescent_turns_includes_turn_with_turn_end_evaluation_of_same_question()
--> anyhow::Result<()> {
-    let Some(fixture) = seed_open_turn_fixture().await? else {
-        return Ok(());
-    };
-    let steerer_id = verifier_steerer_id(&fixture.pool).await?;
-    enrol_session(&fixture.pool, &fixture.session, steerer_id).await?;
-    idle_for(&fixture.pool, fixture.request_id, "1 hour").await?;
-    record_evaluation(&fixture, steerer_id, Some("unbacked_wait"), "turn_end").await?;
-    let candidates = fixture
-        .handle
-        .list_quiescent_turns(&[target(steerer_id, Some("unbacked_wait"))], 50)
+        .list_quiescent_turns(&[target(steerer_id)], 50)
         .await?;
     assert!(candidates.iter().any(|c| c.turn_id == fixture.turn_id));
     fixture.pool.close().await;
@@ -224,7 +202,7 @@ async fn list_quiescent_turns_excludes_turn_with_intervention_for_target() -> an
     let Some(fixture) = seed_open_turn_fixture().await? else {
         return Ok(());
     };
-    let steerer_id = verifier_steerer_id(&fixture.pool).await?;
+    let steerer_id = refocus_id(&fixture.pool).await?;
     let enrolment_id = enrol_session(&fixture.pool, &fixture.session, steerer_id).await?;
     idle_for(&fixture.pool, fixture.request_id, "1 hour").await?;
     fixture
@@ -251,13 +229,11 @@ async fn list_quiescent_turns_excludes_turn_with_intervention_for_target() -> an
             bundle_id: None,
             delivery_channel: None,
             addressed_to: None,
-            deliver_after: None,
-            wake_state: None,
         })
         .await?;
     let candidates = fixture
         .handle
-        .list_quiescent_turns(&[target(steerer_id, None)], 50)
+        .list_quiescent_turns(&[target(steerer_id)], 50)
         .await?;
     assert!(candidates.iter().all(|c| c.turn_id != fixture.turn_id));
     fixture.pool.close().await;

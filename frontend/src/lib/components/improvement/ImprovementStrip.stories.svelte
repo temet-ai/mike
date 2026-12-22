@@ -23,15 +23,11 @@
 	play={async ({ args, canvas }) => {
 		const lessons = canvas.getByRole('button', { name: /^Lessons: 4\./ });
 		await expect(lessons).toHaveTextContent('4');
-		await expect(
-			canvas.getByRole('button', { name: /^Nudges to answer: 2\./ })
-		).toBeInTheDocument();
 		await expect(canvas.getByRole('button', { name: /^Directives: 0\./ })).toBeInTheDocument();
 
 		await expect(canvas.getByText('Lessons approved')).toBeInTheDocument();
 		await expect(canvas.getByText('29')).toBeInTheDocument();
 		await expect(canvas.getByText('10 rejected')).toBeInTheDocument();
-		await expect(canvas.getByText('7 wakes · 3 notes')).toBeInTheDocument();
 		await expect(canvas.getByText('25%')).toBeInTheDocument();
 		await expect(canvas.getByText(/of 283 judged turns/)).toBeInTheDocument();
 		await expect(canvas.getByRole('link', { name: 'See the trend' })).toHaveAttribute(
@@ -42,8 +38,8 @@
 		const left = lessons.getBoundingClientRect().left;
 		await userEvent.hover(lessons);
 		await expect(lessons.getBoundingClientRect().left).toBe(left);
-		await userEvent.click(canvas.getByRole('button', { name: /^Nudges to answer/ }));
-		await expect(args.onPick).toHaveBeenCalledWith('nudges');
+		await userEvent.click(canvas.getByRole('button', { name: /^Directives/ }));
+		await expect(args.onPick).toHaveBeenCalledWith('directives');
 	}}
 >
 	{#snippet template(args)}

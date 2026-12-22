@@ -30,10 +30,6 @@ Each row is one decision point. **Calls** counts the answers in the last 14 days
 
 A row that reads **not run** has had no calls in the window. A row that reads **off** is switched off. When the layer is off but earlier calls exist, the table stays visible under a **Decisions off** note so the history can still be read.
 
-For the turn-guard pre-check, **Right** counts the held nudges that were later judged wrong, because a wrong nudge that was held means the hold was correct.
+## Whether a nudge was right
 
-## The pre-check on a session
-
-The turn-guard pre-check decides whether a nudge about an unchecked claim of being done is worth sending. In the intervention timeline its row shows **SENT** or **HELD** with a score, and four answers from Jev, each between 0 and 1. A nudge scoring under the hold threshold is held, and a held nudge appears in the timeline as its own **Held** row. **FAILED OPEN** means the pre-check could not run and the nudge was sent as if decisions were off.
-
-When the nudge was later labelled, the row says whether the decision was right: **sent right**, **sent wrong**, **hold correct** or **hold wrong**.
+When a steerer's nudge was later labelled, its row in the intervention timeline says **sent right** or **sent wrong**.

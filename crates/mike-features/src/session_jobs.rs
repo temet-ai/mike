@@ -18,7 +18,6 @@ pub(crate) enum Actor {
     Session,
     Intake,
     Steer,
-    Guard,
     Reply,
     Proposal,
     Delivery,
@@ -33,7 +32,6 @@ pub const TURN: WorkerSpec = record("session_job:turn_judge");
 pub const SESSION: WorkerSpec = record("session_job:session_judge");
 pub const INTAKE: WorkerSpec = record("session_job:steering_intake");
 pub const STEER: WorkerSpec = record("session_job:fleet_steerer");
-pub const GUARD: WorkerSpec = record("session_job:turn_guard_label");
 pub const REPLY: WorkerSpec = record("session_job:reply_label");
 pub const PROPOSAL: WorkerSpec = record("session_job:lesson_proposer");
 pub const DELIVERY: WorkerSpec = record("session_job:steering_delivery");
@@ -46,7 +44,6 @@ impl Actor {
             Self::Session => SESSION,
             Self::Intake => INTAKE,
             Self::Steer => STEER,
-            Self::Guard => GUARD,
             Self::Reply => REPLY,
             Self::Proposal => PROPOSAL,
             Self::Delivery => DELIVERY,
@@ -60,7 +57,6 @@ impl Actor {
             Self::Session => "session_judge",
             Self::Intake => "steering_intake",
             Self::Steer => "fleet_steerer",
-            Self::Guard => "turn_guard_label",
             Self::Reply => "reply_label",
             Self::Proposal => "lesson_proposer",
             Self::Delivery => "steering_delivery",
@@ -73,7 +69,6 @@ impl Actor {
         match self {
             Self::Turn => t.judge_worker,
             Self::Session | Self::Followup => t.session_judge,
-            Self::Guard => t.steerer && t.turn_guard,
             Self::Proposal => t.judge_lessons,
             Self::Steer | Self::Intake | Self::Delivery | Self::Reply => t.steerer,
         }
@@ -84,7 +79,7 @@ impl Actor {
             Self::Turn => Some(&worker_roles::JUDGE_WORKER),
             Self::Session => Some(&worker_roles::SESSION_JUDGE),
             Self::Intake | Self::Steer => Some(&worker_roles::STEERER),
-            Self::Reply | Self::Guard => Some(&worker_roles::EVAL),
+            Self::Reply => Some(&worker_roles::EVAL),
             Self::Proposal => Some(&worker_roles::LESSON_PROPOSER),
             Self::Delivery | Self::Followup => None,
         }

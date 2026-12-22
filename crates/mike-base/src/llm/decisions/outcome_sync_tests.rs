@@ -51,21 +51,6 @@ async fn directive_with_nothing_applied_or_no_real_turn_label_gets_no_label() ->
 }
 
 #[tokio::test]
-async fn ended_on_by_operator_turn_id_gets_no_turn_reaction_label() -> anyhow::Result<()> {
-    let Some(env) = Env::boot(1).await? else {
-        return Ok(());
-    };
-    let turns = env.turns().await?;
-    env.set_outcome(turns[0].id, "shipped", "judge").await?;
-    let mut record = NewRecord::new("ended_on", "chosen");
-    record.operator_turn_id = Some(turns[0].id);
-    let id = env.record(record).await?;
-    assert_eq!(env.sync().await?, 0);
-    assert!(env.labels(id).await?.is_empty());
-    env.finish().await
-}
-
-#[tokio::test]
 async fn a_warning_note_followed_by_a_correction_is_right_and_by_acceptance_wrong()
 -> anyhow::Result<()> {
     let Some(env) = Env::boot(3).await? else {

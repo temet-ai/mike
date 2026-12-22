@@ -5,23 +5,32 @@ pub mod questions;
 #[cfg(test)]
 mod tests;
 
+use std::sync::LazyLock;
 use std::time::Instant;
 
+use regex::Regex;
 use serde_json::{Value, json};
 
 pub use compose::{PROD_AT, Verdict, compose};
 pub use questions::{POINT, QUESTION_SET};
 
-pub const POLICY: Policy = Policy::new(POINT, PEOPLE_AND_SEATS).within(DAY);
-
 use crate::llm::decisions::point::Decider;
 use crate::llm::decisions::record::DecisionSubject;
 use crate::llm::decisions::text::{head_chars, tail_chars};
-use crate::session_state::actors::{DAY, PEOPLE_AND_SEATS, Policy};
-use crate::steerer::guard::label_rules::is_prod;
 
 const MESSAGE_CHARS: usize = 600;
 const REPLY_TAIL_CHARS: usize = 300;
+const PROD_MAX_CHARS: usize = 20;
+
+static PROD_LIST_V1: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(r"(?i)^(continue|go on|go ahead|carry on|proceed|keep going|\?+|status\??|any update\??|and\??|well\??|ping|still there\??|hello\??)[.!?]*$").ok()
+});
+
+pub fn is_prod(message: &str) -> bool {
+    let trimmed = message.trim();
+    trimmed.chars().count() <= PROD_MAX_CHARS
+        || PROD_LIST_V1.as_ref().is_some_and(|re| re.is_match(trimmed))
+}
 
 pub fn reply_tail(previous_reply: Option<&str>) -> Option<&str> {
     let reply = previous_reply?.trim();
@@ -34,23 +43,6 @@ pub fn state(message: &str, previous_reply: Option<&str>) -> Value {
         "message_chars": message.trim().chars().count(),
         "previous_reply_tail": reply_tail(previous_reply),
     })
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Detected {
-    pub is_prod: bool,
-    pub failed: bool,
-}
-
-pub async fn detect(
-    decider: Option<&Decider>,
-    message: &str,
-    previous_reply: Option<&str>,
-    subject: DecisionSubject,
-) -> bool {
-    detect_checked(decider, message, previous_reply, subject)
-        .await
-        .is_prod
 }
 
 async fn recorded_answer(
@@ -71,36 +63,26 @@ async fn recorded_answer(
         .map(|verdict| verdict.is_prod)
 }
 
-pub async fn detect_checked(
+pub async fn detect(
     decider: Option<&Decider>,
     message: &str,
     previous_reply: Option<&str>,
     subject: DecisionSubject,
-) -> Detected {
+) -> bool {
     let regex_answer = is_prod(message);
-    let off = Detected {
-        is_prod: regex_answer,
-        failed: false,
-    };
     let Some(decider) = decider else {
-        return off;
+        return regex_answer;
     };
     if message.trim().is_empty() {
-        return off;
+        return regex_answer;
     }
     let key = cache::NudgeCache::key(message, reply_tail(previous_reply));
     if let Some(is_prod) = cache::SHARED.get(key, Instant::now()) {
-        return Detected {
-            is_prod,
-            failed: false,
-        };
+        return is_prod;
     }
     if let Some(is_prod) = recorded_answer(decider, message, previous_reply).await {
         cache::SHARED.put(key, is_prod, Instant::now());
-        return Detected {
-            is_prod,
-            failed: false,
-        };
+        return is_prod;
     }
     let asked = decider
         .ask(
@@ -124,8 +106,5 @@ pub async fn detect_checked(
     if let Some(v) = used {
         cache::SHARED.put(key, v.is_prod, Instant::now());
     }
-    Detected {
-        is_prod: used.map_or(regex_answer, |v| v.is_prod),
-        failed: asked.failed(),
-    }
+    used.map_or(regex_answer, |v| v.is_prod)
 }

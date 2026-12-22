@@ -140,7 +140,7 @@
 		const row = within(
 			canvasElement.querySelector<HTMLElement>('[data-capability="scoped_work"]')!
 		);
-		await expect(row.getByText('12 actors · 1 needs attention')).toBeVisible();
+		await expect(row.getByText('11 actors · 1 needs attention')).toBeVisible();
 		await userEvent.click(row.getByRole('button', { name: /Work per session/ }));
 
 		const table = row.getByRole('table', { name: 'Work per session' });
@@ -162,7 +162,6 @@
 			'Steering intake',
 			'Fleet steerer',
 			'Steering delivery',
-			'Turn guard label',
 			'Reply label',
 			'Lesson proposer',
 			'Roster side call',

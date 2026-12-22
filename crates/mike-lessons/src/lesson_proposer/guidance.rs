@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use super::ProposerDeps;
 use crate::embed_worker::knowledge::{model_key, model_keys, valid_vector};
-use crate::steerer::guard::gates::tail_chars;
+use crate::llm::decisions::text::tail_chars;
 use crate::store::persistence::lessons::proposals::CorrectionCandidate;
 use crate::store::persistence::project_knowledge::{GuidanceRow, QueryEmbedding, ShownGuidance};
 

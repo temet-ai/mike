@@ -8,9 +8,7 @@ use crate::store::persistence::semantic::{
 
 use super::SemanticError;
 use super::config::SemanticConfig;
-use super::floors::{
-    FLOOR_BUILDER_VERSION, Floor, FloorSet, MAX_PAIRS, all_pairs, floor_status, promotion_refused,
-};
+use super::floors::{FLOOR_BUILDER_VERSION, Floor, FloorSet, MAX_PAIRS, all_pairs, floor_status};
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct FloorLine {
@@ -121,16 +119,13 @@ impl FloorRun<'_> {
 pub enum PromoteResult {
     Promoted(i64),
     DryRun(FloorRow),
-    Refused(String),
     NotMonitoring,
 }
 
 pub struct Promote<'a> {
     pub pair: &'a str,
     pub from_id: i64,
-    pub rebundle: bool,
     pub execute: bool,
-    pub llm_facing_pairs: &'a [&'a str],
 }
 
 pub async fn promote(
@@ -142,12 +137,6 @@ pub async fn promote(
     };
     if row.status != "monitoring" || row.pair != p.pair {
         return Ok(PromoteResult::NotMonitoring);
-    }
-    if promotion_refused(p.pair, p.llm_facing_pairs, p.rebundle) {
-        return Ok(PromoteResult::Refused(format!(
-            "pair {} is read by an LLM-facing consumer; pass --rebundle to change its bundle",
-            p.pair
-        )));
     }
     if !p.execute {
         return Ok(PromoteResult::DryRun(row));

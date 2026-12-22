@@ -15,8 +15,8 @@
 			session_id: STORY_SESSION,
 			session_uuid: STORY_SESSION,
 			steerer_id: 1,
-			steerer_name: 'verifier',
-			steerer_display_name: 'VerifierSteerer',
+			steerer_name: 'monitor-over-sleep',
+			steerer_display_name: 'Monitor over sleep',
 			steerer_enabled: true,
 			mode: 'augment',
 			authority: 'redirect',
@@ -28,9 +28,9 @@
 
 	/** Three steerers enrolled with the same mode and authority, none having fired. */
 	const SHARED_ENROLMENTS: SessionEnrolmentRow[] = [
-		'Verifier',
 		'Monitor over sleep',
-		'Turn guard'
+		'Refocus',
+		'Memory keeper'
 	].map((name, i) => ({
 		...ENROLMENTS[0]!,
 		enrolment_id: 600 + i,
@@ -42,8 +42,8 @@
 	}));
 
 	const ENROLLABLE = [
-		{ id: 21, display_name: 'Refocus', enabled: true },
-		{ id: 22, display_name: 'Memory keeper', enabled: true }
+		{ id: 21, display_name: 'Drift watcher', enabled: true },
+		{ id: 22, display_name: 'Turn notes', enabled: true }
 	];
 
 	function stubSteeringFetch(enrolments: SessionEnrolmentRow[] = ENROLMENTS): () => void {
@@ -106,7 +106,7 @@
 		await waitFor(() => expect(canvas.getByText('Steerers')).toBeInTheDocument());
 		await waitFor(() =>
 			expect(
-				canvas.getByRole('button', { name: /disenrol from verifiersteerer/i })
+				canvas.getByRole('button', { name: /disenrol from monitor over sleep/i })
 			).toBeInTheDocument()
 		);
 		await expect(canvas.getByText('0 fired')).toBeInTheDocument();
@@ -125,7 +125,7 @@
 	{#snippet template()}
 		<CollapseStoreProvider>
 			<div style="max-width: 760px; background: var(--surface-bg); padding: 16px;">
-				<SessionControlsPanel sessionId={STORY_SESSION} now={STATIC_NOW} verifierEnabled={false} />
+				<SessionControlsPanel sessionId={STORY_SESSION} now={STATIC_NOW} />
 			</div>
 		</CollapseStoreProvider>
 	{/snippet}
@@ -163,7 +163,7 @@
 	{#snippet template()}
 		<CollapseStoreProvider>
 			<div style="max-width: 1100px; background: var(--surface-bg); padding: 16px;">
-				<SessionControlsPanel sessionId={STORY_SESSION} now={STATIC_NOW} verifierEnabled={false} />
+				<SessionControlsPanel sessionId={STORY_SESSION} now={STATIC_NOW} />
 			</div>
 		</CollapseStoreProvider>
 	{/snippet}

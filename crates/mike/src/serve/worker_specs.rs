@@ -17,7 +17,6 @@ pub(crate) static WORKERS: &[WorkerSpec] = &[
     crate::analysis::phrase_worker::WORKER,
     crate::memory_keeper::worker::WORKER,
     crate::steerer::structural::wiring_worker::WORKER,
-    crate::quiescence_worker::WORKER,
     crate::quiescence_worker::proposer_tick::WORKER,
     crate::injected_replay::store::WORKER,
     crate::steerer::reply_label::demotion::WORKER,
@@ -65,7 +64,6 @@ pub(crate) static WORKERS: &[WorkerSpec] = &[
     crate::session_jobs::INTAKE,
     crate::session_jobs::STEER,
     crate::session_jobs::DELIVERY,
-    crate::session_jobs::GUARD,
     crate::session_jobs::REPLY,
     crate::session_jobs::PROPOSAL,
 ];

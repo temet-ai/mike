@@ -1,7 +1,7 @@
 use crate::store::persistence::steerer_repo::SteererPersist as _;
 use axum::Json;
 use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -136,12 +136,7 @@ pub async fn list_session_evaluations(
     };
     let (mut rows, total_count) = match persist.steerer().list_session_evaluations(&filter).await {
         Ok(page) => page,
-        Err(e) => {
-            return error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("persistence error: {e}"),
-            );
-        }
+        Err(e) => return persistence_error(&e),
     };
     let total_count = if rows.is_empty() && query.before_id.is_some() {
         persist
@@ -192,10 +187,56 @@ pub async fn get_evaluation_stats(
             stats: rows.into_iter().map(stats_dto).collect(),
         })
         .into_response(),
-        Err(e) => error(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            format!("persistence error: {e}"),
-        ),
+        Err(e) => persistence_error(&e),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct LabelBody {
+    pub label: String,
+    pub note: Option<String>,
+}
+
+fn persistence_error(e: &crate::store::persistence::PersistError) -> Response {
+    error(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        format!("persistence error: {e}"),
+    )
+}
+
+pub async fn label_evaluation(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(uuid): Path<uuid::Uuid>,
+    Json(body): Json<LabelBody>,
+) -> Response {
+    if !matches!(body.label.as_str(), "right" | "wrong") {
+        return error(
+            StatusCode::BAD_REQUEST,
+            format!("label {:?} is not right or wrong", body.label),
+        );
+    }
+    if crate::api::eval::labels::spa_origin(&headers, &state).is_none() {
+        return error(
+            StatusCode::FORBIDDEN,
+            "the operator's verdict on a fire is written from the SPA only (D2)".to_owned(),
+        );
+    }
+    let Some(persist) = state.persist() else {
+        return unavailable();
+    };
+    let holdout = match crate::eval::labels::holdout_percent(persist).await {
+        Ok(h) => h,
+        Err(e) => return persistence_error(&e),
+    };
+    match persist
+        .steerer()
+        .label_steer_evaluation(uuid, &body.label, body.note.as_deref(), holdout)
+        .await
+    {
+        Ok(Some(id)) => Json(serde_json::json!({ "label_id": id })).into_response(),
+        Ok(None) => error(StatusCode::NOT_FOUND, format!("no evaluation {uuid}")),
+        Err(e) => persistence_error(&e),
     }
 }
 

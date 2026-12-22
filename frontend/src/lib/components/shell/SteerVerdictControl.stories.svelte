@@ -10,7 +10,7 @@
 	function router(method: string, url: string): TypedBody {
 		if (method === 'POST' && url.includes('/label')) {
 			posted = url;
-			return typed<SteerEvaluationLabelDto>({ label_id: 5, cancelled_wakes: [9] });
+			return typed<SteerEvaluationLabelDto>({ label_id: 5 });
 		}
 		return typed<Record<string, never>>({});
 	}
@@ -40,7 +40,10 @@
 		await expect(posted).toContain(
 			'/api/steering/evaluations/0b6f3c1e-0000-4000-8000-000000000001/label'
 		);
-		await expect(canvasElement.textContent).toContain('A pending wake for this fire is cancelled.');
+		await expect(canvas.getByRole('button', { name: 'Wrong' })).toHaveAttribute(
+			'aria-pressed',
+			'true'
+		);
 	}}
 >
 	{#snippet template()}

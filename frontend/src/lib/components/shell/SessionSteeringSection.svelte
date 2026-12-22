@@ -53,10 +53,7 @@
 	let ivLoadedForKey = -1;
 	let evaluations = $state<SessionEvaluationRow[]>([]);
 	let evaluationsNext = $state<number | null>(null);
-	let evaluationsOk = $state(false);
 	let evaluationsError = $state<string | null>(null);
-	let evaluationCount = $state(0);
-	let evaluationCountLoaded = $state(false);
 
 	let vocabulary = $state<SteeringVocabulary | null>(null);
 	$effect(() => {
@@ -175,29 +172,7 @@
 			ivLoadedForKey = -1;
 			evaluations = [];
 			evaluationsNext = null;
-			evaluationsOk = false;
 			evaluationsError = null;
-			evaluationCount = 0;
-			evaluationCountLoaded = false;
-		});
-	});
-
-	$effect(() => {
-		const sid = sessionId;
-		void reloadKey;
-		untrack(() => {
-			if (!sid) return;
-			getSessionEvaluations(sid, { limit: 1 })
-				.then((envelope) => {
-					if (sessionId !== sid) return;
-					evaluationCount = envelope.total_count;
-					evaluationCountLoaded = true;
-				})
-				.catch(() => {
-					if (sessionId !== sid) return;
-					evaluationCount = 0;
-					evaluationCountLoaded = true;
-				});
 		});
 	});
 
@@ -220,14 +195,12 @@
 					if (sessionId !== sid) return;
 					evaluations = envelope.evaluations;
 					evaluationsNext = envelope.next_before_id;
-					evaluationsOk = true;
 					evaluationsError = null;
 				})
 				.catch((err) => {
 					if (sessionId !== sid) return;
 					evaluations = [];
 					evaluationsNext = null;
-					evaluationsOk = false;
 					evaluationsError = err instanceof ApiError ? err.message : String(err);
 				});
 			getSessionSteeringPage(sid, { limit: STEERING_PAGE_SIZE })
@@ -311,11 +284,14 @@
 		});
 	});
 
-	const timeline = $derived(mergeTimeline(rows, evaluations, sessionId));
+	const timeline = $derived(mergeTimeline(rows, evaluations));
 	const firedCount = $derived(timeline.filter((e) => e.row.verdict === 'fired').length);
 	const otherCount = $derived(timeline.length - firedCount);
 	const remaining = $derived(Math.max(0, totalCount - rows.length));
-	const moreToLoad = $derived(remaining > 0 || evaluationsNext !== null);
+	const labelsMissing = $derived(
+		evaluationsNext !== null && timeline.some((e) => e.row.evaluation_uuid && e.evaluation === null)
+	);
+	const moreToLoad = $derived(remaining > 0 || labelsMissing);
 
 	const countLabel = $derived.by(() => {
 		if (timeline.length === 0) return '0 interventions';
@@ -326,10 +302,6 @@
 		if (remaining > 0) label += ` (${remaining} more not loaded)`;
 		return label;
 	});
-
-	const suppress = $derived(
-		steerers.length === 0 && evaluationCountLoaded && evaluationCount === 0
-	);
 
 	const sessionBasePath = $derived(
 		`/sessions/${encodeURIComponent(page.params.sessionId ?? sessionId)}`
@@ -348,225 +320,217 @@
 	</Button>
 {/snippet}
 
-{#if !suppress}
-	<section
-		class="sss-section"
-		class:sss-section--embedded={embedded}
-		aria-label="Steering activity"
-	>
-		<div class="sss-header">
-			<span class="sss-title panel-subhd">Steerers</span>
-			{#if common.text}
-				<span class="sss-common">{common.text}</span>
-			{/if}
-			{#if !enrolPanelOpen}
-				<button
-					type="button"
-					class="sss-enrol-btn"
-					onclick={openEnrolPanel}
-					aria-expanded={enrolPanelOpen}
-					aria-label="Enrol session in a steerer"
-				>
-					<UserPlus size={11} aria-hidden="true" />
-					Enrol
-				</button>
+<section class="sss-section" class:sss-section--embedded={embedded} aria-label="Steering activity">
+	<div class="sss-header">
+		<span class="sss-title panel-subhd">Steerers</span>
+		{#if common.text}
+			<span class="sss-common">{common.text}</span>
+		{/if}
+		{#if !enrolPanelOpen}
+			<button
+				type="button"
+				class="sss-enrol-btn"
+				onclick={openEnrolPanel}
+				aria-expanded={enrolPanelOpen}
+				aria-label="Enrol session in a steerer"
+			>
+				<UserPlus size={11} aria-hidden="true" />
+				Enrol
+			</button>
+		{/if}
+	</div>
+
+	<ul class="sss-steerers" role="list">
+		{#each steerers as steerer (steerer.key)}
+			{@const own = common.own(steerer)}
+			<li class="sss-steerer">
+				<span class="sss-steerer-name entity-name">{steerer.name}</span>
+				{#if own.tags}
+					<span class="sss-steerer-tags">{own.tags}</span>
+				{/if}
+				{#if own.tally}
+					<span class="sss-steerer-tally">{own.tally}</span>
+				{/if}
+				{#if steerer.enrolmentId !== null}
+					{@const enrolmentId = steerer.enrolmentId}
+					<button
+						type="button"
+						class="sss-disenrol-btn"
+						disabled={disenrollingId === enrolmentId}
+						onclick={() => handleDisenrol(enrolmentId)}
+						aria-label="Disenrol from {steerer.name}"
+					>
+						<UserMinus size={10} aria-hidden="true" />
+						{disenrollingId === enrolmentId ? '…' : 'Disenrol'}
+					</button>
+				{/if}
+			</li>
+		{/each}
+	</ul>
+	{#if disenrolError}
+		<p class="sss-inline-error" role="alert">{disenrolError}</p>
+	{/if}
+
+	{#if enrolPanelOpen}
+		<div
+			class="sss-enrol-panel"
+			data-augmented-ui="tl-clip br-clip border"
+			role="region"
+			aria-label="Enrol in steerer"
+		>
+			{#if steerersLoading}
+				<p class="sss-panel-loading">Loading steerers…</p>
+				{@render cancelEnrol()}
+			{:else if steerersError}
+				<p class="sss-panel-error" role="alert">{steerersError}</p>
+				{@render cancelEnrol()}
+			{:else if availableSteerers.length === 0}
+				<p class="sss-panel-empty">
+					No enabled steerers available.
+					<a
+						href={resolve(
+							`steering/new?mode=guided&session=${sessionId}` as `steering/new?${string}`
+						)}
+						class="sss-panel-link"
+					>
+						Create one for this session
+					</a>
+				</p>
+				{@render cancelEnrol()}
+			{:else}
+				<div class="sss-panel-fields">
+					<Select
+						class="sss-panel-field"
+						label="Steerer"
+						bind:value={selectedSteererValue}
+						options={availableSteerers.map((x) => ({
+							value: String(x.id),
+							label: x.display_name
+						}))}
+					/>
+					<Select
+						class="sss-panel-field"
+						label="Authority"
+						bind:value={enrolAuthority}
+						options={AUTHORITY_OPTIONS}
+					/>
+					<Select
+						class="sss-panel-field"
+						label="Mode"
+						bind:value={enrolMode}
+						options={MODE_OPTIONS}
+					/>
+					<div class="sss-panel-actions">
+						<Button
+							size="sm"
+							disabled={enrolling || selectedSteererId === null}
+							onclick={handleEnrol}
+						>
+							{enrolling ? 'Enrolling…' : 'Enrol session'}
+						</Button>
+						<Button
+							size="sm"
+							variant="ghost"
+							onclick={() => {
+								enrolPanelOpen = false;
+							}}
+						>
+							Cancel
+						</Button>
+					</div>
+					<a
+						href={resolve(
+							`steering/new?mode=guided&session=${sessionId}` as `steering/new?${string}`
+						)}
+						class="sss-panel-new-steerer"
+					>
+						New steerer for this session
+					</a>
+				</div>
+				{#if enrolError}
+					<p class="sss-inline-error" role="alert">{enrolError}</p>
+				{/if}
 			{/if}
 		</div>
+	{/if}
 
-		<ul class="sss-steerers" role="list">
-			{#each steerers as steerer (steerer.key)}
-				{@const own = common.own(steerer)}
-				<li class="sss-steerer">
-					<span class="sss-steerer-name entity-name">{steerer.name}</span>
-					{#if own.tags}
-						<span class="sss-steerer-tags">{own.tags}</span>
-					{/if}
-					{#if own.tally}
-						<span class="sss-steerer-tally">{own.tally}</span>
-					{/if}
-					{#if steerer.enrolmentId !== null}
-						{@const enrolmentId = steerer.enrolmentId}
-						<button
-							type="button"
-							class="sss-disenrol-btn"
-							disabled={disenrollingId === enrolmentId}
-							onclick={() => handleDisenrol(enrolmentId)}
-							aria-label="Disenrol from {steerer.name}"
-						>
-							<UserMinus size={10} aria-hidden="true" />
-							{disenrollingId === enrolmentId ? '…' : 'Disenrol'}
-						</button>
-					{/if}
-				</li>
-			{/each}
-		</ul>
-		{#if disenrolError}
-			<p class="sss-inline-error" role="alert">{disenrolError}</p>
+	{#if loading && !loaded}
+		<div class="sss-skeleton" aria-hidden="true">
+			<div class="sss-skel-row"></div>
+			<div class="sss-skel-row sss-skel-row--short"></div>
+			<div class="sss-skel-row"></div>
+		</div>
+	{/if}
+
+	<button
+		type="button"
+		class="sss-activity-toggle"
+		aria-expanded={activityExpanded}
+		onclick={() => (activityExpanded = !activityExpanded)}
+	>
+		<DisclosureMarker open={activityExpanded} size={12} />
+		<span class="sss-activity-label panel-subhd">Intervention timeline</span>
+		{#if activityExpanded && loaded && rows.length > 0}
+			<span class="sss-activity-hint">{countLabel}</span>
 		{/if}
+	</button>
 
-		{#if enrolPanelOpen}
-			<div
-				class="sss-enrol-panel"
-				data-augmented-ui="tl-clip br-clip border"
-				role="region"
-				aria-label="Enrol in steerer"
-			>
-				{#if steerersLoading}
-					<p class="sss-panel-loading">Loading steerers…</p>
-					{@render cancelEnrol()}
-				{:else if steerersError}
-					<p class="sss-panel-error" role="alert">{steerersError}</p>
-					{@render cancelEnrol()}
-				{:else if availableSteerers.length === 0}
-					<p class="sss-panel-empty">
-						No enabled steerers available.
-						<a
-							href={resolve(
-								`steering/new?mode=guided&session=${sessionId}` as `steering/new?${string}`
-							)}
-							class="sss-panel-link"
-						>
-							Create one for this session
-						</a>
-					</p>
-					{@render cancelEnrol()}
-				{:else}
-					<div class="sss-panel-fields">
-						<Select
-							class="sss-panel-field"
-							label="Steerer"
-							bind:value={selectedSteererValue}
-							options={availableSteerers.map((x) => ({
-								value: String(x.id),
-								label: x.display_name
-							}))}
+	{#if activityExpanded}
+		{#if loading}
+			<p class="sss-loading" role="status">Loading interventions…</p>
+		{:else if error}
+			<div class="sss-error-wrap">
+				<LoadErrorBanner
+					title="Couldn't load steering data"
+					detail={error}
+					hint="The steering endpoint may not be live yet, or this session has no steering rows."
+					onRetry={retry}
+				/>
+			</div>
+		{:else if timeline.length === 0}
+			<p class="sss-empty">No interventions recorded for this session yet.</p>
+		{:else}
+			{#if evaluationsError !== null}
+				<p class="sss-inline-error" role="alert">
+					Right and wrong labels could not be loaded: {evaluationsError}
+					<button type="button" class="sss-retry-inline" onclick={retry}>Retry</button>
+				</p>
+			{/if}
+			<div class="sss-list" role="list">
+				{#each timeline as entry (entry.key)}
+					<div role="listitem">
+						<InterventionRow
+							row={entry.row}
+							{sessionBasePath}
+							{vocabulary}
+							evaluation={entry.evaluation}
 						/>
-						<Select
-							class="sss-panel-field"
-							label="Authority"
-							bind:value={enrolAuthority}
-							options={AUTHORITY_OPTIONS}
-						/>
-						<Select
-							class="sss-panel-field"
-							label="Mode"
-							bind:value={enrolMode}
-							options={MODE_OPTIONS}
-						/>
-						<div class="sss-panel-actions">
-							<Button
-								size="sm"
-								disabled={enrolling || selectedSteererId === null}
-								onclick={handleEnrol}
-							>
-								{enrolling ? 'Enrolling…' : 'Enrol session'}
-							</Button>
-							<Button
-								size="sm"
-								variant="ghost"
-								onclick={() => {
-									enrolPanelOpen = false;
-								}}
-							>
-								Cancel
-							</Button>
-						</div>
-						<a
-							href={resolve(
-								`steering/new?mode=guided&session=${sessionId}` as `steering/new?${string}`
-							)}
-							class="sss-panel-new-steerer"
-						>
-							New steerer for this session
-						</a>
 					</div>
-					{#if enrolError}
-						<p class="sss-inline-error" role="alert">{enrolError}</p>
-					{/if}
-				{/if}
+				{/each}
 			</div>
-		{/if}
-
-		{#if loading && !loaded}
-			<div class="sss-skeleton" aria-hidden="true">
-				<div class="sss-skel-row"></div>
-				<div class="sss-skel-row sss-skel-row--short"></div>
-				<div class="sss-skel-row"></div>
-			</div>
-		{/if}
-
-		<button
-			type="button"
-			class="sss-activity-toggle"
-			aria-expanded={activityExpanded}
-			onclick={() => (activityExpanded = !activityExpanded)}
-		>
-			<DisclosureMarker open={activityExpanded} size={12} />
-			<span class="sss-activity-label panel-subhd">Intervention timeline</span>
-			{#if activityExpanded && loaded && rows.length > 0}
-				<span class="sss-activity-hint">{countLabel}</span>
-			{/if}
-		</button>
-
-		{#if activityExpanded}
-			{#if loading}
-				<p class="sss-loading" role="status">Loading interventions…</p>
-			{:else if error}
-				<div class="sss-error-wrap">
-					<LoadErrorBanner
-						title="Couldn't load steering data"
-						detail={error}
-						hint="The steering endpoint may not be live yet, or this session has no steering rows."
-						onRetry={retry}
-					/>
-				</div>
-			{:else if timeline.length === 0 && evaluationsError === null}
-				<p class="sss-empty">No interventions recorded for this session yet.</p>
-			{:else}
-				{#if evaluationsError !== null}
-					<p class="sss-inline-error" role="alert">
-						Pre-check answers could not be loaded: {evaluationsError}
-						<button type="button" class="sss-retry-inline" onclick={retry}>Retry</button>
-					</p>
-				{/if}
-				<div class="sss-list" role="list">
-					{#each timeline as entry (entry.key)}
-						<div role="listitem">
-							<InterventionRow
-								row={entry.row}
-								{sessionBasePath}
-								{vocabulary}
-								evaluation={entry.evaluation}
-								held={entry.held}
-								evaluationsLoaded={evaluationsOk}
-							/>
-						</div>
-					{/each}
-				</div>
-				{#if moreToLoad}
-					<span class="sss-show-all-btn-backing">
-						<button
-							type="button"
-							class="sss-show-all-btn"
-							data-augmented-ui="tr-clip bl-clip border"
-							disabled={loadingMore}
-							onclick={loadMoreInterventions}
-						>
-							{loadingMore
-								? 'Loading...'
-								: remaining > 0
-									? `Load more interventions (${rows.length} of ${totalCount} loaded)`
-									: 'Load earlier evaluations'}
-						</button>
-					</span>
-					{#if loadMoreError}
-						<p class="sss-inline-error" role="alert">{loadMoreError}</p>
-					{/if}
+			{#if moreToLoad}
+				<span class="sss-show-all-btn-backing">
+					<button
+						type="button"
+						class="sss-show-all-btn"
+						data-augmented-ui="tr-clip bl-clip border"
+						disabled={loadingMore}
+						onclick={loadMoreInterventions}
+					>
+						{loadingMore
+							? 'Loading...'
+							: remaining > 0
+								? `Load more interventions (${rows.length} of ${totalCount} loaded)`
+								: 'Load earlier labels'}
+					</button>
+				</span>
+				{#if loadMoreError}
+					<p class="sss-inline-error" role="alert">{loadMoreError}</p>
 				{/if}
 			{/if}
 		{/if}
-	</section>
-{/if}
+	{/if}
+</section>
 
 <style>
 	.sss-section {

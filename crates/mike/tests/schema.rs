@@ -1,7 +1,3 @@
-#[path = "schema/guard_never_delivers.rs"]
-mod guard_never_delivers;
-#[path = "schema/judge_inputs_carry_no_calibration.rs"]
-mod judge_inputs_carry_no_calibration;
 #[path = "schema/migration_checksums.rs"]
 mod migration_checksums;
 #[path = "schema/no_dev_paths_in_shipped_code.rs"]

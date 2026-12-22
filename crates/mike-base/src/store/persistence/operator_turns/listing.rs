@@ -17,14 +17,12 @@ impl PersistHandle {
         }
         let ids: Vec<i64> = targets.iter().map(|t| t.steerer_id).collect();
         let idle: Vec<i64> = targets.iter().map(|t| t.idle_after_secs).collect();
-        let questions: Vec<Option<String>> = targets.iter().map(|t| t.question.clone()).collect();
         crate::metrics::time_db("list_quiescent_turns", async move {
             let rows = sqlx::query_file_as!(
                 QuiescentTurnRow,
                 "src/store/persistence/operator_turns/quiescent_turns.sql",
                 &ids,
                 &idle,
-                &questions as _,
                 limit,
                 crate::scoped_work::execution::current().and_then(|j| j.request_id),
                 crate::scoped_work::execution::current().map(|j| j.item),

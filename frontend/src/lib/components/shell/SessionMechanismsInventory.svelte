@@ -92,8 +92,6 @@
 		sessionActive: boolean;
 		onEnrol: (steererId: number) => void;
 		onDisenrol: (steererId: number) => void;
-		onToggleSteerer?: (steererId: number, enabled: boolean) => void;
-		verifierCounts?: { fired: number; delivered: number } | null;
 		topOpen?: boolean;
 	}
 
@@ -105,8 +103,6 @@
 		sessionActive,
 		onEnrol,
 		onDisenrol,
-		onToggleSteerer,
-		verifierCounts = null,
 		topOpen: topOpenProp = false
 	}: Props = $props();
 
@@ -163,13 +159,6 @@
 		fleet = fleet.map((r) => (r.steerer_id === row.steerer_id ? { ...r, enrolment: null } : r));
 		onDisenrol(row.steerer_id);
 		enrollingId = null;
-	}
-
-	function handleToggleSteerer(row: SteererRow): void {
-		if (enrollingId !== null) return;
-		const next = !row.enabled;
-		fleet = fleet.map((r) => (r.steerer_id === row.steerer_id ? { ...r, enabled: next } : r));
-		onToggleSteerer?.(row.steerer_id, next);
 	}
 
 	function formatTime(iso: string): string {
@@ -253,24 +242,18 @@
 						{@const enrolled = row.enrolment !== null}
 						{@const isDefault = row.enrolment?.source === 'default'}
 						{@const isAuto = !row.enrolment_required}
-						{@const isVerifier = row.kind === 'verifier'}
 
 						<div
 							class="smi-row"
-							class:smi-row--auto={isAuto && !isVerifier}
-							class:smi-row--verifier={isVerifier}
-							class:smi-row--enrolled={enrolled && !isAuto && !isVerifier}
-							class:smi-row--not-enrolled={!enrolled && !isAuto && !isVerifier}
+							class:smi-row--auto={isAuto}
+							class:smi-row--enrolled={enrolled && !isAuto}
+							class:smi-row--not-enrolled={!enrolled && !isAuto}
 						>
 							<div
 								class="smi-rail"
-								style="background:{isVerifier
-									? row.enabled
-										? 'var(--status-warning-fg)'
-										: 'var(--border-subtle)'
-									: isAuto || enrolled
-										? 'var(--status-steering-fg)'
-										: 'var(--border-subtle)'};"
+								style="background:{isAuto || enrolled
+									? 'var(--status-steering-fg)'
+									: 'var(--border-subtle)'};"
 								aria-hidden="true"
 							></div>
 
@@ -278,18 +261,7 @@
 								<div class="smi-name-row">
 									<span class="smi-name">{row.display_name}</span>
 									<span class="smi-slug">{row.name}</span>
-									{#if isVerifier}
-										<span class="smi-fd-badge-backing">
-											<span
-												class="smi-fd-badge"
-												data-augmented-ui="tl-clip br-clip border"
-												title="verifier — always-on judge steerer; fires globally, not per-session enrolment."
-												aria-label="Always-on judge steerer"
-											>
-												judge
-											</span>
-										</span>
-									{:else if isAuto}
+									{#if isAuto}
 										<span class="smi-auto-badge-backing">
 											<span
 												class="smi-auto-badge"
@@ -329,28 +301,7 @@
 							</div>
 
 							<div class="smi-td smi-td--activity">
-								{#if isVerifier}
-									{#if verifierCounts !== null && verifierCounts !== undefined}
-										<span
-											class="smi-fd-counts"
-											aria-label="fired {verifierCounts.fired}, delivered {verifierCounts.delivered}"
-										>
-											<span
-												class="smi-fd-count"
-												class:smi-fd-count--nonzero={verifierCounts.fired > 0}
-											>
-												{verifierCounts.fired} fired
-											</span>
-											<span class="smi-fd-delivered">
-												{verifierCounts.delivered} delivered
-											</span>
-										</span>
-									{:else}
-										<span class="smi-zero-activity" aria-label="No verifier activity this session">
-											—
-										</span>
-									{/if}
-								{:else if isAuto || row.activity.fired > 0 || row.activity.held > 0}
+								{#if isAuto || row.activity.fired > 0 || row.activity.held > 0}
 									<span
 										class="smi-activity"
 										aria-label="{row.activity.fired} fired, {row.activity.held} held"
@@ -371,23 +322,7 @@
 							</div>
 
 							<div class="smi-td smi-td--enrol">
-								{#if isVerifier}
-									<button
-										type="button"
-										role="switch"
-										class="smi-global-toggle"
-										class:smi-global-toggle--on={row.enabled}
-										aria-checked={row.enabled}
-										aria-label="{row.enabled ? 'Disable' : 'Enable'} {row.display_name} globally"
-										title="{row.enabled
-											? 'Click to disable'
-											: 'Click to enable'} {row.display_name} fleet-wide"
-										onclick={() => handleToggleSteerer(row)}
-									>
-										{row.enabled ? 'ON' : 'OFF'}
-									</button>
-									<span class="smi-global-label">global</span>
-								{:else if isAuto}
+								{#if isAuto}
 									<span
 										class="smi-enrol-status smi-enrol-status--auto"
 										aria-label="Runs automatically"
@@ -1118,36 +1053,6 @@
 		cursor: help;
 	}
 
-	.smi-fd-badge-backing {
-		display: inline-flex;
-		flex-shrink: 0;
-		background: var(--surface-bg);
-	}
-	.smi-fd-badge {
-		--edge: 2px;
-		--aug-tl: var(--edge);
-		--aug-br: var(--edge);
-		--aug-border-all: 1px;
-		--aug-border-bg: var(--status-warning-border);
-		padding: calc(var(--edge) - 1px) calc(var(--edge) + 3px);
-		background: var(--status-warning-bg);
-		font-family: var(--font-mono, monospace);
-		font-size: max(10px, var(--text-floor, 0px));
-		font-weight: 700;
-		text-transform: uppercase;
-		letter-spacing: 0.04em;
-		color: var(--status-warning-fg);
-		cursor: help;
-	}
-
-	.smi-row--verifier {
-		background: color-mix(in srgb, var(--status-warning-bg) 20%, transparent 80%);
-	}
-
-	.smi-row--verifier:hover {
-		background: color-mix(in srgb, var(--status-warning-bg) 35%, transparent 65%);
-	}
-
 	.smi-on-chip-backing {
 		display: inline-flex;
 		flex-shrink: 0;
@@ -1251,29 +1156,6 @@
 		color: var(--text-faint);
 	}
 
-	.smi-fd-counts {
-		display: flex;
-		flex-direction: column;
-		gap: 2px;
-	}
-
-	.smi-fd-count {
-		font-family: var(--font-mono, monospace);
-		font-size: max(11px, var(--text-floor, 0px));
-		color: var(--text-3);
-	}
-
-	.smi-fd-count--nonzero {
-		color: var(--status-warning-fg);
-		font-weight: 600;
-	}
-
-	.smi-fd-delivered {
-		font-family: var(--font-mono, monospace);
-		font-size: max(10px, var(--text-floor, 0px));
-		color: var(--text-faint);
-	}
-
 	.smi-zero-activity {
 		font-family: var(--font-mono, monospace);
 		font-size: max(11px, var(--text-floor, 0px));
@@ -1304,56 +1186,6 @@
 		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--status-steering-fg);
 		font-style: italic;
-	}
-
-	.smi-global-toggle {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		min-width: 38px;
-		height: 22px;
-		padding: 0 8px;
-		border: 1px solid var(--border-default);
-		border-radius: 2px;
-		background: var(--surface-2);
-		font-family: var(--font-mono, monospace);
-		font-size: max(10px, var(--text-floor, 0px));
-		font-weight: 700;
-		color: var(--text-2);
-		cursor: pointer;
-		transition:
-			background var(--dur-1) var(--ease-snap),
-			border-color var(--dur-1) var(--ease-snap),
-			color var(--dur-1) var(--ease-snap);
-	}
-
-	.smi-global-toggle:hover {
-		background: var(--surface-3);
-		border-color: var(--border-strong);
-	}
-
-	.smi-global-toggle:focus-visible {
-		outline: 2px solid var(--interactive-focus-ring);
-		outline-offset: 2px;
-	}
-
-	.smi-global-toggle--on {
-		background: var(--status-success-bg);
-		border-color: var(--status-success-fg);
-		color: var(--status-success-fg);
-	}
-
-	.smi-global-toggle--on:hover {
-		background: color-mix(in srgb, var(--status-success-bg) 80%, var(--surface-3) 20%);
-	}
-
-	.smi-global-label {
-		display: block;
-		font-family: var(--font-mono, monospace);
-		font-size: max(10px, var(--text-floor, 0px));
-		color: var(--text-faint);
-		text-align: center;
-		margin-top: 2px;
 	}
 
 	.smi-enrol-info {

@@ -33,7 +33,7 @@ async fn the_evaluations_route_pages_to_the_end_and_stats_match_the_list() -> an
         return Ok(());
     };
     let steerer_id: i64 =
-        sqlx::query_scalar("SELECT id FROM steering.steerers WHERE kind = 'verifier' LIMIT 1")
+        sqlx::query_scalar("SELECT id FROM steering.steerers WHERE name = 'refocus'")
             .fetch_one(&f.pool)
             .await?;
     let session_id: i64 =

@@ -339,8 +339,8 @@ pub mod fold_callers_tests {
             day: day.to_owned(),
             role: role.to_owned(),
             steerer_id: steerer,
-            steerer_name: steerer.map(|_| "verifier".to_owned()),
-            steerer_display_name: steerer.map(|_| "Verifier".to_owned()),
+            steerer_name: steerer.map(|_| "refocus".to_owned()),
+            steerer_display_name: steerer.map(|_| "Refocus".to_owned()),
             cost_usd: cost,
             call_count: calls,
             prompt_tokens: calls * 100,
@@ -388,12 +388,12 @@ pub mod fold_callers_tests {
         ];
         let folded = fold_callers(&rows);
         assert_eq!(folded.len(), 2);
-        let verifier = folded.iter().find(|r| r.steerer_id == Some(6));
-        assert!(verifier.is_some_and(|v| (v.cost_usd - 5.0).abs() < 1e-9
+        let refocus = folded.iter().find(|r| r.steerer_id == Some(6));
+        assert!(refocus.is_some_and(|v| (v.cost_usd - 5.0).abs() < 1e-9
             && v.call_count == 100
             && v.prompt_tokens == 10_000
             && v.failed_count == 2
-            && v.steerer_display_name.as_deref() == Some("Verifier")));
+            && v.steerer_display_name.as_deref() == Some("Refocus")));
     }
 
     #[test]

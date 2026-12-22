@@ -6,10 +6,10 @@ use mike::store::persistence::steering_evaluations::{
 
 use crate::store::operator_turns::support::{OpenTurnFixture, seed_open_turn_fixture};
 
-async fn steerer_id(f: &OpenTurnFixture, kind: &str) -> anyhow::Result<i64> {
+async fn steerer_id(f: &OpenTurnFixture, name: &str) -> anyhow::Result<i64> {
     Ok(
-        sqlx::query_scalar("SELECT id FROM steering.steerers WHERE kind = $1 ORDER BY id LIMIT 1")
-            .bind(kind)
+        sqlx::query_scalar("SELECT id FROM steering.steerers WHERE name = $1")
+            .bind(name)
             .fetch_one(&f.pool)
             .await?,
     )
@@ -26,11 +26,11 @@ async fn session_db_id(f: &OpenTurnFixture) -> anyhow::Result<i64> {
 
 async fn new_evaluation(
     f: &OpenTurnFixture,
-    kind: &str,
+    steerer: &str,
     mode: EvaluationMode,
 ) -> anyhow::Result<NewEvaluation<'static>> {
     Ok(NewEvaluation {
-        steerer_id: steerer_id(f, kind).await?,
+        steerer_id: steerer_id(f, steerer).await?,
         session_id: session_db_id(f).await?,
         operator_turn_id: f.turn_id,
         mode,
@@ -45,7 +45,7 @@ async fn resolved(
     mode: EvaluationMode,
     fired: bool,
 ) -> anyhow::Result<uuid::Uuid> {
-    let new = new_evaluation(f, "verifier", mode).await?;
+    let new = new_evaluation(f, "refocus", mode).await?;
     let uuid = f
         .handle
         .steerer()
@@ -75,7 +75,7 @@ async fn insert_evaluation_dispatched_with_steerer_id_writes_one_row_for_that_st
     let Some(f) = seed_open_turn_fixture().await? else {
         return Ok(());
     };
-    let new = new_evaluation(&f, "verifier", EvaluationMode::Live).await?;
+    let new = new_evaluation(&f, "refocus", EvaluationMode::Live).await?;
     f.handle
         .steerer()
         .insert_evaluation_dispatched(&new)
@@ -95,25 +95,6 @@ async fn insert_evaluation_dispatched_with_steerer_id_writes_one_row_for_that_st
             Some(f.request_id)
         )]
     );
-    done(f).await
-}
-
-#[tokio::test]
-async fn insert_evaluations_dispatched_writes_one_row_per_question_in_one_statement()
--> anyhow::Result<()> {
-    let Some(f) = seed_open_turn_fixture().await? else {
-        return Ok(());
-    };
-    let new = new_evaluation(&f, "verifier", EvaluationMode::Shadow).await?;
-    let questions = vec![Some("relapse".to_owned()), Some("unbacked_wait".to_owned())];
-    let rows = f
-        .handle
-        .steerer()
-        .insert_evaluations_dispatched(&new, &questions)
-        .await?;
-    let mut got: Vec<Option<String>> = rows.into_iter().map(|(_, q)| q).collect();
-    got.sort();
-    assert_eq!(got, questions);
     done(f).await
 }
 
@@ -160,7 +141,7 @@ async fn auto_label_on_a_live_row_whose_note_was_delivered_is_rejected_by_check(
     let Some(f) = seed_open_turn_fixture().await? else {
         return Ok(());
     };
-    let new = new_evaluation(&f, "verifier", EvaluationMode::Live).await?;
+    let new = new_evaluation(&f, "refocus", EvaluationMode::Live).await?;
     let uuid = f
         .handle
         .steerer()
@@ -205,7 +186,7 @@ async fn label_on_dispatched_row_is_rejected_by_check() -> anyhow::Result<()> {
     let Some(f) = seed_open_turn_fixture().await? else {
         return Ok(());
     };
-    let new = new_evaluation(&f, "verifier", EvaluationMode::Shadow).await?;
+    let new = new_evaluation(&f, "refocus", EvaluationMode::Shadow).await?;
     f.handle
         .steerer()
         .insert_evaluation_dispatched(&new)
@@ -386,39 +367,6 @@ async fn evaluation_stats_counts_match_list_under_same_filter() -> anyhow::Resul
     let counted: i64 = stats.iter().map(|s| s.evaluations).sum();
     assert_eq!(counted, shadow_listed);
     assert_eq!(stats.iter().map(|s| s.fires).sum::<i64>(), 1);
-    done(f).await
-}
-
-#[tokio::test]
-async fn get_latest_evaluation_for_session_ignores_shadow_and_non_verifier_rows()
--> anyhow::Result<()> {
-    let Some(f) = seed_open_turn_fixture().await? else {
-        return Ok(());
-    };
-    let live = resolved(&f, EvaluationMode::Live, false).await?;
-    resolved(&f, EvaluationMode::Shadow, true).await?;
-    let latest = f
-        .handle
-        .steerer()
-        .get_latest_evaluation_for_session(f.session.parse()?, "verifier")
-        .await?;
-    assert_eq!(latest.map(|r| r.uuid), Some(live));
-    done(f).await
-}
-
-#[tokio::test]
-async fn count_verifier_evaluations_counts_live_rows_only() -> anyhow::Result<()> {
-    let Some(f) = seed_open_turn_fixture().await? else {
-        return Ok(());
-    };
-    resolved(&f, EvaluationMode::Live, false).await?;
-    resolved(&f, EvaluationMode::Shadow, true).await?;
-    let count = f
-        .handle
-        .steerer()
-        .count_verifier_evaluations_for_session(f.session.parse()?)
-        .await?;
-    assert_eq!(count, 1);
     done(f).await
 }
 

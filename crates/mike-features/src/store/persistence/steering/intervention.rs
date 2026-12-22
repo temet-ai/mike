@@ -55,14 +55,14 @@ impl crate::store::persistence::steerer_repo::SteererDb<'_> {
                         confidence, off_thread_topic, payload_text,
                         missing_evidence, model, anchor_text, uuid, expires_at,
                         verdict_json, operator_turn_id, bundle_id,
-                        delivery_channel, addressed_to, deliver_after, wake_state)
+                        delivery_channel, addressed_to)
                    SELECT $1, $2, $3,
                           v.id, m.id, a.id,
                           $7, r.id,
                           $8, $9, $10,
                           $11, $12, $13, $14, $15,
                           $16, $17, $18,
-                          $19, $20, $21, $22
+                          $19, $20
                      FROM steering.verdicts     v
                      JOIN steering.modes        m ON m.code = $5
                      JOIN steering.authorities  a ON a.code = $6
@@ -89,9 +89,7 @@ impl crate::store::persistence::steerer_repo::SteererDb<'_> {
             .bind(new.operator_turn_id)
             .bind(new.bundle_id)
             .bind(new.delivery_channel.map(str::to_owned))
-            .bind(new.addressed_to.map(str::to_owned))
-            .bind(new.deliver_after)
-            .bind(new.wake_state.map(str::to_owned));
+            .bind(new.addressed_to.map(str::to_owned));
             if crate::steerer::fleet::accepted::active() {
                 crate::steerer::fleet::accepted::intervention(query);
                 return Ok(0);

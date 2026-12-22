@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 
 use crate::cross_session::threshold::wilson_lower_bound;
 use crate::llm::decisions::loop_store::{LabelledDecision, PointCounts};
-use crate::steerer::precheck::score::auroc;
+use crate::steerer::decisions_score::auroc;
 use crate::store::persistence::launch_repo::LaunchPersist as _;
 use crate::store::persistence::work_threads::entry::EntryInput;
 use crate::store::persistence::{PersistError, PersistHandle};
@@ -67,10 +67,7 @@ fn bar_finding(labelled: usize, right: usize, share: Option<f64>) -> Option<Stri
 
 pub const APPLIED_PRECISION_BAR: f64 = 0.6;
 
-fn applied_precision(point: &str, rows: &[&LabelledDecision]) -> (usize, usize, Option<f64>) {
-    if point == crate::steerer::precheck::POINT {
-        return (0, 0, None);
-    }
+fn applied_precision(rows: &[&LabelledDecision]) -> (usize, usize, Option<f64>) {
     let applied: Vec<&&LabelledDecision> = rows
         .iter()
         .filter(|l| l.applied.as_deref().is_some_and(|a| a != "none"))
@@ -142,7 +139,7 @@ pub fn score_point(counts: PointCounts, labelled: &[LabelledDecision]) -> PointS
     let held_lower = wilson_lower_bound(held_wrong as f64, held.len() as f64);
     let per_day = counts.labelled_last_7d as f64 / 7.0;
     let labels_short = (MIN_LABELS - counts.labelled).max(0);
-    let (applied_n, applied_right, applied_lower) = applied_precision(&counts.point, &rows);
+    let (applied_n, applied_right, applied_lower) = applied_precision(&rows);
     let mut found = findings(&counts, held_lower, held.len());
     found.extend(applied_finding(applied_n, applied_lower));
     let right = rows.iter().filter(|l| is_right(&l.label)).count();
@@ -217,16 +214,7 @@ async fn file_findings(persist: &PersistHandle, scores: &[PointScore]) -> Option
 
 pub async fn sync_outcomes(persist: &PersistHandle) -> Result<u64, PersistError> {
     let store = crate::llm::decisions::store(persist);
-    let mut synced = store
-        .sync_evaluation_outcomes(crate::steerer::precheck::POINT)
-        .await?;
-    synced += store
-        .sync_evaluation_outcomes(crate::steerer::verifier_precheck::POINT)
-        .await?;
-    synced += store
-        .sync_intervention_outcomes(crate::quiescence_worker::wake_recheck::POINT)
-        .await?;
-    synced += store.sync_operator_label_outcomes().await?;
+    let mut synced = store.sync_operator_label_outcomes().await?;
     synced += store.sync_downstream_outcomes().await?;
     Ok(synced)
 }

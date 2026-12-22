@@ -4,9 +4,8 @@ Every open standing-directive proposal, one `DirectiveProposalCard` band each.
 
 Two modes, same markup: pass `proposals` (already resolved by a page's own `load()`, e.g.
 `/sessions/improvement`'s "Waiting for you" grid) and this component renders it as-is with no
-fetch of its own — `error`/`emptyText` behave exactly like `GuardWakeList`'s (§4.6): `emptyText`
-unset means an empty result renders nothing (the grid handles "nothing waiting" itself);
-`emptyText` set means it renders that text instead. Omit `proposals` (the `/memory` page's own
+fetch of its own; `emptyText` unset means an empty result renders nothing (the grid handles
+"nothing waiting" itself), and `emptyText` set means it renders that text instead. Omit `proposals` (the `/memory` page's own
 usage) and the component fetches and owns its own loading/empty state, `emptyText` defaulting
 to "No open proposals." — this is the one context where an onMount fetch is fine, since `/memory`
 has no page-level `load()` for this data and no layout-shift contract to keep.

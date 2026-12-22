@@ -9,48 +9,36 @@ use serde_json::{Value, json};
 use crate::llm::decisions::point::{Asked, Decider};
 use crate::llm::decisions::record::DecisionSubject;
 use crate::session_state::actors::{DAY, PEOPLE_AND_SEATS, Policy};
-pub use questions::{ABOUT_AT, OPEN_AT, POINT, QUESTION_SET};
+pub use questions::{ABOUT_AT, POINT, QUESTION_SET};
 
 pub const POLICY: Policy = Policy::new(POINT, PEOPLE_AND_SEATS).within(DAY);
 pub use state::NoteInput;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NoteKind {
-    Rule,
-    Ask,
-}
-
 #[derive(Debug, Clone, PartialEq)]
 pub struct Gated {
     pub about: f64,
-    pub said_open: f64,
     pub send: bool,
 }
 
 impl Gated {
-    fn json(&self, kind: NoteKind) -> Value {
+    fn json(&self) -> Value {
         json!({
-            "kind": match kind { NoteKind::Rule => "rule", NoteKind::Ask => "ask" },
+            "kind": "rule",
             "about": self.about,
-            "said_open": self.said_open,
             "send": self.send,
             "about_at": ABOUT_AT,
-            "open_at": OPEN_AT,
         })
     }
 }
 
-pub fn compose(asked: &Asked, kind: NoteKind) -> Option<Gated> {
+pub fn compose(asked: &Asked) -> Option<Gated> {
     if asked.failed() {
         return None;
     }
     let about = asked.noul(questions::ABOUT)?;
-    let said_open = asked.noul(questions::SAID_OPEN)?;
-    let open_holds = kind == NoteKind::Ask && said_open >= OPEN_AT;
     Some(Gated {
         about,
-        said_open,
-        send: about >= ABOUT_AT && !open_holds,
+        send: about >= ABOUT_AT,
     })
 }
 
@@ -68,12 +56,12 @@ pub async fn admits(
             state::state(input),
             questions::questions(),
             subject,
-            json!({ "about_at": ABOUT_AT, "open_at": OPEN_AT }),
+            json!({ "about_at": ABOUT_AT }),
         )
         .await;
-    let gated = compose(&asked, input.kind);
+    let gated = compose(&asked);
     let send = !decider.applies() || gated.as_ref().is_none_or(|g| g.send);
-    let verdict = gated.map_or(json!({ "send": true }), |g| g.json(input.kind));
+    let verdict = gated.map_or(json!({ "send": true }), |g| g.json());
     decider
         .mark(
             &asked,
