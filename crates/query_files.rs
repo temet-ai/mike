@@ -1,3 +1,4 @@
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -15,17 +16,18 @@ pub fn main() {
     for file in &sources {
         println!("cargo::rerun-if-changed={}", file.display());
     }
-    if let Err(error) = write_list(&inputs(&sources)) {
-        panic!("cannot write the list of query files: {error}");
+    if let Err(error) = write_digest(&sources) {
+        panic!("cannot write the digest of the query files under src: {error}");
     }
     if !Path::new("src/main.rs").exists() {
         test_executable::main();
     }
 }
 
-fn write_list(list: &str) -> io::Result<()> {
+fn write_digest(sources: &[PathBuf]) -> io::Result<()> {
     let folder = std::env::var_os("OUT_DIR").ok_or(io::ErrorKind::NotFound)?;
-    std::fs::write(Path::new(&folder).join("query_files.rs"), list)
+    let constant = format!("const _: u64 = 0x{:016x};\n", digest(sources)?);
+    std::fs::write(Path::new(&folder).join("query_files.rs"), constant)
 }
 
 pub fn sources(root: &Path) -> io::Result<Vec<PathBuf>> {
@@ -46,17 +48,13 @@ pub fn sources(root: &Path) -> io::Result<Vec<PathBuf>> {
     Ok(found)
 }
 
-pub fn inputs(sources: &[PathBuf]) -> String {
-    sources
-        .iter()
-        .filter(|file| is_query(file))
-        .map(|file| {
-            format!(
-                "const _: &str = include_str!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/{}\"));\n",
-                file.display()
-            )
-        })
-        .collect()
+pub fn digest(sources: &[PathBuf]) -> io::Result<u64> {
+    let mut hasher = DefaultHasher::new();
+    for file in sources.iter().filter(|file| is_query(file)) {
+        file.hash(&mut hasher);
+        std::fs::read(file)?.hash(&mut hasher);
+    }
+    Ok(hasher.finish())
 }
 
 fn is_query(path: &Path) -> bool {
