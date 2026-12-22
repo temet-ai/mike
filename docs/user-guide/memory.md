@@ -407,7 +407,8 @@ Code skill from them. Open **Skills** in the menu, or <http://localhost:9990/ski
 Some lessons suit a standing rule for certain files, or an instruction for one of your own
 agents, rather than a skill. They appear on **Proposals**, <http://localhost:9990/proposals>,
 with the file they would go in and the text they would add. Choose **Accept** or **Decline**.
-mike never writes a proposal into a project on its own.
+mike never writes a proposal into a project on its own. Until you accept one, sessions get the
+lesson like any other.
 
 Both pages are empty until a project has lessons to draw on: **No learned skills yet** and
 **No proposals yet**. Drafting skills is part of the same background pass as lesson
