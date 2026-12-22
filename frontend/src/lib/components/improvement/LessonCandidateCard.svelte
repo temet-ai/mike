@@ -64,7 +64,9 @@ it is and shows "Approved" or "Rejected" in the footprint the buttons held.
 	const day = $derived(formatDay(candidate.createdAt) ?? candidate.createdAt);
 	const earlier = $derived(corrections - 1);
 	const counted = $derived(
-		[counting(corrections, 'correction'), counting(finds, 'find')].filter((c) => c !== '').join(', ')
+		[counting(corrections, 'correction'), counting(finds, 'find')]
+			.filter((c) => c !== '')
+			.join(', ')
 	);
 
 	let open = $state(false);
