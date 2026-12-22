@@ -2,7 +2,7 @@ use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 use crate::session_state::actors::SessionView;
-use crate::session_state::{KindRule, Lifecycle, SessionKind};
+use crate::session_state::{KindRule, LaunchedFor, Launcher, Lifecycle, SessionKind};
 use crate::store::persistence::{PersistError, PersistHandle};
 
 #[derive(Debug, sqlx::FromRow)]
@@ -11,6 +11,8 @@ struct ViewRow {
     session_uuid: Option<Uuid>,
     kind: Option<String>,
     kind_rule: Option<String>,
+    launcher: Option<String>,
+    launched_for: Option<serde_json::Value>,
     lifecycle: Option<String>,
     last_active_at: Option<DateTime<Utc>>,
     ended_at: Option<DateTime<Utc>>,
@@ -24,6 +26,8 @@ impl From<ViewRow> for SessionView {
             session_uuid: row.session_uuid,
             kind: row.kind.as_deref().and_then(SessionKind::parse),
             kind_rule: row.kind_rule.as_deref().and_then(KindRule::parse),
+            launcher: row.launcher.as_deref().and_then(Launcher::parse),
+            launched_for: LaunchedFor::of_stored(row.launched_for.as_ref()),
             lifecycle: row
                 .lifecycle
                 .as_deref()

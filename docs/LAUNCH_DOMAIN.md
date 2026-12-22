@@ -2,7 +2,7 @@
 title: Launch Domain
 status: active
 created: 2026-09-17
-updated: 2026-12-08
+updated: 2026-12-22
 summary: mike's own terminal launcher — the TerminalBackend trait and its adapters, the mike spawn CLI verbs, the spawn_session/list_launches/kill_session MCP tools, how a launch's lifecycle is observed, and how mike runs a fleet of launched sessions.
 ---
 
@@ -345,6 +345,37 @@ adapter's tracked pid) — there is no interactive window-close dialog to answer
 process under it can still take on the order of ten to twenty seconds to exit after the surface
 is gone, so `list_launches`/`mike spawn list` reporting the surface closed is not by itself proof
 the process has too.
+
+### What a launcher says about a session
+
+A program that starts Claude Code sessions through mike names itself and its reason in one request header,
+`x-session-origin` (temet-ai/mike#695). It sets it with Claude Code's own `ANTHROPIC_CUSTOM_HEADERS`, so every
+request of the session carries it:
+
+```sh
+session=$(uuidgen | tr 'A-Z' 'a-z')
+ANTHROPIC_CUSTOM_HEADERS="x-session-origin: launcher=temet_work; issue=temet-ai/mike#629; stage=review; role=reviewer; session=$session" \
+  claude --session-id "$session" …
+```
+
+The value is `key=value` pairs separated by `;`. Unknown keys are ignored.
+
+| Key | Meaning |
+|---|---|
+| `launcher` | Required. `person`, `mike_spawn`, `mike_fleet`, `temet_herdr`, `temet_work`, `ask_kit` or `mike_job`. Any other name is recorded as `other_program`, with the name in `program` |
+| `session` | The session's own id, the one it runs with. Required from every launcher but `ask_kit`, whose warm sessions get their id later. mike ignores a header whose `session` is not the request's `x-claude-code-session-id`: a `claude` started inside the session inherits the environment and is not the launcher's |
+| `issue` | `owner/repo#number`; the session page links it, and `/api/sessions?issue=` takes it whole or as `repo#number` |
+| `step`, `stage`, `role`, `purpose` | Which part of the work this session does, such as `stage=review; role=reviewer` or `purpose=label` |
+| `run` or `run_id`, `seat`, `launch` or `launch_id` | The run, its seat, or the launch row |
+| `asker`, `kit`, `ask` | The session that asked, the kit and the ask, for `ask_kit` |
+| `job` | The mike job, such as `wright_engineer` or `memory_review` |
+
+mike keeps the header in the captured request and drops it before the request goes upstream. A session without
+the header is not unknown: mike works out the launcher from its launch row, Wright run, folder, first prompt
+or entrypoint. `mike spawn` and fleet seats need no header, because their `launch.launches` row says the same.
+mike's own captured runs send it: Wright's sandbox (`wright/investigate/sandbox.rs`, `job=wright_<mode>`) and
+`scripts/memory-review` (`job=memory_review`). The rules, their ranks and who reads the result are in
+[`ARCHITECTURE.md` §18c](ARCHITECTURE.md#18c-session-state).
 
 ### How a session ends
 

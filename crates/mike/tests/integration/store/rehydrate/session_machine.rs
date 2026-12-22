@@ -25,6 +25,8 @@ async fn listed_ids(pool: &sqlx::PgPool, machine: &str) -> anyhow::Result<Vec<St
             min_request_count: None,
             project_id: None,
             machine: Some(machine),
+            launchers: &[],
+            issue: None,
         },
     )
     .await?;
@@ -77,6 +79,8 @@ async fn stamped_session_lists_its_machine_and_the_machine_filter_selects_it() -
             min_request_count: None,
             project_id: None,
             machine: None,
+            launchers: &[],
+            issue: None,
         },
     )
     .await?;

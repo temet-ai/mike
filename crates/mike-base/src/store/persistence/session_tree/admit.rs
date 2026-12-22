@@ -116,8 +116,9 @@ struct Existing {
     location_uuid: Option<Uuid>,
     root_path: Option<String>,
     project_resolution: String,
-    cwd_missing: bool,
+    cwd: Option<String>,
     kind_rule: Option<String>,
+    launcher_rule: Option<String>,
     seat_role: Option<String>,
     client: Option<String>,
     client_version: Option<String>,
@@ -128,7 +129,9 @@ struct Existing {
 impl Existing {
     fn facts(&self) -> AdmittedFacts {
         AdmittedFacts {
+            cwd: self.cwd.clone(),
             kind_rule: self.kind_rule.clone(),
+            launcher_rule: self.launcher_rule.clone(),
             seat_role: self.seat_role.clone(),
             client: self.client.clone(),
             client_version: self.client_version.clone(),
@@ -200,8 +203,7 @@ async fn existing(
         r#"SELECT s.id, s.project_id, s.machine_uuid, s.location_uuid, s.placement_revision,
                   CASE WHEN p.project_path <> $2 THEN COALESCE(p.merged_into_id,p.id) END AS canonical_project,
                   l.root_path AS "root_path?", s.project_resolution,
-                  s.cwd IS NULL AS "cwd_missing!",
-                  s.kind_rule, s.seat_role, s.client, s.client_version, s.permission_mode,
+                  s.cwd, s.kind_rule, s.launcher_rule, s.seat_role, s.client, s.client_version, s.permission_mode,
                   s.parent_session_id
              FROM sessions.sessions s
              JOIN projects.projects p ON p.id = s.project_id
@@ -247,7 +249,7 @@ async fn complete(
     mut row: Existing,
     sighting: &Sighting,
 ) -> Result<Admission, PersistError> {
-    let fills_cwd = row.cwd_missing && sighting.cwd.is_some();
+    let fills_cwd = row.cwd.is_none() && sighting.cwd.is_some();
     if row.machine_uuid.is_none() || fills_cwd {
         sqlx::query_scalar!(
             "UPDATE sessions.sessions s

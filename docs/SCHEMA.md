@@ -2,7 +2,7 @@
 title: Database Schema Reference
 status: active
 created: 2026-05-01
-updated: 2026-12-17
+updated: 2026-12-22
 summary: Reference for mike's multi-schema Postgres database — tables, columns, FKs, indexes, views, and triggers. The migrations are the source of truth.
 ---
 
@@ -479,6 +479,9 @@ facts, all nullable with no default. Who writes each and how readers use them:
 |---|---|---|
 | `kind` | `TEXT NULL` | CHECK `sessions_kind_check`: `interactive`, `print`, `ask_kit`, `fleet_seat`, `template`, `workflow`, `subagent`, `wright_engineer`, `codex`, `agy`, `stage`, `unknown` (`stage` since `20261230100000`) |
 | `kind_rule` | `TEXT NULL` | CHECK `sessions_kind_rule_check`: `launch_seat`, `wright`, `codex`, `ask_kit_cwd`, `stage_cwd`, `entrypoint_sdk`, `path`, `probe`, `jev_probe`, `probe_rejected`, `lane`, `legacy_class`, `launch_plain`, `entrypoint_cli`, `flow`, `none`. Changed only when `sessions.kind_rule_supersedes(new, stored)` |
+| `launcher` | `TEXT NULL` | Who started the session (`20261231211300`, #695). CHECK `sessions_launcher_check`: `person`, `mike_spawn`, `mike_fleet`, `temet_herdr`, `temet_work`, `ask_kit`, `mike_job`, `other_program`; NULL when nothing says |
+| `launcher_rule` | `TEXT NULL` | CHECK `sessions_launcher_rule_check`: `header`, `launch`, `wright`, `ask_kit_cwd`, `temet_cwd`, `prompt`, `entrypoint_sdk`, `entrypoint_cli`, `none`. Changed only when `sessions.launcher_rule_supersedes(new, stored)` |
+| `launched_for` | `JSONB NULL` | What the session was started for: an object (CHECK `sessions_launched_for_check`) with any of `issue`, `step`, `stage`, `role`, `purpose`, `run_id`, `seat`, `launch_id`, `asker`, `kit`, `ask`, `job`, `program`; NULL when nothing is known |
 | `seat_role` | `TEXT NULL` | CHECK `sessions_seat_role_check`: `plain`, `template`, `fork`; set for launched sessions |
 | `client`, `client_version` | `TEXT NULL` | The client (for example `claude_code`) and its version: first sight, then the session's main-lane requests, Codex observations (`copy_runtime_session_facts`), and Remote Control, which fills `client_version` only when it is NULL (`fill_client_version`) |
 | `permission_mode` | `TEXT NULL` | From the sighting, the launch's `--permission-mode`, or `dontAsk` for a Wright investigation |
@@ -494,7 +497,8 @@ facts, all nullable with no default. Who writes each and how readers use them:
 The CHECKs and the foreign key were added `NOT VALID` with a 2-second lock timeout and validated in the
 next migration, which does not block writers. Indexes: `sessions_parent_session_idx` on
 `parent_session_id WHERE parent_session_id IS NOT NULL`, and `sessions_kind_pending_idx`
-(`20261213100005`) on `id WHERE kind IS NULL OR kind_rule = 'none'`, the hourly sweep's kind candidates.
+(`20261213100005`) on `id WHERE kind IS NULL OR kind_rule = 'none'`, the hourly sweep's kind candidates, and
+`sessions_launcher_pending_idx` (`20261231211300`) on `id WHERE launcher IS NULL`, its launcher candidates.
 Migration `20261213100011` copied the Codex facts of the existing `runtime.session_facts` rows onto their
 session rows (client, version, model and window through `coalesce(new, stored)`, kind `codex` where none,
 `runtime_ended` for a terminal lifecycle the view did not already read as ended).
@@ -506,6 +510,8 @@ and a parity test.
 |---|---|
 | `sessions.kind_rule_rank(rule text) → integer` | IMMUTABLE. 13 for `launch_seat` down to 1 for `none`; `ask_kit_cwd` and `stage_cwd` share 10; the three probe rules share 7; NULL for an unknown rule |
 | `sessions.kind_rule_supersedes(new text, old text) → boolean` | IMMUTABLE. True when `old` is NULL, `new` ranks higher, or `old = 'probe'` and `new = 'probe_rejected'` |
+| `sessions.launcher_rule_rank(rule text) → integer` | IMMUTABLE (`20261231211300`). 9 for `header` down to 1 for `none`; NULL for an unknown rule |
+| `sessions.launcher_rule_supersedes(new text, old text) → boolean` | IMMUTABLE. True when `old` is NULL or `new` ranks higher |
 | `sessions.session_class_of(kind text) → text` | IMMUTABLE. The old `memory.turn_facts.session_class` code: `interactive`, `stage`, `unknown` → `operator`; `print`, `ask_kit`, `wright_engineer`, `codex`, `agy` → `synthetic`; the other four to themselves; NULL → NULL |
 | `sessions.lifecycle(last_seen, last_heartbeat_at, ended_at, lease_renewed_at, released_at) → text` | STABLE. `ended` when the later of the two ends is at or after the latest activity (or there is an end and no activity); `active` with a request in the last 15 minutes; `open` with a heartbeat or lease renewal in the last 15 minutes; `idle` otherwise |
 | `sessions.effective_end(…same five…) → timestamptz` | STABLE. The later of the two ends when the lifecycle is `ended`, else NULL |
@@ -5417,8 +5423,8 @@ Grain: one row per judge run per session. Re-runs under the same `(session_id, j
 | `created_at` | `TIMESTAMPTZ NOT NULL DEFAULT NOW()` | |
 | `mode` | `TEXT NOT NULL DEFAULT 'live'` | `live` (the production judge; every row before migration `20260925000500`), `shadow` or `eval` (a `mike eval run --role session_judge` item). Every reader of "the session's verdict" filters `mode = 'live'`; `tests/schema/session_verdict_readers.rs` keeps it so |
 | `end_turn_id` | `BIGINT NULL` | The ending turn (the last settled genuine operator turn) the end label applies to; no FK |
-| `end_label` | `TEXT NULL` | `done`, `closed_in_frustration`, `cut_off_neutral`, `fleet_seat` or `unclear`; an operator gold `session_end` label in `eval.labels` wins at read time |
-| `end_source`, `end_rule`, `end_confidence`, `end_evidence` | `TEXT NULL` | `llm` or `deterministic`; the rule that decided it (`fleet-seat-v1`; `done-v1` only on rows written before 2026-11-25, since the judge no longer applies it); the confidence; the full evidence quote |
+| `end_label` | `TEXT NULL` | `done`, `closed_in_frustration`, `cut_off_neutral`, `fleet_seat`, `program_run` (`20261231211302`, #695) or `unclear`; an operator gold `session_end` label in `eval.labels` wins at read time |
+| `end_source`, `end_rule`, `end_confidence`, `end_evidence` | `TEXT NULL` | `llm` or `deterministic`; the rule that decided it (`program-v1` for a session a program started, `fleet-seat-v1`; `done-v1` only on rows written before 2026-11-25, since the judge no longer applies it); the confidence; the full evidence quote |
 | `failure`, `failure_tags`, `severity` | `TEXT`, `TEXT[]`, `TEXT` | What went wrong, up to three tags from the labelling-rubric vocabulary, and how badly |
 | `rubric_id`, `slices`, `as_of`, `digest_version`, `input_text`, `llm_output` | | The v3 judge's rubric, the dossier render it read (whole) and its raw output |
 | `generation_id`, `cost_usd`, `prompt_tokens`, `completion_tokens`, `latency_ms` | | The call's usage |
@@ -8247,7 +8253,8 @@ Added in migration `20260925000500_session_end_classification.sql`. One row per 
 row (`mode = 'eval'`) holding the whole input and output, the model's own `llm_end_label`, the
 deterministic rule whose conditions held (`rule_fired`, recorded whether or not the run applied it), the
 `effective_end_label` and the two correctness flags. `mike eval gate --role session_judge` scores four
-variants (model only, +fleet-seat-v1, +done-v1, both) from it. Read at
+variants (model only, +fleet-seat-v1, +done-v1, both) from it; `program-v1` applies in every variant but model
+only, and one that gave `fleet_seat` counts as a `fleet-seat-v1` fire (`eval/session_end/score.rs`). Read at
 `GET /api/eval/runs/{id}/session-end-items` (MCP `list_eval_session_end_items`).
 
 Columns added by the judgement-context migrations (definition as migrated):
@@ -8260,9 +8267,9 @@ Columns added by the judgement-context migrations (definition as migrated):
 | `label_id` | bigint NOT NULL REFERENCES eval.labels(id) |
 | `verdict_id` | bigint NULL REFERENCES session_judges.verdicts(id) ON DELETE SET NULL |
 | `outcome` | text NOT NULL CHECK (outcome IN ('judged', 'refused', 'failed', 'skipped_unresolved')) |
-| `label` | text NOT NULL CHECK (label IN ('done', 'closed_in_frustration', 'cut_off_neutral', 'fleet_seat', 'unclear')) |
+| `label` | text NOT NULL CHECK (label IN ('done', 'closed_in_frustration', 'cut_off_neutral', 'fleet_seat', 'program_run', 'unclear')) |
 | `llm_end_label` | text NULL CHECK (llm_end_label IS NULL OR llm_end_label IN ('done', 'closed_in_frustration', 'cut_off_neutral', 'fleet_seat', 'unclear')) |
-| `rule_fired` | text NULL CHECK (rule_fired IS NULL OR rule_fired IN ('fleet-seat-v1', 'done-v1')) |
+| `rule_fired` | text NULL CHECK (rule_fired IS NULL OR rule_fired IN ('fleet-seat-v1', 'done-v1', 'program-v1')) |
 | `effective_end_label` | text NULL |
 | `llm_frustration_correct` | boolean NULL |
 | `effective_correct` | boolean NULL |

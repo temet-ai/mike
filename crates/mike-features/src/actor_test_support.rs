@@ -3,7 +3,7 @@ use sqlx::PgPool;
 
 use crate::session_state::actors::SessionView;
 use crate::session_state::actors::calls::remember;
-use crate::session_state::{KindRule, Lifecycle, SessionKind};
+use crate::session_state::{KindRule, LaunchedFor, Lifecycle, SessionKind};
 use crate::store::test_support::seed_session_turns;
 
 #[derive(Debug, Clone, Copy)]
@@ -74,6 +74,8 @@ pub fn view(session_id: i64, kind: SessionKind) -> SessionView {
         session_uuid: None,
         kind: Some(kind),
         kind_rule: Some(KindRule::LaunchPlain),
+        launcher: None,
+        launched_for: LaunchedFor::default(),
         lifecycle: Lifecycle::Active,
         last_active_at: Some(Utc::now()),
         ended_at: None,

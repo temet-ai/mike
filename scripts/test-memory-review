@@ -79,6 +79,7 @@ cat >"$SCRATCH/claude" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$@" >"$STUB_DIR/args"
 echo "${ANTHROPIC_BASE_URL:-}" >"$STUB_DIR/base"
+echo "${ANTHROPIC_CUSTOM_HEADERS:-}" >"$STUB_DIR/header"
 cat >"$STUB_DIR/prompt"
 STUB
 chmod +x "$SCRATCH/claude"
@@ -86,7 +87,7 @@ chmod +x "$SCRATCH/claude"
 OUT=""; ERR=""; RC=0; PROMPT=""
 run_job() {
   echo "$1" >"$SCRATCH/mode"; shift
-  rm -f "$SCRATCH/args" "$SCRATCH/prompt" "$SCRATCH/base" "$SCRATCH/asked"
+  rm -f "$SCRATCH/args" "$SCRATCH/prompt" "$SCRATCH/base" "$SCRATCH/header" "$SCRATCH/asked"
   OUT="$(env -u ANTHROPIC_BASE_URL STUB_DIR="$SCRATCH" CLAUDE_BIN="$SCRATCH/claude" MEMORY_REVIEW_RETRY_SECS=0 \
     MIKE_INSPECT_URL="http://127.0.0.1:$(cat "$SCRATCH/port")" "$JOB" "$@" 2>"$SCRATCH/err" </dev/null)"
   RC=$?
@@ -115,8 +116,12 @@ check "the window is given" "from 2026-12-16T05:20:00Z to $UNTIL" "$PROMPT"
 check "the note's value is asked for" "set project_reviews_until to \"$UNTIL\"" "$PROMPT"
 same "the route was read twice" 2 "$(grep -c project-reviews "$SCRATCH/asked")"
 ARGS="$(cat "$SCRATCH/args")"
-same "claude runs headless, and the prompt is not an argument" "-p --model opus --permission-mode bypassPermissions --disallowedTools Edit Write NotebookEdit" "$(tr '\n' ' ' <<<"$ARGS" | sed 's/ *$//')"
+SESSION="$(sed -n '3p' <<<"$ARGS")"
+ORIGIN="x-session-origin: launcher=mike_job; job=memory_review; session="
+[[ "$SESSION" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] && ok "the session has an id of its own" || bad "the session has an id of its own" "$SESSION"
+same "claude runs headless, and the prompt is not an argument" "-p --session-id $SESSION --model opus --permission-mode bypassPermissions --disallowedTools Edit Write NotebookEdit" "$(tr '\n' ' ' <<<"$ARGS" | sed 's/ *$//')"
 same "claude goes through the proxy" "http://localhost:9988" "$(cat "$SCRATCH/base")"
+same "the origin header names the same session" "$ORIGIN$SESSION" "$(cat "$SCRATCH/header")"
 
 run_job flaky
 check "a page that fails once is read again" FINDING-THREE "$PROMPT"
@@ -146,6 +151,11 @@ same "--print exits 0" 0 "$RC"
 check "--print shows the first page" FINDING-TWO "$OUT"
 check "--print shows the second page" FINDING-THREE "$OUT"
 check "--print shows the brief" 'Keep "this" $HOME `line` as it is.' "$OUT"
+run_job pages --dry-run
+same "--dry-run exits 0" 0 "$RC"
+SESSION="$(sed -n 's/^session: --session-id //p' <<<"$OUT")"
+[[ -n "$SESSION" ]] && ok "--dry-run shows the session id" || bad "--dry-run shows the session id" "${OUT:0:300}"
+same "--dry-run shows the header with that session" "header:  $ORIGIN$SESSION" "$(grep '^header: ' <<<"$OUT")"
 [[ ! -e "$SCRATCH/args" ]] && ok "--print never starts claude" || bad "--print never starts claude" "$(cat "$SCRATCH/args")"
 
 echo "memory-review: $pass passed, $fail failed"

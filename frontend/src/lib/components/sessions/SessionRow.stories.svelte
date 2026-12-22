@@ -22,6 +22,8 @@
 		last_seen: '2026-06-20T09:45:00Z',
 		pending_inbox_count: 2,
 		pinned: false,
+		launcher: 'temet_work',
+		launched_for: { issue: 'temet-ai/mike#629', stage: 'review' },
 		originating_operator_prompt:
 			'Implement JWT-based auth middleware for the Express API. It should validate tokens, handle expiry, and attach the decoded user to req.user.'
 	});
@@ -94,6 +96,9 @@
 		);
 		await expect(rowWrap.querySelector('.ssn-detail-meta')?.textContent).toContain('12,000');
 		await expect(rowWrap.querySelector('.ssn-detail-meta')?.textContent).toContain('$0.42');
+		await expect(rowWrap.querySelector('.ssn-detail-meta')?.textContent).toContain(
+			'STARTED BY temet-work'
+		);
 
 		const copyBtn = rowWrap.querySelector('button[aria-label="Copy full session id"]');
 		await expect(copyBtn, 'CopyIconButton should render for the row').toBeTruthy();

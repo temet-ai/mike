@@ -122,6 +122,8 @@ pub struct WorkspaceRosterRow {
     pub last_request_at: Option<DateTime<Utc>>,
     pub newest_request_number: Option<i64>,
     pub machine: Option<super::session_machine::MachineRef>,
+    pub launcher: Option<String>,
+    pub launched_for: Option<serde_json::Value>,
     pub channel_present: bool,
     pub channel_cse_id: Option<String>,
     pub heartbeat_age_seconds: Option<i64>,

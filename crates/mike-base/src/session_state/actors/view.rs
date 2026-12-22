@@ -1,6 +1,6 @@
 use chrono::{DateTime, Utc};
 
-use crate::session_state::{KindRule, Lifecycle, SessionKind};
+use crate::session_state::{KindRule, LaunchedFor, Launcher, Lifecycle, SessionKind};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionView {
@@ -8,6 +8,8 @@ pub struct SessionView {
     pub session_uuid: Option<uuid::Uuid>,
     pub kind: Option<SessionKind>,
     pub kind_rule: Option<KindRule>,
+    pub launcher: Option<Launcher>,
+    pub launched_for: LaunchedFor,
     pub lifecycle: Lifecycle,
     pub last_active_at: Option<DateTime<Utc>>,
     pub ended_at: Option<DateTime<Utc>>,
@@ -21,6 +23,8 @@ impl SessionView {
             session_uuid: None,
             kind: None,
             kind_rule: None,
+            launcher: None,
+            launched_for: LaunchedFor::default(),
             lifecycle: Lifecycle::Active,
             last_active_at: None,
             ended_at: None,

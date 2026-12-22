@@ -20,7 +20,11 @@
 # cannot be read the run goes on without them and asks for no such value, so the
 # next run is given them.
 #
-# Usage: scripts/memory-review [--print]   --print shows the command and brief, runs nothing.
+# The run names itself to mike with the request header x-session-origin (docs/LAUNCH_DOMAIN.md), so
+# its session is recorded as mike's own job and not as one a person opened.
+#
+# Usage: scripts/memory-review [--dry-run]   --dry-run (or --print) shows the command, the header
+# and the brief, runs nothing.
 # Environment: MEMORY_REVIEW_MODEL (default opus), CLAUDE_BIN, ANTHROPIC_BASE_URL,
 # MIKE_INSPECT_URL (default http://127.0.0.1:9989), MEMORY_REVIEW_RETRY_SECS (default 5).
 set -uo pipefail
@@ -30,7 +34,7 @@ model="${MEMORY_REVIEW_MODEL:-opus}"
 print=0
 for arg in "$@"; do
   case "$arg" in
-    --print) print=1 ;;
+    --dry-run | --print) print=1 ;;
     *) echo "memory-review: unknown argument $arg" >&2; exit 2 ;;
   esac
 done
@@ -106,10 +110,20 @@ prompt="$brief
 
 $(project_reviews)"
 
+# mike takes the header only when it names the session of the request that carries it.
+session="$( (uuidgen || cat /proc/sys/kernel/random/uuid) 2>/dev/null | tr '[:upper:]' '[:lower:]')"
+if [[ -z "$session" ]]; then
+  echo "memory-review: no session id (uuidgen is missing)" >&2
+  exit 1
+fi
+origin="x-session-origin: launcher=mike_job; job=memory_review; session=$session"
+
 if (( print )); then
   echo "claude:  $claude_bin"
   echo "model:   $model"
   echo "cwd:     $root"
+  echo "session: --session-id $session"
+  echo "header:  $origin"
   printf '%s\n' "$prompt"
   exit 0
 fi
@@ -117,7 +131,9 @@ fi
 cd "$root" || exit 1
 # On standard input: Linux allows one argument only 128 KB.
 exec env ANTHROPIC_BASE_URL="${ANTHROPIC_BASE_URL:-http://localhost:9988}" \
+  ANTHROPIC_CUSTOM_HEADERS="$origin" \
   "$claude_bin" -p \
+    --session-id "$session" \
     --model "$model" \
     --permission-mode bypassPermissions \
     --disallowedTools Edit Write NotebookEdit < <(printf '%s\n' "$prompt")

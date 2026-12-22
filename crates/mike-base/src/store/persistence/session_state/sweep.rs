@@ -15,11 +15,13 @@ pub struct SweepPass {
     pub lapse_statements: usize,
     pub kinds_filled: u64,
     pub kind_statements: usize,
+    pub launchers_filled: u64,
+    pub launcher_statements: usize,
 }
 
 impl SweepPass {
     pub fn changed(&self) -> bool {
-        self.lapsed > 0 || self.kinds_filled > 0
+        self.lapsed > 0 || self.kinds_filled > 0 || self.launchers_filled > 0
     }
 }
 
@@ -76,11 +78,14 @@ impl PersistHandle {
     pub async fn sweep_session_state(&self) -> Result<SweepPass, PersistError> {
         let (lapsed, lapse_statements) = self.end_lapsed_sessions().await?;
         let (kinds_filled, kind_statements) = self.fill_pending_kinds().await?;
+        let (launchers_filled, launcher_statements) = self.fill_pending_launchers().await?;
         Ok(SweepPass {
             lapsed,
             lapse_statements,
             kinds_filled,
             kind_statements,
+            launchers_filled,
+            launcher_statements,
         })
     }
 

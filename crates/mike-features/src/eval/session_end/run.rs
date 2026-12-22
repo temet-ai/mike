@@ -5,7 +5,7 @@ use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use super::score::{EndItem, score_session_end_run};
+use super::score::{EndItem, credited_rule, score_session_end_run};
 use crate::dossier::render::RENDERER_VERSION;
 use crate::dossier::view::types::{AsOf, AsOfMode};
 use crate::judge_worker::session_end::config::SessionJudgeV3Config;
@@ -268,7 +268,7 @@ async fn judge_all(
             scored.push(EndItem {
                 gold: item.label.clone(),
                 llm: r.llm_end_label.map(str::to_owned),
-                rule_fired: r.rule_fired.map(str::to_owned),
+                rule_fired: credited_rule(r.rule_fired, r.effective),
             });
         }
     }
@@ -283,7 +283,7 @@ pub fn end_items_from_rows(
         .map(|r| EndItem {
             gold: r.label.clone(),
             llm: r.llm_end_label.clone(),
-            rule_fired: r.rule_fired.clone(),
+            rule_fired: credited_rule(r.rule_fired.as_deref(), r.effective_end_label.as_deref()),
         })
         .collect()
 }

@@ -395,6 +395,8 @@ pub(crate) fn sample_session_summary_row_matching_view() -> SessionSummaryRow {
         projects_touched: Vec::new(),
         project_uuid: None,
         kind: None,
+        launcher: None,
+        launched_for: None,
         lifecycle: "idle".to_string(),
         ended_at: None,
         ended_reason: None,

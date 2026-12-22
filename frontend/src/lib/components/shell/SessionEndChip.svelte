@@ -22,6 +22,8 @@
 		cut_off_neutral:
 			'The session stopped for a reason outside the work, such as a limit or a restart.',
 		fleet_seat: 'A fleet seat that ran its brief; its end says nothing about the operator.',
+		program_run:
+			'A program started this session and ended it; its end says nothing about the operator.',
 		unclear: 'The evidence does not say why the session ended.'
 	};
 
