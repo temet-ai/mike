@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::sync::OnceLock;
 
 use sqlx::AssertSqlSafe;
 use sqlx::migrate::Migrator;
@@ -6,24 +7,16 @@ use sqlx::postgres::PgPoolOptions;
 use sqlx::{Executor, PgPool};
 
 use super::url::{extract_db_name, extract_host_port, replace_db_name};
-use crate::store::persistence::migrations::installed_migrator;
+use crate::store::persistence::migrations::{installed_migrator, source};
 
-static TEMPLATE_DB_NAME: tokio::sync::OnceCell<String> = tokio::sync::OnceCell::const_new();
+static TEMPLATE_DB_NAME: OnceLock<String> = OnceLock::new();
 
-async fn template_db_name() -> anyhow::Result<&'static str> {
-    let name = TEMPLATE_DB_NAME
-        .get_or_try_init(|| async {
-            use sha2::{Digest, Sha256};
-            let mut hasher = Sha256::new();
-            for m in installed_migrator().await?.iter() {
-                hasher.update(m.version.to_le_bytes());
-                hasher.update(&m.checksum);
-            }
-            let digest = hex::encode(&hasher.finalize()[..6]);
-            anyhow::Ok(format!("{TEMPLATE_NAME_PREFIX}{digest}"))
-        })
-        .await?;
-    Ok(name.as_str())
+fn template_db_name() -> anyhow::Result<&'static str> {
+    if let Some(name) = TEMPLATE_DB_NAME.get() {
+        return Ok(name);
+    }
+    let fingerprint = source::fingerprint(&source::folder()?)?;
+    Ok(TEMPLATE_DB_NAME.get_or_init(|| format!("{TEMPLATE_NAME_PREFIX}{fingerprint}")))
 }
 
 const DEV_DB_NAME: &str = "claude_proxy";
@@ -40,7 +33,7 @@ const SWEEP_NAME_PREFIX: &str = "claude_proxy_test_";
 
 const TEMPLATE_NAME_PREFIX: &str = "claude_proxy_test_template_";
 
-const TEMPLATE_SWEEP_MIN_AGE_MINUTES: i32 = 24 * 60;
+const TEMPLATE_SWEEP_MIN_AGE_MINUTES: i32 = 2 * 60;
 
 pub fn guard_against_dev_db(admin_url: &str) -> anyhow::Result<()> {
     let db = extract_db_name(admin_url)?;
@@ -85,7 +78,7 @@ async fn refuse_instance_hosting(admin_url: &str, marker_db: &str) -> anyhow::Re
 }
 
 pub async fn prepare_template_db(admin_url: &str) -> anyhow::Result<()> {
-    let template_name = template_db_name().await?;
+    let template_name = template_db_name()?;
     let admin_pool = connect_single(admin_url).await?;
     if template_is_ready(&admin_pool, template_name).await? {
         admin_pool.close().await;
@@ -155,7 +148,7 @@ fn is_missing_template<T>(res: &Result<T, sqlx::Error>) -> bool {
 }
 
 pub async fn create_database_from_template(admin_url: &str, db_name: &str) -> anyhow::Result<()> {
-    let template_name = template_db_name().await?;
+    let template_name = template_db_name()?;
     let admin_pool = connect_single(admin_url).await?;
     let stmt =
         format!("CREATE DATABASE \"{db_name}\" TEMPLATE \"{template_name}\" STRATEGY FILE_COPY");
@@ -200,7 +193,7 @@ pub async fn ensure_run_db(admin_url: &str, run_db: &str) -> anyhow::Result<()> 
         .fetch_optional(&admin_pool)
         .await?;
         if exists.is_none() {
-            let template_name = template_db_name().await?;
+            let template_name = template_db_name()?;
             sweep_orphan_test_dbs(&admin_pool, run_db).await?;
             sweep_stale_templates(
                 &admin_pool,
