@@ -106,7 +106,7 @@ impl Fixture {
     }
 }
 
-fn lesson(id: i64, route: &'static str, score: Option<f64>) -> SuppliedLesson {
+pub fn lesson(id: i64, route: &'static str, score: Option<f64>) -> SuppliedLesson {
     SuppliedLesson {
         lesson_id: id,
         route,

@@ -53,6 +53,10 @@ const RECENT: usize = 3;
 
 pub const RECENT_REACTIONS_HEADING: &str = "RECENT OPERATOR REACTIONS (newest first):";
 
+fn opened_by_a_person(opened_by: Option<&str>) -> bool {
+    matches!(opened_by, None | Some("operator"))
+}
+
 pub fn recent_reactions(inputs: &DossierInputs) -> Vec<RecentReaction> {
     let resolved = resolutions(inputs);
     let prompts: HashMap<i64, &str> = inputs
@@ -64,7 +68,7 @@ pub fn recent_reactions(inputs: &DossierInputs) -> Vec<RecentReaction> {
     let mut closed: Vec<_> = inputs
         .turns
         .iter()
-        .filter(|t| t.closed_at.is_some() && t.opened_by.as_deref() != Some("machine"))
+        .filter(|t| t.closed_at.is_some() && opened_by_a_person(t.opened_by.as_deref()))
         .collect();
     closed.sort_by_key(|t| (t.closed_at, t.turn_id));
     closed

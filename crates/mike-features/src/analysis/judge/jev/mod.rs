@@ -1,12 +1,16 @@
 pub mod compose;
+pub mod program_questions;
 pub mod questions;
 pub mod state;
 
 #[cfg(test)]
 mod tests;
 
+use std::collections::BTreeMap;
+
 use serde_json::json;
 
+use crate::llm::decisions::Question;
 use crate::llm::decisions::point::{Asked, Decider};
 use crate::llm::decisions::record::DecisionSubject;
 pub use compose::{Composed, UNCERTAIN_BELOW, YES, compose};
@@ -31,9 +35,25 @@ pub(crate) fn askable(facts: &TurnFacts<'_>) -> bool {
     !facts.assistant_text.trim().is_empty()
 }
 
+pub fn question_set(facts: &TurnFacts<'_>) -> &'static str {
+    if facts.asked_by_a_program() {
+        program_questions::PROGRAM_QUESTION_SET
+    } else {
+        QUESTION_SET
+    }
+}
+
+pub fn questions_for(facts: &TurnFacts<'_>, shape: Shape) -> BTreeMap<String, Question> {
+    if facts.asked_by_a_program() {
+        program_questions::program_questions(shape)
+    } else {
+        questions::questions(shape)
+    }
+}
+
 pub fn effective_shape(facts: &TurnFacts<'_>, shape: Shape) -> Shape {
     match shape {
-        Shape::TwoAxis { has_next: true } if state::present(facts.next_message).is_none() => {
+        Shape::TwoAxis { has_next: true } if facts.next_prompt().is_none() => {
             Shape::TwoAxis { has_next: false }
         }
         other => other,
@@ -58,9 +78,9 @@ pub async fn decide(
     });
     let asked = decider
         .ask(
-            QUESTION_SET,
+            question_set(facts),
             state::state(facts, with_next),
-            questions::questions(shape),
+            questions_for(facts, shape),
             subject(facts),
             thresholds,
         )

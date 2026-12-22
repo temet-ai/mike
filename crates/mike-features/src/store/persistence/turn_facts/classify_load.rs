@@ -9,6 +9,9 @@ pub struct PromptToClassify {
     pub last_user_message: String,
     pub author: String,
     pub has_agent_id: bool,
+    pub user_agent: Option<String>,
+    pub launcher: Option<String>,
+    pub has_brief: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,23 +51,30 @@ impl crate::store::persistence::dossier_repo::DossierDb<'_> {
         classifier_version: &str,
     ) -> Result<Vec<PromptToClassify>, PersistError> {
         crate::metrics::time_db("load_prompts_needing_classification", async move {
-            Ok(sqlx::query_as!(
+            Ok(sqlx::query_file_as!(
                 PromptToClassify,
-                r#"SELECT r.id AS request_id, r.session_id,
-                          r.human_prompt, r.last_user_message,
-                          COALESCE(ak.code, 'operator') AS "author!",
-                          (r.claude_code_agent_id IS NOT NULL) AS "has_agent_id!"
-                     FROM requests.requests r
-                     JOIN requests.turn_types tt ON tt.id = r.turn_type_id AND tt.code = 'user_prompt'
-                     JOIN requests.turn_origins o ON o.id = r.turn_origin_id
-                                                 AND o.code IN ('primary', 'primary_first')
-                     LEFT JOIN requests.author_kinds ak ON ak.id = r.author_kind_id
-                     LEFT JOIN prompt_kinds.classifications c ON c.request_id = r.id
-                    WHERE r.session_id = ANY($1)
-                      AND (c.id IS NULL OR c.classifier_version IS DISTINCT FROM $2)
-                    ORDER BY r.id"#,
+                "src/store/persistence/turn_facts/prompts_pending.sql",
                 session_ids,
                 classifier_version,
+            )
+            .fetch_all(&self.pool)
+            .await?)
+        })
+        .await
+    }
+
+    pub async fn load_operator_prompts_typed_in_loops(
+        self,
+        session_ids: &[i64],
+    ) -> Result<Vec<PromptToClassify>, PersistError> {
+        if session_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        crate::metrics::time_db("load_operator_prompts_typed_in_loops", async move {
+            Ok(sqlx::query_file_as!(
+                PromptToClassify,
+                "src/store/persistence/turn_facts/prompts_typed_in_loops.sql",
+                session_ids,
             )
             .fetch_all(&self.pool)
             .await?)

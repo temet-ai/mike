@@ -35,16 +35,18 @@ SELECT
      LIMIT 1
  ) newest ON TRUE
  LEFT JOIN LATERAL (
-     -- Drive from classifications scoped to (session_id, kind_id='operator')
-     -- so the planner can use idx_pk_classifications_session_kind and stop
-     -- early on the first matching request_id ASC. The kind_id is resolved
-     -- via an uncorrelated subquery (runs once, not per outer row).
+     -- Drive from classifications scoped to (session_id, kind_id) so the
+     -- planner can use idx_pk_classifications_session_kind. A session is
+     -- named after its first prompt, a person's or its launcher's. The kind
+     -- ids are resolved via an uncorrelated subquery (runs once, not per
+     -- outer row).
      SELECT COALESCE(ot.user_prompt, sr.human_prompt) AS user_prompt
        FROM (
            SELECT pk_cls.request_id
              FROM prompt_kinds.classifications pk_cls
             WHERE pk_cls.session_id = $1
-              AND pk_cls.kind_id = (SELECT id FROM prompt_kinds.kinds WHERE code = 'operator')
+              AND pk_cls.kind_id IN (SELECT id FROM prompt_kinds.kinds
+                                      WHERE code IN ('operator', 'launcher-prompt'))
             ORDER BY pk_cls.request_id ASC
             LIMIT 1
        ) first_cls
