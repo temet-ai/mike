@@ -399,10 +399,9 @@ setting now rebuilds only `mike-lessons` and `mike`.
 - **Measured, one run each.** Rebuilding the unit tests on a 4-core container after one blank line
   in `mike-features/src/lib.rs`, from a warm build: 41.9 s before, 36.8 s after. Crate `mike`'s own
   units are 27.1 s of the first and 23.5 s of the second; the incremental cache already spared most
-  of the untouched setup code. In CI, which builds without that cache, the "Compile the tests" step
-  of "mike units" went from 5 min 18 s to 4 min 43 s, and from the start of `mike-lessons` to the end
-  of the build from 3 min 21 s to 3 min 1 s. The second runner was also faster on the crates below,
-  so part of that is the runner.
+  of the untouched setup code. The whole "mike units" build without that cache, on the same machine:
+  5 min 11 s before, 4 min 36 s after, with crate `mike`'s own units at 190 s and 163 s. Single CI
+  runs do not show it: the same step took between 3 min 30 s and 7 min 4 s on 18 runs of one day.
 
 ### S9 as built: Wright
 
@@ -424,6 +423,10 @@ setting now rebuilds only `mike-lessons` and `mike`.
   (`cross_crate_tests/wright_remedies_*`) or the scheduler's job list stay with crate `mike`.
 - **Accessor.** `persist.wright()` (`wright_repo::WrightPersist`) replaces `persist.web()` for
   Wright's queries, as each split crate has its own.
+- **Measured, one run each, as for S8.** The "mike units" build without an incremental cache:
+  4 min 36 s before, 4 min 17 s after, with crate `mike`'s own units at 163 s and 135 s. The
+  rebuild after a blank line in `mike-features/src/lib.rs`, with the cache: crate `mike`'s own units
+  at 23.5 s and 21.6 s; the totals, 36.8 s and 37.5 s, differ by less than their noise.
 
 ## Consequences
 
