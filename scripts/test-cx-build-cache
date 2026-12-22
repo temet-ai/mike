@@ -244,11 +244,13 @@ out="$(plain MBX_BIN="$fake" MBX_CACHE_DIR="$T/store" bash -c "source '$script_d
 # Build directories of ended sessions are removed; the current one and deploy ones stay.
 tgt="$T/prune/target"
 for s in mbx-old mbx-deploy mbx-recent mbx-mine; do mkdir -p "$tgt/$s/debug/build/x"; touch "$tgt/$s/debug/build/x/f"; done
+mkdir -p "$tgt/mbx-old/.guard"
 find "$tgt/mbx-old" "$tgt/mbx-deploy" -exec touch -t 202001010000 {} +
+touch "$tgt/mbx-old/.guard/sweep" "$tgt/mbx-old/.guard" # the build sweep went by a moment ago
 bash -c "source '$script_dir/lib/preflight-toolchain.sh'; cx_prune_stale_mbx_slots '$tgt/mbx-mine'" 2>/dev/null
 [[ ! -e "$tgt/mbx-old" && -d "$tgt/mbx-deploy" && -d "$tgt/mbx-recent" && -f "$tgt/mbx-mine/.cx-used" ]] \
-  && chk pass "a session directory unused for six hours is removed; recent, deploy and the current one stay" \
-  || chk fail "a session directory unused for six hours is removed; recent, deploy and the current one stay ($(ls -a "$tgt" | tr '\n' ' '))"
+  && chk pass "a session directory unused for six hours is removed, also after a sweep; recent, deploy and the current one stay" \
+  || chk fail "a session directory unused for six hours is removed, also after a sweep; recent, deploy and the current one stay ($(ls -a "$tgt" | tr '\n' ' '))"
 
 if [[ $fail -eq 0 ]]; then echo "CX-BUILD-CACHE: PASS"; exit 0; fi
 echo "CX-BUILD-CACHE: FAIL"

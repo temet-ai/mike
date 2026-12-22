@@ -244,7 +244,9 @@ cx_prune_stale_mbx_slots() {
     name="$(basename "$slot")"
     [[ "$name" == mbx-deploy* ]] && continue
     if [[ "$name" == mbx-* ]]; then
-      [[ -n "$(find "$slot" -maxdepth 4 -mmin "-$age" -print 2>/dev/null | head -1)" ]] && continue
+      # .guard is the build sweep's: it touches one in every directory each six hours, which kept
+      # each nightly run's directory for good.
+      [[ -n "$(find "$slot" -maxdepth 4 -name .guard -prune -o -mmin "-$age" -print 2>/dev/null | head -1)" ]] && continue
       gone="$parent/.mbx-stale-$name-$$"
       mv "$slot" "$gone" 2>/dev/null || continue
     else
