@@ -105,6 +105,22 @@ async fn restart_with_no_live_registry_is_unknown() {
 }
 
 #[tokio::test]
+async fn drain_stopping_run_an_earlier_process_started_returns_at_once_and_stays_unknown()
+-> anyhow::Result<()> {
+    let registry = Registry::default();
+    registry.fence("run").await.stopping_persisted();
+    let snapshot = tokio::select! {
+        biased;
+        snapshot = registry.drain("run", Duration::from_secs(3600)) => snapshot,
+        () = std::future::ready(()) => anyhow::bail!("drain waited for a run that owns nothing"),
+    };
+    assert!(snapshot.stop_requested);
+    assert!(!snapshot.known_in_this_process);
+    assert!(!snapshot.locally_settled());
+    Ok(())
+}
+
+#[tokio::test]
 async fn cancelled_individual_owner_does_not_cancel_shared_or_unrelated_work() -> anyhow::Result<()>
 {
     let registry = Registry::default();
