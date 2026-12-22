@@ -74,8 +74,6 @@ pub async fn seed_two_sessions(
     Ok(())
 }
 
-const TURNS_PER_TRANSACTION: usize = 100;
-
 pub async fn seed_session_turns(
     pool: &PgPool,
     session_id: &str,
@@ -121,23 +119,9 @@ pub async fn seed_session_turns(
     .await?;
     anyhow::ensure!(ts_pairs.len() as i64 == count, "ts pair sanity");
 
-    let turns: Vec<(i64, chrono::DateTime<chrono::Utc>)> = ts_pairs
-        .into_iter()
-        .map(|row| (row.id, row.created_at))
-        .collect();
-    for batch in turns.chunks(TURNS_PER_TRANSACTION) {
-        insert_turns(pool, session_id, project_id, batch).await?;
-    }
-    Ok(())
-}
-
-async fn insert_turns(
-    pool: &PgPool,
-    session_id: &str,
-    project_id: i64,
-    turns: &[(i64, chrono::DateTime<chrono::Utc>)],
-) -> anyhow::Result<()> {
-    let (ids, tss): (Vec<i64>, Vec<chrono::DateTime<chrono::Utc>>) = turns.iter().copied().unzip();
+    let ids: Vec<i64> = ts_pairs.iter().map(|row| row.id).collect();
+    let tss: Vec<chrono::DateTime<chrono::Utc>> =
+        ts_pairs.iter().map(|row| row.created_at).collect();
     sqlx::query!(
         "INSERT INTO memory.operator_turns (
             session_id, project_id,

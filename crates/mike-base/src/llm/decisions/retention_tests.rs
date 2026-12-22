@@ -25,11 +25,11 @@ fn source_files(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 fn prunes_decisions(text: &str) -> bool {
-    let flat = text
-        .to_ascii_lowercase()
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
+    let text = text.to_ascii_lowercase();
+    if !text.contains("decisions") {
+        return false;
+    }
+    let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
     [
         "delete from decisions.",
         "truncate decisions.",

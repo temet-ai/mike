@@ -3,7 +3,7 @@ use std::time::Duration;
 use sqlx::migrate::{Migrate as _, MigrateError, Migration, MigrationType, Migrator};
 use sqlx::{AssertSqlSafe, Connection as _, PgConnection, SqlSafeStr as _};
 
-use super::Installed;
+use super::{Installed, source};
 use crate::store::persistence::PersistError;
 use crate::store::persistence::test_support::{TestDb, TestDbHandle};
 
@@ -22,10 +22,12 @@ fn step(version: i64) -> Migration {
 }
 
 fn binary_with(versions: &[i64]) -> Installed {
-    Installed::new(Migrator {
+    let strict = Migrator {
         migrations: versions.iter().copied().map(step).collect(),
         ..Migrator::DEFAULT
-    })
+    };
+    let serve = source::copy(&strict);
+    Installed::new(strict, serve)
 }
 
 struct Unmigrated {

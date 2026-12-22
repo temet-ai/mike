@@ -11,7 +11,10 @@ use uuid::Uuid;
 use super::FakeTmux;
 use crate::launch::backend::{BackendId, OpenRequest, Placement, TerminalBackend};
 use crate::launch::request::agent_name;
+use crate::launch::stepped_clock::step_clock_between_children;
 use crate::launch::tmux::TmuxBackend;
+
+const CLOCK_STEP: std::time::Duration = std::time::Duration::from_millis(100);
 
 fn request(session: Uuid, run_tab: Option<&str>, prompt: Option<&str>) -> OpenRequest {
     OpenRequest {
@@ -139,10 +142,12 @@ async fn open_with_a_prompt_delivers_via_set_buffer_paste_buffer_then_enter() {
     fake.answer("capture-pane", "\u{276f} \n");
     let backend = TmuxBackend::with_binary(fake.bin());
     let session = Uuid::new_v4();
-    let surface = backend
-        .open(&request(session, None, Some("hello world")))
-        .await
-        .unwrap();
+    let surface = step_clock_between_children(
+        CLOCK_STEP,
+        backend.open(&request(session, None, Some("hello world"))),
+    )
+    .await
+    .unwrap();
 
     assert_eq!(surface.delivered, Some(true));
     assert!(
@@ -188,10 +193,12 @@ async fn open_with_a_prompt_left_in_the_box_presses_enter_again() {
     fake.answer("send-keys", "");
     fake.answer("capture-pane", "\u{276f} \n");
     let backend = TmuxBackend::with_binary(fake.bin());
-    let surface = backend
-        .open(&request(Uuid::new_v4(), None, Some("hello world")))
-        .await
-        .unwrap();
+    let surface = step_clock_between_children(
+        CLOCK_STEP,
+        backend.open(&request(Uuid::new_v4(), None, Some("hello world"))),
+    )
+    .await
+    .unwrap();
 
     assert_eq!(surface.delivered, Some(true));
     let calls = fake.calls();
@@ -216,11 +223,13 @@ async fn open_with_a_pane_that_never_shows_a_box_gives_up_soon() {
     fake.answer("capture-pane", "no input box here\n");
     fake.answer("send-keys", "");
     let backend = TmuxBackend::with_binary(fake.bin());
-    let started = std::time::Instant::now();
-    let surface = backend
-        .open(&request(Uuid::new_v4(), None, Some("hello world")))
-        .await
-        .unwrap();
+    let started = tokio::time::Instant::now();
+    let surface = step_clock_between_children(
+        CLOCK_STEP,
+        backend.open(&request(Uuid::new_v4(), None, Some("hello world"))),
+    )
+    .await
+    .unwrap();
 
     assert_eq!(surface.delivered, Some(true));
     assert!(started.elapsed() < std::time::Duration::from_secs(15));
@@ -244,10 +253,12 @@ async fn open_with_a_prompt_waits_for_the_pane_to_change_before_sending_enter() 
     fake.answer("capture-pane", "\u{276f} \n");
     let backend = TmuxBackend::with_binary(fake.bin());
     let session = Uuid::new_v4();
-    let surface = backend
-        .open(&request(session, None, Some("hello world")))
-        .await
-        .unwrap();
+    let surface = step_clock_between_children(
+        CLOCK_STEP,
+        backend.open(&request(session, None, Some("hello world"))),
+    )
+    .await
+    .unwrap();
 
     assert_eq!(surface.delivered, Some(true));
     let calls = fake.calls();

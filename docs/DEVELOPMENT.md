@@ -86,7 +86,19 @@ Database-backed tests need an explicit `MIKE_TEST_ADMIN_URL` pointing at a dispo
 
 Test builds hold no migrations. A test that needs them reads the `.sql` files of its own checkout at run time (`store/persistence/migrations_source.rs`), so adding or changing a migration recompiles nothing. Release builds embed them in the binary, and a deploy refuses a binary whose set differs from its source (`scripts/lib/migration-guard.sh`).
 
-`TestDb` prepares a template named after the names, sizes and modification times of those files and after this machine's identity, so only the first test after a change runs the migrations. The template already holds this machine's row, so a clone needs no connection of its own before the test's. Handles cloned from that current template open their pools without running migrations again. Historical fixtures from `acquire_at_version` still migrate when `persist()` is called; migration tests can also call the production connection methods directly.
+`TestDb` prepares a template named after the names, sizes and modification times of those files, so only the first test after a change runs the migrations. Handles cloned from that current template open their pools without running migrations again. Historical fixtures from `acquire_at_version` still migrate when `persist()` is called; migration tests can also call the production connection methods directly.
+
+**A private database is used again.** `CREATE DATABASE` and `DROP DATABASE` copy and remove 2,700 files, which cost more than most tests' own statements. When a test releases its private database, the fixture closes the logins and leaves it behind as a spare; the next test that asks for one takes a spare by renaming it, so two tests can never hold the same one. That test restores it over the first connection of the pool it is about to use (`store/persistence/test_support/recycling.rs`):
+
+- PostgreSQL's own counters say which tables and sequences were written since the last restore. Tables the template leaves empty are emptied, seeded ones get their rows back in the same physical order, and sequences go back to their value.
+- The database is dropped, never handed on, after anything a restore cannot undo: a write to a system catalogue (which every change to a table, function, type or grant makes), a setting on the database, a `VACUUM` or `ANALYZE`, a table grown to ten pages, or rows that do not compare equal afterwards. The test then clones the template as before.
+- Spares older than 30 minutes, or of another template, are not taken.
+
+A test never sees which of the two it got; `recycling_tests.rs` compares a restored database with a new clone.
+
+On Linux, Docker Desktop excepted, `up.sh` runs the container on the machine's own network, bound to 127.0.0.1: the port proxy took a tenth of the CPU of a run.
+
+**Test executables are linked at a fixed address** on Linux (`crates/test_executable.rs`, run as the build script of the library crates with many tests). Every test is a process of its own, and a position-independent debug executable spends half of its start on 142,000 relocations. Shipped binaries are not affected.
 
 The schema checksum test compares the migrations to `crates/mike/tests/schema/migration-baseline.json`, frozen at source `3cadea314`. Existing migration versions keep their checksum.
 

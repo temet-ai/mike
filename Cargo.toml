@@ -66,11 +66,13 @@ debug = "line-tables-only"
 [profile.test]
 debug = "line-tables-only"
 
-# Every process that opens a database checksums the 2 MB of migrations, and starting mike
-# hashes its judge inputs. Unoptimised, that took more CPU than the rest of a test.
+# Tests and debug builds hash whole prompts and every migration. Unoptimised, that was a
+# quarter of the test processes' CPU time.
 [profile.dev.package.sha2]
 opt-level = 3
 
+# Every test is a process that starts most of mike and ends within a second, so it runs on its
+# dependencies' code. Unoptimised, that took a third of a test process's CPU time.
 [profile.dev.package."*"]
 opt-level = 1
 

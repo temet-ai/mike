@@ -38,6 +38,17 @@ pub async fn read() -> Result<Migrator, PersistError> {
     Ok(Migrator::new(folder()?).await?)
 }
 
+pub fn copy(of: &Migrator) -> Migrator {
+    Migrator {
+        migrations: of.migrations.clone(),
+        ignore_missing: of.ignore_missing,
+        locking: of.locking,
+        no_tx: of.no_tx,
+        table_name: of.table_name.clone(),
+        create_schemas: of.create_schemas.clone(),
+    }
+}
+
 type FileStamp = (OsString, u64, SystemTime);
 
 fn stamps(folder: &Path) -> std::io::Result<Vec<FileStamp>> {

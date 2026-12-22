@@ -3,6 +3,7 @@ use uuid::Uuid;
 
 use super::fixture::{Fixture, Placed};
 use super::place::move_session;
+use super::replace::BATCH_REQUEST_ROWS;
 use super::write::AddedLocation;
 
 fn at(project: i64, location: Uuid) -> Placed {
@@ -288,7 +289,7 @@ async fn replace_under_location_splits_batches_by_request_rows() -> anyhow::Resu
                 "location",
             )
             .await?;
-        fx.requests(session, 1_500).await?;
+        fx.requests(session, BATCH_REQUEST_ROWS / 2 + 1).await?;
         sessions.push(session);
     }
     let sub = fx.location(nested, &fx.root("rb/repo/sub")).await?;

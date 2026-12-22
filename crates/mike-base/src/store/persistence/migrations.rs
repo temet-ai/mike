@@ -1,8 +1,7 @@
-use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-use sqlx::migrate::{Migration, Migrator};
+use sqlx::migrate::Migrator;
 use sqlx::{PgConnection, PgPool};
 
 use super::error::PersistError;
@@ -16,8 +15,7 @@ struct Installed {
 static INSTALLED: OnceLock<Installed> = OnceLock::new();
 
 impl Installed {
-    fn new(strict: Migrator) -> Self {
-        let mut serve = with_migrations(&strict, strict.migrations.clone());
+    fn new(strict: Migrator, mut serve: Migrator) -> Self {
         serve.set_ignore_missing(true);
         Self { strict, serve }
     }
@@ -33,19 +31,8 @@ impl Installed {
     }
 }
 
-pub fn install(strict: Migrator) {
-    let _ = INSTALLED.set(Installed::new(strict));
-}
-
-pub fn with_migrations(like: &Migrator, migrations: Cow<'static, [Migration]>) -> Migrator {
-    Migrator {
-        migrations,
-        ignore_missing: like.ignore_missing,
-        locking: like.locking,
-        no_tx: like.no_tx,
-        table_name: like.table_name.clone(),
-        create_schemas: like.create_schemas.clone(),
-    }
+pub fn install(strict: Migrator, serve: Migrator) {
+    let _ = INSTALLED.set(Installed::new(strict, serve));
 }
 
 #[cfg(any(test, feature = "test-seams"))]
@@ -55,7 +42,9 @@ pub mod source;
 async fn installed() -> Result<&'static Installed, PersistError> {
     #[cfg(any(test, feature = "test-seams"))]
     if INSTALLED.get().is_none() {
-        install(source::read().await?);
+        let strict = source::read().await?;
+        let serve = source::copy(&strict);
+        install(strict, serve);
     }
     INSTALLED.get().ok_or_else(|| {
         PersistError::SchemaNotCurrent("this binary installed no migrations".to_owned())
