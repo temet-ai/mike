@@ -16,8 +16,10 @@ fn queries(crate_folder: &Path) -> std::io::Result<Vec<PathBuf>> {
 
 fn builds_with_its_queries(crate_folder: &Path) -> bool {
     let read = |name: &str| fs::read_to_string(crate_folder.join(name)).unwrap_or_default();
-    read("Cargo.toml").contains("build = \"../query_files.rs\"")
-        || read("build.rs").contains("query_files::main();")
+    let lists_them = read("Cargo.toml").contains("build = \"../query_files.rs\"")
+        || read("build.rs").contains("query_files::main();");
+    lists_them
+        && read("src/lib.rs").contains("include!(concat!(env!(\"OUT_DIR\"), \"/query_files.rs\"));")
 }
 
 #[test]
@@ -32,38 +34,27 @@ fn crates_with_query_files_all_make_them_inputs_of_the_build() -> anyhow::Result
     }
     assert!(
         left_out.is_empty(),
-        "set build = \"../query_files.rs\" in Cargo.toml of {left_out:?}"
+        "set build = \"../query_files.rs\" in Cargo.toml, and include OUT_DIR's query_files.rs in src/lib.rs, of {left_out:?}"
     );
     Ok(())
 }
 
 #[test]
-fn digest_changes_with_a_query_and_not_with_code_or_a_migration() -> anyhow::Result<()> {
+fn inputs_name_every_query_and_no_code_or_migration() -> anyhow::Result<()> {
     let folder = tempfile::tempdir()?;
-    let write = |name: &str, text: &str| {
+    for (name, text) in [
+        ("store/insert.sql", "INSERT INTO a VALUES (1)"),
+        ("store/sql/delete.sql", "DELETE FROM a"),
+        ("store/mod.rs", "pub mod rows;"),
+        ("store/migrations/1_first.sql", "CREATE TABLE a (b int)"),
+    ] {
         let file = folder.path().join(name);
         fs::create_dir_all(file.parent().unwrap_or(folder.path()))?;
-        fs::write(file, text)
-    };
-    let digest = || query_files::digest(&query_files::sources(folder.path())?);
-    write("store/insert.sql", "INSERT INTO a VALUES (1)")?;
-    write("store/mod.rs", "pub mod rows;")?;
-    write("store/migrations/1_first.sql", "CREATE TABLE a (b int)")?;
-    let before = digest()?;
-
-    write("store/mod.rs", "pub mod rows; pub mod reads;")?;
-    write("store/migrations/2_second.sql", "ALTER TABLE a ADD c int")?;
-    assert_eq!(digest()?, before);
-
-    write("store/insert.sql", "INSERT INTO a VALUES (2)")?;
-    let changed = digest()?;
-    assert_ne!(changed, before);
-    write("store/delete.sql", "DELETE FROM a")?;
-    assert_ne!(digest()?, changed);
+        fs::write(file, text)?;
+    }
+    let listed = query_files::inputs(&query_files::sources(folder.path())?);
+    assert_eq!(listed.lines().count(), 2, "{listed}");
+    assert!(listed.contains("/store/insert.sql\"));"), "{listed}");
+    assert!(listed.contains("/store/sql/delete.sql\"));"), "{listed}");
     Ok(())
-}
-
-#[test]
-fn build_script_reads_this_crates_files() {
-    query_files::main();
 }
