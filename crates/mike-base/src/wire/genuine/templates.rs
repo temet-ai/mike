@@ -15,8 +15,8 @@ fn compile(source: &str) -> Regex {
 
 pub const TOOL_PROMPT_PATTERN: &str = r"^\s*(A session-scoped Stop hook is now active with condition:|The [A-Za-z0-9_.-]+ plugin sent a message:|Perform a web search for the query:|You score how well a stand-in predicted|Coordinator wake for fleet )";
 
-const PROGRAM_SOURCES: [(&str, PromptKind); 14] = [
-    (r"^\s*<hc from=", PromptKind::PeerMessage),
+const PROGRAM_SOURCES: [(&str, PromptKind); 16] = [
+    (r"^\s*<hc[ >]", PromptKind::PeerMessage),
     (r"^\s*TemeT:", PromptKind::LauncherPrompt),
     (
         r"^\s*Round \d+ of \S+ on #\d+: you are step \d+ now\.",
@@ -60,7 +60,15 @@ const PROGRAM_SOURCES: [(&str, PromptKind); 14] = [
         PromptKind::LauncherPrompt,
     ),
     (
-        r"^\s*You are (one of the reviewers of this issue's|this issue's planner:|the arbiter of this issue's review\.|this project's shepherd\.)",
+        r"^\s*A new round of \S+ on \S*#\d+: you are step \d+ now\.",
+        PromptKind::LauncherPrompt,
+    ),
+    (
+        r"^\s*The author pushed \S+ during this review, and its checks passed\b",
+        PromptKind::LauncherPrompt,
+    ),
+    (
+        r"^\s*You are (one of the reviewers of this issue\b|this issue's planner[.:]|the arbiter of this issue's review\.|this project's shepherd\.)",
         PromptKind::LauncherPrompt,
     ),
 ];

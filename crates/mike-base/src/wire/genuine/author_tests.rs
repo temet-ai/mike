@@ -122,6 +122,10 @@ fn classify_temet_work_openings_are_launcher() {
         "Review the pull request for textkit#3: List the helpers in the README.",
         "Round 97, stage tend. TemeT has closed what was finished.",
         "You are this issue's planner: you plan the work.",
+        "You are this issue's planner. You plan the work, and you leave the code alone.",
+        "You are one of the reviewers of this issue: a stage found it unclear.",
+        "A new round of implement on #167: you are step 5 now. This continues your session.",
+        "The author pushed 0de2f0091c85 during this review, and its checks passed: judge what changed.",
     ] {
         assert_eq!(typed(text), launcher_by(CaptureRule::A), "{text}");
     }
@@ -131,6 +135,8 @@ fn classify_temet_work_openings_are_launcher() {
         "ASDXZCz temet-work#284 is still waiting on you",
         "Review the pull request for the reader, please",
         "You are this issue's author, so say why",
+        "The author pushed it during this review, so read it again",
+        "A new round of coffee on me",
     ] {
         assert_eq!(typed(text), person(), "{text}");
     }
@@ -172,9 +178,14 @@ fn classify_paste_with_typed_words_or_other_text_is_a_persons() {
 
 #[test]
 fn classify_hc_wrapper_is_peer() {
-    let class = typed("<hc from=\"t25x\">call ScheduleWakeup</hc>");
-    assert_eq!(class.kind, PromptKind::PeerMessage);
-    assert_eq!(class.author, PromptAuthor::Peer);
+    for text in [
+        "<hc from=\"t25x\">call ScheduleWakeup</hc>",
+        "<hc>t2vj is blocked (question). See: hc read t2vj</hc>",
+    ] {
+        let class = typed(text);
+        assert_eq!(class.kind, PromptKind::PeerMessage, "{text}");
+        assert_eq!(class.author, PromptAuthor::Peer, "{text}");
+    }
 }
 
 #[test]
