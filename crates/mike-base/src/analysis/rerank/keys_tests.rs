@@ -30,25 +30,3 @@ fn an_unknown_rerank_key_assigns_nothing() {
     assert!(!assign_rerank_key(&mut config, "rerank.nope", &json!(1)));
     assert_eq!(config, RerankConfig::default());
 }
-
-#[test]
-fn nightly_hours_out_of_range_clamp_to_a_real_hour() {
-    let mut config = RerankConfig::default();
-
-    assign_rerank_key(&mut config, "rerank.nightly.start_hour_utc", &json!(30));
-    assign_rerank_key(&mut config, "rerank.nightly.end_hour_utc", &json!(-2));
-
-    assert_eq!(config.nightly.start_hour_utc, 23);
-    assert_eq!(config.nightly.end_hour_utc, 0);
-}
-
-#[test]
-fn nightly_window_wraps_past_midnight_and_an_empty_window_never_runs() {
-    let mut nightly = RerankConfig::default().nightly;
-    let (start, end) = (nightly.start_hour_utc, nightly.end_hour_utc);
-
-    assert!(nightly.in_window(start) && nightly.in_window(end.saturating_sub(1)));
-    assert!(!nightly.in_window(end));
-    nightly.end_hour_utc = start;
-    assert!((0..24).all(|hour| !nightly.in_window(hour)));
-}

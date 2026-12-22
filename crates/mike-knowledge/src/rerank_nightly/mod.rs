@@ -7,22 +7,25 @@ pub mod grade;
 pub mod load;
 #[cfg(test)]
 pub mod load_tests;
+pub mod part;
+#[cfg(test)]
+mod part_tests;
 pub mod records;
+pub mod rerank_pass;
 pub mod run_now;
 pub mod search_decide;
 pub mod tune;
 
-pub use records::{PAIRS, Records, WORKER};
+pub use part::{NightSettings, PAIRS, ROLE, WORKER, part};
+pub use records::Records;
 pub use run_now::{RunNow, run_pass_now};
-
-use std::time::Duration;
 
 use chrono::{DateTime, TimeZone, Timelike, Utc};
 use serde_json::{Value, json};
 use tokio::time::{MissedTickBehavior, interval};
 
-use crate::analysis::rerank::RerankNightly as QuietBudget;
 use crate::memory_workers::{self, Skip};
+use crate::parts::PartSettings as _;
 use crate::semantic::KnowledgeState;
 use crate::semantic::knowledge_state::KnowledgeFuture;
 use crate::store::persistence::PersistHandle;
@@ -30,10 +33,9 @@ use crate::store::persistence::search_grades::UngradedEvent;
 use crate::worker_state::{DueReason, Refusal, due_window_once};
 use candidates::candidates_phase;
 use grade::{Graded, grade_event};
+use part::TICK_INTERVAL;
 use tune::{Tuned, tune_if_due};
 
-const LEASE_ROLE: &crate::worker_roles::RoleSpec = &crate::worker_roles::RERANK_NIGHTLY;
-const TICK_INTERVAL: Duration = Duration::from_secs(600);
 const GRADE_BATCH: i64 = 200;
 const SEARCH_CALLS_PER_PASS: usize = 100;
 
@@ -133,10 +135,10 @@ async fn gated_tick(
     records: &Records,
     now: DateTime<Utc>,
 ) -> Tick {
-    if !state.rerank_service().current_config().tuning_enabled {
+    let budget = quiet_budget(state);
+    if !budget.tuning_enabled {
         return Tick::TuningOff;
     }
-    let budget = quiet_budget(state);
     let idle = LoadIdle { state };
     let in_window = budget.in_window(now.hour());
     let last_finished = records.main.last_finished();
@@ -145,10 +147,7 @@ async fn gated_tick(
         Some(_) => return Tick::Busy,
         None => {}
     }
-    if let Err(refusal) = persist
-        .worker_role_admission(LEASE_ROLE, TICK_INTERVAL)
-        .await
-    {
+    if let Err(refusal) = persist.worker_role_admission(&ROLE, TICK_INTERVAL).await {
         return Tick::NotAdmitted(refusal);
     }
     records.main.started();
@@ -171,7 +170,7 @@ async fn gated_tick(
 pub async fn night_pass(
     state: &KnowledgeState,
     persist: &PersistHandle,
-    budget: &QuietBudget,
+    budget: &NightSettings,
     now: DateTime<Utc>,
     idle: &(impl Idle + Sync),
 ) -> Pass {
@@ -181,7 +180,7 @@ pub async fn night_pass(
 async fn pass_with(
     state: &KnowledgeState,
     persist: &PersistHandle,
-    budget: &QuietBudget,
+    budget: &NightSettings,
     now: DateTime<Utc>,
     idle: &(impl Idle + Sync),
     with_pairs: bool,
@@ -322,8 +321,8 @@ impl Idle for LoadIdle<'_> {
     }
 }
 
-pub fn quiet_budget(state: &KnowledgeState) -> QuietBudget {
-    state.rerank_service().current_config().nightly
+pub fn quiet_budget(state: &KnowledgeState) -> NightSettings {
+    NightSettings::in_force(&state.in_force)
 }
 
 pub fn window_start(now: DateTime<Utc>, start_hour: u32) -> DateTime<Utc> {

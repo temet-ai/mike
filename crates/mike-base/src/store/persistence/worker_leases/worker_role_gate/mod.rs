@@ -10,7 +10,7 @@ use crate::machine_state::join::join_as;
 use crate::machine_state::{Capability, CapabilityRow};
 use crate::state_store::LinkRow;
 use crate::store::persistence::test_support::{TestDb, TestDbHandle};
-use crate::worker_roles::{self, RoleSpec};
+use crate::worker_roles::{self, Need, RoleSpec};
 
 mod beats;
 mod builds;
@@ -18,6 +18,11 @@ mod executors;
 mod refusals;
 
 const TICK: Duration = Duration::from_secs(60);
+
+static RERANKS: RoleSpec = RoleSpec {
+    name: "reranks",
+    needs: Need::Reranker,
+};
 
 struct Rig {
     db: TestDbHandle,

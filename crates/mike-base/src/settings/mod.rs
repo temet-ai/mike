@@ -16,7 +16,6 @@ pub mod meta_llm_provider;
 pub mod meta_operations;
 pub mod meta_pipeline;
 pub mod meta_rerank;
-pub mod meta_rerank_nightly;
 #[cfg(test)]
 pub mod meta_rerank_tests;
 pub mod meta_scheduled_jobs;

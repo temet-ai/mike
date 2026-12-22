@@ -43,9 +43,9 @@ pub(super) fn at(hour: u32) -> DateTime<Utc> {
 }
 
 pub(super) fn tuning_on(harness: &Harness) {
-    let service = harness.state.rerank_service();
-    service.apply_setting("rerank.tuning.enabled", &json!(true));
-    service.apply_setting("rerank.nightly.max_load_per_cpu", &json!(f64::MAX));
+    let in_force = &harness.state.in_force;
+    in_force.set_shared_for_tests("rerank.tuning.enabled", json!(true));
+    in_force.set_shared_for_tests("rerank.nightly.max_load_per_cpu", json!(f64::MAX));
 }
 
 async fn project_id(harness: &Harness, project: &str) -> anyhow::Result<i64> {
@@ -188,8 +188,8 @@ async fn run_tick_with_the_machine_over_its_load_ceiling_grades_nothing() -> any
     tuning_on(&harness);
     harness
         .state
-        .rerank_service()
-        .apply_setting("rerank.nightly.max_load_per_cpu", &json!(-1.0));
+        .in_force
+        .set_shared_for_tests("rerank.nightly.max_load_per_cpu", json!(-1.0));
     let (project, references) = seeded_documents(&harness).await?;
     let (_, events) = seed_events(&harness, project, &[&references[0]], 1).await?;
 

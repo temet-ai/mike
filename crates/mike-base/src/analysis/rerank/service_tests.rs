@@ -41,7 +41,6 @@ fn refused_url() -> anyhow::Result<String> {
 fn default_config_is_disabled_with_the_planned_values() {
     let config = RerankConfig::default();
     assert!(!config.enabled);
-    assert!(!config.tuning_enabled);
     assert_eq!(config.model, "bge-reranker-v2-m3");
     assert_eq!(config.timeout_ms, 800);
     assert_eq!(config.candidates, 50);

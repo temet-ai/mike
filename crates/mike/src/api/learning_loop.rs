@@ -11,10 +11,13 @@ pub(crate) mod stages;
 mod tests;
 
 use assemble::{LearningLoop, StageInput, assemble};
-use stages::{RERANK_TUNING_KEY, STAGES, StageDef, Switch};
+use stages::{STAGES, StageDef, Switch};
 
 use crate::api::handlers::{LoopJob, loop_job};
 use crate::feature_toggles::get_toggle_enabled;
+use crate::parts::PartSettings as _;
+use crate::rerank_nightly::NightSettings;
+use crate::rerank_nightly::part::TUNING_KEY;
 use crate::state::AppState;
 use crate::store::persistence::learning_loop::LoopCounts;
 use crate::store::persistence::state::workers::WorkerRow;
@@ -83,8 +86,8 @@ fn stage_input(
             input.enabled = get_toggle_enabled(&toggles, key).unwrap_or(false);
         }
         Switch::RerankTuning => {
-            input.toggle_key = Some(RERANK_TUNING_KEY);
-            input.enabled = state.rerank_service().current_config().tuning_enabled;
+            input.toggle_key = Some(TUNING_KEY);
+            input.enabled = NightSettings::in_force(&state.in_force).tuning_enabled;
         }
         Switch::Job(name) => apply_job(&mut input, name, seen),
     }
