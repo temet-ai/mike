@@ -21,7 +21,7 @@ pub mod stream_tests;
 #[cfg(test)]
 pub mod templates_tests;
 
-pub const CLASSIFIER_VERSION: &str = "genuine-v4";
+pub const CLASSIFIER_VERSION: &str = "genuine-v5";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PromptKind {
@@ -224,8 +224,11 @@ fn classify_lineage(input: &PromptInput<'_>) -> Option<PromptClass> {
 }
 
 fn classify_session(input: &PromptInput<'_>) -> PromptClass {
+    let typed_meanwhile = input.text.contains(markers::MID_TURN_LEAD_IN);
     if input.session.say_launcher() {
         PromptClass::new(PromptKind::LauncherPrompt, Some(CaptureRule::Session))
+    } else if input.session.scheduled && !typed_meanwhile {
+        PromptClass::new(PromptKind::LoopWakeup, Some(CaptureRule::Session))
     } else {
         PromptClass::new(PromptKind::Genuine, None)
     }
