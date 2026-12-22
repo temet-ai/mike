@@ -4,8 +4,9 @@ use super::relate_pick::{self, Jev};
 use super::{ProposerDeps, ProposerReport, WriteOutcome, embedding_for_rule, guidance, write};
 use crate::bounded_map::BoundedMap;
 use crate::llm::decisions::record::DecisionSubject;
+use crate::store::persistence::lessons::proposals::ProposalSource;
 use crate::store::persistence::lessons::proposals::queue::SavedProposal;
-use crate::store::persistence::lessons::write_time::NeighbourLesson;
+use crate::store::persistence::lessons::write_time::{NeighbourLesson, NeighbourSearch};
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
 use crate::store::persistence::project_knowledge::GuidanceRow;
 
@@ -27,7 +28,7 @@ async fn retry_one(deps: &ProposerDeps<'_>, report: &mut ProposerReport, saved: 
     match apply_saved(deps, saved).await {
         Ok(outcome) => report.record(outcome),
         Err(error) => {
-            tracing::warn!(%error, verdict_id = saved.candidate.verdict_id,
+            tracing::warn!(%error, source = ?saved.candidate.source,
                 "lesson_proposer: replay failed; saved output retained");
             report.errors += 1;
         }
@@ -101,26 +102,27 @@ async fn related_verdict(
     let neighbours = deps
         .persist
         .lessons()
-        .find_lesson_neighbours(
-            saved.candidate.project_id,
-            &embedded.vector,
-            relate::NEIGHBOUR_MAX_DISTANCE,
-            relate::NEIGHBOUR_LIMIT,
-            &embedded.model,
-        )
+        .find_lesson_neighbours(NeighbourSearch {
+            project_id: saved.candidate.project_id,
+            embedding: &embedded.vector,
+            embedding_model: &embedded.model,
+            stage_role: saved.candidate.source.stage_role(),
+            max_distance: relate::NEIGHBOUR_MAX_DISTANCE,
+            limit: relate::NEIGHBOUR_LIMIT,
+        })
         .await
         .map_err(|e| e.to_string())?;
     let shown = guidance::closest_to_text(deps, saved.candidate.project_id, rule).await;
     let answer = decided_answer(deps, saved, rule, &neighbours, &shown).await?;
     let context = NewLessonContext {
-        verdict_id: saved.candidate.verdict_id,
+        source: saved.candidate.source.clone(),
         source_turn_id: saved.candidate.operator_turn_id,
         max_chars: deps.settings.max_chars,
     };
     let verdict = relate::resolve(&answer, &neighbours, &shown, &context);
     for note in &verdict.notes {
         tracing::warn!(
-            verdict_id = saved.candidate.verdict_id,
+            source = ?saved.candidate.source,
             note,
             "lesson_proposer: write-time decision adjusted"
         );
@@ -129,7 +131,7 @@ async fn related_verdict(
 }
 
 fn wants_relation(deps: &ProposerDeps<'_>, saved: &SavedProposal, prod: bool) -> Option<String> {
-    if saved.candidate.confidence < deps.settings.min_confidence {
+    if !saved.candidate.is_confident(deps.settings.min_confidence) {
         return None;
     }
     write::accepted_rule(&saved.proposed, prod).map(str::to_owned)
@@ -137,15 +139,18 @@ fn wants_relation(deps: &ProposerDeps<'_>, saved: &SavedProposal, prod: bool) ->
 
 const PROD_ANSWERS_KEPT: usize = 10_000;
 
-static PROD_ANSWERS: std::sync::LazyLock<BoundedMap<i64, bool>> =
+static PROD_ANSWERS: std::sync::LazyLock<BoundedMap<ProposalSource, bool>> =
     std::sync::LazyLock::new(|| BoundedMap::new(PROD_ANSWERS_KEPT));
 
 async fn is_prod_message(deps: &ProposerDeps<'_>, saved: &SavedProposal) -> bool {
     let candidate = &saved.candidate;
+    if candidate.source.interjection_id().is_some() {
+        return false;
+    }
     let Some(message) = candidate.correcting_message.as_deref() else {
         return false;
     };
-    if let Some(known) = PROD_ANSWERS.get(&candidate.verdict_id) {
+    if let Some(known) = PROD_ANSWERS.get(&candidate.source) {
         return known;
     }
     let decider = deps
@@ -162,7 +167,7 @@ async fn is_prod_message(deps: &ProposerDeps<'_>, saved: &SavedProposal) -> bool
         },
     )
     .await;
-    PROD_ANSWERS.insert(candidate.verdict_id, answer);
+    PROD_ANSWERS.insert(candidate.source.clone(), answer);
     answer
 }
 
@@ -172,7 +177,7 @@ pub async fn apply_saved(
 ) -> Result<WriteOutcome, String> {
     deps.persist
         .lessons()
-        .touch_lesson_proposal(saved.candidate.verdict_id)
+        .touch_lesson_proposal(&saved.candidate.source)
         .await
         .map_err(|e| e.to_string())?;
     let prod = is_prod_message(deps, saved).await;

@@ -5,6 +5,10 @@ pub mod bundle_probe;
 pub mod context;
 pub mod idle_judge;
 pub mod input_budget;
+pub mod interjection;
+pub mod interjection_backfill;
+#[cfg(test)]
+mod interjection_tests;
 pub mod intervention;
 pub(crate) mod jobs;
 pub mod judge;

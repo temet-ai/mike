@@ -20,7 +20,7 @@ fn neighbour(id: i64, source: &str) -> NeighbourLesson {
 
 fn context() -> NewLessonContext {
     NewLessonContext {
-        verdict_id: 77,
+        source: crate::store::persistence::lessons::proposals::ProposalSource::Verdict(77),
         source_turn_id: 5,
         max_chars: 500,
     }

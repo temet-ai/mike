@@ -5,7 +5,7 @@ use tokio::sync::RwLock;
 use tokio_util::sync::CancellationToken;
 
 use super::super::context::{EvalTarget, FleetCtx};
-use super::user_prompt_trigger::record_prompt;
+use super::user_prompt_trigger::{Recorded, record_prompt};
 use crate::config::steerer::SteererConfig;
 use crate::llm::OpenRouterClient;
 use crate::steerer::registry::SteererRegistry;
@@ -68,8 +68,8 @@ async fn run_user_prompt_trigger(prompt: &str) -> anyhow::Result<Option<i64>> {
     };
     crate::session_state::actors::calls::forget(session_id);
     let target = EvalTarget::from_raw(session_uuid.to_string(), 700_001);
-    let recorded = record_prompt(&ctx, &target, session_uuid, session_id, prompt).await;
-    assert_eq!(recorded, prompt == GENUINE_PROMPT);
+    let recorded = record_prompt(&ctx, &target, session_uuid, session_id, prompt).await?;
+    assert_eq!(recorded == Recorded::Prompt, prompt == GENUINE_PROMPT);
 
     let rows = ledger_row_count(handle.pool(), session_uuid).await?;
     handle.pool().close().await;

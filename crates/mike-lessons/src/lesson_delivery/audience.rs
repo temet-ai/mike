@@ -4,6 +4,7 @@ use uuid::Uuid;
 use crate::lesson_cache::SessionAudience;
 use crate::session_state::SessionKind;
 use crate::session_state::actors::{self, Inputs, OPERATORS, Policy, SessionView};
+use crate::session_state::interjection::stage_key;
 use crate::session_state::kind::is_stage_cwd;
 use crate::state_store::REQUEST_PRIME_BUDGET;
 use crate::store::persistence::PersistHandle;
@@ -20,10 +21,11 @@ pub fn of_view(view: Option<&SessionView>, cwd: Option<&str>) -> SessionAudience
         view.kind = Some(SessionKind::Stage);
     }
     let decision = actors::decide(&view, &POLICY, Inputs::with_cap(i64::MAX), Utc::now());
-    if decision.acts() {
-        SessionAudience::Operator
-    } else {
-        SessionAudience::Unattended
+    let attended = decision.acts();
+    match stage_key(view.launcher, &view.launched_for) {
+        Some(key) => SessionAudience::Stage { key, attended },
+        None if attended => SessionAudience::Operator,
+        None => SessionAudience::Unattended,
     }
 }
 

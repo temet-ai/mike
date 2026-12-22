@@ -1,0 +1,79 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT r.id AS \"request_id!\", s.id AS \"session_id!\",\n                          r.human_prompt AS \"prompt!\", s.launcher, s.launched_for\n                     FROM memory.operator_turns t\n                     JOIN sessions.sessions s ON s.id = t.session_id\n                     JOIN requests.requests r ON r.id = t.start_request_id\n                    WHERE t.created_at >= $1\n                      AND t.start_request_id > $2\n                      AND s.launcher = ANY($4)\n                      AND t.opened_by = 'operator'\n                      AND EXISTS (SELECT 1 FROM memory.operator_turns earlier\n                                   WHERE earlier.session_id = t.session_id\n                                     AND earlier.start_request_id < t.start_request_id)\n                      AND NOT EXISTS (SELECT 1 FROM memory.interjections i\n                                       WHERE i.request_id = t.start_request_id\n                                         AND i.kind IS NOT NULL)\n                    ORDER BY t.start_request_id\n                    LIMIT $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "request_id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "requests.requests",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "session_id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "prompt!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "requests.requests",
+            "name": "human_prompt"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "launcher",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "launcher"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "launched_for",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "launched_for"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Timestamptz",
+        "Int8",
+        "Int8",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "272d26796ee9b761c38fba310b6f1069270b5a649d74f394a1ff6c444cc94bec"
+}

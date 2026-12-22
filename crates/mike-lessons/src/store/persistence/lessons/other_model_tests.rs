@@ -1,5 +1,6 @@
 use crate::store::persistence::lessons::NewLessonWrite;
 use crate::store::persistence::lessons::reads::SimilarLessonsQuery;
+use crate::store::persistence::lessons::write_time::NeighbourSearch;
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
 use crate::store::persistence::{PersistHandle, test_support};
 
@@ -121,7 +122,14 @@ async fn find_lesson_neighbours_other_model_excluded() -> anyhow::Result<()> {
 
     let found = handle
         .lessons()
-        .find_lesson_neighbours(project, &unit_vector(), 0.25, 10, MODEL_A)
+        .find_lesson_neighbours(NeighbourSearch {
+            project_id: project,
+            embedding: &unit_vector(),
+            embedding_model: MODEL_A,
+            stage_role: None,
+            max_distance: 0.25,
+            limit: 10,
+        })
         .await?;
 
     let ids: Vec<i64> = found.iter().map(|lesson| lesson.id).collect();

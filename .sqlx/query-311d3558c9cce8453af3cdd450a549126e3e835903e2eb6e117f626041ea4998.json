@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT l.id AS \"id!\", l.project_id, p.project_path AS \"project_path?\", lk.code AS \"kind!\", l.text AS \"text!\",\n       lsrc.code AS \"source!\", ls.code AS \"stage!\", l.source_turn_id, l.created_at AS \"created_at!\",\n       COALESCE(ec.evidence_count, 0) AS \"evidence_count!\",\n       s.session_uuid AS \"session_uuid?\", s.title AS \"session_title?\", ot.closed_at AS \"turn_closed_at?\",\n       ot.user_prompt AS \"user_prompt?\", ot.final_assistant_text AS \"final_assistant_text?\",\n       r.human_prompt AS \"correcting_message?\",\n       cl.runs_given AS \"carry_runs_given?\", cl.later_findings AS \"carry_later_findings?\"\n  FROM memory.lessons l\n  LEFT JOIN projects.projects p ON p.id = l.project_id\n  JOIN memory.lesson_kinds lk ON lk.id = l.kind_id\n  JOIN memory.lesson_stages ls ON ls.id = l.stage_id\n  JOIN memory.lesson_sources lsrc ON lsrc.id = l.source_id\n  LEFT JOIN (\n      SELECT lesson_id, count(*) AS evidence_count\n        FROM memory.lesson_proposal_evidence\n       WHERE lesson_id IS NOT NULL\n       GROUP BY lesson_id\n  ) ec ON ec.lesson_id = l.id\n  LEFT JOIN memory.carried_lessons cl ON cl.lesson_id = l.id\n  LEFT JOIN memory.operator_turns ot ON ot.id = l.source_turn_id\n  LEFT JOIN sessions.sessions s ON s.id = ot.session_id\n  LEFT JOIN memory.turn_facts tf ON tf.operator_turn_id = ot.id\n  LEFT JOIN requests.requests r ON r.id = tf.next_genuine_request_id\n WHERE lsrc.code IN ('judge', 'directive', 'carry')\n   AND l.id = $1\n",
+  "query": "SELECT l.id AS \"id!\", l.project_id, p.project_path AS \"project_path?\", lk.code AS \"kind!\", l.text AS \"text!\",\n       lsrc.code AS \"source!\", ls.code AS \"stage!\", l.source_turn_id, l.created_at AS \"created_at!\",\n       COALESCE(ec.evidence_count, 0) AS \"evidence_count!\",\n       s.session_uuid AS \"session_uuid?\", s.title AS \"session_title?\", ot.closed_at AS \"turn_closed_at?\",\n       ot.user_prompt AS \"user_prompt?\", ot.final_assistant_text AS \"final_assistant_text?\",\n       COALESCE(said.text, r.human_prompt) AS \"correcting_message?\",\n       cl.runs_given AS \"carry_runs_given?\", cl.later_findings AS \"carry_later_findings?\"\n  FROM memory.lessons l\n  LEFT JOIN projects.projects p ON p.id = l.project_id\n  JOIN memory.lesson_kinds lk ON lk.id = l.kind_id\n  JOIN memory.lesson_stages ls ON ls.id = l.stage_id\n  JOIN memory.lesson_sources lsrc ON lsrc.id = l.source_id\n  LEFT JOIN (\n      SELECT lesson_id, count(*) AS evidence_count\n        FROM memory.lesson_proposal_evidence\n       WHERE lesson_id IS NOT NULL\n       GROUP BY lesson_id\n  ) ec ON ec.lesson_id = l.id\n  LEFT JOIN memory.carried_lessons cl ON cl.lesson_id = l.id\n  LEFT JOIN memory.operator_turns ot ON ot.id = l.source_turn_id\n  LEFT JOIN sessions.sessions s ON s.id = ot.session_id\n  LEFT JOIN memory.turn_facts tf ON tf.operator_turn_id = ot.id\n  LEFT JOIN requests.requests r ON r.id = tf.next_genuine_request_id\n  LEFT JOIN (\n      SELECT DISTINCT ON (e.lesson_id) e.lesson_id, i.text\n        FROM memory.lesson_proposal_evidence e\n        JOIN memory.interjections i ON i.id = e.interjection_id\n       ORDER BY e.lesson_id, e.id\n  ) said ON said.lesson_id = l.id\n WHERE lsrc.code IN ('judge', 'directive', 'carry')\n   AND l.id = $1\n",
   "describe": {
     "columns": [
       {
@@ -167,12 +167,7 @@
         "ordinal": 15,
         "name": "correcting_message?",
         "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "requests.requests",
-            "name": "human_prompt"
-          }
-        }
+        "origin": "Expression"
       },
       {
         "ordinal": 16,
@@ -218,10 +213,10 @@
       true,
       true,
       true,
-      true,
+      null,
       true,
       true
     ]
   },
-  "hash": "ed2c79813461f8ce5917c62c272a90f118b1ebf8d135f99ae42019eb59d2d261"
+  "hash": "311d3558c9cce8453af3cdd450a549126e3e835903e2eb6e117f626041ea4998"
 }

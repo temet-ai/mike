@@ -75,6 +75,9 @@ pub async fn record(
     rows: &[GuidanceRow],
     reason: &str,
 ) {
+    let Some(verdict_id) = candidate.source.verdict_id() else {
+        return;
+    };
     let shown: Vec<ShownGuidance<'_>> = rows
         .iter()
         .map(|row| ShownGuidance {
@@ -85,10 +88,10 @@ pub async fn record(
     if let Err(error) = deps
         .persist
         .knowledge()
-        .record_proposal_guidance(candidate.verdict_id, candidate.project_id, &shown)
+        .record_proposal_guidance(verdict_id, candidate.project_id, &shown)
         .await
     {
-        tracing::warn!(%error, verdict_id = candidate.verdict_id,
+        tracing::warn!(%error, verdict_id,
             "lesson_proposer: recording the memory and skill text shown failed");
     }
 }

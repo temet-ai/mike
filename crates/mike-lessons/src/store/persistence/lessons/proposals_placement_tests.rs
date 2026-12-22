@@ -155,7 +155,7 @@ async fn sentinel_session_correction_waits_for_a_project_and_its_lesson_is_in_it
     };
     assert_eq!(again.source_id, fx.verdict_id);
     let saved = saved(&fx).await?;
-    assert_eq!(saved.candidate.verdict_id, fx.verdict_id);
+    assert_eq!(saved.candidate.source.id(), fx.verdict_id);
     let outcome = write(&fx, &saved, None).await?;
     assert!(
         matches!(outcome, WriteOutcome::Created { .. }),
