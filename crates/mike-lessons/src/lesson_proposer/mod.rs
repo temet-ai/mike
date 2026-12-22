@@ -42,7 +42,7 @@ use crate::llm::{LlmError, LlmRole, OpenRouterClient};
 use crate::semantic::SemanticConfig;
 use crate::semantic::neighbours::Retriever;
 use crate::semantic::retrieve::{Audience, QuerySubject, RetrievedKind, Scope, SemanticQuery};
-use crate::store::persistence::lessons::proposals::CorrectionCandidate;
+use crate::store::persistence::lessons::proposals::{CorrectionCandidate, ProposalSource};
 use crate::store::persistence::{PersistError, PersistHandle};
 
 pub use prompt::{ProposedLesson, SimilarCorrection};
@@ -179,8 +179,10 @@ impl ProposerReport {
     }
 }
 
-async fn select_candidates_or_log(deps: &ProposerDeps<'_>) -> Vec<CorrectionCandidate> {
-    match select::select_candidates(deps.persist, deps.settings).await {
+fn rows_or_log(
+    selected: Result<Vec<CorrectionCandidate>, PersistError>,
+) -> Vec<CorrectionCandidate> {
+    match selected {
         Ok(rows) => rows,
         Err(e) => {
             tracing::warn!(error = %e, "lesson_proposer: candidate selection failed");
@@ -207,13 +209,13 @@ async fn examine_candidate(
             report.record(outcome);
             true
         }
-        Err(error) => record_candidate_error(report, candidate.verdict_id, error),
+        Err(error) => record_candidate_error(report, &candidate.source, error),
     }
 }
 
 fn record_candidate_error(
     report: &mut ProposerReport,
-    verdict_id: i64,
+    source: &ProposalSource,
     error: CandidateError,
 ) -> bool {
     if matches!(&error, CandidateError::Llm(cause) if cause.is_refusal()) {
@@ -222,7 +224,7 @@ fn record_candidate_error(
         return false;
     }
     report.errors += 1;
-    log_candidate_failed(verdict_id, &error);
+    log_candidate_failed(source, &error);
     true
 }
 
@@ -230,8 +232,8 @@ fn log_candidate_refused(error: &CandidateError) {
     tracing::debug!(%error, "lesson_proposer: limiter refused, deferring remaining candidates");
 }
 
-fn log_candidate_failed(verdict_id: i64, error: &CandidateError) {
-    tracing::warn!(verdict_id, %error, "lesson_proposer: examining candidate failed");
+fn log_candidate_failed(source: &ProposalSource, error: &CandidateError) {
+    tracing::warn!(?source, %error, "lesson_proposer: examining candidate failed");
 }
 
 #[cfg(any(test, feature = "test-seams"))]
@@ -252,8 +254,9 @@ async fn run_aggregate(deps: &ProposerDeps<'_>, test_candidates: bool) -> Propos
     };
     replay::retry_pending(deps, &mut report).await;
     if test_candidates {
-        examine_candidates(deps, &mut report).await;
+        examine_corrections(deps, &mut report).await;
     }
+    examine_interjections(deps, &mut report).await;
     run_maintenance(deps, &mut report).await;
     promote_waiting(deps, &mut report).await;
     report
@@ -278,20 +281,36 @@ async fn promote_waiting(deps: &ProposerDeps<'_>, report: &mut ProposerReport) {
 
 pub(crate) async fn corrections(deps: &ProposerDeps<'_>) -> ProposerReport {
     let mut report = ProposerReport::default();
-    examine_candidates(deps, &mut report).await;
+    examine_corrections(deps, &mut report).await;
     report
 }
 
-async fn examine_candidates(deps: &ProposerDeps<'_>, report: &mut ProposerReport) {
-    let candidates = select_candidates_or_log(deps).await;
-    report.candidates = candidates.len();
+async fn examine_corrections(deps: &ProposerDeps<'_>, report: &mut ProposerReport) {
+    let selected = select::select_candidates(deps.persist, deps.settings).await;
+    examine_candidates(deps, report, &rows_or_log(selected)).await;
+}
+
+async fn examine_interjections(deps: &ProposerDeps<'_>, report: &mut ProposerReport) {
+    let selected = select::select_interjections(deps.persist, deps.settings).await;
+    examine_candidates(deps, report, &rows_or_log(selected)).await;
+}
+
+async fn examine_candidates(
+    deps: &ProposerDeps<'_>,
+    report: &mut ProposerReport,
+    candidates: &[CorrectionCandidate],
+) {
+    if candidates.is_empty() {
+        return;
+    }
+    report.candidates += candidates.len();
     let daily_limit = deps
         .settings
         .quiet
         .effective_limit(deps.persist, deps.settings.max_per_day)
         .await;
     let mut calls_this_tick = 0;
-    for candidate in &candidates {
+    for candidate in candidates {
         if !reserve_candidate(deps, candidate, report, daily_limit, &mut calls_this_tick).await {
             break;
         }
@@ -308,7 +327,7 @@ async fn reserve_candidate(
     daily_limit: i64,
     calls_this_tick: &mut usize,
 ) -> bool {
-    if candidate.confidence < deps.settings.min_confidence {
+    if !candidate.is_confident(deps.settings.min_confidence) {
         return true;
     }
     // A shared pause already supplies the retry deadline. Check it before
@@ -317,7 +336,7 @@ async fn reserve_candidate(
     if let Err(error) =
         crate::scoped_work::execution::check_resource(provider, LlmRole::LessonProposer).await
     {
-        record_candidate_error(report, candidate.verdict_id, error.into());
+        record_candidate_error(report, &candidate.source, error.into());
         return false;
     }
     if deps.llm.budget().calls_now == 0 {
@@ -372,7 +391,7 @@ async fn process_one(
     deps: &ProposerDeps<'_>,
     candidate: &CorrectionCandidate,
 ) -> Result<WriteOutcome, CandidateError> {
-    if candidate.confidence < deps.settings.min_confidence {
+    if !candidate.is_confident(deps.settings.min_confidence) {
         return write::record_low_confidence_evidence(deps.persist, candidate)
             .await
             .map(|()| WriteOutcome::EvidenceOnly)

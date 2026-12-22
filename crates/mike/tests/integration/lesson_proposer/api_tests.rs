@@ -12,7 +12,9 @@ use mike::api::manifest::inspect_router;
 use mike::config::ProxyConfig;
 use mike::state::AppState;
 use mike::store::persistence::PersistHandle;
-use mike::store::persistence::lessons::proposals::{EvidenceWrite, NewCandidateLesson};
+use mike::store::persistence::lessons::proposals::{
+    EvidenceWrite, NewCandidateLesson, ProposalSource,
+};
 
 async fn router_on(database_url: &str) -> anyhow::Result<Router> {
     let config = ProxyConfig::try_parse_from([
@@ -97,7 +99,7 @@ async fn seed_pending_lesson(f: &Fixture, base_id: i64) -> anyhow::Result<(i64, 
                 placement: None,
             },
             EvidenceWrite {
-                verdict_id,
+                source: ProposalSource::Verdict(verdict_id),
                 operator_turn_id: turn,
                 lesson_id: None,
                 similar: &empty,

@@ -45,7 +45,7 @@ pub fn accepted_rule(proposed: &ProposedLesson, prod: bool) -> Option<&str> {
 impl Decision<'_> {
     fn evidence(&self, lesson_id: Option<i64>) -> EvidenceWrite<'_> {
         EvidenceWrite {
-            verdict_id: self.candidate.verdict_id,
+            source: self.candidate.source.clone(),
             operator_turn_id: self.candidate.operator_turn_id,
             lesson_id,
             similar: self.similar,
@@ -72,7 +72,7 @@ pub async fn record_low_confidence_evidence(
     persist
         .lessons()
         .record_evidence(EvidenceWrite {
-            verdict_id: candidate.verdict_id,
+            source: candidate.source.clone(),
             operator_turn_id: candidate.operator_turn_id,
             lesson_id: None,
             similar: &empty,
@@ -90,7 +90,7 @@ pub async fn decide_and_write(
     settings: &ProposerSettings,
     decision: &Decision<'_>,
 ) -> Result<WriteOutcome, PersistError> {
-    if decision.candidate.confidence < settings.min_confidence {
+    if !decision.candidate.is_confident(settings.min_confidence) {
         persist
             .lessons()
             .record_evidence(decision.evidence(None))

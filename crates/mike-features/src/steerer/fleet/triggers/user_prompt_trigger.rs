@@ -3,7 +3,10 @@ use tracing::debug;
 
 use super::super::ask_ledger::{append_ask_ledger_entry_for_turn, reauthor_intake_criteria};
 use super::super::context::{EvalTarget, FleetCtx};
+use super::super::interjection::{self, Interjection};
+use crate::steerer::correction_classifier;
 use crate::steerer::verifier::operator_ask;
+use crate::store::persistence::PersistError;
 use crate::wire::genuine::is_genuine_text;
 use crate::wire::machine_text::{self, MachineTextKind};
 
@@ -26,9 +29,16 @@ fn correction_decider(
         ph,
         ctx.toggles.toggles().decisions,
         &ctx.settings.settings(),
-        crate::steerer::correction_classifier::POINT,
+        correction_classifier::POINT,
     )
-    .map(|decider| decider.with_policy(&crate::steerer::correction_classifier::POLICY))
+    .map(|decider| decider.with_policy(&correction_classifier::POLICY))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Recorded {
+    LeftOut,
+    Prompt,
+    Interjection,
 }
 
 pub(crate) async fn record_prompt(
@@ -37,34 +47,66 @@ pub(crate) async fn record_prompt(
     session_uuid: uuid::Uuid,
     session_id: i64,
     stripped_user_text: &str,
-) -> bool {
+) -> Result<Recorded, PersistError> {
     let Some(ph) = ctx.persist.as_ref() else {
-        return false;
+        return Ok(Recorded::LeftOut);
     };
     if !typed_by_a_person(target.raw_id, &target.session_id, stripped_user_text) {
-        return false;
-    }
-    if calls::cached(session_id).is_none() {
-        calls::current_view(ph, session_id).await;
-    }
-    if !crate::steerer::correction_classifier::acts(Some(ph), Some(session_id)) {
-        return false;
+        return Ok(Recorded::LeftOut);
     }
     let raw_id = i64::try_from(target.raw_id).unwrap_or(i64::MAX);
-    let decider = correction_decider(ctx, ph);
-    append_ask_ledger_entry_for_turn(
-        ph,
-        session_uuid,
-        raw_id,
-        stripped_user_text,
-        decider.as_ref(),
-    )
-    .await;
-    reauthor_intake_criteria(ctx, ph, session_uuid).await;
-    true
+    let interjection = interjection_of(ph, session_id, raw_id, stripped_user_text).await?;
+    let acts = correction_classifier::acts(Some(ph), Some(session_id));
+    let decider = acts.then(|| correction_decider(ctx, ph)).flatten();
+    let mut recorded = Recorded::LeftOut;
+    if acts {
+        let refined_by = decider.as_ref().filter(|_| interjection.is_none());
+        append_ask_ledger_entry_for_turn(ph, session_uuid, raw_id, stripped_user_text, refined_by)
+            .await;
+        recorded = Recorded::Prompt;
+    }
+    if let Some(interjection) = &interjection {
+        let reading = interjection::record(ph, interjection, decider.as_ref()).await?;
+        if let Some(classified) = &reading.ask {
+            correction_classifier::store(ph, raw_id, classified).await;
+        }
+        debug!(
+            request_id = raw_id,
+            reason = "interjection_turn",
+            "steerer fleet: interjection recorded; no user_prompt steerer runs"
+        );
+        recorded = Recorded::Interjection;
+    }
+    if acts {
+        reauthor_intake_criteria(ctx, ph, session_uuid).await;
+    }
+    Ok(recorded)
 }
 
-fn typed_by_a_person(raw_id: u64, session_id: &str, text: &str) -> bool {
+async fn interjection_of(
+    ph: &crate::store::persistence::PersistHandle,
+    session_id: i64,
+    request_id: i64,
+    text: &str,
+) -> Result<Option<Interjection>, PersistError> {
+    let known = calls::cached(session_id).filter(|view| view.launcher.is_some());
+    let view = match known {
+        Some(view) => Some(view),
+        None => calls::current_view(ph, session_id).await,
+    };
+    let Some(view) = view else {
+        return Ok(None);
+    };
+    interjection::of_request(
+        ph,
+        (session_id, request_id),
+        (view.launcher, view.launched_for.as_ref()),
+        text,
+    )
+    .await
+}
+
+pub(crate) fn typed_by_a_person(raw_id: u64, session_id: &str, text: &str) -> bool {
     if let Some(kind) = machine_text::classify(text) {
         log_machine_authored_user_prompt(raw_id, session_id, kind);
         return false;

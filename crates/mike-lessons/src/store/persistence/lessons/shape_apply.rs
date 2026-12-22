@@ -93,15 +93,16 @@ async fn insert_replacements(
                  source_id, agent_id, agent_instance_id, session_id, request_id,
                  created_at, expires_at, embedding, embedding_model, embedded_at,
                  audience, machine_uuid, placement_id, placed_at, placement_reason,
-                 placement_covered_by)
+                 placement_covered_by, audience_role)
            SELECT o.project_id, o.kind_id, r.text, decode(r.sha, 'hex'), o.topic,
                   o.stage_id, o.source_turn_id, o.source_id, o.agent_id,
                   o.agent_instance_id, o.session_id, o.request_id,
                   o.created_at, o.expires_at,
                   r.embedding::vector, r.model,
                   CASE WHEN r.embedding IS NULL THEN NULL ELSE now() END,
-                  k.audience, k.machine_uuid, k.placement_id, k.placed_at, k.placement_reason,
-                  k.placement_covered_by
+                  CASE WHEN o.audience_role IS NULL THEN k.audience ELSE o.audience END,
+                  k.machine_uuid, k.placement_id, k.placed_at, k.placement_reason,
+                  k.placement_covered_by, o.audience_role
              FROM memory.lessons o
             CROSS JOIN jsonb_to_recordset($2::jsonb)
                   AS r(text text, sha text, embedding text, model text)

@@ -71,7 +71,7 @@ async fn evidence_only_when_the_model_finds_no_generalising_rule() -> anyhow::Re
     let outcome = decide_and_write(&f.handle, &settings(2), &decision).await?;
     assert_eq!(outcome, WriteOutcome::EvidenceOnly);
     assert_eq!(
-        evidence_count(f.handle.pool(), candidate.verdict_id).await,
+        evidence_count(f.handle.pool(), candidate.source.id()).await,
         1
     );
     f.db.cleanup().await?;
@@ -130,7 +130,7 @@ async fn evidence_only_when_the_verdict_confidence_is_below_the_threshold() -> a
     let outcome = decide_and_write(&f.handle, &settings, &decision).await?;
     assert_eq!(outcome, WriteOutcome::EvidenceOnly);
     assert_eq!(
-        evidence_count(f.handle.pool(), candidate.verdict_id).await,
+        evidence_count(f.handle.pool(), candidate.source.id()).await,
         1
     );
     let lesson_count: i64 =
@@ -383,7 +383,7 @@ async fn run_tick_skips_the_llm_for_a_below_threshold_candidate() -> anyhow::Res
     );
     assert_eq!(report.evidence_only, 1);
     assert_eq!(
-        evidence_count(f.handle.pool(), candidate.verdict_id).await,
+        evidence_count(f.handle.pool(), candidate.source.id()).await,
         1
     );
     f.db.cleanup().await?;
