@@ -34,6 +34,15 @@ struct CaptureWriteOutcomes {
 }
 
 #[derive(Default)]
+struct CaptureHolds(Mutex<HoldState>);
+
+#[derive(Default)]
+struct HoldState {
+    newest: Option<DateTime<Utc>>,
+    write_failed: bool,
+}
+
+#[derive(Default)]
 struct LatestCaptureWrite(Mutex<Option<DateTime<Utc>>>);
 
 impl LatestCaptureWrite {
@@ -59,6 +68,32 @@ impl PersistHandle {
     /// Records that a request created at `at` was committed to `requests.requests`.
     pub fn note_capture_write(&self, at: DateTime<Utc>) {
         self.memo::<LatestCaptureWrite>().advance(at);
+        self.with_capture_holds(|holds| holds.write_failed = false);
+    }
+
+    fn with_capture_holds<T>(&self, f: impl FnOnce(&mut HoldState) -> T) -> T {
+        let holds = self.memo::<CaptureHolds>();
+        let mut state = holds
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        f(&mut state)
+    }
+
+    /// Records that a request created at `at` finished and is kept in memory on purpose,
+    /// until its dispatch or placement is known.
+    pub fn note_capture_held(&self, at: DateTime<Utc>) {
+        self.with_capture_holds(|holds| holds.newest = holds.newest.max(Some(at)));
+    }
+
+    pub fn note_capture_write_failed(&self) {
+        self.with_capture_holds(|holds| holds.write_failed = true);
+    }
+
+    /// The newest request held on purpose. `None` after a failed write, until a write
+    /// succeeds, so holds never hide a write path that is really stalled.
+    pub fn latest_capture_held_at(&self) -> Option<DateTime<Utc>> {
+        self.with_capture_holds(|holds| holds.newest.filter(|_| !holds.write_failed))
     }
 
     pub fn note_capture_write_outcome<T>(&self, written: &Result<T, PersistError>) {

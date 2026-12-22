@@ -238,10 +238,13 @@ fn persistence_health(
     let enabled = state.persist().is_some();
     let (capture_probe_state, newest) = capture;
     let capture_write_age_secs = newest.map(|at| (chrono::Utc::now() - at).num_seconds().max(0));
+    let held = state
+        .persist()
+        .and_then(|persist| persist.latest_capture_held_at());
     let capture_stalled = compute_capture_stalled(
         enabled,
         state.last_capturable_request_at(),
-        capture_write_age_secs,
+        newest_handled_age_secs(newest, held, chrono::Utc::now()),
         state.started_at.elapsed().as_secs(),
         chrono::Utc::now(),
     );
@@ -255,6 +258,15 @@ fn persistence_health(
         capture_stalled,
         fix: capture_stall_fix(capture_stalled, capture_write_age_secs),
     }
+}
+
+/// Age of the newest request that was written or is held in memory on purpose.
+pub fn newest_handled_age_secs(
+    written: Option<chrono::DateTime<chrono::Utc>>,
+    held: Option<chrono::DateTime<chrono::Utc>>,
+    now: chrono::DateTime<chrono::Utc>,
+) -> Option<i64> {
+    written.max(held).map(|at| (now - at).num_seconds().max(0))
 }
 
 pub fn capture_stall_fix(stalled: bool, capture_write_age_secs: Option<i64>) -> Option<String> {

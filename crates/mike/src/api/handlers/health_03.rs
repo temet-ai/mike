@@ -312,6 +312,22 @@ mod capabilities_tests {
     }
 
     #[test]
+    fn capture_stalled_false_while_finished_requests_are_held_on_purpose() {
+        let now = chrono::Utc::now();
+        let written = Some(now - chrono::Duration::seconds(500));
+        let held = Some(now - chrono::Duration::seconds(20));
+        let stalled = |held| {
+            let age = newest_handled_age_secs(written, held, now);
+            compute_capture_stalled(true, Some(now), age, 20_000, now)
+        };
+        assert!(
+            !stalled(held),
+            "a request held for its dispatch is not lost"
+        );
+        assert!(stalled(None), "with nothing held, old writes are a stall");
+    }
+
+    #[test]
     fn capture_stalled_false_when_persistence_disabled() {
         let now = chrono::Utc::now();
         assert!(!compute_capture_stalled(false, Some(now), None, 600, now));

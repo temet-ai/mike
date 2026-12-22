@@ -3,6 +3,11 @@ use std::time::Duration;
 
 use tokio::process::Command;
 
+/// The first starts of the debug binary read it from disk while other tests load the
+/// machine: 12 to 29 s on 22 Dec 2026, 0.1 s once it is cached. A mike that exits early
+/// fails the test at once.
+const BARE_START_LIMIT: Duration = Duration::from_secs(90);
+
 #[derive(serde::Deserialize, PartialEq, Debug)]
 struct OwnedInstance {
     instance_id: String,
@@ -357,7 +362,10 @@ async fn bare_invocation_serves() -> anyhow::Result<()> {
         .kill_on_drop(true)
         .spawn()?;
 
-    let result = wait_healthy(inspect_addr, Duration::from_secs(20)).await;
+    let result = tokio::select! {
+        healthy = wait_healthy(inspect_addr, BARE_START_LIMIT) => healthy,
+        exited = child.wait() => Err(anyhow::anyhow!("mike exited before it was healthy: {exited:?}")),
+    };
 
     let _ = child.start_kill();
     let _ = child.wait().await;

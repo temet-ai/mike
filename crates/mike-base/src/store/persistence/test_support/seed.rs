@@ -43,15 +43,16 @@ pub async fn seed_project_seen(
 }
 
 pub async fn seed_project_once(pool: &PgPool, project_path: &str) -> anyhow::Result<i64> {
-    let existing: Option<i64> =
-        sqlx::query_scalar("SELECT id FROM projects.projects WHERE project_path = $1")
-            .bind(project_path)
-            .fetch_optional(pool)
-            .await?;
-    match existing {
-        Some(project_id) => Ok(project_id),
-        None => seed_project(pool, project_path).await,
-    }
+    let project_id: i64 = sqlx::query_scalar(
+        "INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)
+         VALUES ($1, $1, NOW(), NOW())
+         ON CONFLICT (project_path) DO UPDATE SET project_path = EXCLUDED.project_path
+         RETURNING id",
+    )
+    .bind(project_path)
+    .fetch_one(pool)
+    .await?;
+    Ok(project_id)
 }
 
 pub async fn seed_two_sessions(

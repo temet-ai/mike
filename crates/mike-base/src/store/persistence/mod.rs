@@ -431,6 +431,18 @@ mod tests {
             "a committed capture moves it forward, never back"
         );
 
+        handle.note_capture_held(later);
+        assert_eq!(handle.latest_capture_held_at(), Some(later));
+        handle.note_capture_write_failed();
+        handle.note_capture_held(later);
+        assert_eq!(
+            handle.latest_capture_held_at(),
+            None,
+            "a failed write is not hidden by later holds"
+        );
+        handle.note_capture_write(later);
+        assert_eq!(handle.latest_capture_held_at(), Some(later));
+
         db.cleanup().await?;
         Ok(())
     }
