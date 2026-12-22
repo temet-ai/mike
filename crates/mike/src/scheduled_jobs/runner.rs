@@ -431,8 +431,8 @@ mod tests {
     -> anyhow::Result<()> {
         let report = serde_json::to_string_pretty(&serde_json::json!({
             "conflicts": {
-                "/home/op/mike/.claude/rules/mike-lessons.md": "Generated memory/skill was edited or is not owned",
-                "/home/op/radar/.claude/skills/releases/SKILL.md": "Preserved manually edited retired file",
+                "/home/op/mike/.claude/rules/mike-lessons.md": "Generated memory/skill was edited or is not owned: /home/op/mike/.claude/rules/mike-lessons.md; preserve and reconcile it",
+                "/home/op/radar/.claude/skills/releases/SKILL.md": "Preserved manually edited retired file: /home/op/radar/.claude/skills/releases/SKILL.md",
             },
             "skills": (0..40).map(|n| format!("skill {n}")).collect::<Vec<_>>(),
         }))?;
@@ -444,6 +444,7 @@ mod tests {
             vec![
                 "edited by hand: /home/op/mike/.claude/rules/mike-lessons.md".to_owned(),
                 "edited by hand: /home/op/radar/.claude/skills/releases/SKILL.md".to_owned(),
+                "full report: ~/.local/state/mike-learning-promotion/latest.json".to_owned(),
             ]
         );
         Ok(())
