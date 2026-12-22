@@ -20,8 +20,11 @@ pub(super) struct Alarm {
 }
 
 impl Alarm {
-    pub(super) fn reads_whole_report(self) -> bool {
-        matches!(self.text, AlarmText::ConflictsInReport { .. })
+    pub(super) fn stdout_lines_needed(self) -> Option<usize> {
+        match self.text {
+            AlarmText::OutputTail => None,
+            AlarmText::ConflictsInReport { .. } => Some(usize::MAX),
+        }
     }
 
     pub(super) fn lines(self, stdout: &VecDeque<String>) -> Option<Vec<String>> {

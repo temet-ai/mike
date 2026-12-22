@@ -226,16 +226,13 @@ pub(super) async fn run_job(root: &Path, job: &Job) -> RunReport {
     };
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
-    let stdout_kept = match job.alarm {
-        Some(alarm) if alarm.reads_whole_report() => usize::MAX,
-        _ => TAIL_LINES,
-    };
+    let stdout_needed = job.alarm.and_then(Alarm::stdout_lines_needed);
     let mut out_ring = VecDeque::new();
     let mut err_ring = VecDeque::new();
     let result = {
         let collecting = async {
             tokio::join!(
-                collect(stdout, &mut out_ring, stdout_kept),
+                collect(stdout, &mut out_ring, stdout_needed.unwrap_or(TAIL_LINES)),
                 collect(stderr, &mut err_ring, TAIL_LINES)
             );
         };
