@@ -56,7 +56,7 @@ source "$script_dir/lib/preflight-toolchain.sh"
 ensure_pinned_rust_toolchain "$repo_root" || exit 1
 
 # check, clippy, test, nextest and build run through mbx by default when mbx is
-# installed, into target/mbx-<session> (select_build_cache in preflight-toolchain.sh),
+# installed, into target/mbx-1 (cx_mbx_slot in preflight-toolchain.sh),
 # so a new worktree restores from the shared store instead of building cold. nextest
 # runs with CARGO pointing at mbx's cargo shim, so its test binaries come from the store.
 # build stays on plain cargo in target/ when MIKE_BUILD_IDENTITY=git (make install, the
@@ -152,9 +152,10 @@ cx_sweep() {
 
 # A clean checkout has no target folder yet, and the free-space read needs one.
 mkdir -p "$CARGO_TARGET_DIR"
-# Each session builds in its own target/mbx-<session>; the ones beside it that no build
-# has touched for six hours belong to sessions that have ended, and are removed.
+# Builds that run at the same time each have their own target/mbx-<number>; the ones beside
+# this one that no build has touched for six hours are removed.
 if [[ "$CX_CACHE_MODE" == mbx && -n "${CX_MBX_AUTO_SLOT:-}" ]]; then
+  printf '%s\n' "$$" > "$CARGO_TARGET_DIR/.cx-builder"
   cx_prune_stale_mbx_slots "$CARGO_TARGET_DIR"
 fi
 if [[ "$CX_CACHE_MODE" == mbx ]]; then

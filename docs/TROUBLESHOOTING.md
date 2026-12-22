@@ -20,7 +20,7 @@ and there is no `DATABASE_URL` env var in this repo. What a bare `cargo build` i
 *does* lack is everything the untracked `.env` carries — `MIKE_DATABASE_URL`,
 `MIKE_TEST_ADMIN_URL` and the rest — so any DB-backed test fails on an unset variable. Use
 `scripts/cx <cargo args>` instead: it resolves the repo root from its own location (so it runs
-from any cwd), sources `.env`, and builds through mbx into `target/mbx-<session>` (into
+from any cwd), sources `.env`, and builds through mbx into `target/mbx-<number>` (into
 `target/` when mbx is not installed).
 
 A live Postgres is required for two things: `scripts/sqlx-prepare` (to regenerate the `.sqlx` cache

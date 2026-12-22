@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # test-cx-saved-work — runs scripts/cx for real, with real mbx, on a workspace of two one-line
 # crates, and reads mbx's own counts: a checkout that takes main in compiles from the
-# compiler's saved work, and another checkout still restores what it built.
+# compiler's saved work, and another checkout still restores what it built. mbx counts a crate
+# as compiled from saved work when there is some, whether or not rustc could use it, so the test
+# also asks rustc, which says when it ignores the work because its arguments differ.
 #
 # scripts/cx leans on where mbx keeps its notes (cx_mbx_share_main in
 # scripts/lib/preflight-toolchain.sh), so run this with a new mbx before the machines get it:
@@ -32,6 +34,8 @@ printf '[workspace]\nresolver = "2"\nmembers = ["low", "high"]\n' > Cargo.toml
 printf '[package]\nname = "low"\nversion = "0.1.0"\nedition = "2024"\n' > low/Cargo.toml
 printf '[package]\nname = "high"\nversion = "0.1.0"\nedition = "2024"\n[dependencies]\nlow = { path = "../low" }\n' > high/Cargo.toml
 printf 'pub fn n() -> u32 { low::n() }\n' > high/src/lib.rs
+# With a build script, mbx passes rustc a path in the build directory.
+printf 'fn main() { println!("cargo::rerun-if-changed=build.rs"); }\n' | tee low/build.rs > high/build.rs
 printf 'target\nCargo.lock\n' > .gitignore
 git init -q .
 commit() {
@@ -41,11 +45,24 @@ commit() {
   git -C "$T/a" update-ref refs/remotes/origin/main HEAD
 }
 
+# rustc, saying whether it uses the saved work of the two crates.
+rustc="$(rustup which rustc 2>/dev/null || command -v rustc)"
+cat > "$T/rustc" <<EOF
+#!/usr/bin/env bash
+case " \$* " in
+  *" --crate-name low "* | *" --crate-name high "*)
+    RUSTC_BOOTSTRAP=1 exec "$rustc" "\$@" -Zincremental-info 2> >(tee -a "$T/rustc.log" >&2) ;;
+  *) exec "$rustc" "\$@" ;;
+esac
+EOF
+chmod +x "$T/rustc"
+
 # build <checkout> <session>: one build through cx; its report is $T/report.json.
 build() {
+  : > "$T/rustc.log"
   if ! (cd "$T/$1" && env -u CI -u CARGO_TARGET_DIR -u MIKE_SESSION_ID -u MIKE_BUILD_CACHE -u MIKE_BUILD_IDENTITY \
     -u MBX_LEARNED_INCREMENTAL -u MBX_SHARED_INCREMENTAL -u MBX_EAGER_INCREMENTAL \
-    MBX_BIN="$mbx" MBX_CACHE_DIR="$T/store" MBX_STATS_REPORT="$T/report.json" CX_NO_SWEEP=1 \
+    RUSTC="$T/rustc" MBX_BIN="$mbx" MBX_CACHE_DIR="$T/store" MBX_STATS_REPORT="$T/report.json" CX_NO_SWEEP=1 \
     BUILD_GATE_LIB="$T/none" CLAUDE_CODE_SESSION_ID="$2" scripts/cx build --workspace) > "$T/log" 2>&1; then
     tail -20 "$T/log"
     echo "CX-SAVED-WORK: FAIL the build of $1 in session $2 failed"; exit 1
@@ -56,7 +73,9 @@ count() { sed -n "s/^ *\"$1\": \([0-9]*\),*$/\1/p" "$T/report.json" | head -1; }
 expect() {
   local got
   got="$(count hits) $(count private_state_existing_compilations) $(count incremental_compilations)"
-  if [[ "$got" == "$2 $3 $4" ]]; then printf '  PASS  %s\n' "$1"
+  if grep -q "completely ignoring cache" "$T/rustc.log"; then
+    printf '  FAIL  %s (rustc ignored the saved work: its arguments differ)\n' "$1"; fail=1
+  elif [[ "$got" == "$2 $3 $4" ]]; then printf '  PASS  %s\n' "$1"
   else printf '  FAIL  %s (restored, from saved work, kept out: %s, expected %s)\n' "$1" "$got" "$2 $3 $4"; fail=1; fi
 }
 
@@ -66,14 +85,15 @@ if [[ -z "$(count private_state_existing_compilations)" ]]; then
   echo "CX-SAVED-WORK: SKIP $("$mbx" --version) saves no work from a first build; 2.1.0 does"; exit 0
 fi
 git worktree add -q --detach "$T/b" HEAD
-build b s1; expect "another checkout of the same commit restores it" 2 0 0
+build b s1; expect "another checkout of the same commit restores it, build scripts too" 6 0 0
 commit 2
 build a s1; expect "after taking main in, crates compile from the saved work and are stored" 0 2 0
 git -C "$T/b" checkout -q --detach origin/main
 build b s1; expect "another checkout restores that build" 2 0 0
 printf 'pub fn n() -> u32 { 20 }\n' > low/src/lib.rs
 build a s1; expect "an edit compiles from the saved work and stays out of the store" 0 2 2
-build a s2; expect "a new session compiles from the saved work too" 0 2 0
+printf 'pub fn n() -> u32 { 21 }\n' > low/src/lib.rs
+build a s2; expect "so does a new session's first edit" 0 2 2
 commit 3
 build a s3; expect "a new session that takes main in compiles from the saved work" 0 2 0
 git -C "$T/b" checkout -q --detach origin/main

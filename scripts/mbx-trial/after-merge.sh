@@ -6,8 +6,8 @@
 # USAGE
 #   scripts/mbx-trial/after-merge.sh <step>...
 #   A step is <checkout>@<commit>[+<session>]: put the checkout at the commit, then build there as
-#   that session. A checkout is made at its first step; the session (default s1) names the build
-#   directory, target/mbx-<session>. Steps run one after the other. For example a merge, the same
+#   that session (default s1). A checkout is made at its first step. Scripts before
+#   22 December 2026 name the build directory after the session, later ones do not. Steps run one after the other. For example a merge, the same
 #   merge in a new session, and a second checkout:
 #     scripts/mbx-trial/after-merge.sh a@2ff83d8a a@1b89b586 a@206bfabb+s2 b@206bfabb
 #

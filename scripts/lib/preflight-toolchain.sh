@@ -221,20 +221,27 @@ cx_cargo_subcommand() {
   printf '%s\n' "$first"
 }
 
-# cx_mbx_slot: the per-session build directory name under target/: mbx-<id>,
-# from MIKE_SESSION_ID, else CLAUDE_CODE_SESSION_ID, else mbx-default.
+# cx_mbx_slot <dir>: the name of the build directory under <dir>: mbx-1, or the next number when
+# another cx is building in that one. Its path must stay the same from session to session: mbx
+# passes rustc the path of each crate's build script output, and rustc drops all of a crate's saved
+# work when an argument differs. Builds that run at the same time still get a directory each, so
+# they do not queue for cargo's lock. scripts/cx writes its process id into .cx-builder; two
+# that start in the same instant may share a directory, and the second then waits for the first.
 cx_mbx_slot() {
-  local id="${MIKE_SESSION_ID:-${CLAUDE_CODE_SESSION_ID:-}}"
-  id="$(printf '%s' "$id" | tr -cd 'A-Za-z0-9_-' | cut -c1-12)"
-  printf 'mbx-%s\n' "${id:-default}"
+  local parent="$1" number=1 builder
+  while builder="$(cat "$parent/mbx-$number/.cx-builder" 2>/dev/null)" && [[ -n "$builder" && "$builder" != "$$" ]] &&
+    [[ "$(ps -o command= -p "$builder" 2>/dev/null)" == *cx* ]]; do
+    number=$((number + 1))
+  done
+  printf 'mbx-%s\n' "$number"
 }
 
 # cx_prune_stale_mbx_slots <build_dir>: stamps <build_dir> as used now, then removes
 # the other mbx-* build directories beside it in which nothing has changed for
-# CX_MBX_SLOT_MAX_AGE_MIN minutes (default 360). A session builds only in its own
-# directory, so a worktree that many sessions have worked in otherwise keeps one full
-# build per session. mbx-deploy* directories stay. Each stale directory is renamed
-# first, so no build can start in it, and deleted in the background.
+# CX_MBX_SLOT_MAX_AGE_MIN minutes (default 360), so a worktree in which several builds
+# once ran at the same time does not keep a full build for each. mbx-deploy* directories
+# stay. Each stale directory is renamed first, so no build can start in it, and deleted
+# in the background.
 cx_prune_stale_mbx_slots() {
   local dir="$1" parent age="${CX_MBX_SLOT_MAX_AGE_MIN:-360}" slot name gone
   parent="$(dirname "$dir")"
@@ -340,7 +347,7 @@ select_build_cache() {
         if (( in_mbx )); then
           CX_MBX_TARGET="$dir"
         else
-          CX_MBX_TARGET="$root/target/$(cx_mbx_slot)"
+          CX_MBX_TARGET="$root/target/$(cx_mbx_slot "$root/target")"
           CX_MBX_AUTO_SLOT=1
         fi
         return 0
