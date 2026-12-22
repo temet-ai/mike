@@ -1,6 +1,6 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
-use sqlx::{Connection as _, PgConnection};
+use sqlx::{Connection as _, PgConnection, PgPool};
 use tokio::sync::OnceCell;
 use uuid::Uuid;
 
@@ -11,7 +11,7 @@ use super::provisioning::{
     ensure_run_db, guard_against_capture_instance, guard_against_dev_db, prepare_template_db,
     run_db_name, template_db_name,
 };
-use super::recycling::recycle_or_drop;
+use super::recycling::leave_spare;
 use super::sessions::{ensure_host_machine, ensure_test_machine};
 use super::url::replace_db_name;
 
@@ -69,6 +69,23 @@ impl AdminConnection {
     }
 }
 
+#[derive(Debug, Default)]
+struct OpenedPool(Mutex<Option<(tokio::runtime::Id, PgPool)>>);
+
+impl OpenedPool {
+    fn holding(pool: Option<PgPool>) -> Self {
+        let runtime = tokio::runtime::Handle::current().id();
+        Self(Mutex::new(pool.map(|pool| (runtime, pool))))
+    }
+
+    fn take(&self) -> Option<PgPool> {
+        let held = self.0.lock().unwrap_or_else(PoisonError::into_inner).take();
+        let runtime = tokio::runtime::Handle::current().id();
+        held.filter(|(opened_on, _)| *opened_on == runtime)
+            .map(|(_, pool)| pool)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct TestDb {
     ctx: Arc<TestDbContext>,
@@ -102,6 +119,7 @@ impl TestDb {
             database_url: replace_db_name(&self.ctx.admin_url, &db_name)?,
             admin_url: self.ctx.admin_url.clone(),
             admin: AdminConnection::default(),
+            opened: OpenedPool::default(),
             db_name,
             cleaned_up: false,
             shared: kind == DbKind::Shared,
@@ -136,8 +154,10 @@ impl TestDb {
         let mut handle = self.handle(ephemeral_name(), DbKind::Isolated)?;
         let ctx = &self.ctx;
         let mut admin = self.admin().await?;
-        create_private_db(&mut admin, &ctx.admin_url, ctx.host, &handle.db_name).await?;
+        let opened =
+            create_private_db(&mut admin, &ctx.admin_url, ctx.host, &handle.db_name).await?;
         handle.admin = AdminConnection::holding(Some(admin));
+        handle.opened = OpenedPool::holding(opened);
         ctx.seed_machines(&handle.database_url).await?;
         Ok(handle)
     }
@@ -176,21 +196,17 @@ pub struct TestDbHandle {
     pub database_url: String,
     admin_url: String,
     admin: AdminConnection,
+    opened: OpenedPool,
     db_name: String,
     cleaned_up: bool,
     shared: bool,
     schema: TestSchema,
 }
 
+#[derive(Debug, Clone, Copy)]
 enum TestSchema {
     Current,
     Historical,
-}
-
-#[derive(Debug, Clone, Copy)]
-enum AfterUse {
-    Recycle,
-    Drop,
 }
 
 pub const TEST_HOST_MACHINE: Uuid = Uuid::from_u128(0x0000_0000_0000_4630_8000_0000_0000_0630);
@@ -202,7 +218,10 @@ impl TestDbHandle {
     {
         match self.schema {
             TestSchema::Current => {
-                let pool = pool::build_pool(&self.database_url).await?;
+                let pool = match self.opened.take() {
+                    Some(pool) => pool,
+                    None => pool::build_pool(&self.database_url).await?,
+                };
                 let handle = PersistHandle::from_pools(PoolClasses::single(pool));
                 handle.set_host_machine(TEST_HOST_MACHINE);
                 Ok(handle)
@@ -213,19 +232,12 @@ impl TestDbHandle {
         }
     }
 
-    fn after_use(&self) -> AfterUse {
-        match self.schema {
-            TestSchema::Current if !std::thread::panicking() => AfterUse::Recycle,
-            TestSchema::Current | TestSchema::Historical => AfterUse::Drop,
-        }
-    }
-
     pub async fn cleanup(mut self) -> anyhow::Result<()> {
         if self.cleaned_up || self.shared {
             return Ok(());
         }
         let mut admin = self.admin.take_or_connect(&self.admin_url).await?;
-        release(&mut admin, &self.admin_url, &self.db_name, self.after_use()).await?;
+        release(&mut admin, &self.db_name, self.schema).await?;
         self.cleaned_up = true;
         Ok(())
     }
@@ -233,13 +245,12 @@ impl TestDbHandle {
 
 async fn release(
     admin: &mut PgConnection,
-    admin_url: &str,
     db_name: &str,
-    after_use: AfterUse,
+    schema: TestSchema,
 ) -> anyhow::Result<()> {
-    match after_use {
-        AfterUse::Recycle => recycle_or_drop(admin, admin_url, template_db_name()?, db_name).await,
-        AfterUse::Drop => drop_database(admin, db_name).await,
+    match schema {
+        TestSchema::Current => leave_spare(admin, template_db_name()?, db_name).await,
+        TestSchema::Historical => drop_database(admin, db_name).await,
     }
 }
 
@@ -269,9 +280,9 @@ impl Drop for TestDbHandle {
         }
         let admin_url = self.admin_url.clone();
         let db_name = self.db_name.clone();
-        let after_use = self.after_use();
+        let schema = self.schema;
 
-        let join = std::thread::spawn(move || run_cleanup_drop(admin_url, db_name, after_use));
+        let join = std::thread::spawn(move || run_cleanup_drop(admin_url, db_name, schema));
         let _ = join.join();
     }
 }
@@ -293,11 +304,11 @@ fn build_cleanup_runtime(db_name: &str) -> Option<tokio::runtime::Runtime> {
     }
 }
 
-fn run_cleanup_drop(admin_url: String, db_name: String, after_use: AfterUse) {
+fn run_cleanup_drop(admin_url: String, db_name: String, schema: TestSchema) {
     let Some(rt) = build_cleanup_runtime(&db_name) else {
         return;
     };
-    match rt.block_on(release_within(DROP_WAIT, &admin_url, &db_name, after_use)) {
+    match rt.block_on(release_within(DROP_WAIT, &admin_url, &db_name, schema)) {
         Ok(Ok(())) => {}
         Ok(Err(e)) => log_drop_failed(&db_name, &e),
         Err(_) => log_drop_left_to_server(&db_name),
@@ -308,11 +319,11 @@ async fn release_within(
     wait: std::time::Duration,
     admin_url: &str,
     db_name: &str,
-    after_use: AfterUse,
+    schema: TestSchema,
 ) -> Result<anyhow::Result<()>, tokio::time::error::Elapsed> {
     tokio::time::timeout(wait, async {
         let mut admin = PgConnection::connect(admin_url).await?;
-        release(&mut admin, admin_url, db_name, after_use).await
+        release(&mut admin, db_name, schema).await
     })
     .await
 }

@@ -2,10 +2,10 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 use sqlx::migrate::Migrator;
-use sqlx::{AssertSqlSafe, Connection as _, Executor, PgConnection};
+use sqlx::{AssertSqlSafe, Connection as _, Executor, PgConnection, PgPool, Row as _};
 use uuid::Uuid;
 
-use super::recycling::{describe, lease_spare, record_contents};
+use super::recycling::{describe, lease_restored, record_contents};
 use super::sessions::{ensure_host_machine, ensure_test_machine};
 use super::url::{extract_db_name, extract_host_port, replace_db_name};
 use crate::store::persistence::migrations::{installed_migrator, source};
@@ -75,12 +75,11 @@ async fn refuse_instance_hosting(admin: &mut PgConnection, marker_db: &str) -> a
 }
 
 async fn database_exists(admin: &mut PgConnection, name: &str) -> anyhow::Result<bool> {
-    Ok(sqlx::query_scalar!(
-        r#"SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1) AS "exists!""#,
-        name,
-    )
-    .fetch_one(admin)
-    .await?)
+    let find = format!("SELECT FROM pg_database WHERE datname = '{name}'");
+    let found = sqlx::raw_sql(AssertSqlSafe(find))
+        .fetch_optional(admin)
+        .await?;
+    Ok(found.is_some())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -145,18 +144,20 @@ async fn ready_template(
     admin: &mut PgConnection,
     template_name: &str,
 ) -> anyhow::Result<Option<Template>> {
-    let found: Option<(bool, Option<String>)> = sqlx::query_as(
-        "SELECT datistemplate, shobj_description(oid, 'pg_database')
-           FROM pg_database WHERE datname = $1",
-    )
-    .bind(template_name)
-    .fetch_optional(admin)
-    .await?;
-    Ok(found
-        .filter(|(ready, _)| *ready)
-        .map(|(_, seeded)| Template {
-            seeded_host: seeded.and_then(|host| host.parse().ok()),
-        }))
+    let find = format!(
+        "SELECT shobj_description(oid, 'pg_database')
+           FROM pg_database WHERE datname = '{template_name}' AND datistemplate"
+    );
+    let ready = sqlx::raw_sql(AssertSqlSafe(find))
+        .fetch_optional(admin)
+        .await?;
+    let Some(ready) = ready else {
+        return Ok(None);
+    };
+    let seeded: Option<String> = ready.try_get(0)?;
+    Ok(Some(Template {
+        seeded_host: seeded.and_then(|host| host.parse().ok()),
+    }))
 }
 
 async fn mark_template_ready(
@@ -209,11 +210,12 @@ pub async fn create_private_db(
     admin_url: &str,
     host: Uuid,
     db_name: &str,
-) -> anyhow::Result<()> {
-    if lease_spare(admin, template_db_name()?, db_name).await? {
-        return Ok(());
+) -> anyhow::Result<Option<PgPool>> {
+    let opened = lease_restored(admin, admin_url, template_db_name()?, db_name).await?;
+    if opened.is_none() {
+        create_database_from_template(admin, admin_url, host, db_name).await?;
     }
-    create_database_from_template(admin, admin_url, host, db_name).await
+    Ok(opened)
 }
 
 pub fn run_db_name() -> String {
@@ -379,14 +381,15 @@ pub async fn drop_database(admin: &mut PgConnection, db_name: &str) -> anyhow::R
 }
 
 pub async fn close_logins(admin: &mut PgConnection, db_name: &str) -> anyhow::Result<()> {
+    let close = format!(
+        "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_get_activity(NULL)
+          WHERE datid = (SELECT oid FROM pg_database WHERE datname = '{db_name}')"
+    );
     for _ in 0..LOGIN_CLOSE_POLLS {
-        let open: i64 = sqlx::query_scalar(
-            "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_get_activity(NULL)
-              WHERE datid = (SELECT oid FROM pg_database WHERE datname = $1)",
-        )
-        .bind(db_name)
-        .fetch_one(&mut *admin)
-        .await?;
+        let open: i64 = sqlx::raw_sql(AssertSqlSafe(close.clone()))
+            .fetch_one(&mut *admin)
+            .await?
+            .try_get(0)?;
         if open == 0 {
             break;
         }

@@ -4,8 +4,8 @@ use uuid::Uuid;
 use super::super::handle::{TestDb, TestDbHandle};
 use super::super::provisioning::{TEST_DB_PREFIX, close_logins, drop_database, template_db_name};
 use super::super::requirements::admin_url;
-use super::super::url::extract_db_name;
-use super::{describe, lease_spare, recycle_or_drop, restore, spare_prefix};
+use super::super::url::{extract_db_name, replace_db_name};
+use super::{describe, lease_restored, lease_spare, leave_spare, restore, spare_prefix};
 
 const ORDINARY_WRITES: &str = "
     INSERT INTO projects.projects (project_path, display_name)
@@ -14,6 +14,11 @@ const ORDINARY_WRITES: &str = "
         SELECT gen_random_uuid(), id FROM projects.projects;
     UPDATE steering.modes SET description = 'changed' WHERE code = 'drive';
     DELETE FROM projects.machines";
+
+const REWRITE_THE_CHANGE_LOG: &str = "
+    UPDATE config.change_log SET detail = detail || '{\"seen\": true}' WHERE id % 3 = 0;
+    INSERT INTO config.change_log (subject_kind, subject_key, op, via)
+        SELECT 'toggle', 'recycled-' || n, 'update', 'sql' FROM generate_series(1, 20) n";
 
 async fn private_db() -> anyhow::Result<TestDbHandle> {
     TestDb::bootstrap()
@@ -31,12 +36,13 @@ async fn run_and_close(url: &str, sql: &'static str) -> anyhow::Result<()> {
 }
 
 async fn restored_after(db: &TestDbHandle, sql: &'static str) -> anyhow::Result<bool> {
-    let admin_url = admin_url()?;
-    let mut admin = PgConnection::connect(&admin_url).await?;
+    let mut admin = PgConnection::connect(&admin_url()?).await?;
     let db_name = extract_db_name(&db.database_url)?;
     run_and_close(&db.database_url, sql).await?;
     close_logins(&mut admin, &db_name).await?;
-    let restored = restore(&mut admin, &admin_url, template_db_name()?, &db_name).await?;
+    let mut conn = PgConnection::connect(&db.database_url).await?;
+    let restored = restore(&mut admin, &mut conn, template_db_name()?).await?;
+    conn.close().await?;
     admin.close().await?;
     Ok(restored)
 }
@@ -63,6 +69,17 @@ async fn restore_after_ordinary_writes_leaves_what_a_new_clone_holds() -> anyhow
     let before = description_of(&db).await?;
     for _ in 0..2 {
         assert!(restored_after(&db, ORDINARY_WRITES).await?);
+        assert_eq!(description_of(&db).await?, before);
+    }
+    db.cleanup().await
+}
+
+#[tokio::test]
+async fn restore_of_a_table_of_several_pages_keeps_the_row_order() -> anyhow::Result<()> {
+    let db = private_db().await?;
+    let before = description_of(&db).await?;
+    for _ in 0..4 {
+        assert!(restored_after(&db, REWRITE_THE_CHANGE_LOG).await?);
         assert_eq!(description_of(&db).await?, before);
     }
     db.cleanup().await
@@ -115,20 +132,51 @@ async fn lease_spare_hands_each_spare_out_once() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
-async fn recycle_without_a_described_template_drops_the_database() -> anyhow::Result<()> {
+async fn lease_of_a_spare_whose_template_is_not_described_drops_it() -> anyhow::Result<()> {
     let admin_url = admin_url()?;
     let mut admin = PgConnection::connect(&admin_url).await?;
     let own_name = Uuid::new_v4().simple().to_string();
     let db_name = format!("{TEST_DB_PREFIX}{own_name}");
+    let template = format!("{TEST_DB_PREFIX}template_{}", &own_name[16..]);
     admin
         .execute(AssertSqlSafe(format!("CREATE DATABASE \"{db_name}\"")))
         .await?;
+    let url = replace_db_name(&admin_url, &db_name)?;
+    for sql in [
+        "CREATE TABLE written (id int)",
+        "SELECT pg_stat_force_next_flush()",
+        "SELECT pg_stat_reset()",
+        "INSERT INTO written VALUES (1)",
+    ] {
+        run_and_close(&url, sql).await?;
+    }
 
-    let template = format!("{TEST_DB_PREFIX}template_unknown");
-    recycle_or_drop(&mut admin, &admin_url, &template, &db_name).await?;
+    leave_spare(&mut admin, &template, &db_name).await?;
     let left = exists(&mut admin, &own_name[..16]).await?;
+    let leased = lease_restored(&mut admin, &admin_url, &template, &db_name).await?;
+    let still_there = exists(&mut admin, &own_name[..16]).await?;
     admin.close().await?;
 
-    assert!(!left, "no database keeps the name, not even as a spare");
+    assert!(left, "the used database is a spare");
+    assert!(leased.is_none() && !still_there);
     Ok(())
+}
+
+#[tokio::test]
+async fn persist_after_a_lease_shows_nothing_of_the_test_before() -> anyhow::Result<()> {
+    let first = private_db().await?;
+    let before = description_of(&first).await?;
+    run_and_close(&first.database_url, ORDINARY_WRITES).await?;
+    first.cleanup().await?;
+
+    let second = private_db().await?;
+    let persist = second.persist().await?;
+    let recycled: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM projects.projects WHERE display_name = 'recycled'",
+    )
+    .fetch_one(persist.pool())
+    .await?;
+    assert_eq!(recycled, 0);
+    assert_eq!(description_of(&second).await?, before);
+    second.cleanup().await
 }

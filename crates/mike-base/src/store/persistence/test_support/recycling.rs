@@ -1,7 +1,8 @@
-use sqlx::{AssertSqlSafe, Connection as _, Executor, PgConnection};
+use sqlx::{AssertSqlSafe, Executor, PgConnection, PgPool, Row as _};
 
 use super::provisioning::{TEST_DB_PREFIX, close_logins, drop_database};
 use super::url::replace_db_name;
+use crate::store::persistence::pool::open_test_pool;
 
 const RECORD_TEMPLATE: &str = include_str!("recycling/record_template.sql");
 
@@ -71,7 +72,24 @@ fn spare_prefix(template_name: &str) -> String {
     format!("{TEST_DB_PREFIX}spare_{fingerprint}_")
 }
 
-pub async fn lease_spare(
+pub async fn lease_restored(
+    admin: &mut PgConnection,
+    admin_url: &str,
+    template_name: &str,
+    db_name: &str,
+) -> anyhow::Result<Option<PgPool>> {
+    if !lease_spare(admin, template_name, db_name).await? {
+        return Ok(None);
+    }
+    let url = replace_db_name(admin_url, db_name)?;
+    if let Ok(Some(pool)) = open_restored(admin, template_name, &url).await {
+        return Ok(Some(pool));
+    }
+    drop_database(admin, db_name).await?;
+    Ok(None)
+}
+
+async fn lease_spare(
     admin: &mut PgConnection,
     template_name: &str,
     db_name: &str,
@@ -94,17 +112,18 @@ async fn find_spare(
     admin: &mut PgConnection,
     template_name: &str,
 ) -> anyhow::Result<Option<String>> {
-    Ok(sqlx::query_scalar(
+    let find = format!(
         "SELECT datname::text FROM pg_database
-          WHERE starts_with(datname, $1)
+          WHERE starts_with(datname, '{}') AND datallowconn
             AND (pg_stat_file('base/' || oid || '/PG_VERSION', true)).modification
-                > now() - make_interval(mins => $2)
+                > now() - interval '{SPARE_MAX_AGE_MINUTES} minutes'
           ORDER BY random() LIMIT 1",
-    )
-    .bind(spare_prefix(template_name))
-    .bind(SPARE_MAX_AGE_MINUTES)
-    .fetch_optional(admin)
-    .await?)
+        spare_prefix(template_name)
+    );
+    let found = sqlx::raw_sql(AssertSqlSafe(find))
+        .fetch_optional(admin)
+        .await?;
+    Ok(found.map(|row| row.try_get(0)).transpose()?)
 }
 
 async fn rename(admin: &mut PgConnection, from: &str, to: &str) -> Result<(), sqlx::Error> {
@@ -112,65 +131,74 @@ async fn rename(admin: &mut PgConnection, from: &str, to: &str) -> Result<(), sq
     admin.execute(AssertSqlSafe(stmt)).await.map(|_| ())
 }
 
-pub async fn recycle_or_drop(
+async fn accept_logins(
     admin: &mut PgConnection,
-    admin_url: &str,
+    db_name: &str,
+    accept: bool,
+) -> anyhow::Result<()> {
+    let stmt = format!("ALTER DATABASE \"{db_name}\" ALLOW_CONNECTIONS {accept}");
+    admin.execute(AssertSqlSafe(stmt)).await?;
+    Ok(())
+}
+
+pub async fn leave_spare(
+    admin: &mut PgConnection,
     template_name: &str,
     db_name: &str,
 ) -> anyhow::Result<()> {
+    accept_logins(admin, db_name, false).await?;
     close_logins(admin, db_name).await?;
     let own_name = db_name.trim_start_matches(TEST_DB_PREFIX);
-    let used = format!("{TEST_DB_PREFIX}used_{own_name}");
-    if rename(admin, db_name, &used).await.is_err() {
-        return drop_database(admin, db_name).await;
-    }
-    let restored = restore(admin, admin_url, template_name, &used).await;
-    if !matches!(restored, Ok(true)) {
-        return drop_database(admin, &used).await;
-    }
     let short_name: String = own_name.chars().take(16).collect();
     let spare = format!("{}{short_name}", spare_prefix(template_name));
-    match rename(admin, &used, &spare).await {
-        Ok(()) => Ok(()),
-        Err(_) => drop_database(admin, &used).await,
+    if rename(admin, db_name, &spare).await.is_err() {
+        return drop_database(admin, db_name).await;
     }
+    accept_logins(admin, &spare, true).await
+}
+
+async fn open_restored(
+    admin: &mut PgConnection,
+    template_name: &str,
+    url: &str,
+) -> anyhow::Result<Option<PgPool>> {
+    let pool = open_test_pool(url).await?;
+    let mut conn = pool.acquire().await?;
+    let restored = restore(admin, &mut conn, template_name).await;
+    conn.return_to_pool().await;
+    if matches!(restored, Ok(true)) {
+        return Ok(Some(pool));
+    }
+    pool.close().await;
+    restored.map(|_| None)
 }
 
 async fn restore(
     admin: &mut PgConnection,
-    admin_url: &str,
-    template_name: &str,
-    used: &str,
-) -> anyhow::Result<bool> {
-    let mut conn = PgConnection::connect(&replace_db_name(admin_url, used)?).await?;
-    let restored = restore_with(admin, &mut conn, template_name).await;
-    conn.close().await?;
-    restored
-}
-
-async fn restore_with(
-    admin: &mut PgConnection,
     conn: &mut PgConnection,
     template_name: &str,
 ) -> anyhow::Result<bool> {
-    let relations: Option<Vec<String>> = sqlx::query_scalar(AssertSqlSafe(USED_RELATIONS))
+    let relations: Option<Vec<String>> = sqlx::raw_sql(USED_RELATIONS)
         .fetch_one(&mut *conn)
-        .await?;
+        .await?
+        .try_get(0)?;
     let Some(relations) = relations else {
         return Ok(false);
     };
-    let Some(contents) = recorded_contents(admin, template_name, &relations).await? else {
-        return Ok(false);
-    };
-    restore_relations(conn, &relations, &contents).await?;
-    Ok(true)
+    if relations.is_empty() {
+        return Ok(true);
+    }
+    match recorded_contents(admin, template_name, &relations).await? {
+        Some(contents) => restore_relations(conn, &relations, &contents).await,
+        None => Ok(false),
+    }
 }
 
 async fn restore_relations(
     conn: &mut PgConnection,
     relations: &[String],
     contents: &str,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<bool> {
     sqlx::query(
         "SELECT set_config('mike.used', $1::text[]::text, false),
                 set_config('mike.contents', $2, false)",
@@ -179,10 +207,17 @@ async fn restore_relations(
     .bind(contents)
     .execute(&mut *conn)
     .await?;
-    conn.execute(AssertSqlSafe(RESTORE_RELATIONS)).await?;
-    conn.execute("SELECT pg_stat_force_next_flush()").await?;
-    conn.execute("SELECT pg_stat_reset()").await?;
-    Ok(())
+    sqlx::raw_sql(RESTORE_RELATIONS).execute(&mut *conn).await?;
+    let restored = sqlx::raw_sql(
+        "SELECT current_setting('mike.restored')::boolean FROM pg_stat_force_next_flush()",
+    )
+    .fetch_one(&mut *conn)
+    .await?
+    .try_get(0)?;
+    sqlx::raw_sql("SELECT pg_stat_reset(); RESET mike.used; RESET mike.contents")
+        .execute(&mut *conn)
+        .await?;
+    Ok(restored)
 }
 
 #[cfg(test)]
