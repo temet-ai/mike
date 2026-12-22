@@ -134,9 +134,7 @@ The inspect bind (`api/manifest.rs`, `inspect_router`) builds a separate axum `R
 
 #### Adding a new inspect route
 
-Two coordinated edits are required — a missing one fails a test:
-
-1. **Add the route** in the group's module under `crates/mike/src/api/manifest/<group>.rs`: an entry in its `ROUTES` table (method, path, `Coverage`) and the `.route(...)` line in its `register` function, pointing at a handler in `api/handlers/`. A new group module is also listed in `inspect_route_manifest()` and `local_router()` in `api/manifest.rs`.
+1. **Declare the route** in its feature's `part.rs`: `Route::new(route(method, path, coverage), handler)`. A feature without a `part.rs` gets one, and one line in `crates/mike/src/parts.rs` ([ADR 0005](docs/adr/0005-parts.md)). Features that have not moved keep their entries in `crates/mike/src/api/manifest/<group>.rs`; add no new ones there.
 2. **Choose its `Coverage`:**
    - `Coverage::Tool("tool_name")` — wraps a named MCP tool 1:1.
    - `Coverage::AggregatedInto("tool_name")` — data folded into an aggregate tool.
@@ -157,7 +155,7 @@ The parity test at `crates/mike-mcp/tests/manifest_coverage.rs` walks the manife
 
 1. Add the tool in the matching `crates/mike-mcp/src/tools/<domain>.rs`: a `TOOL_<NAME>` constant, its `Tool` definition and its handler branch, and re-export the constant from `tools.rs`.
 2. Register it in the domain's tool list so `tools/catalogue.rs` (`all_tools`) and `tools/dispatch.rs` (`call_tool`) reach it. Add its name to `CORE_TOOL_NAMES` only if you would reach for it while investigating a session; otherwise it ships in the `full` profile only.
-3. Add the matching `Coverage::Tool("tool_name")` entry in the route's `api/manifest/<group>.rs` table.
+3. Give the route `Coverage::Tool("tool_name")`, in its feature's `part.rs` or in its `api/manifest/<group>.rs` table.
 4. Run `scripts/cx nextest run -p mike-mcp --test manifest_coverage` — the parity test passes once both sides agree.
 
 **All tracing goes to stderr.** Stdout is the JSON-RPC wire — a stray log line corrupts the MCP protocol.
@@ -378,7 +376,7 @@ The path from database to MCP tool, as pointers into the sections that own each 
 
 1. **Migration** — a new file under `crates/mike-base/src/store/persistence/migrations/`; see §12 for naming, ordering and the walkthrough.
 2. **Query and sqlx cache** — `sqlx::query!`/`query_as!` in the owning `store/persistence/` module, then refresh `.sqlx/` with `scripts/sqlx-prepare` (never raw `cargo sqlx prepare`, which empties `.sqlx/` while it runs); see §9.
-3. **Inspect route** — a thin handler under `crates/mike/src/api/handlers/`, registered in the owning group's `crates/mike/src/api/manifest/<group>.rs`: one `RouteEntry` in its `ROUTES` table (with a `Coverage` choice; new routes default to `Exempt`) and the axum `.route("/api/.../{id}", …)` call in its `register` function; see §2.
+3. **Inspect route** — a thin handler in the feature's module, declared in its `part.rs` with a `Coverage` choice (new routes default to `Exempt`); see §2. A setting, toggle or background job goes in the same file.
 4. **MCP tool** (only when a real workflow needs it) — the tool in `crates/mike-mcp/src/tools/<domain>.rs`, listed in `catalogue.rs` `all_tools` (and `CORE_TOOL_NAMES` if it belongs in the core profile), dispatched in `dispatch.rs` `call_tool`; `crates/mike-mcp/tests/manifest_coverage.rs` ties the tool to its manifest entry and rejects orphans; see §3.
 5. **Tests** — by the four-tier taxonomy in §8; DB-backed tests take a database through `TestDb::acquire`, `acquire_shared` or `acquire_isolated` (§9) and run with `make test-db`.
 
@@ -779,6 +777,7 @@ pnpm run lint        # eslint
 | `docs/REQUEST_FLOW.md` | Annotated request lifecycle (symbol-cited) |
 | `docs/SCHEMA.md` | Full DB schema reference |
 | `crates/mike/src/api/manifest.rs` | Inspect route + MCP coverage registry |
+| `crates/mike/src/parts.rs` | The features that declare their own settings, toggles, jobs and routes, each in its `part.rs` |
 | `crates/mike-mcp/tests/manifest_coverage.rs` | Parity test (both directions) |
 | `crates/mike-base/src/store/persistence/migrations/` | sqlx migration files |
 | `frontend/src/app.css` | All design tokens |

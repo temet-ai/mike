@@ -695,7 +695,7 @@ One row per `mike serve` boot, written by `serve/state_boot.rs::record_boot` bef
 | `unsaved_at_stop` | `INTEGER` | Dirty keys the shutdown flush could not save |
 | `heartbeat_at` | `TIMESTAMPTZ` | The machine's one heartbeat (`20261209100002_state_boots_heartbeat.sql`, #628): the running process sets it to `now()` once before its workers start and then every 60 s (`machine_state/heartbeat.rs`). NULL on a boot of a build older than #628, and on a smoke run |
 | `known_roles` | `TEXT[]` | The worker roles this build knows (`worker_roles::names()`). NULL on a boot of a build older than #629 (`20261211100000_state_boots_live.sql`, like every column below) |
-| `expected_workers` | `TEXT[]` | Every worker this build spawns on this machine: `serve::worker_specs::WORKERS` and one `scheduled_job:<job>` per scheduled job |
+| `expected_workers` | `TEXT[]` | Every worker this build spawns on this machine: `serve::worker_specs::WORKERS`, one `scheduled_job:<job>` per scheduled job, and the parts' jobs |
 | `settings_version` | `BIGINT` | The `settings_in_force` generation this process has loaded |
 | `settings_loaded_at` | `TIMESTAMPTZ` | When it loaded it |
 | `restart_pending` | `TEXT[]` | Restart-only setting keys whose configured value differs from the one this process started with |
@@ -1027,7 +1027,7 @@ pruning of the boot that wrote it.
 | Column | Type | Purpose |
 |---|---|---|
 | `worker` | `TEXT NOT NULL` | The `WorkerSpec` name; a scheduled job is `scheduled_job:<job>` |
-| `role` | `TEXT` | The leased role (`KNOWN_ROLES`) the worker runs, or NULL |
+| `role` | `TEXT` | The leased role (`worker_roles::names`) the worker runs, or NULL |
 | `boot_id` | `BIGINT` | The boot that last wrote the row |
 | `cadence_kind` | `TEXT NOT NULL` | CHECK in (`every`, `window`, `window_once`, `event`) |
 | `cadence_secs` | `INTEGER` | The period of `every`; 86400 for window cadences; the backstop or NULL for `event` |
@@ -5657,7 +5657,7 @@ asks whether this machine may hold the role at all:
 - When this machine's last successful heartbeat is more than 120 s old (`FENCE_AFTER_SECS`), it holds
   no role until a beat succeeds; the change is logged once each way.
 - `gate::may_hold` decides from the role's need in the registry `crates/mike-base/src/worker_roles.rs`
-  (`KNOWN_ROLES`) and this machine's `projects.machine_capabilities`: `Yes`, `Unknown` (an older
+  (`worker_roles::spec`) and this machine's `projects.machine_capabilities`: `Yes`, `Unknown` (an older
   build's machine, a capability not probed yet, a model setting that resolves to nothing) or
   `No(reason)`. A model role reads `No` when its model in force cannot run here, or when the role's
   or the provider's breaker (`role:<role>`, `provider:<name>` in `state.llm_links`) has been failing
