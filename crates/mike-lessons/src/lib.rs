@@ -17,4 +17,4 @@ pub mod reminders;
 pub mod rerank_nightly;
 pub mod store;
 
-include!(concat!(env!("OUT_DIR"), "/query_files.rs"));
+const _: &str = env!("QUERY_FILES_DIGEST");
