@@ -2,7 +2,7 @@
 title: Split crate mike into peer crates along measured seams
 status: active
 created: 2026-11-12
-updated: 2026-12-12
+updated: 2026-12-22
 summary: Crate mike (517k lines) is one compilation unit and 99% of it one dependency cycle. A layered split saves little because persistence, at the bottom, changes in 45% of commits; the split that pays makes launch, fleet, runtime, knowledge and lessons peer crates over a thin base. The untangling happens inside the one crate first, graded by scripts/crate-plan against a committed target map, and a group becomes a crate only when nothing below it reaches up into it. Stage S5 (9 crates, 705 references cut) replays history at 61% of today's recompiled lines by references; S6 puts fleet beside knowledge, features and lessons, and the replay by Cargo dependencies is 73% (the chain was 75%); S7 moves each feature's settings into its crate, and the replay is 70%.
 session_id:
   - 6bf6170d-77c4-477e-9e50-5b6dda36334e
@@ -15,6 +15,7 @@ session_id:
 PR #185). Nothing below is built yet. The target map is
 [`0002-crate-map.json`](0002-crate-map.json); `scripts/crate-plan` grades the
 code against it and `scripts/module-graph` reports the cycle.
+[ADR 0004](0004-shrink-mike-base.md) continues this record: what leaves `mike-base`, and where it goes.
 
 ## Context
 

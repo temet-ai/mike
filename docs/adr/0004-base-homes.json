@@ -1,0 +1,540 @@
+{
+  "comment": "The plan of docs/adr/0004-shrink-mike-base.md, file by file: each step names the production files that leave crates/mike-base/src and the crate each goes to. A file's tests move with it; a file named here that is no longer in mike-base has moved. scripts/base-replay replays past merges against it.",
+  "crates_added": {
+    "mike-capture": [
+      "mike-base"
+    ]
+  },
+  "seconds_per_1000_lines": {
+    "mike-base": 1.02,
+    "mike-runtime": 1.44,
+    "mike-launch": 1.4,
+    "mike-knowledge": 1.31,
+    "mike-fleet": 1.41,
+    "mike-features": 1.53,
+    "mike-lessons": 1.6,
+    "mike": 1.72
+  },
+  "steps": [
+    {
+      "name": "1 capture writer",
+      "homes": {
+        "mike-capture": [
+          "store/persistence/agent_instance_capture.rs",
+          "store/persistence/request_admission.rs",
+          "store/persistence/request_record.rs",
+          "store/persistence/request_record_insert.rs",
+          "store/persistence/request_record_parts.rs",
+          "store/persistence/request_record_turn.rs",
+          "store/persistence/request_snapshot.rs",
+          "store/persistence/request_snapshot_prep.rs",
+          "store/persistence/request_write.rs",
+          "store/persistence/request_write_aux.rs",
+          "store/persistence/request_write_message_bridge.rs",
+          "store/persistence/request_write_orchestrator.rs",
+          "store/persistence/request_write_tool_io.rs",
+          "store/persistence/request_write_worker_producer.rs",
+          "store/persistence/turn_lifecycle.rs",
+          "store/persistence/turn_lifecycle/inheritance.rs",
+          "store/persistence/turn_lifecycle/prompt_in_loop.rs"
+        ]
+      }
+    },
+    {
+      "name": "2 lessons and held blocks",
+      "homes": {
+        "mike-features": [
+          "held_blocks/in_context.rs",
+          "held_blocks/mod.rs",
+          "held_blocks/request_ref.rs",
+          "held_blocks/scan.rs",
+          "held_blocks/sent.rs",
+          "store/persistence/held_blocks.rs"
+        ],
+        "mike-lessons": [
+          "lesson_cache/holdings.rs",
+          "lesson_cache/keeper.rs",
+          "lesson_cache/marks.rs",
+          "lesson_cache/mod.rs",
+          "lesson_cache/outcome.rs",
+          "lesson_cache/relevance.rs",
+          "lesson_cache/scores.rs",
+          "lesson_cache/snapshot.rs",
+          "lesson_shape.rs"
+        ]
+      }
+    },
+    {
+      "name": "3 settings by owner",
+      "homes": {
+        "mike": [
+          "settings/meta_llm_provider.rs",
+          "settings/meta_scheduled_jobs.rs"
+        ],
+        "mike-capture": [
+          "config/credentials.rs",
+          "config/endpoint.rs"
+        ],
+        "mike-features": [
+          "config/db_fold.rs",
+          "config/overrides.rs",
+          "config/overrides_analysis.rs",
+          "config/overrides_launch.rs",
+          "config/overrides_rerank.rs",
+          "config/persist_bootstrap.rs",
+          "config/write.rs",
+          "config/write_transaction.rs",
+          "settings/judge_prompts.rs",
+          "settings/meta.rs",
+          "settings/meta_assistants.rs",
+          "settings/meta_global.rs",
+          "settings/meta_launch.rs",
+          "settings/meta_operations.rs",
+          "settings/meta_pipeline.rs",
+          "settings/meta_rerank.rs",
+          "settings/meta_rerank_nightly.rs",
+          "settings/meta_workers.rs",
+          "settings/overlay_apply.rs",
+          "settings/overlay_apply_decisions.rs",
+          "settings/overlay_apply_provider.rs",
+          "settings/overlay_apply_session_end.rs",
+          "settings/overlay_apply_turn_judge.rs",
+          "settings/validate.rs"
+        ],
+        "mike-knowledge": [
+          "config/load/dotenv.rs",
+          "config/load/redact.rs",
+          "config/load/shell_export.rs",
+          "config/write_guards.rs",
+          "feature_toggles/freeze.rs",
+          "feature_toggles/meta.rs",
+          "feature_toggles/service.rs",
+          "settings/memory_prompts.rs",
+          "settings/meta_decisions_fleet.rs",
+          "settings/meta_llm_budget.rs",
+          "settings/meta_session_end.rs"
+        ],
+        "mike-lessons": [
+          "settings/meta_improvement.rs"
+        ]
+      }
+    },
+    {
+      "name": "4 LLM clients",
+      "homes": {
+        "mike": [
+          "llm/decisions/reuse.rs"
+        ],
+        "mike-capture": [
+          "llm/mod.rs"
+        ],
+        "mike-features": [
+          "anthropic_cli/cli.rs",
+          "anthropic_cli/env.rs",
+          "anthropic_cli/error.rs",
+          "anthropic_cli/login.rs",
+          "anthropic_cli/login_reader.rs",
+          "anthropic_cli/logout.rs",
+          "anthropic_cli/mod.rs",
+          "anthropic_cli/registry.rs",
+          "anthropic_cli/state.rs",
+          "anthropic_cli/status.rs",
+          "anthropic_cli/status_cache.rs",
+          "llm/agy/login.rs",
+          "llm/agy/mod.rs",
+          "llm/backoff.rs",
+          "llm/budget.rs",
+          "llm/child_stdin.rs",
+          "llm/claude/limit.rs",
+          "llm/claude/mod.rs",
+          "llm/claude/thread.rs",
+          "llm/codex/login.rs",
+          "llm/codex/mod.rs",
+          "llm/decisions/loop_store.rs",
+          "llm/decisions/operator_text.rs",
+          "llm/decisions/outcome_sync.rs",
+          "llm/decisions/outcome_sync_anchor.rs",
+          "llm/decisions/outcome_sync_events.rs",
+          "llm/decisions/retired.rs",
+          "llm/key.rs",
+          "llm/limiter/limits.rs",
+          "llm/limiter/mod.rs",
+          "llm/limiter/persist.rs",
+          "llm/limiter/reservation.rs",
+          "llm/limiter/shared.rs",
+          "llm/limiter/window.rs",
+          "llm/model_ref.rs",
+          "llm/openrouter/admission.rs",
+          "llm/openrouter/agy_call.rs",
+          "llm/openrouter/call.rs",
+          "llm/openrouter/claude_call.rs",
+          "llm/openrouter/cli_call.rs",
+          "llm/openrouter/codex_call.rs",
+          "llm/openrouter/jev_call.rs",
+          "llm/openrouter/kept.rs",
+          "llm/openrouter/key_guard.rs",
+          "llm/openrouter/key_probe.rs",
+          "llm/openrouter/local_call.rs",
+          "llm/openrouter/mod.rs",
+          "llm/openrouter/recording.rs",
+          "llm/openrouter/thread_call.rs",
+          "llm/outage.rs",
+          "llm/provider/local.rs",
+          "llm/provider/mod.rs",
+          "llm/provider/models.rs",
+          "llm/side_call.rs",
+          "llm/side_call/held_error.rs",
+          "llm/side_call/race.rs",
+          "llm/side_call/route.rs",
+          "llm/text_origin/captured.rs",
+          "llm/text_origin/compose.rs",
+          "llm/text_origin/mod.rs",
+          "llm/text_origin/prior.rs",
+          "llm/text_origin/questions.rs",
+          "llm/text_origin/signals.rs",
+          "llm/text_origin/state.rs",
+          "store/persistence/llm_admission/mod.rs",
+          "store/persistence/llm_admission/policy.rs",
+          "store/persistence/llm_admission/receipts.rs",
+          "store/persistence/llm_calls.rs"
+        ],
+        "mike-lessons": [
+          "llm/decisions/deferred.rs"
+        ]
+      }
+    },
+    {
+      "name": "5 requests in progress",
+      "homes": {
+        "mike-capture": [
+          "store/held_requests.rs",
+          "store/models/mod.rs",
+          "store/persistence/capture_retry/late.rs",
+          "store/persistence/capture_write_memo.rs",
+          "store/persistence/placement_hold.rs",
+          "store/persistence/request_lifecycle_close.rs",
+          "store/placement_held.rs",
+          "store/request_stub.rs",
+          "store/terminal_snapshot.rs"
+        ],
+        "mike-features": [
+          "in_flight.rs",
+          "store/composable_session.rs",
+          "store/dedup_ops.rs",
+          "store/memory_stats.rs",
+          "store/operator_turns.rs",
+          "store/request_completion.rs",
+          "store/session_prompts.rs",
+          "store/thread_links.rs",
+          "store/tool_result_attach.rs",
+          "store/updater/apply.rs",
+          "store/updater/block_writer.rs",
+          "store/updater/mod.rs",
+          "store/updater/response_hook.rs",
+          "store/updater/response_scope.rs",
+          "store/updater/session_identity.rs",
+          "store/updater/spawn.rs",
+          "store/updater/tool_results.rs"
+        ]
+      }
+    },
+    {
+      "name": "6 placing sessions",
+      "homes": {
+        "mike-capture": [
+          "store/persistence/location_lifecycle.rs",
+          "store/persistence/location_memo.rs",
+          "store/persistence/project_state/adopt.rs",
+          "store/persistence/project_state/location_index.rs",
+          "store/persistence/project_state/missed.rs",
+          "store/persistence/project_state/place.rs",
+          "store/persistence/project_state/read.rs",
+          "store/persistence/project_state/replace.rs",
+          "store/persistence/project_state/stale.rs",
+          "store/persistence/session_tree/mod.rs",
+          "store/persistence/session_tree/place.rs",
+          "workspace/checkout_watch.rs",
+          "workspace/checkout_watch/facts.rs",
+          "workspace/checkouts.rs",
+          "workspace/home_folder.rs",
+          "workspace/instruction_files.rs"
+        ],
+        "mike-features": [
+          "store/persistence/location_move.rs"
+        ],
+        "mike-knowledge": [
+          "location_work.rs",
+          "store/persistence/project_state/refresh.rs",
+          "store/persistence/project_state/refresh/follower.rs"
+        ]
+      }
+    },
+    {
+      "name": "7 worker roles",
+      "homes": {
+        "mike-features": [
+          "client_takes.rs",
+          "scoped_work/execution.rs",
+          "store/persistence/scoped_work/checkpoints.rs"
+        ],
+        "mike-knowledge": [
+          "scoped_work/answers.rs",
+          "store/persistence/scoped_work/allowance.rs",
+          "store/persistence/scoped_work/inputs.rs",
+          "store/persistence/worker_leases.rs",
+          "worker_roles.rs"
+        ],
+        "mike-lessons": [
+          "store/persistence/worker_leases/gate.rs"
+        ]
+      }
+    },
+    {
+      "name": "8 wire and extraction",
+      "homes": {
+        "mike-capture": [
+          "extract/agent_result.rs",
+          "extract/mod.rs",
+          "extract/request/mod.rs",
+          "wire/genuine/disposition.rs",
+          "wire/mod.rs"
+        ],
+        "mike-features": [
+          "cache_scope.rs",
+          "conversation/mod.rs",
+          "conversation/replies.rs",
+          "conversation/reply.rs",
+          "extract/headers.rs",
+          "extract/request/human_prompt.rs",
+          "extract/request/message_shape.rs",
+          "extract/request/project_root.rs",
+          "extract/request/project_scan.rs",
+          "extract/request/turn_origin_classify.rs",
+          "extract/request/turn_type.rs",
+          "sse/mod.rs",
+          "sse/parser/events.rs",
+          "sse/parser/mod.rs",
+          "sse/parser/publish.rs",
+          "sse/tee.rs",
+          "store/persistence/conversation_reads.rs",
+          "wire/composition.rs",
+          "wire/genuine/envelope.rs",
+          "wire/genuine/markers.rs",
+          "wire/genuine/repeat.rs",
+          "wire/genuine/stream.rs",
+          "wire/genuine/words.rs",
+          "wire/machine_text.rs",
+          "wire/manifest.rs",
+          "wire/prompt_blocks.rs",
+          "wire/prompt_classify.rs",
+          "wire/read_dedup.rs",
+          "wire/splice.rs",
+          "wire/splice_fence.rs",
+          "wire/splice_raw.rs",
+          "wire/sse_message.rs",
+          "wire/volatile.rs"
+        ],
+        "mike-knowledge": [
+          "extract/request/fields.rs",
+          "extract/request/turn_origin.rs",
+          "wire/text_span.rs"
+        ]
+      }
+    },
+    {
+      "name": "9 turn search",
+      "homes": {
+        "mike-capture": [
+          "analysis/corpus.rs",
+          "analysis/mod.rs"
+        ],
+        "mike-features": [
+          "store/persistence/capture_classification.rs",
+          "store/persistence/operator_turns/listing.rs",
+          "store/persistence/operator_turns/outcomes.rs",
+          "store/persistence/prompt_classification.rs"
+        ],
+        "mike-knowledge": [
+          "analysis/embeddings/chunker.rs",
+          "analysis/embeddings/egress.rs",
+          "analysis/embeddings/mod.rs",
+          "analysis/embeddings/prefixes.rs",
+          "analysis/embeddings/record_gate.rs",
+          "analysis/embeddings/service.rs",
+          "search_ranking/identifiers.rs",
+          "search_ranking/outside_project.rs",
+          "store/persistence/content_search.rs",
+          "store/persistence/operator_turns/chunks.rs",
+          "store/persistence/operator_turns/correction.rs",
+          "store/persistence/operator_turns/embedding.rs",
+          "store/persistence/operator_turns/judge_claim.rs",
+          "store/persistence/operator_turns/judgment.rs",
+          "store/persistence/operator_turns/live_claim.rs",
+          "store/persistence/operator_turns/projection.rs",
+          "store/persistence/operator_turns/projection_reads.rs",
+          "store/persistence/operator_turns/turn_locator.rs",
+          "store/persistence/operator_turns/unjudged.rs"
+        ]
+      }
+    },
+    {
+      "name": "10 upkeep of stored rows",
+      "homes": {
+        "mike-capture": [
+          "store/persistence/agent_dispatch_reads.rs",
+          "store/persistence/dispatch_instances.rs",
+          "store/persistence/file_writes.rs",
+          "store/persistence/id_resolvers.rs",
+          "store/persistence/location_instructions.rs",
+          "store/persistence/message_repair.rs",
+          "store/persistence/messages/chain_bridge.rs",
+          "store/persistence/messages/clean.rs",
+          "store/persistence/messages/delta.rs",
+          "store/persistence/messages/delta_correction.rs",
+          "store/persistence/messages/delta_same.rs",
+          "store/persistence/messages/mod.rs",
+          "store/persistence/messages/predecessor.rs",
+          "store/persistence/messages/reads.rs",
+          "store/persistence/messages/sent_patch.rs",
+          "store/persistence/model_usage.rs",
+          "store/persistence/origin_backfill.rs",
+          "store/persistence/request_body_compaction.rs",
+          "store/persistence/request_ids.rs",
+          "store/persistence/request_integrity_backfill.rs",
+          "store/persistence/retention.rs",
+          "store/persistence/sent_content/assemble.rs",
+          "store/persistence/sent_content/backfill.rs",
+          "store/persistence/sent_content/backfill_derive.rs",
+          "store/persistence/sent_content/compaction.rs",
+          "store/persistence/sent_content/derive.rs",
+          "store/persistence/sent_content/live.rs",
+          "store/persistence/sent_content/mod.rs",
+          "store/persistence/sent_content/parts.rs",
+          "store/persistence/sent_content/read.rs",
+          "store/persistence/sent_content/store.rs",
+          "store/persistence/session_analyzer_overrides.rs",
+          "store/persistence/session_diagnostics_reads.rs",
+          "store/persistence/session_locks.rs",
+          "store/persistence/session_prompt_lane_backfill.rs",
+          "store/persistence/session_prompt_repair.rs",
+          "store/persistence/system_prompt_backfill.rs",
+          "store/persistence/text_sanitize.rs",
+          "store/persistence/tool_errors.rs",
+          "store/persistence/tool_use_stats.rs",
+          "store/persistence/tools.rs",
+          "store/persistence/turn_origin_repair.rs",
+          "store/persistence/unresolved_session_backfill.rs"
+        ],
+        "mike-knowledge": [
+          "store/persistence/session_request_reads.rs"
+        ]
+      }
+    },
+    {
+      "name": "11 session state",
+      "homes": {
+        "mike": [
+          "session_state/sweep.rs"
+        ],
+        "mike-capture": [
+          "session_state/request_facts.rs",
+          "store/persistence/session_parent.rs",
+          "store/persistence/session_state/client_report.rs",
+          "store/persistence/session_state/kind_write.rs",
+          "store/persistence/session_state/mod.rs",
+          "store/persistence/session_state/record.rs",
+          "store/persistence/session_state/sweep.rs"
+        ]
+      }
+    },
+    {
+      "name": "12 machine state",
+      "homes": {
+        "mike-capture": [
+          "mike_state/mod.rs",
+          "mike_state/signals.rs"
+        ],
+        "mike-features": [
+          "machine_identity/merge.rs",
+          "machine_state/heartbeat.rs",
+          "machine_state/join.rs",
+          "machine_state/mod.rs",
+          "machine_state/nudge.rs",
+          "machine_state/store.rs",
+          "store/persistence/machine_merge.rs",
+          "store/persistence/state/mod.rs",
+          "store/persistence/state/session_memos.rs"
+        ],
+        "mike-knowledge": [
+          "mike_state/alerts.rs",
+          "mike_state/boot_live.rs",
+          "mike_state/report.rs",
+          "mike_state/work.rs",
+          "state_store/mod.rs",
+          "state_store/worker.rs",
+          "store/persistence/state/boots.rs",
+          "store/persistence/state/expected.rs",
+          "store/persistence/state/llm_links.rs",
+          "store/persistence/state/worker_memos.rs"
+        ]
+      }
+    },
+    {
+      "name": "13 what is left",
+      "homes": {
+        "mike-capture": [
+          "finding.rs",
+          "sandbox.rs",
+          "store/persistence/rehydrate/diagnostics.rs",
+          "web_base/mod.rs"
+        ],
+        "mike-features": [
+          "agents/mod.rs",
+          "agents/scanner/mod.rs",
+          "agents/store.rs",
+          "change_log/defaults.rs",
+          "diagnostics/mod.rs",
+          "diagnostics/rss.rs",
+          "error.rs",
+          "owner_only_file/anchored.rs",
+          "resolvers/literal.rs",
+          "resolvers/manifest.rs",
+          "resolvers/mod.rs",
+          "store/persistence/agents/crud.rs",
+          "store/persistence/agents/evidence.rs",
+          "store/persistence/agents/mod.rs",
+          "store/persistence/agents/registry.rs",
+          "store/persistence/change_log/mod.rs",
+          "store/persistence/change_log/read.rs",
+          "store/persistence/change_log/write.rs",
+          "store/persistence/composition_usage.rs"
+        ],
+        "mike-knowledge": [
+          "change_log/build.rs",
+          "change_log/mod.rs",
+          "change_log/source.rs",
+          "dossier/as_of.rs",
+          "dossier/mod.rs",
+          "metrics/gauges.rs",
+          "metrics/install.rs",
+          "metrics/mod.rs",
+          "store/persistence/primary_activity.rs",
+          "store/persistence/rehydrate/mod.rs",
+          "store/persistence/rehydrate/text_search_messages.rs",
+          "store/persistence/rehydrate/workflow.rs",
+          "store/persistence/session_titles.rs",
+          "web_base/body_search.rs",
+          "web_base/change_source.rs",
+          "web_base/detail.rs",
+          "web_base/host_guard.rs",
+          "web_base/host_guard/authority.rs",
+          "web_base/host_guard/middleware.rs",
+          "web_base/host_guard/policy.rs",
+          "web_base/result_order.rs",
+          "web_base/search_window.rs",
+          "web_base/spa_origin.rs"
+        ]
+      }
+    }
+  ]
+}

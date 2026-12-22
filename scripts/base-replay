@@ -1,0 +1,259 @@
+#!/usr/bin/env python3
+"""base-replay — how many past merges reach mike-base, today and after each planned step.
+
+Replays the merges of main that changed Rust against docs/adr/0004-base-homes.json,
+the file-by-file plan of docs/adr/0004-shrink-mike-base.md. For each step it prints:
+
+  touch      merges that change a file of mike-base (migrations left out: since #837 a
+             migration recompiles only crate mike)
+  recompile  merges that change code mike-base's dependents compile, so everything rebuilds
+  build      the mean compile time a merge costs, in seconds summed over compiler runs, and
+             as a share of rebuilding every crate
+
+  scripts/base-replay                   the last 82 and 200 merges
+  scripts/base-replay --before <rev>    count back from <rev> instead of HEAD
+  scripts/base-replay --areas           merges per step's files, and the pairs that move together
+
+A file of the plan that has already left mike-base counts where it is now, so the first
+line is always the tree as it stands. Seconds are estimates from lines: each crate's rate
+was measured once (the plan's `seconds_per_1000_lines`).
+"""
+import argparse
+import collections
+import itertools
+import json
+import os
+import re
+import subprocess
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "scripts", "lib"))
+import split_crates  # noqa: E402
+
+PLAN = os.path.join(ROOT, "docs", "adr", "0004-base-homes.json")
+BASE = "crates/mike-base/src/"
+WINDOWS = (82, 200)
+RANK = ("prod", "seam", "test")
+MODULE = re.compile(r'((?:^[ \t]*#\[[^\]]*\]\n)*)^[ \t]*(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*;', re.M)
+PATH_ATTR = re.compile(r'#\[path\s*=\s*"([^"]+)"\]')
+INCLUDED = re.compile(r'(?:query_file\w*!|include_str!|include_bytes!)\s*\(\s*(?:[\w:<>]+\s*,\s*)?"([^"]+)"', re.S)
+MODULE_LINE = re.compile(r'^(?:pub(?:\([^)]*\))?\s+)?(?:mod\s+(\w+);|use\s+(?:self::|super::)?(\w+)::.*)$')
+IGNORED_LINE = re.compile(r'^(#\[(cfg|path)[^\]]*\]|//.*|)$')
+TEST_NAME = re.compile(r'(_|/)tests?(_\w+)?\.rs$|/tests/')
+
+
+def git(*args):
+    return subprocess.run(["git", "-C", ROOT, *args], capture_output=True, text=True, check=True).stdout
+
+
+def read(path):
+    with open(os.path.join(ROOT, path), encoding="utf-8", errors="replace") as handle:
+        return handle.read()
+
+
+def child_file(directory, name):
+    for path in (f"{directory}/{name}.rs", f"{directory}/{name}/mod.rs"):
+        if os.path.exists(os.path.join(ROOT, path)):
+            return path
+    return None
+
+
+def rust_kinds(crate):
+    """Every .rs file of a crate: compiled by dependents (prod), by their tests (seam), or by its own tests."""
+    src, kinds = f"crates/{crate}/src", {}
+
+    def visit(path, children, kind):
+        if path in kinds and RANK.index(kinds[path]) <= RANK.index(kind):
+            return
+        text = read(path)
+        kinds[path] = kind = "test" if "#![cfg(test)]" in text[:300] else kind
+        for attrs, name in MODULE.findall(text):
+            flat = re.sub(r"\s+", "", attrs)
+            gate = "test" if "cfg(test)" in flat else "seam" if 'feature="test-seams"' in flat else "prod"
+            gate = max(gate, kind, key=RANK.index)
+            named = PATH_ATTR.search(attrs)
+            if named:
+                child = os.path.normpath(os.path.join(os.path.dirname(path), named.group(1)))
+                child = child if os.path.exists(os.path.join(ROOT, child)) else None
+            else:
+                child = child_file(children, name)
+            if child:
+                inner = os.path.dirname(child) if child.endswith("/mod.rs") else child[:-3]
+                visit(child, inner if named else f"{children}/{name}", gate)
+
+    for root in ("lib.rs", "main.rs"):
+        if os.path.exists(os.path.join(ROOT, src, root)):
+            visit(f"{src}/{root}", src, "prod")
+    for directory, _, names in os.walk(os.path.join(ROOT, src)):
+        for name in names:
+            path = os.path.relpath(os.path.join(directory, name), ROOT)
+            if name.endswith(".rs") and path not in kinds:
+                kinds[path] = "test" if TEST_NAME.search(path) else "prod"
+    return kinds
+
+
+def subject(test, kinds):
+    """The production file a test file of mike-base belongs to, which it moves with."""
+    stem = re.sub(r"_(db_)?tests(_\w+)?$", "", test[:-3])
+    stem = re.sub(r"/(tests|test_support)(/.*)?$|/tests_\w+$", "", stem)
+    while stem.startswith(BASE):
+        for path in (stem + ".rs", stem + "/mod.rs"):
+            if kinds.get(path) == "prod":
+                return path
+        shorter = re.sub(r"_[a-z0-9]+$", "", stem)
+        stem = shorter if shorter != stem and os.path.basename(shorter) else os.path.dirname(stem)
+    return None
+
+
+def module_edit(commit, path, now):
+    """The modules a mod.rs or lib.rs edit names, or None when it changed more than the module list."""
+    names = []
+    for line in git("diff", "-U0", commit + "^1", commit, "--", path).splitlines():
+        if line[:1] not in "+-" or line.startswith(("+++", "---")) or IGNORED_LINE.match(line[1:].strip()):
+            continue
+        found = MODULE_LINE.match(line[1:].strip())
+        if not found:
+            return None
+        names.append(found.group(1) or found.group(2))
+    return [child for name in names if (child := child_file(os.path.dirname(now), name))]
+
+
+def merges(before):
+    """Merges of main that changed Rust, newest first, as (status, path then, path now)."""
+    log = git("log", "--first-parent", "-m", "--name-status", "-M", "--format=@@%H", "HEAD")
+    renamed, out, started = {}, [], before is None
+    for block in log.split("@@")[1:]:
+        commit, *rows = block.strip().splitlines()
+        started = started or commit.startswith(before)
+        files = []
+        for row in filter(None, rows):
+            status, *paths = row.split("\t")
+            now = renamed.get(paths[-1], paths[-1])
+            if status[0] == "R":
+                renamed[paths[0]] = now
+            files.append((status[0], paths[-1], now))
+        if started and any(then.endswith(".rs") for _, then, _ in files):
+            out.append((commit, files))
+        if len(out) == max(WINDOWS):
+            break
+    return out
+
+
+class Replay:
+    def __init__(self, plan, before):
+        self.plan = plan
+        self.crates = split_crates.names()
+        self.kinds = {}
+        for crate in self.crates:
+            self.kinds.update(rust_kinds(crate))
+        self.base = [p for p, k in self.kinds.items() if p.startswith(BASE) and k == "prod"]
+        self.subject = {p: subject(p, self.kinds) for p, k in self.kinds.items() if p.startswith(BASE) and k != "prod"}
+        self.included = collections.defaultdict(set)
+        for path in self.base:
+            for name in INCLUDED.findall(read(path)):
+                for target in (os.path.normpath(os.path.join(os.path.dirname(path), name)), "crates/mike-base/" + name):
+                    self.included[target].add(path)
+        self.lines = collections.Counter({p: read(p).count("\n") for p in self.kinds})
+        for directory, _, names in os.walk(os.path.join(ROOT, "crates/mike/tests")):
+            self.lines["crates/mike/src/lib.rs"] += sum(
+                read(os.path.join(directory, n)).count("\n") for n in names if n.endswith(".rs"))
+        self.merges = [self.changes(*merge) for merge in merges(before)]
+        with open(split_crates.MAP, encoding="utf-8") as handle:
+            self.deps = json.load(handle)["package_deps"]
+        for crate, below in plan["crates_added"].items():
+            self.deps.setdefault(crate, below)
+            self.deps["mike"] = sorted({*self.deps["mike"], crate})
+
+    def changes(self, commit, files):
+        """What a merge changed: (kind, file or crate), kind prod or test."""
+        out = set()
+        for status, then, now in files:
+            if not then.startswith("crates/") or "/migrations/" in now:
+                continue
+            crate, kind = now.split("/")[1], self.kinds.get(now)
+            kind = kind or ("test" if TEST_NAME.search(now) else "prod")
+            if not now.startswith(BASE):
+                code = "/src/" in now or now.endswith("Cargo.toml")
+                if crate in self.crates and (code or now.endswith(".rs") or "/tests/" in now):
+                    out.add(("prod" if code and kind != "test" else "test", crate))
+            elif now in self.included:
+                out |= {("prod", path) for path in self.included[now]}
+            elif status == "M" and now.endswith(("/mod.rs", "/lib.rs")) and (
+                    named := module_edit(commit, then, now)) is not None:
+                out |= {(self.kinds.get(p, "prod").replace("seam", "prod"), self.subject.get(p) or p) for p in named}
+            elif now in self.subject:
+                out.add(("test" if kind == "test" else "prod", self.subject[now] or "mike-base"))
+            elif now in self.kinds:
+                out.add(("prod", now))
+            else:
+                out.add((kind, self.neighbour(now)))
+        return out
+
+    def neighbour(self, gone):
+        stem = gone[:-3] if gone.endswith(".rs") else os.path.dirname(gone)
+        while stem.startswith(BASE):
+            near = [p for p in self.base if p.startswith(stem + "/") or p == stem + ".rs"]
+            if near:
+                return near[0]
+            stem = os.path.dirname(stem)
+        return "mike-base"
+
+    def dependents(self):
+        out = {}
+        for crate in self.deps:
+            reach, more = {crate}, True
+            while more:
+                more = {c for c, below in self.deps.items() if c not in reach and reach & set(below)}
+                reach |= more
+            out[crate] = reach
+        return out
+
+    def score(self, homes):
+        rate, seconds = self.plan["seconds_per_1000_lines"], collections.Counter()
+        for path, lines in self.lines.items():
+            crate = path.split("/")[1]
+            home = homes.get(self.subject.get(path) or path, crate) if crate == "mike-base" else crate
+            seconds[home] += lines / 1000 * rate.get(crate, rate["mike-base"])
+        reach, rows = self.dependents(), []
+        for changed in self.merges:
+            at = {(k, homes.get(p, "mike-base") if p.startswith("crates/") else p) for k, p in changed}
+            built = set().union(*(reach[c] if k == "prod" else {c} for k, c in at)) if at else set()
+            rows.append((any(c == "mike-base" for _, c in at), ("prod", "mike-base") in at, sum(seconds[c] for c in built)))
+        out, whole = [], sum(seconds.values())
+        for n in WINDOWS:
+            part = rows[:n]
+            mean = sum(r[2] for r in part) / len(part)
+            out.append(f"{sum(r[0] for r in part):4} {sum(r[1] for r in part):9} {mean:7.0f} s {100 * mean / whole:4.0f}%")
+        return " |".join(out)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--before", help="count back from this commit")
+    parser.add_argument("--areas", action="store_true", help="merges per step, and steps that change together")
+    args = parser.parse_args()
+    with open(PLAN, encoding="utf-8") as handle:
+        plan = json.load(handle)
+    before = git("rev-parse", args.before).strip() if args.before else None
+    replay, homes = Replay(plan, before), {}
+    if args.areas:
+        area = {BASE + p: s["name"] for s in plan["steps"] for paths in s["homes"].values() for p in paths}
+        seen = [{area.get(p, "stays") for _, p in m if p.startswith(BASE)} for m in replay.merges]
+        for name, count in collections.Counter(a for s in seen for a in s).most_common():
+            print(f"{sum(name in s for s in seen[:82]):4} of 82 {count:4} of {len(seen)}  {name}")
+        pairs = collections.Counter(p for s in seen for p in itertools.combinations(sorted(s), 2))
+        for (a, b), count in pairs.most_common(12):
+            print(f"{count:4} together  {a} + {b}")
+        return
+    print(f"{'':28}" + " |".join(f"{'last ' + str(n):>5}: touch recompile  build" for n in WINDOWS))
+    print(f"{'as it stands':28}{replay.score(homes)}")
+    for step in plan["steps"]:
+        left = {BASE + p: crate for crate, paths in step["homes"].items() for p in paths if BASE + p in replay.kinds}
+        if left:
+            homes.update(left)
+            print(f"{step['name']:28}{replay.score(homes)}")
+
+
+if __name__ == "__main__":
+    main()

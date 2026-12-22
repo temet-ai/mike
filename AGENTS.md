@@ -189,6 +189,7 @@ All resolve the repo root themselves.
 | `scripts/style-guide-render` · `scripts/html-doc-render` | Render HTML docs to text and pictures; `--check` flags stale renders                                                     |
 | `scripts/read-anchored <file> <regex>`                   | Print a region with real line numbers                                                                                    |
 | `scripts/module-graph [deps\|users <module>]`          | Crate mike's module dependency graph and its largest cycle |
+| `scripts/base-replay [--areas]`                          | How many past merges change `mike-base`, now and after each step of [ADR 0004](docs/adr/0004-shrink-mike-base.md) |
 | `scripts/publish-user-guide [--status]`                  | The guide of the latest release onto temet.ai/docs/mike/; `--status` says whether the site is behind                     |
 | `scripts/gh-cat <owner/repo> <path>`                     | Read files from other GitHub repos                                                                                       |
 | `scripts/gh-run-digest` · `scripts/gh-security-posture`  | GH Actions run digest; Dependabot and security settings                                                                  |
