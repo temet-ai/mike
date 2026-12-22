@@ -15,7 +15,7 @@ use crate::store::persistence::lessons::proposals::queue::SavedProposal;
 use crate::store::persistence::lessons::write_time::PlannedRelation;
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
 use crate::store::persistence::scoped_work::inputs::Completion;
-use crate::store::persistence::test_support::seed_project;
+use crate::store::persistence::test_support::{seed_project, write_repository};
 
 const SENTINEL: &str = "(no project)";
 const OTHER_PROJECT: &str = "w-lesson-proposals-other";
@@ -162,6 +162,59 @@ async fn sentinel_session_correction_waits_for_a_project_and_its_lesson_is_in_it
         "{outcome:?}"
     );
     assert_eq!(session_lesson_projects(&fx).await?, vec![fx.project_id]);
+    fx.db.cleanup().await
+}
+
+async fn leave_unplaced_in(fx: &Fixture, folder: &std::path::Path) -> anyhow::Result<()> {
+    place(fx, SENTINEL).await?;
+    sqlx::query(
+        "UPDATE sessions.sessions
+            SET project_resolution = 'unresolved', cwd = $2, machine_uuid = $3,
+                first_seen = now() - interval '1 hour'
+          WHERE session_uuid = $1::text::uuid",
+    )
+    .bind(SESSION)
+    .bind(folder.to_string_lossy().into_owned())
+    .bind(fx.handle.host_machine())
+    .execute(fx.handle.pool())
+    .await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn stored_session_in_a_folder_of_repositories_has_its_correction_looked_at_again()
+-> anyhow::Result<()> {
+    let Some(fx) = fixture(0.9, "resolved", true).await? else {
+        return Ok(());
+    };
+    let db = &fx.handle;
+    let folder = tempfile::tempdir_in("/var/tmp")?;
+    write_repository(
+        &folder.path().join("api"),
+        Some("git@example.com:made-up/api"),
+    )?;
+    write_repository(
+        &folder.path().join("web"),
+        Some("git@example.com:made-up/web"),
+    )?;
+    leave_unplaced_in(&fx, folder.path()).await?;
+    clear_queue(db).await?;
+    let machine = executor(db).await?;
+
+    assert_eq!(db.place_missed_sessions(None).await?, 1);
+
+    let Some(again) = db.eval().claim_proposal(machine, allowance(40)).await? else {
+        anyhow::bail!("placing the stored session did not queue its correction");
+    };
+    assert_eq!(again.source_id, fx.verdict_id);
+    let saved = saved(&fx).await?;
+    write(&fx, &saved, None).await?;
+    let folders_project: i64 =
+        sqlx::query_scalar("SELECT project_id FROM projects.locations WHERE root_path = $1")
+            .bind(folder.path().to_string_lossy().into_owned())
+            .fetch_one(db.pool())
+            .await?;
+    assert_eq!(session_lesson_projects(&fx).await?, vec![folders_project]);
     fx.db.cleanup().await
 }
 

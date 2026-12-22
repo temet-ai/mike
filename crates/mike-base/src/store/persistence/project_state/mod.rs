@@ -115,6 +115,10 @@ mod select_db_tests;
 mod place_db_tests;
 
 #[cfg(test)]
+#[path = "folder_db_tests.rs"]
+mod folder_db_tests;
+
+#[cfg(test)]
 #[path = "missed_db_tests.rs"]
 mod missed_db_tests;
 
