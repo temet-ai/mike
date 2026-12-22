@@ -713,6 +713,18 @@ reason = "compiled regex constant"
 
 [[store]]
 file = "crates/mike-base/src/wire/genuine/templates.rs"
+name = "PLUGIN_MESSAGE"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-base/src/wire/genuine/templates.rs"
+name = "PROGRAMS"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-base/src/wire/genuine/templates.rs"
 name = "TASK_NOTIFICATION_REWRITE"
 kind = "local"
 reason = "compiled regex constant"

@@ -1,5 +1,5 @@
 -- #696: turn facts of a turn a program's prompt opened carry prompt kind 'launcher', and rule
--- 'session' when the session decided it. Validated in 20261231211404.
+-- 'session' when the session decided it. Validated in 20261231212004.
 SET LOCAL lock_timeout = '2s';
 
 ALTER TABLE memory.turn_facts DROP CONSTRAINT IF EXISTS turn_facts_prompt_kind_check;

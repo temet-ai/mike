@@ -1,5 +1,5 @@
 -- #696: opened_by = 'operator' means a person typed the prompt; a turn a program's prompt opened
--- says 'launcher'. Validated in 20261231211404.
+-- says 'launcher'. Validated in 20261231212004.
 SET LOCAL lock_timeout = '2s';
 
 ALTER TABLE memory.operator_turns DROP CONSTRAINT IF EXISTS operator_turns_opened_by_check;

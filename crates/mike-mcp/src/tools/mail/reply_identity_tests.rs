@@ -178,3 +178,12 @@ async fn resolve_from_does_not_refuse_when_two_sessions_sent_the_same_text() -> 
     assert!(resolution.from_unverified);
     Ok(())
 }
+
+#[test]
+fn has_a_prompt_from_outside_counts_a_person_or_a_launcher_and_no_machine_kind() {
+    let head = |kind: &str| serde_json::json!({"prompt_kind_counts": {kind: 1}});
+    assert!(has_a_prompt_from_outside(&head("operator")));
+    assert!(has_a_prompt_from_outside(&head("launcher-prompt")));
+    assert!(!has_a_prompt_from_outside(&head("hook-feedback")));
+    assert!(!has_a_prompt_from_outside(&serde_json::json!({})));
+}
