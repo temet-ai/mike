@@ -33,6 +33,8 @@ pub const DEFAULT_OPENAI_UPSTREAM: &str = "https://api.openai.com/v1";
 pub const DEFAULT_CHATGPT_UPSTREAM: &str = "https://chatgpt.com/backend-api/codex";
 pub const MAX_DIAGNOSTIC_BYTES: usize = 4 * 1024 * 1024;
 
+pub type RegistrationKey = (uuid::Uuid, Option<i32>);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AuthRoute {
     Chatgpt,
@@ -87,7 +89,7 @@ pub struct ResponsesState {
     pub client: reqwest::Client,
     pub upstreams: Arc<Upstreams>,
     pub persist: Option<PersistHandle>,
-    pub registered: Arc<Mutex<HashMap<(uuid::Uuid, Option<i32>), Instant>>>,
+    pub registered: Arc<Mutex<HashMap<RegistrationKey, Instant>>>,
     pub recorded: Option<mpsc::UnboundedSender<Result<i64, String>>>,
     pub slots: Arc<Semaphore>,
     pub capture_root: Option<Arc<PathBuf>>,
