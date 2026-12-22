@@ -209,7 +209,10 @@ async fn recover_identity(
         cwd: identity.cwd,
         ..Default::default()
     };
-    super::record::register_session(state, persist, &correlation).await;
+    if !super::record::renew_held_registration(persist, identity.session_id).await {
+        let launcher_pid = manifest.identity.launcher_pid;
+        super::record::register_session(state, persist, &correlation, launcher_pid).await;
+    }
     super::record::register_notification_target(
         persist,
         &manifest.identity,

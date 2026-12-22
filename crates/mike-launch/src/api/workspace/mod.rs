@@ -14,7 +14,9 @@ pub use briefing::{
 };
 pub use heartbeat::{get_wake_pending, heartbeat};
 pub use live_count::get_project_live_count;
-pub use registration::{assign_session_project, end_registration, register_session};
+pub use registration::{
+    assign_session_project, end_registration, reap_registrations, register_session,
+};
 pub use roster::{get_project_activity, get_project_roster, resolve_project_path};
 
 use axum::Json;

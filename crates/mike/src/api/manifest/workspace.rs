@@ -17,6 +17,13 @@ pub(super) const ROUTES: &[RouteEntry] = &[
         Coverage::Tool("end_workspace_registration"),
     ),
     route(
+        "POST",
+        "/api/workspace/reap",
+        Coverage::Exempt {
+            reason: "a launcher's nudge after its client exits (cdx): one workspace-reaper sweep at once instead of at the next tick; not an investigation surface",
+        },
+    ),
+    route(
         "GET",
         "/api/workspace/projects/{project_path}/roster",
         Coverage::Tool("get_workspace_roster"),
@@ -76,6 +83,7 @@ pub(super) fn register(router: Router<AppState>) -> Router<AppState> {
             "/api/workspace/register/{id}/end",
             post(workspace::end_registration),
         )
+        .route("/api/workspace/reap", post(workspace::reap_registrations))
         .route(
             "/api/workspace/projects/{project_path}/roster",
             get(workspace::get_project_roster),

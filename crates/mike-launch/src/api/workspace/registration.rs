@@ -20,6 +20,8 @@ use crate::store::persistence::workspace::{
 };
 use crate::store::persistence::{PersistError, PersistHandle};
 use crate::web_base::{persist_error_response, persist_unavailable_response};
+use crate::workspace::boot_id::CURRENT_BOOT_ID;
+use crate::workspace_reaper::sweep_once;
 
 fn non_empty(value: Option<&str>) -> Option<&str> {
     value.map(str::trim).filter(|s| !s.is_empty())
@@ -358,4 +360,20 @@ pub async fn end_registration(
         )),
         Err(e) => Err(persist_error_response(e)),
     }
+}
+
+pub async fn reap_registrations(State(state): State<BaseState>) -> Result<StatusCode, Response> {
+    let Some(handle) = state.persist() else {
+        return Err(persist_unavailable_response());
+    };
+    let Some(boot_id) = CURRENT_BOOT_ID.as_deref() else {
+        return Err(super::workspace_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "no_boot_id",
+            "this machine's boot id could not be determined, so its processes cannot be checked"
+                .to_string(),
+        ));
+    };
+    sweep_once(handle, boot_id).await;
+    Ok(StatusCode::NO_CONTENT)
 }
