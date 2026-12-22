@@ -153,6 +153,8 @@ fn routes_with<S: Clone + Send + Sync + 'static>(state: ResponsesState) -> Route
 #[cfg(test)]
 mod capture_tests;
 #[cfg(test)]
+mod launcher_pid_tests;
+#[cfg(test)]
 mod relay_test_support;
 #[cfg(test)]
 mod stream_detection_tests;
