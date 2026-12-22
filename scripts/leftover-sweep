@@ -6,7 +6,8 @@
 #
 # A linked worktree of a repository under the roots is removed when all of these hold:
 #   - nothing in it was written for LEFTOVER_SWEEP_DAYS days (default 3), not counting
-#     build output (target, *-target, node_modules) or .git;
+#     build output (target, *-target, node_modules), .git or the .claude/rules/mike-lessons.md
+#     that mike's nightly promotion writes into every worktree;
 #   - `git status` is empty: no change and no untracked file outside .gitignore;
 #   - its commit stays reachable: it is on a branch (removing a worktree keeps the branch
 #     and its commits), or a detached commit that a branch or main already holds;
@@ -74,7 +75,7 @@ in_use() {
 }
 written_within() {
   [[ -n "$(find "$1" \( -name target -o -name '*-target' -o -name node_modules -o -name .git \) -prune \
-    -o -type f -mtime -"${days}" -print 2>/dev/null | head -n 1)" ]]
+    -o -type f -mtime -"${days}" ! -path '*/.claude/rules/mike-lessons.md' -print 2>/dev/null | head -n 1)" ]]
 }
 size_kb() { du -sk "$1" 2>/dev/null | awk '{ print $1 }'; }
 human() { awk -v k="${1:-0}" 'BEGIN { if (k >= 1048576) printf "%.1fG", k / 1048576; else printf "%dM", k / 1024 }'; }
