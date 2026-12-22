@@ -2,7 +2,7 @@
 title: GitHub Actions Workflows
 status: active
 created: 2026-06-28
-updated: 2026-11-20
+updated: 2026-12-22
 summary: Reference for the GitHub Actions workflows in mike - which repository runs which, triggers, purpose, loop guards, and operational notes.
 ---
 
@@ -24,7 +24,7 @@ alpha build and a manual candidate source-gate run); three are listed at the end
 
 | Workflow (display name) | Trigger | Purpose |
 |---|---|---|
-| `rust-quality.yml` ("Rust quality") | PR (Rust paths) + push to `main` (not docs or frontend only) + nightly + `workflow_dispatch` + `workflow_call` | Lint and fast tests side by side on every run; DB-backed integration tests in three shards everywhere except a push to `main` |
+| `rust-quality.yml` ("Rust quality") | PR (Rust paths) + push to `main` (not docs or frontend only) + nightly + `workflow_dispatch` + `workflow_call` | Lint and every Rust test on every run |
 | `storybook.yml` ("Frontend quality") | PR (frontend paths) + push to `main` (not Rust or docs only) + `workflow_dispatch` + `workflow_call` | Frontend advisory audit, typecheck, unit/integration/Storybook tests, Storybook build |
 | `storybook-coverage.yml` ("Storybook coverage") | PR (component paths) | Enforces every new component ships a `.stories.svelte` |
 | `e2e.yml` ("E2E") | Called by `release-alpha.yml` on a tag + `workflow_dispatch` + `workflow_call` | Playwright smoke tests |
@@ -46,17 +46,21 @@ through `release-alpha.yml`, `workflow_dispatch` and `workflow_call`.
 |---|---|
 | Before a commit or a push | Nothing; there are no git hooks |
 | Nightly, on the machine that turns it on | `scripts/nightly-tests` (systemd user timer `mike-dev-nightly-tests`, enabled where `.env` sets `MIKE_DEV_NIGHTLY_TESTS=1`): `scripts/lint-rust` and `make test-all`, every Rust tier, at `origin/main` in `.claude/worktrees/nightly` |
-| Push to `main` | Rust `lint` and `fast`; frontend `checks` |
-| Pull request | Those plus `integration`, the DB tier in three shards with `cargo sqlx prepare --check` on shard 1, and frontend `storybook` |
-| Nightly | Rust `lint`, `fast` and `integration` |
-| Release tag | Rust `lint`, `fast` and `integration`, then E2E, before publishing |
+| Push to `main` | Rust `lint`, `tests` and `sqlx`; frontend `checks` |
+| Pull request | Those plus frontend `storybook`; `sqlx` only when the pull request changes a migration or `.sqlx/` |
+| Nightly | Rust `lint`, `tests` and `sqlx` |
+| Release tag | Rust `lint`, `tests` and `sqlx`, then E2E, before publishing |
 
-A failure in `lint` does not stop the tests, and the reverse. Setup shared by the jobs is
-in `.github/actions/rust-setup`.
+`tests` is two jobs side by side: `crates` tests the library crates, `mike` tests crate `mike`
+and `mike-mcp`. Each compiles only what it tests, so nothing is passed between jobs. Both run
+against the test database of `scripts/test-db`, whose image builds while the crates compile.
+A failure in one job does not stop the others. Setup shared by the jobs is in
+`.github/actions/rust-setup`; only `main` saves its dependency cache, because pull requests'
+copies filled the 10 GB the repository has and pushed `main`'s out.
 
 **Concurrency:** `rust-quality-${{ github.workflow }}-${{ github.ref }}` with `cancel-in-progress` set for pull requests only. On a pull request only the latest push runs. On `main` a running job finishes and the newest push queues behind it, so a busy branch still gets a verdict (the caller's workflow name is in the group so a candidate run cannot cancel a main run).
 
-**External actions used:** `actions/checkout`, `dtolnay/rust-toolchain`, `taiki-e/install-action` (sccache, nextest, cargo-deny), `Swatinem/rust-cache`.
+**External actions used:** `actions/checkout`, `taiki-e/install-action` (nextest, cargo-deny), `Swatinem/rust-cache`. The toolchain is the one `rust-toolchain.toml` pins, installed by rustup.
 
 ---
 

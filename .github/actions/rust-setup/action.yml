@@ -1,38 +1,34 @@
 name: Rust setup
-description: The pinned toolchain and the tools every Rust job uses.
+description: The pinned toolchain, the compiled dependencies and nextest.
+
+inputs:
+  cache-key:
+    description: Tells apart the caches of the legs of one matrix job.
+    default: ""
+  tools:
+    description: More tools for taiki-e/install-action, such as cargo-deny.
+    default: ""
 
 runs:
   using: composite
   steps:
-    - name: Free disk space
-      uses: jlumbroso/free-disk-space@main
-      with:
-        tool-cache: true
-        android: true
-        dotnet: true
-        haskell: true
-        large-packages: true
+    - name: Install the toolchain rust-toolchain.toml pins
+      shell: bash
+      run: rustup toolchain install
 
-    - name: Install Rust toolchain
-      uses: dtolnay/rust-toolchain@master
-      with:
-        toolchain: "1.95.0"
-        components: rustfmt, clippy
-
-    # .cargo/config.toml sets `rustc-wrapper = "sccache"`, so every cargo step
-    # that invokes rustc fails without it.
-    - name: Install sccache
-      uses: taiki-e/install-action@sccache
-
-    - name: Cache Rust artifacts
+    # Only main saves: a pull request's own copy is of no use to the next one, and those
+    # copies pushed main's out of the repository's 10 GB.
+    - name: Restore the compiled dependencies
       uses: Swatinem/rust-cache@v2
+      with:
+        key: ${{ inputs.cache-key }}
+        save-if: ${{ github.ref == 'refs/heads/main' || github.head_ref == 'perf/ci-under-ten-minutes' }}
 
-    - name: Install nextest
-      uses: taiki-e/install-action@nextest
-
-    - name: Install cargo-deny
-      uses: taiki-e/install-action@cargo-deny
+    - name: Install nextest and the tools asked for
+      uses: taiki-e/install-action@v2
+      with:
+        tool: nextest${{ inputs.tools && format(',{0}', inputs.tools) }}
 
     - name: Install ripgrep
       shell: bash
-      run: sudo apt-get update && sudo apt-get install -y ripgrep
+      run: command -v rg >/dev/null || { sudo apt-get update -q && sudo apt-get install -y -q ripgrep; }
