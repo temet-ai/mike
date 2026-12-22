@@ -94,3 +94,43 @@ async fn for_prompt_withholds_operator_lessons_from_stage_sessions() -> anyhow::
     );
     Ok(())
 }
+
+async fn set_launcher(f: &Fixture, launcher: &str, role: &str) -> anyhow::Result<()> {
+    let id: i64 = sqlx::query_scalar(
+        "UPDATE sessions.sessions
+            SET launcher = $2, launcher_rule = 'temet_cwd',
+                launched_for = jsonb_build_object('stage', 'review', 'role', $3::text)
+          WHERE session_uuid = $1 RETURNING id",
+    )
+    .bind(f.session)
+    .bind(launcher)
+    .bind(role)
+    .fetch_one(f.handle.pool())
+    .await?;
+    calls::forget(id);
+    Ok(())
+}
+
+#[tokio::test]
+async fn for_prompt_gives_a_stage_role_lesson_only_to_that_stage() -> anyhow::Result<()> {
+    let f = Fixture::boot().await?;
+    let mut snapshot = snapshot([f.lessons[0], f.lessons[1], f.lessons[1] + 1000]);
+    if let Some(lessons) = snapshot.by_project.get_mut(&PROJECT_ID) {
+        lessons.truncate(1);
+        lessons[0].audience = Some(LessonAudience::StageRole("temet_work:reviewer".to_owned()));
+    }
+    let state = route_on(&f, snapshot).await?;
+
+    set_kind(&f, "stage", "stage_cwd").await?;
+    set_launcher(&f, "temet_work", "reviewer").await?;
+    assert_eq!(given(&state, &f).await?, vec![f.lessons[0]]);
+    set_launcher(&f, "temet_work", "builder").await?;
+    assert_eq!(given(&state, &f).await?, Vec::<i64>::new());
+    set_launcher(&f, "temet_herdr", "reviewer").await?;
+    assert_eq!(given(&state, &f).await?, Vec::<i64>::new());
+
+    set_kind(&f, "interactive", "entrypoint_cli").await?;
+    set_launcher(&f, "person", "reviewer").await?;
+    assert_eq!(given(&state, &f).await?, Vec::<i64>::new());
+    Ok(())
+}

@@ -95,6 +95,7 @@ mod tests {
             project_id: Some(1),
             session_id: None,
             session_uuid: None,
+            audience_role: None,
         }
     }
 

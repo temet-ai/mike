@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1\n                                    FROM memory.operator_turns t\n                                    JOIN memory.interjections i ON i.request_id = t.start_request_id\n                                   WHERE t.id = $1) AS \"opened!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "opened!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "c131dec21186237d234f4f59fd6cadabb8d499c7ebb183593aa4cf290def27e6"
+}

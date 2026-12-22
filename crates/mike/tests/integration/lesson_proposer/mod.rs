@@ -1,5 +1,6 @@
 use mike::store::persistence::dossier_repo::DossierPersist as _;
 mod api_tests;
+mod interjection_tests;
 mod placement_tests;
 mod relate_flow_tests;
 mod select_tests;
@@ -7,7 +8,7 @@ mod shape_pass_tests;
 mod support;
 mod write_tests;
 
-use mike::store::persistence::lessons::proposals::CorrectionCandidate;
+use mike::store::persistence::lessons::proposals::{CorrectionCandidate, ProposalSource};
 
 use crate::turn_facts::{
     Fixture, NewTurn, Req, attach, insert_request, insert_turn, resolve, sample_row,
@@ -85,7 +86,7 @@ pub(crate) async fn seed_corrected_turn_with_confidence(
         .execute(f.handle.pool())
         .await?;
     Ok(CorrectionCandidate {
-        verdict_id,
+        source: ProposalSource::Verdict(verdict_id),
         operator_turn_id: turn,
         session_id: f.session_id,
         project_id: f.project_id,

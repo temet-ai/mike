@@ -9,6 +9,7 @@ use crate::store::persistence::PersistError;
 use crate::store::persistence::lessons::maintenance_budget::{MaintenancePass, RefusalReason};
 use crate::store::persistence::lessons::shape::ShapeWork;
 use crate::store::persistence::lessons::shape_apply::{RewrittenRule, RuleEmbedding, ShapeRewrite};
+use crate::store::persistence::lessons::write_time::NeighbourSearch;
 use crate::store::persistence::session_notes::NewSessionNote;
 
 use super::maintenance::{self, Reservation};
@@ -259,13 +260,14 @@ async fn twin_decisions(
     let neighbours: Vec<_> = deps
         .persist
         .lessons()
-        .find_lesson_neighbours(
+        .find_lesson_neighbours(NeighbourSearch {
             project_id,
-            &embedding.vector,
-            relate::NEIGHBOUR_MAX_DISTANCE,
-            relate::NEIGHBOUR_LIMIT,
-            &embedding.model,
-        )
+            embedding: &embedding.vector,
+            embedding_model: &embedding.model,
+            stage_role: work.audience_role.as_deref(),
+            max_distance: relate::NEIGHBOUR_MAX_DISTANCE,
+            limit: relate::NEIGHBOUR_LIMIT,
+        })
         .await
         .unwrap_or_default()
         .into_iter()

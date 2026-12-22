@@ -1,6 +1,6 @@
 use serde_json::{Value, json};
 
-use super::questions::CORRECTS;
+use super::questions::{CORRECTS, KIND, KINDS};
 use crate::llm::decisions::point::Asked;
 
 pub const CORRECTION_AT: f64 = 0.7;
@@ -42,4 +42,57 @@ pub fn compose(asked: &Asked) -> Option<Classified> {
         return None;
     };
     Some(Classified { kind, probability })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct InterjectionKind {
+    pub code: &'static str,
+    pub probability: f64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Reading {
+    pub ask: Option<Classified>,
+    pub interjection: Option<InterjectionKind>,
+}
+
+impl Reading {
+    pub fn of(asked: &Asked) -> Self {
+        Self {
+            ask: compose(asked),
+            interjection: compose_kind(asked),
+        }
+    }
+
+    pub fn applied(&self) -> &'static str {
+        match (&self.ask, self.interjection) {
+            (Some(ask), _) if ask.kind == "correction" => "warned",
+            (None, None) => "none",
+            _ => "passed",
+        }
+    }
+
+    pub fn json(&self, asked: &Asked) -> Value {
+        let mut composed = self.ask.as_ref().map_or_else(
+            || json!({ "score": asked.noul(CORRECTS).unwrap_or(0.0) }),
+            Classified::json,
+        );
+        if let Some(kind) = self.interjection {
+            composed[KIND] = json!(kind.code);
+            composed["interjection_probability"] = json!(kind.probability);
+        }
+        composed
+    }
+}
+
+pub fn compose_kind(asked: &Asked) -> Option<InterjectionKind> {
+    if asked.failed() {
+        return None;
+    }
+    let (chosen, probability) = asked.choice(KIND)?;
+    let (code, _) = KINDS.into_iter().find(|(code, _)| *code == chosen)?;
+    Some(InterjectionKind {
+        code,
+        probability: probability.clamp(0.0, 1.0),
+    })
 }

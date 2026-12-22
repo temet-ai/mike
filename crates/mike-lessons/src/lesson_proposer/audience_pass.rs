@@ -187,6 +187,7 @@ async fn store_one(
     report: &mut AudienceReport,
 ) -> Option<LessonAudience> {
     let answered = audience_of(asked, lesson_id);
+    let decided = answered.is_some();
     let audience = answered.unwrap_or(LessonAudience::Operator);
     let stored = persist
         .lessons()
@@ -197,7 +198,7 @@ async fn store_one(
         report.failed += 1;
         return None;
     }
-    if answered.is_some() {
+    if decided {
         report.decided += 1;
     } else {
         log_defaulted(lesson_id);

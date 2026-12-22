@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::CorrectionCandidate;
+use super::{CorrectionCandidate, ProposalSource};
 use crate::lesson_proposer::prompt::ProposedLesson;
 use crate::store::persistence::PersistError;
 use crate::store::persistence::scoped_work::allowance::take_proposer_call;
@@ -38,23 +38,25 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         let job = crate::scoped_work::execution::lock_current(&mut tx, "lesson_proposer").await?;
         sqlx::query!(
             "INSERT INTO memory.lesson_proposal_jobs
-                (verdict_id, candidate, proposed, \"similar\", model, cost_usd, generation_id, status)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, 'awaiting_embedding')
-             ON CONFLICT (verdict_id) DO NOTHING",
-            saved.candidate.verdict_id,
+                (verdict_id, candidate, proposed, \"similar\", model, cost_usd, generation_id, status,
+                 interjection_id)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, 'awaiting_embedding', $8)
+             ON CONFLICT DO NOTHING",
+            saved.candidate.source.verdict_id(),
             sqlx::types::Json(&saved.candidate) as _,
             sqlx::types::Json(&saved.proposed) as _,
             &saved.similar,
             &saved.model,
             saved.cost_usd,
-            saved.generation_id.as_deref()
+            saved.generation_id.as_deref(),
+            saved.candidate.source.interjection_id(),
         )
         .execute(&mut *tx)
         .await?;
         if let Some(job) = job {
             let result = crate::store::persistence::scoped_work::inputs::Completion::Accepted(
                 "proposal",
-                saved.candidate.verdict_id,
+                saved.candidate.source.id(),
             );
             job.complete_on(&mut tx, result).await?;
             tx.commit().await?;
@@ -69,7 +71,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         let mut tx = self.pool.begin().await?;
         sqlx::query!(
             "UPDATE memory.lesson_proposal_jobs j SET status = 'rejected', updated_at = NOW()
-             WHERE j.status = 'awaiting_embedding' AND NOT EXISTS (
+             WHERE j.status = 'awaiting_embedding' AND j.verdict_id IS NOT NULL AND NOT EXISTS (
                  SELECT 1 FROM memory.lesson_eligible_corrections_v v WHERE v.verdict_id = j.verdict_id
              )",
         ).execute(&mut *tx).await?;
@@ -96,11 +98,12 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                 'cost_usd', j.cost_usd,
                 'generation_id', j.generation_id) AS "saved!: sqlx::types::Json<SavedProposal>"
              FROM memory.lesson_proposal_jobs j
-             JOIN memory.turn_verdicts v ON v.id = j.verdict_id
-             JOIN sessions.sessions s ON s.id = v.session_id
+             LEFT JOIN memory.turn_verdicts v ON v.id = j.verdict_id
+             LEFT JOIN memory.interjections i ON i.id = j.interjection_id
+             JOIN sessions.sessions s ON s.id = COALESCE(v.session_id, i.session_id)
              WHERE j.status = 'awaiting_embedding' AND j.next_attempt_at <= NOW()
                AND s.project_id <> projects.sentinel_id()
-             ORDER BY j.updated_at, j.verdict_id LIMIT $1"#,
+             ORDER BY j.updated_at, j.id LIMIT $1"#,
             limit
         )
         .fetch_all(&self.pool)
@@ -108,13 +111,14 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         Ok(rows.into_iter().map(|row| row.0).collect())
     }
 
-    pub async fn touch_lesson_proposal(self, verdict_id: i64) -> Result<(), PersistError> {
+    pub async fn touch_lesson_proposal(self, source: &ProposalSource) -> Result<(), PersistError> {
         sqlx::query!(
             "UPDATE memory.lesson_proposal_jobs SET updated_at = NOW(),
                 retry_count = least(retry_count + 1, 16),
                 next_attempt_at = NOW() + make_interval(secs => least(3600, 15 * power(2, least(retry_count + 1, 12))::integer))
-             WHERE verdict_id = $1",
-            verdict_id
+             WHERE verdict_id = $1 OR interjection_id = $2",
+            source.verdict_id(),
+            source.interjection_id(),
         )
         .execute(&self.pool)
         .await?;
