@@ -86,8 +86,8 @@ case "$*" in
   *systemd-run*|*.local/state/mike/deploys/*|*--dry-run*)
     [ "$host" = omit ] && [ ! -f "$STUB/omit.down" ] || exit 255
     DEPLOY_EVERYWHERE_HOST=omit bash -c "$*" ;;
-  *--build-only) : >"$STUB/mac.built"; exit "$(cat "$STUB/mac.build" 2>/dev/null || echo 0)" ;;
-  *deploy-proxy.sh*) echo "mac deploy output"; exit "$(cat "$STUB/mac.deploy" 2>/dev/null || echo 0)" ;;
+  *--build-only) : >"$STUB/mac.built"; echo "==> Build OK in 312s"; exit "$(cat "$STUB/mac.build" 2>/dev/null || echo 0)" ;;
+  *deploy-proxy.sh*) echo "==> Build OK in 4s"; echo "mac deploy output"; exit "$(cat "$STUB/mac.deploy" 2>/dev/null || echo 0)" ;;
   *api/health*) [ -f "$STUB/$host.health" ] || { echo "curl: (7) Failed to connect" >&2; exit 7; }
                 cat "$STUB/$host.health" ;;
   *"machine show"*) cat "$STUB/$host.machine" ;;
@@ -162,6 +162,8 @@ done
 has "all on: the last line names all five" "omit, mac, deus, infra, ha run ${B:0:9} or a later commit" "$(printf '%s\n' "$out" | tail -n 1)"
 eq "all on: start-proxy.sh ran once" 1 "$(count start-proxy)"
 eq "all on: deploy-infra was asked for B" "deploy-infra --sha $B" "$(grep '^deploy-infra' "$STUB/calls")"
+has "all on: the Mac's two build times are shown" "mac    built in 312s
+mac    built in 4s" "$out"
 eq "all on: the Mac was deployed once" 1 "$(grep -c '^ssh mac .*/deploy-proxy.sh --release$' "$STUB/calls")"
 eq "all on: omit's checkout was pulled to origin/main" "$C" "$(git -C "$co" rev-parse HEAD)"
 eq "all on: omit's start-proxy.sh ran before the Mac's deploy and deploy-infra" "start-proxy" "$(in_order | head -n 1)"

@@ -158,6 +158,8 @@ summary() {
       *) behind="${behind:+$behind, }$n" ;;
     esac
   done
+  # The Mac's second build should take seconds; when it does not, this is where it shows.
+  cat "$logs/mac-build.log" "$logs/mac.log" 2>/dev/null | sed -n 's/^==> Build OK in \(.*\)/mac    built in \1/p'
   if [ -z "$behind" ]; then
     echo "deploy-everywhere: $on run $short or a later commit${queued:+; $queued get it next, from deus} ($((SECONDS / 60)) min $((SECONDS % 60)) s)"
     rm -rf "$logs"
