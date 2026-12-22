@@ -43,7 +43,7 @@ fn read_key_names_only_mailbox_reads() {
     assert_eq!(read_key("/api/sessions/not-a-uuid/messages"), None);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn pending_send_holds_back_reads_of_its_sessions_only() {
     let pending = Arc::new(Pending::default());
     let (to, from, other) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
@@ -56,7 +56,7 @@ async fn pending_send_holds_back_reads_of_its_sessions_only() {
     assert!(returns_at_once(&pending, from).await);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn pending_send_released_twice_or_dropped_counts_once() {
     let pending = Arc::new(Pending::default());
     let to = Uuid::new_v4();
@@ -72,7 +72,7 @@ async fn pending_send_released_twice_or_dropped_counts_once() {
     assert!(returns_at_once(&pending, to).await);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn pending_send_released_wakes_a_waiting_read() {
     let pending = Arc::new(Pending::default());
     let to = Uuid::new_v4();

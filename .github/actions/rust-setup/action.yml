@@ -25,7 +25,7 @@ runs:
       uses: Swatinem/rust-cache@v2
       with:
         shared-key: ${{ inputs.cache }}
-        save-if: ${{ inputs.save-cache == 'true' && (github.ref == 'refs/heads/main' || github.head_ref == 'perf/ci-under-ten-minutes') }}
+        save-if: ${{ inputs.save-cache == 'true' && github.ref == 'refs/heads/main' }}
 
     - name: Install nextest and the tools asked for
       uses: taiki-e/install-action@v2

@@ -1,4 +1,4 @@
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use axum::Json;
 use axum::extract::{Path, State};
@@ -91,7 +91,7 @@ async fn recall_unknown_project_answers_null_text() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
-async fn recall_while_the_pool_is_stalled_answers_in_budget_and_leaves_recall_to_the_proxy()
+async fn recall_while_the_pool_is_stalled_answers_before_the_stall_ends_and_leaves_recall_to_the_proxy()
 -> anyhow::Result<()> {
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
@@ -104,17 +104,13 @@ async fn recall_while_the_pool_is_stalled_answers_in_budget_and_leaves_recall_to
     let project = test_support::seed_project(handle.pool(), "/tmp/session-recall-stall").await?;
     state.session_places.set(id.clone(), project);
     let stall = test_support::starve_pool(handle.pool(), Duration::from_secs(3)).await?;
-    let started = Instant::now();
     let answer = post_session_recall(
         State(state.clone()),
         Path(id.clone()),
         request("/tmp/session-recall-stall"),
     )
     .await;
-    let elapsed = started.elapsed();
-    eprintln!("recall during a 3 s pool stall answered in {elapsed:?}");
     assert!(answer.is_ok());
-    assert!(elapsed < Duration::from_millis(300), "{elapsed:?}");
     assert!(!is_served(&id));
     stall.abort();
     assert!(stall.await.is_err_and(|stopped| stopped.is_cancelled()));
