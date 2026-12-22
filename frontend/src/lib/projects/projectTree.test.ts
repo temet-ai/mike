@@ -8,11 +8,11 @@ import {
 	type ProjectFolderNode,
 	type ProjectLeafNode
 } from './projectTree';
-import type { FleetProjectWithCounts } from './types';
+import type { ProjectWithCounts } from './types';
 
 function project(
-	overrides: Partial<FleetProjectWithCounts> & { project_path: string }
-): FleetProjectWithCounts {
+	overrides: Partial<ProjectWithCounts> & { project_path: string }
+): ProjectWithCounts {
 	return {
 		session_count: 1,
 		request_count: 1,

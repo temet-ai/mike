@@ -118,10 +118,24 @@ export interface SessionFleetDto {
 	window_hours: number;
 }
 
-export interface PeerFleetIdentity {
+export type SessionActivityState = 'working' | 'idle' | 'stale' | 'done' | 'error' | 'unknown';
+
+export interface MailGraphNode {
+	session_id: string;
+	agent_type: string | null;
+	role: string | null;
+	state: SessionActivityState;
+	unconsumed_mail?: number;
+}
+
+export interface MailGraphResponse {
+	nodes: MailGraphNode[];
+}
+
+export interface PeerIdentity {
 	role: string | null;
 	agentType: string | null;
-	state: 'working' | 'idle' | 'stale' | 'done' | 'error' | 'unknown';
+	state: SessionActivityState;
 	unconsumedMail: number;
 	label: string | null;
 }
@@ -130,5 +144,5 @@ export interface PeerSummary {
 	sessionId: string;
 	messageCount: number;
 	unconsumedCount: number;
-	identity: PeerFleetIdentity;
+	identity: PeerIdentity;
 }

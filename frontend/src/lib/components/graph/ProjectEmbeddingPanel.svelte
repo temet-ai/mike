@@ -10,14 +10,14 @@
 	import { EmbeddingGraphStore } from '$lib/graph/embeddingGraphStore.svelte';
 	import { ApiError } from '$lib/api';
 	import { getProjectEmbeddingGraph, type ProjectEmbeddingGraph } from '$lib/api/embeddingGraph';
-	import type { FleetProjectSummary } from '$lib/fleet/types';
+	import type { ProjectSummary } from '$lib/projects/types';
 	import { COLLAPSE_STORE_KEY } from '$lib/context-keys';
 	import type { CollapseStore } from '$lib/stores/collapseState.svelte';
 
 	const COMPACT_VIEWPORT = { width: 420, height: 240 };
 
 	interface Props {
-		project: FleetProjectSummary;
+		project: ProjectSummary;
 		nested?: boolean;
 	}
 

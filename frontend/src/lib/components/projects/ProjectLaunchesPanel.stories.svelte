@@ -5,13 +5,13 @@
 	import CollapseStoreProvider from '$lib/components/__harness__/CollapseStoreProvider.svelte';
 	import { buildLaunchRow } from '$lib/components/__fixtures__/launch';
 	import type { LaunchRow } from '$lib/api/launches';
-	import type { FleetProjectSummary } from '$lib/fleet/types';
+	import type { ProjectSummary } from '$lib/projects/types';
 	import 'augmented-ui/augmented-ui.min.css';
 
 	const PROJECT_PATH = '/home/vimes/projects/temet/temet-proxy';
 	const OTHER_PROJECT_PATH = '/home/vimes/projects/temet/some-other-repo';
 
-	const PROJECT: FleetProjectSummary = {
+	const PROJECT: ProjectSummary = {
 		project_path: PROJECT_PATH,
 		session_count: 12,
 		request_count: 900,

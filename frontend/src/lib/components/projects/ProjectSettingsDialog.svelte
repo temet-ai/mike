@@ -6,12 +6,12 @@
 	import * as Field from '$lib/components/ui/field';
 	import * as RadioGroup from '$lib/components/ui/radio-group';
 	import { projectDisplayName } from '$lib/components/filter/WorkbenchProjectPicker.svelte';
-	import type { FleetProjectWithCounts } from '$lib/fleet/types';
+	import type { ProjectWithCounts } from '$lib/projects/types';
 	import { formatCount } from '$lib/time';
 
 	interface Props {
-		project: FleetProjectWithCounts;
-		projects: readonly FleetProjectWithCounts[];
+		project: ProjectWithCounts;
+		projects: readonly ProjectWithCounts[];
 		onRenameProject?: (projectPath: string, customName: string | null) => Promise<void>;
 		onMergeProject: (projectPath: string, intoProjectUuid: string) => Promise<void>;
 		onCreateProject: (projectPath: string, name: string) => Promise<void>;

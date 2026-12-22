@@ -1,8 +1,7 @@
 import { getSessionMessages } from '$lib/api/mailbox';
 import { ApiError } from '$lib/api';
-import { getFleetGraph } from '$lib/fleet/api';
-import type { FleetGraphNode } from '$lib/fleet/types';
 import {
+	getMailGraph,
 	getSessionFleet,
 	getSessionThreads,
 	getTags,
@@ -16,7 +15,8 @@ import { ackSessionMessage } from '$lib/api/mailbox';
 import type { ProxyEvent } from '$lib/types';
 import type {
 	ContextItem,
-	PeerFleetIdentity,
+	MailGraphNode,
+	PeerIdentity,
 	PeerSummary,
 	SessionFleetDto,
 	ThreadMessageDto,
@@ -116,7 +116,7 @@ function sortByCreatedAtDesc(threads: ThreadSummaryDto[]): ThreadSummaryDto[] {
 	});
 }
 
-function identityFor(node: FleetGraphNode | undefined, label: string | null): PeerFleetIdentity {
+function identityFor(node: MailGraphNode | undefined, label: string | null): PeerIdentity {
 	if (!node) {
 		return { role: null, agentType: null, state: 'unknown', unconsumedMail: 0, label };
 	}
@@ -144,7 +144,7 @@ function derivePeers(
 	sessionId: string,
 	inbox: { from_session_uuid: string | null; status: string }[],
 	outbox: { to_session_uuid: string; status: string }[],
-	identityByPeer: Map<string, FleetGraphNode>,
+	identityByPeer: Map<string, MailGraphNode>,
 	labelByPeer: Map<string, string>
 ): PeerSummary[] {
 	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- plain local scratch or imperative bookkeeping, never read reactively; a Svelte reactive collection mutated during a derived throws state_unsafe_mutation
@@ -224,11 +224,11 @@ export function createCommsStore(): CommsStore {
 
 	async function loadPeers(sessionId: string, project: string | null): Promise<void> {
 		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- plain local scratch or imperative bookkeeping, never read reactively; a Svelte reactive collection mutated during a derived throws state_unsafe_mutation
-		let identityByPeer = new Map<string, FleetGraphNode>();
+		let identityByPeer = new Map<string, MailGraphNode>();
 		if (project) {
 			try {
 				const windowHours = state.fleetDto?.window_hours ?? 24;
-				const graph = await getFleetGraph(project, windowHours);
+				const graph = await getMailGraph(project, windowHours);
 				if (state.sessionId !== sessionId) return;
 				// eslint-disable-next-line svelte/prefer-svelte-reactivity -- lookup built once from an array and only read; not state
 				identityByPeer = new Map(graph.nodes.map((n) => [n.session_id, n]));

@@ -10,8 +10,8 @@
 	import { EmbeddingGraphStore } from '$lib/graph/embeddingGraphStore.svelte';
 	import { ApiError } from '$lib/api';
 	import { getProjectEmbeddingGraph, type ProjectEmbeddingGraph } from '$lib/api/embeddingGraph';
-	import { getFleetProject, FleetApiError } from '$lib/fleet/api';
-	import type { FleetProjectSummary } from '$lib/fleet/types';
+	import { getProject, ProjectApiError } from '$lib/projects/api';
+	import type { ProjectSummary } from '$lib/projects/types';
 	import { projectHref } from '$lib/projectHref';
 
 	const FULL_VIEWPORT = { width: 960, height: 560 };
@@ -19,7 +19,7 @@
 	/** The URL segment: a project uuid, or an old link's path or `mike:<uuid>` token. */
 	const projectSelector = $derived(page.params.projectPath ?? '');
 
-	let project = $state<FleetProjectSummary | null>(null);
+	let project = $state<ProjectSummary | null>(null);
 	let projectsLoading = $state(true);
 	let projectsError = $state<string | null>(null);
 
@@ -27,11 +27,11 @@
 		projectsLoading = true;
 		projectsError = null;
 		try {
-			project = await getFleetProject(projectSelector);
+			project = await getProject(projectSelector);
 		} catch (err) {
 			project = null;
-			if (!(err instanceof FleetApiError && err.status === 404)) {
-				projectsError = err instanceof FleetApiError ? err.message : String(err);
+			if (!(err instanceof ProjectApiError && err.status === 404)) {
+				projectsError = err instanceof ProjectApiError ? err.message : String(err);
 			}
 		} finally {
 			projectsLoading = false;

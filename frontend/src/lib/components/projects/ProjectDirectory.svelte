@@ -3,7 +3,7 @@
 	import { slide } from 'svelte/transition';
 	import { resolve } from '$app/paths';
 	import { ArrowUpRight, Folder, FolderOpen, GripVertical, Settings } from '@lucide/svelte';
-	import type { FleetProjectWithCounts } from '$lib/fleet/types';
+	import type { ProjectWithCounts } from '$lib/projects/types';
 	import { projectHref } from '$lib/projectHref';
 	import {
 		buildProjectTree,
@@ -14,13 +14,13 @@
 		pruneVisibleProjectTree,
 		type ProjectFolderRow,
 		type ProjectLeafRow
-	} from '$lib/fleet/projectTree';
+	} from '$lib/projects/projectTree';
 	import { pinnedProjectOrder, computeDisplayOrder } from '$lib/stores/pinnedProjectOrder.svelte';
 	import { formatRelative, formatCount, formatClockAbsolute } from '$lib/time';
 	import PinToggle from '$lib/components/shared/PinToggle.svelte';
 
 	interface Props {
-		projects: readonly FleetProjectWithCounts[];
+		projects: readonly ProjectWithCounts[];
 		query?: string;
 		expandedPath: string | null;
 		openDuration?: number;
@@ -38,7 +38,7 @@
 		onToggleProject: (path: string) => void;
 		onOpenSettings: (path: string) => void;
 		onTogglePin: (path: string, next: boolean) => void;
-		body?: Snippet<[FleetProjectWithCounts]>;
+		body?: Snippet<[ProjectWithCounts]>;
 	}
 
 	const {
@@ -87,7 +87,7 @@
 	}
 
 	const normalizedQuery = $derived(query.trim().toLowerCase());
-	const matches = $derived((p: FleetProjectWithCounts) => projectMatchesQuery(p, normalizedQuery));
+	const matches = $derived((p: ProjectWithCounts) => projectMatchesQuery(p, normalizedQuery));
 
 	const searchedProjects = $derived(projects.filter(matches));
 	const realProjectsUnfiltered = $derived(
@@ -120,12 +120,12 @@
 	const pinnedRows = $derived(
 		pinnedOrderedPaths
 			.map((path) => pinnedByPath.get(path))
-			.filter((p): p is FleetProjectWithCounts => p !== undefined)
+			.filter((p): p is ProjectWithCounts => p !== undefined)
 			.filter(matches)
 	);
 
 	interface PinnedClusterMember {
-		project: FleetProjectWithCounts;
+		project: ProjectWithCounts;
 		index: number;
 	}
 	interface PinnedGroupItem {
@@ -151,7 +151,7 @@
 		return idx === -1 ? path : path.slice(idx + 1);
 	}
 
-	function partitionPinnedDisplay(rows: readonly FleetProjectWithCounts[]): PinnedDisplayItem[] {
+	function partitionPinnedDisplay(rows: readonly ProjectWithCounts[]): PinnedDisplayItem[] {
 		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- local lookup table inside this function; never stored in state or read reactively
 		const parentCounts = new Map<string, number>();
 		for (const p of rows) {
@@ -285,7 +285,7 @@
 	{#each text.split('/') as segment, i (i)}{#if i > 0}/<wbr />{/if}{segment}{/each}
 {/snippet}
 
-{#snippet projectVitals(p: FleetProjectWithCounts, showPinnedBadge: boolean)}
+{#snippet projectVitals(p: ProjectWithCounts, showPinnedBadge: boolean)}
 	{#if showRowCounts}
 		<span class="pt-row-counts font-mono" data-slot="project-row-counts">
 			{rollupLabel(p.session_count, p.request_count)}
@@ -303,7 +303,7 @@
 	</span>
 {/snippet}
 
-{#snippet expandedDetail(p: FleetProjectWithCounts, inPinnedList: boolean)}
+{#snippet expandedDetail(p: ProjectWithCounts, inPinnedList: boolean)}
 	<div
 		class="pt-expanded"
 		role={inPinnedList ? 'listitem' : undefined}
@@ -316,7 +316,7 @@
 {/snippet}
 
 {#snippet rowContent(
-	p: FleetProjectWithCounts,
+	p: ProjectWithCounts,
 	name: string,
 	showPath: boolean,
 	showBadge: boolean,
@@ -363,7 +363,7 @@
 	</button>
 {/snippet}
 
-{#snippet pinnedRow(p: FleetProjectWithCounts, i: number, displayName: string)}
+{#snippet pinnedRow(p: ProjectWithCounts, i: number, displayName: string)}
 	<div
 		class="pt-pinned-row"
 		class:pt-pinned-row--expanded={expandedPath === p.project_path}

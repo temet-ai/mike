@@ -3,10 +3,10 @@
 	import { resolve } from '$app/paths';
 	import { ArrowLeft } from '@lucide/svelte';
 	import { onMount } from 'svelte';
-	import { getFleetProject, FleetApiError } from '$lib/fleet/api';
+	import { getProject, ProjectApiError } from '$lib/projects/api';
 	import { patchProjectName } from '$lib/api';
 	import { projectSelector as selectorFor } from '$lib/projectHref';
-	import type { FleetProjectWithCounts } from '$lib/fleet/types';
+	import type { ProjectWithCounts } from '$lib/projects/types';
 	import LoadErrorBanner from '$lib/components/shared/LoadErrorBanner.svelte';
 	import PageIntro from '$lib/components/shared/PageIntro.svelte';
 	import ProjectDetailPanel from '$lib/components/projects/ProjectDetailPanel.svelte';
@@ -15,6 +15,7 @@
 	import TimeSpentPanel from '$lib/components/sessions/TimeSpentPanel.svelte';
 	import ProjectEmbeddingPanel from '$lib/components/graph/ProjectEmbeddingPanel.svelte';
 	import ProjectComms from '$lib/comms/ProjectComms.svelte';
+	import ProjectNotebookPanel from '$lib/components/projects/ProjectNotebookPanel.svelte';
 	import ProjectMemoryPanel from '$lib/components/projects/ProjectMemoryPanel.svelte';
 	import ProjectLocationsPanel from '$lib/components/projects/ProjectLocationsPanel.svelte';
 	import ProjectKnowledgePanel from '$lib/components/projects/ProjectKnowledgePanel.svelte';
@@ -23,7 +24,7 @@
 	/** The URL segment: a project uuid, or an old link's path or `mike:<uuid>` token. */
 	const projectSelector = $derived(page.params.projectPath ?? '');
 
-	let project = $state<FleetProjectWithCounts | null>(null);
+	let project = $state<ProjectWithCounts | null>(null);
 	let loading = $state(true);
 	let error = $state<string | null>(null);
 
@@ -31,11 +32,11 @@
 		loading = true;
 		error = null;
 		try {
-			project = await getFleetProject(projectSelector);
+			project = await getProject(projectSelector);
 		} catch (err) {
 			project = null;
-			if (!(err instanceof FleetApiError && err.status === 404)) {
-				error = err instanceof FleetApiError ? err.message : String(err);
+			if (!(err instanceof ProjectApiError && err.status === 404)) {
+				error = err instanceof ProjectApiError ? err.message : String(err);
 			}
 		} finally {
 			loading = false;
@@ -130,6 +131,7 @@
 					{#key projectPath}
 						<ProjectComms {projectPath} />
 					{/key}
+					<ProjectNotebookPanel {projectPath} />
 					<TimeSpentPanel scope="project" {projectPath} />
 					<ProjectSessionsPanel {project} />
 					<ProjectLaunchesPanel {project} />

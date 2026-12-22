@@ -6,15 +6,15 @@
 	import FilteredEmptyState from '$lib/components/shared/FilteredEmptyState.svelte';
 	import SearchField from '$lib/components/shared/SearchField.svelte';
 	import ProjectDirectory from '$lib/components/projects/ProjectDirectory.svelte';
-	import { isUnknownProjectPath, projectMatchesQuery } from '$lib/fleet/projectTree';
-	import type { FleetProjectWithCounts } from '$lib/fleet/types';
+	import { isUnknownProjectPath, projectMatchesQuery } from '$lib/projects/projectTree';
+	import type { ProjectWithCounts } from '$lib/projects/types';
 	import CommsThreadFilters from './CommsThreadFilters.svelte';
 	import CommsThreadRows from './CommsThreadRows.svelte';
 	import type { ResolvedFilter } from './commsStore.svelte';
 	import type { ThreadSummaryDto, ThreadTagDto } from './types';
 
 	interface Props {
-		projects: FleetProjectWithCounts[];
+		projects: ProjectWithCounts[];
 		threadsByPath: Map<string, ThreadSummaryDto[]>;
 		tags: ThreadTagDto[];
 		selectedThreadUuid: string | null;
@@ -87,7 +87,7 @@
 	}
 </script>
 
-{#snippet projectThreads(p: FleetProjectWithCounts)}
+{#snippet projectThreads(p: ProjectWithCounts)}
 	<CommsThreadRows
 		threads={threadsByPath.get(p.project_path) ?? []}
 		{selectedThreadUuid}

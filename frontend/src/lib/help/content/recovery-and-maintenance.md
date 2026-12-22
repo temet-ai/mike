@@ -4,7 +4,7 @@
 2. Use the running addresses in [Getting started](/help/guides/getting-started). Do not assume the default ports or reuse an address from another installation.
 3. Send a real Claude Code prompt. Check that it reaches the proxy and includes the capture session header described in [Connections and privacy](/help/docs/connections-and-privacy).
 4. Check the selected persistence settings and database availability. With durable capture enabled, an unavailable database is a setup failure; do not quietly switch to trial and assume history will persist.
-5. Open [Fleet](/fleet) after a project has been captured. An empty project list is normal before first capture; a project-list error should be retried, not treated as an empty database.
+5. Open [Projects](/projects) after a project has been captured. An empty project list is normal before first capture; a project-list error should be retried, not treated as an empty database.
 
 ## Restart safely
 

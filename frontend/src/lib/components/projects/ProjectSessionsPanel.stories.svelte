@@ -5,7 +5,7 @@
 	import CollapseStoreProvider from '$lib/components/__harness__/CollapseStoreProvider.svelte';
 	import { buildSessionSummary } from '$lib/components/__fixtures__/session';
 	import type { SessionSummary } from '$lib/types';
-	import type { FleetProjectWithCounts } from '$lib/fleet/types';
+	import type { ProjectWithCounts } from '$lib/projects/types';
 	import { stubFetchJsonRouter, typed, type TypedBody } from '$lib/test-support/storyFetchStubs';
 	import { __resetApiCacheForTests } from '$lib/stores/cache/apiCache.svelte';
 	import 'augmented-ui/augmented-ui.min.css';
@@ -14,7 +14,7 @@
 	const SIBLING_PROJECT_PATH = '/Users/dev/myproject-sibling';
 	const SESSION_COUNT = 20;
 
-	const PROJECT: FleetProjectWithCounts = {
+	const PROJECT: ProjectWithCounts = {
 		project_path: PROJECT_PATH,
 		session_count: SESSION_COUNT,
 		request_count: 4100,

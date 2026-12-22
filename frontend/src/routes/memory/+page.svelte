@@ -34,8 +34,8 @@
 		type LessonRelation,
 		type LessonOutcomeSummary
 	} from '$lib/api/memoryFeedback';
-	import { getFleetProjects } from '$lib/fleet/api';
-	import type { FleetProjectSummary } from '$lib/fleet/types';
+	import { getProjects } from '$lib/projects/api';
+	import type { ProjectSummary } from '$lib/projects/types';
 	import type { MemoryPageData } from './+page';
 
 	const { data }: { data: MemoryPageData } = $props();
@@ -169,14 +169,14 @@
 	let fileFilter = $state('');
 	let actionKindFilter = $state<'' | ActionKind>('');
 
-	let projects = $state<FleetProjectSummary[]>([]);
+	let projects = $state<ProjectSummary[]>([]);
 	let projectsError = $state<string | null>(null);
 	let projectOtherMode = $state(false);
 
 	async function retryProjects(): Promise<void> {
 		projectsError = null;
 		try {
-			projects = await getFleetProjects();
+			projects = await getProjects();
 		} catch (err) {
 			projectsError = err instanceof Error ? err.message : String(err);
 		}

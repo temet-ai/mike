@@ -2,9 +2,9 @@
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import { expect, fn, userEvent, waitFor } from 'storybook/test';
 	import ProjectIdentityHeading from './ProjectIdentityHeading.svelte';
-	import type { FleetProjectSummary } from '$lib/fleet/types';
+	import type { ProjectSummary } from '$lib/projects/types';
 
-	const PROJECT: FleetProjectSummary = {
+	const PROJECT: ProjectSummary = {
 		project_path: 'projects/temet/temet-proxy',
 		session_count: 42,
 		request_count: 1380,

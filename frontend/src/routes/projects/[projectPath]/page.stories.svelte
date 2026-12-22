@@ -2,7 +2,7 @@
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import { within, expect, userEvent, waitFor } from 'storybook/test';
 	import Page from './+page.svelte';
-	import type { FleetProjectWithCounts } from '$lib/fleet/types';
+	import type { ProjectWithCounts } from '$lib/projects/types';
 	import { stubFetchJsonRouter, typed } from '$lib/test-support/storyFetchStubs';
 	import type { SessionSummary, KnowledgeSearchResponse } from '$lib/types';
 	import type { TagsResponse, ThreadsListResponse } from '$lib/comms/types';
@@ -26,7 +26,7 @@
 		read_tool: 'read_project_knowledge'
 	};
 
-	const PROJECTS: FleetProjectWithCounts[] = [
+	const PROJECTS: ProjectWithCounts[] = [
 		{
 			project_path: STORY_PROJECT_PATH,
 			project_uuid: STORY_PROJECT_UUID,
@@ -103,9 +103,9 @@
 				}
 				if (url.includes('/api/projects/by-path/')) {
 					projectUrls.push(url);
-					return typed<FleetProjectWithCounts>(PROJECTS[0]!);
+					return typed<ProjectWithCounts>(PROJECTS[0]!);
 				}
-				return typed<FleetProjectWithCounts[]>(PROJECTS);
+				return typed<ProjectWithCounts[]>(PROJECTS);
 			});
 			return {};
 		}
@@ -207,6 +207,14 @@
 		await expect(flush.firstElementChild?.contains(locationsPanel)).toBe(true);
 		await expect(flush.contains(sessionsPanel)).toBe(true);
 		await expect(flush.contains(memoryPanel)).toBe(true);
+		const notebookPanel = canvasElement.querySelector(
+			'[data-slot="project-notebook-panel"]'
+		) as HTMLElement;
+		await expect(flush.contains(notebookPanel)).toBe(true);
+		await expect(within(notebookPanel).getByRole('button', { name: 'Notebook' })).toHaveAttribute(
+			'aria-expanded',
+			'false'
+		);
 
 		await expect(vitals.classList.contains('funk-sec')).toBe(true);
 		await expect(vitals.classList.contains('edge')).toBe(true);

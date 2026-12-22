@@ -2,13 +2,13 @@
 	import { AlertCircle, CheckCircle2, FolderGit2 } from '@lucide/svelte';
 	import { Button } from '$lib/components/ui/button';
 	import { assignSessionProject } from '$lib/api';
-	import type { FleetProjectSummary } from '$lib/fleet/types';
+	import type { ProjectSummary } from '$lib/projects/types';
 	import type { SessionProjectAssignmentResponse } from '$lib/types';
 
 	interface Props {
 		sessionId: string;
 		cwd: string | null;
-		projects: readonly FleetProjectSummary[];
+		projects: readonly ProjectSummary[];
 		projectsLoading?: boolean;
 		onAssigned?: (assignment: SessionProjectAssignmentResponse) => void | Promise<void>;
 	}

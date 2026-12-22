@@ -8,7 +8,7 @@
 	import { createDetailMetricsLoader } from '$lib/components/sessions/detailMetrics.svelte';
 	import { formatCount } from '$lib/time';
 	import type { SessionSummary, ProxyEvent } from '$lib/types';
-	import type { FleetProjectWithCounts } from '$lib/fleet/types';
+	import type { ProjectWithCounts } from '$lib/projects/types';
 	import SectionCard from '$lib/components/detail/SectionCard.svelte';
 	import SessionTableHead from '$lib/components/sessions/SessionTableHead.svelte';
 	import SessionRow from '$lib/components/sessions/SessionRow.svelte';
@@ -16,7 +16,7 @@
 	import Tooltip from '$lib/components/shared/Tooltip.svelte';
 
 	interface Props {
-		project: FleetProjectWithCounts;
+		project: ProjectWithCounts;
 		nested?: boolean;
 	}
 

@@ -1682,7 +1682,7 @@ The left-rail `DestinationNav` groups destinations into four captioned sections.
 
 - **Overview** — Home (`/`), Projects (`/projects`), Sessions (`/sessions`) with its sub-pages What the judge did (`/sessions/improvement`), Guard nudges (`/sessions/improvement/guard`), Judge (`/sessions/labelling`) and Judge accuracy (`/sessions/labelling/accuracy`), Comms (`/comms`)
 - **Levers** — Filters (`/filter/workbench`), Steering Monitor (`/steering`), Steerers (`/steerers`)
-- **Insight** — Flagged responses (`/analysis`), Prompts (`/prompts`), Agents (`/agents`), Fleet (`/fleet`), Tools (`/tools`), Agent dispatches (`/diagnostics/agent-dispatches`)
+- **Insight** — Flagged responses (`/analysis`), Prompts (`/prompts`), Agents (`/agents`), Tools (`/tools`), Agent dispatches (`/diagnostics/agent-dispatches`)
 - **System** — Memory (`/memory`), Skills (`/skills`), Proposals (`/proposals`), Memory diagnostics (`/diagnostics/memory`), Settings (`/settings`) with its sub-pages Steering (`/settings/steering`), Workers (`/settings/workers`), Assistants (`/settings/assistants`), Embedding (`/settings/embedding`), Flagging (`/settings/flagging`) and Integrations (`/settings/integrations`), Help (`/help`)
 
 The nav is not the full route list — deep-link-only routes (`/sessions/[sessionId]`, `/sessions/[sessionId]/requests/[requestId]`, `/prompts/[promptSha256]`, `/steering/[id]`, the `/help/guides/*` pages, `/diagnostics/tool-errors`) have no rail entry. The exhaustive inventory belongs in [`ROUTES.md`](frontend/ROUTES.md); the directory listing under `frontend/src/routes/` is the fastest cross-check.

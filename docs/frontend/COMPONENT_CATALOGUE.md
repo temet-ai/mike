@@ -94,10 +94,6 @@ A releases `app.css` from its own current allowlist.
 - `frontend/src/lib/comms/CommsTranscript.svelte`
 - `frontend/src/lib/comms/deliveryPresentation.ts`
 - `frontend/src/lib/comms/deliveryPresentation.test.ts`
-- `frontend/src/lib/fleet/FleetBoardRow.svelte`
-- `frontend/src/lib/fleet/FleetCanvasNode.svelte`
-- `frontend/src/lib/fleet/FleetInspectorPanel.svelte`
-- `frontend/src/lib/fleet/graphNormalize.ts`
 - `frontend/src/lib/prompts/catalogueRow.ts`
 - `frontend/src/lib/components/shared/promptKind.ts`
 - `frontend/src/lib/components/memory/ArchivedLessonCard.svelte`
@@ -343,6 +339,7 @@ since the 2026-09-08 session-page rework, and the message-view cards draw their 
   as `WorkerCard` — its header carries an icon and an explanatory Tooltip beside the title, the
   binding convention this app uses for section explanations, which a plain string `title` cannot hold.
 - `frontend/src/lib/components/projects/ProjectKnowledgePanel.svelte` — keep: composes SectionCard
+- `frontend/src/lib/components/projects/ProjectNotebookPanel.svelte` — keep: composes SectionCard
   directly (`collapsible`, `bordered={false}`, its embedding-coverage status in `headerActions`) rather than
   hand-rolling a header to fold later; a search box, a ranked result list and a source-reading
   drawer over `KnowledgeSearchResponse`/`KnowledgeReadResponse`, not a one-project detail view.

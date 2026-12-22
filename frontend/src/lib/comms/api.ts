@@ -1,6 +1,7 @@
 import { ApiError } from '$lib/api';
 import type { SendMailboxMessageResponse } from '$lib/api/mailbox';
 import type {
+	MailGraphResponse,
 	NewThreadMessageBody,
 	SessionFleetDto,
 	SessionThreadsResponse,
@@ -95,6 +96,11 @@ export function listThreads(
 
 export function getTags(): Promise<TagsResponse> {
 	return getJson<TagsResponse>('/api/tags');
+}
+
+export function getMailGraph(project: string, windowHours: number): Promise<MailGraphResponse> {
+	const params = new URLSearchParams({ project, window_hours: String(windowHours) });
+	return getJson<MailGraphResponse>(`/api/fleet/graph?${params.toString()}`);
 }
 
 export function getSessionFleet(sessionId: string): Promise<SessionFleetDto> {

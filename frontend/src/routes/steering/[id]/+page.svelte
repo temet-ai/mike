@@ -7,8 +7,8 @@
 	import { ApiError } from '$lib/api';
 	import { listSessions } from '$lib/api';
 	import { getSettings } from '$lib/api/settings';
-	import { getFleetProjects } from '$lib/fleet/api';
-	import type { FleetProjectSummary } from '$lib/fleet/types';
+	import { getProjects } from '$lib/projects/api';
+	import type { ProjectSummary } from '$lib/projects/types';
 	import {
 		getSteerer,
 		patchSteerer,
@@ -64,12 +64,12 @@
 	let pattern = $state('');
 	let projectPath = $state('');
 
-	let projects = $state<FleetProjectSummary[]>([]);
+	let projects = $state<ProjectSummary[]>([]);
 	let projectsError = $state<string | null>(null);
 
 	async function loadProjects(): Promise<void> {
 		try {
-			projects = await getFleetProjects();
+			projects = await getProjects();
 		} catch (err) {
 			projectsError = err instanceof Error ? err.message : String(err);
 		}

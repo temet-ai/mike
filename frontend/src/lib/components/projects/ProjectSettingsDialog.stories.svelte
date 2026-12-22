@@ -2,13 +2,13 @@
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 	import ProjectSettingsDialog from './ProjectSettingsDialog.svelte';
-	import type { FleetProjectWithCounts } from '$lib/fleet/types';
+	import type { ProjectWithCounts } from '$lib/projects/types';
 
 	function project(
 		path: string,
 		uuid: string,
-		extra: Partial<FleetProjectWithCounts> = {}
-	): FleetProjectWithCounts {
+		extra: Partial<ProjectWithCounts> = {}
+	): ProjectWithCounts {
 		return {
 			project_path: path,
 			project_uuid: uuid,

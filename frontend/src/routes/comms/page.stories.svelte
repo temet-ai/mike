@@ -2,7 +2,7 @@
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import { userEvent, within, expect, waitFor } from 'storybook/test';
 	import Page from './+page.svelte';
-	import type { FleetProjectWithCounts } from '$lib/fleet/types';
+	import type { ProjectWithCounts } from '$lib/projects/types';
 	import type {
 		ParticipantIdentityDto,
 		ThreadMessageDto,
@@ -266,7 +266,7 @@
 	const pinState: Record<string, boolean> = {};
 	let slowThreads = false;
 
-	function fleetProjects(): FleetProjectWithCounts[] {
+	function knownProjects(): ProjectWithCounts[] {
 		const base = [
 			{
 				project_path: PROJECT_A,
@@ -328,12 +328,12 @@
 				});
 				return json({ threads: filtered, total_count: filtered.length });
 			}
-			if (method === 'GET' && url.includes('/api/projects')) return json(fleetProjects());
+			if (method === 'GET' && url.includes('/api/projects')) return json(knownProjects());
 			const pinMatch = url.match(/\/api\/projects\/([^/?]+)\/pin$/);
 			if (method === 'PATCH' && pinMatch) {
 				const selector = decodeURIComponent(pinMatch[1] ?? '');
 				const path =
-					fleetProjects().find((p) => p.project_uuid === selector)?.project_path ?? selector;
+					knownProjects().find((p) => p.project_uuid === selector)?.project_path ?? selector;
 				const pinned = (JSON.parse((init?.body as string) ?? '{}') as { pinned: boolean }).pinned;
 				pinState[path] = pinned;
 				return json({ project_path: path, pinned });

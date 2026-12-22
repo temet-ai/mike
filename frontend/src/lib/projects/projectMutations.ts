@@ -1,10 +1,10 @@
 import { patchProjectPin, patchProjectName, mergeProjectInto, createProject } from '$lib/api';
-import type { FleetProjectWithCounts } from './types';
+import type { ProjectWithCounts } from './types';
 import { projectSelector } from '$lib/projectHref';
 
 export interface ProjectListAccess {
-	get: () => FleetProjectWithCounts[];
-	set: (next: FleetProjectWithCounts[]) => void;
+	get: () => ProjectWithCounts[];
+	set: (next: ProjectWithCounts[]) => void;
 }
 
 export async function renameProject(
@@ -61,7 +61,7 @@ export async function createProjectFor(
 		projectSelector(source?.project_uuid, path),
 		created.project_uuid
 	);
-	const joined: FleetProjectWithCounts = {
+	const joined: ProjectWithCounts = {
 		project_path: res.target_path,
 		project_uuid: res.target_uuid,
 		project_id: created.id,

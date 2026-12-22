@@ -1,11 +1,11 @@
 <script lang="ts">
-	import type { FleetProjectWithCounts } from '$lib/fleet/types';
+	import type { ProjectWithCounts } from '$lib/projects/types';
 	import { formatRelative, formatCount, formatClockAbsolute } from '$lib/time';
 	import { Info } from '@lucide/svelte';
 	import ProjectIdentityHeading from './ProjectIdentityHeading.svelte';
 
 	interface Props {
-		project: FleetProjectWithCounts;
+		project: ProjectWithCounts;
 		onRenameProject?: (projectPath: string, customName: string | null) => Promise<void>;
 		nested?: boolean;
 		hideIdentity?: boolean;

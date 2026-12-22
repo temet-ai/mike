@@ -1,4 +1,4 @@
-import type { FleetProjectWithCounts } from './types';
+import type { ProjectWithCounts } from './types';
 
 const UNKNOWN_SENTINEL = '(no project)';
 const UUID_SEGMENT_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -20,7 +20,7 @@ export interface ProjectLeafNode {
 	kind: 'leaf';
 	name: string;
 	path: string;
-	project: FleetProjectWithCounts;
+	project: ProjectWithCounts;
 }
 
 export interface ProjectFolderNode {
@@ -117,7 +117,7 @@ function finalizeFolder(folder: MutableFolder): ProjectTreeNode {
 	});
 }
 
-export function buildProjectTree(projects: readonly FleetProjectWithCounts[]): ProjectTreeNode[] {
+export function buildProjectTree(projects: readonly ProjectWithCounts[]): ProjectTreeNode[] {
 	const root = mutableFolder('', '');
 
 	for (const project of projects) {
@@ -240,7 +240,7 @@ export function folderLabel(folder: ProjectFolderNode): string {
 }
 
 export function projectMatchesQuery(
-	project: Pick<FleetProjectWithCounts, 'custom_name' | 'project_path'>,
+	project: Pick<ProjectWithCounts, 'custom_name' | 'project_path'>,
 	normalizedQuery: string
 ): boolean {
 	if (normalizedQuery.length === 0) return true;

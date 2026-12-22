@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { Inbox, Send } from '@lucide/svelte';
 	import { formatRelative } from '$lib/time';
-	import { roleTokens } from '$lib/fleet/roleTokens';
+	import { roleTokens } from './roleTokens';
 	import LoadErrorBanner from '$lib/components/shared/LoadErrorBanner.svelte';
 	import type { TeamCommsResponse } from './teamComms';
 

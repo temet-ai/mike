@@ -62,7 +62,6 @@ export const SHOTS = {
   judge: (page, ctx) => go(page, ctx, '/sessions/labelling'),
   'filter-workbench': async (page, ctx) => { await go(page, ctx, '/filter/workbench'); await page.getByText('Claude Code 2.1.0').first().click(); await settle(page); },
   comms: async (page, ctx) => { await go(page, ctx, '/comms'); await page.getByText(DEMO.folder).first().click(); await settle(page, 600); await page.getByText('Install page: which method first?').first().click().catch(() => {}); await settle(page, 600); },
-  fleet: (page, ctx) => go(page, ctx, '/fleet'),
   settings: (page, ctx) => go(page, ctx, '/settings'),
   'settings-setup': (page, ctx) => go(page, ctx, '/settings/setup'),
   // The terminal app in a real pty (tmux), drawn to an SVG for the producer to rasterise. Fewer,
@@ -97,7 +96,6 @@ export const VIEW = {
   // and a scale of 1.75 (a 900 px clip stays within 1600 px).
   'session-timeline': { width: 1200, scale: 1.75 },
   'filter-workbench': { width: 760, height: 900 },
-  fleet: { width: 1100, height: 800 },
 };
 
 // Rectangles to keep, in page coordinates. Nothing here is a fixed pixel offset from a guess:
@@ -116,8 +114,6 @@ export const CLIPS = {
   // The outline with the one edit in it; the edits list beside it repeats the same line.
   'filter-workbench': (page) => band(page, { from: page.getByText('Billing header', { exact: true }), to: page.getByText(/most common path first/), pad: 14, x: 0, width: 540 }),
   comms: (page) => band(page, {}),
-  // The canvas down to the second session, without the inspector beside it.
-  fleet: async (page) => { const c = await box(page, page.locator('.fleet-canvas-wrap')); const n = await box(page, page.getByText('8e1f7d52', { exact: true })); return { x: c.x, y: c.y, width: c.width, height: n.y + n.height + 40 - c.y }; },
   settings: (page) => band(page, { from: page.locator('#capability-status'), to: page.getByText(/Enable embedding.enabled at/), pad: 14 }),
   'settings-setup': (page) => band(page, { from: page.getByText('postgres version', { exact: true }), to: page.locator('#setup-database'), pad: 8 }),
 };

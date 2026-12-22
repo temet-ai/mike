@@ -3,7 +3,7 @@
 	import { ApiError } from '$lib/api';
 	import { getSessionIdentity, putSessionIdentity } from './sessionIdentity';
 	import type { SessionIdentityDto, SetSessionIdentityBody } from './sessionIdentity';
-	import { roleTokens } from '$lib/fleet/roleTokens';
+	import { roleTokens } from './roleTokens';
 	import { shortSessionId } from '$lib/format';
 	import * as Field from '$lib/components/ui/field';
 	import Tooltip from '$lib/components/shared/Tooltip.svelte';

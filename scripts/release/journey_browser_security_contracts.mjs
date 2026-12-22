@@ -4,7 +4,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { allowedSecurityRequest, captureObserved, guardedRoute, observeNetwork, origin, rejectedObservation,
   targetPaths, validateSecuritySpec } from './journey_browser_security.mjs';
-import { fleetLocationMatches, PROJECTS, validateProjects } from './journey_browser_onboarding.mjs';
+import { PROJECTS, projectPageMatches, projectPageUrl, validateProjects } from './journey_browser_onboarding.mjs';
 const spec = { schema_version: 1, ports: [11001, 11002, 11003], hostile_port: 11004,
   target_host: '127.0.0.1', session: '12345678-1234-1234-1234-123456789abc', request_id: 42,
   chromium: process.execPath, playwright: fileURLToPath(import.meta.url), request_body: '{"stream":true}',
@@ -122,25 +122,13 @@ test('positive socket proof requires the newly captured request identity, never 
 });
 
 
-test('fleet reload accepts hydrated window=24 canonicalization while preserving exact project and owned origin', () => {
+test('project page reload keeps the exact project path and owned origin', () => {
   const base = 'http://127.0.0.1:11003';
-  const requested = `${base}/fleet?project=${encodeURIComponent(PROJECTS[1])}`;
-  const canonical = new URL(requested);
-  canonical.searchParams.set('window', '24');
-  assert.notEqual(canonical.href, requested);
-  assert.equal(fleetLocationMatches(canonical.href, base, PROJECTS[1]), true);
-  assert.equal(fleetLocationMatches(`${base}/fleet?window=24&project=${encodeURIComponent(PROJECTS[1])}`,
-    base, PROJECTS[1]), true);
-  assert.equal(fleetLocationMatches(`${base}/fleet?window=24`, base, ''), true);
-  assert.equal(fleetLocationMatches(requested, base, PROJECTS[1]), false);
-  for (const [key, value] of [['project', PROJECTS[0]], ['window', '48']]) {
-    const changed = new URL(canonical);
-    changed.searchParams.set(key, value);
-    assert.equal(fleetLocationMatches(changed.href, base, PROJECTS[1]), false);
-  }
-  for (const changed of [canonical.href.replace('11003', '11004'),
-    canonical.href.replace('/fleet?', '/sessions?'), `${canonical.href}&window=24`,
-    `${canonical.href}&project=${encodeURIComponent(PROJECTS[1])}`, `${canonical.href}#other`, 'invalid']) {
-    assert.equal(fleetLocationMatches(changed, base, PROJECTS[1]), false);
+  const opened = projectPageUrl(base, PROJECTS[1]);
+  assert.equal(projectPageMatches(opened, base, PROJECTS[1]), true);
+  assert.equal(projectPageMatches(opened, base, PROJECTS[0]), false);
+  for (const changed of [opened.replace('11003', '11004'), opened.replace('/projects/', '/sessions/'),
+    `${opened}?p=1`, `${opened}#other`, `${opened}/graph`, 'invalid']) {
+    assert.equal(projectPageMatches(changed, base, PROJECTS[1]), false);
   }
 });

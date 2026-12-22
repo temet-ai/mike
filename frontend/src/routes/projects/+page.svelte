@@ -4,7 +4,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { Search, X } from '@lucide/svelte';
-	import { getFleetProjectsWithCounts, FleetApiError } from '$lib/fleet/api';
+	import { getProjectsWithCounts, ProjectApiError } from '$lib/projects/api';
 	import { getProjectMergeSuggestions, type ProjectMergeSuggestion } from '$lib/api';
 	import ProjectMergeSuggestions from '$lib/components/projects/ProjectMergeSuggestions.svelte';
 	import {
@@ -13,9 +13,9 @@
 		renameProject as renameProjectIn,
 		togglePin as togglePinIn,
 		type ProjectListAccess
-	} from '$lib/fleet/projectMutations';
-	import type { FleetProjectWithCounts } from '$lib/fleet/types';
-	import { isUnknownProjectPath, projectMatchesQuery } from '$lib/fleet/projectTree';
+	} from '$lib/projects/projectMutations';
+	import type { ProjectWithCounts } from '$lib/projects/types';
+	import { isUnknownProjectPath, projectMatchesQuery } from '$lib/projects/projectTree';
 	import LoadErrorBanner from '$lib/components/shared/LoadErrorBanner.svelte';
 	import EmptyStateOnboarding from '$lib/components/shared/EmptyStateOnboarding.svelte';
 	import FilterScopeStatus from '$lib/components/shared/FilterScopeStatus.svelte';
@@ -28,7 +28,7 @@
 	import ProjectEmbeddingPanel from '$lib/components/graph/ProjectEmbeddingPanel.svelte';
 	import { shellState } from '$lib/stores/shellState.svelte';
 
-	let projects = $state<FleetProjectWithCounts[]>([]);
+	let projects = $state<ProjectWithCounts[]>([]);
 	let loading = $state(true);
 	let error = $state<string | null>(null);
 	let expandedProjectPath = $state<string | null>(null);
@@ -41,10 +41,10 @@
 		loading = true;
 		error = null;
 		try {
-			projects = await getFleetProjectsWithCounts();
+			projects = await getProjectsWithCounts();
 		} catch (err) {
 			projects = [];
-			error = err instanceof FleetApiError ? err.message : String(err);
+			error = err instanceof ProjectApiError ? err.message : String(err);
 		} finally {
 			loading = false;
 		}
@@ -261,7 +261,7 @@
 				/>
 			</div>
 		{:else}
-			{#snippet expandedBody(p: FleetProjectWithCounts)}
+			{#snippet expandedBody(p: ProjectWithCounts)}
 				<div class="pt-expanded-row" data-slot="project-row-expanded-top">
 					<ProjectDetailPanel project={p} onRenameProject={renameProject} nested />
 					<ProjectEmbeddingPanel project={p} nested />

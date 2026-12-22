@@ -3,7 +3,7 @@
 	import { formatRelative } from '$lib/time';
 	import { shortSessionId } from '$lib/format';
 	import { resolve } from '$app/paths';
-	import { roleTokens } from './roleTokens';
+	import { roleTokens } from '$lib/comms/roleTokens';
 	import Badge from '$lib/components/shared/Badge.svelte';
 	import LoadErrorBanner from '$lib/components/shared/LoadErrorBanner.svelte';
 	import {
@@ -134,7 +134,7 @@
 	}
 </script>
 
-<section class="pnb" data-slot="project-notebook" aria-label="Project notebook">
+<div class="pnb" data-slot="project-notebook">
 	<div class="pnb-presets" role="group" aria-label="Notebook presets">
 		<button
 			type="button"
@@ -270,17 +270,13 @@
 			{/each}
 		</ul>
 	{/if}
-</section>
+</div>
 
 <style>
 	.pnb {
 		display: flex;
-		min-height: 0;
-		flex: 1;
 		flex-direction: column;
 		gap: 12px;
-		overflow-y: auto;
-		padding: 16px 20px 26px;
 	}
 
 	.pnb-filters {

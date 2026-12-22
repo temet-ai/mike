@@ -21,8 +21,8 @@ CHECKS = (
     "capture_request_dom", "capture_response_dom", "direct_link_reload",
     "live_websocket_capture", "live_request_count_dom", "help_navigation",
     "help_selected_endpoints", "packaged_docs_reload", "same_origin_assets",
-    "no_console_or_page_errors", "fleet_empty_project_onboarding", "fleet_single_project_selection",
-    "fleet_multiple_project_deterministic_selection", "fleet_explicit_project_reload",
+    "no_console_or_page_errors", "projects_empty_onboarding", "projects_single_listed",
+    "projects_multiple_listed", "project_page_reload",
 )
 FAILURE_CODES = frozenset({
     "BROWSER_SPEC_INVALID", "BROWSER_TOOLING_UNAVAILABLE", "BROWSER_LAUNCH_UNAVAILABLE",

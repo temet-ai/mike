@@ -12,7 +12,7 @@
 	import type { CommsStore } from '$lib/comms/commsStore.svelte';
 	import { resolveParticipantLabel } from '$lib/comms/participantIdentity';
 	import type { ParticipantIdentityDto } from '$lib/comms/types';
-	import CommsFleetHeader from '$lib/comms/CommsFleetHeader.svelte';
+	import CommsPeerCounts from '$lib/comms/CommsPeerCounts.svelte';
 	import CommsNewThread from '$lib/comms/CommsNewThread.svelte';
 	import CommsPeerStrip from '$lib/comms/CommsPeerStrip.svelte';
 	import CommsThreadList from '$lib/comms/CommsThreadList.svelte';
@@ -157,12 +157,7 @@
 				/>
 			</span>
 		</div>
-		<CommsFleetHeader
-			{sessionId}
-			{project}
-			dto={comms.fleetDto}
-			unavailable={comms.fleetUnavailable}
-		/>
+		<CommsPeerCounts dto={comms.fleetDto} unavailable={comms.fleetUnavailable} />
 	</header>
 
 	<div class="comms-identity">

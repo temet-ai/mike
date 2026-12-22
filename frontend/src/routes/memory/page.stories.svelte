@@ -6,7 +6,7 @@
 	import type { ConsolidationAction, ConsolidationRun } from '$lib/api/memoryDecisions';
 	import type { LessonDto } from '$lib/types';
 	import type { LessonOutcomeSummary, LessonRelation } from '$lib/api/memoryFeedback';
-	import type { FleetProjectSummary } from '$lib/fleet/types';
+	import type { ProjectSummary } from '$lib/projects/types';
 
 	const { Story } = defineMeta({
 		title: 'Routes/Memory',
@@ -156,7 +156,7 @@
 		created_at: '2026-07-25T03:00:00Z'
 	};
 
-	const PROJECTS_ALL: FleetProjectSummary[] = [
+	const PROJECTS_ALL: ProjectSummary[] = [
 		{
 			project_path: '/Users/dev/temet-proxy',
 			session_count: 41,

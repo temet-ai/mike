@@ -1271,10 +1271,10 @@
 					term: 'Fleet',
 					body: [
 						'The collection of configured steerers available to watch live sessions. Each steerer in the fleet has a name, an authority level, and a drive mode. The fleet view shows which steerers are active and lets you assign them to sessions.',
-						'The /fleet page shows a live status board and relationship graph of the session fleet; /steering?tab=fleet lists steerer enrolments and lets you edit or assign them.'
+						'/steering?tab=fleet lists steerer enrolments and lets you edit or assign them.'
 					],
-					seenAt: ['/fleet (fleet board)', '/steering?tab=fleet'],
-					source: 'frontend/src/routes/fleet/+page.svelte'
+					seenAt: ['/steering?tab=fleet'],
+					source: 'frontend/src/routes/steering/+page.svelte'
 				}
 			]
 		}

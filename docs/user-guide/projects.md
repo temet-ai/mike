@@ -3,12 +3,11 @@
 mike groups every captured session under the folder it ran in, and calls that folder a
 project. Projects let you answer "what has Claude been doing in this codebase?" without
 scrolling through every session. This page covers the project list, one project's page, the
-map of its sessions, the Fleet canvas, and searching what mike has kept for a project. It
-does not change anything Claude sends; those controls live under [Memory](memory.md),
+map of its sessions, and searching what mike has kept for a project. It does not change
+anything Claude sends; those controls live under [Memory](memory.md),
 [Steering](steering.md) and [Filters](filters.md).
 
-Open **Projects** in the menu, or go to `/projects`. The Fleet canvas is **Fleet** in the
-menu, or `/fleet`.
+Open **Projects** in the menu, or go to `/projects`.
 
 ![The Projects page with the docs project open](images/projects.png)
 
@@ -64,6 +63,7 @@ The project page collects what mike has for one folder:
 | **Session map** | The project's sessions placed by how similar they are, around the project's centre. Select the open-graph button for a full-size map, and **Similar projects** to jump to neighbours. |
 | **Project knowledge** | A search box over the project's kept documents, lessons, session notes and captured turns. |
 | Comms | Mail sent between the project's sessions. |
+| **Notebook** | The findings, tasks, questions and decisions its sessions wrote down, with filters for role, kind, status, tag and text. |
 | Time spent | How long sessions in the project have run. |
 | **Sessions** | Its sessions. Shows the last 7 days by default; choose **All time** for older ones. The search matches a session title or a full session id, not what was said in it. |
 | **Launches** | Every attempt to start a Claude Code session in this folder with `mike spawn`, with the outcome and the arguments used. See [Sessions](sessions.md). |
@@ -88,36 +88,6 @@ knowledge matches this query.**
 Searching only reads; nothing is sent to Anthropic by this panel. Whether a session is
 *given* project knowledge, lessons or reminders is a separate setting, described on
 [Memory](memory.md). What leaves your machine is on [Privacy](privacy.md).
-
-## Watch a project's sessions on the Fleet canvas
-
-The Fleet canvas draws one project's sessions as a graph: who is working, what they are
-working on, and who has written to whom. It is most useful when several sessions work on one
-goal; [Fleets](fleets/README.md) explains how to start and close a group of sessions on purpose.
-A single session still appears here.
-
-![The Fleet canvas showing a project's sessions and the messages between them](images/fleet.png)
-
-1. Open **Fleet**. Pick a project in **project**. If a project is already chosen, **View
-   project page** takes you to its page.
-2. Pick a **window**: 24h, 72h, 7d or 30d. Only sessions active in that window show.
-3. Choose a view: **Relationships** draws sessions as a graph with lines for mail and
-   dispatches; **Board** lists them as rows; **Notebook** shows the project's session notes
-   with filters for role, kind, status, tag and text. Relationships needs at least two
-   connected sessions; with fewer, mike shows the Board.
-4. Select a session. The panel on the right shows its model, folder, what it is **Working on
-   now**, **Recent activity**, **Quality**, **Files** and **Connections**.
-5. Type in **find** to jump to a session by name.
-
-The page refreshes by itself every twenty seconds and whenever a session changes.
-
-If there is nothing to show, the page says why:
-
-| Message | What to do |
-|---|---|
-| **No projects captured yet** | Run Claude Code through mike and send a prompt; see [Quickstart](quickstart.md). |
-| **No sessions in this project's fleet** | Nothing happened in the chosen window. Widen it. |
-| **No active fleet activity in this window** | The sessions have no declared role, no mail between them and have been quiet. They count as history. Open them from [Sessions](reading-sessions.md). |
 
 ## Check project identity across machines
 

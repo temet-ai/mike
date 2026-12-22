@@ -17,7 +17,6 @@ import {
 	Plug,
 	Settings,
 	HelpCircle,
-	Network,
 	FolderGit2,
 	BrainCircuit,
 	MessagesSquare,
@@ -53,7 +52,6 @@ export type NavHref =
 	| '/sessions/labelling/accuracy'
 	| '/prompts'
 	| '/agents'
-	| '/fleet'
 	| '/comms'
 	| '/threads'
 	| '/tools'
@@ -195,12 +193,6 @@ export const NAV: NavGroup[] = [
 				href: '/agents',
 				icon: Users,
 				hint: 'Every delegate seen across captured work'
-			},
-			{
-				label: 'Fleet',
-				href: '/fleet',
-				icon: Network,
-				hint: 'Canvas of sessions and the messages between them'
 			},
 			{
 				label: 'Tools',

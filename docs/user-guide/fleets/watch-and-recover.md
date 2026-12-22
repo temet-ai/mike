@@ -52,24 +52,6 @@ Questions between sessions do not reach you. A worker that needs something from 
 asks it directly. A question from a blocked worker that is still open after 5 minutes goes to
 the reference session.
 
-## The Fleet page in the browser
-
-Open **Fleet** in the menu, or <http://localhost:9990/fleet>. It shows the sessions of one
-project, chosen at the top, over the last 24 hours, in three views: **Relationships** (a graph
-of sessions linked by the messages between them), **Board** and **Notebook**. It lists any
-captured sessions, fleet or not. It does not show a fleet's tasks or verdicts; use
-`mike fleet status` for those. See [The web UI](../web-ui.md) and [Projects](../projects.md).
-
-![The Fleet page's Relationships view, with sessions linked by the messages between them](../images/fleet.png)
-
-If there is nothing to show, the page says so:
-
-- No projects captured yet: run Claude Code through mike and send a prompt.
-- No sessions in this project's fleet: no session activity or messages for that project in the
-  window.
-- No active fleet activity in this window: the Board has only old sessions with no messages.
-  **See all sessions** opens [Sessions](../reading-sessions.md).
-
 ## What mike repairs on its own
 
 Every 20 seconds mike looks at each session in the fleet and does what you would otherwise do by

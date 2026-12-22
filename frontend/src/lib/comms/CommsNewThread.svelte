@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { Plus, X } from '@lucide/svelte';
 	import { shortSessionId } from '$lib/format';
-	import { roleTokens } from '$lib/fleet/roleTokens';
+	import { roleTokens } from './roleTokens';
 	import { ApiError } from '$lib/api';
 	import * as Field from '$lib/components/ui/field';
 	import { isTeamCommsUnavailable, postOpenThread } from './teamComms';

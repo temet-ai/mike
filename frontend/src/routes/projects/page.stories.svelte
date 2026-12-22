@@ -2,14 +2,14 @@
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import { within, expect, userEvent, waitFor } from 'storybook/test';
 	import Page from './+page.svelte';
-	import type { FleetProjectWithCounts } from '$lib/fleet/types';
+	import type { ProjectWithCounts } from '$lib/projects/types';
 	import { stubFetchJsonRouter, typed } from '$lib/test-support/storyFetchStubs';
 	import type { ProjectMergeSuggestions } from '$lib/api';
 	import type { SessionSummary } from '$lib/types';
 	import type { TagsResponse, ThreadsListResponse } from '$lib/comms/types';
 	import 'augmented-ui/augmented-ui.min.css';
 
-	const PROJECTS: FleetProjectWithCounts[] = [
+	const PROJECTS: ProjectWithCounts[] = [
 		{
 			project_path: 'standalone/watchtower',
 			project_uuid: 'uuid-watchtower',
@@ -152,7 +152,7 @@
 		}
 	];
 
-	const DUPLICATE_CANDIDATES: FleetProjectWithCounts[] = [
+	const DUPLICATE_CANDIDATES: ProjectWithCounts[] = [
 		{ ...PROJECTS[1]!, project_uuid: 'uuid-ios-app' },
 		{ ...PROJECTS[2]!, project_uuid: 'uuid-android-app' },
 		{ ...PROJECTS[4]!, project_uuid: 'uuid-temet-proxy' },
@@ -166,7 +166,7 @@
 			}
 			if (url.includes('/api/sessions')) return typed<SessionSummary[]>([]);
 			if (url.includes('/api/tags')) return typed<TagsResponse>({ tags: [] });
-			return typed<FleetProjectWithCounts[]>(DUPLICATE_CANDIDATES);
+			return typed<ProjectWithCounts[]>(DUPLICATE_CANDIDATES);
 		});
 	}
 
@@ -246,7 +246,7 @@
 						total_count: 2
 					});
 				}
-				return typed<FleetProjectWithCounts[]>(liveProjects);
+				return typed<ProjectWithCounts[]>(liveProjects);
 			});
 			return {};
 		}

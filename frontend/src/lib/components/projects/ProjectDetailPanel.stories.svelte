@@ -2,9 +2,9 @@
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import { within, expect } from 'storybook/test';
 	import ProjectDetailPanel from './ProjectDetailPanel.svelte';
-	import type { FleetProjectWithCounts } from '$lib/fleet/types';
+	import type { ProjectWithCounts } from '$lib/projects/types';
 
-	const PROJECT: FleetProjectWithCounts = {
+	const PROJECT: ProjectWithCounts = {
 		project_path: 'projects/temet/temet-proxy',
 		session_count: 42,
 		request_count: 1380,

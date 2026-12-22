@@ -2,7 +2,7 @@
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import { within, expect, waitFor } from 'storybook/test';
 	import GraphPage from './+page.svelte';
-	import type { FleetProjectSummary } from '$lib/fleet/types';
+	import type { ProjectSummary } from '$lib/projects/types';
 	import type { ProjectEmbeddingGraph } from '$lib/api/embeddingGraph';
 	import { stubFetchJsonRouter, typed } from '$lib/test-support/storyFetchStubs';
 	import { __resetApiCacheForTests } from '$lib/stores/cache/apiCache.svelte';
@@ -14,7 +14,7 @@
 	const S2 = 'f2222222-3333-4444-8555-666666666666';
 	const S3 = 'f3333333-4444-4555-8666-777777777777';
 
-	const PROJECTS: FleetProjectSummary[] = [
+	const PROJECTS: ProjectSummary[] = [
 		{
 			project_path: PROJECT_PATH,
 			session_count: 143,
@@ -90,7 +90,7 @@
 	function stubProjectRoutes(embeddingGraph: ProjectEmbeddingGraph): void {
 		stubFetchJsonRouter((_method, url) => {
 			if (url.includes('/embedding-graph')) return typed<ProjectEmbeddingGraph>(embeddingGraph);
-			if (url.includes('/api/projects/by-path/')) return typed<FleetProjectSummary>(PROJECTS[0]!);
+			if (url.includes('/api/projects/by-path/')) return typed<ProjectSummary>(PROJECTS[0]!);
 			return typed<Record<string, never>>({});
 		});
 	}

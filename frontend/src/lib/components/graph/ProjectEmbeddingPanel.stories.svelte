@@ -2,7 +2,7 @@
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import { within, expect, userEvent, waitFor } from 'storybook/test';
 	import ProjectEmbeddingPanel from './ProjectEmbeddingPanel.svelte';
-	import type { FleetProjectSummary } from '$lib/fleet/types';
+	import type { ProjectSummary } from '$lib/projects/types';
 	import type { ProjectEmbeddingGraph } from '$lib/api/embeddingGraph';
 	import {
 		stubFetchPending,
@@ -18,7 +18,7 @@
 	const S1 = 'd1111111-2222-4333-8444-555555555555';
 	const S2 = 'd2222222-3333-4444-8555-666666666666';
 
-	function project(overrides: Partial<FleetProjectSummary> = {}): FleetProjectSummary {
+	function project(overrides: Partial<ProjectSummary> = {}): ProjectSummary {
 		return {
 			project_path: PROJECT_PATH,
 			session_count: 143,

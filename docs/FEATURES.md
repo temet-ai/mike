@@ -39,7 +39,7 @@ requests the same way:
   persistence on (the default) this queries Postgres directly; it falls back to the in-memory
   store's own diagnostic stats only when persistence is disabled.
 
-Other surfaces: `/projects`, `/prompts`, `/tools`, `/agents`, `/memory`, `/comms`, `/fleet`,
+Other surfaces: `/projects`, `/prompts`, `/tools`, `/agents`, `/memory`, `/comms`,
 `/steering`, `/filter/workbench`, `/diagnostics/memory`, `/diagnostics/agent-dispatches`, and
 `/help` with its guides. Settings live at `/settings` with sub-pages for `assistants`,
 `embedding`, `flagging`, `history`, `integrations`, `setup`, `steering` and `workers`.

@@ -1,7 +1,8 @@
 <script module lang="ts">
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import { within, expect, userEvent, waitFor } from 'storybook/test';
-	import ProjectNotebook from './ProjectNotebook.svelte';
+	import ProjectNotebookPanel from './ProjectNotebookPanel.svelte';
+	import CollapseStoreProvider from '$lib/components/__harness__/CollapseStoreProvider.svelte';
 	import { stubFetchJsonRouter, typed, type TypedBody } from '$lib/test-support/storyFetchStubs';
 	import { __resetApiCacheForTests } from '$lib/stores/cache/apiCache.svelte';
 	import type { ProjectNotesResponse, ProjectSessionNoteDto } from '$lib/comms/sessionNotes';
@@ -35,8 +36,8 @@
 			session_role: 'observer',
 			kind: 'finding',
 			title: 'Coordinator seat missed a heartbeat window under load',
-			body: 'Two consecutive heartbeat cycles were skipped while the coordinator was mid-verification; the fleet did not treat this as rot because reply_channel_open stayed true throughout.',
-			tags: ['fleet', 'heartbeat'],
+			body: 'Two consecutive heartbeat cycles were skipped while the coordinator was mid-verification; the others did not treat this as rot because reply_channel_open stayed true throughout.',
+			tags: ['heartbeat'],
 			created_at: '2026-09-19T09:40:00Z'
 		}),
 		makeNote({
@@ -62,7 +63,10 @@
 		})
 	];
 
+	const noteUrls: string[] = [];
+
 	function router(method: string, url: string): TypedBody {
+		noteUrls.push(url);
 		const u = new URL(url, 'http://localhost');
 		const role = u.searchParams.get('role');
 		const kind = u.searchParams.get('kind');
@@ -80,8 +84,8 @@
 	}
 
 	const { Story } = defineMeta({
-		title: 'Fleet/ProjectNotebook',
-		component: ProjectNotebook,
+		title: 'Projects/ProjectNotebookPanel',
+		component: ProjectNotebookPanel,
 		tags: ['autodocs']
 	});
 </script>
@@ -91,13 +95,20 @@
 	args={{ projectPath: PROJECT_PATH }}
 	loaders={[
 		async () => {
+			localStorage.clear();
 			__resetApiCacheForTests();
+			noteUrls.length = 0;
 			stubFetchJsonRouter(router);
 			return {};
 		}
 	]}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
+
+		const toggle = canvas.getByRole('button', { name: 'Notebook' });
+		await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+		await expect(noteUrls).toHaveLength(0);
+		await userEvent.click(toggle);
 
 		await waitFor(() => expect(canvas.getByText(/^3 notes/)).toBeInTheDocument());
 		await expect(
@@ -126,4 +137,12 @@
 			timeout: 2000
 		});
 	}}
-/>
+>
+	{#snippet template(args)}
+		<CollapseStoreProvider>
+			<div class="w-[760px] bg-[var(--surface-bg)] p-6">
+				<ProjectNotebookPanel {...args} />
+			</div>
+		</CollapseStoreProvider>
+	{/snippet}
+</Story>

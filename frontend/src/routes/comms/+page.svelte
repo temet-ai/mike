@@ -7,15 +7,15 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { ArrowLeft } from '@lucide/svelte';
-	import { getFleetProjectsWithCounts } from '$lib/fleet/api';
+	import { getProjectsWithCounts } from '$lib/projects/api';
 	import {
 		createProjectFor as createProjectIn,
 		mergeProject as mergeProjectIn,
 		renameProject as renameProjectIn,
 		togglePin as togglePinIn,
 		type ProjectListAccess
-	} from '$lib/fleet/projectMutations';
-	import type { FleetProjectWithCounts } from '$lib/fleet/types';
+	} from '$lib/projects/projectMutations';
+	import type { ProjectWithCounts } from '$lib/projects/types';
 	import { GLOBAL_COMMS_STORE_KEY, createGlobalCommsStore } from '$lib/comms/globalComms.svelte';
 	import type { GlobalCommsStore, GlobalResolvedFilter } from '$lib/comms/globalComms.svelte';
 	import CommsNewThread from '$lib/comms/CommsNewThread.svelte';
@@ -34,7 +34,7 @@
 	let now = $state(Date.now());
 	let projectQuery = $state('');
 	let expandedProjectPath = $state<string | null>(null);
-	let fleetProjects = $state<FleetProjectWithCounts[]>([]);
+	let knownProjects = $state<ProjectWithCounts[]>([]);
 	let settingsPath = $state<string | null>(null);
 	let mounted = $state(false);
 	let hydrated = $state(false);
@@ -144,26 +144,26 @@
 		syncUrl();
 	}
 
-	async function loadFleetProjects(): Promise<void> {
+	async function loadProjects(): Promise<void> {
 		try {
-			fleetProjects = await getFleetProjectsWithCounts();
+			knownProjects = await getProjectsWithCounts();
 		} catch {
-			fleetProjects = [];
+			knownProjects = [];
 		}
 	}
 
 	function refreshAll(): void {
 		void comms.refreshThreads();
-		void loadFleetProjects();
+		void loadProjects();
 	}
 
-	const commsProjects = $derived(buildCommsProjects(comms.threads, fleetProjects));
+	const commsProjects = $derived(buildCommsProjects(comms.threads, knownProjects));
 	const projectList: ProjectListAccess = {
-		get: () => fleetProjects,
-		set: (next) => (fleetProjects = next)
+		get: () => knownProjects,
+		set: (next) => (knownProjects = next)
 	};
 	const settingsProject = $derived(
-		fleetProjects.find((p) => p.project_path === settingsPath) ??
+		knownProjects.find((p) => p.project_path === settingsPath) ??
 			commsProjects.projects.find((p) => p.project_path === settingsPath)
 	);
 
@@ -207,7 +207,7 @@
 		if (threadParam) void selectThread(threadParam);
 		const release = comms.retain();
 		void comms.load();
-		void loadFleetProjects();
+		void loadProjects();
 		mounted = true;
 
 		const timer = setInterval(() => (now = Date.now()), 1_000);
@@ -226,7 +226,7 @@
 	{#key settingsProject.project_path}
 		<ProjectSettingsDialog
 			project={settingsProject}
-			projects={fleetProjects.length > 0 ? fleetProjects : commsProjects.projects}
+			projects={knownProjects.length > 0 ? knownProjects : commsProjects.projects}
 			onRenameProject={renameProject}
 			onMergeProject={mergeProject}
 			onCreateProject={createProjectFor}

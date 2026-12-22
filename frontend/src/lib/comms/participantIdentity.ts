@@ -1,5 +1,5 @@
 import { shortSessionId } from '$lib/format';
-import { roleTokens, type RoleTokens } from '$lib/fleet/roleTokens';
+import { roleTokens, type RoleTokens } from './roleTokens';
 import type { ParticipantIdentityDto, ThreadSummaryDto } from './types';
 
 export function buildThreadIdentityIndex(

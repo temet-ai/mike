@@ -1,6 +1,6 @@
-import { isUnknownProjectPath } from '$lib/fleet/projectTree';
+import { isUnknownProjectPath } from '$lib/projects/projectTree';
 import { formatCount } from '$lib/time';
-import type { FleetProjectWithCounts } from '$lib/fleet/types';
+import type { ProjectWithCounts } from '$lib/projects/types';
 import type { ThreadSummaryDto, ThreadTagDto } from './types';
 
 export const NO_PROJECT_KEY = 'no-project';
@@ -136,7 +136,7 @@ export function splitFleetSubject(t: ThreadSummaryDto): FleetSubject | null {
 export const NO_PROJECT_PATH = '(no project)';
 
 export interface CommsProjects {
-	projects: FleetProjectWithCounts[];
+	projects: ProjectWithCounts[];
 	threadsByPath: Map<string, ThreadSummaryDto[]>;
 }
 
@@ -144,20 +144,20 @@ export interface CommsProjects {
  * The Projects page's project rows for the threads on screen: each project that has
  * threads, carrying its thread count in `session_count`, its message count in
  * `request_count` and its newest message time in `last_seen`. Pin state and custom
- * name come from `fleetProjects` when it knows the project, else from the thread's
+ * name come from `knownProjects` when it knows the project, else from the thread's
  * own project. Threads with no project gather under `NO_PROJECT_PATH`.
  */
 export function buildCommsProjects(
 	threads: ThreadSummaryDto[],
-	fleetProjects: readonly FleetProjectWithCounts[]
+	knownProjects: readonly ProjectWithCounts[]
 ): CommsProjects {
-	const fleetByPath = new Map(fleetProjects.map((p) => [p.project_path, p]));
-	const projects: FleetProjectWithCounts[] = [];
+	const knownByPath = new Map(knownProjects.map((p) => [p.project_path, p]));
+	const projects: ProjectWithCounts[] = [];
 	const threadsByPath = new Map<string, ThreadSummaryDto[]>();
 
 	for (const group of groupThreadsByProject(threads)) {
 		const path = group.path ?? NO_PROJECT_PATH;
-		const known = fleetByPath.get(path);
+		const known = knownByPath.get(path);
 		const own = group.threads[0]?.project ?? null;
 		const ownName = own !== null && own.name.trim() !== '' && own.name !== path ? own.name : null;
 		projects.push({

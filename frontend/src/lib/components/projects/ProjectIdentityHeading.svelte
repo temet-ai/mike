@@ -1,9 +1,9 @@
 <script lang="ts">
-	import type { FleetProjectSummary } from '$lib/fleet/types';
+	import type { ProjectSummary } from '$lib/projects/types';
 	import { Pencil } from '@lucide/svelte';
 
 	interface Props {
-		project: FleetProjectSummary;
+		project: ProjectSummary;
 		onRenameProject?: (projectPath: string, customName: string | null) => Promise<void>;
 	}
 

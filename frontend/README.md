@@ -1,6 +1,6 @@
 # mike frontend
 
-The Svelte SPA for inspecting traffic through mike: requests, sessions, fleets,
+The Svelte SPA for inspecting traffic through mike: requests, sessions,
 steering, memory, settings and the rest of the pages under `src/routes/`. It talks
 only to the inspect API (`/api/*`, `/api/ws`).
 
@@ -107,7 +107,7 @@ frontend/
 │   │   ├── ws.svelte.ts     # Runes-based WebSocket store
 │   │   ├── stores/          # Shared client state
 │   │   └── components/      # ui/ primitives, __foundations__/ stories, page components
-│   └── routes/              # One folder per page (sessions, fleet, settings, ...)
+│   └── routes/              # One folder per page (sessions, projects, settings, ...)
 ├── e2e/                     # Playwright journeys
 ├── static/
 ├── vite.config.ts           # SvelteKit 3 config (adapter-static + index.html fallback) and dev + preview proxy: /api/assistant, /api/ws, /api

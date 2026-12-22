@@ -4,8 +4,8 @@ import type { ConsolidationRun, ConsolidationAction, Paged } from '$lib/api/memo
 import { getLessonRelations, getLessonOutcomes } from '$lib/api/memoryFeedback';
 import type { LessonRelation, LessonOutcomeSummary } from '$lib/api/memoryFeedback';
 import { getSettings } from '$lib/api/settings';
-import { getFleetProjects } from '$lib/fleet/api';
-import type { FleetProjectSummary } from '$lib/fleet/types';
+import { getProjects } from '$lib/projects/api';
+import type { ProjectSummary } from '$lib/projects/types';
 
 const DECISIONS_PAGE_SIZE = 50;
 const RELATIONS_PAGE_SIZE = 50;
@@ -19,7 +19,7 @@ export interface MemoryPageData {
 	relationsLoadError: string | null;
 	lessonOutcomes: LessonOutcomeSummary[] | null;
 	lessonOutcomesLoadError: string | null;
-	projects: FleetProjectSummary[] | null;
+	projects: ProjectSummary[] | null;
 	projectsLoadError: string | null;
 	nightlyHourUtc: number | null;
 }
@@ -42,7 +42,7 @@ export const load: PageLoad = async (): Promise<MemoryPageData> => {
 		getLessonRelations({ limit: RELATIONS_PAGE_SIZE }),
 		getLessonOutcomes(),
 		getSettings(),
-		getFleetProjects()
+		getProjects()
 	]);
 
 	const runs = runsResult.status === 'fulfilled' ? runsResult.value : null;

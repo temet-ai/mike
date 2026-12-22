@@ -4,7 +4,7 @@
 	import { resolve } from '$app/paths';
 	import { getLaunches, killLaunch, LaunchApiError } from '$lib/api/launches';
 	import type { LaunchRow } from '$lib/api/launches';
-	import type { FleetProjectSummary } from '$lib/fleet/types';
+	import type { ProjectSummary } from '$lib/projects/types';
 	import { describeResult, pipelineFacts, placementOf } from '$lib/launches/status';
 	import { formatRelative } from '$lib/time';
 	import { shortSessionId } from '$lib/format';
@@ -18,7 +18,7 @@
 	import { Button } from '$lib/components/ui/button';
 
 	interface Props {
-		project: FleetProjectSummary;
+		project: ProjectSummary;
 		nested?: boolean;
 	}
 

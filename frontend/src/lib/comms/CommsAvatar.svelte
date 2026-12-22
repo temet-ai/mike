@@ -4,7 +4,7 @@
 
 <script lang="ts">
 	import { shortSessionId } from '$lib/format';
-	import { roleTokens } from '$lib/fleet/roleTokens';
+	import { roleTokens } from './roleTokens';
 
 	interface Props {
 		sessionUuid: string;
