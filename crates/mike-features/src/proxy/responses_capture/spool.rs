@@ -51,6 +51,7 @@ pub struct IdentityInput {
     pub home: Option<PathBuf>,
     pub thread: Option<String>,
     pub cwd: Option<String>,
+    pub launcher_pid: Option<i32>,
 }
 
 #[derive(Debug)]

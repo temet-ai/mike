@@ -12,9 +12,9 @@ use uuid::Uuid;
 use super::request_body::SharedCapture;
 use super::spool::{Manifest, Spool};
 use super::{AuthRoute, Correlation, ResponsesState};
-use crate::store::persistence::PersistHandle;
 use crate::store::persistence::runtime::capture::CaptureExchangeInput;
 use crate::store::persistence::workspace::RegisterWorkspaceSession;
+use crate::store::persistence::{PersistError, PersistHandle};
 
 #[path = "capture_progress.rs"]
 mod progress;
@@ -62,6 +62,7 @@ pub struct ExchangeRecord {
     pub created_at: DateTime<Utc>,
     pub codex_home: Option<std::path::PathBuf>,
     pub launch_session: Option<Uuid>,
+    pub launcher_pid: Option<i32>,
     pub spool: Arc<Spool>,
     pub(super) injection: Option<super::injection::PendingInjection>,
     pub(super) progress: Option<Manifest>,
@@ -72,6 +73,7 @@ pub struct Finished {
     pub status: ExchangeStatus,
     pub summary: ResponsesSummary,
     pub error: Option<String>,
+    pub ended_at: DateTime<Utc>,
 }
 
 pub fn request_model(body: &[u8], encoding: Option<&str>) -> Option<String> {
@@ -154,7 +156,7 @@ pub(super) async fn prepare_identity(state: &ResponsesState, record: &mut Exchan
         tracing::warn!(error, capture = %record.spool.id, "Codex capture has no resolved session");
         return;
     }
-    register_session(state, persist, &record.correlation).await;
+    register_session(state, persist, &record.correlation, record.launcher_pid).await;
     register_notification_target(
         persist,
         &super::wire_observation::source(record),
@@ -231,7 +233,7 @@ async fn finish(
     finish_delivery(persist, &manifest)
         .await
         .map_err(|error| error.to_string())?;
-    let id = project(state, persist, record, finished).await;
+    let id = project(persist, record, finished).await;
     tokio::fs::remove_dir_all(&record.spool.directory)
         .await
         .map_err(|error| error.to_string())?;
@@ -248,13 +250,10 @@ async fn read_model(record: &ExchangeRecord) -> Option<String> {
     request_model(&bytes, record.request_body_encoding.as_deref())
 }
 
-async fn project(
-    state: &ResponsesState,
-    persist: &PersistHandle,
-    record: &ExchangeRecord,
-    finished: &Finished,
-) -> i64 {
-    register_session(state, persist, &record.correlation).await;
+async fn project(persist: &PersistHandle, record: &ExchangeRecord, finished: &Finished) -> i64 {
+    if let Some(session) = record.correlation.session_uuid {
+        renew_held_registration(persist, session).await;
+    }
     if let Err(error) = super::wire_observation::record(persist, record, finished).await {
         tracing::warn!(error, capture = %record.spool.id, "Codex capture projection failed");
     }
@@ -284,11 +283,27 @@ async fn project_diagnostic(
     }
 }
 
-async fn due_for_registration(state: &ResponsesState, session: Uuid) -> bool {
+pub(super) async fn renew_held_registration(persist: &PersistHandle, session: Uuid) -> bool {
+    match persist.renew_workspace_lease(session).await {
+        Ok(_) => true,
+        Err(PersistError::RegistrationNotFound(_)) => false,
+        Err(error) => {
+            tracing::warn!(%error, session_id = %session, "Codex session lease not renewed");
+            false
+        }
+    }
+}
+
+async fn due_for_registration(
+    state: &ResponsesState,
+    session: Uuid,
+    launcher_pid: Option<i32>,
+) -> bool {
     let mut seen = state.registered.lock().await;
     let now = Instant::now();
     seen.retain(|_, at| now.duration_since(*at) < REGISTER_EVERY);
-    if seen.contains_key(&session) {
+    let registration = (session, launcher_pid);
+    if seen.contains_key(&registration) {
         return false;
     }
     if seen.len() == 1024
@@ -296,7 +311,7 @@ async fn due_for_registration(state: &ResponsesState, session: Uuid) -> bool {
     {
         seen.remove(&oldest);
     }
-    seen.insert(session, now);
+    seen.insert(registration, now);
     true
 }
 
@@ -304,6 +319,7 @@ pub(super) async fn register_session(
     state: &ResponsesState,
     persist: &PersistHandle,
     c: &Correlation,
+    launcher_pid: Option<i32>,
 ) {
     let (Some(session_uuid), Some(cwd)) = (
         c.session_uuid,
@@ -311,7 +327,7 @@ pub(super) async fn register_session(
     ) else {
         return;
     };
-    if !due_for_registration(state, session_uuid).await {
+    if !due_for_registration(state, session_uuid, launcher_pid).await {
         return;
     }
     let input = RegisterWorkspaceSession {
@@ -324,7 +340,7 @@ pub(super) async fn register_session(
         role: None,
         name: None,
         instructions: None,
-        pid: None,
+        pid: launcher_pid,
     };
     if let Err(error) = persist.register_runtime_workspace_session(input).await {
         tracing::warn!(%error, session_id = %session_uuid, "Codex session not registered on the roster");
