@@ -167,7 +167,7 @@ fn take_evidence_for_a_stored_lesson_takes_the_like_finds_and_adds_up() {
         evidence(&[]),
     );
     let [group] = &groups.groups[..] else {
-        panic!("one lesson, one group: {groups:?}");
+        panic!("one lesson, one group");
     };
     assert_eq!(group.outcome, Outcome::EvidenceFor { lesson_id: 33 });
     assert_eq!(group.text, "lesson 33");

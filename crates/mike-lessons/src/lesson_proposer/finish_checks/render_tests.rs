@@ -99,7 +99,8 @@ fn render_with_texts_prints_the_whole_find() {
 #[test]
 fn sources_are_in_their_own_file_and_nowhere_in_what_is_printed() -> serde_json::Result<()> {
     let run = run();
-    assert_eq!(run.sources_csv(), "find,turn,session\n11,7700311,7700001\n");
+    let written = run.sources_csv() == "find,turn,session\n11,7700311,7700001\n";
+    assert!(written, "the file does not name the turn and the session");
     for printed in [run.render(true), serde_json::to_string(&run)?] {
         assert!(!printed.contains("77003"), "a turn is printed");
         assert!(!printed.contains("77000"), "a session is printed");
