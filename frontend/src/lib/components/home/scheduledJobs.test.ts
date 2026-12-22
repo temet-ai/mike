@@ -117,9 +117,10 @@ describe('rowView', () => {
 		expect(rowView(job({ role_status: null, worker_status: null }), ctx).worker).toBeNull();
 	});
 
-	it('reads a last run that exited non-zero as failing, whatever the schedule says', () => {
-		const view = rowView(job({ state: 'ok', last_exit_code: 1 }), ctx);
-		expect(view.status).toBe('failing');
+	it('reads a run that raised an alarm as an alarm to look at, never as failing', () => {
+		const view = rowView(job({ state: 'ok', last_exit_code: 3 }), ctx);
+		expect(view.status).toBe('alarm');
+		expect(view.attention).toBe(true);
 		expect(view.runDisabled).toBe(false);
 	});
 
@@ -254,7 +255,8 @@ describe('jobClock', () => {
 
 	it('draws a run from the last 24 hours only', () => {
 		expect(runStrip(job(), NOW)?.kind).toBe('complete');
-		expect(runStrip(job({ last_exit_code: 2 }), NOW)?.kind).toBe('error');
+		expect(runStrip(job({ state: 'failing', last_exit_code: 2 }), NOW)?.kind).toBe('error');
+		expect(runStrip(job({ state: 'ok', last_exit_code: 3 }), NOW)?.kind).toBe('alarm');
 		expect(runStrip(job({ last_started_at: at(-30 * 3_600_000) }), NOW)).toBeNull();
 	});
 

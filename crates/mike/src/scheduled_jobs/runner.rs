@@ -427,6 +427,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn promote_alarm_names_the_files_in_conflict_not_the_end_of_its_report()
+    -> anyhow::Result<()> {
+        let report = serde_json::to_string_pretty(&serde_json::json!({
+            "conflicts": {
+                "/home/op/mike/.claude/rules/mike-lessons.md": "Generated memory/skill was edited or is not owned",
+                "/home/op/radar/.claude/skills/releases/SKILL.md": "Preserved manually edited retired file",
+            },
+            "skills": (0..40).map(|n| format!("skill {n}")).collect::<Vec<_>>(),
+        }))?;
+        let dir = promote_in(&format!("cat <<'REPORT'\n{report}\nREPORT\nexit 3"))?;
+        let run = run_job(dir.path(), &PROMOTE).await;
+        assert_eq!(run.result, RunResult::Alarmed(3));
+        assert_eq!(
+            run.tail,
+            vec![
+                "edited by hand: /home/op/mike/.claude/rules/mike-lessons.md".to_owned(),
+                "edited by hand: /home/op/radar/.claude/skills/releases/SKILL.md".to_owned(),
+            ]
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn promote_exit_one_is_a_failure_not_an_alarm() -> anyhow::Result<()> {
         let dir = promote_in("echo 'Error: could not find the mike scripts folder' >&2\nexit 1")?;
         let report = run_job(dir.path(), &PROMOTE).await;
