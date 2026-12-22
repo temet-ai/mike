@@ -26,53 +26,32 @@ pub fn locate_pointer(raw: &[u8], pointer: &str) -> Option<ByteRange> {
     })
 }
 
-pub fn assert_changed_only_within(before: &[u8], after: &[u8], pointers: &[&str]) {
+fn outside<'a>(raw: &'a [u8], pointers: &[&str]) -> Vec<&'a [u8]> {
     let mut spans: Vec<ByteRange> = pointers
         .iter()
         .map(|pointer| {
-            locate_pointer(before, pointer)
+            locate_pointer(raw, pointer)
                 .unwrap_or_else(|| panic!("pointer {pointer} does not name a value in the body"))
         })
         .collect();
-    spans.sort_by_key(|span| span.start);
-    let mut segments: Vec<&[u8]> = Vec::with_capacity(spans.len() + 1);
+    spans.sort_by_key(|span| (span.start, span.end));
+    let mut segments = Vec::with_capacity(spans.len() + 1);
     let mut cursor = 0usize;
-    for span in &spans {
+    for span in spans {
         if span.start >= cursor {
-            segments.push(&before[cursor..span.start]);
+            segments.push(&raw[cursor..span.start]);
         }
         cursor = cursor.max(span.end);
     }
-    segments.push(&before[cursor..]);
+    segments.push(&raw[cursor..]);
+    segments
+}
 
-    let (head, tail) = (segments[0], segments[segments.len() - 1]);
+pub fn assert_changed_only_within(before: &[u8], after: &[u8], pointers: &[&str]) {
     assert!(
-        after.starts_with(head),
-        "bytes before {pointers:?} changed:\nbefore: {}\nafter:  {}",
+        outside(before, pointers) == outside(after, pointers),
+        "bytes outside {pointers:?} changed:\nbefore: {}\nafter:  {}",
         String::from_utf8_lossy(before),
         String::from_utf8_lossy(after)
     );
-    assert!(
-        after.len() >= head.len() + tail.len() && after.ends_with(tail),
-        "bytes after {pointers:?} changed:\nbefore: {}\nafter:  {}",
-        String::from_utf8_lossy(before),
-        String::from_utf8_lossy(after)
-    );
-    let mut rest = &after[head.len()..after.len() - tail.len()];
-    for segment in segments[1..segments.len() - 1]
-        .iter()
-        .filter(|segment| !segment.is_empty())
-    {
-        let found = rest
-            .windows(segment.len())
-            .position(|window| window == *segment)
-            .unwrap_or_else(|| {
-                panic!(
-                    "bytes between {pointers:?} changed: {:?} missing from {}",
-                    String::from_utf8_lossy(segment),
-                    String::from_utf8_lossy(after)
-                )
-            });
-        rest = &rest[found + segment.len()..];
-    }
 }

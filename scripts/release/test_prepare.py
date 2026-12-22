@@ -303,7 +303,7 @@ class PreparationTests(unittest.TestCase):
         self.assertEqual([args[0] for args in builds], ["zigbuild"])
         self.assert_unmodified()
 
-    def test_deploy_build_uses_the_deploy_compile_step_and_records_its_profile(self):
+    def deploy_step(self, *options):
         # The fixture's compile step records its arguments outside the repository and
         # makes the binaries with the release stub, so only the hand-off is under test.
         self.write("scripts/lib/deploy-archive-build.sh",
@@ -316,16 +316,26 @@ class PreparationTests(unittest.TestCase):
                  "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null",
                  "commit", "-qm", "deploy compile step fixture")
         self.before = self.tracked_hashes()
-        result = self.invoke("--deploy-build")
+        result = self.invoke("--deploy-build", *options)
         candidate = Path(next(line.removeprefix("Candidate: ") for line in result.stdout.splitlines()
                               if line.startswith("Candidate: ")))
         manifest = json.loads((candidate / "manifest.json").read_text())
+        self.assert_unmodified()
+        return manifest, (self.base / "deploy-step.txt").read_text().splitlines()
+
+    def test_deploy_build_uses_the_deploy_compile_step_and_records_its_profile(self):
+        manifest, step = self.deploy_step()
         self.assertEqual((manifest["build"]["profile"], manifest["build"]["build_cache"]), ("infra", "mbx"))
-        step = (self.base / "deploy-step.txt").read_text().splitlines()
         self.assertEqual(step[:2], ["x86_64-unknown-linux-gnu", "x86_64-unknown-linux-gnu"])
         self.assertTrue(step[3].endswith("dist-out/.build-deploy"))
-        self.assertEqual(step[4], f"epoch={manifest['source_date_epoch']}")
-        self.assert_unmodified()
+        self.assertEqual(step[4:], ["mbx", f"epoch={manifest['source_date_epoch']}"])
+
+    def test_no_build_cache_reaches_the_deploy_compile_step_and_nothing_else(self):
+        manifest, step = self.deploy_step("--no-build-cache")
+        self.assertEqual((manifest["build"]["profile"], manifest["build"]["build_cache"]), ("infra", "none"))
+        self.assertEqual(step[4], "none")
+        refused = self.invoke("--no-build-cache", success=False)
+        self.assertIn("--no-build-cache applies only to --deploy-build", refused.stderr)
 
     def test_release_build_keeps_the_dist_profile(self):
         manifest = json.loads((self.candidate() / "manifest.json").read_text())

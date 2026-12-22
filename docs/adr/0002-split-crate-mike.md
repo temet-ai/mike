@@ -2,8 +2,8 @@
 title: Split crate mike into peer crates along measured seams
 status: active
 created: 2026-11-12
-updated: 2026-12-12
-summary: Crate mike (517k lines) is one compilation unit and 99% of it one dependency cycle. A layered split saves little because persistence, at the bottom, changes in 45% of commits; the split that pays makes launch, fleet, runtime, knowledge and lessons peer crates over a thin base. The untangling happens inside the one crate first, graded by scripts/crate-plan against a committed target map, and a group becomes a crate only when nothing below it reaches up into it. Stage S5 (9 crates, 705 references cut) replays history at 61% of today's recompiled lines by references; S6 puts fleet beside knowledge, features and lessons, and the replay by Cargo dependencies is 73% (the chain was 75%); S7 moves each feature's settings into its crate, and the replay is 70%.
+updated: 2026-12-22
+summary: Crate mike (517k lines) is one compilation unit and 99% of it one dependency cycle. A layered split saves little because persistence, at the bottom, changes in 45% of commits; the split that pays makes launch, fleet, runtime, knowledge and lessons peer crates over a thin base. The untangling happens inside the one crate first, graded by scripts/crate-plan against a committed target map, and a group becomes a crate only when nothing below it reaches up into it. Stage S5 (9 crates, 705 references cut) replays history at 61% of today's recompiled lines by references; S6 puts fleet beside knowledge, features and lessons, and the replay by Cargo dependencies is 73% (the chain was 75%); S7 moves each feature's settings into its crate, and the replay is 70%. S8 takes setup out of crate mike into a crate only the binary depends on.
 session_id:
   - 6bf6170d-77c4-477e-9e50-5b6dda36334e
   - 6d890106-dde2-4b37-b2be-515a1927abb2
@@ -373,6 +373,36 @@ or the feature passes it what it needs through a hook it already has. For exampl
 **What it bought.** The lessons pilot removed 4 config files, `meta_memory_loop.rs`, 2
 override functions, 1 overlay arm and 2 meta functions from base. An edit to a lessons
 setting now rebuilds only `mike-lessons` and `mike`.
+
+### S8 as built: setup
+
+- **Crate.** `mike-setup` holds the modules a machine is installed and looked after with:
+  `tui`, `setup`, `doctor`, `service`, `claude_code`, `stack`, `db_provision`, `user_config`,
+  `feature_presets`, `uninstall`, `claude`, `forward`, `serve/listener_policy` and the version
+  line. 36,395 lines of source and 145 of tests, moved whole with their tests. Crate `mike` goes
+  from 155,202 to 118,928 lines.
+- **Beside the features, not above them.** It sits on `mike-launch` and only `mike` depends on
+  it, so an edit in fleet, knowledge, features or lessons compiles neither it nor its tests.
+  Root globs: `mike_setup` globs `mike_launch`; `mike` names the setup modules explicitly, so
+  `crate::doctor::…` and `mike::setup::…` resolve as before.
+- **`Host`.** Three things the doctor and the wizard read live above `mike-launch`: whether the
+  binary embeds the web UI (`has_spa_build`, a flag only crate `mike`'s build script sets), the
+  scheduled jobs, and the lesson-relations default. `mike_setup::host::Host` asks for them and
+  `crates/mike/src/setup_host.rs` answers. Entry points take `&'static dyn Host` as an argument,
+  so a caller that forgets it does not compile.
+- **What stayed.** `serve/feature_choice.rs` applies the wizard's saved feature choice through
+  the settings service, so it is part of start-up. Tests that run the `mike` binary
+  (`doctor_database_contracts`, `integration/installed_database_provider`) stay with the binary.
+- **Graders.** `crate_seams` 498 before, 485 after; the ratchet in the map (321) was already
+  exceeded on main. Replay of 639 commits by Cargo dependencies: a mean of 496,960 lines
+  recompiled before, 479,776 after (65% and 63% of all lines).
+- **Measured, one run each.** Rebuilding the unit tests on a 4-core container after one blank line
+  in `mike-features/src/lib.rs`, from a warm build: 41.9 s before, 36.8 s after. Crate `mike`'s own
+  units are 27.1 s of the first and 23.5 s of the second; the incremental cache already spared most
+  of the untouched setup code. In CI, which builds without that cache, the "Compile the tests" step
+  of "mike units" went from 5 min 18 s to 4 min 43 s, and from the start of `mike-lessons` to the end
+  of the build from 3 min 21 s to 3 min 1 s. The second runner was also faster on the crates below,
+  so part of that is the runner.
 
 ## Consequences
 

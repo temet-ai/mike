@@ -153,6 +153,7 @@ pub struct ProposerReport {
     pub reinforced: u64,
     pub evidence_only: u64,
     pub awaiting_embedding: u64,
+    pub awaiting_project: u64,
     pub budget_exhausted: bool,
     pub promoted: u64,
     pub errors: u64,
@@ -167,6 +168,7 @@ impl ProposerReport {
         match outcome {
             WriteOutcome::EvidenceOnly => self.evidence_only += 1,
             WriteOutcome::AwaitingEmbedding => self.awaiting_embedding += 1,
+            WriteOutcome::SessionHasNoProject => self.awaiting_project += 1,
             WriteOutcome::Created { promoted, .. } => {
                 self.created += 1;
                 self.promoted += u64::from(promoted);
@@ -375,7 +377,6 @@ async fn process_one(
     if candidate.confidence < deps.settings.min_confidence {
         return write::record_low_confidence_evidence(deps.persist, candidate)
             .await
-            .map(|()| WriteOutcome::EvidenceOnly)
             .map_err(|e| CandidateError::Other(e.to_string()));
     }
     let similar = similar_corrections(deps, candidate).await;

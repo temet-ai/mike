@@ -10,6 +10,7 @@ fn routing_with(standing: &[(&str, &str)]) -> Routing {
             .iter()
             .map(|(file, checkout)| (PathBuf::from(file), PathBuf::from(checkout)))
             .collect(),
+        standing_copies: BTreeMap::new(),
         coverage: Value::Null,
     }
 }

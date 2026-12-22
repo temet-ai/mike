@@ -101,20 +101,26 @@ async fn lesson_project(
     body: &LessonCreate,
 ) -> Result<i64, Response> {
     use crate::store::persistence::project_state::Selection;
-    match handle
+    let sentinel = handle
+        .sentinel_project_id()
+        .await
+        .map_err(persist_error_response)?;
+    let near = match handle
         .select_project_id(&body.project_path, handle.host_machine())
         .await
     {
-        Ok(project_id) => Ok(project_id),
-        Err(Selection::Unknown { near }) => {
-            let project = match body.session_id.as_deref() {
-                Some(id) => crate::extract::signals::session_project(state, id).await,
-                None => None,
-            };
-            project.ok_or_else(|| crate::web_base::selection_response(Selection::Unknown { near }))
-        }
-        Err(selection) => Err(crate::web_base::selection_response(selection)),
-    }
+        Ok(project_id) if project_id != sentinel => return Ok(project_id),
+        Ok(_) => Vec::new(),
+        Err(Selection::Unknown { near }) => near,
+        Err(selection) => return Err(crate::web_base::selection_response(selection)),
+    };
+    let project = match body.session_id.as_deref() {
+        Some(id) => crate::extract::signals::session_project(state, id).await,
+        None => None,
+    };
+    project
+        .filter(|project_id| *project_id != sentinel)
+        .ok_or_else(|| crate::web_base::selection_response(Selection::Unknown { near }))
 }
 
 pub fn resolved_supersedes(declared: i64, live_heads: &[i64]) -> (i64, Option<String>) {
