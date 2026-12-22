@@ -64,4 +64,13 @@ describe('summarizeCapability', () => {
 			)
 		).toBe('1 not admitted');
 	});
+
+	it('counts a run that raised an alarm apart from a failing one', () => {
+		expect(
+			summarizeCapability(
+				'scheduled_jobs',
+				'Learning promotion: The latest run, finished 2026-12-22 03:30 UTC, raised an alarm (exit code 3) and still wrote its report. Alarm output: edited by hand: /home/op/mike/.claude/rules/mike-lessons.md | Weekly usage audit: 1 run(s) in a row failed. The latest, finished 2026-12-20 06:04 UTC, exited with code 2.'
+			)
+		).toBe('1 failing · 1 raised an alarm');
+	});
 });

@@ -36,9 +36,14 @@ export function parseLeaseDetail(detail: string): LeaseEntry[] {
 	return entries;
 }
 
-import { textReportsFailure } from '$lib/scheduledJobStatus';
+import {
+	alarmLines,
+	textReportsAlarm,
+	textReportsFailure,
+	type AlarmLine
+} from '$lib/scheduledJobStatus';
 
-export type JobStatus = 'failing' | 'ok' | 'elsewhere' | 'not_admitted' | 'other';
+export type JobStatus = 'failing' | 'alarm' | 'ok' | 'elsewhere' | 'not_admitted' | 'other';
 
 export interface JobEntry {
 	name: string;
@@ -48,6 +53,8 @@ export interface JobEntry {
 	/** Last finish time as an ISO instant, when the text carries one. */
 	finishedAt: string | null;
 	text: string;
+	/** The alarms the last run raised, in the job's own words. */
+	alarms: AlarmLine[];
 	fix: string;
 }
 
@@ -74,17 +81,20 @@ export function parseJobsDetail(detail: string, fix: string): JobEntry[] {
 			? 'elsewhere'
 			: text.startsWith(NOT_ADMITTED)
 				? 'not_admitted'
-				: textReportsFailure(text)
-					? 'failing'
-					: /succeeded/.test(text)
-						? 'ok'
-						: 'other';
+				: textReportsAlarm(text)
+					? 'alarm'
+					: textReportsFailure(text)
+						? 'failing'
+						: /succeeded/.test(text)
+							? 'ok'
+							: 'other';
 		return {
 			name,
 			status,
 			machine,
 			finishedAt: finished ? `${finished[1]}T${finished[2]}:00Z` : null,
 			text,
+			alarms: alarmLines(text),
 			fix: fixes.get(name) ?? ''
 		};
 	});
