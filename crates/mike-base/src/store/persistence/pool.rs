@@ -160,26 +160,16 @@ async fn build_pool_with_mode(
     acquire_timeout: Duration,
     read_only: bool,
 ) -> Result<PgPool, PersistError> {
-    let pool = open_pool(database_url, &PoolShape::single(acquire_timeout, read_only)).await?;
-    require_server_version(&pool).await?;
-    Ok(pool)
-}
-
-async fn open_pool(database_url: &str, shape: &PoolShape) -> Result<PgPool, PersistError> {
-    let options = shaped_connect_options(database_url, shape)?;
-    shaped_pool_options(shape)
+    let shape = PoolShape::single(acquire_timeout, read_only);
+    let options = shaped_connect_options(database_url, &shape)?;
+    let pool = shaped_pool_options(&shape)
         .connect_with(options)
         .await
-        .map_err(|e| connect_error(database_url, e))
-}
+        .map_err(|e| connect_error(database_url, e))?;
 
-#[cfg(any(test, feature = "test-seams"))]
-pub async fn open_test_pool(database_url: &str) -> Result<PgPool, PersistError> {
-    open_pool(
-        database_url,
-        &PoolShape::single(DEFAULT_ACQUIRE_TIMEOUT, false),
-    )
-    .await
+    require_server_version(&pool).await?;
+
+    Ok(pool)
 }
 
 fn redact_url(raw: &str) -> String {

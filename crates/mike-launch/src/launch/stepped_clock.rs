@@ -6,7 +6,7 @@ use crate::launch::process;
 
 const CHILD_POLL: Duration = Duration::from_millis(1);
 
-pub async fn step_clock_between_children<F: Future>(step: Duration, work: F) -> F::Output {
+pub(super) async fn step_clock_between_children<F: Future>(step: Duration, work: F) -> F::Output {
     tokio::time::pause();
     let output = tokio::select! {
         output = work => output,

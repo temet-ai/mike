@@ -1,6 +1,5 @@
 pub mod handle;
 pub mod provisioning;
-mod recycling;
 pub mod requirements;
 pub mod seed;
 pub mod sessions;

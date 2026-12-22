@@ -76,6 +76,16 @@ opt-level = 3
 [profile.dev.package."*"]
 opt-level = 1
 
+# Every test is a process that compiles the patterns it uses again.
+[profile.dev.package.regex-automata]
+opt-level = 3
+[profile.dev.package.regex-syntax]
+opt-level = 3
+[profile.dev.package.aho-corasick]
+opt-level = 3
+[profile.dev.package.memchr]
+opt-level = 3
+
 # Full DWARF for interactive debugging (locals/structs are invisible under the
 # dev profile's line-tables-only). Separate profile so it gets its own
 # target/debugging fingerprint dir and never invalidates the dev cache.

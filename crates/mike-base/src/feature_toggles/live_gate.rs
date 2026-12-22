@@ -34,7 +34,7 @@ mod tests {
     const GATED: WorkerSpec =
         WorkerSpec::new("test_gated_worker", Cadence::Event { backstop: None });
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn wait_until_on_recorded_wakes_when_the_toggle_flips_on() {
         let toggles = InForce::new(
             FeatureToggles {
