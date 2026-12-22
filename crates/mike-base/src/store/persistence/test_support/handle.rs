@@ -1,17 +1,16 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
-use sqlx::{Connection as _, PgConnection, PgPool};
+use sqlx::{Connection as _, PgConnection};
 use tokio::sync::OnceCell;
 use uuid::Uuid;
 
 use crate::store::persistence::{PersistHandle, pool, pool_classes::PoolClasses};
 
 use super::provisioning::{
-    TEST_DB_PREFIX, Template, create_database_at_version, create_private_db, drop_database,
+    Template, create_database_at_version, create_database_from_template, drop_database,
     ensure_run_db, guard_against_capture_instance, guard_against_dev_db, prepare_template_db,
-    run_db_name, template_db_name,
+    run_db_name,
 };
-use super::recycling::leave_spare;
 use super::sessions::{ensure_host_machine, ensure_test_machine};
 use super::url::replace_db_name;
 
@@ -69,23 +68,6 @@ impl AdminConnection {
     }
 }
 
-#[derive(Debug, Default)]
-struct OpenedPool(Mutex<Option<(tokio::runtime::Id, PgPool)>>);
-
-impl OpenedPool {
-    fn holding(pool: Option<PgPool>) -> Self {
-        let runtime = tokio::runtime::Handle::current().id();
-        Self(Mutex::new(pool.map(|pool| (runtime, pool))))
-    }
-
-    fn take(&self) -> Option<PgPool> {
-        let held = self.0.lock().unwrap_or_else(PoisonError::into_inner).take();
-        let runtime = tokio::runtime::Handle::current().id();
-        held.filter(|(opened_on, _)| *opened_on == runtime)
-            .map(|(_, pool)| pool)
-    }
-}
-
 #[derive(Debug, Clone)]
 pub struct TestDb {
     ctx: Arc<TestDbContext>,
@@ -119,7 +101,6 @@ impl TestDb {
             database_url: replace_db_name(&self.ctx.admin_url, &db_name)?,
             admin_url: self.ctx.admin_url.clone(),
             admin: AdminConnection::default(),
-            opened: OpenedPool::default(),
             db_name,
             cleaned_up: false,
             shared: kind == DbKind::Shared,
@@ -154,10 +135,9 @@ impl TestDb {
         let mut handle = self.handle(ephemeral_name(), DbKind::Isolated)?;
         let ctx = &self.ctx;
         let mut admin = self.admin().await?;
-        let opened =
-            create_private_db(&mut admin, &ctx.admin_url, ctx.host, &handle.db_name).await?;
+        create_database_from_template(&mut admin, &ctx.admin_url, ctx.host, &handle.db_name)
+            .await?;
         handle.admin = AdminConnection::holding(Some(admin));
-        handle.opened = OpenedPool::holding(opened);
         ctx.seed_machines(&handle.database_url).await?;
         Ok(handle)
     }
@@ -175,7 +155,7 @@ impl TestDb {
 }
 
 fn ephemeral_name() -> String {
-    format!("{TEST_DB_PREFIX}{}", Uuid::new_v4().simple())
+    format!("claude_proxy_test_{}", Uuid::new_v4().simple())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -196,14 +176,12 @@ pub struct TestDbHandle {
     pub database_url: String,
     admin_url: String,
     admin: AdminConnection,
-    opened: OpenedPool,
     db_name: String,
     cleaned_up: bool,
     shared: bool,
     schema: TestSchema,
 }
 
-#[derive(Debug, Clone, Copy)]
 enum TestSchema {
     Current,
     Historical,
@@ -218,10 +196,7 @@ impl TestDbHandle {
     {
         match self.schema {
             TestSchema::Current => {
-                let pool = match self.opened.take() {
-                    Some(pool) => pool,
-                    None => pool::build_pool(&self.database_url).await?,
-                };
+                let pool = pool::build_pool(&self.database_url).await?;
                 let handle = PersistHandle::from_pools(PoolClasses::single(pool));
                 handle.set_host_machine(TEST_HOST_MACHINE);
                 Ok(handle)
@@ -237,20 +212,9 @@ impl TestDbHandle {
             return Ok(());
         }
         let mut admin = self.admin.take_or_connect(&self.admin_url).await?;
-        release(&mut admin, &self.db_name, self.schema).await?;
+        drop_database(&mut admin, &self.db_name).await?;
         self.cleaned_up = true;
         Ok(())
-    }
-}
-
-async fn release(
-    admin: &mut PgConnection,
-    db_name: &str,
-    schema: TestSchema,
-) -> anyhow::Result<()> {
-    match schema {
-        TestSchema::Current => leave_spare(admin, template_db_name()?, db_name).await,
-        TestSchema::Historical => drop_database(admin, db_name).await,
     }
 }
 
@@ -280,9 +244,8 @@ impl Drop for TestDbHandle {
         }
         let admin_url = self.admin_url.clone();
         let db_name = self.db_name.clone();
-        let schema = self.schema;
 
-        let join = std::thread::spawn(move || run_cleanup_drop(admin_url, db_name, schema));
+        let join = std::thread::spawn(move || run_cleanup_drop(admin_url, db_name));
         let _ = join.join();
     }
 }
@@ -304,26 +267,25 @@ fn build_cleanup_runtime(db_name: &str) -> Option<tokio::runtime::Runtime> {
     }
 }
 
-fn run_cleanup_drop(admin_url: String, db_name: String, schema: TestSchema) {
+fn run_cleanup_drop(admin_url: String, db_name: String) {
     let Some(rt) = build_cleanup_runtime(&db_name) else {
         return;
     };
-    match rt.block_on(release_within(DROP_WAIT, &admin_url, &db_name, schema)) {
+    match rt.block_on(drop_within(DROP_WAIT, &admin_url, &db_name)) {
         Ok(Ok(())) => {}
         Ok(Err(e)) => log_drop_failed(&db_name, &e),
         Err(_) => log_drop_left_to_server(&db_name),
     }
 }
 
-async fn release_within(
+async fn drop_within(
     wait: std::time::Duration,
     admin_url: &str,
     db_name: &str,
-    schema: TestSchema,
 ) -> Result<anyhow::Result<()>, tokio::time::error::Elapsed> {
     tokio::time::timeout(wait, async {
         let mut admin = PgConnection::connect(admin_url).await?;
-        release(&mut admin, db_name, schema).await
+        drop_database(&mut admin, db_name).await
     })
     .await
 }
