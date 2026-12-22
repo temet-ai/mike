@@ -143,7 +143,7 @@ mod tests {
 
     fn candidate() -> CorrectionCandidate {
         CorrectionCandidate {
-            verdict_id: 1,
+            source: crate::store::persistence::lessons::proposals::ProposalSource::Verdict(1),
             operator_turn_id: 2,
             session_id: 3,
             project_id: 4,

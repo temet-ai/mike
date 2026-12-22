@@ -9,7 +9,8 @@ use crate::store::persistence::PersistError;
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct LessonEvidenceRow {
     pub id: i64,
-    pub verdict_id: i64,
+    pub verdict_id: Option<i64>,
+    pub interjection_id: Option<i64>,
     pub operator_turn_id: i64,
     pub reason: String,
     pub similar: serde_json::Value,
@@ -102,7 +103,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         crate::metrics::time_db("list_lesson_evidence", async move {
             let mut rows = sqlx::query_as!(
                 LessonEvidenceRow,
-                r#"SELECT id, verdict_id, operator_turn_id, reason,
+                r#"SELECT id, verdict_id, interjection_id, operator_turn_id, reason,
                           similar_corrections AS "similar!", model, created_at
                      FROM memory.lesson_proposal_evidence
                     WHERE lesson_id = $1

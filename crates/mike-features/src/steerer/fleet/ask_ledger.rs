@@ -146,8 +146,9 @@ async fn refine_kind_with_jev(
         request_id: raw_id,
         operator_text: text,
         prior_turn: &prior,
+        interjection: None,
     };
-    if let Some(classified) = classifier::classify(decider, &message).await {
+    if let Some(classified) = classifier::classify(decider, &message).await.ask {
         classifier::store(ph, raw_id, &classified).await;
     }
 }

@@ -142,3 +142,13 @@ fn routes_operator_audience_lesson_goes_by_injection_and_any_or_undecided_stays_
     assert_eq!(route_of(&decisions, 2), Some(LessonRoute::Standing));
     assert_eq!(route_of(&decisions, 3), Some(LessonRoute::Standing));
 }
+
+#[test]
+fn routes_stage_role_lesson_never_enters_the_standing_set() {
+    let for_a_stage = LessonRow {
+        audience: Some("stage_role".to_owned()),
+        ..memory(1)
+    };
+    let decisions = decide_routes(&[for_a_stage], &BTreeMap::new());
+    assert_eq!(route_of(&decisions, 1), Some(LessonRoute::Injection));
+}

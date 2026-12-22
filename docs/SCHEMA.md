@@ -2929,6 +2929,29 @@ Migration `20260925000300_turn_outcome_projection.sql` adds the projection colum
 | `outcome_projection_version` | `SMALLINT` | the mapping version that last wrote the row |
 | `outcome_projected_at` | `TIMESTAMPTZ` | when the projection last changed the row |
 
+### `memory.interjections`
+
+Added in `20261231212500_interjections.sql` (#697). One row per prompt a person typed into a session a program
+started, other than the session's first; the rule is `session_state::interjection` in `mike-base`. Written by
+the steering intake step and by `mike interjections-backfill`, read by `/api/interjections`,
+`/api/interjections/weekly` and the lesson proposer. The launcher and what the session was for are read from
+`sessions.sessions`, and the turn from `memory.operator_turns.start_request_id`.
+
+| Column | Type | Purpose |
+|---|---|---|
+| `id` | `BIGINT GENERATED ALWAYS AS IDENTITY` | Primary key |
+| `session_id` | `BIGINT NOT NULL` | FK → `sessions.sessions(id)` ON DELETE CASCADE |
+| `request_id` | `BIGINT NOT NULL UNIQUE` | FK → `requests.requests(id)` ON DELETE CASCADE; the request that carried the prompt |
+| `text` | `TEXT NOT NULL` | The whole message |
+| `kind` | `TEXT NULL` | CHECK `IN ('progress', 'push_to_finish', 'stage_correction', 'frustration', 'instruction', 'clarification')`; NULL until the correction classifier has answered |
+| `probability` | `REAL NULL` | The classifier's probability for `kind`, CHECK between 0 and 1 |
+| `created_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | When the prompt was captured |
+| `classified_at` | `TIMESTAMPTZ NULL` | When the kind was stored. CHECK `interjections_classified_check`: `kind`, `probability` and `classified_at` are all set or all NULL |
+
+**Indexes:** `idx_interjections_created_at` on `created_at`; `idx_interjections_session_id` on `session_id`.
+
+---
+
 ### `memory.operator_turn_legacy_labels`
 
 One row per turn whose pre-projection label the projection overwrote: `turn_id` (PK, no FK so retention cannot erase it), `outcome_id`, `classified_at`, `judge_model`, `judge_rubric_version`, `rationale`, `unmet_ask`, `evidence_quality`, `judge_failure_reason`, `snapshot_at`. Written once per turn, in the projection statement, before its update.
@@ -3052,7 +3075,8 @@ Operator/agent-authored memory entries scoped to a project. Pulled by `recall_pr
 | `placement_covered_by` | `TEXT NULL` | The memory file or skill, as the proposer was shown it, that already covers the lesson or that it belongs in |
 | `placement_reason` | `TEXT NULL` | One sentence from the model saying why |
 | `placed_at` | `TIMESTAMPTZ NULL` | When the placement was stored |
-| `audience` | `TEXT NULL` | CHECK `lessons_audience_check`: `operator` (for the session a person works in) or `any` (for any session doing that work). NULL = not decided yet; the lesson proposer's audience pass sets it. Delivery gives `operator` and undecided lessons only to `interactive` and `unknown` sessions, and promotion keeps `operator` lessons out of the standing rules file (`20261230100004`, #604) |
+| `audience` | `TEXT NULL` | CHECK `lessons_audience_check`: `operator` (for the session a person works in) or `any` (for any session doing that work). NULL = not decided yet; the lesson proposer's audience pass sets it. Delivery gives `operator` and undecided lessons only to `interactive` and `unknown` sessions, and promotion keeps `operator` lessons out of the standing rules file (`20261230100004`, #604). `stage_role` = for the one role of a program's sessions that `audience_role` names, written by the lesson proposer for an interjection (`20261231212503`, #697) |
+| `audience_role` | `TEXT NULL` | `<launcher>:<role, else stage>`, for example `temet_work:reviewer`. Set exactly when `audience = 'stage_role'` (CHECK `lessons_audience_role_check`) |
 | `revision` | `INTEGER NOT NULL DEFAULT 1` | Goes up by one each time `text` changes (trigger `trg_lessons_revision`, `20261115140100_lesson_routes.sql`). The tag `[lesson:<id> rev:<revision>]` tells the proxy which wording a request holds |
 
 **Constraints:**
@@ -4985,7 +5009,7 @@ Index `skill_installs_project_idx` on `(project_id, folder)`.
 ### `memory.lesson_proposal_evidence`
 
 Added in migration `20260929000001_improvement_schema.sql` (JC21). One row per
-`memory.turn_verdicts` row the lesson proposer (`crates/mike-lessons/src/lesson_proposer/`) has examined,
+`memory.turn_verdicts` row or, since `20261231212502` (#697), `memory.interjections` row the lesson proposer (`crates/mike-lessons/src/lesson_proposer/`) has examined,
 whether or not it produced or reinforced a lesson. `verdict_id` is `UNIQUE` — it is both the
 anti-join key the candidate-selection query in `store/persistence/lessons/proposals.rs` uses to
 skip an already-examined verdict (`rust-database-reliability.md` allows this: the uniqueness lives on a real
@@ -5004,7 +5028,8 @@ identifier, in `CREATE TABLE` or in an `INSERT` column list.
 |---|---|---|
 | `id` | `BIGINT GENERATED ALWAYS AS IDENTITY` | Primary key |
 | `lesson_id` | `BIGINT NULL` | FK → `memory.lessons(id)` ON DELETE CASCADE; NULL = examined, no lesson |
-| `verdict_id` | `BIGINT NOT NULL UNIQUE` | FK → `memory.turn_verdicts(id)` ON DELETE CASCADE; the anti-join key and one-attempt-per-verdict invariant |
+| `verdict_id` | `BIGINT NULL UNIQUE` | FK → `memory.turn_verdicts(id)` ON DELETE CASCADE; the anti-join key and one-attempt-per-verdict invariant |
+| `interjection_id` | `BIGINT NULL UNIQUE` | FK → `memory.interjections(id)` ON DELETE CASCADE; the same for an interjection. CHECK `lesson_proposal_evidence_source_check`: exactly one of the two is set |
 | `operator_turn_id` | `BIGINT NOT NULL` | FK → `memory.operator_turns(id)` ON DELETE CASCADE |
 | `similar_corrections` | `JSONB NOT NULL DEFAULT '[]'` | Up to three earlier similar corrections read before deciding, with their existing lessons if any |
 | `model` | `TEXT NOT NULL` | Proposer model id |
@@ -5017,20 +5042,22 @@ identifier, in `CREATE TABLE` or in an `INSERT` column list.
 
 ### `memory.lesson_proposal_jobs`
 
-Added in `20261005000000_learning_proposal_queue.sql`. One durable replay job per verdict for the lesson
-proposer (`crates/mike-lessons/src/lesson_proposer/`, queue code in
+Added in `20261005000000_learning_proposal_queue.sql`. One durable replay job per verdict or, since
+`20261231212501` (#697), per interjection for the lesson proposer (`crates/mike-lessons/src/lesson_proposer/`, queue code in
 `store/persistence/lessons/proposals/queue.rs`): when a proposal has been produced but cannot be written
 because embedding is unavailable, the immutable proposer inputs and the wire response are saved here as
 `awaiting_embedding` and replayed once `next_attempt_at` is due (back-off `15 * 2^n` s capped at 1 h,
 `retry_count` capped at 16), ending `applied`; a job whose verdict is no longer in
-`memory.lesson_eligible_corrections_v` becomes `rejected`. A job whose session is on the `(no project)`
+`memory.lesson_eligible_corrections_v` becomes `rejected`; a job from an interjection has no such check. A job whose session is on the `(no project)`
 sentinel is not replayed and stays `awaiting_embedding` until the session has a project; the replay uses
 the project the session is in then, not the one in `candidate` (mike#570). JSONB holds replay DTOs, not filter keys; the
 lifecycle and budget fields are typed.
 
 | Column | Type | Purpose |
 |---|---|---|
-| `verdict_id` | `BIGINT PRIMARY KEY` | FK → `memory.turn_verdicts(id)` ON DELETE CASCADE |
+| `id` | `BIGINT GENERATED ALWAYS AS IDENTITY` | Primary key |
+| `verdict_id` | `BIGINT NULL UNIQUE` | FK → `memory.turn_verdicts(id)` ON DELETE CASCADE |
+| `interjection_id` | `BIGINT NULL UNIQUE` | FK → `memory.interjections(id)` ON DELETE CASCADE. CHECK `lesson_proposal_jobs_source_check`: exactly one of the two is set |
 | `candidate` | `JSONB NOT NULL` | The `CorrectionCandidate` the proposer was given; its `project_id` is the session's project at that time |
 | `proposed` | `JSONB NOT NULL` | The `ProposedLesson` the model returned |
 | `similar` | `JSONB NOT NULL` | The similar lessons shown to the model |

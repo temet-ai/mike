@@ -168,7 +168,7 @@ async fn a_lesson_placed_nowhere_is_not_stored_and_the_evidence_names_the_docume
     let reason: String = sqlx::query_scalar(
         "SELECT reason FROM memory.lesson_proposal_evidence WHERE verdict_id = $1",
     )
-    .bind(candidate.verdict_id)
+    .bind(candidate.source.id())
     .fetch_one(f.handle.pool())
     .await?;
     assert!(reason.contains(".claude/rules/testing.md"), "{reason}");

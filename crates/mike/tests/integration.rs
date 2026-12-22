@@ -72,6 +72,8 @@ mod fleet_timed_command;
 mod heal_sentinel_session_projects;
 #[path = "integration/improvement/mod.rs"]
 mod improvement;
+#[path = "integration/interjections_backfill.rs"]
+mod interjections_backfill;
 #[path = "integration/judge_quality/mod.rs"]
 mod judge_quality;
 #[path = "integration/lesson_proposer/mod.rs"]

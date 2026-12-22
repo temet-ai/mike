@@ -3,7 +3,7 @@ SELECT l.id AS "id!", l.project_id, p.project_path AS "project_path?", lk.code A
        COALESCE(ec.evidence_count, 0) AS "evidence_count!",
        s.session_uuid AS "session_uuid?", s.title AS "session_title?", ot.closed_at AS "turn_closed_at?",
        ot.user_prompt AS "user_prompt?", ot.final_assistant_text AS "final_assistant_text?",
-       r.human_prompt AS "correcting_message?",
+       COALESCE(said.text, r.human_prompt) AS "correcting_message?",
        cl.runs_given AS "carry_runs_given?", cl.later_findings AS "carry_later_findings?"
   FROM memory.lessons l
   LEFT JOIN projects.projects p ON p.id = l.project_id
@@ -21,5 +21,11 @@ SELECT l.id AS "id!", l.project_id, p.project_path AS "project_path?", lk.code A
   LEFT JOIN sessions.sessions s ON s.id = ot.session_id
   LEFT JOIN memory.turn_facts tf ON tf.operator_turn_id = ot.id
   LEFT JOIN requests.requests r ON r.id = tf.next_genuine_request_id
+  LEFT JOIN (
+      SELECT DISTINCT ON (e.lesson_id) e.lesson_id, i.text
+        FROM memory.lesson_proposal_evidence e
+        JOIN memory.interjections i ON i.id = e.interjection_id
+       ORDER BY e.lesson_id, e.id
+  ) said ON said.lesson_id = l.id
  WHERE lsrc.code IN ('judge', 'directive', 'carry')
    AND l.id = $1

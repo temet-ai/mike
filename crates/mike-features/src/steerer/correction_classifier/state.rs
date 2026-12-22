@@ -11,3 +11,9 @@ pub fn state(operator_text: &str, prior_turn: &str) -> Value {
         "prior_turn_end": tail_chars(prior_turn, PRIOR_END_CHARS),
     })
 }
+
+pub fn interjection_state(operator_text: &str, prior_turn: &str, stage: &str) -> Value {
+    let mut asked = state(operator_text, prior_turn);
+    asked["stage"] = json!(stage);
+    asked
+}

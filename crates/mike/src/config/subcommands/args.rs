@@ -222,6 +222,21 @@ pub struct OriginBackfillArgs {
 }
 
 #[derive(Debug, Clone, Args)]
+pub struct InterjectionsBackfillArgs {
+    #[arg(
+        long,
+        value_parser = parse_timestamp,
+        help = "Record what the operator typed into program-started sessions from this RFC 3339 time on"
+    )]
+    pub from: DateTime<Utc>,
+    #[arg(
+        long,
+        help = "Write the rows and classify each with one model call; without it, only count them"
+    )]
+    pub execute: bool,
+}
+
+#[derive(Debug, Clone, Args)]
 pub struct DossierRenderArgs {
     #[arg(long, required_unless_present = "e_parity")]
     pub session: Option<String>,
