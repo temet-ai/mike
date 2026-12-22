@@ -2,7 +2,7 @@
 title: Architecture
 status: active
 created: 2026-01-01
-updated: 2026-12-17
+updated: 2026-12-22
 summary: Design rationale, key decisions, and domain layout for mike.
 ---
 
@@ -213,7 +213,7 @@ Operator-authored rewrites of arbitrary text blocks in `system[]` and `messages[
 
 A rule has a matcher (`kind ∈ {text_substring, xml_tag}` against a block's `.text`) and an action (`action ∈ {drop, replace, append}`). First-match-wins per block. `drop` removes the block; `replace` overwrites `.text` in place (preserving `cache_control` and other sibling keys); `append` inserts a new text block immediately after the matched one. The bytes upstream sees are the post-filter bytes — there is no separate "pre-filter" path that runs alongside.
 
-**Reserialisation, not a byte-splice**: a `Rewrote` result reparses the body into `serde_json::Value` and serialises it with `serde_json::to_vec`, so the original JSON whitespace/escaping/order need not survive. The filter walker targets text blocks, not thinking/signature blocks; a JSON round trip alone is not evidence that an untouched thinking signature will fail. Fresh filtering is limited to `PrimaryFirst`; later eligible requests replay the captured system rewrite only when the system prompt matches (`filter/stage/mod.rs`). Blocks that differ from the captured ones only in `cache_control` still match: Claude Code's compaction request sends `{"type":"ephemeral"}` where the main thread sends `"ttl":"1h"`, and the prompt cache does not key on it, so the rewrite is sent with the request's own `cache_control` values (`filter/replay/cache_control.rs`).
+**A byte splice, not a reserialisation**: a `Rewrote` result writes only the changed texts and the dropped or added blocks into the client's bytes (`wire::splice::splice_edit`), so whitespace, escaping and key order survive everywhere else. The filter walker targets text blocks, not thinking/signature blocks. Fresh filtering is limited to `PrimaryFirst`; later eligible requests replay the captured system rewrite only when the system prompt matches (`filter/stage/mod.rs`). Blocks that differ from the captured ones only in `cache_control` still match: Claude Code's compaction request sends `{"type":"ephemeral"}` where the main thread sends `"ttl":"1h"`, and the prompt cache does not key on it, so the rewrite is sent with the request's own `cache_control` values (`filter/replay/cache_control.rs`).
 
 Rules are **DB-only state**: every rule lives in `rules.rules` (Postgres). On startup, `AppState::new` loads the table, sorts by `(sort_order asc, id asc)`, and stores the ruleset into the in-memory `ArcSwap` the proxy hot path reads. There is no config-file projection — the old file-based bootstrap is not part of the runtime path, and the proxy never writes it. A single-writer mutex (`write_lock` in `filter/service`) serialises the read-modify-write of the `ArcSwap` across concurrent API mutations. CRUD is exposed via `GET/POST/PATCH/DELETE /api/filter/rules` on the inspect bind; create/patch return `{rule, warnings}` (the `warnings` array is always `[]` today, retained as a stable wire shape), and delete returns 204.
 
