@@ -11,9 +11,7 @@ pub fn seat_goal(def: &FleetDefinition, seat: &str) -> Option<String> {
 
 pub fn brief_line(def: &FleetDefinition, seat: &str) -> String {
     match seat_goal(def, seat) {
-        Some(goal) => format!(
-            "\n\nYour goal: {goal}"
-        ),
+        Some(goal) => format!("\n\nYour goal: {goal}"),
         None => String::new(),
     }
 }
