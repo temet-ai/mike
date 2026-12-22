@@ -23,6 +23,27 @@ where
 }
 
 #[allow(dead_code)]
+pub async fn first_request_id(client: &reqwest::Client, inspect_url: &str) -> anyhow::Result<u64> {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        let listed: serde_json::Value = client
+            .get(format!("{inspect_url}/api/requests"))
+            .send()
+            .await?
+            .json()
+            .await?;
+        if let Some(id) = listed[0]["id"].as_u64() {
+            return Ok(id);
+        }
+        anyhow::ensure!(
+            std::time::Instant::now() < deadline,
+            "no request listed after 5 s"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+}
+
+#[allow(dead_code)]
 pub async fn start_proxy(upstream_url: &str) -> anyhow::Result<(String, String)> {
     let (proxy_url, inspect_url, _shutdown) = start_proxy_with_shutdown(upstream_url).await?;
     Ok((proxy_url, inspect_url))

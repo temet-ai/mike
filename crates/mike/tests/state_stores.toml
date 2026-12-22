@@ -1358,6 +1358,12 @@ kind = "local"
 reason = "fleet registry: codex seats and their control channels"
 
 [[store]]
+file = "crates/mike-launch/src/launch/codex/setup.rs"
+name = "BUILT_FROM"
+kind = "local"
+reason = "checkout the running program was built in, set once at start"
+
+[[store]]
 file = "crates/mike-launch/src/launch/herdr/run_layout.rs"
 name = "PLACING"
 kind = "local"

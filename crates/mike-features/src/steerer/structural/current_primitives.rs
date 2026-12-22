@@ -53,13 +53,13 @@ pub fn check_current_primitives(
 
 #[cfg(test)]
 mod tests {
-    use std::path::{Path, PathBuf};
+    use std::path::PathBuf;
 
     use super::*;
     use mike_code::read_source_tree;
 
     fn repo_root() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+        crate::test_paths::crate_dir().join("../..")
     }
 
     fn file(path: &str, content: &str) -> SourceFile {

@@ -1,5 +1,4 @@
 use serde_json::json;
-use tokio::net::TcpSocket;
 
 use super::support::{Machine, World};
 use crate::analysis::{EmbeddingConfig, EmbeddingService};
@@ -8,17 +7,13 @@ use crate::store::persistence::lessons_repo::LessonsPersist as _;
 use crate::store::persistence::project_work::Ready;
 use crate::worker_state::Skip;
 
-fn cut_off(machine: &mut Machine) -> anyhow::Result<TcpSocket> {
-    let refuses_connections = TcpSocket::new_v4()?;
-    refuses_connections.bind(([127, 0, 0, 1], 0).into())?;
-    let url = format!("http://{}", refuses_connections.local_addr()?);
+fn cut_off(machine: &mut Machine) {
     machine.worker.embedding = EmbeddingService::new(&EmbeddingConfig {
         enabled: true,
-        url,
+        url: "http://127.0.0.1:1".to_owned(),
         model: "test-model".to_owned(),
         ..Default::default()
     });
-    Ok(refuses_connections)
 }
 
 async fn stands_back(machine: &Machine) -> bool {
@@ -43,7 +38,7 @@ async fn probe_passes(machine: &Machine) -> anyhow::Result<()> {
 async fn machine_that_cannot_reach_the_embedder_leaves_the_project_to_one_that_can()
 -> anyhow::Result<()> {
     let mut world = World::new(2, 50).await?;
-    let _refuses_connections = cut_off(&mut world.machines[0])?;
+    cut_off(&mut world.machines[0]);
     let project = world.project("/src/cut-off").await?;
     let lesson = world
         .lesson(project, "promoted by the healthy one", 20)
@@ -97,11 +92,9 @@ async fn machine_that_cannot_reach_the_embedder_leaves_the_project_to_one_that_c
 #[tokio::test]
 async fn embedder_no_machine_can_reach_costs_each_one_attempt() -> anyhow::Result<()> {
     let mut world = World::new(3, 50).await?;
-    let _refuse_connections = world
-        .machines
-        .iter_mut()
-        .map(cut_off)
-        .collect::<anyhow::Result<Vec<_>>>()?;
+    for machine in &mut world.machines {
+        cut_off(machine);
+    }
     let project = world.project("/src/all-cut-off").await?;
     let lesson = world.lesson(project, "waits for a probe", 20).await?;
     for machine in &world.machines {

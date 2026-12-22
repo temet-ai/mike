@@ -63,7 +63,7 @@ mod tests {
     use crate::source_tree::read_source_tree;
 
     fn repo_root() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+        Path::new("../..").to_path_buf()
     }
 
     fn file(path: &str, content: &str) -> SourceFile {
