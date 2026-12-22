@@ -4,6 +4,8 @@
 	import { ApiError } from '$lib/api';
 	import type { ScheduledJob, ScheduledJobsResponse } from '$lib/api/scheduledJobs';
 	import {
+		DEAD_RULES,
+		HAND_EDITED,
 		NOW_DAY,
 		NOW_NIGHT,
 		OTHER_MACHINE,
@@ -159,7 +161,7 @@
 </script>
 
 <Story
-	name="All healthy"
+	name="All ran well"
 	args={{
 		now: NOW_DAY,
 		load: respond(realJobs()),
@@ -212,7 +214,7 @@
 		) as HTMLElement;
 		await expect(pct(relations, 'left')).toBeCloseTo(41.67, 1);
 		await expect(pct(relations, 'width')).toBeCloseTo(8.33, 1);
-		await expect(canvas.getAllByText('ok')).toHaveLength(ids.length);
+		await expect(canvas.getAllByText('ran well')).toHaveLength(ids.length);
 		await expect(canvasElement.querySelector('[data-slot="scheduled-job-worker"]')).toBeNull();
 		await expectStatusReserve(canvasElement);
 		await expectGridInsideLanes(canvasElement);
@@ -334,7 +336,53 @@
 </Story>
 
 <Story
-	name="One overdue"
+	name="Two raised an alarm"
+	args={{
+		now: NOW_DAY,
+		load: respond(realJobsWith({ learning_promote: HAND_EDITED, usage_audit: DEAD_RULES })),
+		timeZone: TIME_ZONE,
+		runJob: fn(),
+		setEnabled: fn()
+	}}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		const toggle = await canvas.findByRole('button', { name: 'Learning promotion' });
+		await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+		await expect(canvas.queryByText('failing')).toBeNull();
+		const promotion = row(canvasElement, 'learning_promote');
+		await expect(state(promotion)).toHaveTextContent('raised an alarm');
+		await expect(state(promotion)).toHaveAttribute('data-tone', 'warning');
+		await expect(within(promotion).getByRole('link', { name: 'mike-lessons.md' })).toHaveAttribute(
+			'href',
+			expect.stringMatching(/\/projects\/%2Fhome%2Fop%2Fmike$/)
+		);
+		await expect(
+			within(promotion).getByRole('link', {
+				name: 'edited by hand: /home/op/mike/.claude/rules/mike-lessons.md'
+			})
+		).toBeInTheDocument();
+		// A closed row names what its alarm is about, and how many more there are.
+		const audit = row(canvasElement, 'usage_audit');
+		await expect(audit.hasAttribute('data-open')).toBe(false);
+		await expect(within(audit).getByRole('link', { name: 'steering rules' })).toHaveAttribute(
+			'href',
+			expect.stringMatching(/\/filter\/workbench$/)
+		);
+		await expect(within(audit).getByText('+1')).toBeInTheDocument();
+		// It sits on the line every status cell reserves, so an alarm arriving on a poll moves nothing.
+		await expect(box(audit).height).toBeCloseTo(box(row(canvasElement, 'cargo_sweep')).height, 0);
+		await expectStatusReserve(canvasElement);
+	}}
+>
+	{#snippet template(args)}
+		<div class="w-[1200px]">
+			<ScheduledJobsPanel {...args} />
+		</div>
+	{/snippet}
+</Story>
+
+<Story
+	name="One late"
 	args={{
 		now: NOW_DAY,
 		load: respond(realJobsWith({ memory_review: OVERDUE })),
@@ -349,7 +397,7 @@
 			if (!el) throw new Error('not loaded');
 			return el;
 		});
-		await expect(within(review).getByText('overdue')).toBeInTheDocument();
+		await expect(within(review).getByText('late')).toBeInTheDocument();
 		await expect(within(review).getByText('ran 1d ago')).toBeInTheDocument();
 		await expect(within(review).getByText('due now')).toBeInTheDocument();
 		// The server's paragraph is not repeated in the open row.
@@ -369,7 +417,7 @@
 </Story>
 
 <Story
-	name="Run by hand clears overdue"
+	name="Run by hand clears late"
 	args={{
 		now: NOW_DAY,
 		load: respond(
@@ -394,7 +442,7 @@
 			return el;
 		});
 		await expect(within(review).getByText('ran 1m ago · started by hand')).toBeInTheDocument();
-		await expect(review.textContent?.toLowerCase()).not.toContain('overdue');
+		await expect(within(review).queryByText('late')).toBeNull();
 		await expect(review.getAttribute('data-status')).toBe('ok');
 		const bar = review.querySelector('[data-slot="scheduled-job-bar"]') as HTMLElement;
 		const strip = review.querySelector('[data-slot="scheduled-job-strip"]') as HTMLElement;
@@ -411,7 +459,7 @@
 </Story>
 
 <Story
-	name="One never run"
+	name="One never ran"
 	args={{
 		now: NOW_DAY,
 		load: respond(
@@ -438,7 +486,6 @@
 			if (!el) throw new Error('not loaded');
 			return el;
 		});
-		await expect(within(commit).getByText('never run')).toBeInTheDocument();
 		await expect(within(commit).getByText('never ran')).toBeInTheDocument();
 		await expect(within(commit).getByText('next 03:30 · in 16h')).toBeInTheDocument();
 		await expect(
@@ -767,7 +814,7 @@
 					? ROLE_WORDS[job.role_status]
 					: WORKER_WORDS[job.worker_status ?? ''];
 			// The job's own status still shows above its worker's.
-			await expect(state(li)).toHaveTextContent('ok');
+			await expect(state(li)).toHaveTextContent('ran well');
 			const height = Math.round(box(li).height);
 			const entry = offsets.get(height) ?? { offset: new Set(), marked: new Set() };
 			entry.offset.add(Math.round(box(state(li)).top - box(li).top));

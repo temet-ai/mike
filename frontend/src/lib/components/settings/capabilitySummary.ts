@@ -51,6 +51,7 @@ function summarizeRaw(id: string, detail: string): string | null {
 			const count = (s: string) => jobs.filter((j) => j.status === s).length;
 			const parts = [
 				count('failing') > 0 ? `${count('failing')} failing` : null,
+				count('alarm') > 0 ? `${count('alarm')} raised an alarm` : null,
 				count('ok') > 0 ? `${count('ok')} succeeded` : null,
 				count('elsewhere') > 0 ? `${count('elsewhere')} run elsewhere` : null,
 				count('not_admitted') > 0 ? `${count('not_admitted')} not admitted` : null

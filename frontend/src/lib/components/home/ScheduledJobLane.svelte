@@ -193,6 +193,9 @@
 	.sj-strip[data-kind='live'] {
 		background: var(--signal-live);
 	}
+	.sj-strip[data-kind='alarm'] {
+		background: var(--signal-warn);
+	}
 	.sj-strip[data-kind='error'] {
 		background: var(--signal-error);
 	}
