@@ -228,3 +228,69 @@ fn filter_unspliceable_body_is_refused_with_the_firing_rules() -> anyhow::Result
     assert_eq!(firing_rule_ids, vec![5]);
     Ok(())
 }
+
+fn trim_and_drop_rules() -> super::FilterConfig {
+    cfg(vec![
+        rule(
+            "trim",
+            FilterKind::TextSubstring,
+            " cut here",
+            FilterAction::Drop,
+            None,
+        ),
+        rule(
+            "drop",
+            FilterKind::XmlTag,
+            "noise",
+            FilterAction::Drop,
+            None,
+        ),
+    ])
+}
+
+#[test]
+fn filter_dropping_a_block_keeps_the_bytes_of_an_edited_neighbour() -> anyhow::Result<()> {
+    let raw: &[u8] = br#"{"model":"m","messages":[{"role":"user","content":[{"type":"text","text":"<noise>x</noise>"},{"type":"text","text":"keep cut here","cache_control":{"type":"ephemeral","ttl":"1h"}}]}],"stream":true}"#;
+    let FilterOutcome::Rewrote { new_body, .. } = transform_body(raw, &trim_and_drop_rules(), None)
+    else {
+        anyhow::bail!("expected Rewrote");
+    };
+    assert_eq!(
+        std::str::from_utf8(&new_body)?,
+        r#"{"model":"m","messages":[{"role":"user","content":[{"type":"text","text":"keep","cache_control":{"type":"ephemeral","ttl":"1h"}}]}],"stream":true}"#
+    );
+    Ok(())
+}
+
+#[test]
+fn filter_rewrites_a_long_conversation_in_place() -> anyhow::Result<()> {
+    let messages = (0..200)
+        .map(|i| {
+            let text = if i % 199 == 0 {
+                "keep cut here"
+            } else {
+                "same"
+            };
+            format!(r#"{{"role":"user","content":[{{"type":"text","text":"{text}"}}]}}"#)
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    let raw = format!(
+        r#"{{"model":"m","messages":[{messages}],"system":[{{"type":"text","text":"prompt cut here"}}],"stream":true}}"#
+    );
+    let FilterOutcome::Rewrote { new_body, .. } =
+        transform_body(raw.as_bytes(), &trim_and_drop_rules(), None)
+    else {
+        anyhow::bail!("a long conversation must still be filtered");
+    };
+    crate::wire::splice::assert_changed_only_within(
+        raw.as_bytes(),
+        &new_body,
+        &[
+            "/messages/0/content/0/text",
+            "/messages/199/content/0/text",
+            "/system/0/text",
+        ],
+    );
+    Ok(())
+}
