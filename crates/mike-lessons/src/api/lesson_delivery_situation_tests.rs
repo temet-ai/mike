@@ -93,6 +93,30 @@ async fn world(server: &MockServer) -> anyhow::Result<(Fixture, AppState)> {
     Ok((f, state))
 }
 
+async fn supply_counts(f: &Fixture, state: &AppState) -> anyhow::Result<(i32, i32, String)> {
+    state.tracker.close();
+    state.tracker.wait().await;
+    Ok(sqlx::query_as(
+        "SELECT situation_held, supplied, reason FROM memory.lesson_supply_calls
+          WHERE route = 'mod' ORDER BY id DESC LIMIT 1",
+    )
+    .fetch_one(f.handle.pool())
+    .await?)
+}
+
+fn held_and_chosen(state: &AppState, session: &str, query: &str) -> (usize, usize) {
+    let lessons = state.lesson_cache.load();
+    let candidates: Vec<_> = lessons.for_project(Some(PROJECT_ID)).iter().collect();
+    let ask = Ask {
+        session,
+        query,
+        limit: 5,
+        audience: SessionAudience::Operator,
+    };
+    let selection = lessons.relevance.select_counted(&candidates, ask);
+    (selection.situation_held, selection.chosen.len())
+}
+
 #[tokio::test]
 async fn for_prompt_with_situation_history_holds_back_lesson_nearer_not_used_mean()
 -> anyhow::Result<()> {
@@ -100,43 +124,20 @@ async fn for_prompt_with_situation_history_holds_back_lesson_nearer_not_used_mea
     let (f, state) = world(&server).await?;
     let given = ask(&state, f.session, PROMPT).await?;
     assert_eq!(given, vec![f.lessons[1]]);
-    state.tracker.close();
-    state.tracker.wait().await;
-    let counted: (i32, i32, String) = sqlx::query_as(
-        "SELECT situation_held, supplied, reason FROM memory.lesson_supply_calls
-          WHERE route = 'mod' ORDER BY id DESC LIMIT 1",
-    )
-    .fetch_one(f.handle.pool())
-    .await?;
-    assert_eq!(counted, (1, 1, "supplied".to_owned()));
-    Ok(())
-}
-
-#[tokio::test]
-async fn proxy_session_state_wanted_then_refreshed_holds_back_the_same_lesson() -> anyhow::Result<()>
-{
-    let server = embedder_answering_axis_zero().await;
-    let (f, state) = world(&server).await?;
-    let lessons = state.lesson_cache.load();
-    let session = f.session.to_string();
-    let candidates: Vec<_> = lessons.for_project(Some(PROJECT_ID)).iter().collect();
-    let held = || {
-        let ask = Ask {
-            session: &session,
-            query: PROMPT,
-            limit: 5,
-            audience: SessionAudience::Operator,
-        };
-        let selection = lessons.relevance.select_counted(&candidates, ask);
-        (selection.situation_held, selection.chosen.len())
-    };
-    lessons.relevance.want_state(&session, PROMPT, PROMPT);
     assert_eq!(
-        held(),
-        (0, 2),
-        "before the state is embedded the text rule applies"
+        supply_counts(&f, &state).await?,
+        (1, 1, "supplied".to_owned())
+    );
+
+    let (session, next) = (f.session.to_string(), "fmt make toggle");
+    let relevance = &state.lesson_cache.load().relevance;
+    relevance.want_state(&session, next, next);
+    assert_eq!(
+        held_and_chosen(&state, &session, next),
+        (0, 1),
+        "a proxy request ranks by text until the worker embeds its state"
     );
     refreshed(&state, &f).await;
-    assert_eq!(held(), (1, 1));
+    assert_eq!(held_and_chosen(&state, &session, next), (1, 0));
     Ok(())
 }

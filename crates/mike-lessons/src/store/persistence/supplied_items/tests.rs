@@ -137,7 +137,7 @@ fn card(hash: &str, proxy: bool) -> CarriedCard {
 #[tokio::test]
 async fn supplied_items_for_request_lists_lessons_and_cards_with_route_score_and_chance()
 -> anyhow::Result<()> {
-    let f = Fixture::boot().await?;
+    let f = Fixture::shared().await?;
     let (first, second) = (f.requests[0], f.requests[1]);
     f.keeper_supply("aaaaaaaaaaaa", "tether").await?;
     f.keeper_supply("bbbbbbbbbbbb", "proxy").await?;
@@ -417,7 +417,7 @@ async fn pending_verdicts_skips_sibling_of_judged_pair() -> anyhow::Result<()> {
 
 #[tokio::test]
 async fn record_standing_seen_keeps_the_union_and_ignores_a_subset() -> anyhow::Result<()> {
-    let f = Fixture::boot().await?;
+    let f = Fixture::shared().await?;
     let db = || f.handle.lessons();
     let (a, b) = (f.lessons[0], f.lessons[1]);
     let stored = || async {
@@ -456,7 +456,7 @@ async fn record_standing_seen_keeps_the_union_and_ignores_a_subset() -> anyhow::
 
 #[tokio::test]
 async fn record_standing_seen_for_an_unknown_session_writes_nothing() -> anyhow::Result<()> {
-    let f = Fixture::boot().await?;
+    let f = Fixture::shared().await?;
     let written = f
         .handle
         .lessons()
