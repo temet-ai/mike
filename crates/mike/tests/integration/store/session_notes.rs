@@ -8,7 +8,7 @@ use mike::store::persistence::session_notes::{
 };
 use uuid::Uuid;
 
-use super::workspace::support::{register_input, shared_handle, unique};
+use super::workspace::support::{located_project, register_input, shared_handle, unique};
 
 fn note(title: &str) -> NewSessionNote<'_> {
     NewSessionNote {
@@ -182,9 +182,10 @@ async fn project_notes_filter_by_role_across_sessions() -> anyhow::Result<()> {
     let Some(handle) = shared_handle().await? else {
         return Ok(());
     };
-    let project_path = unique("notes-project");
-    let (observer, project_id) = registered(&handle, &project_path).await?;
-    let (developer, _) = registered(&handle, &project_path).await?;
+    let (project_path, project_id) = located_project(&handle, "notes-project").await?;
+    let (observer, observer_project) = registered(&handle, &project_path).await?;
+    let (developer, developer_project) = registered(&handle, &project_path).await?;
+    assert_eq!([observer_project, developer_project], [project_id; 2]);
     let seats = [
         (
             observer,

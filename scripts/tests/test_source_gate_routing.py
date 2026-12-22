@@ -46,15 +46,22 @@ class SourceGateRoutingTests(unittest.TestCase):
                 self.assertIn("${{ github.workflow }}-${{ github.ref }}", text)
                 self.assertNotRegex(text, r"(?m)^\s+ref:")
 
-    def test_rust_lint_and_fast_tests_run_on_push_and_integration_shards_do_not(self):
+    def test_rust_lint_and_every_test_run_on_each_event(self):
         jobs = block((WORKFLOWS / "rust-quality.yml").read_text(), "jobs")
-        for job in ("lint", "fast"):
+        for job in ("lint", "tests"):
             self.assertNotRegex(block(jobs, job, 2), r"(?m)^    if:")
-        integration = block(jobs, "integration", 2)
-        self.assertIn("github.event_name != 'push' || github.ref_type == 'tag'", integration)
-        self.assertIn("needs.direct.outputs.direct == 'true'", integration)
-        self.assertIn("--partition count:${{ matrix.shard }}/3", integration)
-        self.assertIn("--profile db", integration)
+        tests = block(jobs, "tests", 2)
+        # Between them the four jobs name every test of every crate.
+        self.assertIn("tests: --workspace --exclude mike --exclude mike-mcp\n", tests)
+        self.assertIn("tests: -p mike -p mike-mcp --lib --bins\n", tests)
+        for half in ("1/2", "2/2"):
+            self.assertIn(f"tests: -p mike -p mike-mcp --test * --partition count:{half}\n", tests)
+        self.assertIn("cargo nextest run ${{ matrix.tests }} --profile ci\n", tests)
+        self.assertIn("cargo check --workspace --bins", block(jobs, "lint", 2))
+
+    def test_only_main_saves_the_dependency_cache(self):
+        setup = (ROOT / ".github/actions/rust-setup/action.yml").read_text()
+        self.assertIn("save-if: ${{ inputs.save-cache == 'true' && github.ref == 'refs/heads/main' }}", setup)
 
     def test_storybook_runs_on_pull_requests_and_not_on_a_push(self):
         jobs = block((WORKFLOWS / "storybook.yml").read_text(), "jobs")
@@ -88,9 +95,12 @@ class SourceGateRoutingTests(unittest.TestCase):
         dockerfile = (ROOT / "scripts/capture-db/Dockerfile.pg19").read_text()
         self.assertEqual(dockerfile, (ROOT / "crates/mike/resources/postgres19.Dockerfile").read_text())
         self.assertRegex(dockerfile, r"FROM postgres:19[^@]+@sha256:[0-9a-f]{64}")
+        compose = (ROOT / "scripts/test-db/docker-compose.yml").read_text()
+        self.assertIn(f"image: {image}", compose)
+        self.assertIn("context: ../capture-db", compose)
+        self.assertIn("dockerfile: Dockerfile.pg19", compose)
         workflow = (WORKFLOWS / "rust-quality.yml").read_text()
-        self.assertIn(f"docker build -t {image}", workflow)
-        self.assertIn("-f scripts/capture-db/Dockerfile.pg19", workflow)
+        self.assertIn("scripts/test-db/up.sh", workflow)
         self.assertIn("scripts/check-test-tiers --require-db", workflow)
         self.assertIn("cargo deny check", workflow)
         self.assertNotIn("pgvector/pgvector:pg16", workflow)

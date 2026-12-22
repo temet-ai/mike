@@ -2,7 +2,7 @@
 title: Development
 status: active
 created: 2026-07-08
-updated: 2026-12-12
+updated: 2026-12-22
 summary: Scripts that exist, what the nightly job runs, and house rules for code in mike.
 ---
 
@@ -74,7 +74,7 @@ Every heavy cargo build on a machine (check, clippy, build, test, nextest, bench
 
 ## Test databases
 
-Database-backed tests need an explicit `MIKE_TEST_ADMIN_URL` pointing at a disposable PostgreSQL instance with pgvector; the repository supplies no address or credentials. The fixture refuses the known live-capture instance and creates only its disposable databases.
+Database-backed tests need an explicit `MIKE_TEST_ADMIN_URL` pointing at a disposable PostgreSQL instance with pgvector. `scripts/test-db/up.sh` starts one on every machine and in CI, with its data in memory and no password check: cloning a database for a test takes 70 ms there, and a password login cost a debug build about 50 ms on each of a test's connections. Stopping it empties it. The fixture refuses the known live-capture instance and creates only its disposable databases.
 
 Test builds embed migrations through `mike-base`'s `test-seams` feature. Cargo watches the migration directory, so changing or adding SQL rebuilds those test artifacts. This avoids reading every migration twice in each nextest process. Production libraries still receive migrations from the binary.
 

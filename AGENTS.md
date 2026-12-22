@@ -166,7 +166,7 @@ Make small edits and subtle or cross-cutting changes yourself.
 ### Database
 
 - Capture DB `claude_proxy`: Docker container `armitage-pg` (`scripts/capture-db/`), port 5440. `up.sh` / `down.sh` start and stop it and keep the data.
-- Test DB: container `mike-test-pg` (`scripts/test-db/`) on `127.0.0.1:6667`, `fsync=off`, via `MIKE_TEST_ADMIN_URL`.
+- Test DB: container `mike-test-pg` (`scripts/test-db/up.sh`) on `127.0.0.1:6667`, in memory, via `MIKE_TEST_ADMIN_URL`.
   Tests never touch the capture DB.
 - Migrations: `crates/mike-base/src/store/persistence/migrations/`. Only `mike serve` applies them; other subcommands refuse
   while the ledger differs from the binary.

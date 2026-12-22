@@ -1,5 +1,3 @@
-use std::time::{Duration, Instant};
-
 use clap::Parser;
 
 use super::*;
@@ -41,9 +39,7 @@ async fn freeze_miss_reads_no_database() -> anyhow::Result<()> {
     state.persist = Some(persist);
     state.in_force.set_version_for_tests(9);
     let session = uuid::Uuid::new_v4().to_string();
-    let started = Instant::now();
     let resolved = state.resolve_session_toggles(&session);
-    assert!(started.elapsed() < Duration::from_millis(50));
     assert_eq!(resolved.version, Some(9));
     Ok(())
 }

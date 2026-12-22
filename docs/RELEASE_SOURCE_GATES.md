@@ -79,12 +79,11 @@ in the [official audit reference](https://pnpm.io/cli/audit).
 ## Hosted routing contract
 
 `rust-quality.yml` and `storybook.yml` run on pull requests with domain path filters and
-on pushes to `main` that touch their domain. A push to `main` from a merged pull request
-runs Rust lint and fast tests, and frontend typecheck, unit tests and formatting. The Rust
-integration shards and Storybook run on pull requests, and the shards nightly and on a
-release tag. A Rust commit that reached `main` without a pull request fails the `direct` job
-and gets the integration shards. `e2e.yml` runs only on a release tag or on request. Manual `workflow_dispatch` and reusable
-`workflow_call` entrypoints are unfiltered. Checkout uses the event's selected ref, never a
+on pushes to `main` that touch their domain. Every run of `rust-quality.yml` lints and runs
+every Rust test. A push to `main` runs the frontend typecheck, unit tests and formatting;
+Storybook runs on pull requests. A Rust commit that reached `main` without a pull request
+fails the `direct` job. `e2e.yml` runs only on a release tag or on request. Manual
+`workflow_dispatch` and reusable `workflow_call` entrypoints are unfiltered. Checkout uses the event's selected ref, never a
 hardcoded `main`.
 
 The explicit candidate route is `.github/workflows/release-source-gates.yml`
