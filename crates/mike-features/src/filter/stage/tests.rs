@@ -483,13 +483,9 @@ async fn recovery_in_a_long_conversation_replays_the_system_rewrite() -> anyhow:
         &turn_origin,
     );
     let noise = r#"{"type":"text","text":"<noise>x</noise>"}"#;
-    let messages = (0..200)
-        .map(|i| {
-            let first = if i % 199 == 0 { noise } else { "{}" };
-            format!(r#"{{"role":"user","content":[{first},{{"type":"text","text":"keep"}}]}}"#)
-        })
-        .collect::<Vec<_>>()
-        .join(",");
+    let message = |block: &str| format!(r#"{{"role":"user","content":[{block}]}}"#);
+    let quiet = vec![message(r#"{"type":"text","text":"keep"}"#); 198].join(",");
+    let messages = [message(noise), quiet, message(noise)].join(",");
     let before =
         format!(r#"{{"model":"m","messages":[{messages}],"system":[{{"type":"text","text":"p"}}"#);
     let raw = format!("{before},{noise}]}}");
