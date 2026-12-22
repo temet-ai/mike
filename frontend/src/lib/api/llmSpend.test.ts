@@ -32,11 +32,11 @@ function fullCaller(
 	};
 }
 
-const VERIFIER = fullCaller({
-	key: 'steerer:verifier',
+const MONITOR = fullCaller({
+	key: 'steerer:monitor-over-sleep',
 	role: 'steerer',
 	steerer_id: 6,
-	label: 'Steerer · verifier',
+	label: 'Steerer · monitor-over-sleep',
 	call_count: 950,
 	cost_usd: 41.8,
 	prompt_tokens: 106_400_000,
@@ -97,7 +97,7 @@ const MYSTERY = fullCaller({
 	avg_prompt_tokens: 200
 });
 
-const ALL_CALLERS = [VERIFIER, UNATTRIBUTED_STEERER, TURN_JUDGE, SESSION_JUDGE, EVAL, MYSTERY];
+const ALL_CALLERS = [MONITOR, UNATTRIBUTED_STEERER, TURN_JUDGE, SESSION_JUDGE, EVAL, MYSTERY];
 
 describe('spendQueryString', () => {
 	it('builds a query string from since/until and omits missing values', () => {
@@ -142,7 +142,7 @@ describe('callerHref', () => {
 
 describe('memberDisplayLabel', () => {
 	it('strips the "Steerer · " prefix for an attributed steerer', () => {
-		expect(memberDisplayLabel(VERIFIER)).toBe('verifier');
+		expect(memberDisplayLabel(MONITOR)).toBe('monitor-over-sleep');
 	});
 
 	it('renders an unattributed steerer as "Unattributed"', () => {
@@ -159,7 +159,10 @@ describe('groupCallers', () => {
 		const groups = groupCallers(ALL_CALLERS);
 		const steererGroup = groups.find((g) => g.groupKey === 'steerer');
 		expect(steererGroup?.groupLabel).toBe('Steerers');
-		expect(steererGroup?.members.map((m) => m.key)).toEqual(['steerer:verifier', 'steerer']);
+		expect(steererGroup?.members.map((m) => m.key)).toEqual([
+			'steerer:monitor-over-sleep',
+			'steerer'
+		]);
 		expect(steererGroup?.collapsedRow).toBe(false);
 	});
 
@@ -191,7 +194,7 @@ describe('groupCallers', () => {
 	});
 
 	it('never collapses a steerer group even with a single member', () => {
-		const groups = groupCallers([VERIFIER]);
+		const groups = groupCallers([MONITOR]);
 		expect(groups[0]?.collapsedRow).toBe(false);
 	});
 
@@ -205,7 +208,10 @@ describe('groupCallers', () => {
 			'mystery_role'
 		]);
 		const steererGroup = groups.find((g) => g.groupKey === 'steerer')!;
-		expect(steererGroup.members.map((m) => m.key)).toEqual(['steerer:verifier', 'steerer']);
+		expect(steererGroup.members.map((m) => m.key)).toEqual([
+			'steerer:monitor-over-sleep',
+			'steerer'
+		]);
 	});
 
 	it('sorts groups AND members by the chosen column without interleaving groups', () => {
@@ -218,11 +224,12 @@ describe('groupCallers', () => {
 			'eval',
 			'mystery_role'
 		]);
-		// Within the steerer group, ordering by calls puts the unattributed row (120) ahead of
-		// verifier (... no: verifier has 950 > 120, so verifier still leads) — confirms the
-		// per-column comparator, not a hardcoded cost-based order, drives member order too.
+		// Within the steerer group, monitor-over-sleep's 950 calls lead the unattributed row's 120.
 		const steererGroup = groups.find((g) => g.groupKey === 'steerer')!;
-		expect(steererGroup.members.map((m) => m.key)).toEqual(['steerer:verifier', 'steerer']);
+		expect(steererGroup.members.map((m) => m.key)).toEqual([
+			'steerer:monitor-over-sleep',
+			'steerer'
+		]);
 	});
 
 	it('reverses to ascending on both groups and members', () => {
@@ -235,7 +242,10 @@ describe('groupCallers', () => {
 			'judge_worker'
 		]);
 		const steererGroup = groups.find((g) => g.groupKey === 'steerer')!;
-		expect(steererGroup.members.map((m) => m.key)).toEqual(['steerer', 'steerer:verifier']);
+		expect(steererGroup.members.map((m) => m.key)).toEqual([
+			'steerer',
+			'steerer:monitor-over-sleep'
+		]);
 	});
 
 	it('breaks ties on a stable key (role for groups, caller key for members)', () => {

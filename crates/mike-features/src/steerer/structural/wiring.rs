@@ -153,13 +153,6 @@ pub struct SteererActivityRow {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct ShadowQuestionRow {
-    pub steerer: String,
-    pub question: String,
-    pub updated_at: DateTime<Utc>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
 pub struct JobRow {
     pub job_name: String,
     pub last_success: Option<DateTime<Utc>>,
@@ -268,43 +261,27 @@ pub fn toggle_findings(rows: &[ToggleRow], now: DateTime<Utc>) -> Vec<Finding> {
         .collect()
 }
 
-pub fn shadow_findings(
-    questions: &[ShadowQuestionRow],
-    steerers: &[SteererActivityRow],
-    now: DateTime<Utc>,
-) -> Vec<Finding> {
-    let from_questions = questions.iter().filter_map(|row| {
-        let days = whole_days(now, row.updated_at);
-        (days >= SHADOW_DAYS).then(|| {
-            Finding::new(
-                SHADOW_NOT_PROMOTED,
-                format!("question:{}/{}", row.steerer, row.question),
-                days as f64,
-                format!(
-                    "{} question {} has been in shadow mode for {days} days without promotion",
-                    row.steerer, row.question
-                ),
-            )
+pub fn shadow_findings(steerers: &[SteererActivityRow], now: DateTime<Utc>) -> Vec<Finding> {
+    steerers
+        .iter()
+        .filter_map(|row| {
+            let first = row.first_shadow?;
+            let days = whole_days(now, first);
+            (row.live == 0 && row.shadow > 0 && days >= SHADOW_DAYS).then(|| {
+                Finding::new(
+                    SHADOW_NOT_PROMOTED,
+                    format!("steerer:{}", row.name),
+                    days as f64,
+                    format!(
+                        "{} has {} shadow evaluations since {} and no live evaluation",
+                        row.name,
+                        row.shadow,
+                        first.format("%Y-%m-%d")
+                    ),
+                )
+            })
         })
-    });
-    let from_evaluations = steerers.iter().filter_map(|row| {
-        let first = row.first_shadow?;
-        let days = whole_days(now, first);
-        (row.live == 0 && row.shadow > 0 && days >= SHADOW_DAYS).then(|| {
-            Finding::new(
-                SHADOW_NOT_PROMOTED,
-                format!("steerer:{}", row.name),
-                days as f64,
-                format!(
-                    "{} has {} shadow evaluations since {} and no live evaluation",
-                    row.name,
-                    row.shadow,
-                    first.format("%Y-%m-%d")
-                ),
-            )
-        })
-    });
-    from_questions.chain(from_evaluations).collect()
+        .collect()
 }
 
 pub fn dormant_findings(steerers: &[SteererActivityRow], now: DateTime<Utc>) -> Vec<Finding> {

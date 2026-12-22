@@ -25,16 +25,16 @@ const LABELS: [&str; 12] = [
 const DESCRIPTIONS: [&str; 12] = [
     "Model the fast roles use while the provider is openrouter: session judge, lesson proposer and lesson-relations adjudicator. An OpenRouter model id.",
     "Model the standard roles use while the provider is openrouter: turn judge. An OpenRouter model id.",
-    "Model the strong roles use while the provider is openrouter: steerers, steerer sub-judges, turn guard labeller and lesson-relations proposer. An OpenRouter model id.",
+    "Model the strong roles use while the provider is openrouter: steerers and lesson-relations proposer. An OpenRouter model id.",
     "Model the fast roles use while the provider is claude: session judge, lesson proposer and lesson-relations adjudicator. Written claude/<model>, for example claude/haiku or a full model name.",
     "Model the standard roles use while the provider is claude: turn judge. Written claude/<model>.",
-    "Model the strong roles use while the provider is claude: steerers, steerer sub-judges, turn guard labeller and lesson-relations proposer. Written claude/<model>.",
+    "Model the strong roles use while the provider is claude: steerers and lesson-relations proposer. Written claude/<model>.",
     "Model the fast roles use while the provider is codex: session judge, lesson proposer and lesson-relations adjudicator. Written codex/<model>.",
     "Model the standard roles use while the provider is codex: turn judge. Written codex/<model>.",
-    "Model the strong roles use while the provider is codex: steerers, steerer sub-judges, turn guard labeller and lesson-relations proposer. Written codex/<model>.",
+    "Model the strong roles use while the provider is codex: steerers and lesson-relations proposer. Written codex/<model>.",
     "Model the fast roles use while the provider is agy: session judge, lesson proposer and lesson-relations adjudicator. Written agy/<model>, for example agy/gemini-4-hydrogen-low.",
     "Model the standard roles use while the provider is agy: turn judge. Written agy/<model>.",
-    "Model the strong roles use while the provider is agy: steerers, steerer sub-judges, turn guard labeller and lesson-relations proposer. Written agy/<model>.",
+    "Model the strong roles use while the provider is agy: steerers and lesson-relations proposer. Written agy/<model>.",
 ];
 
 fn model_entry(index: usize) -> Option<SettingMeta> {

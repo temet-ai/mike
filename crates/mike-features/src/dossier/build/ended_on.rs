@@ -12,16 +12,6 @@ const NEXT_STEP_WINDOW: usize = 250;
 const HANDBACK_WINDOW: usize = 500;
 const REPORT_WINDOW: usize = 600;
 
-pub const DELIVERY_CLAIMS: [&str; 7] = [
-    "merged",
-    "deployed",
-    "pushed",
-    "installed",
-    "now works",
-    "works now",
-    "is live",
-];
-
 pub const DONE_VOCAB: [&str; 18] = [
     "done",
     "complete",

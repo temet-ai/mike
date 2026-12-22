@@ -2,22 +2,16 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use chrono::{DateTime, TimeZone, Utc};
-use uuid::Uuid;
 
 use super::correction;
 use super::jev::{Jev, Reply};
 use super::turn_judge;
-use super::verifier;
-use super::wake;
 use crate::llm::decisions::{Answer, DecisionRequest};
-use crate::store::persistence::decisions_replay::{
-    CorrectionItem, TurnJudgeItem, VerifierItem, WakeItem,
-};
+use crate::store::persistence::decisions_replay::{CorrectionItem, TurnJudgeItem};
 use crate::store::persistence::turn_verdicts::JudgeTurnContextRow;
 
 pub(super) enum Mode {
     Answer(f64),
-    Pick(&'static [(&'static str, f64)]),
     Fail,
     Stop,
 }
@@ -48,20 +42,14 @@ impl Jev for Stub {
     async fn ask(&self, request: &DecisionRequest) -> Reply {
         self.calls.fetch_add(1, Ordering::SeqCst);
         match self.mode {
-            Mode::Answer(noul) => answered(request, |_| noul),
-            Mode::Pick(picks) => answered(request, |q| {
-                picks
-                    .iter()
-                    .find(|(name, _)| *name == q)
-                    .map_or(0.5, |(_, p)| *p)
-            }),
+            Mode::Answer(noul) => answered(request, noul),
             Mode::Fail => Reply::Failed("timeout".to_owned()),
             Mode::Stop => Reply::Stop("daily ceiling".to_owned()),
         }
     }
 }
 
-fn answered(request: &DecisionRequest, noul: impl Fn(&str) -> f64) -> Reply {
+fn answered(request: &DecisionRequest, noul: f64) -> Reply {
     Reply::Answered {
         model: "stub-jev-served".to_owned(),
         answers: request
@@ -71,7 +59,7 @@ fn answered(request: &DecisionRequest, noul: impl Fn(&str) -> f64) -> Reply {
                 (
                     q.clone(),
                     Answer::Noul {
-                        noul: noul(q),
+                        noul,
                         confidence: None,
                     },
                 )
@@ -101,46 +89,6 @@ pub(super) fn correction_ready(id: i64, kind: &str, keyword: Option<&str>) -> co
         },
         prior_turn: "Done, the parser is fixed.".to_owned(),
     }
-}
-
-pub(super) fn wake_ready(label: &str) -> wake::Ready {
-    wake::Ready {
-        item: WakeItem {
-            evaluation_uuid: Uuid::nil(),
-            intervention_uuid: Uuid::from_u128(7),
-            session_id: 1,
-            operator_turn_id: 2,
-            question: Some("unbacked_wait".to_owned()),
-            label: label.to_owned(),
-            label_source: "operator".to_owned(),
-            wake_state: Some("pushed".to_owned()),
-            nudge: "You said you would wait for the build.".to_owned(),
-            decided_at: at(),
-        },
-        facts: None,
-    }
-}
-
-pub(super) fn verifier_ready(
-    label: &str,
-    verdict_json: Option<serde_json::Value>,
-) -> verifier::Ready {
-    let item = VerifierItem {
-        evaluation_uuid: Uuid::nil(),
-        intervention_uuid: Uuid::from_u128(9),
-        session_id: 1,
-        operator_turn_id: 2,
-        trigger_request_id: None,
-        label: label.to_owned(),
-        label_source: "session_reply".to_owned(),
-        nudge: "You did not run the tests.".to_owned(),
-        verdict_json,
-        operator_ask: "fix the parser and test it".to_owned(),
-        turn_end: "Fixed the parser.".to_owned(),
-        dispatched_at: at(),
-    };
-    let verdict = verifier::verdict_of(&item);
-    verifier::Ready { item, verdict }
 }
 
 pub(super) fn turn_judge_ready(outcome: &str, next: Option<&str>) -> turn_judge::Ready {

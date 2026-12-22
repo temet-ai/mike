@@ -26,11 +26,6 @@ function score(over: Partial<PointScore> = {}, calls = 10): PointScore {
 			labelled_last_7d: 3
 		},
 		auroc: 0.8,
-		held_labelled: 0,
-		held_wrong: 0,
-		held_precision_lower: null,
-		sent_labelled: 0,
-		sent_right: 0,
 		labels_per_day: 1,
 		labels_short: 0,
 		applied_labelled: 8,
@@ -50,15 +45,6 @@ describe('calibration helpers', () => {
 		const cell = rightCell(row('turn_judge', score()));
 		expect(cell.counts).toBe('6/8');
 		expect(cell.interval).toMatch(/^0\.\d\d–0\.\d\d$/);
-		expect(cell.holdSide).toBe(false);
-	});
-
-	it('shows the held side for the turn-guard pre-check', () => {
-		const cell = rightCell(
-			row('turn_guard_precheck', score({ held_labelled: 5, held_wrong: 4, applied_labelled: 0 }))
-		);
-		expect(cell.counts).toBe('4/5');
-		expect(cell.holdSide).toBe(true);
 	});
 
 	it('shows a dash with no labelled decisions or no score', () => {

@@ -6,8 +6,7 @@ use super::{
     conditions, config_history, cross_session, diagnostics, dossier, eval_bundles, eval_labels,
     eval_metrics, eval_runs, filters, fleets, improvement, launches, mail, memory, prompts,
     requests, semantic, session_activity, session_notes, session_verdicts, sessions,
-    steer_questions, steering_evaluations, text_search, time_spent, turn_verdicts, turns,
-    turns_summary, workspace,
+    steering_evaluations, text_search, time_spent, turn_verdicts, turns, turns_summary, workspace,
 };
 use crate::client::InspectClient;
 
@@ -162,9 +161,6 @@ async fn dispatch_judgement_tools(
     }
     if super::threads::owns(name) {
         return super::threads::call_tool(client, name, arguments).await;
-    }
-    if steer_questions::owns(name) {
-        return steer_questions::call_tool(client, name, arguments).await;
     }
     if session_verdicts::owns(name) {
         return session_verdicts::call_tool(client, name, arguments).await;

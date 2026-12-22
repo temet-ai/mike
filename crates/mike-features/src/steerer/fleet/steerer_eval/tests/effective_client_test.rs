@@ -1,6 +1,6 @@
 use std::sync::{Arc, Mutex};
 
-use super::support::{make_verifier_steerer, mock_openrouter_returning};
+use super::support::{make_steerer, mock_openrouter_returning};
 use super::*;
 use crate::llm::{LlmCallRecord, LlmRole, LlmUsageSink, RoleSpend};
 
@@ -34,7 +34,7 @@ fn fleet_default_client() -> anyhow::Result<OpenRouterClient> {
 
 #[test]
 fn inherited_steerer_model_resolves_to_fleet_default_model() -> anyhow::Result<()> {
-    let steerer = make_verifier_steerer();
+    let steerer = make_steerer();
     assert!(steerer.model.is_empty());
 
     let effective = resolve_effective_client(&fleet_default_client()?, &steerer, None);
@@ -45,7 +45,7 @@ fn inherited_steerer_model_resolves_to_fleet_default_model() -> anyhow::Result<(
 
 #[test]
 fn steerer_model_override_wins_over_fleet_default() -> anyhow::Result<()> {
-    let mut steerer = make_verifier_steerer();
+    let mut steerer = make_steerer();
     steerer.model = "google/gemini-3.8-flash".to_owned();
 
     let effective = resolve_effective_client(&fleet_default_client()?, &steerer, None);
@@ -61,7 +61,7 @@ async fn steerer_verdict_call_is_recorded_with_effective_model_and_steerer_id() 
     let sink = Arc::new(CapturingSink::default());
     let sink_dyn: Arc<dyn LlmUsageSink> = sink.clone();
     let base = mock_client.with_attribution(LlmRole::Steerer, Some(&sink_dyn));
-    let steerer = make_verifier_steerer();
+    let steerer = make_steerer();
 
     let effective = resolve_effective_client(&base, &steerer, None);
     effective
@@ -82,7 +82,7 @@ async fn verdict_call_records_session_and_turn_on_llm_calls() -> anyhow::Result<
     let sink = Arc::new(CapturingSink::default());
     let sink_dyn: Arc<dyn LlmUsageSink> = sink.clone();
     let base = mock_client.with_attribution(LlmRole::Steerer, Some(&sink_dyn));
-    let steerer = make_verifier_steerer();
+    let steerer = make_steerer();
     let scope = super::super::record::EvaluationScope {
         session_db_id: 41,
         operator_turn_id: 97,

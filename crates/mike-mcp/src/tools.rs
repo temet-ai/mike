@@ -42,7 +42,6 @@ mod session_activity;
 mod session_notes;
 mod session_verdicts;
 mod sessions;
-mod steer_questions;
 mod steering_evaluations;
 mod supplied;
 mod text_search;
@@ -73,10 +72,9 @@ pub(crate) use dispatch::call_tool_as;
 
 pub use conditions::{TOOL_CANCEL_CONDITION, TOOL_LIST_CONDITIONS, TOOL_WAIT_FOR};
 pub use config_history::{TOOL_GET_CONFIG_SNAPSHOT, TOOL_LIST_CONFIG_CHANGES};
-pub use cross_session::{TOOL_GET_CROSS_SESSION_CALIBRATION, TOOL_LIST_DIRECTIVE_PROPOSALS};
+pub use cross_session::TOOL_LIST_DIRECTIVE_PROPOSALS;
 pub use diagnostics::{
     TOOL_DIAGNOSTIC_FINDINGS, TOOL_DIAGNOSTIC_MEMORY, TOOL_DIAGNOSTIC_STATS, TOOL_GET_STATS,
-    TOOL_GET_VERIFIER_RATE,
 };
 pub use dossier::{TOOL_GET_SESSION_DOSSIER, TOOL_GET_TURN_FACTS};
 pub use eval_bundles::TOOL_LIST_EVAL_BUNDLES;
@@ -127,7 +125,6 @@ pub use sessions::{
     TOOL_GET_SESSION, TOOL_GET_SESSION_HEAD, TOOL_GET_SESSION_THREADS, TOOL_LIST_PROJECTS,
     TOOL_LIST_SESSIONS,
 };
-pub use steer_questions::{TOOL_GET_STEER_QUESTIONS, TOOL_LIST_STEER_QUESTION_EVENTS};
 pub use steering_evaluations::TOOL_LIST_STEERER_EVALUATIONS;
 pub use text_search::{TOOL_FIND_TEXT, TOOL_LIST_TOOL_ERRORS, TOOL_SEARCH_SESSION_CONTENT};
 pub use threads::{TOOL_READ_THREAD, TOOL_RESOLVE_THREAD};

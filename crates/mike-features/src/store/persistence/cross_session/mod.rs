@@ -9,5 +9,5 @@ pub use approve::{ApproveDirectiveProposal, ApprovedLesson};
 pub use directive_proposals::{ProposalDetail, ProposalEvidenceRow, ProposalRow, ProposerParams};
 pub use fire_bins::{FIRE_STEERERS, FireBinRow, FireSteerer};
 pub use pass_runs::{ThresholdPassRun, ThresholdPassRunWrite};
-pub use rates_read::{CalibrationRateRow, RollupRef, rate_key};
+pub use rates_read::RollupRef;
 pub use thresholds::{ThresholdRow, ThresholdWrite};

@@ -102,8 +102,7 @@ All of these need a model provider, such as an OpenRouter key, except where note
 | `judge_worker` | Judges each turn. See [Judge](judge.md). |
 | `session_judge` | Judges whole sessions. |
 | `judge_lessons` | A further judging job. The settings page describes it; treat it as sending captured text to your provider when on. |
-| `turn_guard` | Checks a turn's closing text against a few questions. |
-| `decisions` | Asks a small model, Jev, narrow yes or no questions at mike's decision points, such as whether a turn-guard nudge is worth sending. Sends your ask, the end of the answer and what changed to OpenRouter. Each point has its own mode of off, shadow or on. See [Decisions](decisions.md). |
+| `decisions` | Asks a small model, Jev, narrow yes or no questions at mike's decision points, such as whether a commit message matches its diff. Sends the text each question needs, such as your ask, the end of the answer or a commit's diff, to OpenRouter. Each point has its own mode of off, shadow or on. See [Decisions](decisions.md). |
 | `steerer.correction.enabled` | Decides whether you were correcting the model. |
 | `lesson_relations.enabled` | Compares stored lessons. |
 | `embedding.enabled` | Embeds turns and lessons for search by meaning. Needs an embedding server. Text goes to the address in `embedding.url`, `http://127.0.0.1:7997` unless you change it. |

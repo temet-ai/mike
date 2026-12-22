@@ -98,12 +98,12 @@ pub async fn mock_openrouter_returning(
     Ok((openrouter_mock, llm))
 }
 
-pub fn make_verifier_steerer() -> Steerer {
+pub fn make_steerer() -> Steerer {
     Steerer {
         id: 1,
         uuid: uuid::Uuid::new_v4(),
-        name: "verifier".to_string(),
-        display_name: "Verifier".to_string(),
+        name: "refocus".to_string(),
+        display_name: "Refocus".to_string(),
         description: "test".to_string(),
         agent_id: 1,
         authority: "redirect".to_string(),
@@ -113,8 +113,8 @@ pub fn make_verifier_steerer() -> Steerer {
         enabled: true,
         params: SteererParams::default(),
         config: serde_json::json!({}),
-        prompt: Some("evaluate for false completion".to_string()),
-        kind: "verifier".to_string(),
+        prompt: Some("keep the session on what was asked".to_string()),
+        kind: "refocus".to_string(),
         trigger_point: "response".to_string(),
         invocation: "every_turn".to_string(),
         pattern: None,

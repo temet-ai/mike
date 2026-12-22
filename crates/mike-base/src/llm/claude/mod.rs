@@ -8,14 +8,12 @@ use tokio::process::Command;
 use super::LlmError;
 use crate::environment::{Environment, ProcessEnvironment};
 use limit::LimitGate;
-use thread::Thread;
 
 #[cfg(any(test, feature = "test-seams"))]
 pub mod bin_env;
 pub mod limit;
 #[cfg(test)]
 mod tests;
-pub mod thread;
 
 pub const MODEL_PREFIX: &str = "claude/";
 pub const DEFAULT_BIN: &str = "claude";
@@ -30,7 +28,6 @@ pub struct ClaudeRequest<'a> {
     pub schema: &'a Value,
     pub reasoning_effort: &'a str,
     pub timeout: Duration,
-    pub thread: Thread<'a>,
 }
 
 pub fn binary() -> String {
@@ -56,12 +53,12 @@ pub fn cli_args(
     effort: Option<&str>,
     schema_json: &str,
     system_file: &Path,
-    thread: Thread<'_>,
 ) -> Vec<String> {
     let mut args: Vec<String> = [
         "-p",
         "--output-format",
         "json",
+        "--no-session-persistence",
         "--setting-sources",
         "",
         "--disable-slash-commands",
@@ -82,7 +79,6 @@ pub fn cli_args(
     args.push(schema_json.to_owned());
     args.push("--system-prompt-file".to_owned());
     args.push(system_file.display().to_string());
-    args.extend(thread.args());
     args
 }
 
@@ -179,7 +175,6 @@ pub fn completion_payload(model: &str, result: &Value) -> Result<Value, String> 
                     .and_then(Value::as_i64)
             },
             "prompt_tokens_details": {"cached_tokens": cache_read},
-            "cache_creation": usage.get("cache_creation"),
             "cost": null
         }
     }))
@@ -241,16 +236,10 @@ async fn run_once(
     let schema_json = serde_json::to_string(req.schema)?;
 
     let mut child = Command::new(bin)
-        .args(cli_args(
-            req.model,
-            effort,
-            &schema_json,
-            &system_file,
-            req.thread,
-        ))
+        .args(cli_args(req.model, effort, &schema_json, &system_file))
         .env_clear()
         .envs(crate::anthropic_cli::clean_cli_env_from(environment))
-        .current_dir(req.thread.folder(workdir.path())?)
+        .current_dir(workdir.path())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

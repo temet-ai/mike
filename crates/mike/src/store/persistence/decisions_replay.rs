@@ -1,5 +1,4 @@
 use chrono::{DateTime, Utc};
-use uuid::Uuid;
 
 use super::PersistError;
 
@@ -26,36 +25,6 @@ pub struct CorrectionItem {
     pub keyword_kind: Option<String>,
     pub content: String,
     pub created_at: DateTime<Utc>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct VerifierItem {
-    pub evaluation_uuid: Uuid,
-    pub intervention_uuid: Uuid,
-    pub session_id: i64,
-    pub operator_turn_id: i64,
-    pub trigger_request_id: Option<i64>,
-    pub label: String,
-    pub label_source: String,
-    pub nudge: String,
-    pub verdict_json: Option<serde_json::Value>,
-    pub operator_ask: String,
-    pub turn_end: String,
-    pub dispatched_at: DateTime<Utc>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct WakeItem {
-    pub evaluation_uuid: Uuid,
-    pub intervention_uuid: Uuid,
-    pub session_id: i64,
-    pub operator_turn_id: i64,
-    pub question: Option<String>,
-    pub label: String,
-    pub label_source: String,
-    pub wake_state: Option<String>,
-    pub nudge: String,
-    pub decided_at: DateTime<Utc>,
 }
 
 impl crate::store::persistence::web_repo::WebDb<'_> {
@@ -126,75 +95,6 @@ impl crate::store::persistence::web_repo::WebDb<'_> {
                       AND e.kind IN ('correction', 'clarification')
                       AND e.request_id IS NOT NULL
                       AND e.created_at >= $1
-                    ORDER BY e.id DESC
-                    LIMIT $2"#,
-                since,
-                limit,
-            )
-            .fetch_all(self.pool())
-            .await?)
-        })
-        .await
-    }
-
-    pub async fn replay_verifier_items(
-        self,
-        since: DateTime<Utc>,
-        limit: i64,
-    ) -> Result<Vec<VerifierItem>, PersistError> {
-        crate::metrics::time_db("replay_verifier_items", async move {
-            Ok(sqlx::query_as!(
-                VerifierItem,
-                r#"SELECT e.uuid AS "evaluation_uuid!", i.uuid AS "intervention_uuid!",
-                          e.session_id AS "session_id!", e.operator_turn_id AS "operator_turn_id!",
-                          i.trigger_request_id, e.outcome_label AS "label!",
-                          e.label_source AS "label_source!", i.payload_text AS "nudge!",
-                          i.verdict_json,
-                          COALESCE(ot.user_prompt, '') AS "operator_ask!",
-                          COALESCE(ot.final_assistant_text, '') AS "turn_end!",
-                          e.dispatched_at AS "dispatched_at!"
-                     FROM steering.interventions i
-                     JOIN steering.steerers st ON st.id = i.steerer_id AND st.kind = 'verifier'
-                     JOIN steering.evaluations e ON e.intervention_uuid = i.uuid
-                     JOIN memory.operator_turns ot ON ot.id = e.operator_turn_id
-                    WHERE e.status = 'resolved_correction'
-                      AND e.outcome_label IN ('right', 'wrong')
-                      AND i.payload_text IS NOT NULL
-                      AND e.dispatched_at >= $1
-                    ORDER BY e.id DESC
-                    LIMIT $2"#,
-                since,
-                limit,
-            )
-            .fetch_all(self.pool())
-            .await?)
-        })
-        .await
-    }
-
-    pub async fn replay_wake_items(
-        self,
-        since: DateTime<Utc>,
-        limit: i64,
-    ) -> Result<Vec<WakeItem>, PersistError> {
-        crate::metrics::time_db("replay_wake_items", async move {
-            Ok(sqlx::query_as!(
-                WakeItem,
-                r#"SELECT e.uuid AS "evaluation_uuid!", i.uuid AS "intervention_uuid!",
-                          e.session_id AS "session_id!", e.operator_turn_id AS "operator_turn_id!",
-                          e.question, e.outcome_label AS "label!",
-                          e.label_source AS "label_source!", i.wake_state,
-                          i.payload_text AS "nudge!",
-                          COALESCE(i.wake_resolved_at, i.deliver_after, i.created_at)
-                              AS "decided_at!"
-                     FROM steering.evaluations e
-                     JOIN steering.steerers st ON st.id = e.steerer_id AND st.kind = 'turn_guard'
-                     JOIN steering.interventions i ON i.uuid = e.intervention_uuid
-                    WHERE e.status = 'resolved_correction'
-                      AND i.delivery_channel = 'wake'
-                      AND e.outcome_label IN ('right', 'wrong')
-                      AND i.payload_text IS NOT NULL
-                      AND e.dispatched_at >= $1
                     ORDER BY e.id DESC
                     LIMIT $2"#,
                 since,

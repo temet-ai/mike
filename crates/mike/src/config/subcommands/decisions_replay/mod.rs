@@ -1,6 +1,4 @@
-mod checklist;
 mod correction;
-mod criteria_source;
 mod directive;
 mod jev;
 mod labelled;
@@ -14,8 +12,6 @@ mod text_origin;
 mod text_origin_captured;
 mod turn_judge;
 mod turn_review;
-mod verifier;
-mod wake;
 
 #[cfg(test)]
 mod run_tests;
@@ -47,24 +43,16 @@ pub enum ReplayPointArg {
     TurnJudge,
     #[value(name = "correction")]
     Correction,
-    #[value(name = "verifier_precheck")]
-    VerifierPrecheck,
-    #[value(name = "wake_recheck")]
-    WakeRecheck,
     #[value(name = "text_origin")]
     TextOrigin,
     #[value(name = "directive")]
     Directive,
-    #[value(name = "criteria_source")]
-    CriteriaSource,
     #[value(name = "turn_judge_review")]
     TurnJudgeReview,
     #[value(name = "leaf_judge")]
     LeafJudge,
     #[value(name = "diagnostic_phrase")]
     DiagnosticPhrase,
-    #[value(name = "steerer_checklist")]
-    SteererChecklist,
     #[value(name = "session_judge")]
     SessionJudge,
 }
@@ -122,13 +110,6 @@ async fn execute(
             finish::<correction::Correction>(correction::load(persist, since, limit), jev, out)
                 .await
         }
-        ReplayPointArg::VerifierPrecheck => {
-            finish::<verifier::VerifierPrecheck>(verifier::load(persist, since, limit), jev, out)
-                .await
-        }
-        ReplayPointArg::WakeRecheck => {
-            finish::<wake::WakeRecheck>(wake::load(persist, since, limit), jev, out).await
-        }
         _ => execute_reviewed(args, persist, jev).await,
     }
 }
@@ -149,14 +130,6 @@ async fn execute_reviewed(
         ReplayPointArg::Directive => {
             finish::<directive::Directive>(directive::load(persist, since, limit), jev, out).await
         }
-        ReplayPointArg::CriteriaSource => {
-            finish::<criteria_source::CriteriaSource>(
-                criteria_source::load(persist, since, limit),
-                jev,
-                out,
-            )
-            .await
-        }
         ReplayPointArg::TurnJudgeReview => {
             finish::<turn_review::TurnReview>(turn_review::load(persist, since, limit), jev, out)
                 .await
@@ -166,9 +139,6 @@ async fn execute_reviewed(
         }
         ReplayPointArg::DiagnosticPhrase => {
             finish::<phrase::Phrase>(phrase::load(persist, since, limit), jev, out).await
-        }
-        ReplayPointArg::SteererChecklist => {
-            finish::<checklist::Checklist>(checklist::load(persist, since, limit), jev, out).await
         }
         ReplayPointArg::SessionJudge => {
             finish::<session::Session>(session::load(persist, since, limit), jev, out).await

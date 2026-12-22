@@ -11,7 +11,6 @@ fn candidate(delivered: Option<i64>, reverted: bool) -> ReplyLabelCandidate {
         steerer_rule: None,
         session_id: 1,
         operator_turn_id: 2,
-        question: None,
         payload_text: Some("Use the Monitor tool.".to_owned()),
         trigger_request_id: Some(10),
         delivered_request_id: delivered,
@@ -61,7 +60,7 @@ fn a_note_that_never_reached_the_session_is_indeterminate() {
 fn the_input_shows_note_turn_end_and_reply() {
     let long_turn = format!("{}THE END", "x".repeat(5_000));
     let text = reply_input(&ReplyRequest {
-        steerer: "verifier",
+        steerer: "refocus",
         rule: "Fire only on a settled done claim.",
         note: "You claimed done.",
         turn_text: &long_turn,
@@ -121,7 +120,7 @@ fn the_reply_is_everything_the_session_wrote_from_the_note_to_the_end_of_the_tur
 fn a_long_reply_is_shown_by_its_start_and_its_end() {
     let long_reply = format!("FIRST WORDS {} LAST WORDS", "y".repeat(6_000));
     let text = reply_input(&ReplyRequest {
-        steerer: "verifier",
+        steerer: "refocus",
         rule: "",
         note: "You claimed done.",
         turn_text: "done",

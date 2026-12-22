@@ -2,13 +2,12 @@ use chrono::{DateTime, Utc};
 use sqlx::{Postgres, QueryBuilder};
 
 use super::super::PersistError;
-use super::{EvaluationListRow, EvaluationRow, EvaluationStatsRow};
+use super::{EvaluationListRow, EvaluationStatsRow};
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct EvaluationFilter {
     pub session_uuid: uuid::Uuid,
     pub steerer_id: Option<i64>,
-    pub question: Option<String>,
     pub mode: Option<String>,
     pub status: Option<String>,
     pub before_id: Option<i64>,
@@ -18,7 +17,6 @@ pub struct EvaluationFilter {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct EvaluationStatsFilter {
     pub steerer_id: Option<i64>,
-    pub question: Option<String>,
     pub mode: Option<String>,
     pub since: Option<DateTime<Utc>>,
     pub until: Option<DateTime<Utc>>,
@@ -53,9 +51,6 @@ fn page_query(
     qb.push_bind(session_db_id);
     if let Some(steerer_id) = f.steerer_id {
         qb.push(" AND e.steerer_id = ").push_bind(steerer_id);
-    }
-    if let Some(question) = &f.question {
-        qb.push(" AND e.question = ").push_bind(question);
     }
     if let Some(mode) = &f.mode {
         qb.push(" AND e.mode = ").push_bind(mode);
@@ -106,9 +101,6 @@ fn stats_query(f: &EvaluationStatsFilter, since: DateTime<Utc>) -> QueryBuilder<
     if let Some(steerer_id) = f.steerer_id {
         qb.push(" AND e.steerer_id = ").push_bind(steerer_id);
     }
-    if let Some(question) = &f.question {
-        qb.push(" AND e.question = ").push_bind(question);
-    }
     if let Some(mode) = &f.mode {
         qb.push(" AND e.mode = ").push_bind(mode);
     }
@@ -127,36 +119,6 @@ struct CountedRow {
 }
 
 impl crate::store::persistence::steerer_repo::SteererDb<'_> {
-    pub async fn get_latest_evaluation_for_session(
-        self,
-        session_uuid: uuid::Uuid,
-        steerer_kind: &str,
-    ) -> Result<Option<EvaluationRow>, PersistError> {
-        crate::metrics::time_db("get_latest_evaluation_for_session", async move {
-            let Some(session_db_id) = self.session_row_id(session_uuid).await? else {
-                return Ok(None);
-            };
-            let row = sqlx::query_as!(
-                EvaluationRow,
-                "SELECT e.uuid, e.operator_turn_id, e.status, e.intervention_uuid,
-                        e.dispatched_at, e.resolved_at
-                   FROM steering.evaluations e
-                   JOIN steering.steerers st ON st.id = e.steerer_id
-                  WHERE e.session_id = $1
-                    AND e.mode = 'live'
-                    AND st.kind = $2
-                  ORDER BY e.dispatched_at DESC
-                  LIMIT 1",
-                session_db_id,
-                steerer_kind,
-            )
-            .fetch_optional(&self.pool)
-            .await?;
-            Ok(row)
-        })
-        .await
-    }
-
     async fn evaluation_page(
         self,
         f: &EvaluationFilter,

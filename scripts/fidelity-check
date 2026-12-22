@@ -75,7 +75,7 @@ REGEX='(\b(line-clamp|truncate|text-ellipsis)\b|\.slice\(0,|\.substring\(0,|\.su
 # occurrence-scoping still fails a line that carries a real violation beside it.
 # Added 2026-09-05 with the file splits (rust-lint-debt): a `_summary::` /
 # `_preview::` PATH SEGMENT names a module file (store/request_summary.rs,
-# rehydrate/session_summary.rs, steerer/verifier/tool_call_summary.rs), the
+# rehydrate/session_summary.rs, steerer/fleet/tool_call_summary.rs), the
 # same reasoning as the `mod name;` exemption — a path is not a slice;
 # get_request_summary and list_outcome_summary are the bare names of two
 # registered MCP tools (mike-mcp list-tools), the un-prefixed form of the

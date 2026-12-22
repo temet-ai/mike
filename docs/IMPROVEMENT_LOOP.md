@@ -3,15 +3,15 @@ title: The Improvement Loop
 status: active
 created: 2026-09-29
 updated: 2026-12-22
-summary: What mike does with a corrected turn — how a correction becomes a lesson, how a directive proposal is approved, what evidence the turn guard gathers, how an action's effect is measured honestly, and what the operator sees and does.
+summary: What mike does with a corrected turn — how a correction becomes a lesson, how a directive proposal is approved, what limits and grades a steering note, how an action's effect is measured honestly, and what the operator sees and does.
 ---
 
 # The Improvement Loop
 
 Every turn the judge labels `corrected` used to just sit in a table. This is what happens to it
-now: it can become a lesson injected into later sessions, it feeds the turn guard's evidence, and
-every action this produces is measured against its own before/after or holdback/treated window —
-honestly, which mostly means saying "not enough data yet" until the sample really is enough.
+now: it can become a lesson injected into later sessions, and every action this produces is
+measured against its own before/after window — honestly, which mostly means saying "not enough
+data yet" until the sample really is enough.
 
 This doc is the plain-words summary for an operator or a later session. Source paths are
 relative to `crates/mike/src/`.
@@ -31,8 +31,7 @@ never got a human reply back isn't enough evidence to act on.
 ## 2. Correction → lesson candidate
 
 A new background worker, the **lesson proposer** (`lesson_proposer/`), runs from
-the quiescence worker's tick — every fifth tick, alongside the existing guard labeller
-(`quiescence_worker/`). Each tick it looks at corrected, resolved verdicts it
+the quiescence worker's tick — every fifth tick (`quiescence_worker/`). Each tick it looks at corrected, resolved verdicts it
 hasn't examined yet (`store/persistence/lessons/proposals.rs` does the selection;
 `memory.lesson_proposal_evidence` records every verdict it has looked at, whether or not that
 verdict produced a lesson).
@@ -191,9 +190,8 @@ A lesson candidate at stage `raw` needs a decision:
   write path) — the judge was wrong to call it a correction at all, and that correction feeds
   back into how the judge itself is scored, not just this one lesson.
 
-A **directive proposal** (an instruction the operator gave more than once, or a step he
-confirmed was already authorised — `memory.directive_proposals`, unrelated to the judge) reaches
-a lesson the same way once approved: `POST /api/directive-proposals/{id}/approve` writes one
+A **directive proposal** (an instruction the operator gave more than once —
+`memory.directive_proposals`, unrelated to the judge) reaches a lesson the same way once approved: `POST /api/directive-proposals/{id}/approve` writes one
 lesson per target project, stage `daily` from the start (the operator already decided, so there
 is nothing to consolidate first), links the lesson back to the proposal
 (`memory.directive_lessons`) so the "What happened" feed can say which lessons a directive
@@ -217,78 +215,35 @@ of later findings keeps rising is a problem that came back. mike only counts: it
 decides nothing from the counts, and the lesson worker never rewrites a carried line. See
 [`LAUNCH_DOMAIN.md`](LAUNCH_DOMAIN.md) for the run record written when a fleet closes.
 
-## 4. What evidence the turn guard gathers
+## 4. What limits a steering note, and how it is graded
 
-The turn guard already asks a handful of questions on some turns (`relapse`,
-`unobserved_done`, and others) and, when a question is live, can wake the model for a new turn
-or add a note to its reply. Three things are new here — all about giving the guard's questions
-an honest track record, not about changing when they fire:
+A steerer's note is the other way mike acts on a session while work is under way. Two rules keep
+notes few and show whether they were right:
 
-1. **The labeller now scores live pass rows, not just holdback rows.** Previously only turns the
-   guard *held back on purpose* got an outcome label from the next message. When
-   `steerer.turn_guard.label_live_passes` is on, an ordinary turn the guard looked at and chose
-   not to act on (`mode = 'live', status = 'resolved_pass'`) also gets labelled
-   (`store/persistence/steering/guard/labels.rs`; the setting defaults to off). Treated fires (the guard
-   actually acted) stay excluded from labelling — the next message after an intervention is
-   confounded by that intervention, so it can't honestly score the question's own precision.
-2. **Every relapse evaluation records the evidence behind it.** With `semantic.relapse_evidence`
-   at `record` (the default; the setting also accepts `off` and `input`), the relapse question's
-   evaluation carries up to three similar earlier corrections (`semantic::Retriever`, the same
-   mechanism §2 uses) as `verdict_json.semantic.relapse` (`steerer/guard/semantic_evidence.rs`).
-   Nothing about the question's own gate or its input changes — this only makes the evidence
-   visible for later.
-3. **The operator can mark a delivered wake or append "right" or "wrong"** directly from the page
-   that shows it (`PATCH /api/steering/evaluations/{uuid}/label`), which writes
-   `label_source = operator` and feeds straight into that question's own precision.
+**The limit on notes per session.** A session that has already received its limit of steering notes
+inside the window (`steerer.session_note_limit`, three in an hour by default, counting every
+steerer) gets no more until the window moves on, and no steerer's model is asked about it. The rule
+is `steerer/note_policy.rs`.
 
-**The guard obeys the limit on notes per session.** A session that has already received its
-limit of steering notes inside the window (`steerer.session_note_limit`, three in an hour by
-default, counting every steerer) is not looked at by the guard until the window moves on, so
-those turn ends have no evaluation row in either arm. The fixed notes the guard sends are in
-`steerer/guard/nudges.rs`.
-
-**Notes from the other steerers are labelled from the session's whole reply.** The reply labeller
-waits for the turn that carried the note to end, reads everything the session wrote from the note
-to the end of that turn (labeller `reply-labeller-v2`, `steerer/reply_label/`), and replaces any
-label an older labeller version wrote in the last 72 hours.
-
-**Holdback:** a guard question's randomised holdback draw is its control arm — the honest way
-to know whether the nudge actually helped is to compare the holdback arm against the treated
-arm (§5's read point: 34 holdback events per question). `steerer.turn_guard.holdback_pct`
-(default 10, allowed 0 to 50, `steerer/guard/policy.rs`) sets the share of fires held back;
-raising it makes the holdback arm reach that read point faster at the cost of more
-un-nudged turns.
+**The label from the session's whole reply.** The reply labeller waits for the turn that carried the
+note to end, reads everything the session wrote from the note to the end of that turn (labeller
+`reply-labeller-v2`, `steerer/reply_label/`), and replaces any label an older labeller version wrote
+in the last 72 hours. The operator can also mark an evaluation "right" or "wrong"
+(`POST /api/steering/evaluations/{uuid}/label`), which writes `label_source = operator`. A steerer
+whose labelled notes are mostly wrong is switched off (`steerer/reply_label/demotion.rs`).
 
 ## 5. Measuring an action's effect, honestly
 
-Every lesson, directive and guard question gets an effect reading. The two kinds of action are
-measured differently because they *are* different:
-
-**Two kinds of action, two measures, one table.** A lesson or directive and a guard question are
-never measured the same way, on purpose:
-
-- **A lesson or directive** is observational — there's no holdback for it: nothing splits which
-  sessions get an approved lesson and which don't, so there's no control group to compare
-  against. It gets a **before/after corrected share**: the corrected share of judged turns in
-  the lesson's own project in the 14 days before it went live (promotion to `daily`), versus the
-  14 days after, reported with a 95% Newcombe (Wilson score) interval
-  (`store/persistence/improvement/effect.rs`, `interval.rs`). The read point is at least 20
-  judged turns on both sides — below that, the page says **"Not enough data yet"**, never a
-  number.
-- **A guard question** is randomised — every fire draws into a holdback or a treated arm before
-  anyone sees the outcome. It gets **only** a holdback-versus-treated risk-difference estimate,
-  with a bootstrap interval, read at 34 holdback events per question. A guard question is never
-  given a before/after share, because **the treated arm is confounded by the nudge itself**: the
-  whole point of the nudge is to change what happens next, so "after the guard started firing"
-  and "before" aren't comparable populations the way a lesson's before/after is — only the
-  randomised holdback arm gives an honest control.
-
-Either way, below its own read point the actions feed says "Not enough data yet" with the sample
-size, never a bare percentage; above it, a lesson/directive reads "fewer corrections" only when
-its interval excludes zero, and a guard question's holdback comparison reads the same way against
-its own bootstrap interval. The page states plainly that a lesson/directive reading is a
-before/after comparison, not a controlled trial — other things can move in the same window; a
-guard question's reading is the one place in this whole loop that *is* a controlled comparison.
+Every lesson and directive gets an effect reading. It is observational: nothing splits which
+sessions get an approved lesson and which don't, so there's no control group to compare against.
+The reading is a **before/after corrected share**: the corrected share of judged turns in the
+lesson's own project in the 14 days before it went live (promotion to `daily`), versus the 14 days
+after, reported with a 95% Newcombe (Wilson score) interval
+(`store/persistence/improvement/effect.rs`, `interval.rs`). The read point is at least 20 judged
+turns on both sides — below that, the page says **"Not enough data yet"** with the sample size,
+never a bare percentage. Above it, a reading says "fewer corrections" only when its interval
+excludes zero. The page states plainly that this is a before/after comparison, not a controlled
+trial — other things can move in the same window.
 
 The weekly corrected-share trend (overall and per project, from the existing `eval.rates`
 `base_rate` rows) sits alongside the actions on the same page, with a marker for the week each
@@ -311,15 +266,10 @@ does not repeat the work on each lesson.
 **Sessions › What the judge did** (`/sessions/improvement`) is the landing page: what mike did
 with the turns you corrected, what still waits on you, and whether you're being corrected
 less. A summary strip sits on top, then three parts: **Waiting for you** (tabs for lesson
-candidates, guard nudges with no verdict yet and directive proposals — approve, reject, or
-answer them right there; the open tab is in `?waiting=`), **What you keep saying** (instructions
+candidates and directive proposals — approve or reject them right there; the open tab is in
+`?waiting=`), **What you keep saying** (instructions
 you repeated, from `/api/improvement/repeats`) and, in a side rail, **Is it getting better**
 (the trend and the per-action effect table).
-
-**Sessions › What the judge did › Guard** (`/sessions/improvement/guard`) is one panel per
-turn-guard question: its mode, how often it fires, how often it's right, the holdback arm and
-effect, relapse-evidence progress, and every wake/append it has delivered with a "was this
-right?" control.
 
 **Sessions › What the judge did › One lesson** (`/sessions/improvement/lessons/[id]`) is a
 single candidate or lesson: the rule (editable before approval), the turn it came from, similar
@@ -334,10 +284,6 @@ live under it (`/sessions/labelling/accuracy`).
 - **Directives without a project.** Approving a directive proposal requires at least one
   target project (`target_project_ids` must not be empty), so a directive with no associated
   project cannot be approved.
-- **`input` mode for relapse evidence.** `semantic.relapse_evidence` accepts `input`, whose
-  description says it adds the best neighbour to the guard's prompt, but the guard reads the
-  setting only to skip (`off`) or record the evidence (§4); nothing feeds it into the guard's
-  gate or the model's input.
 
 ## 8. Settings that govern the loop, with shipped defaults
 
@@ -350,9 +296,6 @@ live under it (`/sessions/labelling/accuracy`).
 | `judge_lessons.maintenance_max_per_day` | 400 |
 | `lessons.shape.max_chars` | 500 |
 | `lessons.skills.max_per_project` | 12 |
-| `steerer.turn_guard.label_live_passes` | off |
-| `steerer.turn_guard.holdback_pct` | 10 |
 | `steerer.session_note_limit` | 3 per hour |
-| `semantic.relapse_evidence` | record |
 
 Every one of these is a live `/settings` value, changeable by the operator at any time.

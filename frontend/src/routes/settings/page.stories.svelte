@@ -17,7 +17,6 @@
 		{ key: 'db_resync', enabled: true, scope: 'global', applies: 'on_restart' },
 		{ key: 'dossier_builder', enabled: true, scope: 'global', applies: 'immediate' },
 		{ key: 'fleet_auto_start', enabled: true, scope: 'global', applies: 'immediate' },
-		{ key: 'turn_guard', enabled: false, scope: 'global', applies: 'immediate' },
 		{ key: 'wright', enabled: true, scope: 'global', applies: 'immediate' }
 	];
 
@@ -286,7 +285,6 @@
 			'starts a fleet as soon as its description is complete'
 		);
 		await expect(section?.textContent).toContain('mike fleet start');
-		await expect(section?.textContent).toContain('Turn guard');
 		await expect(section?.textContent).toContain('Wright');
 		const toggle = section?.querySelector('[role="switch"][aria-label^="fleet_auto_start"]');
 		await expect(toggle).not.toBeNull();

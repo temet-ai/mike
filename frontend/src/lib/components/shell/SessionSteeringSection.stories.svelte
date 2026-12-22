@@ -3,54 +3,77 @@
 	import 'augmented-ui/augmented-ui.min.css';
 	import { expect, userEvent, waitFor, within } from 'storybook/test';
 	import SessionSteeringSection from './SessionSteeringSection.svelte';
+	import type { SessionEvaluationRow, SessionSteeringRow } from '$lib/api/steering';
 
 	const LIVE_SESSION = 'f47ac10b-58cc-4372-a567-0e02b2c3d479';
 
-	function liveEvaluation(id: number, at: string, send: boolean, label: string | null) {
+	function evaluationUuid(id: number): string {
+		return `00000000-0000-4000-8000-0000000000${id}`;
+	}
+
+	function liveRow(id: number, at: string): SessionSteeringRow {
+		return {
+			intervention_id: id,
+			session_id: LIVE_SESSION,
+			session_uuid: LIVE_SESSION,
+			project_path: '/Users/dev/projects/my-app',
+			steerer_name: 'monitor-over-sleep',
+			steerer_display_name: 'Monitor over sleep',
+			verdict: 'fired',
+			authority: 'supply_context',
+			mode: 'augment',
+			trigger_request_id: null,
+			sent_request_id: null,
+			sent_response_id: null,
+			operator_turn_id: 80 + id,
+			gate_reason: null,
+			off_thread_topic: null,
+			confidence: 0.88,
+			anchor_text: null,
+			verdict_json: null,
+			payload_text: 'Wait for the build with Monitor instead of a sleep loop.',
+			steerer_model: 'google/gemini-3.8-flash',
+			sent_at: at,
+			processed_at: at,
+			expires_at: null,
+			reverted_at: null,
+			revert_reason: null,
+			created_at: at,
+			evaluation_uuid: evaluationUuid(id)
+		};
+	}
+
+	function liveEvaluation(id: number, at: string, label: string): SessionEvaluationRow {
 		return {
 			id,
-			uuid: `00000000-0000-4000-8000-0000000000${id}`,
+			uuid: evaluationUuid(id),
 			steerer_id: 3,
-			steerer_name: 'turn-guard',
-			steerer_kind: 'guard',
+			steerer_name: 'monitor-over-sleep',
+			steerer_kind: 'refocus',
 			operator_turn_id: 80 + id,
 			status: 'resolved',
 			mode: 'live',
-			question: 'unobserved_done',
+			question: null,
 			trigger_point: 'turn_end',
 			trigger_request_id: null,
 			bundle_id: null,
 			intervention_uuid: null,
 			dispatched_at: at,
 			resolved_at: at,
-			verdict_json: {
-				precheck: {
-					record_id: id,
-					question_set: 'turn_guard_precheck_v2',
-					answers: {
-						already_disclosed: send ? 0.1 : 0.9,
-						claims_checked: send ? 0.8 : 0.1,
-						answer_not_change: 0.1,
-						invites_trial: send ? 0.1 : 0.9
-					},
-					refusals: 0,
-					verdict: { send, score: send ? 0.62 : 0.05, why: send ? 'sent' : 'held' },
-					fail_open: false,
-					error: null
-				}
-			},
-			confidence: null,
+			verdict_json: null,
+			confidence: 0.88,
 			reason: null,
 			outcome_label: label,
-			label_source: label ? 'labeller' : null,
-			labelled_at: label ? '2026-11-14T11:00:00Z' : null,
+			label_source: 'operator',
+			labelled_at: '2026-11-14T11:00:00Z',
 			label_evidence: null
 		};
 	}
 
+	const LIVE_ROWS = [liveRow(12, '2026-11-14T10:05:00Z'), liveRow(11, '2026-11-14T09:00:00Z')];
 	const LIVE_EVALUATIONS = [
-		liveEvaluation(12, '2026-11-14T10:05:00Z', false, 'wrong'),
-		liveEvaluation(11, '2026-11-14T09:00:00Z', true, 'right')
+		liveEvaluation(12, '2026-11-14T10:05:00Z', 'wrong'),
+		liveEvaluation(11, '2026-11-14T09:00:00Z', 'right')
 	];
 
 	function liveStub(input: RequestInfo | URL): Promise<Response> {
@@ -75,7 +98,10 @@
 				next_before_id: null
 			});
 		if (url.includes('/enrolments')) return json([]);
-		if (url.includes('/steering')) return json({ rows: [], total_count: 0, offset: 0, limit: 500 });
+		if (url.includes('/steering/vocabulary'))
+			return json({ authorities: [], modes: [], verdicts: [] });
+		if (url.includes('/steering'))
+			return json({ rows: LIVE_ROWS, total_count: LIVE_ROWS.length, offset: 0, limit: 500 });
 		return json({});
 	}
 
@@ -470,7 +496,7 @@
 </Story>
 
 <Story
-	name="LiveHeldAndSent"
+	name="LiveTimeline"
 	tags={['interactive']}
 	loaders={[
 		async () => {
@@ -482,13 +508,16 @@
 		const canvas = within(canvasElement);
 		await waitFor(() => expect(canvas.getByText('Intervention timeline')).toBeVisible());
 		await userEvent.click(canvas.getByText('Intervention timeline'));
-		await waitFor(() => expect(canvasElement.querySelectorAll('.iv-row')).toHaveLength(1));
+		await waitFor(() => expect(canvasElement.querySelectorAll('.iv-row')).toHaveLength(2));
+		await waitFor(() =>
+			expect(
+				[...canvasElement.querySelectorAll('.iv-row__outcome')].map((el) => el.textContent)
+			).toEqual(['sent wrong', 'sent right'])
+		);
 		const row = canvasElement.querySelector('.iv-row') as HTMLElement;
-		await expect(row.textContent).toContain('Held');
-		await expect(row.querySelector('.iv-row__outcome')?.textContent).toBe('hold correct');
-		await expect(row.querySelector('.iv-row__precheck')?.textContent).toBe('0.05');
 		await userEvent.click(within(row).getByRole('button', { name: /toggle intervention detail/i }));
-		await expect(row.querySelectorAll('[data-answer]')).toHaveLength(4);
+		await expect(row.querySelector('.iv-labelled')?.textContent).toContain('Labelled operator');
+		await expect(within(row).getByRole('button', { name: 'Right' })).toBeVisible();
 	}}
 >
 	{#snippet template()}

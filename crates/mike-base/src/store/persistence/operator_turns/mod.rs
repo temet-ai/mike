@@ -71,14 +71,12 @@ pub struct QuiescentTurnRow {
     pub end_request_id: i64,
     pub steerer_id: i64,
     pub idle_seconds: i64,
-    pub question: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QuiescenceTarget {
     pub steerer_id: i64,
     pub idle_after_secs: i64,
-    pub question: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]

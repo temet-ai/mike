@@ -6,7 +6,6 @@
 	import {
 		ACTION_EFFECTS,
 		DIRECTIVE_PROPOSALS,
-		GUARD_WAKES,
 		LESSON_CANDIDATES,
 		IMPROVEMENT_SUMMARY,
 		TREND_RESPONSE
@@ -18,8 +17,6 @@
 		candidatesError: null,
 		proposals: DIRECTIVE_PROPOSALS,
 		proposalsError: null,
-		wakes: GUARD_WAKES,
-		wakesError: null,
 		summary: IMPROVEMENT_SUMMARY,
 		summaryError: null,
 		actions: ACTION_EFFECTS,
@@ -79,7 +76,7 @@
 		sveltekit_experimental: {
 			state: {
 				page: {
-					url: new URL('http://localhost/sessions/improvement?waiting=nudges'),
+					url: new URL('http://localhost/sessions/improvement?waiting=directives'),
 					params: {}
 				}
 			},
@@ -102,10 +99,9 @@
 		await expect(strip.getByText('25%')).toBeInTheDocument();
 
 		const lessonsTab = canvas.getByRole('tab', { name: /Lessons/ });
-		const nudgesTab = canvas.getByRole('tab', { name: /Nudges/ });
-		await expect(nudgesTab).toHaveAttribute('aria-selected', 'true');
-		await expect(canvas.getByTestId('guard-marks-effect')).toBeVisible();
-		await expect(canvas.getByText('Not ready to answer yet')).toBeVisible();
+		const directivesTab = canvas.getByRole('tab', { name: /Directives/ });
+		await expect(directivesTab).toHaveAttribute('aria-selected', 'true');
+		await expect(canvas.getByText(/Never run `scripts\/gate` in a working tree/)).toBeVisible();
 
 		await userEvent.click(lessonsTab);
 		await expect(lessonsTab).toHaveAttribute('aria-selected', 'true');
@@ -116,14 +112,14 @@
 			})
 		);
 		await expect(lessonsTab).toHaveTextContent('Lessons4');
-		const nudgesLeft = nudgesTab.getBoundingClientRect().left;
+		const directivesLeft = directivesTab.getBoundingClientRect().left;
 
 		const firstLesson = canvas.getAllByRole('article')[0]!;
 		await userEvent.click(within(firstLesson).getByRole('button', { name: 'Approve' }));
 		await waitFor(() => expect(within(firstLesson).getByText('Approved')).toBeInTheDocument());
 		await expect(lessonsTab).toHaveTextContent('Lessons3');
 		await expect(strip.getByRole('button', { name: /^Lessons: 3\./ })).toBeInTheDocument();
-		await expect(nudgesTab.getBoundingClientRect().left).toBe(nudgesLeft);
+		await expect(directivesTab.getBoundingClientRect().left).toBe(directivesLeft);
 		await expect(canvas.getAllByRole('article')[0]).toBe(firstLesson);
 
 		await expect(canvas.getByText(/Fewer corrections:/)).toBeInTheDocument();

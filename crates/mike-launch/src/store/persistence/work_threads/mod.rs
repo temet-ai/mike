@@ -8,7 +8,6 @@ use super::PersistError;
 pub mod candidates;
 pub mod cards;
 pub mod checkpoint;
-pub mod criteria;
 pub mod entry;
 pub mod import;
 pub mod lock;

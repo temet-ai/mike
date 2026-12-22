@@ -6,8 +6,6 @@ use serde_json::Value;
 
 use crate::dossier::build::checks::check_kind;
 
-pub const TOOL_EFFECT_VERSION: i16 = 2;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ChangeKind {

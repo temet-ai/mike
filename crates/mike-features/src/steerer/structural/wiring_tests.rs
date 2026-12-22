@@ -2,10 +2,10 @@ use chrono::{DateTime, Utc};
 
 use super::never_fired::NeverFiredFinding;
 use super::wiring::{
-    CoverageRow, Finding, JobRow, PassOutcome, RetirementRow, ShadowQuestionRow, StageRow,
-    SteererActivityRow, ToggleRow, UnauditedFleet, coverage_findings, dormant_findings,
-    fleet_event_findings, job_findings, retirement_findings, shadow_findings, stage_findings,
-    toggle_findings, unaudited_fleet_findings,
+    CoverageRow, Finding, JobRow, PassOutcome, RetirementRow, StageRow, SteererActivityRow,
+    ToggleRow, UnauditedFleet, coverage_findings, dormant_findings, fleet_event_findings,
+    job_findings, retirement_findings, shadow_findings, stage_findings, toggle_findings,
+    unaudited_fleet_findings,
 };
 
 fn at(text: &str) -> anyhow::Result<DateTime<Utc>> {
@@ -102,17 +102,11 @@ fn toggle_off_longer_than_fourteen_days_is_a_finding_with_its_age() -> anyhow::R
 }
 
 #[test]
-fn shadow_question_and_shadow_only_steerer_are_findings_but_a_promoted_steerer_is_not()
--> anyhow::Result<()> {
+fn shadow_only_steerer_is_a_finding_but_a_promoted_steerer_is_not() -> anyhow::Result<()> {
     let now = at("2026-11-14T12:00:00Z")?;
-    let questions = [ShadowQuestionRow {
-        steerer: "turn-guard".to_owned(),
-        question: "relapse".to_owned(),
-        updated_at: at("2026-10-16T08:20:50Z")?,
-    }];
     let steerers = [
         SteererActivityRow {
-            name: "turn-guard".to_owned(),
+            name: "monitor-over-sleep".to_owned(),
             shadow: 52052,
             live: 22862,
             first_shadow: Some(at("2026-09-29T10:53:00Z")?),
@@ -126,12 +120,9 @@ fn shadow_question_and_shadow_only_steerer_are_findings_but_a_promoted_steerer_i
             last_evaluation: Some(now),
         },
     ];
-    let findings = shadow_findings(&questions, &steerers, now);
+    let findings = shadow_findings(&steerers, now);
     let subjects: Vec<&str> = findings.iter().map(|f| f.subject.as_str()).collect();
-    assert_eq!(
-        subjects,
-        vec!["question:turn-guard/relapse", "steerer:candidate"]
-    );
+    assert_eq!(subjects, vec!["steerer:candidate"]);
     Ok(())
 }
 
@@ -140,7 +131,7 @@ fn steerer_without_an_evaluation_for_two_weeks_is_dormant() -> anyhow::Result<()
     let now = at("2026-11-14T12:00:00Z")?;
     let steerers = [
         SteererActivityRow {
-            name: "verifier".to_owned(),
+            name: "refocus".to_owned(),
             shadow: 0,
             live: 5982,
             first_shadow: None,
@@ -158,7 +149,7 @@ fn steerer_without_an_evaluation_for_two_weeks_is_dormant() -> anyhow::Result<()
     let [finding] = findings.as_slice() else {
         anyhow::bail!("expected one finding, got {findings:?}");
     };
-    assert_eq!(finding.subject, "steerer:verifier");
+    assert_eq!(finding.subject, "steerer:refocus");
     assert_eq!(finding.figure_value, 36.0);
     Ok(())
 }

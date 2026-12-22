@@ -35,8 +35,8 @@
 			subject_kind: 'steerer',
 			subject_key: '4',
 			op: 'update',
-			old_value: { id: 4, name: 'verifier', prompt: LONG_PROMPT },
-			new_value: { id: 4, name: 'verifier', prompt: LONG_PROMPT + ' v2' }
+			old_value: { id: 4, name: 'monitor-over-sleep', prompt: LONG_PROMPT },
+			new_value: { id: 4, name: 'monitor-over-sleep', prompt: LONG_PROMPT + ' v2' }
 		}),
 		row(29, { via: 'sql', actor: null }),
 		row(28, {

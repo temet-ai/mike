@@ -887,6 +887,12 @@ replacement. Partial due/expiry indexes select active work; inactive session his
 one task per session. Roster completion and its protected session-goal update share one transaction.
 See [Scoped work](SCOPED_WORK.md) for ownership and extension boundaries.
 
+`20261231212601_session_work_without_guard_label.sql` is the last to replace the functions that fill the
+queue: `state.turn_changed`, `state.facts_changed`, `state.session_label_input`, `state.queue_session_input`
+and `state.finish_session_input`, with the views `state.session_work_standing` and `state.actor_work`.
+Rows with `actor_kind = 'turn_guard_label'` are history: nothing queues that job, and the migration closed
+its open rows as `retired`. Label work comes only from `reply_label`.
+
 `last_result` is the result of the last finished input. For the turn judge and the session judge it can
 also be `session_quiet` or `session_kind`: the row was settled as `waiting` with its inputs unfinished,
 because the claim leaves it out. See [Work the judges leave out](SCOPED_WORK.md#work-the-judges-leave-out).
@@ -912,7 +918,8 @@ input waits. See [Waiting without asking again](SCOPED_WORK.md#waiting-without-a
 What one actor has concluded about one session, or a project review about its project's lessons
 (`20261231211100`), one row per accepted version (`20261231210800`). Rows are only added. See
 [Continuing actor threads](SCOPED_WORK.md#continuing-actor-threads) and
-[Project lesson review](SCOPED_WORK.md#project-lesson-review).
+[Project lesson review](SCOPED_WORK.md#project-lesson-review). Project reviews are the only writer: rows
+with a `work_id` are the saved assessments of a removed steerer, kept as history.
 
 | Column | Type | Purpose |
 |---|---|---|
@@ -927,7 +934,7 @@ What one actor has concluded about one session, or a project review about its pr
 | `through_ask_id` | `BIGINT` | The newest entry of the ask ledger taken into account |
 | `fence` | `BIGINT NOT NULL` | The claim that saved it |
 | `rubric`, `model` | `TEXT NOT NULL` | The question set with a hash of the prompt, and the model that answered last |
-| `conversation` | `JSONB` | The provider conversation the next call may fork from |
+| `conversation` | `JSONB` | The provider conversation a session row was continued from; history, null on project rows |
 | `read_calls` | `BIGINT[] NOT NULL` | `tools.uses` ids this version read, or `memory.supplied_items` ids for a project review, at most 500 |
 | `body` | `JSONB NOT NULL` | The assessment |
 | `created_at` | `TIMESTAMPTZ NOT NULL` | When |
@@ -2416,7 +2423,7 @@ Added by `20260625000007_stream_blocks.sql`. Closed lookup of assembled content-
 `responses.stream_blocks.block_type_id`; mirrors the CHECK/FK pattern of the legacy
 `responses.stream_delta_types`, whose `input_json` delta kind folds into the `tool_use` block kind.
 Joined by name wherever a turn's text is assembled (`store/persistence/assemble/`,
-`turn_facts/text_facts.sql`, `turn_lifecycle/materialize.sql`, `steering/guard/replay_turns.sql`).
+`turn_facts/text_facts.sql`, `turn_lifecycle/materialize.sql`).
 
 | Column | Type | Purpose |
 |---|---|---|
@@ -4596,47 +4603,39 @@ The ask ledger gains the request that carried each ask and who set its kind. `ki
 
 `operator_turn_id` is now filled by the dossier builder, which links each row to the turn its
 `request_id` opened. The steerer path appends with `request_id`; the builder path adds a row for an
-operator turn the steerer missed. The verifier and the intake author read only rows whose request is
-classified `operator` (`fetch_ask_ledger_for_model`); the inspection route returns every row with a
-`genuine` flag.
+operator turn the steerer missed. The inspection route returns every row with a
+`genuine` flag: true when the row's request is classified `operator` or has no classification
+(`fetch_ask_ledger_inspection`).
 
 ### `memory.acceptance_criteria_maps`
 
-Added in `20260820000002_acceptance_criteria_maps.sql` (GitHub issue temet-ai/mike-private#152). One authoring of a session's
-acceptance criteria from the operator's accumulated words only, by a worker that never sees the session's
-own restatement of the ask (`crates/mike-features/src/steerer/intake_criteria/`, called from
-`steerer/fleet/ask_ledger.rs` after an ask-ledger entry when `should_reauthor` says the newest entry is
-beyond `last_ask_entry_id`). The map is re-authored per operator turn as a new `version` rather than
-overwritten, so the change between versions stays visible; the newest version is what a stop is graded
-against (`steerer/fleet/verifier_judge.rs`, `store/persistence/verifier_replay.rs`). Written by
-`store/persistence/acceptance_criteria.rs`; read by `GET /api/sessions/{id}/acceptance-criteria` and the
-ask-ledger recount SQL (`ask_ledger_backfill/`).
+History: nothing reads or writes this table. Added in `20260820000002_acceptance_criteria_maps.sql`
+(GitHub issue temet-ai/mike-private#152). Each row is one version of a session's acceptance criteria, authored
+from the operator's accumulated words only; a later ask added a new `version` and overwrote nothing.
 
 | Column | Type | Purpose |
 |---|---|---|
 | `id` | `BIGINT GENERATED ALWAYS AS IDENTITY` | Primary key |
 | `session_id` | `BIGINT NOT NULL` | FK → `sessions.sessions(id)` ON DELETE CASCADE |
 | `version` | `INTEGER NOT NULL` | 1 for the first authoring, incrementing per re-author |
-| `ask_entry_count` | `INTEGER NOT NULL` | How many ask-ledger entries the worker was shown |
+| `ask_entry_count` | `INTEGER NOT NULL` | How many ask-ledger entries the writer was shown |
 | `model` | `TEXT NULL` | The model that authored it |
 | `output_tokens` | `INTEGER NULL` | Output tokens billed; NULL when the provider reported no usage |
 | `created_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
-| `last_ask_entry_id` | `BIGINT NULL` | Added by `20261007100000_acceptance_criteria_last_ask_entry.sql` and backfilled from `memory.ask_ledger_entries`; the newest entry the authoring saw, so a later entry triggers a re-author. No FK |
+| `last_ask_entry_id` | `BIGINT NULL` | Added by `20261007100000_acceptance_criteria_last_ask_entry.sql` and backfilled from `memory.ask_ledger_entries`; the newest entry the authoring saw. No FK |
 
 **Constraints:**
 - `acceptance_criteria_maps_version_positive`: `version >= 1`
-- `acceptance_criteria_maps_session_version_uniq`: UNIQUE `(session_id, version)` — also serves the newest-version lookup
+- `acceptance_criteria_maps_session_version_uniq`: UNIQUE `(session_id, version)`
 
 ---
 
 ### `memory.acceptance_criteria`
 
-Added in `20260820000002_acceptance_criteria_maps.sql` (issue temet-ai/mike-private#152). One criterion within a map, as a row
-rather than a jsonb entry because each carries its own provenance and must be individually addressable.
-`operator` restates something the operator said, with the words in `operator_span`; `inferred` came from
-repo context and is what an operator should look at first. Issue temet-ai/mike-private#153 requires each criterion to name the
-state of the surface after the change, never the artifact added (`steerer/criteria_contract.rs` rejects
-artifact-scoped criteria before they are stored).
+History: nothing reads or writes this table. Added in `20260820000002_acceptance_criteria_maps.sql` (issue
+temet-ai/mike-private#152). One criterion within a map, as a row rather than a jsonb entry because each carries its
+own provenance. `operator` restates something the operator said, with the words in `operator_span`;
+`inferred` came from repo context.
 
 | Column | Type | Purpose |
 |---|---|---|
@@ -4654,7 +4653,7 @@ artifact-scoped criteria before they are stored).
 - `acceptance_criteria_map_ord_uniq`: UNIQUE `(map_id, ord)`
 
 **Indexes:**
-- `idx_acceptance_criteria_map_ord`: `(map_id, ord)` (BTree) — the join from the newest map
+- `idx_acceptance_criteria_map_ord`: `(map_id, ord)` (BTree)
 
 ---
 
@@ -5591,7 +5590,7 @@ allows.
 | `steerer_id` | `BIGINT NULL` | No FK — see grain note above |
 | `operator_turn_id` | `BIGINT NULL` | No FK — see grain note above |
 | `request_body` | `JSONB NULL` | Added in `20260902000001_llm_calls_request_body.sql`. The full outbound request body (system + messages + parameters) exactly as sent, captured once by `crates/mike/src/llm/openrouter.rs` and stored unchanged — never a slice or a summary. `NULL` on rows predating this column and on refused calls, which never build a body in the first place. This is what lets the session judge's related-sessions block (the neighbour-session context spliced into the judge prompt) be read back off the live system after the fact. |
-| `actor` | `TEXT NULL` | Added in `20261216063401_llm_calls_actor.sql` (#634). The part of mike that made the call for a session: a decision point, a judge, a steerer, the turn guard or the roster side call, one of `session_state::actors::SESSION_ACTORS`. Set from the client's `LlmCallContext` beside `session_id`; `NULL` on calls made for no session and on rows before the column. |
+| `actor` | `TEXT NULL` | Added in `20261216063401_llm_calls_actor.sql` (#634). The part of mike that made the call for a session: a decision point, a judge, a steerer or the roster side call, one of `session_state::actors::SESSION_ACTORS`. Set from the client's `LlmCallContext` beside `session_id`; `NULL` on calls made for no session and on rows before the column. |
 | `machine_uuid` | `UUID NULL` | Added in `20261014130000_llm_worker_leases.sql`. The `machine_uuid` from `machine.json` of the proxy that made the call, filled by `PersistHandle::insert_llm_call`. `NULL` on rows recorded before the column existed and on rows from a proxy with no machine identity file. Not indexed: the per-machine audit reads a bounded time window through `idx_llm_calls_created_at`. |
 | `boot_id` | `BIGINT NULL` | Added in `20261217100000_llm_calls_boot_settings_version.sql` (#633). The `state.boots` id of the process that made the call (`mike_state::boot::current_boot()`), set by `PersistHandle::insert_llm_call`. No FK, no index; NULL on older rows |
 | `settings_version` | `BIGINT NULL` | Same migration. The version of the settings in force when the call was made (`in_force.version()` on the handle). No FK, no index; NULL on older rows |
@@ -5609,7 +5608,7 @@ permission, including an unavailable database. It does not count as an outbound 
 - `idx_llm_calls_role_created_at`: `(role, created_at)` (BTree) — backs the per-role spend rollup behind `GET /api/llm/spend`
 - `llm_calls_session_created_idx`: `(session_id, created_at) WHERE session_id IS NOT NULL` (`20261216063402`, built concurrently) — the session view's 24-hour call count and the session-actors figure
 
-**Function** `state.session_actor_figures(p_from timestamptz, p_to timestamptz) RETURNS TABLE(measure text, value bigint)` (`20261216063405`, replaced by `20261231210500` and `20261231211200`, #634): what the parts that act on a session did in a period, from `decisions.records` and `llm.calls`, so a period before the `actor` column reads the same way as one after. Measures: `calls_on_unattended_kinds` (judge, lesson-supply and who-wrote-this calls on print, ask_kit, wright_engineer, codex and agy sessions), `calls_after_quiet_day` (the same calls made more than 24 h after the session's previous request); both leave out the verdicts `supply_verdict_history` gives on old sessions. Further measures: `turns_judged_twice` (turns with more than one live verdict for one bundle, the first in the period), `lesson_questions_repeated_in_context` (lesson-supply questions about a lesson already asked about in the same session context), `session_calls_without_session` (calls whose actor acts on one session and that carry no session), `max_calls_one_session_24h` (the most `llm.call_attempts` of one session in the 24 hours up to a call of the period, without the actors admission leaves out) and `daily_call_cap` (the setting in force). Its actor list mirrors `SESSION_ACTORS`, checked by `session_actor_names_match_figure_sql`.
+**Function** `state.session_actor_figures(p_from timestamptz, p_to timestamptz) RETURNS TABLE(measure text, value bigint)` (`20261216063405`, replaced by `20261231210500`, `20261231211200` and `20261231212600`, #634): what the parts that act on a session did in a period, from `decisions.records` and `llm.calls`, so a period before the `actor` column reads the same way as one after. Measures: `calls_on_unattended_kinds` (judge, lesson-supply and who-wrote-this calls on print, ask_kit, wright_engineer, codex and agy sessions), `calls_after_quiet_day` (the same calls made more than 24 h after the session's previous request); both leave out the verdicts `supply_verdict_history` gives on old sessions. Further measures: `turns_judged_twice` (turns with more than one live verdict for one bundle, the first in the period), `lesson_questions_repeated_in_context` (lesson-supply questions about a lesson already asked about in the same session context), `session_calls_without_session` (calls whose actor acts on one session and that carry no session; since `20261231212600` only the actors that still exist are counted), `max_calls_one_session_24h` (the most `llm.call_attempts` of one session in the 24 hours up to a call of the period, without the actors admission leaves out) and `daily_call_cap` (the setting in force). Its actor list mirrors `SESSION_ACTORS`, checked by `session_actor_names_match_figure_sql`.
 
 **Function** `state.milestone_measures(p_from timestamptz, p_to timestamptz) RETURNS TABLE(measure text, value numeric, detail jsonb)` (`20261217100002`, #633): the milestone's measures for a period, STABLE, no stored baseline. Rows: `repeated_blocks` and `repeated_block_sessions` (`requests.injected_blocks` rows with `repeat_of_request_id`); `calls_on_unattended_kinds`, `calls_after_quiet_day`, `turns_judged_twice`, `lesson_questions_repeated_in_context`, `session_calls_without_session`, `max_calls_one_session_24h` (from `state.session_actor_figures`); `unresolved_sessions` (`detail`: reason to sessions) and `misplaced_sessions` (from `projects.unresolved_breakdown`); `steerer_repeats_after_restart`, `steerer_repeats_other_times`, `turn_judge_repeats_per_hour_after_restart`, `turn_judge_repeats_per_hour_other_times` (`detail` per machine: `{repeats, hours}`; calls with no machine sit under `unknown`). "After restart" is the 30 minutes after a `state.boots` start on the call's machine. Reader: `crates/mike-base/src/store/persistence/state/milestone_measures.rs`, served by `GET /api/state/measures`.
 
@@ -5719,7 +5718,7 @@ One row per Jev call, for every outcome, written by `OpenRouterClient::decide` a
 |---|---|---|
 | `id` | `BIGSERIAL PRIMARY KEY` | |
 | `created_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
-| `point` | `TEXT NOT NULL` | The decision point, such as `turn_guard_precheck`, `turn_judge` or `fleet_effort`; CHECK `point ~ '^[a-z][a-z0-9_]{1,62}$'`. The registered points are `POINTS` and `FLEET_POINTS` in `crates/mike-base/src/settings/meta_decisions.rs` plus `turn_guard_precheck` |
+| `point` | `TEXT NOT NULL` | The decision point, such as `turn_judge`, `text_origin` or `fleet_effort`; CHECK `point ~ '^[a-z][a-z0-9_]{1,62}$'`. The registered points are `POINTS` in `crates/mike-base/src/settings/meta_decisions.rs` and `FLEET_POINTS` in `crates/mike-base/src/settings/meta_decisions_fleet.rs`; rows of other points are history |
 | `mode` | `TEXT NOT NULL` | CHECK `IN ('shadow', 'on', 'replay', 'cli')` |
 | `question_set`, `question_set_hash` | `TEXT NOT NULL` | The point's question-set name (bumped with every wording change) and the first 8 bytes of the SHA-256 of the questions sent |
 | `thresholds` | `JSONB NOT NULL DEFAULT '{}'` | The thresholds the caller composed with, such as `{"hold_below": 0.3}` |
@@ -5746,14 +5745,14 @@ Indexes: `idx_decision_records_point_created` `(point, created_at)`; `idx_decisi
 
 ### `decisions.outcomes`
 
-Labels for records, many per record and never overwritten. `decisions_loop` copies the turn guard's labels in from `steering.evaluations` by `evaluation_uuid`, and writes downstream labels from the operator's reaction, supplied-item verdicts, lesson and placement reviews, later checks and project or thread changes (see "Jev decision points: where each outcome comes from" in [`ARCHITECTURE.md`](ARCHITECTURE.md)).
+Labels for records, many per record and never overwritten. `decisions_loop` writes downstream labels from the operator's reaction, supplied-item verdicts, lesson and placement reviews, later checks and project or thread changes (see "Jev decision points: where each outcome comes from" in [`ARCHITECTURE.md`](ARCHITECTURE.md)).
 
 | Column | Type | Notes |
 |---|---|---|
 | `id` | `BIGSERIAL PRIMARY KEY` | |
 | `record_id` | `BIGINT NOT NULL` | FK → `decisions.records(id)` |
 | `label` | `TEXT NOT NULL` | CHECK `btrim(label) <> ''` |
-| `label_source` | `TEXT NOT NULL` | CHECK `btrim(label_source) <> ''`; for example `turn_guard_label`, `tool_name_rule`, `jev_after_stream` |
+| `label_source` | `TEXT NOT NULL` | CHECK `btrim(label_source) <> ''`; for example `hand_verdict`, `tool_name_rule`, `jev_after_stream` |
 | `evidence` | `JSONB NOT NULL DEFAULT '{}'` | |
 | `labelled_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
 
@@ -5769,11 +5768,11 @@ One row per `decisions_loop` run. The loop reads the newest `finished_at` to kno
 | `started_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
 | `finished_at` | `TIMESTAMPTZ NULL` | NULL while the run is going |
 | `machine_uuid` | `UUID NULL` | |
-| `report` | `JSONB NOT NULL DEFAULT '{}'` | Per-point counts, AUROC, holds labelled and how many held a wrong nudge with its Wilson lower bound, labels per day, days until 30 labels, findings |
+| `report` | `JSONB NOT NULL DEFAULT '{}'` | Per-point counts, AUROC, the share of applied decisions that were right with its Wilson lower bound, labels per day, labels still short of 30, findings |
 
 ### Changes the same migration makes elsewhere
 
-`steering.evaluations`: `evaluations_arm_check` becomes `CHECK (arm IS NULL OR arm IN ('treated', 'holdback', 'precheck_held'))`, where `precheck_held` marks a live turn-guard fire the pre-check held and never delivered. `evaluations_auto_label_shadow_only` becomes `CHECK (label_source IS NULL OR label_source NOT IN ('next_message', 'session_end') OR mode = 'shadow' OR COALESCE(arm, '') IN ('holdback', 'precheck_held') OR intervention_uuid IS NULL)`, so a `precheck_held` row takes an automatic label like a holdback row. The partial index `idx_evaluations_unlabelled_precheck_held` on `(dispatched_at)` where `outcome_label IS NULL AND arm = 'precheck_held' AND status <> 'dispatched'` lets the labeller find those rows.
+`steering.evaluations`: `evaluations_arm_check` becomes `CHECK (arm IS NULL OR arm IN ('treated', 'holdback', 'precheck_held'))`, where `precheck_held` marks a fire that was held and never delivered; only history rows carry an `arm`. `evaluations_auto_label_shadow_only` becomes `CHECK (label_source IS NULL OR label_source NOT IN ('next_message', 'session_end') OR mode = 'shadow' OR COALESCE(arm, '') IN ('holdback', 'precheck_held') OR intervention_uuid IS NULL)`.
 
 `wright.checks`: the migration seeds `decisions_health` (source `capture_db`, daily, params `max_failure_share` 0.2 and `window_hours` 24; later migrations add `min_silent_calls` 20 and `fleet_points`, the points whose silence is judged only while fleets work).
 
@@ -5783,7 +5782,7 @@ The fleet layer's migration `20261114190000_fleet_decisions.sql` adds `mailbox.m
 
 ## Domain: `steering`
 
-Tracks steerer definitions, intervention attribution, and verifier fire events.
+Tracks steerer definitions, steerer evaluations and the notes that came of them.
 
 ### `steering.authorities` (vocab)
 
@@ -5825,7 +5824,18 @@ Seeded: `fired` (1), `suppressed_debounce` (2), `suppressed_arbitration` (3), `n
 
 One row per steerer definition. Steerers are intervention agents that can be enabled/disabled and deleted.
 
-Every insert, delete and changing update publishes `proxy.row_changed` (table `steerers`, `20261120167100`); `guard_steerer` keeps the turn-guard row in memory until it arrives, instead of reading it on every cross-session tick, label pass and demotion check.
+Every insert, delete and changing update publishes `proxy.row_changed` (table `steerers`, `20261120167100`).
+
+`20261231212602_remove_verifier_and_turn_guard.sql`:
+
+- deletes the `verifier` and `turn_guard` steerers that nothing refers to, and marks the others deleted
+  (`enabled = false`, `deleted_at` set) so their evaluations, interventions, thresholds and promotions stay;
+- deletes the `steering.question_policies` rows with no promotion, the `turn_guard` toggle and 33 settings,
+  from `config.settings` and `config.machine_settings`;
+- clears the open alarms of the kinds `steer_question_eligible`, `steer_holdback_harm` and
+  `steer_wrong_wake_ceiling`, and the open `steer_question_demoted` ones that name no steerer;
+- drops two views, eight indexes of `steering.evaluations` and two of `steering.interventions`, and changes three
+  Wright checks (see [`wright.checks`](#wrightchecks)).
 
 | Column | Type | Purpose |
 |---|---|---|
@@ -5845,9 +5855,9 @@ Every insert, delete and changing update publishes `proxy.row_changed` (table `s
 | `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT NOW()` | |
 | `prompt` | `TEXT NULL` | Operator-authored system prompt (tier 1 of `resolve_verdict_system_prompt`); non-NULL/non-empty wins over the agent-composition lookup and the static default |
 | `deleted_at` | `TIMESTAMPTZ NULL` | Terminal soft-delete marker; NULL = live, non-NULL = deleted |
-| `kind` | `TEXT NOT NULL DEFAULT 'refocus'` | Steerer discriminator; `refocus` \| `memory_keeper` \| `verifier` (`steerers_kind_check` CHECK) |
-| `auto_enrol` | `BOOLEAN NOT NULL DEFAULT FALSE` | `TRUE` auto-enrols every new session at session start (the generic replacement for the old `verifier` always-on special case) |
-| `trigger_point` | `TEXT NOT NULL DEFAULT 'response'` | Which event type fires this steerer; `user_prompt` \| `response` (`steerers_trigger_point_check` CHECK) |
+| `kind` | `TEXT NOT NULL DEFAULT 'refocus'` | Steerer discriminator; `refocus` \| `memory_keeper`, plus `verifier` and `turn_guard`, which only deleted rows kept as history carry (`steerers_kind_check` CHECK) |
+| `auto_enrol` | `BOOLEAN NOT NULL DEFAULT FALSE` | `TRUE` auto-enrols every new session at session start |
+| `trigger_point` | `TEXT NOT NULL DEFAULT 'response'` | Which event type fires this steerer; `user_prompt` \| `response` \| `turn_end` (`steerers_trigger_point_check` CHECK) |
 | `invocation` | `TEXT NOT NULL DEFAULT 'every_turn'` | `every_turn` judges every matched event; `pattern` judges only when `pattern` keywords match (`steerers_invocation_check` CHECK) |
 | `pattern` | `TEXT NULL` | Newline-separated keyword/regex list gating evaluation when `invocation='pattern'`; NULL when `invocation='every_turn'` |
 | `project_id` | `BIGINT NULL` | FK → `projects.projects(id)` ON DELETE CASCADE; NULL = global (fires/enrols across every project); set = confines auto-enrolment to that project's sessions |
@@ -5915,22 +5925,22 @@ the captured response. Written best-effort from `fleet.rs` after evaluation comp
   accepted the request carrying the nudge. NULL = sent but not yet confirmed, or never sent.
 - `processed_at`: timestamp of confirmed delivery (set alongside `delivered_request_id`).
 
-The delivery rate is exposed via `steering.verifier_rate_v`, which counts `delivered_request_id IS NOT NULL`
-(confirmed deliveries).
+`delivery_channel` says how a note reaches the session: `append` is queued for the session's next
+request; NULL is delivered when the steerer fires; `wake` is on history rows only.
 
 | Column | Type | Purpose |
 |---|---|---|
 | `id` | `BIGINT GENERATED ALWAYS AS IDENTITY` | Primary key |
 | `uuid` | `UUID NOT NULL DEFAULT gen_random_uuid() UNIQUE` | Stable surrogate |
 | `steerer_id` | `BIGINT NOT NULL` | FK → `steering.steerers(id)` ON DELETE RESTRICT |
-| `enrolment_id` | `BIGINT NULL` | FK → `steering.enrolments(id)` ON DELETE CASCADE; NULL for enrolment-free fires (e.g. `verifier`) |
+| `enrolment_id` | `BIGINT NULL` | FK → `steering.enrolments(id)` ON DELETE CASCADE; NULL on older fires made without an enrolment |
 | `session_id` | `BIGINT NOT NULL` | FK → `sessions.sessions(id)` ON DELETE CASCADE |
 | `verdict_id` | `BIGINT NOT NULL` | FK → `steering.verdicts(id)` ON DELETE RESTRICT; outcome of the evaluation (`fired`, `suppressed_debounce`, `no_drift`, …) |
 | `mode_id` | `BIGINT NOT NULL` | FK → `steering.modes(id)` ON DELETE RESTRICT; steerer's mode at fire time |
 | `authority_id` | `BIGINT NOT NULL` | FK → `steering.authorities(id)` ON DELETE RESTRICT; steerer's authority at fire time |
 | `trigger_request_id` | `BIGINT NULL` | FK → `requests.requests(id)` ON DELETE SET NULL; the request that triggered the evaluation |
 | `gate_reason` | `TEXT NULL` | Why the config-driven gate suppressed or allowed evaluation |
-| `off_thread_topic` | `TEXT NULL` | Judge's description of what the session drifted into; empty/absent when not drifting |
+| `off_thread_topic` | `TEXT NULL` | History: the question or rule behind a note of the removed turn guard, and on older rows what the session drifted into. New rows leave it NULL |
 | `confidence` | `DOUBLE PRECISION NULL` | Judge model's confidence in the verdict, 0.0–1.0 (`interventions_confidence_range` CHECK) |
 | `verdict_json` | `JSONB NULL` | Raw judge verdict payload verbatim |
 | `model` | `TEXT NULL` | OpenRouter model id used for this evaluation's judge call |
@@ -5945,9 +5955,15 @@ The delivery rate is exposed via `steering.verifier_rate_v`, which counts `deliv
 | `reverted_at` | `TIMESTAMPTZ NULL` | When the intervention was reverted |
 | `revert_reason` | `TEXT NULL` | Why the intervention was reverted |
 | `created_at` | `TIMESTAMPTZ NOT NULL DEFAULT NOW()` | |
-| `missing_evidence` | `TEXT NULL` | Judge's description of the unbacked claim behind a `verifier` fire |
+| `missing_evidence` | `TEXT NULL` | History: the unbacked claim behind a fire of the removed `verifier` steerer. New rows leave it NULL |
 | `fired_response_id` | `BIGINT NULL` | FK → `responses.responses(id)` ON DELETE SET NULL; the assistant response evaluated by the steerer (response to `trigger_request_id`), distinct from `sent_response_id` |
 | `delivered_request_id` | `BIGINT NULL` | FK → `requests.requests(id)` ON DELETE SET NULL; request confirming delivery (confirmed) |
+| `pushed_at`, `acked_at` | `TIMESTAMPTZ NULL` | When the note was pushed to the session, and when that push was acknowledged |
+| `bundle_id` | `BIGINT NULL` | The judge configuration behind the fire |
+| `delivery_channel` | `TEXT NULL` | `append`, NULL, or `wake` on history rows; see above |
+| `addressed_to` | `TEXT NULL` | `session`, or `parent_for_actor` for a note about a sub-agent sent to its parent session |
+| `deliver_after`, `wake_state`, `wake_claimed_at`, `wake_resolved_at` | `TIMESTAMPTZ`, `TEXT`, `TIMESTAMPTZ`, `TIMESTAMPTZ`, all NULL | History: the deferred push of a wake. Nothing writes them |
+| `wake_attempts` | `SMALLINT NOT NULL` | History, as above |
 
 **Indexes:**
 - `idx_interventions_steerer_id`: `steerer_id` (BTree)
@@ -5967,57 +5983,56 @@ The delivery rate is exposed via `steering.verifier_rate_v`, which counts `deliv
 
 ---
 
-### `steering.thread_acceptance_criteria`
-
-Dropped by `20261111170900_work_threads_cleanup.sql` ([issue #67](https://github.com/temet-ai/mike/issues/67)).
-Added in `20260805300003_thread_acceptance_criteria.sql` to hold criteria parsed from worklog files;
-the verifier bridge reads `work.thread_acceptance_criteria` instead, and the dropping migration first
-copied each row whose slug names exactly one work thread that had no criteria.
-
----
-
 ### `steering.evaluations`
 
-**Generalised (JC14, migration `20260924220000_steering_evaluations_generalise.sql`).** Every steerer evaluated past its invocation gate now writes one row per question from `run_steerer_loop`, on every path (response, `turn_end`, `turn_closed`, quiescence), resolved with its verdict or abstention; the explicit verifier-only inserts in the same-request judge and the quiescence sweep are gone. New columns: `mode` (`live` or `shadow`; a shadow would-fire is `resolved_correction` with no intervention), `bundle_id` (no FK), `question`, `trigger_point`, `trigger_request_id` (no FK; `operator_turn_id` is its mapping: the request's own turn, else the latest turn of the session created at or before it), and the label columns `outcome_label`, `label_source`, `labelled_at`, `label_evidence`. CHECKs: the four label columns are all set or all NULL; a label needs a resolved row; `next_message` and `session_end` labels only on shadow rows. Indexes `(steerer_id, question, dispatched_at DESC)` and a partial `(dispatched_at)` over unlabelled resolved shadow rows. `steering.interventions` gains `delivery_channel` (NULL, `append`, `wake`) and `addressed_to` (NULL, `session`, `parent_for_actor`) in `20260924220100_steerer_delivery.sql`.
+Every evaluation of a steerer past its invocation gate, on every path (user prompt, response, turn end, turn
+closed, quiescence), live or shadow. A row starts `dispatched` and becomes `resolved_pass` or
+`resolved_correction` with its verdict or the reason nothing was judged. `steering.interventions` records live
+fires only, so a pass is written nowhere else. Added in `20260805400001_steering_evaluations.sql`
+([issue #117](https://github.com/temet-ai/mike-private/issues/117)) and generalised to all steerers in
+`20260924220000_steering_evaluations_generalise.sql`.
 
-Added in migration `20260805400001_steering_evaluations.sql` ([issue #117](https://github.com/temet-ai/mike-private/issues/117)).
-`steering.interventions` records FIRES only — a "pass" verdict (the common case) is written nowhere else,
-so the SPA had no signal to show while a completion-claim is being checked or once it clears clean. This
-table records every `verifier` evaluation ATTEMPT, `dispatched` at the same drain-time/quiescence-sweep
-call sites that invoke `steerer::fleet::judge_turn_close_now` (issue temet-ai/mike-private#120 AC2/AC5), then resolved to
-`resolved_pass` or `resolved_correction` once the judge call returns. `steering.interventions`'s
-fire-only semantics are unchanged — no columns added there, no rows implied.
-
-A `dispatched` row that never resolves (the judge call timed out and its future was dropped mid-flight) is
-left as-is rather than guessed at — it self-heals, since `GET /api/sessions/{id}/validation-status` always
-returns the row with the latest `dispatched_at`, and the next evaluation for the session (organic retry or
-the AC5 quiescence sweep) supersedes it.
+A `dispatched` row whose evaluation never finished stays as it is. A retry of the same session input takes the
+row over instead of adding one.
 
 | Column | Type | Purpose |
 |---|---|---|
 | `id` | `BIGINT GENERATED ALWAYS AS IDENTITY` | Primary key |
 | `uuid` | `UUID NOT NULL DEFAULT gen_random_uuid() UNIQUE` | Stable surrogate, returned to the caller for `resolve_evaluation` |
-| `steerer_id` | `BIGINT NOT NULL` | FK → `steering.steerers(id)` ON DELETE RESTRICT; resolved internally to the seeded `verifier` steerer at insert time |
+| `steerer_id` | `BIGINT NOT NULL` | FK → `steering.steerers(id)` ON DELETE RESTRICT |
 | `session_id` | `BIGINT NOT NULL` | FK → `sessions.sessions(id)` ON DELETE CASCADE |
 | `operator_turn_id` | `BIGINT NOT NULL` | FK → `memory.operator_turns(id)` ON DELETE CASCADE; the turn being evaluated |
 | `status` | `TEXT NOT NULL` | `dispatched` \| `resolved_pass` \| `resolved_correction` (CHECK constraint) |
-| `intervention_uuid` | `UUID NULL` | FK → `steering.interventions(uuid)` ON DELETE SET NULL; set only for `resolved_correction` |
+| `intervention_uuid` | `UUID NULL` | FK → `steering.interventions(uuid)` ON DELETE SET NULL; set only for a live `resolved_correction` |
 | `dispatched_at` | `TIMESTAMPTZ NOT NULL DEFAULT NOW()` | |
 | `resolved_at` | `TIMESTAMPTZ NULL` | |
+| `verdict_json` | `JSONB NULL` | The whole verdict, or why nothing was judged. NULL until resolved, and when `steerer.retain_pass_verdicts` is off |
+| `confidence` | `DOUBLE PRECISION NULL` | The model's confidence in its verdict, 0 to 1 |
+| `reason` | `TEXT NULL` | The model's own reason |
+| `bundle_id` | `BIGINT NULL` | The judge configuration; no FK |
+| `mode` | `TEXT NOT NULL DEFAULT 'live'` | `live` \| `shadow`; a shadow would-fire is `resolved_correction` with no intervention |
+| `trigger_point` | `TEXT NULL` | `user_prompt` \| `response` \| `turn_end` \| `turn_closed` \| `quiescence` |
+| `trigger_request_id` | `BIGINT NULL` | The request that triggered the evaluation; no FK |
+| `session_input_id` | `BIGINT NULL` | FK → `state.session_inputs(id)` ON DELETE SET NULL; the queued input it answers |
+| `outcome_label` | `TEXT NULL` | `right` \| `wrong` \| `indeterminate` |
+| `label_source` | `TEXT NULL` | `operator`, `session_reply` (needs an intervention) or `replay`; `next_message` and `session_end` are history |
+| `labelled_at`, `label_evidence` | `TIMESTAMPTZ NULL`, `JSONB NULL` | The four label columns are all set or all NULL, and need a resolved row |
+| `question`, `arm`, `holdback_draw`, `arm_anchor_turn_id`, `due_at`, `reach_at_due` | NULL | History: set only on rows of the removed turn guard |
 
 **Indexes:**
 - `idx_evaluations_steerer_id`: `steerer_id` (BTree)
 - `idx_evaluations_operator_turn_id`: `operator_turn_id` (BTree)
-- `idx_evaluations_admitted_turn`: `operator_turn_id INCLUDE (steerer_id, question, trigger_point, dispatched_at, id) WHERE status <> 'dispatched' AND (mode = 'shadow' OR arm IN ('holdback', 'precheck_held'))` (BTree partial, `20261120160001`) — the newest admitted pass per turn for `guard_label_candidates`, read from the index
-- `idx_evaluations_session_dispatched`: `(session_id, dispatched_at DESC)` (BTree) — hot path for "latest evaluation for this session"
+- `idx_evaluations_session_dispatched`: `(session_id, dispatched_at DESC)` (BTree) — the newest evaluations of a session
+- `idx_evaluations_steerer_question_dispatched`: `(steerer_id, question, dispatched_at DESC)` (BTree)
 - `idx_evaluations_intervention_uuid`: `intervention_uuid WHERE NOT NULL` (BTree partial)
+- `idx_evaluations_reply_label_queue`: `dispatched_at WHERE intervention_uuid IS NOT NULL AND outcome_label IS NULL` (BTree partial)
+- `evaluation_input_question`: UNIQUE `(session_input_id, question) NULLS NOT DISTINCT WHERE session_input_id IS NOT NULL` — one row per input
 
-Exposed read-only via `GET /api/sessions/{id}/validation-status` (`Coverage::Exempt` — SPA-driven, not
-surfaced via MCP per the demand-driven policy).
+Read through `GET /api/sessions/{id}/evaluations` and `GET /api/steering/evaluations/stats`.
 
 ### `steering.question_policies`
 
-Added in migration `20260925000600_turn_guard.sql` (JC16). One mode per (turn guard steerer, question): `id`, `steerer_id` (FK `steering.steerers`, cascade), `question` (`relapse`, `unbacked_wait`, `authorised_handback`, `unobserved_done`), `mode` (`off`, `shadow`, `append`, `wake`; default `shadow`), `updated_at`, `updated_via` (`migration`, `spa`, `cli`). UNIQUE `(steerer_id, question)`; CHECK `question_policies_handback_never_wakes`. JC16 writes `off` and `shadow` only, and reads `append` and `wake` as `shadow`. The same migration widens `steerers_kind_check` with `turn_guard`, widens `feature_toggles_key_check` with `turn_guard`, and seeds the `turn-guard` steerer (disabled, `"rollout": "shadow"`) and its four policy rows. The guard's `steering.evaluations` rows carry the whole `verdict_json` of the JC16 contract: versions, trigger, exemption, facts, gates per question (with arm and the other arm), the model output per question, `first_vote`, `quorum`, `reach`, `actor`, `relapse_anchor_turn_id`, `would_be_superseded_by`, `recall_sample`, `semantic` (reserved, NULL) and `input_chars`.
+History: nothing reads or writes this table, and it holds only the policies that a row of `steering.question_promotions` refers to. Added in migration `20260925000600_turn_guard.sql` (JC16): one mode per (steerer, question) of the removed turn guard. UNIQUE `(steerer_id, question)`; CHECK `question_policies_handback_never_wakes`. `20260925000700_steer_question_promotion.sql` added `holdback_pct` and `holdback_salt` and widened `updated_via` with `api` and `auto`.
 
 Columns added by the judgement-context migrations (definition as migrated):
 
@@ -6028,11 +6043,13 @@ Columns added by the judgement-context migrations (definition as migrated):
 | `question` | text NOT NULL CHECK (question IN ('relapse', 'unbacked_wait', 'authorised_handback', 'unobserved_done')) |
 | `mode` | text NOT NULL DEFAULT 'shadow' CHECK (mode IN ('off', 'shadow', 'append', 'wake')) |
 | `updated_at` | timestamptz NOT NULL DEFAULT now() |
-| `updated_via` | text NOT NULL DEFAULT 'migration' CHECK (updated_via IN ('migration', 'spa', 'cli')) |
+| `updated_via` | text NOT NULL DEFAULT 'migration' CHECK (updated_via IN ('migration', 'spa', 'cli', 'api', 'auto')) |
+| `holdback_pct` | smallint |
+| `holdback_salt` | uuid |
 
 ### `steering.question_promotions`
 
-Added in migration `20260925000700_steer_question_promotion.sql` (JC17). Append-only history of every mode change of a guard question to or from `append` or `wake`: `policy_id` (FK `steering.question_policies`), `from_mode`, `to_mode`, `action` (`promote`, `demote`, `auto_demote`), `decided_via` (`spa`, `api`, `cli`, `auto`), `decided_at`, `gate_passed`, `gate_json` (the whole gate evidence), `override_reason` (required for a promotion against a failing gate), `replaces_steerer_id` / `restored_steerer_id` (the verifier on the unobserved_done replacement and its revert), `change_log_id` (no FK). The same migration adds `holdback_pct` and `holdback_salt` to `steering.question_policies` (the arm draw is `sha256(salt:steerer_id:question:anchor_turn_id)`), widens its `updated_via` with `api` and `auto`; adds `arm` (`treated`, `holdback`; live rows only), `holdback_draw`, `arm_anchor_turn_id`, `due_at` and `reach_at_due` (`reachable`, `not_idle`, `no_stream`) to `steering.evaluations`, and lets automatic labels land on held-back rows; and adds `deliver_after`, `wake_state`, `wake_claimed_at`, `wake_resolved_at` and `wake_attempts` to `steering.interventions` (the deferred push of a wake).
+History: nothing reads or writes this table. Added in migration `20260925000700_steer_question_promotion.sql` (JC17): every change of a question of the removed turn guard to or from `append` or `wake`, with the gate evidence in `gate_json`, the `override_reason` of a promotion against a failing gate, the steerer it replaced or restored, and `change_log_id` (no FK). The same migration added the arm columns of `steering.evaluations` and the wake columns of `steering.interventions`.
 
 Columns added by the judgement-context migrations (definition as migrated):
 
@@ -6056,7 +6073,7 @@ Columns added by the judgement-context migrations (definition as migrated):
 
 Every insert, update and delete publishes `proxy.row_changed` (table `guard_thresholds`, `20261120166400`); the cross-session worker re-reads the thresholds in force only after it, since rows change only when a threshold pass writes them.
 
-Added in migration `20260925000800_guard_thresholds.sql` (JC18). Append-only history of calibrated guard thresholds, one row per (steerer, question, scope, project) per `eval.rollups` generation: the label basis, the question and threshold modes, the labelled count, the bar, floor, ceiling and static threshold, the candidate, the threshold in force after the row, the `decision` (`applied`, `shadow_only`, `held_hysteresis`, `held_cooldown`, `held_wake_floor`, `insufficient`, `mode_off`) and every bin used in `detail`. The threshold in force is the latest `applied` row per key. `20260925000801_change_log_calibration.sql` widens `config.change_log` with `guard_threshold` and `directive_decision` subjects and the `calibration` via, and lets `steer_calibration` rates carry `metric = 'precision'` (JC18's candidate bins).
+Added in migration `20260925000800_guard_thresholds.sql` (JC18). Append-only history of calibrated confidence thresholds. The threshold pass writes one row per `eval.rollups` generation for monitor-over-sleep, with `question` `fire`, `scope` `global`, `label_basis` `weighted_by_source` and `question_mode` `append`: the labelled count, the bar, floor, ceiling and static threshold, the candidate, the threshold in force after the row, the `decision` (`applied`, `shadow_only`, `held_hysteresis`, `held_cooldown`, `below_bar`, `insufficient`, `mode_off`) and every bin used in `detail`. The threshold in force is the steerer's latest `applied` row. Rows with another `question`, and the decision `held_wake_floor`, are history of the removed turn guard. `20260925000801_change_log_calibration.sql` widens `config.change_log` with `guard_threshold` and `directive_decision` subjects and the `calibration` via.
 
 Columns added by the judgement-context migrations (definition as migrated):
 
@@ -6085,11 +6102,11 @@ Columns added by the judgement-context migrations (definition as migrated):
 | `decision` | text NOT NULL CHECK (decision IN ('applied', 'shadow_only', 'held_hysteresis', 'held_cooldown', 'held_wake_floor', 'insufficient', 'below_bar', 'mode_off')) |
 | `detail` | jsonb NOT NULL DEFAULT '{}'::jsonb |
 
-Migration `20261014150000_threshold_pass_runs.sql` widens the table in three ways. `question` also accepts `fire`, a threshold on the confidence of every fire of the verifier or the monitor-over-sleep steerer (scope `global`, `steerer_id` names the steerer, and `detail.steerer` its name). `label_basis` also accepts `weighted_by_source`: the operator, session-reply, session-end and next-message labels, each counted at the weight set in `guard.threshold.weight.*`, with `detail.by_source` holding the raw `k`, `n` and the weight per source. `decision` also accepts `below_bar`: enough weighted labels, but no confidence bin has a Wilson lower bound at or above the precision bar, so the threshold in force is kept; `insufficient` now means fewer weighted labels than `guard.threshold.min_labelled`.
+Migration `20261014150000_threshold_pass_runs.sql` added `fire`, `weighted_by_source` and `below_bar`. `fire` is a threshold on the confidence of every fire of the steerer `steerer_id` names (`detail.steerer` holds its name). `weighted_by_source` counts the `operator` and `session_reply` labels of the last 30 days, each at the weight set in `guard.threshold.weight.*`, with `detail.by_source` holding the raw `k`, `n` and the weight per source. `below_bar` means enough weighted labels, but no confidence bin with a Wilson lower bound at or above the precision bar, so the threshold in force is kept; `insufficient` means fewer weighted labels than `guard.threshold.min_labelled`.
 
 ### `steering.threshold_pass_runs`
 
-Added in migration `20261014150000_threshold_pass_runs.sql`. One row per `eval.rollups` generation the threshold pass handled, written whether or not the pass wrote threshold rows, so a silent pass is visible. `outcome` is `wrote` (rows written with labels counted), `no_labels` (rows written, no question with a label), `mode_off` (`guard.threshold.mode` is off, rows written with decision `mode_off`), `no_calibration_rows` (the rollup carries no `steer_calibration` rows) or `error` (the pass failed; `attempts` counts the tries and `detail.error` holds the last message). `n_by_source` holds the labelled candidates counted per question, or per `fire:<steerer>`, and per label source before weighting. `GET /api/cross-session/thresholds` returns the latest runs as `passes`.
+Added in migration `20261014150000_threshold_pass_runs.sql`. One row per `eval.rollups` generation the threshold pass handled, written whether or not the pass wrote threshold rows, so a silent pass is visible. `outcome` is `wrote` (rows written with labels counted), `no_labels` (rows written, no label counted), `mode_off` (`guard.threshold.mode` is off, rows written with decision `mode_off`), `no_calibration_rows` (no steerer to calibrate, so no row written) or `error` (the pass failed; `attempts` counts the tries and `detail.error` holds the last message). `n_by_source` holds the labelled fires counted per `fire:<steerer>` and per label source before weighting. `GET /api/cross-session/thresholds` returns the latest runs as `passes`.
 
 | Column | Definition |
 |---|---|
@@ -6122,7 +6139,7 @@ Added in migration `20261114220000_steering_wiring_findings.sql` (temet-ai/mike#
 
 ### `memory.directive_proposals` and `memory.directive_proposal_evidence`
 
-Added in migration `20260925000802_directive_proposals.sql` (JC18). A proposal is a candidate standing directive found by SQL: a source (`repeated_directive`, `confirmed_handback`), a scope (`project`, `no_project`, `operator`), a class and polarity, a deterministic `proposed_text` from the operator's own words (whole), counts and window, `rollup_id`, and a lifecycle (`open`, `approved`, `rejected`, `superseded`, `expired`). One open proposal per key (partial unique index `uq_directive_proposals_open_key`). Evidence rows reference the dossier entry or evaluation behind each item; the operator's message is read in full at display time. The migration adds the `directive_proposer` toggle (off).
+Added in migration `20260925000802_directive_proposals.sql` (JC18). A proposal is a candidate standing directive found by SQL: a source (`repeated_directive`; `confirmed_handback` is on history rows only), a scope (`project`, `no_project`, `operator`), a class and polarity, a deterministic `proposed_text` from the operator's own words (whole), counts and window, `rollup_id`, and a lifecycle (`open`, `approved`, `rejected`, `superseded`, `expired`). One open proposal per key (partial unique index `uq_directive_proposals_open_key`). Evidence rows reference the dossier entry or evaluation behind each item; the operator's message is read in full at display time. The migration adds the `directive_proposer` toggle (off).
 
 Columns added by the judgement-context migrations (definition as migrated):
 
@@ -6150,42 +6167,6 @@ Columns added by the judgement-context migrations (definition as migrated):
 | `decision_note` | text |
 | `approved_text` | text |
 | `superseded_by` | bigint REFERENCES memory.directive_proposals(id) ON DELETE SET NULL |
-
-### `steering.verifier_rate_v`
-
-Materialized view computing verifier fire rate per project. Closed turns read the materialized cache columns on
-`memory.operator_turns`. The single open turn computes live via two `GROUP BY` subqueries.
-
-Columns: `project_path`, `fires_count`, `corrected_count`, `delivered_count`, `corrected_rate`, `delivered_rate`.
-
-`corrected_rate` and `delivered_rate` are NULL when `fires_count = 0` (no fires for that project).
-
-`delivered_count` counts interventions where `delivered_request_id IS NOT NULL` (confirmed deliveries).
-
----
-
-### `steering.eir_timing_v`
-
-Added in migration `20260803000001_eir_timing_v.sql` ([issue #118](https://github.com/temet-ai/mike-private/issues/118)).
-Companion to `verifier_rate_v` — that view answers "how often does a fire correlate with a correction";
-this one answers "how early or late, in operator-turn terms". One row per verifier fire and one row per
-corrected operator turn, discriminated by `row_kind` (`fire`/`correction`).
-
-Turn ordinal is `row_number()` over a session's operator turns ordered by `start_request_id` (immutable
-key). Nearest correction (for a fire row) or nearest preceding fire (for a correction row) is picked via a
-join + per-partition `row_number()`, never a correlated scalar subquery.
-
-Columns: `row_kind`, `intervention_id`, `session_id`, `trigger_request_id`, `event_at`, `fire_turn_id`,
-`fire_turn_ordinal`, `correction_turn_id`, `correction_turn_ordinal`, `corrected_at`, `signed_gap`,
-`timing_class`, `session_turn_count`, `session_length_segment`.
-
-`timing_class` is `early`/`on-time`/`late`/`never` for `fire` rows (signed gap = correction ordinal minus
-fire ordinal; positive means the fire preceded the correction) and `fire_preceded`/`no_fire_preceded` for
-`correction` rows. `session_length_segment` splits `short` (<8 operator turns) vs `long` (>=8) sessions.
-
-Query with `select * from steering.eir_timing_v where row_kind = 'fire'`.
-
----
 
 ## Domain: `mailbox`
 
@@ -6299,14 +6280,6 @@ wrong-recipient guess or malformed request left zero trace anywhere.
 
 **Indexes:** partial BTree on both FKs (sparse columns, matching `mailbox.messages`' idiom); BRIN
 on `attempted_at` (append-mostly time series).
-
-**Verifier/unread-mail gate** ([issue #166](https://github.com/temet-ai/mike-private/issues/166)):
-the `verifier` steerer (`steering.steerers`, kind `verifier`) forces a fire — overriding the
-judge's "no intervention needed" verdict — when `PersistHandle::has_pending_inbound_mail` finds an
-unclaimed inbound row for the session under evaluation. Wired in `run_steerer_loop`
-(`crates/mike/src/steerer/fleet.rs`), backed by a single `EXISTS` semi-join on
-`idx_mailbox_messages_pending` — a session cannot be judged legitimately "done" while a
-coordinator's message sits unread.
 
 ---
 
@@ -6868,7 +6841,7 @@ unaffected. `kind` has a CHECK on the ten values below.
 - `(checkout, id)` (BTree): every read is one checkout's events after a given id
 - `paths` GIN: finding the events that name a file or a folder
 - `project_id` (BTree) and `session_id` (partial, where not NULL): the foreign keys' own lookups
-- `idx_change_events_commit_session_at` `(session_id, at)` where `kind = 'commit'`: a session's commits, for the change_author outcome labeller and the verifier precheck
+- `idx_change_events_commit_session_at` `(session_id, at)` where `kind = 'commit'`: a session's commits, for the change_author outcome labeller
 
 There is deliberately no index on a sha column.
 
@@ -7434,9 +7407,8 @@ index is partial, so a query must repeat `WHERE embedding IS NOT NULL` to use it
 ### `work.thread_acceptance_criteria`
 
 The parsed `<acceptance-criteria>` block of a thread, one row per thread, with an embedding for
-similarity retrieval. The verifier judge's criteria bridge reads it
-(`store/persistence/work_threads/criteria.rs`, `fetch_thread_criteria_for_session`): the thread
-linked to the session first, else a thread the ask names. Written by `work_threads/meta.rs` and the
+similarity retrieval. Read with its thread (`work_threads/reads.rs`) and by project knowledge
+(`project_knowledge/read.sql`). Written by `work_threads/meta.rs` and the
 import. `20261111170900_work_threads_cleanup.sql` copied every row of the retired
 `steering.thread_acceptance_criteria` whose slug names exactly one thread with no criteria here.
 
@@ -7499,7 +7471,7 @@ holding the thread row lock, and an import uses the entry's position in the work
 
 The corpus edge: which sessions worked which thread, many-to-many. A new session is given a TLDR
 plus these links rather than the accumulated text, and follows a link to that session's overview
-when it needs the detail. Written by `work_threads/lock.rs` and `criteria.rs` on every write a
+when it needs the detail. Written by `work_threads/lock.rs` on every write a
 session makes to a thread, and by the import.
 
 | Column | Type | Purpose |
@@ -7693,10 +7665,10 @@ migration for the current set, per this file's own scope note.
 Migration `20260924230000_eval_rates_alarms.sql`. Local SQL only; nothing here calls an LLM.
 
 - **`eval.rollups`**: one committed daily rollup per `(for_day, sql_version)`; the UNIQUE constraint is the exactly-once claim (`INSERT ... ON CONFLICT DO NOTHING RETURNING id` opens the rollup transaction). `mode` is `scheduled`, `backfill` or `manual`; `labels_as_of` is the label instant the families read.
-- **`eval.rates`**: append-only metric rows, each k of n over a stated `population`, window (`window_start`, `window_end`, `window_days`), `role`, bundle (`bundle_id`, or `bundle_label` = `legacy:<model>:<rubric>` for verdicts written before bundles), `axis`/`class`, label slice (`label_tier`, `label_split`, `label_source`, never pooled), optional `dimension`/`dimension_value` and steerer fields, with `value`, the Wilson interval (`ci_low`, `ci_high`), `weighted`/`n_effective` for Horvitz-Thompson weighted slices, and `detail`. Families: `accuracy` (precision and recall per `eval.class_map` row), `label_mix` (stored label shares, current 7 days against the 28 before, plus the corrected share on replied real turns), `base_rate` (30 and 90 days, dev labels and production), `steer_calibration` (fire rate from `steering.evaluations`, fire precision from intervention labels, the verifier baseline against the census). No foreign keys on `bundle_id`, `project_id`, `steerer_id`.
+- **`eval.rates`**: append-only metric rows, each k of n over a stated `population`, window (`window_start`, `window_end`, `window_days`), `role`, bundle (`bundle_id`, or `bundle_label` = `legacy:<model>:<rubric>` for verdicts written before bundles), `axis`/`class`, label slice (`label_tier`, `label_split`, `label_source`, never pooled), optional `dimension`/`dimension_value` and steerer fields, with `value`, the Wilson interval (`ci_low`, `ci_high`), `weighted`/`n_effective` for Horvitz-Thompson weighted slices, and `detail`. Families: `accuracy` (precision and recall per `eval.class_map` row), `label_mix` (stored label shares, current 7 days against the 28 before, plus the corrected share on replied real turns), `base_rate` (30 and 90 days, dev labels and production), `steer_calibration` (fire rate from `steering.evaluations`, fire precision from intervention labels). No foreign keys on `bundle_id`, `project_id`, `steerer_id`.
 
-`action_effect` (JC21, "judgement at work") is a fifth family, added by migration `20260929000001_improvement_schema.sql` widening both the bare `family` CHECK and the `family`+`metric` pairing CHECK (`eval_rates_family_metric`, itself widened by `20260925000801_change_log_calibration.sql`) with `(family = 'action_effect' AND metric = 'share')`. One row per `(action, population)`: `dimension = 'lesson'` with `dimension_value` the lesson id (text) and `population` `before`/`after` split at the lesson's promotion-to-daily moment (`config.change_log` where `subject_kind = 'lesson_decision'` and `new_value ->> 'stage' = 'daily'`, or the lesson's own `created_at` for a directive-sourced lesson that starts at stage `daily`), each side a `EFFECT_WINDOW_DAYS` (14) window; or `dimension = 'guard_question'` with `dimension_value` the question code and `population` `holdback`/`treated`, keyed off `steering.evaluations.arm`. Written by `PersistHandle::write_action_effect_rows` (`store/persistence/improvement/effect.rs`), called by `crates/mike/src/config/subcommands/eval/rollup_improvement.rs` against an `eval.rollups` row claimed under its own `sql_version` (`action-effect-v1`, `current_or_claimed_action_effect_rollup_id`) so it never collides with the daily family rollup. The read model (`store/persistence/improvement/actions.rs`, `interval.rs`) picks the latest row per `(dimension_value, population)` and reports `not_enough_data` below `READ_POINT_N` (20) per side, else a Newcombe interval for the population-pair difference — each side's own Wilson bound, combined per Newcombe (1998); `interval.rs` unit-tests the arithmetic against hand-verified cases with no DB.
-- **`eval.alarms`**: episodes, one open per `(kind, subject)` (partial unique index `uq_eval_alarms_open`), extended while firing and cleared after three quiet evaluations; a later firing opens a new row. Kinds: `label_mix_shift`, `unjudged_backlog`, `judge_stalled`, `budget_refusals`, `change_without_gate`, `gold_label_by_agent`. `acknowledged_at` and `ack_note` are the operator's and do not clear the episode.
+`action_effect` (JC21, "judgement at work") is a fifth family, added by migration `20260929000001_improvement_schema.sql` widening both the bare `family` CHECK and the `family`+`metric` pairing CHECK (`eval_rates_family_metric`, itself widened by `20260925000801_change_log_calibration.sql`) with `(family = 'action_effect' AND metric = 'share')`. One row per `(lesson, population)`: `dimension = 'lesson'` with `dimension_value` the lesson id (text) and `population` `before`/`after` split at the lesson's promotion-to-daily moment (`config.change_log` where `subject_kind = 'lesson_decision'` and `new_value ->> 'stage' = 'daily'`, or the lesson's own `created_at` for a directive-sourced lesson that starts at stage `daily`), each side a `EFFECT_WINDOW_DAYS` (14) window. Rows with `dimension = 'guard_question'` are history. Written by `PersistHandle::write_action_effect_rows` (`store/persistence/improvement/effect.rs`), called by `crates/mike/src/config/subcommands/eval/rollup_improvement.rs` against an `eval.rollups` row claimed under its own `sql_version` (`action-effect-v1`, `current_or_claimed_action_effect_rollup_id`) so it never collides with the daily family rollup. The read model (`store/persistence/improvement/actions.rs`, `interval.rs`) picks the latest row per `(dimension_value, population)` and reports `not_enough_data` below `READ_POINT_N` (20) per side, else a Newcombe interval for the population-pair difference — each side's own Wilson bound, combined per Newcombe (1998); `interval.rs` unit-tests the arithmetic against hand-verified cases with no DB.
+- **`eval.alarms`**: episodes, one open per `(kind, subject)` (partial unique index `uq_eval_alarms_open`), extended while firing and cleared after three quiet evaluations; a later firing opens a new row. Kinds: `label_mix_shift`, `label_band`, `unjudged_backlog`, `judge_stalled`, `budget_refusals`, `change_without_gate`, `gold_label_by_agent`, `embedding_drift`, `judge_call_loop`, `steer_question_demoted` (a steerer switched off by its reply labels), `shadow_disagreement`, `metric_drop`. The CHECK also accepts `steer_question_eligible`, `steer_holdback_harm` and `steer_wrong_wake_ceiling`, which only history rows carry. `acknowledged_at` and `ack_note` are the operator's and do not clear the episode.
 - **`eval.class_map`**: which production class is scored against which label value (three legacy rows; `20260924230100_class_map_two_axis.sql` adds the eleven reaction and delivery rows).
 - **`eval.turn_population_v`**: closed turns with `is_real` (JC02 operator session and genuine prompt, no agent-id start request, not in `eval.population_exclusions`), `is_replied`, `next_state`, `ended_on`, `close_cause`, the outcome's `bundle_id`/`bundle_label` and `writer_role`.
 - **`eval.wilson_low(p, n)`, `eval.wilson_high(p, n)`**: the Wilson 95% interval every family uses; NULL when n is 0.
@@ -8056,10 +8028,11 @@ and the `wright_checks` MCP tool read and write it while mike runs.
 
 Changes to the seeded set since then:
 
+- `20261231212602_remove_verifier_and_turn_guard.sql` deletes `steerers_evaluating` with its problems' investigations, its follow-ups, inbox entries and remedies; takes the actors that no longer exist out of `calls_without_session`; and makes `steering_work_without_reader` report only LLM calls of a steerer that was disabled or deleted at the time.
 - `20261231211000_wright_causes_continue.sql` (#781) adds `setting_no_machine_can_run`, taken out of `setting_machine_cannot_run`; gives `request_failures`, `lease_without_live_holder`, both setting checks and `llm_role_errors` a `wakes` list, and the lease check and `setting_machine_cannot_run` a `subject`; and moves `lease_without_live_holder` to the cadence `event`.
 - `20261231210504_wright_scoped_work_check.sql` (#782) adds `scoped_work_stuck`: each actor in `state.actor_work` with a problem.
 - `20261217100003_wright_state_checks.sql` (#633) adds four checks that read the states, each through `bounded::findings`: `lease_without_live_holder` (`state.worker_roles` status `holder_down`, `stopped` or `held_by_nobody`), `setting_machine_cannot_run` (the `setting:<key>` rows of `state.machine_now.capabilities`: an up holder that cannot run its setting, or a setting no up machine can run), `judged_after_end` (judge calls more than an hour after `sessions.session_lifecycle.ended_at`; param `window_hours` 24) and `calls_without_session` (`llm.calls` rows with no session whose actor is in `params.actors`, the `SESSION_ACTORS` list; `window_hours` 24). A block sent twice is the existing `injection_repeats`.
-- `20261120166500_wright_waste_checks.sql` adds `idle_polls` (a statement run often by a role in `params.roles` that changes or returns almost no rows per call), `steering_work_without_reader` (steerer LLM calls made after their steerer was disabled or deleted, and acceptance-criteria writer calls made while no verifier is enabled) and `stale_launches` (open launches the launch reaper should have closed). It deletes the check `orphan_launches` and its remedy `close_orphan_launches` with every row that referred to them (investigations, follow-ups, inbox entries, the remedy's actions and changes, the check's runs, problems, episodes and causes), and narrows the `wright.remedies` CHECK constraints to the kinds `setting` and `notice` and the actions `notify_undelivered_sender`, `set_setting` and `disable_filter_rule`.
+- `20261120166500_wright_waste_checks.sql` adds `idle_polls` (a statement run often by a role in `params.roles` that changes or returns almost no rows per call), `steering_work_without_reader` (steerer LLM calls made after their steerer was disabled or deleted) and `stale_launches` (open launches the launch reaper should have closed). It deletes the check `orphan_launches` and its remedy `close_orphan_launches` with every row that referred to them (investigations, follow-ups, inbox entries, the remedy's actions and changes, the check's runs, problems, episodes and causes), and narrows the `wright.remedies` CHECK constraints to the kinds `setting` and `notice` and the actions `notify_undelivered_sender`, `set_setting` and `disable_filter_rule`.
 - `20261120166950_wright_checks_heal_unchanged_evidence.sql`: `slow_queries` (new param `stale_grace_minutes`) and `idle_polls` leave a statement unflagged, so its problem heals, when nothing has called it since its evidence, and do not reopen a closed problem from evidence that has not changed.
 - `20261120166960_wright_checks_report_current_problems.sql`: `steering_work_without_reader` and `wright_engineer_runs` report only while the last wasted call or failed run is within `params.recent_minutes`, not for the whole lookback.
 - `20261120166965_idle_polls_one_hour_window.sql` shortens `idle_polls`' window so a statement fixed early in it does not stay flagged on its old rate.
@@ -8278,7 +8251,7 @@ schema name when querying them; `claude_proxy` was renamed in July 2026.
 **Project columns.** `20261209110012_views_project_ids.sql` makes every view that exposes `project_path`
 also expose the project's `project_uuid`, and `project_id` where the view lacked it, appended after the existing
 columns, so readers key by id and treat `project_path` as a display value: `memory.operator_turns_v`, `memory.skill_evidence_v`,
-`mike.session_steering_v`, `mike.session_summary_v`, `requests.requests_v`, `steering.verifier_rate_v` and
+`mike.session_steering_v`, `mike.session_summary_v`, `requests.requests_v` and
 `tools.uses_v`.
 
 ### `mike.file_touches_v`

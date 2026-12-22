@@ -3,8 +3,8 @@ use std::fmt::Write as _;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::llm::decisions::text::tail_chars;
 use crate::llm::{CallUsage, LlmError, OpenRouterClient};
-use crate::steerer::guard::gates::tail_chars;
 use crate::store::persistence::lessons::proposals::CorrectionCandidate;
 use crate::store::persistence::project_knowledge::GuidanceRow;
 

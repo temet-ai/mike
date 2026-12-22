@@ -10,8 +10,6 @@
 	import { computeDurationMs } from '$lib/time';
 	import { listFindingsPaginated, ApiError } from '$lib/api';
 	import type { Finding } from '$lib/types';
-	import { listSteerers } from '$lib/api/steering';
-	import type { SteererDto } from '$lib/types';
 	import { deriveAgentDispatchGroups } from '$lib/agentDispatches';
 	import DetailSkeleton from '$lib/components/detail/DetailSkeleton.svelte';
 	import LoadErrorBanner from '$lib/components/shared/LoadErrorBanner.svelte';
@@ -20,7 +18,6 @@
 	import type { SessionRunState } from '$lib/session-flow/sessionRunState';
 	import SessionMetrics from '$lib/components/shell/SessionMetrics.svelte';
 	import type { AvgLatency } from '$lib/components/shell/SessionMetrics.svelte';
-	import type { ValidationState } from '$lib/components/shell/ValidationStatusIndicator.svelte';
 	import { topGridPanels } from './sessionOverviewPanels';
 	import SessionOverviewSummary from '$lib/components/shell/SessionOverviewSummary.svelte';
 	import SessionControlsPanel from '$lib/components/shell/SessionControlsPanel.svelte';
@@ -47,19 +44,11 @@
 	interface Props {
 		now: number;
 		promptKindCounts?: Record<string, number>;
-		validation?: ValidationState;
-		validationSince?: string | null;
 		/** What the session is doing now: the one result the board and the turn rows read too. */
 		runState?: SessionRunState | null;
 	}
 
-	let {
-		now,
-		promptKindCounts = {},
-		validation = null,
-		validationSince = null,
-		runState = null
-	}: Props = $props();
+	let { now, promptKindCounts = {}, runState = null }: Props = $props();
 
 	const detailStore = getContext<SessionDetailStore>(SESSION_DETAIL_STORE_KEY);
 	const sessionListStore = getContext<SessionListStore>(SESSION_LIST_STORE_KEY);
@@ -210,18 +199,6 @@
 	);
 	const totalDispatches = $derived(agentGroups.reduce((n, g) => n + g.events.length, 0));
 
-	let steererDtos = $state<SteererDto[]>([]);
-
-	$effect(() => {
-		listSteerers()
-			.then((rows) => {
-				steererDtos = rows;
-			})
-			.catch(() => {
-				steererDtos = [];
-			});
-	});
-
 	$effect(() => {
 		const sid = sessionId;
 		return onApiCacheUpdate(
@@ -233,10 +210,6 @@
 			{ prefix: true }
 		);
 	});
-
-	const verifierEnabled = $derived(
-		steererDtos.some((dto) => dto.kind === 'verifier' && (dto.enabled ?? true))
-	);
 
 	let findings = $state<Finding[]>([]);
 	let findingsLoading = $state(false);
@@ -327,8 +300,6 @@
 							{avgLatency}
 							{promptKindCounts}
 							{outcomeCounts}
-							{validation}
-							{validationSince}
 							{now}
 						/>
 					</div>
@@ -458,7 +429,7 @@
 
 <div class="edge mech-group s-mech" data-slot="session-mechanisms">
 	{#if summary && hasRequests}
-		<SessionControlsPanel grouped {sessionId} {now} {verifierEnabled} />
+		<SessionControlsPanel grouped {sessionId} {now} />
 
 		<TimeSpentPanel grouped scope="session" {sessionId} sessionFrom={summary.first_seen} />
 

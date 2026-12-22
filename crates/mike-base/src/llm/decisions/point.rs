@@ -235,8 +235,7 @@ fn breaker_open(now: std::time::Instant, expected: usize) -> Option<Asked> {
     match super::breaker::SHARED.gate(now) {
         super::breaker::Gate::Open { .. } => Some(Asked {
             expected,
-            error: Some("decisions breaker open after repeated Jev failures".to_owned()),
-            ..Asked::default()
+            ..Asked::failed_with("decisions breaker open after repeated Jev failures")
         }),
         _ => None,
     }
@@ -258,8 +257,7 @@ fn settle(
         Err(error) => Asked {
             record_id,
             expected,
-            error: Some(error.to_string()),
-            ..Asked::default()
+            ..Asked::failed_with(&error.to_string())
         },
     }
 }

@@ -6,7 +6,6 @@ use crate::error::McpError;
 #[derive(Debug, Default)]
 pub(crate) struct SteererEvaluationsQuery<'a> {
     pub(crate) steerer_id: Option<i64>,
-    pub(crate) question: Option<&'a str>,
     pub(crate) mode: Option<&'a str>,
     pub(crate) status: Option<&'a str>,
     pub(crate) limit: Option<i64>,
@@ -15,11 +14,7 @@ pub(crate) struct SteererEvaluationsQuery<'a> {
 
 impl SteererEvaluationsQuery<'_> {
     fn pairs(&self) -> Vec<(&'static str, String)> {
-        let texts = [
-            ("question", self.question),
-            ("mode", self.mode),
-            ("status", self.status),
-        ];
+        let texts = [("mode", self.mode), ("status", self.status)];
         let numbers = [
             ("steerer_id", self.steerer_id),
             ("limit", self.limit),

@@ -77,8 +77,6 @@ pub struct FeatureToggles {
 
     pub semantic_context: bool,
 
-    pub turn_guard: bool,
-
     pub decisions: bool,
 
     pub side_calls: bool,
@@ -167,7 +165,6 @@ impl Default for FeatureToggles {
             prompt_assistant: true,
             dossier_builder: false,
             semantic_context: true,
-            turn_guard: false,
             decisions: false,
             side_calls: false,
             conditions: true,
@@ -281,7 +278,6 @@ pub fn get_toggle_enabled(toggles: &FeatureToggles, key: &str) -> Option<bool> {
         "repeated_notices" => Some(toggles.repeated_notices),
         "retention_sweep" => Some(toggles.retention_sweep),
         "semantic_context" => Some(toggles.semantic_context),
-        "turn_guard" => Some(toggles.turn_guard),
         "decisions" => Some(toggles.decisions),
         "side_calls" => Some(toggles.side_calls),
         "conditions" => Some(toggles.conditions),
@@ -349,7 +345,6 @@ pub fn set_toggle_enabled(
         "repeated_notices" => updated.repeated_notices = enabled,
         "retention_sweep" => updated.retention_sweep = enabled,
         "semantic_context" => updated.semantic_context = enabled,
-        "turn_guard" => updated.turn_guard = enabled,
         "decisions" => updated.decisions = enabled,
         "side_calls" => updated.side_calls = enabled,
         "conditions" => updated.conditions = enabled,

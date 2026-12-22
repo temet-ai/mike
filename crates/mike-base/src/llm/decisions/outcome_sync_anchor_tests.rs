@@ -1,5 +1,4 @@
 use serde_json::{Value, json};
-use uuid::Uuid;
 
 use super::outcome_sync_support_tests::{Env, Turn, pair};
 
@@ -11,8 +10,6 @@ struct Raw<'a> {
     answers: Option<Value>,
     composed: Option<Value>,
     operator_turn_id: Option<i64>,
-    request_id: Option<i64>,
-    evaluation_uuid: Option<Uuid>,
 }
 
 impl<'a> Raw<'a> {
@@ -25,8 +22,6 @@ impl<'a> Raw<'a> {
             answers: None,
             composed: None,
             operator_turn_id: None,
-            request_id: None,
-            evaluation_uuid: None,
         }
     }
 }
@@ -35,10 +30,10 @@ async fn insert(env: &Env, raw: Raw<'_>) -> anyhow::Result<i64> {
     Ok(sqlx::query_scalar::<_, i64>(
         "INSERT INTO decisions.records
              (point, mode, question_set, question_set_hash, model_requested, state, questions,
-              request_body, outcome, session_id, operator_turn_id, request_id, evaluation_uuid,
-              answers, composed, applied)
+              request_body, outcome, session_id, operator_turn_id, answers,
+              composed, applied)
          VALUES ($1, $2, 'test_v1', 'h', 'typesafe/jev-1.14', $3, '{}'::jsonb, '{}'::jsonb, 'ok',
-                 $4, $5, $6, $7, $8, $9, $10)
+                 $4, $5, $6, $7, $8)
          RETURNING id",
     )
     .bind(raw.point)
@@ -46,60 +41,9 @@ async fn insert(env: &Env, raw: Raw<'_>) -> anyhow::Result<i64> {
     .bind(raw.state)
     .bind(env.session_id)
     .bind(raw.operator_turn_id)
-    .bind(raw.request_id)
-    .bind(raw.evaluation_uuid)
     .bind(raw.answers)
     .bind(raw.composed)
     .bind(raw.applied)
-    .fetch_one(env.handle.pool())
-    .await?)
-}
-
-async fn intervention(env: &Env) -> anyhow::Result<Uuid> {
-    Ok(sqlx::query_scalar::<_, Uuid>(
-        "INSERT INTO steering.interventions
-             (steerer_id, session_id, verdict_id, mode_id, authority_id, payload_text)
-         SELECT st.id, $1, v.id,
-                (SELECT id FROM steering.modes ORDER BY id LIMIT 1),
-                (SELECT id FROM steering.authorities ORDER BY id LIMIT 1),
-                'nudge'
-           FROM steering.steerers st, steering.verdicts v
-          WHERE st.kind = 'verifier' AND v.code = 'fired'
-          ORDER BY st.id
-          LIMIT 1
-         RETURNING uuid",
-    )
-    .bind(env.session_id)
-    .fetch_one(env.handle.pool())
-    .await?)
-}
-
-async fn evaluation(
-    env: &Env,
-    turn: &Turn,
-    label: &str,
-    verdict_json: Value,
-) -> anyhow::Result<Uuid> {
-    let delivered = intervention(env).await?;
-    Ok(sqlx::query_scalar::<_, Uuid>(
-        "INSERT INTO steering.evaluations
-             (steerer_id, session_id, operator_turn_id, status, intervention_uuid, mode,
-              trigger_point, trigger_request_id, resolved_at, outcome_label, label_source,
-              labelled_at, label_evidence, verdict_json)
-         SELECT st.id, $1, $2, 'resolved_correction', $3, 'live', 'turn_end', $4, now(), $5,
-                'session_reply', now(), '{}'::jsonb, $6
-           FROM steering.steerers st
-          WHERE st.kind = 'verifier'
-          ORDER BY st.id
-          LIMIT 1
-         RETURNING uuid",
-    )
-    .bind(env.session_id)
-    .bind(turn.id)
-    .bind(delivered)
-    .bind(turn.start_request_id)
-    .bind(label)
-    .bind(verdict_json)
     .fetch_one(env.handle.pool())
     .await?)
 }
@@ -159,88 +103,6 @@ async fn prod_detect_is_labelled_only_where_the_message_text_settles_it() -> any
     assert_eq!(env.labels(shadow).await?, vec![pair("right", source)]);
     assert!(env.labels(middle).await?.is_empty());
     assert!(env.labels(chosen).await?.is_empty());
-    assert_eq!(env.sync().await?, 0);
-    env.finish().await
-}
-
-async fn precheck_record(
-    env: &Env,
-    point: &str,
-    turn: &Turn,
-    send: bool,
-    fire_label: &str,
-) -> anyhow::Result<i64> {
-    let uuid = evaluation(env, turn, fire_label, json!({"fires": true})).await?;
-    let mut raw = Raw::new(point);
-    raw.composed = Some(json!({"verdict": {"send": send, "score": 0.9}}));
-    raw.evaluation_uuid = Some(uuid);
-    insert(env, raw).await
-}
-
-#[tokio::test]
-async fn precheck_is_right_when_it_sent_a_right_nudge_or_held_a_wrong_one() -> anyhow::Result<()> {
-    let Some(env) = Env::boot(1).await? else {
-        return Ok(());
-    };
-    let turns = env.turns().await?;
-    let turn = &turns[0];
-    let sent_right = precheck_record(&env, "verifier_precheck", turn, true, "right").await?;
-    let sent_wrong = precheck_record(&env, "verifier_precheck", turn, true, "wrong").await?;
-    let held_wrong = precheck_record(&env, "verifier_precheck", turn, false, "wrong").await?;
-    let held_right = precheck_record(&env, "verifier_precheck", turn, false, "right").await?;
-    let guard = precheck_record(&env, "turn_guard_precheck", turn, true, "right").await?;
-    let open = precheck_record(&env, "verifier_precheck", turn, true, "indeterminate").await?;
-    let source = "precheck_decision";
-    assert_eq!(env.sync().await?, 5);
-    assert_eq!(env.labels(sent_right).await?, vec![pair("right", source)]);
-    assert_eq!(env.labels(sent_wrong).await?, vec![pair("wrong", source)]);
-    assert_eq!(env.labels(held_wrong).await?, vec![pair("right", source)]);
-    assert_eq!(env.labels(held_right).await?, vec![pair("wrong", source)]);
-    assert_eq!(env.labels(guard).await?, vec![pair("right", source)]);
-    assert!(
-        env.labels(open)
-            .await?
-            .iter()
-            .all(|(_, found)| found != source)
-    );
-    assert_eq!(env.sync().await?, 0);
-    env.finish().await
-}
-
-async fn checklist_record(
-    env: &Env,
-    turn: &Turn,
-    mode: &str,
-    jev_fires: bool,
-    nudge_label: &str,
-) -> anyhow::Result<i64> {
-    evaluation(env, turn, nudge_label, json!({"fires": true})).await?;
-    let mut raw = Raw::new("steerer_checklist");
-    raw.mode = mode;
-    raw.composed = Some(json!({"verdict": {"fires": jev_fires}}));
-    raw.operator_turn_id = Some(turn.id);
-    raw.request_id = Some(turn.start_request_id);
-    insert(env, raw).await
-}
-
-#[tokio::test]
-async fn checklist_fire_is_scored_against_the_reply_to_the_nudge_it_sent() -> anyhow::Result<()> {
-    let Some(env) = Env::boot(5).await? else {
-        return Ok(());
-    };
-    let turns = env.turns().await?;
-    let fired_right = checklist_record(&env, &turns[0], "on", true, "right").await?;
-    let fired_wrong = checklist_record(&env, &turns[1], "shadow", true, "wrong").await?;
-    let held_right = checklist_record(&env, &turns[2], "on", false, "right").await?;
-    let held_wrong = checklist_record(&env, &turns[3], "on", false, "wrong").await?;
-    let open = checklist_record(&env, &turns[4], "on", true, "indeterminate").await?;
-    let source = "steerer_nudge_reply";
-    assert_eq!(env.sync().await?, 4);
-    assert_eq!(env.labels(fired_right).await?, vec![pair("right", source)]);
-    assert_eq!(env.labels(fired_wrong).await?, vec![pair("wrong", source)]);
-    assert_eq!(env.labels(held_right).await?, vec![pair("wrong", source)]);
-    assert_eq!(env.labels(held_wrong).await?, vec![pair("right", source)]);
-    assert!(env.labels(open).await?.is_empty());
     assert_eq!(env.sync().await?, 0);
     env.finish().await
 }

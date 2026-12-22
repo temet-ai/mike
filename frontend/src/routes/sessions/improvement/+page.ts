@@ -8,29 +8,19 @@ import {
 } from '$lib/api/improvement';
 import type {
 	ActionEffectItem,
-	GuardWake,
 	ImprovementSummary,
 	LessonCandidate,
 	RepeatsResponse,
 	TrendResponse
 } from '$lib/api/improvement';
-import { getDeliveredWakes } from '$lib/api/guardEffect';
 import { listProposals } from '$lib/api/directiveProposals';
 import type { DirectiveProposal } from '$lib/api/directiveProposals';
-
-/** "Waiting for you" only shows wakes/appends the operator hasn't labelled yet (design-spec.md §3.1). */
-async function listUnlabelledWakes(): Promise<GuardWake[]> {
-	const wakes = await getDeliveredWakes();
-	return wakes.filter((w) => w.operatorLabel === null);
-}
 
 export interface ImprovementPageData {
 	candidates: LessonCandidate[] | null;
 	candidatesError: string | null;
 	proposals: DirectiveProposal[] | null;
 	proposalsError: string | null;
-	wakes: GuardWake[] | null;
-	wakesError: string | null;
 	summary: ImprovementSummary | null;
 	summaryError: string | null;
 	actions: ActionEffectItem[] | null;
@@ -49,7 +39,6 @@ export const load: PageLoad = async (): Promise<ImprovementPageData> => {
 	const [
 		candidatesResult,
 		proposalsResult,
-		wakesResult,
 		summaryResult,
 		actionsResult,
 		trendResult,
@@ -57,7 +46,6 @@ export const load: PageLoad = async (): Promise<ImprovementPageData> => {
 	] = await Promise.allSettled([
 		listLessonCandidates(),
 		listProposals('open'),
-		listUnlabelledWakes(),
 		getImprovementSummary(),
 		listActionEffects(),
 		getCorrectionTrend({ weeks: 8 }),
@@ -71,8 +59,6 @@ export const load: PageLoad = async (): Promise<ImprovementPageData> => {
 		proposals: proposalsResult.status === 'fulfilled' ? proposalsResult.value.proposals : null,
 		proposalsError:
 			proposalsResult.status === 'rejected' ? errorMessage(proposalsResult.reason) : null,
-		wakes: wakesResult.status === 'fulfilled' ? wakesResult.value : null,
-		wakesError: wakesResult.status === 'rejected' ? errorMessage(wakesResult.reason) : null,
 		summary: summaryResult.status === 'fulfilled' ? summaryResult.value : null,
 		summaryError: summaryResult.status === 'rejected' ? errorMessage(summaryResult.reason) : null,
 		actions: actionsResult.status === 'fulfilled' ? actionsResult.value.actions : null,

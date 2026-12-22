@@ -121,7 +121,7 @@ async fn state_session_actor_figures_counts_each_measure() -> anyhow::Result<()>
     let asked = session(pool, fx.sentinel, 60).await?;
     lesson_question(&fx.handle, asked).await?;
     lesson_question(&fx.handle, asked).await?;
-    role_call(pool, None, "steerer", Some("turn_guard")).await?;
+    role_call(pool, None, "steerer", Some("fleet_steerer")).await?;
     seed_calls(pool, asked, 2, "refused_session_cap").await?;
 
     let got = figures(pool).await?;

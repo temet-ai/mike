@@ -49,7 +49,7 @@ const RATE_TEXT_FILTERS: &[(&str, &str)] = &[
     ("question", "The steerer question."),
     (
         "dimension",
-        "writer_role, ended_on, confidence_bin, confidence_bin_05 or failure_tag.",
+        "writer_role, ended_on, confidence_bin or confidence_bin_05.",
     ),
     ("from_day", "YYYY-MM-DD; first rollup day of a trend."),
     ("to_day", "YYYY-MM-DD; last rollup day of a trend."),

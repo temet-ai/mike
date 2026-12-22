@@ -25,7 +25,7 @@
 	const TIERS = [
 		{ id: 'fast', name: 'Fast', roles: 'session judge, lesson proposer, relations adjudicator' },
 		{ id: 'standard', name: 'Standard', roles: 'turn judge' },
-		{ id: 'strong', name: 'Strong', roles: 'steerers, turn guard labeller, relations proposer' }
+		{ id: 'strong', name: 'Strong', roles: 'steerers, relations proposer' }
 	] as const;
 	const PROVIDERS = [
 		{ id: 'claude', name: 'Claude' },

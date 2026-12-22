@@ -99,8 +99,8 @@
 	let steererModel = $state('openai/gpt-5.6-luna');
 	let refocusOn = $state(true);
 	let refocusModel = $state('');
-	let verifierOn = $state(true);
-	let verifierModel = $state('');
+	let monitorOn = $state(true);
+	let monitorModel = $state('');
 	let correctionOn = $state(false);
 	let correctionModel = $state('');
 </script>
@@ -177,14 +177,14 @@
 					config={JUDGE_CONFIG}
 				/>
 				<WorkerCard
-					name="verifier"
-					label="Verifier"
-					description="Nudges on the next turn when the assistant claims a task is done without supporting evidence."
-					enabled={verifierOn}
-					onToggle={(v) => (verifierOn = v)}
+					name="monitor-over-sleep"
+					label="Monitor over sleep"
+					description="Nudges on the next turn when the assistant waits on a job with a sleep loop instead of Monitor."
+					enabled={monitorOn}
+					onToggle={(v) => (monitorOn = v)}
 					models={SUBJUDGE_MODELS}
-					selectedModelId={verifierModel}
-					onSelectModel={(id) => (verifierModel = id)}
+					selectedModelId={monitorModel}
+					onSelectModel={(id) => (monitorModel = id)}
 					config={JUDGE_CONFIG}
 				/>
 				<WorkerCard

@@ -15,7 +15,7 @@ The parts work together:
 - Memory review, the lesson proposer, the learning observer and the operator with a session work
   out what to change.
 - Lessons, rules, skills, agents, kits, hooks, filter rules and prompts carry the change to
-  sessions. Steerers, the turn guard, recall and thread cards help while work is under way.
+  sessions. Steerers, recall and thread cards help while work is under way.
 - Wright does the same for mike itself: its checks find a fault, the engineer finds the cause and
   a repair fixes it. Trouble that sessions keep having with mike is work for Wright.
 - Verdicts on what was supplied, live measures and later sessions show whether a change helped.

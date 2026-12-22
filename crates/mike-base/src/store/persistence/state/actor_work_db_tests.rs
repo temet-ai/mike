@@ -45,7 +45,7 @@ async fn decision(pool: &PgPool, session: i64, actor: &str, item: i64) -> anyhow
 async fn votes(pool: &PgPool, session: i64, times: i32, outcome: &str) -> anyhow::Result<()> {
     sqlx::query(
         "INSERT INTO llm.calls (role, model, outcome, session_id, actor, request_body)
-         SELECT 'steerer', 'test/model', $3, $1, 'turn_guard', '{\"ask\": \"block?\"}'
+         SELECT 'steerer', 'test/model', $3, $1, 'fleet_steerer', '{\"ask\": \"block?\"}'
            FROM generate_series(1, $2)",
     )
     .bind(session)
@@ -132,12 +132,12 @@ async fn actor_progress_counts_repeats_and_votes() -> anyhow::Result<()> {
     let history = of("supply_verdict_history");
     assert_eq!((history.calls, history.repeated_calls), (1, 0));
 
-    let guard = of("turn_guard");
+    let steerer = of("fleet_steerer");
     assert_eq!(
-        (guard.calls, guard.refused_calls, guard.repeated_calls),
+        (steerer.calls, steerer.refused_calls, steerer.repeated_calls),
         (7, 1, 1)
     );
-    assert_eq!(guard.calls_without_price, 7);
+    assert_eq!(steerer.calls_without_price, 7);
 
     let judge = of("turn_judge");
     assert_eq!((judge.completed, judge.useful), (Some(4), Some(1)));
@@ -157,7 +157,7 @@ async fn actor_progress_counts_repeats_and_votes() -> anyhow::Result<()> {
 
     let work = persist.read_actor_work().await?;
     let names: Vec<&str> = work.iter().map(|row| row.actor.as_str()).collect();
-    assert_eq!(names.len(), 15, "{names:?}");
+    assert_eq!(names.len(), 14, "{names:?}");
     assert_eq!(names.first(), Some(&"turn_judge"));
     let row = |actor: &str| work.iter().find(|row| row.actor == actor);
     assert_eq!(row("steering_delivery").map(|row| row.ready), Some(Some(0)));

@@ -289,7 +289,7 @@ async fn judged_after_end_ignores_a_call_within_the_hour_and_other_actors() -> a
     let db = Db::boot().await?;
     let session = ended_session(&db, "5 hours").await?;
     call(&db, Some(session), "session_judge", "4 hours 30 minutes").await?;
-    call(&db, Some(session), "rule_check", "1 hour").await?;
+    call(&db, Some(session), "reply_label", "1 hour").await?;
 
     let findings = db.findings("judged_after_end").await?;
     assert!(

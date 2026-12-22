@@ -21,7 +21,7 @@ async fn session_flow_mike_all_evaluations_preserve_verdict_free_pass_and_unknow
             SELECT id, $1, $2, $3, CASE WHEN $3 = 'resolved_correction' THEN $4::uuid END,
                    '2026-09-10T12:00:00Z', CASE WHEN $3 <> 'dispatched' THEN '2026-09-10T12:00:05Z'::timestamptz END,
                    CASE WHEN $5 THEN '{\"RAW_SENTINEL\":true}'::jsonb END
-            FROM steering.steerers WHERE kind = 'verifier' RETURNING id")
+            FROM steering.steerers WHERE name = 'refocus' RETURNING id")
             .bind(f.id).bind(turn).bind(status).bind(intervention_uuid).bind(verdict).fetch_one(f.handle.pool()).await?);
     }
     let first = f.page(FlowComponent::VerifierEvaluations, 1, None).await?;

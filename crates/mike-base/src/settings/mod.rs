@@ -188,8 +188,6 @@ pub struct SettingsOverlay {
 
     pub decisions_model: String,
     pub decisions_timeout_ms: i64,
-    pub decisions_turn_guard_mode: String,
-    pub decisions_turn_guard_hold_below: f64,
     pub decisions_point_modes: std::collections::BTreeMap<String, String>,
     pub decisions_rate_per_minute: i64,
     pub decisions_max_calls_per_hour: i64,
@@ -214,10 +212,6 @@ pub struct SettingsOverlay {
     pub steerer_session_note_window_minutes: i64,
 
     pub steerer_wrong_note_mute_hours: i64,
-
-    pub steerer_verifier_input_budget: String,
-
-    pub steerer_intake_criteria_input_budget: String,
 
     pub session_judge_reasoning_effort: String,
 
@@ -283,8 +277,6 @@ impl Default for SettingsOverlay {
             session_actors_daily_call_cap: crate::session_state::actors::DEFAULT_DAILY_CALL_CAP,
             decisions_model: meta_decisions::DEFAULT_MODEL.to_owned(),
             decisions_timeout_ms: meta_decisions::DEFAULT_TIMEOUT_MS,
-            decisions_turn_guard_mode: "on".to_owned(),
-            decisions_turn_guard_hold_below: meta_decisions::DEFAULT_TURN_GUARD_HOLD_BELOW,
             decisions_point_modes: std::collections::BTreeMap::new(),
             decisions_rate_per_minute: meta_decisions::DEFAULT_RATE_PER_MINUTE,
             decisions_max_calls_per_hour: meta_decisions::DEFAULT_MAX_CALLS_PER_HOUR,
@@ -300,8 +292,6 @@ impl Default for SettingsOverlay {
             steerer_session_note_limit: 3,
             steerer_session_note_window_minutes: 60,
             steerer_wrong_note_mute_hours: 24,
-            steerer_verifier_input_budget: "verifier-input-v1".to_owned(),
-            steerer_intake_criteria_input_budget: "intake-criteria-input-v1".to_owned(),
             session_judge_reasoning_effort: "inherit".to_owned(),
             session_judge_max_output_tokens: 0,
             judge_worker_reasoning_effort: "low".to_owned(),

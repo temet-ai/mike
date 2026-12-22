@@ -63,7 +63,7 @@ impl MemoSource for Rows {
 pub(crate) fn steerer_reminder() -> SystemReminder {
     SystemReminder {
         source: ReminderSource::Steerer {
-            kind: "verifier".to_owned(),
+            kind: "refocus".to_owned(),
             intervention_uuid: Uuid::new_v4().to_string(),
             advisory: false,
         },

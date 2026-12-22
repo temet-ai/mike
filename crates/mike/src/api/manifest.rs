@@ -49,7 +49,6 @@ mod setup;
 mod skill_outcomes;
 mod skills;
 mod state;
-mod steer_questions;
 mod steering;
 mod supplied_items;
 mod verdicts;
@@ -103,7 +102,6 @@ pub(crate) fn group_routes() -> Vec<RouteEntry> {
         evaluations::ROUTES,
         eval_metrics::ROUTES,
         semantic::ROUTES,
-        steer_questions::ROUTES,
         cross_session::ROUTES,
         improvement::ROUTES,
         questions::ROUTES,
@@ -162,7 +160,6 @@ pub(crate) fn local_router(state: AppState, policy: host_guard::LocalAccessPolic
     let router = evaluations::register(router);
     let router = eval_metrics::register(router);
     let router = semantic::register(router);
-    let router = steer_questions::register(router);
     let router = cross_session::register(router);
     let router = improvement::register(router);
     let router = questions::register(router);

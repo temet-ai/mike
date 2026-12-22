@@ -216,8 +216,8 @@ fn step_cases() -> Vec<Case> {
     let two = |actor: &str| vec![queue(actor, "a", 1, LATER), queue(actor, "b", 2, PAST)];
     vec![
         case("first step", "fleet_steerer", vec![step("first", 0)], "ready", None),
-        case("a label passes an earlier one", "turn_guard_label", two("turn_guard_label"), "ready", None),
-        case("settling", "turn_guard_label", vec![queue("turn_guard_label", "a", 1, LATER), refused("settling")], "scheduled", Some("settling")),
+        case("a label passes an earlier one", "reply_label", two("reply_label"), "ready", None),
+        case("settling", "reply_label", vec![queue("reply_label", "a", 1, LATER), refused("settling")], "scheduled", Some("settling")),
         case("a proposal waits for an earlier one", "lesson_proposer", two("lesson_proposer"), "scheduled", Some("due_later")),
         case("a lost claim", "lesson_proposer", vec![queue("lesson_proposer", "a", 1, PAST), work("due_at = now() + interval '30 minutes', retry_reason = 'claim_expired_uncertain'")], "waiting", Some("claim_expired_uncertain")),
         case("running", "steering_intake", vec![queue("steering_intake", "a", 1, PAST), work("status = 'running', claim_expires_at = now() + interval '1 minute'")], "running", None),

@@ -5,7 +5,6 @@ pub fn entries() -> Vec<SettingMeta> {
     entries.extend(super::meta_dossier::entries());
     entries.extend(super::meta_eval::entries());
     entries.extend(super::meta_eval_alarms::entries());
-    entries.extend(super::meta_turn_guard::entries());
     entries.extend(super::meta_cross_session::entries());
     entries
 }

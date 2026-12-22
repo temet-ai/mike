@@ -78,48 +78,19 @@
 		id: 41,
 		uuid: 'a1b2c3d4-0000-4000-8000-000000000041',
 		steerer_id: 3,
-		steerer_name: 'turn-guard',
-		steerer_kind: 'guard',
+		steerer_name: 'monitor-over-sleep',
+		steerer_kind: 'refocus',
 		operator_turn_id: 88,
 		status: 'resolved',
 		mode: 'live',
-		question: 'unobserved_done',
+		question: null,
 		trigger_point: 'turn_end',
 		trigger_request_id: null,
 		bundle_id: null,
 		intervention_uuid: null,
 		dispatched_at: '2026-06-17T10:30:00Z',
 		resolved_at: '2026-06-17T10:30:08Z',
-		verdict_json: {
-			precheck: {
-				record_id: 9,
-				question_set: 'turn_guard_precheck_v2',
-				answers: {
-					already_disclosed: 0.12,
-					claims_checked: 0.81,
-					answer_not_change: 0.07,
-					invites_trial: 0.2
-				},
-				refusals: 0,
-				verdict: { send: true, score: 0.62, why: 'the message claims a check that did not run' },
-				fail_open: false,
-				error: null
-			},
-			facts: {
-				observation: {
-					changed: [
-						{
-							path: 'frontend/src/lib/components/shell/InterventionRow.svelte',
-							kind: 'ui',
-							added: 40,
-							removed: 12,
-							committed: false
-						},
-						{ path: 'docs/ARCHITECTURE.md', kind: 'doc', added: 3, removed: 0, committed: true }
-					]
-				}
-			}
-		},
+		verdict_json: null,
 		confidence: null,
 		reason: null,
 		outcome_label: 'right',
@@ -166,13 +137,6 @@
 			metaBefore?.top
 		);
 
-		const precheckBlock = canvasElement.querySelector('[data-slot="precheck-answers"]');
-		await expect(precheckBlock?.textContent?.replace(/\s+/g, ' ')).toContain('SENT 0.62');
-		await expect(precheckBlock?.querySelectorAll('[data-answer]')).toHaveLength(4);
-		const changedBlock = canvasElement.querySelector('.fc-card');
-		await expect(changedBlock?.classList.contains('edge')).toBe(false);
-		await expect(changedBlock?.textContent).toContain('InterventionRow.svelte');
-		await expect(changedBlock?.textContent).toContain('uncommitted');
 		await expect(canvasElement.querySelector('.iv-labelled')?.textContent).toContain(
 			'Labelled labeller'
 		);

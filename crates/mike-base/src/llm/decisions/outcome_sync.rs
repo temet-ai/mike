@@ -1,7 +1,5 @@
 use crate::store::persistence::PersistError;
 
-pub const NOTE_POINTS: [&str; 2] = ["commit_message", "rule_check"];
-
 pub const LESSON_POINTS: [&str; 2] = ["lesson_shape", "topic_assign"];
 
 pub(super) fn owned(points: &[&str]) -> Vec<String> {
@@ -10,8 +8,7 @@ pub(super) fn owned(points: &[&str]) -> Vec<String> {
 
 impl super::DecisionStore<'_> {
     pub async fn sync_downstream_outcomes(&self) -> Result<u64, PersistError> {
-        let mut synced = self.sync_turn_reactions().await?;
-        synced += self.sync_session_and_supply_outcomes().await?;
+        let mut synced = self.sync_session_and_supply_outcomes().await?;
         synced += self.sync_lesson_outcomes().await?;
         synced += self.sync_fleet_and_project_outcomes().await?;
         synced += self.sync_event_outcomes().await?;
@@ -42,22 +39,6 @@ impl super::DecisionStore<'_> {
                 .await?
                 .rows_affected();
             Ok(searches + prelabels + proposals + askers)
-        })
-        .await
-    }
-
-    async fn sync_turn_reactions(&self) -> Result<u64, PersistError> {
-        let notes = owned(&NOTE_POINTS);
-        crate::metrics::time_db("sync_turn_reaction_outcomes", async move {
-            Ok(sqlx::query_file!(
-                "src/llm/decisions/sql/outcomes/turn_reaction.sql",
-                &notes,
-                true,
-                "operator_reaction_after_note"
-            )
-            .execute(self.0.pool())
-            .await?
-            .rows_affected())
         })
         .await
     }

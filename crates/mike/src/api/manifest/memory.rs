@@ -40,13 +40,6 @@ pub(super) const ROUTES: &[RouteEntry] = &[
     ),
     route(
         "GET",
-        "/api/sessions/{id}/acceptance-criteria",
-        Coverage::Exempt {
-            reason: "Acceptance-criteria read route (temet-ai/mike-private#152); demand-driven MCP policy — no tool until a named agent workflow needs it.",
-        },
-    ),
-    route(
-        "GET",
         "/api/sessions/{id}/turns/{turn_id}/tool-calls",
         Coverage::Exempt {
             reason: "UI-only turn tool-calls drawer; agent investigation uses the existing get_request_tool_calls tool per request",

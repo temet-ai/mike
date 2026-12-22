@@ -56,7 +56,7 @@ function buildFixture(collapsed: boolean, callsOverride?: Array<[string, string]
 	const BG_X = STRIP_X + 71;
 	const requestPath = ['r_capture', 'filters', 'composer', 'inject', 'compress'];
 	const responsePath = ['s_capture', 'intercept', 'analyzers', 'extract', 'persist'];
-	const background = ['judge', 'verifier', 'embed', 'mailbox', 'upkeep'];
+	const background = ['judge', 'steerer', 'embed', 'mailbox', 'upkeep'];
 	requestPath.forEach((k, i) => push(k, 'service', REQ_X, 100 + i * 52, 92, 28));
 	responsePath.forEach((k, i) => push(k, 'service', RES_X, 100 + i * 52, 92, 28));
 	background.forEach((k, i) => push(k, 'service', BG_X, 380 + i * 48, 92, 28));
@@ -145,7 +145,7 @@ function buildFixture(collapsed: boolean, callsOverride?: Array<[string, string]
 			];
 	const mikeOut: Array<[string, string]> = [
 		['judge', 'openrouter'],
-		['verifier', 'openrouter'],
+		['steerer', 'openrouter'],
 		['embed', 'ollama']
 	];
 

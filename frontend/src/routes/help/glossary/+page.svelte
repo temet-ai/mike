@@ -561,18 +561,6 @@
 					source: 'crates/mike/src/session_end/, crates/mike-features/src/eval/session_end/'
 				},
 				{
-					slug: 'turn-guard',
-					term: 'Turn guard',
-					body: [
-						'The turn guard asks four questions at the end of each turn, and again after the session goes quiet: is the model repeating a mistake the operator already corrected, is it waiting on something nothing will deliver, is it handing back work the operator authorised it to finish, and is it claiming done without having observed the result. Every question starts in shadow, where answers are only recorded. The operator can promote a question to append a nudge to the next turn, or to wake an idle session, once labelled evidence shows it is precise enough; a question that misfires is demoted automatically.'
-					],
-					seenAt: [
-						'/settings/steering (guard questions panel)',
-						'session steering timeline (wake state and verdict controls)'
-					],
-					source: 'crates/mike-features/src/steerer/guard/'
-				},
-				{
 					slug: 'analyzer',
 					term: 'Analyzer',
 					body: [
@@ -692,7 +680,7 @@
 					term: 'Steerer',
 					body: [
 						"A cheap watcher agent — typically an OpenRouter model — attached to a live session. After each turn the steerer reads the session's recent turns against an anchor (what the session should be focused on) and produces a drift verdict. When drift is detected above the steerer's confidence threshold, it fires an intervention.",
-						'A steerer is a named configuration: a prompt that defines "on track", a model that runs the evaluation, and thresholds controlling sensitivity. One steerer can watch many sessions; one session can have many steerers. The fleet runs off the session\'s hot path, so it never slows the session down. Two steerer types ship today — see Refocus steerer and VerifierSteerer.',
+						'A steerer is a named configuration: a prompt that defines "on track", a model that runs the evaluation, and thresholds controlling sensitivity. One steerer can watch many sessions; one session can have many steerers. The fleet runs off the session\'s hot path, so it never slows the session down. Refocus steerer is the general-purpose type.',
 						'The fleet roster lives on the /steering Fleet tab; live fires appear on the Monitor tab.'
 					],
 					seenAt: ['/steering (Fleet tab roster, Monitor tab feed)', 'session steering section'],
@@ -788,19 +776,6 @@
 						'BIGBRO ATTRIBUTION card (steerer name)'
 					],
 					source: 'crates/mike-features/src/steerer/refocus.rs'
-				},
-				{
-					slug: 'verifier-steerer',
-					term: 'VerifierSteerer',
-					body: [
-						"A steerer type that is an LLM judge for completion claims. A stage-1 gate fires when the assistant's response contains a completion keyword (`done`, `verified`, `complete`, `fixed`, `tests pass`) or the request carries an Overselling diagnostic. A stage-2 LLM judge then cross-checks the claim against the assistant's actual response text and tool calls.",
-						'When the judge finds a completion claim without backing evidence above the confidence threshold, it injects a plain-prose nudge naming the MISSING evidence (e.g. "You claimed the tests pass, but no test command ran this turn - run the suite and show its output.") so the session supplies it.'
-					],
-					seenAt: [
-						'/steering (Fleet roster — Verifier steerers)',
-						'BIGBRO ATTRIBUTION card (steerer name)'
-					],
-					source: 'crates/mike/src/steerer/verifier.rs'
 				},
 				{
 					slug: 'steering-enrolment',

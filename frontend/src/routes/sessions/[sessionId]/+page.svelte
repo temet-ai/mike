@@ -13,7 +13,6 @@
 	import SessionOverview from '$lib/components/shell/SessionOverview.svelte';
 	import SessionTimeline from '$lib/components/shell/SessionTimeline.svelte';
 	import RequestDrawer from '$lib/components/shell/RequestDrawer.svelte';
-	import type { ValidationState } from '$lib/components/shell/ValidationStatusIndicator.svelte';
 	import PinToggle from '$lib/components/shared/PinToggle.svelte';
 	import CopyIconButton from '$lib/components/shared/CopyIconButton.svelte';
 	import Tooltip from '$lib/components/shared/Tooltip.svelte';
@@ -25,8 +24,7 @@
 	} from '$lib/context-keys';
 	import type { SessionDetailStore } from '$lib/stores/cache/sessionDetailStore.svelte';
 	import type { SessionListStore } from '$lib/stores/sessions.svelte';
-	import { getSessionHead, getSessionValidationStatus } from '$lib/api';
-	import type { SessionValidationStatusDto } from '$lib/api';
+	import { getSessionHead } from '$lib/api';
 	import { createSessionFlowStore } from '$lib/session-flow/sessionFlowStore.svelte';
 	import { buildAgentRequestIndex } from '$lib/session-flow/agentRequestIndex';
 	import { buildAgentIdentities } from '$lib/session-flow/grouping';
@@ -162,45 +160,9 @@
 		});
 	});
 
-	let validationStatusDto = $state<SessionValidationStatusDto | null>(null);
-	const validationState = $derived<ValidationState>(
-		validationStatusDto === null
-			? null
-			: validationStatusDto.status === 'dispatched'
-				? 'pending'
-				: validationStatusDto.status === 'resolved_pass'
-					? 'pass'
-					: 'correction'
-	);
-
-	async function loadValidationStatus(sid: string): Promise<void> {
-		try {
-			const dto = await getSessionValidationStatus(sid);
-			if (sessionId !== sid) return;
-			validationStatusDto = dto;
-		} catch {
-			if (sessionId !== sid) return;
-			validationStatusDto = null;
-		}
-	}
-
-	$effect(() => {
-		const sid = sessionId;
-		untrack(() => {
-			validationStatusDto = null;
-			if (!sid) return;
-			void loadValidationStatus(sid);
-		});
-	});
-
 	onMount(() => {
-		let tick = 0;
 		const timer = setInterval(() => {
 			now = Date.now();
-			tick += 1;
-			if (validationStatusDto?.status === 'dispatched' && tick % 5 === 0 && sessionId) {
-				void loadValidationStatus(sessionId);
-			}
 		}, 1_000);
 		return () => {
 			clearInterval(timer);
@@ -514,13 +476,7 @@
 			ariaLabel={pinned ? 'Unpin session' : 'Pin session'}
 		/>
 	</header>
-	<SessionOverview
-		{now}
-		{runState}
-		{promptKindCounts}
-		validation={validationState}
-		validationSince={validationStatusDto?.dispatched_at ?? null}
-	/>
+	<SessionOverview {now} {runState} {promptKindCounts} />
 	<div class="flow-section" data-slot="flow-section" bind:this={flowSectionEl}>
 		{#if FlowGraphComponent && flowPlayback && flowScene}
 			<FlowGraphComponent

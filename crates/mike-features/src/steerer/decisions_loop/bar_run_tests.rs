@@ -6,9 +6,15 @@ use super::run_with;
 use crate::store::persistence::PersistHandle;
 use crate::store::test_support::TestDb;
 
-const POINT: &str = "bar_run_point";
+const POINT: &str = "prod_detect";
+const REMOVED: &str = "a_removed_point";
 
-async fn seed(persist: &PersistHandle, right: usize, wrong: usize) -> anyhow::Result<()> {
+async fn seed(
+    persist: &PersistHandle,
+    point: &str,
+    right: usize,
+    wrong: usize,
+) -> anyhow::Result<()> {
     let right = i64::try_from(right)?;
     let total = right + i64::try_from(wrong)?;
     sqlx::query(
@@ -28,7 +34,7 @@ async fn seed(persist: &PersistHandle, right: usize, wrong: usize) -> anyhow::Re
                 CASE WHEN i % 2 = 0 THEN 'guard' ELSE 'operator' END
            FROM numbered",
     )
-    .bind(POINT)
+    .bind(point)
     .bind(right)
     .bind(total)
     .execute(persist.pool())
@@ -58,12 +64,15 @@ async fn a_run_with_a_point_under_the_bar_files_one_issue_and_writes_no_setting(
     };
     let db = factory.acquire_isolated().await?;
     let persist = db.persist().await?;
-    seed(&persist, 12, 12).await?;
+    seed(&persist, POINT, 12, 12).await?;
+    seed(&persist, REMOVED, 0, 24).await?;
     let before = settings_snapshot(&persist).await?;
     let tracker = Fake::new(None, true);
     let now = Utc::now();
 
     let first = run_with(&persist, now, &tracker).await?;
+    assert_eq!(first["points"].as_array().map(Vec::len), Some(1));
+    assert_eq!(first["bar_issues"].as_array().map(Vec::len), Some(1));
     assert_eq!(first["bar_issues"][0]["point"], json!(POINT));
     assert_eq!(first["bar_issues"][0]["action"], json!("created"));
     assert_eq!(first["bar_issues"][0]["issue"], json!(501));

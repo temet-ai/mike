@@ -32,7 +32,7 @@ describe('summarizeCapability', () => {
 		const held = actorWork('fleet_steerer', { problems: ['held_too_long', 'repeats_calls'] });
 		const failing = actorWork('judge_effect', { problems: ['keeps_failing'] });
 		const line = (work: typeof healthy) => summarizeCapability('scoped_work', 'server text', work);
-		expect(line(ACTOR_WORK)).toBe('12 actors · 1 needs attention');
+		expect(line(ACTOR_WORK)).toBe('11 actors · 1 needs attention');
 		expect(line([...healthy, held, failing])).toBe('4 actors · 2 need attention');
 		expect(line(healthy)).toBe('2 actors · none needs attention');
 	});

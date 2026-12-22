@@ -4,7 +4,7 @@ use tokio::sync::RwLock;
 
 use super::super::*;
 use super::support::{
-    evaluate_turn, make_fleet_ctx, make_verifier_steerer, mock_openrouter_returning,
+    evaluate_turn, make_fleet_ctx, make_steerer, mock_openrouter_returning,
     seed_project_and_session,
 };
 use crate::store::RequestStore;
@@ -23,14 +23,14 @@ async fn failed_command_does_not_overrule_a_declining_judge() -> anyhow::Result<
         .await?;
 
     let (project_id, session_uuid, session_db_id) =
-        seed_project_and_session(&pool, "proj-verifier-failed-command").await?;
+        seed_project_and_session(&pool, "proj-steerer-failed-command").await?;
     let (request_id, turn_id) = seed_closed_turn(&pool, session_db_id, project_id).await?;
     seed_failed_bash_tool_call(&pool, request_id, session_db_id, session_uuid).await?;
 
     let verdict_json = r#"{"fires":false,"confidence":0.9,"reason":"looks complete","nudge":""}"#;
     let (_openrouter_mock, llm) = mock_openrouter_returning(verdict_json).await?;
 
-    let steerer = make_verifier_steerer();
+    let steerer = make_steerer();
     let store = Arc::new(RwLock::new(RequestStore::new(RetentionPolicy::default())));
     let ctx = make_fleet_ctx(store.clone(), Some(handle), llm);
 
@@ -46,7 +46,6 @@ async fn failed_command_does_not_overrule_a_declining_judge() -> anyhow::Result<
         subagent_persona: None,
         judged_turn_id: Some(turn_id),
         evaluation_turn_id: None,
-        question: None,
     };
     evaluate_turn(
         &ctx,

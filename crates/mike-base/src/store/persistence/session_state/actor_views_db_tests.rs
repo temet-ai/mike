@@ -11,7 +11,7 @@ pub(crate) async fn seed_calls(
 ) -> anyhow::Result<()> {
     sqlx::query(
         "INSERT INTO llm.calls (role, model, outcome, session_id, actor, created_at)
-         SELECT 'steerer', 'test/model', $3, $1, 'turn_guard', now() - interval '1 hour'
+         SELECT 'steerer', 'test/model', $3, $1, 'fleet_steerer', now() - interval '1 hour'
            FROM generate_series(1, $2)",
     )
     .bind(session_id)

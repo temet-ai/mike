@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 
 use super::run::{Outcome, Sample};
-use crate::steerer::precheck::score::auroc;
+use crate::steerer::decisions_score::auroc;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub(super) struct Row {

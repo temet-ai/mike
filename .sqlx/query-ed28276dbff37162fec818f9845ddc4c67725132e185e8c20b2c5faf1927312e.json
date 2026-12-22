@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE steering.steerers SET enabled = $2, updated_at = now()\n                  WHERE id = $1 AND enabled <> $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ed28276dbff37162fec818f9845ddc4c67725132e185e8c20b2c5faf1927312e"
+}

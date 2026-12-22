@@ -195,11 +195,6 @@ pub static BASE_TOGGLES: &[ToggleMeta] = &[
         applies: ToggleApplies::Immediate,
     },
     ToggleMeta {
-        key: "turn_guard",
-        scope: ToggleScope::Global,
-        applies: ToggleApplies::Immediate,
-    },
-    ToggleMeta {
         key: "weasel_intercept",
         scope: ToggleScope::Session,
         applies: ToggleApplies::NewSessions,

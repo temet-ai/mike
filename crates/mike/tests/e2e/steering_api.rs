@@ -7,5 +7,3 @@ mod enrolments;
 mod session_steering;
 #[path = "steering_api/steerers_project_filter.rs"]
 mod steerers_project_filter;
-#[path = "steering_api/verifier_rate.rs"]
-mod verifier_rate;
