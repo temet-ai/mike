@@ -34,6 +34,11 @@ after it compiles the crates you edited incrementally, in that directory only, a
 the store. The incremental state of all checkouts together is kept under 20 GiB and for three days
 (`MBX_GC_INCREMENTAL_MAX_SIZE`, `MBX_GC_INCREMENTAL_MAX_AGE`).
 
+Another build profile for our own machines was measured on 22 December 2026 and not adopted: none
+brought a one-line change under a third of its compile time without slowing requests by more than
+10%. LTO, codegen units, `opt-level` and mold are all in
+[the table](../scripts/mbx-trial/README.md#22-december-2026-no-build-profile-is-fast-enough).
+
 ## What runs when
 
 - There are no git hooks.
