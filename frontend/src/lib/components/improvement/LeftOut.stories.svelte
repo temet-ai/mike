@@ -38,9 +38,10 @@ there is one and checks that both texts are there from the first word to the las
 		const links = canvas.getAllByRole('link', { name: /^Open the session/ });
 		await expect(links).toHaveLength(WEEK_WITH_FINDS.found.length);
 		await expect(links[0]).toHaveAttribute('href', `/sessions/${first!.session_id}`);
-		await expect(canvas.getByRole('button', { name: /Untitled session/ })).toBeVisible();
+		await expect(canvas.getByText(/Untitled session/)).toBeVisible();
 
-		const row = canvas.getByRole('button', { name: /Rename the booking button/ });
+		const row = canvas.getByRole('button', { name: 'Two things were missing.' });
+		await expect(row).toHaveAccessibleDescription(/Rename the booking button.*harbour-site/);
 		await userEvent.click(row);
 		await expect(row).toHaveAttribute('aria-expanded', 'true');
 		const opened = canvas.getAllByRole('article')[0]!;
@@ -80,7 +81,7 @@ there is one and checks that both texts are there from the first word to the las
 	args={{ checks: LONG_FIND }}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		const row = canvas.getByRole('button', { name: /Compare every mooring price/ });
+		const row = canvas.getByRole('button', { name: /^Nine of the fourteen piers/ });
 		await userEvent.click(row);
 		const opened = canvas.getByRole('article');
 		await waitFor(() => expect(within(opened).getByText('Pier 14')).toBeVisible());

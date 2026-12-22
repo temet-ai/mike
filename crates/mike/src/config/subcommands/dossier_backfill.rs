@@ -173,6 +173,7 @@ async fn facts_batch(
     let cfg = BuildConfig {
         settle: runtime.settle,
         decisions: None,
+        finish_checks_since: opts.from,
     };
     let (rows_written, reclassified, skipped, finish_checks) = if opts.execute {
         let report = build_sessions(persist, ids, now, &cfg).await?;
@@ -188,7 +189,7 @@ async fn facts_batch(
             plan.would_insert + plan.would_update,
             0,
             plan.skipped_stale,
-            crate::finish_checks::record(persist, ids, false).await?,
+            crate::finish_checks::record(persist, ids, opts.from, false).await?,
         )
     };
     summary.skipped_stale += skipped;

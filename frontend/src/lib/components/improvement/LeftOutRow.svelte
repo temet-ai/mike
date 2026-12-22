@@ -1,8 +1,9 @@
 <!--
 @component
-One check that found something left out, as a band: when, which session, which project, and a link
-to the session beside it. Opening the band shows what the session had been asked, word for word,
-and the whole of what it then found missing.
+One check that found something left out, as a band: the first line of what was missing, in full, and
+under it, smaller, when, which session and which project, with a link to the session beside it.
+Opening the band shows the whole of what it found missing and what the session had been asked, word
+for word.
 -->
 <script lang="ts">
 	import { resolve } from '$app/paths';
@@ -24,7 +25,9 @@ and the whole of what it then found missing.
 	let open = $state(false);
 
 	const bodyId = $derived(`left-out-${find.turn_id}`);
+	const sourceId = $derived(`left-out-source-${find.turn_id}`);
 	const title = $derived(find.session_title ?? 'Untitled session');
+	const firstLine = $derived(find.missing.trimStart().split('\n', 1)[0]);
 </script>
 
 <article class="lor" data-slot="left-out-row">
@@ -35,12 +38,11 @@ and the whole of what it then found missing.
 				class="band-hd band-hd--top"
 				aria-expanded={open}
 				aria-controls={bodyId}
+				aria-describedby={sourceId}
 				onclick={() => (open = !open)}
 			>
 				<DisclosureMarker {open} size={10} />
-				<span class="lor-when">{formatWhen(find.at) ?? find.at}</span>
-				<span class="lor-title">{title}</span>
-				<span class="lor-project">{projectLabelOf(find.project_path)}</span>
+				<span class="lor-missing">{firstLine}</span>
 			</button>
 		</h3>
 		<a
@@ -51,6 +53,11 @@ and the whole of what it then found missing.
 			Open the session <ArrowUpRight size={12} aria-hidden="true" />
 		</a>
 	</div>
+	<p class="lor-src" id={sourceId}>
+		<span>{formatWhen(find.at) ?? find.at}</span>
+		<span>· {title}</span>
+		<span>· {projectLabelOf(find.project_path)}</span>
+	</p>
 	{#if open}
 		<div class="lor-fold" id={bodyId} transition:disclose>
 			<div class="lor-clip">
@@ -81,26 +88,27 @@ and the whole of what it then found missing.
 	.lor-hd .band-hd:focus-visible {
 		outline-offset: -2px;
 	}
-	.lor-when {
-		flex: 0 0 auto;
-		font-family: var(--font-mono);
-		font-size: var(--text-xs);
-		line-height: var(--leading-body);
-		color: var(--text-2);
-	}
-	.lor-title {
+	.lor-missing {
 		flex: 1;
 		min-width: 0;
-		font-size: var(--text-sm);
+		font-size: var(--text-md);
+		line-height: var(--leading-body);
 		color: var(--text-1);
+		text-align: left;
 		text-wrap: wrap;
 		overflow-wrap: anywhere;
 	}
-	.lor-project {
-		flex: 0 0 auto;
+	.lor-src {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0 var(--space-2);
+		margin: 0;
+		/* under the text of the line above: its gutter, the marker and the gap after it */
+		padding: 0 var(--space-4) var(--space-3) calc(var(--space-4) + 10px + var(--space-2));
 		font-size: var(--text-xs);
 		line-height: var(--leading-body);
 		color: var(--text-2);
+		overflow-wrap: anywhere;
 	}
 	.lor-link {
 		display: inline-flex;

@@ -43,6 +43,7 @@ impl crate::store::persistence::dossier_repo::DossierDb<'_> {
     pub async fn finish_check_openings(
         self,
         session_ids: &[i64],
+        closed_since: DateTime<Utc>,
         lead: &str,
     ) -> Result<Vec<Opening>, PersistError> {
         if session_ids.is_empty() {
@@ -54,6 +55,7 @@ impl crate::store::persistence::dossier_repo::DossierDb<'_> {
                 "src/store/persistence/finish_checks/openings.sql",
                 session_ids,
                 lead,
+                closed_since,
             )
             .fetch_all(&self.pool)
             .await?)

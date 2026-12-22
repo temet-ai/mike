@@ -3,7 +3,7 @@ use uuid::Uuid;
 
 use crate::dossier::build::{BuildConfig, build_sessions};
 use crate::finish_checks::report::{FinishChecks, FinishChecksQuery, load};
-use crate::finish_checks::{CLOSE, LEAD, record};
+use crate::finish_checks::{CLOSE, LEAD, closed_lately, record};
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::{TestDb, TestDbHandle, seed_project};
 
@@ -99,9 +99,14 @@ impl Fixture {
     }
 
     async fn build(&self) -> anyhow::Result<u64> {
+        self.build_since(self.now - Duration::days(60)).await
+    }
+
+    async fn build_since(&self, finish_checks_since: DateTime<Utc>) -> anyhow::Result<u64> {
         let cfg = BuildConfig {
             settle: Duration::minutes(10),
             decisions: None,
+            finish_checks_since,
         };
         let report = build_sessions(&self.persist, &[self.session], self.now, &cfg).await?;
         Ok(report.finish_checks)
@@ -181,8 +186,29 @@ async fn record_without_execute_counts_the_old_turns_and_writes_none() -> anyhow
         .execute(f.persist.pool())
         .await?;
 
-    assert_eq!(record(&f.persist, &[f.session], false).await?, 1);
+    let would_write = async |days| {
+        let since = f.now - Duration::days(days);
+        record(&f.persist, &[f.session], since, false).await
+    };
+    assert_eq!(would_write(41).await?, 1);
+    assert_eq!(would_write(39).await?, 0);
     assert_eq!(f.recorded().await?, vec![(turn, None)]);
+    f.db.cleanup().await
+}
+
+#[tokio::test]
+async fn build_sessions_with_an_old_and_a_new_check_reads_the_last_two_days() -> anyhow::Result<()>
+{
+    let Some(f) = Fixture::new().await? else {
+        return Ok(());
+    };
+    let old = f.turn(&check("1. Send it"), Some("Not sent."), 3).await?;
+    let new = f.turn(&check("1. Send it"), Some("Not sent."), 1).await?;
+    assert_eq!(f.build_since(closed_lately(f.now)).await?, 1);
+    assert_eq!(
+        f.recorded().await?,
+        vec![(old, None), (new, Some("found".to_owned()))]
+    );
     f.db.cleanup().await
 }
 

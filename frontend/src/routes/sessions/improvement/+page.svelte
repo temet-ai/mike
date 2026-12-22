@@ -290,7 +290,7 @@ See artifacts/2026-09-29/judge-pages-redesign/SPEC.md §1.
 					<h2 class="imp-h2" id="imp-left-out-hd">What sessions had left out</h2>
 					<p class="imp-note">
 						Before a session stops it can be held once and shown everything you asked. Each row is a
-						session that then found something missing; open it to read what.
+						session that then found something missing; open it to read all of it.
 					</p>
 					<LeftOut
 						checks={finishChecks}
