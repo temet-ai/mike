@@ -148,7 +148,7 @@ fn plan(
             .then(|| start.dir.projects.clone()),
         socket: start.dir.socket.clone(),
         binaries: ctx.paths.binaries.clone(),
-        env: sandbox::base_env(start.id),
+        env: sandbox::base_env(start.id, start.session, &req.mode),
         command: command(&ctx.program, req, start.session),
     })
 }

@@ -90,12 +90,17 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
     ) -> Result<Vec<SavedProposal>, PersistError> {
         self.reject_obsolete_lesson_proposals().await?;
         let rows = sqlx::query_scalar!(
-            r#"SELECT jsonb_build_object('candidate', candidate, 'proposed', proposed,
-                'similar', "similar", 'model', model, 'cost_usd', cost_usd,
-                'generation_id', generation_id) AS "saved!: sqlx::types::Json<SavedProposal>"
-             FROM memory.lesson_proposal_jobs
-             WHERE status = 'awaiting_embedding' AND next_attempt_at <= NOW()
-             ORDER BY updated_at, verdict_id LIMIT $1"#,
+            r#"SELECT jsonb_build_object(
+                'candidate', jsonb_set(j.candidate, '{project_id}', to_jsonb(s.project_id)),
+                'proposed', j.proposed, 'similar', j."similar", 'model', j.model,
+                'cost_usd', j.cost_usd,
+                'generation_id', j.generation_id) AS "saved!: sqlx::types::Json<SavedProposal>"
+             FROM memory.lesson_proposal_jobs j
+             JOIN memory.turn_verdicts v ON v.id = j.verdict_id
+             JOIN sessions.sessions s ON s.id = v.session_id
+             WHERE j.status = 'awaiting_embedding' AND j.next_attempt_at <= NOW()
+               AND s.project_id <> projects.sentinel_id()
+             ORDER BY j.updated_at, j.verdict_id LIMIT $1"#,
             limit
         )
         .fetch_all(&self.pool)

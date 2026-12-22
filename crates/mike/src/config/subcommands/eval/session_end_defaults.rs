@@ -6,12 +6,13 @@ use serde_json::{Value, json};
 use super::args_runs::EvalSessionEndDefaultsArgs;
 use crate::config::CliOverrides;
 use crate::eval::session_end::score::{EndItem, rule_label, rule_precision, wilson_rate};
-use crate::judge_worker::session_end::defaults::{done_v1, fleet_seat_v1};
+use crate::judge_worker::session_end::SessionEndLabel;
+use crate::judge_worker::session_end::defaults::{done_v1, fleet_seat_v1, program_v1};
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::session_end::SessionEndLabelItem;
 
 const SETTLE_MINUTES: i64 = 30;
-const RULES: [&str; 2] = ["fleet-seat-v1", "done-v1"];
+const RULES: [&str; 3] = ["fleet-seat-v1", "done-v1", "program-v1"];
 const FRUSTRATION: &str = "closed_in_frustration";
 
 #[derive(Debug, Clone, PartialEq)]
@@ -19,6 +20,7 @@ pub(crate) struct DefaultsItem {
     pub(crate) gold: String,
     pub(crate) fleet_seat: bool,
     pub(crate) done: bool,
+    pub(crate) program: bool,
     pub(crate) facts_missing: bool,
 }
 
@@ -28,6 +30,7 @@ fn as_end_items(items: &[DefaultsItem], rule: &str) -> Vec<EndItem> {
         .map(|i| {
             let fired = match rule {
                 "fleet-seat-v1" => i.fleet_seat,
+                "program-v1" => i.program,
                 _ => i.done,
             };
             EndItem {
@@ -87,6 +90,10 @@ async fn evaluate(persist: &PersistHandle, label: &SessionEndLabelItem) -> Resul
         gold: label.label.clone(),
         fleet_seat: facts.as_ref().and_then(fleet_seat_v1).is_some(),
         done: facts.as_ref().and_then(done_v1).is_some(),
+        program: facts
+            .as_ref()
+            .and_then(program_v1)
+            .is_some_and(|v| v.label == SessionEndLabel::ProgramRun),
         facts_missing: facts.is_none(),
     })
 }
@@ -142,6 +149,7 @@ mod tests {
             gold: gold.to_owned(),
             fleet_seat,
             done,
+            program: false,
             facts_missing: false,
         }
     }
@@ -153,8 +161,12 @@ mod tests {
         items.push(item("fleet_seat", false, false));
         items.push(item("done", false, true));
         items.push(item("closed_in_frustration", false, true));
+        items.push(DefaultsItem {
+            program: true,
+            ..item("program_run", false, false)
+        });
         let report = defaults_report(&items);
-        assert_eq!(report["n"], 16);
+        assert_eq!(report["n"], 17);
         let fleet = &report["rules"][0];
         assert_eq!(fleet["fires"], 13);
         assert_eq!(fleet["precision"]["k"], 13);
@@ -162,5 +174,9 @@ mod tests {
         let done = &report["rules"][1];
         assert_eq!(done["fires"], 2);
         assert_eq!(done["frustration_closes_lost"], 1);
+        let program = &report["rules"][2];
+        assert_eq!(program["target_label"], "program_run");
+        assert_eq!(program["fires"], 1);
+        assert_eq!(program["precision"]["k"], 1);
     }
 }

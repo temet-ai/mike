@@ -4,6 +4,7 @@ use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 use crate::api::workspace::roster::RosterEntryDto;
+use crate::session_state::{LaunchedFor, Launcher};
 
 pub const ROSTER_PEER_LIMIT: usize = 20;
 
@@ -77,6 +78,16 @@ fn peer_bracket(peer: &RosterEntryDto, capture_suffix: &str) -> String {
     }
 }
 
+fn started_by(peer: &RosterEntryDto) -> Option<String> {
+    let launcher = peer.launcher.filter(|l| *l != Launcher::Person)?;
+    let started = format!(" — started by {}", launcher.as_str());
+    let what_for = peer.launched_for.as_ref().and_then(LaunchedFor::phrase);
+    Some(match what_for {
+        Some(what_for) => format!("{started} for {what_for}"),
+        None => started,
+    })
+}
+
 fn peer_line(peer: &RosterEntryDto) -> String {
     let goal_text = peer.goal.as_deref().unwrap_or("(no stated goal)");
     let worktree_suffix = peer
@@ -90,12 +101,13 @@ fn peer_line(peer: &RosterEntryDto) -> String {
         ""
     };
     format!(
-        "- {} [{}] — {} — cwd: {}{}\n",
+        "- {} [{}] — {} — cwd: {}{}{}\n",
         peer_label(peer),
         peer_bracket(peer, capture_suffix),
         goal_text,
         peer.cwd,
-        worktree_suffix
+        worktree_suffix,
+        started_by(peer).unwrap_or_default()
     )
 }
 

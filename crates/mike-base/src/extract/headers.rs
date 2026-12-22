@@ -56,6 +56,8 @@ pub fn captured_header_pairs(headers: &HeaderMap) -> Vec<(String, String)> {
         .collect()
 }
 
+pub const SESSION_ORIGIN_HEADER: &str = "x-session-origin";
+
 pub const MUTATION_EXEMPT_CLIENT_HEADER: &str = "x-mike-client";
 
 pub const PROMPT_ASSISTANT_CLIENT: &str = "prompt-assistant";
@@ -75,6 +77,7 @@ pub fn filter_request_headers(headers: &HeaderMap, upstream_host: &str) -> Heade
             || name_str == "host"
             || name_str == "accept-encoding"
             || name_str == "content-length"
+            || name_str == SESSION_ORIGIN_HEADER
         {
             continue;
         }
@@ -132,6 +135,22 @@ mod tests {
             filtered.get("host").map(|v| v.to_str().ok()),
             Some(Some("api.anthropic.com"))
         );
+    }
+
+    #[test]
+    fn filter_request_headers_drops_the_session_origin() {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            SESSION_ORIGIN_HEADER,
+            HeaderValue::from_static("launcher=temet_work; issue=temet-ai/mike#629"),
+        );
+        headers.insert("anthropic-beta", HeaderValue::from_static("x"));
+
+        let filtered = filter_request_headers(&headers, "api.anthropic.com");
+
+        assert!(filtered.get(SESSION_ORIGIN_HEADER).is_none());
+        assert!(filtered.get("anthropic-beta").is_some());
+        assert!(headers.get(SESSION_ORIGIN_HEADER).is_some());
     }
 
     #[test]

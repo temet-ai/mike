@@ -2,7 +2,7 @@
 title: Preparing mike + mike-mcp release candidates
 status: active
 created: 2026-07-23
-updated: 2026-11-25
+updated: 2026-12-22
 summary: Where the 0.1.0-alpha.N release stands (0.1.0-alpha.5 is published), the release route (tag-triggered public repo workflow, Homebrew tap and mise, glibc 2.35 floor), archive preparation and verification; qualification and same-byte publication remain separate gates.
 ---
 
@@ -286,10 +286,13 @@ archives and their `.sha256` files, the same files the workflow uploads.
 `--deploy` builds the same archive shape for a deploy to our own machines, never for a
 release: profile `infra` through the mbx cache, in `.claude/worktrees/deploy-<target>`,
 into `target/local-deploys/`. `scripts/deploy-infra [--sha <commit>]`, run on omit,
-writes the commit to deus's `~/.local/state/mike/arm-deploy/wanted`, starts
+first puts GitHub's build of the commit in that folder on deus
+([below](#githubs-arm64-build-for-a-deploy)), then writes the commit to deus's
+`~/.local/state/mike/arm-deploy/wanted`, starts
 `scripts/deploy-arm-local` in deus's systemd user unit `mike-arm-deploy` and returns.
-deus builds the ARM64 archive natively that way on all four of its processors, installs
-it on deus, then copies it to infra and installs it there, then to ha (Home Assistant's
+Without a build of GitHub's, deus builds the ARM64 archive natively that way on all four of
+its processors. It installs the build
+on deus, then copies it to infra and installs it there, then to ha (Home Assistant's
 SSH add-on, Alpine) with `scripts/deploy-ha`: it patches the binaries to load `/data/glibc`,
 runs the build's `migrate-check` there, and swaps them in with `scripts/ha-swap`, detached,
 rolling back when the services do not come up. An unreachable ha is logged and skipped. A
@@ -301,13 +304,39 @@ build is built next, and the ones in between are skipped
 |---|---|---|
 | `aarch64-apple-darwin` | an Apple Silicon Mac | natively |
 | `x86_64-unknown-linux-gnu` | omit (x86_64 Linux) | cargo-zigbuild at glibc 2.35 |
-| `aarch64-unknown-linux-gnu` | deus for deploys; omit for releases | cargo-zigbuild at glibc 2.35, so infra's glibc 2.36 runs what deus (2.41) builds; under qemu when built on omit |
+| `aarch64-unknown-linux-gnu` | GitHub for deploys, or deus; omit for releases | cargo-zigbuild at glibc 2.35, so infra's glibc 2.36 runs what deus (2.41) builds; under qemu when built on omit |
 
 The compile runs under `nice -n 10` and takes no machine-wide lock. The ARM64 smoke tests need qemu-aarch64 registered
 with binfmt; the script unpacks Ubuntu 22.04's ARM64 `libc6` and `libgcc-s1`
 packages, pinned by sha256, into `~/.cache/mike-release/` as qemu's sysroot. Node
 comes from mise or nvm at the `.nvmrc` version, and cargo-zigbuild needs zig on
 `PATH` or the uv `ziglang` tool's `python-zig`.
+
+#### GitHub's ARM64 build for a deploy
+
+`.github/workflows/arm-build.yml` builds every push to `main` on GitHub's `ubuntu-24.04-arm`
+runner with `scripts/release.sh --deploy-build --no-build-cache` (profile `infra`, stripped, no
+mbx) and uploads the files `build-local-release --deploy` writes. `scripts/fetch-arm-build`,
+called by `deploy-infra`, copies that artifact to deus, checks both archives' SHA-256 and both
+binaries' `--build-info` there, and only then makes it the commit's finished build.
+`deploy-arm-local` installs a finished build without compiling.
+
+| GitHub's run for the commit | What `deploy-infra` does |
+|---|---|
+| succeeded, and the artifact matches | deus installs it |
+| none, failed, or the artifact is gone, does not download or does not match | says why in one line; deus builds |
+| still running, with less time left than the 54 minutes deus takes | waits, in the user unit `mike-arm-build-wait` on this machine (log `~/.local/state/mike/arm-build-wait.log`) |
+| still running, with more time left than that | says so in one line; deus builds |
+| no usable build, and `main` has moved on | the same for `main`'s newest commit, which deus would build too |
+
+GitHub keeps one artifact, for one day, because artifact storage counts towards the plan's
+allowance for a public repository too. So a commit deployed more than a day after its merge is
+built by deus.
+
+The binaries must run on all three machines. The oldest glibc is infra's 2.36, so zig links
+against 2.35, and the workflow fails when a binary needs a newer symbol version. Only deus's
+processor is documented (a Raspberry Pi 5), so the workflow also runs both binaries on an
+emulated Cortex-A53, the first 64-bit ARM, which stops at any instruction added since.
 
 Preparation performs these steps:
 

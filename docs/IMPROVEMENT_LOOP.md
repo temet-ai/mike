@@ -36,6 +36,11 @@ hasn't examined yet (`store/persistence/lessons/proposals.rs` does the selection
 `memory.lesson_proposal_evidence` records every verdict it has looked at, whether or not that
 verdict produced a lesson).
 
+A correction from a session that has no project (`(no project)`) waits, because a lesson there reaches
+no session. It is queued again when the session gets a project. A lesson is written into the project
+the session is in at that moment, so a session that moved after its correction was picked gets the
+lesson in its new project.
+
 **Gate before it even asks a model:** the verdict's own confidence must be at least
 `judge_lessons.min_confidence` (default `0.7`). Below that, the verdict is recorded as examined
 and nothing else happens.

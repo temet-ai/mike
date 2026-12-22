@@ -1,4 +1,5 @@
 use super::*;
+use crate::session_state::{LaunchedFor, Launcher};
 
 pub(crate) use crate::web_base::http::if_none_match_contains;
 
@@ -23,6 +24,10 @@ pub(crate) fn status_is_terminal(last_status: &str) -> bool {
 
 pub(crate) fn compute_session_busy(in_registry: bool, last_status: &str) -> bool {
     in_registry || !status_is_terminal(last_status)
+}
+
+pub(crate) fn launched_for(stored: Option<&serde_json::Value>) -> Option<LaunchedFor> {
+    stored.map(|stored| LaunchedFor::of_stored(Some(stored)))
 }
 
 #[derive(Serialize)]
@@ -80,6 +85,10 @@ pub(crate) struct SessionSummary {
     #[serde(default)]
     pub(crate) kind: Option<String>,
     #[serde(default)]
+    pub(crate) launcher: Option<Launcher>,
+    #[serde(default)]
+    pub(crate) launched_for: Option<LaunchedFor>,
+    #[serde(default)]
     pub(crate) lifecycle: Option<String>,
     #[serde(default)]
     pub(crate) ended_at: Option<String>,
@@ -99,6 +108,8 @@ impl SessionSummary {
         "pending_inbox_count",
         "projects_touched",
         "kind",
+        "launcher",
+        "launched_for",
         "lifecycle",
         "ended_at",
         "ended_reason",
@@ -134,6 +145,8 @@ impl From<&SessionView> for SessionSummary {
             projects_touched: Vec::new(),
             machine: None,
             kind: None,
+            launcher: None,
+            launched_for: None,
             lifecycle: None,
             ended_at: None,
             ended_reason: None,
@@ -185,6 +198,8 @@ impl From<&SessionSummaryRow> for SessionSummary {
                 row.machine_name.clone(),
             ),
             kind: row.kind.clone(),
+            launcher: row.launcher.as_deref().and_then(Launcher::parse),
+            launched_for: launched_for(row.launched_for.as_ref()),
             lifecycle: Some(row.lifecycle.clone()),
             ended_at: row.ended_at.map(|dt| dt.to_rfc3339()),
             ended_reason: row.ended_reason.clone(),

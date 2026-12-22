@@ -15,7 +15,7 @@ const FLOOR: f32 = 0.7;
 const THIRD_SESSION: &str = "00000000-0000-4000-8000-0000000000f3";
 const FOURTH_SESSION: &str = "00000000-0000-4000-8000-0000000000f4";
 
-fn allowance(daily_limit: i64) -> ProposalAllowance {
+pub(super) fn allowance(daily_limit: i64) -> ProposalAllowance {
     ProposalAllowance {
         min_confidence: FLOOR,
         daily_limit,
@@ -34,7 +34,7 @@ async fn pause_until(db: &PersistHandle, secs_from_now: f64) -> anyhow::Result<(
     Ok(())
 }
 
-async fn executor(db: &PersistHandle) -> anyhow::Result<Executor> {
+pub(super) async fn executor(db: &PersistHandle) -> anyhow::Result<Executor> {
     let machine = test_support::seed_machine(db.pool(), uuid::Uuid::new_v4()).await?;
     let boot_id = db
         .insert_boot(&BootRow {
@@ -53,7 +53,7 @@ async fn executor(db: &PersistHandle) -> anyhow::Result<Executor> {
     Ok(Executor { machine, boot_id })
 }
 
-async fn queue(db: &PersistHandle, session: &str, verdict: i64) -> anyhow::Result<()> {
+pub(super) async fn queue(db: &PersistHandle, session: &str, verdict: i64) -> anyhow::Result<()> {
     sqlx::query(
         "SELECT state.queue_session_input(
             (SELECT id FROM sessions.sessions WHERE session_uuid=$1::text::uuid),
@@ -66,7 +66,7 @@ async fn queue(db: &PersistHandle, session: &str, verdict: i64) -> anyhow::Resul
     Ok(())
 }
 
-async fn clear_queue(db: &PersistHandle) -> anyhow::Result<()> {
+pub(super) async fn clear_queue(db: &PersistHandle) -> anyhow::Result<()> {
     sqlx::query("DELETE FROM state.session_work WHERE actor_kind='lesson_proposer'")
         .execute(db.pool())
         .await?;
@@ -83,7 +83,7 @@ async fn counts(db: &PersistHandle) -> anyhow::Result<(i64, i64, i64)> {
     .await?)
 }
 
-async fn consumed(db: &PersistHandle) -> anyhow::Result<i64> {
+pub(super) async fn consumed(db: &PersistHandle) -> anyhow::Result<i64> {
     Ok(sqlx::query_scalar(
         "SELECT coalesce(sum(consumed),0)::bigint FROM memory.lesson_proposer_daily_budget",
     )
@@ -121,7 +121,7 @@ impl Fleet {
     }
 }
 
-async fn propose(db: &PersistHandle, job: &Input, llm: &OpenRouterClient) -> Completion {
+pub(super) async fn propose(db: &PersistHandle, job: &Input, llm: &OpenRouterClient) -> Completion {
     let embedding = crate::analysis::EmbeddingService::new(&crate::analysis::EmbeddingConfig {
         enabled: false,
         url: "http://127.0.0.1:1".to_owned(),
@@ -150,7 +150,7 @@ async fn propose(db: &PersistHandle, job: &Input, llm: &OpenRouterClient) -> Com
     .await
 }
 
-fn client(limiter: CallLimiter) -> anyhow::Result<OpenRouterClient> {
+pub(super) fn client(limiter: CallLimiter) -> anyhow::Result<OpenRouterClient> {
     Ok(OpenRouterClient::new_with_limiter(
         String::new(),
         "test-model".to_owned(),
@@ -161,7 +161,7 @@ fn client(limiter: CallLimiter) -> anyhow::Result<OpenRouterClient> {
     .with_role(LlmRole::LessonProposer))
 }
 
-fn limiter() -> CallLimiter {
+pub(super) fn limiter() -> CallLimiter {
     CallLimiter::new(10, Duration::from_secs(60), 100, Duration::from_secs(3600))
 }
 

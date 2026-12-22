@@ -11,6 +11,8 @@ pub struct Signals {
     pub scheduled_by: Option<String>,
     pub entrypoint: Option<String>,
     pub kind: Option<crate::session_state::SessionKind>,
+    pub launcher: Option<crate::session_state::Launcher>,
+    pub launched_for: crate::session_state::LaunchedFor,
 }
 
 fn normal(text: &str) -> String {
@@ -88,6 +90,6 @@ pub fn signals(body: &[u8], text: &str) -> Signals {
             .find(|(_, prompt)| same_prompt(prompt, text))
             .map(|(tool, _)| tool.to_owned()),
         entrypoint: crate::extract::request::entrypoint::entrypoint(&parsed),
-        kind: None,
+        ..Signals::default()
     }
 }

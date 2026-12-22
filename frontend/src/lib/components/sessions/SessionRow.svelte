@@ -5,6 +5,7 @@
 	import { deriveSessionActivity, sessionLifecycleLabel } from '$lib/sessionActivity';
 	import { shortSessionId } from '$lib/format';
 	import { sessionDisplayName } from '$lib/sessionName';
+	import { launcherName } from '$lib/sessionOrigin';
 	import { operatorPromptText } from '$lib/sessionPrompt';
 	import { formatClockLabel, formatClockAbsolute, formatCount } from '$lib/time';
 	import Tooltip from '$lib/components/shared/Tooltip.svelte';
@@ -48,6 +49,7 @@
 	const isLive = $derived(activity.isLive);
 	/** The server's lifecycle word (active, open, idle, or "ended (reason)"), not derived from the last request. */
 	const lifecycleLabel = $derived(sessionLifecycleLabel(s));
+	const startedBy = $derived(launcherName(s.launcher));
 	const hasTitle = $derived(typeof s.title === 'string' && s.title.length > 0);
 	const prompt = $derived(operatorPromptText(s.originating_operator_prompt));
 	/** The session's one name (title, else its folder), the same as the palette and the page header. */
@@ -171,7 +173,6 @@
 	</a>
 	<div class="ssn-detail">
 		<div class="ssn-detail-inner">
-			<p class="ssn-detail-prompt">{prompt || s.title || 'No prompt captured for this session.'}</p>
 			<div class="ssn-detail-meta">
 				<span>MODEL <b class="ssn-detail-model">{modelDisplay}</b></span>
 				<span>STATUS <b class="ssn-detail-{status.kind}">{status.label}</b></span>
@@ -190,7 +191,9 @@
 						<i class="ssn-detail-cost-note">estimate</i>{/if}
 				</span>
 				<span>STOP <b class="ssn-detail-{status.kind}">{stopDisplay}</b></span>
+				{#if startedBy}<span>STARTED BY <b>{startedBy}</b></span>{/if}
 			</div>
+			<p class="ssn-detail-prompt">{prompt || s.title || 'No prompt captured for this session.'}</p>
 		</div>
 	</div>
 	{#if matchInfo}

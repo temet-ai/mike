@@ -5,7 +5,7 @@ use http::uri::Authority;
 use http_body_util::BodyExt;
 
 use super::ResponseBody;
-use super::rebuild::rebuild;
+use super::rebuild::{SESSION_ORIGIN_HEADER, rebuild};
 use super::responses::bad_gateway;
 use crate::upstream::{ForwardBody, UpstreamClients};
 
@@ -52,7 +52,9 @@ fn build_direct_request(
     dial_authority: &str,
     host_header: &str,
 ) -> Result<Request<ForwardBody>, String> {
-    rebuild(buffered, "https", dial_authority, Some(host_header))
+    let mut direct = rebuild(buffered, "https", dial_authority, Some(host_header))?;
+    direct.headers_mut().remove(SESSION_ORIGIN_HEADER);
+    Ok(direct)
 }
 
 fn direct_build_failed(msg: &str) -> Response<ResponseBody> {
@@ -107,6 +109,26 @@ mod tests {
             Some("127.0.0.1:54321")
         );
         assert_eq!(header(&out, "host")?, "api.anthropic.com");
+        Ok(())
+    }
+
+    #[test]
+    fn session_origin_stays_on_the_routed_leg_and_leaves_the_direct_one() -> Result<(), String> {
+        let origin = "launcher=temet_work; issue=temet-ai/mike#629";
+        let req = Request::builder()
+            .method("POST")
+            .uri("https://api.anthropic.com/v1/messages")
+            .header(SESSION_ORIGIN_HEADER, origin)
+            .header("x-api-key", "secret")
+            .body(Bytes::from_static(b"{}"))
+            .map_err(|e| e.to_string())?;
+
+        let routed = rebuild(&req, "http", "127.0.0.1:9988", None)?;
+        let direct = build_direct_request(&req, "api.anthropic.com", "api.anthropic.com")?;
+
+        assert_eq!(header(&routed, SESSION_ORIGIN_HEADER)?, origin);
+        assert!(direct.headers().get(SESSION_ORIGIN_HEADER).is_none());
+        assert_eq!(header(&direct, "x-api-key")?, "secret");
         Ok(())
     }
 

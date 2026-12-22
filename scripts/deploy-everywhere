@@ -9,15 +9,15 @@
 #      a migration lock timeout is retried once; any other failure stops the run before the other
 #      machines, whose builds need those migrations.
 #   2. side by side: the Mac (`ssh mac ... ./scripts/deploy-proxy.sh --release`, in the
-#      background) and deus, infra and ha (`scripts/deploy-infra --sha SHA`: deus builds and
-#      installs all three; it returns once the build is queued).
+#      background) and deus, infra and ha (`scripts/deploy-infra --sha SHA`: deus installs GitHub's
+#      build on all three, or builds it first; it returns once that is queued).
 #   3. wait up to --timeout seconds (1200) until omit's and the Mac's /api/health build.sha is SHA
 #      or a later commit and their heartbeat (`mike machine show --self --json`,
-#      heartbeat_age_secs) is under 180 s old. Nothing waits for deus, whose build takes about 45
-#      minutes. Its three machines are looked at after that, and one of them is left behind when it
-#      does not answer three looks in a row, its heartbeat is stale, deploy-infra failed, or it has
-#      missed a commit that changes the build for more than a day. So one that is stuck is named at
-#      the next deploy.
+#      heartbeat_age_secs) is under 180 s old. Nothing waits for deus, which may have to wait for
+#      GitHub's build or build for an hour itself. Its three machines are looked at after that,
+#      and one of them is left behind when it does not answer three looks in a row, its heartbeat
+#      is stale, deploy-infra failed, or it has missed a commit that changes the build for more
+#      than a day. So one that is stuck is named at the next deploy.
 # It ends with one line per machine. Exit 0 when omit and mac run SHA or a later commit and no
 # machine is left behind; 1 otherwise, naming each machine left behind and why; 2 on a usage error
 # or a SHA not on origin/main. --dry-run prints the steps with the checkout and SHA and runs none.

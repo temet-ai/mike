@@ -2,6 +2,7 @@ use serde_json::{Value, json};
 
 use super::signals::{Signals, current_text, signals};
 use super::state::{Unmatched, state};
+use crate::session_state::{LaunchedFor, Launcher, SessionKind};
 
 const SWEEP: &str = "Wright sweep on infra (session wright-watch). Run the sweep script.";
 
@@ -34,7 +35,7 @@ fn signals_of_a_cron_prompt_count_its_earlier_copies_and_name_the_scheduler() {
             sent_before: 1,
             scheduled_by: Some("CronCreate".to_owned()),
             entrypoint: Some("cli".to_owned()),
-            kind: None,
+            ..Signals::default()
         }
     );
 }
@@ -89,6 +90,62 @@ fn state_carries_the_facts_in_words() {
     );
     assert_eq!(
         facts["client"],
+        json!("an interactive Claude Code session a person can type into")
+    );
+}
+
+fn client_of(signals: Signals) -> Value {
+    let input = Unmatched {
+        request_id: 1,
+        session_db_id: 2,
+        text: "go on".to_owned(),
+        last_user_message: "go on".to_owned(),
+        previous_user_message: String::new(),
+        previous_assistant_reply: String::new(),
+        author: "operator".to_owned(),
+        has_agent_id: false,
+        signals,
+    };
+    state(&input)["facts"]["client"].clone()
+}
+
+#[test]
+fn state_client_names_the_launcher_and_its_work() {
+    let stage = Signals {
+        kind: Some(SessionKind::Interactive),
+        entrypoint: Some("cli".to_owned()),
+        launcher: Some(Launcher::TemetWork),
+        launched_for: LaunchedFor {
+            issue: Some("temet-ai/mike#629".to_owned()),
+            stage: Some("review".to_owned()),
+            ..LaunchedFor::default()
+        },
+        ..Signals::default()
+    };
+    assert_eq!(
+        client_of(stage.clone()),
+        json!(
+            "temet-work started this session for mike#629 review; it types prompts into it and a person may type too"
+        )
+    );
+    let job = Signals {
+        kind: Some(SessionKind::Print),
+        launcher: Some(Launcher::MikeJob),
+        launched_for: LaunchedFor::default(),
+        ..stage.clone()
+    };
+    assert_eq!(
+        client_of(job),
+        json!(
+            "a mike job started this session as a non-interactive run (claude -p or the SDK); nobody types into it"
+        )
+    );
+    let person = Signals {
+        launcher: Some(Launcher::Person),
+        ..stage
+    };
+    assert_eq!(
+        client_of(person),
         json!("an interactive Claude Code session a person can type into")
     );
 }

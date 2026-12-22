@@ -39,6 +39,8 @@ SELECT s.session_uuid::text AS "session_id!",
         ) AS "projects_touched!",
         CASE WHEN s.project_resolution = 'unresolved' OR p.project_path = '(no project)' THEN NULL ELSE live.project_uuid END AS "project_uuid?",
         s.kind AS "kind?",
+        s.launcher AS "launcher?",
+        s.launched_for AS "launched_for?",
         lc.lifecycle AS "lifecycle!",
         lc.ended_at AS "ended_at?",
         lc.ended_reason AS "ended_reason?"

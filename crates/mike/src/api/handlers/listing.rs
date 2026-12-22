@@ -93,6 +93,10 @@ pub(crate) struct ListParams {
     #[serde(default)]
     pub(crate) machine: Option<String>,
     #[serde(default)]
+    pub(crate) launcher: Option<String>,
+    #[serde(default)]
+    pub(crate) issue: Option<String>,
+    #[serde(default)]
     pub(crate) fields: Option<String>,
     #[serde(default)]
     pub(crate) ids: Option<String>,

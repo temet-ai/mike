@@ -410,6 +410,8 @@ free-text field has no equality/range predicate use.
 
 **Trigger:** `trg_session_overviews_row_changed` — AFTER UPDATE OF `overview_generated_at` when it changed; NOTIFY `proxy.row_changed`, table `session_embedding_sources` (`20261120167510`). The session vector sweep waits for it; it does not wait on `trg_sessions_row_changed`, which also fires on status changes.
 
+**Trigger:** `corrections_placed` — AFTER UPDATE OF `project_id` when the row leaves the `(no project)` sentinel (`20261231211400`, mike#570). `state.corrections_placed()` queues each eligible correction of the session from the last 30 days that has no evidence and no saved proposal for the lesson proposer, which had left it out while the session had no project.
+
 ---
 
 Columns added by the judgement-context migrations (definition as migrated):
@@ -479,6 +481,9 @@ facts, all nullable with no default. Who writes each and how readers use them:
 |---|---|---|
 | `kind` | `TEXT NULL` | CHECK `sessions_kind_check`: `interactive`, `print`, `ask_kit`, `fleet_seat`, `template`, `workflow`, `subagent`, `wright_engineer`, `codex`, `agy`, `stage`, `unknown` (`stage` since `20261230100000`) |
 | `kind_rule` | `TEXT NULL` | CHECK `sessions_kind_rule_check`: `launch_seat`, `wright`, `codex`, `ask_kit_cwd`, `stage_cwd`, `entrypoint_sdk`, `path`, `probe`, `jev_probe`, `probe_rejected`, `lane`, `legacy_class`, `launch_plain`, `entrypoint_cli`, `flow`, `none`. Changed only when `sessions.kind_rule_supersedes(new, stored)` |
+| `launcher` | `TEXT NULL` | Who started the session (`20261231211300`, #695). CHECK `sessions_launcher_check`: `person`, `mike_spawn`, `mike_fleet`, `temet_herdr`, `temet_work`, `ask_kit`, `mike_job`, `other_program`; NULL when nothing says |
+| `launcher_rule` | `TEXT NULL` | CHECK `sessions_launcher_rule_check`: `header`, `launch`, `wright`, `ask_kit_cwd`, `temet_cwd`, `prompt`, `entrypoint_sdk`, `entrypoint_cli`, `none`. Changed only when `sessions.launcher_rule_supersedes(new, stored)` |
+| `launched_for` | `JSONB NULL` | What the session was started for: an object (CHECK `sessions_launched_for_check`) with any of `issue`, `step`, `stage`, `role`, `purpose`, `run_id`, `seat`, `launch_id`, `asker`, `kit`, `ask`, `job`, `program`; NULL when nothing is known |
 | `seat_role` | `TEXT NULL` | CHECK `sessions_seat_role_check`: `plain`, `template`, `fork`; set for launched sessions |
 | `client`, `client_version` | `TEXT NULL` | The client (for example `claude_code`) and its version: first sight, then the session's main-lane requests, Codex observations (`copy_runtime_session_facts`), and Remote Control, which fills `client_version` only when it is NULL (`fill_client_version`) |
 | `permission_mode` | `TEXT NULL` | From the sighting, the launch's `--permission-mode`, or `dontAsk` for a Wright investigation |
@@ -494,7 +499,8 @@ facts, all nullable with no default. Who writes each and how readers use them:
 The CHECKs and the foreign key were added `NOT VALID` with a 2-second lock timeout and validated in the
 next migration, which does not block writers. Indexes: `sessions_parent_session_idx` on
 `parent_session_id WHERE parent_session_id IS NOT NULL`, and `sessions_kind_pending_idx`
-(`20261213100005`) on `id WHERE kind IS NULL OR kind_rule = 'none'`, the hourly sweep's kind candidates.
+(`20261213100005`) on `id WHERE kind IS NULL OR kind_rule = 'none'`, the hourly sweep's kind candidates, and
+`sessions_launcher_pending_idx` (`20261231211300`) on `id WHERE launcher IS NULL`, its launcher candidates.
 Migration `20261213100011` copied the Codex facts of the existing `runtime.session_facts` rows onto their
 session rows (client, version, model and window through `coalesce(new, stored)`, kind `codex` where none,
 `runtime_ended` for a terminal lifecycle the view did not already read as ended).
@@ -506,6 +512,8 @@ and a parity test.
 |---|---|
 | `sessions.kind_rule_rank(rule text) → integer` | IMMUTABLE. 13 for `launch_seat` down to 1 for `none`; `ask_kit_cwd` and `stage_cwd` share 10; the three probe rules share 7; NULL for an unknown rule |
 | `sessions.kind_rule_supersedes(new text, old text) → boolean` | IMMUTABLE. True when `old` is NULL, `new` ranks higher, or `old = 'probe'` and `new = 'probe_rejected'` |
+| `sessions.launcher_rule_rank(rule text) → integer` | IMMUTABLE (`20261231211300`). 9 for `header` down to 1 for `none`; NULL for an unknown rule |
+| `sessions.launcher_rule_supersedes(new text, old text) → boolean` | IMMUTABLE. True when `old` is NULL or `new` ranks higher |
 | `sessions.session_class_of(kind text) → text` | IMMUTABLE. The old `memory.turn_facts.session_class` code: `interactive`, `stage`, `unknown` → `operator`; `print`, `ask_kit`, `wright_engineer`, `codex`, `agy` → `synthetic`; the other four to themselves; NULL → NULL |
 | `sessions.lifecycle(last_seen, last_heartbeat_at, ended_at, lease_renewed_at, released_at) → text` | STABLE. `ended` when the later of the two ends is at or after the latest activity (or there is an end and no activity); `active` with a request in the last 15 minutes; `open` with a heartbeat or lease renewal in the last 15 minutes; `idle` otherwise |
 | `sessions.effective_end(…same five…) → timestamptz` | STABLE. The later of the two ends when the lifecycle is `ended`, else NULL |
@@ -2831,10 +2839,10 @@ History table for `overrides.overrides`. Every successful INSERT or PATCH writes
 | `memory.lesson_relation_kinds` | `supersedes`(1) `refines`(2) `recurs`(3) `contradicts`(4) |
 | `memory.lesson_relation_methods` | `declared`(1) `artifact_reference`(2) `adjudicated`(3) `operator`(4) `write_time`(5) `rewritten`(6) |
 | `memory.lesson_relation_statuses` | `proposed`(1) `confirmed`(2) `rejected`(3) `contested`(4) |
-| `memory.consolidation_run_kinds` | `session`(1) `nightly`(2) `gc`(3) `upkeep`(4) |
+| `memory.consolidation_run_kinds` | `session`(1) `nightly`(2) `gc`(3) `upkeep`(4) `project_repair`(5) |
 | `memory.consolidation_triggers` | `schedule`(1) `startup_catchup`(2) `manual`(3) |
 | `memory.consolidation_run_statuses` | `running`(1) `completed`(2) `partial`(3) `failed`(4) |
-| `memory.consolidation_action_kinds` | `promoted_to_daily`(1) `promoted_to_long_term`(2) `archived_duplicate`(3) `archived_trimmed`(4) `archived_expired`(5) `deleted_expired`(6) `evaluated`(7) |
+| `memory.consolidation_action_kinds` | `promoted_to_daily`(1) `promoted_to_long_term`(2) `archived_duplicate`(3) `archived_trimmed`(4) `archived_expired`(5) `deleted_expired`(6) `evaluated`(7) `reattributed_project`(8) |
 | `memory.consolidation_outcomes` | `applied`(1) `failed`(2) `skipped`(3) |
 | `memory.consolidation_decided_by` | `embedding_distance`(1) `rank_order`(2) `expiry`(3) |
 | `memory.lesson_injection_lanes` | `primary`(1) `subagent`(2) |
@@ -3244,7 +3252,10 @@ Lookup for `memory.consolidation_runs.run_kind_id`. Added in `20260729010000_mem
 | `id` | `BIGINT GENERATED ALWAYS AS IDENTITY` | Primary key |
 | `code` | `TEXT NOT NULL UNIQUE` | |
 
-Seeded rows: `session`(1) `nightly`(2) `gc`(3) `upkeep`(4).
+Seeded rows: `session`(1) `nightly`(2) `gc`(3) `upkeep`(4) `project_repair`(5).
+
+`project_repair` was added in `20261231211500_reattribute_sentinel_lessons.sql` (mike#570): one run that
+moved the lessons left on the `(no project)` sentinel to the project their session is in.
 
 ---
 
@@ -3352,7 +3363,11 @@ Lookup for `memory.consolidation_actions.action_kind_id`. Added in
 | `code` | `TEXT NOT NULL UNIQUE` | |
 
 Seeded rows: `promoted_to_daily`(1) `promoted_to_long_term`(2) `archived_duplicate`(3)
-`archived_trimmed`(4) `archived_expired`(5) `deleted_expired`(6) `evaluated`(7).
+`archived_trimmed`(4) `archived_expired`(5) `deleted_expired`(6) `evaluated`(7) `reattributed_project`(8).
+
+`reattributed_project` was added in `20261231211500_reattribute_sentinel_lessons.sql`: the lesson moved
+from the `(no project)` sentinel to the project in `project_id`, which is the project of its session. Its
+stage did not change, so `before_stage_id` equals `after_stage_id`.
 
 ---
 
@@ -4975,13 +4990,15 @@ proposer (`crates/mike-lessons/src/lesson_proposer/`, queue code in
 because embedding is unavailable, the immutable proposer inputs and the wire response are saved here as
 `awaiting_embedding` and replayed once `next_attempt_at` is due (back-off `15 * 2^n` s capped at 1 h,
 `retry_count` capped at 16), ending `applied`; a job whose verdict is no longer in
-`memory.lesson_eligible_corrections_v` becomes `rejected`. JSONB holds replay DTOs, not filter keys; the
+`memory.lesson_eligible_corrections_v` becomes `rejected`. A job whose session is on the `(no project)`
+sentinel is not replayed and stays `awaiting_embedding` until the session has a project; the replay uses
+the project the session is in then, not the one in `candidate` (mike#570). JSONB holds replay DTOs, not filter keys; the
 lifecycle and budget fields are typed.
 
 | Column | Type | Purpose |
 |---|---|---|
 | `verdict_id` | `BIGINT PRIMARY KEY` | FK → `memory.turn_verdicts(id)` ON DELETE CASCADE |
-| `candidate` | `JSONB NOT NULL` | The `CorrectionCandidate` the proposer was given |
+| `candidate` | `JSONB NOT NULL` | The `CorrectionCandidate` the proposer was given; its `project_id` is the session's project at that time |
 | `proposed` | `JSONB NOT NULL` | The `ProposedLesson` the model returned |
 | `similar` | `JSONB NOT NULL` | The similar lessons shown to the model |
 | `model` | `TEXT NOT NULL` | |
@@ -5416,8 +5433,8 @@ Grain: one row per judge run per session. Re-runs under the same `(session_id, j
 | `created_at` | `TIMESTAMPTZ NOT NULL DEFAULT NOW()` | |
 | `mode` | `TEXT NOT NULL DEFAULT 'live'` | `live` (the production judge; every row before migration `20260925000500`), `shadow` or `eval` (a `mike eval run --role session_judge` item). Every reader of "the session's verdict" filters `mode = 'live'`; `tests/schema/session_verdict_readers.rs` keeps it so |
 | `end_turn_id` | `BIGINT NULL` | The ending turn (the last settled genuine operator turn) the end label applies to; no FK |
-| `end_label` | `TEXT NULL` | `done`, `closed_in_frustration`, `cut_off_neutral`, `fleet_seat` or `unclear`; an operator gold `session_end` label in `eval.labels` wins at read time |
-| `end_source`, `end_rule`, `end_confidence`, `end_evidence` | `TEXT NULL` | `llm` or `deterministic`; the rule that decided it (`fleet-seat-v1`; `done-v1` only on rows written before 2026-11-25, since the judge no longer applies it); the confidence; the full evidence quote |
+| `end_label` | `TEXT NULL` | `done`, `closed_in_frustration`, `cut_off_neutral`, `fleet_seat`, `program_run` (`20261231211302`, #695) or `unclear`; an operator gold `session_end` label in `eval.labels` wins at read time |
+| `end_source`, `end_rule`, `end_confidence`, `end_evidence` | `TEXT NULL` | `llm` or `deterministic`; the rule that decided it (`program-v1` for a session a program started, `fleet-seat-v1`; `done-v1` only on rows written before 2026-11-25, since the judge no longer applies it); the confidence; the full evidence quote |
 | `failure`, `failure_tags`, `severity` | `TEXT`, `TEXT[]`, `TEXT` | What went wrong, up to three tags from the labelling-rubric vocabulary, and how badly |
 | `rubric_id`, `slices`, `as_of`, `digest_version`, `input_text`, `llm_output` | | The v3 judge's rubric, the dossier render it read (whole) and its raw output |
 | `generation_id`, `cost_usd`, `prompt_tokens`, `completion_tokens`, `latency_ms` | | The call's usage |
@@ -7960,7 +7977,7 @@ Changes to the seeded set since then:
 - `20261120166965_idle_polls_one_hour_window.sql` shortens `idle_polls`' window so a statement fixed early in it does not stay flagged on its old rate.
 - `20261120166800_wright_repair_22_superseded.sql` drops repair 22 and closes the two problems it served, because its target statement was replaced.
 - `20261120166990_idle_polls_statement_counters.sql` adds `wright.statement_counters` (`queryid`, `taken_at`, `calls`, `rows`, `total_ms`, `stats_since`; primary key `queryid, taken_at`). The watch runner fills it before each `idle_polls` pass (`watch/counters.rs`): a new snapshot of every statement of a role in `params.roles` once its newest is `min_window_minutes` old or its counters were reset, keeping the two newest per statement and dropping statements not seen for 6 hours. `idle_polls` now judges each statement from its newest snapshot at least `min_window_minutes` old instead of from episode bases, so a statement it never flagged is no longer judged over its whole history; the param `window_hours` goes.
-- `20261129060000_wright_corrections_without_result_daily.sql` adds `corrections_without_result` (source `workers`, daily, params `window_days` 14, `settle_days` 2, `min_lessons` 10), which until then lived only in the capture DB at cadence `regular`: it reports lessons made from corrections settled `settle_days` to `window_days` ago that never reached a session and were not rejected by the operator, grouped by why, and eligible corrections the lesson proposer never looked at. Its `reached` CTE is `MATERIALIZED`, so the delivery probes run once and not once per lesson (425,000 shared blocks a run before, 20,000 after). `20261129100000_wright_corrections_without_result_bounded.sql` ends its query in `LIMIT 200`, like every seeded query.
+- `20261129060000_wright_corrections_without_result_daily.sql` adds `corrections_without_result` (source `workers`, daily, params `window_days` 14, `settle_days` 2, `min_lessons` 10), which until then lived only in the capture DB at cadence `regular`: it reports lessons made from corrections settled `settle_days` to `window_days` ago that never reached a session and were not rejected by the operator, grouped by why, and eligible corrections the lesson proposer never looked at. Its `reached` CTE is `MATERIALIZED`, so the delivery probes run once and not once per lesson (425,000 shared blocks a run before, 20,000 after). `20261129100000_wright_corrections_without_result_bounded.sql` ends its query in `LIMIT 200`, like every seeded query. `20261231211600_wright_corrections_need_a_project.sql` leaves out corrections of sessions on the `(no project)` sentinel, which the proposer waits with (mike#570).
 - `20261124170000_wright_repeated_messages.sql` adds the check `repeated_messages`: over `window_hours` (6) of messages stored (`messages.messages.last_seen`, which is never updated after insert), it counts the copies of a message its session already stored in that window, grouped by the `predecessor_rule` of the request that first used each copy, and reports a rule with `min_repeats` (50) repeats or more that are `max_repeat_share` (0.1) or more of what it stored; the evidence names the rule, the counts, the repeated bytes, the sessions and the newest request that stored a repeat.
 - `20261127120000_wright_reads_outpace_writes_named_relations.sql` adds `wright.statement_relations(statement_text text) RETURNS TABLE (relid oid)` (SQL, `STABLE`): the relations named after FROM and JOIN in a statement, read with one regex and looked up in `pg_class` by name (an unqualified name is in schema `public`; only `r`, `p`, `v`, `m` relations outside `pg_*` and `information_schema`). `reads_outpace_writes` reads it once per busy statement instead of joining every busy statement with every relation through a per-relation regex (`b.query ~* r.pattern`), which ran busy × relations regexes on every pass.
 - `20261124150000_wright_query_checks_full_text.sql` captures the whole statement of the query checks (`slow_queries`, `reads_outpace_writes`, `idle_polls`) without touching a problem's identity. A problem is identified by `UNIQUE (check_name, scope, resource)`, and a btree entry cannot hold a whole statement (a first version of this migration that put it in the resource failed on a row of 22000 bytes), so the resource stays `query <queryid>: ` plus the first 120 characters of the collapsed text. The evidence field `query` of the three checks is the whole text (it was cut at 160, and at 4000 for `slow_queries`), and `slow_queries` compares whole collapsed texts to find a statement that came back under a new queryid (`text_key`, it compared the first 120 characters). `wright.problems.statement` (`TEXT NULL`, not indexed, null for a check that is not about a statement) holds the whole text: `open_findings.sql` sets it from the evidence `query` of a `scope = 'query'` finding on every pass and rewrites it only when it changed; the migration fills it for existing query problems, open or healthy, from `pg_stat_statements` by the queryid in the resource, where the statement is still there and starts with the text the resource names. The view `wright.cause_queue` gains `statement`, the representative problem's, after its existing columns.
@@ -8223,7 +8240,8 @@ Added in migration `20260925000500_session_end_classification.sql`. One row per 
 row (`mode = 'eval'`) holding the whole input and output, the model's own `llm_end_label`, the
 deterministic rule whose conditions held (`rule_fired`, recorded whether or not the run applied it), the
 `effective_end_label` and the two correctness flags. `mike eval gate --role session_judge` scores four
-variants (model only, +fleet-seat-v1, +done-v1, both) from it. Read at
+variants (model only, +fleet-seat-v1, +done-v1, both) from it; `program-v1` applies in every variant but model
+only, and one that gave `fleet_seat` counts as a `fleet-seat-v1` fire (`eval/session_end/score.rs`). Read at
 `GET /api/eval/runs/{id}/session-end-items` (MCP `list_eval_session_end_items`).
 
 Columns added by the judgement-context migrations (definition as migrated):
@@ -8236,9 +8254,9 @@ Columns added by the judgement-context migrations (definition as migrated):
 | `label_id` | bigint NOT NULL REFERENCES eval.labels(id) |
 | `verdict_id` | bigint NULL REFERENCES session_judges.verdicts(id) ON DELETE SET NULL |
 | `outcome` | text NOT NULL CHECK (outcome IN ('judged', 'refused', 'failed', 'skipped_unresolved')) |
-| `label` | text NOT NULL CHECK (label IN ('done', 'closed_in_frustration', 'cut_off_neutral', 'fleet_seat', 'unclear')) |
+| `label` | text NOT NULL CHECK (label IN ('done', 'closed_in_frustration', 'cut_off_neutral', 'fleet_seat', 'program_run', 'unclear')) |
 | `llm_end_label` | text NULL CHECK (llm_end_label IS NULL OR llm_end_label IN ('done', 'closed_in_frustration', 'cut_off_neutral', 'fleet_seat', 'unclear')) |
-| `rule_fired` | text NULL CHECK (rule_fired IS NULL OR rule_fired IN ('fleet-seat-v1', 'done-v1')) |
+| `rule_fired` | text NULL CHECK (rule_fired IS NULL OR rule_fired IN ('fleet-seat-v1', 'done-v1', 'program-v1')) |
 | `effective_end_label` | text NULL |
 | `llm_frustration_correct` | boolean NULL |
 | `effective_correct` | boolean NULL |

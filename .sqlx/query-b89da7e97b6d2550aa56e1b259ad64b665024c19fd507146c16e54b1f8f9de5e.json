@@ -1,0 +1,113 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH candidates AS (\n    SELECT s.id, s.session_uuid, s.cwd, s.kind_rule\n      FROM sessions.sessions s\n     WHERE s.launcher IS NULL\n       AND s.id < $2\n       AND (s.kind_rule IN ('launch_seat', 'wright', 'ask_kit_cwd', 'stage_cwd', 'entrypoint_sdk',\n                            'launch_plain', 'entrypoint_cli', 'flow')\n            OR s.cwd LIKE '%/.temet%'\n            OR s.cwd LIKE '%/.local/state/%'\n            OR EXISTS (SELECT 1 FROM launch.launches l WHERE l.session_uuid = s.session_uuid)\n            OR EXISTS (SELECT 1 FROM wright.investigations w WHERE w.session_uuid = s.session_uuid))\n     ORDER BY s.id DESC\n     LIMIT $1\n)\nSELECT c.id AS \"id!\",\n       c.cwd AS \"cwd?\",\n       c.kind_rule AS \"kind_rule?\",\n       la.id AS \"launch_id?\",\n       la.run_id AS \"run_id?\",\n       la.seat AS \"seat?\",\n       w.id AS \"wright_run_id?\",\n       w.mode AS \"wright_mode?\"\n  FROM candidates c\n  LEFT JOIN wright.investigations w ON w.session_uuid = c.session_uuid\n  LEFT JOIN LATERAL (\n       SELECT l.id, l.run_id, l.seat\n         FROM launch.launches l\n        WHERE l.session_uuid = c.session_uuid\n        ORDER BY l.created_at DESC, l.id DESC\n        LIMIT 1\n  ) la ON TRUE\n ORDER BY c.id DESC\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "cwd?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "cwd"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "kind_rule?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "kind_rule"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "launch_id?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "launch.launches",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "run_id?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "launch.launches",
+            "name": "run_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "seat?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "launch.launches",
+            "name": "seat"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "wright_run_id?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "wright.investigations",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "wright_mode?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "wright.investigations",
+            "name": "mode"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "b89da7e97b6d2550aa56e1b259ad64b665024c19fd507146c16e54b1f8f9de5e"
+}

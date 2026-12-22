@@ -9,6 +9,9 @@ pub(crate) struct SessionFacts {
     pub session_uuid: Uuid,
     pub kind: Option<String>,
     pub kind_rule: Option<String>,
+    pub launcher: Option<String>,
+    pub launcher_rule: Option<String>,
+    pub launched_for: Option<serde_json::Value>,
     pub seat_role: Option<String>,
     pub client: Option<String>,
     pub client_version: Option<String>,
@@ -69,7 +72,8 @@ pub(crate) struct LastJudged {
     pub operator_turn_id: Option<i64>,
 }
 
-const SESSION_SQL: &str = "SELECT s.id, s.session_uuid, s.kind, s.kind_rule, s.seat_role, s.client,
+const SESSION_SQL: &str = "SELECT s.id, s.session_uuid, s.kind, s.kind_rule, s.launcher,
+        s.launcher_rule, s.launched_for, s.seat_role, s.client,
         s.client_version, s.model, s.permission_mode, s.context_window::bigint AS context_window,
         s.parent_session_id, p.session_uuid AS parent_session_uuid, s.first_seen, s.last_seen
    FROM sessions.sessions s
