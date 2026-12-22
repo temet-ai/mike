@@ -24,6 +24,8 @@
          pt.projects_touched,
                 ranked.project_uuid,
                 ranked.kind,
+                ranked.launcher,
+                ranked.launched_for,
                 lc.lifecycle,
                 lc.ended_at,
                 lc.ended_reason

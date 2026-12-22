@@ -2,7 +2,7 @@
 title: "Forward-Proxy WebSocket / HTTP-Upgrade Bridging"
 status: active
 created: 2026-07-03
-updated: 2026-09-26
+updated: 2026-12-22
 summary: >
   How proxy-forward routes ordinary API requests and Remote Control event streams,
   bridges HTTP/1.1 upgrades directly without capture, and handles failures on each path.
@@ -55,6 +55,10 @@ Defaults come from `crates/proxy-forward/src/config/mod.rs`:
 
 Capture happens in mike on the routed leg. The direct leg and blind tunnels
 bypass it. Upgraded bytes are always direct and uncaptured.
+
+The routed leg passes `x-session-origin`, which says who started the session, on to mike. The direct
+leg and the upgrade handshake drop it, so it never reaches Anthropic
+([`LAUNCH_DOMAIN.md`](LAUNCH_DOMAIN.md#what-a-launcher-says-about-a-session)).
 
 ## 2. Routing and failure decisions
 
@@ -223,6 +227,8 @@ Existing tests exercise the distinct paths:
 | `remote_control_sse_stream_relays_each_frame_through_routed_leg` | `tests/forward_proxy/streaming.rs` | SSE frames arrive in order with streaming timing through Routed |
 | `event_stream_while_health_down_goes_routed_not_direct` | `tests/forward_proxy/tunnel_and_failover.rs` | Event-stream GET returns routed 502 while down; Direct receives nothing |
 | `dispatch_routed_event_stream_replayable_failure_marks_health_down_and_returns_502` | `src/route/mod.rs` | Pre-send event-stream failure marks Down and returns 502 without replay |
+| `session_origin_stays_on_the_routed_leg_and_leaves_the_direct_one` | `src/route/legs.rs` | `x-session-origin` reaches mike and not Anthropic; `mitm_routes_v1_to_proxy_when_up` and `failover_to_direct_when_routed_down` check the same through a running sidecar |
+| `rebuild_upgrade_drops_the_session_origin_and_keeps_the_handshake` | `src/route/upgrade.rs` | The upgrade handshake goes out without `x-session-origin` |
 | `is_upgrade_request_detects_websocket_shape` / `is_upgrade_request_rejects_plain_request` | `src/route/upgrade.rs` | Upgrade detector behavior |
 
 When changing the bridge, retain upgrade detection before buffering, claim the

@@ -33,6 +33,8 @@ pub(super) struct MemberState {
     pub(super) newest_request_number: Option<i64>,
     pub(super) machine_uuid: Option<Uuid>,
     pub(super) machine_name: Option<String>,
+    pub(super) launcher: Option<String>,
+    pub(super) launched_for: Option<serde_json::Value>,
     pub(super) observation: SessionObservationRow,
     pub(super) channel: Option<ChannelState>,
 }
@@ -48,6 +50,8 @@ struct StateRow {
     newest_request_number: Option<i64>,
     machine_uuid: Option<Uuid>,
     machine_name: Option<String>,
+    launcher: Option<String>,
+    launched_for: Option<serde_json::Value>,
     session_uuid: Uuid,
     runtime: String,
     source: String,
@@ -134,6 +138,8 @@ impl StateRow {
             newest_request_number: self.newest_request_number,
             machine_uuid: self.machine_uuid,
             machine_name: self.machine_name,
+            launcher: self.launcher,
+            launched_for: self.launched_for,
             observation,
             channel,
         };

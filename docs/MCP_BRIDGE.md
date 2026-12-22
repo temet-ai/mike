@@ -191,7 +191,7 @@ here.
 
 | Tool | What it does |
 |------|--------------|
-| `list_sessions` | List distinct sessions currently in the proxy store, sorted by last activity — newest first by default (`order=desc`); pass `order=asc` for oldest-first |
+| `list_sessions` | List distinct sessions currently in the proxy store, sorted by last activity — newest first by default (`order=desc`); pass `order=asc` for oldest-first. Each row says who started the session (`launcher`) and what for (`launched_for`); `launcher` and `issue` filter by them |
 | `get_session` | Fetch a session with its paginated request list |
 | `get_session_head` | Lean polling variant of `get_session` |
 | `list_session_tool_uses` | All tool calls captured for session `id` |

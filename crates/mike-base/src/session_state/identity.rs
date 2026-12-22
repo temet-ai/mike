@@ -1,7 +1,9 @@
 use bytes::Bytes;
 use uuid::Uuid;
 
+use crate::extract::headers::SESSION_ORIGIN_HEADER;
 use crate::extract::request::entrypoint::client_facts;
+use crate::extract::request::human_prompt::opening_prompt;
 use crate::store::models::InterceptedRequest;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -12,21 +14,26 @@ pub struct FirstSight {
     pub permission_mode: Option<String>,
     pub parent_hint: Option<Uuid>,
     pub request_body: Option<Bytes>,
+    pub origin_header: Option<String>,
+    pub first_prompt: Option<String>,
+}
+
+fn header<'a>(req: &'a InterceptedRequest, wanted: &str) -> Option<&'a str> {
+    req.request_headers
+        .iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case(wanted))
+        .map(|(_, value)| value.as_str())
 }
 
 impl FirstSight {
     pub fn of_request(req: &InterceptedRequest) -> Self {
-        let user_agent = req
-            .request_headers
-            .iter()
-            .find(|(name, _)| name.eq_ignore_ascii_case("user-agent"))
-            .map(|(_, value)| value.as_str());
-        let facts = client_facts(user_agent, None);
+        let facts = client_facts(header(req, "user-agent"), None);
         FirstSight {
             client: facts.client,
             client_version: facts.client_version,
             entrypoint: facts.entrypoint,
             request_body: req.request_body.clone(),
+            origin_header: header(req, SESSION_ORIGIN_HEADER).map(str::to_owned),
             ..FirstSight::default()
         }
     }
@@ -44,6 +51,8 @@ impl FirstSight {
             permission_mode: self.permission_mode.clone(),
             parent_hint: self.parent_hint,
             request_body: None,
+            origin_header: self.origin_header.clone(),
+            first_prompt: opening_prompt(body),
         }
     }
 }
