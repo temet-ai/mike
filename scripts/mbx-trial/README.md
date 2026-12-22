@@ -179,7 +179,7 @@ edited one. The 504 s, from the build directory's timestamps: about 1 min for th
 the SPA and the restores, `mike_features` 2m 10s, `mike_lessons` beside it, the `mike`
 library 4 min, its link 1.5 min and `mike_mcp` 25 s. A change only in crate `mike` skips
 the first two. What is left is the crates above the change, which no cache can skip; a lower
-`opt-level` would shorten them, and has not been measured.
+`opt-level` shortens them (measured on 22 December 2026, at the end of this file).
 
 ## Three traps
 
@@ -352,8 +352,8 @@ What does help is that another checkout restores the result.
 
 - **Too little free disk.** Below `gc.min_free_size` mbx collects every five minutes instead of every
   hour, and takes the saved work first, whatever its age, and then the store. mbx's own limit is 10% of
-  the disk, from 5 to 50 GiB; `scripts/cx` sets 20 GiB since #864, because a Mac with 41 GiB free was
-  emptied after every build. It also happened in the first run of these measurements, on a disk of
+  the disk, from 5 to 50 GiB; `scripts/cx` sets 20 GiB on the Mac, which with 41 GiB free was
+  emptied after every build (#864), and 60 GiB on omit's data disk (#872). It also happened in the first run of these measurements, on a disk of
   252 GiB: one build of all tests took 30 GB (store 10.8, saved work 10.3, build directory 10.7) and
   left 26, the second checkout's build took the disk below 25 GiB, and within 12 minutes all 10.3 GB of
   the first checkout's saved work was gone. That run was discarded, and `after-merge.sh` now turns
@@ -376,3 +376,33 @@ What does help is that another checkout restores the result.
   compiled it and every crate above it itself, at the same commit: 38 of 678 compilations, which
   are nearly all of the large crates (fixed by #869).
 - mbx 1.22.0 with these scripts builds as it did before; the gain needs 2.1.0 or later.
+
+## 22 December 2026: no build profile is fast enough
+
+The question was whether our own machines should build with a profile of their own. It had to
+bring a one-line change in the proxy handler under a third of its compile time and add at most
+10% to the time a request takes. No profile does both, so nothing changed.
+
+Measured on 557bd2cc on a 4-processor x86_64 cloud machine (Xeon 2.1 GHz, 16 GB) with plain
+cargo, four jobs and incremental on. After one full build, one line inside a function body
+changes in (a) `mike-features`' proxy handler, (b) `mike-base` or (c) an API handler of crate
+`mike`. Ratios are to `release`.
+
+| Build | (a) | (b) | (c) | Request, 1 MB body | Binary |
+| --- | --- | --- | --- | --- | --- |
+| `release`, incremental | 122 s | 74 s | 49 s | 62.8 ms, 69.1 ms | 244 MB |
+| `opt-level = 1` for our own crates, LTO kept | 56 s (0.46) | 63 s (0.86) | 32 s (0.65) | +4% | 218 MB |
+| `lto = "off"` | 106 s (0.87) | 68 s (0.92) | 25 s (0.51) | +13% | 259 MB |
+| `lto = "off"`, `codegen-units = 16` | 107 s (0.88) | 71 s (0.96) | 59 s (1.21) | +8% | 236 MB |
+| `lto = "off"`, `opt-level = 2` for our own crates | 84 s (0.68) | 65 s (0.87) | 21 s (0.44) | +13% | 257 MB |
+| `lto = "off"`, `opt-level = 1` for our own crates | 45 s (0.37) | 54 s (0.73) | 16 s (0.33) | +20% | 236 MB |
+| `release` linked with mold | 123 s (1.01) | 74 s (1.00) | 52 s (1.07) | not timed | 248 MB |
+
+- `release` is the mean of three runs for (a), 114 to 130 s, and of two for (b) and (c); the
+  other rows are one run each.
+- About 45 s of (a) is the compiler reading and checking `mike-features`, `mike-lessons` and
+  `mike`, which no profile setting shortens. A third of 122 s is 41 s.
+- 140 requests per build and session, in rotating order, in two sessions, each against
+  `release` in the same session. `release` entered twice differed from itself by 1.5% and 3.7%,
+  so the +4% of the second row is no difference.
+- The linker takes 1.2 s of each build. Rust already links with `rust-lld` on x86_64 Linux.

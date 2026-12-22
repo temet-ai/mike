@@ -259,7 +259,7 @@ async fn hook_registration_places_its_session_after_the_client_hangs_up() -> any
     let harness = Harness::boot().await?;
     let folder = tempfile::Builder::new()
         .prefix("hang-up-")
-        .tempdir_in(env!("CARGO_MANIFEST_DIR"))?;
+        .tempdir_in(crate::test_paths::crate_dir())?;
     let root = std::fs::canonicalize(folder.path())?;
     git(&root, &["init", "-q"])?;
     git(&root, &["commit", "-q", "--allow-empty", "-m", "init"])?;

@@ -1,13 +1,16 @@
 use crate::anthropic_fixtures;
 use crate::test_db;
 
+use std::sync::Arc;
+
 use anthropic_fixtures::{MockResponse, RequestBody};
+use axum::routing::post;
+use axum::{Json, Router};
 use mike::app::{inspect_router_on, proxy_router};
 use mike::config::ProxyConfig;
 use mike::state::AppState;
 use tokio::net::TcpListener;
-use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use tokio::sync::Notify;
 
 struct Running {
     proxy_url: String,
@@ -58,6 +61,33 @@ async fn start(upstream_url: &str, database_url: &str) -> anyhow::Result<Running
     })
 }
 
+struct HeldUpstream {
+    url: String,
+    answer: Arc<Notify>,
+}
+
+impl HeldUpstream {
+    async fn start(message_id: &str) -> anyhow::Result<Self> {
+        let answer = Arc::new(Notify::new());
+        let held = answer.clone();
+        let body = MockResponse::new(message_id)
+            .text("ack")
+            .usage(5, 1)
+            .build();
+        let app = Router::new().route(
+            "/v1/messages",
+            post(move || async move {
+                held.notified().await;
+                Json(body)
+            }),
+        );
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let url = format!("http://{}", listener.local_addr()?);
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        Ok(Self { url, answer })
+    }
+}
+
 async fn listed_in_flight(
     client: &reqwest::Client,
     running: &Running,
@@ -90,23 +120,8 @@ async fn in_flight_request_is_listed_in_session_requests_before_its_row_exists()
         return Ok(());
     };
     let test_db = test_db_factory.acquire_isolated().await?;
-    let mock_server = MockServer::start().await;
-    Mock::given(method("POST"))
-        .and(path("/v1/messages"))
-        .respond_with(
-            ResponseTemplate::new(200)
-                .set_body_json(
-                    MockResponse::new("msg_in_flight_listed")
-                        .text("ack")
-                        .usage(5, 1)
-                        .build(),
-                )
-                .insert_header("content-type", "application/json")
-                .set_delay(std::time::Duration::from_secs(4)),
-        )
-        .mount(&mock_server)
-        .await;
-    let running = start(&mock_server.uri(), &test_db.database_url).await?;
+    let upstream = HeldUpstream::start("msg_in_flight_listed").await?;
+    let running = start(&upstream.url, &test_db.database_url).await?;
     let session = uuid::Uuid::new_v4().to_string();
     let client = reqwest::Client::new();
     let sent = {
@@ -148,6 +163,7 @@ async fn in_flight_request_is_listed_in_session_requests_before_its_row_exists()
         .await?;
     assert_eq!(rows, 0, "an in-flight request has no requests.requests row");
 
+    upstream.answer.notify_one();
     let resp = sent.await??;
     assert_eq!(resp.status(), 200);
     let _ = resp.bytes().await?;

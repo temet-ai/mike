@@ -18,6 +18,7 @@ pub use options::seat_codex_home;
 #[cfg(test)]
 pub use options::{operator_codex_home, prepare_home, seat_policy};
 pub use register::{CODEX_BACKEND, CODEX_BACKEND_REASON, bind_seat_thread, namespace_for};
+pub use setup::built_from;
 
 #[cfg(test)]
 #[path = "codex_tests.rs"]

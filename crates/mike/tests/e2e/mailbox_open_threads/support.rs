@@ -140,6 +140,22 @@ pub(super) async fn backdate_queued_at(
     Ok(())
 }
 
+pub(super) async fn queue_expired_message(
+    pool: &PgPool,
+    to_session: &str,
+) -> anyhow::Result<uuid::Uuid> {
+    Ok(sqlx::query_scalar(
+        "INSERT INTO mailbox.messages (message_uuid, to_session_id, body, queued_at)
+         SELECT gen_random_uuid(), s.id, 'expired before anyone read it', now() - INTERVAL '2 hours'
+           FROM sessions.sessions s
+          WHERE s.session_uuid = $1::text::uuid
+      RETURNING message_uuid",
+    )
+    .bind(to_session)
+    .fetch_one(pool)
+    .await?)
+}
+
 pub(super) struct ToolUseSeed<'a> {
     pub wire_id: &'a str,
     pub request_id: i64,

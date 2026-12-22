@@ -73,15 +73,21 @@ crate also when rustc then ignored the work and compiled everything. Look at one
 
 mbx removes saved work in two cases:
 
-- **The disk is short.** With less than 20 GiB free (`MBX_GC_MIN_FREE_SIZE`) mbx removes the saved work
+- **The disk is short.** With less free than `MBX_GC_MIN_FREE_SIZE` mbx removes the saved work
   **first**, however new it is, and then the store. Every build then starts from scratch, so look at the
-  free disk when builds are slow again. `$MBX_CACHE_DIR/actions/gc/v1/last-sweep-report` says what was
-  removed and why.
+  free disk when builds are slow again. The limit is 20 GiB on the Mac, 60 GiB on
+  omit and mbx's own elsewhere (10% of the disk, from 5 to 50 GiB). `$MBX_CACHE_DIR/actions/gc/v1/last-sweep-report`
+  says what was removed and why.
 - **The saved work of all checkouts together is over 20 GiB** (`MBX_GC_INCREMENTAL_MAX_SIZE`). The least
   recently used goes first. A build of every crate's tests keeps about 10 GB, so that is two such checkouts.
 
 [`scripts/mbx-trial/README.md`](../scripts/mbx-trial/README.md#22-december-2026-the-first-build-after-a-break)
 has the measurements.
+
+Another build profile for our own machines was measured on 22 December 2026 and not adopted: none
+brought a one-line change under a third of its compile time without slowing requests by more than
+10%. LTO, codegen units, `opt-level` and mold are all in
+[the table](../scripts/mbx-trial/README.md#22-december-2026-no-build-profile-is-fast-enough).
 
 ## What runs when
 

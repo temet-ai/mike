@@ -4,7 +4,7 @@ use std::time::Duration;
 use mike::launch::fleet::test_seams::{control, durable};
 use tokio_util::sync::CancellationToken;
 
-use super::support::{Harness, command, file, phase};
+use super::support::{Harness, command, ended, file, phase};
 
 #[tokio::test]
 async fn another_persistence_owner_stops_an_admission_waiter_without_local_token_access()
@@ -72,7 +72,7 @@ async fn another_persistence_owner_stops_running_work_and_preserves_terminal_out
     let Some(h) = Harness::new().await? else {
         return Ok(());
     };
-    let queued = h.domain.begin(h.persist.clone(), h.request("printf 'FAIL before stop\\n'; printf ready > ready; (sleep 6; touch survived) & wait"))
+    let queued = h.domain.begin(h.persist.clone(), h.request("printf 'FAIL before stop\\n'; (sleep 6; touch survived) & printf \"$!\" > child; printf ready > ready; wait"))
         .await.map_err(anyhow::Error::msg)?;
     let task = queued.spawn(command(&h));
     file(&h.repo.path().join("ready"), "ready").await?;
@@ -108,7 +108,7 @@ async fn another_persistence_owner_stops_running_work_and_preserves_terminal_out
             .await?
             .is_some()
     );
-    tokio::time::sleep(Duration::from_secs(6)).await;
+    ended(&std::fs::read_to_string(h.repo.path().join("child"))?).await?;
     assert!(!h.repo.path().join("survived").exists());
     h.finish().await
 }

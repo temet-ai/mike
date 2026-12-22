@@ -121,6 +121,25 @@ pub(super) async fn file(path: &Path, text: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
+pub(super) async fn ended(pid: &str) -> anyhow::Result<()> {
+    anyhow::ensure!(pid.parse::<u32>().is_ok(), "not a process id: {pid:?}");
+    tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            let listed = tokio::process::Command::new("ps")
+                .args(["-o", "stat=", "-p", pid])
+                .output()
+                .await?;
+            let state = String::from_utf8_lossy(&listed.stdout);
+            if state.trim().is_empty() || state.trim().starts_with('Z') {
+                return anyhow::Ok(());
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .map_err(|_| anyhow::anyhow!("process {pid} outlived the run that was stopped"))?
+}
+
 pub(super) fn command(h: &Harness) -> durable::Command {
     durable::Command {
         cwd: h.repo.path().into(),

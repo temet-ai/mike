@@ -198,16 +198,7 @@ async fn fire_streaming_request_and_get_id(
     assert_eq!(resp.status(), 200);
     let _ = resp.bytes().await?;
 
-    let list: serde_json::Value = client
-        .get(format!("{inspect_url}/api/requests"))
-        .send()
-        .await?
-        .json()
-        .await?;
-    list.as_array()
-        .and_then(|a| a.first())
-        .and_then(|r| r["id"].as_u64())
-        .ok_or_else(|| anyhow::anyhow!("no request recorded"))
+    crate::common::first_request_id(client, inspect_url).await
 }
 
 #[path = "stream_chunks_db/row_roundtrip.rs"]
