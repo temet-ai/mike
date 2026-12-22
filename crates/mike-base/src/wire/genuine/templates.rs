@@ -4,6 +4,7 @@ use regex::Regex;
 
 use super::PromptKind;
 use super::markers::MID_TURN_LEAD_IN;
+use super::paste::unwrapped;
 
 fn compile(source: &str) -> Regex {
     match Regex::new(source) {
@@ -14,7 +15,7 @@ fn compile(source: &str) -> Regex {
 
 pub const TOOL_PROMPT_PATTERN: &str = r"^\s*(A session-scoped Stop hook is now active with condition:|The [A-Za-z0-9_.-]+ plugin sent a message:|Perform a web search for the query:|You score how well a stand-in predicted|Coordinator wake for fleet )";
 
-const PROGRAM_SOURCES: [(&str, PromptKind); 8] = [
+const PROGRAM_SOURCES: [(&str, PromptKind); 14] = [
     (r"^\s*<hc from=", PromptKind::PeerMessage),
     (r"^\s*TemeT:", PromptKind::LauncherPrompt),
     (
@@ -36,6 +37,30 @@ const PROGRAM_SOURCES: [(&str, PromptKind); 8] = [
     ),
     (
         r"^\s*Message \d+ on \S+ from \S+, its \w+",
+        PromptKind::LauncherPrompt,
+    ),
+    (
+        r"^\s*Review round \d+ blocked \S+#\d+\.",
+        PromptKind::LauncherPrompt,
+    ),
+    (
+        r"^\s*CI failed on the commit pushed to \S+ during its review\.",
+        PromptKind::LauncherPrompt,
+    ),
+    (
+        r"^\s*Your session (ended and )?has been started again(\. You are still| so you can answer another agent of)",
+        PromptKind::LauncherPrompt,
+    ),
+    (
+        r"^\s*Review the pull request for \S+#\d+: ",
+        PromptKind::LauncherPrompt,
+    ),
+    (
+        r"^\s*Round \d+, stage (tend|adopt)\. ",
+        PromptKind::LauncherPrompt,
+    ),
+    (
+        r"^\s*You are (one of the reviewers of this issue's|this issue's planner:|the arbiter of this issue's review\.|this project's shepherd\.)",
         PromptKind::LauncherPrompt,
     ),
 ];
@@ -139,7 +164,8 @@ fn first_match(templates: &Templates, text: &str) -> Option<PromptKind> {
 fn typed_by_a_program(text: &str) -> Option<PromptKind> {
     let mut messages = text
         .split(MID_TURN_LEAD_IN)
-        .filter(|message| !message.trim().is_empty());
+        .filter(|message| !message.trim().is_empty())
+        .map(unwrapped);
     let first = first_match(&PROGRAMS, messages.next()?)?;
     messages
         .all(|message| first_match(&PROGRAMS, message).is_some())
