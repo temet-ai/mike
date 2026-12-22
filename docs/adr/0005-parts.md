@@ -69,9 +69,10 @@ Two were tried in code with handlers over one state, over two states and over th
 
 ## Consequences
 
-- A setting, toggle, job or route of a part changes files in one crate. `mike-base` is not rebuilt.
+- A setting, toggle, job or route of a part changes files in one crate, so only that crate and those above
+  it are rebuilt. A line in `mike-base` rebuilds them all ([ADR 0004](0004-mike-base-is-not-split.md)).
 - Parts and central entries live side by side until each feature moves. The check refuses a key both
   declare.
 - `FeatureSettings` (ADR 0002, S7) stays for the settings already moved with it and for those of a
   session. A new feature uses a part.
-- The interface and the types it names stay in `mike-base` when other lists leave it.
+- The interface is in `mike-base`, below every crate that can hold a part.
