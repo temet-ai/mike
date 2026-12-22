@@ -37,8 +37,14 @@ function issuePart(issue: string): OriginPart {
 	};
 }
 
-/** What a session was started for, in the order it reads: the work, its stage and role, then the run or asker. */
-export function originParts(what: LaunchedFor | null | undefined): OriginPart[] {
+/**
+ * What a session was started for, in the order it reads: the work, its stage and role, then the run or asker.
+ * Only a mike fleet's `run_id` names a fleet run; Wright keeps its investigation number there.
+ */
+export function originParts(
+	launcher: SessionLauncher | null | undefined,
+	what: LaunchedFor | null | undefined
+): OriginPart[] {
 	if (!what) return [];
 	const parts: OriginPart[] = [];
 	const text = (value: string | undefined) => {
@@ -51,7 +57,9 @@ export function originParts(what: LaunchedFor | null | undefined): OriginPart[] 
 	text(what.role && `(${what.role})`);
 	text(what.purpose);
 	text(what.program);
-	if (what.run_id) parts.push({ kind: 'fleet', text: `run ${what.run_id}` });
+	if (what.run_id) {
+		parts.push({ kind: launcher === 'mike_fleet' ? 'fleet' : 'text', text: `run ${what.run_id}` });
+	}
 	text(what.seat && `seat ${what.seat}`);
 	if (what.asker) {
 		const short = shortSessionId(what.asker);
