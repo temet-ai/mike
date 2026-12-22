@@ -51,10 +51,11 @@ class SourceGateRoutingTests(unittest.TestCase):
         for job in ("lint", "tests"):
             self.assertNotRegex(block(jobs, job, 2), r"(?m)^    if:")
         tests = block(jobs, "tests", 2)
-        # Between them the three jobs name every test of every crate.
+        # Between them the four jobs name every test of every crate.
         self.assertIn("tests: --workspace --exclude mike --exclude mike-mcp\n", tests)
         self.assertIn("tests: -p mike -p mike-mcp --lib --bins\n", tests)
-        self.assertIn("tests: -p mike -p mike-mcp --test *\n", tests)
+        for half in ("1/2", "2/2"):
+            self.assertIn(f"tests: -p mike -p mike-mcp --test * --partition count:{half}\n", tests)
         self.assertIn("cargo nextest run ${{ matrix.tests }} --profile ci\n", tests)
         self.assertIn("cargo check --workspace --bins", block(jobs, "lint", 2))
 

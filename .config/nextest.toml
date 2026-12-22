@@ -4,9 +4,10 @@
 # scripts/check-test-tiers reports static source counts, never executed counts.
 # Keep compiled nextest JSON inventories and run summaries for actual counts.
 # The complete DB partition, including colocated unit and CLI/proxy tests, is
-# throttled to four concurrent fixtures, and the ci profile (the gate) to eight
-# test threads in all: at six fixtures beside sixteen threads, a loaded host
-# timed DB tests out waiting for a pool connection (2026-10-28, 22 of 9109).
+# throttled to eight concurrent fixtures, and the ci profile (the gate) to eight
+# test threads in all. With the test database in memory (scripts/test-db) eight
+# at a time ran 3,027 tests of three crates in 40 s without a failure; when it was
+# on a disk, six beside sixteen threads timed out waiting for a connection.
 
 [test-groups]
 mike-db-heavy = { max-threads = 8 }

@@ -1,11 +1,11 @@
 name: Rust quality
 
 # Lint and every test run on each pull request, each push to main, each night, on a
-# release tag and on request. The tests run in three jobs side by side: the library crates,
+# release tag and on request. The tests run in four jobs side by side: the library crates,
 # the unit tests of `mike` and `mike-mcp` on top of them, and those two crates' integration
-# tests, so each job compiles only what it tests. All use the in-memory test database of
-# scripts/test-db. On a pull request the integration job also runs the wiring check on what
-# the pull request adds: a new pub fn with no caller fails it, and the other kinds are
+# tests in two halves, so each job compiles only what it tests. All use the in-memory test
+# database of scripts/test-db. On a pull request the second half also runs the wiring check on
+# what the pull request adds: a new pub fn with no caller fails it, and the other kinds are
 # listed. scripts/nightly-tests counts the whole tree.
 # Rust that reaches main without a pull request fails the `direct` job.
 on:
@@ -143,8 +143,10 @@ jobs:
             tests: --workspace --exclude mike --exclude mike-mcp
           - part: mike units
             tests: -p mike -p mike-mcp --lib --bins
-          - part: mike integration
-            tests: -p mike -p mike-mcp --test *
+          - part: mike integration 1/2
+            tests: -p mike -p mike-mcp --test * --partition count:1/2
+          - part: mike integration 2/2
+            tests: -p mike -p mike-mcp --test * --partition count:2/2
     env:
       MIKE_TEST_ADMIN_URL: postgres://postgres:postgres@127.0.0.1:6667/postgres
     steps:
@@ -158,7 +160,7 @@ jobs:
       - uses: ./.github/actions/rust-setup
         with:
           cache: tests
-          save-cache: ${{ matrix.part == 'mike integration' }}
+          save-cache: ${{ matrix.part == 'mike integration 1/2' }}
 
       - name: Compile the tests
         run: |
@@ -176,7 +178,7 @@ jobs:
           cargo nextest run ${{ matrix.tests }} --profile ci
 
       - name: Wiring check on what the pull request adds
-        if: ${{ !cancelled() && matrix.part == 'mike integration' && github.event_name == 'pull_request' }}
+        if: ${{ !cancelled() && matrix.part == 'mike integration 2/2' && github.event_name == 'pull_request' }}
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
@@ -184,8 +186,8 @@ jobs:
           target/debug/mike structural wiring --range "$BASE_SHA..HEAD" --fail-on pub_fn_no_caller
 
   # A query that changed without its cache entry fails to compile in the jobs above. What is
-  # left is an entry a migration made wrong, so a pull request runs this only when it changes
-  # a migration or the cache.
+  # left is an entry a migration or a new sqlx made wrong, so a pull request runs this only when
+  # it changes a migration, the cache, a dependency, or what this job itself runs on.
   sqlx:
     name: SQLx cache matches the migrations
     runs-on: ubuntu-latest
@@ -195,7 +197,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Does this change a migration or the cache?
+      - name: Does this change what the check reads?
         id: sql
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -203,7 +205,8 @@ jobs:
           changed=true
           if [ -n "$BASE_SHA" ]; then
             git fetch --no-tags --depth=1 origin "$BASE_SHA"
-            git diff --name-only "$BASE_SHA" HEAD | grep -qE '^\.sqlx/|/migrations/.*\.sql$' || changed=false
+            git diff --name-only "$BASE_SHA" HEAD |
+              grep -qE '^\.sqlx/|/migrations/.*\.sql$|^Cargo\.lock$|^scripts/(test-db|capture-db)/|^\.github/' || changed=false
           fi
           echo "changed=$changed" >> "$GITHUB_OUTPUT"
 

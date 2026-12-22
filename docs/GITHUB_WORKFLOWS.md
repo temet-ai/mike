@@ -47,12 +47,12 @@ through `release-alpha.yml`, `workflow_dispatch` and `workflow_call`.
 | Before a commit or a push | Nothing; there are no git hooks |
 | Nightly, on the machine that turns it on | `scripts/nightly-tests` (systemd user timer `mike-dev-nightly-tests`, enabled where `.env` sets `MIKE_DEV_NIGHTLY_TESTS=1`): `scripts/lint-rust` and `make test-all`, every Rust tier, at `origin/main` in `.claude/worktrees/nightly` |
 | Push to `main` | Rust `lint`, `tests` and `sqlx`; frontend `checks` |
-| Pull request | Those plus frontend `storybook`; `sqlx` only when the pull request changes a migration or `.sqlx/` |
+| Pull request | Those plus frontend `storybook`; `sqlx` only when the pull request changes a migration, `.sqlx/`, `Cargo.lock`, the test database or a workflow |
 | Nightly | Rust `lint`, `tests` and `sqlx` |
 | Release tag | Rust `lint`, `tests` and `sqlx`, then E2E, before publishing |
 
-`tests` is three jobs side by side: the library crates, the unit tests of `mike` and
-`mike-mcp`, and those two crates' integration tests. Each compiles only what it tests, so
+`tests` is four jobs side by side: the library crates, the unit tests of `mike` and
+`mike-mcp`, and those two crates' integration tests in two halves. Each compiles only what it tests, so
 nothing is passed between jobs. All run against the test database of `scripts/test-db`, whose
 image builds while the crates compile. `lint` also compiles the programs without their
 test-only features, which no other job does.
