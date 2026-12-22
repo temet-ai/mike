@@ -44,7 +44,7 @@ if [ "$fetched" = 3 ]; then
   again=("$script_dir/deploy-infra" --sha "$sha" --builder "$builder" --repo "$repo" --wait)
   log="${XDG_STATE_HOME:-$HOME/.local/state}/mike/arm-build-wait.log"
   mkdir -p "$(dirname "$log")"
-  # A wait for an older commit ends here: this commit's merge cancelled the build it waits for.
+  # A wait for an older commit ends here: that build would be replaced by this commit's at once.
   systemctl --user stop mike-arm-build-wait 2>/dev/null || true
   if systemd-run --user --quiet --collect --unit mike-arm-build-wait --working-directory="$PWD" \
       --setenv=PATH="$PATH" --property=StandardOutput="append:$log" --property=StandardError="append:$log" \

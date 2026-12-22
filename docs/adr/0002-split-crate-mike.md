@@ -15,6 +15,7 @@ session_id:
 PR #185). Nothing below is built yet. The target map is
 [`0002-crate-map.json`](0002-crate-map.json); `scripts/crate-plan` grades the
 code against it and `scripts/module-graph` reports the cycle.
+[ADR 0004](0004-mike-base-is-not-split.md) says why `mike-base` is not split further.
 
 ## Context
 
