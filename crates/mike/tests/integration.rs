@@ -9,6 +9,18 @@ mod split_crates;
 #[path = "common/test_db.rs"]
 mod test_db;
 
+#[path = "cli.rs"]
+mod cli;
+#[cfg(feature = "test-seams")]
+#[path = "doctor_database_contracts.rs"]
+mod doctor_database_contracts;
+#[path = "release_contracts.rs"]
+mod release_contracts;
+#[path = "reminder_on_token.rs"]
+mod reminder_on_token;
+#[path = "schema.rs"]
+mod schema;
+
 #[path = "integration/agent_identity_unification.rs"]
 mod agent_identity_unification;
 #[path = "integration/agent_instances/mod.rs"]

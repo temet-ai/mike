@@ -119,9 +119,11 @@ tokio = { workspace = true, features = ["test-util"] }
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "handshake"] }
 wiremock = "0.6"
 
-# Test source stays split by concern while Cargo compiles and links one harness
-# per execution tier. `autotests = false` prevents concern files and helpers
-# from accidentally becoming standalone binaries.
+# Test source stays split by concern while Cargo compiles and links as few harnesses
+# as it can: each one that contains the mike library is linked again after every change.
+# `integration` holds database tests and quick ones; .config/test-tiers.json tells them
+# apart by module. `autotests = false` prevents concern files and helpers from
+# accidentally becoming standalone binaries.
 [[test]]
 name = "proxy"
 path = "tests/proxy.rs"
@@ -135,22 +137,6 @@ name = "e2e"
 path = "tests/e2e.rs"
 
 [[test]]
-name = "cli"
-path = "tests/cli.rs"
-
-[[test]]
-name = "schema"
-path = "tests/schema.rs"
-
-[[test]]
-name = "reminder_on_token"
-path = "tests/reminder_on_token.rs"
-
-[[test]]
-name = "release_contracts"
-path = "tests/release_contracts.rs"
-
-[[test]]
 name = "stalled_stream_contracts"
 path = "tests/stalled_stream_contracts.rs"
 
@@ -161,9 +147,3 @@ path = "tests/state_store_inventory.rs"
 [[test]]
 name = "tree_guard"
 path = "tests/tree_guard.rs"
-
-
-[[test]]
-name = "doctor_database_contracts"
-path = "tests/doctor_database_contracts.rs"
-required-features = ["test-seams"]

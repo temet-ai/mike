@@ -151,10 +151,13 @@
   "fast_mike_harnesses": [
     "provider_setup_contracts",
     "release_contracts",
-    "reminder_on_token",
-    "schema",
     "state_store_inventory",
     "tree_guard"
+  ],
+  "fast_mike_integration_modules": [
+    "release_contracts",
+    "reminder_on_token",
+    "schema"
   ],
   "fast_mike_cli_modules": [
     "claude_wrapper",
@@ -170,7 +173,7 @@
   ],
   "fixture_free_exceptions": {
     "crates/mike/tests/cli/db_fixture_contract.rs": {
-      "sha256": "c18950e8e598b90b35d2a44591fbef7b6f092ce07aa5ae5df405ea9bf4970763",
+      "sha256": "05c52f9284a1ca44bd6ea584cb68794c25646065a548a6efaa3996dfe5dbb9d5",
       "reason": "Subprocess clears all env; bootstrap must reject missing/blank admin before network. This explicitly tests the fail-closed contract."
     },
     "crates/mike-setup/src/doctor/observe_features.rs": {
