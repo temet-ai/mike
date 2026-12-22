@@ -96,7 +96,8 @@ for scope and version limits. Do not use moving the source files as proof that s
 copies are gone.
 
 In builds with lesson routing, promotion can write standing lessons automatically to
-`.claude/rules/mike-lessons.md` in a registered project checkout. That file can be read by
+`.claude/rules/mike-lessons.md` in a registered project checkout and in that checkout's
+linked Git worktrees. That file can be read by
 Claude and can be included in a Git commit if you stage it. Review the generated content
 before sharing the repository. Project rules and files already loaded into a session are
 not recalled by disabling proxy injection. See [Memory](memory.md) for routes and how to
