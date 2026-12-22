@@ -9,6 +9,7 @@ use super::model::{LessonRow, STANDING_FILE};
 use super::plan::group_by_project;
 use super::render::standing_body;
 use super::routes::{RouteDecision, decide_routes, standing_rows};
+use super::worktrees::{StandingCopy, standing_copies};
 use crate::analysis::EmbeddingService;
 use crate::lesson_worker::LessonRoute;
 use crate::store::persistence::PersistHandle;
@@ -35,6 +36,7 @@ pub(super) struct Routing {
     pub decisions: Vec<RouteDecision>,
     pub standing: BTreeMap<PathBuf, String>,
     pub standing_checkouts: BTreeMap<PathBuf, PathBuf>,
+    pub standing_copies: BTreeMap<PathBuf, StandingCopy>,
     pub coverage: Value,
 }
 
@@ -188,6 +190,7 @@ pub(super) async fn route_lessons(persist: &PersistHandle, inputs: &RoutingInput
     Routing {
         routes,
         decisions,
+        standing_copies: standing_copies(&standing, &standing_checkouts),
         standing,
         standing_checkouts,
         coverage,

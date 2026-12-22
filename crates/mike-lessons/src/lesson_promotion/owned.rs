@@ -5,6 +5,9 @@ use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
+use super::model::MARKER;
+use super::worktrees::{StandingCopy, common_dir};
+
 pub(super) type Manifest = BTreeMap<String, String>;
 pub(super) type Conflicts = BTreeMap<String, String>;
 
@@ -50,11 +53,15 @@ pub(super) fn write_owned(
         let owned = manifest
             .get(&key)
             .is_some_and(|known| *known == sha256_hex(&existing));
+        if existing == body.as_bytes() {
+            manifest.insert(key, digest);
+            return Ok(if owned {
+                Owned::Written
+            } else {
+                Owned::Adopted
+            });
+        }
         if !owned {
-            if existing == body.as_bytes() {
-                manifest.insert(key, digest);
-                return Ok(Owned::Adopted);
-            }
             return Ok(Owned::Conflict(conflict_message(path)));
         }
     }
@@ -129,19 +136,51 @@ pub(super) fn reconcile(
     Ok(conflicts)
 }
 
-pub(super) fn exclude_file(checkout: &Path) -> Option<PathBuf> {
-    let git = checkout.join(".git");
-    if git.is_dir() {
-        return Some(git.join("info/exclude"));
+fn adopt_generated(path: &Path, manifest: &mut Manifest) -> std::io::Result<()> {
+    let key = path.display().to_string();
+    if manifest.contains_key(&key) || !path.exists() {
+        return Ok(());
     }
-    let text = fs::read_to_string(&git).ok()?;
-    let pointer = text.trim().strip_prefix("gitdir:")?.trim();
-    let gitdir = checkout.join(pointer).canonicalize().ok()?;
-    let common = match fs::read_to_string(gitdir.join("commondir")) {
-        Ok(recorded) => gitdir.join(recorded.trim()).canonicalize().ok()?,
-        Err(_) => gitdir,
-    };
-    Some(common.join("info/exclude"))
+    let existing = fs::read(path)?;
+    if existing.starts_with(MARKER.as_bytes()) {
+        manifest.insert(key, sha256_hex(&existing));
+    }
+    Ok(())
+}
+
+fn write_copy(path: &Path, body: &str, manifest: &mut Manifest, apply: bool) -> Option<String> {
+    let outcome =
+        adopt_generated(path, manifest).and_then(|()| write_owned(path, body, manifest, apply));
+    match outcome {
+        Ok(Owned::Written | Owned::Adopted) => None,
+        Ok(Owned::Conflict(message)) => Some(message),
+        Err(error) => Some(format!("Could not write {}: {error}", path.display())),
+    }
+}
+
+pub(super) fn reconcile_with_copies(
+    desired: &BTreeMap<String, String>,
+    copies: &BTreeMap<PathBuf, StandingCopy>,
+    manifest: &mut Manifest,
+    state: &Path,
+    apply: bool,
+) -> std::io::Result<Conflicts> {
+    let mut copied: Manifest = copies
+        .keys()
+        .filter_map(|path| manifest.remove_entry(&path.display().to_string()))
+        .collect();
+    let mut conflicts = reconcile(desired, manifest, state, apply)?;
+    for (path, copy) in copies {
+        if let Some(message) = write_copy(path, &copy.body, &mut copied, apply) {
+            conflicts.insert(path.display().to_string(), message);
+        }
+    }
+    manifest.append(&mut copied);
+    Ok(conflicts)
+}
+
+pub(super) fn exclude_file(checkout: &Path) -> Option<PathBuf> {
+    common_dir(checkout).map(|common| common.join("info/exclude"))
 }
 
 pub(super) fn add_exclude_lines(path: &Path, lines: &[String]) -> std::io::Result<()> {

@@ -164,3 +164,82 @@ fn the_exclude_file_of_a_plain_checkout_and_of_a_linked_worktree() -> anyhow::Re
     assert_eq!(exclude_file(&dir.path().join("missing")), None);
     Ok(())
 }
+
+fn copies_of(body: &str, paths: &[&PathBuf]) -> BTreeMap<PathBuf, StandingCopy> {
+    paths
+        .iter()
+        .map(|path| {
+            let copy = StandingCopy {
+                checkout: PathBuf::from("/work/proj"),
+                body: body.to_owned(),
+            };
+            ((*path).clone(), copy)
+        })
+        .collect()
+}
+
+#[test]
+fn a_worktree_copy_is_adopted_by_its_marker_and_leaves_with_the_checkouts_file()
+-> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let state = dir.path().join("state");
+    let checkout = dir.path().join("main/rules/mike-lessons.md");
+    let stale = dir.path().join("stale/rules/mike-lessons.md");
+    let foreign = dir.path().join("foreign/rules/mike-lessons.md");
+    let edited = dir.path().join("edited/rules/mike-lessons.md");
+    let body = format!("{MARKER}\nnew lessons\n");
+    let by_hand = format!("{MARKER}\nnew lessons and my note\n");
+    atomic_write(&stale, &format!("{MARKER}\nold lessons\n"))?;
+    atomic_write(&foreign, "my own rules")?;
+    let desired = BTreeMap::from([(checkout.display().to_string(), body.clone())]);
+    let copies = copies_of(&body, &[&stale, &foreign, &edited]);
+    let mut manifest = Manifest::new();
+
+    let conflicts = reconcile_with_copies(&desired, &copies, &mut manifest, &state, true)?;
+    for path in [&checkout, &stale, &edited] {
+        assert_eq!(fs::read_to_string(path)?, body);
+    }
+    assert_eq!(fs::read_to_string(&foreign)?, "my own rules");
+    assert_eq!(
+        conflicts.keys().collect::<Vec<_>>(),
+        vec![&foreign.display().to_string()]
+    );
+
+    fs::write(&edited, &by_hand)?;
+    let conflicts = reconcile_with_copies(&desired, &copies, &mut manifest, &state, true)?;
+    assert!(conflicts.contains_key(&edited.display().to_string()));
+    assert_eq!(fs::read_to_string(&edited)?, by_hand);
+
+    let (none, no_copies) = (BTreeMap::new(), BTreeMap::new());
+    reconcile_with_copies(&none, &no_copies, &mut manifest, &state, true)?;
+    assert!(!checkout.exists());
+    assert!(!stale.exists());
+    assert_eq!(fs::read_to_string(&foreign)?, "my own rules");
+    assert_eq!(fs::read_to_string(&edited)?, by_hand);
+    assert_eq!(count_archived(&state), 2);
+    Ok(())
+}
+
+#[test]
+fn a_worktree_that_cannot_be_written_is_reported_and_the_others_are_still_written()
+-> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let state = dir.path().join("state");
+    fs::create_dir_all(dir.path().join("blocked"))?;
+    fs::write(dir.path().join("blocked/rules"), "a file, not a folder")?;
+    let blocked = dir.path().join("blocked/rules/mike-lessons.md");
+    let writable = dir.path().join("writable/rules/mike-lessons.md");
+    let copies = copies_of("body", &[&blocked, &writable]);
+    let mut manifest = Manifest::new();
+    let conflicts = reconcile_with_copies(&BTreeMap::new(), &copies, &mut manifest, &state, true)?;
+    assert_eq!(
+        conflicts.keys().collect::<Vec<_>>(),
+        vec![&blocked.display().to_string()]
+    );
+    assert_eq!(fs::read_to_string(&writable)?, "body");
+    assert_eq!(
+        manifest.keys().collect::<Vec<_>>(),
+        vec![&writable.display().to_string()]
+    );
+    Ok(())
+}
