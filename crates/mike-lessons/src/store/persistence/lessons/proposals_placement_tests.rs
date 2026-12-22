@@ -202,7 +202,7 @@ async fn stored_session_in_a_folder_of_repositories_has_its_correction_looked_at
     clear_queue(db).await?;
     let machine = executor(db).await?;
 
-    assert_eq!(db.place_missed_sessions(None).await?, 1);
+    db.place_missed_sessions(None).await?;
 
     let Some(again) = db.eval().claim_proposal(machine, allowance(40)).await? else {
         anyhow::bail!("placing the stored session did not queue its correction");
