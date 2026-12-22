@@ -1,6 +1,8 @@
 #[cfg(test)]
 pub mod aggregate_tests;
 pub mod inheritance;
+#[cfg(test)]
+pub mod launcher_turns_tests;
 pub mod prompt_in_loop;
 #[cfg(test)]
 pub mod prompt_in_loop_tests;
