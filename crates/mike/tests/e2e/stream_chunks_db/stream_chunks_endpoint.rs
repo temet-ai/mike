@@ -139,17 +139,7 @@ async fn get_stream_chunks_returns_one_synthetic_block_for_non_streaming() -> an
     assert_eq!(resp.status(), 200);
     let _ = resp.bytes().await?;
 
-    let list: serde_json::Value = client
-        .get(format!("{}/api/requests", proxy.inspect_url))
-        .send()
-        .await?
-        .json()
-        .await?;
-    let id = list
-        .as_array()
-        .and_then(|a| a.first())
-        .and_then(|r| r["id"].as_u64())
-        .ok_or_else(|| anyhow::anyhow!("no request recorded"))?;
+    let id = crate::common::first_request_id(&client, &proxy.inspect_url).await?;
 
     wait_for_complete(&client, &proxy.inspect_url, id, Duration::from_secs(5)).await?;
 

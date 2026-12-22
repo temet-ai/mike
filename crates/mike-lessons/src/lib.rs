@@ -16,3 +16,5 @@ pub mod recall_injector;
 pub mod reminders;
 pub mod rerank_nightly;
 pub mod store;
+
+include!(concat!(env!("OUT_DIR"), "/query_files.rs"));

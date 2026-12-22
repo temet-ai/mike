@@ -55,3 +55,5 @@ pub mod worker_roles;
 pub mod worker_state;
 pub mod workspace;
 pub mod workspace_reaper;
+
+include!(concat!(env!("OUT_DIR"), "/query_files.rs"));
