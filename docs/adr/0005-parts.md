@@ -36,8 +36,9 @@ state of its own layer, such as `KnowledgeState`, and `part()` stays generic ove
    `api/`, the only place `scripts/lint-rust-architecture` allows axum.
    `crates/mike-knowledge/src/rerank_nightly/part.rs` is the example.
 2. Add its `part()` to `all()` in `crates/mike/src/parts.rs`.
-3. Run `scripts/cx nextest run -p mike parts::`. It names the part and the fix for a key declared
-   twice, a setting or toggle without a description, a job without a role and a route without a reason.
+3. Run `scripts/cx nextest run -p mike parts::`. It names the part and the fix for a `part.rs` that is
+   not in `all()`, a key declared twice, a setting or toggle without a description, a job without a role
+   and a route without a reason.
 
 A feature that has not moved gets a `part.rs` with only what is new. Moving the rest is a change of its
 own, which deletes the old wiring.

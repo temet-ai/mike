@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 
 use serde_json::json;
 
@@ -126,6 +127,38 @@ fn unusable_routes(part: &Part<AppState>) -> impl Iterator<Item = String> {
     })
 }
 
+fn part_files(folder: &Path) -> Vec<PathBuf> {
+    let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
+    entries
+        .map(|entry| entry.path())
+        .flat_map(|path| {
+            if path.is_dir() {
+                part_files(&path)
+            } else {
+                vec![path]
+            }
+        })
+        .filter(|path| path.ends_with("part.rs"))
+        .collect()
+}
+
+fn unlisted(files: &[PathBuf], parts: &[Part<AppState>]) -> Vec<String> {
+    files
+        .iter()
+        .filter_map(|file| {
+            let module = file.parent()?.file_name()?.to_str()?;
+            let listed = parts.iter().any(|part| part.name == module);
+            (!listed).then(|| {
+                format!(
+                    "part {module}: {} is not listed, so mike has nothing it declares: add its \
+                     part() to all() in crates/mike/src/parts.rs, named after its module",
+                    file.display()
+                )
+            })
+        })
+        .collect()
+}
+
 fn role_of(record: &WorkerSpec) -> Option<&'static str> {
     record.role.map(|role| role.name)
 }
@@ -179,6 +212,30 @@ fn every_registered_part_is_wired_without_a_problem() {
     let found = problems(&all());
 
     assert!(found.is_empty(), "\n{}\n", found.join("\n"));
+}
+
+#[test]
+fn every_part_file_is_listed() {
+    let files = part_files(&Path::new(env!("CARGO_MANIFEST_DIR")).join(".."));
+    let found = unlisted(&files, &all());
+
+    assert!(!files.is_empty());
+    assert!(found.is_empty(), "\n{}\n", found.join("\n"));
+}
+
+#[test]
+fn part_file_not_listed_names_the_part_and_the_fix() {
+    let files = [PathBuf::from("crates/mike-lessons/src/sample/part.rs")];
+
+    assert!(unlisted(&files, &[Part::named("sample")]).is_empty());
+    assert_eq!(
+        unlisted(&files, &[Part::named("other")]),
+        [
+            "part sample: crates/mike-lessons/src/sample/part.rs is not listed, so mike has \
+             nothing it declares: add its part() to all() in crates/mike/src/parts.rs, named \
+             after its module"
+        ]
+    );
 }
 
 #[test]
