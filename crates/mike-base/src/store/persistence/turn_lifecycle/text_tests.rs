@@ -23,7 +23,7 @@ async fn seed_request(
     session_id: i64,
     project_id: i64,
     origin: &str,
-    text: &str,
+    texts: &[&str],
 ) -> anyhow::Result<i64> {
     let request_id: i64 = sqlx::query_scalar(
         "INSERT INTO requests.requests (
@@ -46,12 +46,15 @@ async fn seed_request(
     sqlx::query(
         "INSERT INTO responses.stream_blocks
              (request_id, session_id, seq_ord, content, byte_size, content_sha256, block_type_id)
-         SELECT $1, $2, 0, $3, octet_length($3), encode(sha256(convert_to($3, 'UTF8')), 'hex'), bt.id
-           FROM responses.stream_block_types bt WHERE bt.code = 'text'",
+         SELECT $1, $2, said.ord - 1, said.text, octet_length(said.text),
+                encode(sha256(convert_to(said.text, 'UTF8')), 'hex'), bt.id
+           FROM unnest($3::text[]) WITH ORDINALITY AS said(text, ord),
+                responses.stream_block_types bt
+          WHERE bt.code = 'text'",
     )
     .bind(request_id)
     .bind(session_id)
-    .bind(text)
+    .bind(texts)
     .execute(pool)
     .await?;
     Ok(request_id)
@@ -102,13 +105,20 @@ async fn final_text_leaves_out_suggestion_sidecar_text() -> anyhow::Result<()> {
     };
     let handle = db.persist().await?;
     let (project_id, session_id) = seed_session(&handle.pool).await?;
-    let answer = seed_request(&handle.pool, session_id, project_id, "primary", "All done.").await?;
+    let answer = seed_request(
+        &handle.pool,
+        session_id,
+        project_id,
+        "primary",
+        &["All done."],
+    )
+    .await?;
     let suggestion = seed_request(
         &handle.pool,
         session_id,
         project_id,
         "next_input_suggestion_sidecar",
-        SUGGESTION,
+        &[SUGGESTION],
     )
     .await?;
     let turn = turn_over(&handle.pool, session_id, project_id, &[answer, suggestion]).await?;
@@ -132,7 +142,7 @@ async fn final_text_is_empty_when_only_a_sidecar_spoke() -> anyhow::Result<()> {
         session_id,
         project_id,
         "next_input_suggestion_sidecar",
-        SUGGESTION,
+        &[SUGGESTION],
     )
     .await?;
     let turn = turn_over(&handle.pool, session_id, project_id, &[suggestion]).await?;
@@ -140,6 +150,110 @@ async fn final_text_is_empty_when_only_a_sidecar_spoke() -> anyhow::Result<()> {
     let text = materialized_text(&handle, turn).await?;
 
     assert_eq!(text, None);
+    db.cleanup().await?;
+    Ok(())
+}
+
+async fn seed_narrated_turn(handle: &PersistHandle) -> anyhow::Result<i64> {
+    let (project_id, session_id) = seed_session(&handle.pool).await?;
+    let mut requests = Vec::new();
+    for (origin, texts) in [
+        ("primary", vec!["I'll read the log first."]),
+        ("next_input_suggestion_sidecar", vec![SUGGESTION]),
+        (
+            "primary",
+            vec!["The disk was full.", "\n\n", "I freed 4 GB."],
+        ),
+        ("monitor_sidecar", vec!["All quiet."]),
+    ] {
+        requests.push(seed_request(&handle.pool, session_id, project_id, origin, &texts).await?);
+    }
+    turn_over(&handle.pool, session_id, project_id, &requests).await
+}
+
+const NARRATED: &str = "I'll read the log first.\n\nThe disk was full.\n\nI freed 4 GB.";
+
+#[tokio::test]
+async fn final_text_of_a_narrated_turn_keeps_its_blocks_apart() -> anyhow::Result<()> {
+    let Some(db) = test_util::acquire_ephemeral_db().await? else {
+        return Ok(());
+    };
+    let handle = db.persist().await?;
+    let turn = seed_narrated_turn(&handle).await?;
+
+    let text = materialized_text(&handle, turn).await?;
+
+    assert_eq!(text.as_deref(), Some(NARRATED));
+    db.cleanup().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn final_text_after_an_inherited_refresh_keeps_its_blocks_apart() -> anyhow::Result<()> {
+    let Some(db) = test_util::acquire_ephemeral_db().await? else {
+        return Ok(());
+    };
+    let handle = db.persist().await?;
+    let turn = seed_narrated_turn(&handle).await?;
+
+    sqlx::query("SELECT memory.refresh_inherited_turns($1)")
+        .bind(vec![turn])
+        .execute(&handle.pool)
+        .await?;
+
+    let text: Option<String> =
+        sqlx::query_scalar("SELECT final_assistant_text FROM memory.operator_turns WHERE id = $1")
+            .bind(turn)
+            .fetch_one(&handle.pool)
+            .await?;
+    assert_eq!(text.as_deref(), Some(NARRATED));
+    db.cleanup().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn text_view_of_an_open_turn_reads_as_it_will_be_stored() -> anyhow::Result<()> {
+    let Some(db) = test_util::acquire_ephemeral_db().await? else {
+        return Ok(());
+    };
+    let handle = db.persist().await?;
+    let turn = seed_narrated_turn(&handle).await?;
+    sqlx::query("UPDATE memory.operator_turns SET closed_at = NULL WHERE id = $1")
+        .bind(turn)
+        .execute(&handle.pool)
+        .await?;
+
+    let text: Option<String> = sqlx::query_scalar(
+        "SELECT final_assistant_text FROM mike.operator_turn_text_v WHERE turn_id = $1",
+    )
+    .bind(turn)
+    .fetch_one(&handle.pool)
+    .await?;
+
+    assert_eq!(text.as_deref(), Some(NARRATED));
+    db.cleanup().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn answer_of_a_narrated_turn_is_what_its_last_speaking_request_said() -> anyhow::Result<()> {
+    let Some(db) = test_util::acquire_ephemeral_db().await? else {
+        return Ok(());
+    };
+    let handle = db.persist().await?;
+    let turn = seed_narrated_turn(&handle).await?;
+
+    let answer: Option<String> =
+        sqlx::query_scalar("SELECT answer FROM memory.turn_answers($1) WHERE turn_id = $2")
+            .bind(vec![turn])
+            .bind(turn)
+            .fetch_one(&handle.pool)
+            .await?;
+
+    assert_eq!(
+        answer.as_deref(),
+        Some("The disk was full.\n\nI freed 4 GB.")
+    );
     db.cleanup().await?;
     Ok(())
 }

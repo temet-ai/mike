@@ -225,3 +225,65 @@ async fn sidecar_contamination_in_final_text_is_still_inconsistent() -> anyhow::
     f.db.cleanup().await?;
     Ok(())
 }
+
+fn cut_by_spans(text: &str, spans: &serde_json::Value) -> Vec<(String, String)> {
+    mike::wire::text_span::parse_spans(spans)
+        .into_iter()
+        .map(|span| {
+            let cut = text
+                .chars()
+                .skip(span.start)
+                .take(span.end - span.start)
+                .collect();
+            (span.origin, cut)
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn spans_of_a_narrated_turn_cut_the_stored_text_at_its_speakers() -> anyhow::Result<()> {
+    let Some(f) = fixture().await? else {
+        return Ok(());
+    };
+    let turn = seed_turn_with_blocks(
+        &f,
+        &[
+            (9101, "primary", 0, "I'll read the log first.".to_string()),
+            (9102, "advisor_sidecar", 0, "Check the disk.".to_string()),
+            (9103, "primary", 0, "The disk was full.".to_string()),
+            (9103, "primary", 1, "I freed 4 GB.".to_string()),
+            (
+                9104,
+                "next_input_suggestion_sidecar",
+                0,
+                "delete the logs".to_string(),
+            ),
+        ],
+    )
+    .await?;
+    f.handle
+        .dossier()
+        .refresh_final_assistant_text(&[turn])
+        .await?;
+
+    let stored: String =
+        sqlx::query_scalar("SELECT final_assistant_text FROM memory.operator_turns WHERE id = $1")
+            .bind(turn)
+            .fetch_one(f.handle.pool())
+            .await?;
+    let facts = f.handle.dossier().load_text_facts(&[turn]).await?;
+
+    let expected = [
+        ("primary", "I'll read the log first."),
+        ("advisor_sidecar", ""),
+        ("primary", "The disk was full.\n\nI freed 4 GB."),
+        ("next_input_suggestion_sidecar", ""),
+    ]
+    .map(|(origin, text)| (origin.to_string(), text.to_string()));
+    assert_eq!(cut_by_spans(&stored, &facts[0].text_spans), expected);
+    assert!(facts[0].consistent);
+    let chars = i32::try_from(stored.chars().count())?;
+    assert_eq!((facts[0].text_chars, facts[0].text_cut_at), (chars, chars));
+    f.db.cleanup().await?;
+    Ok(())
+}
