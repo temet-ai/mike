@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 use super::fixture::{Fixture, Placed};
 use crate::store::persistence::PersistHandle;
-use crate::workspace::git_repo_fixture::write_repository;
+use crate::workspace::git_repo_test_support::write_repository;
 
 struct Folder {
     root: PathBuf,

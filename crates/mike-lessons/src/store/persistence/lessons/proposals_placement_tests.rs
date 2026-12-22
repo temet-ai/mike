@@ -16,7 +16,7 @@ use crate::store::persistence::lessons::write_time::PlannedRelation;
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
 use crate::store::persistence::scoped_work::inputs::Completion;
 use crate::store::persistence::test_support::seed_project;
-use mike_base::workspace::git_repo_fixture::write_repository;
+use mike_base::workspace::git_repo_test_support::write_repository;
 
 const SENTINEL: &str = "(no project)";
 const OTHER_PROJECT: &str = "w-lesson-proposals-other";
