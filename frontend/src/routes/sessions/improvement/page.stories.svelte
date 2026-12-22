@@ -11,6 +11,7 @@
 		TREND_RESPONSE
 	} from '$lib/test-support/improvementFixtures';
 	import { REPEATS } from '$lib/test-support/repeatedAsksFixtures';
+	import { OLDER_FIND, WEEK_WITH_FINDS } from '$lib/test-support/finishChecksFixtures';
 
 	const DATA: ImprovementPageData = {
 		candidates: LESSON_CANDIDATES,
@@ -24,7 +25,9 @@
 		trend: TREND_RESPONSE,
 		trendError: null,
 		repeats: REPEATS,
-		repeatsError: null
+		repeatsError: null,
+		finishChecks: WEEK_WITH_FINDS,
+		finishChecksError: null
 	};
 
 	function json(body: unknown): Promise<Response> {
@@ -43,6 +46,9 @@
 		}
 		if (url.includes('/api/directive-proposals')) {
 			return json({ proposals: DIRECTIVE_PROPOSALS, next_cursor: null });
+		}
+		if (url.includes('/api/improvement/finish-checks') && url.includes('before=9051')) {
+			return json({ ...WEEK_WITH_FINDS, found: [OLDER_FIND], next_before: null });
 		}
 		return Promise.resolve(
 			new Response(JSON.stringify({ error: 'unexpected fetch' }), {
@@ -121,6 +127,15 @@
 		await expect(strip.getByRole('button', { name: /^Lessons: 3\./ })).toBeInTheDocument();
 		await expect(directivesTab.getBoundingClientRect().left).toBe(directivesLeft);
 		await expect(canvas.getAllByRole('article')[0]).toBe(firstLesson);
+
+		const leftOut = within(canvas.getByRole('region', { name: 'What sessions had left out' }));
+		await expect(leftOut.getByText('27 of 39 checks')).toBeInTheDocument();
+		await userEvent.click(leftOut.getByRole('button', { name: 'Show older' }));
+		await expect(
+			await leftOut.findByRole('button', { name: /^The sheet still ran onto a second page/ })
+		).toBeInTheDocument();
+		await expect(leftOut.getAllByRole('article')).toHaveLength(WEEK_WITH_FINDS.found.length + 1);
+		await expect(leftOut.queryByRole('button', { name: 'Show older' })).not.toBeInTheDocument();
 
 		await expect(canvas.getByText(/Fewer corrections:/)).toBeInTheDocument();
 		await expect(

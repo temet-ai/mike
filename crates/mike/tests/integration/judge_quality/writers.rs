@@ -51,6 +51,7 @@ async fn a_projected_corrected_turn_stays_corrected_after_the_builder_runs() -> 
         &mike::dossier::build::BuildConfig {
             settle: Duration::minutes(30),
             decisions: None,
+            finish_checks_since: Utc::now() - Duration::days(2),
         },
     )
     .await?;

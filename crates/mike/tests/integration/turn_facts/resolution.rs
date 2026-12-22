@@ -14,6 +14,7 @@ pub(crate) fn cfg() -> BuildConfig {
     BuildConfig {
         settle: Duration::minutes(30),
         decisions: None,
+        finish_checks_since: Utc::now() - Duration::days(2),
     }
 }
 

@@ -90,7 +90,7 @@ export function spanText(group: RepeatGroup, now: number): string {
 	return parts.join(' · ');
 }
 
-function weekStartDay(date: string): string {
+export function weekStartDay(date: string): string {
 	return formatDay(`${date}T00:00:00`) ?? date;
 }
 

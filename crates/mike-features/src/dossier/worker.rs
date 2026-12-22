@@ -212,7 +212,9 @@ impl BuilderLoop {
             tracing::debug!("dossier builder: circuit open, leaving sessions to the backstop");
             return;
         }
+        let now = Utc::now();
         let cfg = BuildConfig {
+            finish_checks_since: crate::finish_checks::closed_lately(now),
             settle: self.runtime.settle,
             decisions: self
                 .deps
@@ -220,7 +222,7 @@ impl BuilderLoop {
                 .as_ref()
                 .and_then(crate::base_state::BaseState::decision_env),
         };
-        let outcome = build_sessions(&self.deps.persist, sessions, Utc::now(), &cfg).await;
+        let outcome = build_sessions(&self.deps.persist, sessions, now, &cfg).await;
         self.breaker
             .record(outcome.is_ok(), Instant::now().into_std());
         log_outcome(sessions.len(), &outcome);
@@ -271,11 +273,13 @@ async fn build_sessions_now(
     session_ids: &[i64],
 ) -> Result<BuildReport, PersistError> {
     let runtime = DossierRuntime::read(persist, DossierRuntime::default()).await;
+    let now = Utc::now();
     let cfg = BuildConfig {
         settle: runtime.settle,
         decisions: None,
+        finish_checks_since: crate::finish_checks::closed_lately(now),
     };
-    build_sessions(persist, session_ids, Utc::now(), &cfg).await
+    build_sessions(persist, session_ids, now, &cfg).await
 }
 
 fn handle_received(

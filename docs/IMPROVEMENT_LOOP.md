@@ -265,11 +265,14 @@ does not repeat the work on each lesson.
 
 **Sessions › What the judge did** (`/sessions/improvement`) is the landing page: what mike did
 with the turns you corrected, what still waits on you, and whether you're being corrected
-less. A summary strip sits on top, then three parts: **Waiting for you** (tabs for lesson
+less. A summary strip sits on top, then four parts: **Waiting for you** (tabs for lesson
 candidates and directive proposals — approve or reject them right there; the open tab is in
 `?waiting=`), **What you keep saying** (instructions
-you repeated, from `/api/improvement/repeats`) and, in a side rail, **Is it getting better**
-(the trend and the per-action effect table).
+you repeated, from `/api/improvement/repeats`), **What sessions had left out** (what sessions
+found missing when they were held before they stopped, by week and as a list, from
+`/api/improvement/finish-checks`; [finish-checks.sql](measurements/finish-checks.sql) counts the
+same over the captured requests) and, in a side rail, **Is it getting better** (the trend and the
+per-action effect table).
 
 **Sessions › What the judge did › One lesson** (`/sessions/improvement/lessons/[id]`) is a
 single candidate or lesson: the rule (editable before approval), the turn it came from, similar
