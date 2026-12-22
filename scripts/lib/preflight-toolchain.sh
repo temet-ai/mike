@@ -374,8 +374,15 @@ prepare_mbx_build_cache() {
   unset MBX_GC_AUTO
   # By default mbx keeps 10% of the disk free, up to 50 GiB, and empties the store to get there.
   # The Mac has 41 GiB free of 460, so there every build deleted what it had just stored and the
-  # next one compiled all dependencies again.
-  export MBX_GC_MIN_FREE_SIZE="${MBX_GC_MIN_FREE_SIZE:-20GiB}"
+  # next one compiled all dependencies again. omit's data disk also holds the capture database,
+  # so builds leave more of it free than the default.
+  if [[ -z "${MBX_GC_MIN_FREE_SIZE:-}" ]]; then
+    if [[ "$(uname -s)" == Darwin ]]; then
+      export MBX_GC_MIN_FREE_SIZE=20GiB
+    elif [[ "$MBX_CACHE_DIR" == /mnt/data/* ]]; then
+      export MBX_GC_MIN_FREE_SIZE=60GiB
+    fi
+  fi
   # The first build in a new directory goes to the shared store whole, so the next checkout of
   # the same commit restores it. After that someone is editing here: a workspace crate whose
   # source changed compiles incrementally in this directory and stays out of the store. Without
