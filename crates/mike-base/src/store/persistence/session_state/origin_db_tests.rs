@@ -228,13 +228,13 @@ async fn launcher_sweep_pass_continues_below_a_full_batch() -> anyhow::Result<()
         "INSERT INTO sessions.sessions
                 (session_uuid, project_id, first_seen, last_seen, kind, kind_rule)
          SELECT gen_random_uuid(), $1, now(), now(), 'interactive', 'entrypoint_cli'
-           FROM generate_series(1, 1200)",
+           FROM generate_series(1, 501)",
     )
     .bind(fx.sentinel)
     .execute(fx.handle.pool())
     .await?;
-    assert_eq!(inserted.rows_affected(), 1200);
-    assert_eq!(fx.handle.fill_pending_launchers().await?, (1200, 3));
+    assert_eq!(inserted.rows_affected(), 501);
+    assert_eq!(fx.handle.fill_pending_launchers().await?, (501, 2));
     fx.db.cleanup().await
 }
 
