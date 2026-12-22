@@ -47,6 +47,8 @@ pub mod settings;
 pub mod sse;
 pub mod state_store;
 pub mod store;
+#[cfg(any(test, feature = "test-seams"))]
+pub mod test_paths;
 pub mod types;
 pub mod web_base;
 pub mod wire;

@@ -1,5 +1,3 @@
-use std::path::PathBuf;
-
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
@@ -9,7 +7,7 @@ use super::events::{EventKind, FleetEvent};
 use super::fold::{Folded, fold};
 
 fn fixture(run: &str, file: &str) -> Result<Vec<Value>> {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+    let path = crate::test_paths::crate_dir()
         .join("../mike/tests/fixtures/fleet-runs")
         .join(run)
         .join(file);

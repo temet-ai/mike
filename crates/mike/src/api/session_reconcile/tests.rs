@@ -68,12 +68,9 @@ async fn passes_tethers_report_through_with_the_operator_token() -> anyhow::Resu
 
 #[tokio::test]
 async fn tether_not_running_is_unavailable_not_an_error() -> anyhow::Result<()> {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
-    let base = format!("http://{}", listener.local_addr()?);
-    drop(listener);
     let dir = tempfile::tempdir()?;
     let endpoint = TetherEndpoint {
-        base,
+        base: "http://127.0.0.1:1".to_owned(),
         token_path: Some(token_file(&dir, "t")?),
     };
     let answer = fetch(&endpoint, Uuid::new_v4()).await;

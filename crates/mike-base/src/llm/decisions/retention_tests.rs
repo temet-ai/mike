@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 fn workspace_crates() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
+    crate::test_paths::crate_dir()
         .parent()
         .map(Path::to_path_buf)
         .unwrap_or_default()
