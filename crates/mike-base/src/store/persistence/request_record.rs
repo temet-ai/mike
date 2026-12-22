@@ -59,7 +59,7 @@ impl PersistHandle {
         crate::metrics::time_db("record_request", async move {
             let key = req.id;
             if let Some(recorded) = self.held_behind_predecessor(req, held).await {
-                self.mark_recorded_hold(key, &recorded);
+                self.mark_recorded_hold(key, req, &recorded);
                 return Ok(recorded);
             }
             let req = self.with_row_id(req).await?;
@@ -67,15 +67,18 @@ impl PersistHandle {
             let recorded = self.write_recorded(clean.as_ref(), held).await;
             match &recorded {
                 Ok(Recorded::Written(row)) => self.after_recorded(key, clean.as_ref(), row).await,
-                Ok(hold) => self.mark_recorded_hold(key, hold),
-                Err(_) => {}
+                Ok(hold) => self.mark_recorded_hold(key, clean.as_ref(), hold),
+                Err(_) => self.note_capture_write_failed(),
             }
             recorded
         })
         .await
     }
 
-    fn mark_recorded_hold(&self, key: RequestId, recorded: &Recorded) {
+    fn mark_recorded_hold(&self, key: RequestId, req: &InterceptedRequest, recorded: &Recorded) {
+        if !matches!(recorded, Recorded::Written(_)) {
+            self.note_capture_held(req.created_at);
+        }
         match recorded {
             Recorded::HeldForDispatch => self.mark_held_for_dispatch(key, true),
             Recorded::HeldForPlacement(_) => self.mark_held_for_placement(key),
