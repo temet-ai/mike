@@ -123,9 +123,7 @@ async fn insert_enrolled_intervention(
             authority_code: &enrolment.authority,
             trigger_request_id: fire.target.trigger_request_id,
             confidence: Some(fire.verdict.confidence),
-            off_thread_topic: None,
             payload_text: Some(nudge_message),
-            missing_evidence: None,
             model: Some(fire.effective_model),
             anchor_text: fire
                 .eval_inputs

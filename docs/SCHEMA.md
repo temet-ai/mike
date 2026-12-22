@@ -5913,7 +5913,7 @@ request; NULL is delivered when the steerer fires; `wake` is on history rows onl
 | `authority_id` | `BIGINT NOT NULL` | FK → `steering.authorities(id)` ON DELETE RESTRICT; steerer's authority at fire time |
 | `trigger_request_id` | `BIGINT NULL` | FK → `requests.requests(id)` ON DELETE SET NULL; the request that triggered the evaluation |
 | `gate_reason` | `TEXT NULL` | Why the config-driven gate suppressed or allowed evaluation |
-| `off_thread_topic` | `TEXT NULL` | Judge's description of what the session drifted into; empty/absent when not drifting |
+| `off_thread_topic` | `TEXT NULL` | History: the question or rule behind a note of the removed turn guard, and on older rows what the session drifted into. New rows leave it NULL |
 | `confidence` | `DOUBLE PRECISION NULL` | Judge model's confidence in the verdict, 0.0–1.0 (`interventions_confidence_range` CHECK) |
 | `verdict_json` | `JSONB NULL` | Raw judge verdict payload verbatim |
 | `model` | `TEXT NULL` | OpenRouter model id used for this evaluation's judge call |

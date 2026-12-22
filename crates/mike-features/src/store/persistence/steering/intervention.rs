@@ -52,17 +52,17 @@ impl crate::store::persistence::steerer_repo::SteererDb<'_> {
                        (steerer_id, enrolment_id, session_id,
                         verdict_id, mode_id, authority_id,
                         trigger_request_id, fired_response_id,
-                        confidence, off_thread_topic, payload_text,
-                        missing_evidence, model, anchor_text, uuid, expires_at,
+                        confidence, payload_text,
+                        model, anchor_text, uuid, expires_at,
                         verdict_json, operator_turn_id, bundle_id,
                         delivery_channel, addressed_to)
                    SELECT $1, $2, $3,
                           v.id, m.id, a.id,
                           $7, r.id,
-                          $8, $9, $10,
-                          $11, $12, $13, $14, $15,
-                          $16, $17, $18,
-                          $19, $20
+                          $8, $9,
+                          $10, $11, $12, $13,
+                          $14, $15, $16,
+                          $17, $18
                      FROM steering.verdicts     v
                      JOIN steering.modes        m ON m.code = $5
                      JOIN steering.authorities  a ON a.code = $6
@@ -78,9 +78,7 @@ impl crate::store::persistence::steerer_repo::SteererDb<'_> {
             .bind(new.authority_code.to_owned())
             .bind(new.trigger_request_id)
             .bind(new.confidence)
-            .bind(new.off_thread_topic.map(str::to_owned))
             .bind(new.payload_text.map(str::to_owned))
-            .bind(new.missing_evidence.map(str::to_owned))
             .bind(new.model.map(str::to_owned))
             .bind(new.anchor_text.map(str::to_owned))
             .bind(new.intervention_uuid)
