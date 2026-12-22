@@ -144,6 +144,8 @@ mod tests {
             last_request_at: None,
             newest_request_number: None,
             machine: None,
+            launcher: None,
+            launched_for: None,
             channel_present: false,
             channel_cse_id: None,
             heartbeat_age_seconds: None,

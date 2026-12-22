@@ -20,7 +20,7 @@ the claim. A sentence that needs the code to make sense belongs in `docs/ARCHITE
 - The menu's names: `frontend/src/lib/components/shell/DestinationNav.svelte`. A route's folder
   is often not its name. A page's own headings, buttons and empty state: its `+page.svelte`.
 - What a fresh install has on, and each preset: `crates/mike-base/src/feature_toggles/meta.rs` and
-  `crates/mike/src/feature_presets/plan.rs`.
+  `crates/mike-setup/src/feature_presets/plan.rs`.
 - `frontend/src/lib/help/content/*.md` is written for this reader: borrow its wording, check
   its facts.
 

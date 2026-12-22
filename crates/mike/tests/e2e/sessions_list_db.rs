@@ -3,6 +3,8 @@ mod support;
 
 #[path = "sessions_list_db/by_ids.rs"]
 mod by_ids;
+#[path = "sessions_list_db/launcher_filter.rs"]
+mod launcher_filter;
 #[path = "sessions_list_db/pagination.rs"]
 mod pagination;
 #[path = "sessions_list_db/pinned_cascade.rs"]

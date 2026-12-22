@@ -48,7 +48,8 @@ fn relay_label_tool() -> Tool {
                 json!({"type": "string", "enum": [
                 "corrected", "redirected", "accepted", "no_response", "unclear",
                 "shipped", "delivered", "partial", "none", "question", "not_applicable",
-                "done", "closed_in_frustration", "cut_off_neutral", "fleet_seat"]}),
+                "done", "closed_in_frustration", "cut_off_neutral", "fleet_seat",
+                "program_run"]}),
             ),
             (
                 "operator_quote",
@@ -79,8 +80,8 @@ fn relay_label_tool() -> Tool {
              captured operator prompt of `quote_session_id` (default: your own session). Axes: \
              `reaction` (corrected, redirected, accepted, no_response, unclear) and `delivery` \
              (shipped, delivered, partial, none, question, not_applicable) label a turn; \
-             `session_end` (done, closed_in_frustration, cut_off_neutral, fleet_seat, unclear) \
-             labels a session, and mike applies it to the session's last closed turn.",
+             `session_end` (done, closed_in_frustration, cut_off_neutral, fleet_seat, \
+             program_run, unclear) labels a session, and mike applies it to the session's last closed turn.",
         ),
         schema,
     )

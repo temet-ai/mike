@@ -108,6 +108,8 @@ mod predecessor_request_id;
 mod project_knowledge_http;
 #[path = "integration/prompt_classification.rs"]
 mod prompt_classification;
+#[path = "integration/reattribute_sentinel_lessons.rs"]
+mod reattribute_sentinel_lessons;
 #[path = "integration/remote_control_push_wake.rs"]
 mod remote_control_push_wake;
 #[path = "integration/remote_control_roster.rs"]

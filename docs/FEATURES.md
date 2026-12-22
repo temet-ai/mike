@@ -88,7 +88,7 @@ The proxy keeps switch settings in its database, so the command needs persistenc
 proxy is not running, the choice is saved as `setup_features` in the per-user config file and the
 proxy applies it once, then removes the key, at its next start. Presets cover feature toggles
 and `reminders.inject_lessons`, not every setting: they leave filter rules and separately
-configured embedding and reranking settings alone (`crates/mike/src/feature_presets/plan.rs`).
+configured embedding and reranking settings alone (`crates/mike-setup/src/feature_presets/plan.rs`).
 
 ### Rewrites what mike forwards to Anthropic
 

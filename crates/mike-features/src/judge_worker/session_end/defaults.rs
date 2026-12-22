@@ -1,5 +1,6 @@
 use serde::Serialize;
 
+use crate::session_state::{LaunchedFor, Launcher};
 use crate::store::persistence::session_end::SessionEndFacts;
 
 use super::{EndRule, SessionEndLabel};
@@ -22,9 +23,54 @@ fn is_coordinator(f: &SessionEndFacts) -> bool {
         || f.goal_role.as_deref() == Some("coordinator")
 }
 
+fn is_seat(f: &SessionEndFacts) -> bool {
+    matches!(f.session_class.as_str(), "fleet_seat" | "template")
+}
+
+fn program_launcher(f: &SessionEndFacts) -> Option<Launcher> {
+    let launcher = f.launcher.as_deref().and_then(Launcher::parse)?;
+    let program = match launcher {
+        Launcher::Person => false,
+        Launcher::MikeSpawn => f.all_genuine_are_brief,
+        Launcher::TemetHerdr
+        | Launcher::TemetWork
+        | Launcher::AskKit
+        | Launcher::MikeJob
+        | Launcher::MikeFleet
+        | Launcher::OtherProgram => true,
+    };
+    program.then_some(launcher)
+}
+
+pub fn program_v1(f: &SessionEndFacts) -> Option<EndVerdict> {
+    let launcher = program_launcher(f)?;
+    let what_for = LaunchedFor::of_stored(f.launched_for.as_ref())
+        .phrase()
+        .map(|what_for| format!(" for {what_for}"))
+        .unwrap_or_default();
+    let label = if is_seat(f) {
+        SessionEndLabel::FleetSeat
+    } else {
+        SessionEndLabel::ProgramRun
+    };
+    Some(EndVerdict {
+        label,
+        deterministic: Some(EndRule::ProgramV1),
+        confidence: "high",
+        evidence: format!(
+            "started by {}{what_for}; ended_on {}, stop_reason {}",
+            launcher.as_str(),
+            f.ended_on,
+            f.stop_reason.as_deref().unwrap_or("none")
+        ),
+        failure: String::new(),
+        failure_tags: Vec::new(),
+        severity: "none",
+    })
+}
+
 pub fn fleet_seat_v1(end: &SessionEndFacts) -> Option<EndVerdict> {
-    let seat_class = matches!(end.session_class.as_str(), "fleet_seat" | "template");
-    if !seat_class || is_coordinator(end) || !end.all_genuine_are_brief {
+    if !is_seat(end) || is_coordinator(end) || !end.all_genuine_are_brief {
         return None;
     }
     let seat = end.launch_seat.as_deref().unwrap_or("?");
@@ -73,11 +119,17 @@ pub fn done_v1(f: &SessionEndFacts) -> Option<EndVerdict> {
 }
 
 pub fn first_rule(f: &SessionEndFacts) -> Option<EndVerdict> {
-    fleet_seat_v1(f).or_else(|| done_v1(f))
+    program_v1(f)
+        .or_else(|| fleet_seat_v1(f))
+        .or_else(|| done_v1(f))
 }
 
-fn overrides_model(rule: EndRule) -> bool {
-    matches!(rule, EndRule::FleetSeatV1)
+fn overrides_model(rule: EndRule, enabled: &[EndRule]) -> bool {
+    match rule {
+        EndRule::ProgramV1 => true,
+        EndRule::FleetSeatV1 => enabled.contains(&rule),
+        EndRule::DoneV1 => false,
+    }
 }
 
 pub fn apply_rules(
@@ -88,7 +140,7 @@ pub fn apply_rules(
     let rule = fired.as_ref().and_then(|v| v.deterministic);
     let applied = fired.filter(|v| {
         v.deterministic
-            .is_some_and(|r| overrides_model(r) && enabled.contains(&r))
+            .is_some_and(|rule| overrides_model(rule, enabled))
     });
     (rule, applied)
 }

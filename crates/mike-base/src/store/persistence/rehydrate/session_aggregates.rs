@@ -31,6 +31,8 @@ pub struct SessionSummaryRow {
     pub projects_touched: Vec<String>,
     pub project_uuid: Option<uuid::Uuid>,
     pub kind: Option<String>,
+    pub launcher: Option<String>,
+    pub launched_for: Option<serde_json::Value>,
     pub lifecycle: String,
     pub ended_at: Option<DateTime<Utc>>,
     pub ended_reason: Option<String>,

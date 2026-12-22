@@ -10,6 +10,7 @@
   "proxy",
   "runtime",
   "launch",
+  "setup",
   "fleet",
   "knowledge",
   "dossier",
@@ -31,6 +32,7 @@
   "proxy"
  ],
  "top": [
+  "setup",
   "web",
   "serve",
   "cli",
@@ -69,6 +71,9 @@
   "mike-lessons": [
    "lessons"
   ],
+  "mike-setup": [
+   "setup"
+  ],
   "mike": [
    "web",
    "serve",
@@ -100,9 +105,13 @@
   "mike-lessons": [
    "mike-features"
   ],
+  "mike-setup": [
+   "mike-launch"
+  ],
   "mike": [
    "mike-fleet",
    "mike-lessons",
+   "mike-setup",
    "mike-capture"
   ]
  },
@@ -129,6 +138,7 @@
     "state"
    ],
    [
+    "setup",
     "web",
     "serve",
     "cli",
@@ -157,6 +167,7 @@
     "state"
    ],
    [
+    "setup",
     "web",
     "serve",
     "cli"
@@ -191,6 +202,7 @@
     "state"
    ],
    [
+    "setup",
     "web",
     "serve",
     "cli"
@@ -227,6 +239,7 @@
     "state"
    ],
    [
+    "setup",
     "web",
     "serve",
     "cli"
@@ -249,6 +262,49 @@
    ],
    [
     "launch"
+   ],
+   [
+    "fleet"
+   ],
+   [
+    "knowledge"
+   ],
+   [
+    "proxy",
+    "dossier",
+    "steerer",
+    "eval",
+    "state"
+   ],
+   [
+    "lessons"
+   ],
+   [
+    "setup",
+    "web",
+    "serve",
+    "cli"
+   ],
+   [
+    "bin"
+   ]
+  ],
+  "S8 + setup": [
+   [
+    "core",
+    "wire",
+    "model",
+    "db",
+    "llm"
+   ],
+   [
+    "runtime"
+   ],
+   [
+    "launch"
+   ],
+   [
+    "setup"
    ],
    [
     "fleet"
@@ -434,8 +490,8 @@
   "channel_link_sweep": "proxy",
   "circuit_breaker": "core",
   "code_notes": "core",
-  "claude": "cli",
-  "claude_code": "cli",
+  "claude": "setup",
+  "claude_code": "setup",
   "cli": "cli",
   "compose_prompt": "proxy",
   "compress": "proxy",
@@ -444,9 +500,9 @@
   "cross_session": "steerer",
   "db_cost": "state",
   "db_listener": "serve",
-  "db_provision": "cli",
+  "db_provision": "setup",
   "diagnostics": "core",
-  "doctor": "cli",
+  "doctor": "setup",
   "dossier": "dossier",
   "embed_worker": "knowledge",
   "environment": "core",
@@ -460,13 +516,13 @@
   "extract": "wire",
   "features_settings": "proxy",
   "extract/signals": "proxy",
-  "feature_presets": "cli",
+  "feature_presets": "setup",
   "feature_toggles": "db",
   "filter": "proxy",
   "finding": "core",
   "fleet": "fleet",
   "fleet_invocation": "core",
-  "forward": "cli",
+  "forward": "setup",
   "in_flight": "db",
   "in_flight_tests": "db",
   "injected_replay": "proxy",
@@ -544,7 +600,8 @@
   "seat_memory_worker": "launch",
   "semantic": "knowledge",
   "serve": "serve",
-  "service": "cli",
+  "serve/listener_policy": "setup",
+  "service": "setup",
   "service_token": "state",
   "settings": "model",
   "settings/live_bundle_follow": "state",
@@ -552,10 +609,13 @@
   "settings/running_services": "state",
   "settings/settings_tests": "state",
   "settings/service": "state",
-  "setup": "cli",
+  "setup": "setup",
+  "setup_host": "serve",
+  "host": "setup",
+  "version": "setup",
   "spa": "serve",
   "sse": "wire",
-  "stack": "cli",
+  "stack": "setup",
   "startup": "state",
   "state": "state",
   "steerer": "steerer",
@@ -686,10 +746,10 @@
   "store/persistence/workflow_judge_reads": "eval",
   "store/persistence/workspace/roster": "db",
   "store/persistence/wright": "web",
-  "tui": "cli",
+  "tui": "setup",
   "types": "core",
-  "uninstall": "cli",
-  "user_config": "cli",
+  "uninstall": "setup",
+  "user_config": "setup",
   "weasel_intercept": "proxy",
   "web_base": "db",
   "wire": "wire",

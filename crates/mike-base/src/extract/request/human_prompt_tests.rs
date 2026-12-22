@@ -225,3 +225,23 @@ fn human_prompt_raw_json_array_string_is_empty() {
     });
     assert_eq!(extract_human_prompt(&body), "");
 }
+
+#[test]
+fn opening_prompt_reads_the_first_user_message_without_reminders() {
+    let body = json!({
+        "messages": [
+            {"role": "user", "content": [
+                {"type": "text", "text": "<system-reminder>rules</system-reminder>"},
+                {"type": "text", "text": "Label a new issue"},
+            ]},
+            {"role": "assistant", "content": "done"},
+            {"role": "user", "content": "and the next one"},
+        ]
+    })
+    .to_string();
+    assert_eq!(
+        opening_prompt(body.as_bytes()).as_deref(),
+        Some("Label a new issue")
+    );
+    assert_eq!(opening_prompt(b"{\"messages\":[]}"), None);
+}

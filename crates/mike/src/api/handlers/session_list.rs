@@ -1,4 +1,6 @@
+use super::session_list_query::{SessionListQuery, launchers_of};
 use super::*;
+use crate::session_state::{LaunchedFor, Launcher};
 use crate::store::persistence::launch_repo::LaunchPersist as _;
 
 #[derive(Debug, Serialize)]
@@ -15,6 +17,10 @@ pub(crate) struct SessionHead {
     pub(crate) prompt_kind_counts: BTreeMap<String, i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) kind: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) launcher: Option<Launcher>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) launched_for: Option<LaunchedFor>,
     pub(crate) lifecycle: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) ended_at: Option<String>,
@@ -67,6 +73,8 @@ pub(crate) async fn get_session_head(
         originating_operator_prompt: row.originating_operator_prompt,
         prompt_kind_counts,
         kind: row.kind,
+        launcher: row.launcher.as_deref().and_then(Launcher::parse),
+        launched_for: launched_for(row.launched_for.as_ref()),
         lifecycle: row.lifecycle,
         ended_at: row.ended_at.map(|dt| dt.to_rfc3339()),
         ended_reason: row.ended_reason,
@@ -87,12 +95,16 @@ fn validate_session_search_len(search: Option<&str>) -> Option<Response> {
     )
 }
 
+fn trimmed(raw: Option<&str>) -> Option<&str> {
+    raw.map(str::trim).filter(|s| !s.is_empty())
+}
+
 async fn run_list_sessions_query(
     handle: &crate::store::persistence::PersistHandle,
     params: &ListParams,
-    offset: usize,
-    limit: usize,
+    page: (usize, usize),
     search: Option<&str>,
+    launchers: &[String],
     window: &crate::web_base::search_window::SearchWindow,
 ) -> Result<
     Vec<crate::store::persistence::rehydrate::SessionSummaryRow>,
@@ -104,12 +116,15 @@ async fn run_list_sessions_query(
         date_from: window.effective_from,
         date_to: window_upper_bound(window),
     };
-    let machine_filter = params
-        .machine
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-    if params.min_request_count.is_some() || project_filter.is_some() || machine_filter.is_some() {
+    let (offset, limit) = page;
+    let machine_filter = trimmed(params.machine.as_deref());
+    let issue = trimmed(params.issue.as_deref());
+    let filtered = params.min_request_count.is_some()
+        || project_filter.is_some()
+        || machine_filter.is_some()
+        || !launchers.is_empty()
+        || issue.is_some();
+    if filtered {
         handle
             .launch()
             .list_sessions_paginated_filtered(
@@ -120,6 +135,8 @@ async fn run_list_sessions_query(
                     min_request_count: params.min_request_count,
                     project_id: project_filter,
                     machine: machine_filter,
+                    launchers,
+                    issue,
                 },
                 &listing_window,
             )
@@ -162,7 +179,7 @@ fn build_session_list_response(
 
 pub(crate) async fn list_sessions(
     State(state): State<AppState>,
-    Query(params): Query<ListParams>,
+    SessionListQuery(params): SessionListQuery,
 ) -> Result<impl axum::response::IntoResponse, Response> {
     let field_list: Option<Vec<String>> = params.fields.as_deref().map(|raw| {
         raw.split(',')
@@ -172,12 +189,7 @@ pub(crate) async fn list_sessions(
             .collect()
     });
 
-    let ids_filter = params
-        .ids
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-    if let Some(raw_ids) = ids_filter {
+    if let Some(raw_ids) = trimmed(params.ids.as_deref()) {
         return list_sessions_by_ids_response(&state, raw_ids, &field_list).await;
     }
 
@@ -186,11 +198,11 @@ pub(crate) async fn list_sessions(
         .unwrap_or(SESSIONS_LIST_DEFAULT_LIMIT)
         .min(SESSIONS_LIST_MAX_LIMIT);
     let offset = params.offset.unwrap_or(0);
-    let search = params
-        .search
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
+    let search = trimmed(params.search.as_deref());
+    let launchers = launchers_of(params.launcher.as_deref()).map_err(|error| {
+        let body = axum::Json(serde_json::json!({ "error": error }));
+        (StatusCode::BAD_REQUEST, body).into_response()
+    })?;
     if let Some(resp) = validate_session_search_len(search) {
         return Err(resp);
     }
@@ -213,7 +225,8 @@ pub(crate) async fn list_sessions(
         return Ok((header_map, axum::Json(Vec::<SessionSummary>::new())).into_response());
     };
 
-    match run_list_sessions_query(handle, &params, offset, limit, search, &window).await {
+    let page = (offset, limit);
+    match run_list_sessions_query(handle, &params, page, search, &launchers, &window).await {
         Ok(rows) => Ok(build_session_list_response(
             &state,
             header_map,

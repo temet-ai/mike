@@ -19,7 +19,7 @@ the TUI adds no second lifecycle logic.
 
 ## Entry
 
-`l` from Home's Services screen (`crates/mike/src/tui/screens/home.rs`), which opens
+`l` from Home's Services screen (`crates/mike-setup/src/tui/screens/home.rs`), which opens
 this drill-down over the full frame; Home's `t` toggles the stack in place and `r`
 restarts it without leaving Home.
 

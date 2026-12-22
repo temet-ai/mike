@@ -25,6 +25,15 @@ async fn roster_resolves_unique_project_path_suffix() -> anyhow::Result<()> {
     let registered_project_id = body["project_id"]
         .as_i64()
         .ok_or_else(|| anyhow::anyhow!("register response missing project_id: {body}"))?;
+    sqlx::query(
+        "UPDATE sessions.sessions
+            SET launcher = 'temet_work', launcher_rule = 'header',
+                launched_for = jsonb_build_object('issue', 'temet-ai/mike#629')
+          WHERE session_uuid = $1",
+    )
+    .bind(session)
+    .execute(&handle.pool)
+    .await?;
 
     let resp = client
         .get(format!(
@@ -43,12 +52,14 @@ async fn roster_resolves_unique_project_path_suffix() -> anyhow::Result<()> {
         "response must echo the real stored path, not the suffix the caller sent: {body}"
     );
     let roster = body["roster"].as_array().cloned().unwrap_or_default();
-    assert!(
-        roster
-            .iter()
-            .any(|r| r["session_id"] == json!(session.to_string())),
-        "session missing from the suffix-resolved roster: {body}"
-    );
+    let Some(row) = roster
+        .iter()
+        .find(|r| r["session_id"] == json!(session.to_string()))
+    else {
+        anyhow::bail!("session missing from the suffix-resolved roster: {body}");
+    };
+    assert_eq!(row["launcher"], "temet_work", "{row}");
+    assert_eq!(row["launched_for"]["issue"], "temet-ai/mike#629", "{row}");
 
     handle.shutdown.cancel();
     handle.test_db.cleanup().await?;

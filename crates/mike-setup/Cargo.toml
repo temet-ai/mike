@@ -1,0 +1,81 @@
+[package]
+name = "mike-setup"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+autotests = false
+description = "Setup wizard, TUI, doctor, service, stack and database provisioning of mike (crate split S8, docs/adr/0002-split-crate-mike.md)."
+
+[lib]
+name = "mike_setup"
+path = "src/lib.rs"
+
+[features]
+default = []
+# Test-only seams other crates' tests reach (see crates/mike/Cargo.toml).
+test-seams = ["mike-base/test-seams", "mike-launch/test-seams"]
+
+[dependencies]
+mike-base = { path = "../mike-base" }
+mike-launch = { path = "../mike-launch" }
+anyhow = { workspace = true }
+async-trait = { workspace = true }
+chrono = { workspace = true }
+clap = { version = "4", features = ["derive"] }
+# TUI control center (temet-ai/mike-private#50). Only this crate consumes these, so they
+# stay direct crate deps rather than a workspace.dependencies entry. ratatui and crossterm
+# move together — ratatui re-exports the crossterm event types the TUI matches on, so a
+# mismatched pair compiles two crossterms and the types stop lining up.
+crossterm = "0.29"
+ratatui = "0.30"
+figment = { workspace = true }
+futures = "0.3"
+hex = { workspace = true }
+libc = "0.2"
+# The TLS-MITM sidecar, run from the mike binary as `mike forward`; also the single
+# source of the sidecar CA's location.
+proxy-forward = { path = "../proxy-forward" }
+reqwest = { workspace = true }
+rustix = { version = "1.1.6", features = ["process", "fs"] }
+secrecy = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+sqlx = { workspace = true }
+tempfile = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { version = "0.7", features = ["rt"] }
+toml = "1.1"
+toml_edit = { workspace = true }
+tracing = { workspace = true }
+url = "2"
+uuid = { workspace = true }
+
+[dev-dependencies]
+mike-base = { path = "../mike-base", features = ["test-seams"] }
+mike-launch = { path = "../mike-launch", features = ["test-seams"] }
+directories = { workspace = true }
+nix = { version = "0.32", default-features = false, features = ["user"] }
+tokio = { workspace = true, features = ["test-util"] }
+wiremock = "0.6"
+
+# Test source stays split by concern while Cargo compiles and links one harness
+# per execution tier (see crates/mike/Cargo.toml).
+[[test]]
+name = "cli"
+path = "tests/cli.rs"
+
+[[test]]
+name = "provider_setup_contracts"
+path = "tests/provider_setup_contracts.rs"
+
+[[test]]
+name = "release_contracts"
+path = "tests/release_contracts.rs"
+
+[[test]]
+name = "release_preflight"
+path = "tests/release_preflight.rs"

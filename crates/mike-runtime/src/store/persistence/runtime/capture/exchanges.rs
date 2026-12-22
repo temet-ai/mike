@@ -1,3 +1,4 @@
+use chrono::{DateTime, Utc};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
@@ -13,7 +14,9 @@ pub(super) async fn upsert(
     let session = resolve_session(&mut tx, input.session_uuid).await?;
     validate_documents(&mut tx, input, session).await?;
     let (session, changed) = write_exchange(&mut tx, input, session).await?;
-    advance_activity(&mut tx, session, changed).await?;
+    if changed {
+        advance_activity(&mut tx, session, input.created_at).await?;
+    }
     tx.commit().await?;
     Ok(())
 }
@@ -87,14 +90,18 @@ async fn write_exchange(
 async fn advance_activity(
     connection: &mut PgConnection,
     session: Option<i64>,
-    changed: bool,
+    began_at: DateTime<Utc>,
 ) -> Result<(), PersistError> {
-    if changed {
-        sqlx::query!(
-            "UPDATE sessions.sessions SET last_seen = GREATEST(last_seen + interval '1 microsecond', clock_timestamp()) WHERE id = $1",
-            session
-        ).execute(connection).await?;
-    }
+    sqlx::query!(
+        "UPDATE sessions.sessions
+            SET last_seen = CASE WHEN ended_at >= $2 THEN GREATEST(last_seen, ended_at)
+                                 ELSE GREATEST(last_seen + interval '1 microsecond', clock_timestamp()) END
+          WHERE id = $1",
+        session,
+        began_at
+    )
+    .execute(connection)
+    .await?;
     Ok(())
 }
 

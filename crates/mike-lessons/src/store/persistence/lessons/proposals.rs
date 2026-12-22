@@ -94,8 +94,23 @@ pub async fn insert_evidence(
     Ok(id)
 }
 
+pub async fn placed_project(
+    conn: &mut PgConnection,
+    operator_turn_id: i64,
+) -> Result<Option<i64>, PersistError> {
+    Ok(sqlx::query_scalar!(
+        "SELECT s.project_id
+           FROM memory.operator_turns t
+           JOIN sessions.sessions s ON s.id = t.session_id
+          WHERE t.id = $1 AND s.project_id <> projects.sentinel_id()
+            FOR SHARE OF s",
+        operator_turn_id,
+    )
+    .fetch_optional(conn)
+    .await?)
+}
+
 pub struct NewCandidateLesson<'a> {
-    pub project_id: i64,
     pub kind: &'a str,
     pub text: &'a str,
     pub source_turn_id: i64,
@@ -124,6 +139,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                           v.correcting_message
                      FROM memory.lesson_eligible_corrections_v v
                     WHERE ($3::bigint IS NULL OR v.verdict_id=$3) AND v.created_at >= $1
+                      AND v.project_id <> projects.sentinel_id()
                       AND NOT EXISTS (
                           SELECT 1 FROM memory.lesson_proposal_evidence e
                           LEFT JOIN memory.lesson_proposal_recovery recovery
@@ -146,11 +162,17 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         .await
     }
 
-    pub async fn record_evidence(self, ev: EvidenceWrite<'_>) -> Result<i64, PersistError> {
+    pub async fn record_evidence(self, ev: EvidenceWrite<'_>) -> Result<Option<i64>, PersistError> {
         crate::metrics::time_db("record_lesson_proposal_evidence", async move {
             let mut tx = self.pool.begin().await?;
             let job =
                 crate::scoped_work::execution::lock_current(&mut tx, "lesson_proposer").await?;
+            if placed_project(&mut tx, ev.operator_turn_id)
+                .await?
+                .is_none()
+            {
+                return Ok(None);
+            }
             let id = insert_evidence(&mut tx, &ev).await?;
             let done = crate::store::persistence::scoped_work::inputs::Completion::Accepted(
                 "proposal_evidence",
@@ -161,7 +183,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
             }
             tx.commit().await?;
             crate::scoped_work::execution::postpone(done);
-            Ok(id)
+            Ok(Some(id))
         })
         .await
     }
@@ -170,13 +192,16 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         self,
         new: NewCandidateLesson<'_>,
         evidence: EvidenceWrite<'_>,
-    ) -> Result<i64, PersistError> {
+    ) -> Result<Option<i64>, PersistError> {
         crate::metrics::time_db("create_candidate_lesson", async move {
             let normalised = new.text.trim().to_lowercase();
             let text_sha256: Vec<u8> = sha256_bytes(normalised.as_bytes());
             let vec_literal = vector_to_text_literal(new.embedding);
             let mut tx = self.pool.begin().await?;
             crate::scoped_work::execution::lock_current(&mut tx, "lesson_proposer").await?;
+            let Some(project_id) = placed_project(&mut tx, evidence.operator_turn_id).await? else {
+                return Ok(None);
+            };
             let lesson_id = sqlx::query_scalar!(
                 "INSERT INTO memory.lessons
                     (project_id, kind_id, text, text_sha256, stage_id, source_turn_id, source_id,
@@ -193,7 +218,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                    LEFT JOIN memory.lesson_placements lp ON lp.code = $10::text
                   WHERE lk.code = $2 AND ls.code = 'raw' AND lsrc.code = 'judge'
                  RETURNING id",
-                new.project_id,
+                project_id,
                 new.kind,
                 new.text,
                 text_sha256,
@@ -216,7 +241,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
             }
             insert_planned_relations(&mut tx, lesson_id, ev.model, new.relations).await?;
             tx.commit().await?;
-            Ok(lesson_id)
+            Ok(Some(lesson_id))
         })
         .await
     }

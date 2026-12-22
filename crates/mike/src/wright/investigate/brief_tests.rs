@@ -81,7 +81,10 @@ fn hostile_evidence_lands_only_in_evidence_json() {
         relay_command(claude_args(&quiet, session)),
         relay_command(claude_args(&hostile, session))
     );
-    assert_eq!(base_env(5), base_env(5));
+    assert_eq!(
+        base_env(5, session, &quiet.mode),
+        base_env(5, session, &hostile.mode)
+    );
     let (name, value) = &hostile.inputs[0];
     assert_eq!(name, EVIDENCE_INPUT);
     assert_eq!(value["episode"]["evidence"]["sample"], HOSTILE);

@@ -11,6 +11,8 @@ pub struct SessionEndFacts {
     pub next_state: String,
     pub session_class: String,
     pub session_class_rule: String,
+    pub launcher: Option<String>,
+    pub launched_for: Option<serde_json::Value>,
     pub aborted: bool,
     pub interrupted: bool,
     pub close_cause: String,

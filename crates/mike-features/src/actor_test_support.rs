@@ -74,6 +74,8 @@ pub fn view(session_id: i64, kind: SessionKind) -> SessionView {
         session_uuid: None,
         kind: Some(kind),
         kind_rule: Some(KindRule::LaunchPlain),
+        launcher: None,
+        launched_for: Box::default(),
         lifecycle: Lifecycle::Active,
         last_active_at: Some(Utc::now()),
         ended_at: None,

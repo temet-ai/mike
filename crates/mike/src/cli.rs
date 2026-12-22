@@ -4,6 +4,8 @@ use crate::config::subcommands::ConfigCommand;
 
 pub mod structural;
 
+pub use mike_setup::version::version_line;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BareDispatch {
     Tui,
@@ -73,17 +75,6 @@ pub enum Command {
 pub struct ForwardArgs {
     #[arg(trailing_var_arg = true, allow_hyphen_values = true, num_args = 0..)]
     pub args: Vec<String>,
-}
-
-pub fn version_line() -> String {
-    let build = crate::change_log::current_build();
-    let dirty = if build.dirty { "-dirty" } else { "" };
-    format!(
-        "mike {} ({}{dirty}, built {})",
-        env!("CARGO_PKG_VERSION"),
-        build.sha_short,
-        build.built_at
-    )
 }
 
 pub fn is_version_request(args: &[std::ffi::OsString]) -> bool {
@@ -189,17 +180,6 @@ mod tests {
         assert!(!is_version_request(&os(&[])));
         assert!(!is_version_request(&os(&["--version", "serve"])));
         assert!(!is_version_request(&os(&["serve", "--version"])));
-    }
-
-    #[test]
-    fn version_line_names_the_version_and_the_commit() {
-        let line = version_line();
-        assert!(line.starts_with("mike "), "{line}");
-        assert!(line.contains(env!("CARGO_PKG_VERSION")), "{line}");
-        assert!(
-            line.contains(crate::change_log::current_build().sha_short),
-            "{line}"
-        );
     }
 
     #[test]

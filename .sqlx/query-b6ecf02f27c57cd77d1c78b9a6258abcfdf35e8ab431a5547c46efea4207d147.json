@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT jsonb_build_object(\n                'candidate', jsonb_set(j.candidate, '{project_id}', to_jsonb(s.project_id)),\n                'proposed', j.proposed, 'similar', j.\"similar\", 'model', j.model,\n                'cost_usd', j.cost_usd,\n                'generation_id', j.generation_id) AS \"saved!: sqlx::types::Json<SavedProposal>\"\n             FROM memory.lesson_proposal_jobs j\n             JOIN memory.turn_verdicts v ON v.id = j.verdict_id\n             JOIN sessions.sessions s ON s.id = v.session_id\n             WHERE j.status = 'awaiting_embedding' AND j.next_attempt_at <= NOW()\n               AND s.project_id <> projects.sentinel_id()\n             ORDER BY j.updated_at, j.verdict_id LIMIT $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "saved!: sqlx::types::Json<SavedProposal>",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "b6ecf02f27c57cd77d1c78b9a6258abcfdf35e8ab431a5547c46efea4207d147"
+}

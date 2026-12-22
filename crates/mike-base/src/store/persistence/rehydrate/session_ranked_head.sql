@@ -9,6 +9,8 @@ WITH ranked AS (
            s.last_seen,
            s.last_status,
            s.kind,
+           s.launcher,
+           s.launched_for,
            s.title,
            s.pinned,
            p.pinned AS project_pinned,

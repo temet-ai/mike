@@ -37,7 +37,7 @@ rotates a credential behind an existing database. State lives in the selected
 installation's state directory, under `database/`; the password file is owner-only.
 
 The default image is `mike/postgres-pgvector:19.0-0.8.7`, built locally from the
-embedded `crates/mike/resources/postgres19.Dockerfile` (`scripts/capture-db/Dockerfile.pg19` mirrors it, checked by the source-routing tests). Capture, disposable tests, development Compose, CI,
+embedded `crates/mike-setup/resources/postgres19.Dockerfile` (`scripts/capture-db/Dockerfile.pg19` mirrors it, checked by the source-routing tests). Capture, disposable tests, development Compose, CI,
 and both provisioning commands use the same recipe: PostgreSQL 19.0 (the
 multi-platform base image is pinned by digest) with pgvector 0.8.7. No upstream
 pgvector PostgreSQL 19 image is published yet. Provisioning materializes the

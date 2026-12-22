@@ -21,7 +21,7 @@ pub fn scored_outcome(row: &ArmRow, end_label: Option<&str>) -> Outcome {
         Some("corrected") => Outcome::Bad,
         Some("accepted" | "redirected") => Outcome::Good,
         Some("no_response") => match end_label {
-            Some("done" | "cut_off_neutral" | "fleet_seat") => Outcome::Good,
+            Some("done" | "cut_off_neutral" | "fleet_seat" | "program_run") => Outcome::Good,
             _ => Outcome::Missing("no_response_without_end_label"),
         },
         Some("unclear") => Outcome::Missing("unclear"),

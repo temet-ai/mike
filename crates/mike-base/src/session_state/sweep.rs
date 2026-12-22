@@ -106,6 +106,8 @@ fn log_pass(pass: &SweepPass) {
         lapse_statements = pass.lapse_statements,
         kinds_filled = pass.kinds_filled,
         kind_statements = pass.kind_statements,
+        launchers_filled = pass.launchers_filled,
+        launcher_statements = pass.launcher_statements,
         "session_lifecycle_sweep: pass finished"
     );
 }

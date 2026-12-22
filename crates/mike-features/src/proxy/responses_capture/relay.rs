@@ -134,7 +134,8 @@ async fn prepare(
         || parts.uri.path().to_string(),
         |pq| pq.as_str().to_string(),
     );
-    let (launch_session, _) = route_path(&path)?;
+    let route = route_path(&path)?;
+    let (launch_session, launcher_pid) = (route.launch, route.launcher_pid);
     let expected = parts
         .headers
         .get(header::CONTENT_LENGTH)
@@ -178,6 +179,7 @@ async fn prepare(
             .filter(|home| home.len() <= 4096)
             .map(Into::into),
         launch_session,
+        launcher_pid,
         spool,
         injection: None,
         progress: None,
@@ -189,21 +191,50 @@ async fn prepare(
     Ok((record, request_writer, response_writer))
 }
 
-fn route_path(path: &str) -> Result<(Option<Uuid>, &str), String> {
+#[derive(Default)]
+struct RoutePath<'a> {
+    launch: Option<Uuid>,
+    launcher_pid: Option<i32>,
+    upstream: &'a str,
+}
+
+fn route_path(path: &str) -> Result<RoutePath<'_>, String> {
     let rest = path.strip_prefix(ROUTE_PREFIX).unwrap_or(path);
+    let mut route = RoutePath {
+        upstream: rest,
+        ..Default::default()
+    };
     if let Some(launch) = rest.strip_prefix("/launch/") {
-        let (text, _) = launch
-            .split_once('/')
-            .ok_or("Codex launch route needs an upstream path")?;
-        let id = Uuid::parse_str(text).map_err(|_| "invalid Codex launch session ID")?;
-        return Ok((Some(id), &launch[text.len()..]));
+        let (id, upstream) = leading_segment(launch)?;
+        route.launch = Some(Uuid::parse_str(id).map_err(|_| "invalid Codex launch session ID")?);
+        route.upstream = upstream;
+    } else if let Some(launcher) = rest.strip_prefix("/pid/") {
+        let (pid, upstream) = leading_segment(launcher)?;
+        route.launcher_pid = Some(positive_pid(pid).ok_or("invalid Codex launcher pid")?);
+        route.upstream = upstream;
+    } else {
+        return Ok(route);
     }
-    Ok((None, rest))
+    if route.upstream.starts_with("/launch/") || route.upstream.starts_with("/pid/") {
+        return Err("a Codex route names one launch or one launcher pid, not both".into());
+    }
+    Ok(route)
+}
+
+fn leading_segment(rest: &str) -> Result<(&str, &str), String> {
+    let end = rest
+        .find('/')
+        .ok_or("Codex launch and pid routes need an upstream path")?;
+    Ok(rest.split_at(end))
+}
+
+fn positive_pid(text: &str) -> Option<i32> {
+    text.parse().ok().filter(|pid| *pid > 0)
 }
 
 pub fn upstream_url(base: &str, path_and_query: &str) -> String {
     let rest = route_path(path_and_query)
-        .map(|(_, rest)| rest)
+        .map(|route| route.upstream)
         .unwrap_or(path_and_query);
     format!("{}{}", base.trim_end_matches('/'), rest)
 }
@@ -255,6 +286,7 @@ async fn refuse_websocket(
             status: ExchangeStatus::Refused,
             summary: ResponsesSummary::default(),
             error: Some(REFUSED_WEBSOCKET.into()),
+            ended_at: Utc::now(),
         },
     );
     plain(StatusCode::UPGRADE_REQUIRED, REFUSED_WEBSOCKET)
@@ -334,6 +366,7 @@ fn failure(
             status: ExchangeStatus::Error,
             summary: ResponsesSummary::default(),
             error: Some(message.clone()),
+            ended_at: Utc::now(),
         },
     );
     plain(StatusCode::BAD_GATEWAY, &message)

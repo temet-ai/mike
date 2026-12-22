@@ -2,7 +2,7 @@
 title: Scoped work and actor continuity
 status: draft
 created: 2026-12-12
-updated: 2026-12-17
+updated: 2026-12-22
 summary: Ownership, durable progress, admission and the extension contract for session, project and machine work.
 ---
 
@@ -87,7 +87,7 @@ budget and ownership.
 | Changed session evidence | `session_judge / default / live` | A verdict saves its follow-up in the same transaction. `judge_effect` repairs the overview, knowledge and affected turn projections without calling the judge. |
 | Evaluation, reaction or end label | `turn_guard_label / default / outcomes` | Guard labels update only evaluations of the selected turn. |
 | Delivery, expiry or reversion | `reply_label / default / outcomes` | The reply labeller rechecks the settling rule for this intervention. |
-| Correction verdict | `lesson_proposer / default / corrections` | Evidence or the saved proposal is keyed by verdict. The existing proposal worker handles replay, promotion and cross-session analysis. |
+| Correction verdict, or the session of an open one gets its first project | `lesson_proposer / default / corrections` | Evidence or the saved proposal is keyed by verdict. The existing proposal worker handles replay, promotion and cross-session analysis. While the session is on the `(no project)` sentinel the input ends `empty` and costs no call. |
 
 `state.session_inputs` keeps each pending source separately. A repeated source changes its
 revision. An older completion cannot acknowledge that revision. Completing one input returns the

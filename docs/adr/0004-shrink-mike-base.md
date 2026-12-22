@@ -103,8 +103,9 @@ each busy module.
 | `mike-lessons` | The lesson cache and lesson shapes | 2,200 |
 | `mike` | Settings only the server reads | 500 |
 
-`mike-setup` and `mike-wright` are being taken out of `crates/mike` in separate work. They
-join as two more crates that only `mike` depends on, and this plan does not touch their code.
+`mike-setup` came out of `crates/mike` in #844, after the figures here were measured, and
+`mike-wright` is being taken out in separate work. Only `mike` depends on them, and this plan
+does not touch their code.
 
 An arrow means "depends on":
 
