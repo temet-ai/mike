@@ -34,12 +34,12 @@ db-dev.
 Load the `database-migrations` skill for any migration, backfill or toggle default. The SQL
 follows db-dev's "Schema design" and "Migrations" sections (`.claude/agents/db-dev.md`).
 
-- A new feature toggle needs a `TOGGLE_META` entry (`feature_toggles/meta.rs`) and its key in
-  `feature_toggles::tests::toggle_meta_covers_all_keys`; the key needs no migration. Background workers start in `serve/workers.rs`.
+- A new setting, toggle, background job or inspect route goes in its feature's `part.rs`, not in a
+  central list (`docs/adr/0005-parts.md`). None of them needs a migration.
 
 ## Skills for recurring work
 
-- A new `/api/*` route, its manifest entry, or a stage that stands aside for a session whose
+- A new `/api/*` route, or a stage that stands aside for a session whose
   client took its content: load `inspect-route` first.
 - Codex work (`runtime/`, `launch/codex/`, Responses capture in `proxy-forward`, Codex hooks
   or telemetry) and any run of the `codex` command: load `codex-runtime` first.

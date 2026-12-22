@@ -302,7 +302,7 @@ async fn holds_worker_role_rival_takes_a_stale_lease_over() -> anyhow::Result<()
     assert!(
         base.clone()
             .as_machine(rival)
-            .holds_worker_role(&mike::worker_roles::RERANK_NIGHTLY, Duration::ZERO)
+            .holds_worker_role(&mike::rerank_nightly::ROLE, Duration::ZERO)
             .await
     );
     assert_eq!(holder_of(base.pool(), "rerank_nightly").await?, rival);

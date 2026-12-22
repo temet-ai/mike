@@ -7,7 +7,7 @@ use chrono::{DateTime, Utc};
 use serde_json::Value;
 
 use super::grade::{embed_query, rerank_all};
-use super::{Idle, Stop, database_failed};
+use super::{Idle, Stop, database_failed, quiet_budget};
 use crate::analysis::rerank::MAX_QUERY_CHARS;
 use crate::api::project_knowledge::rerank_page::documents_for;
 use crate::semantic::KnowledgeState;
@@ -112,11 +112,7 @@ async fn build_thread(
     if scores.iter().any(Option::is_none) {
         return Ok(Built::RerankerFailed);
     }
-    let kept = state
-        .rerank_service()
-        .current_config()
-        .nightly
-        .related_per_thread;
+    let kept = quiet_budget(state).related_per_thread;
     let best = best_of(contenders, &scores, kept);
     let written = persist
         .launch()

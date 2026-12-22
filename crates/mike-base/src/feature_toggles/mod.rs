@@ -3,14 +3,17 @@ pub mod live_gate;
 pub mod meta;
 #[cfg(test)]
 pub mod native_peer_mail_tests;
+pub mod of_parts;
 pub mod service;
 
-pub use meta::{TOGGLE_META, ToggleMeta};
+pub use meta::ToggleMeta;
+pub use of_parts::TOGGLE_META;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 pub mod tests_per_toggle;
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use dashmap::DashMap;
@@ -127,6 +130,9 @@ pub struct FeatureToggles {
     pub client_serves_git_read_hint: bool,
     #[serde(default)]
     pub client_serves_memory_keeper: bool,
+
+    #[serde(default)]
+    pub of_parts: BTreeMap<String, bool>,
 }
 
 fn on() -> bool {
@@ -185,6 +191,7 @@ impl Default for FeatureToggles {
             client_serves_mail: false,
             client_serves_git_read_hint: false,
             client_serves_memory_keeper: false,
+            of_parts: BTreeMap::new(),
         }
     }
 }
@@ -285,7 +292,9 @@ pub fn get_toggle_enabled(toggles: &FeatureToggles, key: &str) -> Option<bool> {
         "weasel_intercept" => Some(toggles.weasel_intercept),
         "workspace_briefing" => Some(toggles.workspace_briefing),
         "workspace_capture_registration" => Some(toggles.workspace_capture_registration),
-        _ => client_serves_mut(&mut toggles.clone(), key).map(|flag| *flag),
+        _ => client_serves_mut(&mut toggles.clone(), key)
+            .map(|flag| *flag)
+            .or_else(|| of_parts::is_on(toggles, key)),
     }
 }
 
@@ -351,7 +360,10 @@ pub fn set_toggle_enabled(
         "weasel_intercept" => updated.weasel_intercept = enabled,
         "workspace_briefing" => updated.workspace_briefing = enabled,
         "workspace_capture_registration" => updated.workspace_capture_registration = enabled,
-        _ => *client_serves_mut(&mut updated, key)? = enabled,
+        _ => match client_serves_mut(&mut updated, key) {
+            Some(flag) => *flag = enabled,
+            None => of_parts::set(&mut updated, key, enabled)?,
+        },
     }
     Some(updated)
 }

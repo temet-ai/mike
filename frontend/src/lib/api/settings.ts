@@ -75,6 +75,9 @@ export interface FeatureDto {
 	enabled: boolean;
 	scope: 'session' | 'global';
 	applies: string;
+	/** Only on a toggle that a part of mike declares; the others have theirs in featureCopy.ts. */
+	label?: string;
+	description?: string;
 }
 
 export interface FeaturesResponse {

@@ -55,8 +55,6 @@ pub(crate) static WORKERS: &[WorkerSpec] = &[
     crate::db_cost::WORKER,
     crate::search_events::worker::WORKER,
     crate::analysis::rerank::warmup::WORKER,
-    crate::rerank_nightly::WORKER,
-    crate::rerank_nightly::PAIRS,
     crate::judge_worker::supply_verdict::WORKER,
     crate::project_review::worker::WORKER,
     crate::session_jobs::TURN,
@@ -77,6 +75,8 @@ pub(crate) fn scheduled_job_name(job: &str) -> String {
 pub(crate) fn expected_names() -> Vec<String> {
     WORKERS
         .iter()
+        .copied()
+        .chain(crate::parts::job_records())
         .map(|spec| spec.name.to_owned())
         .chain(
             crate::scheduled_jobs::JOBS

@@ -65,6 +65,12 @@ const WAITED_TIMEOUT: Duration = Duration::from_secs(7300);
 pub use crate::web_base::route_manifest::{Coverage, RouteEntry};
 
 pub fn inspect_route_manifest() -> Vec<RouteEntry> {
+    let mut entries = group_routes();
+    entries.extend(crate::parts::routes().map(|route| route.entry));
+    entries
+}
+
+pub(crate) fn group_routes() -> Vec<RouteEntry> {
     [
         requests::ROUTES,
         sessions::ROUTES,
@@ -172,6 +178,7 @@ pub(crate) fn local_router(state: AppState, policy: host_guard::LocalAccessPolic
     let router = session_recall::register(router);
     let router = session_agent_context::register(router);
     let router = websocket::register(router);
+    let router = mount_parts(router, false);
     let answered_at_once = router
         .route_layer(TimeoutLayer::with_status_code(
             StatusCode::REQUEST_TIMEOUT,
@@ -182,7 +189,7 @@ pub(crate) fn local_router(state: AppState, policy: host_guard::LocalAccessPolic
             state.clone(),
             crate::api::handlers::reads_after_sends,
         ));
-    let waited = knowledge::register_waited(fleets::register_waited(Router::new()));
+    let waited = mount_parts(fleets::register_waited(Router::new()), true);
     let waited_for = waited
         .route_layer(TimeoutLayer::with_status_code(
             StatusCode::REQUEST_TIMEOUT,
@@ -204,6 +211,14 @@ pub(crate) fn local_router(state: AppState, policy: host_guard::LocalAccessPolic
         ))
         .layer(from_fn_with_state(policy, host_guard::guard))
         .with_state(state)
+}
+
+fn mount_parts(router: Router<AppState>, waited: bool) -> Router<AppState> {
+    crate::parts::routes()
+        .filter(|route| route.waited == waited)
+        .fold(router, |router, route| {
+            router.route(route.entry.path, route.handler)
+        })
 }
 
 fn build_cors_layer(configured: &[String]) -> CorsLayer {

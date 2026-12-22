@@ -1,8 +1,9 @@
 use chrono::Utc;
 use serde_json::Value;
 
+use super::part::TICK_INTERVAL;
 use super::records::Records;
-use super::{Idle, LEASE_ROLE, Pass, Stop, TICK_INTERVAL, night_pass, quiet_budget, report};
+use super::{Idle, Pass, ROLE, Stop, night_pass, quiet_budget, report};
 use crate::memory_workers::Skip;
 use crate::semantic::KnowledgeState;
 use crate::store::persistence::PersistHandle;
@@ -30,14 +31,11 @@ pub async fn run_pass_now(state: &KnowledgeState) -> RunNow {
     let Some(persist) = state.persist().cloned() else {
         return RunNow::NoDatabase;
     };
-    if !state.rerank_service().current_config().tuning_enabled {
+    if !quiet_budget(state).tuning_enabled {
         records(&persist).await.main.refused(Skip::Off.recorded());
         return RunNow::TuningOff;
     }
-    if let Err(refusal) = persist
-        .worker_role_admission(LEASE_ROLE, TICK_INTERVAL)
-        .await
-    {
+    if let Err(refusal) = persist.worker_role_admission(&ROLE, TICK_INTERVAL).await {
         records(&persist).await.main.refused(refusal.clone());
         return RunNow::NotAdmitted(refusal);
     }

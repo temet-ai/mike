@@ -476,6 +476,12 @@ kind = "local"
 reason = "lock"
 
 [[store]]
+file = "crates/mike-base/src/parts/registry.rs"
+name = "REGISTERED"
+kind = "local"
+reason = "what the parts declare, registered at startup"
+
+[[store]]
 file = "crates/mike-base/src/resolvers/manifest.rs"
 name = "SIGNATURE_RE"
 kind = "local"

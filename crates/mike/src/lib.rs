@@ -16,6 +16,7 @@ pub mod config;
 pub mod db_listener;
 pub mod feature_settings;
 pub mod findings;
+pub mod parts;
 pub(crate) mod project_reconcile;
 pub mod retention_worker;
 pub(crate) mod scheduled_jobs;

@@ -1,3 +1,5 @@
+import { describeToggleApplies, type FeatureDto } from '$lib/api/settings';
+
 export interface FeatureCopy {
 	label: string;
 	description: string;
@@ -5,6 +7,23 @@ export interface FeatureCopy {
 	hint?: string;
 	/** Words a search should also match. Never shown. */
 	find?: string;
+}
+
+/** What the page shows for a toggle: the entry below, else what the part that declares it says. */
+export function featureCopy(feature: FeatureDto): FeatureCopy {
+	return (
+		FEATURE_COPY[feature.key] ?? {
+			label: feature.label ?? feature.key,
+			description: feature.description ?? '',
+			hint: restartNote(feature.applies)
+		}
+	);
+}
+
+function restartNote(applies: string): string | undefined {
+	return applies === 'live_disable' || applies === 'on_restart'
+		? describeToggleApplies(applies)
+		: undefined;
 }
 
 export const FEATURE_COPY: Record<string, FeatureCopy> = {

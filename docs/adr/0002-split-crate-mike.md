@@ -292,6 +292,9 @@ before it (the estimate was 68%).
 
 ### S7 pattern: a feature crate owns its settings
 
+A new feature declares its settings in a part instead ([ADR 0005](0005-parts.md)). This section describes the
+settings that moved this way.
+
 Before S7, each feature's settings sat in `mike-base`: a `settings/meta_<f>.rs` listed in
 `SETTINGS_META`, a typed field per section on `ProxyConfig`, arms in
 `config/overrides*.rs` and `settings/overlay_apply*.rs`, and fields on `SettingsOverlay`

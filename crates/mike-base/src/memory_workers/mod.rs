@@ -7,7 +7,6 @@ use crate::worker_state::{Refusal, Skip as Recorded};
 mod tests;
 
 pub const SUPPLY_VERDICT: &str = "supply_verdict";
-pub const RERANK_NIGHTLY: &str = "rerank_nightly";
 pub const LESSON_PROPOSER: &str = "lesson_proposer";
 
 pub const CATCH_UP_AFTER_HOURS: i64 = 24;

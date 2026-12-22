@@ -20,6 +20,5 @@ pub fn base_entries() -> Vec<super::SettingMeta> {
     entries.extend(super::meta_improvement::entries());
     entries.extend(super::meta_scheduled_jobs::entries());
     entries.extend(super::meta_rerank::entries());
-    entries.extend(super::meta_rerank_nightly::entries());
     entries
 }

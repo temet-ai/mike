@@ -17,7 +17,6 @@ fn apply_setting_updates_every_rerank_key() {
     assert!(service.apply_setting("rerank.model", &json!("qwen3-reranker")));
     assert!(service.apply_setting("rerank.timeout_ms", &json!(900)));
     assert!(service.apply_setting("rerank.candidates", &json!(80)));
-    assert!(service.apply_setting("rerank.tuning.enabled", &json!(true)));
 
     let config = service.current_config();
     assert!(config.enabled);
@@ -25,7 +24,6 @@ fn apply_setting_updates_every_rerank_key() {
     assert_eq!(config.model, "qwen3-reranker");
     assert_eq!(config.timeout_ms, 900);
     assert_eq!(config.candidates, 80);
-    assert!(config.tuning_enabled);
 }
 
 #[test]
