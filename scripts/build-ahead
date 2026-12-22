@@ -11,7 +11,8 @@
 # deploy compiles after the merge, as before. So a merge never waits for this or fails on it: it
 # exits 0, or 2 when there is nothing to build. A pull request from someone else's fork is refused,
 # because compiling it runs its build scripts here.
-# Run it after every push to a pull request with Rust changes, as .temet/flow.toml says. Tested by
+# Run it after every push to a pull request with Rust changes, as .temet/flow.toml says. scripts/merge-check
+# starts it too. Tested by
 # scripts/test-deploy-build.
 set -uo pipefail
 

@@ -97,13 +97,13 @@ brief = """
 Judge the pull request against the approved plan and the issue's done-when, as your role file \
 says. Send it back only for a reason your role file lists; everything else is advice."""
 
-# A pull request merges only once it compiles on top of main as it is now, offline against the
-# committed sqlx cache: two pull requests that each passed CI alone can break main together
-# (#563 and #465 edited one query on 10 Dec 2026 and left it with no cache entry).
+# A pull request merges only once it compiles on top of main as it is now: two pull requests that
+# each passed CI alone can break main together. scripts/merge-check says when GitHub's checks have
+# shown that already.
 [[stage]]
 name = "merge"
 merge = "squash"
-check = "scripts/build-ahead; SQLX_OFFLINE=true nice -n 19 scripts/cx check --workspace --all-targets"
+check = "scripts/merge-check"
 
 # After the merge, deploy the merged commit to every machine and wait until omit's and the Mac's
 # /api/health report it. deus builds it for itself, infra and ha afterwards. The temet-work daemon runs it on its own machine,
