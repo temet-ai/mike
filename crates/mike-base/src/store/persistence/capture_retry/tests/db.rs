@@ -4,7 +4,8 @@ use tokio::sync::RwLock;
 
 use crate::store::RequestStore;
 use crate::store::models::{InterceptedRequest, RequestId, RequestStatus, ToolResult};
-use crate::store::persistence::test_support::TestDb;
+use crate::store::persistence::pool_classes::PoolClasses;
+use crate::store::persistence::test_support::{TEST_HOST_MACHINE, TestDb};
 use crate::store::persistence::{IdMode, PersistHandle};
 use crate::types::ToolCall;
 
@@ -15,6 +16,16 @@ async fn shared_handle() -> anyhow::Result<Option<(PersistHandle, String)>> {
     let db = test_db.acquire_shared().await?;
     let handle = db.persist().await?;
     Ok(Some((handle, db.database_url.clone())))
+}
+
+fn with_lock_timeout(handle: &PersistHandle, timeout: &str) -> PersistHandle {
+    let options = (*handle.pool().connect_options())
+        .clone()
+        .options([("lock_timeout", timeout)]);
+    let pool = handle.pool().options().clone().connect_lazy_with(options);
+    let handle = PersistHandle::from_pools(PoolClasses::single(pool));
+    handle.set_host_machine(TEST_HOST_MACHINE);
+    handle
 }
 
 const NUL_BODY: &str = r#"{"model":"claude","messages":[{"role":"assistant","content":[{"type":"tool_use","id":"TOOL_ID","name":"Read","input":{"file_path":"nul\u0000.bin"}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"TOOL_ID","content":"a\u0000b"}]}]}"#;
@@ -106,6 +117,7 @@ async fn completion_write_timing_out_on_a_session_lock_is_recorded_once_the_lock
     let Some((handle, url)) = shared_handle().await? else {
         return Ok(());
     };
+    let handle = with_lock_timeout(&handle, "200ms");
     let session_id = uuid::Uuid::new_v4().to_string();
     let session_db_id = seed_session(&handle, &session_id).await?;
 

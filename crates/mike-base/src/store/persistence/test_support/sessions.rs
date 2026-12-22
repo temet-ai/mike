@@ -16,6 +16,19 @@ pub async fn ensure_test_machine(conn: &mut sqlx::PgConnection) -> Result<Uuid, 
     Ok(TEST_HOST_MACHINE)
 }
 
+pub async fn ensure_host_machine(conn: &mut sqlx::PgConnection, host: Uuid) -> anyhow::Result<()> {
+    sqlx::query!(
+        "INSERT INTO projects.machines (machine_uuid, name, host_name)
+         VALUES ($1, $2, $2)
+         ON CONFLICT DO NOTHING",
+        host,
+        format!("test-host-{host}"),
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
 pub async fn admit_test_session(
     conn: &mut sqlx::PgConnection,
     session_id: &str,

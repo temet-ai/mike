@@ -21,6 +21,8 @@ pub mod seat_fact;
 pub mod session_tail;
 pub mod stack_starter;
 pub mod state;
+#[cfg(any(test, feature = "test-seams"))]
+mod stepped_clock;
 pub mod terminal;
 pub mod tmux;
 pub mod trust;

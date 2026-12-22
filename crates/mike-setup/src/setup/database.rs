@@ -127,7 +127,7 @@ mod tests {
         validate_url("postgresql://mike@localhost/mike?sslmode=require")
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn unreachable_database_fails_without_disclosing_the_url() -> Result<()> {
         let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
         let port = listener.local_addr()?.port();
