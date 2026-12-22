@@ -81,10 +81,18 @@ impl Fixture {
         .fetch_one(self.persist.pool())
         .await?;
         sqlx::query(
-            "UPDATE requests.requests r SET operator_turn_id = t.id
-               FROM memory.operator_turns t WHERE t.id = $1 AND r.id = t.start_request_id",
+            "WITH asked AS (
+                 UPDATE requests.requests r SET operator_turn_id = t.id
+                   FROM memory.operator_turns t WHERE t.id = $1 AND r.id = t.start_request_id
+                 RETURNING r.id, r.session_id)
+             INSERT INTO responses.stream_blocks (request_id, session_id, seq_ord, content,
+                                                  byte_size, content_sha256, block_type_id)
+             SELECT asked.id, asked.session_id, 0, $2, octet_length($2), repeat('a', 64), bt.id
+               FROM asked, responses.stream_block_types bt
+              WHERE bt.code = 'text' AND $2 IS NOT NULL",
         )
         .bind(turn)
+        .bind(answer)
         .execute(self.persist.pool())
         .await?;
         Ok(turn)

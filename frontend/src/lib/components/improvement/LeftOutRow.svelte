@@ -78,6 +78,9 @@ and the whole of what it then found missing.
 		margin: 0;
 		font: inherit;
 	}
+	.lor-hd .band-hd:focus-visible {
+		outline-offset: -2px;
+	}
 	.lor-when {
 		flex: 0 0 auto;
 		font-family: var(--font-mono);
@@ -90,6 +93,7 @@ and the whole of what it then found missing.
 		min-width: 0;
 		font-size: var(--text-sm);
 		color: var(--text-1);
+		text-wrap: wrap;
 		overflow-wrap: anywhere;
 	}
 	.lor-project {

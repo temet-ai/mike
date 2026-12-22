@@ -53,62 +53,70 @@ one line saying so; a failed load shows the load error with a retry.
 		No session was checked before it stopped in the last {weeks.length || 12} weeks.
 	</p>
 {:else}
-	<div class="lo-panel edge mech-group" data-slot="left-out-weeks">
-		<div class="lo-top">
-			<p class="lo-figure" data-testid="left-out-figure">
-				<span class="lo-big">{latest?.finds ?? 0} of {latest?.checks ?? 0} checks</span>
-				<span class="lo-cap">found something left out in the last 7 days</span>
-			</p>
-			<ol class="lo-weeks" aria-label="Checks that found something, by week">
-				{#each weeks as week (week.week_start)}
-					<li class="lo-week" data-testid="left-out-week">
-						<span class="lo-bar-box" aria-hidden="true">
+	<div class="lo">
+		<div class="lo-panel edge mech-group" data-slot="left-out-weeks">
+			<div class="lo-top">
+				<p class="lo-figure" data-testid="left-out-figure">
+					<span class="lo-big">{latest?.finds ?? 0} of {latest?.checks ?? 0} checks</span>
+					<span class="lo-cap">found something in the last 7 days</span>
+				</p>
+				<ol class="lo-weeks" aria-label="Checks that found something, by week">
+					{#each weeks as week (week.week_start)}
+						<li class="lo-week" data-testid="left-out-week">
+							<span class="lo-bar-box" aria-hidden="true">
+								{#if week.checks > 0}
+									<span class="lo-bar" style:height={share(week.checks, tallest)}>
+										<span class="lo-bar-finds" style:height={share(week.finds, week.checks)}></span>
+									</span>
+								{:else}
+									<span class="lo-bar-none"></span>
+								{/if}
+							</span>
 							{#if week.checks > 0}
-								<span class="lo-bar" style:height={share(week.checks, tallest)}>
-									<span class="lo-bar-finds" style:height={share(week.finds, week.checks)}></span>
-								</span>
+								<span class="lo-num">{week.finds}</span>
+								<span class="lo-of">of {week.checks}</span>
 							{:else}
-								<span class="lo-bar-none"></span>
+								<span class="lo-num lo-num--none">
+									<span aria-hidden="true">—</span><span class="sr-only">no checks</span>
+								</span>
 							{/if}
-						</span>
-						<span class="lo-num" class:lo-num--none={week.checks === 0}>{week.finds}</span>
-						<span class="lo-of">of {week.checks}</span>
-						<span class="lo-day">{weekStartDay(week.week_start)}</span>
-					</li>
+							<span class="lo-day">{weekStartDay(week.week_start)}</span>
+						</li>
+					{/each}
+				</ol>
+			</div>
+			<p class="lo-legend">
+				Each bar is a week, dated by its first day. The outline is every check, the filled part the
+				checks that found something.
+			</p>
+		</div>
+		{#if checks.found.length === 0}
+			<p class="lo-empty">Every check in these weeks found that nothing was missing.</p>
+		{:else}
+			<div class="lo-list edge mech-group" data-slot="left-out-finds">
+				{#each checks.found as find (find.turn_id)}
+					<LeftOutRow {find} />
 				{/each}
-			</ol>
-		</div>
-		<p class="lo-legend">
-			Each bar is a week, dated by its first day. The outline is every check, the filled part the
-			checks that found something.
-		</p>
+			</div>
+			<div class="lo-more">
+				<span class="lo-shown">{checks.found.length} of {checks.finds} shown, newest first</span>
+				{#if checks.next_before !== null}
+					<Button
+						variant="outline"
+						size="sm"
+						disabled={loading}
+						aria-busy={loading}
+						onclick={showOlder}
+					>
+						Show older
+					</Button>
+				{/if}
+				{#if olderError}
+					<span class="lo-error" role="alert">Could not load older ones: {olderError}</span>
+				{/if}
+			</div>
+		{/if}
 	</div>
-	{#if checks.found.length === 0}
-		<p class="lo-empty">Every check in these weeks found that nothing was missing.</p>
-	{:else}
-		<div class="lo-list edge mech-group" data-slot="left-out-finds">
-			{#each checks.found as find (find.turn_id)}
-				<LeftOutRow {find} />
-			{/each}
-		</div>
-		<div class="lo-more">
-			<span class="lo-shown">{checks.found.length} of {checks.finds} shown, newest first</span>
-			{#if checks.next_before !== null}
-				<Button
-					variant="outline"
-					size="sm"
-					disabled={loading}
-					aria-busy={loading}
-					onclick={showOlder}
-				>
-					Show older
-				</Button>
-			{/if}
-			{#if olderError}
-				<span class="lo-error" role="alert">Could not load older ones: {olderError}</span>
-			{/if}
-		</div>
-	{/if}
 {/if}
 
 <style>
@@ -116,6 +124,12 @@ one line saying so; a failed load shows the load error with a retry.
 		margin: 0;
 		font-size: var(--text-sm);
 		color: var(--text-2);
+	}
+	.lo {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-3);
+		min-width: 0;
 	}
 	.lo-panel,
 	.lo-list {
@@ -125,7 +139,7 @@ one line saying so; a failed load shows the load error with a retry.
 	.lo-top {
 		display: flex;
 		flex-wrap: wrap;
-		align-items: flex-end;
+		align-items: flex-start;
 		justify-content: space-between;
 		gap: var(--space-4) var(--space-6);
 		padding: var(--space-4);
@@ -154,6 +168,7 @@ one line saying so; a failed load shows the load error with a retry.
 	}
 	.lo-week {
 		display: grid;
+		grid-template-rows: auto auto 1lh 1lh;
 		justify-items: center;
 		inline-size: 2.75rem;
 		font-family: var(--font-mono);
@@ -190,6 +205,9 @@ one line saying so; a failed load shows the load error with a retry.
 	}
 	.lo-num--none {
 		color: var(--text-3);
+	}
+	.lo-day {
+		grid-row: 4;
 	}
 	.lo-of,
 	.lo-day,
