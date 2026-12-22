@@ -1,0 +1,61 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT t.id AS turn_id,\n       r.last_user_message AS opening,\n       said.answer,\n       f.finish_check AS recorded\n  FROM memory.operator_turns t\n  JOIN memory.turn_facts f ON f.operator_turn_id = t.id\n  JOIN requests.requests r ON r.id = t.start_request_id\n  LEFT JOIN LATERAL (\n       SELECT string_agg(b.content, E'\\n\\n' ORDER BY b.seq_ord) AS answer\n         FROM requests.requests q\n         JOIN requests.turn_origins o ON o.id = q.turn_origin_id\n         JOIN responses.stream_blocks b ON b.request_id = q.id\n         JOIN responses.stream_block_types bt ON bt.id = b.block_type_id\n        WHERE q.operator_turn_id = t.id\n          AND o.code NOT LIKE '%sidecar'\n          AND bt.code = 'text'\n          AND btrim(b.content) <> ''\n        GROUP BY q.id\n        ORDER BY q.id DESC\n        LIMIT 1) said ON true\n WHERE t.session_id = ANY($1)\n   AND t.closed_at >= $3\n   AND strpos(r.last_user_message, $2) > 0\n ORDER BY t.id\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "turn_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "memory.operator_turns",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "opening",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "requests.requests",
+            "name": "last_user_message"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "answer",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "recorded",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memory.turn_facts",
+            "name": "finish_check"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      true
+    ]
+  },
+  "hash": "585218541408ae40116e49227d7a56693bc27038ec3356c1c394ebb6f09717f4"
+}
