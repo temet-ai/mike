@@ -1,7 +1,8 @@
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-use sqlx::migrate::Migrator;
+use sqlx::migrate::{Migration, Migrator};
 use sqlx::{PgConnection, PgPool};
 
 use super::error::PersistError;
@@ -14,9 +15,21 @@ struct Installed {
 
 static INSTALLED: OnceLock<Installed> = OnceLock::new();
 
-pub fn install(strict: Migrator, mut serve: Migrator) {
+pub fn install(strict: Migrator) {
+    let mut serve = with_migrations(&strict, strict.migrations.clone());
     serve.set_ignore_missing(true);
     let _ = INSTALLED.set(Installed { strict, serve });
+}
+
+pub fn with_migrations(like: &Migrator, migrations: Cow<'static, [Migration]>) -> Migrator {
+    Migrator {
+        migrations,
+        ignore_missing: like.ignore_missing,
+        locking: like.locking,
+        no_tx: like.no_tx,
+        table_name: like.table_name.clone(),
+        create_schemas: like.create_schemas.clone(),
+    }
 }
 
 #[cfg(any(test, feature = "test-seams"))]
@@ -26,7 +39,7 @@ pub mod source;
 async fn installed() -> Result<&'static Installed, PersistError> {
     #[cfg(any(test, feature = "test-seams"))]
     if INSTALLED.get().is_none() {
-        install(source::read().await?, source::read().await?);
+        install(source::read().await?);
     }
     INSTALLED.get().ok_or_else(|| {
         PersistError::SchemaNotCurrent("this binary installed no migrations".to_owned())
@@ -37,16 +50,7 @@ pub async fn installed_migrator() -> Result<&'static Migrator, PersistError> {
     Ok(&installed().await?.strict)
 }
 
-async fn warn_on_newer_migrations(conn: &mut PgConnection, known: &Migrator) {
-    let applied: Vec<i64> =
-        sqlx::query_scalar("SELECT version FROM _sqlx_migrations WHERE success")
-            .fetch_all(&mut *conn)
-            .await
-            .unwrap_or_default();
-    let newer: Vec<i64> = applied
-        .into_iter()
-        .filter(|version| !known.migrations.iter().any(|m| m.version == *version))
-        .collect();
+fn warn_on_newer_migrations(newer: &[i64]) {
     if !newer.is_empty() {
         tracing::warn!(
             versions = ?newer,
@@ -71,9 +75,12 @@ pub async fn run_patient(database_url: &str) -> Result<(), PersistError> {
     );
     let mut conn = pool::build_migration_connection(database_url).await?;
     pool::require_server_version(&mut conn).await?;
-    warn_on_newer_migrations(&mut conn, &installed.strict).await;
-    refuse_out_of_order(&assess_on(&mut conn).await?)?;
-    installed.serve.run(&mut conn).await?;
+    let assessment = assess_on(&mut conn).await?;
+    warn_on_newer_migrations(&assessment.missing_from_binary);
+    refuse_out_of_order(&assessment)?;
+    if assessment.leaves_work() {
+        installed.serve.run(&mut conn).await?;
+    }
     Ok(())
 }
 
@@ -131,6 +138,10 @@ impl MigrationAssessment {
         !self.mismatched.is_empty()
             || !self.missing_from_binary.is_empty()
             || !self.out_of_order.is_empty()
+    }
+
+    fn leaves_work(&self) -> bool {
+        !self.pending.is_empty() || !self.mismatched.is_empty()
     }
 
     /// Why a non-migrating connection must refuse, or `None` when the ledger

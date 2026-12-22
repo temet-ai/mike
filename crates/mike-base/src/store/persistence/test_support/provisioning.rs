@@ -7,7 +7,7 @@ use sqlx::postgres::PgPoolOptions;
 use sqlx::{Executor, PgPool};
 
 use super::url::{extract_db_name, extract_host_port, replace_db_name};
-use crate::store::persistence::migrations::{installed_migrator, source};
+use crate::store::persistence::migrations::{installed_migrator, source, with_migrations};
 
 static TEMPLATE_DB_NAME: OnceLock<String> = OnceLock::new();
 
@@ -54,19 +54,24 @@ pub fn guard_against_dev_db(admin_url: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-pub async fn guard_against_capture_instance(admin_url: &str) -> anyhow::Result<()> {
-    refuse_instance_hosting(admin_url, DEV_DB_NAME).await
+pub async fn prepare_instance(admin_url: &str) -> anyhow::Result<()> {
+    let admin_pool = connect_single(admin_url).await?;
+    let prepared = async {
+        refuse_instance_hosting(&admin_pool, DEV_DB_NAME).await?;
+        prepare_template_db(&admin_pool, admin_url).await
+    }
+    .await;
+    admin_pool.close().await;
+    prepared
 }
 
-async fn refuse_instance_hosting(admin_url: &str, marker_db: &str) -> anyhow::Result<()> {
-    let admin_pool = connect_single(admin_url).await?;
+async fn refuse_instance_hosting(admin_pool: &PgPool, marker_db: &str) -> anyhow::Result<()> {
     let hosts_marker = sqlx::query_scalar!(
         r#"SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1) AS "exists!""#,
         marker_db,
     )
-    .fetch_one(&admin_pool)
+    .fetch_one(admin_pool)
     .await?;
-    admin_pool.close().await;
     if hosts_marker {
         anyhow::bail!(
             "the instance behind MIKE_TEST_ADMIN_URL hosts the '{marker_db}' capture database \
@@ -77,29 +82,21 @@ async fn refuse_instance_hosting(admin_url: &str, marker_db: &str) -> anyhow::Re
     Ok(())
 }
 
-pub async fn prepare_template_db(admin_url: &str) -> anyhow::Result<()> {
+async fn prepare_template_db(admin_pool: &PgPool, admin_url: &str) -> anyhow::Result<()> {
     let template_name = template_db_name()?;
-    let admin_pool = connect_single(admin_url).await?;
-    if template_is_ready(&admin_pool, template_name).await? {
-        admin_pool.close().await;
+    if template_is_ready(admin_pool, template_name).await? {
         return Ok(());
     }
 
     sqlx::query!("SELECT pg_advisory_lock($1)", TEMPLATE_DB_ADVISORY_KEY)
-        .fetch_one(&admin_pool)
+        .fetch_one(admin_pool)
         .await?;
 
     let result = async {
-        if template_is_ready(&admin_pool, template_name).await? {
+        if template_is_ready(admin_pool, template_name).await? {
             return anyhow::Ok(());
         }
-        let exists = sqlx::query_scalar!(
-            "SELECT datname::text FROM pg_database WHERE datname = $1",
-            template_name,
-        )
-        .fetch_optional(&admin_pool)
-        .await?;
-        if exists.is_none() {
+        if !database_exists(admin_pool, template_name).await? {
             let stmt = format!("CREATE DATABASE \"{template_name}\"");
             ignore_duplicate_database(admin_pool.execute(AssertSqlSafe(stmt)).await.map(|_| ()))?;
         }
@@ -108,14 +105,13 @@ pub async fn prepare_template_db(admin_url: &str) -> anyhow::Result<()> {
         let template_pool = connect_single(&template_url).await?;
         installed_migrator().await?.run(&template_pool).await?;
         template_pool.close().await;
-        mark_template_ready(&admin_pool, template_name).await
+        mark_template_ready(admin_pool, template_name).await
     }
     .await;
 
     let _ = sqlx::query!("SELECT pg_advisory_unlock($1)", TEMPLATE_DB_ADVISORY_KEY)
-        .fetch_one(&admin_pool)
+        .fetch_one(admin_pool)
         .await;
-    admin_pool.close().await;
     result
 }
 
@@ -147,24 +143,27 @@ fn is_missing_template<T>(res: &Result<T, sqlx::Error>) -> bool {
     }
 }
 
-pub async fn create_database_from_template(admin_url: &str, db_name: &str) -> anyhow::Result<()> {
+async fn clone_template(admin_pool: &PgPool, admin_url: &str, db_name: &str) -> anyhow::Result<()> {
     let template_name = template_db_name()?;
-    let admin_pool = connect_single(admin_url).await?;
     let stmt =
         format!("CREATE DATABASE \"{db_name}\" TEMPLATE \"{template_name}\" STRATEGY FILE_COPY");
+    admin_pool.execute("SET file_copy_method = clone").await?;
     let mut res = admin_pool
         .execute(AssertSqlSafe(stmt.clone()))
         .await
         .map(|_| ());
     if is_missing_template(&res) {
-        prepare_template_db(admin_url).await?;
-        res = admin_pool
-            .execute(AssertSqlSafe(stmt.clone()))
-            .await
-            .map(|_| ());
+        prepare_template_db(admin_pool, admin_url).await?;
+        res = admin_pool.execute(AssertSqlSafe(stmt)).await.map(|_| ());
     }
-    admin_pool.close().await;
     ignore_duplicate_database(res)
+}
+
+pub async fn create_database_from_template(admin_url: &str, db_name: &str) -> anyhow::Result<()> {
+    let admin_pool = connect_single(admin_url).await?;
+    let cloned = clone_template(&admin_pool, admin_url, db_name).await;
+    admin_pool.close().await;
+    cloned
 }
 
 pub fn run_db_name() -> String {
@@ -181,51 +180,51 @@ pub fn run_db_name() -> String {
 
 pub async fn ensure_run_db(admin_url: &str, run_db: &str) -> anyhow::Result<()> {
     let admin_pool = connect_single(admin_url).await?;
+    let ensured = async {
+        if database_exists(&admin_pool, run_db).await? {
+            return anyhow::Ok(());
+        }
+        create_run_db(&admin_pool, admin_url, run_db).await
+    }
+    .await;
+    admin_pool.close().await;
+    ensured
+}
+
+async fn database_exists(admin_pool: &PgPool, name: &str) -> anyhow::Result<bool> {
+    let found = sqlx::query_scalar!(
+        "SELECT datname::text FROM pg_database WHERE datname = $1",
+        name,
+    )
+    .fetch_optional(admin_pool)
+    .await?;
+    Ok(found.is_some())
+}
+
+async fn create_run_db(admin_pool: &PgPool, admin_url: &str, run_db: &str) -> anyhow::Result<()> {
     sqlx::query!("SELECT pg_advisory_lock($1)", RUN_DB_ADVISORY_KEY)
-        .fetch_one(&admin_pool)
+        .fetch_one(admin_pool)
         .await?;
 
     let result = async {
-        let exists = sqlx::query_scalar!(
-            "SELECT datname::text FROM pg_database WHERE datname = $1",
-            run_db,
-        )
-        .fetch_optional(&admin_pool)
-        .await?;
-        if exists.is_none() {
-            let template_name = template_db_name()?;
-            sweep_orphan_test_dbs(&admin_pool, run_db).await?;
-            sweep_stale_templates(
-                &admin_pool,
-                TEMPLATE_NAME_PREFIX,
-                template_name,
-                TEMPLATE_SWEEP_MIN_AGE_MINUTES,
-            )
-            .await?;
-            let stmt = format!(
-                "CREATE DATABASE \"{run_db}\" TEMPLATE \"{template_name}\" STRATEGY FILE_COPY"
-            );
-            let mut res = admin_pool
-                .execute(AssertSqlSafe(stmt.clone()))
-                .await
-                .map(|_| ());
-            if is_missing_template(&res) {
-                prepare_template_db(admin_url).await?;
-                res = admin_pool
-                    .execute(AssertSqlSafe(stmt.clone()))
-                    .await
-                    .map(|_| ());
-            }
-            ignore_duplicate_database(res)?;
+        if database_exists(admin_pool, run_db).await? {
+            return anyhow::Ok(());
         }
-        anyhow::Ok(())
+        sweep_orphan_test_dbs(admin_pool, run_db).await?;
+        sweep_stale_templates(
+            admin_pool,
+            TEMPLATE_NAME_PREFIX,
+            template_db_name()?,
+            TEMPLATE_SWEEP_MIN_AGE_MINUTES,
+        )
+        .await?;
+        clone_template(admin_pool, admin_url, run_db).await
     }
     .await;
 
     let _ = sqlx::query!("SELECT pg_advisory_unlock($1)", RUN_DB_ADVISORY_KEY)
-        .fetch_one(&admin_pool)
+        .fetch_one(admin_pool)
         .await;
-    admin_pool.close().await;
     result
 }
 
@@ -321,14 +320,7 @@ pub async fn migrator_up_to(version: i64) -> anyhow::Result<Migrator> {
         .filter(|m| m.version <= version)
         .cloned()
         .collect();
-    Ok(Migrator {
-        migrations: Cow::Owned(migrations),
-        ignore_missing: installed.ignore_missing,
-        locking: installed.locking,
-        no_tx: installed.no_tx,
-        table_name: installed.table_name.clone(),
-        create_schemas: installed.create_schemas.clone(),
-    })
+    Ok(with_migrations(installed, Cow::Owned(migrations)))
 }
 
 pub async fn create_database_at_version(
@@ -352,11 +344,6 @@ pub async fn create_database_at_version(
 
 pub async fn drop_database(admin_url: &str, db_name: &str) -> anyhow::Result<()> {
     let admin_pool = connect_single(admin_url).await?;
-    let terminate = format!(
-        "SELECT pg_terminate_backend(pid) FROM pg_stat_activity \
-         WHERE datname = '{db_name}' AND pid <> pg_backend_pid()"
-    );
-    let _ = admin_pool.execute(AssertSqlSafe(terminate)).await;
     let drop_stmt = format!("DROP DATABASE IF EXISTS \"{db_name}\" WITH (FORCE)");
     admin_pool.execute(AssertSqlSafe(drop_stmt)).await?;
     admin_pool.close().await;

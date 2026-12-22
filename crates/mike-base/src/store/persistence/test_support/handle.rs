@@ -7,7 +7,7 @@ use crate::store::persistence::{PersistHandle, pool, pool_classes::PoolClasses};
 
 use super::provisioning::{
     create_database_at_version, create_database_from_template, drop_database, ensure_run_db,
-    guard_against_capture_instance, guard_against_dev_db, prepare_template_db, run_db_name,
+    guard_against_dev_db, prepare_instance, run_db_name,
 };
 use super::url::replace_db_name;
 
@@ -52,8 +52,7 @@ impl TestDb {
             .get_or_try_init(|| async {
                 let admin_url = super::requirements::admin_url()?;
                 guard_against_dev_db(&admin_url)?;
-                guard_against_capture_instance(&admin_url).await?;
-                prepare_template_db(&admin_url).await?;
+                prepare_instance(&admin_url).await?;
                 anyhow::Ok(Some(Arc::new(TestDbContext { admin_url })))
             })
             .await?;

@@ -17,7 +17,7 @@ mod embedded {
     }
 
     pub(crate) fn install() {
-        mike::store::persistence::migrations::install(migrator(), migrator());
+        mike::store::persistence::migrations::install(migrator());
     }
 
     pub(crate) fn print_listing() {

@@ -81,7 +81,7 @@ async fn instance_guard_refuses_an_instance_hosting_the_marker_database() -> any
     let admin_pool = connect_single(&admin_url).await?;
     let marker = format!("claude_proxy_test_marker_{}", uuid::Uuid::new_v4().simple());
     create_empty_db(&admin_pool, &marker).await?;
-    let refused = refuse_instance_hosting(&admin_url, &marker).await;
+    let refused = refuse_instance_hosting(&admin_pool, &marker).await;
     force_drop(&admin_pool, &marker).await;
     admin_pool.close().await;
     let err = match refused {
@@ -97,8 +97,10 @@ async fn instance_guard_accepts_an_instance_without_the_marker_database() -> any
     let Some(admin_url) = required_admin_url()? else {
         return Ok(());
     };
-    refuse_instance_hosting(&admin_url, "claude_proxy_test_no_such_marker").await?;
-    guard_against_capture_instance(&admin_url).await?;
+    let admin_pool = connect_single(&admin_url).await?;
+    refuse_instance_hosting(&admin_pool, "claude_proxy_test_no_such_marker").await?;
+    admin_pool.close().await;
+    prepare_instance(&admin_url).await?;
     Ok(())
 }
 
@@ -273,7 +275,7 @@ async fn prepare_template_leaves_the_template_marked_ready() -> anyhow::Result<(
     let Some(admin_url) = required_admin_url()? else {
         return Ok(());
     };
-    prepare_template_db(&admin_url).await?;
+    prepare_instance(&admin_url).await?;
     let admin_pool = connect_single(&admin_url).await?;
     let ready = template_is_ready(&admin_pool, template_db_name()?).await?;
     admin_pool.close().await;
