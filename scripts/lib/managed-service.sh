@@ -11,8 +11,8 @@
 # managed_service_log and the plist
 # branch call plutil. The cutover functions further down read the globals deploy-proxy.sh sets.
 #
-# Directory and file names mirror crates/mike/src/service/manager.rs (Manager::from_process),
-# the marker mirrors crates/mike/src/service/files.rs (MARKER, is_ours), and the file shapes
+# Directory and file names mirror crates/mike-setup/src/service/manager.rs (Manager::from_process),
+# the marker mirrors crates/mike-setup/src/service/files.rs (MARKER, is_ours), and the file shapes
 # mirror launchd.rs and systemd.rs in the same folder.
 
 MANAGED_SERVICE_MARKER="Managed by mike service install"
@@ -342,7 +342,7 @@ install_assistant_agent() {
 
 # The files whose change means the sidecar's code changed. `mike forward serve` is this code,
 # linked into the mike binary.
-SIDECAR_SOURCES=(crates/proxy-forward crates/mike/src/forward.rs Cargo.lock)
+SIDECAR_SOURCES=(crates/proxy-forward crates/mike-setup/src/forward.rs Cargo.lock)
 
 # Wait until the sidecar runs as a process other than $1 and answers on its port.
 _wait_for_sidecar() {

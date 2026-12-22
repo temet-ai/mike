@@ -5,6 +5,7 @@ use serde::Serialize;
 use crate::claude_code::{Locations, gather_status};
 use crate::doctor::{Report, build_report};
 use crate::feature_presets::{LESSONS_SETTING, Preset, plan};
+use crate::setup_host::MikeHost;
 use crate::state::AppState;
 
 #[cfg(test)]
@@ -71,7 +72,7 @@ fn claude_code_state() -> Option<ClaudeCodeState> {
 
 pub(crate) async fn get_setup_state(State(state): State<AppState>) -> Json<SetupState> {
     Json(SetupState {
-        doctor: build_report(&state.config).await,
+        doctor: build_report(&state.config, &MikeHost).await,
         claude_code: claude_code_state(),
         feature_presets: feature_presets(),
     })

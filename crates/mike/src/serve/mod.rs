@@ -1,5 +1,5 @@
 mod drain;
-pub(crate) mod listener_policy;
+mod feature_choice;
 mod listeners;
 mod machine_join;
 mod observability_tasks;
@@ -10,6 +10,8 @@ mod state_live;
 pub(crate) mod tracing_init;
 pub(crate) mod worker_specs;
 mod workers;
+
+pub(crate) use mike_setup::serve::listener_policy;
 
 use anyhow::Context;
 
