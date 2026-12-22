@@ -63,3 +63,19 @@ deploy_build_cache() {
         echo cargo
     fi
 }
+
+# deploy_ahead_commit <repo> <pull request number>: prints a commit that holds main as it will be
+# once that pull request is merged. It is made from the two trees, so no checkout is touched. A
+# squash merge gives the same tree, so the deploy after it finds every crate compiled. Returns 1,
+# printing nothing, when the pull request cannot be fetched, conflicts with main or is on it.
+deploy_ahead_commit() {
+    local repo="$1" pr="$2" head main tree
+    git -C "${repo}" fetch -q origin main "+refs/pull/${pr}/head:refs/build-ahead/${pr}" >&2 || return 1
+    head="$(git -C "${repo}" rev-parse "refs/build-ahead/${pr}")"
+    main="$(git -C "${repo}" rev-parse origin/main)"
+    git -C "${repo}" update-ref -d "refs/build-ahead/${pr}"
+    tree="$(git -C "${repo}" merge-tree --write-tree "${main}" "${head}" 2>/dev/null)" || return 1
+    [[ "${tree}" != "$(git -C "${repo}" rev-parse "${main}^{tree}")" ]] || return 1
+    git -C "${repo}" -c user.name=mike -c user.email=mike@localhost \
+        commit-tree "${tree}" -p "${main}" -p "${head}" -m "main with #${pr}, compiled ahead of its merge"
+}
