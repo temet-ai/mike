@@ -168,6 +168,26 @@ async fn reserve_find_call_stops_at_its_own_ceiling() -> anyhow::Result<()> {
     Ok(())
 }
 
+async fn shows_the_text_the_proposer_read(fx: &Fixture, lesson: i64) -> anyhow::Result<()> {
+    sqlx::query(
+        "WITH corrections AS (
+             DELETE FROM memory.lesson_proposal_evidence
+              WHERE lesson_id = $1 AND finish_check_turn_id IS NULL)
+         UPDATE memory.operator_turns SET final_assistant_text = 'Let me look at the guide.'",
+    )
+    .bind(lesson)
+    .execute(fx.handle.pool())
+    .await?;
+    let Some(shown) = fx.handle.lessons().get_lesson_candidate(lesson).await? else {
+        anyhow::bail!("the lesson is not listed");
+    };
+    assert_eq!(shown.find_count, 1);
+    assert_eq!(shown.found_missing.as_deref(), Some(MISSING));
+    assert_eq!(shown.final_assistant_text.as_deref(), Some("Renamed."));
+    assert_eq!(shown.correcting_message, None);
+    Ok(())
+}
+
 #[tokio::test]
 async fn a_waiting_find_is_found_by_its_like_and_given_to_the_lesson() -> anyhow::Result<()> {
     let Some(fx) = fixture(0.9, "resolved", true).await? else {
@@ -203,6 +223,7 @@ async fn a_waiting_find_is_found_by_its_like_and_given_to_the_lesson() -> anyhow
     assert_eq!(lessons.give_finds_to_lesson(lesson, &[check]).await?, 0);
     assert_eq!(waiting(&fx, 0, &near, since).await?, vec![]);
     assert_eq!(lessons.count_promotion_evidence(lesson).await?, 2);
+    shows_the_text_the_proposer_read(&fx, lesson).await?;
     fx.db.cleanup().await?;
     Ok(())
 }
