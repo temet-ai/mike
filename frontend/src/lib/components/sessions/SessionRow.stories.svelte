@@ -140,7 +140,8 @@
 			first_seen: '2026-06-20T09:00:00Z',
 			last_seen: '2026-06-20T09:45:00Z',
 			lifecycle: 'ended',
-			ended_reason: 'budget_released'
+			ended_reason: 'budget_released',
+			launcher: 'person'
 		}),
 		now: STATIC_NOW,
 		detail: DETAIL
@@ -156,5 +157,38 @@
 		const word = canvasElement.querySelector('.ssn-lifecycle') as HTMLElement;
 		await expect(word.textContent?.trim()).toBe('ended (budget released)');
 		await expect(word.scrollWidth).toBeLessThanOrEqual(word.clientWidth);
+		// A session a person started is not named as such.
+		await expect(canvasElement.querySelector('.ssn-detail-meta')?.textContent).not.toContain(
+			'STARTED BY'
+		);
+	}}
+/>
+
+<Story
+	name="Asked through ask-kit"
+	args={{
+		session: buildSessionSummary({
+			id: '1b09ce94-0000-0000-0000-000000000003',
+			project: '/Users/dev/alpha',
+			title: 'Find every caller of the session listing',
+			originating_operator_prompt:
+				'Find every caller of the session listing and say what each one reads. '.repeat(12),
+			request_count: 6,
+			first_seen: '2026-06-20T09:00:00Z',
+			last_seen: '2026-06-20T09:45:00Z',
+			launcher: 'ask_kit',
+			launched_for: { asker: '11111111-0000-0000-0000-000000000001', kit: 'code' }
+		}),
+		now: STATIC_NOW,
+		detail: DETAIL
+	}}
+	play={async ({ canvasElement }) => {
+		const band = canvasElement.querySelector('.ssn-detail') as HTMLElement;
+		await expect(band.textContent).toContain('STARTED BY ask-kit');
+		// The band opens to 88px and a long prompt runs past it, so the line about the session comes first.
+		const meta = canvasElement.querySelector('.ssn-detail-meta') as HTMLElement;
+		await expect(
+			meta.getBoundingClientRect().bottom - band.getBoundingClientRect().top
+		).toBeLessThanOrEqual(88);
 	}}
 />
