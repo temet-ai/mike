@@ -202,11 +202,17 @@ async fn a_saved_interjection_is_not_taken_again_and_waits_for_its_embedding() -
     lessons.touch_lesson_proposal(&candidate.source).await?;
     assert!(lessons.pending_lesson_proposals(10).await?.is_empty());
 
-    stage_lesson(&fx, candidate.source, "Do not rerun the tests in a review.").await?;
+    let text = "Do not rerun the tests in a review.";
+    let lesson = stage_lesson(&fx, candidate.source, text).await?;
     let status: String = sqlx::query_scalar("SELECT status FROM memory.lesson_proposal_jobs")
         .fetch_one(fx.handle.pool())
         .await?;
     assert_eq!(status, "applied");
+    let card = lessons
+        .get_lesson_candidate(lesson)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("the proposed lesson was not read"))?;
+    assert_eq!(card.correcting_message.as_deref(), Some(WORDS));
     fx.db.cleanup().await?;
     Ok(())
 }
