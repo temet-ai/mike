@@ -1,4 +1,4 @@
-use super::super::situation_fixture::{SituationFixture, axes, axis};
+use super::super::situation_test_fixture::{SituationFixture, axes, axis};
 use super::LessonSituation;
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
 

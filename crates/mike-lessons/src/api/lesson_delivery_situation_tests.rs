@@ -6,7 +6,7 @@ use super::supply_calls_tests::{PROJECT_ID, ask, route_on, snapshot};
 use crate::lesson_cache::{Ask, SessionAudience};
 use crate::lesson_worker::relevance::refresh;
 use crate::state::AppState;
-use crate::store::persistence::lessons::situation_fixture::axis;
+use crate::store::persistence::lessons::situation_test_fixture::axis;
 use crate::store::persistence::supplied_items::tests::Fixture;
 
 const MODEL: &str = "m";

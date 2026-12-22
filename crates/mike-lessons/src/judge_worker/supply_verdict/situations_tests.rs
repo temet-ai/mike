@@ -2,7 +2,7 @@ use super::super::{Pass, Tick};
 use super::refresh;
 use crate::analysis::EmbeddingService;
 use crate::analysis::embeddings::EmbeddingConfig;
-use crate::store::persistence::lessons::situation_fixture::SituationFixture;
+use crate::store::persistence::lessons::situation_test_fixture::SituationFixture;
 
 fn service(model: &str) -> EmbeddingService {
     EmbeddingService::new(&EmbeddingConfig {

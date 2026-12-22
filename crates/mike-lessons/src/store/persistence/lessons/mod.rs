@@ -20,7 +20,7 @@ pub mod retention;
 pub mod shape;
 pub mod shape_apply;
 #[cfg(test)]
-pub mod situation_fixture;
+pub mod situation_test_fixture;
 pub mod situations;
 pub mod skill_coverage;
 pub mod skill_draft_eval;

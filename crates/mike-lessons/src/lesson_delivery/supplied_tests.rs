@@ -11,7 +11,7 @@ use crate::lesson_cache::{
 };
 use crate::lesson_worker::LessonSnapshot;
 use crate::state_store::{prime_session, session_memos};
-use crate::store::persistence::lessons::situation_fixture::SituationFixture;
+use crate::store::persistence::lessons::situation_test_fixture::SituationFixture;
 
 #[test]
 fn read_evidence_names_each_lesson_route_and_splits_client_cards_from_proxy_cards() {
