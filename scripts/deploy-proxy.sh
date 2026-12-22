@@ -374,6 +374,27 @@ refresh_mike_cli() {
     fi
 }
 
+# The same for mike-mcp, the MCP bridge. Few commits touch it and a new one forces a Claude Code
+# restart, so it is built only when its sources or the installed binary no longer match the stamp
+# the last install left (mcp_bridge_stamp, scripts/lib/deploy-build.sh). A failure leaves the old
+# one in place and never stops the deploy.
+refresh_mike_mcp() {
+    local bridge="${INSTALL_DIR:-${HOME}/.local/bin}/mike-mcp" stamp="${DEPLOY_DIR}/mike-mcp.stamp"
+    [[ -f "${bridge}" ]] || return 0
+    [[ "$(git -C "${PROJECT_ROOT}" rev-parse --git-dir 2>/dev/null)" \
+        == "$(git -C "${PROJECT_ROOT}" rev-parse --git-common-dir 2>/dev/null)" ]] || return 0
+    if [[ "${FORCE}" != "true" && -s "${stamp}" ]] \
+        && [[ "$(mcp_bridge_stamp "${PROJECT_ROOT}" "${bridge}")" == "$(cat "${stamp}")" ]]; then
+        return 0
+    fi
+    echo "==> mike-mcp changed — building it and installing it to ${bridge%/*} (restart Claude Code to pick it up)"
+    if (cd "${PROJECT_ROOT}" && BUILD_GATE_CLASS=deploy make install 9>&-); then
+        mcp_bridge_stamp "${PROJECT_ROOT}" "${bridge}" >"${stamp}"
+    else
+        echo "==> Could not install mike-mcp — ${bridge} stays as it was; run: make install" >&2
+    fi
+}
+
 # Single-shot liveness probe of an inspect bind (host:port). 0 = a proxy is
 # answering /api/health now. Distinct from wait_healthy: no retry/watch loop —
 # just "is something live right now" for the smart-skip decision.
@@ -619,6 +640,10 @@ if [[ "${BUILD_ONLY}" == "true" ]]; then
     echo "==> --build-only: ${STAGED_BIN} reports ${STAGED_SHA}; no migrate-check, smoke or cutover."
     exit 0
 fi
+
+# Before the cutover: deploy-everywhere ends as soon as the Mac answers on the new build, and
+# whatever this script still does over its connection then ends with it.
+[[ "${DRY_RUN}" == "true" ]] || refresh_mike_mcp || true
 
 # ── resolve effective config from the NEW binary (authoritative port source) ─
 eval "$("${STAGED_BIN}" print-config --shell)"
