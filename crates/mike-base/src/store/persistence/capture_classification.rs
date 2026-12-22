@@ -42,6 +42,10 @@ pub fn classify_author_kind(
     }
 }
 
+pub fn is_subagent_origin(turn_origin: &str) -> bool {
+    matches!(turn_origin, "subagent" | "workflow_subagent")
+}
+
 fn is_mike_authored_followup(human_prompt: &str) -> bool {
     use crate::wire::genuine::markers;
     human_prompt

@@ -96,9 +96,9 @@ where
     })
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-seams"))]
 #[path = "fixture.rs"]
-pub(crate) mod fixture;
+pub mod fixture;
 #[cfg(test)]
 mod unresolved_function_db_tests;
 

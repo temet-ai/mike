@@ -2,6 +2,7 @@ use chrono::{DateTime, Utc};
 
 use crate::types::SortOrder;
 
+pub mod aggregates;
 pub mod chunks;
 pub mod correction;
 pub mod eligibility;

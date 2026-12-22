@@ -10,6 +10,3 @@ pub use anomalies::{
 };
 pub use crud::{CompositionRevision, DeleteOutcome};
 pub use crud::{CompositionRow, NewCompositionParams, PatchCompositionParams};
-
-#[cfg(test)]
-pub mod usage_tests;

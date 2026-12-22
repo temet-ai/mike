@@ -1,0 +1,17 @@
+mod capture_retry_db_tests;
+pub(crate) mod dispatch_instances_pairing_tests;
+mod dispatch_instances_tests;
+mod id_resolvers_tests;
+mod message_repair_tests;
+mod placement_held_tests;
+mod registration_place_db_tests;
+mod request_integrity_backfill_tests;
+mod request_lifecycle_close_tests;
+mod row_rewrite_tests;
+mod sent_candidates_tests;
+mod sent_content_tests;
+mod session_admit_db_tests;
+mod session_request_reads_tests;
+mod terminal_snapshot_tests;
+mod work_items_missed_db_tests;
+mod worker_repair_migration_tests;

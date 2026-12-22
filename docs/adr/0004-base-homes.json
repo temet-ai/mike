@@ -1,19 +1,13 @@
 {
-  "comment": "The plan of docs/adr/0004-shrink-mike-base.md, file by file: each step names the production files that leave crates/mike-base/src and the crate each goes to. A file's tests move with it; a file named here that is no longer in mike-base has moved. scripts/base-replay replays past merges against it.",
+  "comment": "The plan of docs/adr/0004-shrink-mike-base.md, file by file. Only step 1 is decided; steps 2 to 13 are not scheduled, so do not start one from this file. Each step names the production files that leave crates/mike-base/src and the crate each goes to. A file's tests move with it; a file named here that is no longer in mike-base has moved. scripts/base-replay replays past merges against it.",
   "crates_added": {
     "mike-capture": [
       "mike-base"
     ]
   },
   "seconds_per_1000_lines": {
-    "mike-base": 1.02,
-    "mike-runtime": 1.44,
-    "mike-launch": 1.4,
-    "mike-knowledge": 1.31,
-    "mike-fleet": 1.41,
-    "mike-features": 1.53,
-    "mike-lessons": 1.6,
-    "mike": 1.72
+    "full": {"mike-base": 1.02, "mike-runtime": 1.44, "mike-launch": 1.4, "mike-knowledge": 1.31, "mike-fleet": 1.41, "mike-features": 1.53, "mike-lessons": 1.6, "mike": 1.72},
+    "incremental": {"mike-base": 0.276, "mike-runtime": 0.421, "mike-launch": 0.326, "mike-knowledge": 0.296, "mike-fleet": 0.258, "mike-features": 0.322, "mike-lessons": 0.294, "mike": 0.436}
   },
   "steps": [
     {

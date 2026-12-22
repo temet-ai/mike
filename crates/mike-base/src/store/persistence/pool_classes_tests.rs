@@ -192,10 +192,7 @@ async fn on_pool_class_shares_in_process_state() -> anyhow::Result<()> {
     let pool = PgPoolOptions::new().connect_lazy("postgres://localhost/pool_classes_fixture")?;
     let handle = PersistHandle::from_pools(PoolClasses::single(pool));
     let background = handle.background();
-    assert!(Arc::ptr_eq(
-        &handle.main_lane_captured,
-        &background.main_lane_captured
-    ));
+    assert!(Arc::ptr_eq(&handle.memos, &background.memos));
     assert_eq!(handle.class_pools().len(), 1);
     assert_eq!(handle.class_pools()[0].0, "shared");
     Ok(())

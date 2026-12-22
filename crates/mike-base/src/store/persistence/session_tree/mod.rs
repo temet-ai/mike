@@ -20,9 +20,9 @@ mod shape_db_tests;
 #[path = "place_db_tests.rs"]
 mod place_db_tests;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-seams"))]
 #[path = "tree_fixture.rs"]
-pub(crate) mod tree_fixture;
+pub mod tree_fixture;
 
 #[cfg(test)]
 #[path = "shape_migration_tests.rs"]

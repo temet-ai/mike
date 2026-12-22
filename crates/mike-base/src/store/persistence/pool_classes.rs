@@ -1,9 +1,6 @@
-use std::collections::HashSet;
-use std::sync::Arc;
 use std::time::Duration;
 
 use sqlx::{ConnectOptions, Connection, PgPool};
-use tokio::sync::RwLock;
 
 use super::pool::{self, PoolShape};
 use super::{
@@ -181,7 +178,6 @@ impl PersistHandle {
             pool: pools.capture.clone(),
             pools,
             active_target: ActiveDbTarget::Remote,
-            main_lane_captured: Arc::new(RwLock::new(HashSet::new())),
             judge_ownership_capacity: judge_ownership::JudgeOwnershipCapacity::default(),
             llm_leases: worker_leases::LeaseMemo::default(),
             id_cache: id_cache::IdCache::default(),

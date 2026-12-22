@@ -50,7 +50,7 @@ A machine row keeps the tool loop that follows a background event attributed to 
 Readers that mean "operator turn" (the turn judge claim, the session judge re-judge trigger)
 skip `opened_by` of `machine` and `agent`; NULL counts as operator. The aborted-request path
 applies the same table: an aborted sidecar or subagent request no longer closes the operator's turn.
-`PromptInLoop` is resolved inside the turn transaction by `turn_lifecycle/prompt_in_loop.rs`,
+`PromptInLoop` is resolved inside the turn transaction by `turn_lifecycle/prompt_in_loop.rs` (`mike-capture`),
 on the capture path and the aborted-request path alike (temet-ai/mike#574).
 
 ## Agent-lineage requests
@@ -97,7 +97,7 @@ name. Existing non-null memberships are not rewritten by the repair.
 ## Query performance
 
 Capture disables PostgreSQL JIT locally within its transaction before resolving
-inheritance (`store/persistence/turn_lifecycle/inheritance.rs`): compiling this small
+inheritance (`mike-capture` `store/persistence/turn_lifecycle/inheritance.rs`): compiling this small
 recursive graph query costs more than executing its indexed lookups. Measure the query with
 `PGOPTIONS='-c jit=off'`, matching capture. The backfill uses the same attribution SQL
 (`inheritance/attribute.sql`) and transaction-local JIT setting.

@@ -51,6 +51,11 @@ pub enum PersistError {
     #[error("operator turn {0} does not exist")]
     TurnNotFound(i64),
 
+    #[error(
+        "no request writer is installed on this database handle, so the request is not recorded"
+    )]
+    RequestWriterMissing,
+
     #[error("request {0} has no row in requests.requests")]
     RequestNotFound(i64),
 

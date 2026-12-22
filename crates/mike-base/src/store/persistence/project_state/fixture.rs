@@ -4,30 +4,30 @@ use crate::store::persistence::PersistHandle;
 use crate::store::persistence::session_tree::RequestPlace;
 use crate::store::persistence::test_support::{TestDbHandle, acquire_ephemeral_db, seed_project};
 
-pub(crate) struct Fixture {
-    pub(crate) db: TestDbHandle,
-    pub(crate) handle: PersistHandle,
-    pub(crate) sentinel: i64,
-    pub(crate) machine: Uuid,
-    pub(crate) other_machine: Uuid,
+pub struct Fixture {
+    pub db: TestDbHandle,
+    pub handle: PersistHandle,
+    pub sentinel: i64,
+    pub machine: Uuid,
+    pub other_machine: Uuid,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Placed {
-    pub(crate) project_id: i64,
-    pub(crate) location: Option<Uuid>,
-    pub(crate) resolution: String,
+pub struct Placed {
+    pub project_id: i64,
+    pub location: Option<Uuid>,
+    pub resolution: String,
 }
 
 impl Fixture {
-    pub(crate) async fn new() -> anyhow::Result<Self> {
+    pub async fn new() -> anyhow::Result<Self> {
         let db = acquire_ephemeral_db()
             .await?
             .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
         Self::from_db(db).await
     }
 
-    pub(crate) async fn shared() -> anyhow::Result<Self> {
+    pub async fn shared() -> anyhow::Result<Self> {
         let factory = crate::store::persistence::test_support::TestDb::bootstrap()
             .await?
             .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
@@ -51,21 +51,21 @@ impl Fixture {
         })
     }
 
-    pub(crate) async fn second_handle(&self, host: Uuid) -> anyhow::Result<PersistHandle> {
+    pub async fn second_handle(&self, host: Uuid) -> anyhow::Result<PersistHandle> {
         let handle = self.db.persist().await?;
         handle.set_host_machine(host);
         Ok(handle)
     }
 
-    pub(crate) fn root(&self, rel: &str) -> String {
+    pub fn root(&self, rel: &str) -> String {
         format!("/srv/ps-{}/{rel}", self.machine.simple())
     }
 
-    pub(crate) async fn project(&self, rel: &str) -> anyhow::Result<i64> {
+    pub async fn project(&self, rel: &str) -> anyhow::Result<i64> {
         seed_project(self.handle.pool(), &self.root(rel)).await
     }
 
-    pub(crate) async fn location_on(
+    pub async fn location_on(
         &self,
         machine: Uuid,
         project: i64,
@@ -82,11 +82,11 @@ impl Fixture {
         .await?)
     }
 
-    pub(crate) async fn location(&self, project: i64, root: &str) -> anyhow::Result<Uuid> {
+    pub async fn location(&self, project: i64, root: &str) -> anyhow::Result<Uuid> {
         self.location_on(self.machine, project, root).await
     }
 
-    pub(crate) async fn session_on(
+    pub async fn session_on(
         &self,
         machine: Option<Uuid>,
         cwd: Option<&str>,
@@ -109,11 +109,11 @@ impl Fixture {
         .await?)
     }
 
-    pub(crate) async fn unresolved(&self, cwd: &str) -> anyhow::Result<Uuid> {
+    pub async fn unresolved(&self, cwd: &str) -> anyhow::Result<Uuid> {
         self.session_on(Some(self.machine), Some(cwd), None).await
     }
 
-    pub(crate) async fn located(
+    pub async fn located(
         &self,
         cwd: &str,
         project: i64,
@@ -128,7 +128,7 @@ impl Fixture {
         .await
     }
 
-    pub(crate) async fn requests(&self, session: Uuid, count: i64) -> anyhow::Result<()> {
+    pub async fn requests(&self, session: Uuid, count: i64) -> anyhow::Result<()> {
         sqlx::query(
             "INSERT INTO requests.requests (
                  session_id, project_id, method_id, path, is_streaming,
@@ -150,7 +150,7 @@ impl Fixture {
         Ok(())
     }
 
-    pub(crate) async fn placed(&self, session: Uuid) -> anyhow::Result<Placed> {
+    pub async fn placed(&self, session: Uuid) -> anyhow::Result<Placed> {
         let (project_id, location, resolution) = sqlx::query_as::<_, (i64, Option<Uuid>, String)>(
             "SELECT project_id, location_uuid, project_resolution FROM sessions.sessions
               WHERE session_uuid = $1",
@@ -165,7 +165,7 @@ impl Fixture {
         })
     }
 
-    pub(crate) async fn cached_place(&self, session: Uuid) -> Option<RequestPlace> {
+    pub async fn cached_place(&self, session: Uuid) -> Option<RequestPlace> {
         let test_database_limit = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
         self.handle
             .session_place_map()
@@ -178,13 +178,13 @@ impl Fixture {
             .place()
     }
 
-    pub(crate) async fn cached_project(&self, session: Uuid) -> Option<i64> {
+    pub async fn cached_project(&self, session: Uuid) -> Option<i64> {
         self.cached_place(session)
             .await
             .map(|place| place.project_id)
     }
 
-    pub(crate) async fn request_projects(&self, session: Uuid) -> anyhow::Result<Vec<i64>> {
+    pub async fn request_projects(&self, session: Uuid) -> anyhow::Result<Vec<i64>> {
         Ok(sqlx::query_scalar(
             "SELECT DISTINCT r.project_id FROM requests.requests r
                JOIN sessions.sessions s ON s.id = r.session_id
@@ -195,7 +195,7 @@ impl Fixture {
         .await?)
     }
 
-    pub(crate) async fn deepest(
+    pub async fn deepest(
         &self,
         machine: Uuid,
         path: &str,

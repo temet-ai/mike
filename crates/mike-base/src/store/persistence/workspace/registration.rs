@@ -371,7 +371,7 @@ impl PersistHandle {
             .await?;
             if let Some(turn_id) = closed_turn_id {
                 self.note_turn_embed_owed();
-                crate::store::persistence::turn_lifecycle::materialize_turn_aggregates(
+                crate::store::persistence::operator_turns::aggregates::materialize_turn_aggregates(
                     &mut tx, turn_id,
                 )
                 .await?;

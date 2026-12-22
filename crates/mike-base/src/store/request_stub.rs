@@ -50,7 +50,7 @@ impl RequestStore {
             Err(error) => Self::id_reservation_failed(req, &error),
         };
         persist.hold_request_row(req.id);
-        match persist.admit_capture_session(req, is_new_session).await {
+        match Self::admit_session(persist, req, is_new_session).await {
             Ok(session_db_id) => {
                 req.request_number =
                     Self::give_request_number(store, persist, &req.session_id, session_db_id).await;
@@ -64,6 +64,17 @@ impl RequestStore {
             ),
         }
         req.id
+    }
+
+    async fn admit_session(
+        persist: &PersistHandle,
+        req: &InterceptedRequest,
+        is_new_session: bool,
+    ) -> Result<i64, persistence::PersistError> {
+        persist
+            .request_writer()?
+            .admit_capture_session(persist, req, is_new_session)
+            .await
     }
 
     fn id_reservation_failed(

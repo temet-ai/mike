@@ -151,6 +151,17 @@ impl RequestStore {
     }
 }
 
-#[cfg(test)]
-#[path = "placement_held_tests.rs"]
-mod tests;
+#[cfg(any(test, feature = "test-seams"))]
+impl RequestStore {
+    pub fn placement_hold_size(&self, session_id: &str) -> usize {
+        self.held_for_placement
+            .get(session_id)
+            .map_or(0, |hold| hold.rows.len() + hold.releasing)
+    }
+
+    pub fn end_placement_wait(&mut self, session_id: &str) {
+        if let Some(hold) = self.held_for_placement.get_mut(session_id) {
+            hold.until = Instant::now();
+        }
+    }
+}

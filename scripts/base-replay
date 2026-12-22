@@ -7,16 +7,18 @@ the file-by-file plan of docs/adr/0004-shrink-mike-base.md. For each step it pri
   touch      merges that change a file of mike-base (migrations left out: since #837 a
              migration recompiles only crate mike)
   recompile  merges that change code mike-base's dependents compile, so everything rebuilds
-  build      the mean compile time a merge costs, in seconds summed over compiler runs, and
-             as a share of rebuilding every crate
+  full       the mean compile time a merge costs when every crate it reaches compiles from
+             scratch, in seconds summed over compiler runs, and as a share of all crates
+  incr       the same with incremental compilation, at the cost of a one-line change
 
   scripts/base-replay                   the last 82 and 200 merges
   scripts/base-replay --before <rev>    count back from <rev> instead of HEAD
+  scripts/base-replay --crates          how often each crate is rebuilt, and what that costs
   scripts/base-replay --areas           merges per step's files, and the pairs that move together
 
 A file of the plan that has already left mike-base counts where it is now, so the first
-line is always the tree as it stands. Seconds are estimates from lines: each crate's rate
-was measured once (the plan's `seconds_per_1000_lines`).
+line is always the tree as it stands. Seconds are estimates from lines: each crate's two
+rates were measured once each (the plan's `seconds_per_1000_lines`).
 """
 import argparse
 import collections
@@ -34,6 +36,7 @@ import split_crates  # noqa: E402
 PLAN = os.path.join(ROOT, "docs", "adr", "0004-base-homes.json")
 BASE = "crates/mike-base/src/"
 WINDOWS = (82, 200)
+KINDS = ("full", "incremental")
 RANK = ("prod", "seam", "test")
 MODULE = re.compile(r'((?:^[ \t]*#\[[^\]]*\]\n)*)^[ \t]*(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*;', re.M)
 PATH_ATTR = re.compile(r'#\[path\s*=\s*"([^"]+)"\]')
@@ -209,29 +212,49 @@ class Replay:
             out[crate] = reach
         return out
 
-    def score(self, homes):
-        rate, seconds = self.plan["seconds_per_1000_lines"], collections.Counter()
+    def seconds(self, homes, kind):
+        """Seconds each crate takes, from its lines and its measured rate of this kind."""
+        rate, seconds = self.plan["seconds_per_1000_lines"][kind], collections.Counter()
         for path, lines in self.lines.items():
             crate = path.split("/")[1]
             home = homes.get(self.subject.get(path) or path, crate) if crate == "mike-base" else crate
             seconds[home] += lines / 1000 * rate.get(crate, rate["mike-base"])
+        return seconds
+
+    def rebuilds(self, homes):
+        """Per merge: does it change mike-base, does it change code others compile, what it rebuilds."""
         reach, rows = self.dependents(), []
         for changed in self.merges:
             at = {(k, homes.get(p, "mike-base") if p.startswith("crates/") else p) for k, p in changed}
             built = set().union(*(reach[c] if k == "prod" else {c} for k, c in at)) if at else set()
-            rows.append((any(c == "mike-base" for _, c in at), ("prod", "mike-base") in at, sum(seconds[c] for c in built)))
-        out, whole = [], sum(seconds.values())
+            rows.append((any(c == "mike-base" for _, c in at), ("prod", "mike-base") in at, built))
+        return rows
+
+    def score(self, homes):
+        rows, costs, out = self.rebuilds(homes), [self.seconds(homes, kind) for kind in KINDS], []
         for n in WINDOWS:
             part = rows[:n]
-            mean = sum(r[2] for r in part) / len(part)
-            out.append(f"{sum(r[0] for r in part):4} {sum(r[1] for r in part):9} {mean:7.0f} s {100 * mean / whole:4.0f}%")
+            cells = f"{sum(r[0] for r in part):5} {sum(r[1] for r in part):9}"
+            for cost in costs:
+                mean = sum(cost[c] for r in part for c in r[2]) / len(part)
+                cells += f" {mean:6.0f} s {100 * mean / sum(cost.values()):3.0f}%"
+            out.append(cells)
         return " |".join(out)
+
+    def crates_table(self):
+        rows, (full, incr) = self.rebuilds({})[:WINDOWS[0]], [self.seconds({}, kind) for kind in KINDS]
+        own = [{p.split("/")[1] if p.startswith("crates/") else p for _, p in m} for m in self.merges[:len(rows)]]
+        for crate in sorted(incr, key=incr.get, reverse=True):
+            times = sum(crate in built for *_, built in rows)
+            yield (f"{crate:16}{sum(crate in c for c in own):8}{times:9}{full[crate]:8.0f} s{incr[crate]:7.0f} s"
+                   f"{times * full[crate] / len(rows):8.0f} s{times * incr[crate] / len(rows):7.0f} s")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--before", help="count back from this commit")
     parser.add_argument("--areas", action="store_true", help="merges per step, and steps that change together")
+    parser.add_argument("--crates", action="store_true", help="what each crate adds to a merge's build")
     args = parser.parse_args()
     with open(PLAN, encoding="utf-8") as handle:
         plan = json.load(handle)
@@ -246,7 +269,11 @@ def main():
         for (a, b), count in pairs.most_common(12):
             print(f"{count:4} together  {a} + {b}")
         return
-    print(f"{'':28}" + " |".join(f"{'last ' + str(n):>5}: touch recompile  build" for n in WINDOWS))
+    if args.crates:
+        print(f"{'of the last 82 merges':16}{'change':>3} rebuild    full   incr  full/merge  incr/merge")
+        print("\n".join(replay.crates_table()))
+        return
+    print(f"{'':28}" + " |".join(f"{'last ' + str(n):>8}: touch recompile full incr" for n in WINDOWS))
     print(f"{'as it stands':28}{replay.score(homes)}")
     for step in plan["steps"]:
         left = {BASE + p: crate for crate, paths in step["homes"].items() for p in paths if BASE + p in replay.kinds}

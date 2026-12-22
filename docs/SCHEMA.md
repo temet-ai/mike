@@ -1947,7 +1947,7 @@ Added by `20260811010000_requests_author_kind.sql` ([issue #105](https://github.
 who authored the turn — the operator, the Claude Code harness, or an agent. The same migration added
 `requests.requests.author_kind_id BIGINT NOT NULL DEFAULT 4` (FK `requests_author_kind_id_fkey`,
 added NOT VALID then validated; index `idx_requests_author_kind_id`), set in the same INSERT that
-writes the request row (`store/persistence/request_write.rs`) and re-classified by the origin
+writes the request row (`mike-capture` `store/persistence/request_write.rs`) and re-classified by the origin
 backfill (`store/persistence/origin_backfill.rs`). Historical rows keep `unknown`; no backfill ran.
 Read by the turn-fact classifier (`turn_facts/classify_load.rs`), the prompt stream
 (`prompt_stream/j2_text.sql`), `dossier_parity_dispositions.sql` and the learning proposal queue.
@@ -2408,7 +2408,7 @@ Added by `20260625000007_stream_blocks.sql`. Closed lookup of assembled content-
 `responses.stream_blocks.block_type_id`; mirrors the CHECK/FK pattern of the legacy
 `responses.stream_delta_types`, whose `input_json` delta kind folds into the `tool_use` block kind.
 Joined by name wherever a turn's text is assembled (`store/persistence/assemble/`,
-`turn_facts/text_facts.sql`, `turn_lifecycle/materialize.sql`, `steering/guard/replay_turns.sql`).
+`turn_facts/text_facts.sql`, `operator_turns/materialize.sql`, `steering/guard/replay_turns.sql`).
 
 | Column | Type | Purpose |
 |---|---|---|

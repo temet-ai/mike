@@ -6,6 +6,7 @@
   "model",
   "db",
   "llm",
+  "capture",
   "proxy",
   "runtime",
   "launch",
@@ -43,6 +44,9 @@
    "db",
    "llm"
   ],
+  "mike-capture": [
+   "capture"
+  ],
   "mike-runtime": [
    "runtime"
   ],
@@ -74,6 +78,9 @@
  },
  "package_deps": {
   "mike-base": [],
+  "mike-capture": [
+   "mike-base"
+  ],
   "mike-runtime": [
    "mike-base"
   ],
@@ -95,7 +102,8 @@
   ],
   "mike": [
    "mike-fleet",
-   "mike-lessons"
+   "mike-lessons",
+   "mike-capture"
   ]
  },
  "stages": {
@@ -105,7 +113,8 @@
     "wire",
     "model",
     "db",
-    "llm"
+    "llm",
+    "capture"
    ],
    [
     "proxy",
@@ -132,7 +141,8 @@
     "wire",
     "model",
     "db",
-    "llm"
+    "llm",
+    "capture"
    ],
    [
     "proxy",
@@ -161,7 +171,8 @@
     "wire",
     "model",
     "db",
-    "llm"
+    "llm",
+    "capture"
    ],
    [
     "runtime"
@@ -194,7 +205,8 @@
     "wire",
     "model",
     "db",
-    "llm"
+    "llm",
+    "capture"
    ],
    [
     "runtime"
@@ -229,7 +241,8 @@
     "wire",
     "model",
     "db",
-    "llm"
+    "llm",
+    "capture"
    ],
    [
     "runtime"
@@ -703,7 +716,25 @@
   "api/decisions_ask": "state",
   "api/decisions_calibration": "state",
   "api/mail_reply_link": "launch",
-  "api/mail_reply_link_tests": "launch"
+  "api/mail_reply_link_tests": "launch",
+  "store/persistence/agent_instance_capture": "capture",
+  "store/persistence/request_admission": "capture",
+  "store/persistence/request_record": "capture",
+  "store/persistence/request_record_insert": "capture",
+  "store/persistence/request_record_parts": "capture",
+  "store/persistence/request_record_turn": "capture",
+  "store/persistence/request_snapshot": "capture",
+  "store/persistence/request_snapshot_prep": "capture",
+  "store/persistence/request_write": "capture",
+  "store/persistence/request_write_aux": "capture",
+  "store/persistence/request_write_message_bridge": "capture",
+  "store/persistence/request_write_orchestrator": "capture",
+  "store/persistence/request_write_tool_io": "capture",
+  "store/persistence/request_write_worker_producer": "capture",
+  "store/persistence/turn_lifecycle": "capture",
+  "store/persistence/capture_repo": "capture",
+  "store/persistence/prompt_in_loop_backfill_tests": "capture",
+  "store/persistence/request_record_placement_db_tests": "capture"
  },
  "schemas": {
   "comment": "Owning crate per Postgres schema, or per schema.table where a table belongs elsewhere (ADR 0003). Longest key wins. Only the owner writes; other crates read the owner's tables or its contract views.",

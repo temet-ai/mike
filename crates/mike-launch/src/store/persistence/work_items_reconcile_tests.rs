@@ -1,17 +1,12 @@
 use crate::store::persistence::launch_repo::LaunchPersist as _;
-use bytes::Bytes;
 use chrono::Utc;
-use serde_json::json;
 
-use crate::store::models::RequestId;
 use crate::store::persistence::PersistHandle;
-use crate::store::persistence::request_write::IdMode;
 use crate::store::persistence::test_support as test_util;
 use crate::store::persistence::work_items::{LaunchRecord, insert_launch};
 use crate::work_items::output_end::Ended;
 use crate::work_items::parse::{Launch, WorkKind};
 
-const REQUEST: u64 = 98_001;
 const KILLED: Ended = Ended {
     state: "killed",
     exit_code: None,
@@ -19,16 +14,19 @@ const KILLED: Ended = Ended {
 
 async fn session_with_a_request(handle: &PersistHandle) -> anyhow::Result<i64> {
     let session = uuid::Uuid::new_v4().to_string();
-    let mut req =
-        crate::store::tests::make_test_request(Some(RequestId::from_raw(REQUEST)), &session);
-    req.request_body = Some(Bytes::from(serde_json::to_vec(&json!({"messages": []}))?));
+    let project = handle.sentinel_project_id().await?;
+    test_util::seed_captured_request(handle.pool(), &session, project, "primary", b"{}").await?;
     handle
-        .insert_request_initial(&req, true, IdMode::Ensure)
-        .await?;
+        .resolve_session_db_id(&session)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("the seeded session has no row"))
+}
+
+async fn request_of(handle: &PersistHandle, session_db_id: i64) -> anyhow::Result<i64> {
     Ok(
-        sqlx::query_scalar("SELECT id FROM sessions.sessions WHERE session_uuid = $1::text::uuid")
-            .bind(&session)
-            .fetch_one(&handle.pool)
+        sqlx::query_scalar("SELECT id FROM requests.requests WHERE session_id = $1")
+            .bind(session_db_id)
+            .fetch_one(handle.pool())
             .await?,
     )
 }
@@ -39,7 +37,6 @@ async fn launch(
     (kind, task, wire): (WorkKind, &str, &str),
     output_path: Option<&str>,
 ) -> anyhow::Result<()> {
-    let mut conn = handle.pool.acquire().await?;
     let record = LaunchRecord {
         session_db_id,
         wire_tool_use_id: wire,
@@ -50,9 +47,10 @@ async fn launch(
         },
         description: None,
         owner_agent_id: None,
-        request_db_id: i64::try_from(REQUEST)?,
+        request_db_id: request_of(handle, session_db_id).await?,
         at: Utc::now() - chrono::Duration::minutes(10),
     };
+    let mut conn = handle.pool.acquire().await?;
     insert_launch(&mut conn, &record).await?;
     Ok(())
 }

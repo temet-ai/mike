@@ -134,7 +134,7 @@ impl PersistHandle {
         }
     }
 
-    pub(super) async fn placement_wait(
+    pub async fn placement_wait(
         &self,
         conn: &mut PgConnection,
         req: &InterceptedRequest,

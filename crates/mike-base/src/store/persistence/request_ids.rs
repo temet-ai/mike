@@ -30,6 +30,25 @@ impl PersistHandle {
         ids.pop_front()
             .ok_or(PersistError::Database(sqlx::Error::RowNotFound))
     }
+
+    pub async fn next_request_number(&self, session_db_id: i64) -> Result<i64, PersistError> {
+        let mut conn = self.pool.acquire().await?;
+        next_request_number(&mut conn, session_db_id).await
+    }
+}
+
+pub async fn next_request_number(
+    conn: &mut sqlx::PgConnection,
+    session_db_id: i64,
+) -> Result<i64, PersistError> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT COALESCE(max(request_number), 0) + 1 AS "next!"
+             FROM requests.requests
+            WHERE session_id = $1 AND request_number IS NOT NULL"#,
+        session_db_id,
+    )
+    .fetch_one(&mut *conn)
+    .await?)
 }
 
 pub async fn reserve_turn_id(tx: &mut sqlx::PgConnection) -> Result<i64, PersistError> {
