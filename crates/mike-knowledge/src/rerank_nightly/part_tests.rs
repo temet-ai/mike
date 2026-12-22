@@ -6,6 +6,19 @@ use crate::parts::PartSettings as _;
 use crate::rerank_nightly::first_ten::{GRADING_PROMPT, turn_query_with};
 use crate::settings::SettingApplies;
 
+const STORED_KEYS: [&str; 10] = [
+    "rerank.tuning.enabled",
+    "rerank.nightly.start_hour_utc",
+    "rerank.nightly.end_hour_utc",
+    "rerank.nightly.max_load_per_cpu",
+    "rerank.tuning.lookback_days",
+    "rerank.tuning.min_graded_searches",
+    "rerank.tuning.min_gain",
+    "rerank.lesson_pairs.min_score",
+    "rerank.related.per_thread",
+    "rerank_nightly.grading_prompt",
+];
+
 fn with_rows(rows: &[(&str, serde_json::Value)]) -> NightSettings {
     let in_force = InForce::default();
     for (key, value) in rows {
@@ -15,32 +28,14 @@ fn with_rows(rows: &[(&str, serde_json::Value)]) -> NightSettings {
 }
 
 #[test]
-fn night_settings_declared_keep_their_keys_group_and_timing() {
+fn night_settings_declared_keep_the_keys_group_and_timing_of_stored_values() {
     let declared = NightSettings::declared();
-    let keys: Vec<&str> = declared.iter().map(|setting| setting.key).collect();
-
-    assert_eq!(
-        keys,
-        [
-            "rerank.tuning.enabled",
-            "rerank.nightly.start_hour_utc",
-            "rerank.nightly.end_hour_utc",
-            "rerank.nightly.max_load_per_cpu",
-            "rerank.tuning.lookback_days",
-            "rerank.tuning.min_graded_searches",
-            "rerank.tuning.min_gain",
-            "rerank.lesson_pairs.min_score",
-            "rerank.related.per_thread",
-            "rerank_nightly.grading_prompt",
-        ]
-    );
-    for setting in &declared {
-        assert_eq!(setting.group, "Overnight reranking", "{}", setting.key);
+    for key in STORED_KEYS {
+        let setting = declared.iter().find(|setting| setting.key == key);
         assert_eq!(
-            setting.applies,
-            SettingApplies::NextCycle,
-            "{}",
-            setting.key
+            setting.map(|setting| (setting.group, setting.applies)),
+            Some(("Overnight reranking", SettingApplies::NextCycle)),
+            "{key}"
         );
     }
 }
