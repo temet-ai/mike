@@ -1,5 +1,6 @@
 use serde_json::{Map, Value};
 
+use super::splice_align::pair_items;
 use super::splice_raw::{RawMember, RawNode, parse};
 use crate::wire::manifest::ByteRange;
 
@@ -7,8 +8,6 @@ pub use super::splice_fence::ThinkingFence;
 
 #[cfg(any(test, feature = "test-seams"))]
 pub use super::splice_test_support::{assert_changed_only_within, locate_pointer};
-
-const LCS_LIMIT: usize = 4096;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Splice {
@@ -129,11 +128,9 @@ impl Differ<'_> {
                 items.len() == new_items.len()
                     && items.iter().zip(new_items).all(|(o, n)| self.equal(o, n))
             }
-            (RawNode::Scalar { span }, scalar) if !scalar.is_object() && !scalar.is_array() => self
-                .raw
-                .get(span.start..span.end)
-                .and_then(|bytes| serde_json::from_slice::<Value>(bytes).ok())
-                .is_some_and(|parsed| parsed == *scalar),
+            (RawNode::Scalar { .. }, scalar) if !scalar.is_object() && !scalar.is_array() => {
+                self.value(old).is_some_and(|parsed| parsed == *scalar)
+            }
             _ => false,
         }
     }
@@ -290,20 +287,17 @@ impl Differ<'_> {
             })
             .collect();
         let mut cursor = (mid_old.start, mid_new.start);
-        for (o, n) in self.matches(old, new, mid_old.clone(), mid_new.clone())? {
-            pair_gap(&mut ops, new, (cursor.0..o, cursor.1..n))?;
+        for (o, n) in self.pairs(&old[mid_old.clone()], &new[mid_new.clone()])? {
+            let (o, n) = (prefix + o, prefix + n);
+            unpaired(&mut ops, cursor.0..o, &new[cursor.1..n])?;
             ops.push(Op::Keep {
                 old: o,
                 new: &new[n],
-                equal: true,
+                equal: false,
             });
             cursor = (o + 1, n + 1);
         }
-        pair_gap(
-            &mut ops,
-            new,
-            (cursor.0..mid_old.end, cursor.1..mid_new.end),
-        )?;
+        unpaired(&mut ops, cursor.0..mid_old.end, &new[cursor.1..mid_new.end])?;
         ops.extend((0..suffix).rev().map(|s| Op::Keep {
             old: old.len() - 1 - s,
             new: &new[new.len() - 1 - s],
@@ -312,80 +306,28 @@ impl Differ<'_> {
         Ok(ops)
     }
 
-    fn matches(
-        &self,
-        old: &[RawNode],
-        new: &[Value],
-        mid_old: std::ops::Range<usize>,
-        mid_new: std::ops::Range<usize>,
-    ) -> Result<Vec<(usize, usize)>, Unspliceable> {
-        let (rows, cols) = (mid_old.len(), mid_new.len());
-        if rows == 0 || cols == 0 {
-            return Ok(Vec::new());
-        }
-        if rows > LCS_LIMIT / cols {
-            return Err(Unspliceable::AlignmentLimit);
-        }
-        let eq: Vec<Vec<bool>> = mid_old
-            .clone()
-            .map(|o| {
-                mid_new
-                    .clone()
-                    .map(|n| self.equal(&old[o], &new[n]))
-                    .collect()
-            })
-            .collect();
-        Ok(longest_common(&eq)
-            .into_iter()
-            .map(|(r, c)| (mid_old.start + r, mid_new.start + c))
-            .collect())
+    fn pairs(&self, old: &[RawNode], new: &[Value]) -> Result<Vec<(usize, usize)>, Unspliceable> {
+        let old = old
+            .iter()
+            .map(|node| self.value(node))
+            .collect::<Option<Vec<Value>>>()
+            .ok_or(Unspliceable::NotJson)?;
+        pair_items(&old, new).ok_or(Unspliceable::AlignmentLimit)
+    }
+
+    fn value(&self, node: &RawNode) -> Option<Value> {
+        let span = node.span();
+        serde_json::from_slice(self.raw.get(span.start..span.end)?).ok()
     }
 }
 
-fn longest_common(eq: &[Vec<bool>]) -> Vec<(usize, usize)> {
-    let rows = eq.len();
-    let cols = eq.first().map_or(0, Vec::len);
-    let mut table = vec![vec![0u32; cols + 1]; rows + 1];
-    for r in (0..rows).rev() {
-        for c in (0..cols).rev() {
-            table[r][c] = if eq[r][c] {
-                table[r + 1][c + 1] + 1
-            } else {
-                table[r + 1][c].max(table[r][c + 1])
-            };
-        }
-    }
-    let mut out = Vec::new();
-    let (mut r, mut c) = (0, 0);
-    while r < rows && c < cols {
-        if eq[r][c] {
-            out.push((r, c));
-            r += 1;
-            c += 1;
-        } else if table[r + 1][c] >= table[r][c + 1] {
-            r += 1;
-        } else {
-            c += 1;
-        }
-    }
-    out
-}
-
-fn pair_gap<'n>(
+fn unpaired<'n>(
     ops: &mut Vec<Op<'n>>,
-    new: &'n [Value],
-    (old_range, new_range): (std::ops::Range<usize>, std::ops::Range<usize>),
+    removed: std::ops::Range<usize>,
+    inserted: &[Value],
 ) -> Result<(), Unspliceable> {
-    let paired = old_range.len().min(new_range.len());
-    for k in 0..paired {
-        ops.push(Op::Keep {
-            old: old_range.start + k,
-            new: &new[new_range.start + k],
-            equal: false,
-        });
-    }
-    ops.extend((old_range.start + paired..old_range.end).map(Op::Remove));
-    for item in &new[new_range.start + paired..new_range.end] {
+    ops.extend(removed.map(Op::Remove));
+    for item in inserted {
         ops.push(Op::Insert(
             serde_json::to_vec(item).map_err(|_| Unspliceable::Serialize)?,
         ));

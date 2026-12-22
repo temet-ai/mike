@@ -17,6 +17,7 @@ mod state;
 mod store;
 #[cfg(test)]
 mod test_support;
+mod worktrees;
 
 pub use routing::CoverageSettings;
 pub use run::{Options, PromotionReport, promote};
