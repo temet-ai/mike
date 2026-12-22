@@ -12,7 +12,7 @@ pub fn seat_goal(def: &FleetDefinition, seat: &str) -> Option<String> {
 pub fn brief_line(def: &FleetDefinition, seat: &str) -> String {
     match seat_goal(def, seat) {
         Some(goal) => format!(
-            "\n\nYour goal, which the fleet-comms mod arms as Claude Code's /goal after your first turn and a model judges after every turn from what your conversation shows: {goal}"
+            "\n\nYour goal: {goal}"
         ),
         None => String::new(),
     }

@@ -71,15 +71,6 @@ The verdict arrives as a message. A pass ends its task; a fail names the one thi
 When it needs something it does not have, it asks another session, the session that owns a
 file, or the reference session, and carries on with whatever it can do meanwhile.
 
-## Goals
-
-Each worker is started with a goal, a sentence saying when its task is done, taken from the
-definition. The [fleet-comms mod](../mods.md#fleet-comms) in the worker's session hands it to
-Claude Code's `/goal`, which keeps the session working until the goal holds. After 20 automatic
-continuations the goal is cleared without accepting the task, so a worker that cannot finish
-stops instead of running on. Set `seat_settings.env.MIKE_FLEET_GOAL_MAX_CONTINUATIONS` in the
-definition to a number from 1 to 200 to change that limit.
-
 ## What a worker may not do
 
 A few limits keep the sessions from getting in each other's way and from holding up the fleet:

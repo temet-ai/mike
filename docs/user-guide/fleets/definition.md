@@ -120,9 +120,8 @@ larger one for hard tasks; a task that fails on the small model can be run again
 one.
 
 `goals.workers`, or `goal` on one task, is a sentence saying when a worker's task is done, with
-`{task}`, `{name}` and `{criteria}` filled in for each worker. mike hands it to Claude Code's
-`/goal`, which keeps the session working until it holds; see
-[How a fleet runs](how-a-fleet-runs.md#goals).
+`{task}`, `{name}` and `{criteria}` filled in for each worker. mike puts it in the worker's
+first prompt.
 
 ## A whole definition
 

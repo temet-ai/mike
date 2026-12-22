@@ -149,7 +149,7 @@ fn seat_goal_template_reference_and_unknown_seats_have_none() {
 fn brief_line_worker_carries_exact_bounded_goal() {
     let def = definition();
     let line = brief_line(&def, "web-T2");
-    assert!(line.starts_with("\n\nYour goal, which the fleet-comms mod arms"));
+    assert!(line.starts_with("\n\nYour goal: "));
     assert!(line.ends_with(&goal(&def, "web-T2")));
     assert_eq!(brief_line(&def, "observer"), "");
     assert_eq!(brief_line(&def, "template-web"), "");

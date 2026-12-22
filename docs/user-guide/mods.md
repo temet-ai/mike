@@ -48,7 +48,7 @@ Running `mike claude-code mods` again after a removal puts them back.
 Type `/mods` in Claude Code. A pane lists each mod the session loaded, with its commands
 (click one to run it), what it adds and what it does on its own, and a filter box.
 `/mods text` prints the same as text. Under the prompt, the mods that offer a button show
-as one row of chips (for example **Mods**, **Fleet**, **Sessions**); the **Hide** chip puts
+as one row of chips (for example **Mods**, **Threads**, **Sessions**); the **Hide** chip puts
 the row away and `/mods buttons` brings it back.
 
 The `mods` mod needs nothing from mike.
@@ -65,18 +65,6 @@ checkout. `/recall` searches past turns. With the matching setting on, it also a
 With the fictional `docs` session in `~/projects/site`: open `/seats` and the pane lists
 `docs` with any other session in that project; `/recall Homebrew first` finds the turn where
 you corrected Claude.
-
-### fleet-comms
-
-Works only in a session that mike started for a fleet; any other session loads it and gets
-nothing from it. `/fleet-comms` opens a pane with the fleet's state as
-`mike fleet status` draws it, then its messages. While the fleet runs, a band above the prompt
-carries the latest message and **NEEDS YOU**, and the status line says **NEEDS YOU** or
-**NOTHING IS MOVING**. A fleet that is done, failed or not yet started raises nothing.
-See [Fleets](fleets/README.md).
-
-In a fleet session whose task has a goal, the mod starts Claude Code's `/goal` with that
-goal after the session's first turn.
 
 ### mike-mail
 
@@ -110,5 +98,4 @@ slug offers the threads. See [Threads](threads.md).
 |---|---|
 | `/mods` or `/seats` is not a command | Run `mike claude-code status`; if `mods:` is missing, run `mike claude-code mods` and restart Claude Code |
 | "No folder of mods was found" | Install mike from a Homebrew or archive build ([Install](install.md)); a build without the mods has nothing to install |
-| `/fleet-comms` does nothing | It is only for a session mike started for a fleet |
 | Status line shows no mail | The mod needs a running mike; see [Troubleshooting](troubleshooting.md) |

@@ -34,9 +34,6 @@ Three flags appear straight under the header when they apply:
 - NOTHING IS MOVING means every open session has been idle for five minutes or more.
 - PROBLEM shows something mike is working through, and whether it was passed to you.
 
-Inside the fleet's own sessions, the [fleet-comms mod](../mods.md#fleet-comms) shows the same
-state and the messages between sessions.
-
 ## Answer a session
 
 A session never stops to ask you a question in its own pane, because the fleet would wait behind

@@ -6,19 +6,19 @@ import { HIDE_COMMAND, chipsOf, columnsOf, commandName, shownButtons, withHidden
 import { LOOK, chipAt, lookOf } from '../hooks/row'
 
 const MANIFEST = JSON.stringify({
-  name: 'fleet-comms',
+  name: 'thread',
   version: '0.2.0',
-  description: 'Shows the messages of the fleet this session works in, read from mike.',
+  description: 'Shows the work threads of the project this session works in, read from mike.',
 })
 const SELF = JSON.stringify({
-  tagline: "The fleet's messages above the prompt",
+  tagline: "The project's threads above the prompt",
   offers: {
-    commands: ['/fleet-comms'],
-    panes: ['Fleet'],
-    bands: ['latest message'],
-    status: ['NEEDS YOU'],
+    commands: ['/thread-board'],
+    panes: ['Threads'],
+    bands: ['latest checkpoint'],
+    status: ['STALE'],
     acts: ['marks you as read'],
-    buttons: [{ label: 'Fleet', command: '/fleet-comms' }, { label: 'no slash', command: 'fleet' }, { command: '/unnamed' }],
+    buttons: [{ label: 'Threads', command: '/thread-board' }, { label: 'no slash', command: 'thread' }, { command: '/unnamed' }],
   },
 })
 
@@ -60,15 +60,15 @@ function twoMods(on: On) {
 }
 
 test('a mod sorts what it adds into what you type, what you see and what it does itself', () => {
-  const entry = entryFrom('/home/u/.claude/mods/fleet-comms', MANIFEST, '/repo/mods/fleet-comms', SELF)
-  expect(entry.tagline).toBe("The fleet's messages above the prompt")
+  const entry = entryFrom('/home/u/.claude/mods/thread', MANIFEST, '/repo/mods/thread', SELF)
+  expect(entry.tagline).toBe("The project's threads above the prompt")
   expect(sourceOf(entry)).toBe('repo')
   expect(columnsOf(entry)).toEqual({
-    type: ['/fleet-comms'],
+    type: ['/thread-board'],
     see: [
-      { where: 'pane', what: 'Fleet' },
-      { where: 'band', what: 'latest message' },
-      { where: 'status', what: 'NEEDS YOU' },
+      { where: 'pane', what: 'Threads' },
+      { where: 'band', what: 'latest checkpoint' },
+      { where: 'status', what: 'STALE' },
     ],
     acts: ['marks you as read'],
   })
@@ -77,22 +77,22 @@ test('a mod sorts what it adds into what you type, what you see and what it does
 })
 
 test('a mod asks for a button above the prompt with a label and a /command; anything else is dropped', () => {
-  const entry = entryFrom('/m/fleet-comms', MANIFEST, undefined, SELF)
-  expect(entry.offers?.buttons).toEqual([{ label: 'Fleet', command: '/fleet-comms' }])
+  const entry = entryFrom('/m/thread', MANIFEST, undefined, SELF)
+  expect(entry.offers?.buttons).toEqual([{ label: 'Threads', command: '/thread-board' }])
   const plain = entryFrom('/x/plain', undefined, undefined, JSON.stringify({ offers: { commands: ['/x'] } }))
   expect(plain.offers?.buttons).toBeUndefined()
   expect(rowOf({ entries: [plain, entry, entryFrom('/x/none', undefined)], others: [] })).toEqual([
-    { label: 'Fleet', command: '/fleet-comms' },
+    { label: 'Threads', command: '/thread-board' },
   ])
 })
 
 test('the text form reads in plain words', () => {
-  const entry = entryFrom('/home/u/.claude/mods/fleet-comms', MANIFEST, '/repo/mods/fleet-comms', SELF)
+  const entry = entryFrom('/home/u/.claude/mods/thread', MANIFEST, '/repo/mods/thread', SELF)
   const text = describe({ entries: [entry], others: ['zeta', 'alpha'] })
   expect(text).toContain('3 mods loaded in this session')
-  expect(text).toContain('fleet-comms 0.2.0  (repo/mods/fleet-comms)')
-  expect(text).toContain('/command  /fleet-comms')
-  expect(text).toContain('produces  Fleet (pane), latest message (band), NEEDS YOU (status)')
+  expect(text).toContain('thread 0.2.0  (repo/mods/thread)')
+  expect(text).toContain('/command  /thread-board')
+  expect(text).toContain('produces  Threads (pane), latest checkpoint (band), STALE (status)')
   expect(text).toContain('auto      marks you as read')
   expect(text).toContain('+ 2 more from a marketplace or --plugin-dir: alpha, zeta')
 })
@@ -108,10 +108,10 @@ test('a mod with no manifest or a broken one still shows, by folder name', () =>
 })
 
 test('the filter matches the name, the tagline and anything a mod adds', () => {
-  const entry = entryFrom('/m/fleet-comms', MANIFEST, undefined, SELF)
+  const entry = entryFrom('/m/thread', MANIFEST, undefined, SELF)
   expect(matches(entry, '')).toBe(true)
-  expect(matches(entry, 'FLEET')).toBe(true)
-  expect(matches(entry, 'needs you')).toBe(true)
+  expect(matches(entry, 'THREADS')).toBe(true)
+  expect(matches(entry, 'stale')).toBe(true)
   expect(matches(entry, 'telemetry')).toBe(false)
 })
 
@@ -119,10 +119,10 @@ test('mods group as this project first, then each family, then the global rest',
   const family = (name: string) => entryFrom(`/g/${name}`, JSON.stringify({ name }), undefined, JSON.stringify({ family: 'mike' }))
   const loose = entryFrom('/g/mods', JSON.stringify({ name: 'mods' }))
   const local = entryFrom('/p/app/.claude/skills/deploy', JSON.stringify({ name: 'deploy' }), undefined, JSON.stringify({ family: 'mike' }), 'project')
-  const groups = groupsOf({ entries: [loose, family('mike-mail'), local, family('fleet-comms')], others: [], project: 'app' })
+  const groups = groupsOf({ entries: [loose, family('mike-mail'), local, family('thread')], others: [], project: 'app' })
   expect(groups.map(g => [g.title, g.entries.map(e => e.name)])).toEqual([
     ['This project · app', ['deploy']],
-    ['mike', ['fleet-comms', 'mike-mail']],
+    ['mike', ['mike-mail', 'thread']],
     ['Global', ['mods']],
   ])
 })
@@ -250,7 +250,7 @@ test('chips are hit by column: each is its label plus a space each side, one spa
   expect(lookOf(chips[2]!, 2, rest)).toEqual(LOOK.dim)
   expect(lookOf(chips[0]!, 0, { hover: 0, down: null })).toEqual(LOOK.hover)
   expect(lookOf(chips[0]!, 0, { hover: 0, down: 0 })).toEqual(LOOK.down)
-  expect(lookOf({ label: 'Fleet', command: '/fleet-comms', alert: true }, 0, rest)).toEqual(LOOK.alert)
+  expect(lookOf({ label: 'Threads', command: '/thread-board', alert: true }, 0, rest)).toEqual(LOOK.alert)
   expect(pressedCommand({ press: '/inbox' }, chips)).toBe('/inbox')
   expect(pressedCommand({ press: '/rm -rf' }, chips)).toBeNull()
   expect(pressedCommand('nope', chips)).toBeNull()
@@ -316,12 +316,12 @@ test('a chip whose command its mod hides is not drawn, and comes back when the m
 })
 
 test('which chips are drawn follows the hidden commands, by command name', () => {
-  const buttons = [{ label: 'Fleet', command: '/fleet-comms' }, { label: 'Mods', command: '/mods' }]
+  const buttons = [{ label: 'Threads', command: '/thread-board' }, { label: 'Mods', command: '/mods' }]
   expect(commandName('/mods buttons')).toBe('mods')
-  expect(shownButtons(buttons, ['fleet-comms'])).toEqual([{ label: 'Mods', command: '/mods' }])
-  expect(withHidden([], 'fleet-comms', true)).toEqual(['fleet-comms'])
-  expect(withHidden(['fleet-comms'], 'fleet-comms', true)).toBeNull()
-  expect(withHidden(['fleet-comms'], 'fleet-comms', false)).toEqual([])
+  expect(shownButtons(buttons, ['thread-board'])).toEqual([{ label: 'Mods', command: '/mods' }])
+  expect(withHidden([], 'thread-board', true)).toEqual(['thread-board'])
+  expect(withHidden(['thread-board'], 'thread-board', true)).toBeNull()
+  expect(withHidden(['thread-board'], 'thread-board', false)).toEqual([])
   expect(withHidden([], 'mods', false)).toBeNull()
 })
 

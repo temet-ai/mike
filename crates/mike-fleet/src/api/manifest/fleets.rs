@@ -134,7 +134,7 @@ pub const ROUTES: &[RouteEntry] = &[
         "POST",
         "/api/fleets/{fleet}/seats/{session}/stop-facts",
         Coverage::Exempt {
-            reason: "fleet-comms mod only",
+            reason: "no session asks for it",
         },
     ),
 ];

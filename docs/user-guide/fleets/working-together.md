@@ -148,6 +148,4 @@ than a person, and a failure reaches the owner of the file without anyone sortin
 
 You can read every message between the sessions while the fleet runs. Open **Comms** in the web
 UI, <http://localhost:9990/comms>, for every conversation in the project; see
-[Read messages between sessions](../reading-sessions.md#read-messages-between-sessions). Inside a
-fleet's own sessions, the [fleet-comms mod](../mods.md#fleet-comms) shows the newest message
-above the prompt.
+[Read messages between sessions](../reading-sessions.md#read-messages-between-sessions).

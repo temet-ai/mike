@@ -22,17 +22,17 @@ element's props in `mods/<name>/.claude-plugin/types/claude-code/index.d.ts` (`B
 - **Everything the eye needs, without clicking.** Show each item's description in its row; do not
   hide the overview behind selecting a row.
 - **Mouse and keyboard both.** Anything that looks pressable is a `Button`.
-- **Action buttons are bracketed.** Asked whether fleet-comms' buttons should read `[ Hide details ]`
+- **Action buttons are bracketed.** Asked whether a pane's buttons should read `[ Hide details ]`
   or `s: Hide details`, he chose "[Hide details]". Give an action Button `variant="secondary"` (one
   `"primary"` for the main action, e.g. a confirming "Yes, stop") and keep its `hotkey`. An item
   inside a table that is itself the thing (a `/command` to run, a task id to open) stays `plain`
   with an underline hover, so the table still reads as a table.
 - **Hover and visible structure.** Rows have visible borders, and the one under the pointer lights up.
 - **Group related things** under a heading (this project, a family, global).
-- **An alarm carries its resolution.** On fleet-comms' NO SEAT IS OPEN he said: "if that is
+- **An alarm carries its resolution.** On a pane's NO SEAT IS OPEN he said: "if that is
   supposed to be a call to action..there needs to be a call to action resolution". An alarm in a
   pane, band, status line or toast says why it holds and is drawn with the Button that resolves it
-  (Stop fleet, with a confirming second press) and a Dismiss keyed on its content, so it goes quiet
+  (a Stop button, with a confirming second press) and a Dismiss keyed on its content, so it goes quiet
   until it changes. Without those it is a note, not an alarm.
 
 ## What the terminal actually does

@@ -1,7 +1,7 @@
 ---
 name: mod-authoring
-description: Write or change a Claude Code mod (a plugin of function hooks) that lives in this repository's mods/ folder - mike, fleet-comms, mike-mail, thread, wiretap, mods, or a new one. Covers the folder layout, the mod.json self-description and family, where the API types are, the reload loop, and which Claude Code mod documentation page answers which question. Use before creating a mod, adding a command, pane, band, status line item or hook to one, or when a mod does nothing and you need to know why. For drawing see mod-interface, for tests mod-testing, for installing mod-shipping.
-argument-hint: <mod name, e.g. mods or fleet-comms>
+description: Write or change a Claude Code mod (a plugin of function hooks) that lives in this repository's mods/ folder - mike, mike-mail, thread, wiretap, mods, or a new one. Covers the folder layout, the mod.json self-description and family, where the API types are, the reload loop, and which Claude Code mod documentation page answers which question. Use before creating a mod, adding a command, pane, band, status line item or hook to one, or when a mod does nothing and you need to know why. For drawing see mod-interface, for tests mod-testing, for installing mod-shipping.
+argument-hint: <mod name, e.g. mods or thread>
 ---
 
 # Writing a mod in this repository
@@ -77,9 +77,8 @@ name the same `family` are listed together; every mod here except `mods` is in `
 arguments, so a command that needs an argument gets no button.
 
 A mod that draws in the band above the prompt keeps what the mods after it draw there: it puts
-`await next(e)` among the children of its tree instead of returning its own tree alone (see
-`over` in `fleet-comms/hooks/register.tsx`). A tree returned on its own replaces the row of
-buttons and every later mod's band.
+`await next(e)` among the children of its tree instead of returning its own tree alone. A
+tree returned on its own replaces the row of buttons and every later mod's band.
 
 Every save under `mods/` reloads the mod in every open session. A `$.state` key missing from
 `types/index.d.ts` fails `claude plugin validate`.
@@ -94,5 +93,4 @@ Every save under `mods/` reloads the mod in every open session. A `$.state` key 
   project's settings.
 - `$.command.run` is refused inside a `command.run` hook: "it would wait on the turn this hook is
   holding; answer { text } instead, or run it from a later event (turn.complete)". Run a command
-  from `turn.complete` or a timer, as fleet-comms arms the built-in `/goal` (`armGoal` in its
-  `register.tsx`).
+  from `turn.complete` or a timer.
