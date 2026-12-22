@@ -139,10 +139,7 @@ pub enum AlarmKind {
     GoldLabelByAgent,
     EmbeddingDrift,
     JudgeCallLoop,
-    SteerQuestionEligible,
     SteerQuestionDemoted,
-    SteerHoldbackHarm,
-    SteerWrongWakeCeiling,
     ShadowDisagreement,
     MetricDrop,
 }
@@ -162,12 +159,6 @@ impl AlarmKind {
         AlarmKind::ShadowDisagreement,
         AlarmKind::MetricDrop,
     ];
-    pub const STEER: [AlarmKind; 4] = [
-        AlarmKind::SteerQuestionEligible,
-        AlarmKind::SteerQuestionDemoted,
-        AlarmKind::SteerHoldbackHarm,
-        AlarmKind::SteerWrongWakeCeiling,
-    ];
 
     pub fn code(self) -> &'static str {
         match self {
@@ -180,10 +171,7 @@ impl AlarmKind {
             Self::GoldLabelByAgent => "gold_label_by_agent",
             Self::EmbeddingDrift => "embedding_drift",
             Self::JudgeCallLoop => "judge_call_loop",
-            Self::SteerQuestionEligible => "steer_question_eligible",
             Self::SteerQuestionDemoted => "steer_question_demoted",
-            Self::SteerHoldbackHarm => "steer_holdback_harm",
-            Self::SteerWrongWakeCeiling => "steer_wrong_wake_ceiling",
             Self::ShadowDisagreement => "shadow_disagreement",
             Self::MetricDrop => "metric_drop",
         }
@@ -193,8 +181,7 @@ impl AlarmKind {
         [
             Self::OPERATIONAL.as_slice(),
             Self::DAILY.as_slice(),
-            &[Self::EmbeddingDrift],
-            Self::STEER.as_slice(),
+            &[Self::EmbeddingDrift, Self::SteerQuestionDemoted],
         ]
         .concat()
         .into_iter()

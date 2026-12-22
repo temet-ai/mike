@@ -17,7 +17,6 @@ pub(crate) static WORKERS: &[WorkerSpec] = &[
     crate::analysis::phrase_worker::WORKER,
     crate::memory_keeper::worker::WORKER,
     crate::steerer::structural::wiring_worker::WORKER,
-    crate::quiescence_worker::WORKER,
     crate::quiescence_worker::proposer_tick::WORKER,
     crate::injected_replay::store::WORKER,
     crate::steerer::reply_label::demotion::WORKER,
@@ -55,8 +54,6 @@ pub(crate) static WORKERS: &[WorkerSpec] = &[
     crate::db_cost::WORKER,
     crate::search_events::worker::WORKER,
     crate::analysis::rerank::warmup::WORKER,
-    crate::rerank_nightly::WORKER,
-    crate::rerank_nightly::PAIRS,
     crate::judge_worker::supply_verdict::WORKER,
     crate::project_review::worker::WORKER,
     crate::session_jobs::TURN,
@@ -65,7 +62,6 @@ pub(crate) static WORKERS: &[WorkerSpec] = &[
     crate::session_jobs::INTAKE,
     crate::session_jobs::STEER,
     crate::session_jobs::DELIVERY,
-    crate::session_jobs::GUARD,
     crate::session_jobs::REPLY,
     crate::session_jobs::PROPOSAL,
 ];
@@ -77,6 +73,8 @@ pub(crate) fn scheduled_job_name(job: &str) -> String {
 pub(crate) fn expected_names() -> Vec<String> {
     WORKERS
         .iter()
+        .copied()
+        .chain(crate::parts::job_records())
         .map(|spec| spec.name.to_owned())
         .chain(
             crate::scheduled_jobs::JOBS

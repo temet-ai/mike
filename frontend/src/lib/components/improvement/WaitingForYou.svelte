@@ -1,14 +1,14 @@
 <!--
 @component
-What is waiting on you, as three tabs with counts: Lessons, Nudges and Directives. The tabs are
-always rendered, even when every count is 0; each panel carries its own empty line. Pure layout
-over three already-resolved panels passed as snippets. The caller owns which tab is open (it keeps
-it in the URL).
+What is waiting on you, as two tabs with counts: Lessons and Directives. The tabs are always
+rendered, even when every count is 0; each panel carries its own empty line. Pure layout over two
+already-resolved panels passed as snippets. The caller owns which tab is open (it keeps it in the
+URL).
 -->
 <script module lang="ts">
-	export type WaitingTab = 'lessons' | 'nudges' | 'directives';
+	export type WaitingTab = 'lessons' | 'directives';
 
-	export const WAITING_TABS: readonly WaitingTab[] = ['lessons', 'nudges', 'directives'];
+	export const WAITING_TABS: readonly WaitingTab[] = ['lessons', 'directives'];
 
 	export function isWaitingTab(value: string | null): value is WaitingTab {
 		return value !== null && (WAITING_TABS as readonly string[]).includes(value);
@@ -20,14 +20,13 @@ it in the URL).
 	import * as Tabs from '$lib/components/ui/tabs';
 
 	interface Props {
-		counts: { lessons: number; nudges: number; directives: number };
+		counts: { lessons: number; directives: number };
 		tab: WaitingTab;
 		lessons: Snippet;
-		nudges: Snippet;
 		directives: Snippet;
 	}
 
-	let { counts, tab = $bindable(), lessons, nudges, directives }: Props = $props();
+	let { counts, tab = $bindable(), lessons, directives }: Props = $props();
 </script>
 
 <div class="wfy" data-slot="waiting-for-you">
@@ -44,16 +43,12 @@ it in the URL).
 				<Tabs.Trigger value="lessons">
 					Lessons<span class="wfy-count">{counts.lessons}</span>
 				</Tabs.Trigger>
-				<Tabs.Trigger value="nudges">
-					Nudges<span class="wfy-count">{counts.nudges}</span>
-				</Tabs.Trigger>
 				<Tabs.Trigger value="directives">
 					Directives<span class="wfy-count">{counts.directives}</span>
 				</Tabs.Trigger>
 			</Tabs.List>
 		</div>
 		<Tabs.Content value="lessons">{@render lessons()}</Tabs.Content>
-		<Tabs.Content value="nudges">{@render nudges()}</Tabs.Content>
 		<Tabs.Content value="directives">{@render directives()}</Tabs.Content>
 	</Tabs.Root>
 </div>

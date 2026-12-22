@@ -33,6 +33,13 @@ async fn reading(state: &AppState) -> anyhow::Result<OutageReading> {
         .ok_or_else(|| anyhow::anyhow!("persistence is configured"))
 }
 
+async fn reading_of_a_starved_capture_pool(state: &AppState) -> anyhow::Result<OutageReading> {
+    tokio::time::pause();
+    let during = reading(state).await;
+    tokio::time::resume();
+    during
+}
+
 #[tokio::test]
 async fn a_starved_background_pool_is_not_a_capture_outage() -> anyhow::Result<()> {
     let Some(db) = acquire_ephemeral_db().await? else {
@@ -72,8 +79,8 @@ async fn saved_capture_writes_answer_the_outage_check_without_a_ping() -> anyhow
     let (state, persist) = refresher_state_on_background_pool(&db).await?;
     write_one_capture(&persist).await?;
     let stall = starve_pool(persist.capture().pool(), HOLD).await?;
-    let busy = reading(&state).await;
-    let idle = reading(&state).await;
+    let busy = reading_of_a_starved_capture_pool(&state).await;
+    let idle = reading_of_a_starved_capture_pool(&state).await;
     stall.abort();
     assert_eq!(
         busy?,
@@ -99,7 +106,7 @@ async fn a_failed_capture_write_still_asks_the_database() -> anyhow::Result<()> 
     write_one_capture(&persist).await?;
     persist.note_capture_write_outcome::<()>(&Err(sqlx::Error::PoolTimedOut.into()));
     let stall = starve_pool(persist.capture().pool(), HOLD).await?;
-    let during = reading(&state).await;
+    let during = reading_of_a_starved_capture_pool(&state).await;
     stall.abort();
     assert_eq!(
         during?,
@@ -117,7 +124,7 @@ async fn a_starved_capture_pool_reads_slow_not_unanswered() -> anyhow::Result<()
     };
     let (state, persist) = refresher_state_on_background_pool(&db).await?;
     let stall = starve_pool(persist.capture().pool(), HOLD).await?;
-    let during = reading(&state).await;
+    let during = reading_of_a_starved_capture_pool(&state).await;
     stall.abort();
     assert_eq!(
         during?,

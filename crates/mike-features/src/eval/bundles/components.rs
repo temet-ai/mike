@@ -69,7 +69,6 @@ pub struct SteererComponentInputs<'a> {
     pub prompt: &'a SteererPrompt,
     pub fleet_default_model: &'a str,
     pub overlay: &'a SettingsOverlay,
-    pub extras: Option<Value>,
 }
 
 fn gate_block(steerer: &Steerer) -> Value {
@@ -77,7 +76,7 @@ fn gate_block(steerer: &Steerer) -> Value {
         return Value::Null;
     }
     json!({
-        "probe_sha256": fingerprint::gate_probe(steerer.pattern.as_deref().unwrap_or_default(), &steerer.kind),
+        "probe_sha256": fingerprint::gate_probe(steerer.pattern.as_deref().unwrap_or_default()),
     })
 }
 
@@ -108,8 +107,6 @@ pub fn steerer_components(inputs: &SteererComponentInputs<'_>) -> Value {
         "params": {
             "confidence_threshold": steerer.params.confidence_threshold,
             "debounce_turns": steerer.params.debounce_turns,
-            "arming_window_turns": steerer.params.arming_window_turns,
-            "suppress_first_n_turns": steerer.params.suppress_first_n_turns,
         },
         "model_effective": model_effective,
         "system_prompt": inputs.prompt.text,
@@ -118,27 +115,14 @@ pub fn steerer_components(inputs: &SteererComponentInputs<'_>) -> Value {
         "reasoning_effort": llm.reasoning_effort,
         "max_output_tokens": llm.max_output_tokens,
         "input_builder": {
-            "probe_sha256": fingerprint::steerer_probe(
-                &steerer.kind,
-                &steerer.trigger_point,
-                &inputs.overlay.steerer_verifier_input_budget,
-            ),
+            "probe_sha256": fingerprint::steerer_probe(&steerer.trigger_point),
         },
     });
     let gate = gate_block(steerer);
-    if let Some(map) = components.as_object_mut() {
-        if !gate.is_null() {
-            map.insert("gate".to_owned(), gate);
-        }
-        if steerer.kind == "verifier" {
-            map.insert(
-                "verifier_input_budget".to_owned(),
-                json!(inputs.overlay.steerer_verifier_input_budget),
-            );
-        }
-        if let Some(extras) = &inputs.extras {
-            map.insert("calibration".to_owned(), extras.clone());
-        }
+    if !gate.is_null()
+        && let Some(map) = components.as_object_mut()
+    {
+        map.insert("gate".to_owned(), gate);
     }
     components
 }

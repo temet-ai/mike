@@ -11,7 +11,7 @@ const AUTO_ENROLLED: [&str; 3] = [
     "monitor-over-sleep",
     "tee-then-slice-gates",
 ];
-const UNTOUCHED: [&str; 3] = ["verifier", "no-cat-in-bash", "no-full-spill-read"];
+const UNTOUCHED: [&str; 2] = ["no-cat-in-bash", "no-full-spill-read"];
 
 type SteererFlags = (String, bool, bool);
 type SteererStamp = (String, DateTime<Utc>);

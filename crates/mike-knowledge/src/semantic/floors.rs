@@ -109,7 +109,3 @@ pub fn floor_status(n_pairs: i64, first_for_key: bool) -> &'static str {
         "monitoring"
     }
 }
-
-pub fn promotion_refused(pair: &str, llm_facing_pairs: &[&str], rebundle: bool) -> bool {
-    !rebundle && llm_facing_pairs.contains(&pair)
-}

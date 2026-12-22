@@ -5,7 +5,6 @@
 	import type { CollapseStore } from '$lib/stores/collapseState.svelte';
 	import { formatRelative } from '$lib/time';
 	import {
-		TURN_GUARD_POINT,
 		modeIsSetting,
 		offReason,
 		type DecisionMode,
@@ -24,7 +23,6 @@
 		rightCell,
 		rowLabel
 	} from '$lib/decisions/calibration';
-	import { formatInterval, wilson } from '$lib/decisions/wilson';
 	import FilteredEmptyState from '$lib/components/shared/FilteredEmptyState.svelte';
 	import LoadErrorBanner from '$lib/components/shared/LoadErrorBanner.svelte';
 	import SearchField from '$lib/components/shared/SearchField.svelte';
@@ -62,7 +60,7 @@
 		{
 			key: 'point',
 			label: 'Point',
-			tip: 'The point id, for example turn_guard_precheck.',
+			tip: 'The point id, for example turn_judge.',
 			numeric: false
 		},
 		{
@@ -93,7 +91,7 @@
 		{
 			key: 'right',
 			label: 'Right',
-			tip: 'Applied answers that the labeller judged right, with a 95% interval. For the turn-guard pre-check, held nudges that were labelled wrong, so the hold was correct.',
+			tip: 'Applied answers that the labeller judged right, with a 95% interval.',
 			numeric: true
 		},
 		{ key: 'spend', label: 'Spend', tip: 'Spend in the window.', numeric: true },
@@ -151,12 +149,7 @@
 		return row.mode === 'off';
 	}
 	function modeTip(row: DecisionPointRow): string {
-		return row.point === TURN_GUARD_POINT
-			? 'Set in decisions.turn_guard.mode.'
-			: `Set by ${row.mode_source}.`;
-	}
-	function intervalOf(wins: number, total: number): string {
-		return formatInterval(wilson(wins, total));
+		return `Set by ${row.mode_source}.`;
 	}
 	/** A count with thousands separators. */
 	function count(value: number): string {
@@ -350,19 +343,7 @@
 												<span class="dcp-cell dcp-num" role="cell">{failOpenPercent(row)}</span>
 												<span class="dcp-cell dcp-num" role="cell">{fixed(score.auroc)}</span>
 												<span class="dcp-cell dcp-num" role="cell">
-													{#if right.holdSide}
-														<Tooltip
-															text="Held nudges that were labelled wrong, so the hold was correct."
-														>
-															{#snippet child({ props })}
-																<span class="dcp-tip" {...props}>
-																	{right.counts}{right.interval === '' ? '' : ` ${right.interval}`}
-																</span>
-															{/snippet}
-														</Tooltip>
-													{:else}
-														{right.counts}{right.interval === '' ? '' : ` ${right.interval}`}
-													{/if}
+													{right.counts}{right.interval === '' ? '' : ` ${right.interval}`}
 												</span>
 												<span class="dcp-cell dcp-num" role="cell">
 													{formatSpend(score.counts.cost_usd)}
@@ -421,22 +402,6 @@
 															<dd>{count(score.counts.refused)}</dd>
 															<dt>Question refusals</dt>
 															<dd>{count(score.counts.question_refusals)}</dd>
-															{#if row.point === TURN_GUARD_POINT}
-																<dt>Held, labelled</dt>
-																<dd>{count(score.held_labelled)}</dd>
-																<dt>Held, labelled wrong</dt>
-																<dd>
-																	{count(score.held_wrong)}
-																	{intervalOf(score.held_wrong, score.held_labelled)}
-																</dd>
-																<dt>Sent, labelled</dt>
-																<dd>{score.sent_labelled}</dd>
-																<dt>Sent, labelled right</dt>
-																<dd>
-																	{score.sent_right}
-																	{intervalOf(score.sent_right, score.sent_labelled)}
-																</dd>
-															{/if}
 														</dl>
 													{/if}
 												</div>

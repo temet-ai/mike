@@ -76,13 +76,6 @@ pub(super) const ROUTES: &[RouteEntry] = &[
         Coverage::Tool("read_project_knowledge"),
     ),
     route(
-        "POST",
-        "/api/knowledge/rerank-pass",
-        Coverage::Exempt {
-            reason: "operator runs the overnight rerank pass now",
-        },
-    ),
-    route(
         "GET",
         "/api/knowledge/kinds",
         Coverage::Exempt {
@@ -125,10 +118,6 @@ pub(super) const ROUTES: &[RouteEntry] = &[
         },
     ),
 ];
-
-pub(super) fn register_waited(router: Router<AppState>) -> Router<AppState> {
-    router.route("/api/knowledge/rerank-pass", post(api::rerank_pass))
-}
 
 pub(super) fn register(router: Router<AppState>) -> Router<AppState> {
     router

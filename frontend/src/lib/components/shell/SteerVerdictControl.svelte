@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { labelEvaluation } from '$lib/api/steerQuestions';
+	import { labelEvaluation } from '$lib/api/steering';
 
 	let { evaluationUuid }: { evaluationUuid: string } = $props();
 
@@ -41,9 +41,6 @@
 		aria-label="Note on this steer"
 		bind:value={note}
 	/>
-	{#if saved === 'wrong'}
-		<span class="text-micro text-[var(--text-3)]">A pending wake for this fire is cancelled.</span>
-	{/if}
 	{#if saveError}
 		<span class="text-micro text-[var(--text-3)]" role="alert">{saveError}</span>
 	{/if}

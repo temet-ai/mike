@@ -1,6 +1,6 @@
 ---
 name: inspect-route
-description: Add a route to mike's inspect API (crates/mike/src/api/) and its manifest entry, and, when a client such as tether takes over what a proxy pipeline stage adds, make that stage stand aside for the session with a `*_served_by_client` outcome. Use whenever you add or move an /api/* handler, a new api/manifest/<group>.rs module, a Coverage::Exempt entry, a "served by client" mark, or a test that a stage declines for one session and still runs for another.
+description: Add a route to mike's inspect API in its feature's part.rs, and, when a client such as tether takes over what a proxy pipeline stage adds, make that stage stand aside for the session with a `*_served_by_client` outcome. Use whenever you add or move an /api/* handler, a Coverage::Exempt entry, a "served by client" mark, or a test that a stage declines for one session and still runs for another.
 ---
 
 # Inspect route, and a stage that stands aside
@@ -11,10 +11,10 @@ The worked example is `POST /api/sessions/{id}/context`: read
 
 ## 1. The handler
 
-- One module per route: `crates/mike/src/api/<route>.rs`, tests in `api/<route>/tests.rs`
-  declared at its foot with `#[cfg(test)] mod tests;`. Add `pub(crate) mod <route>;` to
-  `api/mod.rs` in alphabetical order (that list is shared; add only your line).
-- Take `State(state): State<AppState>`, `Path(id): Path<String>`, then `Json(body)` or
+- The handler lives in the `api/` of the crate that holds the feature, with its tests in a sibling file;
+  `scripts/lint-rust-architecture` refuses axum elsewhere.
+- Take `State(state)` of the feature's own layer (`KnowledgeState`, `LaunchState`, `BaseState`;
+  `AppState` only from `mike-features` up), `Path(id): Path<String>`, then `Json(body)` or
   `Query(q)`; return `Result<Json<Answer>, StatusCode>`.
 - First line: `let Ok(session) = Uuid::parse_str(&id) else { return Err(StatusCode::BAD_REQUEST); };`.
   An unknown named thing (tool, agent) is `StatusCode::NOT_FOUND`; an unknown project is a
@@ -22,19 +22,21 @@ The worked example is `POST /api/sessions/{id}/context`: read
 - Render text with the stage's own builder function, never a copy of its format string, so
   the route and the stage cannot drift. If the builder is private, widen it to `pub(crate)`.
 
-## 2. The manifest
+## 2. The declaration
 
-Routes are declared twice, and a test checks the two agree.
+The route is one entry in `routes` of the feature's `part.rs`
+([ADR 0005](../../../docs/adr/0005-parts.md); `crates/mike-knowledge/src/rerank_nightly/part.rs` is
+the example):
 
-- A group lives in `api/manifest/<group>.rs`: `pub(super) const ROUTES: &[RouteEntry]` and
-  `pub(super) fn register(router: Router<AppState>) -> Router<AppState>`.
-  `api/manifest/lesson_delivery.rs` is the smallest example to copy.
-- A new group needs three lines in `api/manifest.rs`: `mod <group>;` in the module list,
-  `<group>::ROUTES,` in `inspect_route_manifest()`, and
-  `let router = <group>::register(router);` in `local_router()` before `websocket`.
-- A route with no MCP tool is `Coverage::Exempt { reason: "..." }`. The reason names who
-  calls it and why an investigating session has no use for it. mike-mcp's
-  `every_inspect_route_has_mcp_coverage` rejects an empty one.
+```rust
+Route::new(route("POST", "/api/...", Coverage::Exempt { reason: "..." }), handler)
+```
+
+- A feature without a `part.rs` gets one, and one line in `crates/mike/src/parts.rs`. Add nothing to
+  `api/manifest/`.
+- `.waited()` is for an answer that may take longer than the request time limit.
+- The reason names who calls the route and why an investigating session has no use for it.
+  `scripts/cx nextest run -p mike parts::` names a route with an empty one.
 
 ## 3. The stand-aside mark
 

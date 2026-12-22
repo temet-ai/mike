@@ -11,7 +11,6 @@ pub mod rollup;
 pub mod shift;
 pub mod sql_accuracy;
 pub mod sql_base_rate;
-pub mod sql_guard_calibration;
 pub mod sql_label_mix;
 pub mod sql_steer_calibration;
 pub mod types;
@@ -26,9 +25,8 @@ pub use types::{
 
 #[cfg(test)]
 mod tests {
-    const SOURCES: [&str; 8] = [
+    const SOURCES: [&str; 7] = [
         include_str!("sql_accuracy.rs"),
-        include_str!("sql_guard_calibration.rs"),
         include_str!("sql_label_mix.rs"),
         include_str!("sql_base_rate.rs"),
         include_str!("sql_steer_calibration.rs"),

@@ -15,14 +15,14 @@ export const MIKE_CHIP_KEYS = [
 	'extract',
 	'persist',
 	'judge',
-	'verifier',
+	'steerer',
 	'embed',
 	'mailbox',
 	'upkeep'
 ] as const;
 export type MikeChip = (typeof MIKE_CHIP_KEYS)[number];
 
-export const EVALUATIVE_CHIPS: ReadonlySet<MikeChip> = new Set(['judge', 'verifier', 'embed']);
+export const EVALUATIVE_CHIPS: ReadonlySet<MikeChip> = new Set(['judge', 'steerer', 'embed']);
 
 function chipForManifestStage(activity: ChipEvidence): MikeChip {
 	const stage = activity.metadata.stage;
@@ -33,7 +33,7 @@ function chipForManifestStage(activity: ChipEvidence): MikeChip {
 
 function chipForLlmCallRole(role: string | null): MikeChip | null {
 	if (role === 'judge') return 'judge';
-	if (role === 'steerer' || role === 'verifier') return 'verifier';
+	if (role === 'steerer') return 'steerer';
 	return null;
 }
 
@@ -49,7 +49,7 @@ export function chipForActivity(activity: ChipEvidence): MikeChip | null {
 			return 'embed';
 		case 'verifier_evaluations':
 		case 'interventions':
-			return 'verifier';
+			return 'steerer';
 		case 'messages':
 			return 'mailbox';
 		case 'consolidation':

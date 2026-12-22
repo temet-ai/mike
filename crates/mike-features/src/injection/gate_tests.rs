@@ -19,7 +19,7 @@ fn lesson(payload: &str) -> SystemReminder {
 fn steerer(payload: &str) -> SystemReminder {
     SystemReminder {
         source: ReminderSource::Steerer {
-            kind: "verifier".to_string(),
+            kind: "refocus".to_string(),
             intervention_uuid: Uuid::new_v4().to_string(),
             advisory: false,
         },

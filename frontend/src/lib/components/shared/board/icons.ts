@@ -32,7 +32,7 @@ export type IconKey =
 	| 'lessons'
 	| 'judge'
 	| 'embed'
-	| 'verifier'
+	| 'steerer'
 	| 'mailbox'
 	| 'analyzers'
 	| 'upkeep'
@@ -80,7 +80,7 @@ const RAW: Partial<Record<IconKey, string>> = {
 	embed: svg(
 		'<circle cx="4" cy="4" r="1.2"></circle><circle cx="12" cy="4" r="1.2"></circle><circle cx="4" cy="12" r="1.2"></circle><circle cx="12" cy="12" r="1.2"></circle><circle cx="8" cy="8" r="1.2"></circle>'
 	),
-	verifier: svg('<circle cx="8" cy="8" r="6"></circle><path d="M5 8l2 2 4-4"></path>'),
+	steerer: svg('<circle cx="8" cy="8" r="6"></circle><path d="M5 8l2 2 4-4"></path>'),
 	mailbox: svg(
 		'<path d="M2 9h3.5l1 2h3l1-2H14"></path><path d="M2 9V4h12v5"></path><path d="M2 9v3h12V9"></path>'
 	),

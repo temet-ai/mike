@@ -63,14 +63,6 @@ impl InspectClient {
         }
         self.get_json("/api/diagnostics/findings", &query).await
     }
-
-    pub(crate) async fn get_verifier_rate(&self, project: Option<&str>) -> Result<Value, McpError> {
-        let mut q: Vec<(&'static str, String)> = Vec::new();
-        if let Some(p) = project {
-            q.push(("project", p.to_string()));
-        }
-        self.get_json("/api/steering/verifier-rate", &q).await
-    }
 }
 
 #[cfg(test)]

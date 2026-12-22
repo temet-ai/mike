@@ -81,7 +81,7 @@ async fn select_candidates_includes_low_confidence_but_excludes_unresolved_and_a
         ..ProposerSettings::default()
     };
     let candidates = select_candidates(&f.handle, &settings).await?;
-    let ids: Vec<i64> = candidates.iter().map(|c| c.verdict_id).collect();
+    let ids: Vec<i64> = candidates.iter().map(|c| c.source.id()).collect();
     assert_eq!(ids, vec![high_confidence, low_confidence]);
     f.db.cleanup().await?;
     Ok(())
@@ -103,7 +103,7 @@ async fn select_candidates_batch_is_not_capped_by_a_tiny_max_per_day() -> anyhow
         ..ProposerSettings::default()
     };
     let candidates = select_candidates(&f.handle, &settings).await?;
-    let ids: Vec<i64> = candidates.iter().map(|c| c.verdict_id).collect();
+    let ids: Vec<i64> = candidates.iter().map(|c| c.source.id()).collect();
     assert_eq!(
         ids,
         vec![low_a, low_b, low_c, high],

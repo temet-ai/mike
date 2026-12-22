@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO memory.lessons\n                (project_id, kind_id, text, text_sha256, topic, stage_id, source_turn_id,\n                 source_id, agent_id, agent_instance_id, session_id, request_id,\n                 created_at, expires_at, embedding, embedding_model, embedded_at,\n                 audience, machine_uuid, placement_id, placed_at, placement_reason,\n                 placement_covered_by, audience_role)\n           SELECT o.project_id, o.kind_id, r.text, decode(r.sha, 'hex'), o.topic,\n                  o.stage_id, o.source_turn_id, o.source_id, o.agent_id,\n                  o.agent_instance_id, o.session_id, o.request_id,\n                  o.created_at, o.expires_at,\n                  r.embedding::vector, r.model,\n                  CASE WHEN r.embedding IS NULL THEN NULL ELSE now() END,\n                  CASE WHEN o.audience_role IS NULL THEN k.audience ELSE o.audience END,\n                  k.machine_uuid, k.placement_id, k.placed_at, k.placement_reason,\n                  k.placement_covered_by, o.audience_role\n             FROM memory.lessons o\n            CROSS JOIN jsonb_to_recordset($2::jsonb)\n                  AS r(text text, sha text, embedding text, model text)\n             LEFT JOIN memory.lessons k ON k.id = o.id AND $3::boolean\n            WHERE o.id = $1\n        RETURNING id AS \"id!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "memory.lessons",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Jsonb",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "a570c8b8e1e111301c469e6f2742b28f60bc93927142f54aeb1fc56c15d43c3a"
+}

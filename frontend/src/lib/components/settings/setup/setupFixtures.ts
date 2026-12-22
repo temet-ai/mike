@@ -9,7 +9,6 @@ const SWITCHES = [
 	'judge_worker',
 	'session_judge',
 	'judge_lessons',
-	'turn_guard',
 	'weasel_intercept'
 ] as const;
 

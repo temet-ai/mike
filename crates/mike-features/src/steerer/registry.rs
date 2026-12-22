@@ -5,8 +5,6 @@ use crate::store::persistence::steering::SteererRow;
 pub struct SteererParams {
     pub confidence_threshold: f32,
     pub debounce_turns: u32,
-    pub arming_window_turns: u32,
-    pub suppress_first_n_turns: u32,
     pub delivery: RolloutParams,
 }
 
@@ -15,8 +13,6 @@ impl Default for SteererParams {
         Self {
             confidence_threshold: 0.7,
             debounce_turns: 3,
-            arming_window_turns: 3,
-            suppress_first_n_turns: 3,
             delivery: RolloutParams::default(),
         }
     }
@@ -30,12 +26,6 @@ impl SteererParams {
         }
         if let Some(dt) = v.get("debounce_turns").and_then(|v| v.as_u64()) {
             p.debounce_turns = dt as u32;
-        }
-        if let Some(aw) = v.get("arming_window_turns").and_then(|v| v.as_u64()) {
-            p.arming_window_turns = aw as u32;
-        }
-        if let Some(sf) = v.get("suppress_first_n_turns").and_then(|v| v.as_u64()) {
-            p.suppress_first_n_turns = sf as u32;
         }
         p.delivery = RolloutParams::from_json(v);
         p
@@ -130,18 +120,8 @@ impl SteererRegistry {
         self.steerers.iter().filter(|s| s.enabled)
     }
 
-    /// Whether any enabled steerer fires at `trigger_point`. Read from
-    /// memory, so callers check it before any database work for a session.
     pub fn has_enabled_trigger(&self, trigger_point: &str) -> bool {
         self.enabled().any(|s| s.trigger_point == trigger_point)
-    }
-
-    /// The ids of the enabled steerers of `kind`.
-    pub fn enabled_ids_of_kind(&self, kind: &str) -> Vec<i64> {
-        self.enabled()
-            .filter(|s| s.kind == kind)
-            .map(|s| s.id)
-            .collect()
     }
 }
 
@@ -182,8 +162,6 @@ mod tests {
         let steerer = Steerer::try_from(&row).map_err(anyhow::Error::msg)?;
         assert!((steerer.params.confidence_threshold - 0.7).abs() < f32::EPSILON);
         assert_eq!(steerer.params.debounce_turns, 3);
-        assert_eq!(steerer.params.arming_window_turns, 3);
-        assert_eq!(steerer.params.suppress_first_n_turns, 3);
         Ok(())
     }
 
@@ -194,16 +172,12 @@ mod tests {
             true,
             serde_json::json!({
                 "confidence_threshold": 0.85,
-                "debounce_turns": 5,
-                "arming_window_turns": 2,
-                "suppress_first_n_turns": 4
+                "debounce_turns": 5
             }),
         );
         let steerer = Steerer::try_from(&row).map_err(anyhow::Error::msg)?;
         assert!((steerer.params.confidence_threshold - 0.85).abs() < f32::EPSILON);
         assert_eq!(steerer.params.debounce_turns, 5);
-        assert_eq!(steerer.params.arming_window_turns, 2);
-        assert_eq!(steerer.params.suppress_first_n_turns, 4);
         Ok(())
     }
 
@@ -220,8 +194,6 @@ mod tests {
         let steerer = Steerer::try_from(&row).map_err(anyhow::Error::msg)?;
         assert!((steerer.params.confidence_threshold - 0.6).abs() < f32::EPSILON);
         assert_eq!(steerer.params.debounce_turns, 3);
-        assert_eq!(steerer.params.arming_window_turns, 3);
-        assert_eq!(steerer.params.suppress_first_n_turns, 3);
         Ok(())
     }
 
@@ -259,33 +231,15 @@ mod tests {
         assert_eq!(registry.enabled().count(), 0);
     }
 
-    fn steerer(id: i64, enabled: bool, kind: &str, trigger_point: &str) -> SteererRow {
-        SteererRow {
-            kind: kind.to_string(),
+    #[test]
+    fn has_enabled_trigger_ignores_disabled_steerers() {
+        let at = |id, enabled, trigger_point: &str| SteererRow {
             trigger_point: trigger_point.to_string(),
             ..make_row(id, enabled, serde_json::json!({}))
-        }
-    }
-
-    #[test]
-    fn a_disabled_verifier_has_no_criteria_reader() {
-        let registry = SteererRegistry::from_rows(vec![
-            steerer(1, false, "verifier", "turn_end"),
-            steerer(2, true, "refocus", "response"),
-        ]);
-        assert!(registry.enabled_ids_of_kind("verifier").is_empty());
+        };
+        let registry =
+            SteererRegistry::from_rows(vec![at(1, false, "turn_end"), at(2, true, "response")]);
         assert!(registry.has_enabled_trigger("response"));
         assert!(!registry.has_enabled_trigger("turn_end"));
-    }
-
-    #[test]
-    fn an_enabled_verifier_is_found_by_kind() {
-        let registry = SteererRegistry::from_rows(vec![
-            steerer(1, true, "verifier", "turn_end"),
-            steerer(2, true, "verifier", "response"),
-            steerer(3, false, "verifier", "turn_end"),
-        ]);
-        assert_eq!(registry.enabled_ids_of_kind("verifier"), vec![1, 2]);
-        assert!(registry.has_enabled_trigger("turn_end"));
     }
 }

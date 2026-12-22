@@ -19,7 +19,6 @@ See artifacts/2026-09-29/judge-pages-redesign/SPEC.md §1.
 	import CorrectionTrend from '$lib/components/improvement/CorrectionTrend.svelte';
 	import RepeatedAsks from '$lib/components/improvement/RepeatedAsks.svelte';
 	import ActionEffectTable from '$lib/components/improvement/ActionEffectTable.svelte';
-	import GuardWakeList from '$lib/components/improvement/GuardWakeList.svelte';
 	import DirectiveProposalsSection from '$lib/components/memory/DirectiveProposalsSection.svelte';
 	import {
 		approveLessonCandidate,
@@ -31,19 +30,12 @@ See artifacts/2026-09-29/judge-pages-redesign/SPEC.md §1.
 	} from '$lib/api/improvement';
 	import type {
 		ActionEffectItem,
-		GuardWake,
 		ImprovementSummary,
 		LessonCandidate,
 		RejectReason,
 		RepeatsResponse,
 		TrendResponse
 	} from '$lib/api/improvement';
-	import {
-		evaluationUuidsOf,
-		getDeliveredWakes,
-		isJudged,
-		labelGuardEvaluation
-	} from '$lib/api/guardEffect';
 	import { listProposals } from '$lib/api/directiveProposals';
 	import type { AcceptChances, ListOrder } from '$lib/suggestedOrder';
 	import type { DirectiveProposal } from '$lib/api/directiveProposals';
@@ -52,7 +44,7 @@ See artifacts/2026-09-29/judge-pages-redesign/SPEC.md §1.
 	const { data }: { data: ImprovementPageData } = $props();
 
 	// Local mirrors so each section can retry itself without reloading the whole route — same
-	// pattern as routes/memory/+page.svelte. Named distinctly from the `lessons`/`nudges`/
+	// pattern as routes/memory/+page.svelte. Named distinctly from the `lessons`/
 	// `directives` snippet props WaitingForYou expects below: a `{#snippet lessons()}` block would
 	// otherwise shadow a same-named page variable inside its own body.
 	//
@@ -71,10 +63,6 @@ See artifacts/2026-09-29/judge-pages-redesign/SPEC.md §1.
 	let proposalsError = $state<string | null>(data.proposalsError);
 	let proposalOrder = $state<ListOrder>('default');
 	let proposalChances = $state<AcceptChances | undefined>(undefined);
-	// svelte-ignore state_referenced_locally (see note above)
-	let guardWakes = $state<GuardWake[] | null>(data.wakes);
-	// svelte-ignore state_referenced_locally (see note above)
-	let wakesError = $state<string | null>(data.wakesError);
 	// svelte-ignore state_referenced_locally (see note above)
 	let summary = $state<ImprovementSummary | null>(data.summary);
 	// svelte-ignore state_referenced_locally (see note above)
@@ -101,19 +89,11 @@ See artifacts/2026-09-29/judge-pages-redesign/SPEC.md §1.
 			? (summary?.lessonCandidateCount ?? 0)
 			: lessonCandidates.filter((c) => !decided.has(c.id)).length
 	);
-	// Only nudges whose next turn has been judged can be answered now, which the summary's
-	// guard_wakes_unlabelled matches (summary.rs).
-	const nudgesWaiting = $derived(
-		guardWakes === null
-			? (summary?.unlabelledWakeCount ?? 0)
-			: guardWakes.filter((w) => isJudged(w) && w.operatorLabel === null).length
-	);
 	const directivesWaiting = $derived(
 		directiveProposals === null ? (summary?.openProposalCount ?? 0) : directiveProposals.length
 	);
 	const counts = $derived({
 		lessons: lessonsWaiting,
-		nudges: nudgesWaiting,
 		directives: directivesWaiting
 	});
 	const stripSummary = $derived<ImprovementSummary | null>(
@@ -122,7 +102,6 @@ See artifacts/2026-09-29/judge-pages-redesign/SPEC.md §1.
 			: {
 					...summary,
 					lessonCandidateCount: lessonsWaiting,
-					unlabelledWakeCount: nudgesWaiting,
 					openProposalCount: directivesWaiting
 				}
 	);
@@ -133,7 +112,6 @@ See artifacts/2026-09-29/judge-pages-redesign/SPEC.md §1.
 	function defaultTab(): WaitingTab {
 		const initial = untrack(() => counts);
 		if (initial.lessons > 0) return 'lessons';
-		if (initial.nudges > 0) return 'nudges';
 		if (initial.directives > 0) return 'directives';
 		return 'lessons';
 	}
@@ -190,15 +168,6 @@ See artifacts/2026-09-29/judge-pages-redesign/SPEC.md §1.
 		void retryProposals();
 	}
 
-	async function retryWakes(): Promise<void> {
-		wakesError = null;
-		try {
-			guardWakes = (await getDeliveredWakes()).filter((w) => w.operatorLabel === null);
-		} catch (e) {
-			wakesError = e instanceof Error ? e.message : String(e);
-		}
-	}
-
 	async function retryActions(): Promise<void> {
 		actionsError = null;
 		try {
@@ -235,15 +204,6 @@ See artifacts/2026-09-29/judge-pages-redesign/SPEC.md §1.
 		await rejectLessonCandidate(id, reason, note);
 		decided.set(id, 'rejected');
 	}
-
-	async function labelWake(evaluationUuid: string, label: 'right' | 'wrong'): Promise<void> {
-		const wake = (guardWakes ?? []).find((w) => w.evaluationUuid === evaluationUuid);
-		const uuids = wake ? evaluationUuidsOf(wake) : [evaluationUuid];
-		await Promise.all(uuids.map((uuid) => labelGuardEvaluation(uuid, label)));
-		guardWakes = (guardWakes ?? []).map((w) =>
-			w.evaluationUuid === evaluationUuid ? { ...w, operatorLabel: label } : w
-		);
-	}
 </script>
 
 <svelte:head><title>What the judge did — Sessions — mike</title></svelte:head>
@@ -274,15 +234,6 @@ See artifacts/2026-09-29/judge-pages-redesign/SPEC.md §1.
 							onApprove={approveCandidate}
 							onReject={rejectCandidate}
 							onRetry={retryCandidates}
-						/>
-					{/snippet}
-					{#snippet nudges()}
-						<GuardWakeList
-							wakes={guardWakes ?? []}
-							error={wakesError}
-							emptyText="No nudges are waiting for your answer."
-							onLabel={labelWake}
-							onRetry={retryWakes}
 						/>
 					{/snippet}
 					{#snippet directives()}

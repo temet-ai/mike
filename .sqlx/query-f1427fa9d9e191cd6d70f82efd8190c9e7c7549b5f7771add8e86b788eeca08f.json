@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO steering.evaluations\n                           (steerer_id, session_id, operator_turn_id, status, mode, bundle_id,\n                            trigger_point, trigger_request_id, session_input_id)\n                       VALUES ($1, $2, $3, 'dispatched', $4, $5, $6, $7, $8)\n                       ON CONFLICT (session_input_id,question) WHERE session_input_id IS NOT NULL\n                       DO UPDATE SET dispatched_at=now() WHERE evaluations.status='dispatched'\n                       RETURNING uuid AS \"uuid!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "uuid!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "steering.evaluations",
+            "name": "uuid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8",
+        "Text",
+        "Int8",
+        "Text",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f1427fa9d9e191cd6d70f82efd8190c9e7c7549b5f7771add8e86b788eeca08f"
+}

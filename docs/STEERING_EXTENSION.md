@@ -2,7 +2,7 @@
 title: Adding a steerer, a judge question or judge context
 status: active
 created: 2026-10-05
-updated: 2026-12-17
+updated: 2026-12-22
 summary: The shared pieces every steerer and judge uses to decide, word, send and grade a note, and where a new one plugs in.
 ---
 
@@ -10,8 +10,8 @@ summary: The shared pieces every steerer and judge uses to decide, word, send an
 
 ## What this gives you
 
-A new steerer, a new turn-guard question or a new piece of context for a judge takes one
-small change in one named place. It then obeys the same limits, speaks in the same voice and
+A new steerer, a new question at the end of a turn or a new piece of context for a judge takes
+one small change in one named place. It then obeys the same limits, speaks in the same voice and
 is graded by the same labels as everything else that sends a session a note. Nothing about
 "may this note be sent" or "what does the judge know about this session" is written twice.
 
@@ -19,13 +19,12 @@ is graded by the same labels as everything else that sends a session a note. Not
 
 | Job | The one place | What it gives |
 |---|---|---|
-| May this note be sent to this session now | `crates/mike-features/src/steerer/note_policy.rs` | `before_judging` (the per-session limit and the quiet period after a wrong note), `after_verdict` (is the note needed enough), `refusal` (both, for a producer that judges first), `stop_before_quorum` (the order of checks on a verdict). One set of reasons: `session_note_limit`, `quiet_after_wrong_note`, `need_below_level`. |
+| May this note be sent to this session now | `crates/mike-features/src/steerer/note_policy.rs` | `before_judging` (the per-session limit and the quiet period after a wrong note), `after_verdict` (is the note needed enough), `stop_before_quorum` (the order of checks on a verdict). One set of reasons: `session_note_limit`, `quiet_after_wrong_note`, `need_below_level`. |
 | Which notes count | `session_notes_since` in `store/persistence/steering/recent_delivery.rs` | Notes from any steerer that were delivered, pushed or are still waiting, as of a moment, each with how the session took it. |
-| How much a note is needed | `Need` and `NEED_RUBRIC` in `steerer/verdict.rs` | Low, medium or high. A judge returns it; a producer with fixed questions declares it (`Question::need` in `steerer/guard/mod.rs`). |
+| How much a note is needed | `Need` and `NEED_RUBRIC` in `steerer/verdict.rs` | Low, medium or high. The judge returns it with its verdict. |
 | What the judge knows about the session | The dossier's steerer sections: `SteererSection` in `dossier/view/types.rs`, rendered in `dossier/render/steerer.rs` and `steerer_notes.rs` | Named sections, loaded as of a moment, cut to a budget by one allocator. |
 | The words around a note | `steerer/inject.rs` (`build_steering_block_with`, `REPLY_LINE`) and `NUDGE_WORDING` in `steerer/verdict.rs` | The frame every note is delivered in, and the rule a judge follows when it writes one. |
-| Was the note right | `steerer/reply_label/` for steerers, `steerer/guard/label.rs` for the turn guard | Both write `outcome_label` on the note's evaluation row, which is what the quiet period and the switch-off rule read. |
-| Replaying history | `steerer/fleet/replay/` (`mike verifier-replay`) | Builds the same judge message and applies the same checks as of a past moment. With `--thread --since --until --out` it judges the recorded checks of each session again in order, each continuing the one before, and writes the differing answers without saying which side gave which. |
+| Was the note right | `steerer/reply_label/` | Writes `outcome_label` on the note's evaluation row, which is what the quiet period and the switch-off rule read. |
 
 ## A new steerer
 
@@ -39,12 +38,19 @@ Write no code for limits, earlier notes, operator reactions or wording. If the s
 need one of those written again, the shared piece is missing something: change the shared
 piece.
 
-## A new turn-guard question
+## A new question at the end of a turn
 
-Add the variant to `Question` in `steerer/guard/mod.rs` and give it a `need`. Its gate goes in
-`steerer/guard/question_gates.rs`. Delivery already asks the note rule in
-`steerer/guard/live.rs`; a refusal is recorded as the live decision `exempt` with the rule's
-reason.
+Where it goes depends on what its answer does.
+
+- **The answer can become a note.** Make it a steerer with `trigger_point = 'turn_end'` and put the
+  question in its prompt. For example, "did this turn start a server and leave it running" is one row,
+  not code: it runs once per finished turn and keeps every limit above. When a keyword can rule out
+  most turns, set `invocation = 'pattern'` so that no model is asked about them.
+- **The answer is a fact about the turn.** Put it with the turn judge, which already asks Jev fixed
+  questions about each finished turn. For example, `backed_by_a_check` ("does the end of the turn show
+  the result of a check that was run") is one entry in `analysis/judge/jev/questions.rs`, read by
+  `analysis/judge/jev/compose.rs`. A changed set of questions gets a new `QUESTION_SET` version, so
+  that answers to different questions are never scored together.
 
 ## New context for a judge
 
@@ -57,25 +63,10 @@ reason.
 4. Add it to `every_section()` in `crates/mike/tests/integration/dossier_view/sections.rs`.
    That test fails if the narrow load renders differently from the full dossier.
 5. To show it to every steerer's judge, add it to `session_sections()` in
-   `steerer/fleet/session_block.rs`, and its heading to `SECTION_PREFIXES` in
-   `steerer/fleet/replay/parity.rs`.
-
-The turn guard's judge input (`steerer/guard/input.rs`) is fixed while its questions are
-measured against a threshold fitted to that input. A change there is a change to the guard's
-evidence and belongs with a new fit, not with a context change.
+   `steerer/fleet/session_block.rs`.
 
 ## A new producer of notes
 
-Anything that would create a row in `steering.interventions` outside the two paths above must
-ask `note_policy::refusal` first and record the reason when it is refused. Today two files
-create such rows: `steerer/fleet/intervention.rs` and
-`steerer/fleet/steerer_eval/guard_delivery.rs`.
-
-## What is still separate
-
-- The turn guard has its own cap on notes pushed into an idle session,
-  `steerer.turn_guard.wake_cap_per_session_hour` (3 by default), applied when a waiting note
-  comes due. Every such note already counted toward the session limit when it was planned, so
-  at the default settings the session limit is reached first.
-- The turn guard labels its notes from the operator's next message; the other steerers are
-  labelled from the session's reply. Both write the same label column.
+Anything that would create a row in `steering.interventions` outside the steerer path above must
+ask `note_policy::before_judging` and `note_policy::after_verdict` and record the reason when it is
+refused. Today one file creates such rows: `steerer/fleet/intervention.rs`.

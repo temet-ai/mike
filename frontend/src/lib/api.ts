@@ -585,21 +585,6 @@ export async function getRuntimeCaptureBody(
 	});
 }
 
-export interface SessionValidationStatusDto {
-	uuid: string;
-	operator_turn_id: number;
-	status: 'dispatched' | 'resolved_pass' | 'resolved_correction';
-	intervention_uuid: string | null;
-	dispatched_at: string;
-	resolved_at: string | null;
-}
-
-export function getSessionValidationStatus(id: string): Promise<SessionValidationStatusDto> {
-	return getJson<SessionValidationStatusDto>(
-		`/api/sessions/${encodeURIComponent(id)}/validation-status`
-	);
-}
-
 export interface ListSessionToolUsesParams {
 	offset?: number;
 	limit?: number;

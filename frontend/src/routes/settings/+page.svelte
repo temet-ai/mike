@@ -24,7 +24,7 @@
 	import type { CapabilityRow } from '$lib/api/capabilities';
 	import type { SettingsPageData } from './+page';
 	import { SETTING_COPY } from '$lib/settings/settingCopy';
-	import { FEATURE_COPY, OTHER_PAGE_FEATURES } from '$lib/settings/featureCopy';
+	import { OTHER_PAGE_FEATURES, featureCopy } from '$lib/settings/featureCopy';
 	import type { OtherPageHref } from '$lib/settings/featureCopy';
 
 	function isMovedGroup(group: string): boolean {
@@ -181,14 +181,14 @@
 	function matchesQuery(...parts: string[]): boolean {
 		return !searching || parts.join(' ').toLowerCase().includes(normalizedQuery);
 	}
-	function featureMatches(key: string): boolean {
-		const copy = FEATURE_COPY[key];
-		return matchesQuery(key, copy?.label ?? '', copy?.description ?? '', copy?.find ?? '');
+	function featureMatches(feature: FeatureDto): boolean {
+		const copy = featureCopy(feature);
+		return matchesQuery(feature.key, copy.label, copy.description, copy.find ?? '');
 	}
 
 	const sessionFeatures = $derived(
 		features.filter(
-			(f) => f.scope === 'session' && !(f.key in OTHER_PAGE_FEATURES) && featureMatches(f.key)
+			(f) => f.scope === 'session' && !(f.key in OTHER_PAGE_FEATURES) && featureMatches(f)
 		)
 	);
 	const isTetherFeature = (key: string): boolean => key.startsWith('client_serves_');
@@ -198,7 +198,7 @@
 				f.scope === 'global' &&
 				!(f.key in OTHER_PAGE_FEATURES) &&
 				!isTetherFeature(f.key) &&
-				featureMatches(f.key)
+				featureMatches(f)
 		)
 	);
 	const tetherFeatures = $derived(
@@ -207,7 +207,7 @@
 				f.scope === 'global' &&
 				!(f.key in OTHER_PAGE_FEATURES) &&
 				isTetherFeature(f.key) &&
-				featureMatches(f.key)
+				featureMatches(f)
 		)
 	);
 	const otherPageGroups = $derived<{ page: string; href: OtherPageHref; features: FeatureDto[] }[]>(
@@ -309,11 +309,7 @@
 			badgeVariant="session"
 		>
 			{#each sessionFeatures as feature (feature.key)}
-				{@const copy = FEATURE_COPY[feature.key] ?? {
-					label: feature.key,
-					description: '',
-					hint: undefined
-				}}
+				{@const copy = featureCopy(feature)}
 				<FeatureToggleRow
 					name={feature.key}
 					label={copy.label}
@@ -333,11 +329,7 @@
 	{#if globalFeatures.length > 0}
 		<SettingsSection title="Global settings" id="global-settings">
 			{#each globalFeatures as feature (feature.key)}
-				{@const copy = FEATURE_COPY[feature.key] ?? {
-					label: feature.key,
-					description: '',
-					hint: undefined
-				}}
+				{@const copy = featureCopy(feature)}
 				<FeatureToggleRow
 					name={feature.key}
 					label={copy.label}
@@ -359,11 +351,7 @@
 			help="When tether is installed it adds these to a session itself. Each switch stops mike adding the same thing to that session's requests."
 		>
 			{#each tetherFeatures as feature (feature.key)}
-				{@const copy = FEATURE_COPY[feature.key] ?? {
-					label: feature.key,
-					description: '',
-					hint: undefined
-				}}
+				{@const copy = featureCopy(feature)}
 				<FeatureToggleRow
 					name={feature.key}
 					label={copy.label}

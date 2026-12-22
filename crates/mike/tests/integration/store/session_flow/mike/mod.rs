@@ -25,7 +25,7 @@ async fn turn(f: &Fixture) -> anyhow::Result<i64> {
 
 async fn intervention(f: &Fixture) -> anyhow::Result<(i64, Uuid)> {
     let steerer: i64 =
-        sqlx::query_scalar("SELECT id FROM steering.steerers WHERE kind = 'verifier'")
+        sqlx::query_scalar("SELECT id FROM steering.steerers WHERE name = 'refocus'")
             .fetch_one(f.handle.pool())
             .await?;
     let enrolment: i64 = sqlx::query_scalar(

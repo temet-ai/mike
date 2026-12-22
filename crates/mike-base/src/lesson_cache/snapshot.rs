@@ -54,10 +54,11 @@ impl LessonRoute {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LessonAudience {
     Operator,
     Any,
+    StageRole(String),
 }
 
 impl LessonAudience {
@@ -69,10 +70,15 @@ impl LessonAudience {
         }
     }
 
-    pub fn code(self) -> &'static str {
+    pub fn of_stored(code: Option<&str>, role: Option<String>) -> Option<Self> {
+        role.map(Self::StageRole).or_else(|| Self::from_code(code))
+    }
+
+    pub fn code(&self) -> &'static str {
         match self {
             Self::Operator => "operator",
             Self::Any => "any",
+            Self::StageRole(_) => "stage_role",
         }
     }
 }

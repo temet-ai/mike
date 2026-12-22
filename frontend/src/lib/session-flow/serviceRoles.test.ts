@@ -42,11 +42,11 @@ describe('session-flow serviceRoles', () => {
 		).toBe('composer');
 	});
 
-	it('lights judge/verifier/embed from their dedicated components and from llm_calls by role', () => {
+	it('lights judge/steerer/embed from their dedicated components and from llm_calls by role', () => {
 		expect(chipForActivity(flowActivity('a', { kind: 'judgments' }))).toBe('judge');
 		expect(chipForActivity(flowActivity('a', { kind: 'embeddings' }))).toBe('embed');
-		expect(chipForActivity(flowActivity('a', { kind: 'verifier_evaluations' }))).toBe('verifier');
-		expect(chipForActivity(flowActivity('a', { kind: 'interventions' }))).toBe('verifier');
+		expect(chipForActivity(flowActivity('a', { kind: 'verifier_evaluations' }))).toBe('steerer');
+		expect(chipForActivity(flowActivity('a', { kind: 'interventions' }))).toBe('steerer');
 		expect(
 			chipForActivity(
 				flowActivity('a', {
@@ -59,18 +59,10 @@ describe('session-flow serviceRoles', () => {
 			chipForActivity(
 				flowActivity('a', {
 					kind: 'llm_calls',
-					metadata: { ...flowActivity().metadata, role: 'verifier' }
-				})
-			)
-		).toBe('verifier');
-		expect(
-			chipForActivity(
-				flowActivity('a', {
-					kind: 'llm_calls',
 					metadata: { ...flowActivity().metadata, role: 'steerer' }
 				})
 			)
-		).toBe('verifier');
+		).toBe('steerer');
 		expect(chipForActivity(flowActivity('a', { kind: 'llm_calls' }))).toBeNull();
 	});
 
@@ -85,9 +77,9 @@ describe('session-flow serviceRoles', () => {
 		expect(chipFor(mailboxActor, flowActivity('a', { kind: 'requests' }))).toBe('mailbox');
 	});
 
-	it('classifies judge/verifier/embed as evaluative (mikeout), everything else as audit', () => {
+	it('classifies judge/steerer/embed as evaluative (mikeout), everything else as audit', () => {
 		expect(EVALUATIVE_CHIPS.has('judge')).toBe(true);
-		expect(EVALUATIVE_CHIPS.has('verifier')).toBe(true);
+		expect(EVALUATIVE_CHIPS.has('steerer')).toBe(true);
 		expect(EVALUATIVE_CHIPS.has('embed')).toBe(true);
 		expect(EVALUATIVE_CHIPS.has('filters')).toBe(false);
 		expect(EVALUATIVE_CHIPS.has('mailbox')).toBe(false);

@@ -77,11 +77,11 @@ const BACKGROUND_HEAD_Y = 364;
 
 const REQUEST_VISUAL = ['r_capture', 'filters', 'composer', 'inject', 'compress'] as const;
 const RESPONSE_VISUAL = ['s_capture', 'intercept', 'analyzers', 'extract', 'persist'] as const;
-const BACKGROUND_VISUAL = ['judge', 'verifier', 'embed', 'mailbox', 'upkeep'] as const;
+const BACKGROUND_VISUAL = ['judge', 'steerer', 'embed', 'mailbox', 'upkeep'] as const;
 
 export const MIKE_OUT_PAIRS: ReadonlyArray<readonly [string, string]> = [
 	['judge', 'openrouter'],
-	['verifier', 'openrouter'],
+	['steerer', 'openrouter'],
 	['embed', 'ollama']
 ];
 
@@ -383,7 +383,7 @@ const SERVICE_NAME: Readonly<Record<MikeChip, string>> = {
 	extract: 'EXTRACT',
 	persist: 'PERSIST',
 	judge: 'JUDGE',
-	verifier: 'VERIFIER',
+	steerer: 'STEERER',
 	embed: 'EMBED',
 	mailbox: 'MAILBOX',
 	upkeep: 'UPKEEP'
@@ -493,7 +493,7 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 		state: upstreamBusy ? 'busy' : 'quiet'
 	});
 	const routerBusy =
-		chipFiredRecently(dataset, atMs, 'judge') || chipFiredRecently(dataset, atMs, 'verifier');
+		chipFiredRecently(dataset, atMs, 'judge') || chipFiredRecently(dataset, atMs, 'steerer');
 	push({
 		key: 'openrouter',
 		kind: 'outside',

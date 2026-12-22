@@ -5,7 +5,7 @@ use super::egress::{EgressState, allow, egress_state, is_loopback_url};
 use super::embedder::{
     CanaryVectors, EmbedderShape, cosine, embedder_key, same_embedder, verify_passes,
 };
-use super::floors::{Floor, FloorSet, best_allowed, floor_status, percentile, promotion_refused};
+use super::floors::{Floor, FloorSet, best_allowed, floor_status, percentile};
 use crate::analysis::embeddings::{EmbedError, EmbeddingConfig};
 
 fn cfg(url: &str) -> EmbeddingConfig {
@@ -151,13 +151,6 @@ fn insufficient_pair_never_enters_force_and_recompute_is_monitoring() {
     assert_eq!(floor_status(9_999, true), "insufficient");
     assert_eq!(floor_status(40_000, true), "in_force");
     assert_eq!(floor_status(40_000, false), "monitoring");
-}
-
-#[test]
-fn promote_refused_while_llm_facing_consumer_uses_pair() {
-    assert!(promotion_refused("prompt:corr", &["prompt:corr"], false));
-    assert!(!promotion_refused("prompt:corr", &["prompt:corr"], true));
-    assert!(!promotion_refused("corr:corr", &["prompt:corr"], false));
 }
 
 #[test]

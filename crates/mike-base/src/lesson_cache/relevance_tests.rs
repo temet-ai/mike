@@ -239,6 +239,8 @@ fn outcome_weight_without_evidence_is_neutral_and_ignored_lessons_sink() {
     assert!((outcome::factor(&outcome(7, 0, 0)) - 1.0).abs() < f32::EPSILON);
 }
 
+const REVIEWER: &str = "temet_work:reviewer";
+
 fn audience_snapshot() -> LessonSnapshot {
     let mut snapshot = LessonSnapshot::from_pairs([(
         1,
@@ -246,12 +248,14 @@ fn audience_snapshot() -> LessonSnapshot {
             ("correction".into(), "deploy check alpha".into()),
             ("correction".into(), "deploy check beta".into()),
             ("correction".into(), "deploy check gamma".into()),
+            ("correction".into(), "deploy check delta".into()),
         ],
     )]);
     let audiences = [
         Some(LessonAudience::Operator),
         Some(LessonAudience::Any),
         None,
+        Some(LessonAudience::StageRole(REVIEWER.to_owned())),
     ];
     if let Some(lessons) = snapshot.by_project.get_mut(&1) {
         for (lesson, audience) in lessons.iter_mut().zip(audiences) {
@@ -289,4 +293,34 @@ fn audience_unattended_session_gets_only_any_lessons() {
 #[test]
 fn audience_operator_session_gets_operator_any_and_undecided_lessons() {
     assert_eq!(chosen_ids(SessionAudience::Operator), vec![1, 2, 3]);
+}
+
+fn stage(key: &str, attended: bool) -> SessionAudience {
+    SessionAudience::Stage {
+        key: key.to_owned(),
+        attended,
+    }
+}
+
+#[test]
+fn audience_stage_session_with_the_key_gets_any_and_its_own_lessons() {
+    assert_eq!(chosen_ids(stage(REVIEWER, false)), vec![2, 4]);
+    assert_eq!(chosen_ids(stage(REVIEWER, true)), vec![1, 2, 3, 4]);
+}
+
+#[test]
+fn audience_stage_session_with_another_key_gets_no_stage_role_lesson() {
+    assert_eq!(chosen_ids(stage("temet_herdr:reviewer", false)), vec![2]);
+    assert_eq!(chosen_ids(stage("temet_work:builder", true)), vec![1, 2, 3]);
+}
+
+#[test]
+fn audience_stored_role_makes_a_stage_role_audience() {
+    let stored = LessonAudience::of_stored(Some("stage_role"), Some(REVIEWER.to_owned()));
+    assert_eq!(stored, Some(LessonAudience::StageRole(REVIEWER.to_owned())));
+    assert_eq!(
+        LessonAudience::of_stored(Some("any"), None),
+        Some(LessonAudience::Any)
+    );
+    assert_eq!(LessonAudience::of_stored(Some("stage_role"), None), None);
 }

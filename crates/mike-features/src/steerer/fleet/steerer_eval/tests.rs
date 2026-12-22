@@ -4,14 +4,10 @@ pub mod command_failed_test;
 pub mod delivery_test;
 pub mod effective_client_test;
 pub mod gate_wording_test;
-pub mod input_budget_test;
-pub mod mailbox_pending_test;
 pub mod note_limit_test;
 pub mod quorum_and_evidence_tests;
 pub mod rollout_kind_test;
-pub mod stays_quiet_test;
 pub mod support;
-pub mod suppressed_early_test;
 
 use super::*;
 
@@ -47,7 +43,6 @@ fn pattern_invocation_matches_no_cat_in_bash_seed_pattern() {
         subagent_persona: None,
         judged_turn_id: None,
         evaluation_turn_id: None,
-        question: None,
     };
     assert!(pattern_invocation_matches(
         NO_CAT_IN_BASH_PATTERN,
@@ -66,7 +61,6 @@ fn pattern_invocation_matches_no_cat_in_bash_seed_pattern() {
         subagent_persona: None,
         judged_turn_id: None,
         evaluation_turn_id: None,
-        question: None,
     };
     assert!(!pattern_invocation_matches(
         NO_CAT_IN_BASH_PATTERN,
@@ -88,7 +82,6 @@ fn pattern_invocation_matches_eval_text_when_tool_summary_empty() {
         subagent_persona: None,
         judged_turn_id: None,
         evaluation_turn_id: None,
-        question: None,
     };
     assert!(pattern_invocation_matches("done", &inputs));
     assert!(!pattern_invocation_matches("cat ", &inputs));

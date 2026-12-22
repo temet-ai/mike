@@ -7,7 +7,7 @@ const LESSONS: &str = "crates/mike-lessons/src/";
 const LAUNCH: &str = "crates/mike-launch/src/";
 const FLEET: &str = "crates/mike-fleet/src/";
 
-const REQUIRED: [(&str, &str); 46] = [
+const REQUIRED: [(&str, &str); 45] = [
     (BASE, "state_store/session/mod.rs MEMOS"),
     (BASE, "state_store/worker.rs WORKER_MEMOS"),
     (BASE, "state_store/queue.rs QUEUE"),
@@ -43,7 +43,6 @@ const REQUIRED: [(&str, &str); 46] = [
     (FEATURES, "injected_replay/mod.rs InjectedBlockRegistry"),
     (FEATURES, "steerer/prod_point/cache.rs SHARED"),
     (FEATURES, "steerer/prod_point/cache.rs NudgeCache"),
-    (FEATURES, "steerer/guard/label_prod.rs ANSWERS"),
     (FEATURES, "api/eval/prelabel.rs PRELABELS"),
     (FEATURES, "dossier/probe_point/mod.rs VERDICTS"),
     (FEATURES, "dossier/directive_point/mod.rs MEMO"),

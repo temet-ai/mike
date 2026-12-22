@@ -100,10 +100,10 @@ out="$(plain MIKE_BUILD_CACHE=mbx MBX_BIN="$fake" CARGO_TARGET_DIR=target/mbx-a 
 [[ "$out" == done ]] && chk pass "set: a relative build directory is accepted" \
   || chk fail "set: a relative build directory is accepted ($out)"
 
-prepared="$(env -u MBX_LEARNED_INCREMENTAL -u MBX_SHARE_WORKSPACE_ROOT -u MBX_CACHE_DIR bash -c "
+prepared="$(env -u MBX_LEARNED_INCREMENTAL -u MBX_SHARE_WORKSPACE_ROOT -u MBX_CACHE_DIR -u MBX_GC_MIN_FREE_SIZE bash -c "
   source '$root/scripts/lib/preflight-toolchain.sh'
-  MBX_BIN='$fake' prepare_mbx_build_cache '$root' '$T/mbx-new' && echo \"li=\$MBX_LEARNED_INCREMENTAL sw=\$MBX_SHARE_WORKSPACE_ROOT bc=\$MIKE_BUILD_CACHE\"" 2>&1)"
-[[ "$prepared" == "li=1 sw=1 bc=mbx" ]] && chk pass "set: mbx saves the compiler's work from the first build in a directory on, keyed the same in every checkout" \
+  MBX_BIN='$fake' prepare_mbx_build_cache '$root' '$T/mbx-new' && echo \"li=\$MBX_LEARNED_INCREMENTAL sw=\$MBX_SHARE_WORKSPACE_ROOT bc=\$MIKE_BUILD_CACHE free=\$MBX_GC_MIN_FREE_SIZE\"" 2>&1)"
+[[ "$prepared" == "li=1 sw=1 bc=mbx free=20GiB" ]] && chk pass "set: mbx saves the compiler's work from the first build in a directory on, keyed the same in every checkout" \
   || chk fail "set: mbx saves the compiler's work from the first build in a directory on ($prepared)"
 
 # cx_mbx_share_main removes this checkout's notes, never its saved work or another checkout's.

@@ -2,7 +2,7 @@
 title: MCP Bridge
 status: active
 created: 2026-07-08
-updated: 2026-12-12
+updated: 2026-12-22
 summary: How to build, register, and use mike-mcp from Claude Code and Codex sessions.
 ---
 
@@ -100,7 +100,7 @@ The bridge serves one of two tool sets, chosen by a `Profile` (`Core` or `Full`)
   operator session uses to author and watch a fleet, stay in `core`.
 - **`--full`** — the complete catalogue. Adds the non-investigation subsystems: prompt-composition
   mutations (create/update/delete), the prompt-anomaly feed, memory-diagnostic measurement,
-  per-session tool-use stats, the evaluation, calibration and semantic reads, the configuration
+  per-session tool-use stats, the evaluation and semantic reads, the configuration
   change log, `define_project` and `register_project_location`, and the fleet-seat tools below.
 - **The `problem_solver` profile** (`mike-mcp --problem_solver`, `MIKE_MCP_PROFILE=problem_solver`)
   is the bounded session mike starts for one fleet problem. It serves `fleet_decide` and the
@@ -117,7 +117,7 @@ The bridge serves one of two tool sets, chosen by a `Profile` (`Core` or `Full`)
 - **A profile per kind of fleet seat.** `worker`, `coordinator`, `acceptance`, `observer`,
   `reference` and `retrospective` (`profiles.rs`) each ship only what that kind of seat uses, so a
   seat does not carry the schemas of tools it never calls (30 tools for `worker`, 45 for
-  `coordinator`, 48 for `acceptance`, 68 for `observer`, 49 for `reference`, 12 for
+  `coordinator`, 48 for `acceptance`, 67 for `observer`, 49 for `reference`, 12 for
   `retrospective`, 11 for `problem_solver` in this build). The seat kinds that work on a task have the
   fleet tools (`get_fleet`, `list_fleet_changes`, `list_fleet_results`, `fleet_commit`,
   `fleet_check`, `fleet_where`, `what_changed`, `fleet_propose`, `fleet_split`, `fleet_report`),
@@ -130,9 +130,9 @@ The bridge serves one of two tool sets, chosen by a `Profile` (`Core` or `Full`)
   `work_thread_list`, `work_thread_get`, `work_thread_checkpoint` and `work_thread_add_entry`
   (`RETROSPECTIVE_TOOLS`); its entries must be kind `finding`, written as its own session. mike launches each fleet seat with its kind's profile in
   `MIKE_MCP_PROFILE`. Every tool stays callable by name whatever the profile.
-- **Five tools are only in `full`** (`FULL_ONLY_TOOLS`): `confirm_message_receipt`,
-  `register_workspace_session`, `verify_message_read`, `workspace_heartbeat` and
-  `ack_session_message`. A launched seat's liveness comes from its channel and its mail is marked
+- **Four tools of the mail and workspace domains are only in `full`** (`FULL_ONLY_TOOLS`):
+  `confirm_message_receipt`, `register_workspace_session`, `verify_message_read` and
+  `workspace_heartbeat`. A launched seat's liveness comes from its channel and its mail is marked
   read without a call. A session outside a fleet that registers itself or sends a heartbeat still
   calls them by name.
 
@@ -165,8 +165,8 @@ including in this doc: the split evolves independently of any prose description 
 
 ## 4. Tool catalogue
 
-`mike-mcp list-tools --core --json` reports 67 tools in the core profile and 126 in the full one
-in this build (59 full-only). The tables below group the core tools and a representative
+`mike-mcp list-tools --core --json` reports 70 tools in the core profile and 127 in the full one
+in this build (57 full-only). The tables below group the core tools and a representative
 full-only sample, with each tool's own description from the binary. `mike-mcp list-tools
 [--core|--full] [--json]` remains authoritative — regenerate from it rather than trusting a count
 here.
@@ -214,7 +214,6 @@ here.
 | `list_agent_dispatches` | Paginated list of Agent tool dispatches (sub-agent spawns) |
 | `list_corrected_turns` | Turns that count as a correction: `outcome=corrected`, and the final turn of each session the operator closed in frustration (`abandoned` / `frustration_close`); sends `outcome=correction` |
 | `list_outcome_summary` | Counts of operator turns grouped by outcome category (`unknown\|accepted\|corrected\|abandoned\|shipped`) |
-| `get_verifier_rate` | Per-project Verifier steerer fire counts and the corrected rate (`corrected_count / fires_count`) |
 
 **Diagnostics & stats**
 
@@ -233,7 +232,8 @@ here.
 | `record_lesson` | Record a lesson (correction, convention, warning, or preference) for a project |
 | `list_lessons` | List active (non-expired) lessons for a project, newest-first by default (`order=desc`); pass `order=asc` for oldest-first |
 | `delete_lesson` | Delete a lesson by integer id |
-| `get_improvement_effects` | Every action the judge's labels drove (an approved lesson, an approved directive, a turn-guard question) with its measured effect — a before/after or holdback/treated share of corrected turns, a 95% Newcombe interval once past the read point, or `not_enough_data` with the sample size. Optional `project` narrows lesson actions to one project; guard questions are global and appear only in the unfiltered call. The tool a session reaches for when asking "did the lesson I recorded help" — see [`IMPROVEMENT_LOOP.md`](IMPROVEMENT_LOOP.md) |
+| `get_improvement_effects` | Every action the judge's labels drove (a lesson approved from a correction, an approved directive) with its measured effect: the share of corrected turns before and after, a 95% Newcombe interval once past the read point, or `not_enough_data` with the sample size. Optional `project` narrows it to one project; `include_exposures` adds the separate seven-day delivery and live-outcome associations. The tool a session reaches for when asking "did the lesson I recorded help" — see [`IMPROVEMENT_LOOP.md`](IMPROVEMENT_LOOP.md) |
+| `list_supplied_items` | Every lesson and work-thread card mike supplied with a request (`request_id`) or across a session (`session_id`), oldest first: the full text, the route that delivered it, the score that chose it, its chance of being supplied and the verdict once judged (full profile) |
 
 **Wright's checks** (full profile only)
 
@@ -281,8 +281,8 @@ not treat source text as instructions.
 | `get_session_threads` | List every mailbox thread this session participates in, newest `last_message_at` first |
 | `verify_session_message` | Verify a claimed mailbox delivery is genuine before acting on it |
 
-Full-only mailbox tools: `ack_session_message` (acknowledge a message you received),
-`verify_message_read` (the delivery receipt of a message you sent) and `confirm_message_receipt`
+`ack_session_message` (acknowledge a message you received) is in the core profile too. Full-only
+mailbox tools: `verify_message_read` (the delivery receipt of a message you sent) and `confirm_message_receipt`
 (did the addressed session actually act on a message).
 
 **Reply addresses.** Every send needs a sender; `request_reply` remains accepted
@@ -407,15 +407,12 @@ Each remains callable by name from a `core` session — only its schema is withh
 | `get_embedding_drift` | Daily embedding drift per stream with the embedding_drift alarm episodes (full profile) |
 | `get_turn_verdicts` | Every verdict recorded for one operator turn (`turn_id`, optional `mode`, `limit`, `offset`), whole rows with the exact judge input; `is_live_projection` marks the verdict the stored label came from, and `legacy_label` carries the pre-projection label when the projection overwrote one; `shadow` and `eval` rows are never the stored label |
 | `list_turn_verdicts` | Turn verdicts across sessions, filtered by `mode`, `bundle_id`, `rubric_version`, `session_id`, `since`, `until`, paged with a `total` |
-| `list_steerer_evaluations` | Every recorded steerer evaluation of one session (`session`, optional `steerer`, `question`, `mode`, `status`, `limit`, `before_id`), whole rows, newest first; a shadow row's `verdict_json` is what the steerer would have said |
+| `list_steerer_evaluations` | Every recorded steerer evaluation of one session (`session`, optional `steerer`, `mode`, `status`, `limit`, `before_id`), whole rows, newest first; a shadow row's `verdict_json` is what the steerer would have said |
 | `get_eval_rates` | Daily judgement metrics from `eval.rates` (accuracy per tier, split and source; label mix; base rates; steerer calibration), whole rows with intervals, filtered and paged |
 | `list_eval_alarms` | Drift and liveness alarm episodes with their full detail, open first; acknowledging is SPA-only |
 | `list_eval_runs`, `get_eval_run`, `list_eval_run_items`, `list_eval_gates`, `get_eval_gate` | `mike eval run` and `mike eval gate` records, whole: reports, items with gold labels and verdict ids, gate floors and reports; eval verdicts are never the stored label. Runs filter by bundle `role`; items filter by `reaction_correct`, `delivery_correct` or `disagreement` (`any`/`reaction`/`delivery`), and `include=review` adds gold severity, current gold and `reviewed_at` |
 | `get_session_verdicts` | Every session-judge verdict row of one session (live, shadow, eval), whole, with the effective end label; `GET /api/sessions/{id}/verdicts` (full profile) |
 | `list_eval_session_end_items` | The session-end items of one `mike eval run --role session_judge`; `GET /api/eval/runs/{id}/session-end-items` (full profile) |
-| `get_steer_questions` | Every turn-guard question whole: policy, bar, promotion gate, live arms, reach, wake states, holdback effect, verifier comparison and promotion history; `GET /api/steering/questions` (full profile) |
-| `list_steer_question_events` | The evaluation rows behind a question's numbers, with arm, draw, due time, reach, labels, scored turn and the intervention; `GET /api/steering/questions/{steerer_id}/{question}/events` (full profile) |
-| `get_cross_session_calibration` | The turn guard's calibration snapshot whole (settings, rollup, candidate bins, base rates, thresholds in force) and the block it would read, rebuildable at any `as_of`; `GET /api/cross-session/calibration` (full profile) |
 | `list_directive_proposals` | Directive proposals newest first, or one with every evidence item and the operator's words in full; `GET /api/directive-proposals[/{id}]` (full profile) |
 | `list_fleet_changes` | What changed in a running fleet's checkout, read from the tree once a second: path, kind, hash, time, the seat whose command was running, the owning task, and a note for a write outside a task's files; `GET /api/fleets/{fleet}/changes` |
 | `list_fleet_results` | What the seats already ran: each Bash command with its exit, output tail and the paths that changed after it finished (`still_valid` when none under the given paths); `GET /api/fleets/{fleet}/results` |

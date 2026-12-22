@@ -26,6 +26,7 @@ pub struct ShapeWork {
     pub project_id: Option<i64>,
     pub session_id: Option<i64>,
     pub session_uuid: Option<uuid::Uuid>,
+    pub audience_role: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -134,7 +135,8 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                 ShapeWork,
                 r#"SELECT f.lesson_id, l.text, l.topic, f.shape, f.detail, f.attempts,
                         lk.code AS kind, ls.code AS stage, src.code AS source,
-                        l.project_id, l.session_id, s.session_uuid AS "session_uuid?"
+                        l.project_id, l.session_id, s.session_uuid AS "session_uuid?",
+                        l.audience_role
                    FROM memory.lesson_shape_findings f
                    JOIN memory.lessons l ON l.id = f.lesson_id AND l.archived_at IS NULL
                    JOIN memory.lesson_kinds lk ON lk.id = l.kind_id

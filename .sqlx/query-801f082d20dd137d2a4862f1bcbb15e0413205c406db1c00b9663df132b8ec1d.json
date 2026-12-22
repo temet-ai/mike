@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE memory.lesson_proposal_jobs j SET status = 'rejected', updated_at = NOW()\n             WHERE j.status = 'awaiting_embedding' AND j.verdict_id IS NOT NULL AND NOT EXISTS (\n                 SELECT 1 FROM memory.lesson_eligible_corrections_v v WHERE v.verdict_id = j.verdict_id\n             )",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "801f082d20dd137d2a4862f1bcbb15e0413205c406db1c00b9663df132b8ec1d"
+}

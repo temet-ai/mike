@@ -7,6 +7,7 @@ pub(crate) mod config_history;
 pub(crate) mod db_cost;
 pub mod handlers;
 pub(crate) mod improvement;
+pub(crate) mod interjections;
 pub(crate) mod learning_loop;
 pub mod manifest;
 pub(crate) mod proposer_pass;

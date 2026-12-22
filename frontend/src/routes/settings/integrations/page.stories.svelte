@@ -203,7 +203,7 @@
 		}),
 		steerer({
 			id: 2,
-			display_name: 'Verifier',
+			display_name: 'Monitor over sleep',
 			model: 'google/gemini-3.5-flash-lite',
 			enabled: false
 		}),
@@ -397,7 +397,7 @@
 		await expect(canvasElement.textContent).toContain('google/gemini-3.7-flash');
 		await expect(canvasElement.textContent).toContain('Refocus');
 		await expect(canvasElement.textContent).toContain('Memory Keeper');
-		await expect(canvasElement.textContent).toContain('Verifier');
+		await expect(canvasElement.textContent).toContain('Monitor over sleep');
 		await expect(canvasElement.textContent).toContain('(disabled)');
 
 		await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(
@@ -405,10 +405,10 @@
 		);
 
 		// The key is now configured, so the spend section (fed by the same usage DTO) mounts here.
-		// Callers are grouped by role — "Steerers" is the group header, "verifier" the short
+		// Callers are grouped by role — "Steerers" is the group header, "monitor-over-sleep" the short
 		// member name (the "Steerer · " prefix is redundant once the header says it).
 		await expect(canvasElement.textContent).toContain('Steerers');
-		await expect(canvasElement.textContent).toContain('verifier');
+		await expect(canvasElement.textContent).toContain('monitor-over-sleep');
 		await expect(canvasElement.textContent).toContain('$0.044');
 		const spendWindow = Array.from(canvasElement.querySelectorAll('button')).find(
 			(b) => b.textContent?.trim() === '30d'

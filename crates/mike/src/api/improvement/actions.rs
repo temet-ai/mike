@@ -1,6 +1,4 @@
 use crate::store::persistence::eval_repo::EvalPersist as _;
-use crate::store::persistence::steerer_repo::SteererPersist as _;
-use std::collections::HashMap;
 
 use axum::Json;
 use axum::extract::{Query, State};
@@ -11,12 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::state::AppState;
-use crate::steerer::guard::Question;
-use crate::steerer::guard::promotion::effect::{
-    EffectEstimate, READ_POINT_HOLDBACK, estimate_effect,
-};
-use crate::store::persistence::PersistError;
-use crate::store::persistence::improvement::actions::{GuardQuestionActionRow, LessonActionRow};
+use crate::store::persistence::improvement::actions::LessonActionRow;
 use crate::store::persistence::improvement::interval::{
     EffectReadiness, READ_POINT_N, effect_readiness,
 };
@@ -82,17 +75,6 @@ pub(crate) enum EffectView {
         before: PeriodStats,
         after: PeriodStats,
     },
-    Randomised {
-        measure: &'static str,
-        measure_status: &'static str,
-        n_holdback: i64,
-        n_treated: i64,
-        read_point: i64,
-        rd: Option<f64>,
-        ci_low: Option<f64>,
-        ci_high: Option<f64>,
-        detail_endpoint: &'static str,
-    },
 }
 
 struct PeriodInput {
@@ -157,80 +139,6 @@ pub(crate) fn lesson_effect(row: &LessonActionRow) -> EffectView {
     )
 }
 
-fn guard_read_point() -> i64 {
-    i64::try_from(READ_POINT_HOLDBACK).unwrap_or(i64::MAX)
-}
-
-fn guard_fallback(row: &GuardQuestionActionRow) -> EffectView {
-    EffectView::Randomised {
-        measure: "holdback_estimate",
-        measure_status: "monitoring",
-        n_holdback: row.n_holdback.map(i64::from).unwrap_or(0),
-        n_treated: row.n_treated.map(i64::from).unwrap_or(0),
-        read_point: guard_read_point(),
-        rd: None,
-        ci_low: None,
-        ci_high: None,
-        detail_endpoint: "/api/steering/guard/effect",
-    }
-}
-
-async fn guard_estimate(
-    persist: &crate::store::persistence::PersistHandle,
-    steerer_id: i64,
-    question: Question,
-) -> Result<EffectEstimate, PersistError> {
-    let now = Utc::now();
-    let rows = persist
-        .steerer()
-        .fetch_arm_rows(steerer_id, Some(question.code()), now)
-        .await?;
-    let turns: Vec<i64> = rows
-        .iter()
-        .filter(|r| r.scored_is_last)
-        .filter_map(|r| r.scored_turn_id)
-        .collect();
-    let ends: HashMap<i64, String> = persist
-        .eval()
-        .session_end_labels_for_turns(&turns, now)
-        .await?
-        .into_iter()
-        .map(|r| (r.end_turn_id, r.label))
-        .collect();
-    Ok(estimate_effect(
-        &rows,
-        &ends,
-        Some(question.code()),
-        now.timestamp(),
-    ))
-}
-
-async fn guard_effect(
-    guard_ctx: Option<(&crate::store::persistence::PersistHandle, i64)>,
-    row: &GuardQuestionActionRow,
-) -> EffectView {
-    let Some((persist, steerer_id)) = guard_ctx else {
-        return guard_fallback(row);
-    };
-    let Some(question) = Question::ALL.into_iter().find(|q| q.code() == row.question) else {
-        return guard_fallback(row);
-    };
-    match guard_estimate(persist, steerer_id, question).await {
-        Ok(estimate) => EffectView::Randomised {
-            measure: "holdback_estimate",
-            measure_status: estimate.status,
-            n_holdback: i64::try_from(estimate.primary.holdback.n).unwrap_or(0),
-            n_treated: i64::try_from(estimate.primary.treated.n).unwrap_or(0),
-            read_point: guard_read_point(),
-            rd: estimate.primary.rd,
-            ci_low: estimate.primary.ci.map(|c| c.0),
-            ci_high: estimate.primary.ci.map(|c| c.1),
-            detail_endpoint: "/api/steering/guard/effect",
-        },
-        Err(_) => guard_fallback(row),
-    }
-}
-
 #[derive(Debug, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub(crate) enum ActionFeedItem {
@@ -241,11 +149,6 @@ pub(crate) enum ActionFeedItem {
         source: String,
         created_at: DateTime<Utc>,
         project: Option<String>,
-        effect: EffectView,
-    },
-    GuardQuestion {
-        id: String,
-        mode: String,
         effect: EffectView,
     },
 }
@@ -262,24 +165,6 @@ fn lesson_items(rows: &[LessonActionRow]) -> Vec<ActionFeedItem> {
             effect: lesson_effect(l),
         })
         .collect()
-}
-
-async fn guard_items(
-    persist: &crate::store::persistence::PersistHandle,
-    steerer_id: Option<i64>,
-    rows: &[GuardQuestionActionRow],
-) -> Vec<ActionFeedItem> {
-    let mut items = Vec::with_capacity(rows.len());
-    for g in rows {
-        let ctx = steerer_id.map(|id| (persist, id));
-        let effect = guard_effect(ctx, g).await;
-        items.push(ActionFeedItem::GuardQuestion {
-            id: g.question.clone(),
-            mode: g.mode.clone(),
-            effect,
-        });
-    }
-    items
 }
 
 pub(crate) async fn list_actions(
@@ -302,26 +187,7 @@ pub(crate) async fn list_actions(
             );
         }
     };
-    let mut items = lesson_items(&lessons);
-    if q.project.is_none() {
-        let guard_questions = match persist.eval().list_guard_question_actions().await {
-            Ok(rows) => rows,
-            Err(e) => {
-                return error(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    format!("persistence error: {e}"),
-                );
-            }
-        };
-        let steerer_id = persist
-            .steerer()
-            .guard_steerer()
-            .await
-            .ok()
-            .flatten()
-            .map(|r| r.id);
-        items.extend(guard_items(persist, steerer_id, &guard_questions).await);
-    }
+    let items = lesson_items(&lessons);
     let exposures = if q.include_exposures {
         let until = Utc::now();
         match persist

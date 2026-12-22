@@ -21,14 +21,5 @@ pub async fn insert(conn: &mut PgConnection, ctx: &RollupCtx) -> Result<u64, Per
     .execute(&mut *conn)
     .await?
     .rows_affected();
-    rows += sqlx::query_file!(
-        "src/store/persistence/eval_metrics/verifier_baseline.sql",
-        ctx.window_end,
-        ctx.rollup_id,
-        ctx.labels_as_of,
-    )
-    .execute(&mut *conn)
-    .await?
-    .rows_affected();
     Ok(rows)
 }

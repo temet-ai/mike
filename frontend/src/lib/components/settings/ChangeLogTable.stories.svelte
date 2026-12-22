@@ -14,8 +14,13 @@
 			subject_kind: 'steerer',
 			subject_key: '4',
 			op: 'soft_delete',
-			old_value: { id: 4, name: 'verifier', prompt: PROMPT, deleted_at: null },
-			new_value: { id: 4, name: 'verifier', prompt: PROMPT, deleted_at: '2026-09-24T12:00:03Z' },
+			old_value: { id: 4, name: 'monitor-over-sleep', prompt: PROMPT, deleted_at: null },
+			new_value: {
+				id: 4,
+				name: 'monitor-over-sleep',
+				prompt: PROMPT,
+				deleted_at: '2026-09-24T12:00:03Z'
+			},
 			redacted: false,
 			via: 'api',
 			actor: 'mike-mcp',
@@ -57,7 +62,7 @@
 	args={{ rows: ROWS }}
 	play={async ({ canvasElement }) => {
 		await expect(canvasElement.textContent).toContain('LAST-LINE');
-		await expect(canvasElement.textContent).toContain('verifier');
+		await expect(canvasElement.textContent).toContain('monitor-over-sleep');
 		await expect(canvasElement.textContent).toContain('soft_delete');
 		await expect(canvasElement.textContent).toContain('recorded when mike started');
 	}}

@@ -1,8 +1,9 @@
 use chrono::{DateTime, TimeZone, Utc};
 
-use super::{PAIRS, Records, WORKER};
-use crate::analysis::rerank::RerankNightly;
+use super::{NightSettings, PAIRS, Records, WORKER};
 use crate::memory_workers::Skip;
+use crate::mike_state::InForce;
+use crate::parts::PartSettings as _;
 use crate::worker_state::{DueReason, Ran, Trigger, WorkerRecord};
 
 fn at(day: u32, hour: u32) -> DateTime<Utc> {
@@ -18,11 +19,11 @@ fn detached() -> Records {
     }
 }
 
-fn two_to_six() -> RerankNightly {
-    RerankNightly {
+fn two_to_six() -> NightSettings {
+    NightSettings {
         start_hour_utc: 2,
         end_hour_utc: 6,
-        ..RerankNightly::default()
+        ..NightSettings::in_force(&InForce::default())
     }
 }
 
@@ -98,10 +99,10 @@ async fn pairs_record_outside_the_window_is_alive_for_the_live_boot() -> anyhow:
     queue.set_accepting(true);
 
     let now = Utc::now();
-    let closed = RerankNightly {
+    let closed = NightSettings {
         start_hour_utc: (now.hour() + 2) % 24,
         end_hour_utc: (now.hour() + 3) % 24,
-        ..RerankNightly::default()
+        ..two_to_six()
     };
     let records = Records::open(Some(&persist)).await;
     records.skipped(Skip::OutsideWindow, now, &closed);

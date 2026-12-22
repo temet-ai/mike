@@ -33,9 +33,9 @@
 	const STEERERS: SteererDto[] = [
 		buildSteerer({
 			id: 6,
-			name: 'verifier',
-			display_name: 'Verifier',
-			description: 'Nudges when a turn claims completion without evidence.',
+			name: 'monitor-over-sleep',
+			display_name: 'Monitor over sleep',
+			description: 'Nudges when a turn waits on a job with a sleep loop.',
 			authority: 'command',
 			mode: 'drive',
 			auto_enrol: true,
@@ -113,12 +113,12 @@
 		await expect(canvas.queryByText('Scope')).toBeNull();
 		await expect(canvas.queryByText('Model')).toBeNull();
 
-		const verifierToggle = await canvas.findByRole('switch', {
-			name: /Disable Verifier/
+		const monitorToggle = await canvas.findByRole('switch', {
+			name: /Disable Monitor over sleep/
 		});
-		await userEvent.click(verifierToggle);
+		await userEvent.click(monitorToggle);
 		await expect(
-			await canvas.findByRole('switch', { name: /Enable Verifier/ })
+			await canvas.findByRole('switch', { name: /Enable Monitor over sleep/ })
 		).toBeInTheDocument();
 	}}
 >

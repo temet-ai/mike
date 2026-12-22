@@ -2,11 +2,8 @@ use super::{SettingApplies, SettingKind, SettingMeta, SettingScope};
 
 pub const MODEL_KEY: &str = "decisions.model";
 pub const TIMEOUT_MS_KEY: &str = "decisions.timeout_ms";
-pub const TURN_GUARD_MODE_KEY: &str = "decisions.turn_guard.mode";
-pub const TURN_GUARD_HOLD_BELOW_KEY: &str = "decisions.turn_guard.hold_below";
 pub const DEFAULT_MODEL: &str = "typesafe/jev-1.14-20261014";
 pub const DEFAULT_TIMEOUT_MS: i64 = 3000;
-pub const DEFAULT_TURN_GUARD_HOLD_BELOW: f64 = 0.3;
 pub const MODES: &[&str] = &["off", "shadow", "on"];
 pub const RATE_KEY: &str = "decisions.rate_per_minute";
 pub const HOURLY_KEY: &str = "decisions.max_calls_per_hour";
@@ -53,31 +50,6 @@ points![
         "lesson_supply",
         "Lesson supply floor",
         "Jev decides whether a lesson would change what the session does next before it is supplied."
-    ),
-    (
-        "commit_message",
-        "Commit message check",
-        "Jev checks a session's commit message against its diff and leaves a steering note when they disagree."
-    ),
-    (
-        "rule_check",
-        "Rule check per turn",
-        "Jev checks each turn against the project's AGENTS.md and CLAUDE.md rules."
-    ),
-    (
-        "note_gate",
-        "Steering note check",
-        "Jev checks a rule or verifier note against the turn's calls and ending before it is delivered."
-    ),
-    (
-        "verifier_precheck",
-        "Verifier pre-check",
-        "Jev decides whether a verifier fire is worth sending before it is delivered."
-    ),
-    (
-        "wake_recheck",
-        "Wake re-check",
-        "Jev re-judges a due wake or capped correction at delivery time."
     ),
     (
         "thread_pick",
@@ -170,34 +142,9 @@ points![
         "Jev decides whether a sentence authorises, forbids or neither for an action class."
     ),
     (
-        "step_class",
-        "Step class",
-        "Jev picks the action class of a permission sentence."
-    ),
-    (
         "prod_detect",
         "Prod detection",
         "Jev decides whether an operator message only nudges the session to continue."
-    ),
-    (
-        "ended_on",
-        "Ended on",
-        "Jev decides what a turn ends on and whether it claims done."
-    ),
-    (
-        "criteria_contract",
-        "Criteria contract",
-        "Jev decides whether acceptance criteria describe an observable end state."
-    ),
-    (
-        "criteria_source",
-        "Criteria source",
-        "Jev decides, over all the operator asked a session, which of its linked work threads it was asked to do; only those threads' criteria join its verifier."
-    ),
-    (
-        "steerer_checklist",
-        "Steerer checklist",
-        "Jev answers one question per criterion before the fleet steerer writes a nudge."
     ),
     (
         "diagnostic_phrase",
@@ -277,20 +224,7 @@ pub use fleet::{FLEET_POINTS, FleetPoint};
 
 pub fn area(point: &str) -> &'static str {
     match point {
-        "turn_guard_precheck"
-        | "commit_message"
-        | "rule_check"
-        | "note_gate"
-        | "verifier_precheck"
-        | "wake_recheck"
-        | "step_class"
-        | "prod_detect"
-        | "ended_on"
-        | "criteria_contract"
-        | "criteria_source"
-        | "steerer_checklist"
-        | "diagnostic_phrase"
-        | "weasel_after" => "steering",
+        "prod_detect" | "diagnostic_phrase" | "weasel_after" => "steering",
         "turn_judge"
         | "correction_classifier"
         | "session_judge"
@@ -304,6 +238,10 @@ pub fn area(point: &str) -> &'static str {
         p if p.starts_with("fleet_") => "fleet",
         _ => "launch, mail and tools",
     }
+}
+
+pub fn is_registered(point: &str) -> bool {
+    POINTS.iter().any(|p| p.point == point) || FLEET_POINTS.iter().any(|p| p.point == point)
 }
 
 pub fn point_setting(key: &str) -> Option<&'static PointSetting> {
@@ -399,27 +337,6 @@ fn fixed_entries() -> Vec<SettingMeta> {
                 "How long a decision waits for Jev; past it the point behaves as if decisions were off.",
             )
         },
-        SettingMeta {
-            kind: SettingKind::Enum,
-            default: serde_json::Value::String("on".to_owned()),
-            enum_variants: Some(MODES),
-            ..base(
-                TURN_GUARD_MODE_KEY,
-                "Turn-guard pre-check",
-                "On holds the turn-guard fires Jev's answers say not to send; shadow only records the answer, for debugging.",
-            )
-        },
-        SettingMeta {
-            kind: SettingKind::Float,
-            default: serde_json::Value::from(DEFAULT_TURN_GUARD_HOLD_BELOW),
-            min_f64: Some(0.0),
-            max_f64: Some(1.0),
-            ..base(
-                TURN_GUARD_HOLD_BELOW_KEY,
-                "Turn-guard hold threshold",
-                "A fire whose combined pre-check score is below this is held (on) or marked would-hold (shadow).",
-            )
-        },
     ]
 }
 
@@ -432,7 +349,6 @@ mod tests {
         let default = crate::settings::SettingsOverlay::default();
         assert_eq!(default.decisions_model, DEFAULT_MODEL);
         assert_eq!(default.decisions_timeout_ms, DEFAULT_TIMEOUT_MS);
-        assert_eq!(default.decisions_turn_guard_mode, "on");
         assert_eq!(default.llm_budget_decision_share_pct, 5);
         let overlay = crate::settings::apply_db_rows_to_overlay(vec![
             (
@@ -440,10 +356,9 @@ mod tests {
                 serde_json::json!("~typesafe/jev-latest"),
             ),
             (TIMEOUT_MS_KEY.to_owned(), serde_json::json!(900)),
-            (TURN_GUARD_MODE_KEY.to_owned(), serde_json::json!("shadow")),
             (
-                TURN_GUARD_HOLD_BELOW_KEY.to_owned(),
-                serde_json::json!(0.25),
+                "decisions.prod_detect.mode".to_owned(),
+                serde_json::json!("shadow"),
             ),
             (
                 "llm.budget.decision.share_pct".to_owned(),
@@ -452,18 +367,23 @@ mod tests {
         ]);
         assert_eq!(overlay.decisions_model, "~typesafe/jev-latest");
         assert_eq!(overlay.decisions_timeout_ms, 900);
-        assert_eq!(overlay.decisions_turn_guard_mode, "shadow");
-        assert!((overlay.decisions_turn_guard_hold_below - 0.25).abs() < 1e-9);
+        assert_eq!(
+            overlay
+                .decisions_point_modes
+                .get("prod_detect")
+                .map(String::as_str),
+            Some("shadow")
+        );
         assert_eq!(overlay.llm_budget_decision_share_pct, 8);
     }
 
     #[test]
     fn decisions_mode_row_outside_the_enum_keeps_the_default() {
         let overlay = crate::settings::apply_db_rows_to_overlay(vec![(
-            TURN_GUARD_MODE_KEY.to_owned(),
+            "decisions.prod_detect.mode".to_owned(),
             serde_json::json!("sometimes"),
         )]);
-        assert_eq!(overlay.decisions_turn_guard_mode, "on");
+        assert_eq!(overlay.decisions_point_modes.get("prod_detect"), None);
     }
 
     #[test]

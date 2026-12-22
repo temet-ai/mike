@@ -1,25 +1,6 @@
 use super::*;
 
 #[test]
-fn turn_guard_defaults_off() {
-    assert!(!FeatureToggles::default().turn_guard);
-    assert_eq!(
-        get_toggle_enabled(&FeatureToggles::default(), "turn_guard"),
-        Some(false)
-    );
-}
-
-#[test]
-fn turn_guard_meta_is_global_immediate() {
-    let meta = TOGGLE_META.iter().find(|m| m.key == "turn_guard");
-    assert!(
-        meta.is_some_and(
-            |m| m.scope == ToggleScope::Global && m.applies == ToggleApplies::Immediate
-        )
-    );
-}
-
-#[test]
 fn decisions_defaults_off_and_applies_immediately() {
     assert!(!FeatureToggles::default().decisions);
     assert_eq!(

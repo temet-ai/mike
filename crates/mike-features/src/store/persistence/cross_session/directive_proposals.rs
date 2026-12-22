@@ -7,7 +7,6 @@ use super::super::PersistError;
 pub struct ProposerParams<'a> {
     pub window_days: i32,
     pub min_sessions: i32,
-    pub min_confirmed: i32,
     pub rollup_id: i64,
     pub version: &'a str,
     pub reject_cooldown_days: i32,
@@ -77,28 +76,6 @@ impl crate::store::persistence::steerer_repo::SteererDb<'_> {
                 "src/store/persistence/cross_session/repeated_directive.sql",
                 p.window_days,
                 i64::from(p.min_sessions),
-                p.rollup_id,
-                p.version,
-                p.reject_cooldown_days,
-                p.max_new_per_run,
-                p.max_open,
-            )
-            .fetch_all(&self.pool)
-            .await?;
-            Ok(distinct_count(ids))
-        })
-        .await
-    }
-
-    pub async fn propose_confirmed_handbacks(
-        self,
-        p: &ProposerParams<'_>,
-    ) -> Result<u64, PersistError> {
-        crate::metrics::time_db("propose_confirmed_handbacks", async move {
-            let ids = sqlx::query_file_scalar!(
-                "src/store/persistence/cross_session/confirmed_handback.sql",
-                p.window_days,
-                i64::from(p.min_confirmed),
                 p.rollup_id,
                 p.version,
                 p.reject_cooldown_days,

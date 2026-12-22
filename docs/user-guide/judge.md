@@ -4,12 +4,12 @@ The judge is an AI model that reads your finished work and labels it. The turn j
 each finished turn and records two things: what Claude delivered, and how you reacted in your
 next message. The session judge reads a session once it has gone quiet, labels how it ended and
 writes the short summary at the top of the session page. The judge never changes a running
-session. Its labels feed lessons and nudges that mike offers you, and you decide which to keep.
+session. Its labels feed lessons that mike offers you, and you decide which to keep.
 Judging sends your conversation text to a model provider, so it is off until you turn it on.
 
 Open **Judge** in the menu, <http://localhost:9990/sessions/labelling>. It has two tabs,
-**Turns** and **Sessions**, one for each judge. The pages that show what the labels led to are
-**What the judge did** and **Guard nudges**, and **Judge accuracy** shows how often the judge
+**Turns** and **Sessions**, one for each judge. **What the judge did** shows what the
+labels led to, and **Judge accuracy** shows how often the judge
 agrees with labels made beforehand.
 
 ![The Judge page for turns, with the strip showing on or off, agreement and cost](images/judge.png)
@@ -38,9 +38,9 @@ Homebrew first on the install page." because Claude had listed Homebrew second.
    compares correction counts before and after each change. The page itself notes that these
    are periods compared, not a controlled experiment.
 
-Nudges and standing directives that the judge's labels drive are the other two tabs under
-**Waiting for you**. They read **No nudges are waiting for your answer.** and **No standing
-directives are waiting on you.** when there are none.
+**Waiting for you** has a second tab, **Directives**, for standing directives mike proposes from
+corrections you repeated. With nothing waiting, the tabs read **No lessons are waiting on you.**
+and **No standing directives are waiting on you.**
 
 ## Read the Judge page
 
@@ -108,11 +108,11 @@ With no runs the page reads **No accuracy runs yet** and shows the command to st
 ## What leaves your machine
 
 - **Sent to Anthropic:** nothing. Labels are stored; they change a request only when you
-  approve a lesson or directive, or turn on nudges.
+  approve a lesson or directive.
 - **Sent to another service:** yes. The turn judge sends each finished turn it labels; the
   session judge sends a digest of the session's turns. The model name decides where: a name
   that begins `claude/` runs the `claude` program on this machine, `codex/` runs the local
-  Codex program, and others such as `google/…` or `openai/…` go to OpenRouter. The guard, lesson proposals and the steerer use the same
+  Codex program, and others such as `google/…` or `openai/…` go to OpenRouter. Lesson proposals and the steerer use the same
   providers; see [Steering](steering.md).
 - **Cost controls:** the batch and timer settings above, **Turns per sweep** being the ceiling
   on one sweep's calls; daily call caps for labelling older turns again; `--max-usd` on
@@ -129,4 +129,3 @@ See [Privacy](privacy.md).
 | **Configuration in use** reads **None** | Judging uses the settings further down the page |
 | Agreement shows no figure | There is no accuracy run yet. Run `mike eval run` |
 | **Some of this page could not be loaded** | A request failed. Reload; see [Troubleshooting](troubleshooting.md) |
-| **No nudges are waiting for your answer.** | The guard has not sent a nudge that needs your verdict, or it is off. See [Steering](steering.md) |

@@ -3,8 +3,8 @@ use std::fmt::Write as _;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::llm::decisions::text::tail_chars;
 use crate::llm::{CallUsage, LlmError, OpenRouterClient};
-use crate::steerer::guard::gates::tail_chars;
 use crate::store::persistence::lessons::proposals::CorrectionCandidate;
 use crate::store::persistence::project_knowledge::GuidanceRow;
 
@@ -143,7 +143,7 @@ mod tests {
 
     fn candidate() -> CorrectionCandidate {
         CorrectionCandidate {
-            verdict_id: 1,
+            source: crate::store::persistence::lessons::proposals::ProposalSource::Verdict(1),
             operator_turn_id: 2,
             session_id: 3,
             project_id: 4,

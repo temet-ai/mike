@@ -2,12 +2,8 @@ use serde_json::json;
 
 use super::correction::Correction;
 use super::run::{SCHEMA, replay};
-use super::stub_tests::{
-    Mode, Stub, correction_ready, turn_judge_ready, verifier_ready, wake_ready,
-};
+use super::stub_tests::{Mode, Stub, correction_ready, turn_judge_ready};
 use super::turn_judge::TurnJudge;
-use super::verifier::VerifierPrecheck;
-use super::wake::WakeRecheck;
 
 #[tokio::test]
 async fn correction_line_carries_request_answers_cost_and_the_right_outcome() -> anyhow::Result<()>
@@ -104,51 +100,6 @@ async fn ten_failures_in_a_row_end_the_run() {
     assert_eq!(replayed.outcomes.len(), 10);
     assert_eq!(stub.calls(), 10);
     assert!(replayed.stopped.is_some());
-}
-
-#[tokio::test]
-async fn wake_recheck_skip_against_a_wrong_fire_is_right() -> anyhow::Result<()> {
-    let stub = Stub::new(Mode::Pick(&[
-        ("concern_still_open", 0.1),
-        ("done_since_the_note", 0.9),
-    ]));
-    let items = vec![wake_ready("wrong")];
-    let replayed = replay::<WakeRecheck>(&items, &stub).await;
-    let outcome = replayed
-        .outcomes
-        .first()
-        .ok_or_else(|| anyhow::anyhow!("no outcome"))?;
-    assert_eq!(outcome.line["composed"]["verdict"]["skip"], true);
-    assert_eq!(outcome.line["outcome"]["label"], "right");
-    assert_eq!(
-        outcome.line["request"]["state"]["question"],
-        "unbacked_wait"
-    );
-    assert_eq!(outcome.questions.len(), 2);
-    Ok(())
-}
-
-#[tokio::test]
-async fn verifier_precheck_wrong_fire_with_a_confident_veto_is_held() -> anyhow::Result<()> {
-    let stub = Stub::new(Mode::Answer(0.9));
-    let items = vec![verifier_ready("wrong", None)];
-    let replayed = replay::<VerifierPrecheck>(&items, &stub).await;
-    let outcome = replayed
-        .outcomes
-        .first()
-        .ok_or_else(|| anyhow::anyhow!("no outcome"))?;
-    assert_eq!(outcome.line["composed"]["verdict"]["send"], false);
-    assert_eq!(outcome.line["outcome"]["label"], "right");
-    assert_eq!(
-        outcome.line["request"]["state"]["nudge"],
-        "You did not run the tests."
-    );
-    let positives: Vec<Option<bool>> = outcome.questions.iter().map(|(_, s)| s.positive).collect();
-    assert_eq!(
-        positives,
-        vec![Some(false), Some(true), Some(true), Some(true), Some(true)]
-    );
-    Ok(())
 }
 
 #[tokio::test]

@@ -85,12 +85,6 @@ pub fn layer_state(toggle_on: bool, has_key: bool) -> LayerState {
 }
 
 fn mode_of(overlay: &SettingsOverlay, point: &str) -> (String, &'static str) {
-    if point == crate::steerer::precheck::POINT {
-        return (
-            overlay.decisions_turn_guard_mode.clone(),
-            "decisions.turn_guard.mode",
-        );
-    }
     if point.starts_with("fleet_") {
         return (
             "on".to_owned(),
@@ -118,9 +112,9 @@ fn row(overlay: &SettingsOverlay, point: &str, label: Option<&'static str>) -> P
 }
 
 pub fn rows(overlay: &SettingsOverlay, scores: Vec<PointScore>) -> Vec<PointRow> {
-    let pre = std::iter::once((crate::steerer::precheck::POINT, "Turn-guard pre-check"));
-    let mut out: Vec<PointRow> = pre
-        .chain(POINTS.iter().map(|p| (p.point, p.label)))
+    let mut out: Vec<PointRow> = POINTS
+        .iter()
+        .map(|p| (p.point, p.label))
         .chain(FLEET_POINTS.iter().map(|p| (p.point, p.label)))
         .map(|(point, label)| row(overlay, point, Some(label)))
         .collect();
@@ -220,19 +214,19 @@ mod tests {
             .insert("turn_judge".to_owned(), "shadow".to_owned());
         let score = decisions_loop::score_point(
             PointCounts {
-                point: "turn_guard_precheck".to_owned(),
+                point: "correction_classifier".to_owned(),
                 calls: 3,
                 ..PointCounts::default()
             },
             &[],
         );
         let out = rows(&overlay, vec![score]);
-        assert_eq!(out.len(), POINTS.len() + FLEET_POINTS.len() + 1);
+        assert_eq!(out.len(), POINTS.len() + FLEET_POINTS.len());
         let judge = out.iter().find(|r| r.point == "turn_judge");
         assert_eq!(judge.map(|r| r.mode.as_str()), Some("shadow"));
         assert!(judge.is_some_and(|r| r.score.is_none() && r.area == "judges"));
-        let pre = out.iter().find(|r| r.point == "turn_guard_precheck");
-        assert!(pre.is_some_and(|r| r.score.is_some() && r.mode == "on"));
+        let scored = out.iter().find(|r| r.point == "correction_classifier");
+        assert!(scored.is_some_and(|r| r.score.is_some() && r.mode == "on"));
         let stop = out.iter().find(|r| r.point == "fleet_stop_check");
         assert!(stop.is_some_and(|r| r.area == "fleet" && r.mode_source.starts_with("fleet")));
     }

@@ -83,7 +83,6 @@ pub static SIDE_CALL_ROSTER: RoleSpec = role(
     },
 );
 pub static KNOWLEDGE_EMBEDDING: RoleSpec = role("knowledge_embedding", Need::Embedder);
-pub static RERANK_NIGHTLY: RoleSpec = role("rerank_nightly", Need::Reranker);
 pub static WRIGHT_ENGINEER: RoleSpec = role("wright_engineer", Need::ClaudeCli);
 pub static WRIGHT_CONVERSATION: RoleSpec = role("wright_conversation", Need::ClaudeCli);
 pub static MEMORY_KEEPER_CARDS: RoleSpec = role(
@@ -107,7 +106,7 @@ pub static SESSION_LIFECYCLE: RoleSpec = role("session_lifecycle", Need::None);
 pub static LESSON_UPKEEP: RoleSpec = role("lesson_upkeep", Need::None);
 pub static LESSON_CONSOLIDATION: RoleSpec = role("lesson_consolidation", Need::Embedder);
 
-pub static KNOWN_ROLES: [&RoleSpec; 25] = [
+pub static KNOWN_ROLES: [&RoleSpec; 24] = [
     &JUDGE_WORKER,
     &SESSION_JUDGE,
     &STEERER,
@@ -117,7 +116,6 @@ pub static KNOWN_ROLES: [&RoleSpec; 25] = [
     &LESSON_RELATIONS,
     &DECISIONS_LOOP,
     &KNOWLEDGE_EMBEDDING,
-    &RERANK_NIGHTLY,
     &WRIGHT_ENGINEER,
     &WRIGHT_CONVERSATION,
     &MEMORY_KEEPER_CARDS,
@@ -154,24 +152,27 @@ impl RoleSpec {
     }
 }
 
+pub fn known() -> impl Iterator<Item = &'static RoleSpec> {
+    let of_parts = crate::parts::registered().roles.iter();
+    KNOWN_ROLES.iter().chain(of_parts).copied()
+}
+
 pub fn roles_needing(key: &str, held: &[String]) -> Vec<&'static str> {
-    KNOWN_ROLES
-        .iter()
+    known()
         .filter(|spec| held.iter().any(|role| role == spec.name) && spec.needs_setting(key))
         .map(|spec| spec.name)
         .collect()
 }
 
 pub fn names() -> Vec<&'static str> {
-    KNOWN_ROLES
-        .iter()
-        .filter(|spec| **spec != &EVAL)
+    known()
+        .filter(|spec| *spec != &EVAL)
         .map(|spec| spec.name)
         .collect()
 }
 
 pub fn spec(name: &str) -> Option<&'static RoleSpec> {
-    KNOWN_ROLES.iter().copied().find(|spec| spec.name == name)
+    known().find(|spec| spec.name == name)
 }
 
 pub fn job(name: &str) -> Option<&'static RoleSpec> {

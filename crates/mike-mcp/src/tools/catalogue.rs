@@ -6,8 +6,7 @@ use super::{
     conditions, config_history, cross_session, diagnostics, dossier, eval_bundles, eval_labels,
     eval_metrics, eval_runs, filters, fleets, improvement, launches, mail, memory, prompts,
     requests, semantic, session_activity, session_notes, session_verdicts, sessions,
-    steer_questions, steering_evaluations, text_search, time_spent, turn_verdicts, turns,
-    turns_summary, workspace,
+    steering_evaluations, text_search, time_spent, turn_verdicts, turns, turns_summary, workspace,
 };
 
 pub const CORE_TOOL_NAMES: &[&str] = &[
@@ -48,7 +47,6 @@ pub const CORE_TOOL_NAMES: &[&str] = &[
     super::TOOL_LIST_AGENT_DISPATCHES,
     super::TOOL_LIST_CORRECTED_TURNS,
     super::TOOL_LIST_OUTCOME_SUMMARY,
-    super::TOOL_GET_VERIFIER_RATE,
     super::TOOL_GET_STATS,
     super::TOOL_DIAGNOSTIC_STATS,
     super::TOOL_DIAGNOSTIC_FINDINGS,
@@ -123,7 +121,6 @@ pub fn all_tools() -> Vec<Tool> {
     tools.extend(eval_runs::eval_run_tools());
     tools.extend(semantic::semantic_tools());
     tools.extend(session_verdicts::session_verdict_tools());
-    tools.extend(steer_questions::steer_question_tools());
     tools.extend(super::questions::question_tools());
     tools.extend(super::threads::thread_tools());
     tools.extend(super::work_threads::work_threads_tools());
@@ -180,7 +177,6 @@ mod tests {
         super::super::TOOL_DIAGNOSTIC_FINDINGS,
         super::super::TOOL_DIAGNOSTIC_MEMORY,
         super::super::TOOL_GET_STATS,
-        super::super::TOOL_GET_VERIFIER_RATE,
         super::super::TOOL_LIST_FILTER_RULES,
         super::super::TOOL_CREATE_FILTER_RULE,
         super::super::TOOL_UPDATE_FILTER_RULE,
@@ -259,8 +255,6 @@ mod tests {
         super::super::TOOL_GET_EMBEDDING_DRIFT,
         super::super::TOOL_GET_SESSION_VERDICTS,
         super::super::TOOL_LIST_EVAL_SESSION_END_ITEMS,
-        super::super::TOOL_GET_STEER_QUESTIONS,
-        super::super::TOOL_LIST_STEER_QUESTION_EVENTS,
         super::super::TOOL_ASK,
         super::super::TOOL_ANSWER,
         super::super::TOOL_DECLINE,
@@ -270,7 +264,6 @@ mod tests {
         super::super::TOOL_GET_THREAD,
         super::super::TOOL_CHECKPOINT_THREAD,
         super::super::TOOL_ADD_THREAD_ENTRY,
-        super::super::TOOL_GET_CROSS_SESSION_CALIBRATION,
         super::super::TOOL_LIST_DIRECTIVE_PROPOSALS,
         super::super::TOOL_GET_IMPROVEMENT_EFFECTS,
         super::super::supplied::TOOL_LIST_SUPPLIED_ITEMS,
@@ -419,9 +412,6 @@ mod tests {
             super::super::TOOL_GET_EMBEDDING_DRIFT,
             super::super::TOOL_GET_SESSION_VERDICTS,
             super::super::TOOL_LIST_EVAL_SESSION_END_ITEMS,
-            super::super::TOOL_GET_STEER_QUESTIONS,
-            super::super::TOOL_LIST_STEER_QUESTION_EVENTS,
-            super::super::TOOL_GET_CROSS_SESSION_CALIBRATION,
             super::super::TOOL_LIST_DIRECTIVE_PROPOSALS,
         ] {
             assert!(
@@ -447,7 +437,6 @@ mod tests {
             super::super::TOOL_GET_REQUEST_STREAM_CHUNKS,
             super::super::TOOL_FIND_TEXT,
             super::super::TOOL_GET_SESSION_OPERATOR_TURNS,
-            super::super::TOOL_GET_VERIFIER_RATE,
         ] {
             assert!(
                 core.contains(investigative),

@@ -64,7 +64,6 @@ pub async fn judge_idle_turn(
         turn_origin: "primary".to_owned(),
         judged_turn_id: Some(row.turn_id),
         evaluation_turn_id: Some(row.turn_id),
-        question: row.question.clone(),
         ..Default::default()
     };
     let target = EvalTarget {

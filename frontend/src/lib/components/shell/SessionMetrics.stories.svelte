@@ -85,7 +85,6 @@
 		await expect(reqRow?.textContent?.replace(/\s+/g, ' ')).toContain('9 without usage');
 
 		await expect(canvas.getByText(/^status/i)).toBeTruthy();
-		await expect(canvas.getByText('Completion check')).toBeTruthy();
 		await expect(canvas.getByText('Operator asks')).toBeTruthy();
 		await expect(canvas.getByText('Outcomes')).toBeTruthy();
 
@@ -117,8 +116,6 @@
 				avgLatency={{ ms: 10392, partial: false, sampleCount: 905 }}
 				promptKindCounts={{ operator: 20, 'session-recap': 2, 'hook-feedback': 0 }}
 				outcomeCounts={{ accepted: 8, shipped: 7, corrected: 3, abandoned: 3, unknown: 1 }}
-				validation="pass"
-				validationSince="2026-08-05T17:50:00Z"
 				now={new Date('2026-08-05T18:00:00Z').getTime()}
 			/>
 		</div>

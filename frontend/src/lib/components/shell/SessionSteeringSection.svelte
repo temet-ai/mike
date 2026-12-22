@@ -53,7 +53,6 @@
 	let ivLoadedForKey = -1;
 	let evaluations = $state<SessionEvaluationRow[]>([]);
 	let evaluationsNext = $state<number | null>(null);
-	let evaluationsOk = $state(false);
 	let evaluationsError = $state<string | null>(null);
 	let evaluationCount = $state(0);
 	let evaluationCountLoaded = $state(false);
@@ -175,7 +174,6 @@
 			ivLoadedForKey = -1;
 			evaluations = [];
 			evaluationsNext = null;
-			evaluationsOk = false;
 			evaluationsError = null;
 			evaluationCount = 0;
 			evaluationCountLoaded = false;
@@ -220,14 +218,12 @@
 					if (sessionId !== sid) return;
 					evaluations = envelope.evaluations;
 					evaluationsNext = envelope.next_before_id;
-					evaluationsOk = true;
 					evaluationsError = null;
 				})
 				.catch((err) => {
 					if (sessionId !== sid) return;
 					evaluations = [];
 					evaluationsNext = null;
-					evaluationsOk = false;
 					evaluationsError = err instanceof ApiError ? err.message : String(err);
 				});
 			getSessionSteeringPage(sid, { limit: STEERING_PAGE_SIZE })
@@ -311,11 +307,14 @@
 		});
 	});
 
-	const timeline = $derived(mergeTimeline(rows, evaluations, sessionId));
+	const timeline = $derived(mergeTimeline(rows, evaluations));
 	const firedCount = $derived(timeline.filter((e) => e.row.verdict === 'fired').length);
 	const otherCount = $derived(timeline.length - firedCount);
 	const remaining = $derived(Math.max(0, totalCount - rows.length));
-	const moreToLoad = $derived(remaining > 0 || evaluationsNext !== null);
+	const labelsMissing = $derived(
+		evaluationsNext !== null && timeline.some((e) => e.row.evaluation_uuid && e.evaluation === null)
+	);
+	const moreToLoad = $derived(remaining > 0 || labelsMissing);
 
 	const countLabel = $derived.by(() => {
 		if (timeline.length === 0) return '0 interventions';
@@ -520,12 +519,12 @@
 						onRetry={retry}
 					/>
 				</div>
-			{:else if timeline.length === 0 && evaluationsError === null}
+			{:else if timeline.length === 0}
 				<p class="sss-empty">No interventions recorded for this session yet.</p>
 			{:else}
 				{#if evaluationsError !== null}
 					<p class="sss-inline-error" role="alert">
-						Pre-check answers could not be loaded: {evaluationsError}
+						Right and wrong labels could not be loaded: {evaluationsError}
 						<button type="button" class="sss-retry-inline" onclick={retry}>Retry</button>
 					</p>
 				{/if}
@@ -537,8 +536,6 @@
 								{sessionBasePath}
 								{vocabulary}
 								evaluation={entry.evaluation}
-								held={entry.held}
-								evaluationsLoaded={evaluationsOk}
 							/>
 						</div>
 					{/each}
@@ -556,7 +553,7 @@
 								? 'Loading...'
 								: remaining > 0
 									? `Load more interventions (${rows.length} of ${totalCount} loaded)`
-									: 'Load earlier evaluations'}
+									: 'Load earlier labels'}
 						</button>
 					</span>
 					{#if loadMoreError}

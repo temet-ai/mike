@@ -138,7 +138,6 @@ impl BundleResolver {
                 prompt: &prompt,
                 fleet_default_model: &self.inputs.fleet_default_model,
                 overlay,
-                extras: None,
             });
             candidates.push(BundleCandidate::new(
                 BundleRole::Steerer,

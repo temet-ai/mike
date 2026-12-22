@@ -40,8 +40,6 @@ pub struct BundleCause {
     pub trigger: &'static str,
     pub change_log_ids: Vec<i64>,
     pub keys: Vec<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub rollup_id: Option<i64>,
 }
 
 impl BundleCause {
@@ -50,7 +48,6 @@ impl BundleCause {
             trigger,
             change_log_ids: Vec::new(),
             keys: Vec::new(),
-            rollup_id: None,
         }
     }
 
@@ -86,14 +83,6 @@ impl BundleCause {
         Self {
             keys: vec![composition_key.to_owned()],
             ..Self::new("composition")
-        }
-    }
-
-    pub fn calibration(rollup_id: i64, change_log_ids: Vec<i64>) -> Self {
-        Self {
-            change_log_ids,
-            rollup_id: Some(rollup_id),
-            ..Self::new("calibration")
         }
     }
 

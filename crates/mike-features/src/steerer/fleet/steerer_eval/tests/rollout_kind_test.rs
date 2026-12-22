@@ -3,7 +3,7 @@ use std::sync::Arc;
 use tokio::sync::RwLock;
 
 use super::super::*;
-use super::support::{EligibleFleet, make_verifier_steerer, mock_openrouter_returning};
+use super::support::{EligibleFleet, make_steerer, mock_openrouter_returning};
 use crate::steerer::rollout_params::Rollout;
 use crate::store::RequestStore;
 use crate::store::retention::RetentionPolicy;
@@ -11,12 +11,11 @@ use crate::store::retention::RetentionPolicy;
 const FIRING: &str = r#"{"fires":true,"confidence":0.95,"reason":"claimed done without a test run","nudge":"run the tests","checklist":[]}"#;
 
 fn steerer(id: i64, kind: &str, model: &str, rollout: Rollout) -> Steerer {
-    let mut s = make_verifier_steerer();
+    let mut s = make_steerer();
     s.id = id;
     s.kind = kind.to_owned();
     s.model = model.to_owned();
     s.params.delivery.rollout = rollout;
-    s.params.suppress_first_n_turns = 0;
     s
 }
 
@@ -75,22 +74,23 @@ async fn fleet(llm: OpenRouterClient) -> anyhow::Result<EligibleFleet> {
 }
 
 #[tokio::test]
-async fn unknown_kind_steerer_makes_no_call() -> anyhow::Result<()> {
+async fn an_unknown_kind_makes_no_judge_call() -> anyhow::Result<()> {
     let (server, llm) = mock_openrouter_returning(FIRING).await?;
     let fixture = fleet(llm).await?;
-    let guard = steerer(1, "turn_guard", "model-guard", Rollout::Live);
-    let verifier = steerer(2, "verifier", "model-verifier", Rollout::Live);
-    let (fired, _) = run(&fixture.ctx, fixture.session_uuid, vec![&guard, &verifier]).await;
+    let unknown = steerer(1, "no_such_kind", "model-unknown", Rollout::Live);
+    let refocus = steerer(2, "refocus", "model-refocus", Rollout::Live);
+    let steerers = vec![&unknown, &refocus];
+    let (fired, _) = run(&fixture.ctx, fixture.session_uuid, steerers).await;
     let models = models_called(&server).await;
-    assert!(!models.iter().any(|m| m == "model-guard"), "{models:?}");
-    assert!(models.iter().any(|m| m == "model-verifier"), "{models:?}");
+    assert!(!models.iter().any(|m| m == "model-unknown"), "{models:?}");
+    assert!(models.iter().any(|m| m == "model-refocus"), "{models:?}");
     assert!(fired.is_some(), "the next steerer is still evaluated");
     fixture.cleanup().await
 }
 
 #[tokio::test]
 async fn existing_kinds_route_to_generic_path() -> anyhow::Result<()> {
-    for kind in ["refocus", "memory_keeper", "verifier"] {
+    for kind in ["refocus", "memory_keeper"] {
         crate::llm::limiter::reset_global_for_tests();
         let (server, llm) = mock_openrouter_returning(FIRING).await?;
         let fixture = fleet(llm).await?;
@@ -147,7 +147,7 @@ async fn shadow_steerer_after_live_fire_is_not_evaluated() -> anyhow::Result<()>
 async fn response_path_keeps_already_fired_gate_inert() -> anyhow::Result<()> {
     let (server, llm) = mock_openrouter_returning(FIRING).await?;
     let fixture = fleet(llm).await?;
-    let live = steerer(2, "verifier", "model-live", Rollout::Live);
+    let live = steerer(2, "refocus", "model-live", Rollout::Live);
     let mut debounce = HashMap::new();
     let mut outcome = LlmCallOutcome::default();
     let target = EvalTarget {

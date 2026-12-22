@@ -702,4 +702,4 @@ Tokens and rules drawn with the app's own stylesheet. See any of them with
 
 ## Patterns with no component
 
-Toast. 1 file still writes its own switch.
+Toast.

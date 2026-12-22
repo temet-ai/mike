@@ -1,8 +1,6 @@
 <script lang="ts">
 	import { Gauge, Check, X } from '@lucide/svelte';
 	import Tooltip from '$lib/components/shared/Tooltip.svelte';
-	import ValidationStatusIndicator from '$lib/components/shell/ValidationStatusIndicator.svelte';
-	import type { ValidationState } from '$lib/components/shell/ValidationStatusIndicator.svelte';
 	import type { ModelBreakdownEntry, SessionTokenUsage } from '$lib/types';
 	import { formatClockLabel, formatCount, formatDuration, parseIso } from '$lib/time';
 
@@ -24,8 +22,6 @@
 		avgLatency: AvgLatency | null;
 		promptKindCounts: Record<string, number>;
 		outcomeCounts: Record<string, number>;
-		validation: ValidationState;
-		validationSince: string | null;
 		now: number;
 	}
 
@@ -39,8 +35,6 @@
 		avgLatency,
 		promptKindCounts,
 		outcomeCounts,
-		validation,
-		validationSince,
 		now
 	}: Props = $props();
 
@@ -230,7 +224,7 @@
 			</dd>
 		</div>
 
-		<div class="sm-row">
+		<div class="sm-row sm-row--stack">
 			<dt class="sm-k"><Tooltip slug="request-status">Status</Tooltip></dt>
 			<dd class="sm-val sm-val--chips">
 				<span class="sm-chip-backing">
@@ -243,17 +237,6 @@
 						{status.label}
 					</span>
 				</span>
-			</dd>
-		</div>
-
-		<div class="sm-row">
-			<dt class="sm-k"><Tooltip slug="verifier-steerer">Completion check</Tooltip></dt>
-			<dd class="sm-val sm-val--chips">
-				{#if validation === null}
-					<span class="sm-none">not run</span>
-				{:else}
-					<ValidationStatusIndicator state={validation} since={validationSince} {now} />
-				{/if}
 			</dd>
 		</div>
 

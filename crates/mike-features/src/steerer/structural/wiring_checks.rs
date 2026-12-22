@@ -4,11 +4,10 @@ use sqlx::PgPool;
 use super::never_fired::{FLEET_EVENT_KIND, check_never_written_fleet_event_kind};
 use super::wiring::{
     CoverageRow, FLEET_EVENT_WINDOW_DAYS, Finding, GRADE_MIN_EVENTS, JobRow, RetirementRow,
-    SEARCH_GRADE_COVERAGE, STAGE_SAMPLE_REQUESTS, SUPPLY_VERDICT_COVERAGE, ShadowQuestionRow,
-    StageRow, SteererActivityRow, ToggleRow, UNAUDITED_FLEET_DAYS, UnauditedFleet,
-    VERDICT_MIN_ITEMS, coverage_findings, dormant_findings, fleet_event_findings, job_findings,
-    retirement_findings, shadow_findings, stage_findings, toggle_findings,
-    unaudited_fleet_findings,
+    SEARCH_GRADE_COVERAGE, STAGE_SAMPLE_REQUESTS, SUPPLY_VERDICT_COVERAGE, StageRow,
+    SteererActivityRow, ToggleRow, UNAUDITED_FLEET_DAYS, UnauditedFleet, VERDICT_MIN_ITEMS,
+    coverage_findings, dormant_findings, fleet_event_findings, job_findings, retirement_findings,
+    shadow_findings, stage_findings, toggle_findings, unaudited_fleet_findings,
 };
 
 type Checked = Result<Option<Vec<Finding>>, sqlx::Error>;
@@ -72,17 +71,6 @@ pub(super) async fn toggles_off(pool: &PgPool, now: DateTime<Utc>) -> Checked {
 }
 
 pub(super) async fn steerer_state(pool: &PgPool, now: DateTime<Utc>) -> Checked {
-    let questions = sqlx::query_as!(
-        ShadowQuestionRow,
-        r#"
-        SELECT s.name AS "steerer!", q.question AS "question!", q.updated_at AS "updated_at!"
-          FROM steering.question_policies q
-          JOIN steering.steerers s ON s.id = q.steerer_id
-         WHERE q.mode = 'shadow' AND s.deleted_at IS NULL
-        "#
-    )
-    .fetch_all(pool)
-    .await?;
     let steerers = sqlx::query_as!(
         SteererActivityRow,
         r#"
@@ -99,7 +87,7 @@ pub(super) async fn steerer_state(pool: &PgPool, now: DateTime<Utc>) -> Checked 
     )
     .fetch_all(pool)
     .await?;
-    let mut findings = shadow_findings(&questions, &steerers, now);
+    let mut findings = shadow_findings(&steerers, now);
     findings.extend(dormant_findings(&steerers, now));
     Ok(Some(findings))
 }

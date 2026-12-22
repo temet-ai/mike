@@ -20,7 +20,6 @@ The menu on the left groups the pages as Overview, Levers, Insight and System. P
 | Comms | `/comms` | [Read a session](reading-sessions.md) |
 | Threads | `/threads`, and a thread at `/threads/<thread>` | [Work threads](threads.md) |
 | What the judge did | `/sessions/improvement`, and a lesson at `/sessions/improvement/lessons/<lesson>` | [The judge](judge.md) |
-| Guard nudges | `/sessions/improvement/guard` | [The judge](judge.md) |
 | Judge | `/sessions/labelling` | [The judge](judge.md) |
 | Judge accuracy | `/sessions/labelling/accuracy`, a run at `/sessions/labelling/accuracy/<run>` and its review | [The judge](judge.md) |
 
@@ -83,7 +82,7 @@ Run `mike --help` for the list and `mike <command> --help` for one command. [Com
 | Keep work across sessions | `mike thread` | [Work threads](threads.md) |
 | Look at configuration | `mike config`, `mike print-config`, `mike import-dotenv` | [Settings](settings.md) |
 | Remove mike | `mike uninstall` | [Backup and recovery](backup-and-recovery.md) |
-| Everything else: the forwarding sidecar, code discovery, tuning and evaluation, migration checks and the backfill and repair commands | `mike forward`, `mike discover`, `mike eval`, `mike semantic`, `mike guard`, `mike steer-questions`, `mike directives`, `mike migrate-check`, the `backfill-` commands and the rest | [Command line](command-line.md) |
+| Everything else: the forwarding sidecar, code discovery, tuning and evaluation, migration checks and the backfill and repair commands | `mike forward`, `mike discover`, `mike eval`, `mike semantic`, `mike directives`, `mike migrate-check`, the `backfill-` commands and the rest | [Command line](command-line.md) |
 
 The separate `mike-mcp` program is the MCP companion; see [MCP](mcp.md).
 

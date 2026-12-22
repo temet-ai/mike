@@ -63,7 +63,7 @@ async fn rollup_dry_run_writes_nothing() -> anyhow::Result<()> {
         .run_eval_rollup(request(false, EVAL_ROLLUP_SQL_VERSION))
         .await?;
     assert!(!report.executed);
-    assert_eq!(report.per_family.len(), 5);
+    assert_eq!(report.per_family.len(), 4);
     assert_eq!(rollup_count(&f).await?, 0);
     Ok(())
 }

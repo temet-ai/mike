@@ -103,12 +103,7 @@ fn evaluation_mode(steerer: &Steerer) -> EvaluationMode {
 }
 
 impl Recorder<'_> {
-    pub async fn dispatch(
-        &self,
-        steerer: &Steerer,
-        questions: &[Option<String>],
-        bundle_id: Option<i64>,
-    ) -> Vec<uuid::Uuid> {
+    pub async fn dispatch(&self, steerer: &Steerer, bundle_id: Option<i64>) -> Option<uuid::Uuid> {
         let new = NewEvaluation {
             steerer_id: steerer.id,
             session_id: self.scope.session_db_id,
@@ -121,10 +116,10 @@ impl Recorder<'_> {
         match self
             .persist
             .steerer()
-            .insert_evaluations_dispatched(&new, questions)
+            .insert_evaluation_dispatched(&new)
             .await
         {
-            Ok(rows) => rows.into_iter().map(|(uuid, _)| uuid).collect(),
+            Ok(uuid) => Some(uuid),
             Err(e) => {
                 crate::scoped_work::execution::postpone(
                     crate::store::persistence::scoped_work::inputs::Completion::Failure(
@@ -132,12 +127,12 @@ impl Recorder<'_> {
                     ),
                 );
                 warn!(steerer_id = steerer.id, error = %e, "steerer fleet: evaluation dispatch failed");
-                Vec::new()
+                None
             }
         }
     }
 
-    pub async fn resolve(&self, rows: &[uuid::Uuid], resolution: &Resolution) {
+    pub async fn resolve(&self, row: uuid::Uuid, resolution: &Resolution) {
         let (fired, intervention, judgement) = match resolution {
             Resolution::Pass(j) => (false, None, j),
             Resolution::Fired {
@@ -146,28 +141,24 @@ impl Recorder<'_> {
             } => (true, Some(*intervention), judgement),
             Resolution::WouldFire(j) => (true, None, j),
         };
-        for uuid in rows {
-            let record = judgement.evaluation_record(fired, self.retain_pass_verdicts);
-            if let Err(e) = self
-                .persist
-                .steerer()
-                .resolve_evaluation(*uuid, fired, intervention, record)
-                .await
-            {
-                warn!(evaluation = %uuid, error = %e, "steerer fleet: evaluation resolve failed");
-            }
+        let record = judgement.evaluation_record(fired, self.retain_pass_verdicts);
+        if let Err(e) = self
+            .persist
+            .steerer()
+            .resolve_evaluation(row, fired, intervention, record)
+            .await
+        {
+            warn!(evaluation = %row, error = %e, "steerer fleet: evaluation resolve failed");
         }
     }
 }
 
 pub async fn resolve_exit(
     recorder: Option<&Recorder<'_>>,
-    rows: &[uuid::Uuid],
+    row: Option<uuid::Uuid>,
     resolution: Resolution,
 ) {
-    if let Some(recorder) = recorder
-        && !rows.is_empty()
-    {
-        recorder.resolve(rows, &resolution).await;
+    if let (Some(recorder), Some(row)) = (recorder, row) {
+        recorder.resolve(row, &resolution).await;
     }
 }

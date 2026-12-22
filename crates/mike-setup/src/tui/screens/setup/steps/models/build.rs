@@ -127,12 +127,9 @@ pub(super) fn build_form(mode: &Mode, source: &Source) -> Form {
     }
     rows.extend(limit_rows(source));
     rows.push(submit_row());
-    let mut note = String::from(
+    let note = String::from(
         "Claude and Codex calls use your own Claude or ChatGPT plan, so the spend limits below count OpenRouter calls only.",
     );
-    if source.turn_guard && matches!(mode, Mode::PerJob) {
-        note.push_str(" The turn guard has no model setting of its own and uses the strong model of the provider chosen for every job; choose one provider for every job if you want to set it.");
-    }
     Form {
         rows,
         cursor: 0,

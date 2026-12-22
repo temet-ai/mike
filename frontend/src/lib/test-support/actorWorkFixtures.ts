@@ -107,15 +107,6 @@ export const ACTOR_WORK: ActorWork[] = [
 		useful: 120,
 		p95_secs: 0.8
 	}),
-	actorWork('turn_guard_label', {
-		scheduled: 5,
-		left_out: 621,
-		completed: 87,
-		useful: 87,
-		p95_secs: 9.7,
-		calls: 90,
-		repeated_calls: 2
-	}),
 	actorWork('reply_label', {
 		ready: 11,
 		oldest_ready_secs: 402.7,

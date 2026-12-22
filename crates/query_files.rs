@@ -2,6 +2,9 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io;
 use std::path::{Path, PathBuf};
 
+#[path = "test_executable.rs"]
+mod test_executable;
+
 const BUILT_INTO_CRATE_MIKE: &str = "migrations";
 
 pub fn main() {
@@ -17,6 +20,9 @@ pub fn main() {
     match digest(&sources) {
         Ok(digest) => println!("cargo::rustc-cfg=query_files=\"{digest:016x}\""),
         Err(error) => panic!("cannot read the query files under src: {error}"),
+    }
+    if !Path::new("src/main.rs").exists() {
+        test_executable::main();
     }
 }
 

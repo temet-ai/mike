@@ -75,7 +75,7 @@ async fn widened_append_stores_request_id_and_a_repeat_writes_nothing() -> anyho
 }
 
 #[tokio::test]
-async fn model_fetch_drops_a_machine_classified_row_that_inspection_keeps() -> anyhow::Result<()> {
+async fn inspection_keeps_a_machine_classified_row_and_marks_it() -> anyhow::Result<()> {
     let Some(f) = fixture().await? else {
         return Ok(());
     };
@@ -96,13 +96,6 @@ async fn model_fetch_drops_a_machine_classified_row_that_inspection_keeps() -> a
             .await?;
     }
     let uuid = session_uuid(&f).await?;
-    let for_model = f
-        .handle
-        .dossier()
-        .fetch_ask_ledger_for_model(uuid, 10)
-        .await?;
-    let contents: Vec<&str> = for_model.iter().map(|r| r.content.as_str()).collect();
-    assert_eq!(contents, vec!["build the importer"]);
     let inspection = f
         .handle
         .dossier()

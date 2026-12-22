@@ -23,32 +23,6 @@ async fn decisions(db: &Db, point: &str, ago: &str, count: i32) -> anyhow::Resul
     Ok(())
 }
 
-async fn turn_guard_corrected_in_the_window(db: &Db) -> anyhow::Result<()> {
-    let session = db.session(Uuid::new_v4(), "1 minute").await?;
-    let request = db.request(session, "2 hours", "primary").await?;
-    let added = sqlx::query(
-        "WITH turn AS (
-             INSERT INTO memory.operator_turns (session_id, project_id, start_request_id, end_request_id)
-             VALUES ($1, $2, $3, $3)
-             RETURNING id
-         )
-         INSERT INTO steering.evaluations (steerer_id, session_id, operator_turn_id, status, dispatched_at)
-         SELECT s.id, $1, turn.id, 'resolved_correction', now() - interval '2 hours'
-           FROM steering.steerers s CROSS JOIN turn
-          WHERE s.name = 'turn-guard'",
-    )
-    .bind(session)
-    .bind(db.project)
-    .bind(request)
-    .execute(db.handle.pool())
-    .await?;
-    anyhow::ensure!(
-        added.rows_affected() == 1,
-        "the seed must hold the turn-guard steerer"
-    );
-    Ok(())
-}
-
 async fn fleet_at_work(db: &Db) -> anyhow::Result<()> {
     let run_id = format!("run-{}", Uuid::new_v4());
     sqlx::query("INSERT INTO launch.runs (run_id, backend) VALUES ($1, 'none')")
@@ -77,7 +51,6 @@ async fn a_fleet_point_is_silent_only_while_fleets_work() -> anyhow::Result<()> 
     let db = Db::boot().await?;
     decisions(&db, "fleet_commit_message", "30 hours", 25).await?;
     decisions(&db, "turn_judge", "30 hours", 25).await?;
-    turn_guard_corrected_in_the_window(&db).await?;
     assert_eq!(db.findings(CHECK).await?, Vec::new());
 
     fleet_at_work(&db).await?;

@@ -14,7 +14,6 @@ pub const OPERATOR_MIN_SCOPES: i64 = 3;
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct ProposerReport {
     pub repeated_directive: u64,
-    pub confirmed_handback: u64,
     pub operator_rollups: u64,
     pub sources_unavailable: Vec<String>,
 }
@@ -23,7 +22,6 @@ pub fn params<'a>(settings: &CrossSessionSettings, rollup_id: i64) -> ProposerPa
     ProposerParams {
         window_days: i32::try_from(settings.proposer_window_days).unwrap_or(30),
         min_sessions: i32::try_from(settings.min_sessions).unwrap_or(2),
-        min_confirmed: i32::try_from(settings.min_confirmed).unwrap_or(3),
         rollup_id,
         version: PROPOSER_VERSION,
         reject_cooldown_days: REJECT_COOLDOWN_DAYS,
@@ -42,9 +40,6 @@ pub async fn run_proposer_pass(
     let mut report = ProposerReport::default();
     if settings.source_enabled("repeated_directive") {
         report.repeated_directive = persist.steerer().propose_repeated_directives(&p).await?;
-    }
-    if settings.source_enabled("confirmed_handback") {
-        report.confirmed_handback = persist.steerer().propose_confirmed_handbacks(&p).await?;
     }
     for unavailable in ["recurring_failure_tag", "recurring_pattern"] {
         if settings.source_enabled(unavailable) {

@@ -6,10 +6,10 @@ use chrono::Utc;
 use serde_json::json;
 use tokio::time::{MissedTickBehavior, interval};
 
+use super::wilson::wilson_bounds;
 use crate::change_log::{ChangeSource, ChangeVia};
 use crate::logged::ok_or_warn;
 use crate::state::AppState;
-use crate::steerer::guard::promotion::wilson::wilson_bounds;
 use crate::steerer::service::SteeringService;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::eval_metrics::{AlarmKind, Firing};

@@ -77,6 +77,7 @@
     "mike_state::signals",
     "observability",
     "owner_only_file",
+    "parts",
     "pipeline",
     "proxy::engine::state_prime",
     "proxy_tools",

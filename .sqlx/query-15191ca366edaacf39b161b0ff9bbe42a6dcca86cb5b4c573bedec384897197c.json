@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT t.opened_by,\n                          NOT EXISTS (SELECT 1 FROM memory.operator_turns earlier\n                                       WHERE earlier.session_id = t.session_id\n                                         AND earlier.start_request_id < t.start_request_id)\n                              AS \"first_of_session!\"\n                     FROM memory.operator_turns t\n                    WHERE t.start_request_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "opened_by",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memory.operator_turns",
+            "name": "opened_by"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "first_of_session!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      true,
+      null
+    ]
+  },
+  "hash": "15191ca366edaacf39b161b0ff9bbe42a6dcca86cb5b4c573bedec384897197c"
+}

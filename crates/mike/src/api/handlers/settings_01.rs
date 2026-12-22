@@ -10,6 +10,27 @@ pub(crate) struct FeatureToggleDto {
     pub(crate) enabled: bool,
     pub(crate) scope: crate::feature_toggles::ToggleScope,
     pub(crate) applies: crate::feature_toggles::ToggleApplies,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) label: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) description: Option<&'static str>,
+}
+
+impl FeatureToggleDto {
+    fn new(meta: &crate::feature_toggles::ToggleMeta, enabled: bool) -> Self {
+        let of_a_part = crate::parts::registered()
+            .toggles
+            .iter()
+            .find(|toggle| toggle.key == meta.key);
+        Self {
+            key: meta.key,
+            enabled,
+            scope: meta.scope,
+            applies: meta.applies,
+            label: of_a_part.map(|toggle| toggle.label),
+            description: of_a_part.map(|toggle| toggle.description),
+        }
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -24,12 +45,7 @@ pub(crate) async fn list_features(State(state): State<AppState>) -> Json<serde_j
         .map(|m| {
             let enabled =
                 crate::feature_toggles::get_toggle_enabled(&overlay, m.key).unwrap_or(true);
-            FeatureToggleDto {
-                key: m.key,
-                enabled,
-                scope: m.scope,
-                applies: m.applies,
-            }
+            FeatureToggleDto::new(m, enabled)
         })
         .collect();
     Json(serde_json::json!({ "features": features }))
@@ -70,12 +86,7 @@ pub(crate) async fn patch_feature(
                         }),
                     )
                 })?;
-            Ok(Json(FeatureToggleDto {
-                key: canonical_key,
-                enabled,
-                scope: meta.scope,
-                applies: meta.applies,
-            }))
+            Ok(Json(FeatureToggleDto::new(meta, enabled)))
         }
         Err(crate::feature_toggles::service::FeatureToggleServiceError::NotFound(k)) => Err((
             StatusCode::NOT_FOUND,

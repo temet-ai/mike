@@ -43,9 +43,19 @@ pub(super) fn at(hour: u32) -> DateTime<Utc> {
 }
 
 pub(super) fn tuning_on(harness: &Harness) {
-    let service = harness.state.rerank_service();
-    service.apply_setting("rerank.tuning.enabled", &json!(true));
-    service.apply_setting("rerank.nightly.max_load_per_cpu", &json!(f64::MAX));
+    let in_force = &harness.state.in_force;
+    in_force.set_shared_for_tests("rerank.tuning.enabled", json!(true));
+    in_force.set_shared_for_tests("rerank.nightly.max_load_per_cpu", json!(f64::MAX));
+}
+
+async fn store_tuning_on(harness: &Harness) -> anyhow::Result<()> {
+    sqlx::query(
+        "INSERT INTO config.settings (key, value)
+         VALUES ('rerank.tuning.enabled', 'true'), ('rerank.nightly.max_load_per_cpu', '1e9')",
+    )
+    .execute(harness.handle.pool())
+    .await?;
+    Ok(())
 }
 
 async fn project_id(harness: &Harness, project: &str) -> anyhow::Result<i64> {
@@ -188,8 +198,8 @@ async fn run_tick_with_the_machine_over_its_load_ceiling_grades_nothing() -> any
     tuning_on(&harness);
     harness
         .state
-        .rerank_service()
-        .apply_setting("rerank.nightly.max_load_per_cpu", &json!(-1.0));
+        .in_force
+        .set_shared_for_tests("rerank.nightly.max_load_per_cpu", json!(-1.0));
     let (project, references) = seeded_documents(&harness).await?;
     let (_, events) = seed_events(&harness, project, &[&references[0]], 1).await?;
 
@@ -356,9 +366,9 @@ pub(super) async fn with_settings_service(harness: &mut Harness) -> anyhow::Resu
 #[tokio::test]
 async fn run_tick_with_enough_grades_tunes_once_and_applies_the_kept_value() -> anyhow::Result<()> {
     let mut harness = Harness::boot().await?;
+    store_tuning_on(&harness).await?;
     with_settings_service(&mut harness).await?;
     harness.enable_rerank(2_000);
-    tuning_on(&harness);
     let (project, _) = seeded_documents(&harness).await?;
     let (_, events) = seed_events(&harness, project, &["turn:t"], 20).await?;
     grade_synthetic(&harness, &events).await?;

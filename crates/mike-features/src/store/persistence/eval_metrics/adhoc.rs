@@ -3,9 +3,7 @@ use chrono::{DateTime, Utc};
 use super::super::PersistError;
 use super::rollup::{Family, RollupCtx};
 use super::types::EvalRateRow;
-use super::{
-    sql_accuracy, sql_base_rate, sql_guard_calibration, sql_label_mix, sql_steer_calibration,
-};
+use super::{sql_accuracy, sql_base_rate, sql_label_mix, sql_steer_calibration};
 
 impl crate::store::persistence::eval_repo::EvalDb<'_> {
     pub async fn eval_rates_adhoc(
@@ -44,9 +42,6 @@ impl crate::store::persistence::eval_repo::EvalDb<'_> {
                 }
                 Family::SteerCalibration => {
                     sql_steer_calibration::insert(&mut tx, &ctx).await?;
-                }
-                Family::GuardCalibration => {
-                    sql_guard_calibration::insert(&mut tx, &ctx).await?;
                 }
             }
             let rows = sqlx::query_file_as!(

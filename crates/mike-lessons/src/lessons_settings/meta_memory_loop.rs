@@ -1,9 +1,7 @@
-pub use crate::settings::memory_prompts::RERANK_GRADING_PROMPT_KEY;
 use crate::settings::memory_prompts::{
     LESSON_PLACEMENT_PROMPT, LESSON_PROPOSER_PROMPT, LESSON_RELATE_PROMPT,
     LESSON_RELATIONS_ADJUDICATOR_PROMPT, LESSON_RELATIONS_PROPOSER_PROMPT, LESSON_SHAPE_PROMPT,
-    LESSON_TOPIC_PROMPT, RERANK_GRADING_PROMPT, SKILL_AUTHOR_PROMPT, SKILL_REVIEW_PROMPT,
-    SKILL_TRIGGER_PROMPT,
+    LESSON_TOPIC_PROMPT, SKILL_AUTHOR_PROMPT, SKILL_REVIEW_PROMPT, SKILL_TRIGGER_PROMPT,
 };
 use crate::settings::{SettingApplies, SettingKind, SettingMeta, SettingScope};
 
@@ -29,18 +27,7 @@ type PromptRow = (
     &'static str,
 );
 
-const WORKER_PROMPTS: [PromptRow; 11] = [
-    (
-        RERANK_GRADING_PROMPT_KEY,
-        "Overnight reranking",
-        "Search grading query",
-        RERANK_GRADING_PROMPT,
-        "The text the reranker scores each of a search's first ten results against when the \
-        overnight pass grades it. {query} becomes the search query and {turn} the operator \
-        prompt of the turn that searched. The reranker is a cross-encoder, not a chat model, \
-        so this is a query, not instructions. Read at the start of every grading pass, \
-        overnight, as a catch-up or from Run now. A blank text falls back to the built-in one.",
-    ),
+const WORKER_PROMPTS: [PromptRow; 10] = [
     (
         LESSON_PROPOSER_PROMPT_KEY,
         "Lesson proposer",

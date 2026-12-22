@@ -5,10 +5,9 @@ use std::time::{Duration, Instant};
 use super::cache::NudgeCache;
 use super::compose::compose;
 use super::questions::{ONLY_NUDGE, questions};
-use super::{reply_tail, state};
+use super::{is_prod, reply_tail, state};
 use crate::llm::decisions::point::Asked;
 use crate::llm::decisions::{Answer, Question};
-use crate::steerer::guard::label_rules::is_prod;
 
 fn answered(p: f64) -> Asked {
     Asked::answered(BTreeMap::from([(
@@ -125,4 +124,14 @@ fn compose_long_nudge_is_a_prod_even_though_the_regex_says_it_is_not() {
 #[test]
 fn compose_failed_call_gives_the_off_path_result() {
     assert_eq!(compose(&Asked::failed_with("timeout")), None);
+}
+
+#[test]
+fn is_prod_matches_short_messages_and_the_prod_list() {
+    for message in ["continue", "?", "status?", "any update?"] {
+        assert!(is_prod(message), "{message}");
+    }
+    assert!(!is_prod(
+        "no, the retry is wrong because it swallows the timeout error entirely"
+    ));
 }

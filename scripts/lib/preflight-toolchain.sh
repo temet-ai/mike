@@ -393,6 +393,10 @@ prepare_mbx_build_cache() {
   # store reached 567 GB and filled / on 2026-11-16. It only touches mbx's store: with
   # target views and seeding off, no target/ is managed by mbx.
   unset MBX_GC_AUTO
+  # By default mbx keeps 10% of the disk free, up to 50 GiB, and empties the store to get there.
+  # The Mac has 41 GiB free of 460, so there every build deleted what it had just stored and the
+  # next one compiled all dependencies again.
+  export MBX_GC_MIN_FREE_SIZE="${MBX_GC_MIN_FREE_SIZE:-20GiB}"
   # mbx saves the compiler's work on every workspace crate this checkout compiles, from the
   # first build on (2.1.0 and later), and compiles a changed crate from it. cx_mbx_share_main
   # below decides which of those builds other checkouts can restore. The size limit holds the
