@@ -66,6 +66,11 @@ debug = "line-tables-only"
 [profile.test]
 debug = "line-tables-only"
 
+# Tests and debug builds hash whole prompts and every migration. Unoptimised, that was a
+# quarter of the test processes' CPU time.
+[profile.dev.package.sha2]
+opt-level = 3
+
 # Full DWARF for interactive debugging (locals/structs are invisible under the
 # dev profile's line-tables-only). Separate profile so it gets its own
 # target/debugging fingerprint dir and never invalidates the dev cache.

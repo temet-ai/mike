@@ -34,6 +34,8 @@ services:
     command:
       - postgres
       - -c
+      - listen_addresses=${MIKE_TEST_DB_LISTEN:-*}
+      - -c
       - shared_preload_libraries=pg_stat_statements
       - -c
       - autovacuum_max_parallel_workers=4
