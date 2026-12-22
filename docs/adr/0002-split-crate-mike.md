@@ -396,6 +396,13 @@ setting now rebuilds only `mike-lessons` and `mike`.
 - **Graders.** `crate_seams` 498 before, 485 after; the ratchet in the map (321) was already
   exceeded on main. Replay of 639 commits by Cargo dependencies: a mean of 496,960 lines
   recompiled before, 479,776 after (65% and 63% of all lines).
+- **Measured, one run each.** Rebuilding the unit tests on a 4-core container after one blank line
+  in `mike-features/src/lib.rs`, from a warm build: 41.9 s before, 36.8 s after. Crate `mike`'s own
+  units are 27.1 s of the first and 23.5 s of the second; the incremental cache already spared most
+  of the untouched setup code. In CI, which builds without that cache, the "Compile the tests" step
+  of "mike units" went from 5 min 18 s to 4 min 43 s, and from the start of `mike-lessons` to the end
+  of the build from 3 min 21 s to 3 min 1 s. The second runner was also faster on the crates below,
+  so part of that is the runner.
 
 ## Consequences
 
