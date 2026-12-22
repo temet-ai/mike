@@ -3,7 +3,7 @@ title: A part declares everything it needs in one file
 status: active
 created: 2026-12-22
 updated: 2026-12-22
-summary: Adding a setting, toggle, job or route meant editing central lists in two or three crates. A part now declares all four in one part.rs in its own crate, and crates/mike/src/parts.rs lists the parts. The central registries read that list beside their own entries, so a feature can move by itself. Tables stay where ADR 0003 puts them.
+summary: Adding a setting, toggle, job or route meant editing central lists in two or three crates. A part now declares all four in one part.rs in its own crate, and crates/mike/src/parts.rs lists the parts. The central registries read that list beside their own entries. New features start as a part; old code becomes one only when it is rewritten for another reason. Tables stay where ADR 0003 puts them.
 ---
 
 # ADR 0005 — A part declares everything it needs in one file
@@ -40,8 +40,13 @@ state of its own layer, such as `KnowledgeState`, and `part()` stays generic ove
    not in `all()`, a key declared twice, a setting or toggle without a description, a job without a role
    and a route without a reason.
 
-A feature that has not moved gets a `part.rs` with only what is new. Moving the rest is a change of its
-own, which deletes the old wiring.
+A feature that has not moved gets a `part.rs` with only what is new.
+
+**When old code moves.** Parts do not make old merges smaller: the last 82 merges that changed Rust
+touched a median of 21.5 files, and still would have had the judges and the lessons been parts. So
+nothing is moved for its own sake, and those two do not follow as jobs of their own. New features start
+as a part. Old code becomes one when it is rewritten for another reason, and that change deletes its old
+wiring.
 
 ## What stays central on purpose
 
@@ -72,8 +77,7 @@ Two were tried in code with handlers over one state, over two states and over th
 
 - A setting, toggle, job or route of a part changes files in one crate, so only that crate and those above
   it are rebuilt. A line in `mike-base` rebuilds them all ([ADR 0004](0004-mike-base-is-not-split.md)).
-- Parts and central entries live side by side until each feature moves. The check refuses a key both
-  declare.
+- Parts and central entries stay side by side. The check refuses a key that both declare.
 - `FeatureSettings` (ADR 0002, S7) stays for the settings already moved with it and for those of a
   session. A new feature uses a part.
 - The interface is in `mike-base`, below every crate that can hold a part.

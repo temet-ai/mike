@@ -79,9 +79,21 @@ fn settings_without_rows_read_their_declared_defaults() {
 }
 
 #[test]
-fn settings_stored_out_of_range_or_with_the_wrong_type_read_a_usable_value() {
+fn int_stored_out_of_range_reads_as_the_nearest_allowed_value() {
     assert_eq!(read(&[("sample.days", json!(400))]).days, 90);
     assert_eq!(read(&[("sample.days", json!(-3))]).days, 1);
+}
+
+#[test]
+fn float_stored_out_of_range_reads_as_the_nearest_allowed_value() {
+    let with_share = |share| Sample { share, ..read(&[]) };
+
+    assert_eq!(read(&[("sample.share", json!(1.5))]), with_share(1.0));
+    assert_eq!(read(&[("sample.share", json!(-2))]), with_share(0.0));
+}
+
+#[test]
+fn settings_stored_with_the_wrong_type_or_blank_read_their_default() {
     assert_eq!(read(&[("sample.days", json!("ten"))]).days, 14);
     assert!(!read(&[("sample.on", json!("yes"))]).on);
     assert_eq!(read(&[("sample.prompt", json!(" \n "))]).prompt, "Ask.");

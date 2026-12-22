@@ -89,7 +89,8 @@ impl<'a> SettingReader<'a> {
             max_f64: Some(max),
             ..self.setting(key, SettingKind::Float, default.into(), label, description)
         });
-        self.stored(key, Value::as_f64).unwrap_or(default)
+        self.stored(key, Value::as_f64)
+            .map_or(default, |stored| stored.clamp(min, max))
     }
 
     pub fn text(
