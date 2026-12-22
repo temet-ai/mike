@@ -195,8 +195,7 @@ mod tests {
     use super::*;
 
     fn assets_dir() -> std::path::PathBuf {
-        crate::store::persistence::test_support::crate_dir()
-            .join("../../artifacts/threads/fleet-mirror")
+        crate::test_paths::crate_dir().join("../../artifacts/threads/fleet-mirror")
     }
 
     #[test]

@@ -19,7 +19,7 @@ fn cpu_seconds(who: libc::c_int) -> f64 {
 
 fn checkout_root() -> String {
     std::env::var("MIKE_WATCH_IDLE_ROOT").unwrap_or_else(|_| {
-        crate::store::persistence::test_support::crate_dir()
+        crate::test_paths::crate_dir()
             .join("../..")
             .display()
             .to_string()

@@ -90,7 +90,7 @@ mod tests {
     const COMMITTED_PATH: &str = "tests/fixtures/analysis-corpus.json";
 
     fn crate_root() -> std::path::PathBuf {
-        crate::store::persistence::test_support::crate_dir().join("../mike")
+        crate::test_paths::crate_dir().join("../mike")
     }
 
     #[test]

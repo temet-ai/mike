@@ -42,7 +42,7 @@ fn production_part(source: &str) -> &str {
 
 #[test]
 fn no_whole_body_reserialise() -> anyhow::Result<()> {
-    let src = crate::store::persistence::test_support::crate_dir().join("src");
+    let src = crate::test_paths::crate_dir().join("src");
     let mut files = Vec::new();
     for folder in REWRITING_FOLDERS {
         non_test_sources(&src.join(folder), &mut files)?;

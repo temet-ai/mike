@@ -37,7 +37,7 @@ fn no_crate_contains_the_path_of_the_checkout_it_was_built_in() -> anyhow::Resul
     assert!(
         with_a_path.is_empty(),
         "{with_a_path:?} contain the path of their checkout, so every new checkout compiles them \
-         and the crates above them again. In a test use test_support::crate_dir()"
+         and the crates above them again. In a test use test_paths::crate_dir()"
     );
     Ok(())
 }

@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 fn workspace_crates() -> PathBuf {
-    crate::store::persistence::test_support::crate_dir()
+    crate::test_paths::crate_dir()
         .parent()
         .map(Path::to_path_buf)
         .unwrap_or_default()

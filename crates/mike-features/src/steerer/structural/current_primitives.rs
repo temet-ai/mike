@@ -59,7 +59,7 @@ mod tests {
     use mike_code::read_source_tree;
 
     fn repo_root() -> PathBuf {
-        crate::store::persistence::test_support::crate_dir().join("../..")
+        crate::test_paths::crate_dir().join("../..")
     }
 
     fn file(path: &str, content: &str) -> SourceFile {

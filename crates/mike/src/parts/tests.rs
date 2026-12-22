@@ -216,7 +216,7 @@ fn every_registered_part_is_wired_without_a_problem() {
 
 #[test]
 fn every_part_file_is_listed() {
-    let files = part_files(&crate::store::persistence::test_support::crate_dir().join(".."));
+    let files = part_files(&crate::test_paths::crate_dir().join(".."));
     let found = unlisted(&files, &all());
 
     assert!(!files.is_empty());

@@ -1,4 +1,3 @@
-pub mod crate_dir;
 pub mod handle;
 pub mod provisioning;
 pub mod requirements;
@@ -7,7 +6,6 @@ pub mod sessions;
 pub mod stall;
 pub mod url;
 
-pub use crate_dir::crate_dir;
 pub use handle::{
     TEST_HOST_MACHINE, TestDb, TestDbHandle, acquire_ephemeral_db, join_test_machine,
 };

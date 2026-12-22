@@ -17,7 +17,7 @@ fn eligible_checkout_refuses_scratch_state_and_relative_paths() {
 
 #[test]
 fn eligible_checkout_accepts_a_real_checkout() {
-    let manifest = crate::store::persistence::test_support::crate_dir();
+    let manifest = crate::test_paths::crate_dir();
     let Some(checkout) = manifest
         .ancestors()
         .find(|candidate| candidate.join(".git").exists())

@@ -207,8 +207,7 @@ fn everything_else_is_neutral() {
 const CONSTRAINT: &str = "turn_facts_observation_kind_check";
 
 fn newest_definition_of_the_constraint() -> anyhow::Result<String> {
-    let dir = crate::store::persistence::test_support::crate_dir()
-        .join("../mike-base/src/store/persistence/migrations");
+    let dir = crate::test_paths::crate_dir().join("../mike-base/src/store/persistence/migrations");
     let mut definers = Vec::new();
     for entry in std::fs::read_dir(&dir)? {
         let path = entry?.path();

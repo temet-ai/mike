@@ -83,7 +83,7 @@ struct EInputRow {
 
 #[test]
 fn the_base_fields_of_the_e_input_rows_render_byte_equal_to_w4() -> anyhow::Result<()> {
-    let root = crate::store::persistence::test_support::crate_dir();
+    let root = crate::test_paths::crate_dir();
     let rel = "plans/judgement-context/p0/e-input.2026-09-24.json";
     let Some(text) = [
         root.join("../../artifacts").join(rel),

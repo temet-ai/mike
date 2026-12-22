@@ -291,8 +291,7 @@ async fn backfill_command_repairs_history_and_advances_past_unknown_requests() -
     sqlx::query("UPDATE requests.requests SET operator_turn_id=NULL WHERE id=960002")
         .execute(&handle.pool)
         .await?;
-    let script = crate::store::persistence::test_support::crate_dir()
-        .join("../../scripts/backfill-operator-turns");
+    let script = crate::test_paths::crate_dir().join("../../scripts/backfill-operator-turns");
     for _ in 0..2 {
         let result = tokio::time::timeout(
             std::time::Duration::from_secs(30),

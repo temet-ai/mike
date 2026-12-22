@@ -89,7 +89,7 @@ async fn unplaced_project_sharing_a_located_origin_is_merged_and_its_items_move(
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
     let handle = db.persist().await?;
     let live = located_project(&handle, "/Users/dawid/projects/traceroot").await?;
-    let tmp = tempfile::tempdir_in(crate::store::persistence::test_support::crate_dir())?;
+    let tmp = tempfile::tempdir_in(crate::test_paths::crate_dir())?;
     let path = checkout(tmp.path(), "traceroot", Some(REMOTE))?;
     let phantom = seed_project(handle.pool(), &path.to_string_lossy()).await?;
     let lesson = insert_lesson(&handle, phantom).await?;
@@ -136,7 +136,7 @@ async fn unplaced_project_with_a_unique_origin_gets_its_own_location() -> anyhow
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
     let handle = db.persist().await?;
-    let tmp = tempfile::tempdir_in(crate::store::persistence::test_support::crate_dir())?;
+    let tmp = tempfile::tempdir_in(crate::test_paths::crate_dir())?;
     let path = checkout(
         tmp.path(),
         "omarchy",
@@ -214,7 +214,7 @@ async fn unplaced_project_with_sessions_is_not_merged_by_origin_alone() -> anyho
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
     let handle = db.persist().await?;
     located_project(&handle, "/Users/dawid/projects/traceroot").await?;
-    let tmp = tempfile::tempdir_in(crate::store::persistence::test_support::crate_dir())?;
+    let tmp = tempfile::tempdir_in(crate::test_paths::crate_dir())?;
     let path = checkout(tmp.path(), "traceroot", Some(REMOTE))?;
     let phantom = seed_project(handle.pool(), &path.to_string_lossy()).await?;
     sqlx::query("INSERT INTO sessions.sessions (session_uuid, project_id) VALUES ($1, $2)")
