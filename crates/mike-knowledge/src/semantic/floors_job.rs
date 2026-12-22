@@ -118,7 +118,7 @@ impl FloorRun<'_> {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub enum PromoteResult {
     Promoted(i64),
-    DryRun(FloorRow),
+    DryRun(Box<FloorRow>),
     NotMonitoring,
 }
 
@@ -139,7 +139,7 @@ pub async fn promote(
         return Ok(PromoteResult::NotMonitoring);
     }
     if !p.execute {
-        return Ok(PromoteResult::DryRun(row));
+        return Ok(PromoteResult::DryRun(Box::new(row)));
     }
     let stats = FloorStats {
         n_pairs: row.n_pairs,

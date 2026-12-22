@@ -2415,7 +2415,7 @@ Added by `20260625000007_stream_blocks.sql`. Closed lookup of assembled content-
 `responses.stream_blocks.block_type_id`; mirrors the CHECK/FK pattern of the legacy
 `responses.stream_delta_types`, whose `input_json` delta kind folds into the `tool_use` block kind.
 Joined by name wherever a turn's text is assembled (`store/persistence/assemble/`,
-`turn_facts/text_facts.sql`, `turn_lifecycle/materialize.sql`, `steering/guard/replay_turns.sql`).
+`turn_facts/text_facts.sql`, `turn_lifecycle/materialize.sql`).
 
 | Column | Type | Purpose |
 |---|---|---|

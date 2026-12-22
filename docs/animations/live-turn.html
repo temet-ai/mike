@@ -643,7 +643,7 @@ async function turnOne(prompt, r) {
 			await go('or2fleet', C.res, 'about this work: 0.91');
 			log('or', 'scripted answers: the calls leave out the full suite the rule asks for');
 		})) return;
-		if (!await beat(r, B(), 'A note is queued for your next turn', 'The steerer writes a <code>steering.interventions</code> row and queues an advisory <code>&lt;system-reminder&gt;</code>. A <code>turn-notes</code> note is never pushed into an idle session: it waits for the next request that opens a turn.', async () => {
+		if (!await beat(r, B(), 'A note is queued for your next turn', 'The steerer writes a <code>steering.interventions</code> row and queues an advisory <code>&lt;system-reminder&gt;</code>. This scenario has no live channel, so the note goes out with the next request that opens a turn.', async () => {
 			focus(['fleet', 'queue']);
 			await go('fleet2q', C.mut, 'rule note');
 			dbBump('steering.interventions');
