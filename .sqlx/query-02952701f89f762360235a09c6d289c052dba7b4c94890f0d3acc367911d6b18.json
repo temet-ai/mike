@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE sessions.sessions\n            SET last_seen = CASE WHEN ended_at >= $2 THEN GREATEST(last_seen, ended_at)\n                                 ELSE GREATEST(last_seen + interval '1 microsecond', clock_timestamp()) END\n          WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "02952701f89f762360235a09c6d289c052dba7b4c94890f0d3acc367911d6b18"
+}
