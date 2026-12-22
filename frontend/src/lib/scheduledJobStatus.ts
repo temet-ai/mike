@@ -41,21 +41,21 @@ export interface AlarmLine {
 	about: { label: string; href: ResolvedPathname } | null;
 }
 
-/** A file the learning promotion generates: the folder it sits in, its kind and its name. */
-const GENERATED_FILE = /(\/.+)\/\.(?:claude|codex)\/(rules|skills)\/([^\s:]+)/;
+/** A file the learning promotion generates: its project's folder, its kind, and its rules file or skill. */
+const GENERATED_FILE = /(\/.+)\/\.(?:claude|codex)\/(rules|skills)\/([^\s:/]+)/;
 
 const SUBJECTS: readonly (readonly [RegExp, string, string])[] = [
-	[/steering rule\(s\) never fired/, 'steering rules', '/filter/workbench'],
+	[/steering rule\(s\) never fired/, 'filter rules', '/filter/workbench'],
 	[/^cache re-write rate/, 'prompt cache', '/diagnostics/prompt-cache'],
 	[/^mean context/, 'sessions', '/sessions'],
 	[/^eval:/, 'workers', '/settings/workers']
 ];
 
 function alarmSubject(text: string): AlarmLine['about'] {
-	const [, folder, kind, file] = GENERATED_FILE.exec(text) ?? [];
-	if (folder && file) {
+	const [, folder, kind, name] = GENERATED_FILE.exec(text) ?? [];
+	if (folder && name) {
 		const page = kind === 'skills' ? '/skills' : `/${projectHref(null, folder)}`;
-		return { label: file, href: resolveAppPath(page) };
+		return { label: name, href: resolveAppPath(page) };
 	}
 	const known = SUBJECTS.find(([pattern]) => pattern.test(text));
 	return known ? { label: known[1], href: resolveAppPath(known[2]) } : null;

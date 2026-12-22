@@ -144,7 +144,8 @@
 					</span>
 					<span
 						class="cj-value cj-status"
-						class:cj-stale={job.status === 'failing' || job.status === 'alarm'}
+						class:cj-stale={job.status === 'alarm'}
+						class:cj-failing={job.status === 'failing'}
 					>
 						{STATUS_TEXT[job.status]}
 					</span>
@@ -272,6 +273,9 @@
 	}
 	.cj-stale {
 		color: var(--status-warning-fg);
+	}
+	.cj-failing {
+		color: var(--status-danger-fg);
 	}
 	.cj-raw {
 		margin: 0;

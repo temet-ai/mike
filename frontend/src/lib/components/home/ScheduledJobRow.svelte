@@ -72,9 +72,9 @@
 	/** The in-app pages a fix names; its text shows through the markdown renderer. */
 	const cause = $derived(namedCauseFix(job));
 	const alarmed = $derived(textReportsAlarm(job.detail));
-	/** What the first alarm is about; a worker that needs a look takes the line instead. */
+	/** What a closed row's first alarm is about; a worker that needs a look takes the line instead. */
 	const about = $derived(
-		view.status === 'alarm' && !view.worker
+		view.status === 'alarm' && !view.worker && !open
 			? (view.alarms.find((alarm) => alarm.about !== null)?.about ?? null)
 			: null
 	);

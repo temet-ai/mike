@@ -47,9 +47,9 @@ describe('alarmLines', () => {
 				'eval: precision_drop weasel open since 2026-12-02 — see /settings/workers'
 			)
 		).toEqual([
-			['shared-workflows/SKILL.md', '/skills'],
+			['shared-workflows', '/skills'],
 			['mike-lessons.md', '/projects/%2Fhome%2Fop%2Fmike'],
-			['steering rules', '/filter/workbench'],
+			['filter rules', '/filter/workbench'],
 			['prompt cache', '/diagnostics/prompt-cache'],
 			['sessions', '/sessions'],
 			['workers', '/settings/workers']

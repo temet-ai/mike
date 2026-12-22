@@ -352,19 +352,20 @@
 		const promotion = row(canvasElement, 'learning_promote');
 		await expect(state(promotion)).toHaveTextContent('raised an alarm');
 		await expect(state(promotion)).toHaveAttribute('data-tone', 'warning');
-		await expect(within(promotion).getByRole('link', { name: 'mike-lessons.md' })).toHaveAttribute(
+		const project = expect.stringMatching(/\/projects\/%2Fhome%2Fop%2Fmike$/);
+		await expect(within(promotion).getByRole('link', { name: /mike-lessons\.md/ })).toHaveAttribute(
 			'href',
-			expect.stringMatching(/\/projects\/%2Fhome%2Fop%2Fmike$/)
+			project
 		);
 		await expect(
-			within(promotion).getByRole('link', {
-				name: 'edited by hand: /home/op/mike/.claude/rules/mike-lessons.md'
+			within(promotion).getByText('edited by hand: /home/op/mike/.claude/rules/mike-lessons.md', {
+				selector: 'a'
 			})
 		).toBeInTheDocument();
 		// A closed row names what its alarm is about, and how many more there are.
 		const audit = row(canvasElement, 'usage_audit');
 		await expect(audit.hasAttribute('data-open')).toBe(false);
-		await expect(within(audit).getByRole('link', { name: 'steering rules' })).toHaveAttribute(
+		await expect(within(audit).getByRole('link', { name: 'filter rules' })).toHaveAttribute(
 			'href',
 			expect.stringMatching(/\/filter\/workbench$/)
 		);
@@ -372,6 +373,11 @@
 		// It sits on the line every status cell reserves, so an alarm arriving on a poll moves nothing.
 		await expect(box(audit).height).toBeCloseTo(box(row(canvasElement, 'cargo_sweep')).height, 0);
 		await expectStatusReserve(canvasElement);
+		await userEvent.click(toggle);
+		await expect(within(promotion).getByRole('link', { name: 'mike-lessons.md' })).toHaveAttribute(
+			'href',
+			project
+		);
 	}}
 >
 	{#snippet template(args)}
