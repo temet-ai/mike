@@ -226,6 +226,7 @@ impl SeatRole {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Entrypoint {
     Sdk,
+    AskKit,
     Cli,
 }
 
@@ -236,9 +237,15 @@ impl Entrypoint {
             None
         } else if raw.starts_with("sdk") {
             Some(Entrypoint::Sdk)
+        } else if raw.starts_with("ask-kit") {
+            Some(Entrypoint::AskKit)
         } else {
             Some(Entrypoint::Cli)
         }
+    }
+
+    pub fn is_a_programs(self) -> bool {
+        self != Entrypoint::Cli
     }
 }
 
@@ -341,8 +348,10 @@ fn above_probe(evidence: &KindEvidence) -> Option<(SessionKind, KindRule)> {
     if is_stage_cwd(cwd) {
         return Some((SessionKind::Stage, KindRule::StageCwd));
     }
-    if evidence.entrypoint == Some(Entrypoint::Sdk) {
-        return Some((SessionKind::Print, KindRule::EntrypointSdk));
+    match evidence.entrypoint {
+        Some(Entrypoint::Sdk) => return Some((SessionKind::Print, KindRule::EntrypointSdk)),
+        Some(Entrypoint::AskKit) => return Some((SessionKind::AskKit, KindRule::EntrypointSdk)),
+        Some(Entrypoint::Cli) | None => {}
     }
     if is_transient_path(cwd) {
         return Some((SessionKind::Print, KindRule::Path));

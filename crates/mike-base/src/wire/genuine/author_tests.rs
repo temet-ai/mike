@@ -56,6 +56,40 @@ fn classify_sdk_entrypoint_any_text_is_launcher() {
 }
 
 #[test]
+fn classify_ask_kit_entrypoint_any_text_is_launcher() {
+    let session =
+        SessionPromptFacts::of(Some("claude-cli/2.1.355 (external, ask-kit-images)"), None);
+    assert_eq!(
+        in_session(session, "Which of the two pictures is sharper?"),
+        launcher_by(CaptureRule::Session)
+    );
+}
+
+#[test]
+fn classify_scheduled_prompt_is_harness_until_a_person_types_meanwhile() {
+    let session = SessionPromptFacts::of(
+        Some("claude-cli/2.1.355 (external, cli, workload/cron)"),
+        None,
+    );
+    let fired = in_session(session, "Check the inbox for a reply.");
+    assert_eq!(
+        (fired.kind, fired.author, fired.rule),
+        (
+            PromptKind::LoopWakeup,
+            PromptAuthor::Harness,
+            Some(CaptureRule::Session)
+        )
+    );
+    assert_eq!(
+        in_session(
+            session,
+            "The user sent a new message while you were working:\nstop checking"
+        ),
+        person()
+    );
+}
+
+#[test]
 fn classify_temet_prefix_is_launcher() {
     for text in [
         "TemeT: from plan (session 9f2c) about #276: the plan passed",
