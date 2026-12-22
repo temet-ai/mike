@@ -464,3 +464,37 @@ async fn filter_rule_anchored_in_the_mutable_tail_fires_on_primary_first() -> an
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn recovery_in_a_long_conversation_replays_the_system_rewrite() -> anyhow::Result<()> {
+    let config = crate::config::ProxyConfig::for_tests_in_memory();
+    let state = crate::state::AppState::new(config).await?;
+    let session_toggles = state.resolve_session_toggles("session-filter-stage-test");
+    let filter_cfg = FilterConfig {
+        rules: vec![drop_rule(12, "noise")],
+    };
+    let lesson_snapshot = LessonSnapshot::default();
+    let turn_origin = TurnOrigin::Primary;
+    let ctx = ctx_for(
+        &state,
+        &session_toggles,
+        &filter_cfg,
+        &lesson_snapshot,
+        &turn_origin,
+    );
+    let noise = r#"{"type":"text","text":"<noise>x</noise>"}"#;
+    let message = |block: &str| format!(r#"{{"role":"user","content":[{block}]}}"#);
+    let quiet = vec![message(r#"{"type":"text","text":"keep"}"#); 198].join(",");
+    let messages = [message(noise), quiet, message(noise)].join(",");
+    let before =
+        format!(r#"{{"model":"m","messages":[{messages}],"system":[{{"type":"text","text":"p"}}"#);
+    let raw = format!("{before},{noise}]}}");
+    let mut body = StageBody::new(Bytes::from(raw), "orig".to_string());
+
+    FilterStage.recover_filtered(&ctx, &mut body);
+
+    assert_eq!(body.body().as_ref(), format!("{before}]}}").as_bytes());
+    let manifest = body.into_parts().manifest.finish("orig".to_string());
+    assert_eq!(manifest.stages[0].reason_code, "filter_replay_applied");
+    Ok(())
+}

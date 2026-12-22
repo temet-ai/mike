@@ -284,3 +284,166 @@ fn splice_large_changed_window_refuses_instead_of_rewriting_unchanged_siblings()
     );
     Ok(())
 }
+
+fn splice_text(raw: &str, edit: impl FnOnce(&mut Value)) -> anyhow::Result<String> {
+    let mut value: Value = serde_json::from_str(raw)?;
+    edit(&mut value);
+    let spliced = splice_edit(raw.as_bytes(), &value).map_err(|e| anyhow::anyhow!("{e:?}"))?;
+    parses_to(&spliced.bytes, &value)?;
+    Ok(String::from_utf8(spliced.bytes)?)
+}
+
+fn items(value: &mut Value) -> &mut Vec<Value> {
+    value
+        .as_array_mut()
+        .unwrap_or_else(|| panic!("fixture must be an array"))
+}
+
+const PLAIN_THEN_CACHED: &str = r#"[{"type":"text","text":"noise"},{"type":"text","text":"keep cut","cache_control":{"type":"ephemeral","ttl":"1h"}}]"#;
+
+#[test]
+fn splice_item_dropped_before_an_edited_one_keeps_the_edited_items_own_bytes() -> anyhow::Result<()>
+{
+    let out = splice_text(PLAIN_THEN_CACHED, |v| {
+        items(v).remove(0);
+        v[0]["text"] = json!("keep");
+    })?;
+    assert_eq!(
+        out,
+        r#"[{"type":"text","text":"keep","cache_control":{"type":"ephemeral","ttl":"1h"}}]"#
+    );
+    Ok(())
+}
+
+#[test]
+fn splice_item_inserted_before_an_edited_one_keeps_the_edited_items_own_bytes() -> anyhow::Result<()>
+{
+    let out = splice_text(PLAIN_THEN_CACHED, |v| {
+        items(v).insert(1, json!({"type": "text", "text": "added"}));
+        v[2]["text"] = json!("keep");
+    })?;
+    assert_eq!(
+        out,
+        r#"[{"type":"text","text":"noise"},{"text":"added","type":"text"},{"type":"text","text":"keep","cache_control":{"type":"ephemeral","ttl":"1h"}}]"#
+    );
+    Ok(())
+}
+
+#[test]
+fn splice_item_dropped_and_another_appended_keeps_the_edited_items_own_bytes() -> anyhow::Result<()>
+{
+    let out = splice_text(PLAIN_THEN_CACHED, |v| {
+        items(v).remove(0);
+        v[0]["text"] = json!("keep");
+        items(v).push(json!({"type": "text", "text": "added"}));
+    })?;
+    assert_eq!(
+        out,
+        r#"[{"type":"text","text":"keep","cache_control":{"type":"ephemeral","ttl":"1h"}},{"text":"added","type":"text"}]"#
+    );
+    Ok(())
+}
+
+fn numbered_messages(count: usize) -> String {
+    let messages = (0..count)
+        .map(|i| format!(r#"{{"role":"user","content":[{{"type":"text","text":"m\/{i}"}}]}}"#))
+        .collect::<Vec<_>>()
+        .join(",");
+    format!(r#"{{"messages":[{messages}]}}"#)
+}
+
+#[test]
+fn splice_edits_at_both_ends_of_a_long_conversation_touch_nothing_between() -> anyhow::Result<()> {
+    let raw = numbered_messages(300);
+    let out = splice_text(&raw, |v| {
+        v["messages"][0]["content"][0]["text"] = json!("first");
+        v["messages"][299]["content"][0]["text"] = json!("last");
+    })?;
+    assert_changed_only_within(
+        raw.as_bytes(),
+        out.as_bytes(),
+        &["/messages/0/content/0/text", "/messages/299/content/0/text"],
+    );
+    Ok(())
+}
+
+#[test]
+fn splice_long_array_shifted_by_one_refuses_instead_of_rewriting_unchanged_siblings()
+-> anyhow::Result<()> {
+    let raw = numbered_messages(100);
+    let mut value: Value = serde_json::from_str(&raw)?;
+    let messages = items(&mut value["messages"]);
+    messages.remove(0);
+    messages.push(json!({"role": "user", "content": "added"}));
+    assert_eq!(
+        splice_edit(raw.as_bytes(), &value),
+        Err(Unspliceable::AlignmentLimit)
+    );
+    Ok(())
+}
+
+#[test]
+fn splice_keeps_unusual_spellings_beside_an_edit() -> anyhow::Result<()> {
+    for spelling in [
+        "1.0",
+        "-0",
+        "1E+2",
+        "0.1000",
+        "12345678901234567890123",
+        r#""\u00e9\/\ud83d\ude00""#,
+        r#""a\"b,]}""#,
+        r#""\\""#,
+        "[ ]",
+        "{ \n}",
+        "[]",
+        "{}",
+        r#"{"ttl":"1h","te\u0078t":1.50}"#,
+        "[1 ,2.0, [ ] ]",
+    ] {
+        let raw = format!(r#"{{"b":{spelling},"\u0061":"old","0":[{spelling} , "x"]}}"#);
+        let out = splice_text(&raw, |v| {
+            v["a"] = json!("new");
+            v["0"][1] = json!("y");
+        })?;
+        assert_eq!(
+            out,
+            format!(r#"{{"b":{spelling},"\u0061":"new","0":[{spelling} , "y"]}}"#)
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn splice_members_and_items_come_and_go_at_either_end() -> anyhow::Result<()> {
+    let cases = [
+        (
+            r#"{"b":1, "a":2, "c":3}"#,
+            json!({"a": 2, "c": 3}),
+            r#"{"a":2, "c":3}"#,
+        ),
+        (
+            r#"{"b":1, "a":2, "c":3}"#,
+            json!({"a": 2, "b": 1}),
+            r#"{"b":1, "a":2}"#,
+        ),
+        (r#"{"b":1, "a":2, "c":3}"#, json!({"a": 2}), r#"{"a":2}"#),
+        (
+            r#"{"b":1, "a":2}"#,
+            json!({"d": 4, "b": 1}),
+            r#"{"b":1,"d":4}"#,
+        ),
+        (r#"{"b":1, "a":2}"#, json!({"d": 4}), r#"{"d":4}"#),
+        (r#"{ "b":1 }"#, json!({}), "{}"),
+        ("{ }", json!({"a": 1, "b": 2}), r#"{"a":1,"b":2}"#),
+        ("[1, 2, 3]", json!([2, 3]), "[2, 3]"),
+        ("[1, 2, 3]", json!([1, 2]), "[1, 2]"),
+        ("[1, 2]", json!([0, 1, 2, 3]), "[0,1, 2,3]"),
+        ("[ 1 ]", json!([]), "[]"),
+        ("[ ]", json!([1, 2]), "[1,2]"),
+    ];
+    for (raw, edited, expected) in cases {
+        let out = splice_text(raw, |v| *v = edited.clone())?;
+        assert_eq!(out, expected, "{raw} edited to {edited}");
+    }
+    Ok(())
+}

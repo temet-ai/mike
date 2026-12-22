@@ -26,6 +26,14 @@ For the stack itself see [`GETTING_STARTED.md`](GETTING_STARTED.md).
 
 Storybook, the interactive workbench at `:6006`, is the systemd user unit `mike-stack-storybook`.
 
+## Builds and the shared cache
+
+`scripts/cx` builds through mbx into `target/mbx-<session>`. The first build in that directory goes to
+the shared store, so another checkout of the same commit restores it instead of compiling. Every build
+after it compiles the crates you edited incrementally, in that directory only, and takes the rest from
+the store. The incremental state of all checkouts together is kept under 20 GiB and for three days
+(`MBX_GC_INCREMENTAL_MAX_SIZE`, `MBX_GC_INCREMENTAL_MAX_AGE`).
+
 ## What runs when
 
 - There are no git hooks.

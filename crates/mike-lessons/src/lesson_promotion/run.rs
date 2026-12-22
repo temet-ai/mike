@@ -12,7 +12,7 @@ use super::cleanup::{CleanupReport, clean_up};
 use super::drafts::DraftSets;
 use super::ledger::{Ledger, Measured, shipped_skills};
 use super::model::{LessonRow, STANDING_FILE};
-use super::owned::{Conflicts, Manifest, add_exclude_lines, exclude_file, reconcile};
+use super::owned::{Conflicts, Manifest, add_exclude_lines, exclude_file, reconcile_with_copies};
 use super::plan::{PlanInputs, SkillPlan, group_by_project, plan_skills};
 use super::publish::{Published, publish_outcomes, report_installs};
 use super::routing::{CoverageSettings, Routing, RoutingInputs, route_lessons};
@@ -79,7 +79,11 @@ fn collect_excludes(
                 .push(format!(".claude/skills/{}/", emission.folder));
         }
     }
-    for (path, checkout) in &routing.standing_checkouts {
+    let copies = routing
+        .standing_copies
+        .iter()
+        .map(|(path, copy)| (path, &copy.checkout));
+    for (path, checkout) in routing.standing_checkouts.iter().chain(copies) {
         if !conflicts.contains_key(&path.display().to_string()) {
             excludes
                 .entry(checkout.clone())
@@ -173,6 +177,7 @@ fn result_json(summary: &Summary<'_>) -> Value {
         "live_publish_error": summary.published.error,
         "routes": routes,
         "standing_files": summary.routing.standing.len(),
+        "standing_worktrees": summary.routing.standing_copies.len(),
         "coverage": summary.routing.coverage,
         "cleanup": summary.cleanup,
     })
@@ -267,7 +272,13 @@ pub async fn promote(
             measured: &measured,
         },
     );
-    let conflicts = reconcile(&plan.desired, &mut manifest, &state, apply)?;
+    let conflicts = reconcile_with_copies(
+        &plan.desired,
+        &routing.standing_copies,
+        &mut manifest,
+        &state,
+        apply,
+    )?;
     let exclude_skipped = apply_excludes(&collect_excludes(&plan, &routing, &conflicts), apply);
     let published = if apply {
         publish_outcomes(persist, &mut ledger).await
@@ -310,3 +321,7 @@ pub async fn promote(
 #[cfg(test)]
 #[path = "run_tests.rs"]
 mod run_tests;
+
+#[cfg(test)]
+#[path = "worktree_run_db_tests.rs"]
+mod worktree_run_db_tests;
