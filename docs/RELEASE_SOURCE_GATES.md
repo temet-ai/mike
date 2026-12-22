@@ -43,7 +43,7 @@ advisory/license gate) or for the standalone Storybook build.
 The DB tier requires an explicitly selected disposable PostgreSQL 19 fixture with
 pgvector and `MIKE_TEST_ADMIN_URL`; the capture database is never an implicit
 fallback. Hosted Rust uses the exact digest pinned by the installed provider's
-`DEFAULT_IMAGE` in `crates/mike/src/setup/docker_resource.rs`, checked for drift
+`DEFAULT_IMAGE` in `crates/mike-setup/src/setup/docker_resource.rs`, checked for drift
 by the offline routing tests. This configuration does not itself prove that the
 container started or the migrations succeeded.
 

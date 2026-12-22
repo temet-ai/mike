@@ -57,7 +57,7 @@ Hand to rust-developer: domain types wrapping results, new `PersistError` varian
 
 ## PostgreSQL images
 
-- `crates/mike/resources/postgres19.Dockerfile` (embedded in the binary) and `scripts/capture-db/Dockerfile.pg19` stay byte-identical; `scripts/tests/test_source_gate_routing.py` pins the image tag.
+- `crates/mike-setup/resources/postgres19.Dockerfile` (embedded in the binary) and `scripts/capture-db/Dockerfile.pg19` stay byte-identical; `scripts/tests/test_source_gate_routing.py` pins the image tag.
 - Managed setup (`setup/docker.rs`) runs `compose build`, compiling pgvector inside Docker, only for `DEFAULT_IMAGE`. Any other image must pass `docker_resource::image`: `pgvector/pgvector@sha256:<digest>`, pulled, never a tag.
 
 Destructive SQL (`DROP`, `TRUNCATE`, unscoped `DELETE`) against any real database needs the operator's explicit confirmation first. Tests never touch `claude_proxy`; the isolation rules are in `.claude/rules/rust-database-reliability.md`.
