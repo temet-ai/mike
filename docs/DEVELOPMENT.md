@@ -86,7 +86,7 @@ Database-backed tests need an explicit `MIKE_TEST_ADMIN_URL` pointing at a dispo
 
 Test builds hold no migrations. A test that needs them reads the `.sql` files of its own checkout at run time (`store/persistence/migrations_source.rs`), so adding or changing a migration recompiles nothing. Release builds embed them in the binary, and a deploy refuses a binary whose set differs from its source (`scripts/lib/migration-guard.sh`).
 
-`TestDb` prepares a template named after the names, sizes and modification times of those files, so only the first test after a change runs the migrations. Handles cloned from that current template open their pools without running migrations again. Historical fixtures from `acquire_at_version` still migrate when `persist()` is called; migration tests can also call the production connection methods directly.
+`TestDb` prepares a template named after the names, sizes and modification times of those files and after this machine's identity, so only the first test after a change runs the migrations. The template already holds this machine's row, so a clone needs no connection of its own before the test's. Handles cloned from that current template open their pools without running migrations again. Historical fixtures from `acquire_at_version` still migrate when `persist()` is called; migration tests can also call the production connection methods directly.
 
 The schema checksum test compares the migrations to `crates/mike/tests/schema/migration-baseline.json`, frozen at source `3cadea314`. Existing migration versions keep their checksum.
 

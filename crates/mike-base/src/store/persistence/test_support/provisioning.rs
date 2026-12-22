@@ -1,22 +1,30 @@
 use std::borrow::Cow;
-use std::sync::OnceLock;
+use std::hash::{DefaultHasher, Hash as _, Hasher as _};
+use std::time::{Duration, Instant};
 
 use sqlx::AssertSqlSafe;
 use sqlx::migrate::Migrator;
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{Executor, PgPool};
+use tokio::sync::OnceCell;
 
 use super::url::{extract_db_name, extract_host_port, replace_db_name};
+use crate::machine_identity::load_default;
 use crate::store::persistence::migrations::{installed_migrator, source, with_migrations};
 
-static TEMPLATE_DB_NAME: OnceLock<String> = OnceLock::new();
+static TEMPLATE_DB_NAME: OnceCell<String> = OnceCell::const_new();
 
-fn template_db_name() -> anyhow::Result<&'static str> {
-    if let Some(name) = TEMPLATE_DB_NAME.get() {
-        return Ok(name);
-    }
-    let fingerprint = source::fingerprint(&source::folder()?)?;
-    Ok(TEMPLATE_DB_NAME.get_or_init(|| format!("{TEMPLATE_NAME_PREFIX}{fingerprint}")))
+async fn template_db_name() -> anyhow::Result<&'static str> {
+    let name = TEMPLATE_DB_NAME
+        .get_or_try_init(|| async {
+            let migrations = source::fingerprint(&source::folder()?)?;
+            let host = load_default().await?.machine_uuid;
+            let mut contents = DefaultHasher::new();
+            (migrations, host).hash(&mut contents);
+            anyhow::Ok(format!("{TEMPLATE_NAME_PREFIX}{:016x}", contents.finish()))
+        })
+        .await?;
+    Ok(name)
 }
 
 const DEV_DB_NAME: &str = "claude_proxy";
@@ -34,6 +42,10 @@ const SWEEP_NAME_PREFIX: &str = "claude_proxy_test_";
 const TEMPLATE_NAME_PREFIX: &str = "claude_proxy_test_template_";
 
 const TEMPLATE_SWEEP_MIN_AGE_MINUTES: i32 = 2 * 60;
+
+const LOGIN_END_WAIT: Duration = Duration::from_secs(2);
+
+const LOGIN_END_POLL: Duration = Duration::from_millis(2);
 
 pub fn guard_against_dev_db(admin_url: &str) -> anyhow::Result<()> {
     let db = extract_db_name(admin_url)?;
@@ -54,15 +66,9 @@ pub fn guard_against_dev_db(admin_url: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-pub async fn prepare_instance(admin_url: &str) -> anyhow::Result<()> {
-    let admin_pool = connect_single(admin_url).await?;
-    let prepared = async {
-        refuse_instance_hosting(&admin_pool, DEV_DB_NAME).await?;
-        prepare_template_db(&admin_pool, admin_url).await
-    }
-    .await;
-    admin_pool.close().await;
-    prepared
+async fn prepare_instance(admin_pool: &PgPool, admin_url: &str) -> anyhow::Result<()> {
+    refuse_instance_hosting(admin_pool, DEV_DB_NAME).await?;
+    prepare_template_db(admin_pool, admin_url).await
 }
 
 async fn refuse_instance_hosting(admin_pool: &PgPool, marker_db: &str) -> anyhow::Result<()> {
@@ -83,7 +89,7 @@ async fn refuse_instance_hosting(admin_pool: &PgPool, marker_db: &str) -> anyhow
 }
 
 async fn prepare_template_db(admin_pool: &PgPool, admin_url: &str) -> anyhow::Result<()> {
-    let template_name = template_db_name()?;
+    let template_name = template_db_name().await?;
     if template_is_ready(admin_pool, template_name).await? {
         return Ok(());
     }
@@ -101,10 +107,7 @@ async fn prepare_template_db(admin_pool: &PgPool, admin_url: &str) -> anyhow::Re
             ignore_duplicate_database(admin_pool.execute(AssertSqlSafe(stmt)).await.map(|_| ()))?;
         }
 
-        let template_url = replace_db_name(admin_url, template_name)?;
-        let template_pool = connect_single(&template_url).await?;
-        installed_migrator().await?.run(&template_pool).await?;
-        template_pool.close().await;
+        fill_template(&replace_db_name(admin_url, template_name)?).await?;
         mark_template_ready(admin_pool, template_name).await
     }
     .await;
@@ -113,6 +116,33 @@ async fn prepare_template_db(admin_pool: &PgPool, admin_url: &str) -> anyhow::Re
         .fetch_one(admin_pool)
         .await;
     result
+}
+
+async fn fill_template(template_url: &str) -> anyhow::Result<()> {
+    let filling = connect_single(template_url).await?;
+    installed_migrator().await?.run(&filling).await?;
+    seed_host_identity(&filling).await?;
+    filling.close().await;
+    write_relation_cache_file(template_url).await
+}
+
+async fn write_relation_cache_file(template_url: &str) -> anyhow::Result<()> {
+    connect_single(template_url).await?.close().await;
+    Ok(())
+}
+
+async fn seed_host_identity(pool: &PgPool) -> anyhow::Result<()> {
+    let host = load_default().await?.machine_uuid;
+    sqlx::query!(
+        "INSERT INTO projects.machines (machine_uuid, name, host_name)
+         VALUES ($1, $2, $2)
+         ON CONFLICT DO NOTHING",
+        host,
+        format!("test-host-{host}"),
+    )
+    .execute(pool)
+    .await?;
+    Ok(())
 }
 
 async fn template_is_ready(admin_pool: &PgPool, template_name: &str) -> anyhow::Result<bool> {
@@ -144,7 +174,7 @@ fn is_missing_template<T>(res: &Result<T, sqlx::Error>) -> bool {
 }
 
 async fn clone_template(admin_pool: &PgPool, admin_url: &str, db_name: &str) -> anyhow::Result<()> {
-    let template_name = template_db_name()?;
+    let template_name = template_db_name().await?;
     let stmt =
         format!("CREATE DATABASE \"{db_name}\" TEMPLATE \"{template_name}\" STRATEGY FILE_COPY");
     admin_pool.execute("SET file_copy_method = clone").await?;
@@ -159,11 +189,14 @@ async fn clone_template(admin_pool: &PgPool, admin_url: &str, db_name: &str) -> 
     ignore_duplicate_database(res)
 }
 
-pub async fn create_database_from_template(admin_url: &str, db_name: &str) -> anyhow::Result<()> {
+pub async fn create_database_from_template(
+    admin_url: &str,
+    db_name: &str,
+) -> anyhow::Result<PgPool> {
     let admin_pool = connect_single(admin_url).await?;
-    let cloned = clone_template(&admin_pool, admin_url, db_name).await;
-    admin_pool.close().await;
-    cloned
+    prepare_instance(&admin_pool, admin_url).await?;
+    clone_template(&admin_pool, admin_url, db_name).await?;
+    Ok(admin_pool)
 }
 
 pub fn run_db_name() -> String {
@@ -181,6 +214,7 @@ pub fn run_db_name() -> String {
 pub async fn ensure_run_db(admin_url: &str, run_db: &str) -> anyhow::Result<()> {
     let admin_pool = connect_single(admin_url).await?;
     let ensured = async {
+        prepare_instance(&admin_pool, admin_url).await?;
         if database_exists(&admin_pool, run_db).await? {
             return anyhow::Ok(());
         }
@@ -214,7 +248,7 @@ async fn create_run_db(admin_pool: &PgPool, admin_url: &str, run_db: &str) -> an
         sweep_stale_templates(
             admin_pool,
             TEMPLATE_NAME_PREFIX,
-            template_db_name()?,
+            template_db_name().await?,
             TEMPLATE_SWEEP_MIN_AGE_MINUTES,
         )
         .await?;
@@ -329,29 +363,67 @@ pub async fn create_database_at_version(
     version: i64,
 ) -> anyhow::Result<()> {
     let admin_pool = connect_single(admin_url).await?;
-    let created = admin_pool
-        .execute(AssertSqlSafe(format!("CREATE DATABASE \"{db_name}\"")))
-        .await;
+    let created = async {
+        refuse_instance_hosting(&admin_pool, DEV_DB_NAME).await?;
+        admin_pool
+            .execute(AssertSqlSafe(format!("CREATE DATABASE \"{db_name}\"")))
+            .await?;
+        anyhow::Ok(())
+    }
+    .await;
     admin_pool.close().await;
     created?;
     let migrator = migrator_up_to(version).await?;
     let pool = connect_single(&replace_db_name(admin_url, db_name)?).await?;
-    let ran = migrator.run(&pool).await;
+    let filled = async {
+        migrator.run(&pool).await?;
+        seed_host_identity(&pool).await
+    }
+    .await;
     pool.close().await;
-    ran?;
-    Ok(())
+    filled
 }
 
 pub async fn drop_database(admin_url: &str, db_name: &str) -> anyhow::Result<()> {
-    let admin_pool = connect_single(admin_url).await?;
+    drop_database_on(connect_single(admin_url).await?, db_name).await
+}
+
+pub async fn drop_database_on(admin_pool: PgPool, db_name: &str) -> anyhow::Result<()> {
+    end_logins(&admin_pool, db_name).await?;
     let drop_stmt = format!("DROP DATABASE IF EXISTS \"{db_name}\" WITH (FORCE)");
     admin_pool.execute(AssertSqlSafe(drop_stmt)).await?;
     admin_pool.close().await;
     Ok(())
 }
 
+async fn end_logins(admin_pool: &PgPool, db_name: &str) -> anyhow::Result<()> {
+    let deadline = Instant::now() + LOGIN_END_WAIT;
+    while signalled_logins(admin_pool, db_name).await? > 0 && Instant::now() < deadline {
+        tokio::time::sleep(LOGIN_END_POLL).await;
+    }
+    Ok(())
+}
+
+async fn signalled_logins(admin_pool: &PgPool, db_name: &str) -> anyhow::Result<i64> {
+    Ok(sqlx::query_scalar(
+        "SELECT count(pg_terminate_backend(login.pid))
+           FROM pg_database d
+           JOIN pg_stat_get_activity(NULL) login ON login.datid = d.oid
+          WHERE d.datname = $1",
+    )
+    .bind(db_name)
+    .fetch_one(admin_pool)
+    .await?)
+}
+
 async fn connect_single(url: &str) -> anyhow::Result<PgPool> {
-    let pool = PgPoolOptions::new().max_connections(1).connect(url).await?;
+    let pool = PgPoolOptions::new()
+        .max_connections(1)
+        .idle_timeout(None)
+        .max_lifetime(None)
+        .test_before_acquire(false)
+        .connect(url)
+        .await?;
     Ok(pool)
 }
 

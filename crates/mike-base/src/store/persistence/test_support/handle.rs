@@ -1,40 +1,20 @@
 use std::sync::Arc;
 
+use sqlx::PgPool;
 use tokio::sync::OnceCell;
 use uuid::Uuid;
 
 use crate::store::persistence::{PersistHandle, pool, pool_classes::PoolClasses};
 
 use super::provisioning::{
-    create_database_at_version, create_database_from_template, drop_database, ensure_run_db,
-    guard_against_dev_db, prepare_instance, run_db_name,
+    create_database_at_version, create_database_from_template, drop_database, drop_database_on,
+    ensure_run_db, guard_against_dev_db, run_db_name,
 };
 use super::url::replace_db_name;
 
 const DROP_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 
-static BOOTSTRAP: OnceCell<Option<Arc<TestDbContext>>> = OnceCell::const_new();
-
 static RUN_DB_READY: OnceCell<String> = OnceCell::const_new();
-
-static RUN_DB_HOST: OnceCell<()> = OnceCell::const_new();
-
-async fn seed_host_identity(database_url: &str) -> anyhow::Result<()> {
-    use sqlx::Connection as _;
-    let host = crate::machine_identity::load_default().await?.machine_uuid;
-    let mut conn = sqlx::PgConnection::connect(database_url).await?;
-    sqlx::query!(
-        "INSERT INTO projects.machines (machine_uuid, name, host_name)
-         VALUES ($1, $2, $2)
-         ON CONFLICT DO NOTHING",
-        host,
-        format!("test-host-{host}"),
-    )
-    .execute(&mut conn)
-    .await?;
-    conn.close().await?;
-    Ok(())
-}
 
 #[derive(Debug)]
 struct TestDbContext {
@@ -48,15 +28,11 @@ pub struct TestDb {
 
 impl TestDb {
     pub async fn bootstrap() -> anyhow::Result<Option<Self>> {
-        let maybe_ctx = BOOTSTRAP
-            .get_or_try_init(|| async {
-                let admin_url = super::requirements::admin_url()?;
-                guard_against_dev_db(&admin_url)?;
-                prepare_instance(&admin_url).await?;
-                anyhow::Ok(Some(Arc::new(TestDbContext { admin_url })))
-            })
-            .await?;
-        Ok(maybe_ctx.as_ref().map(|ctx| Self { ctx: ctx.clone() }))
+        let admin_url = super::requirements::admin_url()?;
+        guard_against_dev_db(&admin_url)?;
+        Ok(Some(Self {
+            ctx: Arc::new(TestDbContext { admin_url }),
+        }))
     }
 
     pub async fn acquire_shared(&self) -> anyhow::Result<TestDbHandle> {
@@ -70,15 +46,13 @@ impl TestDb {
             .await?
             .clone();
         let database_url = replace_db_name(&self.ctx.admin_url, &db_name)?;
-        RUN_DB_HOST
-            .get_or_try_init(|| seed_host_identity(&database_url))
-            .await?;
         Ok(TestDbHandle {
             database_url,
             admin_url: self.ctx.admin_url.clone(),
             db_name,
             cleaned_up: false,
             shared: true,
+            admin: None,
             schema: TestSchema::Current,
         })
     }
@@ -89,12 +63,12 @@ impl TestDb {
 
     pub async fn acquire_isolated(&self) -> anyhow::Result<TestDbHandle> {
         let db_name = format!("claude_proxy_test_{}", Uuid::new_v4().simple());
-        create_database_from_template(&self.ctx.admin_url, &db_name).await?;
+        let admin = create_database_from_template(&self.ctx.admin_url, &db_name).await?;
         let database_url = replace_db_name(&self.ctx.admin_url, &db_name)?;
-        seed_host_identity(&database_url).await?;
         Ok(TestDbHandle {
             database_url,
             admin_url: self.ctx.admin_url.clone(),
+            admin: Some(admin),
             db_name,
             cleaned_up: false,
             shared: false,
@@ -110,10 +84,10 @@ impl TestDb {
             db_name,
             cleaned_up: false,
             shared: false,
+            admin: None,
             schema: TestSchema::Historical,
         };
         create_database_at_version(&handle.admin_url, &handle.db_name, version).await?;
-        seed_host_identity(&handle.database_url).await?;
         Ok(handle)
     }
 }
@@ -128,6 +102,7 @@ pub async fn acquire_ephemeral_db() -> anyhow::Result<Option<TestDbHandle>> {
 pub struct TestDbHandle {
     pub database_url: String,
     admin_url: String,
+    admin: Option<PgPool>,
     db_name: String,
     cleaned_up: bool,
     shared: bool,
@@ -159,7 +134,10 @@ impl TestDbHandle {
         if self.cleaned_up || self.shared {
             return Ok(());
         }
-        drop_database(&self.admin_url, &self.db_name).await?;
+        match self.admin.take() {
+            Some(admin) => drop_database_on(admin, &self.db_name).await?,
+            None => drop_database(&self.admin_url, &self.db_name).await?,
+        }
         self.cleaned_up = true;
         Ok(())
     }
