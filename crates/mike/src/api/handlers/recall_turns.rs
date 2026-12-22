@@ -108,14 +108,8 @@ async fn answer_recall(
 
     let degraded = !used_embedding;
     let retrieval_path = if used_embedding { "embedding" } else { "fts" };
-    let pending_turns: Option<i64> = if degraded {
-        match handle.count_pending_embedding_turns().await {
-            Ok(n) => Some(n),
-            Err(e) => {
-                tracing::warn!(error = %e, "recall_similar_turns: pending count failed");
-                None
-            }
-        }
+    let pending_turns = if degraded {
+        turns_waiting_for_embedding(handle).await
     } else {
         None
     };
@@ -145,6 +139,18 @@ async fn answer_recall(
         pending_turns,
         rerank,
     }))
+}
+
+async fn turns_waiting_for_embedding(
+    handle: &crate::store::persistence::PersistHandle,
+) -> Option<i64> {
+    match handle.count_pending_embedding_turns().await {
+        Ok(n) => Some(n),
+        Err(e) => {
+            tracing::warn!(error = %e, "recall_similar_turns: pending count failed");
+            None
+        }
+    }
 }
 
 async fn add_answers(

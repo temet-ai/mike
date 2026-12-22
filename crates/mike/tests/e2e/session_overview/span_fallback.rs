@@ -80,7 +80,7 @@ async fn overview_span_fallback_covers_unstamped_aborted_request() -> anyhow::Re
         row["stop_request_id"], r2,
         "span fallback must select the unstamped aborted request: {row}"
     );
-    assert_eq!(row["stop_response"], "partial answer before abort");
+    assert_eq!(row["stop_response"], "partial answer \n\nbefore abort");
     assert_eq!(
         row["stop_reason"], "aborted",
         "no settled responses row -> stop_reason 'aborted'"
