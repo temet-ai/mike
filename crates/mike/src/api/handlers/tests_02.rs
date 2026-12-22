@@ -315,6 +315,8 @@ pub(crate) fn session_summary_serializes_with_expected_keys() -> anyhow::Result<
         "projects_touched",
         "machine",
         "kind",
+        "launcher",
+        "launched_for",
         "lifecycle",
         "ended_at",
         "ended_reason",

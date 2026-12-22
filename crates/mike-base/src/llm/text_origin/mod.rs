@@ -71,7 +71,7 @@ async fn admitted_input(persist: &PersistHandle, input: &Unmatched) -> Option<Un
     let mut input = input.clone();
     input.signals.kind = view.kind;
     input.signals.launcher = view.launcher;
-    input.signals.launched_for = view.launched_for;
+    input.signals.launched_for = *view.launched_for;
     Some(input)
 }
 

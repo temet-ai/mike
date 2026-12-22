@@ -27,7 +27,7 @@ impl From<ViewRow> for SessionView {
             kind: row.kind.as_deref().and_then(SessionKind::parse),
             kind_rule: row.kind_rule.as_deref().and_then(KindRule::parse),
             launcher: row.launcher.as_deref().and_then(Launcher::parse),
-            launched_for: LaunchedFor::of_stored(row.launched_for.as_ref()),
+            launched_for: Box::new(LaunchedFor::of_stored(row.launched_for.as_ref())),
             lifecycle: row
                 .lifecycle
                 .as_deref()
