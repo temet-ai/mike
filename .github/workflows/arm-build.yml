@@ -1,0 +1,136 @@
+name: ARM build
+
+# Builds the aarch64 binaries of each merge for deus, infra and ha. scripts/deploy-infra has deus
+# install them; without them deus, a Raspberry Pi that also runs a game server, compiles for an hour.
+#
+# It must cost nothing (scripts/tests/test_arm_build_workflow.py keeps it that way):
+# - ubuntu-24.04-arm is a standard runner, free for public repositories. A larger runner is billed
+#   there too, so never name one. Both jobs are skipped if the repository becomes private.
+# - Artifact storage counts towards the plan's allowance, also for a public repository. There is
+#   one artifact, for one day at most: a run deletes the ones before it after its own upload.
+# - No cache, no secret, and no trigger but a push to main. A new push cancels the run before it.
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: arm-build
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: Build for deus, infra and ha
+    if: github.repository == 'temet-ai/mike' && !github.event.repository.private
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      # The whole history: git shortens the commit in the binaries to seven digits in a shallow
+      # checkout, and scripts/deploy-ha accepts a build only by eight.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: frontend/package.json
+
+      # zig links against glibc 2.35 whatever this image has (2.39), as deus's own build does.
+      - name: Install the Rust toolchain, zig and qemu
+        run: |
+          rustup toolchain install
+          printf '%s\n' \
+            'cargo-zigbuild==0.25.1 --hash=sha256:1d6647f41e8557538f15504031eb1029ca61b7e6d892dcadb01bb03a15a3abd2' \
+            'ziglang==0.17.1 --hash=sha256:b7c5f02fccd40f89b999ee16a1f5ddced56e6182370f8affe494bcf8a28cf07e' \
+            > "$RUNNER_TEMP/zig.txt"
+          python3 -m venv "$RUNNER_TEMP/zig"
+          "$RUNNER_TEMP/zig/bin/pip" install -q --no-cache-dir --only-binary :all: --require-hashes -r "$RUNNER_TEMP/zig.txt"
+          echo "$RUNNER_TEMP/zig/bin" >> "$GITHUB_PATH"
+          echo "CARGO_ZIGBUILD_ZIG_PATH=$RUNNER_TEMP/zig/bin/python-zig" >> "$GITHUB_ENV"
+          sudo apt-get update -q
+          sudo apt-get install -y -q qemu-user
+
+      # scripts/release.sh builds offline, from what this step downloads.
+      - name: Fetch locked dependencies
+        run: |
+          cargo fetch --locked
+          pnpm --dir frontend install --frozen-lockfile
+
+      # The files and names scripts/build-local-release --deploy leaves on deus.
+      - name: Build
+        run: |
+          scripts/release.sh --target aarch64-unknown-linux-gnu --glibc 2.35 --deploy-build --no-build-cache |
+            tee "$RUNNER_TEMP/build.out"
+          candidate="$(sed -n 's/^Candidate: //p' "$RUNNER_TEMP/build.out")"
+          mkdir "$RUNNER_TEMP/dist"
+          cp "$candidate"/*.tar.gz "$candidate"/*.tar.gz.sha256 "$RUNNER_TEMP/dist/"
+          cp "$candidate/manifest.json" "$RUNNER_TEMP/dist/manifest-aarch64-unknown-linux-gnu.json"
+
+      # glibc: infra has the oldest, 2.36; deus has 2.41; ha loads the one in its /data/glibc and
+      # runs deus's builds for 2.35 today. 2.35 is the limit here too.
+      # Processor: only deus's is documented (a Raspberry Pi 5), so the limit is the first 64-bit
+      # ARM, ARMv8.0. qemu's cortex-a53 has nothing newer and stops at the first instruction that is.
+      - name: Check that the binaries run on all three machines
+        run: |
+          cd "$RUNNER_TEMP/dist"
+          sha256sum --check ./*.sha256
+          highest="$(python3 "$GITHUB_WORKSPACE/scripts/release/glibc_floor.py" manifest-aarch64-unknown-linux-gnu.json)"
+          mkdir "$RUNNER_TEMP/check"
+          for name in mike mike-mcp; do
+            tar -xzf "$name"-v*.tar.gz -C "$RUNNER_TEMP/check" "$name"
+            old_arm=(qemu-aarch64 -cpu cortex-a53 "$RUNNER_TEMP/check/$name")
+            "${old_arm[@]}" --help > /dev/null
+            "${old_arm[@]}" --build-info |
+              jq -e --arg sha "$GITHUB_SHA" '.source_sha == $sha and .source_dirty == false'
+          done
+          "$RUNNER_TEMP/check/mike" --version | grep -F "(${GITHUB_SHA:0:8}"
+          {
+            echo "Highest GLIBC symbol version of each binary: \`$highest\` (limit 2.35)"
+            echo
+            echo "Artifact: $(du -ch ./* | tail -n 1 | cut -f 1)"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # The archives are compressed already.
+      - uses: actions/upload-artifact@v7
+        id: upload
+        with:
+          name: mike-arm-deploy
+          path: ${{ runner.temp }}/dist/*
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+          overwrite: true
+
+  # A job of its own, so that no build script runs beside a token that can delete.
+  keep-newest:
+    name: Delete the builds before this one
+    needs: build
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Delete the older artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEWEST: ${{ needs.build.outputs.artifact-id }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=mike-arm-deploy&per_page=100" \
+            --jq ".artifacts[] | select(.id < $NEWEST) | .id" > "$RUNNER_TEMP/older"
+          while read -r id; do
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
+            echo "deleted artifact $id"
+          done < "$RUNNER_TEMP/older"

@@ -14,7 +14,7 @@
 # profile (no cross-crate LTO, more codegen units) through the mbx cache, in
 # .claude/worktrees/deploy-<target>, into target/local-deploys by default.
 # A commit then restores every crate it did not change. scripts/deploy-arm-local uses it
-# on deus.
+# on deus, where a build of GitHub's (scripts/fetch-arm-build) counts as already built.
 #
 # Where each target builds:
 #   aarch64-apple-darwin       natively on an Apple Silicon Mac
@@ -74,7 +74,20 @@ kind=release
 out="${out:-$root/target/local-${kind}s}"
 dest="$out/$sha/$target"
 log="$out/$sha/build-$target.log"
+# Only the newest build is kept: older ones are never installed again (a downgrade is
+# refused). A build of a later commit stays, because scripts/fetch-arm-build may have put it
+# here to be installed next, and so does a folder with a build still in progress.
+drop_older_builds() {
+  local old name
+  for old in "$out"/*/; do
+    name="$(basename "$old")"
+    [ "$name" != "$sha" ] && [[ "$name" =~ ^[0-9a-f]{40}$ ]] || continue
+    git -C "$root" merge-base --is-ancestor "$name" "$sha" 2>/dev/null || continue
+    compgen -G "$old*.partial" >/dev/null || rm -rf "$old"
+  done
+}
 if [ -f "$dest/manifest-$target.json" ]; then
+  drop_older_builds
   echo "Release build: $dest (already built)"
   exit 0
 fi
@@ -183,12 +196,7 @@ rm -rf "$dest.partial"
 mkdir -p "$dest.partial"
 cp "$candidate"/*.tar.gz "$candidate"/*.tar.gz.sha256 "$dest.partial/"
 cp "$candidate/manifest.json" "$dest.partial/manifest-$target.json"
+rm -rf "$dest"
 mv "$dest.partial" "$dest"
-# Only the newest build is kept: older ones are never installed again (a downgrade is
-# refused). A folder with a build still in progress is left alone.
-for old in "$out"/*/; do
-  name="$(basename "$old")"
-  [ "$name" != "$sha" ] && [[ "$name" =~ ^[0-9a-f]{40}$ ]] || continue
-  compgen -G "$old*.partial" >/dev/null || rm -rf "$old"
-done
+drop_older_builds
 echo "Release build: $dest"

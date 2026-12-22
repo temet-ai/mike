@@ -135,7 +135,9 @@ before anything is installed. `scripts/test-migration-guard` checks the guard.
 
 ## Infra deploy builds
 
-infra (aarch64) never builds Rust; deus builds the ARM64 deploy. `scripts/deploy-infra
+infra (aarch64) never builds Rust. deus installs GitHub's build of a commit
+([`docs/RELEASING.md`](../../docs/RELEASING.md#githubs-arm64-build-for-a-deploy)), and builds the
+ARM64 deploy itself when there is none, as described here. `scripts/deploy-infra
 [--sha <commit>]`, run on omit, queues the commit on deus and returns; deus runs
 `scripts/deploy-arm-local`, which builds natively (with its own mbx, cargo-zigbuild and
 zig, on all four processors), installs the build on deus, copies the archives to
