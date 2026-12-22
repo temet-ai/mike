@@ -19,8 +19,12 @@ const PROMPTS: [(&str, &str); 5] = [
     ("operator", "just ship it"),
 ];
 
-async fn session(db: &PersistHandle, launcher: &str, at: DateTime<Utc>) -> anyhow::Result<()> {
-    let project = test_support::seed_project(db.pool(), "interjections-backfill").await?;
+async fn session(
+    db: &PersistHandle,
+    project: i64,
+    launcher: &str,
+    at: DateTime<Utc>,
+) -> anyhow::Result<()> {
     let session: i64 = sqlx::query_scalar(
         "INSERT INTO sessions.sessions (session_uuid, project_id, first_seen, last_seen, launcher,
                                         launcher_rule, launched_for)
@@ -81,9 +85,10 @@ async fn interjections_backfill_counts_in_a_dry_run_and_classifies_once_on_execu
     let handle = test_db.acquire_isolated().await?;
     let db = handle.persist().await?;
     let from = DateTime::parse_from_rfc3339("2026-12-02T00:00:00Z")?.with_timezone(&Utc);
-    session(&db, "temet_work", from + Duration::hours(1)).await?;
-    session(&db, "temet_work", from - Duration::days(1)).await?;
-    session(&db, "person", from + Duration::hours(1)).await?;
+    let project = test_support::seed_project(db.pool(), "interjections-backfill").await?;
+    session(&db, project, "temet_work", from + Duration::hours(1)).await?;
+    session(&db, project, "temet_work", from - Duration::days(1)).await?;
+    session(&db, project, "person", from + Duration::hours(1)).await?;
 
     let dry = interjection_backfill::run(&db, from, None).await?;
     assert_eq!(

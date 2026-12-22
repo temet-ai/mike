@@ -31,10 +31,15 @@ async fn seed(persist: &PersistHandle) -> anyhow::Result<()> {
              RETURNING id, first_seen),
          asked AS (
              INSERT INTO requests.requests (session_id, project_id, method_id, path, is_streaming,
-                                            message_count, is_tool_loop, status_id, params, created_at)
-             SELECT s.id, $1, m.id, '/v1/messages', true, 1, false, rs.id, '{}', s.first_seen
-               FROM sessions s, requests.methods m, requests.statuses rs
-              WHERE m.code = 'POST' AND rs.code = 'complete'
+                                            message_count, is_tool_loop, status_id, params,
+                                            last_user_message, human_prompt, turn_type_id,
+                                            turn_origin_id, created_at)
+             SELECT s.id, $1, m.id, '/v1/messages', true, 1, false, rs.id, '{}', '', '', tt.id,
+                    o.id, s.first_seen
+               FROM sessions s, requests.methods m, requests.statuses rs, requests.turn_types tt,
+                    requests.turn_origins o
+              WHERE m.code = 'POST' AND rs.code = 'complete' AND tt.code = 'user_prompt'
+                AND o.code = 'primary'
              RETURNING id, session_id, created_at)
          INSERT INTO memory.interjections (session_id, request_id, text, kind, probability, created_at,
                                            classified_at)
