@@ -4,6 +4,7 @@ pub mod client_report;
 pub mod contexts;
 pub mod first_sight;
 pub mod kind_write;
+pub mod launcher_sweep;
 pub mod record;
 pub mod sweep;
 
@@ -28,6 +29,8 @@ mod kind_write_db_tests;
 mod lapse_sweep_db_tests;
 #[cfg(test)]
 mod lifecycle_parity_db_tests;
+#[cfg(test)]
+mod origin_db_tests;
 #[cfg(test)]
 mod reap_db_tests;
 #[cfg(test)]

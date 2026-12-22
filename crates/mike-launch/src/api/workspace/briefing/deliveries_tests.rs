@@ -27,6 +27,8 @@ pub(super) fn captured_peer() -> RosterEntryDto {
         last_request_at: Some(now.to_rfc3339()),
         newest_request_number: Some(1),
         machine: None,
+        launcher: None,
+        launched_for: None,
         channel_present: false,
         channel_cse_id: None,
         heartbeat_age_seconds: None,

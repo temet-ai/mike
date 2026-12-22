@@ -6,11 +6,17 @@ use serde_json::{Value, json};
 use crate::eval::score::bootstrap::bootstrap_ci;
 use crate::eval::score::metrics::{class_counts, confusion, kappa};
 
-pub const END_LABELS: [&str; 5] = [
+pub const PROGRAM_RULE: &str = "program-v1";
+const FLEET_SEAT_RULE: &str = "fleet-seat-v1";
+const DONE_RULE: &str = "done-v1";
+const RULES: [&str; 3] = [PROGRAM_RULE, FLEET_SEAT_RULE, DONE_RULE];
+
+pub const END_LABELS: [&str; 6] = [
     "done",
     "closed_in_frustration",
     "cut_off_neutral",
     "fleet_seat",
+    "program_run",
     "unclear",
 ];
 
@@ -22,6 +28,16 @@ pub struct EndItem {
     pub gold: String,
     pub llm: Option<String>,
     pub rule_fired: Option<String>,
+}
+
+pub fn credited_rule(rule_fired: Option<&str>, effective: Option<&str>) -> Option<String> {
+    let seat = rule_fired == Some(PROGRAM_RULE) && effective == rule_label(FLEET_SEAT_RULE);
+    let rule = if seat {
+        Some(FLEET_SEAT_RULE)
+    } else {
+        rule_fired
+    };
+    rule.map(str::to_owned)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -48,15 +64,15 @@ impl Variant {
     pub fn applies(self, rule: &str) -> bool {
         match self {
             Self::ModelOnly => false,
-            Self::FleetSeat => rule == "fleet-seat-v1",
-            Self::Done => rule == "done-v1",
-            Self::Both => rule == "fleet-seat-v1" || rule == "done-v1",
+            Self::FleetSeat => [PROGRAM_RULE, FLEET_SEAT_RULE].contains(&rule),
+            Self::Done => [PROGRAM_RULE, DONE_RULE].contains(&rule),
+            Self::Both => RULES.contains(&rule),
         }
     }
 
     pub fn for_rules(rules: &[&str]) -> Self {
-        let fleet = rules.contains(&"fleet-seat-v1");
-        let done = rules.contains(&"done-v1");
+        let fleet = rules.contains(&FLEET_SEAT_RULE);
+        let done = rules.contains(&DONE_RULE);
         match (fleet, done) {
             (true, true) => Self::Both,
             (true, false) => Self::FleetSeat,
@@ -68,8 +84,9 @@ impl Variant {
 
 pub fn rule_label(rule: &str) -> Option<&'static str> {
     match rule {
-        "fleet-seat-v1" => Some("fleet_seat"),
-        "done-v1" => Some("done"),
+        PROGRAM_RULE => Some("program_run"),
+        FLEET_SEAT_RULE => Some("fleet_seat"),
+        DONE_RULE => Some("done"),
         _ => None,
     }
 }
@@ -181,7 +198,7 @@ pub fn score_session_end_run(items: &[EndItem], seed: u64) -> Value {
         .iter()
         .map(|v| (v.key(), score_variant(items, *v, seed)))
         .collect();
-    let rules: BTreeMap<&str, Value> = ["fleet-seat-v1", "done-v1"]
+    let rules: BTreeMap<&str, Value> = RULES
         .iter()
         .map(|rule| {
             let (precision, frustration_among_fires) = rule_precision(items, rule);

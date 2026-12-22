@@ -1,6 +1,27 @@
+use serde::Deserialize;
 use serde_json::Value;
 
 use crate::extract::content::extract_text_from_content;
+
+#[derive(Deserialize)]
+struct MessagesOnly {
+    #[serde(default)]
+    messages: Vec<Message>,
+}
+
+#[derive(Deserialize)]
+struct Message {
+    #[serde(default)]
+    role: String,
+    #[serde(default)]
+    content: Value,
+}
+
+pub fn opening_prompt(body: &[u8]) -> Option<String> {
+    let body: MessagesOnly = serde_json::from_slice(body).ok()?;
+    let first = body.messages.into_iter().find(|m| m.role == "user")?;
+    Some(prompt_of_content(&first.content)).filter(|prompt| !prompt.is_empty())
+}
 
 pub fn extract_human_prompt(body: &Value) -> String {
     let last_user = body
@@ -16,11 +37,12 @@ pub fn extract_human_prompt(body: &Value) -> String {
         return String::new();
     };
 
-    let content = msg.get("content");
-    let Some(content) = content else {
-        return String::new();
-    };
+    msg.get("content")
+        .map(prompt_of_content)
+        .unwrap_or_default()
+}
 
+fn prompt_of_content(content: &Value) -> String {
     if content
         .as_str()
         .is_some_and(super::message_shape::is_raw_json_text)

@@ -11,6 +11,7 @@ use super::sandbox::{
 };
 use super::test_support::{BWRAP, bwrap_missing, paths};
 use super::{RunMode, RunRequest};
+use crate::session_state::origin::{LaunchedFor, Launcher, parse_header};
 
 fn strings(args: &[OsString]) -> Vec<String> {
     args.iter()
@@ -46,7 +47,7 @@ fn plan(root: &Path, command: Vec<OsString>) -> anyhow::Result<SandboxPlan> {
         projects: None,
         socket,
         binaries: engine.binaries,
-        env: base_env(7),
+        env: base_env(7, Uuid::nil(), &RunMode::Investigate),
         command,
     })
 }
@@ -166,12 +167,47 @@ fn sandbox_env_carries_only_the_run_variables() -> anyhow::Result<()> {
         .into_iter()
         .map(|(k, _)| k)
         .collect();
-    let expected: BTreeSet<&str> = base_env(7).iter().map(|(k, _)| *k).collect();
+    let env = base_env(7, Uuid::nil(), &RunMode::Investigate);
+    let expected: BTreeSet<&str> = env.iter().map(|(k, _)| *k).collect();
     assert_eq!(keys, expected);
     for (key, value) in triples(&args, "--setenv") {
         let lower = value.to_ascii_lowercase();
         assert!(!lower.contains("postgres"), "{key} carries a database URL");
         assert!(!key.contains("DATABASE") && !key.contains("TOKEN") && !key.contains("KEY"));
+    }
+    Ok(())
+}
+
+#[test]
+fn base_env_origin_header_names_the_job_and_its_own_session() -> anyhow::Result<()> {
+    let session = Uuid::new_v4();
+    let repair = RunMode::Repair {
+        worktree: std::path::PathBuf::new(),
+        agent: "rust-developer",
+    };
+    for (mode, job) in [
+        (RunMode::Investigate, "wright_investigate"),
+        (repair, "wright_repair"),
+    ] {
+        let env = base_env(7, session, &mode);
+        let line = env
+            .iter()
+            .find(|(key, _)| *key == "ANTHROPIC_CUSTOM_HEADERS")
+            .and_then(|(_, line)| line.split_once(": "));
+        let Some((name, value)) = line else {
+            anyhow::bail!("no origin header in {env:?}");
+        };
+        assert_eq!(name, crate::extract::headers::SESSION_ORIGIN_HEADER);
+        let launched_for = LaunchedFor {
+            job: Some(job.to_owned()),
+            run_id: Some("7".to_owned()),
+            ..LaunchedFor::default()
+        };
+        assert_eq!(
+            parse_header(value, session),
+            Some((Launcher::MikeJob, launched_for))
+        );
+        assert_eq!(parse_header(value, Uuid::new_v4()), None);
     }
     Ok(())
 }

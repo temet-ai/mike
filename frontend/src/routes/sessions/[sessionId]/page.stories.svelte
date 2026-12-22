@@ -434,7 +434,11 @@
 	args={{
 		detailStore: buildMockDetailStore({
 			detail: buildDetail(DEFAULT_REQUESTS, {
-				summary: buildSummary({ request_count: 279 }),
+				summary: buildSummary({
+					request_count: 279,
+					launcher: 'temet_work',
+					launched_for: { issue: 'temet-ai/mike#629', stage: 'review', role: 'reviewer' }
+				}),
 				total_requests: 279
 			}),
 			hasOlder: true,
@@ -473,6 +477,9 @@
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await expect(canvas.getByRole('heading', { name: 'Requests' })).toBeVisible();
+		await expect(
+			canvasElement.querySelector('[data-slot="session-origin"]')?.textContent?.replace(/\s+/g, ' ')
+		).toContain('Started by temet-work · mike#629 review (reviewer)');
 		await waitFor(() =>
 			expect(canvasElement.querySelector('[data-slot="time-spent-summary"]')?.textContent).toBe(
 				'108 h model · 116 h 12 min waiting'

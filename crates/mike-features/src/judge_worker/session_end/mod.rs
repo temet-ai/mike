@@ -15,15 +15,17 @@ pub enum SessionEndLabel {
     ClosedInFrustration,
     CutOffNeutral,
     FleetSeat,
+    ProgramRun,
     Unclear,
 }
 
 impl SessionEndLabel {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Done,
         Self::ClosedInFrustration,
         Self::CutOffNeutral,
         Self::FleetSeat,
+        Self::ProgramRun,
         Self::Unclear,
     ];
 
@@ -33,6 +35,7 @@ impl SessionEndLabel {
             Self::ClosedInFrustration => "closed_in_frustration",
             Self::CutOffNeutral => "cut_off_neutral",
             Self::FleetSeat => "fleet_seat",
+            Self::ProgramRun => "program_run",
             Self::Unclear => "unclear",
         }
     }
@@ -46,6 +49,8 @@ impl SessionEndLabel {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum EndRule {
+    #[serde(rename = "program-v1")]
+    ProgramV1,
     #[serde(rename = "fleet-seat-v1")]
     FleetSeatV1,
     #[serde(rename = "done-v1")]
@@ -55,6 +60,7 @@ pub enum EndRule {
 impl EndRule {
     pub fn code(self) -> &'static str {
         match self {
+            Self::ProgramV1 => "program-v1",
             Self::FleetSeatV1 => "fleet-seat-v1",
             Self::DoneV1 => "done-v1",
         }
@@ -62,6 +68,7 @@ impl EndRule {
 
     pub fn parse(raw: &str) -> Option<Self> {
         match raw {
+            "program-v1" => Some(Self::ProgramV1),
             "fleet-seat-v1" => Some(Self::FleetSeatV1),
             "done-v1" => Some(Self::DoneV1),
             _ => None,

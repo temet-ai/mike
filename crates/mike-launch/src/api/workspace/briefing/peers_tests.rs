@@ -3,6 +3,7 @@ use uuid::Uuid;
 
 use super::{ROSTER_PEER_LIMIT, RosterDelivery, RosterUpdate, next_roster_delivery, peers_section};
 use crate::api::workspace::roster::RosterEntryDto;
+use crate::session_state::{LaunchedFor, Launcher};
 
 fn peer_at(minutes_ago: i64, now: DateTime<Utc>) -> RosterEntryDto {
     RosterEntryDto {
@@ -25,6 +26,8 @@ fn peer_at(minutes_ago: i64, now: DateTime<Utc>) -> RosterEntryDto {
         last_request_at: Some((now - Duration::minutes(minutes_ago)).to_rfc3339()),
         newest_request_number: Some(1),
         machine: None,
+        launcher: None,
+        launched_for: None,
         channel_present: false,
         channel_cse_id: None,
         heartbeat_age_seconds: None,
@@ -269,4 +272,31 @@ fn next_roster_delivery_reordering_past_the_limit_is_not_a_change() -> anyhow::R
         RosterDelivery::Unchanged
     );
     Ok(())
+}
+
+#[test]
+fn peers_section_program_started_peer_names_who_started_it() {
+    let now = Utc::now();
+    let mut review = peer_at(1, now);
+    review.launcher = Some(Launcher::TemetWork);
+    review.launched_for = Some(LaunchedFor {
+        issue: Some("temet-ai/mike#629".to_owned()),
+        stage: Some("review".to_owned()),
+        role: Some("reviewer".to_owned()),
+        ..LaunchedFor::default()
+    });
+    let mut other = peer_at(2, now);
+    other.launcher = Some(Launcher::OtherProgram);
+    let mut person = peer_at(3, now);
+    person.launcher = Some(Launcher::Person);
+    let text = peers_section(&[me(now), review, other, person, peer_at(4, now)], now);
+    let lines = peer_lines(&text);
+    assert_eq!(lines.len(), 4, "{text}");
+    assert!(
+        lines[0].ends_with(" — started by temet_work for mike#629 review (reviewer)"),
+        "{text}"
+    );
+    assert!(lines[1].ends_with(" — started by other_program"), "{text}");
+    assert!(!lines[2].contains("started by"), "{text}");
+    assert!(!lines[3].contains("started by"), "{text}");
 }

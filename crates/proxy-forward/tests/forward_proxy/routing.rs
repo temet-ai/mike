@@ -49,6 +49,10 @@ async fn mitm_routes_v1_to_proxy_when_up() -> Result<()> {
         rec.has_header("x-api-key", "test-key"),
         "x-api-key forwarded to routed leg"
     );
+    assert!(
+        rec.has_header(SESSION_ORIGIN.0, SESSION_ORIGIN.1),
+        "mike receives who started the session"
+    );
 
     proxy.cancel.cancel();
     Ok(())

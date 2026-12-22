@@ -113,6 +113,14 @@ async fn failover_to_direct_when_routed_down() -> Result<()> {
         rec.has_header("host", INTERCEPT_HOST),
         "Host header is the real intercept host on the direct leg"
     );
+    assert!(
+        rec.has_header("x-api-key", "test-key"),
+        "the client's own headers reach Anthropic"
+    );
+    assert!(
+        rec.lacks_header(SESSION_ORIGIN.0),
+        "who started the session never reaches Anthropic"
+    );
 
     proxy.cancel.cancel();
     Ok(())

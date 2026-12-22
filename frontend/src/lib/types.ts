@@ -261,6 +261,36 @@ export interface SessionOverviewTurnDto {
 	pending: boolean;
 }
 
+/** Who started a session, from the stored launcher. */
+export type SessionLauncher =
+	| 'person'
+	| 'mike_spawn'
+	| 'mike_fleet'
+	| 'temet_herdr'
+	| 'temet_work'
+	| 'ask_kit'
+	| 'mike_job'
+	| 'other_program';
+
+/** What a session was started for; only what its launcher said is there. */
+export interface LaunchedFor {
+	/** `owner/repo#number`. */
+	issue?: string;
+	step?: string;
+	stage?: string;
+	role?: string;
+	purpose?: string;
+	run_id?: string;
+	seat?: string;
+	launch_id?: number;
+	/** The session that asked for this one. */
+	asker?: string;
+	kit?: string;
+	ask?: string;
+	job?: string;
+	program?: string;
+}
+
 export interface SessionSummary {
 	id: string;
 	project: string | null;
@@ -282,6 +312,8 @@ export interface SessionSummary {
 	pending_inbox_count?: number;
 	/** What the session is (interactive, print, fleet_seat, …), from the stored kind. */
 	kind?: string | null;
+	launcher?: SessionLauncher | null;
+	launched_for?: LaunchedFor | null;
 	/** Where the session is in its life, from the server: active, open, idle or ended. */
 	lifecycle?: 'active' | 'open' | 'idle' | 'ended' | null;
 	ended_at?: string | null;
