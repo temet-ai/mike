@@ -2,7 +2,7 @@ SELECT l.id AS "id!", l.project_id, p.project_path AS "project_path?", lk.code A
        lsrc.code AS "source!", ls.code AS "stage!", l.source_turn_id, l.created_at AS "created_at!",
        COALESCE(ec.evidence_count, 0) AS "evidence_count!", COALESCE(ec.find_count, 0) AS "find_count!",
        s.session_uuid AS "session_uuid?", s.title AS "session_title?", ot.closed_at AS "turn_closed_at?",
-       ot.user_prompt AS "user_prompt?", COALESCE(found.ending, ot.final_assistant_text) AS "final_assistant_text?",
+       ot.user_prompt AS "user_prompt?", CASE WHEN found.text IS NULL THEN ot.final_assistant_text ELSE found.ending END AS "final_assistant_text?",
        CASE WHEN found.text IS NULL THEN COALESCE(said.text, r.human_prompt) END AS "correcting_message?",
        found.text AS "found_missing?",
        cl.runs_given AS "carry_runs_given?", cl.later_findings AS "carry_later_findings?"

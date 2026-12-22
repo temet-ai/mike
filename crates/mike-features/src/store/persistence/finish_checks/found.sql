@@ -5,7 +5,7 @@ SELECT page.turn_id AS "turn_id!",
        p.project_path,
        page.at AS "at!",
        r.last_user_message AS opening,
-       coalesce(said.answer, page.whole_turn) AS "missing!"
+       page.whole_turn AS "missing!"
   FROM (SELECT t.id AS turn_id,
                t.session_id,
                t.project_id,
@@ -25,17 +25,4 @@ SELECT page.turn_id AS "turn_id!",
   JOIN sessions.sessions s ON s.id = page.session_id
   JOIN projects.projects p ON p.id = page.project_id
   JOIN requests.requests r ON r.id = page.start_request_id
-  LEFT JOIN LATERAL (
-       SELECT string_agg(b.content, E'\n\n' ORDER BY b.seq_ord) AS answer
-         FROM requests.requests q
-         JOIN requests.turn_origins o ON o.id = q.turn_origin_id
-         JOIN responses.stream_blocks b ON b.request_id = q.id
-         JOIN responses.stream_block_types bt ON bt.id = b.block_type_id
-        WHERE q.operator_turn_id = page.turn_id
-          AND o.code NOT LIKE '%sidecar'
-          AND bt.code = 'text'
-          AND btrim(b.content) <> ''
-        GROUP BY q.id
-        ORDER BY q.id DESC
-        LIMIT 1) said ON true
  ORDER BY page.at DESC, page.turn_id DESC

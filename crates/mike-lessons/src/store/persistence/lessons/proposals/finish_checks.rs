@@ -2,7 +2,11 @@ use chrono::{DateTime, Utc};
 
 use super::{CorrectionCandidate, ProposalSource};
 use crate::store::persistence::PersistError;
+use crate::store::persistence::dossier_repo::DossierPersist as _;
 use crate::store::persistence::operator_turns::vector_to_text_literal;
+
+const FOUND_BY_THE_SESSION: &str =
+    "The session found this missing when it was held before it stopped";
 
 #[derive(Debug, Clone, Copy)]
 pub struct FindSearch<'a> {
@@ -105,39 +109,44 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         crate::metrics::time_db("finish_check_candidates", async move {
             let rows = sqlx::query!(
                 r#"SELECT t.id AS turn_id, t.session_id, s.project_id,
-                          t.final_assistant_text AS "missing!",
-                          prior.id AS "prior_id!", prior.user_prompt, prior.final_assistant_text
+                          prior.id AS "prior_id!", prior.user_prompt
                      FROM memory.operator_turns t
                      JOIN sessions.sessions s ON s.id = t.session_id
                     CROSS JOIN LATERAL (
-                          SELECT p.id, p.user_prompt, p.final_assistant_text
+                          SELECT p.id, p.user_prompt
                             FROM memory.operator_turns p
                            WHERE p.session_id = t.session_id
                              AND p.start_request_id < t.start_request_id
                              AND p.closed_at IS NOT NULL
                            ORDER BY p.start_request_id DESC
                            LIMIT 1) prior
-                    WHERE t.id = ANY($1) AND t.final_assistant_text IS NOT NULL
+                    WHERE t.id = ANY($1)
                       AND s.project_id <> projects.sentinel_id()
                     ORDER BY t.created_at, t.id"#,
                 turn_ids,
             )
             .fetch_all(&self.pool)
             .await?;
+            let said_in: Vec<i64> = rows
+                .iter()
+                .flat_map(|row| [row.turn_id, row.prior_id])
+                .collect();
+            let answers = self.dossier().turn_answers(&said_in).await?;
             Ok(rows
                 .into_iter()
-                .map(|row| CorrectionCandidate {
-                    source: ProposalSource::FinishCheck(row.turn_id),
-                    operator_turn_id: row.prior_id,
-                    session_id: row.session_id,
-                    project_id: row.project_id,
-                    confidence: 1.0,
-                    rationale: "The session found this missing when it was held before it stopped"
-                        .to_owned(),
-                    unmet_ask: String::new(),
-                    user_prompt: row.user_prompt,
-                    final_assistant_text: row.final_assistant_text,
-                    correcting_message: Some(row.missing),
+                .filter_map(|row| {
+                    Some(CorrectionCandidate {
+                        source: ProposalSource::FinishCheck(row.turn_id),
+                        operator_turn_id: row.prior_id,
+                        session_id: row.session_id,
+                        project_id: row.project_id,
+                        confidence: 1.0,
+                        rationale: FOUND_BY_THE_SESSION.to_owned(),
+                        unmet_ask: String::new(),
+                        user_prompt: row.user_prompt,
+                        final_assistant_text: answers.get(&row.prior_id).cloned(),
+                        correcting_message: Some(answers.get(&row.turn_id)?.clone()),
+                    })
                 })
                 .collect())
         })

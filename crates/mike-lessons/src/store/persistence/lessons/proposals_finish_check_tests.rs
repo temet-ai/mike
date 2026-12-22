@@ -17,6 +17,24 @@ fn yesterday() -> DateTime<Utc> {
     Utc::now() - Duration::days(1)
 }
 
+async fn says(pool: &sqlx::PgPool, turn: i64, answer: &str) -> anyhow::Result<()> {
+    sqlx::query(
+        "WITH spoke AS (
+             UPDATE requests.requests r SET operator_turn_id = t.id
+               FROM memory.operator_turns t WHERE t.id = $1 AND r.id = t.start_request_id
+             RETURNING r.id, r.session_id)
+         INSERT INTO responses.stream_blocks (request_id, session_id, seq_ord, content,
+                                              byte_size, content_sha256, block_type_id)
+         SELECT spoke.id, spoke.session_id, 0, $2, octet_length($2), repeat('a', 64), bt.id
+           FROM spoke, responses.stream_block_types bt WHERE bt.code = 'text'",
+    )
+    .bind(turn)
+    .bind(answer)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 async fn left_out(fx: &Fixture, session: &str) -> anyhow::Result<i64> {
     let pool = fx.handle.pool();
     test_support::seed_session_turns(pool, session, fx.project_id, 2).await?;
@@ -35,14 +53,15 @@ async fn left_out(fx: &Fixture, session: &str) -> anyhow::Result<i64> {
         "UPDATE memory.operator_turns
             SET closed_at = now(),
                 user_prompt = CASE id WHEN $1 THEN 'the check' ELSE 'Rename the button' END,
-                final_assistant_text = CASE id WHEN $1 THEN $3 ELSE 'Renamed.' END
+                final_assistant_text = 'Let me look.'
           WHERE id IN ($1, $2)",
     )
     .bind(check)
     .bind(before)
-    .bind(MISSING)
     .execute(pool)
     .await?;
+    says(pool, check, MISSING).await?;
+    says(pool, before, "Renamed.").await?;
     seed_turn_facts(&fx.handle, check, session_id, request, "pending", None).await?;
     sqlx::query("UPDATE memory.turn_facts SET finish_check = 'found' WHERE operator_turn_id = $1")
         .bind(check)
@@ -170,10 +189,8 @@ async fn reserve_find_call_stops_at_its_own_ceiling() -> anyhow::Result<()> {
 
 async fn shows_the_text_the_proposer_read(fx: &Fixture, lesson: i64) -> anyhow::Result<()> {
     sqlx::query(
-        "WITH corrections AS (
-             DELETE FROM memory.lesson_proposal_evidence
-              WHERE lesson_id = $1 AND finish_check_turn_id IS NULL)
-         UPDATE memory.operator_turns SET final_assistant_text = 'Let me look at the guide.'",
+        "DELETE FROM memory.lesson_proposal_evidence
+          WHERE lesson_id = $1 AND finish_check_turn_id IS NULL",
     )
     .bind(lesson)
     .execute(fx.handle.pool())

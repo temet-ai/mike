@@ -5,7 +5,8 @@ use mike::lesson_proposer::{ProposerSettings, run_tick};
 use mike::store::persistence::dossier_repo::DossierPersist as _;
 
 use crate::turn_facts::{
-    Fixture, NewTurn, Req, fixture, insert_request_in, insert_session, insert_turn_in, sample_row,
+    Fixture, NewTurn, Req, fixture, insert_request_in, insert_session, insert_text_block,
+    insert_turn_in, sample_row,
 };
 
 use super::interjection_tests::general_lesson;
@@ -14,22 +15,30 @@ use super::support::{Relate, Rig, Scripted, Shape};
 const RELATE: &str = "You decide how one new lesson relates";
 const FIND: &str = "You read one find from a check";
 
+async fn says(f: &Fixture, turn: i64, request: i64, answer: &str) -> anyhow::Result<()> {
+    sqlx::query("UPDATE requests.requests SET operator_turn_id = $1 WHERE id = $2")
+        .bind(turn)
+        .bind(request)
+        .execute(f.handle.pool())
+        .await?;
+    insert_text_block(f, request, 0, answer).await
+}
+
 async fn left_out(f: &Fixture, session: i64, base_id: i64) -> anyhow::Result<i64> {
     for (id, at, prompt) in [(base_id, 0, "Rename the button"), (base_id + 1, 40, "")] {
         let at = at + base_id - 71_000;
         insert_request_in(f, session, &Req::primary(id, at, prompt)).await?;
     }
     let at = base_id - 71_000;
-    let said_done = NewTurn {
-        final_text: Some("Renamed."),
-        ..NewTurn::closed(base_id, base_id, at, at + 30)
-    };
-    insert_turn_in(f, session, &said_done).await?;
+    let said_done = NewTurn::closed(base_id, base_id, at, at + 30);
+    let said_done = insert_turn_in(f, session, &said_done).await?;
+    says(f, said_done, base_id, "Renamed.").await?;
     let check = NewTurn {
-        final_text: Some("One thing was missing: the guide."),
+        final_text: Some("Let me look."),
         ..NewTurn::closed(base_id + 1, base_id + 1, at + 40, at + 60)
     };
     let turn = insert_turn_in(f, session, &check).await?;
+    says(f, turn, base_id + 1, "One thing was missing: the guide.").await?;
     f.handle
         .dossier()
         .upsert_turn_facts(&[sample_row(turn, session, Utc::now())])
