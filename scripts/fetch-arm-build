@@ -21,8 +21,8 @@
 # wait ends after the time the builder needs, so a stuck run costs that much and no more.
 #
 # When the commit has no usable build and main has moved on, main's newest commit is looked for
-# instead, because that is the one deploy-arm-local would compile: a new merge cancels the build
-# before it. The same when main's newer commits add migrations, which omit applies first.
+# instead, because that is the one deploy-arm-local would compile: of the commits waiting for the
+# running build, only the newest gets one. The same when newer commits add migrations.
 set -euo pipefail
 
 workflow=arm-build.yml artifact=mike-arm-deploy target=aarch64-unknown-linux-gnu
