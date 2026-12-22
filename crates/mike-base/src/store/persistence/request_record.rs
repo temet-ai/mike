@@ -2,6 +2,7 @@ use std::borrow::Cow;
 use std::time::{Duration, Instant};
 
 use super::agent_instance_capture::{self, InstancePlan};
+use super::opening_launch::{PromptSighting, session_prompt_facts, user_agent};
 use super::request_record_insert::{FinalColumns, insert_final_request_row};
 use super::request_record_parts;
 use super::request_record_turn::{TurnFacts, TurnPlan, plan_turn, write_turn_plan};
@@ -13,6 +14,7 @@ use super::session_tree::SightedVia;
 use super::turn_lifecycle::inheritance::InheritanceFacts;
 use super::{PersistError, PersistHandle, session_locks};
 use crate::store::models::{InterceptedRequest, RequestId, RequestStatus, is_fallback};
+use crate::wire::genuine::SessionPromptFacts;
 use crate::wire::genuine::disposition::TurnDisposition;
 
 const PREDECESSOR_WAIT: Duration = Duration::from_secs(30);
@@ -47,6 +49,7 @@ struct Planned {
     bridge: Option<BridgePlan>,
     request_number: Option<i64>,
     correction_request_id: Option<i64>,
+    prompt: SessionPromptFacts,
     turn: TurnPlan,
 }
 
@@ -224,6 +227,16 @@ impl PersistHandle {
             Some(number) => Some(number),
             None => Some(super::request_admission::next_request_number(tx, session_db_id).await?),
         };
+        let prompt = session_prompt_facts(
+            &mut **tx,
+            &PromptSighting {
+                user_agent: user_agent(req),
+                first_of_session: req.turn_origin == "primary_first",
+                session_db_id,
+                request_db_id,
+            },
+        )
+        .await?;
         let mut planned = Planned {
             session_db_id,
             project_id,
@@ -231,6 +244,7 @@ impl PersistHandle {
             bridge,
             request_number,
             correction_request_id: self.written_correction(req),
+            prompt,
             turn: TurnPlan::default(),
         };
         let facts = turn_facts(req, &planned, request_db_id);
@@ -304,7 +318,7 @@ fn turn_facts<'a>(
 ) -> TurnFacts<'a> {
     let has_agent_id = req.claude_code_agent_id.is_some();
     let aborted = matches!(req.status, RequestStatus::Error(_));
-    let disposition = super::turn_lifecycle::disposition_for_request(req);
+    let disposition = super::turn_lifecycle::disposition_for_request(req, planned.prompt);
     TurnFacts {
         inheritance: InheritanceFacts {
             session_db_id: planned.session_db_id,

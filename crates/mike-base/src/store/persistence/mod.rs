@@ -48,6 +48,7 @@ pub mod meta;
 pub mod migrations;
 pub mod model_usage;
 pub mod new_session_hook;
+pub mod opening_launch;
 pub mod operator_turns;
 pub mod origin_backfill;
 pub mod placement_hold;

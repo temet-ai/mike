@@ -142,9 +142,15 @@ async fn launcher_prompts_open_launcher_turns_and_a_persons_stay_operator() -> a
     let stage = Session::new(&handle, TYPED_INTO).launched_by("temet_work");
     let staged = stage
         .opened_by(&[
-            first(696_201, "Build temet-ai/mike issue #696 and open a pull request"),
+            first(
+                696_201,
+                "Build temet-ai/mike issue #696 and open a pull request",
+            ),
             later(696_202, "please also fix the docs while you are there"),
-            later(696_203, "TemeT: from plan (session 9f2c) about #696: the plan passed"),
+            later(
+                696_203,
+                "TemeT: from plan (session 9f2c) about #696: the plan passed",
+            ),
             later(696_204, "<task-notification>build done</task-notification>"),
             mid_turn(696_205, "TemeT: checks failed on #696"),
             mid_turn(696_206, "no, use the other branch"),
