@@ -7,10 +7,11 @@ use uuid::Uuid;
 use crate::store::persistence::{PersistHandle, pool, pool_classes::PoolClasses};
 
 use super::provisioning::{
-    Template, create_database_at_version, create_database_from_template, drop_database,
+    TEST_DB_PREFIX, Template, create_database_at_version, create_private_db, drop_database,
     ensure_run_db, guard_against_capture_instance, guard_against_dev_db, prepare_template_db,
-    run_db_name,
+    run_db_name, template_db_name,
 };
+use super::recycling::recycle_or_drop;
 use super::sessions::{ensure_host_machine, ensure_test_machine};
 use super::url::replace_db_name;
 
@@ -135,8 +136,7 @@ impl TestDb {
         let mut handle = self.handle(ephemeral_name(), DbKind::Isolated)?;
         let ctx = &self.ctx;
         let mut admin = self.admin().await?;
-        create_database_from_template(&mut admin, &ctx.admin_url, ctx.host, &handle.db_name)
-            .await?;
+        create_private_db(&mut admin, &ctx.admin_url, ctx.host, &handle.db_name).await?;
         handle.admin = AdminConnection::holding(Some(admin));
         ctx.seed_machines(&handle.database_url).await?;
         Ok(handle)
@@ -155,7 +155,7 @@ impl TestDb {
 }
 
 fn ephemeral_name() -> String {
-    format!("claude_proxy_test_{}", Uuid::new_v4().simple())
+    format!("{TEST_DB_PREFIX}{}", Uuid::new_v4().simple())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -187,6 +187,12 @@ enum TestSchema {
     Historical,
 }
 
+#[derive(Debug, Clone, Copy)]
+enum AfterUse {
+    Recycle,
+    Drop,
+}
+
 pub const TEST_HOST_MACHINE: Uuid = Uuid::from_u128(0x0000_0000_0000_4630_8000_0000_0000_0630);
 
 impl TestDbHandle {
@@ -207,14 +213,33 @@ impl TestDbHandle {
         }
     }
 
+    fn after_use(&self) -> AfterUse {
+        match self.schema {
+            TestSchema::Current if !std::thread::panicking() => AfterUse::Recycle,
+            TestSchema::Current | TestSchema::Historical => AfterUse::Drop,
+        }
+    }
+
     pub async fn cleanup(mut self) -> anyhow::Result<()> {
         if self.cleaned_up || self.shared {
             return Ok(());
         }
         let mut admin = self.admin.take_or_connect(&self.admin_url).await?;
-        drop_database(&mut admin, &self.db_name).await?;
+        release(&mut admin, &self.admin_url, &self.db_name, self.after_use()).await?;
         self.cleaned_up = true;
         Ok(())
+    }
+}
+
+async fn release(
+    admin: &mut PgConnection,
+    admin_url: &str,
+    db_name: &str,
+    after_use: AfterUse,
+) -> anyhow::Result<()> {
+    match after_use {
+        AfterUse::Recycle => recycle_or_drop(admin, admin_url, template_db_name()?, db_name).await,
+        AfterUse::Drop => drop_database(admin, db_name).await,
     }
 }
 
@@ -244,8 +269,9 @@ impl Drop for TestDbHandle {
         }
         let admin_url = self.admin_url.clone();
         let db_name = self.db_name.clone();
+        let after_use = self.after_use();
 
-        let join = std::thread::spawn(move || run_cleanup_drop(admin_url, db_name));
+        let join = std::thread::spawn(move || run_cleanup_drop(admin_url, db_name, after_use));
         let _ = join.join();
     }
 }
@@ -267,25 +293,26 @@ fn build_cleanup_runtime(db_name: &str) -> Option<tokio::runtime::Runtime> {
     }
 }
 
-fn run_cleanup_drop(admin_url: String, db_name: String) {
+fn run_cleanup_drop(admin_url: String, db_name: String, after_use: AfterUse) {
     let Some(rt) = build_cleanup_runtime(&db_name) else {
         return;
     };
-    match rt.block_on(drop_within(DROP_WAIT, &admin_url, &db_name)) {
+    match rt.block_on(release_within(DROP_WAIT, &admin_url, &db_name, after_use)) {
         Ok(Ok(())) => {}
         Ok(Err(e)) => log_drop_failed(&db_name, &e),
         Err(_) => log_drop_left_to_server(&db_name),
     }
 }
 
-async fn drop_within(
+async fn release_within(
     wait: std::time::Duration,
     admin_url: &str,
     db_name: &str,
+    after_use: AfterUse,
 ) -> Result<anyhow::Result<()>, tokio::time::error::Elapsed> {
     tokio::time::timeout(wait, async {
         let mut admin = PgConnection::connect(admin_url).await?;
-        drop_database(&mut admin, db_name).await
+        release(&mut admin, admin_url, db_name, after_use).await
     })
     .await
 }

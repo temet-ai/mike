@@ -5,13 +5,14 @@ use sqlx::migrate::Migrator;
 use sqlx::{AssertSqlSafe, Connection as _, Executor, PgConnection};
 use uuid::Uuid;
 
+use super::recycling::{describe, lease_spare, record_contents};
 use super::sessions::{ensure_host_machine, ensure_test_machine};
 use super::url::{extract_db_name, extract_host_port, replace_db_name};
 use crate::store::persistence::migrations::{installed_migrator, source};
 
 static TEMPLATE_DB_NAME: OnceLock<String> = OnceLock::new();
 
-fn template_db_name() -> anyhow::Result<&'static str> {
+pub fn template_db_name() -> anyhow::Result<&'static str> {
     if let Some(name) = TEMPLATE_DB_NAME.get() {
         return Ok(name);
     }
@@ -29,7 +30,7 @@ const CAPTURE_INSTANCE_PORT: &str = "5440";
 
 const SWEEP_MIN_AGE_MINUTES: i32 = 60;
 
-const SWEEP_NAME_PREFIX: &str = "claude_proxy_test_";
+pub const TEST_DB_PREFIX: &str = "claude_proxy_test_";
 
 const TEMPLATE_NAME_PREFIX: &str = "claude_proxy_test_template_";
 
@@ -131,7 +132,9 @@ async fn build_template(
     installed_migrator().await?.run(&mut template).await?;
     ensure_host_machine(&mut template, host).await?;
     ensure_test_machine(&mut template).await?;
+    let contents = describe(&mut template).await?;
     template.close().await?;
+    record_contents(admin, template_name, &contents).await?;
     mark_template_ready(admin, template_name, host).await?;
     Ok(Template {
         seeded_host: Some(host),
@@ -201,6 +204,18 @@ pub async fn create_database_from_template(
     ignore_duplicate_database(res)
 }
 
+pub async fn create_private_db(
+    admin: &mut PgConnection,
+    admin_url: &str,
+    host: Uuid,
+    db_name: &str,
+) -> anyhow::Result<()> {
+    if lease_spare(admin, template_db_name()?, db_name).await? {
+        return Ok(());
+    }
+    create_database_from_template(admin, admin_url, host, db_name).await
+}
+
 pub fn run_db_name() -> String {
     let run_id = std::env::var("NEXTEST_RUN_ID")
         .ok()
@@ -253,7 +268,7 @@ async fn create_run_db(
 }
 
 async fn sweep_orphan_test_dbs(admin: &mut PgConnection, keep_run_db: &str) -> anyhow::Result<()> {
-    sweep_orphans(admin, SWEEP_NAME_PREFIX, keep_run_db, SWEEP_MIN_AGE_MINUTES).await
+    sweep_orphans(admin, TEST_DB_PREFIX, keep_run_db, SWEEP_MIN_AGE_MINUTES).await
 }
 
 async fn sweep_orphans(
@@ -363,10 +378,11 @@ pub async fn drop_database(admin: &mut PgConnection, db_name: &str) -> anyhow::R
     Ok(())
 }
 
-async fn close_logins(admin: &mut PgConnection, db_name: &str) -> anyhow::Result<()> {
+pub async fn close_logins(admin: &mut PgConnection, db_name: &str) -> anyhow::Result<()> {
     for _ in 0..LOGIN_CLOSE_POLLS {
         let open: i64 = sqlx::query_scalar(
-            "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE datname = $1",
+            "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_get_activity(NULL)
+              WHERE datid = (SELECT oid FROM pg_database WHERE datname = $1)",
         )
         .bind(db_name)
         .fetch_one(&mut *admin)

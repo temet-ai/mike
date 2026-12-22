@@ -10,6 +10,7 @@ use serde_json::json;
 use super::{FakeHerdr, agent_entry, envelope, pane_info, process_info};
 use crate::launch::backend::{OpenRequest, Placement, TerminalBackend};
 use crate::launch::herdr::HerdrBackend;
+use crate::launch::stepped_clock::step_clock_between_children;
 
 const FOLDER: &str = "/tmp/project";
 const SESSION: &str = "11111111-2222-4333-8444-555555555555";
@@ -59,8 +60,10 @@ async fn open_retries_agent_start_while_a_new_pane_is_still_starting_its_shell()
         .error("agent start", "agent_pane_busy", "agent target pane w1:p2 is not an available shell")
         .answer("agent start", &agent_started("w1:p2"))
         .answer("pane process-info", &envelope(process_info("w1:p2", 100, 200, Some(200))));
-    let surface = HerdrBackend::with_binary(fake.bin())
-        .open(&request(Placement::Tab))
+    let backend = HerdrBackend::with_binary(fake.bin());
+    let request = request(Placement::Tab);
+    let step = std::time::Duration::from_millis(100);
+    let surface = step_clock_between_children(step, backend.open(&request))
         .await
         .unwrap();
     assert_eq!(surface.surface_ref, "w1:p2");

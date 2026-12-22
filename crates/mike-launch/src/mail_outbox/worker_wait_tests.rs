@@ -32,18 +32,18 @@ async fn ticks_on_the_interval(feed: &ChangeFeed, wait: Wait) -> bool {
         && started.elapsed() >= super::SWEEP_INTERVAL
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn outbox_wait_while_busy_returns_after_the_sweep_interval() {
     assert!(ticks_on_the_interval(&fed_feed(), Wait::Interval).await);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn outbox_wait_while_idle_and_nothing_changes_keeps_waiting() {
     let feed = fed_feed();
     assert!(!finishes(&feed, Wait::Change(&WATCHED), feed.generation()).await);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn outbox_wait_while_idle_and_mail_changes_returns() {
     for table in WATCHED {
         let feed = fed_feed();
@@ -56,7 +56,7 @@ async fn outbox_wait_while_idle_and_mail_changes_returns() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn outbox_wait_while_idle_and_an_unrelated_table_changes_keeps_waiting() {
     let feed = fed_feed();
     let since = feed.generation();
@@ -70,7 +70,7 @@ async fn outbox_wait_while_idle_and_an_unrelated_table_changes_keeps_waiting() {
     assert!(!finishes(&feed, Wait::Change(&WATCHED), since).await);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn outbox_wait_without_codex_bindings_ignores_mail() {
     let feed = fed_feed();
     let since = feed.generation();
@@ -78,7 +78,7 @@ async fn outbox_wait_without_codex_bindings_ignores_mail() {
     assert!(!finishes(&feed, Wait::Change(&UNBOUND_WATCHED), since).await);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn outbox_wait_without_codex_bindings_returns_when_one_is_bound() {
     let feed = fed_feed();
     let since = feed.generation();
@@ -86,7 +86,7 @@ async fn outbox_wait_without_codex_bindings_returns_when_one_is_bound() {
     assert!(finishes(&feed, Wait::Change(&UNBOUND_WATCHED), since).await);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn outbox_wait_without_a_change_feed_returns_after_the_sweep_interval() {
     assert!(ticks_on_the_interval(&ChangeFeed::default(), Wait::Change(&WATCHED)).await);
 }

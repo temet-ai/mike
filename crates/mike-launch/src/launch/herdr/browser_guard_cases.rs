@@ -4,6 +4,9 @@ use std::path::PathBuf;
 use serde_json::json;
 
 use super::*;
+use crate::launch::stepped_clock::step_clock_between_children;
+
+const WAIT_STEP: Duration = Duration::from_secs(1);
 
 const BACKEND: &str = r#"#!/bin/sh
 base=${0%/*}
@@ -71,6 +74,10 @@ impl Fixture {
         .await
     }
 
+    async fn run_until_the_wait_ends(&self) -> Result<(), LaunchError> {
+        step_clock_between_children(WAIT_STEP, self.run()).await
+    }
+
     fn calls(&self) -> anyhow::Result<Vec<String>> {
         Ok(std::fs::read_to_string(self.root.path().join("calls"))?
             .lines()
@@ -114,7 +121,7 @@ pub async fn missing_or_mismatched_activation_refuses_without_starting_an_agent(
 -> anyhow::Result<()> {
     for mode in ["missing", "mismatch", "uncertain"] {
         let fixture = Fixture::new(mode)?;
-        assert!(fixture.run().await.is_err());
+        assert!(fixture.run_until_the_wait_ends().await.is_err());
         let calls = fixture.calls()?;
         assert_eq!(calls.iter().filter(|call| *call == "pane run").count(), 1);
         assert!(!calls.iter().any(|call| call == "agent start"));
@@ -125,7 +132,7 @@ pub async fn missing_or_mismatched_activation_refuses_without_starting_an_agent(
 
 pub async fn busy_prompt_times_out_without_submitting_activation() -> anyhow::Result<()> {
     let fixture = Fixture::new("busy")?;
-    assert!(fixture.run().await.is_err());
+    assert!(fixture.run_until_the_wait_ends().await.is_err());
     assert!(
         fixture
             .calls()?
