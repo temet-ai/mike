@@ -1,6 +1,5 @@
 use crate::store::persistence::dossier_repo::DossierPersist as _;
 pub mod changed;
-pub mod committed;
 pub mod observation;
 pub mod read_back;
 pub mod tool_effect;
@@ -66,10 +65,6 @@ impl ClassFact {
             fork: row.fork,
             role: row.role,
         })
-    }
-
-    pub fn is_seat(&self) -> bool {
-        matches!(self.class, "fleet_seat" | "template")
     }
 }
 

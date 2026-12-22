@@ -54,7 +54,6 @@ FEATURES = {
     "self_identity_reminder": ("session", "new_sessions"),
     "session_judge": ("global", "live_disable"),
     "steerer": ("global", "live_disable"),
-    "turn_guard": ("global", "live_disable"),
     "weasel_intercept": ("session", "new_sessions"),
     "workspace_briefing": ("session", "new_sessions"),
     "workspace_capture_registration": ("session", "new_sessions"),

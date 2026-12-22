@@ -23,8 +23,7 @@ summary: Maintain work threads and acceptance criteria, and keep documentation a
 - Describe an observable end state, not an instruction or a diff. For UI work, include
   reachability through navigation, shared primitives, fit beside neighbouring content and
   live evidence for added branches. An isolated Storybook pass does not prove page fit.
-- Judge criteria against the operator's intent. Passing the wording classifier in
-  `crates/mike-features/src/steerer/criteria_contract.rs` does not establish product fit.
+- Judge criteria against the operator's intent.
 
 ## Documentation and architecture
 

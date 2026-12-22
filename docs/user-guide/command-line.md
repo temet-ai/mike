@@ -149,7 +149,7 @@ The sidecar lets Claude Code's Remote Control traffic be captured, and keeps Cla
 | `mike decisions loop [--force]` | Runs the daily review of those answers and prints its report. It does nothing when a run finished in the last 24 hours, unless you pass `--force`. |
 | `mike decisions ask <STATE> <QUESTIONS>` | Puts a set of questions, read from two JSON files, to the decision model and prints its answers. Needs the provider key described on the Decisions page. |
 | `mike decisions replay --point <POINT> --out <FILE> [--limit <N>] [--since <TIME>]` | Re-runs a supported decision point on historical evidence using the current question set, and writes new answers to a file. Calls the model again; this is not an offline log read or proof of live accuracy. See [replay limits](decisions.md#replay-without-overclaiming). |
-| `mike decisions import-replay --kind <precheck\|seat\|replay> <FILE>` | Loads answers from a replay file into the database. |
+| `mike decisions import-replay --kind <seat\|replay> <FILE>` | Loads answers from a replay file into the database. |
 | `mike structural wiring [--range <A..B>] [--json] [--rules <FILE>] [--fail-on <KIND>]` | Run inside a git checkout. Lists code that nothing calls, registers or reads. With `--range`, lists only what the second commit adds. `--rules` names a different rules file; by default it uses `.mike/structural/wiring.yml` in the repository. `--fail-on` makes the command exit with an error when it lists a finding of that kind: `pub_fn_no_caller`, `stage_unregistered`, `worker_unspawned`, `setting_unread` or `route_unconsumed`. Give it once for each kind. |
 
 ## Remove mike
@@ -192,7 +192,7 @@ prove your service runs that build.
 | `learning promote [--dry-run]` | To decide now how each accepted lesson reaches its project and write the standing ones to `.claude/rules/mike-lessons.md` in the checkout. The scheduled `learning_promote` job runs it hourly overnight; `--dry-run` reports without persistent promotion writes, but can still call the configured embedding service for coverage. It exits 1 when a generated file was edited by hand and was left alone. |
 | `learning-audit [--weekly] [--end <TIME>] [--output <FOLDER>]` | To write the learning audit report now. It reads the database and makes no model call; `--weekly` audits the last complete Monday-to-Monday week UTC, and the default folder is `artifacts/learning-audit` in a checkout. |
 | `detect-lesson-relations [--project <PROJECT>]` | To compare stored lessons on demand. It sends lesson text to a model; see [Privacy](privacy.md). |
-| `eval`, `semantic`, `guard`, `steer-questions`, `directives`, `verifier-replay`, `dossier-backfill`, `dossier-parity`, `dossier-render`, `export-analysis-corpus --out <FOLDER>`, `discover` | Measurement and research tools for tuning the judge and steerers. `verifier-replay` and the `--execute` forms can call a model and spend money: `verifier-replay` stops starting new items at 15 USD unless you pass `--max-usd`. Ordinary use never needs them. |
+| `eval`, `semantic`, `directives`, `dossier-backfill`, `dossier-parity`, `dossier-render`, `export-analysis-corpus --out <FOLDER>`, `discover` | Measurement and research tools for tuning the judge and steerers. `eval run` and the `--execute` forms can call a model and spend money; `eval run` stops at 1 USD unless you pass `--max-usd`. Ordinary use never needs them. |
 
 ## What it looks like when something is off
 

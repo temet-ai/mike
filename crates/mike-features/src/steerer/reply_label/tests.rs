@@ -11,7 +11,6 @@ fn candidate(delivered: Option<i64>, reverted: bool) -> ReplyLabelCandidate {
         steerer_rule: None,
         session_id: 1,
         operator_turn_id: 2,
-        question: None,
         payload_text: Some("Use the Monitor tool.".to_owned()),
         trigger_request_id: Some(10),
         delivered_request_id: delivered,

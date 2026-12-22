@@ -20,7 +20,6 @@
 	import { RotateCcw } from '@lucide/svelte';
 	import { Tooltip, TooltipTrigger, TooltipContent } from '$lib/components/ui/tooltip';
 	import InjectedSteerCallout from './InjectedSteerCallout.svelte';
-	import WakeStateChip from './WakeStateChip.svelte';
 	import SteerVerdictControl from './SteerVerdictControl.svelte';
 
 	interface Props {
@@ -360,7 +359,6 @@
 					<InjectedSteerCallout payloadText={row.payload_text} />
 				</div>
 			{/if}
-			<WakeStateChip fields={row} />
 			{#if row.evaluation_uuid}
 				<SteerVerdictControl evaluationUuid={row.evaluation_uuid} />
 			{/if}

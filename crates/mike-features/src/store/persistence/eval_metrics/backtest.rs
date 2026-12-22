@@ -154,11 +154,8 @@ impl crate::store::persistence::eval_repo::EvalDb<'_> {
             AlarmKind::EmbeddingDrift => Err(PersistError::DataInvariant(
                 "embedding_drift is backtested by mike semantic backtest drift".to_owned(),
             )),
-            AlarmKind::SteerQuestionEligible
-            | AlarmKind::SteerQuestionDemoted
-            | AlarmKind::SteerHoldbackHarm
-            | AlarmKind::SteerWrongWakeCeiling => Err(PersistError::DataInvariant(
-                "steer_* alarms are raised by the turn guard's demotion check; mike steer-questions effect --as-of reconstructs their evidence"
+            AlarmKind::SteerQuestionDemoted => Err(PersistError::DataInvariant(
+                "steer_question_demoted is raised when a steerer is turned off; it has no as-of reconstruction"
                     .to_owned(),
             )),
             AlarmKind::ShadowDisagreement | AlarmKind::MetricDrop => Err(PersistError::DataInvariant(

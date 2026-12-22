@@ -10,7 +10,7 @@ pub(super) const ROUTES: &[RouteEntry] = &[
         "GET",
         "/api/cross-session/thresholds",
         Coverage::Exempt {
-            reason: "SPA rollout panel: the monitor-over-sleep steerer's calibrated threshold history; agents read evaluations through list_steerer_evaluations",
+            reason: "operator diagnostics: the monitor-over-sleep steerer's calibrated threshold history; agents read evaluations through list_steerer_evaluations",
         },
     ),
     route(

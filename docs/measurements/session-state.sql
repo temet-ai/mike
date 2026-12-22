@@ -13,12 +13,6 @@ SELECT :'hi'::timestamptz - interval '24 hours' AS lo, :'hi'::timestamptz AS hi 
 SELECT EXISTS (SELECT 1 FROM information_schema.columns
                 WHERE table_schema = 'state' AND table_name = 'session_inputs' AND column_name = 'refusals')
        AND to_regclass('state.allowance_claims') IS NOT NULL AS keeps_answers \gset
--- The figures of the verifier's saved assessment (mike#779) can run over a longer time, with -v since=...
-\if :{?since}
-\else
-SELECT :'lo'::timestamptz AS since \gset
-\endif
-SELECT to_regclass('state.actor_checkpoints') IS NOT NULL AS keeps_assessments \gset
 SELECT :'lo'::timestamptz AS window_start, :'hi'::timestamptz AS window_end, current_user;
 SELECT left(build_sha, 9) AS build, count(DISTINCT machine_uuid) AS fresh_machines
 FROM state.boots
@@ -147,8 +141,7 @@ ORDER BY 1;
 
 -- Questions asked again although they had an answer: identical requests for one revision of an input,
 -- beyond one for a decision and beyond three for the others, because a vote asks three times. Inputs
--- that failed ask again on purpose and are left out. The calibration line of the turn guard used to
--- carry the time of the attempt, so it is taken out before the comparison. Answers are kept for an
+-- that failed ask again on purpose and are left out. Answers are kept for an
 -- input that had to wait (refusals > 0), so there must be no row with had_to_wait = t, except for an
 -- attempt that a restart cut off after an earlier wait: compare with the starts in state.boots. The
 -- other rows are attempts that a restart cut off.
@@ -164,7 +157,7 @@ FROM (
     WHERE a.created_at >= :'lo' AND a.created_at < :'hi' AND a.outcome = 'ok'
       AND l.request_body IS NOT NULL AND i.failures = 0
     GROUP BY 1, 2, 3, a.role, c.generation, l.model,
-             md5(regexp_replace(l.request_body::text, 'as_of=[0-9T:Z-]+', '', 'g'))
+             md5(l.request_body::text)
 ) x WHERE x.again > 0 GROUP BY ROLLUP (x.had_to_wait, x.actor) ORDER BY 2 NULLS LAST, 1 NULLS LAST;
 \else
 \echo 'had_to_wait: unavailable before migration 20261231210600, so every input that never failed is in one figure'
@@ -179,7 +172,7 @@ FROM (
     WHERE a.created_at >= :'lo' AND a.created_at < :'hi' AND a.outcome = 'ok'
       AND l.request_body IS NOT NULL AND i.failures = 0
     GROUP BY 1, 2, a.role, c.generation, l.model,
-             md5(regexp_replace(l.request_body::text, 'as_of=[0-9T:Z-]+', '', 'g'))
+             md5(l.request_body::text)
 ) x WHERE x.again > 0 GROUP BY ROLLUP (x.actor) ORDER BY 1 NULLS LAST;
 \endif
 
@@ -251,84 +244,13 @@ WHERE i.result = 'no_turn' AND i.completed_at >= :'lo' AND i.completed_at < :'hi
 \echo 'waits by the limit that refused, and steps ended as no_turn: unavailable before migration 20261231210600'
 \endif
 
--- The verifier (mike#779), from :since to :hi. A check is one judged request. It is a repeat when the
--- session had a check before it, up to 14 days back. Several calls for one request are its portions.
-WITH calls AS (
-    SELECT r.id, r.session_id, r.request_id, r.created_at, r.latency_ms, r.cost_usd,
-           (r.usage->>'input_tokens')::bigint AS tokens,
-           (SELECT count(*) FROM jsonb_object_keys(r.state->'criteria')) AS criteria,
-           min(r.request_id) OVER (PARTITION BY r.session_id) AS first_request
-      FROM decisions.records r
-     WHERE r.point = 'steerer_checklist' AND r.mode = 'on' AND r.outcome = 'ok'
-       AND r.created_at >= :'since'::timestamptz - interval '14 days' AND r.created_at < :'hi'
-)
-SELECT CASE WHEN request_id > first_request THEN 'repeat' ELSE 'first' END AS verifier_check,
-       count(DISTINCT (session_id, request_id)) AS checks, count(*) AS calls,
-       round(avg(criteria), 1) AS criteria_per_call, round(avg(tokens)) AS input_tokens,
-       percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms) AS p95_ms, sum(cost_usd) AS cost_usd
-  FROM calls WHERE created_at >= :'since' GROUP BY 1 ORDER BY 1;
-
--- A goal is settled when its last answer in the session was done at 0.8 or more. Rules and criteria for
--- every turn never settle. Asking a settled goal again needs a recorded reason.
-WITH asked AS (
-    SELECT r.id, r.session_id, r.created_at, c.value->>'text' AS text,
-           c.value #>> '{so_far,opened_again}' AS opened_again,
-           r.answers->c.key->>'choice' AS choice,
-           (r.answers->c.key->'probabilities'->>(r.answers->c.key->>'choice'))::float8 AS probability
-      FROM decisions.records r CROSS JOIN LATERAL jsonb_each(r.state->'criteria') c
-     WHERE r.point = 'steerer_checklist' AND r.mode = 'on' AND r.outcome = 'ok'
-       AND r.created_at >= :'since'::timestamptz - interval '14 days' AND r.created_at < :'hi'
-       AND jsonb_typeof(c.value) = 'object'
-), before AS (
-    SELECT *, lag(choice) OVER w AS last_choice, lag(probability) OVER w AS last_probability
-      FROM asked WINDOW w AS (PARTITION BY session_id, text ORDER BY id)
-), judged AS (
-    SELECT *, last_choice = 'done' AND last_probability >= 0.8
-              AND text !~* '^\s*(no|nothing|never|do not|don''t|don’t|without|every|each|always)\s' AS settled
-      FROM before WHERE created_at >= :'since'
-)
-SELECT count(*) AS criteria_asked, count(*) FILTER (WHERE settled) AS settled_asked_again,
-       count(*) FILTER (WHERE settled AND opened_again IS NULL) AS without_a_recorded_reason,
-       count(*) FILTER (WHERE settled AND choice = 'missing') AS settled_then_missing
-  FROM judged;
-
--- Verdicts written by a model. Tokens not read from cache is what a continued conversation should lower.
-WITH written AS (
-    SELECT c.*, min(c.operator_turn_id) OVER (PARTITION BY c.session_id) AS first_turn
-      FROM llm.calls c JOIN steering.steerers s ON s.id = c.steerer_id AND s.kind = 'verifier'
-     WHERE c.role = 'steerer' AND c.outcome = 'ok' AND c.session_id IS NOT NULL
-       AND c.created_at >= :'since'::timestamptz - interval '14 days' AND c.created_at < :'hi'
-)
-SELECT CASE WHEN operator_turn_id > first_turn THEN 'repeat' ELSE 'first' END AS written_verdict,
-       count(DISTINCT operator_turn_id) AS turns, count(*) AS calls,
-       round(avg(prompt_tokens)) AS input_tokens, round(avg(cached_tokens)) AS cached,
-       round(avg(prompt_tokens - coalesce(cached_tokens, 0))) AS not_from_cache,
-       percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms) AS p95_ms, sum(cost_usd) AS cost_usd
-  FROM written WHERE created_at >= :'since' GROUP BY 1 ORDER BY 1;
-
-\if :keeps_assessments
-SELECT count(*) AS versions_saved, count(DISTINCT work_id) AS threads,
-       count(*) FILTER (WHERE input_done) AS final_versions,
-       count(*) FILTER (WHERE input_done AND version > 1) AS continued_an_assessment,
-       count(*) FILTER (WHERE NOT input_done) AS earlier_portions,
-       max(cardinality(read_calls)) AS most_calls_read, max(octet_length(body::text)) AS largest_bytes
-  FROM state.actor_checkpoints WHERE created_at >= :'since' AND created_at < :'hi';
-
-SELECT coalesce(body #>> '{written,started}', body->>'written') AS conversation, count(*) AS verdicts
-  FROM state.actor_checkpoints
- WHERE created_at >= :'since' AND created_at < :'hi' AND body ? 'written'
- GROUP BY 1 ORDER BY 2 DESC;
-
 -- Calls of attempts whose claim was lost, apart from the attempt that gave the accepted result.
 SELECT CASE WHEN c.fence = i.fence THEN 'accepted' ELSE 'not accepted' END AS attempt,
        count(*) AS calls, count(DISTINCT c.input_id) AS inputs
   FROM state.session_calls c
   JOIN state.session_inputs i ON i.id = c.input_id AND i.completed_at IS NOT NULL
   JOIN state.session_work w ON w.id = i.work_id AND w.actor_kind = 'fleet_steerer'
- WHERE i.completed_at >= :'since' AND i.completed_at < :'hi' GROUP BY 1 ORDER BY 1;
-\else
-\echo 'assessments saved, conversations and lost attempts: not available before migration 20261231210800'
-\endif
+ WHERE i.completed_at >= :'lo' AND i.completed_at < :'hi' GROUP BY 1 ORDER BY 1;
 
 SELECT actor_kind, status, retry_reason, count(*) AS subjects_and_instances,
        min(due_at) AS earliest_scheduled, max(last_completed_at) AS latest_completion

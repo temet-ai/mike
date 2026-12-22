@@ -2,7 +2,7 @@
 title: Animated diagrams
 status: active
 created: 2026-09-23
-updated: 2026-12-12
+updated: 2026-12-22
 summary: Index of the animated SVG diagrams embedded in README.md and docs/, how they are built, and the interactive demos with their recordings.
 ---
 
@@ -36,8 +36,8 @@ The recording is [`live-turn.html`](live-turn.html), a simulated Claude Code ter
 the page, type a message, or press **Play demo**, and follow it through mike: a peer session's
 mailbox message, recalled lessons, a subagent dispatched with the Agent tool, a
 mike-mcp call, the answer streaming back, the harvester and the steerer
-fleet's verifier working off the hot path, and the queued nudge arriving with
-your next message. Features can be switched on and off before the first turn,
+fleet's `turn-notes` checking the turn against the project's rules off the hot path, and
+the queued note arriving with your next message. Features can be switched on and off before the first turn,
 including weasel intercept. Activity, the forwarded body and the Postgres rows
 written update as it runs. Open the file in a browser from a checkout.
 

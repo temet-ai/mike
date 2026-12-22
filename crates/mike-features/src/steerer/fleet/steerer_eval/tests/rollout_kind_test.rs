@@ -74,14 +74,17 @@ async fn fleet(llm: OpenRouterClient) -> anyhow::Result<EligibleFleet> {
 }
 
 #[tokio::test]
-async fn unknown_kind_steerer_makes_no_call() -> anyhow::Result<()> {
+async fn unknown_and_turn_notes_steerers_make_no_judge_call() -> anyhow::Result<()> {
     let (server, llm) = mock_openrouter_returning(FIRING).await?;
     let fixture = fleet(llm).await?;
     let unknown = steerer(1, "no_such_kind", "model-unknown", Rollout::Live);
+    let notes = steerer(3, "turn_notes", "model-notes", Rollout::Live);
     let refocus = steerer(2, "refocus", "model-refocus", Rollout::Live);
-    let (fired, _) = run(&fixture.ctx, fixture.session_uuid, vec![&unknown, &refocus]).await;
+    let steerers = vec![&unknown, &notes, &refocus];
+    let (fired, _) = run(&fixture.ctx, fixture.session_uuid, steerers).await;
     let models = models_called(&server).await;
     assert!(!models.iter().any(|m| m == "model-unknown"), "{models:?}");
+    assert!(!models.iter().any(|m| m == "model-notes"), "{models:?}");
     assert!(models.iter().any(|m| m == "model-refocus"), "{models:?}");
     assert!(fired.is_some(), "the next steerer is still evaluated");
     fixture.cleanup().await

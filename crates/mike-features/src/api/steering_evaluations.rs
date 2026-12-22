@@ -18,7 +18,6 @@ const WILSON_Z: f64 = 1.96;
 #[derive(Debug, Deserialize)]
 pub struct EvaluationListQuery {
     pub steerer_id: Option<i64>,
-    pub question: Option<String>,
     pub mode: Option<String>,
     pub status: Option<String>,
     pub limit: Option<i64>,
@@ -36,7 +35,6 @@ pub struct EvaluationPage {
 #[derive(Debug, Deserialize)]
 pub struct EvaluationStatsQuery {
     pub steerer_id: Option<i64>,
-    pub question: Option<String>,
     pub mode: Option<String>,
     pub since: Option<DateTime<Utc>>,
     pub until: Option<DateTime<Utc>>,
@@ -128,7 +126,6 @@ pub async fn list_session_evaluations(
     let filter = EvaluationFilter {
         session_uuid,
         steerer_id: query.steerer_id,
-        question: query.question,
         mode: query.mode,
         status: query.status,
         before_id: query.before_id,
@@ -175,7 +172,6 @@ pub async fn get_evaluation_stats(
         .unwrap_or_else(|| Utc::now() - chrono::Duration::days(14));
     let filter = EvaluationStatsFilter {
         steerer_id: query.steerer_id,
-        question: query.question,
         mode: query.mode,
         since: Some(since),
         until: query.until,

@@ -133,12 +133,6 @@ pub struct SessionEnrolmentRow {
     pub disenrolled_at: Option<DateTime<Utc>>,
 }
 
-#[derive(sqlx::FromRow, Debug)]
-pub struct PriorFireRow {
-    pub off_thread_topic: Option<String>,
-    pub created_at: DateTime<Utc>,
-}
-
 pub struct InterventionStaleness {
     pub expires_at: Option<DateTime<Utc>>,
     pub superseded: bool,

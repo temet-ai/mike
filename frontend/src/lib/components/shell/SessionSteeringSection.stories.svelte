@@ -296,6 +296,21 @@
 	];
 </script>
 
+<Story name="Empty">
+	{#snippet template()}
+		<div class="min-h-screen bg-[var(--surface-bg)] p-6">
+			<p class="font-mono text-caption text-[var(--text-3)] uppercase tracking-wider mb-4">
+				Empty — no interventions; section does not render
+			</p>
+			<div
+				class="font-mono text-caption text-[var(--text-2)] border border-dashed border-[var(--border-subtle)] rounded p-4 text-center"
+			>
+				[Steering section absent — no steering.interventions rows for this session]
+			</div>
+		</div>
+	{/snippet}
+</Story>
+
 <Story name="FiresOnly">
 	{#snippet template()}
 		<div class="min-h-screen bg-[var(--surface-bg)] p-6">

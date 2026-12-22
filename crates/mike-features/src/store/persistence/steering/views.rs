@@ -1,6 +1,4 @@
-use super::{
-    PriorFireRow, SessionSteeringRow, SteeredRequestRow, SteeringVocabulary, VocabTermRow,
-};
+use super::{SessionSteeringRow, SteeredRequestRow, SteeringVocabulary, VocabTermRow};
 use crate::store::persistence::PersistError;
 
 impl crate::store::persistence::steerer_repo::SteererDb<'_> {
@@ -119,31 +117,6 @@ impl crate::store::persistence::steerer_repo::SteererDb<'_> {
             )
             .fetch_optional(&self.pool)
             .await?)
-        })
-        .await
-    }
-
-    pub async fn fetch_prior_fires_for_session(
-        self,
-        session_db_id: i64,
-        steerer_id: i64,
-        limit: i64,
-    ) -> Result<Vec<PriorFireRow>, PersistError> {
-        crate::metrics::time_db("fetch_prior_fires_for_session", async move {
-            let rows = sqlx::query_as!(
-                PriorFireRow,
-                r#"SELECT off_thread_topic, created_at
-                     FROM steering.interventions
-                    WHERE session_id = $1 AND steerer_id = $2
-                    ORDER BY created_at DESC
-                    LIMIT $3"#,
-                session_db_id,
-                steerer_id,
-                limit,
-            )
-            .fetch_all(&self.pool)
-            .await?;
-            Ok(rows)
         })
         .await
     }

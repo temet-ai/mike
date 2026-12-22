@@ -203,11 +203,6 @@ impl LlmCallContext {
         self.operator_turn_id = operator_turn_id;
         self
     }
-
-    pub fn with_steerer(mut self, steerer_id: Option<i64>) -> Self {
-        self.steerer_id = steerer_id;
-        self
-    }
 }
 
 pub trait LlmUsageSink: Send + Sync {

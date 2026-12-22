@@ -2,7 +2,7 @@
 title: Scoped work and actor continuity
 status: draft
 created: 2026-12-12
-updated: 2026-12-17
+updated: 2026-12-22
 summary: Ownership, durable progress, admission and the extension contract for session, project and machine work.
 ---
 
@@ -85,7 +85,6 @@ budget and ownership.
 | Committed intervention | `steering_delivery / default / live` | The injection queue or remote control receives the same UUID. Check the delivered request and acknowledgement separately from the attempt. |
 | Closure or changed turn facts | `turn_judge / default / live` | The verdict and projection commit with the input receipt. Inspect the projected turn and its verdict ID. |
 | Changed session evidence | `session_judge / default / live` | A verdict saves its follow-up in the same transaction. `judge_effect` repairs the overview, knowledge and affected turn projections without calling the judge. |
-| Evaluation, reaction or end label | `turn_guard_label / default / outcomes` | Guard labels update only evaluations of the selected turn. |
 | Delivery, expiry or reversion | `reply_label / default / outcomes` | The reply labeller rechecks the settling rule for this intervention. |
 | Correction verdict | `lesson_proposer / default / corrections` | Evidence or the saved proposal is keyed by verdict. The existing proposal worker handles replay, promotion and cross-session analysis. |
 
@@ -126,8 +125,7 @@ changed request is asked anew, and the three votes of a quorum stay three answer
 makes no admission and no `llm.calls` row. A reused decision keeps its first record in
 `decisions.records`. The answers are cleared when the input ends, and when it fails, because an
 answer may be what failed. An attempt that dies with its process loses the answers of that attempt.
-A prompt built inside an input must therefore not carry the time of the attempt: the turn guard's
-calibration line carries the time the input changed.
+A prompt built inside an input must therefore not carry the time of the attempt.
 
 `session_inputs.refused_by` names the resource and the limit of the last refusal, such as
 `claude: rate_limit`, and `refusals` counts them. `session_resource_pause.cause` names the limit that
@@ -216,57 +214,15 @@ schedule/window completions.
 
 ## Continuing actor threads
 
-The verifier, the steerer that compares a session's work with its acceptance criteria, continues its own
-assessment ([#779](https://github.com/temet-ai/mike/issues/779)). Its thread is the `state.session_work`
-row of one session, one steerer and the purpose `steering`, so two verifiers on a session have two.
-`state.actor_checkpoints` keeps each accepted version. Rows are only added. A version is saved under the
-claim's fence, and only when the newest version is still the one it continues from. `body` is untyped, so
-#780 can use the table. Wright's causes have a record of their own (below).
+An actor whose next step has to continue from its last conclusion saves that conclusion as a version in
+`state.actor_checkpoints` ([#779](https://github.com/temet-ai/mike/issues/779)). Use the table for a new
+actor of that kind: `body` is untyped, so each actor keeps its own shape there. Rows are only added. A
+version is saved under the claim's fence, and only when the newest version is still the one it continues
+from, so an expired claim cannot write over a newer conclusion.
 
-### What is saved
-
-The assessment (`steerer/fleet/assessment/`) holds at most 15 items: the criterion, its last status, the
-turn, request and decision behind it, and whether it is settled. It holds conclusions and references, and
-no model reasoning or tool output. A goal that Jev calls done at 0.8 or more is settled and is not asked
-about again. A rule ("never ...") and a criterion for every turn ("every", "each", "always") never settle.
-A settled item opens again, with the reason saved, when the operator corrects the session
-(`operator_correction`) or the question set or the verifier's prompt changes (`rubric`). A criterion whose
-text changed is a new one. A new model, a restart, another machine or a compacted context opens nothing.
-
-The version that ends an input is saved in the transaction that resolves its evaluation, stores its note
-and completes it. An evaluation that was declined, postponed or failed saves no final version, so its tool
-calls stay unread. An input behind the assessment ends as `already_assessed` without a call.
-
-### Reading each tool call once
-
-A call is unread when its request finished no later than the judged one and its id is in no `read_calls`
-of the thread. mike writes a request only when it finishes, so one that finishes late is found at the next
-visit. A call without a result is passed over once, kept in `later` (at most 100), and read at the next
-visit with or without its result. Calls are read oldest first, in portions of at most 500 calls and 8,000
-bytes. Each portion before the last is judged alone and saved with `input_done` false. In it only "done" and a
-rule broken at 0.8 or more count. A rule is always judged on new evidence, without its earlier answer. A claim reads at most eight portions and starts none after 90 seconds. Then the
-input waits as `more_evidence` and the next claim goes on from the last saved portion.
-
-### Continuing a Claude conversation
-
-A written verdict can continue the Claude conversation of the last accepted version. mike forks from it
-(`--resume ID --fork-session`), so the saved conversation never changes, and an answer mike did not accept
-is never continued. Claude Code keeps these conversations on the machine, in the project folder of
-`claude-threads` under mike's state directory, and deletes them after 30 days. The call is built from the
-saved assessment instead when the machine, model, effort, prompt or question set differs, when the last
-answer is older than 55 minutes (4 minutes with a five-minute cache), when it would pass 24,000 tokens, when
-the conversation is gone, or when `steerer.retain_pass_verdicts` is off. Jev, Codex and OpenRouter hold no
-conversation here. A later adapter follows the same rule: fork from the accepted version, and never resume
-by a provider's id alone.
-
-| What | Limit |
-|---|---|
-| A criterion, and the operator's words for it | 400 characters each, the middle cut out |
-| The saved assessment | 40,960 bytes; the operator's words go first |
-| The assessment in the message to Claude | 8,000 characters |
-| The request to Jev | 45,000 characters |
-| The message to Claude | 43,000 characters, 59,000 in the wide setting |
-| A continued conversation | 24,000 tokens |
+The [project lesson review](#project-lesson-review) uses the table, with `project_work_id` naming the
+project's work row. Rows with a `work_id` are saved assessments of single sessions, kept as history: no
+code writes or reads them. Wright's causes have a record of their own (below).
 
 ## Machine recovery and Wright's causes
 
@@ -280,10 +236,10 @@ it and the launched session are separate facts.
 A cause of Wright's problems is the subject of its investigations. Its record is the findings mike accepted,
 with the questions, repairs and follow-ups that hang off them. It is read through the cause each problem
 belongs to now, so a merge or a separation moves it without another step; `state.actor_checkpoints` is keyed
-to a session's work row and cannot hold a cause. The next investigation is given that record and nothing of
+to the work row of a session or a project and cannot hold a cause. The next investigation is given that record and nothing of
 another cause. Causes are compared in a run of their own after a finding is accepted.
 
-The rule for conversations is the one above. A conversation is bound to its cause through the accepted
+A conversation is bound to its cause through the accepted
 finding, to its purpose, its model and its machine. The next investigation forks a copy of it while it is
 under 55 minutes old and at most 120,000 tokens, and starts from the record in every other case. What a run
 wrote that was not accepted reaches neither the conversation nor the record.

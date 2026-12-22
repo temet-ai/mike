@@ -8,7 +8,6 @@ use super::{EvaluationListRow, EvaluationStatsRow};
 pub struct EvaluationFilter {
     pub session_uuid: uuid::Uuid,
     pub steerer_id: Option<i64>,
-    pub question: Option<String>,
     pub mode: Option<String>,
     pub status: Option<String>,
     pub before_id: Option<i64>,
@@ -18,7 +17,6 @@ pub struct EvaluationFilter {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct EvaluationStatsFilter {
     pub steerer_id: Option<i64>,
-    pub question: Option<String>,
     pub mode: Option<String>,
     pub since: Option<DateTime<Utc>>,
     pub until: Option<DateTime<Utc>>,
@@ -53,9 +51,6 @@ fn page_query(
     qb.push_bind(session_db_id);
     if let Some(steerer_id) = f.steerer_id {
         qb.push(" AND e.steerer_id = ").push_bind(steerer_id);
-    }
-    if let Some(question) = &f.question {
-        qb.push(" AND e.question = ").push_bind(question);
     }
     if let Some(mode) = &f.mode {
         qb.push(" AND e.mode = ").push_bind(mode);
@@ -105,9 +100,6 @@ fn stats_query(f: &EvaluationStatsFilter, since: DateTime<Utc>) -> QueryBuilder<
     qb.push_bind(since);
     if let Some(steerer_id) = f.steerer_id {
         qb.push(" AND e.steerer_id = ").push_bind(steerer_id);
-    }
-    if let Some(question) = &f.question {
-        qb.push(" AND e.question = ").push_bind(question);
     }
     if let Some(mode) = &f.mode {
         qb.push(" AND e.mode = ").push_bind(mode);

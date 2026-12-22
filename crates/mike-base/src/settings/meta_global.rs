@@ -221,7 +221,7 @@ fn steerer_llm_override_entries() -> Vec<SettingMeta> {
             "steerer.session_note_limit",
             (3, 1, 20),
             "Notes per session",
-            "The most steering notes one session receives inside the window below, counting every steerer and the turn guard. The first note needs a need of medium or high and every later one needs high. At the limit no note is sent and no judge is called for that session until the window moves on.",
+            "The most steering notes one session receives inside the window below, counting every steerer. The first note needs a need of medium or high and every later one needs high. At the limit no note is sent and no judge is called for that session until the window moves on.",
         ),
         steerer_int(
             "steerer.session_note_window_minutes",

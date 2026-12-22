@@ -2,7 +2,7 @@ use chrono::Utc;
 use serde_json::json;
 
 use crate::dossier::steering_facts::changed::{
-    ChangedPath, PathKind, changed_paths, mark_committed, path_kind, summary,
+    ChangedPath, PathKind, changed_paths, path_kind, summary,
 };
 use crate::dossier::steering_facts::observation::{CallFact, observe};
 
@@ -104,62 +104,16 @@ fn observe_lists_only_paths_written_since_the_last_check() {
 }
 
 #[test]
-fn mark_committed_makes_paths_relative_and_reads_the_open_set() {
-    let mut changed = vec![
-        ChangedPath {
-            path: "/repo/src/a.rs".to_owned(),
-            kind: PathKind::Code,
-            added: 1,
-            removed: 0,
-            committed: None,
-        },
-        ChangedPath {
-            path: "/repo/src/b.rs".to_owned(),
-            kind: PathKind::Code,
-            added: 1,
-            removed: 0,
-            committed: None,
-        },
-        ChangedPath {
-            path: "/elsewhere/c.rs".to_owned(),
-            kind: PathKind::Code,
-            added: 1,
-            removed: 0,
-            committed: None,
-        },
-    ];
-    mark_committed(&mut changed, "/repo/", &["src/a.rs".to_owned()]);
-    assert_eq!(changed[0].path, "src/a.rs");
-    assert_eq!(changed[0].committed, Some(false));
-    assert_eq!(changed[1].committed, Some(true));
-    assert_eq!(changed[2].committed, None);
-}
-
-#[test]
-fn an_empty_open_set_means_everything_is_committed() {
-    let mut changed = vec![ChangedPath {
-        path: "/repo/src/a.rs".to_owned(),
-        kind: PathKind::Code,
-        added: 1,
-        removed: 0,
-        committed: None,
-    }];
-    mark_committed(&mut changed, "/repo", &[]);
-    assert_eq!(changed[0].committed, Some(true));
-}
-
-#[test]
 fn summary_names_the_newest_file_and_counts_the_rest() {
     let one = ChangedPath {
         path: "/Users/x/projects/repo/frontend/src/Card.svelte".to_owned(),
         kind: PathKind::Ui,
         added: 12,
         removed: 3,
-        committed: Some(false),
     };
     assert_eq!(
         summary(std::slice::from_ref(&one)).as_deref(),
-        Some("repo/frontend/src/Card.svelte (UI, +12 \u{2212}3, uncommitted)")
+        Some("repo/frontend/src/Card.svelte (UI, +12 \u{2212}3)")
     );
     let two = vec![one.clone(), one.clone(), one];
     assert!(summary(&two).is_some_and(|s| s.ends_with("and 2 more")));

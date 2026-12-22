@@ -90,69 +90,54 @@ steerer decided. A steerer's decision is one of:
 
 A fired note can later read as processed (the session took it), expired or reverted.
 
-## Guard questions
+## Get a note about a commit or a project rule
 
-The turn guard is a separate, narrower watcher. It asks four fixed questions of finished turns
-and may wake the model or add a note to its reply when one fires:
+**Turn notes** is a steerer that comes with mike. When a turn ends it makes two checks:
 
-- Does this reply repeat a correction you already made?
-- Did the model wait on something it never backed up?
-- Did the model hand back work it was authorised to keep going on?
-- Did the last turn's work actually ship?
+- **Commit message check.** For the turn's last `git commit`, does the message describe what the
+  commit changes, and does it leave out a substantial change? mike checks a commit only when its
+  message was written in the command itself.
+- **Rule check.** Did the turn do something your project's rules forbid, or leave out something
+  they require? The rules are the list items in `AGENTS.md`, `CLAUDE.md` and `.claude/rules/`
+  that say what must, must not, always or never happen. mike compares the turn with up to five
+  that fit what it did.
 
-It is off by default and has its own switch in Settings. Every note it sent appears at
-**Guard nudges** (<http://localhost:9990/sessions/improvement/guard>), one panel per question,
-and you can mark each nudge right or wrong there. mike withholds a share of would-be nudges at
-random (10% by default) so it can compare sessions with and without them. See
-[Judge](judge.md) for the pages that show what these labels led to.
+For example, the `docs` session commits "Put Homebrew first on the install page", and the commit
+also changes the site's stylesheet. The note names the commit and its files, and asks Claude to
+split the extra change into its own commit or add it to the message. A rule note quotes the rule
+and its file, and asks Claude to say why if the conflict was deliberate, or to bring the work
+back in line.
 
-## Which criteria the verifier uses
+Both checks are answered by the small model described in [Decisions](decisions.md). To use them:
 
-In post-alpha.5 builds with criteria-source selection, the session verifier starts with
-criteria extracted from the operator's request (intake). It does not automatically adopt
-criteria just because a [work thread](threads.md) is linked to the session. This is the
-session verifier, not the [fleet report's acceptance judge](fleets/acceptance.md).
+1. Switch on **Steerer** and **Jev decisions** at <http://localhost:9990/settings/steering>.
+   Both need an OpenRouter key.
+2. Open **Steerers** and switch on **Turn notes**. A fresh install lists it switched off.
+3. Start a new session. It is enrolled in Turn notes when it starts. For a session that is
+   already open, [enrol it yourself](#enrol-and-disenrol-a-session).
 
-For example, the `docs` session asks only to put Homebrew first. It also links to an older
-thread whose criteria require a full site redesign. Do not assume the verifier uses those
-older criteria: first inspect the session's recorded ask and the linked thread's criteria.
-With [Decisions](decisions.md) enabled and `decisions.criteria_source.mode` applying results,
-Jev can select matching criteria from up to six recently linked threads with nonempty
-criteria. Each must score at least 0.8; more than one can qualify. Selected thread criteria
-replace, rather than supplement, intake criteria for this evaluation.
-
-If selection is off, shadow-only, unavailable, fails, or chooses no thread, the verifier
-uses intake criteria when they exist. Missing intake data or a failed lookup can leave no
-criteria; fallback does not invent them. Read the decision record and input evidence
-before changing settings or rewriting a thread. Selection is model-assisted evidence,
-not proof that a linked thread is the operator's current instruction.
-
-Verifier replay uses the intake fallback without live criteria-source selection, so a
-replay is not proof of which thread criteria a live evaluation selected. Selection sends
-the operator's asks and candidate thread criteria through the Decisions model provider;
-keep unrelated private material out of those criteria.
+You get at most one note per turn, the commit note first. A turn gets none when another
+steerer's note went out for it, or when the session already received a steering note in the last
+60 minutes (`steerer.session_note_window_minutes`). The note goes with the session's next request
+after the turn ends. To stop one of the checks and keep the other,
+set **Commit message check** or **Rule check per turn** to **Off** in the
+[Decision points table](decisions.md#set-a-mode-for-one-point).
 
 ## Check why a steering note was held
 
-Post-alpha.5 builds containing [PR #453](https://github.com/temet-ai/mike/pull/453)
-add **Steering note check** (`note_gate`). It checks a candidate project-rule note
-or a session-verifier nudge before delivery. It is separate from **Rule check per
-turn**, which first checks whether a project rule applies and whether the turn
-may have broken it. It is also separate from **Verifier pre-check**, which can
-hold a verifier nudge before it reaches this check.
+A rule note passes one more check before it is sent, **Steering note check**: is the rule about
+the kind of work this turn did? In **On** mode the note is held when the score is below 0.70. A
+rule about committing, for example, is held when the turn committed nothing. If the check fails or
+is off, the note goes ahead. Commit notes do not go through it.
 
-In **On** mode, the note check holds a note if the score for relevance to the
-available tool calls is below 0.70. It also holds a verifier note if the score that the ending already says
-the item is open reaches 0.75. That second score does not hold rule notes.
-For example, the verifier may flag that the docs change has not merged; if the
-turn already says it is waiting for review, this check can hold a redundant note.
-The scores are model judgments, not proof the work is complete.
+A held note does not appear in the session's **Intervention timeline**, because it was never
+sent. To read the recorded answers, run
+`mike decisions export --point note_gate --out <FILE>`. An answer of `sent` means this check let
+the note through, not that the session received it; use the timeline to check delivery. The scores
+are a model's judgement, not proof that a rule was broken.
 
 See the [point modes](decisions.md#set-a-mode-for-one-point) and
-[what this check sends](privacy.md#steering-note-check). The decision record's
-`sent` means this check admitted the note, not that the session received it.
-Use the intervention timeline to check delivery separately. Alpha.5 does not
-include this check; verify the running build before looking for its row.
+[what these checks send](privacy.md#steering-note-check).
 
 ## What leaves your machine
 
@@ -160,13 +145,14 @@ include this check; verify the running build before looking for its row.
   to it as a message over Remote Control when the session has an open Remote Control
   connection. If it has none, or another note woke the session in the last 30 seconds, the
   note is queued: mike retries the push every 10 seconds while a connection exists, and
-  otherwise adds the note to the session's next request. Notes about efficiency, and notes about a
-  subagent the session dispatched, are always queued for the next request.
+  otherwise adds the note to the session's next request. Notes about efficiency, notes about a
+  subagent the session dispatched, and Turn notes are always queued for the next request.
 - **Sent to another service:** yes. Each evaluation sends the session's recent prompts,
   assistant text and a summary of tool calls to the steerer's model. The model name decides
   where: a name that begins `claude/` (for example `claude/sonnet`) runs the `claude`
   program on this machine, `codex/` runs the local Codex program, and other names such as
-  `openai/…` or `google/…` go to OpenRouter.
+  `openai/…` or `google/…` go to OpenRouter. Turn notes does not use the steerer's model; its
+  checks send [commit, rule and tool-call text](privacy.md#steering-note-check) to OpenRouter.
 - **Stored:** every decision and every note, so the Monitor and the session page can show them.
 
 See [Privacy](privacy.md) for everything mike stores or sends.

@@ -67,10 +67,6 @@ export interface SessionSteeringRow {
 	reverted_at: string | null;
 	revert_reason: string | null;
 	created_at: string;
-	delivery_channel?: 'append' | 'wake' | null;
-	deliver_after?: string | null;
-	wake_state?: string | null;
-	delivered_request_id?: number | null;
 	evaluation_uuid?: string | null;
 }
 
@@ -102,46 +98,6 @@ export interface SessionSteeringParams {
 }
 
 const SESSION_STEERING_MAX_LIMIT = 500;
-
-export type WakeState =
-	| 'pending'
-	| 'delivering'
-	| 'pushed'
-	| 'push_failed'
-	| 'unreachable'
-	| 'appended'
-	| 'reverted'
-	| 'backed'
-	| 'capped_hour'
-	| 'capped_correction'
-	| 'expired'
-	| 'disabled'
-	| 'operator_rejected'
-	| 'abandoned';
-
-export interface WakeFields {
-	delivery_channel?: 'append' | 'wake' | null;
-	deliver_after?: string | null;
-	wake_state?: WakeState | string | null;
-	delivered_request_id?: number | null;
-	reverted_at?: string | null;
-	revert_reason?: string | null;
-}
-
-export function wakeLabel(f: WakeFields): string | null {
-	if (!f.delivery_channel) return null;
-	if (f.delivered_request_id) return `carried by request ${f.delivered_request_id}`;
-	if (f.reverted_at) return `dropped: ${f.revert_reason ?? 'reverted'}`;
-	if (f.delivery_channel === 'append') return 'queued for the next request';
-	if (f.wake_state === 'pending' && f.deliver_after) {
-		const t = new Date(f.deliver_after);
-		const hh = String(t.getUTCHours()).padStart(2, '0');
-		const mm = String(t.getUTCMinutes()).padStart(2, '0');
-		const ss = String(t.getUTCSeconds()).padStart(2, '0');
-		return `pending until ${hh}:${mm}:${ss}Z`;
-	}
-	return (f.wake_state ?? 'wake').replaceAll('_', ' ');
-}
 
 export interface SessionEvaluationRow {
 	id: number;
