@@ -19,6 +19,7 @@ use super::relate::{WriteAction, WriteTimeVerdict};
 pub enum WriteOutcome {
     EvidenceOnly,
     AwaitingEmbedding,
+    SessionHasNoProject,
     Created { lesson_id: i64, promoted: bool },
     Reinforced { lesson_id: i64, promoted: bool },
 }
@@ -67,22 +68,29 @@ const NOT_EXAMINED_MODEL: &str = "none";
 pub async fn record_low_confidence_evidence(
     persist: &PersistHandle,
     candidate: &CorrectionCandidate,
-) -> Result<(), PersistError> {
+) -> Result<WriteOutcome, PersistError> {
     let empty = Value::Array(Vec::new());
-    persist
-        .lessons()
-        .record_evidence(EvidenceWrite {
-            verdict_id: candidate.verdict_id,
-            operator_turn_id: candidate.operator_turn_id,
-            lesson_id: None,
-            similar: &empty,
-            model: NOT_EXAMINED_MODEL,
-            cost_usd: None,
-            generation_id: None,
-            reason: NOT_EXAMINED_REASON,
-        })
-        .await
-        .map(|_evidence_id| ())
+    let evidence = EvidenceWrite {
+        verdict_id: candidate.verdict_id,
+        operator_turn_id: candidate.operator_turn_id,
+        lesson_id: None,
+        similar: &empty,
+        model: NOT_EXAMINED_MODEL,
+        cost_usd: None,
+        generation_id: None,
+        reason: NOT_EXAMINED_REASON,
+    };
+    record_only(persist, evidence).await
+}
+
+async fn record_only(
+    persist: &PersistHandle,
+    evidence: EvidenceWrite<'_>,
+) -> Result<WriteOutcome, PersistError> {
+    let recorded = persist.lessons().record_evidence(evidence).await?;
+    Ok(recorded.map_or(WriteOutcome::SessionHasNoProject, |_| {
+        WriteOutcome::EvidenceOnly
+    }))
 }
 
 pub async fn decide_and_write(
@@ -91,19 +99,11 @@ pub async fn decide_and_write(
     decision: &Decision<'_>,
 ) -> Result<WriteOutcome, PersistError> {
     if decision.candidate.confidence < settings.min_confidence {
-        persist
-            .lessons()
-            .record_evidence(decision.evidence(None))
-            .await?;
-        return Ok(WriteOutcome::EvidenceOnly);
+        return record_only(persist, decision.evidence(None)).await;
     }
 
     let Some(rule) = decision.accepted_rule() else {
-        persist
-            .lessons()
-            .record_evidence(decision.evidence(None))
-            .await?;
-        return Ok(WriteOutcome::EvidenceOnly);
+        return record_only(persist, decision.evidence(None)).await;
     };
 
     if let Some(WriteAction::Skip { target }) = decision.verdict.map(|v| &v.action) {
@@ -132,8 +132,7 @@ async fn discard(
     );
     let mut evidence = decision.evidence(None);
     evidence.reason = &reason;
-    persist.lessons().record_evidence(evidence).await?;
-    Ok(WriteOutcome::EvidenceOnly)
+    record_only(persist, evidence).await
 }
 
 async fn skip(
@@ -149,11 +148,10 @@ async fn skip(
         )));
     };
     let candidate = decision.candidate;
-    persist
+    let duplicate = persist
         .lessons()
         .record_skipped_duplicate(
             NewSkippedDuplicate {
-                project_id: candidate.project_id,
                 kind: &decision.proposed.kind,
                 text: rule,
                 source_turn_id: candidate.operator_turn_id,
@@ -168,6 +166,9 @@ async fn skip(
             decision.evidence(None),
         )
         .await?;
+    if duplicate.is_none() {
+        return Ok(WriteOutcome::SessionHasNoProject);
+    }
     let promoted = maybe_promote(persist, settings, target).await?;
     Ok(WriteOutcome::Reinforced {
         lesson_id: target,
@@ -194,11 +195,10 @@ async fn create(
         covered_by: v.placement.covered_by.as_deref(),
         reason: &v.placement.reason,
     });
-    let lesson_id = persist
+    let created = persist
         .lessons()
         .create_candidate_lesson(
             NewCandidateLesson {
-                project_id: candidate.project_id,
                 kind: &decision.proposed.kind,
                 text,
                 source_turn_id: candidate.operator_turn_id,
@@ -213,6 +213,9 @@ async fn create(
             decision.evidence(None),
         )
         .await?;
+    let Some(lesson_id) = created else {
+        return Ok(WriteOutcome::SessionHasNoProject);
+    };
     let promoted = maybe_promote(persist, settings, lesson_id).await?;
     Ok(WriteOutcome::Created {
         lesson_id,

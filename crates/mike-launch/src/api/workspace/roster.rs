@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::base_state::BaseState;
+use crate::session_state::{LaunchedFor, Launcher};
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::project_state::Selection;
 use crate::store::persistence::workspace::{CoordinationEventRow, WorkspaceRosterRow};
@@ -34,6 +35,10 @@ pub struct RosterEntryDto {
     pub last_request_at: Option<String>,
     pub newest_request_number: Option<i64>,
     pub machine: Option<crate::store::persistence::session_machine::MachineRef>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub launcher: Option<Launcher>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub launched_for: Option<LaunchedFor>,
     pub channel_present: bool,
     pub channel_cse_id: Option<String>,
     pub heartbeat_age_seconds: Option<i64>,
@@ -76,6 +81,11 @@ pub fn roster_entry_from_row(
         last_request_at: row.last_request_at.map(|t| t.to_rfc3339()),
         newest_request_number: row.newest_request_number,
         machine: row.machine,
+        launcher: row.launcher.as_deref().and_then(Launcher::parse),
+        launched_for: row
+            .launched_for
+            .as_ref()
+            .map(|stored| LaunchedFor::of_stored(Some(stored))),
         channel_present: row.channel_present,
         channel_cse_id: row.channel_cse_id,
         heartbeat_age_seconds: row.heartbeat_age_seconds,

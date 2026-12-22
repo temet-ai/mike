@@ -1,5 +1,6 @@
 import { ApiError } from '$lib/api';
 import type { ActorWork } from '$lib/api/capabilities';
+import type { LaunchedFor, SessionLauncher } from '$lib/types';
 
 /**
  * Read-only clients for mike's state routes (crates/mike/src/api/state_routes/). The Rust
@@ -25,6 +26,9 @@ export interface SessionFacts {
 	session_uuid: string;
 	kind: string | null;
 	kind_rule: string | null;
+	launcher: SessionLauncher | null;
+	launcher_rule: string | null;
+	launched_for: LaunchedFor | null;
 	seat_role: string | null;
 	client: string | null;
 	client_version: string | null;

@@ -2,7 +2,7 @@
 title: Connecting ordinary Codex sessions to Mike
 status: active
 created: 2026-11-11
-updated: 2026-11-23
+updated: 2026-12-22
 summary: Legacy hook compatibility and proxy-only setup for ordinary Codex sessions.
 ---
 
@@ -13,6 +13,10 @@ identity. They run this installer with `--proxy-only`: it prepares MCP, removes
 Mike-owned hooks and disables Mike's previously installed metadata exporter.
 Unrelated hooks and operator telemetry settings are preserved. No hook trust review
 is needed for the proxy integration; see [Codex capture](../../docs/CODEX_CAPTURE.md).
+
+Without hooks there is no `SessionEnd`. A `cdx` session is registered with Codex's pid and is
+ended by the workspace reaper once that process is gone; see
+[How a `cdx` session ends](../../docs/CODEX_CAPTURE.md#how-a-cdx-session-ends).
 
 The remaining sections describe the legacy hook adapter. It is not the capture or
 injection foundation for new ordinary launches.

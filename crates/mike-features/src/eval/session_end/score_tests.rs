@@ -1,5 +1,5 @@
 use super::score::{
-    EndItem, Variant, effective_label, frustration_rates, pairs, rule_precision,
+    EndItem, Variant, credited_rule, effective_label, frustration_rates, pairs, rule_precision,
     score_session_end_run, wilson_rate,
 };
 
@@ -18,6 +18,26 @@ fn effective_label_rule_wins_only_in_variants_that_apply_it() {
     assert_eq!(effective_label(&i, Variant::FleetSeat), Some("fleet_seat"));
     assert_eq!(effective_label(&i, Variant::Done), Some("unclear"));
     assert_eq!(effective_label(&i, Variant::Both), Some("fleet_seat"));
+}
+
+#[test]
+fn effective_label_program_rule_wins_in_every_variant_with_rules() {
+    let i = item("program_run", Some("done"), Some("program-v1"));
+    assert_eq!(effective_label(&i, Variant::ModelOnly), Some("done"));
+    for variant in [Variant::FleetSeat, Variant::Done, Variant::Both] {
+        assert_eq!(effective_label(&i, variant), Some("program_run"));
+    }
+}
+
+#[test]
+fn credited_rule_program_fire_on_a_seat_counts_as_fleet_seat_v1() {
+    let seat = credited_rule(Some("program-v1"), Some("fleet_seat"));
+    assert_eq!(seat.as_deref(), Some("fleet-seat-v1"));
+    let program = credited_rule(Some("program-v1"), Some("program_run"));
+    assert_eq!(program.as_deref(), Some("program-v1"));
+    let done = credited_rule(Some("done-v1"), Some("done"));
+    assert_eq!(done.as_deref(), Some("done-v1"));
+    assert_eq!(credited_rule(None, Some("fleet_seat")), None);
 }
 
 #[test]

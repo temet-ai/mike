@@ -3,6 +3,7 @@ use std::sync::atomic::Ordering;
 use std::task::{Context, Poll};
 
 use bytes::Bytes;
+use chrono::{DateTime, Utc};
 use futures::Stream;
 use mike_codex::responses::{MAX_FRAME_BYTES, ResponsesStream, ResponsesSummary, summarize_json};
 use mike_codex::responses_body::BodyCapture;
@@ -20,6 +21,7 @@ pub struct Tee {
     stream: Option<ResponsesStream>,
     probing_stream: bool,
     expected: Option<u64>,
+    terminal_at: Option<DateTime<Utc>>,
     pending: Option<(ResponsesState, ExchangeRecord)>,
 }
 
@@ -44,6 +46,7 @@ impl Tee {
                 .then(ResponsesStream::default),
             probing_stream,
             expected,
+            terminal_at: None,
             pending: Some((state, record)),
         }
     }
@@ -89,6 +92,7 @@ impl Tee {
                     status,
                     summary,
                     error,
+                    ended_at: self.terminal_at.unwrap_or_else(Utc::now),
                 },
             );
         }
@@ -106,6 +110,9 @@ impl Tee {
         }
         if let Some(stream) = &mut self.stream {
             stream.push(chunk);
+            if stream.summary().terminal {
+                self.terminal_at.get_or_insert_with(Utc::now);
+            }
             if self.probing_stream && identifies_responses_stream(stream.summary()) {
                 self.probing_stream = false;
                 self.json = BodyCapture::new(0);

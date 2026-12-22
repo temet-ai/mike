@@ -1,5 +1,6 @@
 use super::super::{EndRule, SessionEndLabel};
-use super::{apply_rules, done_v1, fleet_seat_v1};
+use super::{apply_rules, done_v1, fleet_seat_v1, program_v1};
+use crate::session_state::Launcher;
 use crate::store::persistence::session_end::SessionEndFacts;
 
 fn facts() -> SessionEndFacts {
@@ -10,6 +11,8 @@ fn facts() -> SessionEndFacts {
         next_state: "none_session_settled".to_owned(),
         session_class: "operator".to_owned(),
         session_class_rule: "default".to_owned(),
+        launcher: None,
+        launched_for: None,
         aborted: false,
         interrupted: false,
         close_cause: "idle_reap".to_owned(),
@@ -55,6 +58,86 @@ fn fleet_seat_v1_fires_on_a_brief_only_seat_and_never_on_a_coordinator() {
     };
     assert!(fleet_seat_v1(&typed).is_none());
     assert!(fleet_seat_v1(&facts()).is_none());
+}
+
+fn started_by(launcher: Launcher) -> SessionEndFacts {
+    SessionEndFacts {
+        launcher: Some(launcher.as_str().to_owned()),
+        ..facts()
+    }
+}
+
+#[test]
+fn program_v1_program_started_session_is_applied_with_no_rule_enabled() {
+    for launcher in [
+        Launcher::TemetHerdr,
+        Launcher::TemetWork,
+        Launcher::AskKit,
+        Launcher::MikeJob,
+        Launcher::MikeFleet,
+        Launcher::OtherProgram,
+    ] {
+        let (fired, applied) = apply_rules(&started_by(launcher), &[]);
+        assert_eq!(fired, Some(EndRule::ProgramV1), "{launcher:?}");
+        assert_eq!(
+            applied.map(|v| (v.label, v.deterministic)),
+            Some((SessionEndLabel::ProgramRun, Some(EndRule::ProgramV1))),
+            "{launcher:?}"
+        );
+    }
+}
+
+#[test]
+fn program_v1_evidence_names_the_launcher_and_its_work() {
+    let review = SessionEndFacts {
+        launched_for: Some(serde_json::json!({
+            "issue": "temet-ai/mike#629", "stage": "review", "role": "reviewer"
+        })),
+        ..started_by(Launcher::TemetWork)
+    };
+    assert_eq!(
+        program_v1(&review).map(|v| v.evidence),
+        Some(
+            "started by temet_work for mike#629 review (reviewer); ended_on report, stop_reason end_turn"
+                .to_owned()
+        )
+    );
+}
+
+#[test]
+fn program_v1_person_or_typed_into_spawn_is_judged_as_before() {
+    for typed in [
+        facts(),
+        started_by(Launcher::Person),
+        started_by(Launcher::MikeSpawn),
+    ] {
+        assert!(program_v1(&typed).is_none());
+        let (fired, applied) = apply_rules(&typed, &[EndRule::ProgramV1]);
+        assert_eq!(fired, Some(EndRule::DoneV1));
+        assert!(applied.is_none());
+    }
+    let brief_only = SessionEndFacts {
+        all_genuine_are_brief: true,
+        ..started_by(Launcher::MikeSpawn)
+    };
+    assert_eq!(
+        program_v1(&brief_only).map(|v| v.label),
+        Some(SessionEndLabel::ProgramRun)
+    );
+}
+
+#[test]
+fn program_v1_fleet_seat_keeps_the_fleet_seat_label() {
+    for class in ["fleet_seat", "template"] {
+        let seat = SessionEndFacts {
+            launcher: Some(Launcher::MikeFleet.as_str().to_owned()),
+            session_class: class.to_owned(),
+            ..seat()
+        };
+        let (fired, applied) = apply_rules(&seat, &[]);
+        assert_eq!(fired, Some(EndRule::ProgramV1));
+        assert_eq!(applied.map(|v| v.label), Some(SessionEndLabel::FleetSeat));
+    }
 }
 
 #[test]

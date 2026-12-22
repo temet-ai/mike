@@ -1,6 +1,12 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+use uuid::Uuid;
+
+use super::RunMode;
+use crate::extract::headers::SESSION_ORIGIN_HEADER;
+use crate::session_state::origin::{Launcher, wright_job};
+
 pub(crate) const INSIDE_HOME: &str = concat!("/", "home/wright");
 pub(crate) const INSIDE_WORK: &str = "/work";
 pub(crate) const INSIDE_IN: &str = "/wright/in";
@@ -64,7 +70,15 @@ pub(crate) fn system_layout() -> Vec<SystemEntry> {
     entries
 }
 
-pub(crate) fn base_env(run_id: i64) -> Vec<(&'static str, String)> {
+fn origin_header(run_id: i64, session: Uuid, mode: &RunMode) -> String {
+    let launcher = Launcher::MikeJob.as_str();
+    let job = wright_job(mode.code());
+    format!(
+        "{SESSION_ORIGIN_HEADER}: launcher={launcher}; job={job}; run={run_id}; session={session}"
+    )
+}
+
+pub(crate) fn base_env(run_id: i64, session: Uuid, mode: &RunMode) -> Vec<(&'static str, String)> {
     vec![
         ("HOME", INSIDE_HOME.to_owned()),
         ("USER", "wright".to_owned()),
@@ -77,6 +91,10 @@ pub(crate) fn base_env(run_id: i64) -> Vec<(&'static str, String)> {
         ("DISABLE_AUTOUPDATER", "1".to_owned()),
         ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1".to_owned()),
         ("MIKE_WRIGHT_RUN", run_id.to_string()),
+        (
+            "ANTHROPIC_CUSTOM_HEADERS",
+            origin_header(run_id, session, mode),
+        ),
     ]
 }
 

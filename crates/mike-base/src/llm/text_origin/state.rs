@@ -3,7 +3,7 @@ use serde_json::{Value, json};
 use super::signals::Signals;
 use crate::llm::decisions::operator_text::typed_by_operator;
 use crate::llm::decisions::text::{head_chars, tail_chars};
-use crate::session_state::SessionKind;
+use crate::session_state::{Launcher, SessionKind};
 
 const TEXT_HEAD_CHARS: usize = 900;
 const TEXT_TAIL_CHARS: usize = 300;
@@ -34,22 +34,35 @@ fn sent_before(count: usize) -> String {
 const PROGRAM_RUN: &str = "a program started this session as a non-interactive run (claude -p or the SDK); nobody types into it";
 const TYPED_INTO: &str = "an interactive Claude Code session a person can type into";
 
-fn client_of_kind(kind: SessionKind) -> Option<&'static str> {
-    match kind {
-        SessionKind::Interactive | SessionKind::Stage => Some(TYPED_INTO),
-        SessionKind::Print | SessionKind::AskKit | SessionKind::WrightEngineer => Some(PROGRAM_RUN),
-        _ => None,
+fn is_program_run(signals: &Signals) -> Option<bool> {
+    match signals.kind {
+        Some(SessionKind::Interactive | SessionKind::Stage) => Some(false),
+        Some(SessionKind::Print | SessionKind::AskKit | SessionKind::WrightEngineer) => Some(true),
+        _ => signals.entrypoint.as_deref().map(|e| e.starts_with("sdk")),
     }
 }
 
-fn client(signals: &Signals) -> &'static str {
-    if let Some(known) = signals.kind.and_then(client_of_kind) {
-        return known;
+fn started_by(launcher: Launcher, signals: &Signals) -> String {
+    let started = format!("{} started this session", launcher.name());
+    let started = match signals.launched_for.phrase() {
+        Some(phrase) => format!("{started} for {phrase}"),
+        None => started,
+    };
+    if is_program_run(signals) == Some(true) {
+        format!("{started} as a non-interactive run (claude -p or the SDK); nobody types into it")
+    } else {
+        format!("{started}; it types prompts into it and a person may type too")
     }
-    match signals.entrypoint.as_deref() {
-        Some(e) if e.starts_with("sdk") => PROGRAM_RUN,
-        Some(_) => TYPED_INTO,
-        None => "not known",
+}
+
+fn client(signals: &Signals) -> String {
+    match signals.launcher {
+        Some(launcher) if launcher != Launcher::Person => started_by(launcher, signals),
+        _ => match is_program_run(signals) {
+            Some(true) => PROGRAM_RUN.to_owned(),
+            Some(false) => TYPED_INTO.to_owned(),
+            None => "not known".to_owned(),
+        },
     }
 }
 

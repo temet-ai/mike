@@ -5,6 +5,8 @@ SELECT
      newest.rn            AS "newest_request_number?",
      COALESCE(first_op.user_prompt, first_text.human_prompt) AS "originating_operator_prompt?",
      s.kind               AS "kind?",
+     s.launcher           AS "launcher?",
+     s.launched_for       AS "launched_for?",
      lc.lifecycle         AS "lifecycle!",
      lc.ended_at          AS "ended_at?",
      lc.ended_reason      AS "ended_reason?"

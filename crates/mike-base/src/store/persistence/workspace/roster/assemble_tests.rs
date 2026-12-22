@@ -61,6 +61,8 @@ fn state(lease_expires_at: DateTime<Utc>, now: DateTime<Utc>) -> MemberState {
         newest_request_number: None,
         machine_uuid: None,
         machine_name: None,
+        launcher: None,
+        launched_for: None,
         observation: observation(Some(now - Duration::minutes(1))),
         channel: None,
     }

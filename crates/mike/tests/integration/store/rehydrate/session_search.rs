@@ -21,6 +21,8 @@ async fn searched_ids(pool: &sqlx::PgPool, search: &str) -> anyhow::Result<Vec<S
             min_request_count: None,
             project_id: None,
             machine: None,
+            launchers: &[],
+            issue: None,
         },
     )
     .await?;

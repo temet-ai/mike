@@ -109,6 +109,8 @@ pub(super) fn roster_row(
         last_request_at: state.observation.observed_at,
         newest_request_number: state.newest_request_number,
         machine: MachineRef::from_parts(state.machine_uuid, state.machine_name.clone()),
+        launcher: state.launcher.clone(),
+        launched_for: state.launched_for.clone(),
         channel_present: false,
         channel_cse_id: None,
         heartbeat_age_seconds: None,

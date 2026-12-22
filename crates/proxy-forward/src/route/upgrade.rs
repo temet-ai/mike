@@ -1,10 +1,12 @@
+use bytes::Bytes;
 use http::{Request, Response, StatusCode, Uri, Version};
 use http_body_util::BodyExt;
-use hyper::body::Incoming;
+use hyper::body::{Body, Incoming};
 use hyper_util::rt::TokioIo;
 use tokio_util::task::TaskTracker;
 
 use super::ResponseBody;
+use super::rebuild::SESSION_ORIGIN_HEADER;
 use super::responses::{bad_gateway, empty_body};
 use crate::upstream::{ForwardBody, UpstreamClients};
 
@@ -117,11 +119,14 @@ fn mirror_switching_protocols(upstream_resp: &Response<Incoming>) -> Response<Re
         .unwrap_or_else(|_| Response::new(empty_body()))
 }
 
-fn rebuild_upgrade(
-    req: Request<Incoming>,
+fn rebuild_upgrade<B>(
+    req: Request<B>,
     dial_authority: &str,
     host_header: &str,
-) -> Result<Request<ForwardBody>, String> {
+) -> Result<Request<ForwardBody>, String>
+where
+    B: Body<Data = Bytes, Error = hyper::Error> + Send + Sync + 'static,
+{
     let auth: http::uri::Authority = dial_authority
         .parse()
         .map_err(|e| format!("bad authority {dial_authority:?}: {e}"))?;
@@ -142,6 +147,7 @@ fn rebuild_upgrade(
 
     let (mut parts, body) = req.into_parts();
     parts.uri = new_uri;
+    parts.headers.remove(SESSION_ORIGIN_HEADER);
     if let Ok(hv) = http::HeaderValue::from_str(host_header) {
         parts.headers.insert(http::header::HOST, hv);
     }
@@ -164,6 +170,25 @@ mod tests {
             .body(())
             .map_err(|e| e.to_string())?;
         assert!(is_upgrade_request(&req));
+        Ok(())
+    }
+
+    #[test]
+    fn rebuild_upgrade_drops_the_session_origin_and_keeps_the_handshake() -> Result<(), String> {
+        let req = Request::builder()
+            .method("GET")
+            .uri("https://api.anthropic.com/v1/control")
+            .version(Version::HTTP_11)
+            .header("connection", "Upgrade")
+            .header("upgrade", "websocket")
+            .header(SESSION_ORIGIN_HEADER, "launcher=temet_work")
+            .body(empty_body())
+            .map_err(|e| e.to_string())?;
+
+        let direct = rebuild_upgrade(req, "api.anthropic.com", "api.anthropic.com")?;
+
+        assert!(direct.headers().get(SESSION_ORIGIN_HEADER).is_none());
+        assert!(is_upgrade_request(&direct));
         Ok(())
     }
 

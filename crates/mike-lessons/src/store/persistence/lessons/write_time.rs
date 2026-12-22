@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use sqlx::PgConnection;
 
-use super::proposals::{EvidenceWrite, insert_evidence};
+use super::proposals::{EvidenceWrite, insert_evidence, placed_project};
 use crate::store::persistence::PersistError;
 use crate::store::persistence::operator_turns::vector_to_text_literal;
 
@@ -30,7 +30,6 @@ pub struct PlannedRelation {
 }
 
 pub struct NewSkippedDuplicate<'a> {
-    pub project_id: i64,
     pub kind: &'a str,
     pub text: &'a str,
     pub source_turn_id: i64,
@@ -124,11 +123,14 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         self,
         skipped: NewSkippedDuplicate<'_>,
         evidence: EvidenceWrite<'_>,
-    ) -> Result<i64, PersistError> {
+    ) -> Result<Option<i64>, PersistError> {
         crate::metrics::time_db("record_skipped_duplicate", async move {
             let literal = skipped.embedding.map(|(v, _)| vector_to_text_literal(v));
             let model = skipped.embedding.map(|(_, m)| m);
             let mut tx = self.pool.begin().await?;
+            let Some(project_id) = placed_project(&mut tx, evidence.operator_turn_id).await? else {
+                return Ok(None);
+            };
             let new_id = sqlx::query_scalar!(
                 r#"INSERT INTO memory.lessons
                         (project_id, kind_id, text, text_sha256, stage_id, source_turn_id, source_id,
@@ -142,7 +144,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                     WHERE lk.code = $2 AND ls.code = 'archived' AND lsrc.code = 'judge'
                       AND ar.code = 'duplicate'
                 RETURNING id AS "id!""#,
-                skipped.project_id,
+                project_id,
                 skipped.kind,
                 skipped.text,
                 sha_of(skipped.text),
@@ -173,7 +175,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
             )
             .await?;
             tx.commit().await?;
-            Ok(new_id)
+            Ok(Some(new_id))
         })
         .await
     }
