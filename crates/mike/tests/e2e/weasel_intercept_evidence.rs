@@ -258,6 +258,21 @@ async fn intercept_flags(
     .await?)
 }
 
+async fn wait_for_intercept_flags(
+    pool: &sqlx::PgPool,
+    request_id: i64,
+) -> anyhow::Result<(bool, Option<i64>)> {
+    let mut flags = (false, None);
+    for _ in 0..50 {
+        flags = intercept_flags(pool, request_id).await?;
+        if flags.0 && flags.1.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    Ok(flags)
+}
+
 #[tokio::test]
 async fn streamed_intercept_leaves_a_durable_row_naming_the_word_and_the_request()
 -> anyhow::Result<()> {
@@ -283,7 +298,7 @@ async fn streamed_intercept_leaves_a_durable_row_naming_the_word_and_the_request
     let request_id = request_id.ok_or_else(|| {
         anyhow::anyhow!("the original request persisted, so the event must name it: {events:?}")
     })?;
-    let (intercepted, correction) = intercept_flags(&proxy.pool, request_id).await?;
+    let (intercepted, correction) = wait_for_intercept_flags(&proxy.pool, request_id).await?;
     assert!(intercepted, "requests.requests.intercepted must be true");
     assert!(
         correction.is_some(),

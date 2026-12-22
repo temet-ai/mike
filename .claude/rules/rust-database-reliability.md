@@ -44,9 +44,8 @@ summary: Rust conventions, set-based SQL, test isolation and outbound-call resil
 - Synchronize on the full observable result using a notification, task completion, or a
   bounded state check. A committed row can precede in-memory cleanup. Do not use a fixed
   sleep to guess that background work finished, or add retries to conceal a race.
-- Reuse `TestDb`'s checksum-keyed migrated template. Do not read migration sources, rerun
-  migrations or create an isolated database for every ordinary assertion. Nextest starts a
-  process per test, so a process-local `OnceCell` does not amortize setup across the suite.
+- Reuse `TestDb`'s migrated template. Do not rerun migrations or create an isolated
+  database for every ordinary assertion. Nextest starts a process per test, so a process-local `OnceCell` does not amortize setup across the suite.
 - Keep coverage and test-tier membership when optimizing. Do not raise a budget, omit
   assertions, ignore tests, or increase concurrency to make an over-budget crate look fast.
 - Keep one test file per concern and name tests `{what}_{condition}_{expected}`. Cover

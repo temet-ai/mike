@@ -41,14 +41,6 @@ fn the_digest_is_sixteen_hex_digits() {
 }
 
 #[test]
-fn the_compiled_digest_is_the_digest_of_the_migrations_directory() -> anyhow::Result<()> {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../mike-base/src/store/persistence/migrations");
-    assert_eq!(digest_dir(&dir)?, env!("MIKE_MIGRATIONS_DIGEST"));
-    Ok(())
-}
-
-#[test]
 fn a_missing_directory_is_an_error() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("no-such-migrations-dir");
     assert!(digest_dir(&dir).is_err());

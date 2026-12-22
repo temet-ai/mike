@@ -76,11 +76,11 @@ Every heavy cargo build on a machine (check, clippy, build, test, nextest, bench
 
 Database-backed tests need an explicit `MIKE_TEST_ADMIN_URL` pointing at a disposable PostgreSQL instance with pgvector. `scripts/test-db/up.sh` starts one on every machine and in CI, with its data in memory and no password check: cloning a database for a test takes 70 ms there, and a password login cost a debug build about 50 ms on each of a test's connections. Stopping it empties it. The fixture refuses the known live-capture instance and creates only its disposable databases.
 
-Test builds embed migrations through `mike-base`'s `test-seams` feature. Cargo watches the migration directory, so changing or adding SQL rebuilds those test artifacts. This avoids reading every migration twice in each nextest process. Production libraries still receive migrations from the binary.
+Test builds hold no migrations. A test that needs them reads the `.sql` files of its own checkout at run time (`store/persistence/migrations_source.rs`), so adding or changing a migration recompiles nothing. Release builds embed them in the binary, and a deploy refuses a binary whose set differs from its source (`scripts/lib/migration-guard.sh`).
 
-`TestDb` prepares a template keyed by migration checksums. Handles cloned from that current template open their pools without running migrations again. Historical fixtures from `acquire_at_version` still migrate when `persist()` is called; migration tests can also call the production connection methods directly.
+`TestDb` prepares a template named after the names, sizes and modification times of those files, so only the first test after a change runs the migrations. Handles cloned from that current template open their pools without running migrations again. Historical fixtures from `acquire_at_version` still migrate when `persist()` is called; migration tests can also call the production connection methods directly.
 
-The schema checksum test compares embedded migrations to `crates/mike/tests/schema/migration-baseline.json`, frozen at source `3cadea314`. Existing migration versions keep their checksum.
+The schema checksum test compares the migrations to `crates/mike/tests/schema/migration-baseline.json`, frozen at source `3cadea314`. Existing migration versions keep their checksum.
 
 ## House rules
 

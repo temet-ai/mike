@@ -1,8 +1,6 @@
+use mike::store::persistence::migrations::installed_migrator;
 use mike::store::test_support::TestDb;
 use sqlx::postgres::PgPoolOptions;
-
-static MIGRATOR: sqlx::migrate::Migrator =
-    sqlx::migrate!("../mike-base/src/store/persistence/migrations");
 
 #[tokio::test]
 async fn fresh_disposable_database_has_the_complete_matching_migration_ledger() -> anyhow::Result<()>
@@ -28,11 +26,12 @@ async fn verify_ledger(pool: &sqlx::PgPool) -> anyhow::Result<()> {
     .fetch_all(pool)
     .await?;
     let stored: std::collections::BTreeMap<i64, Vec<u8>> = rows.into_iter().collect();
+    let migrator = installed_migrator().await?;
     anyhow::ensure!(
-        stored.len() == MIGRATOR.iter().count(),
+        stored.len() == migrator.iter().count(),
         "the disposable ledger is incomplete or contains extra versions"
     );
-    for migration in MIGRATOR.iter() {
+    for migration in migrator.iter() {
         anyhow::ensure!(
             stored.get(&migration.version).map(Vec::as_slice) == Some(migration.checksum.as_ref()),
             "disposable ledger checksum missing or mismatched for migration {}",

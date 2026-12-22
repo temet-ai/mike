@@ -2,9 +2,6 @@ use std::collections::BTreeMap;
 
 use serde::Deserialize;
 
-static MIGRATOR: sqlx::migrate::Migrator =
-    sqlx::migrate!("../mike-base/src/store/persistence/migrations");
-
 #[derive(Deserialize)]
 struct Baseline {
     source_sha: String,
@@ -26,9 +23,9 @@ fn differences(baseline: &BTreeMap<i64, String>, current: &BTreeMap<i64, String>
         .collect()
 }
 
-#[test]
-fn historical_migrations_match_the_frozen_source_manifest_without_a_database() -> anyhow::Result<()>
-{
+#[tokio::test]
+async fn historical_migrations_match_the_frozen_source_manifest_without_a_database()
+-> anyhow::Result<()> {
     let baseline: Baseline = serde_json::from_str(include_str!("migration-baseline.json"))?;
     assert_eq!(
         baseline.source_sha,
@@ -38,7 +35,8 @@ fn historical_migrations_match_the_frozen_source_manifest_without_a_database() -
         !baseline.checksums.is_empty(),
         "an empty baseline cannot certify history"
     );
-    let current = MIGRATOR
+    let current = mike::store::persistence::migrations::installed_migrator()
+        .await?
         .iter()
         .map(|migration| (migration.version, hex::encode(&migration.checksum)))
         .collect();

@@ -126,10 +126,9 @@ where a later measurement shows a benefit.
   composes them.
 - **Migrations only in the binary.** The `Migrator` (`sqlx::migrate!`) moves to the
   bin crate and is passed to `serve` at start; a migration then rebuilds the bin and
-  the DB test targets, not the production libraries. Test builds embed a migrator
-  in `mike-base` behind `test-seams`, avoiding repeated source reads in each
-  nextest process. Migration changes rebuild that test-enabled library and its
-  consumers; the build script watches the directory for new files as well.
+  the DB test targets, not the production libraries. Test builds embed none: they
+  read the checkout's files at run time (`migrations_source.rs`), so a migration
+  recompiles no test. 48 of the 82 Rust merges before 22 December 2026 added one.
 - **Fixtures across crates.** `#[cfg(test)]` items are invisible to other crates and
   170 files outside `store` use `store::persistence::test_support`. It moves behind
   the existing `test-seams` feature, which the crates' dev-dependencies enable.

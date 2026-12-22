@@ -8,7 +8,9 @@ mod migrations_digest;
 const MIGRATIONS_DIR: &str = "../mike-base/src/store/persistence/migrations";
 
 fn main() {
-    emit_migrations_digest();
+    if std::env::var_os("CARGO_FEATURE_TEST_SEAMS").is_none() {
+        emit_migrations_digest();
+    }
 
     println!("cargo::rustc-check-cfg=cfg(has_spa_build)");
     println!("cargo::rustc-check-cfg=cfg(mike_build_stamp)");
