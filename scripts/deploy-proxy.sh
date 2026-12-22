@@ -74,6 +74,10 @@
 #                                                   # 60s under an installed service)
 #   ./scripts/deploy-proxy.sh --build-only     # build, stage and check the identity ONLY;
 #                                              # no migrate-check, no smoke, no cutover
+#   ./scripts/deploy-proxy.sh --ahead=812      # --build-only for main as it will be once pull
+#                                              # request 812 is merged, so that the deploy after
+#                                              # the merge has nothing left to compile
+#                                              # (scripts/build-ahead starts it on both machines)
 #
 # THE BUILD — cached, at the lowest priority, and only when HEAD is not already live.
 # ----------------------------------------------------------------------------------
@@ -192,6 +196,7 @@ RELEASE_FLAG="--release"
 BUILD_PROFILE="release"
 DRY_RUN="false"
 BUILD_ONLY="false"
+AHEAD_OF=""
 FORCE="false"
 WAIT_MAX_SECONDS=300
 SERVICE_WAIT_SECONDS=60
@@ -201,11 +206,16 @@ for arg in "$@"; do
         --debug)                RELEASE_FLAG=""; BUILD_PROFILE="debug" ;;
         --dry-run)              DRY_RUN="true" ;;
         --build-only)           BUILD_ONLY="true" ;;
+        --ahead=*)              BUILD_ONLY="true"; AHEAD_OF="${arg#*=}" ;;
         --force)                FORCE="true" ;;
         --health-timeout=*)     WAIT_MAX_SECONDS="${arg#*=}"; SERVICE_WAIT_SECONDS="${arg#*=}" ;;
-        *) echo "deploy-proxy.sh: unknown argument '${arg}' (expected --release, --debug, --dry-run, --build-only, --force, or --health-timeout=N)" >&2; exit 2 ;;
+        *) echo "deploy-proxy.sh: unknown argument '${arg}' (expected --release, --debug, --dry-run, --build-only, --ahead=PR, --force, or --health-timeout=N)" >&2; exit 2 ;;
     esac
 done
+if [[ "${AHEAD_OF}" == *[!0-9]* ]]; then
+    echo "deploy-proxy.sh: --ahead takes a pull request's number, not '${AHEAD_OF}'" >&2
+    exit 2
+fi
 
 DEPLOY_DIR="${PROJECT_ROOT}/.deploy"
 mkdir -p "${DEPLOY_DIR}"
@@ -526,6 +536,11 @@ if ${USE_SERVICE}; then
     LIVE_BIN="${SERVICE_BIN}"
 fi
 HEAD_SHA="$(git -C "${PROJECT_ROOT}" rev-parse HEAD 2>/dev/null || true)"
+# Read here, under the lock: a deploy this one waited for may have merged the pull request.
+if [[ -n "${AHEAD_OF}" ]] && ! HEAD_SHA="$(deploy_ahead_commit "${PROJECT_ROOT}" "${AHEAD_OF}")"; then
+    echo "==> --ahead: #${AHEAD_OF} is on main already, conflicts with it or cannot be fetched — nothing to compile"
+    exit 0
+fi
 # The build compiles HEAD_SHA in a worktree of its own, so commits, pulls and edits in this
 # checkout while the build runs never change what is built.
 BUILD_TREE="${PROJECT_ROOT}"
