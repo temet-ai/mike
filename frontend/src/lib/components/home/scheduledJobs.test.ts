@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { ScheduledJob } from '$lib/api/scheduledJobs';
-import { NOW_DAY, TIME_ZONE, iso, realJob, realJobs } from '../__fixtures__/scheduledJobs';
+import {
+	HAND_EDITED,
+	NOW_DAY,
+	TIME_ZONE,
+	iso,
+	realJob,
+	realJobs
+} from '../__fixtures__/scheduledJobs';
 import {
 	axisPercent,
 	describeLane,
@@ -16,7 +23,6 @@ import {
 	groupJobs,
 	jobStatus,
 	namedCauseFix,
-	openAlarmCount,
 	relativeTime,
 	rowView,
 	runsOnAnotherMachine
@@ -88,7 +94,7 @@ describe('rowView', () => {
 		const quiet = rowView(job({ role_status: 'quiet_on_schedule' }), ctx);
 		expect(quiet.worker).toBeNull();
 		expect(quiet.statusTip).toBe(
-			'The last run succeeded and none is overdue. Its worker is up and waits for its next window.'
+			'The last run succeeded and none is late. Its worker is up and waits for its next window.'
 		);
 		expect(rowView(job({ role_status: 'running' }), ctx).worker).toBeNull();
 		expect(rowView(job({ role_status: null, worker_status: 'idle' }), ctx).worker).toBeNull();
@@ -117,10 +123,36 @@ describe('rowView', () => {
 		expect(rowView(job({ role_status: null, worker_status: null }), ctx).worker).toBeNull();
 	});
 
-	it('reads a last run that exited non-zero as failing, whatever the schedule says', () => {
-		const view = rowView(job({ state: 'ok', last_exit_code: 1 }), ctx);
-		expect(view.status).toBe('failing');
+	it('reads a run that raised an alarm as an alarm to look at, never as failing', () => {
+		const view = rowView(job({ state: 'ok', last_exit_code: 3 }), ctx);
+		expect(view.status).toBe('alarm');
+		expect(view.attention).toBe(true);
 		expect(view.runDisabled).toBe(false);
+	});
+
+	it("shows an alarm's own text and does not offer another run as its answer", () => {
+		const view = rowView(realJob('learning_promote', HAND_EDITED), ctx);
+		expect(view.word).toBe('raised an alarm');
+		expect(view.statusTip).toContain('edited by hand: /home/op/mike/.claude/rules/mike-lessons.md');
+		expect(view.alarms.map((alarm) => alarm.about?.label)).toEqual(['mike-lessons.md']);
+		expect(view.runVariant).toBe('outline');
+	});
+
+	it('calls a job late, not alarmed, when its last run raised an alarm and the next never came', () => {
+		const late = job({
+			state: 'overdue',
+			last_exit_code: 3,
+			last_started_at: at(-86_400_000),
+			next_run_at: at(-3_600_000)
+		});
+		expect(rowView(late, ctx).word).toBe('late');
+	});
+
+	it('says each state in plain words', () => {
+		const words = (overrides: Partial<ScheduledJob>) => rowView(job(overrides), ctx).word;
+		expect(words({})).toBe('ran well');
+		expect(words({ state: 'failing', last_exit_code: 2 })).toBe('failing');
+		expect(words({ state: 'never_run', last_started_at: null })).toBe('never ran');
 	});
 
 	it('reads last ran and next on the South African clock', () => {
@@ -254,7 +286,8 @@ describe('jobClock', () => {
 
 	it('draws a run from the last 24 hours only', () => {
 		expect(runStrip(job(), NOW)?.kind).toBe('complete');
-		expect(runStrip(job({ last_exit_code: 2 }), NOW)?.kind).toBe('error');
+		expect(runStrip(job({ state: 'failing', last_exit_code: 2 }), NOW)?.kind).toBe('error');
+		expect(runStrip(job({ state: 'ok', last_exit_code: 3 }), NOW)?.kind).toBe('alarm');
 		expect(runStrip(job({ last_started_at: at(-30 * 3_600_000) }), NOW)).toBeNull();
 	});
 
@@ -300,18 +333,5 @@ describe('namedCauseFix and fixText', () => {
 		expect(fixText('Read the alarm lines in the detail, then run it.')).toBe(
 			'Read the alarm lines in Output, then run it.'
 		);
-	});
-});
-
-describe('openAlarmCount', () => {
-	const detail = 'The run raised an alarm.';
-	it('counts the output lines that point at Workers settings', () => {
-		const out = 'a - see /settings/workers\nb - see /settings/workers\nfull report: /x';
-		expect(openAlarmCount({ detail, last_output_tail: out })).toBe(2);
-	});
-	it('is null for a run that raised no alarm', () => {
-		expect(
-			openAlarmCount({ detail: 'failed', last_output_tail: 'see /settings/workers' })
-		).toBeNull();
 	});
 });

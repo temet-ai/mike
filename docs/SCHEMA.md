@@ -8013,7 +8013,7 @@ restart. About fifteen rows a day per machine; no retention sweep.
 | `result_kind` | `TEXT NOT NULL` | `succeeded`, `alarmed`, `exited`, `signalled`, `timed_out`, `unrunnable` (`runner::RunResult`) |
 | `exit_code` | `INTEGER NULL` | Set exactly when `result_kind` is `succeeded`, `alarmed` or `exited` (CHECK) |
 | `result_detail` | `TEXT NULL` | Why an `unrunnable` run could not start |
-| `output_tail` | `TEXT NOT NULL` | The last 20 lines of stdout and stderr the runner keeps, newline-joined |
+| `output_tail` | `TEXT NOT NULL` | The last 20 lines of stdout and stderr the runner keeps, newline-joined; for a learning promotion that raised an alarm, one line per file in conflict and the path of its report |
 | `consecutive_failures` | `INTEGER NOT NULL` | Failures in a row after this run was recorded |
 | `retry_after` | `TIMESTAMPTZ NULL` | The schedule's backoff hold after this run; `NULL` when none |
 
