@@ -3,8 +3,8 @@ use anyhow::Result;
 use super::InterjectionsBackfillArgs;
 use super::decisions::RecordingClient;
 use crate::config::CliOverrides;
-use crate::llm::decisions::DecisionMode;
 use crate::llm::decisions::point::Decider;
+use crate::llm::decisions::record::DecisionMode;
 use crate::steerer::correction_classifier;
 use crate::steerer::fleet::interjection_backfill;
 

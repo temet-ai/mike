@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT f.lesson_id, l.text, l.topic, f.shape, f.detail, f.attempts,\n                        lk.code AS kind, ls.code AS stage, src.code AS source,\n                        l.project_id, l.session_id, s.session_uuid AS \"session_uuid?\"\n                   FROM memory.lesson_shape_findings f\n                   JOIN memory.lessons l ON l.id = f.lesson_id AND l.archived_at IS NULL\n                   JOIN memory.lesson_kinds lk ON lk.id = l.kind_id\n                   JOIN memory.lesson_stages ls ON ls.id = l.stage_id\n                   JOIN memory.lesson_sources src ON src.id = l.source_id\n                   LEFT JOIN sessions.sessions s ON s.id = l.session_id\n                  WHERE f.resolution IS NULL\n                    AND f.attempts < $2\n                    AND (f.last_attempt_at IS NULL\n                         OR f.last_attempt_at <= now() - interval '1 hour' * (2 ^ f.attempts))\n                  ORDER BY (ls.code = 'raw') DESC, f.found_at, f.lesson_id\n                  LIMIT $1",
+  "query": "SELECT f.lesson_id, l.text, l.topic, f.shape, f.detail, f.attempts,\n                        lk.code AS kind, ls.code AS stage, src.code AS source,\n                        l.project_id, l.session_id, s.session_uuid AS \"session_uuid?\",\n                        l.audience_role\n                   FROM memory.lesson_shape_findings f\n                   JOIN memory.lessons l ON l.id = f.lesson_id AND l.archived_at IS NULL\n                   JOIN memory.lesson_kinds lk ON lk.id = l.kind_id\n                   JOIN memory.lesson_stages ls ON ls.id = l.stage_id\n                   JOIN memory.lesson_sources src ON src.id = l.source_id\n                   LEFT JOIN sessions.sessions s ON s.id = l.session_id\n                  WHERE f.resolution IS NULL\n                    AND f.attempts < $2\n                    AND (f.last_attempt_at IS NULL\n                         OR f.last_attempt_at <= now() - interval '1 hour' * (2 ^ f.attempts))\n                  ORDER BY (ls.code = 'raw') DESC, f.found_at, f.lesson_id\n                  LIMIT $1",
   "describe": {
     "columns": [
       {
@@ -134,6 +134,17 @@
             "name": "session_uuid"
           }
         }
+      },
+      {
+        "ordinal": 12,
+        "name": "audience_role",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memory.lessons",
+            "name": "audience_role"
+          }
+        }
       }
     ],
     "parameters": {
@@ -154,8 +165,9 @@
       false,
       true,
       true,
-      false
+      false,
+      true
     ]
   },
-  "hash": "d2b56164972d24c17acce522e67e231740e0b906a83b7f8b025b0c03925f8583"
+  "hash": "43850fab6dafc6f4dceb09b2042443aa33b96959457123257fad63e2abd92756"
 }
