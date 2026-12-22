@@ -24,8 +24,10 @@ async fn session_digest_and_correction_classifier_read_the_closing_answer() -> a
     .await?;
     seed_session_turns(persist.pool(), &uuid.to_string(), project, 2).await?;
     let turns: Vec<(i64, i64)> = sqlx::query_as(
-        "UPDATE memory.operator_turns SET user_prompt = 'Why did it stop?' WHERE session_id = $1
-         RETURNING id, start_request_id",
+        "WITH asked AS (
+             UPDATE memory.operator_turns SET user_prompt = 'Why did it stop?'
+              WHERE session_id = $1 RETURNING id, start_request_id)
+         SELECT id, start_request_id FROM asked ORDER BY start_request_id",
     )
     .bind(session)
     .fetch_all(persist.pool())
