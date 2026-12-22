@@ -256,6 +256,27 @@ cx_prune_stale_mbx_slots() {
   return 0
 }
 
+# cx_mbx_share_main <repo_root> <build_dir>: lets other checkouts restore what this one is about
+# to compile, when it is the first build in <build_dir> or the first since the checkout took
+# main in. mbx notes which sources it last compiled for each crate, and a crate whose sources
+# differ from its note is an edit: compiled from the saved work and kept out of the shared
+# store. That is right for an edit, but another checkout of the same main would then compile
+# everything again. A crate without a note is a first compile, which mbx also starts from the
+# saved work and does store, so this removes the checkout's notes and leaves the saved work.
+# mbx has no setting for it. If a later mbx keeps its notes elsewhere, nothing is removed and
+# only the sharing is lost; scripts/test-cx-saved-work fails then.
+cx_mbx_share_main() {
+  local root="$1" dir="$2" main checkout
+  main="$(env -u GIT_DIR -u GIT_WORK_TREE git -C "$root" merge-base HEAD origin/main 2>/dev/null || true)"
+  [[ -f "$dir/.cx-main" && "$(cat "$dir/.cx-main")" == "$main" ]] && return 0
+  root="$(cd "$root" && pwd -P)"
+  for checkout in "$MBX_CACHE_DIR"/incremental/*/checkout.json; do
+    grep -qF "\"workspace_root\":\"$root\"" "$checkout" 2>/dev/null || continue
+    rm -f "$(dirname "$checkout")"/blake3/*.json
+  done
+  printf '%s\n' "$main" >"$dir/.cx-main"
+}
+
 # cx_device <path>: the device and mount point of the filesystem that holds <path>,
 # from POSIX df, the same on Linux and macOS.
 cx_device() {
@@ -372,16 +393,11 @@ prepare_mbx_build_cache() {
   # store reached 567 GB and filled / on 2026-11-16. It only touches mbx's store: with
   # target views and seeding off, no target/ is managed by mbx.
   unset MBX_GC_AUTO
-  # The first build in a new directory goes to the shared store whole, so the next checkout of
-  # the same commit restores it. After that someone is editing here: a workspace crate whose
-  # source changed compiles incrementally in this directory and stays out of the store. Without
-  # it every edited line recompiles its whole crate. The limits keep that state from filling
-  # the disk.
-  if [[ -z "${MBX_LEARNED_INCREMENTAL:-}" ]]; then
-    MBX_LEARNED_INCREMENTAL=0
-    [[ -e "$dir/.rustc_info.json" ]] && MBX_LEARNED_INCREMENTAL=1
-  fi
-  export MBX_LEARNED_INCREMENTAL
+  # mbx saves the compiler's work on every workspace crate this checkout compiles, from the
+  # first build on (2.1.0 and later), and compiles a changed crate from it. cx_mbx_share_main
+  # below decides which of those builds other checkouts can restore. The limits keep the saved
+  # work from filling the disk.
+  export MBX_LEARNED_INCREMENTAL="${MBX_LEARNED_INCREMENTAL:-1}"
   export MBX_GC_INCREMENTAL_MAX_SIZE="${MBX_GC_INCREMENTAL_MAX_SIZE:-20GiB}"
   export MBX_GC_INCREMENTAL_MAX_AGE="${MBX_GC_INCREMENTAL_MAX_AGE:-3d}"
   # Workspace crates such as mike-base embed their checkout path (query_file! .sql

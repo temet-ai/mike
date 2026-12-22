@@ -157,6 +157,9 @@ mkdir -p "$CARGO_TARGET_DIR"
 if [[ "$CX_CACHE_MODE" == mbx && -n "${CX_MBX_AUTO_SLOT:-}" ]]; then
   cx_prune_stale_mbx_slots "$CARGO_TARGET_DIR"
 fi
+if [[ "$CX_CACHE_MODE" == mbx ]]; then
+  cx_mbx_share_main "$repo_root" "$CARGO_TARGET_DIR"
+fi
 free_gb="$(guard_free_gb)"
 if [[ -n "$free_gb" ]] && (( free_gb < DISK_FLOOR_GB )); then
   cx_sweep "${free_gb}G free, floor ${DISK_FLOOR_GB}G"

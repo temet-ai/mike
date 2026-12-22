@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# test-cx-saved-work — runs scripts/cx for real, with real mbx, on a workspace of two one-line
+# crates, and reads mbx's own counts: a checkout that takes main in compiles from the
+# compiler's saved work, and another checkout still restores what it built.
+#
+# scripts/cx leans on where mbx keeps its notes (cx_mbx_share_main in
+# scripts/lib/preflight-toolchain.sh), so run this with a new mbx before the machines get it:
+#   MBX_BIN=<new mbx> scripts/test-cx-saved-work
+#
+# About ten seconds. Exit 0 on pass or skip; the last line says which.
+set -uo pipefail
+
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=lib/preflight-toolchain.sh
+source "$script_dir/lib/preflight-toolchain.sh"
+mbx="$(mbx_bin_path)"
+if [[ -z "$mbx" ]]; then
+  echo "CX-SAVED-WORK: SKIP mbx is not installed"; exit 0
+fi
+
+T="$(cd "$(mktemp -d)" && pwd -P)"
+trap 'rm -rf "$T"' EXIT
+fail=0
+
+# The workspace: `high` uses `low`. Each commit on main changes `low`, so both compile again.
+mkdir -p "$T/a/low/src" "$T/a/high/src" "$T/a/scripts/lib"
+cp "$script_dir/cx" "$T/a/scripts/"
+cp "$script_dir"/lib/* "$T/a/scripts/lib/"
+cp "$script_dir/../rust-toolchain.toml" "$T/a/"
+cd "$T/a" || exit 1
+printf '[workspace]\nresolver = "2"\nmembers = ["low", "high"]\n' > Cargo.toml
+printf '[package]\nname = "low"\nversion = "0.1.0"\nedition = "2024"\n' > low/Cargo.toml
+printf '[package]\nname = "high"\nversion = "0.1.0"\nedition = "2024"\n[dependencies]\nlow = { path = "../low" }\n' > high/Cargo.toml
+printf 'pub fn n() -> u32 { low::n() }\n' > high/src/lib.rs
+printf 'target\nCargo.lock\n' > .gitignore
+git init -q .
+commit() {
+  printf 'pub fn n() -> u32 { %s }\n' "$1" > "$T/a/low/src/lib.rs"
+  git -C "$T/a" add -A
+  git -C "$T/a" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q -m "$1"
+  git -C "$T/a" update-ref refs/remotes/origin/main HEAD
+}
+
+# build <checkout> <session>: one build through cx; its report is $T/report.json.
+build() {
+  if ! (cd "$T/$1" && env -u CI -u CARGO_TARGET_DIR -u MIKE_SESSION_ID -u MIKE_BUILD_CACHE -u MIKE_BUILD_IDENTITY \
+    -u MBX_LEARNED_INCREMENTAL -u MBX_SHARED_INCREMENTAL -u MBX_EAGER_INCREMENTAL \
+    MBX_BIN="$mbx" MBX_CACHE_DIR="$T/store" MBX_STATS_REPORT="$T/report.json" CX_NO_SWEEP=1 \
+    BUILD_GATE_LIB="$T/none" CLAUDE_CODE_SESSION_ID="$2" scripts/cx build --workspace) > "$T/log" 2>&1; then
+    tail -20 "$T/log"
+    echo "CX-SAVED-WORK: FAIL the build of $1 in session $2 failed"; exit 1
+  fi
+}
+count() { sed -n "s/^ *\"$1\": \([0-9]*\),*$/\1/p" "$T/report.json" | head -1; }
+# expect <what> <restored> <compiled from saved work> <kept out of the store>
+expect() {
+  local got
+  got="$(count hits) $(count private_state_existing_compilations) $(count incremental_compilations)"
+  if [[ "$got" == "$2 $3 $4" ]]; then printf '  PASS  %s\n' "$1"
+  else printf '  FAIL  %s (restored, from saved work, kept out: %s, expected %s)\n' "$1" "$got" "$2 $3 $4"; fail=1; fi
+}
+
+commit 1
+build a s1
+if [[ -z "$(count private_state_existing_compilations)" ]]; then
+  echo "CX-SAVED-WORK: SKIP $("$mbx" --version) saves no work from a first build; 2.1.0 does"; exit 0
+fi
+git worktree add -q --detach "$T/b" HEAD
+build b s1; expect "another checkout of the same commit restores it" 2 0 0
+commit 2
+build a s1; expect "after taking main in, crates compile from the saved work and are stored" 0 2 0
+git -C "$T/b" checkout -q --detach origin/main
+build b s1; expect "another checkout restores that build" 2 0 0
+printf 'pub fn n() -> u32 { 20 }\n' > low/src/lib.rs
+build a s1; expect "an edit compiles from the saved work and stays out of the store" 0 2 2
+build a s2; expect "a new session compiles from the saved work too" 0 2 0
+commit 3
+build a s3; expect "a new session that takes main in compiles from the saved work" 0 2 0
+git -C "$T/b" checkout -q --detach origin/main
+build b s2; expect "another checkout restores that build" 2 0 0
+
+if [[ $fail -eq 0 ]]; then echo "CX-SAVED-WORK: PASS"; exit 0; fi
+echo "CX-SAVED-WORK: FAIL"
+exit 1
