@@ -33,9 +33,9 @@ use tree::SourceFile;
 const ROOT_VAR: &str = "MIKE_INVENTORY_ROOT";
 
 fn scanned_root() -> PathBuf {
-    std::env::var_os(ROOT_VAR)
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("../.."))
+    let named = std::env::var_os(ROOT_VAR).map(PathBuf::from);
+    let own = || PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap_or_default());
+    named.unwrap_or_else(|| own().join("../.."))
 }
 
 #[test]
