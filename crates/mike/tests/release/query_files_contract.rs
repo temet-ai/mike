@@ -18,8 +18,7 @@ fn builds_with_its_queries(crate_folder: &Path) -> bool {
     let read = |name: &str| fs::read_to_string(crate_folder.join(name)).unwrap_or_default();
     let digests_them = read("Cargo.toml").contains("build = \"../query_files.rs\"")
         || read("build.rs").contains("query_files::main();");
-    digests_them
-        && read("src/lib.rs").contains("include!(concat!(env!(\"OUT_DIR\"), \"/query_files.rs\"));")
+    digests_them && read("src/lib.rs").contains("env!(\"QUERY_FILES_DIGEST\")")
 }
 
 #[test]
@@ -34,7 +33,7 @@ fn crates_with_query_files_all_make_them_inputs_of_the_build() -> anyhow::Result
     }
     assert!(
         left_out.is_empty(),
-        "set build = \"../query_files.rs\" in Cargo.toml, and include OUT_DIR's query_files.rs in src/lib.rs, of {left_out:?}"
+        "set build = \"../query_files.rs\" in Cargo.toml, and read env!(\"QUERY_FILES_DIGEST\") in src/lib.rs, of {left_out:?}"
     );
     Ok(())
 }
