@@ -13,7 +13,7 @@ vocabulary rule. The original mockup
 (`mike-control-center.html`, kept in the design project, not in this repository) was a starting point, not the current source of truth — this
 spec describes the implementation as it stands, which has diverged through several rounds
 of live design feedback (menu-disappears-on-nav, mismatched status vocabulary, misaligned
-rows — see git history on `crates/mike/src/tui/screens/home.rs` and `app.rs`).
+rows — see git history on `crates/mike-setup/src/tui/screens/home.rs` and `app.rs`).
 
 ## Purpose
 
@@ -32,7 +32,7 @@ Bare `mike` on a configured machine. An unconfigured machine lands in
 
 ## Layout
 
-Three pieces, top to bottom, all owned by `App::draw` (`crates/mike/src/tui/app.rs`) except
+Three pieces, top to bottom, all owned by `App::draw` (`crates/mike-setup/src/tui/app.rs`) except
 the SERVICES panel body:
 
 1. **Top bar** (`draw_top_bar`, Home-owned, one row): app name left, `● online/stopped ·
@@ -40,7 +40,7 @@ the SERVICES panel body:
 2. **Nav rail** (`App`-owned, persistent across Home/Config/Setup/Sessions — never Home's own
    concern, never disappears on navigation): a fixed 18-column `List` with exactly four
    items, `Services` / `Config` / `Setup` / `Sessions` (`NAV_ITEMS` in
-   `crates/mike/src/tui/widgets.rs`). Arrow keys/`j`/`k`/`g`/`G` move the highlight
+   `crates/mike-setup/src/tui/widgets.rs`). Arrow keys/`j`/`k`/`g`/`G` move the highlight
    **and** switch the active screen live — no `Enter` required. `Tab` hands keyboard focus
    to the active screen's content; `Shift+Tab` returns it to the rail. Hidden only on the
    `StartStop` drill-down (reached via `l` from Services), which keeps the full frame.

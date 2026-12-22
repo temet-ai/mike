@@ -9,7 +9,7 @@ summary: Layout, data sources, states, and keymap for all ten steps of the guide
 # Setup (guided flow)
 
 The steps below are the ones `all()` in
-`crates/mike/src/tui/screens/setup/steps/mod.rs` returns, in that order; each is a
+`crates/mike-setup/src/tui/screens/setup/steps/mod.rs` returns, in that order; each is a
 `WizardStep` (`setup/step.rs`) with a `names()` entry that `mike setup <name>` opens
 directly and a `label()` the step indicator shows. The original mocks (one per step of
 an earlier six-step design) are not in this repository and no longer match; this spec
@@ -267,8 +267,8 @@ doctor` records it in `launch.backend_validations`.
 
 **States.** probed (ready / not ready per backend) · validation failed (checks shown,
 step unchanged) · validation passed (config written). Each has a render test in
-`crates/mike/src/tui/screens/setup/steps/terminal/tests.rs`; the flow across steps is in
-`crates/mike/src/tui/screens/setup/tests/`.
+`crates/mike-setup/src/tui/screens/setup/steps/terminal/tests.rs`; the flow across steps is in
+`crates/mike-setup/src/tui/screens/setup/tests/`.
 
 **Gaps.** Checks land as one report after `validate()` returns rather than one by one as
 they complete, and the event loop draws only after the awaited call returns — the same

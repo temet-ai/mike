@@ -20,7 +20,7 @@ pub(super) async fn run_startup_sequence(state: &AppState) -> Option<i64> {
 
     crate::startup::spawn_bundle_retry(state);
 
-    crate::feature_presets::apply_pending_at_start(state).await;
+    super::feature_choice::apply_pending_at_start(state).await;
 
     crate::startup::run_startup_session_sweep(state).await;
 

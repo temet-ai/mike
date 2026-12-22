@@ -7,7 +7,7 @@ paths:
   - "**/*.ts"
   - "**/*.rs"
   - "**/*.sql"
-  - "crates/mike/src/tui/**"
+  - "crates/mike-setup/src/tui/**"
 title: Visual design and UI behavior
 status: active
 summary: Follow the visual sources, preserve layout and list stability, and use consistent screen vocabulary.

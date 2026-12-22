@@ -24,7 +24,7 @@ default = []
 # ship in production binaries. Integration tests opt in by setting
 # `--features test-seams`. Keeps `nm target/release/mike`
 # free of test-seam symbols by default.
-test-seams = ["mike-base/test-seams", "mike-fleet/test-seams", "mike-features/test-seams", "mike-lessons/test-seams"]
+test-seams = ["mike-base/test-seams", "mike-fleet/test-seams", "mike-features/test-seams", "mike-lessons/test-seams", "mike-setup/test-seams"]
 # `ts-export` derives `ts_rs::TS` on the inspect-API response DTOs so the
 # frontend's TypeScript bindings are GENERATED from the Rust producers
 # instead of hand-authored beside them. Off by default — normal/release
@@ -37,6 +37,7 @@ mike-base = { path = "../mike-base" }
 mike-fleet = { path = "../mike-fleet" }
 mike-features = { path = "../mike-features" }
 mike-lessons = { path = "../mike-lessons" }
+mike-setup = { path = "../mike-setup" }
 anyhow = { workspace = true }
 arc-swap = "1"
 async-trait = { workspace = true }
@@ -45,13 +46,6 @@ bytes = { workspace = true }
 bytesize = { workspace = true }
 chrono = { workspace = true }
 clap = { version = "4", features = ["derive"] }
-# TUI control center (temet-ai/mike-private#50). Only mike consumes these, so they stay direct
-# crate deps rather than a workspace.dependencies entry, matching rust-embed
-# below. ratatui and crossterm move together — ratatui re-exports the crossterm
-# event types the TUI matches on, so a mismatched pair compiles two crossterms
-# and the types stop lining up.
-crossterm = "0.29"
-ratatui = "0.30"
 dashmap = { workspace = true }
 notify = { version = "8.2", default-features = false, features = ["macos_fsevent"] }
 directories = { workspace = true }
@@ -62,10 +56,6 @@ futures = "0.3"
 hex = { workspace = true }
 http-body-util = "0.1"
 humantime = { workspace = true }
-# Phase 1 — memory attribution. `getrusage(RUSAGE_SELF)` for peak RSS
-# in `crate::diagnostics::rss`. Already a transitive dep through tokio
-# / sqlx; explicit here is cheaper than peeling those features apart.
-libc = "0.2"
 metrics = "0.24"
 metrics-exporter-prometheus = { version = "0.18", default-features = false }
 mike-code = { path = "../mike-code" }
@@ -76,9 +66,6 @@ rustix = { version = "1.1.6", features = ["process", "fs"] }
 # consumes this, so it stays a direct crate dep rather than a
 # `[workspace.dependencies]` entry.
 mime_guess = "2"
-# The TLS-MITM sidecar, run from this binary as `mike forward`; also the single
-# source of the sidecar CA's location.
-proxy-forward = { path = "../proxy-forward" }
 regex = "1"
 reqwest = { workspace = true }
 rust-embed = "8"
@@ -93,12 +80,11 @@ tokio = { workspace = true }
 tokio-stream = "0.1"
 tokio-util = { version = "0.7", features = ["rt"] }
 toml = "1.1"
-toml_edit = { workspace = true }
 # Already present in the build graph transitively (via reqwest); promoted to
 # a direct dep so the mailbox `context` XSS guard (kind:url must be http(s))
 # parses with a real URL grammar instead of a hand-rolled prefix check. Only
 # mike consumes this, so it stays a direct crate dep per the workspace's
-# single-consumer convention (see `mime_guess`/`crossterm` above).
+# single-consumer convention (see `mime_guess` above).
 url = "2"
 # Optional: only compiled under `--features ts-export` (the Rust→TS type
 # generator). Default builds never pull it in. `no-serde-warnings` silences
@@ -121,8 +107,8 @@ uuid = { workspace = true }
 # (`crate::in_flight::register_for_tests`) without requiring callers to
 # pass `--features test-seams` on the cargo test command line.
 mike = { path = ".", features = ["test-seams"] }
-nix = { version = "0.32", default-features = false, features = ["user"] }
 futures = "0.3"
+libc = "0.2"
 insta = { version = "1", features = ["json"] }
 proptest = "1"
 proptest-derive = "0.9"
@@ -165,16 +151,8 @@ name = "release_contracts"
 path = "tests/release_contracts.rs"
 
 [[test]]
-name = "provider_setup_contracts"
-path = "tests/provider_setup_contracts.rs"
-
-[[test]]
 name = "stalled_stream_contracts"
 path = "tests/stalled_stream_contracts.rs"
-
-[[test]]
-name = "release_preflight"
-path = "tests/release_preflight.rs"
 
 [[test]]
 name = "state_store_inventory"

@@ -30,7 +30,7 @@ class TestTierContracts(unittest.TestCase):
                        "use crate::judge_worker::ownership_test_support::Fixture;"]:
             with self.subTest(source=source), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp)
-                path = root / "crates/mike/src/tui/new_test.rs"
+                path = root / "crates/mike-setup/src/tui/new_test.rs"
                 path.parent.mkdir(parents=True)
                 path.write_text(source)
                 spec = {**self.spec, "fixture_free_exceptions": {}}
@@ -58,7 +58,7 @@ class TestTierContracts(unittest.TestCase):
         for path in ["crates/mike/tests/schema/migration_checksums.rs",
                      "crates/mike/tests/release_contracts.rs",
                      "crates/mike/tests/cli/version.rs",
-                     "crates/mike/src/tui/input.rs"]:
+                     "crates/mike-setup/src/tui/input.rs"]:
             self.assertTrue(TIERS.source_is_fast(path, self.spec), path)
 
     def test_fast_facade_cannot_path_include_a_database_fixture_module(self):

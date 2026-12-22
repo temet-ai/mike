@@ -2,7 +2,7 @@
 title: Request flow — mike
 status: active
 created: 2026-05-22
-updated: 2026-12-13
+updated: 2026-12-22
 summary: Runtime request flow for the proxy bind (:9988) and the inspect API (:9989 and :9990), including the ordered mutation stages, the single-write request capture, the SSE capture pipeline, the response-replacing branches, and the Remote Control relay.
 ---
 
@@ -165,7 +165,7 @@ Where each gate lives — some stages answer `enabled()` from the resolved sessi
 
 How each one rewrites, when it does fire:
 
-The filter, lazy sections, reminder-on-token and read dedup edit a `serde_json::Value`, then `wire::splice::splice_edit` turns the difference into byte splices of the changed leaves, members and array items. Bytes outside those edits keep the client's key order and spelling ([#706](https://github.com/temet-ai/mike/issues/706)). When the splice cannot place an edit (a duplicate key, say), the stage leaves the body unchanged and records `<stage>_unspliceable`. The appender and the other stages below use their own byte-splice paths. Lazy sections, reminder-on-token and read dedup also stand aside with `<stage>_before_thinking` when a splice lands at or before the last message carrying a thinking block, in `system` or `tools` while any thinking exists, or anywhere when the continued reply carries thinking (`wire::splice::ThinkingFence`).
+The filter, lazy sections, reminder-on-token and read dedup edit a `serde_json::Value`, then `wire::splice::splice_edit` turns the difference into byte splices of the changed leaves, members and array items. Bytes outside those edits keep the client's key order and spelling ([#706](https://github.com/temet-ai/mike/issues/706)). In an array that lost or gained items, each edited item is matched to the original it shares most bytes with, so it keeps its own layout (`wire/splice_align.rs`). When the splice cannot place an edit (a duplicate key, or items that moved within a long changed stretch), the stage leaves the body unchanged and records `<stage>_unspliceable`. The appender and the other stages below use their own byte-splice paths. Lazy sections, reminder-on-token and read dedup also stand aside with `<stage>_before_thinking` when a splice lands at or before the last message carrying a thinking block, in `system` or `tools` while any thinking exists, or anywhere when the continued reply carries thinking (`wire::splice::ThinkingFence`).
 
 - **filter** `Rewrote` — splices the changed blocks; `filter_unspliceable` when it cannot. The text-block walker excludes thinking blocks; it has no thinking fence, since the rules edit the same bytes on every request.
 - **`lazy_sections`** — splices the stripped section and any re-injected reminder; `lazy_sections_unspliceable`, `lazy_sections_before_thinking`.
