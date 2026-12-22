@@ -4,7 +4,7 @@ use std::process::{Command, Output};
 use anyhow::{Context, Result};
 
 fn run(home: &Path, cwd: &Path, args: &[&str], envs: &[(&str, &str)]) -> Result<Output> {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_mike"));
+    let mut command = Command::new(crate::mike_program::mike_program()?);
     command
         .env_clear()
         .env("HOME", home)

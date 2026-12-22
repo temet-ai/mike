@@ -23,7 +23,7 @@ fn builds_with_its_queries(crate_folder: &Path) -> bool {
 
 #[test]
 fn crates_with_query_files_all_make_them_inputs_of_the_build() -> anyhow::Result<()> {
-    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let crates = Path::new("..");
     let mut left_out = Vec::new();
     for entry in fs::read_dir(crates)? {
         let folder = entry?.path();

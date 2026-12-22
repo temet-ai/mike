@@ -81,10 +81,6 @@ fn stop_owned(home: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn mike_bin() -> &'static str {
-    env!("CARGO_BIN_EXE_mike")
-}
-
 fn isolated_home() -> anyhow::Result<tempfile::TempDir> {
     use std::os::unix::fs::PermissionsExt;
     let base = if cfg!(target_os = "macos") {
@@ -209,7 +205,7 @@ async fn run_wrapper(
     inspect_addr: &str,
     args: &[&str],
 ) -> anyhow::Result<String> {
-    let mut cmd = Command::new(mike_bin());
+    let mut cmd = Command::new(crate::mike_program::mike_program()?);
     isolate(&mut cmd, data_dir);
     cmd.arg("claude").arg("--");
     for a in args {
@@ -350,7 +346,7 @@ async fn bare_invocation_serves() -> anyhow::Result<()> {
     let spa_addr = &unused_address()?;
     let home = isolated_home()?;
 
-    let mut command = Command::new(mike_bin());
+    let mut command = Command::new(crate::mike_program::mike_program()?);
     isolate(&mut command, home.path());
     let mut child = command
         .env("MIKE_LISTEN_ADDR", proxy_addr)

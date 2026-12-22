@@ -99,7 +99,6 @@ mike-launch = { path = "../mike-launch", features = ["test-seams"] }
 mike-knowledge = { path = "../mike-knowledge", features = ["test-seams"] }
 mike-features = { path = "../mike-features", features = ["test-seams"] }
 futures = "0.3"
-insta = { version = "1", features = ["json"] }
 proptest = "1"
 proptest-derive = "0.9"
 serial_test = { version = "4", default-features = false }

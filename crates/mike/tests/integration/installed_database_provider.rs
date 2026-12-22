@@ -83,7 +83,7 @@ async fn installed_provider_rejects_failed_migration_without_repairing_history()
 
 async fn assert_doctor_rejects_failed_ledger(database_url: &str) -> Result<()> {
     let home = tempfile::tempdir()?;
-    let output = tokio::process::Command::new(env!("CARGO_BIN_EXE_mike"))
+    let output = tokio::process::Command::new(crate::mike_program::mike_program()?)
         .args(["doctor", "--json"])
         .env_clear()
         .env("HOME", home.path())

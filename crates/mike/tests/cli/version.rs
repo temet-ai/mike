@@ -5,7 +5,7 @@ fn version_and_help_do_not_load_configuration() -> anyhow::Result<()> {
     let home = tempfile::tempdir()?;
     std::fs::write(home.path().join(".env"), "MIKE_MAX_REQUESTS=not-a-number\n")?;
     for arg in ["--version", "-V", "--help"] {
-        let output = Command::new(env!("CARGO_BIN_EXE_mike"))
+        let output = Command::new(crate::mike_program::mike_program()?)
             .arg(arg)
             .env_clear()
             .env("HOME", home.path())
@@ -39,7 +39,7 @@ fn build_info_ignores_invalid_configuration_and_is_read_only() -> anyhow::Result
     let poison = "planted-private-value = [invalid TOML\n";
     std::fs::write(&config, poison)?;
     std::fs::write(home.path().join(".env"), poison)?;
-    let output = Command::new(env!("CARGO_BIN_EXE_mike"))
+    let output = Command::new(crate::mike_program::mike_program()?)
         .arg("--build-info")
         .env_clear()
         .env("PATH", "")
@@ -78,7 +78,7 @@ fn build_info_ignores_invalid_configuration_and_is_read_only() -> anyhow::Result
 fn build_info_rejects_extra_arguments_before_loading_configuration() -> anyhow::Result<()> {
     let home = tempfile::tempdir()?;
     for args in [["--build-info", "serve"], ["--build-info", "--help"]] {
-        let output = Command::new(env!("CARGO_BIN_EXE_mike"))
+        let output = Command::new(crate::mike_program::mike_program()?)
             .args(args)
             .env_clear()
             .env("HOME", home.path())

@@ -7,7 +7,7 @@ use clap::Subcommand as _;
 const FIX: &str = "The guide is docs/user-guide; the user-guide-writer agent changes it.";
 
 fn repo_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+    mike_base::test_paths::crate_dir().join("../..")
 }
 
 fn read(path: &str) -> anyhow::Result<String> {

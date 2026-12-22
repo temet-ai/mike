@@ -15,6 +15,7 @@ fn script(path: &Path, body: &str) -> anyhow::Result<()> {
 
 struct Seat {
     root: tempfile::TempDir,
+    program: std::ffi::OsString,
 }
 
 impl Seat {
@@ -30,12 +31,15 @@ impl Seat {
             &root.path().join("shims").join(program),
             "echo shim-recursed; exit 99",
         )?;
-        Ok(Self { root })
+        Ok(Self {
+            root,
+            program: crate::mike_program::mike_program()?,
+        })
     }
 
     fn mike(&self, args: &[&str]) -> Command {
         let dir = self.root.path();
-        let mut command = Command::new(env!("CARGO_BIN_EXE_mike"));
+        let mut command = Command::new(&self.program);
         command
             .args(args)
             .env(

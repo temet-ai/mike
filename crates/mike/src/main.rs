@@ -55,7 +55,7 @@ fn main() -> anyhow::Result<()> {
     mike::launch::cli::fleet_settings::install();
     mike::feature_settings::install();
     embedded_migrations::install();
-    mike::launch::codex::built_from(env!("CARGO_MANIFEST_DIR"));
+    mike::launch::codex::built_from(option_env!("MIKE_BUILT_FROM"));
     let cli = Cli::parse();
     mike::user_config::observe_selected(cli.overrides.config.as_deref())?;
     if cli.overrides.boot_config_snapshot.is_some() && !matches!(cli.command, Some(Command::Serve))

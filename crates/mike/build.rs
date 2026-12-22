@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[path = "../build_identity.rs"]
 mod build_identity;
@@ -32,6 +32,19 @@ fn main() {
     }
 
     build_identity::emit_build_identity(&manifest_dir);
+    emit_built_from(&manifest_dir);
+}
+
+fn emit_built_from(manifest_dir: &Path) {
+    println!("cargo::rerun-if-env-changed=MIKE_BUILD_IDENTITY");
+    let installed = std::env::var("PROFILE").as_deref() == Ok("release")
+        || std::env::var("MIKE_BUILD_IDENTITY").as_deref() == Ok("git");
+    if installed {
+        println!(
+            "cargo::rustc-env=MIKE_BUILT_FROM={}",
+            manifest_dir.display()
+        );
+    }
 }
 
 fn emit_migrations_digest() {

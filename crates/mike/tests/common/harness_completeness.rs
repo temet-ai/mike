@@ -8,7 +8,7 @@ const CONCERNS: [&str; 5] = ["proxy", "integration", "e2e", "cli", "schema"];
 
 #[test]
 fn concern_harnesses_reference_every_source_exactly_once() -> anyhow::Result<()> {
-    let tests_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
+    let tests_dir = Path::new("tests");
 
     for concern in CONCERNS {
         let harness_path = tests_dir.join(format!("{concern}.rs"));

@@ -20,10 +20,6 @@ use anyhow::{Result, bail, ensure};
 use listing::{HostLabel, Listing};
 use rules::Violation;
 
-fn manifest_dir() -> &'static Path {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-}
-
 fn guard(path: &str, src: &str, listing: &Listing) -> Result<Vec<Violation>> {
     let scans = vec![scan::scan_source(path, src)?];
     rules::check(&scans, &[], listing)
@@ -51,9 +47,9 @@ fn label_host() -> String {
 
 #[test]
 fn session_tree_and_hostname_rules_hold() -> Result<()> {
-    let root = manifest_dir().join("../..");
+    let root = Path::new("../..");
     let tree = walk::load(&root)?;
-    let listing = Listing::load(&manifest_dir().join("tests/tree_guard.toml"))?;
+    let listing = Listing::load(Path::new("tests/tree_guard.toml"))?;
     let scans = tree
         .rust
         .iter()
