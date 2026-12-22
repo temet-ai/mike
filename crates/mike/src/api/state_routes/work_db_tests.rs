@@ -2,7 +2,7 @@ use reqwest::StatusCode;
 use serde_json::Value;
 
 use super::db_tests::{get, serve};
-use crate::wright::watch::scoped_work_fixture::delivery_due_an_hour_ago;
+use crate::wright::watch::scoped_work_test_support::delivery_due_an_hour_ago;
 
 fn delivery(rows: &Value) -> Value {
     rows.as_array()

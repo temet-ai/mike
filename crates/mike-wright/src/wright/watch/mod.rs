@@ -59,7 +59,7 @@ mod schedule_tests;
 #[cfg(test)]
 mod scheduled_job_checks_tests;
 #[cfg(any(test, feature = "test-seams"))]
-pub mod scoped_work_fixture;
+pub mod scoped_work_test_support;
 #[cfg(test)]
 mod scoped_work_tests;
 #[cfg(test)]

@@ -1,5 +1,5 @@
 use super::fixtures_tests::Db;
-use super::scoped_work_fixture::delivery_due_an_hour_ago;
+use super::scoped_work_test_support::delivery_due_an_hour_ago;
 
 #[tokio::test]
 async fn scoped_work_stuck_finds_old_ready_work_and_ignores_an_actor_that_is_off()
