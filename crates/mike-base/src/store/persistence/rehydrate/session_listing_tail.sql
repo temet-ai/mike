@@ -78,17 +78,19 @@
               LIMIT 1
          ) newest_status ON TRUE
          LEFT JOIN LATERAL (
-             -- Drive from classifications (session_id, kind_id='operator') so
-             -- idx_pk_classifications_session_kind enables seek+early-stop on
-             -- request_id ASC. kind_id resolved via uncorrelated subquery (runs
-             -- once). Mirrors the ae88b347 session_head fix.
+             -- Drive from classifications (session_id, kind_id) so
+             -- idx_pk_classifications_session_kind serves the seek. A session
+             -- is named after its first prompt, a person's or its launcher's.
+             -- Kind ids resolved via uncorrelated subquery (runs once).
+             -- Mirrors the ae88b347 session_head fix.
              SELECT COALESCE(ot.user_prompt, sr.human_prompt) AS user_prompt
                FROM (
                    SELECT pk_cls.request_id
                      FROM prompt_kinds.classifications pk_cls
                     WHERE pk_cls.session_id = ranked.id
-                      AND pk_cls.kind_id = (
-                          SELECT id FROM prompt_kinds.kinds WHERE code = 'operator'
+                      AND pk_cls.kind_id IN (
+                          SELECT id FROM prompt_kinds.kinds
+                           WHERE code IN ('operator', 'launcher-prompt')
                       )
                     ORDER BY pk_cls.request_id ASC
                     LIMIT 1

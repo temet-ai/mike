@@ -15,6 +15,8 @@ pub use span::{SpanTurn, TOOL_LINE_BYTES, cut_bytes, tool_line};
 #[cfg(test)]
 mod context_tests;
 #[cfg(test)]
+mod pending_launcher_tests;
+#[cfg(test)]
 mod span_tests;
 #[cfg(test)]
 pub mod tests;

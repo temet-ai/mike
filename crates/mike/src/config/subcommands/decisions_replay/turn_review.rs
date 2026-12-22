@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 
 use super::labelled::{self, Labelled};
 use super::point::{Judged, Prepared, ReplayPoint};
-use super::turn_judge::{facts, shape};
+use super::turn_judge::{asked_by_a_person, facts, shape};
 use crate::analysis::judge::jev::{self, Composed, POINT, QUESTION_SET, Shape};
 use crate::llm::decisions::point::Asked;
 use crate::store::persistence::PersistHandle;
@@ -98,7 +98,7 @@ pub(super) async fn load(
         .filter_map(|record| {
             let gold = gold(&record)?;
             let context = contexts.get(&record.operator_turn_id?)?.clone();
-            Some(Ready {
+            asked_by_a_person(&context).then_some(Ready {
                 record,
                 context,
                 gold,

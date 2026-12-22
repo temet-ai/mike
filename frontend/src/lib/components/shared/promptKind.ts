@@ -1,5 +1,6 @@
 export const KNOWN_KINDS = [
 	'operator',
+	'launcher-prompt',
 	'activity-label',
 	'hook-feedback',
 	'teammate-message',
@@ -24,6 +25,7 @@ export function isKnownKind(kind: string): kind is KnownPromptKind {
 
 export const KIND_CLASS: Record<KnownPromptKind, string> = {
 	operator: 'badge-nx badge-active',
+	'launcher-prompt': 'badge-nx badge-muted',
 	'activity-label': 'badge-nx badge-muted',
 	'hook-feedback': 'badge-nx badge-muted',
 	'teammate-message': 'badge-nx badge-muted',
@@ -43,6 +45,7 @@ export const KIND_CLASS: Record<KnownPromptKind, string> = {
 
 export const KIND_LABEL: Record<KnownPromptKind, string> = {
 	operator: 'OPERATOR',
+	'launcher-prompt': 'LAUNCHER PROMPT',
 	'activity-label': 'ACTIVITY LABEL',
 	'hook-feedback': 'HOOK FEEDBACK',
 	'teammate-message': 'TEAMMATE MESSAGE',
@@ -62,6 +65,8 @@ export const KIND_LABEL: Record<KnownPromptKind, string> = {
 
 export const KIND_TIP: Record<KnownPromptKind, string> = {
 	operator: 'A genuine operator-typed prompt.',
+	'launcher-prompt':
+		'A prompt written by the program that runs this session, such as TemeT or a print run, not operator-typed.',
 	'activity-label':
 		'Harness-generated activity-label probe ("describe your most recent action"), not operator-typed.',
 	'hook-feedback': 'Stop-hook feedback text injected by the harness, not operator-typed.',

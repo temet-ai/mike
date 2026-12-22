@@ -39,6 +39,7 @@ eligible AS (
               OR m.value->>'source_revision' IS DISTINCT FROM rev.source_revision)))
        AND ot.closed_at IS NOT NULL
        AND ot.closed_at < $3
+       AND f.prompt_kind = 'genuine'
        AND f.next_state <> 'pending'
        AND NOT EXISTS (
            SELECT 1 FROM memory.operator_turns st

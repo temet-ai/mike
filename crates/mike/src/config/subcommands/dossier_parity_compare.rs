@@ -203,7 +203,9 @@ pub(super) enum DispositionChange {
 pub(super) fn disposition_change(effect: CaptureEffect, now: TurnDisposition) -> DispositionChange {
     let now_opens = matches!(
         now,
-        TurnDisposition::OperatorTurn | TurnDisposition::MachineSegment
+        TurnDisposition::OperatorTurn
+            | TurnDisposition::LauncherTurn
+            | TurnDisposition::MachineSegment
     );
     match (effect.opened, now) {
         (true, TurnDisposition::Attach | TurnDisposition::Ignore) => {
