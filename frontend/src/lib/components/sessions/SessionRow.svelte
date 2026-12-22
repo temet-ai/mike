@@ -477,6 +477,11 @@
 		gap: 8px;
 	}
 	.ssn-detail-prompt {
+		display: -webkit-box;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 3;
+		line-clamp: 3;
+		overflow: hidden;
 		margin: 0;
 		font-size: var(--text-label);
 		line-height: 1.5;
