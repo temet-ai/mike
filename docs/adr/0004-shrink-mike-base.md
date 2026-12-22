@@ -11,11 +11,12 @@ summary: 67 of the last 82 merges that changed Rust also changed crates/mike-bas
 **Status: step 1 is decided and built, in the pull request that adds this record. Steps 2 to
 13 are not scheduled. Do not start one of them from this record.**
 
-All 13 steps together take an eighth off the mean build of a merge that compiles from scratch
-(148 of 1,186 seconds; steps 2 to 13 are 127 of them). Since #843, an edit in a checkout that has been built before compiles incrementally,
-and that took away most of the cost they were planned to save. Whether to do any of them is
-to be decided again, on figures measured with incremental builds. The first such figures are
-in [What it is worth](#what-it-is-worth), and
+All 13 steps together take about a ninth off the mean build of a merge that compiles from
+scratch (129 of 1,186 seconds; steps 2 to 13 are 118 of them). Since #843, an edit in a
+checkout that has been built before compiles incrementally, and that took away most of the
+cost they were planned to save. Whether to do any of them is to be decided again, on figures
+measured with incremental builds. The first such figures are in
+[What it is worth](#what-it-is-worth), and
 [A cut that would save more](#a-cut-that-would-save-more) says what they point to instead.
 
 It continues [ADR 0002](0002-split-crate-mike.md), which split one crate into eight, and
@@ -128,15 +129,20 @@ everything is about 1,350 s from scratch and 312 s incrementally.
 | | Last 82: change it | recompile all | from scratch | incremental | Last 200: change it | recompile all | from scratch | incremental |
 |---|---|---|---|---|---|---|---|---|
 | Today | 64 | 59 | 1,186 s (88%) | 276 s (88%) | 119 | 111 | 1,068 s (79%) | 249 s (80%) |
-| After step 1 | 62 | 57 | 1,166 s (87%) | 272 s (87%) | 116 | 109 | 1,059 s (79%) | 247 s (79%) |
-| After all 13 steps | **40 (49%)** | **32 (39%)** | 1,038 s (77%) | 244 s (78%) | **70 (35%)** | **58 (29%)** | 943 s (70%) | 222 s (71%) |
+| After step 1, as built | 62 | 58 | 1,175 s (87%) | 274 s (88%) | 115 | 110 | 1,063 s (79%) | 248 s (79%) |
+| After all 13 steps | **39 (48%)** | **34 (41%)** | 1,057 s (78%) | 248 s (79%) | **67 (34%)** | **60 (30%)** | 951 s (71%) | 224 s (72%) |
+
+Step 1 as planned would have left 57 merges that recompile everything, and saved 21 s from
+scratch instead of 12 s. The merge that makes the difference (#792) changed only a test
+fixture, and `mike-capture`'s tests now use that fixture too, so a change to it recompiles
+the test build of every crate.
 
 Counting migrations too, the way the 67 was counted, 58 of 82 merges would still put a
 file in the `mike-base` directory, because 48 of the 82 add a migration.
 
 Read the build columns with care. **The share of merges falls by more than a third; the mean
-build falls by an eighth**, in both kinds of build. Incrementally that eighth is 33 s, added up
-over the compiler runs: 4.5 s from step 1 and 28 s from the other twelve together. Most merges
+build falls by about a tenth**, in both kinds of build. Incrementally that is 29 s, added up
+over the compiler runs: 2.6 s from step 1 and 26 s from the other twelve together. Most merges
 also change `mike-features` or `mike-launch`, which have long chains of their own: if a change
 to `mike-base` had cost nothing at all, the mean would still be 801 s from scratch and 186 s
 incrementally. That is why steps 2 to 13 are not scheduled.
@@ -151,14 +157,16 @@ one-line edit in the same checkout, building the tests of that crate and running
 | `mike` | 57 s |
 | `mike-capture`, after step 1, the same line as the `mike-base` row | 3.5 s |
 
-If `mike-fleet` is removed, the counts do not change and both builds get cheaper: a mean of
-1,038 s today and 921 s after the plan. With `mike-setup` and `mike-wright` split out of
-`mike`, 1,163 s and 1,003 s. (All four are builds from scratch.)
+The variants here and under [Rejected](#rejected) were compared on the plan before step 1 was
+built, when it came to 1,038 s after all 13 steps. If `mike-fleet` is removed, the counts do
+not change and both builds get cheaper: a mean of 1,038 s today and 921 s after the plan. With
+`mike-setup` and `mike-wright` split out of `mike`, 1,163 s and 1,003 s. (All four are builds
+from scratch.)
 
 ### A cut that would save more
 
 With incremental builds the expensive crate is `crates/mike`, not `mike-base`
-(`scripts/base-replay --crates`, last 82 merges):
+(`scripts/base-replay --crates`, last 82 merges, before step 1):
 
 | Crate | Merges that change it | that rebuild it | One incremental rebuild | Mean per merge |
 |---|---|---|---|---|
@@ -178,7 +186,7 @@ Each one that contains the `mike` library takes about 3 s to link, however small
 **The cut is to move the tests of six small programs into `integration`:** `cli`, `schema`,
 `release_contracts`, `release_preflight`, `reminder_on_token` and `doctor_database_contracts`,
 3,200 lines in all. That removes six links, about 18 s in 81 of 82 merges. The best of the 13
-steps saves 4.5 s and steps 2 to 13 together save 28 s. It moves no production code and needs
+steps saves 4.5 s and steps 2 to 13 together save 26 s. It moves no production code and needs
 no crate and no trait.
 
 This is an estimate from the measured link times, and it is compiler time added up. The
@@ -258,25 +266,26 @@ out, for whoever decides again. Before starting one, measure again with incremen
 and compare it with [the cut that would save more](#a-cut-that-would-save-more).
 
 Each step would be one pull request that leaves `main` working and is worth having alone.
-They are ordered by what the replay says is the largest saving available at that point, so a
-saving depends on the steps before it. The files of each step are in
+They were ordered by what the replay said was the largest saving available at that point, so a
+saving depends on the steps before it. The last two columns were worked out again on the tree
+with step 1 in it. The files of each step are in
 [`0004-base-homes.json`](0004-base-homes.json).
 
 | # | Step | Main files (under `crates/mike-base/src`) | Goes to | Lines | References to cut | Merges of 82 that change / recompile `mike-base` | Mean build saved per merge, from scratch / incremental |
 |---|---|---|---|---|---|---|---|
-| 1 | Capture writer | `store/persistence/{request_write*, request_record*, request_snapshot*, request_admission, turn_lifecycle, agent_instance_capture}` | `mike-capture` | 3,400 | 32 | 62 / 57 | 21 s / 4.5 s |
-| 2 | Lessons and held blocks | `lesson_cache`, `lesson_shape`, `held_blocks` | `mike-lessons`, `mike-features` | 2,500 | 34 | 59 / 54 | 16 s / 3.7 s |
-| 3 | Settings by owner | `settings/meta_*`, `settings/overlay_apply*`, `config/overrides*` | the crate that reads each | 6,700 | 16 | 58 / 53 | 9 s / 2.0 s |
-| 4 | LLM clients | `llm/{openrouter, side_call, claude, codex, agy, limiter, budget, key}`, `anthropic_cli` | `mike-features` | 10,400 | 124 | 56 / 51 | 12 s / 2.5 s |
-| 5 | Requests in progress | `store/{updater, request_stub, held_requests, placement_held, terminal_snapshot}`, `in_flight` | `mike-features`, `mike-capture` | 3,300 | 16 | 55 / 49 | 14 s / 2.9 s |
-| 6 | Placing sessions | `store/persistence/{project_state/*, session_tree, location_*}`, `workspace` | `mike-capture` | 3,000 | 60 | 53 / 46 | 15 s / 3.4 s |
-| 7 | Worker roles | `worker_roles`, `store/persistence/{worker_leases, scoped_work}`, `client_takes` | `mike-knowledge`, `mike-features` | 1,900 | 20 | 49 / 42 | 20 s / 4.5 s |
-| 8 | Wire and extraction | `wire`, `extract`, `sse`, `conversation` | `mike-features` | 5,200 | 28 | 48 / 39 | 7 s / 1.6 s |
-| 9 | Turn search | `store/persistence/{operator_turns, content_search}`, `analysis/embeddings` | `mike-knowledge` | 3,500 | 12 | 45 / 36 | 13 s / 2.9 s |
-| 10 | Upkeep of stored rows | `store/persistence/{*_backfill, *_repair, sent_content, messages}` | `mike-capture` | 6,600 | none new | 44 / 35 | 4 s / 0.8 s |
-| 11 | Session state | `session_state`, `store/persistence/session_state` | `mike-capture` | 700 | 20 | 43 / 34 | 9 s / 2.0 s |
-| 12 | Machine state | `machine_state`, `mike_state`, `store/persistence/state` | `mike-features`, `mike-knowledge` | 3,100 | none new | 41 / 33 | 5 s / 1.1 s |
-| 13 | What is left | `resolvers`, `agents`, `metrics`, `web_base` and other small modules | `mike-features`, `mike-knowledge` | 5,000 | none new | 40 / 32 | 3 s / 0.7 s |
+| 1 | Capture writer | `store/persistence/{request_write*, request_record*, request_snapshot*, request_admission, turn_lifecycle, agent_instance_capture}` | `mike-capture` | 3,400 | 32 | 62 / 58 | 12 s / 2.6 s |
+| 2 | Lessons and held blocks | `lesson_cache`, `lesson_shape`, `held_blocks` | `mike-lessons`, `mike-features` | 2,500 | 34 | 59 / 55 | 16 s / 3.7 s |
+| 3 | Settings by owner | `settings/meta_*`, `settings/overlay_apply*`, `config/overrides*` | the crate that reads each | 6,700 | 16 | 58 / 54 | 9 s / 2.0 s |
+| 4 | LLM clients | `llm/{openrouter, side_call, claude, codex, agy, limiter, budget, key}`, `anthropic_cli` | `mike-features` | 10,400 | 124 | 56 / 52 | 11 s / 2.4 s |
+| 5 | Requests in progress | `store/{updater, request_stub, held_requests, placement_held, terminal_snapshot}`, `in_flight` | `mike-features`, `mike-capture` | 3,300 | 16 | 55 / 51 | 5 s / 1.1 s |
+| 6 | Placing sessions | `store/persistence/{project_state/*, session_tree, location_*}`, `workspace` | `mike-capture` | 3,000 | 60 | 53 / 48 | 15 s / 3.3 s |
+| 7 | Worker roles | `worker_roles`, `store/persistence/{worker_leases, scoped_work}`, `client_takes` | `mike-knowledge`, `mike-features` | 1,900 | 20 | 49 / 44 | 20 s / 4.5 s |
+| 8 | Wire and extraction | `wire`, `extract`, `sse`, `conversation` | `mike-features` | 5,200 | 28 | 47 / 41 | 8 s / 1.8 s |
+| 9 | Turn search | `store/persistence/{operator_turns, content_search}`, `analysis/embeddings` | `mike-knowledge` | 3,500 | 12 | 44 / 38 | 13 s / 2.8 s |
+| 10 | Upkeep of stored rows | `store/persistence/{*_backfill, *_repair, sent_content, messages}` | `mike-capture` | 6,600 | none new | 43 / 37 | 4 s / 0.8 s |
+| 11 | Session state | `session_state`, `store/persistence/session_state` | `mike-capture` | 700 | 20 | 42 / 36 | 9 s / 2.0 s |
+| 12 | Machine state | `machine_state`, `mike_state`, `store/persistence/state` | `mike-features`, `mike-knowledge` | 3,100 | none new | 40 / 35 | 5 s / 1.0 s |
+| 13 | What is left | `resolvers`, `agents`, `metrics`, `web_base` and other small modules | `mike-features`, `mike-knowledge` | 5,000 | none new | 39 / 34 | 3 s / 0.6 s |
 
 **The check for every step** is the same three things:
 
@@ -321,6 +330,9 @@ The last row is from the slow first builds described at the top, not from the se
   writer are in `mike-capture`'s `cross_crate_tests`; four files that need a feature as well
   are in `crates/mike`'s. Two test helpers in `mike-launch` and one in `mike-features` now
   seed their request row with SQL. No test was dropped.
+- **The older write path.** Since #758 only tests call `insert_request_initial`. It moved with
+  the writer and is now compiled only for tests, in `request_write_test_seams.rs`. About 90 test
+  calls still write their rows through it and not the way `mike serve` does.
 - `.sqlx/` did not change, and `scripts/crate-plan` counts no reference more than before.
 
 ## What it costs

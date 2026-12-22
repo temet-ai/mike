@@ -97,7 +97,7 @@ where
 }
 
 #[cfg(any(test, feature = "test-seams"))]
-#[path = "fixture.rs"]
+#[path = "test_fixture.rs"]
 pub mod fixture;
 #[cfg(test)]
 mod unresolved_function_db_tests;

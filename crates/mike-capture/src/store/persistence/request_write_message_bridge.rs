@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use super::PersistError;
 use super::messages;
 use super::sent_content;
+#[cfg(any(test, feature = "test-seams"))]
 use super::session_locks;
 use crate::store::models::InterceptedRequest;
 
@@ -30,6 +31,7 @@ impl BridgePlan {
     }
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 async fn stamp_predecessor_and_request_number(
     tx: &mut sqlx::PgConnection,
     (request_db_id, agent_instance_id): (i64, Option<i64>),
@@ -49,6 +51,7 @@ async fn stamp_predecessor_and_request_number(
     Ok(())
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 const STAMP_IN_SEND_ORDER: &str = "WITH mine AS (
              SELECT id, created_at, request_number
                FROM requests.requests
@@ -163,6 +166,7 @@ pub async fn write_message_bridge(
     .await
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 pub async fn write_message_dedup_bridge(
     tx: &mut sqlx::PgConnection,
     req: &InterceptedRequest,

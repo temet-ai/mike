@@ -4,7 +4,7 @@ use super::PersistError;
 use super::capture_classification::classify_author_kind;
 use super::session_tree::{Admission, Sighting, admit};
 use super::{reconstruct, sent_content, text_sanitize};
-use crate::store::models::{self, InterceptedRequest};
+use crate::store::models::InterceptedRequest;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RowInsert {
@@ -93,11 +93,12 @@ impl<'a> RequestEnvelopePrep<'a> {
     }
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 pub fn fallback_id_skip_outcome(
     id_mode: IdMode,
     req: &InterceptedRequest,
 ) -> Option<RequestInsertOutcome> {
-    if matches!(id_mode, IdMode::Ensure) && models::is_fallback(req.id.as_u64()) {
+    if matches!(id_mode, IdMode::Ensure) && crate::store::models::is_fallback(req.id.as_u64()) {
         tracing::warn!(
             request_id = req.id.as_u64(),
             "skipping initial persist for fallback request id: its first write failed, capture_retry owns it"
@@ -123,6 +124,7 @@ pub async fn resolve_capture_session_and_project(
     admit(&mut *tx, &sighting).await
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 async fn insert_requests_row_mint(
     tx: &mut sqlx::PgConnection,
     req: &InterceptedRequest,
@@ -190,6 +192,7 @@ async fn insert_requests_row_mint(
     Ok(returned_id)
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 async fn insert_requests_row_ensure(
     tx: &mut sqlx::PgConnection,
     req: &InterceptedRequest,
@@ -261,6 +264,7 @@ async fn insert_requests_row_ensure(
     Ok(returned_id)
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 pub async fn insert_requests_row(
     tx: &mut sqlx::PgConnection,
     req: &InterceptedRequest,

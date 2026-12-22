@@ -26,6 +26,8 @@ pub mod request_write_aux;
 pub mod request_write_capture_integrity_tests;
 pub mod request_write_message_bridge;
 pub mod request_write_orchestrator;
+#[cfg(any(test, feature = "test-seams"))]
+pub mod request_write_test_seams;
 #[cfg(test)]
 pub mod request_write_tests_author_kind;
 #[cfg(test)]

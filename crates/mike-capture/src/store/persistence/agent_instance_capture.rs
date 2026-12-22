@@ -7,6 +7,7 @@ pub fn inherits_dispatch_turn(req: &InterceptedRequest) -> bool {
     is_subagent_origin(&req.turn_origin) || req.claude_code_agent_id.is_some()
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 pub async fn attribute_inline_agent_instance(
     tx: &mut sqlx::PgConnection,
     req: &InterceptedRequest,
@@ -65,6 +66,7 @@ pub async fn write_inline_agent_instance(
     }
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 pub async fn bind_unstamped_request_to_instance(
     tx: &mut sqlx::PgConnection,
     request_db_id: i64,

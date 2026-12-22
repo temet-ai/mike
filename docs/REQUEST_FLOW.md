@@ -230,7 +230,7 @@ A captured request is INSERTed into `requests.requests` exactly once, when it co
 
 **Reading an in-flight request.** `GET /api/sessions/{id}/requests` (`session_detail.rs`) and `GET /api/requests` (`request_summary.rs`, `list_requests`) merge in the session's in-flight requests from the `RequestStore` (`crates/mike/src/api/handlers/in_flight_requests.rs`): first on the first page for descending order, at the end of the last page for ascending. The stream chunks endpoint and the accumulated text read the held blocks for a request whose row is not written yet. `get_request` reads memory first.
 
-`insert_request_initial` (`IdMode::Ensure`) and `snapshot_request` remain for the repair and backfill paths and tests; `STAMP_IN_SEND_ORDER` applies only on that path.
+`insert_request_initial` (`IdMode::Ensure`) and `snapshot_request` are compiled only for tests; `STAMP_IN_SEND_ORDER` applies only on that path.
 
 A follow-up request minted by the gated forwarder follows the same pattern: it is reserved and held in memory inside `correction.rs`, and written once when its own `spawn_response_tee` store updater reaches the stream's end.
 

@@ -21,7 +21,7 @@ mod shape_db_tests;
 mod place_db_tests;
 
 #[cfg(any(test, feature = "test-seams"))]
-#[path = "tree_fixture.rs"]
+#[path = "tree_test_fixture.rs"]
 pub mod tree_fixture;
 
 #[cfg(test)]

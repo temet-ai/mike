@@ -199,6 +199,10 @@ class Replay:
             near = [p for p in self.base if p.startswith(stem + "/") or p == stem + ".rs"]
             if near:
                 return near[0]
+            for crate in self.plan["crates_added"]:
+                moved = f"crates/{crate}/src/{stem[len(BASE):]}"
+                if any(p.startswith(moved + "/") or p == moved + ".rs" for p in self.kinds):
+                    return crate
             stem = os.path.dirname(stem)
         return "mike-base"
 
@@ -244,7 +248,7 @@ class Replay:
     def crates_table(self):
         rows, (full, incr) = self.rebuilds({})[:WINDOWS[0]], [self.seconds({}, kind) for kind in KINDS]
         own = [{p.split("/")[1] if p.startswith("crates/") else p for _, p in m} for m in self.merges[:len(rows)]]
-        for crate in sorted(incr, key=incr.get, reverse=True):
+        for crate in sorted(self.deps, key=incr.get, reverse=True):
             times = sum(crate in built for *_, built in rows)
             yield (f"{crate:16}{sum(crate in c for c in own):8}{times:9}{full[crate]:8.0f} s{incr[crate]:7.0f} s"
                    f"{times * full[crate] / len(rows):8.0f} s{times * incr[crate] / len(rows):7.0f} s")
@@ -270,7 +274,7 @@ def main():
             print(f"{count:4} together  {a} + {b}")
         return
     if args.crates:
-        print(f"{'of the last 82 merges':16}{'change':>3} rebuild    full   incr  full/merge  incr/merge")
+        print(f"{'of the last 82':16}{'change':>8}  rebuild    full   incr  full/merge  incr/merge")
         print("\n".join(replay.crates_table()))
         return
     print(f"{'':28}" + " |".join(f"{'last ' + str(n):>8}: touch recompile full incr" for n in WINDOWS))
