@@ -1,7 +1,9 @@
 use super::dedupe::Embedded;
 use super::relate::{self, NewLessonContext, RelateAnswer, WriteTimeVerdict};
 use super::relate_pick::{self, Jev};
-use super::{ProposerDeps, ProposerReport, WriteOutcome, embedding_for_rule, guidance, write};
+use super::{
+    ProposerDeps, ProposerReport, WriteOutcome, embedding_for_rule, finish_checks, guidance, write,
+};
 use crate::bounded_map::BoundedMap;
 use crate::llm::decisions::record::DecisionSubject;
 use crate::store::persistence::lessons::proposals::ProposalSource;
@@ -35,12 +37,13 @@ async fn retry_one(deps: &ProposerDeps<'_>, report: &mut ProposerReport, saved: 
     }
 }
 
-async fn model_answer(
-    deps: &ProposerDeps<'_>,
-    rule: &str,
-    neighbours: &[NeighbourLesson],
-    shown: &[GuidanceRow],
-) -> Result<RelateAnswer, String> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Spend {
+    FromTheDay,
+    Uncounted,
+}
+
+async fn take_from_the_day(deps: &ProposerDeps<'_>) -> Result<(), String> {
     let daily_limit = deps
         .settings
         .quiet
@@ -54,6 +57,19 @@ async fn model_answer(
         .map_err(|e| e.to_string())?;
     if !reserved {
         return Err("the lesson proposer's daily call budget is spent; the write-time decision waits for the next tick".to_owned());
+    }
+    Ok(())
+}
+
+async fn model_answer(
+    deps: &ProposerDeps<'_>,
+    rule: &str,
+    neighbours: &[NeighbourLesson],
+    shown: &[GuidanceRow],
+    spend: Spend,
+) -> Result<RelateAnswer, String> {
+    if spend == Spend::FromTheDay {
+        take_from_the_day(deps).await?;
     }
     let system = &deps.settings.prompts.relate;
     let max_chars = deps.settings.max_chars;
@@ -69,6 +85,7 @@ async fn decided_answer(
     rule: &str,
     neighbours: &[NeighbourLesson],
     shown: &[GuidanceRow],
+    spend: Spend,
 ) -> Result<RelateAnswer, String> {
     let subject = DecisionSubject {
         session_id: Some(saved.candidate.session_id),
@@ -82,10 +99,10 @@ async fn decided_answer(
         None => None,
     };
     let Some(mut answer) = decided else {
-        return model_answer(deps, rule, neighbours, shown).await;
+        return model_answer(deps, rule, neighbours, shown, spend).await;
     };
     if relate_pick::needs_replacement(&answer) {
-        answer.replacement = model_answer(deps, rule, neighbours, shown)
+        answer.replacement = model_answer(deps, rule, neighbours, shown, spend)
             .await
             .map(|m| m.replacement)
             .unwrap_or_default();
@@ -93,14 +110,12 @@ async fn decided_answer(
     Ok(answer)
 }
 
-async fn related_verdict(
+pub async fn nearest_lessons(
     deps: &ProposerDeps<'_>,
     saved: &SavedProposal,
-    rule: &str,
     embedded: &Embedded,
-) -> Result<WriteTimeVerdict, String> {
-    let neighbours = deps
-        .persist
+) -> Result<Vec<NeighbourLesson>, String> {
+    deps.persist
         .lessons()
         .find_lesson_neighbours(NeighbourSearch {
             project_id: saved.candidate.project_id,
@@ -111,15 +126,24 @@ async fn related_verdict(
             limit: relate::NEIGHBOUR_LIMIT,
         })
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| e.to_string())
+}
+
+pub async fn related_verdict(
+    deps: &ProposerDeps<'_>,
+    saved: &SavedProposal,
+    rule: &str,
+    neighbours: &[NeighbourLesson],
+    spend: Spend,
+) -> Result<WriteTimeVerdict, String> {
     let shown = guidance::closest_to_text(deps, saved.candidate.project_id, rule).await;
-    let answer = decided_answer(deps, saved, rule, &neighbours, &shown).await?;
+    let answer = decided_answer(deps, saved, rule, neighbours, &shown, spend).await?;
     let context = NewLessonContext {
         source: saved.candidate.source.clone(),
         source_turn_id: saved.candidate.operator_turn_id,
         max_chars: deps.settings.max_chars,
     };
-    let verdict = relate::resolve(&answer, &neighbours, &shown, &context);
+    let verdict = relate::resolve(&answer, neighbours, &shown, &context);
     for note in &verdict.notes {
         tracing::warn!(
             source = ?saved.candidate.source,
@@ -144,7 +168,7 @@ static PROD_ANSWERS: std::sync::LazyLock<BoundedMap<ProposalSource, bool>> =
 
 async fn is_prod_message(deps: &ProposerDeps<'_>, saved: &SavedProposal) -> bool {
     let candidate = &saved.candidate;
-    if candidate.source.interjection_id().is_some() {
+    if candidate.source.verdict_id().is_none() {
         return false;
     }
     let Some(message) = candidate.correcting_message.as_deref() else {
@@ -184,19 +208,37 @@ pub async fn apply_saved(
     let rule = wants_relation(deps, saved, prod);
     let embedded = embedding_for_rule(deps.embedding, rule.as_deref()).await;
     let verdict = match (rule.as_deref(), &embedded) {
-        (Some(rule), Some(embedded)) => Some(related_verdict(deps, saved, rule, embedded).await?),
+        (Some(rule), Some(embedded)) => {
+            if saved.candidate.source.finish_check_turn_id().is_some() {
+                return finish_checks::apply(deps, saved, rule, embedded).await;
+            }
+            let near = nearest_lessons(deps, saved, embedded).await?;
+            Some(related_verdict(deps, saved, rule, &near, Spend::FromTheDay).await?)
+        }
         _ => None,
     };
-    let stored_embedding = match verdict.as_ref().and_then(WriteTimeVerdict::replacement) {
-        Some(replacement) => embedding_for_rule(deps.embedding, Some(replacement)).await,
-        None => embedded,
-    };
+    write_down(deps, saved, prod, embedded.as_ref(), verdict.as_ref()).await
+}
+
+pub async fn write_down(
+    deps: &ProposerDeps<'_>,
+    saved: &SavedProposal,
+    prod: bool,
+    embedded: Option<&Embedded>,
+    verdict: Option<&WriteTimeVerdict>,
+) -> Result<WriteOutcome, String> {
+    let replacement = verdict.and_then(WriteTimeVerdict::replacement);
+    let replacement_embedded = embedding_for_rule(deps.embedding, replacement).await;
     let decision = write::Decision {
         prod,
         candidate: &saved.candidate,
         proposed: &saved.proposed,
-        embedding: stored_embedding.as_ref(),
-        verdict: verdict.as_ref(),
+        embedding: if replacement.is_some() {
+            replacement_embedded.as_ref()
+        } else {
+            embedded
+        },
+        verdict,
         model: &saved.model,
         cost_usd: saved.cost_usd,
         generation_id: saved.generation_id.as_deref(),

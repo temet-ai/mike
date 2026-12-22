@@ -192,6 +192,7 @@ fn planned(
             "decision": relation.code(),
             "verdict_id": context.source.verdict_id(),
             "interjection_id": context.source.interjection_id(),
+            "finish_check_turn_id": context.source.finish_check_turn_id(),
             "new_source_turn_id": context.source_turn_id,
             "first_seen_at": neighbour.created_at,
             "related": {

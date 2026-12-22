@@ -29,6 +29,7 @@ pub async fn run_full_pass(deps: &ProposerDeps<'_>) -> FullPass {
             pass.proposer.evidence_only += r.evidence_only;
             pass.proposer.awaiting_embedding += r.awaiting_embedding;
             pass.proposer.awaiting_project += r.awaiting_project;
+            pass.proposer.awaiting_repeat += r.awaiting_repeat;
             pass.proposer.errors += r.errors;
             pass.proposer.budget_exhausted |= r.budget_exhausted;
         }

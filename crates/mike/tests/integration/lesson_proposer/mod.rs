@@ -1,5 +1,6 @@
 use mike::store::persistence::dossier_repo::DossierPersist as _;
 mod api_tests;
+mod finish_check_tests;
 mod interjection_tests;
 mod placement_tests;
 mod relate_flow_tests;

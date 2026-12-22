@@ -33,12 +33,19 @@ See design-spec.md §6.
 		convention: 'Convention'
 	};
 
-	const REASONS: { reason: RejectReason; text: string }[] = [
-		{ reason: 'not_a_correction', text: "This wasn't something I was correcting" },
+	const isFind = $derived((data.lesson?.foundMissing ?? null) !== null);
+	const rationaleHeading = $derived(
+		isFind ? 'Why the judge made this a rule' : 'Why the judge called this a correction'
+	);
+	const REASONS = $derived<{ reason: RejectReason; text: string }[]>([
+		{
+			reason: 'not_a_correction',
+			text: isFind ? 'Nothing was left out here' : "This wasn't something I was correcting"
+		},
 		{ reason: 'too_specific', text: 'Too specific to be a general rule' },
 		{ reason: 'wrong', text: 'Just wrong' },
 		{ reason: 'other', text: 'Something else' }
-	];
+	]);
 
 	type OpenKey = 'rationale' | 'similar' | 'reinforcing';
 
@@ -222,16 +229,20 @@ See design-spec.md §6.
 							<EvalQuote who="claude" scroll heading="How the turn ended">
 								<p class="les-quote">{lesson.assistantEndingText}</p>
 							</EvalQuote>
-							<EvalQuote who="you" key heading="Your correction">
+							<EvalQuote
+								who={isFind ? 'claude' : 'you'}
+								key
+								heading={isFind ? 'What the session found missing' : 'Your correction'}
+							>
 								{#snippet meta()}<a class="les-link" href={lesson.sessionHref}>
 										{lesson.sessionTitle}
 									</a>{/snippet}
-								<p class="les-quote">{lesson.correctingQuote}</p>
+								<p class="les-quote">{isFind ? lesson.foundMissing : lesson.correctingQuote}</p>
 							</EvalQuote>
 						</div>
 					</section>
 
-					<section aria-label="Why the judge called this a correction">
+					<section aria-label={rationaleHeading}>
 						<div class="band-hd-wrap">
 							<button
 								type="button"
@@ -241,7 +252,7 @@ See design-spec.md §6.
 								onclick={() => toggleOpen('rationale')}
 							>
 								<DisclosureMarker open={open.rationale} size={10} />
-								<span class="machine les-hd">Why the judge called this a correction</span>
+								<span class="machine les-hd">{rationaleHeading}</span>
 							</button>
 						</div>
 						{#if open.rationale}

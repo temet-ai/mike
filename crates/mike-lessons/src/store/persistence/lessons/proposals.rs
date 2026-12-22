@@ -1,3 +1,4 @@
+pub mod finish_checks;
 pub mod interjections;
 pub mod queue;
 pub mod source;
@@ -50,7 +51,7 @@ impl CorrectionCandidate {
     pub fn is_confident(&self, min_confidence: f32) -> bool {
         match self.source {
             ProposalSource::Verdict(_) => self.confidence >= min_confidence,
-            ProposalSource::Interjection { .. } => true,
+            ProposalSource::Interjection { .. } | ProposalSource::FinishCheck(_) => true,
         }
     }
 }
@@ -73,8 +74,8 @@ pub async fn insert_evidence(
     let id = sqlx::query_scalar!(
         "INSERT INTO memory.lesson_proposal_evidence
             (lesson_id, verdict_id, operator_turn_id, similar_corrections, model, cost_usd, generation_id, reason,
-             interjection_id)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+             interjection_id, finish_check_turn_id)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
             ON CONFLICT (verdict_id) DO UPDATE
             SET lesson_id = EXCLUDED.lesson_id, similar_corrections = EXCLUDED.similar_corrections,
                 model = EXCLUDED.model, cost_usd = EXCLUDED.cost_usd,
@@ -93,6 +94,7 @@ pub async fn insert_evidence(
         ev.generation_id,
         ev.reason,
         ev.source.interjection_id(),
+        ev.source.finish_check_turn_id(),
     )
     .fetch_one(&mut *conn)
     .await?;
@@ -108,10 +110,12 @@ async fn settle_source(
     sqlx::query!(
         "UPDATE memory.lesson_proposal_jobs
          SET status = CASE WHEN $2::bigint IS NULL THEN 'rejected' ELSE 'applied' END,
-             updated_at = NOW() WHERE verdict_id = $1 OR interjection_id = $3",
+             updated_at = NOW()
+         WHERE verdict_id = $1 OR interjection_id = $3 OR finish_check_turn_id = $4",
         source.verdict_id(),
         lesson_id,
         source.interjection_id(),
+        source.finish_check_turn_id(),
     )
     .execute(&mut *conn)
     .await?;

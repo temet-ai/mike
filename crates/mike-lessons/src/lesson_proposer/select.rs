@@ -38,3 +38,15 @@ pub async fn select_interjections(
         .select_interjection_candidates(since, fetch_limit(settings.max_per_day))
         .await
 }
+
+pub async fn select_finish_checks(
+    persist: &PersistHandle,
+    settings: &ProposerSettings,
+) -> Result<Vec<CorrectionCandidate>, crate::store::persistence::PersistError> {
+    let since = Utc::now() - Duration::days(CANDIDATE_LOOKBACK_DAYS);
+    let lessons = persist.lessons();
+    let unread = lessons
+        .unread_finish_check_finds(since, settings.finish_checks.max_per_day)
+        .await?;
+    persist.lessons().finish_check_candidates(&unread).await
+}

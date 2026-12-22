@@ -20,8 +20,21 @@ pub enum WriteOutcome {
     EvidenceOnly,
     AwaitingEmbedding,
     SessionHasNoProject,
+    AwaitingRepeat,
     Created { lesson_id: i64, promoted: bool },
     Reinforced { lesson_id: i64, promoted: bool },
+}
+
+impl WriteOutcome {
+    pub fn lesson_id(self) -> Option<i64> {
+        match self {
+            Self::Created { lesson_id, .. } | Self::Reinforced { lesson_id, .. } => Some(lesson_id),
+            Self::EvidenceOnly
+            | Self::AwaitingEmbedding
+            | Self::SessionHasNoProject
+            | Self::AwaitingRepeat => None,
+        }
+    }
 }
 
 pub struct Decision<'a> {

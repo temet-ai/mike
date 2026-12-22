@@ -237,6 +237,23 @@ pub struct InterjectionsBackfillArgs {
 }
 
 #[derive(Debug, Clone, Args)]
+pub struct FinishCheckLessonsArgs {
+    #[arg(
+        long,
+        default_value_t = 200,
+        help = "Read at most this many finds, oldest first, from the last 30 days"
+    )]
+    pub limit: i64,
+    #[arg(
+        long,
+        help = "Print the whole text of what each session found missing under its rule"
+    )]
+    pub texts: bool,
+    #[arg(long, help = "Print JSON, always with the whole texts")]
+    pub json: bool,
+}
+
+#[derive(Debug, Clone, Args)]
 pub struct DossierRenderArgs {
     #[arg(long, required_unless_present = "e_parity")]
     pub session: Option<String>,

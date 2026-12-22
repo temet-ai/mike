@@ -3,6 +3,8 @@ use crate::store::persistence::eval_repo::EvalPersist as _;
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
 #[path = "proposals_allowance_tests.rs"]
 mod allowance;
+#[path = "proposals_finish_check_tests.rs"]
+mod finish_checks;
 #[path = "proposals_interjection_tests.rs"]
 mod interjection;
 #[path = "proposals_placement_tests.rs"]

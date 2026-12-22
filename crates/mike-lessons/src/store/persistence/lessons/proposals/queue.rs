@@ -39,8 +39,8 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         sqlx::query!(
             "INSERT INTO memory.lesson_proposal_jobs
                 (verdict_id, candidate, proposed, \"similar\", model, cost_usd, generation_id, status,
-                 interjection_id)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, 'awaiting_embedding', $8)
+                 interjection_id, finish_check_turn_id)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, 'awaiting_embedding', $8, $9)
              ON CONFLICT DO NOTHING",
             saved.candidate.source.verdict_id(),
             sqlx::types::Json(&saved.candidate) as _,
@@ -50,6 +50,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
             saved.cost_usd,
             saved.generation_id.as_deref(),
             saved.candidate.source.interjection_id(),
+            saved.candidate.source.finish_check_turn_id(),
         )
         .execute(&mut *tx)
         .await?;
@@ -100,7 +101,8 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
              FROM memory.lesson_proposal_jobs j
              LEFT JOIN memory.turn_verdicts v ON v.id = j.verdict_id
              LEFT JOIN memory.interjections i ON i.id = j.interjection_id
-             JOIN sessions.sessions s ON s.id = COALESCE(v.session_id, i.session_id)
+             LEFT JOIN memory.operator_turns c ON c.id = j.finish_check_turn_id
+             JOIN sessions.sessions s ON s.id = COALESCE(v.session_id, i.session_id, c.session_id)
              WHERE j.status = 'awaiting_embedding' AND j.next_attempt_at <= NOW()
                AND s.project_id <> projects.sentinel_id()
              ORDER BY j.updated_at, j.id LIMIT $1"#,
@@ -116,9 +118,10 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
             "UPDATE memory.lesson_proposal_jobs SET updated_at = NOW(),
                 retry_count = least(retry_count + 1, 16),
                 next_attempt_at = NOW() + make_interval(secs => least(3600, 15 * power(2, least(retry_count + 1, 12))::integer))
-             WHERE verdict_id = $1 OR interjection_id = $2",
+             WHERE verdict_id = $1 OR interjection_id = $2 OR finish_check_turn_id = $3",
             source.verdict_id(),
             source.interjection_id(),
+            source.finish_check_turn_id(),
         )
         .execute(&self.pool)
         .await?;
