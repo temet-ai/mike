@@ -12,14 +12,8 @@
 	import { fixSegments } from './fixLinks';
 	import { sastText, windowRange, type Segment } from './jobClock';
 	import ScheduledJobLane from './ScheduledJobLane.svelte';
-	import {
-		openAlarmCount,
-		fixText,
-		namedCauseFix,
-		rowView,
-		runsOnAnotherMachine
-	} from './scheduledJobs';
-	import { lastRunFailed } from '$lib/scheduledJobStatus';
+	import { fixText, namedCauseFix, rowView, runsOnAnotherMachine } from './scheduledJobs';
+	import { lastRunFailed, textReportsAlarm } from '$lib/scheduledJobStatus';
 
 	interface Props {
 		job: ScheduledJob;
@@ -77,10 +71,16 @@
 	const stamp = (iso: string | null): string => (iso ? formatSastStamp(iso) : '—');
 	/** The in-app pages a fix names; its text shows through the markdown renderer. */
 	const cause = $derived(namedCauseFix(job));
-	const alarms = $derived(openAlarmCount(job));
+	const alarmed = $derived(textReportsAlarm(job.detail));
+	/** What a closed row's first alarm is about; a worker that needs a look takes the line instead. */
+	const about = $derived(
+		view.status === 'alarm' && !view.worker && !open
+			? (view.alarms.find((alarm) => alarm.about !== null)?.about ?? null)
+			: null
+	);
 	/** The cause the server names is the fix; the job's generic how-to moves behind a hint on Output. */
-	const fixLine = $derived(cause ?? (alarms === null && job.fix ? fixText(job.fix) : null));
-	const howTo = $derived((cause !== null || alarms !== null) && job.fix ? fixText(job.fix) : null);
+	const fixLine = $derived(cause ?? (!alarmed && job.fix ? fixText(job.fix) : null));
+	const howTo = $derived((cause !== null || alarmed) && job.fix ? fixText(job.fix) : null);
 	const showFailures = $derived(!(job.consecutive_failures === 0 && lastRunFailed(job)));
 	const fixLinks = $derived(
 		fixSegments(fixLine ?? '').filter((segment) => segment.kind === 'link' && !segment.external)
@@ -151,6 +151,13 @@
 					</span>
 				{/snippet}
 			</Tooltip>
+		{:else if about}
+			<span class="sj-about">
+				<a class="sj-link sj-about-link" data-slot="scheduled-job-about" href={about.href}>
+					{about.label}
+				</a>
+				{#if view.alarms.length > 1}+{view.alarms.length - 1}{/if}
+			</span>
 		{/if}
 	</span>
 	<div class="sj-lane-cell">
@@ -209,12 +216,16 @@
 	</span>
 	{#if open}
 		<div class="sj-more" id={detailId} data-slot="scheduled-job-more">
-			{#if alarms !== null && fixLine === null}
-				<div class="sj-fix">
-					Fix: clear the {alarms} open {alarms === 1 ? 'alarm' : 'alarms'} in
-					<a class="sj-link" href={resolve('/settings/workers')}>Workers settings</a>
-				</div>
-			{:else if fixLine}
+			{#each view.alarms as alarm, i (i)}
+				<p class="sj-fix" data-slot="scheduled-job-alarm">
+					{#if alarm.about}
+						<a class="sj-link" href={alarm.about.href}>{alarm.text}</a>
+					{:else}
+						{alarm.text}
+					{/if}
+				</p>
+			{/each}
+			{#if fixLine}
 				<div class="sj-fix">
 					<MarkdownText text={sastText(fixLine)} />
 					{#if fixLinks.length > 0}
@@ -412,6 +423,20 @@
 	}
 	.sj-status-tip {
 		display: inline-flex;
+	}
+	/* What an alarm is about, under the word, inside the width and the second line the cell reserves. */
+	.sj-about {
+		display: flex;
+		gap: 1ch;
+		box-sizing: border-box;
+		max-inline-size: calc(24ch + 12px + var(--space-1));
+		padding-inline-start: calc(12px + var(--space-1));
+		color: var(--text-2);
+		white-space: nowrap;
+	}
+	.sj-about-link {
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 	.sj-when {
 		grid-column: 2 / -1;
