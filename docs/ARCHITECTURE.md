@@ -2356,7 +2356,7 @@ A `stage` session is one a TemeT or temet-work daemon started in a stage folder 
 - `open` when a heartbeat or lease renewal is within 15 minutes but no request is;
 - `idle` otherwise.
 
-Any request, heartbeat, registration or lease renewal after an end reopens the session with no write. `sessions.effective_end` returns the end that holds, or NULL.
+Any request, heartbeat, registration or lease renewal after an end reopens the session with no write. A captured Codex exchange counts from when it began: Codex exits as soon as its last response ends, so that exchange is often recorded after the reaper has ended the session, and recording it moves `last_seen` no further than the end (`advance_activity`, `runtime/capture/exchanges.rs`). `sessions.effective_end` returns the end that holds, or NULL.
 
 Every reader of liveness or of an end reads the view `sessions.session_lifecycle` (`session_id`, `lifecycle`, `ended_at`, `ended_reason`, `last_active_at`; migration `20261213100004_session_lifecycle_view.sql`). It joins `workspace.session_registrations`, because a binary from before this change writes only the registration: its SessionEnd sets `released_at`, which reads as ended, and its re-registration or lease renewal moves `registered_at` or `lease_expires_at`, which reads as activity (`lease_renewed_at` is the later of `registered_at` and `lease_expires_at` minus 15 minutes). When the session's own `ended_at` is at or after its last activity, the view shows that end and its reason, so a release written later (the reaper releasing a registration the lapse sweep already ended) does not replace it. Otherwise the end is a release a binary from before this change wrote, and the reason reads `released` with no `ended_reason` stored.
 
