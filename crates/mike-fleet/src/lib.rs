@@ -6,4 +6,4 @@ pub mod fleet;
 pub mod launch;
 pub mod store;
 
-include!(concat!(env!("OUT_DIR"), "/query_files.rs"));
+const _: &str = env!("QUERY_FILES_DIGEST");

@@ -16,6 +16,7 @@ pub mod eval_rejudge;
 pub mod eval_repo;
 pub mod eval_runs;
 pub mod filter_rules;
+pub mod finish_checks;
 pub mod improvement;
 pub mod injected_replay;
 pub mod interjections;

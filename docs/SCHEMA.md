@@ -4538,13 +4538,16 @@ on insert.
 | `checks_failed` | `INTEGER NOT NULL` | elements with a positive exit code |
 | `ended_on` | `TEXT NOT NULL` | how the non-sidecar text ends: `report`, `question`, `handback`, `promise_or_wait`, `other` or `none`; an input for judges and steerers, never a trigger |
 | `ended_on_version` | `TEXT NOT NULL` | `ended-on-v1` |
+| `finish_check` | `TEXT` | the session's answer when it was held before it stopped and shown what it had been asked: `nothing` (nothing was missing) or `found` (its final text says what was). NULL for any other turn and for a check that got no answer. Added in `20261231213000_turn_facts_finish_check.sql`; written after the row by `finish_checks::record`, so an upsert of the other facts never clears it. A build fills the turns closed in the last two days, `mike dossier-backfill --stage facts` those since its `--from`, without a `builder_version` bump |
 
 The table holds no session class: the session's kind decides it through `sessions.session_class_of(kind)`.
 
 **Indexes:** the primary key; `idx_turn_facts_session` on `(session_id, operator_turn_id)`;
 `idx_turn_facts_pending` on `(session_id)` WHERE `next_state = 'pending'`; `idx_turn_facts_built_at` on
 `(built_at) INCLUDE (session_id)` (`20261120120001`), the sessions whose turn facts the seat-memory refresh
-has not seen yet.
+has not seen yet; `idx_turn_facts_finish_found` on `(operator_turn_id)` WHERE `finish_check = 'found'`
+(`20261231213002`), what the Improvement page lists; `idx_turn_facts_finish_check` on `(operator_turn_id)`
+INCLUDE `(finish_check)` WHERE `finish_check IS NOT NULL` (`20261231213003`), what it counts.
 
 The migration also extends `feature_toggles_key_check` with `dossier_builder` (default off, switched on after deploy; local derivation only)
 and inserts its `config.feature_toggles` row with `operator_set = false`.

@@ -10,4 +10,4 @@ pub mod store;
 pub mod work_registry_worker;
 pub mod work_threads;
 
-include!(concat!(env!("OUT_DIR"), "/query_files.rs"));
+const _: &str = env!("QUERY_FILES_DIGEST");

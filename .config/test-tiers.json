@@ -41,6 +41,7 @@
     "extract",
     "feature_toggles",
     "filter",
+    "finish_checks",
     "fleet",
     "in_flight",
     "injection",

@@ -1,6 +1,7 @@
 import type { PageLoad } from './$types';
 import {
 	getCorrectionTrend,
+	getFinishChecks,
 	getImprovementSummary,
 	getRepeats,
 	listActionEffects,
@@ -8,6 +9,7 @@ import {
 } from '$lib/api/improvement';
 import type {
 	ActionEffectItem,
+	FinishChecksResponse,
 	ImprovementSummary,
 	LessonCandidate,
 	RepeatsResponse,
@@ -29,6 +31,8 @@ export interface ImprovementPageData {
 	trendError: string | null;
 	repeats: RepeatsResponse | null;
 	repeatsError: string | null;
+	finishChecks: FinishChecksResponse | null;
+	finishChecksError: string | null;
 }
 
 function errorMessage(reason: unknown): string {
@@ -42,14 +46,16 @@ export const load: PageLoad = async (): Promise<ImprovementPageData> => {
 		summaryResult,
 		actionsResult,
 		trendResult,
-		repeatsResult
+		repeatsResult,
+		finishChecksResult
 	] = await Promise.allSettled([
 		listLessonCandidates(),
 		listProposals('open'),
 		getImprovementSummary(),
 		listActionEffects(),
 		getCorrectionTrend({ weeks: 8 }),
-		getRepeats({ weeks: 12 })
+		getRepeats({ weeks: 12 }),
+		getFinishChecks()
 	]);
 
 	return {
@@ -66,6 +72,9 @@ export const load: PageLoad = async (): Promise<ImprovementPageData> => {
 		trend: trendResult.status === 'fulfilled' ? trendResult.value : null,
 		trendError: trendResult.status === 'rejected' ? errorMessage(trendResult.reason) : null,
 		repeats: repeatsResult.status === 'fulfilled' ? repeatsResult.value : null,
-		repeatsError: repeatsResult.status === 'rejected' ? errorMessage(repeatsResult.reason) : null
+		repeatsError: repeatsResult.status === 'rejected' ? errorMessage(repeatsResult.reason) : null,
+		finishChecks: finishChecksResult.status === 'fulfilled' ? finishChecksResult.value : null,
+		finishChecksError:
+			finishChecksResult.status === 'rejected' ? errorMessage(finishChecksResult.reason) : null
 	};
 };

@@ -16,6 +16,7 @@ pub mod eval_metrics;
 pub mod extract;
 pub mod features_settings;
 pub mod filter;
+pub mod finish_checks;
 pub mod injected_replay;
 pub mod injection;
 pub mod judge_worker;
@@ -45,4 +46,4 @@ pub mod workspace;
 #[cfg(test)]
 mod worker_records_tests;
 
-include!(concat!(env!("OUT_DIR"), "/query_files.rs"));
+const _: &str = env!("QUERY_FILES_DIGEST");

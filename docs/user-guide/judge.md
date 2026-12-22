@@ -37,6 +37,9 @@ Homebrew first on the install page." because Claude had listed Homebrew second.
    across a week or more or in more than one project, and **Is it getting better**, which
    compares correction counts before and after each change. The page itself notes that these
    are periods compared, not a controlled experiment.
+5. **What sessions had left out** stays empty unless something holds your sessions once before
+   they stop and shows them what you asked. Then it counts those checks by week and lists what
+   each session found it had not done. Open a row to read the whole text.
 
 **Waiting for you** has a second tab, **Directives**, for standing directives mike proposes from
 corrections you repeated. With nothing waiting, the tabs read **No lessons are waiting on you.**

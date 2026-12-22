@@ -29,4 +29,4 @@ pub mod wright;
 #[cfg(test)]
 mod cross_crate_tests;
 
-include!(concat!(env!("OUT_DIR"), "/query_files.rs"));
+const _: &str = env!("QUERY_FILES_DIGEST");

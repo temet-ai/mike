@@ -9,6 +9,7 @@ pub mod decisions_calibration;
 pub mod decisions_outcome;
 pub mod dossier;
 pub mod eval;
+pub mod finish_checks;
 pub mod handlers;
 #[cfg(test)]
 pub mod launch_cross_crate_tests;
