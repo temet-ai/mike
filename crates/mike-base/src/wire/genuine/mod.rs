@@ -22,7 +22,7 @@ pub mod stream_tests;
 #[cfg(test)]
 pub mod templates_tests;
 
-pub const CLASSIFIER_VERSION: &str = "genuine-v6";
+pub const CLASSIFIER_VERSION: &str = "genuine-v7";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PromptKind {
