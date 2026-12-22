@@ -16,6 +16,7 @@ export const LABEL_WORDS: Record<string, string> = {
 	closed_in_frustration: 'Closed in frustration',
 	cut_off_neutral: 'Cut off, neutral',
 	fleet_seat: 'Fleet seat',
+	program_run: 'Program run',
 	success: 'Success',
 	failure: 'Failure',
 	unknown: 'Unknown'

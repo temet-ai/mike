@@ -88,7 +88,7 @@ impl crate::store::persistence::dossier_repo::DossierDb<'_> {
                     SET opened_by = x.opened_by
                    FROM jsonb_to_recordset($1::jsonb) AS x(turn_id bigint, opened_by text)
                   WHERE t.id = x.turn_id
-                    AND t.opened_by IS NULL",
+                    AND (t.opened_by IS NULL OR t.opened_by = 'operator')",
                 &payload,
             )
             .execute(&self.pool)

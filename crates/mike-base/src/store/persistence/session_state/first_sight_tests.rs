@@ -17,7 +17,9 @@ fn sighting(via: SightedVia, first: FirstSight) -> Sighting {
 
 fn complete() -> AdmittedFacts {
     AdmittedFacts {
+        cwd: None,
         kind_rule: Some("entrypoint_cli".to_owned()),
+        launcher_rule: Some("entrypoint_cli".to_owned()),
         seat_role: Some("plain".to_owned()),
         client: Some("claude_code".to_owned()),
         client_version: Some("2.1.1".to_owned()),
@@ -123,4 +125,53 @@ fn plan_body_read_only_below_entrypoint_evidence() {
         None,
     );
     assert_eq!(skipped.and_then(|w| w.kind), None);
+}
+
+#[test]
+fn plan_missing_launcher_reads_the_launch_and_keeps_the_kind() {
+    let facts = AdmittedFacts {
+        launcher_rule: None,
+        ..complete()
+    };
+    assert!(reads_launch(false, &facts));
+    assert!(!reads_launch(false, &complete()));
+    let launch = LaunchEvidence {
+        launched: true,
+        launch_id: Some(9),
+        run_id: Some("run-1".to_owned()),
+        seat: Some("w1".to_owned()),
+        ..LaunchEvidence::default()
+    };
+    let write = plan(
+        false,
+        &facts,
+        &sighting(SightedVia::Capture, FirstSight::default()),
+        Some(&launch),
+    );
+    let launched_for = LaunchedFor {
+        run_id: Some("run-1".to_owned()),
+        seat: Some("w1".to_owned()),
+        ..LaunchedFor::default()
+    };
+    assert_eq!(
+        write,
+        Some(FactWrite {
+            origin: Some((Launcher::MikeFleet, launched_for, OriginRule::Launch)),
+            ..FactWrite::default()
+        })
+    );
+}
+
+#[test]
+fn plan_origin_reads_the_first_folder_of_the_session() {
+    let facts = AdmittedFacts {
+        cwd: Some("/srv/mike".to_owned()),
+        ..complete()
+    };
+    let mut moved = sighting(SightedVia::Capture, FirstSight::default());
+    moved.cwd = Some("/srv/mike/.temet/worktrees/a".to_owned());
+    assert_eq!(
+        plan(false, &facts, &moved, None).and_then(|w| w.origin),
+        None
+    );
 }

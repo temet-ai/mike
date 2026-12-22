@@ -31,6 +31,32 @@ pub struct SessionPageFilter<'a> {
     pub project_id: Option<i64>,
     pub machine: Option<&'a str>,
     pub min_request_count: Option<i64>,
+    pub launchers: &'a [String],
+    pub issue: Option<&'a str>,
+}
+
+fn push_origin<'a>(
+    qb: &mut QueryBuilder<Postgres>,
+    filter: &SessionPageFilter<'a>,
+    mut sep: &'static str,
+) -> &'static str {
+    if !filter.launchers.is_empty() {
+        qb.push(sep)
+            .push("s.launcher = ANY(")
+            .push_bind(filter.launchers)
+            .push(")");
+        sep = " AND ";
+    }
+    if let Some(issue) = filter.issue {
+        qb.push(sep)
+            .push("(s.launched_for->>'issue' = ")
+            .push_bind(issue)
+            .push(" OR split_part(s.launched_for->>'issue', '/', 2) = ")
+            .push_bind(issue)
+            .push(")");
+        sep = " AND ";
+    }
+    sep
 }
 
 fn push_page_where<'a>(
@@ -79,6 +105,7 @@ fn push_page_where<'a>(
         }
         None => {}
     }
+    sep = push_origin(qb, filter, sep);
     if let Some(min) = filter.min_request_count.filter(|m| *m > 0) {
         qb.push(sep)
             .push(

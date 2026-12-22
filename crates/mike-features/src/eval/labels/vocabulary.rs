@@ -128,11 +128,12 @@ pub const DELIVERY_LABELS: [&str; 6] = [
     "question",
     "not_applicable",
 ];
-pub const SESSION_END_LABELS: [&str; 5] = [
+pub const SESSION_END_LABELS: [&str; 6] = [
     "done",
     "closed_in_frustration",
     "cut_off_neutral",
     "fleet_seat",
+    "program_run",
     "unclear",
 ];
 

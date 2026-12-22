@@ -41,12 +41,11 @@ async fn judge_lesson(
 ) -> anyhow::Result<i64> {
     let session_db_id = session_of_turn(fx, turn_id).await?;
     let embedding = unit_embedding();
-    Ok(fx
+    let lesson_id = fx
         .handle
         .lessons()
         .create_candidate_lesson(
             NewCandidateLesson {
-                project_id: fx.project_id,
                 kind: "correction",
                 text,
                 source_turn_id: turn_id,
@@ -60,7 +59,8 @@ async fn judge_lesson(
             },
             no_evidence(verdict_id, turn_id, &json!([])),
         )
-        .await?)
+        .await?;
+    lesson_id.ok_or_else(|| anyhow::anyhow!("the session has no project"))
 }
 
 async fn set_stage(fx: &super::Fixture, id: i64, stage: &str) -> anyhow::Result<()> {

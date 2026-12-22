@@ -57,6 +57,7 @@ async fn capture_reused_chunks_reconstruct_complete_bytes_without_payload_copies
         .await?;
     let first_exchange = exchange(&f, first);
     assert_capture_activity(&f, &first_exchange).await?;
+    assert_only_an_exchange_begun_after_the_end_is_later_activity(&f, &first_exchange).await?;
     assert_eq!(
         f.handle
             .runtime()
@@ -195,6 +196,41 @@ async fn assert_capture_activity(f: &Fixture, input: &CaptureExchangeInput) -> a
     .fetch_one(f.handle.pool())
     .await?;
     assert_eq!(observations, 0);
+    Ok(())
+}
+
+async fn assert_only_an_exchange_begun_after_the_end_is_later_activity(
+    f: &Fixture,
+    input: &CaptureExchangeInput,
+) -> anyhow::Result<()> {
+    let ended_at = observed_activity(f).await? + Duration::milliseconds(1);
+    let mut recorded = input.clone();
+    recorded.metadata["recorded_after_the_end"] = json!(true);
+    end_session_at(f, ended_at).await?;
+    f.handle
+        .runtime()
+        .upsert_capture_exchange(&recorded)
+        .await?;
+    assert_eq!(observed_activity(f).await?, ended_at);
+
+    recorded.metadata["session_resumed"] = json!(true);
+    end_session_at(f, input.created_at - Duration::seconds(1)).await?;
+    f.handle
+        .runtime()
+        .upsert_capture_exchange(&recorded)
+        .await?;
+    assert!(observed_activity(f).await? > ended_at);
+    Ok(())
+}
+
+async fn end_session_at(f: &Fixture, at: chrono::DateTime<Utc>) -> anyhow::Result<()> {
+    sqlx::query(
+        "UPDATE sessions.sessions SET ended_at = $2, ended_reason = 'released' WHERE id = $1",
+    )
+    .bind(f.session_db)
+    .bind(at)
+    .execute(f.handle.pool())
+    .await?;
     Ok(())
 }
 

@@ -7,6 +7,7 @@ use uuid::Uuid;
 use super::held::find;
 use super::origin::{heading_block_ids, tether_line_ids};
 use super::standing_file::standing_file_ids;
+use crate::lesson_cache::Choice;
 use crate::memory_keeper::block::KEEPER_MARKER_OPEN;
 use crate::recall_injector::client_topics::{SINGULAR_LINE, topics_of};
 use crate::state::AppState;
@@ -19,7 +20,7 @@ use crate::store::persistence::supplied_items::{
 const CARD_HASH_CHARS: usize = 12;
 const CARD_RECORD_RETRY: Duration = Duration::from_secs(2);
 
-pub use crate::lesson_cache::scores::{chosen_score, remember_scores};
+pub use crate::lesson_cache::scores::{chosen_choice, chosen_score, remember_scores};
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct SupplyEvidence {
@@ -52,6 +53,7 @@ pub fn read_evidence(
                 lesson_id,
                 route,
                 score: chosen_score(session, lesson_id),
+                choice: chosen_choice(session, lesson_id),
             });
         }
     }
@@ -223,11 +225,15 @@ async fn record_standing_seen(
 async fn scored_after_prime(session: &str, mut evidence: SupplyEvidence) -> SupplyEvidence {
     let primed =
         crate::state_store::prime_session(session, crate::state_store::WORKER_READ_BUDGET).await;
-    if primed == crate::state_store::Primed::Loaded {
+    if primed.known() {
         for lesson in &mut evidence.lessons {
             lesson.score = lesson
                 .score
                 .or_else(|| chosen_score(session, lesson.lesson_id));
+            lesson.choice = lesson
+                .choice
+                .or_else(|| chosen_choice(session, lesson.lesson_id))
+                .or(Some(Choice::TEXT));
         }
     }
     evidence

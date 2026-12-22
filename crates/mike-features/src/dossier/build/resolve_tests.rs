@@ -3,7 +3,7 @@ use chrono::{DateTime, Duration, Utc};
 
 use crate::wire::genuine::repeat::repeat_key;
 use crate::wire::genuine::stream::{StreamMessage, resolve_turns};
-use crate::wire::genuine::{PromptInput, classify_prompt};
+use crate::wire::genuine::{PromptInput, SessionPromptFacts, classify_prompt};
 
 use super::resolve::{
     NextState, Prior, ResolveContext, TurnRow, is_reclassification, resolve_turns_for_facts,
@@ -23,6 +23,7 @@ fn message(request_id: i64, minute: i64, text: &str, turn_id: Option<i64>) -> St
             last_user_message: None,
             author: "operator",
             has_agent_id: false,
+            session: SessionPromptFacts::default(),
         }),
         repeat_key: repeat_key(text),
         turn_id,
@@ -113,6 +114,50 @@ fn reply_window_lists_machine_segments_between_turn_and_next_genuine() {
     assert_eq!(now.reply_window_segment_ids, vec![11]);
     assert_eq!(now.skipped.get("peer-message"), Some(&2));
     assert_eq!(now.next_genuine_request_id, Some(4));
+}
+
+const PROGRAM_TEXT: &str = "TemeT: the review found two problems, fix them and push";
+
+#[test]
+fn person_turn_followed_by_program_prompt_resolves_to_the_next_person_prompt() {
+    let stream = vec![
+        message(1, 0, "please add a retry to the client", Some(10)),
+        message(2, 3, PROGRAM_TEXT, Some(11)),
+        message(3, 6, "no, retry only on a timeout", Some(12)),
+    ];
+    let out = resolve_turns_for_facts(&ctx(&stream, 7, 8), &[turn(10, 1, 0, Some(3))]);
+    let now = &out[0].now;
+    assert_eq!(now.kind, "genuine");
+    assert_eq!(now.next_genuine_request_id, Some(3));
+    assert_eq!(now.next_genuine_turn_id, Some(12));
+    assert_eq!(now.skipped.get("launcher"), Some(&1));
+    assert_eq!(now.reply_window_segment_ids, vec![11]);
+}
+
+#[test]
+fn launcher_turn_followed_by_person_prompt_resolves_to_the_next_program_prompt() {
+    let stream = vec![
+        message(1, 0, PROGRAM_TEXT, Some(10)),
+        message(2, 3, "what are you working on?", Some(11)),
+        message(3, 6, "TemeT: CI check rust failed", Some(12)),
+    ];
+    let out = resolve_turns_for_facts(&ctx(&stream, 7, 8), &[turn(10, 1, 0, Some(3))]);
+    let now = &out[0].now;
+    assert_eq!((now.kind, now.rule), ("launcher", Some("a")));
+    assert_eq!(now.next_genuine_request_id, Some(3));
+    assert_eq!(now.next_genuine_turn_id, Some(12));
+    assert_eq!(now.skipped.get("genuine"), Some(&1));
+}
+
+#[test]
+fn launcher_turn_without_a_later_program_prompt_stays_pending() {
+    let stream = vec![
+        message(1, 0, PROGRAM_TEXT, Some(10)),
+        message(2, 3, "what are you working on?", Some(11)),
+    ];
+    let out = resolve_turns_for_facts(&ctx(&stream, 4, 5), &[turn(10, 1, 0, Some(3))]);
+    assert_eq!(out[0].now.next_state, NextState::Pending);
+    assert_eq!(out[0].now.next_genuine_request_id, None);
 }
 
 #[test]

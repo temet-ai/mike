@@ -236,6 +236,20 @@ fn render_session_judge_machine_turn_prompt_is_cut_to_300_and_labelled() {
 }
 
 #[test]
+fn render_session_judge_program_prompt_is_labelled_and_kept_whole() {
+    let brief = format!("TemeT: {}", "b".repeat(500));
+    let text = render_session_judge(
+        &inputs(vec![
+            turn(1, 0, Some("launcher"), &brief, Some("built")),
+            operator(2, 10, "thanks", Some("ok")),
+        ]),
+        60_000,
+    )
+    .text;
+    assert!(text.contains(&format!("#1 10:00 launcher\nPROMPT:\n{brief}\nSTOPPED")));
+}
+
+#[test]
 fn render_session_judge_empty_stop_request_shows_the_last_text_of_the_turn() {
     let mut empty_stop = operator(1, 0, "ask", None);
     empty_stop.last_text = Some("I will run the tests next.".to_owned());

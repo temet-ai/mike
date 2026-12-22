@@ -75,6 +75,8 @@ async fn list_sessions_tool_forwards_every_filter_and_pagination_param() -> anyh
         .and(query_param("date_to", "2026-07-16T00:00:00Z"))
         .and(query_param("min_request_count", "5"))
         .and(query_param("project", "temet-proxy"))
+        .and(query_param("launcher", "temet_work,ask_kit"))
+        .and(query_param("issue", "mike#629"))
         .and(query_param("fields", "id,request_count"))
         .and(query_param("limit", "3"))
         .and(query_param("offset", "10"))
@@ -98,6 +100,8 @@ async fn list_sessions_tool_forwards_every_filter_and_pagination_param() -> anyh
                         "date_to": "2026-07-16T00:00:00Z",
                         "min_request_count": 5,
                         "project": "temet-proxy",
+                        "launcher": "temet_work,ask_kit",
+                        "issue": "mike#629",
                         "fields": "id,request_count",
                         "limit": 3,
                         "offset": 10

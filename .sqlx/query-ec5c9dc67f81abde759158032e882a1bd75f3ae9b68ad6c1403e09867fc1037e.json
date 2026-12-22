@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE sessions.sessions s\n                    SET launcher = u.launcher,\n                        launcher_rule = u.rule,\n                        launched_for = u.launched_for\n                   FROM unnest($1::bigint[], $2::text[], $3::text[], $4::jsonb[])\n                        AS u(id, launcher, rule, launched_for)\n                  WHERE s.id = u.id\n                    AND sessions.launcher_rule_supersedes(u.rule, s.launcher_rule)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "TextArray",
+        "TextArray",
+        "JsonbArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ec5c9dc67f81abde759158032e882a1bd75f3ae9b68ad6c1403e09867fc1037e"
+}

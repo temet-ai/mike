@@ -152,7 +152,7 @@ pub fn ask_source(judged_ask: &str) -> AskSource {
     match match_template(text) {
         None => AskSource::Operator,
         Some(PromptKind::PeerMessage) => AskSource::PeerMail,
-        Some(PromptKind::LoopWakeup) => AskSource::Brief,
+        Some(PromptKind::LoopWakeup | PromptKind::LauncherPrompt) => AskSource::Brief,
         Some(PromptKind::Compaction) => AskSource::Compaction,
         Some(_) => AskSource::Unknown,
     }

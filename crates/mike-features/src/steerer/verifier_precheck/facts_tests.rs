@@ -55,6 +55,14 @@ fn nudge_source_mailbox_override_is_mailbox_and_another_text_is_other() {
 }
 
 #[test]
+fn ask_source_programs_prompt_is_a_brief() {
+    assert_eq!(
+        ask_source("TemeT: the review found two problems, fix them and push"),
+        AskSource::Brief
+    );
+}
+
+#[test]
 fn ask_source_reads_compaction_peer_mail_and_operator_words() {
     assert_eq!(
         ask_source("[initial] <analysis>\nThe user asked...</analysis>\n<summary>..."),

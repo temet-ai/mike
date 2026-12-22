@@ -2,7 +2,9 @@ use chrono::{DateTime, Utc};
 use serde::Serialize;
 use uuid::Uuid;
 
+use crate::lesson_cache::Choice;
 use crate::store::persistence::PersistError;
+use crate::wire::genuine::PromptAuthor;
 
 mod pending;
 mod progress;
@@ -24,6 +26,7 @@ pub struct SuppliedLesson {
     pub lesson_id: i64,
     pub route: &'static str,
     pub score: Option<f64>,
+    pub choice: Option<Choice>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -88,6 +91,7 @@ pub struct PendingVerdict {
     pub session_id: i64,
     pub session_uuid: Uuid,
     pub turn_id: i64,
+    pub asker: PromptAuthor,
     pub user_prompt: Option<String>,
     pub final_assistant_text: Option<String>,
     pub tools_used: Vec<String>,
@@ -233,6 +237,14 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         let ids: Vec<i64> = lessons.iter().map(|l| l.lesson_id).collect();
         let routes: Vec<String> = lessons.iter().map(|l| l.route.to_owned()).collect();
         let scores: Vec<Option<f64>> = lessons.iter().map(|l| l.score).collect();
+        let rules: Vec<Option<String>> = lessons
+            .iter()
+            .map(|l| l.choice.map(|choice| choice.rule.code().to_owned()))
+            .collect();
+        let situations: Vec<Option<f64>> = lessons
+            .iter()
+            .map(|l| l.choice.and_then(|choice| choice.situation).map(f64::from))
+            .collect();
         crate::metrics::time_db("record_supplied_lessons", async move {
             let done = sqlx::query_file!(
                 "src/store/persistence/supplied_items/record_lessons.sql",
@@ -242,6 +254,8 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                 &scores as &[Option<f64>],
                 session,
                 placement.fresh(),
+                &rules as &[Option<String>],
+                &situations as &[Option<f64>],
             )
             .execute(self.pool())
             .await?;
@@ -350,7 +364,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
             SupplyFigure,
             "src/store/persistence/supplied_items/figures.sql",
             since,
-            crate::judge_worker::supply_verdict::jev::QUESTION_SET
+            &crate::judge_worker::supply_verdict::jev::current_question_sets()[..]
         )
         .fetch_all(self.pool())
         .await?;
@@ -361,7 +375,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         Ok(sqlx::query_file_as!(
             SupplyHistoryProgress,
             "src/store/persistence/supplied_items/history_progress.sql",
-            crate::judge_worker::supply_verdict::jev::QUESTION_SET,
+            &crate::judge_worker::supply_verdict::jev::current_question_sets()[..],
         )
         .fetch_one(self.pool())
         .await?)

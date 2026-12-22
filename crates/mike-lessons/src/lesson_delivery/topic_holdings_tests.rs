@@ -226,7 +226,7 @@ fn proxy_topics_recorded_from_injected_list_not_replayed_bytes() {
 
 #[tokio::test]
 async fn client_note_records_topic_row_with_route() -> anyhow::Result<()> {
-    let f = Fixture::boot().await?;
+    let f = Fixture::shared().await?;
     let state = recording_state(&f, snapshot()).await?;
     let tether = hook_body(
         "Project memory topic relevant here: deploy.\nProject memory topic relevant here: tests.",
@@ -266,7 +266,7 @@ async fn client_note_records_topic_row_with_route() -> anyhow::Result<()> {
 
 #[tokio::test]
 async fn whole_resend_of_note_adds_no_topic_row() -> anyhow::Result<()> {
-    let f = Fixture::boot().await?;
+    let f = Fixture::shared().await?;
     let state = recording_state(&f, snapshot()).await?;
     let session = f.session.to_string();
     let body = mod_body();
@@ -289,7 +289,7 @@ async fn whole_resend_of_note_adds_no_topic_row() -> anyhow::Result<()> {
 
 #[tokio::test]
 async fn client_placed_topics_suppressed_after_switch_to_proxy() -> anyhow::Result<()> {
-    let f = Fixture::boot().await?;
+    let f = Fixture::shared().await?;
     let state = recording_state(&f, snapshot()).await?;
     let session = f.session.to_string();
     supply(
@@ -348,7 +348,7 @@ fn assert_topics_held(snapshot: &LessonSnapshot, session: &str) {
 
 #[tokio::test]
 async fn topic_holdings_restored_from_supplied_items_after_fresh_handle() -> anyhow::Result<()> {
-    let f = Fixture::boot().await?;
+    let f = Fixture::shared().await?;
     let lessons = f.handle.lessons();
     let topic = |name: &str| SuppliedTopic {
         topic: name.into(),

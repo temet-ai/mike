@@ -80,6 +80,20 @@ fn list_sessions_tool() -> Tool {
                 }),
             ),
             (
+                "launcher",
+                json!({
+                    "type": "string",
+                    "description": "Only sessions one of these started, comma-separated: person, temet_herdr, temet_work, mike_spawn, mike_fleet, ask_kit, mike_job, other_program."
+                }),
+            ),
+            (
+                "issue",
+                json!({
+                    "type": "string",
+                    "description": "Only sessions started for this issue, e.g. `temet-ai/mike#629` or `mike#629`."
+                }),
+            ),
+            (
                 "fields",
                 json!({
                     "type": "string",
@@ -110,7 +124,9 @@ fn list_sessions_tool() -> Tool {
         Cow::Borrowed(
             "List the sessions in the store, sorted by last activity: newest first by \
              default (`order=desc`), `order=asc` for oldest first. Default 50 rows per \
-             page, max 200.",
+             page, max 200. Each row's `launcher` says who started the session (null when \
+             not known) and `launched_for` what for: issue, step, stage, role, purpose, \
+             run_id, seat, launch_id, asker, kit, ask, job, program, whichever it was told.",
         ),
         schema,
     )
@@ -173,10 +189,11 @@ fn get_session_head_tool() -> Tool {
         Cow::Borrowed(
             "Light polling variant of get_session. Returns only: session_id, last_status, \
              newest_request_id, newest_request_number, originating_operator_prompt \
-             (the user_prompt of the first operator-kind turn; null until one exists), \
-             prompt_kind_counts (turn count per prompt_kind code: operator, activity-label, \
+             (the prompt of the first turn a person or the session's launcher opened; null until one \
+             exists), prompt_kind_counts (turn count per prompt_kind code: operator, \
+             launcher-prompt, activity-label, \
              hook-feedback, teammate-message, session-recap, background-event, compaction, \
-             analysis-probe; every code is present, 0 when none), kind, lifecycle \
+             analysis-probe; every code is present, 0 when none), kind, launcher, launched_for, lifecycle \
              (active, open, idle or ended), ended_at and ended_reason. \
              No requests array, no tool_names.",
         ),
@@ -243,6 +260,10 @@ pub(crate) struct ListSessionsArgs {
     #[serde(default)]
     pub(crate) machine: Option<String>,
     #[serde(default)]
+    pub(crate) launcher: Option<String>,
+    #[serde(default)]
+    pub(crate) issue: Option<String>,
+    #[serde(default)]
     pub(crate) fields: Option<String>,
     #[serde(default)]
     pub(crate) limit: Option<u64>,
@@ -282,6 +303,8 @@ fn list_sessions_query(args: &ListSessionsArgs) -> Vec<(&'static str, String)> {
         ),
         ("project", args.project.clone()),
         ("machine", args.machine.clone()),
+        ("launcher", args.launcher.clone()),
+        ("issue", args.issue.clone()),
         ("fields", args.fields.clone()),
         ("limit", args.limit.map(|n| n.to_string())),
         ("offset", args.offset.map(|n| n.to_string())),

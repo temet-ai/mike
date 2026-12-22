@@ -1,9 +1,11 @@
 use chrono::{DateTime, Utc};
 
 use super::{truncate_chars, truncate_chars_tail};
+use crate::wire::genuine::PromptAuthor;
 
 pub const INPUT_BUILDER_V2_0: &str = "judge-input-v2.0";
 pub const INPUT_BUILDER_V2: &str = "judge-input-v2.1";
+pub const INPUT_BUILDER_V2_PROGRAM: &str = "judge-input-v2.2-program";
 pub const INPUT_BUILDER_V2_SLICES: &str = "judge-input-v2.1+slices";
 pub const INPUT_BUILDER_R3: &str = "judge-input-r3";
 
@@ -15,6 +17,7 @@ const NEXT_CAP: usize = 2_000;
 pub struct JudgeTurnContext {
     pub turn_id: i64,
     pub session_id: i64,
+    pub asker: PromptAuthor,
     pub user_prompt: String,
     pub final_assistant_text: String,
     pub text_cut_at: i32,
@@ -51,6 +54,31 @@ fn assistant_text<'a>(ctx: &'a JudgeTurnContext, builder: &str) -> &'a str {
     truncate_chars(&ctx.final_assistant_text, cut)
 }
 
+struct Labels {
+    request: &'static str,
+    next: &'static str,
+}
+
+const OPERATOR_LABELS: Labels = Labels {
+    request: "OPERATOR REQUEST (user prompt)",
+    next: "OPERATOR'S NEXT GENUINE MESSAGE (automated events removed)",
+};
+
+const PROGRAM_LABELS: Labels = Labels {
+    request: "PROGRAM'S BRIEF OR PROMPT (written by the program that runs this session, not a person)",
+    next: "THE PROGRAM'S NEXT PROMPT (its reaction: review findings, failed checks, reminders)",
+};
+
+fn labels_and_builder(
+    asker: PromptAuthor,
+    builder: &'static str,
+) -> (&'static Labels, &'static str) {
+    match asker {
+        PromptAuthor::Launcher => (&PROGRAM_LABELS, INPUT_BUILDER_V2_PROGRAM),
+        _ => (&OPERATOR_LABELS, builder),
+    }
+}
+
 pub fn build_judge_input_v2(ctx: &JudgeTurnContext, builder: &'static str) -> JudgeInput {
     let prompt = truncate_chars(&ctx.user_prompt, PROMPT_CAP);
     let assistant = truncate_chars_tail(assistant_text(ctx, builder), ASSISTANT_CAP);
@@ -58,8 +86,9 @@ pub fn build_judge_input_v2(ctx: &JudgeTurnContext, builder: &'static str) -> Ju
         .next_genuine_text
         .as_deref()
         .map_or("(none)", |text| truncate_chars(text, NEXT_CAP));
+    let (labels, builder_version) = labels_and_builder(ctx.asker, builder);
     let text = format!(
-        "OPERATOR REQUEST (user prompt):\n\
+        "{request}:\n\
          {prompt}\n\
          \n\
          ASSISTANT TURN TEXT (whole turn, in order; cut at the front when long):\n\
@@ -69,15 +98,17 @@ pub fn build_judge_input_v2(ctx: &JudgeTurnContext, builder: &'static str) -> Ju
          tool_call_count = {calls}\n\
          tool_error_count = {errors}\n\
          \n\
-         OPERATOR'S NEXT GENUINE MESSAGE (automated events removed):\n\
+         {next_label}:\n\
          {next}",
+        request = labels.request,
+        next_label = labels.next,
         calls = ctx.tool_call_count,
         errors = ctx.tool_error_count,
     );
     JudgeInput {
         turn_id: ctx.turn_id,
         text,
-        builder_version: builder,
+        builder_version,
         as_of: ctx.closed_at,
         next_genuine_request_id: ctx.next_genuine_request_id,
     }

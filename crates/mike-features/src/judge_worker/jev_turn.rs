@@ -5,6 +5,7 @@ use crate::analysis::judge::{JudgeVerdict, run_judge_with_usage};
 use crate::llm::decisions::point::Decider;
 use crate::llm::{CallUsage, OpenRouterClient};
 use crate::store::persistence::JudgeCandidateRow;
+use crate::wire::genuine::PromptAuthor;
 
 use super::v2_judge::{V2JudgeConfig, V2Judged, judge_turn_v2};
 
@@ -61,7 +62,8 @@ pub fn facts_of(ctx: &JudgeTurnContext) -> TurnFacts<'_> {
     TurnFacts {
         turn_id: ctx.turn_id,
         session_id: Some(ctx.session_id),
-        operator_request: &ctx.user_prompt,
+        asker: ctx.asker,
+        request: &ctx.user_prompt,
         assistant_text: &ctx.final_assistant_text,
         tool_call_count: ctx.tool_call_count,
         tool_error_count: ctx.tool_error_count,
@@ -122,7 +124,8 @@ pub async fn judge_legacy(
     let facts = TurnFacts {
         turn_id: c.turn_id,
         session_id: None,
-        operator_request: &c.user_prompt,
+        asker: PromptAuthor::Person,
+        request: &c.user_prompt,
         assistant_text: &c.final_assistant_text,
         tool_call_count: c.tool_call_count,
         tool_error_count: c.tool_error_count,

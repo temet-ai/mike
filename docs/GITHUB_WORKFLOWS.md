@@ -8,14 +8,15 @@ summary: Reference for the GitHub Actions workflows in mike - which repository r
 
 # GitHub Actions Workflows
 
-Ten workflows live in `.github/workflows/`. Actions is enabled on the
+Eleven workflows live in `.github/workflows/`. Actions is enabled on the
 public repository `temet-ai/mike` and disabled on the private development repository
 ([`RELEASE_SOURCE_GATES.md`](RELEASE_SOURCE_GATES.md#hosted-ci-today)),
 so nothing here runs privately: the workflows run only on the public repository.
 
 Four are CI gates (pull requests, and pushes to `main` for three of them); one is an
 advisory usability gate on frontend PRs; two are release workflows (a tag-triggered
-alpha build and a manual candidate source-gate run); three are listed at the end
+alpha build and a manual candidate source-gate run); one builds each merge for our ARM64
+machines; three are listed at the end
 (`dependency-review.yml`, `docs-agent.yml`, `deps-agent.yml`).
 
 ---
@@ -31,6 +32,7 @@ alpha build and a manual candidate source-gate run); three are listed at the end
 | `ui-usability-review.yml` ("UI usability review") | PR (frontend UI paths) | Deterministic usability gate (svelte-check, layout-shift guard, grep self-checks) + advisory Claude-graded usability review |
 | `release-alpha.yml` ("Release alpha") | Push of a tag `v*-alpha.*` + `workflow_dispatch` | Builds the archives with `scripts/release.sh`, and on a tag waits for the Rust gates and E2E, then publishes a pre-release and updates the Homebrew tap; see [`RELEASING.md`](RELEASING.md#the-tag-triggered-alpha-workflow) |
 | `release-source-gates.yml` ("Candidate source gates") | `workflow_dispatch` only | Offline routing regressions plus the three reusable gates on the selected ref; see [`RELEASE_SOURCE_GATES.md`](RELEASE_SOURCE_GATES.md) |
+| `arm-build.yml` ("ARM build") | Push to `main` | Builds the aarch64 binaries that `scripts/deploy-infra` installs on deus, infra and ha |
 
 ---
 
@@ -145,6 +147,26 @@ Apple Silicon build runs on `macos-15`, the oldest Apple Silicon image GitHub st
 `contents: read`. It runs the offline routing regressions, then calls `rust-quality.yml`,
 `storybook.yml` and `e2e.yml` as reusable workflows on the selected ref. See
 [`RELEASE_SOURCE_GATES.md`](RELEASE_SOURCE_GATES.md#hosted-routing-contract).
+
+## `arm-build.yml`
+
+Builds each merge for deus, infra and ha, so that deus, a Raspberry Pi, does not have to. What the
+build is and how a deploy uses it is in
+[`RELEASING.md`](RELEASING.md#githubs-arm64-build-for-a-deploy). It must cost nothing, and
+`scripts/tests/test_arm_build_workflow.py` keeps it to these limits:
+
+- It runs only on a push to `main`, and a new push cancels the run before it.
+- Both jobs use the standard `ubuntu-24.04-arm` runner, which is
+  [free for public repositories](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#standard-github-hosted-runners-for-public-repositories),
+  and have a timeout. They are skipped if the repository becomes private.
+- It keeps one artifact, `mike-arm-deploy`, for one day. After its own upload, a run deletes the
+  ones before it. Artifact storage
+  [counts towards the plan's allowance](https://docs.github.com/en/billing/concepts/product-billing/github-actions).
+- It uses no cache and no secret.
+
+It is not a required check.
+
+---
 
 `.github/dependabot.yml` turns routine npm and cargo version updates off and leaves security
 updates on, one entry per folder so a fix in one folder never waits on a break in another.

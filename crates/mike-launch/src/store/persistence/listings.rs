@@ -26,6 +26,8 @@ pub struct SessionListFilters<'a> {
     pub min_request_count: Option<i64>,
     pub project_id: Option<i64>,
     pub machine: Option<&'a str>,
+    pub launchers: &'a [String],
+    pub issue: Option<&'a str>,
 }
 
 impl crate::store::persistence::launch_repo::LaunchDb<'_> {
@@ -121,6 +123,8 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
                     min_request_count: filters.min_request_count,
                     project_id: filters.project_id,
                     machine: filters.machine,
+                    launchers: filters.launchers,
+                    issue: filters.issue,
                 },
             ),
         )

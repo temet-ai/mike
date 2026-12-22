@@ -1,3 +1,4 @@
+pub mod author;
 pub mod disposition;
 pub mod envelope;
 pub mod markers;
@@ -6,8 +7,11 @@ pub mod stream;
 pub mod templates;
 pub mod words;
 
+pub use author::{OpeningLaunch, PromptAuthor, SessionPromptFacts};
 pub use words::operator_words;
 
+#[cfg(test)]
+pub mod author_tests;
 #[cfg(test)]
 pub mod disposition_tests;
 #[cfg(test)]
@@ -17,7 +21,7 @@ pub mod stream_tests;
 #[cfg(test)]
 pub mod templates_tests;
 
-pub const CLASSIFIER_VERSION: &str = "genuine-v3";
+pub const CLASSIFIER_VERSION: &str = "genuine-v4";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PromptKind {
@@ -39,11 +43,13 @@ pub enum PromptKind {
     HarnessAuthored,
     AgentLineage,
     ToolPrompt,
+    LauncherPrompt,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DispositionClass {
     Operator,
+    Launcher,
     InLaneMachine,
     LaneForeign,
     Probe,
@@ -54,6 +60,7 @@ pub enum CaptureRule {
     A,
     C,
     Envelope,
+    Session,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,6 +70,7 @@ pub enum EffectiveRule {
     AB,
     C,
     Envelope,
+    Session,
 }
 
 pub struct PromptInput<'a> {
@@ -70,16 +78,28 @@ pub struct PromptInput<'a> {
     pub last_user_message: Option<&'a str>,
     pub author: &'a str,
     pub has_agent_id: bool,
+    pub session: SessionPromptFacts,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PromptClass {
     pub kind: PromptKind,
     pub rule: Option<CaptureRule>,
+    pub author: PromptAuthor,
+}
+
+impl PromptClass {
+    pub fn new(kind: PromptKind, rule: Option<CaptureRule>) -> Self {
+        Self {
+            kind,
+            rule,
+            author: kind.author(),
+        }
+    }
 }
 
 impl PromptKind {
-    pub const ALL: [PromptKind; 18] = [
+    pub const ALL: [PromptKind; 19] = [
         PromptKind::Genuine,
         PromptKind::Empty,
         PromptKind::PeerMessage,
@@ -98,6 +118,7 @@ impl PromptKind {
         PromptKind::HarnessAuthored,
         PromptKind::AgentLineage,
         PromptKind::ToolPrompt,
+        PromptKind::LauncherPrompt,
     ];
 
     pub fn stored_code(self) -> &'static str {
@@ -120,12 +141,14 @@ impl PromptKind {
             PromptKind::HarnessAuthored => "harness-authored",
             PromptKind::AgentLineage => "agent-lineage",
             PromptKind::ToolPrompt => "tool-prompt",
+            PromptKind::LauncherPrompt => "launcher-prompt",
         }
     }
 
     pub fn j2_code(self) -> &'static str {
         match self {
             PromptKind::Genuine => "genuine",
+            PromptKind::LauncherPrompt => "launcher",
             PromptKind::Empty | PromptKind::MailboxDelivery | PromptKind::SteeringPayload => {
                 "empty"
             }
@@ -147,6 +170,7 @@ impl PromptKind {
     pub fn class(self) -> DispositionClass {
         match self {
             PromptKind::Genuine => DispositionClass::Operator,
+            PromptKind::LauncherPrompt => DispositionClass::Launcher,
             PromptKind::ActivityLabel | PromptKind::AnalysisProbe | PromptKind::SessionRecap => {
                 DispositionClass::Probe
             }
@@ -167,33 +191,43 @@ fn classify_blank(last_user_message: Option<&str>) -> PromptClass {
         .filter(|last| !last.trim().is_empty())
         .and_then(envelope::classify_envelope);
     match envelope {
-        Some(kind) => PromptClass {
-            kind,
-            rule: Some(CaptureRule::Envelope),
-        },
-        None => PromptClass {
-            kind: PromptKind::Empty,
-            rule: None,
-        },
+        Some(kind) => PromptClass::new(kind, Some(CaptureRule::Envelope)),
+        None => PromptClass::new(PromptKind::Empty, None),
     }
 }
 
-fn classify_lineage(input: &PromptInput<'_>) -> PromptClass {
-    if input.has_agent_id {
-        return PromptClass {
-            kind: PromptKind::AgentLineage,
-            rule: Some(CaptureRule::C),
-        };
+fn classify_text(input: &PromptInput<'_>) -> Option<PromptClass> {
+    if let Some(kind) = templates::match_template(input.text) {
+        let class = PromptClass::new(kind, Some(CaptureRule::A));
+        return Some(if templates::is_plugin_message(input.text) {
+            PromptClass {
+                author: PromptAuthor::Peer,
+                ..class
+            }
+        } else {
+            class
+        });
     }
-    if input.author == "harness" {
-        return PromptClass {
-            kind: PromptKind::HarnessAuthored,
-            rule: Some(CaptureRule::C),
-        };
-    }
-    PromptClass {
-        kind: PromptKind::Genuine,
-        rule: None,
+    (input.last_user_message.is_some() && templates::is_task_notification_rewrite(input.text))
+        .then(|| PromptClass::new(PromptKind::TaskNotification, Some(CaptureRule::A)))
+}
+
+fn classify_lineage(input: &PromptInput<'_>) -> Option<PromptClass> {
+    let kind = if input.has_agent_id {
+        PromptKind::AgentLineage
+    } else if input.author == "harness" {
+        PromptKind::HarnessAuthored
+    } else {
+        return None;
+    };
+    Some(PromptClass::new(kind, Some(CaptureRule::C)))
+}
+
+fn classify_session(input: &PromptInput<'_>) -> PromptClass {
+    if input.session.say_launcher() {
+        PromptClass::new(PromptKind::LauncherPrompt, Some(CaptureRule::Session))
+    } else {
+        PromptClass::new(PromptKind::Genuine, None)
     }
 }
 
@@ -201,19 +235,9 @@ pub fn classify_prompt(input: &PromptInput<'_>) -> PromptClass {
     if input.text.trim().is_empty() {
         return classify_blank(input.last_user_message);
     }
-    if let Some(kind) = templates::match_template(input.text) {
-        return PromptClass {
-            kind,
-            rule: Some(CaptureRule::A),
-        };
-    }
-    if input.last_user_message.is_some() && templates::is_task_notification_rewrite(input.text) {
-        return PromptClass {
-            kind: PromptKind::TaskNotification,
-            rule: Some(CaptureRule::A),
-        };
-    }
-    classify_lineage(input)
+    classify_text(input)
+        .or_else(|| classify_lineage(input))
+        .unwrap_or_else(|| classify_session(input))
 }
 
 pub fn is_genuine_text(text: &str) -> bool {
@@ -222,6 +246,7 @@ pub fn is_genuine_text(text: &str) -> bool {
         last_user_message: None,
         author: "operator",
         has_agent_id: false,
+        session: SessionPromptFacts::default(),
     })
     .kind
         == PromptKind::Genuine

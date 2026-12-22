@@ -17,6 +17,8 @@
 # deploy when it does not. Last it installs it on ha, Home Assistant's SSH add-on, with
 # scripts/deploy-ha (--ha <ssh host>, or --ha "" to leave ha out); ha is optional, so an
 # unreachable or failed ha never stops the deploy.
+# A commit whose finished build is already in target/local-deploys, GitHub's put there by
+# scripts/fetch-arm-build, is installed without compiling.
 # A commit asked for while a build runs is built next, even when that build fails; the
 # commits asked for in between are skipped.
 #
@@ -40,7 +42,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --hosts) hosts="${2:?--hosts needs host:checkout pairs}"; shift 2 ;;
     --ha) ha="${2?--ha needs an ssh host, or \"\" to leave ha out}"; shift 2 ;;
-    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
     *) die "unknown argument $1; see --help" ;;
   esac
 done
@@ -86,9 +88,16 @@ deploy_one() {
 
 # Build the newest main rather than the commit asked for when that commit is an ancestor of
 # it: omit applies migrations as soon as it deploys, so a 35-minute build of an older commit
-# would be refused for a migration it lacks.
+# would be refused for a migration it lacks. A commit whose build is finished costs no build, so
+# it is installed as asked, unless this machine already has a later one.
 newest_main() {
-  local asked="$1" latest
+  local asked="$1" latest deployed
+  deployed="$(cat "$state/deployed" 2>/dev/null || true)"
+  if [ -f "$script_dir/../target/local-deploys/$asked/$target/manifest-$target.json" ] &&
+      { [ "$asked" = "$deployed" ] || ! git -C "$script_dir/.." merge-base --is-ancestor "$asked" "${deployed:-none}" 2>/dev/null; }; then
+    echo "$asked"
+    return
+  fi
   git -C "$script_dir/.." fetch -q origin 2>/dev/null || { echo "$asked"; return; }
   latest="$(git -C "$script_dir/.." rev-parse origin/main 2>/dev/null)" || { echo "$asked"; return; }
   if [ "$latest" != "$asked" ] && git -C "$script_dir/.." merge-base --is-ancestor "$asked" "$latest"; then

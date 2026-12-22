@@ -8,6 +8,8 @@
 	import { goto } from '$app/navigation';
 	import { shortSessionId } from '$lib/format';
 	import { sessionDisplayName, sessionWhere } from '$lib/sessionName';
+	import { launcherName } from '$lib/sessionOrigin';
+	import SessionOrigin from '$lib/components/shell/SessionOrigin.svelte';
 	import SessionOverview from '$lib/components/shell/SessionOverview.svelte';
 	import SessionTimeline from '$lib/components/shell/SessionTimeline.svelte';
 	import RequestDrawer from '$lib/components/shell/RequestDrawer.svelte';
@@ -487,6 +489,15 @@
 					copiedLabel="Copied"
 					size={12}
 				/>
+				{#if summary && launcherName(summary.launcher)}
+					<SessionOrigin
+						{sessionId}
+						{project}
+						launcher={summary.launcher}
+						launchedFor={summary.launched_for}
+						lastSeen={summary.last_seen}
+					/>
+				{/if}
 			</span>
 		</div>
 		<Tooltip text="Comms — cross-session message threads for this session">

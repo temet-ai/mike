@@ -105,7 +105,9 @@ async fn plan_completed_turn(
     .await?;
     let mut plan = TurnPlan::default();
     match disposition {
-        TurnDisposition::OperatorTurn | TurnDisposition::MachineSegment => {
+        TurnDisposition::OperatorTurn
+        | TurnDisposition::LauncherTurn
+        | TurnDisposition::MachineSegment => {
             plan.close_with_evidence = open_turn_id;
             plan.closed_turn_id = open_turn_id;
             if let Some(opened_by) = opened_by_code(disposition) {
@@ -114,7 +116,9 @@ async fn plan_completed_turn(
                 plan.join = Some(turn_id);
             }
         }
-        TurnDisposition::PromptInLoop | TurnDisposition::Attach => {
+        TurnDisposition::PromptInLoop
+        | TurnDisposition::LauncherPromptInLoop
+        | TurnDisposition::Attach => {
             plan.extend = open_turn_id;
             plan.join = open_turn_id;
         }
@@ -130,7 +134,9 @@ async fn plan_aborted_turn(
 ) -> Result<TurnPlan, PersistError> {
     let mut plan = TurnPlan::default();
     match disposition {
-        TurnDisposition::OperatorTurn | TurnDisposition::MachineSegment => {
+        TurnDisposition::OperatorTurn
+        | TurnDisposition::LauncherTurn
+        | TurnDisposition::MachineSegment => {
             let aborted = close_open_turn_for_session(tx, facts.session_db_id()).await?;
             plan.materialize = aborted;
             match opened_by_code(disposition) {
@@ -145,7 +151,9 @@ async fn plan_aborted_turn(
                 }
             }
         }
-        TurnDisposition::PromptInLoop | TurnDisposition::Attach
+        TurnDisposition::PromptInLoop
+        | TurnDisposition::LauncherPromptInLoop
+        | TurnDisposition::Attach
             if facts.main_lane_without_agent =>
         {
             let aborted = close_open_turn_for_session(tx, facts.session_db_id()).await?;
@@ -153,7 +161,9 @@ async fn plan_aborted_turn(
             plan.bump_end = aborted;
             plan.materialize = aborted;
         }
-        TurnDisposition::PromptInLoop | TurnDisposition::Attach => {
+        TurnDisposition::PromptInLoop
+        | TurnDisposition::LauncherPromptInLoop
+        | TurnDisposition::Attach => {
             let open = find_open_turn_for_session(tx, facts.session_db_id()).await?;
             plan.join = open;
             plan.bump_end = open;

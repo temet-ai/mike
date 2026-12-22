@@ -1,0 +1,180 @@
+#!/usr/bin/env bash
+# Put GitHub's ARM64 build of a commit on the builder (deus), so that it has nothing to compile.
+#
+#   scripts/fetch-arm-build --sha <commit> --builder <ssh host> --repo <checkout on the builder> [--wait]
+#
+# .github/workflows/arm-build.yml builds every push to main and uploads what
+# scripts/build-local-release --deploy writes: a manifest and two archives with their SHA-256.
+# This downloads that artifact, copies it to the builder, checks the SHA-256 of both archives and
+# the --build-info of both binaries there, and only then moves it to target/local-deploys/<commit>/,
+# where scripts/deploy-arm-local finds a finished build and installs it as one of its own.
+#
+# scripts/deploy-infra calls it. It prints the commit it put on the builder on stdout and says on
+# stderr, in one line, what it took or why the builder compiles after all. Exit:
+#   0  the build is on the builder
+#   1  there is none to use, so the builder compiles: no run for the commit, a failed one, an
+#      artifact that is gone (GitHub keeps the newest build only, for one day), a download that
+#      fails, or an archive or binary that does not match
+#   3  GitHub is still building and has less time left than the builder needs, so waiting is worth
+#      it: also for the builder, whose processors stay free. --wait waits here instead of exiting 3.
+# The time left is what the last successful build took, less the time since this one started. A
+# wait ends after the time the builder needs, so a stuck run costs that much and no more.
+#
+# When the commit has no usable build and main has moved on, main's newest commit is looked for
+# instead, because that is the one deploy-arm-local would compile: a new merge cancels the build
+# before it. The same when main's newer commits add migrations, which omit applies first.
+set -euo pipefail
+
+workflow=arm-build.yml artifact=mike-arm-deploy target=aarch64-unknown-linux-gnu
+# deus took 54 minutes for its last build (22 December 2026).
+pi_secs="${FETCH_ARM_BUILD_PI_SECS:-3240}"
+# What a build on GitHub takes, until one has succeeded there: twice the 20 minutes the same
+# commands took on 4 other processors.
+github_secs=2400
+poll="${FETCH_ARM_BUILD_POLL:-30}"
+
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=lib/deploy-build.sh
+source "$script_dir/lib/deploy-build.sh"
+# shellcheck source=lib/migration-guard.sh
+source "$script_dir/lib/migration-guard.sh"
+
+say() { echo "==> $*" >&2; }
+die() { echo "fetch-arm-build: $*" >&2; exit 2; }
+
+sha="" builder="" repo="" wait=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --sha) sha="${2:?--sha needs a commit}"; shift 2 ;;
+    --builder) builder="${2:?--builder needs an ssh host}"; shift 2 ;;
+    --repo) repo="${2:?--repo needs the checkout on the builder}"; shift 2 ;;
+    --wait) wait=1; shift ;;
+    -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
+    *) die "unknown argument $1; see --help" ;;
+  esac
+done
+[ -n "$sha" ] && [ -n "$builder" ] && [ -n "$repo" ] || die "needs --sha, --builder and --repo; see --help"
+
+work="$(mktemp -d "${TMPDIR:-/tmp}/fetch-arm-build.XXXXXX")"
+trap 'rm -rf "$work"' EXIT
+
+api() { gh api "repos/{owner}/{repo}/actions/$1" --jq "$2" 2>"$work/err"; }
+minutes() { echo "$(( ($1 + 30) / 60 )) min"; }
+
+# next_or_builder <reason>: the commit has no usable build. Go on with main's newest commit when
+# main has moved past it; otherwise the builder compiles.
+next_or_builder() {
+  local latest
+  git fetch -q origin main 2>/dev/null || true
+  latest="$(git rev-parse origin/main)"
+  if [ "$latest" != "$sha" ] && git merge-base --is-ancestor "$sha" "$latest"; then
+    say "${sha:0:9}: $1; main is at ${latest:0:9}, so that is deployed instead"
+    sha="$latest"
+    return
+  fi
+  say "no build of ${sha:0:9} from GitHub: $1; $builder builds it itself"
+  exit 1
+}
+
+# last_build_secs: how long the build job of the last successful run took; nothing when unknown.
+last_build_secs() {
+  local id
+  id="$(api "workflows/$workflow/runs?branch=main&event=push&status=success&per_page=1" '.workflow_runs[0].id // empty')" || return 0
+  [ -n "$id" ] || return 0
+  api "runs/$id/jobs" '.jobs[0] | (.completed_at | fromdate) - (.started_at | fromdate)' || true
+}
+
+# On the builder: check the copied files, then make them the finished build of the commit. What
+# is wrong with them is the last line of its output.
+install_on_builder() {
+  { declare -f deploy_build_info_sha; cat <<'REMOTE'; } | ssh "$builder" bash -s -- "$repo" "$sha" "$target"
+set -euo pipefail
+sha="$2" dest="$HOME/$1/target/local-deploys/$2/$3" new="$HOME/$1/target/local-deploys/$2/$3.download.partial"
+refuse() { rm -rf "$new"; echo "$*"; exit 1; }
+cd "$new"
+mkdir peek
+[ -f "manifest-$3.json" ] || refuse "the artifact has no manifest-$3.json"
+for name in mike mike-mcp; do
+  archive="$(compgen -G "$name-v*-$3.tar.gz")" && [ -f "$archive.sha256" ] || refuse "the artifact has no $name archive with a checksum"
+  [ "$(awk '{ print $2 }' "$archive.sha256")" = "$archive" ] && sha256sum --check --status "$archive.sha256" ||
+    refuse "$archive does not match its SHA-256"
+  tar -xzf "$archive" -C peek "$name" || refuse "$archive does not unpack"
+  built="$(deploy_build_info_sha "peek/$name")"
+  [ "$built" = "$sha" ] || refuse "its $name is a build of ${built:-no known commit}"
+done
+rm -rf peek
+# A build this machine finished itself stays.
+if [ -f "$dest/manifest-$3.json" ]; then rm -rf "$new"; else mv "$new" "$dest"; fi
+REMOTE
+}
+
+# take <run id>: download the artifact of the run and put it on the builder; else 1, with why set.
+take() {
+  local dest="$repo/target/local-deploys/$sha/$target.download.partial" try out
+  for try in 1 2 3; do
+    rm -rf "$work/build"
+    if gh run download "$1" --name "$artifact" --dir "$work/build" >/dev/null 2>"$work/err"; then break; fi
+    if [ "$try" = 3 ]; then why="the download failed: $(tail -n 1 "$work/err")"; return 1; fi
+    sleep "$poll"
+  done
+  # shellcheck disable=SC2029 # the path is relative to the home folder on the builder
+  if ! { ssh "$builder" "rm -rf '$dest' && mkdir -p '$dest'" && scp -q "$work/build"/* "$builder:$dest/"; } 2>"$work/err"; then
+    why="copying it to $builder failed: $(tail -n 1 "$work/err")"
+    return 1
+  fi
+  if ! out="$(install_on_builder 2>&1)"; then why="$(tail -n 1 <<<"$out")"; return 1; fi
+}
+
+started="$(date +%s)" told=""
+while :; do
+  if git diff --quiet "$sha" origin/main -- "$MIGRATION_GUARD_DIR"; then :; else
+    next_or_builder "main has newer migrations"
+  fi
+  waited=$(( $(date +%s) - started ))
+  if ! run="$(api "workflows/$workflow/runs?branch=main&event=push&head_sha=$sha&per_page=1" \
+      '.workflow_runs[0] // empty | [.id, .status, .conclusion // "-", (.created_at | fromdate), .html_url] | @tsv')"; then
+    # A wait outlives a GitHub or network fault.
+    if [ -n "$told" ] && [ "$waited" -lt "$pi_secs" ]; then sleep "$poll"; continue; fi
+    next_or_builder "GitHub did not answer: $(tail -n 1 "$work/err")"
+    continue
+  fi
+  if [ -z "$run" ]; then next_or_builder "no run for this commit"; continue; fi
+  IFS=$'\t' read -r id status conclusion created url <<<"$run"
+
+  if [ "$status" = completed ]; then
+    if [ "$conclusion" != success ]; then next_or_builder "its run ended as $conclusion ($url)"; continue; fi
+    kept="$(api "runs/$id/artifacts?name=$artifact" '[.artifacts[] | select(.expired | not)] | length')" || kept=""
+    if [ "$kept" = 0 ]; then
+      next_or_builder "its artifact is gone, because GitHub keeps only the newest build, for one day"
+      continue
+    fi
+    if take "$id"; then
+      say "GitHub's build of ${sha:0:9} is on $builder, with the right checksum and commit"
+      echo "$sha"
+      exit 0
+    fi
+    next_or_builder "$why"
+    continue
+  fi
+
+  if [ "$waited" -ge "$pi_secs" ]; then
+    next_or_builder "still not finished after a wait of $(minutes "$waited") ($url)"
+    continue
+  fi
+  if [ "$told" != "$sha" ]; then
+    took="$(last_build_secs)"
+    age=0
+    if [ "$status" = in_progress ]; then age=$(( $(date +%s) - created )); fi
+    left=$(( ${took:-$github_secs} - age ))
+    # Past the last build's time it can end any moment; 5 minutes stands for that.
+    if [ "$left" -lt 300 ]; then left=300; fi
+    if [ "$left" -ge "$pi_secs" ]; then
+      next_or_builder "its build needs about $(minutes "$left") more, and $builder about $(minutes "$pi_secs")"
+      continue
+    fi
+    say "GitHub is still building ${sha:0:9}: about $(minutes "$left") left, against $(minutes "$pi_secs") on $builder, so waiting for GitHub"
+    [ "$wait" = 1 ] || exit 3
+    told="$sha"
+  fi
+  sleep "$poll"
+done

@@ -186,7 +186,7 @@ async fn refresh_flag_changes_no_holding() -> anyhow::Result<()> {
 
 #[tokio::test]
 async fn for_prompt_reads_holdings_after_fresh_handle() -> anyhow::Result<()> {
-    let f = Fixture::boot().await?;
+    let f = Fixture::shared().await?;
     let [first, second] = [f.lessons[0], f.lessons[1]];
     f.handle
         .lessons()
