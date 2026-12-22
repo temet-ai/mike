@@ -86,6 +86,16 @@ fn kind_ask_kit_cwd_beats_sdk_entrypoint() {
 }
 
 #[test]
+fn kind_ask_kit_entrypoint_is_ask_kit() {
+    let e = KindEvidence {
+        cwd: Some("/tmp".into()),
+        entrypoint: Entrypoint::of("ask-kit-images"),
+        ..ev()
+    };
+    assert_eq!(classify(&e), (SessionKind::AskKit, KindRule::EntrypointSdk));
+}
+
+#[test]
 fn kind_sdk_entrypoint_is_print() {
     let e = KindEvidence {
         entrypoint: Entrypoint::of("sdk-cli"),
