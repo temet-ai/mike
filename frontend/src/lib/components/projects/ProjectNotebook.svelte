@@ -215,7 +215,7 @@
 			&nbsp;
 		{:else}
 			{totalCount} note{totalCount === 1 ? '' : 's'}
-			{hasActiveFilter ? 'matching these filters' : `across ${projectPath}`}
+			{hasActiveFilter ? 'matching these filters' : 'in this project'}
 		{/if}
 	</div>
 
