@@ -223,3 +223,54 @@ impl<'a> SeedRequest<'a> {
         Ok(self.id)
     }
 }
+
+const CLOSED_TOO_LONG_AGO_TO_QUEUE_WORK: i32 = 31;
+
+pub async fn seed_long_closed_turns(
+    pool: &PgPool,
+    session_uuid: &str,
+    count: i64,
+) -> anyhow::Result<()> {
+    let seeded = sqlx::query(
+        "WITH request AS (
+            INSERT INTO requests.requests (
+                session_id, project_id, method_id, path, is_streaming, message_count,
+                is_tool_loop, status_id, params, last_user_message, human_prompt,
+                turn_type_id, turn_origin_id, created_at, completed_at)
+            SELECT s.id, s.project_id, rm.id, '/v1/messages', false, 0,
+                   false, rs.id, '{}'::jsonb, '', '',
+                   rtt.id, rto.id, at.time, at.time
+              FROM generate_series(1::bigint, $2) AS g(i)
+             CROSS JOIN LATERAL (
+                SELECT now() - make_interval(days => $3) + g.i * interval '1 microsecond' AS time
+             ) at
+             CROSS JOIN sessions.sessions s
+             CROSS JOIN requests.methods rm
+             CROSS JOIN requests.statuses rs
+             CROSS JOIN requests.turn_types rtt
+             CROSS JOIN requests.turn_origins rto
+             WHERE s.session_uuid = $1::text::uuid
+               AND rm.code = 'POST' AND rs.code = 'complete'
+               AND rtt.code = 'user_prompt' AND rto.code = 'primary'
+             ORDER BY g.i
+            RETURNING id, session_id, project_id, created_at)
+         INSERT INTO memory.operator_turns (
+            session_id, project_id, start_request_id, end_request_id,
+            outcome_id, classified_at, closed_at, created_at)
+         SELECT r.session_id, r.project_id, r.id, r.id, o.id, r.created_at, r.created_at,
+                r.created_at
+           FROM request r
+          CROSS JOIN memory.turn_outcomes o
+          WHERE o.code = 'unknown'",
+    )
+    .bind(session_uuid)
+    .bind(count)
+    .bind(CLOSED_TOO_LONG_AGO_TO_QUEUE_WORK)
+    .execute(pool)
+    .await?;
+    anyhow::ensure!(
+        seeded.rows_affected() == count as u64,
+        "every turn is seeded"
+    );
+    Ok(())
+}

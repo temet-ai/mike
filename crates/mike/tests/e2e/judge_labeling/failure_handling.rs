@@ -4,9 +4,28 @@ use sqlx::PgPool;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
+use std::time::Duration;
+
 use super::support::{
     count_judged_turns, mount_judge_stub, seed_unjudged_turns, start_proxy_with_judge,
 };
+
+const SWEEP_POLL: Duration = Duration::from_millis(10);
+const RETRY_WAIT_STEP: Duration = Duration::from_millis(250);
+
+async fn sweep_past_the_retry_waits(state: &mike::state::AppState) -> anyhow::Result<usize> {
+    let sweep = mike::judge_worker::run_judge_once(state);
+    tokio::pin!(sweep);
+    loop {
+        tokio::select! {
+            labeled = &mut sweep => return Ok(labeled?),
+            () = tokio::time::sleep(SWEEP_POLL) => {}
+        }
+        tokio::time::pause();
+        tokio::time::advance(RETRY_WAIT_STEP).await;
+        tokio::time::resume();
+    }
+}
 
 #[tokio::test]
 async fn judge_sweep_records_failure_reason_on_permanent_error() -> anyhow::Result<()> {
@@ -244,7 +263,7 @@ async fn judge_sweep_backs_off_transient_exhausted_turn_with_growing_delay() -> 
     let (_proxy_url, shutdown, state) =
         start_proxy_with_judge(&upstream_mock.uri(), &test_db.database_url, &or_mock.uri()).await?;
 
-    let labeled = mike::judge_worker::run_judge_once(&state).await?;
+    let labeled = sweep_past_the_retry_waits(&state).await?;
     assert_eq!(
         labeled, 0,
         "an exhausted transient failure must label 0 turns, got {labeled}"
@@ -272,7 +291,7 @@ async fn judge_sweep_backs_off_transient_exhausted_turn_with_growing_delay() -> 
 
     force_backoff_window_elapsed(&pool, session_id).await?;
 
-    let third_sweep = mike::judge_worker::run_judge_once(&state).await?;
+    let third_sweep = sweep_past_the_retry_waits(&state).await?;
     assert_eq!(
         third_sweep, 0,
         "the mock still always fails — the turn must fail again, not succeed, got {third_sweep}"

@@ -7,13 +7,7 @@ use super::support::{Fixture, ids, no_raw};
 #[tokio::test]
 async fn isolated_thousand_request_projection_is_bounded_and_measured() -> anyhow::Result<()> {
     let f = Fixture::new().await?;
-    mike::store::test_support::seed_session_turns(
-        f.handle.pool(),
-        &f.session.to_string(),
-        f.project,
-        1000,
-    )
-    .await?;
+    crate::seed::seed_long_closed_turns(f.handle.pool(), &f.session.to_string(), 1000).await?;
     let began = Instant::now();
     let page = f.page(FlowComponent::Requests, 100, None).await?;
     assert_eq!(ids(&page).len(), 100);
