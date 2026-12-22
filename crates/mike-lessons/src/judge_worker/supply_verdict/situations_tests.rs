@@ -38,13 +38,17 @@ async fn lesson_situation_reach_lists_never_supplied_never_used_and_indistinct()
     let never_used = f.lesson("never used").await?;
     let indistinct = f.lesson("used and not used in the same state").await?;
     let placed = f.lesson("used in another state").await?;
-    for _ in 0..3 {
-        f.judged(never_used, 0, "ignored", None).await?;
-        f.judged(never_used, 4, "not_applicable", None).await?;
-        f.judged(indistinct, 4, "used", None).await?;
-        f.judged(indistinct, 4, "ignored", None).await?;
-        f.judged(placed, 4, "used", None).await?;
-        f.judged(placed, 0, "ignored", None).await?;
+    let not_used_yet = f.lesson("not used in nineteen").await?;
+    for (lesson, turn, verdict, times) in [
+        (never_used, 0, "ignored", 10),
+        (never_used, 4, "not_applicable", 10),
+        (indistinct, 4, "used", 3),
+        (indistinct, 4, "ignored", 3),
+        (placed, 4, "used", 3),
+        (placed, 0, "ignored", 3),
+        (not_used_yet, 0, "ignored", 19),
+    ] {
+        f.judged_times(lesson, turn, (verdict, None), times).await?;
     }
     let expired = f.lesson("expired").await?;
     sqlx::query("UPDATE memory.lessons SET expires_at = now() - interval '1 hour' WHERE id = $1")
@@ -64,9 +68,10 @@ async fn lesson_situation_reach_lists_never_supplied_never_used_and_indistinct()
         rows,
         vec![
             (never_supplied, 0, 0, 0, "never_supplied".to_owned()),
-            (never_used, 6, 0, 6, "never_used".to_owned()),
+            (never_used, 20, 0, 20, "never_used".to_owned()),
             (indistinct, 6, 3, 3, "indistinct".to_owned()),
             (placed, 6, 3, 3, "placed".to_owned()),
+            (not_used_yet, 19, 0, 19, "placed".to_owned()),
         ]
     );
     f.db.cleanup().await

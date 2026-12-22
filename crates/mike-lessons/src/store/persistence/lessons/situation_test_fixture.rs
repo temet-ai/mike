@@ -161,12 +161,23 @@ impl SituationFixture {
         verdict: &str,
         hand: Option<&str>,
     ) -> anyhow::Result<()> {
+        self.judged_times(lesson, turn, (verdict, hand), 1).await
+    }
+
+    pub async fn judged_times(
+        &self,
+        lesson: i64,
+        turn: usize,
+        (verdict, hand): (&str, Option<&str>),
+        times: i32,
+    ) -> anyhow::Result<()> {
         sqlx::query(
             "WITH item AS (
                  INSERT INTO memory.supplied_items
                         (session_id, request_id, item_kind, lesson_id, route, item_text)
                  SELECT s.id, $2, 'lesson', $3, 'proxy', 'a lesson'
-                   FROM sessions.sessions s WHERE s.session_uuid = $1
+                   FROM sessions.sessions s, generate_series(1, $6)
+                  WHERE s.session_uuid = $1
                  RETURNING id)
              INSERT INTO memory.supplied_item_verdicts
                     (supplied_item_id, verdict, rationale, model, input_text, hand_verdict,
@@ -179,6 +190,7 @@ impl SituationFixture {
         .bind(lesson)
         .bind(verdict)
         .bind(hand)
+        .bind(times)
         .execute(self.handle.pool())
         .await?;
         Ok(())

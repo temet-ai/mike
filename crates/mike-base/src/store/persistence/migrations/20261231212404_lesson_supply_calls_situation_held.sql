@@ -12,4 +12,4 @@ ALTER TABLE memory.lesson_supply_calls ADD CONSTRAINT lesson_supply_calls_reason
         'jev_held_earlier', 'below_floor', 'situation_held', 'over_budget', 'jev_held'));
 
 COMMENT ON COLUMN memory.lesson_supply_calls.situation_held IS
-    'Candidates over the text floor that the situation rule held back: six or more judged supplies, and the session''s state nearer the lesson''s not-used mean than its used mean.';
+    'Candidates over the text floor that the situation rule held back: a situation score below -0.10 on six or more judged supplies, or no use in 20 or more.';

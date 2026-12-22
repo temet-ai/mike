@@ -18,7 +18,7 @@ SELECT l.id AS lesson_id,
        coalesce(s.not_used_n, 0) AS not_used_n,
        s.separation,
        CASE WHEN i.supplied IS NULL THEN 'never_supplied'
-            WHEN s.used_n = 0 AND s.not_used_n >= 6 THEN 'never_used'
+            WHEN s.used_n = 0 AND s.not_used_n >= 20 THEN 'never_used'
             WHEN s.used_n + s.not_used_n >= 6 AND s.separation >= 0.99 THEN 'indistinct'
             ELSE 'placed'
        END AS reach
@@ -35,4 +35,4 @@ SELECT l.id AS lesson_id,
    AND coalesce(r.route, 'injection') = 'injection';
 
 COMMENT ON VIEW state.lesson_situation_reach IS
-    'One row per active lesson delivered by injection: how often it was supplied, its used and not-used supplies on the embedding model of record, and reach. never_supplied: no supply yet. never_used: six or more judged supplies and none used, so the situation rule holds it back. indistinct: six or more, and its used and not-used means point the same way (separation, their cosine, at least 0.99), so the rule cannot tell them apart. placed: everything else. Read by the memory review brief.';
+    'One row per active lesson delivered by injection: how often it was supplied, its used and not-used supplies on the embedding model of record, and reach. never_supplied: no supply yet. never_used: 20 or more judged supplies and none used, so the situation rule holds it back. indistinct: six or more, and its used and not-used means point the same way (separation, their cosine, at least 0.99), so the rule cannot tell them apart. placed: everything else, lessons with too little history to judge included. Read by the memory review brief.';

@@ -98,9 +98,49 @@ async fn select_lesson_with_five_judged_keeps_text_rule() {
 }
 
 #[tokio::test]
-async fn select_lesson_with_history_never_used_holds_it_back() {
+async fn select_lesson_scored_just_below_zero_is_still_supplied() {
     let lessons = snapshot();
-    let cache = cache_with(vec![history(BEST_TEXT, 0, 6)]).await;
+    let cache = cache_with(vec![history(BEST_TEXT, 2, 4)]).await;
+    assert!(in_state(&cache, "just-below-zero", [0.681_66, 0.731_66]).await);
+    let selection = select(&cache, &lessons, "just-below-zero");
+    assert_eq!(selection.situation_held, 0);
+    assert_eq!(ids(&selection), vec![BEST_TEXT, FIRST, SECOND]);
+    let score = chosen_choice("just-below-zero", BEST_TEXT).and_then(|choice| choice.situation);
+    assert!(
+        score.is_some_and(|score| (score + 0.05).abs() < 1e-3),
+        "{score:?}"
+    );
+}
+
+#[tokio::test]
+async fn select_lesson_scored_past_the_cut_off_is_held_back() {
+    let lessons = snapshot();
+    let cache = cache_with(vec![history(BEST_TEXT, 2, 4)]).await;
+    assert!(in_state(&cache, "past-the-cut-off", [0.649_97, 0.759_96]).await);
+    assert_eq!(
+        select(&cache, &lessons, "past-the-cut-off").situation_held,
+        1
+    );
+}
+
+#[tokio::test]
+async fn select_lesson_never_used_in_nineteen_judged_keeps_text_rule() {
+    let lessons = snapshot();
+    let cache = cache_with(vec![history(BEST_TEXT, 0, 19)]).await;
+    assert!(in_state(&cache, "nineteen-unused", NOT_USED).await);
+    let selection = select(&cache, &lessons, "nineteen-unused");
+    assert_eq!(selection.situation_held, 0);
+    assert_eq!(ids(&selection), vec![BEST_TEXT, FIRST, SECOND]);
+    assert_eq!(
+        chosen_choice("nineteen-unused", BEST_TEXT),
+        Some(Choice::TEXT)
+    );
+}
+
+#[tokio::test]
+async fn select_lesson_never_used_in_twenty_judged_holds_it_back() {
+    let lessons = snapshot();
+    let cache = cache_with(vec![history(BEST_TEXT, 0, 20)]).await;
     assert!(in_state(&cache, "never-used", USED).await);
     let selection = select(&cache, &lessons, "never-used");
     assert_eq!(ids(&selection), vec![FIRST, SECOND]);
@@ -119,7 +159,7 @@ async fn select_lesson_always_used_ranks_by_its_used_mean() {
 #[tokio::test]
 async fn select_without_session_state_uses_text_rule() {
     let lessons = snapshot();
-    let cache = cache_with(vec![history(BEST_TEXT, 0, 6)]).await;
+    let cache = cache_with(vec![history(BEST_TEXT, 0, 20)]).await;
     assert!(in_state(&cache, "another-session", USED).await);
     let selection = select(&cache, &lessons, "no-state");
     assert_eq!(ids(&selection), vec![BEST_TEXT, FIRST, SECOND]);
@@ -128,7 +168,7 @@ async fn select_without_session_state_uses_text_rule() {
 #[tokio::test]
 async fn select_with_the_state_of_an_earlier_prompt_uses_text_rule() {
     let lessons = snapshot();
-    let cache = cache_with(vec![history(BEST_TEXT, 0, 6)]).await;
+    let cache = cache_with(vec![history(BEST_TEXT, 0, 20)]).await;
     let earlier = WantedState::new("moved-on", "another question", "another question");
     assert!(cache.note_state(MODEL, &earlier, &USED, &[]).await);
     let selection = select(&cache, &lessons, "moved-on");
@@ -152,7 +192,7 @@ async fn select_records_rule_and_situation_score_in_choice_memo() {
 #[tokio::test]
 async fn note_state_on_another_model_is_refused_and_a_model_change_clears_it() {
     let lessons = snapshot();
-    let cache = cache_with(vec![history(BEST_TEXT, 0, 6)]).await;
+    let cache = cache_with(vec![history(BEST_TEXT, 0, 20)]).await;
     let wanted = WantedState::new("model-change", QUERY, "run the tests");
     assert!(!cache.note_state("other", &wanted, &USED, &[]).await);
     assert!(in_state(&cache, "model-change", USED).await);

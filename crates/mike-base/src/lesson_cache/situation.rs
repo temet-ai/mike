@@ -7,7 +7,8 @@ use super::relevance::{cosine, fingerprint};
 use super::snapshot::InjectableLesson;
 
 pub const MIN_JUDGED: i32 = 6;
-pub const HOLD_BELOW: f32 = 0.0;
+pub const HOLD_BELOW: f32 = -0.10;
+pub const HOLD_NEVER_USED_FROM: i32 = 20;
 
 const RELOAD_EVERY: Duration = Duration::from_secs(600);
 const STATE_CAPACITY: usize = 128;
@@ -70,8 +71,10 @@ fn call_for(lesson: &LessonSituation, state: &[f32]) -> SituationCall {
             }
         }
         (Some(used), None) => SituationCall::Rank(cosine(state, used)),
-        (None, Some(not_used)) => SituationCall::Hold(-cosine(state, not_used)),
-        (None, None) => SituationCall::Text,
+        (None, Some(not_used)) if lesson.not_used_n >= HOLD_NEVER_USED_FROM => {
+            SituationCall::Hold(-cosine(state, not_used))
+        }
+        (None, _) => SituationCall::Text,
     }
 }
 

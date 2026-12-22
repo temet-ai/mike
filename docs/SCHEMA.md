@@ -3503,7 +3503,7 @@ candidates one filter dropped, applied in the column order below by the shared c
 | `topic_withheld` | `INTEGER NOT NULL DEFAULT 0` | Withheld because an installed skill covers its topic (mod route with the recall injector on) |
 | `jev_held_earlier` | `INTEGER NOT NULL DEFAULT 0` | Held by the Jev gate earlier in this context |
 | `below_floor` | `INTEGER NOT NULL DEFAULT 0` | Ranked under the relevance floor |
-| `situation_held` | `INTEGER NOT NULL DEFAULT 0` | Above the floor but held back by the situation rule (#705, `20261231212404`): six or more judged supplies, and the session's state nearer the ones not used |
+| `situation_held` | `INTEGER NOT NULL DEFAULT 0` | Above the floor but held back by the situation rule (#705, `20261231212404`): a situation score below -0.10 on six or more judged supplies, or no use in 20 or more |
 | `over_budget` | `INTEGER NOT NULL DEFAULT 0` | Above the floor but past the 6,000-byte budget or the lesson limit |
 | `jev_held` | `INTEGER NOT NULL DEFAULT 0` | Held by the Jev `lesson_supply` gate on this call |
 | `best_score` | `REAL NULL` | The best relevance score; NULL when nothing was ranked |
@@ -3720,8 +3720,8 @@ Added in `20261231212402_lesson_situation_reach.sql` (#705). One row per lesson 
 injection (not archived, retired or expired; accepted, or raw from the operator; routed `injection`), read
 by the memory review brief. Columns `lesson_id`, `supplied` (its `memory.supplied_items` rows on every
 route), `used_n` and `not_used_n` on the model of record, `separation` (the cosine of its two means; 1 says
-they point the same way) and `reach`: `never_supplied`; `never_used` (none used in six or more judged);
-`indistinct` (six or more judged and `separation` at least 0.99); `placed` for the rest.
+they point the same way) and `reach`: `never_supplied`; `never_used` (none used in 20 or more judged, so the rule holds it back);
+`indistinct` (six or more judged and `separation` at least 0.99); `placed` for the rest, the lessons with too little history to judge included.
 
 ### `memory.standing_lessons_seen`
 
