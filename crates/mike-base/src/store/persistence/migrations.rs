@@ -26,7 +26,9 @@ pub mod source;
 async fn installed() -> Result<&'static Installed, PersistError> {
     #[cfg(any(test, feature = "test-seams"))]
     if INSTALLED.get().is_none() {
-        install(source::read().await?, source::read().await?);
+        let strict = source::read().await?;
+        let serve = source::copy(&strict);
+        install(strict, serve);
     }
     INSTALLED.get().ok_or_else(|| {
         PersistError::SchemaNotCurrent("this binary installed no migrations".to_owned())

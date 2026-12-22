@@ -1,0 +1,11 @@
+# Added by up.sh on Linux: the server listens on the host's own 127.0.0.1. A published port
+# sends every packet between a test and the server through Docker's docker-proxy process, which
+# cost a database test a tenth of its time.
+services:
+  postgres:
+    network_mode: host
+    ports: !reset []
+    environment:
+      PGPORT: "${MIKE_TEST_DB_PORT:-6667}"
+      # The server asks for no password, so it may listen on this machine only.
+      MIKE_TEST_DB_LISTEN: "${MIKE_TEST_DB_LISTEN:?start the test database with scripts/test-db/up.sh}"

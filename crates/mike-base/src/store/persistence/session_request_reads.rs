@@ -244,6 +244,38 @@ mod tests {
         )
     }
 
+    async fn repeat_request_with_prompts(
+        handle: &PersistHandle,
+        session_db_id: i64,
+        shas: &[String],
+    ) -> anyhow::Result<()> {
+        let requests: Vec<i64> = sqlx::query_scalar(
+            "INSERT INTO requests.requests (
+                 id, session_id, project_id, method_id, path, is_streaming, message_count,
+                 is_tool_loop, status_id, params, last_user_message, human_prompt, turn_type_id,
+                 turn_origin_id, created_at, completed_at)
+             OVERRIDING SYSTEM VALUE
+             SELECT id + n, session_id, project_id, method_id, path, is_streaming, message_count,
+                    is_tool_loop, status_id, params, last_user_message, human_prompt, turn_type_id,
+                    turn_origin_id, created_at + n * interval '1 ms', completed_at
+               FROM requests.requests, generate_series(1, $2) n
+              WHERE session_id = $1 ORDER BY n RETURNING id",
+        )
+        .bind(session_db_id)
+        .bind(i32::try_from(shas.len())?)
+        .fetch_all(handle.pool())
+        .await?;
+        sqlx::query(
+            "INSERT INTO requests.system_prompts (request_id, prompt_sha256)
+             SELECT * FROM unnest($1::bigint[], $2::text[])",
+        )
+        .bind(requests)
+        .bind(shas)
+        .execute(handle.pool())
+        .await?;
+        Ok(())
+    }
+
     #[tokio::test]
     async fn fetch_session_prompt_roster_returns_all_rows_below_limit() -> anyhow::Result<()> {
         let Some(db) = test_util::acquire_ephemeral_db().await? else {
@@ -318,25 +350,20 @@ mod tests {
         let blocks = serde_json::json!([{ "type": "text", "text": "over-limit" }]);
 
         let total = rehydrate::PROMPT_ROSTER_LIMIT + 1;
-        let mut seeded_shas: Vec<String> = Vec::with_capacity(total);
-        for i in 0..total {
-            let sha = make_test_prompt_sha256();
-            seeded_shas.push(sha.clone());
-            let created = base + chrono::Duration::milliseconds(i as i64);
-            let blocks = blocks.clone();
-            snapshot_via_handle(&handle, &session_id, 80_000 + i as u64, "rc", move |req| {
-                req.created_at = created;
-                req.completed_at = Some(created);
-                req.system_prompt.prompt_sha256 = Some(sha);
-                req.system_prompt.blocks = Some(blocks);
-            })
-            .await?;
-        }
-
+        let seeded_shas: Vec<String> = (0..total).map(|_| make_test_prompt_sha256()).collect();
+        let first = seeded_shas[0].clone();
+        snapshot_via_handle(&handle, &session_id, 80_000, "rc", move |req| {
+            req.created_at = base;
+            req.completed_at = Some(base);
+            req.system_prompt.prompt_sha256 = Some(first);
+            req.system_prompt.blocks = Some(blocks);
+        })
+        .await?;
         let session_db_id = handle
             .resolve_session_db_id(&session_id)
             .await?
             .ok_or_else(|| anyhow::anyhow!("session must exist after snapshots"))?;
+        repeat_request_with_prompts(&handle, session_db_id, &seeded_shas[1..]).await?;
         let (rows, truncated) = handle.fetch_session_prompt_roster(session_db_id).await?;
         assert!(
             truncated,
