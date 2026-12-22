@@ -132,7 +132,7 @@
 		await expect(leftOut.getByText('27 of 39 checks')).toBeInTheDocument();
 		await userEvent.click(leftOut.getByRole('button', { name: 'Show older' }));
 		await expect(
-			await leftOut.findByRole('button', { name: /Print the winter sheet/ })
+			await leftOut.findByRole('button', { name: /^The sheet still ran onto a second page/ })
 		).toBeInTheDocument();
 		await expect(leftOut.getAllByRole('article')).toHaveLength(WEEK_WITH_FINDS.found.length + 1);
 		await expect(leftOut.queryByRole('button', { name: 'Show older' })).not.toBeInTheDocument();

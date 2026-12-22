@@ -153,6 +153,18 @@ export const OLDER_FIND = find(
 	`The sheet still ran onto a second page. The legend is smaller now and it fits.`
 );
 
+/** An answer that puts everything in its first paragraph, so the row's line wraps. */
+export const LONG_FIRST_LINE = find(
+	9001,
+	'2026-12-14T08:15:00Z',
+	'harbour-site',
+	'Move the winter opening hours to their own page',
+	`1. Move the winter opening hours to their own page, and link it from every page that names them.`,
+	`The hours are on their own page, but three of the five pages that name them did not link to it yet: the arrival page still repeated the old hours in its first paragraph, the booking page linked to a heading that has moved, and the printed visitor guide named a date that was only true last winter, so a visitor who came in January would have found the harbour office closed.
+
+The sheet by the gate names the hours as well. I had not looked at it; it is right.`
+);
+
 export const WEEK_WITH_NONE = response(
 	[
 		[18, 3],
