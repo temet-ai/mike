@@ -53,7 +53,8 @@ own, which deletes the old wiring.
 | The order of start-up | `serve/` decides it; a part says only how its jobs start |
 
 Central until a part needs it: setting kinds other than on/off, whole number, number and text (one
-reader each in `parts/settings.rs`), settings per machine, scheduled scripts and MCP tools.
+reader each in `parts/settings.rs`), settings per machine, scheduled scripts, MCP tools, and a role of
+its own for a job's model calls (`LlmRole`, which a database check also lists).
 
 ## Alternatives
 
