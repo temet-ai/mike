@@ -275,7 +275,7 @@ async fn prepare_template_leaves_the_template_marked_ready() -> anyhow::Result<(
     };
     prepare_template_db(&admin_url).await?;
     let admin_pool = connect_single(&admin_url).await?;
-    let ready = template_is_ready(&admin_pool, template_db_name().await?).await?;
+    let ready = template_is_ready(&admin_pool, template_db_name()?).await?;
     admin_pool.close().await;
     assert!(
         ready,

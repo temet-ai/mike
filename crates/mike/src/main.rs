@@ -53,10 +53,7 @@ fn main() -> anyhow::Result<()> {
     }
     mike::launch::cli::fleet_settings::install();
     mike::feature_settings::install();
-    mike::store::persistence::migrations::install(
-        embedded_migrations::migrator(),
-        embedded_migrations::migrator(),
-    );
+    embedded_migrations::install();
     let cli = Cli::parse();
     mike::user_config::observe_selected(cli.overrides.config.as_deref())?;
     if cli.overrides.boot_config_snapshot.is_some() && !matches!(cli.command, Some(Command::Serve))

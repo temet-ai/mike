@@ -20,17 +20,13 @@ pub fn install(strict: Migrator, mut serve: Migrator) {
 }
 
 #[cfg(any(test, feature = "test-seams"))]
-const _: Option<&str> = option_env!("MIKE_MIGRATIONS_DIGEST");
-
-#[cfg(any(test, feature = "test-seams"))]
-fn test_migrator() -> Migrator {
-    sqlx::migrate!("./src/store/persistence/migrations")
-}
+#[path = "migrations_source.rs"]
+pub mod source;
 
 async fn installed() -> Result<&'static Installed, PersistError> {
     #[cfg(any(test, feature = "test-seams"))]
     if INSTALLED.get().is_none() {
-        install(test_migrator(), test_migrator());
+        install(source::read().await?, source::read().await?);
     }
     INSTALLED.get().ok_or_else(|| {
         PersistError::SchemaNotCurrent("this binary installed no migrations".to_owned())
@@ -314,25 +310,6 @@ mod tests {
         let stored = successful_checksums(vec![(1, vec![1], true), (2, vec![2], true)])?;
         assert_eq!(stored, HashMap::from([(1, vec![1]), (2, vec![2])]));
         assert!(successful_checksums(Vec::new())?.is_empty());
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn test_migrator_matches_the_source_migrations() -> anyhow::Result<()> {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("src/store/persistence/migrations");
-        let source = Migrator::new(dir).await?;
-        let embedded = installed_migrator().await?;
-        assert!(!source.migrations.is_empty());
-        assert_eq!(embedded.migrations.len(), source.migrations.len());
-        for (actual, expected) in embedded.iter().zip(source.iter()) {
-            assert_eq!(actual.version, expected.version);
-            assert_eq!(actual.description, expected.description);
-            assert_eq!(actual.migration_type, expected.migration_type);
-            assert_eq!(actual.sql.as_str(), expected.sql.as_str());
-            assert_eq!(actual.checksum, expected.checksum);
-            assert_eq!(actual.no_tx, expected.no_tx);
-        }
         Ok(())
     }
 
