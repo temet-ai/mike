@@ -5704,7 +5704,7 @@ One row per `decisions_loop` run. The loop reads the newest `finished_at` to kno
 | `started_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
 | `finished_at` | `TIMESTAMPTZ NULL` | NULL while the run is going |
 | `machine_uuid` | `UUID NULL` | |
-| `report` | `JSONB NOT NULL DEFAULT '{}'` | Per-point counts, AUROC, holds labelled and how many held a wrong nudge with its Wilson lower bound, labels per day, days until 30 labels, findings |
+| `report` | `JSONB NOT NULL DEFAULT '{}'` | Per-point counts, AUROC, the share of applied decisions that were right with its Wilson lower bound, labels per day, labels still short of 30, findings |
 
 ### Changes the same migration makes elsewhere
 

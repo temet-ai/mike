@@ -141,7 +141,7 @@ async fn fire_bins_group_labels_by_confidence_edge_and_source() -> anyhow::Resul
         ("session_reply", "right", 0.96),
         ("session_reply", "right", 0.97),
         ("session_reply", "wrong", 0.95),
-        ("next_message", "right", 0.91),
+        ("operator", "right", 0.91),
     ];
     for (i, (source, outcome, confidence)) in seeds.iter().enumerate() {
         let t = turn(&f, 200 + i64::try_from(i)?).await?;
@@ -168,7 +168,7 @@ async fn fire_bins_group_labels_by_confidence_edge_and_source() -> anyhow::Resul
             .map(|b| (b.k, b.n))
     };
     assert_eq!(find("0.95", "session_reply"), Some((2, 3)));
-    assert_eq!(find("0.90", "next_message"), Some((1, 1)));
+    assert_eq!(find("0.90", "operator"), Some((1, 1)));
     let steerers = f.handle.steerer().fire_steerers().await?;
     assert!(
         steerers
