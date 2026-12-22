@@ -233,7 +233,7 @@ async fn finish(
     finish_delivery(persist, &manifest)
         .await
         .map_err(|error| error.to_string())?;
-    let id = project(state, persist, record, finished).await;
+    let id = project(persist, record, finished).await;
     tokio::fs::remove_dir_all(&record.spool.directory)
         .await
         .map_err(|error| error.to_string())?;
@@ -250,12 +250,7 @@ async fn read_model(record: &ExchangeRecord) -> Option<String> {
     request_model(&bytes, record.request_body_encoding.as_deref())
 }
 
-async fn project(
-    state: &ResponsesState,
-    persist: &PersistHandle,
-    record: &ExchangeRecord,
-    finished: &Finished,
-) -> i64 {
+async fn project(persist: &PersistHandle, record: &ExchangeRecord, finished: &Finished) -> i64 {
     if let Some(session) = record.correlation.session_uuid {
         renew_held_registration(persist, session).await;
     }
