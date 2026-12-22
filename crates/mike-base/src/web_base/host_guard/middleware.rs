@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use axum::body::Body;
 use axum::extract::State;
 use axum::http::{Request, StatusCode};
@@ -7,7 +9,7 @@ use axum::response::{IntoResponse, Response};
 use super::LocalAccessPolicy;
 
 pub async fn guard(
-    State(policy): State<LocalAccessPolicy>,
+    State(policy): State<Arc<LocalAccessPolicy>>,
     req: Request<Body>,
     next: Next,
 ) -> Response {

@@ -1,9 +1,11 @@
 pub use mike_fleet::api::manifest::*;
+use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
 use axum::http::{HeaderName, Method, StatusCode, header};
 use axum::middleware::{from_fn, from_fn_with_state};
+use tower::ServiceBuilder;
 use tower_http::compression::CompressionLayer;
 use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::request_id::{PropagateRequestIdLayer, SetRequestIdLayer};
@@ -169,37 +171,44 @@ pub(crate) fn local_router(state: AppState, policy: host_guard::LocalAccessPolic
     let router = session_recall::register(router);
     let router = session_agent_context::register(router);
     let router = websocket::register(router);
-    let answered_at_once = router
-        .route_layer(TimeoutLayer::with_status_code(
-            StatusCode::REQUEST_TIMEOUT,
-            INSPECT_TIMEOUT,
-        ))
-        .route_layer(from_fn(crate::api::route_counter::count))
-        .route_layer(from_fn_with_state(
-            state.clone(),
-            crate::api::handlers::reads_after_sends,
-        ));
+    let answered_at_once = router.route_layer(
+        ServiceBuilder::new()
+            .layer(from_fn_with_state(
+                state.persist().cloned(),
+                crate::api::handlers::reads_after_sends,
+            ))
+            .layer(from_fn(crate::api::route_counter::count))
+            .layer(TimeoutLayer::with_status_code(
+                StatusCode::REQUEST_TIMEOUT,
+                INSPECT_TIMEOUT,
+            )),
+    );
     let waited = knowledge::register_waited(fleets::register_waited(Router::new()));
-    let waited_for = waited
-        .route_layer(TimeoutLayer::with_status_code(
-            StatusCode::REQUEST_TIMEOUT,
-            WAITED_TIMEOUT,
-        ))
-        .route_layer(from_fn(crate::api::route_counter::count));
+    let waited_for = waited.route_layer(
+        ServiceBuilder::new()
+            .layer(from_fn(crate::api::route_counter::count))
+            .layer(TimeoutLayer::with_status_code(
+                StatusCode::REQUEST_TIMEOUT,
+                WAITED_TIMEOUT,
+            )),
+    );
 
     answered_at_once
         .merge(waited_for)
-        .layer(cors)
-        .layer(CompressionLayer::new())
-        .layer(PropagateRequestIdLayer::new(REQUEST_ID_HEADER))
         .layer(
-            TraceLayer::new_for_http()
-                .make_span_with(crate::api::request_span::inspect_request_span),
+            ServiceBuilder::new()
+                .layer(from_fn_with_state(Arc::new(policy), host_guard::guard))
+                .layer(SetRequestIdLayer::x_request_id(
+                    tower_http::request_id::MakeRequestUuid,
+                ))
+                .layer(
+                    TraceLayer::new_for_http()
+                        .make_span_with(crate::api::request_span::inspect_request_span),
+                )
+                .layer(PropagateRequestIdLayer::new(REQUEST_ID_HEADER))
+                .layer(CompressionLayer::new())
+                .layer(cors),
         )
-        .layer(SetRequestIdLayer::x_request_id(
-            tower_http::request_id::MakeRequestUuid,
-        ))
-        .layer(from_fn_with_state(policy, host_guard::guard))
         .with_state(state)
 }
 
