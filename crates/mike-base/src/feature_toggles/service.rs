@@ -35,7 +35,9 @@ impl FeatureToggleService {
             write_lock,
             persist,
         });
-        service.reload_from_db().await?;
+        if service.in_force.version().is_none() {
+            service.reload_from_db().await?;
+        }
         Ok(service)
     }
 

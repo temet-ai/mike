@@ -16,6 +16,11 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 const MAIN_SYSTEM: &str = "You are Claude Code, Anthropic's official CLI for Claude.\nYou are an interactive agent that helps users with software engineering tasks.";
 const SESSION: &str = "550e8400-e29b-41d4-a716-4466554400d1";
 
+struct Pace {
+    backstop_secs: i64,
+    flush_ms: i64,
+}
+
 struct Stack {
     proxy_url: String,
     inspect_url: String,
@@ -27,7 +32,7 @@ struct Stack {
 }
 
 impl Stack {
-    async fn start(backstop_secs: Option<i64>) -> anyhow::Result<Option<Self>> {
+    async fn start(pace: Option<Pace>) -> anyhow::Result<Option<Self>> {
         let Some(factory) = test_db::TestDb::bootstrap().await? else {
             return Ok(None);
         };
@@ -79,12 +84,14 @@ impl Stack {
             .max_connections(4)
             .connect(&test_db.database_url)
             .await?;
-        if let Some(seconds) = backstop_secs {
+        if let Some(pace) = pace {
             sqlx::query(
                 "INSERT INTO config.settings (key, value)
-                 VALUES ('dossier.backstop_interval_secs', to_jsonb($1::bigint))",
+                 VALUES ('dossier.backstop_interval_secs', to_jsonb($1::bigint)),
+                        ('dossier.flush_interval_ms', to_jsonb($2::bigint))",
             )
-            .bind(seconds)
+            .bind(pace.backstop_secs)
+            .bind(pace.flush_ms)
             .execute(&pool)
             .await?;
             if let Some(persist) = state.persist() {
@@ -157,6 +164,23 @@ impl Stack {
             "toggle patch: {}",
             response.status()
         );
+        Ok(())
+    }
+
+    async fn wait_until_the_builder_declines(&self, times: i32) -> anyhow::Result<()> {
+        let builder = mike::worker_state::find("dossier_builder")
+            .ok_or_else(|| anyhow::anyhow!("the dossier builder has no worker record"))?;
+        let wanted = builder.counts_for_tests().skips + times;
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+        while builder.counts_for_tests().skips < wanted {
+            anyhow::ensure!(
+                std::time::Instant::now() < deadline,
+                "the builder never looked while it was off: {:?}",
+                builder.row()
+            );
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        anyhow::ensure!(builder.last_skip().as_deref() == Some("toggle_off"));
         Ok(())
     }
 
@@ -236,12 +260,17 @@ async fn genuine_reply_closes_turn_and_facts_row_appears_within_flush_interval()
 
 #[tokio::test]
 async fn builder_toggle_off_writes_nothing_and_on_catches_up() -> anyhow::Result<()> {
-    let Some(stack) = Stack::start(Some(10)).await? else {
+    let pace = Pace {
+        backstop_secs: 1,
+        flush_ms: 250,
+    };
+    let Some(stack) = Stack::start(Some(pace)).await? else {
         return Ok(());
     };
     stack.post_prompt("please refactor the store").await?;
     stack.post_prompt("now write the docs for it").await?;
-    let while_off = stack.wait_for_facts(1, Duration::from_secs(5)).await?;
+    stack.wait_until_the_builder_declines(2).await?;
+    let while_off = stack.facts_count().await?;
     assert_eq!(
         while_off, 0,
         "the builder is off by default and must write nothing"

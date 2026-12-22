@@ -1,3 +1,4 @@
+use crate::seed::seed_long_closed_turns;
 use crate::test_db::{self, TestDb, TestDbHandle};
 
 use mike::extract::request::{TurnOrigin, TurnType};
@@ -29,8 +30,11 @@ async fn list_for_session_caps_at_limit_with_truncated_flag() -> anyhow::Result<
     test_db::seed_two_sessions(&pool, pathological_session, exact_cap_session, project_id).await?;
 
     let over_cap_turns = LIST_FOR_SESSION_LIMIT * 2 + 500;
-    test_db::seed_session_turns(&pool, pathological_session, project_id, over_cap_turns).await?;
-    test_db::seed_session_turns(&pool, exact_cap_session, project_id, 1000).await?;
+    seed_long_closed_turns(&pool, pathological_session, over_cap_turns).await?;
+    seed_long_closed_turns(&pool, exact_cap_session, LIST_FOR_SESSION_LIMIT).await?;
+    sqlx::query("ANALYZE requests.requests, memory.operator_turns")
+        .execute(&pool)
+        .await?;
 
     let pathological_db_id = handle
         .resolve_session_db_id(pathological_session)

@@ -18,7 +18,7 @@ async fn lagged_broadcast_is_recovered_by_backstop() -> anyhow::Result<()> {
         return Ok(());
     };
     f.handle
-        .upsert_setting("dossier.backstop_interval_secs", &serde_json::json!(10))
+        .upsert_setting("dossier.backstop_interval_secs", &serde_json::json!(1))
         .await?;
     enable_builder(&f).await?;
     let mut turns = Vec::new();
@@ -67,7 +67,7 @@ async fn lagged_broadcast_is_recovered_by_backstop() -> anyhow::Result<()> {
         if built == i64::try_from(SESSIONS)? {
             break;
         }
-        tokio::time::sleep(Duration::from_millis(500)).await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
     }
     shutdown.cancel();
     worker.await?;
