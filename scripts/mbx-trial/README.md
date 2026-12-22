@@ -1,6 +1,6 @@
 # Building through mbx
 
-`mbx` (github.com/jdx/mr-boxington, 1.22.0) is a build cache for Rust. It
+`mbx` (github.com/jdx/mr-boxington, 2.5.1) is a build cache for Rust. It
 restores compiler outputs that an earlier build, in any checkout or build
 directory on this machine, already produced, and it gives the builds that run
 through it one shared processor and memory budget. A trial on 5 October 2026
@@ -15,7 +15,7 @@ checkout and have identical units restored, so it does not queue.
 
 `scripts/cx` sends `check`, `clippy`, `test`, `nextest` and `build` through mbx
 whenever mbx is installed and no other build directory is named, into
-`target/mbx-<session>` (`select_build_cache` in `scripts/lib/preflight-toolchain.sh`),
+`target/mbx-1` (`select_build_cache` in `scripts/lib/preflight-toolchain.sh`),
 so a new worktree restores from the store instead of building cold. `nextest` runs as
 `cargo-nextest` with `CARGO` set to mbx, so the `cargo test --no-run` it issues to build
 the test binaries goes through the store and nextest only runs them. `build` with
@@ -42,10 +42,10 @@ With `MIKE_BUILD_CACHE=mbx`:
   checkout's filesystem, else `.mbx-store` in the main checkout (`cx_mbx_store_dir`).
   mbx restores by hard link or clone only within one filesystem; across two it copies
   every byte, so each build directory became a full copy of its build;
-- a session builds in `target/mbx-<session>`, and each build removes the `mbx-*`
+- every session builds in `target/mbx-1`, and a build that runs beside another one in the
+  same checkout in the next number (`cx_mbx_slot`). Each build removes the `mbx-*`
   directories beside its own in which nothing changed for six hours
-  (`CX_MBX_SLOT_MAX_AGE_MIN`, default 360; `mbx-deploy*` stay), so a worktree that
-  many sessions worked in keeps one build per live session;
+  (`CX_MBX_SLOT_MAX_AGE_MIN`, default 360; `mbx-deploy*` stay);
 - sccache and `RUSTC_WRAPPER` are off, and the lld `--config` arguments cx adds
   for plain cargo are not passed;
 - `MBX_TARGET_VIEWS=0` and `MBX_TARGET_SEED=0` are set, so mbx never moves,
@@ -55,7 +55,11 @@ With `MIKE_BUILD_CACHE=mbx`:
   `gc.min_free_size`. With it off the store reached 567 GB and filled `/` on
   16 November 2026;
 - `MBX_SHARE_WORKSPACE_ROOT=1` is set, so a workspace crate compiles to the same
-  bytes in every checkout (see "14 November 2026" below).
+  bytes in every checkout (see "14 November 2026" below);
+- mbx saves the compiler's work on each workspace crate from the first build on, and the
+  build after taking main in starts from it and is still stored for other checkouts
+  (`cx_mbx_share_main`; see "22 December 2026" below). `scripts/test-cx-saved-work` checks
+  both with the installed mbx.
 
 - `crates/mike/build.rs` gives the build a fixed identity (sha, short sha and
   time `mbx-build`, dirty `false`) instead of the commit and the clock. Without
@@ -67,7 +71,7 @@ With `MIKE_BUILD_CACHE=mbx`:
 
 Distinguish the shared **mbx store** (`MBX_CACHE_DIR`, normally
 `~/.cache/mike-mbx`) from a checkout's **build directory** (`CARGO_TARGET_DIR`,
-such as `target/mbx-<session>`). They have different owners and cleanup paths.
+such as `target/mbx-1`). They have different owners and cleanup paths.
 The `scripts/cargo-sweep-all` target sweep is not a substitute for mbx store
 collection. Its default discovery scope spans other projects too; inspect its
 `--dry-run` output before considering a sweep. Do not run plain Cargo in an
@@ -283,3 +287,92 @@ The setting is part of every workspace crate's key, so the first build after it
 changes compiles the workspace crates once, and a checkout without it (a branch
 that has not merged main) keeps separate entries. The test builds of a crate that
 reads `CARGO_MANIFEST_DIR` stay keyed to their checkout.
+
+## 22 December 2026: the first build after a break
+
+A build after taking main in was as slow as one from scratch, although an earlier build in the
+same checkout had compiled almost the same source.
+
+**Causes.** There were three.
+
+- **The build directory's path.** Each session built in a directory of its own,
+  `target/mbx-<session>`. For every crate that has a build script, mbx passes rustc the path of that
+  script's output directory (`--remap-path-prefix`), and since #862 that is every large crate. rustc
+  drops all of a crate's saved work when an argument differs: `[incremental] completely ignoring cache
+  because of differing commandline arguments`. The library of `mike-base` took 45 s from nothing, 8 s
+  after a one-word edit in the same directory, and 44 s after one in another directory.
+- **The version.** mbx 1.22.0 starts a crate's saved work only when a second edit of that crate is
+  compiled. mbx 2.1.0 and later keep it from the first compile on.
+- **The setting.** `scripts/cx` turned it on (`MBX_LEARNED_INCREMENTAL`) only from a build
+  directory's second build on, so the first build of a session did not record what it compiled.
+
+The first cause hides itself: mbx counts a crate as compiled from saved work when there is some,
+whether or not rustc uses it. By that count the second and third fix looked sufficient.
+[`docs/DEVELOPMENT.md`](../../docs/DEVELOPMENT.md#builds-and-the-shared-cache) says what to look at.
+
+**Change.** The build directory is `target/mbx-1` for every session, mbx is 2.5.1 on the machines, and the
+setting is on from the first build. A build that runs beside another one takes the next number and keeps
+no saved work: it would replace that of the checkout, because mbx has one place for both. The number is
+chosen when the build's turn at the build gate has come, so builds that only wait share one directory.
+
+With the setting on, mbx keeps a build that starts from saved work private, so nobody could restore a
+merge that another checkout had built. `cx_mbx_share_main` therefore removes mbx's notes of which
+source each crate was last compiled from (`$MBX_CACHE_DIR/incremental/<checkout>/blake3/*.json`),
+and leaves the saved work, on two occasions: the first build in a build directory, and the first
+build after the commit the branch shares with `origin/main` changed. mbx takes a crate without a
+note for a first compile, which starts from the saved work and goes to the store. Edits after that
+stay private, as before.
+
+**Measured** on mike's own merges, 4 processors, `cx nextest run --workspace --no-run`, two jobs (what cx
+uses there), one build at a time, nothing else running; `after-merge.sh` repeats it.
+
+The whole-workspace timings are still being measured.
+
+**Why a merge like #841 gains little.** #841 changes 42 files in `mike-base`, which every other crate uses.
+rustc finds the saved work and then redoes nearly all of it. Seconds per library, mbx 2.5.1 in one
+directory and plain Cargo side by side:
+
+| Change in `mike-base` | with | `mike-base` | `mike-launch` | `mike-knowledge` | `mike-runtime` |
+|---|---|---|---|---|---|
+| from nothing | mbx | 64 | 41 | 17 | 9 |
+| | Cargo | 64 | 40 | 18 | 9 |
+| one word | mbx | 9 | 5 | 4 | 2 |
+| | Cargo | 10 | 5 | 3 | 2 |
+| one line inserted | Cargo | 11 | 6 | 3 | 2 |
+| one unused struct with derived traits | Cargo | 24 | 17 | 8 | 4 |
+| #841 | mbx | 62 | 37 | 18 | 8 |
+| | Cargo | 54 | 36 | 17 | 8 |
+
+A new type with trait implementations makes rustc check again everything that asked about those traits,
+in every crate above. About 24 of the 32 merges with Rust changes from 13 to 22 December touch
+`mike-base`. Taking such a merge in costs about as much as a build of those crates from nothing, with any cache.
+What does help is that another checkout restores the result.
+
+**What removes saved work.**
+
+- **Too little free disk.** Below `gc.min_free_size` mbx collects every five minutes instead of every
+  hour, and takes the saved work first, whatever its age, and then the store. mbx's own limit is 10% of
+  the disk, from 5 to 50 GiB; `scripts/cx` sets 20 GiB since #864, because a Mac with 41 GiB free was
+  emptied after every build. It also happened in the first run of these measurements, on a disk of
+  252 GiB: one build of all tests took 30 GB (store 10.8, saved work 10.3, build directory 10.7) and
+  left 26, the second checkout's build took the disk below 25 GiB, and within 12 minutes all 10.3 GB of
+  the first checkout's saved work was gone. That run was discarded, and `after-merge.sh` now turns
+  collection off. On a two-crate project mbx 1.22.0 kept the saved work of the checkout used last and
+  removed the rest; 2.5.1 removed everything that no running build used, so a short disk costs more
+  with the newer version.
+- **The age limit.** `scripts/cx` set 3 days. On a two-crate project a collection removed all of it
+  after 4 idle days and none after 2, so a long weekend was enough. The limit is gone; mbx's own is 30 days.
+- **The size limit**, 20 GiB for all checkouts together, stays: it holds two checkouts that built
+  every test. A third removes the saved work of the one used least recently.
+
+**What it does not solve.**
+
+- A checkout that restored a crate has never compiled it, so it has no saved work of it, and its
+  first change of that crate compiles from scratch. rustc ties saved work to the directory it was
+  made in; mbx tried to copy it between checkouts and took that out again (1.31).
+- Two faults outside these scripts cost more than they should; the measurements above were made with
+  both. A changed `.sql` query file makes rustc drop the saved work of its crate (#862, still so with
+  #866, fixed by #877). And the `mike-launch` library held its checkout's path, so a second checkout
+  compiled it and every crate above it itself, at the same commit: 38 of 678 compilations, which
+  are nearly all of the large crates (fixed by #869).
+- mbx 1.22.0 with these scripts builds as it did before; the gain needs 2.1.0 or later.

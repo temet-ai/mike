@@ -28,11 +28,60 @@ Storybook, the interactive workbench at `:6006`, is the systemd user unit `mike-
 
 ## Builds and the shared cache
 
-`scripts/cx` builds through mbx into `target/mbx-<session>`. The first build in that directory goes to
-the shared store, so another checkout of the same commit restores it instead of compiling. Every build
-after it compiles the crates you edited incrementally, in that directory only, and takes the rest from
-the store. The incremental state of all checkouts together is kept under 20 GiB and for three days
-(`MBX_GC_INCREMENTAL_MAX_SIZE`, `MBX_GC_INCREMENTAL_MAX_AGE`).
+`scripts/cx` builds through mbx (2.5.1) into `target/mbx-1`, whatever the session. mbx keeps two things:
+
+- **The shared store.** The first build in a build directory, and the first build after you take main
+  in, go to the store. Another checkout of the same commit restores them instead of compiling.
+- **The saved work of each checkout.** mbx keeps the compiler's incremental state for each workspace
+  crate that the checkout compiled, and compiles a changed crate from it, also in a new session.
+
+A build of your own edits stays in your checkout and is not stored.
+
+**The build directory must keep its path.** mbx passes it to rustc for every crate with a build script,
+and rustc drops all of a crate's saved work when an argument differs. For the same reason a crate must
+not read a generated file from `OUT_DIR` when it can read a `cargo::rustc-env` value.
+
+**Two builds at the same time in one checkout.** A build that finds another one running takes
+`target/mbx-2`. It does not wait and does not touch the saved work, so it compiles the changed crates from
+scratch. Builds that wait for each other at the build gate share `target/mbx-1`. Each build removes the
+`target/mbx-*` directories that nothing was built in for six hours, those of old sessions
+(`target/mbx-<session>`) too.
+
+**What is still compiled from scratch, or nearly:**
+
+- A crate that this checkout restored and has never compiled, at its first change.
+- Most of the workspace after a merge that adds or changes types in a low crate such as `mike-base`. rustc
+  finds the saved work but has to redo almost all of it, with plain Cargo too.
+- Everything with an mbx older than 2.1.0.
+
+**Is the saved work used? Do not go by mbx's count.** `private_state_existing_compilations` in its report,
+which it describes as compilations started from saved work, says only that there was some. It counts a
+crate also when rustc then ignored the work and compiled everything. Look at one of these instead:
+
+- The seconds the crate takes (`scripts/cx check -p <crate> --timings`) against those of its first build.
+- rustc's own word. Point `RUSTC` at a script with the lines below, build, make an edit and build again. The
+  second build must not print `completely ignoring cache`. The first always does, because the script itself
+  changes the arguments.
+
+  ```sh
+  #!/usr/bin/env bash
+  case " $* " in *incremental=*) export RUSTC_BOOTSTRAP=1; set -- "$@" -Zincremental-info ;; esac
+  exec "$(rustup which rustc)" "$@"
+  ```
+
+`scripts/test-cx-saved-work` asks rustc this way. Run it with a new mbx before the machines get it.
+
+mbx removes saved work in two cases:
+
+- **The disk is short.** With less than 20 GiB free (`MBX_GC_MIN_FREE_SIZE`) mbx removes the saved work
+  **first**, however new it is, and then the store. Every build then starts from scratch, so look at the
+  free disk when builds are slow again. `$MBX_CACHE_DIR/actions/gc/v1/last-sweep-report` says what was
+  removed and why.
+- **The saved work of all checkouts together is over 20 GiB** (`MBX_GC_INCREMENTAL_MAX_SIZE`). The least
+  recently used goes first. A build of every crate's tests keeps about 10 GB, so that is two such checkouts.
+
+[`scripts/mbx-trial/README.md`](../scripts/mbx-trial/README.md#22-december-2026-the-first-build-after-a-break)
+has the measurements.
 
 ## What runs when
 
