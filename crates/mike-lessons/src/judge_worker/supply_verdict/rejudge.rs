@@ -15,7 +15,12 @@ pub(super) async fn rejudge(
     }
     let listed = persist
         .lessons()
-        .supply_verdicts_to_rejudge(HISTORY_BATCH_LIMIT, jev::QUESTION_SET, &judge.rubric(), now)
+        .supply_verdicts_to_rejudge(
+            HISTORY_BATCH_LIMIT,
+            &jev::current_question_sets(),
+            &judge.rubric(),
+            now,
+        )
         .await;
     let items = match listed {
         Ok(items) => items,

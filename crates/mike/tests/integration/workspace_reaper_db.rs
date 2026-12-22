@@ -1,3 +1,4 @@
+use crate::db_helpers;
 use crate::test_db::TestDb;
 use mike::store::persistence::proxy_repo::ProxyPersist as _;
 
@@ -250,6 +251,56 @@ async fn sweep_reaps_only_dead_current_boot_pids() -> anyhow::Result<()> {
     );
 
     db.cleanup().await?;
+    Ok(())
+}
+
+async fn release_state(
+    pool: &sqlx::PgPool,
+    session: uuid::Uuid,
+) -> anyhow::Result<(bool, Option<String>)> {
+    Ok(sqlx::query_as(
+        "SELECT r.released_at IS NOT NULL, s.ended_reason
+           FROM workspace.session_registrations r
+           JOIN sessions.sessions s ON s.id = r.session_id
+          WHERE s.session_uuid = $1",
+    )
+    .bind(session)
+    .fetch_one(pool)
+    .await?)
+}
+
+#[tokio::test]
+async fn reap_route_releases_a_gone_pid_at_once_and_keeps_a_live_one() -> anyhow::Result<()> {
+    let Some(proxy) = db_helpers::start_proxy_with_db("http://127.0.0.1:1").await? else {
+        return Ok(());
+    };
+    let handle = proxy.test_db.persist().await?;
+    let project_path = format!("/tmp/reap-route-test-{}", uuid::Uuid::new_v4());
+    let gone = uuid::Uuid::new_v4();
+    let live = uuid::Uuid::new_v4();
+    let own_pid = i32::try_from(std::process::id())?;
+    register_workspace_pid(&handle, gone, &project_path, Some(i32::MAX - 1)).await?;
+    register_workspace_pid(&handle, live, &project_path, Some(own_pid)).await?;
+
+    let response = reqwest::Client::new()
+        .post(format!("{}/api/workspace/reap", proxy.inspect_url))
+        .send()
+        .await?;
+
+    assert_eq!(response.status(), reqwest::StatusCode::NO_CONTENT);
+    assert_eq!(
+        release_state(&proxy.pool, gone).await?,
+        (true, Some("reaped_dead_pid".to_owned())),
+        "a registration whose process is gone is released by the call"
+    );
+    assert_eq!(
+        release_state(&proxy.pool, live).await?,
+        (false, None),
+        "a registration whose process is alive is kept"
+    );
+
+    proxy.shutdown.cancel();
+    proxy.test_db.cleanup().await?;
     Ok(())
 }
 

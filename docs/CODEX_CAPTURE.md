@@ -2,7 +2,7 @@
 title: Codex Responses capture
 status: active
 created: 2026-11-11
-updated: 2026-12-12
+updated: 2026-12-22
 summary: Complete Codex proxy capture, shared body references, and the authentication and transport boundary.
 session_id:
   - 83f69e4d-2806-46e6-8748-85f6ad4cbb16
@@ -26,7 +26,8 @@ The separate `cx` shortcut bypasses both safeguards. The shell function is unrel
 to the Cargo wrapper at `scripts/cx`.
 
 When the health check passes, the wrapper points Codex at Mike’s `/codex` route
-(`http://127.0.0.1:9988/codex` by default). If the health check fails, it prints
+(`http://127.0.0.1:9988/codex/pid/<Codex's pid>` by default; see
+[How a `cdx` session ends](#how-a-cdx-session-ends)). If the health check fails, it prints
 `UNCAPTURED` on stderr and starts plain Codex without adding Mike’s proxy URL.
 If capture is required, stop and check Mike before sending the real task. A
 successful reply or exit is not a capture receipt: [verify the prompt and reply
@@ -57,7 +58,29 @@ The proxy bind (`:9988`) serves `/codex/{*rest}` (`crates/mike-features/src/prox
 5. Spawned sessions use `/codex/launch/<Mike-session-UUID>` as their provider base URL.
    The proxy validates that open Codex launch, binds the native thread to its reserved
    identity, and keeps child threads distinct. Ordinary `/codex` traffic can register
-   its native thread directly. Hooks are not required for capture or identity.
+   its native thread directly. `cdx` and `cx` use `/codex/pid/<pid>`: every session resolved
+   from that traffic, child threads included, is registered with that pid. Both segments are
+   removed from the upstream URL, and a path that carries both is refused. Hooks are not
+   required for capture or identity.
+
+### How a `cdx` session ends
+
+Codex sends no message when it exits, and Mike's hooks stay off, so the pid is what ends the
+session. The wrapper runs Codex with `exec` in a subshell, so the pid in the URL is Codex's own.
+The proxy registers the session with that pid and the machine's boot id, which lets the
+workspace reaper check the process. After Codex exits, the wrapper posts to
+`POST /api/workspace/reap`, which runs one reaper sweep at once: the registration is released
+and the session ends with `ended_reason` `reaped_dead_pid`. The sweep releases only
+registrations whose process is gone or whose lease lapsed over 24 hours ago. If the post fails,
+the reaper's own tick (120 seconds) does the same.
+
+A request registers its session before it is forwarded. Recording the exchange afterwards only
+renews the lease of a registration that is still held, and stamps the call with the time the
+response ended, so a record written after Codex exits does not reopen the session.
+
+The pid is left out when `MIKE_CDX_PROXY` is not on this machine (127.0.0.1, localhost or
+`[::1]`), because the other machine cannot check it. Those sessions, and Codex sessions from
+`mike spawn open … --runtime codex`, have no pid and wait for the 24-hour lease grace.
 
 ## Capture and storage
 

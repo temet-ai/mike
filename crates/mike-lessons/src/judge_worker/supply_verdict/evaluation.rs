@@ -130,7 +130,7 @@ pub(super) async fn judge_one(
         input_text: &user,
         question_set: match &claim.replay {
             Some(saved) => saved.question_set.as_deref(),
-            None => judge.question_set(),
+            None => judge.question_set(item),
         },
     });
     let stored = lessons
