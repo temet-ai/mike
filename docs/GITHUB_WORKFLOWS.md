@@ -155,7 +155,8 @@ build is and how a deploy uses it is in
 [`RELEASING.md`](RELEASING.md#githubs-arm64-build-for-a-deploy). It must cost nothing, and
 `scripts/tests/test_arm_build_workflow.py` keeps it to these limits:
 
-- It runs only on a push to `main`, and a new push cancels the run before it.
+- It runs only on a push to `main`, one run at a time. A running build finishes, and only the
+  newest push waits behind it, so the three machines are at most two builds behind.
 - Both jobs use the standard `ubuntu-24.04-arm` runner, which is
   [free for public repositories](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#standard-github-hosted-runners-for-public-repositories),
   and have a timeout. They are skipped if the repository becomes private.
