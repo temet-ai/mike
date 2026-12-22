@@ -35,11 +35,11 @@ impl Lexer {
     }
 
     fn in_block(&mut self, chars: &[char], at: usize) -> usize {
-        if starts(chars, at, "*/") {
+        if starts(chars, at, ['*', '/']) {
             self.block -= 1;
             return at + 2;
         }
-        if starts(chars, at, "/*") {
+        if starts(chars, at, ['/', '*']) {
             self.block += 1;
             return at + 2;
         }
@@ -69,10 +69,10 @@ impl Lexer {
     }
 
     fn normal(&mut self, chars: &[char], at: usize, out: &mut String) -> usize {
-        if starts(chars, at, "//") {
+        if starts(chars, at, ['/', '/']) {
             return chars.len();
         }
-        if starts(chars, at, "/*") {
+        if starts(chars, at, ['/', '*']) {
             self.block = 1;
             return at + 2;
         }
@@ -97,11 +97,8 @@ impl Lexer {
     }
 }
 
-fn starts(chars: &[char], at: usize, pattern: &str) -> bool {
-    pattern
-        .chars()
-        .enumerate()
-        .all(|(k, c)| chars.get(at + k) == Some(&c))
+fn starts(chars: &[char], at: usize, [first, second]: [char; 2]) -> bool {
+    chars[at] == first && chars.get(at + 1) == Some(&second)
 }
 
 fn ident_char(c: char) -> bool {

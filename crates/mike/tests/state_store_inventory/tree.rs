@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use super::cfg::{TestModule, mask};
@@ -35,8 +36,8 @@ pub fn load(root: &Path) -> Vec<SourceFile> {
         rust_files(src, &mut paths);
     }
     let loaded: Vec<Loaded> = paths.into_iter().map(|path| read(root, path)).collect();
-    let mut excluded_files = Vec::new();
-    let mut excluded_dirs = Vec::new();
+    let mut excluded_files = HashSet::new();
+    let mut excluded_dirs = HashSet::new();
     for item in &loaded {
         for module in &item.modules {
             exclude(&item.path, module, &mut excluded_files, &mut excluded_dirs);
@@ -46,7 +47,7 @@ pub fn load(root: &Path) -> Vec<SourceFile> {
         .into_iter()
         .filter(|item| {
             !excluded_files.contains(&item.path)
-                && !excluded_dirs.iter().any(|dir| item.path.starts_with(dir))
+                && !item.path.ancestors().any(|dir| excluded_dirs.contains(dir))
         })
         .map(|item| item.file)
         .collect()
@@ -99,7 +100,12 @@ fn read(root: &Path, path: PathBuf) -> Loaded {
     }
 }
 
-fn exclude(parent: &Path, module: &TestModule, files: &mut Vec<PathBuf>, dirs: &mut Vec<PathBuf>) {
+fn exclude(
+    parent: &Path,
+    module: &TestModule,
+    files: &mut HashSet<PathBuf>,
+    dirs: &mut HashSet<PathBuf>,
+) {
     let dir = parent.parent().unwrap_or(Path::new("."));
     if let Some(path) = &module.path {
         let file = normalize(&dir.join(path));
@@ -108,7 +114,7 @@ fn exclude(parent: &Path, module: &TestModule, files: &mut Vec<PathBuf>, dirs: &
         } else {
             Some(file.with_extension(""))
         };
-        files.push(file);
+        files.insert(file);
         dirs.extend(module_dir);
         return;
     }
@@ -121,8 +127,8 @@ fn exclude(parent: &Path, module: &TestModule, files: &mut Vec<PathBuf>, dirs: &
     } else {
         dir.join(stem)
     };
-    files.push(base.join(format!("{}.rs", module.name)));
-    dirs.push(base.join(&module.name));
+    files.insert(base.join(format!("{}.rs", module.name)));
+    dirs.insert(base.join(&module.name));
 }
 
 fn normalize(path: &Path) -> PathBuf {
