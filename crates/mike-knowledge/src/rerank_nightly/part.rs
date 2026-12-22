@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use axum::extract::FromRef;
 
+use super::first_ten::GRADING_PROMPT;
 use super::records::seed_from_pass_trace;
 use super::rerank_pass::rerank_pass;
 use super::spawn_rerank_nightly;
@@ -74,6 +75,7 @@ pub struct NightSettings {
     pub min_gain: f64,
     pub lesson_pair_min_score: f64,
     pub related_per_thread: usize,
+    pub grading_prompt: String,
 }
 
 impl PartSettings for NightSettings {
@@ -143,6 +145,13 @@ impl PartSettings for NightSettings {
                 1..=50,
                 "Related items kept per thread",
                 "How many reranked related items the overnight pass keeps for each work thread's card.",
+            ),
+            grading_prompt: from.text(
+                "rerank_nightly.grading_prompt",
+                GRADING_PROMPT,
+                16_384,
+                "Search grading query",
+                "The text the reranker scores each of a search's first ten results against when the overnight pass grades it. {query} becomes the search query and {turn} the operator prompt of the turn that searched. The reranker is a cross-encoder, not a chat model, so this is a query, not instructions. Read at the start of every grading pass, overnight, as a catch-up or from Run now. A blank text falls back to the built-in one.",
             ),
         }
     }

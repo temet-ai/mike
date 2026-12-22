@@ -186,9 +186,8 @@ async fn pass_with(
     with_pairs: bool,
 ) -> Pass {
     let mut pass = Pass::default();
-    let rows = persist.fetch_settings().await.unwrap_or_default();
-    let template = first_ten::grading_template_from_rows(&rows);
-    pass.stopped = grade_phase(state, persist, idle, &template, &mut pass.graded).await;
+    let template = &budget.grading_prompt;
+    pass.stopped = grade_phase(state, persist, idle, template, &mut pass.graded).await;
     let window_start = window_start(now, budget.start_hour_utc);
     if pass.stopped.is_none() {
         pass.stopped = tune_phase(state, persist, window_start, now, &mut pass.tuned).await;

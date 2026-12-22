@@ -92,6 +92,23 @@ impl<'a> SettingReader<'a> {
         self.stored(key, Value::as_f64).unwrap_or(default)
     }
 
+    pub fn text(
+        &mut self,
+        key: &'static str,
+        default: &'static str,
+        max_len: usize,
+        label: &'static str,
+        description: &'static str,
+    ) -> String {
+        self.declared.push(SettingMeta {
+            max_len: Some(max_len),
+            ..self.setting(key, SettingKind::Text, default.into(), label, description)
+        });
+        self.stored(key, |stored| stored.as_str().map(str::to_owned))
+            .filter(|text| !text.trim().is_empty())
+            .unwrap_or_else(|| default.to_owned())
+    }
+
     fn setting(
         &self,
         key: &'static str,

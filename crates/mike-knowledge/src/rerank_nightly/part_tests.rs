@@ -3,6 +3,7 @@ use serde_json::json;
 use super::NightSettings;
 use crate::mike_state::InForce;
 use crate::parts::PartSettings as _;
+use crate::rerank_nightly::first_ten::{GRADING_PROMPT, turn_query_with};
 use crate::settings::SettingApplies;
 
 fn with_rows(rows: &[(&str, serde_json::Value)]) -> NightSettings {
@@ -30,6 +31,7 @@ fn night_settings_declared_keep_their_keys_group_and_timing() {
             "rerank.tuning.min_gain",
             "rerank.lesson_pairs.min_score",
             "rerank.related.per_thread",
+            "rerank_nightly.grading_prompt",
         ]
     );
     for setting in &declared {
@@ -47,6 +49,24 @@ fn night_settings_declared_keep_their_keys_group_and_timing() {
 fn tuning_without_a_stored_row_is_off_and_a_stored_row_turns_it_on() {
     assert!(!with_rows(&[]).tuning_enabled);
     assert!(with_rows(&[("rerank.tuning.enabled", json!(true))]).tuning_enabled);
+}
+
+#[test]
+fn grading_prompt_edited_fills_query_and_turn_and_left_blank_is_the_built_in_text() {
+    let prompt =
+        |stored| with_rows(&[("rerank_nightly.grading_prompt", json!(stored))]).grading_prompt;
+
+    assert_eq!(with_rows(&[]).grading_prompt, GRADING_PROMPT);
+    assert_eq!(prompt(" \n "), GRADING_PROMPT);
+    assert_eq!(
+        turn_query_with(
+            &prompt("Turn: {turn} | Search: {query} {other}"),
+            "cache {turn}",
+            Some(" why miss ")
+        )
+        .as_deref(),
+        Some("Turn: why miss | Search: cache {turn} {other}")
+    );
 }
 
 #[test]

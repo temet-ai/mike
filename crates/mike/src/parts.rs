@@ -14,7 +14,7 @@ pub(crate) fn all() -> Vec<Part<AppState>> {
     vec![crate::rerank_nightly::part()]
 }
 
-pub(crate) fn start_jobs(state: &AppState) {
+pub(crate) fn spawn_jobs(state: &AppState) {
     for job in all().iter().flat_map(|part| &part.jobs) {
         (job.start)(state);
     }
