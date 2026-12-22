@@ -13,11 +13,11 @@ pub async fn resolve_disposition(
     disposition: TurnDisposition,
     facts: &PromptInLoopFacts<'_>,
 ) -> Result<TurnDisposition, PersistError> {
-    if disposition != TurnDisposition::PromptInLoop {
+    let Some(opened) = disposition.opens_from_loop() else {
         return Ok(disposition);
-    }
+    };
     if carries_prompt_marker(facts.human_prompt) || starts_new_prompt(tx, facts).await? {
-        return Ok(TurnDisposition::OperatorTurn);
+        return Ok(opened);
     }
     Ok(TurnDisposition::Attach)
 }
@@ -28,13 +28,13 @@ pub async fn resolve_disposition_before_row(
     facts: &PromptInLoopFacts<'_>,
     claude_code_prompt_id: Option<&str>,
 ) -> Result<TurnDisposition, PersistError> {
-    if disposition != TurnDisposition::PromptInLoop {
+    let Some(opened) = disposition.opens_from_loop() else {
         return Ok(disposition);
-    }
+    };
     if carries_prompt_marker(facts.human_prompt)
         || prompt_id_is_new(tx, facts.session_db_id, claude_code_prompt_id).await?
     {
-        return Ok(TurnDisposition::OperatorTurn);
+        return Ok(opened);
     }
     Ok(TurnDisposition::Attach)
 }

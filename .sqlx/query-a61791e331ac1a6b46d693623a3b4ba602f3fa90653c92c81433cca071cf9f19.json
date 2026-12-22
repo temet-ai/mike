@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH facts AS (\n             UPDATE sessions.sessions s\n                SET kind = CASE WHEN $3::text IS NOT NULL\n                                 AND sessions.kind_rule_supersedes($3, s.kind_rule)\n                                THEN $2 ELSE s.kind END,\n                    kind_rule = CASE WHEN $3::text IS NOT NULL\n                                      AND sessions.kind_rule_supersedes($3, s.kind_rule)\n                                     THEN $3 ELSE s.kind_rule END,\n                    launcher = CASE WHEN $10::text IS NOT NULL\n                                     AND sessions.launcher_rule_supersedes($12, s.launcher_rule)\n                                    THEN $10 ELSE s.launcher END,\n                    launched_for = CASE WHEN $10::text IS NOT NULL\n                                         AND sessions.launcher_rule_supersedes($12, s.launcher_rule)\n                                        THEN $11 ELSE s.launched_for END,\n                    launcher_rule = CASE WHEN $10::text IS NOT NULL\n                                          AND sessions.launcher_rule_supersedes($12, s.launcher_rule)\n                                         THEN $12 ELSE s.launcher_rule END,\n                    seat_role = coalesce(s.seat_role, $4),\n                    client = coalesce(s.client, $5),\n                    client_version = coalesce(s.client_version, $6),\n                    permission_mode = coalesce(s.permission_mode, $7),\n                    parent_session_id = coalesce(\n                        s.parent_session_id,\n                        (SELECT p.id FROM sessions.sessions p\n                          WHERE p.session_uuid = $8 AND p.id <> s.id))\n              WHERE s.id = $1\n          RETURNING s.id, s.first_seen\n         )\n         INSERT INTO state.session_contexts (session_id, began_at, cause, reported_by)\n         SELECT f.id, f.first_seen, 'first', 'first_sight'\n           FROM facts f\n          WHERE $9",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Uuid",
+        "Bool",
+        "Text",
+        "Jsonb",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a61791e331ac1a6b46d693623a3b4ba602f3fa90653c92c81433cca071cf9f19"
+}

@@ -10,6 +10,8 @@ pub struct SessionHeadRow {
     pub newest_request_number: Option<i64>,
     pub originating_operator_prompt: Option<String>,
     pub kind: Option<String>,
+    pub launcher: Option<String>,
+    pub launched_for: Option<serde_json::Value>,
     pub lifecycle: String,
     pub ended_at: Option<chrono::DateTime<chrono::Utc>>,
     pub ended_reason: Option<String>,

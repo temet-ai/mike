@@ -4,10 +4,22 @@ use super::{DispositionClass, PromptClass};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TurnDisposition {
     OperatorTurn,
+    LauncherTurn,
     MachineSegment,
     PromptInLoop,
+    LauncherPromptInLoop,
     Attach,
     Ignore,
+}
+
+impl TurnDisposition {
+    pub fn opens_from_loop(self) -> Option<TurnDisposition> {
+        match self {
+            TurnDisposition::PromptInLoop => Some(TurnDisposition::OperatorTurn),
+            TurnDisposition::LauncherPromptInLoop => Some(TurnDisposition::LauncherTurn),
+            _ => None,
+        }
+    }
 }
 
 pub struct LaneFacts<'a> {
@@ -27,11 +39,13 @@ pub fn turn_disposition(lane: &LaneFacts<'_>, class: &PromptClass) -> TurnDispos
     if !lane.is_user_prompt_type {
         return match class.kind.class() {
             DispositionClass::Operator => TurnDisposition::PromptInLoop,
+            DispositionClass::Launcher => TurnDisposition::LauncherPromptInLoop,
             _ => TurnDisposition::Attach,
         };
     }
     match class.kind.class() {
         DispositionClass::Operator => TurnDisposition::OperatorTurn,
+        DispositionClass::Launcher => TurnDisposition::LauncherTurn,
         DispositionClass::InLaneMachine => TurnDisposition::MachineSegment,
         DispositionClass::LaneForeign => TurnDisposition::Attach,
         DispositionClass::Probe => TurnDisposition::Ignore,

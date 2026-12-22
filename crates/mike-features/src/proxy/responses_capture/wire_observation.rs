@@ -1,5 +1,4 @@
 use crate::store::persistence::runtime_repo::RuntimePersist as _;
-use chrono::Utc;
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -17,6 +16,7 @@ pub(super) fn source(record: &ExchangeRecord) -> super::spool::IdentityInput {
             .clone()
             .or_else(|| record.correlation.provider_session_id.clone()),
         cwd: record.correlation.cwd.clone(),
+        launcher_pid: record.launcher_pid,
     }
 }
 
@@ -102,7 +102,6 @@ pub async fn record(
         .map_err(|error| error.to_string())?;
     let summary = &finished.summary;
     let observation_id = Uuid::new_v4();
-    let now = Utc::now();
     let observation = SessionObservation {
         session_id,
         observation_id,
@@ -118,7 +117,7 @@ pub async fn record(
             }
             .into(),
         },
-        observed_at: now,
+        observed_at: finished.ended_at,
         sequence: 0,
         lifecycle: None,
         requested_model: record.model.clone(),
@@ -133,7 +132,7 @@ pub async fn record(
                 .unwrap_or_else(|| observation_id.to_string()),
             status: model_call_state(summary, record.response_status, finished.status)
                 .map(str::to_owned),
-            duration_ms: Some((now - record.created_at).num_milliseconds()),
+            duration_ms: Some((finished.ended_at - record.created_at).num_milliseconds()),
             http_status: record
                 .response_status
                 .and_then(|status| status.try_into().ok()),

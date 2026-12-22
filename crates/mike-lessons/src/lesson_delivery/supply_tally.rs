@@ -25,6 +25,7 @@ pub enum SupplyReason {
     TopicWithheld,
     JevHeldEarlier,
     BelowFloor,
+    SituationHeld,
     OverBudget,
     JevHeld,
 }
@@ -41,6 +42,7 @@ impl SupplyReason {
             Self::TopicWithheld => "topic_withheld",
             Self::JevHeldEarlier => "jev_held_earlier",
             Self::BelowFloor => "below_floor",
+            Self::SituationHeld => "situation_held",
             Self::OverBudget => "over_budget",
             Self::JevHeld => "jev_held",
         }
@@ -66,6 +68,7 @@ impl SupplyTally {
 
     pub fn ranked(&mut self, selection: &Selection<'_>) {
         self.below_floor = count(selection.below_floor);
+        self.situation_held = count(selection.situation_held);
         self.over_budget = count(selection.over_budget);
         self.best_score = selection.best_score;
         self.floor = selection.floor;
@@ -88,6 +91,7 @@ impl SupplyTally {
             (self.topic_withheld, SupplyReason::TopicWithheld),
             (self.jev_held_earlier, SupplyReason::JevHeldEarlier),
             (self.below_floor, SupplyReason::BelowFloor),
+            (self.situation_held, SupplyReason::SituationHeld),
             (self.over_budget, SupplyReason::OverBudget),
             (self.jev_held, SupplyReason::JevHeld),
         ];

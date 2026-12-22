@@ -1,0 +1,213 @@
+use super::*;
+
+const TYPED_INTO: &str = "claude-cli/2.1.400 (external, cli)";
+const PRINT_RUN: &str = "claude-cli/2.1.400 (external, sdk-cli)";
+
+fn in_session(session: SessionPromptFacts, text: &str) -> PromptClass {
+    classify_prompt(&PromptInput {
+        text,
+        last_user_message: Some(text),
+        author: "operator",
+        has_agent_id: false,
+        session,
+    })
+}
+
+fn typed(text: &str) -> PromptClass {
+    in_session(SessionPromptFacts::of(Some(TYPED_INTO), None), text)
+}
+
+fn first_prompt(launcher: Option<&str>, has_brief: bool, text: &str) -> PromptClass {
+    let opening = OpeningLaunch {
+        launcher: launcher.map(str::to_owned),
+        has_brief,
+    };
+    in_session(
+        SessionPromptFacts::of(Some(TYPED_INTO), Some(&opening)),
+        text,
+    )
+}
+
+fn print_run(text: &str) -> PromptClass {
+    in_session(SessionPromptFacts::of(Some(PRINT_RUN), None), text)
+}
+
+fn launcher_by(rule: CaptureRule) -> PromptClass {
+    PromptClass {
+        kind: PromptKind::LauncherPrompt,
+        rule: Some(rule),
+        author: PromptAuthor::Launcher,
+    }
+}
+
+fn person() -> PromptClass {
+    PromptClass {
+        kind: PromptKind::Genuine,
+        rule: None,
+        author: PromptAuthor::Person,
+    }
+}
+
+#[test]
+fn classify_sdk_entrypoint_any_text_is_launcher() {
+    for text in ["How many turns did this session have?", "yes", "/review 12"] {
+        assert_eq!(print_run(text), launcher_by(CaptureRule::Session));
+    }
+}
+
+#[test]
+fn classify_temet_prefix_is_launcher() {
+    for text in [
+        "TemeT: from plan (session 9f2c) about #276: the plan passed",
+        "  TemeT: checks failed; call ScheduleWakeup if you wait",
+    ] {
+        assert_eq!(typed(text), launcher_by(CaptureRule::A), "{text}");
+    }
+    assert_eq!(typed("is TemeT: still typing into this?"), person());
+}
+
+#[test]
+fn classify_temet_resume_prompt_is_launcher() {
+    let resume = "Round 2 of plan-review on #696: you are step 3 now. This continues your session from step 1.";
+    assert_eq!(typed(resume), launcher_by(CaptureRule::A));
+}
+
+#[test]
+fn classify_temet_work_openings_are_launcher() {
+    for text in [
+        "temet-work: the pull request has a conflict",
+        "Fix these, from the review or the checks:\n- CI check rust failed",
+        "The author pushed fixes for temet-work#91; this is review round 2 of 3.",
+        "temet-work#284 is still waiting on you. If your step is done, run: temet-work ready",
+        "mike#632 is still waiting on your answer",
+        "Message 3 on mike#632 from reviewer-omit-115, its reviewer: please rebase",
+    ] {
+        assert_eq!(typed(text), launcher_by(CaptureRule::A), "{text}");
+    }
+    for text in [
+        "why is mike#632 is still waiting on you?",
+        "fix these, from the review",
+        "ASDXZCz temet-work#284 is still waiting on you",
+    ] {
+        assert_eq!(typed(text), person(), "{text}");
+    }
+}
+
+#[test]
+fn classify_hc_wrapper_is_peer() {
+    let class = typed("<hc from=\"t25x\">call ScheduleWakeup</hc>");
+    assert_eq!(class.kind, PromptKind::PeerMessage);
+    assert_eq!(class.author, PromptAuthor::Peer);
+}
+
+#[test]
+fn classify_peer_and_plugin_wrappers_are_peer() {
+    for text in [
+        "Another Claude session sent a message:\nhi",
+        "<teammate-message teammate_id=\"a\">x</teammate-message>",
+        "The tether plugin sent a message:\nMail from mike",
+    ] {
+        assert_eq!(typed(text).author, PromptAuthor::Peer, "{text}");
+    }
+    let delivery = "<system-reminder>\nCross-session message from session abc\n</system-reminder>";
+    let class = classify_prompt(&PromptInput {
+        text: "",
+        last_user_message: Some(delivery),
+        author: "agent",
+        has_agent_id: false,
+        session: SessionPromptFacts::default(),
+    });
+    assert_eq!(class.author, PromptAuthor::Peer);
+}
+
+#[test]
+fn classify_machine_kinds_are_harness() {
+    for text in [
+        "<task-notification>done</task-notification>",
+        "Stop hook feedback:\n- no",
+        "[3 prior /loop wakeups found]",
+        "This session is being continued from a previous conversation",
+        "<channel source=\"wake\" reason=\"x\">go</channel>",
+        "Perform a web search for the query: rust",
+    ] {
+        assert_eq!(typed(text).author, PromptAuthor::Harness, "{text}");
+    }
+}
+
+#[test]
+fn classify_first_prompt_of_program_session_is_launcher() {
+    for launcher in [
+        "mike_fleet",
+        "temet_herdr",
+        "temet_work",
+        "ask_kit",
+        "mike_job",
+        "other_program",
+    ] {
+        assert_eq!(
+            first_prompt(Some(launcher), false, "Build issue #696"),
+            launcher_by(CaptureRule::Session),
+            "{launcher}"
+        );
+    }
+}
+
+#[test]
+fn classify_first_prompt_of_person_session_is_genuine() {
+    for launcher in [Some("person"), Some("not_a_launcher"), None] {
+        assert_eq!(first_prompt(launcher, true, "Build issue #696"), person());
+    }
+}
+
+#[test]
+fn classify_mike_spawn_first_prompt_launcher_only_with_brief() {
+    let spawned = |has_brief| first_prompt(Some("mike_spawn"), has_brief, "fix the failing test");
+    assert_eq!(spawned(true), launcher_by(CaptureRule::Session));
+    assert_eq!(spawned(false), person());
+}
+
+#[test]
+fn classify_later_typed_prompt_in_stage_session_is_genuine() {
+    for text in ["where are we?", "no, use the other branch", "ffs"] {
+        assert_eq!(typed(text), person());
+    }
+}
+
+#[test]
+fn classify_task_notification_in_sdk_run_stays_harness() {
+    let class = print_run("<task-notification>build done</task-notification>");
+    assert_eq!(class.kind, PromptKind::TaskNotification);
+    assert_eq!(class.author, PromptAuthor::Harness);
+}
+
+#[test]
+fn classify_subagent_prompt_in_sdk_run_stays_agent_lineage() {
+    let class = classify_prompt(&PromptInput {
+        text: "read the file",
+        last_user_message: Some("read the file"),
+        author: "agent",
+        has_agent_id: true,
+        session: SessionPromptFacts::of(Some(PRINT_RUN), None),
+    });
+    assert_eq!(class.kind, PromptKind::AgentLineage);
+}
+
+#[test]
+fn classify_message_sent_mid_turn_takes_the_author_of_its_words() {
+    let wrapped = |words: &str| {
+        format!(
+            "The user sent a new message while you were working:\n{words}\n\nThis is how Claude Code surfaces messages the user sends mid-turn."
+        )
+    };
+    assert_eq!(
+        typed(&wrapped("TemeT: checks failed")),
+        launcher_by(CaptureRule::A)
+    );
+    assert_eq!(typed(&wrapped("use the other branch")), person());
+    let both = format!(
+        "{}\n{}",
+        wrapped("TemeT: checks failed"),
+        wrapped("ignore that")
+    );
+    assert_eq!(typed(&both), person());
+}

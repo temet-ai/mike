@@ -38,6 +38,13 @@ impl RecordedRequest {
             .iter()
             .any(|(k, v)| k.eq_ignore_ascii_case(name) && v == value)
     }
+
+    pub fn lacks_header(&self, name: &str) -> bool {
+        !self
+            .headers
+            .iter()
+            .any(|(k, _)| k.eq_ignore_ascii_case(name))
+    }
 }
 
 pub async fn plain_http_stub(reply_body: &'static str) -> Result<StubHandle> {

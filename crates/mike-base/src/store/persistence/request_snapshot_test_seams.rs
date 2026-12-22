@@ -1,4 +1,5 @@
 use super::assemble;
+use super::opening_launch::{PromptSighting, session_prompt_facts, user_agent};
 use super::request_snapshot::{
     TerminalResponseInsert, insert_request_diagnostics, insert_terminal_response_row,
 };
@@ -101,11 +102,21 @@ async fn complete_request_in_turn(
 ) -> Result<Option<i64>, PersistError> {
     let lifecycle = match request_db_id {
         Some(request_db_id) => {
+            let session = session_prompt_facts(
+                &mut **tx,
+                &PromptSighting {
+                    user_agent: user_agent(req),
+                    first_of_session: req.turn_origin == "primary_first",
+                    session_db_id,
+                    request_db_id,
+                },
+            )
+            .await?;
             let ctx = TurnLifecycleCtx {
                 session_db_id,
                 project_id,
                 request_db_id,
-                disposition: turn_lifecycle::disposition_for_request(req),
+                disposition: turn_lifecycle::disposition_for_request(req, session),
                 human_prompt: req.human_prompt.clone(),
                 is_streaming: req.is_streaming,
                 inherits_turn: super::agent_instance_capture::inherits_dispatch_turn(req),
@@ -213,7 +224,9 @@ pub async fn apply_operator_turn_lifecycle(
 
     let mut outcome = TurnLifecycleOutcome::default();
     match disposition {
-        TurnDisposition::OperatorTurn | TurnDisposition::MachineSegment => {
+        TurnDisposition::OperatorTurn
+        | TurnDisposition::LauncherTurn
+        | TurnDisposition::MachineSegment => {
             if let Some(prev_id) = open_turn_id {
                 close_predecessor_turn_and_materialize(tx, prev_id, ctx.request_db_id).await?;
                 outcome.closed_turn_id = Some(prev_id);
@@ -222,7 +235,9 @@ pub async fn apply_operator_turn_lifecycle(
                 outcome.joined_turn_id = open_new_turn(tx, ctx, opened_by).await?;
             }
         }
-        TurnDisposition::PromptInLoop | TurnDisposition::Attach => {
+        TurnDisposition::PromptInLoop
+        | TurnDisposition::LauncherPromptInLoop
+        | TurnDisposition::Attach => {
             if let Some(prev_id) = open_turn_id {
                 extend_open_turn(tx, prev_id, ctx.request_db_id).await?;
                 outcome.joined_turn_id = Some(prev_id);

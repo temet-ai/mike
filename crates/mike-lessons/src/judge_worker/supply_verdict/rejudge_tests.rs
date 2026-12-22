@@ -17,8 +17,8 @@ impl SupplyJudge for JevLike {
         "jev-test"
     }
 
-    fn question_set(&self) -> Option<&str> {
-        Some(jev::QUESTION_SET)
+    fn question_set(&self, item: &PendingVerdict) -> Option<&str> {
+        Some(jev::question_set(item.asker))
     }
 
     fn decides_without_model(&self) -> bool {
@@ -59,6 +59,7 @@ async fn three_judged_items(f: &Fixture) -> anyhow::Result<[i64; 3]> {
             lesson_id,
             route: "proxy",
             score: None,
+            choice: None,
         })
         .collect();
     for request in [f.requests[0], f.requests[1]] {

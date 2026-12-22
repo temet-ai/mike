@@ -11,6 +11,8 @@ fn facts() -> SessionEndFacts {
         next_state: "none_session_settled".to_owned(),
         session_class: "operator".to_owned(),
         session_class_rule: "default".to_owned(),
+        launcher: None,
+        launched_for: None,
         aborted: false,
         interrupted: false,
         close_cause: "idle_reap".to_owned(),

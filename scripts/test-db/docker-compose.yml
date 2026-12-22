@@ -15,6 +15,10 @@
 # costs a debug build about 50 ms of hashing per connection, several times a test, so the
 # server, which only this machine can reach, asks for none.
 #
+# Its own memory is kept small, because the data is in memory already: at eight clones at a
+# time 128 MB of shared buffers made 80 databases a second and 1 GB made 59. It has to fit the
+# Mac, whose Docker machine has 4 GB.
+#
 # MIKE_TEST_ADMIN_URL=postgres://postgres:postgres@127.0.0.1:6667/postgres
 name: mike-test-db
 
@@ -50,16 +54,18 @@ services:
       - -c
       - max_wal_senders=0
       - -c
-      - max_wal_size=1GB
+      - max_wal_size=256MB
+      - -c
+      - min_wal_size=64MB
       - -c
       - max_connections=400
       - -c
-      - shared_buffers=1GB
+      - shared_buffers=128MB
     ports:
       - "127.0.0.1:${MIKE_TEST_DB_PORT:-6667}:5432"
     tmpfs:
-      - /var/lib/postgresql:size=${MIKE_TEST_DB_SIZE:-4g}
-    shm_size: "1gb"
+      - /var/lib/postgresql:size=${MIKE_TEST_DB_SIZE:-2g}
+    shm_size: "256mb"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d postgres"]
       interval: 10s

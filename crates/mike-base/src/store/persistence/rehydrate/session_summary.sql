@@ -39,6 +39,8 @@ SELECT s.session_uuid::text AS "session_id!",
         ) AS "projects_touched!",
         CASE WHEN s.project_resolution = 'unresolved' OR p.project_path = '(no project)' THEN NULL ELSE live.project_uuid END AS "project_uuid?",
         s.kind AS "kind?",
+        s.launcher AS "launcher?",
+        s.launched_for AS "launched_for?",
         lc.lifecycle AS "lifecycle!",
         lc.ended_at AS "ended_at?",
         lc.ended_reason AS "ended_reason?"
@@ -54,7 +56,7 @@ SELECT s.session_uuid::text AS "session_id!",
      SELECT COALESCE(ot.user_prompt, sr.human_prompt) AS user_prompt
        FROM prompt_kinds.classifications pk_cls
        JOIN prompt_kinds.kinds pk_kinds
-         ON pk_kinds.id = pk_cls.kind_id AND pk_kinds.code = 'operator'
+         ON pk_kinds.id = pk_cls.kind_id AND pk_kinds.code IN ('operator', 'launcher-prompt')
        JOIN memory.operator_turns ot
          ON ot.start_request_id = pk_cls.request_id
        LEFT JOIN requests.requests sr ON sr.id = ot.start_request_id

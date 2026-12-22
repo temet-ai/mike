@@ -45,6 +45,8 @@ async fn listed(handle: &PersistHandle, project: &str) -> Result<Vec<String>, Pe
             min_request_count: None,
             project_id,
             machine: None,
+            launchers: &[],
+            issue: None,
         },
     )
     .await?;

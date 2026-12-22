@@ -173,3 +173,30 @@ async fn turn_judge_skips_ask_kit_session() -> anyhow::Result<()> {
     assert_eq!(claimable(pool, b, seat).await?, 0);
     fx.db.cleanup().await
 }
+
+async fn started_by(pool: &PgPool, session_id: i64, kind: &str) -> anyhow::Result<()> {
+    sqlx::query(
+        "UPDATE memory.turn_facts SET prompt_kind = $2, prompt_kind_at_close = $2
+          WHERE session_id = $1",
+    )
+    .bind(session_id)
+    .bind(kind)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn turn_judge_takes_a_launcher_turn_and_leaves_a_peers_and_a_machines() -> anyhow::Result<()>
+{
+    let fx = Fixture::new().await?;
+    let pool = fx.handle.pool();
+    let b = bundle(pool).await?;
+    for (kind, expected) in [("launcher", 1), ("peer-message", 0), ("loop-wakeup", 0)] {
+        let id = session_with_turn(pool, fx.sentinel, "interactive").await?;
+        started_by(pool, id, kind).await?;
+        replied(pool, id).await?;
+        assert_eq!(claimable(pool, b, id).await?, expected, "{kind}");
+    }
+    fx.db.cleanup().await
+}

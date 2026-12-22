@@ -1,0 +1,36 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.launcher AS \"launcher?\",\n                  COALESCE(la.prompt_present, FALSE) AS \"has_brief!\"\n             FROM sessions.sessions s\n             LEFT JOIN LATERAL (\n                  SELECT l.prompt_present\n                    FROM launch.launches l\n                   WHERE l.session_uuid = s.session_uuid\n                   ORDER BY l.created_at, l.id\n                   LIMIT 1\n             ) la ON TRUE\n            WHERE s.id = $1\n              AND NOT EXISTS (\n                  SELECT 1\n                    FROM memory.operator_turns t\n                   WHERE t.session_id = s.id\n                     AND t.start_request_id < $2\n              )",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "launcher?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "launcher"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "has_brief!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      true,
+      null
+    ]
+  },
+  "hash": "8cd7a8a918fc23760e552674c6eed30053b575b3b2e2fceeaf4236378c58a2c5"
+}

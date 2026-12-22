@@ -183,6 +183,7 @@ mod search_session_messages;
 mod search_session_scan;
 mod search_unified;
 mod session_list;
+mod session_list_query;
 mod session_overview;
 mod steerer_model_check;
 mod steerers_01;

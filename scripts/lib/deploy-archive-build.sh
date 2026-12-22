@@ -2,7 +2,7 @@
 # The compile step of `scripts/release.sh --deploy-build` (scripts/build-local-release
 # --deploy): mike and mike-mcp for a deploy to our own machines, never a release.
 #
-#   deploy-archive-build.sh <target> <cargo target> <path-remap config> <build dir>
+#   deploy-archive-build.sh <target> <cargo target> <path-remap config> <build dir> [mbx|none]
 #
 # <cargo target> is <target>.<glibc> for a cargo-zigbuild cross build. It builds the infra
 # profile through the mbx cache into target/mbx-deploy-<target>, on half the processors at
@@ -11,11 +11,14 @@
 # (scripts/lib/stamp_build_identity.py, built_at from SOURCE_DATE_EPOCH). mike-mcp has no
 # stamp slot and depends on no workspace crate, so it compiles with the commit's identity:
 # only that one small crate recompiles per commit. A mike whose embedded migrations differ from
-# the source's files is refused (scripts/lib/migration-guard.sh). Writes <build dir>/<target>/dist/mike and
+# the source's files is refused (scripts/lib/migration-guard.sh). With "none" (prepare.py
+# --no-build-cache, .github/workflows/arm-build.yml) it is for a CI runner, which starts empty and
+# does nothing else: plain cargo on every processor, and binaries without their symbol table, a
+# smaller artifact. Writes <build dir>/<target>/dist/mike and
 # mike-mcp as new files, never hard links into the store.
 set -euo pipefail
 
-target="${1:?target}" cargo_target="${2:?cargo target}" path_config="${3:?path config}" out="${4:?build dir}"
+target="${1:?target}" cargo_target="${2:?cargo target}" path_config="${3:?path config}" out="${4:?build dir}" cache="${5:-mbx}"
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=preflight-toolchain.sh
 source "$root/scripts/lib/preflight-toolchain.sh"
@@ -32,24 +35,37 @@ epoch="${SOURCE_DATE_EPOCH:?the release preparer sets SOURCE_DATE_EPOCH}"
 unset SOURCE_DATE_EPOCH CARGO_BUILD_JOBS
 jobs="$(heavy_build_jobs)"
 
-prepare_mbx_build_cache "$root" "$root/target/mbx-deploy-$target"
-build_dir="$CARGO_TARGET_DIR"
 args=(--offline --locked --profile infra --target "$cargo_target" --config "$path_config")
-if [[ "$cargo_target" == "$target" ]]; then
-  cargo_cmd=("$MBX_BIN" build)
+if [[ "$cache" == none ]]; then
+  jobs="$(getconf _NPROCESSORS_ONLN)"
+  export CARGO_TARGET_DIR="$root/target/deploy-$target"
+  args+=(--config 'profile.infra.strip="symbols"')
+  if [[ "$cargo_target" == "$target" ]]; then cargo_cmd=(cargo build); else cargo_cmd=(cargo-zigbuild zigbuild); fi
 else
-  shim="$(mbx_cargo_shim)"
-  cargo_cmd=(env "CARGO=$shim" cargo-zigbuild zigbuild)
+  prepare_mbx_build_cache "$root" "$root/target/mbx-deploy-$target"
+  if [[ "$cargo_target" == "$target" ]]; then
+    cargo_cmd=("$MBX_BIN" build)
+  else
+    shim="$(mbx_cargo_shim)"
+    cargo_cmd=(env "CARGO=$shim" cargo-zigbuild zigbuild)
+  fi
 fi
+build_dir="$CARGO_TARGET_DIR"
 
 started=$SECONDS
-# Deploy builds of the machine-wide build gate (heavy-build.sh): never behind sessions' builds.
-CARGO_BUILD_JOBS="$jobs" heavy_build_run deploy "${cargo_cmd[@]}" "${args[@]}" -p mike
-(
-  unset MIKE_BUILD_CACHE
+if [[ "$cache" == none ]]; then
+  # One build of both: with nothing cached there is no key to keep the commit's identity out of.
   CARGO_BUILD_JOBS="$jobs" MIKE_BUILD_IDENTITY=git SOURCE_DATE_EPOCH="$epoch" \
-    heavy_build_run deploy "${cargo_cmd[@]}" "${args[@]}" -p mike-mcp
-)
+    "${cargo_cmd[@]}" "${args[@]}" -p mike -p mike-mcp
+else
+  # Deploy builds of the machine-wide build gate (heavy-build.sh): never behind sessions' builds.
+  CARGO_BUILD_JOBS="$jobs" heavy_build_run deploy "${cargo_cmd[@]}" "${args[@]}" -p mike
+  (
+    unset MIKE_BUILD_CACHE
+    CARGO_BUILD_JOBS="$jobs" MIKE_BUILD_IDENTITY=git SOURCE_DATE_EPOCH="$epoch" \
+      heavy_build_run deploy "${cargo_cmd[@]}" "${args[@]}" -p mike-mcp
+  )
+fi
 echo "==> Compiled mike and mike-mcp ($jobs jobs) in $((SECONDS - started))s"
 
 dest="$out/$target/dist"

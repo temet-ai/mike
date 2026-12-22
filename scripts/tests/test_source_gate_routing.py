@@ -87,13 +87,13 @@ class SourceGateRoutingTests(unittest.TestCase):
             self.assertNotIn(forbidden, text)
 
     def test_rust_service_builds_authoritative_pg19_provider(self):
-        provider = (ROOT / "crates/mike/src/setup/docker_resource.rs").read_text()
+        provider = (ROOT / "crates/mike-setup/src/setup/docker_resource.rs").read_text()
         match = re.search(r'const DEFAULT_IMAGE: &str =\s*"([^"]+)";', provider)
         self.assertIsNotNone(match)
         image = match.group(1)
         self.assertEqual(image, "mike/postgres-pgvector:19.0-0.8.7")
         dockerfile = (ROOT / "scripts/capture-db/Dockerfile.pg19").read_text()
-        self.assertEqual(dockerfile, (ROOT / "crates/mike/resources/postgres19.Dockerfile").read_text())
+        self.assertEqual(dockerfile, (ROOT / "crates/mike-setup/resources/postgres19.Dockerfile").read_text())
         self.assertRegex(dockerfile, r"FROM postgres:19[^@]+@sha256:[0-9a-f]{64}")
         compose = (ROOT / "scripts/test-db/docker-compose.yml").read_text()
         self.assertIn(f"image: {image}", compose)

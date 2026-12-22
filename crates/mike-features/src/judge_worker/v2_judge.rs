@@ -16,6 +16,7 @@ use crate::store::persistence::turn_verdicts::{
     JudgeTurnContextRow, TurnVerdictInsert, VerdictCallUsage, VerdictJudgement, VerdictMode,
     VerdictShape,
 };
+use crate::wire::genuine::{PromptAuthor, PromptKind};
 
 pub const V2_COMPONENTS_VERSION: i64 = 1;
 
@@ -201,6 +202,14 @@ pub fn verdict_usage(u: &CallUsage) -> VerdictCallUsage {
     }
 }
 
+pub fn asker_of(prompt_kind: &str) -> PromptAuthor {
+    if prompt_kind == PromptKind::LauncherPrompt.j2_code() {
+        PromptAuthor::Launcher
+    } else {
+        PromptAuthor::Person
+    }
+}
+
 pub fn context_from_row(row: &JudgeTurnContextRow) -> Option<JudgeTurnContext> {
     if row.next_state == NEXT_STATE_PENDING {
         return None;
@@ -213,6 +222,7 @@ pub fn context_from_row(row: &JudgeTurnContextRow) -> Option<JudgeTurnContext> {
     Some(JudgeTurnContext {
         turn_id: row.turn_id,
         session_id: row.session_id,
+        asker: asker_of(&row.prompt_kind),
         user_prompt: row.user_prompt.clone(),
         final_assistant_text: row.final_assistant_text.clone(),
         text_cut_at: row.text_cut_at,

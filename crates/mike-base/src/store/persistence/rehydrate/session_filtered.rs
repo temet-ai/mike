@@ -11,6 +11,8 @@ pub struct SessionListFilterParams<'a> {
     pub min_request_count: Option<i64>,
     pub project_id: Option<i64>,
     pub machine: Option<&'a str>,
+    pub launchers: &'a [String],
+    pub issue: Option<&'a str>,
 }
 
 pub async fn list_sessions_paginated_filtered(
@@ -25,6 +27,8 @@ pub async fn list_sessions_paginated_filtered(
         project_id: params.project_id,
         machine: params.machine.map(str::trim).filter(|s| !s.is_empty()),
         min_request_count: params.min_request_count,
+        launchers: params.launchers,
+        issue: params.issue.map(str::trim).filter(|s| !s.is_empty()),
     };
     list_sessions_page(pool, filter, window.offset, window.limit, window.order).await
 }

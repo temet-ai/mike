@@ -4,6 +4,7 @@ pub mod current;
 pub mod identity;
 pub mod kind;
 pub mod lifecycle;
+pub mod origin;
 pub mod request_facts;
 pub mod sweep;
 
@@ -13,3 +14,4 @@ pub use contexts::{
 pub use identity::FirstSight;
 pub use kind::{KindEvidence, KindRule, SeatRole, SessionKind, classify};
 pub use lifecycle::{EndReason, Lifecycle, LifecycleFacts};
+pub use origin::{LaunchedFor, Launcher, OriginEvidence, OriginRule};

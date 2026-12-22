@@ -16,11 +16,11 @@ ROOT = Path(__file__).resolve().parents[2]
 
 class ModeTuiTests(unittest.TestCase):
     def test_prompt_markers_match_current_installed_source_and_database_order(self):
-        source = (ROOT / "crates/mike/src/tui/screens/setup/steps/database.rs").read_text()
+        source = (ROOT / "crates/mike-setup/src/tui/screens/setup/steps/database.rs").read_text()
         for stage in ("storage", "url", "verified"):
             self.assertIn(PROMPTS[stage].decode(), source)
         self.assertLess(source.index("DbAction::Existing,\n"), source.index("DbAction::Memory,"))
-        keys = (ROOT / "crates/mike/src/tui/screens/setup/panel.rs").read_text()
+        keys = (ROOT / "crates/mike-setup/src/tui/screens/setup/panel.rs").read_text()
         self.assertIn("KeyCode::End", keys)
 
     def test_trial_and_existing_url_drive_reviewed_keys_and_stop_before_registration(self):

@@ -43,6 +43,13 @@ pub fn is_operator(turn: &RecordTurnRow) -> bool {
     }
 }
 
+fn is_a_programs_ask(turn: &RecordTurnRow) -> bool {
+    match turn.prompt_kind.as_deref() {
+        Some(kind) => kind == "launcher",
+        None => turn.opened_by.as_deref() == Some("launcher"),
+    }
+}
+
 pub fn kind_label(turn: &RecordTurnRow) -> String {
     match turn.prompt_kind.as_deref() {
         Some("genuine") => "operator".to_owned(),
@@ -63,7 +70,7 @@ fn prompt_text(turn: &RecordTurnRow, style: &TurnStyle<'_>) -> String {
         Detail::Full => MACHINE_PROMPT_CAP,
         Detail::Short => SHORT_PROMPT_CAP,
     };
-    if !is_operator(turn) {
+    if !is_operator(turn) && !is_a_programs_ask(turn) {
         return cut(&collapse(&turn.prompt), machine_cap);
     }
     if style.detail == Detail::Short {

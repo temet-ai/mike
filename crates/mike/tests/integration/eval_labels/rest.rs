@@ -21,7 +21,7 @@ async fn vocabulary_counts_per_axis_match_the_design() -> anyhow::Result<()> {
     };
     assert_eq!(get("reaction"), 5);
     assert_eq!(get("delivery"), 6);
-    assert_eq!(get("session_end"), 5);
+    assert_eq!(get("session_end"), 6);
     assert_eq!(get("failure_tag"), 24);
     assert_eq!(get("steer_valid"), 3);
     for axis in [

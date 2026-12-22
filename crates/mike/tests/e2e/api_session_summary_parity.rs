@@ -13,6 +13,8 @@ const FALLBACK_OMITTED_FIELDS: &[&str] = &[
     "ttl_override",
     "pending_inbox_count",
     "kind",
+    "launcher",
+    "launched_for",
     "lifecycle",
     "ended_at",
     "ended_reason",

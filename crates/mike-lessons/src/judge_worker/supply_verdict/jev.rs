@@ -11,10 +11,12 @@ use crate::llm::decisions::operator_text::typed_by_operator;
 use crate::llm::decisions::point::{Asked, Decider, noul};
 use crate::llm::decisions::{Question, record::DecisionSubject};
 use crate::store::persistence::supplied_items::{PendingVerdict, SpanTurn};
+use crate::wire::genuine::PromptAuthor;
 use crate::wire::mail_text::MAIL_LEAD;
 
 pub const POINT: &str = "supply_verdict";
 pub const QUESTION_SET: &str = "supply_verdict_v5";
+pub const PROGRAM_QUESTION_SET: &str = "supply_verdict_program_v1";
 const TOOL_BYTES: usize = 1024;
 const MAX_SPAN_TURNS: usize = 10;
 const OPENING_CHARS: usize = 300;
@@ -37,7 +39,35 @@ use crate::wire::system_reminder::{CLOSE as REMINDER_CLOSE, OPEN_PREFIX as REMIN
 const CHANNEL_OPEN: &str = "<channel ";
 const CHANNEL_CLOSE: &str = "</channel>";
 
-pub fn questions() -> BTreeMap<String, Question> {
+pub fn current_question_sets() -> [String; 2] {
+    [QUESTION_SET.to_owned(), PROGRAM_QUESTION_SET.to_owned()]
+}
+
+pub fn question_set(asker: PromptAuthor) -> &'static str {
+    if asker == PromptAuthor::Launcher {
+        PROGRAM_QUESTION_SET
+    } else {
+        QUESTION_SET
+    }
+}
+
+fn corrects_question(asker: PromptAuthor) -> Question {
+    if asker == PromptAuthor::Launcher {
+        noul(
+            "`program_next_message` is the next prompt from the program that runs this session, not from a person. Does it correct the turn on what `memory.text` covers? The next step or round of a fixed sequence is not a correction, and a failed check or a review finding about something else is not one.",
+            "The program's next prompt sends the turn's work back on the thing the memory covers.",
+            "The program's next prompt does not send the turn's work back on the thing the memory covers.",
+        )
+    } else {
+        noul(
+            "Does `operator_next_message` correct the turn on what `memory.text` covers? A pasted brief, plan or tool output is not a correction, and a correction about something else is not one.",
+            "The operator's next message corrects the turn on the thing the memory covers.",
+            "The operator's next message does not correct the turn on the thing the memory covers.",
+        )
+    }
+}
+
+pub fn questions(asker: PromptAuthor) -> BTreeMap<String, Question> {
     BTreeMap::from([
         (
             SITUATION.to_owned(),
@@ -47,14 +77,7 @@ pub fn questions() -> BTreeMap<String, Question> {
                 "The turn never came near the action, file or decision the memory governs.",
             ),
         ),
-        (
-            CORRECTS.to_owned(),
-            noul(
-                "Does `operator_next_message` correct the turn on what `memory.text` covers? A pasted brief, plan or tool output is not a correction, and a correction about something else is not one.",
-                "The operator's next message corrects the turn on the thing the memory covers.",
-                "The operator's next message does not correct the turn on the thing the memory covers.",
-            ),
-        ),
+        (CORRECTS.to_owned(), corrects_question(asker)),
         (
             ACTED.to_owned(),
             noul(
@@ -110,25 +133,39 @@ pub fn memory_text(text: &str) -> String {
         .join("\n")
 }
 
+fn words_of(asker: PromptAuthor, text: Option<&str>) -> Option<String> {
+    let text = text?;
+    typed_by_operator(text).or_else(|| {
+        let whole = text.trim();
+        (asker == PromptAuthor::Launcher && !whole.is_empty()).then(|| whole.to_owned())
+    })
+}
+
+fn prompt_keys(asker: PromptAuthor) -> (&'static str, &'static str) {
+    if asker == PromptAuthor::Launcher {
+        ("program_prompt", "program_next_message")
+    } else {
+        ("operator_prompt", "operator_next_message")
+    }
+}
+
 pub fn state(item: &PendingVerdict) -> Value {
     let files: Vec<&String> = item.files_touched.iter().take(MAX_FILES).collect();
-    let prompt = item.user_prompt.as_deref().and_then(typed_by_operator);
+    let prompt = words_of(item.asker, item.user_prompt.as_deref()).unwrap_or_default();
+    let next = words_of(item.asker, item.next_message.as_deref());
+    let (prompt_key, next_key) = prompt_keys(item.asker);
     json!({
         "memory": {
             "text": head_chars(&memory_text(&item.item_text), MEMORY_CHARS),
         },
-        "operator_prompt": head_chars(prompt.as_deref().unwrap_or(""), PROMPT_CHARS),
+        prompt_key: head_chars(&prompt, PROMPT_CHARS),
         "tools_used": item.tools_used,
         "supplied_turn_tool_calls": tool_lines(&item.supplied_tool_calls, TOOL_BYTES),
         "files_touched": files,
         "final_reply": tail_chars(item.final_assistant_text.as_deref().unwrap_or(""), REPLY_CHARS),
         "machine_turns_after": machine_turns_after(&item.span),
         "turn_reaction_recorded_by_the_turn_judge": item.reaction.as_deref().unwrap_or("none"),
-        "operator_next_message": item
-            .next_message
-            .as_deref()
-            .and_then(typed_by_operator)
-            .map(|m| head_chars(&m, NEXT_CHARS)),
+        next_key: next.map(|m| head_chars(&m, NEXT_CHARS)),
     })
 }
 
@@ -196,11 +233,8 @@ pub enum Composed {
     Unsure,
 }
 
-pub fn has_operator_next_message(item: &PendingVerdict) -> bool {
-    item.next_message
-        .as_deref()
-        .and_then(typed_by_operator)
-        .is_some_and(|text| !text.trim().is_empty())
+pub fn has_next_message(item: &PendingVerdict) -> bool {
+    words_of(item.asker, item.next_message.as_deref()).is_some_and(|text| !text.trim().is_empty())
 }
 
 pub fn compose(asked: &Asked, next_message: bool) -> Option<Composed> {
@@ -231,7 +265,7 @@ pub fn compose(asked: &Asked, next_message: bool) -> Option<Composed> {
 
 fn rationale(answers: Answers, verdict: &str, probability: f64) -> String {
     let corrects = answers.corrects.map_or_else(
-        || "no operator next message".to_owned(),
+        || "no next message".to_owned(),
         |c| format!("next message corrects it {c:.2}"),
     );
     format!(
@@ -285,9 +319,9 @@ impl<'a, J: SupplyJudge> JevJudge<'a, J> {
             .clone()
             .with_actor(purpose.actor())
             .ask(
-                QUESTION_SET,
+                question_set(item.asker),
                 state(item),
-                questions(),
+                questions(item.asker),
                 DecisionSubject {
                     session_id: Some(item.session_id),
                     operator_turn_id: Some(item.turn_id),
@@ -299,7 +333,7 @@ impl<'a, J: SupplyJudge> JevJudge<'a, J> {
         if asked.failed() {
             self.tripped.store(true, Ordering::Relaxed);
         }
-        let composed = compose(&asked, has_operator_next_message(item));
+        let composed = compose(&asked, has_next_message(item));
         let decided = match &composed {
             Some(Composed::Decided(answer, probability)) => Some((answer, *probability)),
             _ => None,
@@ -357,10 +391,10 @@ impl<J: SupplyJudge + Sync> SupplyJudge for JevJudge<'_, J> {
         }
     }
 
-    fn question_set(&self) -> Option<&str> {
+    fn question_set(&self, item: &PendingVerdict) -> Option<&str> {
         self.last_was_jev
             .load(Ordering::Relaxed)
-            .then_some(QUESTION_SET)
+            .then_some(question_set(item.asker))
     }
 
     fn decides_without_model(&self) -> bool {

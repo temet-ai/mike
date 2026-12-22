@@ -40,6 +40,8 @@ pub mod rerank_passages_tests;
 pub mod search;
 pub mod semantic_hits;
 pub mod session_scope;
+#[cfg(test)]
+mod session_scope_tests;
 pub mod sources;
 pub mod twins;
 pub mod window;

@@ -40,6 +40,7 @@ SELECT e.session_id AS "session_id!", e.id AS "end_turn_id!", t.closed_at AS end
        f.next_state AS "next_state!",
        sessions.session_class_of(coalesce(ks.kind, 'unknown')) AS "session_class!",
        coalesce(ks.kind_rule, 'none') AS "session_class_rule!",
+       ks.launcher AS "launcher?", ks.launched_for AS "launched_for?",
        f.aborted AS "aborted!",
        f.interrupted AS "interrupted!", f.close_cause AS "close_cause!", f.stop_reason,
        f.ended_on AS "ended_on!", e.n AS "genuine_turns!",

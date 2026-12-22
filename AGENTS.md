@@ -59,7 +59,8 @@ record, questions),
 `crates/mike-knowledge` (project knowledge, semantic, rerank, embeddings),
 `crates/mike-features` (proxy features, dossier, steering, eval), `crates/mike-lessons`
 (lessons, memory keeper, recall, lesson delivery; reached by the proxy through
-`LessonHooks`) and `crates/mike`
+`LessonHooks`), `crates/mike-setup` (setup wizard, TUI, doctor, service, stack; on
+`mike-launch`, reached by `mike` alone, which it asks through `Host`) and `crates/mike`
 (API, serve, CLI, binary). Modules keep their paths in every crate.
 Design rationale lives in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md); only
 the non-obvious parts are here.
@@ -98,7 +99,7 @@ run as systemd user units `mike-stack-*` (templates in
 
 **Shipping a change.** Rust changes reach `main` through a pull request (CI fails a direct push); docs can go straight to `main`. Once it merges, deploy every machine at once with `scripts/deploy-everywhere <merge sha>` on omit (the stage file's `deploy` stage runs it; it ends once omit and the Mac run the commit, and exits 1 naming either of them, or an ARM machine that missed a commit over a day ago), which runs: `git -C /mnt/data/projects/temet/temet-proxy pull -q --ff-only origin main && /mnt/data/projects/temet/temet-proxy/scripts/start-proxy.sh` on omit (the main checkout, never a worktree),
 `ssh mac 'cd ~/projects/temet/mike && git pull -q --ff-only origin main && ./scripts/deploy-proxy.sh --release'`,
-and `scripts/deploy-infra` (deus builds and installs deus, infra and ha). There are no git hooks. Clippy and every test
+and `scripts/deploy-infra` (deus installs GitHub's build of the commit on deus, infra and ha, or builds it when there is none). There are no git hooks. Clippy and every test
 tier run nightly on main on omit (`scripts/nightly-tests`), so before a commit test and lint only the crates
 you changed (`scripts/cx nextest run -p <crate>`, `scripts/lint-rust -p <crate>`). Every heavy cargo build
 on omit and the Mac, plain cargo included, waits its turn for one machine-wide limit (temet-work's build gate,
