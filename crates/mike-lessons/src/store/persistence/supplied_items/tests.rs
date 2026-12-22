@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 use super::{CarriedCard, NewVerdict, PendingSessions, SuppliedLesson};
 use crate::store::persistence::test_support::{
-    TestDbHandle, acquire_ephemeral_db, seed_project, seed_session_turns,
+    TestDb, TestDbHandle, acquire_ephemeral_db, seed_project, seed_session_turns,
 };
 use crate::store::persistence::{PersistError, PersistHandle};
 
@@ -28,8 +28,20 @@ impl Fixture {
         let db = acquire_ephemeral_db()
             .await?
             .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
+        Self::on(db).await
+    }
+
+    pub async fn shared() -> anyhow::Result<Self> {
+        let server = TestDb::bootstrap()
+            .await?
+            .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
+        Self::on(server.acquire().await?).await
+    }
+
+    async fn on(db: TestDbHandle) -> anyhow::Result<Self> {
         let handle = db.persist().await?;
-        let project = seed_project(handle.pool(), "/supplied-items/project").await?;
+        let path = format!("/supplied-items/{}", Uuid::new_v4());
+        let project = seed_project(handle.pool(), &path).await?;
         let session = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO sessions.sessions (session_uuid, project_id, first_seen, last_seen)
@@ -111,6 +123,7 @@ pub fn lesson(id: i64, route: &'static str, score: Option<f64>) -> SuppliedLesso
         lesson_id: id,
         route,
         score,
+        choice: None,
     }
 }
 
@@ -124,7 +137,7 @@ fn card(hash: &str, proxy: bool) -> CarriedCard {
 #[tokio::test]
 async fn supplied_items_for_request_lists_lessons_and_cards_with_route_score_and_chance()
 -> anyhow::Result<()> {
-    let f = Fixture::boot().await?;
+    let f = Fixture::shared().await?;
     let (first, second) = (f.requests[0], f.requests[1]);
     f.keeper_supply("aaaaaaaaaaaa", "tether").await?;
     f.keeper_supply("bbbbbbbbbbbb", "proxy").await?;
@@ -404,7 +417,7 @@ async fn pending_verdicts_skips_sibling_of_judged_pair() -> anyhow::Result<()> {
 
 #[tokio::test]
 async fn record_standing_seen_keeps_the_union_and_ignores_a_subset() -> anyhow::Result<()> {
-    let f = Fixture::boot().await?;
+    let f = Fixture::shared().await?;
     let db = || f.handle.lessons();
     let (a, b) = (f.lessons[0], f.lessons[1]);
     let stored = || async {
@@ -443,7 +456,7 @@ async fn record_standing_seen_keeps_the_union_and_ignores_a_subset() -> anyhow::
 
 #[tokio::test]
 async fn record_standing_seen_for_an_unknown_session_writes_nothing() -> anyhow::Result<()> {
-    let f = Fixture::boot().await?;
+    let f = Fixture::shared().await?;
     let written = f
         .handle
         .lessons()

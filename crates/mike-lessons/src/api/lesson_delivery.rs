@@ -11,7 +11,7 @@ use crate::lesson_delivery::prompt_context::PromptContext;
 use crate::lesson_delivery::supply_tally::{Outcome, SupplyReason, spawn_record_supply};
 use crate::lesson_delivery::{self, CLIENT_ROUTE, DeliveredLesson, PromptLessons};
 use crate::lesson_worker::LessonSnapshot;
-use crate::lesson_worker::relevance::embed_now;
+use crate::lesson_worker::relevance::{PromptNow, earlier_turns, embed_now};
 use crate::memory_keeper::block::Block;
 use crate::memory_keeper::deliver::{CardAsk, card_for, serves_cards};
 use crate::memory_keeper::supply::Carrier;
@@ -69,15 +69,17 @@ pub async fn post_for_prompt(
         return Err(StatusCode::BAD_REQUEST);
     };
     let cwd = request.cwd.as_deref().unwrap_or(&request.project);
-    let (context, (primed, place), (), audience) = tokio::join!(
+    let (context, earlier, (primed, place), (), audience) = tokio::join!(
         PromptContext::load(state.persist(), session),
+        earlier_turns(state.persist(), &state.embedding_service, session),
         crate::extract::signals::prime_request(&state, &request.session),
         refresh_current_context(&state, session),
         audience::of_session(state.persist(), &request.session, Some(cwd)),
     );
     request.project_id = place.map(|place| place.project_id);
     let lessons = if primed.known() {
-        chosen(&state, &request, context, audience).await
+        let query = match_text(&state, &context, &request, earlier.as_deref()).await;
+        chosen(&state, &request, (&query, context), audience).await
     } else {
         withheld(&request.session)
     };
@@ -119,11 +121,10 @@ pub async fn post_for_prompt(
 async fn chosen(
     state: &AppState,
     request: &ForPromptRequest,
-    context: PromptContext,
+    (query, context): (&str, PromptContext),
     audience: SessionAudience,
 ) -> Lessons {
-    let query = match_text(state, &context, &request.prompt).await;
-    let mut lessons = lessons(state, request, &query, audience);
+    let mut lessons = lessons(state, request, query, audience);
     if lessons.outcome.early.is_some() {
         return lessons;
     }
@@ -147,13 +148,24 @@ fn withheld(session: &str) -> Lessons {
     }
 }
 
-async fn match_text(state: &AppState, context: &PromptContext, prompt: &str) -> String {
-    let query = context.query(prompt);
+async fn match_text(
+    state: &AppState,
+    context: &PromptContext,
+    request: &ForPromptRequest,
+    earlier: Option<&[Vec<f32>]>,
+) -> String {
+    let query = context.query(&request.prompt);
     let snapshot = state.lesson_cache.load_full();
-    if embed_now(&snapshot.relevance, &state.embedding_service, &query).await {
+    let now = PromptNow {
+        session: &request.session,
+        query: &query,
+        prompt: &request.prompt,
+        earlier,
+    };
+    if embed_now(&snapshot.relevance, &state.embedding_service, now).await {
         query
     } else {
-        prompt.to_owned()
+        request.prompt.clone()
     }
 }
 
@@ -337,3 +349,7 @@ mod supply_calls_tests;
 #[cfg(test)]
 #[path = "lesson_delivery_audience_tests.rs"]
 mod audience_tests;
+
+#[cfg(test)]
+#[path = "lesson_delivery_situation_tests.rs"]
+mod situation_tests;

@@ -4,8 +4,8 @@
 # Incremental by default: each Rust component is rebuilt (cargo is incremental,
 # so cheap when nothing changed) but its disruptive follow-up runs ONLY when the
 # freshly-built binary differs from what is already live:
-#   1. mike-mcp     — reinstalled to ~/.local/bin only when changed (an install
-#                      forces a Claude Code restart; skip it when byte-identical).
+#   1. mike-mcp     — reinstalled to ~/.local/bin only when its sources changed
+#                      (an install forces a Claude Code restart).
 #   2. mike        — cut over only when changed (deploy-proxy.sh smart-skips a
 #                      byte-identical rebuild against a healthy live proxy).
 #   3. proxy-forward — the HTTPS_PROXY failover sidecar; a running, unchanged
@@ -357,22 +357,11 @@ ensure_build_toolchain
 # shellcheck source=lib/heavy-build.sh
 source "${SCRIPT_DIR}/lib/heavy-build.sh"
 
-# ── Step 1: mike-mcp — build always, install only when the binary changed ───
-# make install release-builds mike-mcp and copies it to ~/.local/bin, which
-# forces a Claude Code restart to pick up the new bridge. The build is
-# incremental (cheap when nothing changed); skip the install+restart cost when
-# the fresh binary is byte-identical to what's already installed. Runs while the
-# old proxy is still serving.
-echo "==> Checking mike-mcp (MCP bridge)"
-MCP_TARGET_DIR="${CARGO_TARGET_DIR:-${PROJECT_ROOT}/target}"
-CARGO_TARGET_DIR="${MCP_TARGET_DIR}" heavy_build_run deploy cargo build --release --bin mike-mcp --quiet
-MCP_BUILT="${MCP_TARGET_DIR}/release/mike-mcp"
-MCP_INSTALLED="${INSTALL_DIR:-${HOME}/.local/bin}/mike-mcp"
-if [[ "${FORCE}" == "true" ]] || bins_differ "${MCP_BUILT}" "${MCP_INSTALLED}"; then
-    echo "==> mike-mcp changed — installing to ${MCP_INSTALLED} (restart Claude Code to pick it up)"
+# ── Step 1: mike-mcp — installed here only when it is missing ───────────────
+# deploy-proxy.sh keeps an installed one current (refresh_mike_mcp).
+if [[ ! -f "${INSTALL_DIR:-${HOME}/.local/bin}/mike-mcp" ]]; then
+    echo "==> Installing mike-mcp, the MCP bridge (restart Claude Code to pick it up)"
     BUILD_GATE_CLASS=deploy make install
-else
-    echo "==> mike-mcp unchanged — skipping install (no Claude Code restart needed)"
 fi
 
 # ── Step 2: deploy-proxy.sh — safe cutover of mike ───────────────────

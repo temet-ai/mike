@@ -23,10 +23,10 @@ class ArmBuildWorkflowTests(unittest.TestCase):
         return [step for job in self.jobs.values() for step in job["steps"]
                 if step.get("uses", "").startswith(action + "@")]
 
-    def test_only_a_push_to_main_starts_it_and_only_the_newest_runs(self):
+    def test_only_a_push_to_main_starts_it_and_a_running_build_finishes(self):
         # YAML 1.1 reads the key `on` as true.
         self.assertEqual(self.workflow[True], {"push": {"branches": ["main"]}})
-        self.assertEqual(self.workflow["concurrency"], {"group": "arm-build", "cancel-in-progress": True})
+        self.assertEqual(self.workflow["concurrency"], {"group": "arm-build", "cancel-in-progress": False})
 
     def test_every_job_runs_on_the_free_standard_runner_with_a_timeout(self):
         for name, job in self.jobs.items():

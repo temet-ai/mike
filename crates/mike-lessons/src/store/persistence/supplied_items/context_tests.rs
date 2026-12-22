@@ -22,6 +22,7 @@ fn tether(lesson_id: i64) -> [SuppliedLesson; 1] {
         lesson_id,
         route: "tether",
         score: None,
+        choice: None,
     }]
 }
 
@@ -64,7 +65,7 @@ impl Fixture {
 
 #[tokio::test]
 async fn supplied_rows_one_per_context_for_client_routes() -> anyhow::Result<()> {
-    let f = Fixture::boot().await?;
+    let f = Fixture::shared().await?;
     let (lesson, r) = (f.lessons[0], &f.requests);
     f.context("first", Duration::hours(2)).await?;
     assert_eq!(f.place(r[0], lesson, WHOLE).await?, 1);
@@ -86,7 +87,7 @@ async fn supplied_rows_one_per_context_for_client_routes() -> anyhow::Result<()>
 
 #[tokio::test]
 async fn continuation_body_records_every_client_item() -> anyhow::Result<()> {
-    let f = Fixture::boot().await?;
+    let f = Fixture::shared().await?;
     let (lesson, r) = (f.lessons[0], &f.requests);
     f.context("first", Duration::hours(2)).await?;
     assert_eq!(f.place(r[0], lesson, WHOLE).await?, 1);
@@ -99,7 +100,7 @@ async fn continuation_body_records_every_client_item() -> anyhow::Result<()> {
 #[tokio::test]
 async fn context_starting_request_records_client_lesson_before_context_row_commits()
 -> anyhow::Result<()> {
-    let f = Fixture::boot().await?;
+    let f = Fixture::shared().await?;
     let (lesson, r) = (f.lessons[0], &f.requests);
     f.context("first", Duration::hours(2)).await?;
     assert_eq!(f.place(r[0], lesson, WHOLE).await?, 1);
@@ -115,7 +116,7 @@ async fn context_starting_request_records_client_lesson_before_context_row_commi
 
 #[tokio::test]
 async fn supplied_write_is_idempotent_per_request() -> anyhow::Result<()> {
-    let f = Fixture::boot().await?;
+    let f = Fixture::shared().await?;
     let (lesson, r) = (f.lessons[0], &f.requests);
     assert_eq!(f.place(r[0], lesson, CONTINUES).await?, 1);
     assert_eq!(f.place(r[0], lesson, CONTINUES).await?, 0);
@@ -123,6 +124,7 @@ async fn supplied_write_is_idempotent_per_request() -> anyhow::Result<()> {
         lesson_id: f.lessons[1],
         route: "proxy",
         score: None,
+        choice: None,
     }];
     let lessons = f.handle.lessons();
     assert_eq!(

@@ -2,6 +2,7 @@ use chrono::{DateTime, Utc};
 use serde::Serialize;
 use uuid::Uuid;
 
+use crate::lesson_cache::Choice;
 use crate::store::persistence::PersistError;
 use crate::wire::genuine::PromptAuthor;
 
@@ -25,6 +26,7 @@ pub struct SuppliedLesson {
     pub lesson_id: i64,
     pub route: &'static str,
     pub score: Option<f64>,
+    pub choice: Option<Choice>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -235,6 +237,14 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         let ids: Vec<i64> = lessons.iter().map(|l| l.lesson_id).collect();
         let routes: Vec<String> = lessons.iter().map(|l| l.route.to_owned()).collect();
         let scores: Vec<Option<f64>> = lessons.iter().map(|l| l.score).collect();
+        let rules: Vec<Option<String>> = lessons
+            .iter()
+            .map(|l| l.choice.map(|choice| choice.rule.code().to_owned()))
+            .collect();
+        let situations: Vec<Option<f64>> = lessons
+            .iter()
+            .map(|l| l.choice.and_then(|choice| choice.situation).map(f64::from))
+            .collect();
         crate::metrics::time_db("record_supplied_lessons", async move {
             let done = sqlx::query_file!(
                 "src/store/persistence/supplied_items/record_lessons.sql",
@@ -244,6 +254,8 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                 &scores as &[Option<f64>],
                 session,
                 placement.fresh(),
+                &rules as &[Option<String>],
+                &situations as &[Option<f64>],
             )
             .execute(self.pool())
             .await?;

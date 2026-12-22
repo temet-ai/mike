@@ -7,13 +7,22 @@ use tokio::sync::Mutex;
 use super::holdings::SessionHoldings;
 use super::marks::{ChangeMark, LessonOutcome};
 use super::outcome;
+use super::situation::{
+    LessonSituation, Placed, SessionStates, SituationCall, Situations, WantedState, mean_state,
+    place,
+};
 use super::snapshot::{InjectableLesson, LessonAudience, LessonSnapshot};
 
 #[cfg(test)]
 #[path = "relevance_tests.rs"]
 mod relevance_tests;
 
+#[cfg(test)]
+#[path = "relevance_situation_tests.rs"]
+mod relevance_situation_tests;
+
 const QUERY_CAPACITY: usize = 128;
+const EMBEDS_PER_PASS: usize = 8;
 const MAX_QUERY_BYTES: usize = 8192;
 const ABSOLUTE_FLOOR: f32 = 0.05;
 const RELATIVE_FLOOR: f32 = 0.5;
@@ -33,12 +42,21 @@ struct State {
     documents: HashMap<i64, Vec<f32>>,
     vectors_key: Option<VectorsKey>,
     outcomes: outcome::Outcomes,
+    situations: Situations,
+    states: SessionStates,
+}
+
+#[derive(Debug, Default)]
+pub struct Pending {
+    pub queries: Vec<(String, String, String)>,
+    pub states: Vec<WantedState>,
 }
 
 #[derive(Debug, Default)]
 pub struct Selection<'a> {
     pub chosen: Vec<&'a InjectableLesson>,
     pub below_floor: usize,
+    pub situation_held: usize,
     pub over_budget: usize,
     pub best_score: Option<f32>,
     pub floor: Option<f32>,
@@ -142,15 +160,19 @@ impl LessonRelevance {
             .copied()
             .take_while(|(_, relevance)| *relevance >= floor)
             .collect();
-        let chosen = within_budget(above.iter().copied(), limit);
-        super::scores::remember_scores(session, &chosen);
+        let placed = place(&above, |lesson_id| {
+            situation_call(state.as_deref(), session, &key, lesson_id)
+        });
+        let chosen = within_budget(&placed, limit);
+        super::scores::remember_chosen(session, &chosen);
         Selection {
             below_floor: ranked.len() - above.len(),
-            over_budget: above.len() - chosen.len(),
+            situation_held: above.len() - placed.len(),
+            over_budget: placed.len() - chosen.len(),
             best_score,
             floor: floor.is_finite().then_some(floor),
             semantic_ready,
-            chosen: chosen.into_iter().map(|(lesson, _)| lesson).collect(),
+            chosen: chosen.into_iter().map(|placed| placed.lesson).collect(),
         }
     }
 
@@ -169,6 +191,46 @@ impl LessonRelevance {
             return None;
         }
         Some((key, newest_chunks(query)))
+    }
+
+    pub fn want_state(&self, session: &str, query: &str, prompt: &str) {
+        if query.is_empty() || prompt.trim().is_empty() {
+            return;
+        }
+        if let Ok(mut state) = self.state.try_lock() {
+            state.states.want(WantedState::new(session, query, prompt));
+        }
+    }
+
+    pub async fn note_state(
+        &self,
+        model: &str,
+        wanted: &WantedState,
+        prompt: &[f32],
+        earlier: &[Vec<f32>],
+    ) -> bool {
+        let mut state = self.state.lock().await;
+        if state.model != model {
+            return false;
+        }
+        let mean = mean_state(prompt, earlier);
+        state.states.note(&wanted.session, wanted.key.clone(), mean);
+        true
+    }
+
+    pub async fn replace_situations(&self, model: &str, rows: Vec<LessonSituation>) {
+        let mut state = self.state.lock().await;
+        if state.model == model {
+            state.situations.replace(rows, Instant::now());
+        }
+    }
+
+    pub async fn situations_due(&self) -> bool {
+        self.state.lock().await.situations.due(Instant::now())
+    }
+
+    pub async fn touch_situations(&self) {
+        self.state.lock().await.situations.touch(Instant::now());
     }
 
     pub async fn replace_outcomes(&self, rows: Vec<LessonOutcome>) {
@@ -195,6 +257,8 @@ impl LessonRelevance {
         let mut state = self.state.lock().await;
         state.documents.clear();
         state.queries.clear();
+        state.states.forget();
+        state.situations = Situations::default();
         state.vectors_key = None;
     }
 
@@ -202,18 +266,23 @@ impl LessonRelevance {
         &self,
         model: &str,
         changed: Option<(VectorsKey, HashMap<i64, Vec<f32>>)>,
-    ) -> Vec<(String, String, String)> {
+    ) -> Pending {
         let mut state = self.state.lock().await;
         if state.model != model {
             state.model = model.to_owned();
             state.queries.clear();
+            state.states.forget();
+            state.situations = Situations::default();
         }
         if let Some((key, documents)) = changed {
             state.documents = documents;
             state.vectors_key = Some(key);
         }
-        let count = state.pending.len().min(8);
-        state.pending.drain(..count).collect()
+        let count = state.pending.len().min(EMBEDS_PER_PASS);
+        Pending {
+            queries: state.pending.drain(..count).collect(),
+            states: state.states.take_wanted(EMBEDS_PER_PASS),
+        }
     }
 
     pub async fn cache_query(
@@ -260,17 +329,30 @@ fn newest_chunks(query: &str) -> String {
     chunks.join("\n")
 }
 
-fn within_budget<'a>(
-    above: impl Iterator<Item = (&'a InjectableLesson, f32)>,
-    limit: usize,
-) -> Vec<(&'a InjectableLesson, f32)> {
+fn situation_call(
+    state: Option<&State>,
+    session: &str,
+    key: &str,
+    lesson_id: i64,
+) -> SituationCall {
+    state
+        .and_then(|s| Some((&s.situations, s.states.of(session, key)?)))
+        .map_or(SituationCall::Text, |(situations, now)| {
+            situations.score(lesson_id, now)
+        })
+}
+
+fn within_budget<'a>(placed: &[Placed<'a>], limit: usize) -> Vec<Placed<'a>> {
     let mut remaining = 6000usize;
-    above
-        .filter(|(lesson, _)| {
-            if lesson.text.len() > remaining {
+    placed
+        .iter()
+        .copied()
+        .filter(|placed| {
+            let bytes = placed.lesson.text.len();
+            if bytes > remaining {
                 return false;
             }
-            remaining -= lesson.text.len();
+            remaining -= bytes;
             true
         })
         .take(limit)
@@ -285,7 +367,7 @@ fn supply_floor(query: &str, ranked: &[(&InjectableLesson, f32)]) -> f32 {
     ABSOLUTE_FLOOR.max(best * RELATIVE_FLOOR)
 }
 
-fn fingerprint(text: &str) -> String {
+pub(super) fn fingerprint(text: &str) -> String {
     Sha256::digest(text.as_bytes())
         .iter()
         .map(|byte| format!("{byte:02x}"))
@@ -356,7 +438,7 @@ pub fn eligible_ids(snapshot: &LessonSnapshot) -> HashSet<i64> {
         .collect()
 }
 
-fn cosine(left: &[f32], right: &[f32]) -> f32 {
+pub(super) fn cosine(left: &[f32], right: &[f32]) -> f32 {
     if left.len() != right.len() {
         return 0.0;
     }

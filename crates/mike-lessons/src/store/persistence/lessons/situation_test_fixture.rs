@@ -1,0 +1,198 @@
+use uuid::Uuid;
+
+use crate::store::persistence::PersistHandle;
+use crate::store::persistence::test_support::{
+    TestDb, TestDbHandle, seed_project, seed_session_turns,
+};
+
+pub const TURNS: usize = 5;
+const OTHER_AXIS: usize = 700;
+
+pub struct SituationFixture {
+    pub db: TestDbHandle,
+    pub handle: PersistHandle,
+    pub project: i64,
+    pub session: Uuid,
+    pub requests: Vec<i64>,
+    pub model: String,
+    pub embedder_key: String,
+}
+
+pub fn axis(at: usize) -> Vec<f32> {
+    axes(&[(at, 1.0)])
+}
+
+pub fn axes(parts: &[(usize, f32)]) -> Vec<f32> {
+    let mut vector = vec![0.0; 768];
+    for (at, value) in parts {
+        if let Some(slot) = vector.get_mut(*at) {
+            *slot = *value;
+        }
+    }
+    vector
+}
+
+impl SituationFixture {
+    pub async fn shared() -> anyhow::Result<Self> {
+        Self::on(Self::server().await?.acquire().await?, "retired").await
+    }
+
+    pub async fn isolated() -> anyhow::Result<Self> {
+        Self::on(Self::server().await?.acquire_isolated().await?, "current").await
+    }
+
+    async fn server() -> anyhow::Result<TestDb> {
+        TestDb::bootstrap()
+            .await?
+            .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))
+    }
+
+    async fn on(db: TestDbHandle, record: &str) -> anyhow::Result<Self> {
+        let handle = db.persist().await?;
+        let session = Uuid::new_v4();
+        let project = seed_project(handle.pool(), &format!("/situations/{session}")).await?;
+        sqlx::query(
+            "INSERT INTO sessions.sessions (session_uuid, project_id, first_seen, last_seen)
+             VALUES ($1, $2, now(), now())",
+        )
+        .bind(session)
+        .bind(project)
+        .execute(handle.pool())
+        .await?;
+        seed_session_turns(
+            handle.pool(),
+            &session.to_string(),
+            project,
+            i64::try_from(TURNS)?,
+        )
+        .await?;
+        let requests: Vec<i64> = sqlx::query_scalar(
+            "SELECT r.id FROM requests.requests r JOIN sessions.sessions s ON s.id = r.session_id
+              WHERE s.session_uuid = $1 ORDER BY r.id",
+        )
+        .bind(session)
+        .fetch_all(handle.pool())
+        .await?;
+        let model = format!("model-{session}");
+        let fixture = Self {
+            db,
+            handle,
+            project,
+            session,
+            requests,
+            embedder_key: format!("{model}|768"),
+            model,
+        };
+        fixture
+            .embedder(&fixture.embedder_key, &fixture.model, record)
+            .await?;
+        for turn in 0..TURNS {
+            fixture
+                .turn_vector(turn, &fixture.embedder_key, &axis(turn))
+                .await?;
+        }
+        Ok(fixture)
+    }
+
+    pub async fn turn_on_another_model(&self, turn: usize) -> anyhow::Result<()> {
+        let other = format!("another-{}", self.model);
+        self.embedder(&other, &other, "retired").await?;
+        self.turn_vector(turn, &other, &axis(OTHER_AXIS)).await
+    }
+
+    fn request(&self, turn: usize) -> anyhow::Result<i64> {
+        self.requests
+            .get(turn)
+            .copied()
+            .ok_or_else(|| anyhow::anyhow!("no turn {turn}"))
+    }
+
+    async fn turn_vector(&self, turn: usize, key: &str, vector: &[f32]) -> anyhow::Result<()> {
+        sqlx::query(
+            "INSERT INTO memory.semantic_items
+                    (kind, session_id, operator_turn_id, project_id, source_ref, text, text_chars,
+                     embedding, embedder_key, vector_source, builder_version, effective_at)
+             SELECT 'turn_prompt', t.session_id, t.id, $2, 'memory.operator_turns:' || t.id,
+                    'fix it', 6, $3::real[]::vector, $4, 'embedded', 'test', t.created_at
+               FROM memory.operator_turns t WHERE t.start_request_id = $1",
+        )
+        .bind(self.request(turn)?)
+        .bind(self.project)
+        .bind(vector)
+        .bind(key)
+        .execute(self.handle.pool())
+        .await?;
+        Ok(())
+    }
+
+    async fn embedder(&self, key: &str, model: &str, status: &str) -> anyhow::Result<()> {
+        sqlx::query(
+            "INSERT INTO memory.semantic_embedders
+                    (embedder_key, model, dim, chunk_max_chars, prefix_version, urls_seen,
+                     canary_version, canary_vectors, status)
+             VALUES ($1, $2, 768, 1024, 'doc-prefix-v1', '{}', 'v1', '{}'::jsonb, $3)",
+        )
+        .bind(key)
+        .bind(model)
+        .bind(status)
+        .execute(self.handle.pool())
+        .await?;
+        Ok(())
+    }
+
+    pub async fn lesson(&self, text: &str) -> anyhow::Result<i64> {
+        Ok(sqlx::query_scalar(
+            "INSERT INTO memory.lessons (project_id, kind_id, text, stage_id)
+             SELECT $1, k.id, $2, s.id
+               FROM memory.lesson_kinds k, memory.lesson_stages s
+              WHERE k.code = 'correction' AND s.code = 'daily'
+             RETURNING id",
+        )
+        .bind(self.project)
+        .bind(text)
+        .fetch_one(self.handle.pool())
+        .await?)
+    }
+
+    pub async fn judged(
+        &self,
+        lesson: i64,
+        turn: usize,
+        verdict: &str,
+        hand: Option<&str>,
+    ) -> anyhow::Result<()> {
+        self.judged_times(lesson, turn, (verdict, hand), 1).await
+    }
+
+    pub async fn judged_times(
+        &self,
+        lesson: i64,
+        turn: usize,
+        (verdict, hand): (&str, Option<&str>),
+        times: i32,
+    ) -> anyhow::Result<()> {
+        sqlx::query(
+            "WITH item AS (
+                 INSERT INTO memory.supplied_items
+                        (session_id, request_id, item_kind, lesson_id, route, item_text)
+                 SELECT s.id, $2, 'lesson', $3, 'proxy', 'a lesson'
+                   FROM sessions.sessions s, generate_series(1, $6)
+                  WHERE s.session_uuid = $1
+                 RETURNING id)
+             INSERT INTO memory.supplied_item_verdicts
+                    (supplied_item_id, verdict, rationale, model, input_text, hand_verdict,
+                     hand_checked_by, hand_checked_at)
+             SELECT id, $4, 'test', 'test', '', $5, 'test', CASE WHEN $5 IS NOT NULL THEN now() END
+               FROM item",
+        )
+        .bind(self.session)
+        .bind(self.request(turn)?)
+        .bind(lesson)
+        .bind(verdict)
+        .bind(hand)
+        .bind(times)
+        .execute(self.handle.pool())
+        .await?;
+        Ok(())
+    }
+}

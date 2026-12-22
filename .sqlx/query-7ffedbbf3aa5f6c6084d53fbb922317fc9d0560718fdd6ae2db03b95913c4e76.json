@@ -1,0 +1,66 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.lesson_id, s.used_mean::real[] AS \"used_mean: Vec<f32>\", s.used_n,\n                          s.not_used_mean::real[] AS \"not_used_mean: Vec<f32>\", s.not_used_n\n                     FROM memory.lesson_situations s\n                     JOIN memory.lessons l ON l.id = s.lesson_id\n                    WHERE s.embedding_model = $1\n                      AND l.retired_at IS NULL AND l.archived_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "lesson_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "memory.lesson_situations",
+            "name": "lesson_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "used_mean: Vec<f32>",
+        "type_info": "Float4Array",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "used_n",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "memory.lesson_situations",
+            "name": "used_n"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "not_used_mean: Vec<f32>",
+        "type_info": "Float4Array",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "not_used_n",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "memory.lesson_situations",
+            "name": "not_used_n"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      false,
+      null,
+      false
+    ]
+  },
+  "hash": "7ffedbbf3aa5f6c6084d53fbb922317fc9d0560718fdd6ae2db03b95913c4e76"
+}

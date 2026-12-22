@@ -802,7 +802,7 @@ sessions and rows expired more than an hour ago).
 | Column | Type | Purpose |
 |---|---|---|
 | `session_uuid` | `UUID NOT NULL` | |
-| `kind` | `TEXT NOT NULL` | `lesson_score`, `steer_debounce`, `verdict_deferred`, `roster_delivered`, `notices_seen`, `agent_lessons_client`, `agent_lessons_proxy`, `wake`, `filter_replay`, `client_take` (#631's), `lesson_decided`, `side_call_backoff` (#634, `20261216063404`) |
+| `kind` | `TEXT NOT NULL` | `lesson_score`, `steer_debounce`, `verdict_deferred`, `roster_delivered`, `notices_seen`, `agent_lessons_client`, `agent_lessons_proxy`, `wake`, `filter_replay`, `client_take` (#631's), `lesson_decided`, `side_call_backoff` (#634, `20261216063404`), `lesson_choice` (#705, `20261231212403`: the rule that chose a lesson and its situation score) |
 | `subkey` | `TEXT NOT NULL` | Per kind: lesson id, `<steerer_id>:<topic>`, item id, agent type, source kind, take id, `<context_id>:<lesson_id>` (`lesson_decided`), `roster` (`side_call_backoff`), or `''` |
 | `value` | `JSONB NOT NULL` | |
 | `expires_at` | `TIMESTAMPTZ` | `wake` 5 min after the wake, `filter_replay` 1 h after last use, `verdict_deferred` the live item's lookback end (historical progress has no timer expiry) |
@@ -2924,7 +2924,7 @@ Migration `20260925000300_turn_outcome_projection.sql` adds the projection colum
 
 ### `memory.interjections`
 
-Added in `20261231212200_interjections.sql` (#697). One row per prompt a person typed into a session a program
+Added in `20261231212500_interjections.sql` (#697). One row per prompt a person typed into a session a program
 started, other than the session's first; the rule is `session_state::interjection` in `mike-base`. Written by
 the steering intake step and by `mike interjections-backfill`, read by `/api/interjections`,
 `/api/interjections/weekly` and the lesson proposer. The launcher and what the session was for are read from
@@ -3068,7 +3068,7 @@ Operator/agent-authored memory entries scoped to a project. Pulled by `recall_pr
 | `placement_covered_by` | `TEXT NULL` | The memory file or skill, as the proposer was shown it, that already covers the lesson or that it belongs in |
 | `placement_reason` | `TEXT NULL` | One sentence from the model saying why |
 | `placed_at` | `TIMESTAMPTZ NULL` | When the placement was stored |
-| `audience` | `TEXT NULL` | CHECK `lessons_audience_check`: `operator` (for the session a person works in) or `any` (for any session doing that work). NULL = not decided yet; the lesson proposer's audience pass sets it. Delivery gives `operator` and undecided lessons only to `interactive` and `unknown` sessions, and promotion keeps `operator` lessons out of the standing rules file (`20261230100004`, #604). `stage_role` = for the one role of a program's sessions that `audience_role` names, written by the lesson proposer for an interjection (`20261231212203`, #697) |
+| `audience` | `TEXT NULL` | CHECK `lessons_audience_check`: `operator` (for the session a person works in) or `any` (for any session doing that work). NULL = not decided yet; the lesson proposer's audience pass sets it. Delivery gives `operator` and undecided lessons only to `interactive` and `unknown` sessions, and promotion keeps `operator` lessons out of the standing rules file (`20261230100004`, #604). `stage_role` = for the one role of a program's sessions that `audience_role` names, written by the lesson proposer for an interjection (`20261231212503`, #697) |
 | `audience_role` | `TEXT NULL` | `<launcher>:<role, else stage>`, for example `temet_work:reviewer`. Set exactly when `audience = 'stage_role'` (CHECK `lessons_audience_role_check`) |
 | `revision` | `INTEGER NOT NULL DEFAULT 1` | Goes up by one each time `text` changes (trigger `trg_lessons_revision`, `20261115140100_lesson_routes.sql`). The tag `[lesson:<id> rev:<revision>]` tells the proxy which wording a request holds |
 
@@ -3527,13 +3527,14 @@ candidates one filter dropped, applied in the column order below by the shared c
 | `topic_withheld` | `INTEGER NOT NULL DEFAULT 0` | Withheld because an installed skill covers its topic (mod route with the recall injector on) |
 | `jev_held_earlier` | `INTEGER NOT NULL DEFAULT 0` | Held by the Jev gate earlier in this context |
 | `below_floor` | `INTEGER NOT NULL DEFAULT 0` | Ranked under the relevance floor |
+| `situation_held` | `INTEGER NOT NULL DEFAULT 0` | Above the floor but held back by the situation rule (#705, `20261231212404`): a situation score below -0.10 on six or more judged supplies, or no use in 20 or more |
 | `over_budget` | `INTEGER NOT NULL DEFAULT 0` | Above the floor but past the 6,000-byte budget or the lesson limit |
 | `jev_held` | `INTEGER NOT NULL DEFAULT 0` | Held by the Jev `lesson_supply` gate on this call |
 | `best_score` | `REAL NULL` | The best relevance score; NULL when nothing was ranked |
 | `floor` | `REAL NULL` | The relevance floor, `max(0.05, 0.5 × best)`; NULL for an empty query |
 | `semantic_ready` | `BOOLEAN NULL` | Whether the query had a vector; NULL when ranking did not run |
 | `supplied` | `INTEGER NOT NULL` | Lessons supplied |
-| `reason` | `TEXT NOT NULL` | `supplied`, or the first filter that left no candidates: `no_candidates` (empty pool, or only non-injection and agent lessons), `own`, `held`, `topic_withheld`, `jev_held_earlier`, `below_floor`, `over_budget`, `jev_held`; `off` and `state_unknown` for the mod route's early exits (toggle off; session state did not load in time). CHECKed |
+| `reason` | `TEXT NOT NULL` | `supplied`, or the first filter that left no candidates: `no_candidates` (empty pool, or only non-injection and agent lessons), `own`, `held`, `topic_withheld`, `jev_held_earlier`, `below_floor`, `situation_held`, `over_budget`, `jev_held`; `off` and `state_unknown` for the mod route's early exits (toggle off; session state did not load in time). CHECKed |
 
 **Indexes:**
 - `idx_lesson_supply_calls_called_at`: `called_at` (BTree)
@@ -3709,10 +3710,42 @@ restore the topics each session holds in its current context.
 | `chance` | `DOUBLE PRECISION NULL` | Probability that a request like this is given the item: 1 (no holdout, deterministic ranker; cards recorded before 2026-12-04 carry the 0.8 keeper share of the ended holdout); CHECK 0 to 1 |
 | `item_text` | `TEXT NOT NULL` | The text supplied, whole |
 | `supplied_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
+| `chosen_by` | `TEXT NULL` | CHECK `IN ('situation', 'text')`. The rule that chose a lesson mike supplied (#705, `20261231212401`), from the session memo `lesson_choice`; a lesson with no memo is `text`, the rule for every lesson without a situation score. NULL on cards, topics, `standing` rows, rows older than the column, and when the session's memos did not load |
+| `situation_score` | `DOUBLE PRECISION NULL` | The situation score that ranked it; NULL unless `chosen_by` is `situation` |
 
 **Indexes:** `idx_supplied_items_request` (`request_id`), `idx_supplied_items_session_supplied`
 (`session_id, supplied_at`), `idx_supplied_items_lesson` (`lesson_id`, partial), `idx_supplied_items_thread`
 (`thread_id`, partial), `idx_supplied_items_supplied_at` (`supplied_at`).
+
+### `memory.lesson_situations`
+
+Added in `20261231212400_lesson_situations.sql` (#705). One row per lesson and embedding model: the mean
+session state of the lesson's supplies judged `used`, and of those judged `ignored` or `not_applicable`
+(a hand verdict wins; `corrected_anyway` and `came_back` are in neither). A supply's state is the mean of
+its turn's `turn_prompt` vector in `memory.semantic_items` and the three before it in the session; the
+turn is the session's latest one that started at or before the supply's request, and a supply whose turn
+has no vector on the embedder of record is not counted. Written by the supply-verdict pass
+(`store/persistence/lessons/refresh_situations.sql`), read by lesson selection
+(`lesson_worker/relevance.rs`) and `state.lesson_situation_reach`.
+
+| Column | Type | Purpose |
+|---|---|---|
+| `lesson_id` | `BIGINT NOT NULL` | FK → `memory.lessons(id)` ON DELETE CASCADE |
+| `embedding_model` | `TEXT NOT NULL` | The model of the vectors; primary key `(lesson_id, embedding_model)` |
+| `used_mean` | `VECTOR(768) NULL` | NULL exactly when `used_n` is 0 |
+| `used_n` | `INTEGER NOT NULL` | Supplies behind `used_mean` |
+| `not_used_mean` | `VECTOR(768) NULL` | NULL exactly when `not_used_n` is 0 |
+| `not_used_n` | `INTEGER NOT NULL` | Supplies behind `not_used_mean` |
+| `refreshed_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | A newer verdict, or a day, makes the row due again |
+
+### `state.lesson_situation_reach` (view)
+
+Added in `20261231212402_lesson_situation_reach.sql` (#705). One row per lesson that can be supplied by
+injection (not archived, retired or expired; accepted, or raw from the operator; routed `injection`), read
+by the memory review brief. Columns `lesson_id`, `supplied` (its `memory.supplied_items` rows on every
+route), `used_n` and `not_used_n` on the model of record, `separation` (the cosine of its two means; 1 says
+they point the same way) and `reach`: `never_supplied`; `never_used` (none used in 20 or more judged, so the rule holds it back);
+`indistinct` (six or more judged and `separation` at least 0.99); `placed` for the rest, the lessons with too little history to judge included.
 
 ### `memory.standing_lessons_seen`
 
@@ -4977,7 +5010,7 @@ Index `skill_installs_project_idx` on `(project_id, folder)`.
 ### `memory.lesson_proposal_evidence`
 
 Added in migration `20260929000001_improvement_schema.sql` (JC21). One row per
-`memory.turn_verdicts` row or, since `20261231212202` (#697), `memory.interjections` row the lesson proposer (`crates/mike-lessons/src/lesson_proposer/`) has examined,
+`memory.turn_verdicts` row or, since `20261231212502` (#697), `memory.interjections` row the lesson proposer (`crates/mike-lessons/src/lesson_proposer/`) has examined,
 whether or not it produced or reinforced a lesson. `verdict_id` is `UNIQUE` — it is both the
 anti-join key the candidate-selection query in `store/persistence/lessons/proposals.rs` uses to
 skip an already-examined verdict (`rust-database-reliability.md` allows this: the uniqueness lives on a real
@@ -5011,7 +5044,7 @@ identifier, in `CREATE TABLE` or in an `INSERT` column list.
 ### `memory.lesson_proposal_jobs`
 
 Added in `20261005000000_learning_proposal_queue.sql`. One durable replay job per verdict or, since
-`20261231212201` (#697), per interjection for the lesson proposer (`crates/mike-lessons/src/lesson_proposer/`, queue code in
+`20261231212501` (#697), per interjection for the lesson proposer (`crates/mike-lessons/src/lesson_proposer/`, queue code in
 `store/persistence/lessons/proposals/queue.rs`): when a proposal has been produced but cannot be written
 because embedding is unavailable, the immutable proposer inputs and the wire response are saved here as
 `awaiting_embedding` and replayed once `next_attempt_at` is due (back-off `15 * 2^n` s capped at 1 h,

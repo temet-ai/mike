@@ -19,6 +19,7 @@ impl Fixture {
             lesson_id: self.lessons[0],
             route: "proxy",
             score: Some(0.75),
+            choice: None,
         };
         self.handle
             .lessons()

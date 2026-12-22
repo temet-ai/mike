@@ -33,7 +33,7 @@ struct Row {
     floor: Option<f32>,
 }
 
-fn snapshot(ids: &[i64], recorder: Option<Uuid>) -> LessonSnapshot {
+pub(super) fn snapshot(ids: &[i64], recorder: Option<Uuid>) -> LessonSnapshot {
     let texts = [
         "run make fmt before committing",
         "name the toggle by what it does",
@@ -121,7 +121,7 @@ async fn recorded(state: &AppState, f: &Fixture) -> anyhow::Result<Row> {
 
 #[tokio::test]
 async fn lesson_supply_calls_below_floor_records_best_score_and_floor() -> anyhow::Result<()> {
-    let f = Fixture::boot().await?;
+    let f = Fixture::shared().await?;
     let state = route_on(&f, snapshot(&f.lessons, None)).await?;
     let given = ask(&state, f.session, "rotate the kubernetes certificates").await?;
     assert!(given.is_empty(), "nothing matches the prompt: {given:?}");
@@ -136,7 +136,7 @@ async fn lesson_supply_calls_below_floor_records_best_score_and_floor() -> anyho
 
 #[tokio::test]
 async fn lesson_supply_calls_held_when_the_session_holds_every_lesson() -> anyhow::Result<()> {
-    let f = Fixture::boot().await?;
+    let f = Fixture::shared().await?;
     let state = route_on(&f, snapshot(&f.lessons, None)).await?;
     let held: Vec<(i64, i32)> = f.lessons.iter().map(|id| (*id, 1)).collect();
     state
@@ -154,7 +154,7 @@ async fn lesson_supply_calls_held_when_the_session_holds_every_lesson() -> anyho
 
 #[tokio::test]
 async fn lesson_supply_calls_own_when_the_session_recorded_every_lesson() -> anyhow::Result<()> {
-    let f = Fixture::boot().await?;
+    let f = Fixture::shared().await?;
     let state = route_on(&f, snapshot(&f.lessons, Some(f.session))).await?;
     assert!(ask(&state, f.session, "make fmt toggle").await?.is_empty());
     let row = recorded(&state, &f).await?;
@@ -165,7 +165,7 @@ async fn lesson_supply_calls_own_when_the_session_recorded_every_lesson() -> any
 
 #[tokio::test]
 async fn lesson_supply_calls_supplied_when_a_lesson_matches() -> anyhow::Result<()> {
-    let f = Fixture::boot().await?;
+    let f = Fixture::shared().await?;
     let state = route_on(&f, snapshot(&f.lessons, None)).await?;
     assert!(!ask(&state, f.session, "make fmt toggle").await?.is_empty());
     let row = recorded(&state, &f).await?;
@@ -192,7 +192,7 @@ async fn interactive(f: &Fixture) -> anyhow::Result<()> {
 
 #[tokio::test]
 async fn lesson_supply_calls_jev_held_when_the_decider_holds_every_lesson() -> anyhow::Result<()> {
-    let f = Fixture::boot().await?;
+    let f = Fixture::shared().await?;
     let chances: Vec<(i64, f64)> = f.lessons.iter().map(|id| (*id, 0.1)).collect();
     let server = stub(200, reply(&chances)).await;
     let mut state = route_on(&f, snapshot(&f.lessons, None)).await?;
