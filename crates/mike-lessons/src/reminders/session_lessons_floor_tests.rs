@@ -124,27 +124,23 @@ async fn apply_session_lessons_step_lesson_approved_later_is_supplied_on_the_tur
     let persist = db.persist().await?;
     let server = stub(200, reply(&[(APPROVED, 0.9), (HELD, 0.1)])).await;
     let decider = decider(&server, &persist)?;
-    let session = ready_session(&persist).await?;
     let snapshot = snapshot().await;
-    let by = (session.as_str(), &decider);
     let prompt = "tidy the release notes";
-
-    for (command, expected) in [
-        ("pkill -f app", vec![]),
-        ("git rebase main", vec![APPROVED]),
-        ("git log", vec![APPROVED]),
+    for (first, then, expected) in [
+        ("pkill -f app", prompt, vec![APPROVED]),
+        ("pkill -f app", "write the changelog", vec![]),
+        ("git rebase main", prompt, vec![]),
     ] {
-        let ids = supplied(&snapshot, by, (prompt, command)).await?;
-        assert_eq!(ids, expected, "{command}");
+        let session = ready_session(&persist).await?;
+        let by = (session.as_str(), &decider);
+        let at_once = supplied(&snapshot, by, (prompt, first)).await?;
+        assert!(at_once.is_empty(), "{first}: {at_once:?}");
         wait_background(&session).await?;
+        let next = supplied(&snapshot, by, (then, "git log")).await?;
+        assert_eq!(next, expected, "{first}, then {then}");
     }
-    assert!(
-        supplied(&snapshot, by, ("write the changelog", "git log"))
-            .await?
-            .is_empty()
-    );
     let asked = asked_bodies(&server).await;
-    assert_eq!(asked.len(), 2);
+    assert_eq!(asked.len(), 3);
     assert!(asked[0].contains("Bash pkill -f app"), "{}", asked[0]);
 
     persist.pool().close().await;

@@ -22,8 +22,6 @@ pub struct Turn {
     pub id: i64,
     pub session: String,
     pub project_id: i64,
-    pub start_request_id: i64,
-    pub end_request_id: i64,
     pub created_at: DateTime<Utc>,
     pub correction: Option<String>,
 }

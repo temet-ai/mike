@@ -9,8 +9,9 @@ use mike_lessons::reminders::session_lessons_query::{
     conversation_query, latest_step_query, turn_steps_query,
 };
 use mike_lessons::store::RequestStore;
-use mike_lessons::store::models::RequestId;
+use mike_lessons::store::models::{InterceptedRequest, RequestId};
 use mike_lessons::store::persistence::PersistHandle;
+use mike_lessons::store::persistence::reconstruct::ServedBody;
 use mike_lessons::store::retention::RetentionPolicy;
 
 use super::data::{Lesson, Turn, TurnRequest};
@@ -41,6 +42,25 @@ pub struct Seen {
     pub passed: BTreeMap<(usize, usize), usize>,
 }
 
+struct Loaded {
+    request: TurnRequest,
+    captured: Option<InterceptedRequest>,
+    body: Option<ServedBody>,
+}
+
+async fn loaded(persist: &PersistHandle, request: TurnRequest) -> anyhow::Result<Loaded> {
+    let id = u64::try_from(request.request_id)?;
+    let (captured, body) = tokio::try_join!(
+        persist.fetch_request_by_id(id),
+        persist.fetch_request_body_by_id(id),
+    )?;
+    Ok(Loaded {
+        request,
+        captured,
+        body,
+    })
+}
+
 fn i64_id(id: i64) -> anyhow::Result<RequestId> {
     Ok(RequestId::from_raw(u64::try_from(id)?))
 }
@@ -54,22 +74,20 @@ impl Replay {
     }
 
     async fn asked(&self, requests: &[TurnRequest], session: &str) -> anyhow::Result<Vec<Asked>> {
-        let loaded: Vec<_> = stream::iter(requests)
-            .map(|request| async move {
-                let id = u64::try_from(request.request_id)?;
-                let (captured, body) = tokio::try_join!(
-                    self.persist.fetch_request_by_id(id),
-                    self.persist.fetch_request_body_by_id(id),
-                )?;
-                anyhow::Ok((request, captured, body))
-            })
+        let loaded: Vec<Loaded> = stream::iter(requests.to_vec())
+            .map(|request| loaded(&self.persist, request))
             .buffered(READS_AT_ONCE)
             .try_collect()
             .await?;
         let mut store = RequestStore::new(RetentionPolicy::default());
         let mut asked = Vec::new();
         let mut steps = String::new();
-        for (request, captured, body) in loaded {
+        for Loaded {
+            request,
+            captured,
+            body,
+        } in loaded
+        {
             let Some(body) = body.filter(|_| request.in_turn) else {
                 captured.map(|captured| store.insert(captured));
                 continue;
@@ -193,6 +211,9 @@ pub fn picked(
     session: &str,
     (query, step): (&str, &str),
 ) -> Vec<i64> {
+    if query.is_empty() && step.is_empty() {
+        return Vec::new();
+    }
     relevance
         .select(
             lessons,
