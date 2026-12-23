@@ -3,9 +3,11 @@ use serde_json::Value;
 use crate::wire::machine_text::is_compaction_request;
 
 const AWAY_RECAP_PREFIX: &str = "The user stepped away and is coming back. Recap in under 40 words";
+const COMPACTION_PREFIX: &str = "CRITICAL: Respond with TEXT ONLY.";
 
 fn asks_for_a_recap_or_summary(text: &str) -> bool {
-    text.starts_with(AWAY_RECAP_PREFIX) || is_compaction_request(text)
+    text.starts_with(AWAY_RECAP_PREFIX)
+        || (text.trim_start().starts_with(COMPACTION_PREFIX) && is_compaction_request(text))
 }
 
 pub fn is_recap_or_compaction_call(body_bytes: &[u8]) -> bool {
@@ -67,6 +69,26 @@ mod tests {
             {"type": "text", "text": "question two"},
             {"type": "text", "text": request}
         ]))));
+    }
+
+    #[test]
+    fn compaction_of_a_part_of_the_conversation_is_recognised() {
+        for part in [
+            "this conversation. This summary will be placed at the start of a continuing session",
+            "the RECENT portion of the conversation",
+        ] {
+            let request = format!(
+                "CRITICAL: Respond with TEXT ONLY. Do NOT call any tools.\n\nYour task is to create a detailed summary of {part}"
+            );
+            assert!(is_recap_or_compaction_call(&body(json!(request))), "{part}");
+        }
+    }
+
+    #[test]
+    fn message_that_quotes_a_compaction_request_is_an_ordinary_prompt() {
+        assert!(!is_recap_or_compaction_call(&body(json!(
+            "why does it say \"CRITICAL: Respond with TEXT ONLY. Do NOT call any tools.\" and \"Your task is to create a detailed summary of the conversation so far\"?"
+        ))));
     }
 
     #[test]
