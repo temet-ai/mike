@@ -15,10 +15,12 @@ use crate::base_state::BaseState;
 use crate::launch::brief_delivery::brief_reminder;
 use crate::store::models::{ReminderSource, SystemReminder};
 use crate::store::persistence::PersistHandle;
+use crate::store::persistence::mailbox::MailboxMessageRow;
 use crate::store::persistence::workspace::QueuedLaunchBrief;
 use crate::web_base::client_serves::by_deadline;
 
 const MAIL_CLAIM_BUDGET: Duration = Duration::from_millis(600);
+const RECORDED_MAIL_LIMIT: i64 = 256;
 
 #[derive(Debug, Serialize)]
 pub struct MailBlock {
@@ -61,9 +63,11 @@ pub async fn post_mail_claim_within(
     };
     crate::client_stages::declare_from_client(&state, &id, [crate::client_stages::MAIL]);
     let deadline = Instant::now() + budget;
-    let briefs = by_deadline(deadline, pending_briefs(persist.clone(), session))
-        .await
-        .unwrap_or_default();
+    let (briefs, recorded) = tokio::join!(
+        by_deadline(deadline, pending_briefs(persist.clone(), session)),
+        by_deadline(deadline, recorded_mail(persist.clone(), session)),
+    );
+    let briefs = briefs.unwrap_or_default();
     let job = ClaimJob {
         state: state.clone(),
         persist: persist.clone(),
@@ -101,11 +105,33 @@ pub async fn post_mail_claim_within(
             reminder,
         ));
     }
+    for row in recorded.unwrap_or_default() {
+        if !seen.contains(&row.message_uuid) {
+            replies.push(spawn_claim(job.clone(), ready(row.to_reminder())));
+        }
+    }
     let mut blocks = Vec::new();
     for reply in replies {
         blocks.extend(collect(reply, deadline).await);
     }
     Ok(Json(MailClaimResponse { blocks }))
+}
+
+async fn recorded_mail(persist: PersistHandle, session: Uuid) -> Vec<MailboxMessageRow> {
+    if crate::mcp_channel::listeners().is_live(session) {
+        return Vec::new();
+    }
+    match persist
+        .launch()
+        .fetch_mail_for_drain(session, RECORDED_MAIL_LIMIT)
+        .await
+    {
+        Ok(rows) => rows,
+        Err(e) => {
+            tracing::warn!(session_id = %session, error = %e, "mail claim: reading the mail waiting in the database failed");
+            Vec::new()
+        }
+    }
 }
 
 async fn pending_briefs(persist: PersistHandle, session: Uuid) -> HashMap<Uuid, QueuedLaunchBrief> {
