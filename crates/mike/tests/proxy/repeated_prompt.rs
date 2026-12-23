@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use mike::app::proxy_router;
 use mike::config::ProxyConfig;
 use mike::state::AppState;
@@ -8,6 +10,7 @@ use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use crate::anthropic_fixtures::MockResponse;
+use crate::sse::sse_body;
 
 const STEER: &str = "stop and look again";
 
@@ -156,19 +159,53 @@ async fn steer_answered_stays_on_its_message_in_the_whole_conversation() -> anyh
     Ok(())
 }
 
+fn streamed(id: &str, ending: &[(&str, &str)]) -> ResponseTemplate {
+    let start = json!({"type": "message_start", "message": {
+        "id": id, "type": "message", "role": "assistant", "content": [], "model": "m",
+        "stop_reason": null, "usage": {"input_tokens": 1, "output_tokens": 0}
+    }})
+    .to_string();
+    let events = [&[("message_start", start.as_str())], ending].concat();
+    ResponseTemplate::new(200).set_body_raw(sse_body(&events), "text/event-stream")
+}
+
+fn broken_off() -> ResponseTemplate {
+    let overloaded =
+        r#"{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}"#;
+    streamed("msg_broken", &[("error", overloaded)])
+}
+
+fn completed() -> ResponseTemplate {
+    let end = r#"{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":1}}"#;
+    let ending = [
+        ("message_delta", end),
+        ("message_stop", r#"{"type":"message_stop"}"#),
+    ];
+    streamed("msg_done", &ending)
+}
+
+async fn reply_is_kept(state: &AppState, id: &str) -> anyhow::Result<()> {
+    let next = json!({"thread": {"type": "continue", "previous_message_id": id}}).to_string();
+    let kept = async {
+        while !state
+            .store
+            .read()
+            .await
+            .continued_reply(next.as_bytes())
+            .is_known()
+        {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    Ok(tokio::time::timeout(Duration::from_secs(5), kept).await?)
+}
+
 #[tokio::test]
 async fn steer_whose_answer_broke_off_is_carried_by_the_whole_resend() -> anyhow::Result<()> {
     let server = MockServer::start().await;
-    let broken = concat!(
-        "event: message_start\n",
-        r#"data: {"type":"message_start","message":{"id":"msg_reply","type":"message","role":"assistant","content":[],"model":"m","stop_reason":null,"usage":{"input_tokens":1,"output_tokens":0}}}"#,
-        "\n\nevent: error\n",
-        r#"data: {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}"#,
-        "\n\n"
-    );
     Mock::given(method("POST"))
         .and(path("/v1/messages"))
-        .respond_with(ResponseTemplate::new(200).set_body_raw(broken, "text/event-stream"))
+        .respond_with(broken_off())
         .mount(&server)
         .await;
     let (proxy, state) = start(&server.uri()).await?;
@@ -183,5 +220,42 @@ async fn steer_whose_answer_broke_off_is_carried_by_the_whole_resend() -> anyhow
     converse(&proxy, &session, &messages).await?;
 
     assert_eq!(steered_messages(&server).await, vec![vec![0], vec![2]]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn steer_answered_on_its_second_try_leaves_the_next_equal_prompt_bare() -> anyhow::Result<()>
+{
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/messages"))
+        .respond_with(broken_off())
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/messages"))
+        .respond_with(completed())
+        .mount(&server)
+        .await;
+    let (proxy, state) = start(&server.uri()).await?;
+    let session = steered_session(&state).await;
+
+    prompt(&proxy, &session, "msg_1", "check").await?;
+    prompt(&proxy, &session, "msg_1", "check").await?;
+    reply_is_kept(&state, "msg_done").await?;
+    let messages = [
+        said("user", "start"),
+        said("assistant", "Done."),
+        said("user", "check"),
+        said("assistant", "Done."),
+        said("user", "check"),
+    ];
+    converse(&proxy, &session, &messages).await?;
+
+    assert_eq!(
+        steered_messages(&server).await,
+        vec![vec![0], vec![0], vec![2]]
+    );
     Ok(())
 }

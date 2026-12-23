@@ -230,7 +230,39 @@ pub fn lane_key(signals: &RequestSignals) -> String {
     format!("{}:{lane}", signals.session_id)
 }
 
+#[derive(Default)]
+pub struct RequestReplay {
+    pub changes: RecordChanges,
+    pub awaited_answer: Option<AwaitedAnswer>,
+}
+
+impl RequestReplay {
+    pub fn capture(
+        &mut self,
+        registry: &InjectedBlockRegistry,
+        lane: &str,
+        (original, sent): (&[u8], &[u8]),
+        reply: &ContinuedReply,
+    ) {
+        let captured = registry.capture(lane, original, sent, reply);
+        self.changes.recorded.extend(captured);
+        self.awaited_answer = registry.awaited_answer(lane);
+    }
+}
+
 pub fn replay_into(
+    registry: &InjectedBlockRegistry,
+    lane: &str,
+    body: &mut StageBody,
+) -> RequestReplay {
+    let changes = splice_into(registry, lane, body);
+    RequestReplay {
+        changes,
+        awaited_answer: registry.awaited_answer(lane),
+    }
+}
+
+fn splice_into(
     registry: &InjectedBlockRegistry,
     lane: &str,
     body: &mut StageBody,

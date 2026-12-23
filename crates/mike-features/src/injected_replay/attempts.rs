@@ -5,6 +5,8 @@ use serde_json::Value;
 
 use super::splice::InjectedBlocks;
 
+const TRIED_AGAIN_AFTER: [&str; 2] = ["refusal", "max_tokens"];
+
 #[derive(Debug, Clone, Default)]
 pub struct AwaitedAnswer(Arc<AtomicBool>);
 
@@ -13,8 +15,9 @@ impl AwaitedAnswer {
         self.0.store(true, Ordering::Release);
     }
 
-    pub fn streamed(&self, reply: &Value) {
-        if reply.get("stop_reason").is_some_and(Value::is_string) {
+    pub fn given_by(&self, reply: &Value) {
+        let stopped = reply.get("stop_reason").and_then(Value::as_str);
+        if stopped.is_some_and(|reason| !TRIED_AGAIN_AFTER.contains(&reason)) {
             self.arrived();
         }
     }

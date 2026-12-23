@@ -198,7 +198,7 @@ fn spawn_parser_keeping_reply(
         .await;
         if let Some(reply) = reply {
             if let Some(answer) = awaited_answer {
-                answer.streamed(&reply);
+                answer.given_by(&reply);
             }
             store.write().await.remember_reply(&reply);
         }

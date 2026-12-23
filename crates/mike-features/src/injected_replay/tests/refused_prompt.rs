@@ -1,7 +1,10 @@
+use serde_json::json;
+
 use super::repeated_prompt::{
     STEER, answered, assistant, begin, continuing, send, send_bare, send_refused, user, whole,
 };
 use super::*;
+use crate::injected_replay::attempts::AwaitedAnswer;
 
 #[test]
 fn replay_full_resend_of_the_message_that_was_refused_carries_its_block() {
@@ -164,4 +167,39 @@ fn replay_prompt_typed_again_after_an_interrupted_answer_goes_out_bare() {
     );
 
     assert_eq!(report.replayed_indices, vec![2]);
+}
+
+#[test]
+fn replay_refused_prompt_sent_whole_leaves_the_next_equal_prompt_bare() {
+    let registry = InjectedBlockRegistry::default();
+    send_bare(&registry, &continuing("msg_1", "check"));
+    send_refused(
+        &registry,
+        &continuing("msg_2", "check"),
+        STEER,
+        &answered("No change."),
+    );
+    let mut messages = vec![user("start")];
+    for _ in 0..2 {
+        messages.extend([assistant("No change."), user("check")]);
+    }
+
+    let (_, resent) = replayed(&registry, LANE, &whole(&messages));
+    messages.extend([assistant("No change."), user("check")]);
+    let (_, next) = replayed(&registry, LANE, &whole(&messages));
+
+    assert_eq!(resent.replayed_indices, vec![4]);
+    assert_eq!(next.replayed_indices, vec![4]);
+}
+
+#[test]
+fn awaited_answer_that_ends_in_a_new_try_stays_outstanding() {
+    for reason in [json!(null), json!("refusal"), json!("max_tokens")] {
+        let answer = AwaitedAnswer::default();
+        answer.given_by(&json!({"stop_reason": reason}));
+        assert!(answer.is_outstanding(), "{reason}");
+    }
+    let answer = AwaitedAnswer::default();
+    answer.given_by(&json!({"stop_reason": "end_turn"}));
+    assert!(!answer.is_outstanding());
 }

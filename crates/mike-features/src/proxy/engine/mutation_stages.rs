@@ -86,9 +86,7 @@ pub async fn run_mutation_stages(params: MutationStageParams<'_>) -> MutationOut
     let project_id = place.map(|place| place.project_id);
     let lane = replay_lane(state, signals, project_id);
     body.stamp_state(super::state_stamp::current(state, session_id));
-    let mut replay_changes =
-        crate::injected_replay::replay_into(&state.injected_replay, &lane, &mut body);
-    let mut awaited_answer = state.injected_replay.awaited_answer(&lane);
+    let mut replay = crate::injected_replay::replay_into(&state.injected_replay, &lane, &mut body);
     let after_replay = body.body().clone();
     let stage_ctx = pipeline::StageContext {
         state,
@@ -138,14 +136,10 @@ pub async fn run_mutation_stages(params: MutationStageParams<'_>) -> MutationOut
         steerer::stage::drain(state, session_id, turn_origin, &mut bk, &mut manifest).await
     };
     if post_filter_body != after_replay {
-        let sent = post_filter_body.as_ref();
-        let captured = state
-            .injected_replay
-            .capture(&lane, original.as_ref(), sent, &reply);
-        replay_changes.recorded.extend(captured);
-        awaited_answer = state.injected_replay.awaited_answer(&lane);
+        let bodies = (original.as_ref(), post_filter_body.as_ref());
+        replay.capture(&state.injected_replay, &lane, bodies, &reply);
     }
-    crate::injected_replay::store::persist(state, &lane, replay_changes);
+    crate::injected_replay::store::persist(state, &lane, replay.changes);
 
     let mut body = pipeline::StageBody::from_parts(pipeline::StageBodyParts {
         original,
@@ -170,7 +164,7 @@ pub async fn run_mutation_stages(params: MutationStageParams<'_>) -> MutationOut
         injected_topics: parts.injected_topics,
         manifest: parts.manifest,
         injected_reminders,
-        awaited_answer,
+        awaited_answer: replay.awaited_answer,
         held,
     }
 }
