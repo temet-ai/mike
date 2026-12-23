@@ -7398,9 +7398,10 @@ One row per work thread: identity and metadata, parsed from a worklog by the imp
 directly. `source_path`/`parsed_at`/`parse_error` record ingestion honesty: a worklog that fails to
 parse still gets a row rather than vanishing. `project_merge.rs` moves threads when projects merge.
 When sessions move to another project (`project_state/replace.rs`), `work.threads_follow_sessions` takes
-the threads along that only they wrote (`20261231229000`): one goes where its last such session works, if
-no session of it works in its project any more and that project's folder holds the session's. A thread
-written for another project on purpose stays, and so does one a waiting condition names.
+their threads along (`20261231229000`). A thread goes where the last of its sessions below its project's
+folder works, if none of its sessions works in that project any more, at least half of those with a folder
+work below it, and the thread is older than the location it goes to. A younger one was written for the
+project above on purpose and stays; so does one a waiting condition names.
 
 | Column | Type | Purpose |
 |---|---|---|
