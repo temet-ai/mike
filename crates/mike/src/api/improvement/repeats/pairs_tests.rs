@@ -183,6 +183,24 @@ fn write_into_a_yes_brings_the_messages_grouped_with_either_and_leaves_a_no() {
 }
 
 #[test]
+fn write_into_a_no_brings_nobody_along_however_near_the_two_are() {
+    let said = [
+        prompt(1, "map on the left"),
+        prompt(2, "map on the right"),
+        prompt(3, "the chart belongs on the west side"),
+    ];
+    let mut sim = vec![vec![0.3; 3]; 3];
+    set_both(&mut sim, 0, 1, 0.86);
+    Answers::of(vec![
+        kept_answer("map on the left", "map on the right", 0.1),
+        kept_answer("map on the left", "the chart belongs on the west side", 0.9),
+    ])
+    .write_into(&said, &mut sim, 0.84);
+
+    assert_eq!(star_groups(&sim, 0.84), [[0, 2]]);
+}
+
+#[test]
 fn write_into_a_yes_between_two_groups_made_by_answers_makes_them_one() {
     let said: Vec<PushbackPrompt> = (0..6).map(|n| prompt(n, &format!("message {n}"))).collect();
     let mut sim = vec![vec![0.3; 6]; 6];

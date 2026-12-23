@@ -140,9 +140,8 @@ impl Answers {
             .at_their_places(kept)
             .into_iter()
             .partition(|(.., same)| *same >= MIN_SAME);
-        for &(i, j, _) in &yes {
-            set_both(sim, i, j, 1.0);
-        }
+        set_all(sim, &yes, 1.0);
+        set_all(sim, &no, 0.0);
         let brought: Vec<(usize, usize)> = yes
             .iter()
             .flat_map(|&(i, j, _)| [(i, j), (j, i)])
@@ -152,9 +151,7 @@ impl Answers {
         for (i, j) in brought {
             set_both(sim, i, j, 1.0);
         }
-        for (i, j, _) in no {
-            set_both(sim, i, j, 0.0);
-        }
+        set_all(sim, &no, 0.0);
     }
 
     fn at_their_places(&self, kept: &[PushbackPrompt]) -> Vec<(usize, usize, f64)> {
@@ -176,6 +173,12 @@ fn grouped_with(row: &[f32], threshold: f32) -> impl Iterator<Item = usize> {
         .enumerate()
         .filter(move |(_, cosine)| **cosine >= threshold)
         .map(|(at, _)| at)
+}
+
+fn set_all(sim: &mut [Vec<f32>], pairs: &[(usize, usize, f64)], value: f32) {
+    for &(i, j, _) in pairs {
+        set_both(sim, i, j, value);
+    }
 }
 
 fn set_both(sim: &mut [Vec<f32>], i: usize, j: usize, value: f32) {
