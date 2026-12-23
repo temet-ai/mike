@@ -9,14 +9,14 @@ use crate::llm::LlmError;
 use crate::store::persistence::supplied_items::tests::Fixture;
 use crate::store::persistence::supplied_items::{PendingVerdict, SuppliedLesson};
 
-struct FakeJudge {
+pub(super) struct FakeJudge {
     answers: Mutex<Vec<Result<Answer, JudgeError>>>,
     seen: Mutex<Vec<String>>,
     without_model: bool,
 }
 
 impl FakeJudge {
-    fn new(answers: Vec<Result<Answer, JudgeError>>) -> Self {
+    pub(super) fn new(answers: Vec<Result<Answer, JudgeError>>) -> Self {
         Self {
             answers: Mutex::new(answers),
             seen: Mutex::new(Vec::new()),
@@ -59,7 +59,7 @@ impl SupplyJudge for FakeJudge {
     }
 }
 
-fn answer(verdict: &str) -> Result<Answer, JudgeError> {
+pub(super) fn answer(verdict: &str) -> Result<Answer, JudgeError> {
     Ok(Answer {
         verdict: verdict.to_owned(),
         rationale: format!("judged {verdict}"),

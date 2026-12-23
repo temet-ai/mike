@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use serde_json::{Value, json};
 
-use super::record::{Draft, spawn_record};
+use super::record::{Asked, Draft, spawn_record};
 use crate::semantic::KnowledgeState;
 
 const CONVERSATION_TOOL: &str = "search_session_content";
@@ -11,23 +11,23 @@ pub const MAX_TEXT_REFERENCES: usize = 50;
 
 pub fn record_conversation_search(
     state: &KnowledgeState,
-    caller: Option<&str>,
+    asked: Asked,
     query: &str,
     sessions: &[(String, u64)],
 ) {
-    if let Some(caller) = caller {
-        spawn_record(state, Some(caller), conversation_draft(query, sessions));
+    if asked.caller.is_some() {
+        spawn_record(state, asked, conversation_draft(query, sessions));
     }
 }
 
 pub fn record_text_search(
     state: &KnowledgeState,
-    caller: Option<&str>,
+    asked: Asked,
     needle: &str,
     request_ids: impl IntoIterator<Item = u64>,
 ) {
-    if let Some(caller) = caller {
-        spawn_record(state, Some(caller), text_draft(needle, request_ids));
+    if asked.caller.is_some() {
+        spawn_record(state, asked, text_draft(needle, request_ids));
     }
 }
 

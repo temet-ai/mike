@@ -10,6 +10,8 @@ mod backlog_tests;
 mod completion_tests;
 mod deferred;
 mod evaluation;
+#[cfg(test)]
+mod fallback_tests;
 pub mod jev;
 #[cfg(test)]
 mod launcher_turn_tests;
@@ -78,6 +80,7 @@ pub fn seed_from_newest_verdict(
     ))
 }
 pub const LIVE_BATCH_LIMIT: i64 = 25;
+const SCREEN_ROUNDS: usize = 4;
 pub const HISTORY_BATCH_LIMIT: i64 = 5;
 const LOOKBACK_DAYS: i64 = 14;
 const SETTLE_MINUTES: i64 = 30;
@@ -98,6 +101,8 @@ pub enum JudgeError {
     #[error("{0}")]
     RateLimited(String),
     #[error("{0}")]
+    SessionAtCap(String),
+    #[error("{0}")]
     Failed(String),
 }
 
@@ -109,7 +114,9 @@ impl From<String> for JudgeError {
 
 impl From<LlmError> for JudgeError {
     fn from(error: LlmError) -> Self {
-        if error.is_refusal() {
+        if matches!(error, LlmError::SessionCapReached { .. }) {
+            Self::SessionAtCap(error.to_string())
+        } else if error.is_refusal() {
             Self::RateLimited(error.to_string())
         } else {
             Self::Failed(error.to_string())
@@ -354,26 +361,38 @@ async fn ready_items(
     judge: &impl SupplyJudge,
     now: DateTime<Utc>,
 ) -> Result<Vec<PendingVerdict>, crate::store::persistence::PersistError> {
-    let sessions = PendingSessions::of(POLICY.kinds).for_judgment(judge.rubric(), now);
-    let items = persist
-        .lessons()
-        .supplied_items_pending_verdict(
-            LIVE_BATCH_LIMIT,
-            now - chrono::Duration::days(LOOKBACK_DAYS),
-            now - chrono::Duration::minutes(SETTLE_MINUTES),
-            &sessions,
-        )
-        .await?;
-    Ok(screened(persist, items).await)
+    let mut sessions = PendingSessions::of(POLICY.kinds).for_judgment(judge.rubric(), now);
+    let mut ready = Vec::new();
+    for _ in 0..SCREEN_ROUNDS {
+        let items = persist
+            .lessons()
+            .supplied_items_pending_verdict(
+                LIVE_BATCH_LIMIT,
+                now - chrono::Duration::days(LOOKBACK_DAYS),
+                now - chrono::Duration::minutes(SETTLE_MINUTES),
+                &sessions,
+            )
+            .await?;
+        let (acted_on, left_alone) = screened(persist, items).await;
+        ready = acted_on;
+        if left_alone.is_empty() {
+            break;
+        }
+        sessions.left_alone.extend(left_alone);
+    }
+    Ok(ready)
 }
 
-async fn screened(persist: &PersistHandle, items: Vec<PendingVerdict>) -> Vec<PendingVerdict> {
+async fn screened(
+    persist: &PersistHandle,
+    items: Vec<PendingVerdict>,
+) -> (Vec<PendingVerdict>, Vec<i64>) {
     let sessions: Vec<i64> = items.iter().map(|item| item.session_id).collect();
     let screen = actors::screen(persist, &POLICY, Inputs::with_cap(i64::MAX), &sessions).await;
-    items
+    let (acted_on, left): (Vec<_>, Vec<_>) = items
         .into_iter()
-        .filter(|item| screen.acts(item.session_id))
-        .collect()
+        .partition(|item| screen.acts(item.session_id));
+    (acted_on, left.iter().map(|item| item.session_id).collect())
 }
 
 pub async fn judge_batch(
