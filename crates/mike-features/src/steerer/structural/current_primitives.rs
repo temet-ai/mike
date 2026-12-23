@@ -18,10 +18,7 @@ struct PrimitiveFinding {
     canonical_equivalent: &'static str,
 }
 
-fn check_current_primitives(
-    files: &[SourceFile],
-    surface_prefix: &str,
-) -> Vec<PrimitiveFinding> {
+fn check_current_primitives(files: &[SourceFile], surface_prefix: &str) -> Vec<PrimitiveFinding> {
     let surface_files: Vec<&SourceFile> = files
         .iter()
         .filter(|f| f.path.starts_with(surface_prefix))

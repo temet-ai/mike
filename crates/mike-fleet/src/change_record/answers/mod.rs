@@ -27,4 +27,3 @@ pub use tail::{tail, task_lines};
 pub use whose::{WhoseAnswer, whose};
 
 pub use diff::{DEFAULT_DIFF_LINES, MAX_DIFF_LINES, commit_diff, own_diff, path_diff};
-

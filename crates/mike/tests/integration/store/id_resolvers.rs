@@ -1,6 +1,4 @@
-use mike::store::persistence::id_resolvers::{
-    resolve_or_create_agent_id, resolve_session_id,
-};
+use mike::store::persistence::id_resolvers::{resolve_or_create_agent_id, resolve_session_id};
 
 use crate::test_db::{TestDb, seed_project};
 

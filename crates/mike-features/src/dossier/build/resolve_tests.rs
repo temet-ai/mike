@@ -5,9 +5,7 @@ use crate::wire::genuine::repeat::repeat_key;
 use crate::wire::genuine::stream::{StreamMessage, resolve_turns};
 use crate::wire::genuine::{PromptInput, SessionPromptFacts, classify_prompt};
 
-use super::resolve::{
-    NextState, ResolveContext, TurnRow, resolve_turns_for_facts,
-};
+use super::resolve::{NextState, ResolveContext, TurnRow, resolve_turns_for_facts};
 
 fn t(minute: i64) -> DateTime<Utc> {
     DateTime::<Utc>::from_timestamp(1_790_000_000, 0).unwrap_or_default()

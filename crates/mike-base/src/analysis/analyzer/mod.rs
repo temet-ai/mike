@@ -191,6 +191,20 @@ impl AnalyzerRegistry {
         })
     }
 
+    pub fn patterns_by_enforcement(&self, class: Enforcement) -> Vec<&'static CompiledPattern> {
+        super::patterns::CATEGORIZED
+            .iter()
+            .flat_map(|(_, pats)| pats.iter())
+            .filter(|pat| {
+                self.enforcement_overrides
+                    .get(pat.name)
+                    .copied()
+                    .unwrap_or(pat.enforcement)
+                    == class
+            })
+            .collect()
+    }
+
     pub fn advice_overrides(&self) -> &HashMap<String, String> {
         &self.advice_overrides
     }

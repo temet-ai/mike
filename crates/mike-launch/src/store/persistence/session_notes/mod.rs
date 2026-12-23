@@ -61,8 +61,7 @@ pub enum NoteOrder {
     OldestFirst,
 }
 
-impl NoteOrder {
-}
+impl NoteOrder {}
 
 #[derive(Debug, Clone, Copy)]
 pub struct SessionNoteFilter<'a> {
