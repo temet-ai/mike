@@ -51,7 +51,7 @@ UPDATE wright.checks
    AND (delivered.request_id IS NULL
         OR delivered.request_id = b.request_id
         OR since.prompts BETWEEN 1 AND 10
-        OR (since.prompts = 0 AND own.is_tool_loop))
+        OR (since.prompts = 0 AND own.is_tool_loop AND own.human_prompt = ''))
    AND (delivered.request_id IS NULL OR own.id IS NOT NULL)
  GROUP BY b.source, b.carrier
  ORDER BY count(*) DESC
