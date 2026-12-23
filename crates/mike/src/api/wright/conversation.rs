@@ -98,15 +98,10 @@ pub(crate) fn require_operator(headers: &HeaderMap) -> Result<(), Unauthorized> 
     authorize_headers(headers, operator_token().as_ref())
 }
 
-fn parse_json<T: serde::de::DeserializeOwned>(bytes: &Bytes) -> Result<T, String> {
-    serde_json::from_slice(bytes).map_err(|e| {
-        format!(
-            "the request body is not the expected JSON (line {}, column {}): {e}; body was `{}`",
-            e.line(),
-            e.column(),
-            String::from_utf8_lossy(bytes)
-        )
-    })
+pub(super) fn parse_json<T: serde::de::DeserializeOwned>(bytes: &Bytes) -> Result<T, String> {
+    Json::from_bytes(bytes)
+        .map(|Json(body)| body)
+        .map_err(|refusal| refusal.body_text())
 }
 
 fn steer_json(view: &MessageView) -> Value {

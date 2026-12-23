@@ -141,7 +141,7 @@ fn parse_at(path: &[&str], leaf: &Value) -> Result<(), String> {
         fields.insert((*key).to_string(), inner);
         Value::Object(fields)
     });
-    serde_json::from_value::<FleetDefinition>(wrapped)
+    FleetDefinition::deserialize(wrapped)
         .map(|_| ())
         .map_err(|e| e.to_string())
 }

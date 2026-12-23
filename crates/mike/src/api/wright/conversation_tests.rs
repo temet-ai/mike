@@ -1,8 +1,9 @@
+use axum::body::Bytes;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse as _, Response};
 use serde_json::Value;
 
-use super::conversation::{authorization, authorize_headers};
+use super::conversation::{PostBody, authorization, authorize_headers, parse_json};
 use crate::wright::conversation::fakes_tests::{TOKEN, operator_token};
 
 pub(super) fn bearer(token: &str) -> anyhow::Result<HeaderMap> {
@@ -84,5 +85,19 @@ async fn unauthorized_answers_401_with_a_bearer_challenge_and_the_reason() -> an
             .is_some_and(|r| r.contains("Authorization: Bearer")),
         "{body}"
     );
+    Ok(())
+}
+
+#[test]
+fn a_body_with_a_wrong_field_is_refused_by_field_name_without_repeating_the_body()
+-> anyhow::Result<()> {
+    let sent = Bytes::from_static(
+        br#"{"client_msg_id": "m-1", "body": "the judge is too strict", "reply_to": "first"}"#,
+    );
+    let refusal = parse_json::<PostBody>(&sent)
+        .err()
+        .ok_or_else(|| anyhow::anyhow!("a text reply_to must be refused"))?;
+    assert!(refusal.contains("reply_to"), "{refusal}");
+    assert!(!refusal.contains("the judge is too strict"), "{refusal}");
     Ok(())
 }
