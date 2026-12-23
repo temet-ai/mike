@@ -43,8 +43,8 @@ With `MIKE_BUILD_CACHE=mbx`:
   mbx restores by hard link or clone only within one filesystem; across two it copies
   every byte, so each build directory became a full copy of its build;
 - every session in a checkout builds in `target/mbx-1`, because rustc drops a crate's saved
-  work when the directory's path changes; a build that starts while one runs there takes the
-  next number. Each build removes the `mbx-*` directories beside its own in which nothing
+  work when the directory's path changes; a build that starts while one runs there waits for
+  cargo's lock. Each build removes the `mbx-*` directories beside its own in which nothing
   changed for six hours (`CX_MBX_SLOT_MAX_AGE_MIN`, default 360; `mbx-deploy*` stay);
 - sccache and `RUSTC_WRAPPER` are off, and the lld `--config` arguments cx adds
   for plain cargo are not passed;
@@ -111,7 +111,7 @@ both read the slot; an unstamped slot falls back to the compiled identity. The d
 refuses a staged binary whose `--build-info` is not HEAD. `--build-only` builds, stamps
 and checks without a cutover; `MIKE_DEPLOY_BUILD_CACHE=cargo` returns to plain cargo.
 
-`scripts/test-cx-build-cache` checks this without building anything.
+`scripts/test-cx-build-cache` checks this without mbx.
 
 ## 23 November 2026: a deploy shipped a binary without its newest migration
 
@@ -283,6 +283,32 @@ The setting is part of every workspace crate's key, so the first build after it
 changes compiles the workspace crates once, and a checkout without it (a branch
 that has not merged main) keeps separate entries. The test builds of a crate that
 reads `CARGO_MANIFEST_DIR` stay keyed to their checkout.
+
+## 23 December 2026: a second build in the same checkout waits
+
+Since #887 every session of a checkout builds in `target/mbx-1`, but a build that started beside another one
+took a directory of its own, `target/mbx-2`, so as not to queue for cargo's lock. It went without the compiler's saved work there,
+which belongs to the checkout, and compiled every edited crate and all that use it whole.
+
+Measured with `cx nextest run --workspace --no-run` (every test of mike) on 4 processors and 15 GB, two jobs
+for each build. Both sessions start 5 s apart in one checkout, after a one-word edit in `mike-features`. Each
+case once, in seconds:
+
+| Two sessions at once | mbx 1.22.0 | mbx 2.5.1 |
+|---|---|---|
+| A directory each: the first | 240 | 91 |
+| **A directory each: the second** | **565** | **587** |
+| One directory: the first | 102 | 83 |
+| **One directory: the second** | **98** | **79** |
+| For comparison, one session alone | 113 | 91 |
+
+The directory of its own also took 8 GB of disk with 1.22.0, and 18 with 2.5.1.
+
+**What waiting costs.** The second session waits as long as the first compiles: at worst a build from scratch,
+929 s here with 1.22.0, or the first build on the machine after a merge that changes `mike-base`, 823 s. In
+a directory of its own it would compile the same files in that time, so it loses nothing when it wants the
+same build. It loses the wait when it only wanted something small, such as `cx check` of one crate. While it
+waits, it keeps one of the machine's places at the build gate.
 
 ## 22 December 2026: no build profile is fast enough
 

@@ -221,44 +221,29 @@ cx_cargo_subcommand() {
   printf '%s\n' "$first"
 }
 
-# cx_mbx_slot <dir>: the name of the build directory under <dir>: mbx-1, or the next number when
-# another cx is building in that one. Its path must stay the same from session to session: mbx
-# passes rustc the path of each crate's build script output, and rustc drops all of a crate's saved
-# work when an argument differs. Builds that run at the same time still get a directory each, so
-# they do not queue for cargo's lock.
-cx_mbx_slot() {
-  local parent="$1" number=1 builder
-  while builder="$(cat "$parent/mbx-$number/.cx-builder" 2>/dev/null)" && [[ -n "$builder" && "$builder" != "$$" ]] &&
-    [[ "$(ps -o command= -p "$builder" 2>/dev/null)" == *cx* ]]; do
-    number=$((number + 1))
-  done
-  printf 'mbx-%s\n' "$number"
-}
-
-# cx_mbx_enter_slot <repo_root>: called when the build's turn has come, so that builds waiting for
-# each other share one directory. Takes the build directory by writing this process id into its
-# .cx-builder; two that get here in the same instant may share one, and the second then waits for
-# the first.
+# cx_mbx_enter_slot <repo_root>: called when the build's turn has come. Every build of a checkout goes
+# into target/mbx-1. The path must stay the same from session to session: mbx passes rustc the path
+# of each crate's build script output, and rustc drops all of a crate's saved work when an argument
+# differs.
+#
+# A build beside another one waits there for cargo's lock, and cargo says so. Both compile the same
+# files, so it then finds them built: 98 s after an edit, where a directory of its own took 565 and
+# slowed the other build down (scripts/mbx-trial/README.md, 23 December 2026). It waits as long as
+# the first build compiles, not while that one runs its tests, and it keeps a place at the build gate.
 #
 # It then decides whether mbx compiles from the compiler's saved work. A build that does keeps what
 # it compiles out of the shared store. So the first build in a new directory, and the first after
-# main was taken in, goes without: the next checkout of that commit restores it. The saved work
-# belongs to the checkout and holds the first directory's path, so a build in another directory
-# goes without it too, or it would replace it.
+# main was taken in, goes without: the next checkout of that commit restores it.
 cx_mbx_enter_slot() {
-  local slot
-  slot="$(cx_mbx_slot "$1/target")"
-  export CARGO_TARGET_DIR="$1/target/$slot"
+  export CARGO_TARGET_DIR="$1/target/mbx-1"
   if [[ -n "${CX_MBX_LEARNED_BY_RULE:-}" ]]; then
     CX_MBX_BASE="$(git -C "$1" merge-base HEAD origin/main 2>/dev/null || echo unknown)"
     MBX_LEARNED_INCREMENTAL=0
-    if [[ "$slot" == mbx-1 && "$(cat "$CARGO_TARGET_DIR/.cx-base" 2>/dev/null)" == "$CX_MBX_BASE" ]]; then
+    if [[ "$(cat "$CARGO_TARGET_DIR/.cx-base" 2>/dev/null)" == "$CX_MBX_BASE" ]]; then
       MBX_LEARNED_INCREMENTAL=1
     fi
     export MBX_LEARNED_INCREMENTAL
   fi
-  mkdir -p "$CARGO_TARGET_DIR"
-  printf '%s\n' "$$" > "$CARGO_TARGET_DIR/.cx-builder"
   cx_prune_stale_mbx_slots "$CARGO_TARGET_DIR"
 }
 
@@ -272,8 +257,8 @@ cx_mbx_leave_slot() {
 
 # cx_prune_stale_mbx_slots <build_dir>: stamps <build_dir> as used now, then removes
 # the other mbx-* build directories beside it in which nothing has changed for
-# CX_MBX_SLOT_MAX_AGE_MIN minutes (default 360), so a worktree in which several builds
-# once ran at the same time does not keep a full build for each. mbx-deploy* directories
+# CX_MBX_SLOT_MAX_AGE_MIN minutes (default 360): the ones that sessions and builds had of
+# their own until 23 December 2026, and any that were named by hand. mbx-deploy* directories
 # stay. Each stale directory is renamed first, so no build can start in it, and deleted
 # in the background.
 cx_prune_stale_mbx_slots() {
@@ -362,7 +347,7 @@ select_build_cache() {
         if (( in_mbx )); then
           CX_MBX_TARGET="$dir"
         else
-          CX_MBX_TARGET="$root/target/$(cx_mbx_slot "$root/target")"
+          CX_MBX_TARGET="$root/target/mbx-1"
           CX_MBX_AUTO_SLOT=1
         fi
         return 0
