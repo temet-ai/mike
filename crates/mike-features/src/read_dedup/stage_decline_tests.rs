@@ -174,3 +174,33 @@ async fn a_subagent_read_of_a_file_the_session_read_keeps_the_content() -> anyho
     assert!(own.filter_applied(), "the session keeps its own index");
     Ok(())
 }
+
+#[tokio::test]
+async fn a_subagent_edit_of_a_file_the_session_read_ends_its_index_entry() -> anyhow::Result<()> {
+    let state =
+        crate::state::AppState::new(crate::config::ProxyConfig::for_tests_in_memory()).await?;
+    let session = "session-read-dedup-subagent-edit";
+    let mut toggles: ResolvedToggles = (*state.resolve_session_toggles(session)).clone();
+    toggles
+        .features
+        .update::<crate::features_settings::ContextShapingOverlay>(|o| {
+            o.compression_dedup_enabled = true;
+        });
+    apply_once(&state, &toggles, session, reads(&["t1"])?).await;
+    let edit = serde_json::to_vec(&json!({"messages": [
+        {"role": "assistant", "content": [
+            {"type": "tool_use", "id": "e1", "name": "Edit", "input": {
+                "file_path": "/tmp/a.rs", "old_string": "a", "new_string": "b"
+            }}
+        ]},
+        {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "e1", "content": "edited"}
+        ]}
+    ]}))?;
+    apply_in_lane(&state, &toggles, session, edit, true).await;
+
+    let again = apply_once(&state, &toggles, session, reads(&["t1", "t2"])?).await;
+
+    assert!(!again.filter_applied());
+    Ok(())
+}

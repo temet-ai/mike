@@ -133,3 +133,23 @@ fn rewrite_third_read_in_a_continuation_names_the_read_that_holds_the_content() 
     let stub = third.as_ref().and_then(last_result).unwrap_or_default();
     assert!(stub.contains("tool_use_id t1"), "{stub}");
 }
+
+#[test]
+fn rewrite_reads_around_a_command_sent_again_keeps_both() {
+    let mut session = Session::default();
+    let body = whole(&[
+        json!({"role": "assistant", "content": [
+            {"type": "tool_use", "id": "t1", "name": "Read", "input": {"file_path": "/tmp/a.rs"}},
+            {"type": "tool_use", "id": "b1", "name": "Bash", "input": {"command": "wc -l /tmp/a.rs"}},
+            {"type": "tool_use", "id": "t2", "name": "Read", "input": {"file_path": "/tmp/a.rs"}}
+        ]}),
+        json!({"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "t1", "content": FILE},
+            {"type": "tool_result", "tool_use_id": "b1", "content": "1 /tmp/a.rs"},
+            {"type": "tool_result", "tool_use_id": "t2", "content": FILE}
+        ]}),
+    ]);
+
+    assert_eq!(session.send(&body), None);
+    assert_eq!(session.send(&body), None);
+}

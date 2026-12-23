@@ -9,6 +9,7 @@ pub struct DedupIndexEntry {
     pub tool_use_id: String,
     pub timestamp: DateTime<Utc>,
     pub byte_len: u64,
+    pub content_len: usize,
 }
 
 pub type SessionDedupIndex = HashMap<(String, String), DedupIndexEntry>;
@@ -127,9 +128,11 @@ struct FoldCtx<'a> {
     armed: bool,
 }
 
-fn content_sha(content: &Value) -> Option<(String, u64)> {
-    let bytes = serde_json::to_vec(content).ok()?;
-    Some((hex::encode(Sha256::digest(&bytes)), bytes.len() as u64))
+fn content_len(content: &Value) -> usize {
+    match content {
+        Value::String(text) => text.len(),
+        other => other.to_string().len(),
+    }
 }
 
 fn record_read_like(
@@ -138,9 +141,12 @@ fn record_read_like(
     tool_use_id: &str,
     ctx: &mut FoldCtx<'_>,
 ) -> (Option<DedupHit>, Option<String>) {
-    let Some((sha, byte_len)) = content_sha(block.get("content").unwrap_or(&Value::Null)) else {
+    let content = block.get("content").unwrap_or(&Value::Null);
+    let Ok(content_bytes) = serde_json::to_vec(content) else {
         return (None, None);
     };
+    let byte_len = content_bytes.len() as u64;
+    let sha = hex::encode(Sha256::digest(&content_bytes));
 
     ctx.stats.read_bytes_total += byte_len;
     let path_stats = ctx.stats.per_path.entry(file_path.clone()).or_default();
@@ -152,14 +158,12 @@ fn record_read_like(
                 tool_use_id: tool_use_id.to_owned(),
                 timestamp: ctx.now,
                 byte_len,
+                content_len: content_len(content),
             },
         );
         enforce_cap(ctx.index);
         return (None, None);
     };
-    if prior.tool_use_id == tool_use_id {
-        return (None, None);
-    }
     let hit = DedupHit {
         file_path,
         prior_tool_use_id: prior.tool_use_id.clone(),
@@ -182,21 +186,19 @@ fn forget_reads_missing_from(body: &Value, index: &mut SessionDedupIndex) {
     if index.is_empty() {
         return;
     }
-    let results: HashMap<&str, &Value> = body
+    let held: HashMap<&str, usize> = body
         .get("messages")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
         .filter_map(|message| message.get("content")?.as_array())
         .flatten()
-        .filter_map(|block| Some((block.get("tool_use_id")?.as_str()?, block.get("content")?)))
+        .filter_map(|block| {
+            let id = block.get("tool_use_id")?.as_str()?;
+            Some((id, content_len(block.get("content")?)))
+        })
         .collect();
-    index.retain(|(_, sha), entry| {
-        results
-            .get(entry.tool_use_id.as_str())
-            .and_then(|content| content_sha(content))
-            .is_some_and(|(held, _)| held == *sha)
-    });
+    index.retain(|_, entry| held.get(entry.tool_use_id.as_str()) == Some(&entry.content_len));
 }
 
 fn invalidate_paths_in_command(index: &mut SessionDedupIndex, command: &str) {
@@ -278,6 +280,34 @@ impl<'a> DedupInput<'a> {
     }
 }
 
+struct LastTurn<'a> {
+    user_msg_index: usize,
+    use_by_id: HashMap<&'a str, (&'a str, &'a Value)>,
+    results: &'a [Value],
+}
+
+fn last_turn(input: DedupInput<'_>) -> Option<LastTurn<'_>> {
+    let msgs = crate::extract::request::messages_ignoring_trailing_system(input.body)?;
+    let user_msg_index = msgs.len().checked_sub(1)?;
+    let assistant_msg = match user_msg_index.checked_sub(1) {
+        Some(i) => &msgs[i],
+        None => input.continued_reply?,
+    };
+    let user_msg = &msgs[user_msg_index];
+    if assistant_msg.get("role").and_then(Value::as_str) != Some("assistant")
+        || user_msg.get("role").and_then(Value::as_str) != Some("user")
+    {
+        return None;
+    }
+    let use_by_id = index_tool_uses(assistant_msg.get("content")?.as_array()?);
+    let results = user_msg.get("content")?.as_array()?;
+    (!use_by_id.is_empty()).then_some(LastTurn {
+        user_msg_index,
+        use_by_id,
+        results,
+    })
+}
+
 fn fold(
     input: DedupInput<'_>,
     index: &mut SessionDedupIndex,
@@ -289,36 +319,10 @@ fn fold(
     if is_whole_conversation(body) {
         forget_reads_missing_from(body, index);
     }
-    let Some(msgs) = crate::extract::request::messages_ignoring_trailing_system(body) else {
+    let Some(turn) = last_turn(input) else {
         return (Vec::new(), None);
     };
-    let Some(user_msg_index) = msgs.len().checked_sub(1) else {
-        return (Vec::new(), None);
-    };
-    let assistant_msg = match user_msg_index.checked_sub(1) {
-        Some(i) => &msgs[i],
-        None => match input.continued_reply {
-            Some(earlier) => earlier,
-            None => return (Vec::new(), None),
-        },
-    };
-    let user_msg = &msgs[user_msg_index];
-    if assistant_msg.get("role").and_then(Value::as_str) != Some("assistant")
-        || user_msg.get("role").and_then(Value::as_str) != Some("user")
-    {
-        return (Vec::new(), None);
-    }
-    let Some(tool_uses) = assistant_msg.get("content").and_then(Value::as_array) else {
-        return (Vec::new(), None);
-    };
-    let Some(tool_results) = user_msg.get("content").and_then(Value::as_array) else {
-        return (Vec::new(), None);
-    };
-
-    let use_by_id = index_tool_uses(tool_uses);
-    if use_by_id.is_empty() {
-        return (Vec::new(), None);
-    }
+    index.retain(|_, entry| !turn.use_by_id.contains_key(entry.tool_use_id.as_str()));
 
     let mut ctx = FoldCtx {
         index,
@@ -326,9 +330,22 @@ fn fold(
         now,
         armed,
     };
-    let (hits, stub_targets) = fold_tool_results(tool_results, &use_by_id, &mut ctx);
-    let rewritten = splice_stub_targets(body, user_msg_index, &stub_targets);
+    let (hits, stub_targets) = fold_tool_results(turn.results, &turn.use_by_id, &mut ctx);
+    let rewritten = splice_stub_targets(body, turn.user_msg_index, &stub_targets);
     (hits, rewritten)
+}
+
+pub fn invalidate_edited(input: DedupInput<'_>, index: &mut SessionDedupIndex) {
+    let Some(turn) = last_turn(input) else {
+        return;
+    };
+    for (name, tool_input) in turn.use_by_id.into_values() {
+        match classify(name, tool_input) {
+            ToolShape::Invalidates(file_path) => invalidate_path(index, &file_path),
+            ToolShape::BashCommand(command) => invalidate_paths_in_command(index, command),
+            ToolShape::ReadLike(_) | ToolShape::Irrelevant => {}
+        }
+    }
 }
 
 pub fn observe(

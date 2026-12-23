@@ -170,6 +170,7 @@ fn edit_invalidates_so_next_identical_read_is_not_a_hit() {
     assert!(index.is_empty(), "Edit on the indexed path must evict it");
 
     let read2 = json!({
+        "thread": {"type": "continue", "previous_message_id": "msg_2"},
         "messages": [
             {"role": "assistant", "content": [
                 {"type": "tool_use", "id": "t3", "name": "Read", "input": {"file_path": "/tmp/a.rs"}}

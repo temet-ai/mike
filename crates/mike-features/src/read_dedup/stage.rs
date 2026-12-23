@@ -16,10 +16,6 @@ impl RequestStage for ReadDedupStage {
     }
 
     async fn apply(&self, ctx: &StageContext<'_>, body: &mut StageBody) {
-        if !is_session_own_lane(ctx) {
-            body.decline("read_dedup", "read_dedup_other_lane", serde_json::json!({}));
-            return;
-        }
         let Ok(dedup_body) = serde_json::from_slice::<serde_json::Value>(body.body()) else {
             body.decline(
                 "read_dedup",
@@ -37,6 +33,15 @@ impl RequestStage for ReadDedupStage {
             body: &dedup_body,
             continued_reply: body.continued_reply().value(),
         };
+        if !is_session_own_lane(ctx) {
+            ctx.state
+                .store
+                .write()
+                .await
+                .invalidate_read_dedup(ctx.session_id, input);
+            body.decline("read_dedup", "read_dedup_other_lane", serde_json::json!({}));
+            return;
+        }
         let (hits, rewritten) = if armed {
             ctx.state.store.write().await.rewrite_read_dedup(
                 ctx.session_id,

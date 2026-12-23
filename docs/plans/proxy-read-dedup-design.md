@@ -5,7 +5,7 @@ created: 2026-07-02
 updated: 2026-12-23
 summary: ADR-style design for extending the proxy's outgoing-body mutation pipeline to
   suppress redundant tool_result content (duplicate full-file Reads, cat/cat -n dumps,
-  subsumed offset-windows, cross-lane duplicates). Corrects the tool-call-efficiency
+  subsumed offset-windows). Corrects the tool-call-efficiency
   report's framing of the observed "Wasted call" synthetic result: that behavior is
   harness-native, not proxy code. Design only — operator decision: no implementation
   in this pass.
@@ -49,7 +49,8 @@ This matters for scope: the harness's existing dedup is real, but narrow —
 **intra-session, identical-input only** (same path, same offset/limit, no
 intervening Edit/Write in the harness's own view). It does not, and structurally
 cannot, cover: cross-lane/subagent duplication (each lane is its own harness
-context, but a proxy sees all of them on the wire), `cat`/`cat -n` via Bash
+context, but a proxy sees all of them on the wire; the proxy does not cover it
+either, see Classes covered), `cat`/`cat -n` via Bash
 (harness Read-tracking is bypassed — d65fa693's own failure mode), offset-window
 subsumption (a full read followed by a narrower Read of the same unchanged
 file), or post-Edit re-reads (harness correctly does NOT dedup these — the file
@@ -112,7 +113,7 @@ model gets. So a read is never a duplicate of itself (Claude Code sends the same
 request again after a 529 or a dropped connection), a hit leaves the entry on
 the read that carried the content, and a body that holds the whole conversation
 (anything but `thread.type = "continue"`) first drops every entry whose result it
-no longer carries, or carries with other content: compaction and Claude Code's
+no longer carries, or carries with content of another length: compaction and Claude Code's
 own clearing of old tool results both do that.
 
 ### Invalidation
@@ -240,9 +241,7 @@ feature per `no-default-off.md` — once built, it runs).
    "any offset-window Read where a full-file hash exists and is unvalidated"
    sufficient — the report's cited cases (§1, §3) are dominated by full-file
    duplicates, so v1 may not need interval math at all.
-5. Cross-lane dedup assumes all lanes share one proxy-side `session_id`. Is
-   that true for every multi-lane pattern in the report (a519d811's 6 review
-   lanes, ebe453d6's 12 parallel reviewers), or do some dispatch through
-   separate sessions the proxy sees as distinct `session_id`s — in which case
-   this design's "Yes" for cross-lane coverage needs re-verifying against the
-   actual partitioning those sessions used.
+5. Settled: cross-lane dedup is not done. A lane that shares the session's
+   `session_id` is still its own conversation, so a stub could only name a read
+   the subagent does not have. A subagent's edits do invalidate the session's
+   entries, and its own repeated reads go out in full.
