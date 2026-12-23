@@ -21,15 +21,20 @@ pub fn absorb_body_rewrite(
     *filter_applied = true;
 }
 
+#[derive(Debug, Default)]
+pub struct Injected {
+    pub lesson_ids: Vec<i64>,
+    pub topics: Vec<String>,
+    pub cards: Vec<String>,
+}
+
 pub struct StageBody {
     original: Bytes,
     body: Bytes,
     filtered_stored: Option<Bytes>,
     filter_applied: bool,
     firing_rule_ids: Vec<i64>,
-    injected_lesson_ids: Vec<i64>,
-    injected_topics: Vec<String>,
-    injected_cards: Vec<String>,
+    injected: Injected,
     manifest: ManifestBuilder,
     reply: ContinuedReply,
 }
@@ -42,9 +47,7 @@ impl StageBody {
             filtered_stored: None,
             filter_applied: false,
             firing_rule_ids: Vec::new(),
-            injected_lesson_ids: Vec::new(),
-            injected_topics: Vec::new(),
-            injected_cards: Vec::new(),
+            injected: Injected::default(),
             manifest: ManifestBuilder::new(original_sha256),
             reply: ContinuedReply::none(),
         }
@@ -84,11 +87,11 @@ impl StageBody {
     }
 
     pub fn injected_lesson_ids(&self) -> &[i64] {
-        &self.injected_lesson_ids
+        &self.injected.lesson_ids
     }
 
     pub fn injected_topics(&self) -> &[String] {
-        &self.injected_topics
+        &self.injected.topics
     }
 
     pub fn rewrite(&mut self, new_bytes: Bytes, stage: AppliedStage<'_>) {
@@ -156,22 +159,22 @@ impl StageBody {
 
     pub fn merge_lesson_ids(&mut self, ids: impl IntoIterator<Item = i64>) {
         for id in ids {
-            if !self.injected_lesson_ids.contains(&id) {
-                self.injected_lesson_ids.push(id);
+            if !self.injected.lesson_ids.contains(&id) {
+                self.injected.lesson_ids.push(id);
             }
         }
     }
 
     pub fn merge_topics(&mut self, topics: impl IntoIterator<Item = String>) {
         for topic in topics {
-            if !self.injected_topics.contains(&topic) {
-                self.injected_topics.push(topic);
+            if !self.injected.topics.contains(&topic) {
+                self.injected.topics.push(topic);
             }
         }
     }
 
     pub fn add_card(&mut self, hash: &str) {
-        self.injected_cards.push(hash.to_owned());
+        self.injected.cards.push(hash.to_owned());
     }
 
     pub fn into_parts(self) -> StageBodyParts {
@@ -181,9 +184,7 @@ impl StageBody {
             filtered_stored: self.filtered_stored,
             filter_applied: self.filter_applied,
             firing_rule_ids: self.firing_rule_ids,
-            injected_lesson_ids: self.injected_lesson_ids,
-            injected_topics: self.injected_topics,
-            injected_cards: self.injected_cards,
+            injected: self.injected,
             manifest: self.manifest,
             reply: self.reply,
         }
@@ -196,9 +197,7 @@ impl StageBody {
             filtered_stored: parts.filtered_stored,
             filter_applied: parts.filter_applied,
             firing_rule_ids: parts.firing_rule_ids,
-            injected_lesson_ids: parts.injected_lesson_ids,
-            injected_topics: parts.injected_topics,
-            injected_cards: parts.injected_cards,
+            injected: parts.injected,
             manifest: parts.manifest,
             reply: parts.reply,
         }
@@ -211,9 +210,7 @@ pub struct StageBodyParts {
     pub filtered_stored: Option<Bytes>,
     pub filter_applied: bool,
     pub firing_rule_ids: Vec<i64>,
-    pub injected_lesson_ids: Vec<i64>,
-    pub injected_topics: Vec<String>,
-    pub injected_cards: Vec<String>,
+    pub injected: Injected,
     pub manifest: ManifestBuilder,
     pub reply: ContinuedReply,
 }
