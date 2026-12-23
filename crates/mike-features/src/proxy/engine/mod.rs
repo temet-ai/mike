@@ -178,6 +178,7 @@ pub struct PipelineResult {
     pub observed_composition_applied: bool,
     pub composed_system_text: Option<String>,
     pub carrier_eligible: bool,
+    pub awaited_answer: Option<crate::injected_replay::attempts::AwaitedAnswer>,
 }
 
 pub enum PipelineOutcome {

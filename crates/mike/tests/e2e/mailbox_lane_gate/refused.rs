@@ -184,7 +184,11 @@ async fn mail_retried_after_more_mail_arrives_is_delivered_once() -> anyhow::Res
     };
 
     assert_eq!(played.answered, vec![false, true, true]);
-    assert_eq!(played.copies_of("letter-a"), vec![0, 1, 1, 0]);
-    assert_eq!(played.copies_of("letter-f"), vec![0, 0, 0, 1]);
+    for letter in [
+        "letter-a", "letter-b", "letter-c", "letter-d", "letter-e", "letter-f",
+    ] {
+        let copies = played.copies_of(letter);
+        assert_eq!(copies[2..].iter().sum::<usize>(), 1, "{letter}: {copies:?}");
+    }
     Ok(())
 }

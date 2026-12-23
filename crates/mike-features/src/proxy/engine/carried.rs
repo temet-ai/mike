@@ -136,7 +136,7 @@ impl Home {
             return;
         };
         if handed_back.len() < mail.len() {
-            self.state.injected_replay.restore(&key.lane, out.before);
+            self.state.injected_replay.put_back(key, out);
             let returned: Vec<SystemReminder> = reminders
                 .iter()
                 .filter(|reminder| mail_uuid(reminder).is_some_and(|m| handed_back.contains(&m)))
@@ -147,7 +147,7 @@ impl Home {
             };
             out = again;
         }
-        if let Err(error) = injected_replay::store::replace(persist, key, out.left.as_ref()).await {
+        if let Err(error) = injected_replay::store::replace(persist, key, &out.left).await {
             tracing::warn!(session_id = %self.session_id, %error, "injected replay: could not store that refused mail was taken out, so a full re-send after a restart repeats it");
         }
     }

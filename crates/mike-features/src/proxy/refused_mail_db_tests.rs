@@ -11,6 +11,7 @@ use wiremock::matchers::method;
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use crate::config::ProxyConfig;
+use crate::conversation::NO_REPLY;
 use crate::injected_replay::RecordKey;
 use crate::proxy::engine::carried::CarriedReminders;
 use crate::proxy::handler::proxy_handler;
@@ -370,15 +371,15 @@ async fn mail_that_could_not_be_handed_back_still_goes_out_with_an_unchanged_res
     let captured = env
         .state
         .injected_replay
-        .capture(LANE, &prompt, &sent)
-        .ok_or_else(|| anyhow::anyhow!("the mail is captured"))?;
+        .capture(LANE, &prompt, &sent, &NO_REPLY);
+    assert!(!captured.is_empty(), "the mail is captured");
     for database_is_gone in [false, true] {
         if database_is_gone {
             env.persist()?.pool().close().await;
         }
         let key = RecordKey {
             lane: LANE.to_owned(),
-            identity: captured.identity,
+            identities: captured.iter().map(|record| record.identity).collect(),
         };
         env.carried(Uuid::new_v4(), Some(key))
             .not_delivered(reqwest::StatusCode::SERVICE_UNAVAILABLE)

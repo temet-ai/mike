@@ -3,7 +3,7 @@ use bytes::Bytes;
 use super::carried::CarriedReminders;
 use crate::extract::signals::RequestSignals;
 use crate::feature_toggles::ResolvedToggles;
-use crate::injected_replay::RecordKey;
+use crate::injected_replay::attempts::AwaitedAnswer;
 use crate::pipeline;
 use crate::state::AppState;
 use crate::steerer;
@@ -22,6 +22,7 @@ pub struct MutationOutcome {
     pub place: Option<crate::store::persistence::session_tree::RequestPlace>,
     pub post_filter_body: Bytes,
     pub filter_applied: bool,
+    pub awaited_answer: Option<AwaitedAnswer>,
     pub firing_rule_ids: Vec<i64>,
     pub injected: pipeline::Injected,
     pub manifest: ManifestBuilder,
@@ -34,6 +35,7 @@ fn exempt_outcome(body_bytes: &Bytes) -> MutationOutcome {
         place: None,
         post_filter_body: body_bytes.clone(),
         filter_applied: false,
+        awaited_answer: None,
         firing_rule_ids: Vec::new(),
         injected: pipeline::Injected::default(),
         manifest: ManifestBuilder::new(sha256_hex(body_bytes.as_ref())),
@@ -83,7 +85,7 @@ pub async fn run_mutation_stages(params: MutationStageParams<'_>) -> MutationOut
     let project_id = place.map(|place| place.project_id);
     let lane = replay_lane(state, signals, project_id);
     body.stamp_state(super::state_stamp::current(state, session_id));
-    crate::injected_replay::replay_into(&state.injected_replay, &lane, &mut body);
+    let mut replay = crate::injected_replay::replay_into(&state.injected_replay, &lane, &mut body);
     let after_replay = body.body().clone();
     let stage_ctx = pipeline::StageContext {
         state,
@@ -133,9 +135,14 @@ pub async fn run_mutation_stages(params: MutationStageParams<'_>) -> MutationOut
         };
         steerer::stage::drain(state, session_id, turn_origin, &mut bk, &mut manifest).await
     };
-    let replay = (post_filter_body != after_replay)
-        .then(|| record_injected_replay(state, lane, &original, &post_filter_body));
-    let injected_reminders = CarriedReminders::new(state, session_id, drained, replay.flatten());
+    let recorded_at = (post_filter_body != after_replay)
+        .then(|| {
+            let bodies = (original.as_ref(), post_filter_body.as_ref());
+            replay.capture(&state.injected_replay, &lane, bodies, &reply)
+        })
+        .flatten();
+    crate::injected_replay::store::persist(state, &lane, replay.changes);
+    let injected_reminders = CarriedReminders::new(state, session_id, drained, recorded_at);
 
     let mut body = pipeline::StageBody::from_parts(pipeline::StageBodyParts {
         original,
@@ -158,20 +165,7 @@ pub async fn run_mutation_stages(params: MutationStageParams<'_>) -> MutationOut
         injected: parts.injected,
         manifest: parts.manifest,
         injected_reminders,
+        awaited_answer: replay.awaited_answer,
         held,
     }
-}
-
-fn record_injected_replay(
-    state: &AppState,
-    lane: String,
-    original: &[u8],
-    sent: &[u8],
-) -> Option<RecordKey> {
-    let captured = state.injected_replay.capture(&lane, original, sent)?;
-    crate::injected_replay::store::persist(state, &lane, &captured);
-    Some(RecordKey {
-        lane,
-        identity: captured.identity,
-    })
 }

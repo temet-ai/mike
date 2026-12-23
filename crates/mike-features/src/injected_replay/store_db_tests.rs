@@ -1,11 +1,11 @@
 use anyhow::bail;
 use uuid::Uuid;
 
-use super::{expire_unused, keep_lanes_in_use, replace, restore_stored, stored_identity, sweep};
-use crate::injected_replay::{InjectedBlockRegistry, RecordKey, ReplayReport};
+use super::{expire_unused, keep_lanes_in_use, replace, restore_stored, sweep, write_changes};
+use crate::conversation::NO_REPLY;
+use crate::injected_replay::{InjectedBlockRegistry, RecordChanges, RecordKey, ReplayReport};
 use crate::reminders::appender::append_block_to_last_user_message;
 use crate::store::persistence::PersistHandle;
-use crate::store::persistence::proxy_repo::ProxyPersist as _;
 use crate::store::persistence::test_support::TestDb;
 
 const LESSON: &str = "<system-reminder source=\"proxy-lessons\">\nlesson one\n</system-reminder>";
@@ -43,18 +43,18 @@ async fn record_injection(
 ) -> anyhow::Result<()> {
     let first = first_turn();
     let sent = appended(&first, LESSON)?;
-    let Some(captured) = registry.capture(lane, &first, &sent) else {
+    let captured = registry.capture(lane, &first, &sent, &NO_REPLY);
+    if captured.is_empty() {
         bail!("the injected lesson is captured");
+    }
+    if let Some(answer) = registry.awaited_answer(lane) {
+        answer.arrived();
+    }
+    let changes = RecordChanges {
+        recorded: captured,
+        sent_bare: Vec::new(),
     };
-    persist
-        .proxy()
-        .insert_injected_replay_record(
-            machine,
-            lane,
-            stored_identity(captured.identity),
-            captured.tail(),
-        )
-        .await?;
+    write_changes(persist, machine, lane, &changes).await?;
     Ok(())
 }
 
@@ -159,7 +159,7 @@ async fn expire_unused_lane_forgets_its_records_in_memory_too() -> anyhow::Resul
     minutes_pass(&persist, machine, 61).await?;
     let expired = expire_unused(&persist, machine, &registry).await?;
 
-    assert_eq!(expired, 1);
+    assert_eq!(expired, 2, "the message's record and its place's record");
     assert_eq!(registry.records_in(&lane), 0);
     assert!(registry.replay(&lane, &full_resend()).is_none());
     remove_rows(&persist, machine).await
@@ -175,13 +175,11 @@ async fn restart_after_mail_was_taken_out_replays_only_what_was_left() -> anyhow
     let before_restart = InjectedBlockRegistry::default();
     let first = first_turn();
     let with_lesson = appended(&first, LESSON)?;
-    let Some(captured) = before_restart.capture(&lane, &first, &appended(&with_lesson, "mail")?)
-    else {
-        bail!("the injected blocks are captured");
-    };
+    let with_mail = appended(&with_lesson, "mail")?;
+    let captured = before_restart.capture(&lane, &first, &with_mail, &NO_REPLY);
     let key = RecordKey {
         lane: lane.clone(),
-        identity: captured.identity,
+        identities: captured.iter().map(|record| record.identity).collect(),
     };
     let take_out = |text: &str| {
         before_restart
@@ -189,7 +187,7 @@ async fn restart_after_mail_was_taken_out_replays_only_what_was_left() -> anyhow
             .ok_or_else(|| anyhow::anyhow!("the record is there"))
     };
     let left = take_out("mail")?.left;
-    replace(&persist, &key, left.as_ref()).await?;
+    replace(&persist, &key, &left).await?;
 
     let after_restart = InjectedBlockRegistry::default();
     restore_stored(&persist, machine, &after_restart).await?;
@@ -200,9 +198,31 @@ async fn restart_after_mail_was_taken_out_replays_only_what_was_left() -> anyhow
     );
 
     let left = take_out(LESSON)?.left;
-    assert!(left.is_none());
-    replace(&persist, &key, None).await?;
+    assert!(left.is_empty());
+    replace(&persist, &key, &left).await?;
     let emptied = InjectedBlockRegistry::default();
     assert_eq!(restore_stored(&persist, machine, &emptied).await?, 0);
     Ok(())
+}
+
+#[tokio::test]
+async fn restart_after_the_same_words_went_out_bare_leaves_them_bare() -> anyhow::Result<()> {
+    let Some(persist) = shared_handle().await? else {
+        return Ok(());
+    };
+    let (machine, lane) = (Uuid::new_v4(), fresh_lane());
+    let before_restart = InjectedBlockRegistry::default();
+    record_injection(&persist, machine, &before_restart, &lane).await?;
+    let said_again = br#"{"messages":[{"role":"user","content":[{"type":"text","text":"a summary"}]},{"role":"assistant","content":[{"type":"text","text":"noted"}]},{"role":"user","content":[{"type":"text","text":"do it"}]}]}"#;
+    let (_, bare) = replayed(&before_restart, &lane, said_again)?;
+    write_changes(&persist, machine, &lane, &bare.changes).await?;
+
+    let after_restart = InjectedBlockRegistry::default();
+    restore_stored(&persist, machine, &after_restart).await?;
+    let next = br#"{"messages":[{"role":"user","content":[{"type":"text","text":"a summary"}]},{"role":"assistant","content":[{"type":"text","text":"noted"}]},{"role":"user","content":[{"type":"text","text":"do it"}]},{"role":"assistant","content":[{"type":"text","text":"done"}]},{"role":"user","content":[{"type":"text","text":"next"}]}]}"#;
+    let (_, report) = replayed(&after_restart, &lane, next)?;
+
+    assert_eq!(bare.replayed_indices, Vec::<usize>::new());
+    assert_eq!(report.replayed_indices, Vec::<usize>::new());
+    remove_rows(&persist, machine).await
 }

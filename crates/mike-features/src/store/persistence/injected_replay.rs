@@ -14,50 +14,30 @@ pub struct ExpiredReplayRecord {
 }
 
 impl crate::store::persistence::proxy_repo::ProxyDb<'_> {
-    pub async fn insert_injected_replay_record(
+    pub async fn replace_injected_replay_records(
         self,
         machine_uuid: Uuid,
         lane: &str,
-        message_identity: i64,
-        tail: &[u8],
+        dropped: &[i64],
+        (message_identities, tails): (&[i64], &[Vec<u8>]),
     ) -> Result<(), PersistError> {
-        crate::metrics::time_db("insert_injected_replay_record", async move {
-            sqlx::query!(
-                "INSERT INTO overrides.injected_replay_records (machine_uuid, lane, message_identity, tail)
-                 VALUES ($1, $2, $3, $4)",
-                machine_uuid,
-                lane,
-                message_identity,
-                tail,
-            )
-            .execute(&self.pool)
-            .await?;
-            Ok(())
-        })
-        .await
-    }
-
-    pub async fn replace_injected_replay_record(
-        self,
-        machine_uuid: Uuid,
-        lane: &str,
-        message_identity: i64,
-        tail: Option<&[u8]>,
-    ) -> Result<(), PersistError> {
-        crate::metrics::time_db("replace_injected_replay_record", async move {
+        if dropped.is_empty() && message_identities.is_empty() {
+            return Ok(());
+        }
+        crate::metrics::time_db("replace_injected_replay_records", async move {
             sqlx::query!(
                 "WITH replaced AS (
                     DELETE FROM overrides.injected_replay_records
-                     WHERE machine_uuid = $1 AND lane = $2 AND message_identity = $3
+                     WHERE machine_uuid = $1 AND lane = $2 AND message_identity = ANY($3)
                  )
                  INSERT INTO overrides.injected_replay_records (machine_uuid, lane, message_identity, tail)
-                 SELECT $1, $2, $3, kept.tail
-                   FROM (VALUES ($4::bytea)) AS kept(tail)
-                  WHERE kept.tail IS NOT NULL",
+                 SELECT $1, $2, record.identity, record.tail
+                   FROM unnest($4::bigint[], $5::bytea[]) AS record(identity, tail)",
                 machine_uuid,
                 lane,
-                message_identity,
-                tail,
+                dropped,
+                message_identities,
+                tails,
             )
             .execute(&self.pool)
             .await?;
