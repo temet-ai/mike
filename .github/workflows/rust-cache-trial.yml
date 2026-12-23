@@ -105,3 +105,51 @@ jobs:
       - run: .github/trial/trial.sh edit ${{ matrix.case }}
       - name: Compile
         run: .github/trial/trial.sh build ${{ matrix.part }} ${{ matrix.case }}
+
+  # The sqlx job has to compile every crate, because the check compares what the query macros write
+  # while they are compiled. So this keeps cargo's own saved work, without mbx.
+  sqlx-fill:
+    name: Fill (sqlx)
+    runs-on: ubuntu-latest
+    env: &sqlx
+      DATABASE_URL: postgres://postgres:postgres@127.0.0.1:6667/claude_proxy_ci
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - run: (scripts/test-db/up.sh && touch "$RUNNER_TEMP/test-db.ready") >"$RUNNER_TEMP/test-db.log" 2>&1 &
+      - run: rustup toolchain install && cargo install sqlx-cli --locked --no-default-features --features rustls,postgres
+      - run: .github/trial/trial.sh sqlx-database
+      - run: CARGO_INCREMENTAL=1 .github/trial/trial.sh sqlx "from-nothing"
+      - run: du -sm target/debug/* | sort -rn | head -5
+      - uses: actions/cache/save@v5
+        with:
+          path: target
+          key: rust-cache-trial-sqlx-${{ env.FILLED }}
+
+  sqlx-case:
+    name: Case (${{ matrix.case }}, sqlx)
+    needs: sqlx-fill
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [base-body, pr-899, pr-897, pr-895, pr-894, pr-888]
+    env: *sqlx
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - run: (scripts/test-db/up.sh && touch "$RUNNER_TEMP/test-db.ready") >"$RUNNER_TEMP/test-db.log" 2>&1 &
+      - run: rustup toolchain install && cargo install sqlx-cli --locked --no-default-features --features rustls,postgres
+      - name: Get from GitHub's cache
+        uses: actions/cache/restore@v5
+        with:
+          path: target
+          key: rust-cache-trial-sqlx-${{ env.FILLED }}
+          fail-on-cache-miss: true
+      - run: .github/trial/trial.sh edit ${{ matrix.case }}
+      - run: .github/trial/trial.sh sqlx-database
+      - name: Compile
+        run: CARGO_INCREMENTAL=1 .github/trial/trial.sh sqlx "${{ matrix.case }} with saved work"
+      - run: CARGO_INCREMENTAL=0 .github/trial/trial.sh sqlx "${{ matrix.case }} as today"

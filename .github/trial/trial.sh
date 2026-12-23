@@ -39,6 +39,19 @@ run_library() {
   say "$1 run $((SECONDS - start)) s, exit $status: $(grep -E 'Summary' "$RUNNER_TEMP/run.log" | tail -1)"
 }
 
+sqlx_database() {
+  timeout 300 bash -c 'until [ -e "$RUNNER_TEMP/test-db.ready" ]; do sleep 1; done' || { cat "$RUNNER_TEMP/test-db.log"; exit 1; }
+  docker exec mike-test-pg psql -U postgres -c "CREATE DATABASE claude_proxy_ci"
+  docker exec mike-test-pg psql -U postgres -d claude_proxy_ci -c "CREATE EXTENSION pg_stat_statements"
+  cargo sqlx migrate run --source crates/mike-base/src/store/persistence/migrations
+}
+
+run_sqlx() {
+  local start=$SECONDS status=0
+  cargo sqlx prepare --workspace --check -- --all-targets || status=$?
+  say "$1 sqlx $((SECONDS - start)) s, exit $status"
+}
+
 say() { echo "TRIAL $*" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"; }
 
 build() {
@@ -98,6 +111,8 @@ case ${1:-} in
   edit) edit "$2" ;;
   pie) pie ;;
   run-library) run_library "$2" ;;
+  sqlx-database) sqlx_database ;;
+  sqlx) run_sqlx "$2" ;;
   mbx) shift; "$bin/mbx" "$@" ;;
   say) shift; say "$@" ;;
   *) echo "usage: trial.sh install|build|run-library|edit|pie|mbx|say" >&2; exit 2 ;;
