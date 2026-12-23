@@ -120,7 +120,7 @@ impl PersistHandle {
             return Ok(Cow::Borrowed(req));
         }
         let mut owned = req.clone();
-        owned.id = RequestId::from_raw(self.reserve_request_id().await? as u64);
+        owned.id = RequestId::from_raw(self.reserve_late_request_id().await? as u64);
         Ok(Cow::Owned(owned))
     }
 

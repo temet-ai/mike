@@ -24,6 +24,29 @@ impl InjectedBlocks {
     pub fn tail(&self) -> &[u8] {
         &self.tail
     }
+
+    pub fn without(&self, texts: &[&str]) -> Option<Self> {
+        let array = [b"[".as_slice(), self.tail.get(1..)?].concat();
+        let mut blocks: Vec<&RawValue> = serde_json::from_slice(&array).ok()?;
+        for text in texts {
+            if let Some(last) = blocks.iter().rposition(|block| is_text(block, text)) {
+                blocks.remove(last);
+            }
+        }
+        if blocks.is_empty() {
+            return None;
+        }
+        let mut tail = Vec::with_capacity(self.tail.len());
+        for block in blocks {
+            tail.push(b',');
+            tail.extend_from_slice(block.get().as_bytes());
+        }
+        tail.push(b']');
+        Some(Self {
+            identity: self.identity,
+            tail,
+        })
+    }
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -68,6 +91,20 @@ struct MessageShape<'a> {
 struct ContentLen<'a> {
     #[serde(borrow, default)]
     items: Vec<&'a RawValue>,
+}
+
+#[derive(Deserialize)]
+struct TextShape<'a> {
+    #[serde(borrow, default, rename = "type")]
+    kind: Option<Cow<'a, str>>,
+    #[serde(borrow, default)]
+    text: Option<Cow<'a, str>>,
+}
+
+fn is_text(block: &RawValue, text: &str) -> bool {
+    serde_json::from_str::<TextShape<'_>>(block.get()).is_ok_and(|shape| {
+        shape.kind.as_deref() == Some("text") && shape.text.as_deref() == Some(text)
+    })
 }
 
 fn shape(body: &[u8]) -> Option<MessagesShape<'_>> {

@@ -122,6 +122,7 @@ fn invalidation_blocks_rewrite(tool_name: &str, invalidating_input: Value) {
     );
 
     let read2 = json!({
+        "thread": {"type": "continue", "previous_message_id": "msg_2"},
         "messages": [
             {"role": "assistant", "content": [
                 {"type": "tool_use", "id": "t3", "name": "Read", "input": {"file_path": "/tmp/a.rs"}}
@@ -207,6 +208,7 @@ fn rewrite_bash_command_containing_path_invalidates_it() {
     );
 
     let read2 = json!({
+        "thread": {"type": "continue", "previous_message_id": "msg_2"},
         "messages": [
             {"role": "assistant", "content": [
                 {"type": "tool_use", "id": "t3", "name": "Read", "input": {"file_path": "/tmp/a.rs"}}

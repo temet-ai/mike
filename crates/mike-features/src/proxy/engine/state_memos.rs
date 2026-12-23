@@ -81,6 +81,22 @@ async fn notices_seen_after_reopen() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
+async fn notices_seen_before_a_request_after_reopen() -> anyhow::Result<()> {
+    let (persist, _db) = connect().await?;
+    let session = Uuid::new_v4().to_string();
+    memory::remember_asked(&session, Some("msg_1"), [false; 3]);
+    memory::remember(&session, [false, true, false]);
+
+    reopen(&persist, &session).await?;
+    assert_eq!(memory::seen_at(&session, Some("msg_1")), Some([false; 3]));
+    assert_eq!(
+        memory::seen_at(&session, Some("msg_2")),
+        Some([false, true, false])
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn wake_still_throttles_after_reopen() -> anyhow::Result<()> {
     let (persist, _db) = connect().await?;
     let state = AppState::new(ProxyConfig::for_tests_in_memory()).await?;

@@ -149,19 +149,6 @@ impl crate::store::persistence::eval_repo::EvalDb<'_> {
         .await
     }
 
-    pub async fn get_rejudge_run(self, id: i64) -> Result<Option<RejudgeRunRow>, PersistError> {
-        crate::metrics::time_db("get_rejudge_run", async move {
-            Ok(sqlx::query_file_as!(
-                RejudgeRunRow,
-                "src/store/persistence/eval_rejudge/run_get.sql",
-                id,
-            )
-            .fetch_optional(&self.pool)
-            .await?)
-        })
-        .await
-    }
-
     pub async fn start_rejudge_run(self, id: i64) -> Result<bool, PersistError> {
         crate::metrics::time_db("start_rejudge_run", async move {
             let r = sqlx::query!(

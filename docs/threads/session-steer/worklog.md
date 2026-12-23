@@ -2,7 +2,7 @@
 thread: session-steer
 status: parked
 last_session: 2026-06-16 (session 64b50581) @ c055dd5c
-updated: 2026-09-03
+updated: 2026-12-23
 ---
 
 ## State of play
@@ -32,3 +32,4 @@ RESOLVED 2026-06-16: migration 20260616000004_steer_author_seed.sql had TWO fail
 ## Session log
 - 2026-06-16 (64b50581) @ c055dd5c — thread created (retroactive). This session: shipped + live-verified the steering vertical (657062dc); unified /steering hub + redirects; removed warning UI per operator; fixed model-picker field mismatch + negative-price display live; freed 63GB cargo cache to unblock builds (disk was 1GB free) + flagged corrupted Docker image store. Then spec'd "session interface for the steerer" (architect spec + steer-author-agent clarification), wrote the phased BUILD-PLAN, stood up team `weasel-steer`, and drove phases A/B/C/E to done+verified via teammates rust-steer + ui-steer (Phase C took 2 gate-caught failbacks). Awaiting operator visual sign-off on Phase C to start Phase D (frontend), then Phase F (E2E + perf).
 - 2026-09-03 (thread sweep) — status active -> parked: no activity since 2026-06-16; blocked on operator visual sign-off of the phase C mockups
+- 2026-12-23 — the dry-run engine (`POST /api/steerers/dry-run`) was removed: the thread stayed parked, no page drew the panel and nothing called the route. It is in the git history.

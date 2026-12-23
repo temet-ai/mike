@@ -1,8 +1,8 @@
 use anyhow::bail;
 use uuid::Uuid;
 
-use super::{expire_unused, keep_lanes_in_use, restore_stored, stored_identity, sweep};
-use crate::injected_replay::{InjectedBlockRegistry, ReplayReport};
+use super::{expire_unused, keep_lanes_in_use, replace, restore_stored, stored_identity, sweep};
+use crate::injected_replay::{InjectedBlockRegistry, RecordKey, ReplayReport};
 use crate::reminders::appender::append_block_to_last_user_message;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::proxy_repo::ProxyPersist as _;
@@ -30,6 +30,11 @@ async fn shared_handle() -> anyhow::Result<Option<PersistHandle>> {
     Ok(Some(db.persist().await?))
 }
 
+fn appended(body: &[u8], text: &str) -> anyhow::Result<Vec<u8>> {
+    append_block_to_last_user_message(body, text)
+        .map_err(|refusal| anyhow::anyhow!("the block appends to the first turn: {refusal:?}"))
+}
+
 async fn record_injection(
     persist: &PersistHandle,
     machine: Uuid,
@@ -37,8 +42,7 @@ async fn record_injection(
     lane: &str,
 ) -> anyhow::Result<()> {
     let first = first_turn();
-    let sent = append_block_to_last_user_message(&first, LESSON)
-        .map_err(|refusal| anyhow::anyhow!("the lesson appends to the first turn: {refusal:?}"))?;
+    let sent = appended(&first, LESSON)?;
     let Some(captured) = registry.capture(lane, &first, &sent) else {
         bail!("the injected lesson is captured");
     };
@@ -159,4 +163,46 @@ async fn expire_unused_lane_forgets_its_records_in_memory_too() -> anyhow::Resul
     assert_eq!(registry.records_in(&lane), 0);
     assert!(registry.replay(&lane, &full_resend()).is_none());
     remove_rows(&persist, machine).await
+}
+
+#[tokio::test]
+async fn restart_after_mail_was_taken_out_replays_only_what_was_left() -> anyhow::Result<()> {
+    let Some(persist) = shared_handle().await? else {
+        return Ok(());
+    };
+    let (machine, lane) = (Uuid::new_v4(), fresh_lane());
+    let persist = persist.as_machine(machine);
+    let before_restart = InjectedBlockRegistry::default();
+    let first = first_turn();
+    let with_lesson = appended(&first, LESSON)?;
+    let Some(captured) = before_restart.capture(&lane, &first, &appended(&with_lesson, "mail")?)
+    else {
+        bail!("the injected blocks are captured");
+    };
+    let key = RecordKey {
+        lane: lane.clone(),
+        identity: captured.identity,
+    };
+    let take_out = |text: &str| {
+        before_restart
+            .take_out(&key, &[text])
+            .ok_or_else(|| anyhow::anyhow!("the record is there"))
+    };
+    let left = take_out("mail")?.left;
+    replace(&persist, &key, left.as_ref()).await?;
+
+    let after_restart = InjectedBlockRegistry::default();
+    restore_stored(&persist, machine, &after_restart).await?;
+    let (sent_after_restart, _) = replayed(&after_restart, &lane, &first)?;
+    assert_eq!(
+        String::from_utf8_lossy(&sent_after_restart),
+        String::from_utf8_lossy(&with_lesson)
+    );
+
+    let left = take_out(LESSON)?.left;
+    assert!(left.is_none());
+    replace(&persist, &key, None).await?;
+    let emptied = InjectedBlockRegistry::default();
+    assert_eq!(restore_stored(&persist, machine, &emptied).await?, 0);
+    Ok(())
 }

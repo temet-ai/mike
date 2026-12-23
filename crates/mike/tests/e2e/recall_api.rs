@@ -3,8 +3,6 @@ mod support;
 
 #[path = "recall_api/agent_dispatches.rs"]
 mod agent_dispatches;
-#[path = "recall_api/file_history.rs"]
-mod file_history;
 #[path = "recall_api/lesson_shape.rs"]
 mod lesson_shape;
 #[path = "recall_api/lesson_topic.rs"]
