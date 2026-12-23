@@ -1567,13 +1567,6 @@ table = "decisions.records"
 reason = "merge-suggest answers per project pair"
 
 [[store]]
-file = "crates/mike/src/api/improvement/repeats/mod.rs"
-name = "CACHE"
-kind = "cache_of"
-table = "requests.requests"
-reason = "repeated asks with a 15 min TTL"
-
-[[store]]
 file = "crates/mike/src/api/route_counter.rs"
 name = "SEEN"
 kind = "local"

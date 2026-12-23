@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO eval.repeat_results AS kept (weeks, claim, claimed_until, machine_uuid)\n                 VALUES ($1, 1, now() + make_interval(secs => $3::float8), $4)\n                 ON CONFLICT (weeks) DO UPDATE\n                    SET claim = kept.claim + 1, claimed_until = EXCLUDED.claimed_until,\n                        machine_uuid = EXCLUDED.machine_uuid\n                  WHERE (kept.claimed_until IS NULL OR kept.claimed_until <= now())\n                    AND (kept.computed_at IS NULL\n                         OR kept.computed_at <= now() - make_interval(secs => $2::float8))\n                 RETURNING claim",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "claim",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "eval.repeat_results",
+            "name": "claim"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Float8",
+        "Float8",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "c7a7fb0ed0d62da12fd5437688c3e07ddc28736fcab01bae21f670e8a1977d02"
+}

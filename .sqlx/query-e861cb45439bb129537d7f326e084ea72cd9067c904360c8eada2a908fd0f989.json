@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT result AS \"result!\",\n                          GREATEST(EXTRACT(EPOCH FROM now() - computed_at), 0)::float8 AS \"age_secs!\"\n                     FROM eval.repeat_results\n                    WHERE weeks = $1 AND result IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "result!",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "eval.repeat_results",
+            "name": "result"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "age_secs!",
+        "type_info": "Float8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      true,
+      null
+    ]
+  },
+  "hash": "e861cb45439bb129537d7f326e084ea72cd9067c904360c8eada2a908fd0f989"
+}

@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO memory.search_events\n    (caller_session_uuid, created_at, tool, query, kind_filter, returned, rerank_state)\nVALUES ($1::uuid, $2::timestamptz, $3::text, $4::text, $5::text, $6::jsonb, $7::text)\nRETURNING id AS \"id!\"\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "memory.search_events",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz",
+        "Text",
+        "Text",
+        "Text",
+        "Jsonb",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "0f0a2f951203a3e14f9bc1da336227e08f90907323aed2211b86f02665ebc87d"
+}

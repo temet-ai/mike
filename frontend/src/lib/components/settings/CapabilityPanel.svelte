@@ -5,6 +5,7 @@
 	import DisclosureMarker from '$lib/components/shared/DisclosureMarker.svelte';
 	import { summarizeCapability, openDetail } from './capabilitySummary';
 	import { fixAction } from './capabilityFix';
+	import { shortFix } from '$lib/components/home/fixLinks';
 	import MarkdownText from '$lib/components/shared/MarkdownText.svelte';
 	import { resolveAppPath } from '$lib/resolveHref';
 	import { parseJobsDetail } from './capabilityJobs';
@@ -20,16 +21,6 @@
 	}
 
 	const { capabilities }: Props = $props();
-
-	/** The summary line names one action; the long explanation stays in the opened detail. */
-	function shortFix(fix: string): string {
-		const first = fix.split(/\.\s|;\s/)[0] ?? fix;
-		return first
-			.replace(/\s+by hand/, '')
-			.replace(/\s+in \/(?:\S+\/)*([\w-]+)/, ' in $1')
-			.replace(/\s+(to see the failure|for the full report)\.?$/, '')
-			.replace(/\.$/, '');
-	}
 
 	// Active rows carry no mark: only the rows that differ say so.
 	let open = $state<Record<string, boolean>>({});
