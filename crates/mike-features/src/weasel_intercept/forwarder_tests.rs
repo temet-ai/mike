@@ -198,3 +198,42 @@ async fn bytes_after_the_last_blank_line_are_not_lost() -> anyhow::Result<()> {
     assert_eq!(String::from_utf8(client)?, reply);
     Ok(())
 }
+
+#[tokio::test]
+async fn word_cut_with_a_follow_up_that_cannot_be_sent_ends_in_an_sse_error() -> anyhow::Result<()>
+{
+    let (_server, upstream) = upstream_reply(CUT_REPLY).await?;
+    let mut ctx = ctx(&["pre-existing"]).await?;
+    ctx.upstream_url = "http://127.0.0.1:1/v1/messages".to_owned();
+    ctx.original_body = Bytes::from_static(br#"{"messages":[{"role":"user","content":"Why?"}]}"#);
+    let state = ctx.state.clone();
+
+    let (parser_tx, mut parser_rx) = mpsc::channel::<Bytes>(64);
+    let (body_tx, mut body_rx) = mpsc::channel::<Result<Bytes, std::io::Error>>(64);
+    let forwarder = tokio::spawn(run_gated_forwarder(upstream, parser_tx, body_tx, ctx));
+    let drain = tokio::spawn(async move { while parser_rx.recv().await.is_some() {} });
+
+    let mut client = Vec::new();
+    let mut broken = None;
+    while let Some(chunk) = body_rx.recv().await {
+        match chunk {
+            Ok(bytes) => client.extend_from_slice(&bytes),
+            Err(error) => broken = Some(error.to_string()),
+        }
+    }
+    forwarder.await?;
+    drain.await?;
+    let open: Vec<String> = state
+        .store
+        .read()
+        .await
+        .recent(50)
+        .iter()
+        .filter(|r| !r.status.is_terminal())
+        .map(|r| format!("{} {}", r.id, r.status))
+        .collect();
+    let client = String::from_utf8(client)?;
+    assert!(client.contains("event: error"), "broken: {broken:?}");
+    assert!(open.is_empty(), "{open:?}");
+    Ok(())
+}

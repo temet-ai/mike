@@ -25,6 +25,8 @@ mod anthropic_integration;
 mod api;
 #[path = "proxy/api_query_validation.rs"]
 mod api_query_validation;
+#[path = "proxy/capacity_refusal.rs"]
+mod capacity_refusal;
 #[path = "proxy/capture_admission_throttle.rs"]
 mod capture_admission_throttle;
 #[path = "proxy/concurrency.rs"]
