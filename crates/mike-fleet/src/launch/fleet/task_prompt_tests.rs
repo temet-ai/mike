@@ -1,5 +1,6 @@
 use super::*;
 use crate::launch::fleet::definition::TaskDefinition;
+use crate::launch::fleet::seat::usable_contract;
 use uuid::Uuid;
 
 fn seat(task: Option<&str>) -> SeatPlan {
@@ -73,13 +74,10 @@ fn a_task_prompt_replaces_the_appended_file_with_one_per_seat() -> anyhow::Resul
         "--append-system-prompt-file".to_string(),
         contract.to_string_lossy().into_owned(),
     ];
-    let out = apply(
-        &def("Own one file."),
-        &seat(Some("T18")),
-        args,
-        &dir.path().join("prompts"),
-    )
-    .map_err(|e| anyhow::anyhow!(e))?;
+    let mut own = def("Own one file.");
+    own.repo = dir.path().to_string_lossy().into_owned();
+    let out = apply(&own, &seat(Some("T18")), args, &dir.path().join("prompts"))
+        .map_err(|e| anyhow::anyhow!(e))?;
     let file = appended_file(&out).ok_or_else(|| anyhow::anyhow!("no appended file"))?;
     assert_eq!(
         out.iter()
@@ -91,5 +89,31 @@ fn a_task_prompt_replaces_the_appended_file_with_one_per_seat() -> anyhow::Resul
     let written = std::fs::read_to_string(file)?;
     assert!(written.starts_with("worker contract"));
     assert!(written.contains("Own one file."));
+    Ok(())
+}
+
+#[test]
+fn a_contract_that_leads_outside_the_repository_or_is_too_large_starts_no_seat()
+-> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let repo = dir.path().join("repo");
+    std::fs::create_dir_all(&repo)?;
+    std::fs::write(dir.path().join("notes.md"), "not the project's")?;
+    std::os::unix::fs::symlink("../notes.md", repo.join("linked.md"))?;
+    std::fs::write(repo.join("large.md"), vec![b'a'; 1024 * 1024 + 1])?;
+    let mut def = def("Own one file.");
+    def.repo = repo.to_string_lossy().into_owned();
+    for (name, reason) in [("linked.md", "outside"), ("large.md", "bytes")] {
+        let args = vec![
+            FLAG.to_string(),
+            repo.join(name).to_string_lossy().into_owned(),
+        ];
+        let refused = apply(&def, &seat(Some("T18")), args, &dir.path().join("prompts"));
+        assert!(refused.is_err_and(|why| why.contains(reason)), "{name}");
+        let mut named = seat(Some("T18"));
+        named.contract = Some(name.to_string());
+        assert_eq!(usable_contract(&def, &named).is_err(), name == "linked.md");
+    }
+    assert!(!dir.path().join("prompts").exists());
     Ok(())
 }

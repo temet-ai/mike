@@ -134,7 +134,7 @@ pub enum Seen {
 impl Tree {
     pub async fn baseline(repo: &str) -> Option<Self> {
         let status = git(repo, &STATUS, None).await?;
-        let known = current(repo, &status).await?;
+        let known = current(repo, &status, &BTreeMap::new()).await?;
         Some(Self {
             known,
             last_status: status,
@@ -173,7 +173,7 @@ impl Tree {
         if status == self.last_status {
             return Vec::new();
         }
-        let Some(now) = current(repo, &status).await else {
+        let Some(now) = current(repo, &status, &self.known).await else {
             return Vec::new();
         };
         self.last_status = status;
@@ -183,10 +183,14 @@ impl Tree {
     }
 }
 
-async fn current(repo: &str, status: &[u8]) -> Option<BTreeMap<String, String>> {
+async fn current(
+    repo: &str,
+    status: &[u8],
+    before: &BTreeMap<String, String>,
+) -> Option<BTreeMap<String, String>> {
     let index = git(repo, &["ls-files", "-s", "-z"], None).await?;
     let mut now = parse_index(&index);
-    apply_hashes(repo, &mut now, &parse_status(status)).await;
+    apply_hashes(repo, &mut now, &parse_status(status), before).await;
     Some(now)
 }
 
@@ -265,7 +269,12 @@ fn changed_entry(text: &str, path_field: usize) -> Option<Seen> {
     })
 }
 
-async fn apply_hashes(repo: &str, known: &mut BTreeMap<String, String>, seen: &[Seen]) {
+async fn apply_hashes(
+    repo: &str,
+    known: &mut BTreeMap<String, String>,
+    seen: &[Seen],
+    before: &BTreeMap<String, String>,
+) {
     let mut present = Vec::new();
     for path in seen {
         match path {
@@ -277,6 +286,11 @@ async fn apply_hashes(repo: &str, known: &mut BTreeMap<String, String>, seen: &[
     }
     if present.is_empty() {
         return;
+    }
+    for path in &present {
+        if let Some(sha) = before.get(path) {
+            known.insert(path.clone(), sha.clone());
+        }
     }
     if let Ok(hashed) = Git::new(repo).hash_paths_unstored(&present).await {
         known.extend(hashed);
@@ -310,6 +324,9 @@ pub mod follow;
 
 #[cfg(test)]
 pub mod feed_tests;
+
+#[cfg(test)]
+mod hash_tests;
 
 #[cfg(test)]
 mod tests {
@@ -433,26 +450,6 @@ mod tests {
             .map_err(|_| anyhow::anyhow!("hashing 2,000 changed paths stalled"))?
             .ok_or_else(|| anyhow::anyhow!("baseline"))?;
         assert_eq!(baseline.known.len(), 2000);
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn a_file_whose_name_git_would_unquote_is_recorded_as_itself() -> anyhow::Result<()> {
-        let dir = tempfile::tempdir()?;
-        let repo = dir.path().to_string_lossy().into_owned();
-        git(&repo, &["init", "-q", "-b", "main"], None)
-            .await
-            .ok_or_else(|| anyhow::anyhow!("git init"))?;
-        std::fs::write(dir.path().join("a.txt"), "one")?;
-        std::fs::write(dir.path().join("\"a.txt\""), "another")?;
-        let outside = tempfile::NamedTempFile::new()?;
-        std::os::unix::fs::symlink(outside.path(), dir.path().join("linked.txt"))?;
-        let tree = Tree::baseline(&repo)
-            .await
-            .ok_or_else(|| anyhow::anyhow!("baseline"))?;
-        let names: Vec<&str> = tree.known.keys().map(String::as_str).collect();
-        assert_eq!(names, vec!["\"a.txt\"", "a.txt"]);
-        assert_ne!(tree.known["a.txt"], tree.known["\"a.txt\""]);
         Ok(())
     }
 }

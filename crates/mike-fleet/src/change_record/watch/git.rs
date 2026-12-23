@@ -128,12 +128,10 @@ impl Git {
         let mut stored = Vec::new();
         let mut unstored = Vec::new();
         for file in files {
-            match file.contents {
-                Some(contents) => {
-                    out.extend(self.hash_contents(file.path, contents, file.store).await);
-                }
-                None if file.store => stored.push(file.path),
-                None => unstored.push(file.path),
+            if file.store {
+                stored.push(file.path);
+            } else {
+                unstored.push(file.path);
             }
         }
         for (list, write) in [(&stored, true), (&unstored, false)] {
@@ -163,35 +161,12 @@ impl Git {
         .map_err(|error| self.output_error("hash-object", error.to_string()))
     }
 
-    async fn hash_contents(
-        &self,
-        path: String,
-        contents: std::fs::File,
-        write: bool,
-    ) -> Option<(String, String)> {
-        let mut command = tokio::process::Command::new("git");
-        command.arg("-C").arg(&self.root).arg("hash-object");
-        if write {
-            command.arg("-w");
-        }
-        let output = command
-            .arg("--stdin")
-            .arg(format!("--path={path}"))
-            .stdin(Stdio::from(contents))
-            .kill_on_drop(true)
-            .output()
-            .await
-            .ok()?;
-        let sha = String::from_utf8_lossy(&output.stdout).trim().to_string();
-        (output.status.success() && !sha.is_empty()).then_some((path, sha))
-    }
-
     async fn hash_chunk(
         &self,
         chunk: &[String],
         write: bool,
     ) -> Result<Vec<(String, String)>, GitError> {
-        let input = chunk.join("\n") + "\n";
+        let input: String = chunk.iter().map(|path| input_line(path)).collect();
         let args: &[&str] = if write {
             &["hash-object", "-w", "--stdin-paths"]
         } else {
@@ -301,7 +276,6 @@ impl Git {
 struct RegularFile {
     path: String,
     store: bool,
-    contents: Option<std::fs::File>,
 }
 
 impl RegularFile {
@@ -310,14 +284,21 @@ impl RegularFile {
         let size = file.metadata().ok()?.len();
         Some(Self {
             store: store_limit > 0 && size <= store_limit,
-            contents: git_reads_another_name(&path).then_some(file),
             path,
         })
     }
 }
 
-fn git_reads_another_name(path: &str) -> bool {
-    path.starts_with('"') || path.contains('\n') || path.ends_with('\r')
+fn input_line(path: &str) -> String {
+    if !path.starts_with('"') && !path.contains(['\n', '\r']) {
+        return format!("{path}\n");
+    }
+    let quoted = path
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('\n', "\\n")
+        .replace('\r', "\\r");
+    format!("\"{quoted}\"\n")
 }
 
 async fn drain<R: tokio::io::AsyncRead + Unpin>(pipe: &mut Option<R>) -> Vec<u8> {

@@ -139,3 +139,30 @@ fn writable_folder_yet_to_be_made_is_judged_by_the_one_above_it() -> anyhow::Res
     assert!(writable(&at.root, wanted("dangling/c.md")).is_err());
     Ok(())
 }
+
+#[test]
+fn open_lock_keeps_what_the_file_holds_and_makes_nothing_through_a_link() -> anyhow::Result<()> {
+    let at = fixture()?;
+    let elsewhere = at.outside.join("made.lock");
+    symlink(&elsewhere, at.root.join("linked.lock"))?;
+    let opened = open_lock(&at.root, wanted("linked.lock"));
+    assert!(matches!(opened, Err(PathError::Link(_))), "{opened:?}");
+    assert!(!elsewhere.exists());
+    drop(open_lock(&at.root, wanted("new.lock"))?);
+    drop(open_lock(&at.root, wanted("docs/a.md"))?);
+    assert_eq!(std::fs::read(at.root.join("new.lock"))?, b"");
+    assert_eq!(std::fs::read(at.root.join("docs/a.md"))?, b"inside");
+    Ok(())
+}
+
+#[test]
+fn read_without_a_boundary_follows_a_link_and_with_one_does_not() -> anyhow::Result<()> {
+    let at = fixture()?;
+    let link = at.root.join("b.md");
+    symlink(at.outside.join("b.md"), &link)?;
+    assert_eq!(read_within(None, &link, 100)?, b"outside");
+    assert!(stays_within(None, &link));
+    assert!(read_within(Some(&at.root), &link, 100).is_err());
+    assert!(!stays_within(Some(&at.root), &link));
+    Ok(())
+}

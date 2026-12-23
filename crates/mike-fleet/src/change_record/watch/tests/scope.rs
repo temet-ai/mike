@@ -190,6 +190,8 @@ async fn hashing_a_name_git_would_unquote_gives_the_id_git_records_for_that_file
         "\"plain.txt",
         "two\nsrc/a.txt",
         "odd.txt\r",
+        "\"back\\slash\\n.txt",
+        "back\\slash\n.txt",
         "ordinary.txt",
     ]
     .map(str::to_string);

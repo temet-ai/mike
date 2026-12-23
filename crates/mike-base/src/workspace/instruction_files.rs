@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
+use super::home_folder::boundary;
 use super::inside::{self, PathError};
 
 const ROOT_FILES: [(&str, InstructionKind); 4] = [
@@ -69,17 +70,13 @@ pub fn instruction_files(root: &Path) -> Vec<InstructionFile> {
 }
 
 fn read_file(base: &Path, rel: &Path, kind: InstructionKind) -> Option<InstructionFile> {
-    let bytes = inside::read(base, rel, MAX_FILE_BYTES).ok()?;
+    let bytes = inside::read_within(boundary(base), &base.join(rel), MAX_FILE_BYTES).ok()?;
     Some(InstructionFile {
         rel_path: rel.to_string_lossy().into_owned(),
         kind,
         sha256: hex::encode(Sha256::digest(&bytes)),
         bytes: i64::try_from(bytes.len()).unwrap_or(i64::MAX),
     })
-}
-
-fn folder_inside(base: &Path, dir: &Path) -> bool {
-    inside::resolve(base, dir).is_ok()
 }
 
 fn markdown_under(
@@ -94,7 +91,7 @@ fn markdown_under(
 
 fn walk(base: &Path, rel: &Path, depth: usize, found: &mut Vec<PathBuf>) {
     let dir = base.join(rel);
-    if depth > MAX_DEPTH || !folder_inside(base, &dir) {
+    if depth > MAX_DEPTH || !inside::stays_within(boundary(base), &dir) {
         return;
     }
     let Ok(entries) = std::fs::read_dir(&dir) else {
@@ -114,7 +111,7 @@ fn walk(base: &Path, rel: &Path, depth: usize, found: &mut Vec<PathBuf>) {
 fn skill_files(base: &Path) -> Vec<(PathBuf, InstructionKind)> {
     let skills = Path::new(".claude/skills");
     let dir = base.join(skills);
-    if !folder_inside(base, &dir) {
+    if !inside::stays_within(boundary(base), &dir) {
         return Vec::new();
     }
     let Ok(entries) = std::fs::read_dir(&dir) else {
@@ -161,7 +158,7 @@ pub fn cached_files(
     let mut files = Vec::new();
     for (rel, kind) in candidates(&base) {
         let path = base.join(&rel);
-        let file = match inside::open(&base, &rel) {
+        let file = match inside::open_within(boundary(&base), &path) {
             Ok(file) => file,
             Err(e) if e.is_missing() => continue,
             Err(PathError::Io { source, .. }) => return Err(fail(source)),

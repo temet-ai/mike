@@ -3,6 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use super::model::{LessonRow, MARKER, STANDING_FILE};
+use crate::workspace::home_folder::boundary;
 use crate::workspace::inside::{self, TEXT_LIMIT};
 
 pub(super) const MIN_UNIT_CHARS: usize = 30;
@@ -68,7 +69,7 @@ pub(super) fn split_units(text: &str) -> Vec<String> {
 }
 
 fn markdown_files(checkout: &Path, directory: &Path, found: &mut Vec<PathBuf>) {
-    if inside::resolve(checkout, directory).is_err() {
+    if !inside::stays_within(boundary(checkout), directory) {
         return;
     }
     let Ok(entries) = fs::read_dir(directory) else {
@@ -101,9 +102,10 @@ fn hand_written_files(checkout: &Path) -> Vec<PathBuf> {
 pub(super) fn hand_written_units(checkout: &Path, chunk_chars: usize) -> Vec<Unit> {
     let mut units = Vec::new();
     for file in hand_written_files(checkout) {
-        let Ok(text) = inside::read_text(checkout, &file, TEXT_LIMIT) else {
+        let Ok(bytes) = inside::read_within(boundary(checkout), &file, TEXT_LIMIT) else {
             continue;
         };
+        let text = String::from_utf8_lossy(&bytes);
         if text.contains(MARKER) {
             continue;
         }

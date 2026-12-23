@@ -30,10 +30,18 @@ fn source_of(path: &Path, state: &Path) -> String {
 
 fn rules_text(repo: &str, state: &Path, run: &str) -> Option<Text> {
     let read = bundle::resolve_file(repo, state, "rules.md").and_then(|path| {
-        let text = bundle::read_file(repo, state, &path).ok()?;
-        Some((source_of(&path, state), text))
+        path.map(|path| {
+            Ok((
+                source_of(&path, state),
+                bundle::read_file(repo, state, &path)?,
+            ))
+        })
+        .transpose()
     });
-    let (source, text) = match read {
+    let (source, text) = match read.unwrap_or_else(|error| {
+        tracing::warn!(%run, %error, "fleet: the project's rules cannot be read; the built-in ones are noted");
+        None
+    }) {
         Some(found) => found,
         None => (
             BUILT_IN.to_string(),
@@ -49,7 +57,7 @@ fn rules_text(repo: &str, state: &Path, run: &str) -> Option<Text> {
 }
 
 fn contract_text(repo: &str, state: &Path, file: &str, run: &str) -> Option<Text> {
-    let path = bundle::resolve_contract(repo, state, file)?;
+    let path = bundle::resolve_contract(repo, state, file).ok().flatten()?;
     let text = bundle::read_file(repo, state, &path).ok()?;
     let name = Path::new(file).file_name()?.to_str()?.to_string();
     Some(Text {

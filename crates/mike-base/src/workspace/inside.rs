@@ -119,6 +119,21 @@ pub fn open_regular(path: &Path) -> Result<File, PathError> {
     regular(file, path)
 }
 
+pub fn open_within(boundary: Option<&Path>, path: &Path) -> Result<File, PathError> {
+    match boundary {
+        Some(folder) => open(folder, path),
+        None => open_regular(path),
+    }
+}
+
+pub fn read_within(boundary: Option<&Path>, path: &Path, limit: u64) -> Result<Vec<u8>, PathError> {
+    read_open(&open_within(boundary, path)?, path, limit)
+}
+
+pub fn stays_within(boundary: Option<&Path>, path: &Path) -> bool {
+    boundary.is_none_or(|folder| resolve(folder, path).is_ok())
+}
+
 pub fn read_open(file: &File, path: &Path, limit: u64) -> Result<Vec<u8>, PathError> {
     let mut bytes = Vec::new();
     file.take(limit.saturating_add(1))
@@ -151,6 +166,17 @@ pub fn read_text(root: &Path, path: &Path, limit: u64) -> Result<String, PathErr
 pub async fn load(root: &Path, path: &Path, limit: u64) -> Result<Vec<u8>, PathError> {
     let (root, wanted) = (root.to_path_buf(), path.to_path_buf());
     off_thread(path, move || read(&root, &wanted, limit)).await
+}
+
+pub async fn load_within(
+    boundary: Option<&Path>,
+    path: &Path,
+    limit: u64,
+) -> Result<Vec<u8>, PathError> {
+    match boundary {
+        Some(folder) => load(folder, path, limit).await,
+        None => load_regular(path, limit).await,
+    }
 }
 
 pub async fn load_regular(path: &Path, limit: u64) -> Result<Vec<u8>, PathError> {
@@ -209,19 +235,22 @@ fn writable_in(base: &Path, path: &Path) -> Result<PathBuf, PathError> {
     Ok(target)
 }
 
-pub fn create(root: &Path, path: &Path) -> Result<File, PathError> {
+fn open_writable(root: &Path, path: &Path, flags: OFlags) -> Result<File, PathError> {
     let base = canonical(root)?;
     let target = writable_in(&base, path)?;
-    let file = descend(
-        &base,
-        &target,
-        OFlags::WRONLY | OFlags::CREATE,
-        Mode::from_raw_mode(0o666),
-    )
-    .map_err(io_at(path))?;
-    let file = regular(file, path)?;
+    let mode = Mode::from_raw_mode(0o666);
+    let file = descend(&base, &target, flags | OFlags::CREATE, mode).map_err(io_at(path))?;
+    regular(file, path)
+}
+
+pub fn create(root: &Path, path: &Path) -> Result<File, PathError> {
+    let file = open_writable(root, path, OFlags::WRONLY)?;
     file.set_len(0).map_err(io_at(path))?;
     Ok(file)
+}
+
+pub fn open_lock(root: &Path, path: &Path) -> Result<File, PathError> {
+    open_writable(root, path, OFlags::RDWR | OFlags::APPEND)
 }
 
 pub fn overwrite(root: &Path, path: &Path, bytes: &[u8]) -> Result<(), PathError> {

@@ -6,6 +6,7 @@ use serde_json::json;
 
 use super::ProposerDeps;
 use crate::store::persistence::project_knowledge::{AGENTS_SOURCE, GuidanceRow, RULES_SOURCE};
+use crate::workspace::home_folder::boundary;
 use crate::workspace::inside::{self, TEXT_LIMIT};
 
 const FILES_SHOWN: usize = 2;
@@ -74,7 +75,7 @@ async fn read_directory(
     found: &mut Vec<FileDocument>,
 ) {
     let directory = root.join(".claude").join(folder);
-    if inside::resolve(root, &directory).is_err() {
+    if !inside::stays_within(boundary(root), &directory) {
         return;
     }
     let Ok(mut entries) = tokio::fs::read_dir(&directory).await else {
@@ -91,7 +92,7 @@ async fn read_directory(
         if taken > MAX_FILES_PER_DIRECTORY {
             break;
         }
-        match inside::load(root, &path, TEXT_LIMIT).await {
+        match inside::load_within(boundary(root), &path, TEXT_LIMIT).await {
             Ok(body) => found.push(FileDocument {
                 source,
                 relative_path: format!(".claude/{folder}/{name}"),

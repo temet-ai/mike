@@ -2,6 +2,7 @@ use super::declared::DeclaredSource;
 use super::files::{Scope, SourceKind};
 use super::machine::{CHECKOUT_INSTRUCTIONS, INSTRUCTIONS_SOURCE};
 use crate::store::persistence::project_knowledge::{MEMORY_SOURCE, SKILLS_SOURCE};
+use crate::workspace::home_folder::holds_claude_home;
 use std::path::{Path, PathBuf};
 
 #[cfg(test)]
@@ -37,7 +38,7 @@ pub(super) fn boundary(
 ) -> Option<PathBuf> {
     checkout
         .map(PathBuf::from)
-        .filter(|checkout| kind != SourceKind::Memory && checkout.join(".claude") != claude_home)
+        .filter(|checkout| kind != SourceKind::Memory && !holds_claude_home(checkout, claude_home))
 }
 
 pub fn encode_project_dir(root_path: &str) -> String {
@@ -146,6 +147,7 @@ mod tests {
                 Some(Path::new("/work/repo"))
             );
             assert_eq!(boundary(kind, Some("/home/x"), home), None);
+            assert_eq!(boundary(kind, Some("/home/x/.claude"), home), None);
             assert_eq!(boundary(kind, None, home), None);
         }
         assert_eq!(boundary(SourceKind::Memory, Some("/work/repo"), home), None);

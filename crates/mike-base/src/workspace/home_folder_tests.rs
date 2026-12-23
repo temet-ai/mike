@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use super::{is_transient, top_folder, workspace_folder};
+use super::{holds_claude_home, is_transient, top_folder, workspace_folder};
 
 #[test]
 fn workspace_folder_with_claude_md_is_found_from_a_subfolder() -> anyhow::Result<()> {
@@ -70,4 +70,28 @@ fn top_folder_names_the_first_folder_under_home() {
         Some(Path::new("/home/u/projects"))
     );
     assert_eq!(top_folder(home, home), None);
+}
+
+#[test]
+fn holds_claude_home_is_true_for_the_home_folder_and_the_claude_folder_alone() -> anyhow::Result<()>
+{
+    let dir = tempfile::tempdir()?;
+    let (home, dotfiles) = (dir.path().join("home"), dir.path().join("dotfiles"));
+    let project = home.join("project");
+    std::fs::create_dir_all(project.join(".claude"))?;
+    std::fs::create_dir_all(dotfiles.join("claude"))?;
+    std::os::unix::fs::symlink(dotfiles.join("claude"), home.join(".claude"))?;
+    std::os::unix::fs::symlink(home.join(".claude"), dotfiles.join(".claude"))?;
+    let own = home.join(".claude");
+    for (checkout, expected) in [
+        (&home, true),
+        (&own, true),
+        (&dotfiles.join("claude"), true),
+        (&dotfiles, false),
+        (&project, false),
+        (&project.join(".claude"), false),
+    ] {
+        assert_eq!(holds_claude_home(checkout, &own), expected, "{checkout:?}");
+    }
+    Ok(())
 }

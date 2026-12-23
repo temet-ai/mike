@@ -1,4 +1,4 @@
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -84,11 +84,7 @@ async fn lock(repo: &str, names: &[String]) -> Result<(File, String), String> {
     let directory = managed_directory(Path::new(repo))?;
     let mut files = Vec::new();
     for name in names {
-        let file = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .read(true)
-            .open(directory.join(format!("{name}.lock")))
+        let file = inside::open_lock(&directory, Path::new(&format!("{name}.lock")))
             .map_err(|e| e.to_string())?;
         files.push((file, name.clone()));
     }

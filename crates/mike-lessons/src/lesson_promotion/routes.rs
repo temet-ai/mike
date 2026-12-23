@@ -77,6 +77,14 @@ pub(super) fn decide_routes(
     decisions
 }
 
+pub(super) fn deliver_by_injection(decisions: &mut [RouteDecision]) {
+    for decision in decisions {
+        if decision.route == LessonRoute::Standing {
+            decision.route = LessonRoute::Injection;
+        }
+    }
+}
+
 pub(super) fn standing_rows<'a>(
     lessons: &'a [LessonRow],
     decisions: &[RouteDecision],

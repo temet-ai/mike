@@ -245,7 +245,7 @@ fn a_worktree_that_cannot_be_written_is_reported_and_the_others_are_still_writte
 }
 
 #[test]
-fn a_rules_or_skills_folder_linked_outside_the_checkout_is_a_conflict_and_stays_as_it_is()
+fn a_rules_or_skills_folder_linked_outside_the_checkout_is_left_alone_without_an_alarm()
 -> anyhow::Result<()> {
     use std::os::unix::fs::symlink;
     let dir = tempfile::tempdir()?;
@@ -275,9 +275,11 @@ fn a_rules_or_skills_folder_linked_outside_the_checkout_is_a_conflict_and_stays_
     let copies = copies_of("body", &[&copy]);
     let conflicts = reconcile_with_copies(&desired, &copies, &mut manifest, &state, true)?;
 
-    let mut expected = [&standing, &skill, &retired, &copy].map(|path| path.display().to_string());
-    expected.sort();
-    assert_eq!(conflicts.into_keys().collect::<Vec<_>>(), expected);
+    assert_eq!(conflicts, Conflicts::new());
+    assert!(leads_outside(&checkout, &standing, &state));
+    assert!(leads_outside(&checkout, &skill, &state));
+    assert!(!leads_outside(&checkout, &own, &state));
+    assert!(manifest.contains_key(&retired.display().to_string()));
     assert_eq!(fs::read_dir(&other)?.count(), 1);
     assert_eq!(fs::read_to_string(other.join("old/SKILL.md"))?, "generated");
     assert_eq!(
@@ -303,5 +305,51 @@ fn the_operators_own_skills_folder_may_be_a_link() -> anyhow::Result<()> {
         fs::read_to_string(dotfiles.join("skills/shared-workflows/SKILL.md"))?,
         "body"
     );
+    Ok(())
+}
+
+#[test]
+fn a_generated_file_that_became_a_link_is_replaced_and_a_pipe_is_a_conflict() -> anyhow::Result<()>
+{
+    use rustix::fs::{CWD, FileType, Mode, mknodat};
+    let dir = tempfile::tempdir()?;
+    let state = dir.path().join("home/.local/state/promotion");
+    let checkout = dir.path().join("checkout");
+    let linked = checkout.join(".claude/rules/mike-lessons.md");
+    let pipes = [
+        checkout.join(".claude/skills/now/SKILL.md"),
+        checkout.join(".claude/skills/old/SKILL.md"),
+    ];
+    let kept = checkout.join("kept.md");
+    atomic_write(&kept, "generated")?;
+    fs::create_dir_all(checkout.join(".claude/rules"))?;
+    std::os::unix::fs::symlink(&kept, &linked)?;
+    for pipe in &pipes {
+        fs::create_dir_all(pipe.parent().unwrap_or(&checkout))?;
+        mknodat(CWD, pipe, FileType::Fifo, Mode::from_raw_mode(0o600), 0)?;
+    }
+    let desired: BTreeMap<String, String> = [&linked, &pipes[0]]
+        .map(|path| (path.display().to_string(), "body".to_owned()))
+        .into();
+    let mut manifest: Manifest = [&linked, &pipes[1]]
+        .map(|path| (path.display().to_string(), sha256_hex(b"generated")))
+        .into();
+
+    let conflicts = reconcile(&desired, &mut manifest, &state, true)?;
+
+    let expected = pipes.map(|path| path.display().to_string());
+    assert_eq!(conflicts.into_keys().collect::<Vec<_>>(), expected);
+    assert_eq!(fs::read_to_string(&linked)?, "body");
+    assert_eq!(fs::read_to_string(&kept)?, "generated");
+    Ok(())
+}
+
+#[test]
+fn an_exclude_file_that_cannot_be_read_as_text_keeps_what_it_holds() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let exclude = dir.path().join("exclude");
+    fs::write(&exclude, b"caf\xe9/\n")?;
+    assert!(add_exclude_lines(&exclude, &["mike/".to_owned()]).is_err());
+    assert_eq!(fs::read(&exclude)?, b"caf\xe9/\n");
     Ok(())
 }

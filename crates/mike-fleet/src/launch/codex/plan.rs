@@ -61,7 +61,8 @@ fn contract_text(def: &FleetDefinition, plan: &SeatPlan) -> Result<String, Strin
         return Ok(String::new());
     };
     let state = bundle::default_state_dir(&bundle::home());
-    let path = bundle::resolve_contract(&def.repo, &state, file).ok_or_else(|| {
+    let found = bundle::resolve_contract(&def.repo, &state, file);
+    let path = found.ok().flatten().ok_or_else(|| {
         format!(
             "could not read contract {file} for seat {}: {}",
             plan.seat,

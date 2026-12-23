@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::knowledge_scan::claude_home;
+use crate::workspace::home_folder::holds_claude_home;
 use crate::workspace::inside::{self, PathError};
 
 const MAX_CHECKED_BYTES: u64 = 8 * 1024 * 1024;
@@ -47,7 +48,8 @@ pub async fn inspect(indexed: &Indexed<'_>) -> OnDisk {
         return OnDisk::NotChecked("the source root is not on this machine");
     }
     let folder = folder_of(root, claude_home().as_deref());
-    match read(folder, root.join(indexed.relative_path)).await {
+    let path = root.join(indexed.relative_path);
+    match inside::load_within(folder.as_deref(), &path, MAX_CHECKED_BYTES).await {
         Ok(bytes) => compare(indexed, &bytes),
         Err(PathError::Outside { .. }) => {
             OnDisk::NotChecked("the file is a link that leads outside the source root")
@@ -59,7 +61,7 @@ pub async fn inspect(indexed: &Indexed<'_>) -> OnDisk {
 }
 
 fn folder_of(root: &Path, claude_home: Option<&Path>) -> Option<PathBuf> {
-    if claude_home.is_some_and(|home| root.starts_with(home)) {
+    if claude_home.is_some_and(|home| root.starts_with(home) || holds_claude_home(root, home)) {
         return None;
     }
     let checkout = root
@@ -67,13 +69,6 @@ fn folder_of(root: &Path, claude_home: Option<&Path>) -> Option<PathBuf> {
         .then(|| root.ancestors().nth(2))
         .flatten();
     Some(checkout.unwrap_or(root).to_path_buf())
-}
-
-async fn read(folder: Option<PathBuf>, path: PathBuf) -> Result<Vec<u8>, PathError> {
-    match folder {
-        Some(folder) => inside::load(&folder, &path, MAX_CHECKED_BYTES).await,
-        None => inside::load_regular(&path, MAX_CHECKED_BYTES).await,
-    }
 }
 
 fn compare(indexed: &Indexed<'_>, bytes: &[u8]) -> OnDisk {

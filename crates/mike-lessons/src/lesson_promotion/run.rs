@@ -12,7 +12,9 @@ use super::cleanup::{CleanupReport, clean_up};
 use super::drafts::DraftSets;
 use super::ledger::{Ledger, Measured, shipped_skills};
 use super::model::{LessonRow, STANDING_FILE};
-use super::owned::{Conflicts, Manifest, add_exclude_lines, exclude_file, reconcile_with_copies};
+use super::owned::{
+    Conflicts, Manifest, add_exclude_lines, exclude_file, leads_outside, reconcile_with_copies,
+};
 use super::plan::{PlanInputs, SkillPlan, group_by_project, plan_skills};
 use super::publish::{Published, publish_outcomes, report_installs};
 use super::routing::{CoverageSettings, Routing, RoutingInputs, route_lessons};
@@ -21,6 +23,8 @@ use super::state::{Environment, load_json, load_recipes, store_json};
 use super::store;
 use crate::lesson_worker::LessonRoute;
 use crate::store::persistence::PersistHandle;
+
+const SKILL_PROBE: &str = ".claude/skills/mike/SKILL.md";
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Options {
@@ -199,7 +203,12 @@ async fn decide(
 ) -> Result<Decided> {
     let today = chrono::Local::now().date_naive();
     let home = environment.home.clone();
+    let state = environment.state_dir();
     let eligible = move |path: &Path| eligible_checkout(path, &home);
+    let holds =
+        |checkout: &Path, file: &str| !leads_outside(checkout, &checkout.join(file), &state);
+    let holds_standing = |checkout: &Path| holds(checkout, STANDING_FILE);
+    let holds_skills = |checkout: &Path| eligible(checkout) && holds(checkout, SKILL_PROBE);
     let routing = route_lessons(
         persist,
         &RoutingInputs {
@@ -207,6 +216,7 @@ async fn decide(
             locations: &facts.locations,
             existing: facts.existing.clone(),
             eligible: &eligible,
+            holds_standing: &holds_standing,
             coverage,
         },
     )
@@ -226,7 +236,7 @@ async fn decide(
             recipes: &recipes,
             skill_roots: &roots,
             runner: &runner,
-            eligible: &eligible,
+            eligible: &holds_skills,
         },
         ledger,
     );

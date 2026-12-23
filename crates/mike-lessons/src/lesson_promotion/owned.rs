@@ -10,6 +10,7 @@ use super::worktrees::{StandingCopy, common_dir};
 use crate::workspace::inside::{self, PathError};
 
 const CLIENT_FOLDERS: [&str; 2] = [".claude", ".codex"];
+const MAX_OWNED_BYTES: u64 = 8 * 1024 * 1024;
 
 pub(super) type Manifest = BTreeMap<String, String>;
 pub(super) type Conflicts = BTreeMap<String, String>;
@@ -48,14 +49,25 @@ fn checkout_of(path: &Path) -> Option<&Path> {
         .and_then(Path::parent)
 }
 
-fn led_away(path: &Path, state: &Path) -> Option<String> {
-    let checkout = checkout_of(path).filter(|folder| !state.starts_with(folder))?;
-    match inside::writable(checkout, path) {
-        Err(error @ (PathError::Outside { .. } | PathError::Link(_))) => {
-            Some(format!("Left alone, neither written nor deleted: {error}"))
-        }
-        Ok(_) | Err(_) => None,
+pub(super) fn leads_outside(checkout: &Path, path: &Path, state: &Path) -> bool {
+    !state.starts_with(checkout)
+        && matches!(
+            inside::writable(checkout, path),
+            Err(PathError::Outside { .. })
+        )
+}
+
+fn led_away(path: &Path, state: &Path) -> bool {
+    let away = checkout_of(path).is_some_and(|checkout| leads_outside(checkout, path, state));
+    if away {
+        tracing::info!(path = %path.display(),
+            "lesson promotion: the folder leads outside its checkout, so the file is neither written nor deleted");
     }
+    away
+}
+
+fn existing_file(path: &Path) -> Result<Vec<u8>, String> {
+    inside::read_regular(path, MAX_OWNED_BYTES).map_err(|error| format!("Left alone: {error}"))
 }
 
 pub(super) enum Owned {
@@ -73,7 +85,10 @@ pub(super) fn write_owned(
     let key = path.display().to_string();
     let digest = sha256_hex(body.as_bytes());
     if path.exists() {
-        let existing = fs::read(path)?;
+        let existing = match existing_file(path) {
+            Ok(existing) => existing,
+            Err(refused) => return Ok(Owned::Conflict(refused)),
+        };
         let owned = manifest
             .get(&key)
             .is_some_and(|known| *known == sha256_hex(&existing));
@@ -112,7 +127,10 @@ fn retire(old: &str, recorded: &str, state: &Path, apply: bool) -> std::io::Resu
     if !path.exists() {
         return Ok(None);
     }
-    let bytes = fs::read(path)?;
+    let bytes = match existing_file(path) {
+        Ok(bytes) => bytes,
+        Err(refused) => return Ok(Some(refused)),
+    };
     if sha256_hex(&bytes) != recorded {
         return Ok(Some(format!(
             "Preserved manually edited retired file: {}",
@@ -138,11 +156,10 @@ pub(super) fn reconcile(
 ) -> std::io::Result<Conflicts> {
     let mut conflicts = Conflicts::new();
     for (path, body) in desired {
-        if let Some(message) = led_away(Path::new(path), state) {
-            conflicts.insert(path.clone(), message);
-        } else if let Owned::Conflict(message) =
-            write_owned(Path::new(path), body, manifest, apply)?
-        {
+        if led_away(Path::new(path), state) {
+            continue;
+        }
+        if let Owned::Conflict(message) = write_owned(Path::new(path), body, manifest, apply)? {
             conflicts.insert(path.clone(), message);
         }
     }
@@ -152,11 +169,10 @@ pub(super) fn reconcile(
         .map(|(old, recorded)| (old.clone(), recorded.clone()))
         .collect();
     for (old, recorded) in retired {
-        let outcome = match led_away(Path::new(&old), state) {
-            Some(message) => Some(message),
-            None => retire(&old, &recorded, state, apply)?,
-        };
-        match outcome {
+        if led_away(Path::new(&old), state) {
+            continue;
+        }
+        match retire(&old, &recorded, state, apply)? {
             Some(message) => {
                 conflicts.insert(old, message);
             }
@@ -168,22 +184,21 @@ pub(super) fn reconcile(
     Ok(conflicts)
 }
 
-fn adopt_generated(path: &Path, manifest: &mut Manifest) -> std::io::Result<()> {
+fn adopt_generated(path: &Path, manifest: &mut Manifest) {
     let key = path.display().to_string();
     if manifest.contains_key(&key) || !path.exists() {
-        return Ok(());
+        return;
     }
-    let existing = fs::read(path)?;
-    if existing.starts_with(MARKER.as_bytes()) {
+    if let Ok(existing) = existing_file(path)
+        && existing.starts_with(MARKER.as_bytes())
+    {
         manifest.insert(key, sha256_hex(&existing));
     }
-    Ok(())
 }
 
 fn write_copy(path: &Path, body: &str, manifest: &mut Manifest, apply: bool) -> Option<String> {
-    let outcome =
-        adopt_generated(path, manifest).and_then(|()| write_owned(path, body, manifest, apply));
-    match outcome {
+    adopt_generated(path, manifest);
+    match write_owned(path, body, manifest, apply) {
         Ok(Owned::Written | Owned::Adopted) => None,
         Ok(Owned::Conflict(message)) => Some(message),
         Err(error) => Some(format!("Could not write {}: {error}", path.display())),
@@ -203,9 +218,10 @@ pub(super) fn reconcile_with_copies(
         .collect();
     let mut conflicts = reconcile(desired, manifest, state, apply)?;
     for (path, copy) in copies {
-        let outcome =
-            led_away(path, state).or_else(|| write_copy(path, &copy.body, &mut copied, apply));
-        if let Some(message) = outcome {
+        if led_away(path, state) {
+            continue;
+        }
+        if let Some(message) = write_copy(path, &copy.body, &mut copied, apply) {
             conflicts.insert(path.display().to_string(), message);
         }
     }
@@ -218,7 +234,11 @@ pub(super) fn exclude_file(checkout: &Path) -> Option<PathBuf> {
 }
 
 pub(super) fn add_exclude_lines(path: &Path, lines: &[String]) -> std::io::Result<()> {
-    let mut text = fs::read_to_string(path).unwrap_or_default();
+    let mut text = match inside::read_regular(path, MAX_OWNED_BYTES) {
+        Ok(bytes) => String::from_utf8(bytes).map_err(std::io::Error::other)?,
+        Err(error) if error.is_missing() => String::new(),
+        Err(error) => return Err(std::io::Error::other(error)),
+    };
     let have: Vec<String> = text.lines().map(str::to_owned).collect();
     let mut missing: Vec<&String> = Vec::new();
     for line in lines {

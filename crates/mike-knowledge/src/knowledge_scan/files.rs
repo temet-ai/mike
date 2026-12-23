@@ -225,7 +225,7 @@ pub(super) fn read_document(
     kind: SourceKind,
     boundary: Option<&Path>,
 ) -> Result<DocumentInput, ScanError> {
-    let file = open_document(path, boundary)?;
+    let file = inside::open_within(boundary, path)?;
     let before = file.metadata().map_err(io_error(path))?;
     let bytes = inside::read_open(&file, path, MAX_DOCUMENT_BYTES)?;
     let after = fs::metadata(path).map_err(io_error(path))?;
@@ -364,13 +364,6 @@ pub(super) fn selected(
     Ok(readable)
 }
 
-fn open_document(path: &Path, boundary: Option<&Path>) -> Result<fs::File, PathError> {
-    match boundary {
-        Some(folder) => inside::open(folder, path),
-        None => inside::open_regular(path),
-    }
-}
-
 struct Skipped<'a> {
     boundary: Option<&'a Path>,
     reasons: Vec<PathError>,
@@ -398,7 +391,7 @@ impl<'a> Skipped<'a> {
     }
 
     fn may_read(&mut self, path: &Path) -> Result<bool, ScanError> {
-        let size = open_document(path, self.boundary).and_then(|file| {
+        let size = inside::open_within(self.boundary, path).and_then(|file| {
             file.metadata()
                 .map(|metadata| metadata.len())
                 .map_err(|source| PathError::Io {

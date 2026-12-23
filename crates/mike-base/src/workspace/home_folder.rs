@@ -43,6 +43,24 @@ pub fn claude_home(home: &Path) -> PathBuf {
         .unwrap_or_else(|| home.join(".claude"))
 }
 
+fn real(path: &Path) -> PathBuf {
+    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+}
+
+pub fn holds_claude_home(checkout: &Path, claude_home: &Path) -> bool {
+    let checkout = real(checkout);
+    let named = claude_home
+        .parent()
+        .zip(claude_home.file_name())
+        .map(|(folder, name)| real(folder).join(name));
+    checkout == real(claude_home) || named.is_some_and(|own| checkout.join(".claude") == own)
+}
+
+pub fn boundary(checkout: &Path) -> Option<&Path> {
+    let own = host_home().is_some_and(|home| holds_claude_home(checkout, &claude_home(&home)));
+    (!own).then_some(checkout)
+}
+
 pub async fn machine_home_location(
     persist: &PersistHandle,
     machine: Uuid,

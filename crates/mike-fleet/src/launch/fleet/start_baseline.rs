@@ -214,11 +214,8 @@ async fn source_unchanged(
 }
 
 async fn startup_lock(repo: &str) -> Result<std::fs::File, String> {
-    let file = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .read(true)
-        .open(std::path::Path::new(repo).join(".claude/worktrees/start-baseline.lock"))
+    let lock = std::path::Path::new(".claude/worktrees/start-baseline.lock");
+    let file = crate::workspace::inside::open_lock(std::path::Path::new(repo), lock)
         .map_err(|e| e.to_string())?;
     file.try_lock()
         .map_err(|e| format!("another startup baseline owns this checkout: {e}"))?;
