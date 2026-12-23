@@ -188,9 +188,11 @@ pub(super) fn same_route_shape(reference: &str, declared: &str) -> bool {
 
 pub(super) fn is_comment_line(line: &str) -> bool {
     let trimmed = line.trim_start();
-    ["//", "#", "*", "/*", "<!--"]
-        .iter()
-        .any(|lead| trimmed.starts_with(lead))
+    let is_rust_attribute = trimmed.starts_with("#[") || trimmed.starts_with("#![");
+    !is_rust_attribute
+        && ["//", "#", "*", "/*", "<!--"]
+            .iter()
+            .any(|lead| trimmed.starts_with(lead))
 }
 
 fn unquote(raw: &str) -> &str {

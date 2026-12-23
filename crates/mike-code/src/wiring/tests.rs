@@ -105,6 +105,16 @@ fn a_method_call_and_a_call_inside_a_macro_are_callers() -> Result<()> {
 }
 
 #[test]
+fn a_function_named_in_a_serde_attribute_has_a_caller() -> Result<()> {
+    let found = run(&[file(
+        "crates/demo/src/dto.rs",
+        "pub fn read_loose() {}\npub fn fallback() {}\npub fn lost() {}\n#[derive(Deserialize)]\nstruct Dto {\n    #[serde(default = \"fallback\")]\n    a: u8,\n    #[serde(\n        default,\n        deserialize_with = \"crate::dto::read_loose\"\n    )]\n    b: u8,\n}\n",
+    )])?;
+    assert_eq!(names(&found, Kind::PubFnNoCaller), vec!["lost"]);
+    Ok(())
+}
+
+#[test]
 fn a_request_stage_nothing_constructs_is_a_finding() -> Result<()> {
     let stage = "pub struct Lost;\nimpl RequestStage for Lost {}\npub struct Wired;\nimpl RequestStage for Wired {}\n";
     let registry =

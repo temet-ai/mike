@@ -27,6 +27,9 @@ rules:
                 - inside: { kind: use_declaration, stopBy: end }
                 - inside: { kind: function_item, field: name }
         scope: ["crates/"]
+      # Serde names a function as text: #[serde(deserialize_with = "crate::dto::read_loose")].
+      - text: '\b(?:default|deserialize_with|serialize_with|skip_serializing_if)\s*=\s*"(?:\w+::)*(\w+)"'
+        scope: ["crates/"]
 
   - id: stage-unregistered
     kind: stage_unregistered
