@@ -342,6 +342,7 @@ fn a_skill_folder_linked_outside_is_left_out_and_every_other_skill_is_still_writ
     std::fs::create_dir_all(&other)?;
     let mut rows = lessons("deploy", 1..3);
     rows.extend(lessons("lint", 3..5));
+    rows.extend(lessons("release", 5..7));
     let run = |home: &mut Home| {
         let mut case = Case::new(rows.clone());
         case.recipes = vec![Recipe {
@@ -361,10 +362,14 @@ fn a_skill_folder_linked_outside_is_left_out_and_every_other_skill_is_still_writ
         }
         std::os::unix::fs::symlink(&other, folder)?;
     }
+    let references = home.skills().join("release/references");
+    std::fs::remove_dir_all(&references)?;
+    std::os::unix::fs::symlink(&other, references)?;
     let outcome = run(&mut home)?;
     assert!(outcome.conflicts.is_empty(), "{:?}", outcome.conflicts);
     assert_eq!(std::fs::read_dir(&other)?.count(), 0);
     assert!(!home.ledger.contains_key(&key("deploy")));
+    assert!(!home.ledger.contains_key(&key("release")));
     assert!(home.ledger.contains_key(&key("lint")));
     assert!(home.skills().join("lint/SKILL.md").exists());
     let codex = home.checkout.join(".codex/skills/tool-outline/SKILL.md");

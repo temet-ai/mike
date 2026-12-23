@@ -191,7 +191,7 @@ impl Home {
                 measured: &case.measured,
             },
         );
-        let conflicts = reconcile(&plan.desired, &mut self.manifest, &state, true)?;
+        let conflicts = reconcile(&plan.desired, &mut self.manifest, &state, true);
         Ok(Outcome {
             plan,
             settled,

@@ -130,7 +130,7 @@ fn contracts_named(def: &FleetDefinition) -> Vec<(String, String)> {
 }
 
 pub fn contract_problem(file: &str) -> String {
-    format!("the contract `{file}` must be a file inside the repository")
+    format!("the contract `{file}` must be a text file of at most 1 MiB inside the repository")
 }
 
 pub async fn gather(

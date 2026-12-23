@@ -152,6 +152,7 @@ impl Git {
     ) -> Result<Vec<RegularFile>, GitError> {
         let (root, paths) = (PathBuf::from(&self.root), paths.to_vec());
         tokio::task::spawn_blocking(move || {
+            let root = root.canonicalize().unwrap_or(root);
             let root = checkout_top(&root);
             paths
                 .into_iter()

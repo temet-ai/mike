@@ -261,9 +261,11 @@ pub fn parse_status(raw: &[u8]) -> Vec<Seen> {
 fn changed_entry(text: &str, path_field: usize) -> Option<Seen> {
     let fields: Vec<&str> = text.splitn(path_field + 1, ' ').collect();
     let path = fields.get(path_field)?.to_string();
+    let is_a_submodule = fields.get(2)?.starts_with('S');
     match fields.get(1)?.as_bytes() {
         [_, b'D'] | [b'D', b'.'] => Some(Seen::Gone(path)),
         [_, b'.'] => None,
+        _ if is_a_submodule => None,
         _ => Some(Seen::Present(path)),
     }
 }
@@ -350,6 +352,7 @@ mod tests {
                     1 .D N... 100644 100644 000000 bbbb bbbb gone.rs\0\
                     1 D. N... 100644 000000 000000 dddd 0000 removed.rs\0\
                     1 M. N... 100644 100644 100644 eeee ffff staged.rs\0\
+                    1 MM S..U 160000 160000 160000 eeee ffff module\0\
                     2 RM N... 100644 100644 100644 cccc cccc R100 new.rs\0old.rs\0\
                     ? notes.md\0";
         let seen = parse_status(raw);

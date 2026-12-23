@@ -165,7 +165,7 @@ pub(super) fn reconcile(
     manifest: &mut Manifest,
     state: &Path,
     apply: bool,
-) -> std::io::Result<Conflicts> {
+) -> Conflicts {
     let mut conflicts = Conflicts::new();
     for (path, body) in desired {
         if led_away(Path::new(path), state) {
@@ -184,7 +184,9 @@ pub(super) fn reconcile(
         if led_away(Path::new(&old), state) {
             continue;
         }
-        match retire(&old, &recorded, state, apply)? {
+        let left = retire(&old, &recorded, state, apply)
+            .unwrap_or_else(|error| Some(format!("Could not remove {old}: {error}")));
+        match left {
             Some(message) => {
                 conflicts.insert(old, message);
             }
@@ -193,7 +195,7 @@ pub(super) fn reconcile(
             }
         }
     }
-    Ok(conflicts)
+    conflicts
 }
 
 fn adopt_generated(path: &Path, manifest: &mut Manifest) {
@@ -227,12 +229,12 @@ pub(super) fn reconcile_with_copies(
     manifest: &mut Manifest,
     state: &Path,
     apply: bool,
-) -> std::io::Result<Conflicts> {
+) -> Conflicts {
     let mut copied: Manifest = copies
         .keys()
         .filter_map(|path| manifest.remove_entry(&path.display().to_string()))
         .collect();
-    let mut conflicts = reconcile(desired, manifest, state, apply)?;
+    let mut conflicts = reconcile(desired, manifest, state, apply);
     for (path, copy) in copies {
         if led_away(path, state) {
             continue;
@@ -243,7 +245,7 @@ pub(super) fn reconcile_with_copies(
         }
     }
     manifest.append(&mut copied);
-    Ok(conflicts)
+    conflicts
 }
 
 const EXCLUDE: &str = "info/exclude";

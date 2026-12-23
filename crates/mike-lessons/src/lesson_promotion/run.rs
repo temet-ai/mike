@@ -292,7 +292,7 @@ pub async fn promote(
         &mut manifest,
         &state,
         apply,
-    )?;
+    );
     let exclude_skipped = apply_excludes(&collect_excludes(&plan, &routing, &conflicts), apply);
     let published = if apply {
         publish_outcomes(persist, &mut ledger).await
