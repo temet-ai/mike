@@ -50,6 +50,8 @@ mod finding_tests;
 #[cfg(test)]
 mod login_tests;
 #[cfg(test)]
+mod process_tests;
+#[cfg(test)]
 mod reconcile_tests;
 #[cfg(test)]
 mod relay_tests;
