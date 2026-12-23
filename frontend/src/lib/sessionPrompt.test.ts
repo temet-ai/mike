@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { operatorPromptText, promptHeadline } from './sessionPrompt';
+import { operatorPromptText, promptHeadline, withoutTaggedText } from './sessionPrompt';
 
 describe('operatorPromptText', () => {
 	it('unwraps the title-gen envelope to the operator prompt', () => {
@@ -137,5 +137,35 @@ describe('promptHeadline', () => {
 	it('is empty when the prompt names nothing', () => {
 		expect(promptHeadline(null)).toBe('');
 		expect(promptHeadline('')).toBe('');
+	});
+});
+
+describe('withoutTaggedText', () => {
+	it('drops each block up to its next closing tag, and every empty tag', () => {
+		expect(withoutTaggedText('<command-name>/x</command-name>fix<br/> it <a>one</b> now')).toBe(
+			'fix it  now'
+		);
+		expect(withoutTaggedText('<mcp:tool><b>in</b> kept <img /></mcp:tool>end')).toBe(
+			' kept </mcp:tool>end'
+		);
+	});
+
+	it('keeps an opening tag that nothing closes, and still drops the empty tags after it', () => {
+		expect(withoutTaggedText('use <T> here <br/> please')).toBe('use <T> here  please');
+	});
+
+	it('keeps a tag with attributes and a closing tag with no opening one', () => {
+		const text = '</p> <a href="/x">link</a>';
+		expect(withoutTaggedText(text)).toBe(text);
+	});
+});
+
+describe('a prompt made of many unfinished tags', () => {
+	it('is read at once', () => {
+		const reminder = `<system-reminder>${'<a '.repeat(60_000)}</system-reminder>`;
+		const started = performance.now();
+		expect(operatorPromptText(reminder)).toContain('<a <a');
+		withoutTaggedText('<a>'.repeat(60_000));
+		expect(performance.now() - started).toBeLessThan(500);
 	});
 });

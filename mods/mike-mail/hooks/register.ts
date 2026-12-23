@@ -10,10 +10,11 @@ const REPLY_CANDIDATES = 8
 
 type InboxRow = { message_uuid: string; from_session_uuid: string | null; queued_at?: string }
 
-const CHANNEL = /<channel\b([^>]*\bsource="mike"[^>]*)>/
+const CHANNEL = /<channel\b([^>]*)>/g
+const FROM_MIKE = /\bsource="mike"/
 
 export function envelopeSender(text: string): { session: string; handles: string[] } | null {
-  const channel = CHANNEL.exec(text)?.[1]
+  const channel = [...text.matchAll(CHANNEL)].map(tag => tag[1] ?? '').find(tag => FROM_MIKE.test(tag))
   const attributes = channel ?? ENVELOPE.exec(text)?.[1]
   if (attributes === undefined) return null
   const read = (name: string) => new RegExp(`\\b${name}="([^"]+)"`).exec(attributes)?.[1]

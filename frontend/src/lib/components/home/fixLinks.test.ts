@@ -48,4 +48,15 @@ describe('shortFix', () => {
 	it('keeps the first sentence and drops a trailing by-hand clause', () => {
 		expect(shortFix('Open the log by hand. Then read it.')).toBe('Open the log');
 	});
+
+	it('names a folder on the disk by its last part', () => {
+		expect(shortFix('Run it in /srv/projects/example-app')).toBe('Run it in example-app');
+	});
+
+	it('answers at once for a long run of slashes', () => {
+		const text = `Run it in /${'!/'.repeat(5000)}`;
+		const started = performance.now();
+		expect(shortFix(text)).toBe(text);
+		expect(performance.now() - started).toBeLessThan(500);
+	});
 });

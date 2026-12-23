@@ -40,7 +40,7 @@ export function shortFix(fix: string): string {
 	const first = fix.split(/\.\s|;\s/)[0] ?? fix;
 	return first
 		.replace(/\s+by hand/, '')
-		.replace(/\s+in \/(?:\S+\/)*([\w-]+)/, ' in $1')
+		.replace(/\s+in \/(?:[^\s/]*\/)*([\w-]+)/, ' in $1')
 		.replace(/\s+(to see the failure|for the full report)\.?$/, '')
 		.replace(/\.$/, '');
 }

@@ -1037,8 +1037,9 @@
 			/* Storybook's port is whatever it was started on, so discover it rather than
    assume: if the origin serving this file also serves a story index, the tool
    is inside Storybook and gets full DOM access to the stories it frames. */
-			const SB_DEFAULT = 'http://localhost:6006';
-			const APP_ORIGIN = 'http://localhost:9990';
+			const HOST = `${location.protocol}//${location.hostname}`;
+			const SB_DEFAULT = `${HOST}:6006`;
+			const APP_ORIGIN = `${HOST}:9990`;
 			const AUG_CSS_HREF = document.getElementById('aug-css').getAttribute('href');
 			let SB_ORIGIN = SB_DEFAULT;
 			let sameOriginSB = false;
@@ -1889,12 +1890,12 @@
 			}
 
 			function num(path, val, min, max, step) {
-				return `<input type="number" data-bind="${path}" value="${val}" min="${min ?? -400}" max="${max ?? 400}" step="${step ?? 1}" />`;
+				return `<input type="number" data-bind="${path}" value="${esc(val)}" min="${min ?? -400}" max="${max ?? 400}" step="${step ?? 1}" />`;
 			}
 
 			function rng(path, val, min, max, step) {
-				return `<input type="range" data-bind="${path}" value="${val}" min="${min}" max="${max}" step="${step ?? 1}" />
-	        <input type="number" data-bind="${path}" value="${val}" style="width:56px" step="${step ?? 1}" />`;
+				return `<input type="range" data-bind="${path}" value="${esc(val)}" min="${min}" max="${max}" step="${step ?? 1}" />
+	        <input type="number" data-bind="${path}" value="${esc(val)}" style="width:56px" step="${step ?? 1}" />`;
 			}
 
 			function sel(path, val, opts) {
@@ -2185,7 +2186,7 @@
 			${ctl('offset x', rng(`nodes.${which}.shadow.x`, n.shadow.x, -40, 40))}
 			${ctl('offset y', rng(`nodes.${which}.shadow.y`, n.shadow.y, -40, 40))}
 			${ctl('blur', rng(`nodes.${which}.shadow.blur`, n.shadow.blur, 0, 60))}
-			${ctl('colour', `<input type="color" data-bind="nodes.${which}.shadow.color" value="${n.shadow.color}" />`)}
+			${ctl('colour', `<input type="color" data-bind="nodes.${which}.shadow.color" value="${esc(n.shadow.color)}" />`)}
 			${ctl('opacity', rng(`nodes.${which}.shadow.a`, n.shadow.a, 0, 1, 0.05))}`
 				: ''
 		}
@@ -2193,7 +2194,7 @@
 		${
 			n.shadow.glowOn
 				? `
-			${ctl('glow colour', `<input type="color" data-bind="nodes.${which}.shadow.glowColor" value="${n.shadow.glowColor}" />`)}
+			${ctl('glow colour', `<input type="color" data-bind="nodes.${which}.shadow.glowColor" value="${esc(n.shadow.glowColor)}" />`)}
 			${ctl('glow blur', rng(`nodes.${which}.shadow.glowBlur`, n.shadow.glowBlur, 0, 60))}
 			${ctl('glow α', rng(`nodes.${which}.shadow.glowA`, n.shadow.glowA, 0, 1, 0.05))}`
 				: ''
@@ -2230,9 +2231,13 @@
    ═══════════════════════════════════════════════════════════════════ */
 			function setPath(path, value) {
 				const keys = path.split('.');
+				const field = keys.pop();
 				let o = state;
-				for (let i = 0; i < keys.length - 1; i++) o = o[keys[i]];
-				o[keys[keys.length - 1]] = value;
+				for (const key of keys) {
+					if (!Object.hasOwn(o, key)) return;
+					o = o[key];
+				}
+				if (Object.hasOwn(o, field)) o[field] = value;
 			}
 
 			function getPath(path) {
@@ -2843,7 +2848,7 @@ ${genCSS()
 					probe.remove();
 					if (!ok) {
 						$('#railstatus').innerHTML =
-							`<div class="err">augmented-ui CSS did not load. Open this file through a dev server (<b>${SB_ORIGIN}/aug-builder.html</b> or <b>http://localhost:9990/aug-builder.html</b>) — <code>file://</code> can't reach node_modules.</div>`;
+							`<div class="err">augmented-ui CSS did not load. Open this file through a dev server (<b>${SB_ORIGIN}/aug-builder.html</b> or <b>${APP_ORIGIN}/aug-builder.html</b>) — <code>file://</code> can't reach node_modules.</div>`;
 					}
 				}, 400);
 			}

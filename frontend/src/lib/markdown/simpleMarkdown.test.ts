@@ -129,6 +129,22 @@ describe('parseSimpleMarkdown', () => {
 	});
 });
 
+describe('text made of many unfinished links', () => {
+	it('is read at once and shown as it was written', () => {
+		const text = '[a]('.repeat(40_000);
+		const started = performance.now();
+		expect(plainPreview(text)).toBe(text);
+		expect(parseSimpleMarkdown(text)).toEqual([
+			{ kind: 'paragraph', segments: [{ text, bold: false, code: false, href: null }] }
+		]);
+		expect(performance.now() - started).toBeLessThan(500);
+	});
+
+	it('leaves the bracket before a link as text', () => {
+		expect(plainPreview('see [a [guide](https://x.test/a)')).toBe('see [a guide');
+	});
+});
+
 describe('plainPreview', () => {
 	it('drops markdown marks and keeps the words on one line', () => {
 		expect(plainPreview('**The fix:** call `serve` now\n- then [read](https://x.test) it')).toBe(
