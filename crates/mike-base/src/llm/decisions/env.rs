@@ -109,10 +109,6 @@ impl Pace {
             self.stopped = true;
         }
     }
-
-    pub fn stopped_early(&self) -> bool {
-        self.stopped
-    }
 }
 
 pub fn tail_chars(text: &str, max: usize) -> String {
@@ -139,7 +135,7 @@ mod tests {
         assert!(pace.may_ask());
         pace.spent(&ok);
         assert!(!pace.may_ask());
-        assert!(!pace.stopped_early());
+        assert!(!pace.stopped);
     }
 
     #[test]
@@ -149,7 +145,7 @@ mod tests {
             "OpenRouter call rate limit exceeded (120/min)",
         ));
         assert!(!pace.may_ask());
-        assert!(pace.stopped_early());
+        assert!(pace.stopped);
     }
 
     #[test]

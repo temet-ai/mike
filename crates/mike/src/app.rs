@@ -19,6 +19,7 @@ pub fn proxy_router(state: AppState) -> Router {
         .with_state(state)
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 pub fn inspect_router(state: AppState) -> Router {
     crate::api::manifest::inspect_router(state)
 }

@@ -262,32 +262,4 @@ impl super::DecisionStore<'_> {
         })
         .await
     }
-
-    pub async fn label_decisions_for_evaluations(
-        &self,
-        point: &str,
-        labels: &[(Uuid, String)],
-        label_source: &str,
-    ) -> Result<u64, PersistError> {
-        let uuids: Vec<Uuid> = labels.iter().map(|(u, _)| *u).collect();
-        let values: Vec<String> = labels.iter().map(|(_, l)| l.clone()).collect();
-        crate::metrics::time_db("label_decisions_for_evaluations", async move {
-            let r = sqlx::query!(
-                "INSERT INTO decisions.outcomes (record_id, label, label_source, evidence)
-                 SELECT r.id, l.label, $3, jsonb_build_object('evaluation_uuid', l.uuid)
-                   FROM unnest($1::uuid[], $2::text[]) AS l(uuid, label)
-                   JOIN decisions.records r
-                     ON r.evaluation_uuid = l.uuid AND r.point = $4
-                 ON CONFLICT (record_id, label_source, label) DO NOTHING",
-                &uuids,
-                &values,
-                label_source,
-                point,
-            )
-            .execute(self.0.pool())
-            .await?;
-            Ok(r.rows_affected())
-        })
-        .await
-    }
 }

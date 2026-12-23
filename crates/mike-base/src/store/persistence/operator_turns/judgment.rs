@@ -1,4 +1,3 @@
-use super::TurnJudgmentStamp;
 use crate::store::persistence::{PersistError, PersistHandle};
 
 pub const IDLE_TURN_THRESHOLD: std::time::Duration = std::time::Duration::from_secs(30 * 60);
@@ -62,56 +61,6 @@ impl PersistHandle {
 
             tx.commit().await?;
             Ok(turn_ids)
-        })
-        .await
-    }
-
-    pub async fn stamp_turn_judgment(
-        &self,
-        stamp: TurnJudgmentStamp<'_>,
-    ) -> Result<bool, PersistError> {
-        crate::metrics::time_db("stamp_turn_judgment", async move {
-            let TurnJudgmentStamp {
-                turn_id,
-                outcome_code,
-                judge_model,
-                rubric_version,
-                detail,
-                bundle_id,
-            } = stamp;
-            let (rationale, unmet_ask, evidence_quality) = match detail {
-                Some(d) => (d.rationale, d.unmet_ask, d.evidence_quality),
-                None => (None, None, None),
-            };
-            let result = sqlx::query!(
-                "UPDATE memory.operator_turns t
-                    SET outcome_id           = tot.id,
-                        classified_at        = NOW(),
-                        judge_model          = $2,
-                        judge_rubric_version = $3,
-                        judge_failure_reason  = NULL,
-                        judge_attempt_count   = 0,
-                        judge_next_attempt_at = NULL,
-                        rationale             = $5,
-                        unmet_ask             = $6,
-                        evidence_quality      = $7,
-                        outcome_bundle_id     = $8
-                   FROM memory.turn_outcomes tot
-                  WHERE tot.code = $4
-                    AND t.id     = $1
-                    AND t.outcome_id = (SELECT id FROM memory.turn_outcomes WHERE code = 'unknown')",
-                turn_id,
-                judge_model,
-                rubric_version,
-                outcome_code,
-                rationale,
-                unmet_ask,
-                evidence_quality,
-                bundle_id,
-            )
-            .execute(&self.pool)
-            .await?;
-            Ok(result.rows_affected() > 0)
         })
         .await
     }

@@ -97,18 +97,4 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
         })
         .await
     }
-
-    pub async fn questions_about_note(self, note: Uuid) -> Result<Vec<QuestionRow>, PersistError> {
-        crate::metrics::time_db("questions_about_note", async move {
-            let rows = sqlx::query_file_as!(
-                QuestionRow,
-                "src/store/persistence/questions/about_note.sql",
-                note
-            )
-            .fetch_all(&self.pool)
-            .await?;
-            Ok(rows)
-        })
-        .await
-    }
 }
