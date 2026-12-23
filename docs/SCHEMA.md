@@ -4839,8 +4839,8 @@ Added in migration `20261014240000_skill_live_outcomes.sql` (mike#613). How a sk
 promoter shipped has done in real use: one row per project, skill folder and shipment. The
 promoter (`crates/mike-lessons/src/lesson_promotion/`) measures each skill it owns in its
 ledger (`~/.local/state/mike-learning-promotion/skill-installs.json`, matched by project uuid and
-folder, not by name alone) on every run and posts the numbers to
-`POST /api/learning/skill-outcomes`. A load is a `Skill` tool use of the folder in the project
+folder, not by name alone) on every run and stores the numbers
+itself; `POST /api/learning/skill-outcomes` stores the same rows and has no caller now. A load is a `Skill` tool use of the folder in the project
 since `window_start` (the shipment day, at most 30 days back). A loaded turn is a genuine operator
 turn with a request that carried a load; it is judged when its `memory.operator_turns.reaction` is
 `accepted`, `corrected` or `redirected`. The base counts are the same over all of the project's
@@ -4968,9 +4968,8 @@ folder, which deletes the row. Read and written by `store/persistence/lessons/sk
 ### `memory.skill_installs`
 
 Added in `20261014210000_skill_review_controls.sql`. What the learning promoter last wrote into project
-checkouts on each machine, reported by the promoter at the end of every run through
-`POST /api/skills/installs` (`store/persistence/lessons/skill_review_writes.rs`; each report replaces that
-machine's rows): the `SKILL.md` path, the draft it came from (NULL for the generated skill), when it was
+checkouts on each machine, written by the promoter at the end of every run
+(`store/persistence/lessons/skill_review_writes.rs`; each report replaces that machine's rows): the `SKILL.md` path, the draft it came from (NULL for the generated skill), when it was
 first written and, once removed, when and why. `lessons/skill_coverage.sql` uses the live rows to decide
 which `skill`-placed lessons a shipped skill already covers (lessons at or below the install's
 `lesson_watermark` whose topic slug matches the folder). Read by the Skills page (`skill_review.rs`).
@@ -5012,8 +5011,8 @@ an accepted proposal into a rule or agent file yet; the page shows the file and 
 
 Added in migration `20261014210000_skill_review_controls.sql`, for the Skills page (`/skills`,
 routes under `/api/skills` in `crates/mike-lessons/src/api/skills/`). The learning promoter
-(`mike learning promote`) reads the first three and writes the fourth through
-`POST /api/skills/installs`.
+(`mike learning promote`) reads the first three and writes the fourth itself
+(`lesson_promotion/publish.rs`); `POST /api/skills/installs` writes the same rows and has no caller now.
 
 `memory.skill_drafts` gains four columns: `review` (`approved` or `rejected`, the user's decision,
 NULL when undecided), `reviewed_at`, `edited_at`, and `authored_skill_md` (the author pass's text,

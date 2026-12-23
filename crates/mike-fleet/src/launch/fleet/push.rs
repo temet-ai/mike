@@ -61,7 +61,9 @@ pub async fn merge_origin(repo: &str, branch: &str) -> Result<bool, String> {
     {
         return Ok(false);
     }
-    match git_said(repo, &["merge", "-q", "--no-edit", &theirs]).await {
+    let head = git_said(repo, &["rev-parse", "--abbrev-ref", "HEAD"]).await?;
+    let subject = format!("Merge remote-tracking branch 'origin/{branch}' into {head}");
+    match git_said(repo, &["merge", "-q", "-m", &subject, &theirs]).await {
         Ok(_) => Ok(true),
         Err(why) => {
             let _ = git_said(repo, &["merge", "--abort"]).await;
@@ -340,6 +342,10 @@ mod tests {
             .map_err(anyhow::Error::msg)?;
         assert_eq!(merge_origin(&repo, "main").await, Ok(true));
         assert!(s.fleet.join("docs/research.md").is_file());
+        assert_eq!(
+            said(&s.fleet, &["log", "-1", "--format=%s"]).await?,
+            "Merge remote-tracking branch 'origin/main' into main"
+        );
         assert_eq!(
             std::fs::read_to_string(s.fleet.join("b.txt"))?,
             "another seat is still writing this\n"

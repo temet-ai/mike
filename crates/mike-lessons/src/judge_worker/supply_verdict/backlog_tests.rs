@@ -5,6 +5,7 @@ use super::prompt::Answer;
 use super::{
     JudgeError, Judgment, LIVE_BATCH_LIMIT, LOOKBACK_DAYS, Purpose, SupplyJudge, judge_batch,
 };
+use crate::session_state::actors::{SessionView, calls};
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
 use crate::store::persistence::supplied_items::PendingVerdict;
 use crate::store::persistence::supplied_items::tests::{Fixture, any_session, lesson};
@@ -178,5 +179,71 @@ async fn unanswered_item_is_picked_before_older_answered_ones_under_a_new_rubric
         "{picked:?} lacks {unanswered:?}"
     );
     f._db.cleanup().await?;
+    Ok(())
+}
+
+async fn hand_to_another_session(f: &Fixture, items: &[i64]) -> anyhow::Result<()> {
+    let other: i64 = sqlx::query_scalar(
+        "INSERT INTO sessions.sessions (session_uuid, project_id, first_seen, last_seen)
+         SELECT gen_random_uuid(), project_id, now(), now()
+           FROM sessions.sessions WHERE session_uuid = $1
+         RETURNING id",
+    )
+    .bind(f.session)
+    .fetch_one(f.handle.pool())
+    .await?;
+    for statement in [
+        "UPDATE requests.requests SET session_id = $1 WHERE id = $2",
+        "UPDATE memory.turn_facts SET session_id = $1 WHERE max_request_id = $2",
+        "UPDATE memory.operator_turns SET session_id = $1 WHERE start_request_id = $2",
+    ] {
+        sqlx::query(statement)
+            .bind(other)
+            .bind(f.requests[2])
+            .execute(f.handle.pool())
+            .await?;
+    }
+    sqlx::query(
+        "UPDATE memory.supplied_items SET session_id = $1, request_id = $2 WHERE id = ANY($3)",
+    )
+    .bind(other)
+    .bind(f.requests[2])
+    .bind(items)
+    .execute(f.handle.pool())
+    .await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn session_at_its_call_cap_leaves_its_places_in_the_batch_to_other_sessions()
+-> anyhow::Result<()> {
+    let f = Fixture::boot().await?;
+    supply_new_lessons(&f, 5, 9).await?;
+    let others = supply_new_lessons(&f, 3, 5).await?;
+    supply_new_lessons(&f, 30, 1).await?;
+    hand_to_another_session(&f, &others).await?;
+    let capped: i64 =
+        sqlx::query_scalar("SELECT id FROM sessions.sessions WHERE session_uuid = $1")
+            .bind(f.session)
+            .fetch_one(f.handle.pool())
+            .await?;
+    calls::remember([SessionView {
+        session_uuid: Some(f.session),
+        calls_24h: i64::MAX,
+        ..SessionView::unknown(capped)
+    }]);
+
+    let now = Utc::now() + Duration::hours(1);
+    let pass = judge_batch(&f.handle, &UnsureAbout(0), now).await;
+
+    assert_eq!((pass.judged, pass.failed), (others.len(), 0));
+    let mut judged: Vec<i64> =
+        sqlx::query_scalar("SELECT supplied_item_id FROM memory.supplied_item_verdicts")
+            .fetch_all(f.handle.pool())
+            .await?;
+    judged.sort_unstable();
+    let mut expected = others;
+    expected.sort_unstable();
+    assert_eq!(judged, expected);
     Ok(())
 }
