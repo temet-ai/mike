@@ -293,7 +293,8 @@ sessions had left out** (what sessions
 found missing when they were held before they stopped, by week and as a list, from
 `/api/improvement/finish-checks`; [finish-checks.sql](measurements/finish-checks.sql) counts the
 same over the captured requests) and, in a side rail, **Is it getting better** (the trend and the
-per-action effect table).
+per-action effect table). The page is drawn at once and each part fills in when its own request
+answers; a part that fails says so in its place, with a Retry of its own.
 
 **Sessions › What the judge did › One lesson** (`/sessions/improvement/lessons/[id]`) is a
 single lesson, waiting or decided. The line under the title says what its state is and what can

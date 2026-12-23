@@ -2,7 +2,7 @@ use chrono::{DateTime, Duration, Utc};
 use mike::store::persistence::eval_repo::EvalPersist as _;
 use mike::store::persistence::improvement::actions::LessonActionRow;
 use mike::store::persistence::improvement::effect::ACTION_EFFECT_SQL_VERSION;
-use mike::store::persistence::improvement::trend::{week_ends, weekly_shares};
+use mike::store::persistence::improvement::trend::{WeekApproved, week_ends, weekly_shares};
 use serde_json::Value;
 use sqlx::PgPool;
 
@@ -257,8 +257,21 @@ async fn the_trend_asks_for_no_baseline_and_shows_the_same_weeks() -> anyhow::Re
         .collect();
     assert_eq!(weeks, current);
 
+    sqlx::query(
+        "INSERT INTO config.change_log (changed_at, subject_kind, subject_key, op, new_value, via)
+         SELECT $1 - make_interval(days => d.days), 'lesson_decision', '1', 'update',
+                jsonb_build_object('stage', d.stage), 'mike'
+           FROM (VALUES (1, 'daily'), (2, 'long_term'), (3, 'archived'), (9, 'daily'), (15, 'daily'))
+                AS d(days, stage)",
+    )
+    .bind(ends[1])
+    .execute(f.handle.pool())
+    .await?;
+    let approved =
+        [(ends[0], 1), (ends[1], 2)].map(|(week_end, lessons)| WeekApproved { week_end, lessons });
+
     let shown = f.handle.eval().list_weekly_corrected_share(now, 2).await?;
-    assert_eq!(shown, weekly_shares(&ends, &with_baseline));
+    assert_eq!(shown, weekly_shares(&ends, &with_baseline, &approved));
     assert_eq!((shown[0].k, shown[0].n), (0, 1));
     assert_eq!((shown[1].k, shown[1].n), (1, 2));
     Ok(())

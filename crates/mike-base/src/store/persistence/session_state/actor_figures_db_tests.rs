@@ -179,7 +179,8 @@ async fn quiet_day_verdict(
 }
 
 #[tokio::test]
-async fn quiet_day_and_unattended_figures_leave_out_historical_verdicts() -> anyhow::Result<()> {
+async fn quiet_day_figure_leaves_out_supply_verdicts_and_unattended_only_historical_ones()
+-> anyhow::Result<()> {
     let fx = Fixture::new().await?;
     let pool = fx.handle.pool();
     let quiet = quiet_session_with_old_request(&fx).await?;
@@ -188,7 +189,7 @@ async fn quiet_day_and_unattended_figures_leave_out_historical_verdicts() -> any
     quiet_day_verdict(&fx.handle, quiet, "supply_verdict_history").await?;
 
     let got = figures(pool).await?;
-    assert_eq!(got.get("calls_after_quiet_day"), Some(&1), "{got:?}");
+    assert_eq!(got.get("calls_after_quiet_day"), Some(&0), "{got:?}");
     assert_eq!(got.get("calls_on_unattended_kinds"), Some(&1), "{got:?}");
     fx.db.cleanup().await
 }

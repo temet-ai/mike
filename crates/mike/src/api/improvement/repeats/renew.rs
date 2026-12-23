@@ -22,13 +22,15 @@ pub(super) async fn last_result(
     shape: Shape,
 ) -> Result<RepeatsResponse, PersistError> {
     let last = persist.eval().repeat_result(shape.weeks).await?;
-    if last.as_ref().is_none_or(|kept| kept.age >= RENEW_AFTER) {
-        renew_behind(state, persist, shape);
+    let shown = last.and_then(|kept| Some((kept.age, readable(kept.result, shape)?)));
+    let Some((age, result)) = shown else {
+        renew_behind(state, persist, shape, Duration::ZERO);
+        return without_asking(state, persist, shape).await;
+    };
+    if age >= RENEW_AFTER {
+        renew_behind(state, persist, shape, RENEW_AFTER);
     }
-    match last.and_then(|kept| readable(kept.result, shape)) {
-        Some(result) => Ok(result),
-        None => without_asking(state, persist, shape).await,
-    }
+    Ok(result)
 }
 
 pub(super) async fn without_asking(
@@ -46,14 +48,14 @@ fn readable(result: Value, shape: Shape) -> Option<RepeatsResponse> {
         .filter(|kept| shape.made(kept))
 }
 
-fn renew_behind(state: &AppState, persist: &PersistHandle, shape: Shape) {
+fn renew_behind(state: &AppState, persist: &PersistHandle, shape: Shape, due_after: Duration) {
     let state = state.clone();
     let persist = persist.on(PoolClass::Background);
     let shutdown = state.shutdown();
     state.tracker().spawn(async move {
         tokio::select! {
             () = shutdown.cancelled() => {}
-            done = tokio::time::timeout(RENEWAL_LIMIT, renew(&state, &persist, shape)) => match done {
+            done = tokio::time::timeout(RENEWAL_LIMIT, renew(&state, &persist, shape, due_after)) => match done {
                 Ok(Ok(())) => {}
                 Ok(Err(error)) => tracing::warn!(%error, weeks = shape.weeks, "repeats: renewal failed"),
                 Err(_) => tracing::warn!(weeks = shape.weeks, "repeats: renewal took too long"),
@@ -66,10 +68,11 @@ async fn renew(
     state: &AppState,
     persist: &PersistHandle,
     shape: Shape,
+    due_after: Duration,
 ) -> Result<(), PersistError> {
     let Some(claim) = persist
         .eval()
-        .claim_repeat_renewal(shape.weeks, RENEW_AFTER, CLAIM_FOR)
+        .claim_repeat_renewal(shape.weeks, due_after, CLAIM_FOR)
         .await?
     else {
         return Ok(());
