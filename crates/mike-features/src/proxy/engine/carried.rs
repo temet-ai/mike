@@ -9,7 +9,7 @@ use crate::store::persistence::launch_repo::LaunchPersist as _;
 #[derive(Default)]
 pub struct CarriedReminders {
     reminders: Vec<SystemReminder>,
-    home: Option<Home>,
+    home: Option<Box<Home>>,
 }
 
 #[derive(Clone)]
@@ -38,10 +38,12 @@ impl CarriedReminders {
         reminders: Vec<SystemReminder>,
         replay: Option<RecordKey>,
     ) -> Self {
-        let home = (!reminders.is_empty()).then(|| Home {
-            state: state.clone(),
-            session_id: session_id.to_owned(),
-            replay,
+        let home = (!reminders.is_empty()).then(|| {
+            Box::new(Home {
+                state: state.clone(),
+                session_id: session_id.to_owned(),
+                replay,
+            })
         });
         Self { reminders, home }
     }
