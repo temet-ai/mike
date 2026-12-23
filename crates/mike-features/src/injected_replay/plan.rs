@@ -1,5 +1,6 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
+use super::attempts::Attempt;
 use super::place::{History, after_message, identity_at};
 use super::splice::{
     InjectedBlocks, MessagesShape, answers_a_tool_call, has_role, identity, is_user,
@@ -10,6 +11,7 @@ pub struct Plan {
     pub blocks: Vec<(usize, InjectedBlocks)>,
     pub settled: Vec<InjectedBlocks>,
     pub sent_bare: Vec<u64>,
+    pub tried_again: Option<(u64, InjectedBlocks)>,
 }
 
 struct Said<'r> {
@@ -20,37 +22,33 @@ struct Said<'r> {
     block: Option<&'r InjectedBlocks>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Reach {
-    Past,
-    PastThenNewest,
-}
-
-pub fn plan(parsed: &MessagesShape<'_>, records: &HashMap<u64, InjectedBlocks>) -> Plan {
-    let whole = parsed.continued().is_none();
+pub fn plan(
+    parsed: &MessagesShape<'_>,
+    records: &HashMap<u64, InjectedBlocks>,
+    unanswered: Option<&Attempt>,
+) -> Plan {
     let mut said = said_by_the_user(parsed, records);
     keep_only_the_last_of_each_block(&mut said);
     let mut settled = Vec::new();
-    if whole {
-        settled = place_by(&mut said, records, |m| m.after_reply, Reach::PastThenNewest);
-        settled.extend(place_by(
-            &mut said,
-            records,
-            |m| Some(m.anywhere),
-            Reach::Past,
-        ));
+    let mut new_messages = 0;
+    if parsed.continued().is_none() {
+        settled.extend(place_on_the_newest(&mut said, unanswered));
+        settled.extend(place_by(&mut said, records, |m| m.after_reply));
+        settled.extend(place_by(&mut said, records, |m| Some(m.anywhere)));
+        new_messages = said.len().saturating_sub(1);
     }
-    let first_new = if whole {
-        said.len().saturating_sub(1)
-    } else {
-        0
-    };
-    let sent_bare = said[first_new..]
+    let sent_bare = said[new_messages..]
         .iter()
-        .filter(|message| message.block.is_none() && records.contains_key(&message.anywhere))
-        .map(|message| message.anywhere)
+        .filter(|message| message.block.is_none())
+        .flat_map(|message| [Some(message.anywhere), message.after_reply])
+        .flatten()
+        .filter(|identity| records.contains_key(identity))
         .collect();
     Plan {
+        tried_again: said.last().and_then(|newest| {
+            let words = unanswered?.words;
+            (newest.anywhere == words).then_some((words, newest.block?.clone()))
+        }),
         blocks: said
             .iter()
             .filter_map(|message| Some((message.index, message.block?.clone())))
@@ -69,7 +67,7 @@ fn said_by_the_user<'r>(
         .as_ref()
         .and_then(|thread| thread.previous_message_id.as_deref())
         .map(after_message);
-    let mut history = History::default();
+    let mut history = History::starting_with(parsed.opening());
     let mut said = Vec::new();
     for (index, message) in parsed.messages.iter().enumerate() {
         if has_role(message, "assistant") {
@@ -108,11 +106,23 @@ fn keep_only_the_last_of_each_block(said: &mut [Said<'_>]) {
     }
 }
 
+fn place_on_the_newest<'r>(
+    said: &mut [Said<'r>],
+    unanswered: Option<&'r Attempt>,
+) -> Option<InjectedBlocks> {
+    let attempt = unanswered?;
+    let newest = said.last_mut()?;
+    if newest.block.is_some() || newest.anywhere != attempt.words {
+        return None;
+    }
+    newest.block = Some(&attempt.block);
+    newest.exact.map(|identity| attempt.block.at(identity))
+}
+
 fn place_by<'r>(
     said: &mut [Said<'r>],
     records: &'r HashMap<u64, InjectedBlocks>,
     key: fn(&Said<'r>) -> Option<u64>,
-    reach: Reach,
 ) -> Vec<InjectedBlocks> {
     let keys: BTreeSet<u64> = said.iter().filter_map(key).collect();
     let mut settled = Vec::new();
@@ -120,7 +130,7 @@ fn place_by<'r>(
         let Some(record) = records.get(&wanted) else {
             continue;
         };
-        let Some(at) = where_it_went(said, |m| key(m) == Some(wanted), record, reach) else {
+        let Some(at) = last_earlier_one(said, |m| key(m) == Some(wanted), record) else {
             continue;
         };
         said[at].block = Some(record);
@@ -129,23 +139,19 @@ fn place_by<'r>(
     settled
 }
 
-fn where_it_went<'r>(
+fn last_earlier_one<'r>(
     said: &[Said<'r>],
     fits: impl Fn(&Said<'r>) -> bool,
     record: &InjectedBlocks,
-    reach: Reach,
 ) -> Option<usize> {
     let newest = said.len().checked_sub(1)?;
-    let mut free = Vec::new();
+    let mut found = None;
     for (at, message) in said.iter().enumerate().filter(|(_, message)| fits(message)) {
         match message.block {
             Some(block) if block.tail() == record.tail() => return None,
-            Some(_) => {}
-            None => free.push(at),
+            None if at != newest => found = Some(at),
+            _ => {}
         }
     }
-    free.iter()
-        .rfind(|at| **at != newest)
-        .or_else(|| free.last().filter(|_| reach == Reach::PastThenNewest))
-        .copied()
+    found
 }

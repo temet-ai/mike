@@ -1,3 +1,4 @@
+mod attempts;
 mod place;
 mod plan;
 pub mod splice;
@@ -14,7 +15,9 @@ use dashmap::DashMap;
 use crate::conversation::ContinuedReply;
 use crate::extract::signals::RequestSignals;
 use crate::pipeline::StageBody;
+use crate::store::models::RequestId;
 use crate::wire::manifest::AppliedStage;
+use attempts::Attempts;
 use splice::InjectedBlocks;
 
 pub const STAGE: &str = "injected_block_replay";
@@ -63,6 +66,7 @@ impl LaneRecords {
 
 pub struct InjectedBlockRegistry {
     lanes: DashMap<String, LaneRecords>,
+    attempts: Attempts,
     order: Mutex<VecDeque<String>>,
     in_use: Mutex<HashSet<String>>,
     capacity: usize,
@@ -78,6 +82,7 @@ impl InjectedBlockRegistry {
     pub fn with_capacity(capacity: usize) -> Self {
         Self {
             lanes: DashMap::new(),
+            attempts: Attempts::default(),
             order: Mutex::new(VecDeque::new()),
             in_use: Mutex::new(HashSet::new()),
             capacity: capacity.max(1),
@@ -85,8 +90,9 @@ impl InjectedBlockRegistry {
     }
 
     pub fn replay(&self, lane: &str, body: &[u8]) -> Option<(Bytes, ReplayReport)> {
+        let unanswered = self.attempts.take_unanswered(lane);
         let entry = self.lanes.get(lane)?;
-        let spliced = splice::splice_all(body, &entry.by_identity)?;
+        let spliced = splice::splice_all(body, &entry.by_identity, unanswered.as_ref())?;
         let held = entry.by_identity.len();
         drop(entry);
         let changes = RecordChanges {
@@ -94,6 +100,9 @@ impl InjectedBlockRegistry {
             sent_bare: spliced.sent_bare,
         };
         self.apply(lane, &changes);
+        if let Some((words, block)) = spliced.tried_again {
+            self.attempts.begin(lane, words, block);
+        }
         if spliced.continuation || !spliced.message_indices.is_empty() {
             lock(&self.in_use).insert(lane.to_owned());
         }
@@ -153,11 +162,24 @@ impl InjectedBlockRegistry {
         injected: &[u8],
         reply: &ContinuedReply,
     ) -> Vec<InjectedBlocks> {
-        let captured = splice::capture(original, injected, reply);
-        for record in &captured {
+        let Some(captured) = splice::capture(original, injected, reply) else {
+            return Vec::new();
+        };
+        for record in &captured.blocks {
             self.restore(lane, record.clone());
         }
-        captured
+        if let Some(block) = captured.blocks.first() {
+            self.attempts.begin(lane, captured.words, block.clone());
+        }
+        captured.blocks
+    }
+
+    pub fn sent_by(&self, lane: &str, request: RequestId) {
+        self.attempts.sent_by(lane, request);
+    }
+
+    pub fn answered(&self, request: RequestId) {
+        self.attempts.answered(request);
     }
 
     pub fn restore(&self, lane: &str, record: InjectedBlocks) {

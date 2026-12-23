@@ -2,13 +2,21 @@ use serde_json::Value;
 use serde_json::value::RawValue;
 use sha2::{Digest, Sha256};
 
-#[derive(Default)]
 pub struct History<'a> {
+    first: Option<u64>,
     last: Option<&'a RawValue>,
     after_last: Option<Option<u64>>,
 }
 
 impl<'a> History<'a> {
+    pub fn starting_with(first: Option<u64>) -> Self {
+        Self {
+            first,
+            last: None,
+            after_last: None,
+        }
+    }
+
     pub fn answered_with(&mut self, reply: &'a RawValue) {
         self.last = Some(reply);
         self.after_last = None;
@@ -24,7 +32,8 @@ impl<'a> History<'a> {
     }
 
     pub fn at(&mut self, index: usize) -> u64 {
-        short_hash(format!("message {index}:{:?}", self.after_reply()).as_bytes())
+        let place = format!("message {index}:{:?}:{:?}", self.first, self.after_reply());
+        short_hash(place.as_bytes())
     }
 }
 

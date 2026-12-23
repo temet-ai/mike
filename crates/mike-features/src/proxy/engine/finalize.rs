@@ -52,6 +52,10 @@ pub async fn finalize_and_respond(
         .await;
     }
 
+    if status.is_success() {
+        state.injected_replay.answered(request_id);
+    }
+
     if carrier_eligible && status.is_success() {
         spawn_push_carrier_stamp(&state, &session_id, request_id, handler_start);
     }

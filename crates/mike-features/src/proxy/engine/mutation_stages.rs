@@ -140,6 +140,7 @@ pub async fn run_mutation_stages(params: MutationStageParams<'_>) -> MutationOut
             .capture(&lane, original.as_ref(), sent, &reply);
         replay_changes.recorded.extend(captured);
     }
+    state.injected_replay.sent_by(&lane, request_id);
     crate::injected_replay::store::persist(state, &lane, replay_changes);
 
     let mut body = pipeline::StageBody::from_parts(pipeline::StageBodyParts {

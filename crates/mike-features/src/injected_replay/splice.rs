@@ -6,6 +6,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use serde_json::value::RawValue;
 
+use super::attempts::Attempt;
 use super::place::{History, after_message, after_reply, identity_at, short_hash};
 use super::plan::plan;
 use crate::conversation::ContinuedReply;
@@ -45,6 +46,12 @@ pub struct Spliced {
     pub continuation: bool,
     pub settled: Vec<InjectedBlocks>,
     pub sent_bare: Vec<u64>,
+    pub tried_again: Option<(u64, InjectedBlocks)>,
+}
+
+pub struct Captured {
+    pub words: u64,
+    pub blocks: Vec<InjectedBlocks>,
 }
 
 #[derive(Deserialize)]
@@ -68,6 +75,13 @@ impl<'a> MessagesShape<'a> {
         self.thread
             .and_then(|t| serde_json::from_str::<ThreadShape<'_>>(t.get()).ok())
             .filter(|t| t.kind.as_deref() == Some("continue"))
+    }
+
+    pub fn opening(&self) -> Option<u64> {
+        match self.continued() {
+            Some(_) => None,
+            None => self.messages.first().and_then(|first| identity(first)),
+        }
     }
 }
 
@@ -144,20 +158,19 @@ pub fn identity(message: &RawValue) -> Option<u64> {
 fn identities_sent(
     parsed: &MessagesShape<'_>,
     index: usize,
+    words: u64,
     reply: &ContinuedReply,
-) -> Option<Vec<u64>> {
-    let message = parsed.messages[index];
-    let anywhere = identity(message)?;
-    if answers_a_tool_call(message) {
-        return Some(vec![anywhere]);
+) -> Vec<u64> {
+    if answers_a_tool_call(parsed.messages[index]) {
+        return vec![words];
     }
-    let mut history = History::default();
+    let mut history = History::starting_with(parsed.opening());
     let mut said_before = false;
     for earlier in &parsed.messages[..index] {
         if has_role(earlier, "assistant") {
             history.answered_with(earlier);
         } else {
-            said_before |= identity(earlier) == Some(anywhere);
+            said_before |= identity(earlier) == Some(words);
         }
     }
     let after_last = history.after_reply();
@@ -168,18 +181,12 @@ fn identities_sent(
         ),
         None => (Some(history.at(index)), after_last),
     };
-    Some(
-        (!said_before)
-            .then_some(anywhere)
-            .into_iter()
-            .chain(
-                [exact, reply]
-                    .into_iter()
-                    .flatten()
-                    .map(|place| identity_at(anywhere, place)),
-            )
-            .collect(),
-    )
+    let places = [exact, reply].into_iter().flatten();
+    (!said_before)
+        .then_some(words)
+        .into_iter()
+        .chain(places.map(|place| identity_at(words, place)))
+        .collect()
 }
 
 pub fn answers_a_tool_call(message: &RawValue) -> bool {
@@ -209,15 +216,7 @@ fn appended_tail(original: &[u8], injected: &[u8]) -> Option<Vec<u8>> {
     (tail.first() == Some(&b',') && tail.last() == Some(&b']')).then_some(tail)
 }
 
-pub fn capture(original: &[u8], injected: &[u8], reply: &ContinuedReply) -> Vec<InjectedBlocks> {
-    captured(original, injected, reply).unwrap_or_default()
-}
-
-fn captured(
-    original: &[u8],
-    injected: &[u8],
-    reply: &ContinuedReply,
-) -> Option<Vec<InjectedBlocks>> {
+pub fn capture(original: &[u8], injected: &[u8], reply: &ContinuedReply) -> Option<Captured> {
     let before = shape(original)?;
     let after = shape(injected)?.messages;
     if before.messages.len() != after.len() {
@@ -227,15 +226,15 @@ fn captured(
     let (os, oe) = content_span(original, before.messages[index])?;
     let (is, ie) = content_span(injected, after[index])?;
     let tail = Bytes::from(appended_tail(&original[os..oe], &injected[is..ie])?);
-    Some(
-        identities_sent(&before, index, reply)?
-            .into_iter()
-            .map(|identity| InjectedBlocks {
-                identity,
-                tail: tail.clone(),
-            })
-            .collect(),
-    )
+    let words = identity(before.messages[index])?;
+    let blocks = identities_sent(&before, index, words, reply)
+        .into_iter()
+        .map(|identity| InjectedBlocks {
+            identity,
+            tail: tail.clone(),
+        })
+        .collect();
+    Some(Captured { words, blocks })
 }
 
 fn with_tail(content: &[u8], tail: &[u8]) -> Option<Vec<u8>> {
@@ -248,13 +247,18 @@ fn with_tail(content: &[u8], tail: &[u8]) -> Option<Vec<u8>> {
     }
 }
 
-pub fn splice_all(body: &[u8], records: &HashMap<u64, InjectedBlocks>) -> Option<Spliced> {
+pub fn splice_all(
+    body: &[u8],
+    records: &HashMap<u64, InjectedBlocks>,
+    unanswered: Option<&Attempt>,
+) -> Option<Spliced> {
     let parsed = shape(body)?;
-    let plan = plan(&parsed, records);
+    let plan = plan(&parsed, records, unanswered);
     let mut out = Spliced {
         continuation: parsed.continued().is_some(),
         settled: plan.settled,
         sent_bare: plan.sent_bare,
+        tried_again: plan.tried_again,
         ..Spliced::default()
     };
     let mut cursor = 0;
