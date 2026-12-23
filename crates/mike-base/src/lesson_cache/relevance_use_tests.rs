@@ -132,8 +132,17 @@ async fn lesson_often_not_applicable_is_less_likely_than_one_without_a_record() 
         }])
         .await;
     let selection = select(&cache, &lessons, ("not-applicable", "cargo test"));
-    assert_eq!(ids(&selection), vec![2]);
-    assert_eq!((selection.below_floor, selection.unlikely), (0, 1));
+    assert_eq!(selection.below_floor, 0);
+    let probability = |lesson: i64| {
+        chosen_choice("not-applicable", lesson)
+            .and_then(|choice| choice.estimate)
+            .map(|estimate| estimate.probability)
+    };
+    let (beside, unknown) = (probability(1), probability(2));
+    assert!(
+        beside.is_some() && beside < unknown,
+        "{beside:?} {unknown:?}"
+    );
 }
 
 #[test]

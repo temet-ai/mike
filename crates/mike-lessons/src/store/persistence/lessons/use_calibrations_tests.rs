@@ -1,5 +1,3 @@
-use std::collections::HashSet;
-
 use crate::analysis::embeddings::{EmbeddingConfig, EmbeddingService};
 use crate::lesson_cache::scores::chosen_choice;
 use crate::lesson_cache::{Ask, LessonRelevance, LessonSnapshot, SessionAudience, UseWeights};
@@ -41,7 +39,7 @@ async fn calibration_after_refresh(f: &SituationFixture) -> Option<Option<i64>> 
         query: "cache invalidation",
         limit: 1,
         audience: SessionAudience::Operator,
-        topic_only: Some(&HashSet::from([1])),
+        topic_only: None,
     };
     relevance.select(&candidates, ask);
     let choice = chosen_choice(&session, 1)?;
@@ -56,7 +54,7 @@ async fn refresh_loads_adopted_calibration() -> anyhow::Result<()> {
     let adopted = f
         .handle
         .lessons()
-        .record_use_fit(&fitted(true, 0.2))
+        .record_use_fit(&fitted(true, 0.001))
         .await?;
     let refused = f
         .handle
@@ -66,7 +64,7 @@ async fn refresh_loads_adopted_calibration() -> anyhow::Result<()> {
     assert!(refused > adopted);
     let loaded = f.handle.lessons().adopted_use_calibration().await?;
     let floor = loaded.map(|adopted| (adopted.floor, adopted.weights.score));
-    assert_eq!(floor, Some((0.2, 2.0)));
+    assert_eq!(floor, Some((0.001, 2.0)));
     assert_eq!(calibration_after_refresh(&f).await, Some(Some(adopted)));
     assert!(f.handle.lessons().newest_use_fit_at().await?.is_some());
     f.db.cleanup().await
