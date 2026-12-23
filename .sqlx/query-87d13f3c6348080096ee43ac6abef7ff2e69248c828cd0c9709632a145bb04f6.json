@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT turn.id AS \"turn_id!\",\n       said.answer AS \"answer!\"\n  FROM unnest($1::bigint[]) AS turn(id)\n CROSS JOIN LATERAL (\n       SELECT string_agg(b.content, E'\\n\\n' ORDER BY b.seq_ord) AS answer\n         FROM requests.requests q\n         JOIN requests.turn_origins o ON o.id = q.turn_origin_id\n         JOIN responses.stream_blocks b ON b.request_id = q.id\n         JOIN responses.stream_block_types bt ON bt.id = b.block_type_id\n        WHERE q.operator_turn_id = turn.id\n          AND o.code NOT LIKE '%sidecar'\n          AND bt.code = 'text'\n          AND btrim(b.content) <> ''\n        GROUP BY q.id\n        ORDER BY q.id DESC\n        LIMIT 1) said\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "turn_id!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "answer!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "87d13f3c6348080096ee43ac6abef7ff2e69248c828cd0c9709632a145bb04f6"
+}

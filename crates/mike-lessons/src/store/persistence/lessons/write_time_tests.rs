@@ -46,6 +46,7 @@ async fn judge_lesson(
         .lessons()
         .create_candidate_lesson(
             NewCandidateLesson {
+                from_finds: None,
                 kind: "correction",
                 text,
                 source_turn_id: turn_id,

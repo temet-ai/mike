@@ -20,6 +20,7 @@ pub enum WriteOutcome {
     EvidenceOnly,
     AwaitingEmbedding,
     SessionHasNoProject,
+    AwaitingRepeat,
     Created { lesson_id: i64, promoted: bool },
     Reinforced { lesson_id: i64, promoted: bool },
 }
@@ -209,6 +210,7 @@ async fn create(
                 shape: Some(&assessment),
                 relations,
                 placement,
+                from_finds: None,
             },
             decision.evidence(None),
         )
@@ -242,7 +244,7 @@ pub async fn promote_waiting(
     Ok(promoted)
 }
 
-async fn maybe_promote(
+pub(super) async fn maybe_promote(
     persist: &PersistHandle,
     settings: &ProposerSettings,
     lesson_id: i64,

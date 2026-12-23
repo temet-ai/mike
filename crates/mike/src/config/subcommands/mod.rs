@@ -20,6 +20,7 @@ mod dossier_render;
 mod dossier_render_parity;
 mod envelopes;
 pub mod eval;
+mod finish_check_lessons;
 mod import_dotenv;
 mod interjections_backfill;
 mod learning;
@@ -87,6 +88,7 @@ pub enum ConfigCommand {
     Machine(machine::MachineCommand),
     OriginBackfill(OriginBackfillArgs),
     InterjectionsBackfill(InterjectionsBackfillArgs),
+    FinishCheckLessons(FinishCheckLessonsArgs),
     ResolveSessionProjects(session_projects::ResolveSessionProjectsArgs),
 }
 
@@ -176,6 +178,9 @@ async fn run_machine_command(cmd: ConfigCommand, cli: CliOverrides) -> Result<()
         ConfigCommand::OriginBackfill(args) => origin_backfill::origin_backfill(args, cli).await,
         ConfigCommand::InterjectionsBackfill(args) => {
             interjections_backfill::interjections_backfill(args, cli).await
+        }
+        ConfigCommand::FinishCheckLessons(args) => {
+            finish_check_lessons::finish_check_lessons(args, cli).await
         }
         ConfigCommand::ResolveSessionProjects(args) => {
             session_projects::resolve_session_projects(args, cli).await

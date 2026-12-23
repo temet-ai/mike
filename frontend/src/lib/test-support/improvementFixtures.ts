@@ -277,6 +277,26 @@ export const TREND_RESPONSE_ONE_JUDGE: TrendResponse = {
 	markers: []
 };
 
+/** A lesson that two sessions' own finds led to; the operator corrected nothing. */
+export const LESSON_FROM_FINDS: LessonCandidate = {
+	id: 91,
+	text: 'Before saying a change to a page is done, update the pages of the guide that describe it.',
+	kind: 'correction',
+	source: 'judge',
+	evidenceCount: 2,
+	findCount: 2,
+	foundMissing: `One thing was missing.
+
+You asked for the export button to be renamed "wherever people read about it". I had renamed it on the page and in its tests, but the guide still called it "Download". I have now changed both places in the guide and rendered it again.`,
+	correctingQuote: '(the correcting message is no longer available)',
+	createdAt: '2026-12-21T15:20:00Z',
+	sessionTitle: 'Rename the export button',
+	sessionHref: '/sessions/hash-f1f1f1',
+	turnHref: '/sessions/hash-f1f1f1/requests/88',
+	projectLabel: 'night-watch-notes',
+	askText: 'Rename the export button to "Save a copy", wherever people read about it.'
+};
+
 export const LESSON_DETAIL_RAW: LessonDetail = {
 	id: 71,
 	text: 'Leave the code better than you found it.',
@@ -334,6 +354,24 @@ export const LESSON_DETAIL_LIVE: LessonDetail = {
 	wentLiveAt: '20 Sep 2026',
 	effect: EFFECT_FEWER_CORRECTIONS,
 	outcomes: { judged: 9, used: 7, correctedAnyway: 1, ignored: 1 }
+};
+
+export const LESSON_DETAIL_FROM_FINDS: LessonDetail = {
+	...LESSON_DETAIL_RAW,
+	id: LESSON_FROM_FINDS.id,
+	text: LESSON_FROM_FINDS.text,
+	evidenceCount: LESSON_FROM_FINDS.evidenceCount,
+	findCount: LESSON_FROM_FINDS.findCount,
+	foundMissing: LESSON_FROM_FINDS.foundMissing ?? null,
+	createdAt: LESSON_FROM_FINDS.createdAt,
+	askText: LESSON_FROM_FINDS.askText,
+	assistantEndingText: 'The export button now reads "Save a copy", and its tests pass.',
+	correctingQuote: LESSON_FROM_FINDS.correctingQuote,
+	sessionTitle: LESSON_FROM_FINDS.sessionTitle,
+	sessionHref: LESSON_FROM_FINDS.sessionHref,
+	turnHref: LESSON_FROM_FINDS.turnHref,
+	judgeRationale: 'The guide that describes the page was left as it was.',
+	similarCorrections: []
 };
 
 export const LESSON_DETAIL_RETIRED: LessonDetail = {

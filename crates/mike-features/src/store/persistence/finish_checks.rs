@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
@@ -50,15 +52,45 @@ impl crate::store::persistence::dossier_repo::DossierDb<'_> {
             return Ok(Vec::new());
         }
         crate::metrics::time_db("finish_check_openings", async move {
-            Ok(sqlx::query_file_as!(
-                Opening,
+            let rows = sqlx::query_file!(
                 "src/store/persistence/finish_checks/openings.sql",
                 session_ids,
                 lead,
                 closed_since,
             )
             .fetch_all(&self.pool)
-            .await?)
+            .await?;
+            let turn_ids: Vec<i64> = rows.iter().map(|row| row.turn_id).collect();
+            let mut answers = self.turn_answers(&turn_ids).await?;
+            Ok(rows
+                .into_iter()
+                .map(|row| Opening {
+                    turn_id: row.turn_id,
+                    opening: row.opening,
+                    answer: answers.remove(&row.turn_id),
+                    recorded: row.recorded,
+                })
+                .collect())
+        })
+        .await
+    }
+
+    pub async fn turn_answers(
+        self,
+        turn_ids: &[i64],
+    ) -> Result<HashMap<i64, String>, PersistError> {
+        if turn_ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        crate::metrics::time_db("turn_answers", async move {
+            Ok(
+                sqlx::query_file!("src/store/persistence/finish_checks/answers.sql", turn_ids)
+                    .fetch_all(&self.pool)
+                    .await?
+                    .into_iter()
+                    .map(|row| (row.turn_id, row.answer))
+                    .collect(),
+            )
         })
         .await
     }
@@ -113,7 +145,7 @@ impl crate::store::persistence::dossier_repo::DossierDb<'_> {
         limit: i64,
     ) -> Result<Vec<FoundRow>, PersistError> {
         crate::metrics::time_db("list_finish_finds", async move {
-            Ok(sqlx::query_file_as!(
+            let mut found = sqlx::query_file_as!(
                 FoundRow,
                 "src/store/persistence/finish_checks/found.sql",
                 span.since,
@@ -123,7 +155,15 @@ impl crate::store::persistence::dossier_repo::DossierDb<'_> {
                 limit,
             )
             .fetch_all(&self.pool)
-            .await?)
+            .await?;
+            let turn_ids: Vec<i64> = found.iter().map(|row| row.turn_id).collect();
+            let mut answers = self.turn_answers(&turn_ids).await?;
+            for row in &mut found {
+                if let Some(answer) = answers.remove(&row.turn_id) {
+                    row.missing = answer;
+                }
+            }
+            Ok(found)
         })
         .await
     }

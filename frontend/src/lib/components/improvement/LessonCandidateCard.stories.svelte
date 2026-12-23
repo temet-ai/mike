@@ -8,7 +8,7 @@ and rejecting it with a reason leaves the band in place showing "Rejected".
 	import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 	import LessonCandidateCard from './LessonCandidateCard.svelte';
 	import type { CandidateState } from './LessonCandidateCard.svelte';
-	import { LESSON_CANDIDATES } from '$lib/test-support/improvementFixtures';
+	import { LESSON_CANDIDATES, LESSON_FROM_FINDS } from '$lib/test-support/improvementFixtures';
 	import type { RejectReason } from '$lib/api/improvement';
 
 	const { Story } = defineMeta({
@@ -105,6 +105,38 @@ and rejecting it with a reason leaves the band in place showing "Rejected".
 						onReject={(reason, note) => reject(candidate.id, reason, note)}
 					/>
 				{/each}
+			</section>
+		</div>
+	{/snippet}
+</Story>
+
+<Story
+	name="From what sessions left out"
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await expect(canvas.getByText(/Left out in/)).toBeInTheDocument();
+		await expect(canvas.queryByText('Correction')).not.toBeInTheDocument();
+		await expect(canvas.getByText('2 finds')).toBeInTheDocument();
+		await userEvent.click(canvas.getByRole('button', { name: LESSON_FROM_FINDS.text }));
+		await expect(canvas.getByText('What the session found missing')).toBeInTheDocument();
+		await expect(canvas.getByText(/rendered it again\.$/)).toBeInTheDocument();
+		await expect(canvas.queryByText(/Your (latest )?correction/)).not.toBeInTheDocument();
+		await userEvent.click(canvas.getByRole('button', { name: 'Reject' }));
+		await expect(
+			canvas.getByRole('button', { name: 'Nothing was left out here' })
+		).toBeInTheDocument();
+	}}
+>
+	{#snippet template()}
+		<div class="bg-[var(--surface-bg)] p-4">
+			<section class="edge mech-group" aria-label="Lessons waiting on you">
+				<LessonCandidateCard
+					candidate={LESSON_FROM_FINDS}
+					detailHref="/sessions/improvement/lessons/91"
+					busy={false}
+					onApprove={async () => approveSpy(LESSON_FROM_FINDS.id)}
+					onReject={async (reason, note) => rejectSpy(LESSON_FROM_FINDS.id, reason, note)}
+				/>
 			</section>
 		</div>
 	{/snippet}

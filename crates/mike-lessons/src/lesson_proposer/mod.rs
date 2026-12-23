@@ -2,6 +2,7 @@ use crate::store::persistence::lessons_repo::LessonsPersist as _;
 pub mod audience_pass;
 pub mod dedupe;
 pub mod file_guidance;
+pub mod finish_checks;
 pub mod full_pass;
 pub mod guidance;
 pub mod maintenance;
@@ -10,6 +11,7 @@ pub mod placement_pass;
 pub mod prompt;
 pub mod prompts;
 pub mod proposal_order;
+mod propose;
 pub mod purpose;
 pub mod purpose_pick;
 pub mod quiet_budget;
@@ -45,6 +47,7 @@ use crate::semantic::retrieve::{Audience, QuerySubject, RetrievedKind, Scope, Se
 use crate::store::persistence::lessons::proposals::{CorrectionCandidate, ProposalSource};
 use crate::store::persistence::{PersistError, PersistHandle};
 
+pub use finish_checks::part::FinishCheckLessons;
 pub use prompt::{ProposedLesson, SimilarCorrection};
 pub use prompts::ProposerPrompts;
 pub use quiet_budget::QuietBudget;
@@ -52,6 +55,7 @@ pub use write::WriteOutcome;
 
 pub const DEFAULT_MODEL: &str = "google/gemini-3.5-flash-lite";
 const SIMILAR_K: usize = 3;
+const CALLS_PER_TICK: usize = 40;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProposerSettings {
@@ -63,6 +67,7 @@ pub struct ProposerSettings {
     pub auto_promote_min_evidence: i64,
     pub max_chars: usize,
     pub prompts: ProposerPrompts,
+    pub finish_checks: FinishCheckLessons,
 }
 
 impl Default for ProposerSettings {
@@ -76,6 +81,7 @@ impl Default for ProposerSettings {
             auto_promote_min_evidence: 1,
             max_chars: crate::lesson_shape::DEFAULT_MAX_CHARS,
             prompts: ProposerPrompts::default(),
+            finish_checks: FinishCheckLessons::from_rows(&[]),
         }
     }
 }
@@ -125,6 +131,7 @@ impl ProposerSettings {
             .unwrap_or_else(|| DEFAULT_MODEL.to_owned());
         settings.max_chars = crate::lesson_shape::max_chars_from_rows(rows);
         settings.prompts = ProposerPrompts::from_rows(rows);
+        settings.finish_checks = FinishCheckLessons::from_rows(rows);
         settings
     }
 
@@ -154,6 +161,7 @@ pub struct ProposerReport {
     pub evidence_only: u64,
     pub awaiting_embedding: u64,
     pub awaiting_project: u64,
+    pub awaiting_repeat: u64,
     pub budget_exhausted: bool,
     pub promoted: u64,
     pub errors: u64,
@@ -169,6 +177,7 @@ impl ProposerReport {
             WriteOutcome::EvidenceOnly => self.evidence_only += 1,
             WriteOutcome::AwaitingEmbedding => self.awaiting_embedding += 1,
             WriteOutcome::SessionHasNoProject => self.awaiting_project += 1,
+            WriteOutcome::AwaitingRepeat => self.awaiting_repeat += 1,
             WriteOutcome::Created { promoted, .. } => {
                 self.created += 1;
                 self.promoted += u64::from(promoted);
@@ -258,7 +267,7 @@ async fn run_aggregate(deps: &ProposerDeps<'_>, test_candidates: bool) -> Propos
     if test_candidates {
         examine_corrections(deps, &mut report).await;
     }
-    examine_interjections(deps, &mut report).await;
+    examine_other_sources(deps, &mut report).await;
     run_maintenance(deps, &mut report).await;
     promote_waiting(deps, &mut report).await;
     report
@@ -292,9 +301,10 @@ async fn examine_corrections(deps: &ProposerDeps<'_>, report: &mut ProposerRepor
     examine_candidates(deps, report, &rows_or_log(selected)).await;
 }
 
-async fn examine_interjections(deps: &ProposerDeps<'_>, report: &mut ProposerReport) {
+async fn examine_other_sources(deps: &ProposerDeps<'_>, report: &mut ProposerReport) {
     let selected = select::select_interjections(deps.persist, deps.settings).await;
     examine_candidates(deps, report, &rows_or_log(selected)).await;
+    finish_checks::examine(deps, report).await;
 }
 
 async fn examine_candidates(
@@ -322,18 +332,11 @@ async fn examine_candidates(
     }
 }
 
-async fn reserve_candidate(
+async fn provider_is_open(
     deps: &ProposerDeps<'_>,
     candidate: &CorrectionCandidate,
     report: &mut ProposerReport,
-    daily_limit: i64,
-    calls_this_tick: &mut usize,
 ) -> bool {
-    if !candidate.is_confident(deps.settings.min_confidence) {
-        return true;
-    }
-    // A shared pause already supplies the retry deadline. Check it before
-    // charging today's allowance, even when the local limiter is also full.
     let provider = deps.llm.target().provider;
     if let Err(error) =
         crate::scoped_work::execution::check_resource(provider, LlmRole::LessonProposer).await
@@ -345,7 +348,23 @@ async fn reserve_candidate(
         report.budget_exhausted = true;
         return false;
     }
-    if *calls_this_tick >= 40 {
+    true
+}
+
+async fn reserve_candidate(
+    deps: &ProposerDeps<'_>,
+    candidate: &CorrectionCandidate,
+    report: &mut ProposerReport,
+    daily_limit: i64,
+    calls_this_tick: &mut usize,
+) -> bool {
+    if !candidate.is_confident(deps.settings.min_confidence) {
+        return true;
+    }
+    if !provider_is_open(deps, candidate, report).await {
+        return false;
+    }
+    if *calls_this_tick >= CALLS_PER_TICK {
         return false;
     }
     match reserve_call(deps.persist, daily_limit).await {
@@ -398,21 +417,7 @@ async fn process_one(
             .await
             .map_err(|e| CandidateError::Other(e.to_string()));
     }
-    let similar = similar_corrections(deps, candidate).await;
-    let similar_json = similar_to_json(&similar);
-    let shown = guidance::closest(deps, candidate).await;
-    let system = &deps.settings.prompts.proposer;
-    let (proposed, usage) =
-        prompt::call_proposer(deps.llm, system, candidate, &similar, &shown).await?;
-
-    let saved = crate::store::persistence::lessons::proposals::queue::SavedProposal {
-        candidate: candidate.clone(),
-        proposed,
-        similar: similar_json,
-        model: deps.llm.model().to_owned(),
-        cost_usd: usage.cost_usd,
-        generation_id: usage.generation_id,
-    };
+    let (saved, shown) = propose::propose(deps, candidate).await?;
     deps.persist
         .lessons()
         .save_lesson_proposal(&saved)
