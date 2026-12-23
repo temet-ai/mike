@@ -9,6 +9,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use crate::search_events::{Asked, SearchLog};
 use crate::semantic::KnowledgeState;
 use crate::store::persistence::project_knowledge::{
     KnowledgeQuery, LocationInput, ScanInput, SourceInput,
@@ -111,24 +112,25 @@ async fn answer_search(
     input: KnowledgeQuery,
     caller: CallerSession,
 ) -> Result<Json<Value>, Response> {
+    let asked = Asked::now(caller.session_id.as_deref());
     let order = ResultOrder::parse(caller.order.as_deref()).map_err(|refusal| *refusal)?;
     let detail = Detail::parse(caller.detail.as_deref()).map_err(|refusal| *refusal)?;
     if let Err(refusal) = input.window() {
         return Err((StatusCode::BAD_REQUEST, Json(json!({"error": refusal}))).into_response());
     }
     let input = KnowledgeQuery {
-        caller_session: caller.session_id.clone(),
+        caller_session: caller.session_id,
         recent: order.is_recent(),
         ..input
     };
     let found = retrieve_page(&state, &input).await?;
-    let mut log = crate::search_events::SearchLog::knowledge(&input, &found.answer);
+    let mut log = SearchLog::knowledge(&input, &found.answer);
     let mut answer = found.answer;
     if detail.is_best() {
         best_shape::best_only(&mut answer, &found.passages);
         log = log.delivered_as(&answer);
     }
-    log.record(&state, caller.session_id.as_deref());
+    log.record(&state, asked);
     Ok(Json(answer))
 }
 

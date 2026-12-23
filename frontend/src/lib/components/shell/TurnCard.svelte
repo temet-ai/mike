@@ -25,6 +25,7 @@
 	import Tooltip from '$lib/components/shared/Tooltip.svelte';
 	import MarkdownText from '$lib/components/shared/MarkdownText.svelte';
 	import { plainPreview } from '$lib/markdown/simpleMarkdown';
+	import { withoutTaggedText } from '$lib/sessionPrompt';
 	import PromptKindBadge from '$lib/components/shared/PromptKindBadge.svelte';
 	import { KIND_LABEL, isKnownKind } from '$lib/components/shared/promptKind';
 	import TurnVerdictChips from './TurnVerdictChips.svelte';
@@ -157,15 +158,7 @@
 	);
 	const whenLabel = $derived(formatClockLabel(turn.created_at, now));
 
-	const displayPrompt = $derived(
-		turn.user_prompt
-			.replace(/<system-reminder(?:\s[^>]*)?>[\s\S]*?<\/system-reminder>/g, '')
-			.replace(
-				/<[a-z][a-z0-9-]*(?::[a-z][a-z0-9-]*)?>[\s\S]*?<\/[a-z][a-z0-9-]*(?::[a-z][a-z0-9-]*)?>|<[a-z][a-z0-9-]*(?::[a-z][a-z0-9-]*)?\s*\/>/g,
-				''
-			)
-			.trim()
-	);
+	const displayPrompt = $derived(withoutTaggedText(turn.user_prompt).trim());
 	const promptPreview = $derived(splitFirstLine(displayPrompt));
 
 	const teammateMessages = $derived(
