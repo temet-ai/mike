@@ -3,7 +3,7 @@ use uuid::Uuid;
 
 use super::{expire_unused, keep_lanes_in_use, restore_stored, sweep, write_changes};
 use crate::conversation::NO_REPLY;
-use crate::injected_replay::{InjectedBlockRegistry, ReplayReport};
+use crate::injected_replay::{InjectedBlockRegistry, RecordChanges, ReplayReport};
 use crate::reminders::appender::append_block_to_last_user_message;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::TestDb;
@@ -43,7 +43,11 @@ async fn record_injection(
     if captured.is_empty() {
         bail!("the injected lesson is captured");
     }
-    write_changes(persist, machine, lane, &captured, &[]).await?;
+    let changes = RecordChanges {
+        recorded: captured,
+        sent_bare: Vec::new(),
+    };
+    write_changes(persist, machine, lane, &changes).await?;
     Ok(())
 }
 
@@ -164,15 +168,7 @@ async fn restart_after_the_same_words_went_out_bare_leaves_them_bare() -> anyhow
     record_injection(&persist, machine, &before_restart, &lane).await?;
     let said_again = br#"{"messages":[{"role":"user","content":[{"type":"text","text":"a summary"}]},{"role":"assistant","content":[{"type":"text","text":"noted"}]},{"role":"user","content":[{"type":"text","text":"do it"}]}]}"#;
     let (_, bare) = replayed(&before_restart, &lane, said_again)?;
-    let changes = &bare.changes;
-    write_changes(
-        &persist,
-        machine,
-        &lane,
-        &changes.settled,
-        &changes.sent_bare,
-    )
-    .await?;
+    write_changes(&persist, machine, &lane, &bare.changes).await?;
 
     let after_restart = InjectedBlockRegistry::default();
     restore_stored(&persist, machine, &after_restart).await?;

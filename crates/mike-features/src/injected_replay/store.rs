@@ -24,28 +24,19 @@ fn loaded_identity(stored: i64) -> u64 {
     u64::from_be_bytes(stored.to_be_bytes())
 }
 
-pub fn persist(state: &BaseState, lane: &str, records: &[InjectedBlocks]) {
-    store(state, lane, records, &[]);
-}
-
-pub fn persist_changes(state: &BaseState, lane: &str, changes: &RecordChanges) {
-    store(state, lane, &changes.settled, &changes.sent_bare);
-}
-
-fn store(state: &BaseState, lane: &str, records: &[InjectedBlocks], sent_bare: &[u64]) {
-    if records.is_empty() && sent_bare.is_empty() {
+pub fn persist(state: &BaseState, lane: &str, changes: RecordChanges) {
+    if changes == RecordChanges::default() {
         return;
     }
     let Some(persist) = state.persist().cloned() else {
         return;
     };
     let (state, lane) = (state.clone(), lane.to_owned());
-    let (records, sent_bare) = (records.to_vec(), sent_bare.to_vec());
     state.tracker.clone().spawn(async move {
         let Some(machine) = state.persist().and_then(PersistHandle::host_machine) else {
             return;
         };
-        if let Err(err) = write_changes(&persist, machine, &lane, &records, &sent_bare).await {
+        if let Err(err) = write_changes(&persist, machine, &lane, &changes).await {
             tracing::warn!(lane, error = %err, "injected replay: could not store what this request changed, so after a restart a full re-send can miss a block or repeat one");
         }
     });
@@ -55,21 +46,26 @@ async fn write_changes(
     persist: &PersistHandle,
     machine: Uuid,
     lane: &str,
-    records: &[InjectedBlocks],
-    sent_bare: &[u64],
+    changes: &RecordChanges,
 ) -> Result<(), PersistError> {
-    let (identities, tails): (Vec<i64>, Vec<Vec<u8>>) = records
+    let (identities, tails): (Vec<i64>, Vec<Vec<u8>>) = changes
+        .recorded
         .iter()
         .map(|record| (stored_identity(record.identity), record.tail().to_vec()))
         .unzip();
-    let dropped: Vec<i64> = sent_bare.iter().copied().map(stored_identity).collect();
-    persist
-        .proxy()
-        .insert_injected_replay_records(machine, lane, &identities, &tails)
-        .await?;
+    let dropped: Vec<i64> = changes
+        .sent_bare
+        .iter()
+        .copied()
+        .map(stored_identity)
+        .collect();
     persist
         .proxy()
         .delete_injected_replay_records(machine, lane, &dropped)
+        .await?;
+    persist
+        .proxy()
+        .insert_injected_replay_records(machine, lane, &identities, &tails)
         .await
 }
 

@@ -258,25 +258,24 @@ fn replay_whole_conversation_with_the_same_words_after_the_same_reply_keeps_one_
 }
 
 #[test]
-fn replay_full_resend_of_equal_prompts_after_equal_replies_finds_the_one_that_was_steered() {
+fn replay_full_resend_of_equal_prompts_after_equal_replies_keeps_one_block_in_one_place() {
     let registry = InjectedBlockRegistry::default();
     begin(&registry);
     send_bare(&registry, &continuing("msg_1", "check"));
     let steered = continuing("msg_2", "check");
     send(&registry, &steered, STEER, &answered("No change."));
-    assert_eq!(
-        replayed(&registry, LANE, &steered).1.replayed_indices,
-        vec![0]
-    );
     send_bare(&registry, &continuing("msg_3", "check"));
 
     let mut messages = vec![user("start")];
     for _ in 0..4 {
         messages.extend([assistant("No change."), user("check")]);
     }
-    let (_, report) = replayed(&registry, LANE, &whole(&messages));
+    let (_, first) = replayed(&registry, LANE, &whole(&messages));
+    messages.extend([assistant("No change."), user("check")]);
+    let (_, second) = replayed(&registry, LANE, &whole(&messages));
 
-    assert_eq!(report.replayed_indices, vec![4]);
+    assert_eq!(first.replayed_indices, vec![6]);
+    assert_eq!(second.replayed_indices, vec![6]);
 }
 
 #[test]
@@ -351,27 +350,49 @@ fn replay_steered_message_kept_by_compaction_keeps_its_block_after_a_repeat() {
 }
 
 #[test]
-fn replay_full_resend_after_a_rewind_finds_the_message_that_was_steered() {
+fn replay_refused_message_sent_whole_after_a_restart_leaves_the_earlier_repeat_alone() {
     let registry = InjectedBlockRegistry::default();
-    begin(&registry);
-    for id in ["msg_1", "msg_2", "msg_3"] {
-        send_bare(&registry, &continuing(id, "check"));
-    }
+    send_bare(&registry, &continuing("msg_3", "continue"));
     send(
         &registry,
-        &continuing("msg_1", "check"),
+        &continuing("msg_9", "continue"),
         STEER,
-        &answered("No change."),
+        &answered("nine"),
     );
-    for id in ["msg_4", "msg_5", "msg_6"] {
-        send_bare(&registry, &continuing(id, "check"));
-    }
-    let mut messages = vec![user("start")];
-    for _ in 0..5 {
-        messages.extend([assistant("No change."), user("check")]);
-    }
 
-    let (_, report) = replayed(&registry, LANE, &whole(&messages));
+    let (_, report) = replayed(
+        &registry,
+        LANE,
+        &whole(&[
+            user("start"),
+            assistant("three"),
+            user("continue"),
+            assistant("nine"),
+            user("continue"),
+        ]),
+    );
 
-    assert_eq!(report.replayed_indices, vec![2]);
+    assert_eq!(report.replayed_indices, vec![4]);
+}
+
+#[test]
+fn replay_rewound_conversation_leaves_an_earlier_repeat_bare() {
+    let registry = InjectedBlockRegistry::default();
+    let mut messages = vec![user("start"), assistant("one"), user("continue")];
+    send_bare(&registry, &whole(&messages));
+    messages.extend([assistant("two"), user("continue")]);
+    send(&registry, &whole(&messages), STEER, &NO_REPLY);
+
+    messages.truncate(4);
+    messages.push(user("look"));
+
+    send_bare(&registry, &whole(&messages));
+}
+
+#[test]
+fn replay_first_words_said_again_after_compaction_go_out_bare() {
+    let registry = InjectedBlockRegistry::default();
+    send(&registry, &whole(&[user("continue")]), STEER, &NO_REPLY);
+
+    send_bare(&registry, &whole(&[user("summary"), user("continue")]));
 }

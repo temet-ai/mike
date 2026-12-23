@@ -1,4 +1,5 @@
 mod place;
+mod plan;
 pub mod splice;
 pub mod store;
 #[cfg(test)]
@@ -14,12 +15,11 @@ use crate::conversation::ContinuedReply;
 use crate::extract::signals::RequestSignals;
 use crate::pipeline::StageBody;
 use crate::wire::manifest::AppliedStage;
-use place::ReplyCounts;
 use splice::InjectedBlocks;
 
 pub const STAGE: &str = "injected_block_replay";
 const DEFAULT_LANE_CAPACITY: usize = 256;
-const RECORDS_PER_MESSAGE: usize = 3;
+const RECORDS_PER_MESSAGE: usize = 4;
 const MAX_RECORDS_PER_LANE: usize = 1024 * RECORDS_PER_MESSAGE;
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -31,7 +31,7 @@ pub struct ReplayReport {
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct RecordChanges {
-    pub settled: Vec<InjectedBlocks>,
+    pub recorded: Vec<InjectedBlocks>,
     pub sent_bare: Vec<u64>,
 }
 
@@ -63,7 +63,6 @@ impl LaneRecords {
 
 pub struct InjectedBlockRegistry {
     lanes: DashMap<String, LaneRecords>,
-    counts: ReplyCounts,
     order: Mutex<VecDeque<String>>,
     in_use: Mutex<HashSet<String>>,
     capacity: usize,
@@ -79,7 +78,6 @@ impl InjectedBlockRegistry {
     pub fn with_capacity(capacity: usize) -> Self {
         Self {
             lanes: DashMap::new(),
-            counts: ReplyCounts::default(),
             order: Mutex::new(VecDeque::new()),
             in_use: Mutex::new(HashSet::new()),
             capacity: capacity.max(1),
@@ -87,15 +85,12 @@ impl InjectedBlockRegistry {
     }
 
     pub fn replay(&self, lane: &str, body: &[u8]) -> Option<(Bytes, ReplayReport)> {
-        if let Some(sent) = splice::sent(body) {
-            self.counts.note(lane, sent);
-        }
         let entry = self.lanes.get(lane)?;
         let spliced = splice::splice_all(body, &entry.by_identity)?;
         let held = entry.by_identity.len();
         drop(entry);
         let changes = RecordChanges {
-            settled: spliced.settled,
+            recorded: spliced.settled,
             sent_bare: spliced.sent_bare,
         };
         self.apply(lane, &changes);
@@ -115,11 +110,11 @@ impl InjectedBlockRegistry {
             return;
         }
         if let Some(mut records) = self.lanes.get_mut(lane) {
-            for record in &changes.settled {
-                records.insert(record.clone());
-            }
             for identity in &changes.sent_bare {
                 records.remove(*identity);
+            }
+            for record in &changes.recorded {
+                records.insert(record.clone());
             }
         }
     }
@@ -158,7 +153,7 @@ impl InjectedBlockRegistry {
         injected: &[u8],
         reply: &ContinuedReply,
     ) -> Vec<InjectedBlocks> {
-        let captured = splice::capture(original, injected, reply, &self.counts);
+        let captured = splice::capture(original, injected, reply);
         for record in &captured {
             self.restore(lane, record.clone());
         }
