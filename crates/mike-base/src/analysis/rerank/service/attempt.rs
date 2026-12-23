@@ -114,7 +114,7 @@ impl RerankService {
             if e.is_timeout() {
                 RerankError::Timeout(timeout_ms)
             } else {
-                RerankError::Parse(e.to_string())
+                RerankError::Parse(e.without_url().to_string())
             }
         })?;
         into_scores(parsed, documents.len())

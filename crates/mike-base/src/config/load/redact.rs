@@ -2,7 +2,8 @@ pub fn redact_url(value: &str) -> String {
     if value.trim().is_empty() {
         return String::new();
     }
-    let Some(mut url) = url::Url::parse(value).ok().filter(url::Url::has_host) else {
+    let readable = |url: &url::Url| url.has_host() && !url.path().contains('@');
+    let Some(mut url) = url::Url::parse(value).ok().filter(readable) else {
         return if is_a_plain_address(value) {
             value.to_owned()
         } else {
@@ -41,7 +42,7 @@ fn is_a_plain_address(value: &str) -> bool {
         })
     };
     (has_scheme || names_a_port())
-        && rest
+        && value
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"-._:/[]".contains(&b))
 }
@@ -115,6 +116,10 @@ mod tests {
         }
         for with_a_secret in [
             "http://ada:pw@gpu.example:99999/v1",
+            "ada:pw@http://gpu.example:7999",
+            "postgres://ada:5/pw@db.example/proxy",
+            "postgres://ada:/pw@db.example/proxy",
+            "http://ada:/pw@gpu.example/v1",
             "gpu.example:7999/v1?key=k",
             "a-token",
             "ada:pw",

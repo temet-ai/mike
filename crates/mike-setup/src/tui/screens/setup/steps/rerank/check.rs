@@ -50,13 +50,16 @@ pub(super) async fn rerank_once(base: &str) -> Result<Reply, String> {
         .json(&serde_json::json!({"model": MODEL_NAME, "query": QUERY, "documents": DOCUMENTS}))
         .send()
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| e.without_url().to_string())?;
     let status = response.status();
     if !status.is_success() {
         let body = response.text().await.unwrap_or_default();
         return Err(format!("HTTP {status}: {}", body.trim()));
     }
-    let ranked: Ranked = response.json().await.map_err(|e| e.to_string())?;
+    let ranked: Ranked = response
+        .json()
+        .await
+        .map_err(|e| e.without_url().to_string())?;
     let top = ranked
         .results
         .iter()

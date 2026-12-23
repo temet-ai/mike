@@ -57,7 +57,7 @@ Flags worth knowing:
 | `--database-url-file <FILE>` | `mike setup --mode existing` | A file only you can read, holding the database address. mike does not accept passwords as command-line arguments. |
 | `--port <PORT>` | `mike setup --mode docker` | Port for the database on your machine. Default 6666. |
 | `--image <IMAGE>` | `mike setup --mode docker` | A different database image, pinned by digest. It must run PostgreSQL 19. |
-| `--shell` | `mike print-config` | Prints the settings as shell exports. Credentials and database addresses are left out. |
+| `--shell` | `mike print-config` | Prints the settings as shell exports. Keys and database addresses are left out; the address of another service is printed as it is set, with its user and password if it has them. |
 | `--paths` | `mike print-config` | Prints the configuration, data, state and log folders as JSON, without contacting any service. |
 
 ### The database

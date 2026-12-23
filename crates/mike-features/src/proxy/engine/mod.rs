@@ -217,7 +217,12 @@ pub async fn forward_to_upstream(
         .headers(req_headers)
         .body(upstream_body)
         .build()
-        .map_err(|e| ProxyError::Internal(format!("failed to build upstream request: {e}")))?;
+        .map_err(|e| {
+            ProxyError::Internal(format!(
+                "failed to build upstream request: {}",
+                e.without_url()
+            ))
+        })?;
     let upstream_resp = super::upstream::send_with_retry(&state.client, upstream_req)
         .await
         .map_err(ProxyError::UpstreamConnect)?;
