@@ -3,6 +3,7 @@ use bytes::Bytes;
 use super::body::continues_a_thread;
 use super::{NOTICES, Removed, Seen, memory, scan_body};
 use crate::pipeline::{RequestStage, StageBody, StageContext, is_session_own_lane};
+use crate::store::models::ThreadLink;
 use crate::wire::manifest::AppliedStage;
 
 const STAGE: &str = "repeated_notices";
@@ -20,15 +21,19 @@ impl RequestStage for RepeatedNoticesStage {
     }
 
     async fn apply(&self, ctx: &StageContext<'_>, body: &mut StageBody) {
-        let Some(remembered) = memory::seen_by(ctx.session_id) else {
+        let asked_after = ThreadLink::from_body(body.body())
+            .filter(ThreadLink::continues)
+            .and_then(|thread| thread.previous_message_id);
+        let Some(remembered) = memory::seen_at(ctx.session_id, asked_after.as_deref()) else {
             body.record_unchanged(STAGE, STAGE, "repeated_notices_state_unknown");
             return;
         };
         let Some(scanned) = scan_body(body.body(), remembered) else {
-            forget_when_the_history_holds_none(ctx.session_id, remembered, body.body());
+            remember_what_the_history_holds(ctx.session_id, remembered, body.body());
             body.record_unchanged(STAGE, STAGE, "repeated_notices_none");
             return;
         };
+        memory::remember_asked(ctx.session_id, asked_after.as_deref(), remembered);
         memory::remember(ctx.session_id, scanned.seen);
         let Some(thinned) = scanned.thinned else {
             body.record_unchanged(STAGE, STAGE, unchanged_reason(scanned.seen));
@@ -67,9 +72,15 @@ fn unchanged_reason(seen: Seen) -> &'static str {
     }
 }
 
-fn forget_when_the_history_holds_none(session_id: &str, remembered: Seen, raw: &[u8]) {
-    if remembered != Seen::default() && !continues_a_thread(raw) {
-        memory::remember(session_id, Seen::default());
+fn remember_what_the_history_holds(session_id: &str, seen_before: Seen, raw: &[u8]) {
+    let seen_now = memory::seen_by(session_id).unwrap_or_default();
+    let held = if continues_a_thread(raw) {
+        std::array::from_fn(|notice| seen_before[notice] && seen_now[notice])
+    } else {
+        Seen::default()
+    };
+    if held != seen_now {
+        memory::remember(session_id, held);
     }
 }
 
