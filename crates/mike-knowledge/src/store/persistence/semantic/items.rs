@@ -454,7 +454,8 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
                           SELECT 1 FROM memory.semantic_items i
                            WHERE i.operator_turn_id = t.id
                              AND i.kind IN ('turn_prompt', 'turn_ending')
-                             AND i.embedder_key = $1)"#,
+                             AND i.embedder_key = $1
+                             AND NOT i.data ? 'build_again')"#,
                 embedder_key,
             )
             .fetch_one(&self.pool)

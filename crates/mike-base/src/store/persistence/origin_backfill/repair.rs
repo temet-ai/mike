@@ -310,6 +310,7 @@ async fn repair_sessions(
         .iter()
         .map(|row| row.request_id)
         .chain(followed)
+        .chain(relabelled.request_ids.iter().copied())
         .collect();
     changed.extend(turns_now_holding(tx, &touched).await?);
     let turns_shortened = settle(tx, splits, &changed).await?;

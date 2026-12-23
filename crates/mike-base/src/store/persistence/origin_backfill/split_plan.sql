@@ -1,17 +1,22 @@
--- For each request that should start a turn ($1, opened by $2): the session's newest turn before it,
--- whether that turn was still running, and where the new turn ends. A new turn cut out of a running
--- one ends with the next turn or where the running one ended. When that one had already ended, or
--- the main session went on after its end (an abort), the new turn ends with the next turn or, when
--- nothing came for $3, that long after its last request, as the idle reap would have ended it. A
--- prompt typed into a turn still open, or whose new turn would not have ended yet, waits for a later
--- run. $4 are the requests about to be re-labelled as the main session's. A turn that an agent's
--- request opened is no turn of the main session and bounds nothing. A request that already starts a
--- turn is left out, so running this again plans nothing.
+-- For each request that should start a turn ($1, opened by $2): the session's newest turn before
+-- it, whether that turn was still running, and where the new turn ends. A new turn cut out of a
+-- running one ends with the next turn or where the running one ended. When that one had already
+-- ended, or the main session went on after its end (an abort), or an agent's request had ended it,
+-- the new turn ends with the next turn or, when nothing came for $3, that long after its last
+-- request, as the idle reap would have ended it. A prompt typed into a turn still open, or whose
+-- new turn would not have ended yet, waits for a later run. $4 are the requests about to be re-
+-- labelled as the main session's. A turn that an agent's request opened is no turn of the main
+-- session and bounds nothing. A request that already starts a turn is left out, so running this
+-- again plans nothing.
 WITH openers AS MATERIALIZED (
     SELECT r.id AS request_id, r.session_id, r.created_at, x.opened_by,
            before.id AS before_turn_id, before.evidence_request_id AS before_evidence_id,
            CASE WHEN before.closed_at > r.created_at THEN before.closed_at END AS ran_until,
-           (before.id IS NOT NULL AND before.closed_at IS NULL) AS waits
+           (before.id IS NOT NULL AND before.closed_at IS NULL) AS waits,
+           EXISTS (SELECT 1
+                     FROM memory.operator_turns a
+                    WHERE a.start_request_id = before.evidence_request_id
+                      AND a.opened_by = 'agent') AS ended_by_an_agent
       FROM unnest($1::bigint[], $2::text[]) AS x(id, opened_by)
       JOIN requests.requests r ON r.id = x.id
       LEFT JOIN LATERAL (
@@ -54,7 +59,9 @@ WITH openers AS MATERIALIZED (
               AND (b.next_start_id IS NULL OR r.id < b.next_start_id)
      ) seen
      CROSS JOIN LATERAL (
-           SELECT coalesce(o.ran_until >= coalesce(seen.last_main_at, o.created_at), FALSE) AS on_time
+           SELECT NOT o.ended_by_an_agent
+                  AND coalesce(o.ran_until >= coalesce(seen.last_main_at, o.created_at), FALSE)
+                  AS on_time
      ) run
 )
 SELECT request_id AS "request_id!", session_id AS "session_id!", opened_by AS "opened_by!",

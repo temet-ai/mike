@@ -176,32 +176,67 @@ async fn repair_prompt_of_a_session_still_at_work_waits_for_a_later_run() -> any
 
 #[tokio::test]
 async fn repair_turn_an_agent_opened_does_not_end_the_typed_prompts_turn() -> anyhow::Result<()> {
+    for (goes_on, last_request) in [(true, 903_705), (false, 903_703)] {
+        let Some(s) = Session::new().await? else {
+            return Ok(());
+        };
+        for (prompt_id, id, origin, prompt) in [
+            ("p-1", 903_701, "primary", "start"),
+            ("p-2", 903_703, "subagent", "and the header"),
+            ("p-9", 903_704, "primary", "look for the header"),
+            ("p-2", 903_705, "primary", ""),
+            ("p-3", 903_706, "primary", "thanks"),
+        ] {
+            if id != 903_705 || goes_on {
+                s.capture(s.request_of(prompt_id, id, origin, prompt))
+                    .await?;
+            }
+        }
+        sqlx::query(
+            "WITH agent AS (
+                 UPDATE requests.requests SET claude_code_agent_id = 'a9', turn_origin_id = o.id
+                   FROM requests.turn_origins o
+                  WHERE o.code = 'subagent' AND requests.id = 903704)
+             UPDATE memory.operator_turns SET opened_by = 'agent' WHERE start_request_id = 903704",
+        )
+        .execute(&s.handle.pool)
+        .await?;
+        assert_eq!(s.end_of(903_701).await?.2, Some(903_704));
+
+        assert_eq!(s.repair().await?.turns_opened, 1);
+        assert_eq!(s.turn_start_of(903_704).await?, Some(903_704));
+        assert_eq!(s.turn_start_of(last_request).await?, Some(903_703));
+        assert_eq!(s.end_of(903_701).await?, (903_701, 703, Some(903_703)));
+        assert_eq!(
+            s.end_of(903_703).await?,
+            (i64::try_from(last_request)?, 706, Some(903_706)),
+            "the session goes on: {goes_on}"
+        );
+        s.db.cleanup().await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn repair_loop_requests_that_only_get_a_new_label_move_their_turns_last_request()
+-> anyhow::Result<()> {
     let Some(s) = Session::new().await? else {
         return Ok(());
     };
-    for (prompt_id, id, origin, prompt) in [
-        ("p-1", 903_701, "primary", "start"),
-        ("p-2", 903_703, "subagent", "and the header"),
-        ("p-9", 903_704, "primary", "look for the header"),
-        ("p-2", 903_705, "primary", ""),
-        ("p-3", 903_706, "primary", "thanks"),
+    for (id, origin, prompt) in [
+        (903_801, "primary", "start"),
+        (903_802, "subagent", ""),
+        (903_803, "subagent", ""),
+        (903_804, "primary", "next"),
     ] {
-        s.capture(s.request_of(prompt_id, id, origin, prompt))
-            .await?;
+        s.capture(s.request_of("p-1", id, origin, prompt)).await?;
     }
-    sqlx::query(
-        "WITH agent AS (
-             UPDATE requests.requests SET claude_code_agent_id = 'a9', turn_origin_id = o.id
-               FROM requests.turn_origins o WHERE o.code = 'subagent' AND requests.id = 903704)
-         UPDATE memory.operator_turns SET opened_by = 'agent' WHERE start_request_id = 903704",
-    )
-    .execute(&s.handle.pool)
-    .await?;
+    assert_eq!(s.turn_start_of(903_803).await?, Some(903_801));
+    assert_eq!(s.end_of(903_801).await?, (903_801, 804, Some(903_804)));
 
-    assert_eq!(s.repair().await?.turns_opened, 1);
-    assert_eq!(s.turn_start_of(903_704).await?, Some(903_704));
-    assert_eq!(s.turn_start_of(903_705).await?, Some(903_703));
-    assert_eq!(s.end_of(903_703).await?, (903_705, 706, Some(903_706)));
+    let outcome = s.repair().await?;
+    assert_eq!((outcome.relabelled, outcome.turns_opened), (2, 0));
+    assert_eq!(s.end_of(903_801).await?, (903_803, 804, Some(903_804)));
     s.db.cleanup().await?;
     Ok(())
 }
