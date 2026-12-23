@@ -138,10 +138,19 @@ rules:
         - /api/launch-ledger/sessions/{}/turn
         # An agent asks it with curl; no file here names the path.
         - /api/learning-loop
-        # Read or written by hand over HTTP; no page, tool or script here calls them.
+        # Read outside this repository, by TemeT, temet-work and the ask-kit mike kit.
+        - /api/interjections
+        - /api/interjections/weekly
         - /api/machines/{}
+        - /api/state/measures
+        # Asked or posted by hand over HTTP: the weekly check of supply verdicts, and a session
+        # that grades decisions.
         - /api/supplied-items/hand-check
         - /api/supplied-items/{}/hand-check
+        - /api/decisions/records/{}/outcome
+        # The web page was meant to report its errors here and does not yet; Wright's check
+        # page_client_errors reads them.
+        - /api/wright/client-errors
         # For the learning promoter, which does not post to them now; their owner has not
         # decided whether they stay.
         - /api/learning/skill-outcomes
