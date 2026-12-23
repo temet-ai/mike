@@ -166,3 +166,81 @@ fn read_without_a_boundary_follows_a_link_and_with_one_does_not() -> anyhow::Res
     assert!(!stays_within(Some(&at.root), &link));
     Ok(())
 }
+
+fn git(folder: &Path, args: &[&str]) -> anyhow::Result<()> {
+    let done = std::process::Command::new("git")
+        .arg("-C")
+        .arg(folder)
+        .args(args)
+        .output()?;
+    anyhow::ensure!(
+        done.status.success(),
+        "{}",
+        String::from_utf8_lossy(&done.stderr)
+    );
+    Ok(())
+}
+
+fn read_through_links(at: &Fixture, path: &str) -> Result<Vec<u8>, PathError> {
+    read_within(Some(&at.root), &at.root.join(path), 100)
+}
+
+#[test]
+fn read_within_follows_a_link_placed_on_this_machine_and_none_the_repository_brought()
+-> anyhow::Result<()> {
+    let at = fixture()?;
+    let nested = at.root.join("nested");
+    std::fs::create_dir(&nested)?;
+    for name in ["placed", "brought", "nested/brought"] {
+        symlink(&at.outside, at.root.join(name))?;
+    }
+    symlink(at.outside.join("b.md"), at.root.join("file.md"))?;
+    symlink("brought", at.root.join("to-brought"))?;
+    symlink("placed", at.root.join("to-placed"))?;
+    assert!(read_through_links(&at, "placed/b.md").is_err(), "no git");
+    for folder in [&nested, &at.root] {
+        git(folder, &["init", "-q"])?;
+    }
+    git(&nested, &["add", "brought"])?;
+    git(&at.root, &["add", "brought"])?;
+    std::fs::write(at.root.join(".gitignore"), "placed\n")?;
+
+    for path in ["placed/b.md", "file.md", "to-placed/b.md"] {
+        assert_eq!(read_through_links(&at, path)?, b"outside", "{path}");
+        let strict = read(&at.root, wanted(path), 100);
+        assert!(matches!(strict, Err(PathError::Outside { .. })), "{path}");
+    }
+    for path in [
+        "brought/b.md",
+        "nested/brought/b.md",
+        "to-brought/b.md",
+        "../project-other/b.md",
+    ] {
+        let refused = read_through_links(&at, path);
+        assert!(
+            matches!(refused, Err(PathError::Outside { .. })),
+            "{path}: {refused:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn read_within_stays_in_the_folder_a_placed_link_names() -> anyhow::Result<()> {
+    let at = fixture()?;
+    git(&at.root, &["init", "-q"])?;
+    let further = at.outside.with_file_name("further.md");
+    std::fs::write(&further, "further")?;
+    symlink(&further, at.outside.join("c.md"))?;
+    symlink(&at.outside, at.root.join("placed"))?;
+    for path in ["placed/c.md", "placed/../further.md"] {
+        let refused = read_through_links(&at, path);
+        assert!(
+            matches!(refused, Err(PathError::Outside { .. })),
+            "{path}: {refused:?}"
+        );
+    }
+    let held = holder(&at.root, &at.root.join("placed"))?;
+    assert_eq!(held.folder, at.outside.canonicalize()?);
+    Ok(())
+}

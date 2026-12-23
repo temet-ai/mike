@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use super::declared::{DeclaredError, DeclaredSource, parse, read};
+use super::linked_source_db_tests::git;
 
 fn parse_text(text: &str) -> Result<Vec<DeclaredSource>, DeclaredError> {
     parse(
@@ -114,5 +115,25 @@ async fn read_leaves_out_what_leads_outside_the_repository_and_keeps_the_rest() 
     std::fs::rename(&config, outside.join("knowledge.json"))?;
     std::os::unix::fs::symlink(outside.join("knowledge.json"), &config)?;
     assert_eq!(read(&repo.to_string_lossy()).await?, Vec::new());
+    Ok(())
+}
+
+#[tokio::test]
+async fn read_keeps_a_linked_source_until_the_link_is_part_of_the_repository() -> anyhow::Result<()>
+{
+    let dir = tempfile::tempdir()?;
+    let (repo, outside) = (dir.path().join("repo"), dir.path().join("outside"));
+    std::fs::create_dir_all(repo.join(".mike"))?;
+    std::fs::create_dir_all(&outside)?;
+    std::fs::write(
+        repo.join(".mike/knowledge.json"),
+        r#"{"sources":[{"name":"artifacts","path":"artifacts"}]}"#,
+    )?;
+    std::os::unix::fs::symlink(&outside, repo.join("artifacts"))?;
+    let root = repo.to_string_lossy().into_owned();
+    git(&repo, &["init", "-q"])?;
+    assert_eq!(read(&root).await?.len(), 1);
+    git(&repo, &["add", "artifacts"])?;
+    assert!(read(&root).await?.is_empty());
     Ok(())
 }

@@ -382,7 +382,7 @@ impl<'a> Skipped<'a> {
         let Some(folder) = self.boundary else {
             return false;
         };
-        match inside::resolve(folder, path) {
+        match inside::holder(folder, path) {
             Err(reason @ PathError::Outside { .. }) => {
                 self.reasons.push(reason);
                 true

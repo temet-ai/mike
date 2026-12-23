@@ -58,7 +58,7 @@ fn worklogs_in_checkout(checkout: &Path) -> Vec<WorklogFile> {
                 .and_then(|name| name.to_str())
                 .map(str::to_owned);
             if let Some(slug) = slug
-                && inside::open(checkout, &path).is_ok()
+                && inside::open_within(Some(checkout), &path).is_ok()
                 && !found.iter().any(|file| file.slug == slug)
             {
                 found.push(WorklogFile { slug, path });

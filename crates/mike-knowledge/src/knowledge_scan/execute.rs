@@ -1,5 +1,7 @@
 use super::{
-    declared, delta, machine,
+    declared, delta,
+    files::ScanError,
+    machine,
     sync::{Spec, boundary, builtin_specs},
 };
 use crate::location_work::Subject;
@@ -7,6 +9,7 @@ use crate::store::persistence::knowledge_work::{Claim, Cost};
 use crate::store::persistence::project_knowledge::SourceOwner;
 use crate::store::persistence::{PersistError, PersistHandle};
 use crate::workspace::checkout_watch::facts;
+use crate::workspace::inside::{self, PathError};
 use std::path::{Path, PathBuf};
 
 #[derive(Default, Debug)]
@@ -154,6 +157,14 @@ impl Claim {
     }
 }
 
+fn holding_folder(checkout: PathBuf, root: &Path) -> Result<PathBuf, ScanError> {
+    match inside::holder(&checkout, root) {
+        Ok(held) => Ok(held.folder),
+        Err(PathError::Outside { .. }) => Ok(checkout),
+        Err(error) => Err(error.into()),
+    }
+}
+
 async fn source(
     db: &PersistHandle,
     home: &Path,
@@ -181,6 +192,9 @@ async fn source(
     let audit = job.audit;
     let folder = boundary(spec.kind, job.checkout.as_deref(), home);
     let delta = tokio::task::spawn_blocking(move || {
+        let folder = folder
+            .map(|checkout| holding_folder(checkout, &spec.root))
+            .transpose()?;
         delta::collect(&spec, folder.as_deref(), previous, &dirty, audit)
     })
     .await??;

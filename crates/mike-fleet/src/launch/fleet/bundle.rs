@@ -49,28 +49,27 @@ pub fn home() -> PathBuf {
     crate::config::paths::live_install_guard::home().unwrap_or_else(|| PathBuf::from("/"))
 }
 
-pub fn paths_for(repo: &str) -> FleetPaths {
-    let state = default_state_dir(&home());
+pub fn paths_for(repo: &str) -> Result<FleetPaths, String> {
+    paths_in(repo, &default_state_dir(&home())).map_err(|error| {
+        tracing::warn!(repo, %error, "fleet: a file of the project's own cannot be used, so no seat is started or briefed with the built-in one");
+        format!("a fleet file of the project cannot be used: {error}")
+    })
+}
+
+fn paths_in(repo: &str, state: &Path) -> Result<FleetPaths, PathError> {
     let text = |name: &str| {
-        resolve_file(repo, &state, name)
-            .unwrap_or_else(|error| {
-                tracing::warn!(repo, name, %error, "fleet: the project's own file cannot be used; the built-in one is");
-                Some(state.join(name))
-            })
-            .unwrap_or_else(|| Path::new(repo).join(FLEET_DIR).join(name))
-            .to_string_lossy()
-            .into_owned()
+        resolve_file(repo, state, name).map(|found| {
+            found
+                .unwrap_or_else(|| Path::new(repo).join(FLEET_DIR).join(name))
+                .to_string_lossy()
+                .into_owned()
+        })
     };
-    FleetPaths {
-        rules: text("rules.md"),
-        checks: text("outcome-checks.sh"),
-        project: project_file(repo, PROJECT_FILE)
-            .unwrap_or_else(|error| {
-                tracing::warn!(repo, name = PROJECT_FILE, %error, "fleet: the project's own file cannot be used");
-                None
-            })
-            .map(|p| p.to_string_lossy().into_owned()),
-    }
+    Ok(FleetPaths {
+        rules: text("rules.md")?,
+        checks: text("outcome-checks.sh")?,
+        project: project_file(repo, PROJECT_FILE)?.map(|p| p.to_string_lossy().into_owned()),
+    })
 }
 
 pub fn generic_agent(name: &str) -> Option<&'static str> {
@@ -327,6 +326,28 @@ mod tests {
             Some(state.join("worker-contract.md")),
             "a contract named by its repository path falls back to mike's copy"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn paths_of_a_project_whose_own_rules_are_refused_never_name_the_built_in_ones()
+    -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let (repo, state) = (dir.path().join("repo"), dir.path().join("state"));
+        std::fs::create_dir_all(repo.join(FLEET_DIR))?;
+        install_files(&state).map_err(anyhow::Error::msg)?;
+        let repo_text = repo.to_string_lossy().into_owned();
+        let built_in = state.join("rules.md").to_string_lossy().into_owned();
+        assert_eq!(paths_in(&repo_text, &state)?.rules, built_in);
+        std::fs::write(dir.path().join("far.md"), "somebody else's rules")?;
+        std::os::unix::fs::symlink(
+            dir.path().join("far.md"),
+            repo.join(FLEET_DIR).join("rules.md"),
+        )?;
+        assert!(matches!(
+            paths_in(&repo_text, &state),
+            Err(PathError::Outside { .. })
+        ));
         Ok(())
     }
 

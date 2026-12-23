@@ -140,7 +140,7 @@ pub async fn read(location_root: &str) -> Result<Vec<DeclaredSource>, DeclaredEr
 }
 
 fn stays_in_checkout(root: &Path, source: &DeclaredSource) -> bool {
-    match inside::resolve(root, &source.root) {
+    match inside::holder(root, &source.root) {
         Err(error @ PathError::Outside { .. }) => {
             tracing::warn!(source = source.name, %error, "knowledge scan: a declared source was left out");
             false

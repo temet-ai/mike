@@ -63,7 +63,7 @@ pub(super) fn leads_outside(checkout: &Path, path: &Path, state: &Path) -> bool 
     }
     match inside::writable(checkout, path) {
         Err(PathError::Outside { .. }) => true,
-        Err(PathError::Link(_)) => !inside::stays_within(Some(checkout), path),
+        Err(PathError::Link(_)) => inside::resolve(checkout, path).is_err(),
         Err(error) => error.is_missing() && checkout.exists(),
         Ok(_) => false,
     }

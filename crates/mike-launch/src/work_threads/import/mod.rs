@@ -104,7 +104,7 @@ fn read_one(
         registry: entry,
         file_date: file_date(&file.path),
     };
-    match inside::read(repo, &file.path, MAX_WORKLOG_BYTES) {
+    match inside::read_within(Some(repo), &file.path, MAX_WORKLOG_BYTES) {
         Ok(bytes) => {
             let mut parsed = parse_worklog(&ctx, &String::from_utf8_lossy(&bytes));
             if std::str::from_utf8(&bytes).is_err() {

@@ -5,6 +5,7 @@ use std::path::{Component, Path, PathBuf};
 
 use rustix::fs::{Mode, OFlags};
 
+use super::placed_link;
 use crate::owner_only_file::anchored::open_at;
 
 pub const TEXT_LIMIT: u64 = 1024 * 1024;
@@ -119,9 +120,70 @@ pub fn open_regular(path: &Path) -> Result<File, PathError> {
     regular(file, path)
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub struct Held {
+    pub folder: PathBuf,
+    pub path: PathBuf,
+}
+
+pub fn holder(root: &Path, path: &Path) -> Result<Held, PathError> {
+    let base = canonical(root)?;
+    match resolve_in(&base, path) {
+        Ok(resolved) => Ok(Held {
+            folder: base,
+            path: resolved,
+        }),
+        Err(refused @ PathError::Outside { .. }) => placed_here(root, &base, path)?.ok_or(refused),
+        Err(error) => Err(error),
+    }
+}
+
+fn placed_here(root: &Path, base: &Path, path: &Path) -> Result<Option<Held>, PathError> {
+    let wanted = root.join(path);
+    let Ok(relative) = wanted
+        .strip_prefix(root)
+        .or_else(|_| wanted.strip_prefix(base))
+    else {
+        return Ok(None);
+    };
+    let mut at = base.to_path_buf();
+    let mut parts = relative.components();
+    while let Some(Component::Normal(name)) = parts.next() {
+        let named = at.join(name);
+        let real = canonical(&named)?;
+        if real.starts_with(base) {
+            at = real;
+            continue;
+        }
+        let link = placed_link::leaving(base, &named).map_err(io_at(path))?;
+        let untracked = link.map(|link| placed_link::is_untracked(&link));
+        if !untracked.transpose().map_err(io_at(path))?.unwrap_or(false) {
+            return Ok(None);
+        }
+        let rest = parts.as_path();
+        let folder = if real.is_dir() {
+            real.as_path()
+        } else {
+            real.parent().unwrap_or(&real)
+        };
+        let target = match rest.as_os_str().is_empty() {
+            true => real.clone(),
+            false => real.join(rest),
+        };
+        return Ok(Some(Held {
+            folder: folder.to_path_buf(),
+            path: resolve_in(folder, &target)?,
+        }));
+    }
+    Ok(None)
+}
+
 pub fn open_within(boundary: Option<&Path>, path: &Path) -> Result<File, PathError> {
     match boundary {
-        Some(folder) => open(folder, path),
+        Some(folder) => {
+            let held = holder(folder, path)?;
+            open(&held.folder, &held.path)
+        }
         None => open_regular(path),
     }
 }
@@ -131,7 +193,7 @@ pub fn read_within(boundary: Option<&Path>, path: &Path, limit: u64) -> Result<V
 }
 
 pub fn stays_within(boundary: Option<&Path>, path: &Path) -> bool {
-    boundary.is_none_or(|folder| resolve(folder, path).is_ok())
+    boundary.is_none_or(|folder| holder(folder, path).is_ok())
 }
 
 pub fn read_open(file: &File, path: &Path, limit: u64) -> Result<Vec<u8>, PathError> {
@@ -173,10 +235,11 @@ pub async fn load_within(
     path: &Path,
     limit: u64,
 ) -> Result<Vec<u8>, PathError> {
-    match boundary {
-        Some(folder) => load(folder, path, limit).await,
-        None => load_regular(path, limit).await,
-    }
+    let (boundary, wanted) = (boundary.map(Path::to_path_buf), path.to_path_buf());
+    off_thread(path, move || {
+        read_within(boundary.as_deref(), &wanted, limit)
+    })
+    .await
 }
 
 pub async fn load_regular(path: &Path, limit: u64) -> Result<Vec<u8>, PathError> {
