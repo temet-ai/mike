@@ -242,11 +242,6 @@ pub async fn load_within(
     .await
 }
 
-pub async fn load_regular(path: &Path, limit: u64) -> Result<Vec<u8>, PathError> {
-    let wanted = path.to_path_buf();
-    off_thread(path, move || read_regular(&wanted, limit)).await
-}
-
 async fn off_thread(
     path: &Path,
     read: impl FnOnce() -> Result<Vec<u8>, PathError> + Send + 'static,
