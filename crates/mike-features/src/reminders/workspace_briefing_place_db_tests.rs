@@ -171,7 +171,10 @@ async fn briefing_of_a_session_whose_place_left_memory_after_it_registered_is_re
     let text = tokio::time::timeout(PATIENCE, async {
         loop {
             match briefing_text(&env, session, &root).await {
-                Err(NO_PROJECT) => tokio::time::sleep(BETWEEN_REQUESTS).await,
+                Err(NO_PROJECT) => {
+                    tokio::time::sleep(BETWEEN_REQUESTS).await;
+                    env.state.session_places.forget(&session.to_string());
+                }
                 rendered => return rendered,
             }
         }
