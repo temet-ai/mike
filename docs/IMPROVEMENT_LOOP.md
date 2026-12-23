@@ -162,7 +162,8 @@ keeps its text. A lesson the operator wrote for one project is compared only wit
 
 A lesson whose finds all come from one project stays in it. When they come from two or more projects,
 or from a session without one, the lesson is shared: its topic becomes `shared:<topic>`
-(`shared:before-stopping` when it had none), and every project gets it. The prompts say that the text
+(`shared:before-stopping` when it had none), and every project gets it, unless a document already
+carries it (placement `nowhere`, or an accepted rule or agent text). The prompts say that the text
 is the session's own finding, so a lesson from it does not claim that the operator said anything. Finds
 have their own daily call limit, `finish_check_lessons.max_per_day` (default `100`, `0` reads none).
 `mike finish-check-lessons` prints the groups, the lessons it would write, the distances and what the

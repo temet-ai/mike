@@ -47,7 +47,8 @@ not need automatic lesson proposals, a judge model or embeddings to record this 
 
 Keep the topic ordinary (`install-page`) for this example. A topic starting with `shared:`
 explicitly shares an accepted rule across projects; use that only when you want that wider
-scope. Setting `agent_name` instead restricts automatic delivery to that persona, rather
+scope. A shared lesson that repeats a rule file or a memory file mike was shown is left to that
+file, and is not sent as text in any project while the `recall_injector` switch is on. Setting `agent_name` instead restricts automatic delivery to that persona, rather
 than the primary session.
 
 A third way needs a model provider and is off by default: with the `judge_lessons` switch

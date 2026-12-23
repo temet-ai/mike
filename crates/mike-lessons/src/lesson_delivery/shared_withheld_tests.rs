@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use super::*;
@@ -53,10 +53,16 @@ fn ask(snapshot: &LessonSnapshot, content_only: bool) -> PromptLessons<'_> {
     }
 }
 
+struct Reminder {
+    text: String,
+    lesson_ids: Vec<i64>,
+    topic_withheld: i32,
+}
+
 async fn proxy_reminder(
     snapshot: &LessonSnapshot,
     recall_injector_enabled: bool,
-) -> anyhow::Result<(String, Vec<i64>)> {
+) -> anyhow::Result<Reminder> {
     let cfg = RemindersConfig {
         inject_lessons: true,
         max_lessons_to_inject: 1,
@@ -84,15 +90,25 @@ async fn proxy_reminder(
         None,
     )
     .await;
-    match counted.outcome {
+    let topic_withheld = counted
+        .supply
+        .ok_or_else(|| anyhow::anyhow!("the proxy route counted nothing"))?
+        .tally
+        .topic_withheld;
+    let (text, lesson_ids) = match counted.outcome {
         RemindersOutcome::Appended {
             reminder_text,
             source_finding_ids,
             ..
-        } => Ok((reminder_text, source_finding_ids)),
-        RemindersOutcome::Unchanged => Ok((String::new(), Vec::new())),
-        other => Err(anyhow::anyhow!("unexpected outcome {other:?}")),
-    }
+        } => (reminder_text, source_finding_ids),
+        RemindersOutcome::Unchanged => (String::new(), Vec::new()),
+        other => return Err(anyhow::anyhow!("unexpected outcome {other:?}")),
+    };
+    Ok(Reminder {
+        text,
+        lesson_ids,
+        topic_withheld,
+    })
 }
 
 #[test]
@@ -114,17 +130,24 @@ async fn shared_lesson_covered_by_a_rule_is_left_out_of_the_proxy_reminder() -> 
     let snapshot =
         with_covered_shared_lesson(vec![("run the migration on a copy first", None, false)]);
 
-    let (text, ids) = proxy_reminder(&snapshot, true).await?;
-    let (recall_off_text, recall_off_ids) = proxy_reminder(&snapshot, false).await?;
+    let recall_on = proxy_reminder(&snapshot, true).await?;
+    let recall_off = proxy_reminder(&snapshot, false).await?;
 
+    let text = &recall_on.text;
     assert!(!text.contains(SHARED_TEXT), "{text}");
     assert!(
         text.contains("run the migration on a copy first"),
         "the withheld lesson took the only place: {text:?}"
     );
-    assert_eq!(ids, [1]);
-    assert!(recall_off_text.contains(SHARED_TEXT), "{recall_off_text}");
-    assert_eq!(recall_off_ids, [SHARED_ID]);
+    assert_eq!(recall_on.lesson_ids, [1]);
+    assert_eq!(recall_on.topic_withheld, 1);
+    assert!(
+        recall_off.text.contains(SHARED_TEXT),
+        "{:?}",
+        recall_off.text
+    );
+    assert_eq!(recall_off.lesson_ids, [SHARED_ID]);
+    assert_eq!(recall_off.topic_withheld, 0);
     Ok(())
 }
 
@@ -133,10 +156,34 @@ async fn shared_lesson_covered_by_a_rule_alone_leaves_the_proxy_reminder_empty()
 -> anyhow::Result<()> {
     let snapshot = with_covered_shared_lesson(Vec::new());
 
-    let (text, ids) = proxy_reminder(&snapshot, true).await?;
+    let reminder = proxy_reminder(&snapshot, true).await?;
 
-    assert_eq!(text, "");
-    assert!(ids.is_empty(), "{ids:?}");
+    assert_eq!(reminder.text, "");
+    assert_eq!(reminder.lesson_ids, Vec::<i64>::new());
+    assert_eq!(reminder.topic_withheld, 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn shared_lesson_covered_by_a_rule_is_named_by_its_topic_in_its_own_project()
+-> anyhow::Result<()> {
+    let mut snapshot = with_covered_shared_lesson(Vec::new());
+    let mut own = snapshot.shared[0].clone();
+    own.topic = Some("shared:merging".to_owned());
+    snapshot.by_project = HashMap::from([(PROJECT, vec![own])]);
+
+    let reminder = proxy_reminder(&snapshot, true).await?;
+
+    assert!(
+        reminder.text.contains("shared:merging"),
+        "{:?}",
+        reminder.text
+    );
+    assert!(!reminder.text.contains(SHARED_TEXT), "{:?}", reminder.text);
+    assert_eq!(reminder.lesson_ids, Vec::<i64>::new());
+    let mod_route = select_counted(ask(&snapshot, true));
+    assert_eq!(mod_route.lessons, []);
+    assert_eq!(mod_route.tally.topic_withheld, 1);
     Ok(())
 }
 
