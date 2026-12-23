@@ -7246,7 +7246,7 @@ its turn. Owned by the fleet crate (`store/persistence/conditions/`); the `condi
 | `machine_uuid` | `UUID NOT NULL` | the machine whose worker evaluates and fires it; no FK |
 | `created_by_session` | `UUID NULL` | the registering session (soft reference) |
 | `project_id` | `BIGINT NULL` | FK to `projects.projects(id)` ON DELETE CASCADE; set from the session or `project` |
-| `thread_slug` | `TEXT NULL` | work thread whose state is added to the delivered text |
+| `thread_slug` | `TEXT NULL` | work thread whose state is added to the delivered text; a project merge moves it with `project_id` and follows a thread the merge renamed |
 | `kind` | `TEXT NOT NULL` | CHECK in `time`, `session_turn_ended`, `session_ended`, `fleet_event`, `sql` |
 | `spec` | `JSONB NOT NULL DEFAULT '{}'` | the kind's parameters, decoded whole in Rust |
 | `not_before` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | evaluated from here; earlier events do not count |
