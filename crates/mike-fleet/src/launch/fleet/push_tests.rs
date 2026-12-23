@@ -1,6 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use super::push::{check_pushable_with, dry_run, git_said, push, retry_with_helper};
+use super::push::{
+    check_pushable_with, dry_run, fetch_origin, git_said, push, push_once, retry_with_helper,
+};
 
 async fn said(dir: &Path, args: &[&str]) -> anyhow::Result<String> {
     git_said(&dir.to_string_lossy(), args)
@@ -125,6 +127,37 @@ async fn a_credential_failure_without_gh_logged_in_stays_a_failure_in_gits_words
         )
         .await
         .is_err()
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_branch_that_reads_as_an_option_never_reaches_git() -> anyhow::Result<()> {
+    let s = scratch(true).await?;
+    let repo = s.fleet.to_string_lossy().into_owned();
+    for outcome in [
+        dry_run(&repo, "--tags").await,
+        check_pushable_with(&repo, "--tags", true).await,
+        push_once(&repo, "--tags").await,
+        fetch_origin(&repo, "--tags").await,
+    ] {
+        assert_eq!(
+            outcome,
+            Err("`--tags` is not a branch name git accepts".to_owned())
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_branch_that_names_another_destination_pushes_nothing() -> anyhow::Result<()> {
+    let s = scratch(true).await?;
+    let repo = s.fleet.to_string_lossy().into_owned();
+    let refused = push(&repo, "main:other").await;
+    let on_the_remote = said(&s.fleet, &["ls-remote", "origin"]).await?;
+    assert!(
+        refused.is_err() && on_the_remote.is_empty(),
+        "{refused:?}, and the remote holds {on_the_remote:?}"
     );
     Ok(())
 }

@@ -114,7 +114,7 @@ impl LaunchSpec {
         }
         if let Some(staged) = brief.as_ref().filter(|b| b.mode != BriefMode::Note) {
             args.extend(read_permission(staged));
-            args.push(staged.delivered.clone());
+            args.push(prompt_argument(&staged.delivered));
         }
 
         let model = claude_args::read_value(&split.claude_args, "--model");
@@ -195,10 +195,18 @@ impl LaunchSpec {
             if self.flags.runtime == crate::runtime::RuntimeKind::Claude {
                 self.args.extend(read_permission(&demoted));
             }
-            self.args.push(demoted.delivered.clone());
+            self.args.push(prompt_argument(&demoted.delivered));
         }
         self.brief = Some(demoted);
         Ok(())
+    }
+}
+
+pub(crate) fn prompt_argument(prompt: &str) -> String {
+    if prompt.starts_with('-') {
+        format!(" {prompt}")
+    } else {
+        prompt.to_owned()
     }
 }
 
