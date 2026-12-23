@@ -57,7 +57,8 @@ pub(super) async fn unused_search(
         .handle
         .knowledge()
         .record_search_event(&NewSearchEvent {
-            session,
+            caller: session,
+            asked_at: chrono::Utc::now(),
             tool: "search_project_knowledge",
             query: "cache",
             kind_filter: None,
@@ -65,10 +66,16 @@ pub(super) async fn unused_search(
             rerank_state: "reranked",
         })
         .await?;
-    sqlx::query("UPDATE memory.search_events SET used_final_at = now() WHERE id = $1")
-        .bind(id)
-        .execute(harness.handle.pool())
-        .await?;
+    sqlx::query(
+        "UPDATE memory.search_events
+            SET used_final_at = now(),
+                session_id = (SELECT id FROM sessions.sessions WHERE session_uuid = $2)
+          WHERE id = $1",
+    )
+    .bind(id)
+    .bind(session)
+    .execute(harness.handle.pool())
+    .await?;
     Ok(id)
 }
 

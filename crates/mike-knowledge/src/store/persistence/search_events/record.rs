@@ -1,10 +1,12 @@
+use chrono::{DateTime, Utc};
 use serde_json::Value;
 use uuid::Uuid;
 
 use crate::store::persistence::PersistError;
 
 pub struct NewSearchEvent<'a> {
-    pub session: Option<Uuid>,
+    pub caller: Option<Uuid>,
+    pub asked_at: DateTime<Utc>,
     pub tool: &'a str,
     pub query: &'a str,
     pub kind_filter: Option<&'a str>,
@@ -19,7 +21,8 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
     ) -> Result<i64, PersistError> {
         let id = sqlx::query_file_scalar!(
             "src/store/persistence/search_events/record.sql",
-            event.session,
+            event.caller,
+            event.asked_at,
             event.tool,
             event.query,
             event.kind_filter,
@@ -28,6 +31,7 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
         )
         .fetch_one(self.pool())
         .await?;
+        self.attribute_search_caller(id).await?;
         Ok(id)
     }
 }
