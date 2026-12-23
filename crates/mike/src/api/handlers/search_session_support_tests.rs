@@ -74,7 +74,8 @@ impl Fixture {
                 is_tool_loop, status_id, params, last_user_message, human_prompt,
                 turn_type_id, turn_origin_id, request_envelope, created_at
              )
-             SELECT $1, $2, rm.id, '/v1/messages', false, 0, false, rs.id, '{}'::jsonb,
+             SELECT $1, $2, rm.id, '/v1/messages', false, 0, false, rs.id,
+                    '{"thinking_enabled": false}'::jsonb,
                     '', '', rtt.id, rto.id, $3, $4
              FROM requests.methods rm, requests.statuses rs,
                   requests.turn_types rtt, requests.turn_origins rto
