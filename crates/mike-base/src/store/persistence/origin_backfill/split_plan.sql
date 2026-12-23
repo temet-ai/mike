@@ -48,12 +48,14 @@ WITH openers AS MATERIALIZED (
       LEFT JOIN requests.requests next_start ON next_start.id = b.next_start_id
      CROSS JOIN LATERAL (
            SELECT max(greatest(r.created_at, r.completed_at)) AS last_at,
-                  max(greatest(r.created_at, r.completed_at)) FILTER (
+                  max(CASE WHEN status.code = 'error' THEN r.created_at
+                           ELSE greatest(r.created_at, r.completed_at) END) FILTER (
                       WHERE r.id = ANY($4::bigint[])
                          OR (origin.code IN ('primary', 'primary_first')
                              AND r.claude_code_agent_id IS NULL)) AS last_main_at
              FROM requests.requests r
              JOIN requests.turn_origins origin ON origin.id = r.turn_origin_id
+             JOIN requests.statuses status ON status.id = r.status_id
             WHERE r.session_id = o.session_id
               AND r.id >= o.request_id
               AND (b.next_start_id IS NULL OR r.id < b.next_start_id)
