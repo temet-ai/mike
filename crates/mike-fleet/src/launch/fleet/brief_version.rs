@@ -101,6 +101,7 @@ pub fn parts_line(parts: &[GivenPart]) -> String {
     format!("{PARTS_LINE}{}", given.join("; "))
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 pub fn parts_in(brief: &str) -> Vec<GivenPart> {
     let Some(at) = brief.rfind(PARTS_LINE) else {
         return Vec::new();
@@ -112,6 +113,7 @@ pub fn parts_in(brief: &str) -> Vec<GivenPart> {
     line.split(';').filter_map(given_part).collect()
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 fn given_part(text: &str) -> Option<GivenPart> {
     let mut words = text.split_whitespace();
     let part = words.next()?.to_string();
@@ -124,6 +126,7 @@ fn given_part(text: &str) -> Option<GivenPart> {
     })
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 pub fn task_part_version_in(brief: &str) -> Option<i64> {
     parts_in(brief)
         .into_iter()

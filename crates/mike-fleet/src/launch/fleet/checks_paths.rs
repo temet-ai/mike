@@ -420,6 +420,7 @@ fn overlaps(def: &FleetDefinition, done: &BTreeSet<String>) -> BTreeSet<Overlap>
     found
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 pub fn changed_overlaps(before: &FleetDefinition, after: &FleetDefinition) -> Vec<Missing> {
     changed_overlaps_done(before, after, &BTreeSet::new())
 }

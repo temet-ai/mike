@@ -143,6 +143,7 @@ impl SessionVectorSweepOutcome {
     }
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 pub async fn refresh_session_vectors(
     persist: &PersistHandle,
     embedding_service: &EmbeddingService,

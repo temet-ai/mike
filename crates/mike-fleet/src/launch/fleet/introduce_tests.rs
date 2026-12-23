@@ -227,29 +227,6 @@ fn an_edit_during_the_first_run_or_inside_the_second_command_means_the_first_res
     ));
 }
 
-#[test]
-fn changes_are_counted_once_per_path_between_the_two_runs() {
-    let change = |path: &str, when: &str| ChangedPathRow {
-        path: path.into(),
-        seen_at: at(when),
-    };
-    let changed = vec![
-        change("a.py", "2026-10-01T09:59:00Z"),
-        change("a.py", "2026-10-01T10:01:00Z"),
-        change("a.py", "2026-10-01T10:02:00Z"),
-        change("b.py", "2026-10-01T10:04:00Z"),
-        change("c.py", "2026-10-01T10:06:00Z"),
-    ];
-    assert_eq!(
-        changed_between(
-            &changed,
-            at("2026-10-01T10:00:00Z"),
-            at("2026-10-01T10:05:00Z")
-        ),
-        2
-    );
-}
-
 pub fn measured_repeats(slow: &[SlowCommandRow], wrappers: &[String]) -> Vec<Repeat> {
     let timings = slow
         .iter()

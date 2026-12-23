@@ -36,10 +36,12 @@ impl CountedLessons {
     }
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 pub async fn apply_session_lessons(req: SessionLessonsRequest<'_>) -> RemindersOutcome {
     apply_session_lessons_with_floor(req, &[], None).await
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 pub async fn apply_session_lessons_with_floor(
     req: SessionLessonsRequest<'_>,
     captured_prompts: &[String],

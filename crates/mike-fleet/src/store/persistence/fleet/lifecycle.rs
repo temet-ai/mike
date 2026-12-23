@@ -7,6 +7,7 @@ use super::lifecycle_completion::run_settled;
 use crate::store::persistence::PersistError;
 
 impl crate::store::persistence::fleet_repo::FleetDb<'_> {
+    #[cfg(any(test, feature = "test-seams"))]
     pub async fn set_fleet_state_guarded(
         self,
         fleet_uuid: Uuid,

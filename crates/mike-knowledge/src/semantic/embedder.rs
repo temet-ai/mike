@@ -1,8 +1,6 @@
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde::{Deserialize, Serialize};
 
-use crate::analysis::embeddings::EmbeddingConfig;
-
 pub const CANARY_VERSION: &str = "canary-v1";
 pub const PREFIX_VERSION: &str = "doc-prefix-v1";
 pub const SAME_EMBEDDER_MIN_COSINE: f64 = 0.9999;
@@ -106,10 +104,6 @@ pub fn same_embedder(stored: &EmbedderShape<'_>, seen: &EmbedderShape<'_>) -> bo
             .iter()
             .zip(&seen.canaries.vectors)
             .all(|(a, b)| cosine(a, b) >= SAME_EMBEDDER_MIN_COSINE)
-}
-
-pub fn snapshot_differs(a: &EmbeddingConfig, b: &EmbeddingConfig) -> bool {
-    a.model != b.model || a.url != b.url || a.chunk_max_chars != b.chunk_max_chars
 }
 
 pub fn verify_passes(cosines: &[f64]) -> bool {

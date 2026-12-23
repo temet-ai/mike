@@ -61,6 +61,7 @@ impl Seated {
         self
     }
 
+    #[cfg(any(test, feature = "test-seams"))]
     pub fn with_everything(mut self, session: Uuid, name: &str) -> Self {
         self.live.insert(
             session,
