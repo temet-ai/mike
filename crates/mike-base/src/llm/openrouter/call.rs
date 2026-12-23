@@ -156,7 +156,7 @@ impl OpenRouterClient {
                 if e.is_timeout() {
                     LlmError::Timeout
                 } else {
-                    LlmError::Transport(e.to_string())
+                    LlmError::Transport(e.without_url().to_string())
                 }
             })?;
 
@@ -164,7 +164,7 @@ impl OpenRouterClient {
         let body = resp
             .text()
             .await
-            .map_err(|e| LlmError::Transport(e.to_string()))?;
+            .map_err(|e| LlmError::Transport(e.without_url().to_string()))?;
         Ok(RawResponse { status, body })
     }
 

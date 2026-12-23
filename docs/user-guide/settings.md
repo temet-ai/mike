@@ -331,7 +331,7 @@ These are source-verified controls, not proof your running build contains the ch
 
 If you want to post in Wright's conversation or use an eligible undo, run
 `mike wright pair --open` in your own terminal. It opens the page and prints no credential.
-Without `--open` it prints a URL that carries one. Do not paste that URL into chat, a GitHub
+Without `--open` it shows a URL that carries one in your terminal. Do not paste that URL into chat, a GitHub
 issue or a shared terminal log.
 The page stores the token in browser local storage and removes it from the address bar;
 that removal does not revoke the credential. Pair only a browser profile you control.

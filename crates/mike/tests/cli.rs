@@ -30,3 +30,6 @@ mod local_bind;
 
 #[path = "cli/setup.rs"]
 mod setup;
+#[cfg(unix)]
+#[path = "cli/wright_pair.rs"]
+mod wright_pair;

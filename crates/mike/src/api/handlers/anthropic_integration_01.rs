@@ -21,7 +21,7 @@ pub(crate) async fn probe_anthropic_key(
             "Anthropic rejected the key (HTTP {})",
             resp.status().as_u16()
         )),
-        Err(e) => Err(format!("request to Anthropic failed: {e}")),
+        Err(e) => Err(format!("request to Anthropic failed: {}", e.without_url())),
     }
 }
 
