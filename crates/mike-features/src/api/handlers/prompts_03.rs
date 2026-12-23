@@ -1,4 +1,5 @@
 use super::*;
+use crate::bounded_regex::bounded_regex;
 use crate::store::persistence::proxy_repo::ProxyPersist as _;
 
 pub async fn list_prompt_composition_revisions(
