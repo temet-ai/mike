@@ -22,15 +22,20 @@ pub(super) async fn last_result(
     shape: Shape,
 ) -> Result<RepeatsResponse, PersistError> {
     let last = persist.eval().repeat_result(shape.weeks).await?;
-    let shown = last.and_then(|kept| Some((kept.age, readable(kept.result, shape)?)));
-    let Some((age, result)) = shown else {
-        renew_behind(state, persist, shape, Duration::ZERO);
-        return without_asking(state, persist, shape).await;
+    let (due_after, shown) = match last {
+        None => (Some(RENEW_AFTER), None),
+        Some(kept) => match readable(kept.result, shape) {
+            None => (Some(Duration::ZERO), None),
+            result => ((kept.age >= RENEW_AFTER).then_some(RENEW_AFTER), result),
+        },
     };
-    if age >= RENEW_AFTER {
-        renew_behind(state, persist, shape, RENEW_AFTER);
+    if let Some(due_after) = due_after {
+        renew_behind(state, persist, shape, due_after);
     }
-    Ok(result)
+    match shown {
+        Some(result) => Ok(result),
+        None => without_asking(state, persist, shape).await,
+    }
 }
 
 pub(super) async fn without_asking(
