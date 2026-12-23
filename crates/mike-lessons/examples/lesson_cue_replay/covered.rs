@@ -20,7 +20,7 @@ fn nearest<'a>(turn: &'a Turn, lessons: &'a [Lesson]) -> Option<Nearest<'a>> {
     let correction = turn.correction.as_deref()?;
     let pool: Vec<&InjectableLesson> = lessons
         .iter()
-        .filter(|lesson| lesson.reaches(turn))
+        .filter(|lesson| lesson.could_cover(turn))
         .map(|lesson| &lesson.injectable)
         .collect();
     let words = LessonRelevance::default();
@@ -41,12 +41,18 @@ fn nearest<'a>(turn: &'a Turn, lessons: &'a [Lesson]) -> Option<Nearest<'a>> {
 pub async fn print_candidates(
     persist: &PersistHandle,
     window: Window,
+    checked: &[Pair],
     show: bool,
 ) -> anyhow::Result<()> {
     let turns = data::turns_between(persist, window, None).await?;
     let lessons = data::lessons(persist, &[], "").await?;
+    let judged = judged(checked);
     let mut found = 0;
-    for near in turns.iter().filter_map(|turn| nearest(turn, &lessons)) {
+    for near in turns
+        .iter()
+        .filter(|turn| !judged.contains(&turn.id))
+        .filter_map(|turn| nearest(turn, &lessons))
+    {
         found += 1;
         println!("{}", serde_json::to_string(&near.pair)?);
         if show {
@@ -57,7 +63,7 @@ pub async fn print_candidates(
         }
     }
     eprintln!(
-        "{} corrected turns, {found} with an earlier lesson in the same project that shares words with the correction.",
+        "{} corrected turns; {found} not checked yet have a lesson that shares words with the correction.",
         turns.len()
     );
     Ok(())
@@ -71,11 +77,7 @@ pub async fn print_supplied(
     let turns = data::turns_between(persist, window, None).await?;
     let lessons = data::lessons(persist, &[], "").await?;
     let in_window: HashSet<i64> = turns.iter().map(|turn| turn.id).collect();
-    let judged: HashSet<i64> = checked
-        .iter()
-        .filter(|pair| pair.confirmed.is_some())
-        .map(|pair| pair.turn)
-        .collect();
+    let judged = judged(checked);
     let confirmed: Vec<Pair> = checked
         .iter()
         .filter(|pair| pair.confirmed == Some(true) && in_window.contains(&pair.turn))
@@ -105,6 +107,14 @@ pub async fn print_supplied(
         println!("{}", supplied_row(name, pairs, &given));
     }
     Ok(())
+}
+
+fn judged(checked: &[Pair]) -> HashSet<i64> {
+    checked
+        .iter()
+        .filter(|pair| pair.confirmed.is_some())
+        .map(|pair| pair.turn)
+        .collect()
 }
 
 fn supplied_row(name: &str, pairs: &[Pair], given: &[Supply]) -> String {

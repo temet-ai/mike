@@ -1,4 +1,5 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::pin::pin;
 
 use anyhow::Context as _;
 use futures::stream::{self, StreamExt as _, TryStreamExt as _};
@@ -14,14 +15,14 @@ use mike_lessons::store::persistence::reconstruct::ServedBody;
 use mike_lessons::store::retention::RetentionPolicy;
 
 use super::data::{Lesson, Turn, TurnRequest};
-use super::steps::{StepTexts, step_texts};
+use super::steps::{StepTexts, captured_call, step_texts};
 
-const READS_AT_ONCE: usize = 8;
-const TOP: usize = 3;
+const READS_AT_ONCE: usize = 4;
+const GIVEN_AT_ONCE: usize = 10;
 const QUERY_PROMPTS: usize = 3;
 const MODEL: &str = "replay";
 const EMBED_HELP: &str = "the embedding service gave no vector; --words-only leaves it out, \
---allow-remote lets one on another machine have the prompts and commands of the replayed turns";
+--allow-remote lets one on another machine have the replayed prompts and commands if mike's settings allow it too";
 
 pub struct Replay {
     pub persist: PersistHandle,
@@ -30,7 +31,6 @@ pub struct Replay {
 }
 
 pub struct Asked {
-    request_id: i64,
     is_tool_loop: bool,
     prompts: String,
     step: String,
@@ -38,6 +38,7 @@ pub struct Asked {
 }
 
 type Query = fn(&Asked) -> String;
+pub type Column = (usize, usize);
 
 pub const QUERIES: [(&str, Query); 4] = [
     ("the last three prompts", |asked| asked.prompts.clone()),
@@ -53,8 +54,8 @@ pub struct Seen {
     pub requests: usize,
     pub tool_steps: usize,
     pub mistake_named: bool,
-    pub ranks: BTreeMap<(usize, usize), usize>,
-    pub passed: BTreeMap<(usize, usize), usize>,
+    pub ranks: BTreeMap<Column, usize>,
+    pub passed: BTreeMap<Column, usize>,
 }
 
 struct Loaded {
@@ -65,10 +66,8 @@ struct Loaded {
 
 async fn loaded(persist: &PersistHandle, request: TurnRequest) -> anyhow::Result<Loaded> {
     let id = u64::try_from(request.request_id)?;
-    let (captured, body) = tokio::try_join!(
-        persist.fetch_request_by_id(id),
-        persist.fetch_request_body_by_id(id),
-    )?;
+    let captured = persist.fetch_request_by_id(id).await?;
+    let body = persist.fetch_request_body_by_id(id).await?;
     Ok(Loaded {
         request,
         captured,
@@ -80,64 +79,47 @@ impl Replay {
     fn pool(&self, turn: &Turn, covering: Option<i64>) -> Vec<&Lesson> {
         self.lessons
             .iter()
-            .filter(|lesson| lesson.reaches(turn) || Some(lesson.injectable.id) == covering)
+            .filter(|lesson| lesson.offered_to(turn) || Some(lesson.injectable.id) == covering)
             .collect()
     }
 
     async fn asked(&self, requests: &[TurnRequest], session: &str) -> anyhow::Result<Vec<Asked>> {
-        let loaded: Vec<Loaded> = stream::iter(requests.to_vec())
-            .map(|request| loaded(&self.persist, request))
-            .buffered(READS_AT_ONCE)
-            .try_collect()
-            .await?;
+        let mut loading = pin!(
+            stream::iter(requests.to_vec())
+                .map(|request| loaded(&self.persist, request))
+                .buffered(READS_AT_ONCE)
+        );
         let mut store = RequestStore::new(RetentionPolicy::default());
         let mut asked = Vec::new();
         let mut steps = String::new();
-        let mut newest_calls = Vec::new();
-        for Loaded {
+        let mut calls = Vec::new();
+        while let Some(Loaded {
             request,
             captured,
             body,
-        } in loaded
+        }) = loading.try_next().await?
         {
-            let Some(body) = body.filter(|_| request.in_turn) else {
-                captured.map(|captured| store.insert(captured));
-                continue;
-            };
-            let before = RequestId::from_raw(u64::try_from(request.request_id)?);
-            let earlier = store.main_lane_prompts(session, before, QUERY_PROMPTS);
-            let StepTexts {
-                newest,
-                since_prompt,
-            } = step_texts(&body.bytes, &newest_calls);
-            steps = continued(&steps, since_prompt);
-            asked.push(Asked {
-                request_id: request.request_id,
-                is_tool_loop: request.is_tool_loop,
-                prompts: conversation_ask(&body.bytes, &earlier).query,
-                step: newest,
-                steps: steps.clone(),
-            });
+            if let Some(body) = body.filter(|_| request.in_turn) {
+                let before = RequestId::from_raw(u64::try_from(request.request_id)?);
+                let earlier = store.main_lane_prompts(session, before, QUERY_PROMPTS);
+                let StepTexts {
+                    newest,
+                    since_prompt,
+                } = step_texts(&body.bytes, &calls);
+                steps = continued(&steps, since_prompt);
+                asked.push(Asked {
+                    is_tool_loop: request.is_tool_loop,
+                    prompts: conversation_ask(&body.bytes, &earlier).query,
+                    step: newest,
+                    steps: steps.clone(),
+                });
+            }
             if let Some(captured) = captured {
-                newest_calls.clone_from(&captured.tool_calls);
+                calls.extend(captured.tool_calls.iter().cloned());
                 store.insert(captured);
             }
         }
         Ok(asked)
-    }
-
-    pub async fn calls_answered(
-        &self,
-        turn: &Turn,
-        requests: &[TurnRequest],
-    ) -> anyhow::Result<Vec<(i64, String)>> {
-        let asked = self.asked(requests, &turn.session).await?;
-        let next = asked.iter().skip(1).map(|request| request.step.clone());
-        Ok(asked
-            .iter()
-            .map(|request| request.request_id)
-            .zip(next)
-            .collect())
     }
 
     async fn with_vectors(&self, pool: &[&Lesson]) -> LessonRelevance {
@@ -177,10 +159,9 @@ impl Replay {
     ) -> anyhow::Result<Seen> {
         let asked = self.asked(requests, &turn.session).await?;
         let pool = self.pool(turn, covering);
-        let lessons: Vec<&InjectableLesson> =
-            pool.iter().map(|lesson| &lesson.injectable).collect();
         let with_vectors = self.with_vectors(&pool).await;
         let words = LessonRelevance::default();
+        let mut given: HashMap<Column, HashSet<i64>> = HashMap::new();
         let mut seen = Seen {
             requests: asked.len(),
             ..Seen::default()
@@ -191,8 +172,15 @@ impl Replay {
                 let text = text_of(request);
                 self.embed(&with_vectors, &text).await?;
                 for (scoring, relevance) in [&with_vectors, &words].into_iter().enumerate() {
-                    let chosen = picked(relevance, &lessons, &turn.session, &text);
+                    let given = given.entry((query, scoring)).or_default();
+                    let left: Vec<&InjectableLesson> = pool
+                        .iter()
+                        .map(|lesson| &lesson.injectable)
+                        .filter(|lesson| !given.contains(&lesson.id))
+                        .collect();
+                    let chosen = picked(relevance, &left, &turn.session, &text);
                     seen.note((query, scoring), &chosen, covering, request.is_tool_loop);
+                    given.extend(chosen.into_iter().filter(|id| Some(*id) != covering));
                 }
             }
         }
@@ -201,13 +189,7 @@ impl Replay {
 }
 
 impl Seen {
-    fn note(
-        &mut self,
-        at: (usize, usize),
-        chosen: &[i64],
-        covering: Option<i64>,
-        is_tool_loop: bool,
-    ) {
+    fn note(&mut self, at: Column, chosen: &[i64], covering: Option<i64>, is_tool_loop: bool) {
         if let Some(rank) = covering.and_then(|id| chosen.iter().position(|chosen| *chosen == id)) {
             let best = self.ranks.entry(at).or_insert(rank);
             *best = rank.min(*best);
@@ -216,6 +198,26 @@ impl Seen {
             *self.passed.entry(at).or_default() += 1;
         }
     }
+}
+
+pub async fn calls_made(
+    persist: &PersistHandle,
+    requests: &[TurnRequest],
+) -> anyhow::Result<Vec<(i64, Vec<String>)>> {
+    let mut made = Vec::new();
+    for request in requests.iter().filter(|request| request.in_turn) {
+        let captured = persist
+            .fetch_request_by_id(u64::try_from(request.request_id)?)
+            .await?;
+        let calls = captured
+            .map(|captured| captured.tool_calls)
+            .unwrap_or_default();
+        made.push((
+            request.request_id,
+            calls.iter().map(captured_call).collect(),
+        ));
+    }
+    Ok(made)
 }
 
 fn continued(earlier: &str, now: String) -> String {
@@ -243,7 +245,7 @@ pub fn picked(
             Ask {
                 session,
                 query,
-                limit: TOP,
+                limit: GIVEN_AT_ONCE,
                 audience: SessionAudience::Operator,
             },
         )

@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -9,7 +9,7 @@ use futures::stream::{self, StreamExt as _, TryStreamExt as _};
 use mike_lessons::analysis::embeddings::EmbeddingService;
 use mike_lessons::store::persistence::PersistHandle;
 
-use data::{Pair, Turn, TurnRequest};
+use data::{Lesson, Pair, Turn, TurnRequest};
 use matcher::{QUERIES, Replay, Seen};
 
 #[path = "lesson_cue_replay/covered.rs"]
@@ -37,7 +37,7 @@ struct Args {
     unconfirmed: bool,
     #[arg(long)]
     candidates: bool,
-    #[arg(long)]
+    #[arg(long, requires = "candidates")]
     show: bool,
     #[arg(long)]
     steps: Option<i64>,
@@ -47,7 +47,7 @@ struct Args {
     until: Option<NaiveDate>,
     #[arg(long, default_value_t = 30)]
     days: u64,
-    #[arg(long, default_value_t = 60)]
+    #[arg(long, default_value_t = 60, value_parser = clap::value_parser!(i64).range(0..))]
     uncorrected: i64,
     #[arg(long)]
     words_only: bool,
@@ -63,7 +63,8 @@ async fn main() -> anyhow::Result<()> {
     })?;
     let persist = PersistHandle::connect_read_only(&url).await?;
     if args.candidates {
-        return covered::print_candidates(&persist, window(&args)?, args.show).await;
+        let checked = data::read_pairs(&args.pairs)?;
+        return covered::print_candidates(&persist, window(&args)?, &checked, args.show).await;
     }
     if let Some(turn) = args.steps {
         return print_steps(persist, turn).await;
@@ -126,7 +127,7 @@ fn before_mistake(requests: Vec<TurnRequest>, pair: &Pair) -> Vec<TurnRequest> {
         .collect()
 }
 
-async fn replay(args: &Args, persist: PersistHandle) -> anyhow::Result<()> {
+fn pairs_to_replay(args: &Args) -> anyhow::Result<Vec<Pair>> {
     let pairs: Vec<Pair> = data::read_pairs(&args.pairs)?
         .into_iter()
         .filter(|pair| pair.confirmed.unwrap_or(args.unconfirmed))
@@ -136,6 +137,38 @@ async fn replay(args: &Args, persist: PersistHandle) -> anyhow::Result<()> {
         "no confirmed pair in {}; --unconfirmed replays the others",
         args.pairs.display()
     );
+    Ok(pairs)
+}
+
+fn work_of(
+    pair: Pair,
+    turns: &HashMap<i64, Turn>,
+    lessons: &[Lesson],
+    asked: &HashMap<i64, Vec<TurnRequest>>,
+) -> anyhow::Result<Work> {
+    let turn = turns.get(&pair.turn).context("no such turn")?.clone();
+    ensure!(
+        lessons.iter().any(|l| l.injectable.id == pair.lesson),
+        "no such lesson, or it is one of an agent's own"
+    );
+    let requests = asked.get(&pair.turn).cloned().unwrap_or_default();
+    if let Some(mistake) = pair.last_request() {
+        ensure!(
+            requests
+                .iter()
+                .any(|r| r.in_turn && r.request_id == mistake),
+            "request {mistake} is not one of the turn's main requests"
+        );
+    }
+    Ok(Work {
+        turn,
+        requests: before_mistake(requests, &pair),
+        pair: Some(pair),
+    })
+}
+
+async fn replay(args: &Args, persist: PersistHandle) -> anyhow::Result<()> {
+    let pairs = pairs_to_replay(args)?;
     let embedder = match args.words_only {
         true => None,
         false => Some(data::embedder(&persist, args.allow_remote).await?),
@@ -154,18 +187,15 @@ async fn replay(args: &Args, persist: PersistHandle) -> anyhow::Result<()> {
         .chain(accepted.iter().map(|t| t.id))
         .collect();
     let mut asked = data::requests(&persist, &all).await?;
-    let covered = pairs
-        .iter()
-        .filter_map(|pair| {
-            let turn = by_id.get(&pair.turn)?.clone();
-            let requests = asked.get(&pair.turn).cloned().unwrap_or_default();
-            Some(Work {
-                turn,
-                requests: before_mistake(requests, pair),
-                pair: Some(pair.clone()),
-            })
-        })
-        .collect();
+    let mut covered = Vec::new();
+    for pair in pairs {
+        let named = format!("turn {}, lesson {}", pair.turn, pair.lesson);
+        match work_of(pair, &by_id, &lessons, &asked) {
+            Ok(work) => covered.push(work),
+            Err(reason) => eprintln!("left out: {named}: {reason}"),
+        }
+    }
+    ensure!(!covered.is_empty(), "no pair is left to replay");
     let plain = accepted
         .into_iter()
         .map(|turn| {
@@ -183,8 +213,12 @@ async fn replay(args: &Args, persist: PersistHandle) -> anyhow::Result<()> {
         lessons,
     });
     let covered = replayed(&replay, covered).await?;
-    let plain = replayed(&replay, plain).await?;
-    print_pairs(&pairs, &covered);
+    let plain: Vec<Seen> = replayed(&replay, plain)
+        .await?
+        .into_iter()
+        .filter(|seen| seen.requests > 0)
+        .collect();
+    print_pairs(&covered);
     let (named, unnamed): (Vec<Seen>, Vec<Seen>) =
         covered.into_iter().partition(|seen| seen.mistake_named);
     for (title, turns) in [(BEFORE_THE_MISTAKE, named), (WHOLE_TURN, unnamed)] {
@@ -198,33 +232,25 @@ async fn replay(args: &Args, persist: PersistHandle) -> anyhow::Result<()> {
 
 async fn print_steps(persist: PersistHandle, id: i64) -> anyhow::Result<()> {
     let turns = data::turns(&persist, &[id]).await?;
-    let turn = turns.get(&id).context("no such turn")?;
+    ensure!(turns.contains_key(&id), "no such turn");
     let mut asked = data::requests(&persist, &[id]).await?;
     let requests = asked.remove(&id).unwrap_or_default();
-    let replay = Replay {
-        persist,
-        embedder: None,
-        lessons: Vec::new(),
-    };
-    for (request, calls) in replay.calls_answered(turn, &requests).await? {
-        eprintln!(
-            "request {request} was answered with:\n  {}",
-            calls.replace('\n', "\n  ")
-        );
+    for (request, calls) in matcher::calls_made(&persist, &requests).await? {
+        let calls = match calls.is_empty() {
+            true => "no tool call".to_owned(),
+            false => calls.join("\n  "),
+        };
+        eprintln!("request {request} was answered with:\n  {calls}");
     }
     Ok(())
 }
 
-fn print_pairs(pairs: &[Pair], covered: &[Seen]) {
-    let confirmed = pairs.iter().filter(|p| p.confirmed == Some(true)).count();
-    let marked = pairs.iter().filter(|p| p.mistake.is_some()).count();
+fn print_pairs(covered: &[Seen]) {
+    let marked = covered.iter().filter(|seen| seen.mistake_named).count();
     let empty = covered.iter().filter(|seen| seen.requests == 0).count();
     println!(
-        "{} pairs, {confirmed} confirmed by a person; {marked} name the request that made the mistake.",
-        pairs.len()
-    );
-    println!(
-        "{} of their turns were found, {empty} of them with no stored request body left to replay.",
+        "{} pairs replayed; {marked} name the request that made the mistake, {empty} have no stored \
+request body left.",
         covered.len()
     );
 }
@@ -233,13 +259,14 @@ fn print_table(args: &Args, covered: &[Seen], plain: &[Seen]) {
     let replayed = covered.iter().filter(|seen| seen.requests > 0).count();
     let steps: usize = plain.iter().map(|seen| seen.tool_steps).sum();
     println!(
-        "{} accepted turns with {steps} tool steps stand for the requests with nothing to cover.\n",
+        "{} accepted turns with {steps} tool steps stand for the requests with nothing to cover. A lesson \
+counts there once a turn, as mike gives it once.\n",
         plain.len()
     );
     println!(
-        "| Query | Scored by | Lesson first | In the top three | A lesson passes with nothing to cover |"
+        "| Query | Scored by | Lesson first | In the top three | Given | A lesson passes with nothing to cover |"
     );
-    println!("|---|---|---|---|---|");
+    println!("|---|---|---|---|---|---|");
     for (scoring, by) in SCORINGS.iter().enumerate() {
         if args.words_only && scoring == 0 {
             continue;
@@ -250,10 +277,12 @@ fn print_table(args: &Args, covered: &[Seen], plain: &[Seen]) {
                 .iter()
                 .filter_map(|seen| seen.ranks.get(&at).copied())
                 .collect();
-            let first = ranks.iter().filter(|rank| **rank == 0).count();
+            let within = |top: usize| ranks.iter().filter(|rank| **rank < top).count();
             let passed: usize = plain.iter().filter_map(|seen| seen.passed.get(&at)).sum();
             println!(
-                "| {name} | {by} | {first} of {replayed} | {} of {replayed} | {passed} of {steps} ({:.1}%) |",
+                "| {name} | {by} | {} of {replayed} | {} of {replayed} | {} of {replayed} | {passed} of {steps} ({:.1}%) |",
+                within(1),
+                within(3),
                 ranks.len(),
                 share(passed, steps)
             );

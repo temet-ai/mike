@@ -121,11 +121,13 @@ fn calls_answered(captured: &[ToolCall], results: &[Answered]) -> Vec<String> {
     captured
         .iter()
         .filter(|call| results.iter().any(|result| result.call_id == call.tool_id))
-        .map(|call| {
-            let input = serde_json::from_str(&call.input_json).unwrap_or_default();
-            call_text(&call.name, &input)
-        })
+        .map(captured_call)
         .collect()
+}
+
+pub fn captured_call(call: &ToolCall) -> String {
+    let input = serde_json::from_str(&call.input_json).unwrap_or_default();
+    call_text(&call.name, &input)
 }
 
 fn call_text(name: &str, input: &Value) -> String {

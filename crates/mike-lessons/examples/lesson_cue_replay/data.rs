@@ -4,9 +4,12 @@ use std::path::Path;
 use anyhow::{Context as _, bail};
 use chrono::{DateTime, Utc};
 use mike_lessons::analysis::embeddings::{ALLOW_REMOTE_SETTING, EmbeddingConfig, EmbeddingService};
-use mike_lessons::lesson_cache::{InjectableLesson, LessonRoute};
+use mike_lessons::lesson_cache::{InjectableLesson, LessonAudience, LessonRoute};
 use mike_lessons::store::persistence::PersistHandle;
 use serde::{Deserialize, Serialize};
+
+const INJECTION: &str = "injection";
+const STANDING: &str = "standing";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Pair {
@@ -38,6 +41,7 @@ pub struct Turn {
     pub id: i64,
     pub session: String,
     pub project_id: i64,
+    pub machine: Option<String>,
     pub created_at: DateTime<Utc>,
     pub correction: Option<String>,
 }
@@ -67,13 +71,23 @@ struct LessonRow {
     pub topic: Option<String>,
     pub revision: i32,
     pub source_session: Option<String>,
+    pub audience: Option<String>,
+    pub audience_role: Option<String>,
+    pub machine: Option<String>,
     pub created_at: DateTime<Utc>,
+    pub gone_at: Option<DateTime<Utc>>,
+    pub route: String,
+    pub offered: bool,
     pub vector: Option<Vec<f32>>,
 }
 
 pub struct Lesson {
-    pub project_id: i64,
-    pub created_at: DateTime<Utc>,
+    project_id: i64,
+    machine: Option<String>,
+    created_at: DateTime<Utc>,
+    gone_at: Option<DateTime<Utc>>,
+    route: String,
+    offered: bool,
     pub vector: Option<Vec<f32>>,
     pub injectable: InjectableLesson,
 }
@@ -82,7 +96,11 @@ impl Lesson {
     fn from_row(row: LessonRow) -> Self {
         Self {
             project_id: row.project_id,
+            machine: row.machine,
             created_at: row.created_at,
+            gone_at: row.gone_at,
+            route: row.route,
+            offered: row.offered,
             vector: row.vector,
             injectable: InjectableLesson {
                 id: row.id,
@@ -93,19 +111,30 @@ impl Lesson {
                 revision: row.revision,
                 route: LessonRoute::Injection,
                 source_session: row.source_session,
-                audience: None,
+                audience: LessonAudience::of_stored(row.audience.as_deref(), row.audience_role),
             },
         }
     }
 
-    pub fn reaches(&self, turn: &Turn) -> bool {
+    pub fn offered_to(&self, turn: &Turn) -> bool {
+        self.route == INJECTION && self.in_force_for(turn)
+    }
+
+    pub fn could_cover(&self, turn: &Turn) -> bool {
+        (self.route == INJECTION || self.route == STANDING) && self.in_force_for(turn)
+    }
+
+    fn in_force_for(&self, turn: &Turn) -> bool {
         let shared = self
             .injectable
             .topic
             .as_deref()
             .is_some_and(|topic| topic.starts_with("shared:"));
-        (shared || self.project_id == turn.project_id)
+        self.offered
+            && (shared || self.project_id == turn.project_id)
+            && (self.machine.is_none() || self.machine == turn.machine)
             && self.created_at < turn.created_at
+            && self.gone_at.is_none_or(|gone| gone > turn.created_at)
             && !self.injectable.recorded_by(&turn.session)
     }
 }

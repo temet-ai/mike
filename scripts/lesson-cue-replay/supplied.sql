@@ -17,10 +17,12 @@ WITH pair AS (
         ON seen.session_id = pair.session_id
        AND pair.lesson_id = ANY(seen.lesson_ids)
        AND seen.first_request_id <= pair.last_request_id
-      JOIN memory.lesson_routes standing
+      LEFT JOIN memory.lesson_routes standing
         ON standing.lesson_id = pair.lesson_id
        AND standing.route = 'standing'
-       AND standing.decided_at <= pair.asked_at
+     WHERE seen.updated_at = seen.seen_at
+        OR seen.updated_at <= pair.asked_at
+        OR standing.decided_at <= pair.asked_at
 )
 SELECT turn_id, lesson_id, route, bool_or(with_prompt) AS with_prompt
   FROM given

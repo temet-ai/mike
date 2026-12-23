@@ -3,8 +3,12 @@
 # Run it before changing what lessons are matched against. It replays captured turns through mike's own
 # matcher with several query texts side by side (QUERIES in crates/mike-lessons/examples/
 # lesson_cue_replay/matcher.rs; add yours there), reads the capture database read-only and writes nothing.
-# It ranks as mike does by text: how a lesson did earlier (outcome weights, the situation rule) and Jev's
-# lesson_supply question are left out, so a win here is a reason to go on, not proof of a better supply.
+#
+# It follows mike's own route through the proxy: the lessons in force when the turn began, ranked by text,
+# at most ten at a time, each given once a turn. Tether and the mod match on a shorter text and are not
+# replayed. Left out: how a lesson did earlier (outcome weights, the situation rule), Jev's lesson_supply
+# question, and what the session was given in earlier turns. So a win here is a reason to go on, not proof
+# of a better supply. The lesson of a pair always takes part, whatever its age, project or route.
 #
 #   run                       replay the confirmed pairs of pairs.jsonl through mike's own lesson matcher
 #   run --unconfirmed         the same, with the pairs nobody has checked yet
@@ -12,15 +16,16 @@
 #                             line each, to check by hand and add to pairs.jsonl ("confirmed": true or false)
 #   run --candidates --show   the same, with the texts on stderr; keep those out of the repository
 #   run --steps TURN          print a turn's requests with the calls each was answered with, on stderr, to
-#                             find the request that made a mistake
+#                             find the request that made a mistake; keep those out of the repository too
 #   run --supplied-since DATE [--until DATE]
 #                             of the corrected turns in that time, how many had been given the lesson
 #
 # --days N        how far back --candidates and the uncorrected turns go (30)
 # --uncorrected N accepted turns replayed to see how often a lesson passes with nothing to cover (60)
 # --words-only    leave the embedding service out
-# --allow-remote  use an embedding service on another machine; it is sent the replayed turns' prompts and
-#                 commands, secrets in them included
+# --allow-remote  use an embedding service on another machine, if mike's settings name one and allow it
+#                 (semantic.allow_remote_embedding); it is sent the replayed turns' prompts and commands,
+#                 secrets in them included
 #
 # In pairs.jsonl "mistake" names the request whose answer made the mistake: "last_request" of the turn, or
 # {"request": ID}. Only requests up to it count. A pair without it is counted over the whole turn, in a
@@ -33,9 +38,14 @@ set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(git -C "$here" rev-parse --show-toplevel)"
-case "${1:-}" in -h | --help) sed -n '2,31p' "$0"; exit 0 ;; esac
+case "${1:-}" in -h | --help) sed -n '2,36p' "$0"; exit 0 ;; esac
 source "$root/scripts/lib/source-env.sh"
-mike_source_env_preserving_exported "$root/.env"
+env_file="$root/.env"
+[[ -f "$env_file" ]] || env_file="$(dirname "$(git -C "$root" rev-parse --path-format=absolute --git-common-dir)")/.env"
+mike_source_env_preserving_exported "$env_file"
 export LESSON_CUE_DATABASE_URL="${MIKE_ADHOC_DATABASE_URL:-${MIKE_DATABASE_URL:?MIKE_DATABASE_URL is not set (expected in .env)}}"
+# Without this an http_proxy would carry the texts for a local embedding service to another machine.
+export NO_PROXY="localhost,127.0.0.1,::1${NO_PROXY:+,$NO_PROXY}"
+export no_proxy="$NO_PROXY"
 cd "$root"
 exec "$root/scripts/cx" run -q --release -p mike-lessons --example lesson_cue_replay -- --pairs "$here/pairs.jsonl" "$@"
