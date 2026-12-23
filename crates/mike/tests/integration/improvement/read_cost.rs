@@ -257,22 +257,16 @@ async fn the_trend_asks_for_no_baseline_and_shows_the_same_weeks() -> anyhow::Re
         .collect();
     assert_eq!(weeks, current);
 
-    for (days, stage) in [
-        (1, "daily"),
-        (2, "long_term"),
-        (3, "archived"),
-        (9, "daily"),
-        (15, "daily"),
-    ] {
-        sqlx::query(
-            "INSERT INTO config.change_log (changed_at, subject_kind, subject_key, op, new_value, via)
-             VALUES ($1, 'lesson_decision', '1', 'update', jsonb_build_object('stage', $2::text), 'mike')",
-        )
-        .bind(ends[1] - Duration::days(days))
-        .bind(stage)
-        .execute(f.handle.pool())
-        .await?;
-    }
+    sqlx::query(
+        "INSERT INTO config.change_log (changed_at, subject_kind, subject_key, op, new_value, via)
+         SELECT $1 - make_interval(days => d.days), 'lesson_decision', '1', 'update',
+                jsonb_build_object('stage', d.stage), 'mike'
+           FROM (VALUES (1, 'daily'), (2, 'long_term'), (3, 'archived'), (9, 'daily'), (15, 'daily'))
+                AS d(days, stage)",
+    )
+    .bind(ends[1])
+    .execute(f.handle.pool())
+    .await?;
     let approved =
         [(ends[0], 1), (ends[1], 2)].map(|(week_end, lessons)| WeekApproved { week_end, lessons });
 
