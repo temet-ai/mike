@@ -190,6 +190,11 @@ async fn sweep_mail(state: &BaseState, persist: &PersistHandle, due: &mut MailDu
     if !older_than(earliest, notice_cutoff) {
         return Swept::Done;
     }
+    match persist.launch().release_abandoned_claims().await {
+        Ok(0) => {}
+        Ok(released) => log_claims_released(released),
+        Err(error) => log_claims_not_released(&error),
+    }
     if let Err(error) = persist.launch().tell_inactive_senders(notice_cutoff).await {
         log_notice_failed(&error);
     }
@@ -222,6 +227,17 @@ fn older_than(
 
 fn log_unread(error: &crate::store::persistence::PersistError) {
     tracing::warn!(%error, "mailbox_reaper: could not read undelivered mail");
+}
+
+fn log_claims_released(released: u64) {
+    tracing::warn!(
+        released,
+        "mailbox_reaper: released mail that was claimed and never delivered"
+    );
+}
+
+fn log_claims_not_released(error: &crate::store::persistence::PersistError) {
+    tracing::warn!(%error, "mailbox_reaper: could not release abandoned mail claims");
 }
 
 fn log_notice_failed(error: &crate::store::persistence::PersistError) {

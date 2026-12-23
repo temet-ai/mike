@@ -2,7 +2,7 @@
 title: Local DB Fallback & Async Resync
 status: active
 created: 2026-06-21
-updated: 2026-12-08
+updated: 2026-12-23
 summary: Reference for the shipped local-DB fallback feature — capturing to a local Postgres when the remote (shared) DB is unreachable, then draining the local-only rows back into the remote DB (row-level, idempotent, id-remapped) on the next proxy start that boots against the remote. No dump/restore.
 ---
 
@@ -128,13 +128,14 @@ Four mechanisms, all implemented:
 | **Lookup / vocab** | `*.roles`, `*.statuses`, `*.kinds`, `*.actions`, `*.sources`, `*.methods`, `*.turn_types`, `*.turn_origins`, `*.stop_reasons`, `*.modes`, `system_prompts.blocks`, `responses.statuses`, `memory.*_outcomes/roles/kinds`, `session_judges.outcomes`, … | **Never synced.** Seeded by migrations identically on both DBs; FKs to them need no remap. |
 | **Content-addressed** | `messages.messages` (`message_sha256`), `system_prompts.system_prompts` (`prompt_sha256`) | Insert-always (see below), NOT resolved by sha. |
 | **Natural-key entities** | `sessions.sessions` (`session_uuid` UNIQUE), `tools.uses` (`wire_tool_use_id` UNIQUE), `projects.projects` (`project_path`), `rules.rules`/`agents.agents`/`overrides.overrides`/`overrides.revisions`/`rules.volatile_line_patterns` (`uuid`) | Resolve-or-insert on the natural key → map. Collision-proof across instances. |
-| **Surrogate-only children** | `requests.requests`, `requests.{messages,deltas,diagnostics,tools,errors,system_prompts,system_prompt_firing_rules}`, `responses.{responses,errors,stream_chunks}`, `tools.results`, `agents.{dispatches,instances}`, `memory.*`, `session_judges.verdicts` | No global natural key, but genuinely new to remote (only the local instance captured them while offline). Insert + map; resolve all parent FKs through the id_map. |
+| **Surrogate-only children** | `requests.requests`, `requests.{messages,sent_messages,deltas,diagnostics,tools,errors,system_prompts,system_prompt_firing_rules}`, `responses.{responses,errors,stream_chunks}`, `tools.results`, `agents.{dispatches,instances}`, `memory.*`, `session_judges.verdicts` | No global natural key, but genuinely new to remote (only the local instance captured them while offline). Insert + map; resolve all parent FKs through the id_map. |
 
 ### The cycle break (two-phase)
 
 The schema has one real FK cycle — `requests ↔ agents.instances ↔ agents.dispatches ↔ tools.uses
 ↔ requests` — plus forward/self edges declared as plain nullable columns:
-`requests.requests.{agent_instance_id, operator_turn_id, correction_request_id}`,
+`requests.requests.{agent_instance_id, operator_turn_id, correction_request_id,
+predecessor_request_id}`, `sessions.sessions.parent_session_id`, `memory.lessons.duplicate_of_id`,
 `requests.system_prompts.override_id`, `agents.instances.first_request_id`. The worker mirrors how
 capture itself writes them: insert with those nullable FKs NULL, then a second pass `UPDATE`s them
 once both endpoints are in the id_map — the same deferred-edge handling the baseline documents (see
@@ -201,7 +202,9 @@ drains it instead. Source = the local DB (where fallback capture lands); dest = 
 run: probe source reachability first (a local DB that isn't running is the normal steady state
 between outages, not an error) — unreachable exits quietly. Then probe dest reachability (the same
 fast TCP probe as boot); if unreachable, record it in `ResyncStatus` and stop. If reachable, drain
-local→remote past the cursor once via `ResyncEngine::replay_pending`.
+local→remote past the cursor once via `ResyncEngine::replay_pending`. Before it reads, the run brings
+the local DB to this binary's schema, since an older mike may have filled it; if that fails (the
+local DB is from a newer mike) it is drained as it is.
 
 **Post-drain reset.** After a drain that reports success, `ResyncEngine::has_pending` confirms no
 source rows arrived past the cursor mid-drain; if clean, `resync::reset_local` drops every
@@ -212,7 +215,8 @@ is logged and left for the next restart's drain; it does not retry within the sa
 
 **Cheap insurance in pass 2.** The deferred-FK fixup (`fixup_deferred_fks`) joins the FK's parent
 table before setting it, so a target row a mid-drain dest-side delete already removed is skipped
-(left NULL) instead of failing the FK constraint and aborting the whole drain.
+(left NULL) instead of failing the FK constraint and aborting the whole drain. For a
+session the remote may already have had, it sets only links that are still empty.
 
 **Idempotency model — two guards.**
 - `sync.id_map(table_name, local_id) → remote_id` is the **authoritative** "already synced"
@@ -246,9 +250,28 @@ requests.{messages,deltas,diagnostics,tools,errors,system_prompts,...} →
 responses.{responses,errors,stream_chunks} → tools.{uses,results} →
 agents.{agents,dispatches,instances} → overrides.{overrides,revisions} → memory.*`.
 
+**Every column is carried or named.** The reset after a drain deletes the only copy, so
+`resync/engine/carried_columns_tests.rs` fails on a column of a carried table, or a table of the
+`messages`, `requests`, `responses`, `sessions` and `tools` schemas, that is neither carried nor named
+there. Left behind today: a request's `request_number` (the remote may already use it in that
+session), the links from a session to its machine and location (their rows are not carried; the
+folder's path is), the judge's results on a turn, what lessons, rules and projects gained since this
+worker was written, and the tables that test lists. `requests.sent_messages` has no id of its own:
+its cursor holds the last `request_id`.
+
+**Rows a migration wrote are not captures.** Both databases have them, and every reset writes them
+again. The one override that the migrations seed is mapped to the remote's own, and it and its first
+revision are not copied: their `created_at` is the `installed_on` of the migration that wrote them.
+An edit made to it on the fallback arrives as a revision and is not applied.
+
+**Rows an older mike carried.** A drain that failed half-way leaves rows behind `sync.cursor`. For
+those the run first fills in what a request, its messages and its answer keep of their bodies
+(`resync/engine/before_replay.rs`), since an older mike may have carried them without.
+
 **Generated/skip columns.** Never copy `GENERATED ALWAYS` columns
 (`responses.responses.{input,output,cache_*}_tokens`) — insert source columns only and let the dest
-regenerate. `bytea` bodies round-trip verbatim.
+regenerate. `bytea` columns round-trip verbatim, and a request's original and sent body are rebuilt
+on the remote from the same envelope, messages and tools as on the local DB.
 
 **Perf tier.** `periodic` (background worker) — budget ≤500ms/batch, measured with `db-perf-check`
 against seeded data; the replay is **set-based batch** upserts (ids carried through id_map), never

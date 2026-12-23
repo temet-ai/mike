@@ -371,13 +371,3 @@ pub async fn confirm_label(
         Err(e) => write_error(&e),
     }
 }
-
-pub async fn list_import_batches(State(state): State<AppState>) -> Response {
-    let Some(persist) = state.persist() else {
-        return unavailable();
-    };
-    match persist.eval().import_batches().await {
-        Ok(batches) => Json(json!({ "batches": batches })).into_response(),
-        Err(e) => error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
-    }
-}

@@ -4,7 +4,7 @@ use std::time::Duration;
 use rustls::ServerConfig;
 use tokio::net::{TcpListener, TcpStream};
 use tokio_rustls::TlsAcceptor;
-use tokio_util::sync::CancellationToken;
+use tokio_util::sync::{CancellationToken, DropGuard};
 use tokio_util::task::TaskTracker;
 
 use crate::ca::Ca;
@@ -58,13 +58,42 @@ pub async fn run(config: Config) -> Result<(), ForwardError> {
     {
         let cancel = cancel.clone();
         tokio::spawn(async move {
-            if tokio::signal::ctrl_c().await.is_ok() {
-                tracing::info!("Ctrl-C received; shutting down");
-                cancel.cancel();
-            }
+            let signal = tokio::select! {
+                () = interrupted() => "SIGINT",
+                () = terminated() => "SIGTERM",
+            };
+            cancel.cancel();
+            tracing::info!(signal, "stop requested; shutting down");
         });
     }
     run_with_cancel(config, cancel).await
+}
+
+async fn interrupted() {
+    if let Err(e) = tokio::signal::ctrl_c().await {
+        tracing::warn!(error = %e, "no SIGINT handler, so Ctrl-C stops the sidecar at once");
+        std::future::pending::<()>().await;
+    }
+}
+
+#[cfg(unix)]
+async fn terminated() {
+    use tokio::signal::unix::{SignalKind, signal};
+
+    match signal(SignalKind::terminate()) {
+        Ok(mut signal) => {
+            signal.recv().await;
+        }
+        Err(e) => {
+            tracing::warn!(error = %e, "no SIGTERM handler, so a stop cuts open answers");
+            std::future::pending::<()>().await;
+        }
+    }
+}
+
+#[cfg(not(unix))]
+async fn terminated() {
+    std::future::pending::<()>().await;
 }
 
 pub async fn run_with_cancel(
@@ -103,13 +132,24 @@ pub(crate) async fn run_with_listener_with_grace(
     let health = ProxyHealth::unknown();
     let tracker = TaskTracker::new();
 
-    spawn_health_prober(&config, &health, &cancel, &tracker);
+    let _probes_until_drained = spawn_health_prober(&config, &health);
     log_listening(&config, &listener);
     warn_if_reachable_beyond_loopback(&listener);
 
-    let ctx = build_mitm_context(&config, acceptor, clients, health, &tracker, cutover_grace);
+    let ctx = MitmContext {
+        acceptor,
+        clients,
+        health,
+        upstream_authority: config.upstream_authority.clone(),
+        intercept_host: Arc::from(config.intercept_host.as_str()),
+        direct_target: config.direct_target.as_deref().map(Arc::from),
+        max_body_bytes: config.max_body_bytes,
+        tracker: tracker.clone(),
+        stopping: cancel.clone(),
+        cutover_grace,
+    };
 
-    accept_loop(&listener, &cancel, &tracker, &ctx).await;
+    accept_loop(listener, &cancel, &tracker, &ctx).await;
     drain_connections(&tracker).await;
     Ok(())
 }
@@ -121,21 +161,18 @@ fn pinned_sni(config: &Config) -> Option<&str> {
         .map(|_| config.intercept_host.as_str())
 }
 
-fn spawn_health_prober(
-    config: &Config,
-    health: &ProxyHealth,
-    cancel: &CancellationToken,
-    tracker: &TaskTracker,
-) {
+fn spawn_health_prober(config: &Config, health: &ProxyHealth) -> DropGuard {
+    let cancel = CancellationToken::new();
+    let guard = cancel.clone().drop_guard();
     let health = health.clone();
     let url = config.health_url.clone();
     let routed_authority = config.upstream_authority.to_string();
     let interval = config.probe_interval;
     let timeout = config.probe_timeout;
-    let cancel = cancel.clone();
-    tracker.spawn(async move {
+    tokio::spawn(async move {
         run_prober(health, url, routed_authority, interval, timeout, cancel).await;
     });
+    guard
 }
 
 fn log_listening(config: &Config, listener: &TcpListener) {
@@ -170,29 +207,8 @@ fn is_reachable_beyond_loopback(addr: &std::net::SocketAddr) -> bool {
     !addr.ip().is_loopback()
 }
 
-fn build_mitm_context(
-    config: &Config,
-    acceptor: TlsAcceptor,
-    clients: UpstreamClients,
-    health: ProxyHealth,
-    tracker: &TaskTracker,
-    cutover_grace: Duration,
-) -> MitmContext {
-    MitmContext {
-        acceptor,
-        clients,
-        health,
-        upstream_authority: config.upstream_authority.clone(),
-        intercept_host: Arc::from(config.intercept_host.as_str()),
-        direct_target: config.direct_target.as_deref().map(Arc::from),
-        max_body_bytes: config.max_body_bytes,
-        tracker: tracker.clone(),
-        cutover_grace,
-    }
-}
-
 async fn accept_loop(
-    listener: &TcpListener,
+    listener: TcpListener,
     cancel: &CancellationToken,
     tracker: &TaskTracker,
     ctx: &MitmContext,

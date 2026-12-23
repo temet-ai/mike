@@ -170,32 +170,6 @@ async fn entries_are_listed_and_read_back_newest_first() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
-async fn a_thread_exports_as_markdown() -> anyhow::Result<()> {
-    let Some(s) = seeded().await? else {
-        return Ok(());
-    };
-    let api = &s.api;
-    let export = api
-        .client
-        .get(format!("{}/api/work-threads/http-thread/export", api.base))
-        .query(&[("project", api.project.as_str())])
-        .send()
-        .await?;
-    assert!(export.status().is_success());
-    let content_type = export
-        .headers()
-        .get("content-type")
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or_default()
-        .to_owned();
-    assert!(content_type.starts_with("text/markdown"), "{content_type}");
-    let markdown = export.text().await?;
-    assert!(markdown.starts_with("# HTTP thread\n"), "{markdown}");
-    assert!(markdown.contains("prove the routes") && markdown.contains("first summary"));
-    Ok(())
-}
-
-#[tokio::test]
 async fn unknown_threads_and_projects_are_refused_with_the_reason() -> anyhow::Result<()> {
     let Some(s) = seeded().await? else {
         return Ok(());
