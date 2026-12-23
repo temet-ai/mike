@@ -96,6 +96,7 @@ impl Job {
         }
     }
 
+    #[cfg(any(test, feature = "test-seams"))]
     pub fn retains_checkout(&self) -> bool {
         !matches!(self.phase, Phase::Finished | Phase::Failed)
     }

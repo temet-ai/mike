@@ -194,6 +194,7 @@ impl Supervisor {
         }
     }
 
+    #[cfg(any(test, feature = "test-seams"))]
     pub fn read_again_at(&self) -> Option<DateTime<Utc>> {
         self.working.expires()
     }

@@ -220,6 +220,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         .await
     }
 
+    #[cfg(any(test, feature = "test-seams"))]
     pub async fn shape_finding(
         self,
         lesson_id: i64,

@@ -19,7 +19,10 @@ fn collect_assistant_text_continue_body_reads_tags_in_the_continued_reply() {
     let text = collect_assistant_text(&continue_body, &reply);
 
     assert!(text.contains("<mem:recall topic=\"x\"/>"));
-    assert_eq!(collect_assistant_text(&continue_body, &NO_REPLY), "");
+    assert_eq!(
+        collect_assistant_text(&continue_body, &crate::conversation::NO_REPLY),
+        ""
+    );
 }
 
 #[test]
@@ -32,7 +35,7 @@ fn collect_assistant_text_tag_in_an_older_reply_is_not_found_again() {
         {"role": "user", "content": "q3"}
     ]});
     assert_eq!(
-        collect_assistant_text(&body, &NO_REPLY),
+        collect_assistant_text(&body, &crate::conversation::NO_REPLY),
         "latest reply, no tag"
     );
 }

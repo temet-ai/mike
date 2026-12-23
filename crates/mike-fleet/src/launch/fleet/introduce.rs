@@ -197,19 +197,6 @@ pub fn repeats_with_timings(
     out
 }
 
-pub fn changed_between(
-    changed: &[ChangedPathRow],
-    after: DateTime<Utc>,
-    until: DateTime<Utc>,
-) -> usize {
-    changed
-        .iter()
-        .filter(|c| c.seen_at > after && c.seen_at <= until)
-        .map(|c| c.path.as_str())
-        .collect::<std::collections::BTreeSet<_>>()
-        .len()
-}
-
 pub fn no_observed_invalidation(changed: &[ChangedPathRow], repeat: &Repeat) -> bool {
     !repeat.first.in_background
         && !changed

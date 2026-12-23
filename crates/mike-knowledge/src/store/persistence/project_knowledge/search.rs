@@ -189,6 +189,7 @@ fn with_correction(mut item: Value, corrected: Option<String>) -> Value {
 }
 
 impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
+    #[cfg(any(test, feature = "test-seams"))]
     pub async fn search_project_knowledge(
         self,
         input: &KnowledgeQuery,
@@ -196,6 +197,7 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
         self.search_project_knowledge_hybrid(input, None).await
     }
 
+    #[cfg(any(test, feature = "test-seams"))]
     pub async fn search_project_knowledge_hybrid(
         self,
         input: &KnowledgeQuery,
