@@ -27,40 +27,7 @@ pub struct CorrectionItem {
     pub created_at: DateTime<Utc>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct JudgeTexts {
-    pub turn_id: i64,
-    pub run_together: String,
-    pub apart: String,
-}
-
 impl crate::store::persistence::web_repo::WebDb<'_> {
-    pub async fn judge_texts(self, turn_ids: &[i64]) -> Result<Vec<JudgeTexts>, PersistError> {
-        crate::metrics::time_db("judge_texts", async move {
-            Ok(sqlx::query_as!(
-                JudgeTexts,
-                r#"SELECT r.operator_turn_id AS "turn_id!",
-                          string_agg(b.content, '' ORDER BY b.request_id, b.seq_ord)
-                              AS "run_together!",
-                          string_agg(b.content, E'\n\n' ORDER BY b.request_id, b.seq_ord)
-                              FILTER (WHERE b.content ~ '\S') AS "apart!"
-                     FROM requests.requests r
-                     JOIN requests.turn_origins o ON o.id = r.turn_origin_id
-                     JOIN responses.stream_blocks b ON b.request_id = r.id
-                     JOIN responses.stream_block_types bt ON bt.id = b.block_type_id
-                    WHERE r.operator_turn_id = ANY($1)
-                      AND bt.code = 'text'
-                      AND o.code NOT LIKE '%sidecar'
-                    GROUP BY r.operator_turn_id
-                   HAVING bool_or(b.content ~ '\S')"#,
-                turn_ids,
-            )
-            .fetch_all(self.pool())
-            .await?)
-        })
-        .await
-    }
-
     pub async fn replay_turn_judge_items(
         self,
         since: DateTime<Utc>,

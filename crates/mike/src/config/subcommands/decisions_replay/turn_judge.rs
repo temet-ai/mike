@@ -105,28 +105,12 @@ fn scorable_axes(item: &TurnJudgeItem) -> Option<(Option<&str>, Option<&str>)> {
     (reaction.is_some() || delivery.is_some()).then_some((reaction, delivery))
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct Agreement {
-    pub reaction: Option<bool>,
-    pub delivery: Option<bool>,
-}
-
-impl Agreement {
-    pub(super) fn both(self) -> bool {
-        self.reaction != Some(false) && self.delivery != Some(false)
-    }
-}
-
-pub(super) fn agreement(item: &Ready, asked: &Asked) -> Option<Agreement> {
-    gold_agreement(&item.item, &jev::compose(asked, shape(&item.context))?)
-}
-
-fn gold_agreement(item: &TurnJudgeItem, composed: &Composed) -> Option<Agreement> {
+fn gold_right(item: &TurnJudgeItem, composed: &Composed) -> Option<bool> {
     let (reaction, delivery) = scorable_axes(item)?;
-    Some(Agreement {
-        reaction: reaction.map(|gold| gold == composed.reaction.code()),
-        delivery: delivery.map(|gold| gold == composed.delivery.code()),
-    })
+    Some(
+        reaction.is_none_or(|gold| gold == composed.reaction.code())
+            && delivery.is_none_or(|gold| gold == composed.delivery.code()),
+    )
 }
 
 fn gold_label(item: &TurnJudgeItem) -> String {
@@ -181,7 +165,7 @@ impl ReplayPoint for TurnJudge {
 
     fn compose(item: &Ready, asked: &Asked) -> Option<Judged> {
         let composed = jev::compose(asked, shape(&item.context))?;
-        let right = gold_agreement(&item.item, &composed)?.both();
+        let right = gold_right(&item.item, &composed)?;
         Some(Judged {
             composed: composed.json(UNCERTAIN_BELOW as f32),
             score: composed.confidence,
