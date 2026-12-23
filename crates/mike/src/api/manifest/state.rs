@@ -5,38 +5,44 @@ use crate::api::state_routes;
 use crate::state::AppState;
 use crate::web_base::route_manifest::{Coverage, RouteEntry, route};
 
-const KIT_READS: &str = "read by the ask-kit mike kit's state scripts (state.mjs, measures.mjs, session-actors.mjs) and the SPA; a session reaches it through ask, not an MCP tool";
+const PAGE_READS: &str =
+    "read by the SPA; the ask-kit mike kit is meant to read it for a session and does not yet";
+const NO_READER_YET: &str = "the ask-kit mike kit is meant to read it and does not yet";
 
 pub(super) const ROUTES: &[RouteEntry] = &[
     route(
         "GET",
         "/api/sessions/{id}/state",
-        Coverage::Exempt { reason: KIT_READS },
+        Coverage::Exempt { reason: PAGE_READS },
     ),
     route(
         "GET",
         "/api/projects/{selector}/state",
-        Coverage::Exempt { reason: KIT_READS },
+        Coverage::Exempt { reason: PAGE_READS },
     ),
     route(
         "GET",
         "/api/machines",
-        Coverage::Exempt { reason: KIT_READS },
+        Coverage::Exempt { reason: PAGE_READS },
     ),
     route(
         "GET",
         "/api/machines/{name}",
-        Coverage::Exempt { reason: KIT_READS },
+        Coverage::Exempt {
+            reason: NO_READER_YET,
+        },
     ),
     route(
         "GET",
         "/api/mike/state",
-        Coverage::Exempt { reason: KIT_READS },
+        Coverage::Exempt { reason: PAGE_READS },
     ),
     route(
         "GET",
         "/api/state/measures",
-        Coverage::Exempt { reason: KIT_READS },
+        Coverage::Exempt {
+            reason: NO_READER_YET,
+        },
     ),
     route(
         "GET",

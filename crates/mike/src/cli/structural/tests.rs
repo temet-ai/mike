@@ -110,6 +110,34 @@ fn removing_the_only_caller_reports_the_fn_it_orphaned() -> Result<()> {
 }
 
 #[test]
+fn a_route_called_from_a_zsh_function_or_an_agent_file_is_not_a_finding() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let base = base_repo(dir.path())?;
+    let head = commit(
+        dir.path(),
+        &[
+            (
+                "crates/demo/src/api/manifest/things.rs",
+                "const R: &[RouteEntry] = &[\n    route(\"POST\", \"/api/things/sweep\", C),\n    route(\"GET\", \"/api/things/loop\", C),\n    route(\"GET\", \"/api/things/lost\", C),\n];\n",
+            ),
+            (
+                "scripts/shell/demo.zsh",
+                "curl -s -X POST \"$base/api/things/sweep\"\n",
+            ),
+            (
+                ".claude/agents/observer.md",
+                "Run `curl $MIKE/api/things/loop`.\n",
+            ),
+            ("docs/design.md", "`/api/things/lost`\n"),
+        ],
+    )?;
+    let found = introduced_by(dir.path(), &format!("{base}..{head}"), RULES)?;
+    let named: Vec<&str> = found.iter().map(|finding| finding.name.as_str()).collect();
+    assert_eq!(named, vec!["/api/things/lost"]);
+    Ok(())
+}
+
+#[test]
 fn a_range_without_dots_names_the_input() {
     let err = split_range("abc").err().map(|err| err.to_string());
     assert!(err.is_some_and(|text| text.contains("\"abc\"")));
