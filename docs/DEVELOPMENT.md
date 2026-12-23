@@ -44,7 +44,7 @@ you believe a failure in code that another session is editing.
 The first build in a checkout, and the first after main was taken in, puts what it compiles into the
 shared store, and another checkout at the same commit restores it instead of compiling. In every
 other build, a crate you edited stays in this checkout, and the rest comes from the store. With mbx 2.5.1
-a checkout keeps the compiler's saved work of every crate it compiled itself, and uses it also for the first build
+a checkout keeps the compiler's saved work of every crate it compiled itself with that version, and uses it also for the first build
 after a merge and the first edit after that. With a version before 2.1.0 those two compile whole crates: 647 s for
 that edit, against 83.
 

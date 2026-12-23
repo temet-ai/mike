@@ -356,7 +356,8 @@ name of its own, such as a deploy's, still goes without.
 **What it does not solve.**
 
 - The first edit in a checkout that has only restored mike's crates compiles them whole, because the saved work comes
-  from compiling. That is a new checkout, not one that compiled them once and then restored a merge.
+  from compiling. That is a new checkout, or one from before the swap: 2.5.1 does not use the saved work that 1.22.0
+  made. A checkout that compiled them once with 2.5.1 and then restored a merge has it.
 - A crate that gained or lost a source file, and no `.sql` file, is not restored in a checkout that built it before.
   Both versions have this fault, and 23 of the last 60 merges with Rust have such a crate. With 2.5.1 the test programs
   that link against the crate compile again as well: an earlier run of such a merge (#878), interrupted by a restart,
@@ -373,7 +374,7 @@ more processors waits less.
 
 ### On each machine
 
-Merge first: `scripts/cx` works with both versions, and nothing changes until a machine has 2.5.1. A checkout that has
+Merge first, and take the merge into the main checkout: `scripts/cx` works with both versions, and nothing changes until a machine has 2.5.1. A checkout that has
 not taken this merge in yet builds with 2.5.1 too, but in a new folder it goes without saved work and restores none of
 mike's own crates from the others. Then on omit, on the Mac and on deus, while no build runs there (infra and ha never
 build):
@@ -396,7 +397,8 @@ bin=$(command -v mbx || echo /mnt/data/mbx-trial/bin/mbx); "$bin" --version
    `scripts/cx` finds.
 2. Expect one build from scratch: 2.5.1 restores nothing that 1.22.0 stored. The first checkout without a build folder
    pays it, 1,024 s for every test on the measuring machine, and the others restore from it. A folder that is built
-   already stays built.
+   already stays built, but its first edit or merge after the swap compiles whole once, because 2.5.1 does not use the
+   saved work that 1.22.0 made.
    **On omit, let `scripts/warm-checkouts` do it**, so that no session has to. Its own folder is built already and would
    store nothing, so remove that first. In the main checkout:
    `rm -rf .claude/worktrees/warm/target/mbx-1 && scripts/warm-checkouts`
