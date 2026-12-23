@@ -260,7 +260,7 @@ told "mbx-1 0" 0 "and goes without it with an older one, which would keep it out
 unset CX_MBX_FOR_OTHERS
 
 # Two builds of one checkout at the same time, with cargo itself behind a stand-in for mbx. The first
-# one's rustc waits while $T/hold exists, and every rustc of the crate writes a line.
+# one's rustc waits while $T/hold1 exists, the second's while $T/hold2 does, and each writes a line.
 printf '[package]\nname = "one"\nversion = "0.1.0"\nedition = "2024"\n' > "$repo/Cargo.toml"
 mkdir -p "$repo/src" && echo 'pub fn n() {}' > "$repo/src/lib.rs"
 printf '#!/bin/sh\nexec cargo "$@"\n' > "$T/mbx-cargo"
@@ -268,7 +268,8 @@ cat > "$T/rustc" <<EOF
 #!/usr/bin/env bash
 if [[ " \$* " == *" --crate-name one "* ]]; then
   echo compiled >> "$T/compiled"
-  while [[ -e "$T/hold" ]]; do sleep 0.05; done
+  hold="$T/hold\$(wc -l < "$T/compiled" | tr -d ' ')"
+  while [[ -e "\$hold" ]]; do sleep 0.05; done
 fi
 exec "$(rustup which rustc 2>/dev/null || command -v rustc)" "\$@"
 EOF
@@ -280,15 +281,15 @@ session() {
     MBX_CACHE_DIR="$T/store" MBX_BIN="$T/mbx-cargo" RUSTC="$T/rustc" CLAUDE_CODE_SESSION_ID="$1" \
     "$repo/scripts/cx" build > "$T/$1.out" 2>&1
 }
-touch "$T/hold"
+touch "$T/hold1"
 session first & first=$!
 for ((i = 0; i < 600; i++)); do [[ -s "$T/compiled" ]] && break; sleep 0.05; done
 session second & second=$!
-for ((i = 0; i < 600; i++)); do grep -q "waiting for file lock" "$T/second.out" && break; sleep 0.05; done
+for ((i = 0; i < 600; i++)); do grep -q "waiting for file lock on build directory" "$T/second.out" && break; sleep 0.05; done
 kill -0 "$second" 2>/dev/null && grep -q "waiting for file lock on build directory" "$T/second.out" \
   && chk pass "two builds at once: the second waits for the first, and says so" \
   || chk fail "two builds at once: the second waits for the first, and says so ($(tail -2 "$T/second.out"))"
-rm "$T/hold"
+rm "$T/hold1"
 wait "$first"; one=$?
 wait "$second"; two=$?
 got="$one $two, $(wc -l < "$T/compiled" | tr -d ' ') compiled, in $(cd "$repo/target" && echo mbx-*)"
@@ -323,23 +324,33 @@ gated() {
 waiting() { ps -A -o args= | grep -cxF "flock $repo/target/mbx-1/debug/.cargo-lock true"; }
 if command -v flock >/dev/null 2>&1; then
   echo 'pub fn n() -> u32 { 1 }' > "$repo/src/lib.rs"
-  : > "$T/compiled"; touch "$T/hold"
+  : > "$T/compiled"; touch "$T/hold1" "$T/hold2"
   gated a build & a=$!
   for ((i = 0; i < 600; i++)); do [[ -s "$T/compiled" ]] && break; sleep 0.05; done
   gated b build & b=$!
   gated c build & c=$!
   for ((i = 0; i < 200; i++)); do [[ "$(waiting)" == 2 ]] && break; sleep 0.05; done
-  got="$(waiting) wait, places: $(ls "$T"/place*/ 2>/dev/null | grep -x '[a-z]' | tr '\n' ' ')"
+  # places: who holds one
+  places() { (cd "$T" && printf '%s ' place*/* | sed 's#place[12]/##g'); }
+  got="$(waiting) wait, places: $(places)"
   [[ "$got" == "2 wait, places: a " ]] \
     && chk pass "build gate: a build that waits for another one in its checkout holds no place, and ps shows its wait" \
     || chk fail "build gate: a build that waits for another one in its checkout holds no place, and ps shows its wait ($got)"
   grep -q "cx: waits for the build in $repo/target/mbx-1/debug, without a place" "$T/b.out" \
     && chk pass "build gate: the waiting build says what it waits for" \
     || chk fail "build gate: the waiting build says what it waits for ($(tail -2 "$T/b.out"))"
-  # An edit while they wait, so that the next turn has something to compile.
+  # An edit while they wait, so that the next turn has something to compile. Both wake when the first
+  # build ends, and the one that does not get the turn must not hold a place either.
   echo 'pub fn n() -> u32 { 2 }' > "$repo/src/lib.rs"
-  rm "$T/hold"
+  rm "$T/hold1"
   wait "$a"; one=$?
+  for ((i = 0; i < 600; i++)); do [[ "$(wc -l < "$T/compiled")" -ge 2 ]] && break; sleep 0.05; done
+  for ((i = 0; i < 100; i++)); do [[ "$(waiting)" == 1 ]] && break; sleep 0.05; done
+  got="$(waiting) wait, $(places | wc -w | tr -d ' ') place taken"
+  [[ "$got" == "1 wait, 1 place taken" ]] \
+    && chk pass "build gate: when two that waited wake together, one builds and the other gives its place back again" \
+    || chk fail "build gate: when two that waited wake together, one builds and the other gives its place back again ($got)"
+  rm "$T/hold2"
   wait "$b"; two=$?
   wait "$c"; three=$?
   got="$one $two $three, $(wc -l < "$T/compiled" | tr -d ' ') compiled, places left: $(ls -d "$T"/place* 2>/dev/null)"

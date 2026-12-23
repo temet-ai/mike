@@ -15,7 +15,7 @@ checkout and have identical units restored, so it does not queue.
 
 `scripts/cx` sends `check`, `clippy`, `test`, `nextest` and `build` through mbx
 whenever mbx is installed and no other build directory is named, into
-`target/mbx-<number>` (`select_build_cache` in `scripts/lib/preflight-toolchain.sh`),
+`target/mbx-1` (`select_build_cache` in `scripts/lib/preflight-toolchain.sh`),
 so a new worktree restores from the store instead of building cold. `nextest` runs as
 `cargo-nextest` with `CARGO` set to mbx, so the `cargo test --no-run` it issues to build
 the test binaries goes through the store and nextest only runs them. `build` with
@@ -67,7 +67,7 @@ With `MIKE_BUILD_CACHE=mbx`:
 
 Distinguish the shared **mbx store** (`MBX_CACHE_DIR`, normally
 `~/.cache/mike-mbx`) from a checkout's **build directory** (`CARGO_TARGET_DIR`,
-such as `target/mbx-<number>`). They have different owners and cleanup paths.
+such as `target/mbx-1`). They have different owners and cleanup paths.
 The `scripts/cargo-sweep-all` target sweep is not a substitute for mbx store
 collection. Its default discovery scope spans other projects too; inspect its
 `--dry-run` output before considering a sweep. Do not run plain Cargo in an
@@ -314,7 +314,13 @@ same build. It loses the wait when it only wanted something small, such as `cx c
 **Its place at the build gate.** The second session gives its place back while it waits, up to those 929 s, and
 asks for a new one when the first has compiled (`cx_mbx_take_turn` in `scripts/lib/preflight-toolchain.sh`). On a
 machine with two places a build in a third checkout runs in the meantime. The second session then queues at the
-gate again, behind any build that asked before it. The figures above were taken without a gate.
+gate again, behind any build that asked before it. When several waited, one gets the turn and the others give their
+places back again. The figures above were taken without a gate.
+
+**Tests that still run.** The second session waits for the first one's compile, not for its tests. If a file was
+edited in between, its build replaces test programs that the first session has yet to start, and those then test the
+edited code. In a directory of its own it did not. Shown with two test programs of one crate: the second one ran the
+other session's edit and failed.
 
 ## 23 December 2026: mbx 2.5.1
 
