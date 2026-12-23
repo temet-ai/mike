@@ -33,6 +33,10 @@ impl MachineTextKind {
     }
 }
 
+pub fn is_compaction_request(prompt: &str) -> bool {
+    prompt.contains(markers::COMPACTION_TEXT_ONLY) && prompt.contains(markers::COMPACTION_SUMMARY)
+}
+
 pub fn classify(prompt: &str) -> Option<MachineTextKind> {
     let trimmed = prompt.trim_start();
     if trimmed.starts_with(markers::CHANNEL_OPEN) {
@@ -62,9 +66,7 @@ pub fn classify(prompt: &str) -> Option<MachineTextKind> {
         Some(MachineTextKind::SteppedAwayRecap)
     } else if prompt.contains(markers::STEERING_NOTE) {
         Some(MachineTextKind::SteeringPayload)
-    } else if prompt.contains(markers::COMPACTION_TEXT_ONLY)
-        && prompt.contains(markers::COMPACTION_SUMMARY)
-    {
+    } else if is_compaction_request(prompt) {
         Some(MachineTextKind::CompactionRequest)
     } else {
         None

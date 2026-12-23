@@ -29,7 +29,7 @@ pub async fn drain(
 
     let mut injected_list: Vec<SystemReminder> = Vec::new();
 
-    if recap::is_away_recap_call(bk.post_filter_body.as_ref()) {
+    if recap::is_recap_or_compaction_call(bk.post_filter_body.as_ref()) {
         return injected_list;
     }
 

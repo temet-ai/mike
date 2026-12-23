@@ -155,7 +155,7 @@ Where each gate lives — some stages answer `enabled()` from the resolved sessi
 | `reminders` | `reminders` toggle and session own lane | off |
 | `change_record_tail` | `change_record_tail` toggle, session own lane, not a tool loop; declines for a session whose client serves it (`change_record_tail_served_by_client`) and for template seats | off |
 | `git_read_hint` | `change_record` toggle and session own lane; declines for a session whose client serves it (`git_read_hint_served_by_client`) and for template seats | off |
-| `steerer` | drain runs on Primary/PrimaryFirst; reminder producers have their own gates; delivery checks source policy, staleness and mailbox claims | autonomous steering off; explicit mailbox delivery does not require it |
+| `steerer` | drain runs on Primary/PrimaryFirst, but not on Claude Code's "stepped away" recap or its compaction request: the session never sees what those carry, so mail and steers wait for the next turn; reminder producers have their own gates; delivery checks source policy, staleness and mailbox claims | autonomous steering off; explicit mailbox delivery does not require it |
 | `repeated_notices` | `repeated_notices` toggle and session own lane | off |
 | `read_dedup` | session own lane; `compression_dedup.enabled`, read inside `apply` | off — measures only, forwards byte-identical |
 | `correction_thread` | always on | on |
