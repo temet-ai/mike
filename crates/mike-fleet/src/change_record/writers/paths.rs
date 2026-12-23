@@ -82,6 +82,7 @@ pub async fn commit_paths(checkout: &Path, commit: &str) -> Vec<String> {
             "--name-only",
             "-r",
             "-z",
+            "--end-of-options",
             commit,
         ],
     )

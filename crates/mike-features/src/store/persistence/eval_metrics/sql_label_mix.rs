@@ -8,6 +8,21 @@ use super::rollup::RollupCtx;
 
 pub const MIX_CLASSES: [&str; 4] = ["accepted", "corrected", "abandoned", "shipped"];
 
+#[derive(Debug, Clone, Copy)]
+pub enum MixReach {
+    WithBaseline,
+    CurrentWeek,
+}
+
+impl MixReach {
+    fn days(self) -> i32 {
+        match self {
+            Self::WithBaseline => 35,
+            Self::CurrentWeek => 7,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, sqlx::FromRow)]
 pub struct MixWindowRow {
     pub d: DateTime<Utc>,
@@ -31,6 +46,7 @@ impl MixWindowRow {
 pub async fn read_windows(
     conn: &mut PgConnection,
     days: &[DateTime<Utc>],
+    reach: MixReach,
 ) -> Result<Vec<MixWindowRow>, PersistError> {
     if days.is_empty() {
         return Ok(Vec::new());
@@ -39,6 +55,7 @@ pub async fn read_windows(
         MixWindowRow,
         "src/store/persistence/eval_metrics/label_mix.sql",
         days,
+        reach.days(),
     )
     .fetch_all(&mut *conn)
     .await?)
@@ -95,7 +112,7 @@ fn band_rate(row: &MixWindowRow, ctx: &RollupCtx) -> NewRate {
 }
 
 pub async fn insert(conn: &mut PgConnection, ctx: &RollupCtx) -> Result<u64, PersistError> {
-    let rows = read_windows(conn, &[ctx.window_end]).await?;
+    let rows = read_windows(conn, &[ctx.window_end], MixReach::WithBaseline).await?;
     let mut rates: Vec<NewRate> = rows.iter().flat_map(|r| window_rates(r, ctx)).collect();
     rates.extend(
         rows.iter()

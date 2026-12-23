@@ -40,7 +40,7 @@ impl crate::store::persistence::eval_repo::EvalDb<'_> {
         weeks: i64,
     ) -> Result<Vec<WeeklyShare>, PersistError> {
         let ends = week_ends(now, weeks);
-        let rows = self.label_mix_windows(&ends).await?;
+        let rows = self.label_mix_weeks(&ends).await?;
         Ok(weekly_shares(&ends, &rows))
     }
 }
