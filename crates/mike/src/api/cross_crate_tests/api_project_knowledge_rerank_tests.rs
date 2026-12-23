@@ -9,7 +9,7 @@ use crate::api::rerank_search::harness::{Harness, failing_answer, loading_answer
 use crate::store::persistence::project_knowledge::{
     DocumentInput, LocationInput, ScanInput, SourceInput,
 };
-use crate::store::persistence::test_support::seed_project;
+use crate::store::persistence::test_support::{seed_project, seed_session_turns};
 use sha2::{Digest, Sha256};
 
 fn document(path: &str, title: &str) -> DocumentInput {
@@ -272,6 +272,7 @@ async fn knowledge_search_records_one_event_with_the_returned_order_and_session(
     .bind(owner)
     .execute(harness.handle.pool())
     .await?;
+    seed_session_turns(harness.handle.pool(), &session.to_string(), owner, 1).await?;
 
     let (_, answer) = harness
         .get(&search_route(

@@ -93,7 +93,8 @@ async fn record_search_event_with_an_unknown_tool_is_refused_by_the_table() -> a
         .handle
         .knowledge()
         .record_search_event(&NewSearchEvent {
-            session: None,
+            caller: None,
+            asked_at: chrono::Utc::now(),
             tool: "search_everything",
             query: "q",
             kind_filter: None,

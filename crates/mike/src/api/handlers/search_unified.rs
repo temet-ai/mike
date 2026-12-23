@@ -1,4 +1,5 @@
 use super::*;
+use crate::search_events::Asked;
 
 pub(crate) struct FindTextMatchParams<'a> {
     pub(crate) needle: &'a str,
@@ -20,20 +21,20 @@ pub(crate) async fn find_text(
     State(state): State<AppState>,
     Query(params): Query<FindTextUnifiedParams>,
 ) -> Result<Json<FindTextUnifiedResponse>, (StatusCode, Json<FindTextErrorBody>)> {
-    let caller = params.caller_session_id.clone();
+    let asked = Asked::now(params.caller_session_id.as_deref());
     let answer = find_text_answer(&state, params).await?;
-    record_answer(&state, caller.as_deref(), &answer.0);
+    record_answer(&state, asked, &answer.0);
     Ok(answer)
 }
 
-fn record_answer(state: &AppState, caller: Option<&str>, answer: &FindTextUnifiedResponse) {
+fn record_answer(state: &AppState, asked: Asked, answer: &FindTextUnifiedResponse) {
     let unfinished_page = answer.matches.is_empty() && answer.scan_complete == Some(false);
     if unfinished_page {
         return;
     }
     crate::search_events::record_text_search(
         &state.knowledge_state(),
-        caller,
+        asked,
         &answer.needle,
         answer.matches.iter().map(|found| found.request_id),
     );
