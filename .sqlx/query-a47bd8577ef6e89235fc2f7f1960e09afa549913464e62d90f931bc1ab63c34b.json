@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE requests.requests r\n            SET operator_turn_id = p.turn_id\n           FROM unnest($1::bigint[], $2::bigint[]) AS p(request_id, turn_id)\n          WHERE r.id = p.request_id\n            AND r.operator_turn_id IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a47bd8577ef6e89235fc2f7f1960e09afa549913464e62d90f931bc1ab63c34b"
+}

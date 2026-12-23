@@ -1,6 +1,6 @@
 -- Gives requests stored as a subagent's the origin and author today's classifier gives them. A
--- main-lane request belongs to no agent, so its persona and agent instance go.
--- origin_backfill_relabel removes an instance that stood only for such requests.
+-- main-lane request belongs to no agent, so its persona and agent instance go. repair.rs then
+-- removes an instance that stood only for such requests.
 WITH wanted AS (
     SELECT x.request_id, o.id AS origin_id, a.id AS author_id,
            o.code IN ('primary', 'primary_first') AS main_lane

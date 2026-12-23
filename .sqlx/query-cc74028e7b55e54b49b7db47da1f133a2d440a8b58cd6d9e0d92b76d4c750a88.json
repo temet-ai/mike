@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE memory.turn_facts SET max_request_id = 0 WHERE operator_turn_id = ANY($1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "cc74028e7b55e54b49b7db47da1f133a2d440a8b58cd6d9e0d92b76d4c750a88"
+}

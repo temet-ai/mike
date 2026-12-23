@@ -1,6 +1,7 @@
 -- Sets where the turns that were cut ($1, first cut at $2) and the new ones ($3, cut from $4) end.
 -- A turn ends when the next one starts; the last of a session ends when the turn it came from did,
--- or with its last request. Agents' requests never moved a turn's end. A cut turn is queued for embedding again, because its text is shorter.
+-- or with its last request. Agents' requests never moved a turn's end. A cut turn is queued for
+-- embedding again, because its text is shorter.
 WITH cut AS (
     SELECT c.turn_id, c.first_cut_id, opener.created_at AS cut_at, last.id AS end_request_id
       FROM unnest($1::bigint[], $2::bigint[]) AS c(turn_id, first_cut_id)

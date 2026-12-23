@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "-- Gives requests stored as a subagent's the origin and author today's classifier gives them. A\n-- main-lane request belongs to no agent, so its persona and agent instance go. repair.rs then\n-- removes an instance that stood only for such requests.\nWITH wanted AS (\n    SELECT x.request_id, o.id AS origin_id, a.id AS author_id,\n           o.code IN ('primary', 'primary_first') AS main_lane\n      FROM jsonb_to_recordset($1::jsonb) AS x(request_id bigint, new_origin text, new_author text)\n      JOIN requests.turn_origins o ON o.code = x.new_origin\n      JOIN requests.author_kinds a ON a.code = x.new_author\n)\nUPDATE requests.requests r\n   SET turn_origin_id = w.origin_id,\n       author_kind_id = w.author_id,\n       subagent_persona = CASE WHEN w.main_lane THEN NULL ELSE r.subagent_persona END,\n       agent_instance_id = CASE WHEN w.main_lane THEN NULL ELSE r.agent_instance_id END\n  FROM wanted w, requests.turn_origins stored\n WHERE r.id = w.request_id\n   AND stored.id = r.turn_origin_id\n   AND stored.code = 'subagent'\n   AND r.claude_code_agent_id IS NULL\nRETURNING old.agent_instance_id AS \"instance_id?\"\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "instance_id?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "requests.requests",
+            "name": "agent_instance_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Jsonb"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "8e9466b9f67e260e774561de5d97df9076e0ab015dd83c35c7e6f161c9b5ce4b"
+}

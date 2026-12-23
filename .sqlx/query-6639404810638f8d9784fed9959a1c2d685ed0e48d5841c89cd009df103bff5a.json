@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "-- Gives each new turn ($1) the main-lane and side requests between its start and the next turn's\n-- ($3): those that hung on the turn it is cut from ($2), and main-lane ones that had no turn.\n-- Requests of agents follow their dispatch, in detach_agents.sql.\nUPDATE requests.requests r\n   SET operator_turn_id = t.id\n  FROM unnest($1::bigint[], $2::bigint[], $3::bigint[]) AS p(turn_id, from_turn_id, next_start_id)\n  JOIN memory.operator_turns t ON t.id = p.turn_id,\n       requests.turn_origins o\n WHERE r.session_id = t.session_id\n   AND r.id >= t.start_request_id\n   AND (p.next_start_id IS NULL OR r.id < p.next_start_id)\n   AND o.id = r.turn_origin_id\n   AND o.code NOT IN ('subagent', 'workflow_subagent')\n   AND r.claude_code_agent_id IS NULL\n   AND (r.operator_turn_id = p.from_turn_id\n        OR (r.operator_turn_id IS NULL AND o.code IN ('primary', 'primary_first')))\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8Array",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6639404810638f8d9784fed9959a1c2d685ed0e48d5841c89cd009df103bff5a"
+}
