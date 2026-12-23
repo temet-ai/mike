@@ -1,11 +1,13 @@
 use bytes::Bytes;
 
+use super::support::drain_fixture;
 use crate::config::ProxyConfig;
 use crate::extract::request::TurnOrigin;
 use crate::reminders::inject::InjectBookkeeping;
 use crate::state::AppState;
 use crate::steerer::stage::drain;
 use crate::store::models::{ReminderSource, RequestId, SystemReminder};
+use crate::store::persistence::launch_repo::LaunchPersist as _;
 use crate::wire::manifest::ManifestBuilder;
 
 fn mailbox_reminder() -> SystemReminder {
@@ -66,16 +68,22 @@ async fn reminder_dispatch_mailbox_recap_call_is_not_attached_and_stays_queued()
 
 #[tokio::test]
 async fn mail_waiting_at_a_compaction_goes_out_with_the_turn_after_it() -> anyhow::Result<()> {
-    let state = AppState::new(ProxyConfig::for_tests_in_memory()).await?;
-    let session = uuid::Uuid::new_v4().to_string();
-    state
-        .store
-        .write()
-        .await
-        .enqueue_reminder(&session, mailbox_reminder());
+    let Some((db, handle, pool, state, _project, _session, session, _trigger)) =
+        drain_fixture().await?
+    else {
+        return Ok(());
+    };
+    handle
+        .launch()
+        .insert_message(
+            uuid::Uuid::new_v4(),
+            session.parse()?,
+            None,
+            "the port moved",
+        )
+        .await?;
 
     let compaction = serde_json::json!([
-        {"role": "user", "content": "fix the importer"},
         {"role": "assistant", "content": [
             {"type": "tool_use", "id": "toolu_1", "name": "Read", "input": {"file_path": "a.rs"}}
         ]},
@@ -97,6 +105,9 @@ async fn mail_waiting_at_a_compaction_goes_out_with_the_turn_after_it() -> anyho
     }]);
     let (_, body, injected) = turn(&state, &session, &next).await?;
     assert_eq!(injected, 1);
-    assert!(String::from_utf8_lossy(&body).contains("mail"));
+    assert!(String::from_utf8_lossy(&body).contains("the port moved"));
+
+    pool.close().await;
+    db.cleanup().await?;
     Ok(())
 }
