@@ -61,6 +61,8 @@ mod request_filter;
 mod roundtrip;
 #[path = "proxy/stalled_persistence.rs"]
 mod stalled_persistence;
+#[path = "proxy/steer_delivery.rs"]
+mod steer_delivery;
 #[path = "proxy/steerer_assist.rs"]
 mod steerer_assist;
 #[path = "proxy/steerer_bulk_model.rs"]

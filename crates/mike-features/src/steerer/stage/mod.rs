@@ -39,6 +39,7 @@ pub async fn drain(
     let pending_count = pending.len();
     let mut gate_suppressed: Vec<&'static str> = Vec::new();
     let mut unspliceable = 0usize;
+    let mut already_in_message = 0usize;
     let max_mailbox_deliveries =
         usize::try_from(state.config().mailbox_max_deliveries_per_turn).unwrap_or(usize::MAX);
     let skip_count = mailbox_skip_count(&pending, max_mailbox_deliveries);
@@ -87,6 +88,7 @@ pub async fn drain(
         {
             Delivery::GateSuppressed(reason) => gate_suppressed.push(reason),
             Delivery::Unspliceable => unspliceable += 1,
+            Delivery::AlreadyInMessage => already_in_message += 1,
             Delivery::Injected | Delivery::Requeued => {}
         }
     }
@@ -95,7 +97,8 @@ pub async fn drain(
         manifest,
         bk.post_filter_body.as_ref(),
         DrainTally {
-            injected: injected_list.len(),
+            injected: injected_list.len() - already_in_message,
+            already_in_message,
             pending: pending_count,
             gate_suppressed: &gate_suppressed,
             unspliceable,
@@ -125,6 +128,7 @@ async fn claim_pending(
 
 struct DrainTally<'a> {
     injected: usize,
+    already_in_message: usize,
     pending: usize,
     gate_suppressed: &'a [&'static str],
     unspliceable: usize,
@@ -134,6 +138,7 @@ struct DrainTally<'a> {
 fn record_drain_outcome(manifest: &mut ManifestBuilder, new_bytes: &[u8], tally: DrainTally<'_>) {
     let resolved_parameters = serde_json::json!({
         "reminder_count": tally.injected,
+        "already_in_message": tally.already_in_message,
         "pending_count": tally.pending,
         "gate_suppressed": tally.gate_suppressed,
         "unspliceable_count": tally.unspliceable,
@@ -145,6 +150,8 @@ fn record_drain_outcome(manifest: &mut ManifestBuilder, new_bytes: &[u8], tally:
             policy_id: "steerer",
             reason_code: if tally.unspliceable > 0 {
                 "steerer_unspliceable"
+            } else if tally.already_in_message > 0 {
+                "steerer_already_in_message"
             } else {
                 nothing_injected_reason(tally.pending, tally.gate_suppressed)
             },
