@@ -58,7 +58,7 @@ impl CarriedReminders {
     }
 
     pub async fn not_delivered(mut self, status: reqwest::StatusCode) {
-        if refuses_what_the_request_holds(status) {
+        if status.is_success() || refuses_what_the_request_holds(status) {
             let reminders = std::mem::take(&mut self.reminders);
             if let Some(home) = &self.home {
                 home.requeue(reminders).await;
@@ -121,19 +121,30 @@ impl Home {
         if mail.is_empty() {
             return;
         }
-        let handed_back = persist.launch().hand_back_refused_mail(&mail).await;
-        let replay = self.replay.as_ref().zip(taken_out);
-        if let Err(error) = handed_back {
-            tracing::warn!(session_id = %self.session_id, ?mail, %error, "mail in a refused request could not be handed back, so only an unchanged re-send carries it");
-            if let Some((key, out)) = replay {
-                self.state.injected_replay.restore(&key.lane, out.before);
-            }
+        let handed_back = persist
+            .launch()
+            .hand_back_refused_mail(&mail)
+            .await
+            .unwrap_or_else(|error| {
+                tracing::warn!(session_id = %self.session_id, ?mail, %error, "mail in a refused request could not be handed back, so only an unchanged re-send carries it");
+                Vec::new()
+            });
+        let Some((key, mut out)) = self.replay.as_ref().zip(taken_out) else {
             return;
+        };
+        if handed_back.len() < mail.len() {
+            self.state.injected_replay.restore(&key.lane, out.before);
+            let returned: Vec<SystemReminder> = reminders
+                .iter()
+                .filter(|reminder| mail_uuid(reminder).is_some_and(|m| handed_back.contains(&m)))
+                .cloned()
+                .collect();
+            let Some(again) = self.take_mail_out_of_replay(&returned) else {
+                return;
+            };
+            out = again;
         }
-        if let Some((key, out)) = replay
-            && let Err(error) =
-                injected_replay::store::replace(persist, key, out.left.as_ref()).await
-        {
+        if let Err(error) = injected_replay::store::replace(persist, key, out.left.as_ref()).await {
             tracing::warn!(session_id = %self.session_id, %error, "injected replay: could not store that refused mail was taken out, so a full re-send after a restart repeats it");
         }
     }

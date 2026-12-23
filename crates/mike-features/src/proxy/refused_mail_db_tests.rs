@@ -165,6 +165,26 @@ impl Env {
         .await?)
     }
 
+    async fn mail_uuid(&self) -> anyhow::Result<Uuid> {
+        Ok(
+            sqlx::query_scalar("SELECT message_uuid FROM mailbox.messages WHERE body = $1")
+                .bind(MAIL)
+                .fetch_one(self.persist()?.pool())
+                .await?,
+        )
+    }
+
+    fn carried(&self, message_uuid: Uuid, replay: Option<RecordKey>) -> CarriedReminders {
+        let mail = SystemReminder {
+            payload: MAIL.to_owned(),
+            source: ReminderSource::SessionMailbox {
+                message_uuid,
+                from_session_uuid: None,
+            },
+        };
+        CarriedReminders::new(&self.state, &self.session.to_string(), vec![mail], replay)
+    }
+
     async fn wait_until_the_mail_is_handed_back(&self) -> anyhow::Result<()> {
         tokio::time::timeout(Duration::from_secs(5), async {
             while self.mail_is_claimed().await? {
@@ -309,6 +329,36 @@ async fn mail_in_a_request_refused_for_what_it_holds_goes_out_again_with_an_unch
 }
 
 #[tokio::test]
+async fn mail_in_a_request_refused_for_what_it_holds_stays_out_of_the_next_prompt()
+-> anyhow::Result<()> {
+    let Some(env) = boot_with_mail(&[refusal(400)]).await? else {
+        return Ok(());
+    };
+    assert_eq!(env.prompt(&["first prompt"]).await?, 400);
+    assert_eq!(env.prompt(&["first prompt", "second prompt"]).await?, 200);
+    assert_eq!(
+        env.copies_of_the_mail_in_request(1).await?,
+        0,
+        "mail that may be what upstream refuses must not stop the session for good"
+    );
+    env.close().await
+}
+
+#[tokio::test]
+async fn mail_cut_from_a_request_upstream_accepted_is_not_handed_back() -> anyhow::Result<()> {
+    let Some(env) = boot_with_mail(&[]).await? else {
+        return Ok(());
+    };
+    let message = env.mail_uuid().await?;
+    assert!(env.persist()?.launch().claim_message(message).await?);
+    env.carried(message, None)
+        .not_delivered(reqwest::StatusCode::OK)
+        .await;
+    assert!(env.mail_is_claimed().await?);
+    env.close().await
+}
+
+#[tokio::test]
 async fn mail_that_could_not_be_handed_back_still_goes_out_with_an_unchanged_resend()
 -> anyhow::Result<()> {
     let Some(env) = boot_with_mail(&[]).await? else {
@@ -322,28 +372,23 @@ async fn mail_that_could_not_be_handed_back_still_goes_out_with_an_unchanged_res
         .injected_replay
         .capture(LANE, &prompt, &sent)
         .ok_or_else(|| anyhow::anyhow!("the mail is captured"))?;
-    let carried = CarriedReminders::new(
-        &env.state,
-        &env.session.to_string(),
-        vec![SystemReminder {
-            payload: MAIL.to_owned(),
-            source: ReminderSource::SessionMailbox {
-                message_uuid: Uuid::new_v4(),
-                from_session_uuid: None,
-            },
-        }],
-        Some(RecordKey {
+    for database_is_gone in [false, true] {
+        if database_is_gone {
+            env.persist()?.pool().close().await;
+        }
+        let key = RecordKey {
             lane: LANE.to_owned(),
             identity: captured.identity,
-        }),
-    );
-    env.persist()?.pool().close().await;
+        };
+        env.carried(Uuid::new_v4(), Some(key))
+            .not_delivered(reqwest::StatusCode::SERVICE_UNAVAILABLE)
+            .await;
 
-    carried
-        .not_delivered(reqwest::StatusCode::SERVICE_UNAVAILABLE)
-        .await;
-
-    let resent = env.state.injected_replay.replay(LANE, &prompt);
-    assert_eq!(resent.map(|(body, _)| body), Some(Bytes::from(sent)));
+        let resent = env.state.injected_replay.replay(LANE, &prompt);
+        assert_eq!(
+            resent.map(|(body, _)| body),
+            Some(Bytes::from(sent.clone()))
+        );
+    }
     env.close().await
 }

@@ -211,14 +211,15 @@ async fn stamp_mailbox_source_sent(
             .launch()
             .stamp_mailbox_sent_without_request(message_uuid)
             .await;
-        log_mailbox_sent_stamp_result(request_id, message_uuid, stamped);
+        let stamped_at = stamped.as_ref().ok().copied().flatten();
+        log_mailbox_sent_stamp_result(request_id, message_uuid, stamped.map(|at| at.is_some()));
         persist.defer_until_request_row(
             db_request_id,
             "mailbox sent link",
             move |handle, row_id| async move {
                 handle
                     .launch()
-                    .link_mailbox_sent_request(message_uuid, row_id)
+                    .link_mailbox_sent_request(message_uuid, row_id, stamped_at)
                     .await
                     .map(|_| ())
             },
@@ -241,6 +242,7 @@ async fn stamp_mailbox_source_sent(
                 .launch()
                 .stamp_mailbox_sent_without_request(message_uuid)
                 .await
+                .map(|at| at.is_some())
         }
         stamped => stamped,
     };

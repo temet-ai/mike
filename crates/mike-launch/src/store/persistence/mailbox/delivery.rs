@@ -1,3 +1,5 @@
+use chrono::{DateTime, Utc};
+
 use crate::store::persistence::PersistError;
 
 use super::types::{AckOutcome, InsertedMessage, RedeliveryOutcome, SessionIdResolution};
@@ -155,9 +157,9 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
     pub async fn hand_back_refused_mail(
         self,
         message_uuids: &[uuid::Uuid],
-    ) -> Result<u64, PersistError> {
+    ) -> Result<Vec<uuid::Uuid>, PersistError> {
         crate::metrics::time_db("mailbox_hand_back_refused", async move {
-            let handed_back = sqlx::query!(
+            let handed_back = sqlx::query_scalar!(
                 "UPDATE mailbox.messages
                     SET claimed_at        = NULL,
                         sent_at           = NULL,
@@ -168,13 +170,13 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
                     AND next_retry_at IS NULL
                     AND channel_delivered_at IS NULL
                     AND consumed_at IS NULL
-                    AND dead_lettered_at IS NULL",
+                    AND dead_lettered_at IS NULL
+                RETURNING message_uuid",
                 message_uuids,
             )
-            .execute(&self.pool)
-            .await?
-            .rows_affected();
-            if handed_back > 0 {
+            .fetch_all(&self.pool)
+            .await?;
+            if !handed_back.is_empty() {
                 self.feed_memos.forget_briefs();
             }
             Ok(handed_back)
@@ -210,6 +212,7 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
         self,
         message_uuid: uuid::Uuid,
         request_id: i64,
+        stamped_at: Option<DateTime<Utc>>,
     ) -> Result<bool, PersistError> {
         crate::metrics::time_db("mailbox_link_sent_request", async move {
             let rows = sqlx::query!(
@@ -217,9 +220,11 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
                     SET sent_request_id = $1
                   WHERE message_uuid = $2
                     AND claimed_at IS NOT NULL
+                    AND sent_at IS NOT DISTINCT FROM $3
                     AND sent_request_id IS NULL",
                 request_id,
                 message_uuid,
+                stamped_at,
             )
             .execute(&self.pool)
             .await?;
@@ -231,21 +236,21 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
     pub async fn stamp_mailbox_sent_without_request(
         self,
         message_uuid: uuid::Uuid,
-    ) -> Result<bool, PersistError> {
+    ) -> Result<Option<DateTime<Utc>>, PersistError> {
         crate::metrics::time_db("mailbox_stamp_sent_without_request", async move {
-            let rows = sqlx::query!(
-                "UPDATE mailbox.messages
+            Ok(sqlx::query_scalar!(
+                r#"UPDATE mailbox.messages
                     SET sent_at           = now(),
                         delivery_attempts = delivery_attempts + 1
                   WHERE message_uuid = $1
                     AND sent_request_id IS NULL
                     AND sent_at IS NULL
-                    AND channel_delivered_at IS NULL",
+                    AND channel_delivered_at IS NULL
+                RETURNING sent_at AS "sent_at!""#,
                 message_uuid,
             )
-            .execute(&self.pool)
-            .await?;
-            Ok(rows.rows_affected() > 0)
+            .fetch_optional(&self.pool)
+            .await?)
         })
         .await
     }

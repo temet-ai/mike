@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use chrono::{TimeDelta, Utc};
 use uuid::Uuid;
 
 use crate::store::persistence::launch_repo::LaunchPersist as _;
@@ -43,7 +44,11 @@ async fn hand_back_refused_mail_frees_only_what_no_other_route_delivered() -> an
     .collect();
     let all: Vec<Uuid> = messages.values().copied().collect();
 
-    assert_eq!(persist.launch().hand_back_refused_mail(&all).await?, 2);
+    let mut handed_back = persist.launch().hand_back_refused_mail(&all).await?;
+    handed_back.sort();
+    let mut expected = [messages["claimed"], messages["stamped"]];
+    expected.sort();
+    assert_eq!(handed_back, expected);
 
     let free: Vec<(String, i32)> = sqlx::query_as(
         "SELECT body, delivery_attempts FROM mailbox.messages
@@ -53,12 +58,23 @@ async fn hand_back_refused_mail_frees_only_what_no_other_route_delivered() -> an
     .fetch_all(persist.pool())
     .await?;
     assert_eq!(free, [("claimed".to_owned(), 0), ("stamped".to_owned(), 0)]);
-    assert!(
-        !persist
-            .launch()
-            .link_mailbox_sent_request(messages["stamped"], REFUSED_REQUEST)
-            .await?,
-        "the refused request, stored late, must not count as the delivery"
-    );
+    let refused_at = Utc::now() - TimeDelta::minutes(1);
+    assert!(persist.launch().claim_message(messages["stamped"]).await?);
+    for sent_again in [false, true] {
+        if sent_again {
+            let stamp = persist
+                .launch()
+                .stamp_mailbox_sent_without_request(messages["stamped"])
+                .await?;
+            assert!(stamp.is_some());
+        }
+        assert!(
+            !persist
+                .launch()
+                .link_mailbox_sent_request(messages["stamped"], REFUSED_REQUEST, Some(refused_at))
+                .await?,
+            "the refused request, stored late, must not count as the delivery"
+        );
+    }
     db.cleanup().await
 }
