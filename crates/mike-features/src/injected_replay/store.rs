@@ -48,13 +48,11 @@ pub fn persist(state: &BaseState, lane: &str, record: &InjectedBlocks) {
     });
 }
 
-pub async fn take_out(
+pub async fn replace(
     persist: &PersistHandle,
-    registry: &InjectedBlockRegistry,
     key: &RecordKey,
-    texts: &[&str],
+    left: Option<&InjectedBlocks>,
 ) -> Result<(), PersistError> {
-    let kept = registry.take_out(key, texts);
     let Some(machine) = persist.host_machine() else {
         return Ok(());
     };
@@ -64,7 +62,7 @@ pub async fn take_out(
             machine,
             &key.lane,
             stored_identity(key.identity),
-            kept.as_ref().map(InjectedBlocks::tail),
+            left.map(InjectedBlocks::tail),
         )
         .await
 }

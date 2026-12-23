@@ -24,6 +24,12 @@ pub struct RecordKey {
     pub identity: u64,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TakenOut {
+    pub before: InjectedBlocks,
+    pub left: Option<InjectedBlocks>,
+}
+
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct ReplayReport {
     pub replayed_indices: Vec<usize>,
@@ -131,14 +137,15 @@ impl InjectedBlockRegistry {
         Some(captured)
     }
 
-    pub fn take_out(&self, key: &RecordKey, texts: &[&str]) -> Option<InjectedBlocks> {
+    pub fn take_out(&self, key: &RecordKey, texts: &[&str]) -> Option<TakenOut> {
         let mut records = self.lanes.get_mut(&key.lane)?;
-        let kept = records.by_identity.get(&key.identity)?.without(texts);
-        match &kept {
+        let before = records.by_identity.get(&key.identity)?.clone();
+        let left = before.without(texts);
+        match &left {
             Some(record) => records.insert(record.clone()),
             None => records.remove(key.identity),
         }
-        kept
+        Some(TakenOut { before, left })
     }
 
     pub fn restore(&self, lane: &str, record: InjectedBlocks) {

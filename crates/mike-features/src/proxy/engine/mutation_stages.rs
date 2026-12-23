@@ -125,25 +125,18 @@ pub async fn run_mutation_stages(params: MutationStageParams<'_>) -> MutationOut
         reply,
     } = body.into_parts();
 
-    let mut injected_reminders = {
+    let drained = {
         let mut bk = crate::reminders::inject::InjectBookkeeping {
             post_filter_body: &mut post_filter_body,
             filtered_stored: &mut filtered_stored,
             filter_applied: &mut filter_applied,
             request_id,
         };
-        let drained =
-            steerer::stage::drain(state, session_id, turn_origin, &mut bk, &mut manifest).await;
-        CarriedReminders::new(state, session_id, drained)
+        steerer::stage::drain(state, session_id, turn_origin, &mut bk, &mut manifest).await
     };
-    if post_filter_body != after_replay {
-        injected_reminders.recorded_for_replay(record_injected_replay(
-            state,
-            lane,
-            &original,
-            &post_filter_body,
-        ));
-    }
+    let replay = (post_filter_body != after_replay)
+        .then(|| record_injected_replay(state, lane, &original, &post_filter_body));
+    let injected_reminders = CarriedReminders::new(state, session_id, drained, replay.flatten());
 
     let mut body = pipeline::StageBody::from_parts(pipeline::StageBodyParts {
         original,

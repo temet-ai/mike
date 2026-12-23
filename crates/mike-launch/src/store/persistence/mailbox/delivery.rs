@@ -1,8 +1,6 @@
 use crate::store::persistence::PersistError;
 
-use super::types::{AckOutcome, HandBack, InsertedMessage, RedeliveryOutcome, SessionIdResolution};
-
-const MAX_REFUSALS_OF_THE_REQUEST_ITSELF: i32 = 2;
+use super::types::{AckOutcome, InsertedMessage, RedeliveryOutcome, SessionIdResolution};
 
 fn uuid_prefix_bounds(prefix: &str) -> Option<(uuid::Uuid, uuid::Uuid)> {
     const LOWEST: &str = "00000000-0000-0000-0000-000000000000";
@@ -154,49 +152,32 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
         .await
     }
 
-    pub async fn hand_back_refused_message(
+    pub async fn hand_back_refused_mail(
         self,
-        message_uuid: uuid::Uuid,
-        request_itself_refused: bool,
-    ) -> Result<HandBack, PersistError> {
+        message_uuids: &[uuid::Uuid],
+    ) -> Result<u64, PersistError> {
         crate::metrics::time_db("mailbox_hand_back_refused", async move {
-            let given_up = sqlx::query_scalar!(
-                r#"WITH refused AS (
-                       SELECT id, $2 AND delivery_attempts >= $3 AS given_up
-                         FROM mailbox.messages
-                        WHERE message_uuid = $1
-                          AND claimed_at IS NOT NULL
-                          AND next_retry_at IS NULL
-                          AND channel_delivered_at IS NULL
-                          AND consumed_at IS NULL
-                          AND dead_lettered_at IS NULL
-                        FOR UPDATE
-                   )
-                   UPDATE mailbox.messages m
-                      SET claimed_at        = CASE WHEN r.given_up THEN m.claimed_at END,
-                          sent_at           = CASE WHEN r.given_up THEN m.sent_at END,
-                          sent_request_id   = CASE WHEN r.given_up THEN m.sent_request_id END,
-                          delivery_attempts = CASE
-                              WHEN $2 OR m.sent_at IS NULL THEN m.delivery_attempts
-                              ELSE m.delivery_attempts - 1
-                          END
-                     FROM refused r
-                    WHERE m.id = r.id
-                RETURNING r.given_up AS "given_up!""#,
-                message_uuid,
-                request_itself_refused,
-                MAX_REFUSALS_OF_THE_REQUEST_ITSELF,
+            let handed_back = sqlx::query!(
+                "UPDATE mailbox.messages
+                    SET claimed_at        = NULL,
+                        sent_at           = NULL,
+                        sent_request_id   = NULL,
+                        delivery_attempts = delivery_attempts - (sent_at IS NOT NULL)::int
+                  WHERE message_uuid = ANY($1)
+                    AND claimed_at IS NOT NULL
+                    AND next_retry_at IS NULL
+                    AND channel_delivered_at IS NULL
+                    AND consumed_at IS NULL
+                    AND dead_lettered_at IS NULL",
+                message_uuids,
             )
-            .fetch_optional(&self.pool)
-            .await?;
-            if given_up == Some(false) {
+            .execute(&self.pool)
+            .await?
+            .rows_affected();
+            if handed_back > 0 {
                 self.feed_memos.forget_briefs();
             }
-            Ok(match given_up {
-                Some(false) => HandBack::Queued,
-                Some(true) => HandBack::GivenUp,
-                None => HandBack::DeliveredElsewhere,
-            })
+            Ok(handed_back)
         })
         .await
     }
@@ -235,7 +216,7 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
                 "UPDATE mailbox.messages
                     SET sent_request_id = $1
                   WHERE message_uuid = $2
-                    AND sent_at IS NOT NULL
+                    AND claimed_at IS NOT NULL
                     AND sent_request_id IS NULL",
                 request_id,
                 message_uuid,

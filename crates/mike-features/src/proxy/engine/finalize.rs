@@ -10,7 +10,7 @@ use crate::error::ProxyError;
 use crate::state::AppState;
 use crate::store::models::{ReminderSource, RequestId, SystemReminder};
 
-use super::carried::{CarriedReminders, Refused};
+use super::carried::CarriedReminders;
 use super::{ForwardOutcome, PipelineResult};
 
 pub async fn finalize_and_respond(
@@ -155,7 +155,7 @@ async fn confirm_reminder_deliveries(
     for reminder in injected_reminders.iter() {
         log_undelivered_reminder(request_id, session_id, status, reminder);
     }
-    injected_reminders.hand_back(Refused::by(status)).await;
+    injected_reminders.not_delivered(status).await;
     for reminder in &delivered {
         confirm_delivered_reminder(state, request_id, db_request_id, reminder).await;
     }

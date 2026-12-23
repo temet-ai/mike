@@ -11,20 +11,24 @@ use wiremock::matchers::method;
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use crate::config::ProxyConfig;
+use crate::injected_replay::RecordKey;
+use crate::proxy::engine::carried::CarriedReminders;
 use crate::proxy::handler::proxy_handler;
+use crate::reminders::appender::append_block_to_last_user_message;
 use crate::state::AppState;
+use crate::store::models::{ReminderSource, SystemReminder};
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::launch_repo::LaunchPersist as _;
 use crate::store::persistence::test_support::{TestDbHandle, acquire_ephemeral_db, seed_project};
 
 const MAIL: &str = "the migration was renumbered to 41";
+const LANE: &str = "lane";
 
 struct Env {
     db: TestDbHandle,
     state: AppState,
     upstream: MockServer,
     session: Uuid,
-    sender: Uuid,
 }
 
 fn refusal(status: u16) -> ResponseTemplate {
@@ -72,25 +76,24 @@ async fn boot_with_mail(refusals: &[ResponseTemplate]) -> anyhow::Result<Option<
         .cloned()
         .ok_or_else(|| anyhow::anyhow!("persistence is on"))?;
     let project = seed_project(persist.pool(), "/tmp/refused-mail").await?;
-    let (session, sender) = (Uuid::new_v4(), Uuid::new_v4());
+    let session = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO sessions.sessions (session_uuid, project_id, first_seen, last_seen)
-         SELECT s.uuid, $2, now(), now() FROM unnest($1::uuid[]) AS s(uuid)",
+         VALUES ($1, $2, now(), now())",
     )
-    .bind(vec![session, sender])
+    .bind(session)
     .bind(project)
     .execute(persist.pool())
     .await?;
     persist
         .launch()
-        .insert_message(Uuid::new_v4(), session, Some(sender), MAIL)
+        .insert_message(Uuid::new_v4(), session, None, MAIL)
         .await?;
     Ok(Some(Env {
         db,
         state,
         upstream,
         session,
-        sender,
     }))
 }
 
@@ -101,7 +104,7 @@ impl Env {
             .ok_or_else(|| anyhow::anyhow!("persistence is on"))
     }
 
-    fn request(&self, messages: &[&[&str]]) -> anyhow::Result<Request<Body>> {
+    fn body(&self, messages: &[&[&str]]) -> anyhow::Result<Vec<u8>> {
         let messages: Vec<Value> = messages
             .iter()
             .map(|texts| {
@@ -117,6 +120,10 @@ impl Env {
             "system": [{"type": "text", "text": "Working directory: /tmp/refused-mail\n"}],
             "messages": messages
         });
+        Ok(serde_json::to_vec(&body)?)
+    }
+
+    fn request(&self, messages: &[&[&str]]) -> anyhow::Result<Request<Body>> {
         Ok(Request::builder()
             .method("POST")
             .uri("/v1/messages")
@@ -124,7 +131,7 @@ impl Env {
             .header("anthropic-version", "2023-06-01")
             .header("content-type", "application/json")
             .header("x-claude-code-session-id", self.session.to_string())
-            .body(Body::from(serde_json::to_vec(&body)?))?)
+            .body(Body::from(self.body(messages)?))?)
     }
 
     async fn send(&self, messages: &[&[&str]]) -> anyhow::Result<u16> {
@@ -166,17 +173,6 @@ impl Env {
             anyhow::Ok(())
         })
         .await?
-    }
-
-    async fn mail_to_the_sender(&self) -> anyhow::Result<Vec<String>> {
-        Ok(sqlx::query_scalar(
-            "SELECT m.body FROM mailbox.messages m
-               JOIN sessions.sessions s ON s.id = m.to_session_id
-              WHERE s.session_uuid = $1",
-        )
-        .bind(self.sender)
-        .fetch_all(self.persist()?.pool())
-        .await?)
     }
 
     async fn copies_of_the_mail_in_request(&self, index: usize) -> anyhow::Result<usize> {
@@ -301,26 +297,53 @@ async fn mail_in_a_request_the_client_gave_up_on_arrives_with_the_next_prompt() 
 }
 
 #[tokio::test]
-async fn mail_in_two_requests_refused_for_what_they_hold_is_given_up_and_the_sender_is_told()
+async fn mail_in_a_request_refused_for_what_it_holds_goes_out_again_with_an_unchanged_resend()
 -> anyhow::Result<()> {
-    let Some(env) = boot_with_mail(&[refusal(400), refusal(400)]).await? else {
+    let Some(env) = boot_with_mail(&[refusal(400)]).await? else {
         return Ok(());
     };
     assert_eq!(env.prompt(&["first prompt"]).await?, 400);
-    assert_eq!(env.prompt(&["first prompt", "second prompt"]).await?, 400);
+    assert_eq!(env.prompt(&["first prompt"]).await?, 200);
     assert_eq!(env.copies_of_the_mail_in_request(1).await?, 1);
-    assert_eq!(
-        env.prompt(&["first prompt", "second prompt", "third prompt"])
-            .await?,
-        200
+    env.close().await
+}
+
+#[tokio::test]
+async fn mail_that_could_not_be_handed_back_still_goes_out_with_an_unchanged_resend()
+-> anyhow::Result<()> {
+    let Some(env) = boot_with_mail(&[]).await? else {
+        return Ok(());
+    };
+    let prompt = env.body(&[&["first prompt"]])?;
+    let sent = append_block_to_last_user_message(&prompt, MAIL)
+        .map_err(|refusal| anyhow::anyhow!("the mail appends to the prompt: {refusal:?}"))?;
+    let captured = env
+        .state
+        .injected_replay
+        .capture(LANE, &prompt, &sent)
+        .ok_or_else(|| anyhow::anyhow!("the mail is captured"))?;
+    let carried = CarriedReminders::new(
+        &env.state,
+        &env.session.to_string(),
+        vec![SystemReminder {
+            payload: MAIL.to_owned(),
+            source: ReminderSource::SessionMailbox {
+                message_uuid: Uuid::new_v4(),
+                from_session_uuid: None,
+            },
+        }],
+        Some(RecordKey {
+            lane: LANE.to_owned(),
+            identity: captured.identity,
+        }),
     );
-    assert_eq!(
-        env.copies_of_the_mail_in_request(2).await?,
-        0,
-        "mail that may be what upstream refuses must not stop the session for good"
-    );
-    let told = env.mail_to_the_sender().await?;
-    assert_eq!(told.len(), 1);
-    assert!(told[0].starts_with("[mike mail] Not delivered"), "{told:?}");
+    env.persist()?.pool().close().await;
+
+    carried
+        .not_delivered(reqwest::StatusCode::SERVICE_UNAVAILABLE)
+        .await;
+
+    let resent = env.state.injected_replay.replay(LANE, &prompt);
+    assert_eq!(resent.map(|(body, _)| body), Some(sent));
     env.close().await
 }

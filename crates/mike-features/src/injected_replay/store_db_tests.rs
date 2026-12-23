@@ -1,7 +1,7 @@
 use anyhow::bail;
 use uuid::Uuid;
 
-use super::{expire_unused, keep_lanes_in_use, restore_stored, stored_identity, sweep, take_out};
+use super::{expire_unused, keep_lanes_in_use, replace, restore_stored, stored_identity, sweep};
 use crate::injected_replay::{InjectedBlockRegistry, RecordKey, ReplayReport};
 use crate::reminders::appender::append_block_to_last_user_message;
 use crate::store::persistence::PersistHandle;
@@ -183,7 +183,13 @@ async fn restart_after_mail_was_taken_out_replays_only_what_was_left() -> anyhow
         lane: lane.clone(),
         identity: captured.identity,
     };
-    take_out(&persist, &before_restart, &key, &["mail"]).await?;
+    let take_out = |text: &str| {
+        before_restart
+            .take_out(&key, &[text])
+            .ok_or_else(|| anyhow::anyhow!("the record is there"))
+    };
+    let left = take_out("mail")?.left;
+    replace(&persist, &key, left.as_ref()).await?;
 
     let after_restart = InjectedBlockRegistry::default();
     restore_stored(&persist, machine, &after_restart).await?;
@@ -193,7 +199,9 @@ async fn restart_after_mail_was_taken_out_replays_only_what_was_left() -> anyhow
         String::from_utf8_lossy(&with_lesson)
     );
 
-    take_out(&persist, &before_restart, &key, &[LESSON]).await?;
+    let left = take_out(LESSON)?.left;
+    assert!(left.is_none());
+    replace(&persist, &key, None).await?;
     let emptied = InjectedBlockRegistry::default();
     assert_eq!(restore_stored(&persist, machine, &emptied).await?, 0);
     Ok(())
