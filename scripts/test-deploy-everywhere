@@ -113,6 +113,7 @@ EOF
 # systemd-run: runs the unit's command in the background, as a unit that outlives its caller.
 cat >"$scratch/bin/systemd-run" <<'EOF'
 #!/usr/bin/env bash
+echo "$*" >"$STUB/unit-options"
 while [ "${1#--}" != "$1" ]; do shift; done
 "$@" &
 EOF
@@ -188,6 +189,8 @@ eq "all on: omit's checkout was pulled to origin/main" "$C" "$(git -C "$co" rev-
 eq "all on: omit's start-proxy.sh ran before the Mac's deploy and deploy-infra" "start-proxy" "$(in_order | head -n 1)"
 eq "all on: the last run for omit's checkouts is stopped, then the commit omit pulled is compiled for them" \
     "systemctl --user stop mike-warm-checkouts,warm-checkouts $C," "$(units 2)"
+
+has "all on: that compile runs in the builds' slice, so its builds stop with it" "--slice=build-work.slice" "$(cat "$STUB/unit-options")"
 
 setup by-day
 machine omit "$B" 3; machine mac "$B" 40.2; machine deus "$C" 0.2; machine infra "$C" 179.4; machine ha "$C" 20
