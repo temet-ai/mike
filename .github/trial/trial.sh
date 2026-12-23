@@ -40,7 +40,7 @@ build() {
     all) args="--workspace" ;;
     library) args="--workspace --exclude mike --exclude mike-mcp" ;;
     units) args="-p mike-unify -p mike -p mike-mcp --lib --bins" ;;
-    integration) args="-p mike-unify -p mike -p mike-mcp --test *" ;;
+    integration) args="-p mike-unify -p mike -p mike-mcp --test *[!r]" ;; # every test but mike-unify's `never`
     lint)
       "$bin/mbx" clippy --all-targets --keep-going -- -D warnings -D clippy::complexity \
         -D clippy::cognitive_complexity -D clippy::too_many_arguments -D clippy::too_many_lines
