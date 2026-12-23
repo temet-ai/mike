@@ -27,6 +27,10 @@ const QUERIES: [&str; 4] = [
     "every step since the prompt",
     "prompts and latest step",
 ];
+const BEFORE_THE_MISTAKE: &str =
+    "Turns whose pair names the mistake: requests up to the one whose answer made it.";
+const WHOLE_TURN: &str = "Turns whose pair does not name the mistake: the whole turn, mistake and \
+all. This favours the queries that read the agent's steps, so it does not decide between them.";
 const SCORINGS: [&str; 2] = ["cosine and words", "words"];
 
 #[derive(Parser)]
@@ -39,6 +43,8 @@ struct Args {
     candidates: bool,
     #[arg(long)]
     show: bool,
+    #[arg(long)]
+    steps: Option<i64>,
     #[arg(long)]
     supplied_since: Option<NaiveDate>,
     #[arg(long)]
@@ -61,6 +67,9 @@ async fn main() -> anyhow::Result<()> {
     if args.candidates {
         return covered::print_candidates(&persist, window(&args)?, args.show).await;
     }
+    if let Some(turn) = args.steps {
+        return print_steps(persist, turn).await;
+    }
     if args.supplied_since.is_some() {
         let checked = data::read_pairs(&args.pairs)?;
         return covered::print_supplied(&persist, window(&args)?, &checked).await;
@@ -68,15 +77,27 @@ async fn main() -> anyhow::Result<()> {
     replay(&args, persist).await
 }
 
-async fn replayed(
-    replay: &Arc<Replay>,
-    work: Vec<(Turn, Vec<TurnRequest>, Option<i64>)>,
-) -> anyhow::Result<Vec<Seen>> {
-    stream::iter(work)
-        .map(|(turn, requests, covering)| {
-            let replay = Arc::clone(replay);
-            tokio::spawn(async move { replay.turn(&turn, &requests, covering).await })
+struct Work {
+    turn: Turn,
+    requests: Vec<TurnRequest>,
+    pair: Option<Pair>,
+}
+
+impl Work {
+    async fn replayed(self, replay: Arc<Replay>) -> anyhow::Result<Seen> {
+        let covering = self.pair.as_ref().map(|pair| pair.lesson);
+        let mistake = self.pair.and_then(|pair| pair.mistake_request);
+        let seen = replay.turn(&self.turn, &self.requests, covering).await?;
+        Ok(Seen {
+            mistake_named: mistake.is_some(),
+            ..seen
         })
+    }
+}
+
+async fn replayed(replay: &Arc<Replay>, work: Vec<Work>) -> anyhow::Result<Vec<Seen>> {
+    stream::iter(work)
+        .map(|work| tokio::spawn(work.replayed(Arc::clone(replay))))
         .buffer_unordered(TURNS_AT_ONCE)
         .map(|joined| joined?)
         .try_collect()
@@ -140,14 +161,22 @@ async fn replay(args: &Args, persist: PersistHandle) -> anyhow::Result<()> {
         .filter_map(|pair| {
             let turn = by_id.get(&pair.turn)?.clone();
             let requests = asked.get(&pair.turn).cloned().unwrap_or_default();
-            Some((turn, before_mistake(requests, pair), Some(pair.lesson)))
+            Some(Work {
+                turn,
+                requests: before_mistake(requests, pair),
+                pair: Some(pair.clone()),
+            })
         })
         .collect();
     let plain = accepted
         .into_iter()
         .map(|turn| {
             let requests = asked.remove(&turn.id).unwrap_or_default();
-            (turn, requests, None)
+            Work {
+                turn,
+                requests,
+                pair: None,
+            }
         })
         .collect();
     let replay = Arc::new(Replay {
@@ -158,7 +187,33 @@ async fn replay(args: &Args, persist: PersistHandle) -> anyhow::Result<()> {
     let covered = replayed(&replay, covered).await?;
     let plain = replayed(&replay, plain).await?;
     print_pairs(&pairs, &covered);
-    print_table(args, &covered, &plain);
+    let (named, unnamed): (Vec<Seen>, Vec<Seen>) =
+        covered.into_iter().partition(|seen| seen.mistake_named);
+    for (title, turns) in [(BEFORE_THE_MISTAKE, named), (WHOLE_TURN, unnamed)] {
+        if !turns.is_empty() {
+            println!("\n{title}\n");
+            print_table(args, &turns, &plain);
+        }
+    }
+    Ok(())
+}
+
+async fn print_steps(persist: PersistHandle, id: i64) -> anyhow::Result<()> {
+    let turns = data::turns(&persist, &[id]).await?;
+    let turn = turns.get(&id).context("no such turn")?;
+    let mut asked = data::requests(&persist, &[id]).await?;
+    let requests = asked.remove(&id).unwrap_or_default();
+    let replay = Replay {
+        persist,
+        embedder: None,
+        lessons: Vec::new(),
+    };
+    for (request, calls) in replay.calls_answered(turn, &requests).await? {
+        eprintln!(
+            "request {request} was answered with:\n  {}",
+            calls.replace('\n', "\n  ")
+        );
+    }
     Ok(())
 }
 

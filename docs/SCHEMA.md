@@ -3514,7 +3514,8 @@ the set of client sessions. New rows are always `mod`; `control` rows are from t
 
 Added in `20261226100000_lesson_supply_calls.sql` (#342). One row per lesson selection: route `mod` for
 every answer of `POST /api/lessons/for-prompt`, route `proxy` for each run of the `session_lessons` stage that
-ranked lessons (not when it stood aside for a client, or for a subagent, tool-loop or project-less request).
+ranked lessons (not when it stood aside for a client, for a subagent or project-less request, or for a tool-loop
+request with no embedded prompts or step).
 Written in the background after the answer by `record_lesson_supply_call`
 (`store/persistence/lesson_injections/supply_calls.rs`); the session is resolved from its uuid in the insert,
 so a call for a session with no `sessions.sessions` row is not recorded. Each count is the number of
@@ -3533,7 +3534,7 @@ candidates one filter dropped, applied in the column order below by the shared c
 | `own` | `INTEGER NOT NULL DEFAULT 0` | Recorded by this session (`memory.lessons.session_id`) |
 | `held` | `INTEGER NOT NULL DEFAULT 0` | Held by the client (`held`, `held_versions`), tagged in the body, or in the session's holdings |
 | `topic_withheld` | `INTEGER NOT NULL DEFAULT 0` | Withheld because an installed skill covers its topic (mod route with the recall injector on) |
-| `jev_held_earlier` | `INTEGER NOT NULL DEFAULT 0` | Held by the Jev gate earlier in this context |
+| `jev_held_earlier` | `INTEGER NOT NULL DEFAULT 0` | Held by the Jev gate earlier in this context, and in a tool loop not matched clearly better since |
 | `below_floor` | `INTEGER NOT NULL DEFAULT 0` | Ranked under the relevance floor |
 | `situation_held` | `INTEGER NOT NULL DEFAULT 0` | Above the floor but held back by the situation rule (#705, `20261231212404`): a situation score below -0.10 on six or more judged supplies, or no use in 20 or more |
 | `over_budget` | `INTEGER NOT NULL DEFAULT 0` | Above the floor but past the 6,000-byte budget or the lesson limit |

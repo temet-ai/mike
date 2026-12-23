@@ -7,6 +7,8 @@
 #   run --candidates          print corrected turns with the lesson nearest to the correction, one JSON
 #                             line each, to check by hand and add to pairs.jsonl ("confirmed": true or false)
 #   run --candidates --show   the same, with the texts on stderr; keep those out of the repository
+#   run --steps TURN          print a turn's requests with the calls each was answered with, on stderr, to
+#                             find the "mistake_request" of a pair
 #   run --supplied-since DATE [--until DATE]
 #                             of the corrected turns in that time, how many had been given the lesson
 #
@@ -14,8 +16,9 @@
 # --uncorrected N accepted turns replayed to see how often a lesson passes with nothing to cover (60)
 # --words-only    leave the embedding service out
 #
-# In pairs.jsonl "mistake_request" may name the request whose answer made the mistake; only requests up
-# to it count. Without it the whole turn counts, so the figure is the most the query could have done.
+# In pairs.jsonl "mistake_request" names the request whose answer made the mistake; only requests up to
+# it count. A pair without it is counted over the whole turn, in a table of its own that does not decide
+# between the queries: a query that reads the agent's steps has then read the mistake itself.
 #
 # MIKE_ADHOC_DATABASE_URL or MIKE_DATABASE_URL (.env) names the database. The embedding service is the
 # one mike's own settings in that database name.
@@ -23,7 +26,7 @@ set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(git -C "$here" rev-parse --show-toplevel)"
-case "${1:-}" in -h | --help) sed -n '2,21p' "$0"; exit 0 ;; esac
+case "${1:-}" in -h | --help) sed -n '2,24p' "$0"; exit 0 ;; esac
 source "$root/scripts/lib/source-env.sh"
 mike_source_env_preserving_exported "$root/.env"
 export LESSON_CUE_DATABASE_URL="${MIKE_ADHOC_DATABASE_URL:-${MIKE_DATABASE_URL:?MIKE_DATABASE_URL is not set (expected in .env)}}"

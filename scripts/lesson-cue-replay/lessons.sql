@@ -11,5 +11,14 @@ SELECT l.id, COALESCE(p.merged_into_id, p.id) AS project_id, k.code AS kind, l.t
    AND (l.id = ANY($1::bigint[])
         OR (g.code IN ('daily', 'long_term')
             AND l.retired_at IS NULL
+            AND (l.expires_at IS NULL OR l.expires_at > now())
+            AND NOT EXISTS (
+                SELECT 1
+                  FROM memory.lesson_relations newer
+                  JOIN memory.lesson_relation_kinds kind ON kind.id = newer.kind_id
+                  JOIN memory.lesson_relation_statuses status ON status.id = newer.status_id
+                 WHERE newer.to_lesson_id = l.id
+                   AND kind.code = 'supersedes'
+                   AND status.code = 'confirmed')
             AND COALESCE(r.route, 'injection') = 'injection'))
  ORDER BY l.created_at DESC

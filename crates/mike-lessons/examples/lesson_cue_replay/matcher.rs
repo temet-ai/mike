@@ -4,7 +4,7 @@ use futures::stream::{self, StreamExt as _, TryStreamExt as _};
 use mike_lessons::analysis::embeddings::EmbeddingService;
 use mike_lessons::lesson_cache::marks::ChangeMark;
 use mike_lessons::lesson_cache::relevance::{Ask, LessonRelevance, VectorsKey};
-use mike_lessons::lesson_cache::{InjectableLesson, SessionAudience};
+use mike_lessons::lesson_cache::{InjectableLesson, MatchOn, SessionAudience};
 use mike_lessons::reminders::session_lessons_query::{Captured, Steps, conversation_ask};
 use mike_lessons::store::RequestStore;
 use mike_lessons::store::models::{InterceptedRequest, RequestId};
@@ -26,6 +26,7 @@ pub struct Replay {
 }
 
 struct Asked {
+    request_id: i64,
     is_tool_loop: bool,
     prompts: String,
     step: String,
@@ -36,6 +37,7 @@ struct Asked {
 pub struct Seen {
     pub requests: usize,
     pub tool_steps: usize,
+    pub mistake_named: bool,
     pub ranks: BTreeMap<(usize, usize), usize>,
     pub passed: BTreeMap<(usize, usize), usize>,
 }
@@ -94,11 +96,13 @@ impl Replay {
             let earlier = Captured {
                 prompts: store.main_lane_prompts(session, before, QUERY_PROMPTS),
                 calls: store.main_lane_newest_tool_calls(session, before),
+                turn: None,
             };
             let ask = conversation_ask(&body.bytes, &earlier, Steps::Newest);
             let turn = conversation_ask(&body.bytes, &earlier, Steps::WholeTurn);
             steps = continued(steps, turn.step);
             asked.push(Asked {
+                request_id: request.request_id,
                 is_tool_loop: request.is_tool_loop,
                 prompts: ask.query,
                 step: ask.step,
@@ -107,6 +111,20 @@ impl Replay {
             captured.map(|captured| store.insert(captured));
         }
         Ok(asked)
+    }
+
+    pub async fn calls_answered(
+        &self,
+        turn: &Turn,
+        requests: &[TurnRequest],
+    ) -> anyhow::Result<Vec<(i64, String)>> {
+        let asked = self.asked(requests, &turn.session).await?;
+        let next = asked.iter().skip(1).map(|request| request.step.clone());
+        Ok(asked
+            .iter()
+            .map(|request| request.request_id)
+            .zip(next)
+            .collect())
     }
 
     async fn with_vectors(&self, pool: &[&Lesson]) -> LessonRelevance {
@@ -213,16 +231,17 @@ pub fn picked(
     session: &str,
     (query, step): (&str, &str),
 ) -> Vec<i64> {
-    if query.is_empty() && step.is_empty() {
-        return Vec::new();
-    }
     relevance
         .select(
             lessons,
             Ask {
                 session,
                 query,
-                step,
+                match_on: MatchOn::QueryOrStep {
+                    step,
+                    held_at: &HashMap::new(),
+                    words_alone: true,
+                },
                 limit: TOP,
                 audience: SessionAudience::Operator,
             },
