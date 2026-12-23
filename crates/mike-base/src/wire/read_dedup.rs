@@ -128,6 +128,11 @@ struct FoldCtx<'a> {
     armed: bool,
 }
 
+fn content_sha(content: &Value) -> Option<(String, u64)> {
+    let bytes = serde_json::to_vec(content).ok()?;
+    Some((hex::encode(Sha256::digest(&bytes)), bytes.len() as u64))
+}
+
 fn content_len(content: &Value) -> usize {
     match content {
         Value::String(text) => text.len(),
@@ -142,11 +147,9 @@ fn record_read_like(
     ctx: &mut FoldCtx<'_>,
 ) -> (Option<DedupHit>, Option<String>) {
     let content = block.get("content").unwrap_or(&Value::Null);
-    let Ok(content_bytes) = serde_json::to_vec(content) else {
+    let Some((sha, byte_len)) = content_sha(content) else {
         return (None, None);
     };
-    let byte_len = content_bytes.len() as u64;
-    let sha = hex::encode(Sha256::digest(&content_bytes));
 
     ctx.stats.read_bytes_total += byte_len;
     let path_stats = ctx.stats.per_path.entry(file_path.clone()).or_default();
@@ -182,23 +185,31 @@ fn is_whole_conversation(body: &Value) -> bool {
     body.pointer("/thread/type").and_then(Value::as_str) != Some("continue")
 }
 
+const SHORT_CONTENT: usize = 1_024;
+
+fn still_holds(content: &Value, sha: &str, entry: &DedupIndexEntry) -> bool {
+    content_len(content) == entry.content_len
+        && (entry.content_len > SHORT_CONTENT
+            || content_sha(content).is_some_and(|(held, _)| held == sha))
+}
+
 fn forget_reads_missing_from(body: &Value, index: &mut SessionDedupIndex) {
     if index.is_empty() {
         return;
     }
-    let held: HashMap<&str, usize> = body
+    let held: HashMap<&str, &Value> = body
         .get("messages")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
         .filter_map(|message| message.get("content")?.as_array())
         .flatten()
-        .filter_map(|block| {
-            let id = block.get("tool_use_id")?.as_str()?;
-            Some((id, content_len(block.get("content")?)))
-        })
+        .filter_map(|block| Some((block.get("tool_use_id")?.as_str()?, block.get("content")?)))
         .collect();
-    index.retain(|_, entry| held.get(entry.tool_use_id.as_str()) == Some(&entry.content_len));
+    index.retain(|(_, sha), entry| {
+        held.get(entry.tool_use_id.as_str())
+            .is_some_and(|content| still_holds(content, sha, entry))
+    });
 }
 
 fn invalidate_paths_in_command(index: &mut SessionDedupIndex, command: &str) {

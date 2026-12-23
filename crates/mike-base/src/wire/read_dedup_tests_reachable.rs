@@ -153,3 +153,19 @@ fn rewrite_reads_around_a_command_sent_again_keeps_both() {
     assert_eq!(session.send(&body), None);
     assert_eq!(session.send(&body), None);
 }
+
+#[test]
+fn rewrite_after_a_short_result_was_cleared_to_the_same_length_keeps_the_content() {
+    let mut session = Session::default();
+    let cleared = "[Old tool result content cleared]";
+    let file = "x".repeat(cleared.len());
+    session.send(&whole(&[read_call("t1"), result_of("t1", &file)]));
+
+    let body = whole(&[
+        read_call("t1"),
+        result_of("t1", cleared),
+        read_call("t2"),
+        result_of("t2", &file),
+    ]);
+    assert_eq!(session.send(&body), None);
+}

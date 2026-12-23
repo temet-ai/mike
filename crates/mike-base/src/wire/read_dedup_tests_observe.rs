@@ -365,6 +365,7 @@ fn enforce_cap_evicts_the_least_recently_touched_entry() -> anyhow::Result<()> {
                 tool_use_id: format!("t{i}"),
                 timestamp: base + chrono::Duration::seconds(i as i64),
                 byte_len: 10,
+                content_len: 10,
             },
         );
     }
@@ -377,6 +378,7 @@ fn enforce_cap_evicts_the_least_recently_touched_entry() -> anyhow::Result<()> {
             tool_use_id: "t-newest".to_string(),
             timestamp: base + chrono::Duration::seconds(MAX_DEDUP_INDEX_ENTRIES_PER_SESSION as i64),
             byte_len: 10,
+            content_len: 10,
         },
     );
     assert_eq!(index.len(), MAX_DEDUP_INDEX_ENTRIES_PER_SESSION + 1);

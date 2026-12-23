@@ -113,7 +113,7 @@ model gets. So a read is never a duplicate of itself (Claude Code sends the same
 request again after a 529 or a dropped connection), a hit leaves the entry on
 the read that carried the content, and a body that holds the whole conversation
 (anything but `thread.type = "continue"`) first drops every entry whose result it
-no longer carries, or carries with content of another length: compaction and Claude Code's
+no longer carries, or carries with other content: compaction and Claude Code's
 own clearing of old tool results both do that.
 
 ### Invalidation
