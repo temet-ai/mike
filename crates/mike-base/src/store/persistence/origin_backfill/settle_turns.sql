@@ -1,5 +1,6 @@
 -- Ends the turns that were cut ($1) where their first cut ($2) was typed, and sets the last request
--- of those and of the other turns that changed ($3). Agents' requests never moved a turn's end.
+-- of those and of the other turns that changed ($3). Agents' requests never moved a turn's end. A
+-- turn that a migration opened carries the migration's date as created_at, which is after its end.
 WITH bounds AS (
     SELECT c.turn_id, c.first_cut_id
       FROM unnest($1::bigint[], $2::bigint[]) AS c(turn_id, first_cut_id)
@@ -27,6 +28,7 @@ UPDATE memory.operator_turns t
                              WHEN s.first_cut_id IS NULL THEN t.end_request_id
                              ELSE t.start_request_id END,
        closed_at = CASE WHEN s.first_cut_id IS NULL THEN t.closed_at
+                        WHEN t.closed_at < t.created_at THEN s.cut_at
                         ELSE greatest(s.cut_at, t.created_at) END,
        outcome_evidence_request_id = coalesce(s.first_cut_id, t.outcome_evidence_request_id)
   FROM settled s

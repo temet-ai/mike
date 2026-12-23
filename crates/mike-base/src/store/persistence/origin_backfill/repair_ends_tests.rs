@@ -246,3 +246,59 @@ async fn repair_loop_requests_that_only_get_a_new_label_move_their_turns_last_re
     s.db.cleanup().await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn repair_turn_dated_after_its_own_end_ends_where_the_prompt_was_typed() -> anyhow::Result<()>
+{
+    let Some(s) = Session::new().await? else {
+        return Ok(());
+    };
+    for (prompt_id, id, origin, prompt) in [
+        ("p-1", 903_901, "primary", "start"),
+        ("p-2", 903_903, "subagent", "and the header"),
+        ("p-2", 903_904, "primary", ""),
+    ] {
+        s.capture(s.request_of(prompt_id, id, origin, prompt))
+            .await?;
+    }
+    s.end_turn(903_901, 905).await?;
+    sqlx::query(
+        "UPDATE memory.operator_turns SET created_at = closed_at + interval '8 days'
+          WHERE start_request_id = 903901",
+    )
+    .execute(&s.handle.pool)
+    .await?;
+
+    let outcome = s.repair().await?;
+    assert_eq!((outcome.turns_opened, outcome.turns_shortened), (1, 1));
+    assert_eq!(s.end_of(903_901).await?, (903_901, 903, Some(903_903)));
+    assert_eq!(s.end_of(903_903).await?, (903_904, 905, None));
+    s.db.cleanup().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn repair_abort_recorded_after_the_prompt_arrived_does_not_end_the_prompts_turn()
+-> anyhow::Result<()> {
+    let Some(s) = Session::new().await? else {
+        return Ok(());
+    };
+    s.capture(s.request_of("p-1", 903_301, "primary", "start"))
+        .await?;
+    s.end_turn(903_301, 311).await?;
+    let mut typed = s.request_of("p-2", 903_310, "subagent", "and the header");
+    typed.completed_at = Some(s.start + Duration::seconds(345));
+    s.capture(typed).await?;
+    s.capture(s.request_of("p-3", 903_390, "primary", "next"))
+        .await?;
+
+    assert_eq!(s.repair().await?.turns_opened, 1);
+    assert_eq!(s.end_of(903_301).await?, (903_301, 310, Some(903_310)));
+    assert_eq!(
+        s.end_of(903_310).await?,
+        (903_310, 390, Some(903_390)),
+        "the prompt's own answer came after the abort was recorded"
+    );
+    s.db.cleanup().await?;
+    Ok(())
+}
