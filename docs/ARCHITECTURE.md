@@ -2,7 +2,7 @@
 title: Architecture
 status: active
 created: 2026-01-01
-updated: 2026-12-22
+updated: 2026-12-23
 summary: Design rationale, key decisions, and domain layout for mike.
 ---
 
@@ -636,7 +636,7 @@ What got deleted: `requests.tool_calls`, `requests.tool_results`, three compatib
 
 `insert_request_initial` (`IdMode::Ensure`) and `snapshot_request` remain for the repair and backfill paths and tests.
 
-**Abort and shutdown**: `close_aborted_request_in_db` (`store/persistence/request_lifecycle_close.rs`) writes the row once with the `error` status and the cause's message ("client cancelled", "stream aborted", "upstream failed before a response", "proxy shut down during the request"), which readers render as `Error: <message>`; it closes the session's open operator turn without stamping an outcome, so the turn keeps the default `unknown` until the judge grades it. `close_aborted_request`, `flip_pending_to_error`, `recover_stale_pending_rows` and `run_crash_recovery` are removed: no `Pending` row is written, so there is nothing to sweep at boot, and `Pending` rows from before the change stay as they are. On graceful shutdown `RequestStore::write_open_requests_at_shutdown` (called from `crates/mike/src/serve/mod.rs` before the tracker drain) releases every held subagent request and writes every still-open request as aborted. A hard crash loses the requests that were in flight.
+**Abort and shutdown**: `close_aborted_request_in_db` (`store/persistence/request_lifecycle_close.rs`) writes the row once with the `error` status and the cause's message ("client cancelled", "stream aborted", "upstream failed before a response", "proxy shut down during the request"), which readers render as `Error: <message>`; it closes the session's open operator turn without stamping an outcome, so the turn keeps the default `unknown` until the judge grades it. `close_aborted_request`, `flip_pending_to_error`, `recover_stale_pending_rows` and `run_crash_recovery` are removed: no `Pending` row is written, so there is nothing to sweep at boot, and `Pending` rows from before the change stay as they are. On graceful shutdown `drain::finish_captures` (`crates/mike/src/serve/drain.rs`) writes every held request, waits for the tracked tasks, so that an answer that ends in that time is recorded whole, and then `RequestStore::write_open_requests_at_shutdown` writes every request that is still open as aborted. A hard crash loses the requests that were in flight.
 
 **Body storage**: Postgres holds inline bodies and normalized content, with compaction/reconstruction and provenance as described in §10. No content-addressed filesystem blob store is used.
 
@@ -1599,7 +1599,7 @@ Tasks a request starts (SSE tee and parser, store updater, attribution and push 
 
 ### Shutdown
 
-On SIGTERM/SIGINT (`crates/mike/src/serve/shutdown.rs`): stop accepting connections → broadcast `CancellationToken` → each of the three binds' `with_graceful_shutdown` gives in-flight connections a further 3s to finish → the joined-binds future is raced against `GRACEFUL_DRAIN_SECS = 10`, timed from the cancel signal, force-proceeding if connections (e.g. a long SSE stream) have not drained by then → `TaskTracker.wait` → flush OTel spans. A separate `SHUTDOWN_HARD_DEADLINE_SECS = 60` backstop task force-exits the process if the whole sequence wedges. See [`STARTUP_FLOW.md`](STARTUP_FLOW.md) for the exact source anchors.
+On SIGTERM/SIGINT (`crates/mike/src/serve/shutdown.rs`): stop accepting connections → broadcast `CancellationToken` → each of the three binds' `with_graceful_shutdown` gives in-flight connections a further 3s to finish → the joined-binds future is raced against `GRACEFUL_DRAIN_SECS = 10`, timed from the cancel signal, force-proceeding if connections (e.g. a long SSE stream) have not drained by then → write held captures → `TaskTracker.wait` → write what is still open as cut off → flush OTel spans. A separate `SHUTDOWN_HARD_DEADLINE_SECS = 60` backstop task force-exits the process if the whole sequence wedges. See [`STARTUP_FLOW.md`](STARTUP_FLOW.md) for the exact source anchors.
 
 ## 12. Architecture Gap Fixes
 

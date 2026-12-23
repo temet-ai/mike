@@ -1240,7 +1240,7 @@ const bootSteps = [
 		text: 'The proxy and inspect binds each run a real <code>axum::serve</code>. The SPA slot is always in the join, as a no-op future when disabled.' },
 	{ title: 'SIGTERM: the drain race', hold: 3600,
 		enter: (o) => {
-			log([`<span class="x">SIGTERM</span> ${cm('→ cancel token')}`, `${fn('race_serve_against_drain_deadline')} ${cm('+3s shutdown starts · 10s GRACEFUL_DRAIN_SECS')}`, `${fn('wait_for_observability_tasks')} ${cm('≤ 30s each')}`, `${fn('write_open_requests_at_shutdown')} ${cm('try to persist held and open captures before tracker drain')}`], o);
+			log([`<span class="x">SIGTERM</span> ${cm('→ cancel token')}`, `${fn('race_serve_against_drain_deadline')} ${cm('+3s shutdown starts · 10s GRACEFUL_DRAIN_SECS')}`, `${fn('wait_for_observability_tasks')} ${cm('≤ 30s each')}`, `${fn('finish_captures')} ${cm('held captures · tracker drain ≤ 30s · what is still open')}`], o);
 			const fill = $bar.querySelector('.fill');
 			const ex = $bar.querySelector('.exit');
 			if (o.instant) { fill.style.transition = 'none'; fill.style.width = '7%'; ex.style.display = 'block'; }
@@ -1252,7 +1252,7 @@ const bootSteps = [
 			const ps = [...document.querySelectorAll('.port')];
 			ps.forEach((p) => (o.instant ? (p.classList.remove('on'), p.classList.add('down')) : setTimeout(() => { if (o.alive()) { p.classList.remove('on'); p.classList.add('down'); } }, 1500)));
 		},
-		text: 'Each bind waits 3s after cancellation before axum begins graceful shutdown. The serving join has a 10s deadline measured from cancellation. After the observability waits, Mike attempts to persist held and open captures before draining the task tracker. Task waits are capped at 30s each, with a 60s process hard backstop. The displayed return time is illustrative.' },
+		text: 'Each bind waits 3s after cancellation before axum begins graceful shutdown. The serving join has a 10s deadline measured from cancellation. After the observability waits, Mike attempts to persist held captures, drains the task tracker, and then writes what is still open as cut off. Task waits are capped at 30s each, with a 60s process hard backstop. The displayed return time is illustrative.' },
 	{ title: 'Exit', hold: 2600,
 		enter: (o) => {
 			log([`${fn('flush_otel')} ${cm('no-op unless otel_endpoint was set')}`, `<span class="fn">exit 0</span> ${cm('hard backstop aborted')}`], o);
