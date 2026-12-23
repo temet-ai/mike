@@ -90,10 +90,12 @@ class BuildIdentityTests(unittest.TestCase):
 
     def test_both_build_scripts_stamp_the_same_exact_clean_source_and_epoch(self):
         expected = self.git("rev-parse", "HEAD")
+        short = self.git("rev-parse", "--short", "HEAD")
         for name in self.scripts:
             with self.subTest(binary=name):
                 values, _, result = self.emit(name=name, epoch="1704067200")
                 self.assertEqual(values["MIKE_BUILD_SHA"], expected)
+                self.assertEqual(values["MIKE_BUILD_SHA_SHORT"], short)
                 self.assertEqual(values["MIKE_BUILD_DIRTY"], "false")
                 self.assertEqual(values["MIKE_BUILD_TIME"], "2024-01-01T00:00:00Z")
                 self.assertIn("cargo:rerun-if-env-changed=SOURCE_DATE_EPOCH\n", result.stdout)
@@ -188,7 +190,7 @@ class BuildIdentityTests(unittest.TestCase):
                 self.assertFalse([path for path in paths if ".git" in path.parts], paths)
                 self.assertIn("cargo:rerun-if-env-changed=MIKE_BUILD_IDENTITY\n", result.stdout)
 
-    def test_only_crate_mike_watches_the_migrations(self):
+    def test_crate_mike_watches_the_migrations_and_mike_mcp_does_not(self):
         for name, watched in (("mike", True), ("mike-mcp", False)):
             with self.subTest(binary=name):
                 _, paths, _ = self.emit(name=name)
