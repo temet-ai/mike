@@ -1,9 +1,7 @@
 use crate::store::persistence::runtime_repo::RuntimePersist as _;
 use std::path::{Path, PathBuf};
 
-use uuid::Uuid;
-
-use crate::runtime::{ProviderThreadRef, RuntimeKind, RuntimeNamespace};
+use crate::runtime::{RuntimeKind, RuntimeNamespace};
 use crate::store::persistence::{PersistError, PersistHandle};
 
 #[cfg(any(test, feature = "test-seams"))]
@@ -11,13 +9,13 @@ pub async fn resolve_bound_session(
     persist: &PersistHandle,
     home: &Path,
     thread: &str,
-) -> Result<Option<Uuid>, PersistError> {
+) -> Result<Option<uuid::Uuid>, PersistError> {
     let Some(namespace) = verified_namespace(persist, home).await? else {
         return Ok(None);
     };
     Ok(persist
         .runtime()
-        .runtime_thread(&ProviderThreadRef {
+        .runtime_thread(&crate::runtime::ProviderThreadRef {
             namespace_id: namespace.id,
             thread_id: thread.to_owned(),
         })

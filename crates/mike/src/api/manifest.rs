@@ -65,7 +65,6 @@ const WAITED_TIMEOUT: Duration = Duration::from_secs(7300);
 
 pub use crate::web_base::route_manifest::{Coverage, RouteEntry};
 
-#[cfg(any(test, feature = "test-seams"))]
 pub fn inspect_route_manifest() -> Vec<RouteEntry> {
     let mut entries = group_routes();
     entries.extend(crate::parts::routes().map(|route| route.entry));

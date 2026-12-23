@@ -1,3 +1,4 @@
+#[cfg(any(test, feature = "test-seams"))]
 use std::time::Duration;
 
 use super::events::{self, EventReceiver};
@@ -8,6 +9,7 @@ use super::model::listed;
 use super::options::SeatOptions;
 use super::rpc::AppServer;
 
+#[cfg(any(test, feature = "test-seams"))]
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TurnOutcome {
     pub turn_id: String,
@@ -170,6 +172,7 @@ fn shape(method: &str, field: &'static str, answer: &Value) -> CodexError {
     }
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 pub(crate) fn absorb(outcome: &mut TurnOutcome, event: &Value, thread: &str) -> bool {
     let params = &event["params"];
     if event["method"] == "mike/observationGap" {
@@ -201,6 +204,7 @@ pub(crate) fn absorb(outcome: &mut TurnOutcome, event: &Value, thread: &str) -> 
     }
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 fn item(outcome: &mut TurnOutcome, item: &Value) {
     match item["type"].as_str() {
         Some("agentMessage") if item["phase"].as_str() == Some("final_answer") => {
@@ -211,6 +215,7 @@ fn item(outcome: &mut TurnOutcome, item: &Value) {
     }
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 fn command(outcome: &mut TurnOutcome, item: &Value) {
     let command = item["command"].as_str().unwrap_or_default();
     let bytes: usize = outcome.commands.iter().map(|(text, _)| text.len()).sum();

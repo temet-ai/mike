@@ -1,8 +1,6 @@
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde::{Deserialize, Serialize};
 
-use crate::analysis::embeddings::EmbeddingConfig;
-
 pub const CANARY_VERSION: &str = "canary-v1";
 pub const PREFIX_VERSION: &str = "doc-prefix-v1";
 pub const SAME_EMBEDDER_MIN_COSINE: f64 = 0.9999;

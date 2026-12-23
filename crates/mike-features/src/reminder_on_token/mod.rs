@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-pub use token::{Intent, Payload, parse_token};
+pub use token::{Intent, Payload};
 
 use crate::conversation::ContinuedReply;
 use crate::wire::splice::{ThinkingFence, splice_edit};

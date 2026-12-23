@@ -12,6 +12,7 @@ struct PredecessorRef {
     created_at: DateTime<Utc>,
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 #[derive(sqlx::FromRow)]
 struct BridgeRef {
     ord: i32,

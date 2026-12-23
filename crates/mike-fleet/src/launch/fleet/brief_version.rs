@@ -113,6 +113,7 @@ pub fn parts_in(brief: &str) -> Vec<GivenPart> {
     line.split(';').filter_map(given_part).collect()
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 fn given_part(text: &str) -> Option<GivenPart> {
     let mut words = text.split_whitespace();
     let part = words.next()?.to_string();

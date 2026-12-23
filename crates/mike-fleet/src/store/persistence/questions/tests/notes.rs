@@ -8,8 +8,7 @@ use crate::store::persistence::questions::AskedQuestion;
 use crate::store::persistence::session_notes::NewSessionNote;
 
 #[tokio::test]
-async fn a_question_about_a_note_names_the_note_and_survives_its_deletion()
--> anyhow::Result<()> {
+async fn a_question_about_a_note_names_the_note_and_survives_its_deletion() -> anyhow::Result<()> {
     let Some(f) = fixture().await? else {
         return Ok(());
     };

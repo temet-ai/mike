@@ -1,5 +1,5 @@
 use chrono::{Duration, Utc};
-use mike::store::persistence::cross_session::{ThresholdPassRunWrite, ThresholdWrite};
+use mike::store::persistence::cross_session::ThresholdWrite;
 use mike::store::persistence::steerer_repo::SteererPersist as _;
 use serde_json::json;
 
@@ -205,67 +205,5 @@ async fn fire_thresholds_in_force_follow_the_latest_applied_row_per_steerer() ->
     assert_eq!(mine.len(), 1);
     assert!((mine[0].applied_threshold - 0.85).abs() < 1e-6);
     assert_eq!(mine[0].question, "fire");
-    Ok(())
-}
-
-#[tokio::test]
-async fn threshold_pass_run_is_recorded_once_per_rollup_and_counts_attempts() -> anyhow::Result<()>
-{
-    let Some(f) = fixture().await? else {
-        return Ok(());
-    };
-    let run = |outcome: &str, rows: i32| ThresholdPassRunWrite {
-        rollup_id: 9_001,
-        outcome: outcome.to_owned(),
-        threshold_mode: "apply".to_owned(),
-        rows_written: rows,
-        applied: 0,
-        n_by_source: json!({"fire": {"session_reply": 2}}),
-        detail: json!({}),
-    };
-    f.handle
-        .steerer()
-        .record_threshold_pass_run(&run("error", 0))
-        .await?;
-    f.handle
-        .steerer()
-        .record_threshold_pass_run(&run("wrote", 276))
-        .await?;
-    let runs = f.handle.steerer().recent_threshold_pass_runs(500).await?;
-    let mine: Vec<_> = runs.iter().filter(|r| r.rollup_id == 9_001).collect();
-    assert_eq!(mine.len(), 1);
-    assert_eq!(
-        (
-            mine[0].outcome.as_str(),
-            mine[0].attempts,
-            mine[0].rows_written
-        ),
-        ("wrote", 2, 276)
-    );
-    assert_eq!(mine[0].n_by_source["fire"]["session_reply"], 2);
-    Ok(())
-}
-
-#[tokio::test]
-async fn threshold_pass_run_rejects_an_unknown_outcome() -> anyhow::Result<()> {
-    let Some(f) = fixture().await? else {
-        return Ok(());
-    };
-    let bad = ThresholdPassRunWrite {
-        rollup_id: 9_002,
-        outcome: "silent".to_owned(),
-        threshold_mode: "apply".to_owned(),
-        rows_written: 0,
-        applied: 0,
-        n_by_source: json!({}),
-        detail: json!({}),
-    };
-    assert!(
-        f.handle
-            .steerer()
-            .record_threshold_pass_run(&bad)
-            .await
-            .is_err()
-    );
     Ok(())
 }

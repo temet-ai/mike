@@ -34,4 +34,4 @@ wiremock = "0.6"
 # Path-only dev-dep so the manifest-coverage test can consume the inspect
 # route manifest directly. Production code in this crate does NOT
 # depend on mike — the two binaries communicate over HTTP.
-mike = { path = "../mike", features = ["test-seams"] }
+mike = { path = "../mike" }

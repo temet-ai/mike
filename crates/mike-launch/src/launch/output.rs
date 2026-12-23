@@ -3,7 +3,6 @@ use uuid::Uuid;
 
 use super::backend::BackendId;
 use super::brief::BriefMode;
-use super::error::LaunchError;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]

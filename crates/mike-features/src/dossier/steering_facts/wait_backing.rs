@@ -1,4 +1,4 @@
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 pub const REGISTRY_PARSES_SCHEDULED_LAUNCHES: bool = false;

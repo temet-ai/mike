@@ -1,7 +1,6 @@
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::session_state::EndReason;
 use crate::store::persistence::session_tree::{self, SightedVia};
 use crate::store::persistence::{PersistError, PersistHandle};
 

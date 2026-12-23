@@ -21,6 +21,7 @@ pub use kinds::{
     KnowledgeTable, TableColumn,
 };
 pub use model_keys::{ModelKeys, QueryEmbedding};
+#[cfg(test)]
 pub mod health;
 #[cfg(test)]
 pub mod knowledge_roots_db_tests;

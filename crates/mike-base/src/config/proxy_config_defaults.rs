@@ -1,6 +1,7 @@
 use crate::analysis::AnalysisConfig;
 use crate::config::memory_cap::CapManagerConfig;
 
+#[cfg(any(test, feature = "test-seams"))]
 use super::load;
 use super::schema::ProxyConfig;
 

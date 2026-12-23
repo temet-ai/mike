@@ -15,7 +15,7 @@ pub mod supply_tally;
 
 pub use supplied::remember_scores;
 
-pub use held::{HeldTag, REVISION_MARK, held_lesson_ids, held_lesson_tags, is_held};
+pub use held::{HeldTag, REVISION_MARK, held_lesson_tags, is_held};
 pub use origin::label_mod_lessons;
 pub use select::catalog_for_prompt;
 pub use select::{

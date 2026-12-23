@@ -213,6 +213,7 @@ pub(super) enum Sweep {
 }
 
 impl Sweep {
+    #[cfg(any(test, feature = "test-seams"))]
     pub(super) fn led(&self) -> bool {
         matches!(self, Self::Led)
     }
