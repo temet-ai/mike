@@ -99,7 +99,7 @@ describe('groupByProject', () => {
 		expect(groups.map((g) => g.project)).toEqual(['zulu', 'alpha']);
 	});
 
-	it('places null-project sessions in "Ungrouped" last', () => {
+	it('places sessions with no project last', () => {
 		const sessions = [
 			buildSessionSummary({ id: 'a', project: null }),
 			buildSessionSummary({ id: 'b', project: 'alpha' })
@@ -107,7 +107,7 @@ describe('groupByProject', () => {
 		const groups = groupByProject(sessions);
 		expect(groups).toHaveLength(2);
 		expect(groups[0]!.project).toBe('alpha');
-		expect(groups[1]!.project).toBe('Ungrouped');
+		expect(groups[1]!.name).toBe('No project');
 		expect(groups[1]!.sessions[0]!.id).toBe('a');
 	});
 
@@ -124,7 +124,7 @@ describe('groupByProject', () => {
 		expect(groups[0]!.sessions).toHaveLength(1);
 		expect(groups[1]!.project).toBe('beta');
 		expect(groups[1]!.sessions).toHaveLength(1);
-		expect(groups[2]!.project).toBe('Ungrouped');
+		expect(groups[2]!.name).toBe('No project');
 		expect(groups[2]!.sessions).toHaveLength(2);
 	});
 

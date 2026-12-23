@@ -13,6 +13,7 @@ one frame with hairline seams.
 	import MarkdownText from '$lib/components/shared/MarkdownText.svelte';
 	import EvalQuote from './EvalQuote.svelte';
 	import { sessionDisplayName } from '$lib/sessionName';
+	import { projectNames } from '$lib/projectNames.svelte';
 	import { formatClock, formatDate, formatWhen } from './evalReview';
 	import type { TurnPosition } from './evalReview';
 
@@ -115,8 +116,8 @@ one frame with hairline seams.
 						Open the session<ArrowUpRight size={12} aria-hidden="true" />
 					</a>
 				</div>
-				{#if summary.project ?? summary.cwd}<p class="esc-path">
-						{summary.project ?? summary.cwd}
+				{#if projectNames.place(summary.project) ?? summary.cwd}<p class="esc-path">
+						{projectNames.place(summary.project) ?? summary.cwd}
 					</p>{/if}
 				{#if paragraphs.length > 0}
 					<div class="esc-overview" data-testid="session-overview">

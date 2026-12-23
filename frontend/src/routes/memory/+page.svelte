@@ -36,6 +36,7 @@
 	} from '$lib/api/memoryFeedback';
 	import { getFleetProjects } from '$lib/fleet/api';
 	import type { FleetProjectSummary } from '$lib/fleet/types';
+	import { projectNames } from '$lib/projectNames.svelte';
 	import type { MemoryPageData } from './+page';
 
 	const { data }: { data: MemoryPageData } = $props();
@@ -184,9 +185,7 @@
 
 	const PROJECT_OTHER_VALUE = '__other__';
 
-	const sortedProjects = $derived(
-		[...projects].sort((a, b) => a.project_path.localeCompare(b.project_path))
-	);
+	const sortedProjects = $derived([...projects].sort(projectNames.compare));
 	const projectPathSet = $derived(new Set(projects.map((p) => p.project_path)));
 
 	// When projectFilter is empty, only the explicit "Other" pick decides which control shows —
@@ -248,7 +247,7 @@
 
 	function describeAppliedFilters(filters: AppliedDecisionFilters): string {
 		const parts: string[] = [];
-		if (filters.project) parts.push(`project ${filters.project}`);
+		if (filters.project) parts.push(`project ${projectNames.label(filters.project)}`);
 		if (filters.session) parts.push(`session ${filters.session}`);
 		if (filters.file) parts.push(`file ${filters.file}`);
 		if (filters.actionKind) parts.push(describeActionKind(filters.actionKind).label.toLowerCase());
@@ -455,11 +454,11 @@
 		<h2 id="mem-feed-heading" class="mem-feed-heading">Decisions</h2>
 		<span class="sr-only" role="status" aria-live="polite">{restoreAnnouncement}</span>
 		<form class="mem-filters" data-augmented-ui="tl-clip br-clip border" onsubmit={applyFilters}>
-			<div class="mem-filter">
+			<div class="mem-filter mem-filter--project">
 				<span class="mem-filter__label">
 					<span id="mem-filter-project-label">Project</span>
 					<Tooltip
-						text="Matches the stored project path exactly — no partial, alias, or case-insensitive matches. Pick a value from the list to guarantee a match, or choose “Other” to type a path this list doesn't have yet."
+						text="Shows one project's decisions. Pick it from the list, or choose “Other” to type the exact path of a project the list doesn't have yet."
 					>
 						<HelpCircle size={12} aria-hidden="true" class="mem-filter__label-help" />
 					</Tooltip>
@@ -473,7 +472,7 @@
 				>
 					<option value="">All projects</option>
 					{#each sortedProjects as p (p.project_path)}
-						<option value={p.project_path}>{p.project_path}</option>
+						<option value={p.project_path}>{projectNames.label(p)}</option>
 					{/each}
 					<option value={PROJECT_OTHER_VALUE}>Other — type a path</option>
 				</select>
@@ -564,7 +563,7 @@
 										class="mem-empty-projects__btn"
 										onclick={() => applyKnownProjectFromEmptyState(p.project_path)}
 									>
-										{p.project_path}
+										{projectNames.label(p)}
 									</button>
 								</li>
 							{/each}
@@ -667,6 +666,11 @@
 		gap: var(--space-1);
 		min-width: 160px;
 		flex: 1 1 160px;
+	}
+	/* As wide as its longest name, so the picked project is never cut. */
+	.mem-filter--project {
+		flex-basis: auto;
+		max-width: 100%;
 	}
 	.mem-filter__label {
 		display: inline-flex;

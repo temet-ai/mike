@@ -22,7 +22,7 @@
 	import Tooltip from '$lib/components/shared/Tooltip.svelte';
 	import DisclosureMarker from '$lib/components/shared/DisclosureMarker.svelte';
 	import { summariseToolCall, toolDisplayName } from '$lib/components/tool-calls/toolSummary';
-	import { isPseudoProjectPath } from '$lib/components/sessions/projectGroupName';
+	import { projectNames } from '$lib/projectNames.svelte';
 	import BashCall from '$lib/components/tool-calls/BashCall.svelte';
 	import GenericCall from '$lib/components/tool-calls/GenericCall.svelte';
 	import { ChevronRight } from '@lucide/svelte';
@@ -90,6 +90,8 @@
 		return runs;
 	});
 
+	const place = $derived(projectNames.place(group.path));
+
 	const countsLabel = $derived.by(() => {
 		const n = group.rows.length;
 		const calls = `${n.toLocaleString()} call${n === 1 ? '' : 's'}`;
@@ -121,8 +123,8 @@
 			aria-label="{collapsed ? 'Expand' : 'Collapse'} {group.name}"
 			onclick={onToggleCollapse}
 		>
-			{#if group.path && group.path !== group.name && !isPseudoProjectPath(group.path)}
-				<span class="tpg-path">{group.path}</span>
+			{#if place !== null}
+				<span class="tpg-path">{place}</span>
 			{/if}
 			<span class="tpg-fill"></span>
 		</button>

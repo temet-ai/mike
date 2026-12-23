@@ -17,6 +17,7 @@
 		type AssistantProposal,
 		type AssistantScope
 	} from '$lib/api/assistant';
+	import { projectNames } from '$lib/projectNames.svelte';
 	import { planApplyProposal } from './proposalRules';
 
 	/** A "Reword with assistant" click's context: the draft text to prefill, and which saved
@@ -510,7 +511,10 @@
 							<div class="wb-proposal__title-row">
 								<div class="wb-proposal__title">{proposalDisplayTitle(proposal)}</div>
 								{#if proposal.project_path}
-									<span class="wb-proposal__project-badge" title={proposal.project_path}>
+									<span
+										class="wb-proposal__project-badge"
+										title={projectNames.label(proposal.project_path)}
+									>
 										This project only
 									</span>
 								{/if}

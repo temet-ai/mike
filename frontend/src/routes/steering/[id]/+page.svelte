@@ -30,6 +30,7 @@
 	import Tooltip from '$lib/components/shared/Tooltip.svelte';
 	import HelpHint from '$lib/components/shared/HelpHint.svelte';
 	import ModelPickerPopover from '$lib/components/settings/ModelPickerPopover.svelte';
+	import { projectNames } from '$lib/projectNames.svelte';
 	import { ArrowLeft, ExternalLink, Save, Trash2, HelpCircle, X } from '@lucide/svelte';
 
 	const steererId = $derived(Number(page.params.id));
@@ -688,7 +689,7 @@
 								>
 									<span class="gf-session-id">{shortId(s.id)}</span>
 									<span class="gf-session-meta">
-										{s.project ?? s.title ?? 'Session'}
+										{s.project ? projectNames.label(s.project) : (s.title ?? 'Session')}
 										<span class="gf-session-stat">· {s.request_count} requests</span>
 										<span class="gf-session-time">· {timeAgo(s.last_seen)}</span>
 									</span>
@@ -1404,7 +1405,7 @@
 						<select id="se-project-scope" class="se-select" bind:value={projectPath}>
 							<option value="">Global (all projects)</option>
 							{#each projects as p (p.project_path)}
-								<option value={p.project_path}>{p.custom_name ?? p.project_path}</option>
+								<option value={p.project_path}>{projectNames.label(p)}</option>
 							{/each}
 						</select>
 						{#if projectsError}

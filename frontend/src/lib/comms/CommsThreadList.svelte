@@ -5,6 +5,7 @@
 	import { pinnedProjectOrder } from '$lib/stores/pinnedProjectOrder.svelte';
 	import { resolve } from '$app/paths';
 	import { projectHref } from '$lib/projectHref';
+	import { projectNames } from '$lib/projectNames.svelte';
 	import { formatRelative } from '$lib/time';
 	import CommsThreadFilters from './CommsThreadFilters.svelte';
 	import CommsThreadRows from './CommsThreadRows.svelte';
@@ -105,6 +106,7 @@
 		{:else}
 			{#each groups as group (group.key)}
 				{@const collapsed = collapsedKeys.has(group.key)}
+				{@const place = projectNames.place(group.path)}
 				<section class="thread-group" aria-label={group.name} data-kind={group.kind}>
 					<h2 class="thread-group__heading">
 						<button
@@ -112,7 +114,6 @@
 							class="thread-group__toggle"
 							aria-expanded={!collapsed}
 							aria-controls="thread-group-body-{group.key}"
-							title={group.path ?? undefined}
 							onclick={() => toggleGroup(group.key)}
 						>
 							<DisclosureMarker open={!collapsed} size={10} />
@@ -120,7 +121,7 @@
 								<Star class="thread-group__pin" size={11} fill="currentColor" aria-label="Pinned" />
 							{/if}
 							<span class="thread-group__name">{group.name}</span>
-							{#if group.path}<span class="thread-group__path">{group.path}</span>{/if}
+							{#if place !== null}<span class="thread-group__path">{place}</span>{/if}
 							<span class="thread-group__counts">
 								{describeGroupCounts(group)} · updated {formatRelative(group.lastMessageAt, now)}
 							</span>

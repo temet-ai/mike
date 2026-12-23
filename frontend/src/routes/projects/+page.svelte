@@ -15,7 +15,8 @@
 		type ProjectListAccess
 	} from '$lib/fleet/projectMutations';
 	import type { FleetProjectWithCounts } from '$lib/fleet/types';
-	import { isUnknownProjectPath, projectMatchesQuery } from '$lib/fleet/projectTree';
+	import { isUnknownProjectPath } from '$lib/fleet/projectTree';
+	import { projectNames } from '$lib/projectNames.svelte';
 	import LoadErrorBanner from '$lib/components/shared/LoadErrorBanner.svelte';
 	import EmptyStateOnboarding from '$lib/components/shared/EmptyStateOnboarding.svelte';
 	import FilterScopeStatus from '$lib/components/shared/FilterScopeStatus.svelte';
@@ -95,11 +96,10 @@
 
 	let searchQuery = $state('');
 	let trimmedSearchQuery = $derived(searchQuery.trim());
-	let normalizedSearchQuery = $derived(trimmedSearchQuery.toLowerCase());
-	let isSearching = $derived(normalizedSearchQuery.length > 0);
+	let isSearching = $derived(trimmedSearchQuery.length > 0);
 
 	let searchedProjects = $derived(
-		nonEmptyProjects.filter((p) => projectMatchesQuery(p, normalizedSearchQuery))
+		nonEmptyProjects.filter((p) => projectNames.matches(p, searchQuery))
 	);
 	let matchCount = $derived(searchedProjects.length);
 	let hasNoMatches = $derived(isSearching && matchCount === 0);

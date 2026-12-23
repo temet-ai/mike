@@ -2,6 +2,7 @@
 	import { List, NotebookText, Waypoints, FolderGit2, X } from '@lucide/svelte';
 	import { resolve } from '$app/paths';
 	import { projectHref } from '$lib/projectHref';
+	import { projectNames } from '$lib/projectNames.svelte';
 	import { roleTokens } from './roleTokens';
 	import type { FleetProjectSummary } from './types';
 
@@ -79,10 +80,12 @@
 				data-slot="fleet-project-select"
 			>
 				{#if !projects.some((project) => project.project_path === selectedProject)}
-					<option value={selectedProject}>{selectedProject || 'No project selected'}</option>
+					<option value={selectedProject}>
+						{selectedProject ? projectNames.label(selectedProject) : 'No project selected'}
+					</option>
 				{/if}
 				{#each projects as p (p.project_path)}
-					<option value={p.project_path}>{p.project_path}</option>
+					<option value={p.project_path}>{projectNames.label(p)}</option>
 				{/each}
 			</select>
 		</label>
@@ -95,7 +98,7 @@
 						selectedProject
 					)
 				)}
-				aria-label="View project page for {selectedProject}"
+				aria-label="View project page for {projectNames.label(selectedProject)}"
 				title="View project page"
 				data-slot="fleet-project-open"
 			>

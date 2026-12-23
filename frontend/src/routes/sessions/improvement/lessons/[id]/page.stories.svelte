@@ -2,6 +2,14 @@
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import { userEvent, expect, waitFor, within } from 'storybook/test';
 	import LessonDetailPage from './+page.svelte';
+	import {
+		HARBOUR,
+		HARBOUR_ON_LAPTOP,
+		PROJECT_KEY_RE,
+		TIDE_TABLES,
+		stubKeyedProjects,
+		withKeys
+	} from '$lib/test-support/keyedProjects';
 	import type { LessonDetailPageData } from './+page';
 	import {
 		LESSON_DETAIL_ARCHIVED,
@@ -49,6 +57,12 @@
 		}
 		return typed<Record<string, never>>({});
 	}
+
+	const KEY_OF_FOLDER = {
+		'/home/operator/night-watch-notes': HARBOUR,
+		'/home/operator/temet-proxy': HARBOUR_ON_LAPTOP,
+		'/home/operator/tide-tables': TIDE_TABLES
+	};
 
 	const { Story } = defineMeta({
 		title: 'Routes/SessionsImprovementLesson',
@@ -272,5 +286,23 @@
 			canvas.getByText(/^It was archived on .* because another lesson says the same/)
 		).toBeInTheDocument();
 		await expect(canvas.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+	}}
+/>
+
+<Story
+	name="Projects without a folder"
+	loaders={[
+		async () => {
+			stubFetchJsonRouter(router);
+			stubKeyedProjects(KEY_OF_FOLDER);
+			return {};
+		}
+	]}
+	args={{ data: pageOf(withKeys(LESSON_DETAIL_LIVE, KEY_OF_FOLDER)) }}
+	play={async ({ canvasElement }) => {
+		await waitFor(() =>
+			expect(canvasElement.textContent).toContain('harbour (/srv/harbour on lighthouse)')
+		);
+		await expect(canvasElement.textContent).not.toMatch(PROJECT_KEY_RE);
 	}}
 />

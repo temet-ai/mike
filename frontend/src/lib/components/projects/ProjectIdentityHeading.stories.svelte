@@ -26,9 +26,7 @@
 	args={{ project: PROJECT, onRenameProject: fn(async () => {}) }}
 	play={async ({ args, canvas }) => {
 		await expect(
-			canvas.getByText('projects/temet/temet-proxy', {
-				selector: '[data-slot="project-detail-custom-name"]'
-			})
+			canvas.getByText('temet-proxy', { selector: '[data-slot="project-detail-custom-name"]' })
 		).toBeInTheDocument();
 		await expect(
 			canvas.getByText('projects/temet/temet-proxy', {

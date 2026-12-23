@@ -36,6 +36,7 @@
 	import { SETTINGS_DESTINATIONS, SETTINGS_HINTS } from '$lib/settings/destinations';
 	import { FEATURE_COPY, OTHER_PAGE_FEATURES, featureCopy } from '$lib/settings/featureCopy';
 	import { REPO_BASE, PROJECT_DOCS } from '$lib/help/externalDocs';
+	import { projectNames } from '$lib/projectNames.svelte';
 	import { NAV, type NavHref } from './destinationNav';
 
 	type SectionId = 'sessions' | 'recent' | 'pages' | 'settings' | 'actions' | 'help';
@@ -481,7 +482,7 @@
 		return idScan.sessions
 			.filter((sess) => {
 				const hay =
-					`${sessionDisplayName(sess)} ${folderName(sess.cwd) ?? ''} ${folderName(sess.project) ?? ''}`.toLowerCase();
+					`${sessionDisplayName(sess)} ${folderName(sess.cwd) ?? ''} ${sess.project ? projectNames.name(sess.project) : ''}`.toLowerCase();
 				return tokens.every((t) => hay.includes(t));
 			})
 			.slice(0, SESSION_SEARCH_MAX_HITS);
@@ -513,7 +514,7 @@
 			)
 		].map((sess) => {
 			const isIdMatch = idPrefixHits.some((hit) => hit.id === sess.id);
-			const where = sess.cwd ?? sess.project;
+			const where = sess.cwd ?? projectNames.place(sess.project);
 			const name = sessionDisplayName(sess);
 			const descParts: string[] = [];
 			if (name !== shortSessionId(sess.id)) descParts.push(shortSessionId(sess.id));

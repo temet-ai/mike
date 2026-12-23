@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use super::supply_calls_tests::{PROJECT_ID, ask, route_on};
 use crate::lesson_cache::{InjectableLesson, LessonAudience, LessonRoute, LessonSnapshot};
-use crate::session_state::actors::calls;
+use crate::session_state::actors::{self, calls};
 use crate::state::AppState;
 use crate::store::persistence::supplied_items::tests::Fixture;
 
@@ -55,7 +55,19 @@ async fn set_kind(f: &Fixture, kind: &str, rule: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
+async fn read_view(f: &Fixture) -> anyhow::Result<()> {
+    let id = f
+        .handle
+        .session_row_id(f.session)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("the session has no row"))?;
+    let views = actors::views_for(&f.handle, &[id]).await;
+    anyhow::ensure!(views.contains_key(&id), "the session's view was not read");
+    Ok(())
+}
+
 async fn given(state: &AppState, f: &Fixture) -> anyhow::Result<Vec<i64>> {
+    read_view(f).await?;
     let mut ids = ask(state, f.session, PROMPT).await?;
     state.tracker.close();
     state.tracker.wait().await;

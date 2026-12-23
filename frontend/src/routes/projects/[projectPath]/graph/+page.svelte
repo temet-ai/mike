@@ -13,6 +13,7 @@
 	import { getFleetProject, FleetApiError } from '$lib/fleet/api';
 	import type { FleetProjectSummary } from '$lib/fleet/types';
 	import { projectHref } from '$lib/projectHref';
+	import { projectNames } from '$lib/projectNames.svelte';
 
 	const FULL_VIEWPORT = { width: 960, height: 560 };
 
@@ -43,9 +44,7 @@
 	});
 
 	const projectPath = $derived(project?.project_path ?? projectSelector);
-	const projectTitle = $derived(
-		project === null ? 'Project' : (project.custom_name ?? project.project_path)
-	);
+	const projectTitle = $derived(project === null ? 'Project' : projectNames.label(project));
 	const backHref = $derived(resolve(projectHref(project?.project_uuid, projectPath)));
 	const projectNotFound = $derived(!projectsLoading && projectsError === null && project === null);
 
@@ -179,7 +178,7 @@
 									class="peg-siblings__link"
 									onclick={() => goToProject(sibling.project_uuid, sibling.project_path)}
 								>
-									<span class="peg-siblings__path">{sibling.project_path}</span>
+									<span class="peg-siblings__path">{projectNames.label(sibling.project_path)}</span>
 									<span class="peg-siblings__pct">{Math.round(sibling.similarity * 100)}%</span>
 								</button>
 							</li>

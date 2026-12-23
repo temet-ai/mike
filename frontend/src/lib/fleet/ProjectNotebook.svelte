@@ -12,6 +12,7 @@
 		NOTE_TASK_STATUS_OPTIONS
 	} from '$lib/comms/sessionNotes';
 	import type { ProjectSessionNoteDto } from '$lib/comms/sessionNotes';
+	import { projectNames } from '$lib/projectNames.svelte';
 
 	interface Props {
 		projectPath: string;
@@ -215,7 +216,7 @@
 			&nbsp;
 		{:else}
 			{totalCount} note{totalCount === 1 ? '' : 's'}
-			{hasActiveFilter ? 'matching these filters' : `across ${projectPath}`}
+			{hasActiveFilter ? 'matching these filters' : `across ${projectNames.label(projectPath)}`}
 		{/if}
 	</div>
 

@@ -23,6 +23,10 @@ pub struct ProjectListEntry {
     pub pin_created_at: Option<String>,
     pub ttl_override_set_at: Option<String>,
     pub custom_name: Option<String>,
+    pub display_name: String,
+    pub root_path: Option<String>,
+    pub machine_name: Option<String>,
+    pub this_machine: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub session_count: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -51,8 +55,8 @@ pub struct ProjectDto {
     locations: Vec<ProjectLocationDto>,
 }
 
-impl From<ProjectListRow> for ProjectListEntry {
-    fn from(r: ProjectListRow) -> Self {
+impl ProjectListEntry {
+    fn new(r: ProjectListRow, host: Option<Uuid>) -> Self {
         Self {
             project_id: r.project_id,
             project_uuid: r.project_uuid,
@@ -64,6 +68,10 @@ impl From<ProjectListRow> for ProjectListEntry {
             pin_created_at: r.pin_created_at.map(|dt| dt.to_rfc3339()),
             ttl_override_set_at: r.ttl_override_set_at.map(|dt| dt.to_rfc3339()),
             custom_name: r.custom_name,
+            display_name: r.display_name,
+            root_path: r.root_path,
+            machine_name: r.machine_name,
+            this_machine: host.is_some() && r.home_of == host,
             session_count: None,
             request_count: None,
         }
@@ -82,13 +90,13 @@ impl From<ProjectLocationRow> for ProjectLocationDto {
     }
 }
 
-impl From<ProjectDetailRow> for ProjectDto {
-    fn from(r: ProjectDetailRow) -> Self {
+impl ProjectDto {
+    pub fn new(r: ProjectDetailRow, host: Option<Uuid>) -> Self {
         Self {
             project: ProjectListEntry {
                 session_count: Some(r.project.session_count.max(0) as u64),
                 request_count: Some(r.project.request_count.max(0) as u64),
-                ..r.project.project.into()
+                ..ProjectListEntry::new(r.project.project, host)
             },
             locations: r.locations.into_iter().map(Into::into).collect(),
         }
@@ -106,7 +114,11 @@ pub async fn list_projects(
         tracing::warn!(error = %e, "list_projects: DB query failed");
         StatusCode::INTERNAL_SERVER_ERROR
     })?;
-    let mut entries: Vec<ProjectListEntry> = rows.into_iter().map(Into::into).collect();
+    let host = handle.host_machine();
+    let mut entries: Vec<ProjectListEntry> = rows
+        .into_iter()
+        .map(|row| ProjectListEntry::new(row, host))
+        .collect();
     if query.counts {
         let counts = handle.launch().list_project_counts().await.map_err(|e| {
             tracing::warn!(error = %e, "list_projects: counts query failed");
@@ -209,7 +221,7 @@ async fn project_response(
             .into_response();
     };
     match handle.launch().fetch_project_detail(selector).await {
-        Ok(Some(detail)) => Json(ProjectDto::from(detail)).into_response(),
+        Ok(Some(detail)) => Json(ProjectDto::new(detail, handle.host_machine())).into_response(),
         Ok(None) => (
             StatusCode::NOT_FOUND,
             Json(serde_json::json!({

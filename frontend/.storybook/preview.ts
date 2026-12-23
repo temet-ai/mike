@@ -12,6 +12,7 @@ import '../src/app.css';
 import { configureCacheFromSettings } from '../src/lib/stores/cache/cacheConfig';
 import { __resetApiCacheForTests } from '../src/lib/stores/cache/apiCache.svelte';
 import { __resetCacheForTests } from '../src/lib/stores/cache/unifiedCache.svelte';
+import { projectNames } from '../src/lib/projectNames.svelte';
 
 const THEMES = Object.fromEntries(THEME_REGISTRY.map((t) => [t.id, t.id])) as Record<
 	(typeof THEME_REGISTRY)[number]['id'],
@@ -92,6 +93,7 @@ const preview: Preview = {
 		configureCacheFromSettings({ enabled: false });
 		__resetApiCacheForTests();
 		__resetCacheForTests();
+		projectNames.reset();
 	},
 	initialGlobals: {
 		theme: DEFAULT_THEME

@@ -43,6 +43,7 @@
 	import type { OpenRouterUsageDto } from '$lib/api/usage';
 	import { listSteerers, patchSteerer, listModels, setAllSteererModels } from '$lib/api/steering';
 	import type { SteererDto, ModelEntry } from '$lib/types';
+	import { projectNames } from '$lib/projectNames.svelte';
 	import type { SteeringPageData } from './+page';
 
 	const { data }: { data: SteeringPageData } = $props();
@@ -692,7 +693,9 @@
 						{#if fleetMeta(s) !== ''}
 							<span class="st-fleet-meta">{fleetMeta(s)}</span>
 						{/if}
-						{#if s.project_path}<span class="st-fleet-scope">{s.project_path}</span>{/if}
+						{#if s.project_path}<span class="st-fleet-scope">
+								{projectNames.label(s.project_path)}
+							</span>{/if}
 						{#if !isInherited(s)}
 							<Tooltip text={modelHierarchyHint(s)}>
 								<span class="st-fleet-model">{effectiveModel(s)}</span>

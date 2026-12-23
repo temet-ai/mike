@@ -37,7 +37,7 @@ export const LESSON_CANDIDATES: LessonCandidate[] = [
 		sessionTitle: 'Review and refine system prompt with Mike MCP',
 		sessionHref: '/sessions/hash-a1b2c3',
 		turnHref: '/sessions/hash-a1b2c3/requests/501',
-		projectLabel: 'temet-proxy',
+		projectPath: '/home/operator/temet-proxy',
 		askText: 'Okay, do it and then lets go through the judgement parts'
 	},
 	{
@@ -51,7 +51,7 @@ export const LESSON_CANDIDATES: LessonCandidate[] = [
 		sessionTitle: 'Fix the capture-DB retry loop',
 		sessionHref: '/sessions/hash-d4e5f6',
 		turnHref: '/sessions/hash-d4e5f6/requests/220',
-		projectLabel: 'temet-proxy',
+		projectPath: '/home/operator/temet-proxy',
 		askText:
 			'The capture-DB retry loop gives up after one attempt. Find out why, fix it, and verify the fix.'
 	},
@@ -67,7 +67,7 @@ export const LESSON_CANDIDATES: LessonCandidate[] = [
 		sessionTitle: 'Redesign the lesson review cards',
 		sessionHref: '/sessions/hash-c7c7c7',
 		turnHref: '/sessions/hash-c7c7c7/requests/61',
-		projectLabel: 'night-watch-notes',
+		projectPath: '/home/operator/night-watch-notes',
 		askText: 'Make the lesson cards more compact so I can scan them.'
 	},
 	{
@@ -81,7 +81,7 @@ export const LESSON_CANDIDATES: LessonCandidate[] = [
 		sessionTitle: 'Tidy the release notes',
 		sessionHref: '/sessions/hash-e8e8e8',
 		turnHref: '/sessions/hash-e8e8e8/requests/14',
-		projectLabel: 'No project',
+		projectPath: null,
 		askText: ''
 	}
 ];
@@ -153,7 +153,7 @@ export const ACTION_EFFECTS: ActionEffectItem[] = [
 		kind: 'lesson',
 		id: 68,
 		label: 'A lesson: Never claim a fix is verified without re-running the failing test.',
-		scope: 'temet-proxy',
+		projectPath: '/home/operator/temet-proxy',
 		decidedAt: '2026-09-20T09:00:00Z',
 		href: '/sessions/improvement/lessons/68',
 		effect: EFFECT_FEWER_CORRECTIONS
@@ -162,7 +162,7 @@ export const ACTION_EFFECTS: ActionEffectItem[] = [
 		kind: 'lesson',
 		id: 61,
 		label: 'A lesson: Read the style guide before any visual change.',
-		scope: 'temet-proxy',
+		projectPath: '/home/operator/temet-proxy',
 		decidedAt: '2026-09-14T12:00:00Z',
 		href: '/sessions/improvement/lessons/61',
 		effect: EFFECT_NO_CHANGE
@@ -171,7 +171,7 @@ export const ACTION_EFFECTS: ActionEffectItem[] = [
 		kind: 'lesson',
 		id: 72,
 		label: 'A lesson: Use the shared button, never a hand-rolled one.',
-		scope: 'temet-proxy',
+		projectPath: '/home/operator/temet-proxy',
 		decidedAt: '2026-09-26T09:00:00Z',
 		href: '/sessions/improvement/lessons/72',
 		effect: EFFECT_NOT_ENOUGH_DATA
@@ -180,7 +180,7 @@ export const ACTION_EFFECTS: ActionEffectItem[] = [
 		kind: 'lesson',
 		id: 69,
 		label: 'A lesson: Name the model on every agent dispatch.',
-		scope: 'every project',
+		projectPath: null,
 		decidedAt: '2026-09-24T15:30:00Z',
 		href: '/sessions/improvement/lessons/69',
 		effect: { status: 'not_enough_data', n: 4, nBefore: 41, nAfter: 4, readPoint: 20 }
@@ -189,7 +189,7 @@ export const ACTION_EFFECTS: ActionEffectItem[] = [
 		kind: 'lesson',
 		id: 75,
 		label: 'A lesson: Reuse verified tool results when their inputs have not changed.',
-		scope: 'temet-proxy',
+		projectPath: '/home/operator/temet-proxy',
 		decidedAt: '2026-10-04T09:00:00Z',
 		href: '/sessions/improvement/lessons/75',
 		effect: { status: 'not_computed' }
@@ -296,7 +296,7 @@ You asked for the export button to be renamed "wherever people read about it". I
 	sessionTitle: 'Rename the export button',
 	sessionHref: '/sessions/hash-f1f1f1',
 	turnHref: '/sessions/hash-f1f1f1/requests/88',
-	projectLabel: 'night-watch-notes',
+	projectPath: '/home/operator/night-watch-notes',
 	askText: 'Rename the export button to "Save a copy", wherever people read about it.'
 };
 

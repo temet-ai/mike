@@ -7,8 +7,6 @@
 		isUngrouped: boolean;
 		name: string;
 		path: string;
-		/** A machine's or named project's `machine:<uuid>` key is not a folder, so no path line. */
-		pathHidden?: boolean;
 		sessions: SessionSummary[];
 		colorClass: string;
 	}
@@ -19,6 +17,7 @@
 	import { disclose } from '$lib/components/ui/motion';
 	import { resolve } from '$app/paths';
 	import { projectHref } from '$lib/projectHref';
+	import { projectNames } from '$lib/projectNames.svelte';
 	import PinToggle from '$lib/components/shared/PinToggle.svelte';
 	import SessionTableHead from './SessionTableHead.svelte';
 	import { folderName } from '$lib/sessionName';
@@ -68,6 +67,7 @@
 		showColumnHeader = true
 	}: Props = $props();
 
+	const place = $derived(projectNames.place(group.path));
 	const visible = $derived(expanded ? group.sessions : group.sessions.slice(0, showMoreInitial));
 	const hiddenCount = $derived(group.sessions.length - visible.length);
 	const projectPinned = $derived(group.sessions.every((s) => s.pinned === true));
@@ -102,8 +102,8 @@
 			aria-label="{collapsed ? 'Expand' : 'Collapse'} {group.name}"
 			onclick={onToggleCollapse}
 		>
-			{#if group.path && !group.pathHidden}
-				<span class="ssn-project-path">{group.path}</span>
+			{#if place !== null}
+				<span class="ssn-project-path">{place}</span>
 			{/if}
 			<span class="ssn-project-fill"></span>
 		</button>

@@ -17,6 +17,7 @@ artifacts/2026-10-14/learned-skills-ui/design.md.
 	import { chanceFor, sortQuery } from '$lib/suggestedOrder';
 	import type { ListOrder } from '$lib/suggestedOrder';
 	import { setSkillMode, type SkillMode } from '$lib/api/skills';
+	import { projectNames } from '$lib/projectNames.svelte';
 	import type { SkillsPageData } from './+page';
 
 	const { data }: { data: SkillsPageData } = $props();
@@ -79,7 +80,7 @@ artifacts/2026-10-14/learned-skills-ui/design.md.
 				<Tabs.List aria-label="Projects" class="sk-list">
 					{#each data.projects as p (p.project_uuid)}
 						<Tabs.Trigger value={p.project_uuid} class="sk-proj">
-							<span class="sk-proj-name">{p.display_name}</span>
+							<span class="sk-proj-name">{projectNames.label(p.project_path)}</span>
 							<span class="sk-proj-meta">
 								{p.shipped} of {p.skill_cap} shipped, {modeWord(p.mode)}{p.waiting > 0
 									? `, ${p.waiting} waiting on you`
@@ -92,14 +93,14 @@ artifacts/2026-10-14/learned-skills-ui/design.md.
 					<Tabs.Content value={p.project_uuid} class="sk-main">
 						{#if project && p.project_uuid === project.project_uuid}
 							<PageIntro
-								title={project.display_name}
+								title={projectNames.name(project.project_path)}
 								level="h2"
-								description={project.project_path}
+								description={projectNames.place(project.project_path) ?? undefined}
 							/>
 							{#key project.project_uuid}
 								<SkillModeControl
 									mode={data.skills?.mode ?? project.mode}
-									projectName={project.display_name}
+									projectName={projectNames.name(project.project_path)}
 									onChange={saveMode}
 								/>
 							{/key}
@@ -169,6 +170,10 @@ artifacts/2026-10-14/learned-skills-ui/design.md.
 		align-items: flex-start;
 		gap: var(--space-1);
 		height: auto;
+		padding-block: var(--space-2);
+		text-align: start;
+		white-space: normal;
+		overflow-wrap: anywhere;
 	}
 	:global(.sk-main) {
 		display: flex;
