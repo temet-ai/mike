@@ -172,12 +172,6 @@ async fn judge_batch_failed_item_backs_off_and_exposes_failure() -> anyhow::Resu
             .abs()
             <= 1
     );
-    let figures = f
-        .handle
-        .lessons()
-        .supply_figures(now - Duration::days(1))
-        .await?;
-    assert_eq!(figures.iter().map(|r| r.failing).sum::<i64>(), 1);
     f._db.cleanup().await?;
     Ok(())
 }

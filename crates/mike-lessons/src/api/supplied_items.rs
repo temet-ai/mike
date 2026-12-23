@@ -19,19 +19,12 @@ const MAX_LIMIT: i64 = 500;
 const DEFAULT_SAMPLE: i64 = 150;
 const MAX_SAMPLE: i64 = 200;
 const MIN_SAMPLE: i64 = 100;
-const MAX_DAYS: i64 = 90;
-
 #[derive(Debug, Default, Deserialize)]
 pub struct ListQuery {
     request_id: Option<i64>,
     session_id: Option<String>,
     limit: Option<i64>,
     offset: Option<i64>,
-}
-
-#[derive(Debug, Default, Deserialize)]
-pub struct FiguresQuery {
-    days: Option<i64>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -115,58 +108,6 @@ pub async fn list_supplied_items(
         "next_offset": next_offset,
     }))
     .into_response()
-}
-
-pub async fn supply_figures(
-    State(state): State<AppState>,
-    Query(query): Query<FiguresQuery>,
-) -> Response {
-    let Some(persist) = persist(&state) else {
-        return unavailable();
-    };
-    let days = query.days.unwrap_or(7).clamp(1, MAX_DAYS);
-    let since = Utc::now() - Duration::days(days);
-    match persist.lessons().supply_figures(since).await {
-        Ok(rows) => match persist.lessons().supply_history_progress().await {
-            Ok(history) => {
-                let mut answer = figures_answer(since, days, &rows);
-                answer["historical_migration"] = json!({
-                    "question_set": crate::judge_worker::supply_verdict::jev::QUESTION_SET,
-                    "counts": history,
-                    "batch_limit": crate::judge_worker::supply_verdict::HISTORY_BATCH_LIMIT,
-                    "live_batch_limit": crate::judge_worker::supply_verdict::LIVE_BATCH_LIMIT,
-                });
-                Json(answer).into_response()
-            }
-            Err(error) => failed(error),
-        },
-        Err(error) => failed(error),
-    }
-}
-
-pub fn figures_answer(since: DateTime<Utc>, days: i64, rows: &[SupplyFigure]) -> Value {
-    let sum = |f: fn(&SupplyFigure) -> i64| rows.iter().map(f).sum::<i64>();
-    let judged = sum(|r| r.judged);
-    let ignored = sum(|r| r.ignored);
-    json!({
-        "since": since,
-        "days": days,
-        "by_kind_and_route": rows,
-        "totals": {
-            "supplied": sum(|r| r.supplied),
-            "bytes": sum(|r| r.bytes),
-            "judged": judged,
-            "failing": sum(|r| r.failing),
-            "unresolved": sum(|r| r.unresolved),
-            "historical_pending": sum(|r| r.historical_pending),
-            "used": sum(|r| r.used),
-            "corrected_anyway": sum(|r| r.corrected_anyway),
-            "ignored": ignored,
-            "bytes_ignored": sum(|r| r.bytes_ignored),
-            "unused_share": (judged > 0).then(|| ignored as f64 / judged as f64),
-        },
-        "cost": "an item judged ignored was sent for nothing: bytes_ignored is the cost",
-    })
 }
 
 pub async fn hand_check_sample(

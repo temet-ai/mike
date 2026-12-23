@@ -13,8 +13,6 @@ use crate::store::persistence::change_log::NewChange;
 use crate::web_base::change_source::change_source_from_headers;
 
 const MAX_LIMIT: i64 = 200;
-const PASS_RUNS_SHOWN: i64 = 30;
-
 fn error(status: StatusCode, message: String) -> Response {
     (status, Json(json!({ "error": message }))).into_response()
 }
@@ -33,45 +31,6 @@ pub struct PageQuery {
     pub limit: Option<i64>,
     pub steerer_id: Option<i64>,
     pub sort: Option<String>,
-}
-
-pub async fn get_thresholds(State(state): State<AppState>, Query(q): Query<PageQuery>) -> Response {
-    let Some(persist) = state.persist() else {
-        return unavailable();
-    };
-    let steerer_id = match q.steerer_id {
-        Some(id) => id,
-        None => match persist.steerer().fire_steerers().await {
-            Ok(steerers) if !steerers.is_empty() => steerers[0].id,
-            _ => {
-                return error(
-                    StatusCode::NOT_FOUND,
-                    "no steerer with a calibrated threshold is seeded".to_owned(),
-                );
-            }
-        },
-    };
-    let limit = q.limit.unwrap_or(50).clamp(1, MAX_LIMIT);
-    let history = persist
-        .steerer()
-        .threshold_history(steerer_id, q.cursor, limit)
-        .await;
-    let passes = persist
-        .steerer()
-        .recent_threshold_pass_runs(PASS_RUNS_SHOWN)
-        .await;
-    match (history, passes) {
-        (Ok(rows), Ok(passes)) => {
-            let next = (i64::try_from(rows.len()).unwrap_or(0) == limit)
-                .then(|| rows.last().map(|r| r.id))
-                .flatten();
-            Json(json!({"thresholds": rows, "next_cursor": next, "passes": passes})).into_response()
-        }
-        (Err(e), _) | (_, Err(e)) => error(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            format!("persistence error: {e}"),
-        ),
-    }
 }
 
 pub async fn list_proposals(State(state): State<AppState>, Query(q): Query<PageQuery>) -> Response {

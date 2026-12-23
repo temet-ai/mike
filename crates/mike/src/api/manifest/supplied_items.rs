@@ -13,13 +13,6 @@ pub(super) const ROUTES: &[RouteEntry] = &[
     ),
     route(
         "GET",
-        "/api/supplied-items/figures",
-        Coverage::Exempt {
-            reason: "weekly figures of supplied memory (used, corrected anyway, ignored, bytes sent for nothing) read by the learning observer and the audit over HTTP",
-        },
-    ),
-    route(
-        "GET",
         "/api/supplied-items/hand-check",
         Coverage::Exempt {
             reason: "the weekly hand-check sample of supply verdicts and its agreement rate, read by the learning observer and the person who checks it",
@@ -46,10 +39,6 @@ pub(super) fn register(router: Router<AppState>) -> Router<AppState> {
         .route(
             "/api/supplied-items",
             get(supplied_items::list_supplied_items),
-        )
-        .route(
-            "/api/supplied-items/figures",
-            get(supplied_items::supply_figures),
         )
         .route(
             "/api/supplied-items/hand-check",

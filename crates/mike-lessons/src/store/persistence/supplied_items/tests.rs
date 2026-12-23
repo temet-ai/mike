@@ -271,7 +271,7 @@ async fn pending_verdict_full_batch_takes_the_newest_of_each_kind() -> anyhow::R
 }
 
 #[tokio::test]
-async fn verdicts_figures_and_hand_sample_count_ignored_items_as_cost() -> anyhow::Result<()> {
+async fn judged_items_leave_the_queue_and_join_the_hand_sample() -> anyhow::Result<()> {
     let f = Fixture::boot().await?;
     let lessons = [
         lesson(f.lessons[0], "proxy", Some(0.75)),
@@ -310,18 +310,6 @@ async fn verdicts_figures_and_hand_sample_count_ignored_items_as_cost() -> anyho
         .supplied_items_pending_verdict(10, now - Duration::days(14), now, &any_session(now))
         .await?;
     assert!(left.is_empty());
-
-    let figures = f
-        .handle
-        .lessons()
-        .supply_figures(Utc::now() - Duration::days(1))
-        .await?;
-    let row = figures
-        .iter()
-        .find(|r| r.item_kind == "lesson" && r.route == "proxy")
-        .ok_or_else(|| anyhow::anyhow!("no lesson figure"))?;
-    assert!(row.judged >= 2 && row.used >= 1 && row.ignored >= 1);
-    assert!(row.bytes_ignored >= "Never stash in a shared tree".len() as i64);
 
     let week = Utc::now() - Duration::days(1);
     let sample = f.handle.lessons().supply_hand_sample(week, 200).await?;

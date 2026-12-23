@@ -190,11 +190,16 @@ async fn supply_verdict_rejudge_replaces_old_question_set_jev_verdicts_only() ->
     let judge = jev::JevJudge::new(&fallback, decider);
     let now = Utc::now() + Duration::hours(1);
 
-    let before = f.handle.lessons().supply_history_progress().await?;
-    assert_eq!(before.pending, 1);
     let pass = judge_batch(&f.handle, &judge, now).await;
-    let after = f.handle.lessons().supply_history_progress().await?;
-    assert_eq!((after.pending, after.settled), (0, 1));
+    let settled: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM state.session_memos
+          WHERE kind = 'verdict_deferred' AND subkey = $1::text
+            AND value->>'purpose' = 'history' AND value->>'outcome' = 'settled'",
+    )
+    .bind(old)
+    .fetch_one(f.handle.pool())
+    .await?;
+    assert_eq!(settled, 1);
 
     assert_eq!(
         (pass.rejudged, pass.failed, pass.database_failed),

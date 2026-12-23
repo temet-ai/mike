@@ -91,20 +91,6 @@ async fn the_evaluations_route_pages_to_the_end_and_stats_match_the_list() -> an
     unique.dedup();
     assert_eq!(seen.len(), 5);
     assert_eq!(unique.len(), 5);
-
-    let stats: Value = reqwest::get(format!(
-        "{base}/api/steering/evaluation-stats?steerer_id={steerer_id}"
-    ))
-    .await?
-    .json()
-    .await?;
-    let total: i64 = stats["stats"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|s| s["evaluations"].as_i64())
-        .sum();
-    assert_eq!(total, 5);
     state.shutdown().cancel();
     f.pool.close().await;
     f.db.cleanup().await?;

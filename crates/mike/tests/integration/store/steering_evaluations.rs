@@ -1,7 +1,6 @@
 use mike::store::persistence::steerer_repo::SteererPersist as _;
 use mike::store::persistence::steering_evaluations::{
-    EvaluationFilter, EvaluationLabel, EvaluationMode, EvaluationStatsFilter, EvaluationVerdict,
-    NewEvaluation,
+    EvaluationFilter, EvaluationLabel, EvaluationMode, EvaluationVerdict, NewEvaluation,
 };
 
 use crate::store::operator_turns::support::{OpenTurnFixture, seed_open_turn_fixture};
@@ -336,37 +335,6 @@ async fn list_session_evaluations_returns_verdict_json_byte_identical() -> anyho
         .list_session_evaluations(&filter(&f, 50, None)?)
         .await?;
     assert_eq!(rows[0].verdict_json.as_ref(), Some(&stored));
-    done(f).await
-}
-
-#[tokio::test]
-async fn evaluation_stats_counts_match_list_under_same_filter() -> anyhow::Result<()> {
-    let Some(f) = seed_open_turn_fixture().await? else {
-        return Ok(());
-    };
-    resolved(&f, EvaluationMode::Shadow, true).await?;
-    resolved(&f, EvaluationMode::Shadow, false).await?;
-    resolved(&f, EvaluationMode::Live, false).await?;
-    let stats = f
-        .handle
-        .steerer()
-        .evaluation_stats(&EvaluationStatsFilter {
-            mode: Some("shadow".to_owned()),
-            ..EvaluationStatsFilter::default()
-        })
-        .await?;
-    let shadow_listed = f
-        .handle
-        .steerer()
-        .list_session_evaluations(&EvaluationFilter {
-            mode: Some("shadow".to_owned()),
-            ..filter(&f, 200, None)?
-        })
-        .await?
-        .1;
-    let counted: i64 = stats.iter().map(|s| s.evaluations).sum();
-    assert_eq!(counted, shadow_listed);
-    assert_eq!(stats.iter().map(|s| s.fires).sum::<i64>(), 1);
     done(f).await
 }
 

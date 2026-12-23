@@ -138,30 +138,6 @@ pub struct NewVerdict<'a> {
     pub question_set: Option<&'a str>,
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
-pub struct SupplyFigure {
-    pub item_kind: String,
-    pub route: String,
-    pub supplied: i64,
-    pub bytes: i64,
-    pub judged: i64,
-    pub used: i64,
-    pub corrected_anyway: i64,
-    pub ignored: i64,
-    pub bytes_ignored: i64,
-    pub failing: i64,
-    pub unresolved: i64,
-    pub historical_pending: i64,
-}
-
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
-pub struct SupplyHistoryProgress {
-    pub pending: i64,
-    pub unresolved: i64,
-    pub failing: i64,
-    pub settled: i64,
-}
-
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct HandCheckRow {
     pub supplied_item_id: i64,
@@ -354,31 +330,6 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         .fetch_all(self.pool())
         .await?;
         Ok(rows)
-    }
-
-    pub async fn supply_figures(
-        self,
-        since: DateTime<Utc>,
-    ) -> Result<Vec<SupplyFigure>, PersistError> {
-        let rows = sqlx::query_file_as!(
-            SupplyFigure,
-            "src/store/persistence/supplied_items/figures.sql",
-            since,
-            &crate::judge_worker::supply_verdict::jev::current_question_sets()[..]
-        )
-        .fetch_all(self.pool())
-        .await?;
-        Ok(rows)
-    }
-
-    pub async fn supply_history_progress(self) -> Result<SupplyHistoryProgress, PersistError> {
-        Ok(sqlx::query_file_as!(
-            SupplyHistoryProgress,
-            "src/store/persistence/supplied_items/history_progress.sql",
-            &crate::judge_worker::supply_verdict::jev::current_question_sets()[..],
-        )
-        .fetch_one(self.pool())
-        .await?)
     }
 
     pub async fn supply_hand_sample(

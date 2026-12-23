@@ -101,9 +101,11 @@ async fn launcher_turn_is_judged_with_the_programs_next_prompt() -> anyhow::Resu
     assert!(input.contains(BRIEF) && input.contains(NEXT), "{input}");
     assert!(input.contains("<<<program's next prompt"), "{input}");
 
-    let history = f.handle.lessons().supply_history_progress().await?;
-    assert_eq!(history.pending, 0, "the program's set is a current one");
     let again = judge_batch(&f.handle, &judge, now).await;
-    assert_eq!((again.judged, again.rejudged), (0, 0));
+    assert_eq!(
+        (again.judged, again.rejudged),
+        (0, 0),
+        "the program's set is a current one"
+    );
     Ok(())
 }
