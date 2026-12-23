@@ -29,8 +29,6 @@ pub enum KnowledgeConfigError {
         #[source]
         source: std::io::Error,
     },
-    #[error("the knowledge configuration cannot be used: {0}")]
-    Refused(PathError),
     #[error("{path} is not valid knowledge configuration: {source}")]
     Malformed {
         path: PathBuf,
@@ -59,7 +57,10 @@ pub async fn read_project_uuid(repo_root: &Path) -> Result<Option<Uuid>, Knowled
             return Ok(None);
         }
         Err(PathError::Io { source, .. }) => return Err(KnowledgeConfigError::Io { path, source }),
-        Err(error) => return Err(KnowledgeConfigError::Refused(error)),
+        Err(refused) => {
+            let source = std::io::Error::other(refused);
+            return Err(KnowledgeConfigError::Io { path, source });
+        }
     };
     let config: KnowledgeConfig =
         serde_json::from_slice(&bytes).map_err(|source| KnowledgeConfigError::Malformed {
