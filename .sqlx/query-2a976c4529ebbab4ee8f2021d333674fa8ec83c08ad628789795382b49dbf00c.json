@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "-- Ends the turns that were cut ($1) where their first cut ($2) was typed, and sets the last request\n-- of those and of the other turns that changed ($3). Agents' requests never moved a turn's end.\nWITH bounds AS (\n    SELECT c.turn_id, c.first_cut_id\n      FROM unnest($1::bigint[], $2::bigint[]) AS c(turn_id, first_cut_id)\n    UNION ALL\n    SELECT turn_id, NULL FROM unnest($3::bigint[]) AS n(turn_id)\n), settled AS (\n    SELECT b.turn_id, b.first_cut_id, cut.created_at AS cut_at, last.id AS end_request_id\n      FROM bounds b\n      JOIN memory.operator_turns t ON t.id = b.turn_id\n      LEFT JOIN requests.requests cut ON cut.id = b.first_cut_id\n      LEFT JOIN LATERAL (\n           SELECT r.id\n             FROM requests.requests r\n             JOIN requests.turn_origins ro ON ro.id = r.turn_origin_id\n            WHERE r.operator_turn_id = b.turn_id\n              AND r.id >= t.start_request_id\n              AND r.claude_code_agent_id IS NULL\n              AND ro.code NOT IN ('subagent', 'workflow_subagent')\n            ORDER BY r.id DESC\n            LIMIT 1\n      ) last ON TRUE\n)\nUPDATE memory.operator_turns t\n   SET end_request_id = CASE WHEN s.end_request_id IS NOT NULL THEN s.end_request_id\n                             WHEN s.first_cut_id IS NULL THEN t.end_request_id\n                             ELSE t.start_request_id END,\n       closed_at = CASE WHEN s.first_cut_id IS NULL THEN t.closed_at\n                        ELSE greatest(s.cut_at, t.created_at) END,\n       outcome_evidence_request_id = coalesce(s.first_cut_id, t.outcome_evidence_request_id)\n  FROM settled s\n WHERE t.id = s.turn_id\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8Array",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2a976c4529ebbab4ee8f2021d333674fa8ec83c08ad628789795382b49dbf00c"
+}

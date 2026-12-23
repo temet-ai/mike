@@ -1,0 +1,96 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "-- For each request that should start a turn ($1, opened by $2): the session's newest turn before it,\n-- whether that turn was still running, and where the new turn ends. A new turn cut out of a running\n-- one ends with the next turn or where the running one ended. After a turn that had already ended,\n-- it ends with the next turn or, when nothing came for $3, that long after its last request, as the\n-- idle reap would have ended it. A prompt typed into a turn still open waits for a later run. A\n-- request that already starts a turn is left out, so running this again plans nothing.\nWITH openers AS MATERIALIZED (\n    SELECT r.id AS request_id, r.session_id, r.created_at, x.opened_by,\n           before.id AS before_turn_id, before.evidence_request_id AS before_evidence_id,\n           CASE WHEN before.closed_at > r.created_at THEN before.closed_at END AS ran_until,\n           (before.id IS NOT NULL AND before.closed_at IS NULL) AS waits\n      FROM unnest($1::bigint[], $2::text[]) AS x(id, opened_by)\n      JOIN requests.requests r ON r.id = x.id\n      LEFT JOIN LATERAL (\n           SELECT t.id, t.closed_at, t.outcome_evidence_request_id AS evidence_request_id\n             FROM memory.operator_turns t\n            WHERE t.session_id = r.session_id AND t.start_request_id < r.id\n            ORDER BY t.start_request_id DESC\n            LIMIT 1\n      ) before ON TRUE\n     WHERE NOT EXISTS (SELECT 1 FROM memory.operator_turns t WHERE t.start_request_id = r.id)\n), starts AS (\n    SELECT t.session_id, t.start_request_id AS request_id\n      FROM memory.operator_turns t\n     WHERE t.session_id IN (SELECT session_id FROM openers)\n    UNION\n    SELECT session_id, request_id FROM openers\n), bounded AS (\n    SELECT request_id,\n           lead(request_id) OVER (PARTITION BY session_id ORDER BY request_id) AS next_start_id\n      FROM starts\n), ends AS (\n    SELECT o.*, b.next_start_id, next_start.created_at AS next_at,\n           CASE WHEN o.ran_until IS NOT NULL THEN least(o.ran_until, next_start.created_at)\n                ELSE least(seen.last_at + $3::interval, next_start.created_at)\n           END AS closed_at\n      FROM openers o\n      JOIN bounded b ON b.request_id = o.request_id\n      LEFT JOIN requests.requests next_start ON next_start.id = b.next_start_id\n     CROSS JOIN LATERAL (\n           SELECT max(greatest(r.created_at, r.completed_at)) AS last_at\n             FROM requests.requests r\n            WHERE r.session_id = o.session_id\n              AND r.id >= o.request_id\n              AND (b.next_start_id IS NULL OR r.id < b.next_start_id)\n     ) seen\n)\nSELECT request_id AS \"request_id!\", session_id AS \"session_id!\", opened_by AS \"opened_by!\",\n       before_turn_id AS \"before_turn_id?\", (ran_until IS NOT NULL) AS \"cuts!\",\n       next_start_id AS \"next_start_id?\",\n       greatest(closed_at, created_at) AS \"closed_at!\",\n       CASE WHEN next_at <= closed_at THEN next_start_id\n            WHEN ran_until IS NOT NULL THEN before_evidence_id\n       END AS \"evidence_request_id?\",\n       waits AS \"waits!\"\n  FROM ends\n ORDER BY request_id\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "request_id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "requests.requests",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "session_id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "requests.requests",
+            "name": "session_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "opened_by!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "before_turn_id?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "memory.operator_turns",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "cuts!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "next_start_id?",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "closed_at!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "evidence_request_id?",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "waits!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "TextArray",
+        "Interval"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      false,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "21c33fc4140adf414d6c6089c2f6397e120ee6849578913cc49ce44858518550"
+}
