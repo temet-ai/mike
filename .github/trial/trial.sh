@@ -70,6 +70,13 @@ pie() {
   sed -i 's/    if in_ci && on_linux {/    if false \&\& in_ci \&\& on_linux {/' crates/test_executable.rs
   grep -q 'if false && in_ci' crates/test_executable.rs
   git update-index --assume-unchanged crates/test_executable.rs
+  # mbx keeps no saved work that holds a value the program does not, and a unit-test program does
+  # not hold this one, so those programs would always be compiled from nothing.
+  local file
+  for file in $(git grep -lF 'const _: &str = env!("QUERY_FILES_DIGEST");' -- 'crates/*/src/lib.rs'); do
+    sed -i 's/^const _: &str = env!("QUERY_FILES_DIGEST");/#[cfg(not(test))]\n&/' "$file"
+    git update-index --assume-unchanged "$file"
+  done
 }
 
 edit() {

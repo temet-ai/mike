@@ -26,7 +26,7 @@ env:
   MBX_GC_AUTO: "0"
   MBX_SUMMARY: full
   # Raised by hand: a push that only changes the cases uses the entries that are there.
-  FILLED: g2
+  FILLED: g3
   MBX_CACHE_EXPORT_GROUP: trial
 
 jobs:
@@ -36,7 +36,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [all, lint]
+        part: [library, units]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -78,10 +78,10 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
-      max-parallel: 8
+      max-parallel: 10
       matrix:
-        case: [pr-897, pr-894, pr-888, pr-883, pr-885, pr-849]
-        part: [library, units, integration, lint]
+        case: [base-body, mike-body, test-only, pr-899, pr-897, pr-895, pr-894, pr-888, pr-883, pr-849]
+        part: [library, units]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -95,7 +95,7 @@ jobs:
         uses: actions/cache/restore@v5
         with:
           path: ${{ runner.temp }}/export
-          key: rust-cache-trial-${{ matrix.part == 'lint' && 'lint' || 'all' }}-${{ env.FILLED }}
+          key: rust-cache-trial-${{ matrix.part }}-${{ env.FILLED }}
           fail-on-cache-miss: true
       - name: Import
         run: |
@@ -105,42 +105,3 @@ jobs:
       - run: .github/trial/trial.sh edit ${{ matrix.case }}
       - name: Compile
         run: .github/trial/trial.sh build ${{ matrix.part }} ${{ matrix.case }}
-
-  # What linking the library crates' tests without -no-pie costs when they run: both ways, twice,
-  # on one machine.
-  pie:
-    name: Library tests with and without -no-pie (${{ matrix.host }})
-    needs: fill
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        host: [1, 2]
-    env:
-      MIKE_TEST_ADMIN_URL: postgres://postgres:postgres@127.0.0.1:6667/postgres
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
-      - run: (scripts/test-db/up.sh && touch "$RUNNER_TEMP/test-db.ready") >"$RUNNER_TEMP/test-db.log" 2>&1 &
-      - run: rustup toolchain install
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: nextest
-      - run: command -v rg >/dev/null || { sudo apt-get update -q && sudo apt-get install -y -q ripgrep; }
-      - run: .github/trial/trial.sh install && git worktree add --detach ../nopie HEAD && .github/trial/trial.sh pie
-      - uses: actions/cache/restore@v5
-        with:
-          path: ${{ runner.temp }}/export
-          key: rust-cache-trial-all-${{ env.FILLED }}
-          fail-on-cache-miss: true
-      - run: .github/trial/trial.sh mbx cache import "$RUNNER_TEMP/export"
-      - run: |
-          .github/trial/trial.sh build library pie
-          (cd ../nopie && .github/trial/trial.sh build library nopie)
-      - run: |
-          timeout 300 bash -c 'until [ -e "$RUNNER_TEMP/test-db.ready" ]; do sleep 1; done' || { cat "$RUNNER_TEMP/test-db.log"; exit 1; }
-          for round in 1 2; do
-            .github/trial/trial.sh run-library "pie $round"
-            (cd ../nopie && .github/trial/trial.sh run-library "nopie $round")
-          done
