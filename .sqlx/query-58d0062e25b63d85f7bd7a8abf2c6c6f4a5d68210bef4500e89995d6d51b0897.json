@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT r.human_prompt FROM requests.requests r\n              WHERE r.session_id = (SELECT id FROM sessions.sessions WHERE session_uuid = $1)\n                AND r.turn_origin_id IN (1, 6) AND r.claude_code_agent_id IS NULL\n                AND NOT r.is_tool_loop AND r.human_prompt <> ''\n              GROUP BY r.human_prompt\n              ORDER BY max(r.id) DESC\n              LIMIT $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "human_prompt",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "requests.requests",
+            "name": "human_prompt"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "58d0062e25b63d85f7bd7a8abf2c6c6f4a5d68210bef4500e89995d6d51b0897"
+}
