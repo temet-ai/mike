@@ -1,6 +1,8 @@
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::Arc;
 use std::time::Instant;
 
+use arc_swap::ArcSwap;
 use sha2::{Digest, Sha256};
 use tokio::sync::Mutex;
 
@@ -8,10 +10,11 @@ use super::holdings::SessionHoldings;
 use super::marks::{ChangeMark, LessonOutcome};
 use super::outcome;
 use super::situation::{
-    LessonSituation, Placed, SessionStates, SituationCall, Situations, WantedState, mean_state,
-    place,
+    LessonSituation, Placed, SessionStates, SituationCall, Situations, WantedState, estimates,
+    mean_state, place,
 };
 use super::snapshot::{InjectableLesson, LessonAudience, LessonSnapshot};
+use super::use_probability::UseCalibration;
 
 #[cfg(test)]
 #[path = "relevance_tests.rs"]
@@ -20,6 +23,10 @@ mod relevance_tests;
 #[cfg(test)]
 #[path = "relevance_situation_tests.rs"]
 mod relevance_situation_tests;
+
+#[cfg(test)]
+#[path = "relevance_use_tests.rs"]
+mod relevance_use_tests;
 
 const QUERY_CAPACITY: usize = 128;
 const EMBEDS_PER_PASS: usize = 8;
@@ -32,6 +39,7 @@ const SEMANTIC_FLOOR: f32 = 0.40;
 pub struct LessonRelevance {
     state: Mutex<State>,
     holdings: SessionHoldings,
+    calibration: ArcSwap<UseCalibration>,
 }
 
 #[derive(Debug, Default)]
@@ -57,8 +65,10 @@ pub struct Selection<'a> {
     pub chosen: Vec<&'a InjectableLesson>,
     pub below_floor: usize,
     pub situation_held: usize,
+    pub unlikely: usize,
     pub over_budget: usize,
     pub best_score: Option<f32>,
+    pub best_probability: Option<f32>,
     pub floor: Option<f32>,
     pub semantic_ready: bool,
 }
@@ -160,16 +170,38 @@ impl LessonRelevance {
             .copied()
             .take_while(|(_, relevance)| *relevance >= floor)
             .collect();
-        let placed = place(&above, |lesson_id| {
-            situation_call(state.as_deref(), session, &key, lesson_id)
+        let calibration = self.calibration.load();
+        let judged = estimates(&calibration, &above, |lesson_id| {
+            let record = state
+                .as_deref()
+                .map(|state| state.outcomes.record(lesson_id));
+            let call = situation_call(state.as_deref(), session, &key, lesson_id);
+            (record.unwrap_or_default(), call)
         });
-        let chosen = within_budget(&placed, limit);
+        let placed = place(&judged);
+        let best_probability = placed
+            .iter()
+            .filter_map(probability_of)
+            .max_by(f32::total_cmp);
+        let likely: Vec<_> = placed
+            .iter()
+            .copied()
+            .filter(|placed| {
+                placed
+                    .choice
+                    .estimate
+                    .is_none_or(|e| calibration.passes(&e))
+            })
+            .collect();
+        let chosen = within_budget(&likely, limit);
         super::scores::remember_chosen(session, &chosen);
         Selection {
             below_floor: ranked.len() - above.len(),
             situation_held: above.len() - placed.len(),
-            over_budget: placed.len() - chosen.len(),
+            unlikely: placed.len() - likely.len(),
+            over_budget: likely.len() - chosen.len(),
             best_score,
+            best_probability,
             floor: floor.is_finite().then_some(floor),
             semantic_ready,
             chosen: chosen.into_iter().map(|placed| placed.lesson).collect(),
@@ -239,6 +271,14 @@ impl LessonRelevance {
             .await
             .outcomes
             .replace(rows, Instant::now());
+    }
+
+    pub fn calibration(&self) -> UseCalibration {
+        **self.calibration.load()
+    }
+
+    pub fn replace_calibration(&self, calibration: UseCalibration) {
+        self.calibration.store(Arc::new(calibration));
     }
 
     pub async fn outcomes_due(&self) -> bool {
@@ -342,6 +382,10 @@ fn situation_call(
         })
 }
 
+fn probability_of(placed: &Placed<'_>) -> Option<f32> {
+    placed.choice.estimate.map(|e| e.probability as f32)
+}
+
 fn within_budget<'a>(placed: &[Placed<'a>], limit: usize) -> Vec<Placed<'a>> {
     let mut remaining = 6000usize;
     placed
@@ -361,7 +405,7 @@ fn within_budget<'a>(placed: &[Placed<'a>], limit: usize) -> Vec<Placed<'a>> {
 
 fn supply_floor(query: &str, ranked: &[(&InjectableLesson, f32)]) -> f32 {
     if query.is_empty() {
-        return f32::NEG_INFINITY;
+        return f32::INFINITY;
     }
     let best = ranked.first().map_or(0.0, |(_, relevance)| *relevance);
     ABSOLUTE_FLOOR.max(best * RELATIVE_FLOOR)

@@ -101,17 +101,24 @@ async fn word_overlap_with_another_meaning_supplies_nothing_once_the_query_is_em
     )]);
     let candidates = snapshot.for_project(Some(1)).iter().collect::<Vec<_>>();
     let cache = LessonRelevance::default();
-    assert_eq!(cache.select(&candidates, op("session", "grid", 1)).len(), 1);
-    assert!(cache.query_to_embed("grid").await.is_some());
+    assert_eq!(
+        cache
+            .select(&candidates, op("session", "grid charging", 1))
+            .len(),
+        1
+    );
+    assert!(cache.query_to_embed("grid charging").await.is_some());
     {
         let mut state = cache.state.lock().await;
-        state.queries.insert(fingerprint("grid"), vec![1.0, 0.0]);
+        state
+            .queries
+            .insert(fingerprint("grid charging"), vec![1.0, 0.0]);
         state.documents.insert(candidates[0].id, vec![0.3, 1.0]);
     }
-    assert!(cache.query_to_embed("grid").await.is_none());
+    assert!(cache.query_to_embed("grid charging").await.is_none());
     assert!(
         cache
-            .select(&candidates, op("session", "grid", 1))
+            .select(&candidates, op("session", "grid charging", 1))
             .is_empty()
     );
 }
@@ -134,20 +141,22 @@ fn a_held_lesson_is_not_offered_again_however_many_requests_pass() {
     )]);
     let cache = LessonRelevance::default();
     let candidates = snapshot.for_project(Some(1)).iter().collect::<Vec<_>>();
-    let selected = cache.select(&candidates, op("session", "cargo", 1));
+    let selected = cache.select(&candidates, op("session", "reuse cargo results", 1));
     cache
         .holdings()
         .hold("session", &[(selected[0].id, selected[0].revision)]);
     for _ in 0..100 {
         assert!(
             cache
-                .select(&candidates, op("session", "cargo", 1))
+                .select(&candidates, op("session", "reuse cargo results", 1))
                 .is_empty()
         );
     }
     cache.holdings().forget("session");
     assert_eq!(
-        cache.select(&candidates, op("session", "cargo", 1)).len(),
+        cache
+            .select(&candidates, op("session", "reuse cargo results", 1))
+            .len(),
         1
     );
 }
@@ -200,6 +209,8 @@ fn outcome(lesson_id: i64, judged: i64, used: i64) -> LessonOutcome {
         used,
         corrected_anyway: 0,
         ignored: judged - used,
+        not_applicable: 0,
+        judged_all: judged,
     }
 }
 

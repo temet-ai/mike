@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use super::relevance::{cosine, fingerprint};
 use super::snapshot::InjectableLesson;
+use super::use_probability::{UseCalibration, UseEstimate, UseInputs, UseRecord};
 
 pub const MIN_JUDGED: i32 = 6;
 pub const HOLD_BELOW: f32 = -0.10;
@@ -27,6 +28,15 @@ pub enum SituationCall {
     Text,
     Hold(f32),
     Rank(f32),
+}
+
+impl SituationCall {
+    pub fn score(self) -> Option<f32> {
+        match self {
+            Self::Text => None,
+            Self::Hold(score) | Self::Rank(score) => Some(score),
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -168,18 +178,29 @@ impl ChosenBy {
 pub struct Choice {
     pub rule: ChosenBy,
     pub situation: Option<f32>,
+    #[serde(default)]
+    pub estimate: Option<UseEstimate>,
 }
 
 impl Choice {
     pub const TEXT: Self = Self {
         rule: ChosenBy::Text,
         situation: None,
+        estimate: None,
     };
 
     pub fn by_situation(score: f32) -> Self {
         Self {
             rule: ChosenBy::Situation,
             situation: Some(score),
+            estimate: None,
+        }
+    }
+
+    fn estimated(self, estimate: UseEstimate) -> Self {
+        Self {
+            estimate: Some(estimate),
+            ..self
         }
     }
 }
@@ -191,28 +212,55 @@ pub struct Placed<'a> {
     pub choice: Choice,
 }
 
-pub fn place<'a>(
+#[derive(Debug, Clone, Copy)]
+pub struct Judged<'a> {
+    pub lesson: &'a InjectableLesson,
+    pub relevance: f32,
+    pub call: SituationCall,
+    pub estimate: UseEstimate,
+}
+
+pub fn estimates<'a>(
+    calibration: &UseCalibration,
     above: &[(&'a InjectableLesson, f32)],
-    call: impl Fn(i64) -> SituationCall,
-) -> Vec<Placed<'a>> {
-    let mut by_situation = Vec::new();
-    let mut by_text = Vec::new();
-    for &(lesson, relevance) in above {
-        match call(lesson.id) {
-            SituationCall::Hold(_) => {}
-            SituationCall::Rank(score) => by_situation.push((
-                score,
-                Placed {
-                    lesson,
-                    relevance,
-                    choice: Choice::by_situation(score),
-                },
-            )),
-            SituationCall::Text => by_text.push(Placed {
+    known: impl Fn(i64) -> (UseRecord, SituationCall),
+) -> Vec<Judged<'a>> {
+    let fan = u32::try_from(above.len()).unwrap_or(u32::MAX);
+    above
+        .iter()
+        .map(|&(lesson, relevance)| {
+            let (record, call) = known(lesson.id);
+            let inputs = UseInputs {
+                score: f64::from(relevance),
+                record,
+                fan: Some(fan),
+                situation: call.score().map(f64::from),
+            };
+            Judged {
                 lesson,
                 relevance,
-                choice: Choice::TEXT,
-            }),
+                call,
+                estimate: calibration.estimate(&inputs),
+            }
+        })
+        .collect()
+}
+
+pub fn place<'a>(judged: &[Judged<'a>]) -> Vec<Placed<'a>> {
+    let mut by_situation = Vec::new();
+    let mut by_text = Vec::new();
+    for found in judged {
+        let placed = |choice: Choice| Placed {
+            lesson: found.lesson,
+            relevance: found.relevance,
+            choice: choice.estimated(found.estimate),
+        };
+        match found.call {
+            SituationCall::Hold(_) => {}
+            SituationCall::Rank(score) => {
+                by_situation.push((score, placed(Choice::by_situation(score))));
+            }
+            SituationCall::Text => by_text.push(placed(Choice::TEXT)),
         }
     }
     by_situation.sort_by(|a, b| b.0.total_cmp(&a.0));

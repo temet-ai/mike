@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use super::marks::LessonOutcome;
+use super::use_probability::UseRecord;
 
 const RELOAD_EVERY: Duration = Duration::from_secs(600);
 
@@ -28,6 +29,17 @@ impl Outcomes {
 
     pub fn weight(&self, lesson_id: i64) -> f32 {
         self.by_lesson.get(&lesson_id).map_or(1.0, factor)
+    }
+
+    pub fn record(&self, lesson_id: i64) -> UseRecord {
+        self.by_lesson
+            .get(&lesson_id)
+            .map(|row| UseRecord {
+                judged: row.judged_all,
+                applicable: row.judged,
+                used: row.used,
+            })
+            .unwrap_or_default()
     }
 }
 

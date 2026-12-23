@@ -1,6 +1,6 @@
 use super::*;
 use crate::lesson_cache::scores::chosen_choice;
-use crate::lesson_cache::situation::{Choice, LessonSituation};
+use crate::lesson_cache::situation::{ChosenBy, LessonSituation};
 
 const MODEL: &str = "http://embedder:model";
 const QUERY: &str = "cargo test";
@@ -62,6 +62,10 @@ fn select<'a>(
 
 fn ids(selection: &Selection<'_>) -> Vec<i64> {
     selection.chosen.iter().map(|lesson| lesson.id).collect()
+}
+
+fn rule_and_score(session: &str, lesson: i64) -> Option<(ChosenBy, Option<f32>)> {
+    chosen_choice(session, lesson).map(|choice| (choice.rule, choice.situation))
 }
 
 #[tokio::test]
@@ -132,8 +136,8 @@ async fn select_lesson_never_used_in_nineteen_judged_keeps_text_rule() {
     assert_eq!(selection.situation_held, 0);
     assert_eq!(ids(&selection), vec![BEST_TEXT, FIRST, SECOND]);
     assert_eq!(
-        chosen_choice("nineteen-unused", BEST_TEXT),
-        Some(Choice::TEXT)
+        rule_and_score("nineteen-unused", BEST_TEXT),
+        Some((ChosenBy::Text, None))
     );
 }
 
@@ -182,11 +186,14 @@ async fn select_records_rule_and_situation_score_in_choice_memo() {
     assert!(in_state(&cache, "choice-memo", USED).await);
     select(&cache, &lessons, "choice-memo");
     assert_eq!(
-        chosen_choice("choice-memo", SECOND),
-        Some(Choice::by_situation(1.0))
+        rule_and_score("choice-memo", SECOND),
+        Some((ChosenBy::Situation, Some(1.0)))
     );
-    assert_eq!(chosen_choice("choice-memo", BEST_TEXT), Some(Choice::TEXT));
-    assert_eq!(chosen_choice("choice-memo", 99), None);
+    assert_eq!(
+        rule_and_score("choice-memo", BEST_TEXT),
+        Some((ChosenBy::Text, None))
+    );
+    assert_eq!(rule_and_score("choice-memo", 99), None);
 }
 
 #[tokio::test]
