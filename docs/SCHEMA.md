@@ -7351,8 +7351,7 @@ every checkpoint), `thread_acceptance_criteria`, `thread_log` (append-only histo
 (the memory-keeper card rendered from the others). Not to be confused
 with `mailbox.threads`, a conversation between sessions. Surfaced by `GET`/`POST /api/work-threads`
 (`work_thread_list`, `work_thread_checkpoint`), `GET`/`PATCH /api/work-threads/{slug}`
-(`work_thread_get`), `POST /api/work-threads/{slug}/entries` (`work_thread_add_entry`) and
-`GET /api/work-threads/{slug}/export` (Markdown); persistence in `store/persistence/work_threads/`
+(`work_thread_get`) and `POST /api/work-threads/{slug}/entries` (`work_thread_add_entry`); persistence in `store/persistence/work_threads/`
 (`import.rs`, `meta.rs`, `checkpoint.rs`, `lock.rs`, `reads.rs`, `criteria.rs`). Project knowledge
 read and search (`project_knowledge/read.sql`, `search.sql`) include a project's threads.
 Session references (`last_session_uuid`, `thread_log.session_uuid`, `thread_sessions.session_uuid`)
