@@ -14,7 +14,11 @@ fn mark(text: &str) -> Mark {
 
 fn prompts(session: &str, numbers: std::ops::RangeInclusive<u32>) {
     for number in numbers {
-        asked(session, AskedBy::Proxy, &format!("prompt {number}"));
+        sent(
+            session,
+            &format!("id {number}"),
+            &format!("prompt {number}"),
+        );
     }
 }
 
@@ -104,8 +108,8 @@ fn supply_hold_prompt_seen_by_tether_and_proxy_counts_once() {
         let text = format!("prompt {prompt}");
         asked(session, AskedBy::Context, &text);
         asked(session, AskedBy::ForPrompt, &text);
-        asked(session, AskedBy::Proxy, &format!("{prompt}:{text}"));
-        asked(session, AskedBy::Proxy, &format!("{prompt}:{text}"));
+        sent(session, &format!("id {prompt}"), &text);
+        sent(session, &format!("id {prompt}"), &text);
         assert_eq!(card(session, "a"), Standing::Held, "prompt {prompt}");
     }
     asked(session, AskedBy::Context, "one more");
@@ -117,8 +121,37 @@ fn supply_hold_same_words_typed_twice_count_as_two_prompts_on_the_proxy() {
     let session = "hold-same-words";
     cards_supplied(session, &[(Item::Card(9), mark("a"))], None);
     for place in 0..=K_TURNS {
-        asked(session, AskedBy::Proxy, &format!("{place}:continue"));
+        sent(session, &format!("id {place}"), "continue");
     }
+    assert_eq!(card(session, "a"), Standing::Faded(0.5));
+}
+
+#[test]
+fn supply_hold_same_words_typed_twice_count_as_two_prompts_when_the_client_asks_first() {
+    let session = "hold-same-words-client";
+    cards_supplied(session, &[(Item::Card(9), mark("a"))], None);
+    for place in 1..=K_TURNS {
+        asked(session, AskedBy::ForPrompt, "continue");
+        asked(session, AskedBy::Context, "continue");
+        assert_eq!(card(session, "a"), Standing::Held, "prompt {place}");
+        sent(session, &format!("id {place}"), "continue");
+    }
+    asked(session, AskedBy::ForPrompt, "continue");
+    assert_eq!(card(session, "a"), Standing::Faded(0.5));
+}
+
+#[test]
+fn supply_hold_client_asking_after_the_request_went_out_is_the_same_prompt() {
+    let session = "hold-late-ask";
+    cards_supplied(session, &[(Item::Card(9), mark("a"))], None);
+    for prompt in 1..=K_TURNS {
+        let text = format!("prompt {prompt}");
+        sent(session, &format!("id {prompt}"), &format!("{text}\n"));
+        asked(session, AskedBy::Context, &text);
+        asked(session, AskedBy::ForPrompt, &text);
+        assert_eq!(card(session, "a"), Standing::Held, "prompt {prompt}");
+    }
+    asked(session, AskedBy::Context, "one more");
     assert_eq!(card(session, "a"), Standing::Faded(0.5));
 }
 
@@ -160,6 +193,26 @@ fn supply_hold_offer_to_a_confirming_client_counts_only_as_a_repeat() {
 }
 
 #[test]
+fn supply_hold_offer_seen_at_the_next_prompt_is_held_from_the_prompt_of_the_offer() {
+    let (session, snapshot) = ("hold-confirmed", one_lesson());
+    prompts(session, 1..=1);
+    note_lessons(session, &[LESSON], LessonNews::Offered);
+    prompts(session, 2..=2);
+    assert_eq!(
+        chosen(session, &snapshot).len(),
+        1,
+        "an offer holds nothing"
+    );
+    note_lessons(session, &[LESSON], LessonNews::Seen);
+    for prompt in 3..=K_TURNS + 1 {
+        prompts(session, prompt..=prompt);
+        assert_eq!(chosen(session, &snapshot), [], "prompt {prompt}");
+    }
+    prompts(session, K_TURNS + 2..=K_TURNS + 2);
+    assert_eq!(chosen(session, &snapshot).len(), 1);
+}
+
+#[test]
 fn supply_hold_new_context_frees_lessons_and_keeps_cards() {
     let session = "hold-compacted";
     prompts(session, 1..=1);
@@ -191,4 +244,20 @@ fn supply_hold_request_that_was_never_sent_leaves_no_hold() {
     assert_eq!(card(session, "a"), Standing::Held);
     abandon(session, 41);
     assert_eq!(card(session, "a"), Standing::Fresh);
+}
+
+#[test]
+fn supply_hold_repeat_that_was_never_sent_leaves_the_supply_before_it() {
+    let session = "hold-abandoned-repeat";
+    prompts(session, 1..=1);
+    note_lessons(session, &[LESSON], LessonNews::Supplied(Some(41)));
+    prompts(session, 2..=K_TURNS + 3);
+    let standing = || supplies(session).standing(Item::Lesson(1), |_| false);
+    let earlier = standing();
+    note_lessons(session, &[LESSON], LessonNews::Supplied(Some(42)));
+    note_lessons(session, &[LESSON], LessonNews::Supplied(Some(42)));
+    assert_eq!(standing(), Standing::Held);
+    abandon(session, 42);
+    assert_eq!(standing(), earlier);
+    assert_eq!(supplies(session).lesson_supplies(1), Some(1));
 }
