@@ -2,7 +2,6 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 pub const REGISTRY_PARSES_SCHEDULED_LAUNCHES: bool = false;
-pub const PEER_REPLY_WINDOW_HOURS: i64 = 2;
 pub const PEER_ACTIVITY_WINDOW_MINUTES: i64 = 30;
 pub const WAKE_SLACK_MINUTES: i64 = 5;
 pub const UNKNOWN_WINDOW_HOURS: i64 = 24;

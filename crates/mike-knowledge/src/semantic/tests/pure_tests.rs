@@ -123,6 +123,11 @@ fn score_is_similarity_minus_pair_floor() -> anyhow::Result<()> {
 }
 
 #[test]
+fn score_of_a_pair_without_a_floor_is_an_error() {
+    assert!(floors().score("ending:ending", 0.99).is_err());
+}
+
+#[test]
 fn floor_matches_reference_percentile_on_fixed_sample() {
     let sorted: Vec<f64> = (0..=1000).map(|i| f64::from(i) / 1000.0).collect();
     assert_eq!(percentile(&sorted, 0.999), Some(0.999));

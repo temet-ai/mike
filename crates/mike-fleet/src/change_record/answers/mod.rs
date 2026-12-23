@@ -6,6 +6,7 @@ pub mod diff_git;
 pub mod diff_tests;
 pub mod feed;
 pub mod lines;
+pub mod mentions;
 pub mod mine;
 pub mod remote;
 #[cfg(test)]
@@ -27,3 +28,5 @@ pub use tail::{tail, task_lines};
 pub use whose::{WhoseAnswer, whose};
 
 pub use diff::{DEFAULT_DIFF_LINES, MAX_DIFF_LINES, commit_diff, own_diff, path_diff};
+
+pub use mentions::{MentionFacts, mentioned_facts};

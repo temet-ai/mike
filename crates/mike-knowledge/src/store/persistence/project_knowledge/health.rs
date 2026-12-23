@@ -124,6 +124,38 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
 
 #[cfg(test)]
 impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
+    pub async fn record_lesson_file_conflicts(
+        self,
+        location: Uuid,
+        lessons: &[Uuid],
+    ) -> Result<u64, PersistError> {
+        let mut unique = lessons.to_vec();
+        unique.sort();
+        unique.dedup();
+        self.project_for_location(location).await?;
+        let recorded = sqlx::query!(
+            "INSERT INTO memory.lesson_file_conflicts(location_uuid, lesson_uuid, server_version)
+             SELECT $1, c.lesson_uuid, c.version
+               FROM unnest($2::uuid[]) AS x(lesson_uuid)
+               JOIN memory.lesson_file_changes c ON c.lesson_uuid = x.lesson_uuid
+               JOIN projects.locations l
+                 ON l.location_uuid = $1 AND l.project_id = c.project_id
+             ON CONFLICT(location_uuid, lesson_uuid) DO UPDATE
+               SET server_version = EXCLUDED.server_version, detected_at = now()",
+            location,
+            &unique
+        )
+        .execute(self.pool())
+        .await?
+        .rows_affected();
+        if recorded != unique.len() as u64 {
+            return Err(invalid(
+                "Conflict report names a lesson unknown to this project",
+            ));
+        }
+        Ok(recorded)
+    }
+
     pub async fn knowledge_project_health(self, project: &str) -> Result<Value, PersistError> {
         let identity = self.select_knowledge_project(project).await?;
         Ok(sqlx::query_file_scalar!(

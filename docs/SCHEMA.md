@@ -7116,7 +7116,7 @@ the checks pass, and which run the start launched. One row per fleet; `state` mo
 (added by `20261014070100_fleet_stopping.sql`) while a stop fences new work and the launch's
 managed command receipts settle. Read and written through
 `store/persistence/fleet` (`insert_fleet`, `find_fleet`, `list_fleets`, `save_fleet_definition`,
-`set_fleet_state`), which also holds the two status reads over a fleet's run
+`transition_fleet_state`), which also holds the two status reads over a fleet's run
 (`fleet_seat_rows`, `fleet_note_rows`) — those read `launch.launches`, `sessions.*`,
 `requests.*`, `responses.responses` and `workspace.session_notes` and add no columns to them.
 
@@ -7132,7 +7132,7 @@ managed command receipts settle. Read and written through
 | `start_report` | `JSONB NULL` | One entry per seat the start launched. NULL until a start has run |
 | `created_by` | `UUID NULL` | The session that created the fleet. Deliberately not a foreign key: that session may have no `sessions.sessions` row yet, and the fleet must outlive it |
 | `created_at` / `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT NOW()` | `updated_at` is bumped on every write and is the compare value of `save_fleet_definition`: it writes only while `updated_at` still equals the value the writer read, so two writers cannot silently overwrite each other |
-| `ready_at` / `started_at` / `finished_at` | `TIMESTAMPTZ NULL` each | Stamped by `set_fleet_state` when the state becomes `ready`, `running`, and `failed` or `done`; replaced on each later entry to that state |
+| `ready_at` / `started_at` / `finished_at` | `TIMESTAMPTZ NULL` each | Stamped by `transition_fleet_state` when the state becomes `ready`, `running`, and `failed` or `done`; replaced on each later entry to that state |
 | `project_id` | `BIGINT NULL` | FK → `projects.projects(id)` (`20261209110008_fleets_project_id.sql`). The fleet's project; a fleet with only a path that names no single project belongs to no project |
 | `location_uuid` | `UUID NULL` | FK → `projects.locations(location_uuid)` ON DELETE SET NULL. The fleet's checkout |
 
@@ -7182,8 +7182,8 @@ Added by `20261001010000_launch_tree_checks.sql`; `state_after` by
 `20261101130000_tree_check_executing_at.sql`. The project's declared check command, run by mike for
 a fleet run once per state of the tree: `state` names the content of every file under the check's
 declared paths, so a second seat asking at the same state gets this row instead of a second run.
-The whole output is kept. Written and read through `store/persistence/fleet/` (`begin_tree_check`,
-`find_tree_check`, `latest_tree_check`, `add_tree_check_asker`, `add_tree_check_told`,
+The whole output is kept. Inserted by `launch/fleet/managed_command.rs`, then written and read through
+`store/persistence/fleet/` (`find_tree_check`, `latest_tree_check`, `add_tree_check_asker`, `add_tree_check_told`,
 `mark_tree_check_executing`, `finish_tree_check`, `abandon_expired_checks`, `abandon_unrun_check`,
 `measured_tree_check_seconds`) by the fleet's check, gate and commit-verify paths
 (`launch/fleet/check_run.rs`, `check_completion.rs`, `gate.rs`, `gate_queue.rs`,

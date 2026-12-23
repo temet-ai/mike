@@ -236,10 +236,13 @@ async fn lesson_health_counts_pending_and_conflicted_per_location() -> anyhow::R
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
     let handle = db.persist().await?;
     let project = seed_project(handle.pool(), "/test/health-lessons").await?;
+    let other = seed_project(handle.pool(), "/test/health-lessons-other").await?;
     let a = location(&handle, "/test/health-lessons", "/work/a").await?;
     let b = location(&handle, "/test/health-lessons", "/work/b").await?;
+    let foreign = location(&handle, "/test/health-lessons-other", "/work/foreign").await?;
     let first = new_lesson(&handle, project, "Keep evidence whole").await?;
     let second = new_lesson(&handle, project, "Keep every body whole").await?;
+    let foreign_lesson = new_lesson(&handle, other, "Another project's rule").await?;
 
     let health = handle
         .knowledge()
@@ -261,14 +264,13 @@ async fn lesson_health_counts_pending_and_conflicted_per_location() -> anyhow::R
             json!([{"lesson_uuid": first, "version": 1}, {"lesson_uuid": second, "version": 1}]),
         )
         .await?;
-    sqlx::query(
-        "INSERT INTO memory.lesson_file_conflicts (location_uuid, lesson_uuid, server_version)
-         VALUES ($1, $2, 1)",
-    )
-    .bind(b)
-    .bind(first)
-    .execute(handle.pool())
-    .await?;
+    assert_eq!(
+        handle
+            .knowledge()
+            .record_lesson_file_conflicts(b, &[first, first])
+            .await?,
+        1
+    );
     let health = handle
         .knowledge()
         .knowledge_project_health("/test/health-lessons")
@@ -280,6 +282,28 @@ async fn lesson_health_counts_pending_and_conflicted_per_location() -> anyhow::R
     assert_eq!(
         entry(&health, b)?["lessons"],
         json!({"pending": 2, "conflicted": 1})
+    );
+
+    assert!(
+        handle
+            .knowledge()
+            .record_lesson_file_conflicts(b, &[foreign_lesson])
+            .await
+            .is_err()
+    );
+    assert!(
+        handle
+            .knowledge()
+            .record_lesson_file_conflicts(foreign, &[first])
+            .await
+            .is_err()
+    );
+    assert!(
+        handle
+            .knowledge()
+            .record_lesson_file_conflicts(Uuid::new_v4(), &[first])
+            .await
+            .is_err()
     );
 
     handle

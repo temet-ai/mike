@@ -159,7 +159,7 @@ fn launcher_turn_without_a_later_program_prompt_stays_pending() {
 }
 
 #[test]
-fn reclassification_flagged_when_third_repeat_turns_first_into_loop() -> Result<()> {
+fn first_turn_after_a_third_repeat_becomes_a_loop_wakeup() -> Result<()> {
     let mut stream = vec![
         message(
             1,
