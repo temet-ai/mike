@@ -245,20 +245,31 @@ cx_profile_dir() {
 # While one does, it gives the place back, so that other checkouts can build, waits for cargo's lock
 # without one (ps shows "flock <checkout>/target/mbx-1/debug/.cargo-lock true"), and asks again.
 #
+# Builds that waited wake together, and cargo needs seconds to start and take its lock. So the first of
+# them holds .cx-turn-<profile> until cargo has it, and the others wait again.
+#
 # Cargo itself waits, with the place, where flock is not installed (the Mac, whose gate has one place,
-# so two builds never meet), in a build inside another one, whose place is not its own to give back,
-# and when two builds reach the lock within the seconds that cargo needs to start.
+# so two builds never meet) and in a build inside another one, whose place is not its own to give back.
 cx_mbx_take_turn() {
-  local class="$2" label="scripts/cx ${*:3}" inside="${BUILD_GATE_HELD:-}" lock busy said=""
-  lock="$1/target/mbx-1/$(cx_profile_dir "${@:3}")/.cargo-lock"
+  local class="$2" label="scripts/cx ${*:3}" inside="${BUILD_GATE_HELD:-}" profile lock turn busy said=""
+  profile="$(cx_profile_dir "${@:3}")"
+  lock="$1/target/mbx-1/$profile/.cargo-lock"
+  turn="$1/target/mbx-1/.cx-turn-$profile"
   while :; do
     [[ -z "$class" ]] || heavy_build_acquire "$class" "$label"
-    [[ -z "$inside" && -e "$lock" ]] && command -v flock >/dev/null 2>&1 || return 0
-    # Cargo holds this lock shared for as long as it compiles, so only an exclusive try (flock's
+    [[ -z "$inside" ]] && command -v flock >/dev/null 2>&1 || return 0
+    { exec 8>>"$turn"; } 2>/dev/null || return 0
+    # Cargo holds its lock shared for as long as it compiles, so only an exclusive try (flock's
     # default) sees it. 1 is "someone has it"; any other failure is left to cargo.
     busy=0
-    flock -n "$lock" true || busy=$?
-    (( busy == 1 )) || return 0
+    flock -n 8 || busy=$?
+    if (( busy == 0 )) && [[ -e "$lock" ]]; then flock -n "$lock" true 8>&- || busy=$?; fi
+    if (( busy != 1 )); then
+      cx_mbx_hold_turn "$lock" </dev/null >/dev/null 2>&1 5>&- 6>&- 7>&- &
+      exec 8>&-
+      return 0
+    fi
+    exec 8>&-
     if [[ -n "$class" ]]; then
       heavy_build_release
       # The gate lets a build pass that says it is inside another one, and this one no longer is.
@@ -266,7 +277,19 @@ cx_mbx_take_turn() {
     fi
     [[ -n "$said" ]] || echo "cx: waits for the build in ${lock%/.cargo-lock}, without a place at the build gate" >&2
     said=1
-    flock "$lock" true || true
+    flock "$turn" true || true
+    [[ ! -e "$lock" ]] || flock "$lock" true || true
+  done
+}
+
+# cx_mbx_hold_turn <cargo's lock>: runs beside the build with the turn's lock on descriptor 8, and ends
+# when cargo has its own lock, when the build is over, or after a minute, in case cargo had its lock
+# for less time than there is between two looks. It holds no place at the gate (descriptors 5 to 7).
+cx_mbx_hold_turn() {
+  local end=$((SECONDS + 60))
+  while (( SECONDS < end )) && kill -0 "$$" 2>/dev/null; do
+    [[ ! -e "$1" ]] || flock -n "$1" true 8>&- || return 0
+    sleep 0.1 8>&-
   done
 }
 
@@ -275,10 +298,11 @@ cx_mbx_take_turn() {
 # of each crate's build script output, and rustc drops all of a crate's saved work when an argument
 # differs.
 #
-# A build beside another one waits for it (cx_mbx_take_turn). Both compile the same files, so it then
-# finds them built: 98 s after an edit, where a directory of its own took 565 and slowed the other
+# A build beside another one waits for it (cx_mbx_take_turn). When both want the same build, it then
+# finds it done: 98 s after an edit, where a directory of its own took 565 and slowed the other
 # build down (scripts/mbx-trial/README.md, 23 December 2026). It waits as long as the first build
-# compiles, not while that one runs its tests.
+# compiles, not while that one runs its tests. So if a file was edited in between, it replaces test
+# programs that the first session has yet to start.
 #
 # It then decides whether mbx compiles from the compiler's saved work. A build that does keeps what
 # it compiles out of the shared store. So the first build in a new directory, and the first after

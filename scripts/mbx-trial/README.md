@@ -312,7 +312,13 @@ same build. It loses the wait when it only wanted something small, such as `cx c
 **Its place at the build gate.** The second session gives its place back while it waits, up to those 929 s, and
 asks for a new one when the first has compiled (`cx_mbx_take_turn` in `scripts/lib/preflight-toolchain.sh`). On a
 machine with two places a build in a third checkout runs in the meantime. The second session then queues at the
-gate again, behind any build that asked before it. The figures above were taken without a gate.
+gate again, behind any build that asked before it. When several waited, one gets the turn and the others give their
+places back again. The figures above were taken without a gate.
+
+**Tests that still run.** The second session waits for the first one's compile, not for its tests. If a file was
+edited in between, its build replaces test programs that the first session has yet to start, and those then test the
+edited code. In a directory of its own it did not. Shown with two test programs of one crate: the second one ran the
+other session's edit and failed.
 
 ## 22 December 2026: no build profile is fast enough
 
