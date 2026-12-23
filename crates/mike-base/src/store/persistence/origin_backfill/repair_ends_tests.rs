@@ -20,9 +20,11 @@ async fn repair_prompt_after_an_idle_end_leaves_that_end_and_goes_idle_itself() 
     let mut started = s.request_of("p-1", 903_312, "primary", "");
     started.tool_results_in_body = vec![launched("tu-idle", LATE_AGENT)];
     s.capture(started).await?;
-    let mut worker = s.request(903_313, "subagent", "tool_loop", "");
-    worker.claude_code_agent_id = Some(LATE_AGENT.to_string());
-    s.capture(worker).await?;
+    for id in [903_313, 903_314] {
+        let mut worker = s.request(id, "subagent", "tool_loop", "");
+        worker.claude_code_agent_id = Some(LATE_AGENT.to_string());
+        s.capture(worker).await?;
+    }
     s.typed_as(&[903_311, 903_312], "p-2").await?;
     s.capture(s.request_of("p-3", 903_950, "primary", "back again"))
         .await?;
@@ -34,19 +36,24 @@ async fn repair_prompt_after_an_idle_end_leaves_that_end_and_goes_idle_itself() 
     )
     .execute(&s.handle.pool)
     .await?;
-    assert_eq!(s.turn_start_of(903_313).await?, None);
+    sqlx::query("UPDATE requests.requests SET operator_turn_id = NULL WHERE id = 903314")
+        .execute(&s.handle.pool)
+        .await?;
+    assert_eq!(s.turn_start_of(903_313).await?, Some(903_301));
 
     let outcome = s.repair().await?;
     assert_eq!((outcome.turns_opened, outcome.turns_shortened), (2, 1));
-    let idle = 313 + 30 * 60;
+    let idle = 314 + 30 * 60;
     assert_eq!(s.end_of(903_301).await?, (903_301, 302, None));
     assert_eq!(s.end_of(903_310).await?, (903_310, 311, Some(903_311)));
     assert_eq!(s.end_of(903_311).await?, (903_312, idle, None));
-    assert_eq!(
-        s.turn_start_of(903_313).await?,
-        Some(903_311),
-        "the agent follows the prompt whose call started it, which had no turn"
-    );
+    for id in [903_313, 903_314] {
+        assert_eq!(
+            s.turn_start_of(id).await?,
+            Some(903_311),
+            "the agent follows the prompt whose call started it, off the ended turn or off none"
+        );
+    }
     s.db.cleanup().await?;
     Ok(())
 }
