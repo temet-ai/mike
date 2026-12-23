@@ -3,26 +3,29 @@
 What sessions found they had left out when they were held before they stopped: the last seven days
 as one figure ("27 of 39 checks"), the same two numbers for every week as bars with the numbers
 written under them, and the finds, newest first. In a bar the outline is every check of that week
-and the filled part the checks that found something, all weeks on one scale. No checks yet shows
-one line saying so; a failed load shows the load error with a retry.
+and the filled part the checks that found something, all weeks on one scale. Until the answer is
+there the frame holds its place; no checks yet shows one line saying so; a failed load shows the
+load error with a retry.
 -->
 <script lang="ts">
 	import LoadErrorBanner from '$lib/components/shared/LoadErrorBanner.svelte';
 	import { Button } from '$lib/components/ui/button';
 	import type { FinishChecksResponse } from '$lib/api/improvement';
+	import PartPlaceholder from './PartPlaceholder.svelte';
 	import CaseRow from './CaseRow.svelte';
 	import { weekStartDay } from './repeatedAsks';
 
 	interface Props {
 		checks: FinishChecksResponse | null;
+		loading?: boolean;
 		error: string | null;
 		onRetry: () => void;
 		onShowOlder: () => Promise<void>;
 	}
 
-	const { checks, error, onRetry, onShowOlder }: Props = $props();
+	const { checks, loading = false, error, onRetry, onShowOlder }: Props = $props();
 
-	let loading = $state(false);
+	let loadingOlder = $state(false);
 	let olderError = $state<string | null>(null);
 
 	const weeks = $derived(checks?.weeks ?? []);
@@ -34,20 +37,26 @@ one line saying so; a failed load shows the load error with a retry.
 	}
 
 	async function showOlder(): Promise<void> {
-		loading = true;
+		loadingOlder = true;
 		olderError = null;
 		try {
 			await onShowOlder();
 		} catch (e) {
 			olderError = e instanceof Error ? e.message : String(e);
 		} finally {
-			loading = false;
+			loadingOlder = false;
 		}
 	}
 </script>
 
 {#if error}
 	<LoadErrorBanner title="Could not load what sessions had left out." detail={error} {onRetry} />
+{:else if loading}
+	<div class="lo-panel edge mech-group">
+		<div class="band-body">
+			<PartPlaceholder label="Loading what sessions had left out…" />
+		</div>
+	</div>
 {:else if !checks || checks.checks === 0}
 	<p class="lo-empty">
 		No session was checked before it stopped in the last {weeks.length || 12} weeks.
@@ -102,8 +111,8 @@ one line saying so; a failed load shows the load error with a retry.
 					<Button
 						variant="outline"
 						size="sm"
-						disabled={loading}
-						aria-busy={loading}
+						disabled={loadingOlder}
+						aria-busy={loadingOlder}
 						onclick={showOlder}
 					>
 						Show older

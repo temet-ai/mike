@@ -8,16 +8,18 @@ closes in place; each row is an ActionEffectRow.
 	import LoadErrorBanner from '$lib/components/shared/LoadErrorBanner.svelte';
 	import DisclosureMarker from '$lib/components/shared/DisclosureMarker.svelte';
 	import { disclose } from '$lib/components/ui/motion';
+	import PartPlaceholder from './PartPlaceholder.svelte';
 	import ActionEffectRow from './ActionEffectRow.svelte';
 	import type { ActionEffectItem } from '$lib/api/improvement';
 
 	interface Props {
 		actions: ActionEffectItem[];
+		loading?: boolean;
 		error: string | null;
 		onRetry: () => void;
 	}
 
-	const { actions, error, onRetry }: Props = $props();
+	const { actions, loading = false, error, onRetry }: Props = $props();
 
 	type GroupKey = 'fewer' | 'no_change' | 'not_enough' | 'not_computed';
 
@@ -57,12 +59,16 @@ closes in place; each row is an ActionEffectRow.
 	data-slot="action-effect-table"
 >
 	<div class="band-hd band-hd--static">
-		<h3 class="machine aet-title">What each action has done · {actions.length}</h3>
+		<h3 class="machine aet-title">
+			What each action has done{loading || error ? '' : ` · ${actions.length}`}
+		</h3>
 	</div>
 	{#if error}
-		<div class="band-body">
+		<div class="band-body pt-3">
 			<LoadErrorBanner title="Could not load action effects." detail={error} {onRetry} />
 		</div>
+	{:else if loading}
+		<div class="band-body"><PartPlaceholder label="Loading what each action has done…" /></div>
 	{:else if actions.length === 0}
 		<div class="band-body">
 			<p class="aet-empty">No lessons or directives are active yet.</p>

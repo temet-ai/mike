@@ -11,6 +11,7 @@ listed as links under the chart.
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import LoadErrorBanner from '$lib/components/shared/LoadErrorBanner.svelte';
+	import PartPlaceholder from './PartPlaceholder.svelte';
 	import { formatDay } from '$lib/components/eval/evalReview';
 	import type { TrendMarker, TrendPoint } from '$lib/api/improvement';
 	import {
@@ -29,11 +30,12 @@ listed as links under the chart.
 		weekly: TrendPoint[];
 		markers: TrendMarker[];
 		windowLabel: string;
+		loading?: boolean;
 		error: string | null;
 		onRetry: () => void;
 	}
 
-	const { weekly, markers, windowLabel, error, onRetry }: Props = $props();
+	const { weekly, markers, windowLabel, loading = false, error, onRetry }: Props = $props();
 
 	const H = 200;
 	const M = { top: 12, right: 44, bottom: 28, left: 40 };
@@ -135,7 +137,11 @@ listed as links under the chart.
 	</div>
 	<div class="band-body">
 		{#if error}
-			<LoadErrorBanner title="Could not load the trend." detail={error} {onRetry} />
+			<div class="pt-3">
+				<LoadErrorBanner title="Could not load the trend." detail={error} {onRetry} />
+			</div>
+		{:else if loading}
+			<PartPlaceholder label="Loading the trend…" />
 		{:else if labelled.length === 0}
 			<p class="ct-empty">Not enough judged turns yet to show a trend.</p>
 		{:else}
