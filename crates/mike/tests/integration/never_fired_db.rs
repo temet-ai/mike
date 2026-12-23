@@ -1,4 +1,4 @@
-use crate::test_db::{self, TestDb};
+use crate::test_db::TestDb;
 
 use mike::steerer::structural::never_fired::{
     NeverFiredRule, check_never_written_fleet_event_kind,
