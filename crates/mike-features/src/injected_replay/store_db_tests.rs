@@ -2,6 +2,7 @@ use anyhow::bail;
 use uuid::Uuid;
 
 use super::{expire_unused, keep_lanes_in_use, restore_stored, stored_identity, sweep};
+use crate::conversation::NO_REPLY;
 use crate::injected_replay::{InjectedBlockRegistry, ReplayReport};
 use crate::reminders::appender::append_block_to_last_user_message;
 use crate::store::persistence::PersistHandle;
@@ -39,17 +40,17 @@ async fn record_injection(
     let first = first_turn();
     let sent = append_block_to_last_user_message(&first, LESSON)
         .map_err(|refusal| anyhow::anyhow!("the lesson appends to the first turn: {refusal:?}"))?;
-    let Some(captured) = registry.capture(lane, &first, &sent) else {
+    let captured = registry.capture(lane, &first, &sent, &NO_REPLY);
+    let Some(tail) = captured.first().map(|record| record.tail()) else {
         bail!("the injected lesson is captured");
     };
+    let identities: Vec<i64> = captured
+        .iter()
+        .map(|record| stored_identity(record.identity))
+        .collect();
     persist
         .proxy()
-        .insert_injected_replay_record(
-            machine,
-            lane,
-            stored_identity(captured.identity),
-            captured.tail(),
-        )
+        .insert_injected_replay_records(machine, lane, &identities, tail)
         .await?;
     Ok(())
 }
@@ -155,7 +156,7 @@ async fn expire_unused_lane_forgets_its_records_in_memory_too() -> anyhow::Resul
     minutes_pass(&persist, machine, 61).await?;
     let expired = expire_unused(&persist, machine, &registry).await?;
 
-    assert_eq!(expired, 1);
+    assert_eq!(expired, 2, "the message's record and its place's record");
     assert_eq!(registry.records_in(&lane), 0);
     assert!(registry.replay(&lane, &full_resend()).is_none());
     remove_rows(&persist, machine).await

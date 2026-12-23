@@ -14,20 +14,21 @@ pub struct ExpiredReplayRecord {
 }
 
 impl crate::store::persistence::proxy_repo::ProxyDb<'_> {
-    pub async fn insert_injected_replay_record(
+    pub async fn insert_injected_replay_records(
         self,
         machine_uuid: Uuid,
         lane: &str,
-        message_identity: i64,
+        message_identities: &[i64],
         tail: &[u8],
     ) -> Result<(), PersistError> {
-        crate::metrics::time_db("insert_injected_replay_record", async move {
+        crate::metrics::time_db("insert_injected_replay_records", async move {
             sqlx::query!(
                 "INSERT INTO overrides.injected_replay_records (machine_uuid, lane, message_identity, tail)
-                 VALUES ($1, $2, $3, $4)",
+                 SELECT $1, $2, identity, $4
+                   FROM unnest($3::bigint[]) AS identity",
                 machine_uuid,
                 lane,
-                message_identity,
+                message_identities,
                 tail,
             )
             .execute(&self.pool)

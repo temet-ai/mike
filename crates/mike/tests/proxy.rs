@@ -55,6 +55,8 @@ mod read_dedup_shadow;
 mod reminders;
 #[path = "proxy/remote_control.rs"]
 mod remote_control;
+#[path = "proxy/repeated_prompt.rs"]
+mod repeated_prompt;
 #[path = "proxy/request_filter.rs"]
 mod request_filter;
 #[path = "proxy/roundtrip.rs"]

@@ -1,5 +1,6 @@
 use bytes::Bytes;
 
+use crate::conversation::ContinuedReply;
 use crate::extract::signals::RequestSignals;
 use crate::feature_toggles::ResolvedToggles;
 use crate::pipeline;
@@ -133,7 +134,8 @@ pub async fn run_mutation_stages(params: MutationStageParams<'_>) -> MutationOut
         steerer::stage::drain(state, session_id, turn_origin, &mut bk, &mut manifest).await
     };
     if post_filter_body != after_replay {
-        record_injected_replay(state, &lane, &original, &post_filter_body);
+        let sent = (original.as_ref(), post_filter_body.as_ref());
+        record_injected_replay(state, &lane, sent, &reply);
     }
 
     let mut body = pipeline::StageBody::from_parts(pipeline::StageBodyParts {
@@ -163,8 +165,12 @@ pub async fn run_mutation_stages(params: MutationStageParams<'_>) -> MutationOut
     }
 }
 
-fn record_injected_replay(state: &AppState, lane: &str, original: &[u8], sent: &[u8]) {
-    if let Some(captured) = state.injected_replay.capture(lane, original, sent) {
-        crate::injected_replay::store::persist(state, lane, &captured);
-    }
+fn record_injected_replay(
+    state: &AppState,
+    lane: &str,
+    (original, sent): (&[u8], &[u8]),
+    reply: &ContinuedReply,
+) {
+    let captured = state.injected_replay.capture(lane, original, sent, reply);
+    crate::injected_replay::store::persist(state, lane, &captured);
 }

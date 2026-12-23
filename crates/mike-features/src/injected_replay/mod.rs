@@ -9,6 +9,7 @@ use std::sync::Mutex;
 use bytes::Bytes;
 use dashmap::DashMap;
 
+use crate::conversation::ContinuedReply;
 use crate::extract::signals::RequestSignals;
 use crate::pipeline::StageBody;
 use crate::wire::manifest::AppliedStage;
@@ -16,7 +17,8 @@ use splice::InjectedBlocks;
 
 pub const STAGE: &str = "injected_block_replay";
 const DEFAULT_LANE_CAPACITY: usize = 256;
-const MAX_RECORDS_PER_LANE: usize = 1024;
+const RECORDS_PER_MESSAGE: usize = 3;
+const MAX_RECORDS_PER_LANE: usize = 1024 * RECORDS_PER_MESSAGE;
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct ReplayReport {
@@ -115,14 +117,18 @@ impl InjectedBlockRegistry {
         }
     }
 
-    pub fn record(&self, lane: &str, original: &[u8], injected: &[u8]) -> bool {
-        self.capture(lane, original, injected).is_some()
-    }
-
-    pub fn capture(&self, lane: &str, original: &[u8], injected: &[u8]) -> Option<InjectedBlocks> {
-        let captured = splice::capture(original, injected)?;
-        self.restore(lane, captured.clone());
-        Some(captured)
+    pub fn capture(
+        &self,
+        lane: &str,
+        original: &[u8],
+        injected: &[u8],
+        reply: &ContinuedReply,
+    ) -> Vec<InjectedBlocks> {
+        let captured = splice::capture(original, injected, reply);
+        for record in &captured {
+            self.restore(lane, record.clone());
+        }
+        captured
     }
 
     pub fn restore(&self, lane: &str, record: InjectedBlocks) {

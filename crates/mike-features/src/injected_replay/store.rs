@@ -24,23 +24,22 @@ fn loaded_identity(stored: i64) -> u64 {
     u64::from_be_bytes(stored.to_be_bytes())
 }
 
-pub fn persist(state: &BaseState, lane: &str, record: &InjectedBlocks) {
-    let Some(persist) = state.persist().cloned() else {
+pub fn persist(state: &BaseState, lane: &str, records: &[InjectedBlocks]) {
+    let (Some(persist), Some(first)) = (state.persist().cloned(), records.first()) else {
         return;
     };
-    let (state, lane, identity, tail) = (
-        state.clone(),
-        lane.to_owned(),
-        stored_identity(record.identity),
-        record.tail().to_vec(),
-    );
+    let identities: Vec<i64> = records
+        .iter()
+        .map(|record| stored_identity(record.identity))
+        .collect();
+    let (state, lane, tail) = (state.clone(), lane.to_owned(), first.tail().to_vec());
     state.tracker.clone().spawn(async move {
         let Some(machine) = state.persist().and_then(PersistHandle::host_machine) else {
             return;
         };
         if let Err(err) = persist
             .proxy()
-            .insert_injected_replay_record(machine, &lane, identity, &tail)
+            .insert_injected_replay_records(machine, &lane, &identities, &tail)
             .await
         {
             tracing::warn!(lane, error = %err, "injected replay: could not store a record, so a full re-send after a restart misses it");
