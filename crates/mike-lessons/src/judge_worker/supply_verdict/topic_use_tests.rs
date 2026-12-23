@@ -6,8 +6,8 @@ use super::super::prompt::user_message;
 use super::super::tests::{FakeJudge, answer};
 use super::*;
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
-use crate::store::persistence::supplied_items::SuppliedTopic;
 use crate::store::persistence::supplied_items::tests::Fixture;
+use crate::store::persistence::supplied_items::{SpanTurn, SuppliedTopic};
 use crate::wire::genuine::PromptAuthor;
 
 const TAG: &str = "Done. <mem:recall topic=\"deploy\"/>";
@@ -73,6 +73,23 @@ fn topic_row_without_its_own_recall_tag_is_left_to_the_judge() {
 }
 
 #[test]
+fn topic_row_asked_for_in_a_machine_turn_composes_used() {
+    let mut row = item("The build runs.", Some(true));
+    row.span = vec![SpanTurn {
+        turn_id: 10,
+        opened_by: Some("task-notification".to_owned()),
+        opening: "The build ended.".to_owned(),
+        final_reply: TAG.to_owned(),
+        files: Vec::new(),
+        tool_calls: Vec::new(),
+    }];
+    assert_eq!(
+        used_by_recall(&row).map(|answer| answer.evidence),
+        Some("<mem:recall topic=\"deploy\"/>".to_owned())
+    );
+}
+
+#[test]
 fn topic_row_recalled_by_a_near_name_composes_used() {
     assert!(ruled("<mem:recall topic=\"deploys\"/>", Some(true)).is_some());
 }
@@ -83,6 +100,7 @@ fn topic_row_shows_both_recall_facts_to_the_judge() {
     assert_eq!(
         jev::state(&row)["memory"]["topic_recall"],
         serde_json::json!({
+            "note": POINTER,
             "recall_tag_in_final_reply": false,
             "recall_block_in_next_turn": false,
         })

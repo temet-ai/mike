@@ -77,12 +77,15 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
             .collect();
         span_turns.sort_unstable();
         span_turns.dedup();
-        let topics: Vec<i64> = rows
+        let (topics, last_turns): (Vec<i64>, Vec<i64>) = rows
             .iter()
             .filter(|r| r.item_kind == "topic")
-            .map(|r| r.id)
-            .collect();
-        let mut recalls = self.topic_recalls(&topics).await?;
+            .map(|r| {
+                let last = r.span_turn_ids.iter().copied().max();
+                (r.id, last.map_or(r.turn_id, |last| last.max(r.turn_id)))
+            })
+            .unzip();
+        let mut recalls = self.topic_recalls(&topics, &last_turns).await?;
         let spans = self.supply_spans(&supplied_turns, &span_turns).await?;
         Ok(rows
             .into_iter()

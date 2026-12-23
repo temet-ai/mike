@@ -13,13 +13,15 @@ impl LessonsDb<'_> {
     pub(super) async fn topic_recalls(
         self,
         items: &[i64],
+        last_turns: &[i64],
     ) -> Result<HashMap<i64, TopicRecall>, PersistError> {
         if items.is_empty() {
             return Ok(HashMap::new());
         }
         let rows = sqlx::query_file!(
             "src/store/persistence/supplied_items/topic_recalls.sql",
-            items
+            items,
+            last_turns
         )
         .fetch_all(self.pool())
         .await?;

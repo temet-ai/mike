@@ -1,0 +1,48 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT i.id AS \"item_id!\", i.topic AS \"topic!\", later.delivered AS \"delivered?\"\n  FROM unnest($1::bigint[], $2::bigint[]) AS asked(item_id, last_turn_id)\n  JOIN memory.supplied_items i ON i.id = asked.item_id AND i.item_kind = 'topic'\n  JOIN sessions.sessions s ON s.id = i.session_id\n  JOIN requests.requests r ON r.id = i.request_id\n  LEFT JOIN LATERAL (\n       SELECT t.id\n         FROM memory.operator_turns t\n        WHERE t.session_id = i.session_id AND t.id > asked.last_turn_id\n        ORDER BY t.created_at, t.id\n        LIMIT 1) next_turn ON true\n  LEFT JOIN LATERAL (\n       SELECT bool_or(recalled.request_id IS NOT NULL) AS delivered\n         FROM memory.operator_turns t\n         LEFT JOIN LATERAL (\n              SELECT b.request_id\n                FROM requests.injected_blocks b\n                JOIN requests.requests n ON n.id = b.request_id\n               WHERE b.session_uuid = s.session_uuid\n                 AND b.request_id = t.start_request_id\n                 AND b.source = 'proxy-recall'\n                 AND CASE b.carrier\n                     WHEN 'proxy' THEN n.transformation_manifest->'stages' @> jsonb_build_array(\n                          jsonb_build_object('stage', 'recall_injector', 'outcome', 'applied',\n                              'resolved_parameters', jsonb_build_object('topics', jsonb_build_array(i.topic))))\n                     WHEN 'client' THEN strpos(n.last_user_message, '[topic: ' || i.topic || ']') > 0\n                     ELSE false END\n               LIMIT 1) recalled ON true\n        WHERE t.session_id = i.session_id\n          AND t.id > r.operator_turn_id\n          AND t.id <= coalesce(next_turn.id, asked.last_turn_id)) later ON true\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "item_id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "memory.supplied_items",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "topic!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memory.supplied_items",
+            "name": "topic"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "delivered?",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      null
+    ]
+  },
+  "hash": "d09bbec2d0815fc8e9816011121f26e2c038b1faa3f35088323bcafb916b1388"
+}

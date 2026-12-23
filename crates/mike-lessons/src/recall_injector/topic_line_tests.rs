@@ -28,6 +28,26 @@ fn topic_line_entry_names_topic_first_sentence_and_lesson() {
 }
 
 #[test]
+fn topic_line_entry_does_not_end_at_a_number_or_an_abbreviation() {
+    for (text, sentence) in [
+        ("1. Run up.sh first. 2. Then migrate.", "1. Run up.sh first"),
+        (
+            "See e.g. `cargo nextest` for the flags. More.",
+            "See e.g. `cargo nextest` for the flags",
+        ),
+        (
+            "Use PostgreSQL vs. MySQL here. More.",
+            "Use PostgreSQL vs. MySQL here",
+        ),
+        ("No. 5 port is taken. More.", "No. 5 port is taken"),
+        ("Never. Not on main. More.", "Never. Not on main"),
+        ("It moved in 2026. More.", "It moved in 2026"),
+    ] {
+        assert_eq!(first_sentence(text), sentence);
+    }
+}
+
+#[test]
 fn topic_line_entry_of_a_lesson_without_a_full_stop_ends_at_its_paragraph() {
     let lesson = lesson(
         7,

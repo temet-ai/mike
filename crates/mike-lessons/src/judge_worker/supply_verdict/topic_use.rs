@@ -5,9 +5,15 @@ use crate::recall_injector::scan_recall_tags;
 use crate::store::persistence::supplied_items::{PendingVerdict, TopicRecall};
 
 pub const JUDGED_BY: &str = "recall_tag";
+const POINTER: &str = "The memory is one line that names a topic and the first sentence of a stored \
+                       lesson. A session can use the line without fetching the rest.";
 
 fn tag_in_reply(item: &PendingVerdict, recall: &TopicRecall) -> bool {
-    scan_recall_tags(item.final_reply.as_deref().unwrap_or_default()).contains(&recall.topic)
+    let supplied_turn = item.final_reply.as_deref().unwrap_or_default();
+    let machine_turns = item.span.iter().map(|turn| turn.final_reply.as_str());
+    std::iter::once(supplied_turn)
+        .chain(machine_turns)
+        .any(|reply| scan_recall_tags(reply).contains(&recall.topic))
 }
 
 pub fn used_by_recall(item: &PendingVerdict) -> Option<Answer> {
@@ -40,6 +46,7 @@ pub fn used_by_recall(item: &PendingVerdict) -> Option<Answer> {
 pub fn facts(item: &PendingVerdict) -> Option<Value> {
     item.topic.as_ref().map(|recall| {
         json!({
+            "note": POINTER,
             "recall_tag_in_final_reply": tag_in_reply(item, recall),
             "recall_block_in_next_turn": recall.delivered,
         })
@@ -58,7 +65,7 @@ pub fn facts_text(item: &PendingVerdict) -> Option<String> {
             Some(false) => "no",
             None => "there was no next turn",
         };
-        format!("recall tag in the final reply: {tag}\nrecall block in the next turn: {block}")
+        format!("{POINTER}\nrecall tag in the final reply: {tag}\nrecall block in the next turn: {block}")
     })
 }
 

@@ -233,6 +233,13 @@ async fn topic_rows_join_verdict_queue_and_coverage() -> anyhow::Result<()> {
     );
     f.judge_all("topic").await?;
     assert_eq!(coverage_findings(pool).await?, 0);
+    sqlx::query("UPDATE sessions.sessions SET kind = 'ask_kit', kind_rule = 'ask_kit_cwd'")
+        .execute(pool)
+        .await?;
+    assert!(
+        coverage_findings(pool).await.is_err(),
+        "nobody judges the rows of such a session, so there is nothing to check"
+    );
     Ok(())
 }
 
@@ -339,9 +346,25 @@ async fn topic_row_is_delivered_only_when_its_own_topic_is_in_the_next_turn() ->
         sqlx::query_scalar("SELECT operator_turn_id FROM requests.requests ORDER BY id")
             .fetch_all(f.handle.pool())
             .await?;
-    let mut found: Vec<_> = f
-        .waiting()
-        .await?
+    let waiting = f.waiting().await?;
+    let asked_in_a_machine_turn = waiting
+        .iter()
+        .find(|p| p.turn_id == turns[0] && p.item_text.contains("deploy"))
+        .map(|p| p.item_id);
+    let recalls = f
+        .handle
+        .lessons()
+        .topic_recalls(asked_in_a_machine_turn.as_slice(), &turns[1..2])
+        .await?;
+    assert_eq!(
+        recalls
+            .into_values()
+            .map(|t| t.delivered)
+            .collect::<Vec<_>>(),
+        [Some(true)],
+        "the lessons came in the turn after the machine turn that asked"
+    );
+    let mut found: Vec<_> = waiting
         .into_iter()
         .filter_map(|p| {
             let turn = turns.iter().position(|id| *id == p.turn_id)?;

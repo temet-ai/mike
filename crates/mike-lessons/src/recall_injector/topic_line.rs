@@ -3,6 +3,7 @@ use crate::lesson_cache::InjectableLesson;
 pub const SEEN_BEFORE: &str = " — seen before: ";
 pub const LESSON: &str = " · lesson ";
 const SENTENCE_CHARS: usize = 240;
+const ABBREVIATIONS: [&str; 6] = ["e.g.", "i.e.", "vs.", "cf.", "no.", "approx."];
 
 pub fn entry(topic: &str, lesson: &InjectableLesson) -> String {
     format!(
@@ -48,9 +49,21 @@ fn sentence_end(text: &str) -> usize {
         .map(|(at, _)| at + 1)
         .find(|end| {
             let mut next = text[*end..].chars();
-            next.next() == Some(' ') && next.next().is_some_and(|first| !first.is_lowercase())
+            next.next() == Some(' ')
+                && next.next().is_some_and(|first| !first.is_lowercase())
+                && !stops_early(&text[..*end])
         })
         .unwrap_or(text.len())
+}
+
+fn stops_early(sentence: &str) -> bool {
+    let Some((_, last)) = sentence.rsplit_once(' ') else {
+        return true;
+    };
+    let last = last.trim_start_matches(['(', '`', '"']);
+    let number = last.trim_end_matches('.');
+    let is_number = !number.is_empty() && number.bytes().all(|digit| digit.is_ascii_digit());
+    ABBREVIATIONS.contains(&last.to_lowercase().as_str()) || (is_number && number.len() < 3)
 }
 
 fn shortened(sentence: &str) -> String {
