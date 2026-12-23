@@ -7023,7 +7023,7 @@ brief is the one thing a launched session was told that a captured transcript ca
 
 **NOTIFY trigger:** `trg_launch_launches_row_changed` fires `mike.notify_row_changed_launch_launches()` on every insert/update/delete, publishing `{table: "launch_launches", id, session_id, op}` on `proxy.row_changed` — the same channel every other live-updating table uses to reach the SPA and any subscribed WebSocket client, since `POST /api/launches` returns before a launch's progress (opened, channel-checked, closed) is known.
 
-**Added to `launch.launches` by `20261006130000_launch_sibling_wait.sql`:** `sibling_wait_seconds INTEGER NULL` (CHECK ≥ 0) and `waited_for_seat TEXT NULL`: how long a fork waited for a sibling fork of the same template to start first, and which seat it waited for. Nothing writes either column at this commit, so both are always NULL.
+**Added to `launch.launches` by `20261006130000_launch_sibling_wait.sql`:** `sibling_wait_seconds INTEGER NULL` (CHECK ≥ 0) and `waited_for_seat TEXT NULL`: how long a fork waited for a sibling fork of the same template to start first, and which seat it waited for. NULL when it did not wait.
 
 ### `launch.told`
 

@@ -7,7 +7,6 @@ use crate::api::handlers::{
 use crate::store::models::{DiagnosticCategory, RequestStatus};
 use crate::types::{RequestParams, TokenUsage, ToolCall};
 
-#[cfg(any(test, feature = "test-seams"))]
 pub fn export_bindings() -> Result<(), ts_rs::ExportError> {
     let cfg = Config::new().with_out_dir(".");
 

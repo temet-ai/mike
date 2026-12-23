@@ -104,6 +104,7 @@ impl CodexSeat {
         self.server.call(method, params).await
     }
 
+    #[cfg(any(test, feature = "test-seams"))]
     pub async fn interrupt(&self, turn_id: &str) -> Result<(), CodexError> {
         self.server
             .call(

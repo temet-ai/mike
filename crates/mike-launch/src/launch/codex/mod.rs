@@ -12,8 +12,6 @@ pub use fleet::{
     SeatLaunch, begin as begin_fleet_seat, call_seat, identity as seat_identity, live_seat,
     stop_seat,
 };
-#[cfg(any(test, feature = "test-seams"))]
-pub use mike_codex::TurnOutcome;
 pub use mike_codex::{CodexError, CodexSeat, McpBinding, SeatOptions};
 pub use model::{CODEX_EFFORTS, agent_problem, effort_problem, model_problem};
 pub use options::seat_codex_home;

@@ -1,4 +1,4 @@
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
@@ -44,10 +44,6 @@ impl OperatorNotice {
             ),
         }
     }
-}
-
-pub trait NoticeSink: Send + Sync {
-    fn deliver(&self, notice: &OperatorNotice);
 }
 
 #[derive(Debug, Clone, Default)]
@@ -134,13 +130,8 @@ impl OutageTracker {
 }
 
 static TRACKER: OnceLock<OutageTracker> = OnceLock::new();
-static SINK: OnceLock<Arc<dyn NoticeSink>> = OnceLock::new();
 fn tracker() -> &'static OutageTracker {
     TRACKER.get_or_init(OutageTracker::default)
-}
-
-pub fn install_sink(sink: Arc<dyn NoticeSink>) -> bool {
-    SINK.set(sink).is_ok()
 }
 
 fn log_down(message: &str) {
@@ -159,16 +150,9 @@ fn log_notice(notice: &OperatorNotice) {
     }
 }
 
-fn deliver_notice(notice: &OperatorNotice) {
-    match SINK.get() {
-        Some(sink) => sink.deliver(notice),
-        None => DesktopSink.deliver(notice),
-    }
-}
-
 fn emit(notice: OperatorNotice) {
     log_notice(&notice);
-    deliver_notice(&notice);
+    DesktopSink.deliver(&notice);
 }
 
 pub fn note_failure(role: LlmRole, error: &str) {
@@ -197,7 +181,7 @@ pub(crate) fn restore(role: &str, row: &LinkRow) {
     }
 }
 
-pub struct DesktopSink;
+struct DesktopSink;
 
 impl DesktopSink {
     fn command(notice: &OperatorNotice) -> Option<(&'static str, Vec<String>)> {
@@ -228,7 +212,7 @@ fn on_path(program: &str) -> bool {
         .is_some_and(|paths| std::env::split_paths(&paths).any(|dir| dir.join(program).is_file()))
 }
 
-impl NoticeSink for DesktopSink {
+impl DesktopSink {
     fn deliver(&self, notice: &OperatorNotice) {
         let Some((program, args)) = Self::command(notice) else {
             return;
