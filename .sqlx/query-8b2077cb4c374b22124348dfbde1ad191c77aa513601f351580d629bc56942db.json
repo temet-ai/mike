@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH cards AS MATERIALIZED (\n    SELECT i.id, i.session_id, i.request_id, i.supplied_at, t.slug,\n           r.operator_turn_id, f.reply_window_segment_ids\n      FROM memory.supplied_items i\n      JOIN work.threads t ON t.id = i.thread_id\n      JOIN requests.requests r ON r.id = i.request_id\n      JOIN memory.turn_facts f ON f.operator_turn_id = r.operator_turn_id\n     WHERE i.id = ANY($1::bigint[]) AND i.item_kind = 'card'\n)\nSELECT DISTINCT ON (c.id)\n       c.id AS \"item_id!\", u.tool_name AS \"tool_name!\", c.slug AS \"slug!\"\n  FROM cards c\n  JOIN tools.uses u ON u.session_id = c.session_id\n                   AND u.request_id >= c.request_id\n                   AND u.tool_name ~ '(^|__)work_thread_(get|checkpoint|add_entry)$'\n                   AND btrim(u.input->>'slug') = c.slug\n  JOIN requests.requests called ON called.id = u.request_id\n WHERE called.operator_turn_id = c.operator_turn_id\n    OR called.operator_turn_id = ANY(c.reply_window_segment_ids)\n    OR u.created_at < c.supplied_at + interval '30 minutes'\n ORDER BY c.id, u.tool_name !~ 'work_thread_get$', u.created_at, u.id\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "item_id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "memory.supplied_items",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "tool_name!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "tools.uses",
+            "name": "tool_name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "slug!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "work.threads",
+            "name": "slug"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "8b2077cb4c374b22124348dfbde1ad191c77aa513601f351580d629bc56942db"
+}
