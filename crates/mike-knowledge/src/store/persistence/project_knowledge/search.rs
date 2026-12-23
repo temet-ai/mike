@@ -9,7 +9,7 @@ use crate::search_ranking::identifiers::query_identifiers;
 use crate::store::persistence::PersistError;
 use crate::store::persistence::recall_embedding::set_vector_scan_limits;
 
-const READABLE_NON_KINDS: [&str; 4] = ["launch", "turn", "promise", "work_thread"];
+const READABLE_NON_KINDS: [&str; 3] = ["launch", "turn", "promise"];
 
 pub const REFERENCE_NOT_IN_PROJECT: &str = "Knowledge reference not found in this project";
 

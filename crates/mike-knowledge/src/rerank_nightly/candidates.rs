@@ -105,7 +105,7 @@ async fn build_thread(
         .await?;
     let contenders = without_own_entries(persist, thread.thread_id, contenders(rows)).await?;
     let rows: Vec<Value> = contenders.iter().map(|c| c.row.clone()).collect();
-    let documents = documents_for(persist, &rows, vector.as_ref()).await;
+    let documents = documents_for(persist, thread.project_id, &rows, vector.as_ref()).await;
     let Some(scores) = rerank_all(state, &query, &documents).await else {
         return Ok(Built::RerankerFailed);
     };

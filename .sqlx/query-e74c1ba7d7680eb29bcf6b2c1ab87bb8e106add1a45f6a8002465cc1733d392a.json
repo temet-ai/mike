@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT source,\n                          embedding_model AS model,\n                          embedded_at,\n                          chunk_count\n                     FROM memory.session_embeddings\n                    WHERE session_id = $1",
+  "query": "SELECT source,\n                          embedding_model AS model,\n                          embedded_at,\n                          chunk_count,\n                          centroid IS NOT NULL AS \"has_centroid!\"\n                     FROM memory.session_embeddings\n                    WHERE session_id = $1",
   "describe": {
     "columns": [
       {
@@ -46,6 +46,12 @@
             "name": "chunk_count"
           }
         }
+      },
+      {
+        "ordinal": 4,
+        "name": "has_centroid!",
+        "type_info": "Bool",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -57,8 +63,9 @@
       false,
       false,
       false,
-      false
+      false,
+      null
     ]
   },
-  "hash": "4db846c7e6f1e3418058cde9fff0679898f35061b4cbdaa30f985efd78893c04"
+  "hash": "e74c1ba7d7680eb29bcf6b2c1ab87bb8e106add1a45f6a8002465cc1733d392a"
 }

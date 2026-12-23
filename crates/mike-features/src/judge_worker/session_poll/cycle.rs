@@ -300,9 +300,9 @@ async fn judge_one_session(
         return ControlFlow::Continue(());
     };
 
-    let has_vector = ensure_session_vector(ctx, session_uuid, session_id).await;
+    let comparable = ensure_session_vector(ctx, session_uuid, session_id).await;
     let (neighbour_ids, related_contexts) =
-        fetch_related_contexts(ctx.persist, session_uuid, session_id, has_vector).await;
+        fetch_related_contexts(ctx.persist, session_uuid, session_id, comparable).await;
 
     let digest_text = build_digest(
         &turns,
@@ -419,18 +419,18 @@ async fn ensure_session_vector(
     session_uuid: Uuid,
     session_id: &str,
 ) -> bool {
-    let mut has_vector = check_embedding_status(ctx.persist, session_uuid, session_id).await;
-    if !has_vector {
+    let mut comparable = check_embedding_status(ctx.persist, session_uuid, session_id).await;
+    if !comparable {
         if let Err(e) =
             crate::embed_worker::refresh_session_embedding(ctx.persist, ctx.embedding, session_uuid)
                 .await
         {
             log_pre_prompt_refresh_failed(session_id, &e);
         } else {
-            has_vector = recheck_embedding_status(ctx.persist, session_uuid, session_id).await;
+            comparable = recheck_embedding_status(ctx.persist, session_uuid, session_id).await;
         }
     }
-    has_vector
+    comparable
 }
 
 fn log_pre_prompt_refresh_failed(session_id: &str, e: &PersistError) {
@@ -447,7 +447,7 @@ async fn check_embedding_status(
         .session_embedding_status(session_uuid)
         .await
     {
-        Ok(status) => status.is_some(),
+        Ok(status) => status.is_some_and(|s| s.has_centroid || s.chunk_count == 0),
         Err(e) => {
             log_embedding_status_check_failed(session_id, &e);
             false
@@ -469,7 +469,7 @@ async fn recheck_embedding_status(
         .session_embedding_status(session_uuid)
         .await
     {
-        Ok(status) => status.is_some(),
+        Ok(status) => status.is_some_and(|s| s.has_centroid || s.chunk_count == 0),
         Err(e) => {
             log_embedding_status_recheck_failed(session_id, &e);
             false

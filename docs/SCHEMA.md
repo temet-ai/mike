@@ -3861,7 +3861,7 @@ Until the session judge writes a narrative overview, the vector is the L2-normal
 from any other model are left out); once an overview exists, the vector is the overview's own embedding
 (`source = 'overview'`). Both live in the same 768-dim space of the configured `embedding.model`, and the
 similarity reads (nearest sessions, pairwise, the project graph) compare only vectors with the same
-`embedding_model`.
+`embedding_model`. The session judge does not read `embedding`: it picks its reference sessions by `centroid`.
 Keyed on `session_id uuid`, referencing `sessions.sessions(session_uuid)` — not the bigint surrogate `id`
 every other `memory.*` table FKs against — because every caller (the embed worker sweep, the two
 embedding-graph REST routes, the session judge) already holds the session's UUID.
@@ -3879,9 +3879,10 @@ model from the overview or the current model's chunks, and deletes it when the s
 | `embedding` | `vector(768) NOT NULL` | 768-dim embedding (the configured `embedding.model`) |
 | `embedding_model` | `TEXT NOT NULL` | Model identifier |
 | `source` | `TEXT NOT NULL` | `CHECK (source IN ('overview', 'centroid'))` |
-| `chunk_count` | `INTEGER NOT NULL DEFAULT 0` | Turn-chunk count the centroid was computed over (0 for an overview row) |
+| `chunk_count` | `INTEGER NOT NULL DEFAULT 0` | How many of the session's turn chunks were on the current model when this row was written |
 | `source_updated_at` | `TIMESTAMPTZ NOT NULL` | Timestamp of the source content this vector reflects — drives the staleness rule |
 | `embedded_at` | `TIMESTAMPTZ NOT NULL DEFAULT NOW()` | When this row was last written |
+| `centroid` | `vector(768) NULL` | The L2-normalised mean of the session's turn chunks on `embedding_model`, written with every row whatever its `source`; NULL while the session has no such chunk. `nearest_sessions_by_centroid` compares it, so the session judge's reference sessions are picked by the work and never by an overview another judge wrote. Rows from before `20261231228000` get it from the vector sweep, with no embedding call. An earlier build replaces a row's vector and leaves its `centroid` as it was |
 
 **Indexes:**
 - `idx_session_embeddings_hnsw`: `embedding vector_cosine_ops` HNSW m=16 ef=64 — cosine ANN recall
@@ -3942,6 +3943,7 @@ filtered/sorted/joined on) — the same rationale as `memory.operator_turns.tool
 | `topics` | `TEXT[] NOT NULL DEFAULT '{}'` | Three to five short labels |
 | `learnings` | `TEXT[] NOT NULL DEFAULT '{}'` | Zero to five durable claims the session established, learned or corrected |
 | `related_session_ids` | `UUID[] NOT NULL DEFAULT '{}'` | The neighbour sessions the judge was shown while writing this row |
+| `related_by` | `TEXT NULL` | How they were picked: `centroid` (nearest by `memory.session_embeddings.centroid`; the list can still be empty) or `none` (the session-end judge, which is shown no other session). NULL when an earlier build made the verdict; a row an earlier build wrote again keeps the mark it had |
 | `verdict_id` | `BIGINT NULL` | FK → `session_judges.verdicts(id)` ON DELETE SET NULL |
 | `generated_at` | `TIMESTAMPTZ NOT NULL DEFAULT NOW()` | |
 
@@ -4025,7 +4027,7 @@ kind the items, embedded, waiting and failed counts, the newest error and the ol
 | `body_view` | `TEXT NOT NULL` | A view returning `source_id, project_id, reference, label, name, body`; `memory.knowledge_item_bodies(kind, ids)` reads it by id |
 | `settle_secs` | `INTEGER NOT NULL DEFAULT 0` | Delay after each change before the item is embedded (600 for `thread`) |
 | `enabled` | `BOOLEAN NOT NULL DEFAULT true` | A disabled kind's watches do nothing and the sweep skips its items |
-| `built_in` | `BOOLEAN NOT NULL DEFAULT false` | True for the eleven kinds `20261115070000` inserts; they cannot be deleted |
+| `built_in` | `BOOLEAN NOT NULL DEFAULT false` | True for the eleven kinds `20261115070000` inserts and for `work_thread` (`20261231228000`); they cannot be deleted |
 | `created_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
 | `label` | `TEXT NOT NULL` | Display name (`20261115140000`; backfilled with `kind`); for a generated view also the label of every item |
 | `description` | `TEXT NULL` | |
@@ -7431,8 +7433,9 @@ The present tense for one thread, REPLACED whole on every checkpoint (`work_thre
 and never appended to; the state it replaces moves to `work.thread_log` first as a
 `state-replaced` entry. `thread_id` is the primary key, so one row per thread is a structural fact.
 `tldr` is the injected unit and is length-bounded on purpose: the hook this replaces died of
-unbounded accumulation. The embedding over the text columns is for similarity retrieval; the HNSW
-index is partial, so a query must repeat `WHERE embedding IS NOT NULL` to use it.
+unbounded accumulation. Its text is embedded with its thread as the knowledge kind `work_thread`
+(`memory.knowledge_body_work_thread_v`). The table's own embedding columns were never filled:
+`20261231228000` dropped their index, and nothing in this build reads or writes them.
 
 | Column | Type | Purpose |
 |---|---|---|
@@ -7441,12 +7444,10 @@ index is partial, so a query must repeat `WHERE embedding IS NOT NULL` to use it
 | `next_up` | `TEXT NOT NULL DEFAULT ''` | |
 | `blockers` | `TEXT NOT NULL DEFAULT ''` | |
 | `open_questions` | `TEXT NOT NULL DEFAULT ''` | |
-| `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | Also the embedding staleness marker |
-| `embedding` | `vector(768) NULL` | NULL until an embed worker computes it |
-| `embedding_model` | `TEXT NULL` | |
-| `embedded_at` | `TIMESTAMPTZ NULL` | |
+| `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
+| `embedding`, `embedding_model`, `embedded_at` | `vector(768)`, `TEXT`, `TIMESTAMPTZ`, all NULL | Always NULL. Kept only for builds from before `20261231228000`, which set them to NULL on a checkpoint; a follow-up drops them once every machine runs a newer build |
 | `tldr` | `TEXT NOT NULL DEFAULT ''` | The short summary a session reads to decide whether the thread is its business; CHECK `length(tldr) <= 600` |
-| `source_updated_at` | `TIMESTAMPTZ NULL` | Worklog mtime when the embedding was taken, so unchanged text is not re-embedded |
+| `source_updated_at` | `TIMESTAMPTZ NULL` | Always NULL now: every writer clears it |
 | `decisions` | `TEXT NOT NULL DEFAULT ''` | Decisions in force, replaced whole like the other fields (`20261022120000`) |
 | `files` | `TEXT[] NOT NULL DEFAULT '{}'` | Files the next session must read, relative to the project root (`20261022120000`) |
 | `search_tsv` | `TSVECTOR GENERATED ALWAYS AS (to_tsvector('english', tldr \|\| E'\n' \|\| where_we_are \|\| E'\n' \|\| next_up \|\| E'\n' \|\| blockers \|\| E'\n' \|\| open_questions \|\| E'\n' \|\| decisions)) STORED` | Each part wrapped in `COALESCE(.., '')`; read by `project_knowledge/search.sql` together with `work.threads.search_tsv` (`20261110110000_knowledge_search_stored_text.sql`) |
@@ -7455,15 +7456,12 @@ index is partial, so a query must repeat `WHERE embedding IS NOT NULL` to use it
 - `thread_state_embedding_consistent`: `embedding`, `embedded_at` and `embedding_model` all NULL or all non-NULL
 - `thread_state_tldr_bounded`: `length(tldr) <= 600`
 
-**Indexes:**
-- `idx_work_thread_state_embedding_hnsw`: `embedding vector_cosine_ops WHERE embedding IS NOT NULL` (HNSW m=16 ef_construction=64, partial)
-
 ---
 
 ### `work.thread_acceptance_criteria`
 
-The parsed `<acceptance-criteria>` block of a thread, one row per thread, with an embedding for
-similarity retrieval. Read with its thread (`work_threads/reads.rs`) and by project knowledge
+The parsed `<acceptance-criteria>` block of a thread, one row per thread. Its text is embedded with
+its thread as the knowledge kind `work_thread`. Read with its thread (`work_threads/reads.rs`) and by project knowledge
 (`project_knowledge/read.sql`). Written by `work_threads/meta.rs` and the
 import. `20261111170900_work_threads_cleanup.sql` copied every row of the retired
 `steering.thread_acceptance_criteria` whose slug names exactly one thread with no criteria here.
@@ -7473,18 +7471,13 @@ import. `20261111170900_work_threads_cleanup.sql` copied every row of the retire
 | `thread_id` | `BIGINT` | Primary key; FK → `work.threads(id)` ON DELETE CASCADE |
 | `criteria_text` | `TEXT NULL` | |
 | `source_path` | `TEXT NULL` | The worklog the criteria were read from; NULL for a thread created in mike (NOT NULL dropped by `20261022120000`) |
-| `parsed_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | Also the embedding staleness marker |
+| `parsed_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
 | `parse_error` | `TEXT NULL` | Non-NULL when the worklog was read but no acceptance-criteria block could be extracted |
-| `embedding` | `vector(768) NULL` | |
-| `embedding_model` | `TEXT NULL` | |
-| `embedded_at` | `TIMESTAMPTZ NULL` | |
+| `embedding`, `embedding_model`, `embedded_at` | `vector(768)`, `TEXT`, `TIMESTAMPTZ`, all NULL | Always NULL, kept for older builds like those of `work.thread_state` |
 
 **Constraints:**
 - `thread_acceptance_criteria_has_text_or_error`: `criteria_text IS NOT NULL OR parse_error IS NOT NULL`
 - `thread_acceptance_criteria_embedding_consistent`: `embedding`, `embedded_at` and `embedding_model` all NULL or all non-NULL
-
-**Indexes:**
-- `idx_work_thread_acceptance_criteria_embedding_hnsw`: `embedding vector_cosine_ops WHERE embedding IS NOT NULL` (HNSW m=16 ef_construction=64, partial)
 
 ---
 

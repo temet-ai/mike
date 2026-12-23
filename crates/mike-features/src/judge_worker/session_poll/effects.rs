@@ -11,6 +11,7 @@ use crate::store::persistence::operator_turns::projection::{
     ProjectionMode, ProjectionParams, project_turn_outcomes_on,
 };
 use crate::store::persistence::scoped_work::inputs::{Completion, Input, Step};
+use crate::store::persistence::session_embeddings::RelatedSessions;
 use crate::store::persistence::{PersistError, SessionForJudgment, judge as store, session_end};
 use chrono::Utc;
 use std::time::Duration;
@@ -116,7 +117,8 @@ pub(crate) async fn legacy(
     )
     .execute(&mut *tx)
     .await?;
-    save(tx, job, id, verdict, neighbours, &[]).await
+    let related = RelatedSessions::by_centroid(neighbours);
+    save(tx, job, id, verdict, related, &[]).await
 }
 
 pub(crate) async fn v3(
@@ -143,7 +145,16 @@ pub(crate) async fn v3(
         turns.push(turn);
         turns.extend(previous.filter(|p| *p != turn));
     }
-    save(tx, job, Some(id), &judged.verdict.legacy(), &[], &turns).await
+    let verdict = judged.verdict.legacy();
+    save(
+        tx,
+        job,
+        Some(id),
+        &verdict,
+        RelatedSessions::NOT_READ,
+        &turns,
+    )
+    .await
 }
 
 pub(crate) async fn save(
@@ -151,19 +162,21 @@ pub(crate) async fn save(
     job: &Input,
     id: Option<i64>,
     verdict: &JudgeVerdict,
-    neighbours: &[Uuid],
+    related: RelatedSessions<'_>,
     turns: &[i64],
 ) -> Result<(), PersistError> {
     let content =
         serde_json::to_value(verdict).map_err(|e| PersistError::DataInvariant(e.to_string()))?;
     sqlx::query!(
-        "INSERT INTO state.session_judge_effects(input_id,verdict_id,content,neighbours,turns)
-         VALUES($1,$2,$3,$4,$5)",
+        "INSERT INTO state.session_judge_effects
+            (input_id,verdict_id,content,neighbours,turns,related_by)
+         VALUES($1,$2,$3,$4,$5,$6)",
         job.item,
         id,
         content,
-        neighbours,
-        turns
+        related.ids,
+        turns,
+        related.picked_by
     )
     .execute(&mut *tx)
     .await?;
@@ -237,7 +250,10 @@ pub(crate) async fn publish(
             &mut tx,
             job.session_uuid,
             &verdict,
-            &row.neighbours,
+            RelatedSessions {
+                ids: &row.neighbours,
+                picked_by: row.related_by.as_deref(),
+            },
             row.verdict_id,
             row.judged_at,
         )
@@ -262,7 +278,7 @@ async fn update_summary(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     uuid: Uuid,
     verdict: &JudgeVerdict,
-    neighbours: &[Uuid],
+    related: RelatedSessions<'_>,
     verdict_id: Option<i64>,
     judged_at: chrono::DateTime<Utc>,
 ) -> Result<(), PersistError> {
@@ -280,19 +296,20 @@ async fn update_summary(
     }
     sqlx::query!(
         "INSERT INTO memory.session_knowledge AS k
-            (session_id,topics,learnings,related_session_ids,verdict_id,generated_at)
-         VALUES ($1,$2,$3,$4,$5,$6)
+            (session_id,topics,learnings,related_session_ids,verdict_id,generated_at,related_by)
+         VALUES ($1,$2,$3,$4,$5,$6,$7)
          ON CONFLICT (session_id) DO UPDATE SET
            topics=EXCLUDED.topics,learnings=EXCLUDED.learnings,
            related_session_ids=EXCLUDED.related_session_ids,verdict_id=EXCLUDED.verdict_id,
-           generated_at=EXCLUDED.generated_at
+           generated_at=EXCLUDED.generated_at,related_by=EXCLUDED.related_by
          WHERE k.generated_at<=EXCLUDED.generated_at",
         uuid,
         &verdict.topics,
         &verdict.learnings,
-        neighbours,
+        related.ids,
         verdict_id,
         judged_at,
+        related.picked_by,
     )
     .execute(&mut **tx)
     .await?;
