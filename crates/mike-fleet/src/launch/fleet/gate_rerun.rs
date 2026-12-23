@@ -1,8 +1,8 @@
 use crate::store::persistence::fleet_repo::FleetPersist as _;
+use regex::Regex;
 
 use super::definition::{FleetDefinition, GateDefinition};
 use super::gate::{Target, ledger};
-use crate::bounded_regex::bounded_regex;
 use crate::store::persistence::PersistHandle;
 
 pub const RERUN_SUFFIX: &str = "#rerun";
@@ -18,10 +18,8 @@ pub fn rerun_ledger(run: &str) -> String {
     format!("{}{RERUN_SUFFIX}", ledger(run))
 }
 
-pub fn named(pattern: &str, output: &str) -> Vec<String> {
-    let Ok(regex) = bounded_regex(pattern).build() else {
-        return Vec::new();
-    };
+pub fn named(pattern: &str, output: &str) -> Option<Vec<String>> {
+    let regex = Regex::new(pattern).ok()?;
     let mut found: Vec<String> = Vec::new();
     for captures in regex.captures_iter(output) {
         let name = captures
@@ -35,7 +33,7 @@ pub fn named(pattern: &str, output: &str) -> Vec<String> {
             found.push(name);
         }
     }
-    found
+    Some(found)
 }
 
 pub fn rerun_command(template: &str, test: &str) -> String {
@@ -62,7 +60,7 @@ pub async fn rerun_timeouts(
         return Vec::new();
     }
     let mut outcomes = Vec::new();
-    for test in named(&def.gate.timeout_pattern, output) {
+    for test in named(&def.gate.timeout_pattern, output).unwrap_or_default() {
         let passed = rerun_once(persist, def, run, target, &test).await;
         outcomes.push(Rerun { test, passed });
     }
@@ -168,8 +166,12 @@ pub fn cleared(gate: &GateDefinition, output: &str, reruns: &[Rerun]) -> bool {
     if !configured(gate) || gate.failure_pattern.trim().is_empty() {
         return false;
     }
-    let timeouts = named(&gate.timeout_pattern, output);
-    let failures = named(&gate.failure_pattern, output);
+    let (Some(timeouts), Some(failures)) = (
+        named(&gate.timeout_pattern, output),
+        named(&gate.failure_pattern, output),
+    ) else {
+        return false;
+    };
     !timeouts.is_empty()
         && failures.iter().all(|f| timeouts.contains(f))
         && timeouts
@@ -185,7 +187,7 @@ pub async fn recorded_reruns(
 ) -> Vec<Rerun> {
     let ledger = rerun_ledger(run);
     let mut found = Vec::new();
-    for test in named(&gate.timeout_pattern, output) {
+    for test in named(&gate.timeout_pattern, output).unwrap_or_default() {
         let state = rerun_state(commit, &test);
         let command = rerun_command(&gate.rerun_command, &test);
         let passed = matches!(

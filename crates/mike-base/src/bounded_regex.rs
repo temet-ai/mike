@@ -1,6 +1,6 @@
 use regex::RegexBuilder;
 
-const SIZE_LIMIT: usize = 1_000_000;
+const SIZE_LIMIT: usize = 4_000_000;
 
 pub fn bounded_regex(pattern: &str) -> RegexBuilder {
     let mut builder = RegexBuilder::new(pattern);
@@ -26,6 +26,7 @@ mod tests {
         let pattern = bounded_regex(r"^\s*Today's date is \d{4}-\d{2}-\d{2}\.?$").build()?;
         assert!(pattern.is_match("Today's date is 2026-01-02."));
         assert!(!pattern.is_match("Today's date is unknown"));
+        assert!(bounded_regex(r"(?:\w{1,40}\s+)+").build()?.is_match("one "));
         Ok(())
     }
 }

@@ -1,9 +1,9 @@
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Utc};
 use std::collections::VecDeque;
 
 use super::RequestStore;
 use super::models::{InterceptedRequest, RequestId, RequestStatus};
-use super::retention::RetentionPolicy;
+use super::retention::{RetentionPolicy, expiry_cutoff};
 use super::views::ByteBudgetEvictionOutcome;
 
 impl RequestStore {
@@ -132,10 +132,7 @@ impl RequestStore {
                 }
 
                 let effective_cutoff = if let Some(ttl_str) = meta.ttl_override() {
-                    let ttl_std_duration = RetentionPolicy::parse_duration(ttl_str);
-                    let ttl_chrono_duration = Duration::from_std(ttl_std_duration)
-                        .unwrap_or_else(|_| Duration::seconds(3600));
-                    Utc::now() - ttl_chrono_duration
+                    expiry_cutoff(Utc::now(), RetentionPolicy::parse_duration(ttl_str))
                 } else {
                     cutoff
                 };

@@ -1,8 +1,8 @@
-use chrono::{Duration, Utc};
+use chrono::Utc;
 
 use super::RequestStore;
 use super::models::{InterceptedRequest, RequestId};
-use super::retention::RetentionPolicy;
+use super::retention::{RetentionPolicy, expiry_cutoff};
 use super::views::ByteBudgetEvictionOutcome;
 
 pub fn failed_stream_blocks_bytes(req: &InterceptedRequest) -> u64 {
@@ -92,10 +92,7 @@ impl RequestStore {
                     } else {
                         self.retention.max_age
                     };
-                    let ttl_chrono_duration = Duration::from_std(ttl_std_duration)
-                        .unwrap_or_else(|_| Duration::seconds(3600));
-                    let cutoff = now - ttl_chrono_duration;
-                    if req.created_at > cutoff {
+                    if req.created_at > expiry_cutoff(now, ttl_std_duration) {
                         return None;
                     }
                 }
