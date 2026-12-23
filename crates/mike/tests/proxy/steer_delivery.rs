@@ -1,4 +1,5 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 use mike::app::proxy_router;
 use mike::config::ProxyConfig;
@@ -10,22 +11,31 @@ use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
 use crate::anthropic_fixtures::MockResponse;
+use crate::common::wait_for;
 
 const STEER: &str = "stop and look again";
 
 async fn start(upstream: &str) -> anyhow::Result<(String, AppState)> {
+    start_with(upstream, &[]).await
+}
+
+async fn start_with(upstream: &str, options: &[&str]) -> anyhow::Result<(String, AppState)> {
     mike::feature_settings::install();
-    let config = ProxyConfig::try_parse_from([
-        "mike",
-        "--upstream-url",
-        upstream,
-        "--proxy-listen-addr",
-        "127.0.0.1:0",
-        "--inspect-listen-addr",
-        "127.0.0.1:0",
-        "--persist-enabled",
-        "0",
-    ])?;
+    let config = ProxyConfig::try_parse_from(
+        [
+            "mike",
+            "--upstream-url",
+            upstream,
+            "--proxy-listen-addr",
+            "127.0.0.1:0",
+            "--inspect-listen-addr",
+            "127.0.0.1:0",
+            "--persist-enabled",
+            "0",
+        ]
+        .iter()
+        .chain(options),
+    )?;
     let state = AppState::new(config).await?;
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let url = format!("http://{}", listener.local_addr()?);
@@ -63,6 +73,13 @@ async fn send(proxy: &str, session: &str) -> reqwest::Result<u16> {
     let status = answer.status().as_u16();
     answer.bytes().await?;
     Ok(status)
+}
+
+async fn is_queued_again(state: &AppState, session: &str) -> bool {
+    wait_for(Duration::from_secs(5), || async {
+        state.store.read().await.peek_reminders(session).len() == 1
+    })
+    .await
 }
 
 async fn steers_per_request(server: &MockServer) -> Vec<usize> {
@@ -114,5 +131,60 @@ async fn steer_request_retried_after_overload_carries_it_once_each_time() -> any
     assert_eq!(statuses, vec![529, 529, 529, 200]);
     assert_eq!(steers_per_request(&server).await, vec![1, 1, 1, 1]);
     assert!(state.store.read().await.peek_reminders(&session).is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn steer_upstream_unreachable_is_queued_again() -> anyhow::Result<()> {
+    let closed = TcpListener::bind("127.0.0.1:0").await?.local_addr()?;
+    let (proxy, state) = start(&format!("http://{closed}")).await?;
+    let session = uuid::Uuid::new_v4().to_string();
+    queue_steer(&state, &session).await;
+
+    assert_eq!(send(&proxy, &session).await?, 502);
+
+    assert!(is_queued_again(&state, &session).await);
+    Ok(())
+}
+
+#[tokio::test]
+async fn steer_client_leaves_before_the_answer_is_queued_again() -> anyhow::Result<()> {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/messages"))
+        .respond_with(ResponseTemplate::new(200).set_delay(Duration::from_secs(60)))
+        .mount(&server)
+        .await;
+    let (proxy, state) = start(&server.uri()).await?;
+    let session = uuid::Uuid::new_v4().to_string();
+    queue_steer(&state, &session).await;
+
+    let client = tokio::spawn({
+        let session = session.clone();
+        async move { send(&proxy, &session).await }
+    });
+    let reached = wait_for(Duration::from_secs(5), || async {
+        !steers_per_request(&server).await.is_empty()
+    })
+    .await;
+    client.abort();
+
+    assert!(reached);
+    assert_eq!(steers_per_request(&server).await, vec![1]);
+    assert!(is_queued_again(&state, &session).await);
+    Ok(())
+}
+
+#[tokio::test]
+async fn steer_refused_for_capacity_is_queued_again() -> anyhow::Result<()> {
+    let server = MockServer::start().await;
+    let (proxy, state) = start_with(&server.uri(), &["--max-in-flight", "1"]).await?;
+    let _held = mike::state::register_in_flight_for_tests(&state, "synthetic".into());
+    let session = uuid::Uuid::new_v4().to_string();
+    queue_steer(&state, &session).await;
+
+    assert_eq!(send(&proxy, &session).await?, 503);
+
+    assert!(is_queued_again(&state, &session).await);
     Ok(())
 }
