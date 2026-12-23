@@ -1,4 +1,4 @@
-use crate::pipeline::{RequestStage, StageBody, StageContext};
+use crate::pipeline::{RequestStage, StageBody, StageContext, is_session_own_lane};
 use crate::read_dedup::DedupHit;
 use crate::wire::manifest::AppliedStage;
 use crate::wire::splice::{ThinkingFence, splice_edit};
@@ -16,6 +16,10 @@ impl RequestStage for ReadDedupStage {
     }
 
     async fn apply(&self, ctx: &StageContext<'_>, body: &mut StageBody) {
+        if !is_session_own_lane(ctx) {
+            body.decline("read_dedup", "read_dedup_other_lane", serde_json::json!({}));
+            return;
+        }
         let Ok(dedup_body) = serde_json::from_slice::<serde_json::Value>(body.body()) else {
             body.decline(
                 "read_dedup",

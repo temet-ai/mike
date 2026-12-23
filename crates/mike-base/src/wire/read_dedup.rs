@@ -127,50 +127,76 @@ struct FoldCtx<'a> {
     armed: bool,
 }
 
+fn content_sha(content: &Value) -> Option<(String, u64)> {
+    let bytes = serde_json::to_vec(content).ok()?;
+    Some((hex::encode(Sha256::digest(&bytes)), bytes.len() as u64))
+}
+
 fn record_read_like(
     file_path: String,
     block: &Value,
     tool_use_id: &str,
     ctx: &mut FoldCtx<'_>,
 ) -> (Option<DedupHit>, Option<String>) {
-    let content = block.get("content").cloned().unwrap_or(Value::Null);
-    let Ok(bytes) = serde_json::to_vec(&content) else {
+    let Some((sha, byte_len)) = content_sha(block.get("content").unwrap_or(&Value::Null)) else {
         return (None, None);
     };
-    let byte_len = bytes.len() as u64;
-    let mut hasher = Sha256::new();
-    hasher.update(&bytes);
-    let sha = hex::encode(hasher.finalize());
 
     ctx.stats.read_bytes_total += byte_len;
+    let path_stats = ctx.stats.per_path.entry(file_path.clone()).or_default();
     let key = (file_path.clone(), sha);
-    let hit = ctx.index.get(&key).map(|prior| DedupHit {
-        file_path: file_path.clone(),
+    let Some(prior) = ctx.index.get(&key) else {
+        ctx.index.insert(
+            key,
+            DedupIndexEntry {
+                tool_use_id: tool_use_id.to_owned(),
+                timestamp: ctx.now,
+                byte_len,
+            },
+        );
+        enforce_cap(ctx.index);
+        return (None, None);
+    };
+    if prior.tool_use_id == tool_use_id {
+        return (None, None);
+    }
+    let hit = DedupHit {
+        file_path,
         prior_tool_use_id: prior.tool_use_id.clone(),
         prior_timestamp: prior.timestamp,
         byte_len: prior.byte_len,
-    });
-    let stub = if let Some(hit) = &hit {
-        ctx.stats.hit_count += 1;
-        ctx.stats.would_save_bytes += byte_len;
-        let path_stats = ctx.stats.per_path.entry(file_path.clone()).or_default();
-        path_stats.hit_count += 1;
-        path_stats.would_save_bytes += byte_len;
-        ctx.armed.then(|| stub_text(hit))
-    } else {
-        ctx.stats.per_path.entry(file_path.clone()).or_default();
-        None
     };
-    ctx.index.insert(
-        key,
-        DedupIndexEntry {
-            tool_use_id: tool_use_id.to_owned(),
-            timestamp: ctx.now,
-            byte_len,
-        },
-    );
-    enforce_cap(ctx.index);
-    (hit, stub)
+    ctx.stats.hit_count += 1;
+    ctx.stats.would_save_bytes += byte_len;
+    path_stats.hit_count += 1;
+    path_stats.would_save_bytes += byte_len;
+    let stub = ctx.armed.then(|| stub_text(&hit));
+    (Some(hit), stub)
+}
+
+fn is_whole_conversation(body: &Value) -> bool {
+    body.pointer("/thread/type").and_then(Value::as_str) != Some("continue")
+}
+
+fn forget_reads_missing_from(body: &Value, index: &mut SessionDedupIndex) {
+    if index.is_empty() {
+        return;
+    }
+    let results: HashMap<&str, &Value> = body
+        .get("messages")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|message| message.get("content")?.as_array())
+        .flatten()
+        .filter_map(|block| Some((block.get("tool_use_id")?.as_str()?, block.get("content")?)))
+        .collect();
+    index.retain(|(_, sha), entry| {
+        results
+            .get(entry.tool_use_id.as_str())
+            .and_then(|content| content_sha(content))
+            .is_some_and(|(held, _)| held == *sha)
+    });
 }
 
 fn invalidate_paths_in_command(index: &mut SessionDedupIndex, command: &str) {
@@ -260,6 +286,9 @@ fn fold(
     armed: bool,
 ) -> (Vec<DedupHit>, Option<Value>) {
     let body = input.body;
+    if is_whole_conversation(body) {
+        forget_reads_missing_from(body, index);
+    }
     let Some(msgs) = crate::extract::request::messages_ignoring_trailing_system(body) else {
         return (Vec::new(), None);
     };
@@ -327,6 +356,10 @@ pub mod tests_support;
 #[cfg(test)]
 #[path = "read_dedup_tests_observe.rs"]
 pub mod tests_observe;
+
+#[cfg(test)]
+#[path = "read_dedup_tests_reachable.rs"]
+pub mod tests_reachable;
 
 #[cfg(test)]
 #[path = "read_dedup_tests_thread.rs"]

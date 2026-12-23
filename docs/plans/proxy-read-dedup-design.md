@@ -2,7 +2,7 @@
 title: Proxy-Side Read Dedup (G1) — Design Only, No Implementation
 status: draft
 created: 2026-07-02
-updated: 2026-07-02
+updated: 2026-12-23
 summary: ADR-style design for extending the proxy's outgoing-body mutation pipeline to
   suppress redundant tool_result content (duplicate full-file Reads, cat/cat -n dumps,
   subsumed offset-windows, cross-lane duplicates). Corrects the tool-call-efficiency
@@ -107,6 +107,14 @@ join needed; hash the result content and look up `(file_path, sha)`. On a hit
 with no intervening invalidation, replace `content` with a stub (below); on a
 miss, index the new hash and pass the block through unchanged.
 
+A stub is only right while the read it names is still in the conversation the
+model gets. So a read is never a duplicate of itself (Claude Code sends the same
+request again after a 529 or a dropped connection), a hit leaves the entry on
+the read that carried the content, and a body that holds the whole conversation
+(anything but `thread.type = "continue"`) first drops every entry whose result it
+no longer carries, or carries with other content: compaction and Claude Code's
+own clearing of old tool results both do that.
+
 ### Invalidation
 
 Conservative-by-design — a false "still valid" is a correctness bug (stale
@@ -135,7 +143,7 @@ extra real Read, same as today.
 | Post-Edit re-read of the same file | **No — invalidated** | Edit invalidation (above) fires; the re-read is real, passes through unchanged, and re-indexes |
 | `cat`/`cat -n <path>` via Bash | **Yes** | Matcher parses common `cat`/`cat -n` shapes from `command`; hashes the result the same as a Read |
 | Offset-window subsumption (full read, then a narrower Read of the same unchanged region) | **Yes** | Index stores the full-file hash *and* line-range coverage; a Read whose `[offset, offset+limit)` falls inside a prior full or wider covering read on the same unvalidated hash is a hit even though the raw bytes differ (fewer lines) |
-| Parallel-lane / subagent duplicate reads of the same file | **Yes** | Index is session_id-scoped, not lane/turn-scoped — every lane's outgoing body passes through the same proxy pipeline instance, so lane A's Read result indexes the hash lane B's identical Read then hits |
+| Parallel-lane / subagent duplicate reads of the same file | **No** | A subagent is its own conversation: a stub naming a `tool_use_id` of the session's main lane is no more resolvable there than one from another session, and the subagent never sees the file. The stage runs on the session's own lane only |
 | Cross-session duplicate reads (same file, different session) | **No, out of scope** | Deliberately not shared cross-session — a stub pointing to a `tool_use_id` from a different session's history is not resolvable by the model reading it; would need a session-agnostic content-addressed store, a materially bigger design |
 
 ### Replacement stub text

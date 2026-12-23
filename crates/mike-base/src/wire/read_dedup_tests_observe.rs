@@ -324,17 +324,22 @@ fn index_stays_bounded_under_a_long_synthetic_session() {
     let mut stats = SessionDedupStats::default();
     let n = MAX_DEDUP_INDEX_ENTRIES_PER_SESSION + 500;
     for i in 0..n {
+        let call = json!({"role": "assistant", "content": [
+            {"type": "tool_use", "id": format!("t{i}"), "name": "Read", "input": {"file_path": format!("/tmp/file-{i}.rs")}}
+        ]});
         let body = json!({
+            "thread": {"type": "continue", "previous_message_id": format!("msg_{i}")},
             "messages": [
-                {"role": "assistant", "content": [
-                    {"type": "tool_use", "id": format!("t{i}"), "name": "Read", "input": {"file_path": format!("/tmp/file-{i}.rs")}}
-                ]},
                 {"role": "user", "content": [
                     {"type": "tool_result", "tool_use_id": format!("t{i}"), "content": format!("content of file {i}")}
                 ]}
             ]
         });
-        observe(DedupInput::whole_body(&body), &mut index, &mut stats, ts());
+        let input = DedupInput {
+            body: &body,
+            continued_reply: Some(&call),
+        };
+        observe(input, &mut index, &mut stats, ts());
     }
     assert!(
         index.len() <= MAX_DEDUP_INDEX_ENTRIES_PER_SESSION,
