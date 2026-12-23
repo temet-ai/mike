@@ -60,7 +60,6 @@ async fn mail_on_a_refused_request_is_delivered_with_the_next_prompt() -> anyhow
     }
 
     assert!(refused.is_err());
-    assert_eq!(after_refusal, (0, false, false), "a refusal is no delivery");
     let copies: Vec<usize> = mock
         .received_requests()
         .await
@@ -69,6 +68,7 @@ async fn mail_on_a_refused_request_is_delivered_with_the_next_prompt() -> anyhow
         .map(|request| String::from_utf8_lossy(&request.body).matches(MAIL).count())
         .collect();
     assert_eq!(copies, vec![0, 1, 1, 0]);
+    assert_eq!(after_refusal, (0, false, false), "a refusal is no delivery");
     assert_eq!(mailbox_row_state(&pool, mail).await?, (true, true));
 
     shutdown.cancel();
