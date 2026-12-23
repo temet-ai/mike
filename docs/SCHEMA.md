@@ -3853,7 +3853,7 @@ model from the overview or the current model's chunks, and deletes it when the s
 | `chunk_count` | `INTEGER NOT NULL DEFAULT 0` | How many of the session's turn chunks were on the current model when this row was written |
 | `source_updated_at` | `TIMESTAMPTZ NOT NULL` | Timestamp of the source content this vector reflects — drives the staleness rule |
 | `embedded_at` | `TIMESTAMPTZ NOT NULL DEFAULT NOW()` | When this row was last written |
-| `centroid` | `vector(768) NULL` | The L2-normalised mean of the session's turn chunks on `embedding_model`, written with every row whatever its `source`; NULL while the session has no such chunk. `nearest_sessions_by_centroid` compares it, so the session judge's reference sessions are picked by the work and never by an overview another judge wrote. Rows from before `20261231218100` get it from the vector sweep, with no embedding call. An earlier build replaces a row's vector and leaves its `centroid` as it was |
+| `centroid` | `vector(768) NULL` | The L2-normalised mean of the session's turn chunks on `embedding_model`, written with every row whatever its `source`; NULL while the session has no such chunk. `nearest_sessions_by_centroid` compares it, so the session judge's reference sessions are picked by the work and never by an overview another judge wrote. Rows from before `20261231228000` get it from the vector sweep, with no embedding call. An earlier build replaces a row's vector and leaves its `centroid` as it was |
 
 **Indexes:**
 - `idx_session_embeddings_hnsw`: `embedding vector_cosine_ops` HNSW m=16 ef=64 — cosine ANN recall
@@ -3998,7 +3998,7 @@ kind the items, embedded, waiting and failed counts, the newest error and the ol
 | `body_view` | `TEXT NOT NULL` | A view returning `source_id, project_id, reference, label, name, body`; `memory.knowledge_item_bodies(kind, ids)` reads it by id |
 | `settle_secs` | `INTEGER NOT NULL DEFAULT 0` | Delay after each change before the item is embedded (600 for `thread`) |
 | `enabled` | `BOOLEAN NOT NULL DEFAULT true` | A disabled kind's watches do nothing and the sweep skips its items |
-| `built_in` | `BOOLEAN NOT NULL DEFAULT false` | True for the eleven kinds `20261115070000` inserts and for `work_thread` (`20261231218100`); they cannot be deleted |
+| `built_in` | `BOOLEAN NOT NULL DEFAULT false` | True for the eleven kinds `20261115070000` inserts and for `work_thread` (`20261231228000`); they cannot be deleted |
 | `created_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
 | `label` | `TEXT NOT NULL` | Display name (`20261115140000`; backfilled with `kind`); for a generated view also the label of every item |
 | `description` | `TEXT NULL` | |
@@ -7405,7 +7405,7 @@ and never appended to; the state it replaces moves to `work.thread_log` first as
 `tldr` is the injected unit and is length-bounded on purpose: the hook this replaces died of
 unbounded accumulation. Its text is embedded with its thread as the knowledge kind `work_thread`
 (`memory.knowledge_body_work_thread_v`). The table's own embedding columns were never filled:
-`20261231218100` dropped their index, and nothing in this build reads or writes them.
+`20261231228000` dropped their index, and nothing in this build reads or writes them.
 
 | Column | Type | Purpose |
 |---|---|---|
@@ -7415,7 +7415,7 @@ unbounded accumulation. Its text is embedded with its thread as the knowledge ki
 | `blockers` | `TEXT NOT NULL DEFAULT ''` | |
 | `open_questions` | `TEXT NOT NULL DEFAULT ''` | |
 | `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
-| `embedding`, `embedding_model`, `embedded_at` | `vector(768)`, `TEXT`, `TIMESTAMPTZ`, all NULL | Always NULL. Kept only for builds from before `20261231218100`, which set them to NULL on a checkpoint; a follow-up drops them once every machine runs a newer build |
+| `embedding`, `embedding_model`, `embedded_at` | `vector(768)`, `TEXT`, `TIMESTAMPTZ`, all NULL | Always NULL. Kept only for builds from before `20261231228000`, which set them to NULL on a checkpoint; a follow-up drops them once every machine runs a newer build |
 | `tldr` | `TEXT NOT NULL DEFAULT ''` | The short summary a session reads to decide whether the thread is its business; CHECK `length(tldr) <= 600` |
 | `source_updated_at` | `TIMESTAMPTZ NULL` | Always NULL now: every writer clears it |
 | `decisions` | `TEXT NOT NULL DEFAULT ''` | Decisions in force, replaced whole like the other fields (`20261022120000`) |
