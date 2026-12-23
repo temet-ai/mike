@@ -105,9 +105,9 @@ pub struct PendingVerdict {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PendingSessions {
     pub kinds: Vec<String>,
-    pub active_since: DateTime<Utc>,
     pub judgment_rubric: Option<String>,
     pub now: DateTime<Utc>,
+    pub left_alone: Vec<i64>,
 }
 
 impl PendingSessions {
@@ -117,12 +117,12 @@ impl PendingSessions {
         self
     }
 
-    pub fn of(kinds: &[crate::session_state::SessionKind], active_since: DateTime<Utc>) -> Self {
+    pub fn of(kinds: &[crate::session_state::SessionKind]) -> Self {
         Self {
             kinds: kinds.iter().map(|kind| kind.as_str().to_owned()).collect(),
-            active_since,
             judgment_rubric: None,
             now: Utc::now(),
+            left_alone: Vec::new(),
         }
     }
 }

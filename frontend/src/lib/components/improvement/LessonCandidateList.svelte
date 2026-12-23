@@ -7,12 +7,15 @@ from, newest first. A decided lesson stays in its place; `decided` says how each
 <script lang="ts">
 	import type { ResolvedPathname } from '$app/types';
 	import LoadErrorBanner from '$lib/components/shared/LoadErrorBanner.svelte';
+	import PartPlaceholder from './PartPlaceholder.svelte';
 	import LessonCandidateCard from './LessonCandidateCard.svelte';
 	import ProjectConversationGroups from './ProjectConversationGroups.svelte';
 	import type { LessonCandidate, RejectReason } from '$lib/api/improvement';
 
 	interface Props {
 		candidates: LessonCandidate[];
+		loading?: boolean;
+		loadingLabel?: string;
 		error: string | null;
 		decided?: ReadonlyMap<number, 'approved' | 'rejected'>;
 		detailHrefFor: (id: number) => ResolvedPathname;
@@ -23,6 +26,8 @@ from, newest first. A decided lesson stays in its place; `decided` says how each
 
 	const {
 		candidates,
+		loading = false,
+		loadingLabel = 'Loading lessons…',
 		error,
 		decided = new Map(),
 		detailHrefFor,
@@ -66,9 +71,11 @@ from, newest first. A decided lesson stays in its place; `decided` says how each
 		keeps it from ever being sent, and saves the reason you pick.
 	</div>
 	{#if error}
-		<div class="band-body">
-			<LoadErrorBanner title="Could not load lesson candidates." detail={error} {onRetry} />
+		<div class="band-body pt-3">
+			<LoadErrorBanner title="Could not load the lessons." detail={error} {onRetry} />
 		</div>
+	{:else if loading}
+		<div class="band-body pt-3"><PartPlaceholder label={loadingLabel} /></div>
 	{:else if candidates.length === 0}
 		<div class="band-body lcl-empty">No lessons are waiting on you.</div>
 	{:else}
