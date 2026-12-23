@@ -169,27 +169,6 @@ impl PersistHandle {
         .await
     }
 
-    pub async fn get_open_turn_ref(
-        &self,
-        session_uuid: uuid::Uuid,
-    ) -> Result<Option<(i64, i64)>, PersistError> {
-        crate::metrics::time_db("get_open_turn_ref", async move {
-            let row = sqlx::query!(
-                r#"SELECT t.id, t.end_request_id
-                     FROM memory.operator_turns t
-                     JOIN sessions.sessions s ON s.id = t.session_id
-                    WHERE s.session_uuid = $1 AND t.closed_at IS NULL
-                    ORDER BY t.id DESC
-                    LIMIT 1"#,
-                session_uuid,
-            )
-            .fetch_optional(&self.pool)
-            .await?;
-            Ok(row.map(|r| (r.id, r.end_request_id)))
-        })
-        .await
-    }
-
     pub async fn session_id_for_turn(&self, turn_id: i64) -> Result<Option<i64>, PersistError> {
         crate::metrics::time_db("session_id_for_turn", async move {
             let id: Option<i64> = sqlx::query_scalar!(

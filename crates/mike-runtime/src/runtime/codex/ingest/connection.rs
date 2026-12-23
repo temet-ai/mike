@@ -71,10 +71,6 @@ impl IngestConnection {
         self.epoch
     }
 
-    pub fn pending_requests(&self) -> usize {
-        self.pending.len()
-    }
-
     pub fn reconnect(&mut self) -> Uuid {
         self.epoch = Uuid::new_v4();
         self.next_ordinal = 0;

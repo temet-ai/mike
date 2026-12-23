@@ -219,6 +219,7 @@ fn tmp_path_for(path: &Path) -> PathBuf {
     path.with_file_name(format!("{file_name}.tmp.{}", std::process::id()))
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 pub fn ca_paths(dir: &Path) -> (PathBuf, PathBuf) {
     (dir.join(CA_CERT_FILE), dir.join(CA_KEY_FILE))
 }
