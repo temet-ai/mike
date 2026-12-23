@@ -84,6 +84,10 @@ fn build_new_after_secs_and_deadline_secs_count_from_now() -> anyhow::Result<()>
 fn build_new_refuses_negative_offsets_bad_uuids_and_non_object_specs() -> anyhow::Result<()> {
     let negative = request(json!({"kind": "time", "after_secs": -5, "brief": "b"}))?;
     assert!(refusal(build_new(negative, &context(None)))?.contains("after_secs is -5"));
+    for secs in [i64::MAX, i64::MAX / 1000] {
+        let endless = request(json!({"kind": "time", "after_secs": secs, "brief": "b"}))?;
+        assert!(refusal(build_new(endless, &context(None)))?.contains("too far ahead"));
+    }
 
     let bad_uuid =
         request(json!({"kind": "time", "after_secs": 1, "brief": "b", "session_id": "nope"}))?;

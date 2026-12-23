@@ -66,6 +66,7 @@ pub fn unseen_channels(
         .collect()
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 pub async fn link_session_channels(
     persist: &PersistHandle,
     progress: &ChannelLinkProgress,

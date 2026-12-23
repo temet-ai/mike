@@ -12,7 +12,7 @@
 # It builds in a worktree of its own, kept between runs (MIKE_WARM_DIR, default
 # <main checkout>/.claude/worktrees/warm), one crate after another, those that
 # use the fewest others first. Each step takes its place at the build gate anew, so a session's build waits for
-# one crate at most. Every crate goes to the shared cache whole (MBX_LEARNED_INCREMENTAL=0). A lint
+# one crate at most. Every crate goes to the shared cache (CX_MBX_FOR_OTHERS, scripts/cx). A lint
 # finding does not fail it: the nightly run grades main. The log is
 # ~/.local/state/mike/warm-checkouts.log.
 #
@@ -39,8 +39,8 @@ else
   git -C "$root" worktree add -q --force --detach "$wt" "$sha"
 fi || { echo "WARM-CHECKOUTS: FAIL no worktree at ${sha:0:9} in $wt"; exit 1; }
 
-export MBX_LEARNED_INCREMENTAL=0
-unset CARGO_TARGET_DIR MIKE_BUILD_CACHE
+export CX_MBX_FOR_OTHERS=1
+unset CARGO_TARGET_DIR MIKE_BUILD_CACHE MBX_LEARNED_INCREMENTAL
 crates="$(cd "$wt" && cargo metadata --no-deps --format-version 1 |
   jq -r '.packages | sort_by(([.dependencies[] | select(.path)] | length), .name) | .[] | select(.targets != []) | .name')"
 [ -n "$crates" ] || { echo "WARM-CHECKOUTS: FAIL cargo names no crate in $wt"; exit 1; }

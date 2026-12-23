@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO state.session_judge_effects\n            (input_id,verdict_id,content,neighbours,turns,related_by)\n         VALUES($1,$2,$3,$4,$5,$6)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Jsonb",
+        "UuidArray",
+        "Int8Array",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2e81446db68bfe69d11bf353a6dda1e08c47c5ce93f03193722ed9e266b5a270"
+}

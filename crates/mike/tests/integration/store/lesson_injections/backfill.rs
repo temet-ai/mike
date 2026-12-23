@@ -3,7 +3,7 @@ use sqlx::postgres::PgPoolOptions;
 
 use mike::store::persistence::lesson_injections::BackfillInsertRow;
 use mike::store::persistence::lessons::NewLessonWrite;
-use mike::store::persistence::test_support;
+use mike::store::persistence::{PersistHandle, test_support};
 
 use crate::test_db::TestDb;
 
@@ -197,7 +197,7 @@ async fn list_lesson_injection_backfill_candidates_does_not_leak_lifted_timeout_
         return Ok(());
     };
     let handle_db = factory.acquire_shared().await?;
-    let handle = handle_db.persist().await?;
+    let handle = PersistHandle::connect(&handle_db.url_with_production_limits()?).await?;
 
     let _ = handle
         .lessons()

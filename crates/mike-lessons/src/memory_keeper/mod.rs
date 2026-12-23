@@ -6,6 +6,7 @@ pub mod pick;
 pub mod rebuild;
 pub mod record;
 pub mod refresh;
+pub mod repeat;
 pub mod resolve;
 pub mod resolve_text;
 pub mod snapshot;

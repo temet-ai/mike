@@ -24,7 +24,7 @@ default = []
 # ship in production binaries. Integration tests opt in by setting
 # `--features test-seams`. Keeps `nm target/release/mike`
 # free of test-seam symbols by default.
-test-seams = ["mike-base/test-seams", "mike-fleet/test-seams", "mike-features/test-seams", "mike-lessons/test-seams", "mike-setup/test-seams"]
+test-seams = ["mike-base/test-seams", "mike-code/test-seams", "mike-fleet/test-seams", "mike-features/test-seams", "mike-lessons/test-seams", "mike-setup/test-seams"]
 # `ts-export` derives `ts_rs::TS` on the inspect-API response DTOs so the
 # frontend's TypeScript bindings are GENERATED from the Rust producers
 # instead of hand-authored beside them. Off by default — normal/release

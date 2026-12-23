@@ -18,6 +18,7 @@ pub struct SessionEmbeddingStatus {
     pub model: String,
     pub embedded_at: DateTime<Utc>,
     pub chunk_count: i32,
+    pub has_centroid: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -196,6 +197,24 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
         .await
     }
 
+    pub async fn fill_session_centroids(
+        self,
+        model: &str,
+        limit: i64,
+    ) -> Result<u64, PersistError> {
+        crate::metrics::time_db("fill_session_centroids", async move {
+            let filled = sqlx::query_file!(
+                "src/store/persistence/session_embeddings/fill_session_centroids.sql",
+                model,
+                limit,
+            )
+            .execute(&self.pool)
+            .await?;
+            Ok(filled.rows_affected())
+        })
+        .await
+    }
+
     pub async fn session_embedding_status(
         self,
         session_id: Uuid,
@@ -206,7 +225,8 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
                 r#"SELECT source,
                           embedding_model AS model,
                           embedded_at,
-                          chunk_count
+                          chunk_count,
+                          centroid IS NOT NULL AS "has_centroid!"
                      FROM memory.session_embeddings
                     WHERE session_id = $1"#,
                 session_id,

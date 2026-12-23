@@ -2,25 +2,19 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde_json::{Value, json};
 
-use super::{Compared, beside_the_requests};
-use crate::llm::decisions::point::{Asked, Decider, noul, point_mode};
-use crate::llm::decisions::record::DecisionMode;
-use crate::llm::decisions::{Question, record::DecisionSubject};
-use crate::state::AppState;
-use crate::store::persistence::eval_repo::EvalPersist as _;
+use super::compared::places_of_each_text;
+use crate::llm::decisions::Question;
+use crate::llm::decisions::point::{Asked, noul};
 use crate::store::persistence::improvement::repeats::PushbackPrompt;
-use crate::store::persistence::improvement::repeats_kept::{
-    AskedQuestion, NewPairAnswer, PairAnswer,
-};
-use crate::store::persistence::{PersistError, PersistHandle};
+use crate::store::persistence::improvement::repeats_kept::{AskedQuestion, PairAnswer};
 
 pub(super) const POINT: &str = "repeats_group";
 pub(super) const QUESTION_SET: &str = "repeats_group_v2";
 pub(super) const MIN_SAME: f64 = 0.8;
 const BAND_BELOW: f32 = 0.10;
 const BAND_ABOVE: f32 = 0.05;
-const GROUP: usize = 5;
-const MAX_CALLS: usize = 8;
+pub(super) const GROUP: usize = 5;
+const CLOSEST: usize = 40;
 
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Pair {
@@ -80,7 +74,7 @@ pub(super) fn state(group: &[(&PushbackPrompt, &PushbackPrompt)]) -> Value {
         "pairs": group
             .iter()
             .enumerate()
-            .map(|(n, (a, b))| json!({ "pair": n, "message_a": a.text, "message_b": b.text }))
+            .map(|(n, (a, b))| json!({ "pair": n, "message_a": a.asked, "message_b": b.asked }))
             .collect::<Vec<_>>(),
     })
 }
@@ -92,7 +86,7 @@ pub(super) fn compose(asked: &Asked, count: usize) -> Option<Vec<Option<f64>>> {
     Some((0..count).map(|n| asked.noul(&question_key(n))).collect())
 }
 
-fn applied_score(answers: &[Option<f64>]) -> f64 {
+pub(super) fn applied_score(answers: &[Option<f64>]) -> f64 {
     let sure: Vec<f64> = answers
         .iter()
         .flatten()
@@ -104,7 +98,7 @@ fn applied_score(answers: &[Option<f64>]) -> f64 {
     sure.iter().sum::<f64>() / sure.len() as f64
 }
 
-fn text_pair(a: &str, b: &str) -> (String, String) {
+pub(super) fn text_pair(a: &str, b: &str) -> (String, String) {
     let (first, second) = if a <= b { (a, b) } else { (b, a) };
     (first.to_owned(), second.to_owned())
 }
@@ -121,163 +115,75 @@ impl Answers {
         answers
     }
 
-    fn add(&mut self, a: &str, b: &str, same: Option<f64>) {
+    pub(super) fn add(&mut self, a: &str, b: &str, same: Option<f64>) {
         self.0.insert(text_pair(a, b), same);
+    }
+
+    pub(super) fn know(&self, a: &str, b: &str) -> bool {
+        self.0.contains_key(&text_pair(a, b))
     }
 
     pub(super) fn unanswered(&self, kept: &[PushbackPrompt], closest: Vec<Pair>) -> Vec<Pair> {
         let mut seen = HashSet::new();
         closest
             .into_iter()
-            .map(|pair| (text_pair(&kept[pair.i].text, &kept[pair.j].text), pair))
+            .map(|pair| (text_pair(&kept[pair.i].asked, &kept[pair.j].asked), pair))
             .filter(|(texts, _)| seen.insert(texts.clone()))
-            .take(GROUP * MAX_CALLS)
+            .take(CLOSEST)
             .filter(|(texts, _)| !self.0.contains_key(texts))
             .map(|(_, pair)| pair)
             .collect()
     }
 
-    pub(super) fn write_into(&self, kept: &[PushbackPrompt], sim: &mut [Vec<f32>]) {
-        let mut places: HashMap<&str, Vec<usize>> = HashMap::new();
-        for (at, prompt) in kept.iter().enumerate() {
-            places.entry(&prompt.text).or_default().push(at);
-        }
-        let none = Vec::new();
-        let given = self
-            .0
+    pub(super) fn write_into(&self, kept: &[PushbackPrompt], sim: &mut [Vec<f32>], threshold: f32) {
+        let (yes, no): (Vec<_>, Vec<_>) = self
+            .at_their_places(kept)
+            .into_iter()
+            .partition(|(.., same)| *same >= MIN_SAME);
+        set_all(sim, &yes, 1.0);
+        set_all(sim, &no, 0.0);
+        let brought: Vec<(usize, usize)> = yes
             .iter()
-            .filter_map(|(texts, same)| Some((texts, (*same)?)));
-        for ((a, b), same) in given {
-            let value = if same >= MIN_SAME { 1.0 } else { 0.0 };
-            for &i in places.get(a.as_str()).unwrap_or(&none) {
-                for &j in places.get(b.as_str()).unwrap_or(&none) {
-                    sim[i][j] = value;
-                    sim[j][i] = value;
-                }
-            }
-        }
-    }
-}
-
-pub(super) struct Judge {
-    persist: PersistHandle,
-    decider: Option<Decider>,
-    applies: bool,
-}
-
-impl Judge {
-    pub(super) fn that_asks(state: &AppState, persist: &PersistHandle) -> Option<Self> {
-        let decider = state.decision_env().and_then(|env| env.decider(POINT));
-        Self::with(state, persist, decider)
-    }
-
-    pub(super) fn that_remembers(state: &AppState, persist: &PersistHandle) -> Option<Self> {
-        Self::with(state, persist, None)
-    }
-
-    fn with(state: &AppState, persist: &PersistHandle, decider: Option<Decider>) -> Option<Self> {
-        let decisions_on = state.in_force.toggles().decisions;
-        let mode = point_mode(decisions_on, &state.in_force.settings(), POINT)?;
-        Some(Self {
-            persist: persist.clone(),
-            decider,
-            applies: mode == DecisionMode::On,
-        })
-    }
-
-    pub(super) async fn refine(
-        &self,
-        mut compared: Compared,
-        threshold: f32,
-    ) -> Result<Compared, PersistError> {
-        let mut answers = self.kept_answers(&compared.kept).await?;
-        if let Some(decider) = &self.decider {
-            let closest;
-            (compared, closest) = beside_the_requests(move || {
-                let closest = borderline(&compared.sim, threshold);
-                (compared, closest)
-            })
-            .await?;
-            let kept = &compared.kept;
-            let pairs = answers.unanswered(kept, closest);
-            self.ask(decider, kept, &pairs, threshold, &mut answers)
-                .await?;
-        }
-        if self.applies {
-            answers.write_into(&compared.kept, &mut compared.sim);
-        }
-        Ok(compared)
-    }
-
-    async fn kept_answers(&self, kept: &[PushbackPrompt]) -> Result<Answers, PersistError> {
-        let texts: Vec<String> = kept.iter().map(|p| p.text.clone()).collect();
-        let answers = self
-            .persist
-            .eval()
-            .repeat_pair_answers(&asked_question(), &texts)
-            .await?;
-        Ok(Answers::of(answers))
-    }
-
-    async fn ask(
-        &self,
-        decider: &Decider,
-        kept: &[PushbackPrompt],
-        pairs: &[Pair],
-        threshold: f32,
-        answers: &mut Answers,
-    ) -> Result<(), PersistError> {
-        for chunk in pairs.chunks(GROUP) {
-            let group: Vec<(&PushbackPrompt, &PushbackPrompt)> =
-                chunk.iter().map(|p| (&kept[p.i], &kept[p.j])).collect();
-            let asked = decider
-                .ask(
-                    QUESTION_SET,
-                    state(&group),
-                    questions(group.len()),
-                    DecisionSubject::default(),
-                    json!({ "min_same": MIN_SAME, "cosine_threshold": threshold }),
-                )
-                .await;
-            let same = compose(&asked, group.len());
-            let applied = if same.is_some() { "chosen" } else { "none" };
-            let score = same.as_deref().map_or(0.0, applied_score);
-            decider
-                .mark(&asked, asked.composed(json!({ "score": score })), applied)
-                .await;
-            let Some(same) = same else {
-                break;
-            };
-            self.keep(&asked, &group, &same, answers).await?;
-        }
-        Ok(())
-    }
-
-    async fn keep(
-        &self,
-        asked: &Asked,
-        group: &[(&PushbackPrompt, &PushbackPrompt)],
-        same: &[Option<f64>],
-        answers: &mut Answers,
-    ) -> Result<(), PersistError> {
-        let new: Vec<NewPairAnswer<'_>> = group
-            .iter()
-            .zip(same)
-            .map(|((a, b), same)| NewPairAnswer {
-                a: (a.turn_id, &a.text),
-                b: (b.turn_id, &b.text),
-                same: *same,
-            })
+            .flat_map(|&(i, j, _)| [(i, j), (j, i)])
+            .flat_map(|(from, to)| grouped_with(&sim[from], threshold).map(move |x| (x, to)))
+            .filter(|(x, to)| x != to)
             .collect();
-        self.persist
-            .eval()
-            .keep_repeat_pair_answers(&asked_question(), asked.record_id, &new)
-            .await?;
-        for answer in &new {
-            answers.add(answer.a.1, answer.b.1, answer.same);
+        for (i, j) in brought {
+            set_both(sim, i, j, 1.0);
         }
-        Ok(())
+        set_all(sim, &no, 0.0);
     }
+
+    fn at_their_places(&self, kept: &[PushbackPrompt]) -> Vec<(usize, usize, f64)> {
+        let places = places_of_each_text(kept);
+        let of = |text: &str| places.get(text).cloned().unwrap_or_default();
+        self.0
+            .iter()
+            .filter_map(|((a, b), same)| Some((of(a), of(b), (*same)?)))
+            .flat_map(|(at_a, at_b, same)| {
+                at_a.into_iter()
+                    .flat_map(move |i| at_b.clone().into_iter().map(move |j| (i, j, same)))
+            })
+            .collect()
+    }
+}
+
+fn grouped_with(row: &[f32], threshold: f32) -> impl Iterator<Item = usize> {
+    row.iter()
+        .enumerate()
+        .filter(move |(_, cosine)| **cosine >= threshold)
+        .map(|(at, _)| at)
+}
+
+fn set_all(sim: &mut [Vec<f32>], pairs: &[(usize, usize, f64)], value: f32) {
+    for &(i, j, _) in pairs {
+        set_both(sim, i, j, value);
+    }
+}
+
+fn set_both(sim: &mut [Vec<f32>], i: usize, j: usize, value: f32) {
+    sim[i][j] = value;
+    sim[j][i] = value;
 }
 
 #[cfg(test)]

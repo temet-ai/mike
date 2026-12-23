@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use serde_json::{Map, Value};
 
+#[cfg(any(test, feature = "test-seams"))]
 pub fn assistant_message_from_sse(sse: &[u8]) -> Option<Value> {
     let text = String::from_utf8_lossy(sse);
     let mut assembler = Assembler::default();
@@ -28,6 +29,7 @@ impl SseReplyAssembler {
     }
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 fn parse_data_line(line: &str) -> Option<Value> {
     let payload = line.strip_prefix("data:")?;
     let payload = payload.strip_prefix(' ').unwrap_or(payload);

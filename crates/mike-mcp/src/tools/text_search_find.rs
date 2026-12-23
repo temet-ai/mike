@@ -115,6 +115,37 @@ fn is_empty_and_incomplete(value: &Value) -> bool {
 fn incomplete_error(args: &FindTextArgs, value: &Value, cursor: Option<u64>) -> RmcpError {
     let scanned = value.get("requests_scanned").and_then(Value::as_u64);
     let total = value.get("requests_total").and_then(Value::as_u64);
+    let coverage_note = value.get("coverage_note").and_then(Value::as_str);
+    let mut message = match coverage_note {
+        Some(note) => format!(
+            "find_text found no match for {needle:?}, but the absence is not established: {note}",
+            needle = args.needle,
+        ),
+        None => unfinished_scan_message(&args.needle, scanned, total, cursor),
+    };
+    if let Some(note) = value.get("needle_note").and_then(Value::as_str) {
+        message.push_str(". ");
+        message.push_str(note);
+    }
+    let data = json!({
+        "kind": "find_text_incomplete",
+        "needle": args.needle,
+        "session_id": args.session_id,
+        "request_id": args.request_id,
+        "coverage_note": coverage_note,
+        "requests_scanned": scanned,
+        "requests_total": total,
+        "next_cursor": cursor,
+    });
+    RmcpError::new(ErrorCode::INTERNAL_ERROR, message, Some(data))
+}
+
+fn unfinished_scan_message(
+    needle: &str,
+    scanned: Option<u64>,
+    total: Option<u64>,
+    cursor: Option<u64>,
+) -> String {
     let progress = match (scanned, total) {
         (Some(scanned), Some(total)) => format!("{scanned} of {total} requests"),
         _ => "part of the requests".to_owned(),
@@ -123,20 +154,10 @@ fn incomplete_error(args: &FindTextArgs, value: &Value, cursor: Option<u64>) -> 
         Some(cursor) => format!("call find_text again with cursor={cursor} to continue"),
         None => "the server gave no cursor to continue from".to_owned(),
     };
-    let message = format!(
+    format!(
         "find_text scanned {progress} of the scope for {needle:?} and found no match before its \
-         time ran out, so the absence is not established; {resume}",
-        needle = args.needle,
-    );
-    let data = json!({
-        "kind": "find_text_incomplete",
-        "needle": args.needle,
-        "session_id": args.session_id,
-        "requests_scanned": scanned,
-        "requests_total": total,
-        "next_cursor": cursor,
-    });
-    RmcpError::new(ErrorCode::INTERNAL_ERROR, message, Some(data))
+         time ran out, so the absence is not established; {resume}"
+    )
 }
 
 #[cfg(test)]

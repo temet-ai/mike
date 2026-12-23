@@ -9,7 +9,7 @@ use crate::search_ranking::identifiers::query_identifiers;
 use crate::store::persistence::PersistError;
 use crate::store::persistence::recall_embedding::set_vector_scan_limits;
 
-const READABLE_NON_KINDS: [&str; 4] = ["launch", "turn", "promise", "work_thread"];
+const READABLE_NON_KINDS: [&str; 3] = ["launch", "turn", "promise"];
 
 pub const REFERENCE_NOT_IN_PROJECT: &str = "Knowledge reference not found in this project";
 
@@ -189,6 +189,7 @@ fn with_correction(mut item: Value, corrected: Option<String>) -> Value {
 }
 
 impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
+    #[cfg(any(test, feature = "test-seams"))]
     pub async fn search_project_knowledge(
         self,
         input: &KnowledgeQuery,
@@ -196,6 +197,7 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
         self.search_project_knowledge_hybrid(input, None).await
     }
 
+    #[cfg(any(test, feature = "test-seams"))]
     pub async fn search_project_knowledge_hybrid(
         self,
         input: &KnowledgeQuery,

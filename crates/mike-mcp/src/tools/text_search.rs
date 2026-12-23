@@ -45,7 +45,7 @@ fn find_text_properties() -> Vec<(&'static str, Value)> {
             json!({
                 "type": "string",
                 "minLength": 1,
-                "description": "Substring to search for. Required; empty string is a 400."
+                "description": "Plain text to search for, never a pattern: `\\.`, `|`, `.*` and [classes] match only themselves, and an empty answer to such a needle says so in `needle_note`, unless a skipped reminder holds it. Required; empty string is a 400."
             }),
         ),
         (
@@ -53,7 +53,7 @@ fn find_text_properties() -> Vec<(&'static str, Value)> {
             json!({
                 "type": "integer",
                 "minimum": 0,
-                "description": "Scope to a single request. Fast path — only that one body is scanned."
+                "description": "Scope to a single request: what it sent and what it answered, its own tool calls included (search calls too; nothing is skipped here), each match naming its `source`. `coverage_note` says when a side has nothing stored or, while the response is pending, was not searched; `scan_complete` is false then."
             }),
         ),
         (
@@ -68,7 +68,7 @@ fn find_text_properties() -> Vec<(&'static str, Value)> {
             json!({
                 "type": "string",
                 "enum": ["request", "request_sent", "response"],
-                "description": "Which captured text to search. Default `request` with request_id or session_id, `response` without either. Asking for `request` without a scope is an error; use recall_similar_turns to find a session by content."
+                "description": "Which captured text to search. Default: both `request` and `response` with request_id, `request` with session_id, `response` without either. Asking for `request` without a scope is an error; use recall_similar_turns to find a session by content."
             }),
         ),
         (
@@ -140,29 +140,29 @@ fn find_text_tool() -> Tool {
     Tool::new(
         Cow::Borrowed(TOOL_FIND_TEXT),
         Cow::Borrowed(
-            "Substring search over captured text: the only way to find text that appears solely inside a \
+            "Substring search over captured text: the only way to find text that is only in a \
              tool call, tool result, thinking block or system prompt. `session_id` with the default \
              source=request reads the session's messages, each once, at the request where it first \
-             appeared (not the whole request bodies, which resend the history every turn); matches carry \
+             appeared (request bodies resend the history every turn); matches carry \
              `message_ord` and `positions` is \"message\", so byte_offset, line and column are positions \
              inside that message's JSON text. Matches inside <system-reminder> spans are skipped unless \
              include_reminders is true, and the calls and results of the search tools (find_text, \
              search_session_content, search_project_knowledge, recall_similar_turns, \
              recall_project_context) that contain the needle are never counted (a response scan drops \
-             responses that issued such a call); both are reported in \
+             responses that issued such a call, or ask-kit's `ask`); both are reported in \
              `reminder_matches_skipped` and `own_search_matches_skipped`. whole_bodies=true scans every \
              request body in full instead (`positions` \"body\"). source=response and request_sent always \
-             scan bodies. `request_id` scans that one request. With neither id the search reads response \
+             scan bodies. `request_id` searches both sides of that request. With neither id the search reads response \
              bodies (one-day default window, widen with date_from and date_to; each call reads at most two \
              days, newest first, and reports the rest like a session scan); asking for source=request \
              without an id is an error. A session scan covers the whole session in one call or reports \
              `scan_complete` false with `requests_scanned`, `requests_total`, `has_more` and `next_cursor` \
              (pass it back as `cursor`). An empty `matches` always means the whole scope was scanned: an \
-             incomplete empty scan is continued for up to 30 seconds and then returned as an error naming \
-             the cursor. `full_match_count` is the true total when `scan_complete` is true, else null. \
+             incomplete empty scan is continued for up to 30 seconds, then returned as an error naming \
+             the cursor or the side still pending. `full_match_count` is the true total when `scan_complete` is true, else null. \
              Matches: {request_id, message_ord (message scans), session_id, source, byte_offset, \
              match_length, line, column, before, matched, after}. Binary bodies give 0, which is complete. \
-             For the conversation itself (operator prompts and assistant replies) use \
+             For the conversation (operator prompts and assistant replies) use \
              search_session_content.",
         ),
         schema,

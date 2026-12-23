@@ -6,6 +6,7 @@ use sqlx::PgPool;
 use sqlx::postgres::{PgConnectOptions, PgConnection, PgPoolOptions};
 
 use super::error::PersistError;
+use crate::config::load::redact_url;
 
 pub const DEFAULT_ACQUIRE_TIMEOUT: Duration = Duration::from_secs(10);
 pub const SERVER_MAJOR: i32 = 19;
@@ -119,6 +120,42 @@ pub fn connect_error(database_url: &str, source: sqlx::Error) -> PersistError {
     }
 }
 
+pub(crate) fn settings_named_by(database_url: &str) -> Vec<String> {
+    let Ok(url) = url::Url::parse(database_url) else {
+        return Vec::new();
+    };
+    url.query_pairs()
+        .flat_map(|(key, value)| match key.strip_prefix("options") {
+            Some("") => settings_in(&value),
+            Some(name) => name
+                .strip_prefix('[')
+                .and_then(|name| name.strip_suffix(']'))
+                .map(setting_name)
+                .into_iter()
+                .collect(),
+            None => Vec::new(),
+        })
+        .collect()
+}
+
+fn settings_in(options: &str) -> Vec<String> {
+    options
+        .replace("\\ ", "_")
+        .split_whitespace()
+        .map(|word| {
+            word.strip_prefix("--")
+                .or_else(|| word.strip_prefix("-c"))
+                .unwrap_or(word)
+        })
+        .filter_map(|setting| setting.split_once('='))
+        .map(|(name, _)| setting_name(name))
+        .collect()
+}
+
+fn setting_name(name: &str) -> String {
+    name.to_ascii_lowercase().replace('-', "_")
+}
+
 pub fn shaped_connect_options(
     database_url: &str,
     shape: &PoolShape,
@@ -140,6 +177,8 @@ pub fn shaped_connect_options(
         // Migrations keep durable commits on their own connection.
         ("synchronous_commit", "off"),
     ];
+    let named = settings_named_by(database_url);
+    settings.retain(|(name, _)| !named.iter().any(|given| given == name));
     if shape.read_only {
         settings.push(("default_transaction_read_only", "on"));
     }
@@ -172,18 +211,6 @@ async fn build_pool_with_mode(
     Ok(pool)
 }
 
-fn redact_url(raw: &str) -> String {
-    let (scheme, rest) = match raw.split_once("://") {
-        Some(pair) => pair,
-        None => return raw.to_string(),
-    };
-    let sanitized_rest = match rest.split_once('@') {
-        Some((_, host_part)) => format!("***@{host_part}"),
-        None => rest.to_string(),
-    };
-    format!("{scheme}://{sanitized_rest}")
-}
-
 #[cfg(test)]
 mod tests {
     use sqlx::Connection;
@@ -191,24 +218,68 @@ mod tests {
     use super::*;
 
     #[test]
-    fn redact_url_masks_userinfo() {
-        assert_eq!(
-            redact_url("postgres://alice:hunter2@localhost:5432/proxy"),
-            "postgres://***@localhost:5432/proxy"
+    fn connect_error_address_with_secrets_shows_none_of_them() {
+        for address in [
+            "postgres://alice:se@cret@db.example:5432/proxy",
+            "postgres://alice@db.example:5432/proxy?password=se-cret",
+            "alice:se-cret db.example",
+        ] {
+            let shown = connect_error(address, sqlx::Error::PoolTimedOut).to_string();
+            assert!(!shown.contains("cret"), "{shown}");
+        }
+        let shown = connect_error(
+            "postgres://db.example:5432/proxy",
+            sqlx::Error::PoolTimedOut,
+        );
+        assert!(
+            shown
+                .to_string()
+                .contains("postgres://db.example:5432/proxy")
         );
     }
 
-    #[test]
-    fn redact_url_preserves_when_no_credentials() {
-        assert_eq!(
-            redact_url("postgres://localhost:5432/proxy"),
-            "postgres://localhost:5432/proxy"
-        );
+    const DEFAULT_SETTINGS: &str = "-c application_name=claude-proxy \
+         -c statement_timeout=30000ms -c idle_in_transaction_session_timeout=60s \
+         -c lock_timeout=5s -c jit=off -c plan_cache_mode=force_custom_plan \
+         -c synchronous_commit=off";
+
+    fn settings_for(query: &str, read_only: bool) -> anyhow::Result<String> {
+        let shape = PoolShape::single(DEFAULT_ACQUIRE_TIMEOUT, read_only);
+        let url = format!("postgres://localhost/proxy{query}");
+        let options = shaped_connect_options(&url, &shape)?;
+        Ok(options.get_options().unwrap_or_default().to_owned())
     }
 
     #[test]
-    fn redact_url_preserves_unknown_scheme_layouts() {
-        assert_eq!(redact_url("not a url"), "not a url");
+    fn shaped_connect_options_url_without_options_gives_every_default() -> anyhow::Result<()> {
+        assert_eq!(settings_for("", false)?, DEFAULT_SETTINGS);
+        assert_eq!(settings_for("?sslmode=disable", false)?, DEFAULT_SETTINGS);
+        Ok(())
+    }
+
+    #[test]
+    fn shaped_connect_options_url_sets_a_default_keeps_the_url_value() -> anyhow::Result<()> {
+        let others = DEFAULT_SETTINGS.replace(" -c lock_timeout=5s", "");
+        for (query, given) in [
+            ("?options[lock_timeout]=60s", "-c lock_timeout=60s"),
+            ("?options=-c%20lock_timeout%3D60s", "-c lock_timeout=60s"),
+            ("?options=-clock_timeout%3D60s", "-clock_timeout=60s"),
+            ("?options=--lock-timeout%3D60s", "--lock-timeout=60s"),
+        ] {
+            assert_eq!(settings_for(query, false)?, format!("{given} {others}"));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn shaped_connect_options_read_only_pool_stays_read_only_whatever_the_url_says()
+    -> anyhow::Result<()> {
+        let settings = settings_for("?options[default_transaction_read_only]=off", true)?;
+        assert!(
+            settings.ends_with(" -c default_transaction_read_only=on"),
+            "got: {settings}"
+        );
+        Ok(())
     }
 
     #[tokio::test]
@@ -233,7 +304,7 @@ mod tests {
             return Ok(());
         };
 
-        let pool = build_pool(&db.database_url).await?;
+        let pool = build_pool(&db.url_with_production_limits()?).await?;
 
         let app_name = sqlx::query_scalar!(r#"SELECT current_setting('application_name') AS "v!""#)
             .fetch_one(&pool)

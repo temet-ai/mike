@@ -79,6 +79,7 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
                     session_id,
                     k,
                     min_similarity,
+                    false,
                 )
                 .fetch_all(&self.pool)
                 .await?
@@ -94,6 +95,27 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
                 .await?
             };
             Ok(rows)
+        })
+        .await
+    }
+
+    pub async fn nearest_sessions_by_centroid(
+        self,
+        session_id: Uuid,
+        k: i64,
+        min_similarity: f64,
+    ) -> Result<Vec<SessionNeighbour>, PersistError> {
+        crate::metrics::time_db("nearest_sessions_by_centroid", async move {
+            Ok(sqlx::query_file_as!(
+                SessionNeighbour,
+                "src/store/persistence/session_embeddings/nearest_sessions_same_project.sql",
+                session_id,
+                k,
+                min_similarity,
+                true,
+            )
+            .fetch_all(&self.pool)
+            .await?)
         })
         .await
     }

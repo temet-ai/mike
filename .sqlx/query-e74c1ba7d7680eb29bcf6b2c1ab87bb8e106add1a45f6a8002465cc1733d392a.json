@@ -1,0 +1,71 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT source,\n                          embedding_model AS model,\n                          embedded_at,\n                          chunk_count,\n                          centroid IS NOT NULL AS \"has_centroid!\"\n                     FROM memory.session_embeddings\n                    WHERE session_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "source",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memory.session_embeddings",
+            "name": "source"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "model",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memory.session_embeddings",
+            "name": "embedding_model"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "embedded_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "memory.session_embeddings",
+            "name": "embedded_at"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "chunk_count",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "memory.session_embeddings",
+            "name": "chunk_count"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "has_centroid!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "e74c1ba7d7680eb29bcf6b2c1ab87bb8e106add1a45f6a8002465cc1733d392a"
+}

@@ -10,7 +10,7 @@ mod tests;
 pub(crate) use bootstrap::{
     FileState, overridden_by_environment, provenance, resolved_config_file,
 };
-pub use bootstrap::{observe_selected, render_sources, require_valid_config_file};
+pub use bootstrap::{observe_selected, render_sources};
 pub use command::{ImportEnvArgs, UserConfigArgs, UserConfigCommand, run};
 pub use file::ConfigFile;
 #[cfg(test)]

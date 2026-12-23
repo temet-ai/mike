@@ -71,6 +71,17 @@
       },
       {
         "ordinal": 6,
+        "name": "related_by",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "state.session_judge_effects",
+            "name": "related_by"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
         "name": "latest!",
         "type_info": "Bool",
         "origin": "Expression"
@@ -90,6 +101,7 @@
       false,
       false,
       false,
+      true,
       null
     ]
   },

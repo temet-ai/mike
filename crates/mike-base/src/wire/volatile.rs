@@ -1,10 +1,10 @@
-use regex::Regex;
+use regex::RegexSet;
 
 #[derive(Debug, Clone)]
 pub struct VolatilePattern {
     pub id: i64,
     pub name: String,
-    pub pattern: Regex,
+    pub pattern: RegexSet,
     pub applies_to_block_index: u8,
     pub enabled: bool,
 }

@@ -1,9 +1,8 @@
 use std::sync::Arc;
 
-use arc_swap::ArcSwap;
-use regex::Regex;
-
+use crate::bounded_regex::bounded_regex;
 use crate::store::persistence::PersistError;
+use arc_swap::ArcSwap;
 
 pub use crate::store::persistence::volatile::VolatilePatternRow;
 pub use crate::wire::volatile::{VolatilePattern, strip_volatile_lines};
@@ -34,7 +33,7 @@ impl VolatilePatternCache {
 }
 
 pub fn compile_row(row: &VolatilePatternRow) -> Result<VolatilePattern, PersistError> {
-    let pattern = Regex::new(&row.pattern).map_err(|err| {
+    let pattern = bounded_regex(&row.pattern).build().map_err(|err| {
         PersistError::DataInvariant(format!(
             "volatile_line_patterns row id={id} name={name:?}: invalid regex {pat:?}: {err}",
             id = row.id,
@@ -56,13 +55,16 @@ mod tests {
     use super::*;
 
     fn pat(name: &str, regex: &str, block_index: u8, enabled: bool) -> Option<VolatilePattern> {
-        Regex::new(regex).ok().map(|pattern| VolatilePattern {
-            id: 0,
-            name: name.to_string(),
-            pattern,
-            applies_to_block_index: block_index,
-            enabled,
-        })
+        bounded_regex(regex)
+            .build()
+            .ok()
+            .map(|pattern| VolatilePattern {
+                id: 0,
+                name: name.to_string(),
+                pattern,
+                applies_to_block_index: block_index,
+                enabled,
+            })
     }
 
     fn pats(specs: &[(&str, &str, u8, bool)]) -> anyhow::Result<Vec<VolatilePattern>> {
@@ -73,6 +75,28 @@ mod tests {
                     .ok_or_else(|| anyhow::anyhow!("invalid test regex {regex:?}"))
             })
             .collect()
+    }
+
+    #[test]
+    fn compile_row_pattern_too_large_once_compiled_is_refused() {
+        let now = chrono::DateTime::UNIX_EPOCH;
+        let row = VolatilePatternRow {
+            id: 7,
+            name: "long date".to_owned(),
+            pattern: "(?:(?:(?:a?){99}){99}){9}b".to_owned(),
+            applies_to_block_index: 2,
+            enabled: true,
+            notes: None,
+            created_at: now,
+            updated_at: now,
+        };
+        let refused = compile_row(&row).map(|pattern| pattern.name);
+        assert!(
+            refused
+                .as_ref()
+                .is_err_and(|e| e.to_string().contains("long date")),
+            "{refused:?}"
+        );
     }
 
     #[test]

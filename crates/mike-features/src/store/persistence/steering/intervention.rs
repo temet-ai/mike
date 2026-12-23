@@ -149,6 +149,8 @@ impl crate::store::persistence::steerer_repo::SteererDb<'_> {
                             AND r.human_prompt NOT LIKE '%Cross-session message from%'
                             AND r.human_prompt NOT LIKE '%The user stepped away and is coming back%'
                             AND r.human_prompt NOT LIKE '%Steering note from the operator''s proxy:%'
+                            AND NOT (r.human_prompt LIKE '%Respond with TEXT ONLY. Do NOT call any tools.%'
+                                     AND r.human_prompt LIKE '%Your task is to create a detailed summary of%')
                           LIMIT 1
                      ) sub ON true
                     WHERE i.uuid = $1"#,

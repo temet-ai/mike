@@ -30,9 +30,9 @@ pub struct SupplyCapture<'a> {
     pub request_id: RequestId,
     pub session_id: &'a str,
     pub original: &'a Bytes,
-    pub sent: &'a Bytes,
     pub proxy_lessons: &'a [i64],
     pub proxy_topics: &'a [String],
+    pub proxy_cards: &'a [String],
     pub project_id: Option<i64>,
     pub starts_context: bool,
     pub continues: bool,
@@ -128,10 +128,6 @@ pub fn hooks_in(cell: &LessonHookCell) -> &dyn LessonHooks {
 impl AppState {
     pub fn lesson_hooks(&self) -> &dyn LessonHooks {
         hooks_in(&self.lesson_hooks)
-    }
-
-    pub fn shared_lesson_hooks(&self) -> Option<Arc<dyn LessonHooks>> {
-        self.lesson_hooks.get().cloned()
     }
 
     pub fn install_lesson_hooks(&self, hooks: Arc<dyn LessonHooks>) {

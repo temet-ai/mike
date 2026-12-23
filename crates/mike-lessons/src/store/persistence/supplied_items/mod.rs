@@ -2,7 +2,7 @@ use chrono::{DateTime, Utc};
 use serde::Serialize;
 use uuid::Uuid;
 
-use crate::lesson_cache::Choice;
+use crate::lesson_cache::{Choice, UseEstimate};
 use crate::store::persistence::PersistError;
 use crate::wire::genuine::PromptAuthor;
 
@@ -19,6 +19,8 @@ pub use span::{SpanTurn, TOOL_LINE_BYTES, cut_bytes, tool_line};
 #[cfg(test)]
 mod context_tests;
 #[cfg(test)]
+mod repeat_tests;
+#[cfg(test)]
 mod span_tests;
 #[cfg(test)]
 pub mod tests;
@@ -29,6 +31,7 @@ pub struct SuppliedLesson {
     pub route: &'static str,
     pub score: Option<f64>,
     pub choice: Option<Choice>,
+    pub supplies: Option<i32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,6 +56,7 @@ impl Placement {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CarriedCard {
     pub hash: String,
+    pub copies: i32,
     pub added_by_proxy: bool,
 }
 
@@ -248,6 +252,22 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
             .iter()
             .map(|l| l.choice.and_then(|choice| choice.situation).map(f64::from))
             .collect();
+        let estimates: Vec<Option<UseEstimate>> = lessons
+            .iter()
+            .map(|l| l.choice.and_then(|choice| choice.estimate))
+            .collect();
+        let probabilities: Vec<Option<f64>> =
+            estimates.iter().map(|e| e.map(|e| e.probability)).collect();
+        let fans: Vec<Option<i32>> = estimates
+            .iter()
+            .map(|e| e.map(|e| i32::try_from(e.fan).unwrap_or(i32::MAX)))
+            .collect();
+        let calibrations: Vec<Option<i64>> = estimates
+            .iter()
+            .map(|e| e.and_then(|e| e.calibration))
+            .collect();
+        let by_words: Vec<Option<bool>> = estimates.iter().map(|e| e.map(|e| e.by_words)).collect();
+        let supplies: Vec<Option<i32>> = lessons.iter().map(|l| l.supplies).collect();
         crate::metrics::time_db("record_supplied_lessons", async move {
             let done = sqlx::query_file!(
                 "src/store/persistence/supplied_items/record_lessons.sql",
@@ -259,6 +279,11 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                 placement.fresh(),
                 &rules as &[Option<String>],
                 &situations as &[Option<f64>],
+                &probabilities as &[Option<f64>],
+                &fans as &[Option<i32>],
+                &calibrations as &[Option<i64>],
+                &by_words as &[Option<bool>],
+                &supplies as &[Option<i32>],
             )
             .execute(self.pool())
             .await?;
@@ -302,12 +327,14 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         request_id: i64,
         session: Uuid,
         cards: &[CarriedCard],
+        placement: Placement,
     ) -> Result<u64, PersistError> {
         if cards.is_empty() {
             return Ok(0);
         }
         let hashes: Vec<String> = cards.iter().map(|c| c.hash.clone()).collect();
         let proxy: Vec<bool> = cards.iter().map(|c| c.added_by_proxy).collect();
+        let copies: Vec<i32> = cards.iter().map(|c| c.copies).collect();
         crate::metrics::time_db("record_supplied_cards", async move {
             let done = sqlx::query_file!(
                 "src/store/persistence/supplied_items/record_cards.sql",
@@ -315,6 +342,8 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                 &hashes,
                 &proxy,
                 session,
+                &copies,
+                placement.continues,
             )
             .execute(self.pool())
             .await?;

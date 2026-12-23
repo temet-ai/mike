@@ -20,10 +20,7 @@ pub struct DependentsWritten {
 }
 
 pub fn claude_code_prompt_id(req: &InterceptedRequest) -> Option<&str> {
-    req.request_headers
-        .iter()
-        .find(|(name, _)| name == "x-claude-code-prompt-id")
-        .map(|(_, value)| value.as_str())
+    crate::extract::headers::prompt_id(&req.request_headers)
 }
 
 pub async fn write_dependents(

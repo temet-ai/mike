@@ -123,6 +123,7 @@ impl RollupTimes {
 }
 
 impl crate::store::persistence::proxy_repo::ProxyDb<'_> {
+    #[cfg(any(test, feature = "test-seams"))]
     pub async fn record_remote_control_call(
         self,
         call: RemoteControlCall<'_>,

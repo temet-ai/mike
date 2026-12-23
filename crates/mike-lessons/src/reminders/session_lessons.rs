@@ -36,10 +36,12 @@ impl CountedLessons {
     }
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 pub async fn apply_session_lessons(req: SessionLessonsRequest<'_>) -> RemindersOutcome {
     apply_session_lessons_with_floor(req, &[], None).await
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 pub async fn apply_session_lessons_with_floor(
     req: SessionLessonsRequest<'_>,
     captured_prompts: &[String],
@@ -119,6 +121,7 @@ pub async fn apply_session_lessons_counted(
             query: &query,
             limit: cfg.max_lessons_to_inject,
             audience,
+            topic_only: recall_injector_enabled.then(|| snapshot.topic_withheld.as_ref()),
         },
     );
     tally.ranked(&selection);

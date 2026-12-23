@@ -298,14 +298,14 @@ impl OpenRouterClient {
                 if e.is_timeout() {
                     LlmError::Timeout
                 } else {
-                    LlmError::Transport(e.to_string())
+                    LlmError::Transport(e.without_url().to_string())
                 }
             })?;
         let status = resp.status().as_u16();
         let body = resp
             .text()
             .await
-            .map_err(|e| LlmError::Transport(e.to_string()))?;
+            .map_err(|e| LlmError::Transport(e.without_url().to_string()))?;
         Ok(Sent { status, body })
     }
 

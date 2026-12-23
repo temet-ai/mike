@@ -22,7 +22,7 @@ pub use answer::{NearMissLearning, RecallAnswer, answer_recall, answer_recall_wi
 use bytes::Bytes;
 use serde_json::Value;
 
-use crate::conversation::{ContinuedReply, NO_REPLY};
+use crate::conversation::ContinuedReply;
 use crate::injection::Refusal;
 use crate::lazy_sections::has_thinking_blocks;
 use crate::llm::decisions::env::DecisionEnv;
@@ -59,8 +59,9 @@ pub struct RecallInjectionRequest<'a> {
     pub push_deps: &'a PushDeps,
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 pub async fn apply_recall_injection(req: RecallInjectionRequest<'_>) -> RecallOutcome {
-    apply_recall_injection_with(req, None, &NO_REPLY).await
+    apply_recall_injection_with(req, None, &crate::conversation::NO_REPLY).await
 }
 
 pub async fn apply_recall_injection_with(

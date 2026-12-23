@@ -3,6 +3,7 @@ use bytes::Bytes;
 use crate::extract::request::TurnOrigin;
 use crate::features_settings::RemindersOverlay;
 use crate::held_blocks::BlockKey;
+use crate::lesson_cache::supply_hold::{self, LessonNews};
 use crate::lesson_delivery::audience;
 use crate::lesson_delivery::holdings::spawn_record_holdings;
 use crate::lesson_delivery::supply_tally::spawn_record_supply;
@@ -30,8 +31,9 @@ fn hold(
     ctx: &StageContext<'_>,
     route: &'static str,
     lessons: &[(i64, i32)],
-    carrier: Option<&BlockKey>,
+    (news, carrier): (LessonNews, Option<&BlockKey>),
 ) {
+    supply_hold::note_lessons(ctx.session_id, lessons, news);
     let holdings = ctx.lesson_snapshot.relevance.holdings();
     let fresh = match carrier {
         Some(key) => holdings.hold_carried(ctx.session_id, lessons, key),
@@ -65,7 +67,9 @@ fn record_injected(ctx: &StageContext<'_>, outcome: &RemindersOutcome) {
         ctx.project_id,
         source_finding_ids,
     );
-    hold(ctx, "proxy", &given, lessons_block(reminder_text).as_ref());
+    let carrier = lessons_block(reminder_text);
+    let news = LessonNews::Supplied(Some(ctx.request_id.as_u64()));
+    hold(ctx, "proxy", &given, (news, carrier.as_ref()));
 }
 
 fn record_already_present(ctx: &StageContext<'_>, body: &mut StageBody) {
@@ -77,7 +81,7 @@ fn record_already_present(ctx: &StageContext<'_>, body: &mut StageBody) {
     }
     let tagged =
         crate::lesson_delivery::tagged_in_body(ctx.lesson_snapshot, ctx.project_id, body.body());
-    hold(ctx, "body", &tagged, None);
+    hold(ctx, "body", &tagged, (LessonNews::Seen, None));
     let present = crate::lesson_delivery::already_present_ids(
         ctx.lesson_snapshot,
         ctx.session_id,

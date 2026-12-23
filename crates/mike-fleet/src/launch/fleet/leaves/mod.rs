@@ -35,9 +35,10 @@ pub use judge::{
 pub use judge_pass::pass as judge_reports;
 pub use pass::pass;
 pub use pass::{ModelSolver, Solver, decisions_for};
+#[cfg(any(test, feature = "test-seams"))]
+pub use report_judge::judge_report;
 pub use report_judge::{
-    FAILS_BEFORE_A_PROBLEM, ReportToJudge, earlier_rounds, judge_report, repeatedly_failed,
-    tell_seat,
+    FAILS_BEFORE_A_PROBLEM, ReportToJudge, earlier_rounds, repeatedly_failed, tell_seat,
 };
 pub use solver::{Dossier, SolverBrief, TaskTrail, brief, dossier};
 

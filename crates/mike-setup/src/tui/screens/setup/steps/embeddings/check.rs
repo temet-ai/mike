@@ -3,6 +3,7 @@ use std::time::Duration;
 use serde::Deserialize;
 
 use crate::analysis::embeddings::{EmbeddingConfig, EmbeddingService};
+use crate::config::load::redact_url;
 use crate::db_provision::{Call, Runner, SystemRunner};
 use crate::finding::Finding;
 use crate::tui::client::{ApiClient, CapabilityState};
@@ -62,14 +63,15 @@ pub(super) async fn embed_once(url: &str, model: &str) -> Result<usize, String> 
 }
 
 pub(super) async fn fetch_one(url: &str, model: &str) -> Finding {
+    let shown = redact_url(url);
     match embed_once(url, model).await {
         Ok(width) if width == VECTOR_WIDTH => Finding::ok(format!(
-            "Fetched one embedding of {width} numbers from {url} with the model {model}."
+            "Fetched one embedding of {width} numbers from {shown} with the model {model}."
         )),
         Ok(width) => Finding::failed(format!(
-            "{url} returned {width} numbers for one text, but mike stores vectors of {VECTOR_WIDTH}. Choose a model that returns {VECTOR_WIDTH}."
+            "{shown} returned {width} numbers for one text, but mike stores vectors of {VECTOR_WIDTH}. Choose a model that returns {VECTOR_WIDTH}."
         )),
-        Err(why) => Finding::failed(format!("Fetching one embedding from {url} failed: {why}")),
+        Err(why) => Finding::failed(format!("Fetching one embedding from {shown} failed: {why}")),
     }
 }
 

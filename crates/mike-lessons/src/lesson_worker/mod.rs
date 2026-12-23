@@ -32,9 +32,7 @@ use tokio_util::sync::CancellationToken;
 use crate::analysis::EmbeddingService;
 use crate::lessons_settings::LessonWorkerConfig;
 use crate::state::AppState;
-use crate::store::persistence::lessons_repo::LessonsPersist as _;
-use crate::store::persistence::project_work::Purpose;
-use crate::store::persistence::{PersistError, PersistHandle};
+use crate::store::persistence::PersistHandle;
 use crate::worker_roles::LESSON_UPKEEP;
 use crate::worker_state::{Cadence, DueReason, Ran, Skip, WorkerRecord, WorkerSpec};
 
@@ -162,6 +160,7 @@ impl LessonWorker {
     }
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 pub async fn refresh_lesson_cache(state: &AppState) {
     let Some(persist) = state.persist.as_ref() else {
         return;
@@ -169,7 +168,11 @@ pub async fn refresh_lesson_cache(state: &AppState) {
     refresh::refresh_lesson_cache_inner(persist, &state.lesson_cache).await;
 }
 
-pub async fn nightly_once(state: &AppState) -> Result<(), PersistError> {
+#[cfg(any(test, feature = "test-seams"))]
+pub async fn nightly_once(state: &AppState) -> Result<(), crate::store::persistence::PersistError> {
+    use crate::store::persistence::lessons_repo::LessonsPersist as _;
+    use crate::store::persistence::project_work::Purpose;
+
     let Some(persist) = state.persist.as_ref() else {
         return Ok(());
     };
@@ -190,7 +193,8 @@ pub async fn nightly_once(state: &AppState) -> Result<(), PersistError> {
     Ok(())
 }
 
-pub async fn gc_once(state: &AppState) -> Result<(), PersistError> {
+#[cfg(any(test, feature = "test-seams"))]
+pub async fn gc_once(state: &AppState) -> Result<(), crate::store::persistence::PersistError> {
     if let Some(persist) = state.persist.as_ref() {
         gc::run_gc(persist).await?;
     }

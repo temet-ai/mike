@@ -61,15 +61,6 @@ pub enum NoteOrder {
     OldestFirst,
 }
 
-impl NoteOrder {
-    pub fn sql_direction(self) -> &'static str {
-        match self {
-            NoteOrder::NewestFirst => "DESC",
-            NoteOrder::OldestFirst => "ASC",
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy)]
 pub struct SessionNoteFilter<'a> {
     pub kind: Option<&'a str>,

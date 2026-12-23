@@ -1,4 +1,5 @@
 use super::*;
+use crate::config::load::redact_url;
 use crate::llm::agy::{self, AgyLogin};
 use crate::llm::codex::{self, CodexLogin};
 use crate::llm::model_ref::{ModelRef, Provider};
@@ -135,7 +136,7 @@ async fn available_detail(state: &AppState, provider: Provider) -> String {
         },
         Provider::Local => format!(
             "A local OpenAI-compatible server is configured at {}",
-            state.in_force.settings().llm_local_url
+            redact_url(&state.in_force.settings().llm_local_url)
         ),
         Provider::Agy => match agy::login_status(agy::DEFAULT_BIN).await {
             AgyLogin::SignedIn(quota) if !quota.is_empty() => {

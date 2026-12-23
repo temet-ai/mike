@@ -288,6 +288,19 @@ async fn rerank_when_nothing_listens_returns_http_error_naming_the_url() -> anyh
 }
 
 #[tokio::test]
+async fn rerank_address_with_credentials_shows_none_of_them() {
+    let url = REFUSED_URL.replace("://", "://ada:se-cret@");
+    let service = RerankService::new(&enabled(&url));
+
+    let failed = service.rerank("query", &documents(2), allow_all).await;
+    let refused = service.rerank("query", &documents(2), |_| false).await;
+    let health = service.health().await;
+
+    let shown = format!("{failed:?} {refused:?} {health:?} {:?}", service.status());
+    assert!(!shown.contains("se-cret"), "{shown}");
+}
+
+#[tokio::test]
 async fn health_when_server_answers_200_is_ready() -> anyhow::Result<()> {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
