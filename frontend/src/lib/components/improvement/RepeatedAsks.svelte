@@ -11,7 +11,7 @@ groups shows one line saying so.
 	import type { RepeatsResponse } from '$lib/api/improvement';
 	import PartPlaceholder from './PartPlaceholder.svelte';
 	import RepeatedAskGroup from './RepeatedAskGroup.svelte';
-	import { scaleMax } from './repeatedAsks';
+	import { ageNote, scaleMax } from './repeatedAsks';
 
 	interface Props {
 		repeats: RepeatsResponse | null;
@@ -25,6 +25,7 @@ groups shows one line saying so.
 
 	const groups = $derived(repeats?.groups ?? []);
 	const max = $derived(scaleMax(groups));
+	const age = $derived(repeats ? ageNote(repeats.computed_at, now) : null);
 </script>
 
 {#if error}
@@ -36,11 +37,12 @@ groups shows one line saying so.
 {:else if groups.length === 0}
 	<p class="ra-empty">
 		Nothing you have said three times in the last {repeats?.weeks ?? 12} weeks.
+		{age}
 	</p>
 {:else if repeats}
 	<p class="ra-scope">
 		From {repeats.turns} of your messages the judge labelled Corrected or Redirected in the last {repeats.weeks}
-		weeks.
+		weeks. {age}
 	</p>
 	<div class="ra-list edge mech-group" data-slot="repeated-asks">
 		{#each groups as group (group.id)}
