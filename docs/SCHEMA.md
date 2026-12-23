@@ -7895,7 +7895,7 @@ true statement (the operator confirmed them) and changes no future label set's v
 
 ### `eval.repeat_pair_answers`
 
-Added by `20261231218000_eval_repeats_kept.sql`. Whether two of the operator's messages ask for the same thing, as the decision point `repeats_group` answered it, for "What you keep saying" on `/sessions/improvement`. Written and read by `store/persistence/improvement/repeats_kept.rs`. An answer counts for its two texts in whatever turns they stand; it is found by the texts and the question, so a changed text or question is asked again. Two versions of mike with different question sets each keep their own answer.
+Added by `20261231223000_eval_repeats_kept.sql`. Whether two of the operator's messages ask for the same thing, as the decision point `repeats_group` answered it, for "What you keep saying" on `/sessions/improvement`. Written and read by `store/persistence/improvement/repeats_kept.rs`. An answer counts for its two texts in whatever turns they stand; it is found by the texts and the question, so a changed text or question is asked again. Two versions of mike with different question sets each keep their own answer.
 
 | Column | Definition |
 |---|---|
@@ -7911,7 +7911,7 @@ Index: `idx_repeat_pair_answers_turn_b` `(turn_b_id)`, for the cascade.
 
 ### `eval.repeat_results`
 
-Added by `20261231218000_eval_repeats_kept.sql`. The last result of `GET /api/improvement/repeats` as the page asks for it, so one row, with the operator's messages whole. The page is answered from it; a renewal runs behind once it is 15 minutes old.
+Added by `20261231223000_eval_repeats_kept.sql`. The last result of `GET /api/improvement/repeats` as the page asks for it, so one row, with the operator's messages whole. The page is answered from it; a renewal runs behind once it is 15 minutes old.
 
 | Column | Definition |
 |---|---|
