@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM overrides.injected_replay_records\n                  WHERE machine_uuid = $1\n                    AND lane = $2\n                    AND message_identity = ANY($3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7f7c2f40ab5c672f6a78341ebdb3acc24c222918d80cc41c62dd1cea39a52122"
+}

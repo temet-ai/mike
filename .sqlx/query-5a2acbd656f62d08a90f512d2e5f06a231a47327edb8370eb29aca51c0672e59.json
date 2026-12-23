@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO overrides.injected_replay_records (machine_uuid, lane, message_identity, tail)\n                 SELECT $1, $2, record.identity, record.tail\n                   FROM unnest($3::bigint[], $4::bytea[]) AS record(identity, tail)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Int8Array",
+        "ByteaArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5a2acbd656f62d08a90f512d2e5f06a231a47327edb8370eb29aca51c0672e59"
+}
