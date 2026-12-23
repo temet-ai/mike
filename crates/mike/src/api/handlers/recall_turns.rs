@@ -1,4 +1,5 @@
 use super::*;
+use crate::search_events::Asked;
 use crate::store::persistence::knowledge_repo::KnowledgePersist as _;
 use crate::store::persistence::project_knowledge::ProjectIdentity;
 use crate::web_base::detail::Detail;
@@ -67,6 +68,7 @@ async fn answer_recall(
     state: AppState,
     body: RecallSimilarTurnsBody,
 ) -> Result<Json<RecallSimilarTurnsResponse>, Response> {
+    let asked = Asked::now(body.session_id.as_deref());
     let Some(handle) = state.persist() else {
         return Err(persist_unavailable_response());
     };
@@ -126,7 +128,7 @@ async fn answer_recall(
     add_answers(handle, &mut turns).await;
     crate::search_events::record_turn_recall(
         &state.knowledge_state(),
-        body.session_id.as_deref(),
+        asked,
         &body.query,
         &turns,
         &rerank,
