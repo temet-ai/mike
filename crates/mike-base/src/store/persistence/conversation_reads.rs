@@ -43,20 +43,30 @@ impl PersistHandle {
         .await?)
     }
 
-    pub async fn prompts_before(&self, request_id: i64) -> Result<Vec<String>, PersistError> {
+    pub async fn prompts_before(
+        &self,
+        session_db_id: i64,
+        request_id: i64,
+        text: &str,
+        previous_message_id: Option<&str>,
+    ) -> Result<Vec<String>, PersistError> {
         Ok(sqlx::query_scalar!(
-            "SELECT r.human_prompt
-               FROM requests.requests asked
-               JOIN requests.requests r ON r.session_id = asked.session_id AND r.id < asked.id
-              WHERE asked.id = $1
+            "SELECT r.human_prompt FROM requests.requests r
+              WHERE r.session_id = $1 AND r.id < $2
                 AND r.turn_origin_id IN (1, 6) AND r.claude_code_agent_id IS NULL
                 AND NOT r.is_tool_loop AND r.human_prompt <> ''
-                AND (r.human_prompt = asked.human_prompt
-                     AND r.predecessor_request_id = asked.predecessor_request_id) IS NOT TRUE
+                AND (r.human_prompt = $3 AND r.predecessor_request_id = (
+                        SELECT rr.request_id FROM responses.responses rr
+                         WHERE rr.upstream_message_id = $4
+                         ORDER BY rr.request_id DESC
+                         LIMIT 1)) IS NOT TRUE
               GROUP BY r.human_prompt, r.predecessor_request_id
               ORDER BY max(r.id) DESC
-              LIMIT $2",
+              LIMIT $5",
+            session_db_id,
             request_id,
+            text,
+            previous_message_id,
             EARLIER_PROMPTS_READ,
         )
         .fetch_all(&self.pool)
@@ -65,13 +75,15 @@ impl PersistHandle {
 
     pub async fn scheduled_before(
         &self,
+        session_db_id: i64,
         request_id: i64,
     ) -> Result<Vec<(String, String)>, PersistError> {
         let rows = sqlx::query!(
             r#"SELECT u.tool_name, u.input->>'prompt' AS "prompt!" FROM tools.uses u
-              WHERE u.session_id = (SELECT session_id FROM requests.requests WHERE id = $1)
-                AND u.request_id < $1 AND u.tool_name IN ('CronCreate', 'ScheduleWakeup')
+              WHERE u.session_id = $1 AND u.request_id < $2
+                AND u.tool_name IN ('CronCreate', 'ScheduleWakeup')
                 AND u.input ? 'prompt'"#,
+            session_db_id,
             request_id,
         )
         .fetch_all(&self.pool)

@@ -1,4 +1,5 @@
-use crate::llm::text_origin::captured::Arrival;
+use crate::llm::text_origin::Captured;
+use crate::llm::text_origin::captured::{Arrival, captured_before};
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::{
     acquire_ephemeral_db, seed_captured_request, seed_project,
@@ -33,7 +34,7 @@ async fn continuation_after(persist: &PersistHandle, first: i64) -> anyhow::Resu
 }
 
 #[tokio::test]
-async fn captured_retried_continuation_reads_each_earlier_prompt_once_and_the_scheduler()
+async fn captured_retried_continuation_not_written_yet_reads_earlier_prompts_once_and_the_scheduler()
 -> anyhow::Result<()> {
     let db = acquire_ephemeral_db()
         .await?
@@ -57,14 +58,27 @@ async fn captured_retried_continuation_reads_each_earlier_prompt_once_and_the_sc
     .bind(PROMPT)
     .execute(persist.pool())
     .await?;
-    continuation_after(&persist, first).await?;
-    let (request_id, body) = continuation_after(&persist, first).await?;
-    let arrival = Arrival {
-        request_id,
+    sqlx::query(
+        "INSERT INTO responses.responses (request_id, response_status, upstream_message_id, completed_at)
+         VALUES ($1, 200, 'msg_first', now())",
+    )
+    .bind(first)
+    .execute(persist.pool())
+    .await?;
+    let session_db_id =
+        sqlx::query_scalar("SELECT session_id FROM requests.requests WHERE id = $1")
+            .bind(first)
+            .fetch_one(persist.pool())
+            .await?;
+    let (_, body) = continuation_after(&persist, first).await?;
+    let not_written_yet = Arrival {
+        session_db_id,
+        request_id: i64::MAX,
+        text: PROMPT,
         body: &body,
     };
 
-    let captured = super::captured(&persist, &arrival).await;
+    let captured = captured_before(&persist, &not_written_yet, async { None }).await;
     let latest = persist.latest_prompts(session.parse()?, 4).await?;
     let signals = crate::llm::text_origin::signals_with(&body, PROMPT, &captured);
     let prior = crate::llm::text_origin::prior_with(&body, &captured);
@@ -74,6 +88,18 @@ async fn captured_retried_continuation_reads_each_earlier_prompt_once_and_the_sc
     assert_eq!(signals.sent_before, 1);
     assert_eq!(signals.scheduled_by.as_deref(), Some("ScheduleWakeup"));
     assert_eq!(prior.user_message, PROMPT);
+
+    let (request_id, _) = continuation_after(&persist, first).await?;
+    let written = Arrival {
+        request_id,
+        ..not_written_yet
+    };
+    assert_eq!(super::captured(&persist, &written).await, captured);
+    let full = Arrival {
+        body: b"{}",
+        ..not_written_yet
+    };
+    assert_eq!(super::captured(&persist, &full).await, Captured::default());
     db.cleanup().await?;
     Ok(())
 }

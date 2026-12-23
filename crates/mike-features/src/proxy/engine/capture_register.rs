@@ -366,7 +366,9 @@ fn spawn_text_origin(
     let store = std::sync::Arc::clone(&state.store);
     crate::observability::spans::spawn_tracked(&state.tracker, async move {
         let arrival = Arrival {
+            session_db_id,
             request_id,
+            text: &text,
             body: &body,
         };
         let reply = async { store.read().await.continued_reply(&body).value().cloned() };

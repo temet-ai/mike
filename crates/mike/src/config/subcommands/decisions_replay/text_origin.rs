@@ -58,12 +58,14 @@ async fn ready(persist: &PersistHandle, record: Labelled) -> Option<Ready> {
         .ok()
         .flatten()?
         .bytes;
+    let text = current_text(&body);
     let arrival = Arrival {
+        session_db_id: record.session_id.unwrap_or_default(),
         request_id: record.request_id?,
+        text: &text,
         body: &body,
     };
     let captured = super::text_origin_captured::captured(persist, &arrival).await;
-    let text = current_text(&body);
     let prior = prior_with(&body, &captured);
     let before = decided_before(&record);
     let expected = expected(&record, &before)?;

@@ -1,6 +1,6 @@
 use serde_json::json;
 
-use super::{Captured, continues, prior_with, signals_with};
+use super::{Captured, prior_with, signals_with};
 
 const PROMPT: &str = "check the nightly run";
 
@@ -25,7 +25,6 @@ fn text_origin_captured_continuation_takes_prompts_reply_and_schedulers_from_the
     let prior = prior_with(&body, &captured);
     let signals = signals_with(&body, PROMPT, &captured);
 
-    assert!(continues(&body));
     assert_eq!(prior.user_message, PROMPT);
     assert_eq!(
         prior.assistant_reply,
@@ -33,11 +32,4 @@ fn text_origin_captured_continuation_takes_prompts_reply_and_schedulers_from_the
     );
     assert_eq!(signals.sent_before, 1);
     assert_eq!(signals.scheduled_by.as_deref(), Some("ScheduleWakeup"));
-}
-
-#[test]
-fn text_origin_captured_full_body_is_left_to_the_body() {
-    let body = json!({"messages": [{"role": "user", "content": PROMPT}]}).to_string();
-
-    assert!(!continues(body.as_bytes()));
 }

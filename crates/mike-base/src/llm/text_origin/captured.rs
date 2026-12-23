@@ -10,10 +10,6 @@ pub struct Captured {
     pub scheduled: Vec<(String, String)>,
 }
 
-pub fn continues(body: &[u8]) -> bool {
-    ThreadLink::from_body(body).is_some_and(|link| link.continues())
-}
-
 pub fn prior_with(body: &[u8], captured: &Captured) -> Prior {
     let mut prior = prior_context(body);
     if prior.user_message.is_empty()
@@ -44,8 +40,11 @@ pub fn signals_with(body: &[u8], text: &str, captured: &Captured) -> Signals {
     found
 }
 
+#[derive(Clone, Copy)]
 pub struct Arrival<'a> {
+    pub session_db_id: i64,
     pub request_id: i64,
+    pub text: &'a str,
     pub body: &'a [u8],
 }
 
@@ -54,12 +53,14 @@ pub async fn captured_before(
     arrival: &Arrival<'_>,
     continued_reply: impl Future<Output = Option<serde_json::Value>>,
 ) -> Captured {
-    if !continues(arrival.body) {
+    let Some(link) = ThreadLink::from_body(arrival.body).filter(ThreadLink::continues) else {
         return Captured::default();
-    }
+    };
+    let (session, request) = (arrival.session_db_id, arrival.request_id);
+    let previous = link.previous_message_id.as_deref();
     let (prompts, scheduled, reply) = tokio::join!(
-        persist.prompts_before(arrival.request_id),
-        persist.scheduled_before(arrival.request_id),
+        persist.prompts_before(session, request, arrival.text, previous),
+        persist.scheduled_before(session, request),
         continued_reply,
     );
     Captured {
