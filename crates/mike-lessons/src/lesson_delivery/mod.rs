@@ -9,6 +9,8 @@ pub mod hooks;
 pub mod origin;
 pub mod prompt_context;
 pub mod select;
+#[cfg(test)]
+mod shared_withheld_tests;
 pub mod standing_file;
 pub mod supplied;
 pub mod supply_tally;

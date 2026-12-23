@@ -162,11 +162,12 @@ keeps its text. A lesson the operator wrote for one project is compared only wit
 
 A lesson whose finds all come from one project stays in it. When they come from two or more projects,
 or from a session without one, the lesson is shared: its topic becomes `shared:<topic>`
-(`shared:before-stopping` when it had none), and every project gets it. The prompts say that the text
-is the session's own finding, so a lesson from it does not claim that the operator said anything. Finds
-have their own daily call limit, `finish_check_lessons.max_per_day` (default `100`, `0` reads none).
-`mike finish-check-lessons` prints the groups, the lessons it would write, the distances and what the
-model refused, and writes nothing.
+(`shared:before-stopping` when it had none), and every project gets it. While `recall_injector`
+is on, it is left out on a machine where one of the user's own rules already says it. The prompts say
+that the text is the session's own finding, so a lesson from it does not claim that the operator said
+anything. Finds have their own daily call limit, `finish_check_lessons.max_per_day` (default `100`, `0`
+reads none). `mike finish-check-lessons` prints the groups, the lessons it would write, the distances
+and what the model refused, and writes nothing.
 
 **Automatic promotion:** a lesson candidate starts at stage `raw`. Once its backing evidence (the
 original correction plus every reinforcing one) reaches `judge_lessons.auto_promote_min_evidence`
