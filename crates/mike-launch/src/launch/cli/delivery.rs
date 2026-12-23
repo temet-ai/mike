@@ -1,3 +1,4 @@
+use crate::launch::request::prompt_argument;
 use crate::launch::{BriefMode, LaunchError, LaunchOutput, LaunchSpec, Surface};
 
 pub const PROMPT_WAIT_MS: u64 = 30_000;
@@ -16,7 +17,7 @@ impl Delivery {
             },
             Some(staged) if !prompt_in_argv => {
                 let mut args = spec.args.clone();
-                if args.last() == Some(&staged.delivered) {
+                if args.last() == Some(&prompt_argument(&staged.delivered)) {
                     args.pop();
                 }
                 Self {
