@@ -2,8 +2,8 @@
 @component
 Keeps the room of one part of "What the judge did" until its content is there: the height it had
 when it was last drawn (`partRoom.ts`), so nothing under it moves while it loads. One that failed
-keeps the same room, but never more than one screen: that is enough for nothing in sight to move, and
-no long gap is left. Once the part has arrived it takes its own height, kept for the next visit.
+keeps it too, unless it is taller than the screen: what is under it is out of sight then, and a long
+gap would hide it. Once the part has arrived it takes its own height, kept for the next visit.
 -->
 <script lang="ts">
 	import { untrack, type Snippet } from 'svelte';
@@ -19,7 +19,7 @@ no long gap is left. Once the part has arrived it takes its own height, kept for
 	const { part, arrived, failed, children }: Props = $props();
 
 	const room = untrack(() => roomFor(part));
-	const kept = $derived(arrived ? undefined : failed ? `min(${room}px, 100dvh)` : `${room}px`);
+	const keepsRoom = $derived(!arrived && !(failed && room > window.innerHeight));
 	let element = $state<HTMLElement | null>(null);
 
 	// Only the height it arrives with is kept, not one from a row the operator opened.
@@ -35,7 +35,12 @@ no long gap is left. Once the part has arrived it takes its own height, kept for
 	});
 </script>
 
-<div bind:this={element} class="part-room" style:min-block-size={kept} data-part={part}>
+<div
+	bind:this={element}
+	class="part-room"
+	style:min-block-size={keepsRoom ? `${room}px` : undefined}
+	data-part={part}
+>
 	{@render children()}
 </div>
 

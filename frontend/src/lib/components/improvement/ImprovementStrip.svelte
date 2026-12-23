@@ -170,6 +170,7 @@ and bottom, cyan-dim wash, as the Sessions orientation strip.
 	}
 	.ims-pick {
 		padding: 0;
+		vertical-align: top;
 		border: 0;
 		background: none;
 		color: inherit;
