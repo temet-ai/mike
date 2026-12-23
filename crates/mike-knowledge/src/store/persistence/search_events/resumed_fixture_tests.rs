@@ -154,13 +154,9 @@ impl Process {
     }
 
     pub async fn background_task(&self, request: i64) -> anyhow::Result<()> {
-        self.background_task_in(&self.startup, request).await
-    }
-
-    pub async fn background_task_in(&self, process: &Seen, request: i64) -> anyhow::Result<()> {
         let output = format!(
             "/tmp/claude-1000/-srv-projects-garden/{}/tasks/b2yaft8hl.output",
-            process.uuid
+            self.startup.uuid
         );
         sqlx::query(
             "INSERT INTO agents.work_items (session_id, wire_tool_use_id, kind, task_id,

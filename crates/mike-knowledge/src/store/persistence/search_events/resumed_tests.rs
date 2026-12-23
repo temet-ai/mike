@@ -151,6 +151,7 @@ async fn lookup_with_no_link_takes_the_session_whose_call_no_other_process_answe
         .fixture
         .record_asked((None, process.ago(5)), QUERY, &[ANSWER])
         .await?;
+    process.pass().await?;
 
     assert_eq!(
         process.fixture.event(unnamed).await?,
@@ -181,6 +182,7 @@ async fn lookup_made_by_an_asks_investigator_stays_with_the_session_that_asked()
     process.call(searching, QUERY).await?;
 
     let event = process.lookup(QUERY, 20).await?;
+    process.pass().await?;
 
     assert_eq!(
         process.fixture.event(event).await?,

@@ -10,16 +10,20 @@ WITH open_events AS MATERIALIZED (
     SELECT c.caller, s.id AS session_id, COALESCE(s.kind IN ('codex', 'agy'), false) AS unproxied
       FROM (SELECT DISTINCT caller FROM open_events WHERE caller IS NOT NULL) c
       LEFT JOIN sessions.sessions s ON s.session_uuid = c.caller
-), resumed AS MATERIALIZED (
-    SELECT c.caller, w.session_id
+), process_tasks AS MATERIALIZED (
+    SELECT c.caller, w.id, w.session_id, w.launched_at
       FROM callers c
       CROSS JOIN LATERAL (
-          SELECT w.session_id
+          SELECT w.id, w.session_id, w.launched_at
             FROM agents.work_items w
            WHERE agents.process_startup_session(w.output_path) = c.caller
-             AND w.session_id IS DISTINCT FROM c.session_id
-           GROUP BY w.session_id
+          OFFSET 0
       ) w
+), resumed AS MATERIALIZED (
+    SELECT DISTINCT t.caller, t.session_id
+      FROM process_tasks t
+      JOIN callers c ON c.caller = t.caller
+     WHERE t.session_id IS DISTINCT FROM c.session_id
 ), due AS MATERIALIZED (
     SELECT e.*, c.session_id AS started, COALESCE(c.unproxied, false) AS unproxied,
            m.caller IS NOT NULL AS resumes
@@ -28,12 +32,25 @@ WITH open_events AS MATERIALIZED (
       LEFT JOIN (SELECT DISTINCT caller FROM resumed) m ON m.caller = e.caller
      WHERE e.session_id IS NULL OR m.caller IS NOT NULL
         OR e.created_at > now() - make_interval(secs => 2 * $4::float8)
+), process_spans AS MATERIALIZED (
+    SELECT t.caller, t.launched_at AS since, t.session_id AS session_before,
+           lead(t.launched_at) OVER by_process AS until,
+           lead(t.session_id) OVER by_process AS session_after
+      FROM process_tasks t
+    WINDOW by_process AS (PARTITION BY t.caller ORDER BY t.launched_at, t.id)
+    UNION ALL
+    (SELECT DISTINCT ON (t.caller)
+            t.caller, '-infinity'::timestamptz, NULL::bigint, t.launched_at, t.session_id
+       FROM process_tasks t
+      ORDER BY t.caller, t.launched_at, t.id)
 ), tasks AS MATERIALIZED (
     SELECT w.id, w.session_id, w.launched_at,
            agents.process_startup_session(w.output_path) AS process
-      FROM (SELECT session_id FROM callers UNION SELECT session_id FROM resumed) s
+      FROM (SELECT session_id FROM resumed
+            UNION
+            SELECT started FROM due WHERE resumes) s
       JOIN agents.work_items w ON w.session_id = s.session_id
-), spans AS MATERIALIZED (
+), session_spans AS MATERIALIZED (
     SELECT t.session_id, t.launched_at AS since, t.process AS process_before,
            lead(t.launched_at) OVER by_session AS until,
            lead(t.process) OVER by_session AS process_after
@@ -46,43 +63,63 @@ WITH open_events AS MATERIALIZED (
        FROM tasks t
       WHERE t.process IS NOT NULL
       ORDER BY t.session_id, t.launched_at, t.id)
-), started AS MATERIALIZED (
-    SELECT e.id, e.started AS session_id, last_own.at AS last_own, next_own.at AS next_own
+), moments AS MATERIALIZED (
+    SELECT e.id, e.caller, e.created_at, p.session_before, p.session_after,
+           COALESCE(o.process_before, e.caller) = e.caller AS at_home,
+           last_own.at AS last_own, next_sent.at AS next_sent
       FROM due e
-      LEFT JOIN spans p ON p.session_id = e.started AND p.since <= e.created_at
-                       AND COALESCE(p.until > e.created_at, true)
+      JOIN process_spans p ON p.caller = e.caller AND p.since <= e.created_at
+                          AND COALESCE(p.until > e.created_at, true)
+      LEFT JOIN session_spans o ON o.session_id = e.started AND o.since <= e.created_at
+                               AND COALESCE(o.until > e.created_at, true)
       LEFT JOIN LATERAL (
           SELECT r.created_at AS at
             FROM requests.requests r
-            JOIN requests.turn_origins o ON o.id = r.turn_origin_id
-           WHERE e.resumes AND r.session_id = e.started AND r.created_at <= e.created_at
-             AND o.code IN ('primary', 'primary_first', 'subagent', 'workflow_subagent')
+           WHERE r.session_id = e.started AND r.created_at <= e.created_at
+             AND r.turn_origin_id = ANY (ARRAY(
+                     SELECT o.id FROM requests.turn_origins o
+                      WHERE o.code IN ('primary', 'primary_first', 'subagent', 'workflow_subagent')))
              AND r.params ->> 'max_tokens' IS DISTINCT FROM '1'
            ORDER BY r.created_at DESC
            LIMIT 1
       ) last_own ON true
       LEFT JOIN LATERAL (
-          SELECT r.created_at AS at
-            FROM requests.requests r
-            JOIN requests.turn_origins o ON o.id = r.turn_origin_id
-           WHERE e.resumes AND r.session_id = e.started AND r.created_at > e.created_at
-             AND o.code IN ('primary', 'primary_first', 'subagent', 'workflow_subagent')
-             AND r.params ->> 'max_tokens' IS DISTINCT FROM '1'
-           ORDER BY r.created_at
-           LIMIT 1
-      ) next_own ON true
-     WHERE e.started IS NOT NULL AND COALESCE(p.process_before, e.caller) = e.caller
+          SELECT min(r.at) AS at
+            FROM (VALUES (e.started), (p.session_before)) v (session_id)
+            CROSS JOIN LATERAL (
+                SELECT r.created_at AS at
+                  FROM requests.requests r
+                 WHERE r.session_id = v.session_id AND r.created_at > e.created_at
+                   AND r.turn_origin_id = ANY (ARRAY(
+                     SELECT o.id FROM requests.turn_origins o
+                      WHERE o.code IN ('primary', 'primary_first', 'subagent', 'workflow_subagent')))
+                   AND r.params ->> 'max_tokens' IS DISTINCT FROM '1'
+                 ORDER BY r.created_at
+                 LIMIT 1
+            ) r
+      ) next_sent ON true
+     WHERE e.resumes
+), linked AS MATERIALIZED (
+    SELECT m.id, r.session_id
+      FROM moments m
+      JOIN resumed r ON r.caller = m.caller
+      JOIN session_spans t ON t.session_id = r.session_id AND t.since <= m.created_at
+                          AND COALESCE(t.until > m.created_at, true)
+     WHERE (t.process_before = m.caller
+            AND (r.session_id = m.session_before
+                 OR t.since >= m.created_at - make_interval(secs => $6::float8))
+            AND NOT COALESCE(m.at_home AND m.last_own > t.since, false))
+        OR (t.process_after = m.caller
+            AND r.session_id = m.session_after
+            AND COALESCE(m.next_sent > t.until, true))
 ), asking AS MATERIALIZED (
-    SELECT id, session_id FROM started
+    SELECT id, session_id FROM linked
     UNION ALL
-    SELECT e.id, r.session_id
+    SELECT e.id, e.started
       FROM due e
-      JOIN resumed r ON r.caller = e.caller
-      JOIN spans p ON p.session_id = r.session_id AND p.since <= e.created_at
-                  AND COALESCE(p.until > e.created_at, true)
-      LEFT JOIN started s ON s.id = e.id
-     WHERE (p.process_before = e.caller AND COALESCE(s.last_own <= p.since, true))
-        OR (p.process_after = e.caller AND COALESCE(s.next_own > p.until, true))
+      LEFT JOIN moments m ON m.id = e.id
+     WHERE e.started IS NOT NULL
+       AND (COALESCE(m.at_home, true) OR NOT EXISTS (SELECT 1 FROM linked l WHERE l.id = e.id))
 ), newest_requests AS (
     SELECT DISTINCT ON (e.id) e.id, a.session_id, r.id AS request_id, r.created_at
       FROM due e
@@ -90,11 +127,12 @@ WITH open_events AS MATERIALIZED (
       CROSS JOIN LATERAL (
           SELECT r.id, r.created_at
             FROM requests.requests r
-            JOIN requests.turn_origins o ON o.id = r.turn_origin_id
            WHERE r.session_id = a.session_id
              AND r.created_at BETWEEN e.created_at - make_interval(secs => $6::float8) AND e.created_at
              AND GREATEST(r.created_at, r.completed_at) >= e.created_at - make_interval(secs => $4::float8)
-             AND o.code IN ('primary', 'primary_first', 'subagent', 'workflow_subagent')
+             AND r.turn_origin_id = ANY (ARRAY(
+                     SELECT o.id FROM requests.turn_origins o
+                      WHERE o.code IN ('primary', 'primary_first', 'subagent', 'workflow_subagent')))
              AND r.params ->> 'max_tokens' IS DISTINCT FROM '1'
            ORDER BY r.created_at DESC, r.id DESC
            LIMIT 1
@@ -130,26 +168,21 @@ WITH open_events AS MATERIALIZED (
       CROSS JOIN LATERAL (
           SELECT u.session_id, u.request_id
             FROM tools.uses u
+            JOIN requests.requests r ON r.id = u.request_id
             JOIN sessions.sessions s ON s.id = u.session_id
-           WHERE u.created_at BETWEEN e.created_at - make_interval(secs => $4::float8) AND e.created_at
+           WHERE u.created_at BETWEEN GREATEST(n.created_at, e.created_at - make_interval(secs => $6::float8))
+                                  AND e.created_at
+             AND GREATEST(r.created_at, r.completed_at) >= e.created_at - make_interval(secs => $4::float8)
              AND u.tool_name ~ ('(^|__)' || e.tool || '$')
              AND COALESCE(u.input ->> 'query', u.input ->> 'q', u.input ->> 'needle') = e.query
              AND s.launcher <> 'ask_kit'
              AND NOT EXISTS (
                  SELECT 1 FROM memory.search_events other
-                  WHERE other.caller_session_uuid IN (
-                            SELECT e.caller
-                            UNION ALL
-                            SELECT s.session_uuid
-                            UNION ALL
-                            SELECT agents.process_startup_session(w.output_path)
-                              FROM agents.work_items w
-                             WHERE w.session_id = u.session_id)
-                    AND other.tool = e.tool AND other.query = e.query
-                    AND other.created_at BETWEEN u.created_at
-                                             AND u.created_at + make_interval(secs => $4::float8)
-                    AND (other.caller_session_uuid <> e.caller
-                         OR (other.created_at, other.id) < (e.created_at, e.id)))
+                  WHERE other.tool = e.tool AND other.query = e.query
+                    AND other.created_at >= u.created_at
+                    AND CASE WHEN other.caller_session_uuid = e.caller
+                             THEN (other.created_at, other.id) < (e.created_at, e.id)
+                             ELSE other.request_id = u.request_id END)
            ORDER BY u.created_at DESC, u.id DESC
            LIMIT 1
       ) u
@@ -167,7 +200,7 @@ WITH open_events AS MATERIALIZED (
            ORDER BY u.created_at DESC, u.id DESC
            LIMIT 1
       ) u
-     WHERE e.caller IS NULL
+     WHERE e.caller IS NULL AND $5::bigint IS NULL
 ), asked AS (
     SELECT DISTINCT ON (f.id) f.id, f.session_id, f.request_id
       FROM (
@@ -191,7 +224,8 @@ WITH open_events AS MATERIALIZED (
      LIMIT $1::bigint
 )
 UPDATE memory.search_events e
-   SET session_id = c.session_id, request_id = c.request_id
+   SET session_id = c.session_id, request_id = c.request_id,
+       used_references = '{}', used_checked_at = NULL
   FROM changed c
  WHERE e.id = c.id
 RETURNING e.id

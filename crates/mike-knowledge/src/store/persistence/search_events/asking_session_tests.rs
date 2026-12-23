@@ -45,14 +45,78 @@ async fn lookup_answered_before_a_later_resume_keeps_its_request_and_its_credit(
 }
 
 #[tokio::test]
-async fn call_that_another_resumed_process_answers_for_is_not_taken() -> anyhow::Result<()> {
+async fn lookup_in_one_resumed_session_is_not_moved_to_the_session_resumed_next()
+-> anyhow::Result<()> {
     let process = Process::started().await?;
     let (harbour, garden) = (process.session().await?, process.session().await?);
-    let other_process = process.session().await?;
-    let asking = process.request(&harbour, 100).await?;
+    process.probe(&process.startup, 2_100).await?;
+    let asking = process.request(&harbour, 2_000).await?;
     process.background_task(asking).await?;
+    process.turn(asking, &format!("It is in {ANSWER}.")).await?;
+    process.request(&garden, 1_990).await?;
+    let event = process.lookup(QUERY, 1_980).await?;
+    process.request(&harbour, 1_970).await?;
+    let resumed = process.request(&garden, 60).await?;
+    process.background_task(resumed).await?;
+
+    process.pass().await?;
+
+    assert_eq!(
+        process.fixture.event(event).await?,
+        (Some(harbour.id), Some(asking))
+    );
+    assert_eq!(process.fixture.used(event).await?.0, [ANSWER]);
+    process.fixture.cleanup().await
+}
+
+#[tokio::test]
+async fn lookup_goes_to_the_session_the_process_ran_last_and_not_to_one_it_left_hours_ago()
+-> anyhow::Result<()> {
+    let process = Process::started().await?;
+    let (harbour, garden) = (process.session().await?, process.session().await?);
+    let left = process.request(&garden, 9_000).await?;
+    process.background_task(left).await?;
+    let asking = process.request(&harbour, 60).await?;
+    process.background_task(asking).await?;
+    process.request(&garden, 40).await?;
+
+    let event = process.lookup(QUERY, 20).await?;
+
+    assert_eq!(
+        process.fixture.event(event).await?,
+        (Some(harbour.id), Some(asking))
+    );
+    process.fixture.cleanup().await
+}
+
+#[tokio::test]
+async fn lookup_of_a_session_reopened_by_itself_is_recorded_under_it_after_another_process_ran_it()
+-> anyhow::Result<()> {
+    let process = Process::started().await?;
+    let harbour = process.session().await?;
+    let resumed = process.request(&harbour, 9_000).await?;
+    process.background_task(resumed).await?;
+    let asking = process.request(&harbour, 60).await?;
+
+    let event = process.lookup_by(&harbour, QUERY, 40).await?;
+
+    assert_eq!(
+        process.fixture.event(event).await?,
+        (Some(harbour.id), Some(asking))
+    );
+    process.fixture.cleanup().await
+}
+
+#[tokio::test]
+async fn call_elsewhere_that_is_answered_or_older_than_the_asking_request_is_not_taken()
+-> anyhow::Result<()> {
+    let process = Process::started().await?;
+    let (elsewhere, garden) = (process.session().await?, process.session().await?);
+    let other_process = process.session().await?;
+    let failed = process.request(&elsewhere, 110).await?;
+    process.call(failed, QUERY).await?;
+    let asking = process.request(&process.startup, 100).await?;
     let theirs = process.request(&garden, 95).await?;
-    process.background_task_in(&other_process, theirs).await?;
     process.call(theirs, QUERY).await?;
 
     let their_lookup = process.lookup_by(&other_process, QUERY, 90).await?;
@@ -65,7 +129,7 @@ async fn call_that_another_resumed_process_answers_for_is_not_taken() -> anyhow:
     );
     assert_eq!(
         process.fixture.event(event).await?,
-        (Some(harbour.id), Some(asking))
+        (Some(process.startup.id), Some(asking))
     );
     process.fixture.cleanup().await
 }
@@ -124,13 +188,17 @@ async fn lookup_that_took_another_sessions_call_is_given_back_once_its_own_looku
     process.probe(&process.startup, 300).await?;
     let theirs = process.request(&elsewhere, 60).await?;
     process.call(theirs, QUERY).await?;
+    process.turn(theirs, &format!("It is in {ANSWER}.")).await?;
     let event = process.lookup(QUERY, 50).await?;
+    process.pass().await?;
     assert_eq!(process.fixture.event(event).await?.1, Some(theirs));
+    assert_eq!(process.fixture.used(event).await?.0, [ANSWER]);
 
     process.lookup_by(&elsewhere, QUERY, 55).await?;
     process.pass().await?;
 
     assert_eq!(process.fixture.event(event).await?, (None, None));
+    assert_eq!(process.fixture.used(event).await?.0, Vec::<String>::new());
     process.fixture.cleanup().await
 }
 

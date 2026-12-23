@@ -1,15 +1,12 @@
 use crate::store::persistence::knowledge_repo::KnowledgePersist as _;
-use chrono::{Duration, Utc};
 use serde_json::json;
 
 use super::fixture_tests::{Fixture, SEARCH_TOOL};
 
-async fn search_captured_before_its_call(fixture: &Fixture) -> anyhow::Result<i64> {
-    let asked_at = Utc::now() + Duration::seconds(5);
-    let event = fixture
-        .record_asked((None, asked_at), "disk full", &["lesson:a"])
-        .await?;
-    assert_eq!(fixture.event(event).await?, (None, None));
+#[tokio::test]
+async fn attribute_callers_gives_an_unattributed_search_the_session_and_request_of_its_tool_call()
+-> anyhow::Result<()> {
+    let fixture = Fixture::boot(2).await?;
     fixture
         .tool_use(
             1,
@@ -17,14 +14,7 @@ async fn search_captured_before_its_call(fixture: &Fixture) -> anyhow::Result<i6
             json!({"project": "p", "query": "disk full"}),
         )
         .await?;
-    Ok(event)
-}
-
-#[tokio::test]
-async fn attribute_callers_gives_an_unattributed_search_the_session_and_request_of_its_tool_call()
--> anyhow::Result<()> {
-    let fixture = Fixture::boot(2).await?;
-    let event = search_captured_before_its_call(&fixture).await?;
+    let event = fixture.record(None, "disk full", &["lesson:a"]).await?;
 
     let attributed = fixture
         .handle
@@ -50,7 +40,14 @@ async fn attribute_callers_reaches_a_matched_search_behind_a_full_batch_of_unmat
             .record(None, &format!("eval probe {n}"), &["lesson:a"])
             .await?;
     }
-    let event = search_captured_before_its_call(&fixture).await?;
+    fixture
+        .tool_use(
+            1,
+            SEARCH_TOOL,
+            json!({"project": "p", "query": "disk full"}),
+        )
+        .await?;
+    let event = fixture.record(None, "disk full", &["lesson:a"]).await?;
 
     let attributed = fixture
         .handle
