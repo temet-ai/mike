@@ -14,6 +14,7 @@ pub mod config;
 pub mod conversation;
 pub mod diagnostics;
 pub mod dossier;
+pub mod earlier_prompts;
 pub mod environment;
 pub mod error;
 pub mod extract;

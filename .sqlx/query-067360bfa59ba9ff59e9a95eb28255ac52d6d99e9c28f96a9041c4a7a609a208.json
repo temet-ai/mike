@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT r.human_prompt FROM requests.requests r\n          WHERE r.session_id = (SELECT session_id FROM requests.requests WHERE id = $1)\n            AND r.id < $1 AND r.turn_origin_id IN (1, 6) AND r.claude_code_agent_id IS NULL\n            AND r.human_prompt <> ''\n          ORDER BY r.id DESC",
+  "query": "SELECT r.human_prompt FROM requests.requests r\n              WHERE r.session_id = $1 AND r.id < $2\n                AND r.turn_origin_id IN (1, 6) AND r.claude_code_agent_id IS NULL\n                AND r.human_prompt <> ''\n              ORDER BY r.id DESC",
   "describe": {
     "columns": [
       {
@@ -17,6 +17,7 @@
     ],
     "parameters": {
       "Left": [
+        "Int8",
         "Int8"
       ]
     },
@@ -24,5 +25,5 @@
       false
     ]
   },
-  "hash": "ebc488127a4b79fccc13350038b448e4b8daa289393dc26f3aa74f3351e3e8c4"
+  "hash": "067360bfa59ba9ff59e9a95eb28255ac52d6d99e9c28f96a9041c4a7a609a208"
 }

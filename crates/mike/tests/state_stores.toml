@@ -153,6 +153,13 @@ reason = "client stages each session declared (lessons and mail included); evict
 owner = "#631"
 
 [[store]]
+file = "crates/mike-base/src/earlier_prompts.rs"
+name = "EARLIER"
+kind = "handle"
+table = "state.session_memos"
+reason = "earlier_prompts memo: the last prompts typed in the session, newest first"
+
+[[store]]
 file = "crates/mike-base/src/held_blocks/mod.rs"
 name = "CONTEXT_RESET"
 kind = "local"

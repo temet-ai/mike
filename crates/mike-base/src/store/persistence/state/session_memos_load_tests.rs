@@ -27,13 +27,14 @@ async fn verdict_ledgers_remain_durable_without_priming_or_hydrating_memo_cache(
         "INSERT INTO state.session_memos (session_uuid, kind, subkey, value)
          VALUES ($1, 'verdict_deferred', '1', $3), ($2, 'verdict_deferred', '2', $3),
                 ($1, 'verdict_deferred', 'legacy', $4),
-                ($2, 'lesson_decided', '0:1', $5)",
+                ($2, 'lesson_decided', '0:1', $5), ($2, 'earlier_prompts', '', $6)",
     )
     .bind(ledger_only)
     .bind(active)
     .bind(json!({"purpose": "history", "outcome": "unsure", "fingerprint": "same"}))
     .bind(json!(Utc::now() + Duration::hours(2)))
     .bind(json!({"decision": "sent"}))
+    .bind(json!([{"text": "check the nightly run", "continues": null}]))
     .execute(persist.pool())
     .await?;
 
@@ -45,8 +46,9 @@ async fn verdict_ledgers_remain_durable_without_priming_or_hydrating_memo_cache(
             .is_empty()
     );
     let loaded = persist.load_session_state(active).await?;
-    assert_eq!(loaded.memos.len(), 1);
-    assert_eq!(loaded.memos[0].kind, MemoKind::LessonDecided);
+    let mut kinds: Vec<_> = loaded.memos.iter().map(|memo| memo.kind).collect();
+    kinds.sort();
+    assert_eq!(kinds, [MemoKind::LessonDecided, MemoKind::EarlierPrompts]);
     let boot = persist
         .load_boot_memos(Utc::now() - Duration::minutes(1), 256)
         .await?;

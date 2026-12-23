@@ -22,7 +22,7 @@ async fn session_lessons_continued_tool_step_matches_the_turns_prompt() -> anyho
     let state = crate::state::AppState::new(config).await?;
     let mut earlier = sample_request(RequestId::from_raw(DATABASE_ID), SESSION);
     earlier.human_prompt = EARLIER_PROMPT.to_owned();
-    state.store.write().await.insert(earlier);
+    crate::earlier_prompts::note(&earlier);
     let mut toggles: ResolvedToggles = (*state.resolve_session_toggles(SESSION)).clone();
     toggles
         .features

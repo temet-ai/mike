@@ -1,3 +1,4 @@
+use crate::llm::text_origin::captured::Arrival;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::{
     acquire_ephemeral_db, seed_captured_request, seed_project,
@@ -58,7 +59,18 @@ async fn captured_continuation_reads_earlier_prompts_and_schedulers_from_the_dat
     .await?;
     let (second, body) = continuation_after(&persist, first).await?;
 
-    let captured = super::captured(&persist, second, &body).await;
+    let session_db_id =
+        sqlx::query_scalar("SELECT session_id FROM requests.requests WHERE id = $1")
+            .bind(first)
+            .fetch_one(persist.pool())
+            .await?;
+    let arrival = Arrival {
+        session_db_id,
+        request_id: second,
+        body: &body,
+    };
+
+    let captured = super::captured(&persist, &arrival).await;
     let signals = crate::llm::text_origin::signals_with(&body, PROMPT, &captured);
     let prior = crate::llm::text_origin::prior_with(&body, &captured);
 

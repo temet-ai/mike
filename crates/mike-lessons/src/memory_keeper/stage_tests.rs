@@ -173,7 +173,7 @@ async fn keeper_prompts_continuation_takes_earlier_prompts_from_the_captured_req
         &id,
     );
     earlier.human_prompt = "fix the deploy script".to_owned();
-    state.store.write().await.insert(earlier);
+    crate::earlier_prompts::note(&earlier);
     let toggles = state.resolve_session_toggles(&id);
     let filter_cfg = FilterConfig::default();
     let lessons = LessonSnapshot::default();
@@ -195,7 +195,7 @@ async fn keeper_prompts_continuation_takes_earlier_prompts_from_the_captured_req
         "messages": [{"role": "user", "content": [{"type": "text", "text": "and now the tests"}]}],
     }))?;
 
-    let prompts = keeper_prompts(&ctx, &continuation).await;
+    let prompts = keeper_prompts(&ctx, &continuation);
 
     assert_eq!(prompts, vec!["and now the tests", "fix the deploy script"]);
     Ok(())

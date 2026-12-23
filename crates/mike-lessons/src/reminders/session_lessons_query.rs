@@ -1,8 +1,6 @@
 use serde::Deserialize;
 
 use crate::memory_keeper::resolve_text::typed_words;
-use crate::pipeline::StageContext;
-use crate::store::session_prompts::Reader;
 use serde_json::value::RawValue;
 
 #[derive(Deserialize)]
@@ -78,22 +76,6 @@ pub fn recent_user_prompts(body: &[u8], captured: &[String], limit: usize) -> (V
         }
     }
     (prompts, conversation.messages.len())
-}
-
-pub async fn captured_prompts(ctx: &StageContext<'_>, limit: usize) -> Vec<String> {
-    ctx.state
-        .store
-        .read()
-        .await
-        .main_lane_prompts(ctx.session_id, Reader::Arriving, limit)
-}
-
-pub async fn captured_agent_prompts(ctx: &StageContext<'_>, body: &[u8]) -> Vec<String> {
-    ctx.state
-        .store
-        .read()
-        .await
-        .continued_agent_prompts(ctx.session_id, body, QUERY_PROMPTS)
 }
 
 fn user_text(content: &RawValue) -> Option<String> {

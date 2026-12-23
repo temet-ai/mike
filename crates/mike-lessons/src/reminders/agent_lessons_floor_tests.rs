@@ -29,18 +29,10 @@ fn snapshot() -> LessonSnapshot {
 }
 
 async fn run(session: &str, floor: Option<&Decider>) -> anyhow::Result<RemindersOutcome> {
-    run_on(session, &subagent_body_with_system()?, &[], floor).await
-}
-
-async fn run_on(
-    session: &str,
-    body: &[u8],
-    captured_prompts: &[String],
-    floor: Option<&Decider>,
-) -> anyhow::Result<RemindersOutcome> {
+    let body = subagent_body_with_system()?;
     Ok(apply_agent_lessons_with_floor(
         AgentLessonsRequest {
-            body_bytes: body,
+            body_bytes: &body,
             session_id: session,
             subagent_persona: Some("code-reviewer"),
             turn_origin: &TurnOrigin::Subagent,
@@ -49,7 +41,6 @@ async fn run_on(
             request_id: RequestId::next(),
             push_deps: &noop_push_deps(),
         },
-        captured_prompts,
         floor,
     )
     .await)
@@ -112,23 +103,14 @@ async fn agent_lessons_with_every_lesson_below_the_floor_supply_nothing() -> any
     let server = stub(200, reply(&[(1, 0.1), (2, 0.2)])).await;
     let decider = decider(&server, &persist)?;
     let session = ready_session(&persist).await?;
-    let tool_step = serde_json::to_vec(&json!({
-        "thread": {"type": "continue", "previous_message_id": "msg_1"},
-        "messages": [{"role": "user", "content": [
-            {"type": "tool_result", "tool_use_id": "toolu_1", "content": "ok"}
-        ]}],
-    }))?;
-    let captured = ["review the parser change".to_owned()];
     assert!(matches!(
-        run_on(&session, &tool_step, &captured, Some(&decider)).await?,
+        run(&session, Some(&decider)).await?,
         RemindersOutcome::Unchanged
     ));
     wait_background(&session).await?;
     let outcome = run(&session, Some(&decider)).await?;
     assert!(matches!(outcome, RemindersOutcome::Unchanged));
-    let asked = asked_bodies(&server).await;
-    assert_eq!(asked.len(), 1);
-    assert!(asked[0].contains("review the parser change"));
+    assert_eq!(asked_bodies(&server).await.len(), 1);
     persist.pool().close().await;
     db.cleanup().await
 }

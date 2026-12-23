@@ -20,6 +20,45 @@ impl PersistHandle {
         assemble_message_json(&self.pool, predecessor).await
     }
 
+    pub async fn prompts_before(
+        &self,
+        session_db_id: i64,
+        request_id: i64,
+    ) -> Result<Vec<String>, PersistError> {
+        Ok(sqlx::query_scalar!(
+            "SELECT r.human_prompt FROM requests.requests r
+              WHERE r.session_id = $1 AND r.id < $2
+                AND r.turn_origin_id IN (1, 6) AND r.claude_code_agent_id IS NULL
+                AND r.human_prompt <> ''
+              ORDER BY r.id DESC",
+            session_db_id,
+            request_id,
+        )
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    pub async fn scheduled_before(
+        &self,
+        session_db_id: i64,
+        request_id: i64,
+    ) -> Result<Vec<(String, String)>, PersistError> {
+        let rows = sqlx::query!(
+            r#"SELECT u.tool_name, u.input->>'prompt' AS "prompt!" FROM tools.uses u
+              WHERE u.session_id = $1 AND u.request_id < $2
+                AND u.tool_name IN ('CronCreate', 'ScheduleWakeup')
+                AND u.input ? 'prompt'"#,
+            session_db_id,
+            request_id,
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|row| (row.tool_name, row.prompt))
+            .collect())
+    }
+
     pub async fn followup_answer(&self, previous: &str) -> Result<FollowupAnswer, PersistError> {
         let row: Option<(i32, Option<String>)> = sqlx::query_as(FOLLOWUP_END) // grader-allow: literal with binds; no .sqlx entry is prepared on infra
             .bind(previous)
