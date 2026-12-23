@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "WITH latest AS (\n    SELECT DISTINCT ON (dimension_value, population)\n           dimension_value, population, k, n, window_start, window_end\n      FROM eval.rates\n     WHERE family = 'action_effect' AND dimension = 'lesson'\n     ORDER BY dimension_value, population, window_end DESC, id DESC\n)\nSELECT l.id AS \"lesson_id!\", l.text AS \"text!\", ls.code AS \"stage!\", lsrc.code AS \"source!\",\n       l.created_at AS \"created_at!\", p.project_path AS \"project_path?\",\n       bef.k AS \"k_before?\", bef.n AS \"n_before?\",\n       bef.window_start AS \"window_start_before?\", bef.window_end AS \"window_end_before?\",\n       aft.k AS \"k_after?\", aft.n AS \"n_after?\",\n       aft.window_start AS \"window_start_after?\", aft.window_end AS \"window_end_after?\"\n  FROM memory.lessons l\n  JOIN memory.lesson_stages ls ON ls.id = l.stage_id\n  JOIN memory.lesson_sources lsrc ON lsrc.id = l.source_id\n  LEFT JOIN projects.projects p ON p.id = l.project_id\n  LEFT JOIN latest bef ON bef.dimension_value = l.id::text AND bef.population = 'before'\n  LEFT JOIN latest aft ON aft.dimension_value = l.id::text AND aft.population = 'after'\n WHERE lsrc.code IN ('judge', 'directive', 'operator')\n   AND (ls.code IN ('daily', 'long_term') OR (ls.code = 'raw' AND lsrc.code = 'operator'))\n   AND COALESCE(p.merged_into_id, p.id) = $1\n ORDER BY l.created_at DESC\n",
+  "query": "WITH latest AS (\n    SELECT DISTINCT ON (dimension_value, population)\n           dimension_value, population, k, n, window_start, window_end\n      FROM eval.rates\n     WHERE family = 'action_effect' AND dimension = 'lesson'\n       AND rollup_id = (SELECT id FROM eval.rollups\n                         WHERE sql_version = $2 AND finished_at IS NOT NULL\n                         ORDER BY finished_at DESC, id DESC LIMIT 1)\n     ORDER BY dimension_value, population, window_end DESC, id DESC\n)\nSELECT l.id AS \"lesson_id!\", l.text AS \"text!\", ls.code AS \"stage!\", lsrc.code AS \"source!\",\n       l.created_at AS \"created_at!\", p.project_path AS \"project_path?\",\n       bef.k AS \"k_before?\", bef.n AS \"n_before?\",\n       bef.window_start AS \"window_start_before?\", bef.window_end AS \"window_end_before?\",\n       aft.k AS \"k_after?\", aft.n AS \"n_after?\",\n       aft.window_start AS \"window_start_after?\", aft.window_end AS \"window_end_after?\"\n  FROM memory.lessons l\n  JOIN memory.lesson_stages ls ON ls.id = l.stage_id\n  JOIN memory.lesson_sources lsrc ON lsrc.id = l.source_id\n  LEFT JOIN projects.projects p ON p.id = l.project_id\n  LEFT JOIN latest bef ON bef.dimension_value = l.id::text AND bef.population = 'before'\n  LEFT JOIN latest aft ON aft.dimension_value = l.id::text AND aft.population = 'after'\n WHERE lsrc.code IN ('judge', 'directive', 'operator')\n   AND (ls.code IN ('daily', 'long_term') OR (ls.code = 'raw' AND lsrc.code = 'operator'))\n   AND COALESCE(p.merged_into_id, p.id) = $1\n ORDER BY l.created_at DESC\n",
   "describe": {
     "columns": [
       {
@@ -160,7 +160,8 @@
     ],
     "parameters": {
       "Left": [
-        "Int8"
+        "Int8",
+        "Text"
       ]
     },
     "nullable": [
@@ -180,5 +181,5 @@
       false
     ]
   },
-  "hash": "b1ca4643a263798a076766479348a2e0340f816fd3361eee75d15c2598010ca5"
+  "hash": "52f3af7613a1cc3cb626ac41c66ae12db7aac816b1f47de7787d9703d03bf79c"
 }
