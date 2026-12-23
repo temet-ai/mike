@@ -7,7 +7,7 @@ export type FixSegment =
 	| { kind: 'link'; text: string; href: ResolvedPathname; external: false };
 
 const LINK = /https?:\/\/[^\s]+|(?<=^|\s)\/[a-z][\w\-/]*/g;
-const TRAILING = /[.,;:)]+$/;
+const TRAILING = /(?<![.,;:)])[.,;:)]+$/;
 /** A path on the machine's disk, not a page of this app. */
 const DISK_PATH = /^\/(?:mnt|home|usr|var|tmp|etc|opt|root|srv)(?:\/|$)/;
 
@@ -39,8 +39,8 @@ export function fixSegments(fix: string): FixSegment[] {
 export function shortFix(fix: string): string {
 	const first = fix.split(/\.\s|;\s/)[0] ?? fix;
 	return first
-		.replace(/\s+by hand/, '')
-		.replace(/\s+in \/(?:\S+\/)*([\w-]+)/, ' in $1')
-		.replace(/\s+(to see the failure|for the full report)\.?$/, '')
+		.replace(/(?<!\s)\s+by hand/, '')
+		.replace(/(?<!\s)\s+in \/(?:[^\s/]*\/)*([\w-]+)/, ' in $1')
+		.replace(/(?<!\s)\s+(to see the failure|for the full report)\.?$/, '')
 		.replace(/\.$/, '');
 }
