@@ -13,4 +13,5 @@ mod fork_context_repeat_db_tests;
 mod mike_state_db_tests;
 mod record_boot_db_tests;
 mod reminders_change_record_tail_tests;
+mod wait_for_many_armed_tests;
 mod web_base_host_guard_proxy_tests;

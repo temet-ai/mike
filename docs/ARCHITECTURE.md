@@ -2,7 +2,7 @@
 title: Architecture
 status: active
 created: 2026-01-01
-updated: 2026-12-22
+updated: 2026-12-23
 summary: Design rationale, key decisions, and domain layout for mike.
 ---
 
@@ -1089,7 +1089,7 @@ When no link answers, the chain reports the error that says most (`side_call/hel
 
 **Problem**: nothing outside a fleet could say "come back when X". A planned follow-up lived as text in a work thread's next steps and was forgotten, and a session that had to wait slept, polled or re-armed a monitor, re-reading its whole context on every wake (tether#40).
 
-**Design**: a session registers a condition and an action with `wait_for` (`POST /api/conditions`) and ends its turn. One row in `launch.conditions` holds it, stamped with the registering machine's `machine_uuid`. The `conditions` worker (`crates/mike-fleet/src/conditions/`, toggle `conditions`, default on) runs on every machine with no lease and only reads rows stamped with its own machine. It wakes on change-feed rows for requests, sessions, mailbox messages and fleets, or after 60 s, never more than one pass every 10 s. A pass reads at most 20 armed rows whose `not_before` has come, evaluates each, and either fires the action, marks it missed when its `deadline` has passed, or leaves it. A condition that already holds fires on the first pass.
+**Design**: a session registers a condition and an action with `wait_for` (`POST /api/conditions`) and ends its turn. One row in `launch.conditions` holds it, stamped with the registering machine's `machine_uuid`. The `conditions` worker (`crates/mike-fleet/src/conditions/`, toggle `conditions`, default on) runs on every machine with no lease and only reads rows stamped with its own machine. It wakes on change-feed rows for requests, sessions, mailbox messages and fleets, or after 60 s, never more than one pass every 10 s. A pass reads every armed row whose `not_before` has come, 20 at a time, evaluates each, and either fires the action, marks it missed when its `deadline` has passed, or leaves it. A condition that already holds fires on the first pass.
 
 **Kinds** (`store/persistence/conditions/spec.rs`, `holds.rs`): `time` holds once `not_before` has passed; `session_turn_ended` holds when a `memory.operator_turns` row of the session closed at or after `since`; `session_ended` when its `workspace.session_registrations` row was released or reaped at or after `since`, or its lease lapsed since then; `fleet_event` when a matching `launch.fleet_events` row (run, kind, optional task and session) occurred at or after `since`; `sql` runs the caller's query as `SELECT EXISTS (...)` in a read-only transaction with a 2 s statement timeout, at most once per `check_every_secs` (60 or more), expecting rows or no rows. `since` is `not_before` unless the spec names one. A query that is empty, longer than 4000 characters or contains `;` is refused at registration with the byte position.
 
