@@ -198,7 +198,10 @@ The shared `TaskTracker` in `MitmContext` and `DispatchCtx` owns the bridge.
 including upgrade bridges, the five-second `SHUTDOWN_GRACE` drain window.
 SIGTERM (what `systemctl stop` and the deploy scripts send) and Ctrl-C both start
 it. The listener closes first, so a new connection is refused at once instead of
-waiting on a sidecar that is going away.
+waiting on a sidecar that is going away. An HTTP connection closes after the answer
+it is carrying, and at once when it carries none; a tunnel, a WebSocket or an event
+stream that stays open is cut when the window ends. `free_port` in
+`scripts/lib/proxy-runtime.sh` waits six seconds for the sidecar before SIGKILL.
 
 ## 5. Egress must not loop into the sidecar
 

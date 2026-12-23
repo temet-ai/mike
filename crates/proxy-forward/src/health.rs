@@ -144,7 +144,12 @@ pub async fn run_prober(
             _ = tokio::time::sleep(interval) => {}
         }
 
-        let up = probe_once(&client, &health_url, &routed_authority, timeout).await;
+        let Some(up) = cancel
+            .run_until_cancelled(probe_once(&client, &health_url, &routed_authority, timeout))
+            .await
+        else {
+            return;
+        };
         record_probe_result(&health, &mut failures, up, &health_url);
     }
 }

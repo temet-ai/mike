@@ -136,7 +136,18 @@ pub(crate) async fn run_with_listener_with_grace(
     log_listening(&config, &listener);
     warn_if_reachable_beyond_loopback(&listener);
 
-    let ctx = build_mitm_context(&config, acceptor, clients, health, &tracker, cutover_grace);
+    let ctx = MitmContext {
+        acceptor,
+        clients,
+        health,
+        upstream_authority: config.upstream_authority.clone(),
+        intercept_host: Arc::from(config.intercept_host.as_str()),
+        direct_target: config.direct_target.as_deref().map(Arc::from),
+        max_body_bytes: config.max_body_bytes,
+        tracker: tracker.clone(),
+        stopping: cancel.clone(),
+        cutover_grace,
+    };
 
     accept_loop(listener, &cancel, &tracker, &ctx).await;
     drain_connections(&tracker).await;
@@ -197,27 +208,6 @@ fn warn_if_reachable_beyond_loopback(listener: &TcpListener) {
 
 fn is_reachable_beyond_loopback(addr: &std::net::SocketAddr) -> bool {
     !addr.ip().is_loopback()
-}
-
-fn build_mitm_context(
-    config: &Config,
-    acceptor: TlsAcceptor,
-    clients: UpstreamClients,
-    health: ProxyHealth,
-    tracker: &TaskTracker,
-    cutover_grace: Duration,
-) -> MitmContext {
-    MitmContext {
-        acceptor,
-        clients,
-        health,
-        upstream_authority: config.upstream_authority.clone(),
-        intercept_host: Arc::from(config.intercept_host.as_str()),
-        direct_target: config.direct_target.as_deref().map(Arc::from),
-        max_body_bytes: config.max_body_bytes,
-        tracker: tracker.clone(),
-        cutover_grace,
-    }
 }
 
 async fn accept_loop(
