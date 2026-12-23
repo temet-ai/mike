@@ -81,7 +81,6 @@ pub fn build_row(
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
 pub async fn run_threshold_pass(
     persist: &PersistHandle,
     snapshot: &CrossSessionSnapshot,
