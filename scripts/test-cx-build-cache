@@ -44,10 +44,10 @@ plain() {
   return "${PIPESTATUS[0]}"
 }
 
-out="$(plain MBX_BIN="$T/none" "$cx" check -p mike --lib 2>&1)"
+out="$(plain MBX_BIN="$T/none" "$cx" check --workspace --lib --quiet 2>&1)"
 first="$(printf '%s\n' "$out" | head -1)"
 tail3="$(printf '%s\n' "$out" | tail -4 | tr '\n' ' ')"
-[[ "$first" == cargo && "$tail3" == "check -p mike --lib " ]] \
+[[ "$first" == cargo && "$tail3" == "check --workspace --lib --quiet " ]] \
   && chk pass "unset, no mbx: the command is cargo with the arguments untouched" \
   || chk fail "unset, no mbx: the command is cargo with the arguments untouched ($first / $tail3)"
 
@@ -60,12 +60,12 @@ else
   chk pass "unset: CX_SCCACHE=1 case skipped, sccache is not installed"
 fi
 
-out="$(plain MIKE_BUILD_CACHE=mbx MBX_BIN="$fake" CARGO_TARGET_DIR="$root/target/mbx-a" "$cx" check -p mike --lib 2>&1)"
+out="$(plain MIKE_BUILD_CACHE=mbx MBX_BIN="$fake" CARGO_TARGET_DIR="$root/target/mbx-a" "$cx" check --workspace --lib 2>&1)"
 first="$(printf '%s\n' "$out" | head -1)"
 [[ "$first" == "$fake" ]] \
   && chk pass "set: the command is MBX_BIN" \
   || chk fail "set: the command is MBX_BIN ($first)"
-[[ "$(printf '%s\n' "$out" | tail -n +2 | tr '\n' ' ')" == "check -p mike --lib " ]] \
+[[ "$(printf '%s\n' "$out" | tail -n +2 | tr '\n' ' ')" == "check --workspace --lib " ]] \
   && chk pass "set: the cargo subcommand follows mbx with nothing added" \
   || chk fail "set: the cargo subcommand follows mbx with nothing added"
 grep -qE 'sccache|rustc-wrapper|^cargo$' <<<"$out" \
@@ -146,7 +146,7 @@ out="$(plain MBX_BIN="$fake" MIKE_BUILD_IDENTITY=git "$cx" build --release 2>&1)
 if command -v cargo-nextest >/dev/null 2>&1; then
   shim="$T/cache/mike-cx/bin/cargo"
   out="$(plain MBX_BIN="$fake" XDG_CACHE_HOME="$T/cache" "$cx" nextest run -p mike 2>&1)"
-  [[ "$(printf '%s\n' "$out" | tr '\n' ' ')" == "env CARGO=$shim $(command -v cargo-nextest) nextest run -p mike " ]] \
+  [[ "$(printf '%s\n' "$out" | tr '\n' ' ')" == "env CARGO=$shim $(command -v cargo-nextest) nextest run -p mike-unify -p mike " ]] \
     && chk pass "unset, mbx installed: nextest runs with CARGO=cx's cargo shim, never mbx itself" \
     || chk fail "unset, mbx installed: nextest runs with CARGO=cx's cargo shim ($(printf '%s\n' "$out" | tr '\n' ' '))"
   [[ -x "$shim" ]] && grep -q "^MBX_CARGO_SHIM_MODE=1$" "$shim" && grep -q "^exec '$fake' " "$shim" \
@@ -160,6 +160,21 @@ if command -v cargo-nextest >/dev/null 2>&1; then
 else
   chk pass "unset, mbx installed: nextest case skipped, cargo-nextest is not installed"
 fi
+
+# mike-unify, beside every crate that is named, gives each command the features of the whole
+# workspace. build makes what ships and names only what it was given.
+# unified <the arguments passed on> <what> <arguments…>
+unified() {
+  local want="$1" what="$2" got
+  shift 2
+  got="$(plain MBX_BIN="$fake" "$cx" "$@" 2>&1 | tail -n +2 | tr '\n' ' ')"
+  [[ "$got" == "$want " ]] && chk pass "mike-unify: $what" || chk fail "mike-unify: $what ($got)"
+}
+unified "check -p mike-unify -p mike-base --tests" "named beside a crate" check -p mike-base --tests
+unified "test --no-run -p mike-unify --package=mike-base -p mike" "named once, whichever way crates are named" \
+  test --no-run --package=mike-base -p mike
+unified "clippy --workspace -- -p x" "not named with --workspace, and what follows -- is not read" clippy --workspace -- -p x
+unified "build --release -p mike" "not named in build" build --release -p mike
 
 # Heavy builds run at the lowest priority; fmt and the like do not.
 out="$(raw MBX_BIN="$fake" "$cx" check 2>&1)"

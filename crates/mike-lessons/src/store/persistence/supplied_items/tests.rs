@@ -54,8 +54,10 @@ impl Fixture {
         seed_session_turns(handle.pool(), &session.to_string(), project, 3).await?;
         sqlx::query(
             "UPDATE requests.requests r SET operator_turn_id = ot.id
-               FROM memory.operator_turns ot WHERE ot.start_request_id = r.id",
+               FROM memory.operator_turns ot JOIN sessions.sessions s ON s.id = ot.session_id
+              WHERE ot.start_request_id = r.id AND s.session_uuid = $1",
         )
+        .bind(session)
         .execute(handle.pool())
         .await?;
         sqlx::query(

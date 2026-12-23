@@ -4,6 +4,7 @@ use uuid::Uuid;
 
 mod adopt;
 pub mod checks;
+mod folder;
 pub mod locate;
 pub mod location_index;
 pub mod missed;
@@ -113,6 +114,13 @@ mod select_db_tests;
 #[cfg(test)]
 #[path = "place_db_tests.rs"]
 mod place_db_tests;
+
+#[cfg(test)]
+#[path = "folder_db_tests.rs"]
+mod folder_db_tests;
+#[cfg(test)]
+#[path = "holding_repository_db_tests.rs"]
+mod holding_repository_db_tests;
 
 #[cfg(test)]
 #[path = "missed_db_tests.rs"]

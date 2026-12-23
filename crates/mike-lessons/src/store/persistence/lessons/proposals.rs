@@ -354,10 +354,10 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                    FROM memory.lessons l
                    JOIN memory.lesson_stages st ON st.id = l.stage_id AND st.code = 'raw'
                    JOIN memory.lesson_sources so ON so.id = l.source_id AND so.code = 'judge'
-                   JOIN (SELECT lesson_id, count(*) AS n
-                           FROM memory.lesson_proposal_evidence
-                          WHERE lesson_id IS NOT NULL
-                          GROUP BY lesson_id) e ON e.lesson_id = l.id
+                   JOIN (SELECT b.lesson_id, count(*) AS n
+                           FROM memory.lesson_backers_v b
+                           JOIN memory.lesson_proposal_evidence p ON p.lesson_id = b.holder_id
+                          GROUP BY b.lesson_id) e ON e.lesson_id = l.id
                   WHERE l.archived_at IS NULL AND l.retired_at IS NULL
                     AND l.duplicate_of_id IS NULL
                     AND e.n >= $1

@@ -4,7 +4,9 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::api::rerank_search::harness::Harness;
-use crate::store::persistence::test_support::{seed_project, seed_session_turns};
+use crate::store::persistence::test_support::{
+    NARRATED_ANSWER, NARRATED_TEXT, narrate_turn, seed_project, seed_session_turns,
+};
 
 struct Seeded {
     path: String,
@@ -177,5 +179,27 @@ async fn knowledge_search_order_recent_does_not_call_the_reranker() -> anyhow::R
         ]
     );
     assert!(harness.rerank_requests().await?.is_empty());
+    harness.cleanup().await
+}
+
+#[tokio::test]
+async fn recall_similar_turns_gives_the_closing_answer_beside_the_whole_text() -> anyhow::Result<()>
+{
+    let harness = Harness::boot().await?;
+    let seeded = seed(&harness).await?;
+    narrate_turn(harness.handle.pool(), seeded.newest).await?;
+
+    let (status, answer) = harness
+        .post(
+            "/api/recall/similar-turns",
+            json!({"project": seeded.path, "query": "gibbon", "order": "recent"}),
+        )
+        .await?;
+
+    assert!(status.is_success(), "{answer}");
+    assert_eq!(answer["turns"][0]["turn_id"], seeded.newest);
+    assert_eq!(answer["turns"][0]["stop_response"], NARRATED_ANSWER);
+    assert_eq!(answer["turns"][0]["final_assistant_text"], NARRATED_TEXT);
+    assert_eq!(answer["turns"][1]["stop_response"], "done");
     harness.cleanup().await
 }

@@ -93,7 +93,7 @@ pub struct PendingVerdict {
     pub turn_id: i64,
     pub asker: PromptAuthor,
     pub user_prompt: Option<String>,
-    pub final_assistant_text: Option<String>,
+    pub final_reply: Option<String>,
     pub tools_used: Vec<String>,
     pub files_touched: Vec<String>,
     pub reaction: Option<String>,

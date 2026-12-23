@@ -37,7 +37,7 @@ What each action has done, grouped into fixed-order bands. Measured results star
 		).toBeInTheDocument();
 		await expect(canvas.getByText(/Fewer corrections:/)).toBeInTheDocument();
 		await expect(canvas.getByText(/No change we can see:/)).toBeInTheDocument();
-		await expect(canvas.queryByText(/Not enough data yet \(12 of 30/)).not.toBeInTheDocument();
+		await expect(canvas.queryByText(/Not enough data yet \(12 of 20/)).not.toBeInTheDocument();
 
 		await userEvent.click(toggles[2]!);
 		await expect(toggles[2]).toHaveAttribute('aria-expanded', 'true');
@@ -48,7 +48,7 @@ What each action has done, grouped into fixed-order bands. Measured results star
 			'A lesson: Use the shared button, never a hand-rolled one.',
 			'A lesson: Name the model on every agent dispatch.'
 		]);
-		await expect(canvas.getByText(/Not enough data yet \(12 of 30/)).toBeInTheDocument();
+		await expect(canvas.getByText(/Not enough data yet \(12 of 20/)).toBeInTheDocument();
 
 		await userEvent.click(toggles[0]!);
 		await expect(toggles[0]).toHaveAttribute('aria-expanded', 'false');

@@ -40,7 +40,7 @@ async fn says(pool: &sqlx::PgPool, turn: i64, answer: &str) -> anyhow::Result<()
     Ok(())
 }
 
-async fn left_out(fx: &Fixture, session: &str) -> anyhow::Result<i64> {
+pub(super) async fn left_out(fx: &Fixture, session: &str) -> anyhow::Result<i64> {
     let pool = fx.handle.pool();
     test_support::seed_session_turns(pool, session, fx.project_id, 2).await?;
     let turns: Vec<(i64, i64, i64)> = sqlx::query_as(

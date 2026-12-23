@@ -14,7 +14,7 @@ fn item() -> PendingVerdict {
         turn_id: 9,
         asker: PromptAuthor::Person,
         user_prompt: Some("deploy it".to_owned()),
-        final_assistant_text: Some("deployed through the script".to_owned()),
+        final_reply: Some("deployed through the script".to_owned()),
         tools_used: vec!["Bash".to_owned()],
         files_touched: vec!["scripts/start-proxy.sh".to_owned()],
         reaction: None,

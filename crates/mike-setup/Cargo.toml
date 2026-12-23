@@ -55,6 +55,7 @@ url = "2"
 uuid = { workspace = true }
 
 [dev-dependencies]
+proc-macro2 = { version = "1", features = ["proc-macro"] }  # not used: shared with macros, see scripts/lint-rust-one-build
 mike-base = { path = "../mike-base", features = ["test-seams"] }
 mike-launch = { path = "../mike-launch", features = ["test-seams"] }
 directories = { workspace = true }

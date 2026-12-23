@@ -13,7 +13,8 @@ use crate::session_state::actors::PEOPLE_SEATS_AND_CODEX;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::state::boots::BootRow;
 use crate::store::persistence::test_support::{
-    TestDb, TestDbHandle, seed_machine, seed_project, seed_session_turns,
+    NARRATED_ANSWER, TestDb, TestDbHandle, narrate_turn, seed_machine, seed_project,
+    seed_session_turns,
 };
 
 use super::launch_repo::LaunchPersist;

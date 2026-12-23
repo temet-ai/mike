@@ -1,8 +1,7 @@
 WITH members AS MATERIALIZED (
-    SELECT r.id, o.code NOT LIKE '%sidecar' AS conversation
+    SELECT r.id
       FROM memory.operator_turns t
       JOIN requests.requests r ON r.operator_turn_id = t.id
-      JOIN requests.turn_origins o ON o.id = r.turn_origin_id
      WHERE t.id = $1
        AND t.closed_at IS NOT NULL
 ), tool_totals AS (
@@ -33,12 +32,6 @@ WITH members AS MATERIALIZED (
     SELECT sum(resp.input_tokens) AS input_tokens, sum(resp.output_tokens) AS output_tokens
       FROM members m
       JOIN responses.responses resp ON resp.request_id = m.id
-), texts AS (
-    SELECT string_agg(b.content, '' ORDER BY b.request_id, b.seq_ord) AS content
-      FROM members m
-      JOIN responses.stream_blocks b ON b.request_id = m.id
-      JOIN responses.stream_block_types bt ON bt.id = b.block_type_id AND bt.code = 'text'
-     WHERE m.conversation
 ), fresh AS (
     SELECT t.id,
            tt.calls AS tool_call_count,
@@ -55,28 +48,41 @@ WITH members AS MATERIALIZED (
                WHEN t.subject_agent = 'main' AND cardinality(d.agents) = 1 THEN d.agents[1]
                ELSE t.subject_agent
            END AS subject_agent
-      FROM memory.operator_turns t, tool_totals tt, errors e, dispatched d, findings f, tokens tok, texts x
+      FROM memory.operator_turns t
+      LEFT JOIN memory.turn_texts(ARRAY[$1::bigint]) x ON x.turn_id = t.id
+     CROSS JOIN tool_totals tt
+     CROSS JOIN errors e
+     CROSS JOIN dispatched d
+     CROSS JOIN findings f
+     CROSS JOIN tokens tok
      WHERE t.id = $1
+), written AS (
+    UPDATE memory.operator_turns t
+       SET tool_call_count = n.tool_call_count,
+           tool_error_count = n.tool_error_count,
+           tools_used = n.tools_used,
+           files_touched = n.files_touched,
+           skills_used = n.skills_used,
+           agents_dispatched = n.agents_dispatched,
+           weasel_findings_count = n.weasel_findings_count,
+           total_input_tokens = n.total_input_tokens,
+           total_output_tokens = n.total_output_tokens,
+           final_assistant_text = n.final_assistant_text,
+           subject_agent = n.subject_agent
+      FROM fresh n
+     WHERE t.id = n.id
+       AND t.closed_at IS NOT NULL
+       AND (t.tool_call_count, t.tool_error_count, t.tools_used, t.files_touched, t.skills_used,
+            t.agents_dispatched, t.weasel_findings_count, t.total_input_tokens, t.total_output_tokens,
+            t.final_assistant_text, t.subject_agent)
+           IS DISTINCT FROM
+           (n.tool_call_count, n.tool_error_count, n.tools_used, n.files_touched, n.skills_used,
+            n.agents_dispatched, n.weasel_findings_count, n.total_input_tokens, n.total_output_tokens,
+            n.final_assistant_text, n.subject_agent)
+    RETURNING t.id, old.final_assistant_text IS DISTINCT FROM new.final_assistant_text AS reworded
 )
-UPDATE memory.operator_turns t
-   SET tool_call_count = n.tool_call_count,
-       tool_error_count = n.tool_error_count,
-       tools_used = n.tools_used,
-       files_touched = n.files_touched,
-       skills_used = n.skills_used,
-       agents_dispatched = n.agents_dispatched,
-       weasel_findings_count = n.weasel_findings_count,
-       total_input_tokens = n.total_input_tokens,
-       total_output_tokens = n.total_output_tokens,
-       final_assistant_text = n.final_assistant_text,
-       subject_agent = n.subject_agent
-  FROM fresh n
- WHERE t.id = n.id
-   AND t.closed_at IS NOT NULL
-   AND (t.tool_call_count, t.tool_error_count, t.tools_used, t.files_touched, t.skills_used,
-        t.agents_dispatched, t.weasel_findings_count, t.total_input_tokens, t.total_output_tokens,
-        t.final_assistant_text, t.subject_agent)
-       IS DISTINCT FROM
-       (n.tool_call_count, n.tool_error_count, n.tools_used, n.files_touched, n.skills_used,
-        n.agents_dispatched, n.weasel_findings_count, n.total_input_tokens, n.total_output_tokens,
-        n.final_assistant_text, n.subject_agent)
+UPDATE memory.turn_facts f
+   SET max_request_id = 0
+  FROM written w
+ WHERE w.reworded
+   AND f.operator_turn_id = w.id
