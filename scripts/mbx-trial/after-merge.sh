@@ -5,11 +5,13 @@
 #
 # USAGE
 #   scripts/mbx-trial/after-merge.sh <step>...
-#   A step is <checkout>@<commit>[+<session>]: put the checkout at the commit, then build there as
-#   that session (default s1). A checkout is made at its first step, and steps run one after the
-#   other. Scripts from before 22 December 2026 build in a directory named after the session. For
-#   example a merge, the next merge in a new session, and a second checkout:
-#     scripts/mbx-trial/after-merge.sh a@2ff83d8a a@1b89b586 a@206bfabb+s2 b@206bfabb
+#   A step is <checkout>@<commit>[+<session>...]: put the checkout at the commit, then build there
+#   as that session (default s1). Several sessions build at the same time, each started 5 s after
+#   the one before, and get a line each. A checkout is made at its first step, and steps run one
+#   after the other. Scripts from before 22 December 2026 build in a directory named after the
+#   session. For example a merge, the next merge in a new session, a second checkout, and two
+#   sessions at once:
+#     scripts/mbx-trial/after-merge.sh a@2ff83d8a a@1b89b586 a@206bfabb+s2 b@206bfabb a@206bfabb+s3+s4
 #
 # Every step runs this checkout's scripts/cx and scripts/lib over the commit's sources, with
 # whatever is set in the environment: MBX_BIN picks the mbx, MIKE_BUILD_CACHE=cargo
@@ -43,11 +45,22 @@ unset DATABASE_URL MIKE_SESSION_ID CARGO_TARGET_DIR
 
 size_mb() { if [[ -e "$1" ]]; then du -sm "$1" | cut -f1; else echo 0; fi; }
 
+# build <checkout dir> <session> <log without .log>: one build; writes its seconds and exit status.
+build() {
+  local started status=0
+  started="$(date +%s)"
+  MBX_STATS_REPORT="$3.json" CLAUDE_CODE_SESSION_ID="$2" \
+    "$1/scripts/cx" nextest run --workspace --no-run --locked > "$3.log" 2>&1 || status=$?
+  printf '%s %s\n' "$(($(date +%s) - started))" "$status" > "$3.result"
+}
+
 [[ -s "$results" ]] || printf 'step\tseconds\texit\tstore_mb\tstate_mb\ttarget_mb\tfree_gb\tmbx\n' > "$results"
 number="$(($(wc -l < "$results")))"
 for step in "$@"; do
-  checkout="${step%%@*}" at="${step#*@}" session=s1
-  if [[ "$at" == *+* ]]; then session="${at#*+}" at="${at%%+*}"; fi
+  checkout="${step%%@*}"
+  IFS=+ read -ra sessions <<< "${step#*@}"
+  at="${sessions[0]}" sessions=("${sessions[@]:1}")
+  [[ ${#sessions[@]} -gt 0 ]] || sessions=(s1)
   dir="$OUT/$checkout"
   [[ -d "$dir" ]] || git -C "$root" worktree add --quiet --detach "$dir" "$at"
   git -C "$dir" checkout --quiet --force --detach "$at"
@@ -55,19 +68,24 @@ for step in "$@"; do
   cp "$root"/scripts/lib/* "$dir/scripts/lib/"
   (cd "$dir" && cargo fetch --locked --quiet)
 
-  log="$OUT/logs/$number-$checkout-$at-$session.log"
-  started="$(date +%s)" status=0
-  MBX_STATS_REPORT="${log%.log}.json" CLAUDE_CODE_SESSION_ID="$session" \
-    "$dir/scripts/cx" nextest run --workspace --no-run --locked > "$log" 2>&1 || status=$?
-  seconds=$(($(date +%s) - started))
-  summary="$(grep -E 'mbx\[cache\]: [0-9]+ hits' "$log" | tail -1 || true)"
-  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$step" "$seconds" "$status" \
-    "$(size_mb "$OUT/store")" "$(size_mb "$OUT/store/incremental")" "$(size_mb "$dir/target")" \
-    "$(df -Pk "$OUT" | awk 'NR == 2 { print int($4 / 1048576) }')" "$summary" | tee -a "$results"
+  log="$OUT/logs/$number-$checkout-$at" first=1
+  for session in "${sessions[@]}"; do
+    [[ -n "$first" ]] || sleep 5
+    first=""
+    build "$dir" "$session" "$log-$session" &
+  done
+  wait
+  sizes="$(printf '%s\t%s\t%s\t%s' "$(size_mb "$OUT/store")" "$(size_mb "$OUT/store/incremental")" \
+    "$(size_mb "$dir/target")" "$(df -Pk "$OUT" | awk 'NR == 2 { print int($4 / 1048576) }')")"
+  for session in "${sessions[@]}"; do
+    read -r seconds status < "$log-$session.result"
+    summary="$(grep -E 'mbx\[cache\]: [0-9]+ hits' "$log-$session.log" | tail -1 || true)"
+    printf '%s\t%s\t%s\t%s\t%s\n' "$checkout@$at+$session" "$seconds" "$status" "$sizes" "$summary" | tee -a "$results"
+    if [[ "$status" -ne 0 ]]; then
+      tail -20 "$log-$session.log" >&2
+      echo "after-merge: $step failed; see $log-$session.log" >&2
+      exit 1
+    fi
+  done
   number=$((number + 1))
-  if [[ "$status" -ne 0 ]]; then
-    tail -20 "$log" >&2
-    echo "after-merge: $step failed; see $log" >&2
-    exit 1
-  fi
 done
