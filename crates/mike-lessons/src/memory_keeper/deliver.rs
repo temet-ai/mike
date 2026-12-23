@@ -4,7 +4,7 @@ use uuid::Uuid;
 use super::block::Block;
 use super::record::spawn_record;
 use super::supply::{Carrier, SupplyRequest, supply_decided};
-use crate::lesson_cache::supply_hold;
+use crate::lesson_cache::supply_hold::{self, AskedBy};
 use crate::session_state::actors::{self, Decision, PEOPLE_SEATS_AND_CODEX, Policy};
 use crate::state::AppState;
 use crate::store::persistence::PersistHandle;
@@ -37,7 +37,9 @@ pub async fn card_for(state: &AppState, ask: &CardAsk<'_>) -> Option<Block> {
         return None;
     }
     let session = ask.session.to_string();
-    supply_hold::asked(&session, ask.carrier.asked_by(), ask.prompt.unwrap_or(""));
+    if ask.carrier == Carrier::Tether {
+        supply_hold::asked(&session, AskedBy::Context, ask.prompt.unwrap_or(""));
+    }
     let recent = recent_prompts(state, &session).await;
     let snapshot = state.keeper_snapshot.load();
     let env = state.decision_env();
