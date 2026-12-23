@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "-- The shared lessons that one of the user's own rules, loaded by every session on machine $1, already\n-- says. Such a lesson belongs to no project or to the machine's home folder, and no checkout ever had\n-- a rule file of that name, or the lesson could mean that one. Nor may another machine have a rule of\n-- that name with other text, as it is not known which of the two says it. A rule with `paths` is loaded\n-- for some files only, and a file whose last scan failed may be gone: neither covers a lesson, and nor\n-- does a skill, an agent or a memory file.\nWITH home AS MATERIALIZED (\n    SELECT loc.location_uuid, loc.machine_uuid, coalesce(p.merged_into_id, p.id) AS project_id\n      FROM memory.knowledge_sources own\n      JOIN projects.locations loc ON loc.machine_uuid = own.machine_uuid\n                                 AND own.root_path = rtrim(loc.root_path, '/') || '/.claude/rules'\n      JOIN projects.projects p ON p.id = loc.project_id\n     WHERE own.name = 'rules'\n), cited AS MATERIALIZED (\n    SELECT l.id, coalesce(p.merged_into_id, p.id) AS project_id, l.placement_covered_by AS path\n      FROM memory.lessons l\n      JOIN projects.projects p ON p.id = l.project_id\n      JOIN memory.lesson_placements pl ON pl.id = l.placement_id AND pl.code = 'nowhere'\n     WHERE l.archived_at IS NULL AND l.retired_at IS NULL\n       AND l.topic LIKE 'shared:%'\n       AND l.placement_covered_by LIKE '.claude/rules/%'\n)\nSELECT c.id AS \"lesson_id!\"\n  FROM cited c\n  JOIN memory.knowledge_sources s ON s.machine_uuid = $1 AND s.name = 'rules'\n                                 AND s.last_failure_generation IS DISTINCT FROM s.generation\n  JOIN memory.knowledge_documents d ON d.source_uuid = s.source_uuid AND d.deleted_at IS NULL\n                                   AND d.relative_path = substr(c.path, length('.claude/rules/') + 1)\n  JOIN memory.knowledge_revisions r ON r.id = d.current_revision AND NOT r.metadata ? 'paths'\n WHERE (c.project_id = projects.sentinel_id()\n        OR c.project_id IN (SELECT h.project_id FROM home h WHERE h.machine_uuid = $1))\n   AND NOT EXISTS (\n       SELECT 1\n         FROM memory.knowledge_sources o\n         JOIN memory.knowledge_documents od ON od.source_uuid = o.source_uuid AND od.relative_path = c.path\n        WHERE o.name = 'instructions'\n          AND NOT EXISTS (SELECT 1 FROM home h WHERE h.location_uuid = o.location_uuid))\n   AND NOT EXISTS (\n       SELECT 1\n         FROM memory.knowledge_sources x\n         JOIN memory.knowledge_documents xd ON xd.source_uuid = x.source_uuid\n                                           AND xd.relative_path = d.relative_path\n         JOIN memory.knowledge_revisions xr ON xr.id = xd.current_revision\n        WHERE x.name = 'rules' AND xr.content_hash <> r.content_hash)\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "lesson_id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "memory.lessons",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "246af28eb23297869d7ca2668592dea00a9d19fd2b6a0dc547ea86911ce7dc21"
+}

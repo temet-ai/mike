@@ -63,7 +63,7 @@ fn proxy_candidates<'a>(
         project_id,
         client: ClientHeld::default(),
         leave_out: if recall_injector_enabled {
-            LeaveOut::WithheldWithoutTopic
+            LeaveOut::CoveredShared
         } else {
             LeaveOut::Nothing
         },

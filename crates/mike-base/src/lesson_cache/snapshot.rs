@@ -20,6 +20,7 @@ pub struct LessonSnapshot {
     pub by_agent: HashMap<i64, Vec<InjectableLesson>>,
     pub persona_alias_map: HashMap<String, i64>,
     pub topic_withheld: Arc<HashSet<i64>>,
+    pub shared_covered: Arc<HashSet<i64>>,
     pub lessons_fingerprint: Option<ChangeMark>,
     pub sessions_fingerprint: Option<ChangeMark>,
 }
@@ -106,7 +107,11 @@ impl InjectableLesson {
 
 impl LessonSnapshot {
     pub fn withholds_content(&self, lesson: &InjectableLesson) -> bool {
-        self.topic_withheld.contains(&lesson.id)
+        lesson.topic.is_some() && self.topic_withheld.contains(&lesson.id)
+    }
+
+    pub fn shared_is_covered(&self, lesson: &InjectableLesson) -> bool {
+        lesson.topic.is_none() && self.shared_covered.contains(&lesson.id)
     }
 
     pub fn for_project(&self, project_id: Option<i64>) -> &[InjectableLesson] {

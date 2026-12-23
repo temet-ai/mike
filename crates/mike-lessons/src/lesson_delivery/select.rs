@@ -180,7 +180,7 @@ pub fn catalog_for_prompt(
             lesson
                 .topic
                 .as_deref()
-                .is_some_and(|topic| !holdings.holds_topic(session, topic))
+                .is_none_or(|topic| !holdings.holds_topic(session, topic))
         })
         .collect();
     let selected = snapshot.relevance.select(

@@ -35,6 +35,7 @@ fn with_covered_shared_lesson(own: Vec<(&str, Option<&str>, bool)>) -> LessonSna
         .chain([SHARED_ID])
         .collect();
     snapshot.topic_withheld = Arc::new(withheld);
+    snapshot.shared_covered = Arc::new(HashSet::from([SHARED_ID]));
     snapshot
 }
 
@@ -188,6 +189,21 @@ async fn shared_lesson_covered_by_a_rule_is_left_out_in_its_own_project_too() ->
     assert_eq!(reminder.topic_withheld, 1);
     assert_eq!(mod_route.lessons.len(), 1);
     assert_eq!(mod_route.tally.topic_withheld, 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn shared_lesson_covered_only_on_another_machine_goes_out() -> anyhow::Result<()> {
+    let mut snapshot = with_covered_shared_lesson(Vec::new());
+    snapshot.shared_covered = Arc::default();
+
+    let reminder = proxy_reminder(&snapshot, true).await?;
+    let mod_route = select_counted(ask(&snapshot, true));
+
+    assert!(reminder.text.contains(SHARED_TEXT), "{:?}", reminder.text);
+    assert_eq!(reminder.topic_withheld, 0);
+    assert_eq!(mod_route.lessons.len(), 1);
+    assert_eq!(mod_route.tally.topic_withheld, 0);
     Ok(())
 }
 

@@ -27,7 +27,7 @@ impl ClientHeld<'_> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LeaveOut {
     Nothing,
-    WithheldWithoutTopic,
+    CoveredShared,
     Withheld,
 }
 
@@ -35,10 +35,10 @@ impl LeaveOut {
     fn covers(self, snapshot: &LessonSnapshot, lesson: &InjectableLesson) -> bool {
         match self {
             Self::Nothing => false,
-            Self::WithheldWithoutTopic => {
-                lesson.topic.is_none() && snapshot.withholds_content(lesson)
+            Self::CoveredShared => snapshot.shared_is_covered(lesson),
+            Self::Withheld => {
+                snapshot.withholds_content(lesson) || snapshot.shared_is_covered(lesson)
             }
-            Self::Withheld => snapshot.withholds_content(lesson),
         }
     }
 }

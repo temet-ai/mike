@@ -47,8 +47,9 @@ not need automatic lesson proposals, a judge model or embeddings to record this 
 
 Keep the topic ordinary (`install-page`) for this example. A topic starting with `shared:`
 explicitly shares an accepted rule across projects; use that only when you want that wider
-scope. While the `recall_injector` switch is on, a shared lesson that a rule, memory, skill or
-agent file already says is left to that file and is not sent as text in any project.
+scope. While the `recall_injector` switch is on, a shared lesson is not sent as text on a machine
+where one of your own rules in `~/.claude/rules` already says the same, because every session there
+loads that file. Everywhere else the lesson is still sent.
 Setting `agent_name` instead restricts automatic delivery to that persona, rather than the
 primary session.
 
