@@ -331,7 +331,11 @@ fn reminder_text_catalogs_only_withheld_topics_and_gives_the_rest_in_full() {
     let snapshot = crate::lesson_worker::LessonSnapshot::from_topic_fixtures(
         1,
         vec![
-            ("prefer set-based SQL", Some("sql-style"), true),
+            (
+                "Prefer set-based SQL. Loops over rows are slow.",
+                Some("sql-style"),
+                true,
+            ),
             ("name toggles by what they do", Some("toggle-naming"), false),
         ],
     );
@@ -345,8 +349,9 @@ fn reminder_text_catalogs_only_withheld_topics_and_gives_the_rest_in_full() {
     )
     .unwrap_or_default();
     assert!(text.contains("name toggles by what they do"), "{text}");
-    assert!(text.contains("sql-style"), "{text}");
-    assert!(!text.contains("prefer set-based SQL"), "{text}");
+    let line = "sql-style — seen before: Prefer set-based SQL · lesson 1";
+    assert!(text.contains(line), "{text}");
+    assert!(!text.contains("Loops over rows are slow"), "{text}");
     assert!(!text.contains("toggle-naming"), "{text}");
 }
 

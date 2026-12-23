@@ -94,7 +94,7 @@ fn topic_row_shows_both_recall_facts_to_the_judge() {
     let mut lesson = row;
     lesson.topic = None;
     assert!(jev::state(&lesson)["memory"].get("topic_recall").is_none());
-    assert!(!user_message(&lesson).contains("memory topic"));
+    assert!(!user_message(&lesson).contains("recall tag in the final reply"));
 }
 
 #[tokio::test]
