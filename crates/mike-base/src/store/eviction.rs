@@ -143,6 +143,7 @@ impl RequestStore {
         let mut bytes_freed: u64 = 0;
         let mut entries_evicted: u64 = 0;
         self.held_replies = Default::default();
+        self.session_prompts = Default::default();
         while bytes_freed < target_bytes {
             match self.evict_oldest_with_reason("cap_manager_shed") {
                 Some(freed) => {

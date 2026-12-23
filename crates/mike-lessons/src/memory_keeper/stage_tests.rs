@@ -172,7 +172,7 @@ async fn keeper_prompts_continuation_takes_earlier_prompts_from_the_captured_req
         &id,
     );
     earlier.human_prompt = "fix the deploy script".to_owned();
-    state.store.write().await.insert(earlier);
+    state.store.write().await.hold_prompt(&earlier);
     let toggles = state.resolve_session_toggles(&id);
     let filter_cfg = FilterConfig::default();
     let lessons = LessonSnapshot::default();

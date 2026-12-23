@@ -6,6 +6,7 @@ use crate::error::ProxyError;
 use crate::extract::request::{TurnOrigin, TurnType};
 use crate::extract::signals::RequestSignals;
 use crate::in_flight::InFlightGuard;
+use crate::llm::text_origin::captured::{Arrival, captured_before};
 use crate::state::AppState;
 use crate::store::AttachToolResultsOutcome;
 use crate::store::models::{InterceptedRequest, ProxyEvent, RequestId, SystemReminder, ToolResult};
@@ -262,14 +263,12 @@ struct ClassificationLane<'a> {
     has_agent_id: bool,
     user_agent: Option<&'a str>,
     request_body: &'a bytes::Bytes,
-    session_id: &'a str,
 }
 
 impl<'a> ClassificationLane<'a> {
     fn of(intercepted: &'a InterceptedRequest, request_body: &'a bytes::Bytes) -> Self {
         Self {
             request_body,
-            session_id: &intercepted.session_id,
             last_user_message: &intercepted.last_user_message,
             is_tool_loop: intercepted.is_tool_loop,
             has_agent_id: intercepted.claude_code_agent_id.is_some(),
@@ -359,7 +358,7 @@ fn spawn_text_origin(
     if !super::text_origin_gate::asks(state.persist.as_ref(), recorded.session_db_id) {
         return;
     }
-    let Some(env) = state.decision_env() else {
+    let (Some(env), Some(persist)) = (state.decision_env(), state.persist.clone()) else {
         return;
     };
     let (request_id, session_db_id) = (recorded.request_id, recorded.session_db_id);
@@ -367,13 +366,15 @@ fn spawn_text_origin(
     let (last_user_message, has_agent_id) = (lane.last_user_message.to_owned(), lane.has_agent_id);
     let body = lane.request_body.clone();
     let store = std::sync::Arc::clone(&state.store);
-    let session_id = lane.session_id.to_owned();
     crate::observability::spans::spawn_tracked(&state.tracker, async move {
-        let captured = store.read().await.text_origin_captured(
-            &session_id,
-            RequestId::from_raw(u64::try_from(request_id).unwrap_or_default()),
-            &body,
-        );
+        let arrival = Arrival {
+            session_db_id,
+            request_id,
+            text: &text,
+            body: &body,
+        };
+        let reply = async { store.read().await.continued_reply(&body).value().cloned() };
+        let captured = captured_before(&persist, &arrival, reply).await;
         let prior = crate::llm::text_origin::prior_with(&body, &captured);
         let signals = crate::llm::text_origin::signals_with(&body, &text, &captured);
         let input = crate::llm::text_origin::Unmatched {

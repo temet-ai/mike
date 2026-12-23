@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::pin::pin;
+use std::sync::Arc;
 
 use anyhow::Context as _;
 use futures::stream::{self, StreamExt as _, TryStreamExt as _};
@@ -9,10 +10,11 @@ use mike_lessons::lesson_cache::relevance::{Ask, LessonRelevance, VectorsKey};
 use mike_lessons::lesson_cache::{InjectableLesson, SessionAudience};
 use mike_lessons::reminders::session_lessons_query::conversation_ask;
 use mike_lessons::store::RequestStore;
-use mike_lessons::store::models::{InterceptedRequest, RequestId};
+use mike_lessons::store::models::InterceptedRequest;
 use mike_lessons::store::persistence::PersistHandle;
 use mike_lessons::store::persistence::reconstruct::ServedBody;
 use mike_lessons::store::retention::RetentionPolicy;
+use tokio::sync::RwLock;
 
 use super::data::{Lesson, Turn, TurnRequest};
 use super::steps::{StepTexts, captured_call, step_texts};
@@ -91,7 +93,8 @@ impl Replay {
                 .map(|request| loaded(&self.persist, request))
                 .buffered(READS_AT_ONCE)
         );
-        let mut store = RequestStore::new(RetentionPolicy::default());
+        let store = RequestStore::new(RetentionPolicy::default());
+        let store = Arc::new(RwLock::new(store));
         let mut asked = Vec::new();
         let mut steps = String::new();
         let mut calls = Vec::new();
@@ -102,8 +105,7 @@ impl Replay {
         }) = loading.try_next().await?
         {
             if let Some(body) = body.filter(|_| request.in_turn) {
-                let before = RequestId::from_raw(u64::try_from(request.request_id)?);
-                let earlier = store.main_lane_prompts(session, before, QUERY_PROMPTS);
+                let earlier = RequestStore::earlier_prompts(&store, session, QUERY_PROMPTS).await;
                 let StepTexts {
                     newest,
                     since_prompt,
@@ -118,7 +120,7 @@ impl Replay {
             }
             if let Some(captured) = captured {
                 calls.extend(captured.tool_calls.iter().cloned());
-                store.insert(captured);
+                store.write().await.hold_prompt(&captured);
             }
         }
         Ok(asked)

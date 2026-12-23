@@ -55,6 +55,7 @@ pub struct RequestStore {
     pub session_dedup_index: HashMap<String, crate::wire::read_dedup::SessionDedupIndex>,
     pub session_dedup_stats: HashMap<String, crate::wire::read_dedup::SessionDedupStats>,
     pub(crate) held_replies: crate::conversation::replies::HeldReplies,
+    session_prompts: session_prompts::SessionPrompts,
     held_for_dispatch: HashMap<String, Vec<held_requests::HeldRequest>>,
     held_for_placement: HashMap<String, placement_held::PlacementHold>,
     analyzer_registry: Option<Arc<ArcSwap<AnalyzerRegistry>>>,
