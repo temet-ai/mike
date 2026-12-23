@@ -17,12 +17,9 @@ SELECT i.id AS "item_id!", i.topic AS "topic!",
           AND b.request_id = next_turn.request_id
           AND b.source = 'proxy-recall'
           AND CASE b.carrier
-              WHEN 'proxy' THEN EXISTS (
-                   SELECT 1
-                     FROM jsonb_array_elements(n.transformation_manifest->'stages') AS st(stage)
-                    WHERE st.stage->>'stage' = 'recall_injector'
-                      AND st.stage->>'outcome' = 'applied'
-                      AND st.stage->'resolved_parameters'->'topics' ? i.topic)
+              WHEN 'proxy' THEN n.transformation_manifest->'stages' @> jsonb_build_array(
+                   jsonb_build_object('stage', 'recall_injector', 'outcome', 'applied',
+                       'resolved_parameters', jsonb_build_object('topics', jsonb_build_array(i.topic))))
               WHEN 'client' THEN strpos(n.last_user_message, '[topic: ' || i.topic || ']') > 0
               ELSE false END
         LIMIT 1) recalled ON true
