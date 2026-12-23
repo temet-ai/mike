@@ -15,6 +15,8 @@ pub mod supply_tally;
 
 pub use supplied::remember_scores;
 
+#[cfg(any(test, feature = "test-seams"))]
+pub use held::held_lesson_ids;
 pub use held::{HeldTag, REVISION_MARK, held_lesson_tags, is_held};
 pub use origin::label_mod_lessons;
 pub use select::catalog_for_prompt;
