@@ -177,6 +177,8 @@ two together.
 | `projects.deepest_location(machine uuid, path text, floor text DEFAULT NULL)` | `uuid` | The deepest live location on the machine that holds the path, matched on path-component boundaries (`/repo-two` is not under `/repo`). A `machine:` home matches only its exact root, and so does a container location, unless it is a repository's (`origin_url` is not NULL, `20261231217000`, #891). Never shallower than `floor`. Ties: deepest first, then `location_uuid` |
 | `projects.location_holds_projects(location uuid)` | `boolean` | Whether a live location of another project (after merges) sits strictly below this one on the same machine, or the location is a folder of repositories (`repository_origins` is not NULL, `20261231215000`, #884); a container. Derived, never stored |
 | `projects.folder_holds_projects(machine uuid, folder text)` | `boolean` | Whether a live location of a project other than a machine home sits at or below the folder. The machine-home placement refuses such folders. The location of a folder of repositories does not count (`20261231215000`, #884) |
+| `projects.is_transient_folder(path text)` | `boolean` | Whether the path is a scratch or state folder, which never becomes a location: the SQL twin of `is_transient_folder` in `project_state/transient.rs`, NULL for a NULL path (`20261231221100`, #733). `transient_predicate_matches_breakdown_sql` holds the two together |
+| `projects.home_takes_folder(path text)` | `boolean` | Whether the machine's home project may take a session in this folder: not a transient folder, and not a worktree of temet-work's eval runs (`20261231221100`, #733). The SQL twin of `home_takes_folder` in `project_state/transient.rs` |
 | `projects.session_is_automatic(resolution text, location uuid)` | `boolean` | Whether a session may be re-placed: any resolution but `operator` (`20261219100007`; the location argument is unused) |
 | `projects.claude_project_dir(root text)` | `text` | Claude Code's folder name for a checkout under `<claude home>/projects`: every character that is not an ASCII letter or digit becomes `-` |
 | `projects.sentinel_id()` | `bigint` | The id of the `(no project)` sentinel, read by path |
@@ -2709,6 +2711,7 @@ worker closes a still-running job from the last line of its output file
 - `idx_work_items_session_launched`: `(session_id, launched_at)` (BTree)
 - `idx_work_items_task_id`: `task_id` (BTree)
 - `idx_work_items_running`: `session_id WHERE state = 'running'` (BTree partial)
+- `idx_work_items_process_startup_session`: `agents.process_startup_session(output_path) WHERE` not null (BTree partial) — the sessions one process has run, by the session id in the folder of their background tasks (`20261231221000_search_events_keep_the_callers_id.sql`, #831)
 
 ---
 
@@ -4140,15 +4143,18 @@ Added in `20261109140000_search_events.sql`; `20261110120000_search_events_conve
 widened the `tool` check to the four tools below. One row per `search_project_knowledge`,
 `recall_similar_turns`, `search_session_content` or `find_text` call, written after the answer is built by a
 task spawned on `AppState.tracker` (`search_events/record.rs` and `search_events/lookups.rs`; SQL
-`store/persistence/search_events/record.sql`). The
-`search_events` worker (`search_events/worker.rs`, lease role `search_events_used`) fills the used columns
-with `store/persistence/search_events/mark_used.sql`. Deleting a session deletes its events.
+`store/persistence/search_events/record.sql`), which then sets the asking session and request
+(`store/persistence/search_events/attribute_callers.sql`). The
+`search_events` worker (`search_events/worker.rs`, lease role `search_events_used`) attributes open rows again
+and fills the used columns with `store/persistence/search_events/mark_used.sql`. Deleting a session deletes the events attributed
+to it; one whose asking session is not known stays.
 
 | Column | Type | Purpose |
 |---|---|---|
 | `id` | `BIGINT GENERATED ALWAYS AS IDENTITY` | Primary key |
-| `session_id` | `BIGINT NULL` | FK → `sessions.sessions(id)` ON DELETE CASCADE; NULL when the caller sent no session id or the id is unknown |
-| `request_id` | `BIGINT NULL` | FK → `requests.requests(id)` ON DELETE SET NULL; the request whose response emitted the calling `tools.uses` row, else the session's newest request |
+| `caller_session_uuid` | `UUID NULL` | The session id the caller sent: the one its process started with, which is not the asking session after a resume (`20261231221000_search_events_keep_the_callers_id.sql`, #831) |
+| `session_id` | `BIGINT NULL` | FK → `sessions.sessions(id)` ON DELETE CASCADE; the session that asked, worked out by `search_events/attribute_callers.sql`; NULL while none is known |
+| `request_id` | `BIGINT NULL` | FK → `requests.requests(id)` ON DELETE SET NULL; the request whose response emitted the calling `tools.uses` row, else the newest request of the process's sessions that ran in the 10 minutes before the search |
 | `tool` | `TEXT NOT NULL` | CHECK `IN ('search_project_knowledge', 'recall_similar_turns', 'search_session_content', 'find_text')` |
 | `query` | `TEXT NOT NULL` | The query as sent, `''` when browsing; the needle for `find_text` |
 | `kind_filter` | `TEXT NULL` | The `kind` argument of a knowledge search |
@@ -4157,12 +4163,14 @@ with `store/persistence/search_events/mark_used.sql`. Deleting a session deletes
 | `used_references` | `TEXT[] NOT NULL DEFAULT '{}'` | Returned references the same session read with `read_project_knowledge` or `get_operator_turn`, or named in a turn's final reply, from the request after the search through the fifth following operator turn; a returned `session:<uuid>` or `request:<id>` counts when a later call names that session id or request id |
 | `used_checked_at` | `TIMESTAMPTZ NULL` | When the worker last evaluated the row; open rows are taken oldest-checked first |
 | `used_final_at` | `TIMESTAMPTZ NULL` | Set when the five following turns have closed or the row is a day old; the used columns no longer change |
-| `created_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
+| `created_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | When the search was asked, before it ran |
 
 **Indexes:**
 - `idx_search_events_session`: `session_id WHERE session_id IS NOT NULL` (BTree partial) — the cascade from `sessions.sessions`
 - `idx_search_events_request`: `request_id WHERE request_id IS NOT NULL` (BTree partial) — the `SET NULL` from `requests.requests`
 - `idx_search_events_open`: `(used_checked_at NULLS FIRST, created_at) WHERE used_final_at IS NULL AND session_id IS NOT NULL AND request_id IS NOT NULL` (BTree partial) — the worker's batch
+- `idx_search_events_unsettled`: `created_at WHERE used_final_at IS NULL` (BTree partial) — the open rows whose session is worked out again
+- `idx_search_events_caller`: `(caller_session_uuid, created_at) WHERE caller_session_uuid IS NOT NULL` (BTree partial) — which lookup a captured call belongs to
 
 ---
 
@@ -4810,8 +4818,8 @@ Added in migration `20261014240000_skill_live_outcomes.sql` (mike#613). How a sk
 promoter shipped has done in real use: one row per project, skill folder and shipment. The
 promoter (`crates/mike-lessons/src/lesson_promotion/`) measures each skill it owns in its
 ledger (`~/.local/state/mike-learning-promotion/skill-installs.json`, matched by project uuid and
-folder, not by name alone) on every run and posts the numbers to
-`POST /api/learning/skill-outcomes`. A load is a `Skill` tool use of the folder in the project
+folder, not by name alone) on every run and stores the numbers
+itself; `POST /api/learning/skill-outcomes` stores the same rows and has no caller now. A load is a `Skill` tool use of the folder in the project
 since `window_start` (the shipment day, at most 30 days back). A loaded turn is a genuine operator
 turn with a request that carried a load; it is judged when its `memory.operator_turns.reaction` is
 `accepted`, `corrected` or `redirected`. The base counts are the same over all of the project's
@@ -4939,9 +4947,8 @@ folder, which deletes the row. Read and written by `store/persistence/lessons/sk
 ### `memory.skill_installs`
 
 Added in `20261014210000_skill_review_controls.sql`. What the learning promoter last wrote into project
-checkouts on each machine, reported by the promoter at the end of every run through
-`POST /api/skills/installs` (`store/persistence/lessons/skill_review_writes.rs`; each report replaces that
-machine's rows): the `SKILL.md` path, the draft it came from (NULL for the generated skill), when it was
+checkouts on each machine, written by the promoter at the end of every run
+(`store/persistence/lessons/skill_review_writes.rs`; each report replaces that machine's rows): the `SKILL.md` path, the draft it came from (NULL for the generated skill), when it was
 first written and, once removed, when and why. `lessons/skill_coverage.sql` uses the live rows to decide
 which `skill`-placed lessons a shipped skill already covers (lessons at or below the install's
 `lesson_watermark` whose topic slug matches the folder). Read by the Skills page (`skill_review.rs`).
@@ -4983,8 +4990,8 @@ an accepted proposal into a rule or agent file yet; the page shows the file and 
 
 Added in migration `20261014210000_skill_review_controls.sql`, for the Skills page (`/skills`,
 routes under `/api/skills` in `crates/mike-lessons/src/api/skills/`). The learning promoter
-(`mike learning promote`) reads the first three and writes the fourth through
-`POST /api/skills/installs`.
+(`mike learning promote`) reads the first three and writes the fourth itself
+(`lesson_promotion/publish.rs`); `POST /api/skills/installs` writes the same rows and has no caller now.
 
 `memory.skill_drafts` gains four columns: `review` (`approved` or `rejected`, the user's decision,
 NULL when undecided), `reviewed_at`, `edited_at`, and `authored_skill_md` (the author pass's text,
@@ -5627,7 +5634,7 @@ permission, including an unavailable database. It does not count as an outbound 
 - `idx_llm_calls_role_created_at`: `(role, created_at)` (BTree) — backs the per-role spend rollup behind `GET /api/llm/spend`
 - `llm_calls_session_created_idx`: `(session_id, created_at) WHERE session_id IS NOT NULL` (`20261216063402`, built concurrently) — the session view's 24-hour call count and the session-actors figure
 
-**Function** `state.session_actor_figures(p_from timestamptz, p_to timestamptz) RETURNS TABLE(measure text, value bigint)` (`20261216063405`, replaced by `20261231210500`, `20261231211200` and `20261231212600`, #634): what the parts that act on a session did in a period, from `decisions.records` and `llm.calls`, so a period before the `actor` column reads the same way as one after. Measures: `calls_on_unattended_kinds` (judge, lesson-supply and who-wrote-this calls on print, ask_kit, wright_engineer, codex and agy sessions), `calls_after_quiet_day` (the same calls made more than 24 h after the session's previous request); both leave out the verdicts `supply_verdict_history` gives on old sessions. Further measures: `turns_judged_twice` (turns with more than one live verdict for one bundle, the first in the period), `lesson_questions_repeated_in_context` (lesson-supply questions about a lesson already asked about in the same session context), `session_calls_without_session` (calls whose actor acts on one session and that carry no session; since `20261231212600` only the actors that still exist are counted), `max_calls_one_session_24h` (the most `llm.call_attempts` of one session in the 24 hours up to a call of the period, without the actors admission leaves out) and `daily_call_cap` (the setting in force). Its actor list mirrors `SESSION_ACTORS`, checked by `session_actor_names_match_figure_sql`.
+**Function** `state.session_actor_figures(p_from timestamptz, p_to timestamptz) RETURNS TABLE(measure text, value bigint)` (`20261216063405`, replaced by `20261231210500`, `20261231211200`, `20261231212600` and `20261231218000`, #634): what the parts that act on a session did in a period, from `decisions.records` and `llm.calls`, so a period before the `actor` column reads the same way as one after. Measures: `calls_on_unattended_kinds` (judge, lesson-supply and who-wrote-this calls on print, ask_kit, wright_engineer, codex and agy sessions), `calls_after_quiet_day` (the same calls made more than 24 h after the session's previous request, without `supply_verdict`, whose pass takes an item however long its session has been quiet); both leave out the verdicts `supply_verdict_history` gives on old sessions. Further measures: `turns_judged_twice` (turns with more than one live verdict for one bundle, the first in the period), `lesson_questions_repeated_in_context` (lesson-supply questions about a lesson already asked about in the same session context), `session_calls_without_session` (calls whose actor acts on one session and that carry no session; since `20261231212600` only the actors that still exist are counted), `max_calls_one_session_24h` (the most `llm.call_attempts` of one session in the 24 hours up to a call of the period, without the actors admission leaves out) and `daily_call_cap` (the setting in force). Its actor list mirrors `SESSION_ACTORS`, checked by `session_actor_names_match_figure_sql`.
 
 **Function** `state.milestone_measures(p_from timestamptz, p_to timestamptz) RETURNS TABLE(measure text, value numeric, detail jsonb)` (`20261217100002`, #633): the milestone's measures for a period, STABLE, no stored baseline. Rows: `repeated_blocks` and `repeated_block_sessions` (`requests.injected_blocks` rows with `repeat_of_request_id`); `calls_on_unattended_kinds`, `calls_after_quiet_day`, `turns_judged_twice`, `lesson_questions_repeated_in_context`, `session_calls_without_session`, `max_calls_one_session_24h` (from `state.session_actor_figures`); `unresolved_sessions` (`detail`: reason to sessions) and `misplaced_sessions` (from `projects.unresolved_breakdown`); `steerer_repeats_after_restart`, `steerer_repeats_other_times`, `turn_judge_repeats_per_hour_after_restart`, `turn_judge_repeats_per_hour_other_times` (`detail` per machine: `{repeats, hours}`; calls with no machine sit under `unknown`). "After restart" is the 30 minutes after a `state.boots` start on the call's machine. Reader: `crates/mike-base/src/store/persistence/state/milestone_measures.rs`, served by `GET /api/state/measures`.
 
@@ -7246,7 +7253,7 @@ its turn. Owned by the fleet crate (`store/persistence/conditions/`); the `condi
 | `machine_uuid` | `UUID NOT NULL` | the machine whose worker evaluates and fires it; no FK |
 | `created_by_session` | `UUID NULL` | the registering session (soft reference) |
 | `project_id` | `BIGINT NULL` | FK to `projects.projects(id)` ON DELETE CASCADE; set from the session or `project` |
-| `thread_slug` | `TEXT NULL` | work thread whose state is added to the delivered text |
+| `thread_slug` | `TEXT NULL` | work thread whose state is added to the delivered text; a project merge moves it with `project_id` and follows a thread the merge renamed |
 | `kind` | `TEXT NOT NULL` | CHECK in `time`, `session_turn_ended`, `session_ended`, `fleet_event`, `sql` |
 | `spec` | `JSONB NOT NULL DEFAULT '{}'` | the kind's parameters, decoded whole in Rust |
 | `not_before` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | evaluated from here; earlier events do not count |
@@ -7363,7 +7370,7 @@ parse still gets a row rather than vanishing. `project_merge.rs` moves threads w
 |---|---|---|
 | `id` | `BIGINT GENERATED ALWAYS AS IDENTITY` | Primary key |
 | `project_id` | `BIGINT NOT NULL` | FK → `projects.projects(id)` ON DELETE CASCADE |
-| `slug` | `TEXT NOT NULL` | The thread's name in routes and tools; unique per project; CHECK not blank |
+| `slug` | `TEXT NOT NULL` | The thread's name in routes and tools; unique per project; CHECK not blank. A project merge moves a thread whose slug the surviving project already uses as `<slug>-merged-<id>` (`project_merge.rs`) |
 | `title` | `TEXT NULL` | |
 | `status` | `TEXT NULL` | CHECK `IN ('active', 'implementing', 'review', 'parked', 'done')` (`20261111170900` mapped `complete` to `done` and `in-progress` to `implementing`; the import maps them the same way) |
 | `branch` | `TEXT NULL` | |
@@ -7686,7 +7693,7 @@ Migration `20260924230000_eval_rates_alarms.sql`. Local SQL only; nothing here c
 - **`eval.rollups`**: one committed daily rollup per `(for_day, sql_version)`; the UNIQUE constraint is the exactly-once claim (`INSERT ... ON CONFLICT DO NOTHING RETURNING id` opens the rollup transaction). `mode` is `scheduled`, `backfill` or `manual`; `labels_as_of` is the label instant the families read.
 - **`eval.rates`**: append-only metric rows, each k of n over a stated `population`, window (`window_start`, `window_end`, `window_days`), `role`, bundle (`bundle_id`, or `bundle_label` = `legacy:<model>:<rubric>` for verdicts written before bundles), `axis`/`class`, label slice (`label_tier`, `label_split`, `label_source`, never pooled), optional `dimension`/`dimension_value` and steerer fields, with `value`, the Wilson interval (`ci_low`, `ci_high`), `weighted`/`n_effective` for Horvitz-Thompson weighted slices, and `detail`. Families: `accuracy` (precision and recall per `eval.class_map` row), `label_mix` (stored label shares, current 7 days against the 28 before, plus the corrected share on replied real turns), `base_rate` (30 and 90 days, dev labels and production), `steer_calibration` (fire rate from `steering.evaluations`, fire precision from intervention labels). No foreign keys on `bundle_id`, `project_id`, `steerer_id`.
 
-`action_effect` (JC21, "judgement at work") is a fifth family, added by migration `20260929000001_improvement_schema.sql` widening both the bare `family` CHECK and the `family`+`metric` pairing CHECK (`eval_rates_family_metric`, itself widened by `20260925000801_change_log_calibration.sql`) with `(family = 'action_effect' AND metric = 'share')`. One row per `(lesson, population)`: `dimension = 'lesson'` with `dimension_value` the lesson id (text) and `population` `before`/`after` split at the lesson's promotion-to-daily moment (`config.change_log` where `subject_kind = 'lesson_decision'` and `new_value ->> 'stage' = 'daily'`, or the lesson's own `created_at` for a directive-sourced lesson that starts at stage `daily`), each side a `EFFECT_WINDOW_DAYS` (14) window. Rows with `dimension = 'guard_question'` are history. Written by `PersistHandle::write_action_effect_rows` (`store/persistence/improvement/effect.rs`), called by `crates/mike/src/config/subcommands/eval/rollup_improvement.rs` against an `eval.rollups` row claimed under its own `sql_version` (`action-effect-v1`, `current_or_claimed_action_effect_rollup_id`) so it never collides with the daily family rollup. The read model (`store/persistence/improvement/actions.rs`, `interval.rs`) picks the latest row per `(dimension_value, population)` and reports `not_enough_data` below `READ_POINT_N` (20) per side, else a Newcombe interval for the population-pair difference — each side's own Wilson bound, combined per Newcombe (1998); `interval.rs` unit-tests the arithmetic against hand-verified cases with no DB.
+`action_effect` (JC21, "judgement at work") is a fifth family, added by migration `20260929000001_improvement_schema.sql` widening both the bare `family` CHECK and the `family`+`metric` pairing CHECK (`eval_rates_family_metric`, itself widened by `20260925000801_change_log_calibration.sql`) with `(family = 'action_effect' AND metric = 'share')`. One row per `(lesson, population)`: `dimension = 'lesson'` with `dimension_value` the lesson id (text) and `population` `before`/`after` split at the lesson's promotion-to-daily moment (`config.change_log` where `subject_kind = 'lesson_decision'` and `new_value ->> 'stage' = 'daily'`, or the lesson's own `created_at` for a directive-sourced lesson that starts at stage `daily`), each side a `EFFECT_WINDOW_DAYS` (14) window. Rows with `dimension = 'guard_question'` are history. Written by `PersistHandle::write_action_effect_rows` (`store/persistence/improvement/effect.rs`), called by `crates/mike/src/config/subcommands/eval/rollup_improvement.rs` against an `eval.rollups` row claimed under its own `sql_version` (`action-effect-v2`, `current_or_claimed_action_effect_rollup_id`) so it never collides with the daily family rollup. The read model (`store/persistence/improvement/actions.rs`, `interval.rs`) lists lessons with the rows of the newest finished `ACTION_EFFECT_SQL_VERSION` rollup, reads one lesson (`lesson_action_by_id.sql`, which also serves archived lessons) from its latest row in any rollup, and reports `not_enough_data` below `READ_POINT_N` (20) per side, else a Newcombe interval for the population-pair difference — each side's own Wilson bound, combined per Newcombe (1998); `interval.rs` unit-tests the arithmetic against hand-verified cases with no DB.
 - **`eval.alarms`**: episodes, one open per `(kind, subject)` (partial unique index `uq_eval_alarms_open`), extended while firing and cleared after three quiet evaluations; a later firing opens a new row. Kinds: `label_mix_shift`, `label_band`, `unjudged_backlog`, `judge_stalled`, `budget_refusals`, `change_without_gate`, `gold_label_by_agent`, `embedding_drift`, `judge_call_loop`, `steer_question_demoted` (a steerer switched off by its reply labels), `shadow_disagreement`, `metric_drop`. The CHECK also accepts `steer_question_eligible`, `steer_holdback_harm` and `steer_wrong_wake_ceiling`, which only history rows carry. `acknowledged_at` and `ack_note` are the operator's and do not clear the episode.
 - **`eval.class_map`**: which production class is scored against which label value (three legacy rows; `20260924230100_class_map_two_axis.sql` adds the eleven reaction and delivery rows).
 - **`eval.turn_population_v`**: closed turns with `is_real` (JC02 operator session and genuine prompt, no agent-id start request, not in `eval.population_exclusions`), `is_replied`, `next_state`, `ended_on`, `close_cause`, the outcome's `bundle_id`/`bundle_label` and `writer_role`.
@@ -7893,6 +7900,35 @@ true statement (the operator confirmed them) and changes no future label set's v
 | `n_effective` | double precision |
 | `detail` | jsonb NOT NULL DEFAULT '{}'::jsonb |
 
+### `eval.repeat_pair_answers`
+
+Added by `20261231223000_eval_repeats_kept.sql`. Whether two of the operator's messages ask for the same thing, as the decision point `repeats_group` answered it, for "What you keep saying" on `/sessions/improvement`. Written and read by `store/persistence/improvement/repeats_kept.rs`. An answer counts for its two texts in whatever turns they stand; it is found by the texts and the question, so a changed text or question is asked again. Two versions of mike with different question sets each keep their own answer.
+
+| Column | Definition |
+|---|---|
+| `turn_a_id`, `turn_b_id` | bigint NOT NULL REFERENCES memory.operator_turns(id) ON DELETE CASCADE; CHECK (turn_a_id < turn_b_id); PRIMARY KEY (turn_a_id, turn_b_id, question_set) |
+| `question_set` | text NOT NULL; the version of the question, as in `decisions.records.question_set` |
+| `question` | jsonb NOT NULL; the question as it was put to the model |
+| `text_a`, `text_b` | text NOT NULL; the two messages as they were judged, whole |
+| `same` | double precision CHECK (same BETWEEN 0 AND 1); 0.8 or above counts as the same. NULL when the model was asked and gave no answer for the pair, which is then not asked again |
+| `record_id` | bigint; `decisions.records.id` of the call that answered (no FK) |
+| `answered_at` | timestamptz NOT NULL DEFAULT now() |
+
+Index: `idx_repeat_pair_answers_turn_b` `(turn_b_id)`, for the cascade.
+
+### `eval.repeat_results`
+
+Added by `20261231223000_eval_repeats_kept.sql`. The last result of `GET /api/improvement/repeats` as the page asks for it, so one row, with the operator's messages whole. The page is answered from it; a renewal runs behind once it is 15 minutes old.
+
+| Column | Definition |
+|---|---|
+| `weeks` | bigint PRIMARY KEY CHECK (weeks BETWEEN 1 AND 52); the number of weeks the page shows |
+| `result` | jsonb; the response body. NULL until the first renewal has ended |
+| `computed_at` | timestamptz; NULL exactly when `result` is |
+| `claim` | bigint NOT NULL; counts the renewals. A renewal stores its result only while its own number is the newest |
+| `claimed_until` | timestamptz; until when the newest renewal may run, NULL once it has stored its result |
+| `machine_uuid` | uuid; the machine that claimed the newest renewal |
+
 ### `eval.rollups`
 
 | Column | Definition |
@@ -8047,6 +8083,7 @@ and the `wright_checks` MCP tool read and write it while mike runs.
 
 Changes to the seeded set since then:
 
+- `20261231218000_supply_verdicts_on_quiet_sessions.sql` (#793) takes `supply_verdict` out of `judged_after_end`: the pass judges a supplied item however long its session has been quiet or ended.
 - `20261231212602_remove_verifier_and_turn_guard.sql` deletes `steerers_evaluating` with its problems' investigations, its follow-ups, inbox entries and remedies; takes the actors that no longer exist out of `calls_without_session`; and makes `steering_work_without_reader` report only LLM calls of a steerer that was disabled or deleted at the time.
 - `20261231211000_wright_causes_continue.sql` (#781) adds `setting_no_machine_can_run`, taken out of `setting_machine_cannot_run`; gives `request_failures`, `lease_without_live_holder`, both setting checks and `llm_role_errors` a `wakes` list, and the lease check and `setting_machine_cannot_run` a `subject`; and moves `lease_without_live_holder` to the cadence `event`.
 - `20261231210504_wright_scoped_work_check.sql` (#782) adds `scoped_work_stuck`: each actor in `state.actor_work` with a problem.

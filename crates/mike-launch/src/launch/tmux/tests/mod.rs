@@ -4,6 +4,7 @@
     reason = "tests assert on fixtures they built themselves; a broken fixture must fail loudly"
 )]
 
+pub mod argument_tests;
 pub mod close_tests;
 pub mod fake;
 pub mod live;

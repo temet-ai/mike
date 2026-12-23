@@ -25,7 +25,7 @@ pub(super) const ROUTES: &[RouteEntry] = &[
         "POST",
         "/api/skills/installs",
         Coverage::Exempt {
-            reason: "called by the learning promoter at the end of each run to record what it wrote on this machine",
+            reason: "meant for the learning promoter to record what it wrote on this machine; the promoter writes those rows to the database itself, so nothing posts here now",
         },
     ),
 ];
