@@ -25,12 +25,31 @@ impl ClientHeld<'_> {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LeaveOut {
+    Nothing,
+    CoveredShared,
+    Withheld,
+}
+
+impl LeaveOut {
+    fn covers(self, snapshot: &LessonSnapshot, lesson: &InjectableLesson) -> bool {
+        match self {
+            Self::Nothing => false,
+            Self::CoveredShared => snapshot.shared_is_covered(lesson),
+            Self::Withheld => {
+                snapshot.withholds_content(lesson) || snapshot.shared_is_covered(lesson)
+            }
+        }
+    }
+}
+
 pub struct CandidateAsk<'a> {
     pub snapshot: &'a LessonSnapshot,
     pub session_id: &'a str,
     pub project_id: Option<i64>,
     pub client: ClientHeld<'a>,
-    pub content_only: bool,
+    pub leave_out: LeaveOut,
     pub jev_earlier: bool,
 }
 
@@ -73,7 +92,7 @@ fn dropped(
         Some(Dropped::Own)
     } else if held(ask, supplies, lesson) {
         Some(Dropped::Held)
-    } else if ask.content_only && ask.snapshot.withholds_content(lesson) {
+    } else if ask.leave_out.covers(ask.snapshot, lesson) {
         Some(Dropped::TopicWithheld)
     } else if ask.jev_earlier && crate::reminders::supply_floor::is_held(ask.session_id, lesson.id)
     {

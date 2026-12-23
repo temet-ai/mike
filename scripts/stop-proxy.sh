@@ -103,6 +103,7 @@ if command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/d
     done
 fi
 
+let_mike_finish "${MIKE_PORT}"
 for port in "${PORTS[@]}"; do
     stop_port "${port}"
 done

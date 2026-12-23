@@ -30,7 +30,7 @@ For Codex, use [the Codex launch path](codex.md#connect-codex), not `mike claude
 |---|---|
 | `mike service install [--dry-run]` | Writes the two service definitions, starts both, and checks that mike answers. On Linux they are systemd user units named `mike.service` and `mike-forward.service`. On macOS they are launchd agents named `ai.temet.mike.proxy` and `ai.temet.mike.forward`. Running it again changes nothing unless a definition would differ. |
 | `mike service status` | Shows whether each service is installed, loaded and running. Exits 1 when either is down. |
-| `mike service restart [--dry-run]` | Restarts both. Run it after you upgrade mike. |
+| `mike service restart [--dry-run]` | Restarts both. Run it after you upgrade mike. On macOS it can take up to 100 seconds while the old mike finishes its work; it says so while it waits. Exits 1 and says what to do when mike is not running afterwards. If it says that launchd ends mike too early, run `mike service install` once. |
 | `mike service uninstall [--dry-run]` | Stops both and removes the definitions, only when they carry the comment `Managed by mike service install`. A file you wrote yourself at the same path is left alone. Logs are kept. |
 
 `--dry-run` prints what would be written and run, and changes nothing. Install refuses to run while a development stack is running. On Linux, user services stop when you log out unless you run `sudo loginctl enable-linger $USER` once; mike never runs `sudo` for you.

@@ -7,6 +7,7 @@ pub mod evidence_tests;
 pub mod followup;
 pub mod frames;
 pub mod gate;
+pub mod reader;
 pub mod scanner;
 pub mod stitch;
 pub mod support;
@@ -17,6 +18,7 @@ pub mod thread_stage;
 use bytes::Bytes;
 use futures::{Stream, StreamExt};
 use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
 
 use self::evidence::{InterceptEvidence, InterceptOutcome};
 use self::frames::SseFramer;
@@ -54,7 +56,7 @@ pub async fn run_gated_forwarder(
     let mut framer = SseFramer::default();
     let mut gate = StreamGate::new(&ctx.forbidden_words);
 
-    while let Some(chunk_result) = stream.next().await {
+    while let Some(chunk_result) = reader::next_while_read(&mut stream, &body_tx).await {
         let chunk = match chunk_result {
             Ok(chunk) => chunk,
             Err(e) => {
@@ -69,10 +71,11 @@ pub async fn run_gated_forwarder(
             Relayed::ClientGone => return,
             Relayed::Cut(cut) => {
                 let stitch = gate.stitch_point();
+                mark_cut(&ctx).await;
                 let tracker = ctx.state.tracker.clone();
                 crate::observability::spans::spawn_tracked(
                     &tracker,
-                    capture_the_rest(stream, parser_tx),
+                    capture_the_rest(stream, parser_tx, ctx.state.shutdown()),
                 );
                 return answer_cut(cut, stitch, body_tx, ctx).await;
             }
@@ -86,6 +89,11 @@ pub async fn run_gated_forwarder(
         tail.push(remainder);
     }
     send_all(tail, &body_tx).await;
+}
+
+async fn mark_cut(ctx: &ForwarderCtx) {
+    let mut store = ctx.state.store.write().await;
+    store.update(&ctx.original_request_id, |req| req.intercepted = true);
 }
 
 async fn relay(
@@ -119,8 +127,9 @@ async fn send_all(frames: Vec<Bytes>, body_tx: &ClientTx) -> bool {
 async fn capture_the_rest(
     mut stream: impl Stream<Item = reqwest::Result<Bytes>> + Unpin,
     parser_tx: mpsc::Sender<Bytes>,
+    stop: CancellationToken,
 ) {
-    while let Some(Ok(chunk)) = stream.next().await {
+    while let Some(Some(Ok(chunk))) = stop.run_until_cancelled(stream.next()).await {
         if parser_tx.send(chunk).await.is_err() {
             return;
         }
@@ -206,3 +215,7 @@ fn record_intercept(ctx: &ForwarderCtx, outcome: InterceptOutcome, subject: &str
 #[cfg(test)]
 #[path = "forwarder_tests.rs"]
 pub mod forwarder_tests;
+
+#[cfg(test)]
+#[path = "unread_answer_tests.rs"]
+pub mod unread_answer_tests;

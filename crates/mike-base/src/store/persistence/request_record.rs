@@ -345,7 +345,8 @@ fn turn_facts<'a>(
         human_prompt: &req.human_prompt,
         subagent_persona: req.subagent_persona.as_deref(),
         inherits_turn: agent_instance_capture::inherits_dispatch_turn(req),
-        main_lane_without_agent: !has_agent_id
+        abort_closes_the_turn: !req.intercepted
+            && !has_agent_id
             && matches!(req.turn_origin.as_str(), "primary" | "primary_first"),
         aborted,
     }

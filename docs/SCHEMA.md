@@ -3536,7 +3536,7 @@ candidates one filter dropped, applied in the column order below by the shared c
 | `agent` | `INTEGER NOT NULL DEFAULT 0` | A subagent persona's lessons |
 | `own` | `INTEGER NOT NULL DEFAULT 0` | Recorded by this session (`memory.lessons.session_id`) |
 | `held` | `INTEGER NOT NULL DEFAULT 0` | Held by the client (`held`, `held_versions`), tagged in the body, or in the session's holdings |
-| `topic_withheld` | `INTEGER NOT NULL DEFAULT 0` | Withheld because an installed skill covers its topic (mod route with the recall injector on) |
+| `topic_withheld` | `INTEGER NOT NULL DEFAULT 0` | Withheld because something else carries it: an installed and opened skill for its topic, a document it repeats (placement `nowhere`), or an accepted rule or agent text. With the recall injector on, the mod route leaves out every such lesson and the proxy route names it by topic. A shared lesson is left out, on both routes, only on a machine where one of the user's own rules already says it |
 | `jev_held_earlier` | `INTEGER NOT NULL DEFAULT 0` | Held by the Jev gate earlier in this context |
 | `below_floor` | `INTEGER NOT NULL DEFAULT 0` | Ranked under the relevance floor |
 | `situation_held` | `INTEGER NOT NULL DEFAULT 0` | Above the floor but held back by the situation rule (#705, `20261231212404`): a situation score below -0.10 on six or more judged supplies, or no use in 20 or more |
@@ -3707,7 +3707,7 @@ there were supplies), except on a request that starts a context or continues a t
 every client item it carries. A client card has at most one row per supply in `memory.keeper_supplies`.
 A proxy-added item is recorded on the request it was added to, and no write adds a second row for its
 own request. Read by `GET /api/supplied-items` (MCP `list_supplied_items`) and
-`/figures`, by the overnight verdict pass, which skips topic rows and judges a card once per (operator turn, session,
+`/figures`, by the supply-verdict pass, which judges a card once per (operator turn, session,
 `card_hash`), skipping the other copies of a pair that already has a verdict (`pending_verdicts.sql`), and at boot to
 restore the topics each session holds in its current context.
 
@@ -3827,9 +3827,9 @@ neither for nor against a lesson. `/api/supplied-items/figures` counts the last 
 | `supplied_item_id` | `BIGINT PRIMARY KEY` | FK → `memory.supplied_items(id)` ON DELETE CASCADE |
 | `verdict` | `TEXT NOT NULL` | CHECK `IN ('used', 'came_back', 'corrected_anyway', 'ignored', 'not_applicable')` |
 | `rationale`, `evidence` | `TEXT NOT NULL` | The model's reason and the words that decided it |
-| `model`, `input_text` | `TEXT NOT NULL` | The model and the exact input; `model` is `card_thread_call` when the session's own call on the card's thread decided a card `used` and no model was asked (#832), and `evidence` is then that call |
+| `model`, `input_text` | `TEXT NOT NULL` | The model and the exact input; `model` is `card_thread_call` when the session's own call on the card's thread decided a card `used` and no model was asked (#832), and `evidence` is then that call; it is `recall_tag` for a topic row whose session asked for the topic (#730) |
 | `judged_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | Set again when the verdict is replaced |
-| `question_set` | `TEXT NULL` | The Jev question set that wrote the verdict (`supply_verdict_v5` now, `supply_verdict_program_v1` for a turn a launcher opened); NULL for the model judge and for `card_thread_call`. Added by `20261230100000` (#678), which marked earlier Jev rows `supply_verdict_v4` from 2026-12-10 20:16 UTC and `supply_verdict_v3` before. The supply-verdict pass judges a Jev verdict under an older set again and replaces it, unless it has a hand verdict |
+| `question_set` | `TEXT NULL` | The Jev question set that wrote the verdict (`supply_verdict_v5` now, `supply_verdict_program_v1` for a turn a launcher opened); NULL for the model judge, for `card_thread_call` and for `recall_tag`. Added by `20261230100000` (#678), which marked earlier Jev rows `supply_verdict_v4` from 2026-12-10 20:16 UTC and `supply_verdict_v3` before. The supply-verdict pass judges a Jev verdict under an older set again and replaces it, unless it has a hand verdict |
 | `hand_verdict` | `TEXT NULL` | Same CHECK set; NULL exactly when `hand_checked_at` is |
 | `hand_checked_by`, `hand_checked_at` | `TEXT`, `TIMESTAMPTZ` | Who checked and when |
 

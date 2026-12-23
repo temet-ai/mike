@@ -17,6 +17,8 @@ pub mod vector_repair_tests;
 #[cfg(test)]
 pub mod session_consolidation_tests;
 #[cfg(test)]
+mod shared_coverage_db_tests;
+#[cfg(test)]
 mod snapshot_db_tests;
 #[cfg(test)]
 pub mod snapshot_tests;

@@ -3,12 +3,14 @@ use std::sync::Arc;
 
 use super::LessonCache;
 use super::snapshot::{self, InjectableLesson, LessonSet, LessonSnapshot};
+use crate::store::persistence::lessons_repo::LessonsPersist as _;
 use crate::store::persistence::{PersistError, PersistHandle};
 
 struct Refreshed {
     lessons: Option<LessonSet>,
     persona_alias_map: HashMap<String, i64>,
     topic_withheld: Arc<HashSet<i64>>,
+    shared_covered: Arc<HashSet<i64>>,
 }
 
 impl Refreshed {
@@ -16,6 +18,7 @@ impl Refreshed {
         self.lessons.is_some()
             || self.persona_alias_map != previous.persona_alias_map
             || *self.topic_withheld != *previous.topic_withheld
+            || *self.shared_covered != *previous.shared_covered
     }
 }
 
@@ -41,10 +44,18 @@ pub async fn refresh_lesson_cache_inner(persist: &PersistHandle, cache: &LessonC
             previous.topic_withheld.clone()
         }
     };
+    let shared_covered = match persist.lessons().shared_lessons_covered_here().await {
+        Ok(covered) => Arc::new(covered),
+        Err(e) => {
+            log_refresh_shared_covered_failed(&e);
+            previous.shared_covered.clone()
+        }
+    };
     let refreshed = Refreshed {
         lessons,
         persona_alias_map,
         topic_withheld,
+        shared_covered,
     };
     if !refreshed.changes(&previous) {
         return false;
@@ -75,6 +86,7 @@ fn rebuild(previous: &LessonSnapshot, refreshed: Refreshed) -> LessonSnapshot {
         by_agent,
         persona_alias_map: refreshed.persona_alias_map,
         topic_withheld: refreshed.topic_withheld,
+        shared_covered: refreshed.shared_covered,
         lessons_fingerprint,
         sessions_fingerprint: None,
     }
@@ -102,6 +114,13 @@ fn log_refresh_topic_withheld_failed(e: &PersistError) {
     tracing::warn!(
         error = %e,
         "lesson_worker: topic-withheld lesson ids failed during snapshot rebuild — keeping previous set"
+    );
+}
+
+fn log_refresh_shared_covered_failed(e: &PersistError) {
+    tracing::warn!(
+        error = %e,
+        "lesson_worker: reading which shared lessons a loaded rule covers failed during snapshot rebuild — keeping previous set"
     );
 }
 

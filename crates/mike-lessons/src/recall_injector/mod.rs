@@ -13,9 +13,12 @@ pub mod recall_topics;
 pub mod stage;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod thinking_tests;
 pub mod topic;
 mod topic_background;
 mod topic_cache;
+pub mod topic_line;
 
 pub use answer::{NearMissLearning, RecallAnswer, answer_recall, answer_recall_with};
 
@@ -24,7 +27,6 @@ use serde_json::Value;
 
 use crate::conversation::ContinuedReply;
 use crate::injection::Refusal;
-use crate::lazy_sections::has_thinking_blocks;
 use crate::llm::decisions::env::DecisionEnv;
 use crate::llm::decisions::point::Decider;
 use crate::proxy::remote_control::inject::{PushDeps, try_push_reminder};
@@ -90,13 +92,6 @@ pub async fn apply_recall_injection_with(
     let topics = scan_recall_tags(&assistant_text);
     if topics.is_empty() {
         return RecallOutcome::Declined("recall_no_tags");
-    }
-
-    if has_thinking_blocks(&value, reply) {
-        tracing::debug!(
-            "recall_injector: R1 guard fired — thinking blocks present, skipping injection"
-        );
-        return RecallOutcome::Declined("recall_thinking_guard");
     }
 
     let Some(persist) = persist.as_ref() else {
@@ -304,6 +299,14 @@ fn inject_recall_reminder(
     }
 
     let lesson_count = all_rows.len();
+    let topics = topics
+        .into_iter()
+        .filter(|topic| {
+            all_rows
+                .iter()
+                .any(|row| row.topic.as_deref() == Some(topic))
+        })
+        .collect();
 
     RecallOutcome::Injected {
         new_body: post,

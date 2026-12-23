@@ -291,7 +291,10 @@ fn relevant_installed_procedure_is_offered_without_claiming_content_delivery() -
         "review database migration",
         crate::lesson_cache::SessionAudience::Operator,
     );
-    assert_eq!(topics, ["database-migrations"]);
+    assert_eq!(
+        topics,
+        ["database-migrations — seen before: database migration rollout · lesson 1"]
+    );
     Ok(())
 }
 

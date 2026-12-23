@@ -79,7 +79,9 @@ pub(super) async fn judge_one(
         return Ok(Judged::Skipped);
     };
     let mut memo = claim.memo.clone();
-    let known = super::thread_call::judgment(item).or_else(|| claim.replay.clone());
+    let known = super::thread_call::judgment(item)
+        .or_else(|| super::topic_use::judgment(item))
+        .or_else(|| claim.replay.clone());
     let answer = match &known {
         Some(saved) => Ok(Judgment::Label(super::prompt::Answer {
             verdict: saved.verdict.clone(),

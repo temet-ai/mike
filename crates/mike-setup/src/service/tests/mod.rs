@@ -5,11 +5,15 @@ mod install;
 mod lifecycle;
 mod paths;
 mod render;
+mod slow_stop;
 
 use std::collections::BTreeSet;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::Duration;
+
+use tokio::time::Instant;
 
 use super::endpoints::Endpoints;
 use super::environment::{self, Inputs};
@@ -69,6 +73,10 @@ pub(super) struct Fake {
     loaded: Mutex<BTreeSet<String>>,
     dev_units: String,
     failing: Option<&'static str>,
+    ends_after: Duration,
+    bootout_complains: bool,
+    stays_loaded: bool,
+    old_process_ends: Mutex<Option<Instant>>,
 }
 
 fn answer(success: bool, stdout: &str, stderr: &str) -> io::Result<Captured> {
@@ -86,6 +94,10 @@ impl Fake {
             loaded: Mutex::new(BTreeSet::new()),
             dev_units: String::new(),
             failing: None,
+            ends_after: Duration::ZERO,
+            bootout_complains: false,
+            stays_loaded: false,
+            old_process_ends: Mutex::new(None),
         }
     }
 
@@ -102,6 +114,26 @@ impl Fake {
     pub(super) fn failing_on(mut self, fragment: &'static str) -> Self {
         self.failing = Some(fragment);
         self
+    }
+
+    pub(super) fn ending_after(mut self, seconds: u64) -> Self {
+        self.ends_after = Duration::from_secs(seconds);
+        self
+    }
+
+    pub(super) fn complaining_at_bootout(mut self) -> Self {
+        self.bootout_complains = true;
+        self
+    }
+
+    pub(super) fn refusing_bootout(mut self) -> Self {
+        self.bootout_complains = true;
+        self.stays_loaded = true;
+        self
+    }
+
+    fn old_process_still_ends(&self) -> bool {
+        lock(&self.old_process_ends).is_some_and(|end| Instant::now() < end)
     }
 
     pub(super) fn seen(&self) -> Vec<String> {
@@ -137,13 +169,23 @@ impl Fake {
                 answer(true, "\tstate = running\n\tpid = 77\n", "")
             }
             Some("print") => answer(false, "", "Could not find service"),
+            Some("bootstrap") if self.old_process_still_ends() => answer(
+                false,
+                "",
+                "Bootstrap failed: 5: Input/output error\nTry re-running the command as root for richer errors.",
+            ),
             Some("bootstrap") => {
                 self.set_loaded(label.trim_end_matches(".plist"), true);
                 answer(true, "", "")
             }
             Some("bootout") => {
-                self.set_loaded(label, false);
-                answer(true, "", "")
+                self.set_loaded(label, self.stays_loaded);
+                *lock(&self.old_process_ends) = Some(Instant::now() + self.ends_after);
+                answer(
+                    !self.bootout_complains,
+                    "",
+                    "Boot-out failed: 36: Operation now in progress",
+                )
             }
             _ => answer(true, "", ""),
         }

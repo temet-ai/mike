@@ -55,6 +55,7 @@ source "${SCRIPT_DIR}/lib/proxy-runtime.sh"
 for port in "${MIKE_PORT}" "${INSPECT_PORT}"; do
     if lsof -ti ":${port}" -sTCP:LISTEN >/dev/null 2>&1; then
         echo "==> Freeing :${port} for the debug session"
+        let_mike_finish "${port}"
         free_port "${port}"
     fi
 done

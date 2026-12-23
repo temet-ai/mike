@@ -3,11 +3,13 @@ use tokio::sync::mpsc;
 
 use super::corrector::CorrectionRequest;
 use super::followup::spawn_stitched_tee;
+use super::reader::while_read;
 use super::stitch::{self, Stitcher};
 use super::support::{LaneIdentity, make_correction_intercepted_request, weasel_correction_prompt};
 use crate::state::AppState;
 use crate::store::RequestStore;
 use crate::store::models::RequestId;
+use crate::store::persistence::request_lifecycle_close::AbortCause;
 
 pub struct WeaselCorrectionCtx {
     pub state: AppState,
@@ -104,14 +106,16 @@ pub async fn run_weasel_correction(
             .await;
     }
 
-    let upstream_resp = match state
+    let asked = state
         .client
         .post(upstream_url)
         .headers(forward_headers)
         .body(correction_body)
-        .send()
-        .await
-    {
+        .send();
+    let Some(answered) = while_read(asked, &body_tx).await else {
+        return close_unread_correction(&state, correction_request_id).await;
+    };
+    let upstream_resp = match answered {
         Ok(r) => r,
         Err(e) => {
             warn_correction_upstream_failed(original_request_id, &e);
@@ -132,6 +136,20 @@ pub async fn run_weasel_correction(
         correction_request_id,
         stitcher,
     );
+}
+
+async fn close_unread_correction(state: &AppState, request_id: RequestId) {
+    state
+        .store
+        .write()
+        .await
+        .mark_aborted_if_non_terminal(request_id, AbortCause::ClientCancelled.error_message());
+    RequestStore::close_aborted_request_in_db(
+        &state.store,
+        request_id,
+        AbortCause::ClientCancelled,
+    )
+    .await;
 }
 
 fn log_weasel_correction_fired(request_id: RequestId, trigger_word: &str) {
