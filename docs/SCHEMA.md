@@ -6228,13 +6228,13 @@ sends and SET NULL if the sending session is deleted.
 | `from_session_id` | `BIGINT NULL` | FK → `sessions.sessions(id)` ON DELETE SET NULL; optional reply pointer |
 | `body` | `TEXT NOT NULL` | Message text |
 | `queued_at` | `TIMESTAMPTZ NOT NULL DEFAULT NOW()` | When message was queued |
-| `claimed_at` | `TIMESTAMPTZ NULL` | Two-phase sentinel: set when a turn claims this row for injection, before the in-memory reminder is consumed. Prevents re-delivery on restart. |
+| `claimed_at` | `TIMESTAMPTZ NULL` | Two-phase sentinel: set when a turn claims this row for injection, so no other path delivers it, and followed by `sent_at` once it went out. A claim over five minutes old with no delivery recorded was left by a process that stopped in between; `release_abandoned_claims` clears it at boot and in the mailbox reaper, so the message is delivered after all. |
 | `sent_request_id` | `BIGINT NULL` | FK → `requests.requests(id)` ON DELETE SET NULL; request that first carried this message as an injected reminder |
 | `sent_at` | `TIMESTAMPTZ NULL` | Timestamp of the first delivery (set alongside `sent_request_id`) |
 | `consumed_at` | `TIMESTAMPTZ NULL` | Stamped by `POST /api/sessions/{id}/messages/{uuid}/ack` — explicit recipient acknowledgment; stops redelivery |
 | `dead_lettered_at` | `TIMESTAMPTZ NULL` | Stamped when `delivery_attempts` reaches `mailbox_redelivery_max_attempts` without an ack — stops redelivery |
 | `delivery_attempts` | `INT NOT NULL DEFAULT 0` | Count of successful envelope injections (first send + every redelivery) |
-| `held_until_turn` | `BOOLEAN NOT NULL DEFAULT false` | Added by `20261114190000_fleet_decisions.sql`. The fleet wake check judged that the message need not wake its seat; the channel claim skips it while the check is on, the drain delivers it with the seat's next turn. Lifting the hold (true to false, `release_held_mail`, or one message by `release_held_message` when the wake check answers `wake`) publishes `proxy.row_changed`, as does releasing a claim (`claimed_at` back to NULL, `unclaim_message`), since `20261120166100`: the channel claim and the dead-letter revive remember per recipient that they found nothing until the mailbox changes. Setting `claimed_at` publishes nothing |
+| `held_until_turn` | `BOOLEAN NOT NULL DEFAULT false` | Added by `20261114190000_fleet_decisions.sql`. The fleet wake check judged that the message need not wake its seat; the channel claim skips it while the check is on, the drain delivers it with the seat's next turn. Lifting the hold (true to false, `release_held_mail`, or one message by `release_held_message` when the wake check answers `wake`) publishes `proxy.row_changed`, as does releasing a claim (`claimed_at` back to NULL, `unclaim_message`, `release_abandoned_claims`), since `20261120166100`: the channel claim and the dead-letter revive remember per recipient that they found nothing until the mailbox changes. Setting `claimed_at` publishes nothing |
 
 **Indexes:**
 - `idx_mailbox_messages_from_session`: `from_session_id WHERE NOT NULL` (BTree partial) — reply pointer queries
