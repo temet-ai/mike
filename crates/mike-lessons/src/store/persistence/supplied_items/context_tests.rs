@@ -228,7 +228,7 @@ async fn topic_rows_skip_verdict_queue_and_coverage() -> anyhow::Result<()> {
             100,
             now - Duration::days(14),
             closed_before,
-            &any_session(now),
+            &any_session(),
         )
         .await?;
     assert_eq!(pending.len(), 25);

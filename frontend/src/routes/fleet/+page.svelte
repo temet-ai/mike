@@ -13,6 +13,7 @@
 	} from '$lib/fleet/graphNormalize';
 	import type { CanvasEdge, CanvasNode } from '$lib/fleet/graphNormalize';
 	import type { FleetProjectSummary } from '$lib/fleet/types';
+	import { projectNames } from '$lib/projectNames.svelte';
 	import { parseIso } from '$lib/time';
 	import { MAX_EVENTS, proxyEvents } from '$lib/ws.svelte';
 	import FleetBoard from '$lib/fleet/FleetBoard.svelte';
@@ -397,7 +398,7 @@
 			<div class="flex min-h-0 flex-1 items-center overflow-y-auto" data-slot="fleet-graph-empty">
 				<EmptyStateOnboarding
 					headline="No sessions in this project's fleet"
-					body={`No roster activity, agent dispatches, or mailbox messages for ${selectedProject} in the last ${windowHours}h.`}
+					body={`No roster activity, agent dispatches, or mailbox messages for ${projectNames.label(selectedProject)} in the last ${windowHours}h.`}
 					command={null}
 					confirmation=""
 				/>
