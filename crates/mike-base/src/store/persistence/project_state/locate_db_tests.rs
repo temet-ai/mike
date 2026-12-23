@@ -109,6 +109,53 @@ struct IndexLayout {
     tie: Uuid,
 }
 
+async fn folder_of_repositories(fx: &Fixture, project: i64) -> anyhow::Result<Uuid> {
+    let origins = ["example.com/made-up/api".to_string()];
+    fx.handle
+        .add_location_holding(project, fx.machine, &fx.root("idx/atlas"), Some(&origins))
+        .await?
+        .location()
+        .ok_or_else(|| anyhow::anyhow!("no location for the folder of repositories"))
+}
+
+async fn holding_repository(
+    fx: &Fixture,
+    project: i64,
+    held_project: i64,
+) -> anyhow::Result<(Uuid, Uuid)> {
+    let repository = fx.location(project, &fx.root("idx/shelf")).await?;
+    let held = fx
+        .location(held_project, &fx.root("idx/shelf/inner"))
+        .await?;
+    fx.handle
+        .set_location_origin(repository, "example.com/made-up/shelf")
+        .await?;
+    Ok((repository, held))
+}
+
+async fn home_with_a_remote(fx: &Fixture) -> anyhow::Result<Uuid> {
+    let home = fx
+        .handle
+        .ensure_home_location(fx.machine, &fx.root("idx/home"))
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("no machine home location"))?;
+    fx.handle
+        .set_location_origin(home, "example.com/made-up/home")
+        .await?;
+    Ok(home)
+}
+
+async fn locations_that_do_not_count(fx: &Fixture, project: i64) -> anyhow::Result<()> {
+    let gone = fx.location(project, &fx.root("idx/repo/gone")).await?;
+    sqlx::query("UPDATE projects.locations SET gone_at = now() WHERE location_uuid = $1")
+        .bind(gone)
+        .execute(fx.handle.pool())
+        .await?;
+    fx.location_on(fx.other_machine, project, &fx.root("idx/repo/remote"))
+        .await?;
+    Ok(())
+}
+
 async fn index_layout(fx: &Fixture) -> anyhow::Result<IndexLayout> {
     let repo_project = fx.project("idx-repo").await?;
     let box_project = fx.project("idx-box").await?;
@@ -117,43 +164,14 @@ async fn index_layout(fx: &Fixture) -> anyhow::Result<IndexLayout> {
     let worktree = fx.location(repo_project, &fx.root("idx/repo/wt")).await?;
     let container = fx.location(box_project, &fx.root("idx/box")).await?;
     let held = fx.location(held_project, &fx.root("idx/box/inner")).await?;
-    let origins = ["example.com/made-up/api".to_string()];
-    let folder = fx
-        .handle
-        .add_location_holding(
-            box_project,
-            fx.machine,
-            &fx.root("idx/atlas"),
-            Some(&origins),
-        )
-        .await?
-        .location()
-        .ok_or_else(|| anyhow::anyhow!("no location for the folder of repositories"))?;
-    let repository = fx.location(box_project, &fx.root("idx/shelf")).await?;
-    let in_repository = fx
-        .location(held_project, &fx.root("idx/shelf/inner"))
-        .await?;
-    let home = fx
-        .handle
-        .ensure_home_location(fx.machine, &fx.root("idx/home"))
-        .await?
-        .ok_or_else(|| anyhow::anyhow!("no machine home location"))?;
-    for checkout in [repository, home] {
-        fx.handle
-            .set_location_origin(checkout, "example.com/made-up/shelf")
-            .await?;
-    }
+    let folder = folder_of_repositories(fx, box_project).await?;
+    let (repository, in_repository) = holding_repository(fx, box_project, held_project).await?;
+    let home = home_with_a_remote(fx).await?;
     let tie_a = fx.location(repo_project, &fx.root("idx/tie")).await?;
     let tie_b = fx
         .location(repo_project, &format!("{}/", fx.root("idx/tie")))
         .await?;
-    let gone = fx.location(held_project, &fx.root("idx/repo/gone")).await?;
-    sqlx::query("UPDATE projects.locations SET gone_at = now() WHERE location_uuid = $1")
-        .bind(gone)
-        .execute(fx.handle.pool())
-        .await?;
-    fx.location_on(fx.other_machine, held_project, &fx.root("idx/repo/remote"))
-        .await?;
+    locations_that_do_not_count(fx, held_project).await?;
     Ok(IndexLayout {
         repo,
         worktree,
