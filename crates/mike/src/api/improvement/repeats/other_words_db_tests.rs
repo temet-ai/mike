@@ -40,15 +40,7 @@ async fn messages_in_other_words_the_model_calls_the_same_are_one_group() -> any
     Ok(())
 }
 
-#[tokio::test]
-async fn days_calls_once_spent_leave_the_rest_for_the_next_day() -> anyhow::Result<()> {
-    let Some(world) = World::without_messages(Model::default()).await? else {
-        return Ok(());
-    };
-    world
-        .state
-        .in_force
-        .set_shared_for_tests("repeats.calls_per_day", json!(1));
+async fn eight_messages_near_a_ninth(world: &World) -> anyhow::Result<()> {
     world
         .says("harbour", 30, "list the boats by their length", ONE_WAY)
         .await?;
@@ -58,6 +50,40 @@ async fn days_calls_once_spent_leave_the_rest_for_the_next_day() -> anyhow::Resu
         let text = format!("longest boat first, asked in way {n}");
         world.says("ferry", 20 - n as i32, &text, aside).await?;
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn call_that_fails_costs_no_other_pair_its_answer() -> anyhow::Result<()> {
+    let Some(world) = World::without_messages(Model {
+        fails_on: Some("asked in way 0"),
+        ..Model::default()
+    })
+    .await?
+    else {
+        return Ok(());
+    };
+    eight_messages_near_a_ninth(&world).await?;
+
+    page(&world.state, 12).await?;
+    settled(&world.state).await;
+    let (kept, _) = world.answers_kept().await?;
+    world.close().await?;
+
+    assert!(kept >= 3, "{kept} answers were kept");
+    Ok(())
+}
+
+#[tokio::test]
+async fn days_calls_once_spent_leave_the_rest_for_the_next_day() -> anyhow::Result<()> {
+    let Some(world) = World::without_messages(Model::default()).await? else {
+        return Ok(());
+    };
+    world
+        .state
+        .in_force
+        .set_shared_for_tests("repeats.calls_per_day", json!(1));
+    eight_messages_near_a_ninth(&world).await?;
 
     let mut calls = Vec::new();
     for is_next_day in [false, false, true] {

@@ -71,11 +71,15 @@ async fn sieved_prompts_are_the_four_kinds_the_operator_typed_and_no_other() -> 
     let persist = db.persist().await?;
     let project = seed_project(persist.pool(), "/srv/repeats-sieve").await?;
     let asked_for_a_go = "The map is drawn. Shall I publish it?";
+    let long = format!("{}{asked_for_a_go}", "a quay and a crane ".repeat(30));
+    let cut = &long[long.len() - 420..];
+    let end_of_long = format!("…{}", cut.trim_start_matches(|c| c != ' ').trim_start());
     let mut all = vec![
         typed("the whole laptop lags while the tests run", "Done."),
         typed("so, where are we?", "Done."),
         typed("ok, do it", asked_for_a_go),
         typed("ok, do it", "The map is drawn."),
+        typed("yes please", &long),
         typed("I already said that the legend goes on the left", "Done."),
         typed("try again", "Done."),
         typed("put a legend beside the map please", "Done."),
@@ -117,6 +121,7 @@ async fn sieved_prompts_are_the_four_kinds_the_operator_typed_and_no_other() -> 
             AskKind::SlowMachine,
             None,
         ),
+        ("yes please", AskKind::Go, Some(end_of_long.as_str())),
     ];
     assert_eq!(
         found,

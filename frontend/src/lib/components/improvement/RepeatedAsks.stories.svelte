@@ -28,10 +28,14 @@ prefilled issue. Empty and failed loads are covered in repeatedAsks.test.ts.
 
 		const goAheads = REPEATS.groups[0]!;
 		await expect(within(articles[0]!).getAllByRole('listitem')).toHaveLength(12);
-		await expect(within(articles[0]!).getByText(/The latest 12 of 14/)).toBeVisible();
-		await userEvent.click(canvas.getByRole('button', { name: 'Show all 14' }));
+		await expect(within(articles[0]!).getByText(/The latest 12 of 26/)).toBeVisible();
+		await userEvent.click(canvas.getByRole('button', { name: 'Show all 26' }));
+		await userEvent.click(canvas.getAllByRole('button', { name: 'Show the latest 12' }).at(-1)!);
+		await expect(within(articles[0]!).getAllByRole('listitem')).toHaveLength(12);
+		await expect(canvas.getByRole('button', { name: 'Show all 26' })).toHaveFocus();
+		await userEvent.keyboard('{Enter}');
 		await expect(within(articles[0]!).getAllByRole('listitem')).toHaveLength(goAheads.n);
-		await expect(within(articles[0]!).getAllByText(/Shall I merge it now/)).toHaveLength(7);
+		await expect(within(articles[0]!).getAllByText(/Shall I merge it now/)).toHaveLength(13);
 
 		for (const group of REPEATS.groups) {
 			for (const item of group.items) {

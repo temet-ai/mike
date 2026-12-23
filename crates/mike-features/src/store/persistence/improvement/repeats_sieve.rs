@@ -84,7 +84,10 @@ impl crate::store::persistence::eval_repo::EvalDb<'_> {
                      FROM sieved
                      LEFT JOIN projects.projects p ON p.id = sieved.project_id
                      LEFT JOIN LATERAL (
-                         SELECT right(b.final_assistant_text, 420) AS ending
+                         SELECT CASE WHEN length(b.final_assistant_text) <= 420
+                                     THEN b.final_assistant_text
+                                     ELSE '…' || regexp_replace(
+                                         right(b.final_assistant_text, 420), '^\S*\s+', '') END AS ending
                            FROM memory.operator_turns b
                           WHERE b.session_id = sieved.session_id
                             AND b.created_at < sieved.created_at

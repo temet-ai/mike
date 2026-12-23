@@ -23,11 +23,16 @@ const ASIDE: [f32; 4] = [0.8, 0.0, 0.6, 0.0];
 pub(super) struct Model {
     after: Duration,
     refuses: Option<&'static str>,
+    pub(super) fails_on: Option<&'static str>,
 }
 
 impl Respond for Model {
     fn respond(&self, request: &Request) -> ResponseTemplate {
         let body: Value = serde_json::from_slice(&request.body).unwrap_or_default();
+        let asked = body["state"].to_string();
+        if self.fails_on.is_some_and(|text| asked.contains(text)) {
+            return ResponseTemplate::new(400);
+        }
         let answers: serde_json::Map<String, Value> = body["state"]["pairs"]
             .as_array()
             .into_iter()
@@ -152,7 +157,7 @@ impl World {
         Ok(())
     }
 
-    async fn answers_kept(&self) -> anyhow::Result<(i64, i64)> {
+    pub(super) async fn answers_kept(&self) -> anyhow::Result<(i64, i64)> {
         let persist = self
             .state
             .persist()

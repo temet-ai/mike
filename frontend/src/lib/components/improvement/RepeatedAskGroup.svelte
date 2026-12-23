@@ -10,6 +10,7 @@ the full list is put on the clipboard, with a line below the button that says so
 is always reserved.
 -->
 <script lang="ts">
+	import { tick } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { ArrowUpRight, ExternalLink } from '@lucide/svelte';
 	import Badge from '$lib/components/shared/Badge.svelte';
@@ -39,6 +40,7 @@ is always reserved.
 
 	let onClipboard = $state(false);
 	let showsAll = $state(false);
+	let article = $state<HTMLElement | null>(null);
 
 	const tooLong = $derived(issueTooLong(group));
 	const latest = $derived(latestItems(group.items));
@@ -54,12 +56,19 @@ is always reserved.
 		}
 	}
 
+	async function showLatestFromTheEnd(): Promise<void> {
+		showsAll = false;
+		await tick();
+		article?.scrollIntoView({ block: 'start' });
+		article?.querySelector<HTMLElement>('.ra-more button')?.focus({ preventScroll: true });
+	}
+
 	function barHeight(count: number): string {
 		return `${(count / scaleMax) * 100}%`;
 	}
 </script>
 
-<article class="ra-group" id="repeat-{group.id}" data-slot="repeated-ask-group">
+<article class="ra-group" id="repeat-{group.id}" data-slot="repeated-ask-group" bind:this={article}>
 	<header class="band-hd band-hd--static">
 		<h3 class="machine ra-count">Said {group.n} times</h3>
 		{#if group.live}
@@ -100,11 +109,6 @@ is always reserved.
 		<EvalQuote who="you" heading="What you said">
 			{#if latest.length < group.items.length}
 				<div class="ra-more">
-					<span class="ra-shown">
-						{showsAll
-							? `All ${group.items.length}`
-							: `The latest ${latest.length} of ${group.items.length}`}, oldest first
-					</span>
 					<Button
 						variant="outline"
 						size="sm"
@@ -113,6 +117,11 @@ is always reserved.
 					>
 						{showsAll ? `Show the latest ${latest.length}` : `Show all ${group.items.length}`}
 					</Button>
+					<span class="ra-shown">
+						{showsAll
+							? `All ${group.items.length}`
+							: `The latest ${latest.length} of ${group.items.length}`}, oldest first
+					</span>
 				</div>
 			{/if}
 			<ol class="ra-items">
@@ -125,15 +134,24 @@ is always reserved.
 							</a>
 						</p>
 						{#if item.said_before}
-							<p class="ra-item-before">
-								<span class="ra-item-before-who">Claude's answer before it ended with:</span>
-								{item.said_before}
-							</p>
+							<div class="ra-item-before">
+								<p class="ra-item-before-who">Claude had just ended its answer with:</p>
+								<p class="ra-item-before-text">{item.said_before}</p>
+							</div>
 						{/if}
-						<p class="ra-item-text">{item.text}</p>
+						<p class="ra-item-text">
+							{#if item.said_before}<span class="ra-sr">You said: </span>{/if}{item.text}
+						</p>
 					</li>
 				{/each}
 			</ol>
+			{#if showsAll}
+				<div class="ra-more ra-more--end">
+					<Button variant="outline" size="sm" onclick={showLatestFromTheEnd}>
+						Show the latest {latest.length}
+					</Button>
+				</div>
+			{/if}
 		</EvalQuote>
 		<div class="ra-actions">
 			<Button
@@ -156,6 +174,7 @@ is always reserved.
 <style>
 	.ra-group {
 		min-width: 0;
+		scroll-margin-top: var(--space-6);
 	}
 	.ra-count {
 		margin: 0;
@@ -200,7 +219,7 @@ is always reserved.
 	}
 	.ra-grid {
 		display: grid;
-		grid-template-columns: repeat(12, 10px);
+		grid-template-columns: repeat(12, 1.25rem);
 		gap: 3px;
 	}
 	.ra-cell {
@@ -254,6 +273,9 @@ is always reserved.
 		gap: var(--space-3);
 		margin-bottom: var(--space-3);
 	}
+	.ra-more--end {
+		margin: var(--space-3) 0 0;
+	}
 	.ra-shown {
 		font-size: var(--text-xs);
 		color: var(--text-2);
@@ -283,15 +305,18 @@ is always reserved.
 		margin: 0 0 var(--space-1);
 		padding-left: var(--space-3);
 		border-left: var(--hairline) solid var(--border-subtle);
-		font-size: var(--text-sm);
-		color: var(--text-2);
-		white-space: pre-wrap;
-		overflow-wrap: anywhere;
 	}
 	.ra-item-before-who {
-		display: block;
+		margin: 0;
 		font-size: var(--text-xs);
 		color: var(--text-3);
+	}
+	.ra-item-before-text {
+		margin: 0;
+		font-size: var(--text-sm);
+		color: var(--text-2);
+		white-space: pre-line;
+		overflow-wrap: anywhere;
 	}
 	.ra-item-text {
 		margin: 0;

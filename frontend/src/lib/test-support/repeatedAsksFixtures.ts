@@ -4,7 +4,7 @@ import { NO_PROJECT_PATH } from '$lib/projectNames.svelte';
 /*
  * "What you keep saying" fixtures: four groups taken from the captured data of 2026-10-16, with
  * made-up session ids and the short variants of each message written in the same voice, and a
- * made-up group of go-aheads that is longer than the page shows at first.
+ * made-up group of go-aheads that is longer than the page shows at first, twelve in one week.
  * `weekly` is worked out from the item dates, so the bars and the items always agree.
  */
 
@@ -328,15 +328,19 @@ const COMMIT_AND_PUSH = group(
 
 const GO_AHEADS = ['yes', 'do it', 'ok, go ahead', 'yes please', 'sure'];
 
+const DAY_MS = 86_400_000;
+const goAheadAt = (n: number) =>
+	Date.parse('2026-08-22T10:05:00Z') + (n < 12 ? n / 2 : 6 + (n - 11) * 3) * DAY_MS;
+
 const GO_AHEAD = group(
 	30001,
 	true,
 	['ferry-times', 'tide-table'],
-	Array.from({ length: 14 }, (_, n) => ({
+	Array.from({ length: 26 }, (_, n) => ({
 		...item(
 			30001 + n,
 			`7c4e19a2-5d38-4b06-9f71-0000000000${String(n + 10)}`,
-			new Date(Date.parse('2026-08-24T10:05:00Z') + n * 4 * 86_400_000).toISOString(),
+			new Date(goAheadAt(n)).toISOString(),
 			n % 3 === 0 ? 'tide-table' : 'ferry-times',
 			GO_AHEADS[n % GO_AHEADS.length]!
 		),

@@ -61,7 +61,7 @@ describe('issue link', () => {
 		const lines = issueBody(GO_AHEAD).split('\n');
 		expect(lines).toHaveLength(GO_AHEAD.items.length + 2);
 		expect(lines[0]).toBe(
-			'- 24 Aug · tide-table · yes (after: The winter timetable is in place and its 14 tests pass. Shall I merge it now?)'
+			'- 22 Aug · tide-table · yes (after: The winter timetable is in place and its 14 tests pass. Shall I merge it now?)'
 		);
 	});
 
@@ -93,7 +93,7 @@ describe('issue link', () => {
 
 describe('latestItems', () => {
 	it('keeps the last twelve of a longer group in their order', () => {
-		expect(latestItems(GO_AHEAD.items)).toEqual(GO_AHEAD.items.slice(2));
+		expect(latestItems(GO_AHEAD.items)).toEqual(GO_AHEAD.items.slice(14));
 	});
 
 	it('keeps every message of a short group', () => {

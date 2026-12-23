@@ -22,6 +22,7 @@ use crate::store::persistence::{PersistError, PersistHandle};
 
 const CALLS_BEFORE_CHOOSING_AGAIN: usize = 8;
 const ASK_FOR: Duration = Duration::from_secs(2 * 60);
+const FAILURES_IN_A_ROW: usize = 2;
 
 struct Asker {
     decider: Decider,
@@ -103,6 +104,7 @@ impl Judge {
             (compared, answers, pairs)
         })
         .await?;
+        let mut failures = 0;
         while left > 0 {
             if pairs.is_empty() {
                 (compared, answers, pairs) = beside_the_requests(move || {
@@ -116,19 +118,19 @@ impl Judge {
                 break;
             }
             for group in std::mem::take(&mut pairs).chunks(GROUP) {
-                let is_answered = Instant::now() < until
-                    && self
-                        .ask(
-                            &asker.decider,
-                            &compared.kept,
-                            group,
-                            threshold,
-                            &mut answers,
-                        )
-                        .await?;
-                if !is_answered {
+                if failures == FAILURES_IN_A_ROW || Instant::now() >= until {
                     return Ok((compared, answers));
                 }
+                let is_answered = self
+                    .ask(
+                        &asker.decider,
+                        &compared.kept,
+                        group,
+                        threshold,
+                        &mut answers,
+                    )
+                    .await?;
+                failures = if is_answered { 0 } else { failures + 1 };
                 left -= 1;
             }
         }
@@ -161,6 +163,9 @@ impl Judge {
             .mark(&asked, asked.composed(json!({ "score": score })), applied)
             .await;
         let Some(same) = same else {
+            for (a, b) in &group {
+                answers.add(&a.asked, &b.asked, None);
+            }
             return Ok(false);
         };
         self.keep(&asked, &group, &same, answers).await?;

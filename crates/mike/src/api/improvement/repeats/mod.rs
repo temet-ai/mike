@@ -314,7 +314,7 @@ mod tests {
         let norm = (v[0] * v[0] + v[1] * v[1]).sqrt();
         PushbackPrompt {
             turn_id,
-            session_id: Uuid::nil(),
+            session_id: Uuid::from_u128(turn_id.unsigned_abs().into()),
             at: Utc.with_ymd_and_hms(2026, 10, day, 9, 0, 0).unwrap(),
             project_path: format!("/mnt/data/projects/{project}"),
             text: text.to_owned(),
@@ -372,7 +372,6 @@ mod tests {
     #[test]
     fn compute_counts_the_same_text_once_per_session_and_again_in_another_session() {
         let now = Utc.with_ymd_and_hms(2026, 10, 16, 12, 0, 0).unwrap();
-        let other = Uuid::from_u128(7);
         let mut prompts = vec![
             prompt(1, 1, "gg", "create a mr", [1.0, 0.0]),
             prompt(2, 1, "gg", "create a mr", [1.0, 0.0]),
@@ -380,7 +379,9 @@ mod tests {
             prompt(4, 9, "gg", "create a mr", [1.0, 0.0]),
             prompt(5, 15, "gg", "create the mr", [1.0, 0.02]),
         ];
-        prompts[3].session_id = other;
+        for at in [0, 1, 2, 4] {
+            prompts[at].session_id = Uuid::nil();
+        }
         let out = compute(&prompts, now, 3, 3, 0.9);
         assert_eq!((out.turns, out.duplicates), (3, 2));
         assert_eq!(out.groups.len(), 1);
@@ -425,6 +426,21 @@ mod tests {
         let out = compute(&prompts, now, 3, 2, 0.9);
         assert_eq!((out.turns, out.duplicates), (1, 3));
         assert!(out.groups.is_empty());
+    }
+
+    #[test]
+    fn compute_drops_a_group_said_twice_in_one_hour_of_a_session() {
+        let now = Utc.with_ymd_and_hms(2026, 10, 16, 12, 0, 0).unwrap();
+        let mut prompts = vec![
+            prompt(1, 1, "gg", "put the map left", [1.0, 0.0]),
+            prompt(2, 1, "gg", "the map goes left", [1.0, 0.02]),
+            prompt(3, 15, "mike", "map to the left", [1.0, 0.04]),
+        ];
+        assert_eq!(compute(&prompts, now, 3, 3, 0.9).groups.len(), 1);
+
+        prompts[1].session_id = prompts[0].session_id;
+
+        assert!(compute(&prompts, now, 3, 3, 0.9).groups.is_empty());
     }
 
     fn six_hundred_messages() -> Vec<PushbackPrompt> {
