@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Duration, Utc};
 use serde::Serialize;
 use serde_json::Value as JsonValue;
 
@@ -283,18 +283,28 @@ impl PersistHandle {
         &self,
         window: Window,
     ) -> Result<Vec<TypedPrompt>, PersistError> {
-        let rows = sqlx::query_file_as!(
-            LoopPrompt,
-            "src/store/persistence/origin_backfill/typed_in_loops.sql",
-            window.0,
-            window.1,
-            INTERRUPTED_BY_USER,
-            MID_TURN_LEAD_IN,
-        )
-        .fetch_all(self.pool())
-        .await?;
-        Ok(rows.into_iter().filter_map(typed_in_loop).collect())
+        let mut prompts = Vec::new();
+        for (from, until) in days_of(window) {
+            let rows = sqlx::query_file_as!(
+                LoopPrompt,
+                "src/store/persistence/origin_backfill/typed_in_loops.sql",
+                from,
+                until,
+                INTERRUPTED_BY_USER,
+                MID_TURN_LEAD_IN,
+            )
+            .fetch_all(self.pool())
+            .await?;
+            prompts.extend(rows.into_iter().filter_map(typed_in_loop));
+        }
+        Ok(prompts)
     }
+}
+
+fn days_of((from, until): Window) -> impl Iterator<Item = Window> {
+    std::iter::successors(Some(from), |day| Some(*day + Duration::days(1)))
+        .take_while(move |day| *day < until)
+        .map(move |day| (day, until.min(day + Duration::days(1))))
 }
 
 fn parse_body(bytes: &[u8]) -> Option<JsonValue> {

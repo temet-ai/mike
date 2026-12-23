@@ -1,6 +1,8 @@
 use super::TurnJudgmentStamp;
 use crate::store::persistence::{PersistError, PersistHandle};
 
+pub const IDLE_TURN_THRESHOLD: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+
 impl PersistHandle {
     pub async fn earliest_open_turn_seen_at(
         &self,

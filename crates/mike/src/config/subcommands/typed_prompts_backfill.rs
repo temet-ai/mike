@@ -1,6 +1,7 @@
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 
+use crate::dossier::build::classify_step::classify_operator_prompts_typed_in_loops;
 use crate::dossier::build::{BuildConfig, build_sessions};
 use crate::dossier::worker::DossierRuntime;
 use crate::store::persistence::origin_backfill::repair::RepairOutcome;
@@ -22,6 +23,7 @@ pub struct TypedPromptSummary {
     pub without_body: u64,
     pub to_relabel: u64,
     pub prompts_without_turn: u64,
+    pub other_turns_to_open: u64,
     pub typed_in_loops: u64,
     pub repaired: RepairOutcome,
     pub sessions_awaiting_facts: u64,
@@ -31,6 +33,13 @@ pub struct TypedPromptSummary {
 struct Mislabelled {
     prompts: Vec<TypedPrompt>,
     summary: TypedPromptSummary,
+}
+
+fn opened_by(prompts: &[TypedPrompt], wanted: fn(&str) -> bool) -> u64 {
+    prompts
+        .iter()
+        .filter(|prompt| prompt.opened_by.is_some_and(wanted))
+        .count() as u64
 }
 
 async fn read_mislabelled(
@@ -51,10 +60,8 @@ async fn read_mislabelled(
         prompts.extend(page.prompts);
     }
     summary.to_relabel = prompts.len() as u64;
-    summary.prompts_without_turn = prompts
-        .iter()
-        .filter(|prompt| prompt.opened_by.is_some())
-        .count() as u64;
+    summary.prompts_without_turn = opened_by(&prompts, |opener| opener == "operator");
+    summary.other_turns_to_open = opened_by(&prompts, |opener| opener != "operator");
     Ok(Mislabelled { prompts, summary })
 }
 
@@ -82,6 +89,7 @@ async fn build_facts(
     };
     let mut written = 0;
     for sessions in session_ids.chunks(SESSIONS_AT_ONCE) {
+        classify_operator_prompts_typed_in_loops(persist, sessions).await?;
         written += build_sessions(persist, sessions, now, &cfg)
             .await?
             .rows_written();

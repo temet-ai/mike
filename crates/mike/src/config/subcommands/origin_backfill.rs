@@ -159,11 +159,13 @@ fn print_summary(summary: &BackfillSummary) {
     let typed = &summary.typed_prompts;
     println!(
         "typed prompts: {} requests stored as a subagent's with no agent id, {} belong to the main session \
-         ({} prompts without a turn), {} prompts typed into a tool loop without a turn; \
+         ({} typed prompts without a turn, {} machine or launcher ones), \
+         {} prompts typed into a tool loop without a turn; \
          {} re-labelled, {} turns opened, {} shortened, {} sessions still running and left for a later run",
         typed.stored_as_agents,
         typed.to_relabel,
         typed.prompts_without_turn,
+        typed.other_turns_to_open,
         typed.typed_in_loops,
         typed.repaired.relabelled,
         typed.repaired.turns_opened,

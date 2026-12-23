@@ -2,6 +2,7 @@ use std::process::Output;
 
 use chrono::{DateTime, Duration, Utc};
 use mike::store::test_support::{self, TestDbHandle};
+use mike::wire::genuine::markers::MID_TURN_LEAD_IN;
 use sqlx::PgPool;
 use tokio::process::Command;
 
@@ -171,12 +172,32 @@ async fn turns(fx: &Fixture) -> anyhow::Result<Vec<TurnRow>> {
     .await?)
 }
 
+async fn stored(fx: &Fixture) -> anyhow::Result<Vec<String>> {
+    Ok(sqlx::query_scalar(
+        "SELECT 'turn ' || to_jsonb(t) FROM memory.operator_turns t WHERE t.session_id = $1
+         UNION ALL
+         SELECT 'facts ' || (to_jsonb(f) - 'built_at') FROM memory.turn_facts f
+          WHERE f.session_id = $1
+         UNION ALL
+         SELECT 'kind ' || to_jsonb(c) FROM prompt_kinds.classifications c WHERE c.session_id = $1
+         UNION ALL
+         SELECT 'request ' || jsonb_build_array(r.id, r.turn_origin_id, r.author_kind_id,
+                                                r.agent_instance_id, r.operator_turn_id)
+           FROM requests.requests r WHERE r.session_id = $1
+          ORDER BY 1",
+    )
+    .bind(fx.session_id)
+    .fetch_all(&fx.pool)
+    .await?)
+}
+
 struct Seeded {
     first: i64,
     typed: i64,
     typed_loop: i64,
     agent: i64,
     next: i64,
+    in_loop: i64,
 }
 
 async fn seed(fx: &Fixture) -> anyhow::Result<Seeded> {
@@ -242,7 +263,18 @@ async fn seed(fx: &Fixture) -> anyhow::Result<Seeded> {
             None,
         ))
         .await?;
-    fx.turn(next, "good, ship it").await?;
+    let next_turn = fx.turn(next, "good, ship it").await?;
+    let in_loop_text = format!("{MID_TURN_LEAD_IN} and check the footer");
+    let in_loop = fx
+        .request(main(
+            12,
+            "tool_loop",
+            "operator",
+            &in_loop_text,
+            "Footer checked.",
+            Some(next_turn),
+        ))
+        .await?;
     sqlx::query("UPDATE memory.operator_turns SET outcome_evidence_request_id = $2 WHERE id = $1")
         .bind(held_by)
         .bind(next)
@@ -254,6 +286,7 @@ async fn seed(fx: &Fixture) -> anyhow::Result<Seeded> {
         typed_loop,
         agent,
         next,
+        in_loop,
     })
 }
 
@@ -263,15 +296,14 @@ async fn typed_prompt_stored_as_a_subagents_gets_its_own_turn_with_facts() -> an
         return Ok(());
     };
     let seeded = seed(&fx).await?;
-    let before = turns(&fx).await?;
+    let before = stored(&fx).await?;
     let dry = String::from_utf8(fx.run(&[]).await?.stdout)?;
-    assert_eq!(turns(&fx).await?, before, "a dry run writes nothing");
+    assert_eq!(stored(&fx).await?, before, "a dry run writes nothing");
 
     fx.run(&["--execute"]).await?;
     let minute = |n| fx.since + Duration::minutes(n);
-    let after = turns(&fx).await?;
     assert_eq!(
-        after[..2],
+        turns(&fx).await?,
         [
             (
                 seeded.first,
@@ -289,11 +321,30 @@ async fn typed_prompt_stored_as_a_subagents_gets_its_own_turn_with_facts() -> an
                 Some("Looking at the border.\n\nThinner border.".to_string()),
                 Some(seeded.next),
             ),
+            (
+                seeded.next,
+                seeded.next,
+                minute(10),
+                Some(minute(12)),
+                Some("Shipped.".to_string()),
+                Some(seeded.in_loop),
+            ),
+            (
+                seeded.in_loop,
+                seeded.in_loop,
+                minute(12),
+                Some(minute(20)),
+                Some("Footer checked.".to_string()),
+                None,
+            ),
         ],
         "the typed prompt starts a turn of its own, dated when it was typed"
     );
-    assert_eq!(after.len(), 3);
-    assert!(dry.contains("(1 prompts without a turn)"), "{dry}");
+    assert!(dry.contains("(1 typed prompts without a turn"), "{dry}");
+    assert!(
+        dry.contains("1 prompts typed into a tool loop without a turn"),
+        "{dry}"
+    );
 
     let labels: Vec<(i64, String, String, Option<String>)> = sqlx::query_as(
         "SELECT r.id, o.code, a.code, k.code
@@ -325,20 +376,22 @@ async fn typed_prompt_stored_as_a_subagents_gets_its_own_turn_with_facts() -> an
            FROM memory.operator_turns t JOIN memory.turn_facts f ON f.operator_turn_id = t.id
           WHERE t.start_request_id = ANY($1) ORDER BY t.start_request_id",
     )
-    .bind(vec![seeded.first, seeded.typed])
+    .bind(vec![seeded.first, seeded.typed, seeded.in_loop])
     .fetch_all(&fx.pool)
     .await?;
     assert_eq!(
         facts,
         [
             (seeded.first, "genuine".into(), true),
-            (seeded.typed, "genuine".into(), true)
+            (seeded.typed, "genuine".into(), true),
+            (seeded.in_loop, "genuine".into(), true)
         ],
-        "both turns have facts and wait to be embedded"
+        "each changed turn has facts and waits to be embedded"
     );
 
+    let after = stored(&fx).await?;
     let again = String::from_utf8(fx.run(&["--execute"]).await?.stdout)?;
-    assert_eq!(turns(&fx).await?, after, "a second run changes nothing");
+    assert_eq!(stored(&fx).await?, after, "a second run changes nothing");
     assert!(again.contains("0 re-labelled, 0 turns opened"), "{again}");
     fx.db.cleanup().await?;
     Ok(())

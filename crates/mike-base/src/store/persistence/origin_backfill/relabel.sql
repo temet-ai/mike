@@ -18,4 +18,4 @@ UPDATE requests.requests r
    AND stored.id = r.turn_origin_id
    AND stored.code = 'subagent'
    AND r.claude_code_agent_id IS NULL
-RETURNING old.agent_instance_id AS "instance_id?"
+RETURNING r.id AS "request_id!", r.session_id AS "session_id!", old.agent_instance_id AS "instance_id?"
