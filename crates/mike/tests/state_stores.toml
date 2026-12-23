@@ -779,6 +779,18 @@ kind = "local"
 reason = "compiled regex constant"
 
 [[store]]
+file = "crates/mike-code/src/wiring/names.rs"
+name = "INTERPOLATED_NAME"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-code/src/wiring/names.rs"
+name = "STRING_CONSTANT"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
 file = "crates/mike-features/src/api/eval/prelabel.rs"
 name = "FILLING"
 kind = "local"

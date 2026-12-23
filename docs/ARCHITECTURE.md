@@ -2478,7 +2478,7 @@ owned lease during a local quota hold.
 
 ### Reading the states (#633)
 
-Dawid, a session or Wright asking what mike knows about a session, project or machine now gets the answer the parts act on, from one route per state. Each route reads the loader its state's parts read, so it cannot disagree with them. All are `GET`, `Exempt` from the MCP bridge (`crates/mike/src/api/manifest/state.rs`, handlers in `crates/mike/src/api/state_routes/`); the ask-kit mike kit's `state.mjs`, `measures.mjs` and `session-actors.mjs` read them.
+Dawid, a session or Wright asking what mike knows about a session, project or machine now gets the answer the parts act on, from one route per state. Each route reads the loader its state's parts read, so it cannot disagree with them. All are `GET`, `Exempt` from the MCP bridge (`crates/mike/src/api/manifest/state.rs`, handlers in `crates/mike/src/api/state_routes/`). The SPA reads all but `/api/machines/{name}` and `/api/state/measures`; the ask-kit mike kit is meant to read them and does not yet.
 
 | Route | Answers | Read from |
 |---|---|---|

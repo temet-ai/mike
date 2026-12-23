@@ -138,11 +138,6 @@ rules:
         - /api/launch-ledger/sessions/{}/turn
         # An agent asks it with curl; no file here names the path.
         - /api/learning-loop
-        # Read outside this repository, by TemeT, temet-work and the ask-kit mike kit.
-        - /api/interjections
-        - /api/interjections/weekly
-        - /api/machines/{}
-        - /api/state/measures
         # Asked or posted by hand over HTTP: the weekly check of supply verdicts, and a session
         # that grades decisions.
         - /api/supplied-items/hand-check
