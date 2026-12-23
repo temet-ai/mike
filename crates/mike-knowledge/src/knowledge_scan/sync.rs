@@ -30,6 +30,16 @@ impl From<DeclaredSource> for Spec {
     }
 }
 
+pub(super) fn boundary(
+    kind: SourceKind,
+    checkout: Option<&str>,
+    claude_home: &Path,
+) -> Option<PathBuf> {
+    checkout
+        .map(PathBuf::from)
+        .filter(|checkout| kind != SourceKind::Memory && checkout.join(".claude") != claude_home)
+}
+
 pub fn encode_project_dir(root_path: &str) -> String {
     root_path
         .chars()
@@ -82,7 +92,7 @@ fn location_instructions(home_of_claude: bool) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{builtin_specs, encode_project_dir};
+    use super::{boundary, builtin_specs, encode_project_dir};
     use crate::knowledge_scan::files::SourceKind;
     use std::path::Path;
 
@@ -121,6 +131,24 @@ mod tests {
             specs[0].root,
             Path::new("/home/x/.claude/projects/-home-x/memory")
         );
+    }
+
+    #[test]
+    fn boundary_is_the_checkout_except_for_the_operators_own_folders() {
+        let home = Path::new("/home/x/.claude");
+        for kind in [
+            SourceKind::Skills,
+            SourceKind::Tree,
+            SourceKind::Instructions,
+        ] {
+            assert_eq!(
+                boundary(kind, Some("/work/repo"), home).as_deref(),
+                Some(Path::new("/work/repo"))
+            );
+            assert_eq!(boundary(kind, Some("/home/x"), home), None);
+            assert_eq!(boundary(kind, None, home), None);
+        }
+        assert_eq!(boundary(SourceKind::Memory, Some("/work/repo"), home), None);
     }
 
     #[test]

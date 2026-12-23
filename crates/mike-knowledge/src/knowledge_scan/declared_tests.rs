@@ -89,3 +89,30 @@ async fn read_loads_the_declaration_from_the_repository() -> anyhow::Result<()> 
     assert_eq!(sources[0].root, dir.path().join("docs"));
     Ok(())
 }
+
+#[tokio::test]
+async fn read_leaves_out_what_leads_outside_the_repository_and_keeps_the_rest() -> anyhow::Result<()>
+{
+    let dir = tempfile::tempdir()?;
+    let (repo, outside) = (dir.path().join("repo"), dir.path().join("outside"));
+    std::fs::create_dir_all(repo.join(".mike"))?;
+    std::fs::create_dir_all(repo.join("notes"))?;
+    std::fs::create_dir_all(&outside)?;
+    std::os::unix::fs::symlink(&outside, repo.join("linked"))?;
+    std::os::unix::fs::symlink("notes", repo.join("own"))?;
+    let text = r#"{"sources": [{"name": "a", "path": "linked"}, {"name": "b", "path": "own"},
+        {"name": "c", "path": "not-yet"}]}"#;
+    let config = repo.join(".mike/knowledge.json");
+    std::fs::write(&config, text)?;
+    let names: Vec<String> = read(&repo.to_string_lossy())
+        .await?
+        .into_iter()
+        .map(|source| source.name)
+        .collect();
+    assert_eq!(names, vec!["b", "c"]);
+
+    std::fs::rename(&config, outside.join("knowledge.json"))?;
+    std::os::unix::fs::symlink(outside.join("knowledge.json"), &config)?;
+    assert_eq!(read(&repo.to_string_lossy()).await?, Vec::new());
+    Ok(())
+}

@@ -192,18 +192,26 @@ async fn close_jobs_from_output(
     Ok(())
 }
 
-async fn read_end(path: &str) -> Option<(Ended, DateTime<Utc>)> {
-    use tokio::io::{AsyncReadExt, AsyncSeekExt};
-    let mut file = tokio::fs::File::open(path).await.ok()?;
-    let meta = file.metadata().await.ok()?;
+pub(super) async fn read_end(path: &str) -> Option<(Ended, DateTime<Utc>)> {
+    let path = std::path::PathBuf::from(path);
+    tokio::task::spawn_blocking(move || end_of(&path))
+        .await
+        .ok()
+        .flatten()
+}
+
+fn end_of(path: &std::path::Path) -> Option<(Ended, DateTime<Utc>)> {
+    use std::io::{Read, Seek};
+    let mut file = crate::workspace::inside::open_regular(path).ok()?;
+    let meta = file.metadata().ok()?;
     let written: DateTime<Utc> = meta.modified().ok()?.into();
     if Utc::now() - written < chrono::Duration::seconds(SETTLED_SECONDS) {
         return None;
     }
     let from = meta.len().saturating_sub(TAIL_BYTES);
-    file.seek(std::io::SeekFrom::Start(from)).await.ok()?;
+    file.seek(std::io::SeekFrom::Start(from)).ok()?;
     let mut tail = Vec::new();
-    file.read_to_end(&mut tail).await.ok()?;
+    file.take(TAIL_BYTES).read_to_end(&mut tail).ok()?;
     ended(&String::from_utf8_lossy(&tail)).map(|end| (end, written))
 }
 

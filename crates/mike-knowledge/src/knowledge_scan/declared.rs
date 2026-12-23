@@ -4,6 +4,7 @@ use serde::Deserialize;
 
 use super::machine::INSTRUCTIONS_SOURCE;
 use crate::store::persistence::project_knowledge::{MEMORY_SOURCE, SKILLS_SOURCE};
+use crate::workspace::inside::{self, PathError, TEXT_LIMIT};
 
 const CONFIG_PATH: &str = ".mike/knowledge.json";
 
@@ -22,6 +23,8 @@ pub enum DeclaredError {
         #[source]
         source: std::io::Error,
     },
+    #[error("the knowledge declaration cannot be used: {0}")]
+    Refused(PathError),
     #[error("{path} is not a valid knowledge declaration: {source}")]
     Parse {
         path: PathBuf,
@@ -116,12 +119,32 @@ pub fn parse(
 pub async fn read(location_root: &str) -> Result<Vec<DeclaredSource>, DeclaredError> {
     let root = Path::new(location_root);
     let config_path = root.join(CONFIG_PATH);
-    match tokio::fs::read_to_string(&config_path).await {
-        Ok(text) => parse(root, &config_path, &text),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
-        Err(source) => Err(DeclaredError::Io {
-            path: config_path,
-            source,
-        }),
+    let bytes = match inside::load(root, Path::new(CONFIG_PATH), TEXT_LIMIT).await {
+        Ok(bytes) => bytes,
+        Err(error) if error.is_missing() => return Ok(Vec::new()),
+        Err(error @ PathError::Outside { .. }) => {
+            tracing::warn!(root = location_root, %error, "knowledge scan: the declaration was left out");
+            return Ok(Vec::new());
+        }
+        Err(PathError::Io { source, .. }) => {
+            return Err(DeclaredError::Io {
+                path: config_path,
+                source,
+            });
+        }
+        Err(error) => return Err(DeclaredError::Refused(error)),
+    };
+    let mut sources = parse(root, &config_path, &String::from_utf8_lossy(&bytes))?;
+    sources.retain(|source| stays_in_checkout(root, source));
+    Ok(sources)
+}
+
+fn stays_in_checkout(root: &Path, source: &DeclaredSource) -> bool {
+    match inside::resolve(root, &source.root) {
+        Err(error @ PathError::Outside { .. }) => {
+            tracing::warn!(source = source.name, %error, "knowledge scan: a declared source was left out");
+            false
+        }
+        Ok(_) | Err(_) => true,
     }
 }

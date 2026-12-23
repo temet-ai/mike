@@ -1,9 +1,13 @@
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
 
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+use crate::knowledge_scan::claude_home;
+use crate::workspace::inside::{self, PathError};
+
 const MAX_CHECKED_BYTES: u64 = 8 * 1024 * 1024;
+const CHECKOUT_SKILLS: &str = ".claude/skills";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum OnDisk {
@@ -42,19 +46,33 @@ pub async fn inspect(indexed: &Indexed<'_>) -> OnDisk {
     {
         return OnDisk::NotChecked("the source root is not on this machine");
     }
-    let path = root.join(indexed.relative_path);
-    match tokio::fs::metadata(&path).await {
-        Ok(meta) if meta.len() > MAX_CHECKED_BYTES => {
-            return OnDisk::NotChecked("the file is too large to compare");
-        }
-        Ok(_) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return OnDisk::Missing,
-        Err(error) => return OnDisk::Unreadable(error.to_string()),
-    }
-    match tokio::fs::read(&path).await {
+    let folder = folder_of(root, claude_home().as_deref());
+    match read(folder, root.join(indexed.relative_path)).await {
         Ok(bytes) => compare(indexed, &bytes),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => OnDisk::Missing,
+        Err(PathError::Outside { .. }) => {
+            OnDisk::NotChecked("the file is a link that leads outside the source root")
+        }
+        Err(PathError::TooLarge { .. }) => OnDisk::NotChecked("the file is too large to compare"),
+        Err(error) if error.is_missing() => OnDisk::Missing,
         Err(error) => OnDisk::Unreadable(error.to_string()),
+    }
+}
+
+fn folder_of(root: &Path, claude_home: Option<&Path>) -> Option<PathBuf> {
+    if claude_home.is_some_and(|home| root.starts_with(home)) {
+        return None;
+    }
+    let checkout = root
+        .ends_with(CHECKOUT_SKILLS)
+        .then(|| root.ancestors().nth(2))
+        .flatten();
+    Some(checkout.unwrap_or(root).to_path_buf())
+}
+
+async fn read(folder: Option<PathBuf>, path: PathBuf) -> Result<Vec<u8>, PathError> {
+    match folder {
+        Some(folder) => inside::load(&folder, &path, MAX_CHECKED_BYTES).await,
+        None => inside::load_regular(&path, MAX_CHECKED_BYTES).await,
     }
 }
 
