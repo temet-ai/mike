@@ -21,7 +21,7 @@ impl PersistHandle {
             r#"WITH s AS (
                  SELECT s.id, s.session_uuid, s.cwd, s.location_uuid,
                         rtrim(s.cwd, '/') AS trimmed,
-                        projects.is_transient_folder(s.cwd) AS transient,
+                        projects.home_takes_folder(s.cwd) AS home_takes_it,
                         substring(s.cwd from
                           '/claude-[0-9]+/[^/]+/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/scratchpad(/|$)')::uuid
                           AS parent_uuid,
@@ -40,7 +40,7 @@ impl PersistHandle {
                           projects.deepest_location($1, s.trimmed),
                           (SELECT l.location_uuid FROM projects.locations l
                              JOIN projects.projects lp ON lp.id = l.project_id
-                            WHERE NOT s.transient AND s.home_root IS NOT NULL
+                            WHERE s.home_takes_it AND s.home_root IS NOT NULL
                               AND l.machine_uuid = $1 AND l.gone_at IS NULL
                               AND starts_with(lp.project_path, 'machine:')
                               AND (rtrim(l.root_path, '/') = s.trimmed

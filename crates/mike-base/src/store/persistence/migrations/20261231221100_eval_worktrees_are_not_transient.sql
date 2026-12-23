@@ -1,7 +1,8 @@
 -- mike#733: temet-work's eval runs check their repositories out under
 -- ~/.local/state/temet-work-eval/state/worktrees/, which counted as a transient folder, so a session
 -- there was never placed in its project. The rule had a copy in this function and one in stale.rs's
--- query. Both now ask projects.is_transient_folder, the SQL twin of is_transient_folder in transient.rs.
+-- query. Both now ask the SQL twins of the two functions in transient.rs. A session whose eval worktree
+-- is gone, or whose repository is not known, stays unplaced: the machine's home project does not take it.
 SET LOCAL lock_timeout = '2s';
 
 CREATE FUNCTION projects.is_transient_folder(path text) RETURNS boolean
@@ -9,6 +10,12 @@ LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
     SELECT (rtrim(path, '/') || '/') ~ '^(/tmp/|/var/folders/|/private/tmp/|/private/var/folders/|__)'
            OR ((rtrim(path, '/') || '/') ~ '(/\.cache/|/\.local/state/|/warm/cwd|\{parent\})'
                AND (rtrim(path, '/') || '/') !~ '/\.local/state/(temet-work|temet-work-eval/state)/worktrees/')
+$$;
+
+CREATE FUNCTION projects.home_takes_folder(path text) RETURNS boolean
+LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
+    SELECT NOT projects.is_transient_folder(path)
+           AND (rtrim(path, '/') || '/') !~ '/\.local/state/temet-work-eval/state/worktrees/'
 $$;
 
 CREATE OR REPLACE FUNCTION projects.unresolved_breakdown(
@@ -76,7 +83,7 @@ WITH s AS (
        ORDER BY length(rtrim(l.root_path, '/')) DESC, l.location_uuid
        LIMIT 1
     ) home ON sh.machine_uuid IS NOT NULL AND sh.cwd IS NOT NULL AND sh.home_root IS NOT NULL
-              AND NOT sh.transient
+              AND projects.home_takes_folder(sh.cwd)
 ), judged AS (
   SELECT e.*,
          CASE WHEN e.parent_location IS NOT NULL THEN 'parent'
