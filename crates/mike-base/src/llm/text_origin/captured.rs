@@ -2,6 +2,7 @@ use super::prior::{Prior, prior_context, text_of};
 use super::signals::{SCHEDULERS, Signals, same_prompt, signals};
 use crate::store::RequestStore;
 use crate::store::models::{RequestId, ThreadLink};
+use crate::store::session_prompts::Reader;
 
 const PROMPT_LIMIT: usize = 500;
 
@@ -69,15 +70,16 @@ impl RequestStore {
         if !continues(body) {
             return Captured::default();
         }
+        let reader = Reader::Captured(request);
         Captured {
-            prompts: self.main_lane_prompts(session_id, request, PROMPT_LIMIT),
+            prompts: self.main_lane_prompts(session_id, reader, PROMPT_LIMIT),
             reply: self
                 .continued_reply(body)
                 .value()
                 .map(reply_text)
                 .unwrap_or_default(),
             scheduled: Captured::scheduled_from(
-                self.main_lane_tool_inputs(session_id, request, SCHEDULERS),
+                self.main_lane_tool_inputs(session_id, reader, SCHEDULERS),
             ),
         }
     }

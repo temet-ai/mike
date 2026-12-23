@@ -4,6 +4,7 @@ use crate::extract::request::TurnOrigin;
 use crate::pipeline::{RequestStage, StageBody, StageContext};
 use crate::reminders::RemindersOutcome;
 use crate::reminders::agent_lessons::{AgentLessonsRequest, apply_agent_lessons_with_floor};
+use crate::reminders::session_lessons_query::captured_agent_prompts;
 use crate::reminders::stage::{StageManifestCodes, record_outcome_without_body_change};
 use crate::wire::manifest::AppliedStage;
 
@@ -33,6 +34,7 @@ impl RequestStage for AgentLessonsStage {
             .state
             .decider(crate::reminders::supply_floor::POINT)
             .map(crate::llm::decisions::point::Decider::inline);
+        let captured = captured_agent_prompts(ctx, body.body()).await;
         let outcome = apply_agent_lessons_with_floor(
             AgentLessonsRequest {
                 body_bytes: body.body(),
@@ -44,6 +46,7 @@ impl RequestStage for AgentLessonsStage {
                 request_id: ctx.request_id,
                 push_deps: &push_deps,
             },
+            &captured,
             floor.as_ref(),
         )
         .await;

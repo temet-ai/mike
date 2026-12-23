@@ -169,7 +169,7 @@ async fn keeper_prompts_continuation_takes_earlier_prompts_from_the_captured_req
     let state = crate::state::AppState::new(config).await?;
     let id = nth_session(2).to_string();
     let mut earlier = crate::reminders::test_support::sample_request(
-        crate::store::models::RequestId::next(),
+        crate::store::models::RequestId::from_raw(700_000),
         &id,
     );
     earlier.human_prompt = "fix the deploy script".to_owned();
