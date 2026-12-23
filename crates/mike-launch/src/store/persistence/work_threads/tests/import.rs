@@ -2,7 +2,7 @@ use crate::store::persistence::launch_repo::LaunchPersist as _;
 use chrono::NaiveDate;
 
 use super::super::reads::HistoryPage;
-use super::super::{ImportOutcome, ImportedEntry, ImportedState, ImportedThread};
+use super::super::{ImportOutcome, ImportedEntry, ImportedState, ImportedThread, MetaUpdate};
 use super::{fixture, input};
 
 fn date() -> NaiveDate {
@@ -214,5 +214,41 @@ async fn imported_dependencies_link_known_threads_and_report_the_rest() -> anyho
         .get_work_thread(f.project, "top-work", HistoryPage::default())
         .await?;
     assert_eq!(detail.depends_on, ["base-work"]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_status_set_in_mike_after_import_is_not_overwritten_by_a_second_import()
+-> anyhow::Result<()> {
+    let Some(f) = fixture().await? else {
+        return Ok(());
+    };
+    let thread = imported("legacy", 1);
+    f.handle
+        .launch()
+        .import_work_thread(f.project, &thread)
+        .await?;
+    let done = MetaUpdate {
+        status: Some("done"),
+        ..MetaUpdate::default()
+    };
+    f.handle
+        .launch()
+        .update_work_thread_meta(f.project, "legacy", &done)
+        .await?;
+
+    let again = f
+        .handle
+        .launch()
+        .import_work_thread(f.project, &thread)
+        .await?;
+
+    assert!(matches!(again, ImportOutcome::LeftAlone(_)), "{again:?}");
+    let detail = f
+        .handle
+        .launch()
+        .get_work_thread(f.project, "legacy", HistoryPage::default())
+        .await?;
+    assert_eq!(detail.thread.status.as_deref(), Some("done"));
     Ok(())
 }
