@@ -4,6 +4,14 @@ use uuid::Uuid;
 use super::fixtures_tests::Db;
 
 const CHECK: &str = "injection_repeats";
+const CARD: (&str, &str) = ("memory-keeper", "client");
+
+#[derive(Clone, Copy)]
+enum Sent {
+    First(usize),
+    Again(usize),
+    NotStoredYet,
+}
 
 struct Session<'d> {
     db: &'d Db,
@@ -38,31 +46,44 @@ impl<'d> Session<'d> {
         Ok(Self { db, uuid, requests })
     }
 
-    fn request(&self, prompt: usize) -> anyhow::Result<i64> {
-        self.requests
-            .get(prompt * 2 - 1)
-            .copied()
-            .ok_or_else(|| anyhow::anyhow!("prompt {prompt} was not seeded"))
+    fn request(&self, sent: Sent) -> i64 {
+        let place = match sent {
+            Sent::First(prompt) => prompt * 2 - 2,
+            Sent::Again(prompt) => prompt * 2 - 1,
+            Sent::NotStoredYet => usize::MAX,
+        };
+        self.requests.get(place).copied().unwrap_or(i64::MAX)
+    }
+
+    async fn in_a_tool_loop(&self, sent: &[Sent]) -> anyhow::Result<()> {
+        let requests: Vec<i64> = sent.iter().map(|sent| self.request(*sent)).collect();
+        sqlx::query(
+            "UPDATE requests.requests SET is_tool_loop = true, human_prompt = ''
+              WHERE id = ANY($1)",
+        )
+        .bind(requests)
+        .execute(self.db.handle.pool())
+        .await?;
+        Ok(())
     }
 
     async fn block(
         &self,
-        prompt: usize,
+        sent: Sent,
         (source, carrier): (&str, &str),
-        repeat_of: Option<usize>,
+        repeat_of: Option<Sent>,
     ) -> anyhow::Result<()> {
-        let repeat_of = repeat_of.map(|prompt| self.request(prompt)).transpose()?;
         sqlx::query(
             "INSERT INTO requests.injected_blocks (session_uuid, request_id, root_request_id,
                  source, content_sha256, carrier, repeat_of_request_id)
              VALUES ($1, $2, $3, $4, 'same', $5, $6)",
         )
         .bind(self.uuid)
-        .bind(self.request(prompt)?)
-        .bind(self.request(1)?)
+        .bind(self.request(sent))
+        .bind(self.request(Sent::First(1)))
         .bind(source)
         .bind(carrier)
-        .bind(repeat_of)
+        .bind(repeat_of.map(|sent| self.request(sent)))
         .execute(self.db.handle.pool())
         .await?;
         Ok(())
@@ -82,20 +103,34 @@ async fn reported(db: &Db) -> anyhow::Result<Vec<(String, Value, Value)>> {
         .collect())
 }
 
+const FIRST: Option<Sent> = Some(Sent::First(1));
+
 #[tokio::test]
 async fn injection_repeats_card_or_lesson_after_more_than_ten_prompts_reports_nothing()
 -> anyhow::Result<()> {
     let db = Db::boot().await?;
-    for carried in [
-        ("memory-keeper", "proxy"),
-        ("memory-keeper", "client"),
-        ("proxy-lessons", "proxy"),
-    ] {
+    for carried in [CARD, ("memory-keeper", "proxy"), ("proxy-lessons", "proxy")] {
         let session = Session::with_prompts(&db, 23).await?;
-        session.block(1, carried, None).await?;
-        session.block(12, carried, Some(1)).await?;
-        session.block(23, carried, Some(23)).await?;
+        session.block(Sent::First(1), carried, None).await?;
+        session.block(Sent::First(12), carried, FIRST).await?;
+        let itself = Some(Sent::First(23));
+        session.block(Sent::First(23), carried, itself).await?;
     }
+    let sent_again = Session::with_prompts(&db, 12).await?;
+    sent_again.block(Sent::First(1), CARD, None).await?;
+    sent_again.block(Sent::First(12), CARD, FIRST).await?;
+    sent_again.block(Sent::Again(12), CARD, FIRST).await?;
+
+    let running = Session::with_prompts(&db, 11).await?;
+    running.block(Sent::First(1), CARD, None).await?;
+    running.block(Sent::NotStoredYet, CARD, FIRST).await?;
+
+    let typed_in_a_loop = Session::with_prompts(&db, 12).await?;
+    let loops = [5, 6].map(|n| [Sent::First(n), Sent::Again(n)]).concat();
+    typed_in_a_loop.in_a_tool_loop(&loops).await?;
+    typed_in_a_loop.block(Sent::First(1), CARD, None).await?;
+    typed_in_a_loop.block(Sent::First(12), CARD, FIRST).await?;
+
     assert_eq!(reported(&db).await?, []);
     db.cleanup().await
 }
@@ -104,32 +139,54 @@ async fn injection_repeats_card_or_lesson_after_more_than_ten_prompts_reports_no
 async fn injection_repeats_too_soon_after_a_meant_one_reports_that_one() -> anyhow::Result<()> {
     let db = Db::boot().await?;
     let session = Session::with_prompts(&db, 22).await?;
-    let card = ("memory-keeper", "client");
-    session.block(1, card, None).await?;
-    session.block(12, card, Some(1)).await?;
-    session.block(22, card, Some(1)).await?;
-    let newest = session.request(22)?;
-    assert_eq!(
-        reported(&db).await?,
-        [(
-            "memory-keeper repeated by client".to_owned(),
-            1.into(),
-            newest.into()
-        )]
+    session.block(Sent::First(1), CARD, None).await?;
+    session.block(Sent::First(12), CARD, FIRST).await?;
+    session.block(Sent::First(22), CARD, FIRST).await?;
+    let expected = (
+        "memory-keeper repeated by client".to_owned(),
+        1.into(),
+        session.request(Sent::First(22)).into(),
     );
+    assert_eq!(reported(&db).await?, [expected]);
     db.cleanup().await
 }
 
 #[tokio::test]
-async fn injection_repeats_other_block_repeated_after_ten_prompts_is_still_reported()
+async fn injection_repeats_second_copy_in_one_turn_or_of_another_block_is_reported()
 -> anyhow::Result<()> {
     let db = Db::boot().await?;
     let session = Session::with_prompts(&db, 12).await?;
+    session.in_a_tool_loop(&[Sent::Again(12)]).await?;
+    session.block(Sent::First(1), CARD, None).await?;
+    session.block(Sent::First(12), CARD, FIRST).await?;
+    session.block(Sent::Again(12), CARD, FIRST).await?;
+
+    let lessons = Session::with_prompts(&db, 12).await?;
+    lessons
+        .block(Sent::First(1), ("proxy-lessons", "proxy"), None)
+        .await?;
+    for _ in 0..2 {
+        lessons
+            .block(Sent::First(12), ("proxy-lessons", "proxy"), FIRST)
+            .await?;
+    }
+
     let briefing = ("proxy-workspace-briefing", "proxy");
-    session.block(1, briefing, None).await?;
-    session.block(12, briefing, Some(1)).await?;
-    let found = reported(&db).await?;
-    assert_eq!(found.len(), 1);
-    assert_eq!(found[0].0, "proxy-workspace-briefing repeated by proxy");
+    session.block(Sent::First(1), briefing, None).await?;
+    session.block(Sent::First(12), briefing, FIRST).await?;
+
+    let mut found: Vec<(String, Value)> = reported(&db)
+        .await?
+        .into_iter()
+        .map(|(resource, count, _)| (resource, count))
+        .collect();
+    found.sort_by(|a, b| a.0.cmp(&b.0));
+    let expected = [
+        "memory-keeper repeated by client",
+        "proxy-lessons repeated by proxy",
+        "proxy-workspace-briefing repeated by proxy",
+    ]
+    .map(|resource| (resource.to_owned(), Value::from(1)));
+    assert_eq!(found, expected);
     db.cleanup().await
 }

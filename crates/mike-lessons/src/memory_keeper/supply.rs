@@ -7,7 +7,7 @@ use super::pick::decide;
 use super::repeat::{Gated, delivered, gate};
 use super::resolve::{Resolution, ResolveInput, SessionFacts, ThreadFacts, resolve};
 use super::snapshot::{KeeperSnapshot, ProjectThreads};
-use crate::lesson_cache::supply_hold::{AskedBy, Item, Mark, Supplies};
+use crate::lesson_cache::supply_hold::{Item, Mark, Supplies};
 use crate::llm::decisions::env::DecisionEnv;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,14 +23,6 @@ impl Carrier {
             Self::Tether => "tether",
             Self::Mod => "mod",
             Self::Proxy => "proxy",
-        }
-    }
-
-    pub fn asked_by(self) -> AskedBy {
-        match self {
-            Self::Tether => AskedBy::Context,
-            Self::Mod => AskedBy::ForPrompt,
-            Self::Proxy => AskedBy::Proxy,
         }
     }
 }
