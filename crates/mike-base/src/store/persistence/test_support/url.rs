@@ -11,7 +11,7 @@ pub fn replace_db_name(original: &str, new_db: &str) -> anyhow::Result<String> {
     Ok(format!("{prefix}{host_port}/{new_db}{query}"))
 }
 
-pub const TEST_LIMITS: &str = "options[lock_timeout]=60s&options[statement_timeout]=120s";
+pub const TEST_LIMITS: &str = "options=-c%20lock_timeout%3D60s%20-c%20statement_timeout%3D120s";
 
 pub fn with_test_limits(url: &str) -> String {
     let join = if url.contains('?') { '&' } else { '?' };
@@ -108,7 +108,7 @@ mod tests {
         assert_eq!(
             with_test_limits("postgres://localhost/claude_proxy_test_foo?sslmode=disable"),
             "postgres://localhost/claude_proxy_test_foo?sslmode=disable&\
-             options[lock_timeout]=60s&options[statement_timeout]=120s"
+             options=-c%20lock_timeout%3D60s%20-c%20statement_timeout%3D120s"
         );
     }
 

@@ -2,7 +2,7 @@
 title: Configuration
 status: active
 created: 2026-07-08
-updated: 2026-12-22
+updated: 2026-12-23
 summary: Boot configuration reference — the four-layer precedence including the per-user config file, how MIKE_* environment variables map to fields, every documented knob and its real default, the variables that are special-cased or ignored, and persistent storage setup.
 ---
 
@@ -458,6 +458,13 @@ The runtime setting `steerer.openrouter_api_key_env` (default `MIKE_STEERER_OPEN
 | `default_ttl` | `MIKE_DEFAULT_TTL` | `365d` | Session retention. The `retention_sweep` worker is on by default and periodically deletes sessions older than this. Also `--default-ttl`. |
 | `sweep_at_startup` | `MIKE_SWEEP_AT_STARTUP` | `false` | Delete TTL-expired sessions at boot. Off by recorded operator decision — it is destructive. Also `--sweep-at-startup`. |
 | `data_dir` | `MIKE_DATA_DIR` | platform default | Fallback directory for the daemon's log file and pidfile when `log_dir` is unset. It is **not** a blob store; bodies live in Postgres. Also `--data-dir`. |
+
+A setting that the database URL itself gives, as `?options[lock_timeout]=60s` or
+`?options=-c%20lock_timeout%3D60s`, replaces mike's own value for it on every pool: the 5s
+`lock_timeout`, the statement timeouts in the table and the other session settings. A URL without
+`options` gets mike's values. A read-only pool stays read-only whatever the URL says. Leave
+`options` out of a URL that `serve` uses, or its pools lose these limits; `mike print-config` shows
+the URL.
 
 Migrations run on their own connection, separate from the request-path pool above, so a
 migration that needs a lock on a hot table (for example a new foreign key referencing

@@ -4,11 +4,7 @@ use super::*;
 use crate::store::persistence::test_support::acquire_ephemeral_db;
 
 fn places_of_this_test(count: i32, wait: Duration) -> Places {
-    let key = i32::from_be_bytes(
-        uuid::Uuid::new_v4().into_bytes()[..4]
-            .try_into()
-            .unwrap_or_default(),
-    );
+    let key = uuid::Uuid::new_v4().as_fields().0.cast_signed();
     Places { key, count, wait }
 }
 
