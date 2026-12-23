@@ -137,7 +137,7 @@ async fn response_scan_response_of_request_with_search_call_is_dropped_and_count
 #[tokio::test]
 async fn unscoped_response_scan_response_of_request_with_search_call_is_dropped_and_counted()
 -> anyhow::Result<()> {
-    let Some(mut fx) = fixture().await? else {
+    let Some(mut fx) = corpus_fixture().await? else {
         return Ok(());
     };
     let own = fx.add_request("{}").await?;
