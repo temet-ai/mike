@@ -50,7 +50,10 @@ impl RequestStore {
             Err(error) => Self::id_reservation_failed(req, &error),
         };
         persist.hold_request_row(req.id);
-        match persist.admit_capture_session(req, is_new_session).await {
+        let admitted = persist
+            .unless_away(persist.admit_capture_session(req, is_new_session))
+            .await;
+        match admitted {
             Ok(session_db_id) => {
                 req.request_number =
                     Self::give_request_number(store, persist, &req.session_id, session_db_id).await;
@@ -96,7 +99,10 @@ impl RequestStore {
         };
         let seed = match seeded {
             Some(next) => next,
-            None => match persist.next_request_number(session_db_id).await {
+            None => match persist
+                .unless_away(persist.next_request_number(session_db_id))
+                .await
+            {
                 Ok(next) => next,
                 Err(error) => {
                     tracing::warn!(

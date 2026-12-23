@@ -46,31 +46,6 @@ fn col<T: Clone>(rows: &[ThresholdWrite], f: impl Fn(&ThresholdWrite) -> T) -> V
 }
 
 impl crate::store::persistence::steerer_repo::SteererDb<'_> {
-    pub async fn threshold_history(
-        self,
-        steerer_id: i64,
-        before_id: Option<i64>,
-        limit: i64,
-    ) -> Result<Vec<ThresholdRow>, PersistError> {
-        crate::metrics::time_db("threshold_history", async move {
-            Ok(sqlx::query_as!(
-                ThresholdRow,
-                "SELECT id, steerer_id, question, scope, project_id, computed_at, rollup_id,
-                        applied_threshold, decision, detail
-                   FROM steering.guard_thresholds
-                  WHERE steerer_id = $1 AND id < $2
-                  ORDER BY id DESC
-                  LIMIT $3",
-                steerer_id,
-                before_id.unwrap_or(i64::MAX),
-                limit,
-            )
-            .fetch_all(&self.pool)
-            .await?)
-        })
-        .await
-    }
-
     pub async fn insert_threshold_rows(
         self,
         rows: &[ThresholdWrite],

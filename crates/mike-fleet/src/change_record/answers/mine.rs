@@ -7,7 +7,6 @@ use super::lines::{ChangeLine, line_of, names_for};
 use crate::change_record::{ChangeEvent, ChangeKind};
 use crate::store::persistence::PersistHandle;
 
-const RECENT_EVENTS: i64 = 200;
 const EVIDENCE_EVENTS: i64 = 20;
 const CHECK_EVENTS: i64 = 5;
 const CHANGE_KINDS: [ChangeKind; 2] = [ChangeKind::Edit, ChangeKind::ShellChange];
@@ -88,18 +87,15 @@ pub async fn check_after_last_change(
     session_id: i64,
     checkout: &str,
 ) -> Result<CheckAfterLastChange, AnswerError> {
-    let changes = persist
+    let last_change = persist
         .fleet()
-        .latest_change_events(checkout, &[], &CHANGE_KINDS, RECENT_EVENTS)
+        .latest_change_events_by(session_id, checkout, &CHANGE_KINDS, 1)
         .await?;
-    let last_change = changes
-        .into_iter()
-        .find(|e| e.session_id == Some(session_id));
     let checks = persist
         .fleet()
         .latest_change_events(checkout, &[], &[ChangeKind::Check], CHECK_EVENTS)
         .await?;
-    Ok(judge(last_change.as_ref(), checks.first()))
+    Ok(judge(last_change.first(), checks.first()))
 }
 
 fn judge(
