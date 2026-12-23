@@ -107,7 +107,7 @@ async fn supervise(context: Context, command: Command) -> (Option<i32>, String) 
     }
     let queue_ms = context.queued_at.elapsed().as_millis();
     let execution_started = std::time::Instant::now();
-    let mut capture = capture::Capture::new(command.log.as_deref());
+    let mut capture = capture::Capture::new(&command.slot, command.log.as_deref());
     let mut owned = match spawn(&context, &command).await {
         Ok(child) => child,
         Err(why) => {

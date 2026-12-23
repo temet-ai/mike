@@ -389,3 +389,26 @@ async fn an_edit_committed_before_the_scan_is_still_the_sessions() -> Result<()>
     );
     Ok(())
 }
+
+#[test]
+fn rule_folders_outside_the_checkout_are_left_out() -> Result<()> {
+    use std::os::unix::fs::symlink;
+    let dir = tempfile::tempdir()?;
+    let (checkout, other) = (dir.path().join("checkout"), dir.path().join("other"));
+    std::fs::create_dir_all(checkout.join("lint"))?;
+    std::fs::create_dir_all(checkout.join(".mike"))?;
+    std::fs::create_dir_all(&other)?;
+    symlink(&other, checkout.join("linked"))?;
+    symlink("lint", checkout.join("renamed"))?;
+    symlink(&other, checkout.join(super::project_rules::MIKE_RULE_DIR))?;
+    let config = "ruleDirs:\n  - lint\n  - renamed\n  - linked\n  - ../other\n";
+    std::fs::write(checkout.join("sgconfig.yml"), config)?;
+    assert_eq!(
+        super::project_rules::rule_dirs(&checkout),
+        vec![checkout.join("lint"), checkout.join("renamed")]
+    );
+    std::fs::rename(checkout.join("sgconfig.yml"), other.join("sgconfig.yml"))?;
+    symlink(other.join("sgconfig.yml"), checkout.join("sgconfig.yml"))?;
+    assert!(super::project_rules::rule_dirs(&checkout).is_empty());
+    Ok(())
+}

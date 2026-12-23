@@ -3,6 +3,8 @@ use std::process::Stdio;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
+use crate::workspace::inside;
+
 pub const HASH_BATCH: usize = 500;
 pub const STORE_LIMIT: u64 = 1024 * 1024;
 
@@ -106,10 +108,35 @@ impl Git {
     }
 
     pub async fn hash_paths(&self, paths: &[String]) -> Result<Vec<(String, String)>, GitError> {
-        let (stored, large): (Vec<String>, Vec<String>) =
-            paths.iter().cloned().partition(|p| self.storable(p));
-        let mut out = Vec::with_capacity(paths.len());
-        for (list, write) in [(&stored, true), (&large, false)] {
+        self.hash_regular(paths, STORE_LIMIT).await
+    }
+
+    pub async fn hash_paths_unstored(
+        &self,
+        paths: &[String],
+    ) -> Result<Vec<(String, String)>, GitError> {
+        self.hash_regular(paths, 0).await
+    }
+
+    async fn hash_regular(
+        &self,
+        paths: &[String],
+        store_limit: u64,
+    ) -> Result<Vec<(String, String)>, GitError> {
+        let files = self.regular_files(paths, store_limit).await?;
+        let mut out = Vec::with_capacity(files.len());
+        let mut stored = Vec::new();
+        let mut unstored = Vec::new();
+        for file in files {
+            match file.contents {
+                Some(contents) => {
+                    out.extend(self.hash_contents(file.path, contents, file.store).await);
+                }
+                None if file.store => stored.push(file.path),
+                None => unstored.push(file.path),
+            }
+        }
+        for (list, write) in [(&stored, true), (&unstored, false)] {
             for chunk in list.chunks(HASH_BATCH) {
                 match self.hash_chunk(chunk, write).await {
                     Ok(hashed) => out.extend(hashed),
@@ -120,8 +147,43 @@ impl Git {
         Ok(out)
     }
 
-    fn storable(&self, path: &str) -> bool {
-        std::fs::symlink_metadata(self.absolute(path)).is_ok_and(|m| m.len() <= STORE_LIMIT)
+    async fn regular_files(
+        &self,
+        paths: &[String],
+        store_limit: u64,
+    ) -> Result<Vec<RegularFile>, GitError> {
+        let (root, paths) = (PathBuf::from(&self.root), paths.to_vec());
+        tokio::task::spawn_blocking(move || {
+            paths
+                .into_iter()
+                .filter_map(|path| RegularFile::open(&root, path, store_limit))
+                .collect()
+        })
+        .await
+        .map_err(|error| self.output_error("hash-object", error.to_string()))
+    }
+
+    async fn hash_contents(
+        &self,
+        path: String,
+        contents: std::fs::File,
+        write: bool,
+    ) -> Option<(String, String)> {
+        let mut command = tokio::process::Command::new("git");
+        command.arg("-C").arg(&self.root).arg("hash-object");
+        if write {
+            command.arg("-w");
+        }
+        let output = command
+            .arg("--stdin")
+            .arg(format!("--path={path}"))
+            .stdin(Stdio::from(contents))
+            .kill_on_drop(true)
+            .output()
+            .await
+            .ok()?;
+        let sha = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        (output.status.success() && !sha.is_empty()).then_some((path, sha))
     }
 
     async fn hash_chunk(
@@ -234,6 +296,28 @@ impl Git {
             detail,
         }
     }
+}
+
+struct RegularFile {
+    path: String,
+    store: bool,
+    contents: Option<std::fs::File>,
+}
+
+impl RegularFile {
+    fn open(root: &Path, path: String, store_limit: u64) -> Option<Self> {
+        let file = inside::open(root, Path::new(&path)).ok()?;
+        let size = file.metadata().ok()?.len();
+        Some(Self {
+            store: store_limit > 0 && size <= store_limit,
+            contents: git_reads_another_name(&path).then_some(file),
+            path,
+        })
+    }
+}
+
+fn git_reads_another_name(path: &str) -> bool {
+    path.starts_with('"') || path.contains('\n') || path.ends_with('\r')
 }
 
 async fn drain<R: tokio::io::AsyncRead + Unpin>(pipe: &mut Option<R>) -> Vec<u8> {

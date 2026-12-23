@@ -4,14 +4,16 @@ use std::time::Duration;
 
 use tokio::io::AsyncReadExt;
 
+use crate::workspace::inside;
+
 pub struct Capture {
     pub bytes: Vec<u8>,
     log: Option<std::fs::File>,
 }
 
 impl Capture {
-    pub fn new(log: Option<&Path>) -> Self {
-        let log = log.and_then(|path| match std::fs::File::create(path) {
+    pub fn new(folder: &Path, log: Option<&Path>) -> Self {
+        let log = log.and_then(|path| match inside::create(folder, path) {
             Ok(file) => Some(file),
             Err(error) => {
                 tracing::warn!(path = %path.display(), %error, "fleet: managed output log could not be opened");
@@ -66,5 +68,30 @@ impl Capture {
 
     pub fn text(self) -> String {
         String::from_utf8_lossy(&self.bytes).into_owned()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn capture_log_that_is_a_link_is_left_alone_and_the_output_is_kept() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let slot = dir.path().join("slot");
+        let outside = dir.path().join("outside.txt");
+        std::fs::create_dir(&slot)?;
+        std::fs::write(&outside, "kept")?;
+        let log = slot.join("output.log");
+        std::os::unix::fs::symlink(&outside, &log)?;
+        let mut capture = Capture::new(&slot, Some(&log));
+        capture.append(b"built");
+        assert_eq!(std::fs::read_to_string(&outside)?, "kept");
+        assert_eq!(capture.text(), "built");
+
+        std::fs::remove_file(&log)?;
+        Capture::new(&slot, Some(&log)).append(b"built");
+        assert_eq!(std::fs::read_to_string(&log)?, "built");
+        Ok(())
     }
 }

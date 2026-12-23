@@ -1,6 +1,5 @@
 use super::bundle;
 use super::definition::FleetDefinition;
-use super::environment::contract_path;
 use super::plan::SeatPlan;
 use super::seat_settings;
 
@@ -19,8 +18,7 @@ pub fn claude_args(def: &FleetDefinition, seat: &SeatPlan) -> Vec<String> {
     if let Some(file) = seat.contract.as_deref().filter(|f| !f.trim().is_empty()) {
         args.push("--append-system-prompt-file".to_string());
         let state = bundle::default_state_dir(&bundle::home());
-        let path = bundle::resolve_contract(&def.repo, &state, file)
-            .unwrap_or_else(|| contract_path(&def.repo, file));
+        let path = bundle::contract_to_launch(&def.repo, &state, file);
         args.push(path.to_string_lossy().into_owned());
     }
     args

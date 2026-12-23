@@ -30,7 +30,7 @@ fn source_of(path: &Path, state: &Path) -> String {
 
 fn rules_text(repo: &str, state: &Path, run: &str) -> Option<Text> {
     let read = bundle::resolve_file(repo, state, "rules.md").and_then(|path| {
-        let text = std::fs::read_to_string(&path).ok()?;
+        let text = bundle::read_file(repo, state, &path).ok()?;
         Some((source_of(&path, state), text))
     });
     let (source, text) = match read {
@@ -50,7 +50,7 @@ fn rules_text(repo: &str, state: &Path, run: &str) -> Option<Text> {
 
 fn contract_text(repo: &str, state: &Path, file: &str, run: &str) -> Option<Text> {
     let path = bundle::resolve_contract(repo, state, file)?;
-    let text = std::fs::read_to_string(&path).ok()?;
+    let text = bundle::read_file(repo, state, &path).ok()?;
     let name = Path::new(file).file_name()?.to_str()?.to_string();
     Some(Text {
         title: format!("Seat contract {name} used by run {run}"),

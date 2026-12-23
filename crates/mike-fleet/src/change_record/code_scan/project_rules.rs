@@ -6,6 +6,8 @@ use std::time::{Duration, Instant, SystemTime};
 use mike_code::{RuleSet, sgconfig_rule_dirs};
 use serde::Serialize;
 
+use crate::workspace::inside;
+
 const RECHECK: Duration = Duration::from_secs(30);
 const MAX_FILES: usize = 200;
 const MAX_BYTES: u64 = 1024 * 1024;
@@ -141,7 +143,10 @@ fn load(
     let texts: Vec<(String, String)> = files
         .iter()
         .zip(names)
-        .filter_map(|(path, name)| std::fs::read_to_string(path).ok().map(|t| (name, t)))
+        .filter_map(|(path, name)| {
+            let text = inside::read_text(base, path, MAX_BYTES).ok()?;
+            Some((name, text))
+        })
         .collect();
     let rules = build(root, &texts, builtin, &mut status);
     set_status(status);
@@ -180,7 +185,7 @@ fn relative(base: &Path, path: &Path) -> String {
 
 pub fn rule_dirs(base: &Path) -> Vec<PathBuf> {
     let mut dirs = Vec::new();
-    if let Ok(text) = std::fs::read_to_string(base.join("sgconfig.yml")) {
+    if let Ok(text) = inside::read_text(base, Path::new("sgconfig.yml"), MAX_BYTES) {
         match sgconfig_rule_dirs(&text) {
             Ok(found) => dirs.extend(found.iter().map(|d| base.join(d))),
             Err(err) => {
@@ -192,7 +197,7 @@ pub fn rule_dirs(base: &Path) -> Vec<PathBuf> {
     if mike.is_dir() {
         dirs.push(mike);
     }
-    dirs.retain(|dir| dir.starts_with(base));
+    dirs.retain(|dir| inside::resolve(base, dir).is_ok());
     dirs
 }
 

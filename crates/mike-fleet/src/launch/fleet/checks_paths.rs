@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::checks::{Missing, normal};
 use super::definition::{FleetDefinition, TaskDefinition};
 use super::operation::PackageManifest;
+use crate::workspace::inside::{TEXT_LIMIT, read_text};
 
 type Overlap = (String, String, String);
 
@@ -184,14 +185,15 @@ fn manifest_unit(
     root: &std::path::Path,
     manifests: &[PackageManifest],
 ) -> Option<String> {
+    let read = |file: &str| read_text(root, &dir.join(file), TEXT_LIMIT);
     let declared = manifests.iter().find(|manifest| {
-        std::fs::read_to_string(dir.join(&manifest.file))
-            .is_ok_and(|text| text.contains(&manifest.contains))
+        valid_path(&manifest.file)
+            && read(&manifest.file).is_ok_and(|text| text.contains(&manifest.contains))
     });
     if let Some(manifest) = declared {
         return Some(manifest.label.clone());
     }
-    let package = std::fs::read_to_string(dir.join("package.json")).ok()?;
+    let package = read("package.json").ok()?;
     (dir != root || !package.contains("\"workspaces\""))
         .then(|| "package.json workspace member".to_string())
 }

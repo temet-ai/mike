@@ -160,3 +160,66 @@ fn build_output_paths_are_never_signalled() {
     assert!(is_build_output(".target-mbx/x"));
     assert!(!is_build_output("src/distance.rs"));
 }
+
+#[tokio::test]
+async fn hashing_a_link_that_leads_outside_gives_no_id_and_stores_nothing() -> anyhow::Result<()> {
+    let repo = repo().await?;
+    let outside = tempfile::tempdir()?;
+    std::fs::write(outside.path().join("other.txt"), "not this project's")?;
+    for (target, link) in [
+        (outside.path().join("other.txt"), "file.txt"),
+        (outside.path().to_path_buf(), "folder"),
+        ("src/a.txt".into(), "own.txt"),
+    ] {
+        std::os::unix::fs::symlink(target, repo.git.absolute(link))?;
+    }
+    let paths = ["file.txt", "folder/other.txt", "own.txt", "src"].map(str::to_string);
+    let hashed = repo.git.hash_paths(&paths).await?;
+    let names: Vec<&str> = hashed.iter().map(|(path, _)| path.as_str()).collect();
+    assert_eq!(names, vec!["own.txt"]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn hashing_a_name_git_would_unquote_gives_the_id_git_records_for_that_file()
+-> anyhow::Result<()> {
+    let repo = repo().await?;
+    repo.write(".gitattributes", "*.txt text eol=lf\n")?;
+    let paths = [
+        "\"src/a.txt\"",
+        "\"plain.txt",
+        "two\nsrc/a.txt",
+        "odd.txt\r",
+        "ordinary.txt",
+    ]
+    .map(str::to_string);
+    for path in &paths {
+        repo.write(path, &format!("{path:?}\r\nline\r\n"))?;
+    }
+    let mut hashed = repo.git.hash_paths(&paths).await?;
+    repo.git(&["add", "-A"]).await?;
+    let raw = repo.git.run(&["ls-files", "-s", "-z"]).await?;
+    let index = crate::launch::fleet::watch::parse_index(&raw);
+    let mut expected: Vec<(String, String)> = paths
+        .iter()
+        .filter_map(|path| Some((path.clone(), index.get(path)?.clone())))
+        .collect();
+    hashed.sort();
+    expected.sort();
+    assert_eq!(expected.len(), paths.len());
+    assert_eq!(hashed, expected);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_new_folders_links_are_left_out_like_a_changed_link() -> anyhow::Result<()> {
+    let repo = repo().await?;
+    let mut tree = KnownTree::baseline(&repo.git).await?;
+    repo.write("new/a.txt", "new")?;
+    std::os::unix::fs::symlink("../src/a.txt", repo.git.absolute("new/link.txt"))?;
+    let folder: BTreeSet<String> = ["new".to_string()].into();
+    let deltas = tree.observe_paths(&repo.git, &folder).await?.deltas;
+    let paths: Vec<&str> = deltas.iter().map(|d| d.path.as_str()).collect();
+    assert_eq!(paths, vec!["new/a.txt"]);
+    Ok(())
+}

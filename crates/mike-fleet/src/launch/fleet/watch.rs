@@ -1,5 +1,5 @@
 use crate::store::persistence::fleet_repo::FleetPersist as _;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::OnceLock;
 use std::time::Duration;
 
@@ -10,6 +10,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::base_state::BaseState;
 use crate::change_record::watch::FileDelta;
+use crate::change_record::watch::git::Git;
 use crate::mike_state::InForce;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::fleet::NewTreeChange;
@@ -265,43 +266,20 @@ fn changed_entry(text: &str, path_field: usize) -> Option<Seen> {
 }
 
 async fn apply_hashes(repo: &str, known: &mut BTreeMap<String, String>, seen: &[Seen]) {
-    let present: Vec<&str> = seen
-        .iter()
-        .filter_map(|s| match s {
-            Seen::Present(p) => Some(p.as_str()),
-            Seen::Gone(_) => None,
-        })
-        .collect();
-    for path in seen.iter().filter_map(|s| match s {
-        Seen::Gone(p) => Some(p),
-        Seen::Present(_) => None,
-    }) {
-        known.remove(path);
+    let mut present = Vec::new();
+    for path in seen {
+        match path {
+            Seen::Present(path) => present.push(path.clone()),
+            Seen::Gone(path) => {
+                known.remove(path);
+            }
+        }
     }
     if present.is_empty() {
         return;
     }
-    let input = present.join("\n") + "\n";
-    let Some(out) = git(
-        repo,
-        &["hash-object", "--stdin-paths"],
-        Some(input.as_bytes()),
-    )
-    .await
-    else {
-        return;
-    };
-    let shas = String::from_utf8_lossy(&out);
-    let mut gone: BTreeSet<&str> = BTreeSet::new();
-    for (path, sha) in present.iter().zip(shas.lines()) {
-        if sha.is_empty() {
-            gone.insert(path);
-        } else {
-            known.insert((*path).to_string(), sha.to_string());
-        }
-    }
-    for path in gone {
-        known.remove(path);
+    if let Ok(hashed) = Git::new(repo).hash_paths_unstored(&present).await {
+        known.extend(hashed);
     }
 }
 
@@ -455,6 +433,26 @@ mod tests {
             .map_err(|_| anyhow::anyhow!("hashing 2,000 changed paths stalled"))?
             .ok_or_else(|| anyhow::anyhow!("baseline"))?;
         assert_eq!(baseline.known.len(), 2000);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_file_whose_name_git_would_unquote_is_recorded_as_itself() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let repo = dir.path().to_string_lossy().into_owned();
+        git(&repo, &["init", "-q", "-b", "main"], None)
+            .await
+            .ok_or_else(|| anyhow::anyhow!("git init"))?;
+        std::fs::write(dir.path().join("a.txt"), "one")?;
+        std::fs::write(dir.path().join("\"a.txt\""), "another")?;
+        let outside = tempfile::NamedTempFile::new()?;
+        std::os::unix::fs::symlink(outside.path(), dir.path().join("linked.txt"))?;
+        let tree = Tree::baseline(&repo)
+            .await
+            .ok_or_else(|| anyhow::anyhow!("baseline"))?;
+        let names: Vec<&str> = tree.known.keys().map(String::as_str).collect();
+        assert_eq!(names, vec!["\"a.txt\"", "a.txt"]);
+        assert_ne!(tree.known["a.txt"], tree.known["\"a.txt\""]);
         Ok(())
     }
 }

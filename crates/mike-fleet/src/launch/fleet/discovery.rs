@@ -5,6 +5,9 @@ use serde::Serialize;
 
 use super::locate::{Definition, Located, locate, parse};
 use super::watch::git;
+use crate::workspace::inside;
+
+const MAX_SOURCE_BYTES: u64 = 8 * 1024 * 1024;
 
 #[derive(Debug, Clone, Args)]
 pub struct DiscoveryArgs {
@@ -47,9 +50,9 @@ async fn source_context(
     definition: &Definition,
     radius: u16,
 ) -> anyhow::Result<SourceContext> {
-    let path = tokio::fs::canonicalize(root.join(&definition.path)).await?;
-    anyhow::ensure!(path.starts_with(root), "source path escapes repository");
-    let bytes = tokio::fs::read(&path).await?;
+    let wanted = Path::new(&definition.path);
+    let bytes = inside::load(root, wanted, MAX_SOURCE_BYTES).await?;
+    let path = inside::resolve(root, wanted)?;
     let text = std::str::from_utf8(&bytes)?;
     let all: Vec<_> = text.lines().collect();
     let at = definition.line.saturating_sub(1) as usize;
@@ -174,6 +177,30 @@ mod tests {
             ..definition
         };
         assert!(source_context(&root, &missing, 1).await.is_err());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn context_of_a_file_over_the_limit_or_not_regular_is_an_error() -> anyhow::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let root = tokio::fs::canonicalize(temp.path()).await?;
+        let large = std::fs::File::create(root.join("large.txt"))?;
+        large.set_len(MAX_SOURCE_BYTES + 1)?;
+        std::fs::create_dir(root.join("folder"))?;
+        for (path, why) in [
+            ("large.txt", "is larger than"),
+            ("folder", "is not a regular file"),
+        ] {
+            let definition = Definition {
+                path: path.into(),
+                line: 1,
+                text: String::new(),
+            };
+            let Err(error) = source_context(&root, &definition, 1).await else {
+                anyhow::bail!("{path} was read");
+            };
+            assert!(error.to_string().contains(why), "{error}");
+        }
         Ok(())
     }
 }

@@ -8,6 +8,7 @@ use crate::llm::decisions::point::{Asked, Decider, noul};
 use crate::llm::decisions::record::DecisionSubject;
 use crate::llm::decisions::text::head_chars;
 use crate::store::persistence::change_record::code_answers::GroupFinding;
+use crate::workspace::inside;
 
 pub const POINT: &str = "code_finding_keep";
 pub const QUESTION_SET: &str = "code_finding_keep_v1";
@@ -117,10 +118,11 @@ async fn code_around(group: &[GroupFinding]) -> Vec<String> {
     let Some(first) = group.first() else {
         return Vec::new();
     };
-    let file = Path::new(&first.checkout).join(&first.path);
-    let Ok(text) = tokio::fs::read_to_string(&file).await else {
+    let (checkout, file) = (Path::new(&first.checkout), Path::new(&first.path));
+    let Ok(bytes) = inside::load(checkout, file, inside::TEXT_LIMIT).await else {
         return Vec::new();
     };
+    let text = String::from_utf8_lossy(&bytes);
     group
         .iter()
         .take(SHOWN)
@@ -173,5 +175,39 @@ mod tests {
         assert!(shown.contains("50: l50"));
         assert!(shown.lines().count() <= CONTEXT_LINES * 2 + 1);
         assert!(around(&text, 1).starts_with("1: l1"));
+    }
+
+    fn finding(checkout: &Path, path: &str) -> GroupFinding {
+        GroupFinding {
+            id: 1,
+            line: 1,
+            severity: String::new(),
+            message: String::new(),
+            matched: String::new(),
+            checkout: checkout.to_string_lossy().into_owned(),
+            path: path.to_owned(),
+            rule_id: String::new(),
+            refusals: 0,
+            author: None,
+            tool_name: None,
+            named: false,
+            at: chrono::Utc::now(),
+        }
+    }
+
+    #[tokio::test]
+    async fn the_code_around_a_file_outside_the_checkout_is_not_shown() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let checkout = dir.path().join("checkout");
+        std::fs::create_dir(&checkout)?;
+        std::fs::write(dir.path().join("far.rs"), "outside")?;
+        std::fs::write(checkout.join("near.rs"), "inside")?;
+        std::os::unix::fs::symlink(dir.path().join("far.rs"), checkout.join("linked.rs"))?;
+        for path in ["linked.rs", "../far.rs"] {
+            assert!(code_around(&[finding(&checkout, path)]).await.is_empty());
+        }
+        let near = code_around(&[finding(&checkout, "near.rs")]).await;
+        assert_eq!(near, vec!["1: inside"]);
+        Ok(())
     }
 }

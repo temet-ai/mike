@@ -42,7 +42,7 @@ async fn exercise(
         log: None,
         setting: None,
     };
-    let mut capture = capture::Capture::new(None);
+    let mut capture = capture::Capture::new(std::path::Path::new("/"), None);
     let why = collect(&owner, &mut child, &mut output, &mut capture, &command).await;
     let (code, complete) = tokio::join!(
         child.terminate_and_reap(Some(&owner)),

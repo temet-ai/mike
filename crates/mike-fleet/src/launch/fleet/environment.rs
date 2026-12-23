@@ -80,10 +80,7 @@ pub fn check_environment(def: &FleetDefinition, env: &Environment) -> Vec<Missin
     }
     for (item, file) in contracts_named(def) {
         if !env.files.contains(&file) {
-            found.push(Missing::new(
-                item,
-                format!("`{file}` does not exist in the repo"),
-            ));
+            found.push(Missing::new(item, contract_problem(&file)));
         }
     }
     let wanted = starts(def).most_at_once;
@@ -135,13 +132,8 @@ fn filled(value: &Option<String>) -> Option<String> {
         .map(str::to_string)
 }
 
-pub fn contract_path(repo: &str, file: &str) -> PathBuf {
-    let path = Path::new(file);
-    if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        Path::new(repo).join(path)
-    }
+pub fn contract_problem(file: &str) -> String {
+    format!("the contract `{file}` must be a file inside the repository")
 }
 
 pub async fn gather(

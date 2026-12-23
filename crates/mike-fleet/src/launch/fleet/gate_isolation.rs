@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use crate::launch::fleet::gate::Target;
+use crate::workspace::inside;
 
 use super::{GATE_TIMEOUT, OUTPUT_FILE, managed_directory, prepare, run_check, run_gate_logged};
 
@@ -54,13 +55,20 @@ impl Operation {
         }
         let latest = at.slot.join(OUTPUT_FILE);
         for log in std::iter::once(&latest).chain(completion_log.iter()) {
-            write_log(run, log, output).await;
+            write_log(run, &at.slot, log, output).await;
         }
     }
 }
 
-async fn write_log(run: &str, path: &Path, output: &str) {
-    if let Err(err) = tokio::fs::write(path, output).await {
+async fn write_log(run: &str, slot: &Path, path: &Path, output: &str) {
+    let (root, log, text) = (slot.to_path_buf(), path.to_path_buf(), output.to_owned());
+    let written = tokio::task::spawn_blocking(move || {
+        inside::overwrite(&root, &log, text.as_bytes()).map_err(|err| err.to_string())
+    })
+    .await
+    .map_err(|err| err.to_string())
+    .flatten();
+    if let Err(err) = written {
         tracing::warn!(%run, error = %err, path = %path.display(), "fleet: could not save the gate's final isolated log");
     }
 }
@@ -371,3 +379,7 @@ async fn prepare_execution(repo: &str, at: &Target) -> Result<Option<String>, St
     crate::launch::fleet::managed_command::preparation_allowed()?;
     Ok(restored)
 }
+
+#[cfg(test)]
+#[path = "gate_isolation_tests.rs"]
+mod gate_isolation_tests;
