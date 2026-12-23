@@ -9,7 +9,8 @@
 # scripts/lib/preflight-toolchain.sh), so run this with a new mbx before the machines get it:
 #   MBX_BIN=<new mbx> scripts/test-cx-saved-work
 #
-# It also builds in two sessions at the same time, and with a build directory of an old session.
+# It also builds one crate after another as scripts/warm-checkouts does, in two sessions at the same
+# time, and with a build directory of an old session.
 #
 # About fifteen seconds. Exit 0 on pass or skip; the last line says which.
 set -uo pipefail
@@ -61,16 +62,15 @@ esac
 EOF
 chmod +x "$T/rustc"
 
-# build <checkout> <session> [other]: one build through cx; its report is $T/report.json, and
-# what rustc said is in $T/rustc.log. A build beside another one passes `other`, for its own files.
-gate="$T/none"
+# build <checkout> <session> [cargo args]: one build through cx; its report is $T/report.json, and what
+# rustc said is in $T/rustc.log. A build beside another one sets `suffix`, for files of its own.
+suffix=
 build() {
-  local suffix="${3:+.$3}"
   : > "$T/rustc.log$suffix"
   if ! (cd "$T/$1" && env -u CI -u CARGO_TARGET_DIR -u MIKE_SESSION_ID -u MIKE_BUILD_CACHE -u MIKE_BUILD_IDENTITY \
     -u MBX_LEARNED_INCREMENTAL -u MBX_SHARED_INCREMENTAL -u MBX_EAGER_INCREMENTAL SAID="$T/rustc.log$suffix" \
     RUSTC="$T/rustc" MBX_BIN="$mbx" MBX_CACHE_DIR="$T/store" MBX_STATS_REPORT="$T/report.json$suffix" CX_NO_SWEEP=1 \
-    BUILD_GATE_LIB="$gate" CLAUDE_CODE_SESSION_ID="$2" scripts/cx build --workspace) > "$T/log$suffix" 2>&1; then
+    BUILD_GATE_LIB="$T/none" CLAUDE_CODE_SESSION_ID="$2" scripts/cx build "${@:3}") > "$T/log$suffix" 2>&1; then
     tail -20 "$T/log$suffix"
     echo "CX-SAVED-WORK: FAIL the build of $1 in session $2 failed"; exit 1
   fi
@@ -106,46 +106,37 @@ build a s3; expect "a new session that takes main in compiles from the saved wor
 git -C "$T/b" checkout -q --detach origin/main
 build b s2; expect "another checkout restores that build" 2 0 0
 
-# Two sessions in one checkout. First behind a build gate that lets one build run at a time.
+# One commit compiled for the other checkouts, a build for each crate (scripts/warm-checkouts).
+commit 4
+export CX_MBX_FOR_OTHERS=1
+build a s1 -p low; build a s1 -p high
+unset CX_MBX_FOR_OTHERS
+git -C "$T/b" checkout -q --detach origin/main
+build b s2; expect "another checkout restores what was compiled for it crate by crate" 2 0 0
+
+# Two sessions in one checkout, the second while the first is compiling.
 check() { if [[ "$2" == "$3" ]]; then printf '  PASS  %s\n' "$1"; else printf '  FAIL  %s (%s, expected %s)\n' "$1" "$2" "$3"; fail=1; fi; }
 edit() { printf 'pub fn n() -> u32 { %s }\n' "$1" > "$T/a/low/src/lib.rs"; }
-# together: builds a in two sessions, the second while the first is compiling.
-together() {
-  local first second
-  : > "$T/rustc.log"
-  touch "$T/hold"
-  build a s1 & first=$!
-  until [[ -s "$T/rustc.log" ]] || ! kill -0 "$first" 2>/dev/null; do sleep 0.05; done
-  build a s2 other & second=$!
-  if [[ "$gate" == "$T/none" ]]; then wait "$second" || fail=1; else sleep 1; fi
-  rm "$T/hold"
-  wait "$first" || fail=1
-  [[ "$gate" == "$T/none" ]] || wait "$second" || fail=1
-}
 folders() { (cd "$T/a/target" && printf '%s ' mbx-*); }
-gate="$T/gate"
-cat > "$gate" <<EOF
-heavy_build_is_heavy() { [[ "\$1" == build ]]; }
-heavy_build_jobs() { echo 2; }
-heavy_build_priority() { :; }
-heavy_build_acquire() { until mkdir "$T/turn" 2>/dev/null; do sleep 0.05; done; }
-heavy_build_release() { rmdir "$T/turn"; }
-EOF
-edit 31; together
-check "a session that waits for another's build then builds in the same directory" "$(folders)" "mbx-1 "
-check "and finds it all built" "$(wc -l < "$T/rustc.log.other" | tr -d ' ')" 0
-gate="$T/none"
-edit 32; together
-check "a session that builds at the same time does not wait, in a directory of its own" "$(folders)" "mbx-1 mbx-2 "
+edit 31
+: > "$T/rustc.log"; touch "$T/hold"
+build a s1 & first=$!
+until [[ -s "$T/rustc.log" ]] || ! kill -0 "$first" 2>/dev/null; do sleep 0.05; done
+suffix=.other; build a s2 & second=$!; suffix=
+for ((i = 0; i < 200; i++)); do grep -qi "waits for the build\|waiting for file lock" "$T/log.other" 2>/dev/null && break; sleep 0.05; done
+rm "$T/hold"
+wait "$first" || fail=1
+wait "$second" || fail=1
+check "two sessions at once build in the same directory" "$(folders)" "mbx-1 "
+check "and the second finds it all built" "$(wc -l < "$T/rustc.log.other" | tr -d ' ')" 0
 edit 33
 build a s1; expect "the checkout's saved work is still used after that" 0 2 2
 
 # The build directory of a session from before 22 December 2026, restored from the same store.
-(cd "$T/a" && cp -Rl target/mbx-2 target/mbx-abc123456789 2>/dev/null || cp -R target/mbx-2 target/mbx-abc123456789)
+cp -R "$T/a/target/mbx-1" "$T/a/target/mbx-abc123456789"
 find "$T/a/target/mbx-abc123456789" -exec touch -t 202001010000 {} +
-rm -rf "$T/a/target/mbx-1"
 build a s1
-check "an old session's build directory is removed, a recent one stays" "$(folders)" "mbx-1 mbx-2 "
+check "an old session's build directory is removed" "$(folders)" "mbx-1 "
 
 if [[ $fail -eq 0 ]]; then echo "CX-SAVED-WORK: PASS"; exit 0; fi
 echo "CX-SAVED-WORK: FAIL"

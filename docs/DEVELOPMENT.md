@@ -29,8 +29,12 @@ Storybook, the interactive workbench at `:6006`, is the systemd user unit `mike-
 ## Builds and the shared cache
 
 `scripts/cx` builds through mbx into `target/mbx-1`, the same directory for every session in a
-checkout, so a new session goes on from the compiler's saved work of the last one. While a build runs
-there, another one takes `target/mbx-2`.
+checkout, so a new session goes on from the compiler's saved work of the last one. A second build in the
+same checkout waits until the first has compiled (`cx: waits for the build in …`) and then finds the same files
+built. It waits longest for a build from scratch. It gives its place at the build gate back while it waits, so a
+build in another checkout can run, and asks for one again afterwards. `ps` shows what it waits for:
+`flock <checkout>/target/mbx-1/debug/.cargo-lock true`. Where `flock` is not installed, as on the Mac, cargo waits
+instead (`Blocking waiting for file lock on build directory`).
 
 The first build in a checkout, and the first after main was taken in, compiles whole crates into the
 shared store, and another checkout at the same commit restores them instead of compiling. In every

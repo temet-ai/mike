@@ -6,7 +6,10 @@ use anyhow::{Context, Result, bail};
 use mike_code::SourceFile;
 use mike_code::wiring::MAX_WIRING_BYTES;
 
-const TEXT_EXTENSIONS: [&str; 9] = ["rs", "ts", "tsx", "js", "mjs", "svelte", "py", "sh", "bash"];
+const TEXT_EXTENSIONS: [&str; 10] = [
+    "rs", "ts", "tsx", "js", "mjs", "svelte", "py", "sh", "bash", "zsh",
+];
+const CALLING_DOCS: [&str; 3] = [".claude/agents/", ".claude/skills/", "docs/user-guide/"];
 const SKIPPED_PARTS: [&str; 4] = [
     "node_modules/",
     "/target/",
@@ -78,6 +81,7 @@ fn is_wanted(path: &str) -> bool {
         return false;
     }
     match Path::new(path).extension().and_then(|ext| ext.to_str()) {
+        Some("md") => CALLING_DOCS.iter().any(|folder| path.starts_with(folder)),
         Some(extension) => TEXT_EXTENSIONS.contains(&extension),
         None => path.starts_with("scripts/"),
     }

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { RepeatGroup } from '$lib/api/improvement';
 import { REPEATS, REPEATS_NOW, REPEAT_WEEK_STARTS } from '$lib/test-support/repeatedAsksFixtures';
 import {
+	ageNote,
 	issueBody,
 	issueHref,
 	issueTitle,
@@ -102,6 +103,21 @@ describe('spanText', () => {
 	it('says same day when the first and last are one day', () => {
 		const same: RepeatGroup = { ...COORDINATE, first_at: COORDINATE.last_at };
 		expect(spanText(same, REPEATS_NOW)).toContain('same day');
+	});
+});
+
+describe('ageNote', () => {
+	const now = Date.parse('2026-10-16T12:00:00Z');
+
+	it('says nothing until the result is older than a day', () => {
+		expect(ageNote('2026-10-16T11:00:00Z', now)).toBeNull();
+		expect(ageNote('2026-10-15T12:00:00Z', now)).toBeNull();
+		expect(ageNote('not a date', now)).toBeNull();
+	});
+
+	it('counts whole days from there', () => {
+		expect(ageNote('2026-10-15T11:59:59Z', now)).toBe('Worked out 1 day ago.');
+		expect(ageNote('2026-10-13T09:00:00Z', now)).toBe('Worked out 3 days ago.');
 	});
 });
 

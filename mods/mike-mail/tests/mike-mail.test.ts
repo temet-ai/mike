@@ -104,9 +104,19 @@ const CHANNEL_MAIL = `<channel source="mike" from_name="coordinator-d58ac250" fr
 test('a plain session reads the sender from a mike channel message too', () => {
   expect(envelopeSender(CHANNEL_MAIL)).toEqual({ session: SENDER, handles: ['coordinator-d58ac250', SENDER] })
   expect(envelopeSender('<channel source="slack" from_session="' + SENDER + '">x</channel>')).toBe(null)
+  const slack = '<channel source="slack">x</channel>'
+  expect(envelopeSender(slack + CHANNEL_MAIL)?.session).toBe(SENDER)
   expect(isMailOrigin({ kind: 'channel', server: 'mike' })).toBe(true)
   expect(isMailOrigin({ kind: 'channel', server: 'slack' })).toBe(false)
   expect(isMailOrigin({ kind: 'user' })).toBe(false)
+})
+
+test('a message made of many unfinished channel tags is read at once', () => {
+  const started = performance.now()
+  expect(envelopeSender('<channel source="mike"'.repeat(3000))).toBe(null)
+  expect(envelopeSender('<channel '.repeat(30_000))).toBe(null)
+  expect(envelopeSender('<cross-session-message '.repeat(30_000))).toBe(null)
+  expect(performance.now() - started).toBeLessThan(500)
 })
 
 test('a plain session answers a mike channel message through mike, by name or session', async ($, on) => {

@@ -779,6 +779,30 @@ kind = "local"
 reason = "compiled regex constant"
 
 [[store]]
+file = "crates/mike-code/src/wiring/names.rs"
+name = "BOUND_NAME"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-code/src/wiring/names.rs"
+name = "INTERPOLATED_NAME"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-code/src/wiring/names.rs"
+name = "PARAMETER_LIST"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-code/src/wiring/names.rs"
+name = "STRING_CONSTANT"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
 file = "crates/mike-features/src/api/eval/prelabel.rs"
 name = "FILLING"
 kind = "local"
@@ -1534,13 +1558,6 @@ name = "MEMORY"
 kind = "cache_of"
 table = "decisions.records"
 reason = "merge-suggest answers per project pair"
-
-[[store]]
-file = "crates/mike/src/api/improvement/repeats/mod.rs"
-name = "CACHE"
-kind = "cache_of"
-table = "requests.requests"
-reason = "repeated asks with a 15 min TTL"
 
 [[store]]
 file = "crates/mike/src/api/route_counter.rs"

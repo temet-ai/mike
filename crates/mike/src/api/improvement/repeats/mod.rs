@@ -1,10 +1,10 @@
-use crate::store::persistence::eval_repo::EvalPersist as _;
 mod group;
+#[cfg(test)]
+mod page_db_tests;
 mod pairs;
+mod renew;
 
-use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{Duration as StdDuration, Instant};
+use std::collections::HashSet;
 
 use axum::Json;
 use axum::extract::{Query, State};
@@ -15,8 +15,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::llm::decisions::env::DecisionEnv;
 use crate::state::AppState;
+use crate::store::persistence::PersistError;
 use crate::store::persistence::improvement::repeats::PushbackPrompt;
 
 const DEFAULT_WEEKS: i64 = 12;
@@ -24,7 +24,6 @@ const DEFAULT_MIN_COUNT: usize = 3;
 const DEFAULT_THRESHOLD: f32 = 0.84;
 const MIN_SPAN_DAYS: i64 = 7;
 const LIVE_DAYS: i64 = 14;
-const CACHE_TTL: StdDuration = StdDuration::from_secs(15 * 60);
 
 #[derive(Debug, Default, Deserialize)]
 pub(crate) struct RepeatsQuery {
@@ -33,7 +32,7 @@ pub(crate) struct RepeatsQuery {
     pub threshold: Option<f32>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct RepeatItem {
     pub turn_id: i64,
     pub session_id: Uuid,
@@ -42,7 +41,7 @@ pub(crate) struct RepeatItem {
     pub text: String,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct RepeatGroup {
     pub id: i64,
     pub n: usize,
@@ -54,7 +53,7 @@ pub(crate) struct RepeatGroup {
     pub items: Vec<RepeatItem>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct RepeatsResponse {
     pub weeks: i64,
     pub threshold: f32,
@@ -66,37 +65,37 @@ pub(crate) struct RepeatsResponse {
     pub groups: Vec<RepeatGroup>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-struct CacheKey {
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Shape {
     weeks: i64,
     min_count: usize,
-    threshold_bits: u32,
+    threshold: f32,
 }
 
-type Cache = Mutex<HashMap<CacheKey, (Instant, Arc<RepeatsResponse>)>>;
+impl Shape {
+    fn asked_for(q: &RepeatsQuery) -> Self {
+        Self {
+            weeks: q.weeks.unwrap_or(DEFAULT_WEEKS).clamp(1, 52),
+            min_count: q.min.unwrap_or(DEFAULT_MIN_COUNT).clamp(2, 50),
+            threshold: q.threshold.unwrap_or(DEFAULT_THRESHOLD).clamp(0.5, 0.99),
+        }
+    }
 
-fn cache() -> &'static Cache {
-    static CACHE: OnceLock<Cache> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+    fn is_kept(self) -> bool {
+        self == Self::asked_for(&RepeatsQuery::default())
+    }
+
+    fn made(self, response: &RepeatsResponse) -> bool {
+        self == Self {
+            weeks: response.weeks,
+            min_count: response.min_count,
+            threshold: response.threshold,
+        }
+    }
 }
 
-fn cached(key: CacheKey) -> Option<Arc<RepeatsResponse>> {
-    let guard = match cache().lock() {
-        Ok(g) => g,
-        Err(poisoned) => poisoned.into_inner(),
-    };
-    guard
-        .get(&key)
-        .filter(|(at, _)| at.elapsed() < CACHE_TTL)
-        .map(|(_, r)| Arc::clone(r))
-}
-
-fn remember(key: CacheKey, response: Arc<RepeatsResponse>) {
-    let mut guard = match cache().lock() {
-        Ok(g) => g,
-        Err(poisoned) => poisoned.into_inner(),
-    };
-    guard.insert(key, (Instant::now(), response));
+fn since(now: DateTime<Utc>, weeks: i64) -> DateTime<Utc> {
+    now - Duration::weeks(weeks)
 }
 
 fn error(status: StatusCode, message: String) -> Response {
@@ -187,22 +186,23 @@ pub(crate) fn compute(
     )
 }
 
-pub(crate) async fn compute_decided(
-    env: Option<&DecisionEnv>,
+async fn compute_judged(
+    judge: Option<&pairs::Judge>,
     prompts: &[PushbackPrompt],
     now: DateTime<Utc>,
-    shape: (i64, usize, f32),
-) -> RepeatsResponse {
-    let (weeks, min_count, threshold) = shape;
+    shape: Shape,
+) -> Result<RepeatsResponse, PersistError> {
     let kept = first_of_each_text_per_session(prompts);
     let mut sim = similarity(&kept);
-    pairs::refine(env, &kept, &mut sim, threshold).await;
-    assemble(
+    if let Some(judge) = judge {
+        judge.refine(&kept, &mut sim, shape.threshold).await?;
+    }
+    Ok(assemble(
         prompts.len(),
         &kept,
         &sim,
-        (now, weeks, min_count, threshold),
-    )
+        (now, shape.weeks, shape.min_count, shape.threshold),
+    ))
 }
 
 fn similarity(kept: &[&PushbackPrompt]) -> Vec<Vec<f32>> {
@@ -246,37 +246,19 @@ pub(crate) async fn get_repeats(
             "session persistence is disabled".to_owned(),
         );
     };
-    let weeks = q.weeks.unwrap_or(DEFAULT_WEEKS).clamp(1, 52);
-    let min_count = q.min.unwrap_or(DEFAULT_MIN_COUNT).clamp(2, 50);
-    let threshold = q.threshold.unwrap_or(DEFAULT_THRESHOLD).clamp(0.5, 0.99);
-    let key = CacheKey {
-        weeks,
-        min_count,
-        threshold_bits: threshold.to_bits(),
+    let shape = Shape::asked_for(&q);
+    let found = if shape.is_kept() {
+        renew::last_result(&state, persist, shape).await
+    } else {
+        renew::without_asking(&state, persist, shape).await
     };
-    if let Some(hit) = cached(key) {
-        return Json(hit.as_ref()).into_response();
+    match found {
+        Ok(response) => Json(response).into_response(),
+        Err(e) => error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("persistence error: {e}"),
+        ),
     }
-    let now = Utc::now();
-    let since = now - Duration::weeks(weeks);
-    let prompts = match persist
-        .eval()
-        .list_pushback_prompts_with_vectors(since)
-        .await
-    {
-        Ok(rows) => rows,
-        Err(e) => {
-            return error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("persistence error: {e}"),
-            );
-        }
-    };
-    let env = state.decision_env();
-    let response =
-        Arc::new(compute_decided(env.as_ref(), &prompts, now, (weeks, min_count, threshold)).await);
-    remember(key, Arc::clone(&response));
-    Json(response.as_ref()).into_response()
 }
 
 #[cfg(test)]

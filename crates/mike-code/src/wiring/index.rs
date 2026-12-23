@@ -38,6 +38,7 @@ pub(super) struct Reference {
 pub(super) struct References {
     pub(super) by_name: HashMap<String, Vec<Reference>>,
     pub(super) prefixes: HashSet<String>,
+    pub(super) unmatched_routes: Vec<String>,
 }
 
 impl References {
@@ -46,6 +47,15 @@ impl References {
             self.prefixes.insert(name.clone());
         }
         self.by_name.entry(name).or_default().push(reference);
+    }
+
+    fn keep_unmatched_routes(&mut self, declared: &HashSet<&str>) {
+        self.unmatched_routes = self
+            .by_name
+            .keys()
+            .filter(|name| !declared.contains(name.as_str()))
+            .cloned()
+            .collect();
     }
 }
 
@@ -87,6 +97,13 @@ impl LazyTree<'_> {
         let file = self.file;
         self.tree.get_or_insert_with(|| Tree::parse(file)).as_ref()
     }
+
+    fn is_test_code(&mut self, offset: usize) -> bool {
+        self.file.path.ends_with(".rs")
+            && self
+                .get()
+                .is_some_and(|tree| in_ranges(&tree.tests, offset))
+    }
 }
 
 pub(super) fn build(rules: &WiringRules, files: &[SourceFile]) -> Index {
@@ -99,6 +116,21 @@ pub(super) fn build(rules: &WiringRules, files: &[SourceFile]) -> Index {
             continue;
         }
         index_file(rules, file_index, file, &mut index);
+    }
+    for (spec_index, references) in index.references.iter_mut().enumerate() {
+        let is_route = rules
+            .specs
+            .get(spec_index)
+            .is_some_and(|spec| spec.normalize == Normalize::Route);
+        if is_route {
+            let declared = index
+                .declarations
+                .iter()
+                .filter(|declaration| declaration.spec == spec_index)
+                .map(|declaration| declaration.name.as_str())
+                .collect();
+            references.keep_unmatched_routes(&declared);
+        }
     }
     index
 }
@@ -171,30 +203,43 @@ fn references_in(
         if !usage.paths.admits(&lazy.file.path) {
             continue;
         }
+        let sink = Sink {
+            normalize: spec.normalize,
+            prefix: &usage.prefix,
+            file_index,
+        };
         match &usage.matcher {
             Matcher::Ast { rule, capture } => {
-                let sink = Sink {
-                    normalize: spec.normalize,
-                    file_index,
-                };
                 ast_references(rule, capture.as_deref(), &sink, lazy, references);
             }
             Matcher::Text(pattern) => {
-                text_references(pattern, spec.normalize, file_index, lazy.file, references);
+                text_references(pattern, &sink, lazy, references);
             }
         }
     }
 }
 
-struct Sink {
+struct Sink<'a> {
     normalize: Normalize,
+    prefix: &'a str,
     file_index: usize,
+}
+
+impl Sink<'_> {
+    fn add(&self, raw: &str, offset: usize, references: &mut References) {
+        let reference = Reference {
+            file: self.file_index,
+            offset,
+        };
+        let name = format!("{}{}", self.prefix, names::clean(raw, self.normalize));
+        references.add(name, reference, self.normalize);
+    }
 }
 
 fn ast_references(
     rule: &RuleConfig<SupportLang>,
     capture: Option<&str>,
-    sink: &Sink,
+    sink: &Sink<'_>,
     lazy: &mut LazyTree<'_>,
     references: &mut References,
 ) {
@@ -208,41 +253,29 @@ fn ast_references(
             continue;
         }
         if let Some(raw) = captured(&node, capture) {
-            let reference = Reference {
-                file: sink.file_index,
-                offset,
-            };
-            references.add(
-                names::clean(&raw, sink.normalize),
-                reference,
-                sink.normalize,
-            );
+            sink.add(&raw, offset, references);
         }
     }
 }
 
 fn text_references(
     pattern: &regex::Regex,
-    normalize: Normalize,
-    file_index: usize,
-    file: &SourceFile,
+    sink: &Sink<'_>,
+    lazy: &mut LazyTree<'_>,
     references: &mut References,
 ) {
+    let file = lazy.file;
+    let constants = names::Constants::of(&file.content);
     let mut line_start = 0;
     for line in file.content.split_inclusive('\n') {
         if !names::is_comment_line(line) {
-            let prepared = names::prepare_line(line, normalize);
+            let prepared = names::prepare_line(line, sink.normalize, &constants);
             for found in pattern.captures_iter(&prepared) {
                 let Some(value) = found.get(1) else { continue };
-                let reference = Reference {
-                    file: file_index,
-                    offset: line_start + value.start(),
-                };
-                references.add(
-                    names::clean(value.as_str(), normalize),
-                    reference,
-                    normalize,
-                );
+                if lazy.is_test_code(line_start) {
+                    break;
+                }
+                sink.add(value.as_str(), line_start + value.start(), references);
             }
         }
         line_start += line.len();

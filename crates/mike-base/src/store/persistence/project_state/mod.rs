@@ -26,7 +26,7 @@ pub use location_index::{IndexedLocation, LocationIndex};
 pub use place::{Placement, PlacementSource};
 pub use select::Selection;
 pub use session_map::SessionPlaceMap;
-pub use transient::is_transient_folder;
+pub use transient::{home_takes_folder, is_transient_folder};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ProjectState {

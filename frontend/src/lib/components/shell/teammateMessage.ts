@@ -1,11 +1,16 @@
+import { taggedBlocks, type TaggedBlock } from '$lib/taggedBlocks';
+
 export interface TeammateMessage {
 	teammateId: string;
 	summary: string | null;
 	text: string;
 }
 
-const ENVELOPE_RE = /<teammate-message\b([^>]*)>([\s\S]*?)<\/teammate-message>/g;
-const ATTR_RE = /([\w-]+)\s*=\s*"([^"]*)"/g;
+const ATTR_RE = /(?<![\w-])([\w-]+)\s*=\s*"([^"]*)"/g;
+
+function wholeMessages(userPrompt: string, name: string): TaggedBlock[] {
+	return taggedBlocks(userPrompt, name).filter((block) => block.closed);
+}
 
 function parseAttrs(raw: string): Record<string, string> {
 	const attrs: Record<string, string> = {};
@@ -20,12 +25,12 @@ function parseAttrs(raw: string): Record<string, string> {
 
 export function parseTeammateMessages(userPrompt: string): TeammateMessage[] {
 	const out: TeammateMessage[] = [];
-	for (const m of userPrompt.matchAll(ENVELOPE_RE)) {
-		const attrs = parseAttrs(m[1] ?? '');
+	for (const message of wholeMessages(userPrompt, 'teammate-message')) {
+		const attrs = parseAttrs(message.attributes);
 		out.push({
 			teammateId: attrs['teammate_id'] ?? 'unknown',
 			summary: attrs['summary'] ?? null,
-			text: (m[2] ?? '').trim()
+			text: message.body.trim()
 		});
 	}
 	return out;
@@ -45,19 +50,17 @@ export function teammateMessagePreview(messages: TeammateMessage[]): string {
 	return `${first.teammateId}: ${body.length > 0 ? body : '(empty message)'}${suffix}`;
 }
 
-const CROSS_SESSION_RE = /<cross-session-message\b([^>]*)>([\s\S]*?)<\/cross-session-message>/g;
-
 /**
  * Messages another session (or mike) pushed into this one: the `<cross-session-message>` envelopes
  * and Claude Code's `<teammate-message>` ones, with who sent each.
  */
 export function parseIncomingMessages(userPrompt: string): Array<{ from: string; text: string }> {
 	const out: Array<{ from: string; text: string }> = [];
-	for (const m of userPrompt.matchAll(CROSS_SESSION_RE)) {
-		const attrs = parseAttrs(m[1] ?? '');
+	for (const message of wholeMessages(userPrompt, 'cross-session-message')) {
+		const attrs = parseAttrs(message.attributes);
 		out.push({
 			from: attrs['from-name'] ?? attrs['from'] ?? 'another session',
-			text: (m[2] ?? '').trim()
+			text: message.body.trim()
 		});
 	}
 	for (const message of parseTeammateMessages(userPrompt))
