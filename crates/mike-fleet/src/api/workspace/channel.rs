@@ -3,9 +3,13 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::response::Response;
 use serde::{Deserialize, Serialize};
+use tokio::sync::oneshot;
 use uuid::Uuid;
 
 use crate::base_state::BaseState;
+use crate::observability::spans::spawn_tracked;
+use crate::store::persistence::mailbox::ClaimedChannelMessageRow;
+use crate::store::persistence::{PersistError, PersistHandle};
 use crate::web_base::{persist_error_response, persist_unavailable_response};
 
 const CHANNEL_CLAIM_LIMIT: i64 = 20;
@@ -99,10 +103,9 @@ pub async fn claim_channel_messages(
     let native_delivery = plan.native_delivery;
 
     let honour_held = crate::launch::fleet::decisions::wake::honouring(&state, session_uuid).await;
-    let claimed = handle
-        .fleet()
-        .claim_channel_messages_honouring(session_uuid, CHANNEL_CLAIM_LIMIT, honour_held)
+    let claimed = claim_while_the_caller_waits(&state, handle.clone(), session_uuid, honour_held)
         .await
+        .ok_or_else(persist_unavailable_response)?
         .map_err(persist_error_response)?;
 
     let messages: Vec<_> = claimed.into_iter().map(claimed_message_dto).collect();
@@ -115,9 +118,49 @@ pub async fn claim_channel_messages(
     }))
 }
 
-fn claimed_message_dto(
-    row: crate::store::persistence::mailbox::ClaimedChannelMessageRow,
-) -> ClaimedChannelMessageDto {
+async fn claim_while_the_caller_waits(
+    state: &BaseState,
+    handle: PersistHandle,
+    session_uuid: Uuid,
+    honour_held: bool,
+) -> Option<Result<Vec<ClaimedChannelMessageRow>, PersistError>> {
+    let (answer, waiting) = oneshot::channel();
+    spawn_tracked(&state.tracker, async move {
+        let claimed = handle
+            .fleet()
+            .claim_channel_messages_honouring(session_uuid, CHANNEL_CLAIM_LIMIT, honour_held)
+            .await;
+        if let Err(Ok(unread)) = answer.send(claimed) {
+            hand_back_unread(&handle, session_uuid, unread).await;
+        }
+    });
+    waiting.await.ok()
+}
+
+async fn hand_back_unread(
+    handle: &PersistHandle,
+    session_uuid: Uuid,
+    unread: Vec<ClaimedChannelMessageRow>,
+) {
+    if unread.is_empty() {
+        return;
+    }
+    let message_uuids: Vec<Uuid> = unread.iter().map(|row| row.message_uuid).collect();
+    match handle
+        .fleet()
+        .release_channel_messages(session_uuid, message_uuids.clone())
+        .await
+    {
+        Ok(released) => {
+            tracing::info!(session_id = %session_uuid, released, "channel claim: the caller left before the answer — mail released for the next claim");
+        }
+        Err(e) => {
+            tracing::warn!(session_id = %session_uuid, ?message_uuids, error = %e, "channel claim: the caller left before the answer and releasing its mail failed");
+        }
+    }
+}
+
+fn claimed_message_dto(row: ClaimedChannelMessageRow) -> ClaimedChannelMessageDto {
     let envelope = row.envelope();
     let queued_at = row.queued_at.to_rfc3339();
     let from_peer_address = row

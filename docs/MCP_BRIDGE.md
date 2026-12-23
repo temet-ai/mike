@@ -560,6 +560,9 @@ How it works:
 - If a push fails, the unsent rows are handed back through
   `POST /api/workspace/sessions/{id}/channel/release`, so the existing paths
   deliver them.
+- If the caller goes away before a claim is answered (`mike-mcp` gave up waiting,
+  or its session ended), mike finishes the claim and hands the rows back itself,
+  because nobody read the answer.
 - While a listener is live (claimed within 15 s), mike skips the Remote Control
   push for that session's mail. Otherwise delivery is unchanged: Remote Control
   push-wake when a reply stream is open, next-request injection always.

@@ -1,3 +1,4 @@
+mod api_channel_claim_abandoned_tests;
 mod api_fleet_definition_db_tests;
 mod api_fleet_report_http_tests;
 mod api_handlers_project_identity_tests;
