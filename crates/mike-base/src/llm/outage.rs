@@ -130,6 +130,7 @@ impl OutageTracker {
 }
 
 static TRACKER: OnceLock<OutageTracker> = OnceLock::new();
+
 fn tracker() -> &'static OutageTracker {
     TRACKER.get_or_init(OutageTracker::default)
 }
@@ -205,14 +206,7 @@ impl DesktopSink {
             ],
         ))
     }
-}
 
-fn on_path(program: &str) -> bool {
-    std::env::var_os("PATH")
-        .is_some_and(|paths| std::env::split_paths(&paths).any(|dir| dir.join(program).is_file()))
-}
-
-impl DesktopSink {
     fn deliver(&self, notice: &OperatorNotice) {
         let Some((program, args)) = Self::command(notice) else {
             return;
@@ -223,4 +217,9 @@ impl DesktopSink {
             }
         });
     }
+}
+
+fn on_path(program: &str) -> bool {
+    std::env::var_os("PATH")
+        .is_some_and(|paths| std::env::split_paths(&paths).any(|dir| dir.join(program).is_file()))
 }
