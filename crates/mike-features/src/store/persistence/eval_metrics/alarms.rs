@@ -142,6 +142,13 @@ impl crate::store::persistence::eval_repo::EvalDb<'_> {
         read_windows(&mut conn, days).await
     }
 
+    pub async fn label_mix_weeks(
+        self,
+        ends: &[DateTime<Utc>],
+    ) -> Result<Vec<MixWindowRow>, PersistError> {
+        self.label_mix_windows(ends).await
+    }
+
     pub async fn evaluate_daily_alarms(
         self,
         t: &AlarmThresholds,
