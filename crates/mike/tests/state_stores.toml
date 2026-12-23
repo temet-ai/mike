@@ -1414,6 +1414,13 @@ reason = "bounded in-flight session view loads; coalesces concurrent cache misse
 owner = "#773"
 
 [[store]]
+file = "crates/mike-lessons/src/lesson_worker/relevance.rs"
+name = "BREAKER"
+kind = "local"
+reason = "pause after three failed embeds of a tool step on a request; a restart tries again and costs at most three waits of 300 ms"
+owner = "#735"
+
+[[store]]
 file = "crates/mike-lessons/src/reminders/supply_floor/background.rs"
 name = "PENDING"
 kind = "local"
