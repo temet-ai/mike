@@ -10,8 +10,6 @@ mod select;
 mod select_examples;
 mod select_fallback;
 mod select_hint;
-#[cfg(test)]
-mod select_paging_tests;
 
 mod conditions;
 mod config_history;

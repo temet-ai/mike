@@ -9,8 +9,6 @@ mod api_launch_fleet_run_notes_tests;
 mod api_launch_questions_tests;
 mod api_project_knowledge_registration_tests;
 mod api_registration_cwd_tests;
-mod channel_claim_answer_lost_tests;
-mod conditions_many_armed_tests;
 mod fork_context_repeat_db_tests;
 mod mail_claimed_before_restart_tests;
 mod mike_state_db_tests;

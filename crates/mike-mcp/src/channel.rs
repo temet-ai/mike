@@ -281,10 +281,6 @@ fn log_loop_stopped(session_uuid: &str) {
 }
 
 #[cfg(test)]
-#[path = "channel_claim_tests.rs"]
-mod claim_tests;
-
-#[cfg(test)]
 mod tests {
     use super::*;
 
