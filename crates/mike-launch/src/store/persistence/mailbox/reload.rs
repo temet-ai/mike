@@ -127,6 +127,28 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
         .await
     }
 
+    pub async fn fetch_claims_in_flight(self) -> Result<Vec<uuid::Uuid>, PersistError> {
+        crate::metrics::time_db("mailbox_fetch_claims_in_flight", async move {
+            Ok(sqlx::query_scalar!(
+                r#"SELECT m.message_uuid AS "message_uuid!"
+                     FROM mailbox.messages m
+                    WHERE m.claimed_at IS NOT NULL
+                      AND m.to_session_id IS NOT NULL
+                      AND m.sent_request_id IS NULL
+                      AND m.sent_at IS NULL
+                      AND m.channel_delivered_at IS NULL
+                      AND m.consumed_at IS NULL
+                      AND m.dead_lettered_at IS NULL
+                      AND NOT EXISTS (
+                          SELECT 1 FROM mailbox.outbox o
+                           WHERE o.message_uuid = m.message_uuid AND o.runtime = 'codex')"#
+            )
+            .fetch_all(&self.pool)
+            .await?)
+        })
+        .await
+    }
+
     pub async fn fetch_all_pending_unclaimed(
         self,
         limit: i64,

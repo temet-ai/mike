@@ -3,10 +3,10 @@ use std::time::Duration;
 use super::support::{drain_fixture, user_turn_body};
 use crate::extract::request::TurnOrigin;
 use crate::reminders::inject::InjectBookkeeping;
-use crate::startup::run_mailbox_reload;
+use crate::startup::{reload_once_claims_are_old, run_mailbox_reload};
 use crate::state::AppState;
 use crate::steerer::stage::drain;
-use crate::store::models::RequestId;
+use crate::store::models::{ReminderSource, RequestId};
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::launch_repo::LaunchPersist as _;
 use crate::wire::manifest::ManifestBuilder;
@@ -113,6 +113,57 @@ async fn drain_mail_claimed_just_before_a_restart_is_delivered_once_the_reaper_r
         delivered.is_ok_and(|body| body.contains(MAIL)),
         "no later boot comes to a proxy that stays up, so the reaper frees the message"
     );
+
+    pool.close().await;
+    db.cleanup().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn reload_of_claims_too_young_at_boot_queues_what_was_never_delivered_and_nothing_else()
+-> anyhow::Result<()> {
+    let Some((db, handle, pool, state, _project, _session, session_uuid, _trigger)) =
+        drain_fixture().await?
+    else {
+        return Ok(());
+    };
+    let recipient = session_uuid.parse()?;
+    let abandoned = mail_claimed_and_never_sent(&handle, recipient).await?;
+    let delivered = mail_claimed_and_never_sent(&handle, recipient).await?;
+    let in_flight = handle.launch().fetch_claims_in_flight().await?;
+    assert_eq!(in_flight.len(), 2);
+    let written_later = uuid::Uuid::new_v4();
+    handle
+        .launch()
+        .insert_message(written_later, recipient, None, "written after the boot")
+        .await?;
+    handle
+        .launch()
+        .stamp_mailbox_sent_without_request(delivered)
+        .await?;
+    six_minutes_pass(&handle, abandoned).await?;
+    six_minutes_pass(&handle, delivered).await?;
+
+    reload_once_claims_are_old(&state, in_flight.into_iter().collect(), Duration::ZERO);
+
+    let queued = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let queued = state.store.read().await.peek_reminders(&session_uuid);
+            if !queued.is_empty() {
+                return queued;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await?;
+    let queued: Vec<_> = queued
+        .iter()
+        .map(|reminder| match &reminder.source {
+            ReminderSource::SessionMailbox { message_uuid, .. } => Some(*message_uuid),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(queued, [Some(abandoned)]);
 
     pool.close().await;
     db.cleanup().await?;
