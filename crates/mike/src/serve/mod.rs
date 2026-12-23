@@ -1,4 +1,4 @@
-mod drain;
+pub(crate) mod drain;
 mod feature_choice;
 mod listeners;
 mod machine_join;
@@ -82,8 +82,7 @@ async fn serve_joined(
 
     observability_tasks::wait_for_observability_tasks(observability).await;
 
-    crate::store::RequestStore::write_open_requests_at_shutdown(&request_store).await;
-    let drained = drain_tracker(task_tracker, TRACKER_DRAIN_TIMEOUT).await;
+    let drained = drain::finish_captures(&request_store, task_tracker, TRACKER_DRAIN_TIMEOUT).await;
 
     let lost = capture_retry::retries_lost_at_stop(drain::RETRIES_TIMEOUT).await;
 
