@@ -166,6 +166,23 @@ impl crate::store::persistence::fleet_repo::FleetDb<'_> {
         .await
     }
 
+    pub async fn first_change_event_since(
+        self,
+        checkout: &str,
+        from: DateTime<Utc>,
+    ) -> Result<Option<i64>, PersistError> {
+        crate::metrics::time_db("change_record_first_event_since", async move {
+            Ok(sqlx::query_file_scalar!(
+                "src/store/persistence/change_record/first_change_event_since.sql",
+                checkout,
+                from,
+            )
+            .fetch_optional(&self.pool)
+            .await?)
+        })
+        .await
+    }
+
     pub async fn latest_change_events(
         self,
         checkout: &str,
@@ -197,6 +214,30 @@ impl crate::store::persistence::fleet_repo::FleetDb<'_> {
                 .fetch_all(&self.pool)
                 .await?
             };
+            rows.into_iter().map(ChangeEvent::try_from).collect()
+        })
+        .await
+    }
+
+    pub async fn latest_change_events_by(
+        self,
+        session_id: i64,
+        checkout: &str,
+        kinds: &[ChangeKind],
+        limit: i64,
+    ) -> Result<Vec<ChangeEvent>, PersistError> {
+        let kinds: Vec<String> = kinds.iter().map(|k| k.as_str().to_owned()).collect();
+        crate::metrics::time_db("change_record_latest_events_by", async move {
+            let rows = sqlx::query_file_as!(
+                ChangeEventRow,
+                "src/store/persistence/change_record/latest_session_change_events.sql",
+                checkout,
+                session_id,
+                &kinds,
+                limit,
+            )
+            .fetch_all(&self.pool)
+            .await?;
             rows.into_iter().map(ChangeEvent::try_from).collect()
         })
         .await

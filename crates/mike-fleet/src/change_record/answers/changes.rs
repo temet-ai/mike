@@ -1,10 +1,11 @@
 use crate::store::persistence::fleet_repo::FleetPersist as _;
 use chrono::{DateTime, Duration, Utc};
 use serde::Serialize;
+use std::collections::HashSet;
 
 use super::caller::{AnswerError, Caller};
 use super::lines::{ChangeLine, line_of, names_for};
-use crate::change_record::{ChangeEvent, ChangeKind, ChangeQuery};
+use crate::change_record::{ChangeKind, ChangeQuery};
 use crate::store::persistence::PersistHandle;
 
 const DEFAULT_LIMIT: i64 = 200;
@@ -145,16 +146,11 @@ async fn id_before_time(
     caller: &Caller,
     from: DateTime<Utc>,
 ) -> Result<Option<i64>, AnswerError> {
-    let recent = persist
+    let first = persist
         .fleet()
-        .latest_change_events(&caller.checkout, &[], &[], HISTORY_READ)
+        .first_change_event_since(&caller.checkout, from)
         .await?;
-    Ok(recent
-        .iter()
-        .filter(|e| e.at >= from)
-        .map(|e| e.id)
-        .min()
-        .map(|first| first - 1))
+    Ok(first.map(|id| id - 1))
 }
 
 async fn prefixes_for(
@@ -166,31 +162,39 @@ async fn prefixes_for(
         Scope::All => Ok(Some(Vec::new())),
         Scope::Paths(paths) => Ok((!paths.is_empty()).then(|| paths.clone())),
         Scope::Mine => {
-            let mut paths = own_paths(persist, caller).await?;
-            paths.extend(caller.task_files.iter().cloned());
-            paths.extend(read_paths(persist, caller).await?);
-            paths.sort();
-            paths.dedup();
-            paths.truncate(MAX_PREFIXES);
+            let own = own_paths(persist, caller).await?;
+            let seen = read_paths(persist, caller).await?;
+            let paths = watched_paths(&caller.task_files, &own, &seen);
             Ok((!paths.is_empty()).then_some(paths))
         }
     }
 }
 
-async fn own_paths(persist: &PersistHandle, caller: &Caller) -> Result<Vec<String>, AnswerError> {
-    let recent = persist
-        .fleet()
-        .latest_change_events(&caller.checkout, &[], &OWN_KINDS, HISTORY_READ)
-        .await?;
-    Ok(paths_of_session(&recent, caller.session_id))
+fn watched_paths(task_files: &[String], own: &[String], seen: &[String]) -> Vec<String> {
+    let in_turn = (0..own.len().max(seen.len()))
+        .flat_map(|n| [own.get(n), seen.get(n)])
+        .flatten();
+    let mut taken = HashSet::new();
+    task_files
+        .iter()
+        .chain(in_turn)
+        .filter(|path| taken.insert(path.as_str()))
+        .take(MAX_PREFIXES)
+        .cloned()
+        .collect()
 }
 
-fn paths_of_session(events: &[ChangeEvent], session: i64) -> Vec<String> {
-    events
-        .iter()
-        .filter(|e| e.session_id == Some(session))
-        .flat_map(|e| e.paths.iter().cloned())
-        .collect()
+async fn own_paths(persist: &PersistHandle, caller: &Caller) -> Result<Vec<String>, AnswerError> {
+    let own = persist
+        .fleet()
+        .latest_change_events_by(
+            caller.session_id,
+            &caller.checkout,
+            &OWN_KINDS,
+            HISTORY_READ,
+        )
+        .await?;
+    Ok(own.into_iter().flat_map(|e| e.paths).collect())
 }
 
 async fn read_paths(persist: &PersistHandle, caller: &Caller) -> Result<Vec<String>, AnswerError> {
@@ -209,43 +213,26 @@ async fn read_paths(persist: &PersistHandle, caller: &Caller) -> Result<Vec<Stri
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::change_record::NewChangeEvent;
-
-    fn event(session: Option<i64>, paths: &[&str]) -> ChangeEvent {
-        let new = NewChangeEvent {
-            project_id: 1,
-            checkout: "/c".to_owned(),
-            at: Utc::now(),
-            kind: ChangeKind::Edit,
-            session_id: session,
-            run_id: None,
-            task: None,
-            paths: paths.iter().map(|p| (*p).to_owned()).collect(),
-            subject: String::new(),
-            detail: serde_json::json!({}),
-            before_sha: None,
-            after_sha: None,
-        };
-        ChangeEvent {
-            id: 1,
-            project_id: new.project_id,
-            checkout: new.checkout,
-            at: new.at,
-            kind: new.kind,
-            session_id: new.session_id,
-            run_id: new.run_id,
-            task: new.task,
-            paths: new.paths,
-            subject: new.subject,
-            detail: new.detail,
-            before_sha: new.before_sha,
-            after_sha: new.after_sha,
-        }
-    }
 
     #[test]
-    fn own_paths_are_only_those_the_session_named() {
-        let events = vec![event(Some(1), &["a.rs"]), event(Some(2), &["b.rs"])];
-        assert_eq!(paths_of_session(&events, 1), vec!["a.rs".to_owned()]);
+    fn watched_paths_after_one_command_changed_600_files_keep_the_task_and_what_was_seen() {
+        let named = |names: &[&str]| -> Vec<String> {
+            names.iter().map(|name| (*name).to_owned()).collect()
+        };
+        let own: Vec<String> = (0..600).map(|n| format!("gen/{n}.rs")).collect();
+        let seen = named(&["src/read.rs", "gen/0.rs", "src/mine.rs"]);
+        let watched = watched_paths(&named(&["src/task.rs"]), &own, &seen);
+        assert_eq!(watched.len(), MAX_PREFIXES);
+        assert_eq!(
+            watched[..6],
+            named(&[
+                "src/task.rs",
+                "gen/0.rs",
+                "src/read.rs",
+                "gen/1.rs",
+                "gen/2.rs",
+                "src/mine.rs"
+            ])
+        );
     }
 }

@@ -66,13 +66,6 @@ pub(super) const ROUTES: &[RouteEntry] = &[
         "/api/workspace/projects/{project_path}/notes",
         Coverage::Tool("list_session_notes"),
     ),
-    route(
-        "GET",
-        "/api/workspace/wake-pending",
-        Coverage::Exempt {
-            reason: "pending-wake probe for the sibling wake/channel server, not an agent-facing investigation surface; no MCP tool until one needs it",
-        },
-    ),
     route("GET", "/api/fleet/graph", Coverage::Tool("get_fleet_graph")),
 ];
 
@@ -108,10 +101,6 @@ pub(super) fn register(router: Router<AppState>) -> Router<AppState> {
         .route(
             "/api/workspace/projects/{project_path}/notes",
             get(handlers::get_project_notes),
-        )
-        .route(
-            "/api/workspace/wake-pending",
-            get(workspace::get_wake_pending),
         )
         .route("/api/fleet/graph", get(fleet::get_fleet_graph))
 }
