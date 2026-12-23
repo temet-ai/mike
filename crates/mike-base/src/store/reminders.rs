@@ -78,6 +78,20 @@ impl RequestStore {
         taken
     }
 
+    pub fn has_mailbox_reminder(&self, session_id: &str, message_uuid: uuid::Uuid) -> bool {
+        self.session_pending_reminders
+            .get(session_id)
+            .is_some_and(|queued| {
+                queued.iter().any(|r| {
+                    matches!(
+                        &r.source,
+                        models::ReminderSource::SessionMailbox { message_uuid: m, .. }
+                            if *m == message_uuid
+                    )
+                })
+            })
+    }
+
     pub fn remove_mailbox_reminder(&mut self, session_id: &str, message_uuid: uuid::Uuid) {
         if let Some(dq) = self.session_pending_reminders.get_mut(session_id) {
             dq.retain(|r| {

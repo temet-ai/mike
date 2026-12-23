@@ -1,5 +1,3 @@
-use std::collections::HashSet;
-
 use crate::store::persistence::launch_repo::LaunchPersist as _;
 use crate::store::persistence::mailbox::ReloadedMailboxRow;
 use crate::store::persistence::{PersistError, PersistHandle};
@@ -119,7 +117,7 @@ fn log_client_stages_reload_failed(error: &PersistError) {
 
 const MAILBOX_RELOAD_LIMIT: i64 = 256;
 
-const CLAIMS_ARE_OLD_AFTER: std::time::Duration = std::time::Duration::from_secs(310);
+pub const CLAIMS_ARE_OLD_AFTER: std::time::Duration = std::time::Duration::from_secs(310);
 
 pub async fn run_mailbox_reload(state: &crate::state::AppState) {
     if state.config().smoke_run {
@@ -132,7 +130,7 @@ pub async fn run_mailbox_reload(state: &crate::state::AppState) {
 
     release_abandoned_mail_claims(persist).await;
     reload_once_claims_are_old(state, claims_in_flight(persist).await, CLAIMS_ARE_OLD_AFTER);
-    let mut rows = fetch_all_unclaimed_mailbox_rows(persist).await;
+    let mut rows = fetch_all_unclaimed_mailbox_rows(persist, None).await;
     rows.extend(fetch_all_redelivery_mailbox_rows(persist).await);
 
     if rows.is_empty() {
@@ -144,22 +142,22 @@ pub async fn run_mailbox_reload(state: &crate::state::AppState) {
     log_mailbox_reload_enqueued(enqueued);
 }
 
-async fn claims_in_flight(persist: &PersistHandle) -> HashSet<uuid::Uuid> {
+async fn claims_in_flight(persist: &PersistHandle) -> Vec<uuid::Uuid> {
     match persist.launch().fetch_claims_in_flight().await {
-        Ok(messages) => messages.into_iter().collect(),
+        Ok(messages) => messages,
         Err(e) => {
             tracing::warn!(
                 error = %e,
                 "startup mailbox reload: could not read the claims still in flight — continuing boot"
             );
-            HashSet::new()
+            Vec::new()
         }
     }
 }
 
 pub fn reload_once_claims_are_old(
     state: &crate::state::AppState,
-    in_flight: HashSet<uuid::Uuid>,
+    in_flight: Vec<uuid::Uuid>,
     after: std::time::Duration,
 ) {
     if in_flight.is_empty() {
@@ -176,13 +174,12 @@ pub fn reload_once_claims_are_old(
     });
 }
 
-async fn reload_abandoned(state: &crate::state::AppState, in_flight: &HashSet<uuid::Uuid>) {
+async fn reload_abandoned(state: &crate::state::AppState, in_flight: &[uuid::Uuid]) {
     let Some(persist) = state.persist() else {
         return;
     };
     release_abandoned_mail_claims(persist).await;
-    let mut rows = fetch_all_unclaimed_mailbox_rows(persist).await;
-    rows.retain(|entry| in_flight.contains(&entry.row.message_uuid));
+    let rows = fetch_all_unclaimed_mailbox_rows(persist, Some(in_flight)).await;
     if rows.is_empty() {
         return;
     }
@@ -202,10 +199,13 @@ fn log_mailbox_reload_enqueued(enqueued: usize) {
     );
 }
 
-async fn fetch_all_unclaimed_mailbox_rows(persist: &PersistHandle) -> Vec<ReloadedMailboxRow> {
+async fn fetch_all_unclaimed_mailbox_rows(
+    persist: &PersistHandle,
+    among: Option<&[uuid::Uuid]>,
+) -> Vec<ReloadedMailboxRow> {
     match persist
         .launch()
-        .fetch_all_pending_unclaimed(MAILBOX_RELOAD_LIMIT)
+        .fetch_all_pending_unclaimed(among, MAILBOX_RELOAD_LIMIT)
         .await
     {
         Ok(rows) => rows,
@@ -252,7 +252,9 @@ async fn enqueue_reminders_for_reloaded_rows(
     let mut store = state.store.write().await;
     for entry in rows {
         let session_id = entry.row.to_session_uuid.to_string();
-        store.remove_mailbox_reminder(&session_id, entry.row.message_uuid);
+        if store.has_mailbox_reminder(&session_id, entry.row.message_uuid) {
+            continue;
+        }
         crate::injection::enqueue_if_admitted(
             &state.injection_gate,
             &mut store,

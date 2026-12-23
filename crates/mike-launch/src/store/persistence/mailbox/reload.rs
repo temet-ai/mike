@@ -151,6 +151,7 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
 
     pub async fn fetch_all_pending_unclaimed(
         self,
+        among: Option<&[uuid::Uuid]>,
         limit: i64,
     ) -> Result<Vec<ReloadedMailboxRow>, PersistError> {
         crate::metrics::time_db("mailbox_fetch_all_pending_unclaimed", async move {
@@ -182,8 +183,11 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
                     AND m.claimed_at IS NULL
                     AND m.consumed_at IS NULL
                     AND m.dead_lettered_at IS NULL
+                    AND NOT m.held_until_turn
+                    AND ($1::uuid[] IS NULL OR m.message_uuid = ANY($1))
                   ORDER BY m.id ASC
-                  LIMIT $1"#,
+                  LIMIT $2"#,
+                among,
                 limit,
             )
             .fetch_all(&self.pool)
