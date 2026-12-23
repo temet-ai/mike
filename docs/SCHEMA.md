@@ -7462,7 +7462,9 @@ import. `20261111170900_work_threads_cleanup.sql` copied every row of the retire
 Append-only history for a thread: never edited or bulk-replaced. Sessions write `checkpoint`,
 `decision`, `finding`, `brief`, `handoff` and `note` entries (`work_thread_add_entry`,
 `work_threads/lock.rs`); a checkpoint writes a `state-replaced` entry holding the old state fields
-in `data`. `ord` is the per-thread sequence, 1..n — a direct write takes `max(ord) + 1` while
+in `data`. A checkpoint or a `PATCH /api/work-threads/{slug}` that changes the title, goal, status,
+branch, worktree, dependencies or acceptance criteria writes one more, holding the values it
+replaced (`work_threads/replaced_meta.rs`). `ord` is the per-thread sequence, 1..n — a direct write takes `max(ord) + 1` while
 holding the thread row lock, and an import uses the entry's position in the worklog's
 "## Session log" section as its `ON CONFLICT` key.
 
@@ -7478,7 +7480,7 @@ holding the thread row lock, and an import uses the entry's position in the work
 | `created_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | When the row was written, distinct from `entry_date` |
 | `kind` | `TEXT NOT NULL DEFAULT 'checkpoint'` | CHECK `IN ('checkpoint', 'decision', 'finding', 'brief', 'handoff', 'note', 'state-replaced')` (`20261022120000`) |
 | `body` | `TEXT NOT NULL DEFAULT ''` | The entry in full (`20261022120000`) |
-| `data` | `JSONB NULL` | Structured payload: a `state-replaced` entry carries the old state fields; an imported worklog carries `{"imported_from": path}` (`20261022120000`) |
+| `data` | `JSONB NULL` | Structured payload: a `state-replaced` entry carries the old state fields, or the title, goal, status, branch, worktree, dependencies and acceptance criteria that were replaced; an imported worklog carries `{"imported_from": path}` (`20261022120000`) |
 
 **Constraints:**
 - `thread_log_ord_positive`: `ord >= 1`

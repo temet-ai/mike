@@ -2,7 +2,9 @@ pub mod late;
 pub mod ledger;
 
 pub use late::record;
-pub use ledger::{CaptureRetryHealth, defer, health, is_deferred, note_unrecorded};
+pub use ledger::{
+    CaptureRetryHealth, defer, health, is_deferred, is_kept_by_retry, note_unrecorded,
+};
 
 use super::PersistError;
 
