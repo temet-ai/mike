@@ -8,7 +8,7 @@
 --
 -- memory.session_embeddings.centroid is the centroid of the session's turn chunks on the row's model,
 -- also where the display vector is an overview. The session judge picks its reference sessions by it;
--- related_by records that with each verdict. NULL is a row from before this migration.
+-- related_by records that with each verdict. NULL is a row an earlier build wrote.
 SET LOCAL statement_timeout = 0;
 SET LOCAL lock_timeout = '10s';
 
@@ -54,6 +54,6 @@ ALTER TABLE memory.session_knowledge ADD COLUMN related_by text
     CONSTRAINT session_knowledge_related_by_check CHECK (related_by IN ('centroid', 'none'));
 
 COMMENT ON COLUMN memory.session_knowledge.related_by IS
-    'How the judge picked related_session_ids: centroid (nearest by session_embeddings.centroid) or none (this judge reads no other session). NULL on rows written before 20261231218100.';
+    'How the judge picked related_session_ids: centroid (nearest by session_embeddings.centroid) or none (this judge reads no other session). NULL on rows an earlier build wrote.';
 
 ALTER TABLE state.session_judge_effects ADD COLUMN related_by text;

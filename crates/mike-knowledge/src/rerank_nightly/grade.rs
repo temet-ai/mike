@@ -117,14 +117,14 @@ pub async fn first_ten_texts(
                 .cloned()
         })
         .collect();
+    let shown = shown_texts(returned);
     let missing: Vec<(String, i64)> = references
         .iter()
         .zip(&rerun)
-        .filter(|(_, text)| text.is_none())
+        .filter(|(reference, text)| text.is_none() && !is_read_as_shown(reference, &shown))
         .map(|(reference, _)| (reference.clone(), project))
         .collect();
     let passages = passages_by_reference(persist, &missing, vector).await;
-    let shown = shown_texts(returned);
     references
         .iter()
         .zip(rerun)
@@ -151,6 +151,10 @@ async fn passages_by_reference(
             tracing::warn!(%error, "rerank_nightly: passages of the first ten were not read");
             HashMap::new()
         })
+}
+
+pub(super) fn is_read_as_shown(reference: &str, shown: &HashMap<&str, &str>) -> bool {
+    reference.starts_with("work_thread:") && shown.contains_key(reference)
 }
 
 fn shown_texts(returned: &Value) -> HashMap<&str, &str> {

@@ -3850,7 +3850,7 @@ model from the overview or the current model's chunks, and deletes it when the s
 | `chunk_count` | `INTEGER NOT NULL DEFAULT 0` | How many of the session's turn chunks were on the current model when this row was written |
 | `source_updated_at` | `TIMESTAMPTZ NOT NULL` | Timestamp of the source content this vector reflects — drives the staleness rule |
 | `embedded_at` | `TIMESTAMPTZ NOT NULL DEFAULT NOW()` | When this row was last written |
-| `centroid` | `vector(768) NULL` | The L2-normalised mean of the session's turn chunks on `embedding_model`, written with every row whatever its `source`; NULL while the session has no such chunk. `nearest_sessions_by_centroid` compares it, so the session judge's reference sessions are picked by the work and never by an overview another judge wrote. Rows from before `20261231218100` get it from the vector sweep, with no embedding call |
+| `centroid` | `vector(768) NULL` | The L2-normalised mean of the session's turn chunks on `embedding_model`, written with every row whatever its `source`; NULL while the session has no such chunk. `nearest_sessions_by_centroid` compares it, so the session judge's reference sessions are picked by the work and never by an overview another judge wrote. Rows from before `20261231218100` get it from the vector sweep, with no embedding call. An earlier build replaces a row's vector and leaves its `centroid` as it was |
 
 **Indexes:**
 - `idx_session_embeddings_hnsw`: `embedding vector_cosine_ops` HNSW m=16 ef=64 — cosine ANN recall
@@ -3911,7 +3911,7 @@ filtered/sorted/joined on) — the same rationale as `memory.operator_turns.tool
 | `topics` | `TEXT[] NOT NULL DEFAULT '{}'` | Three to five short labels |
 | `learnings` | `TEXT[] NOT NULL DEFAULT '{}'` | Zero to five durable claims the session established, learned or corrected |
 | `related_session_ids` | `UUID[] NOT NULL DEFAULT '{}'` | The neighbour sessions the judge was shown while writing this row |
-| `related_by` | `TEXT NULL` | How they were picked: `centroid` (nearest by `memory.session_embeddings.centroid`; the list can still be empty) or `none` (the session-end judge, which is shown no other session). NULL on rows from before `20261231218100` |
+| `related_by` | `TEXT NULL` | How they were picked: `centroid` (nearest by `memory.session_embeddings.centroid`; the list can still be empty) or `none` (the session-end judge, which is shown no other session). NULL on rows an earlier build wrote |
 | `verdict_id` | `BIGINT NULL` | FK → `session_judges.verdicts(id)` ON DELETE SET NULL |
 | `generated_at` | `TIMESTAMPTZ NOT NULL DEFAULT NOW()` | |
 
