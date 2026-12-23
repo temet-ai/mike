@@ -44,7 +44,7 @@ fn ask(snapshot: &LessonSnapshot, content_only: bool) -> PromptLessons<'_> {
         snapshot,
         session_id: "shared-withheld",
         project_id: Some(PROJECT),
-        prompt: "",
+        prompt: PROMPT,
         held: &[],
         held_versions: None,
         held_tags: &[],
@@ -114,7 +114,8 @@ async fn proxy_reminder(
 
 #[test]
 fn shared_lesson_covered_by_a_rule_is_withheld_in_content_only_mode() {
-    let snapshot = with_covered_shared_lesson(vec![("run the narrow tests first", None, false)]);
+    let snapshot =
+        with_covered_shared_lesson(vec![("run the migration on a copy first", None, false)]);
 
     let withheld = select_counted(ask(&snapshot, true));
     let recall_off = select_counted(ask(&snapshot, false));
