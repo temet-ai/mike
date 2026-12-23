@@ -46,7 +46,8 @@ async fn listener_state_follows_connect_backoff_and_notice() {
     let failed = sqlx::Error::PoolTimedOut;
     handle_try_recv(Err(failed), outlets, &mut backoff, &mut in_backoff, &quiet).await;
     assert_eq!(current_state(), Some(listener::ListenerState::BackingOff));
-    handle_try_recv(Ok(None), outlets, &mut backoff, &mut in_backoff, &quiet).await;
+    assert!(in_backoff);
+    announce_listening(outlets, ResyncReason::Recovery);
     assert_eq!(current_state(), Some(listener::ListenerState::Connected));
 }
 

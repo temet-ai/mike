@@ -199,7 +199,7 @@ fn warn_terminal_still_over_budget(
         bytes_remaining_after_human = %bytesize::ByteSize::b(outcome.bytes_remaining_after),
         budget = outcome.budget,
         budget_human = %bytesize::ByteSize::b(outcome.budget),
-        "in-memory store still over byte budget after terminal-time eviction — every remaining entry is non-terminal or pinned"
+        "in-memory store still over byte budget after terminal-time eviction — every remaining entry is open, pinned or not written yet"
     );
 }
 

@@ -295,6 +295,11 @@ same over the captured requests) and, in a side rail, **Is it getting better** (
 per-action effect table). The page is drawn at once and each part fills in when its own request
 answers; a part that fails says so in its place, with a Retry of its own.
 
+[asked-again.sql](measurements/asked-again.sql) counts, per week, four things the operator says in
+different words each time, which the list of repeats cannot group: that his machine is slow because
+of what sessions run, "where are we?", a plain "do it" after a session asked whether to finish, and
+that text on a screen is not plain. Read it to see whether a change that should end one of them did.
+
 **Sessions › What the judge did › One lesson** (`/sessions/improvement/lessons/[id]`) is a
 single lesson, waiting or decided. The line under the title says what its state is and what can
 still be done in it. Below it stand the rule (editable while it waits), every turn the lesson came
