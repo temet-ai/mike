@@ -1,4 +1,3 @@
-
 use crate::store::persistence::PersistError;
 
 use super::types::{InboxCounts, MailboxMessageRow, ReloadedMailboxRow};
