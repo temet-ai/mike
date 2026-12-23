@@ -89,7 +89,8 @@ pub(super) async fn seed_events(
             .handle
             .knowledge()
             .record_search_event(&NewSearchEvent {
-                session: Some(session),
+                caller: Some(session),
+                asked_at: chrono::Utc::now(),
                 tool: "search_project_knowledge",
                 query: "cache",
                 kind_filter: None,
@@ -98,10 +99,14 @@ pub(super) async fn seed_events(
             })
             .await?;
         sqlx::query(
-            "UPDATE memory.search_events SET used_references = $2, used_final_at = now() WHERE id = $1",
+            "UPDATE memory.search_events
+                SET used_references = $2, used_final_at = now(),
+                    session_id = (SELECT id FROM sessions.sessions WHERE session_uuid = $3)
+              WHERE id = $1",
         )
         .bind(id)
         .bind(&used)
+        .bind(session)
         .execute(harness.handle.pool())
         .await?;
         events.push(id);
