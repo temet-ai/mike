@@ -41,7 +41,7 @@ async fn seed(pool: &PgPool, project: i64, said: &Said<'_>) -> anyhow::Result<()
               WHERE s.session_uuid = $1),
          said AS (
              UPDATE memory.operator_turns t
-                SET opened_by = 'operator',
+                SET opened_by = 'operator', subject_agent = 'chart-drawer',
                     user_prompt = CASE WHEN is_last THEN $2 ELSE 'draw the ferry map' END,
                     final_assistant_text = CASE WHEN is_last THEN 'Done.' ELSE $3 END
                FROM turns WHERE turns.id = t.id
@@ -81,6 +81,10 @@ async fn sieved_prompts_are_the_four_kinds_the_operator_typed_and_no_other() -> 
         typed("ok, do it", "The map is drawn."),
         typed("yes please", &long),
         typed("I already said that the legend goes on the left", "Done."),
+        typed("where do we stand with the tide table", "Done."),
+        typed("my disk is full", "Done."),
+        typed("yes, go ahead and publish it", asked_for_a_go),
+        typed("like I said, the legend goes on the left", "Done."),
         typed("try again", "Done."),
         typed("put a legend beside the map please", "Done."),
         typed(
@@ -113,6 +117,12 @@ async fn sieved_prompts_are_the_four_kinds_the_operator_typed_and_no_other() -> 
             AskKind::Again,
             None,
         ),
+        (
+            "like I said, the legend goes on the left",
+            AskKind::Again,
+            None,
+        ),
+        ("my disk is full", AskKind::SlowMachine, None),
         ("ok, do it", AskKind::Go, Some(asked_for_a_go)),
         ("so, where are we?", AskKind::Status, None),
         ("status?", AskKind::Status, None),
@@ -121,7 +131,17 @@ async fn sieved_prompts_are_the_four_kinds_the_operator_typed_and_no_other() -> 
             AskKind::SlowMachine,
             None,
         ),
+        (
+            "where do we stand with the tide table",
+            AskKind::Status,
+            None,
+        ),
         ("yes please", AskKind::Go, Some(end_of_long.as_str())),
+        (
+            "yes, go ahead and publish it",
+            AskKind::Go,
+            Some(asked_for_a_go),
+        ),
     ];
     assert_eq!(
         found,

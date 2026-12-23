@@ -180,14 +180,11 @@ impl World {
     }
 
     pub(super) async fn last_result_ages_by_two_days(&self) -> anyhow::Result<()> {
-        let persist = self
-            .state
-            .persist()
-            .ok_or_else(|| anyhow::anyhow!("no database"))?;
-        sqlx::query("UPDATE eval.repeat_results SET computed_at = computed_at - interval '2 days'")
-            .execute(persist.pool())
-            .await?;
-        Ok(())
+        self.change(
+            "UPDATE eval.repeat_results SET computed_at = computed_at - interval '2 days'",
+            &[],
+        )
+        .await
     }
 
     async fn answers_are_locked(&self) -> anyhow::Result<sqlx::Transaction<'_, sqlx::Postgres>> {
@@ -203,14 +200,11 @@ impl World {
     }
 
     async fn last_result_is_of_another_version(&self) -> anyhow::Result<()> {
-        let persist = self
-            .state
-            .persist()
-            .ok_or_else(|| anyhow::anyhow!("no database"))?;
-        sqlx::query("UPDATE eval.repeat_results SET result = '{\"weeks\": 12}'")
-            .execute(persist.pool())
-            .await?;
-        Ok(())
+        self.change(
+            "UPDATE eval.repeat_results SET result = '{\"weeks\": 12}'",
+            &[],
+        )
+        .await
     }
 
     async fn kept_turns(&self) -> anyhow::Result<Option<i64>> {
@@ -243,14 +237,16 @@ impl World {
             .collect()
     }
 
-    pub(super) async fn calls_were_made_yesterday(&self) -> anyhow::Result<()> {
+    pub(super) async fn change(&self, sql: &'static str, with: &[&str]) -> anyhow::Result<()> {
         let persist = self
             .state
             .persist()
             .ok_or_else(|| anyhow::anyhow!("no database"))?;
-        sqlx::query("UPDATE decisions.records SET created_at = created_at - interval '1 day'")
-            .execute(persist.pool())
-            .await?;
+        let mut query = sqlx::query(sql);
+        for value in with {
+            query = query.bind(*value);
+        }
+        query.execute(persist.pool()).await?;
         Ok(())
     }
 

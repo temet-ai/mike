@@ -1,7 +1,7 @@
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 
-use super::Compared;
+use super::compared::Compared;
 use super::group::star_groups;
 use super::pairs::{Answers, Pair, text_pair};
 use crate::store::persistence::improvement::repeats::{AskKind, PushbackPrompt};
@@ -76,18 +76,12 @@ impl<'a> Field<'a> {
     }
 
     fn nearest(&self, place: Place, places: &[Place]) -> Vec<Place> {
-        let others = places.iter().filter(|other| other.seed != place.seed);
+        let others = places
+            .iter()
+            .filter(|other| self.text(other.seed) != self.text(place.seed));
         if let Some(kind) = self.kind(place.seed).filter(|kind| kind.is_one_ask()) {
-            let mut of_the_kind: Vec<Place> = others
-                .filter(|other| self.kind(other.seed) == Some(kind))
-                .copied()
-                .collect();
-            of_the_kind.sort_by_key(|other| {
-                let shared = self.shared_words(place.seed, other.seed);
-                Reverse((shared, other.size, other.seed))
-            });
-            of_the_kind.truncate(TRIES_WITHIN_A_KIND);
-            return of_the_kind;
+            let of_the_kind = others.filter(|other| self.kind(other.seed) == Some(kind));
+            return self.within_a_kind(place, of_the_kind.copied().collect());
         }
         let tries = match self.kind(place.seed) {
             Some(AskKind::Again) => TRIES_AFTER_AGAIN,
@@ -107,10 +101,26 @@ impl<'a> Field<'a> {
         near
     }
 
-    fn shared_words(&self, a: usize, b: usize) -> usize {
+    fn within_a_kind(&self, place: Place, mut others: Vec<Place>) -> Vec<Place> {
+        others.sort_by(|a, b| {
+            self.likeness(place.seed, b.seed)
+                .total_cmp(&self.likeness(place.seed, a.seed))
+                .then((b.size, b.seed).cmp(&(a.size, a.seed)))
+        });
+        let biggest = (0..others.len())
+            .filter(|&at| others[at].size > 1)
+            .max_by_key(|&at| (others[at].size, Reverse(at)));
+        if let Some(at) = biggest {
+            others[..=at].rotate_right(1);
+        }
+        others.truncate(TRIES_WITHIN_A_KIND);
+        others
+    }
+
+    fn likeness(&self, a: usize, b: usize) -> f32 {
         match (self.words_of_goes.get(&a), self.words_of_goes.get(&b)) {
-            (Some(a), Some(b)) => a.intersection(b).count(),
-            _ => 0,
+            (Some(a), Some(b)) => a.intersection(b).count() as f32,
+            _ => self.cosine[a][b],
         }
     }
 

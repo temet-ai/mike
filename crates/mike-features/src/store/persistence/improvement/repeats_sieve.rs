@@ -6,7 +6,9 @@ use crate::store::persistence::PersistError;
 const SLOW_MACHINE: &str = concat!(
     r"\m(lag(s|gy|ging)?|starved)\M",
     r"|\mslow(s|ing)? (my|the|this|down)\M",
-    r"|\m(my|the|this) (machine|computer|laptop|pc|mac)\M.*\m(slow|lag|kill|crash|resource|cpu|mem|disk|dying)",
+    r"|\m(my|the|this) (machine|computer|laptop|pc|mac)\M.*\m(slow|lag|kill|crash|hang|fr[eo]ez|froze|resource|cpu|mem(ory)?\M|disk|dying)",
+    r"|\m(machine|computer|laptop|pc|mac|disk|drive|ssd|ram|memory|swap|cpu|everything)\M(.s)? (is |are |was |keeps |gets |getting )?",
+    r"(so |too |very |nearly |almost |completely |totally |now |again )*(full|slow|busy|hot|overloaded|maxed)\M",
     r"|\mkill(s|ed|ing)? (my|the|this|all my) ?(machine|computer|laptop|pc|mac|resources)",
     r"|\m(so much|using|eating|chewing|taking|hogging).{0,25}\m(cpu|memory|ram|resources|disk|gb)\M",
     r"|\mout of (memory|disk|ram|space)\M|\mdisk space\M",
@@ -14,24 +16,33 @@ const SLOW_MACHINE: &str = concat!(
 );
 
 const STATUS: &str = concat!(
-    r"^(so|okay|ok|and|right)?[ ,.]*(where are we( now| at)?|status",
-    r"|how far (are we|is (it|this))|what.?s happening( now)?|what.?s the status.*",
-    r"|any (progress|news|updates?)|progress|update|and|well|so|(so )?what ?now|now what",
-    r"|what.?s next)[ ?.!]*$",
+    r"^((so|okay|ok|and|right|hi|hey|well|now)[ ,.]+)*",
+    r"((where (are we|do (we|things|you) stand|does (it|this|that|everything) stand|are things|did (we|you) get)",
+    r"|how far (along|off|are|is|have|did)|how.?s (it|this|that|everything) (going|coming)",
+    r"|how is (it|this|that|everything) (going|coming)|any (progress|news|updates?|status)",
+    r"|what.{0,4} (the|our|your) (status|state|progress)( of| on| with| now)?",
+    r"|what.{0,4} (left|happening|going on)|(give me )?(a|an) (status|progress|short|quick) (update|report)",
+    r"|(status|progress) (update|report|on|of))\M.*",
+    r"|(is|are) (it|this|that|they|we|you|all|everything) (all )?(done|there|ready|finished|complete|working|merged|live)( yet| now)?",
+    r"|done|ready|finished|what.{0,4} next|status|progress|update|and|well|so|(so )?what ?now|now what)[ ?.!]*$",
 );
 
 const GO: &str = concat!(
-    r"^((yes|okay|ok|please|then|so|just|well|sure|yeah),? )*",
-    r"((do|fix|get|implement) (it|that|this|them|all|both|so)( all)?( done| in| fixed)?",
-    r"|go( for it| ahead)?|yes|yep|yeah|sure|proceed|okay|ok|approved)( please| pls| now)?[ .!]*$",
+    r"^((yes|yep|yeah|okay|ok|please|then|so|just|well|sure|now|good|great|perfect|thanks|and)[ ,.!]+)*",
+    r"((go ahead( and|,)? |please )?(do|fix|get|implement|merge|ship|push|deploy|commit|publish|send|build|run|start|make|file|open)",
+    r"(,?( and| then)* (it|that|this|them|all|both|these|those|so|done|in|fixed|now|merge|ship|push|deploy|commit|publish|send|run|start))*",
+    r"|go( for it| ahead| on)?|carry on|continue|keep going|yes|yep|yeah|y|sure|proceed|okay|ok|approved|agreed|lgtm",
+    r"|(sounds|looks) good|(all|both)( of (it|them|these|those))?)",
+    r"( please| pls| now| then| thanks)*[ .!]*$",
 );
 
 const ASKED_FOR_A_GO: &str = r"\?|\mif you\M|\msay (go|the word|yes)\M|go-ahead";
 
 const AGAIN: &str = concat!(
-    r"\m(once more|one more time|how many times|as i said",
-    r"|(i|we)( have|.ve)? (already|always) (said|told|asked)",
-    r"|keep (saying|telling|asking|having to))\M",
+    r"\m(once more|one more time|how (many times|often (do|must|should) i)",
+    r"|(as|like) i (said|told|asked)|(i|we)( have|.ve)? (already|always) (said|told|asked)",
+    r"|(i|we)( have|.ve)? told you|for the (second|third|fourth|fifth|last|hundredth) time",
+    r"|keep (saying|telling|asking|repeating|having to))\M",
     r"|(?<!\mtry )(?<!\mrun it )(?<!\mrun )\magain\M",
 );
 
@@ -62,15 +73,14 @@ impl crate::store::persistence::eval_repo::EvalDb<'_> {
                           AND t.opened_by = 'operator'
                           AND s.kind = 'interactive'
                           AND f.prompt_kind = 'genuine'
-                          AND (t.subject_agent IS NULL OR t.subject_agent = 'main')
                           AND length(t.user_prompt) <= 2000
                           AND t.user_prompt NOT LIKE '%[Image: source:%'
                           AND t.user_prompt NOT LIKE '%[Request interrupted by user]%'
                    ), sieved AS (
                        SELECT typed.*,
                               CASE WHEN length(words) < 400 AND words ~* $2 THEN 'slow_machine'
-                                   WHEN words ~* $3 THEN 'status'
-                                   WHEN words ~* $4 THEN 'go'
+                                   WHEN length(words) < 120 AND words ~* $3 THEN 'status'
+                                   WHEN length(words) < 80 AND words ~* $4 THEN 'go'
                                    WHEN length(words) BETWEEN 20 AND 1500 AND words ~* $5
                                        THEN 'again' END AS kind
                          FROM typed

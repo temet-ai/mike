@@ -65,7 +65,8 @@ impl crate::store::persistence::eval_repo::EvalDb<'_> {
                     WHERE t.created_at >= $1
                       AND f.prompt_kind = 'genuine'
                       AND t.reaction IN ('corrected', 'redirected')
-                      AND (t.subject_agent IS NULL OR t.subject_agent = 'main')
+                      AND (t.subject_agent IS NULL OR t.subject_agent = 'main'
+                           OR t.opened_by = 'operator')
                       AND t.user_prompt IS NOT NULL
                       AND length(t.user_prompt) BETWEEN $2 AND $3
                       AND t.user_prompt !~ '^[A-Za-z0-9_-]+\. Your (brief|handover) is saved at'

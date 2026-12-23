@@ -3,13 +3,14 @@ use std::time::Duration;
 use serde_json::json;
 use tokio::time::Instant;
 
+use super::beside_the_requests;
 use super::choose::Field;
+use super::compared::Compared;
 use super::pairs::{
     Answers, GROUP, MIN_SAME, POINT, Pair, QUESTION_SET, applied_score, asked_question, borderline,
     compose, questions, state,
 };
 use super::part::RepeatsSettings;
-use super::{Compared, beside_the_requests};
 use crate::llm::decisions;
 use crate::llm::decisions::point::{Asked, Decider, point_mode};
 use crate::llm::decisions::record::{DecisionMode, DecisionSubject};
@@ -23,6 +24,12 @@ use crate::store::persistence::{PersistError, PersistHandle};
 const CALLS_BEFORE_CHOOSING_AGAIN: usize = 8;
 const ASK_FOR: Duration = Duration::from_secs(2 * 60);
 const FAILURES_IN_A_ROW: usize = 2;
+
+enum Call {
+    Answered,
+    Failed,
+    NotCounted,
+}
 
 struct Asker {
     decider: Decider,
@@ -71,10 +78,14 @@ impl Judge {
                 .ask_todays_share(asker, compared, answers, threshold)
                 .await?;
         }
-        if self.applies {
-            answers.write_into(&compared.kept, &mut compared.sim, threshold);
+        if !self.applies {
+            return Ok(compared);
         }
-        Ok(compared)
+        beside_the_requests(move || {
+            answers.write_into(&compared.kept, &mut compared.sim, threshold);
+            compared
+        })
+        .await
     }
 
     async fn kept_answers(&self, kept: &[PushbackPrompt]) -> Result<Answers, PersistError> {
@@ -94,8 +105,6 @@ impl Judge {
         mut answers: Answers,
         threshold: f32,
     ) -> Result<(Compared, Answers), PersistError> {
-        let made = decisions::store(&self.persist).calls_today(POINT).await?;
-        let mut left = usize::try_from(asker.calls_per_day - made).unwrap_or(0);
         let until = Instant::now() + ASK_FOR;
         let mut pairs;
         (compared, answers, pairs) = beside_the_requests(move || {
@@ -105,7 +114,11 @@ impl Judge {
         })
         .await?;
         let mut failures = 0;
-        while left > 0 {
+        loop {
+            let left = self.calls_left_today(asker).await?;
+            if left == 0 {
+                break;
+            }
             if pairs.is_empty() {
                 (compared, answers, pairs) = beside_the_requests(move || {
                     let pairs = Field::of(&compared, &answers, threshold).next_pairs(&answers);
@@ -121,7 +134,7 @@ impl Judge {
                 if failures == FAILURES_IN_A_ROW || Instant::now() >= until {
                     return Ok((compared, answers));
                 }
-                let is_answered = self
+                let call = self
                     .ask(
                         &asker.decider,
                         &compared.kept,
@@ -130,11 +143,19 @@ impl Judge {
                         &mut answers,
                     )
                     .await?;
-                failures = if is_answered { 0 } else { failures + 1 };
-                left -= 1;
+                match call {
+                    Call::Answered => failures = 0,
+                    Call::Failed => failures += 1,
+                    Call::NotCounted => return Ok((compared, answers)),
+                }
             }
         }
         Ok((compared, answers))
+    }
+
+    async fn calls_left_today(&self, asker: &Asker) -> Result<usize, PersistError> {
+        let made = decisions::store(&self.persist).calls_today(POINT).await?;
+        Ok(usize::try_from(asker.calls_per_day - made).unwrap_or(0))
     }
 
     async fn ask(
@@ -144,7 +165,7 @@ impl Judge {
         pairs: &[Pair],
         threshold: f32,
         answers: &mut Answers,
-    ) -> Result<bool, PersistError> {
+    ) -> Result<Call, PersistError> {
         let group: Vec<(&PushbackPrompt, &PushbackPrompt)> =
             pairs.iter().map(|p| (&kept[p.i], &kept[p.j])).collect();
         let asked = decider
@@ -162,14 +183,19 @@ impl Judge {
         decider
             .mark(&asked, asked.composed(json!({ "score": score })), applied)
             .await;
-        let Some(same) = same else {
+        let is_answered = same.is_some();
+        if let Some(same) = same {
+            self.keep(&asked, &group, &same, answers).await?;
+        } else {
             for (a, b) in &group {
                 answers.add(&a.asked, &b.asked, None);
             }
-            return Ok(false);
-        };
-        self.keep(&asked, &group, &same, answers).await?;
-        Ok(true)
+        }
+        Ok(match (asked.record_id, is_answered) {
+            (None, _) => Call::NotCounted,
+            (Some(_), true) => Call::Answered,
+            (Some(_), false) => Call::Failed,
+        })
     }
 
     async fn keep(

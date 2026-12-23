@@ -118,3 +118,44 @@ fn next_pairs_of_go_aheads_take_the_answers_that_share_the_most_words() {
     assert!(asked.contains(&(0, 2)), "{asked:?}");
     assert!(asked.contains(&(1, 3)), "{asked:?}");
 }
+
+fn cosine_of(asks: &[usize]) -> Vec<(usize, usize, f32)> {
+    (0..asks.len())
+        .flat_map(|j| (0..j).map(move |i| (i, j)))
+        .map(|(i, j)| (i, j, if asks[i] == asks[j] { 0.65 } else { 0.4 }))
+        .collect()
+}
+
+#[test]
+fn next_pairs_of_one_kind_find_every_ask_in_it_and_not_the_newest_only() {
+    let asks: Vec<usize> = (0..15).map(|n| n % 5).chain([5, 6, 7]).collect();
+    let kept = (0..asks.len())
+        .map(|n| said(n as i64, &format!("message {n}"), Some(AskKind::Status)))
+        .collect();
+    let mut compared = compared(kept, &cosine_of(&asks));
+    let mut answers = Answers::default();
+
+    for _ in 0..asks.len() {
+        for (i, j) in next(&compared, &answers) {
+            let same = if asks[i] == asks[j] { 0.9 } else { 0.1 };
+            answer(&mut answers, &compared, (i, j), same);
+        }
+    }
+    let left_over = next(&compared, &answers);
+    answers.write_into(&compared.kept, &mut compared.sim, 0.84);
+
+    let sizes: Vec<usize> = star_groups(&compared.sim, 0.84)
+        .iter()
+        .map(Vec::len)
+        .collect();
+    assert_eq!(sizes, [3; 5]);
+    assert_eq!(left_over, []);
+}
+
+#[test]
+fn next_pairs_never_put_a_text_beside_itself() {
+    let kept = (0..3).map(|n| said(n, "status?", Some(AskKind::Status)));
+    let compared = compared(kept.collect(), &[]);
+
+    assert!(next(&compared, &Answers::default()).is_empty());
+}

@@ -154,7 +154,7 @@ fn write_into_marks_every_pair_of_the_two_texts_and_leaves_the_others() {
 }
 
 #[test]
-fn write_into_a_yes_brings_the_messages_grouped_with_either_but_no_refuted_one() {
+fn write_into_a_yes_brings_the_messages_grouped_with_either_and_leaves_a_no() {
     let said = [
         prompt(1, "map on the left"),
         prompt(2, "the map on the left"),

@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde_json::{Value, json};
 
+use super::compared::places_of_each_text;
 use crate::llm::decisions::Question;
 use crate::llm::decisions::point::{Asked, noul};
 use crate::store::persistence::improvement::repeats::PushbackPrompt;
@@ -151,10 +152,7 @@ impl Answers {
     }
 
     fn at_their_places(&self, kept: &[PushbackPrompt]) -> Vec<(usize, usize, f64)> {
-        let mut places: HashMap<&str, Vec<usize>> = HashMap::new();
-        for (at, prompt) in kept.iter().enumerate() {
-            places.entry(&prompt.asked).or_default().push(at);
-        }
+        let places = places_of_each_text(kept);
         let of = |text: &str| places.get(text).cloned().unwrap_or_default();
         self.0
             .iter()

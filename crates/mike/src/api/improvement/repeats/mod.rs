@@ -1,4 +1,5 @@
 mod choose;
+mod compared;
 mod group;
 mod judge;
 #[cfg(test)]
@@ -8,8 +9,6 @@ mod page_db_tests;
 mod pairs;
 mod part;
 mod renew;
-
-use std::collections::HashSet;
 
 use axum::Json;
 use axum::extract::{Query, State};
@@ -22,7 +21,8 @@ use uuid::Uuid;
 
 use crate::state::AppState;
 use crate::store::persistence::PersistError;
-use crate::store::persistence::improvement::repeats::{AskKind, PushbackPrompt};
+use crate::store::persistence::improvement::repeats::PushbackPrompt;
+use compared::Compared;
 
 pub(crate) use part::part;
 
@@ -119,62 +119,6 @@ fn item(p: &PushbackPrompt) -> RepeatItem {
         project_path: p.project_path.clone(),
         text: p.text.clone(),
         said_before: p.said_before.clone(),
-    }
-}
-
-const MACHINE_OPENERS: [&str; 8] = [
-    "Coordinator wake",
-    "coordinator wake",
-    "Acceptance seat",
-    "acceptance pass:",
-    "observer deep cycle",
-    "Stop hook feedback:",
-    "A session-scoped Stop hook",
-    "Output token limit hit",
-];
-
-fn is_machine_written(text: &str) -> bool {
-    let t = text.trim_start();
-    MACHINE_OPENERS.iter().any(|opener| t.starts_with(opener))
-}
-
-fn first_of_each_text_per_session(prompts: Vec<PushbackPrompt>) -> Vec<PushbackPrompt> {
-    let mut seen = HashSet::new();
-    let is_first: Vec<bool> = prompts
-        .iter()
-        .map(|p| !is_machine_written(&p.text) && seen.insert((p.session_id, p.asked.trim())))
-        .collect();
-    prompts
-        .into_iter()
-        .zip(is_first)
-        .filter_map(|(prompt, is_first)| is_first.then_some(prompt))
-        .collect()
-}
-
-struct Compared {
-    said: usize,
-    kept: Vec<PushbackPrompt>,
-    sim: Vec<Vec<f32>>,
-}
-
-impl Compared {
-    fn of(prompts: Vec<PushbackPrompt>) -> Self {
-        let said = prompts.len();
-        let kept = first_of_each_text_per_session(prompts);
-        let vectors: Vec<&[f32]> = kept.iter().map(|p| p.embedding.as_slice()).collect();
-        let mut sim = group::cosine_matrix(&vectors);
-        forget_likeness_of_goes(&kept, &mut sim);
-        Self { said, kept, sim }
-    }
-}
-
-fn forget_likeness_of_goes(kept: &[PushbackPrompt], sim: &mut [Vec<f32>]) {
-    let goes = (0..kept.len()).filter(|&i| kept[i].kind == Some(AskKind::Go));
-    for i in goes {
-        for j in (0..kept.len()).filter(|&j| j != i) {
-            sim[i][j] = 0.0;
-            sim[j][i] = 0.0;
-        }
     }
 }
 
@@ -426,6 +370,17 @@ mod tests {
         let out = compute(&prompts, now, 3, 2, 0.9);
         assert_eq!((out.turns, out.duplicates), (1, 3));
         assert!(out.groups.is_empty());
+    }
+
+    #[test]
+    fn compute_groups_the_same_words_before_they_have_a_vector() {
+        let now = Utc.with_ymd_and_hms(2026, 10, 16, 12, 0, 0).unwrap();
+        let said = |turn_id, day| PushbackPrompt {
+            embedding: Vec::new(),
+            ..prompt(turn_id, day, "ferry", "status?", [1.0, 0.0])
+        };
+        let r = compute(&[said(1, 2), said(2, 9), said(3, 14)], now, 12, 3, 0.84);
+        assert_eq!(r.groups[0].n, 3);
     }
 
     #[test]
