@@ -5,11 +5,10 @@ use uuid::Uuid;
 use super::block::KEEPER_MARKER_OPEN;
 use super::record::spawn_record;
 use super::supply::{Carrier, Supply, SupplyRequest, supply_decided};
-use crate::earlier_prompts;
 use crate::held_blocks::InContext;
 use crate::injection::Refusal;
 use crate::pipeline::{RequestStage, StageBody, StageContext, is_session_own_lane};
-use crate::reminders::session_lessons_query::recent_user_prompts;
+use crate::reminders::session_lessons_query::{captured_prompts, recent_user_prompts};
 use crate::store::models::{ReminderSource, SystemReminder};
 use crate::wire::manifest::AppliedStage;
 
@@ -117,8 +116,8 @@ fn carries_marker(body: &[u8]) -> bool {
     body.windows(marker.len()).any(|window| window == marker)
 }
 
-fn keeper_prompts(ctx: &StageContext<'_>, body: &[u8]) -> Vec<String> {
-    let captured = earlier_prompts::newest_first(ctx.session_id, RECENT_PROMPTS);
+async fn keeper_prompts(ctx: &StageContext<'_>, body: &[u8]) -> Vec<String> {
+    let captured = captured_prompts(ctx, RECENT_PROMPTS).await;
     recent_user_prompts(body, &captured, RECENT_PROMPTS).0
 }
 
@@ -126,7 +125,7 @@ async fn card(ctx: &StageContext<'_>, session: Uuid, body: &[u8]) -> Supply {
     if !super::deliver::gets_cards(ctx.state.persist(), session) {
         return Supply::default();
     }
-    let prompts = keeper_prompts(ctx, body);
+    let prompts = keeper_prompts(ctx, body).await;
     let Some((prompt, recent)) = prompts.split_first() else {
         return Supply::default();
     };

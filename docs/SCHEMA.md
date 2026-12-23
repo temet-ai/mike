@@ -803,7 +803,7 @@ sessions and rows expired more than an hour ago).
 | Column | Type | Purpose |
 |---|---|---|
 | `session_uuid` | `UUID NOT NULL` | |
-| `kind` | `TEXT NOT NULL` | `lesson_score`, `steer_debounce`, `verdict_deferred`, `roster_delivered`, `notices_seen`, `agent_lessons_client`, `agent_lessons_proxy`, `wake`, `filter_replay`, `client_take` (#631's), `lesson_decided`, `side_call_backoff` (#634, `20261216063404`), `lesson_choice` (#705, `20261231212403`: the rule that chose a lesson and its situation score), `earlier_prompts` (`20261231220000`: the last prompts typed in the session, newest first) |
+| `kind` | `TEXT NOT NULL` | `lesson_score`, `steer_debounce`, `verdict_deferred`, `roster_delivered`, `notices_seen`, `agent_lessons_client`, `agent_lessons_proxy`, `wake`, `filter_replay`, `client_take` (#631's), `lesson_decided`, `side_call_backoff` (#634, `20261216063404`), `lesson_choice` (#705, `20261231212403`: the rule that chose a lesson and its situation score) |
 | `subkey` | `TEXT NOT NULL` | Per kind: lesson id, `<steerer_id>:<topic>`, item id, agent type, source kind, take id, `<context_id>:<lesson_id>` (`lesson_decided`), `roster` (`side_call_backoff`), or `''` |
 | `value` | `JSONB NOT NULL` | |
 | `expires_at` | `TIMESTAMPTZ` | `wake` 5 min after the wake, `filter_replay` 1 h after last use, `verdict_deferred` the live item's lookback end (historical progress has no timer expiry) |

@@ -4,9 +4,9 @@ use uuid::Uuid;
 use super::block::Block;
 use super::record::spawn_record;
 use super::supply::{Carrier, SupplyRequest, supply_decided};
-use crate::earlier_prompts;
 use crate::session_state::actors::{self, Decision, PEOPLE_SEATS_AND_CODEX, Policy};
 use crate::state::AppState;
+use crate::store::RequestStore;
 use crate::store::persistence::PersistHandle;
 
 const RECENT_PROMPTS: usize = 3;
@@ -36,7 +36,8 @@ pub async fn card_for(state: &AppState, ask: &CardAsk<'_>) -> Option<Block> {
     if !gets_cards(state.persist(), ask.session) {
         return None;
     }
-    let recent = earlier_prompts::newest_first(&ask.session.to_string(), RECENT_PROMPTS);
+    let recent =
+        RequestStore::earlier_prompts(&state.store, &ask.session.to_string(), RECENT_PROMPTS).await;
     let snapshot = state.keeper_snapshot.load();
     let env = state.decision_env();
     let outcome = supply_decided(

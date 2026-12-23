@@ -1,6 +1,8 @@
 use serde::Deserialize;
 
 use crate::memory_keeper::resolve_text::typed_words;
+use crate::pipeline::StageContext;
+use crate::store::RequestStore;
 use serde_json::value::RawValue;
 
 #[derive(Deserialize)]
@@ -76,6 +78,10 @@ pub fn recent_user_prompts(body: &[u8], captured: &[String], limit: usize) -> (V
         }
     }
     (prompts, conversation.messages.len())
+}
+
+pub async fn captured_prompts(ctx: &StageContext<'_>, limit: usize) -> Vec<String> {
+    RequestStore::earlier_prompts(&ctx.state.store, ctx.session_id, limit).await
 }
 
 fn user_text(content: &RawValue) -> Option<String> {

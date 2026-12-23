@@ -33,7 +33,7 @@ async fn continuation_after(persist: &PersistHandle, first: i64) -> anyhow::Resu
 }
 
 #[tokio::test]
-async fn captured_continuation_reads_earlier_prompts_and_schedulers_from_the_database()
+async fn captured_retried_continuation_reads_each_earlier_prompt_once_and_the_scheduler()
 -> anyhow::Result<()> {
     let db = acquire_ephemeral_db()
         .await?
@@ -57,24 +57,20 @@ async fn captured_continuation_reads_earlier_prompts_and_schedulers_from_the_dat
     .bind(PROMPT)
     .execute(persist.pool())
     .await?;
-    let (second, body) = continuation_after(&persist, first).await?;
-
-    let session_db_id =
-        sqlx::query_scalar("SELECT session_id FROM requests.requests WHERE id = $1")
-            .bind(first)
-            .fetch_one(persist.pool())
-            .await?;
+    continuation_after(&persist, first).await?;
+    let (request_id, body) = continuation_after(&persist, first).await?;
     let arrival = Arrival {
-        session_db_id,
-        request_id: second,
+        request_id,
         body: &body,
     };
 
     let captured = super::captured(&persist, &arrival).await;
+    let latest = persist.latest_prompts(session.parse()?, 4).await?;
     let signals = crate::llm::text_origin::signals_with(&body, PROMPT, &captured);
     let prior = crate::llm::text_origin::prior_with(&body, &captured);
 
     assert_eq!(captured.prompts, vec![PROMPT.to_owned()]);
+    assert_eq!(latest, vec![PROMPT.to_owned()]);
     assert_eq!(signals.sent_before, 1);
     assert_eq!(signals.scheduled_by.as_deref(), Some("ScheduleWakeup"));
     assert_eq!(prior.user_message, PROMPT);

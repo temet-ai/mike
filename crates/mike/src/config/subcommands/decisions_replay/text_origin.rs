@@ -59,7 +59,6 @@ async fn ready(persist: &PersistHandle, record: Labelled) -> Option<Ready> {
         .flatten()?
         .bytes;
     let arrival = Arrival {
-        session_db_id: record.session_id.unwrap_or_default(),
         request_id: record.request_id?,
         body: &body,
     };

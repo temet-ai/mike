@@ -45,7 +45,6 @@ pub fn signals_with(body: &[u8], text: &str, captured: &Captured) -> Signals {
 }
 
 pub struct Arrival<'a> {
-    pub session_db_id: i64,
     pub request_id: i64,
     pub body: &'a [u8],
 }
@@ -59,8 +58,8 @@ pub async fn captured_before(
         return Captured::default();
     }
     let (prompts, scheduled, reply) = tokio::join!(
-        persist.prompts_before(arrival.session_db_id, arrival.request_id),
-        persist.scheduled_before(arrival.session_db_id, arrival.request_id),
+        persist.prompts_before(arrival.request_id),
+        persist.scheduled_before(arrival.request_id),
         continued_reply,
     );
     Captured {

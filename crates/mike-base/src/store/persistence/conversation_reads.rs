@@ -1,8 +1,11 @@
 use serde_json::Value;
+use uuid::Uuid;
 
 use super::assemble::assemble_message_json;
 use super::{PersistError, PersistHandle};
 use crate::store::thread_links::{FollowupAnswer, MAX_FOLLOWUPS};
+
+const EARLIER_PROMPTS_READ: i64 = 500;
 
 impl PersistHandle {
     pub async fn predecessor_reply(&self, request_id: i64) -> Result<Option<Value>, PersistError> {
@@ -20,19 +23,41 @@ impl PersistHandle {
         assemble_message_json(&self.pool, predecessor).await
     }
 
-    pub async fn prompts_before(
+    pub async fn latest_prompts(
         &self,
-        session_db_id: i64,
-        request_id: i64,
+        session: Uuid,
+        limit: usize,
     ) -> Result<Vec<String>, PersistError> {
         Ok(sqlx::query_scalar!(
             "SELECT r.human_prompt FROM requests.requests r
-              WHERE r.session_id = $1 AND r.id < $2
+              WHERE r.session_id = (SELECT id FROM sessions.sessions WHERE session_uuid = $1)
                 AND r.turn_origin_id IN (1, 6) AND r.claude_code_agent_id IS NULL
-                AND r.human_prompt <> ''
-              ORDER BY r.id DESC",
-            session_db_id,
+                AND NOT r.is_tool_loop AND r.human_prompt <> ''
+              GROUP BY r.human_prompt
+              ORDER BY max(r.id) DESC
+              LIMIT $2",
+            session,
+            i64::try_from(limit).unwrap_or(i64::MAX),
+        )
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    pub async fn prompts_before(&self, request_id: i64) -> Result<Vec<String>, PersistError> {
+        Ok(sqlx::query_scalar!(
+            "SELECT r.human_prompt
+               FROM requests.requests asked
+               JOIN requests.requests r ON r.session_id = asked.session_id AND r.id < asked.id
+              WHERE asked.id = $1
+                AND r.turn_origin_id IN (1, 6) AND r.claude_code_agent_id IS NULL
+                AND NOT r.is_tool_loop AND r.human_prompt <> ''
+                AND (r.human_prompt = asked.human_prompt
+                     AND r.predecessor_request_id = asked.predecessor_request_id) IS NOT TRUE
+              GROUP BY r.human_prompt, r.predecessor_request_id
+              ORDER BY max(r.id) DESC
+              LIMIT $2",
             request_id,
+            EARLIER_PROMPTS_READ,
         )
         .fetch_all(&self.pool)
         .await?)
@@ -40,15 +65,13 @@ impl PersistHandle {
 
     pub async fn scheduled_before(
         &self,
-        session_db_id: i64,
         request_id: i64,
     ) -> Result<Vec<(String, String)>, PersistError> {
         let rows = sqlx::query!(
             r#"SELECT u.tool_name, u.input->>'prompt' AS "prompt!" FROM tools.uses u
-              WHERE u.session_id = $1 AND u.request_id < $2
-                AND u.tool_name IN ('CronCreate', 'ScheduleWakeup')
+              WHERE u.session_id = (SELECT session_id FROM requests.requests WHERE id = $1)
+                AND u.request_id < $1 AND u.tool_name IN ('CronCreate', 'ScheduleWakeup')
                 AND u.input ? 'prompt'"#,
-            session_db_id,
             request_id,
         )
         .fetch_all(&self.pool)
