@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::state::AppState;
-use crate::store::persistence::test_support::{TestDbHandle, acquire_ephemeral_db, seed_project};
+use crate::store::persistence::test_support::{TestDb, TestDbHandle, seed_project};
 
 use super::*;
 
@@ -19,9 +19,20 @@ pub(crate) struct Fixture {
 }
 
 pub(crate) async fn fixture() -> anyhow::Result<Option<Fixture>> {
-    let Some(db) = acquire_ephemeral_db().await? else {
+    let Some(databases) = TestDb::bootstrap().await? else {
         return Ok(None);
     };
+    fixture_in(databases.acquire_shared().await?).await
+}
+
+pub(crate) async fn corpus_fixture() -> anyhow::Result<Option<Fixture>> {
+    let Some(databases) = TestDb::bootstrap().await? else {
+        return Ok(None);
+    };
+    fixture_in(databases.acquire_isolated().await?).await
+}
+
+async fn fixture_in(db: TestDbHandle) -> anyhow::Result<Option<Fixture>> {
     let handle = db.persist().await?;
     let project_path = format!("/tmp/find-text-{}", Uuid::new_v4());
     let project_id = seed_project(handle.pool(), &project_path).await?;
@@ -74,7 +85,8 @@ impl Fixture {
                 is_tool_loop, status_id, params, last_user_message, human_prompt,
                 turn_type_id, turn_origin_id, request_envelope, created_at
              )
-             SELECT $1, $2, rm.id, '/v1/messages', false, 0, false, rs.id, '{}'::jsonb,
+             SELECT $1, $2, rm.id, '/v1/messages', false, 0, false, rs.id,
+                    jsonb_build_object('thinking_enabled', false),
                     '', '', rtt.id, rto.id, $3, $4
              FROM requests.methods rm, requests.statuses rs,
                   requests.turn_types rtt, requests.turn_origins rto
