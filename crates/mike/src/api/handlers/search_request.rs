@@ -13,7 +13,10 @@ pub(crate) async fn find_text_named_source(
     params: &FindTextMatchParams<'_>,
 ) -> Result<Json<FindTextUnifiedResponse>, FindTextFailure> {
     let body = side_body(state, rid, params.source).await?;
-    let request = scoped_request(state, rid).await?;
+    let session_id = match held_request(state, rid).await {
+        Some(held) => held.session_id,
+        None => scoped_request(state, rid).await?.session_id,
+    };
     let side = scan_side(body.as_ref(), params);
     Ok(Json(FindTextUnifiedResponse {
         needle: params.needle.to_owned(),
@@ -21,7 +24,7 @@ pub(crate) async fn find_text_named_source(
         context_bytes: params.context_bytes,
         full_match_count: Some(side.count),
         matches_truncated: side.count > side.found.len() as u64,
-        matches: side_matches(rid, &request.session_id, params.source, side.found).collect(),
+        matches: side_matches(rid, &session_id, params.source, side.found).collect(),
         ..Default::default()
     }))
 }

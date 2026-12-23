@@ -141,14 +141,26 @@ async fn request_scope_with_a_response_still_in_flight_reports_it_as_not_searche
         json!({"needle": answered_only, "request_id": id}),
     )
     .await?;
+    let named = run_find(
+        &fx.state,
+        json!({"needle": PREFIX, "request_id": id, "source": "request_sent"}),
+    )
+    .await?;
     request.status = RequestStatus::Complete;
+    hold(&fx, request.clone()).await?;
+    let unwritten = run_find(&fx.state, json!({"needle": PREFIX, "request_id": id})).await?;
     request.response_body = Some(answered(&answered_only).into());
     hold(&fx, request).await?;
     let arrived = run_find(&fx.state, json!({"needle": PREFIX, "request_id": id})).await?;
 
     assert_eq!(matched_sources(&hit), [pair("request", "-sent")], "{hit}");
     assert_eq!(hit["matches"][0]["session_id"], json!(fx.session_uuid));
-    for answer in [&hit, &miss] {
+    assert_eq!(
+        matched_sources(&named),
+        [pair("request_sent", "-sent")],
+        "{named}"
+    );
+    for answer in [&hit, &miss, &unwritten] {
         assert_eq!(answer["scan_complete"], json!(false), "{answer}");
         assert_eq!(answer["full_match_count"], json!(null), "{answer}");
         let note = answer["coverage_note"].as_str().unwrap_or_default();
@@ -233,6 +245,26 @@ async fn pattern_needle_matches_as_plain_text_and_an_empty_answer_says_so() -> a
         );
     }
     assert!(plain.get("needle_note").is_none(), "{plain}");
+    fx.finish().await
+}
+
+#[tokio::test]
+async fn pattern_needle_echoed_only_by_an_earlier_search_call_keeps_the_pattern_note()
+-> anyhow::Result<()> {
+    let Some(mut fx) = fixture().await? else {
+        return Ok(());
+    };
+    let id = fx.add_request("{}").await?;
+    let earlier = json!({"type": "tool_use", "id": "toolu_echo1", "name": "mcp__mike__find_text",
+                         "input": {"needle": "one|two"}});
+    fx.add_message(id, 0, &json!({"role": "assistant", "content": [earlier]}))
+        .await?;
+
+    let answer = fx.find(json!({"needle": "one|two"})).await?;
+
+    assert_eq!(answer["matches"], json!([]), "{answer}");
+    assert_eq!(answer["own_search_matches_skipped"], json!(1), "{answer}");
+    assert!(answer["needle_note"].is_string(), "{answer}");
     fx.finish().await
 }
 
