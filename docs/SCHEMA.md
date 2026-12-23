@@ -3138,8 +3138,8 @@ pair for comparison; direction and kind come from `evidence_json`, the rationale
 by `crates/mike-lessons/src/lesson_relations/` (detection, rule-based and adjudicated pairs; the `lesson_relations`
 `llm.calls` role) through `store/persistence/lesson_relations.rs`, and at lesson write time by
 `store/persistence/lessons/write_time.rs` (`POST /api/lessons`, methods `write_time` and `rewritten`).
-Operator decisions arrive through `POST /api/memory/relations/{id}/confirm` and `/reject`; reads are
-`GET /api/memory/relations` and `GET /api/lessons/{id}/relations`; the nightly pass
+Operator decisions arrive through `POST /api/memory/relations/{id}/confirm` and `/reject`; the read is
+`GET /api/memory/relations`; the nightly pass
 (`lesson_worker/nightly.rs`, `apply_confirmed_lesson_relations`) acts on confirmed rows. Lesson files
 import relations through `project_knowledge/lesson_relations_import.sql`.
 

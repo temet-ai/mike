@@ -202,23 +202,3 @@ pub async fn reject_lesson_relation(
         .map(Json)
         .map_err(relation_decision_error_response)
 }
-
-pub async fn list_lesson_relations_for_lesson(
-    State(state): State<AppState>,
-    Path(lesson_id): Path<i64>,
-) -> Result<Json<Vec<LessonRelationDto>>, Response> {
-    let Some(handle) = state.persist() else {
-        return Err(persist_unavailable_response());
-    };
-    let rows = handle
-        .lessons()
-        .list_relations_for_lesson(lesson_id)
-        .await
-        .map_err(|e| {
-            tracing::warn!(lesson_id, error = %e, "list_lesson_relations_for_lesson: query failed");
-            persist_error_response(e)
-        })?;
-    Ok(Json(
-        rows.into_iter().map(LessonRelationDto::from).collect(),
-    ))
-}

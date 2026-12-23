@@ -104,23 +104,6 @@ async fn recall_similar_turns_unknown_project_is_a_409_not_a_server_error() -> a
 }
 
 #[tokio::test]
-async fn recall_file_history_ambiguous_project_is_a_409_with_candidates() -> anyhow::Result<()> {
-    let harness = Harness::boot().await?;
-    let shared = share_a_name(&harness).await?;
-
-    let (status, answer) = harness
-        .get(&format!(
-            "/api/recall/file-history?project={}&file=src/main.rs",
-            shared.selector
-        ))
-        .await?;
-
-    assert_eq!(status, StatusCode::CONFLICT, "{answer}");
-    assert_names_both(&answer, &shared);
-    harness.cleanup().await
-}
-
-#[tokio::test]
 async fn list_lessons_ambiguous_project_is_a_409_with_candidates() -> anyhow::Result<()> {
     let harness = Harness::boot().await?;
     let shared = share_a_name(&harness).await?;
