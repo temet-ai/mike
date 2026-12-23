@@ -291,7 +291,9 @@ reads `CARGO_MANIFEST_DIR` stay keyed to their checkout.
 > **Being measured again, 03:50 UTC on 23 December; the decision below is open.** On main with #898, each once and
 > clean, with mbx 2.5.1: from scratch 1,024 s, a new second checkout 21 s, the first checkout takes in #879 543 s,
 > **the second checkout takes it in after that 10 s (46 crates restored, none compiled)**, the first edit after the
-> merge 83 s. Two builds at once, and all of it with mbx 1.22.0, are still missing.
+> merge 83 s. Two builds at once in one checkout, after one more edit: 91 s for the first session, 587 s for the
+> second, which compiled all 64 of mike's own crates and tests again and took 18 GB of disk. All of it with mbx
+> 1.22.0 is still missing.
 >
 > - The slow second checkout after #878 below comes from a fault that both versions have: a crate that gained or lost
 >   a source file, and no `.sql` file, is not restored in a checkout that built it before. 23 of the last 60 merges
@@ -303,7 +305,7 @@ reads `CARGO_MANIFEST_DIR` stay keyed to their checkout.
 > - Swapping the mbx binary compiles nothing in a build folder that exists. Only the first new checkout on a machine
 >   builds from scratch.
 >
-> To carry on: `git cherry-pick 887cf2ad6` on 97ccd90a1 (tag `before`) and on c2062db79 (tag `after`), three one-word edits in `crates/mike-features/src/analysis/phrase_worker.rs` on top of `after` (tags `e1` to `e3`), then `OUT=<new folder> MBX_BIN=<mbx 1.22.0> scripts/mbx-trial/after-merge.sh a@before b@before a@after+s2 b@after+s2 a@e1+s3 a@e2+s4+s5 a@e3+s6`; for the upgrade the same with mbx 2.5.1, from a checkout with `git revert --no-commit 44698d917`.
+> To carry on: `git cherry-pick 887cf2ad6` on 97ccd90a1 (tag `before`) and on c2062db79 (tag `after`), three one-word edits in `crates/mike-features/src/analysis/phrase_worker.rs` on top of `after` (tags `e1` to `e3`), then `OUT=<new folder> MBX_BIN=<mbx 1.22.0> scripts/mbx-trial/after-merge.sh a@before b@before a@after+s2 b@after+s2 a@e1+s3 a@e2+s4+s5 a@e3+s6` (60 GB of free disk; the two builds at once take 18 of it with mbx 2.5.1); for the upgrade the same with mbx 2.5.1, from a checkout with `git revert --no-commit 44698d917`.
 
 #887 gave every session one build directory. The question was whether mbx 2.5.1 on top of it is worth a build
 from scratch on every machine. The bar was a quarter saved in each of three cases: an edit, a merge, and a
