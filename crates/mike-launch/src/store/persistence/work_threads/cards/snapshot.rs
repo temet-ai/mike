@@ -66,9 +66,10 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
                        SELECT x.thread_id,
                               array_agg(DISTINCT x.session_uuid) AS sessions,
                               array_agg(DISTINCT ss.cwd) FILTER (
-                                  WHERE ss.cwd IS NOT NULL
-                                    AND (l.parent_location_uuid IS NOT NULL
-                                         OR ss.cwd ~ '/\.claude/worktrees/[^/]')) AS worktree_dirs
+                                  WHERE ss.cwd ~ 'worktrees/[^/]'
+                                     OR l.parent_location_uuid IS NOT NULL
+                                        AND (ss.cwd = l.root_path
+                                             OR starts_with(ss.cwd, l.root_path || '/'))) AS worktree_dirs
                          FROM work.thread_sessions x
                          JOIN open_threads o ON o.id = x.thread_id
                          LEFT JOIN sessions.sessions ss ON ss.session_uuid = x.session_uuid

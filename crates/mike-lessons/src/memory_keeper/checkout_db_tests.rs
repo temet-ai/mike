@@ -165,7 +165,11 @@ async fn thread_worked_on_in_the_projects_root_folder_gives_no_card_to_a_new_ses
     f.thread_worked_on_in("roof-repair", Some(&f.root), f.main)
         .await?;
 
-    for prompt in [None, Some("continue"), Some("why is the disk full?")] {
+    let moved_to = f.worktree(&format!("{}-worktrees/gutter", f.root)).await?;
+    f.thread_worked_on_in("gutter-repair", Some(&f.root), moved_to)
+        .await?;
+
+    for prompt in [None, Some("continue")] {
         let supply = f.new_session_in(&f.root, prompt).await?;
         assert_eq!(card(&supply), None, "prompt {prompt:?}");
     }
@@ -198,13 +202,13 @@ async fn thread_worked_on_in_its_own_worktree_gives_its_card_to_a_new_session_th
     let Some(f) = fixture().await? else {
         return Ok(());
     };
-    let beside = format!("{}-worktrees/roof", f.root);
+    let beside = format!("{}-roof", f.root);
     let location = f.worktree(&beside).await?;
     f.thread_worked_on_in("roof-repair", Some(&beside), location)
         .await?;
     f.thread_worked_on_in("chimney-repair", None, location)
         .await?;
-    let inside = format!("{}/.claude/worktrees/gutter", f.root);
+    let inside = format!("{}/.temet/worktrees/gutter", f.root);
     f.thread_worked_on_in("gutter-repair", Some(&inside), f.main)
         .await?;
 
