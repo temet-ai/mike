@@ -4,6 +4,7 @@ WITH supplied AS MATERIALIZED (
      WHERE i.supplied_at >= $2
        AND i.supplied_at < $3
        AND i.item_kind <> 'topic'
+       AND i.session_id <> ALL($7::bigint[])
 ),
 supplied_to AS MATERIALIZED (
     SELECT s.id, s.session_uuid,
@@ -14,8 +15,9 @@ supplied_to AS MATERIALIZED (
        AND coalesce(s.kind, 'unknown') = ANY($4::text[])
 ),
 pending AS MATERIALIZED (
-    -- An item that has its answer is asked again only while its session is active;
-    -- supply_verdict_history has its own small budget for the rest.
+    -- An item that has its answer is asked again only while its session is active.
+    -- supply_verdict_history asks again about verdicts of an older question set, on its
+    -- own small budget; an unsure answer of a quiet session stands.
     SELECT i.*, m.value AS memo, old.supplied_item_id IS NOT NULL AS has_verdict, known.answered
       FROM supplied i
       JOIN supplied_to s ON s.id = i.session_id
