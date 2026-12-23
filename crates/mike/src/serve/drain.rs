@@ -1,13 +1,28 @@
+use std::sync::Arc;
 use std::time::Duration;
 
+use tokio::sync::RwLock;
 use tokio_util::task::TaskTracker;
+
+use crate::store::RequestStore;
 
 pub(super) const TRACKER_DRAIN_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum DrainOutcome {
+pub(crate) enum DrainOutcome {
     Completed,
     TimedOut { unfinished_tasks: usize },
+}
+
+pub(crate) async fn finish_captures(
+    store: &Arc<RwLock<RequestStore>>,
+    tracker: TaskTracker,
+    limit: Duration,
+) -> DrainOutcome {
+    RequestStore::write_held_requests_at_shutdown(store).await;
+    let drained = drain_tracker(tracker, limit).await;
+    RequestStore::write_open_requests_at_shutdown(store).await;
+    drained
 }
 
 pub(super) async fn drain_tracker(tracker: TaskTracker, limit: Duration) -> DrainOutcome {
