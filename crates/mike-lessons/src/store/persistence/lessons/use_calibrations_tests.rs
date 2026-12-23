@@ -81,10 +81,11 @@ async fn outcome_counts_return_not_applicable_and_judged_all() -> anyhow::Result
 #[tokio::test]
 async fn judged_supply_without_a_recorded_fan_takes_it_from_the_call_that_supplied_it()
 -> anyhow::Result<()> {
-    let f = SituationFixture::isolated().await?;
+    let f = SituationFixture::shared().await?;
     let lesson = f.lesson("asked with four others").await?;
     f.judged(lesson, 0, "used", None).await?;
-    sqlx::query("UPDATE memory.supplied_items SET score = 0.4")
+    sqlx::query("UPDATE memory.supplied_items SET score = 0.4 WHERE lesson_id = $1")
+        .bind(lesson)
         .execute(f.handle.pool())
         .await?;
     sqlx::query(
@@ -95,13 +96,16 @@ async fn judged_supply_without_a_recorded_fan_takes_it_from_the_call_that_suppli
                 'supplied'
            FROM memory.supplied_items i,
                 (VALUES (interval '2 seconds', 1), (interval '1 second', 0),
-                        (interval '1 hour', 3)) AS ago(before, supplied)",
+                        (interval '1 hour', 3)) AS ago(before, supplied)
+          WHERE i.lesson_id = $1",
     )
+    .bind(lesson)
     .execute(f.handle.pool())
     .await?;
-    let judged = f.handle.lessons().judged_lesson_supplies().await?;
+    let mut judged = f.handle.lessons().judged_lesson_supplies().await?;
+    judged.retain(|supply| supply.lesson_id == lesson);
     assert_eq!(judged.len(), 1);
     assert_eq!((judged[0].fan, judged[0].by_jev), (Some(5), false));
     assert!(judged[0].chosen);
-    f.db.cleanup().await
+    Ok(())
 }
