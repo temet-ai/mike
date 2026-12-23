@@ -1,4 +1,5 @@
 import type { RepeatGroup, RepeatItem, RepeatsResponse } from '$lib/api/improvement';
+import { NO_PROJECT_PATH } from '$lib/projectNames.svelte';
 
 /*
  * "What you keep saying" fixtures: four groups taken from the captured data of 2026-10-16, with
@@ -33,13 +34,17 @@ function weeklyOf(items: RepeatItem[]): number[] {
 	return weekly;
 }
 
+function pathOf(project: string): string {
+	return project === NO_PROJECT_PATH ? project : `/home/operator/${project}`;
+}
+
 function group(id: number, live: boolean, projects: string[], items: RepeatItem[]): RepeatGroup {
 	return {
 		id,
 		n: items.length,
 		first_at: items[0]!.at,
 		last_at: items.at(-1)!.at,
-		projects,
+		projects: projects.map(pathOf),
 		weekly: weeklyOf(items),
 		live,
 		items
@@ -47,7 +52,7 @@ function group(id: number, live: boolean, projects: string[], items: RepeatItem[
 }
 
 function item(turn_id: number, session_id: string, at: string, project: string, text: string) {
-	return { turn_id, session_id, at, project, text } satisfies RepeatItem;
+	return { turn_id, session_id, at, project_path: pathOf(project), text } satisfies RepeatItem;
 }
 
 const COORDINATE = group(

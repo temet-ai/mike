@@ -50,6 +50,7 @@
 	import { formatRelative, formatClockAbsolute } from '$lib/time';
 	import { deriveSessionActivity } from '$lib/sessionActivity';
 	import type { SessionSummary } from '$lib/types';
+	import { projectNames } from '$lib/projectNames.svelte';
 
 	let { store, mode, onOpenSession, expandHref, collapseHref, fetchSession }: EmbeddingGraphProps =
 		$props();
@@ -501,7 +502,7 @@
 					<dl class="eg-details__grid">
 						{#if selected.projectPath}
 							<dt>Project</dt>
-							<dd>{selected.projectPath}</dd>
+							<dd>{projectNames.label(selected.projectPath)}</dd>
 						{/if}
 						<dt>Outcome</dt>
 						<dd>{graphOutcomeLabel(selected.outcome)}</dd>

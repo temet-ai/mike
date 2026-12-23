@@ -292,8 +292,8 @@
 		);
 		await expect(iosRow).toHaveAttribute('title', 'mobile/storefront/ios-app');
 		expect(clusterHeader).toHaveAttribute('aria-hidden', 'true');
-		await expect(iosRow).toHaveAttribute('aria-label', 'mobile/storefront/ios-app');
-		await expect(androidRow).toHaveAttribute('aria-label', 'mobile/storefront/android-app');
+		await expect(iosRow).toHaveAttribute('aria-label', 'ios-app');
+		await expect(androidRow).toHaveAttribute('aria-label', 'android-app');
 		expect(within(pinnedSection).queryByText('standalone')).toBeNull();
 		const watchtowerRow = canvasElement.querySelector(
 			'[data-project-path="standalone/watchtower"]'
@@ -483,8 +483,9 @@
 		expect(canvas.queryByRole('button', { name: /folder am-ledger-clerk/i })).toBeNull();
 
 		await expect(canvas.getByText(/no resolvable real project path/i)).toBeInTheDocument();
-		await expect(canvas.getAllByText('Unknown')).toHaveLength(3);
-		await expect(canvas.getByText('(no project)')).toBeInTheDocument();
+		for (const name of ['No project', 'spawn-test', 'tmp.qXWuJ926d2']) {
+			await expect(canvas.getByText(name)).toBeInTheDocument();
+		}
 		await expect(
 			canvas.getByText('d309b653-5065-466a-bf4b-9f82bff2fd49/scratchpad/spawn-test')
 		).toBeInTheDocument();
@@ -493,7 +494,7 @@
 		).toBeInTheDocument();
 
 		const noProjectRow = canvas
-			.getByText('(no project)')
+			.getByText('No project')
 			.closest('[data-slot="project-row"]') as HTMLElement;
 		await expect(noProjectRow).toHaveAttribute('href', '/projects/uuid-no-project');
 

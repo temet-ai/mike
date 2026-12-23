@@ -38,7 +38,7 @@ pub(crate) struct RepeatItem {
     pub turn_id: i64,
     pub session_id: Uuid,
     pub at: DateTime<Utc>,
-    pub project: String,
+    pub project_path: String,
     pub text: String,
 }
 
@@ -103,19 +103,12 @@ fn error(status: StatusCode, message: String) -> Response {
     (status, Json(json!({ "error": message }))).into_response()
 }
 
-fn project_name(path: &str) -> String {
-    path.rsplit('/')
-        .find(|part| !part.is_empty())
-        .unwrap_or("(no project)")
-        .to_owned()
-}
-
 fn item(p: &PushbackPrompt) -> RepeatItem {
     RepeatItem {
         turn_id: p.turn_id,
         session_id: p.session_id,
         at: p.at,
-        project: project_name(&p.project_path),
+        project_path: p.project_path.clone(),
         text: p.text.clone(),
     }
 }
@@ -154,10 +147,7 @@ fn build_group(
     let mut ordered: Vec<&PushbackPrompt> = members.iter().map(|&i| prompts[i]).collect();
     ordered.sort_by_key(|p| (p.at, p.turn_id));
     let ats: Vec<DateTime<Utc>> = ordered.iter().map(|p| p.at).collect();
-    let mut projects: Vec<String> = ordered
-        .iter()
-        .map(|p| project_name(&p.project_path))
-        .collect();
+    let mut projects: Vec<String> = ordered.iter().map(|p| p.project_path.clone()).collect();
     projects.sort();
     projects.dedup();
     let first_at = ats[0];
@@ -322,10 +312,13 @@ mod tests {
         assert_eq!(out.groups.len(), 1);
         let g = &out.groups[0];
         assert_eq!((g.id, g.n), (1, 3));
-        assert_eq!(g.projects, vec!["gg", "mike"]);
+        assert_eq!(
+            g.projects,
+            vec!["/mnt/data/projects/gg", "/mnt/data/projects/mike"]
+        );
         assert!(g.live);
         assert_eq!(g.weekly, vec![1, 1]);
-        assert_eq!(g.items[0].project, "gg");
+        assert_eq!(g.items[0].project_path, "/mnt/data/projects/gg");
     }
 
     #[test]
@@ -406,8 +399,15 @@ mod tests {
     }
 
     #[test]
-    fn project_name_takes_the_last_path_part() {
-        assert_eq!(project_name("/mnt/data/projects/gg/"), "gg");
-        assert_eq!(project_name(""), "(no project)");
+    fn compute_two_projects_in_folders_of_one_name_stay_two() {
+        let now = Utc.with_ymd_and_hms(2026, 10, 16, 12, 0, 0).unwrap();
+        let prompts = vec![
+            prompt(1, 15, "harbour/docs", "write it plainly", [1.0, 0.0]),
+            prompt(2, 15, "ferry/docs", "write this plainly", [1.0, 0.02]),
+            prompt(3, 15, "ferry/docs", "plainly, please", [1.0, 0.04]),
+        ];
+        let out = compute(&prompts, now, 4, 3, 0.9);
+        assert_eq!(out.groups.len(), 1);
+        assert_eq!(out.groups[0].projects.len(), 2);
     }
 }

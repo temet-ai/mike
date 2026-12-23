@@ -2,6 +2,7 @@
 	import { AlertCircle, CheckCircle2, FolderGit2 } from '@lucide/svelte';
 	import { Button } from '$lib/components/ui/button';
 	import { assignSessionProject } from '$lib/api';
+	import { projectNames } from '$lib/projectNames.svelte';
 	import type { FleetProjectSummary } from '$lib/fleet/types';
 	import type { SessionProjectAssignmentResponse } from '$lib/types';
 
@@ -128,7 +129,7 @@
 			>
 				{#each projects as project (project.project_path)}
 					<option value={project.project_path}>
-						{project.custom_name ? `${project.custom_name} — ` : ''}{project.project_path}
+						{projectNames.name(project)} — {projectNames.place(project) ?? 'in no folder'}
 					</option>
 				{/each}
 				<option value={MANUAL_VALUE}>Enter another repository root</option>
@@ -178,7 +179,9 @@
 			>
 				<CheckCircle2 class="mt-0.5 shrink-0" size={14} aria-hidden="true" />
 				<span class="min-w-0 break-all">
-					Session assigned to <code class="text-[var(--text-strong)]">{assignedProject}</code>.
+					Session assigned to <code class="text-[var(--text-strong)]">
+						{projectNames.label(assignedProject)}
+					</code>.
 				</span>
 			</div>
 		{/if}

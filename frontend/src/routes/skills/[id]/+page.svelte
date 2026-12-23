@@ -27,6 +27,7 @@ reviewer's evidence, loads since it was written, and the user's decision.
 		retirementSentence
 	} from '$lib/components/skills/skillEvidenceText';
 	import { editSkillDraft, restoreSkill, retireSkill, reviewSkillDraft } from '$lib/api/skills';
+	import { projectNames } from '$lib/projectNames.svelte';
 	import type { SkillDraftPageData } from './+page';
 
 	const { data }: { data: SkillDraftPageData } = $props();
@@ -116,7 +117,7 @@ reviewer's evidence, loads since it was written, and the user's decision.
 			<PageIntro
 				title={draft.folder}
 				level="h1"
-				description={`Revision ${draft.revision} of this skill for ${draft.project_path}, written ${new Date(draft.created_at).toLocaleString()} from ${draft.lesson_ids.length} lessons.`}
+				description={`Revision ${draft.revision} of this skill for ${projectNames.label(draft.project_path)}, written ${new Date(draft.created_at).toLocaleString()} from ${draft.lesson_ids.length} lessons.`}
 			>
 				{#snippet actions()}
 					{#if detail.folder}<SkillStateBadge state={detail.folder.state} />{/if}

@@ -15,6 +15,7 @@ is always reserved.
 	import EvalQuote from '$lib/components/eval/EvalQuote.svelte';
 	import { formatWhen } from '$lib/components/eval/evalReview';
 	import type { RepeatGroup } from '$lib/api/improvement';
+	import { projectNames } from '$lib/projectNames.svelte';
 	import {
 		issueBody,
 		issueHref,
@@ -67,7 +68,7 @@ is always reserved.
 				<dt>When</dt>
 				<dd>{spanText(group, now)}</dd>
 				<dt>Projects</dt>
-				<dd>{group.projects.join(', ')}</dd>
+				<dd>{group.projects.map((path) => projectNames.label(path)).join(', ')}</dd>
 			</dl>
 			<div class="ra-weeks">
 				<div class="ra-grid" aria-hidden="true">
@@ -95,7 +96,7 @@ is always reserved.
 				{#each group.items as item (item.turn_id)}
 					<li class="ra-item">
 						<p class="ra-item-meta">
-							{formatWhen(item.at)} · {item.project} ·
+							{formatWhen(item.at)} · {projectNames.label(item.project_path)} ·
 							<a class="ra-link" href={resolve(`sessions/${encodeURIComponent(item.session_id)}`)}>
 								Open the session <ArrowUpRight size={12} aria-hidden="true" />
 							</a>

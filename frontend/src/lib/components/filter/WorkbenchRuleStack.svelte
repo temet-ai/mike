@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { Plus } from '@lucide/svelte';
-	import type { FilterAction, FilterRuleDto, ProjectSummaryDto } from '$lib/types';
+	import type { FilterAction, FilterRuleDto } from '$lib/types';
+	import { projectNames } from '$lib/projectNames.svelte';
 	import FilterRuleForm from './FilterRuleForm.svelte';
 	import WorkbenchRuleCard from './WorkbenchRuleCard.svelte';
 	import WorkbenchOtherPromptRow from './WorkbenchOtherPromptRow.svelte';
@@ -35,8 +36,6 @@
 		/** The workbench's picked project (null = Global) and the known project list, both
 		 *  needed to label edits "Global"/"<project name>" and group other-project edits. */
 		pickedProject?: string | null;
-		pickedProjectName?: string | null;
-		projects?: readonly ProjectSummaryDto[];
 	}
 
 	let {
@@ -53,9 +52,7 @@
 		onAsk,
 		onShowInPrompt,
 		onToggleCollapse,
-		pickedProject = null,
-		pickedProjectName = null,
-		projects = []
+		pickedProject = null
 	}: Props = $props();
 
 	const OTHER_PROMPTS_COLLAPSE_KEY = 'proxy-inspector:filter-workbench-other-prompts-collapsed';
@@ -163,9 +160,7 @@
 
 	const otherGroups = $derived(groupOtherPromptRules(remainderRules, catalogueClasses));
 	const noMatchRules = $derived(rulesMatchingNoPrompt(remainderRules, otherGroups));
-	const otherProjectGroups = $derived(
-		groupRulesByOtherProject(displayRules, pickedProject, projects)
-	);
+	const otherProjectGroups = $derived(groupRulesByOtherProject(displayRules, pickedProject));
 	const otherCount = $derived(
 		remainderRules.length + otherProjectGroups.reduce((n, g) => n + g.rules.length, 0)
 	);
@@ -254,7 +249,6 @@
 										{onAsk}
 										{onShowInPrompt}
 										workbenchProjectPath={pickedProject}
-										workbenchProjectName={pickedProjectName}
 									/>
 								</div>
 							{/each}
@@ -274,9 +268,13 @@
 				</button>
 				{#if otherPromptsOpen}
 					{#each otherProjectGroups as group (group.projectPath)}
+						{@const apart = projectNames.apart(group.projectPath)}
 						<div class="wb-other-group" data-slot="workbench-other-project-group">
-							<h4 class="wb-other-group__heading">{group.projectName}</h4>
-							<div role="list" aria-label={group.projectName}>
+							<h4 class="wb-other-group__heading">
+								{projectNames.name(group.projectPath)}
+								{#if apart !== null}<span class="wb-other-group__place">{apart}</span>{/if}
+							</h4>
+							<div role="list" aria-label={projectNames.label(group.projectPath)}>
 								{#each group.rules as rule (rule.id)}
 									<div role="listitem">
 										<WorkbenchOtherPromptRow {rule} latestRequestId={null} />
@@ -500,5 +498,10 @@
 		text-transform: uppercase;
 		letter-spacing: 0.05em;
 		color: var(--text-3);
+	}
+	.wb-other-group__place {
+		text-transform: none;
+		letter-spacing: normal;
+		overflow-wrap: anywhere;
 	}
 </style>

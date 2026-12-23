@@ -1,0 +1,193 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT\n             p.id AS \"project_id!\",\n             p.project_uuid AS \"project_uuid!\",\n             p.project_path AS \"project_path!\",\n             COALESCE(sess_agg.session_count, 0) AS \"session_count!\",\n             COALESCE(req_agg.request_count, 0)  AS \"request_count!\",\n             p.first_seen AS \"first_seen!\",\n             p.last_seen AS \"last_seen!\",\n             p.pinned AS \"pinned!\",\n             p.ttl_override,\n             p.pin_created_at,\n             p.ttl_override_set_at,\n             p.custom_name,\n             p.display_name AS \"display_name!\",\n             place.root_path AS \"root_path?\",\n             COALESCE(home.name, place.machine_name) AS \"machine_name?\",\n             home.machine_uuid AS \"home_of?\"\n         FROM projects.projects p\n         LEFT JOIN projects.machines home ON p.project_path = 'machine:' || home.machine_uuid\n         LEFT JOIN (\n             SELECT l.project_id, l.root_path, m.name AS machine_name\n             FROM projects.locations l\n             JOIN projects.machines m ON m.machine_uuid = l.machine_uuid\n             WHERE l.project_id = $1\n             ORDER BY l.gone_at IS NOT NULL, l.parent_location_uuid IS NOT NULL,\n                      l.last_seen DESC, l.location_uuid\n             LIMIT 1\n         ) place ON place.project_id = p.id\n         LEFT JOIN (\n             SELECT project_id, COUNT(*) AS session_count\n             FROM sessions.sessions\n             WHERE project_id = $1\n             GROUP BY project_id\n         ) sess_agg ON sess_agg.project_id = p.id\n         LEFT JOIN (\n             SELECT s.project_id, COUNT(r.id) AS request_count\n             FROM sessions.sessions s\n             JOIN requests.requests r ON r.session_id = s.id\n             WHERE s.project_id = $1\n             GROUP BY s.project_id\n         ) req_agg ON req_agg.project_id = p.id\n         WHERE p.id = $1 AND p.id <> projects.sentinel_id()",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "project_id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "projects.projects",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "project_uuid!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "projects.projects",
+            "name": "project_uuid"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "project_path!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "projects.projects",
+            "name": "project_path"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "session_count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "request_count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "first_seen!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "projects.projects",
+            "name": "first_seen"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "last_seen!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "projects.projects",
+            "name": "last_seen"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "pinned!",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "projects.projects",
+            "name": "pinned"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "ttl_override",
+        "type_info": "Interval",
+        "origin": {
+          "Table": {
+            "table": "projects.projects",
+            "name": "ttl_override"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "pin_created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "projects.projects",
+            "name": "pin_created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "ttl_override_set_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "projects.projects",
+            "name": "ttl_override_set_at"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "custom_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "projects.projects",
+            "name": "custom_name"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "display_name!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "projects.projects",
+            "name": "display_name"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "root_path?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "projects.locations",
+            "name": "root_path"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "machine_name?",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 15,
+        "name": "home_of?",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "projects.machines",
+            "name": "machine_uuid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      null,
+      null,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      null,
+      false
+    ]
+  },
+  "hash": "24e7b435a2e6d7408c27789bb24c6c8c619709b12073ec0d8cbc90cb095ba04e"
+}

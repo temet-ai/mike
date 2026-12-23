@@ -215,7 +215,7 @@ describe('activeScopeRules', () => {
 });
 
 describe('groupRulesByOtherProject', () => {
-	it('groups rules scoped to a project other than the picked one, named from the projects list', () => {
+	it('groups rules scoped to a project other than the picked one', () => {
 		const a = buildFilterRule({ id: 'a1', project_path: '/mnt/data/projects/alpha' });
 		const b1 = buildFilterRule({ id: 'b1', project_path: '/mnt/data/projects/beta' });
 		const b2 = buildFilterRule({ id: 'b2', project_path: '/mnt/data/projects/beta' });
@@ -224,29 +224,19 @@ describe('groupRulesByOtherProject', () => {
 
 		const groups = groupRulesByOtherProject(
 			[a, b1, b2, global, picked],
-			'/mnt/data/projects/picked',
-			[
-				{ project_path: '/mnt/data/projects/alpha', custom_name: 'Alpha' },
-				{ project_path: '/mnt/data/projects/beta', custom_name: null }
-			]
+			'/mnt/data/projects/picked'
 		);
 
 		expect(groups).toHaveLength(2);
-		expect(groups[0]).toMatchObject({
-			projectPath: '/mnt/data/projects/alpha',
-			projectName: 'Alpha'
-		});
+		expect(groups[0]?.projectPath).toBe('/mnt/data/projects/alpha');
 		expect(groups[0]?.rules.map((r) => r.id)).toEqual(['a1']);
-		expect(groups[1]).toMatchObject({
-			projectPath: '/mnt/data/projects/beta',
-			projectName: '/mnt/data/projects/beta'
-		});
+		expect(groups[1]?.projectPath).toBe('/mnt/data/projects/beta');
 		expect(groups[1]?.rules.map((r) => r.id)).toEqual(['b1', 'b2']);
 	});
 
 	it('is empty when nothing is scoped to another project', () => {
 		const global = buildFilterRule({ id: 'g1', project_path: null });
 		const picked = buildFilterRule({ id: 'p1', project_path: '/mnt/data/projects/picked' });
-		expect(groupRulesByOtherProject([global, picked], '/mnt/data/projects/picked', [])).toEqual([]);
+		expect(groupRulesByOtherProject([global, picked], '/mnt/data/projects/picked')).toEqual([]);
 	});
 });

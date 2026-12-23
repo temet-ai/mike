@@ -161,11 +161,13 @@ built_in_minutes() {
   [[ -n "$(recent_files "$1" -mmin -"$2")" ]]
 }
 
-# The nightly test run and the deploy builds (deploy, and deploy-<target> on deus) keep their build folders warm between runs,
-# which may be more than a day apart; they are kept under the cap, never emptied.
+# The nightly test run, the tests compiled for new checkouts (scripts/warm-checkouts) and the deploy
+# builds (deploy, and deploy-<target> on deus) keep their build folders between runs, which may be
+# more than a day apart; they are kept under the cap, never emptied.
 warm() {
   case "$1" in
     */.claude/worktrees/nightly/target | */.claude/worktrees/nightly/target/* | \
+      */.claude/worktrees/warm/target | */.claude/worktrees/warm/target/* | \
       */.claude/worktrees/deploy/target | */.claude/worktrees/deploy/target/* | \
       */.claude/worktrees/deploy-*/target | */.claude/worktrees/deploy-*/target/* | \
       */target/mbx-deploy | */target/deploy-cargo) return 0 ;;

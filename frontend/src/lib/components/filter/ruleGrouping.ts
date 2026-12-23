@@ -130,7 +130,6 @@ export function activeScopeRules(
 
 export interface OtherProjectGroup {
 	projectPath: string;
-	projectName: string;
 	rules: FilterRuleDto[];
 }
 
@@ -141,8 +140,7 @@ export interface OtherProjectGroup {
  */
 export function groupRulesByOtherProject(
 	rules: readonly FilterRuleDto[],
-	pickedProject: string | null,
-	projects: readonly { project_path: string; custom_name: string | null }[]
+	pickedProject: string | null
 ): OtherProjectGroup[] {
 	const order: string[] = [];
 	const byProject = new Map<string, FilterRuleDto[]>();
@@ -157,13 +155,5 @@ export function groupRulesByOtherProject(
 		}
 		bucket.push(rule);
 	}
-	return order.map((projectPath) => {
-		const known = projects.find((p) => p.project_path === projectPath);
-		const name = known?.custom_name?.trim();
-		return {
-			projectPath,
-			projectName: name && name.length > 0 ? name : projectPath,
-			rules: byProject.get(projectPath) ?? []
-		};
-	});
+	return order.map((projectPath) => ({ projectPath, rules: byProject.get(projectPath) ?? [] }));
 }

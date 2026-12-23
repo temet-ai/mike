@@ -2,6 +2,13 @@
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import { userEvent, within, expect, waitFor } from 'storybook/test';
 	import Page from './+page.svelte';
+	import {
+		HARBOUR,
+		HARBOUR_ON_LAPTOP,
+		PROJECT_KEY_RE,
+		THIS_MACHINE,
+		stubKeyedProjects
+	} from '$lib/test-support/keyedProjects';
 	import type { FleetProjectWithCounts } from '$lib/fleet/types';
 	import type {
 		ParticipantIdentityDto,
@@ -618,6 +625,55 @@
 >
 	{#snippet template()}
 		<div class="w-[1200px] bg-[var(--surface-bg)]">
+			<Page />
+		</div>
+	{/snippet}
+</Story>
+
+<Story
+	name="Projects without a folder"
+	loaders={[
+		async () => {
+			const restore = installGlobalCommsFetchStub();
+			stubKeyedProjects({
+				[PROJECT_A]: HARBOUR,
+				[PROJECT_B]: HARBOUR_ON_LAPTOP,
+				[PROJECT_C]: THIS_MACHINE
+			});
+			return { restore };
+		}
+	]}
+	parameters={{
+		sveltekit_experimental: {
+			state: {
+				page: {
+					url: new URL(
+						`http://localhost/comms?p=${encodeURIComponent(HARBOUR)}&thread=${THREAD_1}`
+					),
+					params: {}
+				}
+			}
+		}
+	}}
+	play={async ({ canvasElement }) => {
+		const rows = () => [
+			...canvasElement.querySelectorAll<HTMLElement>('[data-slot="project-row"]')
+		];
+		await waitFor(() => expect(rows().length).toBeGreaterThan(2));
+		await waitFor(() =>
+			expect(rows().map((row) => row.textContent?.replaceAll('\u200b', ''))).toEqual(
+				expect.arrayContaining([
+					expect.stringMatching(/harbour.*\/srv\/harbour on lighthouse/s),
+					expect.stringMatching(/harbour.*\/Users\/sam\/code\/harbour on laptop/s),
+					expect.stringContaining('This machine')
+				])
+			)
+		);
+		await expect(canvasElement.textContent).not.toMatch(PROJECT_KEY_RE);
+	}}
+>
+	{#snippet template()}
+		<div class="h-[900px] overflow-hidden bg-[var(--surface-bg)]">
 			<Page />
 		</div>
 	{/snippet}

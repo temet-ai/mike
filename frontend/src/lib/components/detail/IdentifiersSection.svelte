@@ -3,6 +3,7 @@
 	import { resolve } from '$app/paths';
 	import { cn, type WithElementRef } from '$lib/utils';
 	import type { RequestDetail } from '$lib/types';
+	import { projectNames } from '$lib/projectNames.svelte';
 	import SectionCard from './SectionCard.svelte';
 	import HelpHint from '../shared/HelpHint.svelte';
 	import Tooltip from '../shared/Tooltip.svelte';
@@ -55,7 +56,7 @@
 		},
 		{
 			label: 'project',
-			value: detail.project ?? '—',
+			value: detail.project ? projectNames.label(detail.project) : '—',
 			href: null,
 			help: { kind: 'hint', slug: 'project' }
 		},

@@ -10,7 +10,6 @@
 		flattenVisibleProjectTree,
 		folderLabel,
 		isUnknownProjectPath,
-		projectMatchesQuery,
 		pruneVisibleProjectTree,
 		type ProjectFolderRow,
 		type ProjectLeafRow
@@ -18,6 +17,7 @@
 	import { pinnedProjectOrder, computeDisplayOrder } from '$lib/stores/pinnedProjectOrder.svelte';
 	import { formatRelative, formatCount, formatClockAbsolute } from '$lib/time';
 	import PinToggle from '$lib/components/shared/PinToggle.svelte';
+	import { NO_PROJECT_PATH, projectNames } from '$lib/projectNames.svelte';
 
 	interface Props {
 		projects: readonly FleetProjectWithCounts[];
@@ -65,7 +65,6 @@
 
 	const DEFAULT_UNKNOWN_NOTE =
 		'Captures with no resolvable real project path — a scratch/temp working directory, or traffic with no project context at all. Still fully inspectable; the real path is shown below each entry.';
-	const UNKNOWN_SENTINEL = '(no project)';
 
 	const toggleMode = $derived(rowMode === 'toggle');
 	let collapsedFolders = $state<Set<string>>(new Set());
@@ -86,8 +85,7 @@
 		);
 	}
 
-	const normalizedQuery = $derived(query.trim().toLowerCase());
-	const matches = $derived((p: FleetProjectWithCounts) => projectMatchesQuery(p, normalizedQuery));
+	const matches = $derived((p: FleetProjectWithCounts) => projectNames.matches(p, query));
 
 	const searchedProjects = $derived(projects.filter(matches));
 	const realProjectsUnfiltered = $derived(
@@ -101,8 +99,8 @@
 			.filter((p) => isUnknownProjectPath(p.project_path))
 			.toSorted((a, b) => {
 				if (unknownExpandable) {
-					const aLast = a.project_path === UNKNOWN_SENTINEL ? 1 : 0;
-					const bLast = b.project_path === UNKNOWN_SENTINEL ? 1 : 0;
+					const aLast = a.project_path === NO_PROJECT_PATH ? 1 : 0;
+					const bLast = b.project_path === NO_PROJECT_PATH ? 1 : 0;
 					if (aLast !== bLast) return aLast - bLast;
 				}
 				return new Date(b.last_seen).getTime() - new Date(a.last_seen).getTime();
@@ -179,6 +177,11 @@
 		});
 
 		return items;
+	}
+
+	/** A row's name: the project's, or for a folder with no custom name what the tree around it leaves out. */
+	function rowName(p: FleetProjectWithCounts, inTree: string): string {
+		return p.custom_name?.trim() || !projectNames.isFolder(p) ? projectNames.name(p) : inTree;
 	}
 
 	const pinnedDisplayItems = $derived(partitionPinnedDisplay(pinnedRows));
@@ -325,12 +328,13 @@
 	<span class="pt-project-name font-mono" data-slot={slotted ? 'project-row-path' : undefined}>
 		{@render breakable(name)}
 	</span>
-	{#if showPath}
+	{@const place = showPath || !projectNames.isFolder(p) ? projectNames.place(p) : null}
+	{#if place !== null}
 		<span
 			class="pt-project-path font-mono"
 			data-slot={slotted ? 'project-row-fullpath' : undefined}
 		>
-			{@render breakable(p.project_path)}
+			{@render breakable(place)}
 		</span>
 	{/if}
 	{@render projectVitals(p, showBadge)}
@@ -376,7 +380,7 @@
 		<button
 			type="button"
 			class="pt-drag-handle"
-			aria-label={`Reorder pinned project ${p.project_path} — drag, or press arrow up / arrow down`}
+			aria-label={`Reorder pinned project ${projectNames.label(p)} — drag, or press arrow up / arrow down`}
 			title="Drag to reorder (or use arrow keys)"
 			draggable="true"
 			ondragstart={(e) => handleDragStart(i, e)}
@@ -392,14 +396,14 @@
 				class:pt-project-link--expanded={expandedPath === p.project_path}
 				data-slot="project-row"
 				data-project-path={p.project_path}
-				title={p.project_path}
-				aria-label={p.custom_name ?? p.project_path}
+				title={projectNames.place(p)}
+				aria-label={projectNames.label(p)}
 				aria-expanded={expandedPath === p.project_path}
 				onclick={() => onToggleProject(p.project_path)}
 			>
 				{@render rowContent(
 					p,
-					p.custom_name ?? displayName,
+					rowName(p, displayName),
 					Boolean(p.custom_name) || alwaysShowPath,
 					false,
 					true
@@ -412,21 +416,21 @@
 				class:pt-project-link--expanded={expandedPath === p.project_path}
 				data-slot="project-row"
 				data-project-path={p.project_path}
-				title={p.project_path}
-				aria-label={p.custom_name ?? p.project_path}
+				title={projectNames.place(p)}
+				aria-label={projectNames.label(p)}
 				aria-expanded={expandedPath === p.project_path}
 				onclick={(e) => handleProjectClick(e, p.project_path)}
 			>
 				{@render rowContent(
 					p,
-					p.custom_name ?? displayName,
+					rowName(p, displayName),
 					Boolean(p.custom_name) || alwaysShowPath,
 					false,
 					true
 				)}
 			</a>
 		{/if}
-		{@render openProjectLink(p.project_uuid, p.project_path, p.custom_name ?? displayName)}
+		{@render openProjectLink(p.project_uuid, p.project_path, rowName(p, displayName))}
 		{@render gearButton(p.project_path)}
 		<PinToggle
 			pinned={true}
@@ -529,13 +533,13 @@
 										class="pt-project-main"
 										data-slot="project-row"
 										data-project-path={r.node.path}
-										title={r.node.path}
+										title={projectNames.place(r.node.project)}
 										aria-expanded={isExpanded}
 										onclick={() => onToggleProject(r.node.path)}
 									>
 										{@render rowContent(
 											r.node.project,
-											r.node.project.custom_name ?? r.node.name,
+											rowName(r.node.project, r.node.name),
 											Boolean(r.node.project.custom_name) || alwaysShowPath,
 											true,
 											true
@@ -545,7 +549,7 @@
 									{@render openProjectLink(
 										r.node.project.project_uuid,
 										r.node.path,
-										r.node.project.custom_name ?? r.node.name
+										rowName(r.node.project, r.node.name)
 									)}
 									<PinToggle
 										pinned={r.node.project.pinned}
@@ -560,13 +564,13 @@
 									class:pt-project-link--expanded={isExpanded}
 									data-slot="project-row"
 									data-project-path={r.node.path}
-									title={r.node.path}
+									title={projectNames.place(r.node.project)}
 									aria-expanded={isExpanded}
 									onclick={(e) => handleProjectClick(e, r.node.path)}
 								>
 									{@render rowContent(
 										r.node.project,
-										r.node.project.custom_name ?? r.node.name,
+										rowName(r.node.project, r.node.name),
 										Boolean(r.node.project.custom_name) || alwaysShowPath,
 										true,
 										true
@@ -614,7 +618,7 @@
 								aria-expanded={isExpanded}
 								onclick={() => onToggleProject(p.project_path)}
 							>
-								{@render rowContent(p, p.custom_name ?? 'Unknown', true, true, false)}
+								{@render rowContent(p, projectNames.name(p), true, true, false)}
 							</button>
 						{:else}
 							<a
@@ -628,7 +632,7 @@
 									? (e: MouseEvent) => handleProjectClick(e, p.project_path)
 									: undefined}
 							>
-								{@render rowContent(p, p.custom_name ?? 'Unknown', true, true, false)}
+								{@render rowContent(p, projectNames.name(p), true, true, false)}
 							</a>
 						{/if}
 						{#if isExpanded && expandedProject !== null}

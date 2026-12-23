@@ -211,7 +211,7 @@
 
 		<div class="tsp-controls">
 			{#if isList}
-				<Select label="Project" bind:value={project} options={projectOptions} />
+				<Select class="tsp-project" label="Project" bind:value={project} options={projectOptions} />
 			{/if}
 			{#if hasPeriod}
 				<Select label="Period" bind:value={period} options={PERIOD_OPTIONS} />
@@ -513,6 +513,11 @@
 	.tsp-controls > :global([data-slot='select']) {
 		width: 14rem;
 		max-width: 100%;
+	}
+	/* As wide as its longest name, so the picked project is never cut. */
+	.tsp-controls > :global(.tsp-project[data-slot='select']) {
+		width: auto;
+		min-width: 14rem;
 	}
 	.tsp-body {
 		display: flex;

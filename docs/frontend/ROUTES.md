@@ -2,7 +2,7 @@
 title: Frontend Architecture — Routes, Components, Stores, API
 status: active
 created: 2026-06-21
-updated: 2026-12-22
+updated: 2026-12-23
 summary: Route-by-route audit of the SvelteKit SPA — route map, layout hierarchy, component inventory, stores, WebSocket integration, and the typed API client.
 ---
 
@@ -329,6 +329,8 @@ All under `frontend/src/lib/stores/`. Each `.svelte.ts` file uses Svelte 5 runes
 | `deltaFallback` | `deltaFallback.ts` | Pure utility (not a store) that derives a delta when the backend lacks one. | `TurnDeltaHeader`. |
 
 `liveSystem` (`$lib/state/liveSystem.svelte.ts`) and `memory` (`$lib/state/memory.svelte.ts`) are state modules outside `stores/`. They derive panel-shaped views from the WS `MemoryTick`/`MemoryShed` stream — consumed by the `live/` primitives (`HealthStrip`, `ResourceGauges`, `ThroughputKpis`) and `/diagnostics/memory`.
+
+`projectNames` (`$lib/projectNames.svelte.ts`) is the one place that names a project (#896). Routes send a project's path, which is a key such as `mike:<uuid>` or `machine:<uuid>` when the project is not one folder; no page prints that path. `projectNames` looks it up in `GET /api/projects`, loaded once on first use and again for a path that is not in the list. It gives the custom name, else "This machine" or the machine's name for a machine's own project, else the display name, else the last folder of the path, and "No project" for none. Use `label(project)` where the name stands alone (it adds the folder when two projects have the same name), `name` and `place` where the folder has its own line, `apart` to set the folder off in the layout, `matches` in a search and `compare` in a sort. Group and filter by the path, never by the name.
 
 ### Context keys
 

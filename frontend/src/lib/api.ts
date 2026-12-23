@@ -463,6 +463,7 @@ export function patchProjectName(
 	>(`/api/projects/${encodeURIComponent(project)}/name`, { custom_name: customName }).then(
 		(res) => {
 			void invalidateApiCache('/api/sessions');
+			void invalidateApiCache('/api/projects');
 			return res;
 		}
 	);

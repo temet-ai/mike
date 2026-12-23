@@ -19,6 +19,7 @@
 	import ProjectLocationsPanel from '$lib/components/projects/ProjectLocationsPanel.svelte';
 	import ProjectKnowledgePanel from '$lib/components/projects/ProjectKnowledgePanel.svelte';
 	import ProjectLaunchesPanel from '$lib/components/projects/ProjectLaunchesPanel.svelte';
+	import { projectNames } from '$lib/projectNames.svelte';
 
 	/** The URL segment: a project uuid, or an old link's path or `mike:<uuid>` token. */
 	const projectSelector = $derived(page.params.projectPath ?? '');
@@ -48,9 +49,7 @@
 
 	/** The project's own path, which the panels below query by. */
 	const projectPath = $derived(project?.project_path ?? projectSelector);
-	const projectTitle = $derived(
-		project === null ? 'Project' : (project.custom_name ?? project.project_path)
-	);
+	const projectTitle = $derived(project === null ? 'Project' : projectNames.label(project));
 	const notFound = $derived(!loading && error === null && project === null);
 
 	async function renameProject(path: string, customName: string | null): Promise<void> {
@@ -64,6 +63,7 @@
 				customName
 			);
 			if (project !== null) project = { ...project, custom_name: res.custom_name };
+			void projectNames.refresh();
 		} catch (err) {
 			if (project !== null) project = { ...project, custom_name: previous };
 			throw err;

@@ -2,11 +2,24 @@
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import { userEvent, within, expect, waitFor } from 'storybook/test';
 	import Page from './+page.svelte';
+	import {
+		HARBOUR,
+		HARBOUR_ON_LAPTOP,
+		KEYED_PROJECTS,
+		PROJECT_KEY_RE,
+		stubKeyedProjects,
+		withKeys
+	} from '$lib/test-support/keyedProjects';
 	import type { MemoryPageData } from './+page';
 	import type { ConsolidationAction, ConsolidationRun } from '$lib/api/memoryDecisions';
 	import type { LessonDto } from '$lib/types';
 	import type { LessonOutcomeSummary, LessonRelation } from '$lib/api/memoryFeedback';
 	import type { FleetProjectSummary } from '$lib/fleet/types';
+
+	const KEY_OF_FOLDER = {
+		'/Users/dev/temet-proxy': HARBOUR,
+		'/Users/dev/other-repo': HARBOUR_ON_LAPTOP
+	};
 
 	const { Story } = defineMeta({
 		title: 'Routes/Memory',
@@ -448,19 +461,17 @@
 
 		const projectSelect = canvas.getByLabelText('Project') as HTMLSelectElement;
 		await expect(
-			within(projectSelect).getByRole('option', { name: '/Users/dev/other-repo' })
+			within(projectSelect).getByRole('option', { name: 'other-repo' })
 		).toBeInTheDocument();
 
 		await userEvent.selectOptions(projectSelect, '/Users/dev/other-repo');
 		await userEvent.click(canvas.getByRole('button', { name: /^apply$/i }));
 		await waitFor(() =>
-			expect(
-				canvas.getByText(/No decisions match project \/Users\/dev\/other-repo/i)
-			).toBeInTheDocument()
+			expect(canvas.getByText(/No decisions match project other-repo/i)).toBeInTheDocument()
 		);
 		await expect(canvas.getByText(/require an exact match/i)).toBeInTheDocument();
 
-		const knownProjectButton = canvas.getByRole('button', { name: '/Users/dev/temet-proxy' });
+		const knownProjectButton = canvas.getByRole('button', { name: 'temet-proxy' });
 		await userEvent.click(knownProjectButton);
 		await waitFor(() =>
 			expect(canvas.getByText(renderedText(PROMOTED_ACTION.lesson_text))).toBeInTheDocument()
@@ -476,7 +487,9 @@
 		await userEvent.click(canvas.getByRole('button', { name: /^apply$/i }));
 		await waitFor(() =>
 			expect(
-				canvas.getByText(/No decisions match project \/mnt\/data\/projects\/temet\/temet-proxy/i)
+				canvas.getByText(
+					/No decisions match project temet-proxy \(\/mnt\/data\/projects\/temet\/temet-proxy\)/i
+				)
 			).toBeInTheDocument()
 		);
 	}}
@@ -484,6 +497,44 @@
 	{#snippet template()}
 		<div class="h-[900px] w-[1100px] overflow-y-auto bg-[var(--surface-bg)]">
 			<Page data={buildData()} />
+		</div>
+	{/snippet}
+</Story>
+
+<Story
+	name="Projects without a folder"
+	loaders={[
+		async () => {
+			stubMemoryFetch();
+			stubKeyedProjects(KEY_OF_FOLDER);
+			return {};
+		}
+	]}
+	parameters={{
+		sveltekit_experimental: {
+			state: { page: { url: new URL('http://localhost/memory'), params: {} } }
+		}
+	}}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		const ofHarbour = await canvas.findAllByText('harbour (/srv/harbour on lighthouse)');
+		await expect(ofHarbour.length).toBeGreaterThan(1);
+		const options = within(canvas.getByLabelText('Project')).getAllByRole('option');
+		await expect(options.map((option) => option.textContent?.trim())).toEqual(
+			expect.arrayContaining([
+				'harbour (/srv/harbour on lighthouse)',
+				'harbour (/Users/sam/code/harbour on laptop)',
+				'Tide tables',
+				'This machine',
+				'laptop'
+			])
+		);
+		await expect(canvasElement.textContent).not.toMatch(PROJECT_KEY_RE);
+	}}
+>
+	{#snippet template()}
+		<div class="bg-[var(--surface-bg)]">
+			<Page data={{ ...withKeys(buildData(), KEY_OF_FOLDER), projects: KEYED_PROJECTS }} />
 		</div>
 	{/snippet}
 </Story>

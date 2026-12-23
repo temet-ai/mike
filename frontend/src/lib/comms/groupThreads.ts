@@ -1,10 +1,10 @@
 import { isUnknownProjectPath } from '$lib/fleet/projectTree';
+import { NO_PROJECT_PATH, projectNames, type ProjectFacts } from '$lib/projectNames.svelte';
 import { formatCount } from '$lib/time';
 import type { FleetProjectWithCounts } from '$lib/fleet/types';
-import type { ThreadSummaryDto, ThreadTagDto } from './types';
+import type { ThreadProjectDto, ThreadSummaryDto, ThreadTagDto } from './types';
 
 export const NO_PROJECT_KEY = 'no-project';
-export const NO_PROJECT_NAME = 'No project';
 
 export type ThreadGroupKind = 'pinned' | 'project' | 'scratch' | 'none';
 
@@ -22,16 +22,14 @@ export interface ThreadGroup {
 
 const KIND_RANK: Record<ThreadGroupKind, number> = { pinned: 0, project: 1, scratch: 2, none: 3 };
 
-/** The Projects page's name for a project: its custom name, else the last folder of its path. */
-export function projectDisplayName(name: string, path: string): string {
-	const custom = name.trim();
-	if (custom !== '' && custom !== path) return custom;
-	return path.split('/').filter(Boolean).at(-1) ?? path;
+/** A thread's project as the shared names take it: the thread's own name stands in for one not in the list. */
+export function threadProject(project: ThreadProjectDto): ProjectFacts {
+	return { project_path: project.path, display_name: project.name };
 }
 
 function kindOf(thread: ThreadSummaryDto): ThreadGroupKind {
 	const project = thread.project ?? null;
-	if (project === null || project.path === '(no project)') return 'none';
+	if (project === null || project.path === NO_PROJECT_PATH) return 'none';
 	if (project.pinned) return 'pinned';
 	if (isUnknownProjectPath(project.path)) return 'scratch';
 	return 'project';
@@ -43,7 +41,7 @@ function newGroup(thread: ThreadSummaryDto, kind: ThreadGroupKind): ThreadGroup 
 	return {
 		key: none ? NO_PROJECT_KEY : project.project_uuid,
 		kind,
-		name: none ? NO_PROJECT_NAME : projectDisplayName(project.name, project.path),
+		name: projectNames.name(none ? null : threadProject(project)),
 		path: none ? null : project.path,
 		projectUuid: none ? null : project.project_uuid,
 		threads: [],
@@ -133,8 +131,6 @@ export function splitFleetSubject(t: ThreadSummaryDto): FleetSubject | null {
 	return { lead, rest: t.subject.substring(lead.length + 2) };
 }
 
-export const NO_PROJECT_PATH = '(no project)';
-
 export interface CommsProjects {
 	projects: FleetProjectWithCounts[];
 	threadsByPath: Map<string, ThreadSummaryDto[]>;
@@ -159,14 +155,16 @@ export function buildCommsProjects(
 		const path = group.path ?? NO_PROJECT_PATH;
 		const known = fleetByPath.get(path);
 		const own = group.threads[0]?.project ?? null;
-		const ownName = own !== null && own.name.trim() !== '' && own.name !== path ? own.name : null;
+		const uuid = known?.project_uuid ?? own?.project_uuid;
 		projects.push({
+			...known,
+			...(known === undefined && own !== null ? { display_name: own.name } : {}),
 			project_path: path,
-			project_uuid: known?.project_uuid ?? own?.project_uuid,
+			...(uuid === undefined ? {} : { project_uuid: uuid }),
 			project_id: known?.project_id ?? null,
 			first_seen: known?.first_seen ?? group.lastMessageAt,
 			pinned: known?.pinned ?? group.kind === 'pinned',
-			custom_name: known?.custom_name ?? (group.kind === 'none' ? 'No project' : ownName),
+			custom_name: known?.custom_name ?? null,
 			session_count: group.threads.length,
 			request_count: group.messageCount,
 			last_seen: group.lastMessageAt

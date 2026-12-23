@@ -1,6 +1,6 @@
+import { NO_PROJECT_PATH, projectNames } from '$lib/projectNames.svelte';
 import type { FleetProjectWithCounts } from './types';
 
-const UNKNOWN_SENTINEL = '(no project)';
 const UUID_SEGMENT_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TMP_PREFIX_RE = /^tmp\./i;
 const OPAQUE_TOKEN_RE = /^[a-z0-9]{20,}$/i;
@@ -12,7 +12,7 @@ function isSyntheticSegment(segment: string): boolean {
 }
 
 export function isUnknownProjectPath(projectPath: string): boolean {
-	if (projectPath === UNKNOWN_SENTINEL) return true;
+	if (projectPath === NO_PROJECT_PATH) return true;
 	return projectPath.split('/').filter(Boolean).some(isSyntheticSegment);
 }
 
@@ -127,7 +127,8 @@ export function buildProjectTree(projects: readonly FleetProjectWithCounts[]): P
 		let current = root;
 		for (const [index, part] of parts.entries()) {
 			if (index === parts.length - 1) {
-				current.leaves.push({ kind: 'leaf', name: part, path: project.project_path, project });
+				const name = projectNames.isFolder(project) ? part : projectNames.name(project);
+				current.leaves.push({ kind: 'leaf', name, path: project.project_path, project });
 				continue;
 			}
 
@@ -237,13 +238,4 @@ export function folderLabel(folder: ProjectFolderNode): string {
 	if (folder.name.length <= 48 || segments.length <= 3) return folder.name;
 
 	return `${segments[0]}/${segments[1]}/.../${segments.at(-1)}`;
-}
-
-export function projectMatchesQuery(
-	project: Pick<FleetProjectWithCounts, 'custom_name' | 'project_path'>,
-	normalizedQuery: string
-): boolean {
-	if (normalizedQuery.length === 0) return true;
-	const haystack = `${project.custom_name ?? ''} ${project.project_path}`.toLowerCase();
-	return haystack.includes(normalizedQuery);
 }

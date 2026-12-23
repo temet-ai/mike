@@ -1,14 +1,16 @@
 import type { RequestSummary } from './types';
 import type { SessionSummary } from './types';
 import { isBackgroundRequest } from './request-utils';
+import { NO_PROJECT_PATH, projectNames } from './projectNames.svelte';
 
 export interface ProjectGroup {
+	/** The project's path, which tells the groups apart. Show `name`. */
 	project: string;
+	name: string;
 	sessions: SessionSummary[];
 }
 
 const UNGROUPED_KEY = '__ungrouped__';
-const UNGROUPED_LABEL = 'Ungrouped';
 
 export function compareByFirstSeenDesc(a: SessionSummary, b: SessionSummary): number {
 	const ta = Date.parse(a.first_seen);
@@ -25,9 +27,9 @@ export function groupByProject(sessions: SessionSummary[]): ProjectGroup[] {
 	const map = new Map<string, { label: string; sessions: SessionSummary[] }>();
 
 	for (const sess of sessions) {
-		const isNull = sess.project === null;
+		const isNull = sess.project === null || sess.project === NO_PROJECT_PATH;
 		const key = isNull ? UNGROUPED_KEY : sess.project!.toLowerCase();
-		const label = isNull ? UNGROUPED_LABEL : sess.project!;
+		const label = isNull ? NO_PROJECT_PATH : sess.project!;
 		const bucket = map.get(key);
 		if (bucket) {
 			bucket.sessions.push(sess);
@@ -54,11 +56,15 @@ export function groupByProject(sessions: SessionSummary[]): ProjectGroup[] {
 	});
 
 	for (const { label, sessions } of sorted) {
-		groups.push({ project: label, sessions });
+		groups.push({ project: label, name: projectNames.name(label), sessions });
 	}
 
 	if (ungrouped && ungrouped.sessions.length > 0) {
-		groups.push({ project: ungrouped.label, sessions: ungrouped.sessions });
+		groups.push({
+			project: ungrouped.label,
+			name: projectNames.name(ungrouped.label),
+			sessions: ungrouped.sessions
+		});
 	}
 
 	return groups;

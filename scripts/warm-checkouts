@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Compile the tests and the lint of main once, so that every checkout on this machine restores them.
+#
+#   scripts/warm-checkouts [SHA]          SHA defaults to origin/main
+#
+# A new checkout, or one that takes main in, restores from the shared build cache whatever another
+# checkout on this machine compiled from the same files. Without this script the first session to
+# get there compiles it for the others: 3 to 6 minutes for the tests of crate mike, against half a
+# minute to restore them. scripts/deploy-everywhere starts it on omit as the systemd user unit
+# mike-warm-checkouts once omit runs the commit, and stops it when the next deploy begins.
+#
+# It builds in a worktree of its own, kept between runs (MIKE_WARM_DIR, default
+# <main checkout>/.claude/worktrees/warm), one crate after another, those that
+# use the fewest others first. Each step takes its place at the build gate anew, so a session's build waits for
+# one crate at most. Every crate goes to the shared cache whole (MBX_LEARNED_INCREMENTAL=0). A lint
+# finding does not fail it: the nightly run grades main. The log is
+# ~/.local/state/mike/warm-checkouts.log.
+#
+# Exit 0 when the tests compiled, 1 when they did not, 2 on a usage error.
+set -uo pipefail
+
+case "${1:-}" in
+  -h|--help) sed -n '2,/^set -uo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
+  -*) echo "warm-checkouts: unknown option $1; see --help" >&2; exit 2 ;;
+esac
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+root="$(dirname "$(git -C "$here" rev-parse --path-format=absolute --git-common-dir)")"
+sha="$(git -C "$root" rev-parse --verify -q "${1:-origin/main}^{commit}")" ||
+  { echo "warm-checkouts: ${1:-origin/main} is not a commit in $root" >&2; exit 2; }
+wt="${MIKE_WARM_DIR:-$root/.claude/worktrees/warm}"
+log="$HOME/.local/state/mike/warm-checkouts.log"
+mkdir -p "$(dirname "$log")"
+exec >"$log" 2>&1
+
+git -C "$root" worktree prune
+if [ -e "$wt/.git" ]; then
+  git -C "$wt" checkout -q --force --detach "$sha"
+else
+  git -C "$root" worktree add -q --force --detach "$wt" "$sha"
+fi || { echo "WARM-CHECKOUTS: FAIL no worktree at ${sha:0:9} in $wt"; exit 1; }
+
+export MBX_LEARNED_INCREMENTAL=0
+unset CARGO_TARGET_DIR MIKE_BUILD_CACHE
+crates="$(cd "$wt" && cargo metadata --no-deps --format-version 1 |
+  jq -r '.packages | sort_by(([.dependencies[] | select(.path)] | length), .name) | .[] | select(.targets != []) | .name')"
+[ -n "$crates" ] || { echo "WARM-CHECKOUTS: FAIL cargo names no crate in $wt"; exit 1; }
+started=$SECONDS
+for crate in $crates; do
+  # mike-unify has nothing to compile; scripts/cx names it beside every other crate.
+  [ "$crate" = mike-unify ] && continue
+  if ! "$wt/scripts/cx" nextest run -p "$crate" --no-run; then
+    echo "WARM-CHECKOUTS: FAIL the tests of $crate at ${sha:0:9} did not compile, after $((SECONDS - started)) s"
+    exit 1
+  fi
+  sleep "${WARM_PAUSE:-3}"
+done
+tests=$((SECONDS - started))
+"$wt/scripts/lint-rust" >/dev/null 2>&1
+echo "WARM-CHECKOUTS: PASS the tests of ${sha:0:9} compiled in $tests s, the lint in $((SECONDS - started - tests)) s"

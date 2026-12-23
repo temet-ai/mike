@@ -3,6 +3,13 @@
 	import { setContext } from 'svelte';
 	import { userEvent, within, expect, waitFor, fn } from 'storybook/test';
 	import Page from './+page.svelte';
+	import {
+		HARBOUR,
+		HARBOUR_ON_LAPTOP,
+		PROJECT_KEY_RE,
+		THIS_MACHINE,
+		stubKeyedProjects
+	} from '$lib/test-support/keyedProjects';
 	import { captureStorySnapshot } from '$lib/storybook/snapshots';
 	import { __setRetryDelaysForTesting, __resetRetryDelaysForTesting } from '$lib/api';
 	import type { ToolUsesFeedRow, ToolUsesFeedResponse, ToolUseFacets } from '$lib/types';
@@ -999,6 +1006,47 @@
 >
 	{#snippet template()}
 		<div class="h-[800px] w-[1200px] overflow-y-auto bg-[var(--surface-bg)]">
+			<Page />
+		</div>
+	{/snippet}
+</Story>
+
+<Story
+	name="Projects without a folder"
+	loaders={[
+		async () => {
+			stubToolUsesFetch(
+				buildFeedResponse([
+					...MIXED_ROWS,
+					buildRow({ use_id: 6, project: THIS_MACHINE, session_id: 'story-session-d' })
+				]),
+				{ ...DEFAULT_FACETS, projects: [...DEFAULT_FACETS.projects, THIS_MACHINE] }
+			);
+			stubKeyedProjects({
+				'/Users/dev/temet-proxy': HARBOUR,
+				'/Users/dev/other-project': HARBOUR_ON_LAPTOP
+			});
+			return {};
+		}
+	]}
+	parameters={{
+		sveltekit_experimental: {
+			state: { page: { url: new URL('http://localhost/tools'), params: {} } }
+		}
+	}}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		for (const place of ['/srv/harbour on lighthouse', '/Users/sam/code/harbour on laptop']) {
+			await expect(await canvas.findByText(place)).toBeInTheDocument();
+		}
+		await expect(canvas.getAllByText('harbour')).toHaveLength(2);
+		await expect(canvas.getAllByText('This machine').length).toBeGreaterThan(0);
+		await expect(canvasElement.textContent).not.toMatch(PROJECT_KEY_RE);
+	}}
+>
+	{#snippet template()}
+		{@const _setCtx = setContext(COLLAPSE_STORE_KEY, createCollapseStore())}
+		<div class="bg-[var(--surface-bg)]">
 			<Page />
 		</div>
 	{/snippet}

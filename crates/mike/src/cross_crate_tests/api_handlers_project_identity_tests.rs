@@ -114,6 +114,10 @@ fn list_row(uuid: Uuid) -> anyhow::Result<ProjectDetailHead> {
             pin_created_at: None,
             ttl_override_set_at: None,
             custom_name: Some("App".to_owned()),
+            display_name: "app".to_owned(),
+            root_path: Some("/Users/test/app".to_owned()),
+            machine_name: Some("Mac".to_owned()),
+            home_of: None,
         },
     })
 }
@@ -128,15 +132,20 @@ fn project_dto_carries_uuid_and_nests_locations() -> anyhow::Result<()> {
         root_path: "/Users/test/app".to_owned(),
         last_seen: at_hour(13)?,
     };
-    let dto = ProjectDto::from(ProjectDetailRow {
+    let detail = ProjectDetailRow {
         project: list_row(project_uuid)?,
         locations: vec![location],
-    });
+    };
+    let dto = ProjectDto::new(detail, Some(Uuid::new_v4()));
     let value = serde_json::to_value(&dto)?;
     assert_eq!(value["project_uuid"], project_uuid.to_string());
     assert_eq!(value["project_id"], 7);
     assert_eq!(value["session_count"], 2);
     assert_eq!(value["custom_name"], "App");
+    assert_eq!(value["display_name"], "app");
+    assert_eq!(value["root_path"], "/Users/test/app");
+    assert_eq!(value["machine_name"], "Mac");
+    assert_eq!(value["this_machine"], false);
     assert_eq!(value["locations"][0]["machine_name"], "Mac");
     assert_eq!(value["locations"][0]["root_path"], "/Users/test/app");
     assert_eq!(

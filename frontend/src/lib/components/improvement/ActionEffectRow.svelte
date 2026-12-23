@@ -1,12 +1,13 @@
 <!--
 @component
 One band of ActionEffectTable: what the action is (a lesson's rule or a directive's text), the
-project or agent it's scoped to, and its effect. `kind` never renders as a bare word — the caller
+project it's for, and its effect. `kind` never renders as a bare word — the caller
 composes `label` to already say what it is.
 -->
 <script lang="ts">
 	import EffectVerdict from './EffectVerdict.svelte';
 	import type { ActionEffectItem } from '$lib/api/improvement';
+	import { projectNames } from '$lib/projectNames.svelte';
 
 	interface Props {
 		action: ActionEffectItem;
@@ -18,7 +19,9 @@ composes `label` to already say what it is.
 <div class="band-body aer" data-slot="action-effect-row">
 	<div class="band-hd-wrap aer-hd">
 		<a class="aer-link" href={action.href}>{action.label}</a>
-		<span class="band-hd__meta">{action.scope}</span>
+		<span class="band-hd__meta">
+			{action.projectPath === null ? 'every project' : projectNames.label(action.projectPath)}
+		</span>
 	</div>
 	<EffectVerdict effect={action.effect} />
 </div>
