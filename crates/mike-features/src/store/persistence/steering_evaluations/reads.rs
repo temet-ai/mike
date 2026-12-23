@@ -1,8 +1,7 @@
-use chrono::{DateTime, Utc};
 use sqlx::{Postgres, QueryBuilder};
 
 use super::super::PersistError;
-use super::{EvaluationListRow, EvaluationStatsRow};
+use super::EvaluationListRow;
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct EvaluationFilter {
@@ -12,14 +11,6 @@ pub struct EvaluationFilter {
     pub status: Option<String>,
     pub before_id: Option<i64>,
     pub limit: i64,
-}
-
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct EvaluationStatsFilter {
-    pub steerer_id: Option<i64>,
-    pub mode: Option<String>,
-    pub since: Option<DateTime<Utc>>,
-    pub until: Option<DateTime<Utc>>,
 }
 
 const LIST_SELECT: &str = "WITH filtered AS (
@@ -60,54 +51,6 @@ fn page_query(
     }
     qb.push(LIST_TAIL).push_bind(before_id.unwrap_or(i64::MAX));
     qb.push(" ORDER BY f.id DESC LIMIT ").push_bind(limit);
-    qb
-}
-
-const STATS_HEAD: &str = "WITH scored AS (
-    SELECT e.steerer_id, st.name AS steerer_name, e.question, e.mode, e.status, e.outcome_label,
-           (e.status = 'resolved_correction'
-            AND (r.claude_code_agent_id IS NOT NULL OR r.agent_instance_id IS NOT NULL
-                 OR r.subagent_persona IS NOT NULL)
-            AND i.addressed_to IS DISTINCT FROM 'parent_for_actor') AS non_actor
-      FROM steering.evaluations e
-      JOIN steering.steerers st ON st.id = e.steerer_id
-      LEFT JOIN requests.requests r ON r.id = e.trigger_request_id
-      LEFT JOIN steering.interventions i ON i.uuid = e.intervention_uuid
-     WHERE e.dispatched_at >= ";
-
-const STATS_TAIL: &str = ")
-SELECT steerer_id, steerer_name, question, mode,
-       count(*) AS evaluations,
-       count(*) FILTER (WHERE status = 'dispatched') AS in_flight,
-       count(*) FILTER (WHERE status = 'resolved_correction') AS fires,
-       count(*) FILTER (WHERE status = 'resolved_pass') AS passes,
-       count(*) FILTER (WHERE status = 'resolved_correction' AND NOT non_actor
-                        AND outcome_label = 'right') AS tp,
-       count(*) FILTER (WHERE status = 'resolved_correction'
-                        AND (non_actor OR outcome_label = 'wrong')) AS fp,
-       count(*) FILTER (WHERE status = 'resolved_pass' AND outcome_label = 'right') AS tn,
-       count(*) FILTER (WHERE status = 'resolved_pass' AND outcome_label = 'wrong') AS fn,
-       count(*) FILTER (WHERE outcome_label = 'indeterminate' AND NOT non_actor) AS indeterminate,
-       count(*) FILTER (WHERE status <> 'dispatched' AND outcome_label IS NULL
-                        AND NOT non_actor) AS unlabelled,
-       count(*) FILTER (WHERE non_actor) AS non_actor_fires
-  FROM scored
- GROUP BY steerer_id, steerer_name, question, mode
- ORDER BY steerer_id, question NULLS FIRST, mode";
-
-fn stats_query(f: &EvaluationStatsFilter, since: DateTime<Utc>) -> QueryBuilder<Postgres> {
-    let mut qb = QueryBuilder::new(STATS_HEAD);
-    qb.push_bind(since);
-    if let Some(steerer_id) = f.steerer_id {
-        qb.push(" AND e.steerer_id = ").push_bind(steerer_id);
-    }
-    if let Some(mode) = &f.mode {
-        qb.push(" AND e.mode = ").push_bind(mode);
-    }
-    if let Some(until) = f.until {
-        qb.push(" AND e.dispatched_at < ").push_bind(until);
-    }
-    qb.push(STATS_TAIL);
     qb
 }
 
@@ -164,22 +107,5 @@ impl crate::store::persistence::steerer_repo::SteererDb<'_> {
             ..f.clone()
         };
         Ok(self.list_session_evaluations(&probe).await?.1)
-    }
-
-    pub async fn evaluation_stats(
-        self,
-        f: &EvaluationStatsFilter,
-    ) -> Result<Vec<EvaluationStatsRow>, PersistError> {
-        let since = f
-            .since
-            .unwrap_or_else(|| Utc::now() - chrono::Duration::days(14));
-        crate::metrics::time_db("evaluation_stats", async move {
-            let rows = stats_query(f, since)
-                .build_query_as::<EvaluationStatsRow>()
-                .fetch_all(&self.pool)
-                .await?;
-            Ok(rows)
-        })
-        .await
     }
 }
