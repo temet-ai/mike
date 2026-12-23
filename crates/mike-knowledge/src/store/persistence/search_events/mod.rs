@@ -1,3 +1,5 @@
+#[cfg(test)]
+pub mod asking_session_tests;
 pub mod attribute_callers;
 #[cfg(test)]
 pub mod attribute_callers_tests;

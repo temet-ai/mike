@@ -40,8 +40,9 @@ impl Process {
     pub async fn session(&self) -> anyhow::Result<Seen> {
         let uuid = Uuid::new_v4();
         let id = sqlx::query_scalar(
-            "INSERT INTO sessions.sessions (session_uuid, project_id, first_seen, last_seen)
-             SELECT $1, project_id, now(), now() FROM sessions.sessions WHERE session_uuid = $2
+            "INSERT INTO sessions.sessions (session_uuid, project_id, launcher, first_seen, last_seen)
+             SELECT $1, project_id, 'person', now(), now() FROM sessions.sessions
+              WHERE session_uuid = $2
              RETURNING id",
         )
         .bind(uuid)
@@ -52,8 +53,41 @@ impl Process {
     }
 
     pub async fn started_by_ask(&self, session: &Seen) -> anyhow::Result<()> {
-        sqlx::query("UPDATE sessions.sessions SET launcher = 'ask_kit' WHERE id = $1")
-            .bind(session.id)
+        self.set(
+            session.id,
+            "UPDATE sessions.sessions SET launcher = 'ask_kit' WHERE id = $1",
+        )
+        .await
+    }
+
+    pub async fn runs_in_codex(&self, session: &Seen) -> anyhow::Result<()> {
+        self.set(
+            session.id,
+            "UPDATE sessions.sessions SET kind = 'codex' WHERE id = $1",
+        )
+        .await
+    }
+
+    pub async fn ended_just_now(&self, request: i64) -> anyhow::Result<()> {
+        self.set(
+            request,
+            "UPDATE requests.requests SET completed_at = now() WHERE id = $1",
+        )
+        .await
+    }
+
+    pub async fn made_on_the_side(&self, request: i64) -> anyhow::Result<()> {
+        self.set(
+            request,
+            "UPDATE requests.requests r SET turn_origin_id = o.id FROM requests.turn_origins o
+              WHERE r.id = $1 AND o.code = 'title_sidecar'",
+        )
+        .await
+    }
+
+    async fn set(&self, id: i64, update: &'static str) -> anyhow::Result<()> {
+        sqlx::query(update)
+            .bind(id)
             .execute(self.fixture.handle.pool())
             .await?;
         Ok(())
@@ -120,9 +154,13 @@ impl Process {
     }
 
     pub async fn background_task(&self, request: i64) -> anyhow::Result<()> {
+        self.background_task_in(&self.startup, request).await
+    }
+
+    pub async fn background_task_in(&self, process: &Seen, request: i64) -> anyhow::Result<()> {
         let output = format!(
             "/tmp/claude-1000/-srv-projects-garden/{}/tasks/b2yaft8hl.output",
-            self.startup.uuid
+            process.uuid
         );
         sqlx::query(
             "INSERT INTO agents.work_items (session_id, wire_tool_use_id, kind, task_id,

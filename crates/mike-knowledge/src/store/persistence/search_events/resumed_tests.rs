@@ -147,7 +147,16 @@ async fn lookup_with_no_link_takes_the_session_whose_call_no_other_process_answe
     let own = process.lookup_by(&elsewhere, QUERY, 20).await?;
 
     let event = process.lookup(QUERY, 10).await?;
+    let unnamed = process
+        .fixture
+        .record_asked((None, process.ago(5)), QUERY, &[ANSWER])
+        .await?;
 
+    assert_eq!(
+        process.fixture.event(unnamed).await?,
+        (Some(elsewhere.id), Some(theirs)),
+        "a lookup that names no caller takes the newest call, answered or not"
+    );
     assert_eq!(
         process.fixture.event(own).await?,
         (Some(elsewhere.id), Some(theirs))
