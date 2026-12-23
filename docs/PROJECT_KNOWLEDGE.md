@@ -2,7 +2,7 @@
 title: Portable projects and project knowledge
 status: active
 created: 2026-09-20
-updated: 2026-12-17
+updated: 2026-12-23
 summary: Link checkouts on multiple machines, synchronize original documents and lessons, and retrieve project evidence through Mike MCP.
 ---
 
@@ -222,6 +222,12 @@ Memory and skill search results carry `source_kind` `memory` or `skill`, and
 (`kind: "artifact"` means other collected Markdown, including instructions and machine agent memory). The reference stays
 `artifact:<revision>` and is read with `read_project_knowledge`. The existing
 embedding worker embeds the new documents with the other artifacts.
+
+In a checkout's `skills`, `instructions` and declared sources, a link counts only while it stays inside
+the checkout: `CLAUDE.md -> AGENTS.md` is indexed, and a file, folder, declared root or
+`.mike/knowledge.json` that leads outside the checkout is left out with a warning in the log. So is a
+file over 8 MiB. Left-out files leave current search like missing ones. The Claude home's own sources
+follow their links wherever they lead.
 
 ### Machine-level Claude home sources
 
