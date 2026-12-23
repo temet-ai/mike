@@ -18,6 +18,28 @@ fn mailbox_reminder() -> SystemReminder {
     }
 }
 
+async fn turn(
+    state: &AppState,
+    session: &str,
+    messages: &serde_json::Value,
+) -> anyhow::Result<(Bytes, Bytes, usize)> {
+    let original = Bytes::from(serde_json::to_vec(
+        &serde_json::json!({ "messages": messages }),
+    )?);
+    let mut body = original.clone();
+    let mut filtered_stored = None;
+    let mut filter_applied = false;
+    let mut manifest = ManifestBuilder::new("test".to_string());
+    let mut bk = InjectBookkeeping {
+        post_filter_body: &mut body,
+        filtered_stored: &mut filtered_stored,
+        filter_applied: &mut filter_applied,
+        request_id: RequestId::next(),
+    };
+    let injected = drain(state, session, &TurnOrigin::Primary, &mut bk, &mut manifest).await;
+    Ok((original, body, injected.len()))
+}
+
 #[tokio::test]
 async fn reminder_dispatch_mailbox_recap_call_is_not_attached_and_stays_queued()
 -> anyhow::Result<()> {
@@ -29,34 +51,52 @@ async fn reminder_dispatch_mailbox_recap_call_is_not_attached_and_stays_queued()
         .await
         .enqueue_reminder(&session, mailbox_reminder());
 
-    let original = Bytes::from(serde_json::to_vec(&serde_json::json!({
-        "messages": [{
-            "role": "user",
-            "content": "The user stepped away and is coming back. Recap in under 40 words: what is going on?"
-        }]
-    }))?);
-    let mut body = original.clone();
-    let mut filtered_stored = None;
-    let mut filter_applied = false;
-    let mut manifest = ManifestBuilder::new("test".to_string());
-    let mut bk = InjectBookkeeping {
-        post_filter_body: &mut body,
-        filtered_stored: &mut filtered_stored,
-        filter_applied: &mut filter_applied,
-        request_id: RequestId::next(),
-    };
-    let injected = drain(
-        &state,
-        &session,
-        &TurnOrigin::Primary,
-        &mut bk,
-        &mut manifest,
-    )
-    .await;
+    let recap = serde_json::json!([{
+        "role": "user",
+        "content": "The user stepped away and is coming back. Recap in under 40 words: what is going on?"
+    }]);
+    let (original, body, injected) = turn(&state, &session, &recap).await?;
 
-    assert!(injected.is_empty(), "recap call must receive no mail");
+    assert_eq!(injected, 0, "recap call must receive no mail");
     assert_eq!(body, original, "recap request body must stay unchanged");
     let still_queued = state.store.read().await.peek_reminders(&session);
     assert_eq!(still_queued.len(), 1, "mail must remain queued");
+    Ok(())
+}
+
+#[tokio::test]
+async fn mail_waiting_at_a_compaction_goes_out_with_the_turn_after_it() -> anyhow::Result<()> {
+    let state = AppState::new(ProxyConfig::for_tests_in_memory()).await?;
+    let session = uuid::Uuid::new_v4().to_string();
+    state
+        .store
+        .write()
+        .await
+        .enqueue_reminder(&session, mailbox_reminder());
+
+    let compaction = serde_json::json!([
+        {"role": "user", "content": "fix the importer"},
+        {"role": "assistant", "content": [
+            {"type": "tool_use", "id": "toolu_1", "name": "Read", "input": {"file_path": "a.rs"}}
+        ]},
+        {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "toolu_1", "content": "fn main() {}"},
+            {"type": "text", "text": "CRITICAL: Respond with TEXT ONLY. Do NOT call any tools.\n\nYour task is to create a detailed summary of the conversation so far."}
+        ]}
+    ]);
+    let (original, body, injected) = turn(&state, &session, &compaction).await?;
+    assert_eq!(
+        injected, 0,
+        "the summary replaces the conversation, so the session never sees what this request carries"
+    );
+    assert_eq!(body, original);
+
+    let next = serde_json::json!([{
+        "role": "user",
+        "content": "This session is being continued from a previous conversation that ran out of context."
+    }]);
+    let (_, body, injected) = turn(&state, &session, &next).await?;
+    assert_eq!(injected, 1);
+    assert!(String::from_utf8_lossy(&body).contains("mail"));
     Ok(())
 }

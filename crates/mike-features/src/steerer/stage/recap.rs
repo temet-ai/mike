@@ -1,8 +1,15 @@
 use serde_json::Value;
 
+use crate::wire::machine_text::{MachineTextKind, classify};
+
 const AWAY_RECAP_PREFIX: &str = "The user stepped away and is coming back. Recap in under 40 words";
 
-pub fn is_away_recap_call(body_bytes: &[u8]) -> bool {
+fn asks_for_a_recap_or_summary(text: &str) -> bool {
+    text.starts_with(AWAY_RECAP_PREFIX)
+        || classify(text) == Some(MachineTextKind::CompactionRequest)
+}
+
+pub fn is_recap_or_compaction_call(body_bytes: &[u8]) -> bool {
     let Ok(value) = serde_json::from_slice::<Value>(body_bytes) else {
         return false;
     };
@@ -19,12 +26,12 @@ pub fn is_away_recap_call(body_bytes: &[u8]) -> bool {
         return false;
     };
     match last_user.get("content") {
-        Some(Value::String(text)) => text.starts_with(AWAY_RECAP_PREFIX),
+        Some(Value::String(text)) => asks_for_a_recap_or_summary(text),
         Some(Value::Array(blocks)) => blocks.iter().any(|block| {
             block
                 .get("text")
                 .and_then(Value::as_str)
-                .is_some_and(|text| text.starts_with(AWAY_RECAP_PREFIX))
+                .is_some_and(asks_for_a_recap_or_summary)
         }),
         _ => false,
     }
@@ -43,20 +50,23 @@ mod tests {
     #[test]
     fn recap_string_content_is_recognised() {
         let text = format!("{AWAY_RECAP_PREFIX}: what happened?");
-        assert!(is_away_recap_call(&body(json!(text))));
+        assert!(is_recap_or_compaction_call(&body(json!(text))));
     }
 
     #[test]
     fn recap_block_content_is_recognised() {
         let text = format!("{AWAY_RECAP_PREFIX}: what happened?");
-        assert!(is_away_recap_call(&body(
+        assert!(is_recap_or_compaction_call(&body(
             json!([{"type": "text", "text": text}])
         )));
     }
 
     #[test]
-    fn ordinary_prompt_is_not_a_recap() {
-        assert!(!is_away_recap_call(&body(json!("fix the bug"))));
-        assert!(!is_away_recap_call(b"not json"));
+    fn ordinary_prompt_is_neither_a_recap_nor_a_compaction() {
+        assert!(!is_recap_or_compaction_call(&body(json!("fix the bug"))));
+        assert!(!is_recap_or_compaction_call(&body(json!(
+            "give me a detailed summary of the conversation with the vendor"
+        ))));
+        assert!(!is_recap_or_compaction_call(b"not json"));
     }
 }
