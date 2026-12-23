@@ -106,7 +106,7 @@ pub(super) const ROUTES: &[RouteEntry] = &[
         "POST",
         "/api/wright/client-errors",
         Coverage::Exempt {
-            reason: "Written by the web page when a route fails to load or throws; sessions never report page errors",
+            reason: "Meant for the web page to report a route that fails to load or throws, which it does not do yet; sessions never report page errors",
         },
     ),
     route(
