@@ -260,6 +260,7 @@ impl PersistHandle {
         if let Some(found) = self
             .locate_path_within(machine, cwd, floor.as_deref())
             .await?
+            && identity.is_none_or(|repository| repository.contains(Path::new(&found.root_path)))
         {
             return Ok(Some(located(PlacementSource::Location)(found)));
         }

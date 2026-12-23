@@ -11,6 +11,12 @@ pub struct RepoIdentity {
     pub default_branch: Option<String>,
 }
 
+impl RepoIdentity {
+    pub fn contains(&self, folder: &Path) -> bool {
+        folder.starts_with(&self.checkout_root) || folder.starts_with(&self.main_root)
+    }
+}
+
 pub async fn off_request_threads<T: Send + 'static>(
     what: &'static str,
     read: impl FnOnce() -> T + Send + 'static,

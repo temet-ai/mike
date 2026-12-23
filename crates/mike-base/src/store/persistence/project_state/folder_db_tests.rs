@@ -8,14 +8,14 @@ use super::unresolved::BreakdownRow;
 use crate::store::persistence::PersistHandle;
 use crate::workspace::git_repo_test_support::write_repository;
 
-struct Folder {
-    root: PathBuf,
-    owner: String,
+pub(super) struct Folder {
+    pub(super) root: PathBuf,
+    pub(super) owner: String,
     _dir: tempfile::TempDir,
 }
 
 impl Folder {
-    fn holding(name: &str, repositories: &[&str]) -> anyhow::Result<Self> {
+    pub(super) fn holding(name: &str, repositories: &[&str]) -> anyhow::Result<Self> {
         let owner = Uuid::new_v4().simple().to_string();
         Self::within("/var/tmp", name, (&owner, repositories))
     }
@@ -44,11 +44,11 @@ impl Folder {
         Ok(())
     }
 
-    fn path(&self) -> String {
+    pub(super) fn path(&self) -> String {
         self.root.to_string_lossy().into_owned()
     }
 
-    fn below(&self, relative: &str) -> anyhow::Result<String> {
+    pub(super) fn below(&self, relative: &str) -> anyhow::Result<String> {
         let path = self.root.join(relative);
         std::fs::create_dir_all(&path)?;
         Ok(path.to_string_lossy().into_owned())
@@ -71,7 +71,7 @@ async fn started_on(
     fx.placed(session).await
 }
 
-fn nowhere(fx: &Fixture) -> Placed {
+pub(super) fn nowhere(fx: &Fixture) -> Placed {
     Placed {
         project_id: fx.sentinel,
         location: None,
@@ -79,7 +79,10 @@ fn nowhere(fx: &Fixture) -> Placed {
     }
 }
 
-async fn name_and_root(fx: &Fixture, placed: &Placed) -> anyhow::Result<(String, String)> {
+pub(super) async fn name_and_root(
+    fx: &Fixture,
+    placed: &Placed,
+) -> anyhow::Result<(String, String)> {
     Ok(sqlx::query_as(
         "SELECT COALESCE(p.custom_name, p.display_name), l.root_path
            FROM projects.projects p JOIN projects.locations l ON l.project_id = p.id
@@ -91,7 +94,7 @@ async fn name_and_root(fx: &Fixture, placed: &Placed) -> anyhow::Result<(String,
     .await?)
 }
 
-async fn stored_in(fx: &Fixture, cwd: &str) -> anyhow::Result<Uuid> {
+pub(super) async fn stored_in(fx: &Fixture, cwd: &str) -> anyhow::Result<Uuid> {
     let session = fx.unresolved(cwd).await?;
     fx.requests(session, 2).await?;
     sqlx::query(
@@ -104,7 +107,7 @@ async fn stored_in(fx: &Fixture, cwd: &str) -> anyhow::Result<Uuid> {
     Ok(session)
 }
 
-fn row(bucket: &str, reason: &str, sessions: i64) -> BreakdownRow {
+pub(super) fn row(bucket: &str, reason: &str, sessions: i64) -> BreakdownRow {
     BreakdownRow {
         bucket: bucket.to_string(),
         reason: reason.to_string(),
@@ -112,7 +115,7 @@ fn row(bucket: &str, reason: &str, sessions: i64) -> BreakdownRow {
     }
 }
 
-async fn counted(fx: &Fixture) -> anyhow::Result<Vec<BreakdownRow>> {
+pub(super) async fn counted(fx: &Fixture) -> anyhow::Result<Vec<BreakdownRow>> {
     let until = chrono::Utc::now() + chrono::Duration::minutes(1);
     let since = until - chrono::Duration::hours(1);
     Ok(fx
