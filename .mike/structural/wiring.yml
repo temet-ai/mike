@@ -96,6 +96,10 @@ rules:
       - text: '["''`]([a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+)["''`]'
         scope: ["crates/", "frontend/src/", "scripts/", "mods/", "services/"]
         except: ["crates/mike-base/src/settings/", "crates/mike-features/src/settings/", "frontend/src/routes/settings/"]
+      # The assistant service reads its settings by their last part: get('effort').
+      - text: '\bget\([''"]([a-z][a-z0-9_]*)[''"]\)'
+        prefix: "prompt_assistant."
+        scope: ["services/prompt-assistant/src/settings.ts"]
       - ast:
           language: rust
           rule:
@@ -132,7 +136,24 @@ rules:
         - /api/launch-ledger/launches/{}/closed
         - /api/launch-ledger/sessions/{}/channel
         - /api/launch-ledger/sessions/{}/turn
+        # An agent asks it with curl; no file here names the path.
+        - /api/learning-loop
+        # Read or written by hand over HTTP; no page, tool or script here calls them.
+        - /api/machines/{}
+        - /api/supplied-items/hand-check
+        - /api/supplied-items/{}/hand-check
+        # For the learning promoter, which does not post to them now; their owner has not
+        # decided whether they stay.
+        - /api/learning/skill-outcomes
+        - /api/skills/installs
     uses:
       - text: '(/api/[A-Za-z0-9_\-][A-Za-z0-9_\-./{}]*[A-Za-z0-9_}/]|/api/[A-Za-z0-9_\-])'
         scope: ["frontend/src/", "crates/", "scripts/", "mods/", "services/"]
         except: ["/api/manifest", "/part.rs", "route_manifest.rs"]
+      # A route an agent, a skill or the user guide tells its reader to ask for.
+      - text: '(/api/[A-Za-z0-9_\-][A-Za-z0-9_\-./{}]*[A-Za-z0-9_}/]|/api/[A-Za-z0-9_\-])'
+        scope: [".claude/agents/", ".claude/skills/", "docs/user-guide/"]
+      # The setup client's base address already ends in /api: "{}/settings/{key}".
+      - text: '"\{\}(/[a-z][A-Za-z0-9_\-./{}]*)"'
+        prefix: "/api"
+        scope: ["crates/mike-setup/src/tui/client/"]

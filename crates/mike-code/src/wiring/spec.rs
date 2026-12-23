@@ -92,6 +92,8 @@ struct UseDoc {
     capture: Option<String>,
     text: Option<String>,
     #[serde(default)]
+    prefix: String,
+    #[serde(default)]
     scope: Vec<String>,
     #[serde(default)]
     except: Vec<String>,
@@ -120,6 +122,7 @@ pub(super) struct Declare {
 
 pub(super) struct Use {
     pub(super) matcher: Matcher,
+    pub(super) prefix: String,
     pub(super) paths: Paths,
 }
 
@@ -203,6 +206,7 @@ fn compile_use(id: &str, doc: UseDoc) -> Result<Use, WiringError> {
     };
     Ok(Use {
         matcher,
+        prefix: doc.prefix,
         paths: Paths {
             scope: doc.scope,
             except: doc.except,

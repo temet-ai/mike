@@ -168,6 +168,146 @@ fn a_route_nothing_calls_is_a_finding_and_template_and_prefix_calls_count() -> R
     Ok(())
 }
 
+const PIECES_MANIFEST: &str = "pub(super) const ROUTES: &[RouteEntry] = &[\n    route(\"GET\", \"/api/kinds\", C),\n    route(\"GET\", \"/api/kinds/tables\", C),\n    route(\"PATCH\", \"/api/kinds/{kind}\", C),\n    route(\"POST\", \"/api/kinds/{kind}/stop\", C),\n    route(\"POST\", \"/api/links/{id}/confirm\", C),\n    route(\"POST\", \"/api/signals/v1/{signal}\", C),\n];\n";
+
+fn unconsumed(files: &[(&str, &str)]) -> Result<Vec<String>> {
+    let mut all = vec![file(
+        "crates/demo/src/api/manifest/kinds.rs",
+        PIECES_MANIFEST,
+    )];
+    all.extend(files.iter().map(|(path, content)| file(path, content)));
+    let found = run(&all)?;
+    Ok(names(&found, Kind::RouteUnconsumed)
+        .into_iter()
+        .map(str::to_owned)
+        .collect())
+}
+
+#[test]
+fn a_route_path_built_on_a_constant_is_a_call_and_its_siblings_stay_findings() -> Result<()> {
+    let left = unconsumed(&[(
+        "frontend/src/lib/api/kinds.ts",
+        "const BASE = '/api/kinds';\nconst a = `${BASE}/${encodeURIComponent(kind)}`;\n",
+    )])?;
+    assert_eq!(
+        left,
+        vec![
+            "/api/kinds/tables",
+            "/api/kinds/{}/stop",
+            "/api/links/{}/confirm",
+            "/api/signals/v1/{}"
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_constant_built_on_another_constant_is_followed() -> Result<()> {
+    let left = unconsumed(&[(
+        "frontend/src/lib/api/kinds.ts",
+        "const ROOT = '/api/kinds';\nconst TABLES = `${ROOT}/tables`;\nconst a = `${TABLES}?limit=5`;\nconst b = `${ROOT}/${kind}/stop`;\n",
+    )])?;
+    assert_eq!(
+        left,
+        vec![
+            "/api/kinds/{}",
+            "/api/links/{}/confirm",
+            "/api/signals/v1/{}"
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_constant_with_two_values_in_one_file_is_not_followed() -> Result<()> {
+    let left = unconsumed(&[(
+        "frontend/src/lib/api/kinds.ts",
+        "function a() {\n\tconst path = '/api/kinds';\n\treturn path;\n}\nfunction b() {\n\tconst path = '/api/other';\n\treturn `${path}/tables`;\n}\n",
+    )])?;
+    assert!(left.contains(&"/api/kinds/tables".to_owned()), "{left:?}");
+    Ok(())
+}
+
+#[test]
+fn a_placeholder_for_a_fixed_segment_is_a_call_when_no_route_has_that_exact_path() -> Result<()> {
+    let left = unconsumed(&[(
+        "frontend/src/lib/api/links.ts",
+        "const a = `/api/links/${id}/${action}`;\nconst b = `/api/kinds/${kind}`;\n",
+    )])?;
+    assert_eq!(
+        left,
+        vec![
+            "/api/kinds",
+            "/api/kinds/tables",
+            "/api/kinds/{}/stop",
+            "/api/signals/v1/{}"
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_fixed_segment_for_a_placeholder_is_a_call() -> Result<()> {
+    let left = unconsumed(&[(
+        "scripts/hooks/install",
+        "url = base + \"/api/signals/v1/logs\"\n",
+    )])?;
+    assert!(!left.contains(&"/api/signals/v1/{}".to_owned()), "{left:?}");
+    assert!(left.contains(&"/api/kinds".to_owned()), "{left:?}");
+    Ok(())
+}
+
+#[test]
+fn a_route_an_agent_or_the_user_guide_asks_for_is_called_and_a_design_doc_does_not_count()
+-> Result<()> {
+    let left = unconsumed(&[
+        (
+            ".claude/agents/observer.md",
+            "Run `curl $MIKE/api/kinds`.\n",
+        ),
+        ("docs/user-guide/kinds.md", "Ask `GET /api/kinds/tables`.\n"),
+        ("docs/ARCHITECTURE.md", "| `/api/links/{id}/confirm` |\n"),
+    ])?;
+    assert_eq!(
+        left,
+        vec![
+            "/api/kinds/{}",
+            "/api/kinds/{}/stop",
+            "/api/links/{}/confirm",
+            "/api/signals/v1/{}"
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_setup_client_path_below_its_api_base_is_a_call() -> Result<()> {
+    let left = unconsumed(&[(
+        "crates/mike-setup/src/tui/client/kinds.rs",
+        "fn a(b: &str) -> String {\n    format!(\"{}/kinds/tables\", b)\n}\n",
+    )])?;
+    assert!(!left.contains(&"/api/kinds/tables".to_owned()), "{left:?}");
+    assert!(left.contains(&"/api/kinds".to_owned()), "{left:?}");
+    Ok(())
+}
+
+#[test]
+fn a_setting_read_by_its_last_part_in_the_assistant_service_is_read() -> Result<()> {
+    let meta = "fn entries() -> Vec<SettingMeta> {\n    vec![\n        SettingMeta { key: \"prompt_assistant.effort\", group: \"g\" },\n        SettingMeta { key: \"prompt_assistant.unread\", group: \"g\" },\n    ]\n}\n";
+    let found = run(&[
+        file("crates/mike-base/src/settings/meta_assistants.rs", meta),
+        file(
+            "services/prompt-assistant/src/settings.ts",
+            "const KEY_PREFIX = 'prompt_assistant.';\nconst get = (suffix: string) => byKey.get(`${KEY_PREFIX}${suffix}`);\nconst effort = asEffort(get('effort'), D.effort);\n",
+        ),
+    ])?;
+    assert_eq!(
+        names(&found, Kind::SettingUnread),
+        vec!["prompt_assistant.unread"]
+    );
+    Ok(())
+}
+
 #[test]
 fn introduced_reports_only_findings_the_later_tree_adds() -> Result<()> {
     let base = run(&[file("crates/demo/src/lib.rs", "pub fn old() {}\n")])?;
