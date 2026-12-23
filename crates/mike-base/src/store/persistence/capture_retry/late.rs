@@ -29,7 +29,11 @@ pub async fn record(
 
 fn retry_or_give_up(persist: PersistHandle, req: InterceptedRequest, error: &PersistError) {
     match classify(error) {
-        WriteFailure::Temporary(reason) => retry_later(persist, req, &reason),
+        WriteFailure::Temporary(reason) => {
+            let key = req.id;
+            retry_later(persist, req, &reason);
+            ledger::note_kept_by_retry(key);
+        }
         other => refused(&persist, &req, error, other.reason()),
     }
 }
