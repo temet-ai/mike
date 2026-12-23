@@ -39,9 +39,19 @@ function keyOf(part: RoomPart, columns: Columns): string {
 	return `${part}/${columns}`;
 }
 
+/** The panel's own height is a better guess than a built-in one for a tab picked for the first time. */
+const NEXT_BEST: Partial<Record<RoomPart, RoomPart>> = {
+	lessons: 'waiting',
+	directives: 'waiting'
+};
+
 export function roomFor(part: RoomPart, columns: Columns): number {
-	const kept = loadPersisted()[keyOf(part, columns)];
-	return typeof kept === 'number' && kept > 0 ? kept : FIRST_ROOM[part][columns];
+	const persisted = loadPersisted();
+	for (const from of [part, NEXT_BEST[part]]) {
+		const kept = from === undefined ? undefined : persisted[keyOf(from, columns)];
+		if (typeof kept === 'number' && kept > 0) return kept;
+	}
+	return FIRST_ROOM[part][columns];
 }
 
 export function keepRoom(part: RoomPart, columns: Columns, height: number): void {

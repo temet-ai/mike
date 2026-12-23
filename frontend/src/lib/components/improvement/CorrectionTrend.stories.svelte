@@ -57,7 +57,7 @@
 		weeks[6]!.blur();
 
 		await userEvent.click(canvas.getByText('Show the numbers'));
-		await expect(canvas.getByRole('cell', { name: '25% (71)' })).toBeVisible();
+		await expect(canvas.getByRole('cell', { name: '25% (71 of 283)' })).toBeVisible();
 		await expect(canvas.getByRole('columnheader', { name: 'Lessons approved' })).toBeVisible();
 		await expect(canvas.getByRole('cell', { name: '12' })).toBeVisible();
 	}}

@@ -274,16 +274,15 @@ labels changed, and the sentence above the chart names those weeks.
 					<thead>
 						<tr>
 							<th scope="col">Week</th><th scope="col">Labelled Corrected</th><th scope="col">
-								Turns labelled
-							</th><th scope="col">Lessons approved</th><th scope="col">Judge</th>
+								Lessons approved
+							</th><th scope="col">Judge</th>
 						</tr>
 					</thead>
 					<tbody>
 						{#each weekly as p (p.weekEnd)}
 							<tr>
 								<td>{weekLabel(p.weekEnd)}</td>
-								<td class="ct-num">{p.n > 0 ? `${sharePct(p)} (${p.k})` : '—'}</td>
-								<td class="ct-num">{p.n}</td>
+								<td class="ct-num">{p.n > 0 ? `${sharePct(p)} (${p.k} of ${p.n})` : '—'}</td>
 								<td class="ct-num">{p.lessonsApproved}</td>
 								<td>
 									{p.judges.map((j) => j.name).join(', ') || '—'}

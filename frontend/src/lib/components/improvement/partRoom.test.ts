@@ -31,6 +31,13 @@ describe('partRoom', () => {
 		expect([roomFor('trend', 1), roomFor('trend', 2)]).toEqual([oneColumn, 829]);
 	});
 
+	it('starts a tab picked for the first time from the height of the panel', () => {
+		keepRoom('waiting', 1, 3090);
+		expect([roomFor('directives', 1), roomFor('lessons', 1)]).toEqual([3090, 3090]);
+		keepRoom('lessons', 1, 1354);
+		expect([roomFor('directives', 1), roomFor('lessons', 1)]).toEqual([3090, 1354]);
+	});
+
 	it('does not keep a height of nothing', () => {
 		keepRoom('trend', 1, 829.5);
 		keepRoom('trend', 1, 0);
