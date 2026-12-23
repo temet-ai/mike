@@ -1,0 +1,53 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT text_a, text_b, same\n                   FROM eval.repeat_pair_answers\n                  WHERE question = $1\n                    AND text_a = ANY($2)\n                    AND text_b = ANY($2)\n                  ORDER BY answered_at, turn_a_id, turn_b_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "text_a",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "eval.repeat_pair_answers",
+            "name": "text_a"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "text_b",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "eval.repeat_pair_answers",
+            "name": "text_b"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "same",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "eval.repeat_pair_answers",
+            "name": "same"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Jsonb",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "76169578b740df2091bb54c471e43a531540fa7f93b19d4f790ffb8a540cdff9"
+}

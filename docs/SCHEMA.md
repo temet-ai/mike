@@ -7893,6 +7893,34 @@ true statement (the operator confirmed them) and changes no future label set's v
 | `n_effective` | double precision |
 | `detail` | jsonb NOT NULL DEFAULT '{}'::jsonb |
 
+### `eval.repeat_pair_answers`
+
+Added by `20261231218000_eval_repeats_kept.sql`. Whether two of the operator's messages ask for the same thing, as the decision point `repeats_group` answered it, for "What you keep saying" on `/sessions/improvement`. Written and read by `store/persistence/improvement/repeats_kept.rs`. An answer counts for its two texts in whatever turns they stand; it is found by the texts and the question, so a changed text or question is asked again and replaces the row.
+
+| Column | Definition |
+|---|---|
+| `turn_a_id`, `turn_b_id` | bigint NOT NULL REFERENCES memory.operator_turns(id) ON DELETE CASCADE; PRIMARY KEY (turn_a_id, turn_b_id), CHECK (turn_a_id < turn_b_id) |
+| `text_a`, `text_b` | text NOT NULL; the two messages as they were judged, whole |
+| `question` | jsonb NOT NULL; the question set and the question put to the model |
+| `same` | double precision NOT NULL CHECK (same BETWEEN 0 AND 1); 0.8 or above counts as the same |
+| `record_id` | bigint; `decisions.records.id` of the call that answered (no FK) |
+| `answered_at` | timestamptz NOT NULL DEFAULT now() |
+
+Index: `idx_repeat_pair_answers_turn_b` `(turn_b_id)`, for the cascade.
+
+### `eval.repeat_results`
+
+Added by `20261231218000_eval_repeats_kept.sql`. The last result of `GET /api/improvement/repeats`, one row per number of weeks. The page is answered from it; a renewal runs behind once it is 15 minutes old.
+
+| Column | Definition |
+|---|---|
+| `weeks` | bigint PRIMARY KEY CHECK (weeks BETWEEN 1 AND 52) |
+| `result` | jsonb; the response body. NULL until the first renewal has ended |
+| `computed_at` | timestamptz; NULL exactly when `result` is |
+| `claim` | bigint NOT NULL; counts the renewals. A renewal stores its result only while its own number is the newest |
+| `claimed_until` | timestamptz; until when the newest renewal may run, NULL once it has stored its result |
+| `machine_uuid` | uuid; the machine that claimed the newest renewal |
+
 ### `eval.rollups`
 
 | Column | Definition |
