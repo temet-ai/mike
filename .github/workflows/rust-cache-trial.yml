@@ -78,9 +78,9 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
-      max-parallel: 10
+      max-parallel: 6
       matrix:
-        case: [base-body, mike-body, test-only, pr-899, pr-897, pr-895, pr-894, pr-888, pr-883, pr-849]
+        case: [base-body, pr-899, pr-897, pr-895, pr-894, pr-888]
         part: [library, units]
     steps:
       - uses: actions/checkout@v7
@@ -121,7 +121,7 @@ jobs:
       - run: rustup toolchain install && cargo install sqlx-cli --locked --no-default-features --features rustls,postgres
       - run: .github/trial/trial.sh sqlx-database
       - run: CARGO_INCREMENTAL=1 .github/trial/trial.sh sqlx "from-nothing"
-      - run: du -sm target/debug/* | sort -rn | head -5
+      - run: .github/trial/trial.sh keep-saved-work sqlx
       - uses: actions/cache/save@v5
         with:
           path: target
@@ -133,6 +133,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
+      max-parallel: 3
       matrix:
         case: [base-body, pr-899, pr-897, pr-895, pr-894, pr-888]
     env: *sqlx
@@ -153,3 +154,58 @@ jobs:
       - name: Compile
         run: CARGO_INCREMENTAL=1 .github/trial/trial.sh sqlx "${{ matrix.case }} with saved work"
       - run: CARGO_INCREMENTAL=0 .github/trial/trial.sh sqlx "${{ matrix.case }} as today"
+
+  # The same for the tests and the lint: plain cargo with its own saved work.
+  plain-fill:
+    name: Fill (plain ${{ matrix.part }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [tests, lint]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - run: rustup toolchain install
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: nextest
+      - run: .github/trial/trial.sh plain ${{ matrix.part }} from-nothing
+      - run: .github/trial/trial.sh keep-saved-work ${{ matrix.part }}
+      - uses: actions/cache/save@v5
+        with:
+          path: target
+          key: rust-cache-trial-plain-${{ matrix.part }}-${{ env.FILLED }}
+
+  plain-case:
+    name: Case (${{ matrix.case }}, plain ${{ matrix.part }})
+    needs: plain-fill
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        case: [base-body, mike-body, test-only, pr-899, pr-897, pr-895, pr-894, pr-888]
+        part: [library, units, integration, lint]
+        exclude:
+          - {case: mike-body, part: library}
+          - {case: test-only, part: library}
+          - {case: test-only, part: units}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - run: rustup toolchain install
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: nextest
+      - name: Get from GitHub's cache
+        uses: actions/cache/restore@v5
+        with:
+          path: target
+          key: rust-cache-trial-plain-${{ matrix.part == 'lint' && 'lint' || 'tests' }}-${{ env.FILLED }}
+          fail-on-cache-miss: true
+      - run: .github/trial/trial.sh edit ${{ matrix.case }}
+      - name: Compile
+        run: .github/trial/trial.sh plain ${{ matrix.part }} ${{ matrix.case }}

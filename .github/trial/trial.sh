@@ -39,6 +39,39 @@ run_library() {
   say "$1 run $((SECONDS - start)) s, exit $status: $(grep -E 'Summary' "$RUNNER_TEMP/run.log" | tail -1)"
 }
 
+# Plain cargo: no compiled crate of mike's is kept, only the dependencies and the compiler's saved
+# work, so every crate of mike's is compiled again from the files that are there.
+plain() {
+  local part=$1 label=$2 start=$SECONDS args
+  export CARGO_INCREMENTAL=1
+  set -f
+  case $part in
+    tests) plain library "$label" && plain units "$label" && plain integration "$label" && return ;;
+    library) args="--workspace --exclude mike --exclude mike-mcp" ;;
+    units) args="-p mike-unify -p mike -p mike-mcp --lib --bins" ;;
+    integration) args="-p mike-unify -p mike -p mike-mcp --test *[!r]" ;;
+    lint)
+      cargo clippy --all-targets --keep-going -- -D warnings -D clippy::complexity \
+        -D clippy::cognitive_complexity -D clippy::too_many_arguments -D clippy::too_many_lines
+      say "$label plain clippy $((SECONDS - start)) s"
+      start=$SECONDS
+      cargo check --workspace --bins
+      say "$label plain check-bins $((SECONDS - start)) s"
+      return
+      ;;
+  esac
+  # shellcheck disable=SC2086
+  cargo nextest run $args --profile ci --no-run
+  say "$label plain $part $((SECONDS - start)) s"
+}
+
+keep_saved_work() {
+  mv target/debug/incremental "$RUNNER_TEMP/incremental"
+  cargo clean --workspace
+  mkdir -p target/debug && mv "$RUNNER_TEMP/incremental" target/debug/incremental
+  say "$1 kept: $(du -sm target/debug/* | tr '\n\t' '; ')"
+}
+
 sqlx_database() {
   timeout 300 bash -c 'until [ -e "$RUNNER_TEMP/test-db.ready" ]; do sleep 1; done' || { cat "$RUNNER_TEMP/test-db.log"; exit 1; }
   docker exec mike-test-pg psql -U postgres -c "CREATE DATABASE claude_proxy_ci"
@@ -113,6 +146,8 @@ case ${1:-} in
   run-library) run_library "$2" ;;
   sqlx-database) sqlx_database ;;
   sqlx) run_sqlx "$2" ;;
+  plain) plain "$2" "$3" ;;
+  keep-saved-work) keep_saved_work "$2" ;;
   mbx) shift; "$bin/mbx" "$@" ;;
   say) shift; say "$@" ;;
   *) echo "usage: trial.sh install|build|run-library|edit|pie|mbx|say" >&2; exit 2 ;;
