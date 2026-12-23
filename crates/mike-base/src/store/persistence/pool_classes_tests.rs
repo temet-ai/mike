@@ -97,7 +97,7 @@ async fn connect_classed_three_classes_distinct_pools_with_configured_limits() -
     };
     let classes = narrow_classes();
     let handle = PersistHandle::connect_classed(
-        &db.database_url,
+        &db.url_with_production_limits()?,
         CONNECT_TIMEOUT,
         &classes,
         SchemaPolicy::Migrate,

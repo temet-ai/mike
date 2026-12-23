@@ -1,18 +1,19 @@
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
 use sqlx::{Connection as _, PgConnection};
-use tokio::sync::OnceCell;
+use tokio::sync::{Mutex, OnceCell};
 use uuid::Uuid;
 
 use crate::store::persistence::{PersistHandle, pool, pool_classes::PoolClasses};
 
+use super::places::{AdminLogin, TEST_SERVER, connect_admin};
 use super::provisioning::{
     Template, create_database_at_version, create_database_from_template, drop_database,
     ensure_run_db, guard_against_capture_instance, guard_against_dev_db, prepare_template_db,
     run_db_name,
 };
 use super::sessions::{ensure_host_machine, ensure_test_machine};
-use super::url::replace_db_name;
+use super::url::{replace_db_name, with_test_limits};
 
 const DROP_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 
@@ -25,17 +26,21 @@ struct TestDbContext {
     admin_url: String,
     host: Uuid,
     template: Template,
+    place: AdminLogin,
 }
 
 impl TestDbContext {
-    async fn open(admin: &mut PgConnection, admin_url: String) -> anyhow::Result<Self> {
-        guard_against_capture_instance(admin).await?;
+    async fn open(admin_url: String) -> anyhow::Result<Self> {
+        let mut admin = connect_admin(&admin_url).await?;
+        guard_against_capture_instance(&mut admin).await?;
+        TEST_SERVER.take(&mut admin).await?;
         let host = crate::machine_identity::load_default().await?.machine_uuid;
-        let template = prepare_template_db(admin, &admin_url, host).await?;
+        let template = prepare_template_db(&mut admin, &admin_url, host).await?;
         Ok(Self {
             admin_url,
             host,
             template,
+            place: Arc::new(Mutex::new(admin)),
         })
     }
 
@@ -51,27 +56,20 @@ impl TestDbContext {
     }
 }
 
-#[derive(Debug, Default)]
-struct AdminConnection(Mutex<Option<PgConnection>>);
-
-impl AdminConnection {
-    fn holding(conn: Option<PgConnection>) -> Self {
-        Self(Mutex::new(conn))
-    }
-
-    async fn take_or_connect(&self, admin_url: &str) -> anyhow::Result<PgConnection> {
-        let held = self.0.lock().unwrap_or_else(PoisonError::into_inner).take();
-        match held {
-            Some(conn) => Ok(conn),
-            None => Ok(PgConnection::connect(admin_url).await?),
-        }
+async fn login_or_connect(
+    login: Option<AdminLogin>,
+    admin_url: &str,
+) -> anyhow::Result<AdminLogin> {
+    match login {
+        Some(login) => Ok(login),
+        None => Ok(Arc::new(Mutex::new(connect_admin(admin_url).await?))),
     }
 }
 
 #[derive(Debug, Clone)]
 pub struct TestDb {
     ctx: Arc<TestDbContext>,
-    admin: Arc<AdminConnection>,
+    admin: Option<AdminLogin>,
 }
 
 impl TestDb {
@@ -81,26 +79,24 @@ impl TestDb {
             .get_or_try_init(|| async {
                 let admin_url = super::requirements::admin_url()?;
                 guard_against_dev_db(&admin_url)?;
-                let mut admin = PgConnection::connect(&admin_url).await?;
-                let ctx = TestDbContext::open(&mut admin, admin_url).await?;
-                opened = Some(admin);
+                let ctx = TestDbContext::open(admin_url).await?;
+                opened = Some(Arc::clone(&ctx.place));
                 anyhow::Ok(Some(Arc::new(ctx)))
             })
             .await?
             .clone();
-        let admin = Arc::new(AdminConnection::holding(opened));
-        Ok(maybe_ctx.map(|ctx| Self { ctx, admin }))
+        Ok(maybe_ctx.map(|ctx| Self { ctx, admin: opened }))
     }
 
-    async fn admin(&self) -> anyhow::Result<PgConnection> {
-        self.admin.take_or_connect(&self.ctx.admin_url).await
+    async fn admin(&self) -> anyhow::Result<AdminLogin> {
+        login_or_connect(self.admin.clone(), &self.ctx.admin_url).await
     }
 
     fn handle(&self, db_name: String, kind: DbKind) -> anyhow::Result<TestDbHandle> {
         Ok(TestDbHandle {
-            database_url: replace_db_name(&self.ctx.admin_url, &db_name)?,
+            database_url: with_test_limits(&replace_db_name(&self.ctx.admin_url, &db_name)?),
             admin_url: self.ctx.admin_url.clone(),
-            admin: AdminConnection::default(),
+            admin: None,
             db_name,
             cleaned_up: false,
             shared: kind == DbKind::Shared,
@@ -116,8 +112,8 @@ impl TestDb {
             .get_or_try_init(|| async {
                 let name = run_db_name();
                 let ctx = &self.ctx;
-                let mut admin = self.admin().await?;
-                ensure_run_db(&mut admin, &ctx.admin_url, ctx.host, &name).await?;
+                let admin = self.admin().await?;
+                ensure_run_db(&mut *admin.lock().await, &ctx.admin_url, ctx.host, &name).await?;
                 ctx.seed_machines(&replace_db_name(&ctx.admin_url, &name)?)
                     .await?;
                 anyhow::Ok(name)
@@ -134,19 +130,30 @@ impl TestDb {
     pub async fn acquire_isolated(&self) -> anyhow::Result<TestDbHandle> {
         let mut handle = self.handle(ephemeral_name(), DbKind::Isolated)?;
         let ctx = &self.ctx;
-        let mut admin = self.admin().await?;
-        create_database_from_template(&mut admin, &ctx.admin_url, ctx.host, &handle.db_name)
-            .await?;
-        handle.admin = AdminConnection::holding(Some(admin));
+        let admin = self.admin().await?;
+        create_database_from_template(
+            &mut *admin.lock().await,
+            &ctx.admin_url,
+            ctx.host,
+            &handle.db_name,
+        )
+        .await?;
+        handle.admin = Some(admin);
         ctx.seed_machines(&handle.database_url).await?;
         Ok(handle)
     }
 
     pub async fn acquire_at_version(&self, version: i64) -> anyhow::Result<TestDbHandle> {
         let mut handle = self.handle(ephemeral_name(), DbKind::Historical)?;
-        let mut admin = self.admin().await?;
-        create_database_at_version(&mut admin, &handle.admin_url, &handle.db_name, version).await?;
-        handle.admin = AdminConnection::holding(Some(admin));
+        let admin = self.admin().await?;
+        create_database_at_version(
+            &mut *admin.lock().await,
+            &handle.admin_url,
+            &handle.db_name,
+            version,
+        )
+        .await?;
+        handle.admin = Some(admin);
         let mut conn = PgConnection::connect(&handle.database_url).await?;
         ensure_host_machine(&mut conn, self.ctx.host).await?;
         conn.close().await?;
@@ -175,7 +182,7 @@ pub async fn acquire_ephemeral_db() -> anyhow::Result<Option<TestDbHandle>> {
 pub struct TestDbHandle {
     pub database_url: String,
     admin_url: String,
-    admin: AdminConnection,
+    admin: Option<AdminLogin>,
     db_name: String,
     cleaned_up: bool,
     shared: bool,
@@ -207,12 +214,16 @@ impl TestDbHandle {
         }
     }
 
+    pub fn url_with_production_limits(&self) -> anyhow::Result<String> {
+        replace_db_name(&self.admin_url, &self.db_name)
+    }
+
     pub async fn cleanup(mut self) -> anyhow::Result<()> {
         if self.cleaned_up || self.shared {
             return Ok(());
         }
-        let mut admin = self.admin.take_or_connect(&self.admin_url).await?;
-        drop_database(&mut admin, &self.db_name).await?;
+        let admin = login_or_connect(self.admin.take(), &self.admin_url).await?;
+        drop_database(&mut *admin.lock().await, &self.db_name).await?;
         self.cleaned_up = true;
         Ok(())
     }

@@ -11,6 +11,13 @@ pub fn replace_db_name(original: &str, new_db: &str) -> anyhow::Result<String> {
     Ok(format!("{prefix}{host_port}/{new_db}{query}"))
 }
 
+pub const TEST_LIMITS: &str = "options[lock_timeout]=60s&options[statement_timeout]=120s";
+
+pub fn with_test_limits(url: &str) -> String {
+    let join = if url.contains('?') { '&' } else { '?' };
+    format!("{url}{join}{TEST_LIMITS}")
+}
+
 pub fn extract_db_name(url: &str) -> anyhow::Result<String> {
     let (_prefix, tail) = split_on_host_separator(url)?;
     let (_host_port, db_and_query) = tail.split_once('/').ok_or_else(|| {
@@ -94,6 +101,15 @@ mod tests {
             "postgres://proxy:pw@localhost:6666/claude_proxy_test_xyz?sslmode=disable"
         );
         Ok(())
+    }
+
+    #[test]
+    fn with_test_limits_url_with_a_query_keeps_it() {
+        assert_eq!(
+            with_test_limits("postgres://localhost/claude_proxy_test_foo?sslmode=disable"),
+            "postgres://localhost/claude_proxy_test_foo?sslmode=disable&\
+             options[lock_timeout]=60s&options[statement_timeout]=120s"
+        );
     }
 
     #[test]
