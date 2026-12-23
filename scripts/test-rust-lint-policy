@@ -137,6 +137,26 @@ for setting in \
   fi
 done
 
+# A copy of the workspace in which mike-unify no longer asks for one feature.
+WORKSPACE="$TMP_REPO/workspace"
+UNIFY="crates/mike-unify/Cargo.toml"
+git init -q "$WORKSPACE"
+(cd "$REPO" && git ls-files -z Cargo.toml Cargo.lock rust-toolchain.toml 'crates/*.rs' 'crates/*Cargo.toml' \
+  scripts/cx scripts/lib scripts/lint-rust-one-build | tar --null -T - -cf -) | tar -C "$WORKSPACE" -xf -
+sed 's/"parsing", //' "$REPO/$UNIFY" >"$WORKSPACE/$UNIFY"
+said="$(MBX_BIN=true "$WORKSPACE/scripts/lint-rust-one-build" 2>&1)" && status=passes || status=fails
+if [[ "$status" == fails && "$said" == *"$UNIFY lacks: syn ="* && "$said" == *"is built without parsing"* ]]; then
+  ok "a feature taken out of mike-unify fails, by name"
+else
+  bad "a feature taken out of mike-unify fails, by name ($status: $said)"
+fi
+if said="$(MBX_BIN=true "$WORKSPACE/scripts/lint-rust-one-build" --fix 2>&1)" &&
+  cmp -s "$REPO/$UNIFY" "$WORKSPACE/$UNIFY"; then
+  ok "lint-rust-one-build --fix puts it back"
+else
+  bad "lint-rust-one-build --fix puts it back ($said)"
+fi
+
 if (( fail == 0 )); then
   echo "rust-lint-policy: PASS (${pass} checks)"
   exit 0

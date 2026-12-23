@@ -2,7 +2,7 @@
 title: Development
 status: active
 created: 2026-07-08
-updated: 2026-12-22
+updated: 2026-12-23
 summary: Scripts that exist, what the nightly job runs, and house rules for code in mike.
 ---
 
@@ -36,6 +36,15 @@ The first build in a checkout, and the first after main was taken in, compiles w
 shared store, and another checkout at the same commit restores them instead of compiling. In every
 other build, a crate you edited compiles from the saved work and stays in this checkout, and the rest
 comes from the store.
+
+Testing one crate after another takes the same builds of what they share. cargo picks the features
+of a dependency by the crates named in one command, so `-p mike-lessons` and `-p mike` alone would each
+need their own build of 66 packages and of every crate above those. `scripts/cx` therefore names
+`crates/mike-unify` beside the crate you name, for check, clippy, test and nextest. That crate has no
+code, and its dev-dependencies ask for what the tests of the whole workspace ask for. `cx build` and
+plain cargo do not name it, and no program that ships contains anything because of it. When a
+dependency of a test changes, `scripts/lint-rust-one-build` (part of `scripts/lint-rust`) says so, and
+`scripts/lint-rust-one-build --fix` writes the list again.
 
 The saved work of all checkouts together is kept under 20 GiB (40 on omit) and for three days
 (`MBX_GC_INCREMENTAL_MAX_SIZE`, `MBX_GC_INCREMENTAL_MAX_AGE`).

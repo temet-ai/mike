@@ -2744,11 +2744,6 @@ dependencies = [
 name = "mike-unify"
 version = "0.1.0-alpha.5"
 dependencies = [
- "anyhow",
- "async-compression",
- "directories",
- "futures",
- "libc",
  "mike",
  "mike-base",
  "mike-code",
@@ -2761,15 +2756,12 @@ dependencies = [
  "mike-mcp",
  "mike-runtime",
  "mike-setup",
- "nix 0.32.0",
  "proc-macro2",
  "proptest",
  "proptest-derive",
  "proxy-forward",
- "rcgen",
  "serial_test",
  "syn 2.0.119",
- "tempfile",
  "tokio",
  "tokio-tungstenite 0.30.0",
  "wiremock",

@@ -25,11 +25,6 @@ path = "never.rs"
 required-features = ["never"]
 
 [dev-dependencies]
-anyhow = { version = "1" }
-async-compression = { version = "0.4", features = ["tokio", "zstd"] }
-directories = { version = "6" }
-futures = { version = "0.3" }
-libc = { version = "0.2" }
 mike = { path = "../mike", features = ["test-seams"] }
 mike-base = { path = "../mike-base", features = ["test-seams"] }
 mike-code = { path = "../mike-code" }
@@ -42,15 +37,12 @@ mike-lessons = { path = "../mike-lessons" }
 mike-mcp = { path = "../mike-mcp" }
 mike-runtime = { path = "../mike-runtime", features = ["test-seams"] }
 mike-setup = { path = "../mike-setup" }
-nix = { version = "0.32", default-features = false, features = ["user"] }
 proc-macro2 = { version = "1" }
 proptest = { version = "1" }
 proptest-derive = { version = "0.9" }
 proxy-forward = { path = "../proxy-forward", features = ["test-seams"] }
-rcgen = { version = "0.14", default-features = false, features = ["pem", "ring", "x509-parser"] }
 serial_test = { version = "4", default-features = false }
 syn = { version = "2", default-features = false, features = ["full", "parsing", "visit"] }
-tempfile = { version = "3" }
 tokio = { version = "1", features = ["full", "test-util"] }
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "handshake"] }
 wiremock = { version = "0.6" }
