@@ -245,6 +245,10 @@ pub(crate) struct FindTextUnifiedResponse {
     pub(crate) matches: Vec<UnifiedTextMatch>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) window_note: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) coverage_note: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) needle_note: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) next_cursor: Option<u64>,
     #[serde(default)]
