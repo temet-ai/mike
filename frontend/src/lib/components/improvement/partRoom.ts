@@ -16,7 +16,7 @@ export type Columns = 1 | 2;
 const FIRST_ROOM: Record<RoomPart, Record<Columns, number>> = {
 	waiting: { 1: 730, 2: 730 },
 	lessons: { 1: 730, 2: 730 },
-	directives: { 1: 300, 2: 300 },
+	directives: { 1: 730, 2: 730 },
 	repeats: { 1: 1200, 2: 1200 },
 	'left-out': { 1: 500, 2: 500 },
 	trend: { 1: 520, 2: 760 },

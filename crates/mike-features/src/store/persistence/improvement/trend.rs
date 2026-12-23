@@ -56,7 +56,7 @@ impl crate::store::persistence::eval_repo::EvalDb<'_> {
     ) -> Result<Vec<WeeklyShare>, PersistError> {
         let ends = week_ends(now, weeks);
         let (rows, approved) = tokio::try_join!(
-            self.label_mix_windows(&ends),
+            self.label_mix_weeks(&ends),
             self.weekly_lessons_approved(&ends)
         )?;
         Ok(weekly_shares(&ends, &rows, &approved))
