@@ -37,14 +37,22 @@ shared store, and another checkout at the same commit restores them instead of c
 other build, a crate you edited compiles from the saved work and stays in this checkout, and the rest
 comes from the store.
 
-Testing one crate after another takes the same builds of what they share. cargo picks the features
-of a dependency by the crates named in one command, so `-p mike-lessons` and `-p mike` alone would each
-need their own build of 66 packages and of every crate above those. `scripts/cx` therefore names
-`crates/mike-unify` beside the crate you name, for check, clippy, test and nextest. That crate has no
-code, and its dev-dependencies ask for what the tests of the whole workspace ask for. `cx build` and
-plain cargo do not name it, and no program that ships contains anything because of it. When a
-dependency of a test changes, `scripts/lint-rust-one-build` (part of `scripts/lint-rust`) says so, and
-`scripts/lint-rust-one-build --fix` writes the list again.
+Testing one crate after another takes the same builds of what they share. cargo decides two things
+about a dependency by what is built together in one command, and either one, when it differs, compiles
+the dependency and every crate above it again:
+
+- Its features. `scripts/cx` names `crates/mike-unify` beside the crate you name, for check, clippy,
+  test and nextest. That crate has no code, and its dev-dependencies ask for what the tests of the
+  whole workspace ask for.
+- The debug information of a library that macros use, such as `proc-macro2`: it gets some only when a
+  test uses the same library. So each crate has the few that this is about as dev-dependencies, marked
+  `not used`.
+
+No program that ships contains anything because of this, and `cx build` and plain cargo do not name
+`mike-unify`. `scripts/lint-rust-one-build`, part of `scripts/lint-rust`, compares cargo's plan for
+each crate's tests with the one for the whole workspace. When a changed dependency makes them differ,
+it says which, and `scripts/lint-rust-one-build --fix` writes both lists again. `cx check -p <crate>`
+without its tests still takes the crate's own features, so it shows whether the crate compiles alone.
 
 The saved work of all checkouts together is kept under 20 GiB (40 on omit) and for three days
 (`MBX_GC_INCREMENTAL_MAX_SIZE`, `MBX_GC_INCREMENTAL_MAX_AGE`).

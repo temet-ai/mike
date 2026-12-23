@@ -93,6 +93,7 @@ tracing-subscriber = { workspace = true, features = ["json"] }
 uuid = { workspace = true }
 
 [dev-dependencies]
+proc-macro2 = { version = "1", features = ["proc-macro"] }  # not used: shared with macros, see scripts/lint-rust-one-build
 async-compression = { workspace = true }
 mike-base = { path = "../mike-base", features = ["test-seams"] }
 mike-runtime = { path = "../mike-runtime", features = ["test-seams"] }

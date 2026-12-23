@@ -1,15 +1,23 @@
 #!/usr/bin/env python3
 """Every package is built in one way, whichever crate's tests are built.
 
-cargo picks the features of a dependency by the crates named in one command. When the tests of two
-crates pick different ones, building one after the other compiles that package again, and with it
-every crate above it. scripts/cx therefore names crates/mike-unify, which asks for what the whole
-workspace asks for, beside every crate. This checks the list of that crate, and then the result: the
-features of each crate's test build, with what cx names beside it, are those of the whole workspace.
-It compiles nothing.
+cargo decides two things about a dependency by what is built together in one command. When they come
+out differently for the tests of two crates, building one after the other compiles that dependency
+again, and with it every crate above it.
 
-  scripts/lint-rust-one-build         fail when the list or a build is not as it should be
-  scripts/lint-rust-one-build --fix   write the list first
+- Its features. scripts/cx names crates/mike-unify, which asks for what the whole workspace asks for,
+  beside every crate.
+- The debug information of a library that macros or build scripts use. It gets some only when a test
+  uses the same library too. So each crate's tests name the libraries for which that is so in the
+  whole workspace, as dev-dependencies that they do not use.
+
+This checks the list of crates/mike-unify, and then that cargo plans no build for the tests of any
+crate, with what cx names beside it, that is not in its plan for the whole workspace: the same
+features, profile and dependencies. It compiles nothing. cargo prints its plan only with an unstable
+option, which this turns on for that one command.
+
+  scripts/lint-rust-one-build         fail when a list or a build is not as it should be
+  scripts/lint-rust-one-build --fix   write the lists first
 """
 
 import collections
@@ -24,11 +32,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 UNIFY = "mike-unify"
 MANIFEST = ROOT / "crates" / UNIFY / "Cargo.toml"
+TESTS = "\n[dev-dependencies]\n"
+MARK = "  # not used: shared with macros, see scripts/lint-rust-one-build"
 
 
 def output(*command, **environment):
-    result = subprocess.run(command, cwd=ROOT, env={**os.environ, **environment},
-                            capture_output=True, text=True)
+    # CI turns debug information off with these, and would then see no difference in it.
+    inherited = {name: value for name, value in os.environ.items() if not name.startswith("CARGO_PROFILE_")}
+    result = subprocess.run(command, cwd=ROOT, env={**inherited, **environment}, capture_output=True, text=True)
     if result.returncode:
         sys.exit(f"rust-one-build: ERROR: {' '.join(command)}\n{result.stderr}")
     return result.stdout
@@ -37,6 +48,13 @@ def output(*command, **environment):
 def members():
     metadata = json.loads(output("cargo", "metadata", "--no-deps", "--format-version", "1"))
     return sorted((p for p in metadata["packages"] if p["name"] != UNIFY), key=lambda p: p["name"])
+
+
+def dependency_line(name, version, features, default):
+    fields = [f'version = "{version}"'] + ["default-features = false"] * (not default)
+    if features - {"default"}:
+        fields.append(f"features = {json.dumps(sorted(features - {'default'}))}")
+    return f"{name} = {{ {', '.join(fields)} }}"
 
 
 def asked(dependencies):
@@ -56,82 +74,133 @@ def wanted(packages):
     for name in sorted({*folders, *tests}):
         features, default = asked(tests[name])
         if name in folders:
-            fields = [f'path = "../{folders[name]}"']
-        else:
-            requirement = tests[name][0]["req"]
-            shipped = asked([dep for dep in programs[name] if dep["req"] == requirement])
-            if programs[name] and features <= shipped[0] and default <= shipped[1]:
-                continue
-            fields = [f'version = "{requirement.removeprefix("^")}"'] + ["default-features = false"] * (not default)
-        if features:
-            fields.append(f"features = {json.dumps(sorted(features))}")
-        lines.append(f"{name} = {{ {', '.join(fields)} }}")
+            seams = f", features = {json.dumps(sorted(features))}" if features else ""
+            lines.append(f'{name} = {{ path = "../{folders[name]}"{seams} }}')
+            continue
+        requirement = tests[name][0]["req"]
+        shipped = asked([dep for dep in programs[name] if dep["req"] == requirement])
+        if not programs[name] or not features <= shipped[0] or default > shipped[1]:
+            lines.append(dependency_line(name, requirement.removeprefix("^"), features, default))
     return lines
 
 
-def beside(crate):
-    """What scripts/cx names beside a crate, as its own command line says."""
-    words = output(str(ROOT / "scripts" / "cx"), "clippy", "--all-targets", "-p", crate,
-                   CX_PRINT_COMMAND="1").split()
-    named = [words[at + 1] for at, word in enumerate(words) if word == "-p" and words[at + 1] != crate]
-    if UNIFY not in named:
-        sys.exit(f"rust-one-build: FAIL: scripts/cx does not name {UNIFY} beside the crate it is given")
-    return named
-
-
-def features(selection):
-    """Package -> the feature sets it is built with, for its own machine and for build scripts."""
-    found = collections.defaultdict(set)
-    tree = output("cargo", "tree", *selection, "-e", "normal,dev,build", "--prefix", "none", "-f", "{p}|{f}")
-    for line in tree.splitlines():
-        if "|" in line:
-            package, names = line.removesuffix(" (*)").split("|", 1)
-            found[re.sub(r" \(.*", "", package)].add(names.strip())
-    return found
-
-
-def difference(odd, whole):
-    """What sets one feature set apart from the most similar one of the whole workspace."""
-    odd = set(odd.split(","))
-    near = min((set(names.split(",")) for names in whole), key=lambda names: len(names ^ odd), default=set())
-    return " and ".join(f"{verb} {', '.join(sorted(some - {''})) or 'any'}"
-                        for verb, some in (("without", near - odd), ("with", odd - near)) if some)
-
-
-def list_errors(packages, fix):
-    head, _, listed = MANIFEST.read_text().partition("\n[dev-dependencies]\n")
+def list_errors(packages):
+    have = MANIFEST.read_text().partition(TESTS)[2].splitlines()
     lines = wanted(packages)
-    if fix:
-        MANIFEST.write_text(head + "\n[dev-dependencies]\n" + "\n".join(lines) + "\n")
-        return []
-    have = listed.splitlines()
     return [f"crates/{UNIFY}/Cargo.toml lacks: {line}" for line in lines if line not in have] + [
         f"crates/{UNIFY}/Cargo.toml has, and no test asks for it: {line}" for line in have if line not in lines]
 
 
-def build_errors(crates):
-    extra = [word for name in beside(crates[0]) for word in ("-p", name)]
+def beside(crate):
+    """What scripts/cx names beside a crate, as its own command line says."""
+    words = output(str(ROOT / "scripts" / "cx"), "nextest", "run", "-p", crate,
+                   CX_PRINT_COMMAND="1", MIKE_BUILD_CACHE="cargo").split()
+    named = [word for at, word in enumerate(words) if words[at - 1] == "-p" and word != crate]
+    if UNIFY not in named:
+        sys.exit(f"rust-one-build: FAIL: scripts/cx does not name {UNIFY} beside the crate it is given")
+    return [word for name in named for word in ("-p", name)]
+
+
+def plan(selection):
+    """What cargo would build for the tests of a selection: each build with all that is below it -> the build."""
+    units = json.loads(output("cargo", "test", "--no-run", "--unit-graph", "-Zunstable-options", *selection,
+                              RUSTC_BOOTSTRAP="1"))["units"]
+    keys = {}
+
+    def key(at):
+        if at not in keys:
+            itself = {name: value for name, value in units[at].items() if name != "dependencies"}
+            below = sorted((dep["extern_crate_name"], key(dep["index"])) for dep in units[at]["dependencies"])
+            keys[at] = hash((json.dumps(itself, sort_keys=True), *below))
+        return keys[at]
+
+    return {key(at): unit for at, unit in enumerate(units)}
+
+
+def plans(crates):
+    named = beside(crates[0])
     with ThreadPoolExecutor() as pool:
-        whole, *each = pool.map(features, [["--workspace"], *(["-p", crate, *extra] for crate in crates)])
+        whole, *each = pool.map(plan, [["--workspace"], *(["-p", crate, *named] for crate in crates)])
+    return whole, dict(zip(crates, each))
+
+
+def package(unit):
+    name, _, version = re.split(r"[/#]", unit["pkg_id"])[-1].rpartition("@")
+    return name or unit["target"]["name"], version
+
+
+def odd_builds(whole, found):
+    """The builds that differ by themselves, not by what is below them, and how."""
+    alike = collections.defaultdict(list)
+    for unit in whole.values():
+        alike[unit["pkg_id"], unit["target"]["name"], unit["mode"]].append(unit)
+    for unit in (unit for key, unit in found.items() if key not in whole):
+        others = alike[unit["pkg_id"], unit["target"]["name"], unit["mode"]]
+        if any(all(unit[name] == other[name] for name in unit if name != "dependencies") for other in others):
+            continue
+        same = [other for other in others if other["features"] == unit["features"]]
+        yield unit, same[0] if same else None, others
+
+
+def describe(unit, same, others):
+    if same:
+        profile = {name for name in unit["profile"] if unit["profile"][name] != same["profile"][name]}
+        return "with " + (", ".join(f"{name} {unit['profile'][name]} and not {same['profile'][name]}"
+                                    for name in sorted(profile)) or "other settings")
+    features = set(unit["features"])
+    near = min((set(other["features"]) for other in others), key=lambda names: len(names ^ features), default=set())
+    return " and ".join(f"{verb} {', '.join(sorted(some))}" for verb, some in
+                        (("without", near - features), ("with", features - near)) if some) or "and is not there"
+
+
+def build_errors(whole, each):
     differing = collections.defaultdict(list)
-    for crate, found in zip(crates, each):
-        for package, sets in found.items():
-            for odd in sets - whole.get(package, set()):
-                differing[f"{package} is built {difference(odd, whole.get(package, set()))}"].append(crate)
+    for crate, found in each.items():
+        odd = {f"{' '.join(package(unit))} is built {describe(unit, *rest)}" for unit, *rest in odd_builds(whole, found)}
+        left = len(found.keys() - whole.keys())
+        for what in odd or ([f"{left} builds have other dependencies"] if left else []):
+            differing[what].append(crate)
     return [f"{what}, unlike in the whole workspace, for the tests of {', '.join(of)}"
             for what, of in sorted(differing.items())]
 
 
+def share_one_more(whole, each):
+    """Give each crate that builds a library for macros in a way of its own a dev-dependency on it."""
+    changed = False
+    for crate, found in each.items():
+        apart = sorted((package(unit), tuple(unit["features"])) for unit, same, _ in odd_builds(whole, found)
+                       if same and unit["mode"] == "build")
+        if apart:
+            (name, version), features = apart[0]
+            short = re.match(r"0\.\d+|\d+", version)[0]
+            manifest = ROOT / "crates" / crate / "Cargo.toml"
+            line = dependency_line(name, short, set(features), "default" in features)
+            manifest.write_text(manifest.read_text().replace(TESTS, f"{TESTS}{line}{MARK}\n", 1))
+            changed = True
+    return changed
+
+
+def fix():
+    while True:
+        packages = members()
+        head = MANIFEST.read_text().partition(TESTS)[0]
+        MANIFEST.write_text(head + TESTS + "\n".join(wanted(packages)) + "\n")
+        if not share_one_more(*plans([p["name"] for p in packages])):
+            return
+
+
 def main():
+    if sys.argv[1:] == ["--fix"]:
+        fix()
     packages = members()
-    crates = [p["name"] for p in packages]
-    errors = list_errors(packages, fix=sys.argv[1:] == ["--fix"]) + build_errors(crates)
+    whole, each = plans([p["name"] for p in packages])
+    errors = list_errors(packages) + build_errors(whole, each)
     if not errors:
-        print(f"rust-one-build: PASS: the tests of all {len(crates)} crates take the same builds")
+        print(f"rust-one-build: PASS: the tests of all {len(each)} crates take the builds of the whole workspace")
         return 0
     print("rust-one-build: FAIL: testing one crate after another would compile the crates they share again",
           *(f"  {error}" for error in errors),
-          "Run scripts/lint-rust-one-build --fix, and commit crates/mike-unify/Cargo.toml and Cargo.lock.",
+          "Run scripts/lint-rust-one-build --fix, and commit the Cargo.toml files and Cargo.lock.",
           sep="\n", file=sys.stderr)
     return 1
 
