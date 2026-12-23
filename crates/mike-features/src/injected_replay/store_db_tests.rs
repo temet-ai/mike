@@ -6,7 +6,6 @@ use crate::conversation::NO_REPLY;
 use crate::injected_replay::{InjectedBlockRegistry, ReplayReport};
 use crate::reminders::appender::append_block_to_last_user_message;
 use crate::store::persistence::PersistHandle;
-use crate::store::persistence::proxy_repo::ProxyPersist as _;
 use crate::store::persistence::test_support::TestDb;
 
 const LESSON: &str = "<system-reminder source=\"proxy-lessons\">\nlesson one\n</system-reminder>";
