@@ -2709,7 +2709,7 @@ worker closes a still-running job from the last line of its output file
 - `idx_work_items_session_launched`: `(session_id, launched_at)` (BTree)
 - `idx_work_items_task_id`: `task_id` (BTree)
 - `idx_work_items_running`: `session_id WHERE state = 'running'` (BTree partial)
-- `idx_work_items_process_startup_session`: `agents.process_startup_session(output_path) WHERE` not null (BTree partial) — the sessions one process has run, by the session id in the folder of their background tasks (`20261231218000_search_events_keep_the_callers_id.sql`, #831)
+- `idx_work_items_process_startup_session`: `agents.process_startup_session(output_path) WHERE` not null (BTree partial) — the sessions one process has run, by the session id in the folder of their background tasks (`20261231221000_search_events_keep_the_callers_id.sql`, #831)
 
 ---
 
@@ -4150,7 +4150,7 @@ to it; one whose asking session is not known stays.
 | Column | Type | Purpose |
 |---|---|---|
 | `id` | `BIGINT GENERATED ALWAYS AS IDENTITY` | Primary key |
-| `caller_session_uuid` | `UUID NULL` | The session id the caller sent: the one its process started with, which is not the asking session after a resume (`20261231218000_search_events_keep_the_callers_id.sql`, #831) |
+| `caller_session_uuid` | `UUID NULL` | The session id the caller sent: the one its process started with, which is not the asking session after a resume (`20261231221000_search_events_keep_the_callers_id.sql`, #831) |
 | `session_id` | `BIGINT NULL` | FK → `sessions.sessions(id)` ON DELETE CASCADE; the session that asked, worked out by `search_events/attribute_callers.sql`; NULL while none is known |
 | `request_id` | `BIGINT NULL` | FK → `requests.requests(id)` ON DELETE SET NULL; the request whose response emitted the calling `tools.uses` row, else the newest request of the process's sessions that ran in the 10 minutes before the search |
 | `tool` | `TEXT NOT NULL` | CHECK `IN ('search_project_knowledge', 'recall_similar_turns', 'search_session_content', 'find_text')` |
