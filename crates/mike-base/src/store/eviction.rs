@@ -2,6 +2,7 @@ use chrono::Utc;
 
 use super::RequestStore;
 use super::models::{InterceptedRequest, RequestId};
+use super::persistence::{RowState, capture_retry};
 use super::retention::{RetentionPolicy, expiry_cutoff};
 use super::views::ByteBudgetEvictionOutcome;
 
@@ -69,11 +70,17 @@ fn entry_bytes(req: &InterceptedRequest) -> u64 {
 }
 
 impl RequestStore {
+    pub(super) fn awaits_first_write(&self, id: RequestId) -> bool {
+        self.persist()
+            .is_some_and(|persist| persist.request_row_state(id) == RowState::Pending)
+            && !capture_retry::is_kept_by_retry(id)
+    }
+
     fn evict_oldest_with_reason(&mut self, reason: &'static str) -> Option<u64> {
         let now = Utc::now();
         let evict_pos = self.order.iter().enumerate().rev().find_map(|(i, id)| {
             self.entries.get(id).and_then(|req| {
-                if !req.status.is_terminal() {
+                if !req.status.is_terminal() || self.awaits_first_write(*id) {
                     return None;
                 }
 

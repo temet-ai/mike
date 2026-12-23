@@ -51,6 +51,8 @@ mod models;
 mod operator_turns;
 mod operator_turns_ledger;
 mod operator_turns_outcomes;
+#[cfg(test)]
+mod operator_turns_session_filter_tests;
 mod project_merge;
 mod project_merge_suggest;
 #[cfg(test)]

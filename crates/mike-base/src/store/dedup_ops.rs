@@ -2,7 +2,7 @@ use chrono::{DateTime, Utc};
 
 use super::RequestStore;
 use crate::wire::read_dedup::{
-    DedupHit, DedupInput, SessionDedupIndex, SessionDedupStats, observe, rewrite,
+    DedupHit, DedupInput, SessionDedupIndex, SessionDedupStats, invalidate_edited, observe, rewrite,
 };
 
 impl RequestStore {
@@ -24,6 +24,12 @@ impl RequestStore {
     ) -> (Vec<DedupHit>, Option<serde_json::Value>) {
         let (index, stats) = self.dedup_state(session_id);
         rewrite(input, index, stats, now)
+    }
+
+    pub fn invalidate_read_dedup(&mut self, session_id: &str, input: DedupInput<'_>) {
+        if let Some(index) = self.session_dedup_index.get_mut(session_id) {
+            invalidate_edited(input, index);
+        }
     }
 
     fn dedup_state(

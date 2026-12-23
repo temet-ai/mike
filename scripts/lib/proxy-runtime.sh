@@ -12,15 +12,18 @@
 # Remote-Control hint) and honours MIKE_FORWARD_PORT (default 9987).
 
 # Kill whatever is bound to a TCP port (LISTEN), idempotently, announcing what it
-# stops so both scripts' output shows which process/port was freed.
+# stops so both scripts' output shows which process/port was freed. The sidecar
+# gives open answers 5 s to finish (SHUTDOWN_GRACE in crates/proxy-forward/src/serve.rs),
+# so it gets 6 s before SIGKILL; everything else gets 1 s.
 free_port() {
-    local port="$1" pid cmd
+    local port="$1" pid cmd tries=5
+    [[ "${port}" == "${MIKE_FORWARD_PORT:-9987}" ]] && tries=30
     pid="$(lsof -ti ":${port}" -sTCP:LISTEN 2>/dev/null || true)"
     [[ -z "${pid}" ]] && return 0
     cmd="$(ps -p "${pid}" -o comm= 2>/dev/null | tr -d ' ' || echo unknown)"
     echo "==> Port ${port} held by ${cmd} (pid ${pid}) — stopping it"
     kill "${pid}" 2>/dev/null || true
-    for _ in 1 2 3 4 5; do
+    for ((; tries > 0; tries--)); do
         sleep 0.2
         kill -0 "${pid}" 2>/dev/null || return 0
     done

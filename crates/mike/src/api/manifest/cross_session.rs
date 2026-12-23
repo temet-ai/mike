@@ -8,13 +8,6 @@ use crate::web_base::route_manifest::{Coverage, RouteEntry, route};
 pub(super) const ROUTES: &[RouteEntry] = &[
     route(
         "GET",
-        "/api/cross-session/thresholds",
-        Coverage::Exempt {
-            reason: "operator diagnostics: the monitor-over-sleep steerer's calibrated threshold history; agents read evaluations through list_steerer_evaluations",
-        },
-    ),
-    route(
-        "GET",
         "/api/directive-proposals",
         Coverage::Tool("list_directive_proposals"),
     ),
@@ -41,10 +34,6 @@ pub(super) const ROUTES: &[RouteEntry] = &[
 
 pub(super) fn register(router: Router<AppState>) -> Router<AppState> {
     router
-        .route(
-            "/api/cross-session/thresholds",
-            get(cross_session::get_thresholds),
-        )
         .route(
             "/api/directive-proposals",
             get(cross_session::list_proposals),

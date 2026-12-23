@@ -109,30 +109,6 @@ impl PersistHandle {
         })
         .await
     }
-
-    pub async fn find_live_session_by_pid(
-        &self,
-        pid: i32,
-    ) -> Result<Option<uuid::Uuid>, PersistError> {
-        crate::metrics::time_db("workspace_find_live_session_by_pid", async move {
-            let row = sqlx::query!(
-                r#"SELECT s.session_uuid AS "session_uuid!"
-                   FROM workspace.session_registrations r
-                   JOIN sessions.sessions s ON s.id = r.session_id
-                  WHERE r.pid = $1
-                    AND r.released_at IS NULL
-                    AND r.reaped_at IS NULL
-                    AND r.lease_expires_at > now() - interval '24 hours'
-                  ORDER BY r.registered_at DESC
-                  LIMIT 1"#,
-                pid,
-            )
-            .fetch_optional(&self.pool)
-            .await?;
-            Ok(row.map(|r| r.session_uuid))
-        })
-        .await
-    }
 }
 
 impl PersistHandle {

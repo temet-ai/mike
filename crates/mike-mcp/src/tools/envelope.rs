@@ -2,7 +2,7 @@ use rmcp::model::{CallToolResult, ContentBlock, ErrorData as RmcpError};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-use super::select::project_envelope;
+use super::select::{Segment, parse_pointer, project_envelope};
 use super::select_fallback::resolve_under_wrapper;
 use super::select_hint::available_roots;
 
@@ -149,6 +149,58 @@ fn parse_select_elements(elements: &[Value]) -> Result<Vec<String>, RmcpError> {
         .collect()
 }
 
+const PAGE_FACTS: [&str; 8] = [
+    "window_note",
+    "next_cursor",
+    "next_offset",
+    "next_before",
+    "next_before_id",
+    "history_next_before_ord",
+    "has_more",
+    "more",
+];
+
+fn keep_page_facts(full: &Value, shown: &mut Map<String, Value>) {
+    for (key, part) in shown.iter_mut() {
+        if let (Some(full), Value::Object(part)) = (full.get(key), part) {
+            keep_page_facts(full, part);
+        }
+    }
+    copy_page_facts(full, shown);
+}
+
+fn keep_page_facts_on_the_way(full: &Value, way: &[Segment], shown: &mut Map<String, Value>) {
+    copy_page_facts(full, shown);
+    let Some((Segment::Key(key), rest)) = way.split_first() else {
+        return;
+    };
+    let Some(part) = full.get(key).filter(|part| part.is_object()) else {
+        return;
+    };
+    if let Some(known) = shown.get_mut(key) {
+        if let Value::Object(known) = known {
+            keep_page_facts_on_the_way(part, rest, known);
+        }
+        return;
+    }
+    let mut found = Map::new();
+    keep_page_facts_on_the_way(part, rest, &mut found);
+    if !found.is_empty() {
+        shown.insert(key.clone(), Value::Object(found));
+    }
+}
+
+fn copy_page_facts(full: &Value, shown: &mut Map<String, Value>) {
+    for key in PAGE_FACTS {
+        match full.get(key) {
+            None | Some(Value::Null | Value::Bool(false) | Value::Object(_)) => {}
+            Some(fact) => {
+                shown.entry(key.to_string()).or_insert_with(|| fact.clone());
+            }
+        }
+    }
+}
+
 pub(super) fn apply_projection(result: CallToolResult, selectors: &[String]) -> CallToolResult {
     if selectors.is_empty() || result.is_error == Some(true) {
         return result;
@@ -159,6 +211,10 @@ pub(super) fn apply_projection(result: CallToolResult, selectors: &[String]) -> 
     let resolved = resolve_under_wrapper(structured, selectors);
     let (mut projected, unmatched) = project_envelope(structured, &resolved.selectors);
     if let Value::Object(map) = &mut projected {
+        keep_page_facts(structured, map);
+        for pointer in &unmatched {
+            keep_page_facts_on_the_way(structured, &parse_pointer(pointer), map);
+        }
         map.insert(
             "select_applied".to_string(),
             Value::Array(

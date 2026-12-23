@@ -119,7 +119,8 @@ async fn fetch_intervention_staleness(
     intervention_uuid: &str,
     uuid: uuid::Uuid,
 ) -> Option<crate::store::persistence::steering::InterventionStaleness> {
-    match persist.steerer().intervention_staleness(uuid).await {
+    let staleness = persist.steerer().intervention_staleness(uuid);
+    match persist.unless_away(staleness).await {
         Ok(Some(staleness)) => Some(staleness),
         Ok(None) => None,
         Err(e) => {

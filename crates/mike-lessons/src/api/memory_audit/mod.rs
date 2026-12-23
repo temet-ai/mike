@@ -10,10 +10,7 @@ pub use consolidation::{
     list_consolidation_runs, list_session_memory_actions,
 };
 pub use outcomes::list_lesson_outcomes;
-pub use relations::{
-    confirm_lesson_relation, list_lesson_relations, list_lesson_relations_for_lesson,
-    reject_lesson_relation,
-};
+pub use relations::{confirm_lesson_relation, list_lesson_relations, reject_lesson_relation};
 pub use session_lessons::list_session_lessons;
 
 use serde::Serialize;

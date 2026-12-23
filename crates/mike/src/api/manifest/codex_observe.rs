@@ -27,13 +27,6 @@ pub(super) const ROUTES: &[RouteEntry] = &[
             reason: "the OTLP/JSON endpoint Codex's otlp-http exporter posts logs, traces and metrics to; a session never posts to it",
         },
     ),
-    route(
-        "GET",
-        "/api/codex/observe/sessions",
-        Coverage::Exempt {
-            reason: "observed Codex threads, turns and tools for the operator and docs; no session workflow reads it yet",
-        },
-    ),
 ];
 
 pub(super) fn register(router: Router<AppState>) -> Router<AppState> {
@@ -41,7 +34,6 @@ pub(super) fn register(router: Router<AppState>) -> Router<AppState> {
         .route("/api/codex/session", get(crate::api::codex_session::get))
         .route("/api/codex/observe/hooks", post(api::post_hook))
         .route("/api/codex/observe/otel/v1/{signal}", post(api::post_otel))
-        .route("/api/codex/observe/sessions", get(api::list_observed))
 }
 
 #[cfg(test)]
