@@ -3,6 +3,7 @@ use bytes::Bytes;
 use super::body::continues_a_thread;
 use super::{NOTICES, Removed, Seen, memory, scan_body};
 use crate::pipeline::{RequestStage, StageBody, StageContext, is_session_own_lane};
+use crate::store::models::ThreadLink;
 use crate::wire::manifest::AppliedStage;
 
 const STAGE: &str = "repeated_notices";
@@ -20,7 +21,10 @@ impl RequestStage for RepeatedNoticesStage {
     }
 
     async fn apply(&self, ctx: &StageContext<'_>, body: &mut StageBody) {
-        let Some(remembered) = memory::seen_by(ctx.session_id) else {
+        let asked_after = ThreadLink::from_body(body.body())
+            .filter(ThreadLink::continues)
+            .and_then(|thread| thread.previous_message_id);
+        let Some(remembered) = memory::seen_at(ctx.session_id, asked_after.as_deref()) else {
             body.record_unchanged(STAGE, STAGE, "repeated_notices_state_unknown");
             return;
         };
@@ -29,6 +33,7 @@ impl RequestStage for RepeatedNoticesStage {
             body.record_unchanged(STAGE, STAGE, "repeated_notices_none");
             return;
         };
+        memory::remember_asked(ctx.session_id, asked_after.as_deref(), remembered);
         memory::remember(ctx.session_id, scanned.seen);
         let Some(thinned) = scanned.thinned else {
             body.record_unchanged(STAGE, STAGE, unchanged_reason(scanned.seen));

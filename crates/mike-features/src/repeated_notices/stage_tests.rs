@@ -77,7 +77,11 @@ fn mail_in_a_tool_result(bodies: &[&str], thread: Value) -> Value {
 }
 
 fn continuing() -> Value {
-    json!({"type": "continue", "previous_message_id": "msg_1"})
+    continuing_after("msg_1")
+}
+
+fn continuing_after(reply: &str) -> Value {
+    json!({"type": "continue", "previous_message_id": reply})
 }
 
 #[tokio::test]
@@ -146,7 +150,7 @@ async fn a_session_that_sends_only_new_messages_gets_the_notice_once() -> anyhow
         "messages": [{"role": "user", "content": [
             {"type": "tool_result", "tool_use_id": "t2", "content": "ok"}
         ]}],
-        "thread": continuing()
+        "thread": continuing_after("msg_2")
     });
     assert_eq!(
         reason(fixture.apply(session, &no_mail).await?),
@@ -154,7 +158,10 @@ async fn a_session_that_sends_only_new_messages_gets_the_notice_once() -> anyhow
     );
 
     let later = fixture
-        .apply(session, &mail_in_a_tool_result(&["four"], continuing()))
+        .apply(
+            session,
+            &mail_in_a_tool_result(&["four"], continuing_after("msg_3")),
+        )
         .await?;
     let sent = String::from_utf8(later.body().to_vec())?;
     assert!(sent.contains("four") && !sent.contains("NOT from your user"));
@@ -193,7 +200,10 @@ async fn a_new_conversation_without_the_notice_gets_it_again() -> anyhow::Result
     );
 
     let after = fixture
-        .apply(session, &mail_in_a_tool_result(&["two"], continuing()))
+        .apply(
+            session,
+            &mail_in_a_tool_result(&["two"], continuing_after("msg_3")),
+        )
         .await?;
     assert!(!after.filter_applied());
     assert_eq!(reason(after), "repeated_notices_first_kept");
@@ -215,5 +225,23 @@ async fn a_request_that_only_quotes_the_wording_is_recorded_as_holding_no_notice
     let body = fixture.apply(session, &request).await?;
     assert!(!body.filter_applied());
     assert_eq!(reason(body), "repeated_notices_none");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_request_sent_again_keeps_the_first_notice() -> anyhow::Result<()> {
+    let session = "repeated-notices-sent-again";
+    let fixture = Fixture::new(session, true).await?;
+    let request = mail_in_a_tool_result(&["one", "two"], continuing());
+    let refused = fixture.apply(session, &request).await?;
+
+    let again = fixture.apply(session, &request).await?;
+
+    assert_eq!(again.body(), refused.body());
+    let sent = String::from_utf8(again.body().to_vec())?;
+    assert_eq!(sent.matches("NOT from your user").count(), 1);
+    let later = mail_in_a_tool_result(&["three"], continuing_after("msg_2"));
+    let sent = String::from_utf8(fixture.apply(session, &later).await?.body().to_vec())?;
+    assert!(!sent.contains("NOT from your user"));
     Ok(())
 }
