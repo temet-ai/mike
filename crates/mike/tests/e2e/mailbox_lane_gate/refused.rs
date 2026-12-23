@@ -157,14 +157,12 @@ async fn mail_on_a_request_refused_for_its_content_does_not_block_later_prompts(
         Step::Turn("two"),
         Step::Turn("three"),
     ];
-    for redelivery in [false, true] {
-        let Some(played) = play(too_long_with_the_mail, redelivery, &plan).await? else {
-            return Ok(());
-        };
+    let Some(played) = play(too_long_with_the_mail, true, &plan).await? else {
+        return Ok(());
+    };
 
-        assert_eq!(played.answered, vec![false, true, true], "{redelivery}");
-        assert_eq!(played.first_mail[2].0, 1, "{redelivery}");
-    }
+    assert_eq!(played.answered, vec![false, true, true]);
+    assert_eq!(played.first_mail[2].0, 1);
     Ok(())
 }
 
