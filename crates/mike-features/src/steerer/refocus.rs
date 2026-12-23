@@ -104,13 +104,6 @@ pub fn build_verdict_system_prompt() -> String {
         .to_string()
 }
 
-pub fn build_dry_run_user_message(constraint: &str, last_user_message: &str) -> String {
-    format!(
-        "Behavioral constraint being tested:\n{constraint}\n\n\
-         Turn to evaluate:\n{last_user_message}"
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -146,16 +139,5 @@ mod tests {
     async fn resolve_falls_back_when_steerer_prompt_none() {
         let result = resolve_verdict_system_prompt(None, 99, None).await;
         assert_eq!(result, build_verdict_system_prompt());
-    }
-
-    #[test]
-    fn dry_run_user_message_contains_constraint_and_turn() {
-        let msg = build_dry_run_user_message(
-            "The session MUST NOT claim success without test evidence.",
-            "ok ship it, tests pass",
-        );
-        assert!(msg.contains("Behavioral constraint being tested:"));
-        assert!(msg.contains("The session MUST NOT claim success"));
-        assert!(msg.contains("ok ship it, tests pass"));
     }
 }

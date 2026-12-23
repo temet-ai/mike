@@ -189,6 +189,7 @@ async fn twelve_messages_to_a_busy_seat_end_with_one_notice_each_naming_what_hap
                 .launch()
                 .stamp_mailbox_sent_without_request(*mail)
                 .await?
+                .is_some()
         );
     }
     for mail in &mails {

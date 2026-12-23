@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "-- An event is recorded within moments of its time, so the walk back from the newest event ends at\n-- the first one that is more than an hour older than the time asked for.\nWITH older AS (\n    SELECT max(o.id) AS id\n      FROM workspace.change_events o\n     WHERE o.checkout = $1\n       AND o.at < $2::timestamptz - interval '1 hour'\n)\nSELECT e.id\n  FROM workspace.change_events e\n WHERE e.checkout = $1\n   AND e.id > COALESCE((SELECT older.id FROM older), 0)\n   AND e.at >= $2\n ORDER BY e.id\n LIMIT 1\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "workspace.change_events",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "43b25f7e6dc8eb4a539e6babfd69acde751e8e88a30fe100a9cb207735ee17e3"
+}

@@ -126,14 +126,25 @@ async fn pass(state: &BaseState, persist: &PersistHandle) -> (Wait, usize) {
         Ok(Some(_)) => {}
         Err(error) => warn_failed("reading armed conditions", &error.to_string(), None),
     }
-    let due = persist.fleet().due_conditions(machine).await;
-    let rows = due.unwrap_or_else(|error| {
-        warn_failed("reading due conditions", &error.to_string(), None);
-        Vec::new()
-    });
-    let settled = rows.len();
-    for row in rows {
-        settle(state, persist, &row).await;
+    let mut settled = 0;
+    let mut after = 0;
+    while !state.shutdown().is_cancelled() {
+        let due = persist.fleet().due_conditions(machine, after).await;
+        let rows = due.unwrap_or_else(|error| {
+            warn_failed("reading due conditions", &error.to_string(), None);
+            Vec::new()
+        });
+        let Some(last) = rows.last().map(|row| row.id) else {
+            break;
+        };
+        after = last;
+        settled += rows.len();
+        for row in rows {
+            if state.shutdown().is_cancelled() {
+                break;
+            }
+            settle(state, persist, &row).await;
+        }
     }
     (Wait::Watch, settled)
 }

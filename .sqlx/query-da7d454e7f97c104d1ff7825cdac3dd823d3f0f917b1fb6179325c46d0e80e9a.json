@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mailbox.messages\n                    SET sent_at           = COALESCE(sent_at, now()),\n                        delivery_attempts = delivery_attempts + (sent_at IS NULL)::int\n                  WHERE message_uuid = $1\n                    AND sent_request_id IS NULL\n                    AND channel_delivered_at IS NULL\n                RETURNING sent_at AS \"sent_at!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "sent_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "mailbox.messages",
+            "name": "sent_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "da7d454e7f97c104d1ff7825cdac3dd823d3f0f917b1fb6179325c46d0e80e9a"
+}

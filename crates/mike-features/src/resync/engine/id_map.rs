@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use sqlx::{FromRow, Postgres, QueryBuilder};
 
-use super::{ResyncEngine, ResyncError, TableSpec};
+use super::{Class, ResyncEngine, ResyncError, TableSpec};
 
 #[derive(FromRow)]
 struct DeferredFkPair {
@@ -99,6 +99,9 @@ impl ResyncEngine {
                 .push("::bigint[]) AS u(rowid, target) JOIN ")
                 .push(parent)
                 .push(" AS p ON p.id = u.target WHERE t.id = u.rowid");
+            if spec.class == Class::ResolveOrInsert {
+                update.push(" AND t.").push(fk.column).push(" IS NULL");
+            }
             update.build().execute(&self.dest).await?;
         }
         Ok(())

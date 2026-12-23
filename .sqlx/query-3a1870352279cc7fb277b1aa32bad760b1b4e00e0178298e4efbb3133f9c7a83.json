@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mailbox.messages\n                    SET sent_request_id = $1\n                  WHERE message_uuid = $2\n                    AND claimed_at IS NOT NULL\n                    AND sent_at IS NOT DISTINCT FROM $3\n                    AND sent_request_id IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3a1870352279cc7fb277b1aa32bad760b1b4e00e0178298e4efbb3133f9c7a83"
+}

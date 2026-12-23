@@ -1,10 +1,7 @@
-use std::borrow::Cow;
-use std::collections::HashMap;
 use std::path::Path;
 
 use serde::Serialize;
 
-use super::analyzer::AnalyzerRegistry;
 use super::patterns::{self, Enforcement};
 
 #[derive(Debug, Clone, Serialize)]
@@ -12,7 +9,7 @@ pub struct CorpusEntry {
     pub name: &'static str,
     pub category: &'static str,
     pub regex: String,
-    pub advice: Cow<'static, str>,
+    pub advice: &'static str,
     pub enforcement: Enforcement,
 }
 
@@ -29,10 +26,7 @@ fn raw_regex_source(pat: &patterns::CompiledPattern) -> String {
         .to_string()
 }
 
-fn build_with_overrides(
-    advice_overrides: &HashMap<String, String>,
-    enforcement_overrides: &HashMap<String, Enforcement>,
-) -> Corpus {
+fn build() -> Corpus {
     let patterns = patterns::CATEGORIZED
         .iter()
         .flat_map(|(category, pats)| {
@@ -40,30 +34,12 @@ fn build_with_overrides(
                 name: pat.name,
                 category: category.as_str(),
                 regex: raw_regex_source(pat),
-                advice: advice_overrides
-                    .get(pat.name)
-                    .map(|s| Cow::Owned(s.clone()))
-                    .unwrap_or(Cow::Borrowed(pat.advice)),
-                enforcement: enforcement_overrides
-                    .get(pat.name)
-                    .copied()
-                    .unwrap_or(pat.enforcement),
+                advice: pat.advice,
+                enforcement: pat.enforcement,
             })
         })
         .collect();
     Corpus { patterns }
-}
-
-fn build() -> Corpus {
-    build_with_overrides(&HashMap::new(), &HashMap::new())
-}
-
-pub fn effective_entries(registry: &AnalyzerRegistry) -> Vec<CorpusEntry> {
-    build_with_overrides(
-        registry.advice_overrides(),
-        registry.enforcement_overrides(),
-    )
-    .patterns
 }
 
 pub fn render() -> anyhow::Result<String> {
@@ -107,36 +83,6 @@ mod tests {
             .find(|p| p.name == "robust")
             .ok_or_else(|| anyhow::anyhow!("robust pattern must be present"))?;
         assert_eq!(robust.regex, r"\brobust\b");
-        Ok(())
-    }
-
-    #[test]
-    fn effective_entries_reports_enforcement_override() -> anyhow::Result<()> {
-        use super::super::config::{AnalysisConfig, PatternConfig};
-
-        let mut cfg = AnalysisConfig::default();
-        cfg.patterns.insert(
-            "robust".to_string(),
-            PatternConfig {
-                advice: None,
-                enforcement: Some(Enforcement::Strict),
-            },
-        );
-        let registry = AnalyzerRegistry::with_defaults(&cfg)?;
-
-        let entries = effective_entries(&registry);
-        let robust = entries
-            .iter()
-            .find(|p| p.name == "robust")
-            .ok_or_else(|| anyhow::anyhow!("robust pattern must be present"))?;
-        assert_eq!(robust.enforcement, Enforcement::Strict);
-
-        let builtin_robust = build()
-            .patterns
-            .into_iter()
-            .find(|p| p.name == "robust")
-            .ok_or_else(|| anyhow::anyhow!("robust pattern must be present"))?;
-        assert_ne!(builtin_robust.enforcement, Enforcement::Strict);
         Ok(())
     }
 
