@@ -317,8 +317,8 @@ machine with two places a build in a third checkout runs in the meantime. The se
 gate again, behind any build that asked before it. When several waited, one gets the turn and the others give their
 places back again. The figures above were taken without a gate.
 
-**Tests that still run.** The second session waits for the first one's compile, not for its tests. If a file was
-edited in between, its build replaces test programs that the first session has yet to start, and those then test the
+**Tests that still run.** The second session waits for the first one's compile, not for its tests (up to ten seconds
+of them when there was nothing to compile). If a file was edited in between, its build replaces test programs that the first session has yet to start, and those then test the
 edited code. In a directory of its own it did not. Shown with two test programs of one crate: the second one ran the
 other session's edit and failed.
 
