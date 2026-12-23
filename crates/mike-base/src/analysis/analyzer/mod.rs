@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
 use chrono::Utc;
-use regex::Regex;
+use regex::RegexSet;
 
 use self::sentence::sentence_matches_any_filter;
 use super::config::{AnalysisConfig, CategoryConfig};
@@ -35,7 +35,7 @@ pub struct Finding {
 
 struct CompiledCategoryFilters {
     enabled: bool,
-    suppress_if_sentence_matches: Vec<Regex>,
+    suppress_if_sentence_matches: Vec<RegexSet>,
 }
 
 impl CompiledCategoryFilters {

@@ -52,18 +52,19 @@ pub fn compile_row(row: &VolatilePatternRow) -> Result<VolatilePattern, PersistE
 
 #[cfg(test)]
 mod tests {
-    use regex::Regex;
-
     use super::*;
 
     fn pat(name: &str, regex: &str, block_index: u8, enabled: bool) -> Option<VolatilePattern> {
-        Regex::new(regex).ok().map(|pattern| VolatilePattern {
-            id: 0,
-            name: name.to_string(),
-            pattern,
-            applies_to_block_index: block_index,
-            enabled,
-        })
+        bounded_regex(regex)
+            .build()
+            .ok()
+            .map(|pattern| VolatilePattern {
+                id: 0,
+                name: name.to_string(),
+                pattern,
+                applies_to_block_index: block_index,
+                enabled,
+            })
     }
 
     fn pats(specs: &[(&str, &str, u8, bool)]) -> anyhow::Result<Vec<VolatilePattern>> {

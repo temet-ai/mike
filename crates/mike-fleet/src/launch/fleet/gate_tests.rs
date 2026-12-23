@@ -362,7 +362,14 @@ fn the_timeout_pattern_names_each_timed_out_test_once() {
         named(pattern, output),
         Some(vec!["a::slow".to_string(), "c::it's".to_string()])
     );
-    assert_eq!(named("(", output), None);
+    for unusable in [
+        "(",
+        r"test \S+ \.\.\. TIMEOUT",
+        r"(\w{1,200})",
+        &"(a)".repeat(17),
+    ] {
+        assert_eq!(named(unusable, output), None, "{unusable}");
+    }
     assert_eq!(named(pattern, "all fine"), Some(Vec::new()));
 }
 
@@ -474,7 +481,7 @@ fn a_real_failure_beside_a_timeout_leaves_the_commit_failed() {
 
 #[test]
 fn without_a_usable_failure_pattern_a_timeout_never_clears_a_commit() {
-    for failure_pattern in ["", "FAIL (?P<test>"] {
+    for failure_pattern in ["", "FAIL (?P<test>", "FAIL .+"] {
         let gate = GateDefinition {
             failure_pattern: failure_pattern.to_string(),
             ..project_gate()

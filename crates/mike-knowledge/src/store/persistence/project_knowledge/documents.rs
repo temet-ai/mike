@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use serde_json::value::RawValue;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -49,21 +50,81 @@ impl std::fmt::Display for SourceOwner {
     }
 }
 
+#[cfg(test)]
+#[path = "documents_tests.rs"]
+mod tests;
+
+const MAX_METADATA_BYTES: usize = 32 * 1024 * 1024;
+
 #[derive(Deserialize, Serialize)]
-pub struct DocumentInput {
+pub struct DocumentInput<Metadata = Value> {
     pub relative_path: String,
     pub title: String,
     pub body: String,
     pub content_hash: String,
     pub kind: String,
     pub status: String,
-    pub metadata: Value,
+    pub metadata: Metadata,
 }
 
 #[derive(Deserialize)]
+#[serde(try_from = "UnreadScan")]
 pub struct ScanInput {
     pub generation: i64,
     pub documents: Vec<DocumentInput>,
+}
+
+#[derive(Deserialize)]
+struct UnreadScan {
+    generation: i64,
+    documents: Vec<DocumentInput<Box<RawValue>>>,
+}
+
+impl UnreadScan {
+    fn read(self, max_metadata_bytes: usize) -> Result<ScanInput, String> {
+        let metadata_bytes: usize = self
+            .documents
+            .iter()
+            .map(|document| document.metadata.get().len())
+            .sum();
+        if metadata_bytes > max_metadata_bytes {
+            return Err(format!(
+                "the metadata of all documents together is {metadata_bytes} bytes, over the limit of {max_metadata_bytes}"
+            ));
+        }
+        let documents = self
+            .documents
+            .into_iter()
+            .map(DocumentInput::read)
+            .collect::<Result<_, _>>()
+            .map_err(|error| format!("metadata: {error}"))?;
+        Ok(ScanInput {
+            generation: self.generation,
+            documents,
+        })
+    }
+}
+
+impl TryFrom<UnreadScan> for ScanInput {
+    type Error = String;
+
+    fn try_from(scan: UnreadScan) -> Result<Self, Self::Error> {
+        scan.read(MAX_METADATA_BYTES)
+    }
+}
+
+impl DocumentInput<Box<RawValue>> {
+    fn read(self) -> serde_json::Result<DocumentInput> {
+        Ok(DocumentInput {
+            metadata: serde_json::from_str(self.metadata.get())?,
+            relative_path: self.relative_path,
+            title: self.title,
+            body: self.body,
+            content_hash: self.content_hash,
+            kind: self.kind,
+            status: self.status,
+        })
+    }
 }
 
 impl ScanInput {

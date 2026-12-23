@@ -28,6 +28,14 @@ fn week_start_names_the_bad_input() {
 }
 
 #[test]
+fn week_start_of_the_first_days_of_the_calendar_is_refused() {
+    let first = chrono::NaiveDate::MIN;
+    assert!(week_start(Some(&first.to_string())).is_err_and(|why| why.contains("first Monday")));
+    let in_a_week = first + chrono::Days::new(7);
+    assert!(week_start(Some(&in_a_week.to_string())).is_ok());
+}
+
+#[test]
 fn figures_answer_reports_the_unused_share_and_bytes_sent_for_nothing() {
     let rows = vec![
         SupplyFigure {

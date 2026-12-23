@@ -1,20 +1,11 @@
-use std::collections::BTreeMap;
+use std::fmt;
 
 use regex::{Error, RegexBuilder};
-use serde::Deserialize;
-use serde::de::IgnoredAny;
+use serde::de::{Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
 
-const SIZE_STEPS: [usize; 4] = [64 * 1024, 256 * 1024, 1024 * 1024, 4 * 1024 * 1024];
+const SMALLEST_STEP: u32 = 12;
+const LARGEST_STEP: u32 = 22;
 const TOTAL_BYTES: usize = 64 * 1024 * 1024;
-
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum Node {
-    Text(String),
-    List(Vec<Node>),
-    Map(BTreeMap<String, Node>),
-    Other(IgnoredAny),
-}
 
 pub(crate) struct PatternBudget {
     left: usize,
@@ -27,25 +18,15 @@ impl PatternBudget {
 
     pub(crate) fn charge_file(&mut self, yaml: &str) -> Result<(), String> {
         let rules: Vec<Node> =
-            serde_saphyr::from_multiple(yaml).map_err(|error| error.to_string())?;
-        rules.iter().try_for_each(|rule| self.charge("", rule))
+            ast_grep_config::from_multiple(yaml).map_err(|error| error.to_string())?;
+        rules
+            .iter()
+            .flat_map(|rule| &rule.patterns)
+            .try_for_each(|pattern| self.charge(pattern))
     }
 
-    fn charge(&mut self, key: &str, node: &Node) -> Result<(), String> {
-        match node {
-            Node::Text(text) if is_pattern(key, text) => self.charge_pattern(text),
-            Node::Text(_) | Node::Other(_) => Ok(()),
-            Node::List(items) => items.iter().try_for_each(|item| self.charge(key, item)),
-            Node::Map(fields) => fields
-                .iter()
-                .try_for_each(|(name, field)| self.charge(name, field)),
-        }
-    }
-
-    fn charge_pattern(&mut self, pattern: &str) -> Result<(), String> {
-        let size = SIZE_STEPS
-            .into_iter()
-            .find(|limit| fits(pattern, *limit))
+    fn charge(&mut self, pattern: &str) -> Result<(), String> {
+        let size = room_for(pattern)
             .ok_or_else(|| format!("the pattern {pattern:.60} is too large once compiled"))?;
         self.left = self.left.checked_sub(size).ok_or_else(|| {
             format!(
@@ -57,49 +38,120 @@ impl PatternBudget {
     }
 }
 
-fn is_pattern(key: &str, text: &str) -> bool {
-    matches!(key, "regex" | "replace") || text.trim_start().starts_with("replace(")
+fn room_for(pattern: &str) -> Option<usize> {
+    for size in (SMALLEST_STEP..=LARGEST_STEP).map(|step| 1_usize << step) {
+        match RegexBuilder::new(pattern).size_limit(size).build() {
+            Ok(regex) => return Some(size.saturating_mul(regex.captures_len())),
+            Err(Error::CompiledTooBig(_)) => {}
+            Err(_) => return Some(size),
+        }
+    }
+    None
 }
 
-fn fits(pattern: &str, limit: usize) -> bool {
-    !matches!(
-        RegexBuilder::new(pattern).size_limit(limit).build(),
-        Err(Error::CompiledTooBig(_))
-    )
+fn shorthand_pattern(text: &str) -> Option<String> {
+    let (function, rest) = text.trim().split_once('(')?;
+    if function.trim() != "replace" {
+        return None;
+    }
+    let (_, arguments) = rest.trim_end_matches(')').split_once(',')?;
+    let mut rest = arguments.trim();
+    let mut pattern = None;
+    while let Some((name, value)) = rest.split_once('=') {
+        let value = value.trim_start();
+        let end = match value.chars().next()? {
+            '[' => value.find(']')? + 1,
+            quote @ ('\'' | '"') => value[1..].find(quote)? + 2,
+            _ => value.find(',').unwrap_or(value.len()),
+        };
+        if name.trim() == "replace" {
+            pattern = ast_grep_config::from_str(&value[..end]).ok();
+        }
+        rest = value[end..].trim_start().trim_start_matches(',').trim();
+    }
+    pattern
+}
+
+#[derive(Default)]
+struct Node {
+    text: Option<String>,
+    patterns: Vec<String>,
+}
+
+impl Node {
+    fn take(&mut self, value: Node, text_is_pattern: bool) {
+        self.patterns.extend(value.patterns);
+        if text_is_pattern {
+            self.patterns.extend(value.text);
+        }
+    }
+}
+
+fn may_name_a_pattern(key: &Node) -> bool {
+    key.text
+        .as_deref()
+        .is_none_or(|name| matches!(name, "regex" | "replace"))
+}
+
+struct NodeVisitor;
+
+impl<'de> Visitor<'de> for NodeVisitor {
+    type Value = Node;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("any value")
+    }
+
+    fn visit_bool<E>(self, _: bool) -> Result<Node, E> {
+        Ok(Node::default())
+    }
+
+    fn visit_i64<E>(self, _: i64) -> Result<Node, E> {
+        Ok(Node::default())
+    }
+
+    fn visit_u64<E>(self, _: u64) -> Result<Node, E> {
+        Ok(Node::default())
+    }
+
+    fn visit_f64<E>(self, _: f64) -> Result<Node, E> {
+        Ok(Node::default())
+    }
+
+    fn visit_unit<E>(self) -> Result<Node, E> {
+        Ok(Node::default())
+    }
+
+    fn visit_str<E>(self, text: &str) -> Result<Node, E> {
+        Ok(Node {
+            patterns: shorthand_pattern(text).into_iter().collect(),
+            text: Some(text.to_owned()),
+        })
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut items: A) -> Result<Node, A::Error> {
+        let mut found = Node::default();
+        while let Some(item) = items.next_element::<Node>()? {
+            found.take(item, true);
+        }
+        Ok(found)
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut fields: A) -> Result<Node, A::Error> {
+        let mut found = Node::default();
+        while let Some((key, value)) = fields.next_entry::<Node, Node>()? {
+            found.take(value, may_name_a_pattern(&key));
+        }
+        Ok(found)
+    }
+}
+
+impl<'de> Deserialize<'de> for Node {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_any(NodeVisitor)
+    }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn charged(yaml: &str) -> Result<(), String> {
-        PatternBudget::new().charge_file(yaml)
-    }
-
-    #[test]
-    fn charge_file_pattern_too_large_once_compiled_is_refused_wherever_it_stands() {
-        for rule in [
-            "rule: {regex: '\\w{1,180}'}",
-            "rule: {all: [{kind: a}, {not: {regex: '\\w{1,180}'}}]}",
-            "id: a\n---\nconstraints: {A: {regex: '\\w{1,180}'}}",
-            "transform: {B: {replace: {source: $A, replace: '\\w{1,180}', by: ''}}}",
-            "transform: {B: \"replace($A, replace='\\\\w{1,180}', by='')\"}",
-        ] {
-            assert!(
-                charged(rule).is_err_and(|reason| reason.contains("too large")),
-                "{rule}"
-            );
-        }
-        assert_eq!(
-            charged("rule: {regex: '^\\w+$', pattern: 'a{1,180}'}"),
-            Ok(())
-        );
-    }
-
-    #[test]
-    fn charge_file_many_patterns_that_fit_alone_are_refused_together() {
-        let file = |count| format!("rule: {{any: [{}]}}", "{regex: '\\w{1,40}'},".repeat(count));
-        assert_eq!(charged(&file(16)), Ok(()));
-        assert!(charged(&file(17)).is_err_and(|reason| reason.contains("64 MB")));
-    }
-}
+#[path = "pattern_budget_tests.rs"]
+mod tests;
