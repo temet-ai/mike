@@ -125,7 +125,8 @@ impl KnownTree {
         let mut to_hash: BTreeSet<String> = BTreeSet::new();
         for path in wanted {
             if dirs.contains(&path) {
-                let inside = git.files_under(&path).await?;
+                let mut inside = git.files_under(&path).await?;
+                inside.retain(|file| matches!(on_disk(git, file), OnDisk::File));
                 observed.new_dirs.insert(path.clone());
                 for file in inside {
                     observed

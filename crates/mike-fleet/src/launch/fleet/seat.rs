@@ -26,7 +26,7 @@ pub struct Begun {
     pub forked_from: Option<String>,
 }
 
-pub use super::seat_args::claude_args;
+pub use super::seat_args::{claude_args, usable_contract};
 
 pub async fn begin(
     state: &BaseState,
@@ -47,7 +47,8 @@ pub async fn begin(
             forked_from: None,
         };
     }
-    if let Err(problem) = seat_settings::prepare(def) {
+    let prepared = usable_contract(def, seat).and_then(|()| seat_settings::prepare(def));
+    if let Err(problem) = prepared {
         return Begun {
             started: Err(problem),
             forked_from: None,

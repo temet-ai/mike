@@ -57,7 +57,7 @@ fn agree_capacities<'a>(
     }
 }
 
-fn bare_program(program: &str) -> bool {
+pub(crate) fn bare_program(program: &str) -> bool {
     !program.is_empty()
         && !matches!(program, "." | "..")
         && program

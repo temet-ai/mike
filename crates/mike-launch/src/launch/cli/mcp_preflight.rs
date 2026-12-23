@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 
 use super::runner::Runner;
 use crate::launch::{DEV_CHANNELS_FLAG, LaunchError, SplitLaunchArgs};
+use crate::workspace::inside::{TEXT_LIMIT, read_regular};
 
 const SERVER: &str = "mike";
 const SERVER_BIN: &str = "mike-mcp";
@@ -82,20 +83,20 @@ fn disabled_in(config: &Value, folder: &Path) -> bool {
 
 fn mcp_json_has_server(folder: &Path) -> bool {
     folder.ancestors().any(|dir| {
-        std::fs::read_to_string(dir.join(".mcp.json"))
+        read_regular(&dir.join(".mcp.json"), TEXT_LIMIT)
             .ok()
-            .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+            .and_then(|text| serde_json::from_slice::<Value>(&text).ok())
             .is_some_and(|json| names_server(&json))
     })
 }
 
 fn config_value_names_server(value: &str) -> bool {
     let text = if value.trim_start().starts_with('{') {
-        value.to_string()
+        value.as_bytes().to_vec()
     } else {
-        std::fs::read_to_string(value).unwrap_or_default()
+        read_regular(Path::new(value), TEXT_LIMIT).unwrap_or_default()
     };
-    serde_json::from_str::<Value>(&text).is_ok_and(|json| names_server(&json))
+    serde_json::from_slice::<Value>(&text).is_ok_and(|json| names_server(&json))
 }
 
 fn passed_explicitly(claude_args: &[String]) -> bool {

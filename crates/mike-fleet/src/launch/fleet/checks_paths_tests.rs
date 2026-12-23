@@ -432,3 +432,34 @@ fn a_workspace_root_package_json_is_not_one_compile_unit() -> anyhow::Result<()>
     );
     Ok(())
 }
+
+#[test]
+fn a_manifest_outside_the_repository_makes_no_unit() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path().join("repo");
+    let outside = dir.path().join("elsewhere.json");
+    std::fs::write(&outside, "{\"name\": \"elsewhere\"}")?;
+    std::fs::create_dir_all(root.join("web"))?;
+    std::os::unix::fs::symlink(&outside, root.join("web/package.json"))?;
+    std::os::unix::fs::symlink(&outside, root.join("web/linked.json"))?;
+    for file in [
+        outside.to_string_lossy().as_ref(),
+        "../../elsewhere.json",
+        "linked.json",
+    ] {
+        let def = changed(json!({
+            "repo": root.to_string_lossy(),
+            "execution": {"package_manifests": [
+                {"file": file, "contains": "elsewhere", "label": "package"}
+            ]},
+            "tasks": {
+                "P1": {"files": ["web/one.ts"]},
+                "P2": {"files": ["web/two.ts"]},
+                "P10": {"files": ["README.md"]}
+            }
+        }));
+        let found = super::compile_unit_warnings(&def);
+        assert!(found.is_empty(), "{file}: {found:?}");
+    }
+    Ok(())
+}

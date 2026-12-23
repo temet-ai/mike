@@ -1,12 +1,15 @@
 use super::{
-    declared, delta, machine,
-    sync::{Spec, builtin_specs},
+    declared, delta,
+    files::ScanError,
+    machine,
+    sync::{Spec, boundary, builtin_specs},
 };
 use crate::location_work::Subject;
 use crate::store::persistence::knowledge_work::{Claim, Cost};
 use crate::store::persistence::project_knowledge::SourceOwner;
 use crate::store::persistence::{PersistError, PersistHandle};
 use crate::workspace::checkout_watch::facts;
+use crate::workspace::inside::{self, PathError};
 use std::path::{Path, PathBuf};
 
 #[derive(Default, Debug)]
@@ -25,7 +28,7 @@ pub(super) async fn run(
     let result = match job.subject() {
         Subject::Machine(_) | Subject::Catalog(_) => catalog(db, home, job).await,
         Subject::Checkout(location) => checkout(db, job, location).await,
-        Subject::Source(id) => source(db, job, id).await,
+        Subject::Source(id) => source(db, home, job, id).await,
     };
     match result {
         Ok(report) => Ok(report),
@@ -154,7 +157,20 @@ impl Claim {
     }
 }
 
-async fn source(db: &PersistHandle, job: &Claim, id: uuid::Uuid) -> anyhow::Result<Outcome> {
+fn holding_folder(checkout: PathBuf, root: &Path) -> Result<PathBuf, ScanError> {
+    match inside::holder(&checkout, root) {
+        Ok(held) => Ok(held.folder),
+        Err(PathError::Outside { .. }) => Ok(checkout),
+        Err(error) => Err(error.into()),
+    }
+}
+
+async fn source(
+    db: &PersistHandle,
+    home: &Path,
+    job: &Claim,
+    id: uuid::Uuid,
+) -> anyhow::Result<Outcome> {
     let spec = job.spec()?;
     if let Err(e) = tokio::fs::read_dir(&spec.root).await {
         let message = format!(
@@ -174,8 +190,14 @@ async fn source(db: &PersistHandle, job: &Claim, id: uuid::Uuid) -> anyhow::Resu
     let previous = job.manifest(db).await?;
     let dirty = job.dirty.clone();
     let audit = job.audit;
-    let delta = tokio::task::spawn_blocking(move || delta::collect(&spec, previous, &dirty, audit))
-        .await??;
+    let folder = boundary(spec.kind, job.checkout.as_deref(), home);
+    let delta = tokio::task::spawn_blocking(move || {
+        let folder = folder
+            .map(|checkout| holding_folder(checkout, &spec.root))
+            .transpose()?;
+        delta::collect(&spec, folder.as_deref(), previous, &dirty, audit)
+    })
+    .await??;
     let cost = job.publish(db, id, delta).await?;
     tracing::debug!(source=%id,reason=%job.reason,files=cost.files,bytes=cost.bytes,
         unchanged_bytes=cost.unchanged,changed=cost.changed,"knowledge source verified");

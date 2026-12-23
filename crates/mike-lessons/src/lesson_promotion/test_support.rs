@@ -7,7 +7,7 @@ use uuid::Uuid;
 use super::drafts::DraftSets;
 use super::ledger::{Ledger, Measured};
 use super::model::{DraftRow, LessonRow, Recipe};
-use super::owned::{Conflicts, Manifest, reconcile};
+use super::owned::{Conflicts, Manifest, leads_outside, reconcile};
 use super::plan::{PlanInputs, SkillPlan, plan_skills};
 use super::settle::{SettleInputs, Settled, settle};
 
@@ -162,6 +162,9 @@ impl Home {
         let eligible = move |path: &Path| path.starts_with(&root) && path.join(".git").exists();
         let roots = vec![self.dir.path().join("skills")];
         let runner = PathBuf::from("/repo/scripts/tool-reuse");
+        let state = self.state();
+        let holds =
+            |checkout: &Path, file: &str| !leads_outside(checkout, &checkout.join(file), &state);
         let mut plan = plan_skills(
             &PlanInputs {
                 today: case.today,
@@ -174,6 +177,7 @@ impl Home {
                 skill_roots: &roots,
                 runner: &runner,
                 eligible: &eligible,
+                holds: &holds,
             },
             &mut self.ledger,
         );
@@ -187,8 +191,7 @@ impl Home {
                 measured: &case.measured,
             },
         );
-        let state = self.state();
-        let conflicts = reconcile(&plan.desired, &mut self.manifest, &state, true)?;
+        let conflicts = reconcile(&plan.desired, &mut self.manifest, &state, true);
         Ok(Outcome {
             plan,
             settled,

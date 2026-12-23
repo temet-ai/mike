@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 
 use super::definition::{FleetDefinition, merge};
 use super::operation::Execution;
+use super::operation::validation::bare_program;
 use super::{browser_guard, bundle, timed_command};
 use crate::environment::{Environment, ProcessEnvironment};
 
@@ -217,6 +218,13 @@ pub fn write_shims(scratch: &Path, exe: &Path, programs: &[&str]) -> std::io::Re
     let shims = scratch.join(SHIMS);
     std::fs::create_dir_all(&shims)?;
     for program in programs {
+        if !bare_program(program) {
+            tracing::warn!(
+                program,
+                "a timed command is not a bare program name, so it gets no shim"
+            );
+            continue;
+        }
         let shim = shims.join(program);
         std::fs::write(
             &shim,
