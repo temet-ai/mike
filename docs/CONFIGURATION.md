@@ -792,8 +792,8 @@ development database itself, so the suite cannot be pointed at real data.
 
 `acquire_isolated` provisions its own `..._test_<uuid>` database from a migrated template and
 drops it on cleanup. `acquire_shared` reuses one `..._test_suite_<run-id>` database across a whole
-run — cheaper, but those tests share state within the run. The next run that starts drops it, once
-no process of its own run is left.
+run — cheaper, but those tests share state within the run. The next run that makes one drops it,
+once no process of its own run is left.
 
 ## Manual launch (no script)
 

@@ -283,7 +283,11 @@ async fn sweep_finished_runs(
             .fetch_one(&mut *admin)
             .await?;
         if finished {
-            drop_databases(admin, vec![run.clone()]).await;
+            let _ = admin
+                .execute(AssertSqlSafe(format!(
+                    "DROP DATABASE IF EXISTS \"{run}\" WITH (FORCE)"
+                )))
+                .await;
             sqlx::query("SELECT pg_advisory_unlock($1, hashtext($2))")
                 .bind(RUN_ALIVE_KEY)
                 .bind(&run)
@@ -304,7 +308,7 @@ async fn sweep_orphans(
     keep_run_db: &str,
     min_age_minutes: i32,
 ) -> anyhow::Result<()> {
-    let orphans = sqlx::query_scalar!(
+    let mut orphans = sqlx::query_scalar!(
         r#"SELECT d.datname::text AS "datname!" FROM pg_database d
           WHERE starts_with(d.datname, $1)
             AND d.datname NOT LIKE 'claude_proxy_test_template%'
@@ -318,6 +322,7 @@ async fn sweep_orphans(
     )
     .fetch_all(&mut *admin)
     .await?;
+    orphans.retain(|name| !name.starts_with(RUN_NAME_PREFIX));
     drop_databases(admin, orphans).await;
     Ok(())
 }

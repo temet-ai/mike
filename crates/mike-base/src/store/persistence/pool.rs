@@ -139,6 +139,7 @@ pub(crate) fn settings_named_by(database_url: &str) -> Vec<String> {
 
 fn settings_in(options: &str) -> Vec<String> {
     options
+        .replace("\\ ", "_")
         .split_whitespace()
         .map(|word| {
             word.strip_prefix("--")

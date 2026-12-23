@@ -55,6 +55,7 @@ mod tests {
         for query in [
             "options[lock_timeout]=60s&password=planted-secret&options[app.key]=planted-secret",
             "options=-c%20lock_timeout%3D60s%20-c%20app.key%3Dplanted-secret",
+            "options=-c%20lock_timeout%3D60s%20-c%20app.key%3Dabc%5C%20planted-secret%3Dx",
         ] {
             assert_eq!(
                 redact_database_url(&format!("postgres://u:p@localhost/db?{query}")),

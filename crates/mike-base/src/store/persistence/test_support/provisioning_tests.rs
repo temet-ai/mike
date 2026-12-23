@@ -18,6 +18,7 @@ fn unique_prefix(case: &str) -> String {
 }
 
 async fn create_empty_db(admin: &mut PgConnection, name: &str) -> anyhow::Result<()> {
+    anyhow::ensure!(name.len() <= 63, "the server cuts {name} to 63 characters");
     admin
         .execute(AssertSqlSafe(format!("CREATE DATABASE \"{name}\"")))
         .await?;
@@ -156,7 +157,7 @@ async fn sweep_spares_the_kept_run_database_and_drops_an_old_orphan() -> anyhow:
     let mut admin = connect_single(&admin_url).await?;
     let prefix = unique_prefix("orphan");
     let kept = format!("{prefix}kept");
-    let orphan = format!("{prefix}orphan");
+    let orphan = format!("{prefix}old");
     create_empty_db(&mut admin, &kept).await?;
     create_empty_db(&mut admin, &orphan).await?;
     sweep_orphans(&mut admin, &prefix, &kept, 0).await?;
@@ -201,13 +202,13 @@ async fn finished_run_sweep_drops_only_runs_without_a_live_process() -> anyhow::
     };
     let mut admin = connect_single(&admin_url).await?;
     let mut live_process = connect_single(&admin_url).await?;
-    let prefix = unique_prefix("suite");
-    let (mine, live, finished) = (
+    let prefix = unique_prefix("runs");
+    let (mine, live, over) = (
         format!("{prefix}mine"),
         format!("{prefix}live"),
-        format!("{prefix}finished"),
+        format!("{prefix}over"),
     );
-    for name in [&mine, &live, &finished] {
+    for name in [&mine, &live, &over] {
         create_empty_db(&mut admin, name).await?;
     }
     mark_run_alive(&mut live_process, &live).await?;
@@ -216,7 +217,7 @@ async fn finished_run_sweep_drops_only_runs_without_a_live_process() -> anyhow::
     let after_one = [
         db_exists(&mut admin, &mine).await?,
         db_exists(&mut admin, &live).await?,
-        db_exists(&mut admin, &finished).await?,
+        db_exists(&mut admin, &over).await?,
     ];
     live_process.close().await?;
     sqlx::query("SELECT pg_advisory_lock($1, hashtext($2))")
@@ -226,12 +227,12 @@ async fn finished_run_sweep_drops_only_runs_without_a_live_process() -> anyhow::
         .await?;
     sweep_finished_runs(&mut admin, &prefix, &mine).await?;
     let live_after_its_end = db_exists(&mut admin, &live).await?;
-    for name in [&mine, &live, &finished] {
+    for name in [&mine, &live, &over] {
         force_drop(&mut admin, name).await;
     }
     admin.close().await?;
 
-    assert_eq!(after_one, [true, true, false], "mine, live, finished");
+    assert_eq!(after_one, [true, true, false], "mine, live, over");
     assert!(!live_after_its_end, "a run that has ended must be dropped");
     Ok(())
 }
