@@ -1,6 +1,6 @@
 use super::is_transient_folder;
 
-pub(crate) const CASES: [(&str, bool); 16] = [
+pub(crate) const CASES: [(&str, bool); 20] = [
     ("/tmp/claude-1000/x/scratchpad", true),
     ("/tmp", true),
     ("/private/tmp/claude-501/s/1/scratchpad/repo", true),
@@ -16,6 +16,22 @@ pub(crate) const CASES: [(&str, bool); 16] = [
     (
         "/home/u/.local/state/temet-work/worktrees/mike/2/crates",
         false,
+    ),
+    (
+        "/home/u/.local/state/temet-work-eval/state/worktrees/mike/1",
+        false,
+    ),
+    (
+        "/home/u/.local/state/temet-work-eval/state/worktrees/mike/1/crates",
+        false,
+    ),
+    (
+        "/home/u/.local/state/temet-work-eval/state/readers/mike",
+        true,
+    ),
+    (
+        "/tmp/.local/state/temet-work-eval/state/worktrees/mike/1",
+        true,
     ),
     ("/srv/warm/cwd/x", true),
     ("/runner/{parent}/{repo}", true),

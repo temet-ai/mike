@@ -96,7 +96,7 @@ pub(super) async fn judge_one(
             memo.settled("unsure");
             (Judged::Unsure, None)
         }
-        Err(JudgeError::RateLimited(error)) => {
+        Err(JudgeError::RateLimited(error) | JudgeError::SessionAtCap(error)) => {
             memo.until = Some(now + Duration::hours(super::DEFER_HOURS));
             if memo.failures == 0 {
                 memo.last_error = Some(error.clone());

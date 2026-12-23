@@ -6,6 +6,7 @@ use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+use crate::search_events::Asked;
 use crate::semantic::KnowledgeState;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::content_search::{
@@ -280,23 +281,23 @@ pub async fn search_content(
     State(state): State<KnowledgeState>,
     Query(params): Query<ContentSearchParams>,
 ) -> Response {
-    let caller = params.caller_session_id.clone();
+    let asked = Asked::now(params.caller_session_id.as_deref());
     match run_search(&state, params).await {
         Ok(answer) => {
-            record_answer(&state, caller.as_deref(), &answer);
+            record_answer(&state, asked, &answer);
             Json(answer).into_response()
         }
         Err(response) => response,
     }
 }
 
-fn record_answer(state: &KnowledgeState, caller: Option<&str>, answer: &ContentSearchResponse) {
+fn record_answer(state: &KnowledgeState, asked: Asked, answer: &ContentSearchResponse) {
     let sessions: Vec<(String, u64)> = answer
         .sessions
         .iter()
         .map(|session| (session.session_id.clone(), session.match_count))
         .collect();
-    crate::search_events::record_conversation_search(state, caller, &answer.query, &sessions);
+    crate::search_events::record_conversation_search(state, asked, &answer.query, &sessions);
 }
 
 async fn run_search(
