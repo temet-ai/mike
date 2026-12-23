@@ -132,11 +132,14 @@ async fn mail_claim_answers_mail_another_machine_wrote_once_and_in_the_order_wri
     let Some(env) = Env::boot().await? else {
         return Ok(());
     };
-    let written = [
+    let mut written = vec![
         env.mail_written_on_another_machine("stop").await?,
         env.queue_mail("go on").await?,
-        env.mail_written_on_another_machine("and report").await?,
     ];
+    for _ in 0..14 {
+        written.push(env.mail_written_on_another_machine("and report").await?);
+    }
+    written.push(env.queue_mail("then rest").await?);
     let claimed: Vec<_> = env
         .claim()
         .await?
@@ -144,7 +147,11 @@ async fn mail_claim_answers_mail_another_machine_wrote_once_and_in_the_order_wri
         .iter()
         .map(|block| (block.source, block.message_id))
         .collect();
-    assert_eq!(claimed, written.map(|message| ("mailbox", Some(message))));
+    let expected: Vec<_> = written
+        .into_iter()
+        .map(|message| ("mailbox", Some(message)))
+        .collect();
+    assert_eq!(claimed, expected);
     assert!(env.claim().await?.blocks.is_empty());
     env.state.shutdown().cancel();
     env.db.cleanup().await

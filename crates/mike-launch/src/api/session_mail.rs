@@ -88,7 +88,13 @@ pub async fn post_mail_claim_within(
             waiting.push((row.message_uuid, row.to_reminder()));
         }
     }
-    waiting.sort_by_key(|(message_uuid, _)| written_order.get(message_uuid).copied());
+    waiting.sort_by_key(|(message_uuid, _)| {
+        let place = written_order.get(message_uuid).copied();
+        (
+            !briefs.contains_key(message_uuid),
+            place.unwrap_or(usize::MAX),
+        )
+    });
     let mut replies = Vec::new();
     for (message_uuid, reminder) in waiting {
         let source = if briefs.contains_key(&message_uuid) {
