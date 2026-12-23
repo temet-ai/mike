@@ -7,6 +7,9 @@ use sha2::{Digest, Sha256};
 
 use super::model::MARKER;
 use super::worktrees::{StandingCopy, common_dir};
+use crate::workspace::inside::{self, PathError};
+
+const CLIENT_FOLDERS: [&str; 2] = [".claude", ".codex"];
 
 pub(super) type Manifest = BTreeMap<String, String>;
 pub(super) type Conflicts = BTreeMap<String, String>;
@@ -32,6 +35,27 @@ fn conflict_message(path: &Path) -> String {
         "Generated memory/skill was edited or is not owned: {}; preserve and reconcile it",
         path.display()
     )
+}
+
+fn checkout_of(path: &Path) -> Option<&Path> {
+    path.ancestors()
+        .find(|folder| {
+            folder
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| CLIENT_FOLDERS.contains(&name))
+        })
+        .and_then(Path::parent)
+}
+
+fn led_away(path: &Path, state: &Path) -> Option<String> {
+    let checkout = checkout_of(path).filter(|folder| !state.starts_with(folder))?;
+    match inside::writable(checkout, path) {
+        Err(error @ (PathError::Outside { .. } | PathError::Link(_))) => {
+            Some(format!("Left alone, neither written nor deleted: {error}"))
+        }
+        Ok(_) | Err(_) => None,
+    }
 }
 
 pub(super) enum Owned {
@@ -114,7 +138,11 @@ pub(super) fn reconcile(
 ) -> std::io::Result<Conflicts> {
     let mut conflicts = Conflicts::new();
     for (path, body) in desired {
-        if let Owned::Conflict(message) = write_owned(Path::new(path), body, manifest, apply)? {
+        if let Some(message) = led_away(Path::new(path), state) {
+            conflicts.insert(path.clone(), message);
+        } else if let Owned::Conflict(message) =
+            write_owned(Path::new(path), body, manifest, apply)?
+        {
             conflicts.insert(path.clone(), message);
         }
     }
@@ -124,7 +152,11 @@ pub(super) fn reconcile(
         .map(|(old, recorded)| (old.clone(), recorded.clone()))
         .collect();
     for (old, recorded) in retired {
-        match retire(&old, &recorded, state, apply)? {
+        let outcome = match led_away(Path::new(&old), state) {
+            Some(message) => Some(message),
+            None => retire(&old, &recorded, state, apply)?,
+        };
+        match outcome {
             Some(message) => {
                 conflicts.insert(old, message);
             }
@@ -171,7 +203,9 @@ pub(super) fn reconcile_with_copies(
         .collect();
     let mut conflicts = reconcile(desired, manifest, state, apply)?;
     for (path, copy) in copies {
-        if let Some(message) = write_copy(path, &copy.body, &mut copied, apply) {
+        let outcome =
+            led_away(path, state).or_else(|| write_copy(path, &copy.body, &mut copied, apply));
+        if let Some(message) = outcome {
             conflicts.insert(path.display().to_string(), message);
         }
     }

@@ -6,6 +6,7 @@ use serde_json::json;
 
 use super::ProposerDeps;
 use crate::store::persistence::project_knowledge::{AGENTS_SOURCE, GuidanceRow, RULES_SOURCE};
+use crate::workspace::inside::{self, TEXT_LIMIT};
 
 const FILES_SHOWN: usize = 2;
 const MIN_COVERAGE: f64 = 0.4;
@@ -73,6 +74,9 @@ async fn read_directory(
     found: &mut Vec<FileDocument>,
 ) {
     let directory = root.join(".claude").join(folder);
+    if inside::resolve(root, &directory).is_err() {
+        return;
+    }
     let Ok(mut entries) = tokio::fs::read_dir(&directory).await else {
         return;
     };
@@ -87,12 +91,12 @@ async fn read_directory(
         if taken > MAX_FILES_PER_DIRECTORY {
             break;
         }
-        match tokio::fs::read_to_string(&path).await {
+        match inside::load(root, &path, TEXT_LIMIT).await {
             Ok(body) => found.push(FileDocument {
                 source,
                 relative_path: format!(".claude/{folder}/{name}"),
                 title: name.trim_end_matches(".md").to_owned(),
-                body,
+                body: String::from_utf8_lossy(&body).into_owned(),
             }),
             Err(error) => tracing::debug!(%error, path = %path.display(),
                 "lesson_proposer: guidance file not readable"),

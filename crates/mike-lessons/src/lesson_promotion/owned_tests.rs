@@ -243,3 +243,65 @@ fn a_worktree_that_cannot_be_written_is_reported_and_the_others_are_still_writte
     );
     Ok(())
 }
+
+#[test]
+fn a_rules_or_skills_folder_linked_outside_the_checkout_is_a_conflict_and_stays_as_it_is()
+-> anyhow::Result<()> {
+    use std::os::unix::fs::symlink;
+    let dir = tempfile::tempdir()?;
+    let state = dir.path().join("home/.local/state/promotion");
+    let (checkout, other) = (dir.path().join("checkout"), dir.path().join("other"));
+    let worktree = dir.path().join("worktree");
+    for folder in [&checkout, &worktree] {
+        fs::create_dir_all(folder.join(".claude"))?;
+        symlink(&other, folder.join(".claude/rules"))?;
+    }
+    fs::create_dir_all(other.join("old"))?;
+    fs::write(other.join("old/SKILL.md"), "generated")?;
+    symlink(&other, checkout.join(".claude/skills"))?;
+    fs::create_dir_all(checkout.join("shared"))?;
+    symlink("shared", checkout.join(".codex"))?;
+
+    let standing = checkout.join(".claude/rules/mike-lessons.md");
+    let skill = checkout.join(".claude/skills/new/SKILL.md");
+    let own = checkout.join(".codex/skills/new/SKILL.md");
+    let retired = checkout.join(".claude/skills/old/SKILL.md");
+    let copy = worktree.join(".claude/rules/mike-lessons.md");
+    let desired: BTreeMap<String, String> = [&standing, &skill, &own]
+        .map(|path| (path.display().to_string(), "body".to_owned()))
+        .into();
+    let mut manifest = Manifest::from([(retired.display().to_string(), sha256_hex(b"generated"))]);
+
+    let copies = copies_of("body", &[&copy]);
+    let conflicts = reconcile_with_copies(&desired, &copies, &mut manifest, &state, true)?;
+
+    let mut expected = [&standing, &skill, &retired, &copy].map(|path| path.display().to_string());
+    expected.sort();
+    assert_eq!(conflicts.into_keys().collect::<Vec<_>>(), expected);
+    assert_eq!(fs::read_dir(&other)?.count(), 1);
+    assert_eq!(fs::read_to_string(other.join("old/SKILL.md"))?, "generated");
+    assert_eq!(
+        fs::read_to_string(checkout.join("shared/skills/new/SKILL.md"))?,
+        "body"
+    );
+    Ok(())
+}
+
+#[test]
+fn the_operators_own_skills_folder_may_be_a_link() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let home = dir.path().join("home");
+    let dotfiles = dir.path().join("dotfiles");
+    fs::create_dir_all(&home)?;
+    fs::create_dir_all(&dotfiles)?;
+    std::os::unix::fs::symlink(&dotfiles, home.join(".claude"))?;
+    let skill = home.join(".claude/skills/shared-workflows/SKILL.md");
+    let desired = BTreeMap::from([(skill.display().to_string(), "body".to_owned())]);
+    let state = home.join(".local/state/promotion");
+    assert!(reconcile(&desired, &mut Manifest::new(), &state, true)?.is_empty());
+    assert_eq!(
+        fs::read_to_string(dotfiles.join("skills/shared-workflows/SKILL.md"))?,
+        "body"
+    );
+    Ok(())
+}

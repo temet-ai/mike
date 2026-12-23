@@ -3,6 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use super::model::{LessonRow, MARKER, STANDING_FILE};
+use crate::workspace::inside::{self, TEXT_LIMIT};
 
 pub(super) const MIN_UNIT_CHARS: usize = 30;
 pub(super) const MAX_UNITS: usize = 400;
@@ -66,7 +67,10 @@ pub(super) fn split_units(text: &str) -> Vec<String> {
     units
 }
 
-fn markdown_files(directory: &Path, found: &mut Vec<PathBuf>) {
+fn markdown_files(checkout: &Path, directory: &Path, found: &mut Vec<PathBuf>) {
+    if inside::resolve(checkout, directory).is_err() {
+        return;
+    }
     let Ok(entries) = fs::read_dir(directory) else {
         return;
     };
@@ -76,7 +80,7 @@ fn markdown_files(directory: &Path, found: &mut Vec<PathBuf>) {
     paths.sort();
     for path in paths {
         if path.is_dir() {
-            markdown_files(&path, found);
+            markdown_files(checkout, &path, found);
         } else if path.extension().is_some_and(|extension| extension == "md") {
             found.push(path);
         }
@@ -89,7 +93,7 @@ fn hand_written_files(checkout: &Path) -> Vec<PathBuf> {
         .map(|name| checkout.join(name))
         .filter(|path| path.is_file())
         .collect();
-    markdown_files(&checkout.join(".claude/rules"), &mut files);
+    markdown_files(checkout, &checkout.join(".claude/rules"), &mut files);
     files.retain(|path| path != &checkout.join(STANDING_FILE));
     files
 }
@@ -97,7 +101,7 @@ fn hand_written_files(checkout: &Path) -> Vec<PathBuf> {
 pub(super) fn hand_written_units(checkout: &Path, chunk_chars: usize) -> Vec<Unit> {
     let mut units = Vec::new();
     for file in hand_written_files(checkout) {
-        let Ok(text) = fs::read_to_string(&file) else {
+        let Ok(text) = inside::read_text(checkout, &file, TEXT_LIMIT) else {
             continue;
         };
         if text.contains(MARKER) {
