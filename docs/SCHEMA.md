@@ -2,7 +2,7 @@
 title: Database Schema Reference
 status: active
 created: 2026-05-01
-updated: 2026-12-22
+updated: 2026-12-23
 summary: Reference for mike's multi-schema Postgres database — tables, columns, FKs, indexes, views, and triggers. The migrations are the source of truth.
 ---
 
@@ -6227,6 +6227,8 @@ sends and SET NULL if the sending session is deleted.
 | `consumed_at` | `TIMESTAMPTZ NULL` | Stamped by `POST /api/sessions/{id}/messages/{uuid}/ack` — explicit recipient acknowledgment; stops redelivery |
 | `dead_lettered_at` | `TIMESTAMPTZ NULL` | Stamped when `delivery_attempts` reaches `mailbox_redelivery_max_attempts` without an ack — stops redelivery |
 | `delivery_attempts` | `INT NOT NULL DEFAULT 0` | Count of successful envelope injections (first send + every redelivery) |
+| `channel_delivered_at` | `TIMESTAMPTZ NULL` | Added by `20260923180000_mailbox_channel_delivery.sql`. Stamped when a session's `mike-mcp` claims the message for its channel; every other delivery path then leaves it alone |
+| `channel_claim` | `UUID NULL` | Added by `20261231226000_channel_claim_can_be_repeated.sql`. The `claim_id` of the claim that last stamped `channel_delivered_at`. The same id gets the message again, so a claim whose answer was lost can be repeated; any other claim does not, unless the message was released first (`channel_delivered_at` NULL) |
 | `held_until_turn` | `BOOLEAN NOT NULL DEFAULT false` | Added by `20261114190000_fleet_decisions.sql`. The fleet wake check judged that the message need not wake its seat; the channel claim skips it while the check is on, the drain delivers it with the seat's next turn. Lifting the hold (true to false, `release_held_mail`, or one message by `release_held_message` when the wake check answers `wake`) publishes `proxy.row_changed`, as does releasing a claim (`claimed_at` back to NULL, `unclaim_message`), since `20261120166100`: the channel claim and the dead-letter revive remember per recipient that they found nothing until the mailbox changes. Setting `claimed_at` publishes nothing |
 
 **Indexes:**
