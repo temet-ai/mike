@@ -34,7 +34,7 @@ Homebrew first on the install page." because Claude had listed Homebrew second.
    typing it. Rejecting it discards the candidate. See [Memory](memory.md) for what a lesson
    does next.
 4. The same page has **What you keep saying**, things you have told Claude three or more times
-   across a week or more or in more than one project, and **Is it getting better**, which
+   across a week or more or in more than one project, also when you used other words, and **Is it getting better**, which
    compares correction counts before and after each change. The page itself notes that these
    are periods compared, not a controlled experiment.
 5. **What sessions had left out** stays empty unless something holds your sessions once before

@@ -1,8 +1,10 @@
 <!--
 @component
 One thing the operator keeps saying: how many times, whether it is still happening, when, in which
-projects, the twelve weekly counts as bars with every number written under them, and every message
-in full, oldest first, each with a link to the session it came from. The issue button opens a
+projects, the twelve weekly counts as bars with every number written under them, and the messages
+in full, oldest first, each with a link to the session it came from. A group of more than twelve
+starts with its latest twelve and a button that shows them all. A go-ahead stands under the end of
+the answer it was given to. The issue button opens a
 prefilled GitHub issue; when the whole list is too long for a link it carries the title only and
 the full list is put on the clipboard, with a line below the button that says so. The line's space
 is always reserved.
@@ -20,6 +22,7 @@ is always reserved.
 		issueBody,
 		issueHref,
 		issueTooLong,
+		latestItems,
 		spanText,
 		weekCaption,
 		weeklyReadout
@@ -35,8 +38,11 @@ is always reserved.
 	const { group, weekStarts, scaleMax, now }: Props = $props();
 
 	let onClipboard = $state(false);
+	let showsAll = $state(false);
 
 	const tooLong = $derived(issueTooLong(group));
+	const latest = $derived(latestItems(group.items));
+	const shown = $derived(showsAll ? group.items : latest);
 
 	async function copyListWhenTooLong(): Promise<void> {
 		if (!tooLong) return;
@@ -92,8 +98,25 @@ is always reserved.
 			</div>
 		</div>
 		<EvalQuote who="you" heading="What you said">
+			{#if latest.length < group.items.length}
+				<div class="ra-more">
+					<span class="ra-shown">
+						{showsAll
+							? `All ${group.items.length}`
+							: `The latest ${latest.length} of ${group.items.length}`}, oldest first
+					</span>
+					<Button
+						variant="outline"
+						size="sm"
+						aria-expanded={showsAll}
+						onclick={() => (showsAll = !showsAll)}
+					>
+						{showsAll ? `Show the latest ${latest.length}` : `Show all ${group.items.length}`}
+					</Button>
+				</div>
+			{/if}
 			<ol class="ra-items">
-				{#each group.items as item (item.turn_id)}
+				{#each shown as item (item.turn_id)}
 					<li class="ra-item">
 						<p class="ra-item-meta">
 							{formatWhen(item.at)} · {projectNames.label(item.project_path)} ·
@@ -101,6 +124,12 @@ is always reserved.
 								Open the session <ArrowUpRight size={12} aria-hidden="true" />
 							</a>
 						</p>
+						{#if item.said_before}
+							<p class="ra-item-before">
+								<span class="ra-item-before-who">Claude's answer before it ended with:</span>
+								{item.said_before}
+							</p>
+						{/if}
 						<p class="ra-item-text">{item.text}</p>
 					</li>
 				{/each}
@@ -218,6 +247,17 @@ is always reserved.
 		white-space: nowrap;
 		border: 0;
 	}
+	.ra-more {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--space-3);
+		margin-bottom: var(--space-3);
+	}
+	.ra-shown {
+		font-size: var(--text-xs);
+		color: var(--text-2);
+	}
 	.ra-items {
 		margin: 0;
 		padding: 0;
@@ -238,6 +278,20 @@ is always reserved.
 		margin: 0 0 var(--space-1);
 		font-size: var(--text-xs);
 		color: var(--text-2);
+	}
+	.ra-item-before {
+		margin: 0 0 var(--space-1);
+		padding-left: var(--space-3);
+		border-left: var(--hairline) solid var(--border-subtle);
+		font-size: var(--text-sm);
+		color: var(--text-2);
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+	}
+	.ra-item-before-who {
+		display: block;
+		font-size: var(--text-xs);
+		color: var(--text-3);
 	}
 	.ra-item-text {
 		margin: 0;

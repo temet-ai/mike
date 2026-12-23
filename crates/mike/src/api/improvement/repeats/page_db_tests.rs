@@ -20,7 +20,7 @@ const OPPOSITE: [f32; 4] = [0.8, -0.6, 0.0, 0.0];
 const ASIDE: [f32; 4] = [0.8, 0.0, 0.6, 0.0];
 
 #[derive(Default)]
-struct Model {
+pub(super) struct Model {
     after: Duration,
     refuses: Option<&'static str>,
 }
@@ -54,14 +54,14 @@ impl Respond for Model {
     }
 }
 
-struct World {
+pub(super) struct World {
     db: TestDbHandle,
     jev: MockServer,
-    state: AppState,
+    pub(super) state: AppState,
 }
 
 impl World {
-    async fn with_three_messages(model: Model) -> anyhow::Result<Option<Self>> {
+    pub(super) async fn without_messages(model: Model) -> anyhow::Result<Option<Self>> {
         let Some(db) = acquire_ephemeral_db().await? else {
             return Ok(None);
         };
@@ -72,7 +72,13 @@ impl World {
             .mount(&jev)
             .await;
         let state = mike_on(&db, &jev).await?;
-        let world = Self { db, jev, state };
+        Ok(Some(Self { db, jev, state }))
+    }
+
+    async fn with_three_messages(model: Model) -> anyhow::Result<Option<Self>> {
+        let Some(world) = Self::without_messages(model).await? else {
+            return Ok(None);
+        };
         world
             .says("harbour", 20, "put the log on one page", CENTRE)
             .await?;
@@ -89,7 +95,7 @@ impl World {
         mike_on(&self.db, &self.jev).await
     }
 
-    async fn says(
+    pub(super) async fn says(
         &self,
         project: &str,
         days_ago: i32,
@@ -168,7 +174,7 @@ impl World {
         Ok(())
     }
 
-    async fn last_result_ages_by_two_days(&self) -> anyhow::Result<()> {
+    pub(super) async fn last_result_ages_by_two_days(&self) -> anyhow::Result<()> {
         let persist = self
             .state
             .persist()
@@ -179,7 +185,18 @@ impl World {
         Ok(())
     }
 
-    async fn model_calls(&self) -> usize {
+    pub(super) async fn calls_were_made_yesterday(&self) -> anyhow::Result<()> {
+        let persist = self
+            .state
+            .persist()
+            .ok_or_else(|| anyhow::anyhow!("no database"))?;
+        sqlx::query("UPDATE decisions.records SET created_at = created_at - interval '1 day'")
+            .execute(persist.pool())
+            .await?;
+        Ok(())
+    }
+
+    pub(super) async fn model_calls(&self) -> usize {
         self.jev.received_requests().await.unwrap_or_default().len()
     }
 
@@ -193,7 +210,7 @@ impl World {
             .await?)
     }
 
-    async fn close(self) -> anyhow::Result<()> {
+    pub(super) async fn close(self) -> anyhow::Result<()> {
         self.state.shutdown().cancel();
         settled(&self.state).await;
         self.db.cleanup().await
@@ -214,7 +231,7 @@ async fn mike_on(db: &TestDbHandle, jev: &MockServer) -> anyhow::Result<AppState
     Ok(state)
 }
 
-async fn page(state: &AppState, weeks: i64) -> anyhow::Result<Value> {
+pub(super) async fn page(state: &AppState, weeks: i64) -> anyhow::Result<Value> {
     let query = RepeatsQuery {
         weeks: Some(weeks),
         ..RepeatsQuery::default()
@@ -225,7 +242,7 @@ async fn page(state: &AppState, weeks: i64) -> anyhow::Result<Value> {
     Ok(serde_json::from_slice(&body)?)
 }
 
-async fn settled(state: &AppState) {
+pub(super) async fn settled(state: &AppState) {
     state.tracker().close();
     state.tracker().wait().await;
 }

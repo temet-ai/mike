@@ -4,5 +4,6 @@ pub mod exposure;
 pub mod interval;
 pub mod repeats;
 pub mod repeats_kept;
+pub mod repeats_sieve;
 pub mod summary;
 pub mod trend;

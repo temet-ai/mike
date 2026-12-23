@@ -14,6 +14,9 @@ fn prompt(turn_id: i64, text: &str) -> PushbackPrompt {
         project_path: "/p/mike".to_owned(),
         text: text.to_owned(),
         embedding: vec![1.0, 0.0],
+        kind: None,
+        said_before: None,
+        asked: text.to_owned(),
     }
 }
 
@@ -123,7 +126,7 @@ fn unanswered_never_reaches_past_the_closest_forty_pairs_of_texts() {
 
     assert_eq!(
         Answers::default().unanswered(&said, closest.clone()).len(),
-        GROUP * MAX_CALLS
+        CLOSEST
     );
     assert_eq!(Answers::of(answered).unanswered(&said, closest), []);
 }
@@ -143,11 +146,39 @@ fn write_into_marks_every_pair_of_the_two_texts_and_leaves_the_others() {
         kept_answer("stop", "deploy it", None),
         kept_answer("deploy it", "a message no longer in the window", 0.1),
     ])
-    .write_into(&said, &mut sim);
+    .write_into(&said, &mut sim, 0.9);
 
     let row = |i: usize| sim[i].clone();
     assert_eq!(row(1), [1.0, 0.85, 1.0, 0.0]);
     assert_eq!(row(3), [0.85, 0.0, 0.85, 0.85]);
+}
+
+#[test]
+fn write_into_a_yes_brings_the_messages_grouped_with_either_but_no_refuted_one() {
+    let said = [
+        prompt(1, "map on the left"),
+        prompt(2, "the map on the left"),
+        prompt(3, "chart comes first"),
+        prompt(4, "the chart comes first"),
+        prompt(5, "the chart comes first of the two reports"),
+    ];
+    let mut sim = vec![vec![0.3; 5]; 5];
+    for (i, j) in [(0, 1), (2, 3), (2, 4)] {
+        set_both(&mut sim, i, j, 0.9);
+    }
+    Answers::of(vec![
+        kept_answer("map on the left", "chart comes first", 0.9),
+        kept_answer(
+            "map on the left",
+            "the chart comes first of the two reports",
+            0.1,
+        ),
+    ])
+    .write_into(&said, &mut sim, 0.84);
+
+    assert_eq!(sim[0], [0.3, 0.9, 1.0, 1.0, 0.0]);
+    assert_eq!(sim[2], [1.0, 1.0, 0.3, 0.9, 0.9]);
+    assert_eq!(sim[1][3], 0.3);
 }
 
 #[test]

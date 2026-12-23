@@ -1,7 +1,12 @@
+mod choose;
 mod group;
+mod judge;
+#[cfg(test)]
+mod other_words_db_tests;
 #[cfg(test)]
 mod page_db_tests;
 mod pairs;
+mod part;
 mod renew;
 
 use std::collections::HashSet;
@@ -17,7 +22,9 @@ use uuid::Uuid;
 
 use crate::state::AppState;
 use crate::store::persistence::PersistError;
-use crate::store::persistence::improvement::repeats::PushbackPrompt;
+use crate::store::persistence::improvement::repeats::{AskKind, PushbackPrompt};
+
+pub(crate) use part::part;
 
 const DEFAULT_WEEKS: i64 = 12;
 const DEFAULT_MIN_COUNT: usize = 3;
@@ -39,6 +46,8 @@ pub(crate) struct RepeatItem {
     pub at: DateTime<Utc>,
     pub project_path: String,
     pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub said_before: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -109,6 +118,7 @@ fn item(p: &PushbackPrompt) -> RepeatItem {
         at: p.at,
         project_path: p.project_path.clone(),
         text: p.text.clone(),
+        said_before: p.said_before.clone(),
     }
 }
 
@@ -132,7 +142,7 @@ fn first_of_each_text_per_session(prompts: Vec<PushbackPrompt>) -> Vec<PushbackP
     let mut seen = HashSet::new();
     let is_first: Vec<bool> = prompts
         .iter()
-        .map(|p| !is_machine_written(&p.text) && seen.insert((p.session_id, p.text.trim())))
+        .map(|p| !is_machine_written(&p.text) && seen.insert((p.session_id, p.asked.trim())))
         .collect();
     prompts
         .into_iter()
@@ -152,8 +162,19 @@ impl Compared {
         let said = prompts.len();
         let kept = first_of_each_text_per_session(prompts);
         let vectors: Vec<&[f32]> = kept.iter().map(|p| p.embedding.as_slice()).collect();
-        let sim = group::cosine_matrix(&vectors);
+        let mut sim = group::cosine_matrix(&vectors);
+        forget_likeness_of_goes(&kept, &mut sim);
         Self { said, kept, sim }
+    }
+}
+
+fn forget_likeness_of_goes(kept: &[PushbackPrompt], sim: &mut [Vec<f32>]) {
+    let goes = (0..kept.len()).filter(|&i| kept[i].kind == Some(AskKind::Go));
+    for i in goes {
+        for j in (0..kept.len()).filter(|&j| j != i) {
+            sim[i][j] = 0.0;
+            sim[j][i] = 0.0;
+        }
     }
 }
 
@@ -193,7 +214,8 @@ fn build_group(
 
 fn keeps(group: &RepeatGroup, min_count: usize) -> bool {
     let span = (group.last_at - group.first_at).num_days();
-    group.n >= min_count && (span >= MIN_SPAN_DAYS || group.projects.len() >= 2)
+    let said: Vec<_> = group.items.iter().map(|i| (i.session_id, i.at)).collect();
+    group::occasions(&said) >= min_count && (span >= MIN_SPAN_DAYS || group.projects.len() >= 2)
 }
 
 #[cfg(test)]
@@ -213,7 +235,7 @@ pub(crate) fn compute(
 }
 
 async fn compute_judged(
-    judge: Option<&pairs::Judge>,
+    judge: Option<&judge::Judge>,
     prompts: Vec<PushbackPrompt>,
     now: DateTime<Utc>,
     shape: Shape,
@@ -297,6 +319,9 @@ mod tests {
             project_path: format!("/mnt/data/projects/{project}"),
             text: text.to_owned(),
             embedding: vec![v[0] / norm, v[1] / norm],
+            kind: None,
+            said_before: None,
+            asked: text.to_owned(),
         }
     }
 

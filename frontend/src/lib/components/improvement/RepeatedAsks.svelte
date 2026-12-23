@@ -34,8 +34,9 @@ load shows the load error with a retry; no groups shows one line saying so.
 	</p>
 {:else if repeats}
 	<p class="ra-scope">
-		From {repeats.turns} of your messages the judge labelled Corrected or Redirected in the last {repeats.weeks}
-		weeks. {age}
+		From {repeats.turns} of your messages in the last {repeats.weeks} weeks: those the judge labelled
+		Corrected or Redirected, and those that ask where things stand, say a machine is slow, give a go-ahead
+		or say you are asking again. {age}
 	</p>
 	<div class="ra-list edge mech-group" data-slot="repeated-asks">
 		{#each groups as group (group.id)}

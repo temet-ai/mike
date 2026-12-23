@@ -7,13 +7,15 @@ import {
 	issueHref,
 	issueTitle,
 	issueTooLong,
+	latestItems,
 	scaleMax,
 	spanText,
 	weekCaption,
 	weeklyReadout
 } from './repeatedAsks';
 
-const [GET_WORK_DONE, COORDINATE, ARTIFACT, COMMIT_AND_PUSH] = REPEATS.groups as [
+const [GO_AHEAD, GET_WORK_DONE, COORDINATE, ARTIFACT, COMMIT_AND_PUSH] = REPEATS.groups as [
+	RepeatGroup,
 	RepeatGroup,
 	RepeatGroup,
 	RepeatGroup,
@@ -55,6 +57,14 @@ describe('issue link', () => {
 		);
 	});
 
+	it('puts the answer a go-ahead was given to behind it, on the same line', () => {
+		const lines = issueBody(GO_AHEAD).split('\n');
+		expect(lines).toHaveLength(GO_AHEAD.items.length + 2);
+		expect(lines[0]).toBe(
+			'- 24 Aug · tide-table · yes (after: The winter timetable is in place and its 14 tests pass. Shall I merge it now?)'
+		);
+	});
+
 	it('links to a new issue in the mike repository with the whole list encoded', () => {
 		const href = issueHref(ARTIFACT);
 		expect(
@@ -78,6 +88,16 @@ describe('issue link', () => {
 		);
 		expect(issueBody(group).split('\n')).toHaveLength(group.items.length + 2);
 		expect(issueBody(group)).toContain('word '.repeat(399) + 'word');
+	});
+});
+
+describe('latestItems', () => {
+	it('keeps the last twelve of a longer group in their order', () => {
+		expect(latestItems(GO_AHEAD.items)).toEqual(GO_AHEAD.items.slice(2));
+	});
+
+	it('keeps every message of a short group', () => {
+		expect(latestItems(COMMIT_AND_PUSH.items)).toEqual(COMMIT_AND_PUSH.items);
 	});
 });
 

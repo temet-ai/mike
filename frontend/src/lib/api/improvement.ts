@@ -634,6 +634,8 @@ export interface RepeatItem {
 	at: string;
 	project_path: string;
 	text: string;
+	/** The end of the answer a go-ahead ("yes, do it") was given to. Absent on every other message. */
+	said_before?: string;
 }
 
 /** A group of messages that ask for the same thing. `weekly` lines up with `week_starts`. */

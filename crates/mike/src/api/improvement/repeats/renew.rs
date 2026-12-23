@@ -1,12 +1,14 @@
+use std::collections::HashSet;
 use std::time::Duration;
 
 use chrono::Utc;
 use serde_json::Value;
 
-use super::pairs::Judge;
+use super::judge::Judge;
 use super::{RepeatsResponse, Shape, compute_judged, since};
 use crate::state::AppState;
 use crate::store::persistence::eval_repo::EvalPersist as _;
+use crate::store::persistence::improvement::repeats::PushbackPrompt;
 use crate::store::persistence::pool_classes::PoolClass;
 use crate::store::persistence::{PersistError, PersistHandle};
 
@@ -82,15 +84,31 @@ async fn renew(
     Ok(())
 }
 
+fn each_message_once(
+    sieved: Vec<PushbackPrompt>,
+    labelled: Vec<PushbackPrompt>,
+) -> Vec<PushbackPrompt> {
+    let is_sieved: HashSet<i64> = sieved.iter().map(|p| p.turn_id).collect();
+    let mut all = sieved;
+    all.extend(
+        labelled
+            .into_iter()
+            .filter(|p| !is_sieved.contains(&p.turn_id)),
+    );
+    all.sort_by_key(|p| (p.at, p.turn_id));
+    all
+}
+
 async fn worked_out(
     judge: Option<&Judge>,
     persist: &PersistHandle,
     shape: Shape,
 ) -> Result<RepeatsResponse, PersistError> {
     let now = Utc::now();
-    let prompts = persist
-        .eval()
-        .list_pushback_prompts_with_vectors(since(now, shape.weeks))
-        .await?;
+    let from = since(now, shape.weeks);
+    let labelled = persist.eval().list_pushback_prompts_with_vectors(from);
+    let sieved = persist.eval().list_sieved_prompts(from);
+    let (labelled, sieved) = tokio::try_join!(labelled, sieved)?;
+    let prompts = each_message_once(sieved, labelled);
     compute_judged(judge, prompts, now, shape).await
 }
