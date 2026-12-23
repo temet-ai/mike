@@ -19,4 +19,4 @@ WITH missing AS (
 UPDATE memory.session_embeddings se
    SET centroid = c.centroid
   FROM centroids c
- WHERE se.session_id = c.session_id AND se.embedding_model = $1
+ WHERE se.session_id = c.session_id AND se.embedding_model = $1 AND se.centroid IS NULL

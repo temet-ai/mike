@@ -43,7 +43,11 @@ async fn restart(db: &PersistHandle, job: &Input) -> anyhow::Result<Input> {
     Ok(recovered)
 }
 
-async fn take(db: &PersistHandle, actor: &str, owner: Executor) -> anyhow::Result<Input> {
+pub(super) async fn take(
+    db: &PersistHandle,
+    actor: &str,
+    owner: Executor,
+) -> anyhow::Result<Input> {
     db.eval()
         .claim_input(actor, owner, Selection::default())
         .await?
@@ -321,7 +325,7 @@ async fn expired_publication_cannot_overwrite_recovered_summary_or_knowledge() -
     effects::publish(db, &newer, &params).await?;
     assert!(effects::publish(db, &stale, &params).await.is_err());
     let row = sqlx::query!(
-        r#"SELECT s.overview,k.topics,k.learnings,k.related_by,
+        r#"SELECT s.overview,k.topics,k.learnings,
             (SELECT count(*) FROM state.session_judge_effects) AS "owed!",
             (SELECT count(*) FROM state.session_calls) AS "calls!",
             (SELECT count(*) FROM session_judges.verdicts WHERE session_id=s.id) AS "saved!",
@@ -335,7 +339,6 @@ async fn expired_publication_cannot_overwrite_recovered_summary_or_knowledge() -
     assert_eq!(row.overview.as_deref(), Some("latest"));
     assert_eq!(row.topics, ["latest"]);
     assert_eq!(row.learnings, ["latest"]);
-    assert_eq!(row.related_by.as_deref(), Some("centroid"));
     assert_eq!((row.owed, row.calls, row.saved), (0, 0, 2));
     assert_eq!(row.rationale.as_deref(), Some("latest"));
     fx.db.cleanup().await

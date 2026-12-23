@@ -46,7 +46,7 @@ pub async fn grade_event(
         .knowledge_candidate_rows(event.project_id, &input, CANDIDATE_ROWS, vector.as_ref())
         .await?;
     rows.truncate(usize::try_from(CANDIDATE_ROWS).unwrap_or(usize::MAX));
-    let documents = documents_for(persist, &rows, vector.as_ref()).await;
+    let documents = documents_for(persist, event.project_id, &rows, vector.as_ref()).await;
     let Some(scores) = rerank_all(state, &event.query, &documents).await else {
         return Ok(Graded::RerankerFailed);
     };
@@ -59,6 +59,7 @@ pub async fn grade_event(
     let references = first_ten_references(&event.returned);
     let texts = first_ten_texts(
         persist,
+        event.project_id,
         &references,
         (&candidates, &documents),
         &event.returned,
@@ -100,6 +101,7 @@ pub async fn grade_event(
 
 pub async fn first_ten_texts(
     persist: &PersistHandle,
+    project: i64,
     references: &[String],
     (candidates, documents): (&[GradeCandidate], &[String]),
     returned: &Value,
@@ -115,11 +117,11 @@ pub async fn first_ten_texts(
                 .cloned()
         })
         .collect();
-    let missing: Vec<String> = references
+    let missing: Vec<(String, i64)> = references
         .iter()
         .zip(&rerun)
         .filter(|(_, text)| text.is_none())
-        .map(|(reference, _)| reference.clone())
+        .map(|(reference, _)| (reference.clone(), project))
         .collect();
     let passages = passages_by_reference(persist, &missing, vector).await;
     let shown = shown_texts(returned);
@@ -135,15 +137,15 @@ pub async fn first_ten_texts(
 
 async fn passages_by_reference(
     persist: &PersistHandle,
-    references: &[String],
+    found: &[(String, i64)],
     vector: Option<&QueryVector>,
 ) -> HashMap<String, String> {
-    if references.is_empty() {
+    if found.is_empty() {
         return HashMap::new();
     }
     persist
         .knowledge()
-        .knowledge_rerank_passages(references, vector)
+        .knowledge_rerank_passages(found, vector)
         .await
         .unwrap_or_else(|error| {
             tracing::warn!(%error, "rerank_nightly: passages of the first ten were not read");

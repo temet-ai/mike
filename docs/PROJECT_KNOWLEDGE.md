@@ -317,7 +317,8 @@ field at fault (HTTP 400 `{error, field}`).
 
 Search reads every kind that is not built in through one arm over `memory.knowledge_embedding_state`, which
 carries each item's `name`, `label` and `search_tsv` (written when the item is embedded), so a new kind needs no
-query of its own. Rerank passages and guidance join embedding state by `reference`. Built-in kinds keep their own
+query of its own. Rerank passages and guidance join embedding state by `reference`; a passage of a work thread also by project,
+because its slug is unique only there. Built-in kinds keep their own
 search queries.
 
 Health: when an enabled kind has failed items or its oldest waiting item became ready more than 5 minutes ago (`behind`), the `project_knowledge`

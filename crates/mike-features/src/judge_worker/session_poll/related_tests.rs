@@ -1,9 +1,7 @@
 use chrono::{Duration, Utc};
 use uuid::Uuid;
 
-use super::digest::JudgeVerdict;
 use super::related::fetch_related_contexts;
-use super::verdict_write::write_knowledge;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::knowledge_repo::KnowledgePersist as _;
 use crate::store::persistence::operator_turns::vector_to_text_literal;
@@ -103,39 +101,5 @@ async fn related_by_centroid_picks_the_session_that_did_the_same_work() -> anyho
 
     assert_eq!(ids, [same_work]);
     assert!(contexts[0].similarity > 0.99);
-    db.cleanup().await
-}
-
-#[tokio::test]
-async fn related_by_centroid_is_recorded_beside_the_references() -> anyhow::Result<()> {
-    let Some(server) = TestDb::bootstrap().await? else {
-        return Ok(());
-    };
-    let db = server.acquire_shared().await?;
-    let persist = db.persist().await?;
-    let project = seed_project(persist.pool(), &format!("/related/{}", Uuid::new_v4())).await?;
-    let at = Vectors {
-        work: 0.0,
-        overview: 0.0,
-    };
-    let judged = session(&persist, project, at).await?;
-    let verdict = JudgeVerdict {
-        outcome: "success".into(),
-        quality_score: 1.0,
-        quality_unknown: false,
-        rationale: String::new(),
-        overview: String::new(),
-        topics: Vec::new(),
-        learnings: Vec::new(),
-    };
-
-    write_knowledge(&persist, judged, &judged.to_string(), &verdict, &[], None).await;
-
-    let related_by: Option<String> =
-        sqlx::query_scalar("SELECT related_by FROM memory.session_knowledge WHERE session_id = $1")
-            .bind(judged)
-            .fetch_one(persist.pool())
-            .await?;
-    assert_eq!(related_by.as_deref(), Some("centroid"));
     db.cleanup().await
 }

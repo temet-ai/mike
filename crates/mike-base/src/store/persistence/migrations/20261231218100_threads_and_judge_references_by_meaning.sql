@@ -2,7 +2,9 @@
 --
 -- Work threads become the built-in knowledge kind work_thread, embedded by the knowledge worker like
 -- every other kind. The embedding columns on work.thread_state and work.thread_acceptance_criteria
--- never held a vector, so they and their indexes go.
+-- never held a vector, so their indexes go. The columns stay for now: a build from before this one sets
+-- them to NULL on every checkpoint, and would fail without them. They go in the follow-up once every
+-- machine runs this build.
 --
 -- memory.session_embeddings.centroid is the centroid of the session's turn chunks on the row's model,
 -- also where the display vector is an overview. The session judge picks its reference sessions by it;
@@ -10,17 +12,8 @@
 SET LOCAL statement_timeout = 0;
 SET LOCAL lock_timeout = '10s';
 
-ALTER TABLE work.thread_state
-    DROP CONSTRAINT thread_state_embedding_consistent,
-    DROP COLUMN embedding,
-    DROP COLUMN embedding_model,
-    DROP COLUMN embedded_at;
-
-ALTER TABLE work.thread_acceptance_criteria
-    DROP CONSTRAINT thread_acceptance_criteria_embedding_consistent,
-    DROP COLUMN embedding,
-    DROP COLUMN embedding_model,
-    DROP COLUMN embedded_at;
+DROP INDEX work.idx_work_thread_state_embedding_hnsw;
+DROP INDEX work.idx_work_thread_acceptance_criteria_embedding_hnsw;
 
 CREATE VIEW memory.knowledge_body_work_thread_v AS
 SELECT t.id AS source_id, t.project_id, 'work_thread:' || t.slug AS reference,

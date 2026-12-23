@@ -163,7 +163,12 @@ pub(super) async fn refresh_owed_session_vectors(
 ) -> Result<(usize, SessionVectorSweepOutcome), PersistError> {
     const BATCH: i64 = 64;
 
-    let filled = fill_session_centroids(persist, embedding_service).await?;
+    let filled = fill_session_centroids(persist, embedding_service)
+        .await
+        .unwrap_or_else(|e| {
+            log_session_centroids_not_filled(&e);
+            0
+        });
     let candidates = persist
         .knowledge()
         .list_sessions_needing_embedding(BATCH, &embedding_service.model_name())
@@ -213,6 +218,10 @@ async fn fill_session_centroids(
         log_session_centroids_filled(filled);
     }
     Ok(usize::try_from(filled).unwrap_or(usize::MAX))
+}
+
+fn log_session_centroids_not_filled(e: &PersistError) {
+    tracing::warn!(error = %e, "embed_backfill: session centroids were not filled");
 }
 
 fn log_session_centroids_filled(rows: u64) {

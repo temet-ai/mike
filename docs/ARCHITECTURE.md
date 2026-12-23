@@ -1952,7 +1952,7 @@ below `rerank_nightly::grade::GRADER`, so a grader change grades the old rows ag
 25 and stores the candidates, the reranker's scores and the position of each used reference in the plain
 and in the reranked order in `memory.search_grades`. It also grades each of the first ten results the
 search returned, from that result's own text: the re-run's document when the re-run found it, else its
-stored passage read by reference in any project (`knowledge_rerank_passages`), else the `shown` text
+stored passage read by reference in any project (`knowledge_rerank_passages`; a work thread's only in the project of the search, because its slug is unique only there), else the `shown` text
 the search delivered. The reranker scores the text against the query and against the asking turn's
 prompt, and the `search_grade` Jev point (below) decides relevance; the relevant references go to
 `relevant_references`. When nothing is left to grade and no tuning run has
@@ -2518,7 +2518,7 @@ What wakes a check and what it can be narrowed to (#781):
 
 A block sent twice stays with `injection_repeats` (§4.9). The machine probe (`crates/mike-features/src/machine_probe/`) writes a `setting:<key>` capability row for each checked model setting in force (`setting_rows`, run by `record_settings` in `refresh.rs`): `ok` says whether this machine can run what the setting names, and `detail` ends with ` | roles: <roles that need it>`.
 
-**Liveness readers.** The session-embedding graph and nearest-session reads (`crates/mike-knowledge/src/store/persistence/session_embeddings/`: `project_graph_nodes.sql`, `project_graph_edges.sql`, `nearest_sessions.sql`, `nearest_sessions_same_project.sql`) show and order by `sessions.session_lifecycle.last_active_at`, not `last_seen`. The session judge picks the sessions it is shown for reference through the last one by `memory.session_embeddings.centroid`, the mean of a session's turn chunks (`session_poll/related.rs`, #707). An overview's vector follows the words of the judge that wrote it, so the sets it gave tended to agree on one outcome. `memory.session_knowledge.related_by` records which way was used.
+**Liveness readers.** The session-embedding graph and nearest-session reads (`crates/mike-knowledge/src/store/persistence/session_embeddings/`: `project_graph_nodes.sql`, `project_graph_edges.sql`, `nearest_sessions.sql`, `nearest_sessions_same_project.sql`) show and order by `sessions.session_lifecycle.last_active_at`, not `last_seen`. The session judge picks the sessions it is shown for reference through the last one by `memory.session_embeddings.centroid`, the mean of a session's turn chunks (`session_poll/related.rs`, #707). An overview's vector follows the words of the judge that wrote it. `memory.session_knowledge.related_by` records how the sessions were picked; the session-end judge is shown none and records `none`.
 
 **SPA.** The session page has a state panel before the delivery panel, the nav has a `/machines` page, the home `CapabilityBanner` reads the alerts of `/api/mike/state`, and the project page has a locations panel.
 
