@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT l.location_uuid, COALESCE(p.merged_into_id, p.id) AS \"project_id!\",\n                  rtrim(l.root_path, '/') AS \"root!\",\n                  starts_with(p.project_path, 'machine:') AS \"machine_home!\",\n                  projects.location_holds_projects(l.location_uuid) AS \"holds_projects!\"\n             FROM projects.locations l\n             JOIN projects.projects p ON p.id = l.project_id\n            WHERE l.machine_uuid = $1 AND l.gone_at IS NULL",
+  "query": "SELECT l.location_uuid, COALESCE(p.merged_into_id, p.id) AS \"project_id!\",\n                  rtrim(l.root_path, '/') AS \"root!\",\n                  starts_with(p.project_path, 'machine:') AS \"machine_home!\",\n                  l.origin_url IS NOT NULL AS \"repository!\",\n                  projects.location_holds_projects(l.location_uuid) AS \"holds_projects!\"\n             FROM projects.locations l\n             JOIN projects.projects p ON p.id = l.project_id\n            WHERE l.machine_uuid = $1 AND l.gone_at IS NULL",
   "describe": {
     "columns": [
       {
@@ -34,6 +34,12 @@
       },
       {
         "ordinal": 4,
+        "name": "repository!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
         "name": "holds_projects!",
         "type_info": "Bool",
         "origin": "Expression"
@@ -49,8 +55,9 @@
       null,
       null,
       null,
+      null,
       null
     ]
   },
-  "hash": "dc099278c5af4e5a346be372b6a38e5f84d366e1f39038a78dd9bed07b9368a9"
+  "hash": "839469cf12ae304326293cc4820552ed0f835f93205d7316ca9fe1d4922fd981"
 }

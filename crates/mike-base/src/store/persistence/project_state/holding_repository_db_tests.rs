@@ -1,8 +1,9 @@
+use std::path::Path;
+
 use uuid::Uuid;
 
 use super::fixture::{Fixture, Placed};
 use super::folder_db_tests::{Folder, counted, name_and_root, nowhere, row, stored_in};
-use crate::store::persistence::session_tree::tree_fixture::Repo;
 use crate::workspace::git_repo_test_support::write_repository;
 
 struct Holding {
@@ -24,6 +25,14 @@ async fn repository_holding_a_site(fx: &Fixture) -> anyhow::Result<Holding> {
             resolution: "location".to_string(),
         },
     })
+}
+
+fn write_worktree(at: &Path, repository: &Path) -> std::io::Result<()> {
+    let kept = repository.join(".git/worktrees/issue-1");
+    std::fs::create_dir_all(&kept)?;
+    std::fs::write(kept.join("HEAD"), "ref: refs/heads/issue-1\n")?;
+    std::fs::write(kept.join("commondir"), "../..\n")?;
+    std::fs::write(at.join(".git"), format!("gitdir: {}\n", kept.display()))
 }
 
 async fn started(fx: &Fixture, cwd: &str) -> anyhow::Result<Uuid> {
@@ -94,10 +103,14 @@ async fn session_in_a_worktree_of_another_repository_inside_it_belongs_to_that_r
 -> anyhow::Result<()> {
     let fx = Fixture::shared().await?;
     let atlas = repository_holding_a_site(&fx).await?;
-    let other = Repo::new()?;
+    let other = Folder::holding("api", &[])?;
+    let origin = format!("git@example.com:{}/api.git", other.owner);
+    write_repository(&other.root, Some(&origin))?;
+    assert!(other.path().len() < atlas.repository.path().len());
     let in_atlas = started(&fx, &atlas.repository.path()).await?;
-    let in_other = started(&fx, &other.root()).await?;
-    let worktree = other.add_worktree(&atlas.repository.root.join("trees/issue-1"))?;
+    let in_other = started(&fx, &other.path()).await?;
+    let worktree = atlas.repository.below("trees/issue-1")?;
+    write_worktree(Path::new(&worktree), &other.root)?;
 
     let in_worktree = started(&fx, &worktree).await?;
 
