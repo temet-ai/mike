@@ -114,7 +114,7 @@ describe('fleet installed-project onboarding', () => {
 			'[data-slot="fleet-project-select"]'
 		) as HTMLSelectElement;
 		await fireEvent.change(select, { target: { value: '/user/zebra' } });
-		await screen.findByText(/No roster activity.*\/user\/zebra/);
+		await screen.findByText(/No roster activity.* for zebra in the last 24h\./);
 		first.reject(new Error('Stale project error'));
 		await tick();
 		expect(screen.queryByText('Stale project error')).toBeNull();
