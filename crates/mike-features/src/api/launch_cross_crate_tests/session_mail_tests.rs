@@ -127,15 +127,16 @@ async fn mail_claim_answers_a_pending_message_once() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
-async fn mail_claim_answers_mail_another_machine_wrote_once() -> anyhow::Result<()> {
+async fn mail_claim_answers_mail_another_machine_wrote_once_and_in_the_order_written()
+-> anyhow::Result<()> {
     let Some(env) = Env::boot().await? else {
         return Ok(());
     };
-    assert!(env.claim().await?.blocks.is_empty());
-    let queued_here = env.queue_mail("written here").await?;
-    let written_elsewhere = env
-        .mail_written_on_another_machine("written elsewhere")
-        .await?;
+    let written = [
+        env.mail_written_on_another_machine("stop").await?,
+        env.queue_mail("go on").await?,
+        env.mail_written_on_another_machine("and report").await?,
+    ];
     let claimed: Vec<_> = env
         .claim()
         .await?
@@ -143,13 +144,7 @@ async fn mail_claim_answers_mail_another_machine_wrote_once() -> anyhow::Result<
         .iter()
         .map(|block| (block.source, block.message_id))
         .collect();
-    assert_eq!(
-        claimed,
-        [
-            ("mailbox", Some(queued_here)),
-            ("mailbox", Some(written_elsewhere)),
-        ]
-    );
+    assert_eq!(claimed, written.map(|message| ("mailbox", Some(message))));
     assert!(env.claim().await?.blocks.is_empty());
     env.state.shutdown().cancel();
     env.db.cleanup().await
