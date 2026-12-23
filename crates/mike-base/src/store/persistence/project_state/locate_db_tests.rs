@@ -14,7 +14,7 @@ async fn located(fx: &Fixture, path: &str) -> anyhow::Result<Option<Uuid>> {
 
 #[tokio::test]
 async fn locate_deepest_location_wins() -> anyhow::Result<()> {
-    let fx = Fixture::new().await?;
+    let fx = Fixture::shared().await?;
     let project = fx.project("deep").await?;
     let outer = fx.location(project, &fx.root("deep/repo")).await?;
     let inner = fx.location(project, &fx.root("deep/repo/wt")).await?;
@@ -37,7 +37,7 @@ async fn locate_deepest_location_wins() -> anyhow::Result<()> {
 
 #[tokio::test]
 async fn locate_component_boundary_repo_two_is_not_under_repo() -> anyhow::Result<()> {
-    let fx = Fixture::new().await?;
+    let fx = Fixture::shared().await?;
     let project = fx.project("boundary").await?;
     let repo = fx.location(project, &fx.root("b/repo")).await?;
 
@@ -53,7 +53,7 @@ async fn locate_component_boundary_repo_two_is_not_under_repo() -> anyhow::Resul
 
 #[tokio::test]
 async fn locate_container_matches_only_its_root() -> anyhow::Result<()> {
-    let fx = Fixture::new().await?;
+    let fx = Fixture::shared().await?;
     let outer_project = fx.project("container").await?;
     let inner_project = fx.project("held").await?;
     let container = fx.location(outer_project, &fx.root("c/work")).await?;
@@ -80,7 +80,7 @@ async fn locate_container_matches_only_its_root() -> anyhow::Result<()> {
 
 #[tokio::test]
 async fn locate_root_on_other_machine_is_ignored() -> anyhow::Result<()> {
-    let fx = Fixture::new().await?;
+    let fx = Fixture::shared().await?;
     let project = fx.project("remote").await?;
     let remote = fx
         .location_on(fx.other_machine, project, &fx.root("o/repo"))
@@ -102,6 +102,7 @@ struct IndexLayout {
     worktree: Uuid,
     container: Uuid,
     held: Uuid,
+    folder: Uuid,
     home: Uuid,
     tie: Uuid,
 }
@@ -114,6 +115,18 @@ async fn index_layout(fx: &Fixture) -> anyhow::Result<IndexLayout> {
     let worktree = fx.location(repo_project, &fx.root("idx/repo/wt")).await?;
     let container = fx.location(box_project, &fx.root("idx/box")).await?;
     let held = fx.location(held_project, &fx.root("idx/box/inner")).await?;
+    let origins = ["example.com/made-up/api".to_string()];
+    let folder = fx
+        .handle
+        .add_location_holding(
+            box_project,
+            fx.machine,
+            &fx.root("idx/atlas"),
+            Some(&origins),
+        )
+        .await?
+        .location()
+        .ok_or_else(|| anyhow::anyhow!("no location for the folder of repositories"))?;
     let home = fx
         .handle
         .ensure_home_location(fx.machine, &fx.root("idx/home"))
@@ -135,6 +148,7 @@ async fn index_layout(fx: &Fixture) -> anyhow::Result<IndexLayout> {
         worktree,
         container,
         held,
+        folder,
         home,
         tie: tie_a.min(tie_b),
     })
@@ -142,7 +156,7 @@ async fn index_layout(fx: &Fixture) -> anyhow::Result<IndexLayout> {
 
 #[tokio::test]
 async fn location_index_matches_sql_function() -> anyhow::Result<()> {
-    let fx = Fixture::new().await?;
+    let fx = Fixture::shared().await?;
     let at = index_layout(&fx).await?;
     fx.handle.reload_location_index().await?;
     let index = fx.handle.location_index();
@@ -158,6 +172,8 @@ async fn location_index_matches_sql_function() -> anyhow::Result<()> {
         (r("idx/box"), None, Some(at.container)),
         (r("idx/box/other"), None, None),
         (r("idx/box/inner/src"), None, Some(at.held)),
+        (r("idx/atlas"), None, Some(at.folder)),
+        (r("idx/atlas/api"), None, None),
         (r("idx/home"), None, Some(at.home)),
         (r("idx/home/notes"), None, None),
         (r("idx/tie/x"), None, Some(at.tie)),
@@ -187,7 +203,7 @@ async fn location_index_matches_sql_function() -> anyhow::Result<()> {
 
 #[tokio::test]
 async fn child_registered_before_parent_parent_is_container() -> anyhow::Result<()> {
-    let fx = Fixture::new().await?;
+    let fx = Fixture::shared().await?;
     let parent_project = fx.project("late-parent").await?;
     let child_project = fx.project("early-child").await?;
     let child = fx
@@ -216,7 +232,7 @@ async fn child_registered_before_parent_parent_is_container() -> anyhow::Result<
 
 #[tokio::test]
 async fn moving_last_child_away_parent_is_no_longer_container() -> anyhow::Result<()> {
-    let fx = Fixture::new().await?;
+    let fx = Fixture::shared().await?;
     let parent_project = fx.project("mv-parent").await?;
     let child_project = fx.project("mv-child").await?;
     let parent = fx.location(parent_project, &fx.root("mv/parent")).await?;
@@ -248,7 +264,7 @@ async fn moving_last_child_away_parent_is_no_longer_container() -> anyhow::Resul
 
 #[tokio::test]
 async fn add_location_transient_root_is_refused() -> anyhow::Result<()> {
-    let fx = Fixture::new().await?;
+    let fx = Fixture::shared().await?;
     let project = fx.project("transient").await?;
     for root in [
         "/tmp/ps-transient/repo",
@@ -280,7 +296,7 @@ async fn add_location_transient_root_is_refused() -> anyhow::Result<()> {
 
 #[tokio::test]
 async fn transient_predicate_matches_breakdown_sql() -> anyhow::Result<()> {
-    let fx = Fixture::new().await?;
+    let fx = Fixture::shared().await?;
     let since = Utc::now() - Duration::hours(1);
     let until = Utc::now() + Duration::hours(1);
     for (path, transient) in super::transient::tests::CASES {
