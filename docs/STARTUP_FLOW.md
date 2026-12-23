@@ -2,7 +2,7 @@
 title: Startup flow — mike + mike-mcp
 status: active
 created: 2026-05-22
-updated: 2026-12-22
+updated: 2026-12-23
 summary: Symbol-cited startup sequence for the mike and mike-mcp binaries — CLI dispatch, the pre-bind reconciliations, every background worker and its gates, the three listeners, and shutdown.
 ---
 
@@ -114,7 +114,7 @@ flowchart TD
 22. **Shutdown drain** — `serve_until_shutdown` cancels the token again (no-op if already cancelled) and awaits the signal task. Back in `run`, once `serve_until_shutdown` returns, `state_boot::stop_writer()` cancels the `StateWriter`'s own token, so writes made while the listeners served their last requests are still saved. The writer then flushes its dirty keys for up to 5 s inside the tracker drain, counts and logs each key it could not save, and writes `stopped_at` and `unsaved_at_stop` to its `state.boots` row; a put after its final take is refused and counted in `/api/health`'s `unrecorded_state_writes`. A serving error returns from `run` at this point. On successful serving shutdown, `wait_for_observability_tasks` awaits the pruner, store gauge and db-pool gauge handles with a `tokio::time::timeout` of **30s each**. `RequestStore::write_open_requests_at_shutdown` then attempts to persist held captures and write still-open captures as aborted, before the tracker closes and waits for up to **30s**.
 23. **OTel flush** — `tracing_init::flush_otel(guards.otel_provider)`, a no-op unless `otel_endpoint` was set at boot.
 
-A hard stop can lose Claude request captures that were still in memory. A restart does not rewrite legacy `Pending` request rows. See [request capture](REQUEST_FLOW.md#request-capture-one-write-per-request) for the current write path.
+Requests that wait for a retry are tried again from the start of the drain, and `serve` waits up to 10 s more for them before it flushes (`capture_retry::hurry_retries_at_stop`); one that is still not recorded makes the exit non-zero. A hard stop can lose Claude request captures that were still in memory. A restart does not rewrite legacy `Pending` request rows. See [request capture](REQUEST_FLOW.md#request-capture-one-write-per-request) for the current write path.
 
 ### Background workers and their gates
 

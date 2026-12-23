@@ -609,6 +609,24 @@ table = "state.worker_memos"
 reason = "worker memos, loaded at boot and written through the write queue"
 
 [[store]]
+file = "crates/mike-base/src/store/persistence/capture_retry/at_stop.rs"
+name = "GIVEN_UP_WHILE_STOPPING"
+kind = "local"
+reason = "retries given up during this process's stop"
+
+[[store]]
+file = "crates/mike-base/src/store/persistence/capture_retry/at_stop.rs"
+name = "RETRIES"
+kind = "local"
+reason = "retry tasks running in this process"
+
+[[store]]
+file = "crates/mike-base/src/store/persistence/capture_retry/at_stop.rs"
+name = "STOPPING"
+kind = "local"
+reason = "whether this process is stopping"
+
+[[store]]
 file = "crates/mike-base/src/store/persistence/capture_retry/ledger.rs"
 name = "LEDGER"
 kind = "local"

@@ -2,7 +2,7 @@
 title: Database Schema Reference
 status: active
 created: 2026-05-01
-updated: 2026-12-22
+updated: 2026-12-23
 summary: Reference for mike's multi-schema Postgres database — tables, columns, FKs, indexes, views, and triggers. The migrations are the source of truth.
 ---
 
@@ -6230,7 +6230,7 @@ sends and SET NULL if the sending session is deleted.
 | `queued_at` | `TIMESTAMPTZ NOT NULL DEFAULT NOW()` | When message was queued |
 | `claimed_at` | `TIMESTAMPTZ NULL` | Two-phase sentinel: set when a turn claims this row for injection, so no other path delivers it, and followed by `sent_at` once it went out. A claim over five minutes old with no delivery recorded was left by a process that stopped in between; `release_abandoned_claims` clears it at boot and in the mailbox reaper, so the message is delivered after all. |
 | `sent_request_id` | `BIGINT NULL` | FK → `requests.requests(id)` ON DELETE SET NULL; request that first carried this message as an injected reminder |
-| `sent_at` | `TIMESTAMPTZ NULL` | Timestamp of the first delivery (set alongside `sent_request_id`) |
+| `sent_at` | `TIMESTAMPTZ NULL` | Timestamp of the first delivery (set alongside `sent_request_id`). Cleared with `claimed_at` and `sent_request_id` when upstream turned the request that carried the message away (anything but 400, 413 and 422) or never answered it, so it is delivered again |
 | `consumed_at` | `TIMESTAMPTZ NULL` | Stamped by `POST /api/sessions/{id}/messages/{uuid}/ack` — explicit recipient acknowledgment; stops redelivery |
 | `dead_lettered_at` | `TIMESTAMPTZ NULL` | Stamped when `delivery_attempts` reaches `mailbox_redelivery_max_attempts` without an ack — stops redelivery |
 | `delivery_attempts` | `INT NOT NULL DEFAULT 0` | Count of successful envelope injections (first send + every redelivery) |
@@ -8014,7 +8014,7 @@ unsynced set — an incremental, resumable, idempotent cursor.
 | Column | Type | Purpose |
 |---|---|---|
 | `table_name` | `TEXT PRIMARY KEY` | Schema-qualified source table, e.g. `requests.requests` |
-| `last_local_id` | `BIGINT NOT NULL DEFAULT 0` | Largest local id of this table already pushed remotely |
+| `last_local_id` | `BIGINT NOT NULL DEFAULT 0` | Largest local id of this table already pushed remotely; for `requests.sent_messages`, which has no id, the largest `request_id` |
 | `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT NOW()` | Last cursor advance |
 
 **Indexes:** none beyond the PK — one row per synced fact table, never joined on.

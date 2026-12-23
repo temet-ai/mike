@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mailbox.messages\n                    SET claimed_at        = NULL,\n                        sent_at           = NULL,\n                        sent_request_id   = NULL,\n                        delivery_attempts = delivery_attempts - (sent_at IS NOT NULL)::int\n                  WHERE message_uuid = ANY($1)\n                    AND claimed_at IS NOT NULL\n                    AND next_retry_at IS NULL\n                    AND channel_delivered_at IS NULL\n                    AND consumed_at IS NULL\n                    AND dead_lettered_at IS NULL\n                RETURNING message_uuid",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "message_uuid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mailbox.messages",
+            "name": "message_uuid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "2b0ad82256ace88650bc10a3a14c6467aad3b2318b0e3609f26925ad8014b618"
+}

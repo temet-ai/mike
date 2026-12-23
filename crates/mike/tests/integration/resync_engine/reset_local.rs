@@ -19,10 +19,12 @@ async fn reset_local_seeded_synced_data_drops_rows_and_remigrates_to_same_versio
         .await?;
 
     seed_synced_rows(&pool).await?;
+    create_sentinels(&pool).await?;
 
     mike::resync::reset_local(&pool).await?;
 
     assert_reset(&pool, version_before).await?;
+    assert_sentinels_dropped(&pool).await?;
     pool.close().await;
     handle.cleanup().await?;
     Ok(())
@@ -137,54 +139,33 @@ async fn assert_dropped(pool: &sqlx::PgPool) -> anyhow::Result<()> {
     Ok(())
 }
 
-#[tokio::test]
-async fn reset_local_drops_eval_and_runtime_schemas() -> anyhow::Result<()> {
-    let Some(test_db) = TestDb::bootstrap().await? else {
-        eprintln!("MIKE_TEST_ADMIN_URL unset — skipping resync_engine reset_local test");
-        return Ok(());
-    };
+const SENTINELS: [&str; 3] = [
+    "eval.reset_sentinel",
+    "runtime.reset_sentinel",
+    "state.reset_sentinel",
+];
 
-    let handle = test_db.acquire_isolated().await?;
-    let pool = connect(&handle.database_url).await?;
-
-    sqlx::query("CREATE TABLE eval.reset_sentinel (id bigint)")
-        .execute(&pool)
+async fn create_sentinels(pool: &sqlx::PgPool) -> anyhow::Result<()> {
+    for table in SENTINELS {
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "CREATE TABLE {table} (id bigint)"
+        )))
+        .execute(pool)
         .await?;
-    sqlx::query("CREATE TABLE runtime.reset_sentinel (id bigint)")
-        .execute(&pool)
-        .await?;
-    sqlx::query("CREATE TABLE state.reset_sentinel (id bigint)")
-        .execute(&pool)
-        .await?;
+    }
+    Ok(())
+}
 
-    mike::resync::reset_local(&pool).await?;
-
-    let eval_sentinel: Option<String> =
-        sqlx::query_scalar("SELECT to_regclass('eval.reset_sentinel')::text")
-            .fetch_one(&pool)
-            .await?;
-    assert_eq!(
-        eval_sentinel, None,
-        "reset must drop the eval schema, not only the app schemas it lists"
+async fn assert_sentinels_dropped(pool: &sqlx::PgPool) -> anyhow::Result<()> {
+    let left: Vec<String> = sqlx::query_scalar(
+        "SELECT name FROM unnest($1::text[]) AS name WHERE to_regclass(name) IS NOT NULL",
+    )
+    .bind(SENTINELS)
+    .fetch_all(pool)
+    .await?;
+    assert!(
+        left.is_empty(),
+        "reset must drop whole schemas, not only the tables it knows: {left:?}"
     );
-    let runtime_sentinel: Option<String> =
-        sqlx::query_scalar("SELECT to_regclass('runtime.reset_sentinel')::text")
-            .fetch_one(&pool)
-            .await?;
-    assert_eq!(
-        runtime_sentinel, None,
-        "reset must drop the runtime schema, not only the app schemas it lists"
-    );
-    let state_sentinel: Option<String> =
-        sqlx::query_scalar("SELECT to_regclass('state.reset_sentinel')::text")
-            .fetch_one(&pool)
-            .await?;
-    assert_eq!(
-        state_sentinel, None,
-        "reset must drop the state schema, so its views are built again from the migrations"
-    );
-
-    pool.close().await;
-    handle.cleanup().await?;
     Ok(())
 }
