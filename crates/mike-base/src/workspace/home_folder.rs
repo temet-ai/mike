@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use uuid::Uuid;
 
-use crate::store::persistence::project_state::is_transient_folder;
+use crate::store::persistence::project_state::{home_takes_folder, is_transient_folder};
 use crate::store::persistence::{PersistError, PersistHandle};
 
 const WORKSPACE_MARKERS: [&str; 3] = ["CLAUDE.md", "AGENTS.md", ".claude"];
@@ -69,8 +69,11 @@ pub async fn machine_home_location(
     let Some(home) = host_home() else {
         return Ok(None);
     };
+    if !home_takes_folder(cwd) {
+        return Ok(None);
+    }
     let cwd = Path::new(cwd);
-    if !cwd.starts_with(&home) || is_transient(cwd) {
+    if !cwd.starts_with(&home) {
         return Ok(None);
     }
     if let Some(top) = top_folder(cwd, &home)

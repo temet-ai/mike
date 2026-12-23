@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { operatorPromptText, promptHeadline } from './sessionPrompt';
+import { operatorPromptText, promptHeadline, withoutTaggedText } from './sessionPrompt';
 
 describe('operatorPromptText', () => {
 	it('unwraps the title-gen envelope to the operator prompt', () => {
@@ -98,6 +98,29 @@ describe('operatorPromptText — system-reminder wrappers', () => {
 	});
 });
 
+describe('operatorPromptText — tags inside a reminder', () => {
+	const inReminder = (text: string) =>
+		operatorPromptText(`<system-reminder>${text}</system-reminder>`);
+
+	it('leaves no tag behind when the text around a removed tag joins into one', () => {
+		expect(inReminder('<<b>script>one')).toBe('one');
+		expect(inReminder('<<b>i></<b>script>two')).toBe('two');
+		expect(inReminder('<scr<b>ipt>three')).toBe('ipt>three');
+		expect(inReminder('<a href="x" < b>four</a>')).toBe('four');
+	});
+
+	it('keeps signs that open no tag', () => {
+		for (const text of [
+			'1 < 2, 3 > 2 and a <- b',
+			'parse(bytes: Vec<u8>) so it returns Result<T1, E2>',
+			'kill --session <session_uuid> to stop it',
+			'if a<b2 && c>d then stop'
+		]) {
+			expect(inReminder(text)).toBe(text);
+		}
+	});
+});
+
 describe('promptHeadline', () => {
 	it('names a skill start after the skill folder, never its body heading', () => {
 		const raw =
@@ -137,5 +160,45 @@ describe('promptHeadline', () => {
 	it('is empty when the prompt names nothing', () => {
 		expect(promptHeadline(null)).toBe('');
 		expect(promptHeadline('')).toBe('');
+	});
+});
+
+describe('withoutTaggedText', () => {
+	it('drops each block up to its next closing tag, and every empty tag', () => {
+		expect(withoutTaggedText('<command-name>/x</command-name>fix<br/> it <a>one</b> now')).toBe(
+			'fix it  now'
+		);
+		expect(withoutTaggedText('<mcp:tool><b>in</b> kept <img /></mcp:tool>end')).toBe(
+			' kept </mcp:tool>end'
+		);
+	});
+
+	it('keeps an opening tag that nothing closes, and still drops the empty tags after it', () => {
+		expect(withoutTaggedText('use <T> here <br/> please')).toBe('use <T> here  please');
+	});
+
+	it('drops a reminder with everything in it, and keeps one that nothing closes', () => {
+		const reminder = '<system-reminder source="note">a <b>bold</b> word</system-reminder>';
+		expect(withoutTaggedText(`${reminder}Fix the build`)).toBe('Fix the build');
+		const open = '<system-reminder source="note">Fix the build';
+		expect(withoutTaggedText(open)).toBe(open);
+	});
+
+	it('keeps a tag with attributes and a closing tag with no opening one', () => {
+		const text = '</p> <a href="/x">link</a>';
+		expect(withoutTaggedText(text)).toBe(text);
+	});
+});
+
+describe('a prompt made of many unfinished tags', () => {
+	it('is read at once', () => {
+		const reminder = `<system-reminder>${'<a '.repeat(60_000)}</system-reminder>`;
+		const started = performance.now();
+		expect(operatorPromptText(reminder)).toContain('<a <a');
+		operatorPromptText(`<system-reminder><${'a-'.repeat(60_000)}</system-reminder>`);
+		operatorPromptText(`<system-reminder>${'<cross-session-message '.repeat(20_000)}`);
+		withoutTaggedText('<a>'.repeat(60_000));
+		withoutTaggedText('<system-reminder>'.repeat(60_000));
+		expect(performance.now() - started).toBeLessThan(500);
 	});
 });

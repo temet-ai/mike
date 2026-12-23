@@ -92,6 +92,13 @@ export function spanText(group: RepeatGroup, now: number): string {
 	return parts.join(' · ');
 }
 
+/** "Worked out 3 days ago." for a result older than a day, nothing for a newer one. */
+export function ageNote(computedAt: string, now: number): string | null {
+	const age = now - Date.parse(computedAt);
+	if (!(age > DAY_MS)) return null;
+	return `Worked out ${plural(Math.floor(age / DAY_MS), 'day', 'days')} ago.`;
+}
+
 export function weekStartDay(date: string): string {
 	return formatDay(`${date}T00:00:00`) ?? date;
 }
