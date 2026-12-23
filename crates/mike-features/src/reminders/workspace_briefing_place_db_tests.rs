@@ -3,6 +3,8 @@ use std::time::Duration;
 use uuid::Uuid;
 
 use super::db_tests::{Env, apply_stage};
+use super::{WorkspaceBriefingOutcome, render_workspace_briefing};
+use crate::proxy::engine::workspace_register::await_workspace_registration;
 use crate::store::persistence::workspace::{RegisterWorkspaceSession, RegisteredWorkspaceSession};
 
 fn registration<'a>(session_uuid: Uuid, cwd: &'a str) -> RegisterWorkspaceSession<'a> {
@@ -127,5 +129,71 @@ async fn briefing_own_path_for_operator_assigned_session_is_project_root_on_its_
         super::own_path(&env.persist, &registered).await.as_deref(),
         Some(root.as_str())
     );
+    env.cleanup().await
+}
+
+async fn registered_then_forgotten(env: &Env, root: &str) -> anyhow::Result<Uuid> {
+    let session = Uuid::new_v4();
+    let id = session.to_string();
+    anyhow::ensure!(
+        await_workspace_registration(&env.state, &id, root)
+            .await
+            .is_some(),
+        "{id} must register"
+    );
+    env.state.session_places.forget(&id);
+    anyhow::ensure!(env.state.session_places.place(&id).is_none(), "{id}");
+    Ok(session)
+}
+
+async fn briefing_text(env: &Env, session: Uuid, root: &str) -> Result<String, &'static str> {
+    render_workspace_briefing(&env.state, &session.to_string(), root)
+        .await
+        .map(|(briefing, _)| briefing.text())
+        .map_err(|outcome: WorkspaceBriefingOutcome| {
+            outcome.early_reason_code().unwrap_or("delivered")
+        })
+}
+
+#[tokio::test]
+async fn briefing_of_a_session_whose_place_left_memory_after_it_registered_is_rendered()
+-> anyhow::Result<()> {
+    let Some(env) = Env::boot().await? else {
+        return Ok(());
+    };
+    let root = env.located_root("briefing-forgotten").await?;
+    let session = registered_then_forgotten(&env, &root).await?;
+
+    let text = briefing_text(&env, session, &root)
+        .await
+        .map_err(|reason| anyhow::anyhow!("no briefing: {reason}"))?;
+
+    assert!(text.contains(&header(&root)), "{text}");
+    env.cleanup().await
+}
+
+#[tokio::test]
+async fn briefing_of_a_session_stored_in_another_project_than_it_registered_in_is_withheld()
+-> anyhow::Result<()> {
+    let Some(env) = Env::boot().await? else {
+        return Ok(());
+    };
+    let root = env.located_root("briefing-registered").await?;
+    let stored = env.located_root("briefing-stored").await?;
+    let session = registered_then_forgotten(&env, &root).await?;
+    env.persist
+        .assign_session_project(session, &stored)
+        .await
+        .map_err(|error| anyhow::anyhow!("operator assignment failed: {error:?}"))?;
+    for held_in_memory in [true, false] {
+        if !held_in_memory {
+            env.state.session_places.forget(&session.to_string());
+        }
+        assert_eq!(
+            briefing_text(&env, session, &root).await,
+            Err("workspace_briefing_no_project"),
+            "held in memory: {held_in_memory}"
+        );
+    }
     env.cleanup().await
 }
