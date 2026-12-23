@@ -65,10 +65,15 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
                    ), linked AS (
                        SELECT x.thread_id,
                               array_agg(DISTINCT x.session_uuid) AS sessions,
-                              array_agg(DISTINCT ss.cwd) FILTER (WHERE ss.cwd IS NOT NULL) AS dirs
+                              array_agg(DISTINCT ss.cwd) FILTER (
+                                  WHERE ss.cwd ~ 'worktrees/[^/]'
+                                     OR l.parent_location_uuid IS NOT NULL
+                                        AND (ss.cwd = l.root_path
+                                             OR starts_with(ss.cwd, l.root_path || '/'))) AS worktree_dirs
                          FROM work.thread_sessions x
                          JOIN open_threads o ON o.id = x.thread_id
                          LEFT JOIN sessions.sessions ss ON ss.session_uuid = x.session_uuid
+                         LEFT JOIN projects.locations l ON l.location_uuid = ss.location_uuid
                         GROUP BY x.thread_id
                    ), writers AS (
                        SELECT l.thread_id, l.session_uuid, max(l.ord)::bigint AS ord
@@ -101,7 +106,7 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
                           c.stale_text AS "stale_text?",
                           o.state_at AS "state_at?",
                           COALESCE(l.sessions, '{}') AS "linked_sessions!",
-                          COALESCE(l.dirs, '{}') AS "checkout_dirs!",
+                          COALESCE(l.worktree_dirs, '{}') AS "checkout_dirs!",
                           g.latest_ord AS "latest_ord?",
                           COALESCE(g.sessions, '{}') AS "writer_sessions!",
                           COALESCE(g.ords, '{}') AS "writer_ords!",

@@ -156,7 +156,9 @@ no database writes.
 2. Sample what memory returned, from the capture database (read-only psql with \
 statement_timeout, as AGENTS.md says) and the mike tools:
    - memory.search_events: the query, the tool, what it returned (returned) and whether the \
-session used it (used_references). Every tool, search_session_content included.
+session used it (used_references). Every tool, search_session_content included. Count the rows \
+with a caller_session_uuid and no session_id on their own: nobody knows which session asked, so \
+they are not unused.
    - memory.supplied_items with memory.supplied_item_verdicts: lessons and thread cards put \
 into requests, and the verdict on each. Items still without a verdict are a finding too.
    - state.lesson_situation_reach: the active lessons the situation rule cannot place. \
