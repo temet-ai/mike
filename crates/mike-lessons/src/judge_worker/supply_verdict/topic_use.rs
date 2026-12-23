@@ -7,9 +7,7 @@ use crate::store::persistence::supplied_items::{PendingVerdict, TopicRecall};
 pub const JUDGED_BY: &str = "recall_tag";
 
 fn tag_in_reply(item: &PendingVerdict, recall: &TopicRecall) -> bool {
-    scan_recall_tags(item.final_reply.as_deref().unwrap_or_default())
-        .iter()
-        .any(|asked| *asked == recall.topic)
+    scan_recall_tags(item.final_reply.as_deref().unwrap_or_default()).contains(&recall.topic)
 }
 
 pub fn used_by_recall(item: &PendingVerdict) -> Option<Answer> {
