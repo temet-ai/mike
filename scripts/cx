@@ -64,6 +64,21 @@ ensure_pinned_rust_toolchain "$repo_root" || exit 1
 # mbx into a named directory; MIKE_BUILD_CACHE=cargo forces plain cargo. See
 # scripts/mbx-trial/README.md.
 cx_sub="$(cx_cargo_subcommand "$@")"
+# cargo picks the features of a dependency by the crates named in one command, so the tests of two
+# crates would each need a build of their own of what both use. crates/mike-unify has nothing to
+# compile and asks for what the whole workspace asks for: named beside any crate, it gives every
+# command the same builds. build is left out, because it makes what ships.
+if [[ " check clippy nextest test " == *" $cx_sub "* ]]; then
+  for ((cx_at = 1; cx_at <= $#; cx_at++)); do
+    case "${!cx_at}" in
+      --) break ;;
+      -p* | --package | --package=*)
+        set -- "${@:1:cx_at-1}" -p mike-unify "${@:cx_at}"
+        break
+        ;;
+    esac
+  done
+fi
 select_build_cache "$repo_root" "$cx_target_named" "$cx_sub"
 if [[ "$CX_CACHE_MODE" == mbx ]]; then
   prepare_mbx_build_cache "$repo_root" "$CX_MBX_TARGET"
