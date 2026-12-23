@@ -218,37 +218,49 @@ async fn imported_dependencies_link_known_threads_and_report_the_rest() -> anyho
 }
 
 #[tokio::test]
-async fn a_status_set_in_mike_after_import_is_not_overwritten_by_a_second_import()
+async fn a_value_changed_or_added_in_mike_after_import_is_not_overwritten_by_a_second_import()
 -> anyhow::Result<()> {
     let Some(f) = fixture().await? else {
         return Ok(());
     };
-    let thread = imported("legacy", 1);
-    f.handle
-        .launch()
-        .import_work_thread(f.project, &thread)
-        .await?;
-    let done = MetaUpdate {
+    let changed = MetaUpdate {
         status: Some("done"),
         ..MetaUpdate::default()
     };
-    f.handle
-        .launch()
-        .update_work_thread_meta(f.project, "legacy", &done)
-        .await?;
+    let added = MetaUpdate {
+        worktree: Some(".claude/worktrees/importer"),
+        ..MetaUpdate::default()
+    };
+    for (slug, update) in [("changed", changed), ("added", added)] {
+        let thread = imported(slug, 1);
+        f.handle
+            .launch()
+            .import_work_thread(f.project, &thread)
+            .await?;
+        f.handle
+            .launch()
+            .update_work_thread_meta(f.project, slug, &update)
+            .await?;
 
-    let again = f
-        .handle
-        .launch()
-        .import_work_thread(f.project, &thread)
-        .await?;
-
-    assert!(matches!(again, ImportOutcome::LeftAlone(_)), "{again:?}");
-    let detail = f
-        .handle
-        .launch()
-        .get_work_thread(f.project, "legacy", HistoryPage::default())
-        .await?;
-    assert_eq!(detail.thread.status.as_deref(), Some("done"));
+        let again = f
+            .handle
+            .launch()
+            .import_work_thread(f.project, &thread)
+            .await?;
+        assert!(matches!(again, ImportOutcome::LeftAlone(_)), "{again:?}");
+        let detail = f
+            .handle
+            .launch()
+            .get_work_thread(f.project, slug, HistoryPage::default())
+            .await?
+            .thread;
+        assert!(
+            update
+                .status
+                .is_none_or(|status| detail.status.as_deref() == Some(status)),
+            "{detail:?}"
+        );
+        assert_eq!(detail.worktree.as_deref(), update.worktree);
+    }
     Ok(())
 }
