@@ -2,7 +2,7 @@
 title: The change record
 status: active
 created: 2026-10-05
-updated: 2026-12-05
+updated: 2026-12-23
 summary: One record of what happened in a checkout, with who made each change and the content before it, the five answers a session reads from it, the lines added to answers it already gets and to the start of a turn, the two toggles that switch it on, and what it does not see.
 ---
 
@@ -137,8 +137,8 @@ One route, `GET /api/changes?view=changes|standing|whose|mine|diff` (and `tail` 
 - **`mine`**: what the caller itself changed and has not committed. Its own paths (an edit or a
   shell change by this session newer than the newest commit that names the path), each with the
   time of its last change; whether the project's check ran at a tree state after the caller's
-  last change, and its verdict (the fleet's declared check, else the newest check recorded for
-  the checkout); and the check and verdict events attached to those paths. It does not move the
+  last change, however many changes others made since, and its verdict (the fleet's declared
+  check, else the newest check recorded for the checkout); and the check and verdict events attached to those paths. It does not move the
   place. `fleet_commit` with no paths named commits these paths when the record is on (the answer
   says `paths_from: record`), and the task's files when it is off or has nothing for the session
   (`paths_from: task`); `fleet_report` uses the same check-after-last-change answer.

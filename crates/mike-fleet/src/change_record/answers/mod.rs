@@ -8,6 +8,8 @@ pub mod feed;
 pub mod lines;
 pub mod mentions;
 pub mod mine;
+#[cfg(test)]
+mod own_history_tests;
 pub mod remote;
 #[cfg(test)]
 pub mod remote_tests;
