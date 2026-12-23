@@ -196,6 +196,9 @@ client-side upgraded stream available.
 The shared `TaskTracker` in `MitmContext` and `DispatchCtx` owns the bridge.
 `serve.rs::drain_connections` closes that tracker and gives tracked work,
 including upgrade bridges, the five-second `SHUTDOWN_GRACE` drain window.
+SIGTERM (what `systemctl stop` and the deploy scripts send) and Ctrl-C both start
+it. The listener closes first, so a new connection is refused at once instead of
+waiting on a sidecar that is going away.
 
 ## 5. Egress must not loop into the sidecar
 

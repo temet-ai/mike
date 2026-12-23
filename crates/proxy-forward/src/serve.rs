@@ -58,13 +58,42 @@ pub async fn run(config: Config) -> Result<(), ForwardError> {
     {
         let cancel = cancel.clone();
         tokio::spawn(async move {
-            if tokio::signal::ctrl_c().await.is_ok() {
-                tracing::info!("Ctrl-C received; shutting down");
-                cancel.cancel();
-            }
+            let signal = tokio::select! {
+                () = interrupted() => "SIGINT",
+                () = terminated() => "SIGTERM",
+            };
+            tracing::info!(signal, "stop requested; shutting down");
+            cancel.cancel();
         });
     }
     run_with_cancel(config, cancel).await
+}
+
+async fn interrupted() {
+    if let Err(e) = tokio::signal::ctrl_c().await {
+        tracing::warn!(error = %e, "no SIGINT handler, so Ctrl-C stops the sidecar at once");
+        std::future::pending::<()>().await;
+    }
+}
+
+#[cfg(unix)]
+async fn terminated() {
+    use tokio::signal::unix::{SignalKind, signal};
+
+    match signal(SignalKind::terminate()) {
+        Ok(mut signal) => {
+            signal.recv().await;
+        }
+        Err(e) => {
+            tracing::warn!(error = %e, "no SIGTERM handler, so a stop cuts open answers");
+            std::future::pending::<()>().await;
+        }
+    }
+}
+
+#[cfg(not(unix))]
+async fn terminated() {
+    std::future::pending::<()>().await;
 }
 
 pub async fn run_with_cancel(
@@ -109,7 +138,7 @@ pub(crate) async fn run_with_listener_with_grace(
 
     let ctx = build_mitm_context(&config, acceptor, clients, health, &tracker, cutover_grace);
 
-    accept_loop(&listener, &cancel, &tracker, &ctx).await;
+    accept_loop(listener, &cancel, &tracker, &ctx).await;
     drain_connections(&tracker).await;
     Ok(())
 }
@@ -192,7 +221,7 @@ fn build_mitm_context(
 }
 
 async fn accept_loop(
-    listener: &TcpListener,
+    listener: TcpListener,
     cancel: &CancellationToken,
     tracker: &TaskTracker,
     ctx: &MitmContext,
