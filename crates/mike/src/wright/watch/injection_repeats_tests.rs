@@ -67,6 +67,14 @@ impl<'d> Session<'d> {
         Ok(())
     }
 
+    async fn typed_in_a_tool_loop(&self, prompt: usize) -> anyhow::Result<()> {
+        sqlx::query("UPDATE requests.requests SET is_tool_loop = true WHERE id = ANY($1)")
+            .bind([Sent::First(prompt), Sent::Again(prompt)].map(|sent| self.request(sent)))
+            .execute(self.db.handle.pool())
+            .await?;
+        Ok(())
+    }
+
     async fn block(
         &self,
         sent: Sent,
@@ -124,6 +132,11 @@ async fn injection_repeats_card_or_lesson_after_more_than_ten_prompts_reports_no
     let running = Session::with_prompts(&db, 11).await?;
     running.block(Sent::First(1), CARD, None).await?;
     running.block(Sent::NotStoredYet, CARD, FIRST).await?;
+
+    let typed_over_a_tool = Session::with_prompts(&db, 1).await?;
+    typed_over_a_tool.typed_in_a_tool_loop(1).await?;
+    typed_over_a_tool.block(Sent::First(1), CARD, None).await?;
+    typed_over_a_tool.block(Sent::Again(1), CARD, FIRST).await?;
 
     let typed_in_a_loop = Session::with_prompts(&db, 12).await?;
     let loops = [5, 6].map(|n| [Sent::First(n), Sent::Again(n)]).concat();

@@ -6,6 +6,9 @@ use crate::store::persistence::lessons::NewLessonWrite;
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
 use crate::store::persistence::project_work::{Claim, Progress, Ready};
 use crate::store::persistence::web_repo::WebPersist as _;
+use crate::store::persistence::work_threads::{
+    CheckpointInput, HistoryPage, MetaUpdate, StateFields,
+};
 use uuid::Uuid;
 
 use super::ProjectMergeError;
@@ -398,5 +401,79 @@ async fn merging_a_project_closes_its_work_and_moves_its_lessons() -> anyhow::Re
     .fetch_all(handle.pool())
     .await?;
     assert_eq!(promoted, [survivor]);
+    Ok(())
+}
+
+const TLDRS: [&str; 2] = ["written in the main checkout", "written in the worktree"];
+
+#[tokio::test]
+async fn merge_of_two_projects_with_the_same_thread_slug_keeps_both_threads_in_reach()
+-> anyhow::Result<()> {
+    let db = db().await?;
+    let handle = &db.handle;
+    let main = seed_project(handle.pool(), "/src/threads-main").await?;
+    let worktree = seed_project(handle.pool(), "/src/threads-wt").await?;
+    for (project, tldr) in [(main, TLDRS[0]), (worktree, TLDRS[1])] {
+        handle
+            .launch()
+            .checkpoint_work_thread(
+                project,
+                &CheckpointInput {
+                    slug: "importer",
+                    tldr,
+                    state: StateFields::default(),
+                    session_uuid: None,
+                    commit_sha: None,
+                    contribution: None,
+                    meta: MetaUpdate {
+                        title: Some("Importer"),
+                        ..MetaUpdate::default()
+                    },
+                },
+            )
+            .await?;
+    }
+
+    sqlx::query(
+        "INSERT INTO launch.conditions (machine_uuid, project_id, thread_slug, kind, action, brief)
+         VALUES ($1, $2, 'importer', 'time', 'message', 'go on with the importer')",
+    )
+    .bind(Uuid::new_v4())
+    .bind(worktree)
+    .execute(handle.pool())
+    .await?;
+
+    handle
+        .web()
+        .merge_project_into(&worktree.to_string(), uuid_of(handle, main).await?)
+        .await
+        .map_err(|e| anyhow::anyhow!("{e:?}"))?;
+
+    let threads: Vec<(String, String)> = sqlx::query_as(
+        "SELECT t.slug, s.tldr FROM work.threads t JOIN work.thread_state s ON s.thread_id = t.id
+          WHERE t.project_id = $1 ORDER BY s.tldr",
+    )
+    .bind(main)
+    .fetch_all(handle.pool())
+    .await?;
+    let [(kept, in_main), (renamed, in_worktree)] = threads.as_slice() else {
+        anyhow::bail!("every read goes through the surviving project, which has {threads:?}");
+    };
+    assert_eq!((kept.as_str(), in_main.as_str()), ("importer", TLDRS[0]));
+    assert_eq!(in_worktree, TLDRS[1]);
+    let detail = handle
+        .launch()
+        .get_work_thread(main, renamed, HistoryPage::default())
+        .await?;
+    assert_eq!(detail.thread.title.as_deref(), Some("Importer"));
+    let awaited: (i64, String) =
+        sqlx::query_as("SELECT project_id, thread_slug FROM launch.conditions")
+            .fetch_one(handle.pool())
+            .await?;
+    assert_eq!(
+        awaited,
+        (main, renamed.clone()),
+        "an armed condition keeps pointing at the thread it was registered for"
+    );
     Ok(())
 }

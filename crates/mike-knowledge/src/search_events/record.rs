@@ -1,4 +1,5 @@
 use crate::store::persistence::knowledge_repo::KnowledgePersist as _;
+use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -11,6 +12,21 @@ use crate::store::persistence::search_events::NewSearchEvent;
 
 const KNOWLEDGE_TOOL: &str = "search_project_knowledge";
 const TURNS_TOOL: &str = "recall_similar_turns";
+
+#[derive(Debug, Clone, Copy)]
+pub struct Asked {
+    pub caller: Option<Uuid>,
+    pub at: DateTime<Utc>,
+}
+
+impl Asked {
+    pub fn now(caller: Option<&str>) -> Self {
+        Self {
+            caller: caller.and_then(|raw| Uuid::parse_str(raw.trim()).ok()),
+            at: Utc::now(),
+        }
+    }
+}
 
 pub struct Draft {
     pub tool: &'static str,
@@ -32,19 +48,19 @@ impl SearchLog {
         self
     }
 
-    pub fn record(self, state: &KnowledgeState, session: Option<&str>) {
-        spawn_record(state, session, self.0);
+    pub fn record(self, state: &KnowledgeState, asked: Asked) {
+        spawn_record(state, asked, self.0);
     }
 }
 
 pub fn record_turn_recall(
     state: &KnowledgeState,
-    session: Option<&str>,
+    asked: Asked,
     query: &str,
     turns: &[SimilarTurnDto],
     report: &RerankReport,
 ) {
-    spawn_record(state, session, turns_draft(query, turns, report));
+    spawn_record(state, asked, turns_draft(query, turns, report));
 }
 
 pub fn knowledge_draft(input: &KnowledgeQuery, answer: &Value) -> Draft {
@@ -108,14 +124,14 @@ fn state_label(state: Option<&str>) -> &'static str {
     }
 }
 
-pub fn spawn_record(state: &KnowledgeState, session: Option<&str>, draft: Draft) {
+pub fn spawn_record(state: &KnowledgeState, asked: Asked, draft: Draft) {
     let Some(persist) = state.persist().cloned() else {
         return;
     };
-    let session = session.and_then(|raw| Uuid::parse_str(raw.trim()).ok());
     state.tracker.spawn(async move {
         let event = NewSearchEvent {
-            session,
+            caller: asked.caller,
+            asked_at: asked.at,
             tool: draft.tool,
             query: &draft.query,
             kind_filter: draft.kind_filter.as_deref(),

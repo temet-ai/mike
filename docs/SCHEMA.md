@@ -177,6 +177,8 @@ two together.
 | `projects.deepest_location(machine uuid, path text, floor text DEFAULT NULL)` | `uuid` | The deepest live location on the machine that holds the path, matched on path-component boundaries (`/repo-two` is not under `/repo`). A `machine:` home matches only its exact root, and so does a container location, unless it is a repository's (`origin_url` is not NULL, `20261231217000`, #891). Never shallower than `floor`. Ties: deepest first, then `location_uuid` |
 | `projects.location_holds_projects(location uuid)` | `boolean` | Whether a live location of another project (after merges) sits strictly below this one on the same machine, or the location is a folder of repositories (`repository_origins` is not NULL, `20261231215000`, #884); a container. Derived, never stored |
 | `projects.folder_holds_projects(machine uuid, folder text)` | `boolean` | Whether a live location of a project other than a machine home sits at or below the folder. The machine-home placement refuses such folders. The location of a folder of repositories does not count (`20261231215000`, #884) |
+| `projects.is_transient_folder(path text)` | `boolean` | Whether the path is a scratch or state folder, which never becomes a location: the SQL twin of `is_transient_folder` in `project_state/transient.rs`, NULL for a NULL path (`20261231221100`, #733). `transient_predicate_matches_breakdown_sql` holds the two together |
+| `projects.home_takes_folder(path text)` | `boolean` | Whether the machine's home project may take a session in this folder: not a transient folder, and not a worktree of temet-work's eval runs (`20261231221100`, #733). The SQL twin of `home_takes_folder` in `project_state/transient.rs` |
 | `projects.session_is_automatic(resolution text, location uuid)` | `boolean` | Whether a session may be re-placed: any resolution but `operator` (`20261219100007`; the location argument is unused) |
 | `projects.claude_project_dir(root text)` | `text` | Claude Code's folder name for a checkout under `<claude home>/projects`: every character that is not an ASCII letter or digit becomes `-` |
 | `projects.sentinel_id()` | `bigint` | The id of the `(no project)` sentinel, read by path |
@@ -635,7 +637,7 @@ writes hook output, with the sender that placed it. Written from a spawned task 
 has its id; read back for one session
 by `latest_held_blocks` (through `load_held_blocks`, before the stages run and in `/context`) when a
 session's thread root is not in memory after a restart, and by
-the Wright check `injection_repeats` (migration `20261204110001`; since `20261231219400` it leaves out a lesson or
+the Wright check `injection_repeats` (migration `20261204110001`; since `20261231227100` it leaves out a lesson or
 thread card that came again more than ten prompts after it was last delivered, which #737 allows). Every request id column holds a
 `requests.requests.id` (temet-ai/mike#642; migration `20261205061200` deleted the rows written
 before, which held the proxy's process counter). No foreign keys: the retention sweep deletes
@@ -804,7 +806,7 @@ sessions and rows expired more than an hour ago).
 | Column | Type | Purpose |
 |---|---|---|
 | `session_uuid` | `UUID NOT NULL` | |
-| `kind` | `TEXT NOT NULL` | `lesson_score`, `steer_debounce`, `verdict_deferred`, `roster_delivered`, `notices_seen`, `agent_lessons_client`, `agent_lessons_proxy`, `wake`, `filter_replay`, `client_take` (#631's), `lesson_decided`, `side_call_backoff` (#634, `20261216063404`), `lesson_choice` (#705, `20261231212403`: the rule that chose a lesson and its situation score, and since #736 its probability of use, fan and calibration), `supply_hold` (#737, `20261231219300`: the session's prompt count, and the prompt at which each lesson and thread card was last supplied) |
+| `kind` | `TEXT NOT NULL` | `lesson_score`, `steer_debounce`, `verdict_deferred`, `roster_delivered`, `notices_seen`, `agent_lessons_client`, `agent_lessons_proxy`, `wake`, `filter_replay`, `client_take` (#631's), `lesson_decided`, `side_call_backoff` (#634, `20261216063404`), `lesson_choice` (#705, `20261231212403`: the rule that chose a lesson and its situation score, and since #736 its probability of use, fan and calibration), `supply_hold` (#737, `20261231227000`: the session's prompt count, and the prompt at which each lesson and thread card was last supplied) |
 | `subkey` | `TEXT NOT NULL` | Per kind: lesson id, `<steerer_id>:<topic>`, item id, agent type, source kind, take id, `<context_id>:<lesson_id>` (`lesson_decided`), `roster` (`side_call_backoff`), or `''` (`supply_hold` among others) |
 | `value` | `JSONB NOT NULL` | |
 | `expires_at` | `TIMESTAMPTZ` | `wake` 5 min after the wake, `filter_replay` 1 h after last use, `verdict_deferred` the live item's lookback end (historical progress has no timer expiry) |
@@ -2710,6 +2712,7 @@ worker closes a still-running job from the last line of its output file
 - `idx_work_items_session_launched`: `(session_id, launched_at)` (BTree)
 - `idx_work_items_task_id`: `task_id` (BTree)
 - `idx_work_items_running`: `session_id WHERE state = 'running'` (BTree partial)
+- `idx_work_items_process_startup_session`: `agents.process_startup_session(output_path) WHERE` not null (BTree partial) — the sessions one process has run, by the session id in the folder of their background tasks (`20261231221000_search_events_keep_the_callers_id.sql`, #831)
 
 ---
 
@@ -3537,7 +3540,7 @@ candidates one filter dropped, applied in the column order below by the shared c
 | `jev_held_earlier` | `INTEGER NOT NULL DEFAULT 0` | Held by the Jev gate earlier in this context |
 | `below_floor` | `INTEGER NOT NULL DEFAULT 0` | Ranked under the relevance floor |
 | `situation_held` | `INTEGER NOT NULL DEFAULT 0` | Above the floor but held back by the situation rule (#705, `20261231212404`): a situation score below -0.10 on six or more judged supplies, or no use in 20 or more |
-| `unlikely` | `INTEGER NOT NULL DEFAULT 0` | Placed by the situation rule but with a probability of use under the calibration's floor (#736, `20261231219200`) |
+| `unlikely` | `INTEGER NOT NULL DEFAULT 0` | Placed by the situation rule but with a probability of use under the calibration's floor (#736, `20261231223700`) |
 | `over_budget` | `INTEGER NOT NULL DEFAULT 0` | Above the floor but past the 6,000-byte budget or the lesson limit |
 | `jev_held` | `INTEGER NOT NULL DEFAULT 0` | Held by the Jev `lesson_supply` gate on this call |
 | `best_score` | `REAL NULL` | The best relevance score; NULL when nothing was ranked |
@@ -3725,7 +3728,7 @@ restore the topics each session holds in its current context.
 | `supplied_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
 | `chosen_by` | `TEXT NULL` | CHECK `IN ('situation', 'text')`. The rule that chose a lesson mike supplied (#705, `20261231212401`), from the session memo `lesson_choice`; a lesson with no memo is `text`, the rule for every lesson without a situation score. NULL on cards, topics, `standing` rows, rows older than the column, and when the session's memos did not load |
 | `situation_score` | `DOUBLE PRECISION NULL` | The situation score that ranked it; NULL unless `chosen_by` is `situation` |
-| `use_probability` | `DOUBLE PRECISION NULL` | The probability of use that let the lesson through (#736, `20261231219100`), from the session memo `lesson_choice`; NULL where `chosen_by` may be NULL, for a lesson with no memo, and on rows older than the column |
+| `use_probability` | `DOUBLE PRECISION NULL` | The probability of use that let the lesson through (#736, `20261231223600`), from the session memo `lesson_choice`; NULL where `chosen_by` may be NULL, for a lesson with no memo, and on rows older than the column |
 | `fan` | `INTEGER NULL` | How many lessons passed the text cut in the selection that chose it; NULL as `use_probability` |
 | `matched_by_words` | `BOOLEAN NULL` | Whether the match score came from shared words alone, with no vector for the request or the lesson yet; NULL as `use_probability`. For a row without it the daily fit asks the supply call, and then the score itself: with the weight of the lesson's record at that time taken out, one under 0.40 cannot come from a vector |
 | `calibration_id` | `BIGINT NULL` | FK → `memory.lesson_use_calibrations(id)` ON DELETE SET NULL; NULL also while the built-in calibration is in force |
@@ -3736,7 +3739,7 @@ restore the topics each session holds in its current context.
 
 ### `memory.lesson_use_calibrations`
 
-Added in `20261231219000_lesson_use_calibrations.sql` (#736). One row per daily fit of the probability that
+Added in `20261231223500_lesson_use_calibrations.sql` (#736). One row per daily fit of the probability that
 a supplied lesson is used, written by the supply-verdict pass (`supply_verdict/use_fit.rs`,
 `store/persistence/lessons/use_calibrations.rs`). Lesson selection uses the newest adopted row.
 
@@ -4169,15 +4172,18 @@ Added in `20261109140000_search_events.sql`; `20261110120000_search_events_conve
 widened the `tool` check to the four tools below. One row per `search_project_knowledge`,
 `recall_similar_turns`, `search_session_content` or `find_text` call, written after the answer is built by a
 task spawned on `AppState.tracker` (`search_events/record.rs` and `search_events/lookups.rs`; SQL
-`store/persistence/search_events/record.sql`). The
-`search_events` worker (`search_events/worker.rs`, lease role `search_events_used`) fills the used columns
-with `store/persistence/search_events/mark_used.sql`. Deleting a session deletes its events.
+`store/persistence/search_events/record.sql`), which then sets the asking session and request
+(`store/persistence/search_events/attribute_callers.sql`). The
+`search_events` worker (`search_events/worker.rs`, lease role `search_events_used`) attributes open rows again
+and fills the used columns with `store/persistence/search_events/mark_used.sql`. Deleting a session deletes the events attributed
+to it; one whose asking session is not known stays.
 
 | Column | Type | Purpose |
 |---|---|---|
 | `id` | `BIGINT GENERATED ALWAYS AS IDENTITY` | Primary key |
-| `session_id` | `BIGINT NULL` | FK → `sessions.sessions(id)` ON DELETE CASCADE; NULL when the caller sent no session id or the id is unknown |
-| `request_id` | `BIGINT NULL` | FK → `requests.requests(id)` ON DELETE SET NULL; the request whose response emitted the calling `tools.uses` row, else the session's newest request |
+| `caller_session_uuid` | `UUID NULL` | The session id the caller sent: the one its process started with, which is not the asking session after a resume (`20261231221000_search_events_keep_the_callers_id.sql`, #831) |
+| `session_id` | `BIGINT NULL` | FK → `sessions.sessions(id)` ON DELETE CASCADE; the session that asked, worked out by `search_events/attribute_callers.sql`; NULL while none is known |
+| `request_id` | `BIGINT NULL` | FK → `requests.requests(id)` ON DELETE SET NULL; the request whose response emitted the calling `tools.uses` row, else the newest request of the process's sessions that ran in the 10 minutes before the search |
 | `tool` | `TEXT NOT NULL` | CHECK `IN ('search_project_knowledge', 'recall_similar_turns', 'search_session_content', 'find_text')` |
 | `query` | `TEXT NOT NULL` | The query as sent, `''` when browsing; the needle for `find_text` |
 | `kind_filter` | `TEXT NULL` | The `kind` argument of a knowledge search |
@@ -4186,12 +4192,14 @@ with `store/persistence/search_events/mark_used.sql`. Deleting a session deletes
 | `used_references` | `TEXT[] NOT NULL DEFAULT '{}'` | Returned references the same session read with `read_project_knowledge` or `get_operator_turn`, or named in a turn's final reply, from the request after the search through the fifth following operator turn; a returned `session:<uuid>` or `request:<id>` counts when a later call names that session id or request id |
 | `used_checked_at` | `TIMESTAMPTZ NULL` | When the worker last evaluated the row; open rows are taken oldest-checked first |
 | `used_final_at` | `TIMESTAMPTZ NULL` | Set when the five following turns have closed or the row is a day old; the used columns no longer change |
-| `created_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
+| `created_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | When the search was asked, before it ran |
 
 **Indexes:**
 - `idx_search_events_session`: `session_id WHERE session_id IS NOT NULL` (BTree partial) — the cascade from `sessions.sessions`
 - `idx_search_events_request`: `request_id WHERE request_id IS NOT NULL` (BTree partial) — the `SET NULL` from `requests.requests`
 - `idx_search_events_open`: `(used_checked_at NULLS FIRST, created_at) WHERE used_final_at IS NULL AND session_id IS NOT NULL AND request_id IS NOT NULL` (BTree partial) — the worker's batch
+- `idx_search_events_unsettled`: `created_at WHERE used_final_at IS NULL` (BTree partial) — the open rows whose session is worked out again
+- `idx_search_events_caller`: `(caller_session_uuid, created_at) WHERE caller_session_uuid IS NOT NULL` (BTree partial) — which lookup a captured call belongs to
 
 ---
 
@@ -7274,7 +7282,7 @@ its turn. Owned by the fleet crate (`store/persistence/conditions/`); the `condi
 | `machine_uuid` | `UUID NOT NULL` | the machine whose worker evaluates and fires it; no FK |
 | `created_by_session` | `UUID NULL` | the registering session (soft reference) |
 | `project_id` | `BIGINT NULL` | FK to `projects.projects(id)` ON DELETE CASCADE; set from the session or `project` |
-| `thread_slug` | `TEXT NULL` | work thread whose state is added to the delivered text |
+| `thread_slug` | `TEXT NULL` | work thread whose state is added to the delivered text; a project merge moves it with `project_id` and follows a thread the merge renamed |
 | `kind` | `TEXT NOT NULL` | CHECK in `time`, `session_turn_ended`, `session_ended`, `fleet_event`, `sql` |
 | `spec` | `JSONB NOT NULL DEFAULT '{}'` | the kind's parameters, decoded whole in Rust |
 | `not_before` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | evaluated from here; earlier events do not count |
@@ -7391,7 +7399,7 @@ parse still gets a row rather than vanishing. `project_merge.rs` moves threads w
 |---|---|---|
 | `id` | `BIGINT GENERATED ALWAYS AS IDENTITY` | Primary key |
 | `project_id` | `BIGINT NOT NULL` | FK → `projects.projects(id)` ON DELETE CASCADE |
-| `slug` | `TEXT NOT NULL` | The thread's name in routes and tools; unique per project; CHECK not blank |
+| `slug` | `TEXT NOT NULL` | The thread's name in routes and tools; unique per project; CHECK not blank. A project merge moves a thread whose slug the surviving project already uses as `<slug>-merged-<id>` (`project_merge.rs`) |
 | `title` | `TEXT NULL` | |
 | `status` | `TEXT NULL` | CHECK `IN ('active', 'implementing', 'review', 'parked', 'done')` (`20261111170900` mapped `complete` to `done` and `in-progress` to `implementing`; the import maps them the same way) |
 | `branch` | `TEXT NULL` | |
@@ -7920,6 +7928,35 @@ true statement (the operator confirmed them) and changes no future label set's v
 | `weighted` | boolean NOT NULL DEFAULT false |
 | `n_effective` | double precision |
 | `detail` | jsonb NOT NULL DEFAULT '{}'::jsonb |
+
+### `eval.repeat_pair_answers`
+
+Added by `20261231223000_eval_repeats_kept.sql`. Whether two of the operator's messages ask for the same thing, as the decision point `repeats_group` answered it, for "What you keep saying" on `/sessions/improvement`. Written and read by `store/persistence/improvement/repeats_kept.rs`. An answer counts for its two texts in whatever turns they stand; it is found by the texts and the question, so a changed text or question is asked again. Two versions of mike with different question sets each keep their own answer.
+
+| Column | Definition |
+|---|---|
+| `turn_a_id`, `turn_b_id` | bigint NOT NULL REFERENCES memory.operator_turns(id) ON DELETE CASCADE; CHECK (turn_a_id < turn_b_id); PRIMARY KEY (turn_a_id, turn_b_id, question_set) |
+| `question_set` | text NOT NULL; the version of the question, as in `decisions.records.question_set` |
+| `question` | jsonb NOT NULL; the question as it was put to the model |
+| `text_a`, `text_b` | text NOT NULL; the two messages as they were judged, whole |
+| `same` | double precision CHECK (same BETWEEN 0 AND 1); 0.8 or above counts as the same. NULL when the model was asked and gave no answer for the pair, which is then not asked again |
+| `record_id` | bigint; `decisions.records.id` of the call that answered (no FK) |
+| `answered_at` | timestamptz NOT NULL DEFAULT now() |
+
+Index: `idx_repeat_pair_answers_turn_b` `(turn_b_id)`, for the cascade.
+
+### `eval.repeat_results`
+
+Added by `20261231223000_eval_repeats_kept.sql`. The last result of `GET /api/improvement/repeats` as the page asks for it, so one row, with the operator's messages whole. The page is answered from it; a renewal runs behind once it is 15 minutes old.
+
+| Column | Definition |
+|---|---|
+| `weeks` | bigint PRIMARY KEY CHECK (weeks BETWEEN 1 AND 52); the number of weeks the page shows |
+| `result` | jsonb; the response body. NULL until the first renewal has ended |
+| `computed_at` | timestamptz; NULL exactly when `result` is |
+| `claim` | bigint NOT NULL; counts the renewals. A renewal stores its result only while its own number is the newest |
+| `claimed_until` | timestamptz; until when the newest renewal may run, NULL once it has stored its result |
+| `machine_uuid` | uuid; the machine that claimed the newest renewal |
 
 ### `eval.rollups`
 
