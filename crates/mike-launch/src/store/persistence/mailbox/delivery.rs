@@ -240,11 +240,10 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
         crate::metrics::time_db("mailbox_stamp_sent_without_request", async move {
             Ok(sqlx::query_scalar!(
                 r#"UPDATE mailbox.messages
-                    SET sent_at           = now(),
-                        delivery_attempts = delivery_attempts + 1
+                    SET sent_at           = COALESCE(sent_at, now()),
+                        delivery_attempts = delivery_attempts + (sent_at IS NULL)::int
                   WHERE message_uuid = $1
                     AND sent_request_id IS NULL
-                    AND sent_at IS NULL
                     AND channel_delivered_at IS NULL
                 RETURNING sent_at AS "sent_at!""#,
                 message_uuid,

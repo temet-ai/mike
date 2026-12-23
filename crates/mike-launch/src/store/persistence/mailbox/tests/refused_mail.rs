@@ -4,7 +4,9 @@ use chrono::{TimeDelta, Utc};
 use uuid::Uuid;
 
 use crate::store::persistence::launch_repo::LaunchPersist as _;
-use crate::store::persistence::test_support::acquire_ephemeral_db;
+use crate::store::persistence::test_support::{
+    acquire_ephemeral_db, seed_captured_request, seed_project,
+};
 
 const REFUSED_REQUEST: i64 = 7;
 
@@ -76,5 +78,49 @@ async fn hand_back_refused_mail_frees_only_what_no_other_route_delivered() -> an
             "the refused request, stored late, must not count as the delivery"
         );
     }
+    db.cleanup().await
+}
+
+#[tokio::test]
+async fn mail_carried_again_after_a_delivery_without_a_request_is_linked_to_the_new_one()
+-> anyhow::Result<()> {
+    let Some(db) = acquire_ephemeral_db().await? else {
+        eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
+        return Ok(());
+    };
+    let persist = db.persist().await?;
+    let session = Uuid::new_v4();
+    let project = seed_project(persist.pool(), "/tmp/example").await?;
+    let request = seed_captured_request(
+        persist.pool(),
+        &session.to_string(),
+        project,
+        "primary",
+        b"{}",
+    )
+    .await?;
+    let message = Uuid::new_v4();
+    let launch = || persist.launch();
+    launch()
+        .insert_message(message, session, None, "again")
+        .await?;
+    assert!(launch().claim_message(message).await?);
+
+    let first = launch().stamp_mailbox_sent_without_request(message).await?;
+    let again = launch().stamp_mailbox_sent_without_request(message).await?;
+    assert!(first.is_some());
+    assert_eq!(again, first, "a message sent before keeps its time");
+    assert!(
+        launch()
+            .link_mailbox_sent_request(message, request, again)
+            .await?
+    );
+    let attempts: i32 = sqlx::query_scalar(
+        "SELECT delivery_attempts FROM mailbox.messages WHERE message_uuid = $1",
+    )
+    .bind(message)
+    .fetch_one(persist.pool())
+    .await?;
+    assert_eq!(attempts, 1);
     db.cleanup().await
 }
