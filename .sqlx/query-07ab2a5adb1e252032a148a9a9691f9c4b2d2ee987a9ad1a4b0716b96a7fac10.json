@@ -1,0 +1,125 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "-- Requests stored as a subagent's that carry no agent id (temet-ai/mike#903), oldest first after\n-- the cursor. The body is the envelope where there is one: compaction clears request_body of an\n-- idle session's rows, and the envelope still holds everything but the messages.\nSELECT r.id AS \"request_id!\", r.session_id AS \"session_id!\", r.created_at AS \"created_at!\",\n       r.is_tool_loop AS \"is_tool_loop!\",\n       r.human_prompt AS \"human_prompt!\", r.last_user_message AS \"last_user_message!\",\n       tt.code AS \"turn_type!\",\n       ua.user_agent AS \"user_agent?\",\n       coalesce(r.request_envelope, r.request_body) AS \"envelope?\",\n       r.request_envelope IS NOT NULL AS \"messages_apart!\"\n  FROM requests.requests r\n  JOIN requests.turn_origins o ON o.id = r.turn_origin_id AND o.code = 'subagent'\n  JOIN requests.turn_types tt ON tt.id = r.turn_type_id\n  LEFT JOIN LATERAL (\n       SELECT h.pair ->> 1 AS user_agent\n         FROM jsonb_array_elements(r.request_headers) AS h(pair)\n        WHERE lower(h.pair ->> 0) = 'user-agent'\n        LIMIT 1\n  ) ua ON TRUE\n WHERE r.created_at >= $1 AND r.created_at < $2\n   AND r.claude_code_agent_id IS NULL\n   AND (r.created_at, r.id) > ($3, $4)\n ORDER BY r.created_at, r.id\n LIMIT $5\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "request_id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "requests.requests",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "session_id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "requests.requests",
+            "name": "session_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "created_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "requests.requests",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "is_tool_loop!",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "requests.requests",
+            "name": "is_tool_loop"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "human_prompt!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "requests.requests",
+            "name": "human_prompt"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "last_user_message!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "requests.requests",
+            "name": "last_user_message"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "turn_type!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "requests.turn_types",
+            "name": "code"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "user_agent?",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "envelope?",
+        "type_info": "Bytea",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "messages_apart!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Timestamptz",
+        "Timestamptz",
+        "Timestamptz",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "07ab2a5adb1e252032a148a9a9691f9c4b2d2ee987a9ad1a4b0716b96a7fac10"
+}

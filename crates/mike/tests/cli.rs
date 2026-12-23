@@ -14,6 +14,8 @@ mod eval_withdraw_batch;
 
 #[path = "cli/fleet_lifecycle.rs"]
 mod fleet_lifecycle;
+#[path = "cli/origin_backfill_typed_prompts.rs"]
+mod origin_backfill_typed_prompts;
 #[path = "cli/user_guide.rs"]
 mod user_guide;
 #[path = "cli/version.rs"]
