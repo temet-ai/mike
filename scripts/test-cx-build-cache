@@ -332,6 +332,25 @@ if command -v flock >/dev/null 2>&1; then
   [[ "$got" == "0 0 0, 2 compiled, places left: , a 0, b 1, c 1" ]] \
     && chk pass "build gate: two builds that wait both ask for a place again and get their turn" \
     || chk fail "build gate: two builds that wait both ask for a place again and get their turn ($got)"
+  # A session that has nothing to compile holds cargo's lock for some 25 ms and then runs its tests, for as
+  # long as $T/testing exists. Another build must get through meanwhile: at once when cx saw that lock, and
+  # after ten seconds when it did not.
+  printf '#[test]\nfn t() { while std::path::Path::new("%s").exists() { std::thread::sleep(std::time::Duration::from_millis(20)); } }\n' \
+    "$T/testing" >> "$repo/src/lib.rs"
+  gated a test; gated b build
+  touch "$T/testing"
+  gated a test & a=$!
+  for ((i = 0; i < 600; i++)); do grep -q "Running unittests" "$T/a.out" && break; sleep 0.05; done
+  gated b build & b=$!
+  for ((i = 0; i < 300; i++)); do kill -0 "$b" 2>/dev/null || break; sleep 0.05; done
+  kill -0 "$b" 2>/dev/null && got="still waits after 15 s" || got="done"
+  kill -0 "$a" 2>/dev/null && got+=", tests running" || got+=", tests over"
+  rm "$T/testing"
+  wait "$a"; one=$?
+  wait "$b"; two=$?
+  [[ "$got $one $two" == "done, tests running 0 0" ]] \
+    && chk pass "build gate: a build does not wait for the tests of a session that had nothing to compile" \
+    || chk fail "build gate: a build does not wait for the tests of a session that had nothing to compile ($got $one $two)"
   # Only a build of the same profile holds the lock this one needs.
   got="$(source "$root/scripts/lib/preflight-toolchain.sh"
     for args in "check" "test --release" "build -r" "clippy --profile=dist" "build --profile dev" "nextest run --profile db" \

@@ -246,7 +246,7 @@ cx_profile_dir() {
 # without one (ps shows "flock <checkout>/target/mbx-1/debug/.cargo-lock true"), and asks again.
 #
 # Builds that waited wake together, and cargo needs seconds to start and take its lock. So the first of
-# them holds .cx-turn-<profile> until cargo has it, and the others wait again.
+# them holds .cx-turn-<profile> until cargo has it, and the others wait again, for that lock first.
 #
 # Cargo itself waits, with the place, where flock is not installed (the Mac, whose gate has one place,
 # so two builds never meet) and in a build inside another one, whose place is not its own to give back.
@@ -283,13 +283,15 @@ cx_mbx_take_turn() {
 }
 
 # cx_mbx_hold_turn <cargo's lock>: runs beside the build with the turn's lock on descriptor 8, and ends
-# when cargo has its own lock, when the build is over, or after a minute, in case cargo had its lock
-# for less time than there is between two looks. It holds no place at the gate (descriptors 5 to 7).
+# when cargo has its own lock, when the build is over, or after ten seconds. Cargo has its lock for some
+# 25 ms when there is nothing to compile, which can fall between two looks, and the session then runs its
+# tests: nobody should wait long for those. When cargo needs longer than that to start, builds that
+# waited meet at its lock. It holds no place at the gate (descriptors 5 to 7).
 cx_mbx_hold_turn() {
-  local end=$((SECONDS + 60))
+  local end=$((SECONDS + 10))
   while (( SECONDS < end )) && kill -0 "$$" 2>/dev/null; do
     [[ ! -e "$1" ]] || flock -n "$1" true 8>&- || return 0
-    sleep 0.1 8>&-
+    sleep 0.02 8>&-
   done
 }
 
