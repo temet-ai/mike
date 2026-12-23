@@ -32,8 +32,8 @@ impl<'a> History<'a> {
     }
 
     pub fn at(&mut self, index: usize) -> u64 {
-        let place = format!("message {index}:{:?}:{:?}", self.first, self.after_reply());
-        short_hash(place.as_bytes())
+        let (first, reply) = (self.first, self.after_reply());
+        short_hash(format!("message {index}:{first:?}:{reply:?}").as_bytes())
     }
 }
 
