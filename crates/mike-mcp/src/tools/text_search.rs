@@ -45,7 +45,7 @@ fn find_text_properties() -> Vec<(&'static str, Value)> {
             json!({
                 "type": "string",
                 "minLength": 1,
-                "description": "Plain text to search for, never a pattern: `\\.`, `|`, `.*` and [classes] match only themselves, and an empty answer to such a needle says so in `needle_note`. Required; empty string is a 400."
+                "description": "Plain text to search for, never a pattern: `\\.`, `|`, `.*` and [classes] match only themselves, and an empty answer to such a needle says so in `needle_note`, unless a skipped reminder holds it. Required; empty string is a 400."
             }),
         ),
         (
@@ -53,7 +53,7 @@ fn find_text_properties() -> Vec<(&'static str, Value)> {
             json!({
                 "type": "integer",
                 "minimum": 0,
-                "description": "Scope to a single request: what it sent and what it answered, its own tool calls included, each match naming its `source`. `coverage_note` says when a side has nothing stored or, while the response is pending, was not searched; `scan_complete` is false then."
+                "description": "Scope to a single request: what it sent and what it answered, its own tool calls included (search calls too; nothing is skipped here), each match naming its `source`. `coverage_note` says when a side has nothing stored or, while the response is pending, was not searched; `scan_complete` is false then."
             }),
         ),
         (
@@ -143,7 +143,7 @@ fn find_text_tool() -> Tool {
             "Substring search over captured text: the only way to find text that is only in a \
              tool call, tool result, thinking block or system prompt. `session_id` with the default \
              source=request reads the session's messages, each once, at the request where it first \
-             appeared (not the whole request bodies, which resend the history every turn); matches carry \
+             appeared (request bodies resend the history every turn); matches carry \
              `message_ord` and `positions` is \"message\", so byte_offset, line and column are positions \
              inside that message's JSON text. Matches inside <system-reminder> spans are skipped unless \
              include_reminders is true, and the calls and results of the search tools (find_text, \
@@ -158,8 +158,8 @@ fn find_text_tool() -> Tool {
              without an id is an error. A session scan covers the whole session in one call or reports \
              `scan_complete` false with `requests_scanned`, `requests_total`, `has_more` and `next_cursor` \
              (pass it back as `cursor`). An empty `matches` always means the whole scope was scanned: an \
-             incomplete empty scan is continued for up to 30 seconds and then returned as an error naming \
-             the cursor. `full_match_count` is the true total when `scan_complete` is true, else null. \
+             incomplete empty scan is continued for up to 30 seconds, then returned as an error naming \
+             the cursor or the side still pending. `full_match_count` is the true total when `scan_complete` is true, else null. \
              Matches: {request_id, message_ord (message scans), session_id, source, byte_offset, \
              match_length, line, column, before, matched, after}. Binary bodies give 0, which is complete. \
              For the conversation (operator prompts and assistant replies) use \

@@ -87,6 +87,24 @@ async fn message_scan_search_tool_call_and_its_result_are_dropped_and_counted() 
 }
 
 #[tokio::test]
+async fn message_scan_ask_kit_call_and_its_answer_are_kept() -> anyhow::Result<()> {
+    let Some(mut fx) = fixture().await? else {
+        return Ok(());
+    };
+    let request = fx.add_request("{}").await?;
+    let call = search_call("mcp__plugin_ask-kit_ask__ask", "toolu_ask1");
+    fx.add_message(request, 0, &call).await?;
+    fx.add_message(request, 1, &search_result("toolu_ask1"))
+        .await?;
+
+    let answer = fx.find(json!({"needle": NEEDLE})).await?;
+
+    assert_eq!(answer["full_match_count"], json!(2), "{answer}");
+    assert_eq!(answer["own_search_matches_skipped"], json!(0));
+    fx.finish().await
+}
+
+#[tokio::test]
 async fn message_scan_non_search_tool_call_with_needle_is_kept() -> anyhow::Result<()> {
     let Some(mut fx) = fixture().await? else {
         return Ok(());
