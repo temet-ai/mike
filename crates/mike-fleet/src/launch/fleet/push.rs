@@ -1,6 +1,8 @@
 use crate::store::persistence::launch_repo::LaunchPersist as _;
 use std::time::Duration;
 
+use super::branch_name::BranchName;
+
 pub const PUSH_ATTEMPTS: usize = 4;
 pub const PUSH_RETRY: Duration = Duration::from_millis(800);
 const PUSH_TIMEOUT: Duration = Duration::from_secs(20);
@@ -38,31 +40,35 @@ pub async fn git_said(repo: &str, args: &[&str]) -> Result<String, String> {
 }
 
 pub async fn push_once(repo: &str, branch: &str) -> Result<(), String> {
-    git_said(repo, &["push", "--no-verify", "-q", "origin", branch])
+    let branch = BranchName::parse(branch)?.reference();
+    git_said(repo, &["push", "--no-verify", "-q", "origin", &branch])
         .await
         .map(|_| ())
 }
 
 pub async fn fetch_origin(repo: &str, branch: &str) -> Result<(), String> {
-    git_said(repo, &["fetch", "-q", "origin", branch])
+    let branch = BranchName::parse(branch)?.reference();
+    git_said(repo, &["fetch", "-q", "origin", &branch])
         .await
         .map(|_| ())
 }
 
 pub async fn merge_origin(repo: &str, branch: &str) -> Result<bool, String> {
-    let theirs = format!("origin/{branch}");
+    let theirs = BranchName::parse(branch)?.on_origin();
     if git_said(repo, &["merge-base", "--is-ancestor", &theirs, "HEAD"])
         .await
         .is_ok()
     {
         return Ok(false);
     }
-    match git_said(repo, &["merge", "-q", "--no-edit", &theirs]).await {
+    let head = git_said(repo, &["rev-parse", "--abbrev-ref", "HEAD"]).await?;
+    let subject = format!("Merge remote-tracking branch 'origin/{branch}' into {head}");
+    match git_said(repo, &["merge", "-q", "-m", &subject, &theirs]).await {
         Ok(_) => Ok(true),
         Err(why) => {
             let _ = git_said(repo, &["merge", "--abort"]).await;
             Err(format!(
-                "{theirs} holds commits this checkout does not, and they could not be merged in: {why}"
+                "origin/{branch} holds commits this checkout does not, and they could not be merged in: {why}"
             ))
         }
     }
@@ -96,7 +102,8 @@ pub async fn push(repo: &str, branch: &str) -> Result<(), String> {
 }
 
 pub async fn dry_run(repo: &str, branch: &str) -> Result<(), String> {
-    let args = ["push", "--no-verify", "--dry-run", "-q", "origin", branch];
+    let branch = BranchName::parse(branch)?.reference();
+    let args = ["push", "--no-verify", "--dry-run", "-q", "origin", &branch];
     let attempt = git_said(repo, &args);
     match tokio::time::timeout(DRY_RUN_TIMEOUT, attempt).await {
         Ok(result) => result.map(|_| ()),
@@ -335,6 +342,10 @@ mod tests {
             .map_err(anyhow::Error::msg)?;
         assert_eq!(merge_origin(&repo, "main").await, Ok(true));
         assert!(s.fleet.join("docs/research.md").is_file());
+        assert_eq!(
+            said(&s.fleet, &["log", "-1", "--format=%s"]).await?,
+            "Merge remote-tracking branch 'origin/main' into main"
+        );
         assert_eq!(
             std::fs::read_to_string(s.fleet.join("b.txt"))?,
             "another seat is still writing this\n"
