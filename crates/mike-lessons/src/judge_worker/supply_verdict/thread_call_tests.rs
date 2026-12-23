@@ -99,9 +99,11 @@ async fn followed_by_machine_turn(f: &Fixture, turn: i64, next: i64) -> anyhow::
     Ok(())
 }
 
-async fn verdict(f: &Fixture, item: i64) -> anyhow::Result<(String, String, Option<String>)> {
+type Stored = (String, String, String, Option<String>);
+
+async fn verdict(f: &Fixture, item: i64) -> anyhow::Result<Stored> {
     Ok(sqlx::query_as(
-        "SELECT verdict, evidence, question_set FROM memory.supplied_item_verdicts
+        "SELECT verdict, evidence, model, question_set FROM memory.supplied_item_verdicts
           WHERE supplied_item_id = $1",
     )
     .bind(item)
@@ -109,8 +111,13 @@ async fn verdict(f: &Fixture, item: i64) -> anyhow::Result<(String, String, Opti
     .await?)
 }
 
-fn used(evidence: &str) -> (String, String, Option<String>) {
-    ("used".to_owned(), evidence.to_owned(), None)
+fn used(evidence: &str) -> Stored {
+    (
+        "used".to_owned(),
+        evidence.to_owned(),
+        "card_thread_call".to_owned(),
+        None,
+    )
 }
 
 const GET: &str = "mcp__tether__work_thread_get";
@@ -130,7 +137,7 @@ async fn card_with_call_on_its_own_thread_is_used_and_only_the_others_are_asked(
     let written = card(&f, supplied, "written-by-machine-turn").await?;
     call(&f, machine, CHECKPOINT, "written-by-machine-turn", 90).await?;
     let soon = card(&f, supplied, "written-in-13-minutes").await?;
-    call(&f, later, ADD_ENTRY, "written-in-13-minutes", 13).await?;
+    call(&f, later, ADD_ENTRY, " written-in-13-minutes ", 13).await?;
 
     let too_late = card(&f, supplied, "read-in-45-minutes").await?;
     call(&f, later, GET, "read-in-45-minutes", 45).await?;

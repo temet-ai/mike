@@ -2,18 +2,10 @@ use std::collections::HashMap;
 
 use crate::store::persistence::PersistError;
 
-const READ: &str = "work_thread_get";
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ThreadCall {
     pub tool_name: String,
     pub slug: String,
-}
-
-impl ThreadCall {
-    pub fn reads(&self) -> bool {
-        self.tool_name.ends_with(READ)
-    }
 }
 
 impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
