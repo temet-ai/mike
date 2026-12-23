@@ -8,6 +8,7 @@ import {
 	issueTitle,
 	issueTooLong,
 	latestItems,
+	saidBefore,
 	scaleMax,
 	spanText,
 	weekCaption,
@@ -61,7 +62,13 @@ describe('issue link', () => {
 		const lines = issueBody(GO_AHEAD).split('\n');
 		expect(lines).toHaveLength(GO_AHEAD.items.length + 2);
 		expect(lines[0]).toBe(
-			'- 22 Aug · tide-table · yes (after: The winter timetable is in place and its 14 tests pass. Shall I merge it now?)'
+			'- 22 Aug · tide-table · yes (after: timetable is in place. Tests: all 14 pass. Left open: the night ferry has no times yet. Shall I merge it now?)'
+		);
+	});
+
+	it('reads the end of an answer as one line without marks, also where the cut left half of one', () => {
+		expect(saidBefore('it still fails,** then:\n\n- run `check`\n- **push**')).toBe(
+			'it still fails, then: run check push'
 		);
 	});
 

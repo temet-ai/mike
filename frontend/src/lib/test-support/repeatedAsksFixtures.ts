@@ -345,9 +345,11 @@ const GO_AHEAD = group(
 			GO_AHEADS[n % GO_AHEADS.length]!
 		),
 		said_before:
-			n % 2 === 0
-				? 'The winter timetable is in place and its 14 tests pass.\n\nShall I merge it now?'
-				: 'All checks on the pull request are green. If you agree, I will merge it.'
+			n % 3 === 0
+				? 'timetable** is in place.\n\n1. **Tests:** all 14 pass.\n2. **Left open:** the `night` ferry has no times yet.\n\nShall I merge it now?'
+				: n % 3 === 1
+					? 'The winter timetable is in place and its 14 tests pass.\n\nShall I merge it now?'
+					: 'All checks on the pull request are green. If you agree, I will merge it.'
 	}))
 );
 

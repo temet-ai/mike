@@ -24,6 +24,7 @@ is always reserved.
 		issueHref,
 		issueTooLong,
 		latestItems,
+		saidBefore,
 		spanText,
 		weekCaption,
 		weeklyReadout
@@ -45,6 +46,11 @@ is always reserved.
 	const tooLong = $derived(issueTooLong(group));
 	const latest = $derived(latestItems(group.items));
 	const shown = $derived(showsAll ? group.items : latest);
+	const heading = $derived(
+		group.items.some((item) => item.said_before)
+			? 'What you said, under the end of Claude’s answer'
+			: 'What you said'
+	);
 
 	async function copyListWhenTooLong(): Promise<void> {
 		if (!tooLong) return;
@@ -106,7 +112,7 @@ is always reserved.
 				<p class="ra-sr">{weeklyReadout(group.weekly)}</p>
 			</div>
 		</div>
-		<EvalQuote who="you" heading="What you said">
+		<EvalQuote who="you" {heading}>
 			{#if latest.length < group.items.length}
 				<div class="ra-more">
 					<Button
@@ -134,10 +140,11 @@ is always reserved.
 							</a>
 						</p>
 						{#if item.said_before}
-							<div class="ra-item-before">
-								<p class="ra-item-before-who">Claude had just ended its answer with:</p>
-								<p class="ra-item-before-text">{item.said_before}</p>
-							</div>
+							<p class="ra-item-before">
+								<span class="ra-sr">Claude had just ended its answer with: </span>{saidBefore(
+									item.said_before
+								)}
+							</p>
 						{/if}
 						<p class="ra-item-text">
 							{#if item.said_before}<span class="ra-sr">You said: </span>{/if}{item.text}
@@ -304,18 +311,8 @@ is always reserved.
 	.ra-item-before {
 		margin: 0 0 var(--space-1);
 		padding-left: var(--space-3);
-		border-left: var(--hairline) solid var(--border-subtle);
-	}
-	.ra-item-before-who {
-		margin: 0;
-		font-size: var(--text-xs);
-		color: var(--text-3);
-	}
-	.ra-item-before-text {
-		margin: 0;
 		font-size: var(--text-sm);
 		color: var(--text-2);
-		white-space: pre-line;
 		overflow-wrap: anywhere;
 	}
 	.ra-item-text {

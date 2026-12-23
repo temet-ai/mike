@@ -1,6 +1,7 @@
 import type { ExternalHref } from '$lib/resolveHref';
 import type { RepeatGroup, RepeatItem } from '$lib/api/improvement';
 import { projectNames } from '$lib/projectNames.svelte';
+import { plainPreview } from '$lib/markdown/simpleMarkdown';
 import { formatDay } from '$lib/components/eval/evalReview';
 
 const ISSUES_URL = 'https://github.com/temet-ai/mike/issues/new';
@@ -51,9 +52,14 @@ export function latestItems(items: RepeatItem[]): RepeatItem[] {
 	return items.slice(-LATEST_SHOWN);
 }
 
+/** The end of an answer as one line of plain text. It is cut at the front, which can leave half a mark. */
+export function saidBefore(text: string): string {
+	return plainPreview(text).replaceAll('**', '');
+}
+
 function lineText(item: RepeatItem): string {
 	if (item.said_before === undefined) return item.text;
-	return `${item.text} (after: ${item.said_before.split(/\s+/).join(' ').trim()})`;
+	return `${item.text} (after: ${saidBefore(item.said_before)})`;
 }
 
 /** One line per item, oldest first, then the measure. The full list, never shortened. */
