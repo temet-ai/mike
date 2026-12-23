@@ -252,6 +252,7 @@ pub(crate) async fn get_repeats(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::store::persistence::improvement::repeats::AskKind;
     use chrono::TimeZone;
 
     fn prompt(turn_id: i64, day: u32, project: &str, text: &str, v: [f32; 2]) -> PushbackPrompt {
@@ -381,6 +382,22 @@ mod tests {
         };
         let r = compute(&[said(1, 2), said(2, 9), said(3, 14)], now, 12, 3, 0.84);
         assert_eq!(r.groups[0].n, 3);
+    }
+
+    #[test]
+    fn compute_keeps_go_aheads_apart_until_the_model_calls_them_the_same() {
+        let now = Utc.with_ymd_and_hms(2026, 10, 16, 12, 0, 0).unwrap();
+        let go = |turn_id, day, answered: &str| PushbackPrompt {
+            kind: Some(AskKind::Go),
+            asked: format!("yes, to: {answered}"),
+            ..prompt(turn_id, day, "ferry", "yes", [1.0, 0.0])
+        };
+        let said = [
+            go(1, 2, "Publish it?"),
+            go(2, 9, "Delete the old charts?"),
+            go(3, 14, "Which harbour comes first?"),
+        ];
+        assert_eq!(compute(&said, now, 12, 3, 0.84).groups.len(), 0);
     }
 
     #[test]

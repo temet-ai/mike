@@ -101,12 +101,16 @@ impl<'a> Field<'a> {
         near
     }
 
-    fn within_a_kind(&self, place: Place, mut others: Vec<Place>) -> Vec<Place> {
-        others.sort_by(|a, b| {
-            self.likeness(place.seed, b.seed)
-                .total_cmp(&self.likeness(place.seed, a.seed))
-                .then((b.size, b.seed).cmp(&(a.size, a.seed)))
+    fn within_a_kind(&self, place: Place, others: Vec<Place>) -> Vec<Place> {
+        let mut alike: Vec<(f32, Place)> = others
+            .into_iter()
+            .map(|other| (self.likeness(place.seed, other.seed), other))
+            .collect();
+        alike.sort_by(|(a, first), (b, second)| {
+            b.total_cmp(a)
+                .then((second.size, second.seed).cmp(&(first.size, first.seed)))
         });
+        let mut others: Vec<Place> = alike.into_iter().map(|(_, other)| other).collect();
         let biggest = (0..others.len())
             .filter(|&at| others[at].size > 1)
             .max_by_key(|&at| (others[at].size, Reverse(at)));

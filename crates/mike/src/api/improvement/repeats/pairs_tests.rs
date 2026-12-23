@@ -1,6 +1,7 @@
 use chrono::{TimeZone, Utc};
 use uuid::Uuid;
 
+use super::super::group::star_groups;
 use super::*;
 use crate::llm::decisions::Answer;
 
@@ -179,6 +180,21 @@ fn write_into_a_yes_brings_the_messages_grouped_with_either_and_leaves_a_no() {
     assert_eq!(sim[0], [0.3, 0.9, 1.0, 1.0, 0.0]);
     assert_eq!(sim[2], [1.0, 1.0, 0.3, 0.9, 0.9]);
     assert_eq!(sim[1][3], 0.3);
+}
+
+#[test]
+fn write_into_a_yes_between_two_groups_made_by_answers_makes_them_one() {
+    let said: Vec<PushbackPrompt> = (0..6).map(|n| prompt(n, &format!("message {n}"))).collect();
+    let mut sim = vec![vec![0.3; 6]; 6];
+    Answers::of(
+        [(0, 1), (0, 2), (3, 4), (3, 5), (0, 3)]
+            .map(|(i, j): (usize, usize)| kept_answer(&said[i].text, &said[j].text, 0.9))
+            .into(),
+    )
+    .write_into(&said, &mut sim, 0.84);
+
+    let sizes: Vec<usize> = star_groups(&sim, 0.84).iter().map(Vec::len).collect();
+    assert_eq!(sizes, [6]);
 }
 
 #[test]

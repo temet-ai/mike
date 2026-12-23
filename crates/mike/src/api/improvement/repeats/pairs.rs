@@ -136,9 +136,15 @@ impl Answers {
     }
 
     pub(super) fn write_into(&self, kept: &[PushbackPrompt], sim: &mut [Vec<f32>], threshold: f32) {
-        let given = self.at_their_places(kept);
-        let yes = given.iter().filter(|(.., same)| *same >= MIN_SAME);
+        let (yes, no): (Vec<_>, Vec<_>) = self
+            .at_their_places(kept)
+            .into_iter()
+            .partition(|(.., same)| *same >= MIN_SAME);
+        for &(i, j, _) in &yes {
+            set_both(sim, i, j, 1.0);
+        }
         let brought: Vec<(usize, usize)> = yes
+            .iter()
             .flat_map(|&(i, j, _)| [(i, j), (j, i)])
             .flat_map(|(from, to)| grouped_with(&sim[from], threshold).map(move |x| (x, to)))
             .filter(|(x, to)| x != to)
@@ -146,8 +152,8 @@ impl Answers {
         for (i, j) in brought {
             set_both(sim, i, j, 1.0);
         }
-        for (i, j, same) in given {
-            set_both(sim, i, j, if same >= MIN_SAME { 1.0 } else { 0.0 });
+        for (i, j, _) in no {
+            set_both(sim, i, j, 0.0);
         }
     }
 
