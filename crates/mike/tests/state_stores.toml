@@ -1002,6 +1002,13 @@ table = "state.session_memos"
 reason = "notices_seen memo: which notices the session has seen"
 
 [[store]]
+file = "crates/mike-features/src/repeated_notices/memory.rs"
+name = "SEEN_WHEN_ASKED"
+kind = "handle"
+table = "state.session_memos"
+reason = "notices_seen memo, sub-key last_asked: what had been seen before the last continuation that held a notice"
+
+[[store]]
 file = "crates/mike-features/src/steerer/fleet/context.rs"
 name = "DebounceLedger"
 kind = "handle"

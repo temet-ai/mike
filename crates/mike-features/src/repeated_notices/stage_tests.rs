@@ -245,3 +245,29 @@ async fn a_request_sent_again_keeps_the_first_notice() -> anyhow::Result<()> {
     assert!(!sent.contains("NOT from your user"));
     Ok(())
 }
+
+#[tokio::test]
+async fn a_notice_withdrawn_after_a_refusal_is_kept_the_next_time() -> anyhow::Result<()> {
+    let session = "repeated-notices-withdrawn";
+    let fixture = Fixture::new(session, true).await?;
+    fixture
+        .apply(session, &mail_in_a_tool_result(&["one"], continuing()))
+        .await?;
+    let without = json!({
+        "messages": [{"role": "user", "content": "something else"}],
+        "thread": continuing()
+    });
+    assert_eq!(
+        reason(fixture.apply(session, &without).await?),
+        "repeated_notices_none"
+    );
+
+    let later = fixture
+        .apply(
+            session,
+            &mail_in_a_tool_result(&["two"], continuing_after("msg_2")),
+        )
+        .await?;
+    assert_eq!(reason(later), "repeated_notices_first_kept");
+    Ok(())
+}

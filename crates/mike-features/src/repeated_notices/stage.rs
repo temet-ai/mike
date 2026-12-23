@@ -29,7 +29,7 @@ impl RequestStage for RepeatedNoticesStage {
             return;
         };
         let Some(scanned) = scan_body(body.body(), remembered) else {
-            forget_when_the_history_holds_none(ctx.session_id, remembered, body.body());
+            remember_what_the_history_holds(ctx.session_id, remembered, body.body());
             body.record_unchanged(STAGE, STAGE, "repeated_notices_none");
             return;
         };
@@ -72,9 +72,14 @@ fn unchanged_reason(seen: Seen) -> &'static str {
     }
 }
 
-fn forget_when_the_history_holds_none(session_id: &str, remembered: Seen, raw: &[u8]) {
-    if remembered != Seen::default() && !continues_a_thread(raw) {
-        memory::remember(session_id, Seen::default());
+fn remember_what_the_history_holds(session_id: &str, seen_before: Seen, raw: &[u8]) {
+    let held = if continues_a_thread(raw) {
+        seen_before
+    } else {
+        Seen::default()
+    };
+    if memory::seen_by(session_id) != Some(held) {
+        memory::remember(session_id, held);
     }
 }
 
