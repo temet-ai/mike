@@ -181,6 +181,11 @@ impl PersistHandle {
             tx.commit().await?;
             report.transactions += 1;
         }
+        if report.moved > 0 {
+            sqlx::query_scalar!(r#"SELECT work.threads_follow_sessions() AS "threads!""#)
+                .fetch_one(self.pool())
+                .await?;
+        }
         Ok(report)
     }
 

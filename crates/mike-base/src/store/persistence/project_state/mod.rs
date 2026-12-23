@@ -131,6 +131,10 @@ mod missed_db_tests;
 mod replace_db_tests;
 
 #[cfg(test)]
+#[path = "threads_follow_db_tests.rs"]
+mod threads_follow_db_tests;
+
+#[cfg(test)]
 #[path = "history_db_tests.rs"]
 mod history_db_tests;
 

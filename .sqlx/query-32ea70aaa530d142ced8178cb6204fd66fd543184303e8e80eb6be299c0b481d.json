@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT work.threads_follow_sessions() AS \"threads!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "threads!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "32ea70aaa530d142ced8178cb6204fd66fd543184303e8e80eb6be299c0b481d"
+}
