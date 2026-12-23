@@ -5,6 +5,8 @@ pub mod byte_budget;
 #[cfg(test)]
 pub mod composable_session;
 #[cfg(test)]
+pub mod database_away;
+#[cfg(test)]
 pub mod diagnostic_stats;
 #[cfg(test)]
 pub mod entry_ops;
