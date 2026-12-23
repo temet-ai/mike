@@ -5,6 +5,7 @@ use super::*;
 use crate::extract::request::TurnOrigin;
 use crate::lesson_cache::{LessonAudience, SessionAudience};
 use crate::lesson_worker::{InjectableLesson, LessonRoute, LessonSnapshot};
+use crate::recall_injector::topic_line::names_of;
 use crate::reminders::session_lessons::{SessionLessonsRequest, apply_session_lessons_counted};
 use crate::reminders::test_support::noop_push_deps;
 use crate::reminders::{RemindersConfig, RemindersOutcome};
@@ -224,5 +225,5 @@ fn shared_lesson_covered_by_a_rule_takes_no_catalog_slot() {
         SessionAudience::Operator,
     );
 
-    assert_eq!(topics, ["build-order", "merging", "releases"]);
+    assert_eq!(names_of(&topics), ["build-order", "merging", "releases"]);
 }
