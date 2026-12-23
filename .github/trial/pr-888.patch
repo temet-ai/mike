@@ -1,0 +1,171 @@
+diff --git a/.sqlx/query-5876935b52c6f271dc3b0ba56911a448daf113125edb15700be326d388d34d36.json b/.sqlx/query-5876935b52c6f271dc3b0ba56911a448daf113125edb15700be326d388d34d36.json
+new file mode 100644
+index 00000000..eeaf11af
+--- /dev/null
++++ b/.sqlx/query-5876935b52c6f271dc3b0ba56911a448daf113125edb15700be326d388d34d36.json
+@@ -0,0 +1,26 @@
++{
++  "db_name": "PostgreSQL",
++  "query": "UPDATE eval.alarms a\n   SET cleared_at = now()\n WHERE a.kind = 'steer_question_demoted'\n   AND a.cleared_at IS NULL\n   AND NOT EXISTS (\n       SELECT 1\n         FROM steering.steerers s\n        WHERE a.subject = 'steerer/' || s.name\n          AND NOT s.enabled\n          AND s.deleted_at IS NULL)\nRETURNING a.subject\n",
++  "describe": {
++    "columns": [
++      {
++        "ordinal": 0,
++        "name": "subject",
++        "type_info": "Text",
++        "origin": {
++          "Table": {
++            "table": "eval.alarms",
++            "name": "subject"
++          }
++        }
++      }
++    ],
++    "parameters": {
++      "Left": []
++    },
++    "nullable": [
++      false
++    ]
++  },
++  "hash": "5876935b52c6f271dc3b0ba56911a448daf113125edb15700be326d388d34d36"
++}
+diff --git a/crates/mike-features/src/steerer/reply_label/demotion.rs b/crates/mike-features/src/steerer/reply_label/demotion.rs
+index ed079629..4de435dd 100644
+--- a/crates/mike-features/src/steerer/reply_label/demotion.rs
++++ b/crates/mike-features/src/steerer/reply_label/demotion.rs
+@@ -83,7 +83,18 @@ async fn switch_off(persist: &PersistHandle, svc: &SteeringService, w: &SteererL
+     }
+ }
+ 
++async fn clear_settled(persist: &PersistHandle) {
++    let settled = ok_or_warn(
++        persist.eval().clear_settled_demotions().await,
++        "steerer_demotion.clear_settled",
++    );
++    for subject in settled.into_iter().flatten() {
++        tracing::info!(%subject, "steerer demotion: alarm closed, the steerer is on again or gone");
++    }
++}
++
+ pub async fn run_steerer_demotion(persist: &PersistHandle, svc: &SteeringService) {
++    clear_settled(persist).await;
+     let floor = Utc::now() - chrono::Duration::hours(WINDOW_HOURS);
+     let Some(windows) = ok_or_warn(
+         persist.steerer().steerer_label_windows(floor).await,
+diff --git a/crates/mike-features/src/store/persistence/eval_metrics/clear_settled_demotions.sql b/crates/mike-features/src/store/persistence/eval_metrics/clear_settled_demotions.sql
+new file mode 100644
+index 00000000..b21720e7
+--- /dev/null
++++ b/crates/mike-features/src/store/persistence/eval_metrics/clear_settled_demotions.sql
+@@ -0,0 +1,11 @@
++UPDATE eval.alarms a
++   SET cleared_at = now()
++ WHERE a.kind = 'steer_question_demoted'
++   AND a.cleared_at IS NULL
++   AND NOT EXISTS (
++       SELECT 1
++         FROM steering.steerers s
++        WHERE a.subject = 'steerer/' || s.name
++          AND NOT s.enabled
++          AND s.deleted_at IS NULL)
++RETURNING a.subject
+diff --git a/crates/mike-features/src/store/persistence/eval_metrics/mod.rs b/crates/mike-features/src/store/persistence/eval_metrics/mod.rs
+index b843bfa4..ee2e7e1d 100644
+--- a/crates/mike-features/src/store/persistence/eval_metrics/mod.rs
++++ b/crates/mike-features/src/store/persistence/eval_metrics/mod.rs
+@@ -8,6 +8,7 @@ pub mod band;
+ pub mod new_rates;
+ pub mod reads;
+ pub mod rollup;
++pub mod settled_demotions;
+ pub mod shift;
+ pub mod sql_accuracy;
+ pub mod sql_base_rate;
+diff --git a/crates/mike-features/src/store/persistence/eval_metrics/settled_demotions.rs b/crates/mike-features/src/store/persistence/eval_metrics/settled_demotions.rs
+new file mode 100644
+index 00000000..81f41415
+--- /dev/null
++++ b/crates/mike-features/src/store/persistence/eval_metrics/settled_demotions.rs
+@@ -0,0 +1,14 @@
++use super::super::PersistError;
++
++impl crate::store::persistence::eval_repo::EvalDb<'_> {
++    pub async fn clear_settled_demotions(self) -> Result<Vec<String>, PersistError> {
++        crate::metrics::time_db("eval_clear_settled_demotions", async move {
++            Ok(sqlx::query_file_scalar!(
++                "src/store/persistence/eval_metrics/clear_settled_demotions.sql"
++            )
++            .fetch_all(&self.pool)
++            .await?)
++        })
++        .await
++    }
++}
+diff --git a/crates/mike/tests/integration/eval_metrics.rs b/crates/mike/tests/integration/eval_metrics.rs
+index b31c7f6e..a074c8b6 100644
+--- a/crates/mike/tests/integration/eval_metrics.rs
++++ b/crates/mike/tests/integration/eval_metrics.rs
+@@ -12,6 +12,8 @@ mod reads;
+ mod rest;
+ #[path = "eval_metrics/rollup.rs"]
+ mod rollup;
++#[path = "eval_metrics/settled_demotions.rs"]
++mod settled_demotions;
+ 
+ use crate::turn_facts::Fixture;
+ 
+diff --git a/crates/mike/tests/integration/eval_metrics/settled_demotions.rs b/crates/mike/tests/integration/eval_metrics/settled_demotions.rs
+new file mode 100644
+index 00000000..378dbb03
+--- /dev/null
++++ b/crates/mike/tests/integration/eval_metrics/settled_demotions.rs
+@@ -0,0 +1,48 @@
++use mike::store::persistence::eval_metrics::{AlarmKind, Firing};
++use mike::store::persistence::eval_repo::EvalPersist as _;
++
++use crate::turn_facts::{Fixture, fixture};
++
++async fn raise(f: &Fixture, subject: &str) -> anyhow::Result<()> {
++    let firing = Firing {
++        kind: AlarmKind::SteerQuestionDemoted,
++        subject: subject.to_owned(),
++        detail: serde_json::json!({}),
++    };
++    f.handle
++        .eval()
++        .apply_alarm_pass(&[], &[firing], i32::MAX)
++        .await?;
++    Ok(())
++}
++
++async fn switch(f: &Fixture, steerer: &str, enabled: bool) -> anyhow::Result<()> {
++    let changed = sqlx::query(
++        "UPDATE steering.steerers SET enabled = $2 WHERE name = $1 AND deleted_at IS NULL",
++    )
++    .bind(steerer)
++    .bind(enabled)
++    .execute(f.handle.pool())
++    .await?;
++    anyhow::ensure!(changed.rows_affected() == 1, "no steerer {steerer}");
++    Ok(())
++}
++
++#[tokio::test]
++async fn demotion_alarm_closes_once_its_steerer_is_on_again_or_gone() -> anyhow::Result<()> {
++    let Some(f) = fixture().await? else {
++        return Ok(());
++    };
++    switch(&f, "refocus", false).await?;
++    raise(&f, "steerer/refocus").await?;
++    raise(&f, "steerer/verifier").await?;
++
++    let gone = f.handle.eval().clear_settled_demotions().await?;
++    assert_eq!(gone, ["steerer/verifier"]);
++
++    switch(&f, "refocus", true).await?;
++    let on_again = f.handle.eval().clear_settled_demotions().await?;
++    assert_eq!(on_again, ["steerer/refocus"]);
++    assert!(f.handle.eval().clear_settled_demotions().await?.is_empty());
++    Ok(())
++}

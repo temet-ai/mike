@@ -4,6 +4,7 @@
 #
 #   trial.sh install                 mbx 2.5.1 (checksum checked) and the cargo stand-in for nextest
 #   trial.sh build <part> <label>    compile one job's programs through mbx
+#   trial.sh run-library <label>     run the library crates' tests and say how long it took
 #   trial.sh pie                     link the library crates' tests without -no-pie
 #   trial.sh edit <case>             make one case's change
 set -euo pipefail
@@ -29,6 +30,13 @@ exec '$bin/mbx' "\$@"
 SHIM
   chmod +x "$shim"
   "$bin/mbx" --version
+}
+
+run_library() {
+  local start=$SECONDS status=0
+  CARGO="$shim" cargo-nextest nextest run --workspace --exclude mike --exclude mike-mcp --profile ci \
+    >"$RUNNER_TEMP/run.log" 2>&1 || status=$?
+  say "$1 run $((SECONDS - start)) s, exit $status: $(grep -E 'Summary' "$RUNNER_TEMP/run.log" | tail -1)"
 }
 
 say() { echo "TRIAL $*" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"; }
@@ -82,7 +90,8 @@ case ${1:-} in
   build) build "$2" "$3" ;;
   edit) edit "$2" ;;
   pie) pie ;;
+  run-library) run_library "$2" ;;
   mbx) shift; "$bin/mbx" "$@" ;;
   say) shift; say "$@" ;;
-  *) echo "usage: trial.sh install|build|edit|pie|mbx|say" >&2; exit 2 ;;
+  *) echo "usage: trial.sh install|build|run-library|edit|pie|mbx|say" >&2; exit 2 ;;
 esac
