@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT w.week_end AS \"week_end!\", count(*) AS \"lessons!\"\n                     FROM unnest($1::timestamptz[]) AS w(week_end)\n                     JOIN config.change_log cl\n                       ON cl.subject_kind = 'lesson_decision'\n                      AND cl.new_value ->> 'stage' IN ('daily', 'long_term')\n                      AND cl.changed_at >= w.week_end - interval '7 days'\n                      AND cl.changed_at < w.week_end\n                    GROUP BY w.week_end",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "week_end!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "lessons!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TimestamptzArray"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "cc965e02f593a38ee743fbc64da64fde42346a7dc4acbe50a527861508c7d0ce"
+}
