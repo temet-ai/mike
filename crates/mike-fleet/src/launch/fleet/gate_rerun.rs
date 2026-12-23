@@ -1,8 +1,8 @@
 use crate::store::persistence::fleet_repo::FleetPersist as _;
-use regex::Regex;
 
 use super::definition::{FleetDefinition, GateDefinition};
 use super::gate::{Target, ledger};
+use crate::bounded_regex::bounded_regex;
 use crate::store::persistence::PersistHandle;
 
 pub const RERUN_SUFFIX: &str = "#rerun";
@@ -19,7 +19,7 @@ pub fn rerun_ledger(run: &str) -> String {
 }
 
 pub fn named(pattern: &str, output: &str) -> Vec<String> {
-    let Ok(regex) = Regex::new(pattern) else {
+    let Ok(regex) = bounded_regex(pattern).build() else {
         return Vec::new();
     };
     let mut found: Vec<String> = Vec::new();

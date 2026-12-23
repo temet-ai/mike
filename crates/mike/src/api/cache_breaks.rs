@@ -11,6 +11,7 @@ use crate::store::persistence::PersistHandle;
 const DEFAULT_LIMIT: i64 = 100;
 const MAX_LIMIT: i64 = 500;
 const DEFAULT_HOURS: i64 = 24;
+const MAX_HOURS: i64 = 24 * 3650;
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct Page {
@@ -33,6 +34,10 @@ pub(crate) struct BreaksAnswer {
 #[derive(Debug, Deserialize)]
 pub(crate) struct Rescan {
     days: Option<i64>,
+}
+
+fn window(now: DateTime<Utc>, hours: i64) -> DateTime<Utc> {
+    now - Duration::hours(hours.clamp(1, MAX_HOURS))
 }
 
 fn persist(state: &AppState) -> Result<&PersistHandle, StatusCode> {
@@ -83,8 +88,8 @@ pub(crate) async fn get_session_cache_breaks(
         .await
         .map_err(failed)?
         .ok_or(StatusCode::NOT_FOUND)?;
-    let since = page.hours.map_or(DateTime::<Utc>::UNIX_EPOCH, |h| {
-        Utc::now() - Duration::hours(h)
+    let since = page.hours.map_or(DateTime::<Utc>::UNIX_EPOCH, |hours| {
+        window(Utc::now(), hours)
     });
     Ok(Json(
         answer(persist, Some((id, db_id)), since, &page).await?,
@@ -96,7 +101,7 @@ pub(crate) async fn get_cache_breaks(
     Query(page): Query<Page>,
 ) -> Result<Json<BreaksAnswer>, StatusCode> {
     let persist = persist(&state)?;
-    let since = Utc::now() - Duration::hours(page.hours.unwrap_or(DEFAULT_HOURS).max(1));
+    let since = window(Utc::now(), page.hours.unwrap_or(DEFAULT_HOURS));
     Ok(Json(answer(persist, None, since, &page).await?))
 }
 
@@ -110,4 +115,23 @@ pub(crate) async fn post_cache_breaks_rescan(
         .await
         .map_err(failed)?;
     Ok(StatusCode::ACCEPTED)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn window_hours_outside_the_range_are_brought_into_it() {
+        let now = DateTime::<Utc>::UNIX_EPOCH + Duration::days(20_000);
+        for (asked, given) in [
+            (i64::MIN, 1),
+            (0, 1),
+            (48, 48),
+            (i64::MAX / 4_000_000, MAX_HOURS),
+            (i64::MAX, MAX_HOURS),
+        ] {
+            assert_eq!(window(now, asked), now - Duration::hours(given));
+        }
+    }
 }

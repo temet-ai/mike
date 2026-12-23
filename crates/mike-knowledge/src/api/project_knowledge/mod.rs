@@ -67,6 +67,8 @@ pub async fn register_source(
         .map_err(knowledge_error)
 }
 
+pub const MAX_SCAN_BYTES: usize = 256 * 1024 * 1024;
+
 pub async fn scan(
     State(state): State<KnowledgeState>,
     Path(source): Path<Uuid>,

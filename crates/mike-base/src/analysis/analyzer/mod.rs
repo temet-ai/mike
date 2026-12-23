@@ -1,11 +1,12 @@
 use std::collections::{HashMap, HashSet};
 
 use chrono::Utc;
-use regex::{Regex, RegexBuilder};
+use regex::Regex;
 
 use self::sentence::sentence_matches_any_filter;
 use super::config::{AnalysisConfig, CategoryConfig};
 use super::patterns::{CompiledPattern, Enforcement};
+use crate::bounded_regex::bounded_regex;
 use crate::store::models::{Diagnostic, DiagnosticCategory};
 
 #[cfg(test)]
@@ -15,10 +16,6 @@ pub mod override_tests;
 #[cfg(test)]
 pub mod registry_tests;
 pub mod sentence;
-
-const OPERATOR_REGEX_SIZE_LIMIT: usize = 1_000_000;
-
-const OPERATOR_REGEX_DFA_SIZE_LIMIT: usize = 1_000_000;
 
 pub trait Analyzer: Send + Sync {
     fn name(&self) -> &'static str;
@@ -45,10 +42,8 @@ impl CompiledCategoryFilters {
     fn compile(cat_name: &str, cfg: &CategoryConfig) -> anyhow::Result<Self> {
         let mut suppress = Vec::with_capacity(cfg.false_positive_filters.len());
         for source in &cfg.false_positive_filters {
-            let re = RegexBuilder::new(source)
+            let re = bounded_regex(source)
                 .case_insensitive(true)
-                .size_limit(OPERATOR_REGEX_SIZE_LIMIT)
-                .dfa_size_limit(OPERATOR_REGEX_DFA_SIZE_LIMIT)
                 .build()
                 .map_err(|e| {
                     anyhow::anyhow!(

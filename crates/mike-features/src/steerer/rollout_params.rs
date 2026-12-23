@@ -2,6 +2,7 @@ use serde_json::Value;
 
 pub const EFFICIENCY_MIN_INTERVAL_SECS: u64 = 1_800;
 pub const DEFAULT_ADVICE_MEMORY_HOURS: u64 = 24;
+const MAX_ADVICE_MEMORY_HOURS: u64 = 24 * 3650;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Rollout {
@@ -83,7 +84,9 @@ impl RolloutParams {
                 .unwrap_or(default_interval),
             advice_memory_hours: present(v, "advice_memory_hours")
                 .and_then(Value::as_u64)
-                .unwrap_or(DEFAULT_ADVICE_MEMORY_HOURS),
+                .map_or(DEFAULT_ADVICE_MEMORY_HOURS, |hours| {
+                    hours.min(MAX_ADVICE_MEMORY_HOURS)
+                }),
             requires: parse_requires(v),
         }
     }
@@ -97,6 +100,16 @@ mod tests {
     #[test]
     fn steerer_params_rollout_absent_defaults_live() {
         assert_eq!(RolloutParams::from_json(&json!({})).rollout, Rollout::Live);
+    }
+
+    #[test]
+    fn steerer_params_advice_memory_hours_stay_within_ten_years() {
+        let hours = |v| RolloutParams::from_json(&v).advice_memory_hours;
+        assert_eq!(hours(json!({"advice_memory_hours": 48})), 48);
+        assert_eq!(
+            hours(json!({"advice_memory_hours": u64::MAX})),
+            super::MAX_ADVICE_MEMORY_HOURS
+        );
     }
 
     #[test]
