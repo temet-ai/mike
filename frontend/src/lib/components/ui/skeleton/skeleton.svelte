@@ -23,9 +23,9 @@ words what is loading. The size comes from `class` or `style`.
 	.skeleton {
 		background: linear-gradient(
 			90deg,
-			var(--surface-2) 0%,
-			var(--surface-3) 50%,
-			var(--surface-2) 100%
+			var(--surface-3) 0%,
+			var(--border-default) 50%,
+			var(--surface-3) 100%
 		);
 		background-size: 200% 100%;
 	}

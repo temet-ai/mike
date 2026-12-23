@@ -16,24 +16,30 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe('partRoom', () => {
 	it('gives each part the height it was last drawn with, and its first room before that', () => {
-		const firstRoom = roomFor('trend');
+		const firstRoom = roomFor('trend', 1);
 		expect(firstRoom).toBeGreaterThan(0);
 
-		keepRoom('trend', 829.5);
-		keepRoom('repeats', 3221);
-		expect([roomFor('trend'), roomFor('repeats')]).toEqual([829.5, 3221]);
-		expect(roomFor('left-out')).toBeGreaterThan(0);
+		keepRoom('trend', 1, 829.5);
+		keepRoom('repeats', 1, 3221);
+		expect([roomFor('trend', 1), roomFor('repeats', 1)]).toEqual([829.5, 3221]);
+		expect(roomFor('left-out', 1)).toBeGreaterThan(0);
+	});
+
+	it('keeps the height of one column apart from that of two', () => {
+		const oneColumn = roomFor('trend', 1);
+		keepRoom('trend', 2, 829);
+		expect([roomFor('trend', 1), roomFor('trend', 2)]).toEqual([oneColumn, 829]);
 	});
 
 	it('does not keep a height of nothing', () => {
-		keepRoom('trend', 829.5);
-		keepRoom('trend', 0);
-		expect(roomFor('trend')).toBe(829.5);
+		keepRoom('trend', 1, 829.5);
+		keepRoom('trend', 1, 0);
+		expect(roomFor('trend', 1)).toBe(829.5);
 	});
 
-	it.each(['not json', 'null', '[]', '{"trend":"tall"}'])('reads %s as nothing kept', (kept) => {
-		const firstRoom = roomFor('trend');
+	it.each(['not json', 'null', '[]', '{"trend/1":"tall"}'])('reads %s as nothing kept', (kept) => {
+		const firstRoom = roomFor('trend', 1);
 		localStorage.setItem(KEY, kept);
-		expect(roomFor('trend')).toBe(firstRoom);
+		expect(roomFor('trend', 1)).toBe(firstRoom);
 	});
 });

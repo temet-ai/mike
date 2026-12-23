@@ -28,6 +28,7 @@ See artifacts/2026-09-29/judge-pages-redesign/SPEC.md §1.
 	import ActionEffectTable from '$lib/components/improvement/ActionEffectTable.svelte';
 	import DirectiveProposalsSection from '$lib/components/memory/DirectiveProposalsSection.svelte';
 	import PartRoom from '$lib/components/improvement/PartRoom.svelte';
+	import type { Columns } from '$lib/components/improvement/partRoom';
 	import {
 		approveLessonCandidate,
 		getCorrectionTrend,
@@ -45,6 +46,9 @@ See artifacts/2026-09-29/judge-pages-redesign/SPEC.md §1.
 	import type { ImprovementPageData } from './+page';
 
 	const { data }: { data: ImprovementPageData } = $props();
+
+	/** In pixels; the container query of `.imp-work` below says the same. */
+	const TWO_COLUMNS_FROM = 1200;
 
 	let proposalOrder = $state<ListOrder>('default');
 
@@ -93,6 +97,9 @@ See artifacts/2026-09-29/judge-pages-redesign/SPEC.md §1.
 	const initialParam = untrack(() => page.url.searchParams.get('waiting'));
 	let chosenTab = $state<WaitingTab | null>(isWaitingTab(initialParam) ? initialParam : null);
 	const waitingTab = $derived<WaitingTab>(chosenTab ?? 'lessons');
+	let width = $state(0);
+	const columns = $derived<Columns>(width >= TWO_COLUMNS_FROM ? 2 : 1);
+
 	// Lessons and Directives differ in height, so the panel's room is that of the tab it opens on.
 	const waitingRoom = isWaitingTab(initialParam) ? initialParam : 'waiting';
 	const openList = $derived(waitingTab === 'lessons' ? candidates : proposals);
@@ -154,7 +161,7 @@ See artifacts/2026-09-29/judge-pages-redesign/SPEC.md §1.
 
 <svelte:head><title>What the judge did — Sessions — mike</title></svelte:head>
 
-<div class="imp-scroll">
+<div class="imp-scroll" bind:clientWidth={width}>
 	<div class="imp">
 		<PageIntro
 			level="h1"
@@ -174,6 +181,7 @@ See artifacts/2026-09-29/judge-pages-redesign/SPEC.md §1.
 				<h2 class="imp-h2" id="imp-waiting-hd">Waiting for you</h2>
 				<PartRoom
 					part={waitingRoom}
+					{columns}
 					arrived={chosenTab !== null && openList.arrived}
 					failed={openList.error !== null}
 				>
@@ -214,7 +222,12 @@ See artifacts/2026-09-29/judge-pages-redesign/SPEC.md §1.
 						Things you have told Claude three or more times, across a week or more or in more than
 						one project. If mike did each one itself, you would not have to say it again.
 					</p>
-					<PartRoom part="repeats" arrived={repeats.arrived} failed={repeats.error !== null}>
+					<PartRoom
+						part="repeats"
+						{columns}
+						arrived={repeats.arrived}
+						failed={repeats.error !== null}
+					>
 						<RepeatedAsks
 							repeats={repeats.value}
 							loading={repeats.loading}
@@ -231,6 +244,7 @@ See artifacts/2026-09-29/judge-pages-redesign/SPEC.md §1.
 					</p>
 					<PartRoom
 						part="left-out"
+						{columns}
 						arrived={finishChecks.arrived}
 						failed={finishChecks.error !== null}
 					>
@@ -250,7 +264,7 @@ See artifacts/2026-09-29/judge-pages-redesign/SPEC.md §1.
 					These numbers compare periods before and after each change. They are not a controlled
 					experiment — other things can move at the same time.
 				</p>
-				<PartRoom part="trend" arrived={trend.arrived} failed={trend.error !== null}>
+				<PartRoom part="trend" {columns} arrived={trend.arrived} failed={trend.error !== null}>
 					<CorrectionTrend
 						weekly={trend.value?.weekly ?? []}
 						markers={trend.value?.markers ?? []}
@@ -260,7 +274,12 @@ See artifacts/2026-09-29/judge-pages-redesign/SPEC.md §1.
 						onRetry={trend.reload}
 					/>
 				</PartRoom>
-				<PartRoom part="action-effects" arrived={actions.arrived} failed={actions.error !== null}>
+				<PartRoom
+					part="action-effects"
+					{columns}
+					arrived={actions.arrived}
+					failed={actions.error !== null}
+				>
 					<ActionEffectTable
 						actions={actions.value?.actions ?? []}
 						loading={actions.loading}

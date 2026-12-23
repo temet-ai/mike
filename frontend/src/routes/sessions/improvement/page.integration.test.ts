@@ -167,7 +167,7 @@ describe('What the judge did, while it loads', () => {
 		fail.summary('the database did not answer');
 
 		const alert = await screen.findByRole('alert');
-		expect(alert.textContent).toContain("Could not load this week's numbers");
+		expect(alert.textContent).toContain('Could not load the lessons approved and rejected');
 		expect(screen.getByRole('button', { name: 'Lessons: 4. Show them' })).toBeTruthy();
 		expect(screen.getByText(/of 283 judged turns/)).toBeTruthy();
 		expect(screen.getByText('Not loaded')).toBeTruthy();

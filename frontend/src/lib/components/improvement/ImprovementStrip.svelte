@@ -10,6 +10,7 @@ and bottom, cyan-dim wash, as the Sessions orientation strip.
 <script lang="ts">
 	import type { ImprovementSummary, TrendPoint } from '$lib/api/improvement';
 	import { sharePct } from './correctionTrend';
+	import { RefreshCw } from '@lucide/svelte';
 	import { Button } from '$lib/components/ui/button';
 	import { Skeleton } from '$lib/components/ui/skeleton';
 	import type { WaitingCount, WaitingCounts, WaitingTab } from './WaitingForYou.svelte';
@@ -92,11 +93,13 @@ and bottom, cyan-dim wash, as the Sessions orientation strip.
 					{@render number(latest === null || latest === 'loading' ? latest : sharePct(latest))}
 				</dd>
 				<dd class="ims-sub">
-					{#if latest === 'loading'}
-						<Skeleton class="inline-block h-[0.7lh] align-middle w-[19ch]" />
-					{:else}
-						{latest === null ? 'Not loaded' : `of ${latest.n} judged turns`}
-					{/if}
+					<span class="ims-of">
+						{#if latest === 'loading'}
+							<Skeleton class="inline-block h-[0.7lh] w-[19ch] align-middle" />
+						{:else}
+							{latest === null ? 'Not loaded' : `of ${latest.n} judged turns`}
+						{/if}
+					</span>
 					· <a class="ims-link" href="#imp-better">See the trend</a>
 				</dd>
 			</div>
@@ -104,8 +107,11 @@ and bottom, cyan-dim wash, as the Sessions orientation strip.
 	</div>
 	{#if error}
 		<div class="ims-error" role="alert">
-			<p>Could not load this week's numbers: {error}</p>
-			<Button variant="outline" size="sm" onclick={onRetry}>Retry</Button>
+			<p>Could not load the lessons approved and rejected: {error}</p>
+			<Button variant="outline" size="sm" onclick={onRetry}>
+				<RefreshCw class="size-3" aria-hidden="true" />
+				<span>Retry</span>
+			</Button>
 		</div>
 	{/if}
 </div>
@@ -167,6 +173,11 @@ and bottom, cyan-dim wash, as the Sessions orientation strip.
 		margin: 0;
 		color: var(--text-3);
 		font-size: var(--text-xs);
+	}
+	/* As wide as a week of a thousand turns, so the link after it stays where it is. */
+	.ims-of {
+		display: inline-block;
+		min-width: 20ch;
 	}
 	.ims-pick {
 		padding: 0;

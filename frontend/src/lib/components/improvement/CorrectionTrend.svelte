@@ -135,11 +135,9 @@ listed as links under the chart.
 	<div class="band-hd band-hd--static">
 		<h2 class="machine ct-title">Corrected turns, {windowLabel}</h2>
 	</div>
-	<div class="band-body">
+	<div class="band-body pt-3">
 		{#if error}
-			<div class="pt-3">
-				<LoadErrorBanner title="Could not load the trend." detail={error} {onRetry} />
-			</div>
+			<LoadErrorBanner title="Could not load the trend." detail={error} {onRetry} />
 		{:else if loading}
 			<PartPlaceholder label="Loading the trend…" />
 		{:else if labelled.length === 0}

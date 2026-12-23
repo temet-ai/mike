@@ -53,7 +53,7 @@ load error with a retry.
 	<LoadErrorBanner title="Could not load what sessions had left out." detail={error} {onRetry} />
 {:else if loading}
 	<div class="lo-panel edge mech-group">
-		<div class="band-body">
+		<div class="band-body pt-3">
 			<PartPlaceholder label="Loading what sessions had left out…" />
 		</div>
 	</div>

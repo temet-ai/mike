@@ -25,7 +25,7 @@ which is then the room of the next visit.
 	name="Default"
 	loaders={[
 		async () => {
-			keepRoom('trend', 240);
+			keepRoom('trend', 2, 240);
 			return {};
 		}
 	]}
@@ -40,14 +40,14 @@ which is then the room of the next visit.
 		await userEvent.click(canvas.getByRole('button', { name: 'Let it arrive' }));
 		await expect(canvas.queryByRole('status')).not.toBeInTheDocument();
 		await expect(room.offsetHeight).toBeLessThan(240);
-		await waitFor(() => expect(roomFor('trend')).toBe(room.getBoundingClientRect().height));
+		await waitFor(() => expect(roomFor('trend', 2)).toBe(room.getBoundingClientRect().height));
 	}}
 >
 	{#snippet template()}
 		<div class="flex w-96 flex-col items-start gap-3 bg-[var(--surface-bg)] p-4">
 			<Button variant="outline" size="sm" onclick={() => (arrived = true)}>Let it arrive</Button>
 			<div class="w-full">
-				<PartRoom part="trend" {arrived} failed={false}>
+				<PartRoom part="trend" columns={2} {arrived} failed={false}>
 					<section class="edge mech-group">
 						<div class="band-body">
 							{#if arrived}

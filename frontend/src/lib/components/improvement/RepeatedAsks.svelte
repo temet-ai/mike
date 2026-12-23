@@ -31,7 +31,7 @@ groups shows one line saying so.
 	<LoadErrorBanner title="Could not load what you keep saying." detail={error} {onRetry} />
 {:else if loading}
 	<div class="ra-list edge mech-group">
-		<div class="band-body"><PartPlaceholder label="Loading what you keep saying…" /></div>
+		<div class="band-body pt-3"><PartPlaceholder label="Loading what you keep saying…" /></div>
 	</div>
 {:else if groups.length === 0}
 	<p class="ra-empty">

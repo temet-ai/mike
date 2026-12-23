@@ -20,7 +20,7 @@
 >
 	{#snippet template(args)}
 		<div class="edge mech-group w-96">
-			<div class="band-body"><PartPlaceholder {...args} /></div>
+			<div class="band-body pt-3"><PartPlaceholder {...args} /></div>
 		</div>
 	{/snippet}
 </Story>
