@@ -70,14 +70,3 @@ export function xTickIndices(count: number, plotWidth: number, minGap = 56): num
 	for (let i = count - 1; i >= 0; i -= every) out.unshift(i);
 	return out;
 }
-
-/** The week (by index) whose seven days contain `iso`, or null when it falls outside them all. */
-export function weekIndexOf(weekly: TrendPoint[], iso: string): number | null {
-	const t = Date.parse(iso);
-	if (Number.isNaN(t)) return null;
-	const idx = weekly.findIndex((p) => {
-		const end = Date.parse(p.weekEnd);
-		return t >= end - 7 * DAY_MS && t < end;
-	});
-	return idx === -1 ? null : idx;
-}
