@@ -127,6 +127,7 @@ async fn judged_supply_without_a_recorded_fan_takes_it_from_the_call_that_suppli
     judged.retain(|supply| supply.lesson_id == lesson);
     assert_eq!(judged.len(), 1);
     assert_eq!((judged[0].fan, judged[0].by_jev), (Some(5), false));
-    assert!(judged[0].chosen && judged[0].by_words);
+    assert!(judged[0].chosen);
+    assert_eq!(judged[0].by_words, Some(true));
     Ok(())
 }

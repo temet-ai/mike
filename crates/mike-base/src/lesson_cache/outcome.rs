@@ -34,15 +34,19 @@ impl Outcomes {
     pub fn record(&self, lesson_id: i64) -> UseRecord {
         self.by_lesson
             .get(&lesson_id)
-            .map(|row| UseRecord {
-                judged: row.judged_all,
-                applicable: row.judged,
-                used: row.used,
-            })
+            .map(record_of)
             .unwrap_or_default()
     }
 }
 
+fn record_of(outcome: &LessonOutcome) -> UseRecord {
+    UseRecord {
+        judged: outcome.judged_all,
+        applicable: outcome.judged,
+        used: outcome.used,
+    }
+}
+
 pub fn factor(outcome: &LessonOutcome) -> f32 {
-    2.0 * (outcome.used as f32 + 1.0) / (outcome.judged as f32 + 2.0)
+    record_of(outcome).match_weight() as f32
 }

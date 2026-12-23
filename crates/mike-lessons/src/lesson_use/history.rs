@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use chrono::{DateTime, Duration, Utc};
 use serde::Deserialize;
 
-use crate::lesson_cache::{UseInputs, UseRecord};
+use crate::lesson_cache::{UseInputs, UseRecord, too_low_for_a_vector};
 
 const VERDICT_LAG_HOURS: i64 = 2;
 const NOT_APPLICABLE: &str = "not_applicable";
@@ -18,7 +18,7 @@ pub struct JudgedSupply {
     pub score: Option<f64>,
     pub situation_score: Option<f64>,
     pub fan: Option<i32>,
-    pub by_words: bool,
+    pub by_words: Option<bool>,
     pub verdict: String,
     pub by_jev: bool,
 }
@@ -92,7 +92,9 @@ fn of_lesson(mut supplies: Vec<&JudgedSupply>) -> Vec<Labelled> {
                 record: so_far.counts,
                 fan: row.fan.and_then(|fan| u32::try_from(fan).ok()),
                 situation: row.situation_score,
-                by_words: row.by_words,
+                by_words: row
+                    .by_words
+                    .unwrap_or_else(|| too_low_for_a_vector(score, so_far.counts)),
             },
             used: row.verdict == USED,
             applicable: row.verdict != NOT_APPLICABLE,

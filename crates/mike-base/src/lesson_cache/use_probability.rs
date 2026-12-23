@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 pub const INPUTS: usize = 7;
 const USUAL_FAN: f64 = 4.0;
 const LOWEST_SCORE: f64 = 0.05;
+pub(super) const SEMANTIC_FLOOR: f32 = 0.40;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct UseRecord {
@@ -19,6 +20,14 @@ impl UseRecord {
     fn applicable_odds(self) -> f64 {
         odds(self.applicable, self.judged - self.applicable)
     }
+
+    pub(super) fn match_weight(self) -> f64 {
+        2.0 * (self.used as f64 + 1.0) / (self.applicable as f64 + 2.0)
+    }
+}
+
+pub fn too_low_for_a_vector(score: f64, record: UseRecord) -> bool {
+    score / record.match_weight() < f64::from(SEMANTIC_FLOOR)
 }
 
 fn odds(for_it: i64, against: i64) -> f64 {

@@ -3540,7 +3540,7 @@ candidates one filter dropped, applied in the column order below by the shared c
 | `over_budget` | `INTEGER NOT NULL DEFAULT 0` | Above the floor but past the 6,000-byte budget or the lesson limit |
 | `jev_held` | `INTEGER NOT NULL DEFAULT 0` | Held by the Jev `lesson_supply` gate on this call |
 | `best_score` | `REAL NULL` | The best relevance score; NULL when nothing was ranked |
-| `best_probability` | `REAL NULL` | The best probability of use among the lessons over the text cut that the situation rule let through; NULL when there was none (#736) |
+| `best_probability` | `REAL NULL` | The best probability of use among the lessons the floor judged: those over the text cut that the situation rule let through, without the ones that go out only as a topic line; NULL when there was none (#736) |
 | `floor` | `REAL NULL` | The relevance floor, `max(0.05, 0.5 × best)`; NULL for an empty query |
 | `semantic_ready` | `BOOLEAN NULL` | Whether the query had a vector; NULL when ranking did not run |
 | `supplied` | `INTEGER NOT NULL` | Lessons supplied |
@@ -3724,7 +3724,7 @@ restore the topics each session holds in its current context.
 | `situation_score` | `DOUBLE PRECISION NULL` | The situation score that ranked it; NULL unless `chosen_by` is `situation` |
 | `use_probability` | `DOUBLE PRECISION NULL` | The probability of use that let the lesson through (#736, `20261231219100`), from the session memo `lesson_choice`; NULL where `chosen_by` may be NULL, for a lesson with no memo, and on rows older than the column |
 | `fan` | `INTEGER NULL` | How many lessons passed the text cut in the selection that chose it; NULL as `use_probability` |
-| `matched_by_words` | `BOOLEAN NULL` | Whether the match score came from shared words alone, with no vector for the request or the lesson yet; NULL as `use_probability` |
+| `matched_by_words` | `BOOLEAN NULL` | Whether the match score came from shared words alone, with no vector for the request or the lesson yet; NULL as `use_probability`. For a row without it the daily fit asks the supply call, and then the score itself: with the weight of the lesson's record at that time taken out, one under 0.40 cannot come from a vector |
 | `calibration_id` | `BIGINT NULL` | FK → `memory.lesson_use_calibrations(id)` ON DELETE SET NULL; NULL also while the built-in calibration is in force |
 
 **Indexes:** `idx_supplied_items_request` (`request_id`), `idx_supplied_items_session_supplied`

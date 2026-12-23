@@ -209,10 +209,11 @@ fn lesson_offered_as_a_topic_line_is_not_held_to_the_floor() {
             audience: SessionAudience::Operator,
             topic_only,
         };
-        cache.select(&candidates, ask).len()
+        let selection = cache.select_counted(&candidates, ask);
+        (selection.chosen.len(), selection.best_probability.is_some())
     };
-    assert_eq!(chosen("as-text", None), 0);
-    assert_eq!(chosen("as-topic", Some(&withheld)), 1);
+    assert_eq!(chosen("as-text", None), (0, true));
+    assert_eq!(chosen("as-topic", Some(&withheld)), (1, false));
 }
 
 #[test]

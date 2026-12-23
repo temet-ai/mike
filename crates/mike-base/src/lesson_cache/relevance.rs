@@ -11,10 +11,10 @@ use super::marks::{ChangeMark, LessonOutcome};
 use super::outcome;
 use super::situation::{
     Known, LessonSituation, Placed, SessionStates, SituationCall, Situations, WantedState,
-    estimates, likely, mean_state, place,
+    best_probability, estimates, likely, mean_state, place,
 };
 use super::snapshot::{InjectableLesson, LessonAudience, LessonSnapshot};
-use super::use_probability::UseCalibration;
+use super::use_probability::{SEMANTIC_FLOOR, UseCalibration};
 
 #[cfg(test)]
 #[path = "relevance_tests.rs"]
@@ -33,7 +33,6 @@ const EMBEDS_PER_PASS: usize = 8;
 const MAX_QUERY_BYTES: usize = 8192;
 const ABSOLUTE_FLOOR: f32 = 0.05;
 const RELATIVE_FLOOR: f32 = 0.5;
-const SEMANTIC_FLOOR: f32 = 0.40;
 
 #[derive(Debug, Default)]
 pub struct LessonRelevance {
@@ -184,10 +183,7 @@ impl LessonRelevance {
             }
         });
         let placed = place(&judged);
-        let best_probability = placed
-            .iter()
-            .filter_map(probability_of)
-            .max_by(f32::total_cmp);
+        let best_probability = best_probability(&placed, topic_only);
         let likely = likely(&calibration, &placed, topic_only);
         let chosen = within_budget(&likely, limit);
         super::scores::remember_chosen(session, &chosen);
@@ -372,10 +368,6 @@ fn situation_call(
         .map_or(SituationCall::Text, |(situations, now)| {
             situations.score(lesson_id, now)
         })
-}
-
-fn probability_of(placed: &Placed<'_>) -> Option<f32> {
-    placed.choice.estimate.map(|e| e.probability as f32)
 }
 
 fn within_budget<'a>(placed: &[Placed<'a>], limit: usize) -> Vec<Placed<'a>> {

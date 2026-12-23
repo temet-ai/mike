@@ -283,6 +283,20 @@ pub fn place<'a>(judged: &[Judged<'a>]) -> Vec<Placed<'a>> {
         .collect()
 }
 
+fn is_topic_line(placed: &Placed<'_>, topic_only: Option<&HashSet<i64>>) -> bool {
+    let lesson = placed.lesson;
+    lesson.topic.is_some() && topic_only.is_some_and(|ids| ids.contains(&lesson.id))
+}
+
+pub fn best_probability(placed: &[Placed<'_>], topic_only: Option<&HashSet<i64>>) -> Option<f32> {
+    placed
+        .iter()
+        .filter(|placed| !is_topic_line(placed, topic_only))
+        .filter_map(|placed| placed.choice.estimate)
+        .map(|estimate| estimate.probability as f32)
+        .max_by(f32::total_cmp)
+}
+
 pub fn likely<'a>(
     calibration: &UseCalibration,
     placed: &[Placed<'a>],
@@ -292,10 +306,7 @@ pub fn likely<'a>(
         .iter()
         .copied()
         .filter(|placed| {
-            let lesson = placed.lesson;
-            let offered =
-                lesson.topic.is_some() && topic_only.is_some_and(|ids| ids.contains(&lesson.id));
-            offered
+            is_topic_line(placed, topic_only)
                 || placed
                     .choice
                     .estimate

@@ -17,4 +17,6 @@ pub use marks::{ChangeMark, LessonOutcome};
 pub use relevance::{Ask, LessonRelevance, SessionAudience};
 pub use situation::{Choice, ChosenBy, LessonSituation};
 pub use snapshot::{InjectableLesson, LessonAudience, LessonCache, LessonRoute, LessonSnapshot};
-pub use use_probability::{UseCalibration, UseEstimate, UseInputs, UseRecord, UseWeights};
+pub use use_probability::{
+    UseCalibration, UseEstimate, UseInputs, UseRecord, UseWeights, too_low_for_a_vector,
+};

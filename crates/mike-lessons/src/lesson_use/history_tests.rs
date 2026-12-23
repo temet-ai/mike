@@ -12,7 +12,7 @@ fn supply(session: i64, hours: i64, verdict: &str) -> JudgedSupply {
         score: Some(0.3),
         situation_score: None,
         fan: Some(2),
-        by_words: false,
+        by_words: None,
         verdict: verdict.to_owned(),
         by_jev: true,
     }
@@ -89,4 +89,20 @@ fn labelled_rows_of_many_lessons_are_in_order_of_supply() {
         .map(|row| row.supplied_at)
         .collect();
     assert!(at.is_sorted(), "{at:?}");
+}
+
+#[test]
+fn old_supply_of_a_lesson_with_a_poor_record_is_not_taken_for_shared_words() {
+    let scored = |session: i64, score: f64| JudgedSupply {
+        score: Some(score),
+        ..supply(session, session * 10, "ignored")
+    };
+    let mut judged: Vec<_> = (1..=8).map(|session| scored(session, 0.7)).collect();
+    judged.extend([scored(9, 0.13), scored(10, 0.02)]);
+    let by_words: Vec<bool> = labelled(&judged)
+        .iter()
+        .map(|row| row.inputs.by_words)
+        .collect();
+    assert_eq!(by_words[8..], [false, true]);
+    assert!(!by_words[0]);
 }

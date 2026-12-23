@@ -23,7 +23,7 @@ fn judged(used_when: impl Fn(i64, f64) -> f64) -> Vec<JudgedSupply> {
                 score: Some(score),
                 situation_score: None,
                 fan: Some(3),
-                by_words: false,
+                by_words: Some(false),
                 verdict: if used { "used" } else { "not_applicable" }.to_owned(),
                 by_jev: at % 4 != 0,
             }

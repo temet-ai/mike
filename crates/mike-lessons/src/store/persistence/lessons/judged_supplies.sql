@@ -1,7 +1,7 @@
 SELECT i.lesson_id AS "lesson_id!", i.session_id, i.supplied_at,
        i.route <> 'standing' AND i.score IS NOT NULL AS "chosen!",
        i.score, i.situation_score, coalesce(i.fan, asked.fan) AS fan,
-       coalesce(i.matched_by_words, NOT asked.semantic_ready, i.score < 0.4, false) AS "by_words!",
+       coalesce(i.matched_by_words, NOT asked.semantic_ready) AS "by_words?",
        coalesce(v.hand_verdict, v.verdict) AS "verdict!",
        v.hand_verdict IS NULL AND v.question_set IS NOT NULL AS "by_jev!"
   FROM memory.supplied_items i

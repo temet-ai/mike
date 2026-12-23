@@ -53,6 +53,10 @@ async fn after(f: &SituationFixture, mut tick: Tick, now: DateTime<Utc>) -> anyh
     if let Tick::Ran(pass) = &tick {
         anyhow::ensure!(!pass.database_failed, "the fit failed: {:?}", pass.error);
     }
+    fits(f).await
+}
+
+async fn fits(f: &SituationFixture) -> anyhow::Result<i64> {
     Ok(
         sqlx::query_scalar("SELECT count(*) FROM memory.lesson_use_calibrations")
             .fetch_one(f.handle.pool())
@@ -75,6 +79,7 @@ async fn lesson_use_fit_writes_row_with_rising_bands() -> anyhow::Result<()> {
     let state = state_with_a_key().await?;
     let pass = run_now(&state, &f.handle, now).await;
     assert!(matches!(pass, Tick::Ran(_)), "{pass:?}");
+    assert_eq!(fits(&f).await?, 1, "the pass itself makes the fit");
     assert_eq!(after(&f, ran.clone(), now).await?, 1);
     let (adopted, bands, train, held_out): (bool, sqlx::types::Json<Bands>, i32, i32) =
         sqlx::query_as(
