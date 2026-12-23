@@ -194,17 +194,3 @@ pub(crate) fn finding_dto_from_row(
         },
     })
 }
-
-#[derive(Debug, Serialize)]
-pub(crate) struct DiagnosticPatternsResponse {
-    pub(crate) patterns: Vec<crate::analysis::corpus::CorpusEntry>,
-}
-
-pub(crate) async fn get_diagnostic_patterns(
-    State(state): State<AppState>,
-) -> Json<DiagnosticPatternsResponse> {
-    let registry = state.analyzer_registry().load();
-    Json(DiagnosticPatternsResponse {
-        patterns: crate::analysis::corpus::effective_entries(&registry),
-    })
-}

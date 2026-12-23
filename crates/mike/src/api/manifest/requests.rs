@@ -196,13 +196,6 @@ pub(super) const ROUTES: &[RouteEntry] = &[
     ),
     route(
         "GET",
-        "/api/diagnostics/patterns",
-        Coverage::Exempt {
-            reason: "operator-facing pattern catalogue; demand-driven MCP policy, no tool until an agent workflow needs it",
-        },
-    ),
-    route(
-        "GET",
         "/api/diagnostics/memory",
         Coverage::Tool("diagnostic_memory"),
     ),
@@ -302,10 +295,6 @@ pub(super) fn register(router: Router<AppState>) -> Router<AppState> {
         .route(
             "/api/diagnostics/findings",
             get(handlers::get_diagnostic_findings),
-        )
-        .route(
-            "/api/diagnostics/patterns",
-            get(handlers::get_diagnostic_patterns),
         )
         .route(
             "/api/diagnostics/memory",
