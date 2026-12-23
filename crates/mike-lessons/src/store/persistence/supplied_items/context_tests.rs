@@ -359,26 +359,26 @@ async fn topic_row_is_delivered_only_when_its_own_topic_is_in_the_next_turn() ->
     assert_eq!(
         recalls
             .into_values()
-            .map(|t| t.delivered)
+            .map(|t| (t.came, t.followed))
             .collect::<Vec<_>>(),
-        [Some(true)],
+        [(true, true)],
         "the lessons came in the turn after the machine turn that asked"
     );
     let mut found: Vec<_> = waiting
         .into_iter()
         .filter_map(|p| {
             let turn = turns.iter().position(|id| *id == p.turn_id)?;
-            p.topic.map(|t| (turn, t.topic, t.delivered))
+            p.topic.map(|t| (turn, t.topic, (t.came, t.followed)))
         })
         .collect();
     found.sort();
     let expected = [
-        (0, "deploy", Some(false)),
-        (0, "tests", Some(true)),
-        (1, "deploy", Some(true)),
-        (1, "tests", Some(false)),
-        (2, "deploy", None),
-        (2, "tests", None),
+        (0, "deploy", (false, true)),
+        (0, "tests", (true, true)),
+        (1, "deploy", (true, true)),
+        (1, "tests", (false, true)),
+        (2, "deploy", (false, false)),
+        (2, "tests", (false, false)),
     ]
     .map(|(turn, topic, came)| (turn, topic.to_owned(), came));
     assert_eq!(found, expected);

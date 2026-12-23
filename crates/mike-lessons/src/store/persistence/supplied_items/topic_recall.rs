@@ -6,7 +6,8 @@ use crate::store::persistence::lessons_repo::LessonsDb;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TopicRecall {
     pub topic: String,
-    pub delivered: Option<bool>,
+    pub came: bool,
+    pub followed: bool,
 }
 
 impl LessonsDb<'_> {
@@ -30,7 +31,8 @@ impl LessonsDb<'_> {
             .map(|row| {
                 let recall = TopicRecall {
                     topic: row.topic,
-                    delivered: row.delivered,
+                    came: row.came,
+                    followed: row.followed,
                 };
                 (row.item_id, recall)
             })

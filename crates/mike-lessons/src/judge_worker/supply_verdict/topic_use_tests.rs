@@ -34,7 +34,8 @@ fn item(final_reply: &str, delivered: Option<bool>) -> PendingVerdict {
         next_message: None,
         topic: Some(TopicRecall {
             topic: "deploy".to_owned(),
-            delivered,
+            came: delivered == Some(true),
+            followed: delivered.is_some(),
         }),
         supplied_tool_calls: Vec::new(),
         span: Vec::new(),
@@ -72,21 +73,32 @@ fn topic_row_without_its_own_recall_tag_is_left_to_the_judge() {
     );
 }
 
-#[test]
-fn topic_row_asked_for_in_a_machine_turn_composes_used() {
-    let mut row = item("The build runs.", Some(true));
-    row.span = vec![SpanTurn {
-        turn_id: 10,
+fn machine_turn(turn_id: i64, final_reply: &str) -> SpanTurn {
+    SpanTurn {
+        turn_id,
         opened_by: Some("task-notification".to_owned()),
         opening: "The build ended.".to_owned(),
-        final_reply: TAG.to_owned(),
+        final_reply: final_reply.to_owned(),
         files: Vec::new(),
         tool_calls: Vec::new(),
-    }];
-    assert_eq!(
-        used_by_recall(&row).map(|answer| answer.evidence),
-        Some("<mem:recall topic=\"deploy\"/>".to_owned())
-    );
+    }
+}
+
+#[test]
+fn topic_row_asked_for_in_a_machine_turn_composes_used() {
+    for (replies, delivered, came) in [
+        (["Done.", TAG], Some(true), "were in the next turn"),
+        (["Done.", TAG], Some(false), "were not in the next turn"),
+        (["Done.", TAG], None, "there was no next turn"),
+        ([TAG, "Done."], None, "were not in the next turn"),
+    ] {
+        let mut row = item("The build runs.", delivered);
+        row.span = vec![machine_turn(10, replies[0]), machine_turn(11, replies[1])];
+        let answer = used_by_recall(&row).map(|answer| (answer.verdict, answer.rationale));
+        let (verdict, rationale) = answer.unwrap_or_default();
+        assert_eq!(verdict, "used");
+        assert!(rationale.contains(came), "{rationale}");
+    }
 }
 
 #[test]
