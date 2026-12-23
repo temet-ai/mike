@@ -94,15 +94,27 @@ fn a_body_with_a_wrong_field_is_refused_by_field_name_without_repeating_the_body
     for (sent, wrong) in [
         (
             r#"{"client_msg_id": "m-1", "body": "the judge is too strict", "reply_to": "first"}"#,
-            "reply_to: invalid type: a text, expected i64",
+            "reply_to: invalid type: string, expected i64",
         ),
         (
             r#"{"client_msg_id": "m-1", "body": "b", "reply_to": "the \"judge\", expected too strict"}"#,
-            "reply_to: invalid type: a text, expected i64",
+            "reply_to: invalid type: string, expected i64",
+        ),
+        (
+            r#"{"client_msg_id": "m-1", "body": 4000300020001000}"#,
+            "body: invalid type: integer, expected a string",
+        ),
+        (
+            r#"{"client_msg_id": "m-1", "body": "b", "the judge is too strict": now}"#,
+            "the body is not JSON: expected ident at line 1 column",
+        ),
+        (
+            r#"{"client_msg_id": "m-1", "reply_to": 1}"#,
+            "missing field `body`",
         ),
         (
             r#""the judge is too strict""#,
-            "invalid type: a text, expected struct PostBody",
+            "invalid type: string, expected struct PostBody",
         ),
     ] {
         let refusal = parse_json::<PostBody>(&Bytes::from_static(sent.as_bytes()))
@@ -110,6 +122,7 @@ fn a_body_with_a_wrong_field_is_refused_by_field_name_without_repeating_the_body
             .ok_or_else(|| anyhow::anyhow!("{sent} must be refused"))?;
         assert!(refusal.contains(wrong), "{refusal}");
         assert!(!refusal.contains("too strict"), "{refusal}");
+        assert!(!refusal.contains("4000300020001000"), "{refusal}");
     }
     Ok(())
 }
