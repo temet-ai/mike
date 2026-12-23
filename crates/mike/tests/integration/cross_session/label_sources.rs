@@ -231,18 +231,21 @@ async fn threshold_pass_run_is_recorded_once_per_rollup_and_counts_attempts() ->
         .steerer()
         .record_threshold_pass_run(&run("wrote", 276))
         .await?;
-    let runs = f.handle.steerer().recent_threshold_pass_runs(500).await?;
-    let mine: Vec<_> = runs.iter().filter(|r| r.rollup_id == 9_001).collect();
-    assert_eq!(mine.len(), 1);
+    let mine: Vec<(String, i32, i32, serde_json::Value)> = sqlx::query_as(
+        "SELECT outcome, attempts, rows_written, n_by_source
+           FROM steering.threshold_pass_runs WHERE rollup_id = 9001",
+    )
+    .fetch_all(f.handle.pool())
+    .await?;
     assert_eq!(
-        (
-            mine[0].outcome.as_str(),
-            mine[0].attempts,
-            mine[0].rows_written
-        ),
-        ("wrote", 2, 276)
+        mine,
+        vec![(
+            "wrote".to_owned(),
+            2,
+            276,
+            json!({"fire": {"session_reply": 2}})
+        )]
     );
-    assert_eq!(mine[0].n_by_source["fire"]["session_reply"], 2);
     Ok(())
 }
 
