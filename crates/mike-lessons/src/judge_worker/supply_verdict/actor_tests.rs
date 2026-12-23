@@ -37,8 +37,20 @@ impl SupplyJudge for CountingJudge {
     }
 }
 
+pub(super) async fn quiet_for_days(f: &Fixture) -> anyhow::Result<()> {
+    sqlx::query(
+        "UPDATE sessions.sessions SET last_seen = now() - interval '5 days',
+                last_heartbeat_at = NULL
+          WHERE session_uuid = $1",
+    )
+    .bind(f.session)
+    .execute(f.handle.pool())
+    .await?;
+    Ok(())
+}
+
 #[tokio::test]
-async fn supply_verdict_skips_items_of_session_quiet_past_window() -> anyhow::Result<()> {
+async fn supply_verdict_judges_items_of_session_quiet_for_days() -> anyhow::Result<()> {
     calls::clear();
     let f = Fixture::boot().await?;
     let lessons = [SuppliedLesson {
@@ -51,26 +63,16 @@ async fn supply_verdict_skips_items_of_session_quiet_past_window() -> anyhow::Re
         .lessons()
         .record_supplied_lessons(f.requests[0], f.session, &lessons, Default::default())
         .await?;
-    sqlx::query(
-        "UPDATE sessions.sessions SET last_seen = now() - interval '2 days',
-                last_heartbeat_at = NULL
-          WHERE session_uuid = $1",
-    )
-    .bind(f.session)
-    .execute(f.handle.pool())
-    .await?;
+    quiet_for_days(&f).await?;
     let judge = CountingJudge::default();
 
     let pass = judge_batch(&f.handle, &judge, Utc::now() + Duration::hours(1)).await;
 
-    assert_eq!((pass.judged, pass.failed), (0, 0));
+    assert_eq!((pass.judged, pass.failed), (1, 0));
     let asked = *judge
         .asked
         .lock()
         .map_err(|_| anyhow::anyhow!("poisoned"))?;
-    assert_eq!(
-        asked, 0,
-        "nothing is asked about a session quiet past the window"
-    );
+    assert_eq!(asked, 1);
     Ok(())
 }
