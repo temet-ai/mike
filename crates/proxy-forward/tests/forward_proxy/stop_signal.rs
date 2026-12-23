@@ -1,3 +1,4 @@
+use std::ffi::OsString;
 use std::net::SocketAddr;
 use std::path::Path;
 use std::process::{ExitStatus, Stdio};
@@ -32,10 +33,20 @@ struct Sidecar {
     health: StubHandle,
 }
 
+fn sidecar_program() -> Result<OsString> {
+    [
+        "NEXTEST_BIN_EXE_proxy-forward",
+        "CARGO_BIN_EXE_proxy-forward",
+    ]
+    .into_iter()
+    .find_map(std::env::var_os)
+    .context("the test runner names no proxy-forward program")
+}
+
 async fn start_sidecar(upstream: &StubHandle, dir: &Path) -> Result<Sidecar> {
     install_crypto();
     let health = plain_http_stub("{\"status\":\"ok\"}").await?;
-    let mut process = Command::new(env!("CARGO_BIN_EXE_proxy-forward"))
+    let mut process = Command::new(sidecar_program()?)
         .args(["serve", "--bind", "127.0.0.1:0"])
         .arg("--upstream")
         .arg(format!("http://{}", upstream.addr))
