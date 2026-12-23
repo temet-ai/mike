@@ -21,6 +21,7 @@ impl Fixture {
             route: "proxy",
             score: Some(0.75),
             choice: None,
+            supplies: None,
         };
         self.handle
             .lessons()

@@ -125,6 +125,7 @@ pub(crate) fn group_routes() -> Vec<RouteEntry> {
     .collect()
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 pub fn inspect_router(state: AppState) -> Router {
     let policy = host_guard::LocalAccessPolicy::inspect(&state.config);
     local_router(state, policy)

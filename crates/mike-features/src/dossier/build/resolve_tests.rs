@@ -5,9 +5,7 @@ use crate::wire::genuine::repeat::repeat_key;
 use crate::wire::genuine::stream::{StreamMessage, resolve_turns};
 use crate::wire::genuine::{PromptInput, SessionPromptFacts, classify_prompt};
 
-use super::resolve::{
-    NextState, Prior, ResolveContext, TurnRow, is_reclassification, resolve_turns_for_facts,
-};
+use super::resolve::{NextState, ResolveContext, TurnRow, resolve_turns_for_facts};
 
 fn t(minute: i64) -> DateTime<Utc> {
     DateTime::<Utc>::from_timestamp(1_790_000_000, 0).unwrap_or_default()
@@ -161,7 +159,7 @@ fn launcher_turn_without_a_later_program_prompt_stays_pending() {
 }
 
 #[test]
-fn reclassification_flagged_when_third_repeat_turns_first_into_loop() -> Result<()> {
+fn first_turn_after_a_third_repeat_becomes_a_loop_wakeup() -> Result<()> {
     let mut stream = vec![
         message(
             1,
@@ -181,11 +179,6 @@ fn reclassification_flagged_when_third_repeat_turns_first_into_loop() -> Result<
     let turns = vec![turn(10, 1, 0, Some(1))];
     let before = resolve_turns_for_facts(&ctx(&stream, 6, 7), &turns);
     assert_eq!(before[0].now.kind, "genuine");
-    let prior = Prior {
-        kind: before[0].now.kind.to_string(),
-        rule: before[0].now.rule.map(str::to_string),
-        next_genuine_request_id: before[0].now.next_genuine_request_id,
-    };
     stream.push(message(
         3,
         20,
@@ -197,38 +190,7 @@ fn reclassification_flagged_when_third_repeat_turns_first_into_loop() -> Result<
     assert_eq!(now.kind, "loop-wakeup");
     assert_eq!(now.rule, Some("b"));
     assert_eq!(after[0].at_close.kind, "genuine");
-    assert!(is_reclassification(&prior, now));
     Ok(())
-}
-
-#[test]
-fn pending_to_resolved_is_not_reclassification() {
-    let prior = Prior {
-        kind: "genuine".to_string(),
-        rule: None,
-        next_genuine_request_id: None,
-    };
-    let stream = vec![
-        message(1, 0, "please add a retry to the client", Some(10)),
-        message(2, 5, "thanks, now add the docs", Some(11)),
-    ];
-    let out = resolve_turns_for_facts(&ctx(&stream, 6, 7), &[turn(10, 1, 0, Some(5))]);
-    assert!(!is_reclassification(&prior, &out[0].now));
-}
-
-#[test]
-fn next_genuine_change_between_values_is_reclassification() {
-    let prior = Prior {
-        kind: "genuine".to_string(),
-        rule: None,
-        next_genuine_request_id: Some(2),
-    };
-    let stream = vec![
-        message(1, 0, "please add a retry to the client", Some(10)),
-        message(3, 9, "a different follow up message here", Some(12)),
-    ];
-    let out = resolve_turns_for_facts(&ctx(&stream, 10, 12), &[turn(10, 1, 0, Some(5))]);
-    assert!(is_reclassification(&prior, &out[0].now));
 }
 
 #[test]

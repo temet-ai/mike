@@ -50,6 +50,8 @@ mod knowledge_upkeep_tests;
 pub mod knowledge_version_tests;
 #[cfg(test)]
 pub mod model_change_tests;
+#[cfg(test)]
+mod work_thread_semantic_tests;
 
 #[cfg(any(test, feature = "test-seams"))]
 pub async fn run_drain_once(state: &KnowledgeState) -> anyhow::Result<usize> {

@@ -1,11 +1,11 @@
 WITH anchor AS (
-    SELECT se.embedding, se.session_id, se.embedding_model, s.project_id
+    SELECT CASE WHEN $4 THEN se.centroid ELSE se.embedding END AS vector, se.session_id, se.embedding_model, s.project_id
       FROM memory.session_embeddings se
       JOIN sessions.sessions s ON s.session_uuid = se.session_id
      WHERE se.session_id = $1
 ),
 dists AS MATERIALIZED (
-    SELECT b.session_id, b.source, a.embedding <=> b.embedding AS distance
+    SELECT b.session_id, b.source, a.vector <=> CASE WHEN $4 THEN b.centroid ELSE b.embedding END AS distance
       FROM anchor a
       JOIN sessions.sessions bs ON bs.project_id = a.project_id
       JOIN memory.session_embeddings b ON b.session_id = bs.session_uuid

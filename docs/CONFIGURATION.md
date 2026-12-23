@@ -2,7 +2,7 @@
 title: Configuration
 status: active
 created: 2026-07-08
-updated: 2026-12-22
+updated: 2026-12-23
 summary: Boot configuration reference — the four-layer precedence including the per-user config file, how MIKE_* environment variables map to fields, every documented knob and its real default, the variables that are special-cased or ignored, and persistent storage setup.
 ---
 
@@ -424,7 +424,7 @@ repeats it in the provider's detail). The proxy unit's `PATH` must reach `agy`.
 
 Defaults are the compiled ones. Every `MIKE_*` name below is derived by the rule above.
 
-The runtime setting `steerer.openrouter_api_key_env` (default `MIKE_STEERER_OPENROUTER_API_KEY`, applies on restart) names the environment variable the key is read from; `/settings` has a Verify button that confirms the variable is present and non-empty.
+The runtime setting `steerer.openrouter_api_key_env` (default `MIKE_STEERER_OPENROUTER_API_KEY`, applies on restart) names the environment variable the key is read from; `/settings` has a Verify button that confirms the variable is present and non-empty. The name must contain `OPENROUTER` and end in `KEY` or `TOKEN`; the one in `llm.local.api_key_env` must contain `LLM` or `LLAMA` and end the same way, so that no other secret of the process can be sent as a key.
 
 ### Network and binds
 
@@ -458,6 +458,13 @@ The runtime setting `steerer.openrouter_api_key_env` (default `MIKE_STEERER_OPEN
 | `default_ttl` | `MIKE_DEFAULT_TTL` | `365d` | Session retention. The `retention_sweep` worker is on by default and periodically deletes sessions older than this. Also `--default-ttl`. |
 | `sweep_at_startup` | `MIKE_SWEEP_AT_STARTUP` | `false` | Delete TTL-expired sessions at boot. Off by recorded operator decision — it is destructive. Also `--sweep-at-startup`. |
 | `data_dir` | `MIKE_DATA_DIR` | platform default | Fallback directory for the daemon's log file and pidfile when `log_dir` is unset. It is **not** a blob store; bodies live in Postgres. Also `--data-dir`. |
+
+A setting that the database URL itself gives, as `?options[lock_timeout]=60s` or
+`?options=-c%20lock_timeout%3D60s`, replaces mike's own value for it on every pool: the 5s
+`lock_timeout`, the statement timeouts in the table and the other session settings. A URL without
+`options` gets mike's values. A read-only pool stays read-only whatever the URL says. Leave
+`options` out of a URL that `serve` uses, or its pools lose these limits; `mike print-config`
+names each setting that a URL gives, as `?options[lock_timeout]=***`.
 
 Migrations run on their own connection, separate from the request-path pool above, so a
 migration that needs a lock on a hot table (for example a new foreign key referencing
@@ -582,6 +589,10 @@ The `dossier_builder` toggle (off by default; switched on after deploy; applies 
 `mike dossier-parity` is read-only (it connects through the read-only pool). `--against <turns.jsonl>` compares the Rust genuine-message resolver with the J2 dataset: `--from`, `--cutoff` bound the population, `--source j2-text|stored` picks the stream, `--as-of cutoff|close` resolves each turn at `--horizon` (default now) or at its own close, `--max-diff N` exits 2 when more differences are found, and `--out <dir>` receives `parity-summary.json` and `parity-diff.jsonl`. `--dispositions` replays the turn-lifecycle table over `[--from, --cutoff)` and writes `dispositions-summary.json`, `dispositions-diff.jsonl` and `dispositions-sample-candidates.jsonl`.
 
 `mike origin-backfill` re-lanes primary-lane requests that carry `x-claude-code-agent-id` (`--since` default 2026-09-17, `--until`, `--batch` default 500) to `workflow_subagent` or `subagent` with author `agent`, marks the operator turns those requests opened `opened_by = 'agent'`, and lists the operator turns an agent request closed in `closed-by-agent.jsonl`. It is a dry run unless `--execute` is given (which connects read-write); both modes write `summary.json` and `closed-by-agent.jsonl` to `--out`, and `--execute` also writes `relaned.jsonl` and `agent-opened.jsonl`, the old and new values needed to revert. A second `--execute` run writes nothing.
+
+The same run repairs prompts a person typed that have no operator turn of their own. It reads requests stored as `subagent` with no agent id, runs today's origin classifier on their stored system prompt, and gives each that belongs to the main session its origin and author; one whose system prompt is another agent's, or that Claude Code itself marked `cc_is_subagent=true`, stays as it is. It then opens a turn for each of these that would open one when captured today (an `operator` turn for a typed prompt, a `machine` or `launcher` turn for the others), and an operator turn for each prompt typed into a running tool loop that starts none. The new turn carries the time the prompt was typed. A turn that was still running then ends there, and the new one ends where the running one ended or at the next turn. When the session went on after that end, or the turn before had already ended (it then keeps its end), the new one ends at the next turn or, when nothing came for 30 minutes, 30 minutes after its last request, as the idle reap would have ended it. The same holds when an agent's request had ended the running turn: a turn that such a request opened ends nothing. A re-labelled request counts to the turn it is in, so a turn's last request can be later than its end. Main-session requests get their turn by their place in the session, and agents' requests follow the call that started the agent. The changed turns are counted again, and their facts are built in the same run (no model call), for a prompt typed into a loop too; the embedding and search workers then rebuild their text. The search row of a turn's prompt keeps its id, because patterns point at it.
+
+Verdicts already given on a shortened turn stay, as do steering notes, evaluations, decisions, ask ledger entries and session inputs recorded for it: they say what was judged at the time. The judges take up only sessions active in the last day, so old repaired turns get no verdict unless their session is used again. A prompt typed into a turn that is still open, or whose own turn would not have ended yet, leaves its session for a later run, and only one run at a time plans and writes. Both modes write the planned requests to `typed-prompts.jsonl`, without their text, and count them in `summary.json`: `to_relabel` is every request that gets another origin, `prompts_without_turn` the typed prompts among them, `other_turns_to_open` the machine and launcher ones, and `typed_in_loops` the prompts typed into a tool loop. A dry run cannot yet see prompts typed into the tool loops it would re-label. A second `--execute` run repairs nothing more; it builds facts only for a repaired turn that has none, or for turns whose facts were marked out of date.
 
 ### Work thread cards (memory-keeper)
 
@@ -784,8 +795,9 @@ tier stays green on a Postgres-less workstation. It refuses outright if the admi
 development database itself, so the suite cannot be pointed at real data.
 
 `acquire_isolated` provisions its own `..._test_<uuid>` database from a migrated template and
-drops it on cleanup. `acquire_shared` reuses one `..._test_run_<run-id>` database across a whole
-run — cheaper, but those tests share state within the run.
+drops it on cleanup. `acquire_shared` reuses one `..._test_suite_<run-id>` database across a whole
+run — cheaper, but those tests share state within the run. The next run that makes one drops it,
+once no process of its own run is left.
 
 ## Manual launch (no script)
 

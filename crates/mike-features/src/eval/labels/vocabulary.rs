@@ -100,10 +100,6 @@ impl Axis {
         }
     }
 
-    pub fn operator_writable(self) -> bool {
-        matches!(self, Axis::Reaction | Axis::Delivery | Axis::SessionEnd)
-    }
-
     pub fn subject_kind(self) -> Option<SubjectKind> {
         match self {
             Axis::Reaction | Axis::Delivery => Some(SubjectKind::Turn),
@@ -112,40 +108,6 @@ impl Axis {
         }
     }
 }
-
-pub const REACTION_LABELS: [&str; 5] = [
-    "corrected",
-    "redirected",
-    "accepted",
-    "no_response",
-    "unclear",
-];
-pub const DELIVERY_LABELS: [&str; 6] = [
-    "shipped",
-    "delivered",
-    "partial",
-    "none",
-    "question",
-    "not_applicable",
-];
-pub const SESSION_END_LABELS: [&str; 6] = [
-    "done",
-    "closed_in_frustration",
-    "cut_off_neutral",
-    "fleet_seat",
-    "program_run",
-    "unclear",
-];
-
-pub fn labels_for(axis: Axis) -> &'static [&'static str] {
-    match axis {
-        Axis::Reaction => &REACTION_LABELS,
-        Axis::Delivery => &DELIVERY_LABELS,
-        Axis::SessionEnd => &SESSION_END_LABELS,
-        _ => &[],
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -155,12 +117,5 @@ mod tests {
         assert_eq!(Method::OperatorClick.tier(), Tier::Gold);
         assert_eq!(Method::RelayedQuote.tier(), Tier::Relayed);
         assert_eq!(Method::SingleModel.tier(), Tier::Seed);
-    }
-
-    #[test]
-    fn only_three_axes_are_operator_writable() {
-        assert!(Axis::Reaction.operator_writable());
-        assert!(!Axis::FailureTag.operator_writable());
-        assert_eq!(labels_for(Axis::Delivery).len(), 6);
     }
 }

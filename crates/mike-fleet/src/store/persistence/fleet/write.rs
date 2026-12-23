@@ -65,6 +65,7 @@ impl crate::store::persistence::fleet_repo::FleetDb<'_> {
         .await
     }
 
+    #[cfg(any(test, feature = "test-seams"))]
     pub async fn set_fleet_state(
         self,
         fleet_uuid: Uuid,

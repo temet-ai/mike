@@ -64,6 +64,7 @@ fn io_error(path: &Path) -> impl FnOnce(std::io::Error) -> ScanError + '_ {
     }
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 pub fn collect_excluding(
     root: &Path,
     kind: SourceKind,

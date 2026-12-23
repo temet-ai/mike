@@ -45,3 +45,19 @@ fn carried_anchor_under_new_embedder_keeps_pattern_and_origin() {
     assert_eq!(item.embedding, vec![0.5, 0.5]);
     assert_eq!(item.data["text_source"], "request");
 }
+
+#[test]
+fn embedder_row_with_credentials_in_an_address_is_sent_without_them() -> anyhow::Result<()> {
+    let row = EmbedderRow {
+        urls_seen: vec![
+            "http://ada:se-cret@gpu.example/v1".to_owned(),
+            "http://gpu.example/v1".to_owned(),
+        ],
+        ..embedder("k")
+    };
+    assert_eq!(
+        serde_json::to_value(&row)?["urls_seen"],
+        serde_json::json!(["http://***:***@gpu.example/v1", "http://gpu.example/v1"])
+    );
+    Ok(())
+}

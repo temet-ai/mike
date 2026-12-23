@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"count!\"\n                     FROM decisions.records\n                    WHERE point = $1\n                      AND created_at >= date_trunc('day', now(), 'UTC')\n                      AND mode IN ('on', 'shadow')\n                      AND outcome <> 'no_key'\n                      AND outcome NOT LIKE 'refused%'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "684f86a9f0d23f2fceb22bf183e41a1da3c98765723c6dd9b2cdacfffbc192a1"
+}

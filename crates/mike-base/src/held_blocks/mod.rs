@@ -393,14 +393,12 @@ pub fn knows(session: &str) -> bool {
     EPOCHS.contains_key(session)
 }
 
-pub fn begin(session: &str, in_flight: u64, incoming: &[u8]) {
+pub fn begin(session: &str, in_flight: u64, incoming: &[u8]) -> Option<[u8; 32]> {
     let request_id = RequestRef::InFlight(in_flight);
-    let Some((thread, scanned)) = scan::scan(incoming) else {
-        return;
-    };
+    let (thread, scanned) = scan::scan(incoming)?;
     if thread == Thread::Continue {
         sent::replace(session, scanned.tail);
-        return;
+        return None;
     }
     sent::clear(session);
     make_room(session);
@@ -412,6 +410,7 @@ pub fn begin(session: &str, in_flight: u64, incoming: &[u8]) {
         .map(|key| (key, request_id))
         .collect();
     EPOCHS.insert(session.to_owned(), Epoch::new(request_id, held, previous));
+    scanned.summary
 }
 
 pub fn restore(session: &str, root: u64, held: Vec<(BlockKey, u64)>) {

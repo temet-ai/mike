@@ -272,7 +272,7 @@ pub(crate) fn mask_openrouter_key(key: &str) -> String {
     let chars: Vec<char> = key.chars().collect();
     let n = chars.len();
     let tail: String = chars[n.saturating_sub(3)..].iter().collect();
-    if n <= 15 {
+    if n < 25 {
         return format!("...{tail}");
     }
     let prefix: String = chars[..12].iter().collect();

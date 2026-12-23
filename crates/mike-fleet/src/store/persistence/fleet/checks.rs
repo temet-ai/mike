@@ -30,6 +30,7 @@ impl TreeCheckRow {
 }
 
 impl crate::store::persistence::fleet_repo::FleetDb<'_> {
+    #[cfg(any(test, feature = "test-seams"))]
     pub async fn begin_tree_check(
         self,
         run_id: &str,

@@ -10,6 +10,7 @@ use super::record_gate::{GateState, RecordStatus, VerifiedRecord};
 use super::{
     CONNECT_TIMEOUT, DEFAULT_DIM, EmbedError, EmbeddingConfig, HTTP_TIMEOUT, prefixes_for,
 };
+use crate::config::load::redact_url;
 
 #[derive(Serialize)]
 struct EmbedRequest<'a> {
@@ -44,17 +45,19 @@ impl std::fmt::Debug for EmbeddingService {
         let config = self.snapshot_config();
         f.debug_struct("EmbeddingService")
             .field("enabled", &config.enabled)
-            .field("url", &config.url)
+            .field("url", &redact_url(&config.url))
             .field("model", &config.model)
             .finish()
     }
 }
 
-fn transport_failure(error: &reqwest::Error) -> EmbedError {
-    if error.is_connect() {
-        EmbedError::Unreachable(error.to_string())
+fn transport_failure(url: &str, error: reqwest::Error) -> EmbedError {
+    let unreachable = error.is_connect();
+    let reason = format!("{}: {}", redact_url(url), error.without_url());
+    if unreachable {
+        EmbedError::Unreachable(reason)
     } else {
-        EmbedError::Http(error.to_string())
+        EmbedError::Http(reason)
     }
 }
 
@@ -295,7 +298,7 @@ impl EmbeddingService {
         allow: impl Fn(&EmbeddingConfig) -> bool,
     ) -> Result<(EmbeddingConfig, Vec<Vec<f32>>), EmbedError> {
         if !allow(&config) {
-            return Err(EmbedError::Refused(config.url.clone()));
+            return Err(EmbedError::Refused(redact_url(&config.url)));
         }
         if texts.is_empty() {
             return Ok((config, Vec::new()));
@@ -341,7 +344,7 @@ impl EmbeddingService {
             .json(&body)
             .send()
             .await
-            .map_err(|e| transport_failure(&e))?;
+            .map_err(|e| transport_failure(&url, e))?;
 
         if !resp.status().is_success() {
             let status = resp.status();
@@ -352,7 +355,7 @@ impl EmbeddingService {
         let parsed: EmbedResponse = resp
             .json()
             .await
-            .map_err(|e| EmbedError::Parse(e.to_string()))?;
+            .map_err(|e| EmbedError::Parse(e.without_url().to_string()))?;
 
         let expected = texts.len();
         if parsed.data.len() != expected {

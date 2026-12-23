@@ -196,6 +196,7 @@ pub fn no_room(why: &str) -> String {
     format!("no room: {why}")
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 pub fn passed_tasks(status: &FleetStatus) -> BTreeSet<String> {
     status
         .tasks

@@ -60,6 +60,7 @@ impl ObservationKind {
     }
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 pub fn recordable_observation_kinds() -> Vec<&'static str> {
     ObservationKind::ALL
         .iter()

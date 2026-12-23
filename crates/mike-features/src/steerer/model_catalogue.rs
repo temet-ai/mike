@@ -199,10 +199,9 @@ impl ModelCatalogue {
         if let Some(key) = &self.api_key {
             req = req.bearer_auth(key);
         }
-        let resp = req
-            .send()
-            .await
-            .map_err(|e| anyhow::anyhow!("OpenRouter /models request failed: {e}"))?;
+        let resp = req.send().await.map_err(|e| {
+            anyhow::anyhow!("OpenRouter /models request failed: {}", e.without_url())
+        })?;
 
         if !resp.status().is_success() {
             let status = resp.status();
@@ -212,7 +211,10 @@ impl ModelCatalogue {
         }
 
         let or_resp: OpenRouterModelsResponse = resp.json().await.map_err(|e| {
-            anyhow::anyhow!("failed to deserialize OpenRouter /models response: {e}")
+            anyhow::anyhow!(
+                "failed to deserialize OpenRouter /models response: {}",
+                e.without_url()
+            )
         })?;
 
         let entries: Vec<ModelEntry> = or_resp

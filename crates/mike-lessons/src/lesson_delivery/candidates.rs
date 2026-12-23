@@ -3,6 +3,7 @@ use std::collections::{HashMap, HashSet};
 use super::held::{HeldTag, is_held};
 use super::select::{project_pool, revision};
 use super::supply_tally::{Dropped, SupplyTally};
+use crate::lesson_cache::supply_hold::{self, Standing, Supplies};
 use crate::lesson_worker::{InjectableLesson, LessonSnapshot};
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -34,6 +35,7 @@ pub struct CandidateAsk<'a> {
 }
 
 pub fn candidates<'a>(ask: &CandidateAsk<'a>) -> (Vec<&'a InjectableLesson>, SupplyTally) {
+    let supplies = supply_hold::supplies(ask.session_id);
     let mut tally = SupplyTally::default();
     let mut seen = HashSet::new();
     let mut kept = Vec::new();
@@ -42,7 +44,7 @@ pub fn candidates<'a>(ask: &CandidateAsk<'a>) -> (Vec<&'a InjectableLesson>, Sup
             continue;
         }
         tally.pool = tally.pool.saturating_add(1);
-        match dropped(ask, lesson) {
+        match dropped(ask, &supplies, lesson) {
             Some(filter) => tally.drop_one(filter),
             None => kept.push(lesson),
         }
@@ -50,16 +52,26 @@ pub fn candidates<'a>(ask: &CandidateAsk<'a>) -> (Vec<&'a InjectableLesson>, Sup
     (kept, tally)
 }
 
-fn dropped(ask: &CandidateAsk<'_>, lesson: &InjectableLesson) -> Option<Dropped> {
-    let holdings = ask.snapshot.relevance.holdings();
+fn held(ask: &CandidateAsk<'_>, supplies: &Supplies<'_>, lesson: &InjectableLesson) -> bool {
+    match ask.snapshot.relevance.standing(supplies, lesson) {
+        Standing::Held => true,
+        Standing::Faded(_) => false,
+        Standing::Fresh => ask.client.holds(lesson),
+    }
+}
+
+fn dropped(
+    ask: &CandidateAsk<'_>,
+    supplies: &Supplies<'_>,
+    lesson: &InjectableLesson,
+) -> Option<Dropped> {
     if !lesson.route.is_injection() {
         Some(Dropped::NotInjection)
     } else if lesson.agent_id.is_some() {
         Some(Dropped::Agent)
     } else if lesson.recorded_by(ask.session_id) {
         Some(Dropped::Own)
-    } else if ask.client.holds(lesson) || holdings.holds(ask.session_id, lesson.id, lesson.revision)
-    {
+    } else if held(ask, supplies, lesson) {
         Some(Dropped::Held)
     } else if ask.content_only && ask.snapshot.withholds_content(lesson) {
         Some(Dropped::TopicWithheld)

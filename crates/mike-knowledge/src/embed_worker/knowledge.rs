@@ -188,6 +188,7 @@ pub fn source_hash(source: &KnowledgeEmbeddingSource, model: &str, chunk_max: us
     format!("sha256:{}", hex::encode(digest.finalize()))
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 pub async fn sweep_if_leader(
     persist: &PersistHandle,
     service: &EmbeddingService,
@@ -212,6 +213,7 @@ pub(super) enum Sweep {
 }
 
 impl Sweep {
+    #[cfg(any(test, feature = "test-seams"))]
     pub(super) fn led(&self) -> bool {
         matches!(self, Self::Led)
     }

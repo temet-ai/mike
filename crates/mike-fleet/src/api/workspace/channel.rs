@@ -44,6 +44,8 @@ pub struct ChannelClaimRequest {
     pub peer_address: Option<String>,
     #[serde(default = "delivers_by_channel_by_default")]
     pub channel: bool,
+    #[serde(default)]
+    pub claim_id: Option<Uuid>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -80,6 +82,7 @@ pub async fn claim_channel_messages(
     let request = body.map(|Json(b)| b).unwrap_or(ChannelClaimRequest {
         peer_address: None,
         channel: true,
+        claim_id: None,
     });
     let plan = ClaimPlan::for_request(&request, state.in_force.toggles().native_peer_mail);
     let polled_at = chrono::Utc::now().to_rfc3339();
@@ -101,7 +104,12 @@ pub async fn claim_channel_messages(
     let honour_held = crate::launch::fleet::decisions::wake::honouring(&state, session_uuid).await;
     let claimed = handle
         .fleet()
-        .claim_channel_messages_honouring(session_uuid, CHANNEL_CLAIM_LIMIT, honour_held)
+        .claim_channel_messages_honouring(
+            session_uuid,
+            CHANNEL_CLAIM_LIMIT,
+            honour_held,
+            request.claim_id,
+        )
         .await
         .map_err(persist_error_response)?;
 
@@ -175,6 +183,7 @@ mod tests {
         ChannelClaimRequest {
             peer_address: peer_address.map(str::to_string),
             channel,
+            claim_id: None,
         }
     }
 

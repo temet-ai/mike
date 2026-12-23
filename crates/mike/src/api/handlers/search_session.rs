@@ -61,7 +61,6 @@ fn scoped_session_response(
         full_match_count: complete.then_some(acc.full_count),
         matches_truncated: acc.matches.len() < acc.full_count as usize,
         matches: acc.matches,
-        window_note: None,
         next_cursor: if complete {
             None
         } else {
@@ -75,6 +74,7 @@ fn scoped_session_response(
         own_search_matches_skipped: (params.reads_messages()
             || params.source == FindTextSource::Response)
             .then_some(acc.own_skipped),
+        ..Default::default()
     }
 }
 

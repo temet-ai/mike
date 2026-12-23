@@ -285,7 +285,9 @@ with the turns you corrected, what still waits on you, and whether you're being 
 less. A summary strip sits on top, then four parts: **Waiting for you** (tabs for lesson
 candidates and directive proposals — approve or reject them right there; the open tab is in
 `?waiting=`), **What you keep saying** (instructions
-you repeated, from `/api/improvement/repeats`; the page shows the last result at once and renews it
+you repeated, also in other words, from `/api/improvement/repeats`; messages of one session within an
+hour count as one time, a model says which messages mean the same with at most
+`repeats.calls_per_day` calls a day (default `40`, `0` asks none); the page shows the last result at once and renews it
 behind when it is 15 minutes old, and says how old it is once that is more than a day), **What
 sessions had left out** (what sessions
 found missing when they were held before they stopped, by week and as a list, from
@@ -295,7 +297,7 @@ per-action effect table). The page is drawn at once and each part fills in when 
 answers; a part that fails says so in its place, with a Retry of its own.
 
 [asked-again.sql](measurements/asked-again.sql) counts, per week, four things the operator says in
-different words each time, which the list of repeats cannot group: that his machine is slow because
+different words each time: that his machine is slow because
 of what sessions run, "where are we?", a plain "do it" after a session asked whether to finish, and
 that text on a screen is not plain. Read it to see whether a change that should end one of them did.
 

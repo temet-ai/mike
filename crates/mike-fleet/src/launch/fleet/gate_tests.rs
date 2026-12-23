@@ -360,10 +360,17 @@ fn the_timeout_pattern_names_each_timed_out_test_once() {
     let pattern = r"test (?P<test>\S+) \.\.\. TIMEOUT";
     assert_eq!(
         named(pattern, output),
-        vec!["a::slow".to_string(), "c::it's".to_string()]
+        Some(vec!["a::slow".to_string(), "c::it's".to_string()])
     );
-    assert!(named("(", output).is_empty());
-    assert!(named(pattern, "all fine").is_empty());
+    for unusable in [
+        "(",
+        r"test \S+ \.\.\. TIMEOUT",
+        r"(\w{1,200})",
+        &"(a)".repeat(17),
+    ] {
+        assert_eq!(named(unusable, output), None, "{unusable}");
+    }
+    assert_eq!(named(pattern, "all fine"), Some(Vec::new()));
 }
 
 #[test]
@@ -473,14 +480,16 @@ fn a_real_failure_beside_a_timeout_leaves_the_commit_failed() {
 }
 
 #[test]
-fn without_a_failure_pattern_a_timeout_never_clears_a_commit() {
-    let gate = GateDefinition {
-        failure_pattern: String::new(),
-        ..project_gate()
-    };
-    assert!(!cleared(
-        &gate,
-        "TIMEOUT a::slow\n",
-        &[alone("a::slow", true)]
-    ));
+fn without_a_usable_failure_pattern_a_timeout_never_clears_a_commit() {
+    for failure_pattern in ["", "FAIL (?P<test>", "FAIL .+"] {
+        let gate = GateDefinition {
+            failure_pattern: failure_pattern.to_string(),
+            ..project_gate()
+        };
+        assert!(!cleared(
+            &gate,
+            "TIMEOUT a::slow\nFAIL c::broken\n",
+            &[alone("a::slow", true)]
+        ));
+    }
 }

@@ -97,11 +97,7 @@ pub(super) fn render(report: &InForceReport) -> String {
             out,
             "#   {} = {} [{}; {}; {}]",
             key.key,
-            if super::print_config::is_secret_key(&key.key) {
-                "<redacted>".to_owned()
-            } else {
-                key.value.to_string()
-            },
+            super::print_config::shown_value(&key.key, &key.value),
             key.source,
             key.changed_at
                 .map_or_else(|| "never".to_owned(), |at| at.to_rfc3339()),

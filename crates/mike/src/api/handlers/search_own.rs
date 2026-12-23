@@ -4,6 +4,8 @@ use serde_json::Value;
 
 use super::*;
 
+const ASK_KIT_SUFFIX: &str = "ask__ask";
+
 const SEARCH_TOOL_SUFFIXES: [&str; 5] = [
     "find_text",
     "search_session_content",
@@ -17,6 +19,12 @@ pub(super) fn search_tool_suffixes() -> Vec<String> {
         .iter()
         .map(|suffix| (*suffix).to_owned())
         .collect()
+}
+
+fn asking_call_suffixes() -> Vec<String> {
+    let mut suffixes = search_tool_suffixes();
+    suffixes.push(ASK_KIT_SUFFIX.to_owned());
+    suffixes
 }
 
 pub(super) fn is_search_tool_name(name: &str) -> bool {
@@ -92,7 +100,7 @@ pub(super) async fn own_search_request_ids(
     case_sensitive: bool,
 ) -> Result<HashSet<i64>, (StatusCode, Json<FindTextErrorBody>)> {
     let ids = handle
-        .find_own_search_request_ids(request_ids, needle, case_sensitive, &search_tool_suffixes())
+        .find_own_search_request_ids(request_ids, needle, case_sensitive, &asking_call_suffixes())
         .await
         .map_err(|e| {
             tracing::warn!(error = %e, "find_text: own-search request lookup failed");

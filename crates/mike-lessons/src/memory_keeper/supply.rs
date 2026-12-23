@@ -1,13 +1,13 @@
-use std::collections::BTreeMap;
-
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::block::{Block, render};
 use super::pick::decide;
-use super::resolve::{Pick, Resolution, ResolveInput, SessionFacts, ThreadFacts, resolve};
+use super::repeat::{Gated, delivered, gate};
+use super::resolve::{Resolution, ResolveInput, SessionFacts, ThreadFacts, resolve};
 use super::snapshot::{KeeperSnapshot, ProjectThreads};
+use crate::lesson_cache::supply_hold::{Item, Mark, Supplies};
 use crate::llm::decisions::env::DecisionEnv;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,7 +37,7 @@ pub struct SupplyRequest<'a> {
     pub recent: Vec<&'a str>,
     pub carrier: Carrier,
     pub now: DateTime<Utc>,
-    pub seen: BTreeMap<i64, i64>,
+    pub supplies: Supplies<'a>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -59,7 +59,7 @@ pub struct SupplyRecord {
 pub struct Supply {
     pub block: Option<Block>,
     pub record: Option<SupplyRecord>,
-    pub delivered: Option<(i64, i64)>,
+    pub delivered: Vec<(Item, Mark)>,
 }
 
 impl Supply {
@@ -75,45 +75,6 @@ impl Supply {
 }
 
 pub const SESSION_CURRENT: &str = "session_current";
-
-fn has_news(project: &ProjectThreads, request: &SupplyRequest<'_>, pick: &Pick) -> bool {
-    project.entry(&pick.slug).is_none_or(|entry| {
-        entry
-            .log
-            .has_news_for(request.session, request.seen.get(&entry.thread_id).copied())
-    })
-}
-
-fn gate(
-    project: &ProjectThreads,
-    request: &SupplyRequest<'_>,
-    resolution: Resolution,
-) -> (Resolution, bool) {
-    match resolution {
-        Resolution::One(pick) if !has_news(project, request, &pick) => {
-            (Resolution::One(pick), true)
-        }
-        Resolution::Several(picks) => {
-            let (news, current): (Vec<Pick>, Vec<Pick>) = picks
-                .into_iter()
-                .partition(|pick| has_news(project, request, pick));
-            if news.is_empty() {
-                (Resolution::Several(current), true)
-            } else {
-                (Resolution::Several(news), false)
-            }
-        }
-        other => (other, false),
-    }
-}
-
-fn delivered(project: &ProjectThreads, resolution: &Resolution) -> Option<(i64, i64)> {
-    let Resolution::One(pick) = resolution else {
-        return None;
-    };
-    let entry = project.entry(&pick.slug)?;
-    Some((entry.thread_id, entry.log.latest_ord?))
-}
 
 fn plan<'a>(
     snapshot: &'a KeeperSnapshot,
@@ -168,7 +129,10 @@ fn finish(
     resolution: Resolution,
     decision_record_id: Option<i64>,
 ) -> Supply {
-    let (resolution, current) = gate(project, request, resolution);
+    let Gated {
+        resolution,
+        current,
+    } = gate(project, request, resolution);
     let block = if current {
         None
     } else {
@@ -195,7 +159,11 @@ fn finish(
         chance: 1.0,
     };
     Supply {
-        delivered: block.as_ref().and_then(|_| delivered(project, &resolution)),
+        delivered: if block.is_some() {
+            delivered(project, request, &resolution)
+        } else {
+            Vec::new()
+        },
         block,
         record: Some(record),
     }

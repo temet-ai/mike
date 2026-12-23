@@ -32,8 +32,7 @@ pub struct CaptureAndRegisterArgs<'a> {
     pub filter_applied: bool,
     pub firing_rule_ids: Vec<i64>,
     pub manifest: crate::wire::manifest::ManifestBuilder,
-    pub injected_lesson_ids: Vec<i64>,
-    pub injected_topics: Vec<String>,
+    pub injected: crate::pipeline::Injected,
     pub injected_reminders: CarriedReminders,
     pub held: Option<crate::pipeline::held::Pending>,
 }
@@ -80,8 +79,9 @@ fn lesson_labels(
 struct SupplyArgs<'a> {
     request_id: RequestId,
     session_id: &'a str,
-    bodies: (&'a bytes::Bytes, &'a bytes::Bytes),
-    proxy: (&'a [i64], &'a [String], Option<i64>),
+    original: &'a bytes::Bytes,
+    injected: &'a crate::pipeline::Injected,
+    project_id: Option<i64>,
     held: Option<crate::pipeline::held::Pending>,
 }
 
@@ -89,8 +89,9 @@ fn bind_and_supply(state: &AppState, args: SupplyArgs<'_>) {
     let SupplyArgs {
         request_id,
         session_id,
-        bodies: (original, sent),
-        proxy: (proxy_lessons, proxy_topics, project_id),
+        original,
+        injected,
+        project_id,
         held,
     } = args;
     let bound = held
@@ -102,9 +103,9 @@ fn bind_and_supply(state: &AppState, args: SupplyArgs<'_>) {
             request_id,
             session_id,
             original,
-            sent,
-            proxy_lessons,
-            proxy_topics,
+            proxy_lessons: &injected.lesson_ids,
+            proxy_topics: &injected.topics,
+            proxy_cards: &injected.cards,
             project_id,
             starts_context: bound.starts_context,
             continues: bound.continues,
@@ -132,8 +133,7 @@ pub async fn capture_and_register(
         filter_applied,
         firing_rule_ids,
         mut manifest,
-        injected_lesson_ids,
-        injected_topics,
+        injected,
         injected_reminders,
         held,
     } = args;
@@ -173,8 +173,9 @@ pub async fn capture_and_register(
         SupplyArgs {
             request_id,
             session_id: &session_id,
-            bodies: (body_bytes, upstream_body),
-            proxy: (&injected_lesson_ids, &injected_topics, labels.project_id),
+            original: body_bytes,
+            injected: &injected,
+            project_id: labels.project_id,
             held,
         },
     );
@@ -185,7 +186,7 @@ pub async fn capture_and_register(
         observed_composition_applied,
         lesson_injection_lane: labels.lane,
         lesson_injection_persona: labels.persona,
-        injected_lesson_ids,
+        injected_lesson_ids: injected.lesson_ids,
         mod_lesson_ids: labels.mod_lessons,
         injected_reminders: &injected_reminders,
         turn_origin: &turn_origin,

@@ -1,4 +1,7 @@
+use std::collections::HashMap;
+
 use chrono::{DateTime, Duration, NaiveTime, Utc};
+use uuid::Uuid;
 
 const LANES: usize = 8;
 const BLOCK: usize = 32;
@@ -39,6 +42,21 @@ pub(super) fn cosine_matrix(vectors: &[&[f32]]) -> Vec<Vec<f32>> {
         row[i] = 1.0;
     }
     sim
+}
+
+pub(super) fn occasions(oldest_first: &[(Uuid, DateTime<Utc>)]) -> usize {
+    let mut begun: HashMap<Uuid, DateTime<Utc>> = HashMap::new();
+    let mut count = 0;
+    for &(session, at) in oldest_first {
+        let is_new = begun
+            .get(&session)
+            .is_none_or(|since| at - *since > Duration::hours(1));
+        if is_new {
+            begun.insert(session, at);
+            count += 1;
+        }
+    }
+    count
 }
 
 pub(super) fn star_groups(sim: &[Vec<f32>], threshold: f32) -> Vec<Vec<usize>> {
@@ -129,6 +147,23 @@ mod tests {
                 .collect();
             assert_eq!(*row, expected);
         }
+    }
+
+    #[test]
+    fn occasions_in_one_session_within_an_hour_count_once() {
+        let at = |hour, minute| Utc.with_ymd_and_hms(2026, 10, 1, hour, minute, 0).unwrap();
+        let (one, other) = (Uuid::from_u128(1), Uuid::from_u128(2));
+
+        assert_eq!(occasions(&[]), 0);
+        assert_eq!(
+            occasions(&[(one, at(9, 0)), (one, at(9, 30)), (one, at(10, 0))]),
+            1
+        );
+        assert_eq!(occasions(&[(one, at(9, 0)), (one, at(10, 1))]), 2);
+        assert_eq!(
+            occasions(&[(one, at(9, 0)), (other, at(9, 1)), (one, at(9, 2))]),
+            2
+        );
     }
 
     #[test]

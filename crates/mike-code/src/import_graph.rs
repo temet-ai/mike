@@ -18,6 +18,7 @@ pub struct ImportGraph {
     pub edges: HashMap<String, Vec<String>>,
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 pub fn build_import_graph(files: &[SourceFile]) -> ImportGraph {
     let by_path: HashSet<&str> = files.iter().map(|f| f.path.as_str()).collect();
     let mut edges = HashMap::with_capacity(files.len());

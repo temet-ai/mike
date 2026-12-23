@@ -5,6 +5,7 @@ use anyhow::Context;
 use uuid::Uuid;
 
 use crate::claude_code::{Route, stored_route};
+use crate::config::load::redact_url;
 use crate::config::{CliOverrides, ProxyConfig};
 use crate::launch::{ProxyEnv, TrustGate, TrustOutcome};
 
@@ -68,8 +69,9 @@ async fn sidecar_env(config: &ProxyConfig, cwd: &Path) -> Option<ProxyEnv> {
         (Some(_), Err(e)) => e,
     };
     eprintln!(
-        "mike claude: sidecar not reachable on {url}; captured through the proxy but the \
-         session will have no Remote Control channel ({why})"
+        "mike claude: sidecar not reachable on {}; captured through the proxy but the \
+         session will have no Remote Control channel ({why})",
+        redact_url(url)
     );
     None
 }
