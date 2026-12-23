@@ -3,6 +3,7 @@
 //! injection, including the OD-2 topic/content-injection split.
 
 use super::session_lessons::*;
+use super::session_lessons_query::{Steps, conversation_ask};
 use super::test_support::{noop_push_deps, user_turn_body};
 use super::*;
 use crate::extract::request::TurnOrigin;
@@ -244,7 +245,7 @@ async fn injected_ids(snap: &LessonSnapshot, session_id: &str) -> anyhow::Result
     let body = serde_json::to_vec(
         &serde_json::json!({"messages":[{"role":"user","content":[{"type":"text","text":"make targets sweep_at_startup"}]}]}),
     )?;
-    let ask = super::session_lessons_query::conversation_ask(&body, &Default::default());
+    let ask = conversation_ask(&body, &Default::default(), Steps::Newest);
     let counted = apply_session_lessons_counted(
         SessionLessonsRequest {
             body_bytes: &body,

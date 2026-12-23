@@ -30,6 +30,14 @@ fn conversation_query_malformed_body_has_no_query() {
     assert_eq!(conversation_query(b"invalid", &[]), (String::new(), 0));
 }
 
+fn steps(body: &[u8], calls: &[ToolCall], steps: Steps) -> String {
+    let captured = Captured {
+        prompts: Vec::new(),
+        calls: calls.to_vec(),
+    };
+    conversation_ask(body, &captured, steps).step
+}
+
 fn call(tool_id: &str, name: &str, input_json: &str) -> ToolCall {
     ToolCall {
         tool_id: tool_id.to_owned(),
@@ -40,7 +48,7 @@ fn call(tool_id: &str, name: &str, input_json: &str) -> ToolCall {
 }
 
 #[test]
-fn latest_step_query_full_body_takes_the_newest_calls_and_only_a_failed_result() {
+fn conversation_ask_full_body_takes_the_newest_calls_and_only_a_failed_result() {
     let body = br#"{"messages":[
         {"role":"user","content":"tidy the notes"},
         {"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Read","input":{"file_path":"notes.md"}}]},
@@ -54,20 +62,19 @@ fn latest_step_query_full_body_takes_the_newest_calls_and_only_a_failed_result()
             {"type":"tool_result","tool_use_id":"t3","content":[{"type":"text","text":"src/app.rs"}]}]}
     ]}"#;
     assert_eq!(
-        latest_step_query(body, &[]),
+        steps(body, &[], Steps::Newest),
         "Bash pkill -f app\nGrep src app\nno such process"
     );
     assert_eq!(
-        turn_steps_query(body, &[]),
+        steps(body, &[], Steps::WholeTurn),
         "Read notes.md\nfirst note\nBash pkill -f app\nGrep src app\nno such process\nsrc/app.rs"
     );
-    let ask = conversation_ask(body, &Captured::default());
+    let ask = conversation_ask(body, &Captured::default(), Steps::Newest);
     assert_eq!(ask.query, "tidy the notes");
-    assert_eq!(ask.step, latest_step_query(body, &[]));
 }
 
 #[test]
-fn latest_step_query_continue_body_takes_the_captured_calls_it_answers() {
+fn conversation_ask_continue_body_takes_the_captured_calls_it_answers() {
     let body = br#"{"thread":{"type":"continue"},"messages":[{"role":"user","content":[
         {"type":"tool_result","tool_use_id":"t2","is_error":true,"content":"<tool_use_error>File has not been read yet</tool_use_error>"}]}]}"#;
     let captured = [
@@ -75,21 +82,24 @@ fn latest_step_query_continue_body_takes_the_captured_calls_it_answers() {
         call("other", "Bash", r#"{"command":"ls"}"#),
     ];
     assert_eq!(
-        latest_step_query(body, &captured),
+        steps(body, &captured, Steps::Newest),
         "Edit src/app.rs\nFile has not been read yet"
     );
-    assert_eq!(latest_step_query(body, &[]), "File has not been read yet");
+    assert_eq!(
+        steps(body, &[], Steps::Newest),
+        "File has not been read yet"
+    );
 }
 
 #[test]
-fn latest_step_query_new_prompt_after_the_tools_has_no_step() {
+fn conversation_ask_new_prompt_after_the_tools_has_no_step() {
     let body = br#"{"messages":[
         {"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"ls"}}]},
         {"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"a"}]},
         {"role":"assistant","content":"done"},
         {"role":"user","content":"now deploy"}
     ]}"#;
-    assert_eq!(latest_step_query(body, &[]), "");
-    assert_eq!(turn_steps_query(body, &[]), "");
-    assert_eq!(latest_step_query(b"invalid", &[]), "");
+    assert_eq!(steps(body, &[], Steps::Newest), "");
+    assert_eq!(steps(body, &[], Steps::WholeTurn), "");
+    assert_eq!(steps(b"invalid", &[], Steps::Newest), "");
 }

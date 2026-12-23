@@ -5,9 +5,7 @@ use mike_lessons::analysis::embeddings::EmbeddingService;
 use mike_lessons::lesson_cache::marks::ChangeMark;
 use mike_lessons::lesson_cache::relevance::{Ask, LessonRelevance, VectorsKey};
 use mike_lessons::lesson_cache::{InjectableLesson, SessionAudience};
-use mike_lessons::reminders::session_lessons_query::{
-    conversation_query, latest_step_query, turn_steps_query,
-};
+use mike_lessons::reminders::session_lessons_query::{Captured, Steps, conversation_ask};
 use mike_lessons::store::RequestStore;
 use mike_lessons::store::models::{InterceptedRequest, RequestId};
 use mike_lessons::store::persistence::PersistHandle;
@@ -93,13 +91,17 @@ impl Replay {
                 continue;
             };
             let before = i64_id(request.request_id)?;
-            let prompts = store.main_lane_prompts(session, before, QUERY_PROMPTS);
-            let calls = store.main_lane_newest_tool_calls(session, before);
-            steps = continued(steps, turn_steps_query(&body.bytes, &calls));
+            let earlier = Captured {
+                prompts: store.main_lane_prompts(session, before, QUERY_PROMPTS),
+                calls: store.main_lane_newest_tool_calls(session, before),
+            };
+            let ask = conversation_ask(&body.bytes, &earlier, Steps::Newest);
+            let turn = conversation_ask(&body.bytes, &earlier, Steps::WholeTurn);
+            steps = continued(steps, turn.step);
             asked.push(Asked {
                 is_tool_loop: request.is_tool_loop,
-                prompts: conversation_query(&body.bytes, &prompts).0,
-                step: latest_step_query(&body.bytes, &calls),
+                prompts: ask.query,
+                step: ask.step,
                 steps: steps.clone(),
             });
             captured.map(|captured| store.insert(captured));

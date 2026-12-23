@@ -48,7 +48,13 @@ pub struct ConversationAsk {
     pub step: String,
 }
 
-pub fn conversation_ask(body: &[u8], captured: &Captured) -> ConversationAsk {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Steps {
+    Newest,
+    WholeTurn,
+}
+
+pub fn conversation_ask(body: &[u8], captured: &Captured, steps: Steps) -> ConversationAsk {
     let Some(conversation) = parsed(body) else {
         return ConversationAsk::default();
     };
@@ -56,7 +62,7 @@ pub fn conversation_ask(body: &[u8], captured: &Captured) -> ConversationAsk {
     ConversationAsk {
         newest_prompt: prompts.first().map(|p| typed_words(p)).unwrap_or_default(),
         query: oldest_first(prompts),
-        step: newest_step(&conversation, &captured.calls),
+        step: steps_text(&conversation, &captured.calls, steps),
     }
 }
 
@@ -65,27 +71,16 @@ pub fn conversation_query(body: &[u8], captured: &[String]) -> (String, usize) {
     (oldest_first(prompts), count)
 }
 
-pub fn latest_step_query(body: &[u8], captured: &[ToolCall]) -> String {
-    parsed(body).map_or_else(String::new, |conversation| {
-        newest_step(&conversation, captured)
-    })
-}
-
-pub fn turn_steps_query(body: &[u8], captured: &[ToolCall]) -> String {
-    let steps = parsed(body).map(|conversation| newest_steps(&conversation, captured, usize::MAX));
-    joined(steps.iter().flatten().map(ToolStep::full_text))
-}
-
-fn newest_step(conversation: &Conversation<'_>, captured: &[ToolCall]) -> String {
-    joined(
-        newest_steps(conversation, captured, 1)
-            .iter()
-            .map(ToolStep::text),
-    )
-}
-
-fn joined(texts: impl Iterator<Item = String>) -> String {
-    texts.collect::<Vec<_>>().join("\n")
+fn steps_text(conversation: &Conversation<'_>, captured: &[ToolCall], steps: Steps) -> String {
+    let (limit, text): (usize, fn(&ToolStep) -> String) = match steps {
+        Steps::Newest => (1, ToolStep::text),
+        Steps::WholeTurn => (usize::MAX, ToolStep::full_text),
+    };
+    newest_steps(conversation, captured, limit)
+        .iter()
+        .map(text)
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn oldest_first(mut prompts: Vec<String>) -> String {

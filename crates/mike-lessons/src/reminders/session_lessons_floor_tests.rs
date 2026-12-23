@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use serde_json::json;
 
 use super::session_lessons::{SessionLessonsRequest, apply_session_lessons_with_floor};
-use super::session_lessons_query::{Captured, conversation_ask};
+use super::session_lessons_query::{Captured, Steps, conversation_ask};
 use super::supply_floor::rows_tests::{
     asked_bodies, decider, ready_session, reply, stub, wait_background,
 };
@@ -77,7 +77,7 @@ async fn supplied(
     (prompt, command): (&str, &str),
 ) -> anyhow::Result<Vec<i64>> {
     let body = step_body(prompt, command)?;
-    let ask = conversation_ask(&body, &Captured::default());
+    let ask = conversation_ask(&body, &Captured::default(), Steps::Newest);
     for text in [&ask.query, &ask.step] {
         if let Some((key, embedded)) = snapshot.relevance.query_to_embed(text).await {
             snapshot

@@ -7,7 +7,7 @@ use crate::llm::decisions::point::Decider;
 use crate::proxy::remote_control::inject::PushDeps;
 use crate::store::models::{ReminderSource, RequestId};
 
-use super::session_lessons_query::{Captured, ConversationAsk, conversation_ask};
+use super::session_lessons_query::{Captured, ConversationAsk, Steps, conversation_ask};
 use super::{RemindersConfig, RemindersOutcome, formatter, push_or_append_reminder, supply_floor};
 
 pub struct SessionLessonsRequest<'a> {
@@ -47,7 +47,7 @@ pub async fn apply_session_lessons_with_floor(
     captured: &Captured,
     floor: Option<&Decider>,
 ) -> RemindersOutcome {
-    let ask = conversation_ask(req.body_bytes, captured);
+    let ask = conversation_ask(req.body_bytes, captured, Steps::Newest);
     apply_session_lessons_counted(req, &ask, floor)
         .await
         .outcome
