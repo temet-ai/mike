@@ -1,5 +1,6 @@
 use crate::store::persistence::eval_repo::EvalPersist as _;
 use crate::store::persistence::knowledge_repo::KnowledgePersist as _;
+use crate::store::persistence::session_embeddings::RelatedSessions;
 use std::time::Instant;
 
 use uuid::Uuid;
@@ -263,7 +264,7 @@ pub async fn write_knowledge(
             session_uuid,
             &verdict.topics,
             &verdict.learnings,
-            neighbour_ids,
+            RelatedSessions::by_centroid(neighbour_ids),
             verdict_id,
         )
         .await

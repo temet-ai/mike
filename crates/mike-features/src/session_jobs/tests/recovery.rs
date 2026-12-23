@@ -253,6 +253,7 @@ async fn only_serving_machine_attempts_delivery_and_restart_reconciles_once() ->
 
 async fn save_result(fx: &Fixture, sid: i64, text: &str) -> anyhow::Result<Input> {
     use crate::store::persistence::judge::{SessionVerdictInsert, insert_session_verdict};
+    use crate::store::persistence::session_embeddings::RelatedSessions;
     sqlx::query!(
         "SELECT state.queue_session_input($1,'session_judge','digest',0,NULL,NULL,now())",
         sid
@@ -285,7 +286,15 @@ async fn save_result(fx: &Fixture, sid: i64, text: &str) -> anyhow::Result<Input
         },
     )
     .await?;
-    effects::save(tx, &job, Some(id), &verdict, &[], &[]).await?;
+    effects::save(
+        tx,
+        &job,
+        Some(id),
+        &verdict,
+        RelatedSessions::by_centroid(&[]),
+        &[],
+    )
+    .await?;
     take(&fx.persist, "judge_effect", fx.executor).await
 }
 
@@ -312,7 +321,7 @@ async fn expired_publication_cannot_overwrite_recovered_summary_or_knowledge() -
     effects::publish(db, &newer, &params).await?;
     assert!(effects::publish(db, &stale, &params).await.is_err());
     let row = sqlx::query!(
-        r#"SELECT s.overview,k.topics,k.learnings,
+        r#"SELECT s.overview,k.topics,k.learnings,k.related_by,
             (SELECT count(*) FROM state.session_judge_effects) AS "owed!",
             (SELECT count(*) FROM state.session_calls) AS "calls!",
             (SELECT count(*) FROM session_judges.verdicts WHERE session_id=s.id) AS "saved!",
@@ -326,6 +335,7 @@ async fn expired_publication_cannot_overwrite_recovered_summary_or_knowledge() -
     assert_eq!(row.overview.as_deref(), Some("latest"));
     assert_eq!(row.topics, ["latest"]);
     assert_eq!(row.learnings, ["latest"]);
+    assert_eq!(row.related_by.as_deref(), Some("centroid"));
     assert_eq!((row.owed, row.calls, row.saved), (0, 0, 2));
     assert_eq!(row.rationale.as_deref(), Some("latest"));
     fx.db.cleanup().await

@@ -813,6 +813,7 @@
    "memory.knowledge_body_learning_v": "knowledge",
    "memory.knowledge_body_mail_v": "knowledge",
    "memory.knowledge_body_session_v": "knowledge",
+   "memory.knowledge_body_work_thread_v": "knowledge",
    "memory.knowledge_revisions": "knowledge",
    "memory.knowledge_sources": "knowledge",
    "memory.lesson_file_conflicts": "knowledge",

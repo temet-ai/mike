@@ -110,8 +110,7 @@ async fn write_criteria(
          ON CONFLICT (thread_id) DO UPDATE SET
             criteria_text = EXCLUDED.criteria_text,
             parsed_at = now(),
-            parse_error = NULL,
-            embedding = NULL, embedding_model = NULL, embedded_at = NULL",
+            parse_error = NULL",
         thread_id,
         text,
     )

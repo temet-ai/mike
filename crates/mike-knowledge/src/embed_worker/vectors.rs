@@ -163,6 +163,7 @@ pub(super) async fn refresh_owed_session_vectors(
 ) -> Result<(usize, SessionVectorSweepOutcome), PersistError> {
     const BATCH: i64 = 64;
 
+    let filled = fill_session_centroids(persist, embedding_service).await?;
     let candidates = persist
         .knowledge()
         .list_sessions_needing_embedding(BATCH, &embedding_service.model_name())
@@ -195,7 +196,30 @@ pub(super) async fn refresh_owed_session_vectors(
             }
         }
     }
-    Ok((candidates.len(), outcome))
+    Ok((candidates.len() + filled, outcome))
+}
+
+async fn fill_session_centroids(
+    persist: &PersistHandle,
+    embedding_service: &EmbeddingService,
+) -> Result<usize, PersistError> {
+    const ROWS: i64 = 500;
+
+    let filled = persist
+        .knowledge()
+        .fill_session_centroids(&embedding_service.model_name(), ROWS)
+        .await?;
+    if filled > 0 {
+        log_session_centroids_filled(filled);
+    }
+    Ok(usize::try_from(filled).unwrap_or(usize::MAX))
+}
+
+fn log_session_centroids_filled(rows: u64) {
+    tracing::info!(
+        rows,
+        "embed_backfill: centroid added to session vectors from their stored chunks"
+    );
 }
 
 pub(super) async fn refresh_project_centroids(

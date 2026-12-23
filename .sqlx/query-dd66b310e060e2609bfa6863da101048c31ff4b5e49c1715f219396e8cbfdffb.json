@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT s.overview,k.topics,k.learnings,\n            (SELECT count(*) FROM state.session_judge_effects) AS \"owed!\",\n            (SELECT count(*) FROM state.session_calls) AS \"calls!\",\n            (SELECT count(*) FROM session_judges.verdicts WHERE session_id=s.id) AS \"saved!\",\n            (SELECT rationale FROM session_judges.verdicts WHERE id=k.verdict_id) AS \"rationale?\"\n         FROM sessions.sessions s JOIN memory.session_knowledge k ON k.session_id=s.session_uuid\n         WHERE s.session_uuid=$1",
+  "query": "SELECT s.overview,k.topics,k.learnings,k.related_by,\n            (SELECT count(*) FROM state.session_judge_effects) AS \"owed!\",\n            (SELECT count(*) FROM state.session_calls) AS \"calls!\",\n            (SELECT count(*) FROM session_judges.verdicts WHERE session_id=s.id) AS \"saved!\",\n            (SELECT rationale FROM session_judges.verdicts WHERE id=k.verdict_id) AS \"rationale?\"\n         FROM sessions.sessions s JOIN memory.session_knowledge k ON k.session_id=s.session_uuid\n         WHERE s.session_uuid=$1",
   "describe": {
     "columns": [
       {
@@ -38,24 +38,35 @@
       },
       {
         "ordinal": 3,
+        "name": "related_by",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memory.session_knowledge",
+            "name": "related_by"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
         "name": "owed!",
         "type_info": "Int8",
         "origin": "Expression"
       },
       {
-        "ordinal": 4,
+        "ordinal": 5,
         "name": "calls!",
         "type_info": "Int8",
         "origin": "Expression"
       },
       {
-        "ordinal": 5,
+        "ordinal": 6,
         "name": "saved!",
         "type_info": "Int8",
         "origin": "Expression"
       },
       {
-        "ordinal": 6,
+        "ordinal": 7,
         "name": "rationale?",
         "type_info": "Text",
         "origin": "Expression"
@@ -70,11 +81,12 @@
       true,
       false,
       false,
+      true,
       null,
       null,
       null,
       null
     ]
   },
-  "hash": "e055c2ea7ae55a74681237c87e1115956248ad7beb006093bf1be875b852ab30"
+  "hash": "dd66b310e060e2609bfa6863da101048c31ff4b5e49c1715f219396e8cbfdffb"
 }

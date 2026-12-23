@@ -9,12 +9,12 @@ pub async fn fetch_related_contexts(
     persist: &PersistHandle,
     session_uuid: Uuid,
     session_id: &str,
-    has_vector: bool,
+    comparable: bool,
 ) -> (Vec<Uuid>, Vec<RelatedSessionContext>) {
-    let neighbours = if has_vector {
+    let neighbours = if comparable {
         match persist
             .knowledge()
-            .nearest_sessions(session_uuid, 5, true, 0.5)
+            .nearest_sessions_by_centroid(session_uuid, 5, 0.5)
             .await
         {
             Ok(n) => n,

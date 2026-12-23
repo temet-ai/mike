@@ -292,9 +292,9 @@ model only through the lesson proposer, which is off unless `judge_lessons` is o
 
 ## Knowledge kinds
 
-Kinds of knowledge are data, not a fixed list. The eleven built-in kinds (`artifact`, `lesson`, `note`,
-`thread`, `thread_entry`, `question_answer`, `unmet_ask`, `correction`, `learning`, `mail`, `session`) can be
-switched off or retuned but not deleted. You can add another from a table in the capture database without a
+Kinds of knowledge are data, not a fixed list. The twelve built-in kinds (`artifact`, `lesson`, `note`,
+`thread`, `thread_entry`, `question_answer`, `unmet_ask`, `correction`, `learning`, `mail`, `session`,
+`work_thread`) can be switched off or retuned but not deleted. You can add another from a table in the capture database without a
 code change, on `/settings/knowledge` or through the inspect API, and `search_project_knowledge` finds its
 items like any other (reference `<kind>:<key>`, usable as the `kind` filter).
 
@@ -380,7 +380,8 @@ Claude and Codex:
 - `search_project_knowledge`: project UUID/path, text query, optional source `kind`,
   historical inclusion, and pagination. Sources are artifacts, Claude Code memory files
   (`memory`), project skills (`skill`), lessons, session notes, turns, comms threads
-  (`thread`), work threads (`work_thread`), and session memory: work-thread log entries
+  (`thread`), work threads (`work_thread`, found by words and, once the thread has a state, by
+  meaning), and session memory: work-thread log entries
   (`thread_entry`), answered seat questions (`question_answer`), the turn judge's unmet asks
   and corrections (`unmet_ask`, `correction`, from each turn's newest live verdict), session
   learnings (`learning`), session overviews (`session`: the judge's overview of about 500
