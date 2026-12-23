@@ -146,16 +146,11 @@ async fn id_before_time(
     caller: &Caller,
     from: DateTime<Utc>,
 ) -> Result<Option<i64>, AnswerError> {
-    let recent = persist
+    let first = persist
         .fleet()
-        .latest_change_events(&caller.checkout, &[], &[], HISTORY_READ)
+        .first_change_event_since(&caller.checkout, from)
         .await?;
-    Ok(recent
-        .iter()
-        .filter(|e| e.at >= from)
-        .map(|e| e.id)
-        .min()
-        .map(|first| first - 1))
+    Ok(first.map(|id| id - 1))
 }
 
 async fn prefixes_for(

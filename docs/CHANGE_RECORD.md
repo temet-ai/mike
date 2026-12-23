@@ -126,6 +126,8 @@ One route, `GET /api/changes?view=changes|standing|whose|mine|diff` (and `tail` 
   for the caller's own paths, for the paths it has read, for named paths, or for everything.
   Each line says who, when, how (an edit, from the shell, a commit), the commit when
   committed, and the notes, mail and check verdicts on those paths. Asking moves the place.
+  A named time, and the six hours of a first look, start at the first event of that time,
+  however many came after it; an answer that does not hold them all says `more`.
 - **`standing`**: for a fleet seat, its task and state, its own uncommitted paths, the head
   against the remote (how far ahead and behind), the latest check, and how many events wait past
   its place (counted up to 200), and the questions other seats have asked it that are still
