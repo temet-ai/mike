@@ -66,7 +66,7 @@ pub async fn merge_origin(repo: &str, branch: &str) -> Result<bool, String> {
         Err(why) => {
             let _ = git_said(repo, &["merge", "--abort"]).await;
             Err(format!(
-                "{theirs} holds commits this checkout does not, and they could not be merged in: {why}"
+                "origin/{branch} holds commits this checkout does not, and they could not be merged in: {why}"
             ))
         }
     }
