@@ -2,14 +2,15 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde_json::{Value, json};
 
-use crate::llm::decisions::env::Pace;
 use crate::llm::decisions::point::{Asked, Decider, noul, point_mode};
 use crate::llm::decisions::record::DecisionMode;
 use crate::llm::decisions::{Question, record::DecisionSubject};
 use crate::state::AppState;
 use crate::store::persistence::eval_repo::EvalPersist as _;
 use crate::store::persistence::improvement::repeats::PushbackPrompt;
-use crate::store::persistence::improvement::repeats_kept::{NewPairAnswer, PairAnswer};
+use crate::store::persistence::improvement::repeats_kept::{
+    AskedQuestion, NewPairAnswer, PairAnswer,
+};
 use crate::store::persistence::{PersistError, PersistHandle};
 
 pub(super) const POINT: &str = "repeats_group";
@@ -66,8 +67,11 @@ pub(super) fn questions(count: usize) -> BTreeMap<String, Question> {
     (0..count).map(|n| (question_key(n), question(n))).collect()
 }
 
-pub(super) fn asked_question() -> Value {
-    json!({ "question_set": QUESTION_SET, "question": question(0) })
+pub(super) fn asked_question() -> AskedQuestion {
+    AskedQuestion {
+        set: QUESTION_SET,
+        wording: json!(question(0)),
+    }
 }
 
 pub(super) fn state(group: &[(&PushbackPrompt, &PushbackPrompt)]) -> Value {
@@ -80,22 +84,23 @@ pub(super) fn state(group: &[(&PushbackPrompt, &PushbackPrompt)]) -> Value {
     })
 }
 
-pub(super) fn compose(asked: &Asked, count: usize) -> Option<Vec<f64>> {
-    if asked.failed() {
+pub(super) fn compose(asked: &Asked, count: usize) -> Option<Vec<Option<f64>>> {
+    if asked.error.is_some() || asked.answers.is_empty() {
         return None;
     }
-    (0..count).map(|n| asked.noul(&question_key(n))).collect()
+    Some((0..count).map(|n| asked.noul(&question_key(n))).collect())
 }
 
-fn applied_score(answers: &[f64]) -> f64 {
-    if answers.is_empty() {
+fn applied_score(answers: &[Option<f64>]) -> f64 {
+    let sure: Vec<f64> = answers
+        .iter()
+        .flatten()
+        .map(|p| if *p >= MIN_SAME { *p } else { 1.0 - *p })
+        .collect();
+    if sure.is_empty() {
         return 0.0;
     }
-    answers
-        .iter()
-        .map(|p| if *p >= MIN_SAME { *p } else { 1.0 - *p })
-        .sum::<f64>()
-        / answers.len() as f64
+    sure.iter().sum::<f64>() / sure.len() as f64
 }
 
 fn text_pair(a: &str, b: &str) -> (String, String) {
@@ -104,7 +109,7 @@ fn text_pair(a: &str, b: &str) -> (String, String) {
 }
 
 #[derive(Debug, Default)]
-pub(super) struct Answers(HashMap<(String, String), f64>);
+pub(super) struct Answers(HashMap<(String, String), Option<f64>>);
 
 impl Answers {
     pub(super) fn of(kept: Vec<PairAnswer>) -> Self {
@@ -115,7 +120,7 @@ impl Answers {
         answers
     }
 
-    fn add(&mut self, a: &str, b: &str, same: f64) {
+    fn add(&mut self, a: &str, b: &str, same: Option<f64>) {
         self.0.insert(text_pair(a, b), same);
     }
 
@@ -137,8 +142,12 @@ impl Answers {
             places.entry(&prompt.text).or_default().push(at);
         }
         let none = Vec::new();
-        for ((a, b), same) in &self.0 {
-            let value = if *same >= MIN_SAME { 1.0 } else { 0.0 };
+        let given = self
+            .0
+            .iter()
+            .filter_map(|(texts, same)| Some((texts, (*same)?)));
+        for ((a, b), same) in given {
+            let value = if same >= MIN_SAME { 1.0 } else { 0.0 };
             for &i in places.get(a.as_str()).unwrap_or(&none) {
                 for &j in places.get(b.as_str()).unwrap_or(&none) {
                     sim[i][j] = value;
@@ -211,11 +220,7 @@ impl Judge {
         threshold: f32,
         answers: &mut Answers,
     ) -> Result<(), PersistError> {
-        let mut pace = Pace::new(MAX_CALLS);
         for chunk in pairs.chunks(GROUP) {
-            if !pace.may_ask() {
-                break;
-            }
             let group: Vec<(&PushbackPrompt, &PushbackPrompt)> =
                 chunk.iter().map(|p| (kept[p.i], kept[p.j])).collect();
             let asked = decider
@@ -227,16 +232,16 @@ impl Judge {
                     json!({ "min_same": MIN_SAME, "cosine_threshold": threshold }),
                 )
                 .await;
-            pace.spent(&asked);
             let same = compose(&asked, group.len());
             let applied = if same.is_some() { "chosen" } else { "none" };
             let score = same.as_deref().map_or(0.0, applied_score);
             decider
                 .mark(&asked, asked.composed(json!({ "score": score })), applied)
                 .await;
-            if let Some(same) = same {
-                self.keep(&asked, &group, &same, answers).await?;
-            }
+            let Some(same) = same else {
+                break;
+            };
+            self.keep(&asked, &group, &same, answers).await?;
         }
         Ok(())
     }
@@ -245,7 +250,7 @@ impl Judge {
         &self,
         asked: &Asked,
         group: &[(&PushbackPrompt, &PushbackPrompt)],
-        same: &[f64],
+        same: &[Option<f64>],
         answers: &mut Answers,
     ) -> Result<(), PersistError> {
         let new: Vec<NewPairAnswer<'_>> = group

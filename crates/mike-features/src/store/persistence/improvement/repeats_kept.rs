@@ -8,14 +8,20 @@ use crate::store::persistence::PersistError;
 pub struct PairAnswer {
     pub text_a: String,
     pub text_b: String,
-    pub same: f64,
+    pub same: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct AskedQuestion {
+    pub set: &'static str,
+    pub wording: Value,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct NewPairAnswer<'a> {
     pub a: (i64, &'a str),
     pub b: (i64, &'a str),
-    pub same: f64,
+    pub same: Option<f64>,
 }
 
 impl NewPairAnswer<'_> {
@@ -40,7 +46,7 @@ pub struct KeptResult {
 impl crate::store::persistence::eval_repo::EvalDb<'_> {
     pub async fn repeat_pair_answers(
         self,
-        question: &Value,
+        question: &AskedQuestion,
         texts: &[String],
     ) -> Result<Vec<PairAnswer>, PersistError> {
         crate::metrics::time_db("repeat_pair_answers", async move {
@@ -48,11 +54,13 @@ impl crate::store::persistence::eval_repo::EvalDb<'_> {
                 PairAnswer,
                 "SELECT text_a, text_b, same
                    FROM eval.repeat_pair_answers
-                  WHERE question = $1
-                    AND text_a = ANY($2)
-                    AND text_b = ANY($2)
+                  WHERE question_set = $1
+                    AND question = $2
+                    AND text_a = ANY($3)
+                    AND text_b = ANY($3)
                   ORDER BY answered_at, turn_a_id, turn_b_id",
-                question,
+                question.set,
+                question.wording,
                 texts,
             )
             .fetch_all(&self.pool)
@@ -63,7 +71,7 @@ impl crate::store::persistence::eval_repo::EvalDb<'_> {
 
     pub async fn keep_repeat_pair_answers(
         self,
-        question: &Value,
+        question: &AskedQuestion,
         record_id: Option<i64>,
         answers: &[NewPairAnswer<'_>],
     ) -> Result<(), PersistError> {
@@ -72,17 +80,17 @@ impl crate::store::persistence::eval_repo::EvalDb<'_> {
         let turns_b: Vec<i64> = ordered.iter().map(|p| p.b.0).collect();
         let texts_a: Vec<String> = ordered.iter().map(|p| p.a.1.to_owned()).collect();
         let texts_b: Vec<String> = ordered.iter().map(|p| p.b.1.to_owned()).collect();
-        let same: Vec<f64> = ordered.iter().map(|p| p.same).collect();
+        let same: Vec<Option<f64>> = ordered.iter().map(|p| p.same).collect();
         crate::metrics::time_db("keep_repeat_pair_answers", async move {
             sqlx::query!(
                 "INSERT INTO eval.repeat_pair_answers
-                     (turn_a_id, turn_b_id, text_a, text_b, question, same, record_id)
-                 SELECT a.id, b.id, new.text_a, new.text_b, $5, new.same, $7
+                     (turn_a_id, turn_b_id, question_set, question, text_a, text_b, same, record_id)
+                 SELECT a.id, b.id, $7, $5, new.text_a, new.text_b, new.same, $8
                    FROM unnest($1::bigint[], $2::bigint[], $3::text[], $4::text[], $6::float8[])
                         AS new(turn_a, turn_b, text_a, text_b, same)
                    JOIN memory.operator_turns a ON a.id = new.turn_a
                    JOIN memory.operator_turns b ON b.id = new.turn_b
-                 ON CONFLICT (turn_a_id, turn_b_id) DO UPDATE
+                 ON CONFLICT (turn_a_id, turn_b_id, question_set) DO UPDATE
                     SET text_a = EXCLUDED.text_a, text_b = EXCLUDED.text_b,
                         question = EXCLUDED.question, same = EXCLUDED.same,
                         record_id = EXCLUDED.record_id, answered_at = now()",
@@ -90,8 +98,9 @@ impl crate::store::persistence::eval_repo::EvalDb<'_> {
                 &turns_b,
                 &texts_a,
                 &texts_b,
-                question,
-                &same,
+                question.wording,
+                &same as &[Option<f64>],
+                question.set,
                 record_id,
             )
             .execute(&self.pool)

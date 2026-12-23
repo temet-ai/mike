@@ -81,16 +81,8 @@ impl Shape {
         }
     }
 
-    fn of_the_page(weeks: i64) -> Self {
-        Self {
-            weeks,
-            min_count: DEFAULT_MIN_COUNT,
-            threshold: DEFAULT_THRESHOLD,
-        }
-    }
-
     fn is_kept(self) -> bool {
-        self == Self::of_the_page(self.weeks)
+        self == Self::asked_for(&RepeatsQuery::default())
     }
 
     fn made(self, response: &RepeatsResponse) -> bool {

@@ -4,7 +4,7 @@ use serde_json::json;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::{NewPairAnswer, PairAnswer};
+use super::{AskedQuestion, NewPairAnswer, PairAnswer};
 use crate::store::persistence::eval_repo::EvalPersist as _;
 use crate::store::persistence::test_support::{
     acquire_ephemeral_db, seed_project, seed_session_turns,
@@ -40,7 +40,11 @@ async fn pair_answer_counts_until_a_text_or_the_question_changes() -> anyhow::Re
     };
     let persist = db.persist().await?;
     let (first, second) = two_turns(persist.pool()).await?;
-    let question = json!({"question": "the same request?"});
+    let question = |set, wording: &str| AskedQuestion {
+        set,
+        wording: json!(wording),
+    };
+    let asked = question("v1", "the same request?");
     let texts = ["push it".to_owned(), "send it off".to_owned()];
     let answer = |text, same| NewPairAnswer {
         a: (second, text),
@@ -50,28 +54,32 @@ async fn pair_answer_counts_until_a_text_or_the_question_changes() -> anyhow::Re
     let gone = NewPairAnswer {
         a: (first, "push it"),
         b: (i64::MAX, "a message that was deleted"),
-        same: 0.4,
+        same: Some(0.4),
     };
 
     let eval = persist.eval();
-    eval.keep_repeat_pair_answers(&question, None, &[answer("send it off", 0.9), gone])
+    eval.keep_repeat_pair_answers(&asked, None, &[answer("send it off", Some(0.9)), gone])
         .await?;
-    let kept = eval.repeat_pair_answers(&question, &texts).await?;
-    let other_question = eval
-        .repeat_pair_answers(&json!({"question": "reworded"}), &texts)
+    let reworded = question("v1", "one and the same request?");
+    let after_rewording = eval.repeat_pair_answers(&reworded, &texts).await?;
+    let newer = question("v2", "the same request?");
+    eval.keep_repeat_pair_answers(&newer, None, &[answer("send it off", None)])
         .await?;
-    eval.keep_repeat_pair_answers(&question, None, &[answer("send it off now", 0.2)])
+    let kept = eval.repeat_pair_answers(&asked, &texts).await?;
+    let by_the_newer = eval.repeat_pair_answers(&newer, &texts).await?;
+    eval.keep_repeat_pair_answers(&asked, None, &[answer("send it off now", Some(0.2))])
         .await?;
-    let after_the_text_changed = eval.repeat_pair_answers(&question, &texts).await?;
+    let after_the_text_changed = eval.repeat_pair_answers(&asked, &texts).await?;
     db.cleanup().await?;
 
-    let expected = PairAnswer {
+    let expected = |same| PairAnswer {
         text_a: "push it".to_owned(),
         text_b: "send it off".to_owned(),
-        same: 0.9,
+        same,
     };
-    assert_eq!(kept, [expected]);
-    assert_eq!(other_question, []);
+    assert_eq!(kept, [expected(Some(0.9))]);
+    assert_eq!(by_the_newer, [expected(None)]);
+    assert_eq!(after_rewording, []);
     assert_eq!(after_the_text_changed, []);
     Ok(())
 }

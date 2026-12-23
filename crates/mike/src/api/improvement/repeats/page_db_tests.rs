@@ -15,22 +15,34 @@ use crate::store::persistence::test_support::{
 };
 
 const CENTRE: [f32; 4] = [1.0, 0.0, 0.0, 0.0];
-const NEAR: [f32; 4] = [0.84, 0.542_586, 0.0, 0.0];
-const OPPOSITE: [f32; 4] = [0.84, -0.542_586, 0.0, 0.0];
-const ASIDE: [f32; 4] = [0.84, 0.0, 0.542_586, 0.0];
+const NEAR: [f32; 4] = [0.8, 0.6, 0.0, 0.0];
+const OPPOSITE: [f32; 4] = [0.8, -0.6, 0.0, 0.0];
+const ASIDE: [f32; 4] = [0.8, 0.0, 0.6, 0.0];
 
-struct SaysSame {
+#[derive(Default)]
+struct Model {
     after: Duration,
+    refuses: Option<&'static str>,
 }
 
-impl Respond for SaysSame {
+impl Respond for Model {
     fn respond(&self, request: &Request) -> ResponseTemplate {
         let body: Value = serde_json::from_slice(&request.body).unwrap_or_default();
-        let answers: serde_json::Map<String, Value> = body["questions"]
-            .as_object()
+        let answers: serde_json::Map<String, Value> = body["state"]["pairs"]
+            .as_array()
             .into_iter()
             .flatten()
-            .map(|(name, _)| (name.clone(), json!({"type": "noul", "noul": 0.95})))
+            .map(|pair| {
+                let is_refused = self
+                    .refuses
+                    .is_some_and(|text| pair["message_a"] == text || pair["message_b"] == text);
+                let answer = if is_refused {
+                    json!({"type": "refusal"})
+                } else {
+                    json!({"type": "noul", "noul": 0.95})
+                };
+                (format!("pair_{}", pair["pair"]), answer)
+            })
             .collect();
         ResponseTemplate::new(200)
             .set_delay(self.after)
@@ -49,16 +61,14 @@ struct World {
 }
 
 impl World {
-    async fn with_three_messages(answers_after: Duration) -> anyhow::Result<Option<Self>> {
+    async fn with_three_messages(model: Model) -> anyhow::Result<Option<Self>> {
         let Some(db) = acquire_ephemeral_db().await? else {
             return Ok(None);
         };
         let jev = MockServer::start().await;
         Mock::given(method("POST"))
             .and(path("/alpha/decisions"))
-            .respond_with(SaysSame {
-                after: answers_after,
-            })
+            .respond_with(model)
             .mount(&jev)
             .await;
         let state = mike_on(&db, &jev).await?;
@@ -136,6 +146,28 @@ impl World {
         Ok(())
     }
 
+    async fn answers_kept(&self) -> anyhow::Result<(i64, i64)> {
+        let persist = self
+            .state
+            .persist()
+            .ok_or_else(|| anyhow::anyhow!("no database"))?;
+        Ok(
+            sqlx::query_as("SELECT count(*), count(same) FROM eval.repeat_pair_answers")
+                .fetch_one(persist.pool())
+                .await?,
+        )
+    }
+
+    async fn model_was_asked(&self) -> anyhow::Result<()> {
+        tokio::time::timeout(Duration::from_secs(20), async {
+            while self.model_calls().await == 0 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await?;
+        Ok(())
+    }
+
     async fn last_result_ages_by_two_days(&self) -> anyhow::Result<()> {
         let persist = self
             .state
@@ -200,12 +232,18 @@ async fn settled(state: &AppState) {
 
 #[tokio::test]
 async fn page_when_the_model_has_not_answered_yet_is_already_there() -> anyhow::Result<()> {
-    let Some(world) = World::with_three_messages(Duration::from_secs(600)).await? else {
+    let Some(world) = World::with_three_messages(Model {
+        after: Duration::from_secs(600),
+        ..Model::default()
+    })
+    .await?
+    else {
         return Ok(());
     };
 
     let shown = page(&world.state, 12).await?;
     let calls_that_ended = world.recorded_calls().await?;
+    world.model_was_asked().await?;
     world.close().await?;
 
     assert_eq!(shown["turns"], 3);
@@ -215,7 +253,7 @@ async fn page_when_the_model_has_not_answered_yet_is_already_there() -> anyhow::
 
 #[tokio::test]
 async fn pair_judged_once_is_not_judged_again() -> anyhow::Result<()> {
-    let Some(world) = World::with_three_messages(Duration::ZERO).await? else {
+    let Some(world) = World::with_three_messages(Model::default()).await? else {
         return Ok(());
     };
 
@@ -234,7 +272,7 @@ async fn pair_judged_once_is_not_judged_again() -> anyhow::Result<()> {
 
 #[tokio::test]
 async fn old_result_is_shown_at_once_and_renewed_by_one_of_two_mikes() -> anyhow::Result<()> {
-    let Some(world) = World::with_three_messages(Duration::ZERO).await? else {
+    let Some(world) = World::with_three_messages(Model::default()).await? else {
         return Ok(());
     };
     let other = world.another_mike().await?;
@@ -260,5 +298,52 @@ async fn old_result_is_shown_at_once_and_renewed_by_one_of_two_mikes() -> anyhow
         calls, 2,
         "one call for the first three messages, one for the new one"
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn pair_the_model_refuses_is_asked_once_and_costs_no_other_answer() -> anyhow::Result<()> {
+    let Some(world) = World::with_three_messages(Model {
+        refuses: Some("the log belongs on a single page"),
+        ..Model::default()
+    })
+    .await?
+    else {
+        return Ok(());
+    };
+
+    page(&world.state, 12).await?;
+    settled(&world.state).await;
+    let kept = world.answers_kept().await?;
+    world.last_result_ages_by_two_days().await?;
+    page(&world.state, 12).await?;
+    settled(&world.state).await;
+    let calls = world.model_calls().await;
+    world.close().await?;
+
+    assert_eq!(kept, (2, 1), "two pairs, one with an answer");
+    assert_eq!(calls, 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn answers_in_shadow_mode_are_kept_and_change_no_group() -> anyhow::Result<()> {
+    let Some(world) = World::with_three_messages(Model::default()).await? else {
+        return Ok(());
+    };
+    let mut settings = (*world.state.in_force.settings()).clone();
+    settings
+        .decisions_point_modes
+        .insert("repeats_group".to_owned(), "shadow".to_owned());
+    world.state.in_force.set_settings(settings);
+
+    page(&world.state, 12).await?;
+    settled(&world.state).await;
+    let shown = page(&world.state, 12).await?;
+    let kept = world.answers_kept().await?;
+    world.close().await?;
+
+    assert_eq!(kept, (2, 2));
+    assert_eq!(shown["groups"], json!([]));
     Ok(())
 }

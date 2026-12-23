@@ -5,15 +5,16 @@
 SET LOCAL lock_timeout = '2s';
 
 CREATE TABLE eval.repeat_pair_answers (
-    turn_a_id   bigint           NOT NULL REFERENCES memory.operator_turns (id) ON DELETE CASCADE,
-    turn_b_id   bigint           NOT NULL REFERENCES memory.operator_turns (id) ON DELETE CASCADE,
-    text_a      text             NOT NULL,
-    text_b      text             NOT NULL,
-    question    jsonb            NOT NULL,
-    same        double precision NOT NULL CHECK (same BETWEEN 0 AND 1),
-    record_id   bigint,
-    answered_at timestamptz      NOT NULL DEFAULT now(),
-    PRIMARY KEY (turn_a_id, turn_b_id),
+    turn_a_id    bigint           NOT NULL REFERENCES memory.operator_turns (id) ON DELETE CASCADE,
+    turn_b_id    bigint           NOT NULL REFERENCES memory.operator_turns (id) ON DELETE CASCADE,
+    question_set text             NOT NULL,
+    question     jsonb            NOT NULL,
+    text_a       text             NOT NULL,
+    text_b       text             NOT NULL,
+    same         double precision CHECK (same BETWEEN 0 AND 1),
+    record_id    bigint,
+    answered_at  timestamptz      NOT NULL DEFAULT now(),
+    PRIMARY KEY (turn_a_id, turn_b_id, question_set),
     CHECK (turn_a_id < turn_b_id)
 );
 CREATE INDEX idx_repeat_pair_answers_turn_b ON eval.repeat_pair_answers (turn_b_id);
@@ -21,7 +22,9 @@ CREATE INDEX idx_repeat_pair_answers_turn_b ON eval.repeat_pair_answers (turn_b_
 COMMENT ON TABLE eval.repeat_pair_answers IS
     'Whether two messages of the operator ask for the same thing, as a model answered it. An answer counts for these two texts, in whatever turn they stand, until a text or the question changes.';
 COMMENT ON COLUMN eval.repeat_pair_answers.question IS
-    'The question set and the question as it was put to the model. Another question makes the answer invalid.';
+    'The question as it was put to the model. Another question makes the answer invalid.';
+COMMENT ON COLUMN eval.repeat_pair_answers.same IS
+    'How sure the model is that both ask for the same thing. NULL when it was asked and gave no answer for this pair, so that it is not asked for ever.';
 COMMENT ON COLUMN eval.repeat_pair_answers.record_id IS
     'decisions.records.id of the call that answered.';
 
@@ -36,7 +39,7 @@ CREATE TABLE eval.repeat_results (
 );
 
 COMMENT ON TABLE eval.repeat_results IS
-    'The last result of GET /api/improvement/repeats for each number of weeks. The page is answered from it and a renewal runs behind.';
+    'The last result of GET /api/improvement/repeats for the number of weeks the page shows. The page is answered from it and a renewal runs behind.';
 COMMENT ON COLUMN eval.repeat_results.claim IS
     'Counts the renewals. A renewal stores its result only while its own number is the newest, so one mike at a time does the work.';
 COMMENT ON COLUMN eval.repeat_results.claimed_until IS

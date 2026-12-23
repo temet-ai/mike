@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT text_a, text_b, same\n                   FROM eval.repeat_pair_answers\n                  WHERE question = $1\n                    AND text_a = ANY($2)\n                    AND text_b = ANY($2)\n                  ORDER BY answered_at, turn_a_id, turn_b_id",
+  "query": "SELECT text_a, text_b, same\n                   FROM eval.repeat_pair_answers\n                  WHERE question_set = $1\n                    AND question = $2\n                    AND text_a = ANY($3)\n                    AND text_b = ANY($3)\n                  ORDER BY answered_at, turn_a_id, turn_b_id",
   "describe": {
     "columns": [
       {
@@ -39,6 +39,7 @@
     ],
     "parameters": {
       "Left": [
+        "Text",
         "Jsonb",
         "TextArray"
       ]
@@ -46,8 +47,8 @@
     "nullable": [
       false,
       false,
-      false
+      true
     ]
   },
-  "hash": "76169578b740df2091bb54c471e43a531540fa7f93b19d4f790ffb8a540cdff9"
+  "hash": "65aabf06cdd2fe000ab730fea8033f6e3554c574a8559e53fbb79e02a16604e3"
 }
