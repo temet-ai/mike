@@ -75,7 +75,7 @@ impl Fixture {
                 turn_type_id, turn_origin_id, request_envelope, created_at
              )
              SELECT $1, $2, rm.id, '/v1/messages', false, 0, false, rs.id,
-                    '{"thinking_enabled": false}'::jsonb,
+                    jsonb_build_object('thinking_enabled', false),
                     '', '', rtt.id, rto.id, $3, $4
              FROM requests.methods rm, requests.statuses rs,
                   requests.turn_types rtt, requests.turn_origins rto
