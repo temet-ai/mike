@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::pin::pin;
 
 use anyhow::Context as _;
@@ -18,7 +18,6 @@ use super::data::{Lesson, Turn, TurnRequest};
 use super::steps::{StepTexts, captured_call, step_texts};
 
 const READS_AT_ONCE: usize = 4;
-const GIVEN_AT_ONCE: usize = 10;
 const QUERY_PROMPTS: usize = 3;
 const MODEL: &str = "replay";
 const EMBED_HELP: &str = "the embedding service gave no vector; --words-only leaves it out, \
@@ -27,6 +26,7 @@ const EMBED_HELP: &str = "the embedding service gave no vector; --words-only lea
 pub struct Replay {
     pub persist: PersistHandle,
     pub embedder: Option<EmbeddingService>,
+    pub limit: usize,
     pub lessons: Vec<Lesson>,
 }
 
@@ -55,6 +55,7 @@ pub struct Seen {
     pub tool_steps: usize,
     pub mistake_named: bool,
     pub ranks: BTreeMap<Column, usize>,
+    pub given: BTreeSet<Column>,
     pub passed: BTreeMap<Column, usize>,
 }
 
@@ -160,6 +161,8 @@ impl Replay {
         let asked = self.asked(requests, &turn.session).await?;
         let pool = self.pool(turn, covering);
         let with_vectors = self.with_vectors(&pool).await;
+        let everything: Vec<&InjectableLesson> =
+            pool.iter().map(|lesson| &lesson.injectable).collect();
         let words = LessonRelevance::default();
         let mut given: HashMap<Column, HashSet<i64>> = HashMap::new();
         let mut seen = Seen {
@@ -172,15 +175,20 @@ impl Replay {
                 let text = text_of(request);
                 self.embed(&with_vectors, &text).await?;
                 for (scoring, relevance) in [&with_vectors, &words].into_iter().enumerate() {
-                    let given = given.entry((query, scoring)).or_default();
-                    let left: Vec<&InjectableLesson> = pool
+                    let at = (query, scoring);
+                    let given = given.entry(at).or_default();
+                    let left: Vec<&InjectableLesson> = everything
                         .iter()
-                        .map(|lesson| &lesson.injectable)
+                        .copied()
                         .filter(|lesson| !given.contains(&lesson.id))
                         .collect();
-                    let chosen = picked(relevance, &left, &turn.session, &text);
-                    seen.note((query, scoring), &chosen, covering, request.is_tool_loop);
-                    given.extend(chosen.into_iter().filter(|id| Some(*id) != covering));
+                    let pick = |from: &[&InjectableLesson]| {
+                        picked(relevance, from, &turn.session, &text, self.limit)
+                    };
+                    let now_given = pick(&left);
+                    seen.rank(at, &pick(&everything), covering);
+                    seen.give(at, &now_given, covering, request.is_tool_loop);
+                    given.extend(now_given);
                 }
             }
         }
@@ -189,12 +197,18 @@ impl Replay {
 }
 
 impl Seen {
-    fn note(&mut self, at: Column, chosen: &[i64], covering: Option<i64>, is_tool_loop: bool) {
-        if let Some(rank) = covering.and_then(|id| chosen.iter().position(|chosen| *chosen == id)) {
+    fn rank(&mut self, at: Column, ranked: &[i64], covering: Option<i64>) {
+        if let Some(rank) = covering.and_then(|id| ranked.iter().position(|ranked| *ranked == id)) {
             let best = self.ranks.entry(at).or_insert(rank);
             *best = rank.min(*best);
         }
-        if is_tool_loop && !chosen.is_empty() {
+    }
+
+    fn give(&mut self, at: Column, given: &[i64], covering: Option<i64>, is_tool_loop: bool) {
+        if covering.is_some_and(|id| given.contains(&id)) {
+            self.given.insert(at);
+        }
+        if is_tool_loop && !given.is_empty() {
             *self.passed.entry(at).or_default() += 1;
         }
     }
@@ -235,6 +249,7 @@ pub fn picked(
     lessons: &[&InjectableLesson],
     session: &str,
     query: &str,
+    limit: usize,
 ) -> Vec<i64> {
     if query.trim().is_empty() {
         return Vec::new();
@@ -245,7 +260,7 @@ pub fn picked(
             Ask {
                 session,
                 query,
-                limit: GIVEN_AT_ONCE,
+                limit,
                 audience: SessionAudience::Operator,
             },
         )

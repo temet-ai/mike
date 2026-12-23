@@ -147,9 +147,13 @@ fn work_of(
     asked: &HashMap<i64, Vec<TurnRequest>>,
 ) -> anyhow::Result<Work> {
     let turn = turns.get(&pair.turn).context("no such turn")?.clone();
+    let lesson = lessons
+        .iter()
+        .find(|lesson| lesson.injectable.id == pair.lesson)
+        .context("no such lesson, or it is one of an agent's own")?;
     ensure!(
-        lessons.iter().any(|l| l.injectable.id == pair.lesson),
-        "no such lesson, or it is one of an agent's own"
+        lesson.for_the_operator(),
+        "the lesson is for a stage role, and the replay asks as the operator's session"
     );
     let requests = asked.get(&pair.turn).cloned().unwrap_or_default();
     if let Some(mistake) = pair.last_request() {
@@ -207,9 +211,11 @@ async fn replay(args: &Args, persist: PersistHandle) -> anyhow::Result<()> {
             }
         })
         .collect();
+    let limit = data::lessons_at_once(&persist).await?;
     let replay = Arc::new(Replay {
         persist,
         embedder,
+        limit,
         lessons,
     });
     let covered = replayed(&replay, covered).await?;
@@ -259,8 +265,9 @@ fn print_table(args: &Args, covered: &[Seen], plain: &[Seen]) {
     let replayed = covered.iter().filter(|seen| seen.requests > 0).count();
     let steps: usize = plain.iter().map(|seen| seen.tool_steps).sum();
     println!(
-        "{} accepted turns with {steps} tool steps stand for the requests with nothing to cover. A lesson \
-counts there once a turn, as mike gives it once.\n",
+        "{} accepted turns with {steps} tool steps stand for the requests with nothing to cover. Mike gives a \
+lesson once a turn, so Given and the last column leave out the ones given on an earlier request. The \
+ranks are among all lessons.\n",
         plain.len()
     );
     println!(
@@ -283,7 +290,10 @@ counts there once a turn, as mike gives it once.\n",
                 "| {name} | {by} | {} of {replayed} | {} of {replayed} | {} of {replayed} | {passed} of {steps} ({:.1}%) |",
                 within(1),
                 within(3),
-                ranks.len(),
+                covered
+                    .iter()
+                    .filter(|seen| seen.given.contains(&at))
+                    .count(),
                 share(passed, steps)
             );
         }

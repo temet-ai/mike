@@ -4,7 +4,10 @@ use std::path::Path;
 use anyhow::{Context as _, bail};
 use chrono::{DateTime, Utc};
 use mike_lessons::analysis::embeddings::{ALLOW_REMOTE_SETTING, EmbeddingConfig, EmbeddingService};
+use mike_lessons::features_settings::RemindersOverlay;
+use mike_lessons::features_settings::overlay::apply_overlay;
 use mike_lessons::lesson_cache::{InjectableLesson, LessonAudience, LessonRoute};
+use mike_lessons::settings::FeatureOverlays;
 use mike_lessons::store::persistence::PersistHandle;
 use serde::{Deserialize, Serialize};
 
@@ -116,6 +119,10 @@ impl Lesson {
         }
     }
 
+    pub fn for_the_operator(&self) -> bool {
+        !matches!(self.injectable.audience, Some(LessonAudience::StageRole(_)))
+    }
+
     pub fn offered_to(&self, turn: &Turn) -> bool {
         self.route == INJECTION && self.in_force_for(turn)
     }
@@ -153,6 +160,14 @@ pub async fn embedder(
         bail!("{reason}; --words-only leaves the embedding service out");
     }
     Ok(service)
+}
+
+pub async fn lessons_at_once(persist: &PersistHandle) -> anyhow::Result<usize> {
+    let mut overlays = FeatureOverlays::default();
+    for (key, value) in &persist.fetch_settings().await? {
+        apply_overlay(&mut overlays, key, value);
+    }
+    Ok(overlays.get::<RemindersOverlay>().max_lessons_to_inject)
 }
 
 pub async fn lessons(

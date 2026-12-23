@@ -24,7 +24,7 @@ fn nearest<'a>(turn: &'a Turn, lessons: &'a [Lesson]) -> Option<Nearest<'a>> {
         .map(|lesson| &lesson.injectable)
         .collect();
     let words = LessonRelevance::default();
-    let id = *picked(&words, &pool, &turn.session, correction).first()?;
+    let id = *picked(&words, &pool, &turn.session, correction, 1).first()?;
     let lesson = pool.iter().find(|lesson| lesson.id == id)?;
     Some(Nearest {
         pair: Pair {
