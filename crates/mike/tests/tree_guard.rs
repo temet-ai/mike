@@ -48,7 +48,7 @@ fn label_host() -> String {
 #[test]
 fn session_tree_and_hostname_rules_hold() -> Result<()> {
     let root = Path::new("../..");
-    let tree = walk::load(&root)?;
+    let tree = walk::load(root)?;
     let listing = Listing::load(Path::new("tests/tree_guard.toml"))?;
     let scans = tree
         .rust
