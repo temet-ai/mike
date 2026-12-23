@@ -5046,6 +5046,11 @@ identifier, in `CREATE TABLE` or in an `INSERT` column list.
 **Indexes:** `idx_lesson_proposal_evidence_lesson` on `lesson_id WHERE NOT NULL`;
 `idx_lesson_proposal_evidence_turn` on `operator_turn_id`.
 
+**View `memory.lesson_backers_v`** (`lesson_id`, `holder_id`): the lessons whose evidence counts for
+a lesson when it is promoted. That is the lesson itself, one it replaced or refined when it was
+written, and the other rules rewritten from the same text. A row of evidence is kept once, with one
+lesson: when the shape pass rewrites a long lesson into several rules, the first of them holds it.
+
 ### `memory.lesson_proposal_jobs`
 
 Added in `20261005000000_learning_proposal_queue.sql`. One durable replay job per verdict or, since
