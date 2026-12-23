@@ -230,7 +230,8 @@ hour="${DEPLOY_HOUR:-$(date +%H)}"
 if [ -x "$checkout/scripts/warm-checkouts" ] && (( 10#$hour >= 6 && 10#$hour < 22 )); then
   echo "==> omit: by day the tests of ${pulled:0:9} are left to the first checkout that needs them"
 elif [ -x "$checkout/scripts/warm-checkouts" ]; then
-  if systemd-run --user --quiet --collect --unit="$warm_unit" --setenv=PATH="$PATH" "$checkout/scripts/warm-checkouts" "$pulled"; then
+  # In the builds' own slice a build gets no scope of its own (build-gate.sh), so it ends with the unit.
+  if systemd-run --user --quiet --collect --unit="$warm_unit" --slice=build-work.slice --setenv=PATH="$PATH" "$checkout/scripts/warm-checkouts" "$pulled"; then
     echo "==> omit: compiling the tests of ${pulled:0:9} for its other checkouts (log ~/.local/state/mike/warm-checkouts.log)"
   else
     echo "==> omit: could not start compiling the tests of ${pulled:0:9}; the next new checkout compiles them itself"
