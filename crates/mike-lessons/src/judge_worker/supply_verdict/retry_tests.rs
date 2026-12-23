@@ -205,10 +205,7 @@ pub(super) async fn pending(f: &Fixture) -> anyhow::Result<PendingVerdict> {
             1,
             now - Duration::days(14),
             now,
-            &PendingSessions::of(
-                crate::session_state::actors::EVERY_KIND,
-                now - Duration::days(14),
-            ),
+            &PendingSessions::of(crate::session_state::actors::EVERY_KIND),
         )
         .await?
         .pop()

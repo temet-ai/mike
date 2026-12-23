@@ -330,7 +330,7 @@ impl<'a, J: SupplyJudge> JevJudge<'a, J> {
                 json!({"purpose": purpose.actor()}),
             )
             .await;
-        if asked.failed() {
+        if asked.next_would_fail() {
             self.tripped.store(true, Ordering::Relaxed);
         }
         let composed = compose(&asked, has_next_message(item));

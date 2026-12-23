@@ -8,11 +8,8 @@ use crate::store::persistence::test_support::{
 };
 use crate::store::persistence::{PersistError, PersistHandle};
 
-pub fn any_session(now: chrono::DateTime<Utc>) -> PendingSessions {
-    PendingSessions::of(
-        crate::session_state::actors::EVERY_KIND,
-        now - Duration::days(14),
-    )
+pub fn any_session() -> PendingSessions {
+    PendingSessions::of(crate::session_state::actors::EVERY_KIND)
 }
 
 pub struct Fixture {
@@ -262,7 +259,7 @@ async fn pending_verdict_full_batch_takes_the_newest_of_each_kind() -> anyhow::R
     let pending = f
         .handle
         .lessons()
-        .supplied_items_pending_verdict(2, now - Duration::days(14), now, &any_session(now))
+        .supplied_items_pending_verdict(2, now - Duration::days(14), now, &any_session())
         .await?;
     assert_eq!(pending.len(), 2);
     assert!(pending.iter().any(|p| p.item_kind == "card"));
@@ -285,7 +282,7 @@ async fn verdicts_figures_and_hand_sample_count_ignored_items_as_cost() -> anyho
     let pending = f
         .handle
         .lessons()
-        .supplied_items_pending_verdict(10, now - Duration::days(14), now, &any_session(now))
+        .supplied_items_pending_verdict(10, now - Duration::days(14), now, &any_session())
         .await?;
     assert_eq!(pending.len(), 2);
     for (item, verdict) in pending.iter().zip(["used", "ignored"]) {
@@ -307,7 +304,7 @@ async fn verdicts_figures_and_hand_sample_count_ignored_items_as_cost() -> anyho
     let left = f
         .handle
         .lessons()
-        .supplied_items_pending_verdict(10, now - Duration::days(14), now, &any_session(now))
+        .supplied_items_pending_verdict(10, now - Duration::days(14), now, &any_session())
         .await?;
     assert!(left.is_empty());
 
@@ -378,7 +375,7 @@ async fn pending_verdicts_proxy_card_repeated_in_turn_picks_one_row() -> anyhow:
     let pending = f
         .handle
         .lessons()
-        .supplied_items_pending_verdict(10, now - Duration::days(14), now, &any_session(now))
+        .supplied_items_pending_verdict(10, now - Duration::days(14), now, &any_session())
         .await?;
     let cards: Vec<_> = pending.iter().filter(|p| p.item_kind == "card").collect();
     assert_eq!(cards.len(), 1, "{pending:?}");
@@ -411,7 +408,7 @@ async fn pending_verdicts_skips_sibling_of_judged_pair() -> anyhow::Result<()> {
     let pending = f
         .handle
         .lessons()
-        .supplied_items_pending_verdict(10, now - Duration::days(14), now, &any_session(now))
+        .supplied_items_pending_verdict(10, now - Duration::days(14), now, &any_session())
         .await?;
     assert!(pending.iter().all(|p| p.item_kind != "card"), "{pending:?}");
     Ok(())
