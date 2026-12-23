@@ -780,7 +780,19 @@ reason = "compiled regex constant"
 
 [[store]]
 file = "crates/mike-code/src/wiring/names.rs"
+name = "BOUND_NAME"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-code/src/wiring/names.rs"
 name = "INTERPOLATED_NAME"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-code/src/wiring/names.rs"
+name = "PARAMETER_LIST"
 kind = "local"
 reason = "compiled regex constant"
 

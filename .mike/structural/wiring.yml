@@ -154,8 +154,9 @@ rules:
       - text: '(/api/[A-Za-z0-9_\-][A-Za-z0-9_\-./{}]*[A-Za-z0-9_}/]|/api/[A-Za-z0-9_\-])'
         scope: ["frontend/src/", "crates/", "scripts/", "mods/", "services/"]
         except: ["/api/manifest", "/part.rs", "route_manifest.rs"]
-      # A route an agent, a skill or the user guide tells its reader to ask for.
-      - text: '(/api/[A-Za-z0-9_\-][A-Za-z0-9_\-./{}]*[A-Za-z0-9_}/]|/api/[A-Za-z0-9_\-])'
+      # A route an agent, a skill or the user guide tells its reader to ask for. Only a whole path
+      # counts: a sentence about "routes under /api/x/" asks for none of them.
+      - text: '(/api/[A-Za-z0-9_\-](?:[A-Za-z0-9_\-./{}]*[A-Za-z0-9_}])?)'
         scope: [".claude/agents/", ".claude/skills/", "docs/user-guide/"]
       # The setup client's base address already ends in /api: "{}/settings/{key}".
       - text: '"\{\}(/[a-z][A-Za-z0-9_\-./{}]*)"'

@@ -229,6 +229,58 @@ fn a_constant_with_two_values_in_one_file_is_not_followed() -> Result<()> {
 }
 
 #[test]
+fn a_constant_whose_name_is_bound_again_in_the_file_is_not_followed() -> Result<()> {
+    for rebound in [
+        "const tables = (path: string) => `${path}/tables`;\n",
+        "function tables(path: string, limit: number): string {\n\treturn `${path}/tables`;\n}\n",
+        "let path = pick();\nconst a = `${path}/tables`;\n",
+    ] {
+        let source = format!("const path = '/api/kinds';\n{rebound}");
+        let left = unconsumed(&[("frontend/src/lib/api/kinds.ts", &source)])?;
+        assert!(
+            left.contains(&"/api/kinds/tables".to_owned()),
+            "{rebound}: {left:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_commented_out_constant_is_not_followed() -> Result<()> {
+    let left = unconsumed(&[(
+        "frontend/src/lib/api/kinds.ts",
+        "// const BASE = '/api/kinds';\nconst a = `${BASE}/tables`;\n",
+    )])?;
+    assert!(left.contains(&"/api/kinds/tables".to_owned()), "{left:?}");
+    Ok(())
+}
+
+#[test]
+fn a_path_inside_an_inline_test_module_is_not_a_call() -> Result<()> {
+    let left = unconsumed(&[(
+        "crates/demo/src/client.rs",
+        "pub const TABLES: &str = \"/api/kinds/tables\";\n#[cfg(test)]\nmod tests {\n    const STOP: &str = \"/api/kinds/k1/stop\";\n}\n",
+    )])?;
+    assert!(!left.contains(&"/api/kinds/tables".to_owned()), "{left:?}");
+    assert!(left.contains(&"/api/kinds/{}/stop".to_owned()), "{left:?}");
+    Ok(())
+}
+
+#[test]
+fn a_path_prefix_in_the_user_guide_is_not_a_call() -> Result<()> {
+    let left = unconsumed(&[(
+        "docs/user-guide/kinds.md",
+        "Routes under `/api/kinds/` and `/api/links/{id}/` answer JSON.\n",
+    )])?;
+    assert!(left.contains(&"/api/kinds/tables".to_owned()), "{left:?}");
+    assert!(
+        left.contains(&"/api/links/{}/confirm".to_owned()),
+        "{left:?}"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_placeholder_for_a_fixed_segment_is_a_call_when_no_route_has_that_exact_path() -> Result<()> {
     let left = unconsumed(&[(
         "frontend/src/lib/api/links.ts",

@@ -1,5 +1,5 @@
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
 use regex::{Captures, Regex};
@@ -26,6 +26,22 @@ static INTERPOLATED_NAME: LazyLock<Regex> = LazyLock::new(|| match Regex::new(r"
     Err(e) => panic!("invalid static interpolation pattern: {e}"),
 });
 
+static BOUND_NAME: LazyLock<Regex> =
+    LazyLock::new(
+        || match Regex::new(r"\b(?:const|let|var)\s+(\w+)|(\w+)\s*=>") {
+            Ok(re) => re,
+            Err(e) => panic!("invalid static binding pattern: {e}"),
+        },
+    );
+
+static PARAMETER_LIST: LazyLock<Regex> =
+    LazyLock::new(
+        || match Regex::new(r"\(([^()]*)\)\s*(?::[^={\n]*)?(?:=>|\{)") {
+            Ok(re) => re,
+            Err(e) => panic!("invalid static parameter pattern: {e}"),
+        },
+    );
+
 #[derive(Default)]
 pub(super) struct Constants(HashMap<String, String>);
 
@@ -34,24 +50,29 @@ impl Constants {
         if !source.contains("${") {
             return Constants::default();
         }
-        let mut values: HashMap<String, Option<String>> = HashMap::new();
-        for found in STRING_CONSTANT.captures_iter(source) {
-            let (Some(name), Some(value)) = (found.get(1), found.get(2)) else {
-                continue;
-            };
-            values
-                .entry(name.as_str().to_owned())
-                .and_modify(|known| {
-                    if known.as_deref() != Some(value.as_str()) {
-                        *known = None;
-                    }
-                })
-                .or_insert_with(|| Some(value.as_str().to_owned()));
+        let mut values: HashMap<&str, HashSet<&str>> = HashMap::new();
+        let mut constants: HashMap<&str, usize> = HashMap::new();
+        let mut bindings: HashMap<&str, usize> = HashMap::new();
+        for line in source.lines().filter(|line| !is_comment_line(line)) {
+            for found in STRING_CONSTANT.captures_iter(line) {
+                let (Some(name), Some(value)) = (found.get(1), found.get(2)) else {
+                    continue;
+                };
+                values
+                    .entry(name.as_str())
+                    .or_default()
+                    .insert(value.as_str());
+                *constants.entry(name.as_str()).or_default() += 1;
+            }
+            for name in bound_names(line) {
+                *bindings.entry(name).or_default() += 1;
+            }
         }
         Constants(
             values
                 .into_iter()
-                .filter_map(|(name, value)| Some((name, value?)))
+                .filter(|(name, _)| bindings.get(name) == constants.get(name))
+                .filter_map(|(name, found)| single(&found).map(|v| (name.to_owned(), v.to_owned())))
                 .collect(),
         )
     }
@@ -76,6 +97,32 @@ impl Constants {
             expanded = Cow::Owned(next);
         }
         expanded
+    }
+}
+
+fn bound_names(line: &str) -> impl Iterator<Item = &str> {
+    let bound = BOUND_NAME
+        .captures_iter(line)
+        .filter_map(|found| Some(found.get(1).or_else(|| found.get(2))?.as_str()));
+    let parameters = PARAMETER_LIST
+        .captures_iter(line)
+        .filter_map(|found| Some(found.get(1)?.as_str()))
+        .flat_map(|list| list.split(','))
+        .map(|parameter| {
+            let name = parameter.trim().trim_start_matches("...");
+            let end = name
+                .find(|c: char| !(c.is_alphanumeric() || c == '_'))
+                .unwrap_or(name.len());
+            &name[..end]
+        });
+    bound.chain(parameters)
+}
+
+fn single<'a>(values: &HashSet<&'a str>) -> Option<&'a str> {
+    let mut each = values.iter();
+    match (each.next(), each.next()) {
+        (Some(only), None) => Some(only),
+        _ => None,
     }
 }
 

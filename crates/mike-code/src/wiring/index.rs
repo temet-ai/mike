@@ -97,6 +97,13 @@ impl LazyTree<'_> {
         let file = self.file;
         self.tree.get_or_insert_with(|| Tree::parse(file)).as_ref()
     }
+
+    fn is_test_code(&mut self, offset: usize) -> bool {
+        self.file.path.ends_with(".rs")
+            && self
+                .get()
+                .is_some_and(|tree| in_ranges(&tree.tests, offset))
+    }
 }
 
 pub(super) fn build(rules: &WiringRules, files: &[SourceFile]) -> Index {
@@ -206,7 +213,7 @@ fn references_in(
                 ast_references(rule, capture.as_deref(), &sink, lazy, references);
             }
             Matcher::Text(pattern) => {
-                text_references(pattern, &sink, lazy.file, references);
+                text_references(pattern, &sink, lazy, references);
             }
         }
     }
@@ -254,9 +261,10 @@ fn ast_references(
 fn text_references(
     pattern: &regex::Regex,
     sink: &Sink<'_>,
-    file: &SourceFile,
+    lazy: &mut LazyTree<'_>,
     references: &mut References,
 ) {
+    let file = lazy.file;
     let constants = names::Constants::of(&file.content);
     let mut line_start = 0;
     for line in file.content.split_inclusive('\n') {
@@ -264,6 +272,9 @@ fn text_references(
             let prepared = names::prepare_line(line, sink.normalize, &constants);
             for found in pattern.captures_iter(&prepared) {
                 let Some(value) = found.get(1) else { continue };
+                if lazy.is_test_code(line_start) {
+                    break;
+                }
                 sink.add(value.as_str(), line_start + value.start(), references);
             }
         }
