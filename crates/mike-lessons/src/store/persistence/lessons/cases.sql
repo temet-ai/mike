@@ -1,15 +1,21 @@
-WITH stored AS (
+WITH holders AS (
+    SELECT b.holder_id FROM memory.lesson_backers_v b WHERE b.lesson_id = $1
+), evidence AS (
     SELECT e.id, e.operator_turn_id, e.finish_check_turn_id, e.verdict_id, e.interjection_id, e.created_at
       FROM memory.lesson_proposal_evidence e
-     WHERE e.lesson_id = $1
+      JOIN holders h ON h.holder_id = e.lesson_id
+), stored AS (
+    SELECT * FROM evidence
     UNION ALL
     SELECT 0, l.source_turn_id, NULL, NULL, NULL, l.created_at
       FROM memory.lessons l
      WHERE l.id = $1
        AND l.source_turn_id IS NOT NULL
-       AND NOT EXISTS (SELECT 1 FROM memory.lesson_proposal_evidence e WHERE e.lesson_id = $1)
+       AND NOT EXISTS (SELECT 1 FROM evidence)
 ), behind AS (
-    SELECT stored.*, count(*) OVER () AS stored_cases
+    SELECT stored.*, count(*) OVER () AS stored_cases,
+           count(finish_check_turn_id) OVER () AS stored_finds,
+           count(COALESCE(verdict_id, interjection_id)) OVER () AS stored_corrections
       FROM stored
      ORDER BY created_at DESC, id DESC
      LIMIT $2
@@ -18,6 +24,8 @@ SELECT b.operator_turn_id AS "operator_turn_id!",
        b.finish_check_turn_id AS "check_turn_id?",
        (b.verdict_id IS NOT NULL OR b.interjection_id IS NOT NULL) AS "is_correction!",
        b.stored_cases AS "stored_cases!",
+       b.stored_finds AS "stored_finds!",
+       b.stored_corrections AS "stored_corrections!",
        s.session_uuid AS "session_id!",
        s.title AS "session_title?",
        p.project_path AS "project_path?",

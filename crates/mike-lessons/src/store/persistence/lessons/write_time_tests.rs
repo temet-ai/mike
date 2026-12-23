@@ -201,7 +201,8 @@ async fn rewritten_in_two(fx: &super::Fixture) -> anyhow::Result<(i64, Vec<i64>)
 }
 
 #[tokio::test]
-async fn rewriting_a_judge_candidate_moves_its_evidence_to_the_first_rule() -> anyhow::Result<()> {
+async fn rewriting_a_judge_candidate_moves_its_evidence_to_the_first_rule_and_shows_it_with_both()
+-> anyhow::Result<()> {
     let Some(fx) = fixture(0.9, "resolved", true).await? else {
         return Ok(());
     };
@@ -209,6 +210,15 @@ async fn rewriting_a_judge_candidate_moves_its_evidence_to_the_first_rule() -> a
     assert_eq!(ids.len(), 2);
     assert_eq!(fx.handle.lessons().count_lesson_evidence(ids[0]).await?, 1);
     assert_eq!(fx.handle.lessons().count_lesson_evidence(ids[1]).await?, 0);
+    for id in &ids {
+        let behind = fx.handle.lessons().lesson_cases(*id, 10).await?;
+        assert_eq!((behind.cases.len(), behind.corrections_behind), (1, 1));
+        assert_eq!(behind.cases[0].turn_id, fx.turn_id);
+        assert_eq!(
+            fx.handle.lessons().list_lesson_evidence(*id).await?.len(),
+            1
+        );
+    }
     assert_eq!(
         fx.handle.lessons().count_lesson_evidence(original).await?,
         0

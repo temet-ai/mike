@@ -22,7 +22,7 @@
 	/** Both corrections were given while one turn ran, so they name the same turn. */
 	const OF_ONE_TURN_AND_OLDER: LessonDetail = {
 		...LESSON_DETAIL_LIVE,
-		evidenceCount: 5,
+		correctionCount: 5,
 		cases: LESSON_DETAIL_LIVE.cases.map((one) => ({ ...one, turn_id: 305 })),
 		casesLeftOut: 3
 	};

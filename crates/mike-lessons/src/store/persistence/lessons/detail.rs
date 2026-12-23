@@ -116,7 +116,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                 r#"SELECT id, verdict_id, interjection_id, finish_check_turn_id, operator_turn_id, reason,
                           similar_corrections AS "similar!", model, created_at
                      FROM memory.lesson_proposal_evidence
-                    WHERE lesson_id = $1
+                    WHERE lesson_id IN (SELECT holder_id FROM memory.lesson_backers_v WHERE lesson_id = $1)
                     ORDER BY created_at DESC, id DESC"#,
                 lesson_id,
             )

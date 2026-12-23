@@ -49,7 +49,7 @@ earlier corrections, and once it is live how many sessions got it and what came 
 	};
 
 	const finds = $derived(data.lesson?.findCount ?? 0);
-	const corrections = $derived((data.lesson?.evidenceCount ?? 0) - finds);
+	const corrections = $derived(data.lesson?.correctionCount ?? 0);
 	const isFind = $derived(finds > 0);
 	const cameFrom = $derived.by(() => {
 		const { lesson } = data;

@@ -65,7 +65,10 @@ async fn lesson_cases_gives_every_turn_whole_and_without_any_the_one_the_lesson_
     back_with_find(&fx, lesson, short).await?;
 
     let all = cases(&fx, lesson, MAX_CASES).await?;
-    assert_eq!(all.cases_left_out, 0);
+    assert_eq!(
+        (all.cases_left_out, all.finds_behind, all.corrections_behind),
+        (0, 2, 1)
+    );
     let shown: Vec<(CaseKind, i64, Option<&str>)> = all
         .cases
         .iter()
@@ -90,6 +93,7 @@ async fn lesson_cases_gives_every_turn_whole_and_without_any_the_one_the_lesson_
 
     let newest = cases(&fx, lesson, 1).await?;
     assert_eq!((newest.cases.len(), newest.cases_left_out), (1, 2));
+    assert_eq!((newest.finds_behind, newest.corrections_behind), (2, 1));
 
     sqlx::query("DELETE FROM memory.lesson_proposal_evidence WHERE lesson_id = $1")
         .bind(lesson)
@@ -97,6 +101,7 @@ async fn lesson_cases_gives_every_turn_whole_and_without_any_the_one_the_lesson_
         .await?;
     let named = cases(&fx, lesson, MAX_CASES).await?;
     assert_eq!((named.cases.len(), named.cases_left_out), (1, 0));
+    assert_eq!((named.finds_behind, named.corrections_behind), (0, 0));
     assert_eq!(
         (named.cases[0].kind, named.cases[0].turn_id),
         (CaseKind::Turn, fx.turn_id)

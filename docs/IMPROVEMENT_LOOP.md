@@ -298,7 +298,8 @@ from, similar earlier corrections and, once it is live, how many sessions got it
 were judged and from how many on its effect is shown. Each turn is a row that opens to the whole
 ask, answer, and find or correction; the fullest find or correction comes first, then the newest.
 All of it is one call, `/api/improvement/lessons/{id}`: it sends the newest 50 turns and counts the
-others in `cases_left_out`.
+others in `cases_left_out`. A rule rewritten from a long lesson shows the corrections that one of its
+sister rules holds, as `memory.lesson_backers_v` has them.
 
 **Sessions › Judge** (`/sessions/labelling`) is the page for how accurate the judge is and what
 it costs; its introduction links to "What the judge did". Accuracy runs and their label review

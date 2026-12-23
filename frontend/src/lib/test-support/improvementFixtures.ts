@@ -398,8 +398,8 @@ export const LESSON_DETAIL_RAW: LessonDetail = {
 	stage: 'raw',
 	projectPath: '/home/operator/night-watch-notes',
 	createdAt: '2026-09-27T11:32:00Z',
-	evidenceCount: 1,
 	findCount: 0,
+	correctionCount: 1,
 	cases: [CORRECTION_CASE],
 	casesLeftOut: 0,
 	judgeRationale:
@@ -431,7 +431,7 @@ export const LESSON_DETAIL_LIVE: LessonDetail = {
 	text: 'Never claim a fix is verified without re-running the failing test.',
 	stage: 'daily',
 	createdAt: '2026-09-19T14:20:00Z',
-	evidenceCount: 2,
+	correctionCount: 2,
 	cases: [
 		sessionCase(
 			'correction',
@@ -465,8 +465,8 @@ export const LESSON_DETAIL_FROM_FINDS: LessonDetail = {
 	text: LESSON_FROM_FINDS.text,
 	stage: 'daily',
 	createdAt: '2026-12-22T22:19:00Z',
-	evidenceCount: SIX_CASES.length,
 	findCount: SIX_CASES.length,
+	correctionCount: 0,
 	cases: SIX_CASES,
 	judgeRationale: 'The guide that describes the page was left as it was.',
 	similarCorrections: [],

@@ -34,6 +34,8 @@ pub struct LessonCase {
 pub struct LessonCases {
     pub cases: Vec<LessonCase>,
     pub cases_left_out: i64,
+    pub finds_behind: i64,
+    pub corrections_behind: i64,
 }
 
 struct CaseRow {
@@ -41,6 +43,8 @@ struct CaseRow {
     check_turn_id: Option<i64>,
     is_correction: bool,
     stored_cases: i64,
+    stored_finds: i64,
+    stored_corrections: i64,
     session_id: Uuid,
     session_title: Option<String>,
     project_path: Option<String>,
@@ -117,7 +121,10 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
             )
             .fetch_all(&self.pool)
             .await?;
-            let stored = rows.first().map_or(0, |row| row.stored_cases);
+            let (stored, finds_behind, corrections_behind) =
+                rows.first().map_or((0, 0, 0), |row| {
+                    (row.stored_cases, row.stored_finds, row.stored_corrections)
+                });
             let turn_ids: Vec<i64> = rows
                 .iter()
                 .flat_map(|row| [Some(row.operator_turn_id), row.check_turn_id])
@@ -130,6 +137,8 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                 .collect();
             Ok(LessonCases {
                 cases_left_out: stored - cases.len() as i64,
+                finds_behind,
+                corrections_behind,
                 cases: fullest_then_newest(cases),
             })
         })

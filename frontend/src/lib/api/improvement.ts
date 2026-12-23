@@ -90,9 +90,10 @@ export interface LessonDetail {
 	stage: 'raw' | 'daily' | 'long_term' | 'archived';
 	projectPath: string | null;
 	createdAt: string;
-	evidenceCount: number;
-	/** How many of `evidenceCount` are a session's own finds, not the operator's corrections. */
+	/** How many sessions' own finds are behind it, sent or not. */
 	findCount: number;
+	/** How many of the operator's corrections are behind it, sent or not. */
+	correctionCount: number;
 	/** Every turn behind the lesson, the fullest answer first, then the newest. */
 	cases: SessionCase[];
 	/** How many older cases the route did not send. */
@@ -334,6 +335,8 @@ interface LessonOutcomeDto {
 interface LessonDetailDto extends LessonCandidateRowDto {
 	cases: SessionCase[];
 	cases_left_out: number;
+	finds_behind: number;
+	corrections_behind: number;
 	reinforcements: LessonEvidenceRowDto[];
 	injections: LessonInjectionSummaryDto;
 	went_live_at: string | null;
@@ -395,8 +398,8 @@ export async function getLessonDetail(id: number): Promise<LessonDetail> {
 		stage: toLessonStage(c.stage),
 		projectPath: c.project_path,
 		createdAt: c.created_at,
-		evidenceCount: c.evidence_count,
-		findCount: c.find_count ?? 0,
+		findCount: c.finds_behind,
+		correctionCount: c.corrections_behind,
 		cases: c.cases,
 		casesLeftOut: c.cases_left_out,
 		judgeRationale: founding?.reason ?? 'Not available yet.',

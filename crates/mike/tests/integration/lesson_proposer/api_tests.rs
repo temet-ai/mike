@@ -178,6 +178,7 @@ async fn approve_sets_stage_daily_and_the_lesson_says_so() -> anyhow::Result<()>
     assert_eq!(lesson["injections"]["count"], 2);
     assert_eq!(lesson["injections"]["sessions"], 1);
     assert_eq!(lesson["cases_left_out"], 0);
+    assert_eq!(lesson["corrections_behind"], 1);
     let cases = lesson["cases"].as_array().map_or(0, Vec::len);
     assert_eq!(cases, 1);
     assert_eq!(lesson["cases"][0]["kind"], "correction");
