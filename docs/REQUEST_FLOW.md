@@ -259,8 +259,10 @@ When armed:
    - A follow-up `InterceptedRequest` with a fresh `RequestId` is created and held in memory; its row is written once at completion.
    - The original request is marked `intercepted = true` and `correction_request_id = <new id>` in the in-memory store at once and in the DB via `mark_intercepted`, which waits for the original's row (the row gate).
    - `followup::spawn_stitched_tee` forwards the **second** upstream answer to `body_tx` and to a new parser + store-updater pair for its own capture. `stitch::Stitcher` drops its `message_start`, renumbers its content blocks to follow the ones the client has, and drops the continuation's leading whitespace when `kept` ended in whitespace, so the reader sees one reply: the text up to the phrase, then the model carrying on without it.
-   - The rest of the first answer is read to its end in the background (`capture_the_rest`), so its capture is complete.
+   - The rest of the first answer is read to its end in the background (`capture_the_rest`), so its capture is complete. Nobody reads it, so a stop of mike ends it at once and stores what arrived as "stream aborted". That does not close the operator turn: the request is marked `intercepted`, and the turn goes on with the correction.
 5. If the second request cannot be built or sent, or upstream refuses it, the client's message ends with an SSE `error` event. The first answer cannot be put back, because its opening has already been sent.
+
+When the client goes away, the answer it was reading, the first or the correction, is closed upstream at once (`reader::next_while_read`), as the plain tee does, and what arrived is stored as "stream aborted". A correction that upstream had not begun to answer is stored as "client cancelled". A stop therefore waits only for answers somebody still reads.
 
 A buffered (non-streamed) response is not scanned; see `evidence::note_unscanned_buffered`.
 
