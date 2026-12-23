@@ -7,13 +7,14 @@ pub mod unqueued_mail;
 pub mod drain_tests;
 
 use crate::extract::request::TurnOrigin;
+use crate::reminders::appender::texts_in_last_user_message;
 use crate::reminders::inject::InjectBookkeeping;
 use crate::state::AppState;
 use crate::store::models::{ReminderSource, SystemReminder};
 use crate::wire::manifest::{AppliedStage, ManifestBuilder, UnchangedStage};
 use reminder_dispatch::{
     Delivery, MailboxClaim, SteererGate, claim_mailbox_reminder, inject_or_requeue, is_advisory,
-    request_is_mid_turn, steerer_reminder_gate,
+    record_injected, request_is_mid_turn, steerer_reminder_gate,
 };
 
 pub async fn drain(
@@ -37,12 +38,17 @@ pub async fn drain(
     unqueued_mail::queue_mail_from_the_record(state, session_id, mailbox_served).await;
     let pending = claim_pending(state, session_id, mailbox_served).await;
     let pending_count = pending.len();
+    let (carried, pending) = split_already_in_message(pending, bk.post_filter_body);
+    confirm_with_this_request(state, session_id, carried, &mut injected_list).await;
+    let already_in_message = injected_list.len();
     let mut gate_suppressed: Vec<&'static str> = Vec::new();
     let mut unspliceable = 0usize;
-    let mut already_in_message = 0usize;
     let max_mailbox_deliveries =
         usize::try_from(state.config().mailbox_max_deliveries_per_turn).unwrap_or(usize::MAX);
-    let skip_count = mailbox_skip_count(&pending, max_mailbox_deliveries);
+    let skip_count = mailbox_skip_count(
+        &pending,
+        max_mailbox_deliveries.saturating_sub(mail_in(&injected_list)),
+    );
     let mut mailbox_seen = 0usize;
     let mid_turn =
         pending.iter().any(is_advisory) && request_is_mid_turn(bk.post_filter_body.as_ref());
@@ -88,7 +94,6 @@ pub async fn drain(
         {
             Delivery::GateSuppressed(reason) => gate_suppressed.push(reason),
             Delivery::Unspliceable => unspliceable += 1,
-            Delivery::AlreadyInMessage => already_in_message += 1,
             Delivery::Injected | Delivery::Requeued => {}
         }
     }
@@ -107,6 +112,43 @@ pub async fn drain(
     );
 
     injected_list
+}
+
+fn split_already_in_message(
+    pending: Vec<SystemReminder>,
+    body: &[u8],
+) -> (Vec<SystemReminder>, Vec<SystemReminder>) {
+    if pending.is_empty() {
+        return (Vec::new(), pending);
+    }
+    let in_message = texts_in_last_user_message(body);
+    pending
+        .into_iter()
+        .partition(|reminder| in_message.contains(&reminder.payload))
+}
+
+async fn confirm_with_this_request(
+    state: &AppState,
+    session_id: &str,
+    carried: Vec<SystemReminder>,
+    to_confirm: &mut Vec<SystemReminder>,
+) {
+    for reminder in carried {
+        let (reminder, requeue_for_future_redelivery) =
+            match claim_mailbox_reminder(state, session_id, reminder, &mut 0, 0).await {
+                MailboxClaim::NotMailbox(reminder) => (reminder, false),
+                MailboxClaim::Proceed(reminder, requeue) => (reminder, requeue),
+                MailboxClaim::Skip => continue,
+            };
+        record_injected(
+            state,
+            session_id,
+            requeue_for_future_redelivery,
+            reminder,
+            to_confirm,
+        )
+        .await;
+    }
 }
 
 async fn claim_pending(
@@ -187,9 +229,12 @@ fn nothing_injected_reason(pending: usize, gate_suppressed: &[&'static str]) -> 
 }
 
 fn mailbox_skip_count(pending: &[SystemReminder], max_per_turn: usize) -> usize {
-    let mailbox_total = pending
+    mail_in(pending).saturating_sub(max_per_turn)
+}
+
+fn mail_in(reminders: &[SystemReminder]) -> usize {
+    reminders
         .iter()
         .filter(|r| matches!(r.source, ReminderSource::SessionMailbox { .. }))
-        .count();
-    mailbox_total.saturating_sub(max_per_turn)
+        .count()
 }

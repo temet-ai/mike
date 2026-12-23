@@ -1,6 +1,5 @@
 use super::requeue_reminder;
 use crate::injection::Refusal;
-use crate::reminders::appender::payload_present_in_last_user_message;
 use crate::reminders::inject::{InjectBookkeeping, inject_system_reminder};
 use crate::state::AppState;
 use crate::store::models::{ReminderSource, SystemReminder};
@@ -10,7 +9,6 @@ use crate::store::persistence::launch_repo::LaunchPersist as _;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Delivery {
     Injected,
-    AlreadyInMessage,
     GateSuppressed(&'static str),
     Requeued,
     Unspliceable,
@@ -24,14 +22,8 @@ pub async fn inject_or_requeue(
     bk: &mut InjectBookkeeping<'_>,
     injected_list: &mut Vec<SystemReminder>,
 ) -> Delivery {
-    let in_message = payload_present_in_last_user_message(bk.post_filter_body, &reminder.payload);
-    let attached = if in_message {
-        Ok(Delivery::AlreadyInMessage)
-    } else {
-        inject_system_reminder(session_id, &reminder, bk).map(|()| Delivery::Injected)
-    };
-    let delivery = match attached {
-        Ok(delivery) => {
+    let delivery = match inject_system_reminder(session_id, &reminder, bk) {
+        Ok(()) => {
             record_injected(
                 state,
                 session_id,
@@ -40,7 +32,7 @@ pub async fn inject_or_requeue(
                 injected_list,
             )
             .await;
-            return delivery;
+            return Delivery::Injected;
         }
         Err(Refusal::Suppressed(reason)) => {
             log_gate_dropped(session_id, &reminder, reason);
@@ -56,7 +48,7 @@ pub async fn inject_or_requeue(
     delivery
 }
 
-async fn record_injected(
+pub async fn record_injected(
     state: &AppState,
     session_id: &str,
     requeue_for_future_redelivery: bool,
