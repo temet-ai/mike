@@ -1,5 +1,7 @@
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+use crate::lesson_cache::supply_hold::supplies;
 use crate::session_state::current;
 use crate::state_store::{MemoKind, MemoView, Read};
 
@@ -13,6 +15,8 @@ pub enum Decided {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LessonDecision {
     pub decision: Decided,
+    #[serde(default)]
+    pub at: Option<DateTime<Utc>>,
 }
 
 static DECIDED: MemoView<LessonDecision> = MemoView::new(MemoKind::LessonDecided);
@@ -27,9 +31,14 @@ fn subkey(context: i64, lesson_id: i64) -> String {
 
 pub fn decision_in(session: &str, context: i64, lesson_id: i64) -> Option<Decided> {
     match DECIDED.get(session, &subkey(context, lesson_id)) {
-        Read::Known(Some(found)) => Some(found.decision),
-        Read::Known(None) | Read::Unknown => None,
+        Read::Known(Some(found)) if !used_up(&found, session, lesson_id) => Some(found.decision),
+        Read::Known(_) | Read::Unknown => None,
     }
+}
+
+fn used_up(decision: &LessonDecision, session: &str, lesson_id: i64) -> bool {
+    decision.decision == Decided::Sent
+        && supplies(session).lesson_supplied_at(lesson_id) > decision.at
 }
 
 pub fn decision(session: &str, lesson_id: i64) -> Option<Decided> {
@@ -42,7 +51,10 @@ pub fn remember(session: &str, context: i64, sent: &[i64], held: &[i64]) {
             DECIDED.put(
                 session,
                 &subkey(context, *id),
-                LessonDecision { decision },
+                LessonDecision {
+                    decision,
+                    at: Some(Utc::now()),
+                },
                 None,
             );
         }

@@ -40,7 +40,6 @@ const heldLessons = new Map<number, string>()
 let refreshLessons = false
 let lessonSession: string | undefined
 const heldCatalogs = new Set<string>()
-const heldKeeper = new Set<string>()
 let inboxText: string | undefined
 let changesText: string | undefined
 
@@ -75,7 +74,6 @@ async function lessonContext($: EngineInterface, text: string): Promise<string |
   if (session !== lessonSession) {
     heldLessons.clear()
     heldCatalogs.clear()
-    heldKeeper.clear()
     refreshLessons = true
     lessonSession = session
   }
@@ -92,7 +90,7 @@ async function lessonContext($: EngineInterface, text: string): Promise<string |
     }),
   })
   if (!isDelivery(body)) return null
-  const keeper = keeperBlock(body, heldKeeper)
+  const keeper = keeperBlock(body)
   if (body.arm !== 'mod') return keeper
   for (const lesson of body.lessons) heldLessons.set(lesson.id, lesson.revision ?? 'legacy')
   refreshLessons = false
@@ -271,7 +269,6 @@ export const register: Register = on => {
     if (result.messages && !e.agentId && e.trigger !== 'precompute') {
       heldLessons.clear()
       heldCatalogs.clear()
-      heldKeeper.clear()
       refreshLessons = true
     }
     return result
@@ -280,7 +277,6 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     heldLessons.clear()
     heldCatalogs.clear()
-    heldKeeper.clear()
     refreshLessons = true
     await start($)
     return next(e)

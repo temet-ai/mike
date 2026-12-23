@@ -69,6 +69,13 @@ pub fn is_mutation_exempt_client(headers: &HeaderMap) -> bool {
         .is_some_and(|v| v == PROMPT_ASSISTANT_CLIENT)
 }
 
+pub fn prompt_id(headers: &[(String, String)]) -> Option<&str> {
+    headers
+        .iter()
+        .find(|(name, _)| name == "x-claude-code-prompt-id")
+        .map(|(_, value)| value.as_str())
+}
+
 pub fn filter_request_headers(headers: &HeaderMap, upstream_host: &str) -> HeaderMap {
     let mut filtered = HeaderMap::new();
     for (name, value) in headers.iter() {

@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use super::{
-    Placement, card_hashes, chosen_score, read_evidence, record_evidence, remember_scores,
+    Placement, card_copies, chosen_score, read_evidence, record_evidence, remember_scores,
     scored_after_prime,
 };
 use crate::lesson_cache::situation::WantedState;
@@ -24,8 +24,8 @@ fn read_evidence_names_each_lesson_route_and_splits_client_cards_from_proxy_card
         r#""Lesson recorded from earlier sessions in this project [lesson:9] tether line ","#,
         r#""[keeper:aaaaaaaaaaaa]\ncard"}]}"#
     );
-    let sent = format!("{original} [keeper:aaaaaaaaaaaa] [keeper:bbbbbbbbbbbb] [keeper:nothex]");
-    let evidence = read_evidence("s1", original.as_bytes(), sent.as_bytes(), &[3, 12]);
+    let added = ["bbbbbbbbbbbb".to_owned()];
+    let evidence = read_evidence("s1", original.as_bytes(), (&[3, 12], &added));
     let routes: Vec<_> = evidence
         .lessons
         .iter()
@@ -44,11 +44,11 @@ fn read_evidence_names_each_lesson_route_and_splits_client_cards_from_proxy_card
 }
 
 #[test]
-fn card_hashes_skips_a_marker_that_is_not_twelve_hex_characters() {
-    assert!(card_hashes(b"[keeper:12345] [keeper:zzzzzzzzzzzz]").is_empty());
+fn card_copies_skips_a_marker_that_is_not_twelve_hex_characters_and_counts_the_rest() {
+    assert!(card_copies(b"[keeper:12345] [keeper:zzzzzzzzzzzz]").is_empty());
     assert_eq!(
-        card_hashes(b"x[keeper:0123456789ab]y"),
-        vec!["0123456789ab"]
+        card_copies(b"x[keeper:0123456789ab]y [keeper:0123456789ab]"),
+        [("0123456789ab".to_owned(), 2)]
     );
 }
 
@@ -77,7 +77,7 @@ fn ranker_scores_reach_the_supply_record_of_the_session_that_was_ranked() {
     assert!(score.is_some_and(|s| s > 0.0));
     assert_eq!(chosen_score("another-session", lesson.id), None);
     remember_scores(session, &[]);
-    let evidence = read_evidence(session, b"", b"", &[lesson.id]);
+    let evidence = read_evidence(session, b"", (&[lesson.id], &[]));
     assert_eq!(evidence.lessons[0].score, score);
 }
 
@@ -143,7 +143,7 @@ async fn record_evidence_writes_chosen_by_and_situation_score() -> anyhow::Resul
         "\"Lesson recorded from earlier sessions in this project [lesson:{}] tether line \"",
         ids[2]
     );
-    let evidence = read_evidence(&session, original.as_bytes(), b"", &ids[..2]);
+    let evidence = read_evidence(&session, original.as_bytes(), (&ids[..2], &[]));
     let evidence = scored_after_prime(&session, evidence).await;
     let supply = (f.requests[0], f.session);
     record_evidence(&f.handle, supply, &evidence, Placement::default()).await;
@@ -193,6 +193,7 @@ async fn record_supplied_lessons_writes_use_probability_fan_and_calibration_id()
             estimate,
             ..Choice::TEXT
         }),
+        supplies: None,
     };
     let estimate = UseEstimate {
         probability: 0.31,

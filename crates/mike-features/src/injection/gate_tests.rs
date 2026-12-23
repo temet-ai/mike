@@ -16,6 +16,13 @@ fn lesson(payload: &str) -> SystemReminder {
     }
 }
 
+fn recall(payload: &str) -> SystemReminder {
+    SystemReminder {
+        source: ReminderSource::Recall,
+        payload: block(Producer::Recall, payload),
+    }
+}
+
 fn steerer(payload: &str) -> SystemReminder {
     SystemReminder {
         source: ReminderSource::Steerer {
@@ -52,16 +59,16 @@ fn carried(session: &str, request_id: u64, thread: &str, text: &str) {
 }
 
 #[test]
-fn a_lesson_block_the_session_holds_is_suppressed_as_already_held() {
+fn a_recall_block_the_session_holds_is_suppressed_as_already_held() {
     let gate = InjectionGate;
     let id = session();
-    let reminder = lesson("five lessons, 6713 bytes");
+    let reminder = recall("five lessons, 6713 bytes");
     assert_eq!(gate.admit(&id, &reminder), Admission::DeliverAppendOnly);
     carried(&id, 100, "create", &format!("hi\n{}", reminder.payload));
     assert_eq!(
         gate.admit(&id, &reminder),
         Admission::Suppressed(ALREADY_HELD),
-        "the same lesson frame must not reach the same thread root twice"
+        "the same recall frame must not reach the same thread root twice"
     );
 }
 
@@ -69,7 +76,7 @@ fn a_lesson_block_the_session_holds_is_suppressed_as_already_held() {
 fn a_block_the_client_placed_counts_as_held_for_the_proxy() {
     let gate = InjectionGate;
     let id = session();
-    let reminder = lesson("given by tether");
+    let reminder = recall("given by tether");
     let escaped = reminder.payload.replace('<', "&lt;");
     carried(&id, 110, "create", &format!("hi\n{escaped}"));
     assert_eq!(
@@ -82,7 +89,7 @@ fn a_block_the_client_placed_counts_as_held_for_the_proxy() {
 fn a_held_block_goes_again_after_a_compaction_starts_a_new_root() {
     let gate = InjectionGate;
     let id = session();
-    let reminder = lesson("cut off by compaction");
+    let reminder = recall("cut off by compaction");
     carried(&id, 120, "create", &format!("hi\n{}", reminder.payload));
     carried(
         &id,
@@ -97,7 +104,7 @@ fn a_held_block_goes_again_after_a_compaction_starts_a_new_root() {
 fn a_recorded_delivery_is_held_before_the_next_request_carries_it() {
     let gate = InjectionGate;
     let id = session();
-    let reminder = lesson("appended, not yet seen");
+    let reminder = recall("appended, not yet seen");
     gate.record_delivery(&id, &reminder);
     assert_eq!(
         gate.admit(&id, &reminder),
@@ -106,20 +113,20 @@ fn a_recorded_delivery_is_held_before_the_next_request_carries_it() {
 }
 
 #[test]
-fn different_lesson_content_to_the_same_session_is_still_delivered() {
+fn different_recall_content_to_the_same_session_is_still_delivered() {
     let gate = InjectionGate;
     let id = session();
-    gate.record_delivery(&id, &lesson("lesson set A"));
+    gate.record_delivery(&id, &recall("lesson set A"));
     assert_eq!(
-        gate.admit(&id, &lesson("lesson set B")),
+        gate.admit(&id, &recall("lesson set B")),
         Admission::DeliverAppendOnly
     );
 }
 
 #[test]
-fn identical_lesson_content_to_a_different_session_is_still_delivered() {
+fn identical_recall_content_to_a_different_session_is_still_delivered() {
     let gate = InjectionGate;
-    let reminder = lesson("five lessons, 6713 bytes");
+    let reminder = recall("five lessons, 6713 bytes");
     gate.record_delivery(&session(), &reminder);
     assert_eq!(
         gate.admit(&session(), &reminder),
@@ -133,12 +140,12 @@ fn the_same_body_under_another_source_is_a_different_block() {
     let gate = InjectionGate;
     let id = session();
     let body = "same bytes, different source";
-    gate.record_delivery(&id, &lesson(body));
-    let recall = SystemReminder {
-        source: ReminderSource::Recall,
-        payload: block(Producer::Recall, body),
+    let diagnostic = SystemReminder {
+        source: ReminderSource::Diagnostic,
+        payload: block(Producer::Diagnostics, body),
     };
-    assert_eq!(gate.admit(&id, &recall), Admission::DeliverAppendOnly);
+    gate.record_delivery(&id, &recall(body));
+    assert_eq!(gate.admit(&id, &diagnostic), Admission::DeliverAppendOnly);
 }
 
 #[test]
@@ -159,6 +166,25 @@ fn proxy_authored_sources_are_never_permitted_to_wake_a_session() {
         assert!(
             !gate.admit(&id, &reminder).may_wake(),
             "{:?} must take the append path, not the peer-framed push",
+            reminder.source
+        );
+    }
+}
+
+#[test]
+fn a_held_lesson_or_card_block_is_left_to_the_supply_hold() {
+    let gate = InjectionGate;
+    let id = session();
+    let card = SystemReminder {
+        source: ReminderSource::MemoryKeeper,
+        payload: block(Producer::MemoryKeeper, "a thread card"),
+    };
+    for reminder in [lesson("the same lesson"), card] {
+        gate.record_delivery(&id, &reminder);
+        assert_eq!(
+            gate.admit(&id, &reminder),
+            Admission::DeliverAppendOnly,
+            "{:?}",
             reminder.source
         );
     }
@@ -232,7 +258,7 @@ fn enqueue_if_admitted_drops_a_held_block_instead_of_delaying_it() {
     let gate = InjectionGate;
     let id = session();
     let mut store = RequestStore::new(RetentionPolicy::default());
-    let reminder = lesson("five lessons, 6713 bytes");
+    let reminder = recall("five lessons, 6713 bytes");
 
     assert!(enqueue_if_admitted(
         &gate,

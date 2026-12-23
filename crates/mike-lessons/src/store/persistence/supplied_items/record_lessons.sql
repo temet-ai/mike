@@ -11,16 +11,17 @@ INSERT INTO memory.supplied_items
 SELECT s.id, $1, 'lesson', l.id, u.route, u.score, 1.0, l.text, u.chosen_by, u.situation_score,
        u.use_probability, u.fan, u.calibration_id, u.matched_by_words
   FROM UNNEST($2::bigint[], $3::text[], $4::float8[], $7::text[], $8::float8[],
-              $9::float8[], $10::integer[], $11::bigint[], $12::boolean[])
+              $9::float8[], $10::integer[], $11::bigint[], $12::boolean[], $13::integer[])
        AS u(lesson_id, route, score, chosen_by, situation_score, use_probability, fan,
-            calibration_id, matched_by_words)
+            calibration_id, matched_by_words, supplies)
   JOIN memory.lessons l ON l.id = u.lesson_id
  CROSS JOIN session s
- WHERE NOT EXISTS (
-       SELECT 1 FROM memory.supplied_items seen
+ CROSS JOIN LATERAL (
+       SELECT count(*) FILTER (WHERE seen.request_id = $1) AS on_this_request,
+              count(*) FILTER (WHERE seen.supplied_at >= s.context_began_at) AS in_context
+         FROM memory.supplied_items seen
         WHERE seen.session_id = s.id
           AND seen.lesson_id = l.id
-          AND seen.route = u.route
-          AND (seen.request_id = $1
-               OR (u.route <> 'proxy' AND NOT $6::bool
-                   AND seen.supplied_at >= s.context_began_at)))
+          AND seen.route = u.route) seen
+ WHERE seen.on_this_request = 0
+   AND (u.route = 'proxy' OR $6::bool OR seen.in_context < coalesce(u.supplies, 1))

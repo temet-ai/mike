@@ -637,7 +637,8 @@ writes hook output, with the sender that placed it. Written from a spawned task 
 has its id; read back for one session
 by `latest_held_blocks` (through `load_held_blocks`, before the stages run and in `/context`) when a
 session's thread root is not in memory after a restart, and by
-the Wright check `injection_repeats` (migration `20261204110001`). Every request id column holds a
+the Wright check `injection_repeats` (migration `20261204110001`; since `20261231227100` it leaves out a lesson or
+thread card that came again more than ten prompts after it was last delivered, which #737 allows). Every request id column holds a
 `requests.requests.id` (temet-ai/mike#642; migration `20261205061200` deleted the rows written
 before, which held the proxy's process counter). No foreign keys: the retention sweep deletes
 request rows on its own schedule.
@@ -805,8 +806,8 @@ sessions and rows expired more than an hour ago).
 | Column | Type | Purpose |
 |---|---|---|
 | `session_uuid` | `UUID NOT NULL` | |
-| `kind` | `TEXT NOT NULL` | `lesson_score`, `steer_debounce`, `verdict_deferred`, `roster_delivered`, `notices_seen`, `agent_lessons_client`, `agent_lessons_proxy`, `wake`, `filter_replay`, `client_take` (#631's), `lesson_decided`, `side_call_backoff` (#634, `20261216063404`), `lesson_choice` (#705, `20261231212403`: the rule that chose a lesson and its situation score, and since #736 its probability of use, fan and calibration) |
-| `subkey` | `TEXT NOT NULL` | Per kind: lesson id, `<steerer_id>:<topic>`, item id, agent type, source kind, take id, `<context_id>:<lesson_id>` (`lesson_decided`), `roster` (`side_call_backoff`), `last_asked` (`notices_seen`: what had been seen before the last continuation that held a notice), or `''` |
+| `kind` | `TEXT NOT NULL` | `lesson_score`, `steer_debounce`, `verdict_deferred`, `roster_delivered`, `notices_seen`, `agent_lessons_client`, `agent_lessons_proxy`, `wake`, `filter_replay`, `client_take` (#631's), `lesson_decided`, `side_call_backoff` (#634, `20261216063404`), `lesson_choice` (#705, `20261231212403`: the rule that chose a lesson and its situation score, and since #736 its probability of use, fan and calibration), `supply_hold` (#737, `20261231227000`: the session's prompt count, and the prompt at which each lesson and thread card was last supplied) |
+| `subkey` | `TEXT NOT NULL` | Per kind: lesson id, `<steerer_id>:<topic>`, item id, agent type, source kind, take id, `<context_id>:<lesson_id>` (`lesson_decided`), `roster` (`side_call_backoff`), `last_asked` (`notices_seen`: what had been seen before the last continuation that held a notice), or `''` (`supply_hold` among others) |
 | `value` | `JSONB NOT NULL` | |
 | `expires_at` | `TIMESTAMPTZ` | `wake` 5 min after the wake, `filter_replay` 1 h after last use, `verdict_deferred` the live item's lookback end (historical progress has no timer expiry) |
 | `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
@@ -3696,14 +3697,16 @@ from a task spawned right after the request id is minted (`lesson_delivery/suppl
 `record_topics.sql`, `record_cards.sql`). Lessons the proxy stage added come from the stage's injected
 ids; lessons the mike mod added are the `[lesson:<id>]` lines under its heading, tether's the `Lesson
 recorded from earlier sessions in this project [lesson:<id>]` lines; cards are the `[keeper:<hash>]`
-markers, in the client's body (mod or tether) or only in the forwarded body (proxy), joined to the newest
+markers in the client's body (mod or tether) and the cards the proxy stage added on this request, joined to the newest
 `memory.keeper_supplies` row of the session with that `block_hash`. Proxy topics come from the stage's
 injected list; mod and tether topics are read from the body by `recall_injector::client_topics::topics_of`.
 A client-added lesson or topic is in every later request of the context, so it is recorded once per
 session, route and item in each context (`state.current_context`): a row is skipped when one exists since
-the current context began, except on a request that starts a context or continues a thread, which
-records every client item it carries. A proxy-added item is recorded on each request, and no write adds a
-second row for its own request. Read by `GET /api/supplied-items` (MCP `list_supplied_items`) and
+the current context began (for a lesson supplied again after its hold, #737, when there are as many as
+there were supplies), except on a request that starts a context or continues a thread, which records
+every client item it carries. A client card has at most one row per supply in `memory.keeper_supplies`.
+A proxy-added item is recorded on the request it was added to, and no write adds a second row for its
+own request. Read by `GET /api/supplied-items` (MCP `list_supplied_items`) and
 `/figures`, by the overnight verdict pass, which skips topic rows and judges a card once per (operator turn, session,
 `card_hash`), skipping the other copies of a pair that already has a verdict (`pending_verdicts.sql`), and at boot to
 restore the topics each session holds in its current context.

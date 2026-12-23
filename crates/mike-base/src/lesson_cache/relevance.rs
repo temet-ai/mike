@@ -14,6 +14,7 @@ use super::situation::{
     best_probability, estimates, likely, mean_state, place,
 };
 use super::snapshot::{InjectableLesson, LessonAudience, LessonSnapshot};
+use super::supply_hold;
 use super::use_probability::{SEMANTIC_FLOOR, UseCalibration};
 
 #[cfg(test)]
@@ -150,17 +151,16 @@ impl LessonRelevance {
             .is_some_and(|state| state.queries.contains_key(&key));
         let terms = terms(query);
         let weights = query_weights(&terms, lessons);
+        let supplies = supply_hold::supplies(session);
         let mut ranked: Vec<_> = lessons
             .iter()
             .copied()
             .filter(|lesson| lesson.agent_id.is_none())
             .filter(|lesson| audience.admits(lesson))
-            .filter(|lesson| !self.holdings.holds(session, lesson.id, lesson.revision))
-            .map(|lesson| {
-                (
-                    lesson,
-                    score(state.as_deref(), session, &key, &weights, lesson),
-                )
+            .filter_map(|lesson| {
+                let fade = self.standing(&supplies, lesson).factor()?;
+                let matched = score(state.as_deref(), session, &key, &weights, lesson);
+                Some((lesson, matched * fade as f32))
             })
             .collect();
         ranked.sort_by(|a, b| b.1.total_cmp(&a.1));

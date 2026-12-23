@@ -52,14 +52,19 @@ fn several(threads: &ProjectThreads, picks: &[Pick]) -> String {
         let Some(entry) = threads.entry(&pick.slug) else {
             continue;
         };
-        let summary = summary(&entry.facts.goal, &entry.facts.title);
-        lines.push(format!(
-            "- {} ({}): {summary} [thread:{}]",
-            pick.slug, entry.facts.status, pick.slug
-        ));
+        lines.push(thread_line(entry));
     }
     lines.push("Each thread's full state: work_thread_get <slug>.".to_owned());
     lines.join("\n")
+}
+
+pub fn thread_line(entry: &ThreadEntry) -> String {
+    let facts = &entry.facts;
+    let summary = summary(&facts.goal, &facts.title);
+    format!(
+        "- {} ({}): {summary} [thread:{}]",
+        facts.slug, facts.status, facts.slug
+    )
 }
 
 fn summary(goal: &str, title: &str) -> String {
@@ -72,7 +77,7 @@ fn summary(goal: &str, title: &str) -> String {
     format!("{}…", cut.trim_end())
 }
 
-fn short_hash(body: &str) -> String {
+pub fn short_hash(body: &str) -> String {
     sha256_hex(body.as_bytes())
         .chars()
         .take(HASH_CHARS)

@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::lesson_cache::SessionAudience;
+use crate::lesson_cache::supply_hold::{self, AskedBy, LessonNews};
 use crate::lesson_delivery::audience;
 use crate::lesson_delivery::holdings::{spawn_record_call, spawn_record_holdings};
 use crate::lesson_delivery::prompt_context::PromptContext;
@@ -77,6 +78,7 @@ pub async fn post_for_prompt(
         audience::of_session(state.persist(), &request.session, Some(cwd)),
     );
     request.project_id = place.map(|place| place.project_id);
+    supply_hold::asked(&request.session, AskedBy::ForPrompt, &request.prompt);
     let lessons = if primed.known() {
         let query = match_text(&state, &context, &request, earlier.as_deref()).await;
         chosen(&state, &request, (&query, context), audience).await
@@ -304,9 +306,12 @@ async fn read_current_context(
 fn track_client_holdings(state: &AppState, snapshot: &LessonSnapshot, request: &ForPromptRequest) {
     let session = request.session.as_str();
     let Some(versions) = request.held_versions.as_ref() else {
+        let listed = lesson_delivery::revisions_of(snapshot, request.project_id, &request.held);
+        supply_hold::note_lessons(session, &listed, LessonNews::Seen);
         return;
     };
     let held = lesson_delivery::client_held(snapshot, request.project_id, versions);
+    supply_hold::note_lessons(session, &held, LessonNews::Seen);
     let fresh = snapshot.relevance.holdings().hold(session, &held);
     spawn_record_holdings(state, session, CLIENT_ROUTE, fresh, None);
 }
@@ -317,11 +322,17 @@ fn record_given(
     (session, client_confirms): (&str, bool),
     lessons: &[DeliveredLesson],
 ) {
+    let given: Vec<(i64, i32)> = lessons
+        .iter()
+        .map(|lesson| (lesson.id, lesson.rev))
+        .collect();
+    let news = if client_confirms {
+        LessonNews::Offered
+    } else {
+        LessonNews::Supplied(None)
+    };
+    supply_hold::note_lessons(session, &given, news);
     if !client_confirms {
-        let given: Vec<(i64, i32)> = lessons
-            .iter()
-            .map(|lesson| (lesson.id, lesson.rev))
-            .collect();
         let fresh = snapshot.relevance.holdings().hold(session, &given);
         spawn_record_holdings(state, session, CLIENT_ROUTE, fresh, None);
     }
