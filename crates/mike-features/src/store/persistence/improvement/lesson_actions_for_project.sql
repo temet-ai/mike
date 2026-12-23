@@ -3,6 +3,9 @@ WITH latest AS (
            dimension_value, population, k, n, window_start, window_end
       FROM eval.rates
      WHERE family = 'action_effect' AND dimension = 'lesson'
+       AND rollup_id = (SELECT id FROM eval.rollups
+                         WHERE sql_version = $2 AND finished_at IS NOT NULL
+                         ORDER BY finished_at DESC, id DESC LIMIT 1)
      ORDER BY dimension_value, population, window_end DESC, id DESC
 )
 SELECT l.id AS "lesson_id!", l.text AS "text!", ls.code AS "stage!", lsrc.code AS "source!",
