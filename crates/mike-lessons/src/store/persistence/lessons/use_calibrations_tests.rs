@@ -3,6 +3,7 @@ use crate::lesson_cache::scores::chosen_choice;
 use crate::lesson_cache::{Ask, LessonRelevance, LessonSnapshot, SessionAudience, UseWeights};
 use crate::lesson_use::Refit;
 use crate::lesson_use::bands::{AtFloor, Bands};
+use crate::lesson_use::history::JudgedSupply;
 use crate::lesson_worker::relevance::refresh;
 use crate::store::persistence::lessons::situation_test_fixture::SituationFixture;
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
@@ -104,10 +105,17 @@ async fn judged_supply_without_a_recorded_fan_takes_it_from_the_call_that_suppli
     let f = SituationFixture::shared().await?;
     let lesson = f.lesson("asked with four others").await?;
     f.judged(lesson, 0, "used", None).await?;
-    sqlx::query("UPDATE memory.supplied_items SET score = 0.4 WHERE lesson_id = $1")
+    sqlx::query("UPDATE memory.supplied_items SET score = 0.2 WHERE lesson_id = $1")
         .bind(lesson)
         .execute(f.handle.pool())
         .await?;
+    let read = async || -> anyhow::Result<Vec<JudgedSupply>> {
+        let mut judged = f.handle.lessons().judged_lesson_supplies().await?;
+        judged.retain(|supply| supply.lesson_id == lesson);
+        Ok(judged)
+    };
+    let uncalled: Vec<_> = read().await?.iter().map(|j| (j.fan, j.by_words)).collect();
+    assert_eq!(uncalled, [(None, None)]);
     sqlx::query(
         "INSERT INTO memory.lesson_supply_calls
                 (session_id, route, called_at, below_floor, over_budget, jev_held, situation_held,
@@ -123,8 +131,7 @@ async fn judged_supply_without_a_recorded_fan_takes_it_from_the_call_that_suppli
     .bind(lesson)
     .execute(f.handle.pool())
     .await?;
-    let mut judged = f.handle.lessons().judged_lesson_supplies().await?;
-    judged.retain(|supply| supply.lesson_id == lesson);
+    let judged = read().await?;
     assert_eq!(judged.len(), 1);
     assert_eq!((judged[0].fan, judged[0].by_jev), (Some(5), false));
     assert!(judged[0].chosen);
