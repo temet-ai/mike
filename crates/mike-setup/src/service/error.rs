@@ -57,6 +57,15 @@ pub(crate) enum ServiceError {
     },
     #[error("the {name} service is not installed. Run `mike service install` first")]
     NotInstalled { name: &'static str },
+    #[error(
+        "the {name} is not running: `{command}` still failed after {waited}s ({detail}). To start it, run `mike service restart`"
+    )]
+    NotRunning {
+        name: &'static str,
+        command: String,
+        waited: u64,
+        detail: String,
+    },
     #[error("{0}")]
     Unhealthy(String),
 }

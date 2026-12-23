@@ -310,6 +310,7 @@ exit_case() {   # $1 = what plutil prints for ExitTimeOut, empty when the file h
       managed_service_exit_seconds proxy )
 }
 eq "restart waits as long as the job's file lets it end" "80" "$(exit_case 80)"
+eq "restart takes 80 s for a job that launchd never kills" "80" "$(exit_case 0)"
 eq "restart takes launchd's own 20 s when the file names none" "20" "$(exit_case "")"
 eq "stop unloads a loaded service so launchd does not bring it back" "print bootout rc=0" "$(launch_case yes managed_service_stop)"
 eq "stop leaves an unloaded service alone" "print rc=0" "$(launch_case no managed_service_stop)"
@@ -322,6 +323,42 @@ pins_case() {   # $1 = the job's properties; prints yes when the job pins its pr
 eq "a job with a code requirement pins its program" "yes" "$(pins_case "inferred program | managed LWCR | has LWCR")"
 eq "a managed job without a code requirement does not" "no" "$(pins_case "inferred program | managed LWCR")"
 eq "a systemd unit never pins its program" "no" "$(MANAGED_SERVICE_PLATFORM=systemd managed_service_pins_program forward && echo yes || echo no)"
+
+# ── stop-proxy.sh lets mike store what is open before it frees the port ─────────────────────
+cat >"$scratch/slow-mike.py" <<'EOF'
+import signal, socket, sys, time
+listener = socket.create_server(("127.0.0.1", 0))
+def stop(*_):
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    time.sleep(float(sys.argv[2]))
+    open(sys.argv[1] + ".stored", "w").close()
+    sys.exit(0)
+signal.signal(signal.SIGTERM, stop)
+with open(sys.argv[1] + ".port", "w") as f: f.write(str(listener.getsockname()[1]))
+while True: time.sleep(0.1)
+EOF
+stop_case() {   # $1 = seconds mike needs to end, $2 = seconds the script allows it
+    local run="$scratch/slow-$1-$2" pid
+    python3 "$scratch/slow-mike.py" "$run" "$1" & pid=$!
+    until [[ -s "$run.port" ]]; do sleep 0.05; done
+    ( export MIKE_STOP_SECONDS="$2"
+      MIKE_PORT="$(cat "$run.port")" PORTS=("$(cat "$run.port")")
+      eval "$(sed -n -e '/^stop_port() {/,/^}/p' "$root/scripts/stop-proxy.sh")"
+      eval "$(sed -n -e '/^let_mike_finish /p' -e '/^for port in "${PORTS/,/^done/p' "$root/scripts/stop-proxy.sh" | sed '/^done/q')"
+    ) >/dev/null 2>&1
+    local left=ended
+    sleep 0.2
+    [[ "$(ps -p "$pid" -o stat= 2>/dev/null)" == [!Z]* ]] && left=running
+    kill -9 "$pid" 2>/dev/null
+    wait "$pid" 2>/dev/null
+    [[ -e "$run.stored" ]] && echo "stored $left" || echo "killed $left"
+}
+if command -v lsof >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
+    eq "stop-proxy.sh waits while mike stores what is open" "stored ended" "$(stop_case 4 20 2>/dev/null)"
+    eq "stop-proxy.sh ends a mike that hangs" "killed ended" "$(stop_case 60 1 2>/dev/null)"
+else
+    notrun=$((notrun+2)); echo "NOT RUN: the two cases of stop-proxy.sh (lsof or python3 is missing)"
+fi
 
 # ── the guard for scripts that bind mike's ports ────────────────────────────────────────────
 guard_case() {   # $1 = yes when the service runs; prints the exit status

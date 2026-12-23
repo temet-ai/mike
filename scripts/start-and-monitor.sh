@@ -67,6 +67,7 @@ free_port() {
 }
 
 echo "==> Pre-flight: freeing ports ${MIKE_PORT}, ${INSPECT_PORT}"
+let_mike_finish "${MIKE_PORT}"
 free_port "${MIKE_PORT}"
 free_port "${INSPECT_PORT}"
 

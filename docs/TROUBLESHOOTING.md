@@ -75,8 +75,8 @@ it and stops it, and deploys work as before. To set it up on a Mac:
    Local Network.
 2. Copy the script to `~/.config/mike/in-terminal`.
 3. In `~/Library/LaunchAgents/ai.temet.mike.proxy.plist`, put its full path first in
-   `ProgramArguments`, before the wrapper or the `mike` path that is there, and set `ExitTimeOut`
-   to `80`. Then run `launchctl bootout gui/$(id -u)/ai.temet.mike.proxy` and
+   `ProgramArguments`, before the wrapper or the `mike` path that is there, and check that
+   `ExitTimeOut` is `80` (a file from an older mike has none). Then run `launchctl bootout gui/$(id -u)/ai.temet.mike.proxy` and
    `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/ai.temet.mike.proxy.plist`.
 
 `hc ls` shows the terminal. mike's output still goes to `~/.local/state/mike/logs/proxy.log`.
