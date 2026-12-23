@@ -1,8 +1,8 @@
 use bytes::Bytes;
-use futures::StreamExt;
 use tokio::sync::mpsc;
 
 use super::frames::SseFramer;
+use super::reader::{next_while_read, while_read};
 use super::stitch::{self, Stitcher};
 use crate::state::AppState;
 use crate::store::models::RequestId;
@@ -55,7 +55,10 @@ async fn stitch_to_client_and_parser(
 ) {
     let status = upstream_resp.status();
     if !status.is_success() {
-        let body = upstream_resp.bytes().await.unwrap_or_default();
+        let Some(body) = while_read(upstream_resp.bytes(), &body_tx).await else {
+            return;
+        };
+        let body = body.unwrap_or_default();
         let _ = parser_tx.send(body.clone()).await;
         let _ = body_tx
             .send(Ok(stitch::upstream_error_frame(status.as_u16(), &body)))
@@ -66,7 +69,7 @@ async fn stitch_to_client_and_parser(
     let mut stream = upstream_resp.bytes_stream();
     let mut framer = SseFramer::default();
     let mut parser_alive = true;
-    while let Some(chunk_result) = stream.next().await {
+    while let Some(chunk_result) = next_while_read(&mut stream, &body_tx).await {
         let chunk = match chunk_result {
             Ok(chunk) => chunk,
             Err(e) => {
