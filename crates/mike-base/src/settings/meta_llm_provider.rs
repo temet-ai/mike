@@ -105,7 +105,7 @@ fn local_entries() -> Vec<SettingMeta> {
             applies: SettingApplies::NextCycle,
             default: serde_json::Value::String(DEFAULT_LOCAL_KEY_ENV.to_owned()),
             label: "Local server API key env var",
-            description: "Name of the environment variable the proxy reads the local server's bearer API key from at call time. A missing or empty variable sends no key, which suits a llama-server started without --api-key.",
+            description: "Name of the environment variable the proxy reads the local server's bearer API key from at call time. A missing or empty variable sends no key, which suits a llama-server started without --api-key. The name must contain LOCAL, LLM or LLAMA and end in KEY or TOKEN.",
             min_i64: None,
             max_i64: None,
             min_f64: None,

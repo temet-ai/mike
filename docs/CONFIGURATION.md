@@ -424,7 +424,7 @@ repeats it in the provider's detail). The proxy unit's `PATH` must reach `agy`.
 
 Defaults are the compiled ones. Every `MIKE_*` name below is derived by the rule above.
 
-The runtime setting `steerer.openrouter_api_key_env` (default `MIKE_STEERER_OPENROUTER_API_KEY`, applies on restart) names the environment variable the key is read from; `/settings` has a Verify button that confirms the variable is present and non-empty.
+The runtime setting `steerer.openrouter_api_key_env` (default `MIKE_STEERER_OPENROUTER_API_KEY`, applies on restart) names the environment variable the key is read from; `/settings` has a Verify button that confirms the variable is present and non-empty. The name must contain `OPENROUTER` and end in `KEY` or `TOKEN`; the one in `llm.local.api_key_env` must contain `LOCAL`, `LLM` or `LLAMA` and end the same way, so that no other secret of the process can be sent as a key.
 
 ### Network and binds
 

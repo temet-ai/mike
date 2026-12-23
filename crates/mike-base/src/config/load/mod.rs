@@ -14,7 +14,7 @@ pub mod redact;
 pub mod shell_export;
 
 pub use cli_overrides::CliOverrides;
-pub use redact::redact_database_url;
+pub use redact::redact_url;
 pub use shell_export::{to_shell_exports, to_toml_string};
 
 pub fn load(cli: CliOverrides) -> anyhow::Result<ProxyConfig> {

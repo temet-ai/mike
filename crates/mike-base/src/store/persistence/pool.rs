@@ -6,6 +6,7 @@ use sqlx::PgPool;
 use sqlx::postgres::{PgConnectOptions, PgConnection, PgPoolOptions};
 
 use super::error::PersistError;
+use crate::config::load::redact_url;
 
 pub const DEFAULT_ACQUIRE_TIMEOUT: Duration = Duration::from_secs(10);
 pub const SERVER_MAJOR: i32 = 19;
@@ -172,18 +173,6 @@ async fn build_pool_with_mode(
     Ok(pool)
 }
 
-fn redact_url(raw: &str) -> String {
-    let (scheme, rest) = match raw.split_once("://") {
-        Some(pair) => pair,
-        None => return raw.to_string(),
-    };
-    let sanitized_rest = match rest.split_once('@') {
-        Some((_, host_part)) => format!("***@{host_part}"),
-        None => rest.to_string(),
-    };
-    format!("{scheme}://{sanitized_rest}")
-}
-
 #[cfg(test)]
 mod tests {
     use sqlx::Connection;
@@ -191,24 +180,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn redact_url_masks_userinfo() {
-        assert_eq!(
-            redact_url("postgres://alice:hunter2@localhost:5432/proxy"),
-            "postgres://***@localhost:5432/proxy"
+    fn connect_error_address_with_secrets_shows_none_of_them() {
+        for address in [
+            "postgres://alice:se@cret@db.example:5432/proxy",
+            "postgres://alice@db.example:5432/proxy?password=se-cret",
+            "alice:se-cret db.example",
+        ] {
+            let shown = connect_error(address, sqlx::Error::PoolTimedOut).to_string();
+            assert!(!shown.contains("cret"), "{shown}");
+        }
+        let shown = connect_error(
+            "postgres://db.example:5432/proxy",
+            sqlx::Error::PoolTimedOut,
         );
-    }
-
-    #[test]
-    fn redact_url_preserves_when_no_credentials() {
-        assert_eq!(
-            redact_url("postgres://localhost:5432/proxy"),
-            "postgres://localhost:5432/proxy"
+        assert!(
+            shown
+                .to_string()
+                .contains("postgres://db.example:5432/proxy")
         );
-    }
-
-    #[test]
-    fn redact_url_preserves_unknown_scheme_layouts() {
-        assert_eq!(redact_url("not a url"), "not a url");
     }
 
     #[tokio::test]

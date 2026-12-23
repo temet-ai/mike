@@ -1,16 +1,18 @@
 use anyhow::Context;
 
-use super::redact::redact_database_url;
+use super::redact::redact_url;
 use crate::config::ProxyConfig;
 
 pub fn to_toml_string(config: &ProxyConfig) -> anyhow::Result<String> {
     let mut redacted = config.clone();
     if let Some(url) = redacted.database_url.as_deref() {
-        redacted.database_url = Some(redact_database_url(url));
+        redacted.database_url = Some(redact_url(url));
     }
     if let Some(url) = redacted.local_database_url.as_deref() {
-        redacted.local_database_url = Some(redact_database_url(url));
+        redacted.local_database_url = Some(redact_url(url));
     }
+    redacted.upstream_url = redact_url(&redacted.upstream_url);
+    redacted.otel_endpoint = redacted.otel_endpoint.as_deref().map(redact_url);
     toml::to_string_pretty(&redacted).context("failed to serialise config to TOML")
 }
 
@@ -209,6 +211,20 @@ mod tests {
             !body.contains("hunter2"),
             "local DB password must not leak into TOML: {body}"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn to_toml_string_service_addresses_show_no_credentials() -> anyhow::Result<()> {
+        let config = ProxyConfig {
+            upstream_url: "https://ada:hunter2@gateway.example".to_string(),
+            otel_endpoint: Some("http://hunter2@traces.example:4318".to_string()),
+            ..ProxyConfig::default()
+        };
+        let body = to_toml_string(&config)?;
+        assert!(!body.contains("hunter2"), "{body}");
+        assert!(body.contains("@gateway.example"), "{body}");
+        assert!(body.contains("@traces.example:4318"), "{body}");
         Ok(())
     }
 
