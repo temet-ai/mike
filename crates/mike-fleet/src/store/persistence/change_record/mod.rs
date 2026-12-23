@@ -2,6 +2,8 @@ pub use mike_launch::store::persistence::change_record::*;
 pub mod code_answers;
 pub mod code_scan;
 pub mod events;
+#[cfg(test)]
+mod failed_edit_tests;
 mod newest_memo;
 pub mod open_memo;
 pub mod places;
