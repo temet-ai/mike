@@ -1,0 +1,47 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT i.id AS \"item_id!\", i.topic AS \"topic!\",\n       CASE WHEN next_turn.request_id IS NOT NULL THEN recalled.request_id IS NOT NULL END AS \"delivered?\"\n  FROM memory.supplied_items i\n  JOIN sessions.sessions s ON s.id = i.session_id\n  JOIN requests.requests r ON r.id = i.request_id\n  LEFT JOIN LATERAL (\n       SELECT t.start_request_id AS request_id\n         FROM memory.operator_turns t\n        WHERE t.session_id = i.session_id AND t.id > r.operator_turn_id\n        ORDER BY t.id\n        LIMIT 1) next_turn ON true\n  LEFT JOIN LATERAL (\n       SELECT b.request_id\n         FROM requests.injected_blocks b\n         JOIN requests.requests n ON n.id = b.request_id\n        WHERE b.session_uuid = s.session_uuid\n          AND b.request_id = next_turn.request_id\n          AND b.source = 'proxy-recall'\n          AND CASE b.carrier\n              WHEN 'proxy' THEN n.transformation_manifest->'stages' @> jsonb_build_array(\n                   jsonb_build_object('stage', 'recall_injector', 'outcome', 'applied',\n                       'resolved_parameters', jsonb_build_object('topics', jsonb_build_array(i.topic))))\n              WHEN 'client' THEN strpos(n.last_user_message, '[topic: ' || i.topic || ']') > 0\n              ELSE false END\n        LIMIT 1) recalled ON true\n WHERE i.id = ANY($1)\n   AND i.item_kind = 'topic'\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "item_id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "memory.supplied_items",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "topic!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memory.supplied_items",
+            "name": "topic"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "delivered?",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      null
+    ]
+  },
+  "hash": "522edea1a916c939188dd409c0dbe035885c7385c71f78b358dd498ac9cf9fb7"
+}

@@ -221,7 +221,7 @@ async fn topic_rows_join_verdict_queue_and_coverage() -> anyhow::Result<()> {
     .bind(f.lessons[0])
     .execute(pool)
     .await?;
-    let pending = f.pending().await?;
+    let pending = f.waiting().await?;
     assert_eq!(pending.len(), 50);
     assert_eq!(pending.iter().filter(|p| p.topic.is_some()).count(), 25);
 
@@ -248,7 +248,7 @@ async fn coverage_findings(pool: &sqlx::PgPool) -> anyhow::Result<usize> {
 }
 
 impl Fixture {
-    async fn pending(&self) -> anyhow::Result<Vec<PendingVerdict>> {
+    async fn waiting(&self) -> anyhow::Result<Vec<PendingVerdict>> {
         let now = Utc::now();
         Ok(self
             .handle
@@ -340,7 +340,7 @@ async fn topic_row_is_delivered_only_when_its_own_topic_is_in_the_next_turn() ->
             .fetch_all(f.handle.pool())
             .await?;
     let mut found: Vec<_> = f
-        .pending()
+        .waiting()
         .await?
         .into_iter()
         .filter_map(|p| {
