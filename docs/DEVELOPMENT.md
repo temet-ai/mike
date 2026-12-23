@@ -28,10 +28,16 @@ Storybook, the interactive workbench at `:6006`, is the systemd user unit `mike-
 
 ## Builds and the shared cache
 
-`scripts/cx` builds through mbx into `target/mbx-<session>`. The first build in that directory goes to
-the shared store, so another checkout of the same commit restores it instead of compiling. Every build
-after it compiles the crates you edited incrementally, in that directory only, and takes the rest from
-the store. The incremental state of all checkouts together is kept under 20 GiB and for three days
+`scripts/cx` builds through mbx into `target/mbx-1`, the same directory for every session in a
+checkout, so a new session goes on from the compiler's saved work of the last one. While a build runs
+there, another one takes `target/mbx-2`.
+
+The first build in a checkout, and the first after main was taken in, compiles whole crates into the
+shared store, and another checkout at the same commit restores them instead of compiling. In every
+other build, a crate you edited compiles from the saved work and stays in this checkout, and the rest
+comes from the store.
+
+The saved work of all checkouts together is kept under 20 GiB (40 on omit) and for three days
 (`MBX_GC_INCREMENTAL_MAX_SIZE`, `MBX_GC_INCREMENTAL_MAX_AGE`).
 
 Another build profile for our own machines was measured on 22 December 2026 and not adopted: none
@@ -95,7 +101,7 @@ Test builds hold no migrations. A test that needs them reads the `.sql` files of
 
 On Linux, Docker Desktop excepted, `up.sh` runs the container on the machine's own network, bound to 127.0.0.1: the port proxy took a tenth of the CPU of a run.
 
-**Test executables are linked at a fixed address** on Linux (`crates/test_executable.rs`, called by the shared build script `crates/query_files.rs` for every crate without a `src/main.rs`). Every test is a process of its own, and a position-independent debug executable spends half of its start on 142,000 relocations. Shipped binaries are not affected.
+**Test executables are linked at a fixed address** on GitHub's Linux runners only (`crates/test_executable.rs`, called by the shared build script `crates/query_files.rs` for every crate without a `src/main.rs`). Every test is a process of its own, and a position-independent debug executable spends half of its start on 142,000 relocations. Shipped binaries are not affected. mbx keeps no saved work for a compile with a linker argument, so at a desk it made each edit of `mike-features` take 56 s instead of 33.
 
 The schema checksum test compares the migrations to `crates/mike/tests/schema/migration-baseline.json`, frozen at source `3cadea314`. Existing migration versions keep their checksum.
 

@@ -33,9 +33,9 @@ use tree::SourceFile;
 const ROOT_VAR: &str = "MIKE_INVENTORY_ROOT";
 
 fn scanned_root() -> PathBuf {
-    std::env::var_os(ROOT_VAR)
-        .map(PathBuf::from)
-        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+    let named = std::env::var_os(ROOT_VAR).map(PathBuf::from);
+    let own = || PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap_or_default());
+    named.unwrap_or_else(|| own().join("../.."))
 }
 
 #[test]
@@ -43,8 +43,7 @@ fn every_state_store_is_listed_and_none_is_cleared_whole() {
     let root = scanned_root();
     let files = tree::load(&root);
     let decls = detect::declarations(&files);
-    let listing =
-        Listing::load(&Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/state_stores.toml"));
+    let listing = Listing::load(Path::new("tests/state_stores.toml"));
     let mut report = Report::default();
     listing.check(&decls, &mut report);
     required::check(&listing, &mut report);

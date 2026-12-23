@@ -56,7 +56,7 @@ source "$script_dir/lib/preflight-toolchain.sh"
 ensure_pinned_rust_toolchain "$repo_root" || exit 1
 
 # check, clippy, test, nextest and build run through mbx by default when mbx is
-# installed, into target/mbx-<session> (select_build_cache in preflight-toolchain.sh),
+# installed, into target/mbx-1 (cx_mbx_slot in preflight-toolchain.sh),
 # so a new worktree restores from the shared store instead of building cold. nextest
 # runs with CARGO pointing at mbx's cargo shim, so its test binaries come from the store.
 # build stays on plain cargo in target/ when MIKE_BUILD_IDENTITY=git (make install, the
@@ -150,13 +150,10 @@ cx_sweep() {
   GUARD_SWEEP_WAIT_SECS=0 "$SWEEPER" >&2 || true
 }
 
-# A clean checkout has no target folder yet, and the free-space read needs one.
+# A clean checkout has no target folder yet, and the free-space read needs one. Which
+# target/mbx-<number> the build takes is decided when its turn has come, below.
+[[ -n "${CX_MBX_AUTO_SLOT:-}" ]] && export CARGO_TARGET_DIR="$repo_root/target/mbx-1"
 mkdir -p "$CARGO_TARGET_DIR"
-# Each session builds in its own target/mbx-<session>; the ones beside it that no build
-# has touched for six hours belong to sessions that have ended, and are removed.
-if [[ "$CX_CACHE_MODE" == mbx && -n "${CX_MBX_AUTO_SLOT:-}" ]]; then
-  cx_prune_stale_mbx_slots "$CARGO_TARGET_DIR"
-fi
 free_gb="$(guard_free_gb)"
 if [[ -n "$free_gb" ]] && (( free_gb < DISK_FLOOR_GB )); then
   cx_sweep "${free_gb}G free, floor ${DISK_FLOOR_GB}G"
@@ -171,6 +168,9 @@ source "$script_dir/lib/sha256.sh"
 
 # The build slot first: a build waiting its turn must not hold a registration a sweep waits on.
 [[ -n "$cx_class" ]] && heavy_build_acquire "$cx_class" "scripts/cx $*"
+# Builds that run at the same time each have their own target/mbx-<number>; the ones beside
+# this one that no build has touched for six hours are removed.
+[[ -n "${CX_MBX_AUTO_SLOT:-}" ]] && cx_mbx_enter_slot "$repo_root"
 guard_build_enter
 trap 'guard_build_leave; heavy_build_release' EXIT
 
@@ -179,6 +179,7 @@ set +e
 status=$?
 set -e
 
+[[ -n "${CX_MBX_AUTO_SLOT:-}" ]] && cx_mbx_leave_slot "$status"
 guard_build_leave
 heavy_build_release
 trap - EXIT

@@ -5,8 +5,10 @@ const INSTALLER: &str = "scripts/codex-hooks/install";
 
 static BUILT_FROM: OnceLock<PathBuf> = OnceLock::new();
 
-pub fn built_from(checkout: &str) {
-    BUILT_FROM.get_or_init(|| PathBuf::from(checkout));
+pub fn built_from(checkout: Option<&str>) {
+    if let Some(checkout) = checkout {
+        BUILT_FROM.get_or_init(|| PathBuf::from(checkout));
+    }
 }
 
 pub(crate) fn installer() -> Option<PathBuf> {

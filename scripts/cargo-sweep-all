@@ -184,7 +184,7 @@ for dir in "${targets[@]+"${targets[@]}"}"; do
   fi
   if [[ "${nested}" == *" ${dir} "* ]]; then
     why=""   # a target folder inside a target folder goes with its parent
-    # A session's mbx folder (scripts/cx builds in target/mbx-<session>) holds hard
+    # A session's mbx folder (scripts/cx builds in target/mbx-<number>) holds hard
     # links into mbx's store; once the session has stopped building, empty it.
     if [[ "$(basename "${dir}")" == mbx-* ]] && ! written_within "${dir}" "${detached_days}"; then
       why="its session's mbx build folder was not built in for ${detached_days}d"

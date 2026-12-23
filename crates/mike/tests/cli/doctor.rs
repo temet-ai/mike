@@ -6,7 +6,7 @@ fn doctor_support_bundle_is_allowlisted_and_read_only() -> anyhow::Result<()> {
     let config_dir = home.path().join("config");
     let state_dir = home.path().join("state");
     for arg in ["--json", "--support-bundle"] {
-        let output = Command::new(env!("CARGO_BIN_EXE_mike"))
+        let output = Command::new(crate::mike_program::mike_program()?)
             .args(["doctor", arg])
             .env_clear()
             .env("HOME", home.path())
@@ -56,7 +56,7 @@ fn doctor_support_bundle_is_allowlisted_and_read_only() -> anyhow::Result<()> {
 #[test]
 fn doctor_invalid_configuration_reports_code_without_values() -> anyhow::Result<()> {
     let home = tempfile::tempdir()?;
-    let output = Command::new(env!("CARGO_BIN_EXE_mike"))
+    let output = Command::new(crate::mike_program::mike_program()?)
         .args(["doctor", "--json"])
         .env_clear()
         .env("HOME", home.path())

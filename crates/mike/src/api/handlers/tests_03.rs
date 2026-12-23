@@ -149,16 +149,26 @@ pub(crate) fn diagnostic_stats_serializes_with_expected_keys() -> anyhow::Result
     Ok(())
 }
 
-#[test]
-pub(crate) fn request_summary_json_snapshot() {
-    let summary = RequestSummary::from(&sample_request());
-    insta::assert_json_snapshot!(summary);
+fn assert_json(got: impl serde::Serialize, expected: &str) -> anyhow::Result<()> {
+    let expected: Value = serde_json::from_str(expected)?;
+    assert_eq!(serde_json::to_value(got)?, expected);
+    Ok(())
 }
 
 #[test]
-pub(crate) fn request_detail_json_snapshot() {
-    let detail = RequestDetail::from_request(&sample_request(), &empty_composer_cache(), None);
-    insta::assert_json_snapshot!(detail);
+pub(crate) fn request_summary_json_snapshot() -> anyhow::Result<()> {
+    assert_json(
+        RequestSummary::from(&sample_request()),
+        include_str!("snapshots/request_summary.json"),
+    )
+}
+
+#[test]
+pub(crate) fn request_detail_json_snapshot() -> anyhow::Result<()> {
+    assert_json(
+        RequestDetail::from_request(&sample_request(), &empty_composer_cache(), None),
+        include_str!("snapshots/request_detail.json"),
+    )
 }
 
 #[test]
@@ -174,9 +184,7 @@ pub(crate) fn diagnostic_stats_json_snapshot() -> anyhow::Result<()> {
         totals_by_analyzer,
         last_24h: 3,
     };
-    let value = serde_json::to_value(&stats)?;
-    insta::assert_json_snapshot!(value);
-    Ok(())
+    assert_json(stats, include_str!("snapshots/diagnostic_stats.json"))
 }
 
 #[tokio::test]

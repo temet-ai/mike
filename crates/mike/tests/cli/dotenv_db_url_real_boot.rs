@@ -8,10 +8,6 @@ use tokio::sync::Mutex;
 
 const BOOT_LINE_DEADLINE: Duration = Duration::from_secs(180);
 
-fn mike_bin() -> &'static str {
-    env!("CARGO_BIN_EXE_mike")
-}
-
 async fn spawn_and_poll_for(
     nested_cwd: &Path,
     proxy_addr: &str,
@@ -20,7 +16,7 @@ async fn spawn_and_poll_for(
     needle: &str,
     deadline: Duration,
 ) -> anyhow::Result<String> {
-    let mut cmd = Command::new(mike_bin());
+    let mut cmd = Command::new(crate::mike_program::mike_program()?);
     cmd.env_clear()
         .env("HOME", nested_cwd)
         .env("XDG_CONFIG_HOME", nested_cwd.join("user-config"))

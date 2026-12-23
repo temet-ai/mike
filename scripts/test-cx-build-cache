@@ -5,7 +5,7 @@
 # directory it would use (CX_PRINT_TARGET_DIR=1) and never runs a build. Without
 # mbx installed, or with MIKE_BUILD_CACHE=cargo, the line is cargo's. With mbx
 # installed, check, clippy, test, nextest and build go through it into
-# target/mbx-<session> by default; build with MIKE_BUILD_IDENTITY=git stays on cargo.
+# target/mbx-<number> by default; build with MIKE_BUILD_IDENTITY=git stays on cargo.
 # Heavy builds carry the nice/ionice prefix. MIKE_BUILD_CACHE=mbx forces mbx for the
 # subcommands it caches. Plain cargo never builds in an mbx directory.
 #
@@ -175,18 +175,67 @@ out="$(plain MBX_BIN="$fake" "$cx" +1.95.0 check 2>&1)"
   && chk pass "unset, mbx installed: a +toolchain prefix does not hide the subcommand" \
   || chk fail "unset, mbx installed: a +toolchain prefix does not hide the subcommand"
 
-d="$(plain MBX_BIN="$fake" env -u MIKE_SESSION_ID -u CLAUDE_CODE_SESSION_ID bash -c "CX_PRINT_TARGET_DIR=1 '$cx' check" 2>&1 | tail -1)"
-[[ "$d" == "$root/target/mbx-default" ]] \
-  && chk pass "unset, mbx installed: no session id builds in target/mbx-default" \
-  || chk fail "unset, mbx installed: no session id builds in target/mbx-default ($d)"
-d="$(plain MBX_BIN="$fake" MIKE_SESSION_ID='ab/c:1234567890xyz' bash -c "CX_PRINT_TARGET_DIR=1 '$cx' check" 2>&1 | tail -1)"
-[[ "$d" == "$root/target/mbx-abc123456789" ]] \
-  && chk pass "unset, mbx installed: the session id names the directory, cleaned and cut to 12" \
-  || chk fail "unset, mbx installed: the session id names the directory ($d)"
-d="$(plain MBX_BIN="$fake" CARGO_TARGET_DIR="$root/target" MIKE_SESSION_ID=s1 bash -c "CX_PRINT_TARGET_DIR=1 '$cx' check" 2>&1 | tail -1)"
-[[ "$d" == "$root/target/mbx-s1" ]] \
-  && chk pass "unset, mbx installed: the Makefile's CARGO_TARGET_DIR=<checkout>/target still gets a session directory" \
-  || chk fail "unset, mbx installed: the Makefile's target still gets a session directory ($d)"
+# The build directory: one path for every session, so the compiler's saved work stays usable,
+# and another one only while a build runs in the first.
+d="$(plain MBX_BIN="$fake" MIKE_SESSION_ID=s1 bash -c "CX_PRINT_TARGET_DIR=1 '$cx' check" 2>&1 | tail -1)"
+[[ "$d" == "$root/target/mbx-"[0-9]* ]] \
+  && chk pass "unset, mbx installed: a build goes into target/mbx-<number>, whatever the session" \
+  || chk fail "unset, mbx installed: a build goes into target/mbx-<number> ($d)"
+d="$(plain MBX_BIN="$fake" CARGO_TARGET_DIR="$root/target" bash -c "CX_PRINT_TARGET_DIR=1 '$cx' check" 2>&1 | tail -1)"
+[[ "$d" == "$root/target/mbx-"[0-9]* ]] \
+  && chk pass "unset, mbx installed: the Makefile's CARGO_TARGET_DIR=<checkout>/target does too" \
+  || chk fail "unset, mbx installed: the Makefile's CARGO_TARGET_DIR=<checkout>/target does too ($d)"
+slot() { bash -c "source '$root/scripts/lib/preflight-toolchain.sh'; cx_mbx_slot '$T/slots'"; }
+mkdir -p "$T/slots/mbx-1"
+[[ "$(slot)" == mbx-1 ]] && chk pass "build directory: the first one when nothing builds" \
+  || chk fail "build directory: the first one when nothing builds ($(slot))"
+printf '#!/bin/sh\necho $$ > "$1"\nsleep 60 &\nwait\n' > "$T/cx"; chmod +x "$T/cx"
+"$T/cx" "$T/slots/mbx-1/.cx-builder" & builder=$!
+until [[ -s "$T/slots/mbx-1/.cx-builder" ]]; do sleep 0.05; done
+[[ "$(slot)" == mbx-2 ]] && chk pass "build directory: the next one while a build runs in the first" \
+  || chk fail "build directory: the next one while a build runs in the first ($(slot))"
+pkill -P "$builder"; wait "$builder" 2>/dev/null
+[[ "$(slot)" == mbx-1 ]] && chk pass "build directory: the first one again when that build has ended" \
+  || chk fail "build directory: the first one again when that build has ended ($(slot))"
+printf '%s\n' "$$" > "$T/slots/mbx-1/.cx-builder"
+got="$(bash -c "source '$root/scripts/lib/preflight-toolchain.sh'; ps() { echo sleep 60; }; cx_mbx_slot '$T/slots'")"
+[[ "$got" == mbx-1 ]] && chk pass "build directory: a process id that another program has now does not hold it" \
+  || chk fail "build directory: a process id that another program has now does not hold it ($got)"
+
+# Which builds compile from the compiler's saved work: cx itself, in a repository of its own, with
+# an mbx that says what it was told.
+repo="$T/repo"
+git init -q "$repo"
+mkdir -p "$repo/scripts"
+cp -R "$script_dir/cx" "$script_dir/lib" "$repo/scripts/"
+cp "$root/rust-toolchain.toml" "$repo/"
+printf '#!/bin/sh\necho "${CARGO_TARGET_DIR##*/} $MBX_LEARNED_INCREMENTAL" > "$TOLD"\nexit "$BUILD_EXIT"\n' > "$T/mbx-told"
+chmod +x "$T/mbx-told"
+commit() { git -C "$repo" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q --allow-empty -m "$1"; }
+take_main_in() { commit "main moved" && git -C "$repo" update-ref refs/remotes/origin/main HEAD; }
+# told <directory and 0|1> <exit status of the build> <what>
+told() {
+  local got
+  rm -f "$T/told"
+  env -u MIKE_BUILD_CACHE -u CARGO_TARGET_DIR -u MBX_LEARNED_INCREMENTAL -u MIKE_BUILD_IDENTITY \
+    BUILD_GATE_HELD=1 CX_NO_SWEEP=1 MBX_CACHE_DIR="$T/store" MBX_BIN="$T/mbx-told" TOLD="$T/told" BUILD_EXIT="$2" \
+    "$repo/scripts/cx" check >"$T/told.out" 2>&1
+  got="$(cat "$T/told" 2>/dev/null || tail -1 "$T/told.out")"
+  [[ "$got" == "$1" ]] && chk pass "saved work: $3" || chk fail "saved work: $3 ($got)"
+}
+take_main_in
+told "mbx-1 0" 0 "the first build in a checkout goes to the shared store whole"
+told "mbx-1 1" 0 "an edit after it compiles from saved work"
+commit "the branch's own"
+told "mbx-1 1" 0 "so does the build after a commit of the branch's own"
+"$T/cx" "$repo/target/mbx-1/.cx-builder" & builder=$!
+until grep -qx "$builder" "$repo/target/mbx-1/.cx-builder"; do sleep 0.05; done
+told "mbx-2 0" 0 "a build beside another one leaves it alone"
+pkill -P "$builder"; wait "$builder" 2>/dev/null
+take_main_in
+told "mbx-1 0" 101 "the first build after main was taken in goes to the shared store whole"
+told "mbx-1 0" 100 "so does the next one when that stopped on a compile error"
+told "mbx-1 1" 0 "tests that failed do not hold it back"
 out="$(plain MBX_BIN="$fake" CARGO_TARGET_DIR=target/fleet-check "$cx" check 2>&1)"
 [[ "$(first_of "$out")" == cargo ]] \
   && chk pass "unset, mbx installed: another named build directory keeps cargo" \
@@ -241,7 +290,7 @@ out="$(plain MBX_BIN="$fake" MBX_CACHE_DIR="$T/store" bash -c "source '$script_d
   && chk pass "a set MBX_CACHE_DIR is kept" \
   || chk fail "a set MBX_CACHE_DIR is kept ($out)"
 
-# Build directories of ended sessions are removed; the current one and deploy ones stay.
+# Build directories nobody builds in any more are removed; the current one and deploy ones stay.
 tgt="$T/prune/target"
 for s in mbx-old mbx-deploy mbx-recent mbx-mine; do mkdir -p "$tgt/$s/debug/build/x"; touch "$tgt/$s/debug/build/x/f"; done
 mkdir -p "$tgt/mbx-old/.guard"
@@ -249,8 +298,8 @@ find "$tgt/mbx-old" "$tgt/mbx-deploy" -exec touch -t 202001010000 {} +
 touch "$tgt/mbx-old/.guard/sweep" "$tgt/mbx-old/.guard" # the build sweep went by a moment ago
 bash -c "source '$script_dir/lib/preflight-toolchain.sh'; cx_prune_stale_mbx_slots '$tgt/mbx-mine'" 2>/dev/null
 [[ ! -e "$tgt/mbx-old" && -d "$tgt/mbx-deploy" && -d "$tgt/mbx-recent" && -f "$tgt/mbx-mine/.cx-used" ]] \
-  && chk pass "a session directory unused for six hours is removed, also after a sweep; recent, deploy and the current one stay" \
-  || chk fail "a session directory unused for six hours is removed, also after a sweep; recent, deploy and the current one stay ($(ls -a "$tgt" | tr '\n' ' '))"
+  && chk pass "a build directory unused for six hours is removed, also after a sweep; recent, deploy and the current one stay" \
+  || chk fail "a build directory unused for six hours is removed, also after a sweep; recent, deploy and the current one stay ($(ls -a "$tgt" | tr '\n' ' '))"
 
 if [[ $fail -eq 0 ]]; then echo "CX-BUILD-CACHE: PASS"; exit 0; fi
 echo "CX-BUILD-CACHE: FAIL"

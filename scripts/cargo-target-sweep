@@ -97,7 +97,7 @@ trap 'rm -f "$count_file"' EXIT
 
 ts() { date '+%Y-%m-%d %H:%M:%S'; }
 # A subfolder holding its own CACHEDIR.TAG (target/mbx-deploy) is a build folder of its own,
-# and an mbx-* folder (target/mbx-<session>) holds hard links into the mbx store; neither
+# and an mbx-* folder (target/mbx-<number>) holds hard links into the mbx store; neither
 # counts toward its parent's cap.
 size_kb() {
   local total sub sub_kb

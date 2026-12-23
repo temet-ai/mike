@@ -221,20 +221,61 @@ cx_cargo_subcommand() {
   printf '%s\n' "$first"
 }
 
-# cx_mbx_slot: the per-session build directory name under target/: mbx-<id>,
-# from MIKE_SESSION_ID, else CLAUDE_CODE_SESSION_ID, else mbx-default.
+# cx_mbx_slot <dir>: the name of the build directory under <dir>: mbx-1, or the next number when
+# another cx is building in that one. Its path must stay the same from session to session: mbx
+# passes rustc the path of each crate's build script output, and rustc drops all of a crate's saved
+# work when an argument differs. Builds that run at the same time still get a directory each, so
+# they do not queue for cargo's lock.
 cx_mbx_slot() {
-  local id="${MIKE_SESSION_ID:-${CLAUDE_CODE_SESSION_ID:-}}"
-  id="$(printf '%s' "$id" | tr -cd 'A-Za-z0-9_-' | cut -c1-12)"
-  printf 'mbx-%s\n' "${id:-default}"
+  local parent="$1" number=1 builder
+  while builder="$(cat "$parent/mbx-$number/.cx-builder" 2>/dev/null)" && [[ -n "$builder" && "$builder" != "$$" ]] &&
+    [[ "$(ps -o command= -p "$builder" 2>/dev/null)" == *cx* ]]; do
+    number=$((number + 1))
+  done
+  printf 'mbx-%s\n' "$number"
+}
+
+# cx_mbx_enter_slot <repo_root>: called when the build's turn has come, so that builds waiting for
+# each other share one directory. Takes the build directory by writing this process id into its
+# .cx-builder; two that get here in the same instant may share one, and the second then waits for
+# the first.
+#
+# It then decides whether mbx compiles from the compiler's saved work. A build that does keeps what
+# it compiles out of the shared store. So the first build in a new directory, and the first after
+# main was taken in, goes without: the next checkout of that commit restores it. The saved work
+# belongs to the checkout and holds the first directory's path, so a build in another directory
+# goes without it too, or it would replace it.
+cx_mbx_enter_slot() {
+  local slot
+  slot="$(cx_mbx_slot "$1/target")"
+  export CARGO_TARGET_DIR="$1/target/$slot"
+  if [[ -n "${CX_MBX_LEARNED_BY_RULE:-}" ]]; then
+    CX_MBX_BASE="$(git -C "$1" merge-base HEAD origin/main 2>/dev/null || echo unknown)"
+    MBX_LEARNED_INCREMENTAL=0
+    if [[ "$slot" == mbx-1 && "$(cat "$CARGO_TARGET_DIR/.cx-base" 2>/dev/null)" == "$CX_MBX_BASE" ]]; then
+      MBX_LEARNED_INCREMENTAL=1
+    fi
+    export MBX_LEARNED_INCREMENTAL
+  fi
+  mkdir -p "$CARGO_TARGET_DIR"
+  printf '%s\n' "$$" > "$CARGO_TARGET_DIR/.cx-builder"
+  cx_prune_stale_mbx_slots "$CARGO_TARGET_DIR"
+}
+
+# cx_mbx_leave_slot <exit status>: writes down which commit of main the directory is built at, when
+# everything compiled: tests that failed (nextest's 100) did, and a compile error (101) did not.
+cx_mbx_leave_slot() {
+  if [[ -n "${CX_MBX_BASE:-}" && ( "$1" == 0 || "$1" == 100 ) ]]; then
+    printf '%s\n' "$CX_MBX_BASE" > "$CARGO_TARGET_DIR/.cx-base"
+  fi
 }
 
 # cx_prune_stale_mbx_slots <build_dir>: stamps <build_dir> as used now, then removes
 # the other mbx-* build directories beside it in which nothing has changed for
-# CX_MBX_SLOT_MAX_AGE_MIN minutes (default 360). A session builds only in its own
-# directory, so a worktree that many sessions have worked in otherwise keeps one full
-# build per session. mbx-deploy* directories stay. Each stale directory is renamed
-# first, so no build can start in it, and deleted in the background.
+# CX_MBX_SLOT_MAX_AGE_MIN minutes (default 360), so a worktree in which several builds
+# once ran at the same time does not keep a full build for each. mbx-deploy* directories
+# stay. Each stale directory is renamed first, so no build can start in it, and deleted
+# in the background.
 cx_prune_stale_mbx_slots() {
   local dir="$1" parent age="${CX_MBX_SLOT_MAX_AGE_MIN:-360}" slot name gone
   parent="$(dirname "$dir")"
@@ -321,7 +362,7 @@ select_build_cache() {
         if (( in_mbx )); then
           CX_MBX_TARGET="$dir"
         else
-          CX_MBX_TARGET="$root/target/$(cx_mbx_slot)"
+          CX_MBX_TARGET="$root/target/$(cx_mbx_slot "$root/target")"
           CX_MBX_AUTO_SLOT=1
         fi
         return 0
@@ -389,13 +430,20 @@ prepare_mbx_build_cache() {
   # the same commit restores it. After that someone is editing here: a workspace crate whose
   # source changed compiles incrementally in this directory and stays out of the store. Without
   # it every edited line recompiles its whole crate. The limits keep that state from filling
-  # the disk.
+  # the disk. scripts/cx decides again when its build starts (cx_mbx_enter_slot).
   if [[ -z "${MBX_LEARNED_INCREMENTAL:-}" ]]; then
+    CX_MBX_LEARNED_BY_RULE=1
     MBX_LEARNED_INCREMENTAL=0
     [[ -e "$dir/.rustc_info.json" ]] && MBX_LEARNED_INCREMENTAL=1
   fi
   export MBX_LEARNED_INCREMENTAL
-  export MBX_GC_INCREMENTAL_MAX_SIZE="${MBX_GC_INCREMENTAL_MAX_SIZE:-20GiB}"
+  # The compiler's saved work of all checkouts together, and the least recently used checkout goes
+  # first. omit's deploy checkout holds about 6 GiB of it and a worktree up to 10.
+  if [[ -z "${MBX_GC_INCREMENTAL_MAX_SIZE:-}" ]]; then
+    MBX_GC_INCREMENTAL_MAX_SIZE=20GiB
+    [[ "$MBX_CACHE_DIR" == /mnt/data/* ]] && MBX_GC_INCREMENTAL_MAX_SIZE=40GiB
+  fi
+  export MBX_GC_INCREMENTAL_MAX_SIZE
   export MBX_GC_INCREMENTAL_MAX_AGE="${MBX_GC_INCREMENTAL_MAX_AGE:-3d}"
   # Workspace crates such as mike-base embed their checkout path (query_file! .sql
   # paths), so a recompile in another checkout gives different bytes and every crate
