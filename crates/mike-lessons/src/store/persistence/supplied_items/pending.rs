@@ -42,6 +42,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
             &sessions.kinds,
             sessions.judgment_rubric.as_deref(),
             sessions.now,
+            &sessions.left_alone,
         )
         .fetch_all(self.pool())
         .await?;

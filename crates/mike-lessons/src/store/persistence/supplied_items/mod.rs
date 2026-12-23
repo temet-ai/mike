@@ -110,6 +110,7 @@ pub struct PendingSessions {
     pub kinds: Vec<String>,
     pub judgment_rubric: Option<String>,
     pub now: DateTime<Utc>,
+    pub left_alone: Vec<i64>,
 }
 
 impl PendingSessions {
@@ -124,6 +125,7 @@ impl PendingSessions {
             kinds: kinds.iter().map(|kind| kind.as_str().to_owned()).collect(),
             judgment_rubric: None,
             now: Utc::now(),
+            left_alone: Vec::new(),
         }
     }
 }
