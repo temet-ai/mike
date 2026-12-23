@@ -209,7 +209,8 @@ git init -q "$repo"
 mkdir -p "$repo/scripts"
 cp -R "$script_dir/cx" "$script_dir/lib" "$repo/scripts/"
 cp "$root/rust-toolchain.toml" "$repo/"
-printf '#!/bin/sh\necho "${CARGO_TARGET_DIR##*/} $MBX_LEARNED_INCREMENTAL" > "$TOLD"\nexit "$BUILD_EXIT"\n' > "$T/mbx-told"
+version=1.22.0
+printf '#!/bin/sh\n[ "$1" = --version ] && { echo "mbx $SAYS"; exit; }\necho "${CARGO_TARGET_DIR##*/} $MBX_LEARNED_INCREMENTAL" > "$TOLD"\nexit "$BUILD_EXIT"\n' > "$T/mbx-told"
 chmod +x "$T/mbx-told"
 commit() { git -C "$repo" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q --allow-empty -m "$1"; }
 take_main_in() { commit "main moved" && git -C "$repo" update-ref refs/remotes/origin/main HEAD; }
@@ -218,7 +219,7 @@ told() {
   local got
   rm -f "$T/told"
   env -u MIKE_BUILD_CACHE -u CARGO_TARGET_DIR -u MBX_LEARNED_INCREMENTAL -u MIKE_BUILD_IDENTITY \
-    BUILD_GATE_HELD=1 CX_NO_SWEEP=1 MBX_CACHE_DIR="$T/store" MBX_BIN="$T/mbx-told" TOLD="$T/told" BUILD_EXIT="$2" \
+    BUILD_GATE_HELD=1 CX_NO_SWEEP=1 MBX_CACHE_DIR="$T/store" MBX_BIN="$T/mbx-told" TOLD="$T/told" BUILD_EXIT="$2" SAYS="$version" \
     "$repo/scripts/cx" check >"$T/told.out" 2>&1
   got="$(cat "$T/told" 2>/dev/null || tail -1 "$T/told.out")"
   [[ "$got" == "$1" ]] && chk pass "saved work: $3" || chk fail "saved work: $3 ($got)"
@@ -236,6 +237,25 @@ take_main_in
 told "mbx-1 0" 101 "the first build after main was taken in goes to the shared store whole"
 told "mbx-1 0" 100 "so does the next one when that stopped on a compile error"
 told "mbx-1 1" 0 "tests that failed do not hold it back"
+# mbx 2.1.0 and later compile that build from saved work and store it, once this checkout's notes of
+# what it last compiled are gone.
+for checkout in repo other; do
+  mkdir -p "$T/store/incremental/$checkout/blake3" "$T/store/incremental/$checkout/units"
+  printf '{"workspace_root":"%s"}\n' "$(cd "$T" && pwd -P)/$checkout" > "$T/store/incremental/$checkout/checkout.json"
+  touch "$T/store/incremental/$checkout/blake3/note.json" "$T/store/incremental/$checkout/units/work"
+done
+notes() { (cd "$T/store/incremental" && printf '%s ' */*/note.json */*/work); }
+all="other/blake3/note.json repo/blake3/note.json other/units/work repo/units/work "
+take_main_in; version=2.0.1
+told "mbx-1 0" 101 "mbx 2.0.1 goes without it, like every older one"
+version=2.5.1; before="$(notes)"
+told "mbx-1 1" 0 "mbx 2.1.0 and later use it for the first build after main was taken in"
+[[ "$before" == "$all" && "$(notes)" == "other/blake3/note.json other/units/work repo/units/work " ]] \
+  && chk pass "saved work: that build removes this checkout's notes, not its saved work or another checkout's" \
+  || chk fail "saved work: that build removes this checkout's notes and nothing else (before: $before after: $(notes))"
+touch "$T/store/incremental/repo/blake3/note.json"
+told "mbx-1 1" 0 "an edit after it compiles from saved work with that mbx too"
+[[ "$(notes)" == "$all" ]] && chk pass "saved work: an edit removes no notes" || chk fail "saved work: an edit removes no notes ($(notes))"
 out="$(plain MBX_BIN="$fake" CARGO_TARGET_DIR=target/fleet-check "$cx" check 2>&1)"
 [[ "$(first_of "$out")" == cargo ]] \
   && chk pass "unset, mbx installed: another named build directory keeps cargo" \
