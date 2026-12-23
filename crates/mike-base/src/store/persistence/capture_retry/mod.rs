@@ -1,8 +1,12 @@
+pub mod at_stop;
 pub mod late;
 pub mod ledger;
 
+pub use at_stop::{hurry_retries_at_stop, retries_lost_at_stop};
 pub use late::record;
-pub use ledger::{CaptureRetryHealth, defer, health, is_deferred, note_unrecorded};
+pub use ledger::{
+    CaptureRetryHealth, defer, health, is_deferred, is_kept_by_retry, note_unrecorded,
+};
 
 use super::PersistError;
 
@@ -54,6 +58,10 @@ fn classify_code(code: Option<&str>, message: &str) -> WriteFailure {
         _ => WriteFailure::Other(named("database error")),
     }
 }
+
+#[cfg(test)]
+#[path = "tests/at_stop.rs"]
+mod at_stop_tests;
 
 #[cfg(test)]
 #[path = "tests/db.rs"]

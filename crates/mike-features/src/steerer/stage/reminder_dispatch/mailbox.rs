@@ -35,7 +35,8 @@ pub async fn claim_mailbox_reminder(
         return MailboxClaim::Skip;
     }
 
-    let first_claim = match persist.launch().claim_message(message_uuid).await {
+    let claim = persist.launch().claim_message(message_uuid);
+    let first_claim = match persist.unless_away(claim).await {
         Ok(claimed) => claimed,
         Err(e) => {
             log_mailbox_claim_failed(session_id, message_uuid, &e);

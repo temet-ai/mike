@@ -3,7 +3,7 @@ use serde::Serialize;
 use sqlx::{Postgres, QueryBuilder};
 
 use super::super::PersistError;
-use super::{EvalLabelListRow, ImportBatchRow};
+use super::EvalLabelListRow;
 
 #[derive(Debug, Clone, Default)]
 pub struct LabelQuery {
@@ -103,20 +103,6 @@ impl crate::store::persistence::eval_repo::EvalDb<'_> {
                 VocabularyRow,
                 "SELECT axis, label, subject_kinds, sort_order, description
                    FROM eval.axis_labels ORDER BY axis, sort_order, label",
-            )
-            .fetch_all(&self.pool)
-            .await?;
-            Ok(rows)
-        })
-        .await
-    }
-
-    pub async fn import_batches(self) -> Result<Vec<ImportBatchRow>, PersistError> {
-        crate::metrics::time_db("import_batches", async move {
-            let rows = sqlx::query_as!(
-                ImportBatchRow,
-                "SELECT id, source_key, manifest, counts, imported_at, imported_by
-                   FROM eval.import_batches ORDER BY id",
             )
             .fetch_all(&self.pool)
             .await?;

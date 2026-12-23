@@ -6,11 +6,13 @@ use crate::lesson_cache::{Choice, UseEstimate};
 use crate::store::persistence::PersistError;
 use crate::wire::genuine::PromptAuthor;
 
+mod card_thread_calls;
+pub use card_thread_calls::ThreadCall;
 mod pending;
 mod progress;
-pub(crate) use progress::JudgmentInput;
 #[cfg(test)]
 pub(crate) use progress::JudgmentMemo;
+pub(crate) use progress::{JudgmentInput, SavedJudgment};
 mod span;
 pub use span::{SpanTurn, TOOL_LINE_BYTES, cut_bytes, tool_line};
 
@@ -104,6 +106,7 @@ pub struct PendingVerdict {
     pub next_message: Option<String>,
     pub supplied_tool_calls: Vec<String>,
     pub span: Vec<SpanTurn>,
+    pub thread_call: Option<ThreadCall>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

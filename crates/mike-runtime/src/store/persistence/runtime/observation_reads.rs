@@ -52,23 +52,6 @@ impl crate::store::persistence::runtime_repo::RuntimeDb<'_> {
         .await?)
     }
 
-    pub async fn list_runtime_sessions(
-        self,
-        runtime: &str,
-        limit: i64,
-        offset: i64,
-    ) -> Result<Vec<SessionObservationRow>, PersistError> {
-        Ok(sqlx::query_file_as!(
-            SessionObservationRow,
-            "src/store/persistence/runtime/list_runtime_sessions.sql",
-            runtime,
-            limit.clamp(1, 200),
-            offset.max(0)
-        )
-        .fetch_all(self.pool())
-        .await?)
-    }
-
     pub async fn list_runtime_items(
         self,
         session: Uuid,

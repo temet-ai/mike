@@ -60,7 +60,7 @@ async fn first_send_eligibility_excludes_consumed_and_dead_lettered_rows() -> an
         "fetch_pending_unclaimed must return only the genuinely pending row"
     );
 
-    let all_unclaimed = launch_db.fetch_all_pending_unclaimed(100).await?;
+    let all_unclaimed = launch_db.fetch_all_pending_unclaimed(None, 100).await?;
     assert!(
         all_unclaimed
             .iter()
