@@ -7,6 +7,14 @@ const RELAY_ENVELOPE_RE =
 
 const ANY_TAG_RE = /<\/?[a-z]+\b[^<>]*>/gi;
 
+function withoutTags(text: string): string {
+	const tags = [...text.matchAll(ANY_TAG_RE)];
+	return withoutParts(
+		text,
+		tags.map((tag) => ({ from: tag.index, to: tag.index + tag[0].length }))
+	);
+}
+
 /**
  * A prompt that begins with a harness `<system-reminder>` wrapper: the text after the
  * reminder when the operator typed any, else the relayed message inside it, else the
@@ -18,7 +26,7 @@ function unwrapReminder(raw: string): string {
 	if (after.length > 0) return after;
 	const inner = reminders.map((reminder) => reminder.body).join('\n');
 	const relayed = taggedBlocks(inner, 'cross-session-message')[0]?.body;
-	return (relayed ?? inner).replace(ANY_TAG_RE, '').trim();
+	return withoutTags(relayed ?? inner).trim();
 }
 
 const BARE_TAG_RE =
