@@ -98,6 +98,22 @@ describe('operatorPromptText — system-reminder wrappers', () => {
 	});
 });
 
+describe('operatorPromptText — tags inside a reminder', () => {
+	const inReminder = (text: string) =>
+		operatorPromptText(`<system-reminder>${text}</system-reminder>`);
+
+	it('leaves no tag behind when the text around a removed tag joins into one', () => {
+		expect(inReminder('<<b>script>one')).toBe('one');
+		expect(inReminder('<<b>i></<b>script>two')).toBe('two');
+		expect(inReminder('<scr<b>ipt>three')).toBe('ipt>three');
+		expect(inReminder('<a href="x" < b>four</a>')).toBe('four');
+	});
+
+	it('keeps signs that open no tag', () => {
+		expect(inReminder('1 < 2, 3 > 2 and a <- b')).toBe('1 < 2, 3 > 2 and a <- b');
+	});
+});
+
 describe('promptHeadline', () => {
 	it('names a skill start after the skill folder, never its body heading', () => {
 		const raw =

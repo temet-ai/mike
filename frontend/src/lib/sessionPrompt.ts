@@ -5,14 +5,27 @@ const TITLE_GEN_ENVELOPE_RE = /^\s*<session>([\s\S]*)<\/session>[\s\S]*$/;
 const RELAY_ENVELOPE_RE =
 	/^\s*<(teammate-message|agent-message)\b[^>]*>([\s\S]*?)(?:<\/\1>[\s\S]*)?$/;
 
-const ANY_TAG_RE = /<\/?[a-z]+\b[^<>]*>/gi;
-
+/**
+ * A text without its tags. A tag runs from "<" or "</" and a letter to the next ">", as a browser
+ * reads it. What stands on both sides of a tag comes together once the tag is gone, so each start
+ * is looked for in the text kept so far: `<<b>i>` leaves nothing.
+ */
 function withoutTags(text: string): string {
-	const tags = [...text.matchAll(ANY_TAG_RE)];
-	return withoutParts(
-		text,
-		tags.map((tag) => ({ from: tag.index, to: tag.index + tag[0].length }))
-	);
+	const kept: string[] = [];
+	let tagStart = -1;
+	for (const char of text) {
+		if (char === '>' && tagStart !== -1) {
+			kept.length = tagStart;
+			tagStart = -1;
+			continue;
+		}
+		if (tagStart === -1 && /[a-z]/i.test(char)) {
+			const bracket = kept.at(-1) === '/' ? kept.length - 2 : kept.length - 1;
+			if (kept[bracket] === '<') tagStart = bracket;
+		}
+		kept.push(char);
+	}
+	return kept.join('');
 }
 
 /**
