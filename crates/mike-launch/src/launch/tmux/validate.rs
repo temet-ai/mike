@@ -49,7 +49,7 @@ pub async fn validate(cli: &TmuxCli, capture_budget: Duration) -> ValidationRepo
     ValidationReport::from_checks(BackendId::Tmux, checks, started_at)
 }
 
-async fn new_session(cli: &TmuxCli, session: &str, cwd: &str) -> Check {
+pub(super) async fn new_session(cli: &TmuxCli, session: &str, cwd: &str) -> Check {
     let name = "new-session";
     let args = argv(&["new-session", "-d", "-s", session, "-c", &literal(cwd)]);
     match cli.run_ok(&args, DEFAULT_TIMEOUT).await {

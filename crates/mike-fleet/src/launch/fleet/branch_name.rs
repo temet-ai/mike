@@ -4,8 +4,7 @@ const NOT_IN_A_REF: [char; 8] = [' ', '~', '^', ':', '?', '*', '[', '\\'];
 pub struct BranchName(String);
 
 impl BranchName {
-    pub fn parse(text: &str) -> Result<Self, String> {
-        let name = text.trim();
+    pub fn parse(name: &str) -> Result<Self, String> {
         if accepted_by_git(name) {
             Ok(Self(name.to_owned()))
         } else {
@@ -18,7 +17,7 @@ impl BranchName {
     }
 
     pub fn on_origin(&self) -> String {
-        format!("origin/{}", self.0)
+        format!("refs/remotes/origin/{}", self.0)
     }
 }
 
@@ -50,8 +49,8 @@ mod tests {
             );
         }
         assert_eq!(
-            BranchName::parse(" main\n").map(|branch| branch.on_origin()),
-            Ok("origin/main".to_owned())
+            BranchName::parse("main").map(|branch| branch.on_origin()),
+            Ok("refs/remotes/origin/main".to_owned())
         );
     }
 
@@ -59,6 +58,8 @@ mod tests {
     fn parse_an_option_a_refspec_or_a_malformed_name_is_refused() {
         for name in [
             "",
+            " main",
+            "main\n",
             "-",
             "--tags",
             "-f",
