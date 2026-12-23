@@ -2,6 +2,14 @@
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 	import ImprovementPage from './+page.svelte';
+	import {
+		HARBOUR,
+		HARBOUR_ON_LAPTOP,
+		PROJECT_KEY_RE,
+		THIS_MACHINE,
+		stubKeyedProjects,
+		withKeys
+	} from '$lib/test-support/keyedProjects';
 	import type { ImprovementPageData } from './+page';
 	import {
 		ACTION_EFFECTS,
@@ -59,6 +67,12 @@
 	}
 
 	const gotoSpy = fn(async () => {});
+
+	const KEY_OF_FOLDER = {
+		'/home/operator/temet-proxy': HARBOUR,
+		'/home/operator/night-watch-notes': HARBOUR_ON_LAPTOP,
+		'/home/operator/harbour-site': THIS_MACHINE
+	};
 
 	const { Story } = defineMeta({
 		title: 'Routes/SessionsImprovement',
@@ -141,5 +155,35 @@
 		await expect(
 			canvas.getByText(/22–28 Sep: 25% of turns labelled Corrected \(71 of\s+283\)/)
 		).toBeInTheDocument();
+	}}
+/>
+
+<Story
+	name="Projects without a folder"
+	loaders={[
+		async () => {
+			globalThis.fetch = fetchStub as typeof globalThis.fetch;
+			stubKeyedProjects(KEY_OF_FOLDER);
+			return {};
+		}
+	]}
+	args={{ data: withKeys(DATA, KEY_OF_FOLDER) }}
+	parameters={{
+		sveltekit_experimental: {
+			state: {
+				page: { url: new URL('http://localhost/sessions/improvement'), params: {} }
+			},
+			navigation: { goto: gotoSpy }
+		}
+	}}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		const waiting = await canvas.findAllByText('harbour (/srv/harbour on lighthouse)');
+		await expect(waiting.length).toBeGreaterThan(0);
+		await expect(
+			canvas.getAllByText('harbour (/Users/sam/code/harbour on laptop)').length
+		).toBeGreaterThan(0);
+		await expect(canvasElement.textContent).toContain('This machine');
+		await expect(canvasElement.textContent).not.toMatch(PROJECT_KEY_RE);
 	}}
 />

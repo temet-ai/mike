@@ -5,8 +5,7 @@
 	import ProjectSessionGroup, {
 		type ProjectGroupRow
 	} from '$lib/components/sessions/ProjectSessionGroup.svelte';
-	import { createProjectNaming } from '$lib/components/sessions/projectNaming.svelte';
-	import { isPseudoProjectPath } from '$lib/components/sessions/projectGroupName';
+	import { NO_PROJECT_PATH, projectNames } from '$lib/projectNames.svelte';
 	import type { DetailMetrics } from '$lib/components/sessions/sessionRowTypes';
 	import type { SessionListStore } from '$lib/stores/sessions.svelte';
 	import type { ProxyEvent, SessionSummary } from '$lib/types';
@@ -28,7 +27,6 @@
 		'ssn-chip--5'
 	];
 
-	const naming = createProjectNaming();
 	const noDetail = new Map<string, DetailMetrics>();
 
 	function latestWsEventForSession(sessionId: string): ProxyEvent | null {
@@ -57,15 +55,13 @@
 
 	const activeGroups = $derived.by((): ProjectGroupRow[] => {
 		return groupByProject(activeSessions).map((group, idx) => {
-			const isUngrouped = group.sessions[0]?.project === null;
-			const name = isUngrouped ? 'Ungrouped' : naming.groupName(group.project);
+			const isUngrouped = group.project === NO_PROJECT_PATH;
 			return {
 				key: isUngrouped ? UNGROUPED_KEY : group.project.toLowerCase(),
 				project: group.project,
 				isUngrouped,
-				name,
+				name: projectNames.name(group.project),
 				path: isUngrouped ? '' : group.project,
-				pathHidden: isPseudoProjectPath(group.project),
 				sessions: group.sessions,
 				colorClass: isUngrouped
 					? 'ssn-chip--muted'

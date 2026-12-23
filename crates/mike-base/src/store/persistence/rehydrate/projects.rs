@@ -18,6 +18,10 @@ pub struct ProjectListRow {
     pub pin_created_at: Option<DateTime<Utc>>,
     pub ttl_override_set_at: Option<DateTime<Utc>>,
     pub custom_name: Option<String>,
+    pub display_name: String,
+    pub root_path: Option<String>,
+    pub machine_name: Option<String>,
+    pub home_of: Option<Uuid>,
 }
 
 #[derive(Debug)]
@@ -30,7 +34,7 @@ pub struct ProjectDetailHead {
 pub async fn list_projects(pool: &PgPool) -> Result<Vec<ProjectListRow>, PersistError> {
     let rows = sqlx::query_as!(
         ProjectListRow,
-        "SELECT
+        r#"SELECT
              p.id AS project_id,
              p.project_uuid,
              p.project_path,
@@ -40,10 +44,22 @@ pub async fn list_projects(pool: &PgPool) -> Result<Vec<ProjectListRow>, Persist
              p.ttl_override,
              p.pin_created_at,
              p.ttl_override_set_at,
-             p.custom_name
+             p.custom_name,
+             p.display_name,
+             place.root_path AS "root_path?",
+             COALESCE(home.name, place.machine_name) AS "machine_name?",
+             home.machine_uuid AS "home_of?"
          FROM projects.projects p
+         LEFT JOIN projects.machines home ON p.project_path = 'machine:' || home.machine_uuid
+         LEFT JOIN (
+             SELECT DISTINCT ON (l.project_id) l.project_id, l.root_path, m.name AS machine_name
+             FROM projects.locations l
+             JOIN projects.machines m ON m.machine_uuid = l.machine_uuid
+             ORDER BY l.project_id, l.gone_at IS NOT NULL, l.parent_location_uuid IS NOT NULL,
+                      l.last_seen DESC, l.location_uuid
+         ) place ON place.project_id = p.id
          WHERE p.project_path <> '(no project)' AND p.merged_into_id IS NULL
-         ORDER BY p.last_seen DESC",
+         ORDER BY p.last_seen DESC"#,
     )
     .fetch_all(pool)
     .await?;
@@ -88,3 +104,7 @@ pub async fn count_projects(pool: &PgPool) -> Result<i64, PersistError> {
     .await?;
     Ok(n)
 }
+
+#[cfg(test)]
+#[path = "projects_db_tests.rs"]
+mod db_tests;

@@ -1,9 +1,8 @@
 import type { ResolvedPathname } from '$app/types';
-export const NO_PROJECT = 'No project';
+import { NO_PROJECT_PATH, projectNames } from '$lib/projectNames.svelte';
 
 export interface ConversationItem {
-	projectLabel: string;
-	projectPath?: string | null;
+	projectPath: string | null;
 	sessionHref: ResolvedPathname;
 	sessionTitle: string;
 }
@@ -15,46 +14,27 @@ export interface Conversation<T> {
 }
 
 export interface ProjectGroup<T> {
-	projectLabel: string;
+	/** Null when the items are in no project. */
 	projectPath: string | null;
 	count: number;
 	conversations: Conversation<T>[];
 }
 
-/** The last folder of a project path, or "No project" when there is none. */
-export function projectLabelOf(path: string | null | undefined): string {
-	if (path === null || path === undefined || path === '(no project)') return NO_PROJECT;
-	const last = path
-		.split('/')
-		.filter((part) => part !== '')
-		.at(-1);
-	return last ?? NO_PROJECT;
-}
-
-function compareProjectLabels(a: string, b: string): number {
-	if (a === NO_PROJECT) return b === NO_PROJECT ? 0 : 1;
-	if (b === NO_PROJECT) return -1;
-	return a.localeCompare(b, undefined, { sensitivity: 'base' });
-}
-
 /**
- * Projects alphabetically ("No project" last), then the conversations inside each in the order
- * their first item appears, items kept in input order. Callers sort by an immutable time first.
+ * Projects by name ("No project" last), then the conversations inside each in the order their
+ * first item appears, items kept in input order. Callers sort by an immutable time first. A group
+ * is a project, not a name: two projects with one name are two groups.
  */
 export function groupByProjectAndConversation<T extends ConversationItem>(
 	items: readonly T[]
 ): ProjectGroup<T>[] {
-	const projects = new Map<string, ProjectGroup<T>>();
+	const projects = new Map<string | null, ProjectGroup<T>>();
 	for (const item of items) {
-		let project = projects.get(item.projectLabel);
+		const path = item.projectPath === NO_PROJECT_PATH ? null : item.projectPath;
+		let project = projects.get(path);
 		if (!project) {
-			project = {
-				projectLabel: item.projectLabel,
-				projectPath: item.projectPath ?? null,
-				count: 0,
-				conversations: []
-			};
-			projects.set(item.projectLabel, project);
+			project = { projectPath: path, count: 0, conversations: [] };
+			projects.set(path, project);
 		}
 		project.count += 1;
 		let conversation = project.conversations.find((c) => c.href === item.sessionHref);
@@ -64,7 +44,5 @@ export function groupByProjectAndConversation<T extends ConversationItem>(
 		}
 		conversation.items.push(item);
 	}
-	return [...projects.values()].sort((a, b) =>
-		compareProjectLabels(a.projectLabel, b.projectLabel)
-	);
+	return [...projects.values()].sort((a, b) => projectNames.compare(a.projectPath, b.projectPath));
 }

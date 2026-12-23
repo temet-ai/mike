@@ -2,6 +2,12 @@
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import { expect, userEvent, waitFor, within } from 'storybook/test';
 	import ThreadsPage from './+page.svelte';
+	import {
+		HARBOUR,
+		KEYED_PROJECTS,
+		PROJECT_KEY_RE,
+		stubKeyedProjects
+	} from '$lib/test-support/keyedProjects';
 	import type { ThreadsPageData } from './+page';
 	import {
 		THREAD_DETAIL,
@@ -75,5 +81,35 @@
 				body: { project: THREAD_PROJECT_UUID, title: 'Checkout rewrite 2' }
 			})
 		);
+	}}
+/>
+
+<Story
+	name="Projects without a folder"
+	loaders={[
+		async () => {
+			stubFetchJsonRouter(router);
+			stubKeyedProjects({ '/Users/sam/code/storefront': HARBOUR });
+			return {};
+		}
+	]}
+	args={{
+		data: { ...DATA, projects: KEYED_PROJECTS, project: KEYED_PROJECTS[0]!.project_uuid }
+	}}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		const options = within(canvas.getByLabelText('Project')).getAllByRole('option');
+		await waitFor(() =>
+			expect(options.map((option) => option.textContent?.trim())).toEqual(
+				expect.arrayContaining([
+					'harbour (/srv/harbour on lighthouse)',
+					'harbour (/Users/sam/code/harbour on laptop)',
+					'Tide tables',
+					'This machine',
+					'laptop'
+				])
+			)
+		);
+		await expect(canvasElement.textContent).not.toMatch(PROJECT_KEY_RE);
 	}}
 />

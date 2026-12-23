@@ -1,11 +1,12 @@
 <!--
 @component
 Items waiting on you, grouped by project and then by the conversation they came from: a project
-band (name, full path on hover, count), then a band per conversation linking to it, then each
+band (name, folder on hover, count), then a band per conversation linking to it, then each
 item.
 -->
 <script lang="ts" generics="T extends ConversationItem">
 	import type { Snippet } from 'svelte';
+	import { projectNames } from '$lib/projectNames.svelte';
 	import { groupByProjectAndConversation } from './groupByConversation';
 	import type { ConversationItem } from './groupByConversation';
 
@@ -26,10 +27,10 @@ item.
 	}
 </script>
 
-{#each groups as project (project.projectLabel)}
+{#each groups as project (project.projectPath)}
 	<div class="band-hd band-hd--static pcg-project" data-slot="project-group">
-		<h3 class="machine pcg-project-name" title={project.projectPath ?? undefined}>
-			{project.projectLabel}
+		<h3 class="machine pcg-project-name" title={projectNames.place(project.projectPath)}>
+			{projectNames.label(project.projectPath)}
 		</h3>
 		<span class="band-hd__meta">
 			{project.conversations.length}

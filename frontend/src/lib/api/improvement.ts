@@ -2,7 +2,6 @@ import { ApiError } from '$lib/api';
 import { resolve } from '$app/paths';
 import type { ResolvedPathname } from '$app/types';
 import { getLlmSpend } from '$lib/api/llmSpend';
-import { projectLabelOf } from '$lib/components/improvement/groupByConversation';
 
 /**
  * Client for the "What the judge did" area: lesson candidates the judge's corrections produced,
@@ -29,8 +28,7 @@ export interface LessonCandidate {
 	sessionTitle: string;
 	sessionHref: ResolvedPathname;
 	turnHref: ResolvedPathname;
-	projectLabel: string;
-	projectPath?: string | null;
+	projectPath: string | null;
 	askText: string;
 }
 
@@ -134,7 +132,8 @@ export interface ActionEffectItem {
 	kind: 'lesson' | 'directive';
 	id: number;
 	label: string;
-	scope: string;
+	/** The project the lesson is for; null for every project. */
+	projectPath: string | null;
 	decidedAt: string;
 	href: ResolvedPathname;
 	effect: EffectResult;
@@ -272,7 +271,6 @@ function toLessonCandidate(dto: LessonCandidateRowDto): LessonCandidate {
 		sessionTitle: dto.session_title ?? 'an earlier session',
 		sessionHref: sessionHrefFor(dto.session_uuid),
 		turnHref: turnHrefFor(dto.session_uuid, dto.source_turn_id),
-		projectLabel: projectLabelOf(dto.project_path),
 		projectPath: dto.project_path,
 		askText: dto.user_prompt ?? ''
 	};
@@ -512,7 +510,7 @@ function toActionEffectItem(dto: ActionFeedItemDto): ActionEffectItem {
 		kind: 'lesson',
 		id: dto.id,
 		label: `A lesson: ${dto.text}`,
-		scope: dto.project ?? 'every project',
+		projectPath: dto.project,
 		decidedAt: dto.created_at,
 		href: lessonHref(dto.id),
 		effect: toEffectResult(dto.effect)
@@ -634,7 +632,7 @@ export interface RepeatItem {
 	turn_id: number;
 	session_id: string;
 	at: string;
-	project: string;
+	project_path: string;
 	text: string;
 }
 
@@ -644,6 +642,7 @@ export interface RepeatGroup {
 	n: number;
 	first_at: string;
 	last_at: string;
+	/** The paths of the projects the messages were said in. */
 	projects: string[];
 	weekly: number[];
 	live: boolean;

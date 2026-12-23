@@ -23,6 +23,7 @@
 		shellState,
 		toggleSessionsCollapsed
 	} from '$lib/stores/shellState.svelte';
+	import { projectNames } from '$lib/projectNames.svelte';
 
 	function isoForLabel(iso: string | null): string {
 		const d = parseIso(iso);
@@ -134,7 +135,7 @@
 				{@const projectPinned = isProjectPinned(group)}
 				<div class="project-group">
 					<div class="project-head-row">
-						<Tooltip text={group.project}>
+						<Tooltip text={projectNames.place(group.project) ?? projectNames.name(group.project)}>
 							{#snippet child({ props })}
 								<button
 									{...props}
@@ -145,7 +146,7 @@
 									onclick={() => toggleGroup(group.project)}
 								>
 									<DisclosureMarker open={!collapsed} size={11} />
-									<span class="project-label">{group.project}</span>
+									<span class="project-label">{projectNames.label(group.project)}</span>
 									<span class="project-count">{group.sessions.length}</span>
 								</button>
 							{/snippet}

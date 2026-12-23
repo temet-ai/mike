@@ -10,6 +10,7 @@
 		sessionLifecycleLabel
 	} from '$lib/sessionActivity';
 	import StreamingIndicator from '$lib/components/shared/StreamingIndicator.svelte';
+	import { projectNames } from '$lib/projectNames.svelte';
 
 	interface Props {
 		store: SessionListStore;
@@ -102,7 +103,7 @@
 									<span class="ls-sep">·</span>
 								{/if}
 								{#if session.project}
-									<span class="ls-project">{session.project}</span>
+									<span class="ls-project">{projectNames.label(session.project)}</span>
 									<span class="ls-sep">·</span>
 								{/if}
 								<span title={`${session.request_count} captured requests in this session`}>

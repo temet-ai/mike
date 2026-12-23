@@ -2,6 +2,7 @@
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import { expect, userEvent, waitFor } from 'storybook/test';
 	import Page from './+page.svelte';
+	import { HARBOUR, PROJECT_KEY_RE, stubKeyedProjects } from '$lib/test-support/keyedProjects';
 	import { shortSessionId } from '$lib/format';
 	import { proxyEvents } from '$lib/ws.svelte';
 	import { acceptanceStatusFixture } from '$lib/fleet/__fixtures__/acceptance';
@@ -495,6 +496,39 @@
 >
 	{#snippet template()}
 		<div class="h-[760px] w-[1200px] overflow-hidden bg-[var(--surface-bg)]">
+			<Page />
+		</div>
+	{/snippet}
+</Story>
+
+<Story
+	name="Projects without a folder"
+	parameters={{
+		sveltekit_experimental: {
+			state: { page: { url: new URL('http://localhost/fleet?view=board'), params: {} } }
+		}
+	}}
+	loaders={[
+		async () => {
+			proxyEvents.clear();
+			installFleetFetchStub();
+			stubKeyedProjects({ [PROJECT]: HARBOUR });
+			return {};
+		}
+	]}
+	play={async ({ canvasElement }) => {
+		await waitFor(() =>
+			expect(canvasElement.textContent).toContain('harbour (/srv/harbour on lighthouse)')
+		);
+		await expect(canvasElement.textContent).not.toMatch(PROJECT_KEY_RE);
+		await expect(canvasElement.textContent).toContain(
+			'harbour (/Users/sam/code/harbour on laptop)'
+		);
+		await expect(canvasElement.textContent).toContain('This machine');
+	}}
+>
+	{#snippet template()}
+		<div class="h-[900px] overflow-hidden bg-[var(--surface-bg)]">
 			<Page />
 		</div>
 	{/snippet}

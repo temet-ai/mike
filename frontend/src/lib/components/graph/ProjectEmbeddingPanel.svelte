@@ -13,6 +13,7 @@
 	import type { FleetProjectSummary } from '$lib/fleet/types';
 	import { COLLAPSE_STORE_KEY } from '$lib/context-keys';
 	import type { CollapseStore } from '$lib/stores/collapseState.svelte';
+	import { projectNames } from '$lib/projectNames.svelte';
 
 	const COMPACT_VIEWPORT = { width: 420, height: 240 };
 
@@ -133,7 +134,7 @@
 										class="pep-siblings__link"
 										onclick={() => goToProject(sibling.project_uuid, sibling.project_path)}
 									>
-										{sibling.project_path}
+										{projectNames.label(sibling.project_path)}
 										<span class="pep-siblings__pct">{Math.round(sibling.similarity * 100)}%</span>
 									</button>
 								</li>

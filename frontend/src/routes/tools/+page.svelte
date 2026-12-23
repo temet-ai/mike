@@ -12,7 +12,7 @@
 	import type { ToolUsesFeedRow, ToolUseFacets } from '$lib/types';
 	import { COLLAPSE_STORE_KEY } from '$lib/context-keys';
 	import type { CollapseStore } from '$lib/stores/collapseState.svelte';
-	import { createProjectNaming } from '$lib/components/sessions/projectNaming.svelte';
+	import { NO_PROJECT, projectNames } from '$lib/projectNames.svelte';
 	import PageIntro from '$lib/components/shared/PageIntro.svelte';
 	import HelpHint from '$lib/components/shared/HelpHint.svelte';
 	import FilterScopeStatus from '$lib/components/shared/FilterScopeStatus.svelte';
@@ -104,8 +104,6 @@
 		rows: ToolUsesFeedRow[];
 	}
 
-	const { groupName: projectName } = createProjectNaming();
-
 	const projectGroups = $derived.by((): ToolProjectGroupRow[] => {
 		if (rows.length === 0) return [];
 		const order: string[] = [];
@@ -117,7 +115,7 @@
 			let bucket = buckets.get(bucketKey);
 			if (!bucket) {
 				bucket = {
-					label: isUngrouped ? 'No project' : row.project!,
+					label: isUngrouped ? NO_PROJECT : row.project!,
 					path: isUngrouped ? '' : row.project!,
 					isUngrouped,
 					rows: []
@@ -132,7 +130,7 @@
 		let colorIdx = 0;
 		return finalOrder.map((bucketKey) => {
 			const bucket = buckets.get(bucketKey)!;
-			const name = bucket.isUngrouped ? 'No project' : projectName(bucket.label);
+			const name = projectNames.name(bucket.path);
 			const colorClass = bucket.isUngrouped
 				? 'tpg-chip--muted'
 				: PROJECT_COLOR_CLASSES[colorIdx++ % PROJECT_COLOR_CLASSES.length]!;
@@ -269,12 +267,6 @@
 		void load();
 	}
 
-	function shortProject(p: string | null): string {
-		if (!p) return '—';
-		const segs = p.split('/').filter(Boolean);
-		return segs.length > 0 ? (segs[segs.length - 1] ?? p) : p;
-	}
-
 	const remaining = $derived(Math.max(0, totalCount - rows.length));
 	const knownTotal = $derived(Math.max(totalCount, rows.length));
 
@@ -290,7 +282,7 @@
 
 	const appliedScopeLabel = $derived.by((): string => {
 		const parts: string[] = [];
-		if (appliedProjectFilter) parts.push(`project "${shortProject(appliedProjectFilter)}"`);
+		if (appliedProjectFilter) parts.push(`project "${projectNames.label(appliedProjectFilter)}"`);
 		if (appliedToolNameFilter) parts.push(`tool "${appliedToolNameFilter}"`);
 		if (appliedTimeRangeValue) parts.push(rangeLabel(appliedTimeRangeValue).toLowerCase());
 		if (errorsOnly) parts.push('errors only');
@@ -343,7 +335,9 @@
 			bind:value={projectFilter}
 			options={[
 				{ value: '', label: 'All projects' },
-				...facets.projects.map((proj) => ({ value: proj, label: shortProject(proj) }))
+				...facets.projects
+					.toSorted(projectNames.compare)
+					.map((path) => ({ value: path, label: projectNames.label(path) }))
 			]}
 		/>
 		<Select

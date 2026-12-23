@@ -36,7 +36,8 @@
 		labelCarriesShortId,
 		resolveParticipantLabel
 	} from './participantIdentity';
-	import { describeMessageCount, projectDisplayName, splitFleetSubject } from './groupThreads';
+	import { projectNames } from '$lib/projectNames.svelte';
+	import { describeMessageCount, splitFleetSubject, threadProject } from './groupThreads';
 	import { buildMessageTree, MAX_VISUAL_INDENT_DEPTH, type MessageTreeNode } from './messageTree';
 	import {
 		contextChipHref,
@@ -549,7 +550,7 @@
 			{/if}
 			<div class="transcript__meta">
 				{#if thread.project}
-					<span>{projectDisplayName(thread.project.name, thread.project.path)}</span>
+					<span>{projectNames.label(threadProject(thread.project))}</span>
 				{/if}
 				{#if thread.fleet && !split}
 					<Badge variant="tag-blue">fleet {thread.fleet.slug}</Badge>

@@ -33,19 +33,33 @@ pub async fn fetch_project_row(
 ) -> Result<Option<ProjectDetailHead>, PersistError> {
     let row = sqlx::query!(
         r#"SELECT
-             p.id AS project_id,
-             p.project_uuid,
-             p.project_path,
+             p.id AS "project_id!",
+             p.project_uuid AS "project_uuid!",
+             p.project_path AS "project_path!",
              COALESCE(sess_agg.session_count, 0) AS "session_count!",
              COALESCE(req_agg.request_count, 0)  AS "request_count!",
-             p.first_seen,
-             p.last_seen,
-             p.pinned,
+             p.first_seen AS "first_seen!",
+             p.last_seen AS "last_seen!",
+             p.pinned AS "pinned!",
              p.ttl_override,
              p.pin_created_at,
              p.ttl_override_set_at,
-             p.custom_name
+             p.custom_name,
+             p.display_name AS "display_name!",
+             place.root_path AS "root_path?",
+             COALESCE(home.name, place.machine_name) AS "machine_name?",
+             home.machine_uuid AS "home_of?"
          FROM projects.projects p
+         LEFT JOIN projects.machines home ON p.project_path = 'machine:' || home.machine_uuid
+         LEFT JOIN (
+             SELECT l.project_id, l.root_path, m.name AS machine_name
+             FROM projects.locations l
+             JOIN projects.machines m ON m.machine_uuid = l.machine_uuid
+             WHERE l.project_id = $1
+             ORDER BY l.gone_at IS NOT NULL, l.parent_location_uuid IS NOT NULL,
+                      l.last_seen DESC, l.location_uuid
+             LIMIT 1
+         ) place ON place.project_id = p.id
          LEFT JOIN (
              SELECT project_id, COUNT(*) AS session_count
              FROM sessions.sessions
@@ -76,6 +90,10 @@ pub async fn fetch_project_row(
             pin_created_at: r.pin_created_at,
             ttl_override_set_at: r.ttl_override_set_at,
             custom_name: r.custom_name,
+            display_name: r.display_name,
+            root_path: r.root_path,
+            machine_name: r.machine_name,
+            home_of: r.home_of,
         },
         session_count: r.session_count,
         request_count: r.request_count,

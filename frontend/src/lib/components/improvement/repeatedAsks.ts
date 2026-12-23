@@ -1,5 +1,6 @@
 import type { ExternalHref } from '$lib/resolveHref';
 import type { RepeatGroup } from '$lib/api/improvement';
+import { projectNames } from '$lib/projectNames.svelte';
 import { formatDay } from '$lib/components/eval/evalReview';
 
 const ISSUES_URL = 'https://github.com/temet-ai/mike/issues/new';
@@ -47,7 +48,8 @@ export function issueTitle(group: RepeatGroup): string {
 /** One line per item, oldest first, then the measure. The full list, never shortened. */
 export function issueBody(group: RepeatGroup): string {
 	const lines = group.items.map(
-		(item) => `- ${formatDay(item.at) ?? item.at} · ${item.project} · ${item.text}`
+		(item) =>
+			`- ${formatDay(item.at) ?? item.at} · ${projectNames.name(item.project_path)} · ${item.text}`
 	);
 	return `${lines.join('\n')}\n\n${MEASURE_LINE}`;
 }

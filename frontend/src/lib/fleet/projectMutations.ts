@@ -1,6 +1,7 @@
 import { patchProjectPin, patchProjectName, mergeProjectInto, createProject } from '$lib/api';
 import type { FleetProjectWithCounts } from './types';
 import { projectSelector } from '$lib/projectHref';
+import { projectNames } from '$lib/projectNames.svelte';
 
 export interface ProjectListAccess {
 	get: () => FleetProjectWithCounts[];
@@ -22,6 +23,7 @@ export async function renameProject(
 		list.set(
 			list.get().map((p) => (p.project_path === path ? { ...p, custom_name: res.custom_name } : p))
 		);
+		void projectNames.refresh();
 	} catch (err) {
 		list.set(
 			list.get().map((p) => (p.project_path === path ? { ...p, custom_name: previous } : p))
@@ -47,6 +49,7 @@ export async function mergeProject(
 					: p
 			)
 	);
+	void projectNames.refresh();
 	return res.target_path;
 }
 
@@ -73,6 +76,7 @@ export async function createProjectFor(
 		custom_name: name
 	};
 	list.set([...list.get().filter((p) => p.project_path !== path), joined]);
+	void projectNames.refresh();
 	return joined.project_path;
 }
 

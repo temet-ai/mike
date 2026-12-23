@@ -4,7 +4,6 @@ import {
 	describeMessageCount,
 	filterableTags,
 	groupThreadsByProject,
-	NO_PROJECT_NAME,
 	splitFleetSubject
 } from './groupThreads';
 import type { ThreadFleetDto, ThreadProjectDto, ThreadSummaryDto } from './types';
@@ -68,7 +67,7 @@ describe('groupThreadsByProject', () => {
 			thread('b', '2026-08-01T09:00:00Z', { project: P1 }),
 			thread('c', '2026-08-13T09:00:00Z')
 		]);
-		expect(groups.map((g) => g.name)).toEqual(['alpha', NO_PROJECT_NAME]);
+		expect(groups.map((g) => g.name)).toEqual(['alpha', 'No project']);
 		expect(groups[1]!.threads.map((t) => t.thread_uuid)).toEqual(['a', 'c']);
 		expect(groups[1]!.path).toBeNull();
 	});
@@ -145,7 +144,7 @@ describe('Projects page naming and order', () => {
 			['pinned', 'zeta'],
 			['project', 'holdfast'],
 			['scratch', 'repo'],
-			['none', NO_PROJECT_NAME]
+			['none', 'No project']
 		]);
 	});
 

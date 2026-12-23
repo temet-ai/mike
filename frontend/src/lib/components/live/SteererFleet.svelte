@@ -13,6 +13,7 @@
 	import { Button } from '$lib/components/ui/button';
 	import { Switch } from '$lib/components/ui/switch';
 	import Tooltip from '$lib/components/shared/Tooltip.svelte';
+	import { projectNames } from '$lib/projectNames.svelte';
 	import { Plus, Bot, Zap, ShieldAlert } from '@lucide/svelte';
 
 	interface Props {
@@ -292,7 +293,9 @@
 					{#if showScope}
 						<div class="st-td st-td--scope">
 							<span class="st-td-label">Scope</span>
-							<span class="st-mono">{s.project_path ?? 'Global'}</span>
+							<span class="st-mono">
+								{s.project_path ? projectNames.label(s.project_path) : 'Global'}
+							</span>
 						</div>
 					{/if}
 

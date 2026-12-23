@@ -805,6 +805,13 @@ export interface ProjectSummaryDto {
 	last_seen: string;
 	pinned: boolean;
 	custom_name: string | null;
+	/** The name mike gave the project; what a page shows is `projectNames.label`. */
+	display_name?: string;
+	/** The folder the project was last seen in, with its machine; null when it is in none. */
+	root_path?: string | null;
+	machine_name?: string | null;
+	/** True for the own project of the machine this mike runs on. */
+	this_machine?: boolean;
 }
 
 export interface TimeSpentTotalsDto {

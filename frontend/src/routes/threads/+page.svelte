@@ -26,6 +26,7 @@ machine with a location for the project shows the same ones.
 		type ThreadEntryInput,
 		type ThreadMetaPatch
 	} from '$lib/api/workThreads';
+	import { projectNames } from '$lib/projectNames.svelte';
 	import type { ThreadsPageData } from './+page';
 
 	const { data }: { data: ThreadsPageData } = $props();
@@ -34,12 +35,10 @@ machine with a location for the project shows the same ones.
 	let busy = $state(false);
 	let failed = $state<string | null>(null);
 
-	function nameOf(p: { custom_name: string | null; project_path: string }): string {
-		return p.custom_name ?? p.project_path.split('/').filter(Boolean).at(-1) ?? p.project_path;
-	}
-
 	const projectOptions = $derived(
-		(data.projects ?? []).map((p) => ({ value: p.project_uuid, label: nameOf(p) }))
+		(data.projects ?? [])
+			.toSorted(projectNames.compare)
+			.map((p) => ({ value: p.project_uuid, label: projectNames.label(p) }))
 	);
 	const statusOptions = [
 		{ value: '', label: 'All statuses' },

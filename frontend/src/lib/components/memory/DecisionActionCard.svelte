@@ -3,6 +3,7 @@
 	import InlineMarkdown from '$lib/components/shared/InlineMarkdown.svelte';
 	import { resolve } from '$app/paths';
 	import { projectHref } from '$lib/projectHref';
+	import { projectNames } from '$lib/projectNames.svelte';
 	import {
 		describeActionKind,
 		outcomeTone,
@@ -40,12 +41,6 @@
 	);
 	const hasCounterpart = $derived(action.counterpart_text !== null);
 	const rankDetailEntries = $derived(action.rank_detail ? Object.entries(action.rank_detail) : []);
-
-	function shortProject(p: string | null): string {
-		if (!p) return '—';
-		const segs = p.split('/').filter(Boolean);
-		return segs.length > 0 ? (segs[segs.length - 1] ?? p) : p;
-	}
 
 	function stringifyDetailValue(value: unknown): string {
 		if (typeof value === 'string') return value;
@@ -102,9 +97,9 @@
 				<a
 					class="dac-chip dac-chip--link"
 					href={resolve(projectHref(action.project_uuid, action.project_path))}
-					title={action.project_path}
+					title={projectNames.place(action.project_path)}
 				>
-					{shortProject(action.project_path)}
+					{projectNames.label(action.project_path)}
 				</a>
 			{/if}
 			{#if action.session_uuid && !inSession}

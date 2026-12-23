@@ -17,6 +17,7 @@
 	import LoadErrorBanner from '$lib/components/shared/LoadErrorBanner.svelte';
 	import FilteredEmptyState from '$lib/components/shared/FilteredEmptyState.svelte';
 	import FilterScopeStatus from '$lib/components/shared/FilterScopeStatus.svelte';
+	import { projectNames } from '$lib/projectNames.svelte';
 
 	const PAGE_SIZE = 50;
 
@@ -52,7 +53,7 @@
 
 	function describeApplied(project: string | null, since: string | null): string {
 		const parts: string[] = [];
-		if (project) parts.push(`project "${project}"`);
+		if (project) parts.push(`project "${projectNames.label(project)}"`);
 		if (since) parts.push(`since ${since}`);
 		return parts.join(', ');
 	}

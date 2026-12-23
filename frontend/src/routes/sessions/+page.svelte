@@ -29,8 +29,7 @@
 	import TimeSpentPanel from '$lib/components/sessions/TimeSpentPanel.svelte';
 	import { createDetailMetricsLoader } from '$lib/components/sessions/detailMetrics.svelte';
 	import { listProjects } from '$lib/api';
-	import { isPseudoProjectPath } from '$lib/components/sessions/projectGroupName';
-	import { createProjectNaming } from '$lib/components/sessions/projectNaming.svelte';
+	import { NO_PROJECT_PATH, projectNames } from '$lib/projectNames.svelte';
 	import ProjectSessionGroup, {
 		type ProjectGroupRow
 	} from '$lib/components/sessions/ProjectSessionGroup.svelte';
@@ -245,7 +244,6 @@
 	});
 
 	interface SearchProjectGroupRow {
-		pathHidden: boolean;
 		key: string;
 		project: string;
 		isUngrouped: boolean;
@@ -255,17 +253,14 @@
 		colorClass: string;
 	}
 
-	const naming = createProjectNaming();
-	const groupName = naming.groupName;
-
 	const searchProjectRows = $derived.by((): SearchProjectGroupRow[] => {
 		if (searchResultRows.length === 0) return [];
 		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- local grouping map inside $derived.by; built once and returned, never mutated after recomputation
 		const buckets = new Map<string, { label: string; rows: SearchResultRow[] }>();
 		for (const row of searchResultRows) {
-			const isNull = row.session.project === null;
+			const isNull = row.session.project === null || row.session.project === NO_PROJECT_PATH;
 			const key = isNull ? UNGROUPED_KEY : row.session.project!.toLowerCase();
-			const label = isNull ? 'Ungrouped' : row.session.project!;
+			const label = isNull ? NO_PROJECT_PATH : row.session.project!;
 			const bucket = buckets.get(key);
 			if (bucket) {
 				bucket.rows.push(row);
@@ -288,14 +283,12 @@
 		});
 		return entries.map((entry, idx) => {
 			const isUngrouped = entry.key === UNGROUPED_KEY;
-			const name = isUngrouped ? 'Ungrouped' : groupName(entry.label);
 			return {
 				key: entry.key,
 				project: entry.label,
 				isUngrouped,
-				name,
+				name: projectNames.name(entry.label),
 				path: isUngrouped ? '' : entry.label,
-				pathHidden: isPseudoProjectPath(entry.label),
 				rows: entry.rows,
 				colorClass: isUngrouped
 					? 'ssn-chip--muted'
@@ -336,15 +329,13 @@
 		if (source.length === 0) return [];
 
 		return groupByProject(source).map((group, idx) => {
-			const isUngrouped = group.sessions[0]?.project === null;
-			const name = isUngrouped ? 'Ungrouped' : groupName(group.project);
+			const isUngrouped = group.project === NO_PROJECT_PATH;
 			return {
 				key: isUngrouped ? UNGROUPED_KEY : group.project.toLowerCase(),
 				project: group.project,
 				isUngrouped,
-				name,
+				name: projectNames.name(group.project),
 				path: isUngrouped ? '' : group.project,
-				pathHidden: isPseudoProjectPath(group.project),
 				sessions: group.sessions,
 				colorClass: isUngrouped
 					? 'ssn-chip--muted'
@@ -383,7 +374,7 @@
 			.then((rows) => {
 				timeSpentProjects = rows.map((p) => ({
 					value: p.project_path,
-					label: p.custom_name ?? p.project_path.split('/').filter(Boolean).pop() ?? p.project_path
+					label: projectNames.label(p)
 				}));
 			})
 			.catch(() => {
@@ -567,6 +558,7 @@
 
 {#snippet searchProjectGroup(group: SearchProjectGroupRow)}
 	{@const collapsed = isProjectCollapsed(group.project)}
+	{@const place = projectNames.place(group.path)}
 	<div class="ssn-project" data-reveal>
 		<div
 			class="ssn-project-head"
@@ -598,8 +590,8 @@
 				aria-label="{collapsed ? 'Expand' : 'Collapse'} {group.name}"
 				onclick={() => toggleProject(group.project)}
 			>
-				{#if group.path}
-					<span class="ssn-project-path">{group.path}</span>
+				{#if place !== null}
+					<span class="ssn-project-path">{place}</span>
 				{/if}
 				<span class="ssn-project-fill"></span>
 				<span class="ssn-project-meta">

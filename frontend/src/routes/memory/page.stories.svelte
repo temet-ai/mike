@@ -2,6 +2,13 @@
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import { userEvent, within, expect, waitFor } from 'storybook/test';
 	import Page from './+page.svelte';
+	import {
+		HARBOUR,
+		HARBOUR_ON_LAPTOP,
+		KEYED_PROJECTS,
+		PROJECT_KEY_RE,
+		stubKeyedProjects
+	} from '$lib/test-support/keyedProjects';
 	import type { MemoryPageData } from './+page';
 	import type { ConsolidationAction, ConsolidationRun } from '$lib/api/memoryDecisions';
 	import type { LessonDto } from '$lib/types';
@@ -484,6 +491,48 @@
 	{#snippet template()}
 		<div class="h-[900px] w-[1100px] overflow-y-auto bg-[var(--surface-bg)]">
 			<Page data={buildData()} />
+		</div>
+	{/snippet}
+</Story>
+
+<Story
+	name="Projects without a folder"
+	loaders={[
+		async () => {
+			stubMemoryFetch();
+			stubKeyedProjects({
+				'/Users/dev/temet-proxy': HARBOUR,
+				'/Users/dev/other-repo': HARBOUR_ON_LAPTOP
+			});
+			return {};
+		}
+	]}
+	parameters={{
+		sveltekit_experimental: {
+			state: { page: { url: new URL('http://localhost/memory'), params: {} } }
+		}
+	}}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await expect(
+			(await canvas.findAllByText(/harbour \(\/srv\/harbour on lighthouse\)/)).length
+		).toBeGreaterThan(1);
+		const options = within(canvas.getByLabelText('Project')).getAllByRole('option');
+		await expect(options.map((option) => option.textContent?.trim())).toEqual(
+			expect.arrayContaining([
+				'harbour (/srv/harbour on lighthouse)',
+				'harbour (/Users/sam/code/harbour on laptop)',
+				'Tide tables',
+				'This machine',
+				'laptop'
+			])
+		);
+		await expect(canvasElement.textContent).not.toMatch(PROJECT_KEY_RE);
+	}}
+>
+	{#snippet template()}
+		<div class="bg-[var(--surface-bg)]">
+			<Page data={{ ...buildData(), projects: KEYED_PROJECTS }} />
 		</div>
 	{/snippet}
 </Story>

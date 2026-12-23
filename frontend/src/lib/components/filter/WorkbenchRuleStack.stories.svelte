@@ -5,6 +5,7 @@
 	import WorkbenchRuleStack from './WorkbenchRuleStack.svelte';
 	import { FILTER_RULES_STORE_KEY } from '$lib/context-keys';
 	import { createMockFilterRulesStore } from '$lib/storybook/mockFilterRulesStore.svelte';
+	import { projectNames } from '$lib/projectNames.svelte';
 	import type { FilterRuleDto } from '$lib/types';
 
 	function buildRule(overrides: Partial<FilterRuleDto> = {}): FilterRuleDto {
@@ -93,6 +94,11 @@
 <script lang="ts">
 	let createRequest = $state<{ value: string; action: FilterRuleDto['action'] } | null>(null);
 
+	projectNames.learn([
+		{ project_path: PICKED_PROJECT_PATH, custom_name: 'Picked Project' },
+		{ project_path: OTHER_PROJECT_PATH, custom_name: 'Other Project' }
+	]);
+
 	const store = createMockFilterRulesStore(RULES);
 	setContext(FILTER_RULES_STORE_KEY, store);
 </script>
@@ -177,31 +183,6 @@
 				onShowInPrompt={() => {}}
 				onToggleCollapse={() => {}}
 				pickedProject={PICKED_PROJECT_PATH}
-				pickedProjectName="Picked Project"
-				projects={[
-					{
-						project_id: 1,
-						project_uuid: 'a',
-						project_path: PICKED_PROJECT_PATH,
-						session_count: 3,
-						request_count: 10,
-						first_seen: '2026-01-01T00:00:00Z',
-						last_seen: '2026-09-20T00:00:00Z',
-						pinned: false,
-						custom_name: 'Picked Project'
-					},
-					{
-						project_id: 2,
-						project_uuid: 'b',
-						project_path: OTHER_PROJECT_PATH,
-						session_count: 1,
-						request_count: 2,
-						first_seen: '2026-01-01T00:00:00Z',
-						last_seen: '2026-09-10T00:00:00Z',
-						pinned: false,
-						custom_name: 'Other Project'
-					}
-				]}
 			/>
 		</div>
 	{/snippet}

@@ -1,17 +1,4 @@
 <script lang="ts" module>
-	import type { ProjectSummaryDto } from '$lib/types';
-
-	/** The trigger/row label for a project: its custom name, or the last path segment. */
-	export function projectDisplayName(
-		project: Pick<ProjectSummaryDto, 'project_path' | 'custom_name'>
-	): string {
-		if (project.custom_name !== null && project.custom_name.trim().length > 0) {
-			return project.custom_name.trim();
-		}
-		const segments = project.project_path.split('/').filter((s) => s.length > 0);
-		return segments[segments.length - 1] ?? project.project_path;
-	}
-
 	/** Search is only worth showing once the list is long enough to need it (spec: "searchable if >10"). */
 	export const PROJECT_PICKER_SEARCH_THRESHOLD = 10;
 </script>
@@ -19,6 +6,8 @@
 <script lang="ts">
 	import { ChevronDown, Globe, SearchX } from '@lucide/svelte';
 	import * as Popover from '$lib/components/ui/popover';
+	import type { ProjectSummaryDto } from '$lib/types';
+	import { projectNames } from '$lib/projectNames.svelte';
 
 	interface Props {
 		projects: ProjectSummaryDto[];
@@ -39,17 +28,10 @@
 	);
 
 	const triggerLabel = $derived(
-		value === null ? 'Global' : currentProject !== null ? projectDisplayName(currentProject) : value
+		value === null ? 'Global' : projectNames.label(currentProject ?? value)
 	);
 
-	const filteredProjects = $derived.by(() => {
-		const q = search.trim().toLowerCase();
-		if (q.length === 0) return projects;
-		return projects.filter(
-			(p) =>
-				projectDisplayName(p).toLowerCase().includes(q) || p.project_path.toLowerCase().includes(q)
-		);
-	});
+	const filteredProjects = $derived(projects.filter((p) => projectNames.matches(p, search)));
 
 	function handleOpenChange(next: boolean): void {
 		open = next;
@@ -126,8 +108,8 @@
 							role="option"
 							aria-selected={value === project.project_path}
 						>
-							<span class="wpp-row__name">{projectDisplayName(project)}</span>
-							<span class="wpp-row__path">{project.project_path}</span>
+							<span class="wpp-row__name">{projectNames.name(project)}</span>
+							<span class="wpp-row__path">{projectNames.place(project)}</span>
 							{#if project.session_count !== undefined}
 								<span class="wpp-row__count">
 									{project.session_count} session{project.session_count === 1 ? '' : 's'}

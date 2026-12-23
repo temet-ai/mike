@@ -16,6 +16,7 @@ would add, and accepts or declines it.
 	import { chanceFor, sortQuery } from '$lib/suggestedOrder';
 	import type { ListOrder } from '$lib/suggestedOrder';
 	import { decideProposal } from '$lib/api/proposals';
+	import { projectNames } from '$lib/projectNames.svelte';
 	import type { ProposalsPageData } from './+page';
 
 	const { data }: { data: ProposalsPageData } = $props();
@@ -89,7 +90,7 @@ would add, and accepts or declines it.
 				<Tabs.List aria-label="Projects" class="pp-list">
 					{#each data.projects as p (p.project_uuid)}
 						<Tabs.Trigger value={p.project_uuid} class="pp-proj">
-							<span>{p.display_name}</span>
+							<span>{projectNames.label(p.project_path)}</span>
 							<span>{projectMeta(p.proposals, p.undecided)}</span>
 						</Tabs.Trigger>
 					{/each}
@@ -98,9 +99,9 @@ would add, and accepts or declines it.
 					<Tabs.Content value={p.project_uuid} class="pp-main">
 						{#if project && p.project_uuid === project.project_uuid}
 							<PageIntro
-								title={project.display_name}
+								title={projectNames.name(project.project_path)}
 								level="h2"
-								description={project.project_path}
+								description={projectNames.place(project.project_path) ?? undefined}
 							/>
 							{#if data.proposalsError}
 								<LoadErrorBanner

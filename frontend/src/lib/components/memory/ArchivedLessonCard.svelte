@@ -2,6 +2,7 @@
 	import { Undo2 } from '@lucide/svelte';
 	import { resolve } from '$app/paths';
 	import { projectHref } from '$lib/projectHref';
+	import { projectNames } from '$lib/projectNames.svelte';
 	import { describeArchivedReason, type ArchivedLesson } from '$lib/api/memoryDecisions';
 	import { formatRelative, formatClockAbsolute } from '$lib/time';
 	import { shortSessionId } from '$lib/format';
@@ -25,12 +26,6 @@
 	const reasonInfo = $derived(describeArchivedReason(lesson.archived_reason));
 	const canRestore = $derived(!!onRestore && !restored);
 	const archivedTimestamp = $derived(lesson.archived_at ?? lesson.created_at);
-
-	function shortProject(p: string | null): string {
-		if (!p) return '—';
-		const segs = p.split('/').filter(Boolean);
-		return segs.length > 0 ? (segs[segs.length - 1] ?? p) : p;
-	}
 
 	function handleRestore(): void {
 		onRestore?.(lesson);
@@ -74,9 +69,9 @@
 			<a
 				class="alc-chip alc-chip--link"
 				href={resolve(projectHref(lesson.project_uuid, lesson.project_path))}
-				title={lesson.project_path}
+				title={projectNames.place(lesson.project_path)}
 			>
-				{shortProject(lesson.project_path)}
+				{projectNames.label(lesson.project_path)}
 			</a>
 		{/if}
 		{#if lesson.session_uuid}

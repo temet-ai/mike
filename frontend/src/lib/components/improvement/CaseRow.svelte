@@ -14,7 +14,7 @@ for a lesson with a single case.
 	import { disclose } from '$lib/components/ui/motion';
 	import type { CaseKind, SessionCase } from '$lib/api/improvement';
 	import { firstLines } from './firstLines';
-	import { projectLabelOf } from './groupByConversation';
+	import { projectNames } from '$lib/projectNames.svelte';
 
 	interface Props {
 		of: SessionCase;
@@ -101,7 +101,7 @@ for a lesson with a single case.
 				{of.session_title ?? 'Untitled session'}
 			</a>
 		</span>
-		<span>· {projectLabelOf(of.project_path)}</span>
+		<span>· {projectNames.label(of.project_path)}</span>
 	</p>
 	{#if alone}
 		<div class="band-body cr-body">{@render texts()}</div>

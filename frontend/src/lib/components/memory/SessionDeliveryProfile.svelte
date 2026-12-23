@@ -4,6 +4,7 @@
 	import { FEATURE_COPY } from '$lib/settings/featureCopy';
 	import { formatClockAbsolute } from '$lib/time';
 	import type { DeliveryToggle, SessionDelivery, SettingBasis } from '$lib/api/sessionDelivery';
+	import { projectNames } from '$lib/projectNames.svelte';
 
 	interface Props {
 		data: SessionDelivery;
@@ -45,7 +46,11 @@
 			? `Features · all ${profile.toggles.length} on`
 			: `Features · ${onCount} of ${profile.toggles.length} on`
 	);
-	const showPath = $derived(profile.project.path !== profile.project.name);
+	const project = $derived({
+		project_path: profile.project.path,
+		display_name: profile.project.name
+	});
+	const place = $derived(projectNames.place(project));
 </script>
 
 <div class="sdp" data-slot="session-delivery-profile">
@@ -53,9 +58,9 @@
 	<dl class="sdp-facts">
 		<dt>Project</dt>
 		<dd>
-			{profile.project.name}
+			{projectNames.name(project)}
 			<span class="sdp-dim">
-				{showPath ? `${profile.project.path} · ` : ''}resolved by {profile.project.resolution}
+				{place === null ? '' : `${place} · `}resolved by {profile.project.resolution}
 			</span>
 		</dd>
 		<dt>Seen</dt>

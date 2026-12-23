@@ -25,7 +25,7 @@ function longGroup(): RepeatGroup {
 		turn_id: i + 1,
 		session_id: `00000000-0000-4000-8000-00000000000${i}`,
 		at: '2026-09-01T10:00:00Z',
-		project: 'temet-proxy',
+		project_path: '/home/operator/temet-proxy',
 		text
 	}));
 	return { ...GET_WORK_DONE, n: items.length, items };
