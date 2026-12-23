@@ -255,6 +255,12 @@ told "mbx-1 1" 0 "an edit after it compiles from saved work with that mbx too"
 # scripts/warm-checkouts compiles one commit for the other checkouts, in one build for each crate.
 export CX_MBX_FOR_OTHERS=1
 told "mbx-1 1" 0 "a later build for other checkouts uses it with that mbx, or they could not restore it"
+touch "$T/store/incremental/repo/blake3/note.json"
+commit "not on main"
+told "mbx-1 1" 0 "a commit that is not on main is compiled for other checkouts as well"
+[[ "$(notes)" == "other/blake3/note.json other/units/work repo/units/work " ]] \
+  && chk pass "saved work: and stored, because that build removes this checkout's notes" \
+  || chk fail "saved work: and stored, because that build removes this checkout's notes ($(notes))"
 version=1.22.0
 told "mbx-1 0" 0 "and goes without it with an older one, which would keep it out of the store"
 unset CX_MBX_FOR_OTHERS

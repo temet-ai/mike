@@ -309,13 +309,15 @@ cx_mbx_hold_turn() {
 # main was taken in, is one that the next checkout of that commit should restore. mbx 2.1.0 and
 # later can do both (cx_mbx_share_main); with an older one, those builds go without saved work, and
 # so does every build with CX_MBX_FOR_OTHERS set (scripts/warm-checkouts), which compiles one commit
-# for the other checkouts in many builds. From 2.1.0 on no build goes without: 2.5.1 restores nothing
-# of this workspace between builds with and without saved work.
+# for the other checkouts in many builds. From 2.1.0 on no build in target/mbx-1 goes without: 2.5.1
+# restores nothing of this workspace between builds with and without saved work.
 cx_mbx_enter_slot() {
   export CARGO_TARGET_DIR="$1/target/mbx-1"
   if [[ -n "${CX_MBX_LEARNED_BY_RULE:-}" ]]; then
     local same_main=""
     CX_MBX_BASE="$(git -C "$1" merge-base HEAD origin/main 2>/dev/null || echo unknown)"
+    # What is compiled for others need not be on main.
+    [[ -z "${CX_MBX_FOR_OTHERS:-}" ]] || CX_MBX_BASE="$(git -C "$1" rev-parse HEAD)"
     [[ "$(cat "$CARGO_TARGET_DIR/.cx-base" 2>/dev/null)" == "$CX_MBX_BASE" ]] && same_main=1
     MBX_LEARNED_INCREMENTAL=0
     if [[ "$("$MBX_BIN" --version 2>/dev/null)" =~ ^mbx\ ([0-9]+)\.([0-9]+) ]] &&

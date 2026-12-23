@@ -44,8 +44,9 @@ you believe a failure in code that another session is editing.
 The first build in a checkout, and the first after main was taken in, puts what it compiles into the
 shared store, and another checkout at the same commit restores it instead of compiling. In every
 other build, a crate you edited stays in this checkout, and the rest comes from the store. With mbx 2.5.1
-every build starts from the compiler's saved work, also the first after a merge and the first edit after that.
-With a version before 2.1.0 those two compile whole crates: 647 s for that edit, against 83.
+a checkout keeps the compiler's saved work of every crate it compiled itself, and uses it also for the first build
+after a merge and the first edit after that. With a version before 2.1.0 those two compile whole crates: 647 s for
+that edit, against 83.
 
 On omit no session has to be that first one: after each deploy `scripts/warm-checkouts` compiles the
 deployed commit's tests and lint in a worktree of its own, `.claude/worktrees/warm`. The next deploy
@@ -73,8 +74,10 @@ The saved work of all checkouts together is kept under 20 GiB (40 on omit) and f
 10 GB of it. When the disk has less free than `MBX_GC_MIN_FREE_SIZE`, mbx removes saved work first, however
 new it is.
 
-**What is still compiled again**, whichever version is installed:
+**What is still compiled whole or again**, whichever version is installed:
 
+- The first edit in a checkout that has only restored the crates, such as a new one: there is no saved work to
+  start from. With mbx 2.5.1 that edit took 512 s, and the next one 89.
 - In a second checkout, a crate that gained or lost a source file in the merge, although the first checkout
   stored it: mbx looks it up by the file list of the build before. A new checkout restores it.
 - After a merge that changes types all over `mike-base`, nearly everything: rustc finds the saved work and

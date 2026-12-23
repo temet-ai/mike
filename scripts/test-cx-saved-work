@@ -28,9 +28,8 @@ trap 'rm -rf "$T"' EXIT
 fail=0
 
 # The workspace: `high` uses `low`. Each commit on main changes `low`, so both compile again.
-mkdir -p "$T/a/low/src" "$T/a/high/src" "$T/a/scripts/lib"
-cp "$script_dir/cx" "$T/a/scripts/"
-cp "$script_dir"/lib/* "$T/a/scripts/lib/"
+mkdir -p "$T/a/low/src" "$T/a/high/src" "$T/a/scripts"
+cp -R "$script_dir/cx" "$script_dir/lib" "$T/a/scripts/"
 cp "$script_dir/../rust-toolchain.toml" "$T/a/"
 cd "$T/a" || exit 1
 printf '[workspace]\nresolver = "2"\nmembers = ["low", "high"]\n' > Cargo.toml
