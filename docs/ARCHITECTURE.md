@@ -1235,7 +1235,7 @@ Rust doesn't have classes, services, or dependency injection. The pattern is **d
 | `weasel_intercept/` | Streaming gate over an SSE reply (`gate.rs`, `frames.rs`, `stitch.rs`). Passes frames through as they arrive; cuts the reply at a listed phrase only, and stitches a second upstream answer onto the same message. |
 | `resolvers/` | Intent resolvers — pre-computed answers served via `reminder_on_token` for hook-emitted grep/find/rg queries. |
 | `resync/` | Local-DB-fallback resync engine (Architecture B): idempotent, FK-remapping replay that merges rows captured against the local fallback Postgres back into the remote DB once it's reachable again. |
-| `read_dedup/` | Pipeline stage that collapses repeated file-read results in the replayed conversation. |
+| `read_dedup/` | Pipeline stage that collapses repeated file-read results in the session's own conversation, naming the earlier read that still holds the content. |
 | `repeated_notices/` | Pipeline stage that keeps the first copy of each notice Claude Code adds to a pushed message, a channel message or a message the operator sends mid-turn, and removes later copies from the forwarded body. Default off. |
 | `proxy_tools/` | The `mike_session_roster` definition and its answer (`catalogue`, `declare.rs`, `answer.rs`, `roster.rs`), served to tether through the `proxy-tools` routes. The proxy declares no tool and answers none from the stream. |
 | `parts/` | What a feature declares in its own `part.rs`: settings, toggles, jobs and routes ([ADR 0005](adr/0005-parts.md)). The settings, toggle, role and worker lists and the route manifest read the parts listed in `crates/mike/src/parts.rs` beside their own entries. |
