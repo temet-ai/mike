@@ -37,6 +37,10 @@ shared store, and another checkout at the same commit restores them instead of c
 other build, a crate you edited compiles from the saved work and stays in this checkout, and the rest
 comes from the store.
 
+On omit no session has to be that first one: after each deploy `scripts/warm-checkouts` compiles the
+deployed commit's tests and lint in a worktree of its own, `.claude/worktrees/warm`. The next deploy
+stops it if it is still running.
+
 The saved work of all checkouts together is kept under 20 GiB (40 on omit) and for three days
 (`MBX_GC_INCREMENTAL_MAX_SIZE`, `MBX_GC_INCREMENTAL_MAX_AGE`).
 
