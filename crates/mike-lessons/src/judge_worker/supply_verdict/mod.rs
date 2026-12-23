@@ -27,6 +27,7 @@ mod span_text_tests;
 mod state_memos;
 #[cfg(test)]
 mod tests;
+mod use_fit;
 #[cfg(test)]
 mod window_tests;
 
@@ -199,6 +200,7 @@ pub fn spawn_supply_verdict(state: &AppState) {
 pub async fn run_tick(state: &AppState, persist: &PersistHandle, now: DateTime<Utc>) -> Tick {
     let mut tick = gated_tick(state, persist, now).await;
     situations::refresh(&state.embedding_service(), persist, &mut tick).await;
+    use_fit::refresh(persist, &mut tick, now).await;
     record(persist, &tick, DueReason::Scheduled).await;
     tick
 }
@@ -239,6 +241,7 @@ pub async fn run_now(state: &AppState, persist: &PersistHandle, now: DateTime<Ut
         Tick::Off
     };
     situations::refresh(&state.embedding_service(), persist, &mut tick).await;
+    use_fit::refresh(persist, &mut tick, now).await;
     record(persist, &tick, DueReason::Manual).await;
     tick
 }
