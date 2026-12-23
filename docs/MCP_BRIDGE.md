@@ -563,7 +563,12 @@ How it works:
   push for that session's mail. Otherwise delivery is unchanged: Remote Control
   push-wake when a reply stream is open, next-request injection always.
 - A mike restart or outage only pauses the loop. It backs off to 10 s, logs once
-  per outage, and resumes when mike answers.
+  per outage, and resumes when mike answers. Every claim carries a `claim_id`,
+  which stays the same until an answer brought mail. A claim that got no answer is
+  so repeated under the same id, and mike answers it with the mail the first try
+  took (`mailbox.messages.channel_claim`) and any that came since. Mail that
+  arrived is not sent twice. If `mike-mcp` itself stops after a lost answer and
+  before a claim of it is answered, that mail is not sent again.
 
 Launchers: `cc` (`scripts/shell/cc.zsh`) and `mike spawn` add the flag by default,
 and `--no-channels` opts out. Claude Code shows a "Loading development channels"
