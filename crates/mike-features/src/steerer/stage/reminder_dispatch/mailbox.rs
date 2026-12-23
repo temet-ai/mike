@@ -45,12 +45,41 @@ pub async fn claim_mailbox_reminder(
     };
 
     if first_claim {
-        let redelivery_enabled = state.in_force.toggles().mailbox_redelivery;
-        let requeue = redelivery_enabled && state.config().mailbox_redelivery_max_attempts > 1;
-        return MailboxClaim::Proceed(reminder, requeue);
+        return first_delivery(state, reminder);
     }
 
     resolve_mailbox_redelivery(state, persist, session_id, reminder, message_uuid).await
+}
+
+pub async fn claim_carried_reminder(
+    state: &AppState,
+    session_id: &str,
+    reminder: SystemReminder,
+) -> MailboxClaim {
+    let ReminderSource::SessionMailbox { message_uuid, .. } = &reminder.source else {
+        return MailboxClaim::NotMailbox(reminder);
+    };
+    let message_uuid = *message_uuid;
+    let Some(persist) = &state.persist else {
+        log_mailbox_persistence_disabled(session_id, message_uuid);
+        return MailboxClaim::Skip;
+    };
+    match persist.launch().claim_message(message_uuid).await {
+        Ok(true) => first_delivery(state, reminder),
+        Ok(false) => {
+            resolve_mailbox_redelivery(state, persist, session_id, reminder, message_uuid).await
+        }
+        Err(e) => {
+            log_carried_mail_claim_failed(session_id, message_uuid, &e);
+            first_delivery(state, reminder)
+        }
+    }
+}
+
+fn first_delivery(state: &AppState, reminder: SystemReminder) -> MailboxClaim {
+    let redelivery_enabled = state.in_force.toggles().mailbox_redelivery;
+    let requeue = redelivery_enabled && state.config().mailbox_redelivery_max_attempts > 1;
+    MailboxClaim::Proceed(reminder, requeue)
 }
 
 fn left_to_the_channel(session_id: &str, message_uuid: uuid::Uuid) -> bool {
@@ -74,6 +103,15 @@ fn log_mailbox_claim_failed(session_id: &str, message_uuid: uuid::Uuid, e: &Pers
         %message_uuid,
         error = %e,
         "mailbox claim failed — requeueing"
+    );
+}
+
+fn log_carried_mail_claim_failed(session_id: &str, message_uuid: uuid::Uuid, e: &PersistError) {
+    tracing::warn!(
+        session_id = %session_id,
+        %message_uuid,
+        error = %e,
+        "mailbox claim failed for mail the message already carries — confirming it with this request"
     );
 }
 

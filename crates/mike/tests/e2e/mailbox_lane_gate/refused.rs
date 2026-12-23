@@ -52,7 +52,11 @@ fn overloaded_for_the_second() -> impl Fn(&Request) -> ResponseTemplate {
     }
 }
 
-async fn play(responder: impl Respond + 'static, plan: &[Step]) -> anyhow::Result<Option<Played>> {
+async fn play(
+    responder: impl Respond + 'static,
+    redelivery: bool,
+    plan: &[Step],
+) -> anyhow::Result<Option<Played>> {
     let Some(factory) = TestDb::bootstrap().await? else {
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(None);
@@ -68,6 +72,14 @@ async fn play(responder: impl Respond + 'static, plan: &[Step]) -> anyhow::Resul
         .max_connections(2)
         .connect(&db.database_url)
         .await?;
+    sqlx::query(
+        "INSERT INTO config.feature_toggles (key, enabled, operator_set)
+         VALUES ('mailbox_redelivery', $1, true)
+         ON CONFLICT (key) DO UPDATE SET enabled = EXCLUDED.enabled",
+    )
+    .bind(redelivery)
+    .execute(&pool)
+    .await?;
     let (_state, proxy, inspect, shutdown) = boot_proxy(&mock.uri(), &db.database_url).await?;
     let client = reqwest::Client::new();
     let session = uuid::Uuid::new_v4();
@@ -118,7 +130,7 @@ async fn mail_on_a_refused_request_is_delivered_with_the_next_prompt() -> anyhow
         Step::Turn("two"),
         Step::Turn("three"),
     ];
-    let Some(played) = play(overloaded_for_the_second(), &plan).await? else {
+    let Some(played) = play(overloaded_for_the_second(), false, &plan).await? else {
         return Ok(());
     };
 
@@ -145,12 +157,14 @@ async fn mail_on_a_request_refused_for_its_content_does_not_block_later_prompts(
         Step::Turn("two"),
         Step::Turn("three"),
     ];
-    let Some(played) = play(too_long_with_the_mail, &plan).await? else {
-        return Ok(());
-    };
+    for redelivery in [false, true] {
+        let Some(played) = play(too_long_with_the_mail, redelivery, &plan).await? else {
+            return Ok(());
+        };
 
-    assert_eq!(played.answered, vec![false, true, true]);
-    assert_eq!(played.first_mail[0].0, 1);
+        assert_eq!(played.answered, vec![false, true, true], "{redelivery}");
+        assert_eq!(played.first_mail[2].0, 1, "{redelivery}");
+    }
     Ok(())
 }
 
@@ -167,7 +181,7 @@ async fn mail_retried_after_more_mail_arrives_is_delivered_once() -> anyhow::Res
         Step::Turn("one"),
         Step::Turn("two"),
     ];
-    let Some(played) = play(overloaded_for_the_second(), &plan).await? else {
+    let Some(played) = play(overloaded_for_the_second(), false, &plan).await? else {
         return Ok(());
     };
 

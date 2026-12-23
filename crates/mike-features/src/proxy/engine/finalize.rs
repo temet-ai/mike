@@ -10,7 +10,7 @@ use crate::error::ProxyError;
 use crate::state::AppState;
 use crate::store::models::{ReminderSource, RequestId, SystemReminder};
 
-use super::attached_reminders::give_back;
+use super::attached_reminders::{give_back, give_up_mail};
 use super::attribution::stamp_mailbox_source_sent;
 use super::{ForwardOutcome, PipelineResult};
 
@@ -150,14 +150,18 @@ async fn settle_reminders(
     let carried = crate::reminders::appender::texts_in_last_user_message(&forwarded_bytes);
     let mut undelivered = Vec::new();
     for reminder in reminders {
-        let is_mail = matches!(reminder.source, ReminderSource::SessionMailbox { .. });
+        let mail = match &reminder.source {
+            ReminderSource::SessionMailbox { message_uuid, .. } => Some(*message_uuid),
+            _ => None,
+        };
         let reached_the_model =
-            status.is_success() && (is_mail || carried.contains(&reminder.payload));
-        let not_to_be_tried_again = is_mail && refused_for_its_content(status);
-        if not_to_be_tried_again {
+            status.is_success() && (mail.is_some() || carried.contains(&reminder.payload));
+        let not_to_be_tried_again = mail.filter(|_| refused_for_its_content(status));
+        if let Some(message_uuid) = not_to_be_tried_again {
             log_mail_given_up(request_id, &session_id, status, &reminder);
+            give_up_mail(&state, &session_id, message_uuid).await;
         }
-        if reached_the_model || not_to_be_tried_again {
+        if reached_the_model || not_to_be_tried_again.is_some() {
             settle_as_sent(&state, request_id, &reminder).await;
         } else {
             log_undelivered_reminder(request_id, &session_id, status, &reminder);

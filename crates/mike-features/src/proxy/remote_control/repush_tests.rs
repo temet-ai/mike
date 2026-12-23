@@ -1,8 +1,14 @@
 use std::sync::Arc;
 
+use uuid::Uuid;
+
+use crate::config::ProxyConfig;
 use crate::injection::InjectionGate;
+use crate::proxy::engine::attached_reminders::give_back;
+use crate::state::AppState;
 use crate::store::RequestStore;
 use crate::store::models::{ReminderSource, SystemReminder};
+use crate::store::persistence::launch_repo::LaunchPersist as _;
 use crate::store::persistence::test_support::acquire_ephemeral_db;
 use crate::store::retention::RetentionPolicy;
 
@@ -134,4 +140,63 @@ fn remote_control_repush_skips_ended_session() {
     assert!(super::repush::left_alone(None, Some(960_001)));
     assert!(!super::repush::left_alone(None, Some(960_002)));
     assert!(!super::repush::left_alone(None, None));
+}
+
+#[tokio::test]
+async fn repush_pending_mail_given_back_after_a_refusal_is_left_to_the_next_request()
+-> anyhow::Result<()> {
+    let Some(db) = acquire_ephemeral_db().await? else {
+        return Ok(());
+    };
+    let handle = db.persist().await?;
+    let (session, _) = seed(&handle).await?;
+    let (mail, brief) = (Uuid::new_v4(), Uuid::new_v4());
+    for message in [mail, brief] {
+        let inserted = handle
+            .launch()
+            .insert_message(message, session, None, "the build is red")
+            .await?;
+        assert!(inserted.is_some());
+        assert!(handle.launch().claim_message(message).await?);
+    }
+    sqlx::query(
+        "INSERT INTO launch.launches (session_uuid, backend, folder, brief_note_uuid)
+         VALUES ($1, 'herdr', '/tmp/repush', $2)",
+    )
+    .bind(session)
+    .bind(brief)
+    .execute(handle.pool())
+    .await?;
+    let mut state = AppState::new(ProxyConfig::for_tests_in_memory()).await?;
+    state.persist = Some(handle.clone());
+    let attached = [mail, brief].map(|message_uuid| SystemReminder {
+        source: ReminderSource::SessionMailbox {
+            message_uuid,
+            from_session_uuid: None,
+        },
+        payload: format!("<system-reminder>{message_uuid}</system-reminder>"),
+    });
+
+    give_back(&state, &session.to_string(), attached.to_vec()).await;
+
+    let queued: Vec<String> = state
+        .store
+        .read()
+        .await
+        .peek_reminders(&session.to_string())
+        .iter()
+        .map(|reminder| reminder.payload.clone())
+        .collect();
+    assert_eq!(queued, vec![attached[1].payload.clone()]);
+    let read_by_the_drain: Vec<Uuid> = handle
+        .launch()
+        .fetch_mail_for_drain(session, 10)
+        .await?
+        .iter()
+        .map(|row| row.message_uuid)
+        .collect();
+    assert_eq!(read_by_the_drain, vec![mail]);
+    handle.pool().close().await;
+    db.cleanup().await?;
+    Ok(())
 }

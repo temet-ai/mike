@@ -13,8 +13,8 @@ use crate::state::AppState;
 use crate::store::models::{ReminderSource, SystemReminder};
 use crate::wire::manifest::{AppliedStage, ManifestBuilder, UnchangedStage};
 use reminder_dispatch::{
-    Delivery, MailboxClaim, SteererGate, claim_mailbox_reminder, inject_or_requeue, is_advisory,
-    record_injected, request_is_mid_turn, steerer_reminder_gate,
+    Delivery, MailboxClaim, SteererGate, claim_carried_reminder, claim_mailbox_reminder,
+    inject_or_requeue, is_advisory, record_injected, request_is_mid_turn, steerer_reminder_gate,
 };
 
 pub async fn drain(
@@ -135,7 +135,7 @@ async fn confirm_with_this_request(
 ) {
     for reminder in carried {
         let (reminder, requeue_for_future_redelivery) =
-            match claim_mailbox_reminder(state, session_id, reminder, &mut 0, 0).await {
+            match claim_carried_reminder(state, session_id, reminder).await {
                 MailboxClaim::NotMailbox(reminder) => (reminder, false),
                 MailboxClaim::Proceed(reminder, requeue) => (reminder, requeue),
                 MailboxClaim::Skip => continue,

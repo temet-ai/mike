@@ -40,6 +40,26 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
         Ok(rows)
     }
 
+    pub async fn launch_briefs_among(
+        self,
+        to_session_uuid: uuid::Uuid,
+        message_uuids: &[uuid::Uuid],
+    ) -> Result<Vec<uuid::Uuid>, PersistError> {
+        crate::metrics::time_db("mailbox_launch_briefs_among", async move {
+            Ok(sqlx::query_scalar!(
+                r#"SELECT l.brief_note_uuid AS "brief_note_uuid!"
+                     FROM launch.launches l
+                    WHERE l.session_uuid = $1
+                      AND l.brief_note_uuid = ANY($2)"#,
+                to_session_uuid,
+                message_uuids,
+            )
+            .fetch_all(&self.pool)
+            .await?)
+        })
+        .await
+    }
+
     async fn read_mail_for_drain(
         self,
         to_session_uuid: uuid::Uuid,

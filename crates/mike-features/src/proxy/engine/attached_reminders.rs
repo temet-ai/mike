@@ -1,5 +1,7 @@
 use std::ops::Deref;
 
+use uuid::Uuid;
+
 use crate::state::AppState;
 use crate::store::models::{ReminderSource, SystemReminder};
 use crate::store::persistence::launch_repo::LaunchPersist as _;
@@ -62,10 +64,60 @@ pub async fn give_back(state: &AppState, session_id: &str, reminders: Vec<System
         .into_iter()
         .partition(|reminder| matches!(reminder.source, ReminderSource::SessionMailbox { .. }));
     queue_again(state, session_id, ready).await;
-    for reminder in &mail {
-        release_mail_claim(state, session_id, reminder).await;
+    leave_to_the_next_drain(state, session_id, mail).await;
+}
+
+pub async fn give_up_mail(state: &AppState, session_id: &str, message_uuid: Uuid) {
+    state
+        .store
+        .write()
+        .await
+        .remove_mailbox_reminder(session_id, message_uuid);
+}
+
+async fn leave_to_the_next_drain(state: &AppState, session_id: &str, mail: Vec<SystemReminder>) {
+    let mut released = Vec::new();
+    for reminder in mail {
+        let ReminderSource::SessionMailbox { message_uuid, .. } = reminder.source else {
+            continue;
+        };
+        if release_mail_claim(state, session_id, message_uuid).await {
+            released.push((message_uuid, reminder));
+        }
     }
-    queue_again(state, session_id, mail).await;
+    if released.is_empty() {
+        return;
+    }
+    let only_in_the_queue = launch_briefs_among(state, session_id, &released).await;
+    let mut store = state.store.write().await;
+    for (message_uuid, reminder) in released.into_iter().rev() {
+        store.remove_mailbox_reminder(session_id, message_uuid);
+        if only_in_the_queue.contains(&message_uuid) {
+            store.requeue_reminder(session_id, reminder);
+        }
+    }
+}
+
+async fn launch_briefs_among(
+    state: &AppState,
+    session_id: &str,
+    mail: &[(Uuid, SystemReminder)],
+) -> Vec<Uuid> {
+    let messages: Vec<Uuid> = mail.iter().map(|(message_uuid, _)| *message_uuid).collect();
+    let (Some(persist), Ok(session)) = (state.persist(), session_id.parse()) else {
+        return messages;
+    };
+    match persist
+        .launch()
+        .launch_briefs_among(session, &messages)
+        .await
+    {
+        Ok(briefs) => briefs,
+        Err(e) => {
+            tracing::warn!(error = %e, "could not tell launch briefs from other mail, so all of it waits in memory for the session's next request");
+            messages
+        }
+    }
 }
 
 async fn queue_again(state: &AppState, session_id: &str, reminders: Vec<SystemReminder>) {
@@ -78,18 +130,20 @@ async fn queue_again(state: &AppState, session_id: &str, reminders: Vec<SystemRe
     }
 }
 
-async fn release_mail_claim(state: &AppState, session_id: &str, reminder: &SystemReminder) {
-    let (ReminderSource::SessionMailbox { message_uuid, .. }, Some(persist)) =
-        (&reminder.source, state.persist())
-    else {
-        return;
+async fn release_mail_claim(state: &AppState, session_id: &str, message_uuid: Uuid) -> bool {
+    let Some(persist) = state.persist() else {
+        return false;
     };
-    if let Err(e) = persist.launch().unclaim_message(*message_uuid).await {
-        tracing::warn!(
-            session_id = %session_id,
-            %message_uuid,
-            error = %e,
-            "the claim on a message was not released after its request got no answer, so the session's next request leaves the message out"
-        );
+    match persist.launch().unclaim_message(message_uuid).await {
+        Ok(released) => released,
+        Err(e) => {
+            tracing::warn!(
+                session_id = %session_id,
+                %message_uuid,
+                error = %e,
+                "the claim on a message was not released after its request got no answer, so the session's next request leaves the message out"
+            );
+            false
+        }
     }
 }

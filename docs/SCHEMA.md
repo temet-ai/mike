@@ -6204,7 +6204,7 @@ Added in migration `20260630000002_session_mailbox.sql`. Inter-session message d
 One row per inter-session message. States, in order: queued (`claimed_at IS NULL`) → claimed by a turn
 for injection (`claimed_at IS NOT NULL`) → sent (`sent_at IS NOT NULL`, set once Anthropic answers the
 request; a request that gets no answer, or a refusal that is not about its content, releases the claim and
-the message is queued again) → **consumed**
+the next turn takes the message again) → **consumed**
 (`consumed_at IS NOT NULL`, explicit ack) or **dead-lettered** (`dead_lettered_at IS NOT NULL`, redelivery
 cap reached without an ack). `consumed_at`/`dead_lettered_at`/`delivery_attempts` were added in migration
 `20260710000001_mailbox_redelivery.sql` ([issue #169](https://github.com/temet-ai/mike-private/issues/169)):
