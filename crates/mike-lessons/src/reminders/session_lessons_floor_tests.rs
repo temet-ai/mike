@@ -1,0 +1,156 @@
+use std::collections::{HashMap, HashSet};
+
+use serde_json::json;
+
+use super::session_lessons::{SessionLessonsRequest, apply_session_lessons_with_floor};
+use super::session_lessons_query::{Captured, conversation_ask};
+use super::supply_floor::rows_tests::{
+    asked_bodies, decider, ready_session, reply, stub, wait_background,
+};
+use super::test_support::noop_push_deps;
+use super::{RemindersConfig, RemindersOutcome};
+use crate::extract::request::TurnOrigin;
+use crate::lesson_cache::SessionAudience;
+use crate::lesson_cache::marks::ChangeMark;
+use crate::lesson_cache::relevance::VectorsKey;
+use crate::lesson_worker::LessonSnapshot;
+use crate::llm::decisions::point::Decider;
+use crate::store::models::RequestId;
+use crate::store::persistence::test_support::acquire_ephemeral_db;
+
+const PROJECT: i64 = 1;
+const MODEL: &str = "m";
+const APPROVED: i64 = 1;
+const HELD: i64 = 2;
+
+fn step_body(prompt: &str, command: &str) -> anyhow::Result<Vec<u8>> {
+    Ok(serde_json::to_vec(&json!({"messages": [
+        {"role": "user", "content": prompt},
+        {"role": "assistant", "content": [
+            {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": command}}
+        ]},
+        {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "t1", "content": "done"}
+        ]}
+    ]}))?)
+}
+
+fn vector_for(text: &str) -> Vec<f32> {
+    let near = |word: &str| f32::from(u8::from(text.contains(word)));
+    vec![near("pkill"), near("rebase"), 0.1]
+}
+
+async fn snapshot() -> LessonSnapshot {
+    let texts = [
+        "pkill also matches the terminal",
+        "rebase keeps the branch flat",
+    ];
+    let snapshot = LessonSnapshot::from_pairs([(
+        PROJECT,
+        texts
+            .iter()
+            .map(|text| ("correction".to_owned(), (*text).to_owned()))
+            .collect(),
+    )]);
+    let documents = HashMap::from([
+        (APPROVED, vector_for(texts[0])),
+        (HELD, vector_for(texts[1])),
+    ]);
+    let key = VectorsKey {
+        model_name: MODEL.to_owned(),
+        fingerprint: ChangeMark {
+            generation: 1,
+            expired: 0,
+        },
+        eligible: HashSet::from([APPROVED, HELD]),
+    };
+    snapshot
+        .relevance
+        .take_pending(MODEL, Some((key, documents)))
+        .await;
+    snapshot
+}
+
+async fn supplied(
+    snapshot: &LessonSnapshot,
+    (session, decider): (&str, &Decider),
+    (prompt, command): (&str, &str),
+) -> anyhow::Result<Vec<i64>> {
+    let body = step_body(prompt, command)?;
+    let ask = conversation_ask(&body, &Captured::default());
+    for text in [&ask.query, &ask.step] {
+        if let Some((key, embedded)) = snapshot.relevance.query_to_embed(text).await {
+            snapshot
+                .relevance
+                .cache_query(MODEL, MODEL, key, vector_for(&embedded))
+                .await;
+        }
+    }
+    let outcome = apply_session_lessons_with_floor(
+        SessionLessonsRequest {
+            body_bytes: &body,
+            session_id: session,
+            project_id: Some(PROJECT),
+            is_tool_loop: true,
+            turn_origin: &TurnOrigin::Primary,
+            snapshot,
+            cfg: &RemindersConfig {
+                inject_lessons: true,
+                ..Default::default()
+            },
+            recall_injector_enabled: false,
+            request_id: RequestId::next(),
+            push_deps: &noop_push_deps(),
+            audience: SessionAudience::Operator,
+        },
+        &Captured::default(),
+        Some(decider),
+    )
+    .await;
+    Ok(match outcome {
+        RemindersOutcome::Appended {
+            source_finding_ids, ..
+        } => source_finding_ids,
+        _ => Vec::new(),
+    })
+}
+
+#[tokio::test]
+async fn apply_session_lessons_step_lesson_approved_later_is_supplied_on_the_turns_next_step()
+-> anyhow::Result<()> {
+    let Some(db) = acquire_ephemeral_db().await? else {
+        return Ok(());
+    };
+    let persist = db.persist().await?;
+    let server = stub(200, reply(&[(APPROVED, 0.9), (HELD, 0.1)])).await;
+    let decider = decider(&server, &persist)?;
+    let session = ready_session(&persist).await?;
+    let snapshot = snapshot().await;
+    let by = (session.as_str(), &decider);
+    let prompt = "tidy the release notes";
+
+    for command in ["pkill -f app", "git rebase main"] {
+        assert!(
+            supplied(&snapshot, by, (prompt, command))
+                .await?
+                .iter()
+                .all(|id| *id == APPROVED)
+        );
+        wait_background(&session).await?;
+    }
+    assert_eq!(
+        supplied(&snapshot, by, (prompt, "git log")).await?,
+        vec![APPROVED]
+    );
+    assert!(
+        supplied(&snapshot, by, ("write the changelog", "git log"))
+            .await?
+            .is_empty()
+    );
+    let asked = asked_bodies(&server).await;
+    assert_eq!(asked.len(), 2);
+    assert!(asked[0].contains("Bash pkill -f app"), "{}", asked[0]);
+
+    persist.pool().close().await;
+    db.cleanup().await
+}

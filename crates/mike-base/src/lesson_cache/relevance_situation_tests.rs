@@ -224,3 +224,23 @@ fn mean_state_averages_the_prompt_with_the_earlier_turns() {
     assert_eq!(mean_state(&[1.0, 0.0], &earlier), vec![0.25, 0.5]);
     assert_eq!(mean_state(&[1.0, 0.0], &[]), vec![1.0, 0.0]);
 }
+
+#[tokio::test]
+async fn select_during_a_tool_step_keeps_the_situation_rule_of_the_prompts() {
+    let lessons = snapshot();
+    let candidates: Vec<_> = lessons.for_project(Some(1)).iter().collect();
+    let cache = cache_with(vec![history(BEST_TEXT, 2, 4)]).await;
+    assert!(in_state(&cache, "situation-in-step", [0.4, 0.6]).await);
+    let selection = cache.select_counted(
+        &candidates,
+        Ask {
+            session: "situation-in-step",
+            query: QUERY,
+            step: "Bash cargo test",
+            limit: 5,
+            audience: SessionAudience::Operator,
+        },
+    );
+    assert_eq!(ids(&selection), vec![FIRST, SECOND]);
+    assert_eq!(selection.situation_held, 1);
+}

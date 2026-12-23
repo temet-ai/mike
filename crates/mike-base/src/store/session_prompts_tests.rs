@@ -63,3 +63,40 @@ fn main_lane_tool_inputs_named_tools_only_with_parsed_input() {
     assert_eq!(inputs[0].0, "ScheduleWakeup");
     assert_eq!(inputs[0].1["prompt"], "check the build");
 }
+
+#[test]
+fn main_lane_newest_tool_calls_side_lanes_and_plain_answers_skipped_returns_the_last_calls() {
+    let mut store = RequestStore::new(small_policy(20));
+    let called = |id: u64, agent: Option<&str>, tools: &[&str]| {
+        let mut req = make_test_request(Some(RequestId::from_raw(id)), "sess-calls");
+        req.turn_origin = "primary".to_owned();
+        req.claude_code_agent_id = agent.map(str::to_owned);
+        req.tool_calls = tools
+            .iter()
+            .map(|name| ToolCall {
+                tool_id: format!("t{id}"),
+                name: (*name).to_owned(),
+                input_json: "{}".to_owned(),
+                complete: true,
+            })
+            .collect();
+        req
+    };
+    store.insert(called(9_201, None, &["Read"]));
+    store.insert(called(9_202, None, &["Bash", "Grep"]));
+    store.insert(called(9_203, None, &[]));
+    store.insert(called(9_204, Some("agent-1"), &["Write"]));
+    store.insert(called(9_205, None, &["Edit"]));
+
+    let newest = |before| -> Vec<String> {
+        store
+            .main_lane_newest_tool_calls("sess-calls", RequestId::from_raw(before))
+            .into_iter()
+            .map(|call| call.name)
+            .collect()
+    };
+
+    assert_eq!(newest(9_205), vec!["Bash", "Grep"]);
+    assert_eq!(newest(9_202), vec!["Read"]);
+    assert!(newest(9_201).is_empty());
+}

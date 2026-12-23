@@ -326,3 +326,65 @@ fn audience_stored_role_makes_a_stage_role_audience() {
     );
     assert_eq!(LessonAudience::of_stored(Some("stage_role"), None), None);
 }
+
+fn during<'q>(query: &'q str, step: &'q str) -> Ask<'q> {
+    Ask {
+        step,
+        ..op("session", query, 1)
+    }
+}
+
+fn prompt_and_step_lessons() -> LessonSnapshot {
+    LessonSnapshot::from_pairs([(
+        1,
+        vec![
+            ("correction".into(), "Release notes name the change".into()),
+            ("correction".into(), "Stop the daemon with its unit".into()),
+        ],
+    )])
+}
+
+#[test]
+fn select_step_about_another_lesson_ranks_it_above_the_prompts_lesson() {
+    let snapshot = prompt_and_step_lessons();
+    let candidates: Vec<_> = snapshot.for_project(Some(1)).iter().collect();
+    let cache = LessonRelevance::default();
+    let texts = |ask| -> Vec<&str> {
+        cache
+            .select(&candidates, ask)
+            .iter()
+            .map(|lesson| lesson.text.as_str())
+            .collect()
+    };
+    let query = "polish release wording today please";
+    assert_eq!(texts(during(query, "")), ["Release notes name the change"]);
+    assert_eq!(
+        texts(during(query, "Bash stop daemon unit")),
+        ["Stop the daemon with its unit"]
+    );
+    assert_eq!(
+        texts(during("", "Bash stop daemon unit")),
+        ["Stop the daemon with its unit"]
+    );
+}
+
+#[tokio::test]
+async fn select_step_embedded_beside_the_prompts_counts_the_nearer_vector() {
+    let snapshot = prompt_and_step_lessons();
+    let candidates: Vec<_> = snapshot.for_project(Some(1)).iter().collect();
+    let cache = LessonRelevance::default();
+    {
+        let mut state = cache.state.lock().await;
+        state.queries.insert(fingerprint("prompt"), vec![1.0, 0.0]);
+        state.queries.insert(fingerprint("kill"), vec![0.0, 1.0]);
+        state.documents.insert(candidates[0].id, vec![0.3, 0.1]);
+        state.documents.insert(candidates[1].id, vec![0.0, 1.0]);
+    }
+    assert!(cache.is_embedded("kill"));
+    assert!(!cache.is_embedded("never seen") && !cache.is_embedded(""));
+    let selection = cache.select_counted(&candidates, during("prompt", "kill"));
+    assert!(selection.semantic_ready);
+    assert_eq!(selection.chosen[0].id, candidates[1].id);
+    let without_vector = cache.select_counted(&candidates, during("prompt", "never seen"));
+    assert!(!without_vector.semantic_ready);
+}

@@ -8,7 +8,7 @@ use crate::types::ToolCall;
 const CALL_CHARS: usize = 400;
 const RESULT_CHARS: usize = 200;
 const EXIT_CODE: &str = "Exit code ";
-const ERROR_TAG: &str = "<tool_use_error>";
+const ERROR_TAGS: [&str; 2] = ["<tool_use_error>", "</tool_use_error>"];
 const TELLING_FIELDS: [&str; 9] = [
     "command",
     "file_path",
@@ -173,9 +173,15 @@ fn result_text(content: Option<&RawValue>) -> String {
 }
 
 fn telling_line(text: &str) -> String {
+    let [opened, closed] = ERROR_TAGS;
     let line = text
         .lines()
-        .map(|line| line.trim().trim_start_matches(ERROR_TAG).trim())
+        .map(|line| {
+            line.trim()
+                .trim_start_matches(opened)
+                .trim_end_matches(closed)
+                .trim()
+        })
         .find(|line| !line.is_empty() && !is_exit_code(line))
         .unwrap_or_default();
     head(line, RESULT_CHARS)

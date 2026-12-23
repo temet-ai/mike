@@ -292,3 +292,7 @@ async fn embed_pending_queries(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "relevance_deadline_tests.rs"]
+mod deadline_tests;

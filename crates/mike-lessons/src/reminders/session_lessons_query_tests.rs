@@ -29,3 +29,67 @@ fn recent_user_prompts_body_prompt_first_and_captured_copy_not_repeated() {
 fn conversation_query_malformed_body_has_no_query() {
     assert_eq!(conversation_query(b"invalid", &[]), (String::new(), 0));
 }
+
+fn call(tool_id: &str, name: &str, input_json: &str) -> ToolCall {
+    ToolCall {
+        tool_id: tool_id.to_owned(),
+        name: name.to_owned(),
+        input_json: input_json.to_owned(),
+        complete: true,
+    }
+}
+
+#[test]
+fn latest_step_query_full_body_takes_the_newest_calls_and_only_a_failed_result() {
+    let body = br#"{"messages":[
+        {"role":"user","content":"tidy the notes"},
+        {"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Read","input":{"file_path":"notes.md"}}]},
+        {"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"first note"}]},
+        {"role":"assistant","content":[
+            {"type":"text","text":"now stop it"},
+            {"type":"tool_use","id":"t2","name":"Bash","input":{"command":"pkill  -f app","description":"Stop it"}},
+            {"type":"tool_use","id":"t3","name":"Grep","input":{"pattern":"app","path":"src"}}]},
+        {"role":"user","content":[
+            {"type":"tool_result","tool_use_id":"t2","is_error":true,"content":"Exit code 1\n\nno such process\nmore"},
+            {"type":"tool_result","tool_use_id":"t3","content":[{"type":"text","text":"src/app.rs"}]}]}
+    ]}"#;
+    assert_eq!(
+        latest_step_query(body, &[]),
+        "Bash pkill -f app\nGrep src app\nno such process"
+    );
+    assert_eq!(
+        turn_steps_query(body, &[]),
+        "Read notes.md\nfirst note\nBash pkill -f app\nGrep src app\nno such process\nsrc/app.rs"
+    );
+    let ask = conversation_ask(body, &Captured::default());
+    assert_eq!(ask.query, "tidy the notes");
+    assert_eq!(ask.step, latest_step_query(body, &[]));
+}
+
+#[test]
+fn latest_step_query_continue_body_takes_the_captured_calls_it_answers() {
+    let body = br#"{"thread":{"type":"continue"},"messages":[{"role":"user","content":[
+        {"type":"tool_result","tool_use_id":"t2","is_error":true,"content":"<tool_use_error>File has not been read yet</tool_use_error>"}]}]}"#;
+    let captured = [
+        call("t2", "Edit", r#"{"file_path":"src/app.rs"}"#),
+        call("other", "Bash", r#"{"command":"ls"}"#),
+    ];
+    assert_eq!(
+        latest_step_query(body, &captured),
+        "Edit src/app.rs\nFile has not been read yet"
+    );
+    assert_eq!(latest_step_query(body, &[]), "File has not been read yet");
+}
+
+#[test]
+fn latest_step_query_new_prompt_after_the_tools_has_no_step() {
+    let body = br#"{"messages":[
+        {"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"ls"}}]},
+        {"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"a"}]},
+        {"role":"assistant","content":"done"},
+        {"role":"user","content":"now deploy"}
+    ]}"#;
+    assert_eq!(latest_step_query(body, &[]), "");
+    assert_eq!(turn_steps_query(body, &[]), "");
+    assert_eq!(latest_step_query(b"invalid", &[]), "");
+}

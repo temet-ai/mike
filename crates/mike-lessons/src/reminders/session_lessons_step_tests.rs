@@ -146,3 +146,47 @@ async fn apply_session_lessons_last_tool_call_pkill_supplies_its_lesson() -> any
     assert!(sent.contains(PKILL_LESSON), "{sent}");
     Ok(())
 }
+
+async fn asked_texts(server: &MockServer) -> Vec<String> {
+    server
+        .received_requests()
+        .await
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|request| request.body_json::<Value>().ok())
+        .filter_map(|body| body["input"].as_array().cloned())
+        .flatten()
+        .filter_map(|text| text.as_str().map(str::to_owned))
+        .collect()
+}
+
+#[tokio::test]
+async fn session_lessons_stage_step_not_embedded_embeds_it_once_on_the_request()
+-> anyhow::Result<()> {
+    let server = embedder().await;
+    let state = AppState::new(crate::config::ProxyConfig::for_tests_in_memory()).await?;
+    embed_through(&state, &server);
+    let snapshot = embedded_snapshot(&state).await;
+    let step = tool_step("git log --oneline");
+    for _ in 0..2 {
+        sent_after(&state, &snapshot, ("lesson-step-once", &step)).await?;
+    }
+    let asked = asked_texts(&server).await;
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert!(asked[0].contains("Bash git log --oneline"), "{asked:?}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn session_lessons_stage_without_an_embedding_service_leaves_a_tool_step_unchanged()
+-> anyhow::Result<()> {
+    let state = AppState::new(crate::config::ProxyConfig::for_tests_in_memory()).await?;
+    let snapshot = LessonSnapshot::from_pairs([(
+        PROJECT,
+        vec![("correction".to_owned(), PKILL_LESSON.to_owned())],
+    )]);
+    let step = tool_step("pkill -f \"herdr-app$\"");
+    let sent = sent_after(&state, &snapshot, ("lesson-step-no-embedder", &step)).await?;
+    assert_eq!(serde_json::from_str::<Value>(&sent)?, step);
+    Ok(())
+}
