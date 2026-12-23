@@ -183,8 +183,8 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
                     AND m.claimed_at IS NULL
                     AND m.consumed_at IS NULL
                     AND m.dead_lettered_at IS NULL
-                    AND NOT m.held_until_turn
-                    AND ($1::uuid[] IS NULL OR m.message_uuid = ANY($1))
+                    AND ($1::uuid[] IS NULL
+                         OR (m.message_uuid = ANY($1) AND NOT m.held_until_turn))
                   ORDER BY m.id ASC
                   LIMIT $2"#,
                 among,

@@ -123,6 +123,35 @@ async fn drain_mail_claimed_just_before_a_restart_is_delivered_once_the_reaper_r
 }
 
 #[tokio::test]
+async fn mail_held_for_the_next_turn_is_queued_by_the_reload_at_boot() -> anyhow::Result<()> {
+    let Some((db, handle, pool, state, _project, _session, session_uuid, _trigger)) =
+        drain_fixture().await?
+    else {
+        return Ok(());
+    };
+    handle
+        .launch()
+        .insert_message(uuid::Uuid::new_v4(), session_uuid.parse()?, None, MAIL)
+        .await?;
+    sqlx::query("UPDATE mailbox.messages SET held_until_turn = true")
+        .execute(handle.pool())
+        .await?;
+
+    run_mailbox_reload(&state).await;
+
+    let queued = state.store.read().await.peek_reminders(&session_uuid);
+    assert_eq!(
+        queued.len(),
+        1,
+        "with a live channel no other path brings held mail to its seat"
+    );
+
+    pool.close().await;
+    db.cleanup().await?;
+    Ok(())
+}
+
+#[tokio::test]
 async fn reload_of_claims_too_young_at_boot_queues_what_was_never_delivered_and_nothing_else()
 -> anyhow::Result<()> {
     let Some((db, handle, pool, state, _project, _session, session_uuid, _trigger)) =
