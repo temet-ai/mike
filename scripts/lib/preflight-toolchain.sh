@@ -221,15 +221,64 @@ cx_cargo_subcommand() {
   printf '%s\n' "$first"
 }
 
+# cx_profile_dir <cargo args…>: the directory in the build directory that cargo builds these arguments
+# in, one for each profile.
+cx_profile_dir() {
+  local profile=dev option=--profile
+  # nextest's own --profile picks its test settings.
+  [[ "$(cx_cargo_subcommand "$@")" == nextest ]] && option=--cargo-profile
+  while (( $# )); do
+    case "$1" in
+      --) break ;;
+      -r | --release) profile=release ;;
+      "$option") profile="${2:-}" ;;
+      "$option"=*) profile="${1#*=}" ;;
+    esac
+    shift
+  done
+  case "$profile" in dev | test) profile=debug ;; bench) profile=release ;; esac
+  printf '%s\n' "$profile"
+}
+
+# cx_mbx_take_turn <repo_root> <gate class> <cargo args…>: takes a place at the machine's build gate
+# (heavy-build.sh), and returns with it when no other build compiles this profile in target/mbx-1.
+# While one does, it gives the place back, so that other checkouts can build, waits for cargo's lock
+# without one (ps shows "flock <checkout>/target/mbx-1/debug/.cargo-lock true"), and asks again.
+#
+# Cargo itself waits, with the place, where flock is not installed (the Mac, whose gate has one place,
+# so two builds never meet), in a build inside another one, whose place is not its own to give back,
+# and when two builds reach the lock within the seconds that cargo needs to start.
+cx_mbx_take_turn() {
+  local lock="$1/target/mbx-1/$(cx_profile_dir "${@:3}")/.cargo-lock" class="$2" label="scripts/cx ${*:3}"
+  local inside="${BUILD_GATE_HELD:-}" busy said=""
+  while :; do
+    [[ -z "$class" ]] || heavy_build_acquire "$class" "$label"
+    [[ -z "$inside" && -e "$lock" ]] && command -v flock >/dev/null 2>&1 || return 0
+    # Cargo holds this lock shared for as long as it compiles, so only an exclusive try (flock's
+    # default) sees it. 1 is "someone has it"; any other failure is left to cargo.
+    busy=0
+    flock -n "$lock" true || busy=$?
+    (( busy == 1 )) || return 0
+    if [[ -n "$class" ]]; then
+      heavy_build_release
+      # The gate lets a build pass that says it is inside another one, and this one no longer is.
+      unset BUILD_GATE_HELD
+    fi
+    [[ -n "$said" ]] || echo "cx: waits for the build in ${lock%/.cargo-lock}, without a place at the build gate" >&2
+    said=1
+    flock "$lock" true || true
+  done
+}
+
 # cx_mbx_enter_slot <repo_root>: called when the build's turn has come. Every build of a checkout goes
 # into target/mbx-1. The path must stay the same from session to session: mbx passes rustc the path
 # of each crate's build script output, and rustc drops all of a crate's saved work when an argument
 # differs.
 #
-# A build beside another one waits there for cargo's lock, and cargo says so. Both compile the same
-# files, so it then finds them built: 98 s after an edit, where a directory of its own took 565 and
-# slowed the other build down (scripts/mbx-trial/README.md, 23 December 2026). It waits as long as
-# the first build compiles, not while that one runs its tests, and it keeps a place at the build gate.
+# A build beside another one waits for it (cx_mbx_take_turn). Both compile the same files, so it then
+# finds them built: 98 s after an edit, where a directory of its own took 565 and slowed the other
+# build down (scripts/mbx-trial/README.md, 23 December 2026). It waits as long as the first build
+# compiles, not while that one runs its tests.
 #
 # It then decides whether mbx compiles from the compiler's saved work. A build that does keeps what
 # it compiles out of the shared store. So the first build in a new directory, and the first after

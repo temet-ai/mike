@@ -44,7 +44,7 @@ With `MIKE_BUILD_CACHE=mbx`:
   every byte, so each build directory became a full copy of its build;
 - every session in a checkout builds in `target/mbx-1`, because rustc drops a crate's saved
   work when the directory's path changes; a build that starts while one runs there waits for
-  cargo's lock. Each build removes the `mbx-*` directories beside its own in which nothing
+  it, without a place at the build gate. Each build removes the `mbx-*` directories beside its own in which nothing
   changed for six hours (`CX_MBX_SLOT_MAX_AGE_MIN`, default 360; `mbx-deploy*` stay);
 - sccache and `RUSTC_WRAPPER` are off, and the lld `--config` arguments cx adds
   for plain cargo are not passed;
@@ -307,8 +307,12 @@ The directory of its own also took 8 GB of disk with 1.22.0, and 18 with 2.5.1.
 **What waiting costs.** The second session waits as long as the first compiles: at worst a build from scratch,
 929 s here with 1.22.0, or the first build on the machine after a merge that changes `mike-base`, 823 s. In
 a directory of its own it would compile the same files in that time, so it loses nothing when it wants the
-same build. It loses the wait when it only wanted something small, such as `cx check` of one crate. While it
-waits, it keeps one of the machine's places at the build gate.
+same build. It loses the wait when it only wanted something small, such as `cx check` of one crate.
+
+**Its place at the build gate.** The second session gives its place back while it waits, up to those 929 s, and
+asks for a new one when the first has compiled (`cx_mbx_take_turn` in `scripts/lib/preflight-toolchain.sh`). On a
+machine with two places a build in a third checkout runs in the meantime. The second session then queues at the
+gate again, behind any build that asked before it. The figures above were taken without a gate.
 
 ## 22 December 2026: no build profile is fast enough
 

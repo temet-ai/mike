@@ -192,7 +192,7 @@ out="$(plain MBX_BIN="$fake" "$cx" +1.95.0 check 2>&1)"
   || chk fail "unset, mbx installed: a +toolchain prefix does not hide the subcommand"
 
 # The build directory: one path for every session, so the compiler's saved work stays usable,
-# and another one only while a build runs in the first.
+# also beside another build.
 d="$(plain MBX_BIN="$fake" MIKE_SESSION_ID=s1 bash -c "CX_PRINT_TARGET_DIR=1 '$cx' check" 2>&1 | tail -1)"
 [[ "$d" == "$root/target/mbx-1" ]] \
   && chk pass "unset, mbx installed: a build goes into target/mbx-1, whatever the session" \
@@ -269,6 +269,68 @@ got="$one $two, $(wc -l < "$T/compiled" | tr -d ' ') compiled, in $(cd "$repo/ta
 [[ "$got" == "0 0, 1 compiled, in mbx-1" ]] \
   && chk pass "two builds at once: the second finds the first one's files built, in the same directory" \
   || chk fail "two builds at once: the second finds the first one's files built, in the same directory ($got)"
+
+# The same beside a stand-in for the build gate with two places. A place is a directory with the name of
+# the session that has it. Two builds wait for a third: they must leave their places to other checkouts
+# and still both get their turn. The gate lets a build that is inside another one pass (BUILD_GATE_HELD).
+cat > "$T/gate.sh" <<EOF
+heavy_build_is_heavy() { [[ " check clippy build test nextest " == *" \$1 "* ]]; }
+heavy_build_jobs() { echo 1; }
+heavy_build_priority() { printf '%s\n' nice -n 19; }
+heavy_build_acquire() {
+  [[ -n "\${BUILD_GATE_HELD:-}" ]] && return 0
+  until mkdir "$T/place1" 2>/dev/null && place="$T/place1" || { mkdir "$T/place2" 2>/dev/null && place="$T/place2"; }; do
+    sleep 0.05
+  done
+  touch "\$place/\$CLAUDE_CODE_SESSION_ID"
+  echo "\$CLAUDE_CODE_SESSION_ID" >> "$T/turns"
+  export BUILD_GATE_HELD=\$\$
+}
+heavy_build_release() { [[ -z "\${place:-}" ]] || rm -r "\$place"; place=""; }
+EOF
+gated() {
+  env -u MIKE_BUILD_CACHE -u CARGO_TARGET_DIR -u MIKE_BUILD_IDENTITY -u BUILD_GATE_HELD BUILD_GATE_LIB="$T/gate.sh" \
+    CX_NO_SWEEP=1 MBX_CACHE_DIR="$T/store" MBX_BIN="$T/mbx-cargo" RUSTC="$T/rustc" CLAUDE_CODE_SESSION_ID="$1" \
+    "$repo/scripts/cx" "${@:2}" > "$T/$1.out" 2>&1
+}
+# waiting: how many builds wait for the checkout's lock, as ps shows them
+waiting() { ps -A -o args= | grep -cxF "flock $repo/target/mbx-1/debug/.cargo-lock true"; }
+if command -v flock >/dev/null 2>&1; then
+  echo 'pub fn n() -> u32 { 1 }' > "$repo/src/lib.rs"
+  : > "$T/compiled"; touch "$T/hold"
+  gated a build & a=$!
+  for ((i = 0; i < 600; i++)); do [[ -s "$T/compiled" ]] && break; sleep 0.05; done
+  gated b build & b=$!
+  gated c build & c=$!
+  for ((i = 0; i < 200; i++)); do [[ "$(waiting)" == 2 ]] && break; sleep 0.05; done
+  got="$(waiting) wait, places: $(ls "$T"/place*/ 2>/dev/null | grep -x '[a-z]' | tr '\n' ' ')"
+  [[ "$got" == "2 wait, places: a " ]] \
+    && chk pass "build gate: a build that waits for another one in its checkout holds no place, and ps shows its wait" \
+    || chk fail "build gate: a build that waits for another one in its checkout holds no place, and ps shows its wait ($got)"
+  grep -q "cx: waits for the build in $repo/target/mbx-1/debug, without a place" "$T/b.out" \
+    && chk pass "build gate: the waiting build says what it waits for" \
+    || chk fail "build gate: the waiting build says what it waits for ($(tail -2 "$T/b.out"))"
+  # An edit while they wait, so that the next turn has something to compile.
+  echo 'pub fn n() -> u32 { 2 }' > "$repo/src/lib.rs"
+  rm "$T/hold"
+  wait "$a"; one=$?
+  wait "$b"; two=$?
+  wait "$c"; three=$?
+  got="$one $two $three, $(wc -l < "$T/compiled" | tr -d ' ') compiled, places left: $(ls -d "$T"/place* 2>/dev/null)"
+  got+="$(for s in a b c; do printf ', %s %s' "$s" "$(( $(grep -cx "$s" "$T/turns") > 1 ))"; done)"
+  [[ "$got" == "0 0 0, 2 compiled, places left: , a 0, b 1, c 1" ]] \
+    && chk pass "build gate: two builds that wait both ask for a place again and get their turn" \
+    || chk fail "build gate: two builds that wait both ask for a place again and get their turn ($got)"
+  # Only a build of the same profile holds the lock this one needs.
+  got="$(source "$root/scripts/lib/preflight-toolchain.sh"
+    for args in "check" "test --release" "build -r" "clippy --profile=dist" "build --profile dev" "nextest run --profile db" \
+      "nextest run --cargo-profile release" "test -- --release"; do cx_profile_dir $args; done | tr '\n' ' ')"
+  [[ "$got" == "debug release release dist debug debug release debug " ]] \
+    && chk pass "build gate: the lock is the one of the profile that is built" \
+    || chk fail "build gate: the lock is the one of the profile that is built ($got)"
+else
+  chk pass "build gate: skipped, flock is not installed (the Mac has one place, so two builds never meet)"
+fi
 
 out="$(plain MBX_BIN="$fake" CARGO_TARGET_DIR=target/fleet-check "$cx" check 2>&1)"
 [[ "$(first_of "$out")" == cargo ]] \
