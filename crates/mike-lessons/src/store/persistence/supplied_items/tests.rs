@@ -123,12 +123,14 @@ pub fn lesson(id: i64, route: &'static str, score: Option<f64>) -> SuppliedLesso
         route,
         score,
         choice: None,
+        supplies: None,
     }
 }
 
 fn card(hash: &str, proxy: bool) -> CarriedCard {
     CarriedCard {
         hash: hash.to_owned(),
+        copies: 1,
         added_by_proxy: proxy,
     }
 }
@@ -155,7 +157,7 @@ async fn supplied_items_for_request_lists_lessons_and_cards_with_route_score_and
     assert_eq!(
         f.handle
             .lessons()
-            .record_supplied_cards(first, f.session, &cards)
+            .record_supplied_cards(first, f.session, &cards, Default::default())
             .await?,
         2
     );
@@ -172,7 +174,7 @@ async fn supplied_items_for_request_lists_lessons_and_cards_with_route_score_and
     let again = f
         .handle
         .lessons()
-        .record_supplied_cards(second, f.session, &cards)
+        .record_supplied_cards(second, f.session, &cards, Default::default())
         .await?;
     assert_eq!(
         again, 1,
@@ -181,7 +183,7 @@ async fn supplied_items_for_request_lists_lessons_and_cards_with_route_score_and
     assert_eq!(
         f.handle
             .lessons()
-            .record_supplied_cards(second, f.session, &cards)
+            .record_supplied_cards(second, f.session, &cards, Default::default())
             .await?,
         0,
         "a retry for the same request writes nothing twice"
@@ -231,7 +233,12 @@ async fn pending_verdict_full_batch_takes_the_newest_of_each_kind() -> anyhow::R
         .await?;
     f.handle
         .lessons()
-        .record_supplied_cards(f.requests[0], f.session, &[card("aaaaaaaaaaaa", false)])
+        .record_supplied_cards(
+            f.requests[0],
+            f.session,
+            &[card("aaaaaaaaaaaa", false)],
+            Default::default(),
+        )
         .await?;
     sqlx::query(
         "UPDATE memory.supplied_items SET supplied_at = supplied_at - interval '1 day'
@@ -352,7 +359,12 @@ async fn proxy_card_twice_in_one_turn(f: &Fixture) -> anyhow::Result<()> {
     for request in &f.requests[..2] {
         f.handle
             .lessons()
-            .record_supplied_cards(*request, f.session, &[card("bbbbbbbbbbbb", true)])
+            .record_supplied_cards(
+                *request,
+                f.session,
+                &[card("bbbbbbbbbbbb", true)],
+                Default::default(),
+            )
             .await?;
     }
     sqlx::query(

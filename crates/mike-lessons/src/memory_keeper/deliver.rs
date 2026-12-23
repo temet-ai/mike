@@ -4,6 +4,7 @@ use uuid::Uuid;
 use super::block::Block;
 use super::record::spawn_record;
 use super::supply::{Carrier, SupplyRequest, supply_decided};
+use crate::lesson_cache::supply_hold;
 use crate::session_state::actors::{self, Decision, PEOPLE_SEATS_AND_CODEX, Policy};
 use crate::state::AppState;
 use crate::store::persistence::PersistHandle;
@@ -35,7 +36,9 @@ pub async fn card_for(state: &AppState, ask: &CardAsk<'_>) -> Option<Block> {
     if !gets_cards(state.persist(), ask.session) {
         return None;
     }
-    let recent = recent_prompts(state, &ask.session.to_string()).await;
+    let session = ask.session.to_string();
+    supply_hold::asked(&session, ask.carrier.asked_by(), ask.prompt.unwrap_or(""));
+    let recent = recent_prompts(state, &session).await;
     let snapshot = state.keeper_snapshot.load();
     let env = state.decision_env();
     let outcome = supply_decided(
@@ -50,7 +53,7 @@ pub async fn card_for(state: &AppState, ask: &CardAsk<'_>) -> Option<Block> {
             recent: recent.iter().map(String::as_str).collect(),
             carrier: ask.carrier,
             now: Utc::now(),
-            seen: state.keeper_seen.of(ask.session),
+            supplies: supply_hold::supplies(&session),
         },
     )
     .await;
@@ -58,12 +61,10 @@ pub async fn card_for(state: &AppState, ask: &CardAsk<'_>) -> Option<Block> {
         spawn_record(state.persist().cloned(), record);
     }
     let block = outcome.block?;
-    if let Some((thread_id, ord)) = outcome.delivered {
-        state.keeper_seen.advance(ask.session, thread_id, ord);
-    }
+    supply_hold::cards_supplied(&session, &outcome.delivered, None);
     crate::client_stages::declare_from_client(
         state,
-        &ask.session.to_string(),
+        &session,
         [crate::client_stages::MEMORY_KEEPER],
     );
     Some(block)

@@ -29,6 +29,7 @@ pub struct StageBody {
     firing_rule_ids: Vec<i64>,
     injected_lesson_ids: Vec<i64>,
     injected_topics: Vec<String>,
+    injected_cards: Vec<String>,
     manifest: ManifestBuilder,
     reply: ContinuedReply,
 }
@@ -43,6 +44,7 @@ impl StageBody {
             firing_rule_ids: Vec::new(),
             injected_lesson_ids: Vec::new(),
             injected_topics: Vec::new(),
+            injected_cards: Vec::new(),
             manifest: ManifestBuilder::new(original_sha256),
             reply: ContinuedReply::none(),
         }
@@ -168,6 +170,10 @@ impl StageBody {
         }
     }
 
+    pub fn add_card(&mut self, hash: &str) {
+        self.injected_cards.push(hash.to_owned());
+    }
+
     pub fn into_parts(self) -> StageBodyParts {
         StageBodyParts {
             original: self.original,
@@ -177,6 +183,7 @@ impl StageBody {
             firing_rule_ids: self.firing_rule_ids,
             injected_lesson_ids: self.injected_lesson_ids,
             injected_topics: self.injected_topics,
+            injected_cards: self.injected_cards,
             manifest: self.manifest,
             reply: self.reply,
         }
@@ -191,6 +198,7 @@ impl StageBody {
             firing_rule_ids: parts.firing_rule_ids,
             injected_lesson_ids: parts.injected_lesson_ids,
             injected_topics: parts.injected_topics,
+            injected_cards: parts.injected_cards,
             manifest: parts.manifest,
             reply: parts.reply,
         }
@@ -205,6 +213,7 @@ pub struct StageBodyParts {
     pub firing_rule_ids: Vec<i64>,
     pub injected_lesson_ids: Vec<i64>,
     pub injected_topics: Vec<String>,
+    pub injected_cards: Vec<String>,
     pub manifest: ManifestBuilder,
     pub reply: ContinuedReply,
 }
@@ -300,6 +309,7 @@ pub fn stages_after_steerer() -> Vec<Box<dyn RequestStage>> {
 }
 
 pub mod held;
+pub mod prompt_turn;
 
 pub async fn run(stages: &[Box<dyn RequestStage>], ctx: &StageContext<'_>, body: &mut StageBody) {
     for stage in stages {

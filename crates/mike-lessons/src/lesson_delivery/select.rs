@@ -5,6 +5,7 @@ use std::collections::{BTreeSet, HashMap};
 use super::candidates::{CandidateAsk, ClientHeld, candidates};
 use super::held::{HeldTag, held_lesson_tags, is_held};
 use super::supply_tally::SupplyTally;
+use crate::lesson_cache::supply_hold::{self, Standing};
 use crate::lesson_cache::{Ask, SessionAudience};
 use crate::lesson_worker::{InjectableLesson, LessonSnapshot};
 
@@ -45,11 +46,11 @@ pub fn already_present_ids(
     session_id: &str,
     project_id: Option<i64>,
 ) -> Vec<i64> {
-    let holdings = snapshot.relevance.holdings();
+    let supplies = supply_hold::supplies(session_id);
     let mut ids = Vec::new();
     for lesson in project_pool(snapshot, project_id) {
-        let present =
-            !lesson.route.is_injection() || holdings.holds(session_id, lesson.id, lesson.revision);
+        let present = !lesson.route.is_injection()
+            || snapshot.relevance.standing(&supplies, lesson) == Standing::Held;
         if present && !ids.contains(&lesson.id) {
             ids.push(lesson.id);
         }

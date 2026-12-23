@@ -33,6 +33,7 @@ pub struct CaptureAndRegisterArgs<'a> {
     pub manifest: crate::wire::manifest::ManifestBuilder,
     pub injected_lesson_ids: Vec<i64>,
     pub injected_topics: Vec<String>,
+    pub injected_cards: Vec<String>,
     pub injected_reminders: Vec<SystemReminder>,
     pub held: Option<crate::pipeline::held::Pending>,
 }
@@ -79,8 +80,9 @@ fn lesson_labels(
 struct SupplyArgs<'a> {
     request_id: RequestId,
     session_id: &'a str,
-    bodies: (&'a bytes::Bytes, &'a bytes::Bytes),
-    proxy: (&'a [i64], &'a [String], Option<i64>),
+    original: &'a bytes::Bytes,
+    proxy: (&'a [i64], &'a [String], &'a [String]),
+    project_id: Option<i64>,
     held: Option<crate::pipeline::held::Pending>,
 }
 
@@ -88,8 +90,9 @@ fn bind_and_supply(state: &AppState, args: SupplyArgs<'_>) {
     let SupplyArgs {
         request_id,
         session_id,
-        bodies: (original, sent),
-        proxy: (proxy_lessons, proxy_topics, project_id),
+        original,
+        proxy: (proxy_lessons, proxy_topics, proxy_cards),
+        project_id,
         held,
     } = args;
     let bound = held
@@ -101,9 +104,9 @@ fn bind_and_supply(state: &AppState, args: SupplyArgs<'_>) {
             request_id,
             session_id,
             original,
-            sent,
             proxy_lessons,
             proxy_topics,
+            proxy_cards,
             project_id,
             starts_context: bound.starts_context,
             continues: bound.continues,
@@ -133,6 +136,7 @@ pub async fn capture_and_register(
         mut manifest,
         injected_lesson_ids,
         injected_topics,
+        injected_cards,
         injected_reminders,
         held,
     } = args;
@@ -172,8 +176,9 @@ pub async fn capture_and_register(
         SupplyArgs {
             request_id,
             session_id: &session_id,
-            bodies: (body_bytes, upstream_body),
-            proxy: (&injected_lesson_ids, &injected_topics, labels.project_id),
+            original: body_bytes,
+            proxy: (&injected_lesson_ids, &injected_topics, &injected_cards),
+            project_id: labels.project_id,
             held,
         },
     );

@@ -23,6 +23,7 @@ pub struct MutationOutcome {
     pub firing_rule_ids: Vec<i64>,
     pub injected_lesson_ids: Vec<i64>,
     pub injected_topics: Vec<String>,
+    pub injected_cards: Vec<String>,
     pub manifest: ManifestBuilder,
     pub injected_reminders: Vec<SystemReminder>,
     pub held: Option<pipeline::held::Pending>,
@@ -36,6 +37,7 @@ fn exempt_outcome(body_bytes: &Bytes) -> MutationOutcome {
         firing_rule_ids: Vec::new(),
         injected_lesson_ids: Vec::new(),
         injected_topics: Vec::new(),
+        injected_cards: Vec::new(),
         manifest: ManifestBuilder::new(sha256_hex(body_bytes.as_ref())),
         injected_reminders: Vec::new(),
         held: None,
@@ -104,6 +106,7 @@ pub async fn run_mutation_stages(params: MutationStageParams<'_>) -> MutationOut
         has_agent_id: signals.claude_code_agent_id.is_some(),
     };
     pipeline::held::begin(&stage_ctx, &after_replay).await;
+    pipeline::prompt_turn::count(&stage_ctx, body_bytes, &signals.human_prompt);
     pipeline::run(
         &pipeline::stages_before_steerer(state.lesson_hooks()),
         &stage_ctx,
@@ -119,6 +122,7 @@ pub async fn run_mutation_stages(params: MutationStageParams<'_>) -> MutationOut
         firing_rule_ids,
         injected_lesson_ids,
         injected_topics,
+        injected_cards,
         mut manifest,
         reply,
     } = body.into_parts();
@@ -144,6 +148,7 @@ pub async fn run_mutation_stages(params: MutationStageParams<'_>) -> MutationOut
         firing_rule_ids,
         injected_lesson_ids,
         injected_topics,
+        injected_cards,
         manifest,
         reply,
     });
@@ -157,6 +162,7 @@ pub async fn run_mutation_stages(params: MutationStageParams<'_>) -> MutationOut
         firing_rule_ids: parts.firing_rule_ids,
         injected_lesson_ids: parts.injected_lesson_ids,
         injected_topics: parts.injected_topics,
+        injected_cards: parts.injected_cards,
         manifest: parts.manifest,
         injected_reminders,
         held,

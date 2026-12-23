@@ -23,6 +23,7 @@ fn tether(lesson_id: i64) -> [SuppliedLesson; 1] {
         route: "tether",
         score: None,
         choice: None,
+        supplies: None,
     }]
 }
 
@@ -125,6 +126,7 @@ async fn supplied_write_is_idempotent_per_request() -> anyhow::Result<()> {
         route: "proxy",
         score: None,
         choice: None,
+        supplies: None,
     }];
     let lessons = f.handle.lessons();
     assert_eq!(

@@ -99,7 +99,7 @@ async fn memory_keeper_card_skips_print_session() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
-async fn card_for_delivered_card_advances_seen_ord() -> anyhow::Result<()> {
+async fn card_for_a_delivered_card_is_not_given_again_for_the_same_prompt() -> anyhow::Result<()> {
     let me = Uuid::new_v4();
     let log = ThreadLog {
         latest_ord: Some(4),
@@ -112,7 +112,6 @@ async fn card_for_delivered_card_advances_seen_ord() -> anyhow::Result<()> {
         .store(Arc::new(snapshot_linking_with(&[me], log)));
 
     assert!(card_for(&state, &ask(me)).await.is_some());
-    assert_eq!(state.keeper_seen.of(me).get(&9), Some(&4));
     assert!(card_for(&state, &ask(me)).await.is_none());
     Ok(())
 }
