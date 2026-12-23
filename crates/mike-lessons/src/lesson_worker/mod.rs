@@ -160,6 +160,7 @@ impl LessonWorker {
     }
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 pub async fn refresh_lesson_cache(state: &AppState) {
     let Some(persist) = state.persist.as_ref() else {
         return;
@@ -167,6 +168,7 @@ pub async fn refresh_lesson_cache(state: &AppState) {
     refresh::refresh_lesson_cache_inner(persist, &state.lesson_cache).await;
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 pub async fn nightly_once(state: &AppState) -> Result<(), PersistError> {
     let Some(persist) = state.persist.as_ref() else {
         return Ok(());
@@ -188,6 +190,7 @@ pub async fn nightly_once(state: &AppState) -> Result<(), PersistError> {
     Ok(())
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 pub async fn gc_once(state: &AppState) -> Result<(), PersistError> {
     if let Some(persist) = state.persist.as_ref() {
         gc::run_gc(persist).await?;

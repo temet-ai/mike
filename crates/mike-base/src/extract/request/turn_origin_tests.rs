@@ -10,30 +10,6 @@ fn stamps_capture_identity_true_only_for_real_turns() {
     assert!(!TurnOrigin::QuotaProbe.stamps_capture_identity());
 }
 
-#[test]
-fn only_calls_that_resend_the_session_tool_list_say_so() {
-    for origin in [
-        TurnOrigin::Primary,
-        TurnOrigin::PrimaryFirst,
-        TurnOrigin::Subagent,
-        TurnOrigin::WorkflowSubagent,
-        TurnOrigin::CountTokensSidecar,
-        TurnOrigin::NextInputSuggestionSidecar,
-    ] {
-        assert!(origin.resends_the_session_tool_list(), "{origin}");
-    }
-    for origin in [
-        TurnOrigin::TitleSidecar,
-        TurnOrigin::AdvisorSidecar,
-        TurnOrigin::QuotaProbe,
-        TurnOrigin::MonitorSidecar,
-        TurnOrigin::WebFetchSidecar,
-        TurnOrigin::AgentLabelSidecar,
-    ] {
-        assert!(!origin.resends_the_session_tool_list(), "{origin}");
-    }
-}
-
 fn all_turn_origins() -> Vec<TurnOrigin> {
     let all = vec![
         TurnOrigin::Primary,

@@ -62,12 +62,6 @@ pub enum NoteOrder {
 }
 
 impl NoteOrder {
-    pub fn sql_direction(self) -> &'static str {
-        match self {
-            NoteOrder::NewestFirst => "DESC",
-            NoteOrder::OldestFirst => "ASC",
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy)]

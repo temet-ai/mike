@@ -270,6 +270,7 @@ pub fn tools_for(profile: Profile) -> Vec<Tool> {
         .collect()
 }
 
+#[cfg(test)]
 pub fn placed_names() -> HashSet<&'static str> {
     [
         Profile::Core,

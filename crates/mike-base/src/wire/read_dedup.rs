@@ -244,6 +244,7 @@ pub struct DedupInput<'a> {
 }
 
 impl<'a> DedupInput<'a> {
+    #[cfg(any(test, feature = "test-seams"))]
     pub fn whole_body(body: &'a Value) -> Self {
         Self {
             body,

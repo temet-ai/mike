@@ -108,10 +108,6 @@ pub fn same_embedder(stored: &EmbedderShape<'_>, seen: &EmbedderShape<'_>) -> bo
             .all(|(a, b)| cosine(a, b) >= SAME_EMBEDDER_MIN_COSINE)
 }
 
-pub fn snapshot_differs(a: &EmbeddingConfig, b: &EmbeddingConfig) -> bool {
-    a.model != b.model || a.url != b.url || a.chunk_max_chars != b.chunk_max_chars
-}
-
 pub fn verify_passes(cosines: &[f64]) -> bool {
     !cosines.is_empty() && cosines.iter().all(|c| *c >= SAME_EMBEDDER_MIN_COSINE)
 }

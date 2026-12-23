@@ -276,6 +276,7 @@ impl OpenRouterClient {
         self.inner.limiter.reserve(self.inner.role, calls)
     }
 
+    #[cfg(any(test, feature = "test-seams"))]
     pub fn limiter_snapshot(&self) -> LimiterSnapshot {
         self.inner.limiter.snapshot()
     }

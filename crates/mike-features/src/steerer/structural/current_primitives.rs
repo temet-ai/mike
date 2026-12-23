@@ -12,13 +12,13 @@ const RAW_ELEMENT_RULES: &[RawElementRule] = &[RawElementRule {
     canonical_import: "$lib/components/ui/button",
 }];
 
-pub struct PrimitiveFinding {
-    pub file: String,
-    pub raw_element: &'static str,
-    pub canonical_equivalent: &'static str,
+struct PrimitiveFinding {
+    file: String,
+    raw_element: &'static str,
+    canonical_equivalent: &'static str,
 }
 
-pub fn check_current_primitives(
+fn check_current_primitives(
     files: &[SourceFile],
     surface_prefix: &str,
 ) -> Vec<PrimitiveFinding> {

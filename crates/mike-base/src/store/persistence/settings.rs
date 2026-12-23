@@ -126,6 +126,7 @@ impl PersistHandle {
         .await
     }
 
+    #[cfg(any(test, feature = "test-seams"))]
     pub async fn upsert_setting(
         &self,
         key: &str,

@@ -6,6 +6,7 @@ use uuid::Uuid;
 use crate::runtime::{ProviderThreadRef, RuntimeKind, RuntimeNamespace};
 use crate::store::persistence::{PersistError, PersistHandle};
 
+#[cfg(any(test, feature = "test-seams"))]
 pub async fn resolve_bound_session(
     persist: &PersistHandle,
     home: &Path,

@@ -116,6 +116,7 @@ impl CodexSeat {
         self.events.recv().await
     }
 
+    #[cfg(any(test, feature = "test-seams"))]
     pub async fn wait_turn(
         &mut self,
         turn_id: &str,

@@ -32,22 +32,6 @@ pub async fn admit(
 }
 
 impl PersistHandle {
-    pub async fn end_runtime_workspace_registration(
-        &self,
-        session: Uuid,
-    ) -> Result<(), PersistError> {
-        let mut tx = self.pool().begin().await?;
-        PersistHandle::end_session_by_uuid(&mut tx, session, EndReason::BudgetReleased).await?;
-        sqlx::query!(
-            "UPDATE workspace.session_registrations r SET released_at = now()
-             FROM sessions.sessions s WHERE s.id = r.session_id AND s.session_uuid = $1 AND r.released_at IS NULL",
-            session
-        ).execute(&mut *tx).await?;
-        tx.commit().await?;
-        self.note_registration_released();
-        Ok(())
-    }
-
     pub async fn ensure_runtime_session(&self, session: Uuid) -> Result<i64, PersistError> {
         self.ensure_runtime_session_with_limits(session, &ObservationLimits::default())
             .await

@@ -1,4 +1,3 @@
-use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
@@ -13,7 +12,6 @@ use crate::state_store::LinkRow;
 pub mod outage_tests;
 
 pub const DOWN_AFTER: Duration = Duration::from_secs(15 * 60);
-const PENDING_CAP: usize = 32;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NoticeKind {
@@ -137,19 +135,12 @@ impl OutageTracker {
 
 static TRACKER: OnceLock<OutageTracker> = OnceLock::new();
 static SINK: OnceLock<Arc<dyn NoticeSink>> = OnceLock::new();
-static PENDING: Mutex<VecDeque<OperatorNotice>> = Mutex::new(VecDeque::new());
-
 fn tracker() -> &'static OutageTracker {
     TRACKER.get_or_init(OutageTracker::default)
 }
 
 pub fn install_sink(sink: Arc<dyn NoticeSink>) -> bool {
     SINK.set(sink).is_ok()
-}
-
-pub fn drain_pending() -> Vec<OperatorNotice> {
-    let mut queue = PENDING.lock().unwrap_or_else(|e| e.into_inner());
-    queue.drain(..).collect()
 }
 
 fn log_down(message: &str) {
@@ -175,18 +166,9 @@ fn deliver_notice(notice: &OperatorNotice) {
     }
 }
 
-fn queue_notice(notice: OperatorNotice) {
-    let mut queue = PENDING.lock().unwrap_or_else(|e| e.into_inner());
-    if queue.len() >= PENDING_CAP {
-        queue.pop_front();
-    }
-    queue.push_back(notice);
-}
-
 fn emit(notice: OperatorNotice) {
     log_notice(&notice);
     deliver_notice(&notice);
-    queue_notice(notice);
 }
 
 pub fn note_failure(role: LlmRole, error: &str) {

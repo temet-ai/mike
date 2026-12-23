@@ -395,6 +395,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         .await
     }
 
+    #[cfg(any(test, feature = "test-seams"))]
     pub async fn list_injectable_lessons(
         self,
         project: &str,

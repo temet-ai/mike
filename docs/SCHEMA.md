@@ -2895,7 +2895,7 @@ recomputes live only for the one open turn.
 
 `judge_model`/`judge_rubric_version` (migration `20260625000001_judge_labeling.sql`) are the judge worker's
 reproducibility metadata for the periodic sweep over closed, `unknown`-outcome turns — set atomically with
-`outcome_id` in `stamp_turn_judgment` so a partial update cannot leave them inconsistent. Distinct from the
+`outcome_id` so a partial update cannot leave them inconsistent. Distinct from the
 `session_judges` domain below: this pair labels one *turn*; `session_judges.verdicts` scores a whole
 *session*.
 
@@ -4264,7 +4264,7 @@ absent success.
 **Constraint:** `knowledge_sources_failure_report` — the three failure columns are all null or all set, the
 text is non-blank and the generation is `>= 0`. A successful scan leaves the last failure in place as history.
 
-Read by `PersistHandle::knowledge_project_health`, which returns one entry per project location with its
+Read by `PersistHandle::knowledge_project_health`, which only tests call at this commit and which returns one entry per project location with its
 sources and a `lessons` object (`pending`: changes in `memory.lesson_file_changes` with no receipt at that
 location for the current version, so it includes conflicted ones; `conflicted`: rows in
 `memory.lesson_file_conflicts`).
@@ -4347,7 +4347,7 @@ machines merge.
 
 Added in migration `20260922140000_knowledge_source_health.sql`. One row per `(location, lesson)` that a
 collector reported as conflicting: the checkout's lesson file was edited locally while the server copy moved
-on, so the collector preserved the file and wrote nothing. `memory.lesson_file_changes` and
+on, so the collector preserved the file and wrote nothing. Nothing writes a row at this commit. `memory.lesson_file_changes` and
 `memory.lesson_file_receipts` cannot express this, because only the collector sees the local edit.
 
 | Column | Type | Purpose |
@@ -7023,7 +7023,7 @@ brief is the one thing a launched session was told that a captured transcript ca
 
 **NOTIFY trigger:** `trg_launch_launches_row_changed` fires `mike.notify_row_changed_launch_launches()` on every insert/update/delete, publishing `{table: "launch_launches", id, session_id, op}` on `proxy.row_changed` — the same channel every other live-updating table uses to reach the SPA and any subscribed WebSocket client, since `POST /api/launches` returns before a launch's progress (opened, channel-checked, closed) is known.
 
-**Added to `launch.launches` by `20261006130000_launch_sibling_wait.sql`:** `sibling_wait_seconds INTEGER NULL` (CHECK ≥ 0) and `waited_for_seat TEXT NULL`: how long a fork waited for a sibling fork of the same template to start first, and which seat it waited for. NULL when it did not wait.
+**Added to `launch.launches` by `20261006130000_launch_sibling_wait.sql`:** `sibling_wait_seconds INTEGER NULL` (CHECK ≥ 0) and `waited_for_seat TEXT NULL`: how long a fork waited for a sibling fork of the same template to start first, and which seat it waited for. Nothing writes either column at this commit, so both are always NULL.
 
 ### `launch.told`
 

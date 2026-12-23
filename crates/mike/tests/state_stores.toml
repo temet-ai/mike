@@ -353,12 +353,6 @@ reason = "the saved state of every LLM link, loaded at boot"
 
 [[store]]
 file = "crates/mike-base/src/llm/outage.rs"
-name = "PENDING"
-kind = "local"
-reason = "notice queue that drain_pending empties into the sink"
-
-[[store]]
-file = "crates/mike-base/src/llm/outage.rs"
 name = "SINK"
 kind = "local"
 reason = "where outage notices go, set once at startup"

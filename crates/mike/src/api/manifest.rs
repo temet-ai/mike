@@ -65,6 +65,7 @@ const WAITED_TIMEOUT: Duration = Duration::from_secs(7300);
 
 pub use crate::web_base::route_manifest::{Coverage, RouteEntry};
 
+#[cfg(any(test, feature = "test-seams"))]
 pub fn inspect_route_manifest() -> Vec<RouteEntry> {
     let mut entries = group_routes();
     entries.extend(crate::parts::routes().map(|route| route.entry));
@@ -125,6 +126,7 @@ pub(crate) fn group_routes() -> Vec<RouteEntry> {
     .collect()
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 pub fn inspect_router(state: AppState) -> Router {
     let policy = host_guard::LocalAccessPolicy::inspect(&state.config);
     local_router(state, policy)

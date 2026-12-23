@@ -103,19 +103,6 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
         .await
     }
 
-    pub async fn count_open_launches(self, backend: &str) -> Result<i64, PersistError> {
-        crate::metrics::time_db("launch_count_open_launches", async move {
-            let count = sqlx::query_file_scalar!(
-                "src/store/persistence/launch/count_open_launches.sql",
-                backend,
-            )
-            .fetch_one(&self.pool)
-            .await?;
-            Ok(count)
-        })
-        .await
-    }
-
     pub async fn session_has_remote_control_channel(
         self,
         session_uuid: Uuid,

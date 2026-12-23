@@ -102,6 +102,7 @@ pub async fn fetch_predecessor_primary(
     }
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 pub async fn fetch_predecessor_bridge(
     conn: &mut PgConnection,
     predecessor_request_id: i64,

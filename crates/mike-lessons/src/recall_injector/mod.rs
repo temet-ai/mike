@@ -59,6 +59,7 @@ pub struct RecallInjectionRequest<'a> {
     pub push_deps: &'a PushDeps,
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 pub async fn apply_recall_injection(req: RecallInjectionRequest<'_>) -> RecallOutcome {
     apply_recall_injection_with(req, None, &NO_REPLY).await
 }

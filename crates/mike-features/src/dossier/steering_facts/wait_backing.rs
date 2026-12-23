@@ -59,10 +59,6 @@ pub struct BackingRef {
     pub directive_id: Option<i64>,
 }
 
-pub fn peer_window_start(as_of: DateTime<Utc>) -> DateTime<Utc> {
-    as_of - Duration::hours(PEER_REPLY_WINDOW_HOURS)
-}
-
 pub fn decide(mut refs: Vec<BackingRef>) -> (WaitBacking, Vec<BackingRef>) {
     refs.sort();
     let strongest = refs

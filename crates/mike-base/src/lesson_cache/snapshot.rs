@@ -171,6 +171,7 @@ impl LessonSnapshot {
         self.by_project.len()
     }
 
+    #[cfg(any(test, feature = "test-seams"))]
     pub fn from_pairs<I>(entries: I) -> Self
     where
         I: IntoIterator<Item = (i64, Vec<(String, String)>)>,
@@ -235,6 +236,7 @@ impl LessonSnapshot {
         }
     }
 
+    #[cfg(any(test, feature = "test-seams"))]
     pub fn from_agent_fixtures<A, L>(aliases: A, agent_lessons: L) -> Self
     where
         A: IntoIterator<Item = (String, i64)>,

@@ -6,6 +6,11 @@ rust-version.workspace = true
 license.workspace = true
 publish = false
 
+[features]
+# Default: no test-only seams compiled into the release binary.
+default = []
+test-seams = []
+
 [dependencies]
 async-compression = { workspace = true }
 chrono = { workspace = true }
@@ -15,6 +20,7 @@ thiserror = { workspace = true }
 tokio = { workspace = true }
 
 [dev-dependencies]
+mike-codex = { path = ".", features = ["test-seams"] }
 proc-macro2 = { version = "1", features = ["proc-macro"] }  # not used: shared with macros, see scripts/lint-rust-one-build
 anyhow = { workspace = true }
 tempfile = { workspace = true }

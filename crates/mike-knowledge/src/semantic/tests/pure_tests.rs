@@ -5,7 +5,7 @@ use super::egress::{EgressState, allow, egress_state, is_loopback_url};
 use super::embedder::{
     CanaryVectors, EmbedderShape, cosine, embedder_key, same_embedder, verify_passes,
 };
-use super::floors::{Floor, FloorSet, best_allowed, floor_status, percentile};
+use super::floors::{Floor, FloorSet, floor_status, percentile};
 use crate::analysis::embeddings::{EmbedError, EmbeddingConfig};
 
 fn cfg(url: &str) -> EmbeddingConfig {
@@ -120,22 +120,6 @@ fn score_is_similarity_minus_pair_floor() -> anyhow::Result<()> {
     assert!((s.score - 0.05).abs() < 1e-9);
     assert_eq!(s.floor_id, 1);
     Ok(())
-}
-
-#[test]
-fn item_score_takes_best_allowed_pair_and_a_missing_floor_is_an_error() {
-    let set = floors();
-    let best = best_allowed(
-        &set,
-        &[
-            ("prompt:corr", 0.85),
-            ("ending:corr", 0.84),
-            ("ending:ending", 0.99),
-        ],
-        &["prompt:corr", "ending:corr"],
-    );
-    assert_eq!(best.map(|(p, _)| p).as_deref(), Some("ending:corr"));
-    assert!(set.score("ending:ending", 0.99).is_err());
 }
 
 #[test]

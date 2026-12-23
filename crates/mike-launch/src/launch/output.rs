@@ -61,13 +61,6 @@ impl LaunchOutput {
     }
 }
 
-pub fn exit_code_for(result: &Result<LaunchOutput, LaunchError>) -> i32 {
-    match result {
-        Ok(output) => output.exit_code(),
-        Err(err) => err.exit_code(),
-    }
-}
-
 #[cfg(test)]
 #[allow(
     clippy::expect_used,
@@ -170,18 +163,5 @@ mod tests {
             );
             assert_eq!(value.failed(), fails);
         }
-    }
-
-    #[test]
-    fn exit_code_for_maps_both_sides() {
-        assert_eq!(exit_code_for(&Ok(success())), 0);
-        assert_eq!(exit_code_for(&Err(LaunchError::BackendNone)), 69);
-        assert_eq!(
-            exit_code_for(&Err(LaunchError::ExecutableNotFound {
-                name: "herdr".into(),
-                remedy: "r".into()
-            })),
-            127
-        );
     }
 }
