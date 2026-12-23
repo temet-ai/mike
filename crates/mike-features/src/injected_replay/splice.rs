@@ -1,12 +1,12 @@
 use std::borrow::Cow;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use bytes::Bytes;
 use serde::Deserialize;
 use serde_json::Value;
 use serde_json::value::RawValue;
-use sha2::{Digest, Sha256};
 
+use super::place::{History, Turn, after_message, after_replies, identity_at, short_hash};
 use crate::conversation::ContinuedReply;
 
 const PLAIN_STRING_OPEN: &[u8] = br#"[{"type":"text","text":"#;
@@ -35,6 +35,7 @@ pub struct Spliced {
     pub body: Vec<u8>,
     pub message_indices: Vec<usize>,
     pub continuation: bool,
+    pub sent_bare: Vec<u64>,
 }
 
 #[derive(Deserialize)]
@@ -131,66 +132,45 @@ fn identity(message: &RawValue) -> Option<u64> {
     Some(short_hash(&serde_json::to_vec(&value).ok()?))
 }
 
-fn short_hash(bytes: &[u8]) -> u64 {
-    let digest = Sha256::digest(bytes);
-    let mut first = [0u8; 8];
-    first.copy_from_slice(&digest[..8]);
-    u64::from_be_bytes(first)
-}
-
-fn identity_at(identity: u64, place: u64) -> u64 {
-    short_hash(&[identity.to_be_bytes(), place.to_be_bytes()].concat())
-}
-
-fn after_reply(reply: Option<&Value>) -> u64 {
-    let mut said = String::from("reply:");
-    let blocks = match reply.and_then(|r| r.get("content")) {
-        Some(Value::String(text)) => return short_hash((said + &unspaced(text)).as_bytes()),
-        Some(Value::Array(blocks)) => blocks.as_slice(),
-        _ => &[],
-    };
-    for block in blocks {
-        match block.get("type").and_then(Value::as_str) {
-            Some("text") => said.push_str(&unspaced(block["text"].as_str().unwrap_or_default())),
-            Some("tool_use") => said.push_str(block["id"].as_str().unwrap_or_default()),
-            _ => {}
+fn history_before<'a>(parsed: &MessagesShape<'a>, index: usize) -> History<'a> {
+    let mut history = History::default();
+    for message in &parsed.messages[..index] {
+        if has_role(message, "assistant") {
+            history.answered_with(message);
         }
     }
-    short_hash(said.as_bytes())
+    history
 }
 
-fn unspaced(text: &str) -> String {
-    text.split_whitespace().collect()
-}
-
-fn after_message(id: &str) -> u64 {
-    short_hash(format!("message:{id}").as_bytes())
-}
-
-fn after_history(messages: &[&RawValue]) -> u64 {
-    let reply = messages
-        .iter()
-        .rfind(|m| has_role(m, "assistant"))
-        .and_then(|m| serde_json::from_str::<Value>(m.get()).ok());
-    after_reply(reply.as_ref())
-}
-
-fn place_sought(parsed: &MessagesShape<'_>, index: usize) -> Option<u64> {
-    match parsed.continued() {
-        Some(thread) => thread.previous_message_id.as_deref().map(after_message),
-        None => Some(after_history(&parsed.messages[..index])),
-    }
-}
-
-fn places_sent(parsed: &MessagesShape<'_>, index: usize, reply: &ContinuedReply) -> Vec<u64> {
-    let in_a_full_resend = parsed
-        .continued()
-        .and_then(|_| reply.value())
-        .map(|reply| after_reply(Some(reply)));
-    place_sought(parsed, index)
-        .into_iter()
+fn places_sent(
+    parsed: &MessagesShape<'_>,
+    index: usize,
+    reply: &ContinuedReply,
+    turn: Option<&Turn>,
+) -> Vec<u64> {
+    let Some(thread) = parsed.continued() else {
+        return vec![history_before(parsed, index).place()];
+    };
+    let Some(id) = thread.previous_message_id else {
+        return Vec::new();
+    };
+    let in_a_full_resend = reply
+        .value()
+        .zip(turn.and_then(|turn| turn.replies_before(&id)))
+        .map(|(reply, count)| after_replies(Some(reply), count));
+    std::iter::once(after_message(&id))
         .chain(in_a_full_resend)
         .collect()
+}
+
+pub fn turn_of(body: &[u8], last: impl FnOnce() -> Option<Turn>) -> Option<Turn> {
+    let parsed = shape(body)?;
+    match parsed.continued() {
+        Some(thread) => Turn::continued_by(last(), thread.previous_message_id.as_deref()?),
+        None => Some(Turn::of_a_whole_conversation(
+            history_before(&parsed, parsed.messages.len()).replies(),
+        )),
+    }
 }
 
 fn answers_a_tool_call(message: &RawValue) -> bool {
@@ -220,14 +200,20 @@ fn appended_tail(original: &[u8], injected: &[u8]) -> Option<Vec<u8>> {
     (tail.first() == Some(&b',') && tail.last() == Some(&b']')).then_some(tail)
 }
 
-pub fn capture(original: &[u8], injected: &[u8], reply: &ContinuedReply) -> Vec<InjectedBlocks> {
-    captured(original, injected, reply).unwrap_or_default()
+pub fn capture(
+    original: &[u8],
+    injected: &[u8],
+    reply: &ContinuedReply,
+    turn: Option<&Turn>,
+) -> Vec<InjectedBlocks> {
+    captured(original, injected, reply, turn).unwrap_or_default()
 }
 
 fn captured(
     original: &[u8],
     injected: &[u8],
     reply: &ContinuedReply,
+    turn: Option<&Turn>,
 ) -> Option<Vec<InjectedBlocks>> {
     let before = shape(original)?;
     let after = shape(injected)?.messages;
@@ -239,7 +225,7 @@ fn captured(
     let (is, ie) = content_span(injected, after[index])?;
     let tail = Bytes::from(appended_tail(&original[os..oe], &injected[is..ie])?);
     let anywhere = identity(before.messages[index])?;
-    let here = places_sent(&before, index, reply)
+    let here = places_sent(&before, index, reply, turn)
         .into_iter()
         .map(|place| identity_at(anywhere, place));
     Some(
@@ -285,41 +271,65 @@ fn edit_with<'r>(
     })
 }
 
+#[derive(Default)]
+struct Plan<'r> {
+    placed: HashMap<u64, (u64, Edit<'r>)>,
+    unplaced: HashMap<u64, Edit<'r>>,
+    sent_bare: Vec<u64>,
+}
+
+impl<'r> Plan<'r> {
+    fn into_edits(mut self) -> Vec<Edit<'r>> {
+        for (anywhere, _) in self.placed.values() {
+            self.unplaced.remove(anywhere);
+        }
+        let placed = self.placed.into_values().map(|(_, edit)| edit);
+        let mut edits: Vec<_> = placed.chain(self.unplaced.into_values()).collect();
+        edits.sort_by_key(|e| e.start);
+        edits
+    }
+}
+
 fn plan_edits<'r>(
     body: &[u8],
     parsed: &MessagesShape<'_>,
     records: &'r HashMap<u64, InjectedBlocks>,
-) -> Vec<Edit<'r>> {
+) -> Plan<'r> {
     let newest = parsed.messages.iter().rposition(|m| is_user(m));
-    let whole = parsed.continued().is_none();
-    let mut edits = Vec::new();
-    let mut placed: HashSet<u64> = HashSet::new();
-    let mut unplaced: HashMap<u64, Edit<'r>> = HashMap::new();
+    let thread = parsed.continued();
+    let after_id = thread
+        .as_ref()
+        .and_then(|t| t.previous_message_id.as_deref())
+        .map(after_message);
+    let mut history = History::default();
+    let mut plan = Plan::default();
     for (index, message) in parsed.messages.iter().enumerate() {
-        if !is_user(message) {
-            continue;
+        if has_role(message, "assistant") {
+            history.answered_with(message);
         }
-        let Some((anywhere, record)) =
-            identity(message).and_then(|id| records.get(&id).map(|record| (id, record)))
-        else {
+        let Some(anywhere) = is_user(message).then(|| identity(message)).flatten() else {
             continue;
         };
-        let here = place_sought(parsed, index)
-            .and_then(|place| records.get(&identity_at(anywhere, place)));
-        let is_past = whole && Some(index) != newest;
-        if let Some(here) = here {
-            placed.insert(anywhere);
-            edits.extend(edit_with(body, message, index, here));
-        } else if (is_past || answers_a_tool_call(message))
-            && let Some(edit) = edit_with(body, message, index, record)
-        {
-            unplaced.insert(anywhere, edit);
+        let place = match thread {
+            Some(_) => after_id,
+            None => Some(history.place()),
+        };
+        let here = place.and_then(|place| records.get(&identity_at(anywhere, place)));
+        if let Some(record) = here {
+            let edit = edit_with(body, message, index, record);
+            plan.placed
+                .extend(edit.map(|edit| (record.identity, (anywhere, edit))));
+        } else if let Some(record) = records.get(&anywhere) {
+            let is_past = thread.is_none() && Some(index) != newest;
+            if is_past || answers_a_tool_call(message) {
+                let edit = edit_with(body, message, index, record);
+                plan.unplaced.extend(edit.map(|edit| (anywhere, edit)));
+            } else {
+                plan.sent_bare.push(anywhere);
+            }
         }
     }
-    unplaced.retain(|identity, _| !placed.contains(identity));
-    edits.extend(unplaced.into_values());
-    edits.sort_by_key(|e| e.start);
-    edits
+    plan
 }
 
 pub fn splice_all(body: &[u8], records: &HashMap<u64, InjectedBlocks>) -> Option<Spliced> {
@@ -328,8 +338,10 @@ pub fn splice_all(body: &[u8], records: &HashMap<u64, InjectedBlocks>) -> Option
         continuation: parsed.continued().is_some(),
         ..Spliced::default()
     };
+    let mut plan = plan_edits(body, &parsed, records);
+    out.sent_bare = std::mem::take(&mut plan.sent_bare);
     let mut cursor = 0;
-    for edit in plan_edits(body, &parsed, records) {
+    for edit in plan.into_edits() {
         let Some(rebuilt) = with_tail(&body[edit.start..edit.end], edit.tail) else {
             continue;
         };

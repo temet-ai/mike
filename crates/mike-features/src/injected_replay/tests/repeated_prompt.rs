@@ -31,7 +31,20 @@ fn answered(text: &str) -> ContinuedReply {
     ContinuedReply::from_value(&assistant(text))
 }
 
+fn begin(registry: &InjectedBlockRegistry) {
+    send_bare(registry, &whole(&[user("start")]));
+}
+
+fn send_bare(registry: &InjectedBlockRegistry, body: &[u8]) {
+    assert!(
+        registry
+            .replay(LANE, body)
+            .is_none_or(|(_, report)| report.replayed_indices.is_empty())
+    );
+}
+
 fn send(registry: &InjectedBlockRegistry, body: &[u8], block: &str, reply: &ContinuedReply) {
+    send_bare(registry, body);
     let sent = append_block_to_last_user_message(body, block).unwrap_or_default();
     assert!(!registry.capture(LANE, body, &sent, reply).is_empty());
 }
@@ -86,6 +99,7 @@ fn replay_same_continuation_sent_again_carries_its_block() {
 #[test]
 fn replay_full_resend_of_the_message_that_was_refused_carries_its_block() {
     let registry = InjectedBlockRegistry::default();
+    begin(&registry);
     send(
         &registry,
         &continuing("msg_1", "continue"),
@@ -147,12 +161,14 @@ fn replay_full_resend_with_a_new_repeat_of_the_prompt_keeps_the_block_where_it_w
 #[test]
 fn replay_full_resend_after_continuations_restores_each_repeat_with_its_own_block() {
     let registry = InjectedBlockRegistry::default();
+    begin(&registry);
     send(
         &registry,
         &continuing("msg_1", "continue"),
         STEER,
         &answered("one"),
     );
+    send_bare(&registry, &continuing("msg_2", "continue"));
     send(
         &registry,
         &continuing("msg_3", "continue"),
@@ -185,6 +201,7 @@ fn replay_full_resend_after_continuations_restores_each_repeat_with_its_own_bloc
 #[test]
 fn replay_full_resend_whose_replies_read_differently_still_restores_the_history() {
     let registry = InjectedBlockRegistry::default();
+    begin(&registry);
     send(
         &registry,
         &continuing("msg_1", "continue"),
@@ -208,7 +225,62 @@ fn replay_full_resend_whose_replies_read_differently_still_restores_the_history(
 }
 
 #[test]
-fn replay_prompt_typed_again_after_compaction_leaves_the_old_block_out() {
+fn replay_prompt_typed_again_after_compaction_stays_bare_in_later_requests_too() {
+    let registry = InjectedBlockRegistry::default();
+    begin(&registry);
+    send(
+        &registry,
+        &continuing("msg_1", "continue"),
+        STEER,
+        &answered("one"),
+    );
+    let mut messages = vec![user("summary"), assistant("noted"), user("continue")];
+    send_bare(&registry, &whole(&messages));
+
+    messages.extend([assistant("two"), user("next")]);
+
+    send_bare(&registry, &whole(&messages));
+}
+
+#[test]
+fn replay_whole_conversation_with_the_same_words_after_the_same_reply_keeps_one_block() {
+    let registry = InjectedBlockRegistry::default();
+    let mut messages = vec![user("start"), assistant("No change."), user("check")];
+    send(&registry, &whole(&messages), STEER, &NO_REPLY);
+
+    for _ in 0..2 {
+        messages.extend([assistant("No change."), user("check")]);
+
+        let (_, report) = replayed(&registry, LANE, &whole(&messages));
+
+        assert_eq!(report.replayed_indices, vec![2]);
+    }
+}
+
+#[test]
+fn replay_full_resend_of_equal_prompts_after_equal_replies_finds_the_one_that_was_steered() {
+    let registry = InjectedBlockRegistry::default();
+    begin(&registry);
+    send_bare(&registry, &continuing("msg_1", "check"));
+    let steered = continuing("msg_2", "check");
+    send(&registry, &steered, STEER, &answered("No change."));
+    assert_eq!(
+        replayed(&registry, LANE, &steered).1.replayed_indices,
+        vec![0]
+    );
+    send_bare(&registry, &continuing("msg_3", "check"));
+
+    let mut messages = vec![user("start")];
+    for _ in 0..4 {
+        messages.extend([assistant("No change."), user("check")]);
+    }
+    let (_, report) = replayed(&registry, LANE, &whole(&messages));
+
+    assert_eq!(report.replayed_indices, vec![4]);
+}
+
+#[test]
+fn replay_two_equal_prompts_after_one_reply_carry_one_block() {
     let registry = InjectedBlockRegistry::default();
     send(
         &registry,
@@ -216,12 +288,12 @@ fn replay_prompt_typed_again_after_compaction_leaves_the_old_block_out() {
         STEER,
         &answered("one"),
     );
+    let body = json!({
+        "thread": {"type": "continue", "previous_message_id": "msg_1"},
+        "messages": [user("continue"), {"role": "system", "content": "note"}, user("continue")]
+    });
 
-    let (_, report) = replayed(
-        &registry,
-        LANE,
-        &whole(&[user("summary"), assistant("noted"), user("continue")]),
-    );
+    let (_, report) = replayed(&registry, LANE, body.to_string().as_bytes());
 
-    assert!(report.replayed_indices.is_empty());
+    assert_eq!(report.replayed_indices, vec![2]);
 }

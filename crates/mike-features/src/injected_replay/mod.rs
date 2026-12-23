@@ -1,3 +1,4 @@
+mod place;
 pub mod splice;
 pub mod store;
 #[cfg(test)]
@@ -8,15 +9,18 @@ use std::sync::Mutex;
 
 use bytes::Bytes;
 use dashmap::DashMap;
+use mike_base::bounded_map::BoundedMap;
 
 use crate::conversation::ContinuedReply;
 use crate::extract::signals::RequestSignals;
 use crate::pipeline::StageBody;
 use crate::wire::manifest::AppliedStage;
+use place::Turn;
 use splice::InjectedBlocks;
 
 pub const STAGE: &str = "injected_block_replay";
 const DEFAULT_LANE_CAPACITY: usize = 256;
+const TURNS_CAPACITY: usize = 4096;
 const RECORDS_PER_MESSAGE: usize = 3;
 const MAX_RECORDS_PER_LANE: usize = 1024 * RECORDS_PER_MESSAGE;
 
@@ -52,9 +56,9 @@ impl LaneRecords {
     }
 }
 
-#[derive(Debug)]
 pub struct InjectedBlockRegistry {
     lanes: DashMap<String, LaneRecords>,
+    turns: BoundedMap<String, Turn>,
     order: Mutex<VecDeque<String>>,
     in_use: Mutex<HashSet<String>>,
     capacity: usize,
@@ -70,6 +74,7 @@ impl InjectedBlockRegistry {
     pub fn with_capacity(capacity: usize) -> Self {
         Self {
             lanes: DashMap::new(),
+            turns: BoundedMap::new(TURNS_CAPACITY),
             order: Mutex::new(VecDeque::new()),
             in_use: Mutex::new(HashSet::new()),
             capacity: capacity.max(1),
@@ -77,6 +82,7 @@ impl InjectedBlockRegistry {
     }
 
     pub fn replay(&self, lane: &str, body: &[u8]) -> Option<(Bytes, ReplayReport)> {
+        self.count_turn(lane, body);
         let entry = self.lanes.get(lane)?;
         let spliced = splice::splice_all(body, &entry.by_identity)?;
         let report = ReplayReport {
@@ -84,10 +90,25 @@ impl InjectedBlockRegistry {
             replayed_indices: spliced.message_indices,
         };
         drop(entry);
+        for identity in spliced.sent_bare {
+            if let Some(mut records) = self.lanes.get_mut(lane) {
+                records.remove(identity);
+            }
+        }
         if spliced.continuation || !report.replayed_indices.is_empty() {
             lock(&self.in_use).insert(lane.to_owned());
         }
         Some((Bytes::from(spliced.body), report))
+    }
+
+    fn count_turn(&self, lane: &str, body: &[u8]) {
+        let lane = lane.to_owned();
+        match splice::turn_of(body, || self.turns.get(&lane)) {
+            Some(turn) => self.turns.insert(lane, turn),
+            None => {
+                self.turns.remove(&lane);
+            }
+        }
     }
 
     pub fn take_lanes_in_use(&self) -> Vec<String> {
@@ -124,7 +145,8 @@ impl InjectedBlockRegistry {
         injected: &[u8],
         reply: &ContinuedReply,
     ) -> Vec<InjectedBlocks> {
-        let captured = splice::capture(original, injected, reply);
+        let turn = self.turns.get(&lane.to_owned());
+        let captured = splice::capture(original, injected, reply, turn.as_ref());
         for record in &captured {
             self.restore(lane, record.clone());
         }
