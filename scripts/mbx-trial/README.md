@@ -198,8 +198,6 @@ the first two. What is left is the crates above the change, which no cache can s
 - `two-at-once.sh` starts the same two builds together and records both times and
   the lowest available memory; it stops when a `STOP` file appears in its output
   folder or memory falls under 5 GB.
-- `after-merge.sh` times the build of every test at a list of commits, in checkouts of its own that
-  share a store: after a merge, after an edit, in a new session and in a second checkout.
 
 ## 6 October 2026: why the first build did not store crate `mike`
 
@@ -285,87 +283,6 @@ The setting is part of every workspace crate's key, so the first build after it
 changes compiles the workspace crates once, and a checkout without it (a branch
 that has not merged main) keeps separate entries. The test builds of a crate that
 reads `CARGO_MANIFEST_DIR` stay keyed to their checkout.
-
-## 23 December 2026: mbx 2.5.1, measured and not taken
-
-> **Being measured again, 03:50 UTC on 23 December; the decision below is open.** On main with #898, each once and
-> clean, with mbx 2.5.1: from scratch 1,024 s, a new second checkout 21 s, the first checkout takes in #879 543 s,
-> **the second checkout takes it in after that 10 s (46 crates restored, none compiled)**, the first edit after the
-> merge 83 s. Two builds at once in one checkout, after one more edit: 91 s for the first session, 587 s for the
-> second, which compiled all 64 of mike's own crates and tests again and took 18 GB of disk; the next edit after it 91 s.
-> When the second session waits in the first one's folder instead (`CARGO_TARGET_DIR=target/mbx-1`), 83 s and 79 s. In a
-> new checkout at the merge (17 s), the first edit takes 512 s and the second 89 s. All of it with mbx 1.22.0 is
-> still missing.
->
-> - The slow second checkout after #878 below comes from a fault that both versions have: a crate that gained or lost
->   a source file, and no `.sql` file, is not restored in a checkout that built it before. 23 of the last 60 merges
->   with Rust have such a crate. On a small project, removing `target/mbx-1` before the build restores it.
-> - `scripts/warm-checkouts` (#900) builds with `MBX_LEARNED_INCREMENTAL=0`. Sessions with mbx 2.5.1 would restore
->   none of that, so the upgrade has to change it too.
-> - Deploys build in a checkout of their own, and the Mac runs one session build at a time, so only two sessions in one
->   checkout on omit can meet the fault with two builds at once.
-> - Swapping the mbx binary compiles nothing in a build folder that exists. Only the first new checkout on a machine
->   builds from scratch.
->
-> To carry on: `git cherry-pick 887cf2ad6` on 97ccd90a1 (tag `before`) and on c2062db79 (tag `after`), three one-word edits in `crates/mike-features/src/analysis/phrase_worker.rs` on top of `after` (tags `e1` to `e3`), then `OUT=<new folder> MBX_BIN=<mbx 1.22.0> scripts/mbx-trial/after-merge.sh a@before b@before a@after+s2 b@after+s2 a@e1+s3 a@e2+s4+s5 a@e3+s6` (60 GB of free disk; the two builds at once take 18 of it with mbx 2.5.1); for the upgrade the same with mbx 2.5.1, from a checkout with `git revert --no-commit 44698d917`.
-
-#887 gave every session one build directory. The question was whether mbx 2.5.1 on top of it is worth a build
-from scratch on every machine. The bar was a quarter saved in each of three cases: an edit, a merge, and a
-second checkout after that merge. It fails the third, and a build beside another one gets much slower.
-
-**What it would change.** mbx 1.22.0 starts a crate's saved work only at its second edit. mbx 2.1.0 and later
-start it at the first compile. mbx keeps a build that starts from saved work out of the shared store, so
-`scripts/cx` would have to delete mbx's notes of what each crate was last compiled from
-(`$MBX_CACHE_DIR/incremental/<checkout>/blake3/*.json`) before the first build after a merge. mbx then stores that
-build too, but promises nothing about these files.
-
-**Measured** on 4 processors and 15 GB, two jobs, `cx nextest run --workspace --no-run` (every test of mike built),
-each case once, with `after-merge.sh`. `a` and `b` are two checkouts that share a store. Seconds, and minutes of
-compiler time in brackets:
-
-| Case | mbx 1.22.0 | mbx 2.5.1 | Time saved |
-|---|---|---|---|
-| `a` from scratch, before #878 | 1,270 (31) | 1,056 (35) | |
-| `b`, a new checkout of the same commit | 22 (0) | 16 (0) | |
-| `a` takes in #878, new session | 1,208 (24) | 386 (12) | 68% |
-| `a`, first one-word edit in `mike-features` after it, new session | 980 (18) | 101 (2.9) | 90% |
-| `a`, the next one-word edit, new session | 140 (2.7) | 148 (3.8) | none |
-| `a` takes in #888, new session | 785 (14) | 343 (8) | 56% |
-| **`b` takes in #878 after `a`** | 398 (6.5), 3 compiled | **at least 440 (9.6), 20 compiled** | **none** |
-| `b` takes in #888 after `a` | 76 (1), 1 compiled | 50 (0.6), 1 compiled | 34% |
-
-#878 changes 51 files, in `mike-base`, `mike-lessons`, `mike-features` and `mike`. #888 changes 6 and leaves `mike-base`
-alone.
-
-**Why not.**
-
-- **The second checkout after #878 is slower.** Both versions fail to restore crate `mike`, because it gained a
-  source file. 1.22.0 then compiles the same bytes as the first checkout, so what links against `mike` is
-  restored. 2.5.1 compiles other bytes, because the two checkouts start from different saved work, so the test
-  programs that link against `mike` compile again as well.
-- **A build beside another one compiles all of mike's crates from scratch.** With 2.5.1, builds with saved
-  work switched on and off restore none of mike's own crates from each other. `scripts/cx` switches it off for the
-  build in `target/mbx-2`, which would replace the checkout's saved work otherwise. 1.22.0 restores them. Checked
-  through `scripts/cx` on a project of two crates.
-- **Merges like #841 gain nothing in compiler time**: 26 minutes with 1.22.0 and 28 with 2.5.1, measured on
-  22 December, before #887. It changes 42 files in `mike-base`. Plain Cargo takes 84% of a build from scratch there.
-- A checkout that built every test holds 10 GB of saved work from its first build on, so the 20 GiB on the Mac are two
-  checkouts.
-
-**When to look again.** When a newer mbx restores a crate that gained a file, and shares builds with saved work
-on and off. The first edit after a merge is worth it then: 101 s instead of 980.
-
-**How far to trust the numbers.**
-
-- Part of the time with 1.22.0 is waiting: it charges each compile by the memory it took before, out of one
-  share for each processor, so two large crates did not run side by side here. That is 9 to 15 minutes in
-  each of the two merges and in the first edit (`permit_wait` in mbx's report). A machine with more processors
-  waits less.
-  Compiler time has no waiting in it.
-- The machine was restarted during "`b` takes in #878" with 2.5.1. 440 s is the time of both parts without what
-  was in progress, and small tests ran beside the second part. In the first part, before the restart, 7 crates and
-  test programs were already compiled again, against 3 in all with 1.22.0.
-- Not measured: an edit in another crate than `mike-features`, the release build of a deploy, omit and the Mac.
 
 ## 22 December 2026: no build profile is fast enough
 
