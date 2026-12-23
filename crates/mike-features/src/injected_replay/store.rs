@@ -7,8 +7,8 @@ use crate::base_state::BaseState;
 use crate::store::persistence::proxy_repo::ProxyPersist as _;
 use crate::store::persistence::{PersistError, PersistHandle};
 
-use super::InjectedBlockRegistry;
 use super::splice::InjectedBlocks;
+use super::{InjectedBlockRegistry, RecordKey};
 use crate::worker_state::{Cadence, DueReason, Ran, Skip, WorkerSpec};
 
 const EXPIRE_EVERY: Duration = Duration::from_secs(600);
@@ -46,6 +46,27 @@ pub fn persist(state: &BaseState, lane: &str, record: &InjectedBlocks) {
             tracing::warn!(lane, error = %err, "injected replay: could not store a record, so a full re-send after a restart misses it");
         }
     });
+}
+
+pub async fn take_out(
+    persist: &PersistHandle,
+    registry: &InjectedBlockRegistry,
+    key: &RecordKey,
+    texts: &[&str],
+) -> Result<(), PersistError> {
+    let kept = registry.take_out(key, texts);
+    let Some(machine) = persist.host_machine() else {
+        return Ok(());
+    };
+    persist
+        .proxy()
+        .replace_injected_replay_record(
+            machine,
+            &key.lane,
+            stored_identity(key.identity),
+            kept.as_ref().map(InjectedBlocks::tail),
+        )
+        .await
 }
 
 pub async fn restore_stored(

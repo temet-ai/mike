@@ -6223,7 +6223,7 @@ sends and SET NULL if the sending session is deleted.
 | `queued_at` | `TIMESTAMPTZ NOT NULL DEFAULT NOW()` | When message was queued |
 | `claimed_at` | `TIMESTAMPTZ NULL` | Two-phase sentinel: set when a turn claims this row for injection, before the in-memory reminder is consumed. Prevents re-delivery on restart. |
 | `sent_request_id` | `BIGINT NULL` | FK → `requests.requests(id)` ON DELETE SET NULL; request that first carried this message as an injected reminder |
-| `sent_at` | `TIMESTAMPTZ NULL` | Timestamp of the first delivery (set alongside `sent_request_id`) |
+| `sent_at` | `TIMESTAMPTZ NULL` | Timestamp of the first delivery (set alongside `sent_request_id`). Cleared with `claimed_at` and `sent_request_id` when the request that carried the message was refused or never answered, so it is delivered again |
 | `consumed_at` | `TIMESTAMPTZ NULL` | Stamped by `POST /api/sessions/{id}/messages/{uuid}/ack` — explicit recipient acknowledgment; stops redelivery |
 | `dead_lettered_at` | `TIMESTAMPTZ NULL` | Stamped when `delivery_attempts` reaches `mailbox_redelivery_max_attempts` without an ack — stops redelivery |
 | `delivery_attempts` | `INT NOT NULL DEFAULT 0` | Count of successful envelope injections (first send + every redelivery) |

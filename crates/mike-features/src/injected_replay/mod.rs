@@ -18,6 +18,12 @@ pub const STAGE: &str = "injected_block_replay";
 const DEFAULT_LANE_CAPACITY: usize = 256;
 const MAX_RECORDS_PER_LANE: usize = 1024;
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecordKey {
+    pub lane: String,
+    pub identity: u64,
+}
+
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct ReplayReport {
     pub replayed_indices: Vec<usize>,
@@ -123,6 +129,16 @@ impl InjectedBlockRegistry {
         let captured = splice::capture(original, injected)?;
         self.restore(lane, captured.clone());
         Some(captured)
+    }
+
+    pub fn take_out(&self, key: &RecordKey, texts: &[&str]) -> Option<InjectedBlocks> {
+        let mut records = self.lanes.get_mut(&key.lane)?;
+        let kept = records.by_identity.get(&key.identity)?.without(texts);
+        match &kept {
+            Some(record) => records.insert(record.clone()),
+            None => records.remove(key.identity),
+        }
+        kept
     }
 
     pub fn restore(&self, lane: &str, record: InjectedBlocks) {

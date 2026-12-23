@@ -274,3 +274,30 @@ fn forget_another_lanes_record_keeps_this_lane() {
 
     assert_eq!(registry.records_in(LANE), 1);
 }
+
+#[test]
+fn take_out_leaves_the_other_blocks_and_their_bytes() -> anyhow::Result<()> {
+    let registry = InjectedBlockRegistry::default();
+    let first = first_turn();
+    let with_lesson = inject(&first);
+    let with_mail = append_block_to_last_user_message(&with_lesson, "mail \"41\"")
+        .map_err(|refusal| anyhow::anyhow!("the mail appends: {refusal:?}"))?;
+    let captured = registry
+        .capture(LANE, &first, &with_mail)
+        .ok_or_else(|| anyhow::anyhow!("the injected blocks are captured"))?;
+    let key = RecordKey {
+        lane: LANE.to_owned(),
+        identity: captured.identity,
+    };
+
+    assert!(registry.take_out(&key, &["mail \"41\""]).is_some());
+
+    let (again, _) = replayed(&registry, LANE, &first);
+    assert_eq!(
+        String::from_utf8_lossy(&again),
+        String::from_utf8_lossy(&with_lesson)
+    );
+    assert!(registry.take_out(&key, &[LESSON]).is_none());
+    assert_eq!(registry.records_in(LANE), 0);
+    Ok(())
+}

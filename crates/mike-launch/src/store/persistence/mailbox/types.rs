@@ -109,6 +109,13 @@ impl MailboxEnvelope<'_> {
 pub use crate::wire::mail_text::{MAIL_LEAD, MIKE_SENDER, UNKNOWN_SENDER};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HandBack {
+    Queued,
+    GivenUp,
+    DeliveredElsewhere,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RedeliveryOutcome {
     pub delivery_attempts: i32,
     pub dead_lettered: bool,

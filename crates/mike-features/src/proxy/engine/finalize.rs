@@ -10,6 +10,7 @@ use crate::error::ProxyError;
 use crate::state::AppState;
 use crate::store::models::{ReminderSource, RequestId, SystemReminder};
 
+use super::carried::{CarriedReminders, Refused};
 use super::{ForwardOutcome, PipelineResult};
 
 pub async fn finalize_and_respond(
@@ -141,26 +142,22 @@ async fn confirm_reminder_deliveries(
     session_id: &str,
     status: reqwest::StatusCode,
     forwarded_bytes: &[u8],
-    injected_reminders: Vec<SystemReminder>,
+    mut injected_reminders: CarriedReminders,
 ) {
     let db_request_id = request_id.as_u64() as i64;
-    for reminder in injected_reminders {
-        let present = crate::reminders::appender::payload_present_in_last_user_message(
-            forwarded_bytes,
-            &reminder.payload,
-        );
-        let delivered = status.is_success() && present;
-
-        if delivered {
-            confirm_delivered_reminder(state, request_id, db_request_id, &reminder).await;
-        } else {
-            log_undelivered_reminder(request_id, session_id, status, &reminder);
-            state
-                .store
-                .write()
-                .await
-                .requeue_reminder(session_id, reminder);
-        }
+    let delivered = injected_reminders.take_delivered(|reminder| {
+        status.is_success()
+            && crate::reminders::appender::payload_present_in_last_user_message(
+                forwarded_bytes,
+                &reminder.payload,
+            )
+    });
+    for reminder in injected_reminders.iter() {
+        log_undelivered_reminder(request_id, session_id, status, reminder);
+    }
+    injected_reminders.hand_back(Refused::by(status)).await;
+    for reminder in &delivered {
+        confirm_delivered_reminder(state, request_id, db_request_id, reminder).await;
     }
 }
 

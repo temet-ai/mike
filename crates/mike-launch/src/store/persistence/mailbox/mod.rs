@@ -31,6 +31,6 @@ pub use thread_types::{
 pub use types::ClaimedChannelMessageRow;
 pub use types::MIKE_SENDER;
 pub use types::{
-    AckOutcome, ContextItem, MailboxEnvelope, MailboxMessageRow, MailboxMessageWithActivity,
+    AckOutcome, ContextItem, HandBack, MailboxEnvelope, MailboxMessageRow, MailboxMessageWithActivity,
     RedeliveryOutcome, ReloadedMailboxRow, SessionIdResolution, ThreadedMessageInsert,
 };
