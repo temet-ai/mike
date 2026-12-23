@@ -40,7 +40,6 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
             supplied_since,
             closed_before,
             &sessions.kinds,
-            sessions.active_since,
             sessions.judgment_rubric.as_deref(),
             sessions.now,
         )
