@@ -246,7 +246,7 @@ async fn lookup_that_took_another_sessions_call_is_given_back_once_its_own_looku
     assert_eq!(process.fixture.event(event).await?.1, Some(theirs));
     assert_eq!(process.fixture.used(event).await?.0, [ANSWER]);
 
-    process.lookup_by(&elsewhere, QUERY, 55).await?;
+    process.lookup_by(&elsewhere, QUERY, 45).await?;
     process.pass().await?;
 
     assert_eq!(process.fixture.event(event).await?, (None, None));

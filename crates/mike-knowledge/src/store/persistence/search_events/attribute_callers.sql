@@ -184,10 +184,13 @@ WITH open_events AS MATERIALIZED (
                  SELECT 1 FROM memory.search_events other
                   WHERE other.tool = e.tool AND other.query = e.query
                     AND other.created_at >= u.created_at
-                    AND (other.created_at, other.id) < (e.created_at, e.id)
-                    AND (other.caller_session_uuid = e.caller
-                         OR other.caller_session_uuid IS NOT NULL
-                            AND other.request_id = u.request_id))
+                    AND CASE WHEN other.caller_session_uuid = e.caller
+                             THEN (other.created_at, other.id) < (e.created_at, e.id)
+                             WHEN other.request_id = u.request_id
+                             THEN other.caller_session_uuid = s.session_uuid
+                                  OR other.caller_session_uuid IS NOT NULL
+                                     AND (other.created_at, other.id) < (e.created_at, e.id)
+                             END)
            ORDER BY u.created_at DESC, u.id DESC
            LIMIT 1
       ) u
