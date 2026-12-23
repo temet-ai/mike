@@ -9,7 +9,10 @@ use crate::steerer::stage::drain;
 use crate::store::models::RequestId;
 use crate::wire::manifest::{ManifestBuilder, StageOutcome};
 
-use super::support::{steerer_reminder, user_turn_body};
+use super::support::{
+    drain_fixture, reverted_row, seed_intervention, seed_request_row, steerer_reminder,
+    user_turn_body,
+};
 
 #[tokio::test]
 async fn drain_reminder_the_message_already_carries_is_confirmed_but_not_added_again()
@@ -48,5 +51,48 @@ async fn drain_reminder_the_message_already_carries_is_confirmed_but_not_added_a
     assert_eq!(entry.outcome, StageOutcome::Unchanged);
     assert_eq!(entry.reason_code, "steerer_already_in_message");
     assert_eq!(entry.resolved_parameters["already_in_message"], 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn drain_reminder_superseded_by_the_prompt_that_carries_it_is_confirmed() -> anyhow::Result<()>
+{
+    let Some((db, handle, pool, state, project_id, session_id, session, trigger)) =
+        drain_fixture().await?
+    else {
+        eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
+        return Ok(());
+    };
+    let expires = chrono::Utc::now() + chrono::Duration::minutes(10);
+    let intervention = seed_intervention(&handle, &pool, session_id, trigger, expires).await?;
+    seed_request_row(&pool, project_id, session_id, "q").await?;
+    let steer = steerer_reminder(intervention);
+    let mut body = Bytes::from(
+        append_block_to_last_user_message(&user_turn_body(), &steer.payload)
+            .map_err(|e| anyhow::anyhow!("append: {e:?}"))?,
+    );
+    let mut filtered_stored = None;
+    let mut filter_applied = false;
+    let mut manifest = ManifestBuilder::new("test".to_string());
+    state.store.write().await.enqueue_reminder(&session, steer);
+
+    let to_confirm = drain(
+        &state,
+        &session,
+        &TurnOrigin::Primary,
+        &mut InjectBookkeeping {
+            post_filter_body: &mut body,
+            filtered_stored: &mut filtered_stored,
+            filter_applied: &mut filter_applied,
+            request_id: RequestId::next(),
+        },
+        &mut manifest,
+    )
+    .await;
+
+    assert_eq!(to_confirm.len(), 1);
+    assert_eq!(reverted_row(&pool, intervention).await?, (false, None));
+    pool.close().await;
+    db.cleanup().await?;
     Ok(())
 }
