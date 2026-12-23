@@ -1,6 +1,6 @@
 use crate::store::persistence::launch_repo::LaunchPersist as _;
 use axum::Json;
-use axum::extract::{Query, State};
+use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::Response;
 use serde::{Deserialize, Serialize};
@@ -75,61 +75,5 @@ pub async fn heartbeat(
             dead_lettered_outbox: counts.dead_lettered_outbox,
         },
         unknown_stages,
-    }))
-}
-
-#[derive(Debug, Deserialize)]
-pub struct WakePendingQuery {
-    pub pid: i32,
-}
-
-#[derive(Debug, Serialize)]
-pub struct WakePendingResponseDto {
-    pub session_id: Uuid,
-    pub pending_steering: usize,
-    pub pending_total: usize,
-    pub busy: bool,
-}
-
-pub async fn get_wake_pending(
-    State(state): State<BaseState>,
-    Query(query): Query<WakePendingQuery>,
-) -> Result<Json<WakePendingResponseDto>, Response> {
-    let Some(handle) = state.persist() else {
-        return Err(persist_unavailable_response());
-    };
-
-    let session_uuid = handle
-        .find_live_session_by_pid(query.pid)
-        .await
-        .map_err(persist_error_response)?;
-
-    let Some(session_uuid) = session_uuid else {
-        return Err(super::workspace_error(
-            StatusCode::NOT_FOUND,
-            "registration_not_found",
-            format!("no live workspace registration for pid {}", query.pid),
-        ));
-    };
-
-    let session_id_str = session_uuid.to_string();
-    let reminders = state.store.read().await.peek_reminders(&session_id_str);
-    let pending_steering = reminders
-        .iter()
-        .filter(|r| {
-            matches!(
-                r.source,
-                crate::store::models::ReminderSource::Steerer { .. }
-            )
-        })
-        .count();
-    let pending_total = reminders.len();
-    let busy = state.in_flight.is_session_busy(&session_id_str);
-
-    Ok(Json(WakePendingResponseDto {
-        session_id: session_uuid,
-        pending_steering,
-        pending_total,
-        busy,
     }))
 }

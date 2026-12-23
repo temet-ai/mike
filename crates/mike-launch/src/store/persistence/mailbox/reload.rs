@@ -1,5 +1,3 @@
-use chrono::{DateTime, Utc};
-
 use crate::store::persistence::PersistError;
 
 use super::types::{InboxCounts, MailboxMessageRow, ReloadedMailboxRow};
@@ -102,77 +100,58 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
         .await
     }
 
-    pub async fn fetch_stale_claimed(
-        self,
-        to_session_uuid: uuid::Uuid,
-        older_than: DateTime<Utc>,
-        limit: i64,
-    ) -> Result<Vec<ReloadedMailboxRow>, PersistError> {
-        crate::metrics::time_db("mailbox_fetch_stale_claimed", async move {
-            let rows = sqlx::query!(
-                r#"SELECT
-                       m.message_uuid      AS "message_uuid!",
-                       recip.session_uuid  AS "to_session_uuid!",
-                       sender.session_uuid AS "from_session_uuid?",
-                       m.body              AS "body!",
-                       m.queued_at         AS "queued_at!",
-                       m.claimed_at        AS "claimed_at?",
-                       m.sent_request_id   AS "sent_request_id?",
-                       m.sent_at           AS "sent_at?",
-                       m.consumed_at       AS "consumed_at?",
-                       m.dead_lettered_at  AS "dead_lettered_at?",
-                       m.delivery_attempts AS "delivery_attempts!",
-                       m.id = (
-                           SELECT MIN(p.id) FROM mailbox.messages p
-                            WHERE p.to_session_id = (SELECT id FROM sessions.sessions WHERE session_uuid = $1)
-                       ) AS "first_for_recipient!"
-                   FROM mailbox.messages m
-                   JOIN sessions.sessions recip  ON recip.id  = m.to_session_id
-                   LEFT JOIN sessions.sessions sender ON sender.id = m.from_session_id
-                  WHERE recip.session_uuid = $1
+    pub async fn release_abandoned_claims(self) -> Result<u64, PersistError> {
+        crate::metrics::time_db("mailbox_release_abandoned_claims", async move {
+            let released = sqlx::query!(
+                "UPDATE mailbox.messages m
+                    SET claimed_at = NULL
+                  WHERE m.claimed_at < now() - interval '5 minutes'
+                    AND m.to_session_id IS NOT NULL
                     AND m.sent_request_id IS NULL
-                    AND m.channel_delivered_at IS NULL
-                    AND m.claimed_at IS NOT NULL
                     AND m.sent_at IS NULL
-                    AND m.claimed_at < $2
+                    AND m.channel_delivered_at IS NULL
                     AND m.consumed_at IS NULL
                     AND m.dead_lettered_at IS NULL
-                  ORDER BY m.id ASC
-                  LIMIT $3"#,
-                to_session_uuid,
-                older_than,
-                limit,
+                    AND NOT EXISTS (
+                        SELECT 1 FROM mailbox.outbox o
+                         WHERE o.message_uuid = m.message_uuid AND o.runtime = 'codex')"
+            )
+            .execute(self.background_pool())
+            .await?
+            .rows_affected();
+            if released > 0 {
+                self.feed_memos.forget_briefs();
+            }
+            Ok(released)
+        })
+        .await
+    }
+
+    pub async fn fetch_claims_in_flight(self) -> Result<Vec<uuid::Uuid>, PersistError> {
+        crate::metrics::time_db("mailbox_fetch_claims_in_flight", async move {
+            Ok(sqlx::query_scalar!(
+                r#"SELECT m.message_uuid AS "message_uuid!"
+                     FROM mailbox.messages m
+                    WHERE m.claimed_at IS NOT NULL
+                      AND m.to_session_id IS NOT NULL
+                      AND m.sent_request_id IS NULL
+                      AND m.sent_at IS NULL
+                      AND m.channel_delivered_at IS NULL
+                      AND m.consumed_at IS NULL
+                      AND m.dead_lettered_at IS NULL
+                      AND NOT EXISTS (
+                          SELECT 1 FROM mailbox.outbox o
+                           WHERE o.message_uuid = m.message_uuid AND o.runtime = 'codex')"#
             )
             .fetch_all(&self.pool)
-            .await?;
-            Ok(rows
-                .into_iter()
-                .map(|r| ReloadedMailboxRow {
-                    row: MailboxMessageRow {
-                        message_uuid: r.message_uuid,
-                        to_session_uuid: r.to_session_uuid,
-                        from_session_uuid: r.from_session_uuid,
-                        body: r.body,
-                        queued_at: r.queued_at,
-                        claimed_at: r.claimed_at,
-                        sent_request_id: r.sent_request_id,
-                        sent_at: r.sent_at,
-                        consumed_at: r.consumed_at,
-                        dead_lettered_at: r.dead_lettered_at,
-                        channel_delivered_at: None,
-                        delivery_attempts: r.delivery_attempts,
-                        thread_uuid: None,
-                        in_reply_to_uuid: None,
-                    },
-                    first_for_recipient: r.first_for_recipient,
-                })
-                .collect())
+            .await?)
         })
         .await
     }
 
     pub async fn fetch_all_pending_unclaimed(
         self,
+        among: Option<&[uuid::Uuid]>,
         limit: i64,
     ) -> Result<Vec<ReloadedMailboxRow>, PersistError> {
         crate::metrics::time_db("mailbox_fetch_all_pending_unclaimed", async move {
@@ -204,77 +183,11 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
                     AND m.claimed_at IS NULL
                     AND m.consumed_at IS NULL
                     AND m.dead_lettered_at IS NULL
-                  ORDER BY m.id ASC
-                  LIMIT $1"#,
-                limit,
-            )
-            .fetch_all(&self.pool)
-            .await?;
-            Ok(rows
-                .into_iter()
-                .map(|r| ReloadedMailboxRow {
-                    row: MailboxMessageRow {
-                        message_uuid: r.message_uuid,
-                        to_session_uuid: r.to_session_uuid,
-                        from_session_uuid: r.from_session_uuid,
-                        body: r.body,
-                        queued_at: r.queued_at,
-                        claimed_at: r.claimed_at,
-                        sent_request_id: r.sent_request_id,
-                        sent_at: r.sent_at,
-                        consumed_at: r.consumed_at,
-                        dead_lettered_at: r.dead_lettered_at,
-                        channel_delivered_at: None,
-                        delivery_attempts: r.delivery_attempts,
-                        thread_uuid: None,
-                        in_reply_to_uuid: None,
-                    },
-                    first_for_recipient: r.first_for_recipient,
-                })
-                .collect())
-        })
-        .await
-    }
-
-    pub async fn fetch_all_stale_claimed(
-        self,
-        older_than: DateTime<Utc>,
-        limit: i64,
-    ) -> Result<Vec<ReloadedMailboxRow>, PersistError> {
-        crate::metrics::time_db("mailbox_fetch_all_stale_claimed", async move {
-            let rows = sqlx::query!(
-                r#"WITH first_ids AS (
-                       SELECT to_session_id, MIN(id) AS first_id
-                         FROM mailbox.messages
-                        GROUP BY to_session_id
-                   )
-                   SELECT
-                       m.message_uuid      AS "message_uuid!",
-                       recip.session_uuid  AS "to_session_uuid!",
-                       sender.session_uuid AS "from_session_uuid?",
-                       m.body              AS "body!",
-                       m.queued_at         AS "queued_at!",
-                       m.claimed_at        AS "claimed_at?",
-                       m.sent_request_id   AS "sent_request_id?",
-                       m.sent_at           AS "sent_at?",
-                       m.consumed_at       AS "consumed_at?",
-                       m.dead_lettered_at  AS "dead_lettered_at?",
-                       m.delivery_attempts AS "delivery_attempts!",
-                       fi.first_id = m.id AS "first_for_recipient!"
-                   FROM mailbox.messages m
-                   JOIN sessions.sessions recip  ON recip.id  = m.to_session_id
-                   LEFT JOIN sessions.sessions sender ON sender.id = m.from_session_id
-                   JOIN first_ids fi ON fi.to_session_id = m.to_session_id
-                  WHERE m.sent_request_id IS NULL
-                    AND m.channel_delivered_at IS NULL
-                    AND m.claimed_at IS NOT NULL
-                    AND m.sent_at IS NULL
-                    AND m.claimed_at < $1
-                    AND m.consumed_at IS NULL
-                    AND m.dead_lettered_at IS NULL
+                    AND ($1::uuid[] IS NULL
+                         OR (m.message_uuid = ANY($1) AND NOT m.held_until_turn))
                   ORDER BY m.id ASC
                   LIMIT $2"#,
-                older_than,
+                among,
                 limit,
             )
             .fetch_all(&self.pool)

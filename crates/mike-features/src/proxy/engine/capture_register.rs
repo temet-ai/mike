@@ -14,6 +14,7 @@ use crate::store::persistence::capture_classification::classify_author_kind;
 
 use super::attribution;
 use super::capture_prep::{self, CapturePrepInputs, CapturePrepOutcome};
+use super::carried::CarriedReminders;
 use CaptureAndRegisterOutcome as Outcome;
 
 pub struct CaptureAndRegisterArgs<'a> {
@@ -34,7 +35,7 @@ pub struct CaptureAndRegisterArgs<'a> {
     pub manifest: crate::wire::manifest::ManifestBuilder,
     pub injected_lesson_ids: Vec<i64>,
     pub injected_topics: Vec<String>,
-    pub injected_reminders: Vec<SystemReminder>,
+    pub injected_reminders: CarriedReminders,
     pub held: Option<crate::pipeline::held::Pending>,
 }
 
@@ -42,7 +43,7 @@ pub struct CapturedPipelineTail {
     pub request_id: RequestId,
     pub session_id: String,
     pub streaming_model: Option<String>,
-    pub injected_reminders: Vec<SystemReminder>,
+    pub injected_reminders: CarriedReminders,
     pub in_flight_guard: InFlightGuard,
 }
 

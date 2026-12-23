@@ -48,7 +48,7 @@ pub fn entries() -> Vec<SettingMeta> {
             "llm.budget.other.share_pct",
             "Budget share: other callers (%)",
             5,
-            "The share of every limit above that is guaranteed to every other caller taken together: operator-invoked assists and dry-runs, the correction classifier, and anything not tagged with a worker role. Inside this share those callers are never refused because a worker used more than its own; past it they may only draw on the pool that no worker has been guaranteed, which is whatever the nine shares leave out of 100. Shares that add up to more than 100 are scaled down proportionally, so the limits as a whole are never exceeded.",
+            "The share of every limit above that is guaranteed to every other caller taken together: operator-invoked assists, the correction classifier, and anything not tagged with a worker role. Inside this share those callers are never refused because a worker used more than its own; past it they may only draw on the pool that no worker has been guaranteed, which is whatever the nine shares leave out of 100. Shares that add up to more than 100 are scaled down proportionally, so the limits as a whole are never exceeded.",
         ),
         share_entry(
             "llm.budget.side_call.share_pct",

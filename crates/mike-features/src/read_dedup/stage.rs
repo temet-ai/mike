@@ -1,4 +1,4 @@
-use crate::pipeline::{RequestStage, StageBody, StageContext};
+use crate::pipeline::{RequestStage, StageBody, StageContext, is_session_own_lane};
 use crate::read_dedup::DedupHit;
 use crate::wire::manifest::AppliedStage;
 use crate::wire::splice::{ThinkingFence, splice_edit};
@@ -33,6 +33,15 @@ impl RequestStage for ReadDedupStage {
             body: &dedup_body,
             continued_reply: body.continued_reply().value(),
         };
+        if !is_session_own_lane(ctx) {
+            ctx.state
+                .store
+                .write()
+                .await
+                .invalidate_read_dedup(ctx.session_id, input);
+            body.decline("read_dedup", "read_dedup_other_lane", serde_json::json!({}));
+            return;
+        }
         let (hits, rewritten) = if armed {
             ctx.state.store.write().await.rewrite_read_dedup(
                 ctx.session_id,

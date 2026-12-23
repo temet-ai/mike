@@ -88,7 +88,16 @@ for background tasks (including capture writes) to finish.
 - If the task wait runs out, mike logs `shutdown drain timed out after 30s with N background
   task(s) unfinished` at error level, does not log `shutdown complete`, and exits non-zero.
   Captures those tasks were still writing may be lost.
+- Requests that wait for a retry are tried again as soon as the connections have ended or their 10
+  seconds are over, and from then on one second after each failed try. Once the tasks have finished,
+  mike waits up to 10 more seconds for them. If some are still not written, or a retry gave up in
+  that time, mike logs them at error level with their session, the time they were sent and the
+  reason, does not log `shutdown complete`, and exits non-zero. A service that restarts on failure
+  then starts mike again.
 - If shutdown as a whole passes 60 seconds, the hard deadline logs that and exits with
   status 1.
-- A clean stop logs `shutdown complete` and exits 0. Only a clean stop means every capture
-  that was in flight reached the database.
+- A clean stop logs `shutdown complete` and exits 0. Only a clean stop means the captures
+  that were in flight reached the database. Two things a clean stop does not cover: a
+  first write that runs outside the tasks it waits for (such as that of a request whose client has
+  just left, or whose session is just being placed), and one the database refuses, which is logged
+  and does not change the exit.
