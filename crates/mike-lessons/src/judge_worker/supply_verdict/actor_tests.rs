@@ -37,6 +37,18 @@ impl SupplyJudge for CountingJudge {
     }
 }
 
+pub(super) async fn quiet_for_days(f: &Fixture) -> anyhow::Result<()> {
+    sqlx::query(
+        "UPDATE sessions.sessions SET last_seen = now() - interval '5 days',
+                last_heartbeat_at = NULL
+          WHERE session_uuid = $1",
+    )
+    .bind(f.session)
+    .execute(f.handle.pool())
+    .await?;
+    Ok(())
+}
+
 #[tokio::test]
 async fn supply_verdict_judges_items_of_session_quiet_for_days() -> anyhow::Result<()> {
     calls::clear();
@@ -51,14 +63,7 @@ async fn supply_verdict_judges_items_of_session_quiet_for_days() -> anyhow::Resu
         .lessons()
         .record_supplied_lessons(f.requests[0], f.session, &lessons, Default::default())
         .await?;
-    sqlx::query(
-        "UPDATE sessions.sessions SET last_seen = now() - interval '5 days',
-                last_heartbeat_at = NULL
-          WHERE session_uuid = $1",
-    )
-    .bind(f.session)
-    .execute(f.handle.pool())
-    .await?;
+    quiet_for_days(&f).await?;
     let judge = CountingJudge::default();
 
     let pass = judge_batch(&f.handle, &judge, Utc::now() + Duration::hours(1)).await;
