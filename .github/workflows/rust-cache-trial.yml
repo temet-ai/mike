@@ -78,9 +78,9 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
-      max-parallel: 6
+      max-parallel: 2
       matrix:
-        case: [base-body, pr-899, pr-897, pr-895, pr-894, pr-888]
+        case: [pr-899, pr-897, pr-894, pr-888]
         part: [library, units]
     steps:
       - uses: actions/checkout@v7
@@ -133,9 +133,9 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
-      max-parallel: 3
+      max-parallel: 2
       matrix:
-        case: [base-body, pr-899, pr-897, pr-895, pr-894, pr-888]
+        case: [base-body, pr-899, pr-897, pr-894]
     env: *sqlx
     steps:
       - uses: actions/checkout@v7
@@ -184,9 +184,9 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
-      max-parallel: 6
+      max-parallel: 4
       matrix:
-        case: [base-body, mike-body, test-only, pr-899, pr-897, pr-895, pr-894, pr-888]
+        case: [base-body, mike-body, test-only, pr-899, pr-897, pr-894, pr-888]
         part: [library, units, integration, lint]
         exclude:
           - {case: mike-body, part: library}
