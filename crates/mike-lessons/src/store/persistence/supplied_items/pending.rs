@@ -77,11 +77,14 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         span_turns.sort_unstable();
         span_turns.dedup();
         let spans = self.supply_spans(&supplied_turns, &span_turns).await?;
+        let items: Vec<i64> = rows.iter().map(|r| r.id).collect();
+        let mut thread_calls = self.card_thread_calls(&items).await?;
         Ok(rows
             .into_iter()
             .map(|r| PendingVerdict {
                 supplied_tool_calls: spans.calls_of(r.turn_id),
                 span: spans.span(&r.span_turn_ids),
+                thread_call: thread_calls.remove(&r.id),
                 item_id: r.id,
                 supplied_at: r.supplied_at,
                 source_revision: r.source_revision,

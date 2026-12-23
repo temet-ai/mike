@@ -138,7 +138,14 @@ async fn card_with_call_on_its_own_thread_is_used_and_only_the_others_are_asked(
     call(&f, supplied, GET, "read-before-the-card", 0).await?;
     let other = card(&f, supplied, "never-opened").await?;
     call(&f, supplied, GET, "another-thread", 0).await?;
-    call(&f, supplied, "mcp__mike__work_thread_list", "never-opened", 0).await?;
+    call(
+        &f,
+        supplied,
+        "mcp__mike__work_thread_list",
+        "never-opened",
+        0,
+    )
+    .await?;
 
     let judge = SaysNotApplicable::default();
     let pass = judge_batch(&f.handle, &judge, Utc::now() + Duration::hours(1)).await;

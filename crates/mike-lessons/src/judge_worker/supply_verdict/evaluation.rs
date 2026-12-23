@@ -79,7 +79,8 @@ pub(super) async fn judge_one(
         return Ok(Judged::Skipped);
     };
     let mut memo = claim.memo.clone();
-    let answer = match &claim.replay {
+    let known = super::thread_call::judgment(item).or_else(|| claim.replay.clone());
+    let answer = match &known {
         Some(saved) => Ok(Judgment::Label(super::prompt::Answer {
             verdict: saved.verdict.clone(),
             rationale: saved.rationale.clone(),
@@ -123,12 +124,11 @@ pub(super) async fn judge_one(
         verdict: &answer.verdict,
         rationale: &answer.rationale,
         evidence: &answer.evidence,
-        model: claim
-            .replay
+        model: known
             .as_ref()
             .map_or_else(|| judge.model(), |saved| saved.model.as_str()),
         input_text: &user,
-        question_set: match &claim.replay {
+        question_set: match &known {
             Some(saved) => saved.question_set.as_deref(),
             None => judge.question_set(item),
         },
