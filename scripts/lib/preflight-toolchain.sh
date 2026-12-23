@@ -249,8 +249,8 @@ cx_profile_dir() {
 # so two builds never meet), in a build inside another one, whose place is not its own to give back,
 # and when two builds reach the lock within the seconds that cargo needs to start.
 cx_mbx_take_turn() {
-  local lock="$1/target/mbx-1/$(cx_profile_dir "${@:3}")/.cargo-lock" class="$2" label="scripts/cx ${*:3}"
-  local inside="${BUILD_GATE_HELD:-}" busy said=""
+  local class="$2" label="scripts/cx ${*:3}" inside="${BUILD_GATE_HELD:-}" lock busy said=""
+  lock="$1/target/mbx-1/$(cx_profile_dir "${@:3}")/.cargo-lock"
   while :; do
     [[ -z "$class" ]] || heavy_build_acquire "$class" "$label"
     [[ -z "$inside" && -e "$lock" ]] && command -v flock >/dev/null 2>&1 || return 0

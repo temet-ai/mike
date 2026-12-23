@@ -303,7 +303,7 @@ if command -v flock >/dev/null 2>&1; then
   gated b build & b=$!
   gated c build & c=$!
   for ((i = 0; i < 200; i++)); do [[ "$(waiting)" == 2 ]] && break; sleep 0.05; done
-  got="$(waiting) wait, places: $(ls "$T"/place*/ 2>/dev/null | grep -x '[a-z]' | tr '\n' ' ')"
+  got="$(waiting) wait, places: $(cd "$T" && printf '%s ' place*/* | sed 's#place[12]/##g')"
   [[ "$got" == "2 wait, places: a " ]] \
     && chk pass "build gate: a build that waits for another one in its checkout holds no place, and ps shows its wait" \
     || chk fail "build gate: a build that waits for another one in its checkout holds no place, and ps shows its wait ($got)"
