@@ -51,6 +51,8 @@ mod models;
 mod operator_turns;
 mod operator_turns_ledger;
 mod operator_turns_outcomes;
+#[cfg(test)]
+mod operator_turns_session_filter_tests;
 mod project_merge;
 mod project_merge_suggest;
 #[cfg(test)]
@@ -59,6 +61,8 @@ mod recall_own_turn_tests;
 mod recall_recent_tests;
 mod request_body;
 mod request_deltas;
+#[cfg(test)]
+mod request_list_db_error_tests;
 mod request_transform;
 mod scheduled_jobs;
 mod scheduled_jobs_status;
@@ -71,6 +75,8 @@ mod session_summary;
 mod settings_01;
 mod settings_01_launch_values;
 mod settings_02;
+#[cfg(test)]
+mod settings_db_error_tests;
 pub mod spend_01;
 mod steered_request_dto;
 mod steerer_assist;
