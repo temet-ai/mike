@@ -292,8 +292,10 @@ reads `CARGO_MANIFEST_DIR` stay keyed to their checkout.
 > clean, with mbx 2.5.1: from scratch 1,024 s, a new second checkout 21 s, the first checkout takes in #879 543 s,
 > **the second checkout takes it in after that 10 s (46 crates restored, none compiled)**, the first edit after the
 > merge 83 s. Two builds at once in one checkout, after one more edit: 91 s for the first session, 587 s for the
-> second, which compiled all 64 of mike's own crates and tests again and took 18 GB of disk. All of it with mbx
-> 1.22.0 is still missing.
+> second, which compiled all 64 of mike's own crates and tests again and took 18 GB of disk; the next edit after it 91 s.
+> When the second session waits in the first one's folder instead (`CARGO_TARGET_DIR=target/mbx-1`), 83 s and 79 s. In a
+> new checkout at the merge (17 s), the first edit takes 512 s and the second 89 s. All of it with mbx 1.22.0 is
+> still missing.
 >
 > - The slow second checkout after #878 below comes from a fault that both versions have: a crate that gained or lost
 >   a source file, and no `.sql` file, is not restored in a checkout that built it before. 23 of the last 60 merges
