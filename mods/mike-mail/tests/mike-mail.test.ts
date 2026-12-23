@@ -114,6 +114,8 @@ test('a plain session reads the sender from a mike channel message too', () => {
 test('a message made of many unfinished channel tags is read at once', () => {
   const started = performance.now()
   expect(envelopeSender('<channel source="mike"'.repeat(3000))).toBe(null)
+  expect(envelopeSender('<channel '.repeat(30_000))).toBe(null)
+  expect(envelopeSender('<cross-session-message '.repeat(30_000))).toBe(null)
   expect(performance.now() - started).toBeLessThan(500)
 })
 

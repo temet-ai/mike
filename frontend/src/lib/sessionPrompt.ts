@@ -1,11 +1,11 @@
+import { taggedBlocks, withoutParts } from '$lib/taggedBlocks';
+
 const TITLE_GEN_ENVELOPE_RE = /^\s*<session>([\s\S]*)<\/session>[\s\S]*$/;
 
 const RELAY_ENVELOPE_RE =
 	/^\s*<(teammate-message|agent-message)\b[^>]*>([\s\S]*?)(?:<\/\1>[\s\S]*)?$/;
 
-const REMINDER_BLOCK_RE = /<system-reminder\b[^<>]*>([\s\S]*?)(?:<\/system-reminder>|$)/g;
-const CROSS_SESSION_RE = /<cross-session-message\b[^>]*>([\s\S]*?)(?:<\/cross-session-message>|$)/;
-const ANY_TAG_RE = /<\/?[a-z][a-z-]*\b[^<>]*>/gi;
+const ANY_TAG_RE = /<\/?[a-z]+\b[^<>]*>/gi;
 
 /**
  * A prompt that begins with a harness `<system-reminder>` wrapper: the text after the
@@ -13,10 +13,11 @@ const ANY_TAG_RE = /<\/?[a-z][a-z-]*\b[^<>]*>/gi;
  * reminder's own text with its tags removed.
  */
 function unwrapReminder(raw: string): string {
-	const after = raw.replace(REMINDER_BLOCK_RE, '').trim();
+	const reminders = taggedBlocks(raw, 'system-reminder');
+	const after = withoutParts(raw, reminders).trim();
 	if (after.length > 0) return after;
-	const inner = [...raw.matchAll(REMINDER_BLOCK_RE)].map((m) => m[1] ?? '').join('\n');
-	const relayed = CROSS_SESSION_RE.exec(inner)?.[1];
+	const inner = reminders.map((reminder) => reminder.body).join('\n');
+	const relayed = taggedBlocks(inner, 'cross-session-message')[0]?.body;
 	return (relayed ?? inner).replace(ANY_TAG_RE, '').trim();
 }
 
@@ -27,7 +28,11 @@ const BARE_TAG_RE =
  * A prompt without the blocks the harness wrote into it: everything from an opening tag to the
  * next closing tag, and every empty tag. An opening tag that nothing closes stays as it is.
  */
-export function withoutTaggedText(text: string): string {
+export function withoutTaggedText(prompt: string): string {
+	const text = withoutParts(
+		prompt,
+		taggedBlocks(prompt, 'system-reminder').filter((reminder) => reminder.closed)
+	);
 	const cuts: { from: number; to: number }[] = [];
 	let opened: { from: number; cutsBefore: number } | null = null;
 	for (const tag of text.matchAll(BARE_TAG_RE)) {
@@ -42,13 +47,7 @@ export function withoutTaggedText(text: string): string {
 			opened = null;
 		}
 	}
-	let kept = '';
-	let from = 0;
-	for (const cut of cuts) {
-		kept += text.slice(from, cut.from);
-		from = cut.to;
-	}
-	return kept + text.slice(from);
+	return withoutParts(text, cuts);
 }
 
 export function operatorPromptText(raw: string | null | undefined): string {

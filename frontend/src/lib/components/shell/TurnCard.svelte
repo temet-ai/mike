@@ -158,11 +158,7 @@
 	);
 	const whenLabel = $derived(formatClockLabel(turn.created_at, now));
 
-	const displayPrompt = $derived(
-		withoutTaggedText(
-			turn.user_prompt.replace(/<system-reminder(?:\s[^<>]*)?>[\s\S]*?<\/system-reminder>/g, '')
-		).trim()
-	);
+	const displayPrompt = $derived(withoutTaggedText(turn.user_prompt).trim());
 	const promptPreview = $derived(splitFirstLine(displayPrompt));
 
 	const teammateMessages = $derived(

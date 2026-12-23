@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseTeammateMessages, teammateMessagePreview } from './teammateMessage';
+import { parseIncomingMessages, parseTeammateMessages, teammateMessagePreview } from './teammateMessage';
 
 describe('parseTeammateMessages', () => {
 	it('extracts teammate_id and inner text from a single envelope', () => {
@@ -93,5 +93,18 @@ describe('teammateMessagePreview', () => {
 
 	it('returns an empty string for an empty array', () => {
 		expect(teammateMessagePreview([])).toBe('');
+	});
+});
+
+describe('a prompt made of many unfinished messages', () => {
+	it('is read at once and names none of them', () => {
+		const started = performance.now();
+		expect(parseIncomingMessages('<cross-session-message '.repeat(20_000))).toEqual([]);
+		expect(parseIncomingMessages('<teammate-message a>'.repeat(20_000))).toEqual([]);
+		const attributes = 'a'.repeat(100_000);
+		expect(
+			parseIncomingMessages(`<teammate-message ${attributes}>x</teammate-message>`)
+		).toHaveLength(1);
+		expect(performance.now() - started).toBeLessThan(500);
 	});
 });

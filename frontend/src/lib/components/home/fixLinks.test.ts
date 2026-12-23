@@ -57,6 +57,9 @@ describe('shortFix', () => {
 		const text = `Run it in /${'!/'.repeat(5000)}`;
 		const started = performance.now();
 		expect(shortFix(text)).toBe(text);
+		const blanks = `Run${' '.repeat(100_000)}it`;
+		expect(shortFix(blanks)).toBe(blanks);
+		expect(fixSegments(`http://${'.'.repeat(100_000)}x`)).toHaveLength(1);
 		expect(performance.now() - started).toBeLessThan(500);
 	});
 });

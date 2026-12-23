@@ -39,7 +39,7 @@ function pushSegment(out: MdSegment[], seg: MdSegment): void {
 
 function parseInline(text: string, bold = false): MdSegment[] {
 	const out: MdSegment[] = [];
-	const parts = text.split(/(`[^`]+`|\*\*(?:[^*]|\*(?!\*))+\*\*|\[[^[\]]+\]\([^[)]+\))/);
+	const parts = text.split(/(`[^`]+`|\*\*(?:[^*]|\*(?!\*))+\*\*|\[[^[\]]+\]\((?:[^)\]]|\](?!\())+\))/);
 	for (const part of parts) {
 		if (!part) continue;
 		const linkMatch = LINK_RE.exec(part);
@@ -56,9 +56,9 @@ function parseInline(text: string, bold = false): MdSegment[] {
 	return out;
 }
 
-const HEADING_RE = /^(#{1,6})\s+(.*)$/;
-const ORDERED_RE = /^(\d+)\.\s+(.*)$/;
-const BULLET_RE = /^[-*]\s+(.*)$/;
+const HEADING_RE = /^(#{1,6})\s+(?!\s)(.*)$/;
+const ORDERED_RE = /^(\d+)\.\s+(?!\s)(.*)$/;
+const BULLET_RE = /^[-*]\s+(?!\s)(.*)$/;
 const FENCE_RE = /^```/;
 
 export function parseSimpleMarkdown(source: string): MdBlock[] {
@@ -102,8 +102,8 @@ export function parseSimpleMarkdown(source: string): MdBlock[] {
 export function plainPreview(source: string): string {
 	return source
 		.replace(/<\/?[a-z][\w:-]*(?:\s[^<>]*)?\/?>/gi, ' ')
-		.replace(/^\s*(?:#{1,6}\s+|[-*]\s+|\d+\.\s+)/gm, '')
-		.replace(/\[([^[\]]+)\]\([^[)]+\)/g, '$1')
+		.replace(/^[^\S\r\n\u2028\u2029]*(?:#{1,6}\s+|[-*]\s+|\d+\.\s+)/gm, '')
+		.replace(/\[([^[\]]+)\]\((?:[^)\]]|\](?!\())+\)/g, '$1')
 		.replace(/`([^`]+)`/g, '$1')
 		.replace(/\*\*((?:[^*]|\*(?!\*))+)\*\*/g, '$1')
 		.replace(/```/g, '')

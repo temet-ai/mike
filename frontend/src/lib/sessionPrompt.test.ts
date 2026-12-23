@@ -154,6 +154,13 @@ describe('withoutTaggedText', () => {
 		expect(withoutTaggedText('use <T> here <br/> please')).toBe('use <T> here  please');
 	});
 
+	it('drops a reminder with everything in it, and keeps one that nothing closes', () => {
+		const reminder = '<system-reminder source="note">a <b>bold</b> word</system-reminder>';
+		expect(withoutTaggedText(`${reminder}Fix the build`)).toBe('Fix the build');
+		const open = '<system-reminder source="note">Fix the build';
+		expect(withoutTaggedText(open)).toBe(open);
+	});
+
 	it('keeps a tag with attributes and a closing tag with no opening one', () => {
 		const text = '</p> <a href="/x">link</a>';
 		expect(withoutTaggedText(text)).toBe(text);
@@ -165,7 +172,10 @@ describe('a prompt made of many unfinished tags', () => {
 		const reminder = `<system-reminder>${'<a '.repeat(60_000)}</system-reminder>`;
 		const started = performance.now();
 		expect(operatorPromptText(reminder)).toContain('<a <a');
+		operatorPromptText(`<system-reminder><${'a-'.repeat(60_000)}</system-reminder>`);
+		operatorPromptText(`<system-reminder>${'<cross-session-message '.repeat(20_000)}`);
 		withoutTaggedText('<a>'.repeat(60_000));
+		withoutTaggedText('<system-reminder>'.repeat(60_000));
 		expect(performance.now() - started).toBeLessThan(500);
 	});
 });

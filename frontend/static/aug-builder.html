@@ -1037,7 +1037,9 @@
 			/* Storybook's port is whatever it was started on, so discover it rather than
    assume: if the origin serving this file also serves a story index, the tool
    is inside Storybook and gets full DOM access to the stories it frames. */
-			const HOST = `${location.protocol}//${location.hostname}`;
+			const HOST = location.hostname
+				? `${location.protocol}//${location.hostname}`
+				: 'http://localhost';
 			const SB_DEFAULT = `${HOST}:6006`;
 			const APP_ORIGIN = `${HOST}:9990`;
 			const AUG_CSS_HREF = document.getElementById('aug-css').getAttribute('href');
@@ -1173,6 +1175,9 @@
 					/[&<>"]/g,
 					(c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]
 				);
+
+			/* A value from a design file stays inside its own declaration of a style rule. */
+			const cssValue = (v) => String(v).replace(/[{};]/g, '');
 
 			/* augmented-ui does length maths on every size custom property, so a bare `0`
    silently breaks the clip-path it builds. Always emit a unit. */
@@ -1601,13 +1606,13 @@
 					if (MOTION[n.motion.preset]?.css === 'sweep') {
 						rules.push(`.augnode[data-which="${w}"]{position:relative;overflow:hidden}`);
 						rules.push(
-							`.augnode[data-which="${w}"]::after{content:'';position:absolute;inset:0;pointer-events:none;background:linear-gradient(100deg,transparent 30%,rgba(255,255,255,.16) 50%,transparent 70%);background-size:250% 100%;background-position:200% 0;transition:background-position ${n.motion.duration}ms ${n.motion.easing} ${n.motion.delay}ms}`
+							`.augnode[data-which="${w}"]::after{content:'';position:absolute;inset:0;pointer-events:none;background:linear-gradient(100deg,transparent 30%,rgba(255,255,255,.16) 50%,transparent 70%);background-size:250% 100%;background-position:200% 0;transition:background-position ${cssValue(n.motion.duration)}ms ${cssValue(n.motion.easing)} ${cssValue(n.motion.delay)}ms}`
 						);
 						rules.push(`.augnode[data-which="${w}"]:hover::after{background-position:-60% 0}`);
 					}
 					if (MOTION[n.motion.preset]?.css === 'scan') {
 						rules.push(
-							`.augnode[data-which="${w}"]{background-image:linear-gradient(${n.fill.color} 0 2px, transparent 2px);background-repeat:no-repeat;background-size:100% 100%}`
+							`.augnode[data-which="${w}"]{background-image:linear-gradient(${cssValue(n.fill.color)} 0 2px, transparent 2px);background-repeat:no-repeat;background-size:100% 100%}`
 						);
 					}
 				});
@@ -2237,7 +2242,7 @@
 					if (!Object.hasOwn(o, key)) return;
 					o = o[key];
 				}
-				if (Object.hasOwn(o, field)) o[field] = value;
+				o[field] = value;
 			}
 
 			function getPath(path) {
