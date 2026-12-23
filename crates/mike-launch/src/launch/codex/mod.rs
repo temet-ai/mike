@@ -9,10 +9,10 @@ pub(crate) mod setup;
 
 pub use contract::{SeatKind, render_contract};
 pub use fleet::{
-    SeatLaunch, begin as begin_fleet_seat, brief_seat, call_seat, identity as seat_identity,
-    interrupt_seat, live_seat, stop_seat,
+    SeatLaunch, begin as begin_fleet_seat, call_seat, identity as seat_identity, live_seat,
+    stop_seat,
 };
-pub use mike_codex::{CodexError, CodexSeat, McpBinding, SeatOptions, TurnOutcome};
+pub use mike_codex::{CodexError, CodexSeat, McpBinding, SeatOptions};
 pub use model::{CODEX_EFFORTS, agent_problem, effort_problem, model_problem};
 pub use options::seat_codex_home;
 #[cfg(test)]

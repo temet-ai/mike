@@ -7,6 +7,7 @@ pub struct UnreachableFinding {
     pub file: String,
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 pub fn check_reachability(
     files: &[SourceFile],
     graph: &ImportGraph,

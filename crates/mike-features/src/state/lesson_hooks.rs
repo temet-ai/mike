@@ -130,10 +130,6 @@ impl AppState {
         hooks_in(&self.lesson_hooks)
     }
 
-    pub fn shared_lesson_hooks(&self) -> Option<Arc<dyn LessonHooks>> {
-        self.lesson_hooks.get().cloned()
-    }
-
     pub fn install_lesson_hooks(&self, hooks: Arc<dyn LessonHooks>) {
         let _ = self.lesson_hooks.set(hooks);
     }

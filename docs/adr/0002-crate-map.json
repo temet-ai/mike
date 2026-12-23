@@ -627,7 +627,6 @@
   "store/persistence/eval_bundles": "eval",
   "store/persistence/eval_labels": "eval",
   "store/persistence/eval_metrics": "eval",
-  "store/persistence/eval_pointer": "eval",
   "store/persistence/eval_rejudge": "eval",
   "store/persistence/eval_runs": "eval",
   "store/persistence/feed_memo": "db",

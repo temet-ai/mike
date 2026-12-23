@@ -119,10 +119,6 @@ impl SteererRegistry {
     pub fn enabled(&self) -> impl Iterator<Item = &Steerer> {
         self.steerers.iter().filter(|s| s.enabled)
     }
-
-    pub fn has_enabled_trigger(&self, trigger_point: &str) -> bool {
-        self.enabled().any(|s| s.trigger_point == trigger_point)
-    }
 }
 
 #[cfg(test)]
@@ -229,17 +225,5 @@ mod tests {
         let registry = SteererRegistry::default();
         assert_eq!(registry.steerers.len(), 0);
         assert_eq!(registry.enabled().count(), 0);
-    }
-
-    #[test]
-    fn has_enabled_trigger_ignores_disabled_steerers() {
-        let at = |id, enabled, trigger_point: &str| SteererRow {
-            trigger_point: trigger_point.to_string(),
-            ..make_row(id, enabled, serde_json::json!({}))
-        };
-        let registry =
-            SteererRegistry::from_rows(vec![at(1, false, "turn_end"), at(2, true, "response")]);
-        assert!(registry.has_enabled_trigger("response"));
-        assert!(!registry.has_enabled_trigger("turn_end"));
     }
 }

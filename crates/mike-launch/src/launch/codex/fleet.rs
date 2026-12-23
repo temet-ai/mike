@@ -14,8 +14,6 @@ use crate::store::persistence::PersistHandle;
 use crate::store::persistence::launch::{LaunchOutcome, LaunchSurfaceRefs, NewLaunch};
 
 enum Control {
-    Brief(String),
-    Interrupt(oneshot::Sender<Result<(), String>>),
     Stop(oneshot::Sender<Result<(), String>>),
     Call(String, Value, oneshot::Sender<Result<Value, CodexError>>),
 }
@@ -172,14 +170,10 @@ async fn supervise(
     mut control: mpsc::Receiver<Control>,
     mut observer: ManagedObservation,
 ) {
-    let mut active_turn: Option<String> = None;
     loop {
         tokio::select! {
             event = seat.next_event() => match event {
-                Some(event) => {
-                    track_turn(&mut active_turn, &event);
-                    observer.event(&event).await;
-                },
+                Some(event) => observer.event(&event).await,
                 None => break,
             },
             order = control.recv() => match order {
@@ -189,7 +183,7 @@ async fn supervise(
                     observer.end().await;
                     return;
                 }
-                Some(order) => obey(session, &seat, active_turn.as_deref(), order).await,
+                Some(order) => obey(session, &seat, order).await,
                 None => break,
             },
         }
@@ -199,20 +193,8 @@ async fn supervise(
     observer.end().await;
 }
 
-async fn obey(session: Uuid, seat: &CodexSeat, active_turn: Option<&str>, order: Control) {
+async fn obey(session: Uuid, seat: &CodexSeat, order: Control) {
     match order {
-        Control::Brief(text) => {
-            if let Err(error) = seat.brief(&text).await {
-                tracing::warn!(error = %error, session_id = %session, "codex seat brief failed");
-            }
-        }
-        Control::Interrupt(reply) => {
-            let result = match active_turn {
-                Some(turn) => seat.interrupt(turn).await.map_err(|e| e.to_string()),
-                None => Err(format!("seat {session} has no turn in progress")),
-            };
-            let _ = reply.send(result);
-        }
         Control::Stop(reply) => {
             let _ = reply.send(Err(format!("seat {session} stop arrived outside the loop")));
         }
@@ -229,27 +211,8 @@ pub async fn call_seat(session: Uuid, method: &str, params: Value) -> Result<Val
     rx.await.map_err(|_| CodexError::Closed("seat reply"))?
 }
 
-fn track_turn(active: &mut Option<String>, event: &Value) {
-    let turn = event["params"]["turn"]["id"].as_str().map(str::to_string);
-    match event["method"].as_str() {
-        Some("turn/started") => *active = turn,
-        Some("turn/completed") if *active == turn => *active = None,
-        _ => {}
-    }
-}
-
 pub fn live_seat(session: Uuid) -> bool {
     SEATS.contains_key(&session)
-}
-
-pub fn brief_seat(session: Uuid, text: String) -> Result<(), String> {
-    send(session, Control::Brief(text))
-}
-
-pub async fn interrupt_seat(session: Uuid) -> Result<(), String> {
-    let (tx, rx) = oneshot::channel();
-    send(session, Control::Interrupt(tx))?;
-    rx.await.map_err(|_| closed(session))?
 }
 
 pub async fn stop_seat(session: Uuid) -> Result<(), String> {

@@ -755,12 +755,6 @@ kind = "local"
 reason = "this boot's id, read once"
 
 [[store]]
-file = "crates/mike-code/src/import_graph.rs"
-name = "IMPORT_SPEC_RE"
-kind = "local"
-reason = "compiled regex constant"
-
-[[store]]
 file = "crates/mike-code/src/rules.rs"
 name = "BUILT"
 kind = "local"

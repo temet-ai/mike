@@ -176,6 +176,7 @@ fn apply_response(summary: &mut ResponsesSummary, response: ResponseMetadata) {
     }
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 pub fn summarize_stream(body: &[u8]) -> ResponsesSummary {
     let mut stream = ResponsesStream::default();
     stream.push(body);

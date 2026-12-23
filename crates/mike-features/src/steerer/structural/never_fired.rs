@@ -5,13 +5,6 @@ pub struct NeverFiredRule {
     pub declared: &'static [&'static str],
 }
 
-pub const CONTEXT_ITEM_KIND: NeverFiredRule = NeverFiredRule {
-    name: "mailbox context-item kind",
-    declared: &[
-        "request", "session", "thread", "message", "commit", "file", "issue", "url", "note",
-    ],
-};
-
 pub const FLEET_EVENT_KIND: NeverFiredRule = NeverFiredRule {
     name: "fleet event kind",
     declared: &[
@@ -45,31 +38,6 @@ fn diff_never_fired(
         never_observed,
         total_observations,
     }
-}
-
-pub async fn check_never_fired_context_kind(
-    pool: &sqlx::PgPool,
-    rule: &NeverFiredRule,
-) -> Result<NeverFiredFinding, sqlx::Error> {
-    let observed: Vec<String> = sqlx::query_scalar!(
-        r#"
-        SELECT DISTINCT elem ->> 'kind' AS "kind!"
-          FROM tools.uses tu
-          CROSS JOIN LATERAL jsonb_array_elements(tu.input -> 'context') AS elem
-         WHERE tu.tool_name ILIKE '%send_session_message%'
-           AND jsonb_typeof(tu.input -> 'context') = 'array'
-        "#
-    )
-    .fetch_all(pool)
-    .await?;
-
-    let total_observations = sqlx::query_scalar!(
-        r#"SELECT count(*) AS "count!" FROM tools.uses WHERE tool_name ILIKE '%send_session_message%'"#
-    )
-    .fetch_one(pool)
-    .await?;
-
-    Ok(diff_never_fired(rule, &observed, total_observations))
 }
 
 pub async fn check_never_written_fleet_event_kind(

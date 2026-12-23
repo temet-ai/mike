@@ -1,7 +1,6 @@
 use serde_json::json;
 
 use super::gate::{NoiseBand, decide};
-use super::known_answer::{KnownAnswer, judge_accuracy};
 use super::numbers::FleetNumbers;
 use crate::eval::gate::{EXIT_FAIL, EXIT_INCOMPLETE, EXIT_PASS};
 
@@ -72,23 +71,4 @@ fn ten_runs_set_the_band_to_two_standard_deviations() {
     let outside = record(110.0, 10.0, 1000.0, 2.0);
     assert_eq!(decide(&before, &inside, &band).exit_code, EXIT_PASS);
     assert_eq!(decide(&before, &outside, &band).exit_code, EXIT_FAIL);
-}
-
-#[test]
-fn judge_accuracy_scores_verdicts_against_the_known_answer() {
-    let landed = KnownAnswer {
-        relanded: true,
-        test_passed: true,
-    };
-    let missed = KnownAnswer {
-        relanded: true,
-        test_passed: false,
-    };
-    let score = judge_accuracy(&[
-        (landed, "accepted"),
-        (missed, "accepted"),
-        (missed, "corrected"),
-    ]);
-    assert_eq!((score.judged, score.agreed), (3, 2));
-    assert_eq!(judge_accuracy(&[]).accuracy, None);
 }
