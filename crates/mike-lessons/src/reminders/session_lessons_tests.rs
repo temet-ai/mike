@@ -244,6 +244,7 @@ async fn injected_ids(snap: &LessonSnapshot, session_id: &str) -> anyhow::Result
     let body = serde_json::to_vec(
         &serde_json::json!({"messages":[{"role":"user","content":[{"type":"text","text":"make targets sweep_at_startup"}]}]}),
     )?;
+    let ask = super::session_lessons_query::conversation_ask(&body, &Default::default());
     let counted = apply_session_lessons_counted(
         SessionLessonsRequest {
             body_bytes: &body,
@@ -258,7 +259,7 @@ async fn injected_ids(snap: &LessonSnapshot, session_id: &str) -> anyhow::Result
             push_deps: &noop_push_deps(),
             audience: crate::lesson_cache::SessionAudience::Operator,
         },
-        &[],
+        &ask,
         None,
     )
     .await;

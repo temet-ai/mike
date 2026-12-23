@@ -1,5 +1,6 @@
 use super::RequestStore;
 use super::models::{InterceptedRequest, RequestId};
+use crate::types::ToolCall;
 
 const MAIN_LANE_ORIGINS: [&str; 2] = ["primary", "primary_first"];
 
@@ -46,6 +47,17 @@ impl RequestStore {
             prompts.push(prompt.to_owned());
         }
         prompts
+    }
+
+    pub fn main_lane_newest_tool_calls(
+        &self,
+        session_id: &str,
+        before: RequestId,
+    ) -> Vec<ToolCall> {
+        self.main_lane_before(session_id, before)
+            .find(|req| !req.tool_calls.is_empty())
+            .map(|req| req.tool_calls.clone())
+            .unwrap_or_default()
     }
 
     pub fn main_lane_tool_inputs(

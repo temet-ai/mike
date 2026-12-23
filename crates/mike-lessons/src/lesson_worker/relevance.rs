@@ -1,6 +1,7 @@
 use crate::store::persistence::knowledge_repo::KnowledgePersist as _;
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
 use std::collections::{HashMap, HashSet};
+use std::time::Duration;
 
 use uuid::Uuid;
 
@@ -14,7 +15,8 @@ use crate::store::persistence::{PersistError, PersistHandle};
 
 pub use crate::lesson_cache::outcome;
 
-const EMBED_NOW_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(1500);
+const EMBED_NOW_TIMEOUT: Duration = Duration::from_millis(1500);
+const EMBED_STEP_TIMEOUT: Duration = Duration::from_millis(300);
 const EARLIER_TURNS: i64 = 3;
 
 pub struct PromptNow<'a> {
@@ -135,10 +137,25 @@ pub async fn embed_now(
     }
     let model = model_at(service);
     let (query_ready, ()) = tokio::join!(
-        embed_query_now(relevance, service, &model, now.query),
+        embed_query_now(relevance, service, (&model, now.query), EMBED_NOW_TIMEOUT),
         note_state_now(relevance, service, &model, &now),
     );
     query_ready
+}
+
+pub async fn embed_step_now(
+    relevance: &LessonRelevance,
+    service: &EmbeddingService,
+    (query, step): (&str, &str),
+) {
+    if step.is_empty() || !service.is_available() {
+        return;
+    }
+    let model = model_at(service);
+    tokio::join!(
+        embed_query_now(relevance, service, (&model, query), EMBED_STEP_TIMEOUT),
+        embed_query_now(relevance, service, (&model, step), EMBED_STEP_TIMEOUT),
+    );
 }
 
 async fn note_state_now(
@@ -151,10 +168,8 @@ async fn note_state_now(
         return;
     };
     let wanted = WantedState::new(now.session, now.query, now.prompt);
-    if let Some(vector) = in_time(prompt_vector(service, model, now.prompt))
-        .await
-        .flatten()
-    {
+    let embedded = in_time(EMBED_NOW_TIMEOUT, prompt_vector(service, model, now.prompt)).await;
+    if let Some(vector) = embedded.flatten() {
         relevance.note_state(model, &wanted, &vector, earlier).await;
     }
 }
@@ -201,13 +216,13 @@ async fn note_pending_states(
 async fn embed_query_now(
     relevance: &LessonRelevance,
     service: &EmbeddingService,
-    model: &str,
-    query: &str,
+    (model, query): (&str, &str),
+    limit: Duration,
 ) -> bool {
     let Some((key, text)) = relevance.query_to_embed(query).await else {
         return true;
     };
-    let Some(vector) = in_time(service.embed_query(&text)).await else {
+    let Some(vector) = in_time(limit, service.embed_query(&text)).await else {
         return false;
     };
     relevance
@@ -215,13 +230,16 @@ async fn embed_query_now(
         .await
 }
 
-async fn in_time<T>(embed: impl Future<Output = Result<T, EmbedError>>) -> Option<T> {
-    tokio::time::timeout(EMBED_NOW_TIMEOUT, embed)
+async fn in_time<T>(
+    limit: Duration,
+    embed: impl Future<Output = Result<T, EmbedError>>,
+) -> Option<T> {
+    tokio::time::timeout(limit, embed)
         .await
         .map_err(|_| "no answer in time".to_owned())
         .and_then(|answer| answer.map_err(|error| error.to_string()))
         .inspect_err(|error| {
-            tracing::warn!(%error, "prompt not embedded; matching lessons by words");
+            tracing::warn!(%error, "text not embedded in time; matching lessons without its vector");
         })
         .ok()
 }

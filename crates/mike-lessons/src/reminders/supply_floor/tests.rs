@@ -100,7 +100,7 @@ fn state_carries_the_earlier_ask_and_the_end_of_the_assistant_action() {
 
 #[test]
 fn held_lessons_are_remembered_per_session() {
-    decided::remember("supply-floor-test-session", 0, &[], &[41]);
+    decided::remember("supply-floor-test-session", 0, "", (&[], &[41]));
     assert!(is_held("supply-floor-test-session", 41));
     assert!(!is_held("supply-floor-test-session", 42));
     assert!(!is_held("another-session", 41));

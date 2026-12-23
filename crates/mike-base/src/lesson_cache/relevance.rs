@@ -94,8 +94,23 @@ impl SessionAudience {
 pub struct Ask<'q> {
     pub session: &'q str,
     pub query: &'q str,
+    pub step: &'q str,
     pub limit: usize,
     pub audience: SessionAudience,
+}
+
+struct Cue {
+    key: String,
+    weights: HashMap<String, f32>,
+}
+
+impl Cue {
+    fn new(text: &str, documents: &[HashSet<String>]) -> Self {
+        Self {
+            key: fingerprint(text),
+            weights: query_weights(&terms(text), documents),
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -126,6 +141,7 @@ impl LessonRelevance {
         let Ask {
             session,
             query,
+            step,
             limit,
             audience,
         } = ask;
@@ -134,26 +150,26 @@ impl LessonRelevance {
         if let Some(state) = state.as_mut() {
             queue_query(state, session, &key, query);
         }
-        let semantic_ready = state
-            .as_deref()
-            .is_some_and(|state| state.queries.contains_key(&key));
-        let terms = terms(query);
-        let weights = query_weights(&terms, lessons);
+        let documents: Vec<_> = lessons.iter().map(|lesson| terms(&lesson.text)).collect();
+        let cues: Vec<Cue> = [query, step]
+            .into_iter()
+            .filter(|text| !text.is_empty())
+            .map(|text| Cue::new(text, &documents))
+            .collect();
+        let semantic_ready = !cues.is_empty()
+            && state
+                .as_deref()
+                .is_some_and(|state| cues.iter().all(|cue| state.queries.contains_key(&cue.key)));
         let mut ranked: Vec<_> = lessons
             .iter()
             .copied()
             .filter(|lesson| lesson.agent_id.is_none())
             .filter(|lesson| audience.admits(lesson))
             .filter(|lesson| !self.holdings.holds(session, lesson.id, lesson.revision))
-            .map(|lesson| {
-                (
-                    lesson,
-                    score(state.as_deref(), session, &key, &weights, lesson),
-                )
-            })
+            .map(|lesson| (lesson, score(state.as_deref(), &cues, lesson)))
             .collect();
         ranked.sort_by(|a, b| b.1.total_cmp(&a.1));
-        let floor = supply_floor(query, &ranked);
+        let floor = supply_floor(&cues, &ranked);
         let best_score = ranked.first().map(|(_, relevance)| *relevance);
         let above: Vec<_> = ranked
             .iter()
@@ -183,6 +199,14 @@ impl LessonRelevance {
         let key = fingerprint(query);
         queue_query(&mut state, session, &key, query);
         state.queries.contains_key(&key)
+    }
+
+    pub fn is_embedded(&self, text: &str) -> bool {
+        !text.is_empty()
+            && self
+                .state
+                .try_lock()
+                .is_ok_and(|state| state.queries.contains_key(&fingerprint(text)))
     }
 
     pub async fn query_to_embed(&self, query: &str) -> Option<(String, String)> {
@@ -359,8 +383,8 @@ fn within_budget<'a>(placed: &[Placed<'a>], limit: usize) -> Vec<Placed<'a>> {
         .collect()
 }
 
-fn supply_floor(query: &str, ranked: &[(&InjectableLesson, f32)]) -> f32 {
-    if query.is_empty() {
+fn supply_floor(cues: &[Cue], ranked: &[(&InjectableLesson, f32)]) -> f32 {
+    if cues.is_empty() {
         return f32::NEG_INFINITY;
     }
     let best = ranked.first().map_or(0.0, |(_, relevance)| *relevance);
@@ -387,8 +411,7 @@ fn terms(text: &str) -> HashSet<String> {
         .collect()
 }
 
-fn query_weights(query: &HashSet<String>, lessons: &[&InjectableLesson]) -> HashMap<String, f32> {
-    let documents: Vec<_> = lessons.iter().map(|lesson| terms(&lesson.text)).collect();
+fn query_weights(query: &HashSet<String>, documents: &[HashSet<String>]) -> HashMap<String, f32> {
     query
         .iter()
         .map(|word| {
@@ -402,30 +425,32 @@ fn query_weights(query: &HashSet<String>, lessons: &[&InjectableLesson]) -> Hash
         .collect()
 }
 
-fn score(
-    state: Option<&State>,
-    _session: &str,
-    key: &str,
-    query: &HashMap<String, f32>,
-    lesson: &InjectableLesson,
-) -> f32 {
+fn score(state: Option<&State>, cues: &[Cue], lesson: &InjectableLesson) -> f32 {
     let words = terms(&lesson.text);
-    let matching: f32 = query
+    let best = cues
+        .iter()
+        .map(|cue| matched(state, cue, &words, lesson.id))
+        .fold(0.0, f32::max);
+    best * state.map_or(1.0, |s| s.outcomes.weight(lesson.id))
+}
+
+fn matched(state: Option<&State>, cue: &Cue, words: &HashSet<String>, lesson_id: i64) -> f32 {
+    let matching: f32 = cue
+        .weights
         .iter()
         .filter(|(word, _)| words.contains(*word))
         .map(|(_, weight)| weight)
         .sum();
-    let total: f32 = query.values().sum();
+    let total: f32 = cue.weights.values().sum();
     let lexical = matching / total.max(1.0) / (1.0 + words.len() as f32 / 40.0);
     let semantic = state
-        .and_then(|s| Some((s.queries.get(key)?, s.documents.get(&lesson.id)?)))
+        .and_then(|s| Some((s.queries.get(&cue.key)?, s.documents.get(&lesson_id)?)))
         .map(|(query, document)| cosine(query, document));
-    let matched = match semantic {
+    match semantic {
         Some(meaning) if meaning >= SEMANTIC_FLOOR => lexical + meaning,
         Some(_) => 0.0,
         None => lexical,
-    };
-    matched * state.map_or(1.0, |s| s.outcomes.weight(lesson.id))
+    }
 }
 
 pub fn eligible_ids(snapshot: &LessonSnapshot) -> HashSet<i64> {

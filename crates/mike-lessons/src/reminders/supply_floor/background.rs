@@ -43,6 +43,7 @@ pub(super) fn schedule(
     let request_id = context.request_id;
     let text = context.text.to_owned();
     let earlier = context.earlier.clone();
+    let turn = context.turn.clone();
     let lessons: Vec<_> = lessons
         .iter()
         .map(|lesson| (lesson.id, lesson.kind.to_owned(), lesson.text.to_owned()))
@@ -86,6 +87,7 @@ pub(super) fn schedule(
             text: &text,
             earlier,
             defer: false,
+            turn,
         };
         let asking = Asking {
             session_id: Some(id),
@@ -93,7 +95,7 @@ pub(super) fn schedule(
             lessons: &fresh,
         };
         let kept = ask(&decider, &context, &asking).await;
-        decided::remember(session, context_id, &kept, &[]);
+        decided::remember(session, context_id, &context.turn, (&kept, &[]));
     });
 }
 

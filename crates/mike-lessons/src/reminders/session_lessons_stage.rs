@@ -6,9 +6,10 @@ use crate::held_blocks::BlockKey;
 use crate::lesson_delivery::audience;
 use crate::lesson_delivery::holdings::spawn_record_holdings;
 use crate::lesson_delivery::supply_tally::spawn_record_supply;
+use crate::lesson_worker::relevance::embed_step_now;
 use crate::pipeline::{RequestStage, StageBody, StageContext, is_session_own_lane};
 use crate::reminders::session_lessons::{SessionLessonsRequest, apply_session_lessons_counted};
-use crate::reminders::session_lessons_query::captured_prompts;
+use crate::reminders::session_lessons_query::{captured, conversation_ask};
 use crate::reminders::stage::{StageManifestCodes, record_outcome_without_body_change};
 use crate::reminders::{RemindersConfig, RemindersOutcome};
 use crate::wire::manifest::AppliedStage;
@@ -21,8 +22,6 @@ const SESSION_LESSONS_CODES: StageManifestCodes = StageManifestCodes {
     nothing_to_inject: "session_lessons_nothing_to_inject",
     source_finding_ids_are_lesson_ids: true,
 };
-
-const QUERY_PROMPTS: usize = 3;
 
 pub struct SessionLessonsStage;
 
@@ -128,7 +127,15 @@ impl RequestStage for SessionLessonsStage {
             .state
             .decider(crate::reminders::supply_floor::POINT)
             .map(crate::llm::decisions::point::Decider::inline);
-        let captured = captured_prompts(ctx, QUERY_PROMPTS).await;
+        let ask = conversation_ask(body.body(), &captured(ctx).await);
+        if ctx.is_tool_loop && ctx.project_id.is_some() {
+            embed_step_now(
+                &ctx.lesson_snapshot.relevance,
+                &ctx.state.embedding_service,
+                (&ask.query, &ask.step),
+            )
+            .await;
+        }
         let audience =
             audience::of_session(ctx.state.persist(), ctx.session_id, Some(ctx.cwd)).await;
         let counted = apply_session_lessons_counted(
@@ -145,7 +152,7 @@ impl RequestStage for SessionLessonsStage {
                 push_deps: &push_deps,
                 audience,
             },
-            &captured,
+            &ask,
             floor.as_ref(),
         )
         .await;

@@ -38,6 +38,7 @@ pub struct Context<'a> {
     pub text: &'a str,
     pub earlier: PromptContext,
     pub defer: bool,
+    pub turn: String,
 }
 
 impl<'a> Context<'a> {
@@ -52,8 +53,36 @@ impl<'a> Context<'a> {
             text,
             earlier: PromptContext::default(),
             defer: true,
+            turn: String::new(),
         }
     }
+
+    pub fn in_turn(self, prompts: &str) -> Self {
+        Self {
+            turn: turn_key(prompts),
+            ..self
+        }
+    }
+}
+
+fn turn_key(prompts: &str) -> String {
+    if prompts.is_empty() {
+        return String::new();
+    }
+    crate::wire::manifest::sha256_hex(prompts.as_bytes())
+}
+
+pub fn approved_in_turn<'a>(
+    session: &str,
+    prompts: &str,
+    lessons: &[&'a crate::lesson_cache::InjectableLesson],
+) -> Vec<&'a crate::lesson_cache::InjectableLesson> {
+    let turn = turn_key(prompts);
+    lessons
+        .iter()
+        .copied()
+        .filter(|lesson| decided::sent_for_turn(session, lesson.id, &turn))
+        .collect()
 }
 
 fn session_db_id(decider: &Decider, session: &str) -> Option<i64> {
@@ -190,8 +219,8 @@ async fn ask(decider: &Decider, context: &Context<'_>, asking: &Asking<'_, '_>) 
             decided::remember(
                 context.session,
                 asking.context_id,
-                &supply.keep,
-                &supply.hold,
+                &context.turn,
+                (&supply.keep, &supply.hold),
             );
             let applied = if supply.hold.is_empty() {
                 "sent"

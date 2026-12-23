@@ -1,20 +1,22 @@
 use serde::Deserialize;
 
+use super::tool_step::{ToolStep, newest_steps};
 use crate::memory_keeper::resolve_text::typed_words;
 use crate::pipeline::StageContext;
+use crate::types::ToolCall;
 use serde_json::value::RawValue;
 
 #[derive(Deserialize)]
-struct Conversation<'a> {
+pub struct Conversation<'a> {
     #[serde(borrow)]
-    messages: Vec<Message<'a>>,
+    pub messages: Vec<Message<'a>>,
 }
 
 #[derive(Deserialize)]
-struct Message<'a> {
-    role: &'a str,
+pub struct Message<'a> {
+    pub role: &'a str,
     #[serde(borrow)]
-    content: &'a RawValue,
+    pub content: &'a RawValue,
 }
 
 #[derive(Deserialize)]
@@ -33,16 +35,28 @@ struct Block {
 
 const QUERY_PROMPTS: usize = 3;
 
+#[derive(Debug, Default)]
+pub struct Captured {
+    pub prompts: Vec<String>,
+    pub calls: Vec<ToolCall>,
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct ConversationAsk {
     pub query: String,
     pub newest_prompt: String,
+    pub step: String,
 }
 
-pub fn conversation_ask(body: &[u8], captured: &[String]) -> ConversationAsk {
-    let (prompts, _) = recent_user_prompts(body, captured, QUERY_PROMPTS);
+pub fn conversation_ask(body: &[u8], captured: &Captured) -> ConversationAsk {
+    let Some(conversation) = parsed(body) else {
+        return ConversationAsk::default();
+    };
+    let prompts = prompts_in(&conversation, &captured.prompts, QUERY_PROMPTS);
     ConversationAsk {
         newest_prompt: prompts.first().map(|p| typed_words(p)).unwrap_or_default(),
         query: oldest_first(prompts),
+        step: newest_step(&conversation, &captured.calls),
     }
 }
 
@@ -51,15 +65,49 @@ pub fn conversation_query(body: &[u8], captured: &[String]) -> (String, usize) {
     (oldest_first(prompts), count)
 }
 
+pub fn latest_step_query(body: &[u8], captured: &[ToolCall]) -> String {
+    parsed(body).map_or_else(String::new, |conversation| {
+        newest_step(&conversation, captured)
+    })
+}
+
+pub fn turn_steps_query(body: &[u8], captured: &[ToolCall]) -> String {
+    let steps = parsed(body).map(|conversation| newest_steps(&conversation, captured, usize::MAX));
+    joined(steps.iter().flatten().map(ToolStep::full_text))
+}
+
+fn newest_step(conversation: &Conversation<'_>, captured: &[ToolCall]) -> String {
+    joined(
+        newest_steps(conversation, captured, 1)
+            .iter()
+            .map(ToolStep::text),
+    )
+}
+
+fn joined(texts: impl Iterator<Item = String>) -> String {
+    texts.collect::<Vec<_>>().join("\n")
+}
+
 fn oldest_first(mut prompts: Vec<String>) -> String {
     prompts.reverse();
     prompts.join("\n")
 }
 
+fn parsed(body: &[u8]) -> Option<Conversation<'_>> {
+    serde_json::from_slice(body).ok()
+}
+
 pub fn recent_user_prompts(body: &[u8], captured: &[String], limit: usize) -> (Vec<String>, usize) {
-    let Ok(conversation) = serde_json::from_slice::<Conversation<'_>>(body) else {
+    let Some(conversation) = parsed(body) else {
         return (Vec::new(), 0);
     };
+    (
+        prompts_in(&conversation, captured, limit),
+        conversation.messages.len(),
+    )
+}
+
+fn prompts_in(conversation: &Conversation<'_>, captured: &[String], limit: usize) -> Vec<String> {
     let mut prompts: Vec<String> = conversation
         .messages
         .iter()
@@ -76,7 +124,19 @@ pub fn recent_user_prompts(body: &[u8], captured: &[String], limit: usize) -> (V
             prompts.push(prompt.clone());
         }
     }
-    (prompts, conversation.messages.len())
+    prompts
+}
+
+pub async fn captured(ctx: &StageContext<'_>) -> Captured {
+    let store = ctx.state.store.read().await;
+    Captured {
+        prompts: store.main_lane_prompts(ctx.session_id, ctx.request_id, QUERY_PROMPTS),
+        calls: if ctx.is_tool_loop {
+            store.main_lane_newest_tool_calls(ctx.session_id, ctx.request_id)
+        } else {
+            Vec::new()
+        },
+    }
 }
 
 pub async fn captured_prompts(ctx: &StageContext<'_>, limit: usize) -> Vec<String> {

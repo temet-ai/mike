@@ -15,5 +15,8 @@ pub mod session_lessons_stage;
 #[cfg(test)]
 pub mod session_lessons_stage_tests;
 #[cfg(test)]
+pub mod session_lessons_step_tests;
+#[cfg(test)]
 pub mod session_lessons_tests;
 pub mod supply_floor;
+pub mod tool_step;

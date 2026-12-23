@@ -195,7 +195,7 @@ async fn above_floor(
         request_id: 0,
         text: &request.prompt,
         earlier,
-        defer: false,
+        ..Context::default()
     };
     let kept = supply_floor::apply(&decider, &context, &asked).await;
     chosen

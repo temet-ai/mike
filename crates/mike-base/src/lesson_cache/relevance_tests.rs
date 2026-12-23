@@ -5,6 +5,7 @@ fn op<'q>(session: &'q str, query: &'q str, limit: usize) -> Ask<'q> {
     Ask {
         session,
         query,
+        step: "",
         limit,
         audience: SessionAudience::Operator,
     }
@@ -274,6 +275,7 @@ fn chosen_ids(audience: SessionAudience) -> Vec<i64> {
             Ask {
                 session: "session",
                 query: "deploy check",
+                step: "",
                 limit: 5,
                 audience,
             },

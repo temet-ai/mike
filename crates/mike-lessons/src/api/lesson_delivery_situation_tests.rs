@@ -110,6 +110,7 @@ fn held_and_chosen(state: &AppState, session: &str, query: &str) -> (usize, usiz
     let ask = Ask {
         session,
         query,
+        step: "",
         limit: 5,
         audience: SessionAudience::Operator,
     };

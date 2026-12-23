@@ -54,6 +54,7 @@ fn select<'a>(
         Ask {
             session,
             query: QUERY,
+            step: "",
             limit: 5,
             audience: SessionAudience::Operator,
         },

@@ -128,6 +128,7 @@ pub fn select_counted(request: PromptLessons<'_>) -> PromptSelection {
         Ask {
             session: request.session_id,
             query: request.prompt,
+            step: "",
             limit: request.limit,
             audience: request.audience,
         },
@@ -184,6 +185,7 @@ pub fn catalog_for_prompt(
         Ask {
             session,
             query: prompt,
+            step: "",
             limit: 3,
             audience,
         },
