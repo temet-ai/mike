@@ -10,6 +10,7 @@ use super::{Tick, run_tick};
 use crate::config::ProxyConfig;
 use crate::feature_toggles::FeatureToggles;
 use crate::llm::link_state;
+use crate::machine_state::{Capability, CapabilityRow};
 use crate::state::AppState;
 use crate::state_store::LinkRow;
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
@@ -68,6 +69,13 @@ async fn run_tick_with_claude_failing_stores_jev_verdicts_and_keeps_the_rest_pen
 -> anyhow::Result<()> {
     let f = Fixture::boot().await?;
     super::rejudge_tests::admitted_while_claude_is_failing(&f).await?;
+    f.handle
+        .record_capabilities(&[CapabilityRow::new(
+            Capability::ClaudeCli,
+            false,
+            Some("no claude on this machine".to_owned()),
+        )])
+        .await?;
     let supplied = [
         lesson(f.lessons[0], "proxy", None),
         lesson(f.lessons[1], "proxy", None),

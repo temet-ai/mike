@@ -45,7 +45,7 @@ async fn tick(f: &Fixture, now: DateTime<Utc>) -> anyhow::Result<Vec<i64>> {
             LIVE_BATCH_LIMIT,
             now - Duration::days(LOOKBACK_DAYS),
             now,
-            &any_session(now),
+            &any_session(),
         )
         .await?
         .iter()
