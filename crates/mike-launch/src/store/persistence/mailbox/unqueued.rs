@@ -79,6 +79,7 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
                    LEFT JOIN sessions.sessions sender ON sender.id = m.from_session_id
                   WHERE recip.session_uuid = $1
                     AND m.sent_request_id IS NULL
+                    AND m.sent_at IS NULL
                     AND m.channel_delivered_at IS NULL
                     AND m.claimed_at IS NULL
                     AND m.consumed_at IS NULL
