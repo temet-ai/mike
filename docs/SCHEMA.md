@@ -637,7 +637,7 @@ writes hook output, with the sender that placed it. Written from a spawned task 
 has its id; read back for one session
 by `latest_held_blocks` (through `load_held_blocks`, before the stages run and in `/context`) when a
 session's thread root is not in memory after a restart, and by
-the Wright check `injection_repeats` (migration `20261204110001`; since `20261231219400` it leaves out a lesson or
+the Wright check `injection_repeats` (migration `20261204110001`; since `20261231227100` it leaves out a lesson or
 thread card that came again more than ten prompts after it was last delivered, which #737 allows). Every request id column holds a
 `requests.requests.id` (temet-ai/mike#642; migration `20261205061200` deleted the rows written
 before, which held the proxy's process counter). No foreign keys: the retention sweep deletes
@@ -806,7 +806,7 @@ sessions and rows expired more than an hour ago).
 | Column | Type | Purpose |
 |---|---|---|
 | `session_uuid` | `UUID NOT NULL` | |
-| `kind` | `TEXT NOT NULL` | `lesson_score`, `steer_debounce`, `verdict_deferred`, `roster_delivered`, `notices_seen`, `agent_lessons_client`, `agent_lessons_proxy`, `wake`, `filter_replay`, `client_take` (#631's), `lesson_decided`, `side_call_backoff` (#634, `20261216063404`), `lesson_choice` (#705, `20261231212403`: the rule that chose a lesson and its situation score, and since #736 its probability of use, fan and calibration), `supply_hold` (#737, `20261231219300`: the session's prompt count, and the prompt at which each lesson and thread card was last supplied) |
+| `kind` | `TEXT NOT NULL` | `lesson_score`, `steer_debounce`, `verdict_deferred`, `roster_delivered`, `notices_seen`, `agent_lessons_client`, `agent_lessons_proxy`, `wake`, `filter_replay`, `client_take` (#631's), `lesson_decided`, `side_call_backoff` (#634, `20261216063404`), `lesson_choice` (#705, `20261231212403`: the rule that chose a lesson and its situation score, and since #736 its probability of use, fan and calibration), `supply_hold` (#737, `20261231227000`: the session's prompt count, and the prompt at which each lesson and thread card was last supplied) |
 | `subkey` | `TEXT NOT NULL` | Per kind: lesson id, `<steerer_id>:<topic>`, item id, agent type, source kind, take id, `<context_id>:<lesson_id>` (`lesson_decided`), `roster` (`side_call_backoff`), or `''` (`supply_hold` among others) |
 | `value` | `JSONB NOT NULL` | |
 | `expires_at` | `TIMESTAMPTZ` | `wake` 5 min after the wake, `filter_replay` 1 h after last use, `verdict_deferred` the live item's lookback end (historical progress has no timer expiry) |
