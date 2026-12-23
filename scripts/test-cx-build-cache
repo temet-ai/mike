@@ -2,10 +2,11 @@
 # test-cx-build-cache — checks the MIKE_BUILD_CACHE=mbx opt-in of scripts/cx.
 #
 # It asks cx for the command line it would run (CX_PRINT_COMMAND=1) or the build
-# directory it would use (CX_PRINT_TARGET_DIR=1) and never runs a build. Without
+# directory it would use (CX_PRINT_TARGET_DIR=1). One part builds, a crate of one
+# line, to see two builds of one checkout wait for each other. Without
 # mbx installed, or with MIKE_BUILD_CACHE=cargo, the line is cargo's. With mbx
 # installed, check, clippy, test, nextest and build go through it into
-# target/mbx-<number> by default; build with MIKE_BUILD_IDENTITY=git stays on cargo.
+# target/mbx-1 by default; build with MIKE_BUILD_IDENTITY=git stays on cargo.
 # Heavy builds carry the nice/ionice prefix. MIKE_BUILD_CACHE=mbx forces mbx for the
 # subcommands it caches. Plain cargo never builds in an mbx directory.
 #
@@ -191,31 +192,15 @@ out="$(plain MBX_BIN="$fake" "$cx" +1.95.0 check 2>&1)"
   || chk fail "unset, mbx installed: a +toolchain prefix does not hide the subcommand"
 
 # The build directory: one path for every session, so the compiler's saved work stays usable,
-# and another one only while a build runs in the first.
+# also beside another build.
 d="$(plain MBX_BIN="$fake" MIKE_SESSION_ID=s1 bash -c "CX_PRINT_TARGET_DIR=1 '$cx' check" 2>&1 | tail -1)"
-[[ "$d" == "$root/target/mbx-"[0-9]* ]] \
-  && chk pass "unset, mbx installed: a build goes into target/mbx-<number>, whatever the session" \
-  || chk fail "unset, mbx installed: a build goes into target/mbx-<number> ($d)"
+[[ "$d" == "$root/target/mbx-1" ]] \
+  && chk pass "unset, mbx installed: a build goes into target/mbx-1, whatever the session" \
+  || chk fail "unset, mbx installed: a build goes into target/mbx-1 ($d)"
 d="$(plain MBX_BIN="$fake" CARGO_TARGET_DIR="$root/target" bash -c "CX_PRINT_TARGET_DIR=1 '$cx' check" 2>&1 | tail -1)"
-[[ "$d" == "$root/target/mbx-"[0-9]* ]] \
+[[ "$d" == "$root/target/mbx-1" ]] \
   && chk pass "unset, mbx installed: the Makefile's CARGO_TARGET_DIR=<checkout>/target does too" \
   || chk fail "unset, mbx installed: the Makefile's CARGO_TARGET_DIR=<checkout>/target does too ($d)"
-slot() { bash -c "source '$root/scripts/lib/preflight-toolchain.sh'; cx_mbx_slot '$T/slots'"; }
-mkdir -p "$T/slots/mbx-1"
-[[ "$(slot)" == mbx-1 ]] && chk pass "build directory: the first one when nothing builds" \
-  || chk fail "build directory: the first one when nothing builds ($(slot))"
-printf '#!/bin/sh\necho $$ > "$1"\nsleep 60 &\nwait\n' > "$T/cx"; chmod +x "$T/cx"
-"$T/cx" "$T/slots/mbx-1/.cx-builder" & builder=$!
-until [[ -s "$T/slots/mbx-1/.cx-builder" ]]; do sleep 0.05; done
-[[ "$(slot)" == mbx-2 ]] && chk pass "build directory: the next one while a build runs in the first" \
-  || chk fail "build directory: the next one while a build runs in the first ($(slot))"
-pkill -P "$builder"; wait "$builder" 2>/dev/null
-[[ "$(slot)" == mbx-1 ]] && chk pass "build directory: the first one again when that build has ended" \
-  || chk fail "build directory: the first one again when that build has ended ($(slot))"
-printf '%s\n' "$$" > "$T/slots/mbx-1/.cx-builder"
-got="$(bash -c "source '$root/scripts/lib/preflight-toolchain.sh'; ps() { echo sleep 60; }; cx_mbx_slot '$T/slots'")"
-[[ "$got" == mbx-1 ]] && chk pass "build directory: a process id that another program has now does not hold it" \
-  || chk fail "build directory: a process id that another program has now does not hold it ($got)"
 
 # Which builds compile from the compiler's saved work: cx itself, in a repository of its own, with
 # an mbx that says what it was told.
@@ -243,14 +228,140 @@ told "mbx-1 0" 0 "the first build in a checkout goes to the shared store whole"
 told "mbx-1 1" 0 "an edit after it compiles from saved work"
 commit "the branch's own"
 told "mbx-1 1" 0 "so does the build after a commit of the branch's own"
-"$T/cx" "$repo/target/mbx-1/.cx-builder" & builder=$!
-until grep -qx "$builder" "$repo/target/mbx-1/.cx-builder"; do sleep 0.05; done
-told "mbx-2 0" 0 "a build beside another one leaves it alone"
-pkill -P "$builder"; wait "$builder" 2>/dev/null
 take_main_in
 told "mbx-1 0" 101 "the first build after main was taken in goes to the shared store whole"
 told "mbx-1 0" 100 "so does the next one when that stopped on a compile error"
 told "mbx-1 1" 0 "tests that failed do not hold it back"
+
+# Two builds of one checkout at the same time, with cargo itself behind a stand-in for mbx. The first
+# one's rustc waits while $T/hold1 exists, the second's while $T/hold2 does, and each writes a line.
+printf '[package]\nname = "one"\nversion = "0.1.0"\nedition = "2024"\n' > "$repo/Cargo.toml"
+mkdir -p "$repo/src" && echo 'pub fn n() {}' > "$repo/src/lib.rs"
+printf '#!/bin/sh\nexec cargo "$@"\n' > "$T/mbx-cargo"
+cat > "$T/rustc" <<EOF
+#!/usr/bin/env bash
+if [[ " \$* " == *" --crate-name one "* ]]; then
+  echo compiled >> "$T/compiled"
+  hold="$T/hold\$(wc -l < "$T/compiled" | tr -d ' ')"
+  while [[ -e "\$hold" ]]; do sleep 0.05; done
+fi
+exec "$(rustup which rustc 2>/dev/null || command -v rustc)" "\$@"
+EOF
+chmod +x "$T/mbx-cargo" "$T/rustc"
+rm -rf "$repo/target"
+# session <name>: one build of the checkout; its output is in $T/<name>.out
+session() {
+  env -u MIKE_BUILD_CACHE -u CARGO_TARGET_DIR -u MIKE_BUILD_IDENTITY BUILD_GATE_HELD=1 CX_NO_SWEEP=1 \
+    MBX_CACHE_DIR="$T/store" MBX_BIN="$T/mbx-cargo" RUSTC="$T/rustc" CLAUDE_CODE_SESSION_ID="$1" \
+    "$repo/scripts/cx" build > "$T/$1.out" 2>&1
+}
+touch "$T/hold1"
+session first & first=$!
+for ((i = 0; i < 600; i++)); do [[ -s "$T/compiled" ]] && break; sleep 0.05; done
+session second & second=$!
+for ((i = 0; i < 600; i++)); do grep -q "waiting for file lock on build directory" "$T/second.out" && break; sleep 0.05; done
+kill -0 "$second" 2>/dev/null && grep -q "waiting for file lock on build directory" "$T/second.out" \
+  && chk pass "two builds at once: the second waits for the first, and says so" \
+  || chk fail "two builds at once: the second waits for the first, and says so ($(tail -2 "$T/second.out"))"
+rm "$T/hold1"
+wait "$first"; one=$?
+wait "$second"; two=$?
+got="$one $two, $(wc -l < "$T/compiled" | tr -d ' ') compiled, in $(cd "$repo/target" && echo mbx-*)"
+[[ "$got" == "0 0, 1 compiled, in mbx-1" ]] \
+  && chk pass "two builds at once: the second finds the first one's files built, in the same directory" \
+  || chk fail "two builds at once: the second finds the first one's files built, in the same directory ($got)"
+
+# The same beside a stand-in for the build gate with two places. A place is a directory with the name of
+# the session that has it. Two builds wait for a third: they must leave their places to other checkouts
+# and still both get their turn. The gate lets a build that is inside another one pass (BUILD_GATE_HELD).
+cat > "$T/gate.sh" <<EOF
+heavy_build_is_heavy() { [[ " check clippy build test nextest " == *" \$1 "* ]]; }
+heavy_build_jobs() { echo 1; }
+heavy_build_priority() { printf '%s\n' nice -n 19; }
+heavy_build_acquire() {
+  [[ -n "\${BUILD_GATE_HELD:-}" ]] && return 0
+  until mkdir "$T/place1" 2>/dev/null && place="$T/place1" || { mkdir "$T/place2" 2>/dev/null && place="$T/place2"; }; do
+    sleep 0.05
+  done
+  touch "\$place/\$CLAUDE_CODE_SESSION_ID"
+  echo "\$CLAUDE_CODE_SESSION_ID" >> "$T/turns"
+  export BUILD_GATE_HELD=\$\$
+}
+heavy_build_release() { [[ -z "\${place:-}" ]] || rm -r "\$place"; place=""; }
+EOF
+gated() {
+  env -u MIKE_BUILD_CACHE -u CARGO_TARGET_DIR -u MIKE_BUILD_IDENTITY -u BUILD_GATE_HELD BUILD_GATE_LIB="$T/gate.sh" \
+    CX_NO_SWEEP=1 MBX_CACHE_DIR="$T/store" MBX_BIN="$T/mbx-cargo" RUSTC="$T/rustc" CLAUDE_CODE_SESSION_ID="$1" \
+    "$repo/scripts/cx" "${@:2}" > "$T/$1.out" 2>&1
+}
+# waiting: how many builds wait for the checkout's lock, as ps shows them
+waiting() { ps -A -o args= | grep -cxF "flock $repo/target/mbx-1/debug/.cargo-lock true"; }
+if command -v flock >/dev/null 2>&1; then
+  echo 'pub fn n() -> u32 { 1 }' > "$repo/src/lib.rs"
+  : > "$T/compiled"; touch "$T/hold1" "$T/hold2"
+  gated a build & a=$!
+  for ((i = 0; i < 600; i++)); do [[ -s "$T/compiled" ]] && break; sleep 0.05; done
+  gated b build & b=$!
+  gated c build & c=$!
+  for ((i = 0; i < 200; i++)); do [[ "$(waiting)" == 2 ]] && break; sleep 0.05; done
+  # places: who holds one
+  places() { (cd "$T" && printf '%s ' place*/* | sed 's#place[12]/##g'); }
+  got="$(waiting) wait, places: $(places)"
+  [[ "$got" == "2 wait, places: a " ]] \
+    && chk pass "build gate: a build that waits for another one in its checkout holds no place, and ps shows its wait" \
+    || chk fail "build gate: a build that waits for another one in its checkout holds no place, and ps shows its wait ($got)"
+  grep -q "cx: waits for the build in $repo/target/mbx-1/debug, without a place" "$T/b.out" \
+    && chk pass "build gate: the waiting build says what it waits for" \
+    || chk fail "build gate: the waiting build says what it waits for ($(tail -2 "$T/b.out"))"
+  # An edit while they wait, so that the next turn has something to compile. Both wake when the first
+  # build ends, and the one that does not get the turn must not hold a place either.
+  echo 'pub fn n() -> u32 { 2 }' > "$repo/src/lib.rs"
+  rm "$T/hold1"
+  wait "$a"; one=$?
+  for ((i = 0; i < 600; i++)); do [[ "$(wc -l < "$T/compiled")" -ge 2 ]] && break; sleep 0.05; done
+  for ((i = 0; i < 100; i++)); do [[ "$(waiting)" == 1 ]] && break; sleep 0.05; done
+  got="$(waiting) wait, $(places | wc -w | tr -d ' ') place taken"
+  [[ "$got" == "1 wait, 1 place taken" ]] \
+    && chk pass "build gate: when two that waited wake together, one builds and the other gives its place back again" \
+    || chk fail "build gate: when two that waited wake together, one builds and the other gives its place back again ($got)"
+  rm "$T/hold2"
+  wait "$b"; two=$?
+  wait "$c"; three=$?
+  got="$one $two $three, $(wc -l < "$T/compiled" | tr -d ' ') compiled, places left: $(ls -d "$T"/place* 2>/dev/null)"
+  got+="$(for s in a b c; do printf ', %s %s' "$s" "$(( $(grep -cx "$s" "$T/turns") > 1 ))"; done)"
+  [[ "$got" == "0 0 0, 2 compiled, places left: , a 0, b 1, c 1" ]] \
+    && chk pass "build gate: two builds that wait both ask for a place again and get their turn" \
+    || chk fail "build gate: two builds that wait both ask for a place again and get their turn ($got)"
+  # A session that has nothing to compile holds cargo's lock for some 25 ms and then runs its tests, for as
+  # long as $T/testing exists. Another build must get through meanwhile: at once when cx saw that lock, and
+  # after ten seconds when it did not.
+  printf '#[test]\nfn t() { while std::path::Path::new("%s").exists() { std::thread::sleep(std::time::Duration::from_millis(20)); } }\n' \
+    "$T/testing" >> "$repo/src/lib.rs"
+  gated a test; gated b build
+  touch "$T/testing"
+  gated a test & a=$!
+  for ((i = 0; i < 600; i++)); do grep -q "Running unittests" "$T/a.out" && break; sleep 0.05; done
+  gated b build & b=$!
+  for ((i = 0; i < 300; i++)); do kill -0 "$b" 2>/dev/null || break; sleep 0.05; done
+  kill -0 "$b" 2>/dev/null && got="still waits after 15 s" || got="done"
+  kill -0 "$a" 2>/dev/null && got+=", tests running" || got+=", tests over"
+  rm "$T/testing"
+  wait "$a"; one=$?
+  wait "$b"; two=$?
+  [[ "$got $one $two" == "done, tests running 0 0" ]] \
+    && chk pass "build gate: a build does not wait for the tests of a session that had nothing to compile" \
+    || chk fail "build gate: a build does not wait for the tests of a session that had nothing to compile ($got $one $two)"
+  # Only a build of the same profile holds the lock this one needs.
+  got="$(source "$root/scripts/lib/preflight-toolchain.sh"
+    for args in "check" "test --release" "build -r" "clippy --profile=dist" "build --profile dev" "nextest run --profile db" \
+      "nextest run --cargo-profile release" "test -- --release"; do cx_profile_dir $args; done | tr '\n' ' ')"
+  [[ "$got" == "debug release release dist debug debug release debug " ]] \
+    && chk pass "build gate: the lock is the one of the profile that is built" \
+    || chk fail "build gate: the lock is the one of the profile that is built ($got)"
+else
+  chk pass "build gate: skipped, flock is not installed (the Mac has one place, so two builds never meet)"
+fi
+
 out="$(plain MBX_BIN="$fake" CARGO_TARGET_DIR=target/fleet-check "$cx" check 2>&1)"
 [[ "$(first_of "$out")" == cargo ]] \
   && chk pass "unset, mbx installed: another named build directory keeps cargo" \
