@@ -179,6 +179,59 @@ impl World {
         Ok(())
     }
 
+    async fn answers_are_locked(&self) -> anyhow::Result<sqlx::Transaction<'_, sqlx::Postgres>> {
+        let persist = self
+            .state
+            .persist()
+            .ok_or_else(|| anyhow::anyhow!("no database"))?;
+        let mut held = persist.pool().begin().await?;
+        sqlx::query("LOCK TABLE eval.repeat_pair_answers IN ACCESS EXCLUSIVE MODE")
+            .execute(&mut *held)
+            .await?;
+        Ok(held)
+    }
+
+    async fn last_result_is_of_another_version(&self) -> anyhow::Result<()> {
+        let persist = self
+            .state
+            .persist()
+            .ok_or_else(|| anyhow::anyhow!("no database"))?;
+        sqlx::query("UPDATE eval.repeat_results SET result = '{\"weeks\": 12}'")
+            .execute(persist.pool())
+            .await?;
+        Ok(())
+    }
+
+    async fn kept_turns(&self) -> anyhow::Result<Option<i64>> {
+        let persist = self
+            .state
+            .persist()
+            .ok_or_else(|| anyhow::anyhow!("no database"))?;
+        Ok(
+            sqlx::query_scalar("SELECT (result ->> 'turns')::bigint FROM eval.repeat_results")
+                .fetch_one(persist.pool())
+                .await?,
+        )
+    }
+
+    async fn pairs_asked(&self) -> Vec<Vec<String>> {
+        self.jev
+            .received_requests()
+            .await
+            .unwrap_or_default()
+            .iter()
+            .map(|request| {
+                let body: Value = serde_json::from_slice(&request.body).unwrap_or_default();
+                let pairs = body["state"]["pairs"].as_array().cloned();
+                pairs
+                    .unwrap_or_default()
+                    .iter()
+                    .map(Value::to_string)
+                    .collect()
+            })
+            .collect()
+    }
+
     async fn model_calls(&self) -> usize {
         self.jev.received_requests().await.unwrap_or_default().len()
     }
@@ -259,13 +312,16 @@ async fn pair_judged_once_is_not_judged_again() -> anyhow::Result<()> {
 
     page(&world.state, 12).await?;
     settled(&world.state).await;
-    page(&world.state, 11).await?;
+    world.last_result_ages_by_two_days().await?;
+    page(&world.state, 12).await?;
     settled(&world.state).await;
-    let shown = page(&world.state, 11).await?;
+    let renewed = page(&world.state, 12).await?;
+    let of_eleven_weeks = page(&world.state, 11).await?;
     let calls = world.model_calls().await;
     world.close().await?;
 
-    assert_eq!(shown["groups"][0]["n"], 3);
+    assert_eq!(renewed["groups"][0]["n"], 3);
+    assert_eq!(of_eleven_weeks["groups"][0]["n"], 3);
     assert_eq!(calls, 1);
     Ok(())
 }
@@ -283,21 +339,22 @@ async fn old_result_is_shown_at_once_and_renewed_by_one_of_two_mikes() -> anyhow
         .await?;
     world.last_result_ages_by_two_days().await?;
 
+    let renewals_wait = world.answers_are_locked().await?;
     let (here, there) = tokio::try_join!(page(&world.state, 12), page(&other, 12))?;
+    renewals_wait.commit().await?;
     settled(&world.state).await;
     settled(&other).await;
     let renewed = page(&other, 12).await?;
     settled(&other).await;
-    let calls = world.model_calls().await;
+    let asked = world.pairs_asked().await;
     world.close().await?;
 
     assert_eq!(here["groups"][0]["n"], 3);
     assert_eq!(here["computed_at"], there["computed_at"]);
     assert_eq!(renewed["groups"][0]["n"], 4);
-    assert_eq!(
-        calls, 2,
-        "one call for the first three messages, one for the new one"
-    );
+    assert_eq!(asked.len(), 2, "one call before the new message, one after");
+    assert_eq!(asked[1].len(), 1);
+    assert!(asked[1][0].contains("keep the log to one page"));
     Ok(())
 }
 
@@ -345,5 +402,24 @@ async fn answers_in_shadow_mode_are_kept_and_change_no_group() -> anyhow::Result
 
     assert_eq!(kept, (2, 2));
     assert_eq!(shown["groups"], json!([]));
+    Ok(())
+}
+
+#[tokio::test]
+async fn result_of_another_version_is_renewed_at_once() -> anyhow::Result<()> {
+    let Some(world) = World::with_three_messages(Model::default()).await? else {
+        return Ok(());
+    };
+    page(&world.state, 12).await?;
+    settled(&world.state).await;
+    world.last_result_is_of_another_version().await?;
+
+    let meanwhile = page(&world.state, 12).await?;
+    settled(&world.state).await;
+    let kept = world.kept_turns().await?;
+    world.close().await?;
+
+    assert_eq!(meanwhile["groups"][0]["n"], 3);
+    assert_eq!(kept, Some(3));
     Ok(())
 }
