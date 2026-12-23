@@ -6132,7 +6132,7 @@ Migration `20261014150000_threshold_pass_runs.sql` added `fire`, `weighted_by_so
 
 ### `steering.threshold_pass_runs`
 
-Added in migration `20261014150000_threshold_pass_runs.sql`. One row per `eval.rollups` generation the threshold pass handled, written whether or not the pass wrote threshold rows, so a silent pass is visible with SQL; no route or page reads the table. `outcome` is `wrote` (rows written with labels counted), `no_labels` (rows written, no label counted), `mode_off` (`guard.threshold.mode` is off, rows written with decision `mode_off`), `no_calibration_rows` (no steerer to calibrate, so no row written) or `error` (the pass failed; `attempts` counts the tries and `detail.error` holds the last message). `n_by_source` holds the labelled fires counted per `fire:<steerer>` and per label source before weighting.
+Added in migration `20261014150000_threshold_pass_runs.sql`; nothing writes or reads it since the pass stopped recording its runs, and the rows it holds stay. One row per `eval.rollups` generation the threshold pass handled, written whether or not the pass wrote threshold rows. `outcome` is `wrote` (rows written with labels counted), `no_labels` (rows written, no label counted), `mode_off` (`guard.threshold.mode` is off, rows written with decision `mode_off`), `no_calibration_rows` (no steerer to calibrate, so no row written) or `error` (the pass failed; `attempts` counts the tries and `detail.error` holds the last message). `n_by_source` holds the labelled fires counted per `fire:<steerer>` and per label source before weighting.
 
 | Column | Definition |
 |---|---|

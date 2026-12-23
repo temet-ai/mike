@@ -120,10 +120,6 @@ impl StageBody {
         });
     }
 
-    pub fn decline_with(&mut self, unchanged: UnchangedStage<'_>) {
-        self.manifest.record_unchanged_with(unchanged);
-    }
-
     fn stamp_duration_since(&mut self, first: usize, started: std::time::Instant) {
         let micros = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
         self.manifest.stamp_duration_since(first, micros);
