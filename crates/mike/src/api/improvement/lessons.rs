@@ -14,6 +14,7 @@ use crate::eval::labels;
 use crate::state::AppState;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::eval_labels::{GoldEntry, GoldWrite, Subject};
+use crate::store::persistence::improvement::effect::EFFECT_WINDOW_DAYS;
 use crate::store::persistence::improvement::interval::READ_POINT_N;
 use crate::store::persistence::lessons::cases::MAX_CASES;
 use crate::store::persistence::lessons::proposals::ProposalError;
@@ -79,6 +80,7 @@ pub(crate) struct LessonDetail {
     decision: LessonDecision,
     effect: Option<EffectView>,
     measured_from: i64,
+    measured_days: i32,
     outcomes: LessonOutcome,
     #[serde(flatten)]
     retirement: LessonRetirement,
@@ -182,6 +184,7 @@ pub(crate) async fn get_candidate(State(state): State<AppState>, Path(id): Path<
     let detail = LessonDetail {
         behind,
         measured_from: READ_POINT_N,
+        measured_days: EFFECT_WINDOW_DAYS,
         reinforcements: lesson_reinforcements(persist, id).await,
         injections: lesson_injections(persist, id).await,
         decision: lesson_decision(persist, id).await,

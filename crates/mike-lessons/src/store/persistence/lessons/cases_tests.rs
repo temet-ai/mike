@@ -48,7 +48,8 @@ async fn cases(fx: &Fixture, lesson: i64, limit: i64) -> anyhow::Result<LessonCa
 }
 
 #[tokio::test]
-async fn lesson_cases_gives_every_turn_whole_the_fullest_first() -> anyhow::Result<()> {
+async fn lesson_cases_gives_every_turn_whole_and_without_any_the_one_the_lesson_names()
+-> anyhow::Result<()> {
     let Some(fx) = fixture(0.9, "resolved", true).await? else {
         return Ok(());
     };
@@ -89,28 +90,18 @@ async fn lesson_cases_gives_every_turn_whole_the_fullest_first() -> anyhow::Resu
 
     let newest = cases(&fx, lesson, 1).await?;
     assert_eq!((newest.cases.len(), newest.cases_left_out), (1, 2));
-    fx.db.cleanup().await?;
-    Ok(())
-}
 
-#[tokio::test]
-async fn lesson_cases_without_evidence_is_the_turn_the_lesson_names() -> anyhow::Result<()> {
-    let Some(fx) = fixture(0.9, "resolved", true).await? else {
-        return Ok(());
-    };
-    let lesson = create_test_lesson(&fx, "Say which pages changed.").await?;
     sqlx::query("DELETE FROM memory.lesson_proposal_evidence WHERE lesson_id = $1")
         .bind(lesson)
         .execute(fx.handle.pool())
         .await?;
-
-    let found = cases(&fx, lesson, MAX_CASES).await?;
-    assert_eq!(found.cases.len(), 1);
+    let named = cases(&fx, lesson, MAX_CASES).await?;
+    assert_eq!((named.cases.len(), named.cases_left_out), (1, 0));
     assert_eq!(
-        (found.cases[0].kind, found.cases[0].turn_id),
+        (named.cases[0].kind, named.cases[0].turn_id),
         (CaseKind::Turn, fx.turn_id)
     );
-    assert_eq!(found.cases[0].said, None);
+    assert_eq!(named.cases[0].said, None);
     assert_eq!(cases(&fx, 0, MAX_CASES).await?.cases, vec![]);
     fx.db.cleanup().await?;
     Ok(())

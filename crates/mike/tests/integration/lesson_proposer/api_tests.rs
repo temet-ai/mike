@@ -174,6 +174,7 @@ async fn approve_sets_stage_daily_and_the_lesson_says_so() -> anyhow::Result<()>
     assert!(lesson["went_live_at"].is_string(), "{lesson}");
     assert_eq!(lesson["archived_at"], Value::Null);
     assert_eq!(lesson["measured_from"], 20);
+    assert_eq!(lesson["measured_days"], 14);
     assert_eq!(lesson["injections"]["count"], 2);
     assert_eq!(lesson["injections"]["sessions"], 1);
     assert_eq!(lesson["cases_left_out"], 0);

@@ -125,14 +125,14 @@ export const EFFECT_NOT_ENOUGH_DATA: EffectResult = {
 	n: 12,
 	nBefore: 38,
 	nAfter: 12,
-	readPoint: 30
+	readPoint: 20
 };
 
 export const EFFECT_FEWER_CORRECTIONS: EffectResult = {
 	status: 'measured',
-	before: { sharePct: 27, n: 96, windowDays: 28 },
-	after: { sharePct: 14, n: 88, windowDays: 28 },
-	readPoint: 30,
+	before: { sharePct: 27, n: 96, windowDays: 14 },
+	after: { sharePct: 14, n: 88, windowDays: 14 },
+	readPoint: 20,
 	ciLowPct: 3,
 	ciHighPct: 19,
 	verdict: 'fewer_corrections'
@@ -140,9 +140,9 @@ export const EFFECT_FEWER_CORRECTIONS: EffectResult = {
 
 export const EFFECT_NO_CHANGE: EffectResult = {
 	status: 'measured',
-	before: { sharePct: 22, n: 60, windowDays: 28 },
-	after: { sharePct: 21, n: 55, windowDays: 28 },
-	readPoint: 30,
+	before: { sharePct: 22, n: 60, windowDays: 14 },
+	after: { sharePct: 21, n: 55, windowDays: 14 },
+	readPoint: 20,
 	ciLowPct: -8,
 	ciHighPct: 6,
 	verdict: 'no_change_seen'
@@ -183,7 +183,7 @@ export const ACTION_EFFECTS: ActionEffectItem[] = [
 		scope: 'every project',
 		decidedAt: '2026-09-24T15:30:00Z',
 		href: '/sessions/improvement/lessons/69',
-		effect: { status: 'not_enough_data', n: 4, nBefore: 41, nAfter: 4, readPoint: 30 }
+		effect: { status: 'not_enough_data', n: 4, nBefore: 41, nAfter: 4, readPoint: 20 }
 	},
 	{
 		kind: 'lesson',
@@ -420,6 +420,7 @@ export const LESSON_DETAIL_RAW: LessonDetail = {
 	archivedReason: null,
 	effect: null,
 	measuredFrom: 20,
+	measuredDays: 14,
 	outcomes: { judged: 0, used: 0, correctedAnyway: 0, ignored: 0 },
 	retirement: null
 };
@@ -429,21 +430,26 @@ export const LESSON_DETAIL_LIVE: LessonDetail = {
 	id: 68,
 	text: 'Never claim a fix is verified without re-running the failing test.',
 	stage: 'daily',
+	createdAt: '2026-09-19T14:20:00Z',
 	evidenceCount: 2,
 	cases: [
-		CORRECTION_CASE,
 		sessionCase(
 			'correction',
 			305,
-			'2026-09-22T08:00:00Z',
+			'2026-09-19T14:05:00Z',
 			'night-watch-notes',
 			'Confirm the retention sweep',
 			{
 				asks: 'Run the sweep once and tell me what it removed.',
 				answer: 'The sweep passed.',
-				said: 'You said this passed but the log shows it never ran.'
+				said: 'You said this passed but the log shows it never ran. Run it again, and quote the line that says what it removed.'
 			}
-		)
+		),
+		sessionCase('correction', 388, '2026-09-24T08:30:00Z', 'tide-tables', 'Round to whole feet', {
+			asks: 'The rounding test fails for low water. Fix it.',
+			answer: 'Fixed: low water now rounds **down**.',
+			said: 'It still fails here. Did you run it?'
+		})
 	],
 	sessionCount: 14,
 	wentLiveAt: '2026-09-20T07:15:00Z',

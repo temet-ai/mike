@@ -16,7 +16,11 @@ describe('stateLine', () => {
 		[LESSON_DETAIL_RAW, 'waiting', /^Read where it came from, then approve it/],
 		[LESSON_DETAIL_LIVE, 'approved', /^You approved it on \d+ Sep.*, and sessions get it\./],
 		[LESSON_DETAIL_FROM_FINDS, 'approved', /^The judge approved it by itself on \d+ Dec/],
-		[LESSON_DETAIL_RETIRED, 'retired', /No session has been sent it since \d+ Nov/],
+		[
+			LESSON_DETAIL_RETIRED,
+			'retired',
+			/A newer lesson replaced it on \d+ Nov.*, so no session gets it/
+		],
 		[LESSON_DETAIL_REJECTED, 'rejected', /^You rejected it on \d+ Sep.*, so no session gets it\.$/],
 		[LESSON_DETAIL_ARCHIVED, 'archived', /because another lesson says the same, so no session/]
 	] as const)('says what lesson %# is and what can be done in it', (lesson, state, line) => {
@@ -35,6 +39,13 @@ describe('stateLine', () => {
 		for (const lesson of decided) expect(stateLine(lesson)).not.toMatch(/approve it|reject it/);
 	});
 
+	it('says why sessions no longer get a lesson that did not help', () => {
+		const { retirement } = LESSON_DETAIL_RETIRED;
+		expect(
+			stateLine({ ...LESSON_DETAIL_RETIRED, retirement: { ...retirement!, kind: 'outcome' } })
+		).toMatch(/Its judged uses spoke against it, so no session has got it since \d+ Nov/);
+	});
+
 	it('leaves out a day or a reason that was not recorded', () => {
 		expect(
 			stateLine({ ...LESSON_DETAIL_LIVE, id: 5, source: 'directive', approvedBy: null })
@@ -48,14 +59,15 @@ describe('stateLine', () => {
 describe('supplyLine', () => {
 	it('counts sessions and judged uses, and says from how many the effect is shown', () => {
 		expect(supplyLine(LESSON_DETAIL_FROM_FINDS)).toMatch(
-			/^Sent to 1 session since \d+ Dec( \d{4})?, \d\d:\d\d, with 0 judged uses\. Its effect shows once 20 turns before it went live and 20 after are judged; so far 36 and 2\.$/
+			/^Sent to 1 session since \d+ Dec( \d{4})?, \d\d:\d\d, with 0 judged uses\. Its effect on the project shows once 20 turns from the 14 days before and 20 from the 14 days after are judged; so far 36 and 2\.$/
 		);
 		expect(supplyLine({ ...LESSON_DETAIL_FROM_FINDS, effect: { status: 'not_computed' } })).toMatch(
 			/; none counted yet\.$/
 		);
 	});
 
-	it('stops at the counts once the effect itself is on the page', () => {
+	it('stops at the counts once the effect is on the page or nothing more can come', () => {
+		expect(supplyLine(LESSON_DETAIL_RETIRED)).toMatch(/, with 12 judged uses\.$/);
 		expect(supplyLine(LESSON_DETAIL_LIVE)).toMatch(
 			/^Sent to 14 sessions .*, with 9 judged uses\.$/
 		);

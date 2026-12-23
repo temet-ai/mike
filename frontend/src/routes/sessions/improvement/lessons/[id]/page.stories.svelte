@@ -19,6 +19,14 @@
 		return { id: lesson.id, lesson, error: null };
 	}
 
+	/** Both corrections were given while one turn ran, so they name the same turn. */
+	const OF_ONE_TURN_AND_OLDER: LessonDetail = {
+		...LESSON_DETAIL_LIVE,
+		evidenceCount: 5,
+		cases: LESSON_DETAIL_LIVE.cases.map((one) => ({ ...one, turn_id: 305 })),
+		casesLeftOut: 3
+	};
+
 	const RAW_TIME = /\d{4}-\d\d-\d\dT\d\d:/;
 
 	async function expectWrittenForPeople(page: HTMLElement): Promise<void> {
@@ -152,17 +160,19 @@
 		await expect(
 			canvas.getByRole('heading', { level: 1, name: 'Approved lesson, no longer sent' })
 		).toBeInTheDocument();
-		await expect(canvas.getByText(/No session has been sent it since/)).toBeInTheDocument();
+		await expect(
+			canvas.getByText(/A newer lesson replaced it on .*, so no session gets it/)
+		).toBeInTheDocument();
 		await expect(
 			canvas.getByRole('heading', { level: 2, name: 'Since it went live' })
 		).toBeInTheDocument();
 		await expect(canvas.getByTestId('lesson-supply')).toHaveTextContent('with 12 judged uses.');
+		await expect(canvas.queryByText(/Its effect on the project/)).not.toBeInTheDocument();
 		const outcomes = canvas.getByTestId('lesson-outcomes');
 		await expect(outcomes).toHaveTextContent('Followed in 1, corrected anyway in 2, ignored in 9.');
 		const retired = canvas.getByTestId('lesson-retired');
-		await expect(retired).toHaveTextContent(/Superseded: no longer supplied\./);
+		await expect(retired).toHaveTextContent(/^No longer sent: /);
 		await expect(retired).toHaveTextContent(/Contradicted by the newer lesson 68/);
-		await expect(retired).toHaveTextContent(/Search still finds it\./);
 		await expect(
 			within(retired).getByRole('link', { name: 'Read the newer lesson' })
 		).toHaveAttribute('href', '/sessions/improvement/lessons/68');
@@ -194,7 +204,7 @@
 
 		const live = formatDayClock(LESSON_DETAIL_FROM_FINDS.wentLiveAt);
 		await expect(canvas.getByTestId('lesson-supply')).toHaveTextContent(
-			`Sent to 1 session since ${live}, with 0 judged uses. Its effect shows once 20 turns before it went live and 20 after are judged; so far 36 and 2.`
+			`Sent to 1 session since ${live}, with 0 judged uses. Its effect on the project shows once 20 turns from the 14 days before and 20 from the 14 days after are judged; so far 36 and 2.`
 		);
 		await expect(canvas.getByText(/^The judge approved it by itself on /)).toBeInTheDocument();
 		await expect(canvas.queryByRole('heading', { name: 'Decide' })).not.toBeInTheDocument();
@@ -207,7 +217,7 @@
 
 <Story
 	name="Approved"
-	args={{ data: pageOf({ ...LESSON_DETAIL_LIVE, casesLeftOut: 3 }) }}
+	args={{ data: pageOf(OF_ONE_TURN_AND_OLDER) }}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await expect(
@@ -218,6 +228,7 @@
 		).toBeInTheDocument();
 		await expect(canvas.queryByText(/then approve it/)).not.toBeInTheDocument();
 		await expect(canvas.queryByRole('heading', { name: 'Decide' })).not.toBeInTheDocument();
+		await expect(within(canvas.getByTestId('lesson-cases')).getAllByRole('button')).toHaveLength(2);
 		await expect(canvas.getByTestId('lesson-cases-left-out')).toHaveTextContent(
 			'3 older ones are not shown.'
 		);

@@ -107,6 +107,8 @@ export interface LessonDetail {
 	effect: EffectResult | null;
 	/** Judged turns needed before and after the lesson went live for `effect` to be measured. */
 	measuredFrom: number;
+	/** How many days before and after those turns are taken from. */
+	measuredDays: number;
 	outcomes: LessonOutcomeCounts;
 	retirement: LessonRetirement | null;
 }
@@ -340,6 +342,7 @@ interface LessonDetailDto extends LessonCandidateRowDto {
 	archived_reason: string | null;
 	effect: EffectViewDto | null;
 	measured_from: number;
+	measured_days: number;
 	outcomes?: LessonOutcomeDto;
 }
 
@@ -405,6 +408,7 @@ export async function getLessonDetail(id: number): Promise<LessonDetail> {
 		archivedReason: c.archived_reason,
 		effect: c.effect ? toEffectResult(c.effect) : null,
 		measuredFrom: c.measured_from,
+		measuredDays: c.measured_days,
 		outcomes: toLessonOutcomes(c.outcomes),
 		retirement: toLessonRetirement(c)
 	};

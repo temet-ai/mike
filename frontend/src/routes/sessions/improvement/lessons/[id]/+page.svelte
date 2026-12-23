@@ -65,7 +65,9 @@ earlier corrections, and once it is live how many sessions got it and what came 
 			.join(' · ');
 	});
 	const rationaleHeading = $derived(
-		isFind ? 'Why the judge made this a rule' : 'Why the judge called this a correction'
+		isFind || (data.lesson?.cases.length ?? 0) > 1
+			? 'Why the judge made this a rule'
+			: 'Why the judge called this a correction'
 	);
 	const REASONS = $derived<{ reason: RejectReason; text: string }[]>([
 		{
@@ -257,7 +259,7 @@ earlier corrections, and once it is live how many sessions got it and what came 
 							<span class="band-hd__meta les-meta">{cameFrom}</span>
 						</div>
 						<div class="les-cases" data-testid="lesson-cases">
-							{#each lesson.cases as one (`${one.kind}-${one.turn_id}`)}
+							{#each lesson.cases as one, i (i)}
 								<CaseRow of={one} alone={lesson.cases.length === 1} />
 							{:else}
 								<p class="les-note les-pad">No turn is stored for this lesson.</p>
@@ -312,14 +314,19 @@ earlier corrections, and once it is live how many sessions got it and what came 
 								<p class="les-note les-note--strong" data-testid="lesson-supply">
 									{supplyLine(lesson)}
 								</p>
+								{#if lesson.outcomes.judged > 0}
+									<p class="les-note" data-testid="lesson-outcomes">
+										Followed in {lesson.outcomes.used}, corrected anyway in {lesson.outcomes
+											.correctedAnyway}, ignored in {lesson.outcomes.ignored}.
+										{#if lesson.retirement === null}Lessons followed more often are sent first.{/if}
+									</p>
+								{/if}
 								{#if lesson.retirement}
-									<p class="les-note les-note--strong" data-testid="lesson-retired">
-										{lesson.retirement.kind === 'superseded'
-											? 'Superseded: no longer supplied.'
-											: 'Retired from supply by its outcome record.'}
-										{lesson.retirement.reason} Search still finds it.
+									<div class="les-note les-note--strong" data-testid="lesson-retired">
+										<MarkdownText text={`No longer sent: ${lesson.retirement.reason}`} />
 										{#if lesson.retirement.byLessonId !== null}
 											<a
+												class="les-link les-link--inline"
 												href={resolve('/sessions/improvement/lessons/[id]', {
 													id: String(lesson.retirement.byLessonId)
 												})}
@@ -327,14 +334,7 @@ earlier corrections, and once it is live how many sessions got it and what came 
 												Read the newer lesson
 											</a>
 										{/if}
-									</p>
-								{/if}
-								{#if lesson.outcomes.judged > 0}
-									<p class="les-note" data-testid="lesson-outcomes">
-										Followed in {lesson.outcomes.used}, corrected anyway in {lesson.outcomes
-											.correctedAnyway}, ignored in {lesson.outcomes.ignored}. Lessons followed more
-										often are sent first.
-									</p>
+									</div>
 								{/if}
 								{#if lesson.effect?.status === 'measured'}
 									<EffectVerdict effect={lesson.effect} />

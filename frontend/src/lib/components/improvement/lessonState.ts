@@ -17,7 +17,13 @@ type Decided = Pick<
 
 type Supplied = Pick<
 	LessonDetail,
-	'sessionCount' | 'wentLiveAt' | 'outcomes' | 'effect' | 'measuredFrom'
+	| 'sessionCount'
+	| 'wentLiveAt'
+	| 'outcomes'
+	| 'effect'
+	| 'measuredFrom'
+	| 'measuredDays'
+	| 'retirement'
 >;
 
 export const STATE_TITLE: Record<LessonState, string> = {
@@ -65,8 +71,12 @@ export function stateLine(lesson: Decided): string {
 			return 'Read where it came from, then approve it (edit the wording first if you want) or reject it.';
 		case 'approved':
 			return `${approval(lesson)}, and sessions get it. To withdraw it, ask a session to delete lesson ${lesson.id}.`;
-		case 'retired':
-			return `${approval(lesson)}. No session has been sent it since ${formatDayClock(lesson.retirement?.retiredAt)}, but search still finds it.`;
+		case 'retired': {
+			const since = formatDayClock(lesson.retirement?.retiredAt);
+			return lesson.retirement?.kind === 'superseded'
+				? `${approval(lesson)}. A newer lesson replaced it on ${since}, so no session gets it; search still finds it.`
+				: `${approval(lesson)}. Its judged uses spoke against it, so no session has got it since ${since}; search still finds it.`;
+		}
 		case 'rejected':
 			return `You rejected it${on(lesson.archivedAt)}, so no session gets it.`;
 		case 'archived': {
@@ -84,11 +94,11 @@ function counted(n: number, one: string): string {
 export function supplyLine(lesson: Supplied): string {
 	const since = formatDayClock(lesson.wentLiveAt);
 	const sent = `Sent to ${counted(lesson.sessionCount, 'session')}${since ? ` since ${since}` : ''}, with ${counted(lesson.outcomes.judged, 'judged use')}.`;
-	const { effect, measuredFrom } = lesson;
-	if (effect?.status === 'measured') return sent;
+	const { effect, measuredFrom, measuredDays, retirement } = lesson;
+	if (effect?.status === 'measured' || retirement !== null) return sent;
 	const soFar =
 		effect?.status === 'not_enough_data'
 			? `so far ${effect.nBefore} and ${effect.nAfter}`
 			: 'none counted yet';
-	return `${sent} Its effect shows once ${measuredFrom} turns before it went live and ${measuredFrom} after are judged; ${soFar}.`;
+	return `${sent} Its effect on the project shows once ${measuredFrom} turns from the ${measuredDays} days before and ${measuredFrom} from the ${measuredDays} days after are judged; ${soFar}.`;
 }

@@ -29,6 +29,7 @@ for a lesson with a single case.
 	}
 
 	const { of, alone = false }: Props = $props();
+	const uid = $props.id();
 
 	const WORDS: Record<CaseKind, Words> = {
 		find: {
@@ -54,8 +55,6 @@ for a lesson with a single case.
 	let open = $state(false);
 
 	const words = $derived(WORDS[of.kind]);
-	const bodyId = $derived(`case-${of.kind}-${of.turn_id}`);
-	const sourceId = $derived(`case-source-${of.kind}-${of.turn_id}`);
 	const lines = $derived(firstLines(of.said ?? (of.kind === 'turn' ? (of.asks ?? '') : '')));
 </script>
 
@@ -80,8 +79,8 @@ for a lesson with a single case.
 				type="button"
 				class="band-hd band-hd--top"
 				aria-expanded={open}
-				aria-controls={bodyId}
-				aria-describedby={sourceId}
+				aria-controls="{uid}-body"
+				aria-describedby="{uid}-source"
 				onclick={() => (open = !open)}
 			>
 				<DisclosureMarker {open} size={10} />
@@ -95,7 +94,7 @@ for a lesson with a single case.
 			</button>
 		</h3>
 	{/if}
-	<p class="cr-src" id={sourceId}>
+	<p class="cr-src" id="{uid}-source">
 		<span>{formatDayClock(of.at)}</span>
 		<span>
 			· <a class="cr-link" href={resolve(`sessions/${encodeURIComponent(of.session_id)}`)}>
@@ -107,7 +106,7 @@ for a lesson with a single case.
 	{#if alone}
 		<div class="band-body cr-body">{@render texts()}</div>
 	{:else if open}
-		<div class="cr-fold" id={bodyId} transition:disclose>
+		<div class="cr-fold" id="{uid}-body" transition:disclose>
 			<div class="cr-clip">
 				<div class="band-body cr-body">{@render texts()}</div>
 			</div>
@@ -127,6 +126,9 @@ for a lesson with a single case.
 	}
 	.cr-hd .band-hd {
 		padding-bottom: var(--space-2);
+	}
+	.cr-hd .band-hd:focus-visible {
+		outline-offset: -2px;
 	}
 	.cr-lines {
 		flex: 1;
