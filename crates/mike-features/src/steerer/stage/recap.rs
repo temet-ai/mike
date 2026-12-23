@@ -1,12 +1,11 @@
 use serde_json::Value;
 
-use crate::wire::machine_text::{MachineTextKind, classify};
+use crate::wire::machine_text::is_compaction_request;
 
 const AWAY_RECAP_PREFIX: &str = "The user stepped away and is coming back. Recap in under 40 words";
 
 fn asks_for_a_recap_or_summary(text: &str) -> bool {
-    text.starts_with(AWAY_RECAP_PREFIX)
-        || classify(text) == Some(MachineTextKind::CompactionRequest)
+    text.starts_with(AWAY_RECAP_PREFIX) || is_compaction_request(text)
 }
 
 pub fn is_recap_or_compaction_call(body_bytes: &[u8]) -> bool {
@@ -59,6 +58,15 @@ mod tests {
         assert!(is_recap_or_compaction_call(&body(
             json!([{"type": "text", "text": text}])
         )));
+    }
+
+    #[test]
+    fn compaction_is_recognised_whatever_the_person_typed_after_the_command() {
+        let request = "CRITICAL: Respond with TEXT ONLY. Do NOT call any tools.\n\nYour task is to create a detailed summary of the conversation so far.\n\nAdditional Instructions:\nkeep what came after Stop hook feedback:";
+        assert!(is_recap_or_compaction_call(&body(json!([
+            {"type": "text", "text": "question two"},
+            {"type": "text", "text": request}
+        ]))));
     }
 
     #[test]
