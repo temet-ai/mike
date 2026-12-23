@@ -21,9 +21,7 @@ impl PersistHandle {
             r#"WITH s AS (
                  SELECT s.id, s.session_uuid, s.cwd, s.location_uuid,
                         rtrim(s.cwd, '/') AS trimmed,
-                        COALESCE((rtrim(s.cwd, '/') || '/') ~ '^(/tmp/|/var/folders/|/private/tmp/|/private/var/folders/|__)'
-                                 OR ((rtrim(s.cwd, '/') || '/') ~ '(/\.cache/|/\.local/state/|/warm/cwd|\{parent\})'
-                                     AND (rtrim(s.cwd, '/') || '/') !~ '/\.local/state/temet-work/worktrees/'), false) AS transient,
+                        projects.is_transient_folder(s.cwd) AS transient,
                         substring(s.cwd from
                           '/claude-[0-9]+/[^/]+/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/scratchpad(/|$)')::uuid
                           AS parent_uuid,

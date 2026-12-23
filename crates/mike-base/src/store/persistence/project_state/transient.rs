@@ -6,7 +6,10 @@ const PREFIXES: [&str; 5] = [
     "__",
 ];
 const PARTS: [&str; 4] = ["/.cache/", "/.local/state/", "/warm/cwd", "{parent}"];
-const KEPT_PARTS: [&str; 1] = ["/.local/state/temet-work/worktrees/"];
+const KEPT_PARTS: [&str; 2] = [
+    "/.local/state/temet-work/worktrees/",
+    "/.local/state/temet-work-eval/state/worktrees/",
+];
 
 pub fn is_transient_folder(path: &str) -> bool {
     let text = format!("{}/", path.trim_end_matches('/'));
