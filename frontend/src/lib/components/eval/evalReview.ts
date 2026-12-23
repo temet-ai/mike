@@ -396,6 +396,15 @@ export function formatDay(iso: string | null | undefined, now: Date = new Date()
 	return d.getFullYear() === now.getFullYear() ? day : `${day} ${d.getFullYear()}`;
 }
 
+/** A day and a clock time on the reader's own clock: "23 Dec, 02:19". */
+export function formatDayClock(
+	iso: string | null | undefined,
+	now: Date = new Date()
+): string | null {
+	const day = formatDay(iso, now);
+	return day === null ? null : `${day}, ${formatClock(iso)}`;
+}
+
 export function formatDuration(ms: number | null | undefined): string | null {
 	if (ms === null || ms === undefined) return null;
 	if (ms < 60000) return `${Math.round(ms / 1000)} s`;

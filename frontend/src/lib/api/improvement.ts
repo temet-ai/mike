@@ -11,7 +11,7 @@ import { projectLabelOf } from '$lib/components/improvement/groupByConversation'
  */
 
 export type LessonKind = 'correction' | 'convention' | 'warning' | 'preference';
-export type LessonSource = 'judge' | 'directive';
+export type LessonSource = 'judge' | 'directive' | 'carry';
 export type RejectReason = 'not_a_correction' | 'too_specific' | 'wrong' | 'other';
 
 export interface LessonCandidate {
@@ -43,13 +43,35 @@ export interface EvidenceCorrection {
 	sessionTitle: string;
 	createdAt: string;
 	correctingQuote: string;
-	existingLessonText: string | null;
-	existingLessonHref: ResolvedPathname | null;
+}
+
+/** `find`: a session's own; `correction`: the operator's; `turn`: the turn a directive was said in. */
+export type CaseKind = 'find' | 'correction' | 'turn';
+
+/** One turn that a finding or a lesson rests on. Every text is whole; null is not stored any more. */
+export interface SessionCase {
+	kind: CaseKind;
+	turn_id: number;
+	session_id: string;
+	session_title: string | null;
+	project_path: string | null;
+	at: string;
+	asks: string | null;
+	/** What the session said when the turn ended. */
+	answer: string | null;
+	/** What the session found missing, or the operator's correction. */
+	said: string | null;
 }
 
 export type EffectResult =
 	| { status: 'not_computed' }
-	| { status: 'not_enough_data'; n: number; readPoint: number }
+	| {
+			status: 'not_enough_data';
+			n: number;
+			nBefore: number;
+			nAfter: number;
+			readPoint: number;
+	  }
 	| {
 			status: 'measured';
 			before: { sharePct: number; n: number; windowDays: number };
@@ -66,24 +88,25 @@ export interface LessonDetail {
 	kind: LessonKind;
 	source: LessonSource;
 	stage: 'raw' | 'daily' | 'long_term' | 'archived';
-	evidenceCount: number;
-	/** How many times sessions found they had left this out. */
-	findCount?: number;
-	/** What a session found it had left out, when that is where the lesson came from. */
-	foundMissing?: string | null;
+	projectPath: string | null;
 	createdAt: string;
-	askText: string;
-	assistantEndingText: string;
-	correctingQuote: string;
-	sessionTitle: string;
-	sessionHref: ResolvedPathname;
-	turnHref: ResolvedPathname;
+	evidenceCount: number;
+	/** How many of `evidenceCount` are a session's own finds, not the operator's corrections. */
+	findCount: number;
+	/** Every turn behind the lesson, the fullest answer first, then the newest. */
+	cases: SessionCase[];
+	/** How many older cases the route did not send. */
+	casesLeftOut: number;
 	judgeRationale: string;
 	similarCorrections: EvidenceCorrection[];
-	reinforcingCorrections: EvidenceCorrection[];
-	injectionCount: number | null;
+	sessionCount: number;
 	wentLiveAt: string | null;
+	approvedBy: 'operator' | 'judge' | null;
+	archivedAt: string | null;
+	archivedReason: string | null;
 	effect: EffectResult | null;
+	/** Judged turns needed before and after the lesson went live for `effect` to be measured. */
+	measuredFrom: number;
 	outcomes: LessonOutcomeCounts;
 	retirement: LessonRetirement | null;
 }
@@ -294,6 +317,7 @@ interface LessonEvidenceRowDto {
 
 interface LessonInjectionSummaryDto {
 	count: number;
+	sessions: number;
 	first_injected_at: string | null;
 	last_injected_at: string | null;
 }
@@ -306,10 +330,16 @@ interface LessonOutcomeDto {
 }
 
 interface LessonDetailDto extends LessonCandidateRowDto {
+	cases: SessionCase[];
+	cases_left_out: number;
 	reinforcements: LessonEvidenceRowDto[];
 	injections: LessonInjectionSummaryDto;
 	went_live_at: string | null;
+	approved_by: string | null;
+	archived_at: string | null;
+	archived_reason: string | null;
 	effect: EffectViewDto | null;
+	measured_from: number;
 	outcomes?: LessonOutcomeDto;
 }
 
@@ -336,30 +366,19 @@ function toLessonOutcomes(dto: LessonOutcomeDto | undefined): LessonOutcomeCount
  * `origin_session_uuid`/`origin_turn_id`/`origin_session_title`/`origin_turn_closed_at` are all
  * independently nullable (P3: a missing/deleted session or turn leaves them null) — each falls
  * back honestly (an unlinked "an earlier session", no date) rather than a fabricated link.
- * `existingLessonText`/`existingLessonHref` aren't in this row at all yet (no lesson-lookup join),
- * so those stay null; not fabricating a "this is already a lesson" claim the API can't back.
  */
 function toSimilarCorrection(dto: SimilarCorrectionDto): EvidenceCorrection {
 	return {
 		turnHref: turnHrefFor(dto.origin_session_uuid, dto.origin_turn_id),
 		sessionTitle: dto.origin_session_title ?? 'an earlier session',
 		createdAt: dto.origin_turn_closed_at ?? '',
-		correctingQuote: dto.text,
-		existingLessonText: null,
-		existingLessonHref: null
+		correctingQuote: dto.text
 	};
 }
 
 /**
- * `GET /api/improvement/lessons/{id}` returns `{"candidate": LessonDetailDto}` (the row plus
- * `reinforcements`/`injections`/`went_live_at`/`effect`, landed in the run thread for
- * fleet-judgement-at-work-541ce7e3, 2026-09-28). `reinforcements` is every evidence row for this
- * lesson, newest first; the oldest (its founding correction) supplies the judge's rationale and
- * the "similar earlier corrections" it found at proposal time. Each reinforcement's own `reason`
- * is the proposer's generalisation text for THAT correction, not the operator's quote, so
- * `reinforcingCorrections` stays empty rather than mislabel it as one — the same honest-gap
- * choice as `similarCorrections`' missing session context. The row's own query still only matches
- * stage `raw`, so this 404s for an already-decided lesson today.
+ * One lesson with every turn behind it. The oldest of `reinforcements`, the evidence that founded
+ * the lesson, supplies the judge's reason and the similar corrections it read.
  */
 export async function getLessonDetail(id: number): Promise<LessonDetail> {
 	const dto = await send<{ candidate: LessonDetailDto }>('GET', `/api/improvement/lessons/${id}`);
@@ -371,22 +390,21 @@ export async function getLessonDetail(id: number): Promise<LessonDetail> {
 		kind: c.kind,
 		source: c.source,
 		stage: toLessonStage(c.stage),
+		projectPath: c.project_path,
+		createdAt: c.created_at,
 		evidenceCount: c.evidence_count,
 		findCount: c.find_count ?? 0,
-		foundMissing: c.found_missing ?? null,
-		createdAt: c.created_at,
-		askText: c.user_prompt ?? '(not captured)',
-		assistantEndingText: c.final_assistant_text ?? '(not captured)',
-		correctingQuote: c.correcting_message ?? '(the correcting message is no longer available)',
-		sessionTitle: c.session_title ?? 'an earlier session',
-		sessionHref: sessionHrefFor(c.session_uuid),
-		turnHref: turnHrefFor(c.session_uuid, c.source_turn_id),
+		cases: c.cases,
+		casesLeftOut: c.cases_left_out,
 		judgeRationale: founding?.reason ?? 'Not available yet.',
 		similarCorrections: (founding?.similar ?? []).map(toSimilarCorrection),
-		reinforcingCorrections: [],
-		injectionCount: c.injections.count,
+		sessionCount: c.injections.sessions,
 		wentLiveAt: c.went_live_at,
+		approvedBy: c.approved_by === 'operator' || c.approved_by === 'judge' ? c.approved_by : null,
+		archivedAt: c.archived_at,
+		archivedReason: c.archived_reason,
 		effect: c.effect ? toEffectResult(c.effect) : null,
+		measuredFrom: c.measured_from,
 		outcomes: toLessonOutcomes(c.outcomes),
 		retirement: toLessonRetirement(c)
 	};
@@ -445,6 +463,8 @@ function toEffectResult(dto: EffectViewDto): EffectResult {
 		return {
 			status: 'not_enough_data',
 			n: Math.min(dto.n_before, dto.n_after),
+			nBefore: dto.n_before,
+			nAfter: dto.n_after,
 			readPoint: dto.read_point
 		};
 	}

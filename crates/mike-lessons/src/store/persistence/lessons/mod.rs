@@ -1,4 +1,5 @@
 pub mod audience;
+pub mod cases;
 pub mod consolidation;
 pub mod detail;
 pub mod harvest_runs;
@@ -36,7 +37,8 @@ pub mod vectors;
 pub mod write_time;
 pub mod writes;
 
-pub use detail::{LessonEvidenceRow, LessonInjectionSummary};
+pub use cases::{LessonCase, LessonCases};
+pub use detail::{LessonDecision, LessonEvidenceRow, LessonInjectionSummary};
 pub use injectable::{ChangeMark, InjectableLessonRow};
 pub use outcomes::{LessonOutcome, LessonRetirement};
 

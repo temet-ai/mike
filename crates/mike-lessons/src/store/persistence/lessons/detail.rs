@@ -22,8 +22,17 @@ pub struct LessonEvidenceRow {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct LessonInjectionSummary {
     pub count: i64,
+    pub sessions: i64,
     pub first_injected_at: Option<DateTime<Utc>>,
     pub last_injected_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct LessonDecision {
+    pub went_live_at: Option<DateTime<Utc>>,
+    pub approved_by: Option<String>,
+    pub archived_at: Option<DateTime<Utc>>,
+    pub archived_reason: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -108,7 +117,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                           similar_corrections AS "similar!", model, created_at
                      FROM memory.lesson_proposal_evidence
                     WHERE lesson_id = $1
-                    ORDER BY created_at DESC"#,
+                    ORDER BY created_at DESC, id DESC"#,
                 lesson_id,
             )
             .fetch_all(&self.pool)
@@ -129,10 +138,12 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         crate::metrics::time_db("lesson_injection_stats", async move {
             let row = sqlx::query_as!(
                 LessonInjectionSummary,
-                r#"SELECT count(*) AS "count!", min(injected_at) AS first_injected_at,
-                          max(injected_at) AS last_injected_at
-                     FROM memory.lesson_injections
-                    WHERE lesson_id = $1"#,
+                r#"SELECT count(*) AS "count!",
+                          count(DISTINCT COALESCE(i.session_id, r.session_id)) AS "sessions!",
+                          min(i.injected_at) AS first_injected_at, max(i.injected_at) AS last_injected_at
+                     FROM memory.lesson_injections i
+                     LEFT JOIN requests.requests r ON r.id = i.request_id
+                    WHERE i.lesson_id = $1"#,
                 lesson_id,
             )
             .fetch_one(&self.pool)
@@ -142,24 +153,28 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         .await
     }
 
-    pub async fn lesson_went_live_at(
-        self,
-        lesson_id: i64,
-    ) -> Result<Option<DateTime<Utc>>, PersistError> {
-        crate::metrics::time_db("lesson_went_live_at", async move {
-            let subject_key = lesson_id.to_string();
-            let changed_at = sqlx::query_scalar!(
-                "SELECT changed_at FROM config.change_log
-                  WHERE subject_kind = 'lesson_decision'
-                    AND subject_key = $1
-                    AND new_value ->> 'stage' = 'daily'
-                  ORDER BY id ASC
-                  LIMIT 1",
-                subject_key,
+    pub async fn lesson_decision(self, lesson_id: i64) -> Result<LessonDecision, PersistError> {
+        crate::metrics::time_db("lesson_decision", async move {
+            let decision = sqlx::query_as!(
+                LessonDecision,
+                r#"SELECT live.changed_at AS "went_live_at?", live.decided_by AS "approved_by?",
+                          l.archived_at, ar.code AS "archived_reason?"
+                     FROM memory.lessons l
+                     LEFT JOIN memory.lesson_archived_reasons ar ON ar.id = l.archived_reason_id
+                     LEFT JOIN (SELECT changed_at, new_value ->> 'decided_by' AS decided_by
+                                  FROM config.change_log
+                                 WHERE subject_kind = 'lesson_decision'
+                                   AND subject_key = $2
+                                   AND new_value ->> 'stage' = 'daily'
+                                 ORDER BY id
+                                 LIMIT 1) live ON true
+                    WHERE l.id = $1"#,
+                lesson_id,
+                lesson_id.to_string(),
             )
             .fetch_optional(&self.pool)
             .await?;
-            Ok(changed_at)
+            Ok(decision.unwrap_or_default())
         })
         .await
     }

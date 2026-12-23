@@ -4,17 +4,27 @@
 	import LessonDetailPage from './+page.svelte';
 	import type { LessonDetailPageData } from './+page';
 	import {
+		LESSON_DETAIL_ARCHIVED,
 		LESSON_DETAIL_FROM_FINDS,
+		LESSON_DETAIL_LIVE,
 		LESSON_DETAIL_RAW,
+		LESSON_DETAIL_REJECTED,
 		LESSON_DETAIL_RETIRED
 	} from '$lib/test-support/improvementFixtures';
+	import type { LessonDetail } from '$lib/api/improvement';
+	import { formatDayClock } from '$lib/components/eval/evalReview';
 	import { stubFetchJsonRouter, typed, type TypedBody } from '$lib/test-support/storyFetchStubs';
 
-	const DATA: LessonDetailPageData = {
-		id: LESSON_DETAIL_RAW.id,
-		lesson: LESSON_DETAIL_RAW,
-		error: null
-	};
+	function pageOf(lesson: LessonDetail): LessonDetailPageData {
+		return { id: lesson.id, lesson, error: null };
+	}
+
+	const RAW_TIME = /\d{4}-\d\d-\d\dT\d\d:/;
+
+	async function expectWrittenForPeople(page: HTMLElement): Promise<void> {
+		await expect(page.textContent).not.toMatch(RAW_TIME);
+		await expect(page.textContent).not.toContain('**');
+	}
 
 	let approvedBody: unknown = null;
 
@@ -44,7 +54,7 @@
 			return {};
 		}
 	]}
-	args={{ data: DATA }}
+	args={{ data: pageOf(LESSON_DETAIL_RAW) }}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await expect(
@@ -60,11 +70,16 @@
 		await expect(
 			canvas.getByRole('heading', { level: 2, name: 'Where it came from' })
 		).toBeInTheDocument();
-		await expect(canvas.getByText(/Correction · proposed by the judge/)).toBeInTheDocument();
+		await expect(canvas.getByText(/^1 correction · proposed by the judge/)).toBeInTheDocument();
+		// Its only case is open: no row to click first.
+		await expect(
+			within(canvas.getByTestId('lesson-cases')).queryByRole('button')
+		).not.toBeInTheDocument();
 		await expect(canvas.getByText('You asked')).toBeInTheDocument();
 		await expect(canvas.getByText('How the turn ended')).toBeInTheDocument();
 		await expect(canvas.getByText('Your correction')).toBeInTheDocument();
 		await expect(canvas.getByText(/This has been addressed i think before/)).toBeInTheDocument();
+		await expectWrittenForPeople(canvasElement);
 
 		// The judge's rationale is a collapsed band: hidden until opened.
 		await expect(canvas.queryByText(/must be incorporated/)).not.toBeInTheDocument();
@@ -118,6 +133,8 @@
 		await expect(
 			canvas.getByRole('heading', { level: 1, name: 'Approved lesson' })
 		).toBeInTheDocument();
+		await expect(canvas.getByText(/^You approved it on /)).toBeInTheDocument();
+		await expect(canvas.queryByRole('button', { name: 'Reject' })).not.toBeInTheDocument();
 	}}
 />
 
@@ -129,18 +146,19 @@
 			return {};
 		}
 	]}
-	args={{
-		data: { id: LESSON_DETAIL_RETIRED.id, lesson: LESSON_DETAIL_RETIRED, error: null }
-	}}
+	args={{ data: pageOf(LESSON_DETAIL_RETIRED) }}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await expect(
+			canvas.getByRole('heading', { level: 1, name: 'Approved lesson, no longer sent' })
+		).toBeInTheDocument();
+		await expect(canvas.getByText(/No session has been sent it since/)).toBeInTheDocument();
+		await expect(
 			canvas.getByRole('heading', { level: 2, name: 'Since it went live' })
 		).toBeInTheDocument();
+		await expect(canvas.getByTestId('lesson-supply')).toHaveTextContent('with 12 judged uses.');
 		const outcomes = canvas.getByTestId('lesson-outcomes');
-		await expect(outcomes).toHaveTextContent(
-			'Judged in 12 sessions: followed in 1, corrected anyway in 2, ignored in 9.'
-		);
+		await expect(outcomes).toHaveTextContent('Followed in 1, corrected anyway in 2, ignored in 9.');
 		const retired = canvas.getByTestId('lesson-retired');
 		await expect(retired).toHaveTextContent(/Superseded: no longer supplied\./);
 		await expect(retired).toHaveTextContent(/Contradicted by the newer lesson 68/);
@@ -152,18 +170,90 @@
 />
 
 <Story
-	name="From what sessions left out"
-	args={{
-		data: { id: LESSON_DETAIL_FROM_FINDS.id, lesson: LESSON_DETAIL_FROM_FINDS, error: null }
-	}}
+	name="Six finds"
+	args={{ data: pageOf(LESSON_DETAIL_FROM_FINDS) }}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await expect(canvas.getByText(/Left out 2 times · proposed by the judge/)).toBeInTheDocument();
-		await expect(canvas.getByText('What the session found missing')).toBeInTheDocument();
-		await expect(canvas.getByText(/rendered it again\.$/)).toBeInTheDocument();
-		await expect(canvas.queryByText('Your correction')).not.toBeInTheDocument();
+		await expect(canvas.getByText(/^Left out 6 times · proposed by the judge/)).toBeInTheDocument();
+		const cases = within(canvas.getByTestId('lesson-cases'));
+		const rows = cases.getAllByRole('button');
+		await expect(rows).toHaveLength(6);
+		await expect(rows[0]).toHaveTextContent(/Two things were missing\..*still called the button/);
+		await expect(cases.getAllByRole('link')).toHaveLength(6);
+		await expect(cases.getByRole('link', { name: 'Close the slipway in winter' })).toHaveAttribute(
+			'href',
+			`/sessions/${LESSON_DETAIL_FROM_FINDS.cases[1]!.session_id}`
+		);
+		await expect(canvas.queryByTestId('lesson-cases-left-out')).not.toBeInTheDocument();
+
+		for (const row of rows) await userEvent.click(row);
+		await waitFor(() => expect(cases.getAllByText('What it had left out')).toHaveLength(6));
+		await expect(cases.getAllByText('What it had been asked')).toHaveLength(6);
+		await expect(cases.getAllByText('What it had said when it was done')).toHaveLength(6);
+		await expect(cases.getByText(/The pictures do not show the button\.$/)).toBeInTheDocument();
+
+		const live = formatDayClock(LESSON_DETAIL_FROM_FINDS.wentLiveAt);
+		await expect(canvas.getByTestId('lesson-supply')).toHaveTextContent(
+			`Sent to 1 session since ${live}, with 0 judged uses. Its effect shows once 20 turns before it went live and 20 after are judged; so far 36 and 2.`
+		);
+		await expect(canvas.getByText(/^The judge approved it by itself on /)).toBeInTheDocument();
+		await expect(canvas.queryByRole('heading', { name: 'Decide' })).not.toBeInTheDocument();
 		await expect(
 			canvas.getByRole('button', { name: 'Why the judge made this a rule' })
 		).toBeInTheDocument();
+		await expectWrittenForPeople(canvasElement);
+	}}
+/>
+
+<Story
+	name="Approved"
+	args={{ data: pageOf({ ...LESSON_DETAIL_LIVE, casesLeftOut: 3 }) }}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await expect(
+			canvas.getByRole('heading', { level: 1, name: 'Approved lesson' })
+		).toBeInTheDocument();
+		await expect(
+			canvas.getByText(/^You approved it on .*ask a session to delete lesson 68\.$/)
+		).toBeInTheDocument();
+		await expect(canvas.queryByText(/then approve it/)).not.toBeInTheDocument();
+		await expect(canvas.queryByRole('heading', { name: 'Decide' })).not.toBeInTheDocument();
+		await expect(canvas.getByTestId('lesson-cases-left-out')).toHaveTextContent(
+			'3 older ones are not shown.'
+		);
+		await expect(canvas.getByText(/^Fewer corrections/)).toBeInTheDocument();
+		await expectWrittenForPeople(canvasElement);
+	}}
+/>
+
+<Story
+	name="Rejected"
+	args={{ data: pageOf(LESSON_DETAIL_REJECTED) }}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await expect(
+			canvas.getByRole('heading', { level: 1, name: 'Rejected lesson' })
+		).toBeInTheDocument();
+		await expect(canvas.getByText(/^You rejected it on /)).toBeInTheDocument();
+		await expect(canvas.getByRole('link', { name: "its project's page" })).toHaveAttribute(
+			'href',
+			`/projects/${encodeURIComponent('/home/operator/night-watch-notes')}`
+		);
+		await expectWrittenForPeople(canvasElement);
+	}}
+/>
+
+<Story
+	name="Archived"
+	args={{ data: pageOf(LESSON_DETAIL_ARCHIVED) }}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await expect(
+			canvas.getByRole('heading', { level: 1, name: 'Archived lesson' })
+		).toBeInTheDocument();
+		await expect(
+			canvas.getByText(/^It was archived on .* because another lesson says the same/)
+		).toBeInTheDocument();
+		await expect(canvas.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
 	}}
 />

@@ -27,6 +27,19 @@ describe('parseSimpleMarkdown', () => {
 		]);
 	});
 
+	it('makes bold text bold when it holds a single asterisk', () => {
+		expect(parseSimpleMarkdown('**Every *short* list** was old.')).toEqual([
+			{
+				kind: 'paragraph',
+				segments: [
+					{ text: 'Every *short* list', bold: true, code: false, href: null },
+					{ text: ' was old.', bold: false, code: false, href: null }
+				]
+			}
+		]);
+		expect(plainPreview('**Every *short* list** was old.')).toBe('Every *short* list was old.');
+	});
+
 	it('parses a bullet list item', () => {
 		const blocks = parseSimpleMarkdown('- report.md');
 		expect(blocks).toEqual([

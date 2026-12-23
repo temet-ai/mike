@@ -1,0 +1,44 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"count!\",\n                          count(DISTINCT COALESCE(i.session_id, r.session_id)) AS \"sessions!\",\n                          min(i.injected_at) AS first_injected_at, max(i.injected_at) AS last_injected_at\n                     FROM memory.lesson_injections i\n                     LEFT JOIN requests.requests r ON r.id = i.request_id\n                    WHERE i.lesson_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "sessions!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "first_injected_at",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "last_injected_at",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "8604c8601419d30c970b581e21630f399d1a5bb4a598c6f9b97d36c606d401cb"
+}
