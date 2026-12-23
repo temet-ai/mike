@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
+use super::branch_name::BranchName;
 use super::definition::{FleetDefinition, TaskDefinition};
 
 const MODELS: [&str; 4] = ["opus", "sonnet", "haiku", "fable"];
@@ -76,6 +77,8 @@ fn basics(def: &FleetDefinition, found: &mut Vec<Missing>) {
             "branch",
             "is empty and the project's location records no default branch; name one or run `git remote set-head origin -a` in the checkout",
         ));
+    } else if let Err(problem) = BranchName::parse(&def.branch) {
+        found.push(Missing::new("branch", problem));
     }
     if !def.repo.trim().is_empty() && !def.repo.starts_with('/') {
         found.push(Missing::new("repo", "must be a full path"));

@@ -116,7 +116,6 @@ async fn investigate_launch_that_failed_before_claude_does_not_use_a_daily_start
 }
 
 #[tokio::test]
-#[ignore = "fails on CI without a known cause: the second start is not refused as busy (mike#723)"]
 async fn investigate_second_start_is_busy_and_daily_limit_refuses() -> anyhow::Result<()> {
     if let Some(reason) = bwrap_missing() {
         eprintln!("{reason}");

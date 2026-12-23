@@ -103,6 +103,37 @@ async fn place_session_under_a_home_folder_of_projects_stays_unresolved() -> any
 }
 
 #[tokio::test]
+async fn place_session_in_an_eval_worktree_that_is_gone_stays_out_of_the_machine_home()
+-> anyhow::Result<()> {
+    let Some(home) = host_home().map(|home| home.to_string_lossy().into_owned()) else {
+        return Ok(());
+    };
+    if is_transient_folder(&home) {
+        return Ok(());
+    }
+    let fx = Fixture::new().await?;
+    let placed_home = fx.handle.ensure_home_location(fx.machine, &home).await?;
+    assert!(placed_home.is_some());
+    let gone = Uuid::new_v4().simple();
+    let cwd = format!("{home}/.local/state/temet-work-eval/state/worktrees/{gone}/1");
+    let session = fx.unresolved(&cwd).await?;
+
+    let placed = fx.handle.place_session(session, &cwd).await?;
+
+    assert!(placed.is_none());
+    assert_eq!(fx.placed(session).await?.location, None);
+    let hour = chrono::Duration::hours(1);
+    let now = chrono::Utc::now();
+    let rows = fx
+        .handle
+        .session_breakdown(Some(fx.machine), now - hour, now + hour)
+        .await?;
+    let reasons: Vec<&str> = rows.iter().map(|row| row.reason.as_str()).collect();
+    assert_eq!(reasons, ["other"]);
+    Ok(())
+}
+
+#[tokio::test]
 async fn stale_placements_home_rule_keeps_home_cwds_and_drops_project_folders() -> anyhow::Result<()>
 {
     let fx = Fixture::new().await?;
@@ -126,11 +157,12 @@ async fn stale_placements_home_rule_keeps_home_cwds_and_drops_project_folders() 
         home.clone(),
         format!("{home}/projects/trainer"),
         format!("{home}/.cache/uv"),
+        format!("{home}/.local/state/temet-work-eval/state/worktrees/gone/1"),
     ] {
         sessions.push(fx.located(&cwd, home_project, location, "location").await?);
     }
-    let [config, root, projects, cache] = sessions[..] else {
-        anyhow::bail!("four sessions expected");
+    let [config, root, projects, cache, eval] = sessions[..] else {
+        anyhow::bail!("five sessions expected");
     };
 
     let stale: Vec<Uuid> = fx
@@ -145,5 +177,6 @@ async fn stale_placements_home_rule_keeps_home_cwds_and_drops_project_folders() 
     assert!(!stale.contains(&root));
     assert!(stale.contains(&projects));
     assert!(stale.contains(&cache));
+    assert!(stale.contains(&eval));
     Ok(())
 }

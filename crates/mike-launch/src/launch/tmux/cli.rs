@@ -29,7 +29,7 @@ impl TmuxCli {
     ) -> Result<std::process::Output, LaunchError> {
         let command = command_name(args);
         let child = tokio::process::Command::new(&self.bin)
-            .args(args)
+            .args(args.iter().map(|argument| whole(argument)))
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -111,4 +111,29 @@ fn failure(args: &[String], output: &std::process::Output) -> LaunchError {
 
 pub fn argv(parts: &[&str]) -> Vec<String> {
     parts.iter().map(|p| p.to_string()).collect()
+}
+
+pub fn literal(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find('#') {
+        let (before, from) = rest.split_at(at);
+        let after = from.trim_start_matches('#');
+        let marks = &from[..from.len() - after.len()];
+        out.push_str(before);
+        out.push_str(marks);
+        if !after.starts_with('[') {
+            out.push_str(marks);
+        }
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
+fn whole(argument: &str) -> String {
+    match argument.strip_suffix(';') {
+        Some(start) => format!("{start}\\;"),
+        None => argument.to_owned(),
+    }
 }
