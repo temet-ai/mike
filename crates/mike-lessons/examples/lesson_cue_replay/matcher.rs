@@ -19,6 +19,7 @@ use super::steps::{StepTexts, captured_call, step_texts};
 
 const READS_AT_ONCE: usize = 4;
 const QUERY_PROMPTS: usize = 3;
+const RANKED: usize = 3;
 const MODEL: &str = "replay";
 const EMBED_HELP: &str = "the embedding service gave no vector; --words-only leaves it out, \
 --allow-remote lets one on another machine have the replayed prompts and commands if mike's settings allow it too";
@@ -182,11 +183,11 @@ impl Replay {
                         .copied()
                         .filter(|lesson| !given.contains(&lesson.id))
                         .collect();
-                    let pick = |from: &[&InjectableLesson]| {
-                        picked(relevance, from, &turn.session, &text, self.limit)
+                    let pick = |from: &[&InjectableLesson], limit| {
+                        picked(relevance, from, &turn.session, &text, limit)
                     };
-                    let now_given = pick(&left);
-                    seen.rank(at, &pick(&everything), covering);
+                    let now_given = pick(&left, self.limit);
+                    seen.rank(at, &pick(&everything, self.limit.max(RANKED)), covering);
                     seen.give(at, &now_given, covering, request.is_tool_loop);
                     given.extend(now_given);
                 }

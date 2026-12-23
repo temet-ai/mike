@@ -8,8 +8,8 @@
 # as many at a time as reminders.max_lessons_to_inject says, each given once a turn. A win here is a reason
 # to go on, not proof of a better supply, because this differs from what a session gets:
 #   - A lesson has today's text, stage and route. One archived since then takes part if mike recorded the
-#     stage it had; one that became standing since then does not. The lesson of a pair always takes part,
-#     whatever its age, project or route.
+#     stage it had; one that became standing since then does not. The lesson of a pair takes part whatever
+#     its age, project or route, unless it is for a stage role or an agent's own.
 #   - Left out: how a lesson did earlier (outcome weights, the situation rule), Jev's lesson_supply question,
 #     and what the session was given in earlier turns.
 #   - Every session counts as the operator's. An unattended one is given only lessons for any audience.
