@@ -64,6 +64,41 @@ async fn loopback_url_embeds_and_the_backfill_is_idempotent() -> anyhow::Result<
 }
 
 #[tokio::test]
+async fn prompt_row_marked_to_be_built_again_keeps_its_id_and_is_built_once() -> anyhow::Result<()>
+{
+    let Some(f) = fixture().await? else {
+        return Ok(());
+    };
+    let stub = embedding_stub().await;
+    let svc = service(&stub.uri());
+    let turn = closed_turn(&f, 30_100, "fix the parser", 0).await?;
+    facts(&f, turn, None).await?;
+    let e = embedder(&f, &svc).await?;
+    build_all(&f, &svc, &e).await?;
+    let rows = "SELECT id, kind, data::text FROM memory.semantic_items ORDER BY kind DESC";
+    let before: Vec<(i64, String, String)> =
+        sqlx::query_as(rows).fetch_all(f.handle.pool()).await?;
+    sqlx::query("DELETE FROM memory.semantic_items WHERE kind = 'turn_ending'")
+        .execute(f.handle.pool())
+        .await?;
+    assert_eq!(build_all(&f, &svc, &e).await?, 0, "an unmarked row is done");
+    sqlx::query("UPDATE memory.semantic_items SET data = '{\"build_again\": true}'")
+        .execute(f.handle.pool())
+        .await?;
+
+    assert_eq!(build_all(&f, &svc, &e).await?, 1);
+    let after: Vec<(i64, String, String)> = sqlx::query_as(rows).fetch_all(f.handle.pool()).await?;
+    assert_eq!(after.len(), 2);
+    assert_eq!(
+        after[0], before[0],
+        "the prompt's row is the same, unmarked"
+    );
+    assert_eq!(after[1].1, "turn_ending");
+    assert_eq!(build_all(&f, &svc, &e).await?, 0, "it is built once");
+    Ok(())
+}
+
+#[tokio::test]
 async fn semantic_anchor_without_origin_is_rejected_by_check() -> anyhow::Result<()> {
     let Some(f) = fixture().await? else {
         return Ok(());

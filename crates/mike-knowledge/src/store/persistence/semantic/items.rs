@@ -230,7 +230,9 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
             query
                 .push(" AND i.builder_version = ")
                 .push_bind(builder_version);
-            query.push(") ORDER BY t.id LIMIT ").push_bind(window.limit);
+            query
+                .push(" AND NOT i.data ? 'build_again') ORDER BY t.id LIMIT ")
+                .push_bind(window.limit);
             Ok(query
                 .build_query_as::<TurnSource>()
                 .fetch_all(&self.pool)
@@ -323,7 +325,9 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
                         AS u(kind, session_id, turn_id, project_id, request_id, origin_session,
                              origin_turn, source_ref, pattern, text, vec, embedder_key,
                              vector_source, builder_version, effective_at, data)
-                 ON CONFLICT (kind, source_ref, embedder_key, builder_version) DO NOTHING",
+                 ON CONFLICT (kind, source_ref, embedder_key, builder_version)
+                 DO UPDATE SET data = EXCLUDED.data
+                  WHERE memory.semantic_items.data ? 'build_again'",
                 &c.kind as &[&str],
                 &c.session as &[Option<i64>],
                 &c.turn as &[Option<i64>],

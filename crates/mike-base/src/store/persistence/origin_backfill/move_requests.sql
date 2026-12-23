@@ -15,6 +15,7 @@ WITH placed AS (
            SELECT t.id
              FROM memory.operator_turns t
             WHERE t.session_id = r.session_id AND t.start_request_id <= r.id
+              AND t.opened_by IS DISTINCT FROM 'agent'
             ORDER BY t.start_request_id DESC
             LIMIT 1
      ) newest

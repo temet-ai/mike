@@ -9,6 +9,8 @@ use super::super::turn_lifecycle::inheritance::attribute_requests;
 use super::super::{PersistError, PersistHandle};
 use super::typed_prompts::{TypedPrompt, Window};
 
+const AGENT_REQUESTS_AT_ONCE: usize = 1000;
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct RepairOutcome {
     pub relabelled: u64,
@@ -87,6 +89,16 @@ async fn plan_splits(
         .iter()
         .filter_map(|prompt| Some((prompt.request_id, prompt.opened_by?.to_string())))
         .unzip();
+    let joining: Vec<i64> = prompts
+        .iter()
+        .filter(|prompt| {
+            matches!(
+                prompt.new_origin.as_deref(),
+                Some("primary" | "primary_first")
+            )
+        })
+        .map(|prompt| prompt.request_id)
+        .collect();
     let idle = PgInterval {
         months: 0,
         days: 0,
@@ -98,6 +110,7 @@ async fn plan_splits(
         &ids,
         &openers,
         idle,
+        &joining,
     )
     .fetch_all(conn)
     .await?)
@@ -210,7 +223,9 @@ async fn follow_agents(
     .await?;
     let ids: Vec<i64> = detached.iter().map(|row| row.request_id).collect();
     let turns: Vec<Option<i64>> = detached.iter().map(|row| row.from_turn_id).collect();
-    attribute_requests(tx, &ids).await?;
+    for some in ids.chunks(AGENT_REQUESTS_AT_ONCE) {
+        attribute_requests(tx, some).await?;
+    }
     sqlx::query!(
         "UPDATE requests.requests r
             SET operator_turn_id = p.turn_id
@@ -360,6 +375,12 @@ impl PersistHandle {
     }
 }
 
+#[cfg(test)]
+#[path = "repair_ends_tests.rs"]
+mod ends_tests;
+#[cfg(test)]
+#[path = "repair_test_support.rs"]
+mod test_support;
 #[cfg(test)]
 #[path = "repair_tests.rs"]
 mod tests;
