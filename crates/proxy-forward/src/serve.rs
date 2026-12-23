@@ -62,8 +62,8 @@ pub async fn run(config: Config) -> Result<(), ForwardError> {
                 () = interrupted() => "SIGINT",
                 () = terminated() => "SIGTERM",
             };
-            tracing::info!(signal, "stop requested; shutting down");
             cancel.cancel();
+            tracing::info!(signal, "stop requested; shutting down");
         });
     }
     run_with_cancel(config, cancel).await
