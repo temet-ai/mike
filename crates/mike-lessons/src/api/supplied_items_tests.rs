@@ -1,7 +1,6 @@
 use chrono::{Datelike, TimeZone, Utc};
 
-use super::{figures_answer, week_start};
-use crate::store::persistence::supplied_items::SupplyFigure;
+use super::week_start;
 
 #[test]
 fn week_start_is_the_monday_of_the_week_given() -> anyhow::Result<()> {

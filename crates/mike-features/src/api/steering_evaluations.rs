@@ -139,8 +139,3 @@ pub async fn label_evaluation(
         Err(e) => persistence_error(&e),
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::wilson;
-}

@@ -12,7 +12,7 @@ use crate::judge_worker::supply_verdict::prompt::VERDICTS;
 use crate::judge_worker::supply_verdict::{Tick, run_now};
 use crate::state::AppState;
 use crate::store::persistence::PersistHandle;
-use crate::store::persistence::supplied_items::{HandCheckRow, SupplyFigure};
+use crate::store::persistence::supplied_items::HandCheckRow;
 
 const DEFAULT_LIMIT: i64 = 100;
 const MAX_LIMIT: i64 = 500;
