@@ -9,7 +9,7 @@ use crate::store::persistence::test_support::{TEST_HOST_MACHINE, TestDb};
 use crate::store::persistence::{IdMode, PersistHandle};
 use crate::types::ToolCall;
 
-async fn shared_handle() -> anyhow::Result<Option<(PersistHandle, String)>> {
+pub(super) async fn shared_handle() -> anyhow::Result<Option<(PersistHandle, String)>> {
     let Some(test_db) = TestDb::bootstrap().await? else {
         return Ok(None);
     };
@@ -18,7 +18,7 @@ async fn shared_handle() -> anyhow::Result<Option<(PersistHandle, String)>> {
     Ok(Some((handle, db.database_url.clone())))
 }
 
-fn with_lock_timeout(handle: &PersistHandle, timeout: &str) -> PersistHandle {
+pub(super) fn with_lock_timeout(handle: &PersistHandle, timeout: &str) -> PersistHandle {
     let options = (*handle.pool().connect_options())
         .clone()
         .options([("lock_timeout", timeout)]);
@@ -92,7 +92,7 @@ async fn nul_in_tool_result_records_request_byte_for_byte_with_derived_rows() ->
     Ok(())
 }
 
-async fn seed_session(handle: &PersistHandle, session_id: &str) -> anyhow::Result<i64> {
+pub(super) async fn seed_session(handle: &PersistHandle, session_id: &str) -> anyhow::Result<i64> {
     let mut first = crate::store::tests::make_test_request(None, session_id);
     first.request_body = Some(bytes::Bytes::from_static(
         br#"{"messages":[{"role":"user","content":"first"}]}"#,

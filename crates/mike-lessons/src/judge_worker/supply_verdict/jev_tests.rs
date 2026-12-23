@@ -22,6 +22,7 @@ fn item() -> PendingVerdict {
         topic: None,
         supplied_tool_calls: Vec::new(),
         span: Vec::new(),
+        thread_call: None,
     }
 }
 

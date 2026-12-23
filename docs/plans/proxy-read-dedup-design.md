@@ -2,10 +2,10 @@
 title: Proxy-Side Read Dedup (G1) — Design Only, No Implementation
 status: draft
 created: 2026-07-02
-updated: 2026-07-02
+updated: 2026-12-23
 summary: ADR-style design for extending the proxy's outgoing-body mutation pipeline to
   suppress redundant tool_result content (duplicate full-file Reads, cat/cat -n dumps,
-  subsumed offset-windows, cross-lane duplicates). Corrects the tool-call-efficiency
+  subsumed offset-windows). Corrects the tool-call-efficiency
   report's framing of the observed "Wasted call" synthetic result: that behavior is
   harness-native, not proxy code. Design only — operator decision: no implementation
   in this pass.
@@ -49,7 +49,8 @@ This matters for scope: the harness's existing dedup is real, but narrow —
 **intra-session, identical-input only** (same path, same offset/limit, no
 intervening Edit/Write in the harness's own view). It does not, and structurally
 cannot, cover: cross-lane/subagent duplication (each lane is its own harness
-context, but a proxy sees all of them on the wire), `cat`/`cat -n` via Bash
+context, but a proxy sees all of them on the wire; the proxy does not cover it
+either, see Classes covered), `cat`/`cat -n` via Bash
 (harness Read-tracking is bypassed — d65fa693's own failure mode), offset-window
 subsumption (a full read followed by a narrower Read of the same unchanged
 file), or post-Edit re-reads (harness correctly does NOT dedup these — the file
@@ -107,6 +108,16 @@ join needed; hash the result content and look up `(file_path, sha)`. On a hit
 with no intervening invalidation, replace `content` with a stub (below); on a
 miss, index the new hash and pass the block through unchanged.
 
+A stub is only right while the read it names is still in the conversation the
+model gets. So a read is never a duplicate of itself (Claude Code sends the same
+request again after a 529 or a dropped connection), a hit leaves the entry on
+the read that carried the content, and a body that holds the whole conversation
+(anything but `thread.type = "continue"`) first drops every entry whose result it
+no longer carries, or carries with other content (compared by length above
+1 KiB): compaction and Claude Code's own clearing of old tool results both do
+that. A side call that looks like the session's own request and carries no reads
+does it too; the next repeat then goes out in full once.
+
 ### Invalidation
 
 Conservative-by-design — a false "still valid" is a correctness bug (stale
@@ -135,7 +146,7 @@ extra real Read, same as today.
 | Post-Edit re-read of the same file | **No — invalidated** | Edit invalidation (above) fires; the re-read is real, passes through unchanged, and re-indexes |
 | `cat`/`cat -n <path>` via Bash | **Yes** | Matcher parses common `cat`/`cat -n` shapes from `command`; hashes the result the same as a Read |
 | Offset-window subsumption (full read, then a narrower Read of the same unchanged region) | **Yes** | Index stores the full-file hash *and* line-range coverage; a Read whose `[offset, offset+limit)` falls inside a prior full or wider covering read on the same unvalidated hash is a hit even though the raw bytes differ (fewer lines) |
-| Parallel-lane / subagent duplicate reads of the same file | **Yes** | Index is session_id-scoped, not lane/turn-scoped — every lane's outgoing body passes through the same proxy pipeline instance, so lane A's Read result indexes the hash lane B's identical Read then hits |
+| Parallel-lane / subagent duplicate reads of the same file | **No** | A subagent is its own conversation: a stub naming a `tool_use_id` of the session's main lane is no more resolvable there than one from another session, and the subagent never sees the file. The stage rewrites the session's own lane only; another lane's edits still invalidate |
 | Cross-session duplicate reads (same file, different session) | **No, out of scope** | Deliberately not shared cross-session — a stub pointing to a `tool_use_id` from a different session's history is not resolvable by the model reading it; would need a session-agnostic content-addressed store, a materially bigger design |
 
 ### Replacement stub text
@@ -232,9 +243,7 @@ feature per `no-default-off.md` — once built, it runs).
    "any offset-window Read where a full-file hash exists and is unvalidated"
    sufficient — the report's cited cases (§1, §3) are dominated by full-file
    duplicates, so v1 may not need interval math at all.
-5. Cross-lane dedup assumes all lanes share one proxy-side `session_id`. Is
-   that true for every multi-lane pattern in the report (a519d811's 6 review
-   lanes, ebe453d6's 12 parallel reviewers), or do some dispatch through
-   separate sessions the proxy sees as distinct `session_id`s — in which case
-   this design's "Yes" for cross-lane coverage needs re-verifying against the
-   actual partitioning those sessions used.
+5. Settled: cross-lane dedup is not done. A lane that shares the session's
+   `session_id` is still its own conversation, so a stub could only name a read
+   the subagent does not have. A subagent's edits do invalidate the session's
+   entries, and its own repeated reads go out in full.

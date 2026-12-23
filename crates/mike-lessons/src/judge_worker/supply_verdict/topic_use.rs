@@ -1,10 +1,9 @@
 use serde_json::{Value, json};
 
-use super::prompt::Answer;
 use crate::recall_injector::scan_recall_tags;
-use crate::store::persistence::supplied_items::{PendingVerdict, TopicRecall};
+use crate::store::persistence::supplied_items::{PendingVerdict, SavedJudgment, TopicRecall};
 
-pub const JUDGED_BY: &str = "recall_tag";
+const DECIDED_BY: &str = "recall_tag";
 const POINTER: &str = "The memory is one line that names a topic and the first sentence of a stored \
                        lesson. A session can use the line without fetching the rest.";
 
@@ -32,7 +31,7 @@ fn delivered(item: &PendingVerdict, recall: &TopicRecall) -> Option<bool> {
     (recall.followed || asked_before_the_last_turn).then_some(false)
 }
 
-pub fn used_by_recall(item: &PendingVerdict) -> Option<Answer> {
+pub(super) fn judgment(item: &PendingVerdict) -> Option<SavedJudgment> {
     let recall = item.topic.as_ref()?;
     let tagged = tag_in_reply(item, recall);
     if !tagged && !recall.came {
@@ -48,7 +47,7 @@ pub fn used_by_recall(item: &PendingVerdict) -> Option<Answer> {
         Some(false) => "its lessons were not in the next turn",
         None => "there was no next turn to put its lessons in",
     };
-    Some(Answer {
+    Some(SavedJudgment {
         verdict: "used".to_owned(),
         rationale: format!("{asked}, and {came}."),
         evidence: if tagged {
@@ -56,6 +55,8 @@ pub fn used_by_recall(item: &PendingVerdict) -> Option<Answer> {
         } else {
             String::new()
         },
+        model: DECIDED_BY.to_owned(),
+        question_set: None,
     })
 }
 

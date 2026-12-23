@@ -2,7 +2,7 @@
 title: Database Schema Reference
 status: active
 created: 2026-05-01
-updated: 2026-12-22
+updated: 2026-12-23
 summary: Reference for mike's multi-schema Postgres database — tables, columns, FKs, indexes, views, and triggers. The migrations are the source of truth.
 ---
 
@@ -807,7 +807,7 @@ sessions and rows expired more than an hour ago).
 |---|---|---|
 | `session_uuid` | `UUID NOT NULL` | |
 | `kind` | `TEXT NOT NULL` | `lesson_score`, `steer_debounce`, `verdict_deferred`, `roster_delivered`, `notices_seen`, `agent_lessons_client`, `agent_lessons_proxy`, `wake`, `filter_replay`, `client_take` (#631's), `lesson_decided`, `side_call_backoff` (#634, `20261216063404`), `lesson_choice` (#705, `20261231212403`: the rule that chose a lesson and its situation score, and since #736 its probability of use, fan and calibration), `supply_hold` (#737, `20261231227000`: the session's prompt count, and the prompt at which each lesson and thread card was last supplied) |
-| `subkey` | `TEXT NOT NULL` | Per kind: lesson id, `<steerer_id>:<topic>`, item id, agent type, source kind, take id, `<context_id>:<lesson_id>` (`lesson_decided`), `roster` (`side_call_backoff`), or `''` (`supply_hold` among others) |
+| `subkey` | `TEXT NOT NULL` | Per kind: lesson id, `<steerer_id>:<topic>`, item id, agent type, source kind, take id, `<context_id>:<lesson_id>` (`lesson_decided`), `roster` (`side_call_backoff`), `last_asked` (`notices_seen`: what had been seen before the last continuation that held a notice), or `''` (`supply_hold` among others) |
 | `value` | `JSONB NOT NULL` | |
 | `expires_at` | `TIMESTAMPTZ` | `wake` 5 min after the wake, `filter_replay` 1 h after last use, `verdict_deferred` the live item's lookback end (historical progress has no timer expiry) |
 | `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
@@ -3141,8 +3141,8 @@ pair for comparison; direction and kind come from `evidence_json`, the rationale
 by `crates/mike-lessons/src/lesson_relations/` (detection, rule-based and adjudicated pairs; the `lesson_relations`
 `llm.calls` role) through `store/persistence/lesson_relations.rs`, and at lesson write time by
 `store/persistence/lessons/write_time.rs` (`POST /api/lessons`, methods `write_time` and `rewritten`).
-Operator decisions arrive through `POST /api/memory/relations/{id}/confirm` and `/reject`; reads are
-`GET /api/memory/relations` and `GET /api/lessons/{id}/relations`; the nightly pass
+Operator decisions arrive through `POST /api/memory/relations/{id}/confirm` and `/reject`; the read is
+`GET /api/memory/relations`; the nightly pass
 (`lesson_worker/nightly.rs`, `apply_confirmed_lesson_relations`) acts on confirmed rows. Lesson files
 import relations through `project_knowledge/lesson_relations_import.sql`.
 
@@ -3827,9 +3827,9 @@ neither for nor against a lesson. `/api/supplied-items/figures` counts the last 
 | `supplied_item_id` | `BIGINT PRIMARY KEY` | FK → `memory.supplied_items(id)` ON DELETE CASCADE |
 | `verdict` | `TEXT NOT NULL` | CHECK `IN ('used', 'came_back', 'corrected_anyway', 'ignored', 'not_applicable')` |
 | `rationale`, `evidence` | `TEXT NOT NULL` | The model's reason and the words that decided it |
-| `model`, `input_text` | `TEXT NOT NULL` | The model and the exact input; `recall_tag` for a topic row whose session asked for the topic, which no model judges (#730) |
+| `model`, `input_text` | `TEXT NOT NULL` | The model and the exact input; `model` is `card_thread_call` when the session's own call on the card's thread decided a card `used` and no model was asked (#832), and `evidence` is then that call; it is `recall_tag` for a topic row whose session asked for the topic (#730) |
 | `judged_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | Set again when the verdict is replaced |
-| `question_set` | `TEXT NULL` | The Jev question set that wrote the verdict (`supply_verdict_v5` now, `supply_verdict_program_v1` for a turn a launcher opened); NULL for the model judge. Added by `20261230100000` (#678), which marked earlier Jev rows `supply_verdict_v4` from 2026-12-10 20:16 UTC and `supply_verdict_v3` before. The supply-verdict pass judges a Jev verdict under an older set again and replaces it, unless it has a hand verdict |
+| `question_set` | `TEXT NULL` | The Jev question set that wrote the verdict (`supply_verdict_v5` now, `supply_verdict_program_v1` for a turn a launcher opened); NULL for the model judge, for `card_thread_call` and for `recall_tag`. Added by `20261230100000` (#678), which marked earlier Jev rows `supply_verdict_v4` from 2026-12-10 20:16 UTC and `supply_verdict_v3` before. The supply-verdict pass judges a Jev verdict under an older set again and replaces it, unless it has a hand verdict |
 | `hand_verdict` | `TEXT NULL` | Same CHECK set; NULL exactly when `hand_checked_at` is |
 | `hand_checked_by`, `hand_checked_at` | `TEXT`, `TIMESTAMPTZ` | Who checked and when |
 
@@ -6161,7 +6161,7 @@ Migration `20261014150000_threshold_pass_runs.sql` added `fire`, `weighted_by_so
 
 ### `steering.threshold_pass_runs`
 
-Added in migration `20261014150000_threshold_pass_runs.sql`. One row per `eval.rollups` generation the threshold pass handled, written whether or not the pass wrote threshold rows, so a silent pass is visible. `outcome` is `wrote` (rows written with labels counted), `no_labels` (rows written, no label counted), `mode_off` (`guard.threshold.mode` is off, rows written with decision `mode_off`), `no_calibration_rows` (no steerer to calibrate, so no row written) or `error` (the pass failed; `attempts` counts the tries and `detail.error` holds the last message). `n_by_source` holds the labelled fires counted per `fire:<steerer>` and per label source before weighting. `GET /api/cross-session/thresholds` returns the latest runs as `passes`.
+Added in migration `20261014150000_threshold_pass_runs.sql`. One row per `eval.rollups` generation the threshold pass handled, written whether or not the pass wrote threshold rows, so a silent pass is visible with SQL; no route or page reads the table. `outcome` is `wrote` (rows written with labels counted), `no_labels` (rows written, no label counted), `mode_off` (`guard.threshold.mode` is off, rows written with decision `mode_off`), `no_calibration_rows` (no steerer to calibrate, so no row written) or `error` (the pass failed; `attempts` counts the tries and `detail.error` holds the last message). `n_by_source` holds the labelled fires counted per `fire:<steerer>` and per label source before weighting.
 
 | Column | Definition |
 |---|---|
@@ -6257,13 +6257,13 @@ sends and SET NULL if the sending session is deleted.
 | `from_session_id` | `BIGINT NULL` | FK → `sessions.sessions(id)` ON DELETE SET NULL; optional reply pointer |
 | `body` | `TEXT NOT NULL` | Message text |
 | `queued_at` | `TIMESTAMPTZ NOT NULL DEFAULT NOW()` | When message was queued |
-| `claimed_at` | `TIMESTAMPTZ NULL` | Two-phase sentinel: set when a turn claims this row for injection, before the in-memory reminder is consumed. Prevents re-delivery on restart. |
+| `claimed_at` | `TIMESTAMPTZ NULL` | Two-phase sentinel: set when a turn claims this row for injection, so no other path delivers it, and followed by `sent_at` once it went out. A claim over five minutes old with no delivery recorded was left by a process that stopped in between; `release_abandoned_claims` clears it at boot and in the mailbox reaper, so the message is delivered after all. |
 | `sent_request_id` | `BIGINT NULL` | FK → `requests.requests(id)` ON DELETE SET NULL; request that first carried this message as an injected reminder |
-| `sent_at` | `TIMESTAMPTZ NULL` | Timestamp of the first delivery (set alongside `sent_request_id`) |
+| `sent_at` | `TIMESTAMPTZ NULL` | Timestamp of the first delivery (set alongside `sent_request_id`). Cleared with `claimed_at` and `sent_request_id` when upstream turned the request that carried the message away (anything but 400, 413 and 422) or never answered it, so it is delivered again |
 | `consumed_at` | `TIMESTAMPTZ NULL` | Stamped by `POST /api/sessions/{id}/messages/{uuid}/ack` — explicit recipient acknowledgment; stops redelivery |
 | `dead_lettered_at` | `TIMESTAMPTZ NULL` | Stamped when `delivery_attempts` reaches `mailbox_redelivery_max_attempts` without an ack — stops redelivery |
 | `delivery_attempts` | `INT NOT NULL DEFAULT 0` | Count of successful envelope injections (first send + every redelivery) |
-| `held_until_turn` | `BOOLEAN NOT NULL DEFAULT false` | Added by `20261114190000_fleet_decisions.sql`. The fleet wake check judged that the message need not wake its seat; the channel claim skips it while the check is on, the drain delivers it with the seat's next turn. Lifting the hold (true to false, `release_held_mail`, or one message by `release_held_message` when the wake check answers `wake`) publishes `proxy.row_changed`, as does releasing a claim (`claimed_at` back to NULL, `unclaim_message`), since `20261120166100`: the channel claim and the dead-letter revive remember per recipient that they found nothing until the mailbox changes. Setting `claimed_at` publishes nothing |
+| `held_until_turn` | `BOOLEAN NOT NULL DEFAULT false` | Added by `20261114190000_fleet_decisions.sql`. The fleet wake check judged that the message need not wake its seat; the channel claim skips it while the check is on, the drain delivers it with the seat's next turn. Lifting the hold (true to false, `release_held_mail`, or one message by `release_held_message` when the wake check answers `wake`) publishes `proxy.row_changed`, as does releasing a claim (`claimed_at` back to NULL, `unclaim_message`, `release_abandoned_claims`), since `20261120166100`: the channel claim and the dead-letter revive remember per recipient that they found nothing until the mailbox changes. Setting `claimed_at` publishes nothing |
 
 **Indexes:**
 - `idx_mailbox_messages_from_session`: `from_session_id WHERE NOT NULL` (BTree partial) — reply pointer queries
@@ -7382,8 +7382,7 @@ every checkpoint), `thread_acceptance_criteria`, `thread_log` (append-only histo
 (the memory-keeper card rendered from the others). Not to be confused
 with `mailbox.threads`, a conversation between sessions. Surfaced by `GET`/`POST /api/work-threads`
 (`work_thread_list`, `work_thread_checkpoint`), `GET`/`PATCH /api/work-threads/{slug}`
-(`work_thread_get`), `POST /api/work-threads/{slug}/entries` (`work_thread_add_entry`) and
-`GET /api/work-threads/{slug}/export` (Markdown); persistence in `store/persistence/work_threads/`
+(`work_thread_get`) and `POST /api/work-threads/{slug}/entries` (`work_thread_add_entry`); persistence in `store/persistence/work_threads/`
 (`import.rs`, `meta.rs`, `checkpoint.rs`, `lock.rs`, `reads.rs`, `criteria.rs`). Project knowledge
 read and search (`project_knowledge/read.sql`, `search.sql`) include a project's threads.
 Session references (`last_session_uuid`, `thread_log.session_uuid`, `thread_sessions.session_uuid`)
@@ -7492,7 +7491,9 @@ import. `20261111170900_work_threads_cleanup.sql` copied every row of the retire
 Append-only history for a thread: never edited or bulk-replaced. Sessions write `checkpoint`,
 `decision`, `finding`, `brief`, `handoff` and `note` entries (`work_thread_add_entry`,
 `work_threads/lock.rs`); a checkpoint writes a `state-replaced` entry holding the old state fields
-in `data`. `ord` is the per-thread sequence, 1..n — a direct write takes `max(ord) + 1` while
+in `data`. A checkpoint or a `PATCH /api/work-threads/{slug}` that changes the title, goal, status,
+branch, worktree, dependencies or acceptance criteria writes one more, holding the values it
+replaced (`work_threads/replaced_meta.rs`). `ord` is the per-thread sequence, 1..n — a direct write takes `max(ord) + 1` while
 holding the thread row lock, and an import uses the entry's position in the worklog's
 "## Session log" section as its `ON CONFLICT` key.
 
@@ -7508,7 +7509,7 @@ holding the thread row lock, and an import uses the entry's position in the work
 | `created_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | When the row was written, distinct from `entry_date` |
 | `kind` | `TEXT NOT NULL DEFAULT 'checkpoint'` | CHECK `IN ('checkpoint', 'decision', 'finding', 'brief', 'handoff', 'note', 'state-replaced')` (`20261022120000`) |
 | `body` | `TEXT NOT NULL DEFAULT ''` | The entry in full (`20261022120000`) |
-| `data` | `JSONB NULL` | Structured payload: a `state-replaced` entry carries the old state fields; an imported worklog carries `{"imported_from": path}` (`20261022120000`) |
+| `data` | `JSONB NULL` | Structured payload: a `state-replaced` entry carries the old state fields, or the title, goal, status, branch, worktree, dependencies and acceptance criteria that were replaced; an imported worklog carries `{"imported_from": path}` (`20261022120000`) |
 
 **Constraints:**
 - `thread_log_ord_positive`: `ord >= 1`
@@ -8042,7 +8043,7 @@ unsynced set — an incremental, resumable, idempotent cursor.
 | Column | Type | Purpose |
 |---|---|---|
 | `table_name` | `TEXT PRIMARY KEY` | Schema-qualified source table, e.g. `requests.requests` |
-| `last_local_id` | `BIGINT NOT NULL DEFAULT 0` | Largest local id of this table already pushed remotely |
+| `last_local_id` | `BIGINT NOT NULL DEFAULT 0` | Largest local id of this table already pushed remotely; for `requests.sent_messages`, which has no id, the largest `request_id` |
 | `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT NOW()` | Last cursor advance |
 
 **Indexes:** none beyond the PK — one row per synced fact table, never joined on.

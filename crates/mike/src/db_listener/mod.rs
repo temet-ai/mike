@@ -62,37 +62,45 @@ pub async fn run(
     reloader: ConfigReloader,
     shutdown: CancellationToken,
 ) -> anyhow::Result<()> {
+    let outlets = Outlets {
+        event_tx: &event_tx,
+        reloader: &reloader,
+    };
     let mut backoff: Duration = BACKOFF_INITIAL;
     let mut in_backoff: bool = false;
+    let mut reason = ResyncReason::ListenerEstablishment;
     listener_state::set(ListenerState::Connecting);
 
-    let Some(mut listener) =
+    while let Some(listener) =
         establish_listener(&database_url, &mut backoff, &mut in_backoff, &shutdown).await
-    else {
-        return Ok(());
-    };
-    listener_state::set(ListenerState::Connected);
-    reset_backoff(&mut backoff, &mut in_backoff);
-    tracing::info!("db_listener: LISTEN proxy.row_changed and {CONFIG_CHANNEL} established");
-    emit_resync_required(&event_tx, ResyncReason::ListenerEstablishment);
-    reloader.request();
+    {
+        reset_backoff(&mut backoff, &mut in_backoff);
+        tracing::info!("db_listener: LISTEN proxy.row_changed and {CONFIG_CHANNEL} established");
+        announce_listening(outlets, reason);
+        listen_until_lost(listener, outlets, &mut backoff, &mut in_backoff, &shutdown).await;
+        reason = ResyncReason::Recovery;
+    }
+    Ok(())
+}
 
-    loop {
-        tokio::select! {
+async fn listen_until_lost(
+    mut listener: PgListener,
+    outlets: Outlets<'_>,
+    backoff: &mut Duration,
+    in_backoff: &mut bool,
+    shutdown: &CancellationToken,
+) {
+    while !*in_backoff {
+        let received = tokio::select! {
             biased;
-            _ = shutdown.cancelled() => {
+            () = shutdown.cancelled() => {
                 log_shutdown_signalled();
-                return Ok(());
+                return;
             }
-            recv_result = listener.try_recv() => {
-                let outlets = Outlets { event_tx: &event_tx, reloader: &reloader };
-                let should_exit =
-                    handle_try_recv(recv_result, outlets, &mut backoff, &mut in_backoff, &shutdown)
-                        .await;
-                if should_exit {
-                    return Ok(());
-                }
-            }
+            received = listener.try_recv() => received,
+        };
+        if handle_try_recv(received, outlets, backoff, in_backoff, shutdown).await {
+            return;
         }
     }
 }
@@ -120,21 +128,13 @@ async fn handle_try_recv(
 ) -> bool {
     match recv_result {
         Ok(Some(notification)) => {
-            if *in_backoff {
-                listener_state::set(ListenerState::Connected);
-                outlets.reloader.request();
-            }
             listener_state::noticed();
-            reset_backoff(backoff, in_backoff);
             route_notification(&notification, outlets);
             false
         }
         Ok(None) => {
-            listener_state::set(ListenerState::Connected);
-            reset_backoff(backoff, in_backoff);
             tracing::warn!("db_listener: connection lost — reconnected and resubscribed");
-            emit_resync_required(outlets.event_tx, ResyncReason::Recovery);
-            outlets.reloader.request();
+            announce_listening(outlets, ResyncReason::Recovery);
             false
         }
         Err(e) => {
@@ -155,7 +155,15 @@ async fn establish_listener(
     shutdown: &CancellationToken,
 ) -> Option<PgListener> {
     loop {
-        match connect_and_listen(database_url).await {
+        let connected = tokio::select! {
+            biased;
+            () = shutdown.cancelled() => {
+                log_shutdown_during_backoff();
+                return None;
+            }
+            connected = connect_and_listen(database_url) => connected,
+        };
+        match connected {
             Ok(listener) => return Some(listener),
             Err(err) => {
                 listener_state::set(ListenerState::BackingOff);
@@ -176,6 +184,12 @@ async fn connect_and_listen(database_url: &str) -> Result<PgListener, sqlx::Erro
         .listen_all(["proxy.row_changed", CONFIG_CHANNEL])
         .await?;
     Ok(listener)
+}
+
+fn announce_listening(outlets: Outlets<'_>, reason: ResyncReason) {
+    listener_state::set(ListenerState::Connected);
+    emit_resync_required(outlets.event_tx, reason);
+    outlets.reloader.request();
 }
 
 fn emit_resync_required(event_tx: &broadcast::Sender<ProxyEvent>, reason: ResyncReason) {
@@ -262,18 +276,10 @@ fn forward_notification(payload: &str, event_tx: &broadcast::Sender<ProxyEvent>)
 mod tests;
 
 #[cfg(test)]
-pub(crate) async fn reconnected_for_tests(state: &AppState, reloader: &ConfigReloader) {
+pub(crate) fn reconnected_for_tests(state: &AppState, reloader: &ConfigReloader) {
     let outlets = Outlets {
         event_tx: &state.event_tx,
         reloader,
     };
-    let (mut backoff, mut in_backoff) = (BACKOFF_INITIAL, true);
-    handle_try_recv(
-        Ok(None),
-        outlets,
-        &mut backoff,
-        &mut in_backoff,
-        &state.shutdown,
-    )
-    .await;
+    announce_listening(outlets, ResyncReason::Recovery);
 }

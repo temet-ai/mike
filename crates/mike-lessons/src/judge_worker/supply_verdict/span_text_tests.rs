@@ -24,6 +24,7 @@ fn item(span: Vec<SpanTurn>) -> PendingVerdict {
         topic: None,
         supplied_tool_calls: vec!["Agent build SideNav".to_owned()],
         span,
+        thread_call: None,
     }
 }
 

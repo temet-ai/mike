@@ -217,20 +217,13 @@ async fn db_capture_delivery_failure_and_retry_keep_pending_and_sent_states_dist
     f.record(captured).await?;
     assert!(!f.handle.launch().unclaim_message(f.message).await?);
     let future = Utc::now() + Duration::days(2);
-    assert!(
-        f.handle
-            .launch()
-            .fetch_stale_claimed(f.recipient, future, 10)
-            .await?
-            .is_empty()
-    );
-    assert!(
-        f.handle
-            .launch()
-            .fetch_all_stale_claimed(future, 10)
-            .await?
-            .is_empty()
-    );
+    sqlx::query(
+        "UPDATE mailbox.messages SET claimed_at = now() - interval '1 day' WHERE message_uuid = $1",
+    )
+    .bind(f.message)
+    .execute(f.handle.pool())
+    .await?;
+    assert_eq!(f.handle.launch().release_abandoned_claims().await?, 0);
     assert_eq!(
         f.handle
             .launch()

@@ -32,6 +32,7 @@ fn item(final_reply: &str, delivered: Option<bool>) -> PendingVerdict {
         files_touched: Vec::new(),
         reaction: None,
         next_message: None,
+        thread_call: None,
         topic: Some(TopicRecall {
             topic: "deploy".to_owned(),
             came: delivered == Some(true),
@@ -43,7 +44,7 @@ fn item(final_reply: &str, delivered: Option<bool>) -> PendingVerdict {
 }
 
 fn ruled(final_reply: &str, delivered: Option<bool>) -> Option<(String, String)> {
-    used_by_recall(&item(final_reply, delivered)).map(|a| (a.verdict, a.rationale))
+    judgment(&item(final_reply, delivered)).map(|a| (a.verdict, a.rationale))
 }
 
 #[test]
@@ -94,7 +95,7 @@ fn topic_row_asked_for_in_a_machine_turn_composes_used() {
     ] {
         let mut row = item("The build runs.", delivered);
         row.span = vec![machine_turn(10, replies[0]), machine_turn(11, replies[1])];
-        let answer = used_by_recall(&row).map(|answer| (answer.verdict, answer.rationale));
+        let answer = judgment(&row).map(|answer| (answer.verdict, answer.rationale));
         let (verdict, rationale) = answer.unwrap_or_default();
         assert_eq!(verdict, "used");
         assert!(rationale.contains(came), "{rationale}");
@@ -159,7 +160,7 @@ async fn topic_row_with_recall_tag_is_stored_as_used_without_asking_the_judge() 
     .fetch_all(pool)
     .await?;
     let expected = [
-        ("deploy", "used", JUDGED_BY),
+        ("deploy", "used", DECIDED_BY),
         ("tests", "not_applicable", "fake-judge"),
     ]
     .map(|(t, v, m)| (t.to_owned(), v.to_owned(), m.to_owned()));

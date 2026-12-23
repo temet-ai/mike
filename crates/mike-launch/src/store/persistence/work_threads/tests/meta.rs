@@ -250,3 +250,60 @@ async fn unknown_status_is_refused_listing_the_allowed_ones_and_empty_strings_cl
     assert!(matches!(missing, Err(WorkThreadError::NotFound(_))));
     Ok(())
 }
+
+#[tokio::test]
+async fn update_keeps_only_the_values_it_replaced_in_the_history() -> anyhow::Result<()> {
+    let Some(f) = fixture().await? else {
+        return Ok(());
+    };
+    f.handle
+        .launch()
+        .checkpoint_work_thread(f.project, &titled("base", "start"))
+        .await?;
+    let base = ["base".to_owned()];
+    let first = CheckpointInput {
+        meta: MetaUpdate {
+            title: Some("Importer"),
+            goal: Some("ship the importer"),
+            depends_on: Some(&base),
+            ..MetaUpdate::default()
+        },
+        ..input("importer", "start")
+    };
+    f.handle
+        .launch()
+        .checkpoint_work_thread(f.project, &first)
+        .await?;
+    let update = MetaUpdate {
+        title: Some("Importer"),
+        goal: Some("tidy the importer"),
+        branch: Some("tidy"),
+        depends_on: Some(&[]),
+        ..MetaUpdate::default()
+    };
+    for _ in 0..2 {
+        f.handle
+            .launch()
+            .update_work_thread_meta(f.project, "importer", &update)
+            .await?;
+    }
+
+    let detail = f
+        .handle
+        .launch()
+        .get_work_thread(f.project, "importer", Default::default())
+        .await?;
+    let kept: Vec<_> = detail
+        .history
+        .iter()
+        .filter(|entry| entry.kind == "state-replaced")
+        .collect();
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    assert_eq!(
+        kept[0].data,
+        Some(serde_json::json!({"goal": "ship the importer", "depends_on": ["base"]}))
+    );
+    assert!(kept[0].body.contains("goal: ship the importer"), "{kept:?}");
+    assert!(kept[0].body.contains("depends_on: base"), "{kept:?}");
+    Ok(())
+}
