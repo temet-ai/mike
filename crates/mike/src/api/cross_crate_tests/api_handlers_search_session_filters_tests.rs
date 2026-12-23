@@ -162,7 +162,7 @@ async fn unscoped_response_scan_response_of_request_with_search_call_is_dropped_
 #[tokio::test]
 async fn unscoped_response_scan_needle_only_in_an_ask_calls_input_finds_nothing_and_counts_it()
 -> anyhow::Result<()> {
-    let Some(mut fx) = fixture().await? else {
+    let Some(mut fx) = corpus_fixture().await? else {
         return Ok(());
     };
     let asked = json!({"question": format!("what came of {NEEDLE}?")});
