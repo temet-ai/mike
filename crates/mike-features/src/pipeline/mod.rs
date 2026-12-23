@@ -90,10 +90,6 @@ impl StageBody {
         &self.injected.lesson_ids
     }
 
-    pub fn injected_topics(&self) -> &[String] {
-        &self.injected.topics
-    }
-
     pub fn rewrite(&mut self, new_bytes: Bytes, stage: AppliedStage<'_>) {
         self.manifest.record_applied(stage);
         absorb_body_rewrite(
