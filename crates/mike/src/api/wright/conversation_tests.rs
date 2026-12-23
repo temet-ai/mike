@@ -91,13 +91,25 @@ async fn unauthorized_answers_401_with_a_bearer_challenge_and_the_reason() -> an
 #[test]
 fn a_body_with_a_wrong_field_is_refused_by_field_name_without_repeating_the_body()
 -> anyhow::Result<()> {
-    let sent = Bytes::from_static(
-        br#"{"client_msg_id": "m-1", "body": "the judge is too strict", "reply_to": "first"}"#,
-    );
-    let refusal = parse_json::<PostBody>(&sent)
-        .err()
-        .ok_or_else(|| anyhow::anyhow!("a text reply_to must be refused"))?;
-    assert!(refusal.contains("reply_to"), "{refusal}");
-    assert!(!refusal.contains("the judge is too strict"), "{refusal}");
+    for (sent, wrong) in [
+        (
+            r#"{"client_msg_id": "m-1", "body": "the judge is too strict", "reply_to": "first"}"#,
+            "reply_to: invalid type: a text, expected i64",
+        ),
+        (
+            r#"{"client_msg_id": "m-1", "body": "b", "reply_to": "the \"judge\", expected too strict"}"#,
+            "reply_to: invalid type: a text, expected i64",
+        ),
+        (
+            r#""the judge is too strict""#,
+            "invalid type: a text, expected struct PostBody",
+        ),
+    ] {
+        let refusal = parse_json::<PostBody>(&Bytes::from_static(sent.as_bytes()))
+            .err()
+            .ok_or_else(|| anyhow::anyhow!("{sent} must be refused"))?;
+        assert!(refusal.contains(wrong), "{refusal}");
+        assert!(!refusal.contains("too strict"), "{refusal}");
+    }
     Ok(())
 }

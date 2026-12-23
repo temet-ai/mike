@@ -101,7 +101,17 @@ pub(crate) fn require_operator(headers: &HeaderMap) -> Result<(), Unauthorized> 
 pub(super) fn parse_json<T: serde::de::DeserializeOwned>(bytes: &Bytes) -> Result<T, String> {
     Json::from_bytes(bytes)
         .map(|Json(body)| body)
-        .map_err(|refusal| refusal.body_text())
+        .map_err(|refusal| without_the_sent_text(&refusal.body_text()))
+}
+
+fn without_the_sent_text(refusal: &str) -> String {
+    let sent = refusal
+        .find(": string \"")
+        .zip(refusal.rfind("\", expected "));
+    match sent {
+        Some((from, to)) => format!("{}: a text{}", &refusal[..from], &refusal[to + 1..]),
+        None => refusal.to_owned(),
+    }
 }
 
 fn steer_json(view: &MessageView) -> Value {
