@@ -202,7 +202,7 @@ impl LaunchSpec {
     }
 }
 
-fn prompt_argument(prompt: &str) -> String {
+pub(crate) fn prompt_argument(prompt: &str) -> String {
     if prompt.starts_with('-') {
         format!(" {prompt}")
     } else {
