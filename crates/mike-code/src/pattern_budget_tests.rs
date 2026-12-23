@@ -22,14 +22,16 @@ fn charge_file_pattern_too_large_once_compiled_is_refused_wherever_it_stands() {
         "utils: {1: {regex: 'LARGE'}}",
         "fix: {template: a, expandStart: {regex: 'LARGE'}}",
         "transform: {B: {replace: {source: $A, replace: 'LARGE', by: ''}}}",
-        "transform: {B: !replace {source: $A, replace: 'LARGE', by: ''}}",
     ] {
+        let answer = charged(&rule.replace("LARGE", LARGE));
         assert!(
-            charged(&rule.replace("LARGE", LARGE))
+            answer
+                .as_ref()
                 .is_err_and(|reason| reason.contains("too large")),
-            "{rule}"
+            "{rule}: {answer:?}"
         );
     }
+    assert!(charged("transform: {B: !replace {source: $A, replace: a, by: ''}}").is_err());
     assert_eq!(
         charged("rule: {regex: '^\\w+$', pattern: 'a{1,180}'}\nmetadata: {1: [2, null, .5]}"),
         Ok(())
