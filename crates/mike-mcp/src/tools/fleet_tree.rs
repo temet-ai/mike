@@ -212,11 +212,15 @@ const NO_CREDENTIALS: [&str; 3] = [
 ];
 const BEHIND_ORIGIN: [&str; 3] = ["fetch first", "non-fast-forward", "[rejected]"];
 
+fn origin_args(verb: &str, branch: &str) -> [String; 4] {
+    [verb, "-q", "origin", &format!("refs/heads/{branch}")].map(str::to_string)
+}
+
 async fn git_origin(repo: &str, verb: &str, branch: &str) -> Result<(), String> {
     let output = tokio::process::Command::new("git")
         .arg("-C")
         .arg(repo)
-        .args([verb, "-q", "origin", branch])
+        .args(origin_args(verb, branch))
         .stdin(std::process::Stdio::null())
         .output()
         .await;
@@ -380,6 +384,14 @@ mod tests {
             None
         );
         assert_eq!(unpushed(&json!({"sha": "abc", "pushed": false})), None);
+    }
+
+    #[test]
+    fn a_branch_is_named_to_git_by_its_full_reference_so_it_cannot_read_as_an_option() {
+        assert_eq!(
+            origin_args("push", "--tags"),
+            ["push", "-q", "origin", "refs/heads/--tags"]
+        );
     }
 
     #[test]

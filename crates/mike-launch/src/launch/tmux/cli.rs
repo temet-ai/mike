@@ -112,3 +112,7 @@ fn failure(args: &[String], output: &std::process::Output) -> LaunchError {
 pub fn argv(parts: &[&str]) -> Vec<String> {
     parts.iter().map(|p| p.to_string()).collect()
 }
+
+pub fn literal(text: &str) -> String {
+    text.replace('#', "##")
+}
