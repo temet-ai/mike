@@ -48,9 +48,10 @@ a checkout keeps the compiler's saved work of every crate it compiled itself wit
 after a merge and the first edit after that. With a version before 2.1.0 those two compile whole crates: 647 s for
 that edit, against 83.
 
-On omit no session has to be that first one: after each deploy `scripts/warm-checkouts` compiles the
-deployed commit's tests and lint in a worktree of its own, `.claude/worktrees/warm`. The next deploy
-stops it if it is still running.
+On omit no session has to be that first one after a deploy between 22:00 and 06:00: `scripts/warm-checkouts`
+then compiles the deployed commit's tests and lint in a worktree of its own, `.claude/worktrees/warm`. The
+next deploy stops it if it is still running. By day it does not run, because the checkouts share a disk with
+the capture database and mike's statements time out behind a quarter of an hour of compiling.
 
 Testing one crate after another takes the same builds of what they share. cargo decides two things
 about a dependency by what is built together in one command, and either one, when it differs, compiles
