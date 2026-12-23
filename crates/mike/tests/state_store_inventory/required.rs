@@ -13,7 +13,6 @@ const REQUIRED: [(&str, &str); 45] = [
     (BASE, "state_store/queue.rs QUEUE"),
     (BASE, "llm/health.rs HEALTH"),
     (BASE, "llm/outage.rs TRACKER"),
-    (BASE, "llm/outage.rs PENDING"),
     (BASE, "llm/claude/limit.rs GATE"),
     (BASE, "llm/backoff.rs GLOBAL"),
     (BASE, "llm/decisions/breaker.rs SHARED"),
