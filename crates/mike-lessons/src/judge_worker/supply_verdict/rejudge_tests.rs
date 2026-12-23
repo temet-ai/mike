@@ -104,7 +104,7 @@ async fn three_judged_items(f: &Fixture) -> anyhow::Result<[i64; 3]> {
     Ok([old, hand, model])
 }
 
-async fn admitted_while_claude_is_failing(f: &Fixture) -> anyhow::Result<()> {
+pub(super) async fn admitted_while_claude_is_failing(f: &Fixture) -> anyhow::Result<()> {
     use crate::llm::link_state;
     use crate::machine_state::{Capability, CapabilityRow, join::join_as};
     use crate::state_store::LinkRow;

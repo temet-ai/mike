@@ -1,4 +1,5 @@
 use super::{plain_dir, repo};
+use crate::change_record::writers::paths::commit_paths;
 use crate::change_record::writers::{WriterError, paths_named};
 
 #[tokio::test]
@@ -61,5 +62,18 @@ async fn paths_named_missing_folder_errs() -> anyhow::Result<()> {
         matches!(result, Err(WriterError::NotARepository(_))),
         "{result:?}"
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn commit_paths_name_that_reads_as_an_option_gives_nothing_and_writes_nothing()
+-> anyhow::Result<()> {
+    let repo = repo()?;
+    let outside = plain_dir()?;
+    let commit = format!("--output={}/written", outside.path().display());
+
+    assert!(commit_paths(repo.path(), &commit).await.is_empty());
+
+    assert_eq!(std::fs::read_dir(outside.path())?.count(), 0);
     Ok(())
 }
