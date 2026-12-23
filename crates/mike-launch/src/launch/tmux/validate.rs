@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use chrono::Utc;
 use uuid::Uuid;
 
-use super::cli::{DEFAULT_TIMEOUT, TmuxCli, argv};
+use super::cli::{DEFAULT_TIMEOUT, TmuxCli, argv, literal};
 use crate::launch::backend::{BackendId, Check, ValidationReport};
 
 const MARKER: &str = "mike-tmux-validate-ok";
@@ -49,9 +49,9 @@ pub async fn validate(cli: &TmuxCli, capture_budget: Duration) -> ValidationRepo
     ValidationReport::from_checks(BackendId::Tmux, checks, started_at)
 }
 
-async fn new_session(cli: &TmuxCli, session: &str, cwd: &str) -> Check {
+pub(super) async fn new_session(cli: &TmuxCli, session: &str, cwd: &str) -> Check {
     let name = "new-session";
-    let args = argv(&["new-session", "-d", "-s", session, "-c", cwd]);
+    let args = argv(&["new-session", "-d", "-s", session, "-c", &literal(cwd)]);
     match cli.run_ok(&args, DEFAULT_TIMEOUT).await {
         Ok(()) => Check::pass(name, format!("created session {session}")),
         Err(e) => Check::fail(
