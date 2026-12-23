@@ -80,6 +80,13 @@ fn split_model_opus_tab_hi_preassigns_first_and_keeps_tab() {
 }
 
 #[test]
+fn assemble_prompt_that_starts_with_a_dash_stays_a_prompt() {
+    let spec = assemble(&["--no-remote-control"], Some("--continue"));
+    assert_eq!(spec.args.last().map(String::as_str), Some(" --continue"));
+    assert_eq!(spec.prompt.as_deref(), Some("--continue"));
+}
+
+#[test]
 fn split_prompt_file_agent_w_appends_contents_last() {
     let split = split_launch_args(toks(&["--prompt-file", "b.md", "--agent", "w"])).unwrap();
     assert_eq!(split.prompt_file, Some(PromptSource::File("b.md".into())));

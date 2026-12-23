@@ -23,6 +23,13 @@ fn breaks(error: &crate::llm::LlmError) -> bool {
     )
 }
 
+fn concerns_this_item_only(error: &crate::llm::LlmError) -> bool {
+    matches!(
+        error,
+        crate::llm::LlmError::Schema(_) | crate::llm::LlmError::SessionCapReached { .. }
+    )
+}
+
 #[derive(Clone)]
 pub struct Decider {
     client: OpenRouterClient,
@@ -39,6 +46,7 @@ pub struct Asked {
     pub answers: BTreeMap<String, Answer>,
     pub expected: usize,
     pub error: Option<String>,
+    pub this_item_only: bool,
     pub cost_usd: Option<f64>,
 }
 
@@ -257,6 +265,7 @@ fn settle(
         Err(error) => Asked {
             record_id,
             expected,
+            this_item_only: concerns_this_item_only(&error),
             ..Asked::failed_with(&error.to_string())
         },
     }
@@ -271,8 +280,8 @@ fn answered_by(
         record_id,
         answers: response.answers,
         expected,
-        error: None,
         cost_usd: response.usage.cost_usd,
+        ..Asked::default()
     }
 }
 
@@ -321,6 +330,10 @@ impl Asked {
         self.error.is_some()
             || self.answers.len() < self.expected
             || self.answers.values().any(Answer::is_refusal)
+    }
+
+    pub fn next_would_fail(&self) -> bool {
+        self.error.is_some() && !self.this_item_only
     }
 
     pub fn noul(&self, question: &str) -> Option<f64> {
@@ -430,6 +443,24 @@ mod tests {
         assert!(a.failed());
         let r = Asked::answered(BTreeMap::from([("q".to_owned(), Answer::Refusal)]));
         assert!(r.failed());
+    }
+
+    #[test]
+    fn settle_failure_of_one_item_leaves_the_next_worth_asking() {
+        use crate::llm::LlmError;
+        let settled = |error| settle(std::time::Instant::now(), 1, None, Err(error));
+        let unreadable = settled(LlmError::Schema(
+            <serde_json::Error as serde::de::Error>::custom("no answer"),
+        ));
+        assert!(unreadable.failed() && !unreadable.next_would_fail());
+        let capped = settled(LlmError::SessionCapReached {
+            session_id: 1,
+            calls: 500,
+            cap: 500,
+        });
+        assert!(capped.failed() && !capped.next_would_fail());
+        assert!(settled(LlmError::Timeout).next_would_fail());
+        assert!(settled(LlmError::RateLimited { limit: 30 }).next_would_fail());
     }
 
     #[test]
