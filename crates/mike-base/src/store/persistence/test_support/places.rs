@@ -32,11 +32,21 @@ pub fn process_name() -> String {
     format!("mike-test-{}", std::process::id())
 }
 
+fn gave_up_waiting(refused: &sqlx::Error) -> bool {
+    refused
+        .as_database_error()
+        .and_then(|error| error.code())
+        .is_some_and(|code| matches!(&*code, "P0001" | "55P03"))
+}
+
 impl Places {
     pub async fn take(self, admin: &mut PgConnection) -> anyhow::Result<()> {
         let Err(refused) = admin.execute(AssertSqlSafe(self.take_statement())).await else {
             return Ok(());
         };
+        if !gave_up_waiting(&refused) {
+            return Err(refused.into());
+        }
         let holders = self.holders(admin).await?;
         Err(refused).with_context(|| {
             format!(

@@ -9,8 +9,8 @@ use crate::store::persistence::{PersistHandle, pool, pool_classes::PoolClasses};
 use super::places::{AdminLogin, TEST_SERVER, connect_admin};
 use super::provisioning::{
     Template, create_database_at_version, create_database_from_template, drop_database,
-    ensure_run_db, guard_against_capture_instance, guard_against_dev_db, prepare_template_db,
-    run_db_name,
+    ensure_run_db, guard_against_capture_instance, guard_against_dev_db, mark_run_alive,
+    prepare_template_db, run_db_name,
 };
 use super::sessions::{ensure_host_machine, ensure_test_machine};
 use super::url::{replace_db_name, with_test_limits};
@@ -33,6 +33,7 @@ impl TestDbContext {
     async fn open(admin_url: String) -> anyhow::Result<Self> {
         let mut admin = connect_admin(&admin_url).await?;
         guard_against_capture_instance(&mut admin).await?;
+        mark_run_alive(&mut admin, &run_db_name()).await?;
         TEST_SERVER.take(&mut admin).await?;
         let host = crate::machine_identity::load_default().await?.machine_uuid;
         let template = prepare_template_db(&mut admin, &admin_url, host).await?;

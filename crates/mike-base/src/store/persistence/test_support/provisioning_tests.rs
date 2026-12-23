@@ -194,6 +194,65 @@ async fn sweep_leaves_databases_outside_its_prefix_alone() -> anyhow::Result<()>
     Ok(())
 }
 
+#[tokio::test]
+async fn finished_run_sweep_drops_only_runs_without_a_live_process() -> anyhow::Result<()> {
+    let Some(admin_url) = required_admin_url()? else {
+        return Ok(());
+    };
+    let mut admin = connect_single(&admin_url).await?;
+    let mut live_process = connect_single(&admin_url).await?;
+    let prefix = unique_prefix("suite");
+    let (mine, live, finished) = (
+        format!("{prefix}mine"),
+        format!("{prefix}live"),
+        format!("{prefix}finished"),
+    );
+    for name in [&mine, &live, &finished] {
+        create_empty_db(&mut admin, name).await?;
+    }
+    mark_run_alive(&mut live_process, &live).await?;
+
+    sweep_finished_runs(&mut admin, &prefix, &mine).await?;
+    let after_one = [
+        db_exists(&mut admin, &mine).await?,
+        db_exists(&mut admin, &live).await?,
+        db_exists(&mut admin, &finished).await?,
+    ];
+    live_process.close().await?;
+    sqlx::query("SELECT pg_advisory_lock($1, hashtext($2))")
+        .bind(RUN_ALIVE_KEY)
+        .bind(&live)
+        .execute(&mut admin)
+        .await?;
+    sweep_finished_runs(&mut admin, &prefix, &mine).await?;
+    let live_after_its_end = db_exists(&mut admin, &live).await?;
+    for name in [&mine, &live, &finished] {
+        force_drop(&mut admin, name).await;
+    }
+    admin.close().await?;
+
+    assert_eq!(after_one, [true, true, false], "mine, live, finished");
+    assert!(!live_after_its_end, "a run that has ended must be dropped");
+    Ok(())
+}
+
+#[tokio::test]
+async fn bootstrap_marks_its_run_alive_for_as_long_as_the_process_lives() -> anyhow::Result<()> {
+    let Some(test_db) = crate::store::persistence::test_support::TestDb::bootstrap().await? else {
+        return Ok(());
+    };
+    drop(test_db);
+    let mut other_run = connect_single(&super::super::requirements::admin_url()?).await?;
+    let called_finished: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock($1, hashtext($2))")
+        .bind(RUN_ALIVE_KEY)
+        .bind(run_db_name())
+        .fetch_one(&mut other_run)
+        .await?;
+    other_run.close().await?;
+    assert!(!called_finished);
+    Ok(())
+}
+
 fn unique_template_prefix(case: &str) -> String {
     let id = uuid::Uuid::new_v4().simple().to_string();
     format!("{TEMPLATE_NAME_PREFIX}{case}_{}_", &id[..12])

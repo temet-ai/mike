@@ -33,6 +33,10 @@ const SWEEP_NAME_PREFIX: &str = "claude_proxy_test_";
 
 const TEMPLATE_NAME_PREFIX: &str = "claude_proxy_test_template_";
 
+const RUN_NAME_PREFIX: &str = "claude_proxy_test_suite_";
+
+const RUN_ALIVE_KEY: i32 = 0x7275_6e73;
+
 const TEMPLATE_SWEEP_MIN_AGE_MINUTES: i32 = 2 * 60;
 
 const LOGIN_CLOSE_POLL: Duration = Duration::from_millis(2);
@@ -211,7 +215,13 @@ pub fn run_db_name() -> String {
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
         .collect();
-    format!("claude_proxy_test_run_{sanitised}")
+    format!("{RUN_NAME_PREFIX}{sanitised}")
+}
+
+pub async fn mark_run_alive(admin: &mut PgConnection, run_db: &str) -> anyhow::Result<()> {
+    let mark = format!("SELECT pg_advisory_lock_shared({RUN_ALIVE_KEY}, hashtext('{run_db}'))");
+    admin.execute(AssertSqlSafe(mark)).await?;
+    Ok(())
 }
 
 pub async fn ensure_run_db(
@@ -242,6 +252,7 @@ async fn create_run_db(
     if database_exists(admin, run_db).await? {
         return Ok(());
     }
+    sweep_finished_runs(admin, RUN_NAME_PREFIX, run_db).await?;
     sweep_orphan_test_dbs(admin, run_db).await?;
     sweep_stale_templates(
         admin,
@@ -251,6 +262,36 @@ async fn create_run_db(
     )
     .await?;
     create_database_from_template(admin, admin_url, host, run_db).await
+}
+
+async fn sweep_finished_runs(
+    admin: &mut PgConnection,
+    name_prefix: &str,
+    keep_run_db: &str,
+) -> anyhow::Result<()> {
+    let runs: Vec<String> = sqlx::query_scalar(
+        "SELECT datname::text FROM pg_database WHERE starts_with(datname, $1) AND datname <> $2",
+    )
+    .bind(name_prefix)
+    .bind(keep_run_db)
+    .fetch_all(&mut *admin)
+    .await?;
+    for run in runs {
+        let finished: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock($1, hashtext($2))")
+            .bind(RUN_ALIVE_KEY)
+            .bind(&run)
+            .fetch_one(&mut *admin)
+            .await?;
+        if finished {
+            drop_databases(admin, vec![run.clone()]).await;
+            sqlx::query("SELECT pg_advisory_unlock($1, hashtext($2))")
+                .bind(RUN_ALIVE_KEY)
+                .bind(&run)
+                .execute(&mut *admin)
+                .await?;
+        }
+    }
+    Ok(())
 }
 
 async fn sweep_orphan_test_dbs(admin: &mut PgConnection, keep_run_db: &str) -> anyhow::Result<()> {

@@ -119,7 +119,7 @@ pub fn connect_error(database_url: &str, source: sqlx::Error) -> PersistError {
     }
 }
 
-fn settings_named_by(database_url: &str) -> Vec<String> {
+pub(crate) fn settings_named_by(database_url: &str) -> Vec<String> {
     let Ok(url) = url::Url::parse(database_url) else {
         return Vec::new();
     };

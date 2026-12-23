@@ -463,8 +463,8 @@ A setting that the database URL itself gives, as `?options[lock_timeout]=60s` or
 `?options=-c%20lock_timeout%3D60s`, replaces mike's own value for it on every pool: the 5s
 `lock_timeout`, the statement timeouts in the table and the other session settings. A URL without
 `options` gets mike's values. A read-only pool stays read-only whatever the URL says. Leave
-`options` out of a URL that `serve` uses, or its pools lose these limits; `mike print-config` shows
-the URL.
+`options` out of a URL that `serve` uses, or its pools lose these limits; `mike print-config`
+names each setting that a URL gives, as `?options[lock_timeout]=***`.
 
 Migrations run on their own connection, separate from the request-path pool above, so a
 migration that needs a lock on a hot table (for example a new foreign key referencing
@@ -791,8 +791,9 @@ tier stays green on a Postgres-less workstation. It refuses outright if the admi
 development database itself, so the suite cannot be pointed at real data.
 
 `acquire_isolated` provisions its own `..._test_<uuid>` database from a migrated template and
-drops it on cleanup. `acquire_shared` reuses one `..._test_run_<run-id>` database across a whole
-run — cheaper, but those tests share state within the run.
+drops it on cleanup. `acquire_shared` reuses one `..._test_suite_<run-id>` database across a whole
+run — cheaper, but those tests share state within the run. The next run that starts drops it, once
+no process of its own run is left.
 
 ## Manual launch (no script)
 
