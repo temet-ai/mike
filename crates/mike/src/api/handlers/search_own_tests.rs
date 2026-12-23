@@ -24,11 +24,15 @@ fn is_search_tool_name_prefixed_and_bare_names_match() {
 }
 
 #[test]
-fn is_search_tool_name_ask_tool_matches_and_names_ending_in_ask_do_not() {
-    assert!(is_search_tool_name("mcp__plugin_ask-kit_ask__ask"));
-    assert!(is_search_tool_name("mcp__mike-ask__ask"));
-    assert!(!is_search_tool_name("mcp__planner__create_task"));
-    assert!(!is_search_tool_name("Task"));
+fn asking_call_suffixes_cover_ask_kits_names_and_not_a_fleet_seats_question() {
+    let suffixes = asking_call_suffixes();
+    let covered = |name: &str| suffixes.iter().any(|suffix| name.ends_with(suffix));
+
+    assert!(covered("mcp__plugin_ask-kit_ask__ask"));
+    assert!(covered("mcp__mike-ask__ask"));
+    assert!(covered("mcp__mike__find_text"));
+    assert!(!covered("mcp__mike__ask"));
+    assert!(!covered("mcp__planner__create_task"));
 }
 
 #[test]

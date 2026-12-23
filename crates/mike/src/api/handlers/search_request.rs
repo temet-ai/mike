@@ -1,8 +1,6 @@
 use super::*;
 use crate::web_base::body_search::TextMatch;
 
-const BOTH_SIDES: [FindTextSource; 2] = [FindTextSource::Request, FindTextSource::Response];
-
 #[derive(Default)]
 struct SideScan {
     count: u64,
@@ -28,46 +26,60 @@ pub(crate) async fn find_text_named_source(
     }))
 }
 
+struct BothSides {
+    session_id: String,
+    request: Option<Bytes>,
+    response: ResponseSide,
+}
+
+enum ResponseSide {
+    Pending,
+    Settled(Option<Bytes>),
+}
+
 pub(crate) async fn find_text_both_sides(
     state: &AppState,
     rid: u64,
     params: &FindTextMatchParams<'_>,
 ) -> Result<Json<FindTextUnifiedResponse>, FindTextFailure> {
-    let request = scoped_request(state, rid).await?;
-    let response_pending = matches!(request.status, RequestStatus::Pending);
-    let mut sides = [SideScan::default(), SideScan::default()];
+    let sides = both_sides(state, rid).await?;
+    let response_pending = matches!(sides.response, ResponseSide::Pending);
     let mut notes = Vec::new();
-    for (side, source) in sides.iter_mut().zip(BOTH_SIDES) {
-        if source == FindTextSource::Response && response_pending {
+    if sides.request.is_none() {
+        notes.push(nothing_stored(rid, FindTextSource::Request));
+    }
+    let response = match sides.response {
+        ResponseSide::Pending => {
             notes.push(format!(
                 "the response to request {rid} is still pending and was not searched; search \
-                 again once it has arrived"
+                 again once it has been stored"
             ));
-            continue;
+            None
         }
-        let body = side_body(state, rid, source).await?;
-        if body.is_none() {
-            notes.push(format!(
-                "no {} body is stored for request {rid}, so that side was not searched",
-                source.as_wire_str()
-            ));
+        ResponseSide::Settled(body) => {
+            if body.is_none() {
+                notes.push(nothing_stored(rid, FindTextSource::Response));
+            }
+            body
         }
-        *side = scan_side(body.as_ref(), params);
-    }
+    };
 
-    let full_count = sides[0].count + sides[1].count;
-    let kept = share_cap(
+    let request = scan_side(sides.request.as_ref(), params);
+    let response = scan_side(response.as_ref(), params);
+    let full_count = request.count + response.count;
+    let [kept_request, kept_response] = share_cap(
         params.max_matches as usize,
-        [sides[0].found.len(), sides[1].found.len()],
+        [request.found.len(), response.found.len()],
     );
-    let matches: Vec<UnifiedTextMatch> = sides
-        .into_iter()
-        .zip(BOTH_SIDES)
-        .zip(kept)
-        .flat_map(|((side, source), keep)| {
-            side_matches(rid, &request.session_id, source, side.found).take(keep)
-        })
-        .collect();
+    let session_id = &sides.session_id;
+    let matches: Vec<UnifiedTextMatch> =
+        side_matches(rid, session_id, FindTextSource::Request, request.found)
+            .take(kept_request)
+            .chain(
+                side_matches(rid, session_id, FindTextSource::Response, response.found)
+                    .take(kept_response),
+            )
+            .collect();
     Ok(Json(FindTextUnifiedResponse {
         needle: params.needle.to_owned(),
         case_sensitive: params.case_sensitive,
@@ -81,9 +93,54 @@ pub(crate) async fn find_text_both_sides(
     }))
 }
 
+fn nothing_stored(rid: u64, source: FindTextSource) -> String {
+    format!(
+        "no {} body is stored for request {rid}, so there was nothing to search on that side",
+        source.as_wire_str()
+    )
+}
+
 fn share_cap(cap: usize, found: [usize; 2]) -> [usize; 2] {
-    let first = found[0].min(cap.saturating_sub(found[1]).max(cap / 2));
+    let first = found[0].min(cap.saturating_sub(found[1]).max(cap.div_ceil(2)));
     [first, found[1].min(cap - first)]
+}
+
+async fn both_sides(state: &AppState, rid: u64) -> Result<BothSides, FindTextFailure> {
+    if let Some(held) = held_request(state, rid).await {
+        let answered = !matches!(held.status, RequestStatus::Pending);
+        let body = held
+            .response_body
+            .filter(|body| answered && !body.is_empty());
+        return Ok(BothSides {
+            session_id: held.session_id,
+            request: held.request_body,
+            response: body.map_or(ResponseSide::Pending, |body| {
+                ResponseSide::Settled(Some(body))
+            }),
+        });
+    }
+    let stored = scoped_request(state, rid).await?;
+    Ok(BothSides {
+        session_id: stored.session_id,
+        request: stored_request_body(state, rid).await?,
+        response: ResponseSide::Settled(stored.response_body),
+    })
+}
+
+async fn stored_request_body(state: &AppState, rid: u64) -> Result<Option<Bytes>, FindTextFailure> {
+    let Some(handle) = state.persist() else {
+        return Ok(None);
+    };
+    match handle.fetch_request_body_by_id(rid).await {
+        Ok(served) => Ok(served.map(|body| body.bytes)),
+        Err(e) => {
+            tracing::warn!(error = %e, request_id = rid, "find_text: request body fetch failed");
+            Err(find_text_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "body lookup failed",
+            ))
+        }
+    }
 }
 
 async fn scoped_request(state: &AppState, rid: u64) -> Result<InterceptedRequest, FindTextFailure> {

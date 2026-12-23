@@ -22,7 +22,14 @@ pub(crate) async fn find_text(
 ) -> Result<Json<FindTextUnifiedResponse>, (StatusCode, Json<FindTextErrorBody>)> {
     let caller = params.caller_session_id.clone();
     let mut answer = find_text_answer(&state, params).await?;
-    if answer.matches.is_empty() {
+    let skipped = [
+        answer.reminder_matches_skipped,
+        answer.own_search_matches_skipped,
+    ]
+    .into_iter()
+    .flatten()
+    .sum::<u64>();
+    if answer.matches.is_empty() && skipped == 0 {
         answer.needle_note = literal_needle_note(&answer.needle);
     }
     record_answer(&state, caller.as_deref(), &answer.0);
