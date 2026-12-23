@@ -3,7 +3,7 @@ use super::{Class, Fk, TableSpec};
 pub const TABLES_AGENTS_MEMORY: &[TableSpec] = &[
     TableSpec {
         name: "agents.dispatches",
-        columns: &["tool_use_id", "agent_id"],
+        columns: &["tool_use_id", "agent_id", "worker_producer_id"],
         fks: &[
             Fk::remap("tool_use_id", "tools.uses"),
             Fk::remap("agent_id", "agents.agents"),
@@ -62,6 +62,7 @@ pub const TABLES_AGENTS_MEMORY: &[TableSpec] = &[
             "source_id",
             "created_at",
             "updated_at",
+            "lane",
         ],
         fks: &[
             Fk::remap("agent_id", "agents.agents"),
@@ -112,6 +113,10 @@ pub const TABLES_AGENTS_MEMORY: &[TableSpec] = &[
             "files_touched",
             "final_assistant_text",
             "user_prompt",
+            "opened_by",
+            "subject_command",
+            "subject_agent",
+            "skills_used",
         ],
         fks: &[
             Fk::remap("session_id", "sessions.sessions"),
@@ -173,7 +178,7 @@ pub const TABLES_AGENTS_MEMORY: &[TableSpec] = &[
             Fk::remap("session_id", "sessions.sessions"),
             Fk::remap("agent_id", "agents.agents"),
             Fk::remap("agent_instance_id", "agents.instances"),
-            Fk::self_ref("duplicate_of_id"),
+            Fk::deferred("duplicate_of_id", None),
             Fk::remap("request_id", "requests.requests"),
         ],
         natural_key: None,
@@ -182,7 +187,15 @@ pub const TABLES_AGENTS_MEMORY: &[TableSpec] = &[
     },
     TableSpec {
         name: "prompt_kinds.classifications",
-        columns: &["request_id", "session_id", "kind_id", "classified_at"],
+        columns: &[
+            "request_id",
+            "session_id",
+            "kind_id",
+            "classified_at",
+            "rule",
+            "repeat_key",
+            "classifier_version",
+        ],
         fks: &[
             Fk::remap("request_id", "requests.requests"),
             Fk::remap("session_id", "sessions.sessions"),

@@ -128,22 +128,50 @@ fn is_machine_written(text: &str) -> bool {
     MACHINE_OPENERS.iter().any(|opener| t.starts_with(opener))
 }
 
-fn first_of_each_text_per_session(prompts: &[PushbackPrompt]) -> Vec<&PushbackPrompt> {
+fn first_of_each_text_per_session(prompts: Vec<PushbackPrompt>) -> Vec<PushbackPrompt> {
     let mut seen = HashSet::new();
-    prompts
+    let is_first: Vec<bool> = prompts
         .iter()
-        .filter(|p| !is_machine_written(&p.text))
-        .filter(|p| seen.insert((p.session_id, p.text.trim())))
+        .map(|p| !is_machine_written(&p.text) && seen.insert((p.session_id, p.text.trim())))
+        .collect();
+    prompts
+        .into_iter()
+        .zip(is_first)
+        .filter_map(|(prompt, is_first)| is_first.then_some(prompt))
         .collect()
 }
 
+struct Compared {
+    said: usize,
+    kept: Vec<PushbackPrompt>,
+    sim: Vec<Vec<f32>>,
+}
+
+impl Compared {
+    fn of(prompts: Vec<PushbackPrompt>) -> Self {
+        let said = prompts.len();
+        let kept = first_of_each_text_per_session(prompts);
+        let vectors: Vec<&[f32]> = kept.iter().map(|p| p.embedding.as_slice()).collect();
+        let sim = group::cosine_matrix(&vectors);
+        Self { said, kept, sim }
+    }
+}
+
+async fn beside_the_requests<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, PersistError> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|e| PersistError::DataInvariant(format!("comparing the messages stopped: {e}")))
+}
+
 fn build_group(
-    prompts: &[&PushbackPrompt],
+    prompts: &[PushbackPrompt],
     members: &[usize],
     starts: &[DateTime<Utc>],
     now: DateTime<Utc>,
 ) -> RepeatGroup {
-    let mut ordered: Vec<&PushbackPrompt> = members.iter().map(|&i| prompts[i]).collect();
+    let mut ordered: Vec<&PushbackPrompt> = members.iter().map(|&i| &prompts[i]).collect();
     ordered.sort_by_key(|p| (p.at, p.turn_id));
     let ats: Vec<DateTime<Utc>> = ordered.iter().map(|p| p.at).collect();
     let mut projects: Vec<String> = ordered.iter().map(|p| p.project_path.clone()).collect();
@@ -176,60 +204,54 @@ pub(crate) fn compute(
     min_count: usize,
     threshold: f32,
 ) -> RepeatsResponse {
-    let kept = first_of_each_text_per_session(prompts);
-    let sim = similarity(&kept);
-    assemble(
-        prompts.len(),
-        &kept,
-        &sim,
-        (now, weeks, min_count, threshold),
-    )
+    let shape = Shape {
+        weeks,
+        min_count,
+        threshold,
+    };
+    assemble(&Compared::of(prompts.to_vec()), now, shape)
 }
 
 async fn compute_judged(
     judge: Option<&pairs::Judge>,
-    prompts: &[PushbackPrompt],
+    prompts: Vec<PushbackPrompt>,
     now: DateTime<Utc>,
     shape: Shape,
 ) -> Result<RepeatsResponse, PersistError> {
-    let kept = first_of_each_text_per_session(prompts);
-    let mut sim = similarity(&kept);
+    let mut compared = compare(prompts).await?;
     if let Some(judge) = judge {
-        judge.refine(&kept, &mut sim, shape.threshold).await?;
+        compared = judge.refine(compared, shape.threshold).await?;
     }
-    Ok(assemble(
-        prompts.len(),
-        &kept,
-        &sim,
-        (now, shape.weeks, shape.min_count, shape.threshold),
-    ))
+    into_groups(compared, now, shape).await
 }
 
-fn similarity(kept: &[&PushbackPrompt]) -> Vec<Vec<f32>> {
-    let vectors: Vec<&[f32]> = kept.iter().map(|p| p.embedding.as_slice()).collect();
-    group::cosine_matrix(&vectors)
+async fn compare(prompts: Vec<PushbackPrompt>) -> Result<Compared, PersistError> {
+    beside_the_requests(move || Compared::of(prompts)).await
 }
 
-fn assemble(
-    total: usize,
-    kept: &[&PushbackPrompt],
-    sim: &[Vec<f32>],
-    shape: (DateTime<Utc>, i64, usize, f32),
-) -> RepeatsResponse {
-    let (now, weeks, min_count, threshold) = shape;
-    let starts = group::week_starts(now, weeks);
-    let mut groups: Vec<RepeatGroup> = group::star_groups(sim, threshold)
+async fn into_groups(
+    compared: Compared,
+    now: DateTime<Utc>,
+    shape: Shape,
+) -> Result<RepeatsResponse, PersistError> {
+    beside_the_requests(move || assemble(&compared, now, shape)).await
+}
+
+fn assemble(compared: &Compared, now: DateTime<Utc>, shape: Shape) -> RepeatsResponse {
+    let kept = &compared.kept;
+    let starts = group::week_starts(now, shape.weeks);
+    let mut groups: Vec<RepeatGroup> = group::star_groups(&compared.sim, shape.threshold)
         .iter()
         .map(|members| build_group(kept, members, &starts, now))
-        .filter(|g| keeps(g, min_count))
+        .filter(|g| keeps(g, shape.min_count))
         .collect();
     groups.sort_by(|a, b| b.n.cmp(&a.n).then(a.id.cmp(&b.id)));
     RepeatsResponse {
-        weeks,
-        threshold,
-        min_count,
+        weeks: shape.weeks,
+        threshold: shape.threshold,
+        min_count: shape.min_count,
         turns: kept.len(),
-        duplicates: total - kept.len(),
+        duplicates: compared.said - kept.len(),
         computed_at: now,
         week_starts: starts.iter().map(|s| s.date_naive()).collect(),
         groups,
@@ -378,6 +400,37 @@ mod tests {
         let out = compute(&prompts, now, 3, 2, 0.9);
         assert_eq!((out.turns, out.duplicates), (1, 3));
         assert!(out.groups.is_empty());
+    }
+
+    fn six_hundred_messages() -> Vec<PushbackPrompt> {
+        (0..600)
+            .map(|n| prompt(n, 15, "ferry", &format!("message {n}"), [1.0, n as f32]))
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn compare_leaves_its_thread_to_other_requests() -> anyhow::Result<()> {
+        let other_request = tokio::spawn(async {});
+
+        let compared = compare(six_hundred_messages()).await?;
+
+        assert!(other_request.is_finished());
+        assert_eq!(compared.sim.len(), 600);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn into_groups_leaves_its_thread_to_other_requests() -> anyhow::Result<()> {
+        let now = Utc.with_ymd_and_hms(2026, 10, 16, 12, 0, 0).unwrap();
+        let compared = Compared::of(six_hundred_messages());
+        let other_request = tokio::spawn(async {});
+
+        let shape = Shape::asked_for(&RepeatsQuery::default());
+        let out = into_groups(compared, now, shape).await?;
+
+        assert!(other_request.is_finished());
+        assert_eq!(out.turns, 600);
+        Ok(())
     }
 
     #[test]

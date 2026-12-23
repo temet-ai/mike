@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# lesson-cue-replay/run: would the lesson that covers a correction have been picked before the mistake?
+# Run it before changing what lessons are matched against. It replays captured turns through mike's own
+# matcher with several query texts side by side (QUERIES in crates/mike-lessons/examples/
+# lesson_cue_replay/matcher.rs; add yours there), reads the capture database read-only and writes nothing.
+#
+# It follows mike's own route through the proxy: the lessons in force when the turn began, ranked by text,
+# as many at a time as reminders.max_lessons_to_inject says, each given once a turn. A win here is a reason
+# to go on, not proof of a better supply, because this differs from what a session gets:
+#   - A lesson has today's text, stage and route. One archived since then takes part if mike recorded the
+#     stage it had; one that became standing since then does not. The lesson of a pair takes part whatever
+#     its age, project or route, unless it is for a stage role or an agent's own.
+#   - Left out: how a lesson did earlier (outcome weights, the situation rule), Jev's lesson_supply question,
+#     and what the session was given in earlier turns.
+#   - Every session counts as the operator's. An unattended one is given only lessons for any audience.
+#   - The prompts are the ones the client sent, without the blocks mike added to them.
+#   - Tether and the mod match on a different text and are not replayed.
+#
+#   run                       replay the confirmed pairs of pairs.jsonl through mike's own lesson matcher
+#   run --unconfirmed         the same, with the pairs nobody has checked yet
+#   run --candidates          print corrected turns with the lesson nearest to the correction, one JSON
+#                             line each, to check by hand and add to pairs.jsonl ("confirmed": true or false)
+#   run --candidates --show   the same, with the texts on stderr; keep those out of the repository
+#   run --steps TURN          print a turn's requests with the calls each was answered with, on stderr, to
+#                             find the request that made a mistake; keep those out of the repository too
+#   run --supplied-since DATE [--until DATE]
+#                             of the corrected turns in that time, how many had been given the lesson
+#
+# --days N        how far back --candidates and the uncorrected turns go (30)
+# --uncorrected N accepted turns replayed to see how often a lesson passes with nothing to cover (60)
+# --words-only    leave the embedding service out
+# --allow-remote  use an embedding service on another machine, if mike's settings name one and allow it
+#                 (semantic.allow_remote_embedding); it is sent the replayed turns' prompts and commands,
+#                 secrets in them included
+#
+# In pairs.jsonl "mistake" names the request whose answer made the mistake: "last_request" of the turn, or
+# {"request": ID}. Only requests up to it count. A pair without it is counted over the whole turn, in a
+# table of its own that does not decide between the queries: a query that reads the agent's steps has then
+# read the mistake itself.
+#
+# MIKE_ADHOC_DATABASE_URL or MIKE_DATABASE_URL (.env) names the database. The embedding service is the
+# one mike's own settings in that database name.
+set -euo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+root="$(git -C "$here" rev-parse --show-toplevel)"
+case "${1:-}" in -h | --help) sed -n '2,42p' "$0"; exit 0 ;; esac
+source "$root/scripts/lib/source-env.sh"
+env_file="$root/.env"
+[[ -f "$env_file" ]] || env_file="$(dirname "$(git -C "$root" rev-parse --path-format=absolute --git-common-dir)")/.env"
+mike_source_env_preserving_exported "$env_file"
+export LESSON_CUE_DATABASE_URL="${MIKE_ADHOC_DATABASE_URL:-${MIKE_DATABASE_URL:?MIKE_DATABASE_URL is not set (expected in .env)}}"
+# Without this an http_proxy would carry the texts for a local embedding service to another machine. cx reads
+# .env again, so cargo sets it for the program.
+kept_direct="${NO_PROXY:-${no_proxy:-}}"
+kept_direct="localhost,127.0.0.0/8,::1${kept_direct:+,$kept_direct}"
+cd "$root"
+exec "$root/scripts/cx" run -q --config "env.NO_PROXY.value='$kept_direct'" --config env.NO_PROXY.force=true \
+  --release -p mike-lessons --example lesson_cue_replay -- --pairs "$here/pairs.jsonl" "$@"

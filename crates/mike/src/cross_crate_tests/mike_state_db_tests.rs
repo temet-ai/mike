@@ -265,7 +265,7 @@ async fn setting_written_while_listener_backing_off_applies_after_reconnect() ->
         before,
         "nothing reloads while the listener is down"
     );
-    crate::db_listener::reconnected_for_tests(&state, &reloader).await;
+    crate::db_listener::reconnected_for_tests(&state, &reloader);
     eventually(async || Ok(state.in_force.version() > before)).await?;
     assert_eq!(
         listener::current().map(|fact| fact.state),

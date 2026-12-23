@@ -101,7 +101,7 @@ pub fn spawn_pruner(
                         budget = outcome.budget,
                         budget_human = %bytesize::ByteSize::b(outcome.budget),
                         entries_evicted = outcome.entries_evicted,
-                        "in-memory store still over byte budget after pruner sweep — every remaining entry is non-terminal or pinned; pin a long-running session to keep it in memory or wait for streams to terminate"
+                        "in-memory store still over byte budget after pruner sweep — every remaining entry is open, pinned or not written yet; pin a long-running session to keep it in memory or wait for streams to terminate"
                     );
                 }
             }

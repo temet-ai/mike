@@ -95,17 +95,16 @@ fn unanswered_leaves_out_pairs_whose_two_texts_were_judged_in_any_turn_or_order(
         prompt(3, "deploy it"),
         prompt(4, "ship it now"),
     ];
-    let kept: Vec<&PushbackPrompt> = said.iter().collect();
     let closest = vec![pair(0, 1), pair(1, 2), pair(0, 3), pair(2, 3)];
 
-    let nothing_kept = Answers::default().unanswered(&kept, closest.clone());
+    let nothing_kept = Answers::default().unanswered(&said, closest.clone());
     assert_eq!(nothing_kept, [pair(0, 1), pair(0, 3)]);
 
     let one_kept = Answers::of(vec![kept_answer("ship it", "deploy it", 0.9)]);
-    assert_eq!(one_kept.unanswered(&kept, closest.clone()), [pair(0, 3)]);
+    assert_eq!(one_kept.unanswered(&said, closest.clone()), [pair(0, 3)]);
 
     let refused = Answers::of(vec![kept_answer("ship it now", "deploy it", None)]);
-    assert_eq!(refused.unanswered(&kept, closest), [pair(0, 1)]);
+    assert_eq!(refused.unanswered(&said, closest), [pair(0, 1)]);
 }
 
 #[test]
@@ -113,21 +112,20 @@ fn unanswered_never_reaches_past_the_closest_forty_pairs_of_texts() {
     let said: Vec<PushbackPrompt> = (0..12)
         .map(|n| prompt(n, &format!("message {n}")))
         .collect();
-    let kept: Vec<&PushbackPrompt> = said.iter().collect();
     let closest: Vec<Pair> = (0..12)
         .flat_map(|i| (i + 1..12).map(move |j| pair(i, j)))
         .collect();
     let answered = closest
         .iter()
         .take(40)
-        .map(|p| kept_answer(&kept[p.i].text, &kept[p.j].text, 0.9))
+        .map(|p| kept_answer(&said[p.i].text, &said[p.j].text, 0.9))
         .collect();
 
     assert_eq!(
-        Answers::default().unanswered(&kept, closest.clone()).len(),
+        Answers::default().unanswered(&said, closest.clone()).len(),
         GROUP * MAX_CALLS
     );
-    assert_eq!(Answers::of(answered).unanswered(&kept, closest), []);
+    assert_eq!(Answers::of(answered).unanswered(&said, closest), []);
 }
 
 #[test]
@@ -138,7 +136,6 @@ fn write_into_marks_every_pair_of_the_two_texts_and_leaves_the_others() {
         prompt(3, "deploy it"),
         prompt(4, "stop"),
     ];
-    let kept: Vec<&PushbackPrompt> = said.iter().collect();
     let mut sim = vec![vec![0.85; 4]; 4];
     Answers::of(vec![
         kept_answer("deploy it", "ship it", 0.8),
@@ -146,7 +143,7 @@ fn write_into_marks_every_pair_of_the_two_texts_and_leaves_the_others() {
         kept_answer("stop", "deploy it", None),
         kept_answer("deploy it", "a message no longer in the window", 0.1),
     ])
-    .write_into(&kept, &mut sim);
+    .write_into(&said, &mut sim);
 
     let row = |i: usize| sim[i].clone();
     assert_eq!(row(1), [1.0, 0.85, 1.0, 0.0]);

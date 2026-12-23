@@ -37,6 +37,35 @@ impl crate::store::persistence::proxy_repo::ProxyDb<'_> {
         .await
     }
 
+    pub async fn replace_injected_replay_record(
+        self,
+        machine_uuid: Uuid,
+        lane: &str,
+        message_identity: i64,
+        tail: Option<&[u8]>,
+    ) -> Result<(), PersistError> {
+        crate::metrics::time_db("replace_injected_replay_record", async move {
+            sqlx::query!(
+                "WITH replaced AS (
+                    DELETE FROM overrides.injected_replay_records
+                     WHERE machine_uuid = $1 AND lane = $2 AND message_identity = $3
+                 )
+                 INSERT INTO overrides.injected_replay_records (machine_uuid, lane, message_identity, tail)
+                 SELECT $1, $2, $3, kept.tail
+                   FROM (VALUES ($4::bytea)) AS kept(tail)
+                  WHERE kept.tail IS NOT NULL",
+                machine_uuid,
+                lane,
+                message_identity,
+                tail,
+            )
+            .execute(&self.pool)
+            .await?;
+            Ok(())
+        })
+        .await
+    }
+
     pub async fn live_injected_replay_records(
         self,
         machine_uuid: Uuid,

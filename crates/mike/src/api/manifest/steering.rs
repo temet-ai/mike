@@ -96,13 +96,6 @@ pub(super) const ROUTES: &[RouteEntry] = &[
         },
     ),
     route(
-        "POST",
-        "/api/steerers/dry-run",
-        Coverage::Exempt {
-            reason: "dry-run verdict evaluation; SPA-only feature, not surfaced via MCP",
-        },
-    ),
-    route(
         "GET",
         "/api/steerers",
         Coverage::Exempt {
@@ -266,7 +259,6 @@ fn register_management(router: Router<AppState>) -> Router<AppState> {
         .route("/api/usage/models", get(handlers::get_model_usage))
         .route("/api/usage/openrouter", get(handlers::get_openrouter_usage))
         .route("/api/steerers/assist", post(handlers::steerer_assist))
-        .route("/api/steerers/dry-run", post(handlers::steerer_dry_run))
         .route(
             "/api/steerers",
             get(handlers::list_steerers).post(handlers::create_steerer),

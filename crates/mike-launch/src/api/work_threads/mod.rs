@@ -1,7 +1,7 @@
 use crate::store::persistence::launch_repo::LaunchPersist as _;
 use axum::Json;
 use axum::extract::{Path, Query, State};
-use axum::http::{StatusCode, header};
+use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -146,31 +146,6 @@ pub async fn get_thread(
     Ok(Json(
         serde_json::to_value(detail).map_err(|e| persist_error_response(e.into()))?,
     ))
-}
-
-#[derive(Debug, Deserialize)]
-pub struct ExportQuery {
-    project: Option<String>,
-}
-
-pub async fn export_thread(
-    State(state): State<BaseState>,
-    Path(slug): Path<String>,
-    Query(query): Query<ExportQuery>,
-) -> Result<Response, Response> {
-    let handle = state.persist().ok_or_else(persist_unavailable_response)?;
-    let project = project_id(handle, query.project.as_deref()).await?;
-    let detail = handle
-        .launch()
-        .get_work_thread(project, &slug, HistoryPage::everything())
-        .await
-        .map_err(thread_error)?;
-    let markdown = crate::work_threads::export::render(&detail);
-    Ok((
-        [(header::CONTENT_TYPE, "text/markdown; charset=utf-8")],
-        markdown,
-    )
-        .into_response())
 }
 
 #[derive(Debug, Deserialize, Default)]
