@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
+use super::branch_name::BranchName;
 use super::bundle;
 use super::checks::Missing;
 use super::definition::FleetDefinition;
@@ -176,7 +177,7 @@ pub async fn gather(
         Err(_) => 0,
     };
     let repo_exists = !def.repo.trim().is_empty() && repo.is_dir();
-    let push_problem = if repo_exists && !def.branch.trim().is_empty() {
+    let push_problem = if repo_exists && BranchName::parse(&def.branch).is_ok() {
         super::push::check_pushable(&def.repo, &def.branch)
             .await
             .err()

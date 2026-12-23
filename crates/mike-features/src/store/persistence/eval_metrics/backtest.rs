@@ -49,7 +49,7 @@ impl crate::store::persistence::eval_repo::EvalDb<'_> {
     ) -> Result<Vec<BacktestRow>, PersistError> {
         let mut out = Vec::new();
         for chunk in steps.chunks(MIX_CHUNK_DAYS) {
-            let rows = self.label_mix_windows(chunk).await?;
+            let rows = self.label_mix_weeks(chunk).await?;
             for at in chunk {
                 let Some(cur) = rows.iter().find(|r| r.d == *at && r.win == "current") else {
                     continue;
