@@ -6,6 +6,7 @@ use crate::api::workspace::roster::RosterEntryDto;
 use crate::api::workspace::{
     Briefing, BriefingBuildRequest, RosterDelivery, build_workspace_briefing,
 };
+use crate::extract::signals::session_place;
 use crate::pipeline::{RequestStage, StageBody, StageContext, is_session_own_lane};
 use crate::proxy::engine::workspace_register::await_workspace_registration;
 use crate::proxy::remote_control::inject::PushDeps;
@@ -50,7 +51,7 @@ pub enum WorkspaceBriefingOutcome {
 }
 
 impl WorkspaceBriefingOutcome {
-    fn early_reason_code(&self) -> Option<&'static str> {
+    pub fn early_reason_code(&self) -> Option<&'static str> {
         match self {
             Self::AlreadyDelivered => Some("workspace_briefing_already_delivered"),
             Self::NoPersist => Some("workspace_briefing_no_persist"),
@@ -135,7 +136,7 @@ pub async fn render_workspace_briefing(
         return Err(WorkspaceBriefingOutcome::RegistrationFailed);
     };
     if registered.project_path.is_some()
-        && state.session_places.place(session_id).is_none_or(|place| {
+        && session_place(state, session_id).await.is_none_or(|place| {
             place.project_id != registered.project_id
                 || place.location_uuid != registered.location_uuid
         })
