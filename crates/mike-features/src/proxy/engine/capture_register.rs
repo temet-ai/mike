@@ -13,6 +13,7 @@ use crate::store::persistence::capture_classification::classify_author_kind;
 
 use super::attribution;
 use super::capture_prep::{self, CapturePrepInputs, CapturePrepOutcome};
+use super::carried::CarriedReminders;
 use CaptureAndRegisterOutcome as Outcome;
 
 pub struct CaptureAndRegisterArgs<'a> {
