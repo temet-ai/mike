@@ -85,7 +85,7 @@ WITH open_events AS MATERIALIZED (
       ) last_own ON true
       LEFT JOIN LATERAL (
           SELECT min(r.at) AS at
-            FROM (VALUES (e.started), (p.session_before)) v (session_id)
+            FROM (VALUES (e.started), (NULLIF(p.session_before, p.session_after))) v (session_id)
             CROSS JOIN LATERAL (
                 SELECT r.created_at AS at
                   FROM requests.requests r
@@ -99,31 +99,28 @@ WITH open_events AS MATERIALIZED (
             ) r
       ) next_sent ON true
      WHERE e.resumes
-), linked AS MATERIALIZED (
-    SELECT m.id, r.session_id
+), asking AS MATERIALIZED (
+    SELECT m.id, r.session_id, false AS away,
+           t.process_before = m.caller
+           AND (r.session_id = m.session_before
+                OR t.since >= m.created_at - make_interval(secs => $6::float8))
+           AND NOT COALESCE(m.at_home AND m.last_own > t.since, false) AS ran_before,
+           t.process_after = m.caller
+           AND r.session_id = m.session_after
+           AND COALESCE(m.next_sent > t.until, true) AS ran_after
       FROM moments m
       JOIN resumed r ON r.caller = m.caller
       JOIN session_spans t ON t.session_id = r.session_id AND t.since <= m.created_at
                           AND COALESCE(t.until > m.created_at, true)
-     WHERE (t.process_before = m.caller
-            AND (r.session_id = m.session_before
-                 OR t.since >= m.created_at - make_interval(secs => $6::float8))
-            AND NOT COALESCE(m.at_home AND m.last_own > t.since, false))
-        OR (t.process_after = m.caller
-            AND r.session_id = m.session_after
-            AND COALESCE(m.next_sent > t.until, true))
-), asking AS MATERIALIZED (
-    SELECT id, session_id FROM linked
     UNION ALL
-    SELECT e.id, e.started
+    SELECT e.id, e.started, NOT COALESCE(m.at_home, true), true, false
       FROM due e
       LEFT JOIN moments m ON m.id = e.id
      WHERE e.started IS NOT NULL
-       AND (COALESCE(m.at_home, true) OR NOT EXISTS (SELECT 1 FROM linked l WHERE l.id = e.id))
-), newest_requests AS (
-    SELECT DISTINCT ON (e.id) e.id, a.session_id, r.id AS request_id, r.created_at
+), recent_requests AS MATERIALIZED (
+    SELECT e.id, a.session_id, a.away, a.ran_before, r.id AS request_id, r.created_at
       FROM due e
-      JOIN asking a ON a.id = e.id
+      JOIN asking a ON a.id = e.id AND (a.ran_before OR a.ran_after)
       CROSS JOIN LATERAL (
           SELECT r.id, r.created_at
             FROM requests.requests r
@@ -137,11 +134,14 @@ WITH open_events AS MATERIALIZED (
            ORDER BY r.created_at DESC, r.id DESC
            LIMIT 1
       ) r
-     ORDER BY e.id, r.created_at DESC, r.id DESC
+), newest_requests AS (
+    SELECT DISTINCT ON (r.id) r.id, r.session_id, r.request_id
+      FROM recent_requests r
+     ORDER BY r.id, r.away, r.created_at DESC, r.request_id DESC
 ), own_calls AS (
     SELECT DISTINCT ON (e.id) e.id, u.session_id, u.request_id
       FROM due e
-      JOIN asking a ON a.id = e.id
+      JOIN asking a ON a.id = e.id AND (a.ran_before OR a.ran_after)
       CROSS JOIN LATERAL (
           SELECT u.session_id, u.request_id, u.created_at
             FROM tools.uses u
@@ -164,7 +164,11 @@ WITH open_events AS MATERIALIZED (
 ), calls_elsewhere AS (
     SELECT e.id, u.session_id, u.request_id
       FROM due e
-      LEFT JOIN newest_requests n ON n.id = e.id
+      LEFT JOIN (
+          SELECT r.id, max(r.created_at) FILTER (WHERE r.ran_before) AS created_at
+            FROM recent_requests r
+           GROUP BY r.id
+      ) n ON n.id = e.id
       CROSS JOIN LATERAL (
           SELECT u.session_id, u.request_id
             FROM tools.uses u
@@ -180,9 +184,10 @@ WITH open_events AS MATERIALIZED (
                  SELECT 1 FROM memory.search_events other
                   WHERE other.tool = e.tool AND other.query = e.query
                     AND other.created_at >= u.created_at
-                    AND CASE WHEN other.caller_session_uuid = e.caller
-                             THEN (other.created_at, other.id) < (e.created_at, e.id)
-                             ELSE other.request_id = u.request_id END)
+                    AND (other.created_at, other.id) < (e.created_at, e.id)
+                    AND (other.caller_session_uuid = e.caller
+                         OR other.caller_session_uuid IS NOT NULL
+                            AND other.request_id = u.request_id))
            ORDER BY u.created_at DESC, u.id DESC
            LIMIT 1
       ) u
