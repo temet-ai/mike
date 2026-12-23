@@ -114,11 +114,14 @@ impl PersistHandle {
                   AND s.cwd IS NOT NULL
                   AND (rtrim(s.cwd, '/') = t.root OR starts_with(rtrim(s.cwd, '/'), t.root || '/'))
                   AND (s.location_uuid IS DISTINCT FROM $1 OR s.project_id IS DISTINCT FROM t.project_id)
+               ), folders AS MATERIALIZED (
+                 SELECT DISTINCT cwd FROM candidates
+               ), held AS MATERIALIZED (
+                 SELECT cwd FROM folders WHERE projects.deepest_location($2, cwd) = $1
                )
-               SELECT id AS "id!", location_uuid AS "location_uuid?"
-                 FROM candidates
-                WHERE projects.deepest_location($2, cwd) = $1
-                ORDER BY id"#,
+               SELECT c.id AS "id!", c.location_uuid AS "location_uuid?"
+                 FROM candidates c JOIN held h ON h.cwd = c.cwd
+                ORDER BY c.id"#,
             location,
             machine,
         )
