@@ -2,7 +2,7 @@ use uuid::Uuid;
 
 use super::resumed_fixture_tests::{ANSWER, Process};
 
-const QUERY: &str = "where is the house video";
+const QUERY: &str = "when does the tide turn";
 
 fn reply() -> String {
     format!("The seconds are in {ANSWER}.")
@@ -12,9 +12,9 @@ fn reply() -> String {
 async fn lookup_of_a_resumed_session_is_recorded_under_the_session_that_asked_and_credited_there()
 -> anyhow::Result<()> {
     let process = Process::started().await?;
-    let house = process.session().await?;
+    let harbour = process.session().await?;
     process.probe(&process.startup, 300).await?;
-    let asking = process.request(&house, 60).await?;
+    let asking = process.request(&harbour, 60).await?;
     process.background_task(asking).await?;
     process.turn(asking, &reply()).await?;
 
@@ -23,7 +23,7 @@ async fn lookup_of_a_resumed_session_is_recorded_under_the_session_that_asked_an
 
     assert_eq!(
         process.fixture.event(event).await?,
-        (Some(house.id), Some(asking))
+        (Some(harbour.id), Some(asking))
     );
     assert_eq!(process.fixture.used(event).await?.0, [ANSWER]);
     process.fixture.cleanup().await
@@ -50,20 +50,20 @@ async fn lookup_from_a_process_that_only_sent_its_startup_probe_counts_as_unattr
 async fn same_query_in_one_process_moving_between_sessions_stays_with_each_asking_request()
 -> anyhow::Result<()> {
     let process = Process::started().await?;
-    let (house, garden) = (process.session().await?, process.session().await?);
+    let (harbour, garden) = (process.session().await?, process.session().await?);
     process.probe(&process.startup, 500).await?;
-    let first = process.request(&house, 300).await?;
+    let first = process.request(&harbour, 300).await?;
     process.background_task(first).await?;
     let between = process.request(&garden, 200).await?;
     process.call(between, QUERY).await?;
     let from_garden = process.lookup(QUERY, 190).await?;
-    let second = process.request(&house, 100).await?;
+    let second = process.request(&harbour, 100).await?;
     process.turn(second, &reply()).await?;
 
     let from_second = process.lookup(QUERY, 90).await?;
     assert_eq!(
         process.fixture.event(from_second).await?,
-        (Some(house.id), Some(second)),
+        (Some(harbour.id), Some(second)),
         "its call is not captured yet"
     );
     process.call(first, QUERY).await?;
@@ -74,7 +74,7 @@ async fn same_query_in_one_process_moving_between_sessions_stays_with_each_askin
     let events = &process.fixture;
     assert_eq!(
         events.event(from_first).await?,
-        (Some(house.id), Some(first)),
+        (Some(harbour.id), Some(first)),
         "a result that arrives late stays with the turn that asked"
     );
     assert_eq!(
@@ -83,7 +83,7 @@ async fn same_query_in_one_process_moving_between_sessions_stays_with_each_askin
     );
     assert_eq!(
         events.event(from_second).await?,
-        (Some(house.id), Some(second))
+        (Some(harbour.id), Some(second))
     );
     assert_eq!(events.used(from_second).await?.0, [ANSWER]);
     assert_eq!(events.used(from_garden).await?.0, Vec::<String>::new());
@@ -124,7 +124,7 @@ async fn lookup_whose_sessions_were_quiet_for_ten_minutes_is_recorded_under_no_s
     let process = Process::started().await?;
     process.request(&process.startup, 700).await?;
     let quiet = process.lookup(QUERY, 0).await?;
-    let within = process.lookup("which castors", 105).await?;
+    let within = process.lookup("which lamps", 105).await?;
 
     assert_eq!(process.fixture.event(quiet).await?, (None, None));
     assert_eq!(
@@ -138,9 +138,9 @@ async fn lookup_whose_sessions_were_quiet_for_ten_minutes_is_recorded_under_no_s
 async fn lookup_with_no_link_takes_the_session_whose_call_no_other_process_answers_for()
 -> anyhow::Result<()> {
     let process = Process::started().await?;
-    let (house, elsewhere) = (process.session().await?, process.session().await?);
+    let (harbour, elsewhere) = (process.session().await?, process.session().await?);
     process.probe(&process.startup, 300).await?;
-    let asking = process.request(&house, 60).await?;
+    let asking = process.request(&harbour, 60).await?;
     process.call(asking, QUERY).await?;
     let theirs = process.request(&elsewhere, 30).await?;
     process.call(theirs, QUERY).await?;
@@ -154,7 +154,28 @@ async fn lookup_with_no_link_takes_the_session_whose_call_no_other_process_answe
     );
     assert_eq!(
         process.fixture.event(event).await?,
-        (Some(house.id), Some(asking))
+        (Some(harbour.id), Some(asking))
+    );
+    process.fixture.cleanup().await
+}
+
+#[tokio::test]
+async fn lookup_made_by_an_asks_investigator_stays_with_the_session_that_asked()
+-> anyhow::Result<()> {
+    let process = Process::started().await?;
+    let (harbour, investigator) = (process.session().await?, process.session().await?);
+    process.started_by_ask(&investigator).await?;
+    process.probe(&process.startup, 300).await?;
+    let asking = process.request(&harbour, 60).await?;
+    process.background_task(asking).await?;
+    let searching = process.request(&investigator, 30).await?;
+    process.call(searching, QUERY).await?;
+
+    let event = process.lookup(QUERY, 20).await?;
+
+    assert_eq!(
+        process.fixture.event(event).await?,
+        (Some(harbour.id), Some(asking))
     );
     process.fixture.cleanup().await
 }

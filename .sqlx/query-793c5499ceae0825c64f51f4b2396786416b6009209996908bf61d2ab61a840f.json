@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH open_events AS MATERIALIZED (\n    SELECT e.id, e.tool, e.query, e.created_at, e.caller_session_uuid AS caller,\n           e.session_id, e.request_id\n      FROM memory.search_events e\n     WHERE e.used_final_at IS NULL\n       AND e.created_at > now() - make_interval(secs => $2::float8)\n       AND (e.session_id IS NULL OR e.caller_session_uuid IS NOT NULL)\n       AND ($5::bigint IS NULL OR e.id = $5::bigint)\n), callers AS (\n    SELECT DISTINCT caller FROM open_events WHERE caller IS NOT NULL\n), process_sessions AS (\n    SELECT c.caller, s.id AS session_id, false AS resumed\n      FROM callers c\n      JOIN sessions.sessions s ON s.session_uuid = c.caller\n    UNION\n    SELECT c.caller, s.id, true\n      FROM callers c\n      JOIN agents.work_items w ON agents.process_startup_session(w.output_path) = c.caller\n      JOIN sessions.sessions s ON s.id = w.session_id AND s.session_uuid <> c.caller\n), moved AS (\n    SELECT DISTINCT caller FROM process_sessions WHERE resumed\n), due AS MATERIALIZED (\n    SELECT e.*, m.caller IS NOT NULL AS moved\n      FROM open_events e\n      LEFT JOIN moved m ON m.caller = e.caller\n     WHERE e.session_id IS NULL OR m.caller IS NOT NULL\n        OR e.created_at > now() - make_interval(secs => $4::float8)\n), newest_requests AS (\n    SELECT DISTINCT ON (e.id) e.id, p.session_id, r.id AS request_id, r.created_at\n      FROM due e\n      JOIN process_sessions p ON p.caller = e.caller\n      CROSS JOIN LATERAL (\n          SELECT r.id, r.created_at\n            FROM requests.requests r\n            JOIN requests.turn_origins o ON o.id = r.turn_origin_id\n           WHERE r.session_id = p.session_id\n             AND r.created_at BETWEEN e.created_at - make_interval(secs => $4::float8) AND e.created_at\n             AND o.code IN ('primary', 'primary_first', 'subagent', 'workflow_subagent')\n             AND r.params ->> 'max_tokens' IS DISTINCT FROM '1'\n           ORDER BY r.created_at DESC, r.id DESC\n           LIMIT 1\n      ) r\n     ORDER BY e.id, r.created_at DESC, r.id DESC\n), own_calls AS (\n    SELECT e.id, u.session_id, u.request_id, u.created_at\n      FROM due e\n      JOIN process_sessions p ON p.caller = e.caller\n      CROSS JOIN LATERAL (\n          SELECT u.session_id, u.request_id, u.created_at\n            FROM tools.uses u\n           WHERE u.session_id = p.session_id\n             AND u.created_at BETWEEN e.created_at - make_interval(secs => $4::float8) AND e.created_at\n             AND u.tool_name ~ ('(^|__)' || e.tool || '$')\n             AND COALESCE(u.input ->> 'query', u.input ->> 'q', u.input ->> 'needle', '') = e.query\n             AND NOT EXISTS (\n                 SELECT 1 FROM memory.search_events earlier\n                  WHERE earlier.caller_session_uuid = e.caller\n                    AND earlier.created_at >= u.created_at\n                    AND (earlier.created_at, earlier.id) < (e.created_at, e.id)\n                    AND earlier.tool = e.tool AND earlier.query = e.query)\n           ORDER BY u.created_at DESC, u.id DESC\n           LIMIT 1\n      ) u\n), calls_elsewhere AS (\n    SELECT e.id, u.session_id, u.request_id, u.created_at\n      FROM due e\n      LEFT JOIN newest_requests n ON n.id = e.id\n      LEFT JOIN own_calls own ON own.id = e.id\n      CROSS JOIN LATERAL (\n          SELECT u.session_id, u.request_id, u.created_at\n            FROM tools.uses u\n            JOIN sessions.sessions s ON s.id = u.session_id\n           WHERE u.created_at BETWEEN e.created_at - make_interval(\n                     secs => CASE WHEN e.caller IS NULL THEN $3::float8 ELSE $4::float8 END)\n                 AND e.created_at\n             AND u.tool_name ~ ('(^|__)' || e.tool || '$')\n             AND COALESCE(u.input ->> 'query', u.input ->> 'q', u.input ->> 'needle') = e.query\n             AND (e.caller IS NULL OR s.launcher IS DISTINCT FROM 'ask_kit')\n             AND NOT EXISTS (\n                 SELECT 1 FROM memory.search_events other\n                  WHERE other.tool = e.tool AND other.query = e.query\n                    AND other.created_at >= u.created_at\n                    AND (other.caller_session_uuid = e.caller\n                             AND (other.created_at, other.id) < (e.created_at, e.id)\n                         OR other.caller_session_uuid = s.session_uuid\n                             AND other.created_at <= u.created_at + make_interval(secs => $4::float8)))\n           ORDER BY u.created_at DESC, u.id DESC\n           LIMIT 1\n      ) u\n     WHERE e.query <> '' AND own.id IS NULL AND (e.moved OR n.id IS NULL)\n), asked AS (\n    SELECT DISTINCT ON (f.id) f.id, f.session_id, f.request_id\n      FROM (\n          SELECT id, session_id, request_id, created_at, 1 AS tier FROM own_calls\n          UNION ALL\n          SELECT id, session_id, request_id, created_at, 1 FROM calls_elsewhere\n          UNION ALL\n          SELECT id, session_id, request_id, created_at, 2 FROM newest_requests\n      ) f\n     ORDER BY f.id, f.tier, f.created_at DESC, f.request_id DESC\n), changed AS (\n    SELECT a.id, a.session_id, a.request_id\n      FROM asked a\n      JOIN due e ON e.id = a.id\n     WHERE (e.session_id, e.request_id) IS DISTINCT FROM (a.session_id, a.request_id)\n     ORDER BY a.id\n     LIMIT $1::bigint\n)\nUPDATE memory.search_events e\n   SET session_id = c.session_id, request_id = c.request_id\n  FROM changed c\n WHERE e.id = c.id\nRETURNING e.id\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "memory.search_events",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Float8",
+        "Float8",
+        "Float8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "793c5499ceae0825c64f51f4b2396786416b6009209996908bf61d2ab61a840f"
+}

@@ -65,6 +65,7 @@ WITH open_events AS MATERIALIZED (
     SELECT e.id, u.session_id, u.request_id, u.created_at
       FROM due e
       LEFT JOIN newest_requests n ON n.id = e.id
+      LEFT JOIN own_calls own ON own.id = e.id
       CROSS JOIN LATERAL (
           SELECT u.session_id, u.request_id, u.created_at
             FROM tools.uses u
@@ -74,6 +75,7 @@ WITH open_events AS MATERIALIZED (
                  AND e.created_at
              AND u.tool_name ~ ('(^|__)' || e.tool || '$')
              AND COALESCE(u.input ->> 'query', u.input ->> 'q', u.input ->> 'needle') = e.query
+             AND (e.caller IS NULL OR s.launcher IS DISTINCT FROM 'ask_kit')
              AND NOT EXISTS (
                  SELECT 1 FROM memory.search_events other
                   WHERE other.tool = e.tool AND other.query = e.query
@@ -85,7 +87,7 @@ WITH open_events AS MATERIALIZED (
            ORDER BY u.created_at DESC, u.id DESC
            LIMIT 1
       ) u
-     WHERE e.query <> '' AND (e.moved OR n.id IS NULL)
+     WHERE e.query <> '' AND own.id IS NULL AND (e.moved OR n.id IS NULL)
 ), asked AS (
     SELECT DISTINCT ON (f.id) f.id, f.session_id, f.request_id
       FROM (

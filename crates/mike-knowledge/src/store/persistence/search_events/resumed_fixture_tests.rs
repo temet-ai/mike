@@ -5,7 +5,7 @@ use uuid::Uuid;
 use super::fixture_tests::{Fixture, SEARCH_TOOL};
 use crate::store::persistence::knowledge_repo::KnowledgePersist as _;
 
-pub const ANSWER: &str = "lesson:frames";
+pub const ANSWER: &str = "lesson:tides";
 
 pub struct Seen {
     pub uuid: Uuid,
@@ -49,6 +49,14 @@ impl Process {
         .fetch_one(self.fixture.handle.pool())
         .await?;
         Ok(Seen { uuid, id })
+    }
+
+    pub async fn started_by_ask(&self, session: &Seen) -> anyhow::Result<()> {
+        sqlx::query("UPDATE sessions.sessions SET launcher = 'ask_kit' WHERE id = $1")
+            .bind(session.id)
+            .execute(self.fixture.handle.pool())
+            .await?;
+        Ok(())
     }
 
     pub async fn probe(&self, session: &Seen, secs: i64) -> anyhow::Result<i64> {
