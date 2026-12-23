@@ -145,22 +145,15 @@ struct Compared {
     said: usize,
     kept: Vec<PushbackPrompt>,
     sim: Vec<Vec<f32>>,
-    closest: Vec<pairs::Pair>,
 }
 
 impl Compared {
-    fn of(prompts: Vec<PushbackPrompt>, threshold: f32) -> Self {
+    fn of(prompts: Vec<PushbackPrompt>) -> Self {
         let said = prompts.len();
         let kept = first_of_each_text_per_session(prompts);
         let vectors: Vec<&[f32]> = kept.iter().map(|p| p.embedding.as_slice()).collect();
         let sim = group::cosine_matrix(&vectors);
-        let closest = pairs::borderline(&sim, threshold);
-        Self {
-            said,
-            kept,
-            sim,
-            closest,
-        }
+        Self { said, kept, sim }
     }
 }
 
@@ -216,7 +209,7 @@ pub(crate) fn compute(
         min_count,
         threshold,
     };
-    assemble(&Compared::of(prompts.to_vec(), threshold), now, shape)
+    assemble(&Compared::of(prompts.to_vec()), now, shape)
 }
 
 async fn compute_judged(
@@ -225,10 +218,22 @@ async fn compute_judged(
     now: DateTime<Utc>,
     shape: Shape,
 ) -> Result<RepeatsResponse, PersistError> {
-    let mut compared = beside_the_requests(move || Compared::of(prompts, shape.threshold)).await?;
+    let mut compared = compare(prompts).await?;
     if let Some(judge) = judge {
-        judge.refine(&mut compared, shape.threshold).await?;
+        compared = judge.refine(compared, shape.threshold).await?;
     }
+    into_groups(compared, now, shape).await
+}
+
+async fn compare(prompts: Vec<PushbackPrompt>) -> Result<Compared, PersistError> {
+    beside_the_requests(move || Compared::of(prompts)).await
+}
+
+async fn into_groups(
+    compared: Compared,
+    now: DateTime<Utc>,
+    shape: Shape,
+) -> Result<RepeatsResponse, PersistError> {
     beside_the_requests(move || assemble(&compared, now, shape)).await
 }
 
@@ -397,17 +402,31 @@ mod tests {
         assert!(out.groups.is_empty());
     }
 
-    #[tokio::test]
-    async fn compute_judged_leaves_its_thread_free_while_the_messages_are_compared()
-    -> anyhow::Result<()> {
-        let now = Utc.with_ymd_and_hms(2026, 10, 16, 12, 0, 0).unwrap();
-        let prompts: Vec<PushbackPrompt> = (0..600)
+    fn six_hundred_messages() -> Vec<PushbackPrompt> {
+        (0..600)
             .map(|n| prompt(n, 15, "ferry", &format!("message {n}"), [1.0, n as f32]))
-            .collect();
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn compare_leaves_its_thread_to_other_requests() -> anyhow::Result<()> {
+        let other_request = tokio::spawn(async {});
+
+        let compared = compare(six_hundred_messages()).await?;
+
+        assert!(other_request.is_finished());
+        assert_eq!(compared.sim.len(), 600);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn into_groups_leaves_its_thread_to_other_requests() -> anyhow::Result<()> {
+        let now = Utc.with_ymd_and_hms(2026, 10, 16, 12, 0, 0).unwrap();
+        let compared = Compared::of(six_hundred_messages());
         let other_request = tokio::spawn(async {});
 
         let shape = Shape::asked_for(&RepeatsQuery::default());
-        let out = compute_judged(None, prompts, now, shape).await?;
+        let out = into_groups(compared, now, shape).await?;
 
         assert!(other_request.is_finished());
         assert_eq!(out.turns, 600);

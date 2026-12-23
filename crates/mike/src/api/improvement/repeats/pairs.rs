@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde_json::{Value, json};
 
-use super::Compared;
+use super::{Compared, beside_the_requests};
 use crate::llm::decisions::point::{Asked, Decider, noul, point_mode};
 use crate::llm::decisions::record::DecisionMode;
 use crate::llm::decisions::{Question, record::DecisionSubject};
@@ -187,20 +187,26 @@ impl Judge {
 
     pub(super) async fn refine(
         &self,
-        compared: &mut Compared,
+        mut compared: Compared,
         threshold: f32,
-    ) -> Result<(), PersistError> {
-        let kept = &compared.kept;
-        let mut answers = self.kept_answers(kept).await?;
+    ) -> Result<Compared, PersistError> {
+        let mut answers = self.kept_answers(&compared.kept).await?;
         if let Some(decider) = &self.decider {
-            let pairs = answers.unanswered(kept, std::mem::take(&mut compared.closest));
+            let closest;
+            (compared, closest) = beside_the_requests(move || {
+                let closest = borderline(&compared.sim, threshold);
+                (compared, closest)
+            })
+            .await?;
+            let kept = &compared.kept;
+            let pairs = answers.unanswered(kept, closest);
             self.ask(decider, kept, &pairs, threshold, &mut answers)
                 .await?;
         }
         if self.applies {
-            answers.write_into(kept, &mut compared.sim);
+            answers.write_into(&compared.kept, &mut compared.sim);
         }
-        Ok(())
+        Ok(compared)
     }
 
     async fn kept_answers(&self, kept: &[PushbackPrompt]) -> Result<Answers, PersistError> {
