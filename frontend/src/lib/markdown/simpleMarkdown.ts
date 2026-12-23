@@ -39,7 +39,9 @@ function pushSegment(out: MdSegment[], seg: MdSegment): void {
 
 function parseInline(text: string, bold = false): MdSegment[] {
 	const out: MdSegment[] = [];
-	const parts = text.split(/(`[^`]+`|\*\*(?:[^*]|\*(?!\*))+\*\*|\[[^[\]]+\]\((?:[^)\]]|\](?!\())+\))/);
+	const parts = text.split(
+		/(`[^`]+`|\*\*(?:[^*]|\*(?!\*))+\*\*|\[[^[\]]+\]\((?:[^)\]]|\](?!\())+\))/
+	);
 	for (const part of parts) {
 		if (!part) continue;
 		const linkMatch = LINK_RE.exec(part);

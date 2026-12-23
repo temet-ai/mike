@@ -1,5 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { parseIncomingMessages, parseTeammateMessages, teammateMessagePreview } from './teammateMessage';
+import {
+	parseIncomingMessages,
+	parseTeammateMessages,
+	teammateMessagePreview
+} from './teammateMessage';
 
 describe('parseTeammateMessages', () => {
 	it('extracts teammate_id and inner text from a single envelope', () => {
