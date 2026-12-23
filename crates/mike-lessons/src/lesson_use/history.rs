@@ -18,6 +18,7 @@ pub struct JudgedSupply {
     pub score: Option<f64>,
     pub situation_score: Option<f64>,
     pub fan: Option<i32>,
+    pub by_words: bool,
     pub verdict: String,
     pub by_jev: bool,
 }
@@ -91,6 +92,7 @@ fn of_lesson(mut supplies: Vec<&JudgedSupply>) -> Vec<Labelled> {
                 record: so_far.counts,
                 fan: row.fan.and_then(|fan| u32::try_from(fan).ok()),
                 situation: row.situation_score,
+                by_words: row.by_words,
             },
             used: row.verdict == USED,
             applicable: row.verdict != NOT_APPLICABLE,

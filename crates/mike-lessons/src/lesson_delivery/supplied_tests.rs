@@ -67,6 +67,7 @@ fn ranker_scores_reach_the_supply_record_of_the_session_that_was_ranked() {
             query: "cache invalidation rule",
             limit: 1,
             audience: crate::lesson_cache::SessionAudience::Operator,
+            topic_only: None,
         },
     );
     let Some(lesson) = chosen.first() else {
@@ -116,6 +117,7 @@ async fn chosen_in_state(session: &str, lessons: &[InjectableLesson]) -> bool {
             query: "cache one two",
             limit: 2,
             audience: SessionAudience::Operator,
+            topic_only: None,
         },
     );
     noted && chosen.len() == 2
@@ -165,7 +167,7 @@ async fn record_evidence_writes_chosen_by_and_situation_score() -> anyhow::Resul
     Ok(())
 }
 
-type EstimateRow = (Option<f64>, Option<i32>, Option<i64>);
+type EstimateRow = (Option<f64>, Option<i32>, Option<i64>, Option<bool>);
 
 #[tokio::test]
 async fn record_supplied_lessons_writes_use_probability_fan_and_calibration_id()
@@ -195,6 +197,7 @@ async fn record_supplied_lessons_writes_use_probability_fan_and_calibration_id()
     let estimate = UseEstimate {
         probability: 0.31,
         fan: 4,
+        by_words: true,
         calibration: Some(calibration),
     };
     let supplied = [lesson(chosen, Some(estimate)), lesson(carried, None)];
@@ -203,7 +206,7 @@ async fn record_supplied_lessons_writes_use_probability_fan_and_calibration_id()
         .record_supplied_lessons(f.requests[1], f.session, &supplied, Placement::default())
         .await?;
     let rows: Vec<EstimateRow> = sqlx::query_as(
-        "SELECT use_probability, fan, calibration_id FROM memory.supplied_items
+        "SELECT use_probability, fan, calibration_id, matched_by_words FROM memory.supplied_items
           WHERE request_id = $1 ORDER BY lesson_id",
     )
     .bind(f.requests[1])
@@ -211,7 +214,10 @@ async fn record_supplied_lessons_writes_use_probability_fan_and_calibration_id()
     .await?;
     assert_eq!(
         rows,
-        [(Some(0.31), Some(4), Some(calibration)), (None, None, None)]
+        [
+            (Some(0.31), Some(4), Some(calibration), Some(true)),
+            (None, None, None, None)
+        ]
     );
     Ok(())
 }

@@ -12,6 +12,7 @@ fn supply(session: i64, hours: i64, verdict: &str) -> JudgedSupply {
         score: Some(0.3),
         situation_score: None,
         fan: Some(2),
+        by_words: false,
         verdict: verdict.to_owned(),
         by_jev: true,
     }

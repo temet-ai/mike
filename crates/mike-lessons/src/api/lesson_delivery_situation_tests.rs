@@ -112,6 +112,7 @@ fn held_and_chosen(state: &AppState, session: &str, query: &str) -> (usize, usiz
         query,
         limit: 5,
         audience: SessionAudience::Operator,
+        topic_only: None,
     };
     let selection = lessons.relevance.select_counted(&candidates, ask);
     (selection.situation_held, selection.chosen.len())

@@ -1,8 +1,12 @@
+use std::sync::Arc;
+
 use chrono::{DateTime, Duration, Utc};
 
-use super::super::{Pass, Tick};
+use super::super::{Pass, Tick, run_now};
 use super::refresh;
+use crate::config::ProxyConfig;
 use crate::lesson_use::bands::Bands;
+use crate::state::AppState;
 use crate::store::persistence::lessons::situation_test_fixture::SituationFixture;
 
 async fn judged_history(f: &SituationFixture, supplies: i32) -> anyhow::Result<()> {
@@ -33,6 +37,17 @@ async fn judged_history(f: &SituationFixture, supplies: i32) -> anyhow::Result<(
     Ok(())
 }
 
+async fn state_with_a_key() -> anyhow::Result<AppState> {
+    let state = AppState::new(ProxyConfig::for_tests_in_memory()).await?;
+    let mut toggles = (*state.in_force.toggles()).clone();
+    toggles.judge_lessons = true;
+    state.in_force.set_toggles(toggles);
+    state
+        .steerer_openrouter_key
+        .store(Arc::new(Some(secrecy::SecretString::new("sk-test".into()))));
+    Ok(state)
+}
+
 async fn after(f: &SituationFixture, mut tick: Tick, now: DateTime<Utc>) -> anyhow::Result<i64> {
     refresh(&f.handle, &mut tick, now).await;
     if let Tick::Ran(pass) = &tick {
@@ -57,6 +72,9 @@ async fn lesson_use_fit_writes_row_with_rising_bands() -> anyhow::Result<()> {
 
     judged_history(&f, 1000).await?;
     assert_eq!(after(&f, Tick::NoClient, now).await?, 0);
+    let state = state_with_a_key().await?;
+    let pass = run_now(&state, &f.handle, now).await;
+    assert!(matches!(pass, Tick::Ran(_)), "{pass:?}");
     assert_eq!(after(&f, ran.clone(), now).await?, 1);
     let (adopted, bands, train, held_out): (bool, sqlx::types::Json<Bands>, i32, i32) =
         sqlx::query_as(

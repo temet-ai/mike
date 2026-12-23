@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-pub const INPUTS: usize = 6;
+pub const INPUTS: usize = 7;
 const USUAL_FAN: f64 = 4.0;
 const LOWEST_SCORE: f64 = 0.05;
 
@@ -31,6 +31,7 @@ pub struct UseInputs {
     pub record: UseRecord,
     pub fan: Option<u32>,
     pub situation: Option<f64>,
+    pub by_words: bool,
 }
 
 impl UseInputs {
@@ -42,6 +43,7 @@ impl UseInputs {
             self.record.applicable_odds(),
             self.fan.map_or(USUAL_FAN, |fan| f64::from(fan.max(1))).ln(),
             self.situation.unwrap_or(0.0),
+            f64::from(u8::from(self.by_words)),
         ]
     }
 }
@@ -54,6 +56,7 @@ pub struct UseWeights {
     pub applicable_odds: f64,
     pub fan: f64,
     pub situation: f64,
+    pub by_words: f64,
 }
 
 impl UseWeights {
@@ -64,6 +67,7 @@ impl UseWeights {
         applicable_odds: 0.15,
         fan: -0.15,
         situation: 1.5,
+        by_words: 0.4,
     };
 
     pub fn to_array(self) -> [f64; INPUTS] {
@@ -74,11 +78,20 @@ impl UseWeights {
             self.applicable_odds,
             self.fan,
             self.situation,
+            self.by_words,
         ]
     }
 
     pub fn from_array(values: [f64; INPUTS]) -> Self {
-        let [base, score, used_odds, applicable_odds, fan, situation] = values;
+        let [
+            base,
+            score,
+            used_odds,
+            applicable_odds,
+            fan,
+            situation,
+            by_words,
+        ] = values;
         Self {
             base,
             score,
@@ -86,6 +99,7 @@ impl UseWeights {
             applicable_odds,
             fan,
             situation,
+            by_words,
         }
     }
 
@@ -118,6 +132,7 @@ impl UseCalibration {
         UseEstimate {
             probability: self.weights.probability(inputs),
             fan: inputs.fan.unwrap_or_default(),
+            by_words: inputs.by_words,
             calibration: self.id,
         }
     }
@@ -137,5 +152,7 @@ impl Default for UseCalibration {
 pub struct UseEstimate {
     pub probability: f64,
     pub fan: u32,
+    #[serde(default)]
+    pub by_words: bool,
     pub calibration: Option<i64>,
 }

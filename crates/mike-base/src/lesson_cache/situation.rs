@@ -1,4 +1,4 @@
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -220,21 +220,33 @@ pub struct Judged<'a> {
     pub estimate: UseEstimate,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct Known {
+    pub record: UseRecord,
+    pub call: SituationCall,
+    pub by_words: bool,
+}
+
 pub fn estimates<'a>(
     calibration: &UseCalibration,
     above: &[(&'a InjectableLesson, f32)],
-    known: impl Fn(i64) -> (UseRecord, SituationCall),
+    known: impl Fn(i64) -> Known,
 ) -> Vec<Judged<'a>> {
     let fan = u32::try_from(above.len()).unwrap_or(u32::MAX);
     above
         .iter()
         .map(|&(lesson, relevance)| {
-            let (record, call) = known(lesson.id);
+            let Known {
+                record,
+                call,
+                by_words,
+            } = known(lesson.id);
             let inputs = UseInputs {
                 score: f64::from(relevance),
                 record,
                 fan: Some(fan),
                 situation: call.score().map(f64::from),
+                by_words,
             };
             Judged {
                 lesson,
@@ -268,5 +280,26 @@ pub fn place<'a>(judged: &[Judged<'a>]) -> Vec<Placed<'a>> {
         .into_iter()
         .map(|(_, placed)| placed)
         .chain(by_text)
+        .collect()
+}
+
+pub fn likely<'a>(
+    calibration: &UseCalibration,
+    placed: &[Placed<'a>],
+    topic_only: Option<&HashSet<i64>>,
+) -> Vec<Placed<'a>> {
+    placed
+        .iter()
+        .copied()
+        .filter(|placed| {
+            let lesson = placed.lesson;
+            let offered =
+                lesson.topic.is_some() && topic_only.is_some_and(|ids| ids.contains(&lesson.id));
+            offered
+                || placed
+                    .choice
+                    .estimate
+                    .is_none_or(|estimate| calibration.passes(&estimate))
+        })
         .collect()
 }

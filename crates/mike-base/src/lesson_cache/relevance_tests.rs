@@ -7,6 +7,7 @@ fn op<'q>(session: &'q str, query: &'q str, limit: usize) -> Ask<'q> {
         query,
         limit,
         audience: SessionAudience::Operator,
+        topic_only: None,
     }
 }
 
@@ -287,6 +288,7 @@ fn chosen_ids(audience: SessionAudience) -> Vec<i64> {
                 query: "deploy check",
                 limit: 5,
                 audience,
+                topic_only: None,
             },
         )
         .into_iter()

@@ -22,7 +22,7 @@ COMMENT ON TABLE memory.lesson_use_calibrations IS
 COMMENT ON COLUMN memory.lesson_use_calibrations.adopted IS
     'Whether the fit took over: its held-out log loss was no worse than that of the calibration in force before it.';
 COMMENT ON COLUMN memory.lesson_use_calibrations.weights IS
-    'Logistic weights: base, score (on the natural log of the relevance score), used_odds and applicable_odds (log odds of the lesson''s earlier verdicts), fan (on the natural log of the number of candidates over the text cut), situation.';
+    'Logistic weights: base, score (on the natural log of the relevance score), used_odds and applicable_odds (log odds of the lesson''s earlier verdicts), fan (on the natural log of the number of candidates over the text cut), situation, by_words (added when the score came from shared words alone).';
 COMMENT ON COLUMN memory.lesson_use_calibrations.floor IS
     'The lowest probability that passes. The first adopted fit picks it, so that 92% of the used supplies in its held-out set pass; every later fit keeps it.';
 COMMENT ON COLUMN memory.lesson_use_calibrations.in_force_log_loss IS

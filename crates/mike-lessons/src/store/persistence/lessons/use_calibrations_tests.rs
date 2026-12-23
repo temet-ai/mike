@@ -1,6 +1,11 @@
-use crate::lesson_cache::{LessonRelevance, UseCalibration, UseWeights};
+use std::collections::HashSet;
+
+use crate::analysis::embeddings::{EmbeddingConfig, EmbeddingService};
+use crate::lesson_cache::scores::chosen_choice;
+use crate::lesson_cache::{Ask, LessonRelevance, LessonSnapshot, SessionAudience, UseWeights};
 use crate::lesson_use::Refit;
 use crate::lesson_use::bands::{AtFloor, Bands};
+use crate::lesson_worker::relevance::refresh;
 use crate::store::persistence::lessons::situation_test_fixture::SituationFixture;
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
 
@@ -21,16 +26,32 @@ fn fitted(adopted: bool, floor: f64) -> Refit {
     }
 }
 
+async fn calibration_after_refresh(f: &SituationFixture) -> Option<Option<i64>> {
+    let lessons = LessonSnapshot::from_pairs([(
+        1,
+        vec![("correction".to_owned(), "cache invalidation".to_owned())],
+    )]);
+    let relevance = LessonRelevance::default();
+    let embedder = EmbeddingService::new(&EmbeddingConfig::default());
+    refresh(&relevance, &embedder, &f.handle, &lessons).await;
+    let candidates: Vec<_> = lessons.for_project(Some(1)).iter().collect();
+    let session = uuid::Uuid::new_v4().to_string();
+    let ask = Ask {
+        session: &session,
+        query: "cache invalidation",
+        limit: 1,
+        audience: SessionAudience::Operator,
+        topic_only: Some(&HashSet::from([1])),
+    };
+    relevance.select(&candidates, ask);
+    let choice = chosen_choice(&session, 1)?;
+    choice.estimate.map(|estimate| estimate.calibration)
+}
+
 #[tokio::test]
 async fn refresh_loads_adopted_calibration() -> anyhow::Result<()> {
     let f = SituationFixture::isolated().await?;
-    let relevance = LessonRelevance::default();
-    let refreshed = async || {
-        relevance.replace_outcomes(Vec::new()).await;
-        crate::lesson_worker::relevance::refresh_calibration(&relevance, &f.handle).await;
-        relevance.calibration()
-    };
-    assert_eq!(refreshed().await, UseCalibration::BUILT_IN);
+    assert_eq!(calibration_after_refresh(&f).await, Some(None));
 
     let adopted = f
         .handle
@@ -43,9 +64,10 @@ async fn refresh_loads_adopted_calibration() -> anyhow::Result<()> {
         .record_use_fit(&fitted(false, 0.9))
         .await?;
     assert!(refused > adopted);
-    let loaded = refreshed().await;
-    assert_eq!((loaded.id, loaded.floor), (Some(adopted), 0.2));
-    assert!((loaded.weights.score - 2.0).abs() < f64::EPSILON);
+    let loaded = f.handle.lessons().adopted_use_calibration().await?;
+    let floor = loaded.map(|adopted| (adopted.floor, adopted.weights.score));
+    assert_eq!(floor, Some((0.2, 2.0)));
+    assert_eq!(calibration_after_refresh(&f).await, Some(Some(adopted)));
     assert!(f.handle.lessons().newest_use_fit_at().await?.is_some());
     f.db.cleanup().await
 }
@@ -91,12 +113,13 @@ async fn judged_supply_without_a_recorded_fan_takes_it_from_the_call_that_suppli
     sqlx::query(
         "INSERT INTO memory.lesson_supply_calls
                 (session_id, route, called_at, below_floor, over_budget, jev_held, situation_held,
-                 supplied, reason)
-         SELECT i.session_id, 'mod', i.supplied_at - ago.before, 9, 2, 1, 1, ago.supplied,
-                'supplied'
+                 supplied, reason, semantic_ready)
+         SELECT i.session_id, ask.route, i.supplied_at - ask.before, 9, 2, 1, 1, ask.supplied,
+                'supplied', false
            FROM memory.supplied_items i,
-                (VALUES (interval '2 seconds', 1), (interval '1 second', 0),
-                        (interval '1 hour', 3)) AS ago(before, supplied)
+                (VALUES ('proxy', interval '2 seconds', 1), ('proxy', interval '1 second', 0),
+                        ('mod', interval '1 second', 7), ('proxy', interval '-4 seconds', 11),
+                        ('proxy', interval '1 hour', 3)) AS ask(route, before, supplied)
           WHERE i.lesson_id = $1",
     )
     .bind(lesson)
@@ -106,6 +129,6 @@ async fn judged_supply_without_a_recorded_fan_takes_it_from_the_call_that_suppli
     judged.retain(|supply| supply.lesson_id == lesson);
     assert_eq!(judged.len(), 1);
     assert_eq!((judged[0].fan, judged[0].by_jev), (Some(5), false));
-    assert!(judged[0].chosen);
+    assert!(judged[0].chosen && judged[0].by_words);
     Ok(())
 }

@@ -26,6 +26,7 @@ fn select<'a>(
             query,
             limit: 5,
             audience: SessionAudience::Operator,
+            topic_only: None,
         },
     )
 }
@@ -149,4 +150,66 @@ fn use_record_without_history_adds_nothing_to_the_probability() {
         ..UseInputs::default()
     };
     assert!(inputs.values()[2] < 0.0 && inputs.values()[3] > 0.0);
+}
+
+#[test]
+fn only_lesson_of_a_project_passes_on_shared_words_without_an_embedder() {
+    let lessons = snapshot(&["always use make targets"]);
+    let query = "Always use make targets and do not touch sweep_at_startup";
+    let selection = select(&LessonRelevance::default(), &lessons, ("one-lesson", query));
+    assert_eq!(ids(&selection), vec![1]);
+    let choice = chosen_choice("one-lesson", 1).and_then(|choice| choice.estimate);
+    assert_eq!(choice.map(|e| e.by_words), Some(true));
+}
+
+#[tokio::test]
+async fn score_from_vectors_is_not_marked_as_shared_words() {
+    let lessons = snapshot(&["Reuse verification evidence"]);
+    let cache = LessonRelevance::default();
+    {
+        let mut state = cache.state.lock().await;
+        state
+            .queries
+            .insert(fingerprint("avoid duplicate checks"), vec![1.0, 0.0]);
+        state.documents.insert(1, vec![1.0, 0.0]);
+    }
+    let selection = select(&cache, &lessons, ("by-meaning", "avoid duplicate checks"));
+    assert_eq!(ids(&selection), vec![1]);
+    let choice = chosen_choice("by-meaning", 1).and_then(|choice| choice.estimate);
+    assert_eq!(choice.map(|e| e.by_words), Some(false));
+}
+
+#[test]
+fn lesson_offered_as_a_topic_line_is_not_held_to_the_floor() {
+    let mut lessons = snapshot(&["cache invalidation"]);
+    for lesson in lessons.by_project.values_mut().flatten() {
+        lesson.topic = Some("caching".to_owned());
+    }
+    let cache = LessonRelevance::default();
+    cache.replace_calibration(UseCalibration {
+        floor: 0.99,
+        ..UseCalibration::BUILT_IN
+    });
+    let candidates: Vec<_> = lessons.for_project(Some(1)).iter().collect();
+    let withheld = HashSet::from([1]);
+    let chosen = |session, topic_only| {
+        let ask = Ask {
+            session,
+            query: "cache invalidation",
+            limit: 5,
+            audience: SessionAudience::Operator,
+            topic_only,
+        };
+        cache.select(&candidates, ask).len()
+    };
+    assert_eq!(chosen("as-text", None), 0);
+    assert_eq!(chosen("as-topic", Some(&withheld)), 1);
+}
+
+#[test]
+fn choice_saved_before_the_probability_still_reads() -> Result<(), serde_json::Error> {
+    let saved = serde_json::json!({ "rule": "text", "situation": null });
+    let choice: crate::lesson_cache::Choice = serde_json::from_value(saved)?;
+    assert_eq!(choice.estimate, None);
+    Ok(())
 }

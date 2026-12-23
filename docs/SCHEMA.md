@@ -3536,7 +3536,7 @@ candidates one filter dropped, applied in the column order below by the shared c
 | `jev_held_earlier` | `INTEGER NOT NULL DEFAULT 0` | Held by the Jev gate earlier in this context |
 | `below_floor` | `INTEGER NOT NULL DEFAULT 0` | Ranked under the relevance floor |
 | `situation_held` | `INTEGER NOT NULL DEFAULT 0` | Above the floor but held back by the situation rule (#705, `20261231212404`): a situation score below -0.10 on six or more judged supplies, or no use in 20 or more |
-| `unlikely` | `INTEGER NOT NULL DEFAULT 0` | Placed by the situation rule but with a probability of use under the calibration's floor (#736, `20261231218002`) |
+| `unlikely` | `INTEGER NOT NULL DEFAULT 0` | Placed by the situation rule but with a probability of use under the calibration's floor (#736, `20261231219200`) |
 | `over_budget` | `INTEGER NOT NULL DEFAULT 0` | Above the floor but past the 6,000-byte budget or the lesson limit |
 | `jev_held` | `INTEGER NOT NULL DEFAULT 0` | Held by the Jev `lesson_supply` gate on this call |
 | `best_score` | `REAL NULL` | The best relevance score; NULL when nothing was ranked |
@@ -3722,7 +3722,7 @@ restore the topics each session holds in its current context.
 | `supplied_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
 | `chosen_by` | `TEXT NULL` | CHECK `IN ('situation', 'text')`. The rule that chose a lesson mike supplied (#705, `20261231212401`), from the session memo `lesson_choice`; a lesson with no memo is `text`, the rule for every lesson without a situation score. NULL on cards, topics, `standing` rows, rows older than the column, and when the session's memos did not load |
 | `situation_score` | `DOUBLE PRECISION NULL` | The situation score that ranked it; NULL unless `chosen_by` is `situation` |
-| `use_probability` | `DOUBLE PRECISION NULL` | The probability of use that let the lesson through (#736, `20261231218001`), from the session memo `lesson_choice`; NULL where `chosen_by` may be NULL, for a lesson with no memo, and on rows older than the column |
+| `use_probability` | `DOUBLE PRECISION NULL` | The probability of use that let the lesson through (#736, `20261231219100`), from the session memo `lesson_choice`; NULL where `chosen_by` may be NULL, for a lesson with no memo, and on rows older than the column |
 | `fan` | `INTEGER NULL` | How many lessons passed the text cut in the selection that chose it; NULL as `use_probability` |
 | `calibration_id` | `BIGINT NULL` | FK → `memory.lesson_use_calibrations(id)` ON DELETE SET NULL; NULL also while the built-in calibration is in force |
 
@@ -3732,7 +3732,7 @@ restore the topics each session holds in its current context.
 
 ### `memory.lesson_use_calibrations`
 
-Added in `20261231218000_lesson_use_calibrations.sql` (#736). One row per daily fit of the probability that
+Added in `20261231219000_lesson_use_calibrations.sql` (#736). One row per daily fit of the probability that
 a supplied lesson is used, written by the supply-verdict pass (`supply_verdict/use_fit.rs`,
 `store/persistence/lessons/use_calibrations.rs`). Lesson selection uses the newest adopted row.
 

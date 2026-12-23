@@ -6,13 +6,14 @@ WITH session AS (
 )
 INSERT INTO memory.supplied_items
        (session_id, request_id, item_kind, lesson_id, route, score, chance, item_text,
-        chosen_by, situation_score, use_probability, fan, calibration_id)
+        chosen_by, situation_score, use_probability, fan, calibration_id,
+        matched_by_words)
 SELECT s.id, $1, 'lesson', l.id, u.route, u.score, 1.0, l.text, u.chosen_by, u.situation_score,
-       u.use_probability, u.fan, u.calibration_id
+       u.use_probability, u.fan, u.calibration_id, u.matched_by_words
   FROM UNNEST($2::bigint[], $3::text[], $4::float8[], $7::text[], $8::float8[],
-              $9::float8[], $10::integer[], $11::bigint[])
+              $9::float8[], $10::integer[], $11::bigint[], $12::boolean[])
        AS u(lesson_id, route, score, chosen_by, situation_score, use_probability, fan,
-            calibration_id)
+            calibration_id, matched_by_words)
   JOIN memory.lessons l ON l.id = u.lesson_id
  CROSS JOIN session s
  WHERE NOT EXISTS (

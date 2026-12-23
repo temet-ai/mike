@@ -10,8 +10,8 @@ use super::holdings::SessionHoldings;
 use super::marks::{ChangeMark, LessonOutcome};
 use super::outcome;
 use super::situation::{
-    LessonSituation, Placed, SessionStates, SituationCall, Situations, WantedState, estimates,
-    mean_state, place,
+    Known, LessonSituation, Placed, SessionStates, SituationCall, Situations, WantedState,
+    estimates, likely, mean_state, place,
 };
 use super::snapshot::{InjectableLesson, LessonAudience, LessonSnapshot};
 use super::use_probability::UseCalibration;
@@ -106,6 +106,7 @@ pub struct Ask<'q> {
     pub query: &'q str,
     pub limit: usize,
     pub audience: SessionAudience,
+    pub topic_only: Option<&'q HashSet<i64>>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -138,6 +139,7 @@ impl LessonRelevance {
             query,
             limit,
             audience,
+            topic_only,
         } = ask;
         let key = fingerprint(query);
         let mut state = self.state.try_lock().ok();
@@ -175,24 +177,18 @@ impl LessonRelevance {
             let record = state
                 .as_deref()
                 .map(|state| state.outcomes.record(lesson_id));
-            let call = situation_call(state.as_deref(), session, &key, lesson_id);
-            (record.unwrap_or_default(), call)
+            Known {
+                record: record.unwrap_or_default(),
+                call: situation_call(state.as_deref(), session, &key, lesson_id),
+                by_words: meaning(state.as_deref(), &key, lesson_id).is_none(),
+            }
         });
         let placed = place(&judged);
         let best_probability = placed
             .iter()
             .filter_map(probability_of)
             .max_by(f32::total_cmp);
-        let likely: Vec<_> = placed
-            .iter()
-            .copied()
-            .filter(|placed| {
-                placed
-                    .choice
-                    .estimate
-                    .is_none_or(|e| calibration.passes(&e))
-            })
-            .collect();
+        let likely = likely(&calibration, &placed, topic_only);
         let chosen = within_budget(&likely, limit);
         super::scores::remember_chosen(session, &chosen);
         Selection {
@@ -271,10 +267,6 @@ impl LessonRelevance {
             .await
             .outcomes
             .replace(rows, Instant::now());
-    }
-
-    pub fn calibration(&self) -> UseCalibration {
-        **self.calibration.load()
     }
 
     pub fn replace_calibration(&self, calibration: UseCalibration) {
@@ -461,15 +453,19 @@ fn score(
         .sum();
     let total: f32 = query.values().sum();
     let lexical = matching / total.max(1.0) / (1.0 + words.len() as f32 / 40.0);
-    let semantic = state
-        .and_then(|s| Some((s.queries.get(key)?, s.documents.get(&lesson.id)?)))
-        .map(|(query, document)| cosine(query, document));
-    let matched = match semantic {
+    let matched = match meaning(state, key, lesson.id) {
         Some(meaning) if meaning >= SEMANTIC_FLOOR => lexical + meaning,
         Some(_) => 0.0,
         None => lexical,
     };
     matched * state.map_or(1.0, |s| s.outcomes.weight(lesson.id))
+}
+
+fn meaning(state: Option<&State>, key: &str, lesson_id: i64) -> Option<f32> {
+    let state = state?;
+    let query = state.queries.get(key)?;
+    let document = state.documents.get(&lesson_id)?;
+    Some(cosine(query, document))
 }
 
 pub fn eligible_ids(snapshot: &LessonSnapshot) -> HashSet<i64> {

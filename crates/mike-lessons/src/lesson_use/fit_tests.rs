@@ -16,6 +16,7 @@ fn row(at: u32) -> Labelled {
             record: UseRecord::default(),
             fan: Some(fan),
             situation: at.is_multiple_of(3).then_some(0.1),
+            by_words: at.is_multiple_of(5),
         },
         used,
         applicable: used,

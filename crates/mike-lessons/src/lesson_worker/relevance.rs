@@ -99,7 +99,7 @@ async fn refresh_outcomes(
     }
 }
 
-pub(crate) async fn refresh_calibration(relevance: &LessonRelevance, persist: &PersistHandle) {
+async fn refresh_calibration(relevance: &LessonRelevance, persist: &PersistHandle) {
     match persist.lessons().adopted_use_calibration().await {
         Ok(adopted) => relevance.replace_calibration(adopted.unwrap_or_default()),
         Err(error) => {
