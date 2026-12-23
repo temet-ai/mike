@@ -4144,14 +4144,15 @@ task spawned on `AppState.tracker` (`search_events/record.rs` and `search_events
 `store/persistence/search_events/record.sql`), which then sets the asking session and request
 (`store/persistence/search_events/attribute_callers.sql`). The
 `search_events` worker (`search_events/worker.rs`, lease role `search_events_used`) attributes open rows again
-and fills the used columns with `store/persistence/search_events/mark_used.sql`. Deleting a session deletes its events.
+and fills the used columns with `store/persistence/search_events/mark_used.sql`. Deleting a session deletes the events attributed
+to it; one whose asking session is not known stays.
 
 | Column | Type | Purpose |
 |---|---|---|
 | `id` | `BIGINT GENERATED ALWAYS AS IDENTITY` | Primary key |
 | `caller_session_uuid` | `UUID NULL` | The session id the caller sent: the one its process started with, which is not the asking session after a resume (`20261231218000_search_events_keep_the_callers_id.sql`, #831) |
 | `session_id` | `BIGINT NULL` | FK → `sessions.sessions(id)` ON DELETE CASCADE; the session that asked, worked out by `search_events/attribute_callers.sql`; NULL while none is known |
-| `request_id` | `BIGINT NULL` | FK → `requests.requests(id)` ON DELETE SET NULL; the request whose response emitted the calling `tools.uses` row, else the newest request of the process's sessions in the 10 minutes before the search |
+| `request_id` | `BIGINT NULL` | FK → `requests.requests(id)` ON DELETE SET NULL; the request whose response emitted the calling `tools.uses` row, else the newest request of the process's sessions that ran in the 10 minutes before the search |
 | `tool` | `TEXT NOT NULL` | CHECK `IN ('search_project_knowledge', 'recall_similar_turns', 'search_session_content', 'find_text')` |
 | `query` | `TEXT NOT NULL` | The query as sent, `''` when browsing; the needle for `find_text` |
 | `kind_filter` | `TEXT NULL` | The `kind` argument of a knowledge search |
