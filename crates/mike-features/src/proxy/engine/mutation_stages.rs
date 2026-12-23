@@ -84,7 +84,8 @@ pub async fn run_mutation_stages(params: MutationStageParams<'_>) -> MutationOut
     let project_id = place.map(|place| place.project_id);
     let lane = replay_lane(state, signals, project_id);
     body.stamp_state(super::state_stamp::current(state, session_id));
-    crate::injected_replay::replay_into(&state.injected_replay, &lane, &mut body);
+    let changes = crate::injected_replay::replay_into(&state.injected_replay, &lane, &mut body);
+    crate::injected_replay::store::persist_changes(state, &lane, &changes);
     let after_replay = body.body().clone();
     let stage_ctx = pipeline::StageContext {
         state,

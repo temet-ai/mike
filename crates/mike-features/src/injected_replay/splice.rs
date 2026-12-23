@@ -6,7 +6,9 @@ use serde::Deserialize;
 use serde_json::Value;
 use serde_json::value::RawValue;
 
-use super::place::{History, Turn, after_message, after_replies, identity_at, short_hash};
+use super::place::{
+    History, ReplyCounts, Sent, after_message, after_replies, identity_at, short_hash,
+};
 use crate::conversation::ContinuedReply;
 
 const PLAIN_STRING_OPEN: &[u8] = br#"[{"type":"text","text":"#;
@@ -35,6 +37,7 @@ pub struct Spliced {
     pub body: Vec<u8>,
     pub message_indices: Vec<usize>,
     pub continuation: bool,
+    pub settled: Vec<InjectedBlocks>,
     pub sent_bare: Vec<u64>,
 }
 
@@ -146,7 +149,7 @@ fn places_sent(
     parsed: &MessagesShape<'_>,
     index: usize,
     reply: &ContinuedReply,
-    turn: Option<&Turn>,
+    counts: &ReplyCounts,
 ) -> Vec<u64> {
     let Some(thread) = parsed.continued() else {
         return vec![history_before(parsed, index).place()];
@@ -156,21 +159,23 @@ fn places_sent(
     };
     let in_a_full_resend = reply
         .value()
-        .zip(turn.and_then(|turn| turn.replies_before(&id)))
+        .zip(counts.up_to(&id))
         .map(|(reply, count)| after_replies(Some(reply), count));
     std::iter::once(after_message(&id))
         .chain(in_a_full_resend)
         .collect()
 }
 
-pub fn turn_of(body: &[u8], last: impl FnOnce() -> Option<Turn>) -> Option<Turn> {
+pub fn sent(body: &[u8]) -> Option<Sent> {
     let parsed = shape(body)?;
-    match parsed.continued() {
-        Some(thread) => Turn::continued_by(last(), thread.previous_message_id.as_deref()?),
-        None => Some(Turn::of_a_whole_conversation(
-            history_before(&parsed, parsed.messages.len()).replies(),
-        )),
-    }
+    let replies = history_before(&parsed, parsed.messages.len()).replies();
+    Some(match parsed.continued() {
+        Some(thread) => Sent::Continuation {
+            previous_message_id: thread.previous_message_id?.into_owned(),
+            replies,
+        },
+        None => Sent::WholeConversation { replies },
+    })
 }
 
 fn answers_a_tool_call(message: &RawValue) -> bool {
@@ -204,16 +209,16 @@ pub fn capture(
     original: &[u8],
     injected: &[u8],
     reply: &ContinuedReply,
-    turn: Option<&Turn>,
+    counts: &ReplyCounts,
 ) -> Vec<InjectedBlocks> {
-    captured(original, injected, reply, turn).unwrap_or_default()
+    captured(original, injected, reply, counts).unwrap_or_default()
 }
 
 fn captured(
     original: &[u8],
     injected: &[u8],
     reply: &ContinuedReply,
-    turn: Option<&Turn>,
+    counts: &ReplyCounts,
 ) -> Option<Vec<InjectedBlocks>> {
     let before = shape(original)?;
     let after = shape(injected)?.messages;
@@ -225,7 +230,7 @@ fn captured(
     let (is, ie) = content_span(injected, after[index])?;
     let tail = Bytes::from(appended_tail(&original[os..oe], &injected[is..ie])?);
     let anywhere = identity(before.messages[index])?;
-    let here = places_sent(&before, index, reply, turn)
+    let here = places_sent(&before, index, reply, counts)
         .into_iter()
         .map(|place| identity_at(anywhere, place));
     Some(
@@ -271,22 +276,31 @@ fn edit_with<'r>(
     })
 }
 
+struct Fallback<'r> {
+    settled: Option<InjectedBlocks>,
+    edit: Edit<'r>,
+}
+
 #[derive(Default)]
 struct Plan<'r> {
     placed: HashMap<u64, (u64, Edit<'r>)>,
-    unplaced: HashMap<u64, Edit<'r>>,
+    unplaced: HashMap<u64, Fallback<'r>>,
     sent_bare: Vec<u64>,
 }
 
 impl<'r> Plan<'r> {
-    fn into_edits(mut self) -> Vec<Edit<'r>> {
+    fn decide(mut self) -> (Vec<Edit<'r>>, Vec<InjectedBlocks>) {
         for (anywhere, _) in self.placed.values() {
             self.unplaced.remove(anywhere);
         }
-        let placed = self.placed.into_values().map(|(_, edit)| edit);
-        let mut edits: Vec<_> = placed.chain(self.unplaced.into_values()).collect();
+        let mut edits: Vec<_> = self.placed.into_values().map(|(_, edit)| edit).collect();
+        let mut settled = Vec::new();
+        for fallback in self.unplaced.into_values() {
+            settled.extend(fallback.settled);
+            edits.push(fallback.edit);
+        }
         edits.sort_by_key(|e| e.start);
-        edits
+        (edits, settled)
     }
 }
 
@@ -322,8 +336,13 @@ fn plan_edits<'r>(
         } else if let Some(record) = records.get(&anywhere) {
             let is_past = thread.is_none() && Some(index) != newest;
             if is_past || answers_a_tool_call(message) {
+                let settled = place.filter(|_| is_past).map(|place| InjectedBlocks {
+                    identity: identity_at(anywhere, place),
+                    tail: record.tail.clone(),
+                });
                 let edit = edit_with(body, message, index, record);
-                plan.unplaced.extend(edit.map(|edit| (anywhere, edit)));
+                plan.unplaced
+                    .extend(edit.map(|edit| (anywhere, Fallback { settled, edit })));
             } else {
                 plan.sent_bare.push(anywhere);
             }
@@ -340,8 +359,10 @@ pub fn splice_all(body: &[u8], records: &HashMap<u64, InjectedBlocks>) -> Option
     };
     let mut plan = plan_edits(body, &parsed, records);
     out.sent_bare = std::mem::take(&mut plan.sent_bare);
+    let (edits, settled) = plan.decide();
+    out.settled = settled;
     let mut cursor = 0;
-    for edit in plan.into_edits() {
+    for edit in edits {
         let Some(rebuilt) = with_tail(&body[edit.start..edit.end], edit.tail) else {
             continue;
         };

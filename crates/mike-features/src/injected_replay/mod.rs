@@ -9,18 +9,16 @@ use std::sync::Mutex;
 
 use bytes::Bytes;
 use dashmap::DashMap;
-use mike_base::bounded_map::BoundedMap;
 
 use crate::conversation::ContinuedReply;
 use crate::extract::signals::RequestSignals;
 use crate::pipeline::StageBody;
 use crate::wire::manifest::AppliedStage;
-use place::Turn;
+use place::ReplyCounts;
 use splice::InjectedBlocks;
 
 pub const STAGE: &str = "injected_block_replay";
 const DEFAULT_LANE_CAPACITY: usize = 256;
-const TURNS_CAPACITY: usize = 4096;
 const RECORDS_PER_MESSAGE: usize = 3;
 const MAX_RECORDS_PER_LANE: usize = 1024 * RECORDS_PER_MESSAGE;
 
@@ -28,6 +26,13 @@ const MAX_RECORDS_PER_LANE: usize = 1024 * RECORDS_PER_MESSAGE;
 pub struct ReplayReport {
     pub replayed_indices: Vec<usize>,
     pub held: usize,
+    pub changes: RecordChanges,
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct RecordChanges {
+    pub settled: Vec<InjectedBlocks>,
+    pub sent_bare: Vec<u64>,
 }
 
 #[derive(Debug, Default)]
@@ -58,7 +63,7 @@ impl LaneRecords {
 
 pub struct InjectedBlockRegistry {
     lanes: DashMap<String, LaneRecords>,
-    turns: BoundedMap<String, Turn>,
+    counts: ReplyCounts,
     order: Mutex<VecDeque<String>>,
     in_use: Mutex<HashSet<String>>,
     capacity: usize,
@@ -74,7 +79,7 @@ impl InjectedBlockRegistry {
     pub fn with_capacity(capacity: usize) -> Self {
         Self {
             lanes: DashMap::new(),
-            turns: BoundedMap::new(TURNS_CAPACITY),
+            counts: ReplyCounts::default(),
             order: Mutex::new(VecDeque::new()),
             in_use: Mutex::new(HashSet::new()),
             capacity: capacity.max(1),
@@ -82,31 +87,39 @@ impl InjectedBlockRegistry {
     }
 
     pub fn replay(&self, lane: &str, body: &[u8]) -> Option<(Bytes, ReplayReport)> {
-        self.count_turn(lane, body);
+        if let Some(sent) = splice::sent(body) {
+            self.counts.note(lane, sent);
+        }
         let entry = self.lanes.get(lane)?;
         let spliced = splice::splice_all(body, &entry.by_identity)?;
-        let report = ReplayReport {
-            held: entry.by_identity.len(),
-            replayed_indices: spliced.message_indices,
-        };
+        let held = entry.by_identity.len();
         drop(entry);
-        for identity in spliced.sent_bare {
-            if let Some(mut records) = self.lanes.get_mut(lane) {
-                records.remove(identity);
-            }
-        }
-        if spliced.continuation || !report.replayed_indices.is_empty() {
+        let changes = RecordChanges {
+            settled: spliced.settled,
+            sent_bare: spliced.sent_bare,
+        };
+        self.apply(lane, &changes);
+        if spliced.continuation || !spliced.message_indices.is_empty() {
             lock(&self.in_use).insert(lane.to_owned());
         }
+        let report = ReplayReport {
+            held,
+            replayed_indices: spliced.message_indices,
+            changes,
+        };
         Some((Bytes::from(spliced.body), report))
     }
 
-    fn count_turn(&self, lane: &str, body: &[u8]) {
-        let lane = lane.to_owned();
-        match splice::turn_of(body, || self.turns.get(&lane)) {
-            Some(turn) => self.turns.insert(lane, turn),
-            None => {
-                self.turns.remove(&lane);
+    fn apply(&self, lane: &str, changes: &RecordChanges) {
+        if changes == &RecordChanges::default() {
+            return;
+        }
+        if let Some(mut records) = self.lanes.get_mut(lane) {
+            for record in &changes.settled {
+                records.insert(record.clone());
+            }
+            for identity in &changes.sent_bare {
+                records.remove(*identity);
             }
         }
     }
@@ -145,8 +158,7 @@ impl InjectedBlockRegistry {
         injected: &[u8],
         reply: &ContinuedReply,
     ) -> Vec<InjectedBlocks> {
-        let turn = self.turns.get(&lane.to_owned());
-        let captured = splice::capture(original, injected, reply, turn.as_ref());
+        let captured = splice::capture(original, injected, reply, &self.counts);
         for record in &captured {
             self.restore(lane, record.clone());
         }
@@ -200,12 +212,16 @@ pub fn lane_key(signals: &RequestSignals) -> String {
     format!("{}:{lane}", signals.session_id)
 }
 
-pub fn replay_into(registry: &InjectedBlockRegistry, lane: &str, body: &mut StageBody) {
+pub fn replay_into(
+    registry: &InjectedBlockRegistry,
+    lane: &str,
+    body: &mut StageBody,
+) -> RecordChanges {
     let Some((new_body, report)) = registry.replay(lane, body.body()) else {
-        return;
+        return RecordChanges::default();
     };
     if report.replayed_indices.is_empty() {
-        return;
+        return report.changes;
     }
     let parameters = serde_json::json!({
         "message_indices": report.replayed_indices,
@@ -227,4 +243,5 @@ pub fn replay_into(registry: &InjectedBlockRegistry, lane: &str, body: &mut Stag
             )),
         },
     );
+    report.changes
 }

@@ -1,34 +1,62 @@
+use mike_base::bounded_map::BoundedMap;
 use serde_json::Value;
 use serde_json::value::RawValue;
 use sha2::{Digest, Sha256};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Turn {
-    previous_message_id: Option<String>,
-    replies: u64,
+const LANES: usize = 4096;
+const MESSAGES: usize = 16_384;
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Sent {
+    WholeConversation {
+        replies: u64,
+    },
+    Continuation {
+        previous_message_id: String,
+        replies: u64,
+    },
 }
 
-impl Turn {
-    pub fn of_a_whole_conversation(replies: u64) -> Self {
+pub struct ReplyCounts {
+    latest_in_lane: BoundedMap<String, u64>,
+    up_to_message: BoundedMap<String, u64>,
+}
+
+impl Default for ReplyCounts {
+    fn default() -> Self {
         Self {
-            previous_message_id: None,
-            replies,
+            latest_in_lane: BoundedMap::new(LANES),
+            up_to_message: BoundedMap::new(MESSAGES),
+        }
+    }
+}
+
+impl ReplyCounts {
+    pub fn note(&self, lane: &str, sent: Sent) {
+        let lane = lane.to_owned();
+        let replies = match sent {
+            Sent::WholeConversation { replies } => Some(replies),
+            Sent::Continuation {
+                previous_message_id,
+                replies,
+            } => self
+                .up_to(&previous_message_id)
+                .or_else(|| Some(self.latest_in_lane.get(&lane)? + 1))
+                .map(|up_to| {
+                    self.up_to_message.insert(previous_message_id, up_to);
+                    up_to + replies
+                }),
+        };
+        match replies {
+            Some(replies) => self.latest_in_lane.insert(lane, replies),
+            None => {
+                self.latest_in_lane.remove(&lane);
+            }
         }
     }
 
-    pub fn continued_by(last: Option<Self>, previous_message_id: &str) -> Option<Self> {
-        let last = last?;
-        if last.replies_before(previous_message_id).is_some() {
-            return Some(last);
-        }
-        Some(Self {
-            previous_message_id: Some(previous_message_id.to_owned()),
-            replies: last.replies + 1,
-        })
-    }
-
-    pub fn replies_before(&self, previous_message_id: &str) -> Option<u64> {
-        (self.previous_message_id.as_deref() == Some(previous_message_id)).then_some(self.replies)
+    pub fn up_to(&self, message_id: &str) -> Option<u64> {
+        self.up_to_message.get(&message_id.to_owned())
     }
 }
 

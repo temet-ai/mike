@@ -19,17 +19,46 @@ impl crate::store::persistence::proxy_repo::ProxyDb<'_> {
         machine_uuid: Uuid,
         lane: &str,
         message_identities: &[i64],
-        tail: &[u8],
+        tails: &[Vec<u8>],
     ) -> Result<(), PersistError> {
+        if message_identities.is_empty() {
+            return Ok(());
+        }
         crate::metrics::time_db("insert_injected_replay_records", async move {
             sqlx::query!(
                 "INSERT INTO overrides.injected_replay_records (machine_uuid, lane, message_identity, tail)
-                 SELECT $1, $2, identity, $4
-                   FROM unnest($3::bigint[]) AS identity",
+                 SELECT $1, $2, record.identity, record.tail
+                   FROM unnest($3::bigint[], $4::bytea[]) AS record(identity, tail)",
                 machine_uuid,
                 lane,
                 message_identities,
-                tail,
+                tails,
+            )
+            .execute(&self.pool)
+            .await?;
+            Ok(())
+        })
+        .await
+    }
+
+    pub async fn delete_injected_replay_records(
+        self,
+        machine_uuid: Uuid,
+        lane: &str,
+        message_identities: &[i64],
+    ) -> Result<(), PersistError> {
+        if message_identities.is_empty() {
+            return Ok(());
+        }
+        crate::metrics::time_db("delete_injected_replay_records", async move {
+            sqlx::query!(
+                "DELETE FROM overrides.injected_replay_records
+                  WHERE machine_uuid = $1
+                    AND lane = $2
+                    AND message_identity = ANY($3)",
+                machine_uuid,
+                lane,
+                message_identities,
             )
             .execute(&self.pool)
             .await?;

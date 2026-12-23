@@ -297,3 +297,81 @@ fn replay_two_equal_prompts_after_one_reply_carry_one_block() {
 
     assert_eq!(report.replayed_indices, vec![2]);
 }
+
+#[test]
+fn replay_same_whole_body_sent_twice_gives_the_same_bytes() {
+    let registry = InjectedBlockRegistry::default();
+    begin(&registry);
+    send(
+        &registry,
+        &continuing("msg_1", "continue"),
+        STEER,
+        &answered("one"),
+    );
+    let body = whole(&[
+        user("start"),
+        assistant("shortened by the client"),
+        user("continue"),
+        assistant("two"),
+        user("continue"),
+    ]);
+
+    let (first, report) = replayed(&registry, LANE, &body);
+    let (second, _) = replayed(&registry, LANE, &body);
+
+    assert_eq!(report.replayed_indices, vec![2]);
+    assert_eq!(first, second);
+}
+
+#[test]
+fn replay_steered_message_kept_by_compaction_keeps_its_block_after_a_repeat() {
+    let registry = InjectedBlockRegistry::default();
+    let before = [
+        user("start"),
+        assistant("zero"),
+        user("look"),
+        assistant("one"),
+        user("continue"),
+    ];
+    send(&registry, &whole(&before), STEER, &NO_REPLY);
+    let mut messages = vec![
+        user("summary"),
+        assistant("one"),
+        user("continue"),
+        assistant("two"),
+        user("continue"),
+    ];
+    let (_, first) = replayed(&registry, LANE, &whole(&messages));
+    messages.extend([assistant("three"), user("next")]);
+
+    let (_, second) = replayed(&registry, LANE, &whole(&messages));
+
+    assert_eq!(first.replayed_indices, vec![2]);
+    assert_eq!(second.replayed_indices, vec![2]);
+}
+
+#[test]
+fn replay_full_resend_after_a_rewind_finds_the_message_that_was_steered() {
+    let registry = InjectedBlockRegistry::default();
+    begin(&registry);
+    for id in ["msg_1", "msg_2", "msg_3"] {
+        send_bare(&registry, &continuing(id, "check"));
+    }
+    send(
+        &registry,
+        &continuing("msg_1", "check"),
+        STEER,
+        &answered("No change."),
+    );
+    for id in ["msg_4", "msg_5", "msg_6"] {
+        send_bare(&registry, &continuing(id, "check"));
+    }
+    let mut messages = vec![user("start")];
+    for _ in 0..5 {
+        messages.extend([assistant("No change."), user("check")]);
+    }
+
+    let (_, report) = replayed(&registry, LANE, &whole(&messages));
+
+    assert_eq!(report.replayed_indices, vec![2]);
+}

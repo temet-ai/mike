@@ -7,8 +7,8 @@ use crate::base_state::BaseState;
 use crate::store::persistence::proxy_repo::ProxyPersist as _;
 use crate::store::persistence::{PersistError, PersistHandle};
 
-use super::InjectedBlockRegistry;
 use super::splice::InjectedBlocks;
+use super::{InjectedBlockRegistry, RecordChanges};
 use crate::worker_state::{Cadence, DueReason, Ran, Skip, WorkerSpec};
 
 const EXPIRE_EVERY: Duration = Duration::from_secs(600);
@@ -25,26 +25,52 @@ fn loaded_identity(stored: i64) -> u64 {
 }
 
 pub fn persist(state: &BaseState, lane: &str, records: &[InjectedBlocks]) {
-    let (Some(persist), Some(first)) = (state.persist().cloned(), records.first()) else {
+    store(state, lane, records, &[]);
+}
+
+pub fn persist_changes(state: &BaseState, lane: &str, changes: &RecordChanges) {
+    store(state, lane, &changes.settled, &changes.sent_bare);
+}
+
+fn store(state: &BaseState, lane: &str, records: &[InjectedBlocks], sent_bare: &[u64]) {
+    if records.is_empty() && sent_bare.is_empty() {
+        return;
+    }
+    let Some(persist) = state.persist().cloned() else {
         return;
     };
-    let identities: Vec<i64> = records
-        .iter()
-        .map(|record| stored_identity(record.identity))
-        .collect();
-    let (state, lane, tail) = (state.clone(), lane.to_owned(), first.tail().to_vec());
+    let (state, lane) = (state.clone(), lane.to_owned());
+    let (records, sent_bare) = (records.to_vec(), sent_bare.to_vec());
     state.tracker.clone().spawn(async move {
         let Some(machine) = state.persist().and_then(PersistHandle::host_machine) else {
             return;
         };
-        if let Err(err) = persist
-            .proxy()
-            .insert_injected_replay_records(machine, &lane, &identities, &tail)
-            .await
-        {
-            tracing::warn!(lane, error = %err, "injected replay: could not store a record, so a full re-send after a restart misses it");
+        if let Err(err) = write_changes(&persist, machine, &lane, &records, &sent_bare).await {
+            tracing::warn!(lane, error = %err, "injected replay: could not store what this request changed, so after a restart a full re-send can miss a block or repeat one");
         }
     });
+}
+
+async fn write_changes(
+    persist: &PersistHandle,
+    machine: Uuid,
+    lane: &str,
+    records: &[InjectedBlocks],
+    sent_bare: &[u64],
+) -> Result<(), PersistError> {
+    let (identities, tails): (Vec<i64>, Vec<Vec<u8>>) = records
+        .iter()
+        .map(|record| (stored_identity(record.identity), record.tail().to_vec()))
+        .unzip();
+    let dropped: Vec<i64> = sent_bare.iter().copied().map(stored_identity).collect();
+    persist
+        .proxy()
+        .insert_injected_replay_records(machine, lane, &identities, &tails)
+        .await?;
+    persist
+        .proxy()
+        .delete_injected_replay_records(machine, lane, &dropped)
+        .await
 }
 
 pub async fn restore_stored(
