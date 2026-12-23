@@ -1,4 +1,4 @@
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Duration, SubsecRound, Utc};
 
 use super::super::typed_prompts::Window;
 use super::RepairOutcome;
@@ -21,6 +21,10 @@ pub(super) struct Session {
 
 impl Session {
     pub(super) async fn new() -> anyhow::Result<Option<Self>> {
+        Self::begun(Duration::hours(1)).await
+    }
+
+    pub(super) async fn begun(ago: Duration) -> anyhow::Result<Option<Self>> {
         let Some(db) = test_support::acquire_ephemeral_db().await? else {
             return Ok(None);
         };
@@ -29,7 +33,7 @@ impl Session {
             db,
             handle,
             uuid: uuid::Uuid::new_v4().to_string(),
-            start: Utc::now() - Duration::hours(1),
+            start: (Utc::now() - ago).trunc_subsecs(0),
         }))
     }
 
@@ -69,6 +73,15 @@ impl Session {
         self.handle
             .record_request(&req, HeldPolicy::WriteNow)
             .await?;
+        sqlx::query(
+            "UPDATE memory.operator_turns t
+                SET created_at = s.created_at, closed_at = coalesce(e.created_at, t.closed_at)
+               FROM requests.requests s, memory.operator_turns own
+               LEFT JOIN requests.requests e ON e.id = own.outcome_evidence_request_id
+              WHERE own.id = t.id AND s.id = t.start_request_id",
+        )
+        .execute(&self.handle.pool)
+        .await?;
         Ok(())
     }
 
@@ -139,13 +152,15 @@ impl Session {
     ) -> anyhow::Result<()> {
         sqlx::query(
             "UPDATE requests.requests r
-                SET claude_code_prompt_id = $2, human_prompt = 'only the slow ones',
+                SET request_headers = jsonb_build_array(jsonb_build_array($3::text, $2::text)),
+                    human_prompt = 'only the slow ones',
                     last_user_message = 'only the slow ones', author_kind_id = a.id
                FROM requests.author_kinds a
               WHERE a.code = 'operator' AND r.id = ANY($1)",
         )
         .bind(request_ids)
         .bind(prompt_id)
+        .bind(PROMPT_HEADER)
         .execute(&self.handle.pool)
         .await?;
         Ok(())

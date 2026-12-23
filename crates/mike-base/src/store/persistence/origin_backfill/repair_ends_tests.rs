@@ -1,4 +1,4 @@
-use chrono::{Duration, Utc};
+use chrono::Duration;
 
 use super::test_support::{LATE_AGENT, Session, agent_call, search_row};
 use crate::store::persistence::dispatch_instances_pairing_tests::launched;
@@ -152,10 +152,9 @@ async fn repair_loop_that_goes_on_after_an_abort_ends_with_its_last_request() ->
 
 #[tokio::test]
 async fn repair_prompt_of_a_session_still_at_work_waits_for_a_later_run() -> anyhow::Result<()> {
-    let Some(mut s) = Session::new().await? else {
+    let Some(s) = Session::begun(Duration::minutes(20)).await? else {
         return Ok(());
     };
-    s.start = Utc::now() - Duration::minutes(20);
     s.capture(s.request_of("p-1", 903_600, "primary", "start"))
         .await?;
     s.end_turn(903_600, 601).await?;

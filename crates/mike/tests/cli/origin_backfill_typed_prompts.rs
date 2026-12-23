@@ -174,15 +174,15 @@ async fn turns(fx: &Fixture) -> anyhow::Result<Vec<TurnRow>> {
 
 async fn stored(fx: &Fixture) -> anyhow::Result<Vec<String>> {
     Ok(sqlx::query_scalar(
-        "SELECT 'turn ' || to_jsonb(t) FROM memory.operator_turns t WHERE t.session_id = $1
+        "SELECT 'turn ' || to_jsonb(t)::text FROM memory.operator_turns t WHERE t.session_id = $1
          UNION ALL
-         SELECT 'facts ' || (to_jsonb(f) - 'built_at') FROM memory.turn_facts f
+         SELECT 'facts ' || (to_jsonb(f) - 'built_at')::text FROM memory.turn_facts f
           WHERE f.session_id = $1
          UNION ALL
-         SELECT 'kind ' || to_jsonb(c) FROM prompt_kinds.classifications c WHERE c.session_id = $1
+         SELECT 'kind ' || to_jsonb(c)::text FROM prompt_kinds.classifications c WHERE c.session_id = $1
          UNION ALL
          SELECT 'request ' || jsonb_build_array(r.id, r.turn_origin_id, r.author_kind_id,
-                                                r.agent_instance_id, r.operator_turn_id)
+                                                r.agent_instance_id, r.operator_turn_id)::text
            FROM requests.requests r WHERE r.session_id = $1
           ORDER BY 1",
     )
