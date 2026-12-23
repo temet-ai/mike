@@ -2,6 +2,7 @@ mod actions;
 mod approve;
 mod approve_http;
 mod effect;
+mod read_cost;
 
 use mike::store::persistence::PersistHandle;
 use mike::store::test_support::{self, TestDb, TestDbHandle};
