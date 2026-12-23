@@ -2,23 +2,33 @@ use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 
 use crate::dossier::build::assemble::parse_spans;
-use crate::dossier::build::ended_on::{EndedOn, classify, non_sidecar_text};
+use crate::dossier::build::ended_on::{EndedOn, non_sidecar_text};
 use crate::store::persistence::dossier_entries::{
-    BackingItemRow, EntryKind, NewDossierEntry, PROMISES_VERSION, PromiseSourceRow, SourceRef,
+    BackingItemRow, EntryKind, NewDossierEntry, PROMISES_VERSION, PromiseSourceRow, PromiseSpan,
+    PromiseTextRow, SourceRef,
 };
 
-pub fn promise_span(source: &PromiseSourceRow) -> Option<(usize, usize)> {
-    let spans = parse_spans(&source.text_spans);
-    let ended = if spans.is_empty() {
-        classify(&source.final_text)
-    } else {
-        non_sidecar_text(&source.final_text, &spans).classify()
-    };
+pub fn promise_span(final_text: &str, text_spans: &Value) -> Option<(usize, usize)> {
+    let ended = non_sidecar_text(final_text, &parse_spans(text_spans)).classify();
     if ended.class == EndedOn::PromiseOrWait {
         ended.span
     } else {
         None
     }
+}
+
+pub fn moved_spans(stored: &[PromiseTextRow]) -> Vec<PromiseSpan> {
+    stored
+        .iter()
+        .filter_map(|row| {
+            let span = promise_span(&row.final_text, &row.text_spans).map(|(s, e)| [s, e]);
+            let written = row.span.clone().unwrap_or(Value::Null);
+            (json!(span) != written).then_some(PromiseSpan {
+                entry_id: row.entry_id,
+                span,
+            })
+        })
+        .collect()
 }
 
 pub fn has_registry_coverage(
@@ -69,7 +79,7 @@ pub fn open_entry(
         operator_turn_id: Some(source.turn_id),
         kind: EntryKind::Promise.code(),
         data: json!({
-            "span": promise_span(source).map(|(start, end)| vec![start, end]),
+            "span": promise_span(&source.final_text, &source.text_spans).map(|(start, end)| [start, end]),
             "backing": backing_value,
             "registry_coverage": coverage,
             "session_class": source.session_class,

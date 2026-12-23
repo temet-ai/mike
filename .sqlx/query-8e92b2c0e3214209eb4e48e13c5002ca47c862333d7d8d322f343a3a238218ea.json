@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT ot.closed_at AS \"closed_at!\",\n       left(COALESCE(ot.user_prompt, ''), $3::int) AS \"user_prompt!\",\n       left(COALESCE(ot.final_assistant_text, ''), $3::int) AS \"final_text!\",\n       COALESCE(ot.files_touched, ARRAY[]::text[]) AS \"files_touched!\"\n  FROM memory.operator_turns ot\n WHERE ot.session_id = $1\n   AND ot.closed_at IS NOT NULL\n ORDER BY ot.closed_at DESC\n LIMIT $2\n",
+  "query": "SELECT ot.closed_at AS \"closed_at!\",\n       left(COALESCE(ot.user_prompt, ''), $3::int) AS \"user_prompt!\",\n       left(COALESCE(said.answer, ''), $3::int) AS \"final_text!\",\n       COALESCE(ot.files_touched, ARRAY[]::text[]) AS \"files_touched!\"\n  FROM (\n    SELECT t.id, t.closed_at, t.user_prompt, t.files_touched\n      FROM memory.operator_turns t\n     WHERE t.session_id = $1\n       AND t.closed_at IS NOT NULL\n     ORDER BY t.closed_at DESC\n     LIMIT $2\n  ) ot\n  LEFT JOIN LATERAL memory.turn_answers(ARRAY[ot.id]) said ON true\n ORDER BY ot.closed_at DESC\n",
   "describe": {
     "columns": [
       {
@@ -47,5 +47,5 @@
       null
     ]
   },
-  "hash": "6664cac90a34a03168742c6d15f392428fd061df267038042fbfcbc13b8ddcc3"
+  "hash": "8e92b2c0e3214209eb4e48e13c5002ca47c862333d7d8d322f343a3a238218ea"
 }

@@ -199,6 +199,8 @@ pub async fn build_sessions(
         report.inserted += outcome.inserted;
         report.updated += outcome.updated;
         report.reclassified += outcome.reclassified;
+        let rebuilt: Vec<i64> = chunk.iter().map(|row| row.operator_turn_id).collect();
+        crate::dossier::entries::realign_promises(persist, &rebuilt).await?;
     }
     report.finish_checks =
         crate::finish_checks::record(persist, session_ids, cfg.finish_checks_since, true).await?;

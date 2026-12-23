@@ -71,10 +71,7 @@ pub fn user_message(item: &PendingVerdict) -> String {
     block(
         &mut out,
         "supplied turn: final reply",
-        &tail(
-            item.final_assistant_text.as_deref().unwrap_or(""),
-            REPLY_CHARS,
-        ),
+        &tail(item.final_reply.as_deref().unwrap_or(""), REPLY_CHARS),
     );
     machine_turns(&mut out, &item.span);
     block(

@@ -80,7 +80,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                     turn_id: r.id,
                     opened_by: r.opened_by,
                     opening: r.opening.unwrap_or_default(),
-                    final_reply: r.final_assistant_text.unwrap_or_default(),
+                    final_reply: r.answer.unwrap_or_default(),
                     files: r.files_touched.unwrap_or_default(),
                     tool_calls: Vec::new(),
                 })

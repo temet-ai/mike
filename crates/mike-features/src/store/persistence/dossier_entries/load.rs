@@ -24,6 +24,14 @@ pub struct PromiseSourceRow {
     pub session_class: String,
 }
 
+#[derive(Debug, Clone, PartialEq, sqlx::FromRow)]
+pub struct PromiseTextRow {
+    pub entry_id: i64,
+    pub span: Option<serde_json::Value>,
+    pub final_text: String,
+    pub text_spans: serde_json::Value,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 pub struct BackingItemRow {
     pub work_item_id: i64,
@@ -63,6 +71,26 @@ impl crate::store::persistence::dossier_repo::DossierDb<'_> {
                 PromiseSourceRow,
                 "src/store/persistence/dossier_entries/promise_sources.sql",
                 session_ids,
+            )
+            .fetch_all(&self.pool)
+            .await?;
+            Ok(rows)
+        })
+        .await
+    }
+
+    pub async fn load_promise_texts(
+        self,
+        turn_ids: &[i64],
+    ) -> Result<Vec<PromiseTextRow>, PersistError> {
+        if turn_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        crate::metrics::time_db("load_promise_texts", async move {
+            let rows = sqlx::query_file_as!(
+                PromiseTextRow,
+                "src/store/persistence/dossier_entries/promise_texts.sql",
+                turn_ids,
             )
             .fetch_all(&self.pool)
             .await?;

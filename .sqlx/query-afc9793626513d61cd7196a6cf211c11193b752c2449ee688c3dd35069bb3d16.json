@@ -1,0 +1,63 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH said AS (\n    SELECT b.turn_id, b.request_id, b.seq_ord, b.origin,\n           CASE WHEN b.origin LIKE '%sidecar' THEN 0 ELSE char_length(b.content) END AS n\n      FROM memory.turn_text_blocks($1) b\n), placed AS (\n    SELECT said.turn_id, said.request_id, said.seq_ord, said.origin, said.n,\n           GREATEST(sum(CASE WHEN said.n > 0 THEN said.n + 2 ELSE 0 END) OVER w - 2, 0) AS end_off,\n           row_number() OVER (PARTITION BY said.turn_id\n                              ORDER BY said.request_id DESC, said.seq_ord DESC) AS rn_desc,\n           CASE WHEN said.origin = lag(said.origin) OVER w THEN 0 ELSE 1 END AS run_start\n      FROM said\n    WINDOW w AS (PARTITION BY said.turn_id ORDER BY said.request_id, said.seq_ord)\n), runs AS (\n    SELECT placed.turn_id, placed.request_id, placed.origin, placed.n, placed.end_off, placed.rn_desc,\n           sum(placed.run_start) OVER (PARTITION BY placed.turn_id\n                                       ORDER BY placed.request_id, placed.seq_ord) AS run_no\n      FROM placed\n), spans AS (\n    SELECT turn_id, run_no, origin,\n           min(end_off - n) AS start_off, max(end_off) AS end_off,\n           min(request_id) AS first_request_id, max(request_id) AS last_request_id\n      FROM runs\n     GROUP BY turn_id, run_no, origin\n), span_json AS (\n    SELECT turn_id,\n           jsonb_agg(jsonb_build_object(\n               'origin', origin, 'start', start_off, 'end', end_off,\n               'first_request_id', first_request_id, 'last_request_id', last_request_id\n           ) ORDER BY run_no) AS spans\n      FROM spans\n     GROUP BY turn_id\n), agg AS (\n    SELECT turn_id,\n           max(end_off) AS text_chars,\n           max(origin) FILTER (WHERE rn_desc = 1) AS last_text_origin\n      FROM runs\n     GROUP BY turn_id\n)\nSELECT t.id AS turn_id,\n       COALESCE(agg.text_chars, 0)::int AS \"text_chars!\",\n       COALESCE(agg.text_chars, 0)::int AS \"text_cut_at!\",\n       agg.last_text_origin,\n       COALESCE(span_json.spans, '[]'::jsonb) AS \"text_spans!\",\n       (COALESCE(x.content, '') = COALESCE(t.final_assistant_text, '')) AS \"consistent!\"\n  FROM memory.operator_turns t\n  LEFT JOIN memory.turn_texts($1) x ON x.turn_id = t.id\n  LEFT JOIN agg ON agg.turn_id = t.id\n  LEFT JOIN span_json ON span_json.turn_id = t.id\n WHERE t.id = ANY($1)\n ORDER BY t.id\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "turn_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "memory.operator_turns",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "text_chars!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "text_cut_at!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "last_text_origin",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "text_spans!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "consistent!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "afc9793626513d61cd7196a6cf211c11193b752c2449ee688c3dd35069bb3d16"
+}

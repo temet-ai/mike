@@ -74,7 +74,7 @@ SELECT i.id AS "id!", i.supplied_at AS "supplied_at!",
        rev.source_revision AS "source_revision!", i.item_kind AS "item_kind!", i.route AS "route!",
        i.item_text AS "item_text!", i.session_id AS "session_id!",
        s.session_uuid AS "session_uuid!", ot.id AS "turn_id!",
-       f.prompt_kind AS "prompt_kind!", ot.user_prompt AS "user_prompt?", ot.final_assistant_text AS "final_assistant_text?",
+       f.prompt_kind AS "prompt_kind!", ot.user_prompt AS "user_prompt?", said.answer AS "final_reply?",
        ot.tools_used AS "tools_used?", ot.files_touched AS "files_touched?",
        ot.reaction AS "reaction?", nxt.human_prompt AS "next_message?",
        f.reply_window_segment_ids AS "span_turn_ids!"
@@ -86,4 +86,5 @@ SELECT i.id AS "id!", i.supplied_at AS "supplied_at!",
   JOIN memory.operator_turns ot ON ot.id = r.operator_turn_id
   JOIN memory.turn_facts f ON f.operator_turn_id = ot.id
   LEFT JOIN requests.requests nxt ON nxt.id = f.next_genuine_request_id
+  LEFT JOIN LATERAL memory.turn_answers(ARRAY[ot.id]) said ON true
  ORDER BY i.supplied_at, i.id

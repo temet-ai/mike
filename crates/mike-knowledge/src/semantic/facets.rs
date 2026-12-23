@@ -1,4 +1,4 @@
-use crate::wire::text_span::parse_spans;
+use crate::wire::text_span::{conversation_ranges, parse_spans};
 
 fn chars(text: &str) -> usize {
     text.chars().count()
@@ -33,14 +33,9 @@ fn span_text(final_text: &str, start: usize, end: usize) -> String {
 }
 
 pub fn non_sidecar(final_text: &str, text_spans: &serde_json::Value) -> String {
-    let spans = parse_spans(text_spans);
-    if spans.is_empty() {
-        return final_text.to_owned();
-    }
-    spans
-        .iter()
-        .filter(|s| !s.is_sidecar())
-        .map(|s| span_text(final_text, s.start, s.end))
+    conversation_ranges(chars(final_text), &parse_spans(text_spans))
+        .into_iter()
+        .map(|(start, end)| span_text(final_text, start, end))
         .collect()
 }
 

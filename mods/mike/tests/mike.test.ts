@@ -8,7 +8,12 @@ const run = (command: string, args: string) => ({ command, args }) as CommandRun
 const TURNS = {
   degraded: false,
   turns: [
-    { session_id: 'bd24c5ee-70af', user_prompt: 'why is the seat idle?', final_assistant_text: 'Because nobody pressed Enter.' },
+    {
+      session_id: 'bd24c5ee-70af',
+      user_prompt: 'why is the seat idle?',
+      final_assistant_text: "I'll look at the pane first.\n\nBecause nobody pressed Enter.",
+      stop_response: 'Because nobody pressed Enter.',
+    },
   ],
 }
 
@@ -23,6 +28,7 @@ test('/recall lists the matching past turns', async ($, on) => {
   expect(asked[0]).toBe('http://127.0.0.1:9989/api/recall/similar-turns')
   expect(out.text).toContain('why is the seat idle?')
   expect(out.text).toContain('[bd24c5ee]')
+  expect(out.text).toContain('answered: Because nobody pressed Enter.')
 })
 
 test('/recall says so when mike does not answer', async ($, on) => {

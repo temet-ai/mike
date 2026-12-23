@@ -1,8 +1,10 @@
 use chrono::{DateTime, Duration, Utc};
 use serde_json::json;
 
-use super::promises::{has_registry_coverage, open_entry, promise_span};
-use crate::store::persistence::dossier_entries::{BackingItemRow, PromiseSourceRow};
+use super::promises::{has_registry_coverage, moved_spans, open_entry, promise_span};
+use crate::store::persistence::dossier_entries::{
+    BackingItemRow, PromiseSourceRow, PromiseSpan, PromiseTextRow,
+};
 
 fn source(text: &str, stop_request_id: Option<i64>, at: DateTime<Utc>) -> PromiseSourceRow {
     PromiseSourceRow {
@@ -33,7 +35,7 @@ fn item(id: i64, launched: DateTime<Utc>, finished: Option<DateTime<Utc>>) -> Ba
 #[test]
 fn span_marks_the_wait_phrase() {
     let text = "Tests are running. I'll report back when they finish.";
-    let span = promise_span(&source(text, Some(1), Utc::now()));
+    let span = promise_span(text, &json!([]));
     let (start, end) = span.unwrap_or((0, 0));
     assert!(end > start, "a wait phrase has a span");
     let phrase: String = text.chars().skip(start).take(end - start).collect();
@@ -94,4 +96,43 @@ fn without_coverage_backing_is_null_not_empty() {
     assert_eq!(entry.data["registry_coverage"], json!(false));
     assert!(entry.data["backing"].is_null());
     assert_eq!(entry.source_ref, "memory.operator_turns:42");
+}
+
+fn stored(entry_id: i64, text: &str, span: serde_json::Value) -> PromiseTextRow {
+    PromiseTextRow {
+        entry_id,
+        span: Some(span),
+        final_text: text.to_owned(),
+        text_spans: json!([]),
+    }
+}
+
+#[test]
+fn moved_spans_follow_the_phrase_and_leave_a_right_span_alone() {
+    let run_together = "Tests are running.I'll report back when they finish.";
+    let apart = "Tests are running.\n\nI'll report back when they finish.";
+    let old = promise_span(run_together, &json!([])).map(|(s, e)| [s, e]);
+    let new = promise_span(apart, &json!([])).map(|(s, e)| [s, e]);
+    assert_eq!(new, old.map(|[s, e]| [s + 2, e + 2]));
+
+    let moved = moved_spans(&[
+        stored(1, apart, json!(old)),
+        stored(2, apart, json!(new)),
+        stored(3, "All done.", json!(old)),
+        stored(4, "All done.", json!(null)),
+    ]);
+
+    assert_eq!(
+        moved,
+        vec![
+            PromiseSpan {
+                entry_id: 1,
+                span: new
+            },
+            PromiseSpan {
+                entry_id: 3,
+                span: None
+            },
+        ]
+    );
 }
