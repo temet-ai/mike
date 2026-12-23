@@ -50,7 +50,7 @@ async fn claimed(f: &Fleet, to: Uuid, honour_held: bool) -> anyhow::Result<usize
     Ok(f.env
         .persist
         .fleet()
-        .claim_channel_messages_honouring(to, 10, honour_held)
+        .claim_channel_messages_honouring(to, 10, honour_held, None)
         .await?
         .len())
 }

@@ -2,6 +2,8 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use crate::config::load::redact_url;
+
 pub const SIDECAR_PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 
 pub async fn sidecar_reachable(url: &str) -> Result<u16, String> {
@@ -16,7 +18,7 @@ pub async fn sidecar_reachable(url: &str) -> Result<u16, String> {
         .send()
         .await
         .map(|resp| resp.status().as_u16())
-        .map_err(|e| format!("GET {target}: {e}"))
+        .map_err(|e| format!("GET {}: {}", redact_url(&target), e.without_url()))
 }
 
 pub async fn inspect_api_reachable(inspect_addr: &str) -> bool {
@@ -53,6 +55,12 @@ mod tests {
     async fn sidecar_reachable_refused_port_is_err() {
         let err = sidecar_reachable("http://127.0.0.1:1").await.unwrap_err();
         assert!(err.contains("GET http://127.0.0.1:1/"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn sidecar_reachable_error_shows_no_credentials_of_the_address() {
+        let answer = sidecar_reachable("http://ada:se-cret@127.0.0.1:1").await;
+        assert!(answer.is_err_and(|why| why.contains("127.0.0.1:1") && !why.contains("se-cret")));
     }
 
     #[tokio::test]

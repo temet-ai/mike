@@ -2,26 +2,20 @@ use mike_code::SourceFile;
 
 struct RawElementRule {
     needle: &'static str,
-    label: &'static str,
     canonical_import: &'static str,
 }
 
 const RAW_ELEMENT_RULES: &[RawElementRule] = &[RawElementRule {
     needle: "<button",
-    label: "raw <button>",
     canonical_import: "$lib/components/ui/button",
 }];
 
-pub struct PrimitiveFinding {
-    pub file: String,
-    pub raw_element: &'static str,
-    pub canonical_equivalent: &'static str,
+struct PrimitiveFinding {
+    file: String,
+    canonical_equivalent: &'static str,
 }
 
-pub fn check_current_primitives(
-    files: &[SourceFile],
-    surface_prefix: &str,
-) -> Vec<PrimitiveFinding> {
+fn check_current_primitives(files: &[SourceFile], surface_prefix: &str) -> Vec<PrimitiveFinding> {
     let surface_files: Vec<&SourceFile> = files
         .iter()
         .filter(|f| f.path.starts_with(surface_prefix))
@@ -42,7 +36,6 @@ pub fn check_current_primitives(
             if f.content.contains(rule.needle) {
                 findings.push(PrimitiveFinding {
                     file: f.path.clone(),
-                    raw_element: rule.label,
                     canonical_equivalent: rule.canonical_import,
                 });
             }

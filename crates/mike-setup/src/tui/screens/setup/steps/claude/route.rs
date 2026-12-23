@@ -7,6 +7,7 @@ use ratatui::layout::Rect;
 
 use super::common::{base_outcome, failure};
 use crate::claude_code::{Route, choose_route, read_setting};
+use crate::config::load::redact_url;
 use crate::finding::Finding;
 use crate::launch::cli::{ca_cert_candidates, resolve_ca_cert, sidecar_reachable};
 use crate::tui::screens::setup::panel::{Choice, Panel, PanelEvent};
@@ -79,11 +80,11 @@ async fn check(cx: &Cx<'_>, route: Route) -> Vec<Finding> {
             findings.push(match sidecar_reachable(&launch.proxy_forward_url).await {
                 Ok(status) => Finding::ok(format!(
                     "The sidecar answered on {} with HTTP {status}.",
-                    launch.proxy_forward_url
+                    redact_url(&launch.proxy_forward_url)
                 )),
                 Err(why) => Finding::note(format!(
                     "The sidecar does not answer on {} ({why}). Install the background service in the earlier step, or run `mike forward serve`, before you start Claude Code through `mike claude`.",
-                    launch.proxy_forward_url
+                    redact_url(&launch.proxy_forward_url)
                 )),
             });
             let cwd = std::env::current_dir().ok();
@@ -153,7 +154,7 @@ impl WizardStep for RouteStep {
             stored,
             sidecar: sidecar_reachable(&url).await,
             ca: resolve_ca_cert(&cx.config.launch, cwd.as_deref()),
-            sidecar_url: url,
+            sidecar_url: redact_url(&url),
         };
         self.panel = plan_panel(&inputs);
     }

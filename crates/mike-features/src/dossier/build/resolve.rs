@@ -50,13 +50,6 @@ pub struct TurnResolved {
     pub at_close: AsOf,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Prior {
-    pub kind: String,
-    pub rule: Option<String>,
-    pub next_genuine_request_id: Option<i64>,
-}
-
 pub struct ResolveContext<'a> {
     pub stream: &'a [StreamMessage],
     pub last_seen: DateTime<Utc>,
@@ -194,20 +187,8 @@ pub fn resolve_selective(
         .collect()
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 pub fn resolve_turns_for_facts(ctx: &ResolveContext<'_>, turns: &[TurnRow]) -> Vec<TurnResolved> {
     let all: HashSet<i64> = turns.iter().map(|turn| turn.turn_id).collect();
     resolve_selective(ctx, turns, &all)
-}
-
-pub fn is_reclassification(prior: &Prior, current: &AsOf) -> bool {
-    let kind_changed = prior.kind != current.kind;
-    let rule_changed = prior.rule.as_deref() != current.rule;
-    let next_changed = match (
-        prior.next_genuine_request_id,
-        current.next_genuine_request_id,
-    ) {
-        (Some(before), after) => Some(before) != after,
-        (None, _) => false,
-    };
-    kind_changed || rule_changed || next_changed
 }

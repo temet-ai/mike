@@ -398,7 +398,7 @@ session first, in the same transaction or statement, so its own reason shows ins
 | `lapsed` | The hourly `session_lifecycle_sweep` (`session_state/sweep.rs`) | Nothing (request, heartbeat or lease renewal) has been seen from the session for 24 hours |
 | `killed` | `kill::execute` (`launch/cli/kill.rs`), through the launch ledger's close (`record_launch_closed_ending`, or `POST /api/launch-ledger/launches/{id}/closed` with `ended: "killed"` when the CLI has no database connection) | `DELETE /api/launches/{session}`, `mike spawn kill` or MCP `kill_session` closed the session's surface; also the fleet's own kills through `kill_for_server` |
 | `launch_closed` | `record_launch_closed.sql` and `record_fleet_launch_closure.sql` (a launch closed without a kill, `mike fleet stop` included), and the gone-launch closure (`close_gone_launches`, `launch/gone_closure.rs`, run by the mailbox reaper) | The launch was recorded closed for any other reason, or closed because its session's registration was released or the session went quiet |
-| `budget_released` | `end_runtime_workspace_registration` (`store/persistence/runtime/identity_budget.rs`) | The runtime gives up a session's registration. Nothing calls it at this commit |
+| `budget_released` | Nothing at this commit; the check constraint still allows it | The runtime gave up a session's registration |
 | `runtime_ended` | `observation_write::apply` through `follow_runtime_lifecycle` (`store/persistence/session_state/record.rs`); migration `20261213100011` for Codex sessions recorded before #626 | A Codex observation reports the session's lifecycle as ended or failed. A later observation that reports it running clears this end |
 
 ## 4. Storage

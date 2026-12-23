@@ -36,6 +36,7 @@ impl LocalAccessPolicy {
         policy
     }
 
+    #[cfg(any(test, feature = "test-seams"))]
     pub fn inspect(config: &ProxyConfig) -> Self {
         Self::new(
             &config.inspect_listen_addr,

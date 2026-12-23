@@ -175,6 +175,7 @@ impl PersistHandle {
         .await
     }
 
+    #[cfg(any(test, feature = "test-seams"))]
     pub async fn promote_turn_verdict(
         &self,
         verdict_id: i64,

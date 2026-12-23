@@ -290,7 +290,7 @@ pub struct SiblingWait {
 
 impl FleetDefinition {
     pub fn from_value(value: &Value) -> Result<Self, String> {
-        serde_json::from_value(value.clone())
+        Self::deserialize(value)
             .map_err(|e| format!("the definition does not have the expected shape: {e}"))
     }
 }

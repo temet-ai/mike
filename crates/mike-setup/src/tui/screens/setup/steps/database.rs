@@ -9,7 +9,7 @@ use super::super::facts::{Tool, ToolFact};
 use super::super::panel::{Choice, Input, Panel, PanelEvent};
 use super::super::report::findings_from;
 use super::super::step::{Cx, Hints, Outcome, WizardStep};
-use crate::config::load::redact_database_url;
+use crate::config::load::redact_url;
 use crate::db_provision::{
     Daemon, NativePlatform, SystemRunner, detect_native, docker_daemon, native_plan,
     start_brew_database,
@@ -208,7 +208,7 @@ impl Database {
             daemon,
             brew: cx.env.facts.get(Tool::Brew).cloned(),
             platform: detect_native(std::env::consts::OS, &on_path),
-            configured: cx.config.database_url.as_deref().map(redact_database_url),
+            configured: cx.config.database_url.as_deref().map(redact_url),
             persist_enabled: cx.config.persist_enabled,
             user: std::env::var("USER")
                 .or_else(|_| std::env::var("LOGNAME"))

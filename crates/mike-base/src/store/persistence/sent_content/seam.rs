@@ -15,6 +15,7 @@ fn stored_form(message: &CanonicalMessage) -> Result<JsonValue, PersistError> {
     Ok(value)
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 pub fn sent_round_trip_in_memory(original: &[u8], sent: &[u8]) -> Result<Vec<u8>, PersistError> {
     let canonical = canonical_clean_messages(original)?;
     let original_messages = canonical

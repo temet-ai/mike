@@ -1,8 +1,9 @@
+use axum::body::Bytes;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse as _, Response};
 use serde_json::Value;
 
-use super::conversation::{authorization, authorize_headers};
+use super::conversation::{PostBody, authorization, authorize_headers, parse_json};
 use crate::wright::conversation::fakes_tests::{TOKEN, operator_token};
 
 pub(super) fn bearer(token: &str) -> anyhow::Result<HeaderMap> {
@@ -84,5 +85,44 @@ async fn unauthorized_answers_401_with_a_bearer_challenge_and_the_reason() -> an
             .is_some_and(|r| r.contains("Authorization: Bearer")),
         "{body}"
     );
+    Ok(())
+}
+
+#[test]
+fn a_body_with_a_wrong_field_is_refused_by_field_name_without_repeating_the_body()
+-> anyhow::Result<()> {
+    for (sent, wrong) in [
+        (
+            r#"{"client_msg_id": "m-1", "body": "the judge is too strict", "reply_to": "first"}"#,
+            "reply_to: invalid type: string, expected i64",
+        ),
+        (
+            r#"{"client_msg_id": "m-1", "body": "b", "reply_to": "the \"judge\", expected too strict"}"#,
+            "reply_to: invalid type: string, expected i64",
+        ),
+        (
+            r#"{"client_msg_id": "m-1", "body": 4000300020001000}"#,
+            "body: invalid type: integer, expected a string",
+        ),
+        (
+            r#"{"client_msg_id": "m-1", "body": "b", "the judge is too strict": now}"#,
+            "the body could not be read as JSON: expected ident at line 1 column",
+        ),
+        (
+            r#"{"client_msg_id": "m-1", "reply_to": 1}"#,
+            "missing field `body`",
+        ),
+        (
+            r#""the judge is too strict""#,
+            "invalid type: string, expected struct PostBody",
+        ),
+    ] {
+        let refusal = parse_json::<PostBody>(&Bytes::from_static(sent.as_bytes()))
+            .err()
+            .ok_or_else(|| anyhow::anyhow!("{sent} must be refused"))?;
+        assert!(refusal.contains(wrong), "{refusal}");
+        assert!(!refusal.contains("too strict"), "{refusal}");
+        assert!(!refusal.contains("4000300020001000"), "{refusal}");
+    }
     Ok(())
 }

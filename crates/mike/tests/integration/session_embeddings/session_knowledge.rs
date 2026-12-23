@@ -4,6 +4,7 @@ use mike::store::persistence::knowledge_repo::KnowledgePersist as _;
 use super::fixtures::{make_pool_and_persist, seed_project, seed_session, seed_verdict};
 use anyhow::Context;
 use chrono::{SubsecRound, Utc};
+use mike::store::persistence::session_embeddings::RelatedSessions;
 use test_db::TestDb;
 use uuid::Uuid;
 
@@ -46,7 +47,7 @@ async fn session_knowledge_round_trips_upsert_fetch_and_fetch_many() -> anyhow::
             session1_uuid,
             &topics,
             &learnings,
-            &related,
+            RelatedSessions::by_centroid(&related),
             Some(verdict_id),
         )
         .await?;
@@ -67,7 +68,13 @@ async fn session_knowledge_round_trips_upsert_fetch_and_fetch_many() -> anyhow::
     let related2: Vec<Uuid> = vec![];
     persist
         .knowledge()
-        .upsert_session_knowledge(session1_uuid, &topics2, &learnings2, &related2, None)
+        .upsert_session_knowledge(
+            session1_uuid,
+            &topics2,
+            &learnings2,
+            RelatedSessions::by_centroid(&related2),
+            None,
+        )
         .await?;
     let fetched2 = persist
         .knowledge()

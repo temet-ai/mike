@@ -3,7 +3,6 @@ use uuid::Uuid;
 
 use super::backend::BackendId;
 use super::brief::BriefMode;
-use super::error::LaunchError;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -58,13 +57,6 @@ impl LaunchOutput {
             return 2;
         }
         0
-    }
-}
-
-pub fn exit_code_for(result: &Result<LaunchOutput, LaunchError>) -> i32 {
-    match result {
-        Ok(output) => output.exit_code(),
-        Err(err) => err.exit_code(),
     }
 }
 
@@ -170,18 +162,5 @@ mod tests {
             );
             assert_eq!(value.failed(), fails);
         }
-    }
-
-    #[test]
-    fn exit_code_for_maps_both_sides() {
-        assert_eq!(exit_code_for(&Ok(success())), 0);
-        assert_eq!(exit_code_for(&Err(LaunchError::BackendNone)), 69);
-        assert_eq!(
-            exit_code_for(&Err(LaunchError::ExecutableNotFound {
-                name: "herdr".into(),
-                remedy: "r".into()
-            })),
-            127
-        );
     }
 }

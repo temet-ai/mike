@@ -3,6 +3,30 @@ use uuid::Uuid;
 
 use crate::store::persistence::PersistError;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AskKind {
+    SlowMachine,
+    Status,
+    Go,
+    Again,
+}
+
+impl AskKind {
+    pub fn is_one_ask(self) -> bool {
+        self != Self::Again
+    }
+
+    pub(super) fn of_code(code: &str) -> Option<Self> {
+        match code {
+            "slow_machine" => Some(Self::SlowMachine),
+            "status" => Some(Self::Status),
+            "go" => Some(Self::Go),
+            "again" => Some(Self::Again),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct PushbackPrompt {
     pub turn_id: i64,
@@ -11,6 +35,9 @@ pub struct PushbackPrompt {
     pub project_path: String,
     pub text: String,
     pub embedding: Vec<f32>,
+    pub kind: Option<AskKind>,
+    pub said_before: Option<String>,
+    pub asked: String,
 }
 
 const MIN_CHARS: i32 = 20;
@@ -38,7 +65,8 @@ impl crate::store::persistence::eval_repo::EvalDb<'_> {
                     WHERE t.created_at >= $1
                       AND f.prompt_kind = 'genuine'
                       AND t.reaction IN ('corrected', 'redirected')
-                      AND (t.subject_agent IS NULL OR t.subject_agent = 'main')
+                      AND (t.subject_agent IS NULL OR t.subject_agent = 'main'
+                           OR t.opened_by = 'operator')
                       AND t.user_prompt IS NOT NULL
                       AND length(t.user_prompt) BETWEEN $2 AND $3
                       AND t.user_prompt !~ '^[A-Za-z0-9_-]+\. Your (brief|handover) is saved at'
@@ -58,8 +86,11 @@ impl crate::store::persistence::eval_repo::EvalDb<'_> {
                     session_id: r.session_uuid,
                     at: r.created_at,
                     project_path: r.project_path,
+                    asked: r.text.clone(),
                     text: r.text,
                     embedding: r.embedding,
+                    kind: None,
+                    said_before: None,
                 })
                 .collect();
             prompts.sort_by_key(|p| (p.at, p.turn_id));

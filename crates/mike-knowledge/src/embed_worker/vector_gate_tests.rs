@@ -166,6 +166,36 @@ async fn sweeps_every_pass_without_a_change_feed() -> anyhow::Result<()> {
     db.cleanup().await
 }
 
+#[tokio::test]
+async fn overview_row_without_a_centroid_gets_one_from_its_chunks_and_no_call() -> anyhow::Result<()>
+{
+    let Some(db) = acquire_ephemeral_db().await? else {
+        eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
+        return Ok(());
+    };
+    let persist = db.persist().await?;
+    let embedding = embedding();
+    let pool = PgPool::connect(&db.database_url).await?;
+    let (session, _) = session(&pool).await?;
+    embedded_chunk(&pool, session, &embedding).await?;
+    refresh_session_vectors_when_owed(&persist, &embedding).await?;
+    sqlx::query("UPDATE memory.session_embeddings SET centroid = NULL, source = 'overview'")
+        .execute(&pool)
+        .await?;
+
+    let swept = refresh_session_vectors_when_owed(&persist, &embedding).await?;
+
+    assert_eq!((swept.written(), swept.failed), (0, 0));
+    let filled: bool = sqlx::query_scalar(
+        "SELECT bool_and((centroid <=> embedding) < 0.001) FROM memory.session_embeddings",
+    )
+    .fetch_one(&pool)
+    .await?;
+    assert!(filled);
+    pool.close().await;
+    db.cleanup().await
+}
+
 #[derive(Debug, Deserialize)]
 struct RowChanged {
     table: RowChangedTable,

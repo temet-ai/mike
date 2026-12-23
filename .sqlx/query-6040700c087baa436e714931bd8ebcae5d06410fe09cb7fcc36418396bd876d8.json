@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM agents.instances i\n          WHERE i.id = ANY($1)\n            AND i.dispatch_id IS NULL\n            AND NOT EXISTS (\n                SELECT 1 FROM requests.requests r WHERE r.agent_instance_id = i.id)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6040700c087baa436e714931bd8ebcae5d06410fe09cb7fcc36418396bd876d8"
+}

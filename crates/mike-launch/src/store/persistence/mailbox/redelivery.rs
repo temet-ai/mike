@@ -211,26 +211,4 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
         })
         .await
     }
-
-    pub async fn is_first_mail_for_recipient(
-        self,
-        message_uuid: uuid::Uuid,
-    ) -> Result<bool, PersistError> {
-        crate::metrics::time_db("mailbox_is_first_for_recipient", async move {
-            let first = sqlx::query_scalar!(
-                r#"SELECT NOT EXISTS (
-                       SELECT 1
-                         FROM mailbox.messages m
-                         JOIN mailbox.messages p
-                           ON p.to_session_id = m.to_session_id AND p.id < m.id
-                        WHERE m.message_uuid = $1
-                   ) AS "first_for_recipient!""#,
-                message_uuid,
-            )
-            .fetch_one(&self.pool)
-            .await?;
-            Ok(first)
-        })
-        .await
-    }
 }

@@ -58,6 +58,7 @@ async fn supply_verdict_judges_items_of_session_quiet_for_days() -> anyhow::Resu
         route: "mod",
         score: Some(0.9),
         choice: None,
+        supplies: None,
     }];
     f.handle
         .lessons()

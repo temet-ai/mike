@@ -2,7 +2,7 @@ use crate::db_helpers;
 use mike::store::persistence::knowledge_repo::KnowledgePersist as _;
 
 use chrono::Utc;
-use mike::store::persistence::session_embeddings::SessionEmbeddingWrite;
+use mike::store::persistence::session_embeddings::{RelatedSessions, SessionEmbeddingWrite};
 
 use super::support::{planar_unit, seed_project, seed_session, set_narrative_overview};
 
@@ -52,7 +52,7 @@ async fn session_overview_carries_embedding_knowledge_and_related_sessions() -> 
             a_uuid,
             &["bug fix".to_string(), "session judge".to_string()],
             &["the fix shipped cleanly".to_string()],
-            &[b_uuid],
+            RelatedSessions::by_centroid(&[b_uuid]),
             None,
         )
         .await?;

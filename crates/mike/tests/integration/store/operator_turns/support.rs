@@ -1,16 +1,7 @@
 use uuid::Uuid;
 
 use mike::store::persistence::PersistHandle;
-use mike::store::test_support::{self, TestDb, TestDbHandle, acquire_ephemeral_db};
-
-pub async fn shared_handle() -> anyhow::Result<Option<PersistHandle>> {
-    let Some(test_db) = TestDb::bootstrap().await? else {
-        return Ok(None);
-    };
-    let db = test_db.acquire_shared().await?;
-    let handle = db.persist().await?;
-    Ok(Some(handle))
-}
+use mike::store::test_support::{self, TestDbHandle, acquire_ephemeral_db};
 
 pub fn unique(label: &str) -> String {
     format!("{label}-{}", Uuid::new_v4().simple())

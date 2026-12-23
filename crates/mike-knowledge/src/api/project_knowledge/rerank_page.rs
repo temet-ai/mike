@@ -7,7 +7,8 @@ use crate::api::rerank_search::{
     RerankReport, arrange, candidates_wanted, score, short_query_report,
 };
 use crate::search_ranking::{
-    Candidate, RankingConfig, lift_identifier_rows, order, order_by_position, weigh_outside_project,
+    Candidate, RankingConfig, is_outside_project, lift_identifier_rows, order, order_by_position,
+    weigh_outside_project,
 };
 use crate::semantic::KnowledgeState;
 use crate::store::persistence::project_knowledge::{KnowledgeQuery, ProjectIdentity, search_page};
@@ -78,7 +79,7 @@ pub async fn search(
         rescue: rescue.as_ref().map(|(_, cut)| *cut),
     };
     let (arranged, report, passages) =
-        match arrange_stage(state, handle, (input, vector), stage, rows).await {
+        match arrange_stage(state, handle, project.id, (input, vector), stage, rows).await {
             Ok(staged) => staged,
             Err(report) => return plain(handle, project, input, vector, report).await,
         };
@@ -111,6 +112,7 @@ type Staged = (Vec<(Value, Option<f32>)>, RerankReport, Passages);
 async fn arrange_stage(
     state: &KnowledgeState,
     handle: &PersistHandle,
+    project: i64,
     (input, vector): (&KnowledgeQuery, Option<&QueryVector>),
     stage: Stage,
     rows: Vec<Value>,
@@ -120,7 +122,7 @@ async fn arrange_stage(
         return Ok((arrange(rows, &[]), report, Passages::new()));
     };
     let (arranged, report, passages) =
-        rerank_rows(state, handle, input, vector, candidates, rows).await?;
+        rerank_rows(state, handle, project, (input, vector), candidates, rows).await?;
     Ok(match stage.rescue {
         Some(cut) => {
             let (kept, report) = super::rescue::keep_reporting(arranged, cut, report);
@@ -172,8 +174,8 @@ async fn plain(
 async fn rerank_rows(
     state: &KnowledgeState,
     handle: &PersistHandle,
-    input: &KnowledgeQuery,
-    vector: Option<&QueryVector>,
+    project: i64,
+    (input, vector): (&KnowledgeQuery, Option<&QueryVector>),
     candidates: usize,
     rows: Vec<Value>,
 ) -> Result<Staged, RerankReport> {
@@ -182,7 +184,7 @@ async fn rerank_rows(
         let report = RerankReport::off("there were no results to rerank");
         return Ok((arrange(rows, &[]), report, Passages::new()));
     }
-    let passages = passages_for(handle, &rows[..window], vector).await;
+    let passages = passages_for(handle, project, &rows[..window], vector).await;
     let documents = documents_from(&rows[..window], &passages);
     let reranked = score(state, &input.query, &documents).await?;
     let report = RerankReport::reranked().with_cached(reranked.cached);
@@ -191,10 +193,11 @@ async fn rerank_rows(
 
 pub async fn documents_for(
     handle: &PersistHandle,
+    project: i64,
     rows: &[Value],
     vector: Option<&QueryVector>,
 ) -> Vec<String> {
-    let passages = passages_for(handle, rows, vector).await;
+    let passages = passages_for(handle, project, rows, vector).await;
     documents_from(rows, &passages)
 }
 
@@ -202,19 +205,36 @@ fn documents_from(rows: &[Value], passages: &Passages) -> Vec<String> {
     rows.iter().map(|row| document(row, passages)).collect()
 }
 
+async fn found_in(handle: &PersistHandle, project: i64, rows: &[Value]) -> Vec<(String, i64)> {
+    let outside = if rows.iter().any(is_outside_project) {
+        let extra = handle.knowledge().no_project_knowledge_project().await;
+        extra.ok().flatten().map_or(0, |extra| extra.id)
+    } else {
+        0
+    };
+    rows.iter()
+        .filter_map(|row| {
+            let reference = row["reference"].as_str()?.to_owned();
+            let found = if is_outside_project(row) {
+                outside
+            } else {
+                project
+            };
+            Some((reference, found))
+        })
+        .collect()
+}
+
 async fn passages_for(
     handle: &PersistHandle,
+    project: i64,
     rows: &[Value],
     vector: Option<&QueryVector>,
 ) -> Passages {
-    let references: Vec<String> = rows
-        .iter()
-        .filter_map(|row| row["reference"].as_str())
-        .map(str::to_owned)
-        .collect();
+    let found = found_in(handle, project, rows).await;
     match handle
         .knowledge()
-        .knowledge_rerank_passages(&references, vector)
+        .knowledge_rerank_passages(&found, vector)
         .await
     {
         Ok(passages) => passages,

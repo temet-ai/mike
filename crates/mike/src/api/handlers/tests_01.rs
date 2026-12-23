@@ -18,6 +18,7 @@ pub(crate) fn mask_openrouter_key_short_key_shows_suffix_only() {
     let masked = mask_openrouter_key("sk-short");
     assert_eq!(masked, "...ort");
     assert!(!masked.contains("sk-sh"), "masked: {masked}");
+    assert_eq!(mask_openrouter_key("0123456789abcdef"), "...def");
 }
 
 pub(crate) fn empty_composer_cache()

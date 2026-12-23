@@ -285,6 +285,8 @@ async fn own_lesson_is_not_supplied_by_the_proxy_stage_and_is_to_another_session
                 "warning".to_string(),
                 "do not touch sweep_at_startup".to_string(),
             ),
+            ("warning".to_string(), "pin the browser version".to_string()),
+            ("warning".to_string(), "quote paths with spaces".to_string()),
         ],
     )]);
     let recorder = uuid::Uuid::new_v4().to_string();

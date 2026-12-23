@@ -2338,6 +2338,7 @@ dependencies = [
  "anyhow",
  "async-compression",
  "chrono",
+ "mike-codex",
  "proc-macro2",
  "serde",
  "serde_json",
@@ -2658,6 +2659,7 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "uuid",
  "wiremock",
 ]
 

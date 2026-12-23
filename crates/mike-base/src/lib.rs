@@ -3,6 +3,7 @@ pub mod analysis;
 pub mod anthropic_cli;
 pub mod base_state;
 pub mod bounded_map;
+pub mod bounded_regex;
 pub mod cache_scope;
 pub mod change_feed;
 pub mod change_log;

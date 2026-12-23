@@ -9,6 +9,7 @@ use super::observed::{
 };
 use crate::claude_code::{Locations, gather_status, locate_mcp_binary};
 use crate::config::ProxyConfig;
+use crate::config::load::redact_url;
 use crate::host::Host;
 use crate::launch::cli::{
     ca_cert_candidates, locate_executable, resolve_ca_cert, sidecar_reachable,
@@ -92,7 +93,10 @@ pub(super) async fn observe(config: &ProxyConfig, host: &dyn Host) -> Observed {
 fn observe_rerank(config: &ProxyConfig, inspect: &InspectView) -> RerankFacts {
     let Some(row) = inspect.health.as_ref().and_then(|h| h.get("rerank")) else {
         return RerankFacts {
-            url: config.rerank.enabled.then(|| config.rerank.url.clone()),
+            url: config
+                .rerank
+                .enabled
+                .then(|| redact_url(&config.rerank.url)),
             ..RerankFacts::default()
         };
     };
@@ -211,7 +215,7 @@ async fn observe_sidecar(config: &ProxyConfig) -> SidecarFacts {
         reachable: sidecar_reachable(&url).await,
         ca_found: resolve_ca_cert(&config.launch, cwd.as_deref()),
         ca_candidates: ca_cert_candidates(&config.launch, cwd.as_deref()),
-        url,
+        url: redact_url(&url),
     }
 }
 
@@ -335,7 +339,7 @@ async fn observe_embeddings(config: &ProxyConfig, inspect: &InspectView) -> Embe
         None => Some(false),
     };
     EmbeddingFacts {
-        url: Some(url),
+        url: Some(redact_url(&url)),
         reachable,
     }
 }

@@ -156,6 +156,16 @@ async fn stepped_away_recap_does_not_supersede() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
+async fn compaction_request_does_not_supersede() -> anyhow::Result<()> {
+    assert_prompt_does_not_supersede(
+        "CRITICAL: Respond with TEXT ONLY. Do NOT call any tools.\n\nYour task is to create a \
+         detailed summary of the conversation so far.",
+        "compaction request",
+    )
+    .await
+}
+
+#[tokio::test]
 async fn steering_payload_echo_does_not_supersede() -> anyhow::Result<()> {
     assert_prompt_does_not_supersede(
         "<system-reminder>Steering note from the operator's proxy:\n\nfocus on X\n\n\
