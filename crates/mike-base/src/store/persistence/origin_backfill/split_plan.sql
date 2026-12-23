@@ -1,7 +1,7 @@
 -- For each request that should start a turn ($1, opened by $2): the session's newest turn before
 -- it, whether that turn was still running, and where the new turn ends. A new turn cut out of a
 -- running one ends with the next turn or where the running one ended. When that one had already
--- ended, or the main session went on after its end (an abort), or an agent's request had ended it,
+-- ended, or the main session was at work after its end (an abort), or an agent ended it with a request,
 -- the new turn ends with the next turn or, when nothing came for $3, that long after its last
 -- request, as the idle reap would have ended it. A prompt typed into a turn still open, or whose
 -- new turn would not have ended yet, waits for a later run. $4 are the requests about to be re-
@@ -48,12 +48,14 @@ WITH openers AS MATERIALIZED (
       LEFT JOIN requests.requests next_start ON next_start.id = b.next_start_id
      CROSS JOIN LATERAL (
            SELECT max(greatest(r.created_at, r.completed_at)) AS last_at,
-                  max(r.created_at) FILTER (
+                  max(CASE WHEN status.code = 'error' THEN r.created_at
+                           ELSE greatest(r.created_at, r.completed_at) END) FILTER (
                       WHERE r.id = ANY($4::bigint[])
                          OR (origin.code IN ('primary', 'primary_first')
                              AND r.claude_code_agent_id IS NULL)) AS last_main_at
              FROM requests.requests r
              JOIN requests.turn_origins origin ON origin.id = r.turn_origin_id
+             JOIN requests.statuses status ON status.id = r.status_id
             WHERE r.session_id = o.session_id
               AND r.id >= o.request_id
               AND (b.next_start_id IS NULL OR r.id < b.next_start_id)
