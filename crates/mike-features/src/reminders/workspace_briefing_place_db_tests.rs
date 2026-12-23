@@ -4,7 +4,6 @@ use uuid::Uuid;
 
 use super::db_tests::{Env, apply_stage};
 use super::{WorkspaceBriefingOutcome, render_workspace_briefing};
-use crate::extract::signals::session_place;
 use crate::proxy::engine::workspace_register::await_workspace_registration;
 use crate::store::persistence::workspace::{RegisterWorkspaceSession, RegisteredWorkspaceSession};
 
@@ -133,6 +132,10 @@ async fn briefing_own_path_for_operator_assigned_session_is_project_root_on_its_
     env.cleanup().await
 }
 
+const NO_PROJECT: &str = "workspace_briefing_no_project";
+const BETWEEN_REQUESTS: Duration = Duration::from_millis(50);
+const PATIENCE: Duration = Duration::from_secs(5);
+
 async fn registered_then_forgotten(env: &Env, root: &str) -> anyhow::Result<Uuid> {
     let session = Uuid::new_v4();
     let id = session.to_string();
@@ -165,9 +168,16 @@ async fn briefing_of_a_session_whose_place_left_memory_after_it_registered_is_re
     let root = env.located_root("briefing-forgotten").await?;
     let session = registered_then_forgotten(&env, &root).await?;
 
-    let text = briefing_text(&env, session, &root)
-        .await
-        .map_err(|reason| anyhow::anyhow!("no briefing: {reason}"))?;
+    let text = tokio::time::timeout(PATIENCE, async {
+        loop {
+            match briefing_text(&env, session, &root).await {
+                Err(NO_PROJECT) => tokio::time::sleep(BETWEEN_REQUESTS).await,
+                rendered => return rendered,
+            }
+        }
+    })
+    .await?
+    .map_err(|reason| anyhow::anyhow!("no briefing: {reason}"))?;
 
     assert!(text.contains(&header(&root)), "{text}");
     env.cleanup().await
@@ -187,16 +197,22 @@ async fn briefing_of_a_session_stored_in_another_project_than_it_registered_in_i
         .await
         .map_err(|error| anyhow::anyhow!("operator assignment failed: {error:?}"))?;
     let id = session.to_string();
-    for held_in_memory in [false, true] {
-        env.state.session_places.forget(&id);
-        if held_in_memory {
-            anyhow::ensure!(session_place(&env.state, &id).await.is_some(), "{id}");
+    env.state.session_places.forget(&id);
+
+    let read = tokio::time::timeout(PATIENCE, async {
+        loop {
+            assert_eq!(briefing_text(&env, session, &root).await, Err(NO_PROJECT));
+            if let Some(place) = env.state.session_places.place(&id) {
+                return place;
+            }
+            tokio::time::sleep(BETWEEN_REQUESTS).await;
         }
-        assert_eq!(
-            briefing_text(&env, session, &root).await,
-            Err("workspace_briefing_no_project"),
-            "held in memory: {held_in_memory}"
-        );
-    }
+    })
+    .await?;
+    let from_memory = briefing_text(&env, session, &root).await;
+
+    let registered = await_workspace_registration(&env.state, &id, &root).await;
+    assert!(registered.is_some_and(|seen| seen.project_id != read.project_id));
+    assert_eq!(from_memory, Err(NO_PROJECT));
     env.cleanup().await
 }
