@@ -177,6 +177,8 @@ two together.
 | `projects.deepest_location(machine uuid, path text, floor text DEFAULT NULL)` | `uuid` | The deepest live location on the machine that holds the path, matched on path-component boundaries (`/repo-two` is not under `/repo`). A `machine:` home matches only its exact root, and so does a container location, unless it is a repository's (`origin_url` is not NULL, `20261231217000`, #891). Never shallower than `floor`. Ties: deepest first, then `location_uuid` |
 | `projects.location_holds_projects(location uuid)` | `boolean` | Whether a live location of another project (after merges) sits strictly below this one on the same machine, or the location is a folder of repositories (`repository_origins` is not NULL, `20261231215000`, #884); a container. Derived, never stored |
 | `projects.folder_holds_projects(machine uuid, folder text)` | `boolean` | Whether a live location of a project other than a machine home sits at or below the folder. The machine-home placement refuses such folders. The location of a folder of repositories does not count (`20261231215000`, #884) |
+| `projects.is_transient_folder(path text)` | `boolean` | Whether the path is a scratch or state folder, which never becomes a location: the SQL twin of `is_transient_folder` in `project_state/transient.rs`, NULL for a NULL path (`20261231221100`, #733). `transient_predicate_matches_breakdown_sql` holds the two together |
+| `projects.home_takes_folder(path text)` | `boolean` | Whether the machine's home project may take a session in this folder: not a transient folder, and not a worktree of temet-work's eval runs (`20261231221100`, #733). The SQL twin of `home_takes_folder` in `project_state/transient.rs` |
 | `projects.session_is_automatic(resolution text, location uuid)` | `boolean` | Whether a session may be re-placed: any resolution but `operator` (`20261219100007`; the location argument is unused) |
 | `projects.claude_project_dir(root text)` | `text` | Claude Code's folder name for a checkout under `<claude home>/projects`: every character that is not an ASCII letter or digit becomes `-` |
 | `projects.sentinel_id()` | `bigint` | The id of the `(no project)` sentinel, read by path |
@@ -7897,6 +7899,35 @@ true statement (the operator confirmed them) and changes no future label set's v
 | `weighted` | boolean NOT NULL DEFAULT false |
 | `n_effective` | double precision |
 | `detail` | jsonb NOT NULL DEFAULT '{}'::jsonb |
+
+### `eval.repeat_pair_answers`
+
+Added by `20261231223000_eval_repeats_kept.sql`. Whether two of the operator's messages ask for the same thing, as the decision point `repeats_group` answered it, for "What you keep saying" on `/sessions/improvement`. Written and read by `store/persistence/improvement/repeats_kept.rs`. An answer counts for its two texts in whatever turns they stand; it is found by the texts and the question, so a changed text or question is asked again. Two versions of mike with different question sets each keep their own answer.
+
+| Column | Definition |
+|---|---|
+| `turn_a_id`, `turn_b_id` | bigint NOT NULL REFERENCES memory.operator_turns(id) ON DELETE CASCADE; CHECK (turn_a_id < turn_b_id); PRIMARY KEY (turn_a_id, turn_b_id, question_set) |
+| `question_set` | text NOT NULL; the version of the question, as in `decisions.records.question_set` |
+| `question` | jsonb NOT NULL; the question as it was put to the model |
+| `text_a`, `text_b` | text NOT NULL; the two messages as they were judged, whole |
+| `same` | double precision CHECK (same BETWEEN 0 AND 1); 0.8 or above counts as the same. NULL when the model was asked and gave no answer for the pair, which is then not asked again |
+| `record_id` | bigint; `decisions.records.id` of the call that answered (no FK) |
+| `answered_at` | timestamptz NOT NULL DEFAULT now() |
+
+Index: `idx_repeat_pair_answers_turn_b` `(turn_b_id)`, for the cascade.
+
+### `eval.repeat_results`
+
+Added by `20261231223000_eval_repeats_kept.sql`. The last result of `GET /api/improvement/repeats` as the page asks for it, so one row, with the operator's messages whole. The page is answered from it; a renewal runs behind once it is 15 minutes old.
+
+| Column | Definition |
+|---|---|
+| `weeks` | bigint PRIMARY KEY CHECK (weeks BETWEEN 1 AND 52); the number of weeks the page shows |
+| `result` | jsonb; the response body. NULL until the first renewal has ended |
+| `computed_at` | timestamptz; NULL exactly when `result` is |
+| `claim` | bigint NOT NULL; counts the renewals. A renewal stores its result only while its own number is the newest |
+| `claimed_until` | timestamptz; until when the newest renewal may run, NULL once it has stored its result |
+| `machine_uuid` | uuid; the machine that claimed the newest renewal |
 
 ### `eval.rollups`
 
