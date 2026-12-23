@@ -38,15 +38,13 @@ fn pair(source: &str, after: &str) -> (String, String) {
     (source.to_owned(), after.to_owned())
 }
 
-async fn set_status(fx: &Fixture, request_id: i64, status: &str) -> anyhow::Result<()> {
-    sqlx::query(
-        "UPDATE requests.requests SET status_id = s.id
-         FROM requests.statuses s WHERE s.code = $2 AND requests.requests.id = $1",
-    )
-    .bind(request_id)
-    .bind(status)
-    .execute(fx.pool()?)
-    .await?;
+async fn hold(fx: &Fixture, request: InterceptedRequest) -> anyhow::Result<()> {
+    let persist = fx
+        .state
+        .persist()
+        .ok_or_else(|| anyhow::anyhow!("fixture state has no persistence"))?;
+    persist.hold_request_row(request.id);
+    fx.state.store.write().await.insert(request);
     Ok(())
 }
 
@@ -56,7 +54,9 @@ fn share_cap_crowded_sides_split_it_and_spare_room_goes_to_the_other() {
     assert_eq!(share_cap(50, [50, 10]), [40, 10]);
     assert_eq!(share_cap(50, [10, 50]), [10, 40]);
     assert_eq!(share_cap(50, [3, 4]), [3, 4]);
-    assert_eq!(share_cap(1, [1, 1]), [0, 1]);
+    assert_eq!(share_cap(3, [3, 3]), [2, 1]);
+    assert_eq!(share_cap(1, [1, 1]), [1, 0]);
+    assert_eq!(share_cap(1, [0, 1]), [0, 1]);
     assert_eq!(share_cap(1, [1, 0]), [1, 0]);
 }
 
@@ -123,13 +123,17 @@ async fn request_scope_with_a_named_source_searches_that_side_alone() -> anyhow:
 }
 
 #[tokio::test]
-async fn request_scope_with_a_pending_response_reports_it_as_not_searched() -> anyhow::Result<()> {
-    let Some(mut fx) = fixture().await? else {
+async fn request_scope_with_a_response_still_in_flight_reports_it_as_not_searched()
+-> anyhow::Result<()> {
+    let Some(fx) = fixture().await? else {
         return Ok(());
     };
-    let id = fx.add_request(&sent(&format!("{PREFIX}-sent"))).await?;
-    set_status(&fx, id, "pending").await?;
     let answered_only = format!("{PREFIX}-back");
+    let mut request = crate::store::tests::make_test_request(None, &fx.session_uuid);
+    let id = request.id.as_u64();
+    request.request_body = Some(sent(&format!("{PREFIX}-sent")).into());
+    request.status = RequestStatus::Pending;
+    hold(&fx, request.clone()).await?;
 
     let hit = run_find(&fx.state, json!({"needle": PREFIX, "request_id": id})).await?;
     let miss = run_find(
@@ -137,15 +141,13 @@ async fn request_scope_with_a_pending_response_reports_it_as_not_searched() -> a
         json!({"needle": answered_only, "request_id": id}),
     )
     .await?;
-    fx.add_response(id, &answered(&answered_only)).await?;
-    set_status(&fx, id, "complete").await?;
-    let arrived = run_find(
-        &fx.state,
-        json!({"needle": answered_only, "request_id": id}),
-    )
-    .await?;
+    request.status = RequestStatus::Complete;
+    request.response_body = Some(answered(&answered_only).into());
+    hold(&fx, request).await?;
+    let arrived = run_find(&fx.state, json!({"needle": PREFIX, "request_id": id})).await?;
 
     assert_eq!(matched_sources(&hit), [pair("request", "-sent")], "{hit}");
+    assert_eq!(hit["matches"][0]["session_id"], json!(fx.session_uuid));
     for answer in [&hit, &miss] {
         assert_eq!(answer["scan_complete"], json!(false), "{answer}");
         assert_eq!(answer["full_match_count"], json!(null), "{answer}");
@@ -153,10 +155,9 @@ async fn request_scope_with_a_pending_response_reports_it_as_not_searched() -> a
         assert!(note.contains("pending and was not searched"), "{answer}");
     }
     assert_eq!(miss["matches"], json!([]), "{miss}");
-    assert_eq!(arrived["full_match_count"], json!(1), "{arrived}");
     assert_eq!(
-        arrived["matches"][0]["source"],
-        json!("response"),
+        matched_sources(&arrived),
+        [pair("request", "-sent"), pair("response", "-back")],
         "{arrived}"
     );
     assert_eq!(arrived["scan_complete"], json!(true), "{arrived}");
@@ -165,18 +166,28 @@ async fn request_scope_with_a_pending_response_reports_it_as_not_searched() -> a
 }
 
 #[tokio::test]
-async fn request_scope_without_a_stored_response_says_that_side_was_not_searched()
+async fn request_scope_without_a_stored_response_says_there_was_nothing_to_search()
 -> anyhow::Result<()> {
     let Some(mut fx) = fixture().await? else {
         return Ok(());
     };
-    let id = fx.add_request(&sent("nothing here")).await?;
+    let failed = fx.add_request(&sent("nothing here")).await?;
+    let left_pending = fx.add_request(&sent("nothing here")).await?;
+    sqlx::query(
+        "UPDATE requests.requests r SET status_id = s.id
+           FROM requests.statuses s WHERE s.code = 'pending' AND r.id = $1",
+    )
+    .bind(left_pending)
+    .execute(fx.pool()?)
+    .await?;
 
-    let answer = run_find(&fx.state, json!({"needle": PREFIX, "request_id": id})).await?;
-
-    assert_eq!(answer["full_match_count"], json!(0), "{answer}");
-    let note = answer["coverage_note"].as_str().unwrap_or_default();
-    assert!(note.contains("no response body is stored"), "{answer}");
+    for id in [failed, left_pending] {
+        let answer = run_find(&fx.state, json!({"needle": PREFIX, "request_id": id})).await?;
+        assert_eq!(answer["full_match_count"], json!(0), "{answer}");
+        assert_eq!(answer["scan_complete"], json!(true), "{answer}");
+        let note = answer["coverage_note"].as_str().unwrap_or_default();
+        assert!(note.contains("no response body is stored"), "{answer}");
+    }
     fx.finish().await
 }
 
@@ -222,5 +233,23 @@ async fn pattern_needle_matches_as_plain_text_and_an_empty_answer_says_so() -> a
         );
     }
     assert!(plain.get("needle_note").is_none(), "{plain}");
+    fx.finish().await
+}
+
+#[tokio::test]
+async fn pattern_needle_found_only_in_skipped_text_gets_no_pattern_note() -> anyhow::Result<()> {
+    let Some(mut fx) = fixture().await? else {
+        return Ok(());
+    };
+    let id = fx.add_request("{}").await?;
+    let reminder = "<system-reminder>step one [PASS]</system-reminder>";
+    fx.add_message(id, 0, &json!({"role": "user", "content": reminder}))
+        .await?;
+
+    let answer = fx.find(json!({"needle": "[PASS]"})).await?;
+
+    assert_eq!(answer["matches"], json!([]), "{answer}");
+    assert_eq!(answer["reminder_matches_skipped"], json!(1), "{answer}");
+    assert!(answer.get("needle_note").is_none(), "{answer}");
     fx.finish().await
 }

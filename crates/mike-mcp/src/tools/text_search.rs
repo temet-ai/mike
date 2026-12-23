@@ -45,7 +45,7 @@ fn find_text_properties() -> Vec<(&'static str, Value)> {
             json!({
                 "type": "string",
                 "minLength": 1,
-                "description": "Plain text to search for, never a pattern: `\\.`, `|`, `.*` and [classes] match only themselves. Required; empty string is a 400."
+                "description": "Plain text to search for, never a pattern: `\\.`, `|`, `.*` and [classes] match only themselves, and an empty answer to such a needle says so in `needle_note`. Required; empty string is a 400."
             }),
         ),
         (
@@ -53,7 +53,7 @@ fn find_text_properties() -> Vec<(&'static str, Value)> {
             json!({
                 "type": "integer",
                 "minimum": 0,
-                "description": "Scope to a single request: what it sent and what it answered, its own tool calls included."
+                "description": "Scope to a single request: what it sent and what it answered, its own tool calls included, each match naming its `source`. `coverage_note` says when a side has nothing stored or, while the response is pending, was not searched; `scan_complete` is false then."
             }),
         ),
         (
@@ -152,10 +152,7 @@ fn find_text_tool() -> Tool {
              responses that issued such a call); both are reported in \
              `reminder_matches_skipped` and `own_search_matches_skipped`. whole_bodies=true scans every \
              request body in full instead (`positions` \"body\"). source=response and request_sent always \
-             scan bodies. `request_id` searches both bodies of that one request, each match naming its \
-             `source`; `coverage_note` says when a side was not searched, and while the response is \
-             pending `scan_complete` is false. `needle_note` comes with an empty answer to a needle \
-             written as a pattern. With neither id the search reads response \
+             scan bodies. `request_id` searches both sides of that request. With neither id the search reads response \
              bodies (one-day default window, widen with date_from and date_to; each call reads at most two \
              days, newest first, and reports the rest like a session scan); asking for source=request \
              without an id is an error. A session scan covers the whole session in one call or reports \
