@@ -2,7 +2,7 @@ use chrono::{DateTime, Duration, Utc};
 use sha2::{Digest, Sha256};
 
 use super::prompt::{user_message, valid};
-use super::{JudgeError, Judgment, SupplyJudge};
+use super::{JudgeError, Judgment, SupplyJudge, topic_use};
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
 use crate::store::persistence::supplied_items::{JudgmentInput, NewVerdict, PendingVerdict};
 use crate::store::persistence::{PersistError, PersistHandle};
@@ -79,13 +79,16 @@ pub(super) async fn judge_one(
         return Ok(Judged::Skipped);
     };
     let mut memo = claim.memo.clone();
-    let answer = match &claim.replay {
-        Some(saved) => Ok(Judgment::Label(super::prompt::Answer {
+    let by_recall = topic_use::used_by_recall(item);
+    let ruled = by_recall.is_some();
+    let answer = match (&claim.replay, by_recall) {
+        (Some(saved), _) => Ok(Judgment::Label(super::prompt::Answer {
             verdict: saved.verdict.clone(),
             rationale: saved.rationale.clone(),
             evidence: saved.evidence.clone(),
         })),
-        None => judge.judge(item, &user, purpose).await,
+        (None, Some(used)) => Ok(Judgment::Label(used)),
+        (None, None) => judge.judge(item, &user, purpose).await,
     };
     let (outcome, answer) = match answer {
         Ok(Judgment::Label(answer)) if valid(&answer) => {
@@ -123,13 +126,15 @@ pub(super) async fn judge_one(
         verdict: &answer.verdict,
         rationale: &answer.rationale,
         evidence: &answer.evidence,
-        model: claim
-            .replay
-            .as_ref()
-            .map_or_else(|| judge.model(), |saved| saved.model.as_str()),
+        model: match &claim.replay {
+            Some(saved) => saved.model.as_str(),
+            None if ruled => topic_use::JUDGED_BY,
+            None => judge.model(),
+        },
         input_text: &user,
         question_set: match &claim.replay {
             Some(saved) => saved.question_set.as_deref(),
+            None if ruled => None,
             None => judge.question_set(item),
         },
     });

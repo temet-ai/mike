@@ -21,6 +21,7 @@ fn item(span: Vec<SpanTurn>) -> PendingVerdict {
         files_touched: Vec::new(),
         reaction: None,
         next_message: Some("thanks".to_owned()),
+        topic: None,
         supplied_tool_calls: vec!["Agent build SideNav".to_owned()],
         span,
     }

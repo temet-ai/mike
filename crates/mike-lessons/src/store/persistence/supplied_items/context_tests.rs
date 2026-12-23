@@ -2,7 +2,7 @@ use crate::store::persistence::lessons_repo::LessonsPersist as _;
 use chrono::{Duration, Utc};
 
 use super::tests::{Fixture, any_session};
-use super::{Placement, SuppliedLesson, SuppliedTopic};
+use super::{PendingVerdict, Placement, SuppliedLesson, SuppliedTopic};
 
 const CONTINUES: Placement = Placement {
     starts_context: false,
@@ -204,7 +204,7 @@ async fn outcome_counts_one_per_session_across_two_contexts() -> anyhow::Result<
 }
 
 #[tokio::test]
-async fn topic_rows_skip_verdict_queue_and_coverage() -> anyhow::Result<()> {
+async fn topic_rows_join_verdict_queue_and_coverage() -> anyhow::Result<()> {
     let f = Fixture::boot().await?;
     let pool = f.handle.pool();
     sqlx::query(
@@ -221,37 +221,143 @@ async fn topic_rows_skip_verdict_queue_and_coverage() -> anyhow::Result<()> {
     .bind(f.lessons[0])
     .execute(pool)
     .await?;
-    let now = Utc::now();
-    let closed_before = now + Duration::hours(1);
-    let pending = f
-        .handle
-        .lessons()
-        .supplied_items_pending_verdict(
-            100,
-            now - Duration::days(14),
-            closed_before,
-            &any_session(),
-        )
-        .await?;
-    assert_eq!(pending.len(), 25);
-    assert!(pending.iter().all(|p| p.item_kind == "lesson"));
-    sqlx::query(
-        "INSERT INTO memory.supplied_item_verdicts (supplied_item_id, verdict, rationale, model, input_text)
-         SELECT i.id, 'used', 'test', 'fake', 'input'
-           FROM memory.supplied_items i JOIN sessions.sessions s ON s.id = i.session_id
-          WHERE s.session_uuid = $1 AND i.item_kind = 'lesson'",
-    )
-    .bind(f.session)
-    .execute(pool)
-    .await?;
-    let pass = crate::steerer::structural::wiring::run_checks(pool, now).await;
-    let kind = crate::steerer::structural::wiring::SUPPLY_VERDICT_COVERAGE;
-    assert!(pass.checked.contains(&kind), "{pass:?}");
-    assert!(
-        pass.findings
-            .iter()
-            .all(|finding| finding.check_kind != kind),
-        "{pass:?}"
+    let pending = f.pending().await?;
+    assert_eq!(pending.len(), 50);
+    assert_eq!(pending.iter().filter(|p| p.topic.is_some()).count(), 25);
+
+    f.judge_all("lesson").await?;
+    assert_eq!(
+        coverage_findings(pool).await?,
+        1,
+        "no topic row has a verdict"
     );
+    f.judge_all("topic").await?;
+    assert_eq!(coverage_findings(pool).await?, 0);
+    Ok(())
+}
+
+async fn coverage_findings(pool: &sqlx::PgPool) -> anyhow::Result<usize> {
+    use crate::steerer::structural::wiring::{SUPPLY_VERDICT_COVERAGE, run_checks};
+    let pass = run_checks(pool, Utc::now()).await;
+    anyhow::ensure!(pass.checked.contains(&SUPPLY_VERDICT_COVERAGE), "{pass:?}");
+    Ok(pass
+        .findings
+        .iter()
+        .filter(|finding| finding.check_kind == SUPPLY_VERDICT_COVERAGE)
+        .count())
+}
+
+impl Fixture {
+    async fn pending(&self) -> anyhow::Result<Vec<PendingVerdict>> {
+        let now = Utc::now();
+        Ok(self
+            .handle
+            .lessons()
+            .supplied_items_pending_verdict(
+                100,
+                now - Duration::days(14),
+                now + Duration::hours(1),
+                &any_session(),
+            )
+            .await?)
+    }
+
+    async fn judge_all(&self, kind: &str) -> anyhow::Result<()> {
+        sqlx::query(
+            "INSERT INTO memory.supplied_item_verdicts
+                    (supplied_item_id, verdict, rationale, model, input_text)
+             SELECT i.id, 'used', 'test', 'fake', 'input'
+               FROM memory.supplied_items i JOIN sessions.sessions s ON s.id = i.session_id
+              WHERE s.session_uuid = $1 AND i.item_kind = $2",
+        )
+        .bind(self.session)
+        .bind(kind)
+        .execute(self.handle.pool())
+        .await?;
+        Ok(())
+    }
+
+    async fn topic(&self, request: i64, topic: &str) -> anyhow::Result<()> {
+        let row = [SuppliedTopic {
+            topic: topic.to_owned(),
+            route: "tether",
+            text: format!("Project memory topic relevant here: {topic}."),
+        }];
+        self.handle
+            .lessons()
+            .record_supplied_topics(request, self.session, &row, CONTINUES)
+            .await?;
+        Ok(())
+    }
+
+    async fn recall_block(&self, request: i64, carrier: &str, topic: &str) -> anyhow::Result<()> {
+        sqlx::query(
+            "UPDATE requests.requests
+                SET transformation_manifest = CASE WHEN $2 = 'proxy' THEN jsonb_build_object('stages',
+                        jsonb_build_array(jsonb_build_object('stage', 'recall_injector',
+                            'outcome', 'applied', 'resolved_parameters',
+                            jsonb_build_object('topics', jsonb_build_array($3::text))))) END,
+                    last_user_message = CASE WHEN $2 = 'client'
+                        THEN 'go on [topic: ' || $3 || '] (convention) a rule' ELSE 'go on' END
+              WHERE id = $1",
+        )
+        .bind(request)
+        .bind(carrier)
+        .bind(topic)
+        .execute(self.handle.pool())
+        .await?;
+        sqlx::query(
+            "INSERT INTO requests.injected_blocks
+                    (session_uuid, request_id, root_request_id, source, content_sha256, carrier)
+             VALUES ($1, $2, $2, 'proxy-recall', md5($3), $4)",
+        )
+        .bind(self.session)
+        .bind(request)
+        .bind(topic)
+        .bind(carrier)
+        .execute(self.handle.pool())
+        .await?;
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn topic_row_is_delivered_only_when_its_own_topic_is_in_the_next_turn() -> anyhow::Result<()>
+{
+    let f = Fixture::boot().await?;
+    let [first, second, last] = f.requests[..] else {
+        anyhow::bail!("three turns are seeded");
+    };
+    for topic in ["deploy", "tests"] {
+        f.topic(first, topic).await?;
+        f.topic(second, topic).await?;
+        f.topic(last, topic).await?;
+    }
+    f.recall_block(second, "proxy", "tests").await?;
+    f.recall_block(last, "client", "deploy").await?;
+    let turns: Vec<i64> =
+        sqlx::query_scalar("SELECT operator_turn_id FROM requests.requests ORDER BY id")
+            .fetch_all(f.handle.pool())
+            .await?;
+    let mut found: Vec<_> = f
+        .pending()
+        .await?
+        .into_iter()
+        .filter_map(|p| {
+            let turn = turns.iter().position(|id| *id == p.turn_id)?;
+            p.topic.map(|t| (turn, t.topic, t.delivered))
+        })
+        .collect();
+    found.sort();
+    let expected = [
+        (0, "deploy", Some(false)),
+        (0, "tests", Some(true)),
+        (1, "deploy", Some(true)),
+        (1, "tests", Some(false)),
+        (2, "deploy", None),
+        (2, "tests", None),
+    ]
+    .map(|(turn, topic, came)| (turn, topic.to_owned(), came));
+    assert_eq!(found, expected);
     Ok(())
 }

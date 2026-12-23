@@ -11,6 +11,7 @@ use crate::lesson_cache::Choice;
 use crate::lesson_cache::supply_hold::supplies;
 use crate::memory_keeper::block::KEEPER_MARKER_OPEN;
 use crate::recall_injector::client_topics::{SINGULAR_LINE, topics_of};
+use crate::recall_injector::topic_line::topic_of;
 use crate::state::AppState;
 use crate::store::models::RequestId;
 use crate::store::persistence::PersistHandle;
@@ -86,10 +87,10 @@ pub fn read_topics(
 ) -> Vec<SuppliedTopic> {
     let mut topics: Vec<SuppliedTopic> = proxy_topics
         .iter()
-        .map(|topic| SuppliedTopic {
-            topic: topic.clone(),
+        .map(|entry| SuppliedTopic {
+            topic: topic_of(entry).to_owned(),
             route: "proxy",
-            text: format!("{SINGULAR_LINE}{topic}."),
+            text: format!("{SINGULAR_LINE}{entry}."),
         })
         .collect();
     topics.extend(

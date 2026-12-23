@@ -12,7 +12,9 @@ pub(crate) use progress::JudgmentInput;
 #[cfg(test)]
 pub(crate) use progress::JudgmentMemo;
 mod span;
+mod topic_recall;
 pub use span::{SpanTurn, TOOL_LINE_BYTES, cut_bytes, tool_line};
+pub use topic_recall::TopicRecall;
 
 #[cfg(test)]
 mod context_tests;
@@ -102,6 +104,7 @@ pub struct PendingVerdict {
     pub files_touched: Vec<String>,
     pub reaction: Option<String>,
     pub next_message: Option<String>,
+    pub topic: Option<TopicRecall>,
     pub supplied_tool_calls: Vec<String>,
     pub span: Vec<SpanTurn>,
 }

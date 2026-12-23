@@ -177,7 +177,7 @@ impl RequestStage for SessionLessonsStage {
             "lessons injected <system-reminder> block at session start"
         );
         body.merge_lesson_ids(injected_lesson_ids);
-        body.merge_topics(crate::recall_injector::client_topics::proxy_note_topics(
+        body.merge_topics(crate::recall_injector::client_topics::proxy_note_entries(
             &reminder_text,
         ));
         body.rewrite(

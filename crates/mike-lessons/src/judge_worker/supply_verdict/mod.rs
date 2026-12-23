@@ -33,6 +33,7 @@ mod span_text_tests;
 mod state_memos;
 #[cfg(test)]
 mod tests;
+mod topic_use;
 mod use_fit;
 #[cfg(test)]
 mod window_tests;

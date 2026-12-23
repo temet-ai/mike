@@ -3,7 +3,6 @@ WITH supplied AS MATERIALIZED (
       FROM memory.supplied_items i
      WHERE i.supplied_at >= $2
        AND i.supplied_at < $3
-       AND i.item_kind <> 'topic'
        AND i.session_id <> ALL($7::bigint[])
 ),
 supplied_to AS MATERIALIZED (

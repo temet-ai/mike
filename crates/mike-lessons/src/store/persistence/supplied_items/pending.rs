@@ -77,6 +77,12 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
             .collect();
         span_turns.sort_unstable();
         span_turns.dedup();
+        let topics: Vec<i64> = rows
+            .iter()
+            .filter(|r| r.item_kind == "topic")
+            .map(|r| r.id)
+            .collect();
+        let mut recalls = self.topic_recalls(&topics).await?;
         let spans = self.supply_spans(&supplied_turns, &span_turns).await?;
         Ok(rows
             .into_iter()
@@ -99,6 +105,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                 files_touched: r.files_touched.unwrap_or_default(),
                 reaction: r.reaction,
                 next_message: r.next_message,
+                topic: recalls.remove(&r.id),
             })
             .collect())
     }
