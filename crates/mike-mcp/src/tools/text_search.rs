@@ -140,7 +140,7 @@ fn find_text_tool() -> Tool {
     Tool::new(
         Cow::Borrowed(TOOL_FIND_TEXT),
         Cow::Borrowed(
-            "Substring search over captured text: the only way to find text that appears solely inside a \
+            "Substring search over captured text: the only way to find text that is only in a \
              tool call, tool result, thinking block or system prompt. `session_id` with the default \
              source=request reads the session's messages, each once, at the request where it first \
              appeared (request bodies resend the history every turn); matches carry \
@@ -149,7 +149,7 @@ fn find_text_tool() -> Tool {
              include_reminders is true, and the calls and results of the search tools (find_text, \
              search_session_content, search_project_knowledge, recall_similar_turns, \
              recall_project_context) that contain the needle are never counted (a response scan drops \
-             responses that issued such a call); both are reported in \
+             responses that issued such a call, or ask-kit's `ask`); both are reported in \
              `reminder_matches_skipped` and `own_search_matches_skipped`. whole_bodies=true scans every \
              request body in full instead (`positions` \"body\"). source=response and request_sent always \
              scan bodies. `request_id` searches both sides of that request. With neither id the search reads response \
@@ -162,7 +162,7 @@ fn find_text_tool() -> Tool {
              the cursor or the side still pending. `full_match_count` is the true total when `scan_complete` is true, else null. \
              Matches: {request_id, message_ord (message scans), session_id, source, byte_offset, \
              match_length, line, column, before, matched, after}. Binary bodies give 0, which is complete. \
-             For the conversation itself (operator prompts and assistant replies) use \
+             For the conversation (operator prompts and assistant replies) use \
              search_session_content.",
         ),
         schema,
