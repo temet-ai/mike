@@ -74,7 +74,22 @@ pub async fn seed_two_sessions(
     Ok(())
 }
 
+const TURNS_PER_COMMIT: usize = 100;
+
 pub async fn seed_session_turns(
+    pool: &PgPool,
+    session_id: &str,
+    project_id: i64,
+    count: i64,
+) -> anyhow::Result<()> {
+    for first in (0..count).step_by(TURNS_PER_COMMIT) {
+        let batch = i64::try_from(TURNS_PER_COMMIT)?.min(count - first);
+        seed_turn_batch(pool, session_id, project_id, batch).await?;
+    }
+    Ok(())
+}
+
+async fn seed_turn_batch(
     pool: &PgPool,
     session_id: &str,
     project_id: i64,

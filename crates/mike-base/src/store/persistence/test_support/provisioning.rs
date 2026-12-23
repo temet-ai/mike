@@ -1,15 +1,19 @@
 use std::borrow::Cow;
 use std::sync::OnceLock;
+use std::time::Duration;
 
 use sqlx::AssertSqlSafe;
 use sqlx::migrate::Migrator;
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{Executor, PgPool};
+use tokio::sync::OnceCell;
 
 use super::url::{extract_db_name, extract_host_port, replace_db_name};
 use crate::store::persistence::migrations::{installed_migrator, source, with_migrations};
 
 static TEMPLATE_DB_NAME: OnceLock<String> = OnceLock::new();
+
+static INSTANCE_PREPARED: OnceCell<()> = OnceCell::const_new();
 
 fn template_db_name() -> anyhow::Result<&'static str> {
     if let Some(name) = TEMPLATE_DB_NAME.get() {
@@ -35,6 +39,10 @@ const TEMPLATE_NAME_PREFIX: &str = "claude_proxy_test_template_";
 
 const TEMPLATE_SWEEP_MIN_AGE_MINUTES: i32 = 2 * 60;
 
+const CONNECTIONS_END_POLL: Duration = Duration::from_millis(2);
+
+const CONNECTIONS_END_WITHIN: Duration = Duration::from_secs(1);
+
 pub fn guard_against_dev_db(admin_url: &str) -> anyhow::Result<()> {
     let db = extract_db_name(admin_url)?;
     if db == DEV_DB_NAME {
@@ -54,15 +62,17 @@ pub fn guard_against_dev_db(admin_url: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-pub async fn prepare_instance(admin_url: &str) -> anyhow::Result<()> {
+async fn prepare_instance(admin_pool: &PgPool, admin_url: &str) -> anyhow::Result<()> {
+    refuse_instance_hosting(admin_pool, DEV_DB_NAME).await?;
+    prepare_template_db(admin_pool, admin_url).await
+}
+
+async fn connect_prepared(admin_url: &str) -> anyhow::Result<PgPool> {
     let admin_pool = connect_single(admin_url).await?;
-    let prepared = async {
-        refuse_instance_hosting(&admin_pool, DEV_DB_NAME).await?;
-        prepare_template_db(&admin_pool, admin_url).await
-    }
-    .await;
-    admin_pool.close().await;
-    prepared
+    INSTANCE_PREPARED
+        .get_or_try_init(|| prepare_instance(&admin_pool, admin_url))
+        .await?;
+    Ok(admin_pool)
 }
 
 async fn refuse_instance_hosting(admin_pool: &PgPool, marker_db: &str) -> anyhow::Result<()> {
@@ -160,7 +170,7 @@ async fn clone_template(admin_pool: &PgPool, admin_url: &str, db_name: &str) -> 
 }
 
 pub async fn create_database_from_template(admin_url: &str, db_name: &str) -> anyhow::Result<()> {
-    let admin_pool = connect_single(admin_url).await?;
+    let admin_pool = connect_prepared(admin_url).await?;
     let cloned = clone_template(&admin_pool, admin_url, db_name).await;
     admin_pool.close().await;
     cloned
@@ -179,7 +189,7 @@ pub fn run_db_name() -> String {
 }
 
 pub async fn ensure_run_db(admin_url: &str, run_db: &str) -> anyhow::Result<()> {
-    let admin_pool = connect_single(admin_url).await?;
+    let admin_pool = connect_prepared(admin_url).await?;
     let ensured = async {
         if database_exists(&admin_pool, run_db).await? {
             return anyhow::Ok(());
@@ -328,7 +338,7 @@ pub async fn create_database_at_version(
     db_name: &str,
     version: i64,
 ) -> anyhow::Result<()> {
-    let admin_pool = connect_single(admin_url).await?;
+    let admin_pool = connect_prepared(admin_url).await?;
     let created = admin_pool
         .execute(AssertSqlSafe(format!("CREATE DATABASE \"{db_name}\"")))
         .await;
@@ -344,10 +354,35 @@ pub async fn create_database_at_version(
 
 pub async fn drop_database(admin_url: &str, db_name: &str) -> anyhow::Result<()> {
     let admin_pool = connect_single(admin_url).await?;
-    let drop_stmt = format!("DROP DATABASE IF EXISTS \"{db_name}\" WITH (FORCE)");
-    admin_pool.execute(AssertSqlSafe(drop_stmt)).await?;
+    let dropped = async {
+        end_connections(&admin_pool, db_name).await?;
+        let drop_stmt = format!("DROP DATABASE IF EXISTS \"{db_name}\" WITH (FORCE)");
+        admin_pool.execute(AssertSqlSafe(drop_stmt)).await
+    }
+    .await;
     admin_pool.close().await;
+    dropped?;
     Ok(())
+}
+
+async fn end_connections(admin_pool: &PgPool, db_name: &str) -> Result<(), sqlx::Error> {
+    let started = tokio::time::Instant::now();
+    while terminate_connections(admin_pool, db_name).await? > 0
+        && started.elapsed() < CONNECTIONS_END_WITHIN
+    {
+        tokio::time::sleep(CONNECTIONS_END_POLL).await;
+    }
+    Ok(())
+}
+
+async fn terminate_connections(admin_pool: &PgPool, db_name: &str) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity
+          WHERE datname = $1 AND pid <> pg_backend_pid()",
+    )
+    .bind(db_name)
+    .fetch_one(admin_pool)
+    .await
 }
 
 async fn connect_single(url: &str) -> anyhow::Result<PgPool> {
