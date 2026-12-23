@@ -1,6 +1,7 @@
 use chrono::Duration;
 
 use super::test_support::{LATE_AGENT, Session, agent_call, search_row};
+use crate::store::models::RequestStatus;
 use crate::store::persistence::dispatch_instances_pairing_tests::launched;
 
 #[tokio::test]
@@ -298,6 +299,32 @@ async fn repair_abort_recorded_after_the_prompt_arrived_does_not_end_the_prompts
         s.end_of(903_310).await?,
         (903_310, 390, Some(903_390)),
         "the prompt's own answer came after the abort was recorded"
+    );
+    s.db.cleanup().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn repair_prompt_aborted_before_the_running_turn_ended_keeps_that_end() -> anyhow::Result<()>
+{
+    let Some(s) = Session::new().await? else {
+        return Ok(());
+    };
+    s.capture(s.request_of("p-1", 903_301, "primary", "start"))
+        .await?;
+    s.end_turn(903_301, 311).await?;
+    let mut typed = s.request_of("p-2", 903_310, "subagent", "and the header");
+    typed.status = RequestStatus::Error("aborted".into());
+    typed.completed_at = Some(s.start + Duration::seconds(312));
+    s.capture(typed).await?;
+    s.capture(s.request_of("p-3", 903_390, "primary", "next"))
+        .await?;
+
+    assert_eq!(s.repair().await?.turns_opened, 1);
+    assert_eq!(
+        s.end_of(903_310).await?,
+        (903_310, 311, None),
+        "an aborted request is over when it was sent, not when its end was recorded"
     );
     s.db.cleanup().await?;
     Ok(())
