@@ -48,12 +48,13 @@ fn real(path: &Path) -> PathBuf {
 }
 
 pub fn holds_claude_home(checkout: &Path, claude_home: &Path) -> bool {
-    let checkout = real(checkout);
+    let (checkout, followed) = (real(checkout), real(claude_home));
+    let own_folder = checkout.join(".claude");
     let named = claude_home
         .parent()
         .zip(claude_home.file_name())
         .map(|(folder, name)| real(folder).join(name));
-    checkout == real(claude_home) || named.is_some_and(|own| checkout.join(".claude") == own)
+    checkout == followed || own_folder == followed || named.is_some_and(|own| own_folder == own)
 }
 
 pub fn boundary(checkout: &Path) -> Option<&Path> {

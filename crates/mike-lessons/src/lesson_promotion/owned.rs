@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use sha2::{Digest, Sha256};
 
 use super::model::MARKER;
-use super::worktrees::{StandingCopy, common_dir};
+use super::worktrees::StandingCopy;
 use crate::workspace::inside::{self, PathError};
 
 const CLIENT_FOLDERS: [&str; 2] = [".claude", ".codex"];
@@ -49,19 +49,31 @@ fn checkout_of(path: &Path) -> Option<&Path> {
         .and_then(Path::parent)
 }
 
+fn real(path: &Path) -> PathBuf {
+    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+}
+
+fn is_the_operators_own(checkout: &Path, state: &Path) -> bool {
+    state.starts_with(checkout) || real(state).starts_with(real(checkout))
+}
+
 pub(super) fn leads_outside(checkout: &Path, path: &Path, state: &Path) -> bool {
-    !state.starts_with(checkout)
-        && matches!(
-            inside::writable(checkout, path),
-            Err(PathError::Outside { .. })
-        )
+    if is_the_operators_own(checkout, state) {
+        return false;
+    }
+    match inside::writable(checkout, path) {
+        Err(PathError::Outside { .. }) => true,
+        Err(PathError::Link(_)) => !inside::stays_within(Some(checkout), path),
+        Err(error) => error.is_missing() && checkout.exists(),
+        Ok(_) => false,
+    }
 }
 
 fn led_away(path: &Path, state: &Path) -> bool {
     let away = checkout_of(path).is_some_and(|checkout| leads_outside(checkout, path, state));
     if away {
         tracing::info!(path = %path.display(),
-            "lesson promotion: the folder leads outside its checkout, so the file is neither written nor deleted");
+            "lesson promotion: the path leads outside its checkout, so the file is neither read, written nor deleted");
     }
     away
 }
@@ -159,7 +171,7 @@ pub(super) fn reconcile(
         if led_away(Path::new(path), state) {
             continue;
         }
-        if let Owned::Conflict(message) = write_owned(Path::new(path), body, manifest, apply)? {
+        if let Some(message) = write_or_report(Path::new(path), body, manifest, apply) {
             conflicts.insert(path.clone(), message);
         }
     }
@@ -196,8 +208,12 @@ fn adopt_generated(path: &Path, manifest: &mut Manifest) {
     }
 }
 
-fn write_copy(path: &Path, body: &str, manifest: &mut Manifest, apply: bool) -> Option<String> {
-    adopt_generated(path, manifest);
+fn write_or_report(
+    path: &Path,
+    body: &str,
+    manifest: &mut Manifest,
+    apply: bool,
+) -> Option<String> {
     match write_owned(path, body, manifest, apply) {
         Ok(Owned::Written | Owned::Adopted) => None,
         Ok(Owned::Conflict(message)) => Some(message),
@@ -221,7 +237,8 @@ pub(super) fn reconcile_with_copies(
         if led_away(path, state) {
             continue;
         }
-        if let Some(message) = write_copy(path, &copy.body, &mut copied, apply) {
+        adopt_generated(path, &mut copied);
+        if let Some(message) = write_or_report(path, &copy.body, &mut copied, apply) {
             conflicts.insert(path.display().to_string(), message);
         }
     }
@@ -229,12 +246,12 @@ pub(super) fn reconcile_with_copies(
     Ok(conflicts)
 }
 
-pub(super) fn exclude_file(checkout: &Path) -> Option<PathBuf> {
-    common_dir(checkout).map(|common| common.join("info/exclude"))
-}
+const EXCLUDE: &str = "info/exclude";
 
-pub(super) fn add_exclude_lines(path: &Path, lines: &[String]) -> std::io::Result<()> {
-    let mut text = match inside::read_regular(path, MAX_OWNED_BYTES) {
+pub(super) fn add_exclude_lines(common: &Path, lines: &[String]) -> std::io::Result<()> {
+    let exclude = Path::new(EXCLUDE);
+    let target = inside::writable(common, exclude).map_err(std::io::Error::other)?;
+    let mut text = match inside::read(common, exclude, MAX_OWNED_BYTES) {
         Ok(bytes) => String::from_utf8(bytes).map_err(std::io::Error::other)?,
         Err(error) if error.is_missing() => String::new(),
         Err(error) => return Err(std::io::Error::other(error)),
@@ -256,7 +273,7 @@ pub(super) fn add_exclude_lines(path: &Path, lines: &[String]) -> std::io::Resul
         text.push_str(line);
         text.push('\n');
     }
-    atomic_write(path, &text)
+    atomic_write(&target, &text)
 }
 
 #[cfg(test)]

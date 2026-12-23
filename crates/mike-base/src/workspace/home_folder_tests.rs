@@ -95,3 +95,17 @@ fn holds_claude_home_is_true_for_the_home_folder_and_the_claude_folder_alone() -
     }
     Ok(())
 }
+
+#[test]
+fn holds_claude_home_is_true_for_the_repository_the_claude_folder_is_linked_to()
+-> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let (home, dotfiles) = (dir.path().join("home"), dir.path().join("dotfiles"));
+    std::fs::create_dir_all(dotfiles.join(".claude"))?;
+    std::fs::create_dir(&home)?;
+    let own = home.join(".claude");
+    std::os::unix::fs::symlink(dotfiles.join(".claude"), &own)?;
+    assert!(holds_claude_home(&dotfiles, &own));
+    assert!(holds_claude_home(&home, &own));
+    Ok(())
+}

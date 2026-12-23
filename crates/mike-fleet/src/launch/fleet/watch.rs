@@ -261,12 +261,11 @@ pub fn parse_status(raw: &[u8]) -> Vec<Seen> {
 fn changed_entry(text: &str, path_field: usize) -> Option<Seen> {
     let fields: Vec<&str> = text.splitn(path_field + 1, ' ').collect();
     let path = fields.get(path_field)?.to_string();
-    let worktree = fields.get(1)?.chars().nth(1)?;
-    Some(if worktree == 'D' {
-        Seen::Gone(path)
-    } else {
-        Seen::Present(path)
-    })
+    match fields.get(1)?.as_bytes() {
+        [_, b'D'] | [b'D', b'.'] => Some(Seen::Gone(path)),
+        [_, b'.'] => None,
+        _ => Some(Seen::Present(path)),
+    }
 }
 
 async fn apply_hashes(
@@ -349,7 +348,9 @@ mod tests {
     fn the_status_listing_tells_present_from_gone() {
         let raw = b"1 .M N... 100644 100644 100644 aaaa aaaa src/lib.rs\0\
                     1 .D N... 100644 100644 000000 bbbb bbbb gone.rs\0\
-                    2 R. N... 100644 100644 100644 cccc cccc R100 new.rs\0old.rs\0\
+                    1 D. N... 100644 000000 000000 dddd 0000 removed.rs\0\
+                    1 M. N... 100644 100644 100644 eeee ffff staged.rs\0\
+                    2 RM N... 100644 100644 100644 cccc cccc R100 new.rs\0old.rs\0\
                     ? notes.md\0";
         let seen = parse_status(raw);
         assert_eq!(
@@ -357,6 +358,7 @@ mod tests {
             vec![
                 Seen::Present("src/lib.rs".into()),
                 Seen::Gone("gone.rs".into()),
+                Seen::Gone("removed.rs".into()),
                 Seen::Present("new.rs".into()),
                 Seen::Present("notes.md".into()),
             ]

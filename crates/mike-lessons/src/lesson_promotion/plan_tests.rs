@@ -333,3 +333,45 @@ fn a_hand_edited_skill_is_a_conflict_and_is_left_as_edited() -> anyhow::Result<(
     assert_eq!(read(&path)?, "edited by hand\n");
     Ok(())
 }
+
+#[test]
+fn a_skill_folder_linked_outside_is_left_out_and_every_other_skill_is_still_written()
+-> anyhow::Result<()> {
+    let mut home = Home::new()?;
+    let other = home.dir.path().join("other");
+    std::fs::create_dir_all(&other)?;
+    let mut rows = lessons("deploy", 1..3);
+    rows.extend(lessons("lint", 3..5));
+    let run = |home: &mut Home| {
+        let mut case = Case::new(rows.clone());
+        case.recipes = vec![Recipe {
+            id: "outline".to_owned(),
+            description: "Index headings".to_owned(),
+            cwd: home.checkout.display().to_string(),
+            contract: "read-only".to_owned(),
+        }];
+        home.run(case)
+    };
+    run(&mut home)?;
+    assert!(home.ledger.contains_key(&key("deploy")));
+    for name in ["deploy", "tool-outline", "mike"] {
+        let folder = home.skills().join(name);
+        if folder.exists() {
+            std::fs::remove_dir_all(&folder)?;
+        }
+        std::os::unix::fs::symlink(&other, folder)?;
+    }
+    let outcome = run(&mut home)?;
+    assert!(outcome.conflicts.is_empty(), "{:?}", outcome.conflicts);
+    assert_eq!(std::fs::read_dir(&other)?.count(), 0);
+    assert!(!home.ledger.contains_key(&key("deploy")));
+    assert!(home.ledger.contains_key(&key("lint")));
+    assert!(home.skills().join("lint/SKILL.md").exists());
+    let codex = home.checkout.join(".codex/skills/tool-outline/SKILL.md");
+    assert!(codex.exists());
+    assert_eq!(
+        outcome.plan.excludes[&home.checkout],
+        [".codex/skills/tool-outline/"]
+    );
+    Ok(())
+}

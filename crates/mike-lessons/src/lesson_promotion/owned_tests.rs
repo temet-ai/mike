@@ -1,5 +1,6 @@
 use std::fs;
 
+use super::super::worktrees::common_dir;
 use super::*;
 
 fn count_archived(state: &Path) -> usize {
@@ -126,8 +127,8 @@ fn exclude_lines_are_added_once_and_existing_lines_stay() -> anyhow::Result<()> 
         ".claude/skills/lint/".to_owned(),
         ".claude/rules/mike-lessons.md".to_owned(),
     ];
-    add_exclude_lines(&target, &lines)?;
-    add_exclude_lines(&target, &lines)?;
+    add_exclude_lines(dir.path(), &lines)?;
+    add_exclude_lines(dir.path(), &lines)?;
     let text = fs::read_to_string(&target)?;
     assert_eq!(
         text.lines().collect::<Vec<_>>(),
@@ -142,11 +143,11 @@ fn exclude_lines_are_added_once_and_existing_lines_stay() -> anyhow::Result<()> 
 }
 
 #[test]
-fn the_exclude_file_of_a_plain_checkout_and_of_a_linked_worktree() -> anyhow::Result<()> {
+fn the_git_folder_of_a_plain_checkout_and_of_a_linked_worktree() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
     let plain = dir.path().join("plain");
     fs::create_dir_all(plain.join(".git"))?;
-    assert_eq!(exclude_file(&plain), Some(plain.join(".git/info/exclude")));
+    assert_eq!(common_dir(&plain), Some(plain.join(".git")));
 
     let main = dir.path().join("main");
     let linked = dir.path().join("linked");
@@ -157,11 +158,8 @@ fn the_exclude_file_of_a_plain_checkout_and_of_a_linked_worktree() -> anyhow::Re
         format!("gitdir: {}\n", main.join(".git/worktrees/linked").display()),
     )?;
     fs::write(main.join(".git/worktrees/linked/commondir"), "../..\n")?;
-    assert_eq!(
-        exclude_file(&linked),
-        Some(main.join(".git").canonicalize()?.join("info/exclude"))
-    );
-    assert_eq!(exclude_file(&dir.path().join("missing")), None);
+    assert_eq!(common_dir(&linked), Some(main.join(".git").canonicalize()?));
+    assert_eq!(common_dir(&dir.path().join("missing")), None);
     Ok(())
 }
 
@@ -347,9 +345,65 @@ fn a_generated_file_that_became_a_link_is_replaced_and_a_pipe_is_a_conflict() ->
 #[test]
 fn an_exclude_file_that_cannot_be_read_as_text_keeps_what_it_holds() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
-    let exclude = dir.path().join("exclude");
+    let exclude = dir.path().join("info/exclude");
+    fs::create_dir(dir.path().join("info"))?;
     fs::write(&exclude, b"caf\xe9/\n")?;
-    assert!(add_exclude_lines(&exclude, &["mike/".to_owned()]).is_err());
+    assert!(add_exclude_lines(dir.path(), &["mike/".to_owned()]).is_err());
     assert_eq!(fs::read(&exclude)?, b"caf\xe9/\n");
+    Ok(())
+}
+
+#[test]
+fn an_exclude_file_reached_through_a_link_is_not_changed() -> anyhow::Result<()> {
+    use std::os::unix::fs::symlink;
+    let dir = tempfile::tempdir()?;
+    let other = dir.path().join("other");
+    fs::create_dir(&other)?;
+    fs::write(other.join("exclude"), "theirs\n")?;
+    let (folder, file) = (dir.path().join("folder"), dir.path().join("file"));
+    fs::create_dir(&folder)?;
+    symlink(&other, folder.join("info"))?;
+    fs::create_dir_all(file.join("info"))?;
+    symlink(other.join("exclude"), file.join("info/exclude"))?;
+    for common in [&folder, &file] {
+        assert!(add_exclude_lines(common, &["mike/".to_owned()]).is_err());
+        assert_eq!(fs::read_to_string(other.join("exclude"))?, "theirs\n");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_generated_file_or_folder_that_leads_away_or_nowhere_does_not_stop_the_others()
+-> anyhow::Result<()> {
+    use std::os::unix::fs::symlink;
+    let dir = tempfile::tempdir()?;
+    let state = dir.path().join("home/.local/state/promotion");
+    let theirs = dir.path().join("theirs.md");
+    fs::write(&theirs, "theirs")?;
+    let paths = ["file", "nowhere", "blocked", "plain"]
+        .map(|name| dir.path().join(name).join(".claude/rules/mike-lessons.md"));
+    let [file, nowhere, blocked, plain] = &paths;
+    fs::create_dir_all(file.parent().unwrap_or(file))?;
+    symlink(&theirs, file)?;
+    fs::create_dir_all(dir.path().join("nowhere/.claude"))?;
+    symlink("missing", dir.path().join("nowhere/.claude/rules"))?;
+    fs::create_dir_all(dir.path().join("blocked/.claude"))?;
+    fs::write(dir.path().join("blocked/.claude/rules"), "a file")?;
+    fs::create_dir(dir.path().join("plain"))?;
+    let desired = paths
+        .each_ref()
+        .map(|path| (path.display().to_string(), "body".to_owned()))
+        .into();
+
+    let conflicts = reconcile(&desired, &mut Manifest::new(), &state, true)?;
+
+    assert_eq!(
+        conflicts.into_keys().collect::<Vec<_>>(),
+        [blocked.display().to_string()]
+    );
+    assert_eq!(fs::read_to_string(&theirs)?, "theirs");
+    assert_eq!(fs::read_to_string(plain)?, "body");
+    assert!(leads_outside(&dir.path().join("file"), file, &state));
+    assert!(leads_outside(&dir.path().join("nowhere"), nowhere, &state));
     Ok(())
 }

@@ -57,8 +57,16 @@ fn rules_text(repo: &str, state: &Path, run: &str) -> Option<Text> {
 }
 
 fn contract_text(repo: &str, state: &Path, file: &str, run: &str) -> Option<Text> {
-    let path = bundle::resolve_contract(repo, state, file).ok().flatten()?;
-    let text = bundle::read_file(repo, state, &path).ok()?;
+    let read = bundle::resolve_contract(repo, state, file).and_then(|found| {
+        found
+            .map(|path| bundle::read_file(repo, state, &path).map(|text| (path, text)))
+            .transpose()
+    });
+    let (path, text) = read
+        .inspect_err(|error| {
+            tracing::warn!(%run, file, %error, "fleet: a seat contract cannot be read, so it is not noted");
+        })
+        .ok()??;
     let name = Path::new(file).file_name()?.to_str()?.to_string();
     Some(Text {
         title: format!("Seat contract {name} used by run {run}"),

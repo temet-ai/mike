@@ -53,7 +53,10 @@ pub fn paths_for(repo: &str) -> FleetPaths {
     let state = default_state_dir(&home());
     let text = |name: &str| {
         resolve_file(repo, &state, name)
-            .unwrap_or_else(|_| Some(state.join(name)))
+            .unwrap_or_else(|error| {
+                tracing::warn!(repo, name, %error, "fleet: the project's own file cannot be used; the built-in one is");
+                Some(state.join(name))
+            })
             .unwrap_or_else(|| Path::new(repo).join(FLEET_DIR).join(name))
             .to_string_lossy()
             .into_owned()
@@ -62,8 +65,10 @@ pub fn paths_for(repo: &str) -> FleetPaths {
         rules: text("rules.md"),
         checks: text("outcome-checks.sh"),
         project: project_file(repo, PROJECT_FILE)
-            .ok()
-            .flatten()
+            .unwrap_or_else(|error| {
+                tracing::warn!(repo, name = PROJECT_FILE, %error, "fleet: the project's own file cannot be used");
+                None
+            })
             .map(|p| p.to_string_lossy().into_owned()),
     }
 }
@@ -109,7 +114,7 @@ pub fn project_files_problem(repo: &str) -> Option<String> {
 }
 
 fn file_inside(root: &Path, path: PathBuf) -> Result<Option<PathBuf>, PathError> {
-    match inside::open(root, &path) {
+    match inside::read_text(root, &path, TEXT_LIMIT) {
         Ok(_) => Ok(Some(path)),
         Err(error) if error.is_missing() => Ok(None),
         Err(error) => Err(error),
@@ -322,6 +327,21 @@ mod tests {
             Some(state.join("worker-contract.md")),
             "a contract named by its repository path falls back to mike's copy"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn fleet_file_that_is_too_large_or_not_text_is_named_before_a_run() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let (repo, state) = (dir.path().join("repo"), dir.path().join("state"));
+        std::fs::create_dir_all(repo.join(FLEET_DIR))?;
+        let repo_text = repo.to_string_lossy().into_owned();
+        let large = vec![b'a'; usize::try_from(TEXT_LIMIT)? + 1];
+        for (name, bytes) in [("rules.md", &b"caf\xe9"[..]), ("own.md", &large[..])] {
+            std::fs::write(repo.join(FLEET_DIR).join(name), bytes)?;
+        }
+        assert!(project_files_problem(&repo_text).is_some_and(|why| why.contains("rules.md")));
+        assert!(resolve_contract(&repo_text, &state, ".claude/fleet/own.md").is_err());
         Ok(())
     }
 

@@ -61,14 +61,15 @@ fn contract_text(def: &FleetDefinition, plan: &SeatPlan) -> Result<String, Strin
         return Ok(String::new());
     };
     let state = bundle::default_state_dir(&bundle::home());
-    let found = bundle::resolve_contract(&def.repo, &state, file);
-    let path = found.ok().flatten().ok_or_else(|| {
+    let refused = |why: String| {
         format!(
-            "could not read contract {file} for seat {}: {}",
-            plan.seat,
-            environment::contract_problem(file)
+            "could not read contract {file} for seat {}: {why}",
+            plan.seat
         )
-    })?;
+    };
+    let path = bundle::resolve_contract(&def.repo, &state, file)
+        .map_err(|error| refused(error.to_string()))?
+        .ok_or_else(|| refused(environment::contract_problem(file)))?;
     bundle::read_file(&def.repo, &state, &path).map_err(|error| {
         format!(
             "could not read the contract for seat {}: {error}",

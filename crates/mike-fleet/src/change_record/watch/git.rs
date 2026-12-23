@@ -152,9 +152,10 @@ impl Git {
     ) -> Result<Vec<RegularFile>, GitError> {
         let (root, paths) = (PathBuf::from(&self.root), paths.to_vec());
         tokio::task::spawn_blocking(move || {
+            let root = checkout_top(&root);
             paths
                 .into_iter()
-                .filter_map(|path| RegularFile::open(&root, path, store_limit))
+                .filter_map(|path| RegularFile::open(root, path, store_limit))
                 .collect()
         })
         .await
@@ -289,6 +290,12 @@ impl RegularFile {
     }
 }
 
+fn checkout_top(root: &Path) -> &Path {
+    root.ancestors()
+        .find(|folder| folder.join(".git").exists())
+        .unwrap_or(root)
+}
+
 fn input_line(path: &str) -> String {
     if !path.starts_with('"') && !path.contains(['\n', '\r']) {
         return format!("{path}\n");
@@ -314,4 +321,22 @@ pub fn split_nul(raw: &[u8]) -> Vec<String> {
         .filter(|e| !e.is_empty())
         .map(|e| String::from_utf8_lossy(e).into_owned())
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn hash_paths_in_a_folder_of_a_checkout_reads_paths_from_its_top() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let part = dir.path().join("part");
+        std::fs::create_dir(&part)?;
+        std::fs::write(part.join("notes.md"), "notes")?;
+        let git = Git::new(part.to_string_lossy());
+        git.run(&["init", "-q", ".."]).await?;
+        let hashed = git.hash_paths_unstored(&["part/notes.md".into()]).await?;
+        assert_eq!(hashed.len(), 1);
+        Ok(())
+    }
 }

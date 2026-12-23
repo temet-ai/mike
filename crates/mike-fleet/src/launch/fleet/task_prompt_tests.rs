@@ -112,7 +112,7 @@ fn a_contract_that_leads_outside_the_repository_or_is_too_large_starts_no_seat()
         assert!(refused.is_err_and(|why| why.contains(reason)), "{name}");
         let mut named = seat(Some("T18"));
         named.contract = Some(name.to_string());
-        assert_eq!(usable_contract(&def, &named).is_err(), name == "linked.md");
+        assert!(usable_contract(&def, &named).is_err(), "{name}");
     }
     assert!(!dir.path().join("prompts").exists());
     Ok(())
