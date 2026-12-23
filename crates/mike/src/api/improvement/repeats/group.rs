@@ -1,19 +1,42 @@
 use chrono::{DateTime, Duration, NaiveTime, Utc};
 
+const LANES: usize = 8;
+const BLOCK: usize = 32;
+
+fn dot(a: &[f32], b: &[f32]) -> f32 {
+    let (a_lanes, a_rest) = a.as_chunks::<LANES>();
+    let (b_lanes, b_rest) = b.as_chunks::<LANES>();
+    let mut sums = [0.0f32; LANES];
+    for (a, b) in a_lanes.iter().zip(b_lanes) {
+        for ((sum, a), b) in sums.iter_mut().zip(a).zip(b) {
+            *sum += a * b;
+        }
+    }
+    let rest: f32 = a_rest.iter().zip(b_rest).map(|(a, b)| a * b).sum();
+    sums.iter().sum::<f32>() + rest
+}
+
 pub(super) fn cosine_matrix(vectors: &[&[f32]]) -> Vec<Vec<f32>> {
     let n = vectors.len();
     let mut sim = vec![vec![0.0f32; n]; n];
-    for i in 0..n {
-        sim[i][i] = 1.0;
-        for j in (i + 1)..n {
-            let dot = vectors[i]
-                .iter()
-                .zip(vectors[j])
-                .map(|(a, b)| a * b)
-                .sum::<f32>();
-            sim[i][j] = dot;
-            sim[j][i] = dot;
+    let blocks = || {
+        (0..n)
+            .step_by(BLOCK)
+            .map(|from| from..(from + BLOCK).min(n))
+    };
+    for (at, rows) in blocks().enumerate() {
+        for columns in blocks().skip(at) {
+            for i in rows.clone() {
+                for j in columns.start.max(i + 1)..columns.end {
+                    let cosine = dot(vectors[i], vectors[j]);
+                    sim[i][j] = cosine;
+                    sim[j][i] = cosine;
+                }
+            }
         }
+    }
+    for (i, row) in sim.iter_mut().enumerate() {
+        row[i] = 1.0;
     }
     sim
 }
@@ -85,6 +108,27 @@ mod tests {
         assert!((sim[0][0] - 1.0).abs() < 1e-6);
         assert!((sim[0][1] - sim[1][0]).abs() < 1e-6);
         assert!((sim[0][1] - std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-3);
+    }
+
+    #[test]
+    fn cosine_matrix_over_several_blocks_equals_the_product_of_each_pair() {
+        let (n, length) = (2 * BLOCK + 3, 2 * LANES + 5);
+        let vectors: Vec<Vec<f32>> = (0..n)
+            .map(|i| (0..length).map(|k| ((i * 7 + k * 3) % 11) as f32).collect())
+            .collect();
+        let slices: Vec<&[f32]> = vectors.iter().map(Vec::as_slice).collect();
+        let product = |i: usize, j: usize| -> f32 {
+            vectors[i].iter().zip(&vectors[j]).map(|(a, b)| a * b).sum()
+        };
+
+        let sim = cosine_matrix(&slices);
+
+        for (i, row) in sim.iter().enumerate() {
+            let expected: Vec<f32> = (0..n)
+                .map(|j| if i == j { 1.0 } else { product(i, j) })
+                .collect();
+            assert_eq!(*row, expected);
+        }
     }
 
     #[test]

@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde_json::{Value, json};
 
+use super::Compared;
 use crate::llm::decisions::point::{Asked, Decider, noul, point_mode};
 use crate::llm::decisions::record::DecisionMode;
 use crate::llm::decisions::{Question, record::DecisionSubject};
@@ -124,7 +125,7 @@ impl Answers {
         self.0.insert(text_pair(a, b), same);
     }
 
-    pub(super) fn unanswered(&self, kept: &[&PushbackPrompt], closest: Vec<Pair>) -> Vec<Pair> {
+    pub(super) fn unanswered(&self, kept: &[PushbackPrompt], closest: Vec<Pair>) -> Vec<Pair> {
         let mut seen = HashSet::new();
         closest
             .into_iter()
@@ -136,7 +137,7 @@ impl Answers {
             .collect()
     }
 
-    pub(super) fn write_into(&self, kept: &[&PushbackPrompt], sim: &mut [Vec<f32>]) {
+    pub(super) fn write_into(&self, kept: &[PushbackPrompt], sim: &mut [Vec<f32>]) {
         let mut places: HashMap<&str, Vec<usize>> = HashMap::new();
         for (at, prompt) in kept.iter().enumerate() {
             places.entry(&prompt.text).or_default().push(at);
@@ -186,23 +187,23 @@ impl Judge {
 
     pub(super) async fn refine(
         &self,
-        kept: &[&PushbackPrompt],
-        sim: &mut [Vec<f32>],
+        compared: &mut Compared,
         threshold: f32,
     ) -> Result<(), PersistError> {
+        let kept = &compared.kept;
         let mut answers = self.kept_answers(kept).await?;
         if let Some(decider) = &self.decider {
-            let pairs = answers.unanswered(kept, borderline(sim, threshold));
+            let pairs = answers.unanswered(kept, std::mem::take(&mut compared.closest));
             self.ask(decider, kept, &pairs, threshold, &mut answers)
                 .await?;
         }
         if self.applies {
-            answers.write_into(kept, sim);
+            answers.write_into(kept, &mut compared.sim);
         }
         Ok(())
     }
 
-    async fn kept_answers(&self, kept: &[&PushbackPrompt]) -> Result<Answers, PersistError> {
+    async fn kept_answers(&self, kept: &[PushbackPrompt]) -> Result<Answers, PersistError> {
         let texts: Vec<String> = kept.iter().map(|p| p.text.clone()).collect();
         let answers = self
             .persist
@@ -215,14 +216,14 @@ impl Judge {
     async fn ask(
         &self,
         decider: &Decider,
-        kept: &[&PushbackPrompt],
+        kept: &[PushbackPrompt],
         pairs: &[Pair],
         threshold: f32,
         answers: &mut Answers,
     ) -> Result<(), PersistError> {
         for chunk in pairs.chunks(GROUP) {
             let group: Vec<(&PushbackPrompt, &PushbackPrompt)> =
-                chunk.iter().map(|p| (kept[p.i], kept[p.j])).collect();
+                chunk.iter().map(|p| (&kept[p.i], &kept[p.j])).collect();
             let asked = decider
                 .ask(
                     QUESTION_SET,

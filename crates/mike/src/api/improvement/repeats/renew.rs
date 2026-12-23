@@ -92,5 +92,5 @@ async fn worked_out(
         .eval()
         .list_pushback_prompts_with_vectors(since(now, shape.weeks))
         .await?;
-    compute_judged(judge, &prompts, now, shape).await
+    compute_judged(judge, prompts, now, shape).await
 }
