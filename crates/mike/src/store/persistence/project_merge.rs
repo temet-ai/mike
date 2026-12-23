@@ -152,10 +152,10 @@ async fn move_project_rows(
          WHERE own.id = t.id AND own.project_id = $1
         RETURNING old.slug AS former_slug, new.slug)
 UPDATE launch.conditions c
-   SET project_id = $2,
-       thread_slug = COALESCE(
-           (SELECT m.slug FROM moved m WHERE m.former_slug = c.thread_slug), c.thread_slug)
- WHERE c.project_id = $1",
+   SET project_id = $2, thread_slug = COALESCE(m.slug, own.thread_slug)
+  FROM launch.conditions own
+  LEFT JOIN moved m ON m.former_slug = own.thread_slug
+ WHERE own.id = c.id AND own.project_id = $1",
         source,
         target
     )
