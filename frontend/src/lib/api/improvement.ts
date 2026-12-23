@@ -20,6 +20,10 @@ export interface LessonCandidate {
 	kind: LessonKind;
 	source: LessonSource;
 	evidenceCount: number;
+	/** How many of `evidenceCount` are a session's own finds, not the operator's corrections. */
+	findCount?: number;
+	/** What a session found it had left out, when that is where the lesson came from. */
+	foundMissing?: string | null;
 	correctingQuote: string;
 	createdAt: string;
 	sessionTitle: string;
@@ -63,6 +67,10 @@ export interface LessonDetail {
 	source: LessonSource;
 	stage: 'raw' | 'daily' | 'long_term' | 'archived';
 	evidenceCount: number;
+	/** How many times sessions found they had left this out. */
+	findCount?: number;
+	/** What a session found it had left out, when that is where the lesson came from. */
+	foundMissing?: string | null;
 	createdAt: string;
 	askText: string;
 	assistantEndingText: string;
@@ -192,12 +200,14 @@ interface LessonCandidateRowDto {
 	source_turn_id: number | null;
 	created_at: string;
 	evidence_count: number;
+	find_count?: number;
 	session_uuid: string | null;
 	session_title: string | null;
 	turn_closed_at: string | null;
 	user_prompt: string | null;
 	final_assistant_text: string | null;
 	correcting_message: string | null;
+	found_missing?: string | null;
 	retired_at?: string | null;
 	retired_kind?: string | null;
 	retired_reason?: string | null;
@@ -229,6 +239,8 @@ function toLessonCandidate(dto: LessonCandidateRowDto): LessonCandidate {
 		kind: dto.kind,
 		source: dto.source,
 		evidenceCount: dto.evidence_count,
+		findCount: dto.find_count ?? 0,
+		foundMissing: dto.found_missing ?? null,
 		correctingQuote: dto.correcting_message ?? '(the correcting message is no longer available)',
 		createdAt: dto.created_at,
 		sessionTitle: dto.session_title ?? 'an earlier session',
@@ -360,6 +372,8 @@ export async function getLessonDetail(id: number): Promise<LessonDetail> {
 		source: c.source,
 		stage: toLessonStage(c.stage),
 		evidenceCount: c.evidence_count,
+		findCount: c.find_count ?? 0,
+		foundMissing: c.found_missing ?? null,
 		createdAt: c.created_at,
 		askText: c.user_prompt ?? '(not captured)',
 		assistantEndingText: c.final_assistant_text ?? '(not captured)',

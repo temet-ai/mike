@@ -12,6 +12,7 @@ pub use crate::settings::memory_prompts::LESSON_PROPOSER_PROMPT as PROPOSER_PROM
 
 const FIELD_CHARS: usize = 1_500;
 const SIMILAR_CHARS: usize = 600;
+pub const MISSING_HEADING: &str = "WHAT THE SESSION ITSELF FOUND MISSING";
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct ProposedLesson {
@@ -76,6 +77,15 @@ pub fn write_guidance(out: &mut String, guidance: &[GuidanceRow]) {
     }
 }
 
+fn write_said(out: &mut String, candidate: &CorrectionCandidate) {
+    let said = candidate.correcting_message.as_deref().unwrap_or("");
+    if candidate.source.finish_check_turn_id().is_some() {
+        let _ = writeln!(out, "## {MISSING_HEADING}\n{said}\n");
+    } else {
+        write_field(out, "OPERATOR CORRECTION", said);
+    }
+}
+
 pub fn build_input(
     candidate: &CorrectionCandidate,
     similar: &[SimilarCorrection],
@@ -92,11 +102,7 @@ pub fn build_input(
         "ASSISTANT ENDING",
         candidate.final_assistant_text.as_deref().unwrap_or(""),
     );
-    write_field(
-        &mut out,
-        "OPERATOR CORRECTION",
-        candidate.correcting_message.as_deref().unwrap_or(""),
-    );
+    write_said(&mut out, candidate);
     if !candidate.unmet_ask.trim().is_empty() {
         write_field(
             &mut out,
@@ -210,6 +216,21 @@ mod tests {
         assert!(input.contains("WHAT THE JUDGE SAYS WAS UNMET"));
         assert!(input.contains("SIMILAR EARLIER CORRECTIONS"));
         assert!(input.contains("earlier the operator said the same thing"));
+    }
+
+    #[test]
+    fn build_input_of_a_find_gives_it_whole_and_never_as_the_operators_words() {
+        let missing = format!("The guide was missing.{}", " And more.".repeat(1_000));
+        let find = CorrectionCandidate {
+            source: crate::store::persistence::lessons::proposals::ProposalSource::FinishCheck(1),
+            unmet_ask: String::new(),
+            correcting_message: Some(missing.clone()),
+            ..candidate()
+        };
+        let input = build_input(&find, &[], &[]);
+        assert!(input.contains(&format!("## {MISSING_HEADING}\n{missing}\n")));
+        assert!(!input.contains("OPERATOR CORRECTION"));
+        assert!(!input.contains("WHAT THE JUDGE SAYS WAS UNMET"));
     }
 
     #[test]

@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO memory.lesson_proposer_daily_budget (day, consumed, finds_consumed)\n                 VALUES ((clock_timestamp() AT TIME ZONE 'UTC')::date, 0, 1)\n                 ON CONFLICT (day) DO UPDATE\n                    SET finds_consumed = memory.lesson_proposer_daily_budget.finds_consumed + 1\n                  WHERE memory.lesson_proposer_daily_budget.finds_consumed < $1\n                 RETURNING day",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "day",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "memory.lesson_proposer_daily_budget",
+            "name": "day"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "cc6c44163478ecf7bbbf375986c687dfb5714faae7c277ec3da125a785eec277"
+}

@@ -1,7 +1,9 @@
 use super::dedupe::Embedded;
 use super::relate::{self, NewLessonContext, RelateAnswer, WriteTimeVerdict};
 use super::relate_pick::{self, Jev};
-use super::{ProposerDeps, ProposerReport, WriteOutcome, embedding_for_rule, guidance, write};
+use super::{
+    ProposerDeps, ProposerReport, WriteOutcome, embedding_for_rule, finish_checks, guidance, write,
+};
 use crate::bounded_map::BoundedMap;
 use crate::llm::decisions::record::DecisionSubject;
 use crate::store::persistence::lessons::proposals::ProposalSource;
@@ -144,7 +146,7 @@ static PROD_ANSWERS: std::sync::LazyLock<BoundedMap<ProposalSource, bool>> =
 
 async fn is_prod_message(deps: &ProposerDeps<'_>, saved: &SavedProposal) -> bool {
     let candidate = &saved.candidate;
-    if candidate.source.interjection_id().is_some() {
+    if candidate.source.verdict_id().is_none() {
         return false;
     }
     let Some(message) = candidate.correcting_message.as_deref() else {
@@ -183,6 +185,13 @@ pub async fn apply_saved(
     let prod = is_prod_message(deps, saved).await;
     let rule = wants_relation(deps, saved, prod);
     let embedded = embedding_for_rule(deps.embedding, rule.as_deref()).await;
+    if let (Some(rule), Some(embedded), Some(_)) = (
+        rule.as_deref(),
+        &embedded,
+        saved.candidate.source.finish_check_turn_id(),
+    ) {
+        return finish_checks::apply(deps, saved, rule, embedded).await;
+    }
     let verdict = match (rule.as_deref(), &embedded) {
         (Some(rule), Some(embedded)) => Some(related_verdict(deps, saved, rule, embedded).await?),
         _ => None,

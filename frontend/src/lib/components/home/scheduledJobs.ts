@@ -8,12 +8,13 @@ import {
 	CircleX,
 	Hourglass,
 	Loader,
-	Monitor
+	Monitor,
+	TriangleAlert
 } from '@lucide/svelte';
 import type { ScheduledJob, ScheduledJobGroup } from '$lib/api/scheduledJobs';
 import type { StatusMarkTone } from '$lib/components/ui/status-mark';
 import { machineLabel } from '$lib/format';
-import { lastRunFailed } from '$lib/scheduledJobStatus';
+import { alarmLines, lastRunFailed, raisedAlarm, type AlarmLine } from '$lib/scheduledJobStatus';
 import { formatRelative, parseIso } from '$lib/time';
 import { isHealthy, roleMark, workerMark, type WorkerMark } from '$lib/workerStatus';
 import { localClock, windowStart, zoneName, zonedParts } from './jobClock';
@@ -26,6 +27,7 @@ export type JobStatus =
 	| 'off'
 	| 'failing'
 	| 'overdue'
+	| 'alarm'
 	| 'never_run'
 	| 'ok';
 
@@ -43,13 +45,14 @@ export const STATUS_LOOK: Record<JobStatus, StatusLook> = {
 	queued: { icon: Hourglass, word: 'queued', tone: 'strong' },
 	off: { icon: CircleOff, word: 'off', tone: 'quiet' },
 	failing: { icon: CircleX, word: 'failing', tone: 'danger' },
-	overdue: { icon: AlarmClock, word: 'overdue', tone: 'warning' },
-	never_run: { icon: CircleDashed, word: 'never run', tone: 'warning' },
-	ok: { icon: CircleCheck, word: 'ok', tone: 'success' }
+	overdue: { icon: AlarmClock, word: 'late', tone: 'warning' },
+	alarm: { icon: TriangleAlert, word: 'raised an alarm', tone: 'warning' },
+	never_run: { icon: CircleDashed, word: 'never ran', tone: 'warning' },
+	ok: { icon: CircleCheck, word: 'ran well', tone: 'success' }
 };
 
-/** Failing, overdue and never run: the rows that ask for a look. */
-export const ATTENTION: readonly JobStatus[] = ['failing', 'overdue', 'never_run'];
+/** The rows that ask for a look. */
+export const ATTENTION: readonly JobStatus[] = ['failing', 'overdue', 'alarm', 'never_run'];
 
 export type LaneTone = 'neutral' | 'live' | 'danger' | 'warning' | 'hollow';
 
@@ -72,6 +75,8 @@ export interface RowView {
 	 * an unleased job. Null when the worker is healthy (its words join statusTip instead) or unknown.
 	 */
 	worker: WorkerMark | null;
+	/** The alarms the last run raised, in the job's own words. */
+	alarms: AlarmLine[];
 }
 
 export interface RowContext {
@@ -145,13 +150,15 @@ export function jobStatus(
 	if (lastRunFailed(job)) return 'failing';
 	if (job.state === 'overdue' && !ranSinceDue(job)) return 'overdue';
 	if (job.state === 'never_run') return 'never_run';
-	return 'ok';
+	return raisedAlarm(job) ? 'alarm' : 'ok';
 }
 
 function lastRanLine(job: ScheduledJob, status: JobStatus, now: number): string {
 	const running = status === 'running';
 	const startedIso = running ? (job.running_since ?? job.last_started_at) : job.last_started_at;
-	if (!parseIso(startedIso)) return status === 'elsewhere' ? '—' : 'never ran';
+	if (!parseIso(startedIso)) {
+		return status === 'elsewhere' || status === 'never_run' ? '—' : 'never ran';
+	}
 	const by = job.last_trigger !== 'manual' ? '' : running ? ' · by hand' : ' · started by hand';
 	// A run stamped later than now (clock skew, a stale clock) reads as just now, never "in 2h".
 	const startedMs = parseIso(startedIso)?.getTime() ?? now;
@@ -179,11 +186,17 @@ function nextLine(job: ScheduledJob, status: JobStatus, ctx: RowContext): string
 function statusTip(job: ScheduledJob, status: JobStatus, ctx: RowContext): string {
 	switch (status) {
 		case 'ok':
-			return 'The last run succeeded and none is overdue.';
+			return 'The last run succeeded and none is late.';
 		case 'failing':
 			return job.detail || 'The last run failed.';
 		case 'overdue':
-			return job.detail || 'A scheduled run is overdue.';
+			return job.detail || 'A scheduled run is late.';
+		case 'alarm':
+			return (
+				alarmLines(job.detail)
+					.map((alarm) => alarm.text)
+					.join('\n') || 'The last run raised an alarm.'
+			);
 		case 'unavailable':
 			return job.detail || 'This mike has no scripts folder to run the job from.';
 		case 'never_run':
@@ -225,6 +238,7 @@ const RUN_TIP: Record<JobStatus, string> = {
 	unavailable: 'This mike has no job scripts to run it with.',
 	failing: 'Runs this job once now. Its schedule does not change.',
 	overdue: 'Runs this job once now. Its schedule does not change.',
+	alarm: 'Runs this job once now. Its schedule does not change.',
 	never_run: 'Runs this job once now. Its schedule does not change.',
 	ok: 'Runs this job once now. Its schedule does not change.'
 };
@@ -241,6 +255,7 @@ function laneTone(status: JobStatus): LaneTone {
 		case 'failing':
 			return 'danger';
 		case 'overdue':
+		case 'alarm':
 		case 'never_run':
 			return 'warning';
 		default:
@@ -282,9 +297,11 @@ export function rowView(job: ScheduledJob, ctx: RowContext): RowView {
 		next: nextLine(job, status, ctx),
 		runDisabled: RUN_BLOCKED.includes(status),
 		runTip: runTip(job, status),
-		runVariant: attention ? 'default' : 'outline',
+		// Running the job again does not settle an alarm; what the alarm is about does.
+		runVariant: attention && status !== 'alarm' ? 'default' : 'outline',
 		laneTone: laneTone(status),
-		worker
+		worker,
+		alarms: alarmLines(job.detail)
 	};
 }
 
@@ -338,19 +355,6 @@ export function namedCauseFix(job: Pick<ScheduledJob, 'detail'>): string | null 
 	if (found === null) return null;
 	const reason = (found[1] ?? '').trim().replace(/^this machine's /, 'its ');
 	return `Fix: ${(found[2] ?? '').trim()}; ${reason}`;
-}
-
-/**
- * How many alarms a run that raised alarms and still wrote its report left open: the output lines that
- * point at the Workers settings page. Null when the run raised none.
- */
-export function openAlarmCount(
-	job: Pick<ScheduledJob, 'detail' | 'last_output_tail'>
-): number | null {
-	if (!/raised an alarm/.test(job.detail ?? '')) return null;
-	const lines = (job.last_output_tail ?? '').split('\n');
-	const count = lines.filter((l) => l.includes('see /settings/workers')).length;
-	return count > 0 ? count : null;
 }
 
 /** The server's how-to names "the detail", which a row no longer shows; its alarm lines are in Output. */
