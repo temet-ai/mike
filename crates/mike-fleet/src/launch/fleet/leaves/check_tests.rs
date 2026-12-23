@@ -92,7 +92,7 @@ pub async fn test_names(repo: &str, sha: &str, files: &[String]) -> Vec<String> 
     let mut out = Vec::new();
     for file in files {
         let spec = format!("{sha}:{file}");
-        let Some(raw) = git(repo, &["show", &spec], None).await else {
+        let Some(raw) = git(repo, &["show", "--end-of-options", &spec], None).await else {
             continue;
         };
         let source = String::from_utf8_lossy(&raw);
