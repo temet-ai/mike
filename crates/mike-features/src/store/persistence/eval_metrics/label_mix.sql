@@ -1,7 +1,7 @@
 WITH days AS (
     SELECT unnest($1::timestamptz[]) AS d),
 bounds AS (
-    SELECT min(d) - interval '35 days' AS lo, max(d) AS hi FROM days),
+    SELECT min(d) - make_interval(days => $2) AS lo, max(d) AS hi FROM days),
 j AS (
     SELECT p.created_at, p.legacy_outcome AS code, p.bundle_label, p.bundle_id, p.is_replied
       FROM eval.turn_population_v p
@@ -13,7 +13,7 @@ wj AS (
            CASE WHEN j.created_at >= dy.d - interval '7 days' THEN 'current' ELSE 'baseline' END AS win,
            j.code, j.bundle_label, j.bundle_id, j.is_replied
       FROM days dy
-      JOIN j ON j.created_at >= dy.d - interval '35 days' AND j.created_at < dy.d
+      JOIN j ON j.created_at >= dy.d - make_interval(days => $2) AND j.created_at < dy.d
 ),
 cls AS (
     SELECT d, win, code, count(*) AS k, count(*) FILTER (WHERE is_replied) AS kr
