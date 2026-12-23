@@ -74,3 +74,7 @@ fn entry(row: OpenCardRow) -> ThreadEntry {
 #[cfg(test)]
 #[path = "refresh_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "checkout_db_tests.rs"]
+mod checkout_db_tests;
