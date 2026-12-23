@@ -341,7 +341,7 @@ stop_case() {   # $1 = seconds mike needs to end, $2 = seconds the script allows
     local run="$scratch/slow-$1-$2" pid
     python3 "$scratch/slow-mike.py" "$run" "$1" & pid=$!
     until [[ -s "$run.port" ]]; do sleep 0.05; done
-    ( export MIKE_STOP_SECONDS="$2"
+    ( export MIKE_STOP_SECONDS="$2" MIKE_FORWARD_PORT=9987
       MIKE_PORT="$(cat "$run.port")" PORTS=("$(cat "$run.port")")
       eval "$(sed -n -e '/^stop_port() {/,/^}/p' "$root/scripts/stop-proxy.sh")"
       eval "$(sed -n -e '/^let_mike_finish /p' -e '/^for port in "${PORTS/,/^done/p' "$root/scripts/stop-proxy.sh" | sed '/^done/q')"
