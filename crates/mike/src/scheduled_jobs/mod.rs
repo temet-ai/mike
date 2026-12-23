@@ -1,3 +1,4 @@
+mod alarm;
 mod control;
 mod history;
 mod jobs;

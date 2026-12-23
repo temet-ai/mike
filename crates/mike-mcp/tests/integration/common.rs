@@ -6,8 +6,6 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{ChildStdout, Command};
 use tokio::time::timeout;
 
-pub(crate) const BINARY: &str = env!("CARGO_BIN_EXE_mike-mcp");
-
 pub(crate) fn initialize_request() -> String {
     serde_json::json!({
         "jsonrpc": "2.0",
@@ -92,7 +90,7 @@ pub(crate) async fn spawn_mcp_with_inspect(
     tokio::process::ChildStdin,
     BufReader<ChildStdout>,
 )> {
-    let mut child = Command::new(BINARY)
+    let mut child = Command::new(crate::mcp_program::mcp_program()?)
         .env("MIKE_INSPECT_URL", inspect_url)
         .env("RUST_LOG", "warn")
         .stdin(Stdio::piped())

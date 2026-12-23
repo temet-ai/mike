@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT page.turn_id AS \"turn_id!\",\n       s.session_uuid AS session_id,\n       s.title AS session_title,\n       page.project_id AS \"project_id!\",\n       p.project_path,\n       page.at AS \"at!\",\n       r.last_user_message AS opening,\n       page.missing AS \"missing!\"\n  FROM (SELECT t.id AS turn_id,\n               t.session_id,\n               t.project_id,\n               t.start_request_id,\n               t.created_at AS at,\n               t.final_assistant_text AS missing\n          FROM memory.turn_facts f\n          JOIN memory.operator_turns t ON t.id = f.operator_turn_id\n         WHERE f.finish_check = 'found'\n           AND t.created_at >= $1\n           AND t.created_at < $2\n           AND ($3::bigint IS NULL OR t.project_id = $3)\n           AND ($4::bigint IS NULL OR (t.created_at, t.id) < (\n                SELECT b.created_at, b.id FROM memory.operator_turns b WHERE b.id = $4))\n         ORDER BY t.created_at DESC, t.id DESC\n         LIMIT $5) page\n  JOIN sessions.sessions s ON s.id = page.session_id\n  JOIN projects.projects p ON p.id = page.project_id\n  JOIN requests.requests r ON r.id = page.start_request_id\n ORDER BY page.at DESC, page.turn_id DESC\n",
+  "query": "SELECT page.turn_id AS \"turn_id!\",\n       s.session_uuid AS session_id,\n       s.title AS session_title,\n       page.project_id AS \"project_id!\",\n       p.project_path,\n       page.at AS \"at!\",\n       r.last_user_message AS opening,\n       page.whole_turn AS \"missing!\"\n  FROM (SELECT t.id AS turn_id,\n               t.session_id,\n               t.project_id,\n               t.start_request_id,\n               t.created_at AS at,\n               t.final_assistant_text AS whole_turn\n          FROM memory.turn_facts f\n          JOIN memory.operator_turns t ON t.id = f.operator_turn_id\n         WHERE f.finish_check = 'found'\n           AND t.created_at >= $1\n           AND t.created_at < $2\n           AND ($3::bigint IS NULL OR t.project_id = $3)\n           AND ($4::bigint IS NULL OR (t.created_at, t.id) < (\n                SELECT b.created_at, b.id FROM memory.operator_turns b WHERE b.id = $4))\n         ORDER BY t.created_at DESC, t.id DESC\n         LIMIT $5) page\n  JOIN sessions.sessions s ON s.id = page.session_id\n  JOIN projects.projects p ON p.id = page.project_id\n  JOIN requests.requests r ON r.id = page.start_request_id\n ORDER BY page.at DESC, page.turn_id DESC\n",
   "describe": {
     "columns": [
       {
@@ -112,5 +112,5 @@
       true
     ]
   },
-  "hash": "70414ca0b402059de865ea30b981e68c5cbffd85ce433d4d29cc6ae6cbc50387"
+  "hash": "424e89e622342f9cf1e0346ebb79be70575d24affa578f5245c2654fa39d90e2"
 }

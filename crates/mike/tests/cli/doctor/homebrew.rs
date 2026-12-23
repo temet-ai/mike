@@ -8,8 +8,9 @@ use serde_json::{Value, json};
 fn prepare_mike(prefix: &Path) -> Result<PathBuf> {
     let binary = prefix.join("Cellar/mike/1.0/bin/mike");
     std::fs::create_dir_all(binary.parent().context("mike parent")?)?;
-    if std::fs::hard_link(env!("CARGO_BIN_EXE_mike"), &binary).is_err() {
-        std::fs::copy(env!("CARGO_BIN_EXE_mike"), &binary)?;
+    let built = crate::mike_program::mike_program()?;
+    if std::fs::hard_link(&built, &binary).is_err() {
+        std::fs::copy(&built, &binary)?;
     }
     Ok(binary)
 }

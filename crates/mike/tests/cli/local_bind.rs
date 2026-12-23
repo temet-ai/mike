@@ -8,7 +8,7 @@ fn local_bind_policy_refuses_every_remote_listener_before_database_startup() -> 
         ("--inspect-listen-addr", "192.0.2.1:0"),
         ("--spa-bind", "[::]:0"),
     ] {
-        let output = Command::new(env!("CARGO_BIN_EXE_mike"))
+        let output = Command::new(crate::mike_program::mike_program()?)
             .args([flag, address, "serve"])
             .env_clear()
             .env("HOME", home.path())
@@ -31,7 +31,7 @@ fn local_bind_policy_refuses_every_remote_listener_before_database_startup() -> 
 fn local_bind_compatibility_escape_is_explicit_and_printed() -> anyhow::Result<()> {
     let home = tempfile::tempdir()?;
     for (value, expected) in [("0", "false"), ("1", "true")] {
-        let output = Command::new(env!("CARGO_BIN_EXE_mike"))
+        let output = Command::new(crate::mike_program::mike_program()?)
             .args([
                 "--unsupported-allow-remote-listeners",
                 value,

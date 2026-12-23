@@ -301,3 +301,27 @@ export function workerStatusJobs(now: number = NOW_DAY): ScheduledJob[] {
 	});
 	return [...roleJobs, ...workerJobs];
 }
+
+/** A run that did its work and raised alarms, with the text the server sends for it. */
+function alarmed(finished: string, code: number, tail: readonly string[]): Partial<ScheduledJob> {
+	return {
+		state: 'ok',
+		last_exit_code: code,
+		last_output_tail: tail.join('\n'),
+		detail: `The latest run, finished ${finished}, raised an alarm (exit code ${code}) and still wrote its report. Alarm output: ${tail.join('; ')}`,
+		fix: 'Read the alarm lines in the detail, then run the script by hand in /srv/mike for the full report.'
+	};
+}
+
+/** The learning promotion left alone a file it generates, because someone edited it. */
+export const HAND_EDITED: Partial<ScheduledJob> = alarmed('2026-11-13 03:33 UTC', 3, [
+	'edited by hand: /home/op/mike/.claude/rules/mike-lessons.md',
+	'full report: ~/.local/state/mike-learning-promotion/latest.json'
+]);
+
+/** The usage audit found a rule that stopped applying and an open metrics alarm. */
+export const DEAD_RULES: Partial<ScheduledJob> = alarmed('2026-11-08 06:04 UTC', 1, [
+	'filter rule "Shortens the tool list" has not applied since 6 Nov',
+	"1 alarm about mike's own judges is open, since 2 Nov 2026 — see /settings/workers",
+	'full report: /home/op/.local/state/mike-audit/2026-11-08.txt'
+]);

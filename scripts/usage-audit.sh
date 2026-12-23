@@ -108,11 +108,15 @@ eval_section() {
 
 eval_alarms() {
   eval_present || return 0
-  while IFS=$'\t' read -r kind subject first_seen; do
-    [ -n "$kind" ] || continue
-    alarms+=("eval: $kind $subject open since $first_seen — see /settings/workers")
-  done < <(psql "$PGURL" -P pager=off -At -F $'\t' --no-psqlrc -v ON_ERROR_STOP=1 -c "SELECT kind, subject, first_seen_at
-      FROM eval.alarms WHERE cleared_at IS NULL AND acknowledged_at IS NULL ORDER BY first_seen_at;")
+  # One line for all of them: the page it points at says each one in words and lets it be answered.
+  local open oldest
+  IFS=$'\t' read -r open oldest < <(psql "$PGURL" -P pager=off -At -F $'\t' --no-psqlrc -v ON_ERROR_STOP=1 -c "SELECT count(*), to_char(min(first_seen_at), 'FMDD Mon YYYY')
+      FROM eval.alarms WHERE cleared_at IS NULL AND acknowledged_at IS NULL;")
+  case "${open:-0}" in
+    0) ;;
+    1) alarms+=("1 alarm about mike's own judges is open, since $oldest — see /settings/workers") ;;
+    *) alarms+=("$open alarms about mike's own judges are open, the oldest since $oldest — see /settings/workers") ;;
+  esac
   local enabled
   enabled=$(qs "SELECT coalesce((SELECT value::text FROM config.settings WHERE key = 'eval.rollup.enabled'), 'true')")
   if [ "$enabled" = "false" ]; then
@@ -291,16 +295,30 @@ if awk -v a="$mean_ctx" -v b="$CONTEXT_MEAN_MAX" 'BEGIN{exit !(a+0 > b+0)}'; the
   alarms+=("mean context ${mean_ctx}k exceeds ${CONTEXT_MEAN_MAX}k per request — sessions are running too long")
 fi
 
-dead=$(qs "SELECT count(*) FROM rules.rules r
-    WHERE r.enabled AND NOT EXISTS (
-      SELECT 1 FROM requests.system_prompt_firing_rules fr
-      JOIN requests.system_prompts rsp ON rsp.id = fr.request_system_prompt_id
-      JOIN requests.requests q ON q.id = rsp.request_id
-      WHERE fr.filter_rule_id = r.id AND q.created_at >= '$SINCE')
-      AND r.updated_at < now() - interval '24 hours';")
-if [ "${dead:-0}" -gt 0 ]; then
-  alarms+=("$dead enabled steering rule(s) never fired — anchors likely stale")
-fi
+# A filter rule that stopped applying is named once, in the first audit whose window it is missing
+# from: Claude Code no longer sends the sentence it looks for, or no session ran on the model that
+# has it. The window of the audit before this one starts at quiet_from.
+previous="$(find "$OUT_DIR" -maxdepth 1 -name '20??-??-??.txt' ! -name "$STAMP.txt" | sort | tail -n1)"
+previous="$(basename "${previous:-$SINCE}" .txt)"
+quiet_from="date '$previous' - $DAYS"
+while IFS=$'\t' read -r title since what; do
+  [ -n "$title" ] || continue
+  alarms+=("filter rule \"$title\" $what $since")
+done < <(psql "$PGURL" -P pager=off -At -F $'\t' --no-psqlrc -v ON_ERROR_STOP=1 -c "WITH applied AS (
+    SELECT fr.filter_rule_id, max(q.created_at) AS last_at
+      FROM requests.requests q
+      JOIN requests.system_prompts rsp ON rsp.request_id = q.id
+      JOIN requests.system_prompt_firing_rules fr ON fr.request_system_prompt_id = rsp.id
+     WHERE q.created_at >= $quiet_from
+     GROUP BY 1)
+    SELECT regexp_replace(coalesce(r.title, left(r.value, 80)), '\\s+', ' ', 'g'),
+           to_char(greatest(a.last_at, r.updated_at), 'FMDD Mon'),
+           CASE WHEN a.last_at > r.updated_at THEN 'has not applied since' ELSE 'has not applied since it was changed on' END
+      FROM rules.rules r LEFT JOIN applied a ON a.filter_rule_id = r.id
+     WHERE r.enabled AND r.deleted_at IS NULL
+       AND greatest(a.last_at, r.updated_at) >= $quiet_from
+       AND greatest(a.last_at, r.updated_at) < date '$SINCE'
+     ORDER BY 1;")
 
 while IFS=$'\t' read -r lane_day lane_n; do
   [ -n "$lane_day" ] || continue

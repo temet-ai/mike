@@ -42,7 +42,7 @@ async fn owned_root_fixture(
     id: i64,
     session: Uuid,
 ) -> anyhow::Result<tokio::process::Child> {
-    let child = tokio::process::Command::new(env!("CARGO_BIN_EXE_mike"))
+    let child = tokio::process::Command::new(crate::mike_program::mike_program()?)
         .args(["fleet", "background-hook"])
         .env("MIKE_FLEET_BACKGROUND_COMMANDS", r#"["slow"]"#)
         .env_remove("CLAUDE_CODE_DISABLE_BACKGROUND_TASKS")

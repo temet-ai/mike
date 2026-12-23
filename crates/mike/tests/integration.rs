@@ -2,6 +2,8 @@
 mod anthropic_fixtures;
 #[path = "common/db_helpers.rs"]
 mod db_helpers;
+#[path = "common/mike_program.rs"]
+mod mike_program;
 #[path = "common/seed.rs"]
 mod seed;
 #[path = "common/split_crates.rs"]

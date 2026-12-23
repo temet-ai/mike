@@ -86,6 +86,15 @@ describe('parseJobsDetail', () => {
 		expect(jobs[0]!.fix).toBe('Run the script by hand.');
 	});
 
+	it('reads a run that raised an alarm as an alarm, never as failing', () => {
+		const detail =
+			'Learning promotion: The latest run, finished 2026-12-22 03:30 UTC, raised an alarm (exit code 3) and still wrote its report. Alarm output: edited by hand: /home/op/mike/.claude/rules/mike-lessons.md | Weekly usage audit: 1 run(s) in a row failed. The latest, finished 2026-12-20 06:04 UTC, exited with code 2.';
+		expect(parseJobsDetail(detail, '').map((j) => [j.name, j.status])).toEqual([
+			['Learning promotion', 'alarm'],
+			['Weekly usage audit', 'failing']
+		]);
+	});
+
 	it('reads a job this machine may not run as not admitted, whatever the reason says', () => {
 		const detail =
 			'Learning promotion: This machine may not run this job now: machine fenced. | Weekly learning audit: This machine may not run this job now: cannot serve: the last call failed with 401. Machine 0b302364-c161-47e5-8a34-62be46ac12d5 holds it.';

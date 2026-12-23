@@ -1,9 +1,12 @@
 use std::process::Command;
 
+#[path = "common/mcp_program.rs"]
+mod mcp_program;
+
 #[test]
 fn version_and_help_ignore_broken_runtime_configuration() -> anyhow::Result<()> {
     for arg in ["--version", "-V", "--help", "-h"] {
-        let output = Command::new(env!("CARGO_BIN_EXE_mike-mcp"))
+        let output = Command::new(mcp_program::mcp_program()?)
             .arg(arg)
             .env_clear()
             .env("MIKE_MCP_PROFILE", "not-a-profile")
@@ -22,7 +25,7 @@ fn version_and_help_ignore_broken_runtime_configuration() -> anyhow::Result<()> 
 #[test]
 fn metadata_options_reject_unexpected_arguments() -> anyhow::Result<()> {
     for arg in ["--version", "--help"] {
-        let output = Command::new(env!("CARGO_BIN_EXE_mike-mcp"))
+        let output = Command::new(mcp_program::mcp_program()?)
             .args([arg, "extra"])
             .env_clear()
             .output()?;
@@ -38,7 +41,7 @@ fn build_info_ignores_runtime_configuration_and_is_read_only() -> anyhow::Result
     let home = MetadataHome::new()?;
     let poison = "planted-private-value = [invalid TOML\n";
     std::fs::write(home.0.join("config.toml"), poison)?;
-    let output = Command::new(env!("CARGO_BIN_EXE_mike-mcp"))
+    let output = Command::new(mcp_program::mcp_program()?)
         .arg("--build-info")
         .env_clear()
         .env("PATH", "")
@@ -72,7 +75,7 @@ fn build_info_ignores_runtime_configuration_and_is_read_only() -> anyhow::Result
 #[test]
 fn build_info_rejects_extra_arguments_before_runtime_startup() -> anyhow::Result<()> {
     for args in [["--build-info", "serve"], ["--build-info", "--help"]] {
-        let output = Command::new(env!("CARGO_BIN_EXE_mike-mcp"))
+        let output = Command::new(mcp_program::mcp_program()?)
             .args(args)
             .env_clear()
             .env("MIKE_MCP_PROFILE", "planted-private-invalid-profile")

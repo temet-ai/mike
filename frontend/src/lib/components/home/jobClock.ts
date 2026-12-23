@@ -1,4 +1,5 @@
 import type { ScheduledJob, ScheduledJobWindow } from '$lib/api/scheduledJobs';
+import { raisedAlarm } from '$lib/scheduledJobStatus';
 import { formatSastStamp, parseIso } from '$lib/time';
 
 /** Every time on Home reads on the South African clock. */
@@ -237,12 +238,18 @@ const weekdayName = (short: string | null): string =>
 
 export interface RunStrip {
 	segments: Segment[];
-	kind: 'live' | 'complete' | 'error';
+	kind: 'live' | 'complete' | 'alarm' | 'error';
 }
 
 function minuteOfDay(ms: number): number {
 	const d = new Date(ms);
 	return d.getUTCHours() * 60 + d.getUTCMinutes() + d.getUTCSeconds() / 60;
+}
+
+/** How the last run ended; one that left no exit code did not finish. */
+function runEnd(job: ScheduledJob): RunStrip['kind'] {
+	if (raisedAlarm(job)) return 'alarm';
+	return job.last_exit_code === 0 ? 'complete' : 'error';
 }
 
 /** The run inside the 24 hours before `now`, as a strip on the axis; null when there is none. */
@@ -257,8 +264,10 @@ export function runStrip(job: ScheduledJob, now: number): RunStrip | null {
 	const finished = parseIso(job.last_finished_at);
 	const endMs = running ? now : (finished?.getTime() ?? startMs);
 	const duration = Math.max(0, (endMs - startMs) / 60_000);
-	const kind = running ? 'live' : job.last_exit_code === 0 ? 'complete' : 'error';
-	return { segments: spanSegments(minuteOfDay(startMs), duration), kind };
+	return {
+		segments: spanSegments(minuteOfDay(startMs), duration),
+		kind: running ? 'live' : runEnd(job)
+	};
 }
 
 /** The lane's accessible text, also shown in its tooltip. */
@@ -283,5 +292,6 @@ export function describeLane(job: ScheduledJob, now: number, timeZone: string): 
 	const startText = localClock(start?.getTime() ?? now, timeZone);
 	const span = finished ? `${startText}–${localClock(finished.getTime(), timeZone)}` : startText;
 	const exit = job.last_exit_code === null ? '' : `, exit ${job.last_exit_code}`;
-	return `${head} Last run ${span} ${zone}${by}${exit}.`;
+	const end = strip.kind === 'alarm' ? ', raised an alarm' : exit;
+	return `${head} Last run ${span} ${zone}${by}${end}.`;
 }

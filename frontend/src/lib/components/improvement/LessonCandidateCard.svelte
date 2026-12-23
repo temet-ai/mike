@@ -2,7 +2,8 @@
 @component
 One lesson candidate as a compact band of the Lessons list: the rule in full (click it to expand),
 Approve and Reject beside it, and a source line under it. Expanding reveals what you asked and your
-correction, both in full, plus links to the full lesson and the turn. A decided lesson stays where
+correction, both in full, plus links to the full lesson and the turn. A lesson from a session's own
+find shows that find in place of a correction, as the session's words. A decided lesson stays where
 it is and shows "Approved" or "Rejected" in the footprint the buttons held.
 -->
 <script module lang="ts">
@@ -46,16 +47,27 @@ it is and shows "Approved" or "Rejected" in the footprint the buttons held.
 		convention: 'Convention'
 	};
 
-	const REASONS: { reason: RejectReason; text: string }[] = [
-		{ reason: 'not_a_correction', text: "This wasn't something I was correcting" },
+	const isFind = $derived((candidate.foundMissing ?? null) !== null);
+	const finds = $derived(candidate.findCount ?? 0);
+	const corrections = $derived(candidate.evidenceCount - finds);
+	const REASONS = $derived<{ reason: RejectReason; text: string }[]>([
+		{
+			reason: 'not_a_correction',
+			text: isFind ? 'Nothing was left out here' : "This wasn't something I was correcting"
+		},
 		{ reason: 'too_specific', text: 'Too specific to be a general rule' },
 		{ reason: 'wrong', text: 'Just wrong' },
 		{ reason: 'other', text: 'Something else' }
-	];
+	]);
 
 	const bodyId = $derived(`lcb-body-${candidate.id}`);
 	const day = $derived(formatDay(candidate.createdAt) ?? candidate.createdAt);
-	const earlier = $derived(candidate.evidenceCount - 1);
+	const earlier = $derived(corrections - 1);
+	const counted = $derived(
+		[counting(corrections, 'correction'), counting(finds, 'find')]
+			.filter((c) => c !== '')
+			.join(', ')
+	);
 
 	let open = $state(false);
 	let rejecting = $state(false);
@@ -65,6 +77,10 @@ it is and shows "Approved" or "Rejected" in the footprint the buttons held.
 	let rowError = $state<string | null>(null);
 
 	const locked = $derived(busy || saving !== null);
+
+	function counting(n: number, word: string): string {
+		return n > 0 ? `${n} ${word}${n === 1 ? '' : 's'}` : '';
+	}
 
 	function toggle(): void {
 		open = !open;
@@ -157,23 +173,23 @@ it is and shows "Approved" or "Rejected" in the footprint the buttons held.
 		</div>
 	</div>
 	<p class="lcb-src">
-		<span class="lcb-kind">{KIND_WORD[candidate.kind]}</span>
+		{#if !isFind}
+			<span class="lcb-kind">{KIND_WORD[candidate.kind]}</span>
+		{/if}
 		{#if candidate.source === 'directive'}
 			<span>· from a directive you approved</span>
 		{:else if showSession}
 			<span>
-				· from your reply in <a class="lcb-link" href={candidate.sessionHref}>
+				{isFind ? 'Left out in' : '· from your reply in'}
+				<a class="lcb-link" href={candidate.sessionHref}>
 					{candidate.sessionTitle}
 				</a>
 			</span>
 		{:else}
-			<span>· from your reply</span>
+			<span>{isFind ? 'Left out by a session' : '· from your reply'}</span>
 		{/if}
 		<span>· {day}</span>
-		<span class="lcb-count">
-			{candidate.evidenceCount}
-			{candidate.evidenceCount === 1 ? 'correction' : 'corrections'}
-		</span>
+		<span class="lcb-count">{counted}</span>
 	</p>
 	{#if open}
 		<div class="lcb-body" id={bodyId} transition:disclose>
@@ -222,14 +238,20 @@ it is and shows "Approved" or "Rejected" in the footprint the buttons held.
 						<p class="lcb-quote">{candidate.askText}</p>
 					</EvalQuote>
 				{/if}
-				<EvalQuote
-					who="you"
-					key
-					heading={earlier > 0 ? 'Your latest correction' : 'Your correction'}
-				>
-					<p class="lcb-quote">{candidate.correctingQuote}</p>
-				</EvalQuote>
-				{#if earlier > 0}
+				{#if isFind}
+					<EvalQuote who="claude" key heading="What the session found missing">
+						<p class="lcb-quote">{candidate.foundMissing}</p>
+					</EvalQuote>
+				{:else}
+					<EvalQuote
+						who="you"
+						key
+						heading={earlier > 0 ? 'Your latest correction' : 'Your correction'}
+					>
+						<p class="lcb-quote">{candidate.correctingQuote}</p>
+					</EvalQuote>
+				{/if}
+				{#if !isFind && earlier > 0}
 					<p class="lcb-earlier">
 						{earlier}
 						{earlier === 1 ? 'earlier correction backs' : 'earlier corrections back'} this rule — see

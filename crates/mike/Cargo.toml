@@ -109,7 +109,6 @@ uuid = { workspace = true }
 mike = { path = ".", features = ["test-seams"] }
 futures = "0.3"
 libc = "0.2"
-insta = { version = "1", features = ["json"] }
 proptest = "1"
 proptest-derive = "0.9"
 proc-macro2 = "1"

@@ -235,19 +235,39 @@ cx_mbx_slot() {
   printf 'mbx-%s\n' "$number"
 }
 
-# cx_mbx_enter_slot <dir>: called when the build's turn has come, so that builds waiting for each
-# other share one directory. Takes the build directory by writing this process id into its
+# cx_mbx_enter_slot <repo_root>: called when the build's turn has come, so that builds waiting for
+# each other share one directory. Takes the build directory by writing this process id into its
 # .cx-builder; two that get here in the same instant may share one, and the second then waits for
-# the first. The compiler's saved work belongs to the checkout, not to the directory, and holds
-# the first directory's path: a build in another one keeps none, or it would replace that work.
+# the first.
+#
+# It then decides whether mbx compiles from the compiler's saved work. A build that does keeps what
+# it compiles out of the shared store. So the first build in a new directory, and the first after
+# main was taken in, goes without: the next checkout of that commit restores it. The saved work
+# belongs to the checkout and holds the first directory's path, so a build in another directory
+# goes without it too, or it would replace it.
 cx_mbx_enter_slot() {
   local slot
-  slot="$(cx_mbx_slot "$1")"
-  export CARGO_TARGET_DIR="$1/$slot"
-  [[ "$slot" == mbx-1 ]] || export MBX_LEARNED_INCREMENTAL=0
+  slot="$(cx_mbx_slot "$1/target")"
+  export CARGO_TARGET_DIR="$1/target/$slot"
+  if [[ -n "${CX_MBX_LEARNED_BY_RULE:-}" ]]; then
+    CX_MBX_BASE="$(git -C "$1" merge-base HEAD origin/main 2>/dev/null || echo unknown)"
+    MBX_LEARNED_INCREMENTAL=0
+    if [[ "$slot" == mbx-1 && "$(cat "$CARGO_TARGET_DIR/.cx-base" 2>/dev/null)" == "$CX_MBX_BASE" ]]; then
+      MBX_LEARNED_INCREMENTAL=1
+    fi
+    export MBX_LEARNED_INCREMENTAL
+  fi
   mkdir -p "$CARGO_TARGET_DIR"
   printf '%s\n' "$$" > "$CARGO_TARGET_DIR/.cx-builder"
   cx_prune_stale_mbx_slots "$CARGO_TARGET_DIR"
+}
+
+# cx_mbx_leave_slot <exit status>: writes down which commit of main the directory is built at, when
+# everything compiled: tests that failed (nextest's 100) did, and a compile error (101) did not.
+cx_mbx_leave_slot() {
+  if [[ -n "${CX_MBX_BASE:-}" && ( "$1" == 0 || "$1" == 100 ) ]]; then
+    printf '%s\n' "$CX_MBX_BASE" > "$CARGO_TARGET_DIR/.cx-base"
+  fi
 }
 
 # cx_prune_stale_mbx_slots <build_dir>: stamps <build_dir> as used now, then removes
@@ -277,27 +297,6 @@ cx_prune_stale_mbx_slots() {
     nohup rm -rf "$gone" >/dev/null 2>&1 &
   done
   return 0
-}
-
-# cx_mbx_share_main <repo_root> <build_dir>: lets other checkouts restore what this one is about
-# to compile, when it is the first build in <build_dir> or the first since the checkout took
-# main in. mbx notes which sources it last compiled for each crate, and a crate whose sources
-# differ from its note is an edit: compiled from the saved work and kept out of the shared
-# store. That is right for an edit, but another checkout of the same main would then compile
-# everything again. A crate without a note is a first compile, which mbx also starts from the
-# saved work and does store, so this removes the checkout's notes and leaves the saved work.
-# mbx has no setting for it. If a later mbx keeps its notes elsewhere, nothing is removed and
-# only the sharing is lost; scripts/test-cx-saved-work fails then.
-cx_mbx_share_main() {
-  local root="$1" dir="$2" main checkout
-  main="$(env -u GIT_DIR -u GIT_WORK_TREE git -C "$root" merge-base HEAD origin/main 2>/dev/null || true)"
-  [[ -f "$dir/.cx-main" && "$(cat "$dir/.cx-main")" == "$main" ]] && return 0
-  root="$(cd "$root" && pwd -P)"
-  for checkout in "$MBX_CACHE_DIR"/incremental/*/checkout.json; do
-    grep -qF "\"workspace_root\":\"$root\"" "$checkout" 2>/dev/null || continue
-    rm -f "$(dirname "$checkout")"/blake3/*.json
-  done
-  printf '%s\n' "$main" >"$dir/.cx-main"
 }
 
 # cx_device <path>: the device and mount point of the filesystem that holds <path>,
@@ -427,13 +426,25 @@ prepare_mbx_build_cache() {
       export MBX_GC_MIN_FREE_SIZE=60GiB
     fi
   fi
-  # mbx saves the compiler's work on every workspace crate this checkout compiles, from the
-  # first build on (2.1.0 and later), and compiles a changed crate from it. cx_mbx_share_main
-  # below decides which of those builds other checkouts can restore. The size limit holds the
-  # saved work of all checkouts together, the least recently used going first; its age is left
-  # to mbx (30 days), so a checkout still has its saved work after a break.
-  export MBX_LEARNED_INCREMENTAL="${MBX_LEARNED_INCREMENTAL:-1}"
-  export MBX_GC_INCREMENTAL_MAX_SIZE="${MBX_GC_INCREMENTAL_MAX_SIZE:-20GiB}"
+  # The first build in a new directory goes to the shared store whole, so the next checkout of
+  # the same commit restores it. After that someone is editing here: a workspace crate whose
+  # source changed compiles incrementally in this directory and stays out of the store. Without
+  # it every edited line recompiles its whole crate. The limits keep that state from filling
+  # the disk. scripts/cx decides again when its build starts (cx_mbx_enter_slot).
+  if [[ -z "${MBX_LEARNED_INCREMENTAL:-}" ]]; then
+    CX_MBX_LEARNED_BY_RULE=1
+    MBX_LEARNED_INCREMENTAL=0
+    [[ -e "$dir/.rustc_info.json" ]] && MBX_LEARNED_INCREMENTAL=1
+  fi
+  export MBX_LEARNED_INCREMENTAL
+  # The compiler's saved work of all checkouts together, and the least recently used checkout goes
+  # first. omit's deploy checkout holds about 6 GiB of it and a worktree up to 10.
+  if [[ -z "${MBX_GC_INCREMENTAL_MAX_SIZE:-}" ]]; then
+    MBX_GC_INCREMENTAL_MAX_SIZE=20GiB
+    [[ "$MBX_CACHE_DIR" == /mnt/data/* ]] && MBX_GC_INCREMENTAL_MAX_SIZE=40GiB
+  fi
+  export MBX_GC_INCREMENTAL_MAX_SIZE
+  export MBX_GC_INCREMENTAL_MAX_AGE="${MBX_GC_INCREMENTAL_MAX_AGE:-3d}"
   # Workspace crates such as mike-base embed their checkout path (query_file! .sql
   # paths), so a recompile in another checkout gives different bytes and every crate
   # above it misses. Sharing the workspace root makes those bytes the same everywhere.

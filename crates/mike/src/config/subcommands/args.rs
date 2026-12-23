@@ -237,6 +237,29 @@ pub struct InterjectionsBackfillArgs {
 }
 
 #[derive(Debug, Clone, Args)]
+pub struct FinishCheckLessonsArgs {
+    #[arg(
+        long,
+        default_value_t = 200,
+        help = "Read at most this many finds, oldest first, from the last 30 days. Each takes up to two paid model calls, which the hourly call limit in Settings does not hold back"
+    )]
+    pub limit: i64,
+    #[arg(
+        long,
+        help = "Print the whole text of what each session found missing under its rule"
+    )]
+    pub texts: bool,
+    #[arg(long, help = "Print JSON, always with the whole texts")]
+    pub json: bool,
+    #[arg(
+        long,
+        value_name = "FILE",
+        help = "Write which turn and session each numbered find is from to this new file. They are never printed"
+    )]
+    pub sessions: Option<std::path::PathBuf>,
+}
+
+#[derive(Debug, Clone, Args)]
 pub struct DossierRenderArgs {
     #[arg(long, required_unless_present = "e_parity")]
     pub session: Option<String>,

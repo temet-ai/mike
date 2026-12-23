@@ -28,63 +28,17 @@ Storybook, the interactive workbench at `:6006`, is the systemd user unit `mike-
 
 ## Builds and the shared cache
 
-`scripts/cx` builds through mbx (2.5.1) into `target/mbx-1`, whatever the session. mbx keeps two things:
+`scripts/cx` builds through mbx into `target/mbx-1`, the same directory for every session in a
+checkout, so a new session goes on from the compiler's saved work of the last one. While a build runs
+there, another one takes `target/mbx-2`.
 
-- **The shared store.** The first build in a build directory, and the first build after you take main
-  in, go to the store. Another checkout of the same commit restores them instead of compiling.
-- **The saved work of each checkout.** mbx keeps the compiler's incremental state for each workspace
-  crate that the checkout compiled, and compiles a changed crate from it, also in a new session.
+The first build in a checkout, and the first after main was taken in, compiles whole crates into the
+shared store, and another checkout at the same commit restores them instead of compiling. In every
+other build, a crate you edited compiles from the saved work and stays in this checkout, and the rest
+comes from the store.
 
-A build of your own edits stays in your checkout and is not stored.
-
-**The build directory must keep its path.** mbx passes it to rustc for every crate with a build script,
-and rustc drops all of a crate's saved work when an argument differs. For the same reason a crate must
-not read a generated file from `OUT_DIR` when it can read a `cargo::rustc-env` value.
-
-**Two builds at the same time in one checkout.** A build that finds another one running takes
-`target/mbx-2`. It does not wait and does not touch the saved work, so it compiles the changed crates from
-scratch. Builds that wait for each other at the build gate share `target/mbx-1`. Each build removes the
-`target/mbx-*` directories that nothing was built in for six hours, those of old sessions
-(`target/mbx-<session>`) too.
-
-**What is still compiled from scratch, or nearly:**
-
-- A crate that this checkout restored and has never compiled, at its first change.
-- Most of the workspace after a merge that adds or changes types in a low crate such as `mike-base`, as most
-  merges do. rustc finds the saved work but has to redo almost all of it, with plain Cargo too: `mike-launch`
-  takes 36 s after #841 and 40 s from nothing. So the build of every test after taking in #841 takes 889 s
-  against 1,071 s from scratch, and no cache setting gets it under half. A one-word edit in a new session takes 101 s.
-- Everything with an mbx older than 2.1.0.
-
-**Is the saved work used? Do not go by mbx's count.** `private_state_existing_compilations` in its report,
-which it describes as compilations started from saved work, says only that there was some. It counts a
-crate also when rustc then ignored the work and compiled everything. Look at one of these instead:
-
-- The seconds the crate takes (`scripts/cx check -p <crate> --timings`) against those of its first build.
-- rustc's own word. Point `RUSTC` at a script with the lines below, build, make an edit and build again. The
-  second build must not print `completely ignoring cache`. The first always does, because the script itself
-  changes the arguments.
-
-  ```sh
-  #!/usr/bin/env bash
-  case " $* " in *incremental=*) export RUSTC_BOOTSTRAP=1; set -- "$@" -Zincremental-info ;; esac
-  exec "$(rustup which rustc)" "$@"
-  ```
-
-`scripts/test-cx-saved-work` asks rustc this way. Run it with a new mbx before the machines get it.
-
-mbx removes saved work in two cases:
-
-- **The disk is short.** With less free than `MBX_GC_MIN_FREE_SIZE` mbx removes the saved work
-  **first**, however new it is, and then the store. Every build then starts from scratch, so look at the
-  free disk when builds are slow again. The limit is 20 GiB on the Mac, 60 GiB on
-  omit and mbx's own elsewhere (10% of the disk, from 5 to 50 GiB). `$MBX_CACHE_DIR/actions/gc/v1/last-sweep-report`
-  says what was removed and why.
-- **The saved work of all checkouts together is over 20 GiB** (`MBX_GC_INCREMENTAL_MAX_SIZE`). The least
-  recently used goes first. A build of every crate's tests keeps about 10 GB, so that is two such checkouts.
-
-[`scripts/mbx-trial/README.md`](../scripts/mbx-trial/README.md#22-december-2026-the-first-build-after-a-break)
-has the measurements.
+The saved work of all checkouts together is kept under 20 GiB (40 on omit) and for three days
+(`MBX_GC_INCREMENTAL_MAX_SIZE`, `MBX_GC_INCREMENTAL_MAX_AGE`).
 
 Another build profile for our own machines was measured on 22 December 2026 and not adopted: none
 brought a one-line change under a third of its compile time without slowing requests by more than
@@ -147,7 +101,7 @@ Test builds hold no migrations. A test that needs them reads the `.sql` files of
 
 On Linux, Docker Desktop excepted, `up.sh` runs the container on the machine's own network, bound to 127.0.0.1: the port proxy took a tenth of the CPU of a run.
 
-**Test executables are linked at a fixed address** on Linux (`crates/test_executable.rs`, called by the shared build script `crates/query_files.rs` for every crate without a `src/main.rs`). Every test is a process of its own, and a position-independent debug executable spends half of its start on 142,000 relocations. Shipped binaries are not affected.
+**Test executables are linked at a fixed address** on GitHub's Linux runners only (`crates/test_executable.rs`, called by the shared build script `crates/query_files.rs` for every crate without a `src/main.rs`). Every test is a process of its own, and a position-independent debug executable spends half of its start on 142,000 relocations. Shipped binaries are not affected. mbx keeps no saved work for a compile with a linker argument, so at a desk it made each edit of `mike-features` take 56 s instead of 33.
 
 The schema checksum test compares the migrations to `crates/mike/tests/schema/migration-baseline.json`, frozen at source `3cadea314`. Existing migration versions keep their checksum.
 

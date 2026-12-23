@@ -170,10 +170,7 @@ source "$script_dir/lib/sha256.sh"
 [[ -n "$cx_class" ]] && heavy_build_acquire "$cx_class" "scripts/cx $*"
 # Builds that run at the same time each have their own target/mbx-<number>; the ones beside
 # this one that no build has touched for six hours are removed.
-[[ -n "${CX_MBX_AUTO_SLOT:-}" ]] && cx_mbx_enter_slot "$repo_root/target"
-if [[ "$CX_CACHE_MODE" == mbx && "$MBX_LEARNED_INCREMENTAL" == 1 ]]; then
-  cx_mbx_share_main "$repo_root" "$CARGO_TARGET_DIR"
-fi
+[[ -n "${CX_MBX_AUTO_SLOT:-}" ]] && cx_mbx_enter_slot "$repo_root"
 guard_build_enter
 trap 'guard_build_leave; heavy_build_release' EXIT
 
@@ -182,6 +179,7 @@ set +e
 status=$?
 set -e
 
+[[ -n "${CX_MBX_AUTO_SLOT:-}" ]] && cx_mbx_leave_slot "$status"
 guard_build_leave
 heavy_build_release
 trap - EXIT

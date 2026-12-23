@@ -1,3 +1,4 @@
+pub mod finish_checks;
 pub mod interjections;
 pub mod queue;
 pub mod source;
@@ -13,6 +14,7 @@ use crate::lesson_shape::Assessment;
 use crate::store::persistence::PersistError;
 use crate::store::persistence::change_log::{NewChange, append_change_in};
 use crate::store::persistence::operator_turns::vector_to_text_literal;
+use finish_checks::{FromFinds, take_waiting_finds};
 pub use source::ProposalSource;
 
 #[derive(Debug, thiserror::Error)]
@@ -50,7 +52,7 @@ impl CorrectionCandidate {
     pub fn is_confident(&self, min_confidence: f32) -> bool {
         match self.source {
             ProposalSource::Verdict(_) => self.confidence >= min_confidence,
-            ProposalSource::Interjection { .. } => true,
+            ProposalSource::Interjection { .. } | ProposalSource::FinishCheck(_) => true,
         }
     }
 }
@@ -73,8 +75,8 @@ pub async fn insert_evidence(
     let id = sqlx::query_scalar!(
         "INSERT INTO memory.lesson_proposal_evidence
             (lesson_id, verdict_id, operator_turn_id, similar_corrections, model, cost_usd, generation_id, reason,
-             interjection_id)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+             interjection_id, finish_check_turn_id)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
             ON CONFLICT (verdict_id) DO UPDATE
             SET lesson_id = EXCLUDED.lesson_id, similar_corrections = EXCLUDED.similar_corrections,
                 model = EXCLUDED.model, cost_usd = EXCLUDED.cost_usd,
@@ -93,6 +95,7 @@ pub async fn insert_evidence(
         ev.generation_id,
         ev.reason,
         ev.source.interjection_id(),
+        ev.source.finish_check_turn_id(),
     )
     .fetch_one(&mut *conn)
     .await?;
@@ -108,10 +111,12 @@ async fn settle_source(
     sqlx::query!(
         "UPDATE memory.lesson_proposal_jobs
          SET status = CASE WHEN $2::bigint IS NULL THEN 'rejected' ELSE 'applied' END,
-             updated_at = NOW() WHERE verdict_id = $1 OR interjection_id = $3",
+             updated_at = NOW()
+         WHERE verdict_id = $1 OR interjection_id = $3 OR finish_check_turn_id = $4",
         source.verdict_id(),
         lesson_id,
         source.interjection_id(),
+        source.finish_check_turn_id(),
     )
     .execute(&mut *conn)
     .await?;
@@ -145,6 +150,7 @@ pub struct NewCandidateLesson<'a> {
     pub embedding_model: &'a str,
     pub shape: Option<&'a Assessment>,
     pub relations: &'a [PlannedRelation],
+    pub from_finds: Option<FromFinds<'a>>,
     pub placement: Option<PlacementWrite<'a>>,
 }
 
@@ -203,9 +209,10 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
             let mut tx = self.pool.begin().await?;
             let job =
                 crate::scoped_work::execution::lock_current(&mut tx, "lesson_proposer").await?;
-            if placed_project(&mut tx, ev.operator_turn_id)
-                .await?
-                .is_none()
+            if ev.source.waits_for_a_project()
+                && placed_project(&mut tx, ev.operator_turn_id)
+                    .await?
+                    .is_none()
             {
                 return Ok(None);
             }
@@ -235,7 +242,11 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
             let vec_literal = vector_to_text_literal(new.embedding);
             let mut tx = self.pool.begin().await?;
             crate::scoped_work::execution::lock_current(&mut tx, "lesson_proposer").await?;
-            let Some(project_id) = placed_project(&mut tx, evidence.operator_turn_id).await? else {
+            let placed = match new.from_finds {
+                Some(finds) => Some(finds.reach.project_id),
+                None => placed_project(&mut tx, evidence.operator_turn_id).await?,
+            };
+            let Some(project_id) = placed else {
                 return Ok(None);
             };
             let lesson_id = sqlx::query_scalar!(
@@ -243,13 +254,14 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                     (project_id, kind_id, text, text_sha256, stage_id, source_turn_id, source_id,
                      session_id, request_id, embedding, embedding_model, embedded_at,
                      placement_id, placement_covered_by, placement_reason, placed_at,
-                     audience, audience_role)
+                     audience, audience_role, topic)
                  SELECT $1::bigint, lk.id, $3::text, $4::bytea, ls.id, $5::bigint, lsrc.id,
                         $6::bigint, $7::bigint, $8::text::vector, $9::text, NOW(),
                         lp.id, CASE WHEN lp.id IS NULL THEN NULL ELSE $11::text END,
                         CASE WHEN lp.id IS NULL THEN NULL ELSE $12::text END,
                         CASE WHEN lp.id IS NULL THEN NULL ELSE NOW() END,
-                        CASE WHEN $13::text IS NULL THEN NULL ELSE 'stage_role' END, $13::text
+                        CASE WHEN $13::text IS NULL THEN NULL ELSE 'stage_role' END, $13::text,
+                        $14::text
                    FROM memory.lesson_kinds lk
                   CROSS JOIN memory.lesson_stages ls
                   CROSS JOIN memory.lesson_sources lsrc
@@ -269,6 +281,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                 new.placement.and_then(|p| p.covered_by),
                 new.placement.map(|p| p.reason),
                 evidence.source.stage_role(),
+                new.from_finds.and_then(FromFinds::topic),
             )
             .fetch_one(&mut *tx)
             .await?;
@@ -279,6 +292,9 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                 insert_shape_finding(&mut tx, lesson_id, assessment, true).await?;
             }
             insert_planned_relations(&mut tx, lesson_id, ev.model, new.relations).await?;
+            if let Some(finds) = new.from_finds {
+                take_waiting_finds(&mut tx, lesson_id, finds.others).await?;
+            }
             tx.commit().await?;
             Ok(Some(lesson_id))
         })

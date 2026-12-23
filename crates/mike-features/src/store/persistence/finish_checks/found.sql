@@ -5,13 +5,13 @@ SELECT page.turn_id AS "turn_id!",
        p.project_path,
        page.at AS "at!",
        r.last_user_message AS opening,
-       page.missing AS "missing!"
+       page.whole_turn AS "missing!"
   FROM (SELECT t.id AS turn_id,
                t.session_id,
                t.project_id,
                t.start_request_id,
                t.created_at AS at,
-               t.final_assistant_text AS missing
+               t.final_assistant_text AS whole_turn
           FROM memory.turn_facts f
           JOIN memory.operator_turns t ON t.id = f.operator_turn_id
          WHERE f.finish_check = 'found'

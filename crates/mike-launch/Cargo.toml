@@ -93,7 +93,6 @@ uuid = { workspace = true }
 mike-base = { path = "../mike-base", features = ["test-seams"] }
 mike-runtime = { path = "../mike-runtime", features = ["test-seams"] }
 futures = "0.3"
-insta = { version = "1", features = ["json"] }
 proptest = "1"
 proptest-derive = "0.9"
 serial_test = { version = "4", default-features = false }

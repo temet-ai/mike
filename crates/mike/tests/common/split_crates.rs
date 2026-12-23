@@ -1,7 +1,7 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 pub fn src_roots() -> anyhow::Result<Vec<PathBuf>> {
-    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let crates = mike_base::test_paths::crate_dir().join("..");
     let map_path = crates.join("../docs/adr/0002-crate-map.json");
     let map: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&map_path)?)?;
     let packages = map["packages"]
