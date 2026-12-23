@@ -14,7 +14,12 @@ pub async fn record(
     held: HeldPolicy,
 ) -> Option<Recorded> {
     let key = req.id;
-    let error = match persist.record_request(&req, held).await {
+    let attempt = persist.record_request(&req, held);
+    let recorded = match held {
+        HeldPolicy::WriteNow => attempt.await,
+        HeldPolicy::Hold | HeldPolicy::HoldForDispatch => persist.unless_away(attempt).await,
+    };
+    let error = match recorded {
         Ok(recorded) => {
             if matches!(recorded, Recorded::Written(_)) {
                 ledger::note_recorded_late(key);

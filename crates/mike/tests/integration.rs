@@ -33,6 +33,8 @@ mod config_changed_notify;
 mod create_steerer_no_agent;
 #[path = "integration/cross_session/mod.rs"]
 mod cross_session;
+#[path = "integration/database_gone_forwarding.rs"]
+mod database_gone_forwarding;
 #[path = "integration/db_listener_run.rs"]
 mod db_listener_run;
 #[path = "integration/decisions_replay_db.rs"]

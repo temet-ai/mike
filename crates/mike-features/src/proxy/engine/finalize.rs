@@ -314,7 +314,7 @@ async fn confirm_composition_alteration(
         return;
     };
     if let Err(e) = persist
-        .mark_session_prompt_alteration_used(session_id)
+        .unless_away(persist.mark_session_prompt_alteration_used(session_id))
         .await
     {
         tracing::warn!(
