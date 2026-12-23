@@ -1,5 +1,5 @@
 use crate::store::persistence::launch_repo::LaunchPersist as _;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::future::{Future, ready};
 use std::time::Duration;
 
@@ -15,10 +15,12 @@ use crate::base_state::BaseState;
 use crate::launch::brief_delivery::brief_reminder;
 use crate::store::models::{ReminderSource, SystemReminder};
 use crate::store::persistence::PersistHandle;
+use crate::store::persistence::mailbox::MailboxMessageRow;
 use crate::store::persistence::workspace::QueuedLaunchBrief;
 use crate::web_base::client_serves::by_deadline;
 
 const MAIL_CLAIM_BUDGET: Duration = Duration::from_millis(600);
+const RECORDED_MAIL_LIMIT: i64 = 16;
 
 #[derive(Debug, Serialize)]
 pub struct MailBlock {
@@ -61,19 +63,40 @@ pub async fn post_mail_claim_within(
     };
     crate::client_stages::declare_from_client(&state, &id, [crate::client_stages::MAIL]);
     let deadline = Instant::now() + budget;
-    let briefs = by_deadline(deadline, pending_briefs(persist.clone(), session))
-        .await
-        .unwrap_or_default();
+    let (briefs, recorded) = tokio::join!(
+        by_deadline(deadline, pending_briefs(persist.clone(), session)),
+        by_deadline(deadline, recorded_mail(persist.clone(), session)),
+    );
+    let briefs = briefs.unwrap_or_default();
     let job = ClaimJob {
         state: state.clone(),
         persist: persist.clone(),
         session,
         source: "mailbox",
     };
+    let mut waiting: Vec<(Uuid, SystemReminder)> = split_queue(&state, &id).await;
+    let mut seen: HashSet<Uuid> = waiting.iter().map(|(message, _)| *message).collect();
+    for (message_uuid, brief) in &briefs {
+        if seen.insert(*message_uuid) {
+            waiting.push((*message_uuid, brief_reminder(session, brief)));
+        }
+    }
+    let mut written_order = HashMap::new();
+    for (place, row) in recorded.unwrap_or_default().into_iter().enumerate() {
+        written_order.insert(row.message_uuid, place);
+        if seen.insert(row.message_uuid) {
+            waiting.push((row.message_uuid, row.to_reminder()));
+        }
+    }
+    waiting.sort_by_key(|(message_uuid, _)| {
+        let place = written_order.get(message_uuid).copied();
+        (
+            !briefs.contains_key(message_uuid),
+            place.unwrap_or(usize::MAX),
+        )
+    });
     let mut replies = Vec::new();
-    let mut seen = Vec::new();
-    for (message_uuid, reminder) in split_queue(&state, &id).await {
-        seen.push(message_uuid);
+    for (message_uuid, reminder) in waiting {
         let source = if briefs.contains_key(&message_uuid) {
             "launch_brief"
         } else {
@@ -87,25 +110,28 @@ pub async fn post_mail_claim_within(
             ready(reminder),
         ));
     }
-    for (message_uuid, brief) in briefs {
-        if seen.contains(&message_uuid) {
-            continue;
-        }
-        let reminder = ready(brief_reminder(session, &brief));
-        let source = "launch_brief";
-        replies.push(spawn_claim(
-            ClaimJob {
-                source,
-                ..job.clone()
-            },
-            reminder,
-        ));
-    }
     let mut blocks = Vec::new();
     for reply in replies {
         blocks.extend(collect(reply, deadline).await);
     }
     Ok(Json(MailClaimResponse { blocks }))
+}
+
+async fn recorded_mail(persist: PersistHandle, session: Uuid) -> Vec<MailboxMessageRow> {
+    if crate::mcp_channel::listeners().is_live(session) {
+        return Vec::new();
+    }
+    match persist
+        .launch()
+        .fetch_mail_for_drain(session, RECORDED_MAIL_LIMIT)
+        .await
+    {
+        Ok(rows) => rows,
+        Err(e) => {
+            tracing::warn!(session_id = %session, error = %e, "mail claim: reading the mail waiting in the database failed");
+            Vec::new()
+        }
+    }
 }
 
 async fn pending_briefs(persist: PersistHandle, session: Uuid) -> HashMap<Uuid, QueuedLaunchBrief> {

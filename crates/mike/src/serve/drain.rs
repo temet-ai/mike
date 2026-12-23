@@ -4,6 +4,8 @@ use tokio_util::task::TaskTracker;
 
 pub(super) const TRACKER_DRAIN_TIMEOUT: Duration = Duration::from_secs(30);
 
+pub(super) const RETRIES_TIMEOUT: Duration = Duration::from_secs(10);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum DrainOutcome {
     Completed,
@@ -18,6 +20,15 @@ pub(super) async fn drain_tracker(tracker: TaskTracker, limit: Duration) -> Drai
             unfinished_tasks: tracker.len(),
         },
     }
+}
+
+pub(super) fn none_lost(lost: usize) -> anyhow::Result<()> {
+    if lost == 0 {
+        return Ok(());
+    }
+    let message = format!("mike stopped with {lost} request(s) not recorded; they are lost");
+    tracing::error!("{message}");
+    Err(anyhow::anyhow!(message))
 }
 
 impl DrainOutcome {

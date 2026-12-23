@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT t.source_path IS NULL OR t.updated_at IS DISTINCT FROM t.parsed_at OR EXISTS (\n                SELECT 1 FROM work.thread_log l\n                 WHERE l.thread_id = t.id AND NOT jsonb_exists(COALESCE(l.data, '{}'::jsonb), 'imported_from')) AS \"touched!\"\n           FROM work.threads t WHERE t.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "touched!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "ae2a9a0ea558513a3c29276ce8e20f9dfabf4ca3fbf631904b4142938a6173fe"
+}
