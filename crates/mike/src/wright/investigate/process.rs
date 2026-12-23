@@ -80,8 +80,20 @@ fn is_bwrap(program: &Path) -> bool {
     program.file_name().is_some_and(|name| name == "bwrap")
 }
 
+fn is_our_child(pid: i32) -> bool {
+    std::fs::read_to_string(format!("/proc/{pid}/stat"))
+        .ok()
+        .and_then(|stat| parent_of(&stat))
+        .is_some_and(|parent| u32::try_from(parent) == Ok(std::process::id()))
+}
+
+fn still_shows_our_program(program: Option<&Path>, pid: i32) -> bool {
+    program.is_some() && program == std::env::current_exe().ok().as_deref() && is_our_child(pid)
+}
+
 pub(crate) fn bwrap_alive(pid: i32) -> bool {
-    [executable, first_argument]
-        .iter()
-        .any(|program| program(pid).is_some_and(|program| is_bwrap(&program)))
+    let program = executable(pid);
+    program.as_deref().is_some_and(is_bwrap)
+        || still_shows_our_program(program.as_deref(), pid)
+        || first_argument(pid).is_some_and(|argument| is_bwrap(&argument))
 }
