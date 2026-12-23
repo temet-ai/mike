@@ -1,11 +1,38 @@
+import { taggedBlocks, withoutParts } from '$lib/taggedBlocks';
+
 const TITLE_GEN_ENVELOPE_RE = /^\s*<session>([\s\S]*)<\/session>[\s\S]*$/;
 
 const RELAY_ENVELOPE_RE =
 	/^\s*<(teammate-message|agent-message)\b[^>]*>([\s\S]*?)(?:<\/\1>[\s\S]*)?$/;
 
-const REMINDER_BLOCK_RE = /<system-reminder\b[^>]*>([\s\S]*?)(?:<\/system-reminder>|$)/g;
-const CROSS_SESSION_RE = /<cross-session-message\b[^>]*>([\s\S]*?)(?:<\/cross-session-message>|$)/;
-const ANY_TAG_RE = /<\/?[a-z][a-z-]*\b[^>]*>/gi;
+/**
+ * A text without its tags. A tag runs from "<" or "</" and a name to the next ">". A name whose
+ * letters run on into a digit or "_" is no tag: `Vec<u8>` and `<session_uuid>` stay. What stands
+ * on both sides of a tag comes together once the tag is gone, so each start is looked for in the
+ * text kept so far: `<<b>i>` leaves nothing.
+ */
+function withoutTags(text: string): string {
+	const kept: string[] = [];
+	let tagStart = -1;
+	let inName = false;
+	for (const char of text) {
+		const letter = /[a-z]/i.test(char);
+		if (tagStart === -1 && letter) {
+			const bracket = kept.at(-1) === '/' ? kept.length - 2 : kept.length - 1;
+			inName = kept[bracket] === '<';
+			if (inName) tagStart = bracket;
+		} else if (tagStart !== -1 && char === '>') {
+			kept.length = tagStart;
+			tagStart = -1;
+			continue;
+		} else if (inName && !letter) {
+			inName = false;
+			if (/[0-9_]/.test(char)) tagStart = -1;
+		}
+		kept.push(char);
+	}
+	return kept.join('');
+}
 
 /**
  * A prompt that begins with a harness `<system-reminder>` wrapper: the text after the
@@ -13,11 +40,41 @@ const ANY_TAG_RE = /<\/?[a-z][a-z-]*\b[^>]*>/gi;
  * reminder's own text with its tags removed.
  */
 function unwrapReminder(raw: string): string {
-	const after = raw.replace(REMINDER_BLOCK_RE, '').trim();
+	const reminders = taggedBlocks(raw, 'system-reminder');
+	const after = withoutParts(raw, reminders).trim();
 	if (after.length > 0) return after;
-	const inner = [...raw.matchAll(REMINDER_BLOCK_RE)].map((m) => m[1] ?? '').join('\n');
-	const relayed = CROSS_SESSION_RE.exec(inner)?.[1];
-	return (relayed ?? inner).replace(ANY_TAG_RE, '').trim();
+	const inner = reminders.map((reminder) => reminder.body).join('\n');
+	const relayed = taggedBlocks(inner, 'cross-session-message')[0]?.body;
+	return withoutTags(relayed ?? inner).trim();
+}
+
+const BARE_TAG_RE =
+	/<(?:(\/)[a-z][a-z0-9-]*(?::[a-z][a-z0-9-]*)?|[a-z][a-z0-9-]*(?::[a-z][a-z0-9-]*)?(\s*\/)?)>/g;
+
+/**
+ * A prompt without the blocks the harness wrote into it: everything from an opening tag to the
+ * next closing tag, and every empty tag. An opening tag that nothing closes stays as it is.
+ */
+export function withoutTaggedText(prompt: string): string {
+	const text = withoutParts(
+		prompt,
+		taggedBlocks(prompt, 'system-reminder').filter((reminder) => reminder.closed)
+	);
+	const cuts: { from: number; to: number }[] = [];
+	let opened: { from: number; cutsBefore: number } | null = null;
+	for (const tag of text.matchAll(BARE_TAG_RE)) {
+		const to = tag.index + tag[0].length;
+		if (tag[2] !== undefined) {
+			cuts.push({ from: tag.index, to });
+		} else if (tag[1] === undefined) {
+			opened ??= { from: tag.index, cutsBefore: cuts.length };
+		} else if (opened !== null) {
+			cuts.length = opened.cutsBefore;
+			cuts.push({ from: opened.from, to });
+			opened = null;
+		}
+	}
+	return withoutParts(text, cuts);
 }
 
 export function operatorPromptText(raw: string | null | undefined): string {
