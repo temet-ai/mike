@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::state::AppState;
-use crate::store::persistence::test_support::{TestDbHandle, acquire_ephemeral_db, seed_project};
+use crate::store::persistence::test_support::{TestDb, TestDbHandle, seed_project};
 
 use super::*;
 
@@ -19,9 +19,20 @@ pub(crate) struct Fixture {
 }
 
 pub(crate) async fn fixture() -> anyhow::Result<Option<Fixture>> {
-    let Some(db) = acquire_ephemeral_db().await? else {
+    let Some(databases) = TestDb::bootstrap().await? else {
         return Ok(None);
     };
+    fixture_in(databases.acquire_shared().await?).await
+}
+
+pub(crate) async fn corpus_fixture() -> anyhow::Result<Option<Fixture>> {
+    let Some(databases) = TestDb::bootstrap().await? else {
+        return Ok(None);
+    };
+    fixture_in(databases.acquire_isolated().await?).await
+}
+
+async fn fixture_in(db: TestDbHandle) -> anyhow::Result<Option<Fixture>> {
     let handle = db.persist().await?;
     let project_path = format!("/tmp/find-text-{}", Uuid::new_v4());
     let project_id = seed_project(handle.pool(), &project_path).await?;

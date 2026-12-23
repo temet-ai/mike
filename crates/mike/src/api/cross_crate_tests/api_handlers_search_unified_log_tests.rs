@@ -17,7 +17,7 @@ async fn logged_rows(fx: &Fixture) -> anyhow::Result<Vec<(String, String, Option
 
 #[tokio::test]
 async fn text_search_with_a_caller_logs_one_row_with_the_matching_requests() -> anyhow::Result<()> {
-    let Some(mut fx) = fixture().await? else {
+    let Some(mut fx) = corpus_fixture().await? else {
         return Ok(());
     };
     for _ in 0..2 {
@@ -53,7 +53,7 @@ async fn text_search_with_a_caller_logs_one_row_with_the_matching_requests() -> 
 
 #[tokio::test]
 async fn text_search_without_a_caller_logs_no_row() -> anyhow::Result<()> {
-    let Some(mut fx) = fixture().await? else {
+    let Some(mut fx) = corpus_fixture().await? else {
         return Ok(());
     };
     fx.add_request(&json!({"system": format!("history {NEEDLE}")}).to_string())
@@ -72,7 +72,7 @@ async fn text_search_without_a_caller_logs_no_row() -> anyhow::Result<()> {
 #[tokio::test]
 async fn unscoped_text_search_with_no_match_logs_a_row_that_returned_nothing() -> anyhow::Result<()>
 {
-    let Some(fx) = fixture().await? else {
+    let Some(fx) = corpus_fixture().await? else {
         return Ok(());
     };
 
