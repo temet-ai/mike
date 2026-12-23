@@ -1,3 +1,5 @@
+use std::io::{Read as _, Write as _};
+
 use super::context::binary_copy;
 
 #[test]
@@ -22,12 +24,18 @@ fn binary_copy_is_made_once_and_older_copies_are_removed() -> anyhow::Result<()>
 #[test]
 fn binary_copy_still_works_after_the_running_file_is_deleted() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
-    let original = dir.path().join("sleep");
-    std::fs::copy("/usr/bin/sleep", &original)?;
+    let original = dir.path().join("cat");
+    std::fs::copy("/usr/bin/cat", &original)?;
     let mut child = std::process::Command::new(&original)
-        .arg("30")
-        .stdout(std::process::Stdio::null())
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
         .spawn()?;
+    let (Some(input), Some(output)) = (child.stdin.as_mut(), child.stdout.as_mut()) else {
+        anyhow::bail!("the child has no pipes");
+    };
+    input.write_all(b"started\n")?;
+    let mut echoed = [0u8; 8];
+    output.read_exact(&mut echoed)?;
     std::fs::remove_file(&original)?;
     let live = format!("/proc/{}/exe", child.id());
     let made = binary_copy(std::path::Path::new(&live), &dir.path().join("bin"));
