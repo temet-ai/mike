@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE memory.lesson_proposal_jobs\n         SET status = CASE WHEN $2::bigint IS NULL THEN 'rejected' ELSE 'applied' END,\n             updated_at = NOW()\n         WHERE verdict_id = $1 OR interjection_id = $3 OR finish_check_turn_id = $4",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b6329c5de3eeee59452b8b5e183f99bb2a85a843f54b697829d77e4e39c53af9"
+}

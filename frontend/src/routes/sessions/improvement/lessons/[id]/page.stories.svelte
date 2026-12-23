@@ -3,7 +3,11 @@
 	import { userEvent, expect, waitFor, within } from 'storybook/test';
 	import LessonDetailPage from './+page.svelte';
 	import type { LessonDetailPageData } from './+page';
-	import { LESSON_DETAIL_RAW, LESSON_DETAIL_RETIRED } from '$lib/test-support/improvementFixtures';
+	import {
+		LESSON_DETAIL_FROM_FINDS,
+		LESSON_DETAIL_RAW,
+		LESSON_DETAIL_RETIRED
+	} from '$lib/test-support/improvementFixtures';
 	import { stubFetchJsonRouter, typed, type TypedBody } from '$lib/test-support/storyFetchStubs';
 
 	const DATA: LessonDetailPageData = {
@@ -144,5 +148,22 @@
 		await expect(
 			within(retired).getByRole('link', { name: 'Read the newer lesson' })
 		).toHaveAttribute('href', '/sessions/improvement/lessons/68');
+	}}
+/>
+
+<Story
+	name="From what sessions left out"
+	args={{
+		data: { id: LESSON_DETAIL_FROM_FINDS.id, lesson: LESSON_DETAIL_FROM_FINDS, error: null }
+	}}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await expect(canvas.getByText(/Left out 2 times · proposed by the judge/)).toBeInTheDocument();
+		await expect(canvas.getByText('What the session found missing')).toBeInTheDocument();
+		await expect(canvas.getByText(/rendered it again\.$/)).toBeInTheDocument();
+		await expect(canvas.queryByText('Your correction')).not.toBeInTheDocument();
+		await expect(
+			canvas.getByRole('button', { name: 'Why the judge made this a rule' })
+		).toBeInTheDocument();
 	}}
 />

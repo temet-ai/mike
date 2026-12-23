@@ -1,0 +1,84 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT near.id AS lesson_id,\n       near.text AS \"text!\",\n       near.project_id AS \"project_id!\",\n       COALESCE(backed.projects, '{}') AS \"backed_by!\",\n       near.shared AS \"shared!\",\n       near.by_mike AS \"by_mike!\",\n       near.distance AS \"distance!\"\n  FROM (SELECT l.id, l.text, l.project_id, reach.shared, reach.by_mike,\n               (l.embedding <=> $3::text::vector)::float4 AS distance\n          FROM memory.lessons l\n          JOIN memory.lesson_sources src ON src.id = l.source_id\n         CROSS JOIN LATERAL (\n               SELECT COALESCE(l.topic, '') LIKE 'shared:%' AS shared,\n                      src.code = 'judge' AND COALESCE(l.topic, '') NOT LIKE 'verifier:%' AS by_mike) reach\n         WHERE l.archived_at IS NULL\n           AND l.agent_id IS NULL\n           AND l.audience_role IS NULL\n           AND l.embedding_model = $2\n           AND (l.embedding <=> $3::text::vector) <= $4\n           AND (l.project_id = $1 OR reach.shared OR reach.by_mike)\n           AND NOT EXISTS (\n               SELECT 1\n                 FROM memory.lesson_relations r\n                 JOIN memory.lesson_relation_kinds rk ON rk.id = r.kind_id AND rk.code = 'supersedes'\n                 JOIN memory.lesson_relation_statuses rs ON rs.id = r.status_id AND rs.code = 'confirmed'\n                WHERE r.to_lesson_id = l.id)\n         ORDER BY l.embedding <=> $3::text::vector, l.id\n         LIMIT $5) near\n  LEFT JOIN LATERAL (\n       SELECT array_agg(DISTINCT s.project_id) AS projects\n         FROM memory.lesson_proposal_evidence e\n         JOIN memory.operator_turns t ON t.id = e.operator_turn_id\n         JOIN sessions.sessions s ON s.id = t.session_id\n        WHERE e.lesson_id = near.id) backed ON true\n ORDER BY near.distance, near.id\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "lesson_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "memory.lessons",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "text!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memory.lessons",
+            "name": "text"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "project_id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "memory.lessons",
+            "name": "project_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "backed_by!",
+        "type_info": "Int8Array",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "shared!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "by_mike!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "distance!",
+        "type_info": "Float4",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Float8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "ed3b923e5b8a6c9cde733d45bb1a338af2377593cee2a84893aa8dac85739a11"
+}

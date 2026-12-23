@@ -19,8 +19,12 @@ pub trait PartSettings: Sized {
         reader.declared
     }
 
+    fn of_rows(rows: &BTreeMap<String, Value>) -> Self {
+        Self::read(&mut SettingReader::over::<Self>(rows))
+    }
+
     fn in_force(in_force: &InForce) -> Self {
-        Self::read(&mut SettingReader::over::<Self>(&in_force.load().rows))
+        Self::of_rows(&in_force.load().rows)
     }
 }
 

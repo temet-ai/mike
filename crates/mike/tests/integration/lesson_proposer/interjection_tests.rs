@@ -34,7 +34,7 @@ async fn interjection(f: &Fixture, base_id: i64) -> anyhow::Result<i64> {
     .await?)
 }
 
-async fn general_lesson(f: &Fixture) -> anyhow::Result<i64> {
+pub(super) async fn general_lesson(f: &Fixture) -> anyhow::Result<i64> {
     Ok(sqlx::query_scalar(
         "INSERT INTO memory.lessons
             (project_id, kind_id, text, text_sha256, stage_id, source_id,
