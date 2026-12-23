@@ -5,6 +5,7 @@ use hyper::service::service_fn;
 use hyper_util::rt::{TokioExecutor, TokioIo};
 use hyper_util::server::conn::auto;
 use tokio_rustls::TlsAcceptor;
+use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use crate::error::ForwardError;
@@ -21,6 +22,7 @@ pub struct MitmContext {
     pub direct_target: Option<Arc<str>>,
     pub max_body_bytes: usize,
     pub tracker: TaskTracker,
+    pub stopping: CancellationToken,
     pub(crate) cutover_grace: Duration,
 }
 
@@ -28,11 +30,14 @@ pub async fn serve<S>(client: S, ctx: MitmContext) -> Result<(), ForwardError>
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
 {
-    let tls = ctx
-        .acceptor
-        .accept(client)
+    let stopping = ctx.stopping.clone();
+    let Some(accepted) = stopping
+        .run_until_cancelled(ctx.acceptor.accept(client))
         .await
-        .map_err(|e| ForwardError::TlsAccept(e.to_string()))?;
+    else {
+        return Ok(());
+    };
+    let tls = accepted.map_err(|e| ForwardError::TlsAccept(e.to_string()))?;
 
     let clients = ctx.clients.clone();
     let health = ctx.health.clone();
@@ -67,10 +72,16 @@ where
     });
 
     let io = TokioIo::new(tls);
-    if let Err(e) = auto::Builder::new(TokioExecutor::new())
-        .serve_connection_with_upgrades(io, service)
-        .await
-    {
+    let builder = auto::Builder::new(TokioExecutor::new());
+    let mut connection = std::pin::pin!(builder.serve_connection_with_upgrades(io, service));
+    let served = tokio::select! {
+        served = connection.as_mut() => served,
+        () = stopping.cancelled() => {
+            connection.as_mut().graceful_shutdown();
+            connection.await
+        }
+    };
+    if let Err(e) = served {
         tracing::debug!(error = %e, "MITM connection serve ended");
     }
     Ok(())
