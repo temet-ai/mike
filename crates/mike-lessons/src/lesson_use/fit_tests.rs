@@ -15,7 +15,7 @@ fn row(at: u32) -> Labelled {
             score,
             record: UseRecord::default(),
             fan: Some(fan),
-            situation: (at % 3 == 0).then_some(0.1),
+            situation: at.is_multiple_of(3).then_some(0.1),
         },
         used,
         applicable: used,

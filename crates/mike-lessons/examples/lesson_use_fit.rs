@@ -1,4 +1,4 @@
-use std::io::{BufRead as _, Write as _};
+use std::io::Write as _;
 
 use anyhow::Context as _;
 use mike_lessons::lesson_cache::UseCalibration;
