@@ -4,7 +4,7 @@ use serde_json::json;
 use super::super::PersistError;
 use super::band::{band_detail, band_stats};
 use super::shift::{shift_detail, shift_stats};
-use super::sql_label_mix::{MixWindowRow, read_windows};
+use super::sql_label_mix::{MixReach, MixWindowRow, read_windows};
 use super::types::{AlarmKind, AlarmThresholds, EpisodeChange, Firing};
 
 const STALL_WAIT_MINUTES: i64 = 30;
@@ -139,7 +139,15 @@ impl crate::store::persistence::eval_repo::EvalDb<'_> {
         days: &[DateTime<Utc>],
     ) -> Result<Vec<MixWindowRow>, PersistError> {
         let mut conn = self.pool.acquire().await?;
-        read_windows(&mut conn, days).await
+        read_windows(&mut conn, days, MixReach::WithBaseline).await
+    }
+
+    pub async fn label_mix_weeks(
+        self,
+        ends: &[DateTime<Utc>],
+    ) -> Result<Vec<MixWindowRow>, PersistError> {
+        let mut conn = self.pool.acquire().await?;
+        read_windows(&mut conn, ends, MixReach::CurrentWeek).await
     }
 
     pub async fn evaluate_daily_alarms(
