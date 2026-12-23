@@ -114,7 +114,7 @@ has no page-level `load()` for this data and no layout-shift contract to keep.
 			{/if}
 			{#if loadError}
 				<LoadErrorBanner
-					title="Could not load proposals."
+					title="Could not load the proposed directives."
 					detail={loadError}
 					onRetry={controlled ? onRetry : load}
 				/>

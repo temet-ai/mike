@@ -100,7 +100,7 @@ and bottom, cyan-dim wash, as the Sessions orientation strip.
 							{latest === null ? 'Not loaded' : `of ${latest.n} judged turns`}
 						{/if}
 					</span>
-					· <a class="ims-link" href="#imp-better">See the trend</a>
+					<a class="ims-link" href="#imp-better">See the trend</a>
 				</dd>
 			</div>
 		</dl>

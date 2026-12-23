@@ -4,7 +4,6 @@ What a part of "What the judge did" shows while its request has not answered: th
 loading, and a few bars. It sits inside the part's own frame.
 -->
 <script lang="ts">
-	import { Loader } from '@lucide/svelte';
 	import { Skeleton } from '$lib/components/ui/skeleton';
 
 	interface Props {
@@ -16,7 +15,11 @@ loading, and a few bars. It sits inside the part's own frame.
 
 <div class="pp" data-slot="part-placeholder">
 	<div class="pp-words">
-		<Loader size={14} data-motion="wait wait-spin" aria-hidden="true" />
+		<span
+			class="h-4 w-4 shrink-0 rounded-full border-2 border-[var(--border-default)] border-t-[var(--text-2)]"
+			data-motion="wait wait-spin"
+			aria-hidden="true"
+		></span>
 		<p role="status">{label}</p>
 	</div>
 	<Skeleton class="w-3/4" />
