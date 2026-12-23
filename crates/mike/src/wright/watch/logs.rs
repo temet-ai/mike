@@ -12,6 +12,7 @@ use crate::llm::decisions::point::Decider;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::web_repo::WebPersist as _;
 use crate::store::persistence::wright::LogLineRow;
+use crate::workspace::inside;
 use crate::wright::Finding;
 use crate::wright::definition::int_param;
 
@@ -272,9 +273,12 @@ pub(crate) async fn newest_log(dir: &Path) -> Result<PathBuf, String> {
 }
 
 pub(crate) async fn read_tail(path: &Path) -> Result<String, String> {
-    let mut file = tokio::fs::File::open(path)
+    let named = path.to_path_buf();
+    let opened = tokio::task::spawn_blocking(move || inside::open_regular(&named))
         .await
-        .map_err(|e| format!("cannot open {}: {e}", path.display()))?;
+        .map_err(|e| format!("cannot open {}: {e}", path.display()))?
+        .map_err(|e| format!("cannot open a log: {e}"))?;
+    let mut file = tokio::fs::File::from_std(opened);
     let len = file
         .metadata()
         .await
@@ -285,7 +289,8 @@ pub(crate) async fn read_tail(path: &Path) -> Result<String, String> {
         .await
         .map_err(|e| format!("cannot seek {}: {e}", path.display()))?;
     let mut bytes = Vec::with_capacity(usize::try_from(len - start).unwrap_or(0));
-    file.read_to_end(&mut bytes)
+    file.take(TAIL_BYTES)
+        .read_to_end(&mut bytes)
         .await
         .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
     let text = String::from_utf8_lossy(&bytes);
