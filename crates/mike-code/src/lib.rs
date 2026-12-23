@@ -1,6 +1,7 @@
 mod import_graph;
 mod keep;
 mod language;
+mod pattern_budget;
 mod reachability;
 mod rules;
 mod scan;

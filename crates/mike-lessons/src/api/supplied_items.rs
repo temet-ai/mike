@@ -196,14 +196,13 @@ pub fn week_start(week: Option<&str>) -> Result<DateTime<Utc>, String> {
             .map_err(|error| format!("week `{text}` is not a date (YYYY-MM-DD): {error}"))?,
         None => Utc::now().date_naive(),
     };
-    let monday = day
-        - Duration::days(i64::from(
-            chrono::Datelike::weekday(&day).num_days_from_monday(),
-        ));
-    monday
-        .and_hms_opt(0, 0, 0)
+    let since_monday = Duration::days(i64::from(
+        chrono::Datelike::weekday(&day).num_days_from_monday(),
+    ));
+    day.checked_sub_signed(since_monday)
+        .and_then(|monday| monday.and_hms_opt(0, 0, 0))
         .map(|t| t.and_utc())
-        .ok_or_else(|| format!("week `{day}` has no midnight"))
+        .ok_or_else(|| format!("week `{day}` is before the first Monday of the calendar"))
 }
 
 pub fn sample_answer(week: DateTime<Utc>, size: i64, rows: &[HandCheckRow]) -> Value {
