@@ -65,7 +65,7 @@ async fn judging_state(f: &Fixture, jev: &MockServer) -> anyhow::Result<AppState
 }
 
 #[tokio::test]
-async fn run_tick_with_claude_failing_stores_jev_verdicts_and_keeps_the_rest_pending()
+async fn run_tick_with_claude_failing_stores_jev_verdicts_after_an_item_jev_leaves_unanswered()
 -> anyhow::Result<()> {
     let f = Fixture::boot().await?;
     super::rejudge_tests::admitted_while_claude_is_failing(&f).await?;
@@ -84,7 +84,7 @@ async fn run_tick_with_claude_failing_stores_jev_verdicts_and_keeps_the_rest_pen
         .lessons()
         .record_supplied_lessons(f.requests[0], f.session, &supplied, Default::default())
         .await?;
-    let jev = jev_that_answers_all_but("Never stash in a shared tree").await;
+    let jev = jev_that_answers_all_but("Run the narrow test first").await;
     let state = judging_state(&f, &jev).await?;
 
     let now = Utc::now() + Duration::hours(1);
@@ -99,9 +99,9 @@ async fn run_tick_with_claude_failing_stores_jev_verdicts_and_keeps_the_rest_pen
         .supplied_items_for_session(f.session, 10, 0)
         .await?;
     let of = |lesson: i64| rows.iter().find(|row| row.lesson_id == Some(lesson));
-    let judged = of(f.lessons[0]).ok_or_else(|| anyhow::anyhow!("no answered item"))?;
+    let judged = of(f.lessons[1]).ok_or_else(|| anyhow::anyhow!("no answered item"))?;
     assert_eq!(judged.verdict.as_deref(), Some("used"));
-    let waiting = of(f.lessons[1]).ok_or_else(|| anyhow::anyhow!("no unanswered item"))?;
+    let waiting = of(f.lessons[0]).ok_or_else(|| anyhow::anyhow!("no unanswered item"))?;
     assert_eq!(waiting.verdict, None);
     assert_eq!(waiting.judge_outcome.as_deref(), Some("rate_limited"));
     assert!(waiting.judge_retry_after.is_some_and(|at| at > now));
