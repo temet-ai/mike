@@ -3,23 +3,21 @@
 Weekly corrected share, counted exactly as the Judge page's label alarm counts it: every real turn
 the judge labelled in each seven days, in every project (`sql_label_mix.rs`). The chart has a
 percent axis, a date under each week, the latest value at the line's end, and a tooltip on hover
-or keyboard focus; the same numbers are in the table below it, so nothing is hover-only. A thin
-vertical line marks a week when the judges writing the labels changed, and the sentence above the
-chart names those weeks. Lesson and directive decisions are grey diamonds on the baseline and are
-listed as links under the chart.
+or keyboard focus, with the number of lessons approved that week; the same numbers are in the table
+below it, so nothing is hover-only. A thin vertical line marks a week when the judges writing the
+labels changed, and the sentence above the chart names those weeks.
 -->
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import LoadErrorBanner from '$lib/components/shared/LoadErrorBanner.svelte';
-	import { formatDay } from '$lib/components/eval/evalReview';
-	import type { TrendMarker, TrendPoint } from '$lib/api/improvement';
+	import PartPlaceholder from './PartPlaceholder.svelte';
+	import type { TrendPoint } from '$lib/api/improvement';
 	import {
 		changeSentence,
 		judgeChanged,
 		lastDayLabel,
 		sharePct,
 		shareValue,
-		weekIndexOf,
 		weekLabel,
 		xTickIndices,
 		yTicks
@@ -27,13 +25,13 @@ listed as links under the chart.
 
 	interface Props {
 		weekly: TrendPoint[];
-		markers: TrendMarker[];
 		windowLabel: string;
+		loading?: boolean;
 		error: string | null;
 		onRetry: () => void;
 	}
 
-	const { weekly, markers, windowLabel, error, onRetry }: Props = $props();
+	const { weekly, windowLabel, loading = false, error, onRetry }: Props = $props();
 
 	const H = 200;
 	const M = { top: 12, right: 44, bottom: 28, left: 40 };
@@ -87,16 +85,6 @@ listed as links under the chart.
 	const changes = $derived(weekly.map((p, i) => ({ p, i })).filter(({ p }) => judgeChanged(p)));
 	const latestChanged = $derived(latest !== null && judgeChanged(latest));
 
-	const placedMarkers = $derived(
-		markers
-			.map((m) => ({ m, i: weekIndexOf(weekly, m.date) }))
-			.filter((e): e is { m: TrendMarker; i: number } => e.i !== null)
-	);
-
-	function markersIn(i: number): TrendMarker[] {
-		return placedMarkers.filter((e) => e.i === i).map((e) => e.m);
-	}
-
 	function hitLeft(i: number): number {
 		return i === 0 ? -M.left : (x(i - 1) + x(i)) / 2;
 	}
@@ -133,9 +121,11 @@ listed as links under the chart.
 	<div class="band-hd band-hd--static">
 		<h2 class="machine ct-title">Corrected turns, {windowLabel}</h2>
 	</div>
-	<div class="band-body">
+	<div class="band-body pt-3">
 		{#if error}
 			<LoadErrorBanner title="Could not load the trend." detail={error} {onRetry} />
+		{:else if loading}
+			<PartPlaceholder label="Loading the trend…" />
 		{:else if labelled.length === 0}
 			<p class="ct-empty">Not enough judged turns yet to show a trend.</p>
 		{:else}
@@ -219,16 +209,6 @@ listed as links under the chart.
 								{sharePct(latest)}
 							</text>
 						{/if}
-						{#each placedMarkers as { m, i } (m.date + m.href)}
-							<rect
-								class="ct-decision"
-								x={x(i) - 4}
-								y={plotH - 4}
-								width="8"
-								height="8"
-								transform="rotate(45 {x(i)} {plotH})"
-							/>
-						{/each}
 						{#each weekly as p, i (p.weekEnd)}
 							<!-- svelte-ignore a11y_no_noninteractive_tabindex (each week takes keyboard focus so keyboard readers get the same tooltip pointer readers get; the table below carries the same values) -->
 							<rect
@@ -275,17 +255,18 @@ listed as links under the chart.
 						{:else}
 							<div>No turns labelled</div>
 						{/if}
-						{#each markersIn(active) as m (m.date + m.href)}
-							<div class="ct-tip-sub">{m.label}</div>
-						{/each}
+						{#if activePoint.lessonsApproved > 0}
+							<div class="ct-tip-sub">
+								{activePoint.lessonsApproved}
+								{activePoint.lessonsApproved === 1 ? 'lesson' : 'lessons'} approved
+							</div>
+						{/if}
 					</div>
 				{/if}
 			</div>
 			<p class="ct-legend">
 				Dots are weeks, dated by their last day. {#if changes.length > 0}A thin vertical line marks
 					a change of judge.{/if}
-				{#if placedMarkers.length > 0}A grey diamond on the bottom line marks a lesson or directive
-					decision.{/if}
 			</p>
 			<details class="ct-table-wrap">
 				<summary>Show the numbers</summary>
@@ -293,7 +274,7 @@ listed as links under the chart.
 					<thead>
 						<tr>
 							<th scope="col">Week</th><th scope="col">Labelled Corrected</th><th scope="col">
-								Turns labelled
+								Lessons approved
 							</th><th scope="col">Judge</th>
 						</tr>
 					</thead>
@@ -301,8 +282,8 @@ listed as links under the chart.
 						{#each weekly as p (p.weekEnd)}
 							<tr>
 								<td>{weekLabel(p.weekEnd)}</td>
-								<td class="ct-num">{p.n > 0 ? `${sharePct(p)} (${p.k})` : '—'}</td>
-								<td class="ct-num">{p.n}</td>
+								<td class="ct-num">{p.n > 0 ? `${sharePct(p)} (${p.k} of ${p.n})` : '—'}</td>
+								<td class="ct-num">{p.lessonsApproved}</td>
 								<td>
 									{p.judges.map((j) => j.name).join(', ') || '—'}
 									{#if judgeChanged(p)}<span class="ct-changed-note">· changed</span>{/if}
@@ -312,16 +293,6 @@ listed as links under the chart.
 					</tbody>
 				</table>
 			</details>
-			{#if markers.length > 0}
-				<ul class="ct-markers">
-					{#each markers as marker (marker.date + marker.href)}
-						<li>
-							{formatDay(marker.date) ?? marker.date} —
-							<a class="ct-link" href={marker.href}>{marker.label}</a>
-						</li>
-					{/each}
-				</ul>
-			{/if}
 		{/if}
 	</div>
 </section>
@@ -424,11 +395,6 @@ listed as links under the chart.
 	.ct-dot--active {
 		r: 6;
 	}
-	.ct-decision {
-		fill: var(--text-3);
-		stroke: var(--surface-card);
-		stroke-width: 2;
-	}
 	.ct-hit {
 		fill: transparent;
 		outline: none;
@@ -519,16 +485,6 @@ listed as links under the chart.
 	}
 	.ct-changed-note {
 		color: var(--text-3);
-	}
-	.ct-markers {
-		margin: var(--space-3) 0 0;
-		padding: 0;
-		list-style: none;
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-1);
-		font-size: var(--text-xs);
-		color: var(--text-2);
 	}
 	.ct-link {
 		color: var(--interactive-active-fg);
