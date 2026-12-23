@@ -263,6 +263,7 @@ pub fn picked(
                 query,
                 limit,
                 audience: SessionAudience::Operator,
+                topic_only: None,
             },
         )
         .iter()
