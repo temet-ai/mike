@@ -1,19 +1,19 @@
 use serde_json::{Value, json};
 
 use super::*;
-use crate::store::models::RequestId;
 
-const STEER: &str = "<system-reminder source=\"proxy-steerer\">\nlook again\n</system-reminder>";
+pub const STEER: &str =
+    "<system-reminder source=\"proxy-steerer\">\nlook again\n</system-reminder>";
 
-fn user(text: &str) -> Value {
+pub fn user(text: &str) -> Value {
     json!({"role": "user", "content": [{"type": "text", "text": text}]})
 }
 
-fn assistant(text: &str) -> Value {
+pub fn assistant(text: &str) -> Value {
     json!({"role": "assistant", "content": [{"type": "text", "text": text}]})
 }
 
-fn continuing(previous: &str, text: &str) -> Vec<u8> {
+pub fn continuing(previous: &str, text: &str) -> Vec<u8> {
     json!({
         "thread": {"type": "continue", "previous_message_id": previous},
         "messages": [user(text)]
@@ -22,21 +22,21 @@ fn continuing(previous: &str, text: &str) -> Vec<u8> {
     .into_bytes()
 }
 
-fn whole(messages: &[Value]) -> Vec<u8> {
+pub fn whole(messages: &[Value]) -> Vec<u8> {
     json!({"thread": {"type": "create"}, "messages": messages})
         .to_string()
         .into_bytes()
 }
 
-fn answered(text: &str) -> ContinuedReply {
+pub fn answered(text: &str) -> ContinuedReply {
     ContinuedReply::from_value(&assistant(text))
 }
 
-fn begin(registry: &InjectedBlockRegistry) {
+pub fn begin(registry: &InjectedBlockRegistry) {
     send_bare(registry, &whole(&[user("start")]));
 }
 
-fn send_bare(registry: &InjectedBlockRegistry, body: &[u8]) {
+pub fn send_bare(registry: &InjectedBlockRegistry, body: &[u8]) {
     assert!(
         registry
             .replay(LANE, body)
@@ -44,23 +44,22 @@ fn send_bare(registry: &InjectedBlockRegistry, body: &[u8]) {
     );
 }
 
-fn send(registry: &InjectedBlockRegistry, body: &[u8], block: &str, reply: &ContinuedReply) {
-    let request = send_refused(registry, body, block, reply);
-    registry.answered(request);
+pub fn send(registry: &InjectedBlockRegistry, body: &[u8], block: &str, reply: &ContinuedReply) {
+    send_refused(registry, body, block, reply);
+    if let Some(answer) = registry.awaited_answer(LANE) {
+        answer.arrived();
+    }
 }
 
-fn send_refused(
+pub fn send_refused(
     registry: &InjectedBlockRegistry,
     body: &[u8],
     block: &str,
     reply: &ContinuedReply,
-) -> RequestId {
+) {
     send_bare(registry, body);
     let sent = append_block_to_last_user_message(body, block).unwrap_or_default();
     assert!(!registry.capture(LANE, body, &sent, reply).is_empty());
-    let request = RequestId::next();
-    registry.sent_by(LANE, request);
-    request
 }
 
 fn blocks_in(body: &[u8]) -> Vec<Vec<String>> {
@@ -108,26 +107,6 @@ fn replay_same_continuation_sent_again_carries_its_block() {
 
         assert_eq!(blocks_in(&out), vec![vec![STEER.to_owned()]]);
     }
-}
-
-#[test]
-fn replay_full_resend_of_the_message_that_was_refused_carries_its_block() {
-    let registry = InjectedBlockRegistry::default();
-    begin(&registry);
-    send_refused(
-        &registry,
-        &continuing("msg_1", "continue"),
-        STEER,
-        &answered("one"),
-    );
-
-    let (_, report) = replayed(
-        &registry,
-        LANE,
-        &whole(&[user("start"), assistant("one"), user("continue")]),
-    );
-
-    assert_eq!(report.replayed_indices, vec![2]);
 }
 
 #[test]
@@ -361,73 +340,6 @@ fn replay_steered_message_kept_by_compaction_keeps_its_block_after_a_repeat() {
 
     assert_eq!(first.replayed_indices, vec![2]);
     assert_eq!(second.replayed_indices, vec![2]);
-}
-
-#[test]
-fn replay_refused_first_message_after_a_restart_leaves_the_earlier_repeat_alone() {
-    let registry = InjectedBlockRegistry::default();
-    send_bare(&registry, &continuing("msg_3", "continue"));
-    send_refused(
-        &registry,
-        &continuing("msg_9", "continue"),
-        STEER,
-        &NO_REPLY,
-    );
-
-    let (_, report) = replayed(
-        &registry,
-        LANE,
-        &whole(&[
-            user("start"),
-            assistant("three"),
-            user("continue"),
-            assistant("nine"),
-            user("continue"),
-        ]),
-    );
-
-    assert_eq!(report.replayed_indices, vec![4]);
-}
-
-#[test]
-fn replay_refused_repeat_after_an_equal_reply_leaves_the_earlier_one_alone() {
-    let registry = InjectedBlockRegistry::default();
-    send_bare(&registry, &continuing("msg_1", "check"));
-    send_refused(
-        &registry,
-        &continuing("msg_2", "check"),
-        STEER,
-        &answered("No change."),
-    );
-    let messages = whole(&[
-        user("start"),
-        assistant("No change."),
-        user("check"),
-        assistant("No change."),
-        user("check"),
-    ]);
-
-    let (_, refused_again) = replayed(&registry, LANE, &messages);
-    let (_, report) = replayed(&registry, LANE, &messages);
-
-    assert_eq!(refused_again.replayed_indices, vec![4]);
-    assert_eq!(report.replayed_indices, vec![4]);
-}
-
-#[test]
-fn replay_refused_prompt_withdrawn_and_typed_again_later_goes_out_bare() {
-    let registry = InjectedBlockRegistry::default();
-    send_refused(
-        &registry,
-        &continuing("msg_1", "continue"),
-        STEER,
-        &answered("one"),
-    );
-    let mut messages = vec![user("start"), assistant("one"), user("look")];
-    send_bare(&registry, &whole(&messages));
-    messages.extend([assistant("two"), user("continue")]);
-
-    send_bare(&registry, &whole(&messages));
 }
 
 fn steered_check_then_compacted(registry: &InjectedBlockRegistry) -> Vec<Value> {

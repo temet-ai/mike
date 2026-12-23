@@ -288,4 +288,5 @@ fn forget_another_lanes_record_keeps_this_lane() {
     assert_eq!(registry.records_in(LANE), 2);
 }
 
+mod refused_prompt;
 mod repeated_prompt;

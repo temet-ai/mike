@@ -7,6 +7,7 @@ use serde_json::Value;
 use crate::compose_prompt;
 use crate::error::ProxyError;
 use crate::feature_toggles::ResolvedToggles;
+use crate::injected_replay::attempts::AwaitedAnswer;
 use crate::state::AppState;
 use crate::store::models::RequestId;
 
@@ -55,6 +56,7 @@ pub async fn run_request_pipeline(
         injected_topics,
         mut manifest,
         injected_reminders,
+        awaited_answer,
         held,
     } = shape_request(state, &accepted, request_id).await;
     let AcceptedRequest {
@@ -133,6 +135,7 @@ pub async fn run_request_pipeline(
         tail,
         (observed_composition_applied, composed_system_text),
         carrier_eligible,
+        awaited_answer,
     ))
 }
 
@@ -142,6 +145,7 @@ fn continue_with(
     tail: capture_register::CapturedPipelineTail,
     (observed_composition_applied, composed_system_text): (bool, Option<String>),
     carrier_eligible: bool,
+    awaited_answer: Option<AwaitedAnswer>,
 ) -> PipelineOutcome {
     PipelineOutcome::Continue(Box::new(PipelineResult {
         parts,
@@ -155,6 +159,7 @@ fn continue_with(
         observed_composition_applied,
         composed_system_text,
         carrier_eligible,
+        awaited_answer,
     }))
 }
 

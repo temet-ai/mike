@@ -6,7 +6,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use serde_json::value::RawValue;
 
-use super::attempts::Attempt;
+use super::attempts::{Attempt, AwaitedAnswer};
 use super::place::{History, after_message, after_reply, identity_at, short_hash};
 use super::plan::plan;
 use crate::conversation::ContinuedReply;
@@ -46,12 +46,19 @@ pub struct Spliced {
     pub continuation: bool,
     pub settled: Vec<InjectedBlocks>,
     pub sent_bare: Vec<u64>,
-    pub tried_again: Option<(u64, InjectedBlocks)>,
+    pub tried_again: bool,
 }
 
 pub struct Captured {
-    pub words: u64,
     pub blocks: Vec<InjectedBlocks>,
+    pub attempt: Option<Attempt>,
+}
+
+#[derive(Default)]
+struct FoundBy {
+    words: Option<u64>,
+    exact: Option<u64>,
+    after_reply: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -155,14 +162,17 @@ pub fn identity(message: &RawValue) -> Option<u64> {
     Some(short_hash(&serde_json::to_vec(&value).ok()?))
 }
 
-fn identities_sent(
+fn found_by(
     parsed: &MessagesShape<'_>,
     index: usize,
     words: u64,
     reply: &ContinuedReply,
-) -> Vec<u64> {
+) -> FoundBy {
     if answers_a_tool_call(parsed.messages[index]) {
-        return vec![words];
+        return FoundBy {
+            words: Some(words),
+            ..FoundBy::default()
+        };
     }
     let mut history = History::starting_with(parsed.opening());
     let mut said_before = false;
@@ -181,12 +191,11 @@ fn identities_sent(
         ),
         None => (Some(history.at(index)), after_last),
     };
-    let places = [exact, reply].into_iter().flatten();
-    (!said_before)
-        .then_some(words)
-        .into_iter()
-        .chain(places.map(|place| identity_at(words, place)))
-        .collect()
+    FoundBy {
+        words: (!said_before).then_some(words),
+        exact: exact.map(|place| identity_at(words, place)),
+        after_reply: reply.map(|place| identity_at(words, place)),
+    }
 }
 
 pub fn answers_a_tool_call(message: &RawValue) -> bool {
@@ -227,14 +236,25 @@ pub fn capture(original: &[u8], injected: &[u8], reply: &ContinuedReply) -> Opti
     let (is, ie) = content_span(injected, after[index])?;
     let tail = Bytes::from(appended_tail(&original[os..oe], &injected[is..ie])?);
     let words = identity(before.messages[index])?;
-    let blocks = identities_sent(&before, index, words, reply)
-        .into_iter()
-        .map(|identity| InjectedBlocks {
-            identity,
-            tail: tail.clone(),
-        })
-        .collect();
-    Some(Captured { words, blocks })
+    let found_by = found_by(&before, index, words, reply);
+    let block = InjectedBlocks {
+        identity: words,
+        tail,
+    };
+    Some(Captured {
+        blocks: [found_by.words, found_by.exact, found_by.after_reply]
+            .into_iter()
+            .flatten()
+            .map(|identity| block.at(identity))
+            .collect(),
+        attempt: before.continued().map(|_| Attempt {
+            words,
+            exact: found_by.exact,
+            after_reply: found_by.after_reply,
+            block,
+            answer: AwaitedAnswer::default(),
+        }),
+    })
 }
 
 fn with_tail(content: &[u8], tail: &[u8]) -> Option<Vec<u8>> {

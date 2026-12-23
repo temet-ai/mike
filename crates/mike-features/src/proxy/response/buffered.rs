@@ -18,6 +18,7 @@ pub async fn forward_buffered(ctx: ResponseCtx) -> Result<Response, ProxyError> 
         mut in_flight_guard,
         handler_start,
         resp_headers,
+        awaited_answer,
         ..
     } = ctx;
 
@@ -73,6 +74,9 @@ pub async fn forward_buffered(ctx: ResponseCtx) -> Result<Response, ProxyError> 
         },
     )
     .await;
+    if let Some(answer) = awaited_answer.filter(|_| status.is_success()) {
+        answer.arrived();
+    }
     crate::weasel_intercept::evidence::note_unscanned_buffered(
         &state,
         &session_toggles,

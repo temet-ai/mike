@@ -5,7 +5,6 @@ use super::{expire_unused, keep_lanes_in_use, restore_stored, sweep, write_chang
 use crate::conversation::NO_REPLY;
 use crate::injected_replay::{InjectedBlockRegistry, RecordChanges, ReplayReport};
 use crate::reminders::appender::append_block_to_last_user_message;
-use crate::store::models::RequestId;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::TestDb;
 
@@ -44,9 +43,9 @@ async fn record_injection(
     if captured.is_empty() {
         bail!("the injected lesson is captured");
     }
-    let request = RequestId::next();
-    registry.sent_by(lane, request);
-    registry.answered(request);
+    if let Some(answer) = registry.awaited_answer(lane) {
+        answer.arrived();
+    }
     let changes = RecordChanges {
         recorded: captured,
         sent_bare: Vec::new(),

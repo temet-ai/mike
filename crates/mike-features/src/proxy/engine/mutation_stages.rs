@@ -2,6 +2,7 @@ use bytes::Bytes;
 
 use crate::extract::signals::RequestSignals;
 use crate::feature_toggles::ResolvedToggles;
+use crate::injected_replay::attempts::AwaitedAnswer;
 use crate::pipeline;
 use crate::state::AppState;
 use crate::steerer;
@@ -20,6 +21,7 @@ pub struct MutationOutcome {
     pub place: Option<crate::store::persistence::session_tree::RequestPlace>,
     pub post_filter_body: Bytes,
     pub filter_applied: bool,
+    pub awaited_answer: Option<AwaitedAnswer>,
     pub firing_rule_ids: Vec<i64>,
     pub injected_lesson_ids: Vec<i64>,
     pub injected_topics: Vec<String>,
@@ -33,6 +35,7 @@ fn exempt_outcome(body_bytes: &Bytes) -> MutationOutcome {
         place: None,
         post_filter_body: body_bytes.clone(),
         filter_applied: false,
+        awaited_answer: None,
         firing_rule_ids: Vec::new(),
         injected_lesson_ids: Vec::new(),
         injected_topics: Vec::new(),
@@ -85,6 +88,7 @@ pub async fn run_mutation_stages(params: MutationStageParams<'_>) -> MutationOut
     body.stamp_state(super::state_stamp::current(state, session_id));
     let mut replay_changes =
         crate::injected_replay::replay_into(&state.injected_replay, &lane, &mut body);
+    let mut awaited_answer = state.injected_replay.awaited_answer(&lane);
     let after_replay = body.body().clone();
     let stage_ctx = pipeline::StageContext {
         state,
@@ -139,8 +143,8 @@ pub async fn run_mutation_stages(params: MutationStageParams<'_>) -> MutationOut
             .injected_replay
             .capture(&lane, original.as_ref(), sent, &reply);
         replay_changes.recorded.extend(captured);
+        awaited_answer = state.injected_replay.awaited_answer(&lane);
     }
-    state.injected_replay.sent_by(&lane, request_id);
     crate::injected_replay::store::persist(state, &lane, replay_changes);
 
     let mut body = pipeline::StageBody::from_parts(pipeline::StageBodyParts {
@@ -166,6 +170,7 @@ pub async fn run_mutation_stages(params: MutationStageParams<'_>) -> MutationOut
         injected_topics: parts.injected_topics,
         manifest: parts.manifest,
         injected_reminders,
+        awaited_answer,
         held,
     }
 }

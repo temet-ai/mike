@@ -11,7 +11,7 @@ pub struct Plan {
     pub blocks: Vec<(usize, InjectedBlocks)>,
     pub settled: Vec<InjectedBlocks>,
     pub sent_bare: Vec<u64>,
-    pub tried_again: Option<(u64, InjectedBlocks)>,
+    pub tried_again: bool,
 }
 
 struct Said<'r> {
@@ -45,9 +45,8 @@ pub fn plan(
         .filter(|identity| records.contains_key(identity))
         .collect();
     Plan {
-        tried_again: said.last().and_then(|newest| {
-            let words = unanswered?.words;
-            (newest.anywhere == words).then_some((words, newest.block?.clone()))
+        tried_again: said.last().is_some_and(|newest| {
+            newest.exact.is_some() && unanswered.is_some_and(|sent| sent.exact == newest.exact)
         }),
         blocks: said
             .iter()
@@ -112,7 +111,8 @@ fn place_on_the_newest<'r>(
 ) -> Option<InjectedBlocks> {
     let attempt = unanswered?;
     let newest = said.last_mut()?;
-    if newest.block.is_some() || newest.anywhere != attempt.words {
+    let another_reply = attempt.after_reply.is_some() && attempt.after_reply != newest.after_reply;
+    if newest.block.is_some() || newest.anywhere != attempt.words || another_reply {
         return None;
     }
     newest.block = Some(&attempt.block);

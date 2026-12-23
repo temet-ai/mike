@@ -28,6 +28,7 @@ pub async fn finalize_and_respond(
         observed_composition_applied,
         composed_system_text,
         carrier_eligible,
+        awaited_answer,
         ..
     } = pipeline;
     let ForwardOutcome {
@@ -50,10 +51,6 @@ pub async fn finalize_and_respond(
             injected_reminders,
         )
         .await;
-    }
-
-    if status.is_success() {
-        state.injected_replay.answered(request_id);
     }
 
     if carrier_eligible && status.is_success() {
@@ -96,6 +93,7 @@ pub async fn finalize_and_respond(
         streaming_model,
         resp_headers,
         is_sse_response,
+        awaited_answer,
     })
     .await
 }
