@@ -168,7 +168,7 @@ export const SETTING_COPY: Record<string, SettingCopy> = {
 	},
 	'llm.budget.other.share_pct': {
 		description:
-			'Guaranteed share for other callers: operator assists, dry-runs and the correction classifier.',
+			'Guaranteed share for other callers: operator assists and the correction classifier.',
 		hint: BUDGET_SHARE_HINT
 	},
 	'llm.budget.side_call.share_pct': {

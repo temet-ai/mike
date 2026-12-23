@@ -11,6 +11,7 @@ struct Deferred {
     session_id: String,
     request_at: DateTime<Utc>,
     reason: String,
+    kept_by_retry: bool,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -57,8 +58,21 @@ pub fn defer(id: RequestId, req: &InterceptedRequest, reason: &str) {
         session_id: req.session_id.clone(),
         request_at: req.created_at,
         reason: reason.to_string(),
+        kept_by_retry: false,
     };
     with_ledger(|l| l.waiting.insert(id.as_u64(), entry));
+}
+
+pub fn note_kept_by_retry(id: RequestId) {
+    with_ledger(|l| {
+        if let Some(deferred) = l.waiting.get_mut(&id.as_u64()) {
+            deferred.kept_by_retry = true;
+        }
+    });
+}
+
+pub fn is_kept_by_retry(id: RequestId) -> bool {
+    with_ledger(|l| l.waiting.get(&id.as_u64()).is_some_and(|d| d.kept_by_retry))
 }
 
 pub fn is_deferred(id: RequestId) -> bool {

@@ -1,5 +1,6 @@
 use super::lock::{LockedThread, Tx, require_thread};
 use super::reads::identity_by_id;
+use super::replaced_meta::{Writer, replace_meta};
 use super::validate::{invalid, non_blank, relative_path, slug, status};
 use super::{ThreadIdentity, WorkThreadError};
 
@@ -202,7 +203,15 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
         let thread_slug = slug(thread_slug)?;
         let mut tx = self.pool().begin().await?;
         let thread = require_thread(&mut tx, project_id, thread_slug).await?;
-        apply_meta(&mut tx, project_id, &thread, thread_slug, meta).await?;
+        replace_meta(
+            &mut tx,
+            project_id,
+            &thread,
+            thread_slug,
+            meta,
+            Writer::default(),
+        )
+        .await?;
         tx.commit().await?;
         Ok(identity_by_id(self.pool(), thread.id).await?)
     }
