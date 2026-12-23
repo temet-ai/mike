@@ -93,7 +93,7 @@ fn log_rows(thread: &ImportedThread) -> LogRows {
 
 async fn touched_in_mike(tx: &mut Tx<'_>, thread_id: i64) -> Result<bool, WorkThreadError> {
     Ok(sqlx::query_scalar!(
-        r#"SELECT t.source_path IS NULL OR t.updated_at > t.parsed_at OR EXISTS (
+        r#"SELECT t.source_path IS NULL OR t.updated_at IS DISTINCT FROM t.parsed_at OR EXISTS (
                 SELECT 1 FROM work.thread_log l
                  WHERE l.thread_id = t.id AND NOT jsonb_exists(COALESCE(l.data, '{}'::jsonb), 'imported_from')) AS "touched!"
            FROM work.threads t WHERE t.id = $1"#,
