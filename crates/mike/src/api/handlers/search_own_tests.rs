@@ -24,6 +24,18 @@ fn is_search_tool_name_prefixed_and_bare_names_match() {
 }
 
 #[test]
+fn asking_call_suffixes_cover_ask_kits_names_and_not_a_fleet_seats_question() {
+    let suffixes = asking_call_suffixes();
+    let covered = |name: &str| suffixes.iter().any(|suffix| name.ends_with(suffix));
+
+    assert!(covered("mcp__plugin_ask-kit_ask__ask"));
+    assert!(covered("mcp__mike-ask__ask"));
+    assert!(covered("mcp__mike__find_text"));
+    assert!(!covered("mcp__mike__ask"));
+    assert!(!covered("mcp__planner__create_task"));
+}
+
+#[test]
 fn claims_message_search_call_with_needle_is_claimed_and_its_result_follows() {
     let mut own = OwnSearchCalls::default();
     let call = call_message("mcp__mike__find_text", "toolu_1", "needle-x");

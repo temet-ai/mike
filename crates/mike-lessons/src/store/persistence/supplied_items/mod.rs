@@ -2,7 +2,7 @@ use chrono::{DateTime, Utc};
 use serde::Serialize;
 use uuid::Uuid;
 
-use crate::lesson_cache::Choice;
+use crate::lesson_cache::{Choice, UseEstimate};
 use crate::store::persistence::PersistError;
 use crate::wire::genuine::PromptAuthor;
 
@@ -248,6 +248,21 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
             .iter()
             .map(|l| l.choice.and_then(|choice| choice.situation).map(f64::from))
             .collect();
+        let estimates: Vec<Option<UseEstimate>> = lessons
+            .iter()
+            .map(|l| l.choice.and_then(|choice| choice.estimate))
+            .collect();
+        let probabilities: Vec<Option<f64>> =
+            estimates.iter().map(|e| e.map(|e| e.probability)).collect();
+        let fans: Vec<Option<i32>> = estimates
+            .iter()
+            .map(|e| e.map(|e| i32::try_from(e.fan).unwrap_or(i32::MAX)))
+            .collect();
+        let calibrations: Vec<Option<i64>> = estimates
+            .iter()
+            .map(|e| e.and_then(|e| e.calibration))
+            .collect();
+        let by_words: Vec<Option<bool>> = estimates.iter().map(|e| e.map(|e| e.by_words)).collect();
         crate::metrics::time_db("record_supplied_lessons", async move {
             let done = sqlx::query_file!(
                 "src/store/persistence/supplied_items/record_lessons.sql",
@@ -259,6 +274,10 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                 placement.fresh(),
                 &rules as &[Option<String>],
                 &situations as &[Option<f64>],
+                &probabilities as &[Option<f64>],
+                &fans as &[Option<i32>],
+                &calibrations as &[Option<i64>],
+                &by_words as &[Option<bool>],
             )
             .execute(self.pool())
             .await?;

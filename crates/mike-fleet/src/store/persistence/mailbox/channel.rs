@@ -4,7 +4,13 @@ use crate::store::persistence::feed_memo::{Memo, Scope};
 
 use super::types::ClaimedChannelMessageRow;
 
-struct EmptyChannelMemo(Memo<bool>);
+#[derive(Clone, Copy)]
+struct FoundEmpty {
+    honour_held: bool,
+    claim: Option<uuid::Uuid>,
+}
+
+struct EmptyChannelMemo(Memo<FoundEmpty>);
 
 impl Default for EmptyChannelMemo {
     fn default() -> Self {
@@ -21,7 +27,7 @@ impl crate::store::persistence::fleet_repo::FleetDb<'_> {
         to_session_uuid: uuid::Uuid,
         limit: i64,
     ) -> Result<Vec<ClaimedChannelMessageRow>, PersistError> {
-        self.claim_channel_messages_honouring(to_session_uuid, limit, false)
+        self.claim_channel_messages_honouring(to_session_uuid, limit, false, None)
             .await
     }
 
@@ -30,22 +36,23 @@ impl crate::store::persistence::fleet_repo::FleetDb<'_> {
         to_session_uuid: uuid::Uuid,
         limit: i64,
         honour_held: bool,
+        claim: Option<uuid::Uuid>,
     ) -> Result<Vec<ClaimedChannelMessageRow>, PersistError> {
         let empty = self.memo::<EmptyChannelMemo>();
         let memo = self.feed_memos.bound(&empty.0);
         if memo
             .as_ref()
             .and_then(|memo| memo.get(to_session_uuid))
-            .is_some_and(|held| !held || honour_held)
+            .is_some_and(|found| found.claim == claim && (!found.honour_held || honour_held))
         {
             return Ok(Vec::new());
         }
         let ticket = memo.as_ref().map(|memo| memo.ticket());
         let claimed = self
-            .claim_channel_rows(to_session_uuid, limit, honour_held)
+            .claim_channel_rows(to_session_uuid, limit, honour_held, claim)
             .await?;
         if let (Some(memo), Some(ticket), true) = (memo, ticket, claimed.is_empty()) {
-            memo.remember(to_session_uuid, ticket, honour_held);
+            memo.remember(to_session_uuid, ticket, FoundEmpty { honour_held, claim });
         }
         Ok(claimed)
     }
@@ -55,6 +62,7 @@ impl crate::store::persistence::fleet_repo::FleetDb<'_> {
         to_session_uuid: uuid::Uuid,
         limit: i64,
         honour_held: bool,
+        claim: Option<uuid::Uuid>,
     ) -> Result<Vec<ClaimedChannelMessageRow>, PersistError> {
         crate::metrics::time_db("mailbox_claim_channel_messages", async move {
             let rows = sqlx::query!(
@@ -65,23 +73,25 @@ impl crate::store::persistence::fleet_repo::FleetDb<'_> {
                         WHERE recip.session_uuid = $1
                           AND m.claimed_at IS NULL
                           AND m.sent_request_id IS NULL
-                          AND m.channel_delivered_at IS NULL
                           AND m.consumed_at IS NULL
                           AND m.dead_lettered_at IS NULL
-                          AND (NOT $3 OR NOT m.held_until_turn)
+                          AND (m.channel_claim = $4
+                               OR (m.channel_delivered_at IS NULL
+                                   AND (NOT $3 OR NOT m.held_until_turn)))
                           -- Launch-brief mail is pushed over Remote Control only:
                           -- Claude Code frames a channel message as untrusted data
                           -- and will not act on a brief delivered that way.
                           AND NOT EXISTS (
                               SELECT 1 FROM launch.launches l
                                WHERE l.brief_note_uuid = m.message_uuid)
-                        ORDER BY m.id ASC
+                        ORDER BY m.channel_delivered_at IS NULL, m.id
                         LIMIT $2
                         FOR UPDATE OF m
                    ),
                    claimed AS (
                        UPDATE mailbox.messages m
                           SET channel_delivered_at = now(),
+                              channel_claim = $4,
                               delivery_attempts = m.delivery_attempts + 1
                          FROM to_claim
                         WHERE m.id = to_claim.id
@@ -114,6 +124,7 @@ impl crate::store::persistence::fleet_repo::FleetDb<'_> {
                 to_session_uuid,
                 limit,
                 honour_held,
+                claim,
             )
             .fetch_all(&self.pool)
             .await?;

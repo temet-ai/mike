@@ -127,3 +127,52 @@ async fn find_text_settled_server_error_is_passed_through() -> anyhow::Result<()
     assert!(outcome.is_err());
     Ok(())
 }
+
+#[tokio::test]
+async fn find_text_settled_empty_answer_with_a_pending_response_names_the_unsearched_side()
+-> anyhow::Result<()> {
+    let server = MockServer::start().await;
+    let unsearched = json!({
+        "matches": [], "scan_complete": false, "has_more": false, "full_match_count": null,
+        "coverage_note": "the response to request 41 is still pending and was not searched",
+        "needle_note": "nothing was matched as a pattern"
+    });
+    mount(&server, None, unsearched).await;
+    let client = InspectClient::new(server.uri());
+    let args = serde_json::from_value(json!({"needle": "a|b", "request_id": 41}))?;
+
+    let outcome = find_text_settled(&client, args, FIND_TEXT_SETTLE_BUDGET).await;
+
+    let error = outcome
+        .err()
+        .ok_or_else(|| anyhow::anyhow!("an unsearched side was returned as an absence"))?;
+    assert!(error.message.contains("still pending"), "{error:?}");
+    assert!(error.message.contains("matched as a pattern"), "{error:?}");
+    assert!(!error.message.contains("time ran out"), "{error:?}");
+    let data = error.data.ok_or_else(|| anyhow::anyhow!("no data"))?;
+    assert_eq!(data["request_id"], json!(41));
+    assert_eq!(
+        server.received_requests().await.unwrap_or_default().len(),
+        1
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn find_text_settled_request_side_match_is_returned_while_the_response_is_pending()
+-> anyhow::Result<()> {
+    let server = MockServer::start().await;
+    let partial = json!({
+        "matches": [{"request_id": 41, "source": "request"}], "scan_complete": false,
+        "has_more": false, "full_match_count": null,
+        "coverage_note": "the response to request 41 is still pending and was not searched"
+    });
+    mount(&server, None, partial.clone()).await;
+    let client = InspectClient::new(server.uri());
+    let args = serde_json::from_value(json!({"needle": "needle-x", "request_id": 41}))?;
+
+    let value = find_text_settled(&client, args, FIND_TEXT_SETTLE_BUDGET).await?;
+
+    assert_eq!(value, partial);
+    Ok(())
+}
