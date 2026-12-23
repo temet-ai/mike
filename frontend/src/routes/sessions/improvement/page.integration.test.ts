@@ -61,7 +61,6 @@ const ANSWERS: Answers = {
 	repeats: REPEATS,
 	finishChecks: WEEK_WITH_FINDS
 };
-const NO_LESSONS = { ...IMPROVEMENT_SUMMARY, lessonCandidateCount: 0 };
 
 let answer: { [P in Part]: (value: Answers[P]) => void };
 let fail: Record<Part, (why: string) => void>;
@@ -175,6 +174,20 @@ describe('What the judge did, while it loads', () => {
 });
 
 describe('the tab the page opens on', () => {
+	it('is Lessons when lessons wait, also when the directives are there first', async () => {
+		await open();
+		answer.summary(ANSWERS.summary);
+		answer.proposals(ANSWERS.proposals);
+		await vi.waitFor(() =>
+			expect(screen.getByRole('button', { name: /^Directives: 1\./ })).toBeTruthy()
+		);
+		expect(openTab()).toMatch(/^Lessons/);
+
+		answer.candidates(ANSWERS.candidates);
+		await screen.findByText('Leave the code better than you found it.');
+		expect(openTab()).toBe('Lessons4');
+	});
+
 	it('is Directives when no lesson waits, and Lessons says nothing before that is known', async () => {
 		await open();
 		answer.candidates({ candidates: [] });
@@ -197,7 +210,6 @@ describe('the tab the page opens on', () => {
 	it('stays the one the operator picked while the counts were loading', async () => {
 		await open();
 		await fireEvent.click(screen.getByRole('button', { name: /^Lessons: still loading/ }));
-		answer.summary(NO_LESSONS);
 		answer.candidates({ candidates: [] });
 		answer.proposals(ANSWERS.proposals);
 		await screen.findByText('No lessons are waiting on you.');

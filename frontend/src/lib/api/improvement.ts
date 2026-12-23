@@ -176,15 +176,11 @@ export interface TrendResponse {
 	markers: TrendMarker[];
 }
 
+/** What the last 7 days decided; what waits is counted from the lists themselves. */
 export interface ImprovementSummary {
-	lessonCandidateCount: number;
-	openProposalCount: number;
 	week: {
 		lessonsApproved: number;
 		lessonsRejected: number;
-		proposalsDecided: number;
-		proposalsApproved: number;
-		proposalsRejected: number;
 	};
 }
 
@@ -714,25 +710,15 @@ export async function getFinishChecks(
 }
 
 interface SummaryViewDto {
-	candidates_waiting: number;
-	directive_proposals_waiting: number;
 	lessons_approved_7d: number;
 	lessons_rejected_7d: number;
-	proposals_decided_7d: number;
-	proposals_approved_7d: number;
-	proposals_rejected_7d: number;
 }
 
 function toImprovementSummary(dto: SummaryViewDto): ImprovementSummary {
 	return {
-		lessonCandidateCount: dto.candidates_waiting,
-		openProposalCount: dto.directive_proposals_waiting,
 		week: {
 			lessonsApproved: dto.lessons_approved_7d,
-			lessonsRejected: dto.lessons_rejected_7d,
-			proposalsDecided: dto.proposals_decided_7d,
-			proposalsApproved: dto.proposals_approved_7d,
-			proposalsRejected: dto.proposals_rejected_7d
+			lessonsRejected: dto.lessons_rejected_7d
 		}
 	};
 }

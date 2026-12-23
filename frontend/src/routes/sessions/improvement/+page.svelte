@@ -67,25 +67,15 @@ See artifacts/2026-09-29/judge-pages-redesign/SPEC.md §1.
 	// how each was decided so its band can say so and the counts leave it out.
 	const decided = new SvelteMap<number, 'approved' | 'rejected'>();
 
-	/** The list's own count, else the summary's, whichever is there first. */
-	function waitingCount(
-		list: { loading: boolean },
-		own: number | undefined,
-		summed: number | undefined
-	): WaitingCount {
-		return own ?? summed ?? (list.loading || summary.loading ? 'loading' : null);
+	function waitingCount(list: { loading: boolean }, count: number | undefined): WaitingCount {
+		return count ?? (list.loading ? 'loading' : null);
 	}
 	const counts = $derived<WaitingCounts>({
 		lessons: waitingCount(
 			candidates,
-			candidates.value?.candidates.filter((c) => !decided.has(c.id)).length,
-			summary.value?.lessonCandidateCount
+			candidates.value?.candidates.filter((c) => !decided.has(c.id)).length
 		),
-		directives: waitingCount(
-			proposals,
-			proposals.value?.proposals.length,
-			summary.value?.openProposalCount
-		)
+		directives: waitingCount(proposals, proposals.value?.proposals.length)
 	});
 	const week = $derived<ImprovementSummary['week'] | 'loading' | null>(
 		summary.loading ? 'loading' : (summary.value?.week ?? null)

@@ -109,14 +109,9 @@ export const DIRECTIVE_PROPOSALS: DirectiveProposal[] = [
 ];
 
 export const IMPROVEMENT_SUMMARY: ImprovementSummary = {
-	lessonCandidateCount: LESSON_CANDIDATES.length,
-	openProposalCount: DIRECTIVE_PROPOSALS.length,
 	week: {
 		lessonsApproved: 29,
-		lessonsRejected: 10,
-		proposalsDecided: 2,
-		proposalsApproved: 1,
-		proposalsRejected: 1
+		lessonsRejected: 10
 	}
 };
 
