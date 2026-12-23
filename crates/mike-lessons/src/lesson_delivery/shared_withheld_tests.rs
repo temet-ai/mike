@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use super::*;
@@ -165,24 +165,28 @@ async fn shared_lesson_covered_by_a_rule_alone_leaves_the_proxy_reminder_empty()
 }
 
 #[tokio::test]
-async fn shared_lesson_covered_by_a_rule_is_named_by_its_topic_in_its_own_project()
--> anyhow::Result<()> {
-    let mut snapshot = with_covered_shared_lesson(Vec::new());
+async fn shared_lesson_covered_by_a_rule_is_left_out_in_its_own_project_too() -> anyhow::Result<()>
+{
+    let mut snapshot =
+        with_covered_shared_lesson(vec![("run the migration on a copy first", None, false)]);
     let mut own = snapshot.shared[0].clone();
     own.topic = Some("shared:merging".to_owned());
-    snapshot.by_project = HashMap::from([(PROJECT, vec![own])]);
+    snapshot
+        .by_project
+        .get_mut(&PROJECT)
+        .ok_or_else(|| anyhow::anyhow!("the fixture has no lessons for the project"))?
+        .insert(0, own);
 
     let reminder = proxy_reminder(&snapshot, true).await?;
-
-    assert!(
-        reminder.text.contains("shared:merging"),
-        "{:?}",
-        reminder.text
-    );
-    assert!(!reminder.text.contains(SHARED_TEXT), "{:?}", reminder.text);
-    assert_eq!(reminder.lesson_ids, Vec::<i64>::new());
     let mod_route = select_counted(ask(&snapshot, true));
-    assert_eq!(mod_route.lessons, []);
+
+    let text = &reminder.text;
+    assert!(!text.contains(SHARED_TEXT), "{text}");
+    assert!(!text.contains("shared:merging"), "{text}");
+    assert!(text.contains("run the migration on a copy first"), "{text}");
+    assert_eq!(reminder.lesson_ids, [1]);
+    assert_eq!(reminder.topic_withheld, 1);
+    assert_eq!(mod_route.lessons.len(), 1);
     assert_eq!(mod_route.tally.topic_withheld, 1);
     Ok(())
 }

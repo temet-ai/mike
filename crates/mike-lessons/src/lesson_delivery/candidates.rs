@@ -57,7 +57,7 @@ pub fn candidates<'a>(ask: &CandidateAsk<'a>) -> (Vec<&'a InjectableLesson>, Sup
     let mut seen = HashSet::new();
     let mut kept = Vec::new();
     for lesson in project_pool(ask.snapshot, ask.project_id) {
-        if own_copy_names_the_topic(ask, lesson) || !seen.insert(lesson.id) {
+        if !seen.insert(lesson.id) {
             continue;
         }
         tally.pool = tally.pool.saturating_add(1);
@@ -67,16 +67,6 @@ pub fn candidates<'a>(ask: &CandidateAsk<'a>) -> (Vec<&'a InjectableLesson>, Sup
         }
     }
     (kept, tally)
-}
-
-fn own_copy_names_the_topic(ask: &CandidateAsk<'_>, lesson: &InjectableLesson) -> bool {
-    lesson.topic.is_none()
-        && ask.leave_out.covers(ask.snapshot, lesson)
-        && ask
-            .snapshot
-            .for_project(ask.project_id)
-            .iter()
-            .any(|own| own.id == lesson.id && own.topic.is_some())
 }
 
 fn dropped(ask: &CandidateAsk<'_>, lesson: &InjectableLesson) -> Option<Dropped> {
