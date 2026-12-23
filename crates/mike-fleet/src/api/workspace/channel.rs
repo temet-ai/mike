@@ -1,7 +1,8 @@
 use crate::store::persistence::fleet_repo::FleetPersist as _;
 use axum::Json;
 use axum::extract::{Path, State};
-use axum::response::Response;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 use tokio::sync::oneshot;
 use uuid::Uuid;
@@ -105,7 +106,7 @@ pub async fn claim_channel_messages(
     let honour_held = crate::launch::fleet::decisions::wake::honouring(&state, session_uuid).await;
     let claimed = claim_while_the_caller_waits(&state, handle.clone(), session_uuid, honour_held)
         .await
-        .ok_or_else(persist_unavailable_response)?
+        .ok_or_else(|| StatusCode::INTERNAL_SERVER_ERROR.into_response())?
         .map_err(persist_error_response)?;
 
     let messages: Vec<_> = claimed.into_iter().map(claimed_message_dto).collect();

@@ -9,6 +9,15 @@ use crate::state::AppState;
 use crate::store::persistence::launch_repo::LaunchPersist as _;
 use crate::store::persistence::test_support::acquire_ephemeral_db;
 
+async fn a_statement_waits_for_the_row(pool: &sqlx::PgPool) -> anyhow::Result<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+                         WHERE datname = current_database() AND wait_event_type = 'Lock')",
+    )
+    .fetch_one(pool)
+    .await?)
+}
+
 #[tokio::test]
 async fn channel_claim_whose_caller_left_before_the_answer_leaves_the_mail_claimable()
 -> anyhow::Result<()> {
@@ -36,8 +45,16 @@ async fn channel_claim_whose_caller_left_before_the_answer_leaves_the_mail_claim
         .bind(message)
         .execute(&mut *slow)
         .await?;
-    let left = tokio::time::timeout(Duration::from_millis(300), claim()).await;
-    assert!(left.is_err(), "the caller gives up while the claim waits");
+    let caller = tokio::spawn(claim());
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !a_statement_waits_for_the_row(handle.pool()).await? {
+            tokio::task::yield_now().await;
+        }
+        anyhow::Ok(())
+    })
+    .await??;
+    caller.abort();
+    assert!(caller.await.is_err_and(|error| error.is_cancelled()));
     slow.commit().await?;
 
     let found = tokio::time::timeout(Duration::from_secs(3), async {
@@ -48,7 +65,7 @@ async fn channel_claim_whose_caller_left_before_the_answer_leaves_the_mail_claim
             if let Some(first) = answer.0.messages.first() {
                 return Ok::<_, anyhow::Error>(first.message_uuid);
             }
-            tokio::time::sleep(Duration::from_millis(50)).await;
+            tokio::task::yield_now().await;
         }
     })
     .await;
