@@ -55,7 +55,33 @@ it says which, and `scripts/lint-rust-one-build --fix` writes both lists again. 
 without its tests still takes the crate's own features, so it shows whether the crate compiles alone.
 
 The saved work of all checkouts together is kept under 20 GiB (40 on omit) and for three days
-(`MBX_GC_INCREMENTAL_MAX_SIZE`, `MBX_GC_INCREMENTAL_MAX_AGE`).
+(`MBX_GC_INCREMENTAL_MAX_SIZE`, `MBX_GC_INCREMENTAL_MAX_AGE`). When the disk has less free than
+`MBX_GC_MIN_FREE_SIZE`, mbx removes saved work first, however new it is.
+
+**What is still compiled whole**, with mbx 1.22.0:
+
+- After taking main in, every crate the merge touches or that uses one of those, and once more at the
+  first edit: mbx starts a crate's saved work only then. On 4 processors, building every test takes 16 minutes
+  at that first edit and 2 at the next.
+- In a second checkout, a crate that gained a source file in the merge, although the first checkout
+  stored it: mbx looks it up by the file list of the build before. A new checkout restores it.
+
+mbx 2.5.1 solves the first and not the second, and has a fault of its own. It was measured on
+23 December 2026 and not taken; [the table](../scripts/mbx-trial/README.md#23-december-2026-mbx-251-measured-and-not-taken)
+has the reasons. No version helps a merge that changes types all over `mike-base`: rustc finds the saved work and redoes
+nearly all of it, with plain Cargo too.
+
+**mbx counts a crate as built from saved work also when the compiler ignored that work.** Do not go by
+its count (`private_state_existing_compilations`). Look at the seconds the crate takes, against those of its
+first build (`scripts/cx check -p <crate> --timings`), or ask rustc. Point `RUSTC` at a script with the
+lines below, build, make an edit and build again. The second build must not print `completely ignoring
+cache`. The first always does, because the script itself changes the arguments.
+
+```sh
+#!/usr/bin/env bash
+case " $* " in *incremental=*) export RUSTC_BOOTSTRAP=1; set -- "$@" -Zincremental-info ;; esac
+exec "$(rustup which rustc)" "$@"
+```
 
 Another build profile for our own machines was measured on 22 December 2026 and not adopted: none
 brought a one-line change under a third of its compile time without slowing requests by more than
