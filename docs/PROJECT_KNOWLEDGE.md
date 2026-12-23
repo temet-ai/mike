@@ -458,8 +458,9 @@ is `reranked`, `loading`, `off` or `unavailable`. With `rerank.enabled` on, the 
 `rerank.candidates` results are reordered by a reranker model and each reordered item
 carries `rerank_score`; in every other state `detail` says why the results are in
 plain order. `recall_project_context` always uses the plain order. Each search is
-recorded in `memory.search_events` with the calling session, which the MCP bridge
-supplies as `session_id`; a later pass marks the returned references the same session
+recorded in `memory.search_events` with the session that asked. The MCP bridge supplies the
+id its process started with as `session_id`; when that process has resumed another session,
+mike finds the one that asked from what it captured. A later pass marks the returned references the same session
 read or named within the next five turns.
 
 For direct HTTP integrations, the equivalent endpoints are
