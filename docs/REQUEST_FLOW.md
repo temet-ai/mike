@@ -148,7 +148,7 @@ Where each gate lives — some stages answer `enabled()` from the resolved sessi
 | `lazy_sections` | lazy sections in `FilterConfig` | none defined |
 | `recall_injector` | `recall_injector` toggle | off |
 | `lessons` | `reminders.inject_lessons`, session own lane, not a tool loop | off |
-| `memory_keeper` | `memory_keeper` toggle, session own lane, not a tool loop; stands aside while tether holds a late answer carrying a card (`memory_keeper_client_take_pending`, checked first), when tether or the mod served the session or the body already carries a `[keeper:…]` card | off |
+| `memory_keeper` | `memory_keeper` toggle, session own lane, not a tool loop; stands aside while tether holds a late answer carrying a card (`memory_keeper_client_take_pending`, checked first), when tether or the mod served the session, or when the body already carries a `[keeper:…]` card that the supply hold does not know; a card supplied at one prompt is held for the next ten (#737) | off |
 | `self_identity` | `self_identity_reminder`, session own lane, not a tool loop; stands aside while tether holds a late `/context` answer carrying the block (`self_identity_client_take_pending`, checked first; temet-ai/mike#631) | off |
 | `workspace_briefing` | `workspace_briefing`, session own lane, not a tool loop; stands aside while tether holds a late answer carrying a briefing or identity block (`workspace_briefing_client_take_pending`) | off |
 | `agent_lessons` | `agent_lessons` toggle, Subagent turns only | off |
