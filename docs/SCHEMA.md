@@ -4810,8 +4810,8 @@ Added in migration `20261014240000_skill_live_outcomes.sql` (mike#613). How a sk
 promoter shipped has done in real use: one row per project, skill folder and shipment. The
 promoter (`crates/mike-lessons/src/lesson_promotion/`) measures each skill it owns in its
 ledger (`~/.local/state/mike-learning-promotion/skill-installs.json`, matched by project uuid and
-folder, not by name alone) on every run and posts the numbers to
-`POST /api/learning/skill-outcomes`. A load is a `Skill` tool use of the folder in the project
+folder, not by name alone) on every run and stores the numbers
+itself; `POST /api/learning/skill-outcomes` stores the same rows and has no caller now. A load is a `Skill` tool use of the folder in the project
 since `window_start` (the shipment day, at most 30 days back). A loaded turn is a genuine operator
 turn with a request that carried a load; it is judged when its `memory.operator_turns.reaction` is
 `accepted`, `corrected` or `redirected`. The base counts are the same over all of the project's
@@ -4939,9 +4939,8 @@ folder, which deletes the row. Read and written by `store/persistence/lessons/sk
 ### `memory.skill_installs`
 
 Added in `20261014210000_skill_review_controls.sql`. What the learning promoter last wrote into project
-checkouts on each machine, reported by the promoter at the end of every run through
-`POST /api/skills/installs` (`store/persistence/lessons/skill_review_writes.rs`; each report replaces that
-machine's rows): the `SKILL.md` path, the draft it came from (NULL for the generated skill), when it was
+checkouts on each machine, written by the promoter at the end of every run
+(`store/persistence/lessons/skill_review_writes.rs`; each report replaces that machine's rows): the `SKILL.md` path, the draft it came from (NULL for the generated skill), when it was
 first written and, once removed, when and why. `lessons/skill_coverage.sql` uses the live rows to decide
 which `skill`-placed lessons a shipped skill already covers (lessons at or below the install's
 `lesson_watermark` whose topic slug matches the folder). Read by the Skills page (`skill_review.rs`).
@@ -4983,8 +4982,8 @@ an accepted proposal into a rule or agent file yet; the page shows the file and 
 
 Added in migration `20261014210000_skill_review_controls.sql`, for the Skills page (`/skills`,
 routes under `/api/skills` in `crates/mike-lessons/src/api/skills/`). The learning promoter
-(`mike learning promote`) reads the first three and writes the fourth through
-`POST /api/skills/installs`.
+(`mike learning promote`) reads the first three and writes the fourth itself
+(`lesson_promotion/publish.rs`); `POST /api/skills/installs` writes the same rows and has no caller now.
 
 `memory.skill_drafts` gains four columns: `review` (`approved` or `rejected`, the user's decision,
 NULL when undecided), `reviewed_at`, `edited_at`, and `authored_skill_md` (the author pass's text,
@@ -5627,7 +5626,7 @@ permission, including an unavailable database. It does not count as an outbound 
 - `idx_llm_calls_role_created_at`: `(role, created_at)` (BTree) — backs the per-role spend rollup behind `GET /api/llm/spend`
 - `llm_calls_session_created_idx`: `(session_id, created_at) WHERE session_id IS NOT NULL` (`20261216063402`, built concurrently) — the session view's 24-hour call count and the session-actors figure
 
-**Function** `state.session_actor_figures(p_from timestamptz, p_to timestamptz) RETURNS TABLE(measure text, value bigint)` (`20261216063405`, replaced by `20261231210500`, `20261231211200` and `20261231212600`, #634): what the parts that act on a session did in a period, from `decisions.records` and `llm.calls`, so a period before the `actor` column reads the same way as one after. Measures: `calls_on_unattended_kinds` (judge, lesson-supply and who-wrote-this calls on print, ask_kit, wright_engineer, codex and agy sessions), `calls_after_quiet_day` (the same calls made more than 24 h after the session's previous request); both leave out the verdicts `supply_verdict_history` gives on old sessions. Further measures: `turns_judged_twice` (turns with more than one live verdict for one bundle, the first in the period), `lesson_questions_repeated_in_context` (lesson-supply questions about a lesson already asked about in the same session context), `session_calls_without_session` (calls whose actor acts on one session and that carry no session; since `20261231212600` only the actors that still exist are counted), `max_calls_one_session_24h` (the most `llm.call_attempts` of one session in the 24 hours up to a call of the period, without the actors admission leaves out) and `daily_call_cap` (the setting in force). Its actor list mirrors `SESSION_ACTORS`, checked by `session_actor_names_match_figure_sql`.
+**Function** `state.session_actor_figures(p_from timestamptz, p_to timestamptz) RETURNS TABLE(measure text, value bigint)` (`20261216063405`, replaced by `20261231210500`, `20261231211200`, `20261231212600` and `20261231218000`, #634): what the parts that act on a session did in a period, from `decisions.records` and `llm.calls`, so a period before the `actor` column reads the same way as one after. Measures: `calls_on_unattended_kinds` (judge, lesson-supply and who-wrote-this calls on print, ask_kit, wright_engineer, codex and agy sessions), `calls_after_quiet_day` (the same calls made more than 24 h after the session's previous request, without `supply_verdict`, whose pass takes an item however long its session has been quiet); both leave out the verdicts `supply_verdict_history` gives on old sessions. Further measures: `turns_judged_twice` (turns with more than one live verdict for one bundle, the first in the period), `lesson_questions_repeated_in_context` (lesson-supply questions about a lesson already asked about in the same session context), `session_calls_without_session` (calls whose actor acts on one session and that carry no session; since `20261231212600` only the actors that still exist are counted), `max_calls_one_session_24h` (the most `llm.call_attempts` of one session in the 24 hours up to a call of the period, without the actors admission leaves out) and `daily_call_cap` (the setting in force). Its actor list mirrors `SESSION_ACTORS`, checked by `session_actor_names_match_figure_sql`.
 
 **Function** `state.milestone_measures(p_from timestamptz, p_to timestamptz) RETURNS TABLE(measure text, value numeric, detail jsonb)` (`20261217100002`, #633): the milestone's measures for a period, STABLE, no stored baseline. Rows: `repeated_blocks` and `repeated_block_sessions` (`requests.injected_blocks` rows with `repeat_of_request_id`); `calls_on_unattended_kinds`, `calls_after_quiet_day`, `turns_judged_twice`, `lesson_questions_repeated_in_context`, `session_calls_without_session`, `max_calls_one_session_24h` (from `state.session_actor_figures`); `unresolved_sessions` (`detail`: reason to sessions) and `misplaced_sessions` (from `projects.unresolved_breakdown`); `steerer_repeats_after_restart`, `steerer_repeats_other_times`, `turn_judge_repeats_per_hour_after_restart`, `turn_judge_repeats_per_hour_other_times` (`detail` per machine: `{repeats, hours}`; calls with no machine sit under `unknown`). "After restart" is the 30 minutes after a `state.boots` start on the call's machine. Reader: `crates/mike-base/src/store/persistence/state/milestone_measures.rs`, served by `GET /api/state/measures`.
 
@@ -8047,6 +8046,7 @@ and the `wright_checks` MCP tool read and write it while mike runs.
 
 Changes to the seeded set since then:
 
+- `20261231218000_supply_verdicts_on_quiet_sessions.sql` (#793) takes `supply_verdict` out of `judged_after_end`: the pass judges a supplied item however long its session has been quiet or ended.
 - `20261231212602_remove_verifier_and_turn_guard.sql` deletes `steerers_evaluating` with its problems' investigations, its follow-ups, inbox entries and remedies; takes the actors that no longer exist out of `calls_without_session`; and makes `steering_work_without_reader` report only LLM calls of a steerer that was disabled or deleted at the time.
 - `20261231211000_wright_causes_continue.sql` (#781) adds `setting_no_machine_can_run`, taken out of `setting_machine_cannot_run`; gives `request_failures`, `lease_without_live_holder`, both setting checks and `llm_role_errors` a `wakes` list, and the lease check and `setting_machine_cannot_run` a `subject`; and moves `lease_without_live_holder` to the cadence `event`.
 - `20261231210504_wright_scoped_work_check.sql` (#782) adds `scoped_work_stuck`: each actor in `state.actor_work` with a problem.

@@ -15,10 +15,12 @@
 <Story
 	name="Default"
 	args={{
-		summary: { ...IMPROVEMENT_SUMMARY, openProposalCount: 0 },
-		summaryError: null,
+		counts: { lessons: 4, directives: 0 },
+		week: IMPROVEMENT_SUMMARY.week,
+		error: null,
 		latest: TREND_RESPONSE.weekly.at(-1) ?? null,
-		onPick: fn()
+		onPick: fn(),
+		onRetry: fn()
 	}}
 	play={async ({ args, canvas }) => {
 		const lessons = canvas.getByRole('button', { name: /^Lessons: 4\./ });

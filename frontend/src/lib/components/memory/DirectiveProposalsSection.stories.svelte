@@ -2,7 +2,12 @@
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import { expect, userEvent, waitFor, within } from 'storybook/test';
 	import DirectiveProposalsSection from './DirectiveProposalsSection.svelte';
-	import { stubFetchJsonRouter, typed, type TypedBody } from '$lib/test-support/storyFetchStubs';
+	import {
+		stubFetchError,
+		stubFetchJsonRouter,
+		typed,
+		type TypedBody
+	} from '$lib/test-support/storyFetchStubs';
 	import type { DirectiveProposal, ProposalDetail } from '$lib/api/directiveProposals';
 	import type { DirectiveProposalApprovedDto, DirectiveProposalRejectedDto } from '$lib/types';
 
@@ -121,6 +126,38 @@
 		await expect(canvas.getByRole('button', { name: 'Reject' })).toBeEnabled();
 		await userEvent.click(canvas.getByRole('button', { name: 'Reject' }));
 		await waitFor(() => expect(canvas.getByText('No open proposals.')).toBeTruthy());
+	}}
+>
+	{#snippet template()}
+		<div class="bg-[var(--surface-bg)] p-4">
+			<DirectiveProposalsSection />
+		</div>
+	{/snippet}
+</Story>
+
+<Story
+	name="Loading again after a failure"
+	loaders={[
+		async () => {
+			stubFetchError('mike is starting');
+			return {};
+		}
+	]}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		const retry = await canvas.findByRole('button', { name: 'Retry' });
+		let answer = () => {};
+		globalThis.fetch = async () => {
+			await new Promise<void>((resolve) => (answer = resolve));
+			return Response.json({ proposals: [PROPOSAL], next_cursor: null });
+		};
+		await userEvent.click(retry);
+		await expect(await canvas.findByText('Loading directives…')).toBeVisible();
+		await expect(canvas.queryByRole('alert')).toBeNull();
+		answer();
+		await waitFor(() =>
+			expect(canvasElement.querySelector('[data-proposal-id="4"]')).not.toBeNull()
+		);
 	}}
 >
 	{#snippet template()}

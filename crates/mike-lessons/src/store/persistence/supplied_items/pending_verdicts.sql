@@ -1,42 +1,59 @@
-WITH pending AS (
-    SELECT i.id, i.supplied_at
+WITH supplied AS MATERIALIZED (
+    SELECT i.id, i.supplied_at, i.session_id, i.request_id, i.item_kind, i.route, i.card_hash
       FROM memory.supplied_items i
      WHERE i.supplied_at >= $2
        AND i.supplied_at < $3
        AND i.item_kind <> 'topic'
+       AND i.session_id <> ALL($7::bigint[])
 ),
-eligible AS (
-    SELECT p.id, p.supplied_at, i.item_kind, i.route,
-           row_number() OVER (
-               PARTITION BY ot.id, i.session_id, coalesce(i.card_hash, 'item:' || i.id::text)
-               ORDER BY p.supplied_at, p.id) AS copy
-      FROM pending p
-      JOIN memory.supplied_items i ON i.id = p.id
-      JOIN requests.requests r ON r.id = i.request_id
-      JOIN memory.operator_turns ot ON ot.id = r.operator_turn_id
-      JOIN memory.turn_facts f ON f.operator_turn_id = ot.id
-      JOIN sessions.sessions s ON s.id = i.session_id
-      JOIN sessions.session_lifecycle l ON l.session_id = i.session_id
-      LEFT JOIN requests.requests nxt ON nxt.id = f.next_genuine_request_id
+supplied_to AS MATERIALIZED (
+    SELECT s.id, s.session_uuid,
+           coalesce(l.last_active_at >= $6::timestamptz - interval '1 day', true) AS active
+      FROM sessions.sessions s
+      JOIN sessions.session_lifecycle l ON l.session_id = s.id
+     WHERE s.id IN (SELECT session_id FROM supplied)
+       AND coalesce(s.kind, 'unknown') = ANY($4::text[])
+),
+pending AS MATERIALIZED (
+    -- An item that has its answer is asked again only while its session is active.
+    -- supply_verdict_history asks again about verdicts of an older question set, on its
+    -- own small budget; an unsure answer of a quiet session stands.
+    SELECT i.*, m.value AS memo, old.supplied_item_id IS NOT NULL AS has_verdict, known.answered
+      FROM supplied i
+      JOIN supplied_to s ON s.id = i.session_id
       LEFT JOIN state.session_memos m ON m.session_uuid = s.session_uuid
             AND m.kind = 'verdict_deferred' AND m.subkey = i.id::text
-      JOIN memory.supply_judgment_inputs rev ON rev.supplied_item_id = i.id
       LEFT JOIN memory.supplied_item_verdicts old ON old.supplied_item_id = i.id
-     WHERE ($6::text IS NULL OR m.value IS NULL OR (
-           CASE WHEN jsonb_typeof(m.value) = 'string'
-                THEN (m.value #>> '{}')::timestamptz <= $7
-                ELSE coalesce((m.value->>'until')::timestamptz <= $7, true)
+     CROSS JOIN LATERAL (
+           SELECT old.supplied_item_id IS NOT NULL
+                  OR coalesce(m.value->>'outcome' = 'unsure', false) AS answered) known
+     WHERE old.hand_verdict IS NULL
+       AND (s.active OR NOT known.answered)
+),
+eligible AS (
+    SELECT p.id, p.supplied_at, p.item_kind, p.route, p.answered,
+           row_number() OVER (
+               PARTITION BY ot.id, p.session_id, coalesce(p.card_hash, 'item:' || p.id::text)
+               ORDER BY p.supplied_at, p.id) AS copy
+      FROM pending p
+      JOIN requests.requests r ON r.id = p.request_id
+      JOIN memory.operator_turns ot ON ot.id = r.operator_turn_id
+      JOIN memory.turn_facts f ON f.operator_turn_id = ot.id
+      JOIN memory.supply_judgment_inputs rev ON rev.supplied_item_id = p.id
+     WHERE ($5::text IS NULL OR p.memo IS NULL OR (
+           CASE WHEN jsonb_typeof(p.memo) = 'string'
+                THEN (p.memo #>> '{}')::timestamptz <= $6
+                ELSE coalesce((p.memo->>'until')::timestamptz <= $6, true)
            END
-           AND coalesce((m.value->>'failures')::int, 0) < 8
-           AND (m.value->>'outcome' IS DISTINCT FROM 'unsure'
-                OR m.value->>'rubric' IS DISTINCT FROM $6
-                OR m.value->>'source_revision' IS DISTINCT FROM rev.source_revision)))
-       AND old.hand_verdict IS NULL
-       AND (old.supplied_item_id IS NULL OR
-            (m.value->>'purpose' = 'live' AND
-             (m.value->>'outcome' IS DISTINCT FROM 'settled'
-              OR m.value->>'rubric' IS DISTINCT FROM $6
-              OR m.value->>'source_revision' IS DISTINCT FROM rev.source_revision)))
+           AND coalesce((p.memo->>'failures')::int, 0) < 8
+           AND (p.memo->>'outcome' IS DISTINCT FROM 'unsure'
+                OR p.memo->>'rubric' IS DISTINCT FROM $5
+                OR p.memo->>'source_revision' IS DISTINCT FROM rev.source_revision)))
+       AND (NOT p.has_verdict OR
+            (p.memo->>'purpose' = 'live' AND
+             (p.memo->>'outcome' IS DISTINCT FROM 'settled'
+              OR p.memo->>'rubric' IS DISTINCT FROM $5
+              OR p.memo->>'source_revision' IS DISTINCT FROM rev.source_revision)))
        AND ot.closed_at IS NOT NULL
        AND ot.closed_at < $3
        AND f.next_state <> 'pending'
@@ -44,30 +61,32 @@ eligible AS (
            SELECT 1 FROM memory.operator_turns st
             WHERE st.id = ANY(f.reply_window_segment_ids)
               AND (st.closed_at IS NULL OR st.closed_at >= $3))
-       AND coalesce(s.kind, 'unknown') = ANY($4::text[])
-       AND (l.last_active_at IS NULL OR l.last_active_at >= $5)
        AND NOT EXISTS (
            SELECT 1
              FROM memory.supplied_items judged
              JOIN memory.supplied_item_verdicts v ON v.supplied_item_id = judged.id
              JOIN requests.requests jr ON jr.id = judged.request_id
-            WHERE i.card_hash IS NOT NULL
-              AND judged.id <> i.id
-              AND judged.session_id = i.session_id
-              AND judged.card_hash = i.card_hash
+            WHERE p.card_hash IS NOT NULL
+              AND judged.id <> p.id
+              AND judged.session_id = p.session_id
+              AND judged.card_hash = p.card_hash
               AND jr.operator_turn_id = ot.id)
 ),
 ready AS (
     SELECT e.id, e.supplied_at,
            row_number() OVER (
                PARTITION BY e.item_kind, e.route
-               ORDER BY e.supplied_at DESC, e.id DESC) AS from_newest
+               ORDER BY e.supplied_at DESC, e.id DESC) AS from_newest,
+           row_number() OVER (ORDER BY e.answered, e.supplied_at, e.id) AS from_oldest
       FROM eligible e
      WHERE e.copy = 1
 ),
 chosen AS (
-    SELECT id FROM ready
-     ORDER BY from_newest, supplied_at DESC, id DESC
+    -- A fifth of the batch goes to the oldest items, so a steady stream of new ones
+    -- cannot hold them back until they leave the lookback. They are asked last, so one
+    -- that stops the pass does not take the new ones with it.
+    SELECT id, from_oldest <= $1::bigint / 5 AS held_back FROM ready
+     ORDER BY held_back DESC, from_newest, supplied_at DESC, id DESC
      LIMIT $1::bigint
 )
 SELECT i.id AS "id!", i.supplied_at AS "supplied_at!",
@@ -87,4 +106,4 @@ SELECT i.id AS "id!", i.supplied_at AS "supplied_at!",
   JOIN memory.turn_facts f ON f.operator_turn_id = ot.id
   LEFT JOIN requests.requests nxt ON nxt.id = f.next_genuine_request_id
   LEFT JOIN LATERAL memory.turn_answers(ARRAY[ot.id]) said ON true
- ORDER BY i.supplied_at, i.id
+ ORDER BY c.held_back, i.supplied_at, i.id
