@@ -1,4 +1,5 @@
 use super::*;
+use crate::config::load::redact_url;
 
 pub mod capture_outage;
 pub mod database_row;
@@ -217,7 +218,7 @@ fn embedding_health(
             .knowledge
             .as_ref()
             .map_or(serde_json::Value::Null, |section| section.value.clone()),
-        url: state.embedding_service().url(),
+        url: redact_url(&state.embedding_service().url()),
         reachable: reachable_state == ProbeState::Ok,
         reachable_state,
         closed_unembedded_turns: turns.and_then(|section| section.value.closed_unembedded),

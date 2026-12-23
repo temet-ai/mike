@@ -11,7 +11,15 @@ pub fn to_toml_string(config: &ProxyConfig) -> anyhow::Result<String> {
     if let Some(url) = redacted.local_database_url.as_deref() {
         redacted.local_database_url = Some(redact_url(url));
     }
-    redacted.upstream_url = redact_url(&redacted.upstream_url);
+    for url in [
+        &mut redacted.upstream_url,
+        &mut redacted.embedding.url,
+        &mut redacted.rerank.url,
+        &mut redacted.steerer.openrouter_base_url,
+        &mut redacted.launch.proxy_forward_url,
+    ] {
+        *url = redact_url(url);
+    }
     redacted.otel_endpoint = redacted.otel_endpoint.as_deref().map(redact_url);
     toml::to_string_pretty(&redacted).context("failed to serialise config to TOML")
 }
@@ -216,11 +224,14 @@ mod tests {
 
     #[test]
     fn to_toml_string_service_addresses_show_no_credentials() -> anyhow::Result<()> {
-        let config = ProxyConfig {
+        let mut config = ProxyConfig {
             upstream_url: "https://ada:hunter2@gateway.example".to_string(),
             otel_endpoint: Some("http://hunter2@traces.example:4318".to_string()),
             ..ProxyConfig::default()
         };
+        config.embedding.url = "http://ada:hunter2@gpu.example:7997".to_string();
+        config.rerank.url = "http://ada:hunter2@gpu.example:7999".to_string();
+        config.launch.proxy_forward_url = "http://ada:hunter2@127.0.0.1:9987".to_string();
         let body = to_toml_string(&config)?;
         assert!(!body.contains("hunter2"), "{body}");
         assert!(body.contains("@gateway.example"), "{body}");

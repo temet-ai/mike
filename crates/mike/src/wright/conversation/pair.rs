@@ -1,3 +1,5 @@
+use std::process::{Command, Stdio};
+
 use anyhow::Context as _;
 use clap::Args;
 
@@ -22,8 +24,10 @@ fn open_in_browser(url: &str) -> anyhow::Result<()> {
     } else {
         "xdg-open"
     };
-    std::process::Command::new(program)
+    Command::new(program)
         .arg(url)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
         .spawn()
         .with_context(|| format!("could not start {program} to open the Wright page"))?;
     Ok(())

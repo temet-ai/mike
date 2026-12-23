@@ -1,5 +1,8 @@
 pub fn redact_url(value: &str) -> String {
-    let Ok(mut url) = url::Url::parse(value) else {
+    if value.trim().is_empty() {
+        return String::new();
+    }
+    let Some(mut url) = url::Url::parse(value).ok().filter(url::Url::has_host) else {
         return "<redacted>".to_owned();
     };
     let named_by_a_token = url.scheme().starts_with("http") && !url.username().is_empty();
@@ -42,7 +45,12 @@ mod tests {
 
     #[test]
     fn redact_url_hides_unparseable_values() {
+        assert_eq!(redact_url(""), "");
         assert_eq!(redact_url("not a url"), "<redacted>");
+        assert_eq!(
+            redact_url("ada:se-cret@db.example:5432/proxy"),
+            "<redacted>"
+        );
         assert_eq!(
             redact_url("postgres://localhost/db"),
             "postgres://localhost/db"

@@ -6,6 +6,7 @@ use super::{
 use crate::analysis::rerank::{
     MAX_DOCUMENT_CHARS, MAX_QUERY_CHARS, RerankConfig, RerankError, RerankScore,
 };
+use crate::config::load::redact_url;
 
 const LOADING_RETRY: Duration = Duration::from_millis(500);
 
@@ -72,6 +73,7 @@ impl RerankService {
         timeout: Duration,
     ) -> Result<Vec<RerankScore>, RerankError> {
         let url = format!("{}/v1/rerank", config.url);
+        let shown = redact_url(&url);
         let timeout_ms = u64::try_from(timeout.as_millis()).unwrap_or(u64::MAX);
         let bounded: Vec<&str> = documents
             .iter()
@@ -94,7 +96,7 @@ impl RerankService {
                 if held_open(&e) {
                     RerankError::Timeout(timeout_ms)
                 } else {
-                    RerankError::Http(format!("{url}: {e}"))
+                    RerankError::Http(format!("{shown}: {}", e.without_url()))
                 }
             })?;
         let status = response.status();
@@ -104,7 +106,7 @@ impl RerankService {
                 return Err(RerankError::Loading);
             }
             return Err(RerankError::Http(format!(
-                "{url} answered HTTP {status}: {}",
+                "{shown} answered HTTP {status}: {}",
                 clip(&text)
             )));
         }

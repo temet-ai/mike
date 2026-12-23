@@ -10,6 +10,7 @@ use super::record_gate::{GateState, RecordStatus, VerifiedRecord};
 use super::{
     CONNECT_TIMEOUT, DEFAULT_DIM, EmbedError, EmbeddingConfig, HTTP_TIMEOUT, prefixes_for,
 };
+use crate::config::load::redact_url;
 
 #[derive(Serialize)]
 struct EmbedRequest<'a> {
@@ -44,7 +45,7 @@ impl std::fmt::Debug for EmbeddingService {
         let config = self.snapshot_config();
         f.debug_struct("EmbeddingService")
             .field("enabled", &config.enabled)
-            .field("url", &config.url)
+            .field("url", &redact_url(&config.url))
             .field("model", &config.model)
             .finish()
     }
@@ -295,7 +296,7 @@ impl EmbeddingService {
         allow: impl Fn(&EmbeddingConfig) -> bool,
     ) -> Result<(EmbeddingConfig, Vec<Vec<f32>>), EmbedError> {
         if !allow(&config) {
-            return Err(EmbedError::Refused(config.url.clone()));
+            return Err(EmbedError::Refused(redact_url(&config.url)));
         }
         if texts.is_empty() {
             return Ok((config, Vec::new()));
