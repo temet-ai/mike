@@ -188,7 +188,8 @@ fn checkpoint_thread_tool() -> Tool {
              The state fields (tldr, where_we_are, next_up, blockers, open_questions, decisions, \
              files) replace the current state whole, so send every one you want to keep; the \
              state replaced is kept in the history. Also sets status, branch, worktree, goal, \
-             dependencies and acceptance criteria when sent, and links this session. Returns the \
+             dependencies and acceptance criteria when sent, keeping the values they replace in \
+             the history too, and links this session. Returns the \
              thread plus created, state_replaced and entry_ord.",
         ),
         object_schema(checkpoint_properties(), &["slug", "tldr"]),

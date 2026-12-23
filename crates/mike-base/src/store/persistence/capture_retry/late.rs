@@ -34,7 +34,11 @@ pub async fn record(
 
 fn retry_or_give_up(persist: PersistHandle, req: InterceptedRequest, error: &PersistError) {
     match classify(error) {
-        WriteFailure::Temporary(reason) => retry_later(persist, req, &reason),
+        WriteFailure::Temporary(reason) => {
+            let key = req.id;
+            retry_later(persist, req, &reason);
+            ledger::note_kept_by_retry(key);
+        }
         other => refused(&persist, &req, error, other.reason()),
     }
 }
@@ -50,7 +54,7 @@ fn retry_later(persist: PersistHandle, req: InterceptedRequest, reason: &str) {
     if !ledger::is_deferred(key) {
         ledger::defer(key, &req, reason);
     }
-    crate::observability::spans::spawn_detached(retry_until_recorded(persist, key, req));
+    super::at_stop::spawn_retry(retry_until_recorded(persist, key, req));
 }
 
 fn refused(persist: &PersistHandle, req: &InterceptedRequest, error: &PersistError, reason: &str) {
@@ -67,13 +71,14 @@ async fn retry_until_recorded(persist: PersistHandle, key: RequestId, req: Inter
     let started = Instant::now();
     let mut delay = FIRST_DELAY;
     loop {
-        tokio::time::sleep(delay).await;
+        super::at_stop::pause_before_retry(delay).await;
         let error = match persist.record_request(&req, HeldPolicy::WriteNow).await {
             Ok(_) => return finish(key, &req),
             Err(error) => error,
         };
         let failure = classify(&error);
         if !matches!(failure, WriteFailure::Temporary(_)) || started.elapsed() >= GIVE_UP_AFTER {
+            super::at_stop::note_given_up();
             return give_up(&persist, key, &req, failure.reason());
         }
         delay = (delay * 2).min(MAX_DELAY);

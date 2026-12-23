@@ -100,16 +100,29 @@ impl RequestStore {
         }
     }
 
+    pub async fn write_held_requests_at_shutdown(store: &Arc<RwLock<RequestStore>>) {
+        let (placing, sessions) = {
+            let s = store.read().await;
+            let placing: Vec<String> = s.held_for_placement.keys().cloned().collect();
+            let sessions: Vec<String> = s.held_for_dispatch.keys().cloned().collect();
+            (placing, sessions)
+        };
+        for session_id in placing {
+            Self::release_placement_hold(store, &session_id, HeldPolicy::WriteNow).await;
+        }
+        for session_id in sessions {
+            Self::release_held(store, &session_id, Release::Everything).await;
+        }
+    }
+
     pub async fn write_open_requests_at_shutdown(store: &Arc<RwLock<RequestStore>>) {
-        let (placing, sessions, open) = {
+        Self::write_held_requests_at_shutdown(store).await;
+        let open: Vec<_> = {
             let s = store.read().await;
             let Some(persist) = s.persist() else {
                 return;
             };
-            let placing: Vec<String> = s.held_for_placement.keys().cloned().collect();
-            let sessions: Vec<String> = s.held_for_dispatch.keys().cloned().collect();
-            let open: Vec<_> = s
-                .entries
+            s.entries
                 .values()
                 .filter(|req| {
                     !req.status.is_terminal()
@@ -119,15 +132,8 @@ impl RequestStore {
                         )
                 })
                 .map(|req| req.id)
-                .collect();
-            (placing, sessions, open)
+                .collect()
         };
-        for session_id in placing {
-            Self::release_placement_hold(store, &session_id, HeldPolicy::WriteNow).await;
-        }
-        for session_id in sessions {
-            Self::release_held(store, &session_id, Release::Everything).await;
-        }
         for request_id in open {
             Self::close_aborted_request_in_db(
                 store,

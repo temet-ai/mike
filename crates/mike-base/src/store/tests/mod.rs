@@ -24,6 +24,8 @@ pub mod reminders;
 pub mod session_index;
 #[cfg(test)]
 pub mod session_lookup;
+#[cfg(test)]
+pub mod unwritten_eviction;
 #[cfg(any(test, feature = "test-seams"))]
 pub use helpers::*;
 

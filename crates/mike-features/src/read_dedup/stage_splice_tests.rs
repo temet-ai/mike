@@ -92,7 +92,10 @@ async fn read_dedup_continued_thinking_stands_aside() -> anyhow::Result<()> {
     let messages: serde_json::Value = serde_json::from_str(&format!("[{THINKING_READ_T2}]"))?;
     let reply = crate::conversation::ContinuedReply::from_value(&messages[0]);
     let user = serde_json::to_string(&messages[1])?;
-    let second = body("", &[&user]);
+    let second = body(
+        r#""thread":{"type":"continue","previous_message_id":"msg_2"},"#,
+        &[&user],
+    );
     let out = run_with_reply("read-dedup-splice-thinking", second.clone(), reply).await?;
     assert!(!out.filter_applied());
     assert_eq!(out.body().as_ref(), second.as_slice());

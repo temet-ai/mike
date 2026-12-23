@@ -163,10 +163,13 @@ async fn import_repo(
         }
     };
     let parsed = collect(repo, &project, entries);
+    let mut to_link = Vec::new();
     for item in &parsed {
-        apply_one(handle, &project, item, dry_run, report).await;
+        if apply_one(handle, &project, item, dry_run, report).await {
+            to_link.push(item);
+        }
     }
-    link_dependencies(handle, &project, &parsed, dry_run, report).await;
+    link_dependencies(handle, &project, &parsed, &to_link, dry_run, report).await;
 }
 
 async fn apply_one(
@@ -175,7 +178,7 @@ async fn apply_one(
     item: &Parsed,
     dry_run: bool,
     report: &mut Report,
-) {
+) -> bool {
     let thread = &item.thread;
     let label = format!("{} [{}]", thread.slug, project.name);
     report.log_entries += thread.entries.len();
@@ -196,9 +199,11 @@ async fn apply_one(
                 .left_alone
                 .push((label, format!("could not be checked: {error}"))),
         }
-        return;
+        return true;
     }
-    match handle.launch().import_work_thread(project.id, thread).await {
+    let outcome = handle.launch().import_work_thread(project.id, thread).await;
+    let stored = matches!(outcome, Ok(ImportOutcome::Created | ImportOutcome::Updated));
+    match outcome {
         Ok(ImportOutcome::Created) => report.created.push(label),
         Ok(ImportOutcome::Updated) => report.updated.push(label),
         Ok(ImportOutcome::LeftAlone(why)) => report.left_alone.push((label, why)),
@@ -206,16 +211,18 @@ async fn apply_one(
             .parse_errors
             .push((thread.source_path.clone(), format!("not stored: {error}"))),
     }
+    stored
 }
 
 async fn link_dependencies(
     handle: &PersistHandle,
     project: &ResolvedProject,
     parsed: &[Parsed],
+    to_link: &[&Parsed],
     dry_run: bool,
     report: &mut Report,
 ) {
-    for item in parsed.iter().filter(|item| !item.depends_on.is_empty()) {
+    for item in to_link.iter().filter(|item| !item.depends_on.is_empty()) {
         let slug = &item.thread.slug;
         let unresolved = if dry_run {
             unknown_in_dry_run(handle, project, parsed, &item.depends_on).await

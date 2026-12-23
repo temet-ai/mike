@@ -117,7 +117,7 @@ fn log_client_stages_reload_failed(error: &PersistError) {
 
 const MAILBOX_RELOAD_LIMIT: i64 = 256;
 
-const MAILBOX_STALE_CLAIM_AFTER: chrono::Duration = chrono::Duration::minutes(5);
+pub const CLAIMS_ARE_OLD_AFTER: std::time::Duration = std::time::Duration::from_secs(310);
 
 pub async fn run_mailbox_reload(state: &crate::state::AppState) {
     if state.config().smoke_run {
@@ -128,14 +128,61 @@ pub async fn run_mailbox_reload(state: &crate::state::AppState) {
         return;
     };
 
-    let mut rows = fetch_all_unclaimed_mailbox_rows(persist).await;
-    rows.extend(fetch_all_stale_claimed_mailbox_rows(persist).await);
+    release_abandoned_mail_claims(persist).await;
+    reload_once_claims_are_old(state, claims_in_flight(persist).await, CLAIMS_ARE_OLD_AFTER);
+    let mut rows = fetch_all_unclaimed_mailbox_rows(persist, None).await;
     rows.extend(fetch_all_redelivery_mailbox_rows(persist).await);
 
     if rows.is_empty() {
         return;
     }
 
+    let enqueued = rows.len();
+    enqueue_reminders_for_reloaded_rows(state, &rows).await;
+    log_mailbox_reload_enqueued(enqueued);
+}
+
+async fn claims_in_flight(persist: &PersistHandle) -> Vec<uuid::Uuid> {
+    match persist.launch().fetch_claims_in_flight().await {
+        Ok(messages) => messages,
+        Err(e) => {
+            tracing::warn!(
+                error = %e,
+                "startup mailbox reload: could not read the claims still in flight — continuing boot"
+            );
+            Vec::new()
+        }
+    }
+}
+
+pub fn reload_once_claims_are_old(
+    state: &crate::state::AppState,
+    in_flight: Vec<uuid::Uuid>,
+    after: std::time::Duration,
+) {
+    if in_flight.is_empty() {
+        return;
+    }
+    let state = state.clone();
+    let tracker = state.tracker.clone();
+    crate::observability::spans::spawn_tracked(&tracker, async move {
+        let shutdown = state.shutdown();
+        tokio::select! {
+            () = shutdown.cancelled() => {}
+            () = tokio::time::sleep(after) => reload_abandoned(&state, &in_flight).await,
+        }
+    });
+}
+
+async fn reload_abandoned(state: &crate::state::AppState, in_flight: &[uuid::Uuid]) {
+    let Some(persist) = state.persist() else {
+        return;
+    };
+    release_abandoned_mail_claims(persist).await;
+    let rows = fetch_all_unclaimed_mailbox_rows(persist, Some(in_flight)).await;
+    if rows.is_empty() {
+        return;
+    }
     let enqueued = rows.len();
     enqueue_reminders_for_reloaded_rows(state, &rows).await;
     log_mailbox_reload_enqueued(enqueued);
@@ -152,10 +199,13 @@ fn log_mailbox_reload_enqueued(enqueued: usize) {
     );
 }
 
-async fn fetch_all_unclaimed_mailbox_rows(persist: &PersistHandle) -> Vec<ReloadedMailboxRow> {
+async fn fetch_all_unclaimed_mailbox_rows(
+    persist: &PersistHandle,
+    among: Option<&[uuid::Uuid]>,
+) -> Vec<ReloadedMailboxRow> {
     match persist
         .launch()
-        .fetch_all_pending_unclaimed(MAILBOX_RELOAD_LIMIT)
+        .fetch_all_pending_unclaimed(among, MAILBOX_RELOAD_LIMIT)
         .await
     {
         Ok(rows) => rows,
@@ -169,21 +219,12 @@ async fn fetch_all_unclaimed_mailbox_rows(persist: &PersistHandle) -> Vec<Reload
     }
 }
 
-async fn fetch_all_stale_claimed_mailbox_rows(persist: &PersistHandle) -> Vec<ReloadedMailboxRow> {
-    let cutoff = chrono::Utc::now() - MAILBOX_STALE_CLAIM_AFTER;
-    match persist
-        .launch()
-        .fetch_all_stale_claimed(cutoff, MAILBOX_RELOAD_LIMIT)
-        .await
-    {
-        Ok(rows) => rows,
-        Err(e) => {
-            tracing::warn!(
-                error = %e,
-                "startup mailbox reload: stale-claim query failed — continuing with unclaimed rows only"
-            );
-            Vec::new()
-        }
+async fn release_abandoned_mail_claims(persist: &PersistHandle) {
+    if let Err(e) = persist.launch().release_abandoned_claims().await {
+        tracing::warn!(
+            error = %e,
+            "startup mailbox reload: could not release abandoned claims — the mailbox reaper tries again"
+        );
     }
 }
 
@@ -210,10 +251,14 @@ async fn enqueue_reminders_for_reloaded_rows(
 ) {
     let mut store = state.store.write().await;
     for entry in rows {
+        let session_id = entry.row.to_session_uuid.to_string();
+        if store.has_mailbox_reminder(&session_id, entry.row.message_uuid) {
+            continue;
+        }
         crate::injection::enqueue_if_admitted(
             &state.injection_gate,
             &mut store,
-            &entry.row.to_session_uuid.to_string(),
+            &session_id,
             entry.row.to_reminder(),
         );
     }
@@ -272,7 +317,6 @@ pub async fn reload_mailbox_for_session(state: &crate::state::AppState, session_
     };
 
     let mut rows = fetch_unclaimed_mailbox_rows_for(persist, session_uuid).await;
-    rows.extend(fetch_stale_claimed_mailbox_rows_for(persist, session_uuid).await);
     rows.extend(fetch_redelivery_mailbox_rows_for(persist, session_uuid).await);
 
     if rows.is_empty() {
@@ -297,28 +341,6 @@ async fn fetch_unclaimed_mailbox_rows_for(
                 error = %e,
                 session_id = %session_uuid,
                 "first-seen mailbox reload: pending-unclaimed query failed"
-            );
-            Vec::new()
-        }
-    }
-}
-
-async fn fetch_stale_claimed_mailbox_rows_for(
-    persist: &PersistHandle,
-    session_uuid: uuid::Uuid,
-) -> Vec<ReloadedMailboxRow> {
-    let cutoff = chrono::Utc::now() - MAILBOX_STALE_CLAIM_AFTER;
-    match persist
-        .launch()
-        .fetch_stale_claimed(session_uuid, cutoff, MAILBOX_RELOAD_LIMIT)
-        .await
-    {
-        Ok(rows) => rows,
-        Err(e) => {
-            tracing::warn!(
-                error = %e,
-                session_id = %session_uuid,
-                "first-seen mailbox reload: stale-claim query failed"
             );
             Vec::new()
         }

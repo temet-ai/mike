@@ -12,7 +12,7 @@ pub use briefing::{
     Briefing, BriefingBuildRequest, DeliveredRoster, RosterDeliveries, RosterDelivery,
     build_workspace_briefing, extract_worktree_name, protocol_text,
 };
-pub use heartbeat::{get_wake_pending, heartbeat};
+pub use heartbeat::heartbeat;
 pub use live_count::get_project_live_count;
 pub use registration::{
     assign_session_project, end_registration, reap_registrations, register_session,

@@ -7,6 +7,7 @@ use super::lock::{
 };
 use super::meta::{MetaUpdate, apply_meta};
 use super::reads::identity_by_id;
+use super::replaced_meta::{Writer, replace_meta};
 use super::validate::{contribution, first_line, invalid, non_blank, relative_paths, slug, tldr};
 use super::{ThreadIdentity, ThreadState, WorkThreadError};
 
@@ -164,7 +165,23 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
         let mut tx = self.pool().begin().await?;
         let (thread, created) =
             resolve_or_create(&mut tx, project_id, checked.slug, input.meta.title).await?;
-        apply_meta(&mut tx, project_id, &thread, checked.slug, &input.meta).await?;
+        if created {
+            apply_meta(&mut tx, project_id, &thread, checked.slug, &input.meta).await?;
+        } else {
+            let writer = Writer {
+                session_uuid: input.session_uuid,
+                commit_sha: input.commit_sha,
+            };
+            replace_meta(
+                &mut tx,
+                project_id,
+                &thread,
+                checked.slug,
+                &input.meta,
+                writer,
+            )
+            .await?;
+        }
         let state_replaced =
             keep_replaced_state(&mut tx, thread.id, input.session_uuid, input.commit_sha).await?;
         write_state(&mut tx, thread.id, &checked, &input.state).await?;
