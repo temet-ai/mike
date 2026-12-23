@@ -67,10 +67,8 @@ async fn stamp_one_reminder_sent(
             stamp_steerer_source_sent(persist, request_id, db_request_id, kind, intervention_uuid)
                 .await;
         }
-        ReminderSource::SessionMailbox { message_uuid, .. } => {
-            stamp_mailbox_source_sent(persist, request_id, db_request_id, *message_uuid).await;
-        }
-        ReminderSource::Diagnostic
+        ReminderSource::SessionMailbox { .. }
+        | ReminderSource::Diagnostic
         | ReminderSource::Lesson
         | ReminderSource::Recall
         | ReminderSource::SelfIdentity
@@ -200,7 +198,7 @@ fn log_steerer_trigger_backfill_failed(
     );
 }
 
-async fn stamp_mailbox_source_sent(
+pub async fn stamp_mailbox_source_sent(
     persist: &PersistHandle,
     request_id: RequestId,
     db_request_id: i64,

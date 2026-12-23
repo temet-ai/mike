@@ -5,8 +5,10 @@ use crate::feature_toggles::ResolvedToggles;
 use crate::pipeline;
 use crate::state::AppState;
 use crate::steerer;
-use crate::store::models::{RequestId, SystemReminder};
+use crate::store::models::RequestId;
 use crate::wire::manifest::{ManifestBuilder, sha256_hex};
+
+use super::attached_reminders::AttachedReminders;
 
 pub struct MutationStageParams<'a> {
     pub state: &'a AppState,
@@ -24,7 +26,7 @@ pub struct MutationOutcome {
     pub injected_lesson_ids: Vec<i64>,
     pub injected_topics: Vec<String>,
     pub manifest: ManifestBuilder,
-    pub injected_reminders: Vec<SystemReminder>,
+    pub injected_reminders: AttachedReminders,
     pub held: Option<pipeline::held::Pending>,
 }
 
@@ -37,7 +39,7 @@ fn exempt_outcome(body_bytes: &Bytes) -> MutationOutcome {
         injected_lesson_ids: Vec::new(),
         injected_topics: Vec::new(),
         manifest: ManifestBuilder::new(sha256_hex(body_bytes.as_ref())),
-        injected_reminders: Vec::new(),
+        injected_reminders: AttachedReminders::none(),
         held: None,
     }
 }
@@ -130,7 +132,9 @@ pub async fn run_mutation_stages(params: MutationStageParams<'_>) -> MutationOut
             filter_applied: &mut filter_applied,
             request_id,
         };
-        steerer::stage::drain(state, session_id, turn_origin, &mut bk, &mut manifest).await
+        let drained =
+            steerer::stage::drain(state, session_id, turn_origin, &mut bk, &mut manifest).await;
+        AttachedReminders::new(state, session_id, drained)
     };
     if post_filter_body != after_replay {
         record_injected_replay(state, &lane, &original, &post_filter_body);

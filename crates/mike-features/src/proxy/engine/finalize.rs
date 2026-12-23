@@ -10,6 +10,8 @@ use crate::error::ProxyError;
 use crate::state::AppState;
 use crate::store::models::{ReminderSource, RequestId, SystemReminder};
 
+use super::attached_reminders::give_back;
+use super::attribution::stamp_mailbox_source_sent;
 use super::{ForwardOutcome, PipelineResult};
 
 pub async fn finalize_and_respond(
@@ -47,7 +49,7 @@ pub async fn finalize_and_respond(
             &session_id,
             status,
             upstream_body_for_correction.as_ref(),
-            injected_reminders,
+            injected_reminders.answered(),
         )
         .await;
     }
@@ -144,6 +146,7 @@ async fn confirm_reminder_deliveries(
     injected_reminders: Vec<SystemReminder>,
 ) {
     let db_request_id = request_id.as_u64() as i64;
+    let mut undelivered = Vec::new();
     for reminder in injected_reminders {
         let present = crate::reminders::appender::payload_present_in_last_user_message(
             forwarded_bytes,
@@ -155,13 +158,10 @@ async fn confirm_reminder_deliveries(
             confirm_delivered_reminder(state, request_id, db_request_id, &reminder).await;
         } else {
             log_undelivered_reminder(request_id, session_id, status, &reminder);
-            state
-                .store
-                .write()
-                .await
-                .requeue_reminder(session_id, reminder);
+            undelivered.push(reminder);
         }
     }
+    give_back(state, session_id, undelivered).await;
 }
 
 async fn confirm_delivered_reminder(
@@ -170,15 +170,18 @@ async fn confirm_delivered_reminder(
     db_request_id: i64,
     reminder: &SystemReminder,
 ) {
+    let Some(persist) = &state.persist else {
+        return;
+    };
+    if let ReminderSource::SessionMailbox { message_uuid, .. } = &reminder.source {
+        stamp_mailbox_source_sent(persist, request_id, db_request_id, *message_uuid).await;
+    }
     let ReminderSource::Steerer {
         kind,
         intervention_uuid,
         ..
     } = &reminder.source
     else {
-        return;
-    };
-    let Some(persist) = &state.persist else {
         return;
     };
     let uuid = intervention_uuid.to_string();
