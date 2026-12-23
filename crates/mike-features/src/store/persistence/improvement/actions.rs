@@ -1,5 +1,6 @@
 use chrono::{DateTime, Utc};
 
+use super::effect::ACTION_EFFECT_SQL_VERSION;
 use crate::store::persistence::PersistError;
 
 #[derive(Debug, Clone, PartialEq, sqlx::FromRow)]
@@ -32,6 +33,7 @@ impl crate::store::persistence::eval_repo::EvalDb<'_> {
                         LessonActionRow,
                         "src/store/persistence/improvement/lesson_actions_for_project.sql",
                         project_id,
+                        ACTION_EFFECT_SQL_VERSION,
                     )
                     .fetch_all(&self.pool)
                     .await?
@@ -40,6 +42,7 @@ impl crate::store::persistence::eval_repo::EvalDb<'_> {
                     sqlx::query_file_as!(
                         LessonActionRow,
                         "src/store/persistence/improvement/lesson_actions.sql",
+                        ACTION_EFFECT_SQL_VERSION,
                     )
                     .fetch_all(&self.pool)
                     .await?
