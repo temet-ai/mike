@@ -307,19 +307,47 @@ cx_mbx_hold_turn() {
 # programs that the first session has yet to start.
 #
 # It then decides whether mbx compiles from the compiler's saved work. A build that does keeps what
-# it compiles out of the shared store. So the first build in a new directory, and the first after
-# main was taken in, goes without: the next checkout of that commit restores it.
+# it compiles out of the shared store, but the first build in a new directory, and the first after
+# main was taken in, is one that the next checkout of that commit should restore. mbx 2.1.0 and
+# later can do both (cx_mbx_share_main); with an older one, those builds go without saved work, and
+# so does every build with CX_MBX_FOR_OTHERS set (scripts/warm-checkouts), which compiles one commit
+# for the other checkouts in many builds. From 2.1.0 on no build in target/mbx-1 goes without: 2.5.1
+# restores nothing of this workspace between builds with and without saved work.
 cx_mbx_enter_slot() {
   export CARGO_TARGET_DIR="$1/target/mbx-1"
   if [[ -n "${CX_MBX_LEARNED_BY_RULE:-}" ]]; then
+    local same_main=""
     CX_MBX_BASE="$(git -C "$1" merge-base HEAD origin/main 2>/dev/null || echo unknown)"
+    # What is compiled for others need not be on main.
+    [[ -z "${CX_MBX_FOR_OTHERS:-}" ]] || CX_MBX_BASE="$(git -C "$1" rev-parse HEAD)"
+    [[ "$(cat "$CARGO_TARGET_DIR/.cx-base" 2>/dev/null)" == "$CX_MBX_BASE" ]] && same_main=1
     MBX_LEARNED_INCREMENTAL=0
-    if [[ "$(cat "$CARGO_TARGET_DIR/.cx-base" 2>/dev/null)" == "$CX_MBX_BASE" ]]; then
+    if [[ "$("$MBX_BIN" --version 2>/dev/null)" =~ ^mbx\ ([0-9]+)\.([0-9]+) ]] &&
+      (( BASH_REMATCH[1] > 2 || (BASH_REMATCH[1] == 2 && BASH_REMATCH[2] >= 1) )); then
+      [[ -n "$same_main" ]] || cx_mbx_share_main "$1"
+      MBX_LEARNED_INCREMENTAL=1
+    elif [[ -n "$same_main" && -z "${CX_MBX_FOR_OTHERS:-}" ]]; then
       MBX_LEARNED_INCREMENTAL=1
     fi
     export MBX_LEARNED_INCREMENTAL
   fi
   cx_prune_stale_mbx_slots "$CARGO_TARGET_DIR"
+}
+
+# cx_mbx_share_main <repo_root>: lets other checkouts restore what this one is about to compile
+# from its saved work. mbx notes which sources it last compiled for each crate, and a crate whose
+# sources differ from its note is an edit, kept out of the shared store. A crate without a note is
+# a first compile, which mbx 2.1.0 and later also start from the saved work and do store. So this
+# removes the checkout's notes and leaves the saved work. mbx has no setting for it and promises
+# nothing about these files: if a later one keeps its notes elsewhere, nothing is removed and other
+# checkouts compile the merge again; scripts/test-cx-saved-work fails then.
+cx_mbx_share_main() {
+  local root checkout
+  root="$(cd "$1" && pwd -P)"
+  for checkout in "$MBX_CACHE_DIR"/incremental/*/checkout.json; do
+    grep -qF "\"workspace_root\":\"$root\"" "$checkout" 2>/dev/null || continue
+    rm -f "$(dirname "$checkout")"/blake3/*.json
+  done
 }
 
 # cx_mbx_leave_slot <exit status>: writes down which commit of main the directory is built at, when
@@ -498,13 +526,14 @@ prepare_mbx_build_cache() {
   fi
   export MBX_LEARNED_INCREMENTAL
   # The compiler's saved work of all checkouts together, and the least recently used checkout goes
-  # first. omit's deploy checkout holds about 6 GiB of it and a worktree up to 10.
+  # first. omit's deploy checkout holds about 6 GiB of it and a worktree up to 10. A limit of three
+  # days would remove it over a long weekend, so the age limit is mbx's own default.
   if [[ -z "${MBX_GC_INCREMENTAL_MAX_SIZE:-}" ]]; then
     MBX_GC_INCREMENTAL_MAX_SIZE=20GiB
     [[ "$MBX_CACHE_DIR" == /mnt/data/* ]] && MBX_GC_INCREMENTAL_MAX_SIZE=40GiB
   fi
   export MBX_GC_INCREMENTAL_MAX_SIZE
-  export MBX_GC_INCREMENTAL_MAX_AGE="${MBX_GC_INCREMENTAL_MAX_AGE:-3d}"
+  export MBX_GC_INCREMENTAL_MAX_AGE="${MBX_GC_INCREMENTAL_MAX_AGE:-30d}"
   # Workspace crates such as mike-base embed their checkout path (query_file! .sql
   # paths), so a recompile in another checkout gives different bytes and every crate
   # above it misses. Sharing the workspace root makes those bytes the same everywhere.

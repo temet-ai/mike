@@ -41,10 +41,12 @@ compiled, not when its tests are done. If a file was edited in between, it repla
 `target/mbx-1`, and the tests that the first session has yet to start run the edited code. Run them again before
 you believe a failure in code that another session is editing.
 
-The first build in a checkout, and the first after main was taken in, compiles whole crates into the
-shared store, and another checkout at the same commit restores them instead of compiling. In every
-other build, a crate you edited compiles from the saved work and stays in this checkout, and the rest
-comes from the store.
+The first build in a checkout, and the first after main was taken in, puts what it compiles into the
+shared store, and another checkout at the same commit restores it instead of compiling. In every
+other build, a crate you edited stays in this checkout, and the rest comes from the store. With mbx 2.5.1
+a checkout keeps the compiler's saved work of every crate it compiled itself with that version, and uses it also for the first build
+after a merge and the first edit after that. With a version before 2.1.0 those two compile whole crates: 647 s for
+that edit, against 83.
 
 On omit no session has to be that first one: after each deploy `scripts/warm-checkouts` compiles the
 deployed commit's tests and lint in a worktree of its own, `.claude/worktrees/warm`. The next deploy
@@ -67,8 +69,35 @@ each crate's tests with the one for the whole workspace. When a changed dependen
 it says which, and `scripts/lint-rust-one-build --fix` writes both lists again. `cx check -p <crate>`
 without its tests still takes the crate's own features, so it shows whether the crate compiles alone.
 
-The saved work of all checkouts together is kept under 20 GiB (40 on omit) and for three days
-(`MBX_GC_INCREMENTAL_MAX_SIZE`, `MBX_GC_INCREMENTAL_MAX_AGE`).
+The saved work of all checkouts together is kept under 20 GiB (40 on omit) and for 30 days
+(`MBX_GC_INCREMENTAL_MAX_SIZE`, `MBX_GC_INCREMENTAL_MAX_AGE`). A checkout that built every test holds about
+10 GB of it. When the disk has less free than `MBX_GC_MIN_FREE_SIZE`, mbx removes saved work first, however
+new it is.
+
+**What is still compiled whole or again**, whichever version is installed:
+
+- The first edit in a checkout that has only restored the crates, such as a new one: there is no saved work to
+  start from. With mbx 2.5.1 that edit took 512 s, and the next one 89.
+- In a second checkout, a crate that gained or lost a source file in the merge, although the first checkout
+  stored it: mbx looks it up by the file list of the build before. A new checkout restores it.
+- After a merge that changes types all over `mike-base`, nearly everything: rustc finds the saved work and
+  redoes it, with plain Cargo too.
+
+**mbx counts a crate as built from saved work also when the compiler ignored that work.** Do not go by
+its count (`private_state_existing_compilations`). Look at the seconds the crate takes, against those of its
+first build (`scripts/cx check -p <crate> --timings`), or ask rustc: point `RUSTC` at a script with the
+lines below, build, make an edit and build again. The second build must not print `completely ignoring
+cache`. The first always does, because the script itself changes the arguments.
+
+```sh
+#!/usr/bin/env bash
+case " $* " in *incremental=*) export RUSTC_BOOTSTRAP=1; set -- "$@" -Zincremental-info ;; esac
+exec "$(rustup which rustc)" "$@"
+```
+
+`scripts/cx` leans on where mbx keeps its notes, which mbx does not promise. Before the machines get another
+mbx, run `MBX_BIN=<new mbx> scripts/test-cx-saved-work`. What a machine has to do for 2.5.1, and how to go
+back, is in [the trial's README](../scripts/mbx-trial/README.md#23-december-2026-mbx-251).
 
 Another build profile for our own machines was measured on 22 December 2026 and not adopted: none
 brought a one-line change under a third of its compile time without slowing requests by more than

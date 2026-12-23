@@ -1,6 +1,6 @@
 # Building through mbx
 
-`mbx` (github.com/jdx/mr-boxington, 1.22.0) is a build cache for Rust. It
+`mbx` (github.com/jdx/mr-boxington, 2.5.1) is a build cache for Rust. It
 restores compiler outputs that an earlier build, in any checkout or build
 directory on this machine, already produced, and it gives the builds that run
 through it one shared processor and memory budget. A trial on 5 October 2026
@@ -195,6 +195,8 @@ the first two. What is left is the crates above the change, which no cache can s
   into `target/mbx-b`, one after the other, niced, with six build jobs. It
   prints seconds, units restored and the lowest available memory for each, and
   stops when available memory falls under 5 GB.
+- `after-merge.sh` times the build of every test at a list of commits, in checkouts of its own that
+  share a store: after a merge, after an edit (which has to be committed), in a new session and in a second checkout.
 - `two-at-once.sh` starts the same two builds together and records both times and
   the lowest available memory; it stops when a `STOP` file appears in its output
   folder or memory falls under 5 GB.
@@ -319,6 +321,96 @@ places back again. The figures above were taken without a gate.
 of them when there was nothing to compile). If a file was edited in between, its build replaces test programs that the first session has yet to start, and those then test the
 edited code. In a directory of its own it did not. Shown with two test programs of one crate: the second one ran the
 other session's edit and failed.
+
+## 23 December 2026: mbx 2.5.1
+
+mbx 1.22.0 starts a crate's saved work only at its second edit, so the first build after a merge and the first edit
+after that compiled whole crates. mbx 2.1.0 and later start it at the first compile. The upgrade to 2.5.1 is taken
+together with the one folder for each checkout above.
+
+**Measured** on main with #898, on 4 processors and 15 GB, two jobs, `cx nextest run --workspace --no-run` (every test
+of mike), each case once, with `after-merge.sh`. The merge is #879, which changes `mike-base`. Seconds:
+
+| Case | mbx 1.22.0 | mbx 2.5.1 |
+|---|---|---|
+| **First one-word edit after the merge, in a new session** | **647** | **83** |
+| The first checkout on the machine takes the merge in | 823 | 543 |
+| A second checkout takes the merge in after it | not measured | under 10, all 46 crates restored |
+| Two sessions at once in one folder | 102 and 98 | 83 and 79 |
+| An edit with nothing beside it | 113 | 91 |
+| From scratch | 929 | 1,024 |
+| First edit in a new checkout, which restored everything, and the next one | not measured | 512 and 89 |
+
+**What `scripts/cx` does for it.** mbx keeps a crate that was compiled as an edit out of the shared store. It knows an
+edit by its notes of what each crate was last compiled from (`$MBX_CACHE_DIR/incremental/<checkout>/blake3/*.json`). So
+before the first build after a merge, `cx_mbx_share_main` removes this checkout's notes and leaves its saved work: that
+build starts from the saved work and is stored too. mbx promises nothing about these files.
+`scripts/test-cx-saved-work` fails when a version keeps them elsewhere.
+
+**Why it needs the one folder.** With 2.5.1, builds with saved work switched on and off restore none of mike's own
+crates from each other. A second build in a folder of its own had to go without, and compiled all 64 crates and tests
+again: 587 s and 18 GB for the two folders. In one folder every build has it on. `scripts/warm-checkouts` built
+without: it now sets `CX_MBX_FOR_OTHERS` and `scripts/cx` decides by the version. The first build in a folder with a
+name of its own, such as a deploy's, still goes without.
+
+**What it does not solve.**
+
+- The first edit in a checkout that has only restored mike's crates compiles them whole, because the saved work comes
+  from compiling. That is a new checkout, or one from before the swap: 2.5.1 does not use the saved work that 1.22.0
+  made. A checkout that compiled them once with 2.5.1 and then restored a merge has it.
+- A crate that gained or lost a source file, and no `.sql` file, is not restored in a checkout that built it before.
+  Both versions have this fault, and 23 of the last 60 merges with Rust have such a crate. With 2.5.1 the test programs
+  that link against the crate compile again as well: an earlier run of such a merge (#878), interrupted by a restart,
+  took at least 440 s in the second checkout, against 398 with 1.22.0. On a small project, removing `target/mbx-1`
+  before the build restores the crate.
+- A merge that changes types all over `mike-base`, such as #841, gains nothing in compiler time: 26 minutes with
+  1.22.0, 28 with 2.5.1.
+- A checkout that built every test holds 10 GB of saved work from its first build on. The Mac keeps 20 for all
+  checkouts together, so two of them.
+
+Not measured: an edit in another crate than `mike-features`, the release build of a deploy, omit, the Mac and deus.
+Part of the time with 1.22.0 is waiting: it did not let two large crates compile side by side here, and a machine with
+more processors waits less.
+
+### On each machine
+
+Merge first, and take the merge into the main checkout: `scripts/cx` works with both versions, and nothing changes until a machine has 2.5.1. A checkout that has
+not taken this merge in yet builds with 2.5.1 too, but in a new folder it goes without saved work and restores none of
+mike's own crates from the others. Then on omit, on the Mac and on deus, while no build runs there (infra and ha never
+build):
+
+```sh
+case "$(uname -s)-$(uname -m)" in
+  Linux-x86_64)  a=mbx-x86_64-unknown-linux-gnu.tar.gz  sum=c5251eafab3ca19d00d87649a7948b38365a346b7531930b1b47ed9abf416f4b ;;
+  Linux-aarch64) a=mbx-aarch64-unknown-linux-gnu.tar.gz sum=3c8bf0ceebbc380778d527afbb5cb2b98d99edad244767577ab191df7e960473 ;;
+  Darwin-arm64)  a=mbx-aarch64-apple-darwin.tar.gz      sum=26b5f4472faa71fa61f31fe9757d246e66361fac634b9caeec91025d76e1a612 ;;
+esac
+bin=$(command -v mbx || echo /mnt/data/mbx-trial/bin/mbx); "$bin" --version
+{ [ -e "$bin.before" ] || cp -p "$bin" "$bin.before"; } &&
+  t=$(mktemp -d) && cd "$t" &&
+  curl -fsSLO "https://github.com/jdx/mr-boxington/releases/download/v2.5.1/$a" &&
+  echo "$sum  $a" | { sha256sum -c - 2>/dev/null || shasum -a 256 -c -; } &&
+  tar -xzf "$a" mbx && cp mbx "$bin.new" && mv "$bin.new" "$bin" && "$bin" --version
+```
+
+1. Run the lines above. They keep the old mbx as `mbx.before` and check the download before they replace the mbx that
+   `scripts/cx` finds.
+2. Expect one build from scratch: 2.5.1 restores nothing that 1.22.0 stored. The first checkout without a build folder
+   pays it, 1,024 s for every test on the measuring machine, and the others restore from it. A folder that is built
+   already stays built, but its first edit or merge after the swap compiles whole once, because 2.5.1 does not use the
+   saved work that 1.22.0 made.
+   **On omit, let `scripts/warm-checkouts` do it**, so that no session has to. Its own folder is built already and would
+   store nothing, so remove that first. In the main checkout:
+   `rm -rf .claude/worktrees/warm/target/mbx-1 && scripts/warm-checkouts`
+3. Look at the free disk. Below 60 GiB on omit or 20 on the Mac, mbx 2.5.1 removes all saved work that no running
+   build uses.
+
+**To go back:** `bin=$(command -v mbx || echo /mnt/data/mbx-trial/bin/mbx); mv "$bin.before" "$bin"` while no build
+runs. The repository needs no change, because `scripts/cx` asks mbx for its version. Folders that are built stay built,
+and a new checkout restores what 1.22.0 had stored, as far as the store still holds it (tried both ways on a project of
+one crate). To take the code out too, revert the pull request.
+
+The ARM deploy build through cargo-zigbuild was not tested with 2.5.1.
 
 ## 22 December 2026: no build profile is fast enough
 
