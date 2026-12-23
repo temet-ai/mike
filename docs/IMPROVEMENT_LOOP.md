@@ -285,7 +285,9 @@ with the turns you corrected, what still waits on you, and whether you're being 
 less. A summary strip sits on top, then four parts: **Waiting for you** (tabs for lesson
 candidates and directive proposals — approve or reject them right there; the open tab is in
 `?waiting=`), **What you keep saying** (instructions
-you repeated, from `/api/improvement/repeats`), **What sessions had left out** (what sessions
+you repeated, from `/api/improvement/repeats`; the page shows the last result at once and renews it
+behind when it is 15 minutes old, and says how old it is once that is more than a day), **What
+sessions had left out** (what sessions
 found missing when they were held before they stopped, by week and as a list, from
 `/api/improvement/finish-checks`; [finish-checks.sql](measurements/finish-checks.sql) counts the
 same over the captured requests) and, in a side rail, **Is it getting better** (the trend and the
