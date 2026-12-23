@@ -8,6 +8,7 @@ use super::holdings::in_current_context;
 use super::relevance::LessonRelevance;
 use super::snapshot::InjectableLesson;
 use crate::state_store::{MemoKind, MemoView, Read};
+use crate::wire::manifest::sha256_hex;
 
 #[cfg(test)]
 #[path = "supply_hold_tests.rs"]
@@ -72,11 +73,14 @@ pub struct Supplied {
     times: u32,
     #[serde(skip)]
     request: Option<u64>,
+    #[serde(skip)]
+    before: Option<Box<Supplied>>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 struct Prompt {
     key: String,
+    words: String,
     turn: u32,
 }
 
@@ -120,54 +124,93 @@ impl Standing {
 }
 
 impl Ledger {
-    fn ask(&mut self, by: AskedBy, key: &str) -> bool {
-        let known = self.prompts.get(by.code());
-        if known.is_some_and(|prompt| prompt.key == key) {
+    fn ask(&mut self, by: AskedBy, key: String, words: String) -> bool {
+        let own = self.prompts.get(by.code());
+        let own_turn = own.map_or(0, |prompt| prompt.turn);
+        let same_key = own.is_some_and(|prompt| prompt.key == key);
+        let is_proxy = by == AskedBy::Proxy;
+        if same_key && (is_proxy || (own_turn == self.turn && !self.was_sent())) {
             return false;
         }
-        let behind = known.map_or(0, |prompt| prompt.turn) < self.turn;
-        let same_prompt = match by {
-            AskedBy::Proxy => behind,
-            AskedBy::ForPrompt | AskedBy::Context => self.other_client_asked(by, key),
-        };
+        let same_prompt = own_turn < self.turn && (is_proxy || self.others_have(by, &words));
         if !same_prompt {
             self.turn = self.turn.saturating_add(1);
         }
         let prompt = Prompt {
-            key: key.to_owned(),
+            key,
+            words,
             turn: self.turn,
         };
         self.prompts.insert(by.code().to_owned(), prompt);
         true
     }
 
-    fn other_client_asked(&self, by: AskedBy, key: &str) -> bool {
-        [AskedBy::ForPrompt, AskedBy::Context]
-            .into_iter()
-            .filter(|other| *other != by)
-            .filter_map(|other| self.prompts.get(other.code()))
-            .any(|prompt| prompt.key == key && prompt.turn == self.turn)
+    fn was_sent(&self) -> bool {
+        self.prompts
+            .get(AskedBy::Proxy.code())
+            .is_some_and(|prompt| prompt.turn == self.turn)
+    }
+
+    fn others_have(&self, by: AskedBy, words: &str) -> bool {
+        self.prompts
+            .iter()
+            .filter(|(code, prompt)| *code != by.code() && prompt.turn == self.turn)
+            .any(|(_, prompt)| prompt.words == words)
     }
 
     fn supply(&mut self, item: Item, mark: Mark, (times, request): (u32, Option<u64>)) {
+        let before = self.items.remove(&item.key());
         let supplied = Supplied {
             mark,
             at: Utc::now(),
             turn: self.turn,
             times,
             request,
+            before: request.and_then(|request| before?.outside(request)),
         };
         self.items.insert(item.key(), supplied);
     }
 
-    fn lesson(&self, session: &str, (id, revision): (i64, i32)) -> Option<&Supplied> {
-        self.items
-            .get(&Item::Lesson(id).key())
-            .filter(|supplied| supplied.is_lesson(session, revision))
+    fn note_lesson(&mut self, session: &str, lesson: (i64, i32), news: LessonNews) -> bool {
+        let (item, revision) = (Item::Lesson(lesson.0), lesson.1);
+        let known = self
+            .items
+            .get_mut(&item.key())
+            .filter(|supplied| supplied.is_lesson(session, revision));
+        let times = match (news, known) {
+            (LessonNews::Seen, Some(supplied)) => {
+                let was_offer = !supplied.was_given();
+                supplied.times = supplied.times.max(1);
+                return was_offer;
+            }
+            (LessonNews::Offered, None) => 0,
+            (LessonNews::Offered, Some(supplied)) if !supplied.was_given() => 0,
+            (_, supplied) => supplied
+                .map_or(0, |supplied| supplied.times)
+                .saturating_add(1),
+        };
+        let mark = Mark {
+            number: Some(i64::from(revision)),
+            text: None,
+        };
+        self.supply(item, mark, (times, news.request()));
+        true
     }
 }
 
 impl Supplied {
+    fn outside(mut self, request: u64) -> Option<Box<Self>> {
+        if self.request == Some(request) {
+            return self.before;
+        }
+        self.before = None;
+        Some(Box::new(self))
+    }
+
+    fn was_given(&self) -> bool {
+        self.times > 0
+    }
+
     fn is_lesson(&self, session: &str, revision: i32) -> bool {
         self.mark.number == Some(i64::from(revision)) && in_current_context(session, self.at)
     }
@@ -184,11 +227,22 @@ fn change(session: &str, change: impl FnOnce(&mut Ledger) -> bool) {
     }
 }
 
-pub fn asked(session: &str, by: AskedBy, key: &str) {
-    if key.is_empty() {
+pub fn asked(session: &str, by: AskedBy, prompt: &str) {
+    if prompt.trim().is_empty() {
         return;
     }
-    change(session, |ledger| ledger.ask(by, key));
+    let words = words_of(prompt);
+    change(session, |ledger| ledger.ask(by, words.clone(), words));
+}
+
+pub fn sent(session: &str, key: &str, prompt: &str) {
+    let (key, words) = (key.to_owned(), words_of(prompt));
+    change(session, |ledger| ledger.ask(AskedBy::Proxy, key, words));
+}
+
+fn words_of(prompt: &str) -> String {
+    let words: Vec<&str> = prompt.split_whitespace().collect();
+    sha256_hex(words.join(" ").as_bytes())
 }
 
 pub fn cards_supplied(session: &str, cards: &[(Item, Mark)], request: Option<u64>) {
@@ -226,23 +280,7 @@ pub fn note_lessons(session: &str, lessons: &[(i64, i32)], news: LessonNews) {
     change(session, |ledger| {
         let mut changed = false;
         for (id, revision) in lessons.iter().copied() {
-            let times = ledger
-                .lesson(session, (id, revision))
-                .map(|supplied| supplied.times);
-            let noted = match news {
-                LessonNews::Supplied(_) => true,
-                LessonNews::Offered => times.is_some(),
-                LessonNews::Seen => times.is_none(),
-            };
-            if noted {
-                let mark = Mark {
-                    number: Some(i64::from(revision)),
-                    text: None,
-                };
-                let times = times.unwrap_or(0).saturating_add(1);
-                ledger.supply(Item::Lesson(id), mark, (times, news.request()));
-                changed = true;
-            }
+            changed |= ledger.note_lesson(session, (id, revision), news);
         }
         changed
     });
@@ -253,7 +291,17 @@ pub fn forget_lessons(session: &str) {
 }
 
 pub fn abandon(session: &str, request: u64) {
-    forget(session, |_, supplied| supplied.request == Some(request));
+    change(session, |ledger| {
+        let of_request = |supplied: &Supplied| supplied.request == Some(request);
+        if !ledger.items.values().any(of_request) {
+            return false;
+        }
+        ledger.items = std::mem::take(&mut ledger.items)
+            .into_iter()
+            .filter_map(|(key, supplied)| Some((key, *supplied.outside(request)?)))
+            .collect();
+        true
+    });
 }
 
 fn forget(session: &str, gone: impl Fn(&str, &Supplied) -> bool) {
@@ -286,7 +334,7 @@ impl Supplies<'_> {
             return Standing::Fresh;
         };
         match ledger.items.get(&item.key()) {
-            Some(supplied) if !is_new(supplied) => {
+            Some(supplied) if supplied.was_given() && !is_new(supplied) => {
                 Standing::after(ledger.turn.saturating_sub(supplied.turn))
             }
             _ => Standing::Fresh,
@@ -300,7 +348,10 @@ impl Supplies<'_> {
 
     fn lesson(&self, lesson_id: i64) -> Option<&Supplied> {
         match &self.ledger {
-            Read::Known(Some(ledger)) => ledger.items.get(&Item::Lesson(lesson_id).key()),
+            Read::Known(Some(ledger)) => ledger
+                .items
+                .get(&Item::Lesson(lesson_id).key())
+                .filter(|supplied| supplied.was_given()),
             Read::Known(None) | Read::Unknown => None,
         }
     }

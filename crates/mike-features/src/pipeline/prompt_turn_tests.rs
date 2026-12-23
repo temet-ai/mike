@@ -16,6 +16,7 @@ struct Sent {
     prompt: &'static str,
     is_tool_loop: bool,
     origin: TurnOrigin,
+    prompt_id: Option<String>,
 }
 
 fn sent(body: Value) -> Sent {
@@ -24,6 +25,7 @@ fn sent(body: Value) -> Sent {
         prompt: "continue",
         is_tool_loop: false,
         origin: TurnOrigin::Primary,
+        prompt_id: None,
     }
 }
 
@@ -54,7 +56,13 @@ async fn standing_after(requests: Vec<Sent>) -> anyhow::Result<Standing> {
             is_tool_loop: request.is_tool_loop,
             subagent_persona: None,
         });
-        count(&ctx, request.body.to_string().as_bytes(), request.prompt);
+        let headers: Vec<_> = request
+            .prompt_id
+            .map(|id| ("x-claude-code-prompt-id".to_owned(), id))
+            .into_iter()
+            .collect();
+        let body = request.body.to_string();
+        count(&ctx, body.as_bytes(), request.prompt, &headers);
     }
     Ok(supplies(&session_id).standing(item, |_| false))
 }
@@ -84,6 +92,30 @@ async fn count_continued_thread_takes_the_message_it_follows_for_its_place() -> 
 async fn count_request_sent_again_is_the_same_prompt() -> anyhow::Result<()> {
     let requests = (0..=K_TURNS).map(|_| sent(whole(1))).collect();
     assert_eq!(standing_after(requests).await?, Standing::Held);
+    Ok(())
+}
+
+#[tokio::test]
+async fn count_prompt_sent_again_in_another_shape_is_one_prompt_by_its_id() -> anyhow::Result<()> {
+    let requests = (0..=K_TURNS)
+        .map(|n| Sent {
+            prompt_id: Some("prompt-1".to_owned()),
+            ..sent(whole(2 * n + 1))
+        })
+        .collect();
+    assert_eq!(standing_after(requests).await?, Standing::Held);
+    Ok(())
+}
+
+#[tokio::test]
+async fn count_same_body_with_another_prompt_id_is_another_prompt() -> anyhow::Result<()> {
+    let requests = (0..=K_TURNS)
+        .map(|n| Sent {
+            prompt_id: Some(format!("prompt-{n}")),
+            ..sent(whole(1))
+        })
+        .collect();
+    assert_eq!(standing_after(requests).await?, Standing::Faded(0.5));
     Ok(())
 }
 

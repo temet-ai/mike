@@ -102,7 +102,8 @@ pub async fn run_mutation_stages(params: MutationStageParams<'_>) -> MutationOut
         has_agent_id: signals.claude_code_agent_id.is_some(),
     };
     pipeline::held::begin(&stage_ctx, &after_replay).await;
-    pipeline::prompt_turn::count(&stage_ctx, body_bytes, &signals.human_prompt);
+    let (prompt, headers) = (&signals.human_prompt, &signals.request_headers);
+    pipeline::prompt_turn::count(&stage_ctx, body_bytes, prompt, headers);
     pipeline::run(
         &pipeline::stages_before_steerer(state.lesson_hooks()),
         &stage_ctx,

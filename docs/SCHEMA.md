@@ -636,7 +636,7 @@ has its id; read back for one session
 by `latest_held_blocks` (through `load_held_blocks`, before the stages run and in `/context`) when a
 session's thread root is not in memory after a restart, and by
 the Wright check `injection_repeats` (migration `20261204110001`; since `20261231219400` it leaves out a lesson or
-thread card the proxy repeated more than ten prompts after the first, which #737 allows). Every request id column holds a
+thread card that came again more than ten prompts after it was last delivered, which #737 allows). Every request id column holds a
 `requests.requests.id` (temet-ai/mike#642; migration `20261205061200` deleted the rows written
 before, which held the proxy's process counter). No foreign keys: the retention sweep deletes
 request rows on its own schedule.
