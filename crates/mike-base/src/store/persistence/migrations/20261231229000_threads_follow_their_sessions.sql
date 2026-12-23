@@ -2,9 +2,10 @@
 -- project, but the work threads they wrote stayed with the project they had before, where nobody looks for
 -- them any more. A thread goes along now when none of its sessions works in its project, at least half of
 -- those that have a folder work below that project's folder, and the thread is older than the location it
--- would go to. It goes where the last of them works. A younger thread was written for the project above on
--- purpose and stays, and so does one that a waiting condition names. A name the new project already has
--- gets the thread's id added.
+-- would go to. It goes where the last of them works. A younger thread stays, because it may have been
+-- written for the project above on purpose; that also leaves one behind whose session came late to a
+-- location that was there before. A thread that a waiting condition names stays too. A name the new project
+-- already has gets the thread's id added.
 -- Until 23 December 2026 tether filed a thread under the folder above even when the session's own folder
 -- was a project already. misfiled takes those along too; only this migration asks for it.
 SET LOCAL lock_timeout = '2s';
