@@ -58,8 +58,19 @@ impl Drop for AttachedReminders {
 }
 
 pub async fn give_back(state: &AppState, session_id: &str, reminders: Vec<SystemReminder>) {
-    for reminder in &reminders {
+    let (mail, ready): (Vec<_>, Vec<_>) = reminders
+        .into_iter()
+        .partition(|reminder| matches!(reminder.source, ReminderSource::SessionMailbox { .. }));
+    queue_again(state, session_id, ready).await;
+    for reminder in &mail {
         release_mail_claim(state, session_id, reminder).await;
+    }
+    queue_again(state, session_id, mail).await;
+}
+
+async fn queue_again(state: &AppState, session_id: &str, reminders: Vec<SystemReminder>) {
+    if reminders.is_empty() {
+        return;
     }
     let mut store = state.store.write().await;
     for reminder in reminders.into_iter().rev() {
@@ -78,7 +89,7 @@ async fn release_mail_claim(state: &AppState, session_id: &str, reminder: &Syste
             session_id = %session_id,
             %message_uuid,
             error = %e,
-            "a message on a request Anthropic did not answer stays claimed; it is queued again after a restart"
+            "the claim on a message was not released after its request got no answer, so the session's next request leaves the message out"
         );
     }
 }

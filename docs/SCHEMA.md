@@ -6202,7 +6202,9 @@ Added in migration `20260630000002_session_mailbox.sql`. Inter-session message d
 ### `mailbox.messages`
 
 One row per inter-session message. States, in order: queued (`claimed_at IS NULL`) → claimed by a turn
-for injection (`claimed_at IS NOT NULL`) → sent (`sent_request_id IS NOT NULL`) → **consumed**
+for injection (`claimed_at IS NOT NULL`) → sent (`sent_at IS NOT NULL`, set once Anthropic answers the
+request; a request that gets no answer, or a refusal that is not about its content, releases the claim and
+the message is queued again) → **consumed**
 (`consumed_at IS NOT NULL`, explicit ack) or **dead-lettered** (`dead_lettered_at IS NOT NULL`, redelivery
 cap reached without an ack). `consumed_at`/`dead_lettered_at`/`delivery_attempts` were added in migration
 `20260710000001_mailbox_redelivery.sql` ([issue #169](https://github.com/temet-ai/mike-private/issues/169)):
@@ -6226,7 +6228,7 @@ sends and SET NULL if the sending session is deleted.
 | `sent_at` | `TIMESTAMPTZ NULL` | Timestamp of the first delivery (set alongside `sent_request_id`) |
 | `consumed_at` | `TIMESTAMPTZ NULL` | Stamped by `POST /api/sessions/{id}/messages/{uuid}/ack` — explicit recipient acknowledgment; stops redelivery |
 | `dead_lettered_at` | `TIMESTAMPTZ NULL` | Stamped when `delivery_attempts` reaches `mailbox_redelivery_max_attempts` without an ack — stops redelivery |
-| `delivery_attempts` | `INT NOT NULL DEFAULT 0` | Count of successful envelope injections (first send + every redelivery) |
+| `delivery_attempts` | `INT NOT NULL DEFAULT 0` | Count of deliveries (first send + every redelivery). A request that Anthropic refuses for its content (400, 413, 422) counts too, so its mail is not tried without end |
 | `held_until_turn` | `BOOLEAN NOT NULL DEFAULT false` | Added by `20261114190000_fleet_decisions.sql`. The fleet wake check judged that the message need not wake its seat; the channel claim skips it while the check is on, the drain delivers it with the seat's next turn. Lifting the hold (true to false, `release_held_mail`, or one message by `release_held_message` when the wake check answers `wake`) publishes `proxy.row_changed`, as does releasing a claim (`claimed_at` back to NULL, `unclaim_message`), since `20261120166100`: the channel claim and the dead-letter revive remember per recipient that they found nothing until the mailbox changes. Setting `claimed_at` publishes nothing |
 
 **Indexes:**

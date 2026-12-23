@@ -43,15 +43,17 @@ pub async fn finalize_and_respond(
     } = forwarded;
 
     if !injected_reminders.is_empty() {
-        confirm_reminder_deliveries(
-            &state,
+        let settled = state.tracker.spawn(settle_reminders(
+            state.clone(),
             request_id,
-            &session_id,
+            session_id.clone(),
             status,
-            upstream_body_for_correction.as_ref(),
+            upstream_body_for_correction.clone(),
             injected_reminders.answered(),
-        )
-        .await;
+        ));
+        if let Err(error) = settled.await {
+            tracing::warn!(%request_id, %error, "settling the reminders of an answered request failed");
+        }
     }
 
     if carrier_eligible && status.is_success() {
@@ -137,42 +139,63 @@ fn spawn_push_carrier_stamp(
     });
 }
 
-async fn confirm_reminder_deliveries(
-    state: &AppState,
+async fn settle_reminders(
+    state: AppState,
     request_id: RequestId,
-    session_id: &str,
+    session_id: String,
     status: reqwest::StatusCode,
-    forwarded_bytes: &[u8],
-    injected_reminders: Vec<SystemReminder>,
+    forwarded_bytes: bytes::Bytes,
+    reminders: Vec<SystemReminder>,
 ) {
-    let db_request_id = request_id.as_u64() as i64;
+    let carried = crate::reminders::appender::texts_in_last_user_message(&forwarded_bytes);
     let mut undelivered = Vec::new();
-    for reminder in injected_reminders {
-        let present = crate::reminders::appender::payload_present_in_last_user_message(
-            forwarded_bytes,
-            &reminder.payload,
-        );
-        let delivered = status.is_success() && present;
-
-        if delivered {
-            confirm_delivered_reminder(state, request_id, db_request_id, &reminder).await;
+    for reminder in reminders {
+        let is_mail = matches!(reminder.source, ReminderSource::SessionMailbox { .. });
+        let reached_the_model =
+            status.is_success() && (is_mail || carried.contains(&reminder.payload));
+        let not_to_be_tried_again = is_mail && refused_for_its_content(status);
+        if not_to_be_tried_again {
+            log_mail_given_up(request_id, &session_id, status, &reminder);
+        }
+        if reached_the_model || not_to_be_tried_again {
+            settle_as_sent(&state, request_id, &reminder).await;
         } else {
-            log_undelivered_reminder(request_id, session_id, status, &reminder);
+            log_undelivered_reminder(request_id, &session_id, status, &reminder);
             undelivered.push(reminder);
         }
     }
-    give_back(state, session_id, undelivered).await;
+    give_back(&state, &session_id, undelivered).await;
 }
 
-async fn confirm_delivered_reminder(
-    state: &AppState,
+fn log_mail_given_up(
     request_id: RequestId,
-    db_request_id: i64,
+    session_id: &str,
+    status: reqwest::StatusCode,
     reminder: &SystemReminder,
 ) {
+    tracing::warn!(
+        %request_id,
+        %session_id,
+        status = status.as_u16(),
+        source = ?reminder.source,
+        "Anthropic refused what the request holds; its mail counts as sent, so that it cannot block the next request"
+    );
+}
+
+fn refused_for_its_content(status: reqwest::StatusCode) -> bool {
+    matches!(
+        status,
+        reqwest::StatusCode::BAD_REQUEST
+            | reqwest::StatusCode::PAYLOAD_TOO_LARGE
+            | reqwest::StatusCode::UNPROCESSABLE_ENTITY
+    )
+}
+
+async fn settle_as_sent(state: &AppState, request_id: RequestId, reminder: &SystemReminder) {
     let Some(persist) = &state.persist else {
         return;
     };
+    let db_request_id = request_id.as_u64() as i64;
     if let ReminderSource::SessionMailbox { message_uuid, .. } = &reminder.source {
         stamp_mailbox_source_sent(persist, request_id, db_request_id, *message_uuid).await;
     }
