@@ -41,10 +41,11 @@ describe('alarmLines', () => {
 			about(
 				'edited by hand: /home/op/.claude/skills/shared-workflows/SKILL.md',
 				'Could not write /home/op/mike/.claude/rules/mike-lessons.md: Permission denied (os error 13)',
-				'7 enabled steering rule(s) never fired — anchors likely stale',
+				'filter rule "Shortens the tool list" has not applied since 10 Nov',
 				'cache re-write rate 3.1% exceeds 1.5% — check mike#252 has not regressed',
 				'mean context 210k exceeds 180k per request — sessions are running too long',
-				'eval: precision_drop weasel open since 2026-12-02 — see /settings/workers'
+				"3 alarms about mike's own judges are open, the oldest since 2 Nov 2026 — see /settings/workers",
+				'eval: no metrics rollup for 36h — the eval_metrics worker is not running'
 			)
 		).toEqual([
 			['shared-workflows', '/skills'],
@@ -52,6 +53,7 @@ describe('alarmLines', () => {
 			['filter rules', '/filter/workbench'],
 			['prompt cache', '/diagnostics/prompt-cache'],
 			['sessions', '/sessions'],
+			['workers', '/settings/workers'],
 			['workers', '/settings/workers']
 		]);
 	});

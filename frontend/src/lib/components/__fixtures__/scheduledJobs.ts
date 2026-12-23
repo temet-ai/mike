@@ -319,9 +319,9 @@ export const HAND_EDITED: Partial<ScheduledJob> = alarmed('2026-11-13 03:33 UTC'
 	'full report: ~/.local/state/mike-learning-promotion/latest.json'
 ]);
 
-/** The usage audit found rules that never fire and an open metrics alarm. */
+/** The usage audit found a rule that stopped applying and an open metrics alarm. */
 export const DEAD_RULES: Partial<ScheduledJob> = alarmed('2026-11-08 06:04 UTC', 1, [
-	'7 enabled steering rule(s) never fired — anchors likely stale',
-	'eval: precision_drop weasel open since 2026-11-02 — see /settings/workers',
+	'filter rule "Shortens the tool list" has not applied since 6 Nov',
+	"1 alarm about mike's own judges is open, since 2 Nov 2026 — see /settings/workers",
 	'full report: /home/op/.local/state/mike-audit/2026-11-08.txt'
 ]);

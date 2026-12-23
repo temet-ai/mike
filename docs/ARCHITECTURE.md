@@ -316,7 +316,7 @@ A steerer's evaluation applies the following gates. A declined nudge need not cr
 - **Fire persistence:** each fire is a `steering.interventions` row written by `insert_intervention` (`store/persistence/steering/intervention.rs`).
 - **Advisory notes wait for the end of a turn:** a note from an efficiency-class steerer is marked advisory on its reminder. The drain holds it while the request is part of a tool loop and delivers it with the session's next turn, and the operator's next message does not make it stale (`stage/reminder_dispatch/staleness.rs`).
 - **Labels:** the reply labeller (`steerer/reply_label/`) grades each delivered note once the turn that carried it has ended, or ten minutes after delivery, and reads everything the session wrote from the note to the end of that turn. A label written by an older labeller version inside the last 72 hours is graded again and replaced.
-- **Switch-off:** every ten minutes `steerer/reply_label/demotion.rs` turns off a steerer whose labels of the last 72 hours number at least ten and put its precision below 0.6 (Wilson upper bound), and raises the alarm `steer_question_demoted` with the subject `steerer/<name>`.
+- **Switch-off:** every ten minutes `steerer/reply_label/demotion.rs` turns off a steerer whose labels of the last 72 hours number at least ten and put its precision below 0.6 (Wilson upper bound), and raises the alarm `steer_question_demoted` with the subject `steerer/<name>`. The same pass closes that alarm once the steerer is on again or no longer exists.
 
 **History tables.** Read these as records of past sessions; no code writes them, and a new feature should not build on them:
 

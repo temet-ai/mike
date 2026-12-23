@@ -45,10 +45,10 @@ export interface AlarmLine {
 const GENERATED_FILE = /(\/.+)\/\.(?:claude|codex)\/(rules|skills)\/([^\s:/]+)/;
 
 const SUBJECTS: readonly (readonly [RegExp, string, string])[] = [
-	[/steering rule\(s\) never fired/, 'filter rules', '/filter/workbench'],
+	[/^filter rule "/, 'filter rules', '/filter/workbench'],
 	[/^cache re-write rate/, 'prompt cache', '/diagnostics/prompt-cache'],
 	[/^mean context/, 'sessions', '/sessions'],
-	[/^eval:/, 'workers', '/settings/workers']
+	[/^eval:|about mike's own judges/, 'workers', '/settings/workers']
 ];
 
 function alarmSubject(text: string): AlarmLine['about'] {
