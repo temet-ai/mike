@@ -18,11 +18,11 @@ pub(crate) struct ExposureQuery {
 
 fn window(q: &ExposureQuery) -> Result<(DateTime<Utc>, DateTime<Utc>), &'static str> {
     let until = q.until.unwrap_or_else(Utc::now);
-    let from = q.from.unwrap_or(until - Duration::days(7));
-    if from >= until || until - from > Duration::days(7) {
-        return Err("exposure window must be positive and at most seven days");
-    }
-    Ok((from, until))
+    q.from
+        .or_else(|| until.checked_sub_signed(Duration::days(7)))
+        .filter(|from| *from < until && until - *from <= Duration::days(7))
+        .map(|from| (from, until))
+        .ok_or("exposure window must be positive and at most seven days")
 }
 
 pub(crate) async fn list_exposures(
@@ -53,6 +53,17 @@ pub(crate) async fn list_exposures(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exposure_window_before_the_first_day_of_the_calendar_is_refused() {
+        assert!(
+            window(&ExposureQuery {
+                until: Some(DateTime::<Utc>::MIN_UTC),
+                ..Default::default()
+            })
+            .is_err()
+        );
+    }
 
     #[test]
     fn exposure_window_rejects_empty_and_unbounded_ranges() {

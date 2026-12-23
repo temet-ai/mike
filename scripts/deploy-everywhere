@@ -12,9 +12,9 @@
 #   2. side by side: the Mac (`ssh mac ... ./scripts/deploy-proxy.sh --release`, in the
 #      background) installs that same commit, so a merge since then does not start its build
 #      over, and deus, infra and ha (`scripts/deploy-infra --sha SHA`: deus installs GitHub's
-#      build on all three, or builds it first; it returns once that is queued). omit starts
-#      compiling the commit's tests for its other checkouts (`scripts/warm-checkouts`, unit
-#      mike-warm-checkouts), which nothing here waits for.
+#      build on all three, or builds it first; it returns once that is queued). Between 22:00 and
+#      06:00 omit starts compiling the commit's tests for its other checkouts
+#      (`scripts/warm-checkouts`, unit mike-warm-checkouts), which nothing here waits for.
 #   3. wait up to --timeout seconds (1200) until omit's and the Mac's /api/health build.sha is SHA
 #      or a later commit and their heartbeat (`mike machine show --self --json`,
 #      heartbeat_age_secs) is under 180 s old. Nothing waits for deus, which may have to wait for
@@ -125,7 +125,7 @@ if [ "$dry" -eq 1 ]; then
   echo "mac:   ssh mac '$(mac_cmd "$sha") --build-only'"
   echo "       at the same time as omit; then, once omit's deploy is done:"
   echo "       ssh mac '$(mac_cmd "$sha")'"
-  echo "       then, in the background: $checkout/scripts/warm-checkouts, for omit's other checkouts"
+  echo "       then, between 22:00 and 06:00, in the background: $checkout/scripts/warm-checkouts, for omit's other checkouts"
   echo "deus, infra, ha:  $infra_cmd"
   echo "wait:  up to $timeout s for omit and mac to report $short or a later commit in $health_url build.sha, with a heartbeat under 180 s"
   echo "       deus, infra and ha are not waited for; one that has missed a commit for over a day fails the deploy"
@@ -223,7 +223,13 @@ if [ "${state[0]}" = failed ]; then
   summary
 fi
 state[0]=pending
-if [ -x "$checkout/scripts/warm-checkouts" ]; then
+# By day the first session that needs those tests compiles them: the checkouts share a disk with the
+# capture database, this compile keeps that disk busy for a quarter of an hour, and mike's statements
+# time out behind it (23 December 2026).
+hour="${DEPLOY_HOUR:-$(date +%H)}"
+if [ -x "$checkout/scripts/warm-checkouts" ] && (( 10#$hour >= 6 && 10#$hour < 22 )); then
+  echo "==> omit: by day the tests of ${pulled:0:9} are left to the first checkout that needs them"
+elif [ -x "$checkout/scripts/warm-checkouts" ]; then
   if systemd-run --user --quiet --collect --unit="$warm_unit" --setenv=PATH="$PATH" "$checkout/scripts/warm-checkouts" "$pulled"; then
     echo "==> omit: compiling the tests of ${pulled:0:9} for its other checkouts (log ~/.local/state/mike/warm-checkouts.log)"
   else

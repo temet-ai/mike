@@ -1,9 +1,11 @@
+#[cfg(test)]
 use serde_json::Value;
+#[cfg(test)]
 use uuid::Uuid;
 
-use super::invalid;
 #[cfg(test)]
-use super::{MachineSourceInput, SourceInput};
+use super::{MachineSourceInput, SourceInput, invalid};
+#[cfg(test)]
 use crate::store::persistence::PersistError;
 
 #[cfg(test)]
@@ -120,6 +122,7 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
     }
 }
 
+#[cfg(test)]
 impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
     pub async fn record_lesson_file_conflicts(
         self,

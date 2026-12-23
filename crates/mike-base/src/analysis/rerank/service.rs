@@ -8,6 +8,7 @@ use super::{
     HEALTH_TIMEOUT, MAX_DOCUMENT_CHARS, MAX_QUERY_CHARS, RerankConfig, RerankError, RerankScore,
     ServerHealth,
 };
+use crate::config::load::redact_url;
 use crate::search_ranking::RankingConfig;
 
 pub mod attempt;
@@ -62,7 +63,7 @@ impl std::fmt::Debug for RerankService {
         let config = self.current_config();
         f.debug_struct("RerankService")
             .field("enabled", &config.enabled)
-            .field("url", &config.url)
+            .field("url", &redact_url(&config.url))
             .field("model", &config.model)
             .finish()
     }
@@ -127,7 +128,7 @@ impl RerankService {
     pub fn status(&self) -> RerankStatus {
         let config = self.current_config();
         self.runtime()
-            .status(config.enabled, config.url, config.model)
+            .status(config.enabled, redact_url(&config.url), config.model)
     }
 
     pub fn ranking(&self) -> RankingConfig {
@@ -233,7 +234,7 @@ impl RerankService {
             return Err(RerankError::Disabled);
         }
         if !allow(&config) {
-            return Err(RerankError::Refused(config.url.clone()));
+            return Err(RerankError::Refused(redact_url(&config.url)));
         }
         if documents.is_empty() {
             return Ok(Reranked {
@@ -320,6 +321,7 @@ impl RerankService {
 
     async fn get_health(&self, config: &RerankConfig, cold: bool) -> ServerHealth {
         let url = format!("{}/health", config.url);
+        let shown = redact_url(&url);
         let response = match self
             .inner
             .client
@@ -332,11 +334,13 @@ impl RerankService {
             Err(error) if held_open(&error) && cold => return ServerHealth::Loading,
             Err(error) if error.is_timeout() => {
                 return ServerHealth::Unavailable(format!(
-                    "{url} did not answer within {} ms",
+                    "{shown} did not answer within {} ms",
                     self.inner.health_timeout.as_millis()
                 ));
             }
-            Err(error) => return ServerHealth::Unavailable(format!("{url}: {error}")),
+            Err(error) => {
+                return ServerHealth::Unavailable(format!("{shown}: {}", error.without_url()));
+            }
         };
         let status = response.status();
         if status.is_success() {
@@ -346,7 +350,7 @@ impl RerankService {
         if status.as_u16() == 503 && is_loading_body(&body) {
             ServerHealth::Loading
         } else {
-            ServerHealth::Unavailable(format!("{url} answered HTTP {status}: {}", clip(&body)))
+            ServerHealth::Unavailable(format!("{shown} answered HTTP {status}: {}", clip(&body)))
         }
     }
 }

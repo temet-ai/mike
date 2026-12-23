@@ -3,11 +3,9 @@ use std::sync::Arc;
 
 use arc_swap::ArcSwap;
 use chrono::{DateTime, Utc};
-use dashmap::DashMap;
 use uuid::Uuid;
 
 pub type KeeperCache = Arc<ArcSwap<KeeperSnapshot>>;
-pub type KeeperSeen = Arc<SeenOrds>;
 
 #[derive(Debug, Clone)]
 pub struct ThreadEntry {
@@ -69,42 +67,6 @@ pub struct KeeperSnapshot {
     pub generation: i64,
     pub projects: HashMap<i64, Arc<ProjectThreads>>,
     pub loaded: bool,
-}
-
-impl KeeperSnapshot {
-    pub fn thread_ids(&self) -> BTreeSet<i64> {
-        self.projects
-            .values()
-            .flat_map(|project| project.threads.iter().map(|entry| entry.thread_id))
-            .collect()
-    }
-}
-
-#[derive(Debug, Default)]
-pub struct SeenOrds {
-    sessions: DashMap<Uuid, BTreeMap<i64, i64>>,
-}
-
-impl SeenOrds {
-    pub fn of(&self, session: Uuid) -> BTreeMap<i64, i64> {
-        self.sessions
-            .get(&session)
-            .map(|seen| seen.clone())
-            .unwrap_or_default()
-    }
-
-    pub fn advance(&self, session: Uuid, thread_id: i64, ord: i64) {
-        let mut seen = self.sessions.entry(session).or_default();
-        let kept = seen.entry(thread_id).or_insert(ord);
-        *kept = (*kept).max(ord);
-    }
-
-    pub fn keep_threads(&self, open: &BTreeSet<i64>) {
-        self.sessions.retain(|_, seen| {
-            seen.retain(|thread_id, _| open.contains(thread_id));
-            !seen.is_empty()
-        });
-    }
 }
 
 #[derive(Debug, Clone)]

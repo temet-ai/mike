@@ -1,3 +1,5 @@
+use super::topic_line::topic_of;
+
 pub fn scan_recall_tags(text: &str) -> Vec<String> {
     const PREFIX: &str = "<mem:recall topic=\"";
     const SUFFIX: &str = "\"/>";
@@ -12,7 +14,7 @@ pub fn scan_recall_tags(text: &str) -> Vec<String> {
         }
         let rest = &text[abs_start..];
         if let Some(end) = rest.find(SUFFIX) {
-            let topic = rest[..end].trim().to_string();
+            let topic = topic_of(rest[..end].trim()).to_string();
             if !topic.is_empty() && !topics.contains(&topic) {
                 topics.push(topic);
             }

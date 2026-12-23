@@ -298,9 +298,9 @@ model only through the lesson proposer, which is off unless `judge_lessons` is o
 
 ## Knowledge kinds
 
-Kinds of knowledge are data, not a fixed list. The eleven built-in kinds (`artifact`, `lesson`, `note`,
-`thread`, `thread_entry`, `question_answer`, `unmet_ask`, `correction`, `learning`, `mail`, `session`) can be
-switched off or retuned but not deleted. You can add another from a table in the capture database without a
+Kinds of knowledge are data, not a fixed list. The twelve built-in kinds (`artifact`, `lesson`, `note`,
+`thread`, `thread_entry`, `question_answer`, `unmet_ask`, `correction`, `learning`, `mail`, `session`,
+`work_thread`) can be switched off or retuned but not deleted. You can add another from a table in the capture database without a
 code change, on `/settings/knowledge` or through the inspect API, and `search_project_knowledge` finds its
 items like any other (reference `<kind>:<key>`, usable as the `kind` filter).
 
@@ -323,7 +323,8 @@ field at fault (HTTP 400 `{error, field}`).
 
 Search reads every kind that is not built in through one arm over `memory.knowledge_embedding_state`, which
 carries each item's `name`, `label` and `search_tsv` (written when the item is embedded), so a new kind needs no
-query of its own. Rerank passages and guidance join embedding state by `reference`. Built-in kinds keep their own
+query of its own. Rerank passages and guidance join embedding state by `reference`; a passage of a work thread also by project,
+because its slug is unique only there. Built-in kinds keep their own
 search queries.
 
 Health: when an enabled kind has failed items or its oldest waiting item became ready more than 5 minutes ago (`behind`), the `project_knowledge`
@@ -386,7 +387,8 @@ Claude and Codex:
 - `search_project_knowledge`: project UUID/path, text query, optional source `kind`,
   historical inclusion, and pagination. Sources are artifacts, Claude Code memory files
   (`memory`), project skills (`skill`), lessons, session notes, turns, comms threads
-  (`thread`), work threads (`work_thread`), and session memory: work-thread log entries
+  (`thread`), work threads (`work_thread`, found by words and, once the thread has a state, by
+  meaning), and session memory: work-thread log entries
   (`thread_entry`), answered seat questions (`question_answer`), the turn judge's unmet asks
   and corrections (`unmet_ask`, `correction`, from each turn's newest live verdict), session
   learnings (`learning`), session overviews (`session`: the judge's overview of about 500

@@ -1,12 +1,15 @@
 use crate::store::persistence::fleet_repo::FleetPersist as _;
-use regex::Regex;
+use regex::{Regex, RegexBuilder};
 
+use super::checks::Missing;
 use super::definition::{FleetDefinition, GateDefinition};
 use super::gate::{Target, ledger};
 use crate::store::persistence::PersistHandle;
 
 pub const RERUN_SUFFIX: &str = "#rerun";
 const PLACEHOLDER: &str = "{test}";
+const PATTERN_BYTES: usize = 1024 * 1024;
+const PATTERN_GROUPS: usize = 16;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rerun {
@@ -18,10 +21,31 @@ pub fn rerun_ledger(run: &str) -> String {
     format!("{}{RERUN_SUFFIX}", ledger(run))
 }
 
-pub fn named(pattern: &str, output: &str) -> Vec<String> {
-    let Ok(regex) = Regex::new(pattern) else {
-        return Vec::new();
-    };
+fn naming(pattern: &str) -> Result<Regex, String> {
+    let regex = RegexBuilder::new(pattern)
+        .size_limit(PATTERN_BYTES)
+        .build()
+        .map_err(|error| format!("cannot be used: {error}"))?;
+    match regex.captures_len() - 1 {
+        0 => Err("names no test: put the name in a group, for example (?P<test>\\S+)".to_string()),
+        1..=PATTERN_GROUPS => Ok(regex),
+        groups => Err(format!("has {groups} groups; {PATTERN_GROUPS} are allowed")),
+    }
+}
+
+pub fn unusable_patterns(def: &FleetDefinition) -> Vec<Missing> {
+    [
+        ("gate.timeout_pattern", &def.gate.timeout_pattern),
+        ("gate.failure_pattern", &def.gate.failure_pattern),
+    ]
+    .into_iter()
+    .filter(|(_, pattern)| !pattern.trim().is_empty())
+    .filter_map(|(item, pattern)| Some(Missing::new(item, naming(pattern).err()?)))
+    .collect()
+}
+
+pub fn named(pattern: &str, output: &str) -> Option<Vec<String>> {
+    let regex = naming(pattern).ok()?;
     let mut found: Vec<String> = Vec::new();
     for captures in regex.captures_iter(output) {
         let name = captures
@@ -35,7 +59,7 @@ pub fn named(pattern: &str, output: &str) -> Vec<String> {
             found.push(name);
         }
     }
-    found
+    Some(found)
 }
 
 pub fn rerun_command(template: &str, test: &str) -> String {
@@ -62,7 +86,7 @@ pub async fn rerun_timeouts(
         return Vec::new();
     }
     let mut outcomes = Vec::new();
-    for test in named(&def.gate.timeout_pattern, output) {
+    for test in named(&def.gate.timeout_pattern, output).unwrap_or_default() {
         let passed = rerun_once(persist, def, run, target, &test).await;
         outcomes.push(Rerun { test, passed });
     }
@@ -168,8 +192,12 @@ pub fn cleared(gate: &GateDefinition, output: &str, reruns: &[Rerun]) -> bool {
     if !configured(gate) || gate.failure_pattern.trim().is_empty() {
         return false;
     }
-    let timeouts = named(&gate.timeout_pattern, output);
-    let failures = named(&gate.failure_pattern, output);
+    let (Some(timeouts), Some(failures)) = (
+        named(&gate.timeout_pattern, output),
+        named(&gate.failure_pattern, output),
+    ) else {
+        return false;
+    };
     !timeouts.is_empty()
         && failures.iter().all(|f| timeouts.contains(f))
         && timeouts
@@ -185,7 +213,7 @@ pub async fn recorded_reruns(
 ) -> Vec<Rerun> {
     let ledger = rerun_ledger(run);
     let mut found = Vec::new();
-    for test in named(&gate.timeout_pattern, output) {
+    for test in named(&gate.timeout_pattern, output).unwrap_or_default() {
         let state = rerun_state(commit, &test);
         let command = rerun_command(&gate.rerun_command, &test);
         let passed = matches!(

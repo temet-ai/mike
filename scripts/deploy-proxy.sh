@@ -851,6 +851,7 @@ if [[ -f "${PID_FILE}" ]]; then
     fi
 fi
 echo "==> Freeing real ports ${MIKE_PORT}, ${INSPECT_PORT}"
+let_mike_finish "${MIKE_PORT}"
 free_port "${MIKE_PORT}"
 free_port "${INSPECT_PORT}"
 
@@ -928,6 +929,7 @@ if ${USE_UNITS}; then
     systemctl --user stop mike-stack-proxy.service 2>/dev/null || true
 fi
 kill "${NEW_PID}" 2>/dev/null || true
+let_mike_finish "${MIKE_PORT}"
 free_port "${MIKE_PORT}"
 free_port "${INSPECT_PORT}"
 

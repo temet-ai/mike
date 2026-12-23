@@ -127,10 +127,6 @@ impl BaseState {
         self.in_flight.clone()
     }
 
-    pub async fn in_memory_store_len(&self) -> usize {
-        self.store.read().await.len()
-    }
-
     pub fn inc_request_count(&self) -> u64 {
         self.last_request_at_unix
             .store(chrono::Utc::now().timestamp(), Ordering::Relaxed);

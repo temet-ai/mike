@@ -35,32 +35,6 @@ where
     Ok(id)
 }
 
-pub async fn resolve_agent_id_by_uuid<'e, E>(
-    executor: E,
-    uuid: uuid::Uuid,
-) -> Result<Option<i64>, PersistError>
-where
-    E: sqlx::PgExecutor<'e>,
-{
-    let id = sqlx::query_scalar!("SELECT id FROM agents.agents WHERE uuid = $1", uuid)
-        .fetch_optional(executor)
-        .await?;
-    Ok(id)
-}
-
-pub async fn resolve_lesson_id_by_uuid<'e, E>(
-    executor: E,
-    uuid: uuid::Uuid,
-) -> Result<Option<i64>, PersistError>
-where
-    E: sqlx::PgExecutor<'e>,
-{
-    let id = sqlx::query_scalar!("SELECT id FROM memory.lessons WHERE uuid = $1", uuid)
-        .fetch_optional(executor)
-        .await?;
-    Ok(id)
-}
-
 #[cfg(test)]
 mod tests {
 

@@ -372,6 +372,24 @@ fn project_rules_join_the_builtin_set_and_are_named_project() -> Result<()> {
 }
 
 #[test]
+fn project_rules_with_a_pattern_too_large_once_compiled_are_refused_by_file() {
+    let project = vec![(
+        "rules/long-name.yml".to_string(),
+        "id: long-name\nlanguage: rust\nrule:\n  kind: identifier\n  regex: '\\w{1,180}'\n"
+            .to_string(),
+    )];
+    let refused = RuleSet::with_project(&project)
+        .err()
+        .map(|error| error.to_string());
+    assert!(
+        refused
+            .as_ref()
+            .is_some_and(|why| why.contains("rules/long-name.yml") && why.contains("too large")),
+        "{refused:?}"
+    );
+}
+
+#[test]
 fn a_broken_project_rule_file_is_an_error_naming_the_file() {
     let project = vec![("rules/bad.yml".to_string(), "id: x\nrule: [".to_string())];
     let err = RuleSet::with_project(&project).err().map(|e| e.to_string());

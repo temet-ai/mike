@@ -4,12 +4,19 @@ pub async fn attribute_inherited_requests(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     request_id: i64,
 ) -> Result<(), PersistError> {
+    attribute_requests(tx, &[request_id]).await
+}
+
+pub async fn attribute_requests(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    request_ids: &[i64],
+) -> Result<(), PersistError> {
     sqlx::query!("SET LOCAL jit = off")
         .execute(&mut **tx)
         .await?;
     sqlx::query_file!(
         "src/store/persistence/turn_lifecycle/inheritance/attribute.sql",
-        &[request_id],
+        request_ids,
     )
     .fetch_all(&mut **tx)
     .await?;

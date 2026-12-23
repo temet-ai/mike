@@ -88,12 +88,22 @@ async fn refresh_outcomes(
     if !relevance.outcomes_due().await {
         return;
     }
+    refresh_calibration(relevance, persist).await;
     let ids: Vec<i64> = eligible.iter().copied().collect();
     match persist.lessons().lesson_outcomes(&ids).await {
         Ok(rows) => relevance.replace_outcomes(rows).await,
         Err(error) => {
             tracing::warn!(%error, "lesson outcome records unavailable; ranking by match alone");
             relevance.touch_outcomes().await;
+        }
+    }
+}
+
+async fn refresh_calibration(relevance: &LessonRelevance, persist: &PersistHandle) {
+    match persist.lessons().adopted_use_calibration().await {
+        Ok(adopted) => relevance.replace_calibration(adopted.unwrap_or_default()),
+        Err(error) => {
+            tracing::warn!(%error, "probability of use not read; keeping the calibration in force");
         }
     }
 }

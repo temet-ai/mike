@@ -36,6 +36,8 @@ mod tests;
 mod thread_call;
 #[cfg(test)]
 mod thread_call_tests;
+mod topic_use;
+mod use_fit;
 #[cfg(test)]
 mod window_tests;
 
@@ -211,9 +213,19 @@ pub fn spawn_supply_verdict(state: &AppState) {
 }
 
 pub async fn run_tick(state: &AppState, persist: &PersistHandle, now: DateTime<Utc>) -> Tick {
-    let mut tick = gated_tick(state, persist, now).await;
+    let tick = gated_tick(state, persist, now).await;
+    finish(state, persist, tick, (now, DueReason::Scheduled)).await
+}
+
+async fn finish(
+    state: &AppState,
+    persist: &PersistHandle,
+    mut tick: Tick,
+    (now, due): (DateTime<Utc>, DueReason),
+) -> Tick {
     situations::refresh(&state.embedding_service(), persist, &mut tick).await;
-    record(persist, &tick, DueReason::Scheduled).await;
+    use_fit::refresh(persist, &mut tick, now).await;
+    record(persist, &tick, due).await;
     tick
 }
 
@@ -245,16 +257,14 @@ async fn gated_tick(state: &AppState, persist: &PersistHandle, now: DateTime<Utc
 }
 
 pub async fn run_now(state: &AppState, persist: &PersistHandle, now: DateTime<Utc>) -> Tick {
-    let mut tick = if state.in_force.toggles().judge_lessons {
+    let tick = if state.in_force.toggles().judge_lessons {
         let decider = state.decision_env().and_then(|env| env.decider(jev::POINT));
         let settings = ProposerSettings::load(persist).await;
         judge_with_model(state, persist, settings, decider, now).await
     } else {
         Tick::Off
     };
-    situations::refresh(&state.embedding_service(), persist, &mut tick).await;
-    record(persist, &tick, DueReason::Manual).await;
-    tick
+    finish(state, persist, tick, (now, DueReason::Manual)).await
 }
 
 pub fn skip_of(tick: Tick) -> Result<Pass, Skip> {

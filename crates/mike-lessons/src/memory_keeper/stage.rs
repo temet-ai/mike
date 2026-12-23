@@ -7,6 +7,7 @@ use super::record::spawn_record;
 use super::supply::{Carrier, Supply, SupplyRequest, supply_decided};
 use crate::held_blocks::InContext;
 use crate::injection::Refusal;
+use crate::lesson_cache::supply_hold;
 use crate::pipeline::{RequestStage, StageBody, StageContext, is_session_own_lane};
 use crate::reminders::session_lessons_query::{captured_prompts, recent_user_prompts};
 use crate::store::models::{ReminderSource, SystemReminder};
@@ -46,11 +47,13 @@ impl RequestStage for MemoryKeeperStage {
             body.body(),
             KEEPER_MARKER_OPEN,
         );
-        if served || held == InContext::Held || carries_marker(body.body()) {
+        let counted = supply_hold::supplies(ctx.session_id).knows_a_card();
+        let placed = held == InContext::Held || carries_marker(body.body());
+        if served || placed && !counted {
             body.record_unchanged(STAGE, STAGE, "memory_keeper_served_by_client");
             return;
         }
-        if held == InContext::Unknown {
+        if held == InContext::Unknown && !counted {
             body.record_unchanged(STAGE, STAGE, "memory_keeper_record_unknown");
             return;
         }
@@ -88,9 +91,9 @@ impl RequestStage for MemoryKeeperStage {
                     return;
                 }
             };
-        if let Some((thread_id, ord)) = delivered {
-            ctx.state.keeper_seen.advance(session, thread_id, ord);
-        }
+        let request = Some(ctx.request_id.as_u64());
+        supply_hold::cards_supplied(ctx.session_id, &delivered, request);
+        body.add_card(&block.hash);
         let new_bytes = Bytes::from(new_body);
         body.rewrite(
             new_bytes.clone(),
@@ -143,7 +146,7 @@ async fn card(ctx: &StageContext<'_>, session: Uuid, body: &[u8]) -> Supply {
             recent: recent.iter().map(String::as_str).collect(),
             carrier: Carrier::Proxy,
             now: Utc::now(),
-            seen: ctx.state.keeper_seen.of(session),
+            supplies: supply_hold::supplies(ctx.session_id),
         },
     )
     .await;

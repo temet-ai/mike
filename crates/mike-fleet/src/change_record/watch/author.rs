@@ -275,14 +275,6 @@ pub struct FileChange<'a> {
     pub shell: Window,
 }
 
-pub async fn of_file_change(
-    persist: &PersistHandle,
-    git: &Git,
-    change: &FileChange<'_>,
-) -> Result<Authorship, PersistError> {
-    of_file_change_with(persist, git, change, None).await
-}
-
 pub async fn of_file_change_with(
     persist: &PersistHandle,
     git: &Git,

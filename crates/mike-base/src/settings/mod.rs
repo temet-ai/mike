@@ -2,6 +2,7 @@ pub mod bundle_ids;
 pub mod feature_overlays;
 pub mod judge_prompts;
 
+pub mod key_variable;
 pub mod llm_runtime;
 pub mod local_llm;
 pub mod memory_prompts;

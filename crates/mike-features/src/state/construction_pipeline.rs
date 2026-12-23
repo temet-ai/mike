@@ -12,6 +12,7 @@ use crate::store::persistence::PersistHandle;
 use crate::store::retention::RetentionPolicy;
 
 use crate::config::ProxyConfig;
+use crate::config::load::redact_url;
 
 pub use crate::feature_toggles::boot_feature_toggles;
 
@@ -78,7 +79,7 @@ fn log_embedding_enabled(service: &EmbeddingService, config: &crate::analysis::E
     tracing::info!(
         model = service.model_name(),
         dim = service.dim(),
-        url = %config.url,
+        url = %redact_url(&config.url),
         "embedding pipeline ENABLED (HTTP/Infinity) — recall_similar_turns will use cosine ANN; FTS fallback on Infinity error"
     );
 }

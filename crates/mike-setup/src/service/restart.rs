@@ -1,5 +1,5 @@
 use super::error::ServiceError;
-use super::exec::{Context, activity, run_with_retry};
+use super::exec::{Context, activity, run_step};
 use super::files::{self, Existing};
 use super::manager::Manager;
 use super::spec::ServiceKind;
@@ -17,8 +17,11 @@ pub(crate) async fn restart<R: Runner>(ctx: &Context<'_, R>) -> Result<(), Servi
             Existing::Ours(_) => {}
         }
         let before = activity(ctx.runner, ctx.manager, kind).await?;
+        if let Some(warning) = ctx.manager.short_stop_warning(kind) {
+            (ctx.out)(&warning);
+        }
         for call in ctx.manager.restart_calls(kind, &before) {
-            run_with_retry(ctx, &call).await?;
+            run_step(ctx, kind, &call).await?;
         }
         (ctx.out)(&format!(
             "{}: restarted under {} as {}",

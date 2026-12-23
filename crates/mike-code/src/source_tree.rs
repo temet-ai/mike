@@ -1,3 +1,4 @@
+#[cfg(any(test, feature = "test-seams"))]
 use std::path::Path;
 
 pub struct SourceFile {
@@ -5,12 +6,14 @@ pub struct SourceFile {
     pub content: String,
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 pub fn read_source_tree(repo_root: &Path) -> Vec<SourceFile> {
     let mut out = Vec::new();
     walk(&repo_root.join("frontend/src"), repo_root, &mut out);
     out
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 const SKIP_DIRS: &[&str] = &[
     "node_modules",
     ".svelte-kit",
@@ -20,6 +23,7 @@ const SKIP_DIRS: &[&str] = &[
     "__screenshots__",
 ];
 
+#[cfg(any(test, feature = "test-seams"))]
 fn walk(dir: &Path, repo_root: &Path, out: &mut Vec<SourceFile>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;

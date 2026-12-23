@@ -1,5 +1,5 @@
 use super::error::ServiceError;
-use super::exec::{Context, activity, run_with_retry};
+use super::exec::{Context, activity, run_step};
 use super::files::{self, Existing, Written};
 use super::guard;
 use super::manager::Manager;
@@ -76,7 +76,7 @@ async fn apply<R: Runner>(
         .manager
         .install_calls(kind, before, written != Written::Unchanged);
     for call in &calls {
-        run_with_retry(ctx, call).await?;
+        run_step(ctx, kind, call).await?;
     }
     let manager = ctx.manager.platform.manager_name();
     let identifier = ctx.manager.identifier(kind);

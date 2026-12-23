@@ -60,6 +60,7 @@ async fn three_judged_items(f: &Fixture) -> anyhow::Result<[i64; 3]> {
             route: "proxy",
             score: None,
             choice: None,
+            supplies: None,
         })
         .collect();
     for request in [f.requests[0], f.requests[1]] {

@@ -9,7 +9,7 @@ use super::compose::{
 use super::credentials::{managed_from_url, stored_database_url};
 use super::runner::Runner;
 use super::up::{Paths, Timing};
-use crate::config::load::redact_database_url;
+use crate::config::load::redact_url;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Status {
@@ -43,7 +43,7 @@ pub(crate) async fn gather<R: Runner>(
         container,
         volume_present,
         url_is_managed_by_mike_db: stored.as_deref().and_then(managed_from_url).is_some(),
-        configured_url: stored.as_deref().map(redact_database_url),
+        configured_url: stored.as_deref().map(redact_url),
         compose_file_present: compose_file.is_file(),
         compose_file,
     })

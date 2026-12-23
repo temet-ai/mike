@@ -9,13 +9,17 @@ pub mod hooks;
 pub mod origin;
 pub mod prompt_context;
 pub mod select;
+#[cfg(test)]
+mod shared_withheld_tests;
 pub mod standing_file;
 pub mod supplied;
 pub mod supply_tally;
 
 pub use supplied::remember_scores;
 
-pub use held::{HeldTag, REVISION_MARK, held_lesson_ids, held_lesson_tags, is_held};
+#[cfg(any(test, feature = "test-seams"))]
+pub use held::held_lesson_ids;
+pub use held::{HeldTag, REVISION_MARK, held_lesson_tags, is_held};
 pub use origin::label_mod_lessons;
 pub use select::catalog_for_prompt;
 pub use select::{

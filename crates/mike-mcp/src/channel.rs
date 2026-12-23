@@ -4,6 +4,7 @@ use std::time::Duration;
 use rmcp::model::{CustomNotification, ServerNotification};
 use rmcp::{Peer, RoleServer, ServiceError};
 use serde_json::json;
+use uuid::Uuid;
 
 use crate::client::ClaimedChannelMessage;
 use crate::client::InspectClient;
@@ -90,6 +91,7 @@ pub(crate) fn client_opted_into_channel() -> bool {
 pub(crate) struct PollState {
     backoff: Duration,
     in_outage: bool,
+    claim_id: Uuid,
 }
 
 impl Default for PollState {
@@ -97,6 +99,7 @@ impl Default for PollState {
         Self {
             backoff: POLL_INTERVAL,
             in_outage: false,
+            claim_id: Uuid::new_v4(),
         }
     }
 }
@@ -221,7 +224,10 @@ async fn poll_once(
 ) -> Option<Duration> {
     let peer_address = delivery.peer_address();
     let routes = delivery.routes(peer_address.as_deref());
-    let response = match client.claim_channel_messages(session_uuid, routes).await {
+    let response = match client
+        .claim_channel_messages(session_uuid, routes, state.claim_id)
+        .await
+    {
         Ok(response) => response,
         Err(error) => {
             log_poll_failure(state, session_uuid, &error);
@@ -229,6 +235,9 @@ async fn poll_once(
         }
     };
     let wait = state.on_success();
+    if !response.messages.is_empty() {
+        state.claim_id = Uuid::new_v4();
+    }
     if let (true, Some(inbox)) = (response.native_delivery, delivery.inbox.as_ref()) {
         if !push_native_batch(inbox, client, session_uuid, &response.messages).await {
             delivery.inbox = None;
@@ -279,6 +288,10 @@ fn log_loop_started(session_uuid: &str) {
 fn log_loop_stopped(session_uuid: &str) {
     tracing::info!(session_id = %session_uuid, "mike-mcp: transport closed, stopping the channel push loop");
 }
+
+#[cfg(test)]
+#[path = "channel_claim_tests.rs"]
+mod claim_tests;
 
 #[cfg(test)]
 mod tests {

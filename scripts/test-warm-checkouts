@@ -28,7 +28,7 @@ for tool in cx lint-rust; do
   cat >"$T/repo/scripts/$tool" <<'EOT'
 #!/usr/bin/env bash
 at="$(git -C "$(dirname "$0")" log -1 --format=%s)"
-echo "$(basename "$0") $* at $at, saved work $MBX_LEARNED_INCREMENTAL, folder ${CARGO_TARGET_DIR:-its own}" >>"$SAID"
+echo "$(basename "$0") $* at $at, for others ${CX_MBX_FOR_OTHERS:-no}, folder ${CARGO_TARGET_DIR:-its own}" >>"$SAID"
 exit "${BUILD_EXIT:-0}"
 EOT
   chmod +x "$T/repo/scripts/$tool"
@@ -45,10 +45,10 @@ log() { tail -1 "$HOME/.local/state/mike/warm-checkouts.log" | sed -E 's/[0-9]+ 
 commit one
 warm; rc=$?
 eq "main: exits 0" 0 "$rc"
-eq "main: each crate's tests and then the lint are compiled whole, in a folder of the worktree's own" \
-  "cx nextest run -p base --no-run at one, saved work 0, folder its own
-cx nextest run -p top --no-run at one, saved work 0, folder its own
-lint-rust  at one, saved work 0, folder its own" "$(cat "$SAID")"
+eq "main: each crate's tests and then the lint are compiled for other checkouts, in a folder of the worktree's own" \
+  "cx nextest run -p base --no-run at one, for others 1, folder its own
+cx nextest run -p top --no-run at one, for others 1, folder its own
+lint-rust  at one, for others 1, folder its own" "$(cat "$SAID")"
 eq "main: the log ends with the times" "WARM-CHECKOUTS: PASS the tests of SHA compiled in N s, the lint in N s" "$(log)"
 eq "main: the main checkout stays where it was" one "$(cat "$T/repo/file")"
 

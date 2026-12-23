@@ -29,8 +29,8 @@ equivalent = { version = "1", default-features = false }
 foldhash = { version = "0.2", default-features = false }
 mike = { path = "../mike", features = ["test-seams"] }
 mike-base = { path = "../mike-base", features = ["test-seams"] }
-mike-code = { path = "../mike-code" }
-mike-codex = { path = "../mike-codex" }
+mike-code = { path = "../mike-code", features = ["test-seams"] }
+mike-codex = { path = "../mike-codex", features = ["test-seams"] }
 mike-features = { path = "../mike-features", features = ["test-seams"] }
 mike-fleet = { path = "../mike-fleet" }
 mike-knowledge = { path = "../mike-knowledge", features = ["test-seams"] }

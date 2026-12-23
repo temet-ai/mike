@@ -1,5 +1,6 @@
 pub mod handle;
 pub mod narrated;
+pub mod places;
 pub mod provisioning;
 pub mod requirements;
 pub mod seed;

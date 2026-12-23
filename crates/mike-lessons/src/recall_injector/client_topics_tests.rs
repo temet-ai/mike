@@ -98,3 +98,44 @@ fn ambiguous_mod_catalog_records_no_topic_for_either_selection() {
         assert!(topics_of(&body, &project).is_empty(), "{selection:?}");
     }
 }
+
+#[test]
+fn topic_line_from_tether_gives_the_name_and_the_whole_text() {
+    let entry = r#"deploy — seen before: Use "C:\new\run <env>", never by hand · lesson 5"#;
+    let line = format!("{SINGULAR_LINE}{entry}.");
+    let body = wrap_as_hook_context(&format!("{line}\n{SINGULAR_LINE}tests.\nA next line."));
+    let found = topics_of(&body, &known(&["deploy", "tests"]));
+    assert_eq!(
+        found,
+        vec![
+            CarriedTopic {
+                topic: "deploy".to_owned(),
+                route: TopicRoute::Tether,
+                text: line,
+            },
+            CarriedTopic {
+                topic: "tests".to_owned(),
+                route: TopicRoute::Tether,
+                text: format!("{SINGULAR_LINE}tests."),
+            }
+        ]
+    );
+}
+
+#[test]
+fn topic_line_of_an_unknown_topic_records_nothing() {
+    let body = wrap_as_hook_context(&format!(
+        "{SINGULAR_LINE}other — seen before: Use the script · lesson 5."
+    ));
+    assert!(topics_of(&body, &known(&["deploy"])).is_empty());
+}
+
+#[test]
+fn topic_line_in_the_proxy_note_is_read_back_whole() {
+    let entries = [
+        r"deploy — seen before: Split at \n, not <br> · lesson 5".to_owned(),
+        "tests".to_owned(),
+    ];
+    let note = memory_note_for("no-such-session", &entries).unwrap_or_default();
+    assert_eq!(proxy_note_entries(&note), entries);
+}

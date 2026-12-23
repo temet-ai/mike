@@ -1,11 +1,10 @@
-use std::collections::BTreeMap;
-
 use chrono::Utc;
 use uuid::Uuid;
 
 use super::super::snapshot::KeeperCache;
 use super::super::supply::{Carrier, Supply, SupplyRequest, supply};
 use super::refresh;
+use crate::lesson_cache::supply_hold::supplies;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::knowledge_repo::KnowledgePersist as _;
 use crate::store::persistence::launch_repo::LaunchPersist as _;
@@ -146,7 +145,7 @@ impl Fixture {
                 recent: Vec::new(),
                 carrier: Carrier::Proxy,
                 now: Utc::now(),
-                seen: BTreeMap::new(),
+                supplies: supplies("checkout"),
             },
         ))
     }

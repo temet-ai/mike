@@ -20,6 +20,7 @@ pub struct LessonSnapshot {
     pub by_agent: HashMap<i64, Vec<InjectableLesson>>,
     pub persona_alias_map: HashMap<String, i64>,
     pub topic_withheld: Arc<HashSet<i64>>,
+    pub shared_covered: Arc<HashSet<i64>>,
     pub lessons_fingerprint: Option<ChangeMark>,
     pub sessions_fingerprint: Option<ChangeMark>,
 }
@@ -109,6 +110,10 @@ impl LessonSnapshot {
         lesson.topic.is_some() && self.topic_withheld.contains(&lesson.id)
     }
 
+    pub fn shared_is_covered(&self, lesson: &InjectableLesson) -> bool {
+        lesson.topic.is_none() && self.shared_covered.contains(&lesson.id)
+    }
+
     pub fn for_project(&self, project_id: Option<i64>) -> &[InjectableLesson] {
         project_id
             .and_then(|id| self.by_project.get(&id))
@@ -171,6 +176,7 @@ impl LessonSnapshot {
         self.by_project.len()
     }
 
+    #[cfg(any(test, feature = "test-seams"))]
     pub fn from_pairs<I>(entries: I) -> Self
     where
         I: IntoIterator<Item = (i64, Vec<(String, String)>)>,
@@ -235,6 +241,7 @@ impl LessonSnapshot {
         }
     }
 
+    #[cfg(any(test, feature = "test-seams"))]
     pub fn from_agent_fixtures<A, L>(aliases: A, agent_lessons: L) -> Self
     where
         A: IntoIterator<Item = (String, i64)>,

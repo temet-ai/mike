@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 use super::prompt::Answer;
 use super::span_text::{Shown, shown_turns, tool_lines};
-use super::{JudgeError, Judgment, Purpose, SupplyJudge};
+use super::{JudgeError, Judgment, Purpose, SupplyJudge, topic_use};
 use crate::llm::decisions::env::{head_chars, tail_chars};
 use crate::llm::decisions::operator_text::typed_by_operator;
 use crate::llm::decisions::point::{Asked, Decider, noul};
@@ -149,15 +149,23 @@ fn prompt_keys(asker: PromptAuthor) -> (&'static str, &'static str) {
     }
 }
 
+fn memory(item: &PendingVerdict) -> Value {
+    let mut memory = json!({
+        "text": head_chars(&memory_text(&item.item_text), MEMORY_CHARS),
+    });
+    if let Some(facts) = topic_use::facts(item) {
+        memory["topic_recall"] = facts;
+    }
+    memory
+}
+
 pub fn state(item: &PendingVerdict) -> Value {
     let files: Vec<&String> = item.files_touched.iter().take(MAX_FILES).collect();
     let prompt = words_of(item.asker, item.user_prompt.as_deref()).unwrap_or_default();
     let next = words_of(item.asker, item.next_message.as_deref());
     let (prompt_key, next_key) = prompt_keys(item.asker);
     json!({
-        "memory": {
-            "text": head_chars(&memory_text(&item.item_text), MEMORY_CHARS),
-        },
+        "memory": memory(item),
         prompt_key: head_chars(&prompt, PROMPT_CHARS),
         "tools_used": item.tools_used,
         "supplied_turn_tool_calls": tool_lines(&item.supplied_tool_calls, TOOL_BYTES),

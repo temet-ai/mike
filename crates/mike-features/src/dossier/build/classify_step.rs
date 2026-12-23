@@ -63,6 +63,20 @@ pub async fn ensure_classifications(
     Ok(outcome.updated + outcome.inserted)
 }
 
+pub async fn classify_operator_prompts_typed_in_loops(
+    persist: &PersistHandle,
+    session_ids: &[i64],
+) -> Result<u64, PersistError> {
+    let classified = ensure_classifications(persist, session_ids).await?;
+    let unread = persist
+        .dossier()
+        .load_operator_prompts_typed_in_loops(session_ids)
+        .await?;
+    let rows: Vec<ReclassifyRow> = unread.iter().map(reclassify_row).collect();
+    let outcome = persist.reclassify_batch(&rows).await?;
+    Ok(classified + outcome.updated + outcome.inserted)
+}
+
 fn capture_rule_of(code: Option<&str>) -> Option<CaptureRule> {
     match code {
         Some("a") => Some(CaptureRule::A),

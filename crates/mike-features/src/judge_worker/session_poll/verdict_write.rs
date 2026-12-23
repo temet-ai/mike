@@ -1,5 +1,6 @@
 use crate::store::persistence::eval_repo::EvalPersist as _;
 use crate::store::persistence::knowledge_repo::KnowledgePersist as _;
+use crate::store::persistence::session_embeddings::RelatedSessions;
 use std::time::Instant;
 
 use uuid::Uuid;
@@ -144,7 +145,7 @@ pub async fn write_verdict_and_related(
         session_uuid,
         &session.session_id,
         &verdict,
-        &neighbour_ids,
+        RelatedSessions::by_centroid(&neighbour_ids),
         verdict_id,
     )
     .await;
@@ -254,7 +255,7 @@ pub async fn write_knowledge(
     session_uuid: Uuid,
     session_id: &str,
     verdict: &JudgeVerdict,
-    neighbour_ids: &[Uuid],
+    related: RelatedSessions<'_>,
     verdict_id: Option<i64>,
 ) {
     if let Err(e) = persist
@@ -263,7 +264,7 @@ pub async fn write_knowledge(
             session_uuid,
             &verdict.topics,
             &verdict.learnings,
-            neighbour_ids,
+            related,
             verdict_id,
         )
         .await

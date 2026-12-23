@@ -173,7 +173,7 @@ pub async fn run(args: DoctorArgs, overrides: CliOverrides, host: &dyn Host) -> 
 pub(crate) async fn database_report(url: &str) -> Report {
     let facts = observed::DatabaseFacts {
         persist_enabled: true,
-        redacted_url: Some(crate::config::load::redact_database_url(url)),
+        redacted_url: Some(crate::config::load::redact_url(url)),
         server: Some(observe_db::inspect_server(url).await),
     };
     Report::new(checks::database(&facts))

@@ -4,6 +4,8 @@ pub mod candidates;
 pub mod candidates_tests;
 pub mod first_ten;
 pub mod grade;
+#[cfg(test)]
+mod grade_tests;
 pub mod load;
 #[cfg(test)]
 pub mod load_tests;

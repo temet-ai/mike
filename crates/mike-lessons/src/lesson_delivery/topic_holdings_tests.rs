@@ -12,7 +12,7 @@ use crate::lesson_cache::SessionHoldings;
 use crate::lesson_worker::LessonSnapshot;
 use crate::pipeline::StageBody;
 use crate::pipeline::held::{self, BindOutcome};
-use crate::recall_injector::client_topics::proxy_note_topics;
+use crate::recall_injector::client_topics::proxy_note_entries;
 use crate::recall_injector::formatter::{format_topic_catalog, memory_note_for};
 use crate::reminders::session_lessons::build_session_lesson_reminder_text;
 use crate::state::AppState;
@@ -26,6 +26,8 @@ use mike_base::session_state::current;
 use mike_features::reminders::stage_test_support::{StageCtxFixture, make_ctx};
 
 const PROJECT: i64 = 1;
+const DEPLOY: &str = "deploy — seen before: deploy the stack with the release script · lesson 1";
+const TESTS: &str = "tests — seen before: run the narrow tests before the suite · lesson 2";
 
 fn snapshot() -> LessonSnapshot {
     LessonSnapshot::from_topic_fixtures(
@@ -92,9 +94,9 @@ fn supply(state: &AppState, f: &Fixture, (request, body): (i64, &Bytes), placeme
             request_id: RequestId::from_raw(u64::try_from(request).unwrap_or_default()),
             session_id: &session,
             original: body,
-            sent: body,
             proxy_lessons: &[],
             proxy_topics: &[],
+            proxy_cards: &[],
             project_id: Some(PROJECT),
             starts_context: placement.starts_context,
             continues: placement.continues,
@@ -159,7 +161,7 @@ fn topic_not_given_twice_in_one_context() {
         "deploy the release",
         crate::lesson_cache::SessionAudience::Operator,
     );
-    assert_eq!(first, ["deploy"]);
+    assert_eq!(first, [DEPLOY]);
     hold_carried(&snapshot, &session, &mod_body());
     assert!(
         catalog_for_prompt(
@@ -170,6 +172,60 @@ fn topic_not_given_twice_in_one_context() {
             crate::lesson_cache::SessionAudience::Operator
         )
         .is_empty()
+    );
+}
+
+fn two_lessons_on_one_topic() -> LessonSnapshot {
+    LessonSnapshot::from_topic_fixtures(
+        PROJECT,
+        vec![
+            ("deploy only from main", Some("deploy"), true),
+            (
+                "Watch the release checks before the deploy. They take a while.",
+                Some("deploy"),
+                true,
+            ),
+        ],
+    )
+}
+
+#[test]
+fn topic_line_for_tether_names_the_best_matching_lesson_of_the_topic() {
+    let offered = catalog_for_prompt(
+        &two_lessons_on_one_topic(),
+        &uuid::Uuid::new_v4().to_string(),
+        Some(PROJECT),
+        "watch the release checks, then deploy",
+        crate::lesson_cache::SessionAudience::Operator,
+    );
+    assert_eq!(
+        offered,
+        ["deploy — seen before: Watch the release checks before the deploy · lesson 2"]
+    );
+}
+
+#[test]
+fn topic_line_in_the_proxy_note_names_the_first_chosen_lesson_and_is_recorded_by_name() {
+    let snapshot = two_lessons_on_one_topic();
+    let chosen: Vec<_> = snapshot.for_project(Some(PROJECT)).iter().rev().collect();
+    let note =
+        build_session_lesson_reminder_text("s", &chosen, &snapshot, true).unwrap_or_default();
+    let line = "Project memory topic relevant here: deploy — seen before: Watch the release checks before the deploy · lesson 2.";
+    assert_eq!(note.matches("relevant here: ").count(), 1, "{note}");
+    assert!(note.contains(line), "{note}");
+    let known = known_topics(&snapshot, Some(PROJECT));
+    let expected = |route: &'static str| SuppliedTopic {
+        topic: "deploy".into(),
+        route,
+        text: line.into(),
+    };
+    assert_eq!(
+        read_topics(b"{}", &known, &proxy_note_entries(&note)),
+        [expected("proxy")]
+    );
+    assert_eq!(
+        read_topics(&hook_body(line), &known, &[]),
+        [expected("tether")]
     );
 }
 
@@ -198,7 +254,7 @@ fn topic_given_again_after_compaction() {
             "deploy the release",
             crate::lesson_cache::SessionAudience::Operator
         ),
-        ["deploy"]
+        [DEPLOY]
     );
 }
 
@@ -209,8 +265,8 @@ fn proxy_topics_recorded_from_injected_list_not_replayed_bytes() {
     let lessons: Vec<_> = snapshot.for_project(Some(PROJECT)).iter().take(1).collect();
     let reminder =
         build_session_lesson_reminder_text(&session, &lessons, &snapshot, true).unwrap_or_default();
-    let injected = proxy_note_topics(&reminder);
-    assert_eq!(injected, ["deploy"]);
+    let injected = proxy_note_entries(&reminder);
+    assert_eq!(injected, [DEPLOY]);
     let replayed = memory_note_for("another-session", &["tests".into()]).unwrap_or_default();
     let body = hook_body(&replayed);
     let found = read_topics(&body, &known_topics(&snapshot, Some(PROJECT)), &injected);
@@ -219,7 +275,7 @@ fn proxy_topics_recorded_from_injected_list_not_replayed_bytes() {
         vec![SuppliedTopic {
             topic: "deploy".into(),
             route: "proxy",
-            text: "Project memory topic relevant here: deploy.".into(),
+            text: format!("Project memory topic relevant here: {DEPLOY}."),
         }]
     );
 }
@@ -321,7 +377,7 @@ async fn client_placed_topics_suppressed_after_switch_to_proxy() -> anyhow::Resu
         crate::lesson_cache::SessionAudience::Operator,
     );
     again.sort();
-    assert_eq!(again, ["deploy", "tests"]);
+    assert_eq!(again, [DEPLOY, TESTS]);
     Ok(())
 }
 

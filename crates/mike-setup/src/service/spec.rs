@@ -43,6 +43,13 @@ impl ServiceKind {
             Self::Sidecar => &["forward", "serve"],
         }
     }
+
+    pub(crate) fn stop_seconds(self) -> u64 {
+        match self {
+            Self::Proxy => 80,
+            Self::Sidecar => 10,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]

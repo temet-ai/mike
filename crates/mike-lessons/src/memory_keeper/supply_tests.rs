@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use anyhow::{Result, bail};
@@ -8,6 +8,7 @@ use super::super::block::{KEEPER_MARKER_OPEN, KEEPER_SOURCE};
 use super::super::resolve::ThreadFacts;
 use super::super::snapshot::{KeeperSnapshot, ProjectThreads, ThreadEntry, ThreadLog};
 use super::*;
+use crate::lesson_cache::supply_hold::{cards_supplied, supplies};
 
 fn now() -> DateTime<Utc> {
     DateTime::<Utc>::UNIX_EPOCH + Duration::seconds(1_794_225_600)
@@ -60,6 +61,8 @@ fn snapshot(threads: Vec<ThreadEntry>) -> KeeperSnapshot {
     }
 }
 
+const ME: &str = "00000000-0000-0000-0000-000000000001";
+
 fn a_session() -> Uuid {
     Uuid::from_u128(1)
 }
@@ -74,7 +77,7 @@ fn request(session: Uuid, prompt: Option<&str>) -> SupplyRequest<'_> {
         recent: Vec::new(),
         carrier: Carrier::Tether,
         now: now(),
-        seen: BTreeMap::new(),
+        supplies: supplies(ME),
     }
 }
 
@@ -200,7 +203,7 @@ fn supply_to_writer_of_newest_entry_declines_session_current() -> Result<()> {
     )]);
     let out = supply(&snap, &request(me, Some("continue")));
     assert!(out.block.is_none());
-    assert!(out.delivered.is_none());
+    assert!(out.delivered.is_empty());
     let Some(record) = out.record else {
         bail!("expected a record")
     };
@@ -220,19 +223,20 @@ fn supply_after_other_session_entry_sends_card() -> Result<()> {
     )]);
     let out = supply(&snap, &request(me, Some("continue")));
     assert!(out.block.is_some());
-    assert_eq!(out.delivered, Some((1, 6)));
+    let given: Vec<_> = out.delivered.iter().map(|(i, m)| (*i, m.number)).collect();
+    assert_eq!(given, [(Item::Card(1), Some(6))]);
     assert_eq!(out.record.map(|r| r.resolution), Some("one"));
     Ok(())
 }
 
 #[test]
-fn supply_already_received_ord_declines_session_current() -> Result<()> {
+fn supply_card_already_received_declines_session_current() -> Result<()> {
     let me = a_session();
     let snap = snapshot(vec![written("alpha", me, &[(another_session(), 6)])]);
-    let mut req = request(me, Some("continue"));
-    req.seen = BTreeMap::from([(1, 6)]);
-    let out = supply(&snap, &req);
-    assert!(out.block.is_none());
+    let first = supply(&snap, &request(me, Some("continue")));
+    cards_supplied(ME, &first.delivered, None);
+    let out = supply(&snap, &request(me, Some("continue")));
+    assert!(first.block.is_some() && out.block.is_none());
     assert_eq!(out.record.map(|r| r.resolution), Some(SESSION_CURRENT));
     Ok(())
 }
@@ -242,16 +246,13 @@ fn supply_promise_only_change_declines_session_current() -> Result<()> {
     let me = a_session();
     let before = snapshot(vec![written("alpha", me, &[(another_session(), 6)])]);
     let first = supply(&before, &request(me, Some("continue")));
-    let Some((thread_id, ord)) = first.delivered else {
-        bail!("expected the first card to be delivered")
-    };
+    assert_eq!(first.delivered.len(), 1);
+    cards_supplied(ME, &first.delivered, None);
     let mut changed = written("alpha", me, &[(another_session(), 6)]);
     changed.text = Arc::from("Work thread `alpha` card text\nOpen promises: a new one");
     changed.content_hash = "hash-alpha-promise".to_owned();
     let after = snapshot(vec![changed]);
-    let mut req = request(me, Some("continue"));
-    req.seen = BTreeMap::from([(thread_id, ord)]);
-    let second = supply(&after, &req);
+    let second = supply(&after, &request(me, Some("continue")));
     assert!(second.block.is_none());
     assert_eq!(second.record.map(|r| r.resolution), Some(SESSION_CURRENT));
     Ok(())
@@ -269,5 +270,7 @@ fn supply_several_keeps_only_threads_with_news() -> Result<()> {
     };
     assert!(block.text.contains("[thread:beta]"));
     assert!(!block.text.contains("[thread:alpha]"));
+    let given: Vec<_> = out.delivered.iter().map(|(item, _)| *item).collect();
+    assert_eq!(given, [Item::CardLine(2)]);
     Ok(())
 }

@@ -54,6 +54,7 @@ pub(super) async fn supplied(f: &Fixture) -> anyhow::Result<()> {
                 route: "proxy",
                 score: None,
                 choice: None,
+                supplies: None,
             }],
             Default::default(),
         )
@@ -314,6 +315,7 @@ async fn unsure_full_batch_does_not_hide_later_eligible_items() -> anyhow::Resul
             route: "proxy",
             score: None,
             choice: None,
+            supplies: None,
         })
         .collect();
     f.handle

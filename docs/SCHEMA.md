@@ -637,7 +637,8 @@ writes hook output, with the sender that placed it. Written from a spawned task 
 has its id; read back for one session
 by `latest_held_blocks` (through `load_held_blocks`, before the stages run and in `/context`) when a
 session's thread root is not in memory after a restart, and by
-the Wright check `injection_repeats` (migration `20261204110001`). Every request id column holds a
+the Wright check `injection_repeats` (migration `20261204110001`; since `20261231227100` it leaves out a lesson or
+thread card that came again more than ten prompts after it was last delivered, which #737 allows). Every request id column holds a
 `requests.requests.id` (temet-ai/mike#642; migration `20261205061200` deleted the rows written
 before, which held the proxy's process counter). No foreign keys: the retention sweep deletes
 request rows on its own schedule.
@@ -805,8 +806,8 @@ sessions and rows expired more than an hour ago).
 | Column | Type | Purpose |
 |---|---|---|
 | `session_uuid` | `UUID NOT NULL` | |
-| `kind` | `TEXT NOT NULL` | `lesson_score`, `steer_debounce`, `verdict_deferred`, `roster_delivered`, `notices_seen`, `agent_lessons_client`, `agent_lessons_proxy`, `wake`, `filter_replay`, `client_take` (#631's), `lesson_decided`, `side_call_backoff` (#634, `20261216063404`), `lesson_choice` (#705, `20261231212403`: the rule that chose a lesson and its situation score) |
-| `subkey` | `TEXT NOT NULL` | Per kind: lesson id, `<steerer_id>:<topic>`, item id, agent type, source kind, take id, `<context_id>:<lesson_id>` (`lesson_decided`), `roster` (`side_call_backoff`), `last_asked` (`notices_seen`: what had been seen before the last continuation that held a notice), or `''` |
+| `kind` | `TEXT NOT NULL` | `lesson_score`, `steer_debounce`, `verdict_deferred`, `roster_delivered`, `notices_seen`, `agent_lessons_client`, `agent_lessons_proxy`, `wake`, `filter_replay`, `client_take` (#631's), `lesson_decided`, `side_call_backoff` (#634, `20261216063404`), `lesson_choice` (#705, `20261231212403`: the rule that chose a lesson and its situation score, and since #736 its probability of use, fan and calibration), `supply_hold` (#737, `20261231227000`: the session's prompt count, and the prompt at which each lesson and thread card was last supplied) |
+| `subkey` | `TEXT NOT NULL` | Per kind: lesson id, `<steerer_id>:<topic>`, item id, agent type, source kind, take id, `<context_id>:<lesson_id>` (`lesson_decided`), `roster` (`side_call_backoff`), `last_asked` (`notices_seen`: what had been seen before the last continuation that held a notice), or `''` (`supply_hold` among others) |
 | `value` | `JSONB NOT NULL` | |
 | `expires_at` | `TIMESTAMPTZ` | `wake` 5 min after the wake, `filter_replay` 1 h after last use, `verdict_deferred` the live item's lookback end (historical progress has no timer expiry) |
 | `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
@@ -2893,12 +2894,12 @@ recomputes live only for the one open turn.
 | `subject_command` | `TEXT NULL` | Slash-command/skill that opened the turn, parsed from the opening `user_prompt`; NULL when the opening prompt is not a command invocation. Set with `subject_agent` in the INSERT that opens the turn (`open_new_turn`, `open_replacement_turn`) |
 | `subject_agent` | `TEXT NULL` | Agent persona active for the turn — the opening request's `subagent_persona`, defaulting to `main` |
 | `skills_used` | `TEXT[] NULL` | Distinct skill names invoked mid-turn via the `Skill` tool; materialized at close, mirrors `agents_dispatched` |
-| `opened_by` | `TEXT NULL` | CHECK `operator`, `launcher`, `machine`, `agent`. `operator`: a person typed the prompt that opened the row. `launcher` (migration `20261231212003`): the program that runs the session wrote it, such as TemeT, temet-work or a print run (`docs/ARCHITECTURE.md`, "Who wrote a prompt"). `machine`: an in-lane machine event (hook feedback, teammate message, system notification, loop wakeup) opened it. `agent`: a historical row opened by a request that carried an agent id, written only by `mike origin-backfill`. NULL on rows created before migration `20260924100000`; readers treat NULL as operator |
+| `opened_by` | `TEXT NULL` | CHECK `operator`, `launcher`, `machine`, `agent`. `operator`: a person typed the prompt that opened the row. `launcher` (migration `20261231212003`): the program that runs the session wrote it, such as TemeT, temet-work or a print run (`docs/ARCHITECTURE.md`, "Who wrote a prompt"). `machine`: an in-lane machine event (hook feedback, teammate message, system notification, loop wakeup) opened it. `agent`: a historical row opened by a request that carried an agent id, written only by `mike origin-backfill`. The same command opens the turns of typed prompts that never got one, with `created_at` set to when the prompt was typed. NULL on rows created before migration `20260924100000`; readers treat NULL as operator |
 | `search_tsv` | `TSVECTOR NULL` | `GENERATED ALWAYS AS (to_tsvector('english', coalesce(user_prompt,'') \|\| ' ' \|\| coalesce(final_assistant_text,''))) STORED`; backs `idx_operator_turns_search_tsv` full-text search |
 
 `judge_model`/`judge_rubric_version` (migration `20260625000001_judge_labeling.sql`) are the judge worker's
 reproducibility metadata for the periodic sweep over closed, `unknown`-outcome turns — set atomically with
-`outcome_id` in `stamp_turn_judgment` so a partial update cannot leave them inconsistent. Distinct from the
+`outcome_id` so a partial update cannot leave them inconsistent. Distinct from the
 `session_judges` domain below: this pair labels one *turn*; `session_judges.verdicts` scores a whole
 *session*.
 
@@ -3535,17 +3536,19 @@ candidates one filter dropped, applied in the column order below by the shared c
 | `agent` | `INTEGER NOT NULL DEFAULT 0` | A subagent persona's lessons |
 | `own` | `INTEGER NOT NULL DEFAULT 0` | Recorded by this session (`memory.lessons.session_id`) |
 | `held` | `INTEGER NOT NULL DEFAULT 0` | Held by the client (`held`, `held_versions`), tagged in the body, or in the session's holdings |
-| `topic_withheld` | `INTEGER NOT NULL DEFAULT 0` | Withheld because an installed skill covers its topic (mod route with the recall injector on) |
+| `topic_withheld` | `INTEGER NOT NULL DEFAULT 0` | Withheld because something else carries it: an installed and opened skill for its topic, a document it repeats (placement `nowhere`), or an accepted rule or agent text. With the recall injector on, the mod route leaves out every such lesson and the proxy route names it by topic. A shared lesson is left out, on both routes, only on a machine where one of the user's own rules already says it |
 | `jev_held_earlier` | `INTEGER NOT NULL DEFAULT 0` | Held by the Jev gate earlier in this context |
 | `below_floor` | `INTEGER NOT NULL DEFAULT 0` | Ranked under the relevance floor |
 | `situation_held` | `INTEGER NOT NULL DEFAULT 0` | Above the floor but held back by the situation rule (#705, `20261231212404`): a situation score below -0.10 on six or more judged supplies, or no use in 20 or more |
+| `unlikely` | `INTEGER NOT NULL DEFAULT 0` | Placed by the situation rule but with a probability of use under the calibration's floor (#736, `20261231223700`) |
 | `over_budget` | `INTEGER NOT NULL DEFAULT 0` | Above the floor but past the 6,000-byte budget or the lesson limit |
 | `jev_held` | `INTEGER NOT NULL DEFAULT 0` | Held by the Jev `lesson_supply` gate on this call |
 | `best_score` | `REAL NULL` | The best relevance score; NULL when nothing was ranked |
+| `best_probability` | `REAL NULL` | The best probability of use among the lessons the floor judged: those over the text cut that the situation rule let through, without the ones that go out only as a topic line; NULL when there was none (#736) |
 | `floor` | `REAL NULL` | The relevance floor, `max(0.05, 0.5 × best)`; NULL for an empty query |
 | `semantic_ready` | `BOOLEAN NULL` | Whether the query had a vector; NULL when ranking did not run |
 | `supplied` | `INTEGER NOT NULL` | Lessons supplied |
-| `reason` | `TEXT NOT NULL` | `supplied`, or the first filter that left no candidates: `no_candidates` (empty pool, or only non-injection and agent lessons), `own`, `held`, `topic_withheld`, `jev_held_earlier`, `below_floor`, `situation_held`, `over_budget`, `jev_held`; `off` and `state_unknown` for the mod route's early exits (toggle off; session state did not load in time). CHECKed |
+| `reason` | `TEXT NOT NULL` | `supplied`, or the first filter that left no candidates: `no_candidates` (empty pool, or only non-injection and agent lessons), `own`, `held`, `topic_withheld`, `jev_held_earlier`, `below_floor`, `situation_held`, `unlikely`, `over_budget`, `jev_held`; `off` and `state_unknown` for the mod route's early exits (toggle off; session state did not load in time). CHECKed |
 
 **Indexes:**
 - `idx_lesson_supply_calls_called_at`: `called_at` (BTree)
@@ -3694,15 +3697,17 @@ from a task spawned right after the request id is minted (`lesson_delivery/suppl
 `record_topics.sql`, `record_cards.sql`). Lessons the proxy stage added come from the stage's injected
 ids; lessons the mike mod added are the `[lesson:<id>]` lines under its heading, tether's the `Lesson
 recorded from earlier sessions in this project [lesson:<id>]` lines; cards are the `[keeper:<hash>]`
-markers, in the client's body (mod or tether) or only in the forwarded body (proxy), joined to the newest
+markers in the client's body (mod or tether) and the cards the proxy stage added on this request, joined to the newest
 `memory.keeper_supplies` row of the session with that `block_hash`. Proxy topics come from the stage's
 injected list; mod and tether topics are read from the body by `recall_injector::client_topics::topics_of`.
 A client-added lesson or topic is in every later request of the context, so it is recorded once per
 session, route and item in each context (`state.current_context`): a row is skipped when one exists since
-the current context began, except on a request that starts a context or continues a thread, which
-records every client item it carries. A proxy-added item is recorded on each request, and no write adds a
-second row for its own request. Read by `GET /api/supplied-items` (MCP `list_supplied_items`) and
-`/figures`, by the overnight verdict pass, which skips topic rows and judges a card once per (operator turn, session,
+the current context began (for a lesson supplied again after its hold, #737, when there are as many as
+there were supplies), except on a request that starts a context or continues a thread, which records
+every client item it carries. A client card has at most one row per supply in `memory.keeper_supplies`.
+A proxy-added item is recorded on the request it was added to, and no write adds a second row for its
+own request. Read by `GET /api/supplied-items` (MCP `list_supplied_items`) and
+`/figures`, by the supply-verdict pass, which judges a card once per (operator turn, session,
 `card_hash`), skipping the other copies of a pair that already has a verdict (`pending_verdicts.sql`), and at boot to
 restore the topics each session holds in its current context.
 
@@ -3723,10 +3728,34 @@ restore the topics each session holds in its current context.
 | `supplied_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
 | `chosen_by` | `TEXT NULL` | CHECK `IN ('situation', 'text')`. The rule that chose a lesson mike supplied (#705, `20261231212401`), from the session memo `lesson_choice`; a lesson with no memo is `text`, the rule for every lesson without a situation score. NULL on cards, topics, `standing` rows, rows older than the column, and when the session's memos did not load |
 | `situation_score` | `DOUBLE PRECISION NULL` | The situation score that ranked it; NULL unless `chosen_by` is `situation` |
+| `use_probability` | `DOUBLE PRECISION NULL` | The probability of use that let the lesson through (#736, `20261231223600`), from the session memo `lesson_choice`; NULL where `chosen_by` may be NULL, for a lesson with no memo, and on rows older than the column |
+| `fan` | `INTEGER NULL` | How many lessons passed the text cut in the selection that chose it; NULL as `use_probability` |
+| `matched_by_words` | `BOOLEAN NULL` | Whether the match score came from shared words alone, with no vector for the request or the lesson yet; NULL as `use_probability`. For a row without it the daily fit asks the supply call, and then the score itself: with the weight of the lesson's record at that time taken out, one under 0.40 cannot come from a vector |
+| `calibration_id` | `BIGINT NULL` | FK → `memory.lesson_use_calibrations(id)` ON DELETE SET NULL; NULL also while the built-in calibration is in force |
 
 **Indexes:** `idx_supplied_items_request` (`request_id`), `idx_supplied_items_session_supplied`
 (`session_id, supplied_at`), `idx_supplied_items_lesson` (`lesson_id`, partial), `idx_supplied_items_thread`
 (`thread_id`, partial), `idx_supplied_items_supplied_at` (`supplied_at`).
+
+### `memory.lesson_use_calibrations`
+
+Added in `20261231223500_lesson_use_calibrations.sql` (#736). One row per daily fit of the probability that
+a supplied lesson is used, written by the supply-verdict pass (`supply_verdict/use_fit.rs`,
+`store/persistence/lessons/use_calibrations.rs`). Lesson selection uses the newest adopted row.
+
+| Column | Type | Purpose |
+|---|---|---|
+| `id` | `BIGINT GENERATED ALWAYS AS IDENTITY` | Primary key |
+| `fitted_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | The next fit is due a day after the newest one |
+| `adopted` | `BOOLEAN NOT NULL` | Whether its log loss on the held-out supplies was no worse than that of the calibration in force |
+| `weights` | `JSONB NOT NULL` | `base`, `score`, `used_odds`, `applicable_odds`, `fan`, `situation`, `by_words` |
+| `floor` | `DOUBLE PRECISION NOT NULL` | The lowest probability that is supplied |
+| `train_rows` | `INTEGER NOT NULL` | Judged supplies fitted on: the older four fifths of the last 45 days |
+| `held_out_rows` | `INTEGER NOT NULL` | Judged supplies checked on: the newest fifth |
+| `held_out_log_loss` | `DOUBLE PRECISION NOT NULL` | Of this fit on the held-out supplies |
+| `in_force_log_loss` | `DOUBLE PRECISION NOT NULL` | Of the calibration in force on the same supplies |
+| `bands` | `JSONB NOT NULL` | Used of judged per fifth of the held-out supplies: `probability`, `probability_not_jev` (labels Jev did not write) and `score` (by match score alone); each `{from, to, used, judged}` |
+| `at_floor` | `JSONB NOT NULL` | Of the held-out supplies, how many were judged, used and not applicable, and how many of each the floor lets through |
 
 ### `memory.lesson_situations`
 
@@ -3798,9 +3827,9 @@ neither for nor against a lesson. `/api/supplied-items/figures` counts the last 
 | `supplied_item_id` | `BIGINT PRIMARY KEY` | FK → `memory.supplied_items(id)` ON DELETE CASCADE |
 | `verdict` | `TEXT NOT NULL` | CHECK `IN ('used', 'came_back', 'corrected_anyway', 'ignored', 'not_applicable')` |
 | `rationale`, `evidence` | `TEXT NOT NULL` | The model's reason and the words that decided it |
-| `model`, `input_text` | `TEXT NOT NULL` | The model and the exact input; `model` is `card_thread_call` when the session's own call on the card's thread decided a card `used` and no model was asked (#832), and `evidence` is then that call |
+| `model`, `input_text` | `TEXT NOT NULL` | The model and the exact input; `model` is `card_thread_call` when the session's own call on the card's thread decided a card `used` and no model was asked (#832), and `evidence` is then that call; it is `recall_tag` for a topic row whose session asked for the topic (#730) |
 | `judged_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | Set again when the verdict is replaced |
-| `question_set` | `TEXT NULL` | The Jev question set that wrote the verdict (`supply_verdict_v5` now, `supply_verdict_program_v1` for a turn a launcher opened); NULL for the model judge and for `card_thread_call`. Added by `20261230100000` (#678), which marked earlier Jev rows `supply_verdict_v4` from 2026-12-10 20:16 UTC and `supply_verdict_v3` before. The supply-verdict pass judges a Jev verdict under an older set again and replaces it, unless it has a hand verdict |
+| `question_set` | `TEXT NULL` | The Jev question set that wrote the verdict (`supply_verdict_v5` now, `supply_verdict_program_v1` for a turn a launcher opened); NULL for the model judge, for `card_thread_call` and for `recall_tag`. Added by `20261230100000` (#678), which marked earlier Jev rows `supply_verdict_v4` from 2026-12-10 20:16 UTC and `supply_verdict_v3` before. The supply-verdict pass judges a Jev verdict under an older set again and replaces it, unless it has a hand verdict |
 | `hand_verdict` | `TEXT NULL` | Same CHECK set; NULL exactly when `hand_checked_at` is |
 | `hand_checked_by`, `hand_checked_at` | `TEXT`, `TIMESTAMPTZ` | Who checked and when |
 
@@ -3832,7 +3861,7 @@ Until the session judge writes a narrative overview, the vector is the L2-normal
 from any other model are left out); once an overview exists, the vector is the overview's own embedding
 (`source = 'overview'`). Both live in the same 768-dim space of the configured `embedding.model`, and the
 similarity reads (nearest sessions, pairwise, the project graph) compare only vectors with the same
-`embedding_model`.
+`embedding_model`. The session judge does not read `embedding`: it picks its reference sessions by `centroid`.
 Keyed on `session_id uuid`, referencing `sessions.sessions(session_uuid)` — not the bigint surrogate `id`
 every other `memory.*` table FKs against — because every caller (the embed worker sweep, the two
 embedding-graph REST routes, the session judge) already holds the session's UUID.
@@ -3850,9 +3879,10 @@ model from the overview or the current model's chunks, and deletes it when the s
 | `embedding` | `vector(768) NOT NULL` | 768-dim embedding (the configured `embedding.model`) |
 | `embedding_model` | `TEXT NOT NULL` | Model identifier |
 | `source` | `TEXT NOT NULL` | `CHECK (source IN ('overview', 'centroid'))` |
-| `chunk_count` | `INTEGER NOT NULL DEFAULT 0` | Turn-chunk count the centroid was computed over (0 for an overview row) |
+| `chunk_count` | `INTEGER NOT NULL DEFAULT 0` | How many of the session's turn chunks were on the current model when this row was written |
 | `source_updated_at` | `TIMESTAMPTZ NOT NULL` | Timestamp of the source content this vector reflects — drives the staleness rule |
 | `embedded_at` | `TIMESTAMPTZ NOT NULL DEFAULT NOW()` | When this row was last written |
+| `centroid` | `vector(768) NULL` | The L2-normalised mean of the session's turn chunks on `embedding_model`, written with every row whatever its `source`; NULL while the session has no such chunk. `nearest_sessions_by_centroid` compares it, so the session judge's reference sessions are picked by the work and never by an overview another judge wrote. Rows from before `20261231228000` get it from the vector sweep, with no embedding call. An earlier build replaces a row's vector and leaves its `centroid` as it was |
 
 **Indexes:**
 - `idx_session_embeddings_hnsw`: `embedding vector_cosine_ops` HNSW m=16 ef=64 — cosine ANN recall
@@ -3913,6 +3943,7 @@ filtered/sorted/joined on) — the same rationale as `memory.operator_turns.tool
 | `topics` | `TEXT[] NOT NULL DEFAULT '{}'` | Three to five short labels |
 | `learnings` | `TEXT[] NOT NULL DEFAULT '{}'` | Zero to five durable claims the session established, learned or corrected |
 | `related_session_ids` | `UUID[] NOT NULL DEFAULT '{}'` | The neighbour sessions the judge was shown while writing this row |
+| `related_by` | `TEXT NULL` | How they were picked: `centroid` (nearest by `memory.session_embeddings.centroid`; the list can still be empty) or `none` (the session-end judge, which is shown no other session). NULL when an earlier build made the verdict; a row an earlier build wrote again keeps the mark it had |
 | `verdict_id` | `BIGINT NULL` | FK → `session_judges.verdicts(id)` ON DELETE SET NULL |
 | `generated_at` | `TIMESTAMPTZ NOT NULL DEFAULT NOW()` | |
 
@@ -3996,7 +4027,7 @@ kind the items, embedded, waiting and failed counts, the newest error and the ol
 | `body_view` | `TEXT NOT NULL` | A view returning `source_id, project_id, reference, label, name, body`; `memory.knowledge_item_bodies(kind, ids)` reads it by id |
 | `settle_secs` | `INTEGER NOT NULL DEFAULT 0` | Delay after each change before the item is embedded (600 for `thread`) |
 | `enabled` | `BOOLEAN NOT NULL DEFAULT true` | A disabled kind's watches do nothing and the sweep skips its items |
-| `built_in` | `BOOLEAN NOT NULL DEFAULT false` | True for the eleven kinds `20261115070000` inserts; they cannot be deleted |
+| `built_in` | `BOOLEAN NOT NULL DEFAULT false` | True for the eleven kinds `20261115070000` inserts and for `work_thread` (`20261231228000`); they cannot be deleted |
 | `created_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
 | `label` | `TEXT NOT NULL` | Display name (`20261115140000`; backfilled with `kind`); for a generated view also the label of every item |
 | `description` | `TEXT NULL` | |
@@ -4272,7 +4303,7 @@ absent success.
 **Constraint:** `knowledge_sources_failure_report` — the three failure columns are all null or all set, the
 text is non-blank and the generation is `>= 0`. A successful scan leaves the last failure in place as history.
 
-Read by `PersistHandle::knowledge_project_health`, which returns one entry per project location with its
+Read by `PersistHandle::knowledge_project_health`, which only tests call at this commit and which returns one entry per project location with its
 sources and a `lessons` object (`pending`: changes in `memory.lesson_file_changes` with no receipt at that
 location for the current version, so it includes conflicted ones; `conflicted`: rows in
 `memory.lesson_file_conflicts`).
@@ -4355,7 +4386,7 @@ machines merge.
 
 Added in migration `20260922140000_knowledge_source_health.sql`. One row per `(location, lesson)` that a
 collector reported as conflicting: the checkout's lesson file was edited locally while the server copy moved
-on, so the collector preserved the file and wrote nothing. `memory.lesson_file_changes` and
+on, so the collector preserved the file and wrote nothing. Nothing writes a row at this commit. `memory.lesson_file_changes` and
 `memory.lesson_file_receipts` cannot express this, because only the collector sees the local edit.
 
 | Column | Type | Purpose |
@@ -6132,7 +6163,7 @@ Migration `20261014150000_threshold_pass_runs.sql` added `fire`, `weighted_by_so
 
 ### `steering.threshold_pass_runs`
 
-Added in migration `20261014150000_threshold_pass_runs.sql`. One row per `eval.rollups` generation the threshold pass handled, written whether or not the pass wrote threshold rows, so a silent pass is visible with SQL; no route or page reads the table. `outcome` is `wrote` (rows written with labels counted), `no_labels` (rows written, no label counted), `mode_off` (`guard.threshold.mode` is off, rows written with decision `mode_off`), `no_calibration_rows` (no steerer to calibrate, so no row written) or `error` (the pass failed; `attempts` counts the tries and `detail.error` holds the last message). `n_by_source` holds the labelled fires counted per `fire:<steerer>` and per label source before weighting.
+Added in migration `20261014150000_threshold_pass_runs.sql`; nothing writes or reads it since the pass stopped recording its runs, and the rows it holds stay. One row per `eval.rollups` generation the threshold pass handled, written whether or not the pass wrote threshold rows. `outcome` is `wrote` (rows written with labels counted), `no_labels` (rows written, no label counted), `mode_off` (`guard.threshold.mode` is off, rows written with decision `mode_off`), `no_calibration_rows` (no steerer to calibrate, so no row written) or `error` (the pass failed; `attempts` counts the tries and `detail.error` holds the last message). `n_by_source` holds the labelled fires counted per `fire:<steerer>` and per label source before weighting.
 
 | Column | Definition |
 |---|---|
@@ -6234,7 +6265,9 @@ sends and SET NULL if the sending session is deleted.
 | `consumed_at` | `TIMESTAMPTZ NULL` | Stamped by `POST /api/sessions/{id}/messages/{uuid}/ack` — explicit recipient acknowledgment; stops redelivery |
 | `dead_lettered_at` | `TIMESTAMPTZ NULL` | Stamped when `delivery_attempts` reaches `mailbox_redelivery_max_attempts` without an ack — stops redelivery |
 | `delivery_attempts` | `INT NOT NULL DEFAULT 0` | Count of successful envelope injections (first send + every redelivery) |
-| `held_until_turn` | `BOOLEAN NOT NULL DEFAULT false` | Added by `20261114190000_fleet_decisions.sql`. The fleet wake check judged that the message need not wake its seat; the channel claim skips it while the check is on, the drain delivers it with the seat's next turn. Lifting the hold (true to false, `release_held_mail`, or one message by `release_held_message` when the wake check answers `wake`) publishes `proxy.row_changed`, as does releasing a claim (`claimed_at` back to NULL, `unclaim_message`, `release_abandoned_claims`), since `20261120166100`: the channel claim and the dead-letter revive remember per recipient that they found nothing until the mailbox changes. Setting `claimed_at` publishes nothing |
+| `channel_delivered_at` | `TIMESTAMPTZ NULL` | Added by `20260923180000_mailbox_channel_delivery.sql`. Stamped when a session's `mike-mcp` claims the message for its channel; every other delivery path then leaves it alone |
+| `channel_claim` | `UUID NULL` | Added by `20261231226000_channel_claim_can_be_repeated.sql`. The `claim_id` of the claim that last stamped `channel_delivered_at`. The same id gets the message again, so a claim whose answer was lost can be repeated; any other claim does not, unless the message was released first (`channel_delivered_at` NULL) |
+| `held_until_turn` | `BOOLEAN NOT NULL DEFAULT false` | Added by `20261114190000_fleet_decisions.sql`. The fleet wake check judged that the message need not wake its seat; the channel claim skips it while the check is on, the drain delivers it with the seat's next turn. Lifting the hold (true to false, by `release_held_message` when the wake check answers `wake`) publishes `proxy.row_changed`, as does releasing a claim (`claimed_at` back to NULL, `unclaim_message`, `release_abandoned_claims`), since `20261120166100`: the channel claim and the dead-letter revive remember per recipient that they found nothing until the mailbox changes. Setting `claimed_at` publishes nothing |
 
 **Indexes:**
 - `idx_mailbox_messages_from_session`: `from_session_id WHERE NOT NULL` (BTree partial) — reply pointer queries
@@ -7123,7 +7156,7 @@ the checks pass, and which run the start launched. One row per fleet; `state` mo
 (added by `20261014070100_fleet_stopping.sql`) while a stop fences new work and the launch's
 managed command receipts settle. Read and written through
 `store/persistence/fleet` (`insert_fleet`, `find_fleet`, `list_fleets`, `save_fleet_definition`,
-`set_fleet_state`), which also holds the two status reads over a fleet's run
+`transition_fleet_state`), which also holds the two status reads over a fleet's run
 (`fleet_seat_rows`, `fleet_note_rows`) — those read `launch.launches`, `sessions.*`,
 `requests.*`, `responses.responses` and `workspace.session_notes` and add no columns to them.
 
@@ -7139,7 +7172,7 @@ managed command receipts settle. Read and written through
 | `start_report` | `JSONB NULL` | One entry per seat the start launched. NULL until a start has run |
 | `created_by` | `UUID NULL` | The session that created the fleet. Deliberately not a foreign key: that session may have no `sessions.sessions` row yet, and the fleet must outlive it |
 | `created_at` / `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT NOW()` | `updated_at` is bumped on every write and is the compare value of `save_fleet_definition`: it writes only while `updated_at` still equals the value the writer read, so two writers cannot silently overwrite each other |
-| `ready_at` / `started_at` / `finished_at` | `TIMESTAMPTZ NULL` each | Stamped by `set_fleet_state` when the state becomes `ready`, `running`, and `failed` or `done`; replaced on each later entry to that state |
+| `ready_at` / `started_at` / `finished_at` | `TIMESTAMPTZ NULL` each | Stamped by `transition_fleet_state` when the state becomes `ready`, `running`, and `failed` or `done`; replaced on each later entry to that state |
 | `project_id` | `BIGINT NULL` | FK → `projects.projects(id)` (`20261209110008_fleets_project_id.sql`). The fleet's project; a fleet with only a path that names no single project belongs to no project |
 | `location_uuid` | `UUID NULL` | FK → `projects.locations(location_uuid)` ON DELETE SET NULL. The fleet's checkout |
 
@@ -7189,8 +7222,8 @@ Added by `20261001010000_launch_tree_checks.sql`; `state_after` by
 `20261101130000_tree_check_executing_at.sql`. The project's declared check command, run by mike for
 a fleet run once per state of the tree: `state` names the content of every file under the check's
 declared paths, so a second seat asking at the same state gets this row instead of a second run.
-The whole output is kept. Written and read through `store/persistence/fleet/` (`begin_tree_check`,
-`find_tree_check`, `latest_tree_check`, `add_tree_check_asker`, `add_tree_check_told`,
+The whole output is kept. Inserted by `launch/fleet/managed_command.rs`, then written and read through
+`store/persistence/fleet/` (`find_tree_check`, `latest_tree_check`, `add_tree_check_asker`, `add_tree_check_told`,
 `mark_tree_check_executing`, `finish_tree_check`, `abandon_expired_checks`, `abandon_unrun_check`,
 `measured_tree_check_seconds`) by the fleet's check, gate and commit-verify paths
 (`launch/fleet/check_run.rs`, `check_completion.rs`, `gate.rs`, `gate_queue.rs`,
@@ -7400,8 +7433,9 @@ The present tense for one thread, REPLACED whole on every checkpoint (`work_thre
 and never appended to; the state it replaces moves to `work.thread_log` first as a
 `state-replaced` entry. `thread_id` is the primary key, so one row per thread is a structural fact.
 `tldr` is the injected unit and is length-bounded on purpose: the hook this replaces died of
-unbounded accumulation. The embedding over the text columns is for similarity retrieval; the HNSW
-index is partial, so a query must repeat `WHERE embedding IS NOT NULL` to use it.
+unbounded accumulation. Its text is embedded with its thread as the knowledge kind `work_thread`
+(`memory.knowledge_body_work_thread_v`). The table's own embedding columns were never filled:
+`20261231228000` dropped their index, and nothing in this build reads or writes them.
 
 | Column | Type | Purpose |
 |---|---|---|
@@ -7410,12 +7444,10 @@ index is partial, so a query must repeat `WHERE embedding IS NOT NULL` to use it
 | `next_up` | `TEXT NOT NULL DEFAULT ''` | |
 | `blockers` | `TEXT NOT NULL DEFAULT ''` | |
 | `open_questions` | `TEXT NOT NULL DEFAULT ''` | |
-| `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | Also the embedding staleness marker |
-| `embedding` | `vector(768) NULL` | NULL until an embed worker computes it |
-| `embedding_model` | `TEXT NULL` | |
-| `embedded_at` | `TIMESTAMPTZ NULL` | |
+| `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
+| `embedding`, `embedding_model`, `embedded_at` | `vector(768)`, `TEXT`, `TIMESTAMPTZ`, all NULL | Always NULL. Kept only for builds from before `20261231228000`, which set them to NULL on a checkpoint; a follow-up drops them once every machine runs a newer build |
 | `tldr` | `TEXT NOT NULL DEFAULT ''` | The short summary a session reads to decide whether the thread is its business; CHECK `length(tldr) <= 600` |
-| `source_updated_at` | `TIMESTAMPTZ NULL` | Worklog mtime when the embedding was taken, so unchanged text is not re-embedded |
+| `source_updated_at` | `TIMESTAMPTZ NULL` | Always NULL now: every writer clears it |
 | `decisions` | `TEXT NOT NULL DEFAULT ''` | Decisions in force, replaced whole like the other fields (`20261022120000`) |
 | `files` | `TEXT[] NOT NULL DEFAULT '{}'` | Files the next session must read, relative to the project root (`20261022120000`) |
 | `search_tsv` | `TSVECTOR GENERATED ALWAYS AS (to_tsvector('english', tldr \|\| E'\n' \|\| where_we_are \|\| E'\n' \|\| next_up \|\| E'\n' \|\| blockers \|\| E'\n' \|\| open_questions \|\| E'\n' \|\| decisions)) STORED` | Each part wrapped in `COALESCE(.., '')`; read by `project_knowledge/search.sql` together with `work.threads.search_tsv` (`20261110110000_knowledge_search_stored_text.sql`) |
@@ -7424,15 +7456,12 @@ index is partial, so a query must repeat `WHERE embedding IS NOT NULL` to use it
 - `thread_state_embedding_consistent`: `embedding`, `embedded_at` and `embedding_model` all NULL or all non-NULL
 - `thread_state_tldr_bounded`: `length(tldr) <= 600`
 
-**Indexes:**
-- `idx_work_thread_state_embedding_hnsw`: `embedding vector_cosine_ops WHERE embedding IS NOT NULL` (HNSW m=16 ef_construction=64, partial)
-
 ---
 
 ### `work.thread_acceptance_criteria`
 
-The parsed `<acceptance-criteria>` block of a thread, one row per thread, with an embedding for
-similarity retrieval. Read with its thread (`work_threads/reads.rs`) and by project knowledge
+The parsed `<acceptance-criteria>` block of a thread, one row per thread. Its text is embedded with
+its thread as the knowledge kind `work_thread`. Read with its thread (`work_threads/reads.rs`) and by project knowledge
 (`project_knowledge/read.sql`). Written by `work_threads/meta.rs` and the
 import. `20261111170900_work_threads_cleanup.sql` copied every row of the retired
 `steering.thread_acceptance_criteria` whose slug names exactly one thread with no criteria here.
@@ -7442,18 +7471,13 @@ import. `20261111170900_work_threads_cleanup.sql` copied every row of the retire
 | `thread_id` | `BIGINT` | Primary key; FK → `work.threads(id)` ON DELETE CASCADE |
 | `criteria_text` | `TEXT NULL` | |
 | `source_path` | `TEXT NULL` | The worklog the criteria were read from; NULL for a thread created in mike (NOT NULL dropped by `20261022120000`) |
-| `parsed_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | Also the embedding staleness marker |
+| `parsed_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
 | `parse_error` | `TEXT NULL` | Non-NULL when the worklog was read but no acceptance-criteria block could be extracted |
-| `embedding` | `vector(768) NULL` | |
-| `embedding_model` | `TEXT NULL` | |
-| `embedded_at` | `TIMESTAMPTZ NULL` | |
+| `embedding`, `embedding_model`, `embedded_at` | `vector(768)`, `TEXT`, `TIMESTAMPTZ`, all NULL | Always NULL, kept for older builds like those of `work.thread_state` |
 
 **Constraints:**
 - `thread_acceptance_criteria_has_text_or_error`: `criteria_text IS NOT NULL OR parse_error IS NOT NULL`
 - `thread_acceptance_criteria_embedding_consistent`: `embedding`, `embedded_at` and `embedding_model` all NULL or all non-NULL
-
-**Indexes:**
-- `idx_work_thread_acceptance_criteria_embedding_hnsw`: `embedding vector_cosine_ops WHERE embedding IS NOT NULL` (HNSW m=16 ef_construction=64, partial)
 
 ---
 

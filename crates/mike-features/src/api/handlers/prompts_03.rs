@@ -1,4 +1,5 @@
 use super::*;
+use crate::bounded_regex::bounded_regex;
 use crate::store::persistence::proxy_repo::ProxyPersist as _;
 
 pub async fn list_prompt_composition_revisions(
@@ -160,10 +161,10 @@ pub fn validate_volatile_inputs(
                 &format!("pattern length exceeds {MAX_VOLATILE_PATTERN_LEN} characters",),
             ));
         }
-        if let Err(err) = regex::Regex::new(pattern) {
+        if let Err(err) = bounded_regex(pattern).build() {
             return Err(volatile_error_response(
                 StatusCode::BAD_REQUEST,
-                &format!("pattern is not a valid regex: {err}"),
+                &format!("pattern is not a valid regex, or too large once compiled: {err}"),
             ));
         }
     }
@@ -410,4 +411,16 @@ pub async fn export_prompt_compositions(
         version: EXPORT_VERSION_CURRENT,
         compositions: entries,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validate_volatile_inputs_short_pattern_that_compiles_too_large_is_refused() {
+        let refused = validate_volatile_inputs(None, Some("(?:(?:(?:a?){99}){99}){9}b"), None);
+        assert!(refused.is_err_and(|(status, _)| status == StatusCode::BAD_REQUEST));
+        assert!(validate_volatile_inputs(None, Some(r"^Today is \d{4}"), Some(2)).is_ok());
+    }
 }

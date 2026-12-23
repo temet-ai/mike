@@ -1,10 +1,14 @@
+mod choose;
+mod compared;
 mod group;
+mod judge;
+#[cfg(test)]
+mod other_words_db_tests;
 #[cfg(test)]
 mod page_db_tests;
 mod pairs;
+mod part;
 mod renew;
-
-use std::collections::HashSet;
 
 use axum::Json;
 use axum::extract::{Query, State};
@@ -18,6 +22,9 @@ use uuid::Uuid;
 use crate::state::AppState;
 use crate::store::persistence::PersistError;
 use crate::store::persistence::improvement::repeats::PushbackPrompt;
+use compared::Compared;
+
+pub(crate) use part::part;
 
 const DEFAULT_WEEKS: i64 = 12;
 const DEFAULT_MIN_COUNT: usize = 3;
@@ -39,6 +46,8 @@ pub(crate) struct RepeatItem {
     pub at: DateTime<Utc>,
     pub project_path: String,
     pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub said_before: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -109,51 +118,7 @@ fn item(p: &PushbackPrompt) -> RepeatItem {
         at: p.at,
         project_path: p.project_path.clone(),
         text: p.text.clone(),
-    }
-}
-
-const MACHINE_OPENERS: [&str; 8] = [
-    "Coordinator wake",
-    "coordinator wake",
-    "Acceptance seat",
-    "acceptance pass:",
-    "observer deep cycle",
-    "Stop hook feedback:",
-    "A session-scoped Stop hook",
-    "Output token limit hit",
-];
-
-fn is_machine_written(text: &str) -> bool {
-    let t = text.trim_start();
-    MACHINE_OPENERS.iter().any(|opener| t.starts_with(opener))
-}
-
-fn first_of_each_text_per_session(prompts: Vec<PushbackPrompt>) -> Vec<PushbackPrompt> {
-    let mut seen = HashSet::new();
-    let is_first: Vec<bool> = prompts
-        .iter()
-        .map(|p| !is_machine_written(&p.text) && seen.insert((p.session_id, p.text.trim())))
-        .collect();
-    prompts
-        .into_iter()
-        .zip(is_first)
-        .filter_map(|(prompt, is_first)| is_first.then_some(prompt))
-        .collect()
-}
-
-struct Compared {
-    said: usize,
-    kept: Vec<PushbackPrompt>,
-    sim: Vec<Vec<f32>>,
-}
-
-impl Compared {
-    fn of(prompts: Vec<PushbackPrompt>) -> Self {
-        let said = prompts.len();
-        let kept = first_of_each_text_per_session(prompts);
-        let vectors: Vec<&[f32]> = kept.iter().map(|p| p.embedding.as_slice()).collect();
-        let sim = group::cosine_matrix(&vectors);
-        Self { said, kept, sim }
+        said_before: p.said_before.clone(),
     }
 }
 
@@ -193,7 +158,8 @@ fn build_group(
 
 fn keeps(group: &RepeatGroup, min_count: usize) -> bool {
     let span = (group.last_at - group.first_at).num_days();
-    group.n >= min_count && (span >= MIN_SPAN_DAYS || group.projects.len() >= 2)
+    let said: Vec<_> = group.items.iter().map(|i| (i.session_id, i.at)).collect();
+    group::occasions(&said) >= min_count && (span >= MIN_SPAN_DAYS || group.projects.len() >= 2)
 }
 
 #[cfg(test)]
@@ -213,7 +179,7 @@ pub(crate) fn compute(
 }
 
 async fn compute_judged(
-    judge: Option<&pairs::Judge>,
+    judge: Option<&judge::Judge>,
     prompts: Vec<PushbackPrompt>,
     now: DateTime<Utc>,
     shape: Shape,
@@ -286,17 +252,21 @@ pub(crate) async fn get_repeats(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::store::persistence::improvement::repeats::AskKind;
     use chrono::TimeZone;
 
     fn prompt(turn_id: i64, day: u32, project: &str, text: &str, v: [f32; 2]) -> PushbackPrompt {
         let norm = (v[0] * v[0] + v[1] * v[1]).sqrt();
         PushbackPrompt {
             turn_id,
-            session_id: Uuid::nil(),
+            session_id: Uuid::from_u128(turn_id.unsigned_abs().into()),
             at: Utc.with_ymd_and_hms(2026, 10, day, 9, 0, 0).unwrap(),
             project_path: format!("/mnt/data/projects/{project}"),
             text: text.to_owned(),
             embedding: vec![v[0] / norm, v[1] / norm],
+            kind: None,
+            said_before: None,
+            asked: text.to_owned(),
         }
     }
 
@@ -347,7 +317,6 @@ mod tests {
     #[test]
     fn compute_counts_the_same_text_once_per_session_and_again_in_another_session() {
         let now = Utc.with_ymd_and_hms(2026, 10, 16, 12, 0, 0).unwrap();
-        let other = Uuid::from_u128(7);
         let mut prompts = vec![
             prompt(1, 1, "gg", "create a mr", [1.0, 0.0]),
             prompt(2, 1, "gg", "create a mr", [1.0, 0.0]),
@@ -355,7 +324,9 @@ mod tests {
             prompt(4, 9, "gg", "create a mr", [1.0, 0.0]),
             prompt(5, 15, "gg", "create the mr", [1.0, 0.02]),
         ];
-        prompts[3].session_id = other;
+        for at in [0, 1, 2, 4] {
+            prompts[at].session_id = Uuid::nil();
+        }
         let out = compute(&prompts, now, 3, 3, 0.9);
         assert_eq!((out.turns, out.duplicates), (3, 2));
         assert_eq!(out.groups.len(), 1);
@@ -400,6 +371,48 @@ mod tests {
         let out = compute(&prompts, now, 3, 2, 0.9);
         assert_eq!((out.turns, out.duplicates), (1, 3));
         assert!(out.groups.is_empty());
+    }
+
+    #[test]
+    fn compute_groups_the_same_words_before_they_have_a_vector() {
+        let now = Utc.with_ymd_and_hms(2026, 10, 16, 12, 0, 0).unwrap();
+        let said = |turn_id, day| PushbackPrompt {
+            embedding: Vec::new(),
+            ..prompt(turn_id, day, "ferry", "status?", [1.0, 0.0])
+        };
+        let r = compute(&[said(1, 2), said(2, 9), said(3, 14)], now, 12, 3, 0.84);
+        assert_eq!(r.groups[0].n, 3);
+    }
+
+    #[test]
+    fn compute_keeps_go_aheads_apart_until_the_model_calls_them_the_same() {
+        let now = Utc.with_ymd_and_hms(2026, 10, 16, 12, 0, 0).unwrap();
+        let go = |turn_id, day, answered: &str| PushbackPrompt {
+            kind: Some(AskKind::Go),
+            asked: format!("yes, to: {answered}"),
+            ..prompt(turn_id, day, "ferry", "yes", [1.0, 0.0])
+        };
+        let said = [
+            go(1, 2, "Publish it?"),
+            go(2, 9, "Delete the old charts?"),
+            go(3, 14, "Which harbour comes first?"),
+        ];
+        assert_eq!(compute(&said, now, 12, 3, 0.84).groups.len(), 0);
+    }
+
+    #[test]
+    fn compute_drops_a_group_said_twice_in_one_hour_of_a_session() {
+        let now = Utc.with_ymd_and_hms(2026, 10, 16, 12, 0, 0).unwrap();
+        let mut prompts = vec![
+            prompt(1, 1, "gg", "put the map left", [1.0, 0.0]),
+            prompt(2, 1, "gg", "the map goes left", [1.0, 0.02]),
+            prompt(3, 15, "mike", "map to the left", [1.0, 0.04]),
+        ];
+        assert_eq!(compute(&prompts, now, 3, 3, 0.9).groups.len(), 1);
+
+        prompts[1].session_id = prompts[0].session_id;
+
+        assert!(compute(&prompts, now, 3, 3, 0.9).groups.is_empty());
     }
 
     fn six_hundred_messages() -> Vec<PushbackPrompt> {
