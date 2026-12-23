@@ -8,6 +8,7 @@ pub mod git_repo_folder;
 #[cfg(any(test, feature = "test-seams"))]
 pub mod git_repo_test_support;
 pub mod home_folder;
+pub mod inside;
 pub mod instruction_files;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

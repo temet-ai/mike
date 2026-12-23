@@ -211,7 +211,12 @@ fn owner_read_write() -> Mode {
     Mode::RUSR | Mode::WUSR
 }
 
-fn open_at(directory: &File, name: &OsStr, flags: OFlags, mode: Mode) -> std::io::Result<File> {
+pub(crate) fn open_at(
+    directory: &File,
+    name: &OsStr,
+    flags: OFlags,
+    mode: Mode,
+) -> std::io::Result<File> {
     let name = single_name(name)?;
     let fd = rustix::fs::openat(
         directory,
