@@ -16,6 +16,10 @@ pub mod tail;
 pub mod whose;
 
 #[cfg(test)]
+mod own_history_tests;
+#[cfg(test)]
+mod since_time_tests;
+#[cfg(test)]
 mod tests;
 
 pub use caller::{AnswerError, Caller};
