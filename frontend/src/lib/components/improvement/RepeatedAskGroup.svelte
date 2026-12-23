@@ -1,13 +1,16 @@
 <!--
 @component
 One thing the operator keeps saying: how many times, whether it is still happening, when, in which
-projects, the twelve weekly counts as bars with every number written under them, and every message
-in full, oldest first, each with a link to the session it came from. The issue button opens a
+projects, the twelve weekly counts as bars with every number written under them, and the messages
+in full, oldest first, each with a link to the session it came from. A group of more than twelve
+starts with its latest twelve and a button that shows them all. A go-ahead stands under the end of
+the answer it was given to. The issue button opens a
 prefilled GitHub issue; when the whole list is too long for a link it carries the title only and
 the full list is put on the clipboard, with a line below the button that says so. The line's space
 is always reserved.
 -->
 <script lang="ts">
+	import { tick } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { ArrowUpRight, ExternalLink } from '@lucide/svelte';
 	import Badge from '$lib/components/shared/Badge.svelte';
@@ -20,6 +23,7 @@ is always reserved.
 		issueBody,
 		issueHref,
 		issueTooLong,
+		latestItems,
 		spanText,
 		weekCaption,
 		weeklyReadout
@@ -35,8 +39,12 @@ is always reserved.
 	const { group, weekStarts, scaleMax, now }: Props = $props();
 
 	let onClipboard = $state(false);
+	let showsAll = $state(false);
+	let article = $state<HTMLElement | null>(null);
 
 	const tooLong = $derived(issueTooLong(group));
+	const latest = $derived(latestItems(group.items));
+	const shown = $derived(showsAll ? group.items : latest);
 
 	async function copyListWhenTooLong(): Promise<void> {
 		if (!tooLong) return;
@@ -48,12 +56,19 @@ is always reserved.
 		}
 	}
 
+	async function showLatestFromTheEnd(): Promise<void> {
+		showsAll = false;
+		await tick();
+		article?.scrollIntoView({ block: 'start' });
+		article?.querySelector<HTMLElement>('.ra-more button')?.focus({ preventScroll: true });
+	}
+
 	function barHeight(count: number): string {
 		return `${(count / scaleMax) * 100}%`;
 	}
 </script>
 
-<article class="ra-group" id="repeat-{group.id}" data-slot="repeated-ask-group">
+<article class="ra-group" id="repeat-{group.id}" data-slot="repeated-ask-group" bind:this={article}>
 	<header class="band-hd band-hd--static">
 		<h3 class="machine ra-count">Said {group.n} times</h3>
 		{#if group.live}
@@ -92,8 +107,25 @@ is always reserved.
 			</div>
 		</div>
 		<EvalQuote who="you" heading="What you said">
+			{#if latest.length < group.items.length}
+				<div class="ra-more">
+					<Button
+						variant="outline"
+						size="sm"
+						aria-expanded={showsAll}
+						onclick={() => (showsAll = !showsAll)}
+					>
+						{showsAll ? `Show the latest ${latest.length}` : `Show all ${group.items.length}`}
+					</Button>
+					<span class="ra-shown">
+						{showsAll
+							? `All ${group.items.length}`
+							: `The latest ${latest.length} of ${group.items.length}`}, oldest first
+					</span>
+				</div>
+			{/if}
 			<ol class="ra-items">
-				{#each group.items as item (item.turn_id)}
+				{#each shown as item (item.turn_id)}
 					<li class="ra-item">
 						<p class="ra-item-meta">
 							{formatWhen(item.at)} · {projectNames.label(item.project_path)} ·
@@ -101,10 +133,25 @@ is always reserved.
 								Open the session <ArrowUpRight size={12} aria-hidden="true" />
 							</a>
 						</p>
-						<p class="ra-item-text">{item.text}</p>
+						{#if item.said_before}
+							<div class="ra-item-before">
+								<p class="ra-item-before-who">Claude had just ended its answer with:</p>
+								<p class="ra-item-before-text">{item.said_before}</p>
+							</div>
+						{/if}
+						<p class="ra-item-text">
+							{#if item.said_before}<span class="ra-sr">You said: </span>{/if}{item.text}
+						</p>
 					</li>
 				{/each}
 			</ol>
+			{#if showsAll}
+				<div class="ra-more ra-more--end">
+					<Button variant="outline" size="sm" onclick={showLatestFromTheEnd}>
+						Show the latest {latest.length}
+					</Button>
+				</div>
+			{/if}
 		</EvalQuote>
 		<div class="ra-actions">
 			<Button
@@ -127,6 +174,7 @@ is always reserved.
 <style>
 	.ra-group {
 		min-width: 0;
+		scroll-margin-top: var(--space-6);
 	}
 	.ra-count {
 		margin: 0;
@@ -171,7 +219,7 @@ is always reserved.
 	}
 	.ra-grid {
 		display: grid;
-		grid-template-columns: repeat(12, 10px);
+		grid-template-columns: repeat(12, 1.25rem);
 		gap: 3px;
 	}
 	.ra-cell {
@@ -218,6 +266,20 @@ is always reserved.
 		white-space: nowrap;
 		border: 0;
 	}
+	.ra-more {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--space-3);
+		margin-bottom: var(--space-3);
+	}
+	.ra-more--end {
+		margin: var(--space-3) 0 0;
+	}
+	.ra-shown {
+		font-size: var(--text-xs);
+		color: var(--text-2);
+	}
 	.ra-items {
 		margin: 0;
 		padding: 0;
@@ -238,6 +300,23 @@ is always reserved.
 		margin: 0 0 var(--space-1);
 		font-size: var(--text-xs);
 		color: var(--text-2);
+	}
+	.ra-item-before {
+		margin: 0 0 var(--space-1);
+		padding-left: var(--space-3);
+		border-left: var(--hairline) solid var(--border-subtle);
+	}
+	.ra-item-before-who {
+		margin: 0;
+		font-size: var(--text-xs);
+		color: var(--text-3);
+	}
+	.ra-item-before-text {
+		margin: 0;
+		font-size: var(--text-sm);
+		color: var(--text-2);
+		white-space: pre-line;
+		overflow-wrap: anywhere;
 	}
 	.ra-item-text {
 		margin: 0;

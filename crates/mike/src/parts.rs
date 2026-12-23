@@ -10,6 +10,7 @@ pub(crate) fn all() -> Vec<Part<AppState>> {
     vec![
         crate::rerank_nightly::part(),
         crate::finish_checks::part(),
+        crate::api::improvement::repeats::part(),
         crate::lesson_proposer::finish_checks::part::part(),
     ]
 }
