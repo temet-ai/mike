@@ -399,3 +399,17 @@ async fn an_address_with_a_trailing_slash_posts_to_the_same_route() -> anyhow::R
     assert_eq!(service.embed("x").await?.len(), 768);
     Ok(())
 }
+
+#[tokio::test]
+async fn embed_failure_of_an_address_with_credentials_shows_none_of_them() {
+    let svc = EmbeddingService::new(&EmbeddingConfig {
+        enabled: true,
+        url: "http://ada:se-cret@127.0.0.1:1".to_string(),
+        ..Default::default()
+    });
+    let failed = svc.embed_query("ping").await;
+    assert!(failed.is_err_and(|e| {
+        let shown = format!("{e} {e:?}");
+        shown.contains("127.0.0.1:1") && !shown.contains("se-cret")
+    }));
+}

@@ -3,17 +3,22 @@ pub fn redact_url(value: &str) -> String {
         return String::new();
     }
     let Some(mut url) = url::Url::parse(value).ok().filter(url::Url::has_host) else {
-        return "<redacted>".to_owned();
+        return if is_a_plain_address(value) {
+            value.to_owned()
+        } else {
+            "<redacted>".to_owned()
+        };
     };
-    let named_by_a_token = url.scheme().starts_with("http") && !url.username().is_empty();
-    if !named_by_a_token
+    let user_may_be_a_token =
+        !matches!(url.scheme(), "postgres" | "postgresql") && !url.username().is_empty();
+    if !user_may_be_a_token
         && url.password().is_none()
         && url.query().is_none()
         && url.fragment().is_none()
     {
         return value.to_owned();
     }
-    if named_by_a_token {
+    if user_may_be_a_token {
         let _ = url.set_username("***");
     }
     if url.password().is_some() {
@@ -22,6 +27,23 @@ pub fn redact_url(value: &str) -> String {
     url.set_query(None);
     url.set_fragment(None);
     url.to_string()
+}
+
+fn is_a_plain_address(value: &str) -> bool {
+    let (has_scheme, rest) = match value.split_once("://") {
+        Some((_, rest)) => (true, rest),
+        None => (false, value),
+    };
+    let names_a_port = || {
+        let authority = rest.split('/').next().unwrap_or_default();
+        authority.rsplit_once(':').is_some_and(|(host, port)| {
+            !host.is_empty() && !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit())
+        })
+    };
+    (has_scheme || names_a_port())
+        && rest
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-._:/[]".contains(&b))
 }
 
 #[cfg(test)]
@@ -76,5 +98,28 @@ mod tests {
             redact_url("https://gateway.example"),
             "https://gateway.example"
         );
+        assert_eq!(
+            redact_url("grpc://a-token@collector.example:4317"),
+            "grpc://***@collector.example:4317"
+        );
+    }
+
+    #[test]
+    fn redact_url_of_a_plain_address_with_a_mistake_is_shown_as_it_is() {
+        for mistaken in [
+            "gpu.example:7999",
+            "http://gpu.example:99999/v1",
+            "http://[::1/v1",
+        ] {
+            assert_eq!(redact_url(mistaken), mistaken);
+        }
+        for with_a_secret in [
+            "http://ada:pw@gpu.example:99999/v1",
+            "gpu.example:7999/v1?key=k",
+            "a-token",
+            "ada:pw",
+        ] {
+            assert_eq!(redact_url(with_a_secret), "<redacted>", "{with_a_secret}");
+        }
     }
 }

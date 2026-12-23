@@ -2,6 +2,7 @@ use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 
+use crate::config::load::redact_url;
 use crate::finding::Finding;
 use crate::tui::client::ApiClient;
 
@@ -70,24 +71,25 @@ pub(super) async fn rerank_once(base: &str) -> Result<Reply, String> {
 
 pub(super) async fn check_call(base: &str) -> Finding {
     let base = trimmed(base);
+    let shown = redact_url(base);
     match rerank_once(base).await {
         Ok(reply) if reply.count == DOCUMENTS.len() && reply.top == Some(ANSWER) => {
             Finding::ok(format!(
-                "Reranked {} passages through {base} in {} ms; the passage that answers the question came first.",
+                "Reranked {} passages through {shown} in {} ms; the passage that answers the question came first.",
                 reply.count,
                 reply.elapsed.as_millis()
             ))
         }
         Ok(reply) if reply.count == DOCUMENTS.len() => Finding::failed(format!(
-            "{base} reranked {} passages but put the wrong one first; check that it serves {MODEL_NAME}.",
+            "{shown} reranked {} passages but put the wrong one first; check that it serves {MODEL_NAME}.",
             reply.count
         )),
         Ok(reply) => Finding::failed(format!(
-            "{base} returned {} scores for {} passages.",
+            "{shown} returned {} scores for {} passages.",
             reply.count,
             DOCUMENTS.len()
         )),
-        Err(why) => Finding::failed(format!("Reranking through {base} failed: {why}")),
+        Err(why) => Finding::failed(format!("Reranking through {shown} failed: {why}")),
     }
 }
 

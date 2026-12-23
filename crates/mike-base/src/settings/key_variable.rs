@@ -2,7 +2,7 @@ use super::local_llm::LOCAL_KEY_ENV_KEY;
 
 pub const OPENROUTER_KEY_ENV_KEY: &str = "steerer.openrouter_api_key_env";
 
-const LOCAL_SERVER_NAMES: &[&str] = &["LOCAL", "LLM", "LLAMA"];
+const LOCAL_SERVER_NAMES: &[&str] = &["LLM", "LLAMA"];
 const OPENROUTER_NAMES: &[&str] = &["OPENROUTER"];
 const KEY_ENDINGS: &[&str] = &["KEY", "TOKEN"];
 
@@ -59,6 +59,7 @@ mod tests {
             "MIKE_LOCAL_DATABASE_URL",
             "MIKE_ASSISTANT_ANTHROPIC_API_KEY",
             "GITHUB_TOKEN",
+            "LOCALSTACK_AUTH_TOKEN",
         ] {
             assert!(!accepted(LOCAL_KEY_ENV_KEY, name), "{name}");
             assert!(!accepted(OPENROUTER_KEY_ENV_KEY, name), "{name}");

@@ -215,7 +215,7 @@ async fn observe_sidecar(config: &ProxyConfig) -> SidecarFacts {
         reachable: sidecar_reachable(&url).await,
         ca_found: resolve_ca_cert(&config.launch, cwd.as_deref()),
         ca_candidates: ca_cert_candidates(&config.launch, cwd.as_deref()),
-        url,
+        url: redact_url(&url),
     }
 }
 

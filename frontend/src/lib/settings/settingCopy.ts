@@ -415,7 +415,7 @@ export const SETTING_COPY: Record<string, SettingCopy> = {
 	},
 	'llm.local.api_key_env': {
 		description: 'Name of the environment variable holding the local server’s API key.',
-		hint: 'Read at call time. A missing or empty variable sends no key, which suits a llama-server started without --api-key. The name must contain LOCAL, LLM or LLAMA and end in KEY or TOKEN.'
+		hint: 'Read at call time. A missing or empty variable sends no key, which suits a llama-server started without --api-key. The name must contain LLM or LLAMA and end in KEY or TOKEN.'
 	},
 	'decisions.daily_spend_ceiling_usd': {
 		description:
