@@ -1,6 +1,5 @@
 use bytes::Bytes;
 
-use crate::conversation::ContinuedReply;
 use crate::extract::signals::RequestSignals;
 use crate::feature_toggles::ResolvedToggles;
 use crate::pipeline;

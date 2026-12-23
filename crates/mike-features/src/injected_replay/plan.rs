@@ -129,9 +129,9 @@ fn place_by<'r>(
     settled
 }
 
-fn where_it_went(
-    said: &[Said<'_>],
-    fits: impl Fn(&Said<'_>) -> bool,
+fn where_it_went<'r>(
+    said: &[Said<'r>],
+    fits: impl Fn(&Said<'r>) -> bool,
     record: &InjectedBlocks,
     reach: Reach,
 ) -> Option<usize> {
