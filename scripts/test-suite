@@ -84,6 +84,7 @@ run_script_tests() {
     phase "ha deploy and swap" "$SCRIPT_DIR/test-ha-deploy" &&
     phase "Deploy machine-state wait" "$SCRIPT_DIR/test-deploy-machine-wait" &&
     phase "Deploy to every machine" "$SCRIPT_DIR/test-deploy-everywhere" &&
+    phase "Tests compiled for new checkouts" "$SCRIPT_DIR/test-warm-checkouts" &&
     phase "ARM64 deploy from GitHub's build" "$SCRIPT_DIR/test-deploy-infra" &&
     phase "Build sweep" "$SCRIPT_DIR/test-cargo-target-sweep" &&
     phase "Leftover sweep" "$SCRIPT_DIR/test-leftover-sweep" &&
