@@ -1,6 +1,8 @@
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::Arc;
 use std::time::Instant;
 
+use arc_swap::ArcSwap;
 use sha2::{Digest, Sha256};
 use tokio::sync::Mutex;
 
@@ -8,10 +10,11 @@ use super::holdings::SessionHoldings;
 use super::marks::{ChangeMark, LessonOutcome};
 use super::outcome;
 use super::situation::{
-    LessonSituation, Placed, SessionStates, SituationCall, Situations, WantedState, mean_state,
-    place,
+    Known, LessonSituation, Placed, SessionStates, SituationCall, Situations, WantedState,
+    best_probability, estimates, likely, mean_state, place,
 };
 use super::snapshot::{InjectableLesson, LessonAudience, LessonSnapshot};
+use super::use_probability::{SEMANTIC_FLOOR, UseCalibration};
 
 #[cfg(test)]
 #[path = "relevance_tests.rs"]
@@ -21,17 +24,21 @@ mod relevance_tests;
 #[path = "relevance_situation_tests.rs"]
 mod relevance_situation_tests;
 
+#[cfg(test)]
+#[path = "relevance_use_tests.rs"]
+mod relevance_use_tests;
+
 const QUERY_CAPACITY: usize = 128;
 const EMBEDS_PER_PASS: usize = 8;
 const MAX_QUERY_BYTES: usize = 8192;
 const ABSOLUTE_FLOOR: f32 = 0.05;
 const RELATIVE_FLOOR: f32 = 0.5;
-const SEMANTIC_FLOOR: f32 = 0.40;
 
 #[derive(Debug, Default)]
 pub struct LessonRelevance {
     state: Mutex<State>,
     holdings: SessionHoldings,
+    calibration: ArcSwap<UseCalibration>,
 }
 
 #[derive(Debug, Default)]
@@ -57,8 +64,10 @@ pub struct Selection<'a> {
     pub chosen: Vec<&'a InjectableLesson>,
     pub below_floor: usize,
     pub situation_held: usize,
+    pub unlikely: usize,
     pub over_budget: usize,
     pub best_score: Option<f32>,
+    pub best_probability: Option<f32>,
     pub floor: Option<f32>,
     pub semantic_ready: bool,
 }
@@ -96,6 +105,7 @@ pub struct Ask<'q> {
     pub query: &'q str,
     pub limit: usize,
     pub audience: SessionAudience,
+    pub topic_only: Option<&'q HashSet<i64>>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -128,6 +138,7 @@ impl LessonRelevance {
             query,
             limit,
             audience,
+            topic_only,
         } = ask;
         let key = fingerprint(query);
         let mut state = self.state.try_lock().ok();
@@ -160,16 +171,29 @@ impl LessonRelevance {
             .copied()
             .take_while(|(_, relevance)| *relevance >= floor)
             .collect();
-        let placed = place(&above, |lesson_id| {
-            situation_call(state.as_deref(), session, &key, lesson_id)
+        let calibration = self.calibration.load();
+        let judged = estimates(&calibration, &above, |lesson_id| {
+            let record = state
+                .as_deref()
+                .map(|state| state.outcomes.record(lesson_id));
+            Known {
+                record: record.unwrap_or_default(),
+                call: situation_call(state.as_deref(), session, &key, lesson_id),
+                by_words: meaning(state.as_deref(), &key, lesson_id).is_none(),
+            }
         });
-        let chosen = within_budget(&placed, limit);
+        let placed = place(&judged);
+        let best_probability = best_probability(&placed, topic_only);
+        let likely = likely(&calibration, &placed, topic_only);
+        let chosen = within_budget(&likely, limit);
         super::scores::remember_chosen(session, &chosen);
         Selection {
             below_floor: ranked.len() - above.len(),
             situation_held: above.len() - placed.len(),
-            over_budget: placed.len() - chosen.len(),
+            unlikely: placed.len() - likely.len(),
+            over_budget: likely.len() - chosen.len(),
             best_score,
+            best_probability,
             floor: floor.is_finite().then_some(floor),
             semantic_ready,
             chosen: chosen.into_iter().map(|placed| placed.lesson).collect(),
@@ -239,6 +263,10 @@ impl LessonRelevance {
             .await
             .outcomes
             .replace(rows, Instant::now());
+    }
+
+    pub fn replace_calibration(&self, calibration: UseCalibration) {
+        self.calibration.store(Arc::new(calibration));
     }
 
     pub async fn outcomes_due(&self) -> bool {
@@ -361,7 +389,7 @@ fn within_budget<'a>(placed: &[Placed<'a>], limit: usize) -> Vec<Placed<'a>> {
 
 fn supply_floor(query: &str, ranked: &[(&InjectableLesson, f32)]) -> f32 {
     if query.is_empty() {
-        return f32::NEG_INFINITY;
+        return f32::INFINITY;
     }
     let best = ranked.first().map_or(0.0, |(_, relevance)| *relevance);
     ABSOLUTE_FLOOR.max(best * RELATIVE_FLOOR)
@@ -417,15 +445,19 @@ fn score(
         .sum();
     let total: f32 = query.values().sum();
     let lexical = matching / total.max(1.0) / (1.0 + words.len() as f32 / 40.0);
-    let semantic = state
-        .and_then(|s| Some((s.queries.get(key)?, s.documents.get(&lesson.id)?)))
-        .map(|(query, document)| cosine(query, document));
-    let matched = match semantic {
+    let matched = match meaning(state, key, lesson.id) {
         Some(meaning) if meaning >= SEMANTIC_FLOOR => lexical + meaning,
         Some(_) => 0.0,
         None => lexical,
     };
     matched * state.map_or(1.0, |s| s.outcomes.weight(lesson.id))
+}
+
+fn meaning(state: Option<&State>, key: &str, lesson_id: i64) -> Option<f32> {
+    let state = state?;
+    let query = state.queries.get(key)?;
+    let document = state.documents.get(&lesson_id)?;
+    Some(cosine(query, document))
 }
 
 pub fn eligible_ids(snapshot: &LessonSnapshot) -> HashSet<i64> {

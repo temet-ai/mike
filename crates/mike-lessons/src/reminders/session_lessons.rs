@@ -109,6 +109,7 @@ pub async fn apply_session_lessons_counted(
             query: &query,
             limit: cfg.max_lessons_to_inject,
             audience,
+            topic_only: recall_injector_enabled.then(|| snapshot.topic_withheld.as_ref()),
         },
     );
     tally.ranked(&selection);

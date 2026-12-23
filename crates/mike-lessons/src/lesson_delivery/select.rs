@@ -130,6 +130,7 @@ pub fn select_counted(request: PromptLessons<'_>) -> PromptSelection {
             query: request.prompt,
             limit: request.limit,
             audience: request.audience,
+            topic_only: None,
         },
     );
     tally.ranked(&selection);
@@ -186,6 +187,7 @@ pub fn catalog_for_prompt(
             query: prompt,
             limit: 3,
             audience,
+            topic_only: Some(&snapshot.topic_withheld),
         },
     );
     let mut topics: Vec<_> = selected

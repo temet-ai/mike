@@ -1,0 +1,50 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, weights, floor FROM memory.lesson_use_calibrations\n              WHERE adopted ORDER BY id DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "memory.lesson_use_calibrations",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "weights",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "memory.lesson_use_calibrations",
+            "name": "weights"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "floor",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "memory.lesson_use_calibrations",
+            "name": "floor"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "53918582a82d4bc861ec52e71faf6a0b7f49c6cea42447c4d030c46b71b2388d"
+}

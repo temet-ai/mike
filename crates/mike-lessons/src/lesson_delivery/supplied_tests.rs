@@ -7,11 +7,14 @@ use super::{
 };
 use crate::lesson_cache::situation::WantedState;
 use crate::lesson_cache::{
-    Ask, InjectableLesson, LessonRelevance, LessonRoute, LessonSituation, SessionAudience,
+    Ask, Choice, InjectableLesson, LessonRelevance, LessonRoute, LessonSituation, SessionAudience,
+    UseEstimate,
 };
 use crate::lesson_worker::LessonSnapshot;
 use crate::state_store::{prime_session, session_memos};
 use crate::store::persistence::lessons::situation_test_fixture::SituationFixture;
+use crate::store::persistence::lessons_repo::LessonsPersist as _;
+use crate::store::persistence::supplied_items::SuppliedLesson;
 
 #[test]
 fn read_evidence_names_each_lesson_route_and_splits_client_cards_from_proxy_cards() {
@@ -61,9 +64,10 @@ fn ranker_scores_reach_the_supply_record_of_the_session_that_was_ranked() {
         &candidates,
         crate::lesson_cache::Ask {
             session,
-            query: "cache",
+            query: "cache invalidation rule",
             limit: 1,
             audience: crate::lesson_cache::SessionAudience::Operator,
+            topic_only: None,
         },
     );
     let Some(lesson) = chosen.first() else {
@@ -102,7 +106,7 @@ async fn chosen_in_state(session: &str, lessons: &[InjectableLesson]) -> bool {
         not_used_n: 3,
     };
     relevance.replace_situations("model", vec![history]).await;
-    let wanted = WantedState::new(session, "cache", "cache");
+    let wanted = WantedState::new(session, "cache one two", "cache one two");
     let noted = relevance
         .note_state("model", &wanted, &[1.0, 0.0], &[])
         .await;
@@ -110,9 +114,10 @@ async fn chosen_in_state(session: &str, lessons: &[InjectableLesson]) -> bool {
         &lessons.iter().collect::<Vec<_>>(),
         Ask {
             session,
-            query: "cache",
+            query: "cache one two",
             limit: 2,
             audience: SessionAudience::Operator,
+            topic_only: None,
         },
     );
     noted && chosen.len() == 2
@@ -157,6 +162,61 @@ async fn record_evidence_writes_chosen_by_and_situation_score() -> anyhow::Resul
             (ids[0], "proxy".into(), Some("situation".into()), Some(1.0)),
             (ids[1], "proxy".into(), text(), None),
             (ids[2], "tether".into(), text(), None),
+        ]
+    );
+    Ok(())
+}
+
+type EstimateRow = (Option<f64>, Option<i32>, Option<i64>, Option<bool>);
+
+#[tokio::test]
+async fn record_supplied_lessons_writes_use_probability_fan_and_calibration_id()
+-> anyhow::Result<()> {
+    let f = SituationFixture::shared().await?;
+    let (chosen, carried) = (
+        f.lesson("cache rule").await?,
+        f.lesson("carried by the client").await?,
+    );
+    let calibration: i64 = sqlx::query_scalar(
+        "INSERT INTO memory.lesson_use_calibrations
+                (adopted, weights, floor, train_rows, held_out_rows, held_out_log_loss,
+                 in_force_log_loss, bands, at_floor)
+         VALUES (false, '{}', 0.1, 1, 1, 0.1, 0.1, '{}', '{}') RETURNING id",
+    )
+    .fetch_one(f.handle.pool())
+    .await?;
+    let lesson = |lesson_id, estimate| SuppliedLesson {
+        lesson_id,
+        route: "proxy",
+        score: Some(0.4),
+        choice: Some(Choice {
+            estimate,
+            ..Choice::TEXT
+        }),
+    };
+    let estimate = UseEstimate {
+        probability: 0.31,
+        fan: 4,
+        by_words: true,
+        calibration: Some(calibration),
+    };
+    let supplied = [lesson(chosen, Some(estimate)), lesson(carried, None)];
+    f.handle
+        .lessons()
+        .record_supplied_lessons(f.requests[1], f.session, &supplied, Placement::default())
+        .await?;
+    let rows: Vec<EstimateRow> = sqlx::query_as(
+        "SELECT use_probability, fan, calibration_id, matched_by_words FROM memory.supplied_items
+          WHERE request_id = $1 ORDER BY lesson_id",
+    )
+    .bind(f.requests[1])
+    .fetch_all(f.handle.pool())
+    .await?;
+    assert_eq!(
+        rows,
+        [
+            (Some(0.31), Some(4), Some(calibration), Some(true)),
+            (None, None, None, None)
         ]
     );
     Ok(())

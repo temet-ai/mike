@@ -805,7 +805,7 @@ sessions and rows expired more than an hour ago).
 | Column | Type | Purpose |
 |---|---|---|
 | `session_uuid` | `UUID NOT NULL` | |
-| `kind` | `TEXT NOT NULL` | `lesson_score`, `steer_debounce`, `verdict_deferred`, `roster_delivered`, `notices_seen`, `agent_lessons_client`, `agent_lessons_proxy`, `wake`, `filter_replay`, `client_take` (#631's), `lesson_decided`, `side_call_backoff` (#634, `20261216063404`), `lesson_choice` (#705, `20261231212403`: the rule that chose a lesson and its situation score) |
+| `kind` | `TEXT NOT NULL` | `lesson_score`, `steer_debounce`, `verdict_deferred`, `roster_delivered`, `notices_seen`, `agent_lessons_client`, `agent_lessons_proxy`, `wake`, `filter_replay`, `client_take` (#631's), `lesson_decided`, `side_call_backoff` (#634, `20261216063404`), `lesson_choice` (#705, `20261231212403`: the rule that chose a lesson and its situation score, and since #736 its probability of use, fan and calibration) |
 | `subkey` | `TEXT NOT NULL` | Per kind: lesson id, `<steerer_id>:<topic>`, item id, agent type, source kind, take id, `<context_id>:<lesson_id>` (`lesson_decided`), `roster` (`side_call_backoff`), `last_asked` (`notices_seen`: what had been seen before the last continuation that held a notice), or `''` |
 | `value` | `JSONB NOT NULL` | |
 | `expires_at` | `TIMESTAMPTZ` | `wake` 5 min after the wake, `filter_replay` 1 h after last use, `verdict_deferred` the live item's lookback end (historical progress has no timer expiry) |
@@ -3539,13 +3539,15 @@ candidates one filter dropped, applied in the column order below by the shared c
 | `jev_held_earlier` | `INTEGER NOT NULL DEFAULT 0` | Held by the Jev gate earlier in this context |
 | `below_floor` | `INTEGER NOT NULL DEFAULT 0` | Ranked under the relevance floor |
 | `situation_held` | `INTEGER NOT NULL DEFAULT 0` | Above the floor but held back by the situation rule (#705, `20261231212404`): a situation score below -0.10 on six or more judged supplies, or no use in 20 or more |
+| `unlikely` | `INTEGER NOT NULL DEFAULT 0` | Placed by the situation rule but with a probability of use under the calibration's floor (#736, `20261231223700`) |
 | `over_budget` | `INTEGER NOT NULL DEFAULT 0` | Above the floor but past the 6,000-byte budget or the lesson limit |
 | `jev_held` | `INTEGER NOT NULL DEFAULT 0` | Held by the Jev `lesson_supply` gate on this call |
 | `best_score` | `REAL NULL` | The best relevance score; NULL when nothing was ranked |
+| `best_probability` | `REAL NULL` | The best probability of use among the lessons the floor judged: those over the text cut that the situation rule let through, without the ones that go out only as a topic line; NULL when there was none (#736) |
 | `floor` | `REAL NULL` | The relevance floor, `max(0.05, 0.5 × best)`; NULL for an empty query |
 | `semantic_ready` | `BOOLEAN NULL` | Whether the query had a vector; NULL when ranking did not run |
 | `supplied` | `INTEGER NOT NULL` | Lessons supplied |
-| `reason` | `TEXT NOT NULL` | `supplied`, or the first filter that left no candidates: `no_candidates` (empty pool, or only non-injection and agent lessons), `own`, `held`, `topic_withheld`, `jev_held_earlier`, `below_floor`, `situation_held`, `over_budget`, `jev_held`; `off` and `state_unknown` for the mod route's early exits (toggle off; session state did not load in time). CHECKed |
+| `reason` | `TEXT NOT NULL` | `supplied`, or the first filter that left no candidates: `no_candidates` (empty pool, or only non-injection and agent lessons), `own`, `held`, `topic_withheld`, `jev_held_earlier`, `below_floor`, `situation_held`, `unlikely`, `over_budget`, `jev_held`; `off` and `state_unknown` for the mod route's early exits (toggle off; session state did not load in time). CHECKed |
 
 **Indexes:**
 - `idx_lesson_supply_calls_called_at`: `called_at` (BTree)
@@ -3723,10 +3725,34 @@ restore the topics each session holds in its current context.
 | `supplied_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
 | `chosen_by` | `TEXT NULL` | CHECK `IN ('situation', 'text')`. The rule that chose a lesson mike supplied (#705, `20261231212401`), from the session memo `lesson_choice`; a lesson with no memo is `text`, the rule for every lesson without a situation score. NULL on cards, topics, `standing` rows, rows older than the column, and when the session's memos did not load |
 | `situation_score` | `DOUBLE PRECISION NULL` | The situation score that ranked it; NULL unless `chosen_by` is `situation` |
+| `use_probability` | `DOUBLE PRECISION NULL` | The probability of use that let the lesson through (#736, `20261231223600`), from the session memo `lesson_choice`; NULL where `chosen_by` may be NULL, for a lesson with no memo, and on rows older than the column |
+| `fan` | `INTEGER NULL` | How many lessons passed the text cut in the selection that chose it; NULL as `use_probability` |
+| `matched_by_words` | `BOOLEAN NULL` | Whether the match score came from shared words alone, with no vector for the request or the lesson yet; NULL as `use_probability`. For a row without it the daily fit asks the supply call, and then the score itself: with the weight of the lesson's record at that time taken out, one under 0.40 cannot come from a vector |
+| `calibration_id` | `BIGINT NULL` | FK → `memory.lesson_use_calibrations(id)` ON DELETE SET NULL; NULL also while the built-in calibration is in force |
 
 **Indexes:** `idx_supplied_items_request` (`request_id`), `idx_supplied_items_session_supplied`
 (`session_id, supplied_at`), `idx_supplied_items_lesson` (`lesson_id`, partial), `idx_supplied_items_thread`
 (`thread_id`, partial), `idx_supplied_items_supplied_at` (`supplied_at`).
+
+### `memory.lesson_use_calibrations`
+
+Added in `20261231223500_lesson_use_calibrations.sql` (#736). One row per daily fit of the probability that
+a supplied lesson is used, written by the supply-verdict pass (`supply_verdict/use_fit.rs`,
+`store/persistence/lessons/use_calibrations.rs`). Lesson selection uses the newest adopted row.
+
+| Column | Type | Purpose |
+|---|---|---|
+| `id` | `BIGINT GENERATED ALWAYS AS IDENTITY` | Primary key |
+| `fitted_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | The next fit is due a day after the newest one |
+| `adopted` | `BOOLEAN NOT NULL` | Whether its log loss on the held-out supplies was no worse than that of the calibration in force |
+| `weights` | `JSONB NOT NULL` | `base`, `score`, `used_odds`, `applicable_odds`, `fan`, `situation`, `by_words` |
+| `floor` | `DOUBLE PRECISION NOT NULL` | The lowest probability that is supplied |
+| `train_rows` | `INTEGER NOT NULL` | Judged supplies fitted on: the older four fifths of the last 45 days |
+| `held_out_rows` | `INTEGER NOT NULL` | Judged supplies checked on: the newest fifth |
+| `held_out_log_loss` | `DOUBLE PRECISION NOT NULL` | Of this fit on the held-out supplies |
+| `in_force_log_loss` | `DOUBLE PRECISION NOT NULL` | Of the calibration in force on the same supplies |
+| `bands` | `JSONB NOT NULL` | Used of judged per fifth of the held-out supplies: `probability`, `probability_not_jev` (labels Jev did not write) and `score` (by match score alone); each `{from, to, used, judged}` |
+| `at_floor` | `JSONB NOT NULL` | Of the held-out supplies, how many were judged, used and not applicable, and how many of each the floor lets through |
 
 ### `memory.lesson_situations`
 
