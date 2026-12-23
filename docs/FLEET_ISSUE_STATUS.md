@@ -2,7 +2,7 @@
 title: Fleet issue implementation and validation status
 status: draft
 created: 2026-10-13
-updated: 2026-11-20
+updated: 2026-12-23
 summary: Issue-by-issue source coverage, executed regression evidence, and remaining runtime and pre-merge validation.
 ---
 
@@ -41,7 +41,7 @@ The current unpublished combined tree additionally passes 204 focused cases acro
 | Issue | Status | Source and regression evidence | Remaining validation / scope |
 |---|---|---|---|
 | [#526](https://github.com/temet-ai/mike/issues/526) | Implemented | `change_record/answers/{diff,diff_git}.rs` under `crates/mike/src/`; `api/changes/diff.rs`; `crates/mike-mcp/src/tools/changes.rs`. `answers/diff_tests.rs` covers exact commit content, dirty-tree preservation, bounds, invalid inputs and empty-file creation/deletion. | `what_changed` diff supports exact commit, recorded path changes since the caller's place, and current content of caller-owned open paths. Own-path selection is not proof of authorship of every hunk. DB-backed route tests remain; unavailable blobs and truncated output stay explicit. |
-| [#527](https://github.com/temet-ai/mike/issues/527) | Implemented | `crates/mike/src/change_record/answers/mentions.rs` with five tests; `proxy/remote_control/inject.rs`, `steerer/stage/reminder_dispatch/delivery.rs`, `api/workspace/channel.rs`, `api/handlers/session_notes.rs`. | Facts enrich actual direct/queued mail delivery and channel/note reads, bounded to six references / 8 KiB / two seconds. Original stored bodies remain intact; missing facts stay unknown. Raw mail-list DTOs remain original. Five bounded enrichment tests passed; live efficiency measurement remains. |
+| [#527](https://github.com/temet-ai/mike/issues/527) | Removed | The module `change_record/answers/mentions.rs` was removed on 2026-12-23: no delivery path called it any more. It is in the git history. | Mail and session notes carry no facts about the commits and paths they mention. |
 
 ## Recent fleet incidents: #539–583
 
