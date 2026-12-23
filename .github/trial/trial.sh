@@ -4,6 +4,7 @@
 #
 #   trial.sh install                 mbx 2.5.1 (checksum checked) and the cargo stand-in for nextest
 #   trial.sh build <part> <label>    compile one job's programs through mbx
+#   trial.sh pie                     link the library crates' tests without -no-pie
 #   trial.sh edit <case>             make one case's change
 set -euo pipefail
 
@@ -55,6 +56,14 @@ build() {
   say "$label $part $((SECONDS - start)) s"
 }
 
+# mbx stores no program that is linked with an argument it does not know, and -no-pie is one, so
+# the unit tests of the library crates would never be restored.
+pie() {
+  sed -i 's/    if in_ci && on_linux {/    if false \&\& in_ci \&\& on_linux {/' crates/test_executable.rs
+  grep -q 'if false && in_ci' crates/test_executable.rs
+  git update-index --assume-unchanged crates/test_executable.rs
+}
+
 edit() {
   case $1 in
     none) return ;;
@@ -72,7 +81,8 @@ case ${1:-} in
   install) install_mbx ;;
   build) build "$2" "$3" ;;
   edit) edit "$2" ;;
+  pie) pie ;;
   mbx) shift; "$bin/mbx" "$@" ;;
   say) shift; say "$@" ;;
-  *) echo "usage: trial.sh install|build|edit|mbx|say" >&2; exit 2 ;;
+  *) echo "usage: trial.sh install|build|edit|pie|mbx|say" >&2; exit 2 ;;
 esac

@@ -26,7 +26,8 @@ env:
   MBX_GC_AUTO: "0"
   MBX_SUMMARY: full
   # Raised by hand: a push that only changes the cases uses the entries that are there.
-  FILLED: g1
+  FILLED: g2
+  MBX_CACHE_EXPORT_GROUP: trial
 
 jobs:
   fill:
@@ -51,7 +52,7 @@ jobs:
         with:
           tool: nextest
       - if: steps.there.outputs.cache-hit != 'true'
-        run: .github/trial/trial.sh install && df -h / | tail -1
+        run: .github/trial/trial.sh install && .github/trial/trial.sh pie && df -h / | tail -1
       - name: From nothing
         if: steps.there.outputs.cache-hit != 'true'
         run: .github/trial/trial.sh build ${{ matrix.part }} from-nothing
@@ -59,7 +60,7 @@ jobs:
         if: steps.there.outputs.cache-hit != 'true'
         run: |
           start=$SECONDS
-          .github/trial/trial.sh mbx cache export --format directory "$RUNNER_TEMP/export"
+          .github/trial/trial.sh mbx cache export --group trial --format directory "$RUNNER_TEMP/export"
           .github/trial/trial.sh say "export ${{ matrix.part }} $((SECONDS - start)) s, $(du -sm "$RUNNER_TEMP/export" | cut -f1) MB; store $(du -sm "$MBX_CACHE_DIR" | cut -f1) MB, target $(du -sm target | cut -f1) MB"
           df -h / | tail -1
       - name: Store in GitHub's cache
@@ -85,7 +86,7 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: nextest
-      - run: .github/trial/trial.sh install
+      - run: .github/trial/trial.sh install && .github/trial/trial.sh pie
       - name: Get from GitHub's cache
         uses: actions/cache/restore@v5
         with:
