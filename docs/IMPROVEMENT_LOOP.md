@@ -2,7 +2,7 @@
 title: The Improvement Loop
 status: active
 created: 2026-09-29
-updated: 2026-12-22
+updated: 2026-12-23
 summary: What mike does with a corrected turn — how a correction becomes a lesson, how a directive proposal is approved, what limits and grades a steering note, how an action's effect is measured honestly, and what the operator sees and does.
 ---
 
@@ -292,8 +292,14 @@ same over the captured requests) and, in a side rail, **Is it getting better** (
 per-action effect table).
 
 **Sessions › What the judge did › One lesson** (`/sessions/improvement/lessons/[id]`) is a
-single candidate or lesson: the rule (editable before approval), the turn it came from, similar
-and reinforcing corrections, and — once it's live — its injection count and effect.
+single lesson, waiting or decided. The line under the title says what its state is and what can
+still be done in it. Below it stand the rule (editable while it waits), every turn the lesson came
+from, similar earlier corrections and, once it is live, how many sessions got it, how many uses
+were judged and from how many on its effect is shown. Each turn is a row that opens to the whole
+ask, answer, and find or correction; the fullest find or correction comes first, then the newest.
+All of it is one call, `/api/improvement/lessons/{id}`: it sends the newest 50 turns and counts the
+others in `cases_left_out`. A rule rewritten from a long lesson shows the corrections that one of its
+sister rules holds, as `memory.lesson_backers_v` has them.
 
 **Sessions › Judge** (`/sessions/labelling`) is the page for how accurate the judge is and what
 it costs; its introduction links to "What the judge did". Accuracy runs and their label review

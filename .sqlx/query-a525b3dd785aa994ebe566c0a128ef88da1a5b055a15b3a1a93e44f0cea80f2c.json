@@ -1,0 +1,60 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT live.changed_at AS \"went_live_at?\", live.decided_by AS \"approved_by?\",\n                          l.archived_at, ar.code AS \"archived_reason?\"\n                     FROM memory.lessons l\n                     LEFT JOIN memory.lesson_archived_reasons ar ON ar.id = l.archived_reason_id\n                     LEFT JOIN (SELECT changed_at, new_value ->> 'decided_by' AS decided_by\n                                  FROM config.change_log\n                                 WHERE subject_kind = 'lesson_decision'\n                                   AND subject_key = $2\n                                   AND new_value ->> 'stage' = 'daily'\n                                 ORDER BY id\n                                 LIMIT 1) live ON true\n                    WHERE l.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "went_live_at?",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "config.change_log",
+            "name": "changed_at"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "approved_by?",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "archived_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "memory.lessons",
+            "name": "archived_at"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "archived_reason?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memory.lesson_archived_reasons",
+            "name": "code"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "a525b3dd785aa994ebe566c0a128ef88da1a5b055a15b3a1a93e44f0cea80f2c"
+}
