@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "WITH latest AS (\n    SELECT DISTINCT ON (dimension_value, population)\n           dimension_value, population, k, n, window_start, window_end\n      FROM eval.rates\n     WHERE family = 'action_effect' AND dimension = 'lesson'\n     ORDER BY dimension_value, population, window_end DESC, id DESC\n)\nSELECT l.id AS \"lesson_id!\", l.text AS \"text!\", ls.code AS \"stage!\", lsrc.code AS \"source!\",\n       l.created_at AS \"created_at!\", p.project_path AS \"project_path?\",\n       bef.k AS \"k_before?\", bef.n AS \"n_before?\",\n       bef.window_start AS \"window_start_before?\", bef.window_end AS \"window_end_before?\",\n       aft.k AS \"k_after?\", aft.n AS \"n_after?\",\n       aft.window_start AS \"window_start_after?\", aft.window_end AS \"window_end_after?\"\n  FROM memory.lessons l\n  JOIN memory.lesson_stages ls ON ls.id = l.stage_id\n  JOIN memory.lesson_sources lsrc ON lsrc.id = l.source_id\n  LEFT JOIN projects.projects p ON p.id = l.project_id\n  LEFT JOIN latest bef ON bef.dimension_value = l.id::text AND bef.population = 'before'\n  LEFT JOIN latest aft ON aft.dimension_value = l.id::text AND aft.population = 'after'\n WHERE lsrc.code IN ('judge', 'directive', 'operator')\n   AND (ls.code IN ('daily', 'long_term') OR (ls.code = 'raw' AND lsrc.code = 'operator'))\n ORDER BY l.created_at DESC\n",
+  "query": "WITH latest AS (\n    SELECT DISTINCT ON (dimension_value, population)\n           dimension_value, population, k, n, window_start, window_end\n      FROM eval.rates\n     WHERE family = 'action_effect' AND dimension = 'lesson'\n       AND rollup_id = (SELECT id FROM eval.rollups\n                         WHERE sql_version = $1 AND finished_at IS NOT NULL\n                         ORDER BY finished_at DESC, id DESC LIMIT 1)\n     ORDER BY dimension_value, population, window_end DESC, id DESC\n)\nSELECT l.id AS \"lesson_id!\", l.text AS \"text!\", ls.code AS \"stage!\", lsrc.code AS \"source!\",\n       l.created_at AS \"created_at!\", p.project_path AS \"project_path?\",\n       bef.k AS \"k_before?\", bef.n AS \"n_before?\",\n       bef.window_start AS \"window_start_before?\", bef.window_end AS \"window_end_before?\",\n       aft.k AS \"k_after?\", aft.n AS \"n_after?\",\n       aft.window_start AS \"window_start_after?\", aft.window_end AS \"window_end_after?\"\n  FROM memory.lessons l\n  JOIN memory.lesson_stages ls ON ls.id = l.stage_id\n  JOIN memory.lesson_sources lsrc ON lsrc.id = l.source_id\n  LEFT JOIN projects.projects p ON p.id = l.project_id\n  LEFT JOIN latest bef ON bef.dimension_value = l.id::text AND bef.population = 'before'\n  LEFT JOIN latest aft ON aft.dimension_value = l.id::text AND aft.population = 'after'\n WHERE lsrc.code IN ('judge', 'directive', 'operator')\n   AND (ls.code IN ('daily', 'long_term') OR (ls.code = 'raw' AND lsrc.code = 'operator'))\n ORDER BY l.created_at DESC\n",
   "describe": {
     "columns": [
       {
@@ -159,7 +159,9 @@
       }
     ],
     "parameters": {
-      "Left": []
+      "Left": [
+        "Text"
+      ]
     },
     "nullable": [
       false,
@@ -178,5 +180,5 @@
       false
     ]
   },
-  "hash": "94bb8f6db771a7cf957ae11d1a9161799a5b6515067b836b2063806ed6fc9a43"
+  "hash": "545e849855f69cf2b7b9d6c740600861fd0fefbd7acbd2e16d78b9d7c05da65b"
 }
