@@ -3,12 +3,15 @@
 from datetime import datetime, timezone
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
+MIGRATIONS = "crates/mike-base/src/store/persistence/migrations"
+WATCHED = re.compile(r"cargo::?rerun-if-changed=(.*)")
 
 
 class BuildIdentityTests(unittest.TestCase):
@@ -39,11 +42,20 @@ class BuildIdentityTests(unittest.TestCase):
         self.git("init", "-q")
         self.git("config", "user.name", "Synthetic build fixture")
         self.git("config", "user.email", "fixture@example.invalid")
-        (self.root / "crates/mike").mkdir(parents=True)
-        (self.root / "crates/mike-mcp").mkdir()
+        self.crates(self.root)
         (self.root / ".gitignore").write_text("/.claude/\n")
         (self.root / "prepare.py").write_text("first Python-only revision\n")
         self.commit()
+
+    def crates(self, root):
+        """What the two build scripts read from the source tree around them."""
+        for name in self.scripts:
+            source = root / "crates" / name / "src"
+            source.mkdir(parents=True)
+            (source / "main.rs").write_text("fn main() {}\n")
+        migrations = root / MIGRATIONS
+        migrations.mkdir(parents=True)
+        (migrations / "20260101000000_fixture.sql").write_text("SELECT 1;\n")
 
     def git(self, *args, root=None):
         return subprocess.check_output(["git", "-c", "commit.gpgsign=false", "-c",
@@ -58,13 +70,13 @@ class BuildIdentityTests(unittest.TestCase):
     def emit(self, *, root=None, name="mike", epoch="0", environment=None, success=True):
         root = root or self.root
         manifest = root / "crates" / name
-        manifest.mkdir(parents=True, exist_ok=True)
         # A shipped build unless a case says otherwise: these fixtures are about
         # the identity a release or deploy carries.
         env = dict(self.environment, CARGO_MANIFEST_DIR=str(manifest), SOURCE_DATE_EPOCH=epoch,
                    PROFILE="release")
         env.update(environment or {})
-        result = subprocess.run([self.scripts[name]], cwd=self.base, env=env,
+        # Cargo runs a build script in the folder of its crate.
+        result = subprocess.run([self.scripts[name]], cwd=manifest, env=env,
                                 capture_output=True, text=True, timeout=15)
         if success:
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -72,8 +84,8 @@ class BuildIdentityTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0, result.stdout)
         values = dict(line.removeprefix("cargo::rustc-env=").split("=", 1)
                       for line in result.stdout.splitlines() if line.startswith("cargo::rustc-env="))
-        paths = {Path(line.removeprefix("cargo:rerun-if-changed=")).resolve()
-                 for line in result.stdout.splitlines() if line.startswith("cargo:rerun-if-changed=")}
+        paths = {(manifest / watched[1]).resolve()
+                 for watched in map(WATCHED.fullmatch, result.stdout.splitlines()) if watched}
         return values, paths, result
 
     def test_both_build_scripts_stamp_the_same_exact_clean_source_and_epoch(self):
@@ -118,6 +130,7 @@ class BuildIdentityTests(unittest.TestCase):
     def test_missing_repository_cannot_claim_a_clean_build(self):
         empty = self.base / "no-repository"
         empty.mkdir()
+        self.crates(empty)
         values, _, _ = self.emit(root=empty)
         self.assertEqual(values["MIKE_BUILD_SHA"], "unknown")
         self.assertEqual(values["MIKE_BUILD_DIRTY"], "true")
@@ -174,6 +187,12 @@ class BuildIdentityTests(unittest.TestCase):
                 self.assertEqual(values["MIKE_BUILD_TIME"], "dev-build")
                 self.assertFalse([path for path in paths if ".git" in path.parts], paths)
                 self.assertIn("cargo:rerun-if-env-changed=MIKE_BUILD_IDENTITY\n", result.stdout)
+
+    def test_only_crate_mike_watches_the_migrations(self):
+        for name, watched in (("mike", True), ("mike-mcp", False)):
+            with self.subTest(binary=name):
+                _, paths, _ = self.emit(name=name)
+                self.assertEqual(self.root / MIGRATIONS in paths, watched, paths)
 
     def test_dev_build_identity_survives_a_commit(self):
         first, _, _ = self.emit(environment={"PROFILE": "debug"})
