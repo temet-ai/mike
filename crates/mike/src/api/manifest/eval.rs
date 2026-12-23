@@ -77,21 +77,7 @@ pub(super) const ROUTES: &[RouteEntry] = &[
     ),
     route(
         "GET",
-        "/api/eval/import-batches",
-        Coverage::Exempt {
-            reason: "import audit for the operator; mike eval import prints the same manifest",
-        },
-    ),
-    route(
-        "GET",
         "/api/eval/rejudge-runs",
-        Coverage::Exempt {
-            reason: REJUDGE_REASON,
-        },
-    ),
-    route(
-        "GET",
-        "/api/eval/rejudge-runs/{id}",
         Coverage::Exempt {
             reason: REJUDGE_REASON,
         },
@@ -122,7 +108,6 @@ pub(super) fn register(router: Router<AppState>) -> Router<AppState> {
             post(labels::withdraw_label),
         )
         .route("/api/eval/labels/{id}/confirm", post(labels::confirm_label))
-        .route("/api/eval/import-batches", get(labels::list_import_batches))
         .route("/api/eval/runs", get(runs::list_eval_runs))
         .route("/api/eval/runs/{id}", get(runs::get_eval_run))
         .route("/api/eval/runs/{id}/items", get(runs::list_eval_run_items))
@@ -139,9 +124,5 @@ pub(super) fn register(router: Router<AppState>) -> Router<AppState> {
         .route(
             "/api/eval/rejudge-runs",
             get(rejudge_runs::list_rejudge_runs),
-        )
-        .route(
-            "/api/eval/rejudge-runs/{id}",
-            get(rejudge_runs::get_rejudge_run),
         )
 }
