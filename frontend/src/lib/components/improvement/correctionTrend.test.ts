@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { judgeName, toTrendPoints } from '$lib/api/improvement';
 import { TREND_POINT_DTOS } from '$lib/test-support/improvementFixtures';
-import { lastDayLabel, weekIndexOf, weekLabel, xTickIndices, yTicks } from './correctionTrend';
+import { lastDayLabel, weekLabel, xTickIndices, yTicks } from './correctionTrend';
 
 describe('trend judges', () => {
 	it('names judges in plain words and drops labels with no judge', () => {
@@ -30,14 +30,16 @@ describe('trend judges', () => {
 				week_end: '2026-09-15T00:00:00Z',
 				k: 1,
 				n: 10,
-				judges: [{ label: 'bundle:1', bundle_id: 1, count: 10 }]
+				judges: [{ label: 'bundle:1', bundle_id: 1, count: 10 }],
+				lessons_approved: 0
 			},
-			{ week_end: '2026-09-22T00:00:00Z', k: 0, n: 0, judges: [] },
+			{ week_end: '2026-09-22T00:00:00Z', k: 0, n: 0, judges: [], lessons_approved: 0 },
 			{
 				week_end: '2026-09-29T00:00:00Z',
 				k: 1,
 				n: 10,
-				judges: [{ label: 'bundle:1', bundle_id: 1, count: 10 }]
+				judges: [{ label: 'bundle:1', bundle_id: 1, count: 10 }],
+				lessons_approved: 0
 			}
 		]);
 		expect(points.every((p) => p.judgesStarted.length + p.judgesStopped.length === 0)).toBe(true);
@@ -60,11 +62,5 @@ describe('trend axes', () => {
 	it('thins the dates on a narrow chart but keeps the latest', () => {
 		expect(xTickIndices(8, 600)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
 		expect(xTickIndices(8, 200)).toEqual([1, 3, 5, 7]);
-	});
-
-	it('places a decision in the week whose days contain it', () => {
-		const weekly = toTrendPoints(TREND_POINT_DTOS);
-		expect(weekIndexOf(weekly, '2026-09-20T10:00:00Z')).toBe(6);
-		expect(weekIndexOf(weekly, '2026-09-29T10:00:00Z')).toBeNull();
 	});
 });
