@@ -4,6 +4,7 @@ use uuid::Uuid;
 
 use super::db_tests::{Env, apply_stage};
 use super::{WorkspaceBriefingOutcome, render_workspace_briefing};
+use crate::extract::signals::session_place;
 use crate::proxy::engine::workspace_register::await_workspace_registration;
 use crate::store::persistence::workspace::{RegisterWorkspaceSession, RegisteredWorkspaceSession};
 
@@ -185,9 +186,11 @@ async fn briefing_of_a_session_stored_in_another_project_than_it_registered_in_i
         .assign_session_project(session, &stored)
         .await
         .map_err(|error| anyhow::anyhow!("operator assignment failed: {error:?}"))?;
-    for held_in_memory in [true, false] {
-        if !held_in_memory {
-            env.state.session_places.forget(&session.to_string());
+    let id = session.to_string();
+    for held_in_memory in [false, true] {
+        env.state.session_places.forget(&id);
+        if held_in_memory {
+            anyhow::ensure!(session_place(&env.state, &id).await.is_some(), "{id}");
         }
         assert_eq!(
             briefing_text(&env, session, &root).await,
