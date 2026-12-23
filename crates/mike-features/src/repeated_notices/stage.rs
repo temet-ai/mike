@@ -73,12 +73,13 @@ fn unchanged_reason(seen: Seen) -> &'static str {
 }
 
 fn remember_what_the_history_holds(session_id: &str, seen_before: Seen, raw: &[u8]) {
+    let seen_now = memory::seen_by(session_id).unwrap_or_default();
     let held = if continues_a_thread(raw) {
-        seen_before
+        std::array::from_fn(|notice| seen_before[notice] && seen_now[notice])
     } else {
         Seen::default()
     };
-    if memory::seen_by(session_id) != Some(held) {
+    if held != seen_now {
         memory::remember(session_id, held);
     }
 }
