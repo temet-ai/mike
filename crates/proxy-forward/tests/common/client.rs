@@ -6,6 +6,7 @@ use bytes::Bytes;
 use http::{Request, Response};
 use http_body_util::{BodyExt, Full};
 use hyper::body::Incoming;
+use hyper::client::conn::http1::SendRequest;
 use hyper_util::rt::{TokioExecutor, TokioIo};
 use rustls_pki_types::{CertificateDer, ServerName};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -239,6 +240,15 @@ pub async fn connect_and_stream(
     trust_ca: &CertificateDer<'static>,
     path: &str,
 ) -> Result<Response<Incoming>> {
+    let mut connection = connect(proxy_addr, host, trust_ca).await?;
+    stream(&mut connection, host, path).await
+}
+
+pub async fn connect(
+    proxy_addr: SocketAddr,
+    host: &str,
+    trust_ca: &CertificateDer<'static>,
+) -> Result<SendRequest<Full<Bytes>>> {
     install_crypto();
 
     let mut tcp = TcpStream::connect(proxy_addr)
@@ -264,13 +274,20 @@ pub async fn connect_and_stream(
         .context("client TLS handshake")?;
 
     let io = TokioIo::new(tls);
-    let (mut sender, conn) = hyper::client::conn::http1::handshake(io)
+    let (sender, conn) = hyper::client::conn::http1::handshake(io)
         .await
         .context("http1 handshake")?;
     tokio::spawn(async move {
         let _ = conn.await;
     });
+    Ok(sender)
+}
 
+pub async fn stream(
+    connection: &mut SendRequest<Full<Bytes>>,
+    host: &str,
+    path: &str,
+) -> Result<Response<Incoming>> {
     let req = Request::builder()
         .method("GET")
         .uri(path)
@@ -282,7 +299,7 @@ pub async fn connect_and_stream(
         .body(Full::new(Bytes::new()))
         .context("build req")?;
 
-    sender.send_request(req).await.context("send request")
+    connection.send_request(req).await.context("send request")
 }
 
 async fn collect_response<B>(resp: Response<B>) -> ClientResponse

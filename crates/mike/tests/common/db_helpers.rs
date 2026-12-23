@@ -147,6 +147,25 @@ pub async fn start_proxy_with_db_at(
 }
 
 #[allow(dead_code)]
+pub async fn start_proxy_with_db_wait(
+    upstream_url: &str,
+    database_url: &str,
+    capture_wait: std::time::Duration,
+) -> anyhow::Result<(String, String, CancellationToken)> {
+    let mut config = ProxyConfig::try_parse_from([
+        "mike",
+        "--upstream-url",
+        upstream_url,
+        "--persist-enabled",
+        "1",
+        "--database-url",
+        database_url,
+    ])?;
+    config.db_pool.capture_acquire_timeout_ms = u64::try_from(capture_wait.as_millis())?;
+    serve_config(config).await
+}
+
+#[allow(dead_code)]
 pub async fn start_proxy_with_db_at_composed(
     upstream_url: &str,
     database_url: &str,

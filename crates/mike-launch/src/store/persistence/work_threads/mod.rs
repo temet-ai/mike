@@ -14,6 +14,7 @@ pub mod lock;
 pub mod meta;
 pub mod project;
 pub mod reads;
+pub mod replaced_meta;
 pub mod validate;
 
 #[cfg(test)]

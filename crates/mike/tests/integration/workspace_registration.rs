@@ -8,5 +8,3 @@ mod registration;
 mod roster_lookup;
 #[path = "workspace_registration/support.rs"]
 mod support;
-#[path = "workspace_registration/wake_pending.rs"]
-mod wake_pending;

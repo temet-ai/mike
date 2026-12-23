@@ -4,5 +4,6 @@ SELECT id, condition_uuid, created_at, machine_uuid, created_by_session, project
    AND state = 'armed'
    AND not_before <= now()
    AND (next_attempt_at IS NULL OR next_attempt_at <= now())
- ORDER BY not_before, id
+   AND id > $3
+ ORDER BY id
  LIMIT $2

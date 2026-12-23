@@ -1,4 +1,4 @@
-mod drain;
+pub(crate) mod drain;
 mod feature_choice;
 mod listeners;
 mod machine_join;
@@ -19,6 +19,7 @@ use drain::{TRACKER_DRAIN_TIMEOUT, drain_tracker};
 
 use crate::config::{self, CliOverrides};
 use crate::state::AppState;
+use crate::store::persistence::capture_retry;
 use crate::store::persistence::pool_classes::PoolClass;
 
 pub async fn run(overrides: CliOverrides) -> anyhow::Result<()> {
@@ -77,15 +78,18 @@ async fn serve_joined(
     served?;
 
     log_shutting_down();
+    capture_retry::hurry_retries_at_stop();
 
     observability_tasks::wait_for_observability_tasks(observability).await;
 
-    crate::store::RequestStore::write_open_requests_at_shutdown(&request_store).await;
-    let drained = drain_tracker(task_tracker, TRACKER_DRAIN_TIMEOUT).await;
+    let drained = drain::finish_captures(&request_store, task_tracker, TRACKER_DRAIN_TIMEOUT).await;
+
+    let lost = capture_retry::retries_lost_at_stop(drain::RETRIES_TIMEOUT).await;
 
     tracing_init::flush_otel(tracing_guards.otel_provider);
 
     drained.into_result(TRACKER_DRAIN_TIMEOUT)?;
+    drain::none_lost(lost)?;
     log_shutdown_complete();
     Ok(())
 }

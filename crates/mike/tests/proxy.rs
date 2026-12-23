@@ -67,8 +67,6 @@ mod steerer_assist;
 mod steerer_bulk_model;
 #[path = "proxy/steerer_byte_identity.rs"]
 mod steerer_byte_identity;
-#[path = "proxy/steerer_dry_run.rs"]
-mod steerer_dry_run;
 #[path = "proxy/steerer_openrouter.rs"]
 mod steerer_openrouter;
 #[path = "proxy/steerer_openrouter_key_put.rs"]

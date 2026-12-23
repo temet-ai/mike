@@ -258,18 +258,12 @@ async fn non_event_stream_replayable_failure_still_falls_back_to_direct() -> Res
 
 #[tokio::test]
 async fn event_stream_while_health_down_goes_routed_not_direct() -> Result<()> {
-    let (routed_addr, routed_cancel) = stoppable_accept_stub().await?;
-    routed_cancel.cancel();
-    wait_until_unbound(routed_addr).await?;
-    let (dead_health_addr, dead_health_cancel) = stoppable_accept_stub().await?;
-    dead_health_cancel.cancel();
-    wait_until_unbound(dead_health_addr).await?;
     let (anthropic, ca_pem) = tls_http_stub(INTERCEPT_HOST, "direct-ok").await?;
     let (_extra_dir, extra_ca) = write_extra_ca(&ca_pem)?;
 
     let proxy = spawn_forward(
-        format!("http://{routed_addr}"),
-        format!("http://{dead_health_addr}/api/health"),
+        format!("http://{}", closed_direct_target()),
+        closed_health_url(),
         Some(extra_ca),
         Some(anthropic.addr.to_string()),
         Duration::from_millis(300),

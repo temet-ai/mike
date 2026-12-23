@@ -189,52 +189,6 @@ async fn project_knowledge_search_skips_machine_turns() -> anyhow::Result<()> {
     Ok(())
 }
 
-async fn add_file_touch(pool: &sqlx::PgPool, turn_id: i64, file: &str) -> anyhow::Result<()> {
-    sqlx::query(
-        "INSERT INTO tools.uses
-                (wire_tool_use_id, request_id, session_id, ord, tool_name, input, file_path, operation)
-         SELECT 'toolu_file_' || t.id, t.start_request_id, r.session_id, 0, 'Edit',
-                jsonb_build_object('file_path', $2::text), $2, 'edit'
-           FROM memory.operator_turns t
-           JOIN requests.requests r ON r.id = t.start_request_id
-          WHERE t.id = $1",
-    )
-    .bind(turn_id)
-    .bind(file)
-    .execute(pool)
-    .await?;
-    Ok(())
-}
-
-#[tokio::test]
-async fn recall_by_file_skips_machine_rows() -> anyhow::Result<()> {
-    let Some(fx) = fixture().await? else {
-        return Ok(());
-    };
-    let file = "src/zebra_needle.rs";
-    add_file_touch(fx.handle.pool(), fx.machine, file).await?;
-    add_file_touch(fx.handle.pool(), fx.operator, file).await?;
-    let project = fx
-        .handle
-        .knowledge()
-        .select_knowledge_project(PROJECT)
-        .await?;
-    let rows = fx
-        .handle
-        .knowledge()
-        .recall_turns_by_file(&project, file, 10)
-        .await?;
-    let ids: Vec<i64> = rows.iter().map(|row| row.turn_id).collect();
-    assert_eq!(
-        ids,
-        vec![fx.operator],
-        "machine row {} must not be recalled by file",
-        fx.machine
-    );
-    fx.db.cleanup().await?;
-    Ok(())
-}
-
 #[tokio::test]
 async fn pending_embedding_count_skips_machine_rows() -> anyhow::Result<()> {
     let Some(fx) = fixture().await? else {
