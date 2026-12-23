@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# lesson-cue-replay/run: would the lesson that covers a correction have been picked before the mistake?
+# (temet-ai/mike#735). It reads the capture database read-only and writes nothing to it.
+#
+#   run                       replay the confirmed pairs of pairs.jsonl through mike's own lesson matcher
+#   run --unconfirmed         the same, with the pairs nobody has checked yet
+#   run --candidates          print corrected turns with the lesson nearest to the correction, one JSON
+#                             line each, to check by hand and add to pairs.jsonl ("confirmed": true or false)
+#   run --candidates --show   the same, with the texts on stderr; keep those out of the repository
+#   run --supplied-since DATE [--until DATE]
+#                             of the corrected turns in that time, how many had been given the lesson
+#
+# --days N        how far back --candidates and the uncorrected turns go (30)
+# --uncorrected N accepted turns replayed to see how often a lesson passes with nothing to cover (60)
+# --words-only    leave the embedding service out
+#
+# In pairs.jsonl "mistake_request" may name the request whose answer made the mistake; only requests up
+# to it count. Without it the whole turn counts, so the figure is the most the query could have done.
+#
+# MIKE_ADHOC_DATABASE_URL or MIKE_DATABASE_URL (.env) names the database; MIKE_EMBEDDING__URL the
+# embedding service, which must serve the model the lessons are embedded with.
+set -euo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+root="$(git -C "$here" rev-parse --show-toplevel)"
+case "${1:-}" in -h | --help) sed -n '2,25p' "$0"; exit 0 ;; esac
+source "$root/scripts/lib/source-env.sh"
+mike_source_env_preserving_exported "$root/.env"
+export LESSON_CUE_DATABASE_URL="${MIKE_ADHOC_DATABASE_URL:-${MIKE_DATABASE_URL:?MIKE_DATABASE_URL is not set (expected in .env)}}"
+cd "$root"
+exec "$root/scripts/cx" run -q --release -p mike-lessons --example lesson_cue_replay -- --pairs "$here/pairs.jsonl" "$@"

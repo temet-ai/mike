@@ -129,19 +129,15 @@ async fn apply_session_lessons_step_lesson_approved_later_is_supplied_on_the_tur
     let by = (session.as_str(), &decider);
     let prompt = "tidy the release notes";
 
-    for command in ["pkill -f app", "git rebase main"] {
-        assert!(
-            supplied(&snapshot, by, (prompt, command))
-                .await?
-                .iter()
-                .all(|id| *id == APPROVED)
-        );
+    for (command, expected) in [
+        ("pkill -f app", vec![]),
+        ("git rebase main", vec![APPROVED]),
+        ("git log", vec![APPROVED]),
+    ] {
+        let ids = supplied(&snapshot, by, (prompt, command)).await?;
+        assert_eq!(ids, expected, "{command}");
         wait_background(&session).await?;
     }
-    assert_eq!(
-        supplied(&snapshot, by, (prompt, "git log")).await?,
-        vec![APPROVED]
-    );
     assert!(
         supplied(&snapshot, by, ("write the changelog", "git log"))
             .await?

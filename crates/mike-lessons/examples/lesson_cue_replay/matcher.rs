@@ -1,0 +1,210 @@
+use std::collections::{BTreeMap, HashMap};
+
+use futures::stream::{self, StreamExt as _, TryStreamExt as _};
+use mike_lessons::analysis::embeddings::EmbeddingService;
+use mike_lessons::lesson_cache::marks::ChangeMark;
+use mike_lessons::lesson_cache::relevance::{Ask, LessonRelevance, VectorsKey};
+use mike_lessons::lesson_cache::{InjectableLesson, SessionAudience};
+use mike_lessons::reminders::session_lessons_query::{
+    conversation_query, latest_step_query, turn_steps_query,
+};
+use mike_lessons::store::RequestStore;
+use mike_lessons::store::models::RequestId;
+use mike_lessons::store::persistence::PersistHandle;
+use mike_lessons::store::retention::RetentionPolicy;
+
+use super::data::{Lesson, Turn, TurnRequest};
+
+const READS_AT_ONCE: usize = 8;
+const TOP: usize = 3;
+const QUERY_PROMPTS: usize = 3;
+const MODEL: &str = "replay";
+
+pub struct Replay {
+    pub persist: PersistHandle,
+    pub embedder: Option<EmbeddingService>,
+    pub lessons: Vec<Lesson>,
+}
+
+struct Asked {
+    is_tool_loop: bool,
+    prompts: String,
+    step: String,
+    steps: String,
+}
+
+#[derive(Default)]
+pub struct Seen {
+    pub requests: usize,
+    pub tool_steps: usize,
+    pub ranks: BTreeMap<(usize, usize), usize>,
+    pub passed: BTreeMap<(usize, usize), usize>,
+}
+
+fn i64_id(id: i64) -> anyhow::Result<RequestId> {
+    Ok(RequestId::from_raw(u64::try_from(id)?))
+}
+
+impl Replay {
+    fn pool(&self, turn: &Turn, covering: Option<i64>) -> Vec<&Lesson> {
+        self.lessons
+            .iter()
+            .filter(|lesson| lesson.reaches(turn) || Some(lesson.injectable.id) == covering)
+            .collect()
+    }
+
+    async fn asked(&self, requests: &[TurnRequest], session: &str) -> anyhow::Result<Vec<Asked>> {
+        let loaded: Vec<_> = stream::iter(requests)
+            .map(|request| async move {
+                let id = u64::try_from(request.request_id)?;
+                let (captured, body) = tokio::try_join!(
+                    self.persist.fetch_request_by_id(id),
+                    self.persist.fetch_request_body_by_id(id),
+                )?;
+                anyhow::Ok((request, captured, body))
+            })
+            .buffered(READS_AT_ONCE)
+            .try_collect()
+            .await?;
+        let mut store = RequestStore::new(RetentionPolicy::default());
+        let mut asked = Vec::new();
+        let mut steps = String::new();
+        for (request, captured, body) in loaded {
+            let Some(body) = body.filter(|_| request.in_turn) else {
+                captured.map(|captured| store.insert(captured));
+                continue;
+            };
+            let before = i64_id(request.request_id)?;
+            let prompts = store.main_lane_prompts(session, before, QUERY_PROMPTS);
+            let calls = store.main_lane_newest_tool_calls(session, before);
+            steps = continued(steps, turn_steps_query(&body.bytes, &calls));
+            asked.push(Asked {
+                is_tool_loop: request.is_tool_loop,
+                prompts: conversation_query(&body.bytes, &prompts).0,
+                step: latest_step_query(&body.bytes, &calls),
+                steps: steps.clone(),
+            });
+            captured.map(|captured| store.insert(captured));
+        }
+        Ok(asked)
+    }
+
+    async fn with_vectors(&self, pool: &[&Lesson]) -> LessonRelevance {
+        let relevance = LessonRelevance::default();
+        let documents: HashMap<i64, Vec<f32>> = pool
+            .iter()
+            .filter_map(|lesson| Some((lesson.injectable.id, lesson.vector.clone()?)))
+            .collect();
+        let key = VectorsKey {
+            model_name: MODEL.to_owned(),
+            fingerprint: ChangeMark {
+                generation: 0,
+                expired: 0,
+            },
+            eligible: documents.keys().copied().collect(),
+        };
+        relevance.take_pending(MODEL, Some((key, documents))).await;
+        relevance
+    }
+
+    async fn embed(&self, relevance: &LessonRelevance, text: &str) -> anyhow::Result<()> {
+        let Some(embedder) = &self.embedder else {
+            return Ok(());
+        };
+        if let Some((key, text)) = relevance.query_to_embed(text).await {
+            let vector = embedder.embed_query(&text).await?;
+            relevance.cache_query(MODEL, MODEL, key, vector).await;
+        }
+        Ok(())
+    }
+
+    pub async fn turn(
+        &self,
+        turn: &Turn,
+        requests: &[TurnRequest],
+        covering: Option<i64>,
+    ) -> anyhow::Result<Seen> {
+        let asked = self.asked(requests, &turn.session).await?;
+        let pool = self.pool(turn, covering);
+        let lessons: Vec<&InjectableLesson> =
+            pool.iter().map(|lesson| &lesson.injectable).collect();
+        let with_vectors = self.with_vectors(&pool).await;
+        let words = LessonRelevance::default();
+        let mut seen = Seen {
+            requests: asked.len(),
+            ..Seen::default()
+        };
+        for request in &asked {
+            for text in [&request.prompts, &request.step, &request.steps] {
+                self.embed(&with_vectors, text).await?;
+            }
+            seen.tool_steps += usize::from(request.is_tool_loop);
+            for (scoring, relevance) in [&with_vectors, &words].into_iter().enumerate() {
+                for (query, cues) in cues_of(request).into_iter().enumerate() {
+                    let chosen = picked(relevance, &lessons, &turn.session, cues);
+                    seen.note((query, scoring), &chosen, covering, request.is_tool_loop);
+                }
+            }
+        }
+        Ok(seen)
+    }
+}
+
+impl Seen {
+    fn note(
+        &mut self,
+        at: (usize, usize),
+        chosen: &[i64],
+        covering: Option<i64>,
+        is_tool_loop: bool,
+    ) {
+        if let Some(rank) = covering.and_then(|id| chosen.iter().position(|chosen| *chosen == id)) {
+            let best = self.ranks.entry(at).or_insert(rank);
+            *best = rank.min(*best);
+        }
+        if is_tool_loop && !chosen.is_empty() {
+            *self.passed.entry(at).or_default() += 1;
+        }
+    }
+}
+
+fn cues_of(request: &Asked) -> [(&str, &str); 4] {
+    [
+        (&request.prompts, ""),
+        (&request.step, ""),
+        (&request.steps, ""),
+        (&request.prompts, &request.step),
+    ]
+}
+
+fn continued(earlier: String, now: String) -> String {
+    if earlier.is_empty() || now.starts_with(&earlier) {
+        return now;
+    }
+    if now.is_empty() {
+        return earlier;
+    }
+    format!("{earlier}\n{now}")
+}
+
+pub fn picked(
+    relevance: &LessonRelevance,
+    lessons: &[&InjectableLesson],
+    session: &str,
+    (query, step): (&str, &str),
+) -> Vec<i64> {
+    relevance
+        .select(
+            lessons,
+            Ask {
+                session,
+                query,
+                step,
+                limit: TOP,
+                audience: SessionAudience::Operator,
+            },
+        )
+        .iter()
+        .map(|lesson| lesson.id)
+        .collect()
+}
