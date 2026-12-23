@@ -110,25 +110,14 @@ impl RequestStore {
 async fn saved_prompts(persist: Option<PersistHandle>, session_id: &str) -> Option<Vec<String>> {
     let persist = persist?;
     let session = session_id.parse::<Uuid>().ok()?;
-    match timeout(
-        REQUEST_PRIME_BUDGET,
-        persist.latest_prompts(session, PROMPTS_HELD),
-    )
-    .await
-    {
-        Ok(Ok(prompts)) => Some(prompts),
-        Ok(Err(error)) => {
-            tracing::warn!(session_id, %error, "a session's earlier prompts could not be read");
-            None
-        }
-        Err(_) => {
-            tracing::warn!(
-                session_id,
-                "a session's earlier prompts were not read in time"
-            );
-            None
-        }
-    }
+    let read = persist.latest_prompts(session, PROMPTS_HELD);
+    let failure = match timeout(REQUEST_PRIME_BUDGET, read).await {
+        Ok(Ok(prompts)) => return Some(prompts),
+        Ok(Err(error)) => error.to_string(),
+        Err(late) => late.to_string(),
+    };
+    tracing::warn!(session_id, error = %failure, "a session's earlier prompts could not be read");
+    None
 }
 
 fn main_lane(req: &InterceptedRequest) -> bool {
