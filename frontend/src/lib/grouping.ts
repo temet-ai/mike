@@ -1,10 +1,12 @@
 import type { RequestSummary } from './types';
 import type { SessionSummary } from './types';
 import { isBackgroundRequest } from './request-utils';
-import { NO_PROJECT_PATH } from './projectNames.svelte';
+import { NO_PROJECT_PATH, projectNames } from './projectNames.svelte';
 
 export interface ProjectGroup {
+	/** The project's path, which tells the groups apart. Show `name`. */
 	project: string;
+	name: string;
 	sessions: SessionSummary[];
 }
 
@@ -54,11 +56,15 @@ export function groupByProject(sessions: SessionSummary[]): ProjectGroup[] {
 	});
 
 	for (const { label, sessions } of sorted) {
-		groups.push({ project: label, sessions });
+		groups.push({ project: label, name: projectNames.name(label), sessions });
 	}
 
 	if (ungrouped && ungrouped.sessions.length > 0) {
-		groups.push({ project: ungrouped.label, sessions: ungrouped.sessions });
+		groups.push({
+			project: ungrouped.label,
+			name: projectNames.name(ungrouped.label),
+			sessions: ungrouped.sessions
+		});
 	}
 
 	return groups;

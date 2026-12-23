@@ -427,7 +427,8 @@
 		await expect(canvasElement.textContent).toContain('Refocus');
 		await expect(canvasElement.textContent).toContain('Monitor over sleep');
 		await expect(canvasElement.querySelectorAll('[role="switch"]').length).toBeGreaterThan(0);
-		await expect(canvasElement.textContent).toContain('/Users/dev/projects/my-project');
+		await expect(canvasElement.textContent).toContain('my-project');
+		await expect(canvasElement.textContent).not.toContain('/Users/dev/projects/my-project');
 		await expect(canvasElement.textContent).toContain('openai/gpt-5.6-luna');
 		await expect(canvasElement.textContent).toContain('moonshotai/kimi-k2.7-code');
 		await expect(canvasElement.querySelectorAll('.mt-badge--recommended').length).toBeGreaterThan(

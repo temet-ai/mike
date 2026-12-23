@@ -5,7 +5,7 @@
 	import ProjectSessionGroup, {
 		type ProjectGroupRow
 	} from '$lib/components/sessions/ProjectSessionGroup.svelte';
-	import { NO_PROJECT_PATH, projectNames } from '$lib/projectNames.svelte';
+	import { NO_PROJECT_PATH } from '$lib/projectNames.svelte';
 	import type { DetailMetrics } from '$lib/components/sessions/sessionRowTypes';
 	import type { SessionListStore } from '$lib/stores/sessions.svelte';
 	import type { ProxyEvent, SessionSummary } from '$lib/types';
@@ -60,7 +60,7 @@
 				key: isUngrouped ? UNGROUPED_KEY : group.project.toLowerCase(),
 				project: group.project,
 				isUngrouped,
-				name: projectNames.name(group.project),
+				name: group.name,
 				path: isUngrouped ? '' : group.project,
 				sessions: group.sessions,
 				colorClass: isUngrouped

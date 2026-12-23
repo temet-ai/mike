@@ -330,7 +330,7 @@
 		onsubmit={applyFilters}
 	>
 		<Select
-			class="tu-filter"
+			class="tu-filter tu-filter--project"
 			label="Project"
 			bind:value={projectFilter}
 			options={[
@@ -479,6 +479,11 @@
 	.tu-filters :global(.tu-filter) {
 		min-width: 180px;
 		flex: 1 1 180px;
+	}
+	/* As wide as its longest name, so the picked project is never cut. */
+	.tu-filters :global(.tu-filter--project) {
+		flex-basis: auto;
+		max-width: 100%;
 	}
 	.tu-filters :global(.tu-filter--toggle) {
 		flex: 0 0 auto;

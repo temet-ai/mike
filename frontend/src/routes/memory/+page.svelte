@@ -454,7 +454,7 @@
 		<h2 id="mem-feed-heading" class="mem-feed-heading">Decisions</h2>
 		<span class="sr-only" role="status" aria-live="polite">{restoreAnnouncement}</span>
 		<form class="mem-filters" data-augmented-ui="tl-clip br-clip border" onsubmit={applyFilters}>
-			<div class="mem-filter">
+			<div class="mem-filter mem-filter--project">
 				<span class="mem-filter__label">
 					<span id="mem-filter-project-label">Project</span>
 					<Tooltip
@@ -666,6 +666,11 @@
 		gap: var(--space-1);
 		min-width: 160px;
 		flex: 1 1 160px;
+	}
+	/* As wide as its longest name, so the picked project is never cut. */
+	.mem-filter--project {
+		flex-basis: auto;
+		max-width: 100%;
 	}
 	.mem-filter__label {
 		display: inline-flex;

@@ -7,6 +7,7 @@
 		HARBOUR_ON_LAPTOP,
 		PROJECT_KEY_RE,
 		THIS_MACHINE,
+		TIDE_TABLES,
 		stubKeyedProjects,
 		withKeys
 	} from '$lib/test-support/keyedProjects';
@@ -71,7 +72,8 @@
 	const KEY_OF_FOLDER = {
 		'/home/operator/temet-proxy': HARBOUR,
 		'/home/operator/night-watch-notes': HARBOUR_ON_LAPTOP,
-		'/home/operator/harbour-site': THIS_MACHINE
+		'/home/operator/harbour-site': THIS_MACHINE,
+		'/home/operator/tide-tables': TIDE_TABLES
 	};
 
 	const { Story } = defineMeta({

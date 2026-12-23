@@ -334,7 +334,7 @@
 				key: isUngrouped ? UNGROUPED_KEY : group.project.toLowerCase(),
 				project: group.project,
 				isUngrouped,
-				name: projectNames.name(group.project),
+				name: group.name,
 				path: isUngrouped ? '' : group.project,
 				sessions: group.sessions,
 				colorClass: isUngrouped
@@ -368,17 +368,17 @@
 		void sessionStore?.toggleProjectPin(project.project, !allPinned);
 	}
 
-	let timeSpentProjects = $state<{ value: string; label: string }[]>([]);
+	let listedProjects = $state.raw<Awaited<ReturnType<typeof listProjects>>>([]);
+	const timeSpentProjects = $derived(
+		listedProjects.map((p) => ({ value: p.project_path, label: projectNames.label(p) }))
+	);
 	onMount(() => {
 		void listProjects()
 			.then((rows) => {
-				timeSpentProjects = rows.map((p) => ({
-					value: p.project_path,
-					label: projectNames.label(p)
-				}));
+				listedProjects = rows;
 			})
 			.catch(() => {
-				timeSpentProjects = [];
+				listedProjects = [];
 			});
 	});
 

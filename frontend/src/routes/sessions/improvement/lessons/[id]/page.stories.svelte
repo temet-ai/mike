@@ -6,6 +6,7 @@
 		HARBOUR,
 		HARBOUR_ON_LAPTOP,
 		PROJECT_KEY_RE,
+		TIDE_TABLES,
 		stubKeyedProjects,
 		withKeys
 	} from '$lib/test-support/keyedProjects';
@@ -59,7 +60,8 @@
 
 	const KEY_OF_FOLDER = {
 		'/home/operator/night-watch-notes': HARBOUR,
-		'/home/operator/temet-proxy': HARBOUR_ON_LAPTOP
+		'/home/operator/temet-proxy': HARBOUR_ON_LAPTOP,
+		'/home/operator/tide-tables': TIDE_TABLES
 	};
 
 	const { Story } = defineMeta({

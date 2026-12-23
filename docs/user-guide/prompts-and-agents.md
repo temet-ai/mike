@@ -111,7 +111,7 @@ see [capture limits](web-ui.md#what-capture-does-not-prove).
 4. **Clear** resets the filters.
 
 Calls are grouped by project, and calls from sessions with no project fall under
-**Ungrouped**. With no calls, the page says **Tool calls appear here once sessions make
+**No project**. With no calls, the page says **Tool calls appear here once sessions make
 their first tool use.**
 
 ## When it is empty or something fails

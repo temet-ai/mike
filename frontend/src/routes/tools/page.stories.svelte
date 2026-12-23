@@ -1040,7 +1040,7 @@
 			await expect(await canvas.findByText(place)).toBeInTheDocument();
 		}
 		await expect(canvas.getAllByText('harbour')).toHaveLength(2);
-		await expect(canvas.getByText('This machine')).toBeInTheDocument();
+		await expect(canvas.getAllByText('This machine').length).toBeGreaterThan(0);
 		await expect(canvasElement.textContent).not.toMatch(PROJECT_KEY_RE);
 	}}
 >

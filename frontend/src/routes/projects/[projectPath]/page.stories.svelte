@@ -328,7 +328,7 @@
 		await userEvent.click(canvas.getByRole('button', { name: /clear friendly name/i }));
 		await waitFor(() => {
 			const heading = canvasElement.querySelector('[data-slot="project-detail-custom-name"]');
-			if (heading?.textContent !== STORY_PROJECT_PATH) throw new Error('heading not reverted yet');
+			if (heading?.textContent !== 'temet-proxy') throw new Error('heading not reverted yet');
 		});
 
 		const back = canvasElement.querySelector('[data-slot="project-detail-back"]') as HTMLElement;
