@@ -3,6 +3,10 @@ use crate::store::persistence::lessons_repo::LessonsPersist as _;
 #[path = "actor_tests.rs"]
 mod actor_tests;
 #[cfg(test)]
+mod admission_tests;
+#[cfg(test)]
+mod backlog_tests;
+#[cfg(test)]
 mod completion_tests;
 mod deferred;
 mod evaluation;
