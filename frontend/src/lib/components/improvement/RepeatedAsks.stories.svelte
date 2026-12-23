@@ -35,7 +35,7 @@ prefilled issue. Empty and failed loads are covered in repeatedAsks.test.ts.
 		await expect(canvas.getByRole('button', { name: 'Show all 26' })).toHaveFocus();
 		await userEvent.keyboard('{Enter}');
 		await expect(within(articles[0]!).getAllByRole('listitem')).toHaveLength(goAheads.n);
-		await expect(within(articles[0]!).getAllByText(/Shall I merge it now/)).toHaveLength(13);
+		await expect(within(articles[0]!).getAllByText(/Shall I merge it now/)).toHaveLength(18);
 
 		for (const group of REPEATS.groups) {
 			for (const item of group.items) {
