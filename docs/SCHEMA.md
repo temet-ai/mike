@@ -3912,7 +3912,7 @@ filtered/sorted/joined on) — the same rationale as `memory.operator_turns.tool
 | `topics` | `TEXT[] NOT NULL DEFAULT '{}'` | Three to five short labels |
 | `learnings` | `TEXT[] NOT NULL DEFAULT '{}'` | Zero to five durable claims the session established, learned or corrected |
 | `related_session_ids` | `UUID[] NOT NULL DEFAULT '{}'` | The neighbour sessions the judge was shown while writing this row |
-| `related_by` | `TEXT NULL` | How they were picked: `centroid` (nearest by `memory.session_embeddings.centroid`; the list can still be empty) or `none` (the session-end judge, which is shown no other session). NULL on rows an earlier build wrote |
+| `related_by` | `TEXT NULL` | How they were picked: `centroid` (nearest by `memory.session_embeddings.centroid`; the list can still be empty) or `none` (the session-end judge, which is shown no other session). NULL when an earlier build made the verdict; a row an earlier build wrote again keeps the mark it had |
 | `verdict_id` | `BIGINT NULL` | FK → `session_judges.verdicts(id)` ON DELETE SET NULL |
 | `generated_at` | `TIMESTAMPTZ NOT NULL DEFAULT NOW()` | |
 

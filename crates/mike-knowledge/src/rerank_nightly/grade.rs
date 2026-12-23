@@ -57,6 +57,7 @@ pub async fn grade_event(
     let reranked = reranked_references(&candidates, window);
     let turn = turn_query_with(template, &event.query, event.turn_prompt.as_deref());
     let references = first_ten_references(&event.returned);
+    let (candidates, documents) = first_ten_candidates(candidates, documents, &event.returned);
     let texts = first_ten_texts(
         persist,
         event.project_id,
@@ -97,6 +98,19 @@ pub async fn grade_event(
         })
         .await?;
     Ok(Graded::Recorded)
+}
+
+pub(super) fn first_ten_candidates(
+    candidates: Vec<GradeCandidate>,
+    documents: Vec<String>,
+    returned: &Value,
+) -> (Vec<GradeCandidate>, Vec<String>) {
+    let shown = shown_texts(returned);
+    candidates
+        .into_iter()
+        .zip(documents)
+        .filter(|(candidate, _)| !is_read_as_shown(&candidate.reference, &shown))
+        .unzip()
 }
 
 pub async fn first_ten_texts(
@@ -153,7 +167,7 @@ async fn passages_by_reference(
         })
 }
 
-pub(super) fn is_read_as_shown(reference: &str, shown: &HashMap<&str, &str>) -> bool {
+fn is_read_as_shown(reference: &str, shown: &HashMap<&str, &str>) -> bool {
     reference.starts_with("work_thread:") && shown.contains_key(reference)
 }
 

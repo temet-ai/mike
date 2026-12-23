@@ -54,6 +54,6 @@ ALTER TABLE memory.session_knowledge ADD COLUMN related_by text
     CONSTRAINT session_knowledge_related_by_check CHECK (related_by IN ('centroid', 'none'));
 
 COMMENT ON COLUMN memory.session_knowledge.related_by IS
-    'How the judge picked related_session_ids: centroid (nearest by session_embeddings.centroid) or none (this judge reads no other session). NULL on rows an earlier build wrote.';
+    'How the judge picked related_session_ids: centroid (nearest by session_embeddings.centroid) or none (this judge reads no other session). NULL when an earlier build made the verdict; a row an earlier build wrote again keeps the mark it had.';
 
 ALTER TABLE state.session_judge_effects ADD COLUMN related_by text;
