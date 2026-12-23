@@ -9,6 +9,13 @@ pub struct WeeklyShare {
     pub k: i64,
     pub n: i64,
     pub judges: serde_json::Value,
+    pub lessons_approved: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WeekApproved {
+    pub week_end: DateTime<Utc>,
+    pub lessons: i64,
 }
 
 pub fn week_ends(now: DateTime<Utc>, weeks: i64) -> Vec<DateTime<Utc>> {
@@ -19,7 +26,11 @@ pub fn week_ends(now: DateTime<Utc>, weeks: i64) -> Vec<DateTime<Utc>> {
         .collect()
 }
 
-pub fn weekly_shares(ends: &[DateTime<Utc>], rows: &[MixWindowRow]) -> Vec<WeeklyShare> {
+pub fn weekly_shares(
+    ends: &[DateTime<Utc>],
+    rows: &[MixWindowRow],
+    approved: &[WeekApproved],
+) -> Vec<WeeklyShare> {
     ends.iter()
         .map(|end| {
             let current = rows.iter().find(|r| r.d == *end && r.win == "current");
@@ -28,6 +39,10 @@ pub fn weekly_shares(ends: &[DateTime<Utc>], rows: &[MixWindowRow]) -> Vec<Weekl
                 k: current.map_or(0, |r| r.class_count("corrected")),
                 n: current.map_or(0, |r| r.n),
                 judges: current.map_or_else(|| serde_json::json!([]), |r| r.bundles.clone()),
+                lessons_approved: approved
+                    .iter()
+                    .find(|week| week.week_end == *end)
+                    .map_or(0, |week| week.lessons),
             }
         })
         .collect()
@@ -40,8 +55,34 @@ impl crate::store::persistence::eval_repo::EvalDb<'_> {
         weeks: i64,
     ) -> Result<Vec<WeeklyShare>, PersistError> {
         let ends = week_ends(now, weeks);
-        let rows = self.label_mix_windows(&ends).await?;
-        Ok(weekly_shares(&ends, &rows))
+        let (rows, approved) = tokio::try_join!(
+            self.label_mix_windows(&ends),
+            self.weekly_lessons_approved(&ends)
+        )?;
+        Ok(weekly_shares(&ends, &rows, &approved))
+    }
+
+    async fn weekly_lessons_approved(
+        self,
+        ends: &[DateTime<Utc>],
+    ) -> Result<Vec<WeekApproved>, PersistError> {
+        crate::metrics::time_db("weekly_lessons_approved", async move {
+            Ok(sqlx::query_as!(
+                WeekApproved,
+                r#"SELECT w.week_end AS "week_end!", count(*) AS "lessons!"
+                     FROM unnest($1::timestamptz[]) AS w(week_end)
+                     JOIN config.change_log cl
+                       ON cl.subject_kind = 'lesson_decision'
+                      AND cl.new_value ->> 'stage' IN ('daily', 'long_term')
+                      AND cl.changed_at >= w.week_end - interval '7 days'
+                      AND cl.changed_at < w.week_end
+                    GROUP BY w.week_end"#,
+                ends
+            )
+            .fetch_all(&self.pool)
+            .await?)
+        })
+        .await
     }
 }
 
@@ -84,9 +125,17 @@ mod tests {
             row(ends[1], "baseline", 20, 900),
             row(ends[1], "current", 71, 283),
         ];
-        let shares = weekly_shares(&ends, &rows);
+        let approved = [WeekApproved {
+            week_end: ends[0],
+            lessons: 4,
+        }];
+        let shares = weekly_shares(&ends, &rows, &approved);
         assert_eq!(shares.len(), 2);
         assert_eq!((shares[0].k, shares[0].n), (0, 0));
+        assert_eq!(
+            (shares[0].lessons_approved, shares[1].lessons_approved),
+            (4, 0)
+        );
         assert_eq!(shares[0].judges, json!([]));
         assert_eq!((shares[1].k, shares[1].n), (71, 283));
         assert_eq!(shares[1].judges[0]["bundle_id"], 14);

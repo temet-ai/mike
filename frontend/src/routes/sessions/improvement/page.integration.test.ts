@@ -194,6 +194,8 @@ describe('the tab the page opens on', () => {
 		await settle();
 		expect(openTab()).toMatch(/^Lessons/);
 		expect(document.body.textContent).not.toContain('No lessons are waiting on you.');
+		expect(loadingWords()).toContain('Loading directives…');
+		expect(loadingWords()).not.toContain('Loading lessons…');
 
 		answer.proposals(ANSWERS.proposals);
 		await vi.waitFor(() => expect(openTab()).toBe('Directives1'));
@@ -205,6 +207,15 @@ describe('the tab the page opens on', () => {
 		answer.proposals({ proposals: [], next_cursor: null });
 		await screen.findByText('No lessons are waiting on you.');
 		expect(openTab()).toBe('Lessons0');
+	});
+
+	it('keeps the height of Directives apart from that of Lessons once it was picked', async () => {
+		await open();
+		const waitingPart = () =>
+			document.querySelector('[data-slot="waiting-for-you"]')?.closest('[data-part]');
+		expect(waitingPart()?.getAttribute('data-part')).toBe('waiting');
+		await fireEvent.click(screen.getByRole('button', { name: /^Directives: still loading/ }));
+		await vi.waitFor(() => expect(waitingPart()?.getAttribute('data-part')).toBe('directives'));
 	});
 
 	it('stays the one the operator picked while the counts were loading', async () => {

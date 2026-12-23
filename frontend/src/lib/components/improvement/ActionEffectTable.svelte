@@ -65,7 +65,7 @@ closes in place; each row is an ActionEffectRow.
 	</div>
 	{#if error}
 		<div class="band-body pt-3">
-			<LoadErrorBanner title="Could not load action effects." detail={error} {onRetry} />
+			<LoadErrorBanner title="Could not load what each action has done." detail={error} {onRetry} />
 		</div>
 	{:else if loading}
 		<div class="band-body pt-3"><PartPlaceholder label="Loading what each action has done…" /></div>

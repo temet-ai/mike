@@ -15,7 +15,6 @@
 	name="Default"
 	args={{
 		weekly: TREND_RESPONSE.weekly,
-		markers: TREND_RESPONSE.markers,
 		windowLabel: 'last 8 weeks',
 		error: null,
 		onRetry: () => {}
@@ -54,12 +53,13 @@
 		await expect(tip).toHaveTextContent(/8\.4%\s*labelled Corrected/);
 		await expect(tip).toHaveTextContent(/19 of 225 turns/);
 		await expect(tip).toHaveTextContent(/configuration 14 began labelling/);
-		await expect(tip).toHaveTextContent(/A lesson was approved/);
+		await expect(tip).toHaveTextContent(/12 lessons approved/);
 		weeks[6]!.blur();
 
 		await userEvent.click(canvas.getByText('Show the numbers'));
 		await expect(canvas.getByRole('cell', { name: '25% (71)' })).toBeVisible();
-		await expect(canvas.getByRole('link', { name: /A lesson was approved/ })).toBeInTheDocument();
+		await expect(canvas.getByRole('columnheader', { name: 'Lessons approved' })).toBeVisible();
+		await expect(canvas.getByRole('cell', { name: '12' })).toBeVisible();
 	}}
 />
 
@@ -67,7 +67,6 @@
 	name="One judge throughout"
 	args={{
 		weekly: TREND_RESPONSE_ONE_JUDGE.weekly,
-		markers: [],
 		windowLabel: 'last 8 weeks',
 		error: null,
 		onRetry: () => {}
@@ -83,7 +82,7 @@
 
 <Story
 	name="No judged turns"
-	args={{ weekly: [], markers: [], windowLabel: 'last 8 weeks', error: null, onRetry: () => {} }}
+	args={{ weekly: [], windowLabel: 'last 8 weeks', error: null, onRetry: () => {} }}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await expect(canvas.getByText(/Not enough judged turns yet/)).toBeInTheDocument();

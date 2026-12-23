@@ -85,29 +85,31 @@ See artifacts/2026-09-29/judge-pages-redesign/SPEC.md §1.
 	// when no lesson waits. That is chosen once, as soon as the counts allow it, and the Lessons
 	// panel shows nothing until then; a count reaching 0 later never switches the tab.
 	const initialParam = untrack(() => page.url.searchParams.get('waiting'));
-	let chosenTab = $state<WaitingTab | null>(isWaitingTab(initialParam) ? initialParam : null);
+	let pickedTab = $state<WaitingTab | null>(isWaitingTab(initialParam) ? initialParam : null);
+	let openingTab = $state<WaitingTab | null>(null);
+	const chosenTab = $derived(pickedTab ?? openingTab);
 	const waitingTab = $derived<WaitingTab>(chosenTab ?? 'lessons');
 	let width = $state(0);
 	const columns = $derived<Columns>(width >= TWO_COLUMNS_FROM ? 2 : 1);
 
-	// Lessons and Directives differ in height, so the panel's room is that of the tab it opens on.
-	const waitingRoom = isWaitingTab(initialParam) ? initialParam : 'waiting';
+	// Lessons and Directives differ in height, so a tab that was asked for has a room of its own.
+	const waitingRoom = $derived(pickedTab ?? 'waiting');
 	const openList = $derived(waitingTab === 'lessons' ? candidates : proposals);
 
 	$effect(() => {
 		if (chosenTab !== null || counts.lessons === 'loading') return;
-		if (counts.lessons !== 0) chosenTab = 'lessons';
+		if (counts.lessons !== 0) openingTab = 'lessons';
 		else if (counts.directives !== 'loading')
-			chosenTab = counts.directives === 0 ? 'lessons' : 'directives';
+			openingTab = counts.directives === 0 ? 'lessons' : 'directives';
 	});
 
 	$effect(() => {
 		const param = page.url.searchParams.get('waiting');
-		if (isWaitingTab(param) && param !== untrack(() => chosenTab)) chosenTab = param;
+		if (isWaitingTab(param)) pickedTab = param;
 	});
 
 	function setWaitingTab(tab: WaitingTab): void {
-		chosenTab = tab;
+		pickedTab = tab;
 		if (page.url.searchParams.get('waiting') === tab) return;
 		void goto(resolve(`/sessions/improvement?waiting=${tab}`), {
 			replace: true,
@@ -180,6 +182,7 @@ See artifacts/2026-09-29/judge-pages-redesign/SPEC.md §1.
 							<LessonCandidateList
 								candidates={candidates.value?.candidates ?? []}
 								loading={candidates.loading || chosenTab === null}
+								loadingLabel={candidates.loading ? undefined : 'Loading directives…'}
 								error={candidates.error}
 								{decided}
 								{detailHrefFor}
@@ -257,7 +260,6 @@ See artifacts/2026-09-29/judge-pages-redesign/SPEC.md §1.
 				<PartRoom part="trend" {columns} arrived={trend.arrived} failed={trend.error !== null}>
 					<CorrectionTrend
 						weekly={trend.value?.weekly ?? []}
-						markers={trend.value?.markers ?? []}
 						windowLabel="last 8 weeks"
 						loading={trend.loading}
 						error={trend.error}

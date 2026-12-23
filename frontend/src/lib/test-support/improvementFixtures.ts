@@ -199,13 +199,15 @@ function week(
 	weekEnd: string,
 	k: number,
 	n: number,
-	judges: [string, number | null, number][]
+	judges: [string, number | null, number][],
+	lessonsApproved = 0
 ): TrendPointDto {
 	return {
 		week_end: `${weekEnd}T00:00:00Z`,
 		k,
 		n,
-		judges: judges.map(([label, bundle_id, count]) => ({ label, bundle_id, count }))
+		judges: judges.map(([label, bundle_id, count]) => ({ label, bundle_id, count })),
+		lessons_approved: lessonsApproved
 	};
 }
 
@@ -236,12 +238,18 @@ export const TREND_POINT_DTOS: TrendPointDto[] = [
 		[GEMINI, null, 101],
 		[UNKNOWN, null, 14]
 	]),
-	week('2026-09-22', 19, 225, [
-		[GEMINI, null, 170],
-		['bundle:14', 14, 28],
-		['bundle:1', 1, 19],
-		[UNKNOWN, null, 7]
-	]),
+	week(
+		'2026-09-22',
+		19,
+		225,
+		[
+			[GEMINI, null, 170],
+			['bundle:14', 14, 28],
+			['bundle:1', 1, 19],
+			[UNKNOWN, null, 7]
+		],
+		12
+	),
 	week('2026-09-29', 71, 283, [
 		['bundle:14', 14, 238],
 		['bundle:1', 1, 45]
@@ -249,15 +257,7 @@ export const TREND_POINT_DTOS: TrendPointDto[] = [
 ];
 
 export const TREND_RESPONSE: TrendResponse = {
-	weekly: toTrendPoints(TREND_POINT_DTOS),
-	markers: [
-		{
-			date: '2026-09-20T10:00:00Z',
-			label:
-				'A lesson was approved: Never claim a fix is verified without re-running the failing test.',
-			href: '/sessions/improvement/lessons/68'
-		}
-	]
+	weekly: toTrendPoints(TREND_POINT_DTOS)
 };
 
 /** Eight weeks with one judge throughout, so no change warning shows. */
@@ -271,8 +271,7 @@ export const TREND_RESPONSE_ONE_JUDGE: TrendResponse = {
 				[['bundle:14', 14, n]]
 			)
 		)
-	),
-	markers: []
+	)
 };
 
 /** A lesson that two sessions' own finds led to; the operator corrected nothing. */

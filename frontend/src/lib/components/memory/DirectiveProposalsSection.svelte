@@ -49,6 +49,7 @@ has no page-level `load()` for this data and no layout-shift contract to keep.
 
 	let fetchedProposals = $state<DirectiveProposal[]>([]);
 	let fetchError = $state<string | null>(null);
+	let fetching = $state(true);
 	let ownOrder = $state<ListOrder>('default');
 	let fetchedChances = $state<AcceptChances | undefined>(undefined);
 
@@ -67,16 +68,20 @@ has no page-level `load()` for this data and no layout-shift contract to keep.
 
 	const proposals = $derived(controlled ? (controlledProposals ?? []) : fetchedProposals);
 	const loadError = $derived(controlled ? (controlledError ?? null) : fetchError);
+	const isLoading = $derived((controlled ? loading : fetching) && proposals.length === 0);
 	const resolvedEmptyText = $derived(emptyText ?? (controlled ? undefined : 'No open proposals.'));
 
 	async function load(): Promise<void> {
+		fetchError = null;
+		fetching = true;
 		try {
 			const page = await listProposals('open', ownOrder);
 			fetchedProposals = page.proposals ?? [];
 			fetchedChances = page.suggested_accept;
-			fetchError = null;
 		} catch (e) {
 			fetchError = e instanceof Error ? e.message : String(e);
+		} finally {
+			fetching = false;
 		}
 	}
 
@@ -118,7 +123,7 @@ has no page-level `load()` for this data and no layout-shift contract to keep.
 					detail={loadError}
 					onRetry={controlled ? onRetry : load}
 				/>
-			{:else if loading}
+			{:else if isLoading}
 				<PartPlaceholder label="Loading directives…" />
 			{:else if proposals.length === 0}
 				<p class="dps-empty">{resolvedEmptyText}</p>

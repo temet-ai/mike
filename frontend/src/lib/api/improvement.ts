@@ -158,6 +158,8 @@ export interface TrendPoint {
 	judgesStarted: string[];
 	/** Main judges of the labelled week before that are no longer main judges this week. */
 	judgesStopped: string[];
+	/** Lessons approved in these seven days, by the judge or by the operator. */
+	lessonsApproved: number;
 }
 
 export interface TrendJudge {
@@ -165,15 +167,8 @@ export interface TrendJudge {
 	count: number;
 }
 
-export interface TrendMarker {
-	date: string;
-	label: string;
-	href: ResolvedPathname;
-}
-
 export interface TrendResponse {
 	weekly: TrendPoint[];
-	markers: TrendMarker[];
 }
 
 /** What the last 7 days decided; what waits is counted from the lists themselves. */
@@ -538,6 +533,7 @@ export interface TrendPointDto {
 	k: number;
 	n: number;
 	judges: TrendJudgeDto[];
+	lessons_approved: number;
 }
 
 /** A judge that wrote at least this share of a week's labels counts as one of its main judges. */
@@ -579,48 +575,26 @@ export function toTrendPoints(dtos: TrendPointDto[]): TrendPoint[] {
 		const judgesStarted = main && before ? main.filter((j) => !before.includes(j)) : [];
 		const judgesStopped = main && before ? before.filter((j) => !main.includes(j)) : [];
 		if (main !== null) previous = main;
-		return { weekEnd: dto.week_end, k: dto.k, n: dto.n, judges, judgesStarted, judgesStopped };
+		return {
+			weekEnd: dto.week_end,
+			k: dto.k,
+			n: dto.n,
+			judges,
+			judgesStarted,
+			judgesStopped,
+			lessonsApproved: dto.lessons_approved
+		};
 	});
-}
-
-interface ChangeLogRowDto {
-	id: number;
-	changed_at: string;
-	subject_kind: string;
-	subject_key: string;
-	op: string;
-	new_value: { stage?: string } | null;
-}
-
-function markerLabel(row: ChangeLogRowDto): string {
-	const kind = row.subject_kind === 'lesson_decision' ? 'lesson' : 'directive';
-	const stage = row.new_value?.stage;
-	if (stage === 'daily' || stage === 'long_term') return `A ${kind} was approved`;
-	if (stage === 'archived') return `A ${kind} was rejected`;
-	return `A ${kind} was decided`;
-}
-
-function markerHref(row: ChangeLogRowDto): ResolvedPathname {
-	return row.subject_kind === 'lesson_decision'
-		? lessonHref(row.subject_key)
-		: resolve('/sessions/improvement');
-}
-
-function toTrendMarker(row: ChangeLogRowDto): TrendMarker {
-	return { date: row.changed_at, label: markerLabel(row), href: markerHref(row) };
 }
 
 export async function getCorrectionTrend(params: { weeks?: number } = {}): Promise<TrendResponse> {
 	const qs = new URLSearchParams();
 	qs.set('weeks', String(params.weeks ?? 8));
-	const dto = await send<{ points: TrendPointDto[]; markers: ChangeLogRowDto[] }>(
+	const dto = await send<{ points: TrendPointDto[] }>(
 		'GET',
 		`/api/improvement/trend?${qs.toString()}`
 	);
-	return {
-		weekly: toTrendPoints(dto.points),
-		markers: dto.markers.map(toTrendMarker)
-	};
+	return { weekly: toTrendPoints(dto.points) };
 }
 
 /** One thing the operator said, in full, as captured. */

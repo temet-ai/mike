@@ -15,6 +15,7 @@ from, newest first. A decided lesson stays in its place; `decided` says how each
 	interface Props {
 		candidates: LessonCandidate[];
 		loading?: boolean;
+		loadingLabel?: string;
 		error: string | null;
 		decided?: ReadonlyMap<number, 'approved' | 'rejected'>;
 		detailHrefFor: (id: number) => ResolvedPathname;
@@ -26,6 +27,7 @@ from, newest first. A decided lesson stays in its place; `decided` says how each
 	const {
 		candidates,
 		loading = false,
+		loadingLabel = 'Loading lessons…',
 		error,
 		decided = new Map(),
 		detailHrefFor,
@@ -70,10 +72,10 @@ from, newest first. A decided lesson stays in its place; `decided` says how each
 	</div>
 	{#if error}
 		<div class="band-body pt-3">
-			<LoadErrorBanner title="Could not load lesson candidates." detail={error} {onRetry} />
+			<LoadErrorBanner title="Could not load the lessons." detail={error} {onRetry} />
 		</div>
 	{:else if loading}
-		<div class="band-body pt-3"><PartPlaceholder label="Loading lessons…" /></div>
+		<div class="band-body pt-3"><PartPlaceholder label={loadingLabel} /></div>
 	{:else if candidates.length === 0}
 		<div class="band-body lcl-empty">No lessons are waiting on you.</div>
 	{:else}
