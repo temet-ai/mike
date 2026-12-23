@@ -110,7 +110,14 @@ describe('operatorPromptText — tags inside a reminder', () => {
 	});
 
 	it('keeps signs that open no tag', () => {
-		expect(inReminder('1 < 2, 3 > 2 and a <- b')).toBe('1 < 2, 3 > 2 and a <- b');
+		for (const text of [
+			'1 < 2, 3 > 2 and a <- b',
+			'parse(bytes: Vec<u8>) so it returns Result<T1, E2>',
+			'kill --session <session_uuid> to stop it',
+			'if a<b2 && c>d then stop'
+		]) {
+			expect(inReminder(text)).toBe(text);
+		}
 	});
 });
 

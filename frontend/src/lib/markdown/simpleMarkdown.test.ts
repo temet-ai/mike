@@ -161,6 +161,17 @@ describe('text made of many unfinished links', () => {
 	});
 });
 
+describe('a long run of asterisks', () => {
+	it('is read at once and shown as it was written', () => {
+		const text = '*'.repeat(200_000);
+		const started = performance.now();
+		expect(parseSimpleMarkdown(text)).toEqual([
+			{ kind: 'paragraph', segments: [{ text, bold: false, code: false, href: null }] }
+		]);
+		expect(performance.now() - started).toBeLessThan(500);
+	});
+});
+
 describe('text made of long runs of blanks', () => {
 	it('is read at once', () => {
 		const started = performance.now();

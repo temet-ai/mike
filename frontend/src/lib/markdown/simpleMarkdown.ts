@@ -16,6 +16,7 @@ export type MdBlock =
 	| { kind: 'paragraph'; segments: MdSegment[] };
 
 const LINK_RE = /^\[([^\]]+)\]\(([^)]+)\)$/;
+const BOLD_RE = /^\*\*((?:[^*]|\*(?!\*))+)\*\*$/;
 const SAFE_HREF_RE = /^(https?:\/\/|mailto:)/i;
 
 /** Only absolute http(s) and mailto targets become links. Anything else (`javascript:`,
@@ -45,12 +46,13 @@ function parseInline(text: string, bold = false): MdSegment[] {
 	for (const part of parts) {
 		if (!part) continue;
 		const linkMatch = LINK_RE.exec(part);
+		const boldMatch = BOLD_RE.exec(part);
 		if (linkMatch && isSafeHref(linkMatch[2]!)) {
 			pushSegment(out, { text: linkMatch[1]!, bold: false, code: false, href: linkMatch[2]! });
 		} else if (part.startsWith('`') && part.endsWith('`') && part.length >= 2) {
 			pushSegment(out, { text: part.slice(1, -1), bold: false, code: true, href: null });
-		} else if (part.startsWith('**') && part.endsWith('**') && part.length >= 4) {
-			for (const inner of parseInline(part.slice(2, -2), true)) pushSegment(out, inner);
+		} else if (boldMatch) {
+			for (const inner of parseInline(boldMatch[1]!, true)) pushSegment(out, inner);
 		} else {
 			pushSegment(out, { text: part, bold, code: false, href: null });
 		}

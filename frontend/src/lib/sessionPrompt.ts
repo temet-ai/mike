@@ -6,22 +6,28 @@ const RELAY_ENVELOPE_RE =
 	/^\s*<(teammate-message|agent-message)\b[^>]*>([\s\S]*?)(?:<\/\1>[\s\S]*)?$/;
 
 /**
- * A text without its tags. A tag runs from "<" or "</" and a letter to the next ">", as a browser
- * reads it. What stands on both sides of a tag comes together once the tag is gone, so each start
- * is looked for in the text kept so far: `<<b>i>` leaves nothing.
+ * A text without its tags. A tag runs from "<" or "</" and a name to the next ">". A name whose
+ * letters run on into a digit or "_" is no tag: `Vec<u8>` and `<session_uuid>` stay. What stands
+ * on both sides of a tag comes together once the tag is gone, so each start is looked for in the
+ * text kept so far: `<<b>i>` leaves nothing.
  */
 function withoutTags(text: string): string {
 	const kept: string[] = [];
 	let tagStart = -1;
+	let inName = false;
 	for (const char of text) {
-		if (char === '>' && tagStart !== -1) {
+		const letter = /[a-z]/i.test(char);
+		if (tagStart === -1 && letter) {
+			const bracket = kept.at(-1) === '/' ? kept.length - 2 : kept.length - 1;
+			inName = kept[bracket] === '<';
+			if (inName) tagStart = bracket;
+		} else if (tagStart !== -1 && char === '>') {
 			kept.length = tagStart;
 			tagStart = -1;
 			continue;
-		}
-		if (tagStart === -1 && /[a-z]/i.test(char)) {
-			const bracket = kept.at(-1) === '/' ? kept.length - 2 : kept.length - 1;
-			if (kept[bracket] === '<') tagStart = bracket;
+		} else if (inName && !letter) {
+			inName = false;
+			if (/[0-9_]/.test(char)) tagStart = -1;
 		}
 		kept.push(char);
 	}
