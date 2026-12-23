@@ -121,7 +121,7 @@ fn assert_closed_turn_shows_end_turn_text_only(
     let row1 = turn_by_id(overview, t1)?;
     assert_eq!(row1["stop_request_id"], r3);
     assert_eq!(
-        row1["stop_response"], "the final answer",
+        row1["stop_response"], "the final \n\nanswer",
         "stop_response must be the end_turn request's chunks in seq_ord order, nothing else"
     );
     assert_eq!(row1["stop_reason"], "end_turn");

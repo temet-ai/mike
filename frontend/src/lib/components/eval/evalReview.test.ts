@@ -22,6 +22,7 @@ import {
 	cardHeading,
 	formatDay,
 	formatDuration,
+	formatDayClock,
 	formatWhen,
 	isTextTarget,
 	judgeInputSections,
@@ -329,6 +330,10 @@ describe('turn facts', () => {
 		expect(formatDuration(null)).toBeNull();
 		expect(formatWhen(new Date(2026, 6, 27, 10, 3).toISOString())).toBe('27 Jul 2026 10:03');
 		expect(formatWhen(null)).toBeNull();
+		const evening = new Date(2026, 11, 23, 2, 19).toISOString();
+		expect(formatDayClock(evening, new Date(2026, 11, 24))).toBe('23 Dec, 02:19');
+		expect(formatDayClock(evening, new Date(2027, 0, 2))).toBe('23 Dec 2026, 02:19');
+		expect(formatDayClock(null)).toBeNull();
 	});
 });
 

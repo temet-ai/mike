@@ -35,17 +35,22 @@ there is one and checks that both texts are there from the first word to the las
 		await expect(weeks.at(-1)).toHaveTextContent(/27\s*of 39\s*16 Dec/);
 
 		const [first] = WEEK_WITH_FINDS.found;
-		const links = canvas.getAllByRole('link', { name: /^Open the session/ });
-		await expect(links).toHaveLength(WEEK_WITH_FINDS.found.length);
-		await expect(links[0]).toHaveAttribute('href', `/sessions/${first!.session_id}`);
-		await expect(canvas.getByText(/Untitled session/)).toBeVisible();
+		await expect(canvas.getAllByRole('link')).toHaveLength(WEEK_WITH_FINDS.found.length);
+		await expect(canvas.getByRole('link', { name: first!.session_title! })).toHaveAttribute(
+			'href',
+			`/sessions/${first!.session_id}`
+		);
+		await expect(canvas.getByRole('link', { name: 'Untitled session' })).toBeVisible();
 
-		const row = canvas.getByRole('button', { name: 'Two things were missing.' });
+		const row = canvas.getByRole('button', { name: /^Two things were missing\./ });
 		await expect(row).toHaveAccessibleDescription(/Rename the booking button.*harbour-site/);
 		await userEvent.click(row);
 		await expect(row).toHaveAttribute('aria-expanded', 'true');
 		const opened = canvas.getAllByRole('article')[0]!;
-		await expect(opened.textContent).toContain(first!.asks);
+		await expect(within(opened).getByText(/keep the icon\.$/)).toBeInTheDocument();
+		await expect(
+			within(opened).getByText(/Add a berth map to the booking form/)
+		).toBeInTheDocument();
 		await waitFor(() => expect(within(opened).getByText(/arrival\.md/)).toBeVisible());
 
 		await userEvent.click(canvas.getByRole('button', { name: 'Show older' }));
@@ -86,6 +91,7 @@ there is one and checks that both texts are there from the first word to the las
 		const opened = canvas.getByRole('article');
 		await waitFor(() => expect(within(opened).getByText('Pier 14')).toBeVisible());
 		await expect(within(opened).getByText(/one line for each pier\./)).toBeVisible();
-		await expect(opened.textContent).toContain(LONG_FIND.found[0]!.asks);
+		await expect(within(opened).getByText(/^For pier 1, compare/)).toBeVisible();
+		await expect(within(opened).getByText(/^For pier 14, compare.*since when\.$/)).toBeVisible();
 	}}
 />

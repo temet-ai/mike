@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT COALESCE(p.merged_into_id, p.id) AS \"project_id!\",\n                      l.repository_origins AS \"origins!\"\n                 FROM projects.locations l\n                 JOIN projects.projects p ON p.id = l.project_id\n                WHERE l.repository_origins && $1\n                  AND NOT starts_with(p.project_path, 'machine:')",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "project_id!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "origins!",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "projects.locations",
+            "name": "repository_origins"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null,
+      true
+    ]
+  },
+  "hash": "4766cd04f53333d36e992dd96679cc753c23400201ed494c03009636ff9926cc"
+}

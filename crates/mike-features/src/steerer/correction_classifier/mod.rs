@@ -117,8 +117,12 @@ pub async fn prior_turn_end(
     let turn = turns
         .into_iter()
         .find(|t| t.start_request_id < before_request_id)?;
-    let closing = turn.stop_response.filter(|s| !s.trim().is_empty());
-    Some(closing.unwrap_or(turn.final_assistant_text))
+    let answer = persist
+        .turn_answers(&[turn.turn_id])
+        .await
+        .ok()?
+        .remove(&turn.turn_id);
+    Some(answer.unwrap_or_default())
 }
 
 pub async fn store(persist: &PersistHandle, request_id: i64, classified: &Classified) {

@@ -10,7 +10,7 @@ one line saying so; a failed load shows the load error with a retry.
 	import LoadErrorBanner from '$lib/components/shared/LoadErrorBanner.svelte';
 	import { Button } from '$lib/components/ui/button';
 	import type { FinishChecksResponse } from '$lib/api/improvement';
-	import LeftOutRow from './LeftOutRow.svelte';
+	import CaseRow from './CaseRow.svelte';
 	import { weekStartDay } from './repeatedAsks';
 
 	interface Props {
@@ -90,7 +90,7 @@ one line saying so; a failed load shows the load error with a retry.
 				checks that found something.
 			</p>
 			{#each checks.found as find (find.turn_id)}
-				<LeftOutRow {find} />
+				<CaseRow of={{ ...find, kind: 'find', said: find.missing, answer: null }} />
 			{/each}
 		</div>
 		{#if checks.found.length === 0}

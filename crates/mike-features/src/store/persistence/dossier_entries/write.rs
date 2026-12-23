@@ -1,5 +1,5 @@
 use super::super::PersistError;
-use super::{EntryClose, NewDossierEntry};
+use super::{EntryClose, NewDossierEntry, PromiseSpan};
 
 impl crate::store::persistence::dossier_repo::DossierDb<'_> {
     pub async fn insert_dossier_entries(
@@ -30,6 +30,23 @@ impl crate::store::persistence::dossier_repo::DossierDb<'_> {
         crate::metrics::time_db("close_dossier_entries", async move {
             let done = sqlx::query_file!(
                 "src/store/persistence/dossier_entries/close_entries.sql",
+                payload,
+            )
+            .execute(&self.pool)
+            .await?;
+            Ok(done.rows_affected())
+        })
+        .await
+    }
+
+    pub async fn set_promise_spans(self, spans: &[PromiseSpan]) -> Result<u64, PersistError> {
+        if spans.is_empty() {
+            return Ok(0);
+        }
+        let payload = serde_json::to_value(spans)?;
+        crate::metrics::time_db("set_promise_spans", async move {
+            let done = sqlx::query_file!(
+                "src/store/persistence/dossier_entries/set_promise_spans.sql",
                 payload,
             )
             .execute(&self.pool)

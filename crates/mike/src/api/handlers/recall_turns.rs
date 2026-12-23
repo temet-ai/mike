@@ -108,19 +108,13 @@ async fn answer_recall(
 
     let degraded = !used_embedding;
     let retrieval_path = if used_embedding { "embedding" } else { "fts" };
-    let pending_turns: Option<i64> = if degraded {
-        match handle.count_pending_embedding_turns().await {
-            Ok(n) => Some(n),
-            Err(e) => {
-                tracing::warn!(error = %e, "recall_similar_turns: pending count failed");
-                None
-            }
-        }
+    let pending_turns = if degraded {
+        turns_waiting_for_embedding(handle).await
     } else {
         None
     };
 
-    let turns: Vec<SimilarTurnDto> = ranked
+    let mut turns: Vec<SimilarTurnDto> = ranked
         .into_iter()
         .take(limit as usize)
         .map(|(row, score)| {
@@ -129,6 +123,7 @@ async fn answer_recall(
             turn
         })
         .collect();
+    add_answers(handle, &mut turns).await;
     crate::search_events::record_turn_recall(
         &state.knowledge_state(),
         body.session_id.as_deref(),
@@ -144,6 +139,35 @@ async fn answer_recall(
         pending_turns,
         rerank,
     }))
+}
+
+async fn turns_waiting_for_embedding(
+    handle: &crate::store::persistence::PersistHandle,
+) -> Option<i64> {
+    match handle.count_pending_embedding_turns().await {
+        Ok(n) => Some(n),
+        Err(e) => {
+            tracing::warn!(error = %e, "recall_similar_turns: pending count failed");
+            None
+        }
+    }
+}
+
+async fn add_answers(
+    handle: &crate::store::persistence::PersistHandle,
+    turns: &mut [SimilarTurnDto],
+) {
+    let ids: Vec<i64> = turns.iter().map(|turn| turn.turn.turn_id).collect();
+    match handle.turn_answers(&ids).await {
+        Ok(mut answers) => {
+            for turn in turns {
+                turn.turn.stop_response = answers.remove(&turn.turn.turn_id);
+            }
+        }
+        Err(e) => {
+            tracing::warn!(error = %e, "recall_similar_turns: closing answers not read");
+        }
+    }
 }
 
 const RECALL_QUERY_MAX_CHARS: usize = 4096;

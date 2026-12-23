@@ -24,7 +24,7 @@
 		await expect(canvas.getByText('temet-proxy')).toBeInTheDocument();
 		await expect(canvas.getByText(/Fewer corrections:/)).toBeInTheDocument();
 		await expect(
-			canvas.getByText(/both past the 30-turn read point this needed/)
+			canvas.getByText(/both past the 20-turn read point this needed/)
 		).toBeInTheDocument();
 		await expect(
 			canvas.getByText(/unlikely to be chance \(3–19 percentage points\)/)

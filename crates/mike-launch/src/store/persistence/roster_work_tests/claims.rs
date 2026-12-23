@@ -129,3 +129,23 @@ async fn roster_claim_uncertain_calls_at_cap_leave_other_subject_eligible() -> a
     assert_eq!(jobs[0].claim.session_id(), eligible);
     fx.db.cleanup().await
 }
+
+#[tokio::test]
+async fn roster_reads_the_closing_answer_and_not_what_was_said_on_the_way() -> anyhow::Result<()> {
+    let fx = Fixture::new().await?;
+    let (id, _) = fx.session("interactive").await?;
+    let turn: i64 =
+        sqlx::query_scalar("SELECT id FROM memory.operator_turns WHERE session_id = $1")
+            .bind(id)
+            .fetch_one(fx.persist.pool())
+            .await?;
+    narrate_turn(fx.persist.pool(), turn).await?;
+    fx.ready(id).await?;
+
+    let recent = fx.persist.launch().roster_recent_turns(id, 3, 1500).await?;
+    let claimed = fx.claim(1).await?;
+
+    assert_eq!(recent[0].final_text, NARRATED_ANSWER);
+    assert_eq!(claimed[0].turns[0].final_text, NARRATED_ANSWER);
+    fx.db.cleanup().await
+}

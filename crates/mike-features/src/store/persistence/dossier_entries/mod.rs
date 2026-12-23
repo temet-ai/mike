@@ -6,7 +6,7 @@ use std::fmt;
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 
-pub use load::{BackingItemRow, DirectiveSourceRow, PromiseSourceRow};
+pub use load::{BackingItemRow, DirectiveSourceRow, PromiseSourceRow, PromiseTextRow};
 pub use write::EntryCountRow;
 
 pub const DIRECTIVES_VERSION: &str = "directives-v1";
@@ -107,6 +107,12 @@ pub struct NewDossierEntry {
     pub dedup_key: String,
     pub extractor_version: &'static str,
     pub effective_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PromiseSpan {
+    pub entry_id: i64,
+    pub span: Option<[usize; 2]>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, sqlx::FromRow)]

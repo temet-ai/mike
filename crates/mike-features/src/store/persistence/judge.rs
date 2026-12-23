@@ -97,8 +97,9 @@ pub async fn fetch_judge_digest(
         JudgeDigestRow,
         r#"SELECT ot.start_request_id AS request_id,
                   ot.user_prompt AS "user_prompt!",
-                  ot.final_assistant_text AS stop_response
+                  said.answer AS stop_response
              FROM memory.operator_turns ot
+             LEFT JOIN LATERAL memory.turn_answers(ARRAY[ot.id]) said ON ot.closed_at IS NOT NULL
             WHERE ot.session_id = $1
             ORDER BY ot.start_request_id ASC"#,
         session_db_id,
@@ -258,3 +259,7 @@ mod tests {
         assert!(!format!("{row:?}").is_empty());
     }
 }
+
+#[cfg(test)]
+#[path = "closing_answer_tests.rs"]
+mod closing_answer_tests;

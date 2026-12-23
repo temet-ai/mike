@@ -11,6 +11,7 @@ pub struct IndexedLocation {
     pub project_id: i64,
     pub root: String,
     pub machine_home: bool,
+    pub repository: bool,
     pub holds_projects: bool,
 }
 
@@ -72,7 +73,7 @@ fn holds(location: &IndexedLocation, path: &str) -> bool {
     let below = path
         .strip_prefix(location.root.as_str())
         .is_some_and(|rest| rest.starts_with('/'));
-    below && !location.machine_home && !location.holds_projects
+    below && !location.machine_home && (location.repository || !location.holds_projects)
 }
 
 impl PersistHandle {
@@ -100,6 +101,7 @@ pub async fn indexed_locations(
         r#"SELECT l.location_uuid, COALESCE(p.merged_into_id, p.id) AS "project_id!",
                   rtrim(l.root_path, '/') AS "root!",
                   starts_with(p.project_path, 'machine:') AS "machine_home!",
+                  l.origin_url IS NOT NULL AS "repository!",
                   projects.location_holds_projects(l.location_uuid) AS "holds_projects!"
              FROM projects.locations l
              JOIN projects.projects p ON p.id = l.project_id

@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT location_uuid FROM projects.locations\n              WHERE machine_uuid = $1 AND rtrim(root_path, '/') = $2\n                AND gone_at IS NULL AND repository_origins IS NULL\n              ORDER BY location_uuid LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "location_uuid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "projects.locations",
+            "name": "location_uuid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "a3f434e4df9efc283fff819522a49798c9f53ae2f7172b83715c80044cb236c2"
+}

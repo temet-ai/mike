@@ -1,0 +1,147 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH holders AS (\n    SELECT b.holder_id FROM memory.lesson_backers_v b WHERE b.lesson_id = $1\n), evidence AS (\n    SELECT e.id, e.operator_turn_id, e.finish_check_turn_id, e.verdict_id, e.interjection_id, e.created_at\n      FROM memory.lesson_proposal_evidence e\n      JOIN holders h ON h.holder_id = e.lesson_id\n), stored AS (\n    SELECT * FROM evidence\n    UNION ALL\n    SELECT 0, l.source_turn_id, NULL, NULL, NULL, l.created_at\n      FROM memory.lessons l\n     WHERE l.id = $1\n       AND l.source_turn_id IS NOT NULL\n       AND NOT EXISTS (SELECT 1 FROM evidence)\n), behind AS (\n    SELECT stored.*, count(*) OVER () AS stored_cases,\n           count(finish_check_turn_id) OVER () AS stored_finds,\n           count(COALESCE(verdict_id, interjection_id)) OVER () AS stored_corrections\n      FROM stored\n     ORDER BY created_at DESC, id DESC\n     LIMIT $2\n)\nSELECT b.operator_turn_id AS \"operator_turn_id!\",\n       b.finish_check_turn_id AS \"check_turn_id?\",\n       (b.verdict_id IS NOT NULL OR b.interjection_id IS NOT NULL) AS \"is_correction!\",\n       b.stored_cases AS \"stored_cases!\",\n       b.stored_finds AS \"stored_finds!\",\n       b.stored_corrections AS \"stored_corrections!\",\n       s.session_uuid AS \"session_id!\",\n       s.title AS \"session_title?\",\n       p.project_path AS \"project_path?\",\n       COALESCE(held.created_at, said.created_at, reply.created_at, turn.closed_at, b.created_at) AS \"at!\",\n       turn.user_prompt AS \"user_prompt?\",\n       opening.last_user_message AS \"opening?\",\n       COALESCE(said.text, reply.human_prompt) AS \"correction?\",\n       read.candidate ->> 'final_assistant_text' AS \"answer_as_read?\",\n       read.candidate ->> 'correcting_message' AS \"said_as_read?\"\n  FROM behind b\n  JOIN memory.operator_turns turn ON turn.id = b.operator_turn_id\n  JOIN sessions.sessions s ON s.id = turn.session_id\n  LEFT JOIN projects.projects p ON p.id = s.project_id\n  LEFT JOIN memory.operator_turns held ON held.id = b.finish_check_turn_id\n  LEFT JOIN requests.requests opening ON opening.id = held.start_request_id\n  LEFT JOIN memory.interjections said ON said.id = b.interjection_id\n  LEFT JOIN memory.turn_facts facts ON facts.operator_turn_id = turn.id AND b.verdict_id IS NOT NULL\n  LEFT JOIN requests.requests reply ON reply.id = facts.next_genuine_request_id\n  LEFT JOIN memory.lesson_proposal_jobs read\n         ON read.finish_check_turn_id = b.finish_check_turn_id\n         OR read.verdict_id = b.verdict_id\n         OR read.interjection_id = b.interjection_id\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "operator_turn_id!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "check_turn_id?",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "is_correction!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "stored_cases!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "stored_finds!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "stored_corrections!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "session_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "session_uuid"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "session_title?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "project_path?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "projects.projects",
+            "name": "project_path"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "at!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "user_prompt?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memory.operator_turns",
+            "name": "user_prompt"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "opening?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "requests.requests",
+            "name": "last_user_message"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "correction?",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 13,
+        "name": "answer_as_read?",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 14,
+        "name": "said_as_read?",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      false,
+      true,
+      true,
+      null,
+      true,
+      false,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "20e2791a1ddc353856b8563140a65cb405830f94df3d0af22bab61ef5d858832"
+}

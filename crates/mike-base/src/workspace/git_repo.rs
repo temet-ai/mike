@@ -11,6 +11,12 @@ pub struct RepoIdentity {
     pub default_branch: Option<String>,
 }
 
+impl RepoIdentity {
+    pub fn contains(&self, folder: &Path) -> bool {
+        folder.starts_with(&self.checkout_root) || folder.starts_with(&self.main_root)
+    }
+}
+
 pub async fn off_request_threads<T: Send + 'static>(
     what: &'static str,
     read: impl FnOnce() -> T + Send + 'static,
@@ -51,11 +57,13 @@ pub async fn repo_identity_bounded(cwd: &Path) -> Option<RepoIdentity> {
         .flatten()
 }
 
+pub fn is_checkout_root(dir: &Path) -> bool {
+    let dot_git = dir.join(".git");
+    dot_git.is_file() || valid_git_directory(&dot_git, &dot_git)
+}
+
 pub fn repo_identity(cwd: &Path) -> Option<RepoIdentity> {
-    let checkout_root = cwd.ancestors().find(|dir| {
-        let dot_git = dir.join(".git");
-        dot_git.is_file() || valid_git_directory(&dot_git, &dot_git)
-    })?;
+    let checkout_root = cwd.ancestors().find(|dir| is_checkout_root(dir))?;
     let dot_git = checkout_root.join(".git");
     let common_dir = if dot_git.is_dir() {
         dot_git
