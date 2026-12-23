@@ -3,6 +3,7 @@ use axum::response::Response;
 use crate::error::ProxyError;
 use crate::feature_toggles::ResolvedToggles;
 use crate::in_flight::InFlightGuard;
+use crate::injected_replay::attempts::AwaitedAnswer;
 use crate::state::AppState;
 use crate::store::models::RequestId;
 
@@ -26,6 +27,7 @@ pub struct ResponseCtx {
     pub streaming_model: Option<String>,
     pub resp_headers: axum::http::HeaderMap,
     pub is_sse_response: bool,
+    pub awaited_answer: Option<AwaitedAnswer>,
 }
 
 pub async fn forward(ctx: ResponseCtx) -> Result<Response, ProxyError> {

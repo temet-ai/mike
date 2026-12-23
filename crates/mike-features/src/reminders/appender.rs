@@ -131,27 +131,26 @@ fn locate_content_span(body_bytes: &[u8], target_idx: usize) -> Option<ByteRange
     (end <= body_bytes.len()).then_some(ByteRange { start, end })
 }
 
-pub fn payload_present_in_last_user_message(body_bytes: &[u8], reminder_text: &str) -> bool {
-    texts_in_last_user_message(body_bytes)
+pub fn payload_present_in_new_user_messages(body_bytes: &[u8], reminder_text: &str) -> bool {
+    texts_in_new_user_messages(body_bytes)
         .iter()
         .any(|text| text == reminder_text)
 }
 
-pub fn texts_in_last_user_message(body_bytes: &[u8]) -> Vec<String> {
+pub fn texts_in_new_user_messages(body_bytes: &[u8]) -> Vec<String> {
     let Ok(value) = serde_json::from_slice::<Value>(body_bytes) else {
         return Vec::new();
     };
+    let role =
+        |message: &Value, role: &str| message.get("role").and_then(Value::as_str) == Some(role);
     value
         .get("messages")
         .and_then(Value::as_array)
-        .and_then(|messages| {
-            messages
-                .iter()
-                .rev()
-                .find(|m| m.get("role").and_then(Value::as_str) == Some("user"))
-        })
-        .and_then(|last_user| last_user.get("content")?.as_array())
         .into_iter()
+        .flat_map(|messages| messages.iter().rev())
+        .take_while(|message| !role(message, "assistant"))
+        .filter(|message| role(message, "user"))
+        .filter_map(|message| message.get("content")?.as_array())
         .flatten()
         .filter(|block| block.get("type").and_then(Value::as_str) == Some("text"))
         .filter_map(|block| Some(block.get("text")?.as_str()?.to_owned()))

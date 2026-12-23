@@ -61,8 +61,11 @@ impl CarriedReminders {
 
     pub async fn not_delivered(mut self, status: reqwest::StatusCode) {
         if status.is_success() || refuses_what_the_request_holds(status) {
-            let reminders = std::mem::take(&mut self.reminders);
+            let mut reminders = std::mem::take(&mut self.reminders);
             if let Some(home) = &self.home {
+                if !status.is_success() {
+                    reminders = home.give_up_mail(status, reminders).await;
+                }
                 home.requeue(reminders).await;
             }
             return;
@@ -96,8 +99,6 @@ impl CarriedReminders {
 
 impl Drop for CarriedReminders {
     fn drop(&mut self) {
-        self.reminders
-            .retain(|reminder| mail_uuid(reminder).is_some());
         drop(self.spawn_hand_back());
     }
 }
@@ -135,7 +136,7 @@ impl Home {
             return;
         };
         if handed_back.len() < mail.len() {
-            self.state.injected_replay.restore(&key.lane, out.before);
+            self.state.injected_replay.put_back(key, out);
             let returned: Vec<SystemReminder> = reminders
                 .iter()
                 .filter(|reminder| mail_uuid(reminder).is_some_and(|m| handed_back.contains(&m)))
@@ -146,14 +147,34 @@ impl Home {
             };
             out = again;
         }
-        if let Err(error) = injected_replay::store::replace(persist, key, out.left.as_ref()).await {
+        if let Err(error) = injected_replay::store::replace(persist, key, &out.left).await {
             tracing::warn!(session_id = %self.session_id, %error, "injected replay: could not store that refused mail was taken out, so a full re-send after a restart repeats it");
         }
+    }
+
+    async fn give_up_mail(
+        &self,
+        status: reqwest::StatusCode,
+        reminders: Vec<SystemReminder>,
+    ) -> Vec<SystemReminder> {
+        let (mail, others): (Vec<_>, Vec<_>) = reminders
+            .into_iter()
+            .partition(|reminder| mail_uuid(reminder).is_some());
+        let mail: Vec<uuid::Uuid> = mail.iter().filter_map(mail_uuid).collect();
+        if !mail.is_empty() {
+            tracing::warn!(session_id = %self.session_id, status = status.as_u16(), ?mail, "Anthropic refused what the request holds; its mail is not added to a later prompt, only this message sent again carries it");
+            let mut store = self.state.store.write().await;
+            for message in mail {
+                store.remove_mailbox_reminder(&self.session_id, message);
+            }
+        }
+        others
     }
 
     async fn requeue(&self, reminders: Vec<SystemReminder>) {
         let mut store = self.state.store.write().await;
         for reminder in reminders.into_iter().rev() {
+            crate::injection::not_received(&self.session_id, &reminder);
             store.requeue_reminder(&self.session_id, reminder);
         }
     }

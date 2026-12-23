@@ -8,7 +8,7 @@ use crate::store::persistence::proxy_repo::ProxyPersist as _;
 use crate::store::persistence::{PersistError, PersistHandle};
 
 use super::splice::InjectedBlocks;
-use super::{InjectedBlockRegistry, RecordKey};
+use super::{InjectedBlockRegistry, RecordChanges, RecordKey};
 use crate::worker_state::{Cadence, DueReason, Ran, Skip, WorkerSpec};
 
 const EXPIRE_EVERY: Duration = Duration::from_secs(600);
@@ -24,26 +24,20 @@ fn loaded_identity(stored: i64) -> u64 {
     u64::from_be_bytes(stored.to_be_bytes())
 }
 
-pub fn persist(state: &BaseState, lane: &str, record: &InjectedBlocks) {
+pub fn persist(state: &BaseState, lane: &str, changes: RecordChanges) {
+    if changes == RecordChanges::default() {
+        return;
+    }
     let Some(persist) = state.persist().cloned() else {
         return;
     };
-    let (state, lane, identity, tail) = (
-        state.clone(),
-        lane.to_owned(),
-        stored_identity(record.identity),
-        record.tail().to_vec(),
-    );
+    let (state, lane) = (state.clone(), lane.to_owned());
     state.tracker.clone().spawn(async move {
         let Some(machine) = state.persist().and_then(PersistHandle::host_machine) else {
             return;
         };
-        if let Err(err) = persist
-            .proxy()
-            .insert_injected_replay_record(machine, &lane, identity, &tail)
-            .await
-        {
-            tracing::warn!(lane, error = %err, "injected replay: could not store a record, so a full re-send after a restart misses it");
+        if let Err(err) = write_changes(&persist, machine, &lane, &changes).await {
+            tracing::warn!(lane, error = %err, "injected replay: could not store what this request changed, so after a restart a full re-send can miss a block or repeat one");
         }
     });
 }
@@ -51,19 +45,38 @@ pub fn persist(state: &BaseState, lane: &str, record: &InjectedBlocks) {
 pub async fn replace(
     persist: &PersistHandle,
     key: &RecordKey,
-    left: Option<&InjectedBlocks>,
+    left: &[InjectedBlocks],
 ) -> Result<(), PersistError> {
     let Some(machine) = persist.host_machine() else {
         return Ok(());
     };
+    let changes = RecordChanges {
+        recorded: left.to_vec(),
+        sent_bare: key.identities.clone(),
+    };
+    write_changes(persist, machine, &key.lane, &changes).await
+}
+
+async fn write_changes(
+    persist: &PersistHandle,
+    machine: Uuid,
+    lane: &str,
+    changes: &RecordChanges,
+) -> Result<(), PersistError> {
+    let (identities, tails): (Vec<i64>, Vec<Vec<u8>>) = changes
+        .recorded
+        .iter()
+        .map(|record| (stored_identity(record.identity), record.tail().to_vec()))
+        .unzip();
+    let dropped: Vec<i64> = changes
+        .sent_bare
+        .iter()
+        .copied()
+        .map(stored_identity)
+        .collect();
     persist
         .proxy()
-        .replace_injected_replay_record(
-            machine,
-            &key.lane,
-            stored_identity(key.identity),
-            left.map(InjectedBlocks::tail),
-        )
+        .replace_injected_replay_records(machine, lane, &dropped, (&identities, &tails))
         .await
 }
 

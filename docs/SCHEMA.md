@@ -7397,12 +7397,18 @@ are deliberately soft, so a thread's history survives session rows being aged ou
 One row per work thread: identity and metadata, parsed from a worklog by the import or created
 directly. `source_path`/`parsed_at`/`parse_error` record ingestion honesty: a worklog that fails to
 parse still gets a row rather than vanishing. `project_merge.rs` moves threads when projects merge.
+When sessions move to another project (`project_state/replace.rs`), `work.threads_follow_sessions` takes
+their threads along (`20261231229000`). A thread goes where the last of its sessions below its project's
+folder works, if none of its sessions works in that project any more, at least half of those with a folder
+work below it, and the thread is older than the location it goes to. A younger one stays, because it may
+have been written for the project above on purpose; that also leaves one behind whose session came late to
+a location that was there before. One a waiting condition names stays too.
 
 | Column | Type | Purpose |
 |---|---|---|
 | `id` | `BIGINT GENERATED ALWAYS AS IDENTITY` | Primary key |
 | `project_id` | `BIGINT NOT NULL` | FK → `projects.projects(id)` ON DELETE CASCADE |
-| `slug` | `TEXT NOT NULL` | The thread's name in routes and tools; unique per project; CHECK not blank. A project merge moves a thread whose slug the surviving project already uses as `<slug>-merged-<id>` (`project_merge.rs`) |
+| `slug` | `TEXT NOT NULL` | The thread's name in routes and tools; unique per project; CHECK not blank. A project merge moves a thread whose slug the surviving project already uses as `<slug>-merged-<id>` (`project_merge.rs`), one that follows its sessions as `<slug>-moved-<id>` |
 | `title` | `TEXT NULL` | |
 | `status` | `TEXT NULL` | CHECK `IN ('active', 'implementing', 'review', 'parked', 'done')` (`20261111170900` mapped `complete` to `done` and `in-progress` to `implementing`; the import maps them the same way) |
 | `branch` | `TEXT NULL` | |

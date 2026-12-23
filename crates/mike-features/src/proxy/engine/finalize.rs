@@ -3,6 +3,7 @@ use crate::store::persistence::steerer_repo::SteererPersist as _;
 use std::time::Instant;
 
 use axum::response::Response;
+use bytes::Bytes;
 use serde_json::Value;
 
 use crate::compose_prompt;
@@ -29,6 +30,7 @@ pub async fn finalize_and_respond(
         observed_composition_applied,
         composed_system_text,
         carrier_eligible,
+        awaited_answer,
         ..
     } = pipeline;
     let ForwardOutcome {
@@ -42,15 +44,20 @@ pub async fn finalize_and_respond(
     } = forwarded;
 
     if !injected_reminders.is_empty() {
-        confirm_reminder_deliveries(
-            &state,
-            request_id,
-            &session_id,
-            status,
-            upstream_body_for_correction.as_ref(),
-            injected_reminders,
-        )
-        .await;
+        let confirmed = crate::observability::spans::spawn_tracked(
+            &state.tracker,
+            confirm_reminder_deliveries(
+                state.clone(),
+                request_id,
+                session_id.clone(),
+                status,
+                upstream_body_for_correction.clone(),
+                injected_reminders,
+            ),
+        );
+        if let Err(error) = confirmed.await {
+            tracing::warn!(%request_id, %error, "confirming what an answered request carried did not finish");
+        }
     }
 
     if carrier_eligible && status.is_success() {
@@ -93,6 +100,7 @@ pub async fn finalize_and_respond(
         streaming_model,
         resp_headers,
         is_sse_response,
+        awaited_answer,
     })
     .await
 }
@@ -137,27 +145,27 @@ fn spawn_push_carrier_stamp(
 }
 
 async fn confirm_reminder_deliveries(
-    state: &AppState,
+    state: AppState,
     request_id: RequestId,
-    session_id: &str,
+    session_id: String,
     status: reqwest::StatusCode,
-    forwarded_bytes: &[u8],
+    forwarded_bytes: Bytes,
     mut injected_reminders: CarriedReminders,
 ) {
     let db_request_id = request_id.as_u64() as i64;
     let delivered = injected_reminders.take_delivered(|reminder| {
         status.is_success()
-            && crate::reminders::appender::payload_present_in_last_user_message(
-                forwarded_bytes,
+            && crate::reminders::appender::payload_present_in_new_user_messages(
+                &forwarded_bytes,
                 &reminder.payload,
             )
     });
     for reminder in injected_reminders.iter() {
-        log_undelivered_reminder(request_id, session_id, status, reminder);
+        log_undelivered_reminder(request_id, &session_id, status, reminder);
     }
     injected_reminders.not_delivered(status).await;
     for reminder in &delivered {
-        confirm_delivered_reminder(state, request_id, db_request_id, reminder).await;
+        confirm_delivered_reminder(&state, request_id, db_request_id, reminder).await;
     }
 }
 
