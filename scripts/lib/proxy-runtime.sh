@@ -12,10 +12,12 @@
 # Remote-Control hint) and honours MIKE_FORWARD_PORT (default 9987).
 
 # Kill whatever is bound to a TCP port (LISTEN), idempotently, announcing what it
-# stops so both scripts' output shows which process/port was freed. The second
-# argument is how many fifths of a second it gets to exit before SIGKILL.
+# stops so both scripts' output shows which process/port was freed. The sidecar
+# gives open answers 5 s to finish (SHUTDOWN_GRACE in crates/proxy-forward/src/serve.rs),
+# so it gets 6 s before SIGKILL; everything else gets 1 s.
 free_port() {
-    local port="$1" tries="${2:-5}" pid cmd
+    local port="$1" pid cmd tries=5
+    [[ "${port}" == "${MIKE_FORWARD_PORT:-9987}" ]] && tries=30
     pid="$(lsof -ti ":${port}" -sTCP:LISTEN 2>/dev/null || true)"
     [[ -z "${pid}" ]] && return 0
     cmd="$(ps -p "${pid}" -o comm= 2>/dev/null | tr -d ' ' || echo unknown)"
@@ -67,8 +69,6 @@ bins_differ() {
 # Best-effort: a sidecar build failure is logged and returns 0 (never aborts the
 # caller's proxy deploy).
 MIKE_FORWARD_PORT="${MIKE_FORWARD_PORT:-9987}"
-# The sidecar gives open answers 5 s to finish (SHUTDOWN_GRACE in serve.rs).
-PROXY_FORWARD_STOP_TRIES=30
 ensure_proxy_forward() {
     local deploy_dir="${PROJECT_ROOT}/.deploy"
     mkdir -p "${deploy_dir}"
@@ -96,7 +96,7 @@ ensure_proxy_forward() {
             return 0
         fi
         systemctl --user stop mike-stack-forward.service 2>/dev/null || true
-        free_port "${MIKE_FORWARD_PORT}" "${PROXY_FORWARD_STOP_TRIES}"
+        free_port "${MIKE_FORWARD_PORT}"
         rm -f "${pf_stamp}"
         cp "${pf_bin}" "${pf_stamp}"
         echo "==> Starting proxy-forward under mike-stack-forward (log -> ${pf_log})"
@@ -118,7 +118,7 @@ ensure_proxy_forward() {
         echo "==> proxy-forward not running — starting the sidecar on :${MIKE_FORWARD_PORT}"
     fi
 
-    free_port "${MIKE_FORWARD_PORT}" "${PROXY_FORWARD_STOP_TRIES}"
+    free_port "${MIKE_FORWARD_PORT}"
     "${pf_bin}" export-ca > "${MIKE_FORWARD_CA}" 2>/dev/null || true
     echo "==> Starting proxy-forward (detached; log -> ${pf_log})"
     # Rotate rather than truncate — same forensics reason as the proxy log.

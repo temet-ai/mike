@@ -22,12 +22,14 @@ use crate::harness::{INTERCEPT_HOST, named_temp_dir};
 const EVENTS: &str = "/v1/code/sessions/cse_test/worker/events/stream";
 const LISTENS_WITHIN: Duration = Duration::from_secs(10);
 const REFUSES_WITHIN: Duration = Duration::from_secs(3);
+const PROBES_WITHIN: Duration = Duration::from_secs(3);
 const STOPS_BEFORE_THE_GRACE_ENDS: Duration = Duration::from_secs(3);
 
 struct Sidecar {
     process: Child,
     addr: SocketAddr,
     ca: CertificateDer<'static>,
+    health: StubHandle,
 }
 
 async fn start_sidecar(upstream: &StubHandle, dir: &Path) -> Result<Sidecar> {
@@ -53,7 +55,12 @@ async fn start_sidecar(upstream: &StubHandle, dir: &Path) -> Result<Sidecar> {
     let addr = tokio::time::timeout(LISTENS_WITHIN, address_in(log)).await??;
     let ca = CertificateDer::from_pem_file(dir.join("ca-cert.pem"))
         .map_err(|e| anyhow!("read the sidecar's CA: {e}"))?;
-    Ok(Sidecar { process, addr, ca })
+    Ok(Sidecar {
+        process,
+        addr,
+        ca,
+        health,
+    })
 }
 
 async fn address_in(log: ChildStderr) -> Result<SocketAddr> {
@@ -122,6 +129,18 @@ async fn refuses_connections(addr: SocketAddr) -> Result<()> {
         .context("the sidecar still takes connections")
 }
 
+async fn probed_again(health: &StubHandle) -> Result<()> {
+    let before = health.received.lock().await.len();
+    let probed = async {
+        while health.received.lock().await.len() == before {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    tokio::time::timeout(PROBES_WITHIN, probed)
+        .await
+        .context("the sidecar no longer looks whether mike is back")
+}
+
 async fn stopped(sidecar: &mut Sidecar) -> Result<ExitStatus> {
     tokio::time::timeout(STOPS_BEFORE_THE_GRACE_ENDS, sidecar.process.wait())
         .await
@@ -169,4 +188,20 @@ async fn sigterm_with_only_idle_connections_exits_before_the_grace_ends() -> Res
     assert!(stopped(&mut sidecar).await?.success());
     drop((answered, silent));
     Ok(())
+}
+
+#[tokio::test]
+async fn sigterm_during_an_answer_keeps_probing_mike_until_it_ends() -> Result<()> {
+    let gate = Arc::new(Semaphore::new(1));
+    let upstream = sse_stub_let_through_by(&gate, 2).await?;
+    let dir = named_temp_dir("stop-probe")?;
+    let sidecar = start_sidecar(&upstream, dir.path()).await?;
+    let mut connection = connect(sidecar.addr, INTERCEPT_HOST, &sidecar.ca).await?;
+    let mut answer = stream(&mut connection, INTERCEPT_HOST, EVENTS).await?;
+    next_text(&mut answer).await?.context("a first event")?;
+
+    send_sigterm(&sidecar).await?;
+    refuses_connections(sidecar.addr).await?;
+
+    probed_again(&sidecar.health).await
 }

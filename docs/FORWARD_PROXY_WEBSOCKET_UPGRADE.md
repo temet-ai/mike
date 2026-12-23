@@ -200,8 +200,10 @@ SIGTERM (what `systemctl stop` and the deploy scripts send) and Ctrl-C both star
 it. The listener closes first, so a new connection is refused at once instead of
 waiting on a sidecar that is going away. An HTTP connection closes after the answer
 it is carrying, and at once when it carries none; a tunnel, a WebSocket or an event
-stream that stays open is cut when the window ends. `free_port` in
-`scripts/lib/proxy-runtime.sh` waits six seconds for the sidecar before SIGKILL.
+stream that stays open is cut when the window ends. The health probes go on until
+then, so a request that waits for mike to come back is still served. `free_port` in
+`scripts/lib/proxy-runtime.sh` and `stop-proxy.sh` wait six seconds for the sidecar
+before SIGKILL.
 
 ## 5. Egress must not loop into the sidecar
 

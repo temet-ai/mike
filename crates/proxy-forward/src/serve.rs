@@ -4,7 +4,7 @@ use std::time::Duration;
 use rustls::ServerConfig;
 use tokio::net::{TcpListener, TcpStream};
 use tokio_rustls::TlsAcceptor;
-use tokio_util::sync::CancellationToken;
+use tokio_util::sync::{CancellationToken, DropGuard};
 use tokio_util::task::TaskTracker;
 
 use crate::ca::Ca;
@@ -132,7 +132,7 @@ pub(crate) async fn run_with_listener_with_grace(
     let health = ProxyHealth::unknown();
     let tracker = TaskTracker::new();
 
-    spawn_health_prober(&config, &health, &cancel, &tracker);
+    let _probes_until_drained = spawn_health_prober(&config, &health);
     log_listening(&config, &listener);
     warn_if_reachable_beyond_loopback(&listener);
 
@@ -161,21 +161,18 @@ fn pinned_sni(config: &Config) -> Option<&str> {
         .map(|_| config.intercept_host.as_str())
 }
 
-fn spawn_health_prober(
-    config: &Config,
-    health: &ProxyHealth,
-    cancel: &CancellationToken,
-    tracker: &TaskTracker,
-) {
+fn spawn_health_prober(config: &Config, health: &ProxyHealth) -> DropGuard {
+    let cancel = CancellationToken::new();
+    let guard = cancel.clone().drop_guard();
     let health = health.clone();
     let url = config.health_url.clone();
     let routed_authority = config.upstream_authority.to_string();
     let interval = config.probe_interval;
     let timeout = config.probe_timeout;
-    let cancel = cancel.clone();
-    tracker.spawn(async move {
+    tokio::spawn(async move {
         run_prober(health, url, routed_authority, interval, timeout, cancel).await;
     });
+    guard
 }
 
 fn log_listening(config: &Config, listener: &TcpListener) {
