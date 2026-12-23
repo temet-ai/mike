@@ -54,7 +54,6 @@ fn calls_for(state: &AppState, user_agent: &str, text: &str) -> usize {
         has_agent_id: false,
         user_agent: Some(user_agent),
         request_body: &body,
-        session_id: "text-origin-calls",
     };
     let before = state.tracker.len();
     spawn_text_origin(state, Some(recorded), text, &lane, "operator");
