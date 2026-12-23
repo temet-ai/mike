@@ -43,13 +43,6 @@ pub(super) const ROUTES: &[RouteEntry] = &[
         Coverage::Tool("list_steerer_evaluations"),
     ),
     route(
-        "GET",
-        "/api/steering/evaluation-stats",
-        Coverage::Exempt {
-            reason: "SPA rollout panel; JC08 eval.rates carries the rates to MCP",
-        },
-    ),
-    route(
         "POST",
         "/api/steering/evaluations/{uuid}/label",
         Coverage::Exempt {
@@ -76,10 +69,6 @@ pub(super) fn register(router: Router<AppState>) -> Router<AppState> {
         .route(
             "/api/sessions/{id}/evaluations",
             get(steering_evaluations::list_session_evaluations),
-        )
-        .route(
-            "/api/steering/evaluation-stats",
-            get(steering_evaluations::get_evaluation_stats),
         )
         .route(
             "/api/steering/evaluations/{uuid}/label",
