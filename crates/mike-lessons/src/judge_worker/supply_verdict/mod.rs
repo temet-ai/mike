@@ -36,6 +36,7 @@ mod tests;
 mod thread_call;
 #[cfg(test)]
 mod thread_call_tests;
+mod topic_use;
 mod use_fit;
 #[cfg(test)]
 mod window_tests;

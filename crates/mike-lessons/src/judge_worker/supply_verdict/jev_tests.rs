@@ -19,6 +19,7 @@ fn item() -> PendingVerdict {
         files_touched: vec!["scripts/start-proxy.sh".to_owned()],
         reaction: None,
         next_message: Some("thanks".to_owned()),
+        topic: None,
         supplied_tool_calls: Vec::new(),
         span: Vec::new(),
         thread_call: None,

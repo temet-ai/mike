@@ -16,7 +16,7 @@ use crate::lesson_worker::relevance::{PromptNow, earlier_turns, embed_now};
 use crate::memory_keeper::block::Block;
 use crate::memory_keeper::deliver::{CardAsk, card_for, serves_cards};
 use crate::memory_keeper::supply::Carrier;
-use crate::recall_injector::formatter;
+use crate::recall_injector::{formatter, topic_line};
 use crate::state::AppState;
 use crate::state_store;
 use mike_base::session_state::{ContextRow, current};
@@ -112,7 +112,7 @@ pub async fn post_for_prompt(
         lessons: lessons.lessons,
         topic_catalog: topics
             .as_deref()
-            .and_then(|topics| formatter::memory_note(topics, true)),
+            .and_then(|entries| formatter::memory_note(&topic_line::names_of(entries), true)),
         memory_grammar: topics.is_some().then_some(formatter::MEMORY_TAG_GRAMMAR),
         memory_topics: topics.unwrap_or_default(),
         memory_keeper_hash: card.as_ref().map(|block| block.hash.clone()),

@@ -1,6 +1,6 @@
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use super::candidates::{CandidateAsk, ClientHeld, LeaveOut, candidates};
 use super::held::{HeldTag, held_lesson_tags, is_held};
@@ -8,6 +8,7 @@ use super::supply_tally::SupplyTally;
 use crate::lesson_cache::supply_hold::{self, Standing};
 use crate::lesson_cache::{Ask, SessionAudience};
 use crate::lesson_worker::{InjectableLesson, LessonSnapshot};
+use crate::recall_injector::topic_line;
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct DeliveredLesson {
@@ -195,11 +196,12 @@ pub fn catalog_for_prompt(
             topic_only: Some(&snapshot.topic_withheld),
         },
     );
-    let mut topics: Vec<_> = selected
-        .into_iter()
-        .filter_map(|lesson| lesson.topic.clone())
-        .collect();
-    topics.sort();
-    topics.dedup();
-    topics
+    let mut best = BTreeMap::new();
+    for lesson in selected {
+        if let Some(topic) = lesson.topic.as_deref() {
+            best.entry(topic)
+                .or_insert_with(|| topic_line::entry(topic, lesson));
+        }
+    }
+    best.into_values().collect()
 }
