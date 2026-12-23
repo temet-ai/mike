@@ -32,6 +32,8 @@ mod state_memos;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod thread_call_tests;
+#[cfg(test)]
 mod window_tests;
 
 use std::time::Duration;
