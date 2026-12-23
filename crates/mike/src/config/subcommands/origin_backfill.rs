@@ -7,6 +7,7 @@ use chrono::{DateTime, Utc};
 use serde::Serialize;
 
 use super::OriginBackfillArgs;
+use super::typed_prompts_backfill::{TypedPromptOptions, TypedPromptSummary, repair_typed_prompts};
 use crate::config::{CliOverrides, load};
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::origin_backfill::RelanePlanRow;
@@ -29,6 +30,7 @@ struct BackfillSummary {
     requests_relaned: u64,
     turns_marked_agent: u64,
     closed_by_agent_turns: u64,
+    typed_prompts: TypedPromptSummary,
     per_day: BTreeMap<String, DaySummary>,
 }
 
@@ -115,6 +117,17 @@ pub(super) async fn origin_backfill(args: OriginBackfillArgs, cli: CliOverrides)
             append_jsonl(&mut opened_file, &unmarked)?;
         }
     }
+    let mut typed_file = create(&args.out.join("typed-prompts.jsonl"))?;
+    let options = TypedPromptOptions {
+        window,
+        batch: args.batch,
+        execute: args.execute,
+    };
+    summary.typed_prompts = repair_typed_prompts(&ph, &options, |prompts| {
+        append_jsonl(&mut typed_file, prompts)
+    })
+    .await
+    .context("origin-backfill: could not repair the prompts stored as a subagent's")?;
     let closed = ph.origin_backfill_closed_by_agent(window).await?;
     summary.closed_by_agent_turns = closed.len() as u64;
     append_jsonl(
@@ -126,13 +139,35 @@ pub(super) async fn origin_backfill(args: OriginBackfillArgs, cli: CliOverrides)
         serde_json::to_string_pretty(&summary)?,
     )
     .context("could not write summary.json")?;
+    print_summary(&summary);
+    Ok(())
+}
+
+fn print_summary(summary: &BackfillSummary) {
     println!(
         "origin-backfill ({}): {} candidate requests, {} re-laned, {} turns marked agent, {} closed by an agent",
-        if args.execute { "execute" } else { "dry run" },
+        if summary.executed {
+            "execute"
+        } else {
+            "dry run"
+        },
         summary.candidate_requests,
         summary.requests_relaned,
         summary.turns_marked_agent,
         summary.closed_by_agent_turns
     );
-    Ok(())
+    let typed = &summary.typed_prompts;
+    println!(
+        "typed prompts: {} requests stored as a subagent's with no agent id, {} belong to the main session \
+         ({} prompts without a turn), {} prompts typed into a tool loop without a turn; \
+         {} re-labelled, {} turns opened, {} shortened, {} sessions still running and left for a later run",
+        typed.stored_as_agents,
+        typed.to_relabel,
+        typed.prompts_without_turn,
+        typed.typed_in_loops,
+        typed.repaired.relabelled,
+        typed.repaired.turns_opened,
+        typed.repaired.turns_shortened,
+        typed.repaired.sessions_waiting.len()
+    );
 }

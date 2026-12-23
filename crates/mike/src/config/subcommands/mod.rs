@@ -44,6 +44,7 @@ mod sidecar_origins;
 mod sweep;
 mod system_prompt_identity;
 mod tool_definitions;
+pub mod typed_prompts_backfill;
 
 pub(super) use args::*;
 
