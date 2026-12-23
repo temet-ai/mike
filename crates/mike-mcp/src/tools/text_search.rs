@@ -148,7 +148,7 @@ fn find_text_tool() -> Tool {
              inside that message's JSON text. Matches inside <system-reminder> spans are skipped unless \
              include_reminders is true, and the calls and results of the search tools (find_text, \
              search_session_content, search_project_knowledge, recall_similar_turns, \
-             recall_project_context) that contain the needle are never counted (a response scan drops \
+             recall_project_context, ask) that contain the needle are never counted (a response scan drops \
              responses that issued such a call); both are reported in \
              `reminder_matches_skipped` and `own_search_matches_skipped`. whole_bodies=true scans every \
              request body in full instead (`positions` \"body\"). source=response and request_sent always \

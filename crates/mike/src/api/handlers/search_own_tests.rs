@@ -24,6 +24,14 @@ fn is_search_tool_name_prefixed_and_bare_names_match() {
 }
 
 #[test]
+fn is_search_tool_name_ask_tool_matches_and_names_ending_in_ask_do_not() {
+    assert!(is_search_tool_name("mcp__plugin_ask-kit_ask__ask"));
+    assert!(is_search_tool_name("mcp__mike-ask__ask"));
+    assert!(!is_search_tool_name("mcp__planner__create_task"));
+    assert!(!is_search_tool_name("Task"));
+}
+
+#[test]
 fn claims_message_search_call_with_needle_is_claimed_and_its_result_follows() {
     let mut own = OwnSearchCalls::default();
     let call = call_message("mcp__mike__find_text", "toolu_1", "needle-x");

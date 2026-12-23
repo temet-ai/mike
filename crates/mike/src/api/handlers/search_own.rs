@@ -4,12 +4,13 @@ use serde_json::Value;
 
 use super::*;
 
-const SEARCH_TOOL_SUFFIXES: [&str; 5] = [
+const SEARCH_TOOL_SUFFIXES: [&str; 6] = [
     "find_text",
     "search_session_content",
     "search_project_knowledge",
     "recall_similar_turns",
     "recall_project_context",
+    "__ask",
 ];
 
 pub(super) fn search_tool_suffixes() -> Vec<String> {

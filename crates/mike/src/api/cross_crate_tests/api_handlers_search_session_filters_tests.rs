@@ -158,3 +158,26 @@ async fn unscoped_response_scan_response_of_request_with_search_call_is_dropped_
     assert_eq!(answer["own_search_matches_skipped"], json!(1));
     fx.finish().await
 }
+
+#[tokio::test]
+async fn unscoped_response_scan_needle_only_in_an_ask_calls_input_finds_nothing_and_counts_it()
+-> anyhow::Result<()> {
+    let Some(mut fx) = fixture().await? else {
+        return Ok(());
+    };
+    let asked = json!({"question": format!("what came of {NEEDLE}?")});
+    let asking = fx.add_request("{}").await?;
+    fx.add_response(
+        asking,
+        &json!({"type": "tool_use", "input": asked}).to_string(),
+    )
+    .await?;
+    fx.add_tool_use(asking, "mcp__plugin_ask-kit_ask__ask", &asked)
+        .await?;
+
+    let answer = run_find(&fx.state, json!({"needle": NEEDLE})).await?;
+
+    assert_eq!(match_request_ids(&answer), Vec::<u64>::new(), "{answer}");
+    assert_eq!(answer["own_search_matches_skipped"], json!(1));
+    fx.finish().await
+}
