@@ -10,7 +10,7 @@ pub(super) const ROUTES: &[RouteEntry] = &[
         "GET",
         "/api/learning-loop",
         Coverage::Exempt {
-            reason: "the web app's learning-loop panel: each stage's switch, last run, rows written in 24 hours and where the loop is broken, with each stage's run-now route",
+            reason: "an agent checking the learning loop asks it with curl: each stage's switch, last run, rows written in 24 hours and where the loop is broken, with each stage's run-now route; no page shows it",
         },
     ),
     route(
