@@ -2,7 +2,7 @@
 title: Database Schema Reference
 status: active
 created: 2026-05-01
-updated: 2026-12-22
+updated: 2026-12-23
 summary: Reference for mike's multi-schema Postgres database — tables, columns, FKs, indexes, views, and triggers. The migrations are the source of truth.
 ---
 
@@ -7982,7 +7982,7 @@ unsynced set — an incremental, resumable, idempotent cursor.
 | Column | Type | Purpose |
 |---|---|---|
 | `table_name` | `TEXT PRIMARY KEY` | Schema-qualified source table, e.g. `requests.requests` |
-| `last_local_id` | `BIGINT NOT NULL DEFAULT 0` | Largest local id of this table already pushed remotely |
+| `last_local_id` | `BIGINT NOT NULL DEFAULT 0` | Largest local id of this table already pushed remotely; for `requests.sent_messages`, which has no id, the largest `request_id` |
 | `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT NOW()` | Last cursor advance |
 
 **Indexes:** none beyond the PK — one row per synced fact table, never joined on.

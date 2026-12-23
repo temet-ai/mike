@@ -1,5 +1,9 @@
+#[path = "resync_engine/captured_content.rs"]
+mod captured_content;
 #[path = "resync_engine/deferred_fk_repair.rs"]
 mod deferred_fk_repair;
+#[path = "resync_engine/older_source.rs"]
+mod older_source;
 #[path = "resync_engine/pending_state.rs"]
 mod pending_state;
 #[path = "resync_engine/replay_roundtrip.rs"]
