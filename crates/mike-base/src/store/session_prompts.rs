@@ -49,6 +49,12 @@ impl RequestStore {
         prompts
     }
 
+    pub fn main_lane_turn_start(&self, session_id: &str, before: RequestId) -> Option<RequestId> {
+        self.main_lane_before(session_id, before)
+            .find(|req| !req.is_tool_loop)
+            .map(|req| req.id)
+    }
+
     pub fn main_lane_newest_tool_calls(
         &self,
         session_id: &str,

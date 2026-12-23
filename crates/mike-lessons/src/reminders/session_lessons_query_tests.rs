@@ -34,6 +34,7 @@ fn steps(body: &[u8], calls: &[ToolCall], steps: Steps) -> String {
     let captured = Captured {
         prompts: Vec::new(),
         calls: calls.to_vec(),
+        turn: None,
     };
     conversation_ask(body, &captured, steps).step
 }

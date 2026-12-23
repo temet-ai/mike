@@ -100,3 +100,24 @@ fn main_lane_newest_tool_calls_side_lanes_and_plain_answers_skipped_returns_the_
     assert_eq!(newest(9_202), vec!["Read"]);
     assert!(newest(9_201).is_empty());
 }
+
+#[test]
+fn main_lane_turn_start_during_a_tool_loop_is_the_newest_request_with_a_prompt() {
+    let mut store = RequestStore::new(small_policy(20));
+    for (id, is_tool_loop, origin) in [
+        (9_301, false, "primary_first"),
+        (9_302, true, "primary"),
+        (9_303, false, "primary"),
+        (9_304, true, "primary"),
+        (9_305, false, "title_sidecar"),
+    ] {
+        let mut req = make_test_request(Some(RequestId::from_raw(id)), "sess-turn");
+        req.is_tool_loop = is_tool_loop;
+        req.turn_origin = origin.to_owned();
+        store.insert(req);
+    }
+    let start = |before| store.main_lane_turn_start("sess-turn", RequestId::from_raw(before));
+    assert_eq!(start(9_306), Some(RequestId::from_raw(9_303)));
+    assert_eq!(start(9_303), Some(RequestId::from_raw(9_301)));
+    assert_eq!(start(9_301), None);
+}

@@ -5,7 +5,7 @@ fn op<'q>(session: &'q str, query: &'q str, limit: usize) -> Ask<'q> {
     Ask {
         session,
         query,
-        step: "",
+        match_on: MatchOn::Query,
         limit,
         audience: SessionAudience::Operator,
     }
@@ -275,7 +275,7 @@ fn chosen_ids(audience: SessionAudience) -> Vec<i64> {
             Ask {
                 session: "session",
                 query: "deploy check",
-                step: "",
+                match_on: MatchOn::Query,
                 limit: 5,
                 audience,
             },
@@ -327,9 +327,15 @@ fn audience_stored_role_makes_a_stage_role_audience() {
     assert_eq!(LessonAudience::of_stored(Some("stage_role"), None), None);
 }
 
-fn during<'q>(query: &'q str, step: &'q str) -> Ask<'q> {
+static NONE_HELD: std::sync::LazyLock<HashMap<i64, f32>> = std::sync::LazyLock::new(HashMap::new);
+
+fn during<'q>(query: &'q str, step: &'q str, words_alone: bool) -> Ask<'q> {
     Ask {
-        step,
+        match_on: MatchOn::QueryOrStep {
+            step,
+            held_at: &NONE_HELD,
+            words_alone,
+        },
         ..op("session", query, 1)
     }
 }
@@ -349,42 +355,102 @@ fn select_step_about_another_lesson_ranks_it_above_the_prompts_lesson() {
     let snapshot = prompt_and_step_lessons();
     let candidates: Vec<_> = snapshot.for_project(Some(1)).iter().collect();
     let cache = LessonRelevance::default();
-    let texts = |ask| -> Vec<&str> {
+    let texts = |query, step| -> Vec<&str> {
         cache
-            .select(&candidates, ask)
+            .select(&candidates, during(query, step, true))
             .iter()
             .map(|lesson| lesson.text.as_str())
             .collect()
     };
     let query = "polish release wording today please";
-    assert_eq!(texts(during(query, "")), ["Release notes name the change"]);
+    assert_eq!(texts(query, ""), ["Release notes name the change"]);
     assert_eq!(
-        texts(during(query, "Bash stop daemon unit")),
+        texts(query, "Bash stop daemon unit"),
         ["Stop the daemon with its unit"]
     );
     assert_eq!(
-        texts(during("", "Bash stop daemon unit")),
+        texts("", "Bash stop daemon unit"),
         ["Stop the daemon with its unit"]
     );
+    assert!(texts("", "").is_empty());
+}
+
+async fn embed(cache: &LessonRelevance, text: &str, vector: [f32; 2]) {
+    let cached = cache
+        .cache_query("m", "m", fingerprint(text), vector.to_vec())
+        .await;
+    assert!(cached);
+}
+
+async fn cache_near_each(candidates: &[&InjectableLesson]) -> LessonRelevance {
+    let cache = LessonRelevance::default();
+    {
+        let mut state = cache.state.lock().await;
+        state.documents.insert(candidates[0].id, vec![0.3, 0.1]);
+        state.documents.insert(candidates[1].id, vec![0.0, 1.0]);
+    }
+    embed(&cache, "prompt", [1.0, 0.0]).await;
+    embed(&cache, "kill", [0.0, 1.0]).await;
+    cache
 }
 
 #[tokio::test]
 async fn select_step_embedded_beside_the_prompts_counts_the_nearer_vector() {
     let snapshot = prompt_and_step_lessons();
     let candidates: Vec<_> = snapshot.for_project(Some(1)).iter().collect();
-    let cache = LessonRelevance::default();
-    {
-        let mut state = cache.state.lock().await;
-        state.queries.insert(fingerprint("prompt"), vec![1.0, 0.0]);
-        state.queries.insert(fingerprint("kill"), vec![0.0, 1.0]);
-        state.documents.insert(candidates[0].id, vec![0.3, 0.1]);
-        state.documents.insert(candidates[1].id, vec![0.0, 1.0]);
-    }
+    let cache = cache_near_each(&candidates).await;
     assert!(cache.is_embedded("kill"));
     assert!(!cache.is_embedded("never seen") && !cache.is_embedded(""));
-    let selection = cache.select_counted(&candidates, during("prompt", "kill"));
-    assert!(selection.semantic_ready);
-    assert_eq!(selection.chosen[0].id, candidates[1].id);
-    let without_vector = cache.select_counted(&candidates, during("prompt", "never seen"));
-    assert!(!without_vector.semantic_ready);
+    let chosen = |query, step| {
+        cache
+            .select_counted(&candidates, during(query, step, false))
+            .chosen
+            .first()
+            .map(|lesson| lesson.id)
+    };
+    assert_eq!(chosen("prompt", "kill"), Some(candidates[1].id));
+    assert_eq!(
+        chosen("prompt", "Stop the daemon"),
+        Some(candidates[0].id),
+        "a step with no vector is left out, words and all"
+    );
+    assert_eq!(chosen("Release notes", "Stop the daemon"), None);
+}
+
+#[tokio::test]
+async fn select_lesson_held_back_returns_only_on_a_clearly_better_match() {
+    let snapshot = prompt_and_step_lessons();
+    let candidates: Vec<_> = snapshot.for_project(Some(1)).iter().collect();
+    let cache = cache_near_each(&candidates).await;
+    for (held_at, returns) in [(0.80, true), (0.90, false), (f32::INFINITY, false)] {
+        let held_at = HashMap::from([(candidates[1].id, held_at)]);
+        let selection = cache.select_counted(
+            &candidates,
+            Ask {
+                match_on: MatchOn::QueryOrStep {
+                    step: "kill",
+                    held_at: &held_at,
+                    words_alone: false,
+                },
+                ..op("session", "", 1)
+            },
+        );
+        let chosen: Vec<i64> = selection.chosen.iter().map(|lesson| lesson.id).collect();
+        assert_eq!(chosen.contains(&candidates[1].id), returns, "{held_at:?}");
+        assert_eq!(selection.held_back, usize::from(!returns));
+    }
+}
+
+#[tokio::test]
+async fn cache_query_full_cache_drops_the_vector_used_longest_ago() {
+    let cache = LessonRelevance::default();
+    embed(&cache, "prompt", [1.0, 0.0]).await;
+    for step in 0..400 {
+        assert!(cache.query_to_embed("prompt").await.is_none(), "{step}");
+        embed(&cache, &format!("step {step}"), [0.0, 1.0]).await;
+        assert!(cache.is_embedded("prompt"), "{step}");
+        assert!(cache.is_embedded(&format!("step {step}")), "{step}");
+    }
+    assert!(cache.is_embedded("step 273"));
+    assert!(!cache.is_embedded("step 272"));
 }

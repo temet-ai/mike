@@ -3,7 +3,7 @@ use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
 use super::supply_calls_tests::{PROJECT_ID, ask, route_on, snapshot};
-use crate::lesson_cache::{Ask, SessionAudience};
+use crate::lesson_cache::{Ask, MatchOn, SessionAudience};
 use crate::lesson_worker::relevance::refresh;
 use crate::state::AppState;
 use crate::store::persistence::lessons::situation_test_fixture::axis;
@@ -110,7 +110,7 @@ fn held_and_chosen(state: &AppState, session: &str, query: &str) -> (usize, usiz
     let ask = Ask {
         session,
         query,
-        step: "",
+        match_on: MatchOn::Query,
         limit: 5,
         audience: SessionAudience::Operator,
     };

@@ -13,17 +13,23 @@ pub mod rows_tests;
 #[cfg(test)]
 mod tests;
 
+use std::collections::HashMap;
+
 use serde_json::json;
 
 use crate::lesson_delivery::prompt_context::PromptContext;
 use crate::llm::decisions::deferred::Unrecorded;
 use crate::llm::decisions::point::Decider;
 use crate::llm::decisions::record::DecisionSubject;
+use crate::llm::decisions::text::head_chars;
 use crate::session_state::actors::{self, Decision, PEOPLE_SEATS_AND_CODEX, Policy};
 use crate::state_store::{REQUEST_PRIME_BUDGET, prime_session};
+use crate::store::models::RequestId;
 pub use compose::{FLOOR, Supply, compose};
-use decided::Decided;
+use decided::{Decided, Moment};
 pub use questions::{POINT, QUESTION_SET};
+
+const STEP_CHARS: usize = 600;
 
 pub static POLICY: Policy = Policy::new(POINT, PEOPLE_SEATS_AND_CODEX);
 
@@ -38,50 +44,53 @@ pub struct Context<'a> {
     pub text: &'a str,
     pub earlier: PromptContext,
     pub defer: bool,
-    pub turn: String,
+    pub moment: Moment,
 }
 
 impl<'a> Context<'a> {
-    pub fn for_request(
-        session: &'a str,
-        request_id: crate::store::models::RequestId,
-        text: &'a str,
-    ) -> Self {
+    pub fn for_request(session: &'a str, request_id: RequestId, text: &'a str) -> Self {
         Self {
             session,
             request_id: i64::try_from(request_id.as_u64()).unwrap_or(0),
             text,
             earlier: PromptContext::default(),
             defer: true,
-            turn: String::new(),
+            moment: Moment::default(),
         }
     }
 
-    pub fn in_turn(self, prompts: &str) -> Self {
-        Self {
-            turn: turn_key(prompts),
-            ..self
-        }
+    pub fn at(self, moment: Moment) -> Self {
+        Self { moment, ..self }
     }
 }
 
-fn turn_key(prompts: &str) -> String {
-    if prompts.is_empty() {
-        return String::new();
+pub fn task_and_step(task: &str, step: &str) -> String {
+    if step.is_empty() {
+        return task.to_owned();
     }
-    crate::wire::manifest::sha256_hex(prompts.as_bytes())
+    let step = head_chars(step, STEP_CHARS);
+    format!("{task}\n\nThe assistant is now doing this:\n{step}")
+}
+
+pub fn held_at(
+    session: &str,
+    lessons: &[&crate::lesson_cache::InjectableLesson],
+) -> HashMap<i64, f32> {
+    lessons
+        .iter()
+        .filter_map(|lesson| Some((lesson.id, decided::held_at(session, lesson.id)?)))
+        .collect()
 }
 
 pub fn approved_in_turn<'a>(
     session: &str,
-    prompts: &str,
+    turn: Option<RequestId>,
     lessons: &[&'a crate::lesson_cache::InjectableLesson],
 ) -> Vec<&'a crate::lesson_cache::InjectableLesson> {
-    let turn = turn_key(prompts);
     lessons
         .iter()
         .copied()
-        .filter(|lesson| decided::sent_for_turn(session, lesson.id, &turn))
+        .filter(|lesson| decided::sent_in_turn(session, lesson.id, turn))
         .collect()
 }
 
@@ -122,13 +131,18 @@ struct Sorted<'a> {
     fresh: Vec<Candidate<'a>>,
 }
 
-fn sort_decided<'a>(session: &str, context: i64, lessons: &[Candidate<'a>]) -> Sorted<'a> {
+fn sort_decided<'a>(
+    context: &Context<'_>,
+    context_id: i64,
+    lessons: &[Candidate<'a>],
+) -> Sorted<'a> {
     let mut sorted = Sorted {
         sent: Vec::new(),
         fresh: Vec::new(),
     };
     for lesson in lessons {
-        match decided::decision_in(session, context, lesson.id) {
+        let relevance = context.moment.relevance.get(&lesson.id).copied();
+        match decided::decision_now(context.session, context_id, (lesson.id, relevance)) {
             Some(Decided::Sent) => sorted.sent.push(lesson.id),
             Some(Decided::Held) => {}
             None => sorted.fresh.push(*lesson),
@@ -148,7 +162,7 @@ pub async fn apply(
     let _primed = prime_session(context.session, REQUEST_PRIME_BUDGET).await;
     let session_id = session_db_id(decider, context.session);
     let context_id = decided::context_of(context.session);
-    let sorted = sort_decided(context.session, context_id, lessons);
+    let sorted = sort_decided(context, context_id, lessons);
     if sorted.fresh.is_empty() {
         return in_order(lessons, &sorted.sent);
     }
@@ -219,7 +233,7 @@ async fn ask(decider: &Decider, context: &Context<'_>, asking: &Asking<'_, '_>) 
             decided::remember(
                 context.session,
                 asking.context_id,
-                &context.turn,
+                &context.moment,
                 (&supply.keep, &supply.hold),
             );
             let applied = if supply.hold.is_empty() {

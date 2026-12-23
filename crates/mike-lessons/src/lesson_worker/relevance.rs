@@ -1,12 +1,14 @@
 use crate::store::persistence::knowledge_repo::KnowledgePersist as _;
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
 use std::collections::{HashMap, HashSet};
-use std::time::Duration;
+use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
 use uuid::Uuid;
 
 use crate::analysis::EmbeddingService;
 use crate::analysis::embeddings::EmbedError;
+use crate::circuit_breaker::CircuitBreaker;
 use crate::lesson_cache::relevance::{VectorsKey, eligible_ids};
 use crate::lesson_cache::situation::WantedState;
 use crate::lesson_cache::{LessonRelevance, LessonSnapshot};
@@ -17,6 +19,9 @@ pub use crate::lesson_cache::outcome;
 
 const EMBED_NOW_TIMEOUT: Duration = Duration::from_millis(1500);
 const EMBED_STEP_TIMEOUT: Duration = Duration::from_millis(300);
+const STEP_FAILURES_BEFORE_PAUSE: u32 = 3;
+const STEP_PAUSE: Duration = Duration::from_secs(10);
+const STEP_PAUSE_AT_MOST: Duration = Duration::from_secs(300);
 const EARLIER_TURNS: i64 = 3;
 
 pub struct PromptNow<'a> {
@@ -151,11 +156,29 @@ pub async fn embed_step_now(
     if step.is_empty() || !service.is_available() {
         return;
     }
+    if relevance.is_embedded(query) && relevance.is_embedded(step) {
+        return;
+    }
+    if step_breaker().should_skip(Instant::now()) {
+        return;
+    }
     let model = model_at(service);
-    tokio::join!(
+    let (query_ready, step_ready) = tokio::join!(
         embed_query_now(relevance, service, (&model, query), EMBED_STEP_TIMEOUT),
         embed_query_now(relevance, service, (&model, step), EMBED_STEP_TIMEOUT),
     );
+    step_breaker().record(query_ready && step_ready, Instant::now());
+}
+
+fn step_breaker() -> MutexGuard<'static, CircuitBreaker> {
+    static BREAKER: LazyLock<Mutex<CircuitBreaker>> = LazyLock::new(|| {
+        Mutex::new(CircuitBreaker::new(
+            STEP_FAILURES_BEFORE_PAUSE,
+            STEP_PAUSE,
+            STEP_PAUSE_AT_MOST,
+        ))
+    });
+    BREAKER.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 async fn note_state_now(

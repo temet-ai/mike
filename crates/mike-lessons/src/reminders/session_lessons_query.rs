@@ -3,6 +3,7 @@ use serde::Deserialize;
 use super::tool_step::{ToolStep, newest_steps};
 use crate::memory_keeper::resolve_text::typed_words;
 use crate::pipeline::StageContext;
+use crate::store::models::RequestId;
 use crate::types::ToolCall;
 use serde_json::value::RawValue;
 
@@ -39,6 +40,7 @@ const QUERY_PROMPTS: usize = 3;
 pub struct Captured {
     pub prompts: Vec<String>,
     pub calls: Vec<ToolCall>,
+    pub turn: Option<RequestId>,
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -46,6 +48,7 @@ pub struct ConversationAsk {
     pub query: String,
     pub newest_prompt: String,
     pub step: String,
+    pub turn: Option<RequestId>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,6 +66,7 @@ pub fn conversation_ask(body: &[u8], captured: &Captured, steps: Steps) -> Conve
         newest_prompt: prompts.first().map(|p| typed_words(p)).unwrap_or_default(),
         query: oldest_first(prompts),
         step: steps_text(&conversation, &captured.calls, steps),
+        turn: captured.turn,
     }
 }
 
@@ -124,13 +128,18 @@ fn prompts_in(conversation: &Conversation<'_>, captured: &[String], limit: usize
 
 pub async fn captured(ctx: &StageContext<'_>) -> Captured {
     let store = ctx.state.store.read().await;
+    let prompts = store.main_lane_prompts(ctx.session_id, ctx.request_id, QUERY_PROMPTS);
+    if !ctx.is_tool_loop {
+        return Captured {
+            prompts,
+            calls: Vec::new(),
+            turn: Some(ctx.request_id),
+        };
+    }
     Captured {
-        prompts: store.main_lane_prompts(ctx.session_id, ctx.request_id, QUERY_PROMPTS),
-        calls: if ctx.is_tool_loop {
-            store.main_lane_newest_tool_calls(ctx.session_id, ctx.request_id)
-        } else {
-            Vec::new()
-        },
+        prompts,
+        calls: store.main_lane_newest_tool_calls(ctx.session_id, ctx.request_id),
+        turn: store.main_lane_turn_start(ctx.session_id, ctx.request_id),
     }
 }
 

@@ -7,6 +7,7 @@ pub mod agent_lessons_stage;
 pub mod agent_lessons_stage_tests;
 #[cfg(test)]
 pub mod agent_lessons_tests;
+mod masked;
 #[cfg(test)]
 pub mod push_delivery_tests;
 pub mod session_lessons;

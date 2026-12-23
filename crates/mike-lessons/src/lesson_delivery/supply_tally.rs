@@ -67,6 +67,9 @@ impl SupplyTally {
     }
 
     pub fn ranked(&mut self, selection: &Selection<'_>) {
+        self.jev_held_earlier = self
+            .jev_held_earlier
+            .saturating_add(count(selection.held_back));
         self.below_floor = count(selection.below_floor);
         self.situation_held = count(selection.situation_held);
         self.over_budget = count(selection.over_budget);

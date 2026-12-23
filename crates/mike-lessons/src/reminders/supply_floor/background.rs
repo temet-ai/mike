@@ -43,7 +43,7 @@ pub(super) fn schedule(
     let request_id = context.request_id;
     let text = context.text.to_owned();
     let earlier = context.earlier.clone();
-    let turn = context.turn.clone();
+    let moment = context.moment.clone();
     let lessons: Vec<_> = lessons
         .iter()
         .map(|lesson| (lesson.id, lesson.kind.to_owned(), lesson.text.to_owned()))
@@ -77,25 +77,25 @@ pub(super) fn schedule(
                 text,
             })
             .collect();
-        let fresh = sort_decided(session, context_id, &candidates).fresh;
-        if fresh.is_empty() {
-            return;
-        }
         let context = Context {
             session,
             request_id,
             text: &text,
             earlier,
             defer: false,
-            turn,
+            moment,
         };
+        let fresh = sort_decided(&context, context_id, &candidates).fresh;
+        if fresh.is_empty() {
+            return;
+        }
         let asking = Asking {
             session_id: Some(id),
             context_id,
             lessons: &fresh,
         };
         let kept = ask(&decider, &context, &asking).await;
-        decided::remember(session, context_id, &context.turn, (&kept, &[]));
+        decided::remember(session, context_id, &context.moment, (&kept, &[]));
     });
 }
 

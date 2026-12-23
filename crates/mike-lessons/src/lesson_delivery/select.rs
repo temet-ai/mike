@@ -5,7 +5,7 @@ use std::collections::{BTreeSet, HashMap};
 use super::candidates::{CandidateAsk, ClientHeld, candidates};
 use super::held::{HeldTag, held_lesson_tags, is_held};
 use super::supply_tally::SupplyTally;
-use crate::lesson_cache::{Ask, SessionAudience};
+use crate::lesson_cache::{Ask, MatchOn, SessionAudience};
 use crate::lesson_worker::{InjectableLesson, LessonSnapshot};
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -128,7 +128,7 @@ pub fn select_counted(request: PromptLessons<'_>) -> PromptSelection {
         Ask {
             session: request.session_id,
             query: request.prompt,
-            step: "",
+            match_on: MatchOn::Query,
             limit: request.limit,
             audience: request.audience,
         },
@@ -185,7 +185,7 @@ pub fn catalog_for_prompt(
         Ask {
             session,
             query: prompt,
-            step: "",
+            match_on: MatchOn::Query,
             limit: 3,
             audience,
         },

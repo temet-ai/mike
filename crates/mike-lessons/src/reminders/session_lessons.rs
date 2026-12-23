@@ -1,5 +1,7 @@
+use std::collections::HashMap;
+
 use crate::extract::request::TurnOrigin;
-use crate::lesson_cache::{Ask, LessonRelevance, SessionAudience};
+use crate::lesson_cache::{Ask, MatchOn, SessionAudience};
 use crate::lesson_delivery::candidates::{CandidateAsk, ClientHeld, candidates};
 use crate::lesson_delivery::supply_tally::{Outcome, SupplyTally};
 use crate::lesson_worker::{InjectableLesson, LessonSnapshot};
@@ -8,7 +10,10 @@ use crate::proxy::remote_control::inject::PushDeps;
 use crate::store::models::{ReminderSource, RequestId};
 
 use super::session_lessons_query::{Captured, ConversationAsk, Steps, conversation_ask};
+use super::supply_floor::decided::Moment;
 use super::{RemindersConfig, RemindersOutcome, formatter, push_or_append_reminder, supply_floor};
+
+const APPROVED_BYTES: usize = 6000;
 
 pub struct SessionLessonsRequest<'a> {
     pub body_bytes: &'a [u8],
@@ -53,69 +58,68 @@ pub async fn apply_session_lessons_with_floor(
         .outcome
 }
 
-struct Cues<'q> {
-    query: &'q str,
-    step: &'q str,
-}
-
-impl<'q> Cues<'q> {
-    fn ready(
-        relevance: &LessonRelevance,
-        session_id: &str,
-        ask: &'q ConversationAsk,
-        is_tool_loop: bool,
-    ) -> Option<Self> {
-        if !is_tool_loop {
-            return Some(Self {
-                query: &ask.query,
-                step: "",
-            });
-        }
-        let ready = |is_ready: bool, text: &'q str| if is_ready { text } else { "" };
-        let cues = Self {
-            query: ready(relevance.query_ready(session_id, &ask.query), &ask.query),
-            step: ready(relevance.is_embedded(&ask.step), &ask.step),
-        };
-        (!cues.query.is_empty() || !cues.step.is_empty()).then_some(cues)
-    }
-
-    fn told_to_jev(&self) -> String {
-        if self.step.is_empty() {
-            return self.query.to_owned();
-        }
-        format!(
-            "{}\n\nThe assistant is now doing this:\n{}",
-            self.query, self.step
-        )
-    }
-}
-
-struct Picked<'a> {
+struct Candidates<'a> {
     approved: Vec<&'a InjectableLesson>,
-    chosen: Vec<&'a InjectableLesson>,
-    limit: usize,
+    open: Vec<&'a InjectableLesson>,
+    held_at: HashMap<i64, f32>,
+    tally: SupplyTally,
 }
 
-impl<'a> Picked<'a> {
-    async fn above(
-        self,
-        floor: Option<&Decider>,
-        context: &supply_floor::Context<'_>,
-    ) -> (usize, Vec<&'a InjectableLesson>) {
-        let Some(decider) = floor else {
-            return (self.chosen.len(), self.chosen);
+impl<'a> Candidates<'a> {
+    fn of(req: &SessionLessonsRequest<'a>, turn: Option<RequestId>, judged: bool) -> Self {
+        let held_for_good = judged && !req.is_tool_loop;
+        let (all, tally) =
+            proxy_candidates(req.snapshot, req.session_id, req.project_id, held_for_good);
+        let approved = if judged {
+            approved_in_turn(req, turn, &all)
+        } else {
+            Vec::new()
         };
-        let mut asked = self.approved;
-        for lesson in self.chosen {
-            if !asked.iter().any(|approved| approved.id == lesson.id) {
-                asked.push(lesson);
-            }
+        let held_at = if judged && req.is_tool_loop {
+            supply_floor::held_at(req.session_id, &all)
+        } else {
+            HashMap::new()
+        };
+        let open = all
+            .into_iter()
+            .filter(|lesson| !approved.iter().any(|known| known.id == lesson.id))
+            .collect();
+        Self {
+            approved,
+            open,
+            held_at,
+            tally,
         }
-        let count = asked.len();
-        let mut kept = supply_floor::keep_above_floor(decider, context, asked).await;
-        kept.truncate(self.limit);
-        (count, kept)
     }
+}
+
+fn approved_in_turn<'a>(
+    req: &SessionLessonsRequest<'a>,
+    turn: Option<RequestId>,
+    lessons: &[&'a InjectableLesson],
+) -> Vec<&'a InjectableLesson> {
+    let mut bytes = APPROVED_BYTES;
+    supply_floor::approved_in_turn(req.session_id, turn, lessons)
+        .into_iter()
+        .filter(|lesson| req.audience.admits(lesson))
+        .filter(|lesson| !req.recall_injector_enabled || !req.snapshot.withholds_content(lesson))
+        .take(req.cfg.max_lessons_to_inject)
+        .take_while(|lesson| {
+            let left = bytes.checked_sub(lesson.text.len());
+            bytes = left.unwrap_or_default();
+            left.is_some()
+        })
+        .collect()
+}
+
+pub fn has_candidates(
+    snapshot: &LessonSnapshot,
+    session_id: &str,
+    project_id: Option<i64>,
+) -> bool {
+    !proxy_candidates(snapshot, session_id, project_id, false)
+        .0
+        .is_empty()
 }
 
 fn proxy_candidates<'a>(
@@ -139,54 +143,70 @@ pub async fn apply_session_lessons_counted(
     ask: &ConversationAsk,
     floor: Option<&Decider>,
 ) -> CountedLessons {
+    let own_lane = matches!(
+        req.turn_origin,
+        TurnOrigin::Primary | TurnOrigin::PrimaryFirst
+    );
+    if !req.cfg.inject_lessons || req.project_id.is_none() || !own_lane {
+        return CountedLessons::skipped();
+    }
+    let relevance = &req.snapshot.relevance;
+    relevance.want_state(req.session_id, &ask.query, &ask.newest_prompt);
+    if req.is_tool_loop
+        && !relevance.query_ready(req.session_id, &ask.query)
+        && !relevance.is_embedded(&ask.step)
+    {
+        return CountedLessons::skipped();
+    }
+    let Candidates {
+        approved,
+        open,
+        held_at,
+        mut tally,
+    } = Candidates::of(&req, ask.turn, floor.is_some());
     let SessionLessonsRequest {
         body_bytes,
         session_id,
-        project_id,
         is_tool_loop,
-        turn_origin,
         snapshot,
         cfg,
         recall_injector_enabled,
         request_id,
         push_deps,
         audience,
+        ..
     } = req;
-
-    if !cfg.inject_lessons || project_id.is_none() {
-        return CountedLessons::skipped();
-    }
-
-    if !matches!(turn_origin, TurnOrigin::Primary | TurnOrigin::PrimaryFirst) {
-        return CountedLessons::skipped();
-    }
-    let relevance = &snapshot.relevance;
-    relevance.want_state(session_id, &ask.query, &ask.newest_prompt);
-    let Some(cues) = Cues::ready(relevance, session_id, ask, is_tool_loop) else {
-        return CountedLessons::skipped();
-    };
-    let (candidates, mut tally) =
-        proxy_candidates(snapshot, session_id, project_id, floor.is_some());
     let selection = relevance.select_counted(
-        &candidates,
+        &open,
         Ask {
             session: session_id,
-            query: cues.query,
-            step: cues.step,
-            limit: cfg.max_lessons_to_inject,
+            query: &ask.query,
+            match_on: if is_tool_loop {
+                MatchOn::QueryOrStep {
+                    step: &ask.step,
+                    held_at: &held_at,
+                    words_alone: false,
+                }
+            } else {
+                MatchOn::Query
+            },
+            limit: cfg.max_lessons_to_inject - approved.len(),
             audience,
         },
     );
     tally.ranked(&selection);
-    let picked = Picked {
-        approved: supply_floor::approved_in_turn(session_id, &ask.query, &candidates),
-        chosen: selection.chosen,
-        limit: cfg.max_lessons_to_inject,
+    let moment = Moment::of(session_id, ask.turn, &selection.chosen);
+    let picked: Vec<_> = approved.into_iter().chain(selection.chosen).collect();
+    let asked = picked.len();
+    let all_lessons = match floor {
+        Some(decider) => {
+            let text = supply_floor::task_and_step(&ask.query, &ask.step);
+            let context =
+                supply_floor::Context::for_request(session_id, request_id, &text).at(moment);
+            supply_floor::keep_above_floor(decider, &context, picked).await
+        }
+        None => picked,
     };
-    let text = cues.told_to_jev();
-    let context =
-        supply_floor::Context::for_request(session_id, request_id, &text).in_turn(&ask.query);
-    let (asked, all_lessons) = picked.above(floor, &context).await;
     tally.jev_kept(asked, all_lessons.len());
     let reminder_text = build_session_lesson_reminder_text(
         session_id,

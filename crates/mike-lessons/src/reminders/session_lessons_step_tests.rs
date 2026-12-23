@@ -6,7 +6,7 @@ use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
 use super::session_lessons_stage::SessionLessonsStage;
-use super::stage_test_support::{StageCtxFixture, make_ctx};
+use super::stage_test_support::{StageCtxFixture, make_ctx, sample_request};
 use crate::extract::request::TurnOrigin;
 use crate::filter::FilterConfig;
 use crate::lesson_cache::marks::ChangeMark;
@@ -14,6 +14,8 @@ use crate::lesson_cache::relevance::VectorsKey;
 use crate::lesson_worker::LessonSnapshot;
 use crate::pipeline::{RequestStage, StageBody};
 use crate::state::AppState;
+use crate::store::models::RequestId;
+use crate::types::ToolCall;
 
 const PROJECT: i64 = 1;
 const PROMPT: &str = "tidy the release notes";
@@ -188,5 +190,33 @@ async fn session_lessons_stage_without_an_embedding_service_leaves_a_tool_step_u
     let step = tool_step("pkill -f \"herdr-app$\"");
     let sent = sent_after(&state, &snapshot, ("lesson-step-no-embedder", &step)).await?;
     assert_eq!(serde_json::from_str::<Value>(&sent)?, step);
+    Ok(())
+}
+
+#[tokio::test]
+async fn session_lessons_stage_continue_body_matches_the_captured_call_it_answers()
+-> anyhow::Result<()> {
+    let server = embedder().await;
+    let state = AppState::new(crate::config::ProxyConfig::for_tests_in_memory()).await?;
+    embed_through(&state, &server);
+    let snapshot = embedded_snapshot(&state).await;
+    let session = "lesson-step-continue";
+    let mut asked = sample_request(RequestId::next(), session);
+    asked.human_prompt = PROMPT.to_owned();
+    asked.turn_origin = "primary".to_owned();
+    asked.tool_calls = vec![ToolCall {
+        tool_id: "t1".to_owned(),
+        name: "Bash".to_owned(),
+        input_json: json!({"command": "pkill -f \"herdr-app$\""}).to_string(),
+        complete: true,
+    }];
+    state.store.write().await.insert(asked);
+    let answered = json!({"thread": {"type": "continue"}, "messages": [
+        {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "t1", "is_error": null, "content": "done"}
+        ]}
+    ]});
+    let sent = sent_after(&state, &snapshot, (session, &answered)).await?;
+    assert!(sent.contains(PKILL_LESSON), "{sent}");
     Ok(())
 }

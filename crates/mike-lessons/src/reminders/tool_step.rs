@@ -2,6 +2,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use serde_json::value::RawValue;
 
+use super::masked::masked;
 use super::session_lessons_query::{Conversation, Message};
 use crate::types::ToolCall;
 
@@ -30,8 +31,7 @@ struct Block<'a> {
     input: Option<Value>,
     #[serde(default)]
     tool_use_id: String,
-    #[serde(default)]
-    is_error: bool,
+    is_error: Option<bool>,
     #[serde(borrow)]
     content: Option<&'a RawValue>,
 }
@@ -78,8 +78,8 @@ pub fn call_text(name: &str, input: &Value) -> String {
     let told = TELLING_FIELDS
         .iter()
         .filter_map(|field| input.get(field)?.as_str())
-        .flat_map(str::split_whitespace);
-    let words: Vec<&str> = std::iter::once(name).chain(told).collect();
+        .map(masked);
+    let words: Vec<String> = std::iter::once(name.to_owned()).chain(told).collect();
     head(&words.join(" "), CALL_CHARS)
 }
 
@@ -143,7 +143,7 @@ fn results_in(message: &Message<'_>) -> Vec<ToolResult> {
         .map(|block| ToolResult {
             line: telling_line(&result_text(block.content)),
             call_id: block.tool_use_id,
-            failed: block.is_error,
+            failed: block.is_error.unwrap_or_default(),
         })
         .collect()
 }
@@ -184,7 +184,7 @@ fn telling_line(text: &str) -> String {
         })
         .find(|line| !line.is_empty() && !is_exit_code(line))
         .unwrap_or_default();
-    head(line, RESULT_CHARS)
+    head(&masked(line), RESULT_CHARS)
 }
 
 fn is_exit_code(line: &str) -> bool {

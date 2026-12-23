@@ -6,7 +6,9 @@ use tokio::sync::Mutex;
 
 use super::holdings::SessionHoldings;
 use super::marks::{ChangeMark, LessonOutcome};
+use super::match_on::{Cue, MatchOn, terms};
 use super::outcome;
+use super::query_vectors::{CAPACITY as QUERY_CAPACITY, QueryVectors};
 use super::situation::{
     LessonSituation, Placed, SessionStates, SituationCall, Situations, WantedState, mean_state,
     place,
@@ -21,7 +23,6 @@ mod relevance_tests;
 #[path = "relevance_situation_tests.rs"]
 mod relevance_situation_tests;
 
-const QUERY_CAPACITY: usize = 128;
 const EMBEDS_PER_PASS: usize = 8;
 const MAX_QUERY_BYTES: usize = 8192;
 const ABSOLUTE_FLOOR: f32 = 0.05;
@@ -38,7 +39,7 @@ pub struct LessonRelevance {
 struct State {
     model: String,
     pending: VecDeque<(String, String, String)>,
-    queries: HashMap<String, Vec<f32>>,
+    queries: QueryVectors,
     documents: HashMap<i64, Vec<f32>>,
     vectors_key: Option<VectorsKey>,
     outcomes: outcome::Outcomes,
@@ -55,6 +56,7 @@ pub struct Pending {
 #[derive(Debug, Default)]
 pub struct Selection<'a> {
     pub chosen: Vec<&'a InjectableLesson>,
+    pub held_back: usize,
     pub below_floor: usize,
     pub situation_held: usize,
     pub over_budget: usize,
@@ -94,23 +96,9 @@ impl SessionAudience {
 pub struct Ask<'q> {
     pub session: &'q str,
     pub query: &'q str,
-    pub step: &'q str,
+    pub match_on: MatchOn<'q>,
     pub limit: usize,
     pub audience: SessionAudience,
-}
-
-struct Cue {
-    key: String,
-    weights: HashMap<String, f32>,
-}
-
-impl Cue {
-    fn new(text: &str, documents: &[HashSet<String>]) -> Self {
-        Self {
-            key: fingerprint(text),
-            weights: query_weights(&terms(text), documents),
-        }
-    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -141,7 +129,7 @@ impl LessonRelevance {
         let Ask {
             session,
             query,
-            step,
+            match_on,
             limit,
             audience,
         } = ask;
@@ -150,16 +138,13 @@ impl LessonRelevance {
         if let Some(state) = state.as_mut() {
             queue_query(state, session, &key, query);
         }
+        let vectors = state.as_deref().map(|state| &state.queries);
         let documents: Vec<_> = lessons.iter().map(|lesson| terms(&lesson.text)).collect();
-        let cues: Vec<Cue> = [query, step]
-            .into_iter()
-            .filter(|text| !text.is_empty())
-            .map(|text| Cue::new(text, &documents))
-            .collect();
-        let semantic_ready = !cues.is_empty()
-            && state
-                .as_deref()
-                .is_some_and(|state| cues.iter().all(|cue| state.queries.contains_key(&cue.key)));
+        let cues = match_on.cues(query, vectors, &documents);
+        if cues.is_empty() && !matches!(match_on, MatchOn::Query) {
+            return Selection::default();
+        }
+        let semantic_ready = !cues.is_empty() && cues.iter().all(|cue| cue.is_embedded(vectors));
         let mut ranked: Vec<_> = lessons
             .iter()
             .copied()
@@ -168,6 +153,8 @@ impl LessonRelevance {
             .filter(|lesson| !self.holdings.holds(session, lesson.id, lesson.revision))
             .map(|lesson| (lesson, score(state.as_deref(), &cues, lesson)))
             .collect();
+        let considered = ranked.len();
+        ranked.retain(|(lesson, relevance)| !match_on.holds_back(lesson.id, *relevance));
         ranked.sort_by(|a, b| b.1.total_cmp(&a.1));
         let floor = supply_floor(&cues, &ranked);
         let best_score = ranked.first().map(|(_, relevance)| *relevance);
@@ -182,6 +169,7 @@ impl LessonRelevance {
         let chosen = within_budget(&placed, limit);
         super::scores::remember_chosen(session, &chosen);
         Selection {
+            held_back: considered - ranked.len(),
             below_floor: ranked.len() - above.len(),
             situation_held: above.len() - placed.len(),
             over_budget: placed.len() - chosen.len(),
@@ -198,7 +186,7 @@ impl LessonRelevance {
         };
         let key = fingerprint(query);
         queue_query(&mut state, session, &key, query);
-        state.queries.contains_key(&key)
+        state.queries.contains(&key)
     }
 
     pub fn is_embedded(&self, text: &str) -> bool {
@@ -206,12 +194,12 @@ impl LessonRelevance {
             && self
                 .state
                 .try_lock()
-                .is_ok_and(|state| state.queries.contains_key(&fingerprint(text)))
+                .is_ok_and(|state| state.queries.contains(&fingerprint(text)))
     }
 
     pub async fn query_to_embed(&self, query: &str) -> Option<(String, String)> {
         let key = fingerprint(query);
-        if query.is_empty() || self.state.lock().await.queries.contains_key(&key) {
+        if query.is_empty() || self.state.lock().await.queries.touch(&key) {
             return None;
         }
         Some((key, newest_chunks(query)))
@@ -320,11 +308,6 @@ impl LessonRelevance {
         if current_model != model {
             return false;
         }
-        if state.queries.len() >= QUERY_CAPACITY
-            && let Some(oldest) = state.queries.keys().next().cloned()
-        {
-            state.queries.remove(&oldest);
-        }
         state.queries.insert(key, vector);
         true
     }
@@ -332,7 +315,7 @@ impl LessonRelevance {
 
 fn queue_query(state: &mut State, session: &str, key: &str, query: &str) {
     if query.is_empty()
-        || state.queries.contains_key(key)
+        || state.queries.touch(key)
         || state.pending.iter().any(|(_, pending, _)| pending == key)
         || state.pending.len() >= QUERY_CAPACITY
     {
@@ -395,33 +378,6 @@ pub(super) fn fingerprint(text: &str) -> String {
     Sha256::digest(text.as_bytes())
         .iter()
         .map(|byte| format!("{byte:02x}"))
-        .collect()
-}
-
-fn terms(text: &str) -> HashSet<String> {
-    text.split(|c: char| !c.is_alphanumeric())
-        .filter(|word| word.len() > 2)
-        .map(str::to_lowercase)
-        .filter(|word| {
-            !matches!(
-                word.as_str(),
-                "the" | "and" | "for" | "that" | "this" | "with" | "you" | "are"
-            )
-        })
-        .collect()
-}
-
-fn query_weights(query: &HashSet<String>, documents: &[HashSet<String>]) -> HashMap<String, f32> {
-    query
-        .iter()
-        .map(|word| {
-            let frequency = documents
-                .iter()
-                .filter(|words| words.contains(word))
-                .count();
-            let weight = ((documents.len() as f32 + 1.0) / (frequency as f32 + 1.0)).ln() + 0.1;
-            (word.clone(), weight)
-        })
         .collect()
 }
 

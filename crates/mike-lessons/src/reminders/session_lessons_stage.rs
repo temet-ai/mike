@@ -8,7 +8,9 @@ use crate::lesson_delivery::holdings::spawn_record_holdings;
 use crate::lesson_delivery::supply_tally::spawn_record_supply;
 use crate::lesson_worker::relevance::embed_step_now;
 use crate::pipeline::{RequestStage, StageBody, StageContext, is_session_own_lane};
-use crate::reminders::session_lessons::{SessionLessonsRequest, apply_session_lessons_counted};
+use crate::reminders::session_lessons::{
+    SessionLessonsRequest, apply_session_lessons_counted, has_candidates,
+};
 use crate::reminders::session_lessons_query::{Steps, captured, conversation_ask};
 use crate::reminders::stage::{StageManifestCodes, record_outcome_without_body_change};
 use crate::reminders::{RemindersConfig, RemindersOutcome};
@@ -128,7 +130,11 @@ impl RequestStage for SessionLessonsStage {
             .decider(crate::reminders::supply_floor::POINT)
             .map(crate::llm::decisions::point::Decider::inline);
         let ask = conversation_ask(body.body(), &captured(ctx).await, Steps::Newest);
-        if ctx.is_tool_loop && ctx.project_id.is_some() {
+        let project = ctx.project_id;
+        if ctx.is_tool_loop
+            && project.is_some()
+            && has_candidates(ctx.lesson_snapshot, ctx.session_id, project)
+        {
             embed_step_now(
                 &ctx.lesson_snapshot.relevance,
                 &ctx.state.embedding_service,

@@ -62,7 +62,7 @@ fn ranker_scores_reach_the_supply_record_of_the_session_that_was_ranked() {
         crate::lesson_cache::Ask {
             session,
             query: "cache",
-            step: "",
+            match_on: crate::lesson_cache::MatchOn::Query,
             limit: 1,
             audience: crate::lesson_cache::SessionAudience::Operator,
         },
@@ -112,7 +112,7 @@ async fn chosen_in_state(session: &str, lessons: &[InjectableLesson]) -> bool {
         Ask {
             session,
             query: "cache",
-            step: "",
+            match_on: crate::lesson_cache::MatchOn::Query,
             limit: 2,
             audience: SessionAudience::Operator,
         },
