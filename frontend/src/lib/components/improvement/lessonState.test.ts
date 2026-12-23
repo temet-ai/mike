@@ -57,12 +57,20 @@ describe('stateLine', () => {
 });
 
 describe('supplyLine', () => {
+	const NEXT_MORNING = new Date('2026-12-23T06:00:00Z');
+
 	it('counts sessions and judged uses, and says from how many the effect is shown', () => {
-		expect(supplyLine(LESSON_DETAIL_FROM_FINDS)).toMatch(
-			/^Sent to 1 session since \d+ Dec( \d{4})?, \d\d:\d\d, with 0 judged uses\. Its effect on the project shows once 20 turns from the 14 days before and 20 from the 14 days after are judged; so far 36 and 2\.$/
+		expect(supplyLine(LESSON_DETAIL_FROM_FINDS, NEXT_MORNING)).toMatch(
+			/^Sent to 1 session since \d+ Dec, \d\d:\d\d, with 0 judged uses\. Its effect on the project shows once 20 turns from the 14 days before and 20 from the 14 days after are judged; so far 36 and 2\.$/
 		);
-		expect(supplyLine({ ...LESSON_DETAIL_FROM_FINDS, effect: { status: 'not_computed' } })).toMatch(
-			/; none counted yet\.$/
+		expect(
+			supplyLine({ ...LESSON_DETAIL_FROM_FINDS, effect: { status: 'not_computed' } }, NEXT_MORNING)
+		).toMatch(/; none counted yet\.$/);
+	});
+
+	it('promises no effect once the days it is measured over have passed', () => {
+		expect(supplyLine(LESSON_DETAIL_FROM_FINDS, new Date('2027-01-06T06:00:00Z'))).toMatch(
+			/Too few turns were judged to show its effect on the project: 36 from the 14 days before and 2 from the 14 days after, and it takes 20 of each\.$/
 		);
 	});
 

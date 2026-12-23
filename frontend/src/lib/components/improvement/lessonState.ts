@@ -90,12 +90,20 @@ function counted(n: number, one: string): string {
 	return `${n} ${one}${n === 1 ? '' : 's'}`;
 }
 
+function windowIsOver(lesson: Supplied, now: Date): boolean {
+	if (lesson.wentLiveAt === null) return false;
+	return now.getTime() - Date.parse(lesson.wentLiveAt) > lesson.measuredDays * 86_400_000;
+}
+
 /** How far the lesson has come since it went live, and from how many on its effect is shown. */
-export function supplyLine(lesson: Supplied): string {
-	const since = formatDayClock(lesson.wentLiveAt);
+export function supplyLine(lesson: Supplied, now: Date = new Date()): string {
+	const since = formatDayClock(lesson.wentLiveAt, now);
 	const sent = `Sent to ${counted(lesson.sessionCount, 'session')}${since ? ` since ${since}` : ''}, with ${counted(lesson.outcomes.judged, 'judged use')}.`;
 	const { effect, measuredFrom, measuredDays, retirement } = lesson;
 	if (effect?.status === 'measured' || retirement !== null) return sent;
+	if (effect?.status === 'not_enough_data' && windowIsOver(lesson, now)) {
+		return `${sent} Too few turns were judged to show its effect on the project: ${effect.nBefore} from the ${measuredDays} days before and ${effect.nAfter} from the ${measuredDays} days after, and it takes ${measuredFrom} of each.`;
+	}
 	const soFar =
 		effect?.status === 'not_enough_data'
 			? `so far ${effect.nBefore} and ${effect.nAfter}`

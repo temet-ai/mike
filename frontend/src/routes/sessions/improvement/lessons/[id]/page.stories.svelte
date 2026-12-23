@@ -27,6 +27,12 @@
 		casesLeftOut: 3
 	};
 
+	/** Live for some hours, whatever the day: what the page says changes once 14 days have passed. */
+	const LIVE_SINCE_LAST_NIGHT: LessonDetail = {
+		...LESSON_DETAIL_FROM_FINDS,
+		wentLiveAt: new Date(Date.now() - 8 * 3_600_000).toISOString()
+	};
+
 	const RAW_TIME = /\d{4}-\d\d-\d\dT\d\d:/;
 
 	async function expectWrittenForPeople(page: HTMLElement): Promise<void> {
@@ -181,7 +187,7 @@
 
 <Story
 	name="Six finds"
-	args={{ data: pageOf(LESSON_DETAIL_FROM_FINDS) }}
+	args={{ data: pageOf(LIVE_SINCE_LAST_NIGHT) }}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await expect(canvas.getByText(/^Left out 6 times · proposed by the judge/)).toBeInTheDocument();
@@ -202,7 +208,7 @@
 		await expect(cases.getAllByText('What it had said when it was done')).toHaveLength(6);
 		await expect(cases.getByText(/The pictures do not show the button\.$/)).toBeInTheDocument();
 
-		const live = formatDayClock(LESSON_DETAIL_FROM_FINDS.wentLiveAt);
+		const live = formatDayClock(LIVE_SINCE_LAST_NIGHT.wentLiveAt);
 		await expect(canvas.getByTestId('lesson-supply')).toHaveTextContent(
 			`Sent to 1 session since ${live}, with 0 judged uses. Its effect on the project shows once 20 turns from the 14 days before and 20 from the 14 days after are judged; so far 36 and 2.`
 		);
