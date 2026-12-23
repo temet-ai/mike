@@ -304,6 +304,13 @@ eq "restart registers a loaded service again instead of kickstarting it" "print 
 eq "restart loads a service that stop unloaded" "print bootstrap rc=0" "$(launch_case no managed_service_restart)"
 eq "restart retries bootstrap while the old process is still exiting" "print bootout bootstrap bootstrap bootstrap rc=0" "$(launch_case yes managed_service_restart 2)"
 eq "restart fails when bootstrap never succeeds" "rc=1" "$(launch_case yes managed_service_restart 99 | sed 's/.* //')"
+exit_case() {   # $1 = what plutil prints for ExitTimeOut, empty when the file has none
+    ( printf '#!/bin/sh\n[ -n "%s" ] && echo "%s"\n' "$1" "$1" >"$launch_stub/plutil"; chmod +x "$launch_stub/plutil"
+      export PATH="$launch_stub:$PATH" HOME="$scratch/home" MANAGED_SERVICE_PLATFORM=launchd
+      managed_service_exit_seconds proxy )
+}
+eq "restart waits as long as the job's file lets it end" "80" "$(exit_case 80)"
+eq "restart takes launchd's own 20 s when the file names none" "20" "$(exit_case "")"
 eq "stop unloads a loaded service so launchd does not bring it back" "print bootout rc=0" "$(launch_case yes managed_service_stop)"
 eq "stop leaves an unloaded service alone" "print rc=0" "$(launch_case no managed_service_stop)"
 pins_case() {   # $1 = the job's properties; prints yes when the job pins its program

@@ -8,7 +8,7 @@ use super::fixture::{Fixture, Placed};
 use super::missed::MissedSession;
 use super::refresh::{self, Checkpoint, PROJECT_LOCATIONS};
 use crate::change_feed::ChangeFeed;
-use crate::store::persistence::session_tree::tree_fixture::registration;
+use crate::store::persistence::session_tree::tree_fixture::{Repo, registration};
 use crate::workspace::git_repo_test_support::write_repository;
 
 fn at(project_id: i64, location: Uuid) -> Placed {
@@ -197,6 +197,29 @@ async fn stored_session_in_a_repository_without_a_remote_or_in_a_temporary_folde
     for session in [no_remote, in_clone] {
         assert_eq!(fx.placed(session).await?, nowhere(&fx));
     }
+    fx.db.cleanup().await
+}
+
+#[tokio::test]
+async fn stored_session_in_an_eval_worktree_is_placed_in_its_repositorys_project()
+-> anyhow::Result<()> {
+    let fx = Fixture::shared().await?;
+    let repo = Repo::new()?;
+    let project = fx.project("evaluated").await?;
+    fx.location(project, &repo.root()).await?;
+    let home = tempfile::tempdir_in("/var/tmp")?;
+    let state = home.path().join(".local/state/temet-work-eval/state");
+    let worktree = repo.add_worktree(&state.join("worktrees/atlas/1"))?;
+    let clone = repo.clone_to(&state.join("readers/atlas"))?;
+    let in_worktree = old_session(&fx, &worktree).await?;
+    let in_clone = old_session(&fx, &clone).await?;
+
+    fx.handle.place_missed_sessions(None).await?;
+
+    let own = fx.handle.location_at(fx.machine, &worktree).await?;
+    let own = own.ok_or_else(|| anyhow::anyhow!("the eval worktree has no location"))?;
+    assert_eq!(fx.placed(in_worktree).await?, at(project, own));
+    assert_eq!(fx.placed(in_clone).await?, nowhere(&fx));
     fx.db.cleanup().await
 }
 

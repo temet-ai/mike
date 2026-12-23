@@ -177,6 +177,8 @@ two together.
 | `projects.deepest_location(machine uuid, path text, floor text DEFAULT NULL)` | `uuid` | The deepest live location on the machine that holds the path, matched on path-component boundaries (`/repo-two` is not under `/repo`). A `machine:` home matches only its exact root, and so does a container location, unless it is a repository's (`origin_url` is not NULL, `20261231217000`, #891). Never shallower than `floor`. Ties: deepest first, then `location_uuid` |
 | `projects.location_holds_projects(location uuid)` | `boolean` | Whether a live location of another project (after merges) sits strictly below this one on the same machine, or the location is a folder of repositories (`repository_origins` is not NULL, `20261231215000`, #884); a container. Derived, never stored |
 | `projects.folder_holds_projects(machine uuid, folder text)` | `boolean` | Whether a live location of a project other than a machine home sits at or below the folder. The machine-home placement refuses such folders. The location of a folder of repositories does not count (`20261231215000`, #884) |
+| `projects.is_transient_folder(path text)` | `boolean` | Whether the path is a scratch or state folder, which never becomes a location: the SQL twin of `is_transient_folder` in `project_state/transient.rs`, NULL for a NULL path (`20261231221100`, #733). `transient_predicate_matches_breakdown_sql` holds the two together |
+| `projects.home_takes_folder(path text)` | `boolean` | Whether the machine's home project may take a session in this folder: not a transient folder, and not a worktree of temet-work's eval runs (`20261231221100`, #733). The SQL twin of `home_takes_folder` in `project_state/transient.rs` |
 | `projects.session_is_automatic(resolution text, location uuid)` | `boolean` | Whether a session may be re-placed: any resolution but `operator` (`20261219100007`; the location argument is unused) |
 | `projects.claude_project_dir(root text)` | `text` | Claude Code's folder name for a checkout under `<claude home>/projects`: every character that is not an ASCII letter or digit becomes `-` |
 | `projects.sentinel_id()` | `bigint` | The id of the `(no project)` sentinel, read by path |
@@ -2709,6 +2711,7 @@ worker closes a still-running job from the last line of its output file
 - `idx_work_items_session_launched`: `(session_id, launched_at)` (BTree)
 - `idx_work_items_task_id`: `task_id` (BTree)
 - `idx_work_items_running`: `session_id WHERE state = 'running'` (BTree partial)
+- `idx_work_items_process_startup_session`: `agents.process_startup_session(output_path) WHERE` not null (BTree partial) — the sessions one process has run, by the session id in the folder of their background tasks (`20261231221000_search_events_keep_the_callers_id.sql`, #831)
 
 ---
 
@@ -4140,15 +4143,18 @@ Added in `20261109140000_search_events.sql`; `20261110120000_search_events_conve
 widened the `tool` check to the four tools below. One row per `search_project_knowledge`,
 `recall_similar_turns`, `search_session_content` or `find_text` call, written after the answer is built by a
 task spawned on `AppState.tracker` (`search_events/record.rs` and `search_events/lookups.rs`; SQL
-`store/persistence/search_events/record.sql`). The
-`search_events` worker (`search_events/worker.rs`, lease role `search_events_used`) fills the used columns
-with `store/persistence/search_events/mark_used.sql`. Deleting a session deletes its events.
+`store/persistence/search_events/record.sql`), which then sets the asking session and request
+(`store/persistence/search_events/attribute_callers.sql`). The
+`search_events` worker (`search_events/worker.rs`, lease role `search_events_used`) attributes open rows again
+and fills the used columns with `store/persistence/search_events/mark_used.sql`. Deleting a session deletes the events attributed
+to it; one whose asking session is not known stays.
 
 | Column | Type | Purpose |
 |---|---|---|
 | `id` | `BIGINT GENERATED ALWAYS AS IDENTITY` | Primary key |
-| `session_id` | `BIGINT NULL` | FK → `sessions.sessions(id)` ON DELETE CASCADE; NULL when the caller sent no session id or the id is unknown |
-| `request_id` | `BIGINT NULL` | FK → `requests.requests(id)` ON DELETE SET NULL; the request whose response emitted the calling `tools.uses` row, else the session's newest request |
+| `caller_session_uuid` | `UUID NULL` | The session id the caller sent: the one its process started with, which is not the asking session after a resume (`20261231221000_search_events_keep_the_callers_id.sql`, #831) |
+| `session_id` | `BIGINT NULL` | FK → `sessions.sessions(id)` ON DELETE CASCADE; the session that asked, worked out by `search_events/attribute_callers.sql`; NULL while none is known |
+| `request_id` | `BIGINT NULL` | FK → `requests.requests(id)` ON DELETE SET NULL; the request whose response emitted the calling `tools.uses` row, else the newest request of the process's sessions that ran in the 10 minutes before the search |
 | `tool` | `TEXT NOT NULL` | CHECK `IN ('search_project_knowledge', 'recall_similar_turns', 'search_session_content', 'find_text')` |
 | `query` | `TEXT NOT NULL` | The query as sent, `''` when browsing; the needle for `find_text` |
 | `kind_filter` | `TEXT NULL` | The `kind` argument of a knowledge search |
@@ -4157,12 +4163,14 @@ with `store/persistence/search_events/mark_used.sql`. Deleting a session deletes
 | `used_references` | `TEXT[] NOT NULL DEFAULT '{}'` | Returned references the same session read with `read_project_knowledge` or `get_operator_turn`, or named in a turn's final reply, from the request after the search through the fifth following operator turn; a returned `session:<uuid>` or `request:<id>` counts when a later call names that session id or request id |
 | `used_checked_at` | `TIMESTAMPTZ NULL` | When the worker last evaluated the row; open rows are taken oldest-checked first |
 | `used_final_at` | `TIMESTAMPTZ NULL` | Set when the five following turns have closed or the row is a day old; the used columns no longer change |
-| `created_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
+| `created_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | When the search was asked, before it ran |
 
 **Indexes:**
 - `idx_search_events_session`: `session_id WHERE session_id IS NOT NULL` (BTree partial) — the cascade from `sessions.sessions`
 - `idx_search_events_request`: `request_id WHERE request_id IS NOT NULL` (BTree partial) — the `SET NULL` from `requests.requests`
 - `idx_search_events_open`: `(used_checked_at NULLS FIRST, created_at) WHERE used_final_at IS NULL AND session_id IS NOT NULL AND request_id IS NOT NULL` (BTree partial) — the worker's batch
+- `idx_search_events_unsettled`: `created_at WHERE used_final_at IS NULL` (BTree partial) — the open rows whose session is worked out again
+- `idx_search_events_caller`: `(caller_session_uuid, created_at) WHERE caller_session_uuid IS NOT NULL` (BTree partial) — which lookup a captured call belongs to
 
 ---
 
@@ -4810,8 +4818,8 @@ Added in migration `20261014240000_skill_live_outcomes.sql` (mike#613). How a sk
 promoter shipped has done in real use: one row per project, skill folder and shipment. The
 promoter (`crates/mike-lessons/src/lesson_promotion/`) measures each skill it owns in its
 ledger (`~/.local/state/mike-learning-promotion/skill-installs.json`, matched by project uuid and
-folder, not by name alone) on every run and posts the numbers to
-`POST /api/learning/skill-outcomes`. A load is a `Skill` tool use of the folder in the project
+folder, not by name alone) on every run and stores the numbers
+itself; `POST /api/learning/skill-outcomes` stores the same rows and has no caller now. A load is a `Skill` tool use of the folder in the project
 since `window_start` (the shipment day, at most 30 days back). A loaded turn is a genuine operator
 turn with a request that carried a load; it is judged when its `memory.operator_turns.reaction` is
 `accepted`, `corrected` or `redirected`. The base counts are the same over all of the project's
@@ -4939,9 +4947,8 @@ folder, which deletes the row. Read and written by `store/persistence/lessons/sk
 ### `memory.skill_installs`
 
 Added in `20261014210000_skill_review_controls.sql`. What the learning promoter last wrote into project
-checkouts on each machine, reported by the promoter at the end of every run through
-`POST /api/skills/installs` (`store/persistence/lessons/skill_review_writes.rs`; each report replaces that
-machine's rows): the `SKILL.md` path, the draft it came from (NULL for the generated skill), when it was
+checkouts on each machine, written by the promoter at the end of every run
+(`store/persistence/lessons/skill_review_writes.rs`; each report replaces that machine's rows): the `SKILL.md` path, the draft it came from (NULL for the generated skill), when it was
 first written and, once removed, when and why. `lessons/skill_coverage.sql` uses the live rows to decide
 which `skill`-placed lessons a shipped skill already covers (lessons at or below the install's
 `lesson_watermark` whose topic slug matches the folder). Read by the Skills page (`skill_review.rs`).
@@ -4983,8 +4990,8 @@ an accepted proposal into a rule or agent file yet; the page shows the file and 
 
 Added in migration `20261014210000_skill_review_controls.sql`, for the Skills page (`/skills`,
 routes under `/api/skills` in `crates/mike-lessons/src/api/skills/`). The learning promoter
-(`mike learning promote`) reads the first three and writes the fourth through
-`POST /api/skills/installs`.
+(`mike learning promote`) reads the first three and writes the fourth itself
+(`lesson_promotion/publish.rs`); `POST /api/skills/installs` writes the same rows and has no caller now.
 
 `memory.skill_drafts` gains four columns: `review` (`approved` or `rejected`, the user's decision,
 NULL when undecided), `reviewed_at`, `edited_at`, and `authored_skill_md` (the author pass's text,
@@ -7246,7 +7253,7 @@ its turn. Owned by the fleet crate (`store/persistence/conditions/`); the `condi
 | `machine_uuid` | `UUID NOT NULL` | the machine whose worker evaluates and fires it; no FK |
 | `created_by_session` | `UUID NULL` | the registering session (soft reference) |
 | `project_id` | `BIGINT NULL` | FK to `projects.projects(id)` ON DELETE CASCADE; set from the session or `project` |
-| `thread_slug` | `TEXT NULL` | work thread whose state is added to the delivered text |
+| `thread_slug` | `TEXT NULL` | work thread whose state is added to the delivered text; a project merge moves it with `project_id` and follows a thread the merge renamed |
 | `kind` | `TEXT NOT NULL` | CHECK in `time`, `session_turn_ended`, `session_ended`, `fleet_event`, `sql` |
 | `spec` | `JSONB NOT NULL DEFAULT '{}'` | the kind's parameters, decoded whole in Rust |
 | `not_before` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | evaluated from here; earlier events do not count |
@@ -7363,7 +7370,7 @@ parse still gets a row rather than vanishing. `project_merge.rs` moves threads w
 |---|---|---|
 | `id` | `BIGINT GENERATED ALWAYS AS IDENTITY` | Primary key |
 | `project_id` | `BIGINT NOT NULL` | FK → `projects.projects(id)` ON DELETE CASCADE |
-| `slug` | `TEXT NOT NULL` | The thread's name in routes and tools; unique per project; CHECK not blank |
+| `slug` | `TEXT NOT NULL` | The thread's name in routes and tools; unique per project; CHECK not blank. A project merge moves a thread whose slug the surviving project already uses as `<slug>-merged-<id>` (`project_merge.rs`) |
 | `title` | `TEXT NULL` | |
 | `status` | `TEXT NULL` | CHECK `IN ('active', 'implementing', 'review', 'parked', 'done')` (`20261111170900` mapped `complete` to `done` and `in-progress` to `implementing`; the import maps them the same way) |
 | `branch` | `TEXT NULL` | |

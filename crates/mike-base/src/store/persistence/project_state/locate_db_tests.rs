@@ -316,15 +316,13 @@ async fn add_location_transient_root_is_refused() -> anyhow::Result<()> {
             .await?;
     assert_eq!(count, 0);
 
-    let kept = fx
-        .handle
-        .add_location(
-            project,
-            fx.machine,
-            "/home/u/.local/state/temet-work/worktrees/x",
-        )
-        .await?;
-    assert!(matches!(kept, AddedLocation::Added(_)));
+    for root in [
+        "/home/u/.local/state/temet-work/worktrees/x",
+        "/home/u/.local/state/temet-work-eval/state/worktrees/x/1",
+    ] {
+        let kept = fx.handle.add_location(project, fx.machine, root).await?;
+        assert!(matches!(kept, AddedLocation::Added(_)), "{root}: {kept:?}");
+    }
     Ok(())
 }
 

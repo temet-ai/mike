@@ -1,6 +1,7 @@
 use crate::store::persistence::knowledge_repo::KnowledgePersist as _;
 use std::sync::atomic::{AtomicI32, Ordering};
 
+use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -100,7 +101,17 @@ impl Fixture {
 
     pub async fn record(
         &self,
-        session: Option<Uuid>,
+        caller: Option<Uuid>,
+        query: &str,
+        references: &[&str],
+    ) -> anyhow::Result<i64> {
+        self.record_asked((caller, Utc::now()), query, references)
+            .await
+    }
+
+    pub async fn record_asked(
+        &self,
+        (caller, asked_at): (Option<Uuid>, DateTime<Utc>),
         query: &str,
         references: &[&str],
     ) -> anyhow::Result<i64> {
@@ -114,7 +125,8 @@ impl Fixture {
             .handle
             .knowledge()
             .record_search_event(&NewSearchEvent {
-                session,
+                caller,
+                asked_at,
                 tool: "search_project_knowledge",
                 query,
                 kind_filter: None,
@@ -134,7 +146,8 @@ impl Fixture {
             .handle
             .knowledge()
             .record_search_event(&NewSearchEvent {
-                session: Some(self.session),
+                caller: Some(self.session),
+                asked_at: Utc::now(),
                 tool,
                 query,
                 kind_filter: None,
