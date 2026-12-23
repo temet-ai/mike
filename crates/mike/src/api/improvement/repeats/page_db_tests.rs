@@ -21,8 +21,8 @@ const ASIDE: [f32; 4] = [0.8, 0.0, 0.6, 0.0];
 
 #[derive(Default)]
 pub(super) struct Model {
-    after: Duration,
-    refuses: Option<&'static str>,
+    pub(super) after: Duration,
+    pub(super) refuses: Option<&'static str>,
     pub(super) fails_on: Option<&'static str>,
 }
 
