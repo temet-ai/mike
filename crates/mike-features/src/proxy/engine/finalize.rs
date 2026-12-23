@@ -155,7 +155,7 @@ async fn confirm_reminder_deliveries(
     let db_request_id = request_id.as_u64() as i64;
     let delivered = injected_reminders.take_delivered(|reminder| {
         status.is_success()
-            && crate::reminders::appender::payload_present_in_last_user_message(
+            && crate::reminders::appender::payload_present_in_new_user_messages(
                 &forwarded_bytes,
                 &reminder.payload,
             )

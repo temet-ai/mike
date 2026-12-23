@@ -4,6 +4,7 @@ use super::carried::CarriedReminders;
 use crate::extract::signals::RequestSignals;
 use crate::feature_toggles::ResolvedToggles;
 use crate::injected_replay::attempts::AwaitedAnswer;
+use crate::injected_replay::{RecordKey, RequestReplay};
 use crate::pipeline;
 use crate::state::AppState;
 use crate::steerer;
@@ -85,7 +86,7 @@ pub async fn run_mutation_stages(params: MutationStageParams<'_>) -> MutationOut
     let project_id = place.map(|place| place.project_id);
     let lane = replay_lane(state, signals, project_id);
     body.stamp_state(super::state_stamp::current(state, session_id));
-    let mut replay = crate::injected_replay::replay_into(&state.injected_replay, &lane, &mut body);
+    let replay = crate::injected_replay::replay_into(&state.injected_replay, &lane, &mut body);
     let after_replay = body.body().clone();
     let stage_ctx = pipeline::StageContext {
         state,
@@ -135,13 +136,8 @@ pub async fn run_mutation_stages(params: MutationStageParams<'_>) -> MutationOut
         };
         steerer::stage::drain(state, session_id, turn_origin, &mut bk, &mut manifest).await
     };
-    let recorded_at = (post_filter_body != after_replay)
-        .then(|| {
-            let bodies = (original.as_ref(), post_filter_body.as_ref());
-            replay.capture(&state.injected_replay, &lane, bodies, &reply)
-        })
-        .flatten();
-    crate::injected_replay::store::persist(state, &lane, replay.changes);
+    let bodies = [&original, &after_replay, &post_filter_body];
+    let (recorded_at, awaited_answer) = record_replay(state, &lane, replay, bodies, &reply);
     let injected_reminders = CarriedReminders::new(state, session_id, drained, recorded_at);
 
     let mut body = pipeline::StageBody::from_parts(pipeline::StageBodyParts {
@@ -165,7 +161,23 @@ pub async fn run_mutation_stages(params: MutationStageParams<'_>) -> MutationOut
         injected: parts.injected,
         manifest: parts.manifest,
         injected_reminders,
-        awaited_answer: replay.awaited_answer,
+        awaited_answer,
         held,
     }
+}
+
+fn record_replay(
+    state: &AppState,
+    lane: &str,
+    mut replay: RequestReplay,
+    [original, replayed, sent]: [&Bytes; 3],
+    reply: &crate::conversation::ContinuedReply,
+) -> (Option<RecordKey>, Option<AwaitedAnswer>) {
+    let recorded_at = if sent == replayed {
+        None
+    } else {
+        replay.capture(&state.injected_replay, lane, (original, sent), reply)
+    };
+    crate::injected_replay::store::persist(state, lane, replay.changes);
+    (recorded_at, replay.awaited_answer)
 }

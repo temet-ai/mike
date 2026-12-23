@@ -353,6 +353,14 @@ fn make_room(session: &str) {
     }
 }
 
+pub fn release(session: &str, block_text: &str) {
+    let keys = scan::blocks_in(block_text);
+    sent::remove(session, &keys);
+    if let Some(mut epoch) = EPOCHS.get_mut(session) {
+        epoch.held.retain(|key, _| !keys.contains(key));
+    }
+}
+
 pub fn holds(session: &str, key: &BlockKey) -> Option<bool> {
     if sent::contains(session, key) {
         return Some(true);

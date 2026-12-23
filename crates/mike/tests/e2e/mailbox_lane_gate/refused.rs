@@ -19,6 +19,7 @@ enum Step {
     Turn(&'static str),
 }
 
+#[derive(Default)]
 struct Played {
     answered: Vec<bool>,
     bodies: Vec<String>,
@@ -31,6 +32,37 @@ impl Played {
             .iter()
             .map(|body| body.matches(text).count())
             .collect()
+    }
+}
+
+struct Table {
+    client: reqwest::Client,
+    proxy: String,
+    inspect: String,
+    pool: sqlx::PgPool,
+    session: uuid::Uuid,
+    mails: Vec<uuid::Uuid>,
+    played: Played,
+}
+
+impl Table {
+    async fn take(&mut self, step: &Step) -> anyhow::Result<()> {
+        let (client, pool) = (&self.client, &self.pool);
+        match step {
+            Step::Mail(text) => self.mails.push(
+                queue_mailbox_message(client, &self.inspect, pool, self.session, text).await?,
+            ),
+            Step::Turn(text) => {
+                let id = self.session.to_string();
+                let sent = send_request(client, &self.proxy, &id, &primary_body(text)).await;
+                self.played.answered.push(sent.is_ok());
+                if let Some(mail) = self.mails.first() {
+                    let state = mailbox_redelivery_state(pool, *mail).await?;
+                    self.played.first_mail.push(state);
+                }
+            }
+        }
+        Ok(())
     }
 }
 
@@ -87,24 +119,20 @@ async fn play(
     send_request(&client, &proxy, &id, &primary_body("init")).await?;
     wait_for_session_row(&pool, session).await?;
 
-    let mut mails = Vec::new();
-    let mut answered = Vec::new();
-    let mut first_mail = Vec::new();
+    let mut table = Table {
+        client,
+        proxy,
+        inspect,
+        pool: pool.clone(),
+        session,
+        mails: Vec::new(),
+        played: Played::default(),
+    };
     for step in plan {
-        match step {
-            Step::Mail(text) => {
-                mails.push(queue_mailbox_message(&client, &inspect, &pool, session, text).await?);
-            }
-            Step::Turn(text) => {
-                let sent = send_request(&client, &proxy, &id, &primary_body(text)).await;
-                answered.push(sent.is_ok());
-                if let Some(mail) = mails.first() {
-                    first_mail.push(mailbox_redelivery_state(&pool, *mail).await?);
-                }
-            }
-        }
+        table.take(step).await?;
     }
-    let bodies = mock
+    let mut played = table.played;
+    played.bodies = mock
         .received_requests()
         .await
         .unwrap_or_default()
@@ -115,11 +143,7 @@ async fn play(
     shutdown.cancel();
     pool.close().await;
     db.cleanup().await?;
-    Ok(Some(Played {
-        answered,
-        bodies,
-        first_mail,
-    }))
+    Ok(Some(played))
 }
 
 #[tokio::test]

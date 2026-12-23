@@ -162,7 +162,7 @@ impl Home {
             .partition(|reminder| mail_uuid(reminder).is_some());
         let mail: Vec<uuid::Uuid> = mail.iter().filter_map(mail_uuid).collect();
         if !mail.is_empty() {
-            tracing::warn!(session_id = %self.session_id, status = status.as_u16(), ?mail, "Anthropic refused what the request holds; its mail is given up, so that it cannot block the next request");
+            tracing::warn!(session_id = %self.session_id, status = status.as_u16(), ?mail, "Anthropic refused what the request holds; its mail is not added to a later prompt, only this message sent again carries it");
             let mut store = self.state.store.write().await;
             for message in mail {
                 store.remove_mailbox_reminder(&self.session_id, message);
@@ -174,6 +174,7 @@ impl Home {
     async fn requeue(&self, reminders: Vec<SystemReminder>) {
         let mut store = self.state.store.write().await;
         for reminder in reminders.into_iter().rev() {
+            crate::injection::not_received(&self.session_id, &reminder);
             store.requeue_reminder(&self.session_id, reminder);
         }
     }

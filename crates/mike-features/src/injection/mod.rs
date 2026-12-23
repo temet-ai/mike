@@ -138,6 +138,12 @@ pub fn append(
     Ok(appended)
 }
 
+pub fn not_received(session_id: &str, reminder: &SystemReminder) {
+    if policy_for(&reminder.source).repeat == RepeatRule::OncePerSessionPerContent {
+        crate::held_blocks::release(session_id, &reminder.payload);
+    }
+}
+
 pub fn enqueue_if_admitted(
     gate: &InjectionGate,
     store: &mut RequestStore,

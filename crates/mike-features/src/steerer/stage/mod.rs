@@ -7,7 +7,7 @@ pub mod unqueued_mail;
 pub mod drain_tests;
 
 use crate::extract::request::TurnOrigin;
-use crate::reminders::appender::texts_in_last_user_message;
+use crate::reminders::appender::texts_in_new_user_messages;
 use crate::reminders::inject::InjectBookkeeping;
 use crate::state::AppState;
 use crate::store::models::{ReminderSource, SystemReminder};
@@ -121,7 +121,7 @@ fn split_already_in_message(
     if pending.is_empty() {
         return (Vec::new(), pending);
     }
-    let in_message = texts_in_last_user_message(body);
+    let in_message = texts_in_new_user_messages(body);
     pending
         .into_iter()
         .partition(|reminder| in_message.contains(&reminder.payload))
