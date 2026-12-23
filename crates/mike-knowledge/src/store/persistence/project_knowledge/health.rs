@@ -1,9 +1,14 @@
+#[cfg(test)]
 use serde_json::Value;
+#[cfg(test)]
 use uuid::Uuid;
 
+#[cfg(test)]
 use super::{MachineSourceInput, SourceInput, invalid};
+#[cfg(test)]
 use crate::store::persistence::PersistError;
 
+#[cfg(test)]
 fn require_source(touched: u64) -> Result<(), PersistError> {
     if touched == 0 {
         return Err(invalid("Unknown knowledge source"));
@@ -11,6 +16,7 @@ fn require_source(touched: u64) -> Result<(), PersistError> {
     Ok(())
 }
 
+#[cfg(test)]
 impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
     pub async fn record_knowledge_source_heartbeats(
         self,
@@ -116,6 +122,7 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
     }
 }
 
+#[cfg(test)]
 impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
     pub async fn knowledge_project_health(self, project: &str) -> Result<Value, PersistError> {
         let identity = self.select_knowledge_project(project).await?;
