@@ -212,11 +212,19 @@ const NO_CREDENTIALS: [&str; 3] = [
 ];
 const BEHIND_ORIGIN: [&str; 3] = ["fetch first", "non-fast-forward", "[rejected]"];
 
+fn origin_args(verb: &str, branch: &str) -> Result<[String; 4], String> {
+    if branch.contains([':', '*']) {
+        return Err(format!("`{branch}` is not a branch name git accepts"));
+    }
+    Ok([verb, "-q", "origin", &format!("refs/heads/{branch}")].map(str::to_string))
+}
+
 async fn git_origin(repo: &str, verb: &str, branch: &str) -> Result<(), String> {
+    let args = origin_args(verb, branch)?;
     let output = tokio::process::Command::new("git")
         .arg("-C")
         .arg(repo)
-        .args([verb, "-q", "origin", branch])
+        .args(args)
         .stdin(std::process::Stdio::null())
         .output()
         .await;
@@ -380,6 +388,24 @@ mod tests {
             None
         );
         assert_eq!(unpushed(&json!({"sha": "abc", "pushed": false})), None);
+    }
+
+    #[test]
+    fn a_branch_is_named_to_git_by_its_full_reference_so_it_cannot_read_as_an_option() {
+        assert_eq!(
+            origin_args("push", "--tags"),
+            Ok(["push", "-q", "origin", "refs/heads/--tags"].map(str::to_string))
+        );
+    }
+
+    #[test]
+    fn a_branch_that_names_another_destination_or_every_branch_is_refused() {
+        for branch in ["main:refs/heads/other", "*"] {
+            assert_eq!(
+                origin_args("push", branch),
+                Err(format!("`{branch}` is not a branch name git accepts"))
+            );
+        }
     }
 
     #[test]
