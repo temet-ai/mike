@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT l.brief_note_uuid AS \"brief_note_uuid!\"\n                     FROM launch.launches l\n                    WHERE l.session_uuid = $1\n                      AND l.brief_note_uuid = ANY($2)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "brief_note_uuid!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "launch.launches",
+            "name": "brief_note_uuid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "fb569391cc8289199ebda103cd68071b72a756f19fb59b0aba015bca2133d757"
+}
