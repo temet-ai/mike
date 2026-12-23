@@ -2,7 +2,7 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeSet, HashMap};
 
-use super::candidates::{CandidateAsk, ClientHeld, candidates};
+use super::candidates::{CandidateAsk, ClientHeld, LeaveOut, candidates};
 use super::held::{HeldTag, held_lesson_tags, is_held};
 use super::supply_tally::SupplyTally;
 use crate::lesson_cache::{Ask, SessionAudience};
@@ -119,7 +119,11 @@ pub fn select_counted(request: PromptLessons<'_>) -> PromptSelection {
             versions: request.held_versions,
             tags: request.held_tags,
         },
-        content_only: request.content_only,
+        leave_out: if request.content_only {
+            LeaveOut::Withheld
+        } else {
+            LeaveOut::Nothing
+        },
         jev_earlier: true,
     };
     let (candidates, mut tally) = candidates(&ask);
@@ -176,7 +180,7 @@ pub fn catalog_for_prompt(
             lesson
                 .topic
                 .as_deref()
-                .is_none_or(|topic| !holdings.holds_topic(session, topic))
+                .is_some_and(|topic| !holdings.holds_topic(session, topic))
         })
         .collect();
     let selected = snapshot.relevance.select(

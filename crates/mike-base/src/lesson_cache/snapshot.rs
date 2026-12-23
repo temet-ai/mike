@@ -106,7 +106,7 @@ impl InjectableLesson {
 
 impl LessonSnapshot {
     pub fn withholds_content(&self, lesson: &InjectableLesson) -> bool {
-        lesson.topic.is_some() && self.topic_withheld.contains(&lesson.id)
+        self.topic_withheld.contains(&lesson.id)
     }
 
     pub fn for_project(&self, project_id: Option<i64>) -> &[InjectableLesson] {

@@ -3532,7 +3532,7 @@ candidates one filter dropped, applied in the column order below by the shared c
 | `agent` | `INTEGER NOT NULL DEFAULT 0` | A subagent persona's lessons |
 | `own` | `INTEGER NOT NULL DEFAULT 0` | Recorded by this session (`memory.lessons.session_id`) |
 | `held` | `INTEGER NOT NULL DEFAULT 0` | Held by the client (`held`, `held_versions`), tagged in the body, or in the session's holdings |
-| `topic_withheld` | `INTEGER NOT NULL DEFAULT 0` | Withheld because an installed skill covers its topic (mod route with the recall injector on) |
+| `topic_withheld` | `INTEGER NOT NULL DEFAULT 0` | Withheld because an installed skill, a rule or an agent already covers it, a shared lesson included. With the recall injector on, the mod route leaves out every such lesson and the proxy route the ones without a topic to name |
 | `jev_held_earlier` | `INTEGER NOT NULL DEFAULT 0` | Held by the Jev gate earlier in this context |
 | `below_floor` | `INTEGER NOT NULL DEFAULT 0` | Ranked under the relevance floor |
 | `situation_held` | `INTEGER NOT NULL DEFAULT 0` | Above the floor but held back by the situation rule (#705, `20261231212404`): a situation score below -0.10 on six or more judged supplies, or no use in 20 or more |
