@@ -297,7 +297,7 @@ per-action effect table). The page is drawn at once and each part fills in when 
 answers; a part that fails says so in its place, with a Retry of its own.
 
 [asked-again.sql](measurements/asked-again.sql) counts, per week, four things the operator says in
-different words each time, which the list of repeats cannot group: that his machine is slow because
+different words each time: that his machine is slow because
 of what sessions run, "where are we?", a plain "do it" after a session asked whether to finish, and
 that text on a screen is not plain. Read it to see whether a change that should end one of them did.
 
