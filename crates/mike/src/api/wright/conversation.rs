@@ -109,7 +109,7 @@ fn without_the_sent_text(refusal: &JsonRejection) -> String {
     let text = refusal.body_text();
     if matches!(refusal, JsonRejection::JsonSyntaxError(_)) {
         let reason = text.rsplit(": ").next().unwrap_or_default();
-        return format!("the body is not JSON: {reason}");
+        return format!("the body could not be read as JSON: {reason}");
     }
     match text.find(['"', '`']).zip(text.rfind(", expected ")) {
         Some((sent, expected)) if sent < expected => {

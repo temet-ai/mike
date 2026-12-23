@@ -106,7 +106,7 @@ fn a_body_with_a_wrong_field_is_refused_by_field_name_without_repeating_the_body
         ),
         (
             r#"{"client_msg_id": "m-1", "body": "b", "the judge is too strict": now}"#,
-            "the body is not JSON: expected ident at line 1 column",
+            "the body could not be read as JSON: expected ident at line 1 column",
         ),
         (
             r#"{"client_msg_id": "m-1", "reply_to": 1}"#,
