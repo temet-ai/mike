@@ -11,6 +11,8 @@ pub mod digest_tests;
 #[cfg(test)]
 mod policy_db_tests;
 #[cfg(test)]
+mod related_tests;
+#[cfg(test)]
 mod tests;
 
 use std::sync::Arc;
