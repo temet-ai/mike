@@ -85,6 +85,46 @@ async fn codex_owned_panes_are_listed_for_surface_capacity() -> anyhow::Result<(
     Ok(())
 }
 
+fn argument_after<'a>(call: &'a [String], flag: &str) -> Option<&'a str> {
+    let at = call.iter().position(|arg| arg == flag)?;
+    call.get(at + 1).map(String::as_str)
+}
+
+#[tokio::test]
+async fn open_gives_tmux_the_seat_name_and_folder_as_plain_text() -> anyhow::Result<()> {
+    for (run_tab, command, created) in [
+        (None, "new-session", "%1\u{1f}0\n"),
+        (
+            Some("mike-run:0"),
+            "split-window",
+            "mike-run\u{1f}%1\u{1f}0\n",
+        ),
+    ] {
+        let fake = FakeTmux::new();
+        fake.answer(command, created);
+        fake.answer("select-layout", "");
+        fake.answer("set-option", "");
+        fake.answer("send-keys", "");
+        fake.answer("display-message", "4242\n");
+        let mut request = request(Uuid::new_v4(), run_tab, None);
+        request.program = "codex".into();
+        request.name = "cc-#(name)".into();
+        request.folder = "/tmp/#(folder)".into();
+
+        let surface = TmuxBackend::with_binary(fake.bin()).open(&request).await?;
+
+        let calls = fake.calls();
+        assert_eq!(calls[0][0], command);
+        assert_eq!(argument_after(&calls[0], "-c"), Some("/tmp/##(folder)"));
+        if run_tab.is_none() {
+            assert_eq!(argument_after(&calls[0], "-s"), Some("mike-##(name)"));
+            assert_eq!(surface.workspace_ref.as_deref(), Some("mike-#(name)"));
+        }
+        assert_eq!(surface.cwd.as_deref(), Some("/tmp/#(folder)"));
+    }
+    Ok(())
+}
+
 #[tokio::test]
 async fn open_new_session_no_prompt_records_session_uuid_and_starts_claude() {
     let fake = FakeTmux::new();

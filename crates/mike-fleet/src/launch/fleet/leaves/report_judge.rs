@@ -314,13 +314,14 @@ fn facts(report: &ReportToJudge) -> ReportFacts {
     }
 }
 
-async fn patch_of(repo: &str, sha: &str) -> String {
+pub(super) async fn patch_of(repo: &str, sha: &str) -> String {
     let args = [
         "show",
         "--no-color",
         "--stat",
         "--patch",
         "--format=%H %s",
+        "--end-of-options",
         sha,
     ];
     let Some(raw) = git(repo, &args, None).await else {
