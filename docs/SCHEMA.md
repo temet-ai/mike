@@ -3140,8 +3140,8 @@ pair for comparison; direction and kind come from `evidence_json`, the rationale
 by `crates/mike-lessons/src/lesson_relations/` (detection, rule-based and adjudicated pairs; the `lesson_relations`
 `llm.calls` role) through `store/persistence/lesson_relations.rs`, and at lesson write time by
 `store/persistence/lessons/write_time.rs` (`POST /api/lessons`, methods `write_time` and `rewritten`).
-Operator decisions arrive through `POST /api/memory/relations/{id}/confirm` and `/reject`; reads are
-`GET /api/memory/relations` and `GET /api/lessons/{id}/relations`; the nightly pass
+Operator decisions arrive through `POST /api/memory/relations/{id}/confirm` and `/reject`; the read is
+`GET /api/memory/relations`; the nightly pass
 (`lesson_worker/nightly.rs`, `apply_confirmed_lesson_relations`) acts on confirmed rows. Lesson files
 import relations through `project_knowledge/lesson_relations_import.sql`.
 
@@ -6132,7 +6132,7 @@ Migration `20261014150000_threshold_pass_runs.sql` added `fire`, `weighted_by_so
 
 ### `steering.threshold_pass_runs`
 
-Added in migration `20261014150000_threshold_pass_runs.sql`. One row per `eval.rollups` generation the threshold pass handled, written whether or not the pass wrote threshold rows, so a silent pass is visible. `outcome` is `wrote` (rows written with labels counted), `no_labels` (rows written, no label counted), `mode_off` (`guard.threshold.mode` is off, rows written with decision `mode_off`), `no_calibration_rows` (no steerer to calibrate, so no row written) or `error` (the pass failed; `attempts` counts the tries and `detail.error` holds the last message). `n_by_source` holds the labelled fires counted per `fire:<steerer>` and per label source before weighting. `GET /api/cross-session/thresholds` returns the latest runs as `passes`.
+Added in migration `20261014150000_threshold_pass_runs.sql`. One row per `eval.rollups` generation the threshold pass handled, written whether or not the pass wrote threshold rows, so a silent pass is visible with SQL; no route or page reads the table. `outcome` is `wrote` (rows written with labels counted), `no_labels` (rows written, no label counted), `mode_off` (`guard.threshold.mode` is off, rows written with decision `mode_off`), `no_calibration_rows` (no steerer to calibrate, so no row written) or `error` (the pass failed; `attempts` counts the tries and `detail.error` holds the last message). `n_by_source` holds the labelled fires counted per `fire:<steerer>` and per label source before weighting.
 
 | Column | Definition |
 |---|---|
@@ -7353,8 +7353,7 @@ every checkpoint), `thread_acceptance_criteria`, `thread_log` (append-only histo
 (the memory-keeper card rendered from the others). Not to be confused
 with `mailbox.threads`, a conversation between sessions. Surfaced by `GET`/`POST /api/work-threads`
 (`work_thread_list`, `work_thread_checkpoint`), `GET`/`PATCH /api/work-threads/{slug}`
-(`work_thread_get`), `POST /api/work-threads/{slug}/entries` (`work_thread_add_entry`) and
-`GET /api/work-threads/{slug}/export` (Markdown); persistence in `store/persistence/work_threads/`
+(`work_thread_get`) and `POST /api/work-threads/{slug}/entries` (`work_thread_add_entry`); persistence in `store/persistence/work_threads/`
 (`import.rs`, `meta.rs`, `checkpoint.rs`, `lock.rs`, `reads.rs`, `criteria.rs`). Project knowledge
 read and search (`project_knowledge/read.sql`, `search.sql`) include a project's threads.
 Session references (`last_session_uuid`, `thread_log.session_uuid`, `thread_sessions.session_uuid`)

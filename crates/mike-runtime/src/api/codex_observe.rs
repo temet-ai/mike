@@ -1,24 +1,17 @@
-use crate::store::persistence::runtime_repo::RuntimePersist as _;
 use axum::Json;
 use axum::body::Bytes;
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use serde::Deserialize;
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::base_state::BaseState;
-use crate::runtime::codex_observe::SUPPORTED_CODEX_VERSIONS;
 use crate::runtime::codex_observe::ingest::{self, IngestError, ObserveSource};
-use mike_codex::observe::COVERAGE_GAPS;
 
 pub const SOURCE_HEADER: &str = "x-mike-codex-source";
 pub const VERSION_HEADER: &str = "x-mike-codex-version";
 pub const DELIVERY_HEADER: &str = "x-mike-delivery-id";
 const DEFAULT_SOURCE: &str = "unlabelled";
-const MAX_PAGE: i64 = 200;
-
 fn header_text(headers: &HeaderMap, name: &str) -> Option<String> {
     headers
         .get(name)
@@ -112,75 +105,4 @@ pub async fn post_otel(
         Err(message) => return (StatusCode::BAD_REQUEST, message).into_response(),
     };
     answer(ingest::ingest_otel(persist, &source, &signal, &body).await)
-}
-
-#[derive(Debug, Deserialize)]
-pub struct ListQuery {
-    session_id: Option<Uuid>,
-    root_thread_id: Option<String>,
-    limit: Option<i64>,
-    offset: Option<i64>,
-}
-
-pub async fn list_observed(
-    State(state): State<BaseState>,
-    Query(query): Query<ListQuery>,
-) -> Response {
-    let Some(persist) = state.persist() else {
-        return (StatusCode::SERVICE_UNAVAILABLE, "persistence is disabled").into_response();
-    };
-    let limit = query.limit.unwrap_or(100).clamp(1, MAX_PAGE);
-    let offset = query.offset.unwrap_or(0).max(0);
-    let selected = query.session_id.or_else(|| {
-        query
-            .root_thread_id
-            .as_deref()
-            .and_then(|id| Uuid::parse_str(id).ok())
-    });
-    if query.root_thread_id.is_some() && selected.is_none() {
-        return (
-            StatusCode::BAD_REQUEST,
-            "use the canonical Mike session_id returned by hook ingestion",
-        )
-            .into_response();
-    }
-    let sessions = match selected {
-        Some(session) => persist.runtime().session_observations(&[session]).await,
-        None => {
-            persist
-                .runtime()
-                .list_runtime_sessions("codex", limit, offset)
-                .await
-        }
-    };
-    let sessions = match sessions {
-        Ok(rows) => rows,
-        Err(error) => {
-            return (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response();
-        }
-    };
-    let items = match selected {
-        Some(session) => match persist
-            .runtime()
-            .list_runtime_items(session, limit, offset)
-            .await
-        {
-            Ok(rows) => rows,
-            Err(error) => {
-                return (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response();
-            }
-        },
-        None => Vec::new(),
-    };
-    Json(json!({
-        "sessions": sessions,
-        "items": items,
-        "next_offset": offset + limit,
-        "items_scope": "supply session_id for paginated turn and tool metadata",
-        "content_availability": "see_session_runtime_captures",
-        "capture": "normalized lifecycle, turn and tool metadata; raw hook and telemetry payloads are not retained",
-        "supported_codex_versions": SUPPORTED_CODEX_VERSIONS,
-        "coverage_gaps": COVERAGE_GAPS,
-    }))
-    .into_response()
 }

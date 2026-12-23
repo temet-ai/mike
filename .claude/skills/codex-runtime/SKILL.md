@@ -25,9 +25,8 @@ description: Where mike's OpenAI Codex support lives, the facts its runtime cont
 
 ## Version and schema
 
-- The supported Codex version is `SUPPORTED_CODEX_VERSIONS` in
-  `crates/mike-runtime/src/runtime/codex_observe/mod.rs`; compare it with `codex --version`
-  before trusting the facts below.
+- The facts below were recorded with Codex 0.167.1; compare that with `codex --version` before
+  trusting them.
 - `codex app-server generate-json-schema --out <dir>` writes the schema:
   `ClientRequest.json` lists the request methods and `ServerNotification.json` the
   notifications. Add `--experimental` to get experimental methods and fields, such as
@@ -39,6 +38,21 @@ description: Where mike's OpenAI Codex support lives, the facts its runtime cont
   `total` (cumulative) apart from `last`. Never add totals together. Missing usage is not zero.
 - The hook events are the `HookEventName` enum in the generated schema. `hooks/list` reports
   configured hooks and their trust status.
+
+## What hooks and telemetry don't show
+
+- Hosted tools (`web_search`, `image_generation`, `file_search`, `code_interpreter`) run on
+  OpenAI's side and send no hook: mike sees at most a telemetry record, never input or output.
+- No hook fires for a `write_stdin` poll of a long-running command. Telemetry can give the id of the
+  process session, but not the command it belongs to.
+- A tool nested in a code-mode `exec` call carries no id of that call. Only thread and time link
+  them, and hooks report the nested call under its own name (`Bash`).
+- `codex.tool_result` carries a snippet of the output, so it is never stored as captured output.
+- Hooks and telemetry share no model-call id with the wire, so they never add to completed
+  model-call counts or usage.
+- Hook payloads carry no timestamp; the stored time is when mike received the delivery.
+- `PermissionRequest`, `PreCompact`, `PostCompact` and `Interrupt` were not in the recordings:
+  their common metadata is accepted and their bodies are not read.
 
 ## Run Codex isolated
 

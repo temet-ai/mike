@@ -5,7 +5,6 @@ use regex::{Regex, RegexBuilder};
 
 use self::sentence::sentence_matches_any_filter;
 use super::config::{AnalysisConfig, CategoryConfig};
-use super::patterns::{CompiledPattern, Enforcement};
 use crate::store::models::{Diagnostic, DiagnosticCategory};
 
 #[cfg(test)]
@@ -75,7 +74,6 @@ pub struct AnalyzerRegistry {
     entries: Vec<RegistryEntry>,
     enabled: bool,
     advice_overrides: HashMap<String, String>,
-    enforcement_overrides: HashMap<String, Enforcement>,
 }
 
 struct RegistryEntry {
@@ -124,7 +122,6 @@ fn apply_pattern_override(
     cfg: &super::config::PatternConfig,
     known_names: &HashSet<&'static str>,
     advice_overrides: &mut HashMap<String, String>,
-    enforcement_overrides: &mut HashMap<String, Enforcement>,
 ) {
     if !known_names.contains(name) {
         if cfg.advice.is_some() || cfg.enforcement.is_some() {
@@ -140,27 +137,17 @@ fn apply_pattern_override(
             advice_overrides.insert(name.to_string(), advice.to_string());
         }
     }
-    if let Some(enforcement) = cfg.enforcement {
-        enforcement_overrides.insert(name.to_string(), enforcement);
-    }
 }
 
 fn collect_pattern_overrides(
     config: &AnalysisConfig,
     known_names: &HashSet<&'static str>,
-) -> (HashMap<String, String>, HashMap<String, Enforcement>) {
+) -> HashMap<String, String> {
     let mut advice_overrides: HashMap<String, String> = HashMap::new();
-    let mut enforcement_overrides: HashMap<String, Enforcement> = HashMap::new();
     for (name, cfg) in &config.patterns {
-        apply_pattern_override(
-            name,
-            cfg,
-            known_names,
-            &mut advice_overrides,
-            &mut enforcement_overrides,
-        );
+        apply_pattern_override(name, cfg, known_names, &mut advice_overrides);
     }
-    (advice_overrides, enforcement_overrides)
+    advice_overrides
 }
 
 impl AnalyzerRegistry {
@@ -180,37 +167,13 @@ impl AnalyzerRegistry {
         let entries = build_registry_entries(all, config)?;
 
         let known_names = collect_known_pattern_names();
-        let (advice_overrides, enforcement_overrides) =
-            collect_pattern_overrides(config, &known_names);
+        let advice_overrides = collect_pattern_overrides(config, &known_names);
 
         Ok(Self {
             entries,
             enabled: config.enabled,
             advice_overrides,
-            enforcement_overrides,
         })
-    }
-
-    pub fn patterns_by_enforcement(&self, class: Enforcement) -> Vec<&'static CompiledPattern> {
-        super::patterns::CATEGORIZED
-            .iter()
-            .flat_map(|(_, pats)| pats.iter())
-            .filter(|pat| {
-                self.enforcement_overrides
-                    .get(pat.name)
-                    .copied()
-                    .unwrap_or(pat.enforcement)
-                    == class
-            })
-            .collect()
-    }
-
-    pub fn advice_overrides(&self) -> &HashMap<String, String> {
-        &self.advice_overrides
-    }
-
-    pub fn enforcement_overrides(&self) -> &HashMap<String, Enforcement> {
-        &self.enforcement_overrides
     }
 
     pub fn run(&self, text: &str) -> Vec<Diagnostic> {

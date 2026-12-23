@@ -40,53 +40,6 @@ pub const TURN_COLUMNS: &str =
                         t.interrupted, t.outcome, t.outcome_evidence, t.classified_at,
                         t.created_at, t.updated_at";
 
-fn by_file_query(project_id: i64, file: &str, limit: i64) -> QueryBuilder<Postgres> {
-    let mut query = QueryBuilder::new(
-        "WITH picked AS (
-            SELECT t.id AS turn_id, t.created_at
-              FROM memory.operator_turns t
-              JOIN sessions.sessions s ON s.id = t.session_id
-             WHERE t.project_id = ",
-    );
-    query
-        .push_bind(project_id)
-        .push(
-            "
-               AND (t.opened_by IS NULL OR t.opened_by = 'operator')
-               AND EXISTS (
-                   SELECT 1
-                     FROM mike.file_touches_v ft
-                     JOIN requests.requests r
-                       ON r.id = ft.request_id
-                    WHERE ft.file_path = ",
-        )
-        .push_bind(file)
-        .push(
-            "
-                      AND ft.request_id BETWEEN t.start_request_id AND t.end_request_id
-                      AND r.session_id = s.id
-               )
-             ORDER BY t.created_at DESC
-             LIMIT ",
-        )
-        .push_bind(limit)
-        .push(
-            "
-         )
-         SELECT t.*
-           FROM picked
-          CROSS JOIN LATERAL (",
-        )
-        .push(crate::store::operator_turns::TURN_SELECT_BASE)
-        .push(
-            "
-             WHERE t.id = picked.turn_id
-             OFFSET 0) t
-          ORDER BY t.created_at DESC",
-        );
-    query
-}
-
 const FTS_TEXT_VECTOR: &str = "to_tsvector('english', COALESCE(tx.user_prompt, '') || ' ' || COALESCE(tx.final_assistant_text, ''))";
 
 fn by_fts_query(
@@ -199,22 +152,6 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
             )
             .fetch_one(&self.pool)
             .await?)
-        })
-        .await
-    }
-
-    pub async fn recall_turns_by_file(
-        self,
-        project: &ProjectIdentity,
-        file: &str,
-        limit: i64,
-    ) -> Result<Vec<crate::store::operator_turns::OperatorTurnRow>, PersistError> {
-        crate::metrics::time_db("recall_turns_by_file", async {
-            let rows = by_file_query(project.id, file, limit)
-                .build_query_as::<crate::store::operator_turns::OperatorTurnRow>()
-                .fetch_all(&self.pool)
-                .await?;
-            Ok(rows)
         })
         .await
     }

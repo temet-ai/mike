@@ -53,13 +53,3 @@ pub struct EvalLabelListRow {
     pub is_current: bool,
     pub subject_present: bool,
 }
-
-#[derive(Debug, Clone, PartialEq, Serialize, sqlx::FromRow)]
-pub struct ImportBatchRow {
-    pub id: i64,
-    pub source_key: String,
-    pub manifest: serde_json::Value,
-    pub counts: serde_json::Value,
-    pub imported_at: DateTime<Utc>,
-    pub imported_by: String,
-}

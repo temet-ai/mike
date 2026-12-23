@@ -134,6 +134,8 @@ rules:
       capture: PATH
       scope: ["/api/manifest", "/part.rs"]
       except_names:
+        # Read with curl: the live check of open issue 738 asks it seven days after its deploy.
+        - /api/supplied-items/figures
         - /api/launch-ledger/launches/{}/opened
         - /api/launch-ledger/launches/{}/outcome
         - /api/launch-ledger/launches/{}/closed

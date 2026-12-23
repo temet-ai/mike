@@ -345,8 +345,7 @@ every machine with a location for the project reads the same thread. Paths insid
 
 `project` and `session_id` default to the calling session's project and id. `work_thread_add_entry`
 (full-only) appends a `decision`, `finding`, `brief`, `handoff`, `note` or `checkpoint` entry
-without touching the state. The inspect API serves the same operations under `/api/work-threads` (`/api/threads` is the session-to-session mailbox),
-plus `GET /api/work-threads/{slug}/export`, which renders one thread as Markdown.
+without touching the state. The inspect API serves the same operations under `/api/work-threads` (`/api/threads` is the session-to-session mailbox).
 
 A notebook entry is a session's working record for the run it is in. A `record_lesson` is a
 durable project-wide correction meant to change how future sessions behave. They are not
