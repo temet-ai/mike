@@ -363,3 +363,17 @@ fn a_chain_lint_survives_a_cycle_and_an_unknown_task() {
         .collect();
     assert!(found.is_empty(), "{found:?}");
 }
+
+#[test]
+fn a_branch_git_would_read_as_an_option_or_a_refspec_is_missing() {
+    for branch in ["--tags", "main:other"] {
+        let found = about(
+            &check_definition(&changed(json!({"branch": branch}))),
+            "branch",
+        );
+        assert_eq!(
+            found,
+            [format!("`{branch}` is not a branch name git accepts")]
+        );
+    }
+}
