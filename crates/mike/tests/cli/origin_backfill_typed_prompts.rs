@@ -92,7 +92,8 @@ impl Fixture {
         sqlx::query(
             "INSERT INTO responses.stream_blocks
                  (request_id, session_id, block_type_id, seq_ord, content, content_sha256, byte_size)
-             SELECT $1, $2, bt.id, 0, $3, md5($3), octet_length($3)
+             SELECT $1, $2, bt.id, 0, $3, encode(sha256(convert_to($3, 'UTF8')), 'hex'),
+                    octet_length($3)
                FROM responses.stream_block_types bt WHERE bt.code = 'text'",
         )
         .bind(id)
