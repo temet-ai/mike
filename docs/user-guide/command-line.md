@@ -144,7 +144,7 @@ The sidecar lets Claude Code's Remote Control traffic be captured, and keeps Cla
 
 | Command | What it does |
 |---|---|
-| `mike wright pair [--open]` | Prints the address of the [Wright page](pages.md#system) with the operator token that pairs a browser, so that browser can post in the conversation with Wright and undo its actions. `--open` also opens the address in your browser. The token is created on first use. The printed URL is a credential, not a shareable page link; see [pairing precautions](settings.md#pair-only-your-own-browser). |
+| `mike wright pair [--open]` | Prints the address of the [Wright page](pages.md#system) with the operator token that pairs a browser, so that browser can post in the conversation with Wright and undo its actions. `--open` opens the address in your browser and does not print it. The token is created on first use. The printed URL is a credential, not a shareable page link; see [pairing precautions](settings.md#pair-only-your-own-browser). |
 | `mike decisions export [--since <TIME>] [--point <POINT>] [--with-outcomes] [--out <FILE>]` | Writes the recorded answers of the small decision model, one per line, to a file or to the terminal. See [Decisions](decisions.md). |
 | `mike decisions loop [--force]` | Runs the daily review of those answers and prints its report. It does nothing when a run finished in the last 24 hours, unless you pass `--force`. |
 | `mike decisions ask <STATE> <QUESTIONS>` | Puts a set of questions, read from two JSON files, to the decision model and prints its answers. Needs the provider key described on the Decisions page. |

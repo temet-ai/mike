@@ -154,7 +154,7 @@ fn log_mike_starting(config: &ProxyConfig) {
     info!(
         proxy_listen_addr = %config.proxy_listen_addr,
         inspect_listen_addr = %config.inspect_listen_addr,
-        upstream_url = %config.upstream_url,
+        upstream_url = %config::load::redact_url(&config.upstream_url),
         "mike starting"
     );
 }
@@ -164,12 +164,12 @@ fn log_resolved_capture_database_target(config: &ProxyConfig) {
         database_url = %config
             .database_url
             .as_deref()
-            .map(config::load::redact_database_url)
+            .map(config::load::redact_url)
             .unwrap_or_else(|| "<unset>".to_string()),
         local_database_url = %config
             .local_database_url
             .as_deref()
-            .map(config::load::redact_database_url)
+            .map(config::load::redact_url)
             .unwrap_or_else(|| "<unset>".to_string()),
         "resolved capture database target"
     );

@@ -2,6 +2,7 @@ use anyhow::{Context, Result};
 use serde_json::Value;
 
 use super::PrintConfigArgs;
+use crate::config::load::redact_url;
 use crate::config::{CliOverrides, ProxyConfig, load};
 use crate::store::persistence::PersistHandle;
 
@@ -99,11 +100,19 @@ pub(super) fn is_secret_key(key: &str) -> bool {
     })
 }
 
-fn setting_value(key: &str, value: &Value) -> toml::Value {
+pub(super) fn shown_value(key: &str, value: &Value) -> Value {
     if is_secret_key(key) {
-        return toml::Value::String(REDACTED.to_owned());
+        return Value::String(REDACTED.to_owned());
     }
-    toml::Value::try_from(value).unwrap_or_else(|_| toml::Value::String(value.to_string()))
+    match value {
+        Value::String(address) if key.ends_with("url") => Value::String(redact_url(address)),
+        other => other.clone(),
+    }
+}
+
+fn setting_value(key: &str, value: &Value) -> toml::Value {
+    let shown = shown_value(key, value);
+    toml::Value::try_from(&shown).unwrap_or_else(|_| toml::Value::String(shown.to_string()))
 }
 
 fn toggle_value(enabled: bool, operator_set: bool) -> toml::Value {
@@ -283,6 +292,21 @@ mod tests {
             .and_then(|t| t.get("steerer.optional_model"));
         assert_eq!(value, Some(&toml::Value::String("null".to_owned())));
         Ok(())
+    }
+
+    #[test]
+    fn shown_value_of_an_address_hides_its_credentials() {
+        let shown = |key, value| shown_value(key, &serde_json::json!(value));
+        assert_eq!(
+            shown("rerank.url", "http://ada:se-cret@gpu.example:7999"),
+            "http://***:***@gpu.example:7999/"
+        );
+        assert_eq!(shown("llm.local.url", ""), "");
+        assert_eq!(
+            shown("embedding.url", "http://127.0.0.1:7997"),
+            "http://127.0.0.1:7997"
+        );
+        assert_eq!(shown("db.password", "se-cret"), REDACTED);
     }
 
     #[test]

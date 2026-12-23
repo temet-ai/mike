@@ -411,7 +411,7 @@ fn steerer_refocus_entries() -> Vec<SettingMeta> {
 
 fn steerer_key_entries() -> Vec<SettingMeta> {
     vec![SettingMeta {
-        key: "steerer.openrouter_api_key_env",
+        key: super::key_variable::OPENROUTER_KEY_ENV_KEY,
         group: "Steerer",
         kind: SettingKind::String,
         scope: SettingScope::Global,
@@ -420,7 +420,8 @@ fn steerer_key_entries() -> Vec<SettingMeta> {
         label: "OpenRouter API key env var",
         description: "Name of the environment variable the steerer reads the OpenRouter \
                 API key from. Set the variable in the proxy's environment, then use Verify \
-                to confirm it is present and non-empty.",
+                to confirm it is present and non-empty. The name must contain OPENROUTER \
+                and end in KEY or TOKEN.",
         min_i64: None,
         max_i64: None,
         min_f64: None,

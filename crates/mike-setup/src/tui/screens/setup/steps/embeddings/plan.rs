@@ -1,4 +1,5 @@
 use super::check::{OLLAMA_MODEL, has_model};
+use crate::config::load::redact_url;
 use crate::tui::screens::setup::facts::{Tool, ToolFact};
 use crate::tui::screens::setup::panel::{Choice, Input, Panel};
 
@@ -51,11 +52,13 @@ fn found_lines(inputs: &EmbedInputs) -> Vec<String> {
     lines.push(match &inputs.current {
         Some(c) if c.enabled => format!(
             "Search by meaning is on: {} with the model {}",
-            c.url, c.model
+            redact_url(&c.url),
+            c.model
         ),
         Some(c) => format!(
             "Search by meaning is off (address {}, model {})",
-            c.url, c.model
+            redact_url(&c.url),
+            c.model
         ),
         None => "The proxy did not answer, so its current setting is unknown".to_string(),
     });

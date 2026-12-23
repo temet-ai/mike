@@ -2,6 +2,7 @@ use std::time::Duration;
 
 use super::endpoints::Endpoints;
 use super::error::ServiceError;
+use crate::config::load::redact_url;
 use crate::doctor::InspectView;
 use crate::launch::cli::sidecar_reachable;
 
@@ -80,7 +81,7 @@ async fn verify_sidecar(
             Ok(status) => {
                 out(&format!(
                     "sidecar: {} answered (HTTP {status})",
-                    endpoints.sidecar_url
+                    redact_url(&endpoints.sidecar_url)
                 ));
                 return Ok(());
             }
