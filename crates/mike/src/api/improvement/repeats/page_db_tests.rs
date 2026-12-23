@@ -1,0 +1,264 @@
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::extract::{Query, State};
+use serde_json::{Value, json};
+use uuid::Uuid;
+use wiremock::matchers::{method, path};
+use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
+
+use super::{RepeatsQuery, get_repeats};
+use crate::config::ProxyConfig;
+use crate::state::AppState;
+use crate::store::persistence::test_support::{
+    TestDbHandle, acquire_ephemeral_db, seed_project, seed_session_turns,
+};
+
+const CENTRE: [f32; 4] = [1.0, 0.0, 0.0, 0.0];
+const NEAR: [f32; 4] = [0.84, 0.542_586, 0.0, 0.0];
+const OPPOSITE: [f32; 4] = [0.84, -0.542_586, 0.0, 0.0];
+const ASIDE: [f32; 4] = [0.84, 0.0, 0.542_586, 0.0];
+
+struct SaysSame {
+    after: Duration,
+}
+
+impl Respond for SaysSame {
+    fn respond(&self, request: &Request) -> ResponseTemplate {
+        let body: Value = serde_json::from_slice(&request.body).unwrap_or_default();
+        let answers: serde_json::Map<String, Value> = body["questions"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .map(|(name, _)| (name.clone(), json!({"type": "noul", "noul": 0.95})))
+            .collect();
+        ResponseTemplate::new(200)
+            .set_delay(self.after)
+            .set_body_json(json!({
+                "model": "typesafe/jev-1.14",
+                "answers": answers,
+                "usage": {"input_tokens": 10, "output_tokens": 1, "cost": 0.00001}
+            }))
+    }
+}
+
+struct World {
+    db: TestDbHandle,
+    jev: MockServer,
+    state: AppState,
+}
+
+impl World {
+    async fn with_three_messages(answers_after: Duration) -> anyhow::Result<Option<Self>> {
+        let Some(db) = acquire_ephemeral_db().await? else {
+            return Ok(None);
+        };
+        let jev = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/alpha/decisions"))
+            .respond_with(SaysSame {
+                after: answers_after,
+            })
+            .mount(&jev)
+            .await;
+        let state = mike_on(&db, &jev).await?;
+        let world = Self { db, jev, state };
+        world
+            .says("harbour", 20, "put the log on one page", CENTRE)
+            .await?;
+        world
+            .says("ferry", 12, "one page for the log please", NEAR)
+            .await?;
+        world
+            .says("ferry", 3, "the log belongs on a single page", OPPOSITE)
+            .await?;
+        Ok(Some(world))
+    }
+
+    async fn another_mike(&self) -> anyhow::Result<AppState> {
+        mike_on(&self.db, &self.jev).await
+    }
+
+    async fn says(
+        &self,
+        project: &str,
+        days_ago: i32,
+        text: &str,
+        towards: [f32; 4],
+    ) -> anyhow::Result<()> {
+        let persist = self
+            .state
+            .persist()
+            .ok_or_else(|| anyhow::anyhow!("no database"))?;
+        let pool = persist.pool();
+        let folder = format!("/srv/{project}-{}", Uuid::new_v4().simple());
+        let project = seed_project(pool, &folder).await?;
+        let session = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO sessions.sessions (session_uuid, project_id, first_seen, last_seen)
+             VALUES ($1, $2, now(), now())",
+        )
+        .bind(session)
+        .bind(project)
+        .execute(pool)
+        .await?;
+        seed_session_turns(pool, &session.to_string(), project, 1).await?;
+        let mut vector = vec![0.0f32; 768];
+        vector[..4].copy_from_slice(&towards);
+        sqlx::query(
+            "WITH said AS (
+                 UPDATE memory.operator_turns t
+                    SET user_prompt = $2, reaction = 'redirected',
+                        created_at = now() - make_interval(days => $3)
+                   FROM sessions.sessions s
+                  WHERE s.id = t.session_id AND s.session_uuid = $1
+              RETURNING t.id, t.session_id),
+             facts AS (
+                 INSERT INTO memory.turn_facts (
+                     operator_turn_id, session_id, builder_version, built_at, max_request_id,
+                     prompt_kind, prompt_kind_at_close, next_state, next_state_at_close,
+                     text_chars, text_cut_at, aborted, interrupted, close_cause, ended_on,
+                     ended_on_version)
+                 SELECT id, session_id, 'v', now(), 1, 'genuine', 'genuine', 'pending', 'pending',
+                        0, 0, false, false, 'next_prompt', 'none', 'v'
+                   FROM said)
+             INSERT INTO memory.operator_turn_chunks
+                 (turn_id, chunk_idx, chunk_role_id, chunk_text, chunk_embedding, embedding_model)
+             SELECT said.id, 0, r.id, $2, $4::real[]::vector, 'test-model'
+               FROM said, memory.chunk_roles r WHERE r.code = 'prompt'",
+        )
+        .bind(session)
+        .bind(text)
+        .bind(days_ago)
+        .bind(vector)
+        .execute(pool)
+        .await?;
+        Ok(())
+    }
+
+    async fn last_result_ages_by_two_days(&self) -> anyhow::Result<()> {
+        let persist = self
+            .state
+            .persist()
+            .ok_or_else(|| anyhow::anyhow!("no database"))?;
+        sqlx::query("UPDATE eval.repeat_results SET computed_at = computed_at - interval '2 days'")
+            .execute(persist.pool())
+            .await?;
+        Ok(())
+    }
+
+    async fn model_calls(&self) -> usize {
+        self.jev.received_requests().await.unwrap_or_default().len()
+    }
+
+    async fn recorded_calls(&self) -> anyhow::Result<i64> {
+        let persist = self
+            .state
+            .persist()
+            .ok_or_else(|| anyhow::anyhow!("no database"))?;
+        Ok(sqlx::query_scalar("SELECT count(*) FROM decisions.records")
+            .fetch_one(persist.pool())
+            .await?)
+    }
+
+    async fn close(self) -> anyhow::Result<()> {
+        self.state.shutdown().cancel();
+        settled(&self.state).await;
+        self.db.cleanup().await
+    }
+}
+
+async fn mike_on(db: &TestDbHandle, jev: &MockServer) -> anyhow::Result<AppState> {
+    let mut config = ProxyConfig::for_tests_in_memory();
+    config.set_openrouter_base_url(jev.uri());
+    let mut state = AppState::new(config).await?;
+    state.persist = Some(db.persist().await?);
+    state
+        .steerer_openrouter_key
+        .store(Arc::new(Some(secrecy::SecretString::new("sk-test".into()))));
+    let mut toggles = (*state.in_force.toggles()).clone();
+    toggles.decisions = true;
+    state.in_force.set_toggles(toggles);
+    Ok(state)
+}
+
+async fn page(state: &AppState, weeks: i64) -> anyhow::Result<Value> {
+    let query = RepeatsQuery {
+        weeks: Some(weeks),
+        ..RepeatsQuery::default()
+    };
+    let response = get_repeats(State(state.clone()), Query(query)).await;
+    anyhow::ensure!(response.status().is_success(), "{}", response.status());
+    let body = axum::body::to_bytes(response.into_body(), usize::MAX).await?;
+    Ok(serde_json::from_slice(&body)?)
+}
+
+async fn settled(state: &AppState) {
+    state.tracker().close();
+    state.tracker().wait().await;
+}
+
+#[tokio::test]
+async fn page_when_the_model_has_not_answered_yet_is_already_there() -> anyhow::Result<()> {
+    let Some(world) = World::with_three_messages(Duration::from_secs(600)).await? else {
+        return Ok(());
+    };
+
+    let shown = page(&world.state, 12).await?;
+    let calls_that_ended = world.recorded_calls().await?;
+    world.close().await?;
+
+    assert_eq!(shown["turns"], 3);
+    assert_eq!(calls_that_ended, 0, "the page waited for a model call");
+    Ok(())
+}
+
+#[tokio::test]
+async fn pair_judged_once_is_not_judged_again() -> anyhow::Result<()> {
+    let Some(world) = World::with_three_messages(Duration::ZERO).await? else {
+        return Ok(());
+    };
+
+    page(&world.state, 12).await?;
+    settled(&world.state).await;
+    page(&world.state, 11).await?;
+    settled(&world.state).await;
+    let shown = page(&world.state, 11).await?;
+    let calls = world.model_calls().await;
+    world.close().await?;
+
+    assert_eq!(shown["groups"][0]["n"], 3);
+    assert_eq!(calls, 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn old_result_is_shown_at_once_and_renewed_by_one_of_two_mikes() -> anyhow::Result<()> {
+    let Some(world) = World::with_three_messages(Duration::ZERO).await? else {
+        return Ok(());
+    };
+    let other = world.another_mike().await?;
+    page(&world.state, 12).await?;
+    settled(&world.state).await;
+    world
+        .says("harbour", 1, "keep the log to one page", ASIDE)
+        .await?;
+    world.last_result_ages_by_two_days().await?;
+
+    let (here, there) = tokio::try_join!(page(&world.state, 12), page(&other, 12))?;
+    settled(&world.state).await;
+    settled(&other).await;
+    let renewed = page(&other, 12).await?;
+    settled(&other).await;
+    let calls = world.model_calls().await;
+    world.close().await?;
+
+    assert_eq!(here["groups"][0]["n"], 3);
+    assert_eq!(here["computed_at"], there["computed_at"]);
+    assert_eq!(renewed["groups"][0]["n"], 4);
+    assert_eq!(
+        calls, 2,
+        "one call for the first three messages, one for the new one"
+    );
+    Ok(())
+}

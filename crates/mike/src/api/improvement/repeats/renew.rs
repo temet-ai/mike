@@ -1,0 +1,96 @@
+use std::time::Duration;
+
+use chrono::Utc;
+use serde_json::Value;
+
+use super::pairs::Judge;
+use super::{RepeatsResponse, Shape, compute_judged, since};
+use crate::state::AppState;
+use crate::store::persistence::eval_repo::EvalPersist as _;
+use crate::store::persistence::pool_classes::PoolClass;
+use crate::store::persistence::{PersistError, PersistHandle};
+
+const RENEW_AFTER: Duration = Duration::from_secs(15 * 60);
+const RENEWAL_LIMIT: Duration = Duration::from_secs(4 * 60);
+const CLAIM_FOR: Duration = Duration::from_secs(5 * 60);
+
+pub(super) async fn last_result(
+    state: &AppState,
+    persist: &PersistHandle,
+    shape: Shape,
+) -> Result<RepeatsResponse, PersistError> {
+    let last = persist.eval().repeat_result(shape.weeks).await?;
+    if last.as_ref().is_none_or(|kept| kept.age >= RENEW_AFTER) {
+        renew_behind(state, persist, shape);
+    }
+    match last.and_then(|kept| readable(kept.result, shape)) {
+        Some(result) => Ok(result),
+        None => without_asking(state, persist, shape).await,
+    }
+}
+
+pub(super) async fn without_asking(
+    state: &AppState,
+    persist: &PersistHandle,
+    shape: Shape,
+) -> Result<RepeatsResponse, PersistError> {
+    let judge = Judge::that_remembers(state, persist);
+    worked_out(judge.as_ref(), persist, shape).await
+}
+
+fn readable(result: Value, shape: Shape) -> Option<RepeatsResponse> {
+    serde_json::from_value::<RepeatsResponse>(result)
+        .ok()
+        .filter(|kept| shape.made(kept))
+}
+
+fn renew_behind(state: &AppState, persist: &PersistHandle, shape: Shape) {
+    let state = state.clone();
+    let persist = persist.on(PoolClass::Background);
+    let shutdown = state.shutdown();
+    state.tracker().spawn(async move {
+        tokio::select! {
+            () = shutdown.cancelled() => {}
+            done = tokio::time::timeout(RENEWAL_LIMIT, renew(&state, &persist, shape)) => match done {
+                Ok(Ok(())) => {}
+                Ok(Err(error)) => tracing::warn!(%error, weeks = shape.weeks, "repeats: renewal failed"),
+                Err(_) => tracing::warn!(weeks = shape.weeks, "repeats: renewal took too long"),
+            }
+        }
+    });
+}
+
+async fn renew(
+    state: &AppState,
+    persist: &PersistHandle,
+    shape: Shape,
+) -> Result<(), PersistError> {
+    let Some(claim) = persist
+        .eval()
+        .claim_repeat_renewal(shape.weeks, RENEW_AFTER, CLAIM_FOR)
+        .await?
+    else {
+        return Ok(());
+    };
+    let judge = Judge::that_asks(state, persist);
+    let result = worked_out(judge.as_ref(), persist, shape).await?;
+    let stored = persist
+        .eval()
+        .store_repeat_result(shape.weeks, claim, &serde_json::to_value(&result)?)
+        .await?;
+    tracing::debug!(weeks = shape.weeks, stored, "repeats: renewed");
+    Ok(())
+}
+
+async fn worked_out(
+    judge: Option<&Judge>,
+    persist: &PersistHandle,
+    shape: Shape,
+) -> Result<RepeatsResponse, PersistError> {
+    let now = Utc::now();
+    let prompts = persist
+        .eval()
+        .list_pushback_prompts_with_vectors(since(now, shape.weeks))
+        .await?;
+    compute_judged(judge, &prompts, now, shape).await
+}
