@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT\n                       m.message_uuid      AS \"message_uuid!\",\n                       recip.session_uuid  AS \"to_session_uuid!\",\n                       sender.session_uuid AS \"from_session_uuid?\",\n                       m.body              AS \"body!\",\n                       m.queued_at         AS \"queued_at!\",\n                       m.delivery_attempts AS \"delivery_attempts!\"\n                   FROM mailbox.messages m\n                   JOIN sessions.sessions recip  ON recip.id  = m.to_session_id\n                   LEFT JOIN sessions.sessions sender ON sender.id = m.from_session_id\n                  WHERE recip.session_uuid = $1\n                    AND m.sent_request_id IS NULL\n                    AND m.channel_delivered_at IS NULL\n                    AND m.claimed_at IS NULL\n                    AND m.consumed_at IS NULL\n                    AND m.dead_lettered_at IS NULL\n                    AND NOT EXISTS (\n                        SELECT 1 FROM launch.launches l\n                         WHERE l.session_uuid = $1\n                           AND l.brief_note_uuid = m.message_uuid)\n                  ORDER BY m.id ASC\n                  LIMIT $2",
+  "query": "SELECT\n                       m.message_uuid      AS \"message_uuid!\",\n                       recip.session_uuid  AS \"to_session_uuid!\",\n                       sender.session_uuid AS \"from_session_uuid?\",\n                       m.body              AS \"body!\",\n                       m.queued_at         AS \"queued_at!\",\n                       m.delivery_attempts AS \"delivery_attempts!\"\n                   FROM mailbox.messages m\n                   JOIN sessions.sessions recip  ON recip.id  = m.to_session_id\n                   LEFT JOIN sessions.sessions sender ON sender.id = m.from_session_id\n                  WHERE recip.session_uuid = $1\n                    AND m.sent_request_id IS NULL\n                    AND m.sent_at IS NULL\n                    AND m.channel_delivered_at IS NULL\n                    AND m.claimed_at IS NULL\n                    AND m.consumed_at IS NULL\n                    AND m.dead_lettered_at IS NULL\n                    AND NOT EXISTS (\n                        SELECT 1 FROM launch.launches l\n                         WHERE l.session_uuid = $1\n                           AND l.brief_note_uuid = m.message_uuid)\n                  ORDER BY m.id ASC\n                  LIMIT $2",
   "describe": {
     "columns": [
       {
@@ -85,5 +85,5 @@
       false
     ]
   },
-  "hash": "e05fec92be80af83f68a3b824c6ef6aef3a4042114347eeabbc0bdd721cacb4a"
+  "hash": "e7334ae6aabbac279e039772b1168ca5e8cdf4535bd5c0482f22d05b6ea122ed"
 }
