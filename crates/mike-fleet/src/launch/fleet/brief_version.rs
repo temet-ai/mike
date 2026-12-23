@@ -236,7 +236,7 @@ pub fn facts_for(row: &FleetRow, def: &FleetDefinition) -> Option<FleetFacts> {
         slug: row.slug.clone(),
         run_id: row.run_id.clone()?,
         seats: ControlSeats::recorded(def),
-        paths: super::bundle::paths_for(&def.repo),
+        paths: super::bundle::paths_for(&def.repo).ok()?,
     })
 }
 

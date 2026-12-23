@@ -2,7 +2,7 @@ pub mod scan;
 pub mod stage;
 pub mod token;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde_json::Value;
@@ -13,6 +13,7 @@ pub use token::{Intent, Payload};
 
 use crate::conversation::ContinuedReply;
 use crate::wire::splice::{ThinkingFence, splice_edit};
+use crate::workspace::inside;
 
 use token::{PUA_START_BYTES, TokenSpan};
 
@@ -27,8 +28,17 @@ pub enum Outcome {
     Stripped { new_body: Vec<u8> },
 }
 
-pub async fn apply(body: &[u8], enabled: bool, reply: &ContinuedReply) -> Outcome {
-    apply_with_resolver(body, enabled, reply, DEFAULT_TIMEOUT, real_resolve).await
+pub async fn apply(
+    body: &[u8],
+    enabled: bool,
+    reply: &ContinuedReply,
+    session_folder: &Path,
+) -> Outcome {
+    let folder = session_folder.to_path_buf();
+    apply_with_resolver(body, enabled, reply, DEFAULT_TIMEOUT, move |payload| {
+        real_resolve(&folder, payload)
+    })
+    .await
 }
 
 pub async fn apply_with_resolver<F>(
@@ -166,12 +176,14 @@ where
     }
 }
 
-fn real_resolve(payload: Payload) -> Option<String> {
-    let scope = payload
-        .paths
-        .first()
-        .cloned()
-        .unwrap_or_else(|| ".".to_string());
+fn scope_inside(folder: &Path, named: &str) -> Option<PathBuf> {
+    let scope = inside::resolve(folder, Path::new(named)).ok()?;
+    (scope.is_dir() || inside::open_regular(&scope).is_ok()).then_some(scope)
+}
+
+fn real_resolve(folder: &Path, payload: Payload) -> Option<String> {
+    let named = payload.paths.first().map_or(".", String::as_str);
+    let scope = scope_inside(folder, named)?;
     match payload.intent {
         Intent::R2 => {
             let query = crate::resolvers::literal::LiteralQuery::new(payload.pattern, &scope);
@@ -191,8 +203,7 @@ fn real_resolve(payload: Payload) -> Option<String> {
             } else {
                 keywords
             };
-            let manifest =
-                crate::resolvers::manifest::build_manifest(&keywords, Path::new(&scope)).ok()?;
+            let manifest = crate::resolvers::manifest::build_manifest(&keywords, &scope).ok()?;
             let empty = manifest.entries.is_empty() && manifest.file_list.is_empty();
             (!empty).then(|| manifest.render())
         }

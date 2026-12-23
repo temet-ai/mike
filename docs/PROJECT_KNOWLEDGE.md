@@ -2,7 +2,7 @@
 title: Portable projects and project knowledge
 status: active
 created: 2026-09-20
-updated: 2026-12-17
+updated: 2026-12-23
 summary: Link checkouts on multiple machines, synchronize original documents and lessons, and retrieve project evidence through Mike MCP.
 ---
 
@@ -222,6 +222,17 @@ Memory and skill search results carry `source_kind` `memory` or `skill`, and
 (`kind: "artifact"` means other collected Markdown, including instructions and machine agent memory). The reference stays
 `artifact:<revision>` and is read with `read_project_knowledge`. The existing
 embedding worker embeds the new documents with the other artifacts.
+
+In a checkout's `skills`, `instructions` and declared sources, a link that stays inside the checkout
+counts: `CLAUDE.md -> AGENTS.md` is indexed. A link that leads outside counts only when git does not
+track it, because then somebody placed it on this machine: an ignored `artifacts` folder that leads to
+another repository is indexed, and so is a shared skill linked into `.claude/skills`. A link that git
+tracks came with the repository, so what it leads to outside is left out with a warning in the log. The
+same goes for every link that leads outside a folder that is no git checkout. What a placed link names
+is the new border: a link in there that leads further out is left out. `.mike/knowledge.json` itself has
+to lie in the checkout. A file over 8 MiB is left out. Left-out files leave current search like missing
+ones. When git cannot answer, the scan is put off and nothing leaves the index. The Claude home's own
+sources follow their links wherever they lead.
 
 ### Machine-level Claude home sources
 

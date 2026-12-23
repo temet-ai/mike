@@ -19,10 +19,13 @@ use super::cli::ImportArgs;
 use crate::config::CliOverrides;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::work_threads::ImportOutcome;
+use crate::workspace::inside;
 use parse::{ParseContext, Parsed, parse_worklog, registry_stub};
 use registry::RegistryEntry;
 use report::Report;
 use sources::{ResolvedProject, WorklogFile};
+
+const MAX_WORKLOG_BYTES: u64 = 8 * 1024 * 1024;
 
 pub async fn run(args: ImportArgs, overrides: CliOverrides) -> anyhow::Result<()> {
     let config =
@@ -88,6 +91,7 @@ fn file_date(path: &Path) -> NaiveDate {
 }
 
 fn read_one(
+    repo: &Path,
     file: &WorklogFile,
     project: &ResolvedProject,
     entry: Option<&RegistryEntry>,
@@ -100,7 +104,7 @@ fn read_one(
         registry: entry,
         file_date: file_date(&file.path),
     };
-    match std::fs::read(&file.path) {
+    match inside::read_within(Some(repo), &file.path, MAX_WORKLOG_BYTES) {
         Ok(bytes) => {
             let mut parsed = parse_worklog(&ctx, &String::from_utf8_lossy(&bytes));
             if std::str::from_utf8(&bytes).is_err() {
@@ -125,6 +129,7 @@ fn collect(repo: &str, project: &ResolvedProject, entries: &[&RegistryEntry]) ->
         .iter()
         .map(|file| {
             read_one(
+                Path::new(repo),
                 file,
                 project,
                 entries.iter().copied().find(|e| e.thread == file.slug),

@@ -6,8 +6,10 @@ use sha2::{Digest, Sha256};
 
 use super::frontmatter;
 use crate::store::persistence::project_knowledge::DocumentInput;
+use crate::workspace::inside::{self, PathError};
 
 const MAX_DOCUMENTS: usize = 5000;
+pub(super) const MAX_DOCUMENT_BYTES: u64 = 8 * 1024 * 1024;
 const MEMORY_INDEX_FILE: &str = "MEMORY.md";
 const SKILL_FILE: &str = "SKILL.md";
 const WORKLOG_FILE: &str = "worklog.md";
@@ -57,6 +59,21 @@ pub enum ScanError {
     TooMany { root: PathBuf, count: usize },
 }
 
+impl From<PathError> for ScanError {
+    fn from(error: PathError) -> Self {
+        match error {
+            PathError::Io { path, source } => Self::Io { path, source },
+            PathError::Outside { ref path, .. }
+            | PathError::Link(ref path)
+            | PathError::NotAFile(ref path)
+            | PathError::TooLarge { ref path, .. } => Self::Io {
+                path: path.clone(),
+                source: std::io::Error::other(error.to_string()),
+            },
+        }
+    }
+}
+
 fn io_error(path: &Path) -> impl FnOnce(std::io::Error) -> ScanError + '_ {
     move |source| ScanError::Io {
         path: path.to_path_buf(),
@@ -82,10 +99,10 @@ pub fn collect(
     kind: SourceKind,
     scope: &Scope,
 ) -> Result<Vec<DocumentInput>, ScanError> {
-    let paths = selected(root, kind, scope)?;
+    let paths = selected(root, kind, scope, None)?;
     let mut documents = paths
         .iter()
-        .map(|path| read_document(root, path, kind))
+        .map(|path| read_document(root, path, kind, None))
         .collect::<Result<Vec<_>, _>>()?;
     if kind == SourceKind::Instructions {
         documents.retain(|document| !is_generated(&document.body));
@@ -98,10 +115,17 @@ pub(super) fn is_generated(body: &str) -> bool {
     body.trim_start().starts_with(GENERATED_MARKER)
 }
 
-fn included_paths(root: &Path, includes: &[String]) -> Result<Vec<PathBuf>, ScanError> {
+fn included_paths(
+    root: &Path,
+    includes: &[String],
+    skipped: &mut Skipped<'_>,
+) -> Result<Vec<PathBuf>, ScanError> {
     let mut found = Vec::new();
     for name in includes {
         let path = root.join(name);
+        if skipped.leads_outside(&path) {
+            continue;
+        }
         match fs::metadata(&path) {
             Ok(meta) if meta.is_dir() => found.extend(tree_paths(&path, &[])?),
             Ok(meta) if meta.is_file() => found.push(path),
@@ -200,9 +224,11 @@ pub(super) fn read_document(
     root: &Path,
     path: &Path,
     kind: SourceKind,
+    boundary: Option<&Path>,
 ) -> Result<DocumentInput, ScanError> {
-    let before = fs::metadata(path).map_err(io_error(path))?;
-    let bytes = fs::read(path).map_err(io_error(path))?;
+    let file = inside::open_within(boundary, path)?;
+    let before = file.metadata().map_err(io_error(path))?;
+    let bytes = inside::read_open(&file, path, MAX_DOCUMENT_BYTES)?;
     let after = fs::metadata(path).map_err(io_error(path))?;
     if before.modified().ok() != after.modified().ok() || before.len() != after.len() {
         return Err(ScanError::Changed {
@@ -302,14 +328,19 @@ pub(super) fn selected(
     root: &Path,
     kind: SourceKind,
     scope: &Scope,
+    boundary: Option<&Path>,
 ) -> Result<Vec<PathBuf>, ScanError> {
+    let mut skipped = Skipped::new(boundary);
     let mut paths = match kind {
+        _ if skipped.leads_outside(root) => Vec::new(),
         SourceKind::Memory => memory_paths(root)?,
         SourceKind::Skills => skill_paths(root)?,
         SourceKind::Tree | SourceKind::Instructions if scope.includes.is_empty() => {
             tree_paths(root, &scope.excludes)?
         }
-        SourceKind::Tree | SourceKind::Instructions => included_paths(root, &scope.includes)?,
+        SourceKind::Tree | SourceKind::Instructions => {
+            included_paths(root, &scope.includes, &mut skipped)?
+        }
     };
     for extra in &scope.extras {
         if is_file(extra)? {
@@ -324,7 +355,71 @@ pub(super) fn selected(
             count: paths.len(),
         });
     }
-    Ok(paths)
+    let mut readable = Vec::with_capacity(paths.len());
+    for path in paths {
+        if skipped.may_read(&path)? {
+            readable.push(path);
+        }
+    }
+    skipped.report(root);
+    Ok(readable)
+}
+
+struct Skipped<'a> {
+    boundary: Option<&'a Path>,
+    reasons: Vec<PathError>,
+}
+
+impl<'a> Skipped<'a> {
+    fn new(boundary: Option<&'a Path>) -> Self {
+        Self {
+            boundary,
+            reasons: Vec::new(),
+        }
+    }
+
+    fn leads_outside(&mut self, path: &Path) -> bool {
+        let Some(folder) = self.boundary else {
+            return false;
+        };
+        match inside::holder(folder, path) {
+            Err(reason @ PathError::Outside { .. }) => {
+                self.reasons.push(reason);
+                true
+            }
+            Ok(_) | Err(_) => false,
+        }
+    }
+
+    fn may_read(&mut self, path: &Path) -> Result<bool, ScanError> {
+        let size = inside::open_within(self.boundary, path).and_then(|file| {
+            file.metadata()
+                .map(|metadata| metadata.len())
+                .map_err(|source| PathError::Io {
+                    path: path.to_path_buf(),
+                    source,
+                })
+        });
+        let reason = match size {
+            Ok(size) if size <= MAX_DOCUMENT_BYTES => return Ok(true),
+            Ok(_) => PathError::TooLarge {
+                path: path.to_path_buf(),
+                limit: MAX_DOCUMENT_BYTES,
+            },
+            Err(error) if error.is_missing() => return Ok(false),
+            Err(error @ PathError::Io { .. }) => return Err(error.into()),
+            Err(reason) => reason,
+        };
+        self.reasons.push(reason);
+        Ok(false)
+    }
+
+    fn report(&self, root: &Path) {
+        if let Some(first) = self.reasons.first() {
+            tracing::warn!(root = %root.display(), skipped = self.reasons.len(), %first,
+                "knowledge scan: files that lead outside the checkout, are too large or are not ordinary files were left out");
+        }
+    }
 }
 
 fn is_file(path: &Path) -> Result<bool, ScanError> {

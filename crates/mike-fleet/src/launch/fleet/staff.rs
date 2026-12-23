@@ -277,6 +277,13 @@ async fn staff_run(
         waiting.note(&ready, &hold);
         return;
     }
+    let paths = match super::bundle::paths_for(&def.repo) {
+        Ok(paths) => paths,
+        Err(problem) => {
+            waiting.note(&ready, &problem);
+            return;
+        }
+    };
     let (ready, siblings) = order_siblings(persist, def, run_id, ready).await;
     for hold in &siblings {
         waiting.note([&hold.task], &sibling_wait(&hold.waiting_for));
@@ -286,7 +293,7 @@ async fn staff_run(
         slug: row.slug.clone(),
         run_id: run_id.clone(),
         seats,
-        paths: super::bundle::paths_for(&def.repo),
+        paths,
     };
     let starting = held.len();
     launch_ready(

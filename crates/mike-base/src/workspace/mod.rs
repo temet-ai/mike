@@ -8,7 +8,9 @@ pub mod git_repo_folder;
 #[cfg(any(test, feature = "test-seams"))]
 pub mod git_repo_test_support;
 pub mod home_folder;
+pub mod inside;
 pub mod instruction_files;
+mod placed_link;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RegisteredVia {

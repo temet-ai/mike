@@ -74,3 +74,29 @@ fn find_worklogs_returns_nothing_for_a_folder_without_threads() -> std::io::Resu
     assert!(find_worklogs(repo.path()).is_empty());
     Ok(())
 }
+
+#[test]
+fn find_worklogs_leaves_out_what_leads_outside_the_repository() -> std::io::Result<()> {
+    use std::os::unix::fs::symlink;
+    let dir = tempfile::tempdir()?;
+    let (repo, other) = (dir.path().join("repo"), dir.path().join("other"));
+    let age = Duration::from_secs(60);
+    write_worklog(&repo, "artifacts/threads/own/worklog.md", age)?;
+    write_worklog(&other, "artifacts/threads/far/worklog.md", age)?;
+    std::fs::create_dir_all(repo.join(".claude/worktrees"))?;
+    std::fs::create_dir_all(repo.join("artifacts/threads/file"))?;
+    let far = other.join("artifacts/threads/far");
+    symlink(&other, repo.join(".claude/worktrees/linked"))?;
+    symlink(&far, repo.join("artifacts/threads/folder"))?;
+    symlink(
+        far.join("worklog.md"),
+        repo.join("artifacts/threads/file/worklog.md"),
+    )?;
+    symlink("own", repo.join("artifacts/threads/renamed"))?;
+    let slugs: Vec<String> = find_worklogs(&repo)
+        .into_iter()
+        .map(|file| file.slug)
+        .collect();
+    assert_eq!(slugs, vec!["own", "renamed"]);
+    Ok(())
+}

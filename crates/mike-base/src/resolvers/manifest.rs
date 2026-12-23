@@ -7,6 +7,8 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
+use crate::workspace::inside::{TEXT_LIMIT, open_regular};
+
 const INLINE_FILE_CAP: usize = 8;
 
 const RENDER_BUDGET_BYTES: usize = 6 * 1024;
@@ -119,11 +121,22 @@ static SIGNATURE_RE: LazyLock<Regex> = LazyLock::new(|| {
     }
 });
 
-fn extract_role_and_excerpt(path: &Path) -> Result<(String, String), ManifestError> {
-    let content = std::fs::read_to_string(path).map_err(|source| ManifestError::ReadFile {
+fn file_head(path: &Path) -> Result<String, ManifestError> {
+    use std::io::Read;
+    let failed = |source| ManifestError::ReadFile {
         path: path.to_path_buf(),
         source,
-    })?;
+    };
+    let file = open_regular(path).map_err(|error| failed(std::io::Error::other(error)))?;
+    let mut bytes = Vec::new();
+    file.take(TEXT_LIMIT)
+        .read_to_end(&mut bytes)
+        .map_err(failed)?;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+fn extract_role_and_excerpt(path: &Path) -> Result<(String, String), ManifestError> {
+    let content = file_head(path)?;
     let lines: Vec<&str> = content.lines().collect();
 
     for (idx, line) in lines.iter().enumerate() {
@@ -377,6 +390,15 @@ mod tests {
 
         assert!(!manifest.truncated_to_file_list);
         assert!(manifest.entries.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn file_head_of_a_large_file_is_bounded_and_of_a_folder_is_refused() -> anyhow::Result<()> {
+        let tmp = TempDir::new()?;
+        let large = write_file(tmp.path(), "large.rs", &"x".repeat(1024 * 1024 + 1))?;
+        assert_eq!(file_head(&large)?.len(), 1024 * 1024);
+        assert!(file_head(tmp.path()).is_err());
         Ok(())
     }
 }

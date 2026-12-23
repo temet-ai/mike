@@ -188,3 +188,14 @@ async fn resolve_location_unreachable_server_is_unavailable() -> anyhow::Result<
     assert!(matches!(outcome, LocationOutcome::Unavailable(_)));
     Ok(())
 }
+
+#[tokio::test]
+async fn read_project_uuid_of_a_configuration_outside_the_repository_is_none() -> anyhow::Result<()>
+{
+    let text = format!("{{\"version\": 1, \"project_uuid\": \"{PROJECT}\"}}");
+    let other = repo_with(Some(&text)).await?;
+    let repo = repo_with(None).await?;
+    std::os::unix::fs::symlink(other.path().join(".mike"), repo.path().join(".mike"))?;
+    assert_eq!(read_project_uuid(repo.path()).await?, None);
+    Ok(())
+}

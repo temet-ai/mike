@@ -49,13 +49,14 @@ impl Delta {
 
 pub(crate) fn collect(
     spec: &Spec,
+    boundary: Option<&Path>,
     mut previous: Manifest,
     dirty: &[String],
     audit: bool,
 ) -> Result<Delta, ScanError> {
     let root = &spec.root;
     let before = identity(root)?;
-    let paths = files::selected(root, spec.kind, &spec.scope)?;
+    let paths = files::selected(root, spec.kind, &spec.scope, boundary)?;
     let mut result = Delta::default();
     for path in paths {
         let key = files::relative(root, &path);
@@ -65,7 +66,7 @@ pub(crate) fn collect(
         let entry = match old {
             Some(file) if !event && file.stamp == stamp => file,
             old => {
-                let doc = files::read_document(root, &path, spec.kind)?;
+                let doc = files::read_document(root, &path, spec.kind, boundary)?;
                 if identity(&path)? != stamp {
                     return Err(ScanError::Changed { path });
                 }

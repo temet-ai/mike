@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use super::definition::FleetDefinition;
+use super::definition::{FleetDefinition, WorkerDefinition};
 use super::environment::{Environment, check_environment, repo_is_linked_worktree};
 use super::push::git_said;
 
@@ -91,4 +91,36 @@ async fn a_linked_git_worktree_is_told_from_a_main_checkout() -> anyhow::Result<
     assert!(repo_is_linked_worktree(&linked.to_string_lossy()).await);
     assert!(!repo_is_linked_worktree(&main.to_string_lossy()).await);
     Ok(())
+}
+
+#[test]
+fn a_contract_or_project_file_that_cannot_be_used_makes_the_fleet_not_ready() {
+    let mut def = definition();
+    for (discipline, contract) in [
+        ("rust", None),
+        ("docs", Some("none")),
+        ("db", Some("db.md")),
+    ] {
+        let worker = WorkerDefinition {
+            contract: contract.map(str::to_string),
+            ..WorkerDefinition::default()
+        };
+        def.workers.insert(discipline.to_string(), worker);
+    }
+    let env = Environment {
+        repo_exists: true,
+        files: ["db.md".to_string()].into(),
+        project_files_problem: Some("project.md leads outside /work/clone".into()),
+        ..Environment::default()
+    };
+    let items: Vec<String> = check_environment(&def, &env)
+        .into_iter()
+        .filter(|missing| missing.item.ends_with(".contract"))
+        .map(|missing| missing.item)
+        .collect();
+    assert_eq!(items, vec!["workers.rust.contract"]);
+    assert_eq!(
+        repo_problems(&env),
+        vec!["project.md leads outside /work/clone"]
+    );
 }
