@@ -1,0 +1,102 @@
+name: Rust cache trial
+
+# Temporary: times the Rust jobs with main's compiled crates and saved work restored from GitHub's
+# cache. `fill` stands for the run on main that saves them, `case` for a pull request. Removed
+# before the pull request that carries it is finished.
+on:
+  pull_request:
+    paths:
+      - '.github/trial/**'
+      - '.github/workflows/rust-cache-trial.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-cache-trial-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SQLX_OFFLINE: "true"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  CARGO_TERM_COLOR: never
+  MBX_CACHE_DIR: ${{ github.workspace }}/../mbx-store
+  MBX_TARGET_VIEWS: "0"
+  MBX_GC_AUTO: "0"
+  MBX_SUMMARY: full
+  # Raised by hand: a push that only changes the cases uses the entries that are there.
+  FILLED: g1
+
+jobs:
+  fill:
+    name: Fill (${{ matrix.part }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [all, lint]
+    steps:
+      - uses: actions/checkout@v7
+      - id: there
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/export
+          key: rust-cache-trial-${{ matrix.part }}-${{ env.FILLED }}
+          lookup-only: true
+      - if: steps.there.outputs.cache-hit != 'true'
+        run: rustup toolchain install
+      - if: steps.there.outputs.cache-hit != 'true'
+        uses: taiki-e/install-action@v2
+        with:
+          tool: nextest
+      - if: steps.there.outputs.cache-hit != 'true'
+        run: .github/trial/trial.sh install && df -h / | tail -1
+      - name: From nothing
+        if: steps.there.outputs.cache-hit != 'true'
+        run: .github/trial/trial.sh build ${{ matrix.part }} from-nothing
+      - name: Export
+        if: steps.there.outputs.cache-hit != 'true'
+        run: |
+          start=$SECONDS
+          .github/trial/trial.sh mbx cache export --format directory "$RUNNER_TEMP/export"
+          .github/trial/trial.sh say "export ${{ matrix.part }} $((SECONDS - start)) s, $(du -sm "$RUNNER_TEMP/export" | cut -f1) MB; store $(du -sm "$MBX_CACHE_DIR" | cut -f1) MB, target $(du -sm target | cut -f1) MB"
+          df -h / | tail -1
+      - name: Store in GitHub's cache
+        if: steps.there.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/export
+          key: rust-cache-trial-${{ matrix.part }}-${{ env.FILLED }}
+
+  case:
+    name: Case (${{ matrix.case }}, ${{ matrix.part }})
+    needs: fill
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        case: [none, base-body, mike-body, test-only, pr-899, pr-895]
+        part: [library, units, integration, lint]
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: nextest
+      - run: .github/trial/trial.sh install
+      - name: Get from GitHub's cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/export
+          key: rust-cache-trial-${{ matrix.part == 'lint' && 'lint' || 'all' }}-${{ env.FILLED }}
+          fail-on-cache-miss: true
+      - name: Import
+        run: |
+          start=$SECONDS
+          .github/trial/trial.sh mbx cache import "$RUNNER_TEMP/export"
+          .github/trial/trial.sh say "${{ matrix.case }} import $((SECONDS - start)) s"
+      - run: .github/trial/trial.sh edit ${{ matrix.case }}
+      - name: Compile
+        run: .github/trial/trial.sh build ${{ matrix.part }} ${{ matrix.case }}

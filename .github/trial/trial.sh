@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# Temporary: measures whether main's compiled crates and saved work, kept in GitHub's cache, make
+# the Rust jobs shorter. Removed before the pull request is finished.
+#
+#   trial.sh install                 mbx 2.5.1 (checksum checked) and the cargo stand-in for nextest
+#   trial.sh build <part> <label>    compile one job's programs through mbx
+#   trial.sh edit <case>             make one case's change
+set -euo pipefail
+
+MBX_VERSION=2.5.1
+MBX_SHA256=c5251eafab3ca19d00d87649a7948b38365a346b7531930b1b47ed9abf416f4b
+bin="${RUNNER_TEMP:?}/mbx-bin"
+shim="$RUNNER_TEMP/mbx-shim/cargo"
+
+install_mbx() {
+  mkdir -p "$bin" "$(dirname "$shim")"
+  local archive="$RUNNER_TEMP/mbx.tar.gz"
+  curl -fsSL -o "$archive" \
+    "https://github.com/jdx/mr-boxington/releases/download/v$MBX_VERSION/mbx-x86_64-unknown-linux-gnu.tar.gz"
+  echo "$MBX_SHA256  $archive" | sha256sum -c -
+  tar -xzf "$archive" -C "$bin" mbx
+  cat >"$shim" <<SHIM
+#!/bin/sh
+MBX_CARGO_SHIM_MODE=1
+MBX_CARGO_SHIM_PATH='$shim'
+export MBX_CARGO_SHIM_MODE MBX_CARGO_SHIM_PATH
+exec '$bin/mbx' "\$@"
+SHIM
+  chmod +x "$shim"
+  "$bin/mbx" --version
+}
+
+say() { echo "TRIAL $*" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"; }
+
+build() {
+  local part=$1 label=$2 start=$SECONDS args
+  set -f
+  case $part in
+    all) args="--workspace" ;;
+    library) args="--workspace --exclude mike --exclude mike-mcp" ;;
+    units) args="-p mike-unify -p mike -p mike-mcp --lib --bins" ;;
+    integration) args="-p mike-unify -p mike -p mike-mcp --test *" ;;
+    lint)
+      "$bin/mbx" clippy --all-targets --keep-going -- -D warnings -D clippy::complexity \
+        -D clippy::cognitive_complexity -D clippy::too_many_arguments -D clippy::too_many_lines
+      say "$label clippy $((SECONDS - start)) s"
+      start=$SECONDS
+      "$bin/mbx" check --workspace --bins
+      say "$label check-bins $((SECONDS - start)) s"
+      return
+      ;;
+  esac
+  # shellcheck disable=SC2086
+  CARGO="$shim" cargo-nextest nextest run $args --profile ci --no-run
+  say "$label $part $((SECONDS - start)) s"
+}
+
+edit() {
+  case $1 in
+    none) return ;;
+    base-body) sed -i 's/Shape::Status => "status"/Shape::Status => "status "/' crates/mike-base/src/lesson_shape.rs ;;
+    mike-body) sed -i "s/if c.is_ascii() { c } else { '-' }/if c.is_ascii() { c } else { '_' }/" crates/mike/src/api/handlers/listing.rs ;;
+    test-only) printf '\n#[test]\nfn cache_trial_extra_test() {\n    assert_eq!(2 + 2, 4);\n}\n' >>crates/mike/tests/integration/connection_info.rs ;;
+    pr-*) git apply -R ".github/trial/$1.patch" ;;
+    *) echo "unknown case $1" >&2; exit 2 ;;
+  esac
+  git diff --quiet && { echo "case $1 changed nothing" >&2; exit 3; }
+  git diff --stat | tail -1
+}
+
+case ${1:-} in
+  install) install_mbx ;;
+  build) build "$2" "$3" ;;
+  edit) edit "$2" ;;
+  mbx) shift; "$bin/mbx" "$@" ;;
+  say) shift; say "$@" ;;
+  *) echo "usage: trial.sh install|build|edit|mbx|say" >&2; exit 2 ;;
+esac

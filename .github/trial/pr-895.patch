@@ -1,0 +1,1086 @@
+diff --git a/.sqlx/query-20e2791a1ddc353856b8563140a65cb405830f94df3d0af22bab61ef5d858832.json b/.sqlx/query-20e2791a1ddc353856b8563140a65cb405830f94df3d0af22bab61ef5d858832.json
+new file mode 100644
+index 00000000..c1b7e930
+--- /dev/null
++++ b/.sqlx/query-20e2791a1ddc353856b8563140a65cb405830f94df3d0af22bab61ef5d858832.json
+@@ -0,0 +1,147 @@
++{
++  "db_name": "PostgreSQL",
++  "query": "WITH holders AS (\n    SELECT b.holder_id FROM memory.lesson_backers_v b WHERE b.lesson_id = $1\n), evidence AS (\n    SELECT e.id, e.operator_turn_id, e.finish_check_turn_id, e.verdict_id, e.interjection_id, e.created_at\n      FROM memory.lesson_proposal_evidence e\n      JOIN holders h ON h.holder_id = e.lesson_id\n), stored AS (\n    SELECT * FROM evidence\n    UNION ALL\n    SELECT 0, l.source_turn_id, NULL, NULL, NULL, l.created_at\n      FROM memory.lessons l\n     WHERE l.id = $1\n       AND l.source_turn_id IS NOT NULL\n       AND NOT EXISTS (SELECT 1 FROM evidence)\n), behind AS (\n    SELECT stored.*, count(*) OVER () AS stored_cases,\n           count(finish_check_turn_id) OVER () AS stored_finds,\n           count(COALESCE(verdict_id, interjection_id)) OVER () AS stored_corrections\n      FROM stored\n     ORDER BY created_at DESC, id DESC\n     LIMIT $2\n)\nSELECT b.operator_turn_id AS \"operator_turn_id!\",\n       b.finish_check_turn_id AS \"check_turn_id?\",\n       (b.verdict_id IS NOT NULL OR b.interjection_id IS NOT NULL) AS \"is_correction!\",\n       b.stored_cases AS \"stored_cases!\",\n       b.stored_finds AS \"stored_finds!\",\n       b.stored_corrections AS \"stored_corrections!\",\n       s.session_uuid AS \"session_id!\",\n       s.title AS \"session_title?\",\n       p.project_path AS \"project_path?\",\n       COALESCE(held.created_at, said.created_at, reply.created_at, turn.closed_at, b.created_at) AS \"at!\",\n       turn.user_prompt AS \"user_prompt?\",\n       opening.last_user_message AS \"opening?\",\n       COALESCE(said.text, reply.human_prompt) AS \"correction?\",\n       read.candidate ->> 'final_assistant_text' AS \"answer_as_read?\",\n       read.candidate ->> 'correcting_message' AS \"said_as_read?\"\n  FROM behind b\n  JOIN memory.operator_turns turn ON turn.id = b.operator_turn_id\n  JOIN sessions.sessions s ON s.id = turn.session_id\n  LEFT JOIN projects.projects p ON p.id = s.project_id\n  LEFT JOIN memory.operator_turns held ON held.id = b.finish_check_turn_id\n  LEFT JOIN requests.requests opening ON opening.id = held.start_request_id\n  LEFT JOIN memory.interjections said ON said.id = b.interjection_id\n  LEFT JOIN memory.turn_facts facts ON facts.operator_turn_id = turn.id AND b.verdict_id IS NOT NULL\n  LEFT JOIN requests.requests reply ON reply.id = facts.next_genuine_request_id\n  LEFT JOIN memory.lesson_proposal_jobs read\n         ON read.finish_check_turn_id = b.finish_check_turn_id\n         OR read.verdict_id = b.verdict_id\n         OR read.interjection_id = b.interjection_id\n",
++  "describe": {
++    "columns": [
++      {
++        "ordinal": 0,
++        "name": "operator_turn_id!",
++        "type_info": "Int8",
++        "origin": "Expression"
++      },
++      {
++        "ordinal": 1,
++        "name": "check_turn_id?",
++        "type_info": "Int8",
++        "origin": "Expression"
++      },
++      {
++        "ordinal": 2,
++        "name": "is_correction!",
++        "type_info": "Bool",
++        "origin": "Expression"
++      },
++      {
++        "ordinal": 3,
++        "name": "stored_cases!",
++        "type_info": "Int8",
++        "origin": "Expression"
++      },
++      {
++        "ordinal": 4,
++        "name": "stored_finds!",
++        "type_info": "Int8",
++        "origin": "Expression"
++      },
++      {
++        "ordinal": 5,
++        "name": "stored_corrections!",
++        "type_info": "Int8",
++        "origin": "Expression"
++      },
++      {
++        "ordinal": 6,
++        "name": "session_id!",
++        "type_info": "Uuid",
++        "origin": {
++          "Table": {
++            "table": "sessions.sessions",
++            "name": "session_uuid"
++          }
++        }
++      },
++      {
++        "ordinal": 7,
++        "name": "session_title?",
++        "type_info": "Text",
++        "origin": {
++          "Table": {
++            "table": "sessions.sessions",
++            "name": "title"
++          }
++        }
++      },
++      {
++        "ordinal": 8,
++        "name": "project_path?",
++        "type_info": "Text",
++        "origin": {
++          "Table": {
++            "table": "projects.projects",
++            "name": "project_path"
++          }
++        }
++      },
++      {
++        "ordinal": 9,
++        "name": "at!",
++        "type_info": "Timestamptz",
++        "origin": "Expression"
++      },
++      {
++        "ordinal": 10,
++        "name": "user_prompt?",
++        "type_info": "Text",
++        "origin": {
++          "Table": {
++            "table": "memory.operator_turns",
++            "name": "user_prompt"
++          }
++        }
++      },
++      {
++        "ordinal": 11,
++        "name": "opening?",
++        "type_info": "Text",
++        "origin": {
++          "Table": {
++            "table": "requests.requests",
++            "name": "last_user_message"
++          }
++        }
++      },
++      {
++        "ordinal": 12,
++        "name": "correction?",
++        "type_info": "Text",
++        "origin": "Expression"
++      },
++      {
++        "ordinal": 13,
++        "name": "answer_as_read?",
++        "type_info": "Text",
++        "origin": "Expression"
++      },
++      {
++        "ordinal": 14,
++        "name": "said_as_read?",
++        "type_info": "Text",
++        "origin": "Expression"
++      }
++    ],
++    "parameters": {
++      "Left": [
++        "Int8",
++        "Int8"
++      ]
++    },
++    "nullable": [
++      null,
++      null,
++      null,
++      null,
++      null,
++      null,
++      false,
++      true,
++      true,
++      null,
++      true,
++      false,
++      null,
++      null,
++      null
++    ]
++  },
++  "hash": "20e2791a1ddc353856b8563140a65cb405830f94df3d0af22bab61ef5d858832"
++}
+diff --git a/.sqlx/query-4c6db58719e7a3e1e6ac99a186511d5eb3508263864291c798ccf5e89e1726e7.json b/.sqlx/query-4c6db58719e7a3e1e6ac99a186511d5eb3508263864291c798ccf5e89e1726e7.json
+deleted file mode 100644
+index 6463803f..00000000
+--- a/.sqlx/query-4c6db58719e7a3e1e6ac99a186511d5eb3508263864291c798ccf5e89e1726e7.json
++++ /dev/null
+@@ -1,28 +0,0 @@
+-{
+-  "db_name": "PostgreSQL",
+-  "query": "SELECT changed_at FROM config.change_log\n                  WHERE subject_kind = 'lesson_decision'\n                    AND subject_key = $1\n                    AND new_value ->> 'stage' = 'daily'\n                  ORDER BY id ASC\n                  LIMIT 1",
+-  "describe": {
+-    "columns": [
+-      {
+-        "ordinal": 0,
+-        "name": "changed_at",
+-        "type_info": "Timestamptz",
+-        "origin": {
+-          "Table": {
+-            "table": "config.change_log",
+-            "name": "changed_at"
+-          }
+-        }
+-      }
+-    ],
+-    "parameters": {
+-      "Left": [
+-        "Text"
+-      ]
+-    },
+-    "nullable": [
+-      false
+-    ]
+-  },
+-  "hash": "4c6db58719e7a3e1e6ac99a186511d5eb3508263864291c798ccf5e89e1726e7"
+-}
+diff --git a/.sqlx/query-e04e7cdff8010eb5e946e927dbcff9462cb30d92c0f25fb06c8f373506e8ed29.json b/.sqlx/query-63017dd054d3e383030990739934fad0e8abd48e644a01166d5fcb0432db3ab5.json
+similarity index 92%
+rename from .sqlx/query-e04e7cdff8010eb5e946e927dbcff9462cb30d92c0f25fb06c8f373506e8ed29.json
+rename to .sqlx/query-63017dd054d3e383030990739934fad0e8abd48e644a01166d5fcb0432db3ab5.json
+index b0134b23..7e27a3d3 100644
+--- a/.sqlx/query-e04e7cdff8010eb5e946e927dbcff9462cb30d92c0f25fb06c8f373506e8ed29.json
++++ b/.sqlx/query-63017dd054d3e383030990739934fad0e8abd48e644a01166d5fcb0432db3ab5.json
+@@ -1,6 +1,6 @@
+ {
+   "db_name": "PostgreSQL",
+-  "query": "SELECT id, verdict_id, interjection_id, finish_check_turn_id, operator_turn_id, reason,\n                          similar_corrections AS \"similar!\", model, created_at\n                     FROM memory.lesson_proposal_evidence\n                    WHERE lesson_id = $1\n                    ORDER BY created_at DESC",
++  "query": "SELECT id, verdict_id, interjection_id, finish_check_turn_id, operator_turn_id, reason,\n                          similar_corrections AS \"similar!\", model, created_at\n                     FROM memory.lesson_proposal_evidence\n                    WHERE lesson_id IN (SELECT holder_id FROM memory.lesson_backers_v WHERE lesson_id = $1)\n                    ORDER BY created_at DESC, id DESC",
+   "describe": {
+     "columns": [
+       {
+@@ -120,5 +120,5 @@
+       false
+     ]
+   },
+-  "hash": "e04e7cdff8010eb5e946e927dbcff9462cb30d92c0f25fb06c8f373506e8ed29"
++  "hash": "63017dd054d3e383030990739934fad0e8abd48e644a01166d5fcb0432db3ab5"
+ }
+diff --git a/.sqlx/query-8604c8601419d30c970b581e21630f399d1a5bb4a598c6f9b97d36c606d401cb.json b/.sqlx/query-8604c8601419d30c970b581e21630f399d1a5bb4a598c6f9b97d36c606d401cb.json
+new file mode 100644
+index 00000000..f517f8e9
+--- /dev/null
++++ b/.sqlx/query-8604c8601419d30c970b581e21630f399d1a5bb4a598c6f9b97d36c606d401cb.json
+@@ -0,0 +1,44 @@
++{
++  "db_name": "PostgreSQL",
++  "query": "SELECT count(*) AS \"count!\",\n                          count(DISTINCT COALESCE(i.session_id, r.session_id)) AS \"sessions!\",\n                          min(i.injected_at) AS first_injected_at, max(i.injected_at) AS last_injected_at\n                     FROM memory.lesson_injections i\n                     LEFT JOIN requests.requests r ON r.id = i.request_id\n                    WHERE i.lesson_id = $1",
++  "describe": {
++    "columns": [
++      {
++        "ordinal": 0,
++        "name": "count!",
++        "type_info": "Int8",
++        "origin": "Expression"
++      },
++      {
++        "ordinal": 1,
++        "name": "sessions!",
++        "type_info": "Int8",
++        "origin": "Expression"
++      },
++      {
++        "ordinal": 2,
++        "name": "first_injected_at",
++        "type_info": "Timestamptz",
++        "origin": "Expression"
++      },
++      {
++        "ordinal": 3,
++        "name": "last_injected_at",
++        "type_info": "Timestamptz",
++        "origin": "Expression"
++      }
++    ],
++    "parameters": {
++      "Left": [
++        "Int8"
++      ]
++    },
++    "nullable": [
++      null,
++      null,
++      null,
++      null
++    ]
++  },
++  "hash": "8604c8601419d30c970b581e21630f399d1a5bb4a598c6f9b97d36c606d401cb"
++}
+diff --git a/.sqlx/query-a525b3dd785aa994ebe566c0a128ef88da1a5b055a15b3a1a93e44f0cea80f2c.json b/.sqlx/query-a525b3dd785aa994ebe566c0a128ef88da1a5b055a15b3a1a93e44f0cea80f2c.json
+new file mode 100644
+index 00000000..c934c349
+--- /dev/null
++++ b/.sqlx/query-a525b3dd785aa994ebe566c0a128ef88da1a5b055a15b3a1a93e44f0cea80f2c.json
+@@ -0,0 +1,60 @@
++{
++  "db_name": "PostgreSQL",
++  "query": "SELECT live.changed_at AS \"went_live_at?\", live.decided_by AS \"approved_by?\",\n                          l.archived_at, ar.code AS \"archived_reason?\"\n                     FROM memory.lessons l\n                     LEFT JOIN memory.lesson_archived_reasons ar ON ar.id = l.archived_reason_id\n                     LEFT JOIN (SELECT changed_at, new_value ->> 'decided_by' AS decided_by\n                                  FROM config.change_log\n                                 WHERE subject_kind = 'lesson_decision'\n                                   AND subject_key = $2\n                                   AND new_value ->> 'stage' = 'daily'\n                                 ORDER BY id\n                                 LIMIT 1) live ON true\n                    WHERE l.id = $1",
++  "describe": {
++    "columns": [
++      {
++        "ordinal": 0,
++        "name": "went_live_at?",
++        "type_info": "Timestamptz",
++        "origin": {
++          "Table": {
++            "table": "config.change_log",
++            "name": "changed_at"
++          }
++        }
++      },
++      {
++        "ordinal": 1,
++        "name": "approved_by?",
++        "type_info": "Text",
++        "origin": "Expression"
++      },
++      {
++        "ordinal": 2,
++        "name": "archived_at",
++        "type_info": "Timestamptz",
++        "origin": {
++          "Table": {
++            "table": "memory.lessons",
++            "name": "archived_at"
++          }
++        }
++      },
++      {
++        "ordinal": 3,
++        "name": "archived_reason?",
++        "type_info": "Text",
++        "origin": {
++          "Table": {
++            "table": "memory.lesson_archived_reasons",
++            "name": "code"
++          }
++        }
++      }
++    ],
++    "parameters": {
++      "Left": [
++        "Int8",
++        "Text"
++      ]
++    },
++    "nullable": [
++      true,
++      true,
++      true,
++      true
++    ]
++  },
++  "hash": "a525b3dd785aa994ebe566c0a128ef88da1a5b055a15b3a1a93e44f0cea80f2c"
++}
+diff --git a/.sqlx/query-b984bd72d9e101f15e225ff8932b5b05e82c6756fafcdcd3cafee69c417dcbb4.json b/.sqlx/query-b984bd72d9e101f15e225ff8932b5b05e82c6756fafcdcd3cafee69c417dcbb4.json
+deleted file mode 100644
+index 2841a888..00000000
+--- a/.sqlx/query-b984bd72d9e101f15e225ff8932b5b05e82c6756fafcdcd3cafee69c417dcbb4.json
++++ /dev/null
+@@ -1,37 +0,0 @@
+-{
+-  "db_name": "PostgreSQL",
+-  "query": "SELECT count(*) AS \"count!\", min(injected_at) AS first_injected_at,\n                          max(injected_at) AS last_injected_at\n                     FROM memory.lesson_injections\n                    WHERE lesson_id = $1",
+-  "describe": {
+-    "columns": [
+-      {
+-        "ordinal": 0,
+-        "name": "count!",
+-        "type_info": "Int8",
+-        "origin": "Expression"
+-      },
+-      {
+-        "ordinal": 1,
+-        "name": "first_injected_at",
+-        "type_info": "Timestamptz",
+-        "origin": "Expression"
+-      },
+-      {
+-        "ordinal": 2,
+-        "name": "last_injected_at",
+-        "type_info": "Timestamptz",
+-        "origin": "Expression"
+-      }
+-    ],
+-    "parameters": {
+-      "Left": [
+-        "Int8"
+-      ]
+-    },
+-    "nullable": [
+-      null,
+-      null,
+-      null
+-    ]
+-  },
+-  "hash": "b984bd72d9e101f15e225ff8932b5b05e82c6756fafcdcd3cafee69c417dcbb4"
+-}
+diff --git a/crates/mike-lessons/src/store/persistence/lessons/cases.rs b/crates/mike-lessons/src/store/persistence/lessons/cases.rs
+new file mode 100644
+index 00000000..28125785
+--- /dev/null
++++ b/crates/mike-lessons/src/store/persistence/lessons/cases.rs
+@@ -0,0 +1,195 @@
++use std::collections::HashMap;
++
++use chrono::{DateTime, Utc};
++use serde::Serialize;
++use uuid::Uuid;
++
++use crate::finish_checks::asks;
++use crate::store::persistence::PersistError;
++
++pub const MAX_CASES: i64 = 50;
++
++#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
++#[serde(rename_all = "snake_case")]
++pub enum CaseKind {
++    Find,
++    Correction,
++    Turn,
++}
++
++#[derive(Debug, Clone, PartialEq, Serialize)]
++pub struct LessonCase {
++    pub kind: CaseKind,
++    pub turn_id: i64,
++    pub session_id: Uuid,
++    pub session_title: Option<String>,
++    pub project_path: Option<String>,
++    pub at: DateTime<Utc>,
++    pub asks: Option<String>,
++    pub answer: Option<String>,
++    pub said: Option<String>,
++}
++
++#[derive(Debug, Clone, PartialEq, Serialize)]
++pub struct LessonCases {
++    pub cases: Vec<LessonCase>,
++    pub cases_left_out: i64,
++    pub finds_behind: i64,
++    pub corrections_behind: i64,
++}
++
++struct CaseRow {
++    operator_turn_id: i64,
++    check_turn_id: Option<i64>,
++    is_correction: bool,
++    stored_cases: i64,
++    stored_finds: i64,
++    stored_corrections: i64,
++    session_id: Uuid,
++    session_title: Option<String>,
++    project_path: Option<String>,
++    at: DateTime<Utc>,
++    user_prompt: Option<String>,
++    opening: Option<String>,
++    correction: Option<String>,
++    answer_as_read: Option<String>,
++    said_as_read: Option<String>,
++}
++
++impl CaseRow {
++    fn kind(&self) -> CaseKind {
++        match (self.check_turn_id, self.is_correction) {
++            (Some(_), _) => CaseKind::Find,
++            (None, true) => CaseKind::Correction,
++            (None, false) => CaseKind::Turn,
++        }
++    }
++
++    fn into_case(self, answers: &HashMap<i64, String>) -> LessonCase {
++        let kind = self.kind();
++        let found = self.check_turn_id.and_then(|turn| answers.get(&turn));
++        let asked_at_the_check = self.opening.as_deref().and_then(asks).map(str::to_owned);
++        LessonCase {
++            kind,
++            turn_id: self.check_turn_id.unwrap_or(self.operator_turn_id),
++            session_id: self.session_id,
++            session_title: self.session_title,
++            project_path: self.project_path,
++            at: self.at,
++            asks: asked_at_the_check.or(self.user_prompt),
++            answer: answers
++                .get(&self.operator_turn_id)
++                .cloned()
++                .or(self.answer_as_read),
++            said: found.cloned().or(self.correction).or(self.said_as_read),
++        }
++    }
++}
++
++fn length(case: &LessonCase) -> usize {
++    case.said
++        .as_deref()
++        .map_or(0, |said| said.trim().chars().count())
++}
++
++fn fullest_then_newest(mut cases: Vec<LessonCase>) -> Vec<LessonCase> {
++    cases.sort_by(|a, b| b.at.cmp(&a.at).then(b.turn_id.cmp(&a.turn_id)));
++    let fullest = cases
++        .iter()
++        .enumerate()
++        .rev()
++        .max_by_key(|(_, case)| length(case))
++        .map_or(0, |(at, _)| at);
++    if let Some(older) = cases.get_mut(..=fullest) {
++        older.rotate_right(1);
++    }
++    cases
++}
++
++impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
++    pub async fn lesson_cases(
++        self,
++        lesson_id: i64,
++        limit: i64,
++    ) -> Result<LessonCases, PersistError> {
++        crate::metrics::time_db("lesson_cases", async move {
++            let rows = sqlx::query_file_as!(
++                CaseRow,
++                "src/store/persistence/lessons/cases.sql",
++                lesson_id,
++                limit,
++            )
++            .fetch_all(&self.pool)
++            .await?;
++            let (stored, finds_behind, corrections_behind) =
++                rows.first().map_or((0, 0, 0), |row| {
++                    (row.stored_cases, row.stored_finds, row.stored_corrections)
++                });
++            let turn_ids: Vec<i64> = rows
++                .iter()
++                .flat_map(|row| [Some(row.operator_turn_id), row.check_turn_id])
++                .flatten()
++                .collect();
++            let answers = self.turn_answers(&turn_ids).await?;
++            let cases: Vec<LessonCase> = rows
++                .into_iter()
++                .map(|row| row.into_case(&answers))
++                .collect();
++            Ok(LessonCases {
++                cases_left_out: stored - cases.len() as i64,
++                finds_behind,
++                corrections_behind,
++                cases: fullest_then_newest(cases),
++            })
++        })
++        .await
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    fn case(turn_id: i64, minute: i64, said: Option<&str>) -> LessonCase {
++        LessonCase {
++            kind: CaseKind::Find,
++            turn_id,
++            session_id: Uuid::nil(),
++            session_title: None,
++            project_path: None,
++            at: DateTime::UNIX_EPOCH + chrono::Duration::minutes(minute),
++            asks: None,
++            answer: None,
++            said: said.map(str::to_owned),
++        }
++    }
++
++    fn order(cases: Vec<LessonCase>) -> Vec<i64> {
++        fullest_then_newest(cases)
++            .iter()
++            .map(|case| case.turn_id)
++            .collect()
++    }
++
++    #[test]
++    fn fullest_then_newest_opens_with_the_longest_and_follows_with_the_newest() {
++        let cases = vec![
++            case(1, 1, Some("The map was old.")),
++            case(
++                2,
++                2,
++                Some("The map was old, and so was the list beside it."),
++            ),
++            case(3, 3, None),
++            case(4, 4, Some("Let me look.")),
++        ];
++        assert_eq!(order(cases), [2, 4, 3, 1]);
++    }
++
++    #[test]
++    fn fullest_then_newest_of_equal_answers_is_newest_first() {
++        let cases = vec![case(1, 1, Some("same")), case(2, 2, Some("same"))];
++        assert_eq!(order(cases), [2, 1]);
++        assert_eq!(order(Vec::new()), Vec::<i64>::new());
++    }
++}
+diff --git a/crates/mike-lessons/src/store/persistence/lessons/cases.sql b/crates/mike-lessons/src/store/persistence/lessons/cases.sql
+new file mode 100644
+index 00000000..05d12086
+--- /dev/null
++++ b/crates/mike-lessons/src/store/persistence/lessons/cases.sql
+@@ -0,0 +1,50 @@
++WITH holders AS (
++    SELECT b.holder_id FROM memory.lesson_backers_v b WHERE b.lesson_id = $1
++), evidence AS (
++    SELECT e.id, e.operator_turn_id, e.finish_check_turn_id, e.verdict_id, e.interjection_id, e.created_at
++      FROM memory.lesson_proposal_evidence e
++      JOIN holders h ON h.holder_id = e.lesson_id
++), stored AS (
++    SELECT * FROM evidence
++    UNION ALL
++    SELECT 0, l.source_turn_id, NULL, NULL, NULL, l.created_at
++      FROM memory.lessons l
++     WHERE l.id = $1
++       AND l.source_turn_id IS NOT NULL
++       AND NOT EXISTS (SELECT 1 FROM evidence)
++), behind AS (
++    SELECT stored.*, count(*) OVER () AS stored_cases,
++           count(finish_check_turn_id) OVER () AS stored_finds,
++           count(COALESCE(verdict_id, interjection_id)) OVER () AS stored_corrections
++      FROM stored
++     ORDER BY created_at DESC, id DESC
++     LIMIT $2
++)
++SELECT b.operator_turn_id AS "operator_turn_id!",
++       b.finish_check_turn_id AS "check_turn_id?",
++       (b.verdict_id IS NOT NULL OR b.interjection_id IS NOT NULL) AS "is_correction!",
++       b.stored_cases AS "stored_cases!",
++       b.stored_finds AS "stored_finds!",
++       b.stored_corrections AS "stored_corrections!",
++       s.session_uuid AS "session_id!",
++       s.title AS "session_title?",
++       p.project_path AS "project_path?",
++       COALESCE(held.created_at, said.created_at, reply.created_at, turn.closed_at, b.created_at) AS "at!",
++       turn.user_prompt AS "user_prompt?",
++       opening.last_user_message AS "opening?",
++       COALESCE(said.text, reply.human_prompt) AS "correction?",
++       read.candidate ->> 'final_assistant_text' AS "answer_as_read?",
++       read.candidate ->> 'correcting_message' AS "said_as_read?"
++  FROM behind b
++  JOIN memory.operator_turns turn ON turn.id = b.operator_turn_id
++  JOIN sessions.sessions s ON s.id = turn.session_id
++  LEFT JOIN projects.projects p ON p.id = s.project_id
++  LEFT JOIN memory.operator_turns held ON held.id = b.finish_check_turn_id
++  LEFT JOIN requests.requests opening ON opening.id = held.start_request_id
++  LEFT JOIN memory.interjections said ON said.id = b.interjection_id
++  LEFT JOIN memory.turn_facts facts ON facts.operator_turn_id = turn.id AND b.verdict_id IS NOT NULL
++  LEFT JOIN requests.requests reply ON reply.id = facts.next_genuine_request_id
++  LEFT JOIN memory.lesson_proposal_jobs read
++         ON read.finish_check_turn_id = b.finish_check_turn_id
++         OR read.verdict_id = b.verdict_id
++         OR read.interjection_id = b.interjection_id
+diff --git a/crates/mike-lessons/src/store/persistence/lessons/cases_tests.rs b/crates/mike-lessons/src/store/persistence/lessons/cases_tests.rs
+new file mode 100644
+index 00000000..c5616277
+--- /dev/null
++++ b/crates/mike-lessons/src/store/persistence/lessons/cases_tests.rs
+@@ -0,0 +1,113 @@
++use super::finish_checks::left_out;
++use super::{Fixture, OTHER_SESSION, PROJECT, SESSION, create_test_lesson, fixture};
++use crate::finish_checks::{CLOSE, LEAD};
++use crate::store::persistence::lessons::cases::{CaseKind, LessonCases, MAX_CASES};
++use crate::store::persistence::lessons_repo::LessonsPersist as _;
++
++const FULL: &str = "Two things were missing: the guide still names the old button, and so does the \
++                    picture on its second page.";
++
++async fn back_with_find(fx: &Fixture, lesson: i64, check: i64) -> anyhow::Result<()> {
++    sqlx::query(
++        "INSERT INTO memory.lesson_proposal_evidence
++             (lesson_id, finish_check_turn_id, operator_turn_id, model, reason)
++         SELECT $1, t.id, p.id, 'test-model', 'the guide was left out'
++           FROM memory.operator_turns t
++           JOIN LATERAL (SELECT max(b.id) AS id FROM memory.operator_turns b
++                          WHERE b.session_id = t.session_id
++                            AND b.start_request_id < t.start_request_id) p ON true
++          WHERE t.id = $2",
++    )
++    .bind(lesson)
++    .bind(check)
++    .execute(fx.handle.pool())
++    .await?;
++    Ok(())
++}
++
++async fn held_with(fx: &Fixture, check: i64, opening: &str, answer: &str) -> anyhow::Result<()> {
++    sqlx::query(
++        "WITH held AS (
++             UPDATE requests.requests r SET last_user_message = $2
++               FROM memory.operator_turns t
++              WHERE t.id = $1 AND r.id = t.start_request_id
++             RETURNING r.id)
++         UPDATE responses.stream_blocks b SET content = $3
++           FROM held WHERE b.request_id = held.id",
++    )
++    .bind(check)
++    .bind(opening)
++    .bind(answer)
++    .execute(fx.handle.pool())
++    .await?;
++    Ok(())
++}
++
++async fn cases(fx: &Fixture, lesson: i64, limit: i64) -> anyhow::Result<LessonCases> {
++    Ok(fx.handle.lessons().lesson_cases(lesson, limit).await?)
++}
++
++#[tokio::test]
++async fn lesson_cases_gives_every_turn_whole_and_without_any_the_one_the_lesson_names()
++-> anyhow::Result<()> {
++    let Some(fx) = fixture(0.9, "resolved", true).await? else {
++        return Ok(());
++    };
++    let lesson = create_test_lesson(&fx, "Update the guide with the page.").await?;
++    let (full, short) = (
++        left_out(&fx, OTHER_SESSION).await?,
++        left_out(&fx, SESSION).await?,
++    );
++    let opening = format!("{LEAD}\n\n1. Rename the button.\n2. Say where.\n\n{CLOSE}");
++    held_with(&fx, full, &opening, FULL).await?;
++    held_with(&fx, short, "no list", "Let me look.").await?;
++    back_with_find(&fx, lesson, full).await?;
++    back_with_find(&fx, lesson, short).await?;
++
++    let all = cases(&fx, lesson, MAX_CASES).await?;
++    assert_eq!(
++        (all.cases_left_out, all.finds_behind, all.corrections_behind),
++        (0, 2, 1)
++    );
++    let shown: Vec<(CaseKind, i64, Option<&str>)> = all
++        .cases
++        .iter()
++        .map(|case| (case.kind, case.turn_id, case.said.as_deref()))
++        .collect();
++    assert_eq!(shown[0], (CaseKind::Find, full, Some(FULL)));
++    assert!(shown.contains(&(CaseKind::Find, short, Some("Let me look."))));
++    assert!(shown.contains(&(
++        CaseKind::Correction,
++        fx.turn_id,
++        Some("that broke the build")
++    )));
++
++    let first = &all.cases[0];
++    assert_eq!(
++        first.asks.as_deref(),
++        Some("1. Rename the button.\n2. Say where.")
++    );
++    assert_eq!(first.answer.as_deref(), Some("Renamed."));
++    assert_eq!(first.session_id.to_string(), OTHER_SESSION);
++    assert_eq!(first.project_path.as_deref(), Some(PROJECT));
++
++    let newest = cases(&fx, lesson, 1).await?;
++    assert_eq!((newest.cases.len(), newest.cases_left_out), (1, 2));
++    assert_eq!((newest.finds_behind, newest.corrections_behind), (2, 1));
++
++    sqlx::query("DELETE FROM memory.lesson_proposal_evidence WHERE lesson_id = $1")
++        .bind(lesson)
++        .execute(fx.handle.pool())
++        .await?;
++    let named = cases(&fx, lesson, MAX_CASES).await?;
++    assert_eq!((named.cases.len(), named.cases_left_out), (1, 0));
++    assert_eq!((named.finds_behind, named.corrections_behind), (0, 0));
++    assert_eq!(
++        (named.cases[0].kind, named.cases[0].turn_id),
++        (CaseKind::Turn, fx.turn_id)
++    );
++    assert_eq!(named.cases[0].said, None);
++    assert_eq!(cases(&fx, 0, MAX_CASES).await?.cases, vec![]);
++    fx.db.cleanup().await?;
++    Ok(())
++}
+diff --git a/crates/mike-lessons/src/store/persistence/lessons/detail.rs b/crates/mike-lessons/src/store/persistence/lessons/detail.rs
+index 5f83fd1c..745c28f4 100644
+--- a/crates/mike-lessons/src/store/persistence/lessons/detail.rs
++++ b/crates/mike-lessons/src/store/persistence/lessons/detail.rs
+@@ -22,10 +22,19 @@ pub struct LessonEvidenceRow {
+ #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+ pub struct LessonInjectionSummary {
+     pub count: i64,
++    pub sessions: i64,
+     pub first_injected_at: Option<DateTime<Utc>>,
+     pub last_injected_at: Option<DateTime<Utc>>,
+ }
+ 
++#[derive(Debug, Clone, Default, PartialEq, Serialize)]
++pub struct LessonDecision {
++    pub went_live_at: Option<DateTime<Utc>>,
++    pub approved_by: Option<String>,
++    pub archived_at: Option<DateTime<Utc>>,
++    pub archived_reason: Option<String>,
++}
++
+ #[derive(Debug, Clone)]
+ struct EvidenceOrigin {
+     operator_turn_id: i64,
+@@ -107,8 +116,8 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
+                 r#"SELECT id, verdict_id, interjection_id, finish_check_turn_id, operator_turn_id, reason,
+                           similar_corrections AS "similar!", model, created_at
+                      FROM memory.lesson_proposal_evidence
+-                    WHERE lesson_id = $1
+-                    ORDER BY created_at DESC"#,
++                    WHERE lesson_id IN (SELECT holder_id FROM memory.lesson_backers_v WHERE lesson_id = $1)
++                    ORDER BY created_at DESC, id DESC"#,
+                 lesson_id,
+             )
+             .fetch_all(&self.pool)
+@@ -129,10 +138,12 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
+         crate::metrics::time_db("lesson_injection_stats", async move {
+             let row = sqlx::query_as!(
+                 LessonInjectionSummary,
+-                r#"SELECT count(*) AS "count!", min(injected_at) AS first_injected_at,
+-                          max(injected_at) AS last_injected_at
+-                     FROM memory.lesson_injections
+-                    WHERE lesson_id = $1"#,
++                r#"SELECT count(*) AS "count!",
++                          count(DISTINCT COALESCE(i.session_id, r.session_id)) AS "sessions!",
++                          min(i.injected_at) AS first_injected_at, max(i.injected_at) AS last_injected_at
++                     FROM memory.lesson_injections i
++                     LEFT JOIN requests.requests r ON r.id = i.request_id
++                    WHERE i.lesson_id = $1"#,
+                 lesson_id,
+             )
+             .fetch_one(&self.pool)
+@@ -142,24 +153,28 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
+         .await
+     }
+ 
+-    pub async fn lesson_went_live_at(
+-        self,
+-        lesson_id: i64,
+-    ) -> Result<Option<DateTime<Utc>>, PersistError> {
+-        crate::metrics::time_db("lesson_went_live_at", async move {
+-            let subject_key = lesson_id.to_string();
+-            let changed_at = sqlx::query_scalar!(
+-                "SELECT changed_at FROM config.change_log
+-                  WHERE subject_kind = 'lesson_decision'
+-                    AND subject_key = $1
+-                    AND new_value ->> 'stage' = 'daily'
+-                  ORDER BY id ASC
+-                  LIMIT 1",
+-                subject_key,
++    pub async fn lesson_decision(self, lesson_id: i64) -> Result<LessonDecision, PersistError> {
++        crate::metrics::time_db("lesson_decision", async move {
++            let decision = sqlx::query_as!(
++                LessonDecision,
++                r#"SELECT live.changed_at AS "went_live_at?", live.decided_by AS "approved_by?",
++                          l.archived_at, ar.code AS "archived_reason?"
++                     FROM memory.lessons l
++                     LEFT JOIN memory.lesson_archived_reasons ar ON ar.id = l.archived_reason_id
++                     LEFT JOIN (SELECT changed_at, new_value ->> 'decided_by' AS decided_by
++                                  FROM config.change_log
++                                 WHERE subject_kind = 'lesson_decision'
++                                   AND subject_key = $2
++                                   AND new_value ->> 'stage' = 'daily'
++                                 ORDER BY id
++                                 LIMIT 1) live ON true
++                    WHERE l.id = $1"#,
++                lesson_id,
++                lesson_id.to_string(),
+             )
+             .fetch_optional(&self.pool)
+             .await?;
+-            Ok(changed_at)
++            Ok(decision.unwrap_or_default())
+         })
+         .await
+     }
+diff --git a/crates/mike-lessons/src/store/persistence/lessons/mod.rs b/crates/mike-lessons/src/store/persistence/lessons/mod.rs
+index 54bf0bf8..4c19ec38 100644
+--- a/crates/mike-lessons/src/store/persistence/lessons/mod.rs
++++ b/crates/mike-lessons/src/store/persistence/lessons/mod.rs
+@@ -1,4 +1,5 @@
+ pub mod audience;
++pub mod cases;
+ pub mod consolidation;
+ pub mod detail;
+ pub mod harvest_runs;
+@@ -36,7 +37,8 @@ pub mod vectors;
+ pub mod write_time;
+ pub mod writes;
+ 
+-pub use detail::{LessonEvidenceRow, LessonInjectionSummary};
++pub use cases::{LessonCase, LessonCases};
++pub use detail::{LessonDecision, LessonEvidenceRow, LessonInjectionSummary};
+ pub use injectable::{ChangeMark, InjectableLessonRow};
+ pub use outcomes::{LessonOutcome, LessonRetirement};
+ 
+diff --git a/crates/mike-lessons/src/store/persistence/lessons/proposals_finish_check_tests.rs b/crates/mike-lessons/src/store/persistence/lessons/proposals_finish_check_tests.rs
+index 8619acca..9a84dd5c 100644
+--- a/crates/mike-lessons/src/store/persistence/lessons/proposals_finish_check_tests.rs
++++ b/crates/mike-lessons/src/store/persistence/lessons/proposals_finish_check_tests.rs
+@@ -40,7 +40,7 @@ async fn says(pool: &sqlx::PgPool, turn: i64, answer: &str) -> anyhow::Result<()
+     Ok(())
+ }
+ 
+-async fn left_out(fx: &Fixture, session: &str) -> anyhow::Result<i64> {
++pub(super) async fn left_out(fx: &Fixture, session: &str) -> anyhow::Result<i64> {
+     let pool = fx.handle.pool();
+     test_support::seed_session_turns(pool, session, fx.project_id, 2).await?;
+     let turns: Vec<(i64, i64, i64)> = sqlx::query_as(
+diff --git a/crates/mike-lessons/src/store/persistence/lessons/proposals_tests.rs b/crates/mike-lessons/src/store/persistence/lessons/proposals_tests.rs
+index 0d3db467..fd010a53 100644
+--- a/crates/mike-lessons/src/store/persistence/lessons/proposals_tests.rs
++++ b/crates/mike-lessons/src/store/persistence/lessons/proposals_tests.rs
+@@ -3,6 +3,8 @@ use crate::store::persistence::eval_repo::EvalPersist as _;
+ use crate::store::persistence::lessons_repo::LessonsPersist as _;
+ #[path = "proposals_allowance_tests.rs"]
+ mod allowance;
++#[path = "cases_tests.rs"]
++mod cases;
+ #[path = "proposals_finish_check_tests.rs"]
+ mod finish_checks;
+ #[path = "proposals_interjection_tests.rs"]
+diff --git a/crates/mike-lessons/src/store/persistence/lessons/write_time_tests.rs b/crates/mike-lessons/src/store/persistence/lessons/write_time_tests.rs
+index 2aa59577..8e292318 100644
+--- a/crates/mike-lessons/src/store/persistence/lessons/write_time_tests.rs
++++ b/crates/mike-lessons/src/store/persistence/lessons/write_time_tests.rs
+@@ -201,7 +201,8 @@ async fn rewritten_in_two(fx: &super::Fixture) -> anyhow::Result<(i64, Vec<i64>)
+ }
+ 
+ #[tokio::test]
+-async fn rewriting_a_judge_candidate_moves_its_evidence_to_the_first_rule() -> anyhow::Result<()> {
++async fn rewriting_a_judge_candidate_moves_its_evidence_to_the_first_rule_and_shows_it_with_both()
++-> anyhow::Result<()> {
+     let Some(fx) = fixture(0.9, "resolved", true).await? else {
+         return Ok(());
+     };
+@@ -209,6 +210,15 @@ async fn rewriting_a_judge_candidate_moves_its_evidence_to_the_first_rule() -> a
+     assert_eq!(ids.len(), 2);
+     assert_eq!(fx.handle.lessons().count_lesson_evidence(ids[0]).await?, 1);
+     assert_eq!(fx.handle.lessons().count_lesson_evidence(ids[1]).await?, 0);
++    for id in &ids {
++        let behind = fx.handle.lessons().lesson_cases(*id, 10).await?;
++        assert_eq!((behind.cases.len(), behind.corrections_behind), (1, 1));
++        assert_eq!(behind.cases[0].turn_id, fx.turn_id);
++        assert_eq!(
++            fx.handle.lessons().list_lesson_evidence(*id).await?.len(),
++            1
++        );
++    }
+     assert_eq!(
+         fx.handle.lessons().count_lesson_evidence(original).await?,
+         0
+diff --git a/crates/mike/src/api/improvement/lessons.rs b/crates/mike/src/api/improvement/lessons.rs
+index 951ab445..a9e1232b 100644
+--- a/crates/mike/src/api/improvement/lessons.rs
++++ b/crates/mike/src/api/improvement/lessons.rs
+@@ -14,9 +14,13 @@ use crate::eval::labels;
+ use crate::state::AppState;
+ use crate::store::persistence::PersistHandle;
+ use crate::store::persistence::eval_labels::{GoldEntry, GoldWrite, Subject};
++use crate::store::persistence::improvement::effect::EFFECT_WINDOW_DAYS;
++use crate::store::persistence::improvement::interval::READ_POINT_N;
++use crate::store::persistence::lessons::cases::MAX_CASES;
+ use crate::store::persistence::lessons::proposals::ProposalError;
+ use crate::store::persistence::lessons::{
+-    LessonEvidenceRow, LessonInjectionSummary, LessonOutcome, LessonRetirement,
++    LessonCases, LessonDecision, LessonEvidenceRow, LessonInjectionSummary, LessonOutcome,
++    LessonRetirement,
+ };
+ 
+ const REASONS: [&str; 4] = ["not_a_correction", "too_specific", "wrong", "other"];
+@@ -68,10 +72,15 @@ pub(crate) async fn list_candidates(
+ pub(crate) struct LessonDetail {
+     #[serde(flatten)]
+     candidate: crate::store::persistence::lessons::LessonCandidateRow,
++    #[serde(flatten)]
++    behind: LessonCases,
+     reinforcements: Vec<LessonEvidenceRow>,
+     injections: LessonInjectionSummary,
+-    went_live_at: Option<chrono::DateTime<chrono::Utc>>,
++    #[serde(flatten)]
++    decision: LessonDecision,
+     effect: Option<EffectView>,
++    measured_from: i64,
++    measured_days: i32,
+     outcomes: LessonOutcome,
+     #[serde(flatten)]
+     retirement: LessonRetirement,
+@@ -130,23 +139,21 @@ async fn lesson_injections(persist: &PersistHandle, id: i64) -> LessonInjectionS
+             log_detail_read_failed("injections", id, &e);
+             LessonInjectionSummary {
+                 count: 0,
++                sessions: 0,
+                 first_injected_at: None,
+                 last_injected_at: None,
+             }
+         })
+ }
+ 
+-async fn lesson_went_live(
+-    persist: &PersistHandle,
+-    id: i64,
+-) -> Option<chrono::DateTime<chrono::Utc>> {
++async fn lesson_decision(persist: &PersistHandle, id: i64) -> LessonDecision {
+     persist
+         .lessons()
+-        .lesson_went_live_at(id)
++        .lesson_decision(id)
+         .await
+         .unwrap_or_else(|e| {
+-            log_detail_read_failed("went_live_at", id, &e);
+-            None
++            log_detail_read_failed("decision", id, &e);
++            LessonDecision::default()
+         })
+ }
+ 
+@@ -170,10 +177,17 @@ pub(crate) async fn get_candidate(State(state): State<AppState>, Path(id): Path<
+         Ok(None) => return error(StatusCode::NOT_FOUND, "no such lesson candidate"),
+         Err(e) => return error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+     };
++    let behind = match persist.lessons().lesson_cases(id, MAX_CASES).await {
++        Ok(behind) => behind,
++        Err(e) => return error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
++    };
+     let detail = LessonDetail {
++        behind,
++        measured_from: READ_POINT_N,
++        measured_days: EFFECT_WINDOW_DAYS,
+         reinforcements: lesson_reinforcements(persist, id).await,
+         injections: lesson_injections(persist, id).await,
+-        went_live_at: lesson_went_live(persist, id).await,
++        decision: lesson_decision(persist, id).await,
+         effect: lesson_effect_view(persist, id).await,
+         outcomes: lesson_outcomes(persist, id).await,
+         retirement: lesson_retirement(persist, id).await,
+diff --git a/crates/mike/tests/integration/lesson_proposer/api_tests.rs b/crates/mike/tests/integration/lesson_proposer/api_tests.rs
+index 40eb0e91..4b74fa3c 100644
+--- a/crates/mike/tests/integration/lesson_proposer/api_tests.rs
++++ b/crates/mike/tests/integration/lesson_proposer/api_tests.rs
+@@ -63,6 +63,31 @@ async fn post(
+     Ok((status, parsed))
+ }
+ 
++async fn shown(router: &Router, lesson_id: i64) -> anyhow::Result<Value> {
++    let request = Request::builder()
++        .header("host", "127.0.0.1:9989")
++        .uri(format!("/api/improvement/lessons/{lesson_id}"))
++        .body(Body::empty())?;
++    let response = router.clone().oneshot(request).await?;
++    anyhow::ensure!(response.status() == StatusCode::OK, "{}", response.status());
++    let bytes = to_bytes(response.into_body(), usize::MAX).await?;
++    let mut body: Value = serde_json::from_slice(&bytes)?;
++    Ok(body["candidate"].take())
++}
++
++async fn send_twice(f: &Fixture, lesson_id: i64, requests: [i64; 2]) -> anyhow::Result<()> {
++    sqlx::query(
++        "INSERT INTO memory.lesson_injections (lesson_id, request_id, session_id, lane_id)
++         SELECT $1, r.id, r.session_id, (SELECT min(id) FROM memory.lesson_injection_lanes)
++           FROM requests.requests r WHERE r.id = ANY($2)",
++    )
++    .bind(lesson_id)
++    .bind(&requests[..])
++    .execute(f.handle.pool())
++    .await?;
++    Ok(())
++}
++
+ async fn seed_pending_lesson(f: &Fixture, base_id: i64) -> anyhow::Result<(i64, i64)> {
+     insert_request(f, &Req::primary(base_id, 0, "please run the tests")).await?;
+     let turn = insert_turn(f, &NewTurn::closed(base_id, base_id, 0, 30)).await?;
+@@ -124,12 +149,12 @@ async fn lesson_stage(handle: &PersistHandle, lesson_id: i64) -> anyhow::Result<
+ }
+ 
+ #[tokio::test]
+-async fn approve_sets_stage_daily() -> anyhow::Result<()> {
++async fn approve_sets_stage_daily_and_the_lesson_says_so() -> anyhow::Result<()> {
+     let Some(f) = fixture().await? else {
+         return Ok(());
+     };
+     let router = router_on(&f.db.database_url).await?;
+-    let (lesson_id, _turn) = seed_pending_lesson(&f, 50_100).await?;
++    let (lesson_id, turn) = seed_pending_lesson(&f, 50_100).await?;
+ 
+     let (status, body) = post(
+         &router,
+@@ -141,6 +166,23 @@ async fn approve_sets_stage_daily() -> anyhow::Result<()> {
+     assert_eq!(status, StatusCode::OK, "body: {body}");
+     assert_eq!(body["stage"], "daily");
+     assert_eq!(lesson_stage(&f.handle, lesson_id).await?, "daily");
++
++    insert_request(&f, &Req::primary(50_101, 40, "and the docs")).await?;
++    send_twice(&f, lesson_id, [50_100, 50_101]).await?;
++    let lesson = shown(&router, lesson_id).await?;
++    assert_eq!(lesson["approved_by"], "operator");
++    assert!(lesson["went_live_at"].is_string(), "{lesson}");
++    assert_eq!(lesson["archived_at"], Value::Null);
++    assert_eq!(lesson["measured_from"], 20);
++    assert_eq!(lesson["measured_days"], 14);
++    assert_eq!(lesson["injections"]["count"], 2);
++    assert_eq!(lesson["injections"]["sessions"], 1);
++    assert_eq!(lesson["cases_left_out"], 0);
++    assert_eq!(lesson["corrections_behind"], 1);
++    let cases = lesson["cases"].as_array().map_or(0, Vec::len);
++    assert_eq!(cases, 1);
++    assert_eq!(lesson["cases"][0]["kind"], "correction");
++    assert_eq!(lesson["cases"][0]["turn_id"], turn);
+     f.db.cleanup().await?;
+     Ok(())
+ }
+@@ -169,6 +211,10 @@ async fn reject_with_wrong_archives_without_a_gold_label() -> anyhow::Result<()>
+             .fetch_one(f.handle.pool())
+             .await?;
+     assert_eq!(label_count, 0);
++    let lesson = shown(&router, lesson_id).await?;
++    assert_eq!(lesson["archived_reason"], "rejected_by_operator");
++    assert!(lesson["archived_at"].is_string(), "{lesson}");
++    assert_eq!(lesson["went_live_at"], Value::Null);
+     f.db.cleanup().await?;
+     Ok(())
+ }
