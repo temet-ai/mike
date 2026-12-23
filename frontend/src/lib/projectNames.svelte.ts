@@ -73,11 +73,17 @@ class ProjectNames {
 
 	/** The name, with the project's place after it when another project has the same name. */
 	label(project: ProjectRef): string {
+		const apart = this.apart(project);
+		return apart === null ? this.name(project) : `${this.name(project)} (${apart})`;
+	}
+
+	/** What tells the project from another with the same name; null when no other has it. */
+	apart(project: ProjectRef): string | null {
 		const facts = this.#facts(project);
-		if (facts === null) return NO_PROJECT;
-		const name = nameOf(facts, this.#byPath !== null);
-		if ((this.#timesUsed.get(name) ?? 0) < 2) return name;
-		return `${name} (${placeOf(facts) ?? 'no folder'})`;
+		if (facts === null) return null;
+		const itself = this.#byPath?.has(facts.project_path) ? 1 : 0;
+		const times = this.#timesUsed.get(nameOf(facts, this.#byPath !== null)) ?? 0;
+		return times > itself ? (placeOf(facts) ?? 'no folder') : null;
 	}
 
 	/** Where the project is: its folder, with the machine when the path does not say it. */
@@ -146,10 +152,8 @@ class ProjectNames {
 		if (!path || path === NO_PROJECT_PATH) return null;
 		const known = this.#byPath?.get(path);
 		if (known === undefined) this.#ask();
-		return {
-			...known,
-			...(typeof project === 'string' ? { project_path: path } : project!)
-		};
+		const own = typeof project === 'string' ? { project_path: path } : project!;
+		return { ...known, ...own, display_name: known?.display_name ?? own.display_name ?? null };
 	}
 
 	#ask(): void {

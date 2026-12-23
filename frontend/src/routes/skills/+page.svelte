@@ -170,6 +170,10 @@ artifacts/2026-10-14/learned-skills-ui/design.md.
 		align-items: flex-start;
 		gap: var(--space-1);
 		height: auto;
+		padding-block: var(--space-2);
+		text-align: start;
+		white-space: normal;
+		overflow-wrap: anywhere;
 	}
 	:global(.sk-main) {
 		display: flex;

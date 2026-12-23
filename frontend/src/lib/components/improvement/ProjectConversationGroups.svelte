@@ -1,7 +1,7 @@
 <!--
 @component
 Items waiting on you, grouped by project and then by the conversation they came from: a project
-band (name, folder on hover, count), then a band per conversation linking to it, then each
+band (name, folder on hover or beside a name two projects have, count), then a band per conversation linking to it, then each
 item.
 -->
 <script lang="ts" generics="T extends ConversationItem">
@@ -28,9 +28,11 @@ item.
 </script>
 
 {#each groups as project (project.projectPath)}
+	{@const apart = projectNames.apart(project.projectPath)}
 	<div class="band-hd band-hd--static pcg-project" data-slot="project-group">
-		<h3 class="machine pcg-project-name" title={projectNames.place(project.projectPath)}>
-			{projectNames.label(project.projectPath)}
+		<h3 class="pcg-project-name" title={projectNames.place(project.projectPath)}>
+			<span class="machine">{projectNames.name(project.projectPath)}</span>
+			{#if apart !== null}<span class="pcg-project-place">{apart}</span>{/if}
 		</h3>
 		<span class="band-hd__meta">
 			{project.conversations.length}
@@ -64,6 +66,12 @@ item.
 		font-size: var(--text-sm);
 		font-weight: var(--weight-medium);
 		color: var(--text-1);
+	}
+	.pcg-project-place {
+		margin-left: var(--space-2);
+		font-family: var(--font-mono);
+		color: var(--text-3);
+		overflow-wrap: anywhere;
 	}
 	.pcg-conv {
 		padding-left: calc(var(--space-4) + 10px + var(--space-2));

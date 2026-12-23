@@ -268,8 +268,12 @@
 				</button>
 				{#if otherPromptsOpen}
 					{#each otherProjectGroups as group (group.projectPath)}
+						{@const apart = projectNames.apart(group.projectPath)}
 						<div class="wb-other-group" data-slot="workbench-other-project-group">
-							<h4 class="wb-other-group__heading">{projectNames.label(group.projectPath)}</h4>
+							<h4 class="wb-other-group__heading">
+								{projectNames.name(group.projectPath)}
+								{#if apart !== null}<span class="wb-other-group__place">{apart}</span>{/if}
+							</h4>
 							<div role="list" aria-label={projectNames.label(group.projectPath)}>
 								{#each group.rules as rule (rule.id)}
 									<div role="listitem">
@@ -494,5 +498,10 @@
 		text-transform: uppercase;
 		letter-spacing: 0.05em;
 		color: var(--text-3);
+	}
+	.wb-other-group__place {
+		text-transform: none;
+		letter-spacing: normal;
+		overflow-wrap: anywhere;
 	}
 </style>

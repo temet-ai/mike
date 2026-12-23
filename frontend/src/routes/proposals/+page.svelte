@@ -170,6 +170,10 @@ would add, and accepts or declines it.
 		align-items: flex-start;
 		gap: var(--space-1);
 		height: auto;
+		padding-block: var(--space-2);
+		text-align: start;
+		white-space: normal;
+		overflow-wrap: anywhere;
 	}
 	:global(.pp-main) {
 		display: flex;

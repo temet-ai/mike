@@ -46,6 +46,11 @@ the list says how many empty projects are hidden.
 | Unclassified | Projects whose path is a placeholder rather than a real folder. They sit apart from the folder tree. |
 | **Edit project** | Rename the project, or say which project it belongs to. |
 
+Every page calls a project by the name you gave it, or by its folder when you gave it none. A
+project that covers several folders has a name of its own. Sessions in your home folder belong
+to the machine: that project is called **This machine**, or by the name of the other machine.
+When two projects have the same name, the folder is shown beside it.
+
 To merge two folders that are really one project, open **Edit project**, use **Belongs to**
 and choose the other project. mike suggests likely matches and marks them **Suggested**. To
 split one off, choose **Create a new project** and name it. To undo a merge, edit the

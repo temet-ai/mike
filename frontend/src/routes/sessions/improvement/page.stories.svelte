@@ -178,11 +178,11 @@
 	}}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		const waiting = await canvas.findAllByText('harbour (/srv/harbour on lighthouse)');
-		await expect(waiting.length).toBeGreaterThan(0);
-		await expect(
-			canvas.getAllByText('harbour (/Users/sam/code/harbour on laptop)').length
-		).toBeGreaterThan(0);
+		for (const place of ['/srv/harbour on lighthouse', '/Users/sam/code/harbour on laptop']) {
+			await expect(
+				await canvas.findByRole('heading', { level: 3, name: `harbour ${place}` })
+			).toBeInTheDocument();
+		}
 		await expect(canvasElement.textContent).toContain('This machine');
 		await expect(canvasElement.textContent).not.toMatch(PROJECT_KEY_RE);
 	}}

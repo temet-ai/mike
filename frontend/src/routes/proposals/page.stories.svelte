@@ -127,7 +127,7 @@
 		const canvas = within(canvasElement);
 		await expect(await canvas.findByRole('tab', { name: /laptop/ })).toBeInTheDocument();
 		await expect(
-			await canvas.findByRole('heading', { level: 2, name: /^storefront/ })
+			await canvas.findByRole('heading', { level: 2, name: 'harbour' })
 		).toBeInTheDocument();
 		await expect(canvasElement.textContent).toContain('/srv/harbour on lighthouse');
 		await expect(canvasElement.textContent).not.toMatch(PROJECT_KEY_RE);

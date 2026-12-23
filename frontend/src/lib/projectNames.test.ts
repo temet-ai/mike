@@ -93,6 +93,18 @@ describe('projectNames.name', () => {
 		expect(projectNames.name({ project_path: HARBOUR, custom_name: 'Harbour' })).toBe('Harbour');
 	});
 
+	it('goes by the list for the name mike gave a project, not by an older copy of it', () => {
+		projectNames.learn(ROWS);
+		expect(projectNames.name({ project_path: HARBOUR, display_name: 'old name' })).toBe(
+			'harbour-works'
+		);
+	});
+
+	it('tells a project that is not listed from a listed one of the same name', () => {
+		projectNames.learn(ROWS);
+		expect(projectNames.label('/srv/tide')).toBe('tide (/srv/tide)');
+	});
+
 	it('reads the list by itself on first use, and again for a path that is not in it', async () => {
 		vi.useFakeTimers();
 		listed
