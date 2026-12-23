@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::body::Body;
+use axum::body::{Body, Bytes};
 use axum::extract::State;
 use axum::http::Request;
 use http_body_util::BodyExt;
@@ -344,6 +344,6 @@ async fn mail_that_could_not_be_handed_back_still_goes_out_with_an_unchanged_res
         .await;
 
     let resent = env.state.injected_replay.replay(LANE, &prompt);
-    assert_eq!(resent.map(|(body, _)| body), Some(sent));
+    assert_eq!(resent.map(|(body, _)| body), Some(Bytes::from(sent)));
     env.close().await
 }
