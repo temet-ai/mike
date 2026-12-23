@@ -33,6 +33,9 @@ mod span_text_tests;
 mod state_memos;
 #[cfg(test)]
 mod tests;
+mod thread_call;
+#[cfg(test)]
+mod thread_call_tests;
 #[cfg(test)]
 mod window_tests;
 

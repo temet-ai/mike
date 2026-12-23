@@ -344,6 +344,14 @@ pub fn sse_frame(seq: usize) -> String {
 }
 
 pub async fn plain_sse_stub(events: usize, gap: Duration) -> Result<StubHandle> {
+    paced_sse_stub(events, move || tokio::time::sleep(gap)).await
+}
+
+pub async fn paced_sse_stub<P, F>(events: usize, pace: P) -> Result<StubHandle>
+where
+    P: Fn() -> F + Clone + Send + Sync + 'static,
+    F: Future<Output = ()> + Send + 'static,
+{
     let listener = TcpListener::bind("127.0.0.1:0")
         .await
         .context("bind sse stub")?;
@@ -357,17 +365,19 @@ pub async fn plain_sse_stub(events: usize, gap: Duration) -> Result<StubHandle> 
                 break;
             };
             let received = Arc::clone(&received_clone);
+            let pace = pace.clone();
             tokio::spawn(async move {
                 let io = TokioIo::new(stream);
                 let service = service_fn(move |req| {
                     let received = Arc::clone(&received);
+                    let pace = pace.clone();
                     async move {
                         let rec = record(req).await;
                         received.lock().await.push(rec);
                         let (tx, rx) = tokio::sync::mpsc::channel::<Bytes>(1);
                         tokio::spawn(async move {
                             for seq in 1..=events {
-                                tokio::time::sleep(gap).await;
+                                pace().await;
                                 if tx.send(Bytes::from(sse_frame(seq))).await.is_err() {
                                     break;
                                 }

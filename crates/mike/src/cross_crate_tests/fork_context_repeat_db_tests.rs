@@ -128,7 +128,10 @@ impl Env {
             &self.project,
         )
         .await
-        .map_err(|_| anyhow::anyhow!("the briefing must render for {session}"))?;
+        .map_err(|outcome| {
+            let reason = outcome.early_reason_code().unwrap_or("delivered");
+            anyhow::anyhow!("the briefing must render for {session}: {reason}")
+        })?;
         let body = json!({
             "project": self.project,
             "cwd": self.project,

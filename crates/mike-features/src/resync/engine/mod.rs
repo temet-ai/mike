@@ -1,11 +1,17 @@
 use sqlx::PgPool;
 
+pub mod before_replay;
 pub mod id_map;
 pub mod insert;
 pub mod replay;
 pub mod row;
+pub mod sent_messages;
 pub mod tables_agents_memory;
 pub mod tables_capture;
+
+#[cfg(test)]
+#[path = "carried_columns_tests.rs"]
+mod carried_columns_tests;
 
 const BATCH_SIZE: i64 = 500;
 
@@ -36,13 +42,6 @@ impl Fk {
         Self {
             column,
             references: Some(references),
-            deferred: false,
-        }
-    }
-    const fn self_ref(column: &'static str) -> Self {
-        Self {
-            column,
-            references: None,
             deferred: false,
         }
     }
@@ -116,6 +115,15 @@ pub struct SyncReport {
     pub total_rows: u64,
 }
 
+impl SyncReport {
+    fn add(&mut self, table: &str, rows: u64) {
+        if rows > 0 {
+            self.per_table.push((table.to_string(), rows));
+            self.total_rows += rows;
+        }
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum ResyncError {
     #[error("resync database error: {0}")]
@@ -151,13 +159,18 @@ impl ResyncEngine {
 
     pub async fn replay_pending(&self) -> Result<SyncReport, ResyncError> {
         let mut report = SyncReport::default();
+        self.pass_over_rows_migrations_wrote().await?;
+        self.complete_rows_an_older_mike_drained().await?;
 
-        for spec in all_tables() {
-            let inserted = self.replay_table(spec).await?;
-            if inserted > 0 {
-                report.per_table.push((spec.name.to_string(), inserted));
-                report.total_rows += inserted;
-            }
+        for spec in tables_capture::TABLES_CAPTURE {
+            report.add(spec.name, self.replay_table(spec).await?);
+        }
+        report.add(
+            sent_messages::SENT_MESSAGES,
+            self.replay_sent_messages().await?,
+        );
+        for spec in tables_agents_memory::TABLES_AGENTS_MEMORY {
+            report.add(spec.name, self.replay_table(spec).await?);
         }
 
         for spec in all_tables() {
@@ -179,6 +192,6 @@ impl ResyncEngine {
                 return Ok(true);
             }
         }
-        Ok(false)
+        self.has_pending_sent_messages().await
     }
 }

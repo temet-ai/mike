@@ -2,7 +2,7 @@ use crate::store::persistence::launch_repo::LaunchPersist as _;
 use uuid::Uuid;
 
 use super::super::reads::HistoryPage;
-use super::super::{CheckpointInput, StateFields, WorkThreadError};
+use super::super::{CheckpointInput, MetaUpdate, StateFields, WorkThreadError};
 use super::{fixture, input, titled};
 
 #[tokio::test]
@@ -234,5 +234,51 @@ async fn a_refused_checkpoint_changes_nothing() -> anyhow::Result<()> {
     assert_eq!(detail.state.map(|s| s.tldr).as_deref(), Some("first"));
     assert_eq!(detail.history.len(), 1);
     assert_eq!(detail.thread.status.as_deref(), Some("active"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn checkpoint_that_replaces_the_goal_and_criteria_keeps_the_old_ones_in_the_history()
+-> anyhow::Result<()> {
+    let Some(f) = fixture().await? else {
+        return Ok(());
+    };
+    let first = CheckpointInput {
+        meta: MetaUpdate {
+            title: Some("A thread"),
+            goal: Some("ship the importer"),
+            acceptance_criteria: Some("every row of the sample file is imported"),
+            ..MetaUpdate::default()
+        },
+        ..input("importer", "first session")
+    };
+    f.handle
+        .launch()
+        .checkpoint_work_thread(f.project, &first)
+        .await?;
+    let second = CheckpointInput {
+        meta: MetaUpdate {
+            goal: Some("tidy the importer"),
+            acceptance_criteria: Some("lint passes"),
+            ..MetaUpdate::default()
+        },
+        ..input("importer", "second session")
+    };
+    f.handle
+        .launch()
+        .checkpoint_work_thread(f.project, &second)
+        .await?;
+
+    let detail = f
+        .handle
+        .launch()
+        .get_work_thread(f.project, "importer", HistoryPage::default())
+        .await?;
+    let history = serde_json::to_string(&detail.history)?;
+    assert!(
+        history.contains("every row of the sample file is imported"),
+        "the first session's acceptance criteria are gone: {history}"
+    );
+    assert!(history.contains("ship the importer"), "{history}");
     Ok(())
 }

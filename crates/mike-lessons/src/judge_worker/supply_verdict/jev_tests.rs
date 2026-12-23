@@ -21,6 +21,7 @@ fn item() -> PendingVerdict {
         next_message: Some("thanks".to_owned()),
         supplied_tool_calls: Vec::new(),
         span: Vec::new(),
+        thread_call: None,
     }
 }
 

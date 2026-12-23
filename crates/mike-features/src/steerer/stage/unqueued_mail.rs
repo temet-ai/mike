@@ -16,9 +16,9 @@ pub async fn queue_mail_from_the_record(state: &AppState, session_id: &str, mail
     if crate::mcp_channel::listeners().is_live(session) {
         return;
     }
+    let launch = persist.launch();
     let rows = match persist
-        .launch()
-        .fetch_mail_for_drain(session, DRAIN_RELOAD_LIMIT)
+        .unless_away(launch.fetch_mail_for_drain(session, DRAIN_RELOAD_LIMIT))
         .await
     {
         Ok(rows) => rows,

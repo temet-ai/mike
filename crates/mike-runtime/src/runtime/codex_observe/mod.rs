@@ -6,5 +6,3 @@ mod spawn;
 #[cfg(test)]
 mod spawn_tests;
 pub use home::resolve_bound_session;
-
-pub const SUPPORTED_CODEX_VERSIONS: [&str; 1] = ["0.167.1"];

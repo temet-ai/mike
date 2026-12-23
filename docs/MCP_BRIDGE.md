@@ -2,7 +2,7 @@
 title: MCP Bridge
 status: active
 created: 2026-07-08
-updated: 2026-12-22
+updated: 2026-12-23
 summary: How to build, register, and use mike-mcp from Claude Code and Codex sessions.
 ---
 
@@ -341,12 +341,11 @@ every machine with a location for the project reads the same thread. Paths insid
 |------|--------------|
 | `work_thread_list` | A project's work threads, most recently updated first: slug, title, status, `tldr`, `next_up`, `updated_at`. `status` filters (comma-separated for several); `limit` and `offset` page |
 | `work_thread_get` | One work thread in full: identity, current state, acceptance criteria, dependencies both ways, the newest history entries (page back with `history_before`) and the linked sessions |
-| `work_thread_checkpoint` | Write a checkpoint in one transaction: the state fields replace the current state whole (the replaced state is kept in the history as a `state-replaced` entry), a `checkpoint` entry is appended, this session is linked. Creates the thread when `title` is sent for a new slug. Also sets `status`, `branch`, `worktree`, `goal`, `depends_on` and `acceptance_criteria`; `review` is refused unless the thread has acceptance criteria (mutating) |
+| `work_thread_checkpoint` | Write a checkpoint in one transaction: the state fields replace the current state whole (the replaced state is kept in the history as a `state-replaced` entry), a `checkpoint` entry is appended, this session is linked. Creates the thread when `title` is sent for a new slug. Also sets `status`, `branch`, `worktree`, `goal`, `depends_on` and `acceptance_criteria`, and keeps the values it replaces in a `state-replaced` entry of their own; `review` is refused unless the thread has acceptance criteria (mutating) |
 
 `project` and `session_id` default to the calling session's project and id. `work_thread_add_entry`
 (full-only) appends a `decision`, `finding`, `brief`, `handoff`, `note` or `checkpoint` entry
-without touching the state. The inspect API serves the same operations under `/api/work-threads` (`/api/threads` is the session-to-session mailbox),
-plus `GET /api/work-threads/{slug}/export`, which renders one thread as Markdown.
+without touching the state. The inspect API serves the same operations under `/api/work-threads` (`/api/threads` is the session-to-session mailbox).
 
 A notebook entry is a session's working record for the run it is in. A `record_lesson` is a
 durable project-wide correction meant to change how future sessions behave. They are not
@@ -512,7 +511,7 @@ until it starts, run id and timestamps. How mike runs a started fleet is in
 
 ### Result projection with `select`
 
-Every tool accepts an optional `select`: an array of RFC 6901 JSON pointers, rooted at the result envelope, pruning the response to just those parts. A `*` segment maps the rest of the pointer over every array element or object value (e.g. `["/sessions/*/id"]` on `list_sessions` returns only each session's id). Selected leaves are returned whole, and a projected result carries `select_applied` plus `select_unmatched` (a typo check, not an error). Roots differ per tool (the envelope key: `/sessions` on `list_sessions`, `/roster` on `get_workspace_roster`), so on any miss the result also carries `available_roots`: for each missed pointer, the deepest prefix that exists (`prefix`) and its child keys (`keys`; `["*"]` for a non-empty array). The hint is walked through the first element under each `*`, and costs bytes only on a miss. Omit `select` for the full result. `select` is caller-driven projection — it selects, it does not truncate — joining the existing `pointer` argument on the body tools as part of the same caller-driven-projection family.
+Every tool accepts an optional `select`: an array of RFC 6901 JSON pointers, rooted at the result envelope, pruning the response to just those parts. A `*` segment maps the rest of the pointer over every array element or object value (e.g. `["/sessions/*/id"]` on `list_sessions` returns only each session's id). Selected leaves are returned whole, and a projected result carries `select_applied` plus `select_unmatched` (a typo check, not an error). It also keeps, selected or not, the fields by which a list says that it is not whole (`PAGE_FACTS` in `tools/envelope.rs`: the `next_*` cursors, `has_more`, `more` and `window_note`), at every level the selection passes through, also when it matches nothing there because the list is empty. Other signs of a cut, such as `*_truncated`, a `total`, or a field inside a list's rows, have to be selected. Roots differ per tool (the envelope key: `/sessions` on `list_sessions`, `/roster` on `get_workspace_roster`), so on any miss the result also carries `available_roots`: for each missed pointer, the deepest prefix that exists (`prefix`) and its child keys (`keys`; `["*"]` for a non-empty array). The hint is walked through the first element under each `*`, and costs bytes only on a miss. Omit `select` for the full result. `select` is caller-driven projection — it selects, it does not truncate — joining the existing `pointer` argument on the body tools as part of the same caller-driven-projection family.
 
 ## 5. Resources
 
