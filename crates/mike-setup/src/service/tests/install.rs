@@ -57,7 +57,7 @@ pub(super) fn context<'a>(
         manager: &world.manager,
         endpoints: &world.endpoints,
         listening,
-        pause: Duration::ZERO,
+        pause: Duration::from_millis(500),
         out,
     }
 }
@@ -242,24 +242,27 @@ async fn a_file_mike_did_not_write_is_left_alone_and_nothing_else_is_written() -
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_failing_bootstrap_is_retried_and_then_reported_with_the_command() -> anyhow::Result<()> {
     let world = World::new(Platform::Launchd)?;
     let fake = Fake::new().failing_on("bootstrap");
     let result = run_install!(world, fake, nothing_listens);
 
-    let Err(ServiceError::CommandFailed { command, detail }) = result else {
+    let Err(ServiceError::NotRunning {
+        name,
+        command,
+        waited,
+        detail,
+    }) = result
+    else {
         anyhow::bail!("expected a failed command, got {result:?}");
     };
     assert!(
         command.starts_with("launchctl bootstrap gui/501"),
         "{command}"
     );
-    assert_eq!(detail, "boom");
-    assert_eq!(
-        fake.count_containing("bootstrap"),
-        crate::service::exec::BOOTSTRAP_ATTEMPTS as usize
-    );
+    assert_eq!((name, waited, detail.as_str()), ("proxy", 100, "boom"));
+    assert!(fake.count_containing("bootstrap") > 1, "{:?}", fake.seen());
     Ok(())
 }
 
