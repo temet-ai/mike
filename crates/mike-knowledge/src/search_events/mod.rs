@@ -13,5 +13,5 @@ pub mod shown_tests;
 pub mod worker_tests;
 
 pub use lookups::{record_conversation_search, record_text_search};
-pub use record::{SearchLog, record_turn_recall};
+pub use record::{Asked, SearchLog, record_turn_recall};
 pub use worker::spawn_search_events_worker;

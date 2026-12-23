@@ -352,3 +352,12 @@ describe('parseReminders subKind population', () => {
 		expect(hooks.length).toBe(2);
 	});
 });
+
+describe('a file heading made of many brackets', () => {
+	it('is read at once', () => {
+		const heading = `Contents of ${' ('.repeat(60_000)}`;
+		const started = performance.now();
+		parseReminders([`<system-reminder>\n# claudeMd\n${heading}\ntext\n</system-reminder>`], null);
+		expect(performance.now() - started).toBeLessThan(500);
+	});
+});
