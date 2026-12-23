@@ -103,6 +103,8 @@ struct IndexLayout {
     container: Uuid,
     held: Uuid,
     folder: Uuid,
+    repository: Uuid,
+    in_repository: Uuid,
     home: Uuid,
     tie: Uuid,
 }
@@ -127,11 +129,20 @@ async fn index_layout(fx: &Fixture) -> anyhow::Result<IndexLayout> {
         .await?
         .location()
         .ok_or_else(|| anyhow::anyhow!("no location for the folder of repositories"))?;
+    let repository = fx.location(box_project, &fx.root("idx/shelf")).await?;
+    let in_repository = fx
+        .location(held_project, &fx.root("idx/shelf/inner"))
+        .await?;
     let home = fx
         .handle
         .ensure_home_location(fx.machine, &fx.root("idx/home"))
         .await?
         .ok_or_else(|| anyhow::anyhow!("no machine home location"))?;
+    for checkout in [repository, home] {
+        fx.handle
+            .set_location_origin(checkout, "example.com/made-up/shelf")
+            .await?;
+    }
     let tie_a = fx.location(repo_project, &fx.root("idx/tie")).await?;
     let tie_b = fx
         .location(repo_project, &format!("{}/", fx.root("idx/tie")))
@@ -149,6 +160,8 @@ async fn index_layout(fx: &Fixture) -> anyhow::Result<IndexLayout> {
         container,
         held,
         folder,
+        repository,
+        in_repository,
         home,
         tie: tie_a.min(tie_b),
     })
@@ -174,6 +187,9 @@ async fn location_index_matches_sql_function() -> anyhow::Result<()> {
         (r("idx/box/inner/src"), None, Some(at.held)),
         (r("idx/atlas"), None, Some(at.folder)),
         (r("idx/atlas/api"), None, None),
+        (r("idx/shelf"), None, Some(at.repository)),
+        (r("idx/shelf/field notes"), None, Some(at.repository)),
+        (r("idx/shelf/inner/src"), None, Some(at.in_repository)),
         (r("idx/home"), None, Some(at.home)),
         (r("idx/home/notes"), None, None),
         (r("idx/tie/x"), None, Some(at.tie)),
