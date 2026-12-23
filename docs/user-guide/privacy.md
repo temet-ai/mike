@@ -147,8 +147,9 @@ A performance fingerprint binds evidence to a query; it does not certify privacy
 
 ### Protect the operator credential
 
-The pairing URL printed by `mike wright pair` contains an operator credential. With `--open`
-the URL goes to your browser and is not printed. Keep it out of screenshots, recordings,
+The pairing URL shown by `mike wright pair` contains an operator credential. It appears in
+your terminal and is never written to a pipe or a file; with `--open` it goes to your browser
+and is not shown. Keep it out of screenshots, recordings,
 issue bodies and shared logs. The paired browser stores the token locally; hiding it from
 the address bar is not revocation. A copied token is not made harmless by clearing one
 browser's site data.
