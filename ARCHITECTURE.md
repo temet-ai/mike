@@ -278,7 +278,7 @@ The runtime settings catalog is edited in `/settings`. Filter rules are **not** 
 
 ### 8. Four-tier test taxonomy
 
-Tests are split across named `[[test]]` binary targets in `crates/mike/Cargo.toml` (`proxy`, `integration`, `e2e` and a few small ones that do not use the `mike` library) so nextest can run them in parallel. `integration` also holds quick tests that need no database, in its modules `cli`, `schema`, `reminder_on_token` and `release_contracts`:
+Tests are split across named `[[test]]` binary targets in `crates/mike/Cargo.toml` (`proxy`, `integration`, `e2e` and a few small ones that do not use the `mike` library) so nextest can run them in parallel. `integration` also holds quick tests that need no database: its modules `schema`, `reminder_on_token` and `release_contracts`, and about half of `cli`:
 
 | Tier | Named target | What it covers | DB? | Upstream? |
 |---|---|---|---|---|
