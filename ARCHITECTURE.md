@@ -278,13 +278,13 @@ The runtime settings catalog is edited in `/settings`. Filter rules are **not** 
 
 ### 8. Four-tier test taxonomy
 
-Tests are split across named `[[test]]` binary targets in `crates/mike/Cargo.toml` (`proxy`, `integration`, `e2e`, `cli`, `schema`, `reminder_on_token` and several `*_contracts` / `release_*` targets) so nextest can run them in parallel:
+Tests are split across named `[[test]]` binary targets in `crates/mike/Cargo.toml` (`proxy`, `integration`, `e2e` and a few small ones that do not use the `mike` library) so nextest can run them in parallel. `integration` also holds quick tests that need no database, in its modules `cli`, `schema`, `reminder_on_token` and `release_contracts`:
 
 | Tier | Named target | What it covers | DB? | Upstream? |
 |---|---|---|---|---|
 | **Proxy** | `proxy` | Handler pipeline, SSE tee, filter, weasel intercept, config (wiremock-only tests in `crates/mike/tests/proxy/`) | No | Wiremock (no real Anthropic) |
 | **Integration** | `integration` | DB writes, persistence, migration round-trips, operator turn lifecycle | Real Postgres | No |
-| **Schema** | `schema` | Migration checksums — fails if a migration file changes after merging | Real Postgres | No |
+| **Schema** | `integration` (module `schema`) | Migration checksums — fails if a migration file changes after merging | No | No |
 | **E2E** | `e2e` | Full system: proxy bind + inspect bind + DB + real SSE stream | Real Postgres | Wiremock |
 
 Unit tests live beside the code in `src/`. `.config/nextest.toml` partitions the suite: the default profile runs the tests that need no database, the `db` profile the rest, and `ci` all of them.

@@ -101,16 +101,26 @@ import split_crates  # noqa: E402
 SPLIT_CRATES = split_crates.names()
 
 
+MODULE_BESIDE_PROGRAM = re.compile(r'#\[path = "(\w+\.rs)"\]\s*mod (\w+);')
+
+
+def holds(source, changed):
+    return changed == source or changed.is_relative_to(source.with_suffix(""))
+
+
 def path_area(root, path, package):
     directory = Path(package["manifest_path"]).resolve().parent
     relative = (root / path).relative_to(directory).as_posix()
     if relative.startswith("tests/"):
-        for target in package["targets"]:
-            if "test" not in target["kind"]:
-                continue
-            source = Path(target["src_path"]).resolve()
-            if root / path == source or (root / path).is_relative_to(source.with_suffix("")):
-                return ["--test", target["name"]], f"binary(={target['name']})"
+        programs = {target["name"]: Path(target["src_path"]).resolve()
+                    for target in package["targets"] if "test" in target["kind"]}
+        for name, source in programs.items():
+            if holds(source, root / path):
+                return ["--test", name], f"binary(={name})"
+        for name, source in programs.items():
+            for file, module in MODULE_BESIDE_PROGRAM.findall(source.read_text()):
+                if holds(source.parent / file, root / path):
+                    return ["--test", name], f"binary(={name}) & test(/^{module}::/)"
         return ["--tests"], f"package(={package['name']})"
     expression = f"package(={package['name']})"
     if package["name"] in SPLIT_CRATES and relative.startswith("src/"):

@@ -136,6 +136,21 @@ class RustChangeScopeTests(unittest.TestCase):
         self.assertNotIn("--tests", command)
         self.assertEqual(command[-1], "(binary(=contract))")
 
+    def test_module_file_beside_its_test_program_selects_that_module(self):
+        manifest = self.root / "crates/mike/Cargo.toml"
+        manifest.write_text(manifest.read_text().replace("[package]", "[package]\nautotests = false")
+                            + '[[test]]\nname = "contract"\n')
+        self.write("crates/mike/tests/contract.rs",
+                   '#[path = "common/seed.rs"]\nmod seed;\n#[cfg(unix)]\n#[path = "cli.rs"]\nmod cli;\n')
+        self.write("crates/mike/tests/cli.rs", "")
+        self.packages = scope.metadata(self.root)
+        for path in ["crates/mike/tests/cli.rs", "crates/mike/tests/cli/version.rs"]:
+            with self.subTest(path=path):
+                command = self.commands(path)[0]
+                self.assertEqual(command[3:7], ["-p", "mike", "--test", "contract"])
+                self.assertEqual(command[-1], "(binary(=contract) & test(/^cli::/))")
+        self.assertEqual(self.commands("crates/mike/tests/common/seed.rs")[0][-1], "(package(=mike))")
+
     def test_multiple_packages_get_distinct_target_commands(self):
         commands = self.commands("crates/mike/tests/contract/codex.rs", "crates/mike-codex/src/lib.rs")
         self.assertEqual(len(commands), 2)
