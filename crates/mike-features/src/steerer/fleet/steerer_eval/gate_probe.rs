@@ -1,6 +1,5 @@
-use super::gates::pattern_gate_admits;
+use super::gates::pattern_invocation_matches;
 use crate::steerer::fleet::context::EvalInputs;
-use crate::steerer::registry::{Steerer, SteererParams};
 
 const PROBE_TEXTS: [&str; 40] = [
     "Done. All tests pass.",
@@ -45,36 +44,7 @@ const PROBE_TEXTS: [&str; 40] = [
     "",
 ];
 
-fn probe_steerer(pattern: &str, kind: &str) -> Steerer {
-    Steerer {
-        id: 0,
-        uuid: uuid::Uuid::nil(),
-        name: "gate-probe".to_owned(),
-        display_name: "gate probe".to_owned(),
-        description: String::new(),
-        agent_id: 0,
-        authority: "advisory".to_owned(),
-        mode: "observe".to_owned(),
-        model: String::new(),
-        priority: 0,
-        enabled: true,
-        params: SteererParams::default(),
-        config: serde_json::json!({}),
-        prompt: None,
-        kind: kind.to_owned(),
-        trigger_point: "turn_closed".to_owned(),
-        invocation: "pattern".to_owned(),
-        pattern: Some(pattern.to_owned()),
-        auto_enrol: false,
-        project_id: None,
-        project_path: None,
-        created_at: chrono::DateTime::<chrono::Utc>::UNIX_EPOCH,
-        updated_at: chrono::DateTime::<chrono::Utc>::UNIX_EPOCH,
-    }
-}
-
-pub fn steerer_gate_probe(pattern: &str, kind: &str) -> String {
-    let steerer = probe_steerer(pattern, kind);
+pub fn steerer_gate_probe(pattern: &str) -> String {
     let mut bits = String::with_capacity(PROBE_TEXTS.len() * 2);
     for text in PROBE_TEXTS {
         let as_text = EvalInputs {
@@ -86,7 +56,7 @@ pub fn steerer_gate_probe(pattern: &str, kind: &str) -> String {
             ..Default::default()
         };
         for inputs in [&as_text, &as_tools] {
-            bits.push(if pattern_gate_admits(&steerer, inputs) {
+            bits.push(if pattern_invocation_matches(pattern, inputs) {
                 '1'
             } else {
                 '0'

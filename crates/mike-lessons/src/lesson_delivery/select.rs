@@ -1,12 +1,14 @@
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use super::candidates::{CandidateAsk, ClientHeld, candidates};
+use super::candidates::{CandidateAsk, ClientHeld, LeaveOut, candidates};
 use super::held::{HeldTag, held_lesson_tags, is_held};
 use super::supply_tally::SupplyTally;
+use crate::lesson_cache::supply_hold::{self, Standing};
 use crate::lesson_cache::{Ask, SessionAudience};
 use crate::lesson_worker::{InjectableLesson, LessonSnapshot};
+use crate::recall_injector::topic_line;
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct DeliveredLesson {
@@ -45,11 +47,11 @@ pub fn already_present_ids(
     session_id: &str,
     project_id: Option<i64>,
 ) -> Vec<i64> {
-    let holdings = snapshot.relevance.holdings();
+    let supplies = supply_hold::supplies(session_id);
     let mut ids = Vec::new();
     for lesson in project_pool(snapshot, project_id) {
-        let present =
-            !lesson.route.is_injection() || holdings.holds(session_id, lesson.id, lesson.revision);
+        let present = !lesson.route.is_injection()
+            || snapshot.relevance.standing(&supplies, lesson) == Standing::Held;
         if present && !ids.contains(&lesson.id) {
             ids.push(lesson.id);
         }
@@ -119,7 +121,11 @@ pub fn select_counted(request: PromptLessons<'_>) -> PromptSelection {
             versions: request.held_versions,
             tags: request.held_tags,
         },
-        content_only: request.content_only,
+        leave_out: if request.content_only {
+            LeaveOut::Withheld
+        } else {
+            LeaveOut::Nothing
+        },
         jev_earlier: true,
     };
     let (candidates, mut tally) = candidates(&ask);
@@ -130,6 +136,7 @@ pub fn select_counted(request: PromptLessons<'_>) -> PromptSelection {
             query: request.prompt,
             limit: request.limit,
             audience: request.audience,
+            topic_only: None,
         },
     );
     tally.ranked(&selection);
@@ -186,13 +193,15 @@ pub fn catalog_for_prompt(
             query: prompt,
             limit: 3,
             audience,
+            topic_only: Some(&snapshot.topic_withheld),
         },
     );
-    let mut topics: Vec<_> = selected
-        .into_iter()
-        .filter_map(|lesson| lesson.topic.clone())
-        .collect();
-    topics.sort();
-    topics.dedup();
-    topics
+    let mut best = BTreeMap::new();
+    for lesson in selected {
+        if let Some(topic) = lesson.topic.as_deref() {
+            best.entry(topic)
+                .or_insert_with(|| topic_line::entry(topic, lesson));
+        }
+    }
+    best.into_values().collect()
 }

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE memory.lesson_proposal_jobs SET updated_at = NOW(),\n                retry_count = least(retry_count + 1, 16),\n                next_attempt_at = NOW() + make_interval(secs => least(3600, 15 * power(2, least(retry_count + 1, 12))::integer))\n             WHERE verdict_id = $1 OR interjection_id = $2 OR finish_check_turn_id = $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2f725dc9e0dc8618ae425c44740e8bf979c1b0844f4e87fef41673a36a4fb490"
+}

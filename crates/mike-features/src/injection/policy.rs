@@ -33,7 +33,7 @@ pub fn policy_for(source: &ReminderSource) -> InjectionPolicy {
             min_wake_interval: None,
             may_wake: true,
         },
-        ReminderSource::Lesson => proxy_authored_context("lesson"),
+        ReminderSource::Lesson => repeated_by_the_supply_hold("lesson"),
         ReminderSource::Recall => proxy_authored_context("recall"),
         ReminderSource::Diagnostic => proxy_authored_context("diagnostic"),
         ReminderSource::SelfIdentity => InjectionPolicy {
@@ -43,7 +43,7 @@ pub fn policy_for(source: &ReminderSource) -> InjectionPolicy {
             may_wake: false,
         },
         ReminderSource::WorkspaceBriefing => proxy_authored_context("workspace_briefing"),
-        ReminderSource::MemoryKeeper => proxy_authored_context("memory_keeper"),
+        ReminderSource::MemoryKeeper => repeated_by_the_supply_hold("memory_keeper"),
     }
 }
 
@@ -56,6 +56,13 @@ fn proxy_authored_context(source_kind: &'static str) -> InjectionPolicy {
     }
 }
 
+fn repeated_by_the_supply_hold(source_kind: &'static str) -> InjectionPolicy {
+    InjectionPolicy {
+        repeat: RepeatRule::Always,
+        ..proxy_authored_context(source_kind)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -63,7 +70,7 @@ mod tests {
 
     fn steerer() -> ReminderSource {
         ReminderSource::Steerer {
-            kind: "verifier".to_string(),
+            kind: "refocus".to_string(),
             intervention_uuid: Uuid::new_v4().to_string(),
             advisory: false,
         }
@@ -79,11 +86,9 @@ mod tests {
     #[test]
     fn proxy_authored_sources_never_wake_and_deliver_once_per_content() {
         for source in [
-            ReminderSource::Lesson,
             ReminderSource::Recall,
             ReminderSource::Diagnostic,
             ReminderSource::WorkspaceBriefing,
-            ReminderSource::MemoryKeeper,
         ] {
             let policy = policy_for(&source);
             assert!(
@@ -92,6 +97,15 @@ mod tests {
             );
             assert_eq!(policy.repeat, RepeatRule::OncePerSessionPerContent);
             assert!(policy.min_wake_interval.is_none());
+        }
+    }
+
+    #[test]
+    fn lessons_and_cards_never_wake_and_leave_repeats_to_the_supply_hold() {
+        for source in [ReminderSource::Lesson, ReminderSource::MemoryKeeper] {
+            let policy = policy_for(&source);
+            assert!(!policy.may_wake, "{source:?}");
+            assert_eq!(policy.repeat, RepeatRule::Always, "{source:?}");
         }
     }
 

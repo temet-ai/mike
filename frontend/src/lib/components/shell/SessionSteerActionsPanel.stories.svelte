@@ -57,11 +57,10 @@
 	const INITIAL_FLEET: SessionFleetRow[] = [
 		{
 			steerer_id: 1,
-			display_name: 'VerifierSteerer',
-			name: 'verifier',
+			display_name: 'Monitor over sleep',
+			name: 'monitor-over-sleep',
 			description:
-				'Watches for completion claims ("done", "fixed", "should work") when the evidence — ' +
-				'test runs, committed files, build output — is absent from the same turn. ' +
+				'Watches for a session that waits on a job with a sleep loop. ' +
 				'Fires a redirect nudge on the next turn.',
 			authority: 'redirect',
 			mode: 'augment',

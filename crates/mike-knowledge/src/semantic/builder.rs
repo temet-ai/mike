@@ -159,6 +159,7 @@ impl Builder<'_> {
         Ok(report)
     }
 
+    #[cfg(any(test, feature = "test-seams"))]
     pub async fn build_batch(&self, window: &SemanticWindow) -> Result<BuildReport, SemanticError> {
         self.build_batch_since(window, None).await
     }

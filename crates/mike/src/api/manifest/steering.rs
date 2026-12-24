@@ -29,20 +29,6 @@ pub(super) const ROUTES: &[RouteEntry] = &[
     ),
     route(
         "GET",
-        "/api/sessions/{id}/verifier-counts",
-        Coverage::Exempt {
-            reason: "Phase C session-controls: per-session Verifier fired/delivered counts; SPA-driven, not surfaced via MCP",
-        },
-    ),
-    route(
-        "GET",
-        "/api/sessions/{id}/validation-status",
-        Coverage::Exempt {
-            reason: "issue temet-ai/mike-private#117 visible validation state: latest verifier evaluation attempt for the session's live 'being validated' indicator; SPA-driven, not surfaced via MCP per demand-driven policy",
-        },
-    ),
-    route(
-        "GET",
         "/api/sessions/{id}/analyzers",
         Coverage::Exempt {
             reason: "Session controls analyzer inventory: real per-session hit counts + live enable state; SPA-driven, not surfaced via MCP per demand-driven policy",
@@ -107,13 +93,6 @@ pub(super) const ROUTES: &[RouteEntry] = &[
         "/api/steerers/assist",
         Coverage::Exempt {
             reason: "Phase 13: AI-powered steerer config suggestion; SPA-only feature, not surfaced via MCP",
-        },
-    ),
-    route(
-        "POST",
-        "/api/steerers/dry-run",
-        Coverage::Exempt {
-            reason: "dry-run verdict evaluation; SPA-only feature, not surfaced via MCP",
         },
     ),
     route(
@@ -230,11 +209,6 @@ pub(super) const ROUTES: &[RouteEntry] = &[
     ),
     route(
         "GET",
-        "/api/steering/verifier-rate",
-        Coverage::Tool("get_verifier_rate"),
-    ),
-    route(
-        "GET",
         "/api/liveness",
         Coverage::AggregatedInto("get_stats"),
     ),
@@ -265,14 +239,6 @@ fn register_session_views(router: Router<AppState>) -> Router<AppState> {
             get(handlers::get_session_filter_rules),
         )
         .route(
-            "/api/sessions/{id}/verifier-counts",
-            get(handlers::get_session_verifier_counts),
-        )
-        .route(
-            "/api/sessions/{id}/validation-status",
-            get(handlers::get_session_validation_status),
-        )
-        .route(
             "/api/sessions/{id}/enrolments/{enrolment_id}",
             axum::routing::delete(handlers::disenrol_session),
         )
@@ -293,7 +259,6 @@ fn register_management(router: Router<AppState>) -> Router<AppState> {
         .route("/api/usage/models", get(handlers::get_model_usage))
         .route("/api/usage/openrouter", get(handlers::get_openrouter_usage))
         .route("/api/steerers/assist", post(handlers::steerer_assist))
-        .route("/api/steerers/dry-run", post(handlers::steerer_dry_run))
         .route(
             "/api/steerers",
             get(handlers::list_steerers).post(handlers::create_steerer),
@@ -330,10 +295,6 @@ fn register_settings(router: Router<AppState>) -> Router<AppState> {
         .route(
             "/api/settings/{key}",
             patch(handlers::patch_setting).delete(handlers::clear_machine_setting),
-        )
-        .route(
-            "/api/steering/verifier-rate",
-            get(handlers::get_verifier_rate),
         )
         .route("/api/liveness", get(liveness::get_liveness))
 }

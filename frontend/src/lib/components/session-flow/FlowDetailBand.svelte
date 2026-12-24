@@ -144,7 +144,7 @@
 		worker_status: 'Worker status',
 		manifest_stages: 'Pipeline stage',
 		lesson_injections: 'Lesson injection',
-		verifier_evaluations: 'Answer check',
+		verifier_evaluations: 'Steerer check',
 		judgments: "Mike's judgement",
 		llm_calls: 'Mike LLM call',
 		embeddings: 'Memory embedding',

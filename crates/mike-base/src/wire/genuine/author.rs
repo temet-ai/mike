@@ -1,5 +1,5 @@
 use super::PromptKind;
-use crate::extract::request::entrypoint::entrypoint_from_user_agent;
+use crate::extract::request::entrypoint::{entrypoint_from_user_agent, is_scheduled_run};
 use crate::session_state::Launcher;
 use crate::session_state::kind::Entrypoint;
 
@@ -40,7 +40,8 @@ impl OpeningLaunch {
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SessionPromptFacts {
-    pub entrypoint_sdk: bool,
+    pub run_by_a_program: bool,
+    pub scheduled: bool,
     pub launched_first: bool,
 }
 
@@ -48,12 +49,16 @@ impl SessionPromptFacts {
     pub fn of(user_agent: Option<&str>, opening: Option<&OpeningLaunch>) -> Self {
         let entrypoint = user_agent.and_then(entrypoint_from_user_agent);
         Self {
-            entrypoint_sdk: entrypoint.as_deref().and_then(Entrypoint::of) == Some(Entrypoint::Sdk),
+            run_by_a_program: entrypoint
+                .as_deref()
+                .and_then(Entrypoint::of)
+                .is_some_and(Entrypoint::is_a_programs),
+            scheduled: user_agent.is_some_and(is_scheduled_run),
             launched_first: opening.is_some_and(OpeningLaunch::gave_the_prompt),
         }
     }
 
     pub(super) fn say_launcher(self) -> bool {
-        self.entrypoint_sdk || self.launched_first
+        self.run_by_a_program || self.launched_first
     }
 }

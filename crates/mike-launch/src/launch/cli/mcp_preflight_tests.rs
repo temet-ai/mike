@@ -198,3 +198,16 @@ fn apply_inserts_the_config_first_and_drops_channel_push() -> anyhow::Result<()>
     assert!(explicit.channels);
     Ok(())
 }
+
+#[test]
+fn an_mcp_json_over_the_size_limit_does_not_name_the_server() -> anyhow::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let file = folder.path().join(".mcp.json");
+    let text = r#"{"mcpServers":{"mike":{}}}"#;
+    write(&file, text)?;
+    assert!(mcp_json_has_server(folder.path()));
+    let padding = " ".repeat(usize::try_from(TEXT_LIMIT)?);
+    write(&file, &format!("{text}{padding}"))?;
+    assert!(!mcp_json_has_server(folder.path()));
+    Ok(())
+}

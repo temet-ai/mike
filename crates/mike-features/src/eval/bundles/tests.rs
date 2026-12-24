@@ -57,22 +57,6 @@ fn a_model_setting_changes_the_turn_judge_bundle_content() {
 }
 
 #[test]
-fn steerer_input_probe_sees_the_verifier_budget() {
-    let uncapped = fingerprint::steerer_probe("verifier", "turn_closed", "uncapped");
-    let capped = fingerprint::steerer_probe("verifier", "turn_closed", "verifier-input-v1");
-    assert_ne!(
-        uncapped, capped,
-        "the 320,000-character fixture must hit the cap"
-    );
-    let other = fingerprint::steerer_probe("drift", "turn_closed", "verifier-input-v1");
-    assert_eq!(
-        other,
-        fingerprint::steerer_probe("drift", "turn_closed", "uncapped"),
-        "a non-verifier steerer ignores the verifier budget"
-    );
-}
-
-#[test]
 fn bundle_ids_look_up_steerers() {
     let mut ids = BundleIds::default();
     ids.steerers.insert(7, 42);
@@ -86,9 +70,4 @@ fn causes_serialise_their_trigger_and_change_ids() {
     let value = cause.to_value();
     assert_eq!(value["trigger"], "setting");
     assert_eq!(value["change_log_ids"], json!([11, 12]));
-    assert!(value.get("rollup_id").is_none());
-    assert_eq!(
-        BundleCause::calibration(5, vec![]).to_value()["rollup_id"],
-        5
-    );
 }

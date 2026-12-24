@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
 pub(super) type Eligible<'a> = &'a dyn Fn(&Path) -> bool;
+pub(super) type Holds<'a> = &'a dyn Fn(&Path, &str) -> bool;
 
 pub(super) fn eligible_checkout(path: &Path, home: &Path) -> bool {
     if !path.is_absolute() {

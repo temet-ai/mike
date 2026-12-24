@@ -212,13 +212,6 @@ reason = "held lessons per session, and the recall topics placed in the session'
 owner = "#631"
 
 [[store]]
-file = "crates/mike-base/src/lesson_cache/keeper.rs"
-name = "SeenOrds.sessions"
-kind = "local"
-reason = "the thread-log ord of the last card each session received from this process; a restart forgets it, and the next card goes out once (keeping it across restarts is out of scope in #465)"
-owner = "#465"
-
-[[store]]
 file = "crates/mike-base/src/lesson_cache/scores.rs"
 name = "SCORES"
 kind = "handle"
@@ -231,6 +224,20 @@ name = "CHOICES"
 kind = "handle"
 table = "state.session_memos"
 reason = "lesson_choice memo: the rule that chose each lesson in the session and its situation score"
+
+[[store]]
+file = "crates/mike-base/src/lesson_cache/supply_hold.rs"
+name = "CHANGING"
+kind = "local"
+reason = "held while one supply hold is read, changed and written back, so that two requests of a session do not lose each other's change"
+
+[[store]]
+file = "crates/mike-base/src/lesson_cache/supply_hold.rs"
+name = "LEDGERS"
+kind = "handle"
+table = "state.session_memos"
+reason = "supply_hold memo: the session's prompt count, and the prompt at which each lesson and thread card was last supplied"
+owner = "#737"
 
 [[store]]
 file = "crates/mike-base/src/lesson_cache/snapshot.rs"
@@ -353,18 +360,6 @@ reason = "the saved state of every LLM link, loaded at boot"
 
 [[store]]
 file = "crates/mike-base/src/llm/outage.rs"
-name = "PENDING"
-kind = "local"
-reason = "notice queue that drain_pending empties into the sink"
-
-[[store]]
-file = "crates/mike-base/src/llm/outage.rs"
-name = "SINK"
-kind = "local"
-reason = "where outage notices go, set once at startup"
-
-[[store]]
-file = "crates/mike-base/src/llm/outage.rs"
 name = "TRACKER"
 kind = "handle"
 table = "state.llm_links"
@@ -474,6 +469,12 @@ file = "crates/mike-base/src/metrics/install.rs"
 name = "INSTALL_LOCK"
 kind = "local"
 reason = "lock"
+
+[[store]]
+file = "crates/mike-base/src/parts/registry.rs"
+name = "REGISTERED"
+kind = "local"
+reason = "what the parts declare, registered at startup"
 
 [[store]]
 file = "crates/mike-base/src/resolvers/manifest.rs"
@@ -601,6 +602,24 @@ name = "WORKER_MEMOS"
 kind = "handle"
 table = "state.worker_memos"
 reason = "worker memos, loaded at boot and written through the write queue"
+
+[[store]]
+file = "crates/mike-base/src/store/persistence/capture_retry/at_stop.rs"
+name = "GIVEN_UP_WHILE_STOPPING"
+kind = "local"
+reason = "retries given up during this process's stop"
+
+[[store]]
+file = "crates/mike-base/src/store/persistence/capture_retry/at_stop.rs"
+name = "RETRIES"
+kind = "local"
+reason = "retry tasks running in this process"
+
+[[store]]
+file = "crates/mike-base/src/store/persistence/capture_retry/at_stop.rs"
+name = "STOPPING"
+kind = "local"
+reason = "whether this process is stopping"
 
 [[store]]
 file = "crates/mike-base/src/store/persistence/capture_retry/ledger.rs"
@@ -749,12 +768,6 @@ kind = "local"
 reason = "this boot's id, read once"
 
 [[store]]
-file = "crates/mike-code/src/import_graph.rs"
-name = "IMPORT_SPEC_RE"
-kind = "local"
-reason = "compiled regex constant"
-
-[[store]]
 file = "crates/mike-code/src/rules.rs"
 name = "BUILT"
 kind = "local"
@@ -769,6 +782,30 @@ reason = "compiled regex constant"
 [[store]]
 file = "crates/mike-code/src/wiring/names.rs"
 name = "BRACES"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-code/src/wiring/names.rs"
+name = "BOUND_NAME"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-code/src/wiring/names.rs"
+name = "INTERPOLATED_NAME"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-code/src/wiring/names.rs"
+name = "PARAMETER_LIST"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-code/src/wiring/names.rs"
+name = "STRING_CONSTANT"
 kind = "local"
 reason = "compiled regex constant"
 
@@ -996,70 +1033,18 @@ table = "state.session_memos"
 reason = "notices_seen memo: which notices the session has seen"
 
 [[store]]
+file = "crates/mike-features/src/repeated_notices/memory.rs"
+name = "SEEN_WHEN_ASKED"
+kind = "handle"
+table = "state.session_memos"
+reason = "notices_seen memo, sub-key last_asked: what had been seen before the last continuation that held a notice"
+
+[[store]]
 file = "crates/mike-features/src/steerer/fleet/context.rs"
 name = "DebounceLedger"
 kind = "handle"
 table = "state.session_memos"
 reason = "steer_debounce memo: turns left before a steerer topic may fire again"
-
-[[store]]
-file = "crates/mike-features/src/steerer/guard/label.rs"
-name = "STATE"
-kind = "local"
-reason = "the labeller's own backoff and breaker"
-
-[[store]]
-file = "crates/mike-features/src/steerer/guard/label_prod.rs"
-name = "ANSWERS"
-kind = "cache_of"
-table = "decisions.records"
-reason = "guard prod answers, reached through prod_point"
-
-[[store]]
-file = "crates/mike-features/src/steerer/guard/label_rules.rs"
-name = "PROD_LIST_V1"
-kind = "local"
-reason = "compiled regex constant"
-
-[[store]]
-file = "crates/mike-features/src/steerer/guard/policy.rs"
-name = "CONFIG_CACHE"
-kind = "cache_of"
-table = "config.settings"
-reason = "guard config with a 60 s TTL"
-
-[[store]]
-file = "crates/mike-features/src/steerer/guard/policy.rs"
-name = "FULL_POLICY_CACHE"
-kind = "cache_of"
-table = "config.settings"
-reason = "guard question policies with a 60 s TTL"
-
-[[store]]
-file = "crates/mike-features/src/steerer/guard/policy.rs"
-name = "POLICY_CACHE"
-kind = "cache_of"
-table = "config.settings"
-reason = "guard question modes with a 60 s TTL"
-
-[[store]]
-file = "crates/mike-features/src/steerer/guard/policy.rs"
-name = "SETTINGS_CACHE"
-kind = "cache_of"
-table = "config.settings"
-reason = "guard settings with a 60 s TTL"
-
-[[store]]
-file = "crates/mike-features/src/steerer/guard/step_class.rs"
-name = "ASK"
-kind = "local"
-reason = "compiled regex constant"
-
-[[store]]
-file = "crates/mike-features/src/steerer/guard/step_class.rs"
-name = "COMPILED"
-kind = "local"
-reason = "compiled regex constant"
 
 [[store]]
 file = "crates/mike-features/src/steerer/prod_point/cache.rs"
@@ -1074,6 +1059,12 @@ name = "SHARED"
 kind = "cache_of"
 table = "decisions.records"
 reason = "prod point answers; a miss reads recent_answers before the model"
+
+[[store]]
+file = "crates/mike-features/src/steerer/prod_point/mod.rs"
+name = "PROD_LIST_V1"
+kind = "local"
+reason = "compiled regex constant"
 
 [[store]]
 file = "crates/mike-features/src/store/persistence/remote_control/mod.rs"
@@ -1405,6 +1396,12 @@ kind = "local"
 reason = "fleet registry: codex seats and their control channels"
 
 [[store]]
+file = "crates/mike-launch/src/launch/codex/setup.rs"
+name = "BUILT_FROM"
+kind = "local"
+reason = "checkout the running program was built in, set once at start"
+
+[[store]]
 file = "crates/mike-launch/src/launch/herdr/run_layout.rs"
 name = "PLACING"
 kind = "local"
@@ -1415,12 +1412,6 @@ file = "crates/mike-launch/src/launch/local_root.rs"
 name = "WITNESSES"
 kind = "local"
 reason = "fleet registry: local roots witnessed"
-
-[[store]]
-file = "crates/mike-launch/src/launch/open_changes.rs"
-name = "OPEN"
-kind = "local"
-reason = "hook or seam set once at startup"
 
 [[store]]
 file = "crates/mike-launch/src/launch/seat.rs"
@@ -1581,13 +1572,6 @@ name = "MEMORY"
 kind = "cache_of"
 table = "decisions.records"
 reason = "merge-suggest answers per project pair"
-
-[[store]]
-file = "crates/mike/src/api/improvement/repeats/mod.rs"
-name = "CACHE"
-kind = "cache_of"
-table = "requests.requests"
-reason = "repeated asks with a 15 min TTL"
 
 [[store]]
 file = "crates/mike/src/api/route_counter.rs"

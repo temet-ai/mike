@@ -2,17 +2,21 @@ import { describe, expect, it } from 'vitest';
 import type { RepeatGroup } from '$lib/api/improvement';
 import { REPEATS, REPEATS_NOW, REPEAT_WEEK_STARTS } from '$lib/test-support/repeatedAsksFixtures';
 import {
+	ageNote,
 	issueBody,
 	issueHref,
 	issueTitle,
 	issueTooLong,
+	latestItems,
+	saidBefore,
 	scaleMax,
 	spanText,
 	weekCaption,
 	weeklyReadout
 } from './repeatedAsks';
 
-const [GET_WORK_DONE, COORDINATE, ARTIFACT, COMMIT_AND_PUSH] = REPEATS.groups as [
+const [GO_AHEAD, GET_WORK_DONE, COORDINATE, ARTIFACT, COMMIT_AND_PUSH] = REPEATS.groups as [
+	RepeatGroup,
 	RepeatGroup,
 	RepeatGroup,
 	RepeatGroup,
@@ -25,7 +29,7 @@ function longGroup(): RepeatGroup {
 		turn_id: i + 1,
 		session_id: `00000000-0000-4000-8000-00000000000${i}`,
 		at: '2026-09-01T10:00:00Z',
-		project: 'temet-proxy',
+		project_path: '/home/operator/temet-proxy',
 		text
 	}));
 	return { ...GET_WORK_DONE, n: items.length, items };
@@ -51,6 +55,20 @@ describe('issue link', () => {
 		expect(lines[COMMIT_AND_PUSH.items.length]).toBe('');
 		expect(lines.at(-1)).toBe(
 			"Measure: this group's count per week on /sessions/improvement should fall to zero."
+		);
+	});
+
+	it('puts the answer a go-ahead was given to behind it, on the same line', () => {
+		const lines = issueBody(GO_AHEAD).split('\n');
+		expect(lines).toHaveLength(GO_AHEAD.items.length + 2);
+		expect(lines[0]).toBe(
+			'- 22 Aug · tide-table · yes (after: timetable is in place. Tests: all 14 pass. Left open: the night ferry has no times yet. Shall I merge it now?)'
+		);
+	});
+
+	it('reads the end of an answer as one line without marks, also where the cut left half of one', () => {
+		expect(saidBefore('it still fails,** then:\n\n- run `check`\n- **push**')).toBe(
+			'it still fails, then: run check push'
 		);
 	});
 
@@ -80,6 +98,16 @@ describe('issue link', () => {
 	});
 });
 
+describe('latestItems', () => {
+	it('keeps the last twelve of a longer group in their order', () => {
+		expect(latestItems(GO_AHEAD.items)).toEqual(GO_AHEAD.items.slice(14));
+	});
+
+	it('keeps every message of a short group', () => {
+		expect(latestItems(COMMIT_AND_PUSH.items)).toEqual(COMMIT_AND_PUSH.items);
+	});
+});
+
 describe('spanText', () => {
 	it('gives the dates, the days between and when it was last said', () => {
 		expect(spanText(COORDINATE, REPEATS_NOW)).toBe(
@@ -102,6 +130,21 @@ describe('spanText', () => {
 	it('says same day when the first and last are one day', () => {
 		const same: RepeatGroup = { ...COORDINATE, first_at: COORDINATE.last_at };
 		expect(spanText(same, REPEATS_NOW)).toContain('same day');
+	});
+});
+
+describe('ageNote', () => {
+	const now = Date.parse('2026-10-16T12:00:00Z');
+
+	it('says nothing until the result is older than a day', () => {
+		expect(ageNote('2026-10-16T11:00:00Z', now)).toBeNull();
+		expect(ageNote('2026-10-15T12:00:00Z', now)).toBeNull();
+		expect(ageNote('not a date', now)).toBeNull();
+	});
+
+	it('counts whole days from there', () => {
+		expect(ageNote('2026-10-15T11:59:59Z', now)).toBe('Worked out 1 day ago.');
+		expect(ageNote('2026-10-13T09:00:00Z', now)).toBe('Worked out 3 days ago.');
 	});
 });
 

@@ -1,7 +1,7 @@
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 
-use crate::memory_workers::{LESSON_PROPOSER, RERANK_NIGHTLY, SUPPLY_VERDICT};
+use crate::memory_workers::{LESSON_PROPOSER, SUPPLY_VERDICT};
 use crate::store::persistence::learning_loop::LoopCounts;
 
 pub(crate) type Rows = fn(&LoopCounts) -> (i64, Option<DateTime<Utc>>);
@@ -30,8 +30,6 @@ pub(crate) struct StageDef {
     pub(crate) rows: Option<Rows>,
     pub(crate) run_now: Option<&'static str>,
 }
-
-pub(crate) const RERANK_TUNING_KEY: &str = "rerank.tuning.enabled";
 
 pub(crate) static STAGES: [StageDef; 12] = [
     StageDef {
@@ -129,7 +127,7 @@ pub(crate) static STAGES: [StageDef; 12] = [
         label: "Search",
         kind: Kind::Worker,
         switch: Switch::RerankTuning,
-        worker: Some(RERANK_NIGHTLY),
+        worker: Some(crate::rerank_nightly::WORKER.name),
         rows: Some(|c| (c.search_grades, c.search_grades_at)),
         run_now: Some("/api/knowledge/rerank-pass"),
     },

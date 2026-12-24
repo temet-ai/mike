@@ -12,6 +12,8 @@ mod reads;
 mod rest;
 #[path = "eval_metrics/rollup.rs"]
 mod rollup;
+#[path = "eval_metrics/settled_demotions.rs"]
+mod settled_demotions;
 
 use crate::turn_facts::Fixture;
 

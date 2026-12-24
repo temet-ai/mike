@@ -1,13 +1,16 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[path = "../build_identity.rs"]
 mod build_identity;
 #[path = "src/migrations_digest.rs"]
 mod migrations_digest;
+#[path = "../query_files.rs"]
+mod query_files;
 
 const MIGRATIONS_DIR: &str = "../mike-base/src/store/persistence/migrations";
 
 fn main() {
+    query_files::main();
     if std::env::var_os("CARGO_FEATURE_TEST_SEAMS").is_none() {
         emit_migrations_digest();
     }
@@ -29,6 +32,19 @@ fn main() {
     }
 
     build_identity::emit_build_identity(&manifest_dir);
+    emit_built_from(&manifest_dir);
+}
+
+fn emit_built_from(manifest_dir: &Path) {
+    println!("cargo::rerun-if-env-changed=MIKE_BUILD_IDENTITY");
+    let installed = std::env::var("PROFILE").as_deref() == Ok("release")
+        || std::env::var("MIKE_BUILD_IDENTITY").as_deref() == Ok("git");
+    if installed {
+        println!(
+            "cargo::rustc-env=MIKE_BUILT_FROM={}",
+            manifest_dir.display()
+        );
+    }
 }
 
 fn emit_migrations_digest() {

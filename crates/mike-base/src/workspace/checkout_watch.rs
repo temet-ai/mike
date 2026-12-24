@@ -6,6 +6,7 @@ use uuid::Uuid;
 use crate::store::persistence::location_lifecycle::CheckoutMarks;
 use crate::store::persistence::location_lifecycle::CheckoutRow;
 use crate::workspace::git_repo::{RepoIdentity, off_request_threads, repo_identity};
+use crate::workspace::inside;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct Seen {
@@ -40,7 +41,7 @@ impl Seen {
 }
 
 fn knowledge_project(root: &Path) -> Option<Uuid> {
-    let bytes = std::fs::read(root.join(".mike").join("knowledge.json")).ok()?;
+    let bytes = inside::read(root, Path::new(".mike/knowledge.json"), inside::TEXT_LIMIT).ok()?;
     let config: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
     config.get("project_uuid")?.as_str()?.parse().ok()
 }

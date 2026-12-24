@@ -76,13 +76,6 @@ pub(super) const ROUTES: &[RouteEntry] = &[
         Coverage::Tool("read_project_knowledge"),
     ),
     route(
-        "POST",
-        "/api/knowledge/rerank-pass",
-        Coverage::Exempt {
-            reason: "operator runs the overnight rerank pass now",
-        },
-    ),
-    route(
         "GET",
         "/api/knowledge/kinds",
         Coverage::Exempt {
@@ -126,10 +119,6 @@ pub(super) const ROUTES: &[RouteEntry] = &[
     ),
 ];
 
-pub(super) fn register_waited(router: Router<AppState>) -> Router<AppState> {
-    router.route("/api/knowledge/rerank-pass", post(api::rerank_pass))
-}
-
 pub(super) fn register(router: Router<AppState>) -> Router<AppState> {
     router
         .route("/api/knowledge/projects", post(api::define_project))
@@ -144,7 +133,7 @@ pub(super) fn register(router: Router<AppState>) -> Router<AppState> {
         .route("/api/knowledge/sources", post(api::register_source))
         .route(
             "/api/knowledge/sources/{id}/scan",
-            post(api::scan).layer(DefaultBodyLimit::disable()),
+            post(api::scan).layer(DefaultBodyLimit::max(api::MAX_SCAN_BYTES)),
         )
         .route("/api/knowledge/search", get(api::search))
         .route("/api/knowledge/read", get(api::read))

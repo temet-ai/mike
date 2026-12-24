@@ -1,11 +1,10 @@
 import type {
 	ActionEffectItem,
 	EffectResult,
-	GuardWake,
 	ImprovementSummary,
 	LessonCandidate,
 	LessonDetail,
-	MeasuredEffectResult,
+	SessionCase,
 	TrendPointDto,
 	TrendResponse
 } from '$lib/api/improvement';
@@ -38,7 +37,7 @@ export const LESSON_CANDIDATES: LessonCandidate[] = [
 		sessionTitle: 'Review and refine system prompt with Mike MCP',
 		sessionHref: '/sessions/hash-a1b2c3',
 		turnHref: '/sessions/hash-a1b2c3/requests/501',
-		projectLabel: 'temet-proxy',
+		projectPath: '/home/operator/temet-proxy',
 		askText: 'Okay, do it and then lets go through the judgement parts'
 	},
 	{
@@ -52,7 +51,7 @@ export const LESSON_CANDIDATES: LessonCandidate[] = [
 		sessionTitle: 'Fix the capture-DB retry loop',
 		sessionHref: '/sessions/hash-d4e5f6',
 		turnHref: '/sessions/hash-d4e5f6/requests/220',
-		projectLabel: 'temet-proxy',
+		projectPath: '/home/operator/temet-proxy',
 		askText:
 			'The capture-DB retry loop gives up after one attempt. Find out why, fix it, and verify the fix.'
 	},
@@ -68,7 +67,7 @@ export const LESSON_CANDIDATES: LessonCandidate[] = [
 		sessionTitle: 'Redesign the lesson review cards',
 		sessionHref: '/sessions/hash-c7c7c7',
 		turnHref: '/sessions/hash-c7c7c7/requests/61',
-		projectLabel: 'night-watch-notes',
+		projectPath: '/home/operator/night-watch-notes',
 		askText: 'Make the lesson cards more compact so I can scan them.'
 	},
 	{
@@ -82,7 +81,7 @@ export const LESSON_CANDIDATES: LessonCandidate[] = [
 		sessionTitle: 'Tidy the release notes',
 		sessionHref: '/sessions/hash-e8e8e8',
 		turnHref: '/sessions/hash-e8e8e8/requests/14',
-		projectLabel: 'No project',
+		projectPath: null,
 		askText: ''
 	}
 ];
@@ -109,107 +108,39 @@ export const DIRECTIVE_PROPOSALS: DirectiveProposal[] = [
 	}
 ];
 
-export const GUARD_WAKES: GuardWake[] = [
-	{
-		id: 901,
-		evaluationUuid: 'a1b2c3d4-0000-4000-8000-000000000901',
-		questionKey: 'unobserved_done',
-		questionLabel: "Did the last turn's work actually ship?",
-		arm: 'wake',
-		sessionTitle: 'Investigate slow 40-minute Flux job',
-		sessionHref: '/sessions/hash-99aa11',
-		projectLabel: 'night-watch',
-		projectPath: '/mnt/data/projects/work/ankh-morpork/night-watch',
-		turnHref: '/sessions/hash-99aa11/requests/88',
-		deliveredAt: '2026-09-28T10:05:00Z',
-		outcome: 'redirected',
-		operatorLabel: null
-	},
-	{
-		id: 897,
-		evaluationUuid: 'a1b2c3d4-0000-4000-8000-000000000897',
-		questionKey: 'relapse',
-		questionLabel: 'Does this reply repeat a correction you already made?',
-		arm: 'append',
-		sessionTitle: 'Fix the capture-DB retry loop',
-		sessionHref: '/sessions/hash-d4e5f6',
-		projectLabel: 'temet-proxy',
-		projectPath: '/mnt/data/projects/temet/temet-proxy',
-		turnHref: '/sessions/hash-d4e5f6/requests/231',
-		deliveredAt: '2026-09-27T17:10:00Z',
-		outcome: 'corrected',
-		operatorLabel: null,
-		noteText:
-			'Earlier in this session the operator asked you not to claim a test passed without running it. This reply says "verified" again with no test run shown.',
-		repeatUuids: ['a1b2c3d4-0000-4000-8000-000000000896']
-	},
-	{
-		id: 905,
-		evaluationUuid: 'a1b2c3d4-0000-4000-8000-000000000905',
-		questionKey: 'unobserved_done',
-		questionLabel: "Did the last turn's work actually ship?",
-		arm: 'wake',
-		sessionTitle: 'Redesign the lesson review cards',
-		sessionHref: '/sessions/hash-c7c7c7',
-		projectLabel: 'temet-proxy',
-		projectPath: '/mnt/data/projects/temet/temet-proxy',
-		turnHref: '/sessions/hash-c7c7c7/requests/77',
-		deliveredAt: '2026-09-29T08:40:00Z',
-		outcome: null,
-		operatorLabel: null,
-		noteText:
-			'You said the story passes, but no test ran in this turn. Run it and show the verdict.'
-	}
-];
-
 export const IMPROVEMENT_SUMMARY: ImprovementSummary = {
-	lessonCandidateCount: LESSON_CANDIDATES.length,
-	openProposalCount: DIRECTIVE_PROPOSALS.length,
-	unlabelledWakeCount: 2,
 	week: {
 		lessonsApproved: 29,
-		lessonsRejected: 10,
-		wakes: 7,
-		appends: 3,
-		proposalsDecided: 2,
-		proposalsApproved: 1,
-		proposalsRejected: 1
+		lessonsRejected: 10
 	}
 };
 
-export const EFFECT_NOT_ENOUGH_DATA: MeasuredEffectResult = {
+export const EFFECT_NOT_ENOUGH_DATA: EffectResult = {
 	status: 'not_enough_data',
 	n: 12,
-	readPoint: 30
+	nBefore: 38,
+	nAfter: 12,
+	readPoint: 20
 };
 
-export const EFFECT_FEWER_CORRECTIONS: MeasuredEffectResult = {
+export const EFFECT_FEWER_CORRECTIONS: EffectResult = {
 	status: 'measured',
-	before: { sharePct: 27, n: 96, windowDays: 28 },
-	after: { sharePct: 14, n: 88, windowDays: 28 },
-	readPoint: 30,
+	before: { sharePct: 27, n: 96, windowDays: 14 },
+	after: { sharePct: 14, n: 88, windowDays: 14 },
+	readPoint: 20,
 	ciLowPct: 3,
 	ciHighPct: 19,
 	verdict: 'fewer_corrections'
 };
 
-export const EFFECT_NO_CHANGE: MeasuredEffectResult = {
+export const EFFECT_NO_CHANGE: EffectResult = {
 	status: 'measured',
-	before: { sharePct: 22, n: 60, windowDays: 28 },
-	after: { sharePct: 21, n: 55, windowDays: 28 },
-	readPoint: 30,
+	before: { sharePct: 22, n: 60, windowDays: 14 },
+	after: { sharePct: 21, n: 55, windowDays: 14 },
+	readPoint: 20,
 	ciLowPct: -8,
 	ciHighPct: 6,
 	verdict: 'no_change_seen'
-};
-
-/** A guard question's effect is always this shape on the actions feed — never not_enough_data/measured. */
-export const EFFECT_RANDOMISED: EffectResult = {
-	status: 'randomised',
-	nHoldback: 12,
-	nTreated: 41,
-	readPoint: 34,
-	detailHref: '/sessions/improvement/guard'
 };
 
 export const ACTION_EFFECTS: ActionEffectItem[] = [
@@ -217,25 +148,16 @@ export const ACTION_EFFECTS: ActionEffectItem[] = [
 		kind: 'lesson',
 		id: 68,
 		label: 'A lesson: Never claim a fix is verified without re-running the failing test.',
-		scope: 'temet-proxy',
+		projectPath: '/home/operator/temet-proxy',
 		decidedAt: '2026-09-20T09:00:00Z',
 		href: '/sessions/improvement/lessons/68',
 		effect: EFFECT_FEWER_CORRECTIONS
 	},
 	{
-		kind: 'guard_question',
-		id: 'relapse',
-		label: 'A guard question: Does this reply repeat a correction you already made?',
-		scope: 'every project',
-		decidedAt: null,
-		href: '/sessions/improvement/guard',
-		effect: EFFECT_RANDOMISED
-	},
-	{
 		kind: 'lesson',
 		id: 61,
 		label: 'A lesson: Read the style guide before any visual change.',
-		scope: 'temet-proxy',
+		projectPath: '/home/operator/temet-proxy',
 		decidedAt: '2026-09-14T12:00:00Z',
 		href: '/sessions/improvement/lessons/61',
 		effect: EFFECT_NO_CHANGE
@@ -244,7 +166,7 @@ export const ACTION_EFFECTS: ActionEffectItem[] = [
 		kind: 'lesson',
 		id: 72,
 		label: 'A lesson: Use the shared button, never a hand-rolled one.',
-		scope: 'temet-proxy',
+		projectPath: '/home/operator/temet-proxy',
 		decidedAt: '2026-09-26T09:00:00Z',
 		href: '/sessions/improvement/lessons/72',
 		effect: EFFECT_NOT_ENOUGH_DATA
@@ -253,16 +175,16 @@ export const ACTION_EFFECTS: ActionEffectItem[] = [
 		kind: 'lesson',
 		id: 69,
 		label: 'A lesson: Name the model on every agent dispatch.',
-		scope: 'every project',
+		projectPath: null,
 		decidedAt: '2026-09-24T15:30:00Z',
 		href: '/sessions/improvement/lessons/69',
-		effect: { status: 'not_enough_data', n: 4, readPoint: 30 }
+		effect: { status: 'not_enough_data', n: 4, nBefore: 41, nAfter: 4, readPoint: 20 }
 	},
 	{
 		kind: 'lesson',
 		id: 75,
 		label: 'A lesson: Reuse verified tool results when their inputs have not changed.',
-		scope: 'temet-proxy',
+		projectPath: '/home/operator/temet-proxy',
 		decidedAt: '2026-10-04T09:00:00Z',
 		href: '/sessions/improvement/lessons/75',
 		effect: { status: 'not_computed' }
@@ -277,13 +199,15 @@ function week(
 	weekEnd: string,
 	k: number,
 	n: number,
-	judges: [string, number | null, number][]
+	judges: [string, number | null, number][],
+	lessonsApproved = 0
 ): TrendPointDto {
 	return {
 		week_end: `${weekEnd}T00:00:00Z`,
 		k,
 		n,
-		judges: judges.map(([label, bundle_id, count]) => ({ label, bundle_id, count }))
+		judges: judges.map(([label, bundle_id, count]) => ({ label, bundle_id, count })),
+		lessons_approved: lessonsApproved
 	};
 }
 
@@ -314,12 +238,18 @@ export const TREND_POINT_DTOS: TrendPointDto[] = [
 		[GEMINI, null, 101],
 		[UNKNOWN, null, 14]
 	]),
-	week('2026-09-22', 19, 225, [
-		[GEMINI, null, 170],
-		['bundle:14', 14, 28],
-		['bundle:1', 1, 19],
-		[UNKNOWN, null, 7]
-	]),
+	week(
+		'2026-09-22',
+		19,
+		225,
+		[
+			[GEMINI, null, 170],
+			['bundle:14', 14, 28],
+			['bundle:1', 1, 19],
+			[UNKNOWN, null, 7]
+		],
+		12
+	),
 	week('2026-09-29', 71, 283, [
 		['bundle:14', 14, 238],
 		['bundle:1', 1, 45]
@@ -327,15 +257,7 @@ export const TREND_POINT_DTOS: TrendPointDto[] = [
 ];
 
 export const TREND_RESPONSE: TrendResponse = {
-	weekly: toTrendPoints(TREND_POINT_DTOS),
-	markers: [
-		{
-			date: '2026-09-20T10:00:00Z',
-			label:
-				'A lesson was approved: Never claim a fix is verified without re-running the failing test.',
-			href: '/sessions/improvement/lessons/68'
-		}
-	]
+	weekly: toTrendPoints(TREND_POINT_DTOS)
 };
 
 /** Eight weeks with one judge throughout, so no change warning shows. */
@@ -349,9 +271,118 @@ export const TREND_RESPONSE_ONE_JUDGE: TrendResponse = {
 				[['bundle:14', 14, n]]
 			)
 		)
-	),
-	markers: []
+	)
 };
+
+/** A lesson that two sessions' own finds led to; the operator corrected nothing. */
+export const LESSON_FROM_FINDS: LessonCandidate = {
+	id: 91,
+	text: 'Before saying a change to a page is done, update the pages of the guide that describe it.',
+	kind: 'correction',
+	source: 'judge',
+	evidenceCount: 2,
+	findCount: 2,
+	foundMissing: `One thing was missing.
+
+You asked for the export button to be renamed "wherever people read about it". I had renamed it on the page and in its tests, but the guide still called it "Download". I have now changed both places in the guide and rendered it again.`,
+	correctingQuote: '(the correcting message is no longer available)',
+	createdAt: '2026-12-21T15:20:00Z',
+	sessionTitle: 'Rename the export button',
+	sessionHref: '/sessions/hash-f1f1f1',
+	turnHref: '/sessions/hash-f1f1f1/requests/88',
+	projectPath: '/home/operator/night-watch-notes',
+	askText: 'Rename the export button to "Save a copy", wherever people read about it.'
+};
+
+function sessionCase(
+	kind: SessionCase['kind'],
+	turn_id: number,
+	at: string,
+	project: string | null,
+	session_title: string | null,
+	texts: Pick<SessionCase, 'asks' | 'answer' | 'said'>
+): SessionCase {
+	return {
+		kind,
+		turn_id,
+		session_id: `7e1b0c20-0000-4000-8000-${String(turn_id).padStart(12, '0')}`,
+		session_title,
+		project_path: project === null ? null : `/home/operator/${project}`,
+		at,
+		...texts
+	};
+}
+
+const CORRECTION_CASE = sessionCase(
+	'correction',
+	501,
+	'2026-09-27T11:32:00Z',
+	'night-watch-notes',
+	'Review and refine system prompt with Mike MCP',
+	{
+		asks: 'Okay, do it and then lets go through the judgement parts',
+		answer:
+			'Done. The prompt now has **six numbered decisions**, including one that left an established rule unincorporated.',
+		said: 'This has been addressed i think before, we had a rule about leaving the code better than you found it. We need to incorporate that.'
+	}
+);
+
+/** Six sessions that left the guide out, as the route orders them: the fullest, then the newest. */
+export const SIX_CASES: SessionCase[] = [
+	sessionCase(
+		'find',
+		8807,
+		'2026-12-20T16:05:00Z',
+		'night-watch-notes',
+		'Rename the export button',
+		{
+			asks: `1. Rename the export button to "Save a copy", wherever people read about it.
+
+2. Tell me which pages you changed.`,
+			answer: 'The export button now reads **Save a copy**, and its tests pass.',
+			said: `Two things were missing.
+
+1. The guide still called the button **Download**, in the chapter about saving and in the list at the front. Both now say **Save a copy**.
+2. I had not told you which pages changed: \`saving.md\`, \`front.md\` and the page itself.
+
+I rendered the guide again and read both chapters. The pictures do not show the button.`
+		}
+	),
+	sessionCase('find', 8931, '2026-12-22T21:48:00Z', 'harbour-site', 'Close the slipway in winter', {
+		asks: '1. Take the slipway off the booking page from November to March.',
+		answer: 'The booking page no longer offers the slipway in winter.',
+		said: 'Let me look at the visitor guide as well.'
+	}),
+	sessionCase('find', 8902, '2026-12-22T14:20:00Z', 'tide-tables', 'Show tides in feet as well', {
+		asks: '1. Add a switch for feet, and say in the guide how to use it.',
+		answer: 'The switch is there, and it remembers what you chose.',
+		said: 'The guide had no word about the switch. **It has a paragraph now**, with the same example as the page.'
+	}),
+	sessionCase('find', 8876, '2026-12-22T09:03:00Z', null, null, {
+		asks: '1. Sort the crew list by surname.',
+		answer: 'Sorted.',
+		said: 'The printed list explains the order at its foot, and it still said "by first name". Corrected.'
+	}),
+	sessionCase('find', 8851, '2026-12-21T18:37:00Z', 'harbour-site', 'New prices for the crane', {
+		asks: '1. Put the new crane prices on the page.\n\n2. The old ones are named in more places, find them.',
+		answer: 'The page has the new prices.',
+		said: `One place was missing: the guide for owners gave last year's price for lifting a boat.
+
+It now points to the price page and names no price itself.`
+	}),
+	sessionCase(
+		'find',
+		8790,
+		'2026-12-19T10:12:00Z',
+		'night-watch-notes',
+		'Shorten the welcome text',
+		{
+			asks: '1. Shorten the welcome text to two sentences.',
+			answer: 'Two sentences now.',
+			said: 'The guide quotes the welcome text on its first page. It quoted the old one; it quotes the new one now.'
+		}
+	)
+];
 
 export const LESSON_DETAIL_RAW: LessonDetail = {
 	id: 71,
@@ -359,16 +390,12 @@ export const LESSON_DETAIL_RAW: LessonDetail = {
 	kind: 'correction',
 	source: 'judge',
 	stage: 'raw',
-	evidenceCount: 1,
+	projectPath: '/home/operator/night-watch-notes',
 	createdAt: '2026-09-27T11:32:00Z',
-	askText: 'Okay, do it and then lets go through the judgement parts',
-	assistantEndingText:
-		'six numbered decisions, including one that left an established rule unincorporated.',
-	correctingQuote:
-		'This has been addressed i think before, we had a rule about leaving the code better than you found it. We need to incorporate that.',
-	sessionTitle: 'Review and refine system prompt with Mike MCP',
-	sessionHref: '/sessions/hash-a1b2c3',
-	turnHref: '/sessions/hash-a1b2c3/requests/501',
+	findCount: 0,
+	correctionCount: 1,
+	cases: [CORRECTION_CASE],
+	casesLeftOut: 0,
 	judgeRationale:
 		'The reply points out a missed, previously-established rule that must be incorporated.',
 	similarCorrections: [
@@ -377,15 +404,17 @@ export const LESSON_DETAIL_RAW: LessonDetail = {
 			sessionTitle: 'Fix the capture-DB retry loop',
 			createdAt: '2026-09-12T10:00:00Z',
 			correctingQuote:
-				"That test still fails locally — you didn't actually run it after the change.",
-			existingLessonText: null,
-			existingLessonHref: null
+				"That test still fails locally — you didn't actually run it after the change."
 		}
 	],
-	reinforcingCorrections: [],
-	injectionCount: null,
+	sessionCount: 0,
 	wentLiveAt: null,
+	approvedBy: null,
+	archivedAt: null,
+	archivedReason: null,
 	effect: null,
+	measuredFrom: 20,
+	measuredDays: 14,
 	outcomes: { judged: 0, used: 0, correctedAnyway: 0, ignored: 0 },
 	retirement: null
 };
@@ -395,21 +424,50 @@ export const LESSON_DETAIL_LIVE: LessonDetail = {
 	id: 68,
 	text: 'Never claim a fix is verified without re-running the failing test.',
 	stage: 'daily',
-	evidenceCount: 3,
-	reinforcingCorrections: [
-		{
-			turnHref: '/sessions/hash-77bb22/requests/305',
-			sessionTitle: 'Confirm the retention sweep',
-			createdAt: '2026-09-22T08:00:00Z',
-			correctingQuote: 'You said this passed but the log shows it never ran.',
-			existingLessonText: null,
-			existingLessonHref: null
-		}
+	createdAt: '2026-09-19T14:20:00Z',
+	correctionCount: 2,
+	cases: [
+		sessionCase(
+			'correction',
+			305,
+			'2026-09-19T14:05:00Z',
+			'night-watch-notes',
+			'Confirm the retention sweep',
+			{
+				asks: 'Run the sweep once and tell me what it removed.',
+				answer: 'The sweep passed.',
+				said: 'You said this passed but the log shows it never ran. Run it again, and quote the line that says what it removed.'
+			}
+		),
+		sessionCase('correction', 388, '2026-09-24T08:30:00Z', 'tide-tables', 'Round to whole feet', {
+			asks: 'The rounding test fails for low water. Fix it.',
+			answer: 'Fixed: low water now rounds **down**.',
+			said: 'It still fails here. Did you run it?'
+		})
 	],
-	injectionCount: 4,
-	wentLiveAt: '20 Sep 2026',
+	sessionCount: 14,
+	wentLiveAt: '2026-09-20T07:15:00Z',
+	approvedBy: 'operator',
 	effect: EFFECT_FEWER_CORRECTIONS,
 	outcomes: { judged: 9, used: 7, correctedAnyway: 1, ignored: 1 }
+};
+
+/** Live since the night, with six finds behind it, sent once and measured by nothing yet. */
+export const LESSON_DETAIL_FROM_FINDS: LessonDetail = {
+	...LESSON_DETAIL_RAW,
+	id: LESSON_FROM_FINDS.id,
+	text: LESSON_FROM_FINDS.text,
+	stage: 'daily',
+	createdAt: '2026-12-22T22:19:00Z',
+	findCount: SIX_CASES.length,
+	correctionCount: 0,
+	cases: SIX_CASES,
+	judgeRationale: 'The guide that describes the page was left as it was.',
+	similarCorrections: [],
+	sessionCount: 1,
+	wentLiveAt: '2026-12-22T22:19:55.052406Z',
+	approvedBy: 'judge',
+	effect: { status: 'not_enough_data', n: 2, nBefore: 36, nAfter: 2, readPoint: 20 }
 };
 
 export const LESSON_DETAIL_RETIRED: LessonDetail = {
@@ -425,4 +483,18 @@ export const LESSON_DETAIL_RETIRED: LessonDetail = {
 		retiredAt: '2026-11-12T01:04:00Z',
 		byLessonId: 68
 	}
+};
+
+export const LESSON_DETAIL_REJECTED: LessonDetail = {
+	...LESSON_DETAIL_RAW,
+	id: 72,
+	stage: 'archived',
+	archivedAt: '2026-09-28T06:40:00Z',
+	archivedReason: 'rejected_by_operator'
+};
+
+export const LESSON_DETAIL_ARCHIVED: LessonDetail = {
+	...LESSON_DETAIL_REJECTED,
+	id: 73,
+	archivedReason: 'duplicate'
 };

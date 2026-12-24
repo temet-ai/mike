@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Checks scripts/warm-checkouts without a compiler: a scratch repository whose own cx and lint-rust
+# write down what they were told and in which commit they ran.
+#
+# Usage: scripts/test-warm-checkouts     Exit: 0 = no FAIL.
+set -uo pipefail
+script="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/warm-checkouts"
+fail=0
+eq() { if [[ "$3" == "$2" ]]; then echo "PASS: $1"; else fail=1; echo "FAIL: $1"; echo "  wanted [$2] got [$3]"; fi; }
+
+T="$(mktemp -d)"
+trap 'rm -rf "$T"' EXIT
+export HOME="$T/home" SAID="$T/said" GIT_CONFIG_GLOBAL=/dev/null
+unset MIKE_WARM_DIR
+mkdir -p "$HOME" "$T/repo/scripts" "$T/bin"
+# cargo names three crates: top uses base, and mike-unify has nothing to compile.
+cat >"$T/bin/cargo" <<'EOT'
+#!/usr/bin/env bash
+echo '{"packages":[{"name":"top","dependencies":[{"path":"/base"},{"name":"serde"}],"targets":[{}]},
+  {"name":"mike-unify","dependencies":[],"targets":[{}]},{"name":"base","dependencies":[{"name":"serde"}],"targets":[{}]}]}'
+EOT
+chmod +x "$T/bin/cargo"
+export PATH="$T/bin:$PATH" WARM_PAUSE=0
+git init -q -b main "$T/repo"
+echo .claude >>"$T/repo/.git/info/exclude"
+cp "$script" "$T/repo/scripts/"
+for tool in cx lint-rust; do
+  cat >"$T/repo/scripts/$tool" <<'EOT'
+#!/usr/bin/env bash
+at="$(git -C "$(dirname "$0")" log -1 --format=%s)"
+echo "$(basename "$0") $* at $at, for others ${CX_MBX_FOR_OTHERS:-no}, folder ${CARGO_TARGET_DIR:-its own}" >>"$SAID"
+exit "${BUILD_EXIT:-0}"
+EOT
+  chmod +x "$T/repo/scripts/$tool"
+done
+commit() {
+  echo "$1" >"$T/repo/file"
+  git -C "$T/repo" add -A
+  git -C "$T/repo" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q -m "$1"
+  git -C "$T/repo" update-ref refs/remotes/origin/main HEAD
+}
+warm() { : >"$SAID"; CARGO_TARGET_DIR=/elsewhere "$T/repo/scripts/warm-checkouts" "$@" >"$T/out" 2>&1; }
+log() { tail -1 "$HOME/.local/state/mike/warm-checkouts.log" | sed -E 's/[0-9]+ s\b/N s/g; s/\b[0-9a-f]{9}\b/SHA/'; }
+
+commit one
+warm; rc=$?
+eq "main: exits 0" 0 "$rc"
+eq "main: each crate's tests and then the lint are compiled for other checkouts, in a folder of the worktree's own" \
+  "cx nextest run -p base --no-run at one, for others 1, folder its own
+cx nextest run -p top --no-run at one, for others 1, folder its own
+lint-rust  at one, for others 1, folder its own" "$(cat "$SAID")"
+eq "main: the log ends with the times" "WARM-CHECKOUTS: PASS the tests of SHA compiled in N s, the lint in N s" "$(log)"
+eq "main: the main checkout stays where it was" one "$(cat "$T/repo/file")"
+
+one="$(git -C "$T/repo" rev-parse HEAD)"
+commit two
+echo edited >"$T/repo/.claude/worktrees/warm/file"
+warm
+eq "main moved: the same worktree is taken to it, edits in it or not" two "$(cat "$T/repo/.claude/worktrees/warm/file")"
+eq "main moved: there is one worktree beside the checkout" 2 "$(git -C "$T/repo" worktree list | wc -l | tr -d ' ')"
+warm "$one"
+eq "a named commit: that one is compiled" one "$(cat "$T/repo/.claude/worktrees/warm/file")"
+
+BUILD_EXIT=101 warm; rc=$?
+eq "the tests do not compile: exits 1" 1 "$rc"
+eq "the tests do not compile: nothing after it is run" 1 "$(wc -l <"$SAID" | tr -d ' ')"
+eq "the tests do not compile: the log names the crate" \
+  "WARM-CHECKOUTS: FAIL the tests of base at SHA did not compile, after N s" "$(log)"
+warm nothing; rc=$?
+eq "no such commit: exits 2" 2 "$rc"
+exit "$fail"

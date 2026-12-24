@@ -94,7 +94,7 @@ impl Repo {
     pub(crate) fn new() -> anyhow::Result<Self> {
         let tmp = tempfile::Builder::new()
             .prefix("session-tree-")
-            .tempdir_in(env!("CARGO_MANIFEST_DIR"))?;
+            .tempdir_in("/var/tmp")?;
         let root = fs::canonicalize(tmp.path())?.join("repo");
         fs::create_dir_all(root.join("src"))?;
         git(&root, &["init", "-q"])?;

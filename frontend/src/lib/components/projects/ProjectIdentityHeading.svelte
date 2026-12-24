@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { FleetProjectSummary } from '$lib/fleet/types';
 	import { Pencil } from '@lucide/svelte';
+	import { projectNames } from '$lib/projectNames.svelte';
 
 	interface Props {
 		project: FleetProjectSummary;
@@ -81,7 +82,7 @@
 						bind:value={draftName}
 						type="text"
 						class="min-w-0 flex-1 rounded border border-[var(--border-default)] bg-[var(--surface-bg)] px-2 py-1 font-mono text-sm text-[var(--text-1)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--interactive-focus-ring)]"
-						placeholder={project.project_path}
+						placeholder={projectNames.name({ ...project, custom_name: null })}
 						disabled={saving}
 						onkeydown={onNameInputKeydown}
 					/>
@@ -129,7 +130,7 @@
 				class="pih-heading min-w-0 flex-1 break-words text-lg text-[var(--text-strong)]"
 				data-slot="project-detail-custom-name"
 			>
-				{project.custom_name ?? project.project_path}
+				{projectNames.name(project)}
 			</h2>
 			<button
 				type="button"
@@ -141,12 +142,8 @@
 			</button>
 		{/if}
 	</div>
-	<p
-		class="font-mono text-sm break-words text-[var(--text-3)]"
-		data-slot="project-detail-path"
-		title={project.project_path}
-	>
-		{project.project_path}
+	<p class="font-mono text-sm break-words text-[var(--text-3)]" data-slot="project-detail-path">
+		{projectNames.place(project) ?? 'In no folder'}
 	</p>
 </div>
 

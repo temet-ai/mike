@@ -34,7 +34,7 @@ async fn steering_evaluations_routes_session_then_global_on_cascade() -> anyhow:
     let eval_uuid: uuid::Uuid = sqlx::query_scalar(
         "INSERT INTO steering.evaluations (steerer_id, session_id, operator_turn_id, status)
          SELECT st.id, $1, $2, 'dispatched'
-           FROM steering.steerers st WHERE st.kind = 'verifier'
+           FROM steering.steerers st WHERE st.name = 'refocus'
          RETURNING uuid",
     )
     .bind(session_pk)

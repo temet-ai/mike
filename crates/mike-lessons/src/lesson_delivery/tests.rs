@@ -136,6 +136,17 @@ fn supply_reason_every_match_held_by_its_situation_says_situation_held() {
 }
 
 #[test]
+fn supply_reason_every_match_too_unlikely_to_be_used_says_unlikely() {
+    let tally = super::supply_tally::SupplyTally {
+        pool: 3,
+        below_floor: 1,
+        unlikely: 2,
+        ..Default::default()
+    };
+    assert_eq!(tally.reason().code(), "unlikely");
+}
+
+#[test]
 fn lessons_held_at_their_current_revision_are_not_selected() {
     let snapshot = snapshot();
     let current = [HeldTag {
@@ -202,19 +213,15 @@ fn client_held_keeps_only_versions_that_match_the_current_text() {
 }
 
 fn snapshot() -> LessonSnapshot {
-    LessonSnapshot::from_pairs([(
-        1,
-        vec![
-            (
-                "correction".to_owned(),
-                "run make fmt before committing".to_owned(),
-            ),
-            (
-                "convention".to_owned(),
-                "name the toggle by what it does".to_owned(),
-            ),
-        ],
-    )])
+    let texts = [
+        "run make fmt before committing",
+        "name the toggle by what it does",
+        "read the migration ledger first",
+        "pin the browser version",
+        "quote paths that hold spaces",
+    ];
+    let lessons = texts.map(|text| ("correction".to_owned(), text.to_owned()));
+    LessonSnapshot::from_pairs([(1, lessons.to_vec())])
 }
 
 fn request<'a>(snapshot: &'a LessonSnapshot, held: &'a [i64]) -> PromptLessons<'a> {
@@ -222,7 +229,7 @@ fn request<'a>(snapshot: &'a LessonSnapshot, held: &'a [i64]) -> PromptLessons<'
         snapshot,
         session_id: "s1",
         project_id: Some(1),
-        prompt: "",
+        prompt: "run make fmt, name the toggle and push the branch",
         held,
         held_versions: None,
         held_tags: &[],
@@ -284,7 +291,10 @@ fn relevant_installed_procedure_is_offered_without_claiming_content_delivery() -
         "review database migration",
         crate::lesson_cache::SessionAudience::Operator,
     );
-    assert_eq!(topics, ["database-migrations"]);
+    assert_eq!(
+        topics,
+        ["database-migrations — seen before: database migration rollout · lesson 1"]
+    );
     Ok(())
 }
 
@@ -310,27 +320,18 @@ fn a_prompt_matching_no_topic_names_none() {
 fn lessons_the_client_holds_are_not_sent_again() {
     let snapshot = snapshot();
     let all = select_for_prompt(request(&snapshot, &[]));
-    let fresh = LessonSnapshot::from_pairs([(
-        1,
-        vec![
-            (
-                "correction".to_owned(),
-                "run make fmt before committing".to_owned(),
-            ),
-            (
-                "convention".to_owned(),
-                "name the toggle by what it does".to_owned(),
-            ),
-        ],
-    )]);
+    let fresh = self::snapshot();
     let held = vec![all[0].id];
     let remaining = select_for_prompt(request(&fresh, &held));
     assert_eq!(remaining.len(), 1);
     assert_ne!(remaining[0].id, all[0].id);
 }
 
+const TOPICED_PROMPT: &str = "is the untopiced lesson or the topiced lesson with a skill";
+
 fn topiced_request(snapshot: &LessonSnapshot) -> PromptLessons<'_> {
     PromptLessons {
+        prompt: TOPICED_PROMPT,
         content_only: true,
         audience: crate::lesson_cache::SessionAudience::Operator,
         ..request(snapshot, &[])
@@ -383,6 +384,9 @@ fn withheld_topiced_lesson_is_delivered_when_content_only_is_off() {
         1,
         vec![("topiced lesson with a skill", Some("migrations"), true)],
     );
-    let delivered = select_for_prompt(request(&snapshot, &[]));
+    let delivered = select_for_prompt(PromptLessons {
+        content_only: false,
+        ..topiced_request(&snapshot)
+    });
     assert_eq!(delivered.len(), 1);
 }

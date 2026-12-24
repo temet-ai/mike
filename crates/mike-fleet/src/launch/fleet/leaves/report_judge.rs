@@ -36,6 +36,7 @@ pub struct ReportToJudge {
 
 pub const FAILS_BEFORE_A_PROBLEM: usize = 3;
 
+#[cfg(any(test, feature = "test-seams"))]
 pub async fn judge_report(
     model: &dyn LeafModel,
     persist: &PersistHandle,
@@ -314,13 +315,14 @@ fn facts(report: &ReportToJudge) -> ReportFacts {
     }
 }
 
-async fn patch_of(repo: &str, sha: &str) -> String {
+pub(super) async fn patch_of(repo: &str, sha: &str) -> String {
     let args = [
         "show",
         "--no-color",
         "--stat",
         "--patch",
         "--format=%H %s",
+        "--end-of-options",
         sha,
     ];
     let Some(raw) = git(repo, &args, None).await else {

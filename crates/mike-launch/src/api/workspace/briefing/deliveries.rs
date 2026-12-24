@@ -117,6 +117,7 @@ impl RosterDeliveries {
         );
     }
 
+    #[cfg(any(test, feature = "test-seams"))]
     pub fn has_delivered(&self, session_id: &str) -> bool {
         matches!(DELIVERED.get(session_id, SUBKEY), Read::Known(Some(_)))
     }

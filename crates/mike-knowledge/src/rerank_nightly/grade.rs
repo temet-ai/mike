@@ -46,7 +46,7 @@ pub async fn grade_event(
         .knowledge_candidate_rows(event.project_id, &input, CANDIDATE_ROWS, vector.as_ref())
         .await?;
     rows.truncate(usize::try_from(CANDIDATE_ROWS).unwrap_or(usize::MAX));
-    let documents = documents_for(persist, &rows, vector.as_ref()).await;
+    let documents = documents_for(persist, event.project_id, &rows, vector.as_ref()).await;
     let Some(scores) = rerank_all(state, &event.query, &documents).await else {
         return Ok(Graded::RerankerFailed);
     };
@@ -57,8 +57,10 @@ pub async fn grade_event(
     let reranked = reranked_references(&candidates, window);
     let turn = turn_query_with(template, &event.query, event.turn_prompt.as_deref());
     let references = first_ten_references(&event.returned);
+    let (candidates, documents) = first_ten_candidates(candidates, documents, &event.returned);
     let texts = first_ten_texts(
         persist,
+        event.project_id,
         &references,
         (&candidates, &documents),
         &event.returned,
@@ -98,8 +100,22 @@ pub async fn grade_event(
     Ok(Graded::Recorded)
 }
 
+pub(super) fn first_ten_candidates(
+    candidates: Vec<GradeCandidate>,
+    documents: Vec<String>,
+    returned: &Value,
+) -> (Vec<GradeCandidate>, Vec<String>) {
+    let shown = shown_texts(returned);
+    candidates
+        .into_iter()
+        .zip(documents)
+        .filter(|(candidate, _)| !is_read_as_shown(&candidate.reference, &shown))
+        .unzip()
+}
+
 pub async fn first_ten_texts(
     persist: &PersistHandle,
+    project: i64,
     references: &[String],
     (candidates, documents): (&[GradeCandidate], &[String]),
     returned: &Value,
@@ -115,14 +131,14 @@ pub async fn first_ten_texts(
                 .cloned()
         })
         .collect();
-    let missing: Vec<String> = references
+    let shown = shown_texts(returned);
+    let missing: Vec<(String, i64)> = references
         .iter()
         .zip(&rerun)
-        .filter(|(_, text)| text.is_none())
-        .map(|(reference, _)| reference.clone())
+        .filter(|(reference, text)| text.is_none() && !is_read_as_shown(reference, &shown))
+        .map(|(reference, _)| (reference.clone(), project))
         .collect();
     let passages = passages_by_reference(persist, &missing, vector).await;
-    let shown = shown_texts(returned);
     references
         .iter()
         .zip(rerun)
@@ -135,20 +151,24 @@ pub async fn first_ten_texts(
 
 async fn passages_by_reference(
     persist: &PersistHandle,
-    references: &[String],
+    found: &[(String, i64)],
     vector: Option<&QueryVector>,
 ) -> HashMap<String, String> {
-    if references.is_empty() {
+    if found.is_empty() {
         return HashMap::new();
     }
     persist
         .knowledge()
-        .knowledge_rerank_passages(references, vector)
+        .knowledge_rerank_passages(found, vector)
         .await
         .unwrap_or_else(|error| {
             tracing::warn!(%error, "rerank_nightly: passages of the first ten were not read");
             HashMap::new()
         })
+}
+
+fn is_read_as_shown(reference: &str, shown: &HashMap<&str, &str>) -> bool {
+    reference.starts_with("work_thread:") && shown.contains_key(reference)
 }
 
 fn shown_texts(returned: &Value) -> HashMap<&str, &str> {

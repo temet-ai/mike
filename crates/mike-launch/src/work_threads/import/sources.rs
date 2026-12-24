@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::store::persistence::PersistHandle;
+use crate::workspace::inside;
 
 const LAYOUTS: [&str; 2] = ["artifacts/threads", "docs/threads"];
 
@@ -33,7 +34,7 @@ fn checkouts(repo: &Path) -> Vec<PathBuf> {
         let mut worktrees: Vec<PathBuf> = entries
             .filter_map(|e| e.ok())
             .map(|e| e.path())
-            .filter(|path| path.is_dir())
+            .filter(|path| path.is_dir() && inside::resolve(repo, path).is_ok())
             .collect();
         worktrees.sort();
         list.extend(worktrees);
@@ -57,7 +58,7 @@ fn worklogs_in_checkout(checkout: &Path) -> Vec<WorklogFile> {
                 .and_then(|name| name.to_str())
                 .map(str::to_owned);
             if let Some(slug) = slug
-                && path.is_file()
+                && inside::open_within(Some(checkout), &path).is_ok()
                 && !found.iter().any(|file| file.slug == slug)
             {
                 found.push(WorklogFile { slug, path });

@@ -68,7 +68,7 @@ pub(super) async fn seed_intervention(
                 steering.modes       m,
                 steering.authorities a,
                 sessions.sessions    s
-          WHERE st.name    = 'verifier'
+          WHERE st.name    = 'refocus'
             AND v.code     = 'fired'
             AND m.code     = 'augment'
             AND a.code     = 'redirect'

@@ -1,6 +1,5 @@
 use super::*;
 use crate::store::persistence::dossier_repo::DossierPersist as _;
-use crate::store::persistence::steerer_repo::SteererPersist as _;
 
 #[derive(Debug, Default, Deserialize)]
 pub(crate) struct SessionOperatorTurnsParams {
@@ -134,74 +133,4 @@ pub(crate) async fn get_session_ask_ledger(
             })
             .collect(),
     }))
-}
-
-#[derive(Debug, Clone, serde::Serialize)]
-pub(crate) struct AcceptanceCriterionDto {
-    pub(crate) ord: i32,
-    pub(crate) criterion: String,
-    pub(crate) provenance: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) operator_span: Option<String>,
-}
-
-#[derive(Debug, Clone, serde::Serialize)]
-pub(crate) struct AcceptanceCriteriaMapDto {
-    pub(crate) version: i32,
-    pub(crate) ask_entry_count: i32,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) model: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) output_tokens: Option<i32>,
-    pub(crate) created_at: chrono::DateTime<chrono::Utc>,
-    pub(crate) criteria: Vec<AcceptanceCriterionDto>,
-}
-
-pub(crate) async fn get_session_acceptance_criteria(
-    State(state): State<AppState>,
-    Path(session_id): Path<String>,
-) -> Result<Json<Vec<AcceptanceCriteriaMapDto>>, Response> {
-    let Some(handle) = state.persist() else {
-        return Err(persist_unavailable_response());
-    };
-    let session_db_id = handle
-        .resolve_session_db_id(&session_id)
-        .await
-        .map_err(|e| {
-            tracing::warn!(session_id = %session_id, error = %e, "get_session_acceptance_criteria: session_db_id resolution failed");
-            persist_error_response(e)
-        })?;
-    let Some(session_db_id) = session_db_id else {
-        return Err((StatusCode::NOT_FOUND, "unknown session").into_response());
-    };
-
-    let maps = handle
-        .steerer().fetch_acceptance_criteria_history(session_db_id)
-        .await
-        .map_err(|e| {
-            tracing::warn!(session_id = %session_id, error = %e, "get_session_acceptance_criteria: query failed");
-            persist_error_response(e)
-        })?;
-
-    Ok(Json(
-        maps.into_iter()
-            .map(|m| AcceptanceCriteriaMapDto {
-                version: m.version,
-                ask_entry_count: m.ask_entry_count,
-                model: m.model,
-                output_tokens: m.output_tokens,
-                created_at: m.created_at,
-                criteria: m
-                    .criteria
-                    .into_iter()
-                    .map(|c| AcceptanceCriterionDto {
-                        ord: c.ord,
-                        criterion: c.criterion,
-                        provenance: c.provenance,
-                        operator_span: c.operator_span,
-                    })
-                    .collect(),
-            })
-            .collect(),
-    ))
 }

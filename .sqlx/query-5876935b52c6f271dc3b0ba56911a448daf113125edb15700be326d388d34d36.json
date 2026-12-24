@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE eval.alarms a\n   SET cleared_at = now()\n WHERE a.kind = 'steer_question_demoted'\n   AND a.cleared_at IS NULL\n   AND NOT EXISTS (\n       SELECT 1\n         FROM steering.steerers s\n        WHERE a.subject = 'steerer/' || s.name\n          AND NOT s.enabled\n          AND s.deleted_at IS NULL)\nRETURNING a.subject\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "subject",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "eval.alarms",
+            "name": "subject"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "5876935b52c6f271dc3b0ba56911a448daf113125edb15700be326d388d34d36"
+}

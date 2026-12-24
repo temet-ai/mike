@@ -5,7 +5,7 @@
 	import * as Dialog from '$lib/components/ui/dialog';
 	import * as Field from '$lib/components/ui/field';
 	import * as RadioGroup from '$lib/components/ui/radio-group';
-	import { projectDisplayName } from '$lib/components/filter/WorkbenchProjectPicker.svelte';
+	import { projectNames } from '$lib/projectNames.svelte';
 	import type { FleetProjectWithCounts } from '$lib/fleet/types';
 	import { formatCount } from '$lib/time';
 
@@ -45,7 +45,7 @@
 	const candidates = $derived(
 		projects
 			.filter((p) => p.project_path !== project.project_path && p.project_uuid)
-			.toSorted((a, b) => projectDisplayName(a).localeCompare(projectDisplayName(b)))
+			.toSorted(projectNames.compare)
 	);
 
 	const suggested = $derived(
@@ -56,13 +56,7 @@
 
 	const shown = $derived(
 		candidates
-			.filter((p) => {
-				const needle = search.trim().toLowerCase();
-				return (
-					projectDisplayName(p).toLowerCase().includes(needle) ||
-					p.project_path.toLowerCase().includes(needle)
-				);
-			})
+			.filter((p) => projectNames.matches(p, search))
 			.toSorted((a, b) => Number(b === suggested) - Number(a === suggested))
 	);
 
@@ -113,7 +107,7 @@
 		<Dialog.Header>
 			<Dialog.Title>Edit project</Dialog.Title>
 			<Dialog.Description class="font-mono text-[var(--text-2)]">
-				{project.project_path}
+				{projectNames.place(project) ?? projectNames.name(project)}
 			</Dialog.Description>
 		</Dialog.Header>
 
@@ -153,10 +147,10 @@
 						{#each shown as candidate (candidate.project_path)}
 							<RadioGroup.Item
 								value={candidate.project_uuid ?? ''}
-								description={candidate.project_path}
+								description={projectNames.place(candidate) ?? 'In no folder'}
 							>
 								{#snippet label()}
-									{projectDisplayName(candidate)}
+									{projectNames.name(candidate)}
 									{#if candidate === suggested}
 										<span class="badge-nx badge-analyzed">Suggested</span>
 									{/if}

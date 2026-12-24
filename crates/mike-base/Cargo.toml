@@ -85,9 +85,9 @@ tracing-subscriber = { workspace = true, features = ["json"] }
 uuid = { workspace = true }
 
 [dev-dependencies]
+proc-macro2 = { version = "1", features = ["proc-macro"] }  # not used: shared with macros, see scripts/lint-rust-one-build
 mike-base = { path = ".", features = ["test-seams"] }
 futures = "0.3"
-insta = { version = "1", features = ["json"] }
 proptest = "1"
 proptest-derive = "0.9"
 serial_test = { version = "4", default-features = false }

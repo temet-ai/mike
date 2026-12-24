@@ -152,16 +152,6 @@ fn apply_global_llm_row(
         "steerer.wrong_note_mute_hours" => {
             set_i64(&mut overlay.steerer_wrong_note_mute_hours, key, value);
         }
-        "steerer.verifier.input_budget" => {
-            set_string(&mut overlay.steerer_verifier_input_budget, key, value);
-        }
-        "steerer.intake_criteria.input_budget" => {
-            set_string(
-                &mut overlay.steerer_intake_criteria_input_budget,
-                key,
-                value,
-            );
-        }
         _ => return false,
     }
     true

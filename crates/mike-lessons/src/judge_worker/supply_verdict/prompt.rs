@@ -5,6 +5,7 @@ use super::span_text::{
     MAX_MACHINE_TURNS, Shown, TURN_TOOL_BYTES, machine_turn_name, next_message_name, prompt_name,
     shown_turns, tool_lines,
 };
+use super::topic_use;
 use crate::store::persistence::supplied_items::{PendingVerdict, SpanTurn};
 
 const PROMPT_CHARS: usize = 4000;
@@ -52,6 +53,9 @@ pub fn user_message(item: &PendingVerdict) -> String {
         &format!("memory ({}, {})", item.item_kind, item.route),
         &item.item_text,
     );
+    if let Some(facts) = topic_use::facts_text(item) {
+        block(&mut out, "memory topic: was its text fetched", &facts);
+    }
     block(
         &mut out,
         prompt_name(item.asker),
@@ -71,10 +75,7 @@ pub fn user_message(item: &PendingVerdict) -> String {
     block(
         &mut out,
         "supplied turn: final reply",
-        &tail(
-            item.final_assistant_text.as_deref().unwrap_or(""),
-            REPLY_CHARS,
-        ),
+        &tail(item.final_reply.as_deref().unwrap_or(""), REPLY_CHARS),
     );
     machine_turns(&mut out, &item.span);
     block(

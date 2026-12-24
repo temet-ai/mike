@@ -1,5 +1,7 @@
 import type { ExternalHref } from '$lib/resolveHref';
-import type { RepeatGroup } from '$lib/api/improvement';
+import type { RepeatGroup, RepeatItem } from '$lib/api/improvement';
+import { projectNames } from '$lib/projectNames.svelte';
+import { plainPreview } from '$lib/markdown/simpleMarkdown';
 import { formatDay } from '$lib/components/eval/evalReview';
 
 const ISSUES_URL = 'https://github.com/temet-ai/mike/issues/new';
@@ -10,6 +12,7 @@ const MEASURE_LINE =
 	"Measure: this group's count per week on /sessions/improvement should fall to zero.";
 const PASTE_LINE = 'Paste the list from your clipboard here.';
 const DAY_MS = 86_400_000;
+export const LATEST_SHOWN = 12;
 
 function localDay(iso: string): Date | null {
 	const d = new Date(iso);
@@ -44,10 +47,26 @@ export function issueTitle(group: RepeatGroup): string {
 	return `${TITLE_PREFIX}${titleText(group.items[0]?.text ?? '')}`;
 }
 
+/** The messages of a group on the page at first: the latest twelve, oldest first. */
+export function latestItems(items: RepeatItem[]): RepeatItem[] {
+	return items.slice(-LATEST_SHOWN);
+}
+
+/** The end of an answer as one line of plain text. It is cut at the front, which can leave half a mark. */
+export function saidBefore(text: string): string {
+	return plainPreview(text).replaceAll('**', '');
+}
+
+function lineText(item: RepeatItem): string {
+	if (item.said_before === undefined) return item.text;
+	return `${item.text} (after: ${saidBefore(item.said_before)})`;
+}
+
 /** One line per item, oldest first, then the measure. The full list, never shortened. */
 export function issueBody(group: RepeatGroup): string {
 	const lines = group.items.map(
-		(item) => `- ${formatDay(item.at) ?? item.at} · ${item.project} · ${item.text}`
+		(item) =>
+			`- ${formatDay(item.at) ?? item.at} · ${projectNames.name(item.project_path)} · ${lineText(item)}`
 	);
 	return `${lines.join('\n')}\n\n${MEASURE_LINE}`;
 }
@@ -90,7 +109,14 @@ export function spanText(group: RepeatGroup, now: number): string {
 	return parts.join(' · ');
 }
 
-function weekStartDay(date: string): string {
+/** "Worked out 3 days ago." for a result older than a day, nothing for a newer one. */
+export function ageNote(computedAt: string, now: number): string | null {
+	const age = now - Date.parse(computedAt);
+	if (!(age > DAY_MS)) return null;
+	return `Worked out ${plural(Math.floor(age / DAY_MS), 'day', 'days')} ago.`;
+}
+
+export function weekStartDay(date: string): string {
 	return formatDay(`${date}T00:00:00`) ?? date;
 }
 

@@ -435,7 +435,7 @@ activities.push(
 );
 FLEET_FIRST_LESSON_INJECTION_MS = Date.parse(flowTime(15_000));
 
-const verifierActivity = flowActivity('verifier-evaluation-1', {
+const steererActivity = flowActivity('steerer-evaluation-1', {
 	actor_id: MIKE_ROLE_IDS['Verifier Evaluations'],
 	source: source('mike.verifier_evaluations'),
 	kind: 'verifier_evaluations',
@@ -445,9 +445,9 @@ const verifierActivity = flowActivity('verifier-evaluation-1', {
 	occurred_at: flowTime(62_000),
 	ended_at: null
 });
-activities.push(verifierActivity);
+activities.push(steererActivity);
 relationships.push(
-	relationship('activity_request', verifierActivity.id, 'agent-2-request-0', flowTime(62_000))
+	relationship('activity_request', steererActivity.id, 'agent-2-request-0', flowTime(62_000))
 );
 
 activities.push(
@@ -477,7 +477,7 @@ activities.push(
 	})
 );
 activities.push(
-	flowActivity('llm-call-verifier', {
+	flowActivity('llm-call-steerer', {
 		actor_id: MIKE_ROLE_IDS['Llm Calls'],
 		source: source('mike.llm_calls'),
 		kind: 'llm_calls',
@@ -486,7 +486,7 @@ activities.push(
 		time_semantics: 'recorded_observation',
 		occurred_at: flowTime(62_500),
 		ended_at: null,
-		metadata: { ...flowActivity().metadata, role: 'verifier' }
+		metadata: { ...flowActivity().metadata, role: 'steerer' }
 	})
 );
 

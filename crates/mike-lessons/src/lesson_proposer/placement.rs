@@ -58,6 +58,7 @@ impl Placement {
         }
     }
 
+    #[cfg(any(test, feature = "test-seams"))]
     pub fn is_covered(&self) -> bool {
         self.home == Home::Nowhere && self.covered_by.is_some()
     }

@@ -347,12 +347,18 @@ pub fn full_view(inputs: &DossierInputs) -> DossierView {
     }
 }
 
+const BLOCK_GAP: &str = "\n\n";
+
 pub fn open_turn_text(inputs: &DossierInputs) -> Option<OpenTurnText> {
     let (turn_id, rows) = inputs.open_turn.as_ref()?;
     let mut text = String::new();
     let mut spans: Vec<(String, usize, usize)> = Vec::new();
     let mut offset = 0;
-    for row in rows {
+    for row in rows.iter().filter(|row| !row.content.trim().is_empty()) {
+        if !text.is_empty() {
+            text.push_str(BLOCK_GAP);
+            offset += BLOCK_GAP.len();
+        }
         let len = row.content.chars().count();
         match spans.last_mut() {
             Some(last) if last.0 == row.origin => last.2 = offset + len,

@@ -1,6 +1,7 @@
 use chrono::Utc;
 use sqlx::PgPool;
 
+use mike::store::persistence::operator_turns::vector_to_text_literal;
 pub(super) use mike::store::test_support::seed_project;
 
 pub(super) async fn seed_session(
@@ -32,7 +33,7 @@ pub(super) async fn seed_closed_turn(
     project_id: i64,
     user_prompt: &str,
     final_assistant_text: &str,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<i64> {
     let now = Utc::now();
     let request_id: i64 = sqlx::query_scalar(
         "INSERT INTO requests.requests (
@@ -57,11 +58,12 @@ pub(super) async fn seed_closed_turn(
     .fetch_one(pool)
     .await?;
 
-    sqlx::query(
+    let turn_id = sqlx::query_scalar(
         "INSERT INTO memory.operator_turns
             (session_id, project_id, start_request_id, end_request_id, closed_at,
              user_prompt, final_assistant_text)
-         VALUES ($1, $2, $3, $3, $4, $5, $6)",
+         VALUES ($1, $2, $3, $3, $4, $5, $6)
+         RETURNING id",
     )
     .bind(session_pk)
     .bind(project_id)
@@ -69,8 +71,30 @@ pub(super) async fn seed_closed_turn(
     .bind(now)
     .bind(user_prompt)
     .bind(final_assistant_text)
+    .fetch_one(pool)
+    .await?;
+    Ok(turn_id)
+}
+
+pub(super) async fn seed_chunk(pool: &PgPool, turn_id: i64, angle_deg: f32) -> anyhow::Result<()> {
+    sqlx::query(
+        "INSERT INTO memory.operator_turn_chunks
+            (turn_id, chunk_idx, chunk_role_id, chunk_text, chunk_embedding, embedding_model)
+         SELECT $1, 0, r.id, 'mailbox work', $2::text::vector, 'test-model'
+           FROM memory.chunk_roles r WHERE r.code = 'prompt'",
+    )
+    .bind(turn_id)
+    .bind(vector_to_text_literal(&planar_unit(angle_deg)))
     .execute(pool)
     .await?;
+    Ok(())
+}
+
+pub(super) async fn leave_to_the_machine(pool: &PgPool, turn_id: i64) -> anyhow::Result<()> {
+    sqlx::query("UPDATE memory.operator_turns SET opened_by = 'machine' WHERE id = $1")
+        .bind(turn_id)
+        .execute(pool)
+        .await?;
     Ok(())
 }
 

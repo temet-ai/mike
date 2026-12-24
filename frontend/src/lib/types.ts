@@ -805,6 +805,13 @@ export interface ProjectSummaryDto {
 	last_seen: string;
 	pinned: boolean;
 	custom_name: string | null;
+	/** The name mike gave the project; what a page shows is `projectNames.label`. */
+	display_name?: string;
+	/** The folder the project was last seen in, with its machine; null when it is in none. */
+	root_path?: string | null;
+	machine_name?: string | null;
+	/** True for the own project of the machine this mike runs on. */
+	this_machine?: boolean;
 }
 
 export interface TimeSpentTotalsDto {
@@ -1062,7 +1069,7 @@ export interface SteererDto {
 	priority: number;
 	enabled: boolean;
 	auto_enrol: boolean;
-	kind?: 'refocus' | 'memory_keeper' | 'verifier' | string;
+	kind?: 'refocus' | 'memory_keeper' | string;
 	project_id?: number | null;
 	project_path?: string | null;
 	prompt?: string | null;
@@ -1590,10 +1597,9 @@ export interface WorkflowRunDto {
 	agents: WorkflowAgentDto[];
 }
 
-/** POST /api/steering/evaluations/{uuid}/label (api/steer_questions/actions.rs). */
+/** POST /api/steering/evaluations/{uuid}/label (mike-features api/steering_evaluations.rs). */
 export interface SteerEvaluationLabelDto {
 	label_id: number;
-	cancelled_wakes: number[];
 }
 
 export interface ApprovedLessonDto {

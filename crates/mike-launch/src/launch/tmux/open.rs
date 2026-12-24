@@ -1,10 +1,11 @@
 use std::collections::BTreeMap;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
+use tokio::time::Instant;
 use uuid::Uuid;
 
 use super::channels_dialog;
-use super::cli::{DEFAULT_TIMEOUT, TmuxCli, argv};
+use super::cli::{DEFAULT_TIMEOUT, TmuxCli, argv, literal};
 use super::prompt;
 use super::seat_line;
 use super::surface::{self, session_name_from_agent};
@@ -90,7 +91,14 @@ async fn new_session(
     env_flags: &[String],
     req: &OpenRequest,
 ) -> Result<Target, LaunchError> {
-    let mut args = argv(&["new-session", "-d", "-s", name, "-c", folder]);
+    let mut args = argv(&[
+        "new-session",
+        "-d",
+        "-s",
+        &literal(name),
+        "-c",
+        &literal(folder),
+    ]);
     args.extend_from_slice(env_flags);
     args.extend(argv(&["-P", "-F", "#{pane_id}\u{1f}#{window_index}"]));
     let text = cli.run_text(&args, DEFAULT_TIMEOUT).await?;
@@ -110,7 +118,7 @@ async fn split_in_window(
     folder: &str,
     env_flags: &[String],
 ) -> Result<Target, LaunchError> {
-    let mut args = argv(&["split-window", "-t", window, "-c", folder]);
+    let mut args = argv(&["split-window", "-t", window, "-c", &literal(folder)]);
     args.extend_from_slice(env_flags);
     args.extend(argv(&[
         "-P",

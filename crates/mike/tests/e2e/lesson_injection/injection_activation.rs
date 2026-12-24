@@ -10,6 +10,7 @@ use wiremock::{Mock, MockServer};
 
 use test_db::TestDb;
 
+use super::continued_request::{Located, new_prompt_alone_is_matched_with_the_earlier_one};
 use super::support::{
     body_with_working_dir, boot_proxy, create_project, insert_lesson, locate_project_at,
     ok_response, project_id_of_location, send_request,
@@ -54,7 +55,7 @@ async fn run_first_request_scenario(
     client: &reqwest::Client,
     proxy_url: &str,
     mock: &MockServer,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<i64> {
     let project_id = seed_lessons(state, pool).await?;
     let body = body_with_working_dir(PROJECT_B, "run cargo nextest in this repo");
     let direct = registration_pending(state);
@@ -79,11 +80,12 @@ async fn run_first_request_scenario(
         text.contains("<system-reminder source=\"proxy-lessons\">"),
         "forwarded body must carry the proxy-lessons reminder block, got: {text}"
     );
-    Ok(())
+    Ok(project_id)
 }
 
 #[tokio::test]
-async fn lessons_injected_on_the_first_request_in_a_located_project() -> anyhow::Result<()> {
+async fn lessons_first_and_continued_requests_in_a_located_project_carry_them() -> anyhow::Result<()>
+{
     let mock = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/v1/messages"))
@@ -93,7 +95,7 @@ async fn lessons_injected_on_the_first_request_in_a_located_project() -> anyhow:
 
     let Some(factory) = TestDb::bootstrap().await? else {
         eprintln!(
-            "MIKE_TEST_ADMIN_URL unset; skipping lessons_injected_on_the_first_request_in_a_located_project"
+            "MIKE_TEST_ADMIN_URL unset; skipping lessons_first_and_continued_requests_in_a_located_project_carry_them"
         );
         return Ok(());
     };
@@ -115,7 +117,15 @@ async fn lessons_injected_on_the_first_request_in_a_located_project() -> anyhow:
     let (state, proxy_url, shutdown) = boot_proxy(&mock.uri(), &db.database_url).await?;
     let client = reqwest::Client::new();
 
-    run_first_request_scenario(&state, &pool, &client, &proxy_url, &mock).await?;
+    let project = run_first_request_scenario(&state, &pool, &client, &proxy_url, &mock).await?;
+    let located = Located {
+        state: &state,
+        pool: &pool,
+        proxy_url: &proxy_url,
+        project,
+        root: PROJECT_A,
+    };
+    new_prompt_alone_is_matched_with_the_earlier_one(located, &client, &mock).await?;
 
     shutdown.cancel();
     pool.close().await;

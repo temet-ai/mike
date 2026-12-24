@@ -290,6 +290,7 @@ pub async fn run_once(
         return Ok(());
     }
 
+    bring_source_up_to_date(source).await;
     let engine = ResyncEngine::new(source.clone(), dest.clone());
     match engine.replay_pending().await {
         Ok(report) => {
@@ -301,6 +302,15 @@ pub async fn run_once(
             record_drain_error(status, now, &e);
             Err(e)
         }
+    }
+}
+
+async fn bring_source_up_to_date(source: &PgPool) {
+    if let Err(e) = crate::store::persistence::migrations::run(source).await {
+        tracing::warn!(
+            error = %e,
+            "resync_worker: the local DB could not be brought to this version's schema — draining it as it is"
+        );
     }
 }
 

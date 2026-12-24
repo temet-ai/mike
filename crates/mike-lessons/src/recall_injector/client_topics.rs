@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 
+use super::topic_line::{entry_in, topic_of};
 use crate::wire::system_reminder::{CLOSE, OPEN_PREFIX, Producer};
 
 pub const SINGULAR_LINE: &str = "Project memory topic relevant here: ";
@@ -41,8 +42,12 @@ pub fn topics_of(original: &[u8], known_topics: &BTreeSet<String>) -> Vec<Carrie
     let mut found: Vec<CarriedTopic> = Vec::new();
     for (start, plural) in line_starts(&body) {
         let prefix = if plural { PLURAL_LINE } else { SINGULAR_LINE };
-        let list_start = start + prefix.len();
-        let list = list_text(&body[list_start..]);
+        let rest = &body[start + prefix.len()..];
+        let list = if plural {
+            list_text(rest).to_owned()
+        } else {
+            entry_in(escaped_line(rest)).map_or_else(|| list_text(rest).to_owned(), unescaped)
+        };
         let in_note = inside_memory_note(&body[..start]);
         let route = match (plural, in_note) {
             (true, true) => TopicRoute::Mod,
@@ -50,9 +55,10 @@ pub fn topics_of(original: &[u8], known_topics: &BTreeSet<String>) -> Vec<Carrie
             (_, false) => TopicRoute::Tether,
         };
         let names = if plural {
-            only_split(list, known_topics)
+            only_split(&list, known_topics)
         } else {
-            known_topics.contains(list).then(|| vec![list.to_owned()])
+            let topic = topic_of(&list);
+            known_topics.contains(topic).then(|| vec![topic.to_owned()])
         };
         let text = format!("{prefix}{list}.");
         for topic in names.unwrap_or_default() {
@@ -68,15 +74,17 @@ pub fn topics_of(original: &[u8], known_topics: &BTreeSet<String>) -> Vec<Carrie
     found
 }
 
-pub fn proxy_note_topics(injected: &str) -> Vec<String> {
-    let mut topics: Vec<String> = Vec::new();
+pub fn proxy_note_entries(injected: &str) -> Vec<String> {
+    let mut entries: Vec<String> = Vec::new();
     for (start, _) in injected.match_indices(SINGULAR_LINE) {
-        let topic = list_text(&injected[start + SINGULAR_LINE.len()..]);
-        if !topic.is_empty() && !topics.iter().any(|known| known == topic) {
-            topics.push(topic.to_owned());
+        let rest = &injected[start + SINGULAR_LINE.len()..];
+        let line = rest.lines().next().unwrap_or_default();
+        let entry = entry_in(line).unwrap_or_else(|| list_text(rest));
+        if !entry.is_empty() && !entries.iter().any(|known| known == entry) {
+            entries.push(entry.to_owned());
         }
     }
-    topics
+    entries
 }
 
 fn line_starts(body: &str) -> Vec<(usize, bool)> {
@@ -87,6 +95,24 @@ fn line_starts(body: &str) -> Vec<(usize, bool)> {
         .collect();
     starts.sort_unstable();
     starts
+}
+
+fn escaped_line(rest: &str) -> &str {
+    let bytes = rest.as_bytes();
+    let mut at = 0;
+    while let Some(byte) = bytes.get(at) {
+        match byte {
+            b'\n' | b'"' => break,
+            b'\\' if bytes.get(at + 1) == Some(&b'n') => break,
+            b'\\' => at += 2,
+            _ => at += 1,
+        }
+    }
+    rest.get(..at).unwrap_or(rest)
+}
+
+fn unescaped(text: &str) -> String {
+    serde_json::from_str(&format!("\"{text}\"")).unwrap_or_else(|_| text.to_owned())
 }
 
 fn list_text(rest: &str) -> &str {

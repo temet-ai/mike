@@ -7,7 +7,7 @@ WITH pick AS (
       JOIN LATERAL (
           SELECT * FROM state.session_inputs ii
            WHERE ii.work_id=w.id AND ii.completed_at IS NULL
-             AND (ii.due_at<=now() OR (w.actor_kind NOT IN ('turn_guard_label','reply_label')
+             AND (ii.due_at<=now() OR (w.actor_kind<>'reply_label'
                   AND (w.actor_kind<>'steering_delivery'
                        OR coalesce(ii.result,'') NOT IN ('awaiting_delivery','uncertain_delivery'))))
              AND (NOT $9::boolean OR (ii.due_at<=now()

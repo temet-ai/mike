@@ -33,7 +33,6 @@ assistant.anthropic_auth_mode
 assistant.provider
 composition_enabled
 compression_dedup.enabled
-directives.proposer.min_confirmed
 directives.proposer.min_sessions
 directives.proposer.sources
 directives.proposer.window_days
@@ -70,19 +69,13 @@ eval.labels.holdout_percent
 eval.relay_labels_enabled
 eval.rollup.enabled
 eval.rollup.hour_utc
-guard.calibration.input_mode
-guard.calibration.min_labelled
-guard.calibration.window_days
-guard.threshold.allow_lowering_for_wake
 guard.threshold.ceiling
 guard.threshold.cooldown_days
 guard.threshold.hysteresis
 guard.threshold.min_labelled
 guard.threshold.mode
 guard.threshold.steerer_bar
-guard.threshold.weight.next_message
 guard.threshold.weight.operator
-guard.threshold.weight.session_end
 guard.threshold.weight.session_reply
 health.llm_failures_degrade_status
 inspector_cache.api_response_budget_bytes
@@ -217,7 +210,6 @@ semantic.ending_chars
 semantic.floor_quantile
 semantic.floor_sample_turns
 semantic.inline_timeout_ms
-semantic.relapse_evidence
 semantic.retrieval_k
 semantic.retrieval_scope
 semantic.sweep_interval_secs
@@ -236,7 +228,6 @@ session_judge.rejudge_daily_call_cap
 session_judge.request_timeout_secs
 session_judge.system_prompt
 session_judge.v3_lookback_hours
-steerer.intake_criteria.input_budget
 steerer.max_output_tokens
 steerer.model
 steerer.openrouter_api_key_env
@@ -250,7 +241,6 @@ steerer.request_timeout_secs
 steerer.retain_pass_verdicts
 steerer.session_note_limit
 steerer.session_note_window_minutes
-steerer.verifier.input_budget
 steerer.wrong_note_mute_hours
 turn_judge.immediate
 turn_judge.immediate_delay_ms

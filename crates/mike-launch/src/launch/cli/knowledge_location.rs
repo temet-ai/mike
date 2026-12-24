@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::machine_identity::{self, MachineIdentity, MachineIdentityError};
+use crate::workspace::inside::{self, PathError, TEXT_LIMIT};
 
 const SUPPORTED_VERSION: u32 = 1;
 
@@ -48,10 +49,18 @@ pub enum LocationOutcome {
 
 pub async fn read_project_uuid(repo_root: &Path) -> Result<Option<Uuid>, KnowledgeConfigError> {
     let path = repo_root.join(".mike").join("knowledge.json");
-    let bytes = match tokio::fs::read(&path).await {
+    let bytes = match inside::load(repo_root, &path, TEXT_LIMIT).await {
         Ok(bytes) => bytes,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(source) => return Err(KnowledgeConfigError::Io { path, source }),
+        Err(error) if error.is_missing() => return Ok(None),
+        Err(error @ PathError::Outside { .. }) => {
+            tracing::warn!(%error, "the project's knowledge configuration was left out");
+            return Ok(None);
+        }
+        Err(PathError::Io { source, .. }) => return Err(KnowledgeConfigError::Io { path, source }),
+        Err(refused) => {
+            let source = std::io::Error::other(refused);
+            return Err(KnowledgeConfigError::Io { path, source });
+        }
     };
     let config: KnowledgeConfig =
         serde_json::from_slice(&bytes).map_err(|source| KnowledgeConfigError::Malformed {

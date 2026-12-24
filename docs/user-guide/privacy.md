@@ -147,10 +147,12 @@ A performance fingerprint binds evidence to a query; it does not certify privacy
 
 ### Protect the operator credential
 
-The pairing URL printed by `mike wright pair --open` contains an operator credential. Keep
-it out of screenshots, recordings, issue bodies and shared logs. The paired browser stores
-the token locally; hiding it from the address bar is not revocation. A copied token is not
-made harmless by clearing one browser's site data.
+The pairing URL shown by `mike wright pair` contains an operator credential. It appears in
+your terminal and is never written to a pipe or a file; with `--open` it goes to your browser
+and is not shown. Keep it out of screenshots, recordings,
+issue bodies and shared logs. The paired browser stores the token locally; hiding it from
+the address bar is not revocation. A copied token is not made harmless by clearing one
+browser's site data.
 
 ## What leaves your machine
 
@@ -160,33 +162,16 @@ The first two rows describe routed model traffic. Captures also leave the machin
 |---|---|---|
 | Anthropic (`https://api.anthropic.com`) | The request Claude Code sent, with its own credential, after any applicable rewrites or protocol corrections. History read through MCP also enters Claude Code's subsequent requests as tool results. | When Claude Code traffic goes through mike |
 | OpenAI (the upstream for your Codex sign-in) | The routed [Codex](codex.md) model request. Eligible requests can carry pending Mike mail and context. Tool results or history read through MCP are included when Codex sends them. | When newer builds route Codex model traffic through mike |
-| The provider configured for a background model job: OpenRouter, Claude or Codex | Captured conversation text appropriate to the job, such as prompts, answers, tool-call summaries and stored lessons | When the feature is enabled and its provider is available. Examples include steering, judging, the turn guard and lesson proposals. OpenRouter needs its key; jobs routed to `claude/` or `codex/` use that tool's own sign-in and send the job's text through that provider instead. |
+| The provider configured for a background model job: OpenRouter, Claude or Codex | Captured conversation text appropriate to the job, such as prompts, answers, tool-call summaries and stored lessons | When the feature is enabled and its provider is available. Examples include steering, judging, decisions and lesson proposals. OpenRouter needs its key; jobs routed to `claude/` or `codex/` use that tool's own sign-in and send the job's text through that provider instead. |
 | The address in `embedding.url` | Text to embed: turns, lessons, recall queries | When `embedding.enabled` is on; it is off in a fresh configuration. The default address is on your own machine. mike refuses a non-local address unless `semantic.allow_remote_embedding` is also on. |
 | The address in `rerank.url` (after alpha.5) | Search queries and candidate passages | When `rerank.enabled` is on and a search uses the reranker. It is off by default, and its default address is `http://127.0.0.1:11435`. A server on another machine receives that text. |
 | The provider reached by `claude` or `codex` | Prompts you write to the prompt assistant, and the small test call that `mike setup models` makes | Only when you use them. The local tool runs under its own sign-in; running the tool locally does not mean its model inference stays on your machine. |
 | Your OpenTelemetry collector | Timing spans with ids, sizes and counts | Only when `otel_endpoint` is set. It is unset by default. |
 | Docker Hub, Debian package mirrors and GitHub | The download and build of the managed database image | Once, when `mike database provision` or `docker` setup first builds it |
 
-Every outbound model call's full body is recorded in the database, so you can read exactly what was sent. A few evaluation commands, such as `mike eval run` and `mike verifier-replay --execute`, can also send past turns to OpenRouter; they send nothing unless you run them with a key set.
+Every outbound model call's full body is recorded in the database, so you can read exactly what was sent. A few evaluation commands, such as `mike eval run` and `mike decisions replay`, can also send past turns to OpenRouter; they send nothing unless you run them with a key set.
 
 Adding a lesson or reminder to a request sends that context to the upstream provider for that request. The rewrite itself does not require a separate model provider, but other features you enable can make the additional calls listed above. [Settings](settings.md) lists the switches and their defaults. Each feature's page says what it sends: [Memory](memory.md), [Steering](steering.md), [Judge](judge.md) and [Filters](filters.md).
-
-### Steering note check
-
-In post-alpha.5 builds containing PR #453, **Steering note check** can call
-the configured OpenRouter Decisions endpoint in **On** or **Shadow** mode.
-Its input includes the candidate note (which can quote project rules or a
-request), the first 2,000 characters of the operator's ask, the last 1,500
-characters of the turn's ending text, and up to the last 40 available tool
-summaries. Each summary includes the tool name and up to 200 characters of
-a command or path, when present. The note itself has no extra length cap at
-this check. The request also carries the model name and both decision questions
-with their instructions and criteria. This is not a full transcript or a dump
-of tool results; excerpts may still contain private text, commands or paths.
-
-Turning off **Decisions** or setting this point to **Off** stops this specific
-call, not every steering call. See [Steering](steering.md#check-why-a-steering-note-was-held)
-and [Decisions](decisions.md#set-a-mode-for-one-point).
 
 ### The forwarding sidecar
 

@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
+use super::branch_name::BranchName;
 use super::bundle;
 use super::checks::Missing;
 use super::definition::FleetDefinition;
@@ -49,6 +50,7 @@ pub struct Environment {
     pub max_surfaces: usize,
     pub backend_problem: Option<String>,
     pub push_problem: Option<String>,
+    pub project_files_problem: Option<String>,
 }
 
 pub const LINKED_WORKTREE_NOTE: &str = "the repo is a linked git worktree: it shares the main checkout's hooks through the common git dir, so no hook needs installing, and a seat there starts without the main checkout's untracked project files (.mcp.json, .env, .claude/settings.local.json) unless they are present in the worktree";
@@ -73,6 +75,9 @@ pub fn check_environment(def: &FleetDefinition, env: &Environment) -> Vec<Missin
     if env.repo_exists {
         found.extend(super::checks_files::unlisted_files(def, &env.absent_files));
     }
+    if let Some(problem) = &env.project_files_problem {
+        found.push(Missing::new("repo", problem.clone()));
+    }
     for (item, agent) in agents_named(def) {
         if !agent.trim().is_empty() && !env.agents.contains(&agent) {
             found.push(Missing::new(item, format!("no agent file for `{agent}`")));
@@ -80,10 +85,7 @@ pub fn check_environment(def: &FleetDefinition, env: &Environment) -> Vec<Missin
     }
     for (item, file) in contracts_named(def) {
         if !env.files.contains(&file) {
-            found.push(Missing::new(
-                item,
-                format!("`{file}` does not exist in the repo"),
-            ));
+            found.push(Missing::new(item, contract_problem(&file)));
         }
     }
     let wanted = starts(def).most_at_once;
@@ -120,28 +122,15 @@ fn agents_named(def: &FleetDefinition) -> Vec<(String, String)> {
 fn contracts_named(def: &FleetDefinition) -> Vec<(String, String)> {
     let mut named = Vec::new();
     for (discipline, worker) in &def.workers {
-        if let Some(file) = filled(&worker.contract) {
+        if let Some(file) = worker.contract_file() {
             named.push((format!("workers.{discipline}.contract"), file));
         }
     }
     named
 }
 
-fn filled(value: &Option<String>) -> Option<String> {
-    value
-        .as_deref()
-        .map(str::trim)
-        .filter(|v| !v.is_empty())
-        .map(str::to_string)
-}
-
-pub fn contract_path(repo: &str, file: &str) -> PathBuf {
-    let path = Path::new(file);
-    if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        Path::new(repo).join(path)
-    }
+pub fn contract_problem(file: &str) -> String {
+    format!("the contract `{file}` must be a text file of at most 1 MiB inside the repository")
 }
 
 pub async fn gather(
@@ -168,7 +157,9 @@ pub async fn gather(
     let files = contracts_named(def)
         .into_iter()
         .map(|(_, file)| file)
-        .filter(|file| bundle::resolve_contract(&def.repo, &state, file).is_some())
+        .filter(|file| {
+            bundle::resolve_contract(&def.repo, &state, file).is_ok_and(|found| found.is_some())
+        })
         .collect();
     let probe = backend.probe().await;
     let backend_problem = (!probe.available).then(|| {
@@ -184,7 +175,7 @@ pub async fn gather(
         Err(_) => 0,
     };
     let repo_exists = !def.repo.trim().is_empty() && repo.is_dir();
-    let push_problem = if repo_exists && !def.branch.trim().is_empty() {
+    let push_problem = if repo_exists && BranchName::parse(&def.branch).is_ok() {
         super::push::check_pushable(&def.repo, &def.branch)
             .await
             .err()
@@ -194,6 +185,7 @@ pub async fn gather(
     Environment {
         repo_exists,
         push_problem,
+        project_files_problem: bundle::project_files_problem(&def.repo),
         repo_worktree_of: linked_worktree_root(repo).await,
         agents,
         files,

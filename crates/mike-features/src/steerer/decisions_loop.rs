@@ -4,7 +4,8 @@ use serde_json::{Value, json};
 
 use crate::cross_session::threshold::wilson_lower_bound;
 use crate::llm::decisions::loop_store::{LabelledDecision, PointCounts};
-use crate::steerer::precheck::score::auroc;
+use crate::settings::meta_decisions::is_registered;
+use crate::steerer::decisions_score::auroc;
 use crate::store::persistence::launch_repo::LaunchPersist as _;
 use crate::store::persistence::work_threads::entry::EntryInput;
 use crate::store::persistence::{PersistError, PersistHandle};
@@ -24,7 +25,6 @@ pub const THREAD: &str = "jev-decisions";
 pub const OVERDUE: Duration = Duration::hours(24);
 pub const WINDOW: Duration = Duration::days(14);
 pub const MAX_FAIL_OPEN: f64 = 0.05;
-pub const HOLD_PRECISION_BAR: f64 = 0.8;
 pub const MIN_LABELS: i64 = 30;
 pub const MIN_CALLS_FOR_SILENCE: i64 = 20;
 pub const BAR_SHARE: f64 = 0.75;
@@ -34,9 +34,6 @@ pub const BAR_MIN_LABELLED: usize = 20;
 pub struct PointScore {
     pub counts: PointCounts,
     pub auroc: Option<f64>,
-    pub held_labelled: usize,
-    pub held_wrong: usize,
-    pub held_precision_lower: Option<f64>,
     pub sent_labelled: usize,
     pub sent_right: usize,
     pub labels_per_day: f64,
@@ -67,10 +64,7 @@ fn bar_finding(labelled: usize, right: usize, share: Option<f64>) -> Option<Stri
 
 pub const APPLIED_PRECISION_BAR: f64 = 0.6;
 
-fn applied_precision(point: &str, rows: &[&LabelledDecision]) -> (usize, usize, Option<f64>) {
-    if point == crate::steerer::precheck::POINT {
-        return (0, 0, None);
-    }
+fn applied_precision(rows: &[&LabelledDecision]) -> (usize, usize, Option<f64>) {
     let applied: Vec<&&LabelledDecision> = rows
         .iter()
         .filter(|l| l.applied.as_deref().is_some_and(|a| a != "none"))
@@ -93,7 +87,7 @@ fn is_right(label: &str) -> bool {
     label == "right"
 }
 
-fn findings(counts: &PointCounts, held_lower: Option<f64>, held_n: usize) -> Vec<String> {
+fn findings(counts: &PointCounts) -> Vec<String> {
     let mut out = Vec::new();
     let calls = counts.calls.max(1) as f64;
     let fail_open = counts.fail_open as f64 / calls;
@@ -107,13 +101,6 @@ fn findings(counts: &PointCounts, held_lower: Option<f64>, held_n: usize) -> Vec
     }
     if counts.schema_errors > 0 {
         out.push(format!("{} schema errors", counts.schema_errors));
-    }
-    if let Some(lower) = held_lower.filter(|_| held_n >= 10)
-        && lower < HOLD_PRECISION_BAR
-    {
-        out.push(format!(
-            "of {held_n} labelled holds, the share that held a wrong nudge has a lower bound of {lower:.2}, under the bar {HOLD_PRECISION_BAR:.2}"
-        ));
     }
     if counts.calls >= MIN_CALLS_FOR_SILENCE && counts.applied_on == 0 {
         out.push("no call in mode on applied anything".to_owned());
@@ -130,20 +117,14 @@ pub fn score_point(counts: PointCounts, labelled: &[LabelledDecision]) -> PointS
         .iter()
         .filter_map(|l| l.score.map(|s| (s, is_right(&l.label))))
         .collect();
-    let held: Vec<&&LabelledDecision> = rows
-        .iter()
-        .filter(|l| l.applied.as_deref() == Some("held"))
-        .collect();
     let sent: Vec<&&LabelledDecision> = rows
         .iter()
         .filter(|l| l.applied.as_deref() == Some("sent"))
         .collect();
-    let held_wrong = held.iter().filter(|l| !is_right(&l.label)).count();
-    let held_lower = wilson_lower_bound(held_wrong as f64, held.len() as f64);
     let per_day = counts.labelled_last_7d as f64 / 7.0;
     let labels_short = (MIN_LABELS - counts.labelled).max(0);
-    let (applied_n, applied_right, applied_lower) = applied_precision(&counts.point, &rows);
-    let mut found = findings(&counts, held_lower, held.len());
+    let (applied_n, applied_right, applied_lower) = applied_precision(&rows);
+    let mut found = findings(&counts);
     found.extend(applied_finding(applied_n, applied_lower));
     let right = rows.iter().filter(|l| is_right(&l.label)).count();
     let share = (!rows.is_empty()).then(|| right as f64 / rows.len() as f64);
@@ -156,9 +137,6 @@ pub fn score_point(counts: PointCounts, labelled: &[LabelledDecision]) -> PointS
         applied_right,
         applied_precision_lower: applied_lower,
         auroc: auroc(&scored),
-        held_labelled: held.len(),
-        held_wrong,
-        held_precision_lower: held_lower,
         sent_labelled: sent.len(),
         sent_right: sent.iter().filter(|l| is_right(&l.label)).count(),
         labels_per_day: per_day,
@@ -217,16 +195,7 @@ async fn file_findings(persist: &PersistHandle, scores: &[PointScore]) -> Option
 
 pub async fn sync_outcomes(persist: &PersistHandle) -> Result<u64, PersistError> {
     let store = crate::llm::decisions::store(persist);
-    let mut synced = store
-        .sync_evaluation_outcomes(crate::steerer::precheck::POINT)
-        .await?;
-    synced += store
-        .sync_evaluation_outcomes(crate::steerer::verifier_precheck::POINT)
-        .await?;
-    synced += store
-        .sync_intervention_outcomes(crate::quiescence_worker::wake_recheck::POINT)
-        .await?;
-    synced += store.sync_operator_label_outcomes().await?;
+    let mut synced = store.sync_operator_label_outcomes().await?;
     synced += store.sync_downstream_outcomes().await?;
     Ok(synced)
 }
@@ -247,6 +216,7 @@ async fn run_with(
     let labelled = store.labelled_decisions(since).await?;
     let scores: Vec<PointScore> = counts
         .into_iter()
+        .filter(|c| is_registered(&c.point))
         .map(|c| score_point(c, &labelled))
         .collect();
     let finding_entry = file_findings(persist, &scores).await;
@@ -327,16 +297,6 @@ mod tests {
         assert!(s.findings.is_empty(), "{:?}", s.findings);
         assert!((s.labels_per_day - 1.0).abs() < 1e-9);
         assert_eq!(s.labels_short, 20);
-    }
-
-    #[test]
-    fn holds_that_withhold_right_nudges_are_a_finding() {
-        let labelled: Vec<_> = (0..12)
-            .map(|i| label(0.1, "held", if i < 6 { "right" } else { "wrong" }))
-            .collect();
-        let s = score_point(counts("p", 100, 90, 0), &labelled);
-        assert_eq!(s.held_labelled, 12);
-        assert!(s.findings.iter().any(|f| f.contains("labelled holds")));
     }
 
     #[test]

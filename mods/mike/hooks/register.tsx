@@ -20,7 +20,12 @@ type RosterRow = {
   goal: string | null
 }
 type InboxRow = { from_session_uuid: string; consumed_at: string | null; dead_lettered_at: string | null }
-type Turn = { session_id: string; user_prompt: string | null; final_assistant_text: string | null }
+type Turn = {
+  session_id: string
+  user_prompt: string | null
+  final_assistant_text: string | null
+  stop_response?: string | null
+}
 
 const clip = (text: string, n: number) => {
   const one = text.replace(/\s+/g, ' ').trim()
@@ -35,7 +40,6 @@ const heldLessons = new Map<number, string>()
 let refreshLessons = false
 let lessonSession: string | undefined
 const heldCatalogs = new Set<string>()
-const heldKeeper = new Set<string>()
 let inboxText: string | undefined
 let changesText: string | undefined
 
@@ -70,7 +74,6 @@ async function lessonContext($: EngineInterface, text: string): Promise<string |
   if (session !== lessonSession) {
     heldLessons.clear()
     heldCatalogs.clear()
-    heldKeeper.clear()
     refreshLessons = true
     lessonSession = session
   }
@@ -87,7 +90,7 @@ async function lessonContext($: EngineInterface, text: string): Promise<string |
     }),
   })
   if (!isDelivery(body)) return null
-  const keeper = keeperBlock(body, heldKeeper)
+  const keeper = keeperBlock(body)
   if (body.arm !== 'mod') return keeper
   for (const lesson of body.lessons) heldLessons.set(lesson.id, lesson.revision ?? 'legacy')
   refreshLessons = false
@@ -266,7 +269,6 @@ export const register: Register = on => {
     if (result.messages && !e.agentId && e.trigger !== 'precompute') {
       heldLessons.clear()
       heldCatalogs.clear()
-      heldKeeper.clear()
       refreshLessons = true
     }
     return result
@@ -275,7 +277,6 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     heldLessons.clear()
     heldCatalogs.clear()
-    heldKeeper.clear()
     refreshLessons = true
     await start($)
     return next(e)
@@ -323,7 +324,7 @@ export const register: Register = on => {
     if (body.turns.length === 0) return { text: `No past turns match "${query}".` }
     const lines = body.turns.map(
       (t, i) =>
-        `${i + 1}. [${t.session_id.slice(0, 8)}] asked: ${clip(t.user_prompt ?? '', 160)}\n   answered: ${clip(t.final_assistant_text ?? '', 240)}`,
+        `${i + 1}. [${t.session_id.slice(0, 8)}] asked: ${clip(t.user_prompt ?? '', 160)}\n   answered: ${clip(t.stop_response ?? t.final_assistant_text ?? '', 240)}`,
     )
     const note = body.degraded ? ' (text match only; embeddings unavailable)' : ''
     return { text: `Past turns for "${query}"${note}:\n` + lines.join('\n') }

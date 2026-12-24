@@ -22,31 +22,15 @@ fn unavailable() -> Response {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub(crate) struct SummaryView {
-    pub candidates_waiting: i64,
-    pub directive_proposals_waiting: i64,
-    pub guard_wakes_unlabelled: i64,
-    pub guard_wakes_7d: i64,
-    pub guard_appends_7d: i64,
     pub lessons_approved_7d: i64,
     pub lessons_rejected_7d: i64,
-    pub proposals_decided_7d: i64,
-    pub proposals_approved_7d: i64,
-    pub proposals_rejected_7d: i64,
 }
 
 impl From<ImprovementSummary> for SummaryView {
     fn from(s: ImprovementSummary) -> Self {
         SummaryView {
-            candidates_waiting: s.candidates_waiting,
-            directive_proposals_waiting: s.directive_proposals_waiting,
-            guard_wakes_unlabelled: s.guard_wakes_unlabelled,
-            guard_wakes_7d: s.guard_wakes_7d,
-            guard_appends_7d: s.guard_appends_7d,
             lessons_approved_7d: s.lessons_approved_7d,
             lessons_rejected_7d: s.lessons_rejected_7d,
-            proposals_decided_7d: s.proposals_decided_7d,
-            proposals_approved_7d: s.proposals_approved_7d,
-            proposals_rejected_7d: s.proposals_rejected_7d,
         }
     }
 }

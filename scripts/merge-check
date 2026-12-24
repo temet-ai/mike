@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# The check of .temet/flow.toml's merge stage: does this branch compile on top of main as it is
+# now? Run in the branch's worktree, after GitHub's checks on the pull request have passed.
+#
+# Two pull requests that each passed alone can break main together (#563 and #465 edited one query
+# on 10 Dec 2026 and left it with no cache entry). So when main has moved since, the workspace is
+# compiled here, offline against the committed sqlx cache. When the branch still holds all of main
+# and is the commit GitHub checked, GitHub compiled and tested exactly these files, and there is
+# nothing to add. That compile took about 2.4 minutes in each of 11 merges and never failed.
+#
+# It also starts scripts/build-ahead, so that the deploy finds mike compiled. Tested by
+# scripts/test-deploy-build.
+set -uo pipefail
+cd "$(git rev-parse --show-toplevel)" || exit 1
+
+scripts/build-ahead || true
+git fetch -q origin main || exit 1
+checked="$(gh pr view --json headRefOid --jq .headRefOid 2>/dev/null)"
+if [ "$checked" = "$(git rev-parse HEAD)" ] && git merge-base --is-ancestor origin/main HEAD; then
+  echo "merge-check: GitHub checked ${checked:0:9} on top of main as it is now; nothing to compile"
+  exit 0
+fi
+echo "merge-check: main has moved since GitHub's checks; compiling the branch on top of it"
+SQLX_OFFLINE=true exec nice -n 19 scripts/cx check --workspace --all-targets

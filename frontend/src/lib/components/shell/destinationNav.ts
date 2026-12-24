@@ -25,7 +25,6 @@ import {
 	Scale,
 	ListChecks,
 	Sparkles,
-	BellRing,
 	Hammer,
 	DatabaseZap,
 	Server
@@ -48,7 +47,6 @@ export type NavHref =
 	| '/steerers'
 	| '/analysis'
 	| '/sessions/improvement'
-	| '/sessions/improvement/guard'
 	| '/sessions/labelling'
 	| '/sessions/labelling/accuracy'
 	| '/prompts'
@@ -112,14 +110,7 @@ export const NAV: NavGroup[] = [
 				label: 'What the judge did',
 				href: '/sessions/improvement',
 				icon: Sparkles,
-				hint: 'Lessons and nudges its labels drove',
-				indent: true
-			},
-			{
-				label: 'Guard nudges',
-				href: '/sessions/improvement/guard',
-				icon: BellRing,
-				hint: 'Notes added and wakes sent',
+				hint: 'Lessons its labels drove',
 				indent: true
 			},
 			{

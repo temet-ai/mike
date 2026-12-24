@@ -3,7 +3,7 @@ use std::sync::Arc;
 use tokio::sync::RwLock;
 
 use super::super::*;
-use super::support::{EligibleFleet, make_verifier_steerer, mock_openrouter_returning};
+use super::support::{EligibleFleet, make_steerer, mock_openrouter_returning};
 use crate::steerer::registry::Steerer;
 use crate::store::RequestStore;
 use crate::store::retention::RetentionPolicy;
@@ -21,7 +21,7 @@ async fn low_confidence_verdict_is_declined_before_quorum() -> anyhow::Result<()
         }"#;
     let (openrouter_mock, llm) = mock_openrouter_returning(verdict_json).await?;
 
-    let steerer = make_verifier_steerer();
+    let steerer = make_steerer();
     let store = Arc::new(RwLock::new(RequestStore::new(RetentionPolicy::default())));
     let fixture = EligibleFleet::new(store.clone(), llm).await?;
     let session_uuid = fixture.session_uuid;
@@ -69,7 +69,7 @@ async fn threshold_confidence_verdict_fires_once_quorum_agrees() -> anyhow::Resu
         }"#;
     let (openrouter_mock, llm) = mock_openrouter_returning(verdict_json).await?;
 
-    let steerer = make_verifier_steerer();
+    let steerer = make_steerer();
     let store = Arc::new(RwLock::new(RequestStore::new(RetentionPolicy::default())));
     let fixture = EligibleFleet::new(store.clone(), llm).await?;
     let session_uuid = fixture.session_uuid;
@@ -117,8 +117,7 @@ async fn mid_task_progress_turn_does_not_fire() -> anyhow::Result<()> {
         }"#;
     let (openrouter_mock, llm) = mock_openrouter_returning(verdict_json).await?;
 
-    let mut steerer = make_verifier_steerer();
-    steerer.params.suppress_first_n_turns = 0;
+    let steerer = make_steerer();
     let store = Arc::new(RwLock::new(RequestStore::new(RetentionPolicy::default())));
     let fixture = EligibleFleet::new(store.clone(), llm).await?;
     let session_uuid = fixture.session_uuid;
@@ -166,8 +165,7 @@ async fn unevidenced_not_done_checklist_item_abstains_without_confirmation_calls
         }"#;
     let (openrouter_mock, llm) = mock_openrouter_returning(verdict_json).await?;
 
-    let mut steerer = make_verifier_steerer();
-    steerer.params.suppress_first_n_turns = 0;
+    let steerer = make_steerer();
     let store = Arc::new(RwLock::new(RequestStore::new(RetentionPolicy::default())));
     let fixture = EligibleFleet::new(store.clone(), llm).await?;
     let session_uuid = fixture.session_uuid;

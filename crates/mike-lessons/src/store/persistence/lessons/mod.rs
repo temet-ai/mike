@@ -1,4 +1,5 @@
 pub mod audience;
+pub mod cases;
 pub mod consolidation;
 pub mod detail;
 pub mod harvest_runs;
@@ -19,6 +20,7 @@ pub mod reads;
 pub mod retention;
 pub mod shape;
 pub mod shape_apply;
+pub mod shared_coverage;
 #[cfg(test)]
 pub mod situation_test_fixture;
 pub mod situations;
@@ -31,12 +33,14 @@ pub mod skill_review_detail;
 pub mod skill_review_writes;
 pub mod skill_verdicts;
 pub mod topics;
+pub mod use_calibrations;
 pub mod vector_repair;
 pub mod vectors;
 pub mod write_time;
 pub mod writes;
 
-pub use detail::{LessonEvidenceRow, LessonInjectionSummary};
+pub use cases::{LessonCase, LessonCases};
+pub use detail::{LessonDecision, LessonEvidenceRow, LessonInjectionSummary};
 pub use injectable::{ChangeMark, InjectableLessonRow};
 pub use outcomes::{LessonOutcome, LessonRetirement};
 
@@ -93,12 +97,14 @@ pub struct LessonCandidateRow {
     pub source_turn_id: Option<i64>,
     pub created_at: chrono::DateTime<chrono::Utc>,
     pub evidence_count: i64,
+    pub find_count: i64,
     pub session_uuid: Option<uuid::Uuid>,
     pub session_title: Option<String>,
     pub turn_closed_at: Option<chrono::DateTime<chrono::Utc>>,
     pub user_prompt: Option<String>,
     pub final_assistant_text: Option<String>,
     pub correcting_message: Option<String>,
+    pub found_missing: Option<String>,
     pub carry_runs_given: Option<i32>,
     pub carry_later_findings: Option<i32>,
 }

@@ -48,7 +48,7 @@ pub async fn inject_or_requeue(
     delivery
 }
 
-async fn record_injected(
+pub async fn record_injected(
     state: &AppState,
     session_id: &str,
     requeue_for_future_redelivery: bool,

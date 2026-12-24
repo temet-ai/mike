@@ -56,7 +56,9 @@ PORTS=("${MIKE_PORT}" "${INSPECT_PORT}" "${SPA_PORT}" "${STORYBOOK_PORT}" "${MIK
 
 # ── helpers ───────────────────────────────────────────────────────────────────
 stop_port() {
-    local port="$1"
+    local port="$1" tries=10
+    # The sidecar gives open answers 5 s to finish before it exits.
+    [[ "${port}" == "${MIKE_FORWARD_PORT}" ]] && tries=20
     local pid
     pid="$(lsof -ti ":${port}" -sTCP:LISTEN 2>/dev/null || true)"
     [[ -z "${pid}" ]] && return 0
@@ -64,7 +66,7 @@ stop_port() {
     cmd="$(ps -p "${pid}" -o comm= 2>/dev/null | tr -d ' ' || echo unknown)"
     echo "==> Stopping ${cmd} (pid ${pid}) on port ${port}"
     kill "${pid}" 2>/dev/null || true
-    for _ in 1 2 3 4 5 6 7 8 9 10; do
+    for ((; tries > 0; tries--)); do
         sleep 0.3
         kill -0 "${pid}" 2>/dev/null || return 0
     done
@@ -101,6 +103,7 @@ if command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/d
     done
 fi
 
+let_mike_finish "${MIKE_PORT}"
 for port in "${PORTS[@]}"; do
     stop_port "${port}"
 done

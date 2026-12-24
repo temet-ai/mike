@@ -10,7 +10,11 @@ const KEYS: &[&str] = &[
     "rerank.model",
     "rerank.timeout_ms",
     "rerank.candidates",
-    "rerank.tuning.enabled",
+    "rerank.rescue_score",
+    "rerank.rescue_min_kept",
+    "rerank.cold_timeout_ms",
+    "rerank.min_query_words",
+    "rerank.search_no_project",
 ];
 
 fn meta(key: &str) -> anyhow::Result<&'static SettingMeta> {
@@ -44,17 +48,12 @@ fn rerank_defaults_mirror_the_compiled_config() -> anyhow::Result<()> {
         meta("rerank.candidates")?.default,
         json!(compiled.candidates)
     );
-    assert_eq!(
-        meta("rerank.tuning.enabled")?.default,
-        json!(compiled.tuning_enabled)
-    );
     Ok(())
 }
 
 #[test]
-fn rerank_egress_and_tuning_default_off_on_a_fresh_install() -> anyhow::Result<()> {
+fn rerank_egress_defaults_off_on_a_fresh_install() -> anyhow::Result<()> {
     assert_eq!(meta("rerank.enabled")?.default, json!(false));
-    assert_eq!(meta("rerank.tuning.enabled")?.default, json!(false));
     Ok(())
 }
 
@@ -92,7 +91,6 @@ fn rerank_persisted_rows_fold_into_the_boot_config() {
         ("rerank.model".to_owned(), json!("qwen3-reranker")),
         ("rerank.timeout_ms".to_owned(), json!(750)),
         ("rerank.candidates".to_owned(), json!(30)),
-        ("rerank.tuning.enabled".to_owned(), json!(true)),
     ];
 
     crate::config::apply_settings_overrides(&mut config, &rows);
@@ -105,7 +103,6 @@ fn rerank_persisted_rows_fold_into_the_boot_config() {
             model: "qwen3-reranker".to_owned(),
             timeout_ms: 750,
             candidates: 30,
-            tuning_enabled: true,
             ..RerankConfig::default()
         }
     );

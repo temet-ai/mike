@@ -1,30 +1,31 @@
 <!--
 @component
 What each action in force has done, in one frame, grouped into fixed-order bands: Fewer
-corrections, No change seen, Guard questions (checked against held-back turns), and Not enough
-data yet (closed at first). Each band opens and closes in place; each row is an ActionEffectRow.
+corrections, No change seen, and Not enough data yet (closed at first). Each band opens and
+closes in place; each row is an ActionEffectRow.
 -->
 <script lang="ts">
 	import LoadErrorBanner from '$lib/components/shared/LoadErrorBanner.svelte';
 	import DisclosureMarker from '$lib/components/shared/DisclosureMarker.svelte';
 	import { disclose } from '$lib/components/ui/motion';
+	import PartPlaceholder from './PartPlaceholder.svelte';
 	import ActionEffectRow from './ActionEffectRow.svelte';
 	import type { ActionEffectItem } from '$lib/api/improvement';
 
 	interface Props {
 		actions: ActionEffectItem[];
+		loading?: boolean;
 		error: string | null;
 		onRetry: () => void;
 	}
 
-	const { actions, error, onRetry }: Props = $props();
+	const { actions, loading = false, error, onRetry }: Props = $props();
 
-	type GroupKey = 'fewer' | 'no_change' | 'randomised' | 'not_enough' | 'not_computed';
+	type GroupKey = 'fewer' | 'no_change' | 'not_enough' | 'not_computed';
 
 	const GROUPS: { key: GroupKey; label: string; open: boolean }[] = [
 		{ key: 'fewer', label: 'Fewer corrections', open: true },
 		{ key: 'no_change', label: 'No change seen', open: true },
-		{ key: 'randomised', label: 'Guard questions, checked against held-back turns', open: true },
 		{ key: 'not_enough', label: 'Not enough data yet', open: false },
 		{ key: 'not_computed', label: 'Not computed yet', open: true }
 	];
@@ -32,18 +33,12 @@ data yet (closed at first). Each band opens and closes in place; each row is an 
 	function groupOf(action: ActionEffectItem): GroupKey {
 		const effect = action.effect;
 		if (effect.status === 'not_computed') return 'not_computed';
-		if (effect.status === 'randomised') return 'randomised';
 		if (effect.status === 'not_enough_data') return 'not_enough';
 		return effect.verdict === 'fewer_corrections' ? 'fewer' : 'no_change';
 	}
 
 	function byDecidedDesc(a: ActionEffectItem, b: ActionEffectItem): number {
-		if (a.decidedAt !== b.decidedAt) {
-			if (a.decidedAt === null) return 1;
-			if (b.decidedAt === null) return -1;
-			return b.decidedAt.localeCompare(a.decidedAt);
-		}
-		return String(a.id).localeCompare(String(b.id), undefined, { numeric: true });
+		return b.decidedAt.localeCompare(a.decidedAt) || a.id - b.id;
 	}
 
 	const grouped = $derived(
@@ -64,15 +59,19 @@ data yet (closed at first). Each band opens and closes in place; each row is an 
 	data-slot="action-effect-table"
 >
 	<div class="band-hd band-hd--static">
-		<h3 class="machine aet-title">What each action has done · {actions.length}</h3>
+		<h3 class="machine aet-title">
+			What each action has done{loading || error ? '' : ` · ${actions.length}`}
+		</h3>
 	</div>
 	{#if error}
-		<div class="band-body">
-			<LoadErrorBanner title="Could not load action effects." detail={error} {onRetry} />
+		<div class="band-body pt-3">
+			<LoadErrorBanner title="Could not load what each action has done." detail={error} {onRetry} />
 		</div>
+	{:else if loading}
+		<div class="band-body pt-3"><PartPlaceholder label="Loading what each action has done…" /></div>
 	{:else if actions.length === 0}
 		<div class="band-body">
-			<p class="aet-empty">No lessons, directives or guard questions are active yet.</p>
+			<p class="aet-empty">No lessons or directives are active yet.</p>
 		</div>
 	{:else}
 		{#each grouped as group (group.key)}

@@ -2,6 +2,7 @@ use std::time::Duration;
 
 use chrono::Weekday;
 
+use super::alarm::{Alarm, AlarmText};
 use super::schedule::{Cadence, Period};
 use crate::lessons_settings::meta_memory_loop::MEMORY_REVIEW_ENABLED_KEY;
 use crate::settings::meta_scheduled_jobs::{
@@ -22,7 +23,7 @@ pub(crate) struct Job {
     pub(super) cadence: Cadence,
     pub(super) nice: u8,
     pub(super) leased: bool,
-    pub(super) alarm_exit: Option<i32>,
+    pub(super) alarm: Option<Alarm>,
     pub(crate) enabled_key: &'static str,
     pub(crate) enabled_by_default: bool,
     pub(crate) schedule_text: &'static str,
@@ -46,7 +47,12 @@ pub(super) const PROMOTE: Job = Job {
     },
     nice: 10,
     leased: false,
-    alarm_exit: Some(3),
+    alarm: Some(Alarm {
+        exit: 3,
+        text: AlarmText::ConflictsInReport {
+            kept_at: "~/.local/state/mike-learning-promotion/latest.json",
+        },
+    }),
     enabled_key: LEARNING_PROMOTE_ENABLED_KEY,
     enabled_by_default: true,
     schedule_text: "hourly at :30 from 20:30 to 03:30 UTC",
@@ -70,7 +76,7 @@ pub(super) const AUDIT: Job = Job {
     },
     nice: 10,
     leased: true,
-    alarm_exit: None,
+    alarm: None,
     enabled_key: LEARNING_AUDIT_ENABLED_KEY,
     enabled_by_default: true,
     schedule_text: "weekly, once on Monday between 01:00 and 06:59 UTC",
@@ -95,7 +101,7 @@ pub(super) const SIX_HOURLY_FIXTURE: Job = Job {
     },
     nice: 19,
     leased: false,
-    alarm_exit: None,
+    alarm: None,
     enabled_key: "six_hourly_fixture.enabled",
     enabled_by_default: true,
     schedule_text: "every six hours, at 00:00, 06:00, 12:00 and 18:00 UTC",
@@ -119,7 +125,7 @@ pub(super) const LESSONS_COMMIT: Job = Job {
     },
     nice: 10,
     leased: false,
-    alarm_exit: None,
+    alarm: None,
     enabled_key: LESSONS_COMMIT_ENABLED_KEY,
     enabled_by_default: true,
     schedule_text: "daily, once between 01:30 and 03:59 UTC (03:30 in Johannesburg)",
@@ -143,7 +149,10 @@ pub(super) const USAGE_AUDIT: Job = Job {
     },
     nice: 10,
     leased: true,
-    alarm_exit: Some(1),
+    alarm: Some(Alarm {
+        exit: 1,
+        text: AlarmText::OutputTail,
+    }),
     enabled_key: USAGE_AUDIT_ENABLED_KEY,
     enabled_by_default: true,
     schedule_text: "weekly, once on Sunday between 06:00 and 10:59 UTC (08:00 in Johannesburg)",
@@ -167,7 +176,7 @@ pub(super) const LESSON_RELATIONS: Job = Job {
     },
     nice: 10,
     leased: true,
-    alarm_exit: None,
+    alarm: None,
     enabled_key: LESSON_RELATIONS_ENABLED_KEY,
     enabled_by_default: true,
     schedule_text: "daily, once between 22:00 and 23:59 UTC, before the nightly lesson consolidation",
@@ -191,7 +200,7 @@ pub(super) const MEMORY_REVIEW: Job = Job {
     },
     nice: 10,
     leased: true,
-    alarm_exit: None,
+    alarm: None,
     enabled_key: MEMORY_REVIEW_ENABLED_KEY,
     enabled_by_default: true,
     schedule_text: "daily, once between 05:15 and 07:59 UTC, after the overnight supply verdicts",
@@ -201,7 +210,7 @@ pub(super) const MEMORY_REVIEW: Job = Job {
 pub(super) const DECISIONS_LOOP: Job = Job {
     name: "decisions_loop",
     label: "Decisions loop",
-    description: "Scores every Jev decision point against its labels (AUROC, holds that were right, fail-open rate, spend), copies the turn guard's labels beside the decisions they settle, and files a finding on the jev-decisions thread for a point below its bar.",
+    description: "Scores every Jev decision point against its labels (AUROC, holds that were right, fail-open rate, spend), and files a finding on the jev-decisions thread for a point below its bar.",
     script: "scripts/decisions-loop",
     checkout_only: false,
     mike_command: Some(&["decisions", "loop"]),
@@ -217,7 +226,7 @@ pub(super) const DECISIONS_LOOP: Job = Job {
     },
     nice: 19,
     leased: true,
-    alarm_exit: None,
+    alarm: None,
     enabled_key: DECISIONS_LOOP_ENABLED_KEY,
     enabled_by_default: true,
     schedule_text: "every hour at :40, at any hour; it runs only when no run finished in the last 24 hours",
@@ -241,7 +250,7 @@ pub(super) const KIT_REVIEWS: Job = Job {
     },
     nice: 19,
     leased: false,
-    alarm_exit: None,
+    alarm: None,
     enabled_key: KIT_REVIEWS_ENABLED_KEY,
     enabled_by_default: false,
     schedule_text: "daily, once between 02:15 and 04:59 UTC (04:15 to 06:59 in Johannesburg)",

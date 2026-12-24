@@ -9,3 +9,5 @@ pub mod seat_memory_worker;
 pub mod store;
 pub mod work_registry_worker;
 pub mod work_threads;
+
+const _: &str = env!("QUERY_FILES_DIGEST");

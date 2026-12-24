@@ -3,6 +3,7 @@ use super::{SettingApplies, SettingKind, SettingMeta, SettingScope};
 pub fn entries() -> Vec<SettingMeta> {
     let mut v = server_entries();
     v.extend(limit_entries());
+    v.extend(search_entries());
     v
 }
 
@@ -97,15 +98,84 @@ fn limit_entries() -> Vec<SettingMeta> {
             max_len: None,
             enum_variants: None,
         },
+    ]
+}
+
+fn search_entries() -> Vec<SettingMeta> {
+    vec![
         SettingMeta {
-            key: "rerank.tuning.enabled",
-            group: "Overnight reranking",
+            key: "rerank.rescue_score",
+            group: "Reranker",
+            kind: SettingKind::Float,
+            scope: SettingScope::Global,
+            applies: SettingApplies::NextMessage,
+            default: serde_json::Value::from(crate::analysis::rerank::DEFAULT_RESCUE_SCORE),
+            label: "Rescue score",
+            description: "A result whose embedding score is under the model's floor, or that matches only some query words, stays in a reranked search when the reranker scores it at least this high. Raise it to drop more weak matches; lower it to keep more.",
+            min_i64: None,
+            max_i64: None,
+            min_f64: Some(-10.0),
+            max_f64: Some(10.0),
+            max_len: None,
+            enum_variants: None,
+        },
+        SettingMeta {
+            key: "rerank.rescue_min_kept",
+            group: "Reranker",
+            kind: SettingKind::Int,
+            scope: SettingScope::Global,
+            applies: SettingApplies::NextMessage,
+            default: serde_json::Value::from(crate::analysis::rerank::DEFAULT_RESCUE_MIN_KEPT),
+            label: "Results kept whatever their score",
+            description: "A reranked search always keeps this many of its best-scored results, so a search with real candidates never comes back empty.",
+            min_i64: Some(0),
+            max_i64: Some(20),
+            min_f64: None,
+            max_f64: None,
+            max_len: None,
+            enum_variants: None,
+        },
+        SettingMeta {
+            key: "rerank.cold_timeout_ms",
+            group: "Reranker",
+            kind: SettingKind::Int,
+            scope: SettingScope::Global,
+            applies: SettingApplies::NextMessage,
+            default: serde_json::Value::from(crate::analysis::rerank::DEFAULT_COLD_TIMEOUT_MS),
+            label: "Reranker cold-start timeout (ms)",
+            description: "How long a search waits for a reranker that is loading its model, or that may have unloaded since the last search, before it returns its plain order. A search never waits longer than this plus the reranker timeout in total.",
+            min_i64: Some(1_000),
+            max_i64: Some(30_000),
+            min_f64: None,
+            max_f64: None,
+            max_len: None,
+            enum_variants: None,
+        },
+        SettingMeta {
+            key: "rerank.min_query_words",
+            group: "Reranker",
+            kind: SettingKind::Int,
+            scope: SettingScope::Global,
+            applies: SettingApplies::NextMessage,
+            default: serde_json::Value::from(crate::analysis::rerank::DEFAULT_MIN_QUERY_WORDS),
+            label: "Fewest words in a reranked query",
+            description: "A query with fewer words than this keeps its plain order and is not reranked. 1 reranks every query.",
+            min_i64: Some(1),
+            max_i64: Some(20),
+            min_f64: None,
+            max_f64: None,
+            max_len: None,
+            enum_variants: None,
+        },
+        SettingMeta {
+            key: "rerank.search_no_project",
+            group: "Reranker",
             kind: SettingKind::Bool,
             scope: SettingScope::Global,
-            applies: SettingApplies::NextCycle,
-            default: serde_json::Value::Bool(false),
-            label: "Overnight reranker tuning",
-            description: "Let the overnight worker grade the day's searches with the reranker and adjust ranking settings when the graded results improve. Each change is recorded as a setting with the source rerank_tuner.",
+            applies: SettingApplies::NextMessage,
+            default: serde_json::Value::Bool(true),
+            label: "Also search sessions with no project",
+            description: "A reranked search also draws candidates from sessions started outside any project, such as in the home folder, and the reranker ranks both together.",
             min_i64: None,
             max_i64: None,
             min_f64: None,

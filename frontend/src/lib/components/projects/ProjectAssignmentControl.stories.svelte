@@ -11,7 +11,7 @@
 	const CANONICAL_PROJECTS = [
 		{
 			path: '/Users/vimes/projects/work/ankh-morpork/night-watch',
-			label: 'Supplier charges'
+			label: 'Night watch'
 		},
 		{
 			path: '/Users/vimes/projects/temet/radar',

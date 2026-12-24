@@ -27,8 +27,10 @@ thiserror = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
+uuid = { workspace = true }
 
 [dev-dependencies]
+proc-macro2 = { version = "1", features = ["proc-macro"] }  # not used: shared with macros, see scripts/lint-rust-one-build
 wiremock = "0.6"
 # Path-only dev-dep so the manifest-coverage test can consume the inspect
 # route manifest directly. Production code in this crate does NOT

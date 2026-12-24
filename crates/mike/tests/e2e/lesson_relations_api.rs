@@ -166,16 +166,6 @@ async fn list_relations_and_confirm_reject_flow() -> anyhow::Result<()> {
     assert_eq!(found["status"], "proposed");
 
     let resp = client
-        .get(format!("{inspect_url}/api/lessons/{older_id}/relations"))
-        .send()
-        .await?;
-    assert_eq!(resp.status(), reqwest::StatusCode::OK);
-    let per_lesson: Value = resp.json().await?;
-    let per_lesson_arr = per_lesson.as_array().context("must be a bare array")?;
-    assert_eq!(per_lesson_arr.len(), 1);
-    assert_eq!(per_lesson_arr[0]["id"], relation_id);
-
-    let resp = client
         .post(format!(
             "{inspect_url}/api/memory/relations/{relation_id}/confirm"
         ))

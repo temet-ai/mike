@@ -463,6 +463,7 @@ export function patchProjectName(
 	>(`/api/projects/${encodeURIComponent(project)}/name`, { custom_name: customName }).then(
 		(res) => {
 			void invalidateApiCache('/api/sessions');
+			void invalidateApiCache('/api/projects');
 			return res;
 		}
 	);
@@ -583,21 +584,6 @@ export async function getRuntimeCaptureBody(
 			complete: response.headers.get('x-mike-capture-complete') === 'true'
 		};
 	});
-}
-
-export interface SessionValidationStatusDto {
-	uuid: string;
-	operator_turn_id: number;
-	status: 'dispatched' | 'resolved_pass' | 'resolved_correction';
-	intervention_uuid: string | null;
-	dispatched_at: string;
-	resolved_at: string | null;
-}
-
-export function getSessionValidationStatus(id: string): Promise<SessionValidationStatusDto> {
-	return getJson<SessionValidationStatusDto>(
-		`/api/sessions/${encodeURIComponent(id)}/validation-status`
-	);
 }
 
 export interface ListSessionToolUsesParams {

@@ -40,7 +40,6 @@ pub struct ChangedPath {
     pub kind: PathKind,
     pub added: u32,
     pub removed: u32,
-    pub committed: Option<bool>,
 }
 
 const GENERATED_PARTS: &[&str] = &[
@@ -190,28 +189,12 @@ pub fn changed_paths(window: &[CallFact]) -> Vec<ChangedPath> {
                     kind,
                     added,
                     removed,
-                    committed: None,
                 },
             )
         })
         .collect();
     rows.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.path.cmp(&b.1.path)));
     rows.into_iter().map(|(_, c)| c).collect()
-}
-
-fn relative<'a>(path: &'a str, checkout: &str) -> Option<&'a str> {
-    let root = checkout.trim_end_matches('/');
-    path.strip_prefix(root)?.strip_prefix('/')
-}
-
-pub fn mark_committed(changed: &mut [ChangedPath], checkout: &str, open: &[String]) {
-    for c in changed.iter_mut() {
-        let Some(rel) = relative(&c.path, checkout).map(str::to_owned) else {
-            continue;
-        };
-        c.committed = Some(!open.iter().any(|o| o == &rel));
-        c.path = rel;
-    }
 }
 
 fn shown_path(path: &str) -> String {
@@ -223,13 +206,8 @@ fn shown_path(path: &str) -> String {
 }
 
 pub fn describe(c: &ChangedPath) -> String {
-    let state = match c.committed {
-        Some(true) => ", committed",
-        Some(false) => ", uncommitted",
-        None => "",
-    };
     format!(
-        "{} ({}, +{} \u{2212}{}{state})",
+        "{} ({}, +{} \u{2212}{})",
         shown_path(&c.path),
         c.kind.label(),
         c.added,

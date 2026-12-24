@@ -4,7 +4,7 @@ use serde::Serialize;
 use super::super::PersistError;
 use super::ThresholdRow;
 
-pub const FIRE_STEERERS: [&str; 2] = ["verifier", "monitor-over-sleep"];
+pub const FIRE_STEERERS: [&str; 1] = ["monitor-over-sleep"];
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct FireBinRow {
@@ -65,7 +65,7 @@ impl crate::store::persistence::steerer_repo::SteererDb<'_> {
                       AND e.dispatched_at >= $1::timestamptz - interval '30 days' AND e.dispatched_at < $1
                       AND e.outcome_label IN ('right', 'wrong')
                       AND e.confidence IS NOT NULL
-                      AND e.label_source IN ('operator', 'session_reply', 'session_end', 'next_message')
+                      AND e.label_source IN ('operator', 'session_reply')
                     GROUP BY e.steerer_id, st.name, 3, e.label_source"#,
                 window_end,
                 &names

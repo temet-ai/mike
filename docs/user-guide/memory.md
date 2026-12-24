@@ -47,8 +47,11 @@ not need automatic lesson proposals, a judge model or embeddings to record this 
 
 Keep the topic ordinary (`install-page`) for this example. A topic starting with `shared:`
 explicitly shares an accepted rule across projects; use that only when you want that wider
-scope. Setting `agent_name` instead restricts automatic delivery to that persona, rather
-than the primary session.
+scope. While the `recall_injector` switch is on, a shared lesson is not sent as text on a machine
+where one of your own rules in `~/.claude/rules` already says the same, because every session there
+loads that file. Everywhere else the lesson is still sent.
+Setting `agent_name` instead restricts automatic delivery to that persona, rather than the
+primary session.
 
 A third way needs a model provider and is off by default: with the `judge_lessons` switch
 on, mike drafts a lesson from a correction it noticed. The settings page shows this switch
@@ -407,7 +410,8 @@ Code skill from them. Open **Skills** in the menu, or <http://localhost:9990/ski
 Some lessons suit a standing rule for certain files, or an instruction for one of your own
 agents, rather than a skill. They appear on **Proposals**, <http://localhost:9990/proposals>,
 with the file they would go in and the text they would add. Choose **Accept** or **Decline**.
-mike never writes a proposal into a project on its own.
+mike never writes a proposal into a project on its own. Until you accept one, sessions get the
+lesson like any other.
 
 Both pages are empty until a project has lessons to draw on: **No learned skills yet** and
 **No proposals yet**. Drafting skills is part of the same background pass as lesson

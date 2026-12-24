@@ -59,7 +59,9 @@ pub async fn pass(
     if due.is_empty() {
         return;
     }
-    let facts = facts_for(row, def, run_id);
+    let Some(facts) = facts_for(row, def, run_id) else {
+        return;
+    };
     for old in due {
         told::mark(persist, run_id, &[key(old.session)]).await;
         let new = super::warm::succeed_reference(state, persist, def, &facts, old.session).await;
@@ -67,14 +69,14 @@ pub async fn pass(
     }
 }
 
-fn facts_for(row: &FleetRow, def: &FleetDefinition, run_id: &str) -> FleetFacts {
-    FleetFacts {
+fn facts_for(row: &FleetRow, def: &FleetDefinition, run_id: &str) -> Option<FleetFacts> {
+    Some(FleetFacts {
         fleet: row.fleet_uuid.to_string(),
         slug: row.slug.clone(),
         run_id: run_id.to_string(),
         seats: ControlSeats::recorded(def),
-        paths: super::bundle::paths_for(&def.repo),
-    }
+        paths: super::bundle::paths_for(&def.repo).ok()?,
+    })
 }
 
 fn log_succession(run_id: &str, old: &Due, new: Option<Uuid>) {

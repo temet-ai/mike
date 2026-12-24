@@ -1,14 +1,48 @@
 use crate::store::persistence::dossier_repo::DossierPersist as _;
-use crate::store::persistence::steerer_repo::SteererPersist as _;
-use tracing::{debug, info, warn};
+use tracing::{debug, warn};
 use uuid::Uuid;
 
-use super::context::FleetCtx;
-use crate::steerer::intake_criteria;
-use crate::steerer::verifier::{classify_ask_kind, operator_ask, written_by_the_operator};
-use crate::store::persistence::acceptance_criteria::{AskSeen, NewCriterion};
-use crate::store::persistence::memory_ask_ledger::AskLedgerEntryRow;
+use crate::llm::decisions::operator_text::asked_by_operator;
 use crate::store::persistence::{PersistError, PersistHandle};
+
+pub fn classify_ask_kind(is_first: bool, text: &str) -> &'static str {
+    if is_first {
+        return "initial";
+    }
+    if crate::wire::machine_text::classify(text).is_some() {
+        return "clarification";
+    }
+    const CORRECTION_MARKERS: &[&str] = &[
+        "actually,",
+        "actually ",
+        "no, ",
+        "no—",
+        "no--",
+        "that's wrong",
+        "that's not",
+        "not what i",
+        "not what you",
+        "you didn't",
+        "you missed",
+        "wrong,",
+        "instead of",
+        "don't do",
+        "stop doing",
+    ];
+    let lower = text.to_lowercase();
+    if CORRECTION_MARKERS.iter().any(|m| lower.contains(m)) {
+        "correction"
+    } else {
+        "clarification"
+    }
+}
+
+pub fn operator_ask(text: &str) -> Option<String> {
+    if crate::wire::genuine::is_tool_prompt(text) {
+        return None;
+    }
+    asked_by_operator(text)
+}
 
 fn log_session_not_resolved_for_ledger_append(session_uuid: Uuid) {
     debug!(
@@ -112,270 +146,93 @@ async fn refine_kind_with_jev(
         request_id: raw_id,
         operator_text: text,
         prior_turn: &prior,
+        interjection: None,
     };
-    if let Some(classified) = classifier::classify(decider, &message).await {
+    if let Some(classified) = classifier::classify(decider, &message).await.ask {
         classifier::store(ph, raw_id, &classified).await;
     }
 }
 
-const INTAKE_ASK_LEDGER_LIMIT: i64 = 40;
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-struct LedgerForAuthoring {
-    entries: Vec<AskLedgerEntryRow>,
-    fetched: usize,
-}
-
-impl LedgerForAuthoring {
-    fn newest_entry_id(&self) -> Option<i64> {
-        self.entries.iter().map(|e| e.id).max()
+    #[test]
+    fn classify_ask_kind_first_entry_is_initial_regardless_of_wording() {
+        assert_eq!(
+            classify_ask_kind(true, "actually, no, that's wrong"),
+            "initial"
+        );
     }
 
-    fn seen(&self) -> AskSeen {
-        AskSeen {
-            ask_entry_count: i32::try_from(self.entries.len()).unwrap_or(i32::MAX),
-            newest_ask_entry_id: self.newest_entry_id(),
-        }
+    #[test]
+    fn classify_ask_kind_correction_marker_detected() {
+        assert_eq!(
+            classify_ask_kind(false, "actually, that's not what I asked for"),
+            "correction"
+        );
+        assert_eq!(
+            classify_ask_kind(false, "no, stop doing that"),
+            "correction"
+        );
     }
-}
 
-async fn fetch_ledger_for_reauthoring(
-    ph: &PersistHandle,
-    session_uuid: Uuid,
-) -> Option<LedgerForAuthoring> {
-    match ph
-        .dossier()
-        .fetch_ask_ledger_for_model(session_uuid, INTAKE_ASK_LEDGER_LIMIT)
-        .await
-    {
-        Ok(rows) => {
-            let fetched = rows.len();
-            Some(LedgerForAuthoring {
-                entries: written_by_the_operator(rows),
-                fetched,
-            })
-        }
-        Err(e) => {
-            warn!(
-                session_id = %session_uuid,
-                error = %e,
-                "intake criteria: ask-ledger fetch failed — no re-author this turn"
+    #[test]
+    fn classify_ask_kind_teammate_relayed_report_never_correction() {
+        let text = "Another Claude session sent a message:\n\
+                     <teammate-message teammate_id=\"verify-121\" color=\"blue\" summary=\"Full #121 verdict\">\n\
+                     I pulled the actual tool-call transcript for the commit's own session — \
+                     request 242376: curl against the **actually running proxy** → HTTP_STATUS:200.\n\
+                     </teammate-message>";
+        assert_ne!(classify_ask_kind(false, text), "correction");
+    }
+
+    #[test]
+    fn classify_ask_kind_any_machine_authored_text_never_correction() {
+        let teammate_26 = "<teammate-message teammate_id=\"team-lead\" summary=\"Verify #121 resolved-as-fixed claim\">\n\
+                            Independent acceptance verification. Repo: /Users/vimes/projects/temet/temet-proxy (branch main).\n\
+                            </teammate-message>";
+        let teammate_27 = "<teammate-message teammate_id=\"team-lead\" summary=\"Verify #124-DB slice (029b7eed)\">\n\
+                            Independent acceptance verification. Repo: /Users/vimes/projects/temet/temet-proxy (branch main).\n\
+                            </teammate-message>";
+        let hook_38 = "Stop hook feedback:\nyou have 1 unacknowledged cross-session message(s); handle them, \
+                        then acknowledge: curl -X POST http://127.0.0.1:9989/api/sessions/x/messages/y/ack";
+        let wake_42 = "Fleet coordinator cycle wake (steerer-firing-model successor run): (1) heartbeat + inbox; \
+                        (2) poll worker heads rust-a ac524070 / rust-b 5851e710 / observer ca7a3985 via get_session_head.";
+        let hook_with_marker = "Stop hook feedback:\nactually, you missed an ack — handle it.";
+
+        for specimen in [teammate_26, teammate_27, hook_38, wake_42, hook_with_marker] {
+            assert_ne!(
+                classify_ask_kind(false, specimen),
+                "correction",
+                "machine-authored text must not arm #114: {specimen}"
             );
-            None
         }
     }
-}
 
-async fn fetch_seen_for_reauthoring(
-    ph: &PersistHandle,
-    session_uuid: Uuid,
-    session_db_id: i64,
-) -> Option<Option<AskSeen>> {
-    match ph
-        .steerer()
-        .fetch_acceptance_criteria_ask_seen(session_db_id)
-        .await
-    {
-        Ok(seen) => Some(seen),
-        Err(e) => {
-            warn!(
-                session_id = %session_uuid,
-                error = %e,
-                "intake criteria: current-map lookup failed — no re-author this turn"
-            );
-            None
+    #[test]
+    fn operator_ask_leaves_out_what_the_client_adds() {
+        assert!(operator_ask("please summarise what changed today").is_some());
+        for text in [
+            "Base directory for this skill: /home/u/.claude/skills/deploy\n\n# Deploy",
+            "[Image: original 1440x2857, displayed at 1298x2576. Multiply coordinates by 1.11 to map to original image.]",
+            "/compact",
+        ] {
+            assert_eq!(operator_ask(text), None, "{text}");
         }
-    }
-}
-
-async fn count_older_asks_not_fetched(
-    ph: &PersistHandle,
-    session_uuid: Uuid,
-    fetched: usize,
-) -> Option<usize> {
-    match ph.dossier().count_ask_ledger_for_model(session_uuid).await {
-        Ok(total) => Some(usize::try_from(total).unwrap_or(0).saturating_sub(fetched)),
-        Err(e) => {
-            warn!(
-                session_id = %session_uuid,
-                error = %e,
-                "intake criteria: ask-ledger count failed — no re-author this turn"
-            );
-            None
-        }
-    }
-}
-
-fn log_criteria_map_authored(
-    session_uuid: Uuid,
-    map_id: i64,
-    criteria_len: usize,
-    ask_entry_count: i32,
-) {
-    info!(
-        session_id = %session_uuid,
-        map_id,
-        criteria = criteria_len,
-        ask_entry_count,
-        "intake criteria: authored a criteria map from the operator's words"
-    );
-}
-
-fn log_criteria_map_store_failed(session_uuid: Uuid, e: &PersistError) {
-    warn!(
-        session_id = %session_uuid,
-        error = %e,
-        "intake criteria: authored map could not be stored"
-    );
-}
-
-async fn store_authored_criteria(
-    ph: &PersistHandle,
-    session_uuid: Uuid,
-    session_db_id: i64,
-    seen: AskSeen,
-    model: &str,
-    criteria: Vec<NewCriterion>,
-) {
-    match ph
-        .steerer()
-        .insert_acceptance_criteria_map(session_db_id, seen, Some(model), None, &criteria)
-        .await
-    {
-        Ok(map_id) => {
-            log_criteria_map_authored(session_uuid, map_id, criteria.len(), seen.ask_entry_count)
-        }
-        Err(e) => log_criteria_map_store_failed(session_uuid, &e),
-    }
-}
-
-fn log_ask_unchanged_skip(session_uuid: Uuid, newest_ask_entry_id: Option<i64>) {
-    debug!(
-        session_id = %session_uuid,
-        newest_ask_entry_id,
-        "intake criteria: ask has not moved — no call"
-    );
-}
-
-fn log_no_usable_key_for_reauthoring(session_uuid: Uuid) {
-    debug!(
-        session_id = %session_uuid,
-        "intake criteria: no usable API key — session keeps whatever map it has"
-    );
-}
-
-fn criteria_decider(
-    ctx: &FleetCtx,
-    ph: &PersistHandle,
-) -> Option<crate::llm::decisions::point::Decider> {
-    let keyed = crate::llm::key::keyed_client(&ctx.llm, &ctx.key_slot)?;
-    crate::llm::decisions::point::Decider::for_point(
-        &keyed,
-        ph,
-        ctx.toggles.toggles().decisions,
-        &ctx.settings.settings(),
-        crate::steerer::criteria_point::POINT,
-    )
-    .map(|decider| decider.with_policy(&crate::steerer::criteria_point::POLICY))
-}
-
-/// Whether the session is enrolled in an enabled verifier, the only steerer
-/// that reads acceptance criteria. The registry check runs first, from
-/// memory, so with no verifier enabled no query runs at all.
-async fn criteria_have_a_reader(ctx: &FleetCtx, ph: &PersistHandle, session_uuid: Uuid) -> bool {
-    let verifiers = ctx
-        .steerer_registry
-        .load()
-        .enabled_ids_of_kind(VERIFIER_KIND);
-    if verifiers.is_empty() {
-        return false;
-    }
-    match ph
-        .steerer()
-        .list_active_enrolments_for_session(session_uuid)
-        .await
-    {
-        Ok(enrolments) => enrolments.iter().any(|e| verifiers.contains(&e.steerer_id)),
-        Err(e) => {
-            debug!(session_id = %session_uuid, error = %e, "intake criteria: enrolment lookup failed — no call");
-            false
-        }
-    }
-}
-
-const VERIFIER_KIND: &str = "verifier";
-
-pub async fn reauthor_intake_criteria(ctx: &FleetCtx, ph: &PersistHandle, session_uuid: Uuid) {
-    if !criteria_have_a_reader(ctx, ph, session_uuid).await {
-        return;
-    }
-    let Some(session_db_id) = ph
-        .resolve_session_db_id(&session_uuid.to_string())
-        .await
-        .ok()
-        .flatten()
-    else {
-        return;
-    };
-
-    let Some(ledger) = fetch_ledger_for_reauthoring(ph, session_uuid).await else {
-        return;
-    };
-    let Some(seen) = fetch_seen_for_reauthoring(ph, session_uuid, session_db_id).await else {
-        return;
-    };
-    if !intake_criteria::should_reauthor(seen, ledger.newest_entry_id()) {
-        log_ask_unchanged_skip(session_uuid, ledger.newest_entry_id());
-        return;
+        let command = "/statusline can we remove the items in the statusline";
+        assert_eq!(operator_ask(command).as_deref(), Some(command));
+        assert_eq!(
+            operator_ask("[Image #1] this one is blurry[Image: source: /tmp/1.png]").as_deref(),
+            Some("[Image #1] this one is blurry")
+        );
     }
 
-    let Some(llm) = crate::llm::key::effective_client(&ctx.llm, &ctx.key_slot) else {
-        log_no_usable_key_for_reauthoring(session_uuid);
-        return;
-    };
-    let Some(older_not_fetched) =
-        count_older_asks_not_fetched(ph, session_uuid, ledger.fetched).await
-    else {
-        return;
-    };
-    let project_path = ph
-        .steerer()
-        .fetch_session_project_path(session_db_id)
-        .await
-        .ok()
-        .flatten()
-        .unwrap_or_default();
-
-    let budget = intake_criteria::IntakeInputBudget::from_setting(
-        &ctx.settings.settings().steerer_intake_criteria_input_budget,
-    );
-    let decider = criteria_decider(ctx, ph);
-    let jev = decider.as_ref().map(|decider| intake_criteria::IntakeJev {
-        decider,
-        subject: crate::llm::decisions::record::DecisionSubject {
-            session_id: Some(session_db_id),
-            ..crate::llm::decisions::record::DecisionSubject::default()
-        },
-    });
-    let Some(criteria) = intake_criteria::author_with(
-        &llm,
-        &ledger.entries,
-        older_not_fetched,
-        &project_path,
-        budget,
-        jev,
-    )
-    .await
-    else {
-        return;
-    };
-    let model = llm.model().to_owned();
-    store_authored_criteria(
-        ph,
-        session_uuid,
-        session_db_id,
-        ledger.seen(),
-        &model,
-        criteria,
-    )
-    .await;
+    #[test]
+    fn classify_ask_kind_defaults_to_clarification() {
+        assert_eq!(
+            classify_ask_kind(false, "also add a test for the edge case"),
+            "clarification"
+        );
+    }
 }

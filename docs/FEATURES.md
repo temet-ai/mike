@@ -2,7 +2,7 @@
 title: Features
 status: active
 created: 2026-07-08
-updated: 2026-11-15
+updated: 2026-12-22
 summary: What the web UI shows, and the complete table of optional features — what each does, whether it rewrites traffic or sends captured text off the machine, its default, and where to turn it on.
 ---
 
@@ -102,7 +102,7 @@ configured embedding and reranking settings alone (`crates/mike-setup/src/featur
 | Self-identity reminder | `self_identity_reminder` | off | Appends a self-identity `<system-reminder>` on primary turns. |
 | Mailbox redelivery | `mailbox_redelivery` | off | Re-injects cross-session mailbox messages that were delivered but not consumed. |
 | Steerer injection | `steerer` | off | Runs the steerer fleet, which watches sessions for goal and anchor drift and queues `<system-reminder>` blocks for the next turn. **Also sends text to its configured model provider** — see below. |
-| Repeated notices | `repeated_notices` | off | Claude Code adds a notice to every message another session pushes to a session ("This came from another Claude session …") and to every mike channel message that arrives mid-turn ("IMPORTANT: This is NOT from your user …"), and it closes every message the operator sends while the session is working with one sentence ("This is how Claude Code surfaces messages the user sends mid-turn …"). With this on, a session is sent each of the three once: the first copy stays and later copies are removed from the **forwarded** body, wherever Claude Code put them (system text, user text, or the reminder blocks after a tool's output). The captured copy keeps the original bytes. A session picks the switch up when it starts; a session that is already running picks it up when the proxy next restarts. |
+| Repeated notices | `repeated_notices` | off | Claude Code adds a notice to every message another session pushes to a session ("This came from another Claude session …") and to every mike channel message that arrives mid-turn ("IMPORTANT: This is NOT from your user …"), and it closes every message the operator sends while the session is working with one sentence ("This is how Claude Code surfaces messages the user sends mid-turn …"). With this on, a session is sent each of the three once: the first copy stays and later copies are removed from the **forwarded** body, wherever Claude Code put them (system text, user text, or the reminder blocks after a tool's output). A request Claude Code sends again after a refusal or a lost connection keeps the notice it carried the first time. The captured copy keeps the original bytes. A session picks the switch up when it starts; a session that is already running picks it up when the proxy next restarts. |
 | Read deduplication | `compression_dedup.enabled` (setting) | off | Replaces duplicate Read/`cat` tool-result content in the **forwarded** body. The captured copy keeps the original bytes, so what mike stores and what Anthropic received differ. |
 | Prompt compositions | `composition_enabled` (boot config) | off | With a composition in `template` mode, splices the composition's blocks into `system[]`. `observe` mode records the prompt identity without changing bytes; `replace` mode is not implemented and falls back to passthrough. |
 | Reminder-on-token | `reminder_on_token` | off | **Read the caveat below** — this stage changes the body whether the toggle is on or off, when a hook sentinel token is present. |
@@ -129,13 +129,10 @@ endpoints, which are local by default.
 
 | Feature | Toggle / setting | Default | OpenRouter route needs key | What is sent, and where |
 |---|---|---|---|---|
-| Steerer fleet | `steerer` | off | yes | Prompts, assistant text, tool-call summaries and trajectory digests, to its configured provider (`openrouter.ai` for the OpenRouter route). |
+| Steerer fleet | `steerer` | off | yes | Prompts, assistant text, tool-call summaries and dossier excerpts, to its configured provider (`openrouter.ai` for the OpenRouter route). |
 | Turn judge | `judge_worker` | off | yes | Each turn's user prompt plus the final assistant text. |
 | Session judge | `session_judge` | off | yes | A record of the whole session: each turn's prompt, how it stopped and what mike saw it do, plus recaps, supplied lessons, promises and directives. |
-| Turn guard | `turn_guard` | off | yes | At each turn end and after quiescence, the turn's closing text, its dossier facts and (with `guard.calibration.input_mode = live`) a calibration block, to four guard questions. Every question starts in `shadow`: rows are recorded, nothing is delivered. A question the operator promotes to `append` or `wake` delivers a nudge, which changes traffic. |
 | Semantic context | `semantic_context` | on, loopback only | no | Operator-turn prompts, endings and anchors, to the registered embedder. Each call is refused unless the embedder URL is loopback, so nothing leaves the machine without an operator changing the embedder. |
-| Verifier input budget | `steerer.verifier.input_budget` (setting) | `verifier-input-v1` | yes | Narrows what the already-enabled verifier sends: each section of its message is capped and older tool calls are listed as counts. `uncapped` sends everything. It enables nothing by itself. |
-| Verifier replay | `mike verifier-replay --execute` (subcommand) | dry run | yes | Rebuilt past verifier inputs for the chosen arm, to OpenRouter, only with `--execute --out`; spend stops at `--max-usd` (default 15). |
 | Refocus steerer | `steerer.refocus.enabled` (setting) | off | yes | Part of the steerer fleet; injects grounding messages on anchor drift. |
 | Lesson-relation detection | `lesson_relations.enabled` (setting) + the `mike detect-lesson-relations` subcommand | off | yes | Stored lesson text, to a proposer model and an adjudicator model. |
 | Embeddings | `embedding.enabled` | off | no | Lesson bodies, operator-turn chunks, session overviews and recall queries, to `embedding.url`. The default URL is `http://127.0.0.1:7997`, which is local — but the URL is operator-settable at runtime, and a remote or hosted one means the text leaves the machine. |
@@ -174,7 +171,7 @@ These are local like the ones above, and ship off so a deploy changes nothing un
 | Dossier builder | `dossier_builder` | Builds `memory.turn_facts` for each closed operator turn from captured data: the operator's next genuine message, where sidecar text starts, how the turn ended, checks run and session class. No LLM call and no HTTP request. |
 | Change record | `change_record` | Keeps one record of what happened in each checkout a session works in: file changes with the session that made each and the content before, commits, pushes, checks, verdicts, notes, mail and briefs, each with its paths. Fed by file notifications from the operating system, with a slow backstop. Lets `what_changed` answer without git. No LLM call and no HTTP request; nothing leaves the machine. See [`CHANGE_RECORD.md`](CHANGE_RECORD.md). |
 | Change record lines | `change_record_tail` | Adds at most twelve lines under `since_you_last_looked` to the answers of `fleet_commit`, `fleet_check`, `write_session_note` and `send_session_message`, and to the first request of a turn as a reminder, saying what others changed in the files the session owns or has read. Needs `change_record`. With it off the answers are unchanged. |
-| Directive proposer | `directive_proposer` | Proposes standing directives from directives the operator restated across sessions and hand-backs he confirmed, by SQL over captured data. Proposals wait on `/memory`; nothing is injected. No LLM call and no HTTP request. |
+| Directive proposer | `directive_proposer` | Proposes standing directives from directives the operator restated across sessions, by SQL over captured data. Proposals wait on `/memory`; nothing is injected. No LLM call and no HTTP request. |
 
 Also off by default, and described on the settings page (`featureCopy.ts`):
 

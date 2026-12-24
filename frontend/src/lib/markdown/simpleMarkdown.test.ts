@@ -27,6 +27,19 @@ describe('parseSimpleMarkdown', () => {
 		]);
 	});
 
+	it('makes bold text bold when it holds a single asterisk', () => {
+		expect(parseSimpleMarkdown('**Every *short* list** was old.')).toEqual([
+			{
+				kind: 'paragraph',
+				segments: [
+					{ text: 'Every *short* list', bold: true, code: false, href: null },
+					{ text: ' was old.', bold: false, code: false, href: null }
+				]
+			}
+		]);
+		expect(plainPreview('**Every *short* list** was old.')).toBe('Every *short* list was old.');
+	});
+
 	it('parses a bullet list item', () => {
 		const blocks = parseSimpleMarkdown('- report.md');
 		expect(blocks).toEqual([
@@ -113,6 +126,65 @@ describe('parseSimpleMarkdown', () => {
 			},
 			{ kind: 'code', text: 'const x = 1;\nfunction f() {' }
 		]);
+	});
+});
+
+describe('text made of many unfinished links', () => {
+	it('is read at once and shown as it was written', () => {
+		const text = '[a]('.repeat(40_000);
+		const started = performance.now();
+		expect(plainPreview(text)).toBe(text);
+		expect(parseSimpleMarkdown(text)).toEqual([
+			{ kind: 'paragraph', segments: [{ text, bold: false, code: false, href: null }] }
+		]);
+		expect(performance.now() - started).toBeLessThan(500);
+	});
+
+	it('keeps a link whose target holds square brackets', () => {
+		expect(plainPreview('Changed [+page.svelte](src/routes/agents/[agentId]/+page.svelte)')).toBe(
+			'Changed +page.svelte'
+		);
+		const href = 'https://x.test/issues?filter[state]=open';
+		expect(parseSimpleMarkdown(`See [open bugs](${href})`)).toEqual([
+			{
+				kind: 'paragraph',
+				segments: [
+					{ text: 'See ', bold: false, code: false, href: null },
+					{ text: 'open bugs', bold: false, code: false, href }
+				]
+			}
+		]);
+	});
+
+	it('leaves the bracket before a link as text', () => {
+		expect(plainPreview('see [a [guide](https://x.test/a)')).toBe('see [a guide');
+	});
+});
+
+describe('a long run of asterisks', () => {
+	it('is read at once and shown as it was written', () => {
+		const text = '*'.repeat(200_000);
+		const started = performance.now();
+		expect(parseSimpleMarkdown(text)).toEqual([
+			{ kind: 'paragraph', segments: [{ text, bold: false, code: false, href: null }] }
+		]);
+		expect(performance.now() - started).toBeLessThan(500);
+	});
+});
+
+describe('text made of long runs of blanks', () => {
+	it('is read at once', () => {
+		const started = performance.now();
+		expect(plainPreview(`a${'\n'.repeat(100_000)}b`)).toBe('a b');
+		const blanks = ' '.repeat(100_000);
+		for (const mark of ['-', '1.', '##']) {
+			expect(parseSimpleMarkdown(`${mark}${blanks}x\r`)).toHaveLength(1);
+		}
+		expect(performance.now() - started).toBeLessThan(500);
+	});
+
+	it('leaves out the marks of a list after blank lines', () => {
+		expect(plainPreview('Steps:\n\n  - one\n\n  2. two')).toBe('Steps: one two');
 	});
 });
 

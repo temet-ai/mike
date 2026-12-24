@@ -4,6 +4,9 @@ use std::path::PathBuf;
 use serde_json::json;
 
 use super::*;
+use crate::launch::stepped_clock::step_clock_between_children;
+
+const WAIT_STEP: Duration = Duration::from_secs(1);
 
 const BACKEND: &str = r#"#!/bin/sh
 base=${0%/*}
@@ -30,10 +33,7 @@ case "$key" in
         ;;
     *) printf 'unexpected fixture call' >&2; exit 1 ;;
 esac
-printf '%s\n' "$key" >> "$base/answered"
 "#;
-
-const FIXTURE_WAIT: Duration = Duration::from_secs(5);
 
 struct Fixture {
     root: tempfile::TempDir,
@@ -68,30 +68,14 @@ impl Fixture {
             &self.cli,
             &self.args,
             "w1:p1",
-            FIXTURE_WAIT,
+            Duration::from_secs(5),
             Duration::from_millis(5),
         )
         .await
     }
 
-    async fn run_past_the_wait_after(&self, call: &str, times: usize) -> Result<(), LaunchError> {
-        let run = self.run();
-        tokio::pin!(run);
-        loop {
-            tokio::select! {
-                ended = &mut run => return ended,
-                () = tokio::time::sleep(Duration::from_millis(5)) => {}
-            }
-            let answered =
-                std::fs::read_to_string(self.root.path().join("answered")).unwrap_or_default();
-            if answered.lines().filter(|line| *line == call).count() >= times {
-                break;
-            }
-        }
-        tokio::time::pause();
-        tokio::time::advance(FIXTURE_WAIT).await;
-        tokio::time::resume();
-        run.await
+    async fn run_until_the_wait_ends(&self) -> Result<(), LaunchError> {
+        step_clock_between_children(WAIT_STEP, self.run()).await
     }
 
     fn calls(&self) -> anyhow::Result<Vec<String>> {
@@ -137,8 +121,7 @@ pub async fn missing_or_mismatched_activation_refuses_without_starting_an_agent(
 -> anyhow::Result<()> {
     for mode in ["missing", "mismatch", "uncertain"] {
         let fixture = Fixture::new(mode)?;
-        let refused = fixture.run_past_the_wait_after("pane run", 1).await;
-        assert!(refused.is_err());
+        assert!(fixture.run_until_the_wait_ends().await.is_err());
         let calls = fixture.calls()?;
         assert_eq!(calls.iter().filter(|call| *call == "pane run").count(), 1);
         assert!(!calls.iter().any(|call| call == "agent start"));
@@ -149,10 +132,7 @@ pub async fn missing_or_mismatched_activation_refuses_without_starting_an_agent(
 
 pub async fn busy_prompt_times_out_without_submitting_activation() -> anyhow::Result<()> {
     let fixture = Fixture::new("busy")?;
-    let refused = fixture
-        .run_past_the_wait_after("pane process-info", 3)
-        .await;
-    assert!(refused.is_err());
+    assert!(fixture.run_until_the_wait_ends().await.is_err());
     assert!(
         fixture
             .calls()?

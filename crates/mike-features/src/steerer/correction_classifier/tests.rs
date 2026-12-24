@@ -1,9 +1,10 @@
 use std::collections::BTreeMap;
 
-use super::compose::compose;
+use super::compose::{Reading, compose};
 use super::injected::is_injected;
-use super::questions::CORRECTS;
+use super::questions::{CORRECTS, INTERJECTION_SET, KIND, KINDS, QUESTION_SET};
 use super::state::state;
+use super::{Asking, InterjectionContext, Message};
 use crate::llm::decisions::Answer;
 use crate::llm::decisions::point::Asked;
 
@@ -92,4 +93,104 @@ fn state_keeps_the_closing_claim_of_the_prior_turn() {
     let end = s["prior_turn_end"].as_str().unwrap_or_default();
     assert!(end.ends_with("All tests pass."));
     assert_eq!(end.chars().count(), 2_500);
+}
+
+fn chosen(corrects: f64, kind: &str, probability: f64) -> Asked {
+    Asked::answered(BTreeMap::from([
+        (
+            CORRECTS.to_owned(),
+            Answer::Noul {
+                noul: corrects,
+                confidence: None,
+            },
+        ),
+        (
+            KIND.to_owned(),
+            Answer::Choice {
+                choice: kind.to_owned(),
+                probabilities: BTreeMap::from([(kind.to_owned(), probability)]),
+                confidence: None,
+            },
+        ),
+    ]))
+}
+
+fn asking(interjection: Option<&InterjectionContext>) -> Asking {
+    let message = Message {
+        session_db_id: 1,
+        request_id: 2,
+        operator_text: "why are you rerunning tests",
+        prior_turn: "",
+        interjection,
+    };
+    Asking::of(&message, message.operator_text)
+}
+
+#[test]
+fn an_interjection_asks_both_questions_in_one_set() {
+    let context = InterjectionContext {
+        stage: "temet-work started this session for mike#629 review (reviewer)".to_owned(),
+    };
+    let asked = asking(Some(&context));
+    assert_eq!(asked.set, INTERJECTION_SET);
+    assert_eq!(
+        asked.questions.keys().collect::<Vec<_>>(),
+        vec![CORRECTS, KIND]
+    );
+    assert_eq!(asked.state["stage"], context.stage);
+    assert_eq!(asked.state["prior_turn_end"], "");
+}
+
+#[test]
+fn a_message_in_a_persons_session_asks_the_v1_question_alone() {
+    let asked = asking(None);
+    assert_eq!(asked.set, QUESTION_SET);
+    assert_eq!(asked.questions.keys().collect::<Vec<_>>(), vec![CORRECTS]);
+    assert!(asked.state.get("stage").is_none());
+}
+
+#[test]
+fn reading_of_every_offered_kind_keeps_its_code_and_probability() {
+    for (code, _) in KINDS {
+        let kind = Reading::of(&chosen(0.5, code, 0.8)).interjection;
+        assert_eq!(kind.map(|k| (k.code, k.probability)), Some((code, 0.8)));
+    }
+    assert!(
+        Reading::of(&chosen(0.5, "something_else", 0.8))
+            .interjection
+            .is_none()
+    );
+}
+
+#[test]
+fn reading_between_the_correction_edges_still_keeps_the_interjection_kind() {
+    let asked = chosen(0.5, "progress", 0.9);
+    let reading = Reading::of(&asked);
+    assert!(reading.ask.is_none());
+    assert_eq!(reading.applied(), "passed");
+    let composed = reading.json(&asked);
+    assert_eq!(composed["score"], 0.5);
+    assert_eq!(composed[KIND], "progress");
+}
+
+#[test]
+fn reading_of_a_v1_answer_applies_and_records_what_it_did_before() {
+    for (p, applied, score) in [
+        (0.9, "warned", 0.9),
+        (0.1, "passed", 0.9),
+        (0.5, "none", 0.5),
+    ] {
+        let reading = Reading::of(&answered(p));
+        assert_eq!(reading.applied(), applied, "{p}");
+        assert!(reading.interjection.is_none());
+        assert_eq!(reading.json(&answered(p))["score"], score, "{p}");
+    }
+}
+
+#[test]
+fn reading_of_a_failed_ask_is_empty() {
+    assert_eq!(
+        Reading::of(&Asked::failed_with("timeout")),
+        Reading::default()
+    );
 }

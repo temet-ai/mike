@@ -316,6 +316,10 @@ async fn pending_header_for_each_kind_is_the_label_then_the_item_or_session_name
         header_of(&sources, "thread"),
         ["thread: Release coordination"]
     );
+    assert_eq!(
+        header_of(&sources, "work_thread"),
+        [format!("work_thread: {}", seeded.slug)]
+    );
     let entries = header_of(&sources, "thread_entry");
     assert!(!entries.is_empty());
     assert!(
@@ -346,7 +350,7 @@ async fn pending_header_label_equals_the_reranker_label_of_the_same_search_item(
         );
         kinds.insert(source.source_kind.as_str());
     }
-    assert_eq!(kinds.len(), 11, "{kinds:?}");
+    assert_eq!(kinds.len(), 12, "{kinds:?}");
     seeded.db.cleanup().await
 }
 

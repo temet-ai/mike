@@ -369,7 +369,7 @@ async fn refused_limiter_does_not_consume_durable_proposer_allowance() -> anyhow
     .await?;
     let mut candidates =
         crate::lesson_proposer::select::select_candidates(&fx.handle, &settings).await?;
-    candidates.sort_by_key(|c| c.verdict_id);
+    candidates.sort_by_key(|c| c.source.id());
     assert_eq!(candidates.len(), 2);
     let first = correction_input(super::SESSION, &candidates[0])?;
     let second = correction_input(super::OTHER_SESSION, &candidates[1])?;
@@ -421,7 +421,7 @@ fn correction_input(
 ) -> anyhow::Result<Input> {
     use crate::scoped_work::{ActorId, Executor, SubjectRef, WorkClaim, WorkKey};
     let now = chrono::Utc::now();
-    let verdict = candidate.verdict_id;
+    let verdict = candidate.source.id();
     Ok(Input {
         claim: WorkClaim {
             id: verdict,

@@ -2,6 +2,7 @@ use crate::store::persistence::dossier_repo::DossierPersist as _;
 use crate::store::persistence::steerer_repo::SteererPersist as _;
 pub mod call;
 pub mod demotion;
+pub mod wilson;
 
 use chrono::{Duration, Utc};
 use serde::Serialize;

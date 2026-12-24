@@ -225,7 +225,7 @@ export function classifySubKind(inner: string): ReminderSubKind {
 	return { family: 'catchall' };
 }
 
-const CONTENTS_OF_RE = /^Contents of (.+?)(?: \((.*?)\))?:\s*$/gm;
+const CONTENTS_OF_RE = /^Contents of (.+?)(?: \(([^()\n]*)\))?:\s*$/gm;
 const HARNESS_H1_RE = /^#\s+([a-zA-Z][a-zA-Z0-9_]*)\s*$/gm;
 
 function bucketFromTagline(tagline: string, path: string): ClaudeMdBucket {

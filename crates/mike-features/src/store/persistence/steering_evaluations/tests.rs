@@ -1,4 +1,6 @@
-use super::{EvaluationMode, EvaluationVerdict, NewEvaluation};
+use super::{
+    EvaluationFilter, EvaluationListRow, EvaluationMode, EvaluationVerdict, NewEvaluation,
+};
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::steerer_repo::SteererPersist as _;
 use crate::store::persistence::test_support::{self, TestDbHandle};
@@ -10,7 +12,7 @@ struct Fixture {
     session: String,
     session_db_id: i64,
     turn_id: i64,
-    verifier_id: i64,
+    steerer_id: i64,
 }
 
 async fn fixture() -> anyhow::Result<Option<Fixture>> {
@@ -36,8 +38,8 @@ async fn fixture() -> anyhow::Result<Option<Fixture>> {
     .bind(&session)
     .fetch_one(&pool)
     .await?;
-    let verifier_id: i64 =
-        sqlx::query_scalar("SELECT id FROM steering.steerers WHERE kind = 'verifier' LIMIT 1")
+    let steerer_id: i64 =
+        sqlx::query_scalar("SELECT id FROM steering.steerers WHERE name = 'refocus'")
             .fetch_one(&pool)
             .await?;
     Ok(Some(Fixture {
@@ -47,13 +49,13 @@ async fn fixture() -> anyhow::Result<Option<Fixture>> {
         session,
         session_db_id,
         turn_id,
-        verifier_id,
+        steerer_id,
     }))
 }
 
 fn new_evaluation(f: &Fixture) -> NewEvaluation<'static> {
     NewEvaluation {
-        steerer_id: f.verifier_id,
+        steerer_id: f.steerer_id,
         session_id: f.session_db_id,
         operator_turn_id: f.turn_id,
         mode: EvaluationMode::Live,
@@ -61,6 +63,18 @@ fn new_evaluation(f: &Fixture) -> NewEvaluation<'static> {
         trigger_point: Some("turn_end"),
         trigger_request_id: None,
     }
+}
+
+async fn only_evaluation(f: &Fixture) -> anyhow::Result<EvaluationListRow> {
+    let filter = EvaluationFilter {
+        session_uuid: f.session.parse()?,
+        limit: 2,
+        ..EvaluationFilter::default()
+    };
+    let (mut rows, total) = f.handle.steerer().list_session_evaluations(&filter).await?;
+    anyhow::ensure!(total == 1, "one evaluation was recorded, found {total}");
+    rows.pop()
+        .ok_or_else(|| anyhow::anyhow!("the evaluation is missing from its own page"))
 }
 
 async fn verdict_columns(
@@ -85,14 +99,7 @@ async fn dispatched_then_resolved_pass_round_trip() -> anyhow::Result<()> {
         .steerer()
         .insert_evaluation_dispatched(&new_evaluation(&f))
         .await?;
-    let Some(mid) = f
-        .handle
-        .steerer()
-        .get_latest_evaluation_for_session(f.session.parse()?, "verifier")
-        .await?
-    else {
-        anyhow::bail!("a dispatched row must be visible before resolution");
-    };
+    let mid = only_evaluation(&f).await?;
     assert_eq!(mid.uuid, eval_uuid);
     assert_eq!(mid.status, "dispatched");
     assert!(
@@ -101,14 +108,7 @@ async fn dispatched_then_resolved_pass_round_trip() -> anyhow::Result<()> {
             .resolve_evaluation(eval_uuid, false, None, None)
             .await?
     );
-    let Some(resolved) = f
-        .handle
-        .steerer()
-        .get_latest_evaluation_for_session(f.session.parse()?, "verifier")
-        .await?
-    else {
-        anyhow::bail!("the resolved row must still be the latest evaluation");
-    };
+    let resolved = only_evaluation(&f).await?;
     assert_eq!(resolved.status, "resolved_pass");
     assert!(resolved.resolved_at.is_some());
     f.pool.close().await;
@@ -174,46 +174,6 @@ async fn resolved_pass_with_no_verdict_records_that_nothing_was_judged() -> anyh
         reason.as_deref(),
         Some("not judged: the caller recorded no judgement")
     );
-    f.pool.close().await;
-    f.db.cleanup().await?;
-    Ok(())
-}
-
-#[tokio::test]
-async fn shadow_rows_are_not_the_validation_status() -> anyhow::Result<()> {
-    let Some(f) = fixture().await? else {
-        return Ok(());
-    };
-    let shadow = NewEvaluation {
-        mode: EvaluationMode::Shadow,
-        ..new_evaluation(&f)
-    };
-    f.handle
-        .steerer()
-        .insert_evaluation_dispatched(&shadow)
-        .await?;
-    let found = f
-        .handle
-        .steerer()
-        .get_latest_evaluation_for_session(f.session.parse()?, "verifier")
-        .await?;
-    assert!(found.is_none());
-    f.pool.close().await;
-    f.db.cleanup().await?;
-    Ok(())
-}
-
-#[tokio::test]
-async fn no_evaluation_history_returns_none() -> anyhow::Result<()> {
-    let Some(f) = fixture().await? else {
-        return Ok(());
-    };
-    let found = f
-        .handle
-        .steerer()
-        .get_latest_evaluation_for_session(f.session.parse()?, "verifier")
-        .await?;
-    assert!(found.is_none());
     f.pool.close().await;
     f.db.cleanup().await?;
     Ok(())

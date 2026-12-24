@@ -199,11 +199,12 @@ Do not expect that release to show these controls. On a build that includes them
    completion receipt either. If the panel says **not refreshed since**, its retained
    rows may be stale; restore the connection and refresh before drawing conclusions
    or requesting another run.
-4. For **failing**, **overdue** or **never run**, read the detail before acting. It may
+4. For **failing**, **late** or **never ran**, read the detail before acting. It may
    explain a failed command, a missed window while mike was stopped, or no recorded
-   run yet. Check the proxy log for `scheduled_jobs` around that time. An **ok** row
-   can still report an alarm with a nonzero exit code: some jobs completed their report
-   but found something requiring attention. Read the alarm and output, not just the badge.
+   run yet. Check the proxy log for `scheduled_jobs` around that time. **raised an alarm**
+   is not a failure: the job did its work and found something that needs you. The link
+   under it opens what the alarm is about, such as a generated file edited by hand;
+   expand the row for every alarm of that run.
 
 **Run now is real work, not a preview.** Depending on the job it can write project files,
 change settings, run tests or call a model provider. Read the description and settings

@@ -6,6 +6,9 @@ rust-version.workspace = true
 license.workspace = true
 publish = false
 description = "The proxy features, runtime, launch, fleet, knowledge, steering, eval and lessons of mike (crate split S1, docs/adr/0002-split-crate-mike.md)."
+# sqlx names a query's file to the compiler only when the query returns columns. This writes a digest
+# of all query files for src/lib.rs to include, so a changed INSERT or UPDATE is not left out of a build.
+build = "../query_files.rs"
 
 [lib]
 name = "mike_features"
@@ -51,7 +54,6 @@ libc = "0.2"
 rustix = { version = "1.1.6", features = ["process", "fs"] }
 metrics = "0.24"
 metrics-exporter-prometheus = { version = "0.18", default-features = false }
-mike-code = { path = "../mike-code" }
 mike-codex = { path = "../mike-codex" }
 # Embeds the built SvelteKit SPA (`frontend/build/`) into the binary for
 # the third (SPA) bind — see `src/spa.rs` and `build.rs`. Only `mike`
@@ -90,13 +92,14 @@ tracing-subscriber = { workspace = true, features = ["json"] }
 uuid = { workspace = true }
 
 [dev-dependencies]
+proc-macro2 = { version = "1", features = ["proc-macro"] }  # not used: shared with macros, see scripts/lint-rust-one-build
 async-compression = { workspace = true }
 mike-base = { path = "../mike-base", features = ["test-seams"] }
+mike-code = { path = "../mike-code", features = ["test-seams"] }
 mike-runtime = { path = "../mike-runtime", features = ["test-seams"] }
 mike-launch = { path = "../mike-launch", features = ["test-seams"] }
 mike-knowledge = { path = "../mike-knowledge", features = ["test-seams"] }
 futures = "0.3"
-insta = { version = "1", features = ["json"] }
 proptest = "1"
 proptest-derive = "0.9"
 serial_test = { version = "4", default-features = false }

@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use super::check::MODEL_NAME;
 use super::install::{LLAMA_VERSION, SOCKET_UNIT};
+use crate::config::load::redact_url;
 use crate::tui::screens::setup::panel::{Choice, Input, Panel};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -78,9 +79,9 @@ fn found_lines(inputs: &RerankInputs) -> Vec<String> {
         lines.extend(install_lines(inputs));
     }
     lines.push(match &inputs.current {
-        Some(c) if c.enabled => format!("Reranking is on: {}", c.url),
+        Some(c) if c.enabled => format!("Reranking is on: {}", redact_url(&c.url)),
         Some(c) if c.url.is_empty() => "Reranking is off".to_string(),
-        Some(c) => format!("Reranking is off (address {})", c.url),
+        Some(c) => format!("Reranking is off (address {})", redact_url(&c.url)),
         None => "The proxy did not answer, so its current setting is unknown".to_string(),
     });
     lines

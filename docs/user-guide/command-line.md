@@ -30,7 +30,7 @@ For Codex, use [the Codex launch path](codex.md#connect-codex), not `mike claude
 |---|---|
 | `mike service install [--dry-run]` | Writes the two service definitions, starts both, and checks that mike answers. On Linux they are systemd user units named `mike.service` and `mike-forward.service`. On macOS they are launchd agents named `ai.temet.mike.proxy` and `ai.temet.mike.forward`. Running it again changes nothing unless a definition would differ. |
 | `mike service status` | Shows whether each service is installed, loaded and running. Exits 1 when either is down. |
-| `mike service restart [--dry-run]` | Restarts both. Run it after you upgrade mike. |
+| `mike service restart [--dry-run]` | Restarts both. Run it after you upgrade mike. On macOS it can take up to 100 seconds while the old mike finishes its work; it says so while it waits. Exits 1 and says what to do when mike is not running afterwards. If it says that launchd ends mike too early, run `mike service install` once. |
 | `mike service uninstall [--dry-run]` | Stops both and removes the definitions, only when they carry the comment `Managed by mike service install`. A file you wrote yourself at the same path is left alone. Logs are kept. |
 
 `--dry-run` prints what would be written and run, and changes nothing. Install refuses to run while a development stack is running. On Linux, user services stop when you log out unless you run `sudo loginctl enable-linger $USER` once; mike never runs `sudo` for you.
@@ -57,7 +57,7 @@ Flags worth knowing:
 | `--database-url-file <FILE>` | `mike setup --mode existing` | A file only you can read, holding the database address. mike does not accept passwords as command-line arguments. |
 | `--port <PORT>` | `mike setup --mode docker` | Port for the database on your machine. Default 6666. |
 | `--image <IMAGE>` | `mike setup --mode docker` | A different database image, pinned by digest. It must run PostgreSQL 19. |
-| `--shell` | `mike print-config` | Prints the settings as shell exports. Credentials and database addresses are left out. |
+| `--shell` | `mike print-config` | Prints the settings as shell exports. Keys and database addresses are left out; the address of another service is printed as it is set, with its user and password if it has them. |
 | `--paths` | `mike print-config` | Prints the configuration, data, state and log folders as JSON, without contacting any service. |
 
 ### The database
@@ -144,12 +144,12 @@ The sidecar lets Claude Code's Remote Control traffic be captured, and keeps Cla
 
 | Command | What it does |
 |---|---|
-| `mike wright pair [--open]` | Prints the address of the [Wright page](pages.md#system) with the operator token that pairs a browser, so that browser can post in the conversation with Wright and undo its actions. `--open` also opens the address in your browser. The token is created on first use. The printed URL is a credential, not a shareable page link; see [pairing precautions](settings.md#pair-only-your-own-browser). |
+| `mike wright pair [--open]` | Shows the address of the [Wright page](pages.md#system) with the operator token that pairs a browser, so that browser can post in the conversation with Wright and undo its actions. `--open` opens the address in your browser and does not show it. Without it the address appears in your terminal only: it is never written to a pipe or a file, and without a terminal the command stops. The token is created on first use. The address is a credential, not a shareable page link; see [pairing precautions](settings.md#pair-only-your-own-browser). |
 | `mike decisions export [--since <TIME>] [--point <POINT>] [--with-outcomes] [--out <FILE>]` | Writes the recorded answers of the small decision model, one per line, to a file or to the terminal. See [Decisions](decisions.md). |
 | `mike decisions loop [--force]` | Runs the daily review of those answers and prints its report. It does nothing when a run finished in the last 24 hours, unless you pass `--force`. |
 | `mike decisions ask <STATE> <QUESTIONS>` | Puts a set of questions, read from two JSON files, to the decision model and prints its answers. Needs the provider key described on the Decisions page. |
 | `mike decisions replay --point <POINT> --out <FILE> [--limit <N>] [--since <TIME>]` | Re-runs a supported decision point on historical evidence using the current question set, and writes new answers to a file. Calls the model again; this is not an offline log read or proof of live accuracy. See [replay limits](decisions.md#replay-without-overclaiming). |
-| `mike decisions import-replay --kind <precheck\|seat\|replay> <FILE>` | Loads answers from a replay file into the database. |
+| `mike decisions import-replay --kind <seat\|replay> <FILE>` | Loads answers from a replay file into the database. |
 | `mike structural wiring [--range <A..B>] [--json] [--rules <FILE>] [--fail-on <KIND>]` | Run inside a git checkout. Lists code that nothing calls, registers or reads. With `--range`, lists only what the second commit adds. `--rules` names a different rules file; by default it uses `.mike/structural/wiring.yml` in the repository. `--fail-on` makes the command exit with an error when it lists a finding of that kind: `pub_fn_no_caller`, `stage_unregistered`, `worker_unspawned`, `setting_unread` or `route_unconsumed`. Give it once for each kind. |
 
 ## Remove mike
@@ -186,13 +186,15 @@ prove your service runs that build.
 | Commands | When you would need one |
 |---|---|
 | `backfill-session-prompts`, `backfill-predecessors`, `backfill-flow-admission`, `backfill-tool-definitions`, `backfill-request-envelopes`, `backfill-request-system-prompts`, `backfill-lesson-injections`, `backfill-sent-content`, `origin-backfill` | After an upgrade adds something mike shows about older captures, to fill it in for sessions captured earlier. Several take `--from`, `--to` and `--batch-size` to work in pieces. |
+| `interjections-backfill --from <TIME> [--execute]` | To list what you typed into sessions a program had started before mike recorded it. Without `--execute` it prints how many it found. `--execute` stores them and makes one model call for each, which costs money. |
+| `finish-check-lessons [--limit <N>] [--texts] [--json] [--sessions <FILE>]` | To see which lessons mike would draw from what your sessions found they had left out when they were held before stopping. It reads the last 30 days, writes nothing, and makes up to two model calls for each find, which costs money and is not held back by the hourly call limit: start with a small `--limit`. `--texts` prints the whole of each find. Finds are numbered; `--sessions` writes which session each number is from to a new file. |
 | `reclassify-system-prompts`, `repair-session-prompts`, `restamp-sidecar-origins`, `demote-duplicate-first-turns` | To correct how older captures were labelled. |
 | `compact-request-bodies`, `repair-repeated-messages`, `reclaim-space --table <TABLE>`, `sweep-orphaned-messages`, `forget-retracted-migrations` | To free disk space or tidy the database. `compact-request-bodies` leaves sessions idle for under 14 days alone by default (`--min-idle-days`) and needs `--execute`. |
 | `resolve-session-projects [--execute]`, `resolve-session-projects --rule replace [--execute]` | To give this machine's captured sessions without a project the project their folder belongs to. With `--rule replace`, to move this machine's sessions whose recorded location is not the one mike would choose for their folder today. This repairs sessions placed before an upgrade; when you add a checkout later, mike moves the sessions under it by itself. Each works only on sessions of the machine it runs on, so run it on each machine. It prints counts and examples; `--execute` writes them. |
 | `learning promote [--dry-run]` | To decide now how each accepted lesson reaches its project and write the standing ones to `.claude/rules/mike-lessons.md` in the checkout. The scheduled `learning_promote` job runs it hourly overnight; `--dry-run` reports without persistent promotion writes, but can still call the configured embedding service for coverage. It exits 1 when a generated file was edited by hand and was left alone. |
 | `learning-audit [--weekly] [--end <TIME>] [--output <FOLDER>]` | To write the learning audit report now. It reads the database and makes no model call; `--weekly` audits the last complete Monday-to-Monday week UTC, and the default folder is `artifacts/learning-audit` in a checkout. |
 | `detect-lesson-relations [--project <PROJECT>]` | To compare stored lessons on demand. It sends lesson text to a model; see [Privacy](privacy.md). |
-| `eval`, `semantic`, `guard`, `steer-questions`, `directives`, `verifier-replay`, `dossier-backfill`, `dossier-parity`, `dossier-render`, `export-analysis-corpus --out <FOLDER>`, `discover` | Measurement and research tools for tuning the judge and steerers. `verifier-replay` and the `--execute` forms can call a model and spend money: `verifier-replay` stops starting new items at 15 USD unless you pass `--max-usd`. Ordinary use never needs them. |
+| `eval`, `semantic`, `directives`, `dossier-backfill`, `dossier-parity`, `dossier-render`, `export-analysis-corpus --out <FOLDER>`, `discover` | Measurement and research tools for tuning the judge and steerers. `eval run` and the `--execute` forms can call a model and spend money; `eval run` stops at 1 USD unless you pass `--max-usd`. Ordinary use never needs them. |
 
 ## What it looks like when something is off
 

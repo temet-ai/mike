@@ -12,7 +12,7 @@ fn isolated_home() -> anyhow::Result<tempfile::TempDir> {
 }
 
 fn setup(home: &Path, args: &[&str]) -> anyhow::Result<Output> {
-    Ok(Command::new(env!("CARGO_BIN_EXE_mike"))
+    Ok(Command::new(crate::mike_program::mike_program()?)
         .env_clear()
         .env("HOME", home)
         .env("XDG_CONFIG_HOME", home.join("config"))
@@ -117,7 +117,7 @@ fn database_provision_rejects_conflicting_modes_before_docker_or_config_changes(
         let previous = "persist_enabled = false\ndb_fallback_enabled = true\n";
         let config = home.path().join("config.toml");
         std::fs::write(&config, previous)?;
-        let output = Command::new(env!("CARGO_BIN_EXE_mike"))
+        let output = Command::new(crate::mike_program::mike_program()?)
             .env_clear()
             .env("PATH", "")
             .env("HOME", home.path())

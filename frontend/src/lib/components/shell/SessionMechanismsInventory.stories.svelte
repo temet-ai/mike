@@ -13,16 +13,15 @@
 	const STEERERS: SteererRow[] = [
 		{
 			steerer_id: 1,
-			display_name: 'VerifierSteerer',
-			name: 'verifier',
+			display_name: 'Monitor over sleep',
+			name: 'monitor-over-sleep',
 			description:
-				'Watches for completion claims ("done", "fixed", "should work") when the evidence — ' +
-				'test runs, committed files, build output — is absent from the same turn. ' +
-				'Fires a redirect nudge on the next turn.',
+				'Watches for a session that waits on a job with a sleep loop. ' +
+				'Fires a redirect nudge on the next turn to wait with Monitor instead.',
 			authority: 'redirect',
 			mode: 'augment',
 			model: 'claude-haiku-4-5-20251001',
-			kind: 'verifier',
+			kind: 'refocus',
 			enabled: true,
 			enrolment_required: false,
 			enrolment: null,
@@ -70,8 +69,8 @@
 
 	const GRADERS: GraderRow[] = [
 		{
-			grader_name: 'verifier_grader',
-			display_name: 'VerifierGrader',
+			grader_name: 'turn_judge',
+			display_name: 'Turn judge',
 			enabled: true,
 			this_session: { turns_graded: 3, corrections: 1, accepted: 2 }
 		}
@@ -117,13 +116,6 @@
 			enabled: true,
 			hit_count: 0,
 			is_intercept: true
-		},
-		{
-			analyzer_name: 'verifier_analysis',
-			display_name: 'Verifier (→ VerifierGrader)',
-			enabled: false,
-			hit_count: 0,
-			is_intercept: false
 		}
 	];
 
@@ -131,7 +123,6 @@
 
 	const onEnrol = fn();
 	const onDisenrol = fn();
-	const onToggleSteerer = fn();
 
 	const { Story } = defineMeta({
 		title: 'Shell/SessionMechanismsInventory',
@@ -182,18 +173,12 @@
 		await expect(steerersBody).not.toBeNull();
 		await expect(steerersBody!.getAttribute('aria-hidden')).toBe('false');
 
-		const fdRow = canvasElement.querySelector('.smi-row--verifier');
-		await expect(fdRow).not.toBeNull();
-		await expect(fdRow!.querySelector('.smi-fd-badge')).not.toBeNull();
-		const globalToggle = fdRow!.querySelector('.smi-global-toggle') as HTMLButtonElement | null;
-		await expect(globalToggle).not.toBeNull();
-		await expect(globalToggle!.getAttribute('aria-checked')).toBe('true');
-		const fdCounts = fdRow!.querySelector('.smi-fd-counts');
-		await expect(fdCounts).not.toBeNull();
-		await expect(fdCounts!.textContent).toContain('3');
-		await expect(fdCounts!.textContent).toContain('2');
-		await expect(fdRow!.querySelector('.smi-enrol-btn')).toBeNull();
-		await expect(fdRow!.querySelector('.smi-disenrol-btn')).toBeNull();
+		const autoRow = canvasElement.querySelector('.smi-row--auto');
+		await expect(autoRow).not.toBeNull();
+		await expect(autoRow!.querySelector('.smi-auto-badge')).not.toBeNull();
+		await expect(autoRow!.querySelector('.smi-activity')!.textContent).toContain('1 fired');
+		await expect(autoRow!.querySelector('.smi-enrol-btn')).toBeNull();
+		await expect(autoRow!.querySelector('.smi-disenrol-btn')).toBeNull();
 
 		const enrolledRow = canvasElement.querySelector('.smi-row--enrolled');
 		await expect(enrolledRow).not.toBeNull();
@@ -218,13 +203,7 @@
 		for (const btn of allActionBtns) {
 			await expect(btn.disabled).toBe(true);
 		}
-		const globalToggleAfterFlip = canvasElement.querySelector(
-			'.smi-global-toggle'
-		) as HTMLButtonElement | null;
-		await expect(globalToggleAfterFlip).not.toBeNull();
-		await expect(globalToggleAfterFlip!.disabled).toBe(false);
-
-		const allSteererRows = canvasElement.querySelectorAll('.smi-row--verifier, .smi-row--enrolled');
+		const allSteererRows = canvasElement.querySelectorAll('.smi-row--auto, .smi-row--enrolled');
 		await expect(allSteererRows.length).toBe(3);
 
 		const graderBtn = canvasElement.querySelector(
@@ -253,14 +232,14 @@
 		);
 		await expect(analyzersBody!.getAttribute('aria-hidden')).toBe('false');
 		const analyzerRows = canvasElement.querySelectorAll('.smi-analyzer-row');
-		await expect(analyzerRows.length).toBe(4);
+		await expect(analyzerRows.length).toBe(3);
 
 		const addSteererLink = canvasElement.querySelector('.smi-section-add');
 		await expect(addSteererLink).not.toBeNull();
 		await expect(addSteererLink!.textContent?.trim()).toContain('Add steerer');
 
 		const migratedChips = canvasElement.querySelectorAll(
-			'.smi-badge, .smi-fd-badge, .smi-auto-badge, .smi-enrolled-chip, .smi-chip, .smi-on-chip, .smi-rule-tag'
+			'.smi-badge, .smi-auto-badge, .smi-enrolled-chip, .smi-chip, .smi-on-chip, .smi-rule-tag'
 		);
 		await expect(migratedChips.length).toBeGreaterThan(0);
 		for (const chip of migratedChips) {
@@ -305,8 +284,6 @@
 			{sessionActive}
 			{onEnrol}
 			{onDisenrol}
-			{onToggleSteerer}
-			verifierCounts={{ fired: 3, delivered: 2 }}
 			topOpen={true}
 		/>
 	{/snippet}
@@ -360,8 +337,6 @@
 					sessionActive={true}
 					{onEnrol}
 					{onDisenrol}
-					{onToggleSteerer}
-					verifierCounts={{ fired: 3, delivered: 2 }}
 					topOpen={false}
 				/>
 
@@ -393,8 +368,6 @@
 					sessionActive={true}
 					{onEnrol}
 					{onDisenrol}
-					{onToggleSteerer}
-					verifierCounts={{ fired: 3, delivered: 2 }}
 					topOpen={true}
 				/>
 

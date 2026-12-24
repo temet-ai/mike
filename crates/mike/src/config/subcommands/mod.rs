@@ -20,9 +20,9 @@ mod dossier_render;
 mod dossier_render_parity;
 mod envelopes;
 pub mod eval;
-mod guard_precheck_replay;
-mod guard_report;
+mod finish_check_lessons;
 mod import_dotenv;
+mod interjections_backfill;
 mod learning;
 mod learning_audit;
 mod lesson_injections;
@@ -41,12 +41,10 @@ mod semantic_backtest;
 mod sent_content;
 mod session_projects;
 mod sidecar_origins;
-mod steer_questions;
 mod sweep;
 mod system_prompt_identity;
 mod tool_definitions;
-mod verifier_replay;
-mod verifier_replay_thread;
+pub mod typed_prompts_backfill;
 
 pub(super) use args::*;
 
@@ -73,7 +71,6 @@ pub enum ConfigCommand {
     ForgetRetractedMigrations,
     SweepOrphanedMessages(SweepOrphanedMessagesArgs),
     RepairRepeatedMessages(RepairRepeatedMessagesArgs),
-    VerifierReplay(VerifierReplayArgs),
     DossierBackfill(DossierBackfillArgs),
     DossierParity(DossierParityArgs),
     DossierRender(DossierRenderArgs),
@@ -82,11 +79,7 @@ pub enum ConfigCommand {
     #[command(subcommand)]
     Semantic(semantic::SemanticCommand),
     #[command(subcommand)]
-    Guard(guard_report::GuardCommand),
-    #[command(subcommand)]
     Decisions(decisions::DecisionsCommand),
-    #[command(subcommand)]
-    SteerQuestions(steer_questions::SteerQuestionsCommand),
     #[command(subcommand)]
     Directives(directives::DirectivesCommand),
     #[command(subcommand)]
@@ -95,6 +88,8 @@ pub enum ConfigCommand {
     #[command(subcommand)]
     Machine(machine::MachineCommand),
     OriginBackfill(OriginBackfillArgs),
+    InterjectionsBackfill(InterjectionsBackfillArgs),
+    FinishCheckLessons(FinishCheckLessonsArgs),
     ResolveSessionProjects(session_projects::ResolveSessionProjectsArgs),
 }
 
@@ -159,7 +154,6 @@ async fn run_maintenance_command(cmd: ConfigCommand, cli: CliOverrides) -> Resul
         ConfigCommand::RepairRepeatedMessages(args) => {
             repair_repeated_messages::repair_repeated_messages(args, cli).await
         }
-        ConfigCommand::VerifierReplay(args) => verifier_replay::verifier_replay(args, cli).await,
         cmd => run_judgement_command(cmd, cli).await,
     }
 }
@@ -171,9 +165,7 @@ async fn run_judgement_command(cmd: ConfigCommand, cli: CliOverrides) -> Result<
         ConfigCommand::DossierRender(args) => dossier_render::dossier_render(args, cli).await,
         ConfigCommand::Eval(command) => eval::run(command, cli).await,
         ConfigCommand::Semantic(command) => semantic::run(command, cli).await,
-        ConfigCommand::Guard(command) => guard_report::run(command, cli).await,
         ConfigCommand::Decisions(command) => decisions::run(command, cli).await,
-        ConfigCommand::SteerQuestions(command) => steer_questions::run(command, cli).await,
         ConfigCommand::Directives(command) => directives::run(command, cli).await,
         ConfigCommand::Learning(command) => learning::run(command, cli).await,
         ConfigCommand::LearningAudit(args) => learning_audit::learning_audit(args, cli).await,
@@ -185,6 +177,12 @@ async fn run_machine_command(cmd: ConfigCommand, cli: CliOverrides) -> Result<()
     match cmd {
         ConfigCommand::Machine(command) => machine::run(command, cli).await,
         ConfigCommand::OriginBackfill(args) => origin_backfill::origin_backfill(args, cli).await,
+        ConfigCommand::InterjectionsBackfill(args) => {
+            interjections_backfill::interjections_backfill(args, cli).await
+        }
+        ConfigCommand::FinishCheckLessons(args) => {
+            finish_check_lessons::finish_check_lessons(args, cli).await
+        }
         ConfigCommand::ResolveSessionProjects(args) => {
             session_projects::resolve_session_projects(args, cli).await
         }
@@ -349,70 +347,6 @@ mod tests {
             anyhow::bail!("expected DossierBackfill variant");
         };
         assert!(dossier_backfill::BackfillOptions::from_args(&args).is_err());
-        Ok(())
-    }
-
-    #[test]
-    fn verifier_replay_defaults_to_dry_run() -> Result<()> {
-        let cli = TestCli::try_parse_from(["mike", "verifier-replay", "--set", "items.jsonl"])?;
-        let ConfigCommand::VerifierReplay(args) = cli.command else {
-            anyhow::bail!("expected VerifierReplay variant");
-        };
-        assert!(!args.execute, "default must be dry-run — no --execute flag");
-        assert_eq!(args.arm, "verifier-input-v1");
-        assert_eq!(args.max_usd, DEFAULT_REPLAY_MAX_USD);
-        Ok(())
-    }
-
-    #[test]
-    fn verifier_replay_execute_requires_an_output_file() {
-        let result = TestCli::try_parse_from([
-            "mike",
-            "verifier-replay",
-            "--set",
-            "items.jsonl",
-            "--execute",
-        ]);
-        assert!(result.is_err());
-    }
-
-    #[test]
-    fn verifier_replay_rejects_an_unknown_arm() {
-        let result = TestCli::try_parse_from([
-            "mike",
-            "verifier-replay",
-            "--set",
-            "items.jsonl",
-            "--arm",
-            "verifier-input-v9",
-        ]);
-        assert!(result.is_err());
-    }
-
-    #[test]
-    fn verifier_replay_parity_mode_excludes_execute_and_a_set() -> Result<()> {
-        let parity = TestCli::try_parse_from([
-            "mike",
-            "verifier-replay",
-            "--parity-recorded",
-            "recorded.jsonl",
-            "--out",
-            "parity.json",
-        ])?;
-        assert!(matches!(parity.command, ConfigCommand::VerifierReplay(_)));
-        let with_set = TestCli::try_parse_from([
-            "mike",
-            "verifier-replay",
-            "--parity-recorded",
-            "recorded.jsonl",
-            "--out",
-            "parity.json",
-            "--set",
-            "items.jsonl",
-        ]);
-        assert!(with_set.is_err());
-        let neither = TestCli::try_parse_from(["mike", "verifier-replay"]);
-        assert!(neither.is_err());
         Ok(())
     }
 }

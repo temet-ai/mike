@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use uuid::Uuid;
 
-use super::{Rig, TICK, age_lease, beat_now, can, gate, uuid_of};
+use super::{RERANKS, Rig, TICK, age_lease, beat_now, can, gate, uuid_of};
 use crate::machine_state::Capability;
 use crate::worker_roles;
 
@@ -11,7 +11,7 @@ async fn holder_on_down_machine_does_not_make_others_wait() -> anyhow::Result<()
     let Some(rig) = Rig::boot().await? else {
         return Ok(());
     };
-    let role = &worker_roles::RERANK_NIGHTLY;
+    let role = &RERANKS;
     let long = Duration::from_secs(3600);
     let dead = rig.machine("dead").await?;
     let alive = rig.machine("alive").await?;
@@ -40,7 +40,7 @@ async fn holder_with_late_beat_under_180s_keeps_lease() -> anyhow::Result<()> {
     let Some(rig) = Rig::boot().await? else {
         return Ok(());
     };
-    let role = &worker_roles::RERANK_NIGHTLY;
+    let role = &RERANKS;
     let long = Duration::from_secs(3600);
     let late = rig.machine("late").await?;
     can(&late, &[(Capability::RerankerEndpoint, true)]).await?;
@@ -140,7 +140,7 @@ async fn old_build_holder_keeps_lease_timeout() -> anyhow::Result<()> {
     let Some(rig) = Rig::boot().await? else {
         return Ok(());
     };
-    let role = &worker_roles::RERANK_NIGHTLY;
+    let role = &RERANKS;
     let long = Duration::from_secs(3600);
     let old = Uuid::new_v4();
     sqlx::query("INSERT INTO projects.machines (machine_uuid, name) VALUES ($1, 'old-build')")

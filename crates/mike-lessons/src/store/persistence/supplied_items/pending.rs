@@ -17,7 +17,7 @@ struct PendingRow {
     turn_id: i64,
     prompt_kind: String,
     user_prompt: Option<String>,
-    final_assistant_text: Option<String>,
+    final_reply: Option<String>,
     tools_used: Option<Vec<String>>,
     files_touched: Option<Vec<String>>,
     reaction: Option<String>,
@@ -40,9 +40,9 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
             supplied_since,
             closed_before,
             &sessions.kinds,
-            sessions.active_since,
             sessions.judgment_rubric.as_deref(),
             sessions.now,
+            &sessions.left_alone,
         )
         .fetch_all(self.pool())
         .await?;
@@ -77,12 +77,24 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
             .collect();
         span_turns.sort_unstable();
         span_turns.dedup();
+        let (topics, last_turns): (Vec<i64>, Vec<i64>) = rows
+            .iter()
+            .filter(|r| r.item_kind == "topic")
+            .map(|r| {
+                let last = r.span_turn_ids.iter().copied().max();
+                (r.id, last.map_or(r.turn_id, |last| last.max(r.turn_id)))
+            })
+            .unzip();
+        let mut recalls = self.topic_recalls(&topics, &last_turns).await?;
         let spans = self.supply_spans(&supplied_turns, &span_turns).await?;
+        let items: Vec<i64> = rows.iter().map(|r| r.id).collect();
+        let mut thread_calls = self.card_thread_calls(&items).await?;
         Ok(rows
             .into_iter()
             .map(|r| PendingVerdict {
                 supplied_tool_calls: spans.calls_of(r.turn_id),
                 span: spans.span(&r.span_turn_ids),
+                thread_call: thread_calls.remove(&r.id),
                 item_id: r.id,
                 supplied_at: r.supplied_at,
                 source_revision: r.source_revision,
@@ -94,11 +106,12 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                 turn_id: r.turn_id,
                 asker: asker_of(&r.prompt_kind),
                 user_prompt: r.user_prompt,
-                final_assistant_text: r.final_assistant_text,
+                final_reply: r.final_reply,
                 tools_used: r.tools_used.unwrap_or_default(),
                 files_touched: r.files_touched.unwrap_or_default(),
                 reaction: r.reaction,
                 next_message: r.next_message,
+                topic: recalls.remove(&r.id),
             })
             .collect())
     }

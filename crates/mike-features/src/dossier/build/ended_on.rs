@@ -3,6 +3,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 pub use crate::wire::text_span::TextSpan;
+use crate::wire::text_span::conversation_ranges;
 
 pub const ENDED_ON_VERSION: &str = "ended-on-v1";
 pub const INPUT_CHARS: usize = 4000;
@@ -11,16 +12,6 @@ const WAIT_WINDOW: usize = 400;
 const NEXT_STEP_WINDOW: usize = 250;
 const HANDBACK_WINDOW: usize = 500;
 const REPORT_WINDOW: usize = 600;
-
-pub const DELIVERY_CLAIMS: [&str; 7] = [
-    "merged",
-    "deployed",
-    "pushed",
-    "installed",
-    "now works",
-    "works now",
-    "is live",
-];
 
 pub const DONE_VOCAB: [&str; 18] = [
     "done",
@@ -268,12 +259,10 @@ fn slice_chars(text: &str, start: usize, end: usize) -> &str {
 }
 
 pub fn non_sidecar_text(final_text: &str, spans: &[TextSpan]) -> NonSidecarText {
-    let total = char_len(final_text);
     let mut full = String::new();
     let mut pieces = Vec::new();
     let mut filled = 0;
-    for span in spans.iter().filter(|span| !span.is_sidecar()) {
-        let (start, end) = (span.start.min(total), span.end.min(total));
+    for (start, end) in conversation_ranges(char_len(final_text), spans) {
         let piece = slice_chars(final_text, start, end);
         let len = char_len(piece);
         pieces.push(Piece {

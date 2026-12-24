@@ -2,9 +2,12 @@ use crate::store::persistence::lessons_repo::LessonsPersist as _;
 use serde_json::json;
 
 use super::{OTHER_SESSION, fixture, no_evidence, seed_verdict, unit_embedding};
+use crate::lesson_proposer::ProposerSettings;
+use crate::lesson_proposer::write::promote_waiting;
 use crate::store::persistence::lessons::LessonInsertRow;
 use crate::store::persistence::lessons::NewLessonWrite;
 use crate::store::persistence::lessons::proposals::NewCandidateLesson;
+use crate::store::persistence::lessons::shape_apply::{RewrittenRule, ShapeRewrite};
 use crate::store::persistence::lessons::write_time::PlannedRelation;
 
 struct Pair {
@@ -46,6 +49,7 @@ async fn judge_lesson(
         .lessons()
         .create_candidate_lesson(
             NewCandidateLesson {
+                from_finds: None,
                 kind: "correction",
                 text,
                 source_turn_id: turn_id,
@@ -162,14 +166,9 @@ async fn stage_of(fx: &super::Fixture, id: i64) -> anyhow::Result<(String, Optio
     .await?)
 }
 
-#[tokio::test]
-async fn rewriting_a_judge_candidate_moves_its_evidence_to_the_first_rule() -> anyhow::Result<()> {
-    use crate::store::persistence::lessons::shape_apply::{RewrittenRule, ShapeRewrite};
-    let Some(fx) = fixture(0.9, "resolved", true).await? else {
-        return Ok(());
-    };
+async fn rewritten_in_two(fx: &super::Fixture) -> anyhow::Result<(i64, Vec<i64>)> {
     let original = judge_lesson(
-        &fx,
+        fx,
         fx.verdict_id,
         fx.turn_id,
         "Run the tests before claiming they pass.",
@@ -198,9 +197,28 @@ async fn rewriting_a_judge_candidate_moves_its_evidence_to_the_first_rule() -> a
         })
         .await?
         .unwrap_or_default();
+    Ok((original, ids))
+}
+
+#[tokio::test]
+async fn rewriting_a_judge_candidate_moves_its_evidence_to_the_first_rule_and_shows_it_with_both()
+-> anyhow::Result<()> {
+    let Some(fx) = fixture(0.9, "resolved", true).await? else {
+        return Ok(());
+    };
+    let (original, ids) = rewritten_in_two(&fx).await?;
     assert_eq!(ids.len(), 2);
     assert_eq!(fx.handle.lessons().count_lesson_evidence(ids[0]).await?, 1);
     assert_eq!(fx.handle.lessons().count_lesson_evidence(ids[1]).await?, 0);
+    for id in &ids {
+        let behind = fx.handle.lessons().lesson_cases(*id, 10).await?;
+        assert_eq!((behind.cases.len(), behind.corrections_behind), (1, 1));
+        assert_eq!(behind.cases[0].turn_id, fx.turn_id);
+        assert_eq!(
+            fx.handle.lessons().list_lesson_evidence(*id).await?.len(),
+            1
+        );
+    }
     assert_eq!(
         fx.handle.lessons().count_lesson_evidence(original).await?,
         0
@@ -210,6 +228,29 @@ async fn rewriting_a_judge_candidate_moves_its_evidence_to_the_first_rule() -> a
         (stage.as_str(), reason.as_deref()),
         ("archived", Some("superseded"))
     );
+    fx.db.cleanup().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn every_rule_of_a_rewritten_lesson_is_promoted_on_its_correction() -> anyhow::Result<()> {
+    let Some(fx) = fixture(0.9, "resolved", true).await? else {
+        return Ok(());
+    };
+    let (_, ids) = rewritten_in_two(&fx).await?;
+    let lessons = fx.handle.lessons();
+    for id in &ids {
+        assert_eq!(lessons.count_promotion_evidence(*id).await?, 1);
+    }
+    let waiting = lessons.waiting_judge_candidates(1, 10_000).await?;
+    assert!(ids.iter().all(|id| waiting.contains(id)), "{waiting:?}");
+
+    promote_waiting(&fx.handle, &ProposerSettings::default()).await?;
+    for id in &ids {
+        assert_eq!(stage_of(&fx, *id).await?.0, "daily");
+    }
+    let waiting = lessons.waiting_judge_candidates(1, 10_000).await?;
+    assert!(!ids.iter().any(|id| waiting.contains(id)), "{waiting:?}");
     fx.db.cleanup().await?;
     Ok(())
 }

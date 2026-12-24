@@ -2,8 +2,9 @@
 title: Frontend Component Catalogue
 status: active
 created: 2026-09-08
-updated: 2026-10-08
-summary: Every component-name family (Card, Panel, Row, ...) with two or more members, its canonical component, and why every other member is not yet an extension of it.---
+updated: 2026-12-22
+summary: Every component-name family (Card, Panel, Row, ...) with two or more members, its canonical component, and why every other member is not yet an extension of it.
+---
 
 # Frontend component catalogue
 
@@ -124,7 +125,6 @@ A releases `app.css` from its own current allowlist.
 - `frontend/src/lib/components/__foundations__/KnowledgeVocabulary.stories.svelte`
 - `frontend/src/lib/components/__foundations__/Typography.stories.svelte`
 - `frontend/src/lib/components/shell/SessionEndChip.svelte` — composes `Badge`: a session's end label, its origin (rule or llm), confidence and failure tags with a link to the full verdict history; a domain wrapper that picks variants, not a new appearance.
-- `frontend/src/lib/components/shell/WakeStateChip.svelte` — composes `Badge`: shows a guard nudge's delivery channel and wake state as two chips, active once pushed; no styling of its own.
 - `frontend/src/lib/components/shell/TurnVerdictChips.svelte` — composes `Badge` once per axis: a turn verdict's reaction, delivery and source chips, with the variant mapping in `turnVerdictChips.ts`.
 
 ## Band
@@ -141,9 +141,6 @@ inventing its own), so it is the reference point if any Band component is genera
   of guidance, taking its facts as props and knowing no domain. It is what a page puts under its
   title; NowBand is a list of live sessions. Extracted from the Sessions page, where it was written
   by hand and then copied by description into other pages.
-- `frontend/src/lib/components/shell/AgentsSteerersBand.svelte` — full-width band listing steerers
-  and sub-agents with their own entry-rail/status treatment; not a filtered list of an existing row
-  type like NowBand is.
 - `frontend/src/lib/components/shell/SessionAnalysisBand.svelte` — a single collapsible accordion
   disclosure over diagnostic findings, mirroring `SessionMechanismsInventory`'s top-level disclosure;
   not a list of rows.
@@ -247,7 +244,6 @@ progress — see its own entry below.
 - `frontend/src/lib/components/eval/EvalAnswerCard.svelte` — keep: one answer on `/sessions/labelling/accuracy/{run}/review` (Review labels) ("This turn's label" or "The judge's answer": the word, its definition, who labelled it and why, or which model answered, its reason and what it saw), rendered as a static band inside the rail's `.edge.mech-group`, not SectionCard's collapsible title+body shape.
 - `frontend/src/lib/components/judges/TestRunCard.svelte` — keep: one labelling accuracy run as a `.edge.mech-group` with a static band header (the run, named by date, configuration and model, as a link) and a fixed body (a label/value list of what was measured, a per-question score grid with Review labels links, an accuracy-bar disclosure); used on `/sessions/labelling/accuracy` and `/sessions/labelling/accuracy/{run}`. Not collapsible and its header is a link, so not SectionCard's title+collapse shape.
 - `frontend/src/lib/components/improvement/LessonCandidateCard.svelte` — keep: one lesson candidate as a collapsible band inside `LessonCandidateList`'s `.mech-group` — the rule in full as the toggle, approve/reject beside it, a source line, and when expanded the full ask and correction quotes; once decided it stays in place showing Approved or Rejected. A band of a section stack, not SectionCard's standalone framed card.
-- `frontend/src/lib/components/improvement/GuardWakeCard.svelte` — keep: one delivered guard nudge as a collapsible band (the question as the toggle, Right/Wrong beside it, an outcome tag, and when expanded the full note and outcome sentence), shared between the Nudges tab on What the judge did and the guard page via `GuardWakeList`; a band of a section stack, not SectionCard-shaped.
 
 - `frontend/src/lib/components/wright/WrightChangeCard.svelte` — keep: the change a Wright steer made
   ("Paused: ...") with its Undo slot, drawn under Wright's reply in the conversation; not a
@@ -273,18 +269,6 @@ which belong to `MetricsStrip`).
 - `frontend/src/lib/components/detail/TurnDeltaHeader.svelte` — a card-embedded delta/full toggle
   header for one turn's diff view (flag chips + a mode toggle), not a page-level identity header.
 
-## Indicator
-
-Canonical: `frontend/src/lib/components/shared/StreamingIndicator.svelte`
-
-A generic animated activity primitive (three concentric spinning arc rings) with no domain data,
-used wherever "this is actively streaming" needs to render.
-
-- `frontend/src/lib/components/shell/ValidationStatusIndicator.svelte` — by its own header comment,
-  "presentational only, not yet wired into SessionTimeline/TurnCard": a pass/correction status badge
-  for a turn's completion-claim check, not an animated activity indicator, and not yet integrated
-  into any route.
-
 ## List
 
 Canonical: `frontend/src/lib/components/eval/LabelHistoryList.svelte`
@@ -298,7 +282,6 @@ fetching of its own.
 - `frontend/src/lib/components/improvement/LessonCandidateList.svelte` — keep: one `.edge.mech-group` holding a lead band, a static header per project and that project's `LessonCandidateCard` bands, with an empty line when nothing waits; a different row type (`LessonCandidate`) with its own reject-reason interaction, not a label history.
 - `frontend/src/lib/components/skills/SkillLessonList.svelte` — keep: the accepted lessons a learned skill draft was written from, each in full with its kind, a link to the lesson and the prompt it was learned from; a different row type (`SkillLesson`), read-only, not a label history.
 - `frontend/src/lib/components/skills/SkillRevisionList.svelte` — keep: every draft of one skill folder, newest first, each linking to its own page with the current one marked; a different row type (`SkillRevision`), not a label history.
-- `frontend/src/lib/components/improvement/GuardWakeList.svelte` — keep: one `.edge.mech-group` of `GuardWakeCard` bands (optional lead band, answerable nudges, then those not judged yet under their own header), shared between the Nudges tab and the guard page; an `emptyText` prop reports an empty result; a different row type (`GuardWake`), not a label history.
 - `frontend/src/lib/components/threads/ThreadList.svelte` — keep: the Threads page's per-project list of work threads with their state, each opening its thread; a different row type (work threads), not a label history.
 - `frontend/src/lib/components/code-findings/CodeFindingList.svelte` — keep: a session's code findings grouped by file and rule, each with its matched code, fix, delivery line and outcome; a different row type (`CodeFinding`), not a label history.
 
@@ -405,12 +388,9 @@ since the 2026-09-08 session-page rework, and the message-view cards draw their 
   a detail view over one record; no title/collapse concept of its own — it fills its whole region of the filter workbench's side panel.
 - `frontend/src/lib/components/memory/PatternCandidatesPanel.svelte` — keep: the semantic worker's pattern candidates for `/memory`, a list over `PatternCandidateDto`; the parent page owns fetching, not a one-project detail view.
 - `frontend/src/lib/components/settings/DecisionsCalibrationPanel.svelte` — keep: the table of every Jev decision point on `/settings/steering` (mode control, calls, fail-open, AUROC, right-rate with interval, spend, findings), grouped by area, scrolling inside its section, with a per-row detail; a sticky-header data table with a mode write control, not a text display.
-- `frontend/src/lib/components/settings/GuardCalibrationPanel.svelte` — keep: the guard's calibration snapshot (thresholds in force and the rollup they came from) on `/settings/steering`; domain-typed, read-only.
-- `frontend/src/lib/components/settings/GuardQuestionsPanel.svelte` — keep: the turn guard's four questions with their modes, promotion state and write controls on `/settings/steering`; a control surface, not a text display.
 - `frontend/src/lib/components/settings/WorkerAccuracyPanel.svelte` — keep, unused: per-worker accuracy rates from `eval.rates`. Removed from every page on 2026-09-28 by operator decision (it measured the old outcome labels); the file stays until the operator confirms its deletion.
 - `frontend/src/lib/components/judges/JudgeInUsePanel.svelte` — keep: the configuration a judge runs with now, as a label/value list inside a `.edge.mech-group` with an Edit action in its band header; domain-typed facts, not a raw-body viewer.
 - `frontend/src/lib/components/judges/JudgeAgreementPanel.svelte` — keep: the latest labelling accuracy of the configuration in use (how often the judge gave the right label in its newest accuracy run), with the turns left to review and a Review labels link; domain-typed figures, not a raw-body viewer.
-- `frontend/src/lib/components/improvement/GuardQuestionPanel.svelte` — keep: one turn-guard question in full (mode, fires this week, precision, holdback/effect, relapse-evidence progress, its delivered `GuardWakeList`) as an `.edge.mech-group` card on `/sessions/improvement/guard`; domain-typed figures, not a raw-body viewer.
 - `frontend/src/lib/components/code-findings/SessionCodeFindingsPanel.svelte` — keep: the session page's code findings band (seven counts and the grouped findings) inside the session `.mech-group`; loads `/api/code-findings?session=`, a different subject from a project detail panel.
 
 ## Popover
@@ -474,7 +454,7 @@ thirteen genuinely different list contexts, and none is a stripped-down or exten
   `WorkbenchRuleCard.svelte` (no before/after diff, no "reword with assistant") since these rules
   aren't anchored to the currently open prompt.
 - `frontend/src/lib/components/improvement/ActionEffectRow.svelte` — keep: one band inside
-  `ActionEffectTable`'s `.mech-group` — a lesson/directive/guard-question's own label (linked) and
+  `ActionEffectTable`'s `.mech-group` — a lesson's or directive's own label (linked) and
   scope in the header, its `EffectVerdict` in the body; not SettingRow's label+control+description
   layout.
 
@@ -532,13 +512,11 @@ components' comments treat as an established reference point (e.g. `DetailHeader
 tokens/duration/cost to it). Each `*Strip` component renders distinct, non-interchangeable stat
 content — none is a subset or superset of another's cells.
 
-- `frontend/src/lib/components/improvement/ImprovementStrip.svelte` — keep: the summary strip on What the judge did (counts waiting on you, each selecting its tab; last-7-days lessons and nudges; corrected share last week), modelled on the Sessions orientation strip; not per-request metric cells.
+- `frontend/src/lib/components/improvement/ImprovementStrip.svelte` — keep: the summary strip on What the judge did (counts waiting on you, each selecting its tab; last-7-days lessons; corrected share last week), modelled on the Sessions orientation strip; not per-request metric cells.
 - `frontend/src/lib/components/home/PulseStrip.svelte` — Home's single live status line
   (ONLINE/uptime/request count/stream count + an oscilloscope trace), not per-request metric cells.
 - `frontend/src/lib/components/memory/RunsStrip.svelte` — a small "did it run" facts strip
   (last session / nightly / GC pass) for `/memory`; deliberately never shows counts.
-- `frontend/src/lib/components/prompts/PromptKpiStrip.svelte` — a 4-cell KPI strip specific to the
-  `/prompts` list page (Registered / Shapes observed / Unregistered / Drifted).
 - `frontend/src/lib/components/live/HealthStrip.svelte` — no current importers outside its own
   story; `SystemLivePanel`'s header comments ("mirrors HealthStrip") indicate it now inlines an
   equivalent panel. A candidate for removal, not consolidation — tracked here rather than silently
@@ -570,7 +548,7 @@ Highest importer count (3); a generic masked key/value table for HTTP headers.
   purpose is routing a row to the steerer or worker page that caused the spend.
 - `frontend/src/lib/components/improvement/ActionEffectTable.svelte` — a row-band list (like
   `TestRunCard`'s siblings on `/sessions/labelling/accuracy`), one `ActionEffectRow` per
-  lesson/directive/guard question with its measured effect; prose-shaped content reads better as a
+  lesson or directive with its measured effect; prose-shaped content reads better as a
   band than as table cells, and it has neither HeadersTable's masking nor CallerTable's sorting.
 - `frontend/src/lib/components/code-findings/RuleOutcomeTable.svelte` — keep: the `/code-findings` rules table, one row per rule with told, pushed, fixed, ignored and open counts, a fix rate and a totals row; built on `ui/data-table`, a different row type (`CodeRuleCount`), not a headers table.
 - `frontend/src/lib/components/code-findings/RuleCatalogueTable.svelte` — keep: every code rule mike runs, grouped by language with severity, source and what each replaces; built on `ui/data-table`, a different row type (`CodeRuleInfo`).

@@ -15,6 +15,7 @@ session_id:
 PR #185). Nothing below is built yet. The target map is
 [`0002-crate-map.json`](0002-crate-map.json); `scripts/crate-plan` grades the
 code against it and `scripts/module-graph` reports the cycle.
+[ADR 0004](0004-mike-base-is-not-split.md) says why `mike-base` is not split further.
 
 ## Context
 
@@ -290,6 +291,9 @@ before S7 features: 5.4% less, and 70% of the 557,277 lines that every commit re
 before it (the estimate was 68%).
 
 ### S7 pattern: a feature crate owns its settings
+
+A new feature declares its settings in a part instead ([ADR 0005](0005-parts.md)). This section describes the
+settings that moved this way.
 
 Before S7, each feature's settings sat in `mike-base`: a `settings/meta_<f>.rs` listed in
 `SETTINGS_META`, a typed field per section on `ProxyConfig`, arms in

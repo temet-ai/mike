@@ -2,7 +2,7 @@ use crate::store::persistence::lessons_repo::LessonsPersist as _;
 use std::collections::BTreeMap;
 
 use super::grade::rerank_all;
-use super::{IdleCheck, PairsPhase, Stop, database_failed};
+use super::{IdleCheck, PairsPhase, Stop, database_failed, quiet_budget};
 use crate::semantic::KnowledgeState;
 use crate::semantic::knowledge_state::KnowledgeFuture;
 use crate::store::persistence::lesson_pair_candidates::NewPairCandidate;
@@ -73,11 +73,7 @@ async fn project_pairs(
         .find_candidate_relation_pairs(project_id, threshold, model)
         .await?;
     pairs.truncate(PAIRS_PER_PROJECT);
-    let min_score = state
-        .rerank_service()
-        .current_config()
-        .nightly
-        .lesson_pair_min_score;
+    let min_score = quiet_budget(state).lesson_pair_min_score;
     let scores = match score_pairs(state, idle, &pairs).await {
         Ok(scores) => scores,
         Err(stop) => return Ok(Err(stop)),

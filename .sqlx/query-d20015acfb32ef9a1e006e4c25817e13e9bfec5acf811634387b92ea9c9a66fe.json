@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO memory.supplied_items\n       (session_id, request_id, item_kind, thread_id, card_hash, route, score, chance, item_text)\nSELECT s.id, $1, 'card', k.thread_id, c.hash,\n       CASE WHEN c.proxy THEN 'proxy' ELSE k.carrier END,\n       k.score, k.chance, k.card_text\n  FROM UNNEST($2::text[], $3::bool[], $5::integer[]) AS c(hash, proxy, copies)\n  JOIN sessions.sessions s ON s.session_uuid = $4\n  LEFT JOIN LATERAL state.current_context(s.id) now ON true\n  JOIN LATERAL (\n       SELECT ks.thread_id, ks.carrier, ks.score, ks.chance, ks.card_text\n         FROM memory.keeper_supplies ks\n        WHERE ks.session_uuid = $4\n          AND ks.block_hash = c.hash\n          AND ks.card_text IS NOT NULL\n        ORDER BY ks.created_at DESC, ks.id DESC\n        LIMIT 1) k ON true\n CROSS JOIN LATERAL (\n       SELECT count(*) AS times\n         FROM memory.keeper_supplies ks\n        WHERE ks.session_uuid = $4\n          AND ks.block_hash = c.hash\n          AND ks.card_text IS NOT NULL\n          AND ks.carrier <> 'proxy') offered\n CROSS JOIN LATERAL (\n       SELECT count(*) FILTER (WHERE seen.request_id = $1) AS on_this_request,\n              count(*) FILTER (WHERE seen.route <> 'proxy') AS in_session,\n              count(*) FILTER (WHERE seen.route <> 'proxy'\n                                 AND seen.supplied_at >= coalesce(now.began_at, '-infinity'))\n                  AS in_context\n         FROM memory.supplied_items seen\n        WHERE seen.session_id = s.id\n          AND seen.card_hash = c.hash) seen\n WHERE seen.on_this_request = 0\n   AND (c.proxy\n        OR (seen.in_session < offered.times\n            AND ($6::bool OR seen.in_context < c.copies)))\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "TextArray",
+        "BoolArray",
+        "Uuid",
+        "Int4Array",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d20015acfb32ef9a1e006e4c25817e13e9bfec5acf811634387b92ea9c9a66fe"
+}

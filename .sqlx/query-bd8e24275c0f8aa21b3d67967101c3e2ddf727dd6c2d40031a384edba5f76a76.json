@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH replaced AS (\n                    DELETE FROM overrides.injected_replay_records\n                     WHERE machine_uuid = $1 AND lane = $2 AND message_identity = ANY($3)\n                 )\n                 INSERT INTO overrides.injected_replay_records (machine_uuid, lane, message_identity, tail)\n                 SELECT $1, $2, record.identity, record.tail\n                   FROM unnest($4::bigint[], $5::bytea[]) AS record(identity, tail)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Int8Array",
+        "Int8Array",
+        "ByteaArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bd8e24275c0f8aa21b3d67967101c3e2ddf727dd6c2d40031a384edba5f76a76"
+}

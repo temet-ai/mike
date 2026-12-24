@@ -14,9 +14,13 @@ use crate::eval::labels;
 use crate::state::AppState;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::eval_labels::{GoldEntry, GoldWrite, Subject};
+use crate::store::persistence::improvement::effect::EFFECT_WINDOW_DAYS;
+use crate::store::persistence::improvement::interval::READ_POINT_N;
+use crate::store::persistence::lessons::cases::MAX_CASES;
 use crate::store::persistence::lessons::proposals::ProposalError;
 use crate::store::persistence::lessons::{
-    LessonEvidenceRow, LessonInjectionSummary, LessonOutcome, LessonRetirement,
+    LessonCases, LessonDecision, LessonEvidenceRow, LessonInjectionSummary, LessonOutcome,
+    LessonRetirement,
 };
 
 const REASONS: [&str; 4] = ["not_a_correction", "too_specific", "wrong", "other"];
@@ -68,10 +72,15 @@ pub(crate) async fn list_candidates(
 pub(crate) struct LessonDetail {
     #[serde(flatten)]
     candidate: crate::store::persistence::lessons::LessonCandidateRow,
+    #[serde(flatten)]
+    behind: LessonCases,
     reinforcements: Vec<LessonEvidenceRow>,
     injections: LessonInjectionSummary,
-    went_live_at: Option<chrono::DateTime<chrono::Utc>>,
+    #[serde(flatten)]
+    decision: LessonDecision,
     effect: Option<EffectView>,
+    measured_from: i64,
+    measured_days: i32,
     outcomes: LessonOutcome,
     #[serde(flatten)]
     retirement: LessonRetirement,
@@ -130,23 +139,21 @@ async fn lesson_injections(persist: &PersistHandle, id: i64) -> LessonInjectionS
             log_detail_read_failed("injections", id, &e);
             LessonInjectionSummary {
                 count: 0,
+                sessions: 0,
                 first_injected_at: None,
                 last_injected_at: None,
             }
         })
 }
 
-async fn lesson_went_live(
-    persist: &PersistHandle,
-    id: i64,
-) -> Option<chrono::DateTime<chrono::Utc>> {
+async fn lesson_decision(persist: &PersistHandle, id: i64) -> LessonDecision {
     persist
         .lessons()
-        .lesson_went_live_at(id)
+        .lesson_decision(id)
         .await
         .unwrap_or_else(|e| {
-            log_detail_read_failed("went_live_at", id, &e);
-            None
+            log_detail_read_failed("decision", id, &e);
+            LessonDecision::default()
         })
 }
 
@@ -170,10 +177,17 @@ pub(crate) async fn get_candidate(State(state): State<AppState>, Path(id): Path<
         Ok(None) => return error(StatusCode::NOT_FOUND, "no such lesson candidate"),
         Err(e) => return error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     };
+    let behind = match persist.lessons().lesson_cases(id, MAX_CASES).await {
+        Ok(behind) => behind,
+        Err(e) => return error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    };
     let detail = LessonDetail {
+        behind,
+        measured_from: READ_POINT_N,
+        measured_days: EFFECT_WINDOW_DAYS,
         reinforcements: lesson_reinforcements(persist, id).await,
         injections: lesson_injections(persist, id).await,
-        went_live_at: lesson_went_live(persist, id).await,
+        decision: lesson_decision(persist, id).await,
         effect: lesson_effect_view(persist, id).await,
         outcomes: lesson_outcomes(persist, id).await,
         retirement: lesson_retirement(persist, id).await,

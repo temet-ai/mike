@@ -142,3 +142,24 @@ fn routes_operator_audience_lesson_goes_by_injection_and_any_or_undecided_stays_
     assert_eq!(route_of(&decisions, 2), Some(LessonRoute::Standing));
     assert_eq!(route_of(&decisions, 3), Some(LessonRoute::Standing));
 }
+
+#[test]
+fn routes_stage_role_lesson_never_enters_the_standing_set() {
+    let for_a_stage = LessonRow {
+        audience: Some("stage_role".to_owned()),
+        ..memory(1)
+    };
+    let decisions = decide_routes(&[for_a_stage], &BTreeMap::new());
+    assert_eq!(route_of(&decisions, 1), Some(LessonRoute::Injection));
+}
+
+#[test]
+fn routes_without_a_place_for_the_standing_file_go_by_injection() {
+    let lessons = vec![memory(1), memory(2)];
+    let mut decisions = decide_routes(&lessons, &BTreeMap::from([(2, "CLAUDE.md".to_owned())]));
+    assert_eq!(route_of(&decisions, 1), Some(LessonRoute::Standing));
+    deliver_by_injection(&mut decisions);
+    assert_eq!(route_of(&decisions, 1), Some(LessonRoute::Injection));
+    assert_eq!(route_of(&decisions, 2), Some(LessonRoute::Covered));
+    assert!(standing_rows(&lessons, &decisions).is_empty());
+}

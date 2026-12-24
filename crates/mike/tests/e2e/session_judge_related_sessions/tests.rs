@@ -2,11 +2,14 @@ use crate::test_db::TestDb;
 use mike::store::persistence::knowledge_repo::KnowledgePersist as _;
 
 use super::harness::{judge_response, start_proxy_with_state};
-use super::seed::{count_lessons, planar_unit, seed_closed_turn, seed_project, seed_session};
+use super::seed::{
+    count_lessons, leave_to_the_machine, planar_unit, seed_chunk, seed_closed_turn, seed_project,
+    seed_session,
+};
 
 use chrono::{Duration as ChronoDuration, Utc};
 use mike::store::persistence::PersistHandle;
-use mike::store::persistence::session_embeddings::SessionEmbeddingWrite;
+use mike::store::persistence::session_embeddings::{RelatedSessions, SessionEmbeddingWrite};
 use sqlx::PgPool;
 use uuid::Uuid;
 use wiremock::matchers::{method, path};
@@ -19,7 +22,7 @@ async fn seed_neighbour_and_target(
     now: chrono::DateTime<Utc>,
     old_enough: chrono::DateTime<Utc>,
 ) -> anyhow::Result<(Uuid, Uuid)> {
-    let (_a_pk, a_uuid) = seed_session(
+    let (a_pk, a_uuid) = seed_session(
         pool,
         project_id,
         Some("Fix the mailbox stranding bug"),
@@ -34,11 +37,21 @@ async fn seed_neighbour_and_target(
     .bind(now)
     .execute(pool)
     .await?;
+    let a_turn = seed_closed_turn(
+        pool,
+        a_pk,
+        project_id,
+        "messages strand in the mailbox",
+        "fixed the delivery ack path",
+    )
+    .await?;
+    leave_to_the_machine(pool, a_turn).await?;
+    seed_chunk(pool, a_turn, 0.0).await?;
     persist
         .knowledge()
         .upsert_session_embedding(SessionEmbeddingWrite {
             session_id: a_uuid,
-            embedding: &planar_unit(0.0),
+            embedding: &planar_unit(120.0),
             model: "test-model",
             source: "overview",
             chunk_count: 1,
@@ -51,7 +64,7 @@ async fn seed_neighbour_and_target(
             a_uuid,
             &["mailbox".to_string()],
             &["mailbox delivery must ack before the sender clears".to_string()],
-            &[],
+            RelatedSessions::by_centroid(&[]),
             None,
         )
         .await?;
@@ -63,7 +76,7 @@ async fn seed_neighbour_and_target(
         old_enough,
     )
     .await?;
-    seed_closed_turn(
+    let b_turn = seed_closed_turn(
         pool,
         b_pk,
         project_id,
@@ -71,6 +84,7 @@ async fn seed_neighbour_and_target(
         "added a retry-safe ack path and a regression test",
     )
     .await?;
+    seed_chunk(pool, b_turn, 3.0).await?;
     persist
         .knowledge()
         .upsert_session_embedding(SessionEmbeddingWrite {

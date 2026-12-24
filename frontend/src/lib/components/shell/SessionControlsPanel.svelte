@@ -4,24 +4,22 @@
 	import SectionCard from '$lib/components/detail/SectionCard.svelte';
 	import SessionSteeringSection from './SessionSteeringSection.svelte';
 	import { steererTally, type SteererListRow } from './steererList';
-	import { getSessionEnrolments, getSessionSteering, getVerifierCounts } from '$lib/api/steering';
-	import type { SessionEnrolmentRow, SessionSteeringRow, VerifierCounts } from '$lib/api/steering';
+	import { getSessionEnrolments, getSessionSteering } from '$lib/api/steering';
+	import type { SessionEnrolmentRow, SessionSteeringRow } from '$lib/api/steering';
 	import { proxyEvents } from '$lib/ws.svelte';
 
 	interface Props {
 		sessionId: string;
 		now: number;
-		verifierEnabled: boolean;
 		grouped?: boolean;
 	}
 
-	let { sessionId, now, verifierEnabled, grouped = false }: Props = $props();
+	let { sessionId, now, grouped = false }: Props = $props();
 
 	const scpExpandKey = $derived(`session:${sessionId}:controls-expanded`);
 
 	let enrolments = $state<SessionEnrolmentRow[]>([]);
 	let steeringRows = $state<SessionSteeringRow[]>([]);
-	let verifierCounts = $state<VerifierCounts | null>(null);
 	let steeringReloadKey = $state(0);
 
 	let prevSteerersSid = '';
@@ -32,7 +30,6 @@
 			prevSteerersSid = sid;
 			enrolments = [];
 			steeringRows = [];
-			verifierCounts = null;
 		});
 	});
 
@@ -47,13 +44,6 @@
 				})
 				.catch(() => {
 					if (sessionId === sid) enrolments = [];
-				});
-			getVerifierCounts(sid)
-				.then((c) => {
-					if (sessionId === sid) verifierCounts = c;
-				})
-				.catch(() => {
-					if (sessionId === sid) verifierCounts = null;
 				});
 			getSessionSteering(sid)
 				.then((rows) => {
@@ -114,10 +104,7 @@
 				mode: e.mode,
 				authority: e.authority,
 				enrolmentId: e.enrolment_id,
-				tally:
-					key === 'verifier' && verifierCounts
-						? verifierTally(verifierCounts)
-						: steererTally(stat?.evaluated ?? 0, stat?.fired ?? 0)
+				tally: steererTally(stat?.evaluated ?? 0, stat?.fired ?? 0)
 			});
 		}
 		for (const row of steeringRows) {
@@ -135,22 +122,8 @@
 				tally: steererTally(stat.evaluated, stat.fired)
 			});
 		}
-		if (verifierEnabled && !seen.includes('verifier')) {
-			list.push({
-				key: 'verifier',
-				name: 'Verifier',
-				mode: null,
-				authority: null,
-				enrolmentId: null,
-				tally: verifierCounts ? verifierTally(verifierCounts) : steererTally(0, 0)
-			});
-		}
 		return list;
 	});
-
-	function verifierTally(c: VerifierCounts): string {
-		return steererTally(c.evaluated ?? 0, c.fired, c.delivered);
-	}
 
 	const metaLabel = $derived(
 		steererRows.length > 0
@@ -162,7 +135,7 @@
 <SectionCard
 	title="Session controls"
 	titleIcon={ShipWheel}
-	titleTooltip="Steerers are background evaluators that watch the session for drift, such as a false done claim or scope deviation, and nudge the agent on the next turn. Each entry shows how many times it evaluated and whether it fired."
+	titleTooltip="Steerers are background evaluators that watch the session for drift and nudge the agent on the next turn. Each entry shows how many times it evaluated and whether it fired."
 	collapsible
 	bordered={!grouped}
 	sectionKey={scpExpandKey}

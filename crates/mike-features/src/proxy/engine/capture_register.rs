@@ -6,6 +6,7 @@ use crate::error::ProxyError;
 use crate::extract::request::{TurnOrigin, TurnType};
 use crate::extract::signals::RequestSignals;
 use crate::in_flight::InFlightGuard;
+use crate::llm::text_origin::captured::{Arrival, captured_before};
 use crate::state::AppState;
 use crate::store::AttachToolResultsOutcome;
 use crate::store::models::{InterceptedRequest, ProxyEvent, RequestId, SystemReminder, ToolResult};
@@ -13,6 +14,7 @@ use crate::store::persistence::capture_classification::classify_author_kind;
 
 use super::attribution;
 use super::capture_prep::{self, CapturePrepInputs, CapturePrepOutcome};
+use super::carried::CarriedReminders;
 use CaptureAndRegisterOutcome as Outcome;
 
 pub struct CaptureAndRegisterArgs<'a> {
@@ -31,9 +33,8 @@ pub struct CaptureAndRegisterArgs<'a> {
     pub filter_applied: bool,
     pub firing_rule_ids: Vec<i64>,
     pub manifest: crate::wire::manifest::ManifestBuilder,
-    pub injected_lesson_ids: Vec<i64>,
-    pub injected_topics: Vec<String>,
-    pub injected_reminders: Vec<SystemReminder>,
+    pub injected: crate::pipeline::Injected,
+    pub injected_reminders: CarriedReminders,
     pub held: Option<crate::pipeline::held::Pending>,
 }
 
@@ -41,7 +42,7 @@ pub struct CapturedPipelineTail {
     pub request_id: RequestId,
     pub session_id: String,
     pub streaming_model: Option<String>,
-    pub injected_reminders: Vec<SystemReminder>,
+    pub injected_reminders: CarriedReminders,
     pub in_flight_guard: InFlightGuard,
 }
 
@@ -79,8 +80,9 @@ fn lesson_labels(
 struct SupplyArgs<'a> {
     request_id: RequestId,
     session_id: &'a str,
-    bodies: (&'a bytes::Bytes, &'a bytes::Bytes),
-    proxy: (&'a [i64], &'a [String], Option<i64>),
+    original: &'a bytes::Bytes,
+    injected: &'a crate::pipeline::Injected,
+    project_id: Option<i64>,
     held: Option<crate::pipeline::held::Pending>,
 }
 
@@ -88,8 +90,9 @@ fn bind_and_supply(state: &AppState, args: SupplyArgs<'_>) {
     let SupplyArgs {
         request_id,
         session_id,
-        bodies: (original, sent),
-        proxy: (proxy_lessons, proxy_topics, project_id),
+        original,
+        injected,
+        project_id,
         held,
     } = args;
     let bound = held
@@ -101,9 +104,9 @@ fn bind_and_supply(state: &AppState, args: SupplyArgs<'_>) {
             request_id,
             session_id,
             original,
-            sent,
-            proxy_lessons,
-            proxy_topics,
+            proxy_lessons: &injected.lesson_ids,
+            proxy_topics: &injected.topics,
+            proxy_cards: &injected.cards,
             project_id,
             starts_context: bound.starts_context,
             continues: bound.continues,
@@ -131,8 +134,7 @@ pub async fn capture_and_register(
         filter_applied,
         firing_rule_ids,
         mut manifest,
-        injected_lesson_ids,
-        injected_topics,
+        injected,
         injected_reminders,
         held,
     } = args;
@@ -172,8 +174,9 @@ pub async fn capture_and_register(
         SupplyArgs {
             request_id,
             session_id: &session_id,
-            bodies: (body_bytes, upstream_body),
-            proxy: (&injected_lesson_ids, &injected_topics, labels.project_id),
+            original: body_bytes,
+            injected: &injected,
+            project_id: labels.project_id,
             held,
         },
     );
@@ -184,7 +187,7 @@ pub async fn capture_and_register(
         observed_composition_applied,
         lesson_injection_lane: labels.lane,
         lesson_injection_persona: labels.persona,
-        injected_lesson_ids,
+        injected_lesson_ids: injected.lesson_ids,
         mod_lesson_ids: labels.mod_lessons,
         injected_reminders: &injected_reminders,
         turn_origin: &turn_origin,
@@ -260,14 +263,12 @@ struct ClassificationLane<'a> {
     has_agent_id: bool,
     user_agent: Option<&'a str>,
     request_body: &'a bytes::Bytes,
-    session_id: &'a str,
 }
 
 impl<'a> ClassificationLane<'a> {
     fn of(intercepted: &'a InterceptedRequest, request_body: &'a bytes::Bytes) -> Self {
         Self {
             request_body,
-            session_id: &intercepted.session_id,
             last_user_message: &intercepted.last_user_message,
             is_tool_loop: intercepted.is_tool_loop,
             has_agent_id: intercepted.claude_code_agent_id.is_some(),
@@ -357,7 +358,7 @@ fn spawn_text_origin(
     if !super::text_origin_gate::asks(state.persist.as_ref(), recorded.session_db_id) {
         return;
     }
-    let Some(env) = state.decision_env() else {
+    let (Some(env), Some(persist)) = (state.decision_env(), state.persist.clone()) else {
         return;
     };
     let (request_id, session_db_id) = (recorded.request_id, recorded.session_db_id);
@@ -365,13 +366,15 @@ fn spawn_text_origin(
     let (last_user_message, has_agent_id) = (lane.last_user_message.to_owned(), lane.has_agent_id);
     let body = lane.request_body.clone();
     let store = std::sync::Arc::clone(&state.store);
-    let session_id = lane.session_id.to_owned();
     crate::observability::spans::spawn_tracked(&state.tracker, async move {
-        let captured = store.read().await.text_origin_captured(
-            &session_id,
-            RequestId::from_raw(u64::try_from(request_id).unwrap_or_default()),
-            &body,
-        );
+        let arrival = Arrival {
+            session_db_id,
+            request_id,
+            text: &text,
+            body: &body,
+        };
+        let reply = async { store.read().await.continued_reply(&body).value().cloned() };
+        let captured = captured_before(&persist, &arrival, reply).await;
         let prior = crate::llm::text_origin::prior_with(&body, &captured);
         let signals = crate::llm::text_origin::signals_with(&body, &text, &captured);
         let input = crate::llm::text_origin::Unmatched {

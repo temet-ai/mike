@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "-- Sessions with a turn of the window that a repair opened and that has no facts yet, or with facts\n-- marked out of date. A turn dated exactly when its prompt was typed is a repair's: live capture\n-- dates a turn when it writes the row. A turn the builder has given up on is left out.\nSELECT DISTINCT t.session_id AS \"session_id!\"\n  FROM memory.operator_turns t\n  JOIN requests.requests s ON s.id = t.start_request_id\n  LEFT JOIN memory.turn_facts f ON f.operator_turn_id = t.id\n WHERE s.created_at >= $1 AND s.created_at < $2\n   AND t.closed_at IS NOT NULL\n   AND t.opened_by IN ('operator', 'launcher')\n   AND ((f.operator_turn_id IS NULL AND t.created_at = s.created_at) OR f.max_request_id = 0)\n   AND NOT EXISTS (\n       SELECT 1\n         FROM memory.turn_facts_backstop_attempts a\n        WHERE a.operator_turn_id = t.id\n          AND a.unbuildable_at IS NOT NULL)\n ORDER BY t.session_id\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "session_id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "memory.operator_turns",
+            "name": "session_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "b614530360c5d5287dfa1212ef8c8f513573488f9efcf3ef67c85f0edf551185"
+}

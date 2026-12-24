@@ -12,7 +12,9 @@
 #   2. side by side: the Mac (`ssh mac ... ./scripts/deploy-proxy.sh --release`, in the
 #      background) installs that same commit, so a merge since then does not start its build
 #      over, and deus, infra and ha (`scripts/deploy-infra --sha SHA`: deus installs GitHub's
-#      build on all three, or builds it first; it returns once that is queued).
+#      build on all three, or builds it first; it returns once that is queued). Between 22:00 and
+#      06:00 omit starts compiling the commit's tests for its other checkouts
+#      (`scripts/warm-checkouts`, unit mike-warm-checkouts), which nothing here waits for.
 #   3. wait up to --timeout seconds (1200) until omit's and the Mac's /api/health build.sha is SHA
 #      or a later commit and their heartbeat (`mike machine show --self --json`,
 #      heartbeat_age_secs) is under 180 s old. Nothing waits for deus, which may have to wait for
@@ -106,6 +108,7 @@ if [ "$dry" -eq 0 ]; then
 fi
 
 names=(omit mac deus infra ha)
+warm_unit=mike-warm-checkouts
 health_url="http://127.0.0.1:9989/api/health"
 # Fetch, then fast-forward: unlike `git pull` (which rebases here), a merge leaves a local
 # edit to a file the commits do not touch in place.
@@ -122,6 +125,7 @@ if [ "$dry" -eq 1 ]; then
   echo "mac:   ssh mac '$(mac_cmd "$sha") --build-only'"
   echo "       at the same time as omit; then, once omit's deploy is done:"
   echo "       ssh mac '$(mac_cmd "$sha")'"
+  echo "       then, between 22:00 and 06:00, in the background: $checkout/scripts/warm-checkouts, for omit's other checkouts"
   echo "deus, infra, ha:  $infra_cmd"
   echo "wait:  up to $timeout s for omit and mac to report $short or a later commit in $health_url build.sha, with a heartbeat under 180 s"
   echo "       deus, infra and ha are not waited for; one that has missed a commit for over a day fails the deploy"
@@ -158,6 +162,8 @@ summary() {
       *) behind="${behind:+$behind, }$n" ;;
     esac
   done
+  # The Mac's second build should take seconds; when it does not, this is where it shows.
+  cat "$logs/mac-build.log" "$logs/mac.log" 2>/dev/null | sed -n 's/^==> Build OK in \(.*\)/mac    built in \1/p'
   if [ -z "$behind" ]; then
     echo "deploy-everywhere: $on run $short or a later commit${queued:+; $queued get it next, from deus} ($((SECONDS / 60)) min $((SECONDS % 60)) s)"
     rm -rf "$logs"
@@ -184,6 +190,9 @@ lock_timed_out() {
   grep -Eq "$lock_pattern" "$logs/omit.attempt" && return 0
   [ -f "$smoke" ] && [ "$smoke" -nt "$logs/omit.mark" ] && grep -Eq "$lock_pattern" "$smoke"
 }
+# The tests of the last commit may still be compiling for omit's checkouts. They would slow this
+# deploy's own compile, and this commit's tests replace them.
+command -v systemctl >/dev/null 2>&1 && systemctl --user stop "$warm_unit" 2>/dev/null
 echo "==> omit: pulling $checkout and running scripts/start-proxy.sh"
 if ! { git -C "$checkout" fetch -q origin main && git -C "$checkout" merge -q --ff-only origin/main; } >"$logs/omit.log" 2>&1; then
   state[0]=failed why[0]="fast-forward of $checkout to origin/main failed: $(tail -n 1 "$logs/omit.log")"
@@ -214,6 +223,20 @@ if [ "${state[0]}" = failed ]; then
   summary
 fi
 state[0]=pending
+# By day the first session that needs those tests compiles them: the checkouts share a disk with the
+# capture database, this compile keeps that disk busy for a quarter of an hour, and mike's statements
+# time out behind it (23 December 2026).
+hour="${DEPLOY_HOUR:-$(date +%H)}"
+if [ -x "$checkout/scripts/warm-checkouts" ] && (( 10#$hour >= 6 && 10#$hour < 22 )); then
+  echo "==> omit: by day the tests of ${pulled:0:9} are left to the first checkout that needs them"
+elif [ -x "$checkout/scripts/warm-checkouts" ]; then
+  # In the builds' own slice a build gets no scope of its own (build-gate.sh), so it ends with the unit.
+  if systemd-run --user --quiet --collect --unit="$warm_unit" --slice=build-work.slice --setenv=PATH="$PATH" "$checkout/scripts/warm-checkouts" "$pulled"; then
+    echo "==> omit: compiling the tests of ${pulled:0:9} for its other checkouts (log ~/.local/state/mike/warm-checkouts.log)"
+  else
+    echo "==> omit: could not start compiling the tests of ${pulled:0:9}; the next new checkout compiles them itself"
+  fi
+fi
 
 # ── 2. the Mac in the background; deus, infra and ha through deus ─────────────
 echo "==> mac: deploy-proxy.sh --release over ssh, in the background (log $logs/mac.log)"

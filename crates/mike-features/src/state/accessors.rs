@@ -36,21 +36,7 @@ impl AppState {
         }
     }
 
-    #[doc(hidden)]
-    pub async fn sweep_expired_sessions_for_tests(
-        &self,
-        default_ttl: std::time::Duration,
-        now: chrono::DateTime<chrono::Utc>,
-    ) -> Option<Result<u64, String>> {
-        let persist = self.persist.as_ref()?;
-        Some(
-            persist
-                .sweep_expired_sessions(default_ttl, now)
-                .await
-                .map_err(|e| e.to_string()),
-        )
-    }
-
+    #[cfg(any(test, feature = "test-seams"))]
     pub fn injectable_lessons(
         &self,
         project_id: Option<i64>,
@@ -146,10 +132,5 @@ impl AppState {
     #[cfg(any(test, feature = "test-seams"))]
     pub fn set_capture_admission_throttled_for_tests(&self, value: bool) {
         self.set_capture_admission_throttled(value);
-    }
-
-    pub async fn is_session_composable(&self, session_id: &str) -> bool {
-        let guard = self.store.read().await;
-        !guard.is_first_composable_request_in_session(session_id)
     }
 }

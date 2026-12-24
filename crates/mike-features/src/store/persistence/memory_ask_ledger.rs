@@ -116,91 +116,6 @@ impl crate::store::persistence::dossier_repo::DossierDb<'_> {
         .await
     }
 
-    pub async fn fetch_ask_ledger_for_model(
-        self,
-        session_uuid: Uuid,
-        limit: i64,
-    ) -> Result<Vec<AskLedgerEntryRow>, PersistError> {
-        crate::metrics::time_db("fetch_ask_ledger_for_model", async move {
-            let Some(session_db_id) = self.session_row_id(session_uuid).await? else {
-                return Ok(Vec::new());
-            };
-            let rows = sqlx::query_as!(
-                AskLedgerEntryRow,
-                r#"SELECT sub.id AS "id!", sub.session_id AS "session_id!",
-          sub.operator_turn_id AS "operator_turn_id?", sub.kind AS "kind!",
-          sub.content AS "content!", sub.created_at AS "created_at!"
-   FROM (
-       SELECT e.id, e.session_id, e.operator_turn_id, e.kind, e.content, e.created_at
-         FROM memory.ask_ledger_entries e
-         LEFT JOIN prompt_kinds.classifications c ON c.request_id = e.request_id
-         LEFT JOIN prompt_kinds.kinds k ON k.id = c.kind_id
-        WHERE e.session_id = $1
-          AND (k.code IS NULL OR k.code = 'operator')
-        ORDER BY e.created_at DESC
-        LIMIT $2
-   ) sub
-  ORDER BY sub.created_at ASC"#,
-                session_db_id,
-                limit,
-            )
-            .fetch_all(&self.pool)
-            .await?;
-            Ok(rows)
-        })
-        .await
-    }
-
-    pub async fn fetch_opening_asks_for_model(
-        self,
-        session_uuid: Uuid,
-        limit: i64,
-    ) -> Result<Vec<AskLedgerEntryRow>, PersistError> {
-        crate::metrics::time_db("fetch_opening_asks_for_model", async move {
-            let Some(session_db_id) = self.session_row_id(session_uuid).await? else {
-                return Ok(Vec::new());
-            };
-            let rows = sqlx::query_as!(
-                AskLedgerEntryRow,
-                r#"SELECT e.id, e.session_id, e.operator_turn_id, e.kind, e.content, e.created_at
-                     FROM memory.ask_ledger_entries e
-                     LEFT JOIN prompt_kinds.classifications c ON c.request_id = e.request_id
-                     LEFT JOIN prompt_kinds.kinds k ON k.id = c.kind_id
-                    WHERE e.session_id = $1
-                      AND (k.code IS NULL OR k.code = 'operator')
-                    ORDER BY e.created_at ASC
-                    LIMIT $2"#,
-                session_db_id,
-                limit,
-            )
-            .fetch_all(&self.pool)
-            .await?;
-            Ok(rows)
-        })
-        .await
-    }
-
-    pub async fn count_ask_ledger_for_model(self, session_uuid: Uuid) -> Result<i64, PersistError> {
-        crate::metrics::time_db("count_ask_ledger_for_model", async move {
-            let Some(session_db_id) = self.session_row_id(session_uuid).await? else {
-                return Ok(0);
-            };
-            let total = sqlx::query_scalar!(
-                r#"SELECT count(*) AS "total!"
-                     FROM memory.ask_ledger_entries e
-                     LEFT JOIN prompt_kinds.classifications c ON c.request_id = e.request_id
-                     LEFT JOIN prompt_kinds.kinds k ON k.id = c.kind_id
-                    WHERE e.session_id = $1
-                      AND (k.code IS NULL OR k.code = 'operator')"#,
-                session_db_id,
-            )
-            .fetch_one(&self.pool)
-            .await?;
-            Ok(total)
-        })
-        .await
-    }
-
     pub async fn fetch_ask_ledger_inspection(
         self,
         session_uuid: Uuid,
@@ -261,7 +176,7 @@ mod tests {
     #[test]
     fn jc03_migration_version_constant_matches_migration_file() {
         let name = format!("{JC03_MIGRATION_VERSION}_ask_ledger_dossier_entries.sql");
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        let path = crate::test_paths::crate_dir()
             .join("../mike-base/src/store/persistence/migrations")
             .join(&name);
         assert!(path.exists(), "missing migration file {name}");

@@ -8,7 +8,6 @@ pub mod cold_start_tests;
 pub mod keys;
 #[cfg(test)]
 pub mod keys_tests;
-pub mod nightly;
 #[cfg(test)]
 pub mod queue_tests;
 pub mod runtime;
@@ -21,8 +20,6 @@ pub mod service_tests;
 pub mod settings_tests;
 
 pub use keys::assign_rerank_key;
-pub use nightly::RerankNightly;
-pub use nightly::{DEFAULT_RESCUE_MIN_KEPT, DEFAULT_RESCUE_SCORE};
 pub use runtime::{RerankPhase, RerankStatus};
 pub use service::RerankService;
 pub use service::Reranked;
@@ -38,6 +35,10 @@ pub const DEFAULT_COLD_TIMEOUT_MS: u64 = 6_000;
 pub const DEFAULT_MIN_QUERY_WORDS: usize = 1;
 
 pub const DEFAULT_CANDIDATES: usize = 50;
+
+pub const DEFAULT_RESCUE_SCORE: f64 = -1.25;
+
+pub const DEFAULT_RESCUE_MIN_KEPT: usize = 3;
 
 pub const HEALTH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
 
@@ -63,8 +64,6 @@ pub struct RerankConfig {
     #[serde(deserialize_with = "deserialize_permissive_bool")]
     pub search_no_project: bool,
 
-    pub nightly: RerankNightly,
-
     #[serde(deserialize_with = "deserialize_permissive_bool")]
     pub enabled: bool,
 
@@ -79,9 +78,6 @@ pub struct RerankConfig {
     pub min_query_words: usize,
 
     pub candidates: usize,
-
-    #[serde(deserialize_with = "deserialize_permissive_bool")]
-    pub tuning_enabled: bool,
 }
 
 impl RerankConfig {
@@ -96,7 +92,6 @@ impl Default for RerankConfig {
             rescue_score: DEFAULT_RESCUE_SCORE,
             rescue_min_kept: DEFAULT_RESCUE_MIN_KEPT,
             search_no_project: true,
-            nightly: RerankNightly::default(),
             enabled: false,
             url: DEFAULT_RERANK_URL.to_owned(),
             model: DEFAULT_RERANK_MODEL.to_owned(),
@@ -104,7 +99,6 @@ impl Default for RerankConfig {
             cold_timeout_ms: DEFAULT_COLD_TIMEOUT_MS,
             min_query_words: DEFAULT_MIN_QUERY_WORDS,
             candidates: DEFAULT_CANDIDATES,
-            tuning_enabled: false,
         }
     }
 }

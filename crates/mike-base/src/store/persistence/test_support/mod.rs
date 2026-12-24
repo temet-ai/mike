@@ -1,4 +1,6 @@
 pub mod handle;
+pub mod narrated;
+pub mod places;
 pub mod provisioning;
 pub mod requirements;
 pub mod seed;
@@ -9,6 +11,7 @@ pub mod url;
 pub use handle::{
     TEST_HOST_MACHINE, TestDb, TestDbHandle, acquire_ephemeral_db, join_test_machine,
 };
+pub use narrated::{NARRATED_ANSWER, NARRATED_TEXT, narrate_turn, seed_text_blocks};
 pub use seed::{
     pin_project_for_session, pin_session_row, request_row_count, seed_captured_request,
     seed_machine, seed_named_machine, seed_project, seed_project_named, seed_project_once,

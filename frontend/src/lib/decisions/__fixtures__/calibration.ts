@@ -27,11 +27,6 @@ export function scoreFixture(
 			...(over.counts ?? {})
 		},
 		auroc: 0.81,
-		held_labelled: 0,
-		held_wrong: 0,
-		held_precision_lower: null,
-		sent_labelled: 0,
-		sent_right: 0,
 		labels_per_day: 2.7,
 		labels_short: 0,
 		applied_labelled: 40,
@@ -73,27 +68,8 @@ export function calibrationFixture(
 		window_days: 14,
 		last_loop_at: '2026-11-14T06:00:00Z',
 		points: [
-			point('turn_guard_precheck', 'Turn-guard pre-check', 'steering', {
-				mode_source: 'decisions.turn_guard.mode',
-				score: scoreFixture('turn_guard_precheck', {
-					held_labelled: 9,
-					held_wrong: 7,
-					sent_labelled: 20,
-					sent_right: 15,
-					applied_labelled: 0,
-					applied_right: 0,
-					applied_precision_lower: null,
-					findings: [
-						'of 9 labelled held nudges, 7 were wrong, so the hold was correct; the lower bound of 0.45 is under the bar 0.60'
-					]
-				})
-			}),
-			point('verifier_precheck', 'Verifier pre-check', 'steering', {
-				mode: 'shadow',
-				score: scoreFixture('verifier_precheck', {}, 45)
-			}),
-			point('rule_check', 'Rule check', 'steering'),
-			point('commit_message', 'Commit message check', 'steering', { mode: 'off' }),
+			point('prod_detect', 'Prod detection', 'steering'),
+			point('diagnostic_phrase', 'Diagnostic phrases', 'steering', { mode: 'off' }),
 			point('turn_judge', 'Turn judge', 'judges', {
 				score: scoreFixture('turn_judge', {
 					findings: [

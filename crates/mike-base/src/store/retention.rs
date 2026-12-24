@@ -1,6 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use chrono::{DateTime, Utc};
 use tokio::sync::RwLock;
 use tokio::time::{MissedTickBehavior, interval};
 use tokio_util::sync::CancellationToken;
@@ -43,6 +44,13 @@ impl RetentionPolicy {
     }
 }
 
+pub(super) fn expiry_cutoff(now: DateTime<Utc>, max_age: Duration) -> DateTime<Utc> {
+    chrono::Duration::from_std(max_age)
+        .ok()
+        .and_then(|age| now.checked_sub_signed(age))
+        .unwrap_or(DateTime::<Utc>::MIN_UTC)
+}
+
 pub fn spawn_pruner(
     store: Arc<RwLock<RequestStore>>,
     retention: RetentionPolicy,
@@ -62,9 +70,7 @@ pub fn spawn_pruner(
                 }
             };
             if should_prune {
-                let cutoff = chrono::Utc::now()
-                    - chrono::Duration::from_std(retention.max_age)
-                        .unwrap_or_else(|_| chrono::Duration::seconds(3600));
+                let cutoff = expiry_cutoff(Utc::now(), retention.max_age);
                 let mut store = store.write().await;
 
                 let pruned = store.prune_before(cutoff);
@@ -101,7 +107,7 @@ pub fn spawn_pruner(
                         budget = outcome.budget,
                         budget_human = %bytesize::ByteSize::b(outcome.budget),
                         entries_evicted = outcome.entries_evicted,
-                        "in-memory store still over byte budget after pruner sweep — every remaining entry is non-terminal or pinned; pin a long-running session to keep it in memory or wait for streams to terminate"
+                        "in-memory store still over byte budget after pruner sweep — every remaining entry is open, pinned or not written yet; pin a long-running session to keep it in memory or wait for streams to terminate"
                     );
                 }
             }
@@ -114,6 +120,19 @@ mod tests {
     use super::*;
     use crate::store::models::{InterceptedRequest, RequestId, RequestStatus};
     use crate::types::RequestParams;
+
+    #[test]
+    fn expiry_cutoff_of_an_age_beyond_the_calendar_is_its_start() {
+        let now = DateTime::UNIX_EPOCH;
+        assert_eq!(
+            expiry_cutoff(now, Duration::from_secs(60)),
+            now - chrono::Duration::seconds(60)
+        );
+        for secs in [9_000_000_000_000, u64::MAX] {
+            let cutoff = expiry_cutoff(now, Duration::from_secs(secs));
+            assert_eq!(cutoff, DateTime::<Utc>::MIN_UTC);
+        }
+    }
 
     #[test]
     fn parse_duration_basic_units() {

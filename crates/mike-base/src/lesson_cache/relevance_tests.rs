@@ -7,6 +7,7 @@ fn op<'q>(session: &'q str, query: &'q str, limit: usize) -> Ask<'q> {
         query,
         limit,
         audience: SessionAudience::Operator,
+        topic_only: None,
     }
 }
 
@@ -101,17 +102,24 @@ async fn word_overlap_with_another_meaning_supplies_nothing_once_the_query_is_em
     )]);
     let candidates = snapshot.for_project(Some(1)).iter().collect::<Vec<_>>();
     let cache = LessonRelevance::default();
-    assert_eq!(cache.select(&candidates, op("session", "grid", 1)).len(), 1);
-    assert!(cache.query_to_embed("grid").await.is_some());
+    assert_eq!(
+        cache
+            .select(&candidates, op("session", "grid charging", 1))
+            .len(),
+        1
+    );
+    assert!(cache.query_to_embed("grid charging").await.is_some());
     {
         let mut state = cache.state.lock().await;
-        state.queries.insert(fingerprint("grid"), vec![1.0, 0.0]);
+        state
+            .queries
+            .insert(fingerprint("grid charging"), vec![1.0, 0.0]);
         state.documents.insert(candidates[0].id, vec![0.3, 1.0]);
     }
-    assert!(cache.query_to_embed("grid").await.is_none());
+    assert!(cache.query_to_embed("grid charging").await.is_none());
     assert!(
         cache
-            .select(&candidates, op("session", "grid", 1))
+            .select(&candidates, op("session", "grid charging", 1))
             .is_empty()
     );
 }
@@ -134,20 +142,22 @@ fn a_held_lesson_is_not_offered_again_however_many_requests_pass() {
     )]);
     let cache = LessonRelevance::default();
     let candidates = snapshot.for_project(Some(1)).iter().collect::<Vec<_>>();
-    let selected = cache.select(&candidates, op("session", "cargo", 1));
+    let selected = cache.select(&candidates, op("session", "reuse cargo results", 1));
     cache
         .holdings()
         .hold("session", &[(selected[0].id, selected[0].revision)]);
     for _ in 0..100 {
         assert!(
             cache
-                .select(&candidates, op("session", "cargo", 1))
+                .select(&candidates, op("session", "reuse cargo results", 1))
                 .is_empty()
         );
     }
     cache.holdings().forget("session");
     assert_eq!(
-        cache.select(&candidates, op("session", "cargo", 1)).len(),
+        cache
+            .select(&candidates, op("session", "reuse cargo results", 1))
+            .len(),
         1
     );
 }
@@ -200,6 +210,8 @@ fn outcome(lesson_id: i64, judged: i64, used: i64) -> LessonOutcome {
         used,
         corrected_anyway: 0,
         ignored: judged - used,
+        not_applicable: 0,
+        judged_all: judged,
     }
 }
 
@@ -239,6 +251,8 @@ fn outcome_weight_without_evidence_is_neutral_and_ignored_lessons_sink() {
     assert!((outcome::factor(&outcome(7, 0, 0)) - 1.0).abs() < f32::EPSILON);
 }
 
+const REVIEWER: &str = "temet_work:reviewer";
+
 fn audience_snapshot() -> LessonSnapshot {
     let mut snapshot = LessonSnapshot::from_pairs([(
         1,
@@ -246,12 +260,14 @@ fn audience_snapshot() -> LessonSnapshot {
             ("correction".into(), "deploy check alpha".into()),
             ("correction".into(), "deploy check beta".into()),
             ("correction".into(), "deploy check gamma".into()),
+            ("correction".into(), "deploy check delta".into()),
         ],
     )]);
     let audiences = [
         Some(LessonAudience::Operator),
         Some(LessonAudience::Any),
         None,
+        Some(LessonAudience::StageRole(REVIEWER.to_owned())),
     ];
     if let Some(lessons) = snapshot.by_project.get_mut(&1) {
         for (lesson, audience) in lessons.iter_mut().zip(audiences) {
@@ -272,6 +288,7 @@ fn chosen_ids(audience: SessionAudience) -> Vec<i64> {
                 query: "deploy check",
                 limit: 5,
                 audience,
+                topic_only: None,
             },
         )
         .into_iter()
@@ -289,4 +306,34 @@ fn audience_unattended_session_gets_only_any_lessons() {
 #[test]
 fn audience_operator_session_gets_operator_any_and_undecided_lessons() {
     assert_eq!(chosen_ids(SessionAudience::Operator), vec![1, 2, 3]);
+}
+
+fn stage(key: &str, attended: bool) -> SessionAudience {
+    SessionAudience::Stage {
+        key: key.to_owned(),
+        attended,
+    }
+}
+
+#[test]
+fn audience_stage_session_with_the_key_gets_any_and_its_own_lessons() {
+    assert_eq!(chosen_ids(stage(REVIEWER, false)), vec![2, 4]);
+    assert_eq!(chosen_ids(stage(REVIEWER, true)), vec![1, 2, 3, 4]);
+}
+
+#[test]
+fn audience_stage_session_with_another_key_gets_no_stage_role_lesson() {
+    assert_eq!(chosen_ids(stage("temet_herdr:reviewer", false)), vec![2]);
+    assert_eq!(chosen_ids(stage("temet_work:builder", true)), vec![1, 2, 3]);
+}
+
+#[test]
+fn audience_stored_role_makes_a_stage_role_audience() {
+    let stored = LessonAudience::of_stored(Some("stage_role"), Some(REVIEWER.to_owned()));
+    assert_eq!(stored, Some(LessonAudience::StageRole(REVIEWER.to_owned())));
+    assert_eq!(
+        LessonAudience::of_stored(Some("any"), None),
+        Some(LessonAudience::Any)
+    );
+    assert_eq!(LessonAudience::of_stored(Some("stage_role"), None), None);
 }

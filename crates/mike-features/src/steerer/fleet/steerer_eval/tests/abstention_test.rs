@@ -4,8 +4,7 @@ use tokio::sync::RwLock;
 
 use super::super::*;
 use super::support::{
-    EligibleFleet, evaluate_turn_outcome, make_fleet_ctx, make_verifier_steerer,
-    mock_openrouter_returning,
+    EligibleFleet, evaluate_turn_outcome, make_fleet_ctx, make_steerer, mock_openrouter_returning,
 };
 use crate::store::RequestStore;
 use crate::store::retention::RetentionPolicy;
@@ -20,9 +19,8 @@ fn claim_inputs(text: &str) -> EvalInputs {
     }
 }
 
-fn pattern_verifier(pattern: &str) -> Steerer {
-    let mut steerer = make_verifier_steerer();
-    steerer.params.suppress_first_n_turns = 0;
+fn pattern_steerer(pattern: &str) -> Steerer {
+    let mut steerer = make_steerer();
     steerer.invocation = "pattern".to_string();
     steerer.pattern = Some(pattern.to_string());
     steerer
@@ -37,7 +35,7 @@ async fn pattern_gate_decline_is_recorded_as_an_abstention() -> anyhow::Result<(
 
     let outcome = evaluate_turn_outcome(
         &ctx,
-        &pattern_verifier(" done"),
+        &pattern_steerer(" done"),
         uuid::Uuid::new_v4().to_string(),
         None,
         claim_inputs("I abandoned that approach."),
@@ -62,7 +60,7 @@ async fn declined_verdict_is_recorded_with_the_verdict_and_its_abstention() -> a
 
     let outcome = evaluate_turn_outcome(
         &fixture.ctx,
-        &pattern_verifier(" done"),
+        &pattern_steerer("shipped"),
         fixture.session_uuid.to_string(),
         None,
         claim_inputs("The feature has shipped."),
@@ -71,7 +69,7 @@ async fn declined_verdict_is_recorded_with_the_verdict_and_its_abstention() -> a
 
     assert_eq!(outcome.abstention, Some(Abstention::VerdictDeclined));
     let recorded = outcome.last_verdict.ok_or_else(|| {
-        anyhow::anyhow!("the verifier gate must reach the LLM for a shipped claim")
+        anyhow::anyhow!("the pattern gate must reach the LLM for a shipped claim")
     })?;
     assert_eq!(recorded.reason, "the tests ran");
     fixture.cleanup().await
@@ -84,8 +82,7 @@ async fn low_confidence_candidate_fire_is_recorded_as_an_abstention() -> anyhow:
     let (_mock, llm) = mock_openrouter_returning(verdict).await?;
     let store = Arc::new(RwLock::new(RequestStore::new(RetentionPolicy::default())));
     let fixture = EligibleFleet::new(store, llm).await?;
-    let mut steerer = make_verifier_steerer();
-    steerer.params.suppress_first_n_turns = 0;
+    let steerer = make_steerer();
 
     let outcome = evaluate_turn_outcome(
         &fixture.ctx,

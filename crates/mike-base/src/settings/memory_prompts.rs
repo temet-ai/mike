@@ -7,10 +7,6 @@ pub fn text_from_rows(rows: &[(String, serde_json::Value)], key: &str, default: 
         .to_owned()
 }
 
-pub const RERANK_GRADING_PROMPT_KEY: &str = "rerank_nightly.grading_prompt";
-
-pub const RERANK_GRADING_PROMPT: &str = "{query}\n\nAsked in the turn: {turn}";
-
 pub const LESSON_PROPOSER_PROMPT: &str = include_str!("memory_prompts/proposer.md");
 
 pub const LESSON_RELATE_PROMPT: &str = concat!(

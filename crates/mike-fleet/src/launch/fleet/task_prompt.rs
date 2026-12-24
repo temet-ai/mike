@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+use super::bundle;
 use super::definition::FleetDefinition;
 use super::plan::SeatPlan;
 
@@ -60,13 +61,25 @@ pub fn prompts_dir(scratch: &Path) -> PathBuf {
     scratch.join(PROMPTS)
 }
 
+fn contract_text(def: &FleetDefinition, file: &Path) -> Result<Option<String>, String> {
+    let state = bundle::default_state_dir(&bundle::home());
+    match bundle::read_file(&def.repo, &state, file) {
+        Ok(text) => Ok(Some(text)),
+        Err(error) if error.is_missing() => Ok(None),
+        Err(error) => Err(format!("the seat's contract cannot be used: {error}")),
+    }
+}
+
 pub fn apply(
     def: &FleetDefinition,
     seat: &SeatPlan,
     args: Vec<String>,
     dir: &Path,
 ) -> Result<Vec<String>, String> {
-    let contract = appended_file(&args).and_then(|file| std::fs::read_to_string(file).ok());
+    let contract = match appended_file(&args) {
+        Some(file) => contract_text(def, Path::new(file))?,
+        None => None,
+    };
     let Some(text) = text(def, seat, contract.as_deref()) else {
         return Ok(args);
     };

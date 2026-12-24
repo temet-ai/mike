@@ -1,11 +1,11 @@
 use chrono::{DateTime, Duration, TimeZone, Utc};
 use serde_json::json;
 
-use super::full::full_view;
+use super::full::{full_view, open_turn_text};
 use super::types::{AsOf, DossierInputs};
 use crate::store::persistence::dossier_entries::DossierEntryRow;
 use crate::store::persistence::dossier_view::{
-    DossierStreamRow, DossierTurnRow, SessionHeaderRow, SessionRecord,
+    DossierStreamRow, DossierTurnRow, OpenTextRow, SessionHeaderRow, SessionRecord,
 };
 
 pub fn base_time() -> DateTime<Utc> {
@@ -172,4 +172,52 @@ fn a_directive_carries_its_span_and_sentence() {
         Some("Then commit when green.")
     );
     assert_eq!(directive.text_span.as_deref(), Some("commit when"));
+}
+
+#[test]
+fn open_turn_text_keeps_its_blocks_apart_and_its_spans_on_their_words() -> anyhow::Result<()> {
+    let mut inputs = fixture();
+    let rows = [
+        (20, "primary", "Zażółć the log."),
+        (20, "primary", "\n\n"),
+        (21, "advisor_sidecar", "Check the disk."),
+        (22, "primary", "The disk was full."),
+        (22, "primary", "I freed 4 GB."),
+    ];
+    inputs.open_turn = Some((
+        7,
+        rows.iter()
+            .zip(0..)
+            .map(|((request_id, origin, content), seq_ord)| OpenTextRow {
+                request_id: *request_id,
+                seq_ord,
+                origin: (*origin).to_owned(),
+                content: (*content).to_owned(),
+            })
+            .collect(),
+    ));
+
+    let open = open_turn_text(&inputs).ok_or_else(|| anyhow::anyhow!("no open turn"))?;
+
+    assert_eq!(
+        open.text,
+        "Zażółć the log.\n\nCheck the disk.\n\nThe disk was full.\n\nI freed 4 GB."
+    );
+    let cut: Vec<(&str, String)> = open
+        .spans
+        .iter()
+        .map(|(origin, start, end)| {
+            let words = open.text.chars().skip(*start).take(end - start).collect();
+            (origin.as_str(), words)
+        })
+        .collect();
+    assert_eq!(
+        cut,
+        vec![
+            ("primary", "Zażółć the log.".to_owned()),
+            ("advisor_sidecar", "Check the disk.".to_owned()),
+            ("primary", "The disk was full.\n\nI freed 4 GB.".to_owned()),
+        ]
+    );
+    Ok(())
 }

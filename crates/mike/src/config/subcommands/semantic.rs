@@ -84,8 +84,6 @@ pub struct PromoteArgs {
     #[arg(long = "from-id")]
     pub from_id: i64,
     #[arg(long)]
-    pub rebundle: bool,
-    #[arg(long)]
     pub execute: bool,
 }
 
@@ -227,20 +225,12 @@ async fn floors(c: &SemanticCli, cmd: &FloorsCommand) -> Result<()> {
             print(&run.compute_all().await?)
         }
         FloorsCommand::Promote(p) => {
-            let llm_facing: Vec<&str> =
-                if c.config.relapse_evidence == crate::semantic::config::RelapseEvidence::Input {
-                    crate::semantic::floors::SIMILAR_CORRECTIONS.to_vec()
-                } else {
-                    Vec::new()
-                };
             let result = promote(
                 &c.persist,
                 &Promote {
                     pair: &p.pair,
                     from_id: p.from_id,
-                    rebundle: p.rebundle,
                     execute: p.execute,
-                    llm_facing_pairs: &llm_facing,
                 },
             )
             .await?;
@@ -358,7 +348,7 @@ mod tests {
             "3",
         ])?;
         assert!(
-            matches!(parsed.command, SemanticCommand::Floors(super::FloorsCommand::Promote(ref a)) if !a.execute && !a.rebundle)
+            matches!(parsed.command, SemanticCommand::Floors(super::FloorsCommand::Promote(ref a)) if !a.execute)
         );
         Ok(())
     }

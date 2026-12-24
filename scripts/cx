@@ -56,7 +56,7 @@ source "$script_dir/lib/preflight-toolchain.sh"
 ensure_pinned_rust_toolchain "$repo_root" || exit 1
 
 # check, clippy, test, nextest and build run through mbx by default when mbx is
-# installed, into target/mbx-<session> (select_build_cache in preflight-toolchain.sh),
+# installed, into target/mbx-1 (cx_mbx_enter_slot in preflight-toolchain.sh),
 # so a new worktree restores from the shared store instead of building cold. nextest
 # runs with CARGO pointing at mbx's cargo shim, so its test binaries come from the store.
 # build stays on plain cargo in target/ when MIKE_BUILD_IDENTITY=git (make install, the
@@ -64,6 +64,21 @@ ensure_pinned_rust_toolchain "$repo_root" || exit 1
 # mbx into a named directory; MIKE_BUILD_CACHE=cargo forces plain cargo. See
 # scripts/mbx-trial/README.md.
 cx_sub="$(cx_cargo_subcommand "$@")"
+# cargo picks the features of a dependency by the crates named in one command, so the tests of two
+# crates would each need a build of their own of what both use. crates/mike-unify has nothing to
+# compile and asks for what the whole workspace asks for: named beside any crate, it gives every
+# command the same builds. build is left out, because it makes what ships.
+if [[ " check clippy nextest test " == *" $cx_sub "* ]]; then
+  for ((cx_at = 1; cx_at <= $#; cx_at++)); do
+    case "${!cx_at}" in
+      --) break ;;
+      -p* | --package | --package=*)
+        set -- "${@:1:cx_at-1}" -p mike-unify "${@:cx_at}"
+        break
+        ;;
+    esac
+  done
+fi
 select_build_cache "$repo_root" "$cx_target_named" "$cx_sub"
 if [[ "$CX_CACHE_MODE" == mbx ]]; then
   prepare_mbx_build_cache "$repo_root" "$CX_MBX_TARGET"
@@ -152,11 +167,6 @@ cx_sweep() {
 
 # A clean checkout has no target folder yet, and the free-space read needs one.
 mkdir -p "$CARGO_TARGET_DIR"
-# Each session builds in its own target/mbx-<session>; the ones beside it that no build
-# has touched for six hours belong to sessions that have ended, and are removed.
-if [[ "$CX_CACHE_MODE" == mbx && -n "${CX_MBX_AUTO_SLOT:-}" ]]; then
-  cx_prune_stale_mbx_slots "$CARGO_TARGET_DIR"
-fi
 free_gb="$(guard_free_gb)"
 if [[ -n "$free_gb" ]] && (( free_gb < DISK_FLOOR_GB )); then
   cx_sweep "${free_gb}G free, floor ${DISK_FLOOR_GB}G"
@@ -170,7 +180,15 @@ source "$script_dir/lib/sha256.sh"
 [[ -f Cargo.lock ]] && lock_before="$(sha256 < Cargo.lock)"
 
 # The build slot first: a build waiting its turn must not hold a registration a sweep waits on.
-[[ -n "$cx_class" ]] && heavy_build_acquire "$cx_class" "scripts/cx $*"
+if [[ -n "${CX_MBX_AUTO_SLOT:-}" ]]; then
+  # Without holding the slot while another build compiles in this checkout.
+  cx_mbx_take_turn "$repo_root" "$cx_class" "$@"
+  # Decides whether this build uses the compiler's saved work, and removes other target/mbx-*
+  # directories that no build has touched for six hours.
+  cx_mbx_enter_slot "$repo_root"
+elif [[ -n "$cx_class" ]]; then
+  heavy_build_acquire "$cx_class" "scripts/cx $*"
+fi
 guard_build_enter
 trap 'guard_build_leave; heavy_build_release' EXIT
 
@@ -179,6 +197,7 @@ set +e
 status=$?
 set -e
 
+[[ -n "${CX_MBX_AUTO_SLOT:-}" ]] && cx_mbx_leave_slot "$status"
 guard_build_leave
 heavy_build_release
 trap - EXIT

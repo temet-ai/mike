@@ -7,6 +7,7 @@
 	import { Button } from '$lib/components/ui/button';
 	import Tooltip from '$lib/components/shared/Tooltip.svelte';
 	import FilterRuleForm from './FilterRuleForm.svelte';
+	import { projectNames } from '$lib/projectNames.svelte';
 	import { deriveRuleTitle, ruleBeforeAfter, ruleLandingLabel } from './rule-matching';
 
 	interface Props {
@@ -21,7 +22,6 @@
 		/** The workbench's picked project (null = Global) — drives the "Only <project>" action's
 		 *  target and label; independent of `rule.project_path`, which is this rule's OWN scope. */
 		workbenchProjectPath?: string | null;
-		workbenchProjectName?: string | null;
 	}
 
 	let {
@@ -32,8 +32,7 @@
 		onToggleOpen,
 		onAsk,
 		onShowInPrompt,
-		workbenchProjectPath = null,
-		workbenchProjectName = null
+		workbenchProjectPath = null
 	}: Props = $props();
 
 	const store = getContext<FilterRulesStore | undefined>(FILTER_RULES_STORE_KEY);
@@ -50,19 +49,7 @@
 	const where = $derived(ruleLandingLabel(rule, blockTexts));
 	const { before, after } = $derived(ruleBeforeAfter(rule));
 	const projectPath = $derived(rule.project_path ?? null);
-	/**
-	 * This card only ever renders a rule that's already active-in-scope (global, or scoped to
-	 * the WORKBENCH's own picked project — see `activeScopeRules` upstream in
-	 * `WorkbenchRuleStack.svelte`; a rule scoped to any OTHER project renders through
-	 * `WorkbenchOtherPromptRow` instead), so when `projectPath` is set it's always
-	 * `workbenchProjectPath` and `workbenchProjectName` is always its real name — never falling
-	 * back to the bare path basename except when that name genuinely isn't known yet.
-	 */
-	const projectLabel = $derived(
-		projectPath === null
-			? 'Global'
-			: (workbenchProjectName ?? projectPath.split('/').pop() ?? projectPath)
-	);
+	const projectLabel = $derived(projectPath === null ? 'Global' : projectNames.label(projectPath));
 	/** Only offered when there's a picked project to scope TO — nothing to narrow down to while
 	 *  Global itself is picked. */
 	const canScopeToWorkbenchProject = $derived(
@@ -156,7 +143,7 @@
 					class="wb-edit-row__project"
 					class:wb-edit-row__project--global={projectPath === null}
 					title={projectPath !== null
-						? `Scoped to project: ${projectPath}`
+						? `Scoped to project: ${projectNames.place(projectPath) ?? projectLabel}`
 						: 'Applies to every project'}
 				>
 					{projectLabel}
@@ -261,7 +248,7 @@
 						disabled={busy}
 						onclick={() => void setProjectScope(workbenchProjectPath)}
 					>
-						Only {workbenchProjectName ?? workbenchProjectPath}
+						Only {projectNames.label(workbenchProjectPath)}
 					</button>
 				{/if}
 			</div>

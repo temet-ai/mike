@@ -3,6 +3,9 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
+use super::home_folder::boundary;
+use super::inside::{self, PathError};
+
 const ROOT_FILES: [(&str, InstructionKind); 4] = [
     ("AGENTS.md", InstructionKind::AgentsMd),
     ("CLAUDE.local.md", InstructionKind::ClaudeMd),
@@ -10,6 +13,7 @@ const ROOT_FILES: [(&str, InstructionKind); 4] = [
     (".claude/CLAUDE.md", InstructionKind::ClaudeMd),
 ];
 const MAX_DEPTH: usize = 8;
+const MAX_FILE_BYTES: u64 = 8 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -66,21 +70,13 @@ pub fn instruction_files(root: &Path) -> Vec<InstructionFile> {
 }
 
 fn read_file(base: &Path, rel: &Path, kind: InstructionKind) -> Option<InstructionFile> {
-    let path = base.join(rel);
-    if !path.is_file() || !inside(base, path.parent()?) {
-        return None;
-    }
-    let bytes = std::fs::read(&path).ok()?;
+    let bytes = inside::read_within(boundary(base), &base.join(rel), MAX_FILE_BYTES).ok()?;
     Some(InstructionFile {
         rel_path: rel.to_string_lossy().into_owned(),
         kind,
         sha256: hex::encode(Sha256::digest(&bytes)),
         bytes: i64::try_from(bytes.len()).unwrap_or(i64::MAX),
     })
-}
-
-fn inside(base: &Path, dir: &Path) -> bool {
-    std::fs::canonicalize(dir).is_ok_and(|dir| dir.starts_with(base))
 }
 
 fn markdown_under(
@@ -95,7 +91,7 @@ fn markdown_under(
 
 fn walk(base: &Path, rel: &Path, depth: usize, found: &mut Vec<PathBuf>) {
     let dir = base.join(rel);
-    if depth > MAX_DEPTH || !inside(base, &dir) {
+    if depth > MAX_DEPTH || !inside::stays_within(boundary(base), &dir) {
         return;
     }
     let Ok(entries) = std::fs::read_dir(&dir) else {
@@ -115,7 +111,7 @@ fn walk(base: &Path, rel: &Path, depth: usize, found: &mut Vec<PathBuf>) {
 fn skill_files(base: &Path) -> Vec<(PathBuf, InstructionKind)> {
     let skills = Path::new(".claude/skills");
     let dir = base.join(skills);
-    if !inside(base, &dir) {
+    if !inside::stays_within(boundary(base), &dir) {
         return Vec::new();
     }
     let Ok(entries) = std::fs::read_dir(&dir) else {
@@ -162,15 +158,16 @@ pub fn cached_files(
     let mut files = Vec::new();
     for (rel, kind) in candidates(&base) {
         let path = base.join(&rel);
-        if !path.parent().is_some_and(|p| inside(&base, p)) {
+        let file = match inside::open_within(boundary(&base), &path) {
+            Ok(file) => file,
+            Err(e) if e.is_missing() => continue,
+            Err(PathError::Io { source, .. }) => return Err(fail(source)),
+            Err(_) => continue,
+        };
+        let meta = file.metadata().map_err(fail)?;
+        if meta.len() > MAX_FILE_BYTES {
             continue;
         }
-        let meta = match std::fs::metadata(&path) {
-            Ok(m) if m.is_file() => m,
-            Ok(_) => continue,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(e) => return Err(fail(e)),
-        };
         let stamp = crate::location_work::stamp(&meta);
         let rel_path = rel.to_string_lossy().into_owned();
         let forced = dirty
@@ -179,7 +176,8 @@ pub fn cached_files(
         let sha256 = match cache.get(&rel_path) {
             Some((prior, hash)) if !forced && prior == &stamp => hash.clone(),
             _ => {
-                let body = std::fs::read(&path).map_err(fail)?;
+                let body = inside::read_open(&file, &path, MAX_FILE_BYTES)
+                    .map_err(|e| PersistError::DataInvariant(e.to_string()))?;
                 if crate::location_work::stamp(&std::fs::metadata(&path).map_err(fail)?) != stamp {
                     return Err(PersistError::DataInvariant(
                         "instruction changed during read".into(),

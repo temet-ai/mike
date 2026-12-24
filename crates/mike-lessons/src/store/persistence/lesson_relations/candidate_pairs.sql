@@ -8,6 +8,7 @@ SELECT a.id AS "lesson_a_id!", a.text AS "lesson_a_text!", a.created_at AS "less
  WHERE a.project_id = $1
    AND a.embedding IS NOT NULL AND b.embedding IS NOT NULL
    AND a.embedding_model = $3 AND b.embedding_model = $3
+   AND a.audience_role IS NOT DISTINCT FROM b.audience_role
    AND ((a.embedding <=> b.embedding) < $2
         OR b.text ~ ('\m' || a.id || '\M')
         OR a.text ~ ('\m' || b.id || '\M'))

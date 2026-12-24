@@ -55,6 +55,7 @@ pub(crate) fn render(spec: &Spec) -> String {
         out.push_str(&environment_line(name, value));
     }
     out.push_str("Restart=on-failure\nRestartSec=3\n");
+    out.push_str(&format!("TimeoutStopSec={}\n", spec.kind.stop_seconds()));
     out.push_str(&format!(
         "StandardOutput=append:{log}\nStandardError=append:{log}\n"
     ));

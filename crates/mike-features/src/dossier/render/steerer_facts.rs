@@ -145,20 +145,18 @@ mod tests {
                 kind: crate::dossier::steering_facts::changed::PathKind::Ui,
                 added: 12,
                 removed: 3,
-                committed: Some(false),
             },
             crate::dossier::steering_facts::changed::ChangedPath {
                 path: "docs/x.md".to_owned(),
                 kind: crate::dossier::steering_facts::changed::PathKind::Doc,
                 added: 1,
                 removed: 0,
-                committed: None,
             },
         ];
         let lines = fact_lines(Some(&f));
         assert!(
             lines[1].contains(
-                "last change: frontend/src/lib/Card.svelte (UI, +12 \u{2212}3, uncommitted) and 1 more at"
+                "last change: frontend/src/lib/Card.svelte (UI, +12 \u{2212}3) and 1 more at"
             ),
             "{}",
             lines[1]

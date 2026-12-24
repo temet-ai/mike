@@ -1,56 +1,9 @@
 use chrono::{DateTime, NaiveDate, Utc};
 
 use crate::store::persistence::PersistError;
-use crate::store::persistence::improvement::interval::wilson_interval;
 
 pub const EFFECT_WINDOW_DAYS: i32 = 14;
 pub const ACTION_EFFECT_SQL_VERSION: &str = "action-effect-v2";
-
-pub struct GuardQuestionOutcome {
-    pub question: String,
-    pub holdback_n: i64,
-    pub holdback_bad: i64,
-    pub treated_n: i64,
-    pub treated_bad: i64,
-}
-
-#[derive(Default)]
-struct GuardPopulationColumns {
-    populations: Vec<String>,
-    questions: Vec<String>,
-    ks: Vec<i32>,
-    ns: Vec<i32>,
-    values: Vec<Option<f64>>,
-    ci_lows: Vec<Option<f64>>,
-    ci_highs: Vec<Option<f64>>,
-}
-
-impl GuardPopulationColumns {
-    fn push(
-        &mut self,
-        population: &'static str,
-        question: &str,
-        k: i64,
-        n: i64,
-    ) -> Result<(), PersistError> {
-        let k32 = i32::try_from(k)
-            .map_err(|_| PersistError::DataInvariant(format!("guard outcome k={k} exceeds i32")))?;
-        let n32 = i32::try_from(n)
-            .map_err(|_| PersistError::DataInvariant(format!("guard outcome n={n} exceeds i32")))?;
-        let (value, ci_low, ci_high) = match wilson_interval(k, n) {
-            Some(w) => (Some(k as f64 / n as f64), Some(w.low), Some(w.high)),
-            None => (None, None, None),
-        };
-        self.populations.push(population.to_owned());
-        self.questions.push(question.to_owned());
-        self.ks.push(k32);
-        self.ns.push(n32);
-        self.values.push(value);
-        self.ci_lows.push(ci_low);
-        self.ci_highs.push(ci_high);
-        Ok(())
-    }
-}
 
 impl crate::store::persistence::eval_repo::EvalDb<'_> {
     pub async fn latest_completed_action_effect_day(
@@ -144,51 +97,6 @@ SELECT $1, 'action_effect', 'share', b.population, 'project', b.project_id,
                 .execute(&mut *tx).await?;
             tx.commit().await?;
             Ok(lesson_rows)
-        })
-        .await
-    }
-
-    pub async fn write_guard_effect_rows(
-        self,
-        rollup_id: i64,
-        now: DateTime<Utc>,
-        outcomes: &[GuardQuestionOutcome],
-    ) -> Result<u64, PersistError> {
-        if outcomes.is_empty() {
-            return Ok(0);
-        }
-        let mut columns = GuardPopulationColumns::default();
-        for outcome in outcomes {
-            columns.push(
-                "holdback",
-                &outcome.question,
-                outcome.holdback_bad,
-                outcome.holdback_n,
-            )?;
-            columns.push(
-                "treated",
-                &outcome.question,
-                outcome.treated_bad,
-                outcome.treated_n,
-            )?;
-        }
-        crate::metrics::time_db("write_guard_effect_rows", async move {
-            Ok(sqlx::query_file!(
-                "src/store/persistence/improvement/insert_guard_effect_rows.sql",
-                rollup_id,
-                now,
-                EFFECT_WINDOW_DAYS,
-                &columns.populations,
-                &columns.questions,
-                &columns.ks,
-                &columns.ns,
-                &columns.values as &[Option<f64>],
-                &columns.ci_lows as &[Option<f64>],
-                &columns.ci_highs as &[Option<f64>],
-            )
-            .execute(&self.pool)
-            .await?
-            .rows_affected())
         })
         .await
     }

@@ -7,7 +7,7 @@ use crate::store::persistence::lessons_repo::LessonsPersist as _;
 use crate::store::persistence::test_support::{TestDb, seed_machine, seed_project};
 
 fn folder_a_checkout_may_live_in() -> PathBuf {
-    let crate_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let crate_dir = crate::test_paths::crate_dir();
     if !crate_dir.display().to_string().contains("/tmp/") {
         return crate_dir;
     }
@@ -134,5 +134,39 @@ async fn standing_file_reaches_every_live_linked_worktree_and_leaves_with_the_la
     }
     assert_eq!(second.result["standing_worktrees"], 0);
     assert!(!second.has_conflicts, "{}", second.result["conflicts"]);
+    db.cleanup().await
+}
+
+#[tokio::test]
+async fn a_rules_folder_linked_outside_leaves_the_lesson_on_injection_and_writes_nothing()
+-> anyhow::Result<()> {
+    let Some(test_db) = TestDb::bootstrap().await? else {
+        return Ok(());
+    };
+    let db = test_db.acquire().await?;
+    let persist = db.persist().await?;
+    let dir = tempfile::Builder::new()
+        .prefix(".mike-linked-rules-run-")
+        .tempdir_in(folder_a_checkout_may_live_in())?;
+    let checkout = dir.path().join("proj");
+    let other = dir.path().join("other");
+    std::fs::create_dir_all(checkout.join(".git"))?;
+    std::fs::create_dir_all(checkout.join(".claude"))?;
+    std::fs::create_dir(&other)?;
+    std::os::unix::fs::symlink(&other, checkout.join(".claude/rules"))?;
+    let environment = Environment {
+        home: dir.path().join("home"),
+        root: dir.path().join("root"),
+        machine_uuid: Uuid::new_v4(),
+    };
+    let lesson = standing_lesson(&persist, environment.machine_uuid, &checkout).await?;
+
+    let report = promote(&persist, None, &environment, &Options::default()).await?;
+
+    assert!(!report.has_conflicts, "{}", report.result["conflicts"]);
+    assert_eq!(report.result["standing_files"], 0);
+    assert_eq!(std::fs::read_dir(&other)?.count(), 0);
+    let routes = store::existing_routes(persist.pool()).await?;
+    assert_eq!(routes.get(&lesson), Some(&LessonRoute::Injection));
     db.cleanup().await
 }

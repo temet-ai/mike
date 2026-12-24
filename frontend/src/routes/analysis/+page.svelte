@@ -36,6 +36,7 @@
 	import LoadErrorBanner from '$lib/components/shared/LoadErrorBanner.svelte';
 	import { shellState } from '$lib/stores/shellState.svelte';
 	import DisclosureMarker from '$lib/components/shared/DisclosureMarker.svelte';
+	import { projectNames } from '$lib/projectNames.svelte';
 	import { ArrowRight, X as XIcon } from '@lucide/svelte';
 
 	function openHelp(): void {
@@ -629,7 +630,7 @@
 																class="text-label text-[var(--text-2)] whitespace-pre-wrap break-words underline decoration-[var(--border-default)] underline-offset-2 hover:text-[var(--text-strong)] hover:decoration-[var(--text-strong)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--interactive-focus-ring)]"
 																onclick={(e) => e.stopPropagation()}
 															>
-																{session.project}
+																{projectNames.label(session.project)}
 															</a>
 														{/if}
 														{#if session.model}

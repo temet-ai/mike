@@ -14,7 +14,6 @@ pub enum Abstention {
     PatternGateDeclined,
     Debounced,
     AlreadyFiredForTurn,
-    ArmingSuppressed,
     GovernorRefused,
     LlmCallFailed,
     VerdictDeclined,
@@ -28,9 +27,6 @@ pub enum Abstention {
     DebouncedByAdvice,
     Unactionable,
     RepeatsLastDelivery,
-    AlreadyAssessed,
-    AssessmentUnreadable,
-    MoreEvidence,
     Note(NoteRefusal),
 }
 
@@ -44,7 +40,6 @@ impl Abstention {
             Self::PatternGateDeclined => "pattern_gate_declined",
             Self::Debounced => "debounced",
             Self::AlreadyFiredForTurn => "already_fired_for_turn",
-            Self::ArmingSuppressed => "arming_suppressed",
             Self::GovernorRefused => "governor_refused",
             Self::LlmCallFailed => "llm_call_failed",
             Self::VerdictDeclined => "verdict_declined",
@@ -57,9 +52,6 @@ impl Abstention {
             Self::DebouncedByTime => "debounced_by_time",
             Self::DebouncedByAdvice | Self::RepeatsLastDelivery => "debounced_by_advice",
             Self::Unactionable => "unactionable",
-            Self::AlreadyAssessed => "already_assessed",
-            Self::AssessmentUnreadable => "assessment_unreadable",
-            Self::MoreEvidence => "more_evidence",
             Self::Note(refusal) => refusal.code(),
         }
     }
@@ -70,12 +62,9 @@ impl Abstention {
             Self::NoApiKey => "not judged: no OpenRouter API key is configured",
             Self::ShutDown => "not judged: the steerer fleet was shutting down",
             Self::UnknownInvocation => "not judged: the steerer has an unknown invocation mode",
-            Self::PatternGateDeclined => {
-                "not judged: neither the steerer pattern nor the done-claim wording matched"
-            }
+            Self::PatternGateDeclined => "not judged: the steerer pattern did not match",
             Self::Debounced => "not judged: debounced after a recent intervention",
             Self::AlreadyFiredForTurn => "not judged: the steerer already fired for this turn",
-            Self::ArmingSuppressed => "not judged: risk-based arming suppressed the verifier",
             Self::GovernorRefused => "not judged: the LLM call governor refused the call",
             Self::LlmCallFailed => "not judged: the LLM verdict call failed",
             Self::VerdictDeclined => "judged: the verdict declined to fire",
@@ -101,11 +90,6 @@ impl Abstention {
                 "judged: the note would repeat the last one delivered to this session"
             }
             Self::Unactionable => "not judged: the advice needs a tool that is not available here",
-            Self::AlreadyAssessed => "not judged: a later assessment already covers this request",
-            Self::AssessmentUnreadable => {
-                "not judged: the saved assessment could not be read or saved"
-            }
-            Self::MoreEvidence => "not judged yet: more tool calls are waiting to be read",
             Self::Note(NoteRefusal::SessionNoteLimit) => {
                 "not judged: this session already received its limit of notes for now"
             }

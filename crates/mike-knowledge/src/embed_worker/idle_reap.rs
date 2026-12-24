@@ -2,9 +2,9 @@ use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 
+pub(super) use crate::store::persistence::operator_turns::judgment::IDLE_TURN_THRESHOLD;
 use crate::store::persistence::{PersistError, PersistHandle};
 
-pub(super) const IDLE_TURN_THRESHOLD: Duration = Duration::from_secs(30 * 60);
 const REAP_BACKSTOP: Duration = Duration::from_secs(600);
 const REAP_RETRY: Duration = Duration::from_secs(30);
 const PAST_THE_EDGE: Duration = Duration::from_secs(1);

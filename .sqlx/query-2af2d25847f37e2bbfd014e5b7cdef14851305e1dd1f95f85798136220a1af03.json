@@ -1,0 +1,177 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT\n             p.id AS project_id,\n             p.project_uuid,\n             p.project_path,\n             p.first_seen,\n             p.last_seen,\n             p.pinned,\n             p.ttl_override,\n             p.pin_created_at,\n             p.ttl_override_set_at,\n             p.custom_name,\n             p.display_name,\n             place.root_path AS \"root_path?\",\n             COALESCE(home.name, place.machine_name) AS \"machine_name?\",\n             home.machine_uuid AS \"home_of?\"\n         FROM projects.projects p\n         LEFT JOIN projects.machines home ON p.project_path = 'machine:' || home.machine_uuid\n         LEFT JOIN (\n             SELECT DISTINCT ON (l.project_id) l.project_id, l.root_path, m.name AS machine_name\n             FROM projects.locations l\n             JOIN projects.machines m ON m.machine_uuid = l.machine_uuid\n             ORDER BY l.project_id, l.gone_at IS NOT NULL, l.parent_location_uuid IS NOT NULL,\n                      l.last_seen DESC, l.location_uuid\n         ) place ON place.project_id = p.id\n         WHERE p.project_path <> '(no project)' AND p.merged_into_id IS NULL\n         ORDER BY p.last_seen DESC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "project_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "projects.projects",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "project_uuid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "projects.projects",
+            "name": "project_uuid"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "project_path",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "projects.projects",
+            "name": "project_path"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "first_seen",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "projects.projects",
+            "name": "first_seen"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "last_seen",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "projects.projects",
+            "name": "last_seen"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "pinned",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "projects.projects",
+            "name": "pinned"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "ttl_override",
+        "type_info": "Interval",
+        "origin": {
+          "Table": {
+            "table": "projects.projects",
+            "name": "ttl_override"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "pin_created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "projects.projects",
+            "name": "pin_created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "ttl_override_set_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "projects.projects",
+            "name": "ttl_override_set_at"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "custom_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "projects.projects",
+            "name": "custom_name"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "display_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "projects.projects",
+            "name": "display_name"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "root_path?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "projects.locations",
+            "name": "root_path"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "machine_name?",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 13,
+        "name": "home_of?",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "projects.machines",
+            "name": "machine_uuid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      null,
+      false
+    ]
+  },
+  "hash": "2af2d25847f37e2bbfd014e5b7cdef14851305e1dd1f95f85798136220a1af03"
+}

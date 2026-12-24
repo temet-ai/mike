@@ -7,8 +7,8 @@ use crate::api::handlers::{
 use crate::store::models::{DiagnosticCategory, RequestStatus};
 use crate::types::{RequestParams, TokenUsage, ToolCall};
 
-pub fn export_bindings() -> Result<(), ts_rs::ExportError> {
-    let cfg = Config::new().with_out_dir(env!("CARGO_MANIFEST_DIR"));
+fn export_bindings() -> Result<(), ts_rs::ExportError> {
+    let cfg = Config::new().with_out_dir(".");
 
     macro_rules! export {
         ($($ty:ty),+ $(,)?) => {

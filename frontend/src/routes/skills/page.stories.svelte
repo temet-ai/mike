@@ -2,6 +2,13 @@
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import { expect, userEvent, waitFor, within } from 'storybook/test';
 	import SkillsPage from './+page.svelte';
+	import {
+		HARBOUR,
+		LAPTOP,
+		PROJECT_KEY_RE,
+		stubKeyedProjects,
+		withKeys
+	} from '$lib/test-support/keyedProjects';
 	import type { SkillsPageData } from './+page';
 	import { PROJECT_SKILLS, PROJECT_UUID, SKILL_PROJECTS } from '$lib/test-support/skillsFixtures';
 	import { stubFetchJsonRouter, typed, type TypedBody } from '$lib/test-support/storyFetchStubs';
@@ -31,6 +38,11 @@
 		if (url.includes('/api/skills/projects')) return typed<typeof SKILL_PROJECTS>(SKILL_PROJECTS);
 		return typed<typeof PROJECT_SKILLS>(PROJECT_SKILLS);
 	}
+
+	const KEY_OF_FOLDER = {
+		'/Users/sam/code/storefront': HARBOUR,
+		'/Users/sam/code/billing-service': LAPTOP
+	};
 
 	const { Story } = defineMeta({
 		title: 'Routes/Skills',
@@ -93,5 +105,26 @@
 			new Set(chances.map((c) => Math.round(c.getBoundingClientRect().width))).size
 		).toBe(1);
 		await expect(policyBody).toBeNull();
+	}}
+/>
+
+<Story
+	name="Projects without a folder"
+	loaders={[
+		async () => {
+			stubFetchJsonRouter(router);
+			stubKeyedProjects(KEY_OF_FOLDER);
+			return {};
+		}
+	]}
+	args={{ data: withKeys(DATA, KEY_OF_FOLDER) }}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await expect(await canvas.findByRole('tab', { name: /laptop/ })).toBeInTheDocument();
+		await expect(
+			await canvas.findByRole('heading', { level: 2, name: 'harbour' })
+		).toBeInTheDocument();
+		await expect(canvasElement.textContent).toContain('/srv/harbour on lighthouse');
+		await expect(canvasElement.textContent).not.toMatch(PROJECT_KEY_RE);
 	}}
 />

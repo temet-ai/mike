@@ -149,16 +149,26 @@ pub(crate) fn diagnostic_stats_serializes_with_expected_keys() -> anyhow::Result
     Ok(())
 }
 
-#[test]
-pub(crate) fn request_summary_json_snapshot() {
-    let summary = RequestSummary::from(&sample_request());
-    insta::assert_json_snapshot!(summary);
+fn assert_json(got: impl serde::Serialize, expected: &str) -> anyhow::Result<()> {
+    let expected: Value = serde_json::from_str(expected)?;
+    assert_eq!(serde_json::to_value(got)?, expected);
+    Ok(())
 }
 
 #[test]
-pub(crate) fn request_detail_json_snapshot() {
-    let detail = RequestDetail::from_request(&sample_request(), &empty_composer_cache(), None);
-    insta::assert_json_snapshot!(detail);
+pub(crate) fn request_summary_json_snapshot() -> anyhow::Result<()> {
+    assert_json(
+        RequestSummary::from(&sample_request()),
+        include_str!("snapshots/request_summary.json"),
+    )
+}
+
+#[test]
+pub(crate) fn request_detail_json_snapshot() -> anyhow::Result<()> {
+    assert_json(
+        RequestDetail::from_request(&sample_request(), &empty_composer_cache(), None),
+        include_str!("snapshots/request_detail.json"),
+    )
 }
 
 #[test]
@@ -174,73 +184,7 @@ pub(crate) fn diagnostic_stats_json_snapshot() -> anyhow::Result<()> {
         totals_by_analyzer,
         last_24h: 3,
     };
-    let value = serde_json::to_value(&stats)?;
-    insta::assert_json_snapshot!(value);
-    Ok(())
-}
-
-#[tokio::test]
-pub(crate) async fn diagnostics_patterns_route_returns_all_19_with_three_strict_entries()
--> anyhow::Result<()> {
-    let state = AppState::new(crate::config::ProxyConfig::for_tests_in_memory()).await?;
-    let Json(response) = get_diagnostic_patterns(State(state)).await;
-    assert_eq!(response.patterns.len(), 19);
-
-    let strict_names: Vec<&str> = response
-        .patterns
-        .iter()
-        .filter(|p| p.enforcement == crate::analysis::Enforcement::Strict)
-        .map(|p| p.name)
-        .collect();
-    assert_eq!(
-        strict_names.len(),
-        3,
-        "expected exactly 3 strict-enforcement patterns, got {strict_names:?}"
-    );
-    for expected in ["pre_existing", "out_of_scope", "natural_followup"] {
-        assert!(
-            strict_names.contains(&expected),
-            "expected `{expected}` among strict patterns, got {strict_names:?}"
-        );
-    }
-    Ok(())
-}
-
-#[tokio::test]
-pub(crate) async fn diagnostics_patterns_route_reports_effective_enforcement_override()
--> anyhow::Result<()> {
-    use crate::analysis::{AnalysisConfig, AnalyzerRegistry, Enforcement, PatternConfig};
-
-    let state = AppState::new(crate::config::ProxyConfig::for_tests_in_memory()).await?;
-
-    let mut cfg = AnalysisConfig::default();
-    cfg.patterns.insert(
-        "robust".to_string(),
-        PatternConfig {
-            advice: None,
-            enforcement: Some(Enforcement::Strict),
-        },
-    );
-    let registry = AnalyzerRegistry::with_defaults(&cfg)?;
-    state
-        .analyzer_registry()
-        .store(std::sync::Arc::new(registry));
-
-    let Json(response) = get_diagnostic_patterns(State(state)).await;
-    let robust = response
-        .patterns
-        .iter()
-        .find(|p| p.name == "robust")
-        .ok_or_else(|| anyhow::anyhow!("robust pattern must be present"))?;
-    assert_eq!(robust.enforcement, Enforcement::Strict);
-
-    let exported: serde_json::Value = serde_json::from_str(&crate::analysis::corpus::render()?)?;
-    let exported_robust = exported["patterns"]
-        .as_array()
-        .and_then(|arr| arr.iter().find(|p| p["name"] == "robust"))
-        .ok_or_else(|| anyhow::anyhow!("robust pattern must be present in exported corpus"))?;
-    assert_ne!(exported_robust["enforcement"], serde_json::json!("strict"));
-    Ok(())
+    assert_json(stats, include_str!("snapshots/diagnostic_stats.json"))
 }
 
 pub(crate) fn sample_finding_view() -> crate::store::FindingView {

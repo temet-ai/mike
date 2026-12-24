@@ -2,11 +2,10 @@
 @component
 Every open standing-directive proposal, one `DirectiveProposalCard` band each.
 
-Two modes, same markup: pass `proposals` (already resolved by a page's own `load()`, e.g.
-`/sessions/improvement`'s "Waiting for you" grid) and this component renders it as-is with no
-fetch of its own — `error`/`emptyText` behave exactly like `GuardWakeList`'s (§4.6): `emptyText`
-unset means an empty result renders nothing (the grid handles "nothing waiting" itself);
-`emptyText` set means it renders that text instead. Omit `proposals` (the `/memory` page's own
+Two modes, same markup: pass `proposals` (and `loading` while a page's own request has not
+answered, e.g. `/sessions/improvement`'s "Waiting for you" grid) and this component renders it
+as-is with no fetch of its own; `emptyText` unset means an empty result renders nothing (the grid handles
+"nothing waiting" itself), and `emptyText` set means it renders that text instead. Omit `proposals` (the `/memory` page's own
 usage) and the component fetches and owns its own loading/empty state, `emptyText` defaulting
 to "No open proposals." — this is the one context where an onMount fetch is fine, since `/memory`
 has no page-level `load()` for this data and no layout-shift contract to keep.
@@ -16,15 +15,19 @@ has no page-level `load()` for this data and no layout-shift contract to keep.
 	import { listProposals } from '$lib/api/directiveProposals';
 	import type { DirectiveProposal } from '$lib/api/directiveProposals';
 	import DirectiveProposalCard from './DirectiveProposalCard.svelte';
+	import PartPlaceholder from '$lib/components/improvement/PartPlaceholder.svelte';
+	import LoadErrorBanner from '$lib/components/shared/LoadErrorBanner.svelte';
 	import ListOrderSelect from '$lib/components/shared/ListOrderSelect.svelte';
 	import { chanceFor } from '$lib/suggestedOrder';
 	import type { AcceptChances, ListOrder } from '$lib/suggestedOrder';
 
 	interface Props {
 		proposals?: DirectiveProposal[];
+		loading?: boolean;
 		error?: string | null;
 		emptyText?: string;
 		onDecided?: () => void;
+		onRetry?: () => void;
 		order?: ListOrder;
 		suggestedAccept?: AcceptChances;
 		onOrderChange?: (order: ListOrder) => void;
@@ -32,9 +35,11 @@ has no page-level `load()` for this data and no layout-shift contract to keep.
 
 	let {
 		proposals: controlledProposals,
+		loading = false,
 		error: controlledError,
 		emptyText,
 		onDecided,
+		onRetry,
 		order: controlledOrder,
 		suggestedAccept: controlledChances,
 		onOrderChange
@@ -44,6 +49,7 @@ has no page-level `load()` for this data and no layout-shift contract to keep.
 
 	let fetchedProposals = $state<DirectiveProposal[]>([]);
 	let fetchError = $state<string | null>(null);
+	let fetching = $state(true);
 	let ownOrder = $state<ListOrder>('default');
 	let fetchedChances = $state<AcceptChances | undefined>(undefined);
 
@@ -62,16 +68,20 @@ has no page-level `load()` for this data and no layout-shift contract to keep.
 
 	const proposals = $derived(controlled ? (controlledProposals ?? []) : fetchedProposals);
 	const loadError = $derived(controlled ? (controlledError ?? null) : fetchError);
+	const isLoading = $derived((controlled ? loading : fetching) && proposals.length === 0);
 	const resolvedEmptyText = $derived(emptyText ?? (controlled ? undefined : 'No open proposals.'));
 
 	async function load(): Promise<void> {
+		fetchError = null;
+		fetching = true;
 		try {
 			const page = await listProposals('open', ownOrder);
 			fetchedProposals = page.proposals ?? [];
 			fetchedChances = page.suggested_accept;
-			fetchError = null;
 		} catch (e) {
 			fetchError = e instanceof Error ? e.message : String(e);
+		} finally {
+			fetching = false;
 		}
 	}
 
@@ -108,7 +118,13 @@ has no page-level `load()` for this data and no layout-shift contract to keep.
 				<ListOrderSelect {order} onChange={changeOrder} />
 			{/if}
 			{#if loadError}
-				<p class="dps-error" role="alert">Could not load proposals: {loadError}</p>
+				<LoadErrorBanner
+					title="Could not load the proposed directives."
+					detail={loadError}
+					onRetry={controlled ? onRetry : load}
+				/>
+			{:else if isLoading}
+				<PartPlaceholder label="Loading directives…" />
 			{:else if proposals.length === 0}
 				<p class="dps-empty">{resolvedEmptyText}</p>
 			{/if}
@@ -151,10 +167,5 @@ has no page-level `load()` for this data and no layout-shift contract to keep.
 		margin: 0;
 		font-size: var(--text-sm);
 		color: var(--text-2);
-	}
-	.dps-error {
-		margin: 0;
-		font-size: var(--text-sm);
-		color: var(--status-danger-fg);
 	}
 </style>

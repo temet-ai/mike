@@ -3,6 +3,7 @@ use chrono::{Duration, Utc};
 use super::tests::{Fixture, any_session};
 use super::{PendingVerdict, SuppliedLesson, TOOL_LINE_BYTES, cut_bytes, tool_line};
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
+use crate::store::persistence::test_support::{NARRATED_ANSWER, narrate_turn};
 
 impl Fixture {
     async fn turns(&self) -> anyhow::Result<Vec<i64>> {
@@ -20,6 +21,7 @@ impl Fixture {
             route: "proxy",
             score: Some(0.75),
             choice: None,
+            supplies: None,
         };
         self.handle
             .lessons()
@@ -72,7 +74,7 @@ impl Fixture {
         Ok(self
             .handle
             .lessons()
-            .supplied_items_pending_verdict(10, now - Duration::days(14), now, &any_session(now))
+            .supplied_items_pending_verdict(10, now - Duration::days(14), now, &any_session())
             .await?)
     }
 }
@@ -182,4 +184,29 @@ fn tool_line_keeps_the_main_argument_on_one_line_within_200_bytes() {
     assert!(long.len() <= TOOL_LINE_BYTES);
     assert!(long.ends_with('…'));
     assert_eq!(cut_bytes("short", 200), "short");
+}
+
+#[tokio::test]
+async fn pending_verdict_and_lesson_context_read_the_closing_answer() -> anyhow::Result<()> {
+    let f = Fixture::boot().await?;
+    let turns = f.turns().await?;
+    f.window(turns[0], &[turns[2]]).await?;
+    f.supply_first_turn().await?;
+    narrate_turn(f.handle.pool(), turns[0]).await?;
+    narrate_turn(f.handle.pool(), turns[2]).await?;
+
+    let pending = f.pending().await?;
+    let latest = f.handle.lessons().latest_turn_texts(f.session).await?;
+
+    let item = pending
+        .iter()
+        .find(|p| p.turn_id == turns[0])
+        .ok_or_else(|| anyhow::anyhow!("supplied item not pending"))?;
+    assert_eq!(item.final_reply.as_deref(), Some(NARRATED_ANSWER));
+    assert_eq!(item.span[0].final_reply, NARRATED_ANSWER);
+    assert_eq!(
+        latest.map(|(_, answer)| answer).as_deref(),
+        Some(NARRATED_ANSWER)
+    );
+    f._db.cleanup().await
 }

@@ -30,7 +30,7 @@ ALLOWED = {
     "scripts/gate": SESSION_COMMAND + " (a command name the fleet floor recognises in a seat's work)",
     "scripts/docs-agent": "named in a route's manifest exemption reason as the route's only client",
     "scripts": TARGET_PROJECT + " (the structural snapshot keeps extensionless files under a scanned checkout's scripts/)",
-    ".claude/rules": TARGET_PROJECT + " (the rule check reads the session checkout's rule files)",
+    ".claude/rules": TARGET_PROJECT + " (mike lists a checkout's rule files among its instruction files)",
     ".claude/agents": TARGET_PROJECT + " (agent definitions)",
     ".claude/skills": TARGET_PROJECT + " (skills)",
     ".claude/commands": TARGET_PROJECT + " (slash commands)",

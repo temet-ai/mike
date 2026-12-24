@@ -78,12 +78,12 @@ pub struct BackfillSummary {
     pub rows_written: u64,
     pub reclassified: u64,
     pub skipped_stale: u64,
+    pub finish_checks: u64,
     pub rows_linked: u64,
     pub rows_unmatched: u64,
     pub entries_written: u64,
     pub closes_written: u64,
     pub slowest_batch_ms: u128,
-    pub intake_recounts: Vec<crate::store::persistence::ask_ledger_backfill::IntakeRecount>,
     pub entry_counts: Vec<crate::store::persistence::dossier_entries::EntryCountRow>,
     pub steering_facts: Option<crate::dossier::steering_facts::FillReport>,
 }
@@ -173,19 +173,27 @@ async fn facts_batch(
     let cfg = BuildConfig {
         settle: runtime.settle,
         decisions: None,
+        finish_checks_since: opts.from,
     };
-    let (rows_written, reclassified, skipped) = if opts.execute {
+    let (rows_written, reclassified, skipped, finish_checks) = if opts.execute {
         let report = build_sessions(persist, ids, now, &cfg).await?;
         (
             report.rows_written(),
             report.reclassified,
             report.skipped_stale,
+            report.finish_checks,
         )
     } else {
         let plan = plan_sessions(persist, ids, now, &cfg).await?;
-        (plan.would_insert + plan.would_update, 0, plan.skipped_stale)
+        (
+            plan.would_insert + plan.would_update,
+            0,
+            plan.skipped_stale,
+            crate::finish_checks::record(persist, ids, opts.from, false).await?,
+        )
     };
     summary.skipped_stale += skipped;
+    summary.finish_checks += finish_checks;
     Ok(BackfillLine {
         stage: "facts",
         dry_run: !opts.execute,

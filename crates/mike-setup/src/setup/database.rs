@@ -127,18 +127,13 @@ mod tests {
         validate_url("postgresql://mike@localhost/mike?sslmode=require")
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn unreachable_database_fails_without_disclosing_the_url() -> Result<()> {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
-        let port = listener.local_addr()?.port();
-        drop(listener);
-        let result = validate_existing(&format!(
-            "postgres://mike:private-password@127.0.0.1:{port}/missing"
-        ))
-        .await;
+        let result =
+            validate_existing("postgres://mike:private-password@127.0.0.1:1/missing").await;
         let error = result
             .err()
-            .ok_or_else(|| anyhow::anyhow!("unused port must fail"))?
+            .ok_or_else(|| anyhow::anyhow!("a refused port must fail"))?
             .to_string();
         assert!(!error.contains("private-password"));
         assert!(!error.contains("postgres://"));

@@ -27,6 +27,9 @@ rules:
                 - inside: { kind: use_declaration, stopBy: end }
                 - inside: { kind: function_item, field: name }
         scope: ["crates/"]
+      # Serde names a function as text: #[serde(deserialize_with = "crate::dto::read_loose")].
+      - text: '\b(?:default|deserialize_with|serialize_with|skip_serializing_if)\s*=\s*"(?:\w+::)*(\w+)"'
+        scope: ["crates/"]
 
   - id: stage-unregistered
     kind: stage_unregistered
@@ -55,7 +58,7 @@ rules:
 
   - id: worker-unspawned
     kind: worker_unspawned
-    message: "{name} starts a worker but nothing calls it; call it from serve/workers.rs or delete it"
+    message: "{name} starts a worker but nothing calls it; start it from its feature's part.rs or delete it"
     declare:
       ast:
         language: rust
@@ -96,6 +99,10 @@ rules:
       - text: '["''`]([a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+)["''`]'
         scope: ["crates/", "frontend/src/", "scripts/", "mods/", "services/"]
         except: ["crates/mike-base/src/settings/", "crates/mike-features/src/settings/", "frontend/src/routes/settings/"]
+      # The assistant service reads its settings by their last part: get('effort').
+      - text: '\bget\([''"]([a-z][a-z0-9_]*)[''"]\)'
+        prefix: "prompt_assistant."
+        scope: ["services/prompt-assistant/src/settings.ts"]
       - ast:
           language: rust
           rule:
@@ -125,14 +132,38 @@ rules:
                   nthChild: 2
                   pattern: $PATH
       capture: PATH
-      scope: ["/api/manifest"]
+      scope: ["/api/manifest", "/part.rs"]
       except_names:
+        # Read with curl: the live check of open issue 738 asks it seven days after its deploy.
+        - /api/supplied-items/figures
         - /api/launch-ledger/launches/{}/opened
         - /api/launch-ledger/launches/{}/outcome
         - /api/launch-ledger/launches/{}/closed
         - /api/launch-ledger/sessions/{}/channel
         - /api/launch-ledger/sessions/{}/turn
+        # An agent asks it with curl; no file here names the path.
+        - /api/learning-loop
+        # Asked or posted by hand over HTTP: the weekly check of supply verdicts, and a session
+        # that grades decisions.
+        - /api/supplied-items/hand-check
+        - /api/supplied-items/{}/hand-check
+        - /api/decisions/records/{}/outcome
+        # The web page was meant to report its errors here and does not yet; Wright's check
+        # page_client_errors reads them.
+        - /api/wright/client-errors
+        # For the learning promoter, which does not post to them now; their owner has not
+        # decided whether they stay.
+        - /api/learning/skill-outcomes
+        - /api/skills/installs
     uses:
       - text: '(/api/[A-Za-z0-9_\-][A-Za-z0-9_\-./{}]*[A-Za-z0-9_}/]|/api/[A-Za-z0-9_\-])'
         scope: ["frontend/src/", "crates/", "scripts/", "mods/", "services/"]
-        except: ["/api/manifest", "route_manifest.rs"]
+        except: ["/api/manifest", "/part.rs", "route_manifest.rs"]
+      # A route an agent, a skill or the user guide tells its reader to ask for. Only a whole path
+      # counts: a sentence about "routes under /api/x/" asks for none of them.
+      - text: '(/api/[A-Za-z0-9_\-](?:[A-Za-z0-9_\-./{}]*[A-Za-z0-9_}])?)'
+        scope: [".claude/agents/", ".claude/skills/", "docs/user-guide/"]
+      # The setup client's base address already ends in /api: "{}/settings/{key}".
+      - text: '"\{\}(/[a-z][A-Za-z0-9_\-./{}]*)"'
+        prefix: "/api"
+        scope: ["crates/mike-setup/src/tui/client/"]

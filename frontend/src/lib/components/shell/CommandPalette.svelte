@@ -29,13 +29,14 @@
 	import { shellState } from '$lib/stores/shellState.svelte';
 	import { match } from '$lib/utils/fuzzyMatch';
 	import { listSessions, ApiError } from '$lib/api';
-	import { getFeatures } from '$lib/api/settings';
+	import { getFeatures, type FeatureDto } from '$lib/api/settings';
 	import type { SessionSummary } from '$lib/types';
 	import { shortSessionId } from '$lib/format';
 	import { folderName, sessionDisplayName, sessionWhere } from '$lib/sessionName';
 	import { SETTINGS_DESTINATIONS, SETTINGS_HINTS } from '$lib/settings/destinations';
-	import { FEATURE_COPY, OTHER_PAGE_FEATURES } from '$lib/settings/featureCopy';
+	import { FEATURE_COPY, OTHER_PAGE_FEATURES, featureCopy } from '$lib/settings/featureCopy';
 	import { REPO_BASE, PROJECT_DOCS } from '$lib/help/externalDocs';
+	import { projectNames } from '$lib/projectNames.svelte';
 	import { NAV, type NavHref } from './destinationNav';
 
 	type SectionId = 'sessions' | 'recent' | 'pages' | 'settings' | 'actions' | 'help';
@@ -149,7 +150,11 @@
 		return scope === 'session' ? 'Session features' : 'Global settings';
 	}
 
-	function buildSettingsEntries(scopes: Readonly<Record<string, 'session' | 'global'>>): Entry[] {
+	function buildSettingsEntries(features: ReadonlyArray<FeatureDto>): Entry[] {
+		const scopes = Object.fromEntries(features.map((f) => [f.key, f.scope]));
+		const declaredByAPart = features.filter(
+			(f) => !(f.key in FEATURE_COPY) && !(f.key in OTHER_PAGE_FEATURES)
+		);
 		return [
 			...SETTINGS_DESTINATIONS.map<Entry>((d) => ({
 				kind: 'route',
@@ -164,32 +169,34 @@
 				icon: d.icon,
 				href: d.href
 			})),
-			...[...Object.entries(FEATURE_COPY), ...Object.entries(OTHER_PAGE_FEATURES)].map<Entry>(
-				([key, f]) => ({
-					kind: 'route',
-					id: `setting:${key}`,
-					section: 'settings',
-					title: f.label,
-					// A switch's row is its name and where it lives; its description is searched, not listed.
-					description:
-						'page' in f ? `${f.page} settings` : `General › ${generalSection(key, scopes[key])}`,
-					keywords: `settings switch ${f.description} ${f.find ?? ''}`,
-					icon: Settings,
-					href: '/settings',
-					search: `?find=${encodeURIComponent(f.label)}`
-				})
-			)
+			...[
+				...Object.entries(FEATURE_COPY),
+				...declaredByAPart.map((f) => [f.key, featureCopy(f)] as const),
+				...Object.entries(OTHER_PAGE_FEATURES)
+			].map<Entry>(([key, f]) => ({
+				kind: 'route',
+				id: `setting:${key}`,
+				section: 'settings',
+				title: f.label,
+				// A switch's row is its name and where it lives; its description is searched, not listed.
+				description:
+					'page' in f ? `${f.page} settings` : `General › ${generalSection(key, scopes[key])}`,
+				keywords: `settings switch ${f.description} ${f.find ?? ''}`,
+				icon: Settings,
+				href: '/settings',
+				search: `?find=${encodeURIComponent(f.label)}`
+			}))
 		];
 	}
 
-	let featureScopes = $state<Record<string, 'session' | 'global'>>({});
-	const SETTINGS_ENTRIES = $derived(buildSettingsEntries(featureScopes));
+	let features = $state<FeatureDto[]>([]);
+	const SETTINGS_ENTRIES = $derived(buildSettingsEntries(features));
 
 	$effect(() => {
 		if (!shellState.commandPaletteOpen) return;
 		void getFeatures()
 			.then((rows) => {
-				featureScopes = Object.fromEntries(rows.map((r) => [r.key, r.scope]));
+				features = rows;
 			})
 			.catch(() => {
 				// Without the list a switch's hint falls back to the General page's global section.
@@ -475,7 +482,7 @@
 		return idScan.sessions
 			.filter((sess) => {
 				const hay =
-					`${sessionDisplayName(sess)} ${folderName(sess.cwd) ?? ''} ${folderName(sess.project) ?? ''}`.toLowerCase();
+					`${sessionDisplayName(sess)} ${folderName(sess.cwd) ?? ''} ${sess.project ? projectNames.name(sess.project) : ''}`.toLowerCase();
 				return tokens.every((t) => hay.includes(t));
 			})
 			.slice(0, SESSION_SEARCH_MAX_HITS);
@@ -507,7 +514,7 @@
 			)
 		].map((sess) => {
 			const isIdMatch = idPrefixHits.some((hit) => hit.id === sess.id);
-			const where = sess.cwd ?? sess.project;
+			const where = sess.cwd ?? projectNames.place(sess.project);
 			const name = sessionDisplayName(sess);
 			const descParts: string[] = [];
 			if (name !== shortSessionId(sess.id)) descParts.push(shortSessionId(sess.id));

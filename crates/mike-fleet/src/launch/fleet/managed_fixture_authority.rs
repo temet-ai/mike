@@ -79,6 +79,7 @@ fn state(allowed: Allowed) -> &'static str {
     }
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 pub async fn fixture_lifecycle_change_waits_for_retained_spawn_fence() -> anyhow::Result<()> {
     let root = Arc::new(tempfile::tempdir()?);
     let authority = FixtureAuthority::new(root, "exact", Allowed::Running);
@@ -97,6 +98,7 @@ pub async fn fixture_lifecycle_change_waits_for_retained_spawn_fence() -> anyhow
     Ok(())
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 pub async fn fixture_rejects_a_different_exact_run_and_a_wrong_lifecycle() -> anyhow::Result<()> {
     let root = Arc::new(tempfile::tempdir()?);
     let authority = FixtureAuthority::new(root, "exact", Allowed::Starting);

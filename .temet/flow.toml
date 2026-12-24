@@ -78,7 +78,9 @@ commits as the issue is titled, `type(N): description`, N being the issue's numb
 request's. When the change differs from what the issue describes, keep `type(N): ` and describe the \
 change in at most 80 characters. Open it with `Closes \
 #N` in its description. The review stage reviews it in a session of its own: do not run a \
-reviewer agent yourself. On a later round, fix only what the review points name, answer each \
+reviewer agent yourself. After every push to the pull request run `scripts/build-ahead`: omit and the Mac compile \
+it while its checks run, so the deploy after the merge has nothing left to compile. On a \
+later round, fix only what the review points name, answer each \
 by its number, and run the tests of the crates you touched before you push."""
 
 [[stage]]
@@ -95,13 +97,13 @@ brief = """
 Judge the pull request against the approved plan and the issue's done-when, as your role file \
 says. Send it back only for a reason your role file lists; everything else is advice."""
 
-# A pull request merges only once it compiles on top of main as it is now, offline against the
-# committed sqlx cache: two pull requests that each passed CI alone can break main together
-# (#563 and #465 edited one query on 10 Dec 2026 and left it with no cache entry).
+# A pull request merges only once it compiles on top of main as it is now: two pull requests that
+# each passed CI alone can break main together. scripts/merge-check says when GitHub's checks have
+# shown that already.
 [[stage]]
 name = "merge"
 merge = "squash"
-check = "SQLX_OFFLINE=true nice -n 19 scripts/cx check --workspace --all-targets"
+check = "scripts/merge-check"
 
 # After the merge, deploy the merged commit to every machine and wait until omit's and the Mac's
 # /api/health report it. deus builds it for itself, infra and ha afterwards. The temet-work daemon runs it on its own machine,

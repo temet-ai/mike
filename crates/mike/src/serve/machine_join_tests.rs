@@ -71,21 +71,13 @@ fn require_joined_machine_refuses_empty_handle() {
 
 #[tokio::test]
 async fn serve_stops_before_binding_without_machine() -> anyhow::Result<()> {
-    let probe = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
-    let addr = probe.local_addr()?;
-    drop(probe);
     let bound = AtomicBool::new(false);
     let outcome = super::bind_when_joined(Some(&FakeHost(None)), || async {
         bound.store(true, Ordering::SeqCst);
-        Ok(tokio::net::TcpListener::bind(addr).await?)
+        Ok(tokio::net::TcpListener::bind("127.0.0.1:0").await?)
     })
     .await;
     assert!(outcome.is_err(), "serving went on without a joined machine");
     assert!(!bound.load(Ordering::SeqCst), "the listener was bound");
-    let free = tokio::net::TcpListener::bind(addr).await;
-    assert!(
-        free.is_ok(),
-        "the proxy port was taken although serving stopped"
-    );
     Ok(())
 }

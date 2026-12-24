@@ -7,13 +7,13 @@ use tokio::process::Command;
 use tokio::time::timeout;
 
 use crate::common::{
-    BINARY, call_list_requests_tool, initialize_request, initialized_notification,
-    list_tools_request, read_next_message,
+    call_list_requests_tool, initialize_request, initialized_notification, list_tools_request,
+    read_next_message,
 };
 
 #[tokio::test]
 async fn initialize_handshake_returns_server_info_with_all_tools() -> anyhow::Result<()> {
-    let mut child = Command::new(BINARY)
+    let mut child = Command::new(crate::mcp_program::mcp_program()?)
         .env("MIKE_INSPECT_URL", "http://127.0.0.1:1")
         .env("MIKE_MCP_PROFILE", "full")
         .env("RUST_LOG", "info")
@@ -149,7 +149,7 @@ async fn assert_stderr_shows_tracing_was_initialized(stderr: tokio::process::Chi
 async fn default_profile_serves_lean_core_subset() -> anyhow::Result<()> {
     use std::collections::HashSet;
 
-    let mut child = Command::new(BINARY)
+    let mut child = Command::new(crate::mcp_program::mcp_program()?)
         .env("MIKE_INSPECT_URL", "http://127.0.0.1:1")
         .env_remove("MIKE_MCP_PROFILE")
         .env("RUST_LOG", "info")
@@ -235,7 +235,7 @@ async fn default_profile_serves_lean_core_subset() -> anyhow::Result<()> {
 
 #[tokio::test]
 async fn call_tool_against_unreachable_inspect_returns_json_rpc_error() -> anyhow::Result<()> {
-    let mut child = Command::new(BINARY)
+    let mut child = Command::new(crate::mcp_program::mcp_program()?)
         .env("MIKE_INSPECT_URL", "http://127.0.0.1:1")
         .env("RUST_LOG", "warn")
         .stdin(Stdio::piped())

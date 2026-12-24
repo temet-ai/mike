@@ -107,3 +107,32 @@ fn a_unit_is_cut_to_the_embedding_chunk_size() -> anyhow::Result<()> {
     assert_eq!(units[0].text.chars().count(), 50);
     Ok(())
 }
+
+#[test]
+fn hand_written_rules_outside_the_checkout_are_not_read() -> anyhow::Result<()> {
+    use std::os::unix::fs::symlink;
+    let dir = tempfile::tempdir()?;
+    let (checkout, other) = (dir.path().join("checkout"), dir.path().join("other"));
+    std::fs::create_dir_all(checkout.join(".claude/rules"))?;
+    std::fs::create_dir_all(&other)?;
+    std::fs::write(
+        other.join("rule.md"),
+        "Text of another folder that nobody here wrote.",
+    )?;
+    std::fs::write(
+        checkout.join("AGENTS.md"),
+        "Text of this checkout that its people wrote.",
+    )?;
+    symlink("AGENTS.md", checkout.join("CLAUDE.md"))?;
+    symlink(&other, checkout.join(".claude/rules/linked"))?;
+    symlink(
+        other.join("rule.md"),
+        checkout.join(".claude/rules/rule.md"),
+    )?;
+    let paths: Vec<String> = super::hand_written_units(&checkout, 200)
+        .into_iter()
+        .map(|unit| unit.path)
+        .collect();
+    assert_eq!(paths, vec!["CLAUDE.md", "AGENTS.md"]);
+    Ok(())
+}

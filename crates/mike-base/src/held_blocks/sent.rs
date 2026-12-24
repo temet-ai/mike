@@ -62,6 +62,12 @@ pub(super) fn replace(session: &str, keys: Vec<BlockKey>) {
     );
 }
 
+pub(super) fn remove(session: &str, keys: &[BlockKey]) {
+    if let Some(mut pending) = SENT.get_mut(session) {
+        pending.keys.retain(|key| !keys.contains(key));
+    }
+}
+
 pub(super) fn clear(session: &str) {
     SENT.remove(session);
 }

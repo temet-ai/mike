@@ -154,7 +154,6 @@ pub const INVESTIGATION: &[&str] = &[
     "list_agent_dispatches",
     "list_corrected_turns",
     "list_outcome_summary",
-    "get_verifier_rate",
     "get_stats",
     "diagnostic_stats",
     "diagnostic_findings",
@@ -203,9 +202,6 @@ pub const ONLY_IN_FULL: &[&str] = &[
     "get_embedding_drift",
     "get_session_verdicts",
     "list_eval_session_end_items",
-    "get_steer_questions",
-    "list_steer_question_events",
-    "get_cross_session_calibration",
     "list_directive_proposals",
     "get_fleet_record",
     "list_supplied_items",
@@ -274,6 +270,7 @@ pub fn tools_for(profile: Profile) -> Vec<Tool> {
         .collect()
 }
 
+#[cfg(test)]
 pub fn placed_names() -> HashSet<&'static str> {
     [
         Profile::Core,

@@ -156,6 +156,7 @@ pub fn listing_by_ids_query(ids: &[uuid::Uuid]) -> QueryBuilder<Postgres> {
     qb
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 pub async fn list_sessions_paginated(
     pool: &PgPool,
     offset: usize,

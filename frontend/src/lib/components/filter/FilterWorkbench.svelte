@@ -18,6 +18,7 @@
 	} from '$lib/types';
 	import { showsSessionMainNote, systemPromptPlaceholder } from './systemPromptPlaceholder';
 	import type { AssistantProposal } from '$lib/api/assistant';
+	import { projectNames } from '$lib/projectNames.svelte';
 	import { buildPreviewRules } from './proposalRules';
 	import { resolveDryRunSessionMessage } from './lastUserMessage';
 	import WorkbenchSourcePane, { type PromptLens } from './WorkbenchSourcePane.svelte';
@@ -263,9 +264,7 @@
 			: null
 	);
 	const pickedProjectName = $derived(
-		pickedProject === null
-			? null
-			: (projects.find((p) => p.project_path === pickedProject)?.custom_name ?? pickedProject)
+		pickedProject === null ? null : projectNames.label(pickedProject)
 	);
 
 	/**
@@ -924,8 +923,6 @@
 						onShowInPrompt={handleShowInPrompt}
 						onToggleCollapse={() => (editsOpen = false)}
 						{pickedProject}
-						{pickedProjectName}
-						{projects}
 					/>
 				</aside>
 			{:else}

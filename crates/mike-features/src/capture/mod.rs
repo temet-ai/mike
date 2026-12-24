@@ -152,6 +152,7 @@ pub async fn insert_and_attach_tool_results(
     body_tool_results: Vec<ToolResult>,
 ) -> AttachToolResultsOutcome {
     let mut store = store.write().await;
+    store.hold_prompt(&intercepted);
     store.insert(intercepted);
     store.attach_tool_results(session_id, body_tool_results)
 }

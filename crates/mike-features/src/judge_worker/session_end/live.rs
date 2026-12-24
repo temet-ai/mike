@@ -19,6 +19,7 @@ use crate::logged::ok_or_warn;
 use crate::session_state::actors::{self, DAY, Inputs, PEOPLE, Policy};
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::operator_turns::projection::{ProjectionMode, ProjectionParams};
+use crate::store::persistence::session_embeddings::RelatedSessions;
 use crate::store::persistence::session_end::{SessionVerdictV3Row, V3Candidate, V3Selection};
 
 use super::config::SessionJudgeV3Config;
@@ -134,7 +135,7 @@ impl LivePoll<'_> {
             uuid,
             &c.session_uuid,
             &j.verdict.legacy(),
-            &[],
+            RelatedSessions::NOT_READ,
             Some(verdict_id),
         )
         .await;

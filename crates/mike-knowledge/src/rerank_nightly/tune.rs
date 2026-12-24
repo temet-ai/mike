@@ -5,6 +5,7 @@ use serde_json::json;
 use crate::change_log::{ChangeSource, ChangeVia};
 use std::sync::Arc;
 
+use super::quiet_budget;
 use crate::analysis::RerankService;
 use crate::search_ranking::tuning::{Attempt, Grade, tune};
 use crate::search_ranking::{RANKING_KEYS, RankingConfig};
@@ -34,9 +35,10 @@ pub async fn tune_if_due(
     }
     let service = state.rerank_service();
     let config = service.current_config();
+    let budget = quiet_budget(state);
     let stored = persist
         .knowledge()
-        .search_grades_since(now - Duration::days(config.nightly.lookback_days))
+        .search_grades_since(now - Duration::days(budget.lookback_days))
         .await?;
     let grades: Vec<Grade> = stored
         .into_iter()
@@ -47,7 +49,7 @@ pub async fn tune_if_due(
         .filter(|grade| !grade.used.is_empty())
         .collect();
     let graded = i32::try_from(grades.len()).unwrap_or(i32::MAX);
-    if grades.len() < config.nightly.min_graded_searches {
+    if grades.len() < budget.min_graded_searches {
         persist
             .knowledge()
             .insert_search_tuning_runs(TuningOutcome::TooFewGrades, &[], graded, now)
@@ -58,12 +60,7 @@ pub async fn tune_if_due(
         return Ok(Tuned::NoSettingsService);
     };
     let baseline = stored_baseline(state, &service);
-    let attempts = tune(
-        &grades,
-        &baseline,
-        config.candidates,
-        config.nightly.min_gain,
-    );
+    let attempts = tune(&grades, &baseline, config.candidates, budget.min_gain);
     let mut runs = Vec::with_capacity(attempts.len());
     for attempt in attempts {
         let run = apply(state, settings, &attempt, grades.len()).await;

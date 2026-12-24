@@ -28,6 +28,7 @@ mod eval_metrics;
 mod evaluations;
 mod filters;
 mod improvement;
+mod interjections;
 mod knowledge;
 mod launches;
 mod learning_loop;
@@ -50,7 +51,6 @@ mod setup;
 mod skill_outcomes;
 mod skills;
 mod state;
-mod steer_questions;
 mod steering;
 mod supplied_items;
 mod verdicts;
@@ -66,6 +66,12 @@ const WAITED_TIMEOUT: Duration = Duration::from_secs(7300);
 pub use crate::web_base::route_manifest::{Coverage, RouteEntry};
 
 pub fn inspect_route_manifest() -> Vec<RouteEntry> {
+    let mut entries = group_routes();
+    entries.extend(crate::parts::routes().map(|route| route.entry));
+    entries
+}
+
+pub(crate) fn group_routes() -> Vec<RouteEntry> {
     [
         requests::ROUTES,
         sessions::ROUTES,
@@ -83,6 +89,7 @@ pub fn inspect_route_manifest() -> Vec<RouteEntry> {
         fleets::ROUTES,
         conditions::ROUTES,
         changes::ROUTES,
+        interjections::ROUTES,
         lesson_delivery::ROUTES,
         supplied_items::ROUTES,
         session_proxy_tools::ROUTES,
@@ -97,7 +104,6 @@ pub fn inspect_route_manifest() -> Vec<RouteEntry> {
         evaluations::ROUTES,
         eval_metrics::ROUTES,
         semantic::ROUTES,
-        steer_questions::ROUTES,
         cross_session::ROUTES,
         improvement::ROUTES,
         questions::ROUTES,
@@ -119,6 +125,7 @@ pub fn inspect_route_manifest() -> Vec<RouteEntry> {
     .collect()
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 pub fn inspect_router(state: AppState) -> Router {
     let policy = host_guard::LocalAccessPolicy::inspect(&state.config);
     local_router(state, policy)
@@ -141,6 +148,7 @@ pub(crate) fn local_router(state: AppState, policy: host_guard::LocalAccessPolic
     let router = fleets::register(router);
     let router = conditions::register(router);
     let router = changes::register(router);
+    let router = interjections::register(router);
     let router = lesson_delivery::register(router);
     let router = supplied_items::register(router);
     let router = session_proxy_tools::register(router);
@@ -155,7 +163,6 @@ pub(crate) fn local_router(state: AppState, policy: host_guard::LocalAccessPolic
     let router = evaluations::register(router);
     let router = eval_metrics::register(router);
     let router = semantic::register(router);
-    let router = steer_questions::register(router);
     let router = cross_session::register(router);
     let router = improvement::register(router);
     let router = questions::register(router);
@@ -171,6 +178,7 @@ pub(crate) fn local_router(state: AppState, policy: host_guard::LocalAccessPolic
     let router = session_recall::register(router);
     let router = session_agent_context::register(router);
     let router = websocket::register(router);
+    let router = mount_parts(router, false);
     let answered_at_once = router.route_layer(
         ServiceBuilder::new()
             .layer(from_fn_with_state(
@@ -183,7 +191,7 @@ pub(crate) fn local_router(state: AppState, policy: host_guard::LocalAccessPolic
                 INSPECT_TIMEOUT,
             )),
     );
-    let waited = knowledge::register_waited(fleets::register_waited(Router::new()));
+    let waited = mount_parts(fleets::register_waited(Router::new()), true);
     let waited_for = waited.route_layer(
         ServiceBuilder::new()
             .layer(from_fn(crate::api::route_counter::count))
@@ -210,6 +218,14 @@ pub(crate) fn local_router(state: AppState, policy: host_guard::LocalAccessPolic
                 .layer(cors),
         )
         .with_state(state)
+}
+
+fn mount_parts(router: Router<AppState>, waited: bool) -> Router<AppState> {
+    crate::parts::routes()
+        .filter(|route| route.waited == waited)
+        .fold(router, |router, route| {
+            router.route(route.entry.path, route.handler)
+        })
 }
 
 fn build_cors_layer(configured: &[String]) -> CorsLayer {

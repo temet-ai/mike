@@ -2,6 +2,13 @@
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import { expect, userEvent, waitFor, within } from 'storybook/test';
 	import ProposalsPage from './+page.svelte';
+	import {
+		HARBOUR,
+		LAPTOP,
+		PROJECT_KEY_RE,
+		stubKeyedProjects,
+		withKeys
+	} from '$lib/test-support/keyedProjects';
 	import type { ProposalsPageData } from './+page';
 	import {
 		PROJECT_PROPOSALS,
@@ -37,6 +44,11 @@
 		}
 		return typed<typeof PROJECT_PROPOSALS>(PROJECT_PROPOSALS);
 	}
+
+	const KEY_OF_FOLDER = {
+		'/Users/sam/code/storefront': HARBOUR,
+		'/Users/sam/code/billing-service': LAPTOP
+	};
 
 	const { Story } = defineMeta({
 		title: 'Routes/Proposals',
@@ -98,5 +110,26 @@
 			new Set(chances.map((c) => Math.round(c.getBoundingClientRect().width))).size
 		).toBe(1);
 		await expect(decision).toBeNull();
+	}}
+/>
+
+<Story
+	name="Projects without a folder"
+	loaders={[
+		async () => {
+			stubFetchJsonRouter(router);
+			stubKeyedProjects(KEY_OF_FOLDER);
+			return {};
+		}
+	]}
+	args={{ data: withKeys(DATA, KEY_OF_FOLDER) }}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await expect(await canvas.findByRole('tab', { name: /laptop/ })).toBeInTheDocument();
+		await expect(
+			await canvas.findByRole('heading', { level: 2, name: 'harbour' })
+		).toBeInTheDocument();
+		await expect(canvasElement.textContent).toContain('/srv/harbour on lighthouse');
+		await expect(canvasElement.textContent).not.toMatch(PROJECT_KEY_RE);
 	}}
 />

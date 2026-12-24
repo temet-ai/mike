@@ -5,15 +5,10 @@ use super::grade::rerank_all;
 use super::search_decide::{self, SearchJev};
 use crate::search_ranking::tuning::GradeCandidate;
 use crate::semantic::KnowledgeState;
-use crate::settings::memory_prompts::{
-    RERANK_GRADING_PROMPT, RERANK_GRADING_PROMPT_KEY, text_from_rows,
-};
-
-#[cfg(test)]
-#[path = "first_ten_prompt_tests.rs"]
-mod prompt_tests;
 
 pub const FIRST_TEN: usize = 10;
+
+pub const GRADING_PROMPT: &str = "{query}\n\nAsked in the turn: {turn}";
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ResultGrade {
@@ -53,16 +48,12 @@ pub fn first_ten_references(returned: &Value) -> Vec<String> {
 }
 
 pub fn turn_query(query: &str, turn_prompt: Option<&str>) -> Option<String> {
-    turn_query_with(RERANK_GRADING_PROMPT, query, turn_prompt)
+    turn_query_with(GRADING_PROMPT, query, turn_prompt)
 }
 
 pub fn turn_query_with(template: &str, query: &str, turn_prompt: Option<&str>) -> Option<String> {
     let prompt = turn_prompt.map(str::trim).filter(|p| !p.is_empty())?;
     Some(fill(template, query, prompt))
-}
-
-pub fn grading_template_from_rows(rows: &[(String, Value)]) -> String {
-    text_from_rows(rows, RERANK_GRADING_PROMPT_KEY, RERANK_GRADING_PROMPT)
 }
 
 fn fill(template: &str, query: &str, turn: &str) -> String {

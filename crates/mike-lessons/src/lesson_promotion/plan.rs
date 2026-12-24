@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use chrono::NaiveDate;
 
 use super::budget::{Candidates, hold_overlapping};
-use super::checkout::{Eligible, local_checkout};
+use super::checkout::{Eligible, Holds, local_checkout};
 use super::drafts::{
     DraftSets, TopicCandidate, chosen_draft, drafted_references, feeds_topic_skill, keep_reviewed,
 };
@@ -13,6 +13,8 @@ use super::model::{DraftRow, LessonRow, Recipe, skill_key};
 use super::render::{
     lessons_reference, recipe_skill, shared_memory, shared_skill, skill_folder, slug, topic_skill,
 };
+
+const LESSONS_FILE: &str = "references/lessons.md";
 
 pub(super) struct PlanInputs<'a> {
     pub today: NaiveDate,
@@ -25,6 +27,7 @@ pub(super) struct PlanInputs<'a> {
     pub skill_roots: &'a [PathBuf],
     pub runner: &'a Path,
     pub eligible: Eligible<'a>,
+    pub holds: Holds<'a>,
 }
 
 pub(super) struct Emission {
@@ -163,9 +166,12 @@ fn plan_recipes(inputs: &PlanInputs<'_>, plan: &mut SkillPlan) {
             continue;
         }
         for skills in [".claude/skills", ".codex/skills"] {
-            let file = checkout.join(skills).join(&name).join("SKILL.md");
+            let file = format!("{skills}/{name}/SKILL.md");
+            if !(inputs.holds)(&checkout, &file) {
+                continue;
+            }
             plan.desired
-                .insert(file.display().to_string(), body.clone());
+                .insert(checkout.join(&file).display().to_string(), body.clone());
             plan.excludes
                 .entry(checkout.clone())
                 .or_default()
@@ -211,7 +217,12 @@ fn emit(
     key: &str,
     candidate: &TopicCandidate,
 ) {
-    let Some(checkout) = local_checkout(&candidate.roots, inputs.eligible) else {
+    let folder = format!(".claude/skills/{}", candidate.folder);
+    let files = ["SKILL.md", LESSONS_FILE].map(|name| format!("{folder}/{name}"));
+    let usable = |root: &Path| {
+        (inputs.eligible)(root) && files.iter().all(|file| (inputs.holds)(root, file))
+    };
+    let Some(checkout) = local_checkout(&candidate.roots, &usable) else {
         plan.skipped.insert(candidate.project.clone());
         return;
     };
@@ -279,7 +290,7 @@ fn write_skill(
         Some(found) => found.skill_md.clone(),
         None => topic_skill(folder, &checkout_name, &topic, &candidate.rows),
     };
-    let reference = skill_dir.join("references/lessons.md");
+    let reference = skill_dir.join(LESSONS_FILE);
     let mut extra = vec![reference.display().to_string()];
     plan.desired.insert(path.display().to_string(), skill_md);
     plan.desired.insert(

@@ -106,3 +106,31 @@ fn route_counts_split_the_decisions_by_route() {
     assert_eq!(counts["covered"], 1);
     assert_eq!(counts["injection"], 1);
 }
+
+#[test]
+fn a_worktree_whose_rules_folder_leads_outside_keeps_the_lessons_on_injection() -> anyhow::Result<()>
+{
+    let dir = tempfile::tempdir()?;
+    let state = dir.path().join("home/.local/state/promotion");
+    let (main, linked) = (dir.path().join("main"), dir.path().join("linked"));
+    let entry = main.join(".git/worktrees/linked");
+    std::fs::create_dir_all(&entry)?;
+    std::fs::create_dir_all(linked.join(".claude"))?;
+    std::fs::write(entry.join("commondir"), "../..\n")?;
+    std::fs::write(
+        entry.join("gitdir"),
+        format!("{}\n", linked.join(".git").display()),
+    )?;
+    std::fs::write(
+        linked.join(".git"),
+        format!("gitdir: {}\n", entry.display()),
+    )?;
+    let holds =
+        |checkout: &Path, file: &str| !leads_outside(checkout, &checkout.join(file), &state);
+    assert_eq!(linked_worktrees(&main).len(), 1);
+    assert!(holds_standing_file(&main, &holds));
+    std::fs::create_dir(dir.path().join("other"))?;
+    std::os::unix::fs::symlink(dir.path().join("other"), linked.join(".claude/rules"))?;
+    assert!(!holds_standing_file(&main, &holds));
+    Ok(())
+}

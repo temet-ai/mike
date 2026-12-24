@@ -23,7 +23,9 @@ pub use observation::{
 };
 pub use options::{McpBinding, SeatOptions};
 pub use policy::{ApprovalPolicy, SandboxMode, ThreadPolicy};
-pub use seat::{CodexSeat, TurnOutcome};
+pub use seat::CodexSeat;
+#[cfg(any(test, feature = "test-seams"))]
+pub use seat::TurnOutcome;
 
 #[cfg(test)]
 mod protocol_tests;

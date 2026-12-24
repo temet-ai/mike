@@ -4,6 +4,7 @@
 	import CapabilityPanel from './CapabilityPanel.svelte';
 	import type { CapabilityRow } from '$lib/api/capabilities';
 	import { ACTOR_WORK } from '$lib/test-support/actorWorkFixtures';
+	import { HAND_EDITED } from '../__fixtures__/scheduledJobs';
 
 	const MIXED_ROWS: CapabilityRow[] = [
 		{
@@ -56,6 +57,20 @@
 				'fleet_steerer: 0 refused and 26 waiting, the oldest for 15 h; 187 of 412 calls in the last day asked the same again',
 			fix: "Open the row for each actor's figures; its worker record is on /settings/workers",
 			work: ACTOR_WORK
+		}
+	];
+
+	const JOB_ROWS: CapabilityRow[] = [
+		{
+			id: 'scheduled_jobs',
+			label: 'Scheduled jobs',
+			state: 'degraded',
+			detail: [
+				`Learning promotion: ${HAND_EDITED.detail}`,
+				'Weekly learning audit: 1 run(s) in a row failed. The latest, finished 2026-11-09 01:12 UTC, exited with code 1. Last output lines: could not connect to the capture database',
+				'Lesson file commit: last run finished 2026-11-13 01:31 UTC and succeeded; next 2026-11-14 01:30 UTC'
+			].join(' | '),
+			fix: `Learning promotion: ${HAND_EDITED.fix} | Weekly learning audit: Run \`scripts/learning-audit\` by hand in /srv/mike to see the failure.`
 		}
 	];
 
@@ -133,6 +148,37 @@
 </Story>
 
 <Story
+	name="ScheduledJobsAlarmAndFailing"
+	tags={['interactive', 'data-driven']}
+	args={{ capabilities: JOB_ROWS }}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(
+			canvas.getByRole('button', { name: /1 failing · 1 raised an alarm · 1 succeeded/ })
+		);
+		const promotion = canvas.getByRole('button', { name: /Learning promotion/ });
+		await expect(promotion).toHaveTextContent('Raised an alarm');
+		await expect(canvas.getByRole('button', { name: /Weekly learning audit/ })).toHaveTextContent(
+			'Failing'
+		);
+		await userEvent.click(promotion);
+		await expect(
+			canvas.getByRole('link', {
+				name: 'edited by hand: /home/op/mike/.claude/rules/mike-lessons.md'
+			})
+		).toHaveAttribute('href', expect.stringMatching(/\/projects\/%2Fhome%2Fop%2Fmike$/));
+		await userEvent.click(canvas.getByRole('button', { name: /Weekly learning audit/ }));
+		await expect(canvas.getByText(/exited with code 1/)).toBeInTheDocument();
+	}}
+>
+	{#snippet template(args)}
+		<div style="max-width:640px; padding:24px; background:var(--surface-bg);">
+			<CapabilityPanel {...args} />
+		</div>
+	{/snippet}
+</Story>
+
+<Story
 	name="ScopedWorkShowsEveryActor"
 	tags={['interactive', 'data-driven']}
 	args={{ capabilities: WORK_ROWS }}
@@ -140,7 +186,7 @@
 		const row = within(
 			canvasElement.querySelector<HTMLElement>('[data-capability="scoped_work"]')!
 		);
-		await expect(row.getByText('12 actors · 1 needs attention')).toBeVisible();
+		await expect(row.getByText('11 actors · 1 needs attention')).toBeVisible();
 		await userEvent.click(row.getByRole('button', { name: /Work per session/ }));
 
 		const table = row.getByRole('table', { name: 'Work per session' });
@@ -162,7 +208,6 @@
 			'Steering intake',
 			'Fleet steerer',
 			'Steering delivery',
-			'Turn guard label',
 			'Reply label',
 			'Lesson proposer',
 			'Roster side call',

@@ -1,6 +1,7 @@
 use mike::conversation::ContinuedReply;
 use mike::reminder_on_token::{Intent, Outcome, apply, parse_token};
 use serde_json::{Value, json};
+use std::path::Path;
 
 const PUA_START: char = '\u{E000}';
 const PUA_END: char = '\u{E001}';
@@ -56,7 +57,7 @@ async fn no_token_body_passes_through_byte_identical() -> anyhow::Result<()> {
         "messages": [{"role": "user", "content": [{"type": "text", "text": "hello"}]}],
     }))?;
     assert_eq!(
-        apply(&body, true, &ContinuedReply::none()).await,
+        apply(&body, true, &ContinuedReply::none(), Path::new("/")).await,
         Outcome::Unchanged
     );
     Ok(())
@@ -72,7 +73,7 @@ async fn r2_hit_replaces_hook_block_and_strips_token() -> anyhow::Result<()> {
     let scope = dir.path().to_string_lossy().into_owned();
 
     let body = body_with_r2_token(&[&scope])?;
-    let out = apply(&body, true, &ContinuedReply::none()).await;
+    let out = apply(&body, true, &ContinuedReply::none(), Path::new("/")).await;
 
     let Outcome::Resolved { new_body } = out else {
         panic!("expected Resolved for an R2 hit, got {out:?}");
@@ -106,7 +107,7 @@ async fn r2_hit_replaces_hook_block_and_strips_token() -> anyhow::Result<()> {
 #[tokio::test]
 async fn toggle_off_strips_and_drops_empty_shell() -> anyhow::Result<()> {
     let body = body_with_r2_token(&["/nonexistent-scope-xyz"])?;
-    let out = apply(&body, false, &ContinuedReply::none()).await;
+    let out = apply(&body, false, &ContinuedReply::none(), Path::new("/")).await;
 
     let Outcome::Stripped { new_body } = out else {
         panic!("expected Stripped when toggle off, got {out:?}");
@@ -128,7 +129,7 @@ async fn toggle_off_strips_and_drops_empty_shell() -> anyhow::Result<()> {
 #[tokio::test]
 async fn r2_resolver_error_strips_only() -> anyhow::Result<()> {
     let body = body_with_r2_token(&["/definitely/not/a/real/path/zzz"])?;
-    let out = apply(&body, true, &ContinuedReply::none()).await;
+    let out = apply(&body, true, &ContinuedReply::none(), Path::new("/")).await;
     assert!(
         matches!(out, Outcome::Stripped { .. }),
         "resolver error must fail open to strip-only, got {out:?}"
@@ -147,7 +148,7 @@ async fn r2_resolver_miss_strips_only() -> anyhow::Result<()> {
     let scope = dir.path().to_string_lossy().into_owned();
 
     let body = body_with_r2_token(&[&scope])?;
-    let out = apply(&body, true, &ContinuedReply::none()).await;
+    let out = apply(&body, true, &ContinuedReply::none(), Path::new("/")).await;
     assert!(
         matches!(out, Outcome::Stripped { .. }),
         "0-hit resolver result must strip-only, got {out:?}"
@@ -158,7 +159,7 @@ async fn r2_resolver_miss_strips_only() -> anyhow::Result<()> {
 #[tokio::test]
 async fn malformed_payload_strips_only() -> anyhow::Result<()> {
     let body = body_with_raw_token(&format!("{PUA_START}!!!not-base64-json!!!{PUA_END}"))?;
-    let out = apply(&body, true, &ContinuedReply::none()).await;
+    let out = apply(&body, true, &ContinuedReply::none(), Path::new("/")).await;
     assert!(
         matches!(out, Outcome::Stripped { .. }),
         "malformed payload must strip-only (never 4xx/5xx), got {out:?}"
@@ -179,7 +180,7 @@ async fn captured_body_retains_raw_token_forwarded_does_not() -> anyhow::Result<
     let body = body_with_r2_token(&[&scope])?;
     let captured = body.clone();
 
-    let out = apply(&body, true, &ContinuedReply::none()).await;
+    let out = apply(&body, true, &ContinuedReply::none(), Path::new("/")).await;
     let new_body = match out {
         Outcome::Resolved { new_body } | Outcome::Stripped { new_body } => new_body,
         unexpected => anyhow::bail!("token present, expected a mutation, got {unexpected:?}"),
@@ -250,4 +251,30 @@ fn base64url_encode(input: &[u8]) -> String {
         });
     }
     out
+}
+
+#[tokio::test]
+async fn a_scope_outside_the_sessions_folder_is_not_searched() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let (session, other) = (dir.path().join("session"), dir.path().join("other"));
+    for folder in [&session, &other] {
+        std::fs::create_dir(folder)?;
+        std::fs::write(folder.join("hit.rs"), "let x = NeedleXYZ_marker();\n")?;
+    }
+    std::os::unix::fs::symlink(&other, session.join("linked"))?;
+    std::os::unix::fs::symlink(".", session.join("renamed"))?;
+    let full = other.to_string_lossy();
+    for (scope, searched) in [
+        (full.as_ref(), false),
+        ("../other", false),
+        ("linked", false),
+        ("renamed", true),
+        (".", true),
+    ] {
+        let body = body_with_r2_token(&[scope])?;
+        let out = apply(&body, true, &ContinuedReply::none(), &session).await;
+        let resolved = matches!(out, Outcome::Resolved { .. });
+        assert_eq!(resolved, searched, "{scope}: {out:?}");
+    }
+    Ok(())
 }

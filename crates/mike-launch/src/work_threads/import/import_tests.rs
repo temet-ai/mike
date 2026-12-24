@@ -1,5 +1,4 @@
 use crate::store::persistence::launch_repo::LaunchPersist as _;
-use std::path::PathBuf;
 
 use uuid::Uuid;
 
@@ -8,10 +7,10 @@ use super::registry::RegistryEntry;
 use super::report::Report;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::{TestDbHandle, acquire_ephemeral_db};
-use crate::store::persistence::work_threads::{HistoryPage, ListFilter};
+use crate::store::persistence::work_threads::{HistoryPage, ListFilter, MetaUpdate};
 
 fn fixture_repo() -> String {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+    crate::test_paths::crate_dir()
         .join("../mike/tests/fixtures/threads/repo")
         .to_string_lossy()
         .into_owned()
@@ -135,6 +134,34 @@ async fn importing_the_fixture_repo_twice_creates_then_updates_without_duplicate
         .await?;
     assert_eq!(legacy.thread.title.as_deref(), Some("Legacy labels"));
     assert_eq!(legacy.thread.status.as_deref(), Some("done"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_second_import_does_not_bring_back_a_dependency_removed_in_mike() -> anyhow::Result<()> {
+    let repo = fixture_repo();
+    let Some((_db, handle, project)) = handle_with_project(&repo).await? else {
+        return Ok(());
+    };
+    import_repo(&handle, &repo, &[], false, &mut Report::default()).await;
+    let no_dependencies = MetaUpdate {
+        depends_on: Some(&[]),
+        ..MetaUpdate::default()
+    };
+    handle
+        .launch()
+        .update_work_thread_meta(project, "frontend-motion", &no_dependencies)
+        .await?;
+
+    let mut second = Report::default();
+    import_repo(&handle, &repo, &[], false, &mut second).await;
+
+    assert_eq!(second.left_alone.len(), 1, "{}", second.render(false));
+    let motion = handle
+        .launch()
+        .get_work_thread(project, "frontend-motion", HistoryPage::default())
+        .await?;
+    assert_eq!(motion.depends_on, Vec::<String>::new());
     Ok(())
 }
 

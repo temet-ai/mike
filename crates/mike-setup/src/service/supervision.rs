@@ -39,8 +39,9 @@ pub(crate) async fn start_proxy() -> bool {
     let Ok(before) = activity(&SystemRunner, &manager, kind).await else {
         return false;
     };
+    let exit_seconds = manager.exit_seconds(kind);
     for call in manager.start_calls(kind, &before) {
-        if run_retrying(&SystemRunner, &call, RETRY_PAUSE)
+        if run_retrying(&SystemRunner, &call, RETRY_PAUSE, exit_seconds, |_| {})
             .await
             .is_err()
         {

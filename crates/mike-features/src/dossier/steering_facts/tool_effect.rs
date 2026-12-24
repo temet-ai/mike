@@ -6,8 +6,6 @@ use serde_json::Value;
 
 use crate::dossier::build::checks::check_kind;
 
-pub const TOOL_EFFECT_VERSION: i16 = 2;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ChangeKind {
@@ -62,6 +60,7 @@ impl ObservationKind {
     }
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 pub fn recordable_observation_kinds() -> Vec<&'static str> {
     ObservationKind::ALL
         .iter()

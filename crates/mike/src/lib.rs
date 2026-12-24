@@ -16,6 +16,7 @@ pub mod config;
 pub mod db_listener;
 pub mod feature_settings;
 pub mod findings;
+pub mod parts;
 pub(crate) mod project_reconcile;
 pub mod retention_worker;
 pub(crate) mod scheduled_jobs;
@@ -27,3 +28,5 @@ pub mod wright;
 
 #[cfg(test)]
 mod cross_crate_tests;
+
+const _: &str = env!("QUERY_FILES_DIGEST");

@@ -29,6 +29,16 @@ pub struct PlannedRelation {
     pub evidence: serde_json::Value,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct NeighbourSearch<'a> {
+    pub project_id: i64,
+    pub embedding: &'a [f32],
+    pub embedding_model: &'a str,
+    pub stage_role: Option<&'a str>,
+    pub max_distance: f32,
+    pub limit: i64,
+}
+
 pub struct NewSkippedDuplicate<'a> {
     pub kind: &'a str,
     pub text: &'a str,
@@ -80,14 +90,10 @@ pub async fn insert_planned_relations(
 impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
     pub async fn find_lesson_neighbours(
         self,
-        project_id: i64,
-        embedding: &[f32],
-        max_distance: f32,
-        limit: i64,
-        embedding_model: &str,
+        search: NeighbourSearch<'_>,
     ) -> Result<Vec<NeighbourLesson>, PersistError> {
         crate::metrics::time_db("find_lesson_neighbours", async move {
-            let literal = vector_to_text_literal(embedding);
+            let literal = vector_to_text_literal(search.embedding);
             Ok(sqlx::query_as!(
                 NeighbourLesson,
                 r#"SELECT l.id, l.text, (l.embedding <=> $2::text::vector)::float4 AS "distance!",
@@ -98,6 +104,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                       AND l.archived_at IS NULL
                       AND l.embedding IS NOT NULL
                       AND l.embedding_model = $5
+                      AND l.audience_role IS NOT DISTINCT FROM $6
                       AND (l.embedding <=> $2::text::vector) <= $3
                       AND NOT EXISTS (
                           SELECT 1
@@ -107,11 +114,12 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                            WHERE r.to_lesson_id = l.id)
                     ORDER BY l.embedding <=> $2::text::vector
                     LIMIT $4"#,
-                project_id,
+                search.project_id,
                 literal,
-                f64::from(max_distance),
-                limit,
-                embedding_model,
+                f64::from(search.max_distance),
+                search.limit,
+                search.embedding_model,
+                search.stage_role,
             )
             .fetch_all(&self.pool)
             .await?)
@@ -184,17 +192,9 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         crate::metrics::time_db("count_promotion_evidence", async move {
             Ok(sqlx::query_scalar!(
                 r#"SELECT count(*) AS "n!"
-                     FROM memory.lesson_proposal_evidence e
-                     JOIN (SELECT $1::bigint AS lesson_id
-                           UNION
-                           SELECT r.to_lesson_id
-                             FROM memory.lesson_relations r
-                             JOIN memory.lesson_relation_kinds k ON k.id = r.kind_id
-                             JOIN memory.lesson_relation_methods m ON m.id = r.method_id
-                            WHERE r.from_lesson_id = $1
-                              AND k.code IN ('supersedes', 'refines')
-                              AND m.code = 'write_time') backed
-                       ON backed.lesson_id = e.lesson_id"#,
+                     FROM memory.lesson_backers_v b
+                     JOIN memory.lesson_proposal_evidence e ON e.lesson_id = b.holder_id
+                    WHERE b.lesson_id = $1"#,
                 lesson_id,
             )
             .fetch_one(&self.pool)

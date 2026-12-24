@@ -52,7 +52,7 @@ async fn seed_intervention(
     trigger_request_id: i64,
 ) -> anyhow::Result<uuid::Uuid> {
     let steerer_id: i64 =
-        sqlx::query_scalar!("SELECT id FROM steering.steerers WHERE name = 'verifier'")
+        sqlx::query_scalar!("SELECT id FROM steering.steerers WHERE name = 'refocus'")
             .fetch_one(pool)
             .await?;
     let intervention_uuid = uuid::Uuid::new_v4();
@@ -67,9 +67,7 @@ async fn seed_intervention(
             authority_code: "redirect",
             trigger_request_id: Some(trigger_request_id),
             confidence: Some(0.9),
-            off_thread_topic: None,
             payload_text: Some("nudge text"),
-            missing_evidence: None,
             model: Some("test-model"),
             anchor_text: None,
             intervention_uuid,
@@ -79,8 +77,6 @@ async fn seed_intervention(
             bundle_id: None,
             delivery_channel: None,
             addressed_to: None,
-            deliver_after: None,
-            wake_state: None,
         })
         .await?;
     Ok(intervention_uuid)
@@ -155,6 +151,16 @@ async fn stepped_away_recap_does_not_supersede() -> anyhow::Result<()> {
         "The user stepped away and is coming back. Recap in under 40 words what you \
          were doing.",
         "stepped-away recap",
+    )
+    .await
+}
+
+#[tokio::test]
+async fn compaction_request_does_not_supersede() -> anyhow::Result<()> {
+    assert_prompt_does_not_supersede(
+        "CRITICAL: Respond with TEXT ONLY. Do NOT call any tools.\n\nYour task is to create a \
+         detailed summary of the conversation so far.",
+        "compaction request",
     )
     .await
 }

@@ -13,7 +13,6 @@ mod improvement;
 mod questions;
 mod semantic;
 mod session_verdicts;
-mod steer_questions;
 mod steering_evaluations;
 mod supplied;
 mod turn_verdicts;

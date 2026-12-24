@@ -174,66 +174,6 @@ pub struct DossierBackfillArgs {
     pub execute: bool,
 }
 
-pub(super) const VERIFIER_REPLAY_ARMS: [&str; 3] =
-    ["uncapped", "verifier-input-v1", "verifier-input-v1-wide"];
-
-pub(super) const DEFAULT_REPLAY_MAX_USD: f64 = 15.0;
-
-#[derive(Debug, Clone, Args)]
-pub struct VerifierReplayArgs {
-    #[arg(
-        long,
-        conflicts_with = "parity_recorded",
-        required_unless_present_any = ["parity_recorded", "thread"]
-    )]
-    pub set: Option<PathBuf>,
-    #[arg(
-        long,
-        requires_all = ["out", "since", "until"],
-        conflicts_with_all = ["set", "parity_recorded", "dump"],
-        help = "Judge the recorded visits of every session with two or more again, each continuing the assessment of the one before, and write the differing answers to --out"
-    )]
-    pub thread: bool,
-    #[arg(
-        long,
-        requires_all = ["thread", "execute"],
-        help = "Judge this many repeat written verdicts three ways instead: as before, from the saved assessment, and continuing the conversation of the visit before"
-    )]
-    pub written: Option<usize>,
-    #[arg(long, value_parser = parse_timestamp)]
-    pub since: Option<DateTime<Utc>>,
-    #[arg(long, value_parser = parse_timestamp)]
-    pub until: Option<DateTime<Utc>>,
-    #[arg(long, value_parser = VERIFIER_REPLAY_ARMS, default_value = "verifier-input-v1")]
-    pub arm: String,
-    #[arg(long)]
-    pub dump: Option<PathBuf>,
-    #[arg(long, requires = "out")]
-    pub execute: bool,
-    #[arg(long)]
-    pub out: Option<PathBuf>,
-    #[arg(
-        long,
-        default_value_t = DEFAULT_REPLAY_MAX_USD,
-        help = "Stop starting new items once the recorded spend reaches this many USD, or as soon as a returned call carries no finite cost; the run can overshoot by at most one item"
-    )]
-    pub max_usd: f64,
-    #[arg(long)]
-    pub model: Option<String>,
-    #[arg(long)]
-    pub reasoning_effort: Option<String>,
-    #[arg(
-        long,
-        conflicts_with = "parity_recorded",
-        help = "Judge with the prompt in this file in place of the verifier's stored prompt, to try a wording against graded history before it goes live"
-    )]
-    pub prompt_file: Option<PathBuf>,
-    #[arg(long, requires = "out", conflicts_with_all = ["execute", "dump"])]
-    pub parity_recorded: Option<PathBuf>,
-    #[arg(long, requires = "parity_recorded")]
-    pub dump_parity: Option<PathBuf>,
-}
-
 pub(super) const PARITY_SOURCES: [&str; 2] = ["j2-text", "stored"];
 pub(super) const PARITY_AS_OF: [&str; 2] = ["cutoff", "close"];
 
@@ -279,6 +219,44 @@ pub struct OriginBackfillArgs {
     pub out: PathBuf,
     #[arg(long)]
     pub execute: bool,
+}
+
+#[derive(Debug, Clone, Args)]
+pub struct InterjectionsBackfillArgs {
+    #[arg(
+        long,
+        value_parser = parse_timestamp,
+        help = "Record what the operator typed into program-started sessions from this RFC 3339 time on"
+    )]
+    pub from: DateTime<Utc>,
+    #[arg(
+        long,
+        help = "Write the rows and classify each with one model call; without it, only count them"
+    )]
+    pub execute: bool,
+}
+
+#[derive(Debug, Clone, Args)]
+pub struct FinishCheckLessonsArgs {
+    #[arg(
+        long,
+        default_value_t = 200,
+        help = "Read at most this many finds, oldest first, from the last 30 days. Each takes up to two paid model calls, which the hourly call limit in Settings does not hold back"
+    )]
+    pub limit: i64,
+    #[arg(
+        long,
+        help = "Print the whole text of what each session found missing under its rule"
+    )]
+    pub texts: bool,
+    #[arg(long, help = "Print JSON, always with the whole texts")]
+    pub json: bool,
+    #[arg(
+        long,
+        value_name = "FILE",
+        help = "Write which turn and session each numbered find is from to this new file. They are never printed"
+    )]
+    pub sessions: Option<std::path::PathBuf>,
 }
 
 #[derive(Debug, Clone, Args)]

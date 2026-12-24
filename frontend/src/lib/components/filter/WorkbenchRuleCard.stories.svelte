@@ -5,6 +5,7 @@
 	import WorkbenchRuleCard from './WorkbenchRuleCard.svelte';
 	import { FILTER_RULES_STORE_KEY } from '$lib/context-keys';
 	import { createMockFilterRulesStore } from '$lib/storybook/mockFilterRulesStore.svelte';
+	import { projectNames } from '$lib/projectNames.svelte';
 	import type { FilterRuleDto } from '$lib/types';
 
 	function buildRule(overrides: Partial<FilterRuleDto> = {}): FilterRuleDto {
@@ -43,6 +44,10 @@
 	let lastAsk = $state<{ rule: FilterRuleDto; quote: string } | null>(null);
 	let lastShowInPrompt = $state<FilterRuleDto | null>(null);
 	let open = $state(false);
+
+	projectNames.learn([
+		{ project_path: '/mnt/data/projects/picker-target', custom_name: 'Picker target' }
+	]);
 
 	const store = createMockFilterRulesStore([buildRule()]);
 	setContext(FILTER_RULES_STORE_KEY, store);
@@ -127,7 +132,6 @@
 				onAsk={(r, quote) => (lastAsk = { rule: r, quote })}
 				onShowInPrompt={(r) => (lastShowInPrompt = r)}
 				workbenchProjectPath="/mnt/data/projects/picker-target"
-				workbenchProjectName="Picker target"
 			/>
 			{#if lastAsk}
 				<p class="mt-2 text-caption text-[var(--text-3)]">

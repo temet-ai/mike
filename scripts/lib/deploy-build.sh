@@ -8,6 +8,28 @@
 # is then written into the staged copy by scripts/lib/stamp_build_identity.py, and the deploy
 # refuses a staged binary whose --build-info does not report HEAD.
 
+# shellcheck source=sha256.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/sha256.sh"
+
+# What mike-mcp is built from. It depends on no other crate of this repository.
+MCP_BRIDGE_INPUTS=(crates/mike-mcp crates/build_identity.rs crates/build_info.rs Cargo.toml Cargo.lock rust-toolchain.toml)
+
+# mcp_bridge_stamp <checkout> <installed mike-mcp>: one hash over those files as they are now and
+# the installed binary. deploy-proxy.sh keeps the one an install leaves; while it still matches,
+# there is nothing to build. The commit in the binary cannot say so: it changes with every commit.
+# Prints nothing when no mike-mcp is installed.
+mcp_bridge_stamp() {
+    local repo="$1" installed="$2" lib files
+    lib="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/sha256.sh"
+    [[ -f "${installed}" ]] || return 0
+    files="$(cd "${repo}" && git ls-files --cached --others --exclude-standard -- "${MCP_BRIDGE_INPUTS[@]}" | sort -u)"
+    {
+        # shellcheck disable=SC2016 # $0 and $@ are the inner shell's
+        (cd "${repo}" && printf '%s\n' "${files}" | xargs bash -c 'source "$0" && sha256 "$@"' "${lib}")
+        sha256 <"${installed}"
+    } | sha256
+}
+
 # deploy_build_info_sha <binary>: the source_sha the binary reports with --build-info, printed
 # only when it reports a clean tree. Prints nothing for a missing, failing or dirty binary.
 deploy_build_info_sha() {
@@ -40,4 +62,20 @@ deploy_build_cache() {
     else
         echo cargo
     fi
+}
+
+# deploy_ahead_commit <repo> <pull request number>: prints a commit that holds main as it will be
+# once that pull request is merged. It is made from the two trees, so no checkout is touched. A
+# squash merge gives the same tree, so the deploy after it finds every crate compiled. Returns 1,
+# printing nothing, when the pull request cannot be fetched, conflicts with main or is on it.
+deploy_ahead_commit() {
+    local repo="$1" pr="$2" head main tree
+    git -C "${repo}" fetch -q origin main "+refs/pull/${pr}/head:refs/build-ahead/${pr}" >&2 || return 1
+    head="$(git -C "${repo}" rev-parse "refs/build-ahead/${pr}")"
+    main="$(git -C "${repo}" rev-parse origin/main)"
+    git -C "${repo}" update-ref -d "refs/build-ahead/${pr}"
+    tree="$(git -C "${repo}" merge-tree --write-tree "${main}" "${head}" 2>/dev/null)" || return 1
+    [[ "${tree}" != "$(git -C "${repo}" rev-parse "${main}^{tree}")" ]] || return 1
+    git -C "${repo}" -c user.name=mike -c user.email=mike@localhost \
+        commit-tree "${tree}" -p "${main}" -p "${head}" -m "main with #${pr}, compiled ahead of its merge"
 }

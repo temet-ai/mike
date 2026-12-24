@@ -2,13 +2,13 @@
 title: Frontend Architecture — Routes, Components, Stores, API
 status: active
 created: 2026-06-21
-updated: 2026-11-20
+updated: 2026-12-23
 summary: Route-by-route audit of the SvelteKit SPA — route map, layout hierarchy, component inventory, stores, WebSocket integration, and the typed API client.
 ---
 
 # Frontend Architecture — Routes, Components, Stores, API
 
-Audit of `frontend/src/`, checked against the route tree on 2026-11-06. The SPA is SvelteKit running under `adapter-static` in single-page mode (`+layout.ts` sets `ssr = false`, `prerender = false`), served by `vite dev` on `:9990`. The full app is one `index.html` fallback; SvelteKit handles routing client-side.
+Audit of `frontend/src/`, checked against the route tree on 2026-12-22. The SPA is SvelteKit running under `adapter-static` in single-page mode (`+layout.ts` sets `ssr = false`, `prerender = false`), served by `vite dev` on `:9990`. The full app is one `index.html` fallback; SvelteKit handles routing client-side.
 
 > No truncation rule applies. Component descriptions are short by design but **do not paraphrase** the captured content the components render (project instructions: [`../../AGENTS.md`](../../AGENTS.md)).
 
@@ -23,23 +23,23 @@ Every file under `frontend/src/routes/`. Dynamic segments use `[name]` syntax; t
 | `/projects/[projectPath]` | `routes/projects/[projectPath]/+page.svelte` | `ProjectIdentityHeading`, `ProjectDetailPanel`, `ProjectSessionsPanel`, `TimeSpentPanel`, `ProjectEmbeddingPanel`, `ProjectMemoryPanel`, `ProjectKnowledgePanel`, `ProjectLaunchesPanel` | One project: its sessions, time spent, memory, knowledge and launches. |
 | `/projects/[projectPath]/graph` | `routes/projects/[projectPath]/graph/+page.svelte` | `graph/EmbeddingGraph` | Session map: the project's sessions laid out by embedding similarity. |
 | `/sessions` | `routes/sessions/+page.svelte` | `SessionTableHead`, `SessionRow`, `ProjectSessionGroup`, `TimeSpentPanel` (`sessions/`); `OverviewBand`, `SearchField` | All captured sessions, grouped by project. |
-| `/sessions/[sessionId]` | `routes/sessions/[sessionId]/+page.svelte` | `SessionOverview` + `SessionTimeline` snippet, `RequestDrawer`, `ValidationStatusIndicator`; `SessionFlow` (lazy-loaded) behind a Requests/Flow tab strip, `?view=flow` | Session landing: overview dashboard with timeline revealed on scroll; Flow tab is the FUNK Flow Instrument (§3 below). |
+| `/sessions/[sessionId]` | `routes/sessions/[sessionId]/+page.svelte` | `SessionOverview` + `SessionTimeline` snippet, `RequestDrawer`; `SessionFlow` (lazy-loaded) behind a Requests/Flow tab strip, `?view=flow` | Session landing: overview dashboard with timeline revealed on scroll; Flow tab is the FUNK Flow Instrument (§3 below). |
 | `/sessions/[sessionId]/requests/[requestId]` | `routes/sessions/[sessionId]/requests/[requestId]/+page.svelte` | `RequestDetailColumn` | Request drill-down with band timeline + heavy-bytes drawer. |
 | `/sessions/[sessionId]/comms` | `routes/sessions/[sessionId]/comms/+page.svelte` | Inline thread list; `CopyIconButton`, `LoadErrorBanner` | One session's mailbox threads. |
 | `/sessions/[sessionId]/graph` | `routes/sessions/[sessionId]/graph/+page.svelte` | `graph/EmbeddingGraph` | Related sessions: the session's neighbours by embedding similarity. |
-| `/sessions/improvement` | `routes/sessions/improvement/+page.svelte` | `ImprovementStrip`, `WaitingForYou`, `LessonCandidateList`, `CorrectionTrend`, `RepeatedAsks`, `ActionEffectTable`, `GuardWakeList` (`improvement/`); `memory/DirectiveProposalsSection` | What the judge did: the lessons, nudges and directives its labels drove, what waits for you, and whether corrections are falling. |
-| `/sessions/improvement/guard` | `routes/sessions/improvement/guard/+page.svelte` | `GuardQuestionPanel`, `GuardWakeList` in `Tabs` | Guard nudges: every note the guard added or wake it sent, one panel per question, with your right or wrong on each. |
-| `/sessions/improvement/lessons/[id]` | `routes/sessions/improvement/lessons/[id]/+page.svelte` | `eval/EvalQuote`, `improvement/EffectVerdict` | One lesson candidate: where it came from, then approve it (edit the wording first if you want) or reject it. |
+| `/sessions/improvement` | `routes/sessions/improvement/+page.svelte` | `ImprovementStrip`, `WaitingForYou`, `LessonCandidateList`, `CorrectionTrend`, `RepeatedAsks`, `ActionEffectTable` (`improvement/`); `memory/DirectiveProposalsSection` | What the judge did: the lessons and directives its labels drove, what waits for you, and whether corrections are falling. `+page.ts` starts every request and waits for none; each part loads, fails and retries by itself (`lib/loadedPart.svelte.ts`) and keeps its last height until it arrives (`improvement/PartRoom`). |
+| `/sessions/improvement/lessons/[id]` | `routes/sessions/improvement/lessons/[id]/+page.svelte` | `CaseRow`, `EffectVerdict` (`improvement/`) | One lesson, waiting or decided: its state, every turn it came from, what came of it since it went live and, while it waits, approving it (edit the wording first if you want) or rejecting it. |
 | `/sessions/labelling` | `routes/sessions/labelling/+page.svelte` | `JudgeHome` with Turns / Sessions tabs (`?for=sessions`) | Judge: how the judge labels your turns and sessions. Per tab: the on/off switch, the configuration in use (read-only, with Edit to change it and the command to label older items again after the change), the latest labelling accuracy, its alarms, labelling of older items in progress, its configurations and its settings. `?edit={configuration}` opens the change step with that configuration chosen. |
 | `/sessions/labelling/accuracy` | `routes/sessions/labelling/accuracy/+page.svelte` | Labelling accuracy list | Every accuracy run per judge (tabs Turns / Sessions, `?for=sessions`), newest first by `created_at`, each a `TestRunCard` named by date, configuration and model: turns measured on, how often the judge gave the right label per question, turns left to review, and whether it passed the accuracy bar set for being put in use. |
 | `/sessions/labelling/accuracy/[runId]` | `routes/sessions/labelling/accuracy/[runId]/+page.svelte` | Accuracy run page | What one accuracy run measured and how it scored, compared with the configuration in use, and "Use this run's configuration" (links to the Labelling page's change step). |
 | `/sessions/labelling/accuracy/[runId]/review` | `routes/sessions/labelling/accuracy/[runId]/review/+page.svelte` | Review labels | One turn at a time where the judge's answer and the label differ, with the session around it (summary, the turn just before, earlier turns), the turn's evidence as attributed quotes, this turn's label and the judge's answer, and a pinned "Which is right?" panel where every answer is a button. Saves append gold labels tagged with the run while preserving its original labels, verdicts and metrics. |
 | `/comms` | `routes/comms/+page.svelte` | Inline thread list; `ProjectSettingsDialog`, `LoadErrorBanner` | Every conversation between your sessions, grouped by project. |
+| `/threads` | `routes/threads/+page.svelte` | `ThreadList`, `ThreadDetail`, `ThreadEditor` (`threads/`); `EmptyStateOnboarding`, `LoadErrorBanner` | The work threads of one project: the list, and beside it one thread's state, acceptance criteria, dependencies, linked sessions and history, with editing. |
 | `/filter/workbench` | `routes/filter/workbench/+page.svelte` | `FilterWorkbench` | Filter-rule authoring: collapsible outline, prompt pane (As sent / With my edits / Final lenses), and a side panel splitting "Your edits" from the prompt assistant chat. |
 | `/steering` | `routes/steering/+page.svelte` | `live/SteeringMonitor`, `live/SteererFleet` in `Tabs` | Steering hub: live steering monitor; Fleet tab (`?tab=fleet`) shows steerer management. |
 | `/steering/[id]` | `routes/steering/[id]/+page.svelte` | Steerer detail/edit; `settings/ModelPickerPopover` | Per-steerer configuration and enrolment. |
 | `/analysis` | `routes/analysis/+page.svelte` | Inline severity-totals strip + category → session → request → finding tree; `EmptyStateOnboarding`, `HelpHint`, `LoadErrorBanner`, `DisclosureMarker` | Flagged responses: category → session → request → finding. |
-| `/prompts` | `routes/prompts/+page.svelte` | `PromptKpiStrip`, `PromptCatalogueRow[]`; `FilterScopeStatus`, `FilteredEmptyState` | Captured system-prompt compositions: KPI strip + one row per prompt class. |
+| `/prompts` | `routes/prompts/+page.svelte` | `PromptCatalogueRow[]`; `FilterScopeStatus`, `FilteredEmptyState` | Captured system-prompt compositions: one row per prompt class. |
 | `/prompts/main` | `routes/prompts/main/+page.svelte` | `PromptClassDetail` (`lane="main"`) | The Claude Code main-agent prompt class. |
 | `/prompts/subagent/[persona]` | `routes/prompts/subagent/[persona]/+page.svelte` | `PromptClassDetail` (`lane="subagent"`; the `UNRESOLVED_PERSONA_SEGMENT` segment means no persona) | One subagent persona's prompt class. |
 | `/prompts/new` | `routes/prompts/new/+page.svelte` | `BlockCard[]` editor, `ClassChip` | Author a composition prefilled from `?from=request:{id}`. |
@@ -56,11 +56,15 @@ Every file under `frontend/src/routes/`. Dynamic segments use `[name]` syntax; t
 | `/skills/[id]` | `routes/skills/[id]/+page.svelte` | `SkillStateBadge`, `SkillFilesViewer`, `SkillLessonList`, `SkillEvidence`, `SkillRevisionList`, `SkillPlacementAdvice` (`skills/`); `SectionCard` | One skill draft: its files, the lessons behind it, evidence, revisions and placement. |
 | `/proposals` | `routes/proposals/+page.svelte` | `proposals/ProposalRow` per project in `Tabs` | Lessons that belong in a rule or an agent definition, for you to accept or decline. |
 | `/diagnostics/memory` | `routes/diagnostics/memory/+page.svelte` | Memory diagnostics dashboard; `SectionCard` | Process RSS, store budget, top-N entries, SPA eviction counters. |
+| `/machines` | `routes/machines/+page.svelte` | `machines/MachinesTable`; `SectionCard`, `FilteredEmptyState`, `LoadErrorBanner` | Every machine that runs mike, from the heartbeat each one writes every minute. |
+| `/wright` | `routes/wright/+page.svelte` | `WrightBand`, `WrightTriage`, `WrightConversation`, `WrightProblemRow`, `WrightProblemDetail`, `WrightActionRow`, `WrightFixRow`, `WrightFollowupRow` (`wright/`) | What is wrong in mike now and before, what Wright did about each and what a fix changed, with the conversation on top. |
 | `/settings` | `routes/settings/+page.svelte` | `SettingsPage`, `FeatureToggleRow`, `SettingRow`, `SettingsSection`, `CapabilityPanel`, `LaunchBackendValidationCard` | Hub: feature toggles + the general settings catalogue. Subsystems with their own page below are excluded here. |
-| `/settings/steering` | `routes/settings/steering/+page.svelte` | Settings page | Steerer fleet config (model, thresholds, sub-judges) + live steerer list from `/api/steerers`, the turn guard's questions panel and its calibration panel. |
+| `/settings/steering` | `routes/settings/steering/+page.svelte` | `SettingsPage`, `DecisionsSettings`, `DecisionsCalibrationPanel`, `PageAlarms`, `ModelTable` (`settings/`) | Steerer fleet config (model, thresholds), the live steerer list from `/api/steerers`, the Jev decisions switch and limits, every decision point with its mode and track record, and the alarms of this area. |
 | `/settings/workers` | `routes/settings/workers/+page.svelte` | Settings page | Background worker fleet config (lesson worker, harvester, retention sweep, DB resync) + sync status and the alarms no other page claims; one line points to the Judge page under Sessions. |
 | `/settings/assistants` | `routes/settings/assistants/+page.svelte` | Settings page | Prompt-assistant config: model, effort, instructions, what it can read/change, capture, budget, retention. |
 | `/settings/embedding` | `routes/settings/embedding/+page.svelte` | Settings page | Embedding model + endpoint config for memory recall. |
+| `/settings/knowledge` | `routes/settings/knowledge/+page.svelte` | `KnowledgeStatusLine`, `KnowledgeKindsTable`, `KnowledgeKindForm`, `KnowledgeKindTuneDialog`, `KnowledgeKindDeleteDialog` (`settings/knowledge/`) | Knowledge sources: every knowledge kind with its counts, embedding switch, tuning and deletion. |
+| `/settings/reranker` | `routes/settings/reranker/+page.svelte` | `SettingsPage`, `SettingsSection`, `SettingRow` | Reranker settings. |
 | `/settings/flagging` | `routes/settings/flagging/+page.svelte` | Response flagging settings | Analysis master switch, five category toggles and false-positive filters, plus live correction (`weasel_intercept`) enablement, flagged phrases, correction prompt and buffer size. |
 | `/settings/integrations` | `routes/settings/integrations/+page.svelte` | `OpenRouterIntegrationPanel`, `AnthropicIntegrationPanel`, `CodexIntegrationPanel`, `AssistantProviderSelector`, `ModelUsageTable` (`settings/`); `AccountStrip`, `SpendByCallerChart`, `CallerTable` (`llmSpend/`) | External services this app talks to — OpenRouter account and balance, Anthropic and Codex, the assistant's provider, and per-model traffic captured on the wire. |
 | `/settings/history` | `routes/settings/history/+page.svelte` | Settings page | The configuration change timeline from `config.change_log` (`ChangeLogTable`), with a snapshot of the whole configuration at any past time. |
@@ -120,12 +124,12 @@ routes/+layout.svelte                 ← root layout
 
 The left rail is `DestinationNav` (`shell/DestinationNav.svelte`), a persistent destination side-nav. It replaced the old `SessionsColumn` session-list rail. Its groups and items, with the labels the rail shows:
 
-- **Overview** — Home (`/`), Projects (`/projects`), Sessions (`/sessions`), then indented What the judge did (`/sessions/improvement`), Guard nudges (`/sessions/improvement/guard`), Judge (`/sessions/labelling`) and Judge accuracy (`/sessions/labelling/accuracy`; a run's Review labels page lights it), then Comms (`/comms`). The static `labelling` and `improvement` segments outrank `/sessions/[sessionId]`.
+- **Overview** — Home (`/`), Projects (`/projects`), Sessions (`/sessions`), then indented What the judge did (`/sessions/improvement`), Judge (`/sessions/labelling`) and Judge accuracy (`/sessions/labelling/accuracy`; a run's Review labels page lights it), then Comms (`/comms`) and Threads (`/threads`). The static `labelling` and `improvement` segments outrank `/sessions/[sessionId]`.
 - **Levers** — Filters (`/filter/workbench`), Steering Monitor (`/steering`), Steerers (`/steerers` → redirects to `/steering?tab=fleet`)
 - **Insight** — Flagged responses (`/analysis`), Prompts (`/prompts`), Agents (`/agents`), Fleet (`/fleet`), Tools (`/tools`), Code findings (`/code-findings`), then indented Agent dispatches (`/diagnostics/agent-dispatches`) and Prompt cache (`/diagnostics/prompt-cache`)
-- **System** — Memory (`/memory`), Skills (`/skills`), Proposals (`/proposals`), Memory diagnostics (`/diagnostics/memory`), Settings (`/settings`), then six indented sub-items — Steering (`/settings/steering`), Workers (`/settings/workers`), Assistants (`/settings/assistants`), Embedding (`/settings/embedding`), Flagging (`/settings/flagging`), Integrations (`/settings/integrations`) — followed by Help (`/help`)
+- **System** — Wright (`/wright`), Memory (`/memory`), Skills (`/skills`), Proposals (`/proposals`), Memory diagnostics (`/diagnostics/memory`), Machines (`/machines`), Settings (`/settings`), then seven indented sub-items — Steering (`/settings/steering`), Workers (`/settings/workers`), Assistants (`/settings/assistants`), Embedding (`/settings/embedding`), Reranker (`/settings/reranker`), Flagging (`/settings/flagging`), Integrations (`/settings/integrations`) — followed by Help (`/help`)
 
-Pages without a rail item (`/settings/history`, `/settings/setup`, `/help/**`, every detail page) light their nearest ancestor. The Workers settings page links to the Judge page (Turns and Sessions).
+Pages without a rail item (`/settings/history`, `/settings/knowledge`, `/settings/setup`, `/help/**`, every detail page) light their nearest ancestor. The Workers settings page links to the Judge page (Turns and Sessions).
 
 `+layout.ts` declares `ssr = false` and `prerender = false` so the whole app is an SPA fallback. `+layout.svelte` is the sole owner of:
 
@@ -252,7 +256,6 @@ Pure helpers in this dir: `messageWalker.ts`, `parseSystemPrompt.ts`, `stripChro
 | `BlockCard` | `prompts/BlockCard.svelte` | One `system[N]` block; editable on `/prompts/new`. |
 | `ClassChip` | `prompts/ClassChip.svelte` | Composition class identity chip (`prompt_sha256` short + label). |
 | `PromptCompositionDiff` | `prompts/PromptCompositionDiff.svelte` | Drift view: composition vs request `system_blocks`. |
-| `PromptKpiStrip` | `prompts/PromptKpiStrip.svelte` | 4-cell KPI strip at the top of `/prompts`. |
 | `PromptCatalogueRow` | `prompts/PromptCatalogueRow.svelte` | One row per prompt class in the `/prompts` catalogue. |
 | `PromptClassDetail` | `prompts/PromptClassDetail.svelte` | One prompt class (`lane` main or subagent, with `persona`); mounted by `/prompts/main` and `/prompts/subagent/[persona]`. |
 
@@ -299,6 +302,7 @@ Wrapped Bits UI primitives (Svelte port of Radix UI). One folder per primitive w
 - `ui/dialog` — `dialog`, `dialog-trigger`, `dialog-content`, `dialog-overlay`, `dialog-portal`, `dialog-header`, `dialog-footer`, `dialog-title`, `dialog-description`, `dialog-close`
 - `ui/popover` — `popover`, `popover-trigger`, `popover-content`, `popover-portal`, `popover-close`
 - `ui/separator` — `separator.svelte`
+- `ui/skeleton` — `skeleton.svelte`, a bar in the place of a line or number that is still loading
 - `ui/sheet` — `sheet`, `sheet-trigger`, `sheet-content`, `sheet-overlay`, `sheet-portal`, `sheet-title`, `sheet-description`, `sheet-close`
 - `ui/tabs` — `tabs`, `tabs-list`, `tabs-trigger`, `tabs-content`
 - `ui/tooltip` — `tooltip`, `tooltip-provider`, `tooltip-trigger`, `tooltip-content`, `tooltip-portal`
@@ -326,6 +330,8 @@ All under `frontend/src/lib/stores/`. Each `.svelte.ts` file uses Svelte 5 runes
 | `deltaFallback` | `deltaFallback.ts` | Pure utility (not a store) that derives a delta when the backend lacks one. | `TurnDeltaHeader`. |
 
 `liveSystem` (`$lib/state/liveSystem.svelte.ts`) and `memory` (`$lib/state/memory.svelte.ts`) are state modules outside `stores/`. They derive panel-shaped views from the WS `MemoryTick`/`MemoryShed` stream — consumed by the `live/` primitives (`HealthStrip`, `ResourceGauges`, `ThroughputKpis`) and `/diagnostics/memory`.
+
+`projectNames` (`$lib/projectNames.svelte.ts`) is the one place that names a project (#896). Routes send a project's path, which is a key such as `mike:<uuid>` or `machine:<uuid>` when the project is not one folder; no page prints that path. `projectNames` looks it up in `GET /api/projects`, loaded once on first use and again for a path that is not in the list. It gives the custom name, else "This machine" or the machine's name for a machine's own project, else the display name, else the last folder of the path, and "No project" for none. Use `label(project)` where the name stands alone (it adds the folder when two projects have the same name), `name` and `place` where the folder has its own line, `apart` to set the folder off in the layout, `matches` in a search and `compare` in a sort. Group and filter by the path, never by the name.
 
 ### Context keys
 
@@ -448,7 +454,7 @@ Path strategy: relative URLs only. In dev they hit vite's proxy → `:9989`; in 
 - `listSteerers()` / `getSteerer(id)` / `createSteerer(body)` / `patchSteerer(id, patch)` / `deleteSteerer(id)` — steerer fleet CRUD
 - `enrolSession(...)` / `disenrolSession(...)` / `getSessionEnrolments(...)` — per-session steerer enrolment
 - `getSteeredRequest(id)` / `getSessionSteering(sessionId)` / `revertIntervention(...)` — steered-turn inspection + revert
-- `getVerifierCounts(sessionId)` / `listModels()` / `getSteeringVocabulary()` / `assistSteerer(body)` — supporting lookups
+- `listModels()` / `getSteeringVocabulary()` / `assistSteerer(body)` — supporting lookups
 
 ### Pagination pattern
 

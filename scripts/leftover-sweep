@@ -12,7 +12,7 @@
 #   - its commit stays reachable: it is on a branch (removing a worktree keeps the branch
 #     and its commits), or a detached commit that a branch or main already holds;
 #   - no process has its working directory inside it, and git has not locked it;
-#   - it is not a folder a script reuses between runs (nightly, deploy*, wright*).
+#   - it is not a folder a script reuses between runs (nightly, warm, deploy*, wright*).
 # An idle worktree with uncommitted changes, or detached on a commit no branch holds, is
 # kept and listed with its size: only a person can say whether that work matters.
 # Sessions add a worktree for every task and almost never remove it: on 2026-11-29
@@ -97,7 +97,7 @@ main_ref() {
 sweep_worktree() {
   local repo="$1" path="$2" branch="$3" locked="$4" real kb why base changes
   [[ -d "${path}" ]] || return 0
-  case "$(basename "${path}")" in nightly | deploy | deploy-* | wright | wright-*) return 0 ;; esac
+  case "$(basename "${path}")" in nightly | warm | deploy | deploy-* | wright | wright-*) return 0 ;; esac
   # Codex keeps its own worktrees and their state; it is left to clean them. macOS blocks a
   # background job from Documents, Desktop, Downloads and Library without Full Disk Access,
   # and git there hangs: the Mac's sweep sat 20 minutes on one (2026-11-29).

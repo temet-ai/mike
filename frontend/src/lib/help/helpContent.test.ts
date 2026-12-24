@@ -98,7 +98,6 @@ const REQUIRED_SLUGS = [
 	'steerer',
 	'bigbro',
 	'refocus-steerer',
-	'verifier-steerer',
 	'steering-enrolment',
 	'outcome-corrected',
 

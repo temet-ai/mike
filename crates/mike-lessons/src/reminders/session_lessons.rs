@@ -1,9 +1,10 @@
 use crate::extract::request::TurnOrigin;
 use crate::lesson_cache::{Ask, SessionAudience};
-use crate::lesson_delivery::candidates::{CandidateAsk, ClientHeld, candidates};
+use crate::lesson_delivery::candidates::{CandidateAsk, ClientHeld, LeaveOut, candidates};
 use crate::lesson_delivery::supply_tally::{Outcome, SupplyTally};
 use crate::lesson_worker::{InjectableLesson, LessonSnapshot};
 use crate::proxy::remote_control::inject::PushDeps;
+use crate::recall_injector::topic_line;
 use crate::store::models::{ReminderSource, RequestId};
 
 use super::{RemindersConfig, RemindersOutcome, formatter, push_or_append_reminder};
@@ -36,10 +37,12 @@ impl CountedLessons {
     }
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 pub async fn apply_session_lessons(req: SessionLessonsRequest<'_>) -> RemindersOutcome {
     apply_session_lessons_with_floor(req, &[], None).await
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 pub async fn apply_session_lessons_with_floor(
     req: SessionLessonsRequest<'_>,
     captured_prompts: &[String],
@@ -54,6 +57,7 @@ fn proxy_candidates<'a>(
     snapshot: &'a LessonSnapshot,
     session_id: &'a str,
     project_id: Option<i64>,
+    recall_injector_enabled: bool,
     jev_earlier: bool,
 ) -> (Vec<&'a InjectableLesson>, SupplyTally) {
     candidates(&CandidateAsk {
@@ -61,7 +65,11 @@ fn proxy_candidates<'a>(
         session_id,
         project_id,
         client: ClientHeld::default(),
-        content_only: false,
+        leave_out: if recall_injector_enabled {
+            LeaveOut::CoveredShared
+        } else {
+            LeaveOut::Nothing
+        },
         jev_earlier,
     })
 }
@@ -100,8 +108,13 @@ pub async fn apply_session_lessons_counted(
     if is_tool_loop && !snapshot.relevance.query_ready(session_id, &query) {
         return CountedLessons::skipped();
     }
-    let (candidates, mut tally) =
-        proxy_candidates(snapshot, session_id, project_id, floor.is_some());
+    let (candidates, mut tally) = proxy_candidates(
+        snapshot,
+        session_id,
+        project_id,
+        recall_injector_enabled,
+        floor.is_some(),
+    );
     let selection = snapshot.relevance.select_counted(
         &candidates,
         Ask {
@@ -109,6 +122,7 @@ pub async fn apply_session_lessons_counted(
             query: &query,
             limit: cfg.max_lessons_to_inject,
             audience,
+            topic_only: recall_injector_enabled.then(|| snapshot.topic_withheld.as_ref()),
         },
     );
     tally.ranked(&selection);
@@ -170,9 +184,10 @@ fn catalog_topics(
     all_lessons
         .iter()
         .filter(|lesson| snapshot.withholds_content(lesson))
-        .filter_map(|lesson| lesson.topic.clone())
-        .filter(|topic| !holdings.holds_topic(session_id, topic))
-        .filter(|topic| seen.insert(topic.clone()))
+        .filter_map(|lesson| lesson.topic.as_deref().map(|topic| (topic, lesson)))
+        .filter(|(topic, _)| !holdings.holds_topic(session_id, topic))
+        .filter(|(topic, _)| seen.insert(*topic))
+        .map(|(topic, lesson)| topic_line::entry(topic, lesson))
         .collect()
 }
 

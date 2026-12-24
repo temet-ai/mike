@@ -1,4 +1,7 @@
+pub mod finish_checks;
+pub mod interjections;
 pub mod queue;
+pub mod source;
 
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
@@ -11,6 +14,8 @@ use crate::lesson_shape::Assessment;
 use crate::store::persistence::PersistError;
 use crate::store::persistence::change_log::{NewChange, append_change_in};
 use crate::store::persistence::operator_turns::vector_to_text_literal;
+use finish_checks::{FromFinds, take_waiting_finds};
+pub use source::ProposalSource;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ProposalError {
@@ -30,7 +35,8 @@ impl From<sqlx::Error> for ProposalError {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct CorrectionCandidate {
-    pub verdict_id: i64,
+    #[serde(flatten)]
+    pub source: ProposalSource,
     pub operator_turn_id: i64,
     pub session_id: i64,
     pub project_id: i64,
@@ -42,8 +48,17 @@ pub struct CorrectionCandidate {
     pub correcting_message: Option<String>,
 }
 
+impl CorrectionCandidate {
+    pub fn is_confident(&self, min_confidence: f32) -> bool {
+        match self.source {
+            ProposalSource::Verdict(_) => self.confidence >= min_confidence,
+            ProposalSource::Interjection { .. } | ProposalSource::FinishCheck(_) => true,
+        }
+    }
+}
+
 pub struct EvidenceWrite<'a> {
-    pub verdict_id: i64,
+    pub source: ProposalSource,
     pub operator_turn_id: i64,
     pub lesson_id: Option<i64>,
     pub similar: &'a Value,
@@ -59,8 +74,9 @@ pub async fn insert_evidence(
 ) -> Result<i64, PersistError> {
     let id = sqlx::query_scalar!(
         "INSERT INTO memory.lesson_proposal_evidence
-            (lesson_id, verdict_id, operator_turn_id, similar_corrections, model, cost_usd, generation_id, reason)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+            (lesson_id, verdict_id, operator_turn_id, similar_corrections, model, cost_usd, generation_id, reason,
+             interjection_id, finish_check_turn_id)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
             ON CONFLICT (verdict_id) DO UPDATE
             SET lesson_id = EXCLUDED.lesson_id, similar_corrections = EXCLUDED.similar_corrections,
                 model = EXCLUDED.model, cost_usd = EXCLUDED.cost_usd,
@@ -71,27 +87,41 @@ pub async fn insert_evidence(
                             AND recovery.recovery_state = 'needs_reproposal')
             RETURNING id",
         ev.lesson_id,
-        ev.verdict_id,
+        ev.source.verdict_id(),
         ev.operator_turn_id,
         ev.similar,
         ev.model,
         ev.cost_usd,
         ev.generation_id,
         ev.reason,
+        ev.source.interjection_id(),
+        ev.source.finish_check_turn_id(),
     )
     .fetch_one(&mut *conn)
     .await?;
+    settle_source(conn, &ev.source, ev.lesson_id).await?;
+    Ok(id)
+}
+
+async fn settle_source(
+    conn: &mut PgConnection,
+    source: &ProposalSource,
+    lesson_id: Option<i64>,
+) -> Result<(), PersistError> {
     sqlx::query!(
         "UPDATE memory.lesson_proposal_jobs
          SET status = CASE WHEN $2::bigint IS NULL THEN 'rejected' ELSE 'applied' END,
-             updated_at = NOW() WHERE verdict_id = $1",
-        ev.verdict_id,
-        ev.lesson_id
+             updated_at = NOW()
+         WHERE verdict_id = $1 OR interjection_id = $3 OR finish_check_turn_id = $4",
+        source.verdict_id(),
+        lesson_id,
+        source.interjection_id(),
+        source.finish_check_turn_id(),
     )
     .execute(&mut *conn)
     .await?;
-    sqlx::query!("UPDATE memory.lesson_proposal_recovery SET recovery_state = 'reproposed' WHERE verdict_id = $1", ev.verdict_id).execute(conn).await?;
-    Ok(id)
+    sqlx::query!("UPDATE memory.lesson_proposal_recovery SET recovery_state = 'reproposed' WHERE verdict_id = $1", source.verdict_id()).execute(conn).await?;
+    Ok(())
 }
 
 pub async fn placed_project(
@@ -120,6 +150,7 @@ pub struct NewCandidateLesson<'a> {
     pub embedding_model: &'a str,
     pub shape: Option<&'a Assessment>,
     pub relations: &'a [PlannedRelation],
+    pub from_finds: Option<FromFinds<'a>>,
     pub placement: Option<PlacementWrite<'a>>,
 }
 
@@ -130,8 +161,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         limit: i64,
     ) -> Result<Vec<CorrectionCandidate>, PersistError> {
         crate::metrics::time_db("select_correction_candidates", async move {
-            let rows = sqlx::query_as!(
-                CorrectionCandidate,
+            let rows = sqlx::query!(
                 r#"SELECT v.verdict_id AS "verdict_id!", v.operator_turn_id AS "operator_turn_id!",
                           v.session_id AS "session_id!", v.project_id AS "project_id!",
                           v.confidence AS "confidence!", v.rationale AS "rationale!",
@@ -155,6 +185,18 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                 limit,
                 crate::scoped_work::execution::current().map(|j|j.source_id),
             )
+            .map(|row| CorrectionCandidate {
+                source: ProposalSource::Verdict(row.verdict_id),
+                operator_turn_id: row.operator_turn_id,
+                session_id: row.session_id,
+                project_id: row.project_id,
+                confidence: row.confidence,
+                rationale: row.rationale,
+                unmet_ask: row.unmet_ask,
+                user_prompt: row.user_prompt,
+                final_assistant_text: row.final_assistant_text,
+                correcting_message: row.correcting_message,
+            })
             .fetch_all(&self.pool)
             .await?;
             Ok(rows)
@@ -167,9 +209,10 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
             let mut tx = self.pool.begin().await?;
             let job =
                 crate::scoped_work::execution::lock_current(&mut tx, "lesson_proposer").await?;
-            if placed_project(&mut tx, ev.operator_turn_id)
-                .await?
-                .is_none()
+            if ev.source.waits_for_a_project()
+                && placed_project(&mut tx, ev.operator_turn_id)
+                    .await?
+                    .is_none()
             {
                 return Ok(None);
             }
@@ -199,19 +242,26 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
             let vec_literal = vector_to_text_literal(new.embedding);
             let mut tx = self.pool.begin().await?;
             crate::scoped_work::execution::lock_current(&mut tx, "lesson_proposer").await?;
-            let Some(project_id) = placed_project(&mut tx, evidence.operator_turn_id).await? else {
+            let placed = match new.from_finds {
+                Some(finds) => Some(finds.reach.project_id),
+                None => placed_project(&mut tx, evidence.operator_turn_id).await?,
+            };
+            let Some(project_id) = placed else {
                 return Ok(None);
             };
             let lesson_id = sqlx::query_scalar!(
                 "INSERT INTO memory.lessons
                     (project_id, kind_id, text, text_sha256, stage_id, source_turn_id, source_id,
                      session_id, request_id, embedding, embedding_model, embedded_at,
-                     placement_id, placement_covered_by, placement_reason, placed_at)
+                     placement_id, placement_covered_by, placement_reason, placed_at,
+                     audience, audience_role, topic)
                  SELECT $1::bigint, lk.id, $3::text, $4::bytea, ls.id, $5::bigint, lsrc.id,
                         $6::bigint, $7::bigint, $8::text::vector, $9::text, NOW(),
                         lp.id, CASE WHEN lp.id IS NULL THEN NULL ELSE $11::text END,
                         CASE WHEN lp.id IS NULL THEN NULL ELSE $12::text END,
-                        CASE WHEN lp.id IS NULL THEN NULL ELSE NOW() END
+                        CASE WHEN lp.id IS NULL THEN NULL ELSE NOW() END,
+                        CASE WHEN $13::text IS NULL THEN NULL ELSE 'stage_role' END, $13::text,
+                        $14::text
                    FROM memory.lesson_kinds lk
                   CROSS JOIN memory.lesson_stages ls
                   CROSS JOIN memory.lesson_sources lsrc
@@ -230,6 +280,8 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                 new.placement.map(|p| p.home),
                 new.placement.and_then(|p| p.covered_by),
                 new.placement.map(|p| p.reason),
+                evidence.source.stage_role(),
+                new.from_finds.and_then(FromFinds::topic),
             )
             .fetch_one(&mut *tx)
             .await?;
@@ -240,12 +292,16 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                 insert_shape_finding(&mut tx, lesson_id, assessment, true).await?;
             }
             insert_planned_relations(&mut tx, lesson_id, ev.model, new.relations).await?;
+            if let Some(finds) = new.from_finds {
+                take_waiting_finds(&mut tx, lesson_id, finds.others).await?;
+            }
             tx.commit().await?;
             Ok(Some(lesson_id))
         })
         .await
     }
 
+    #[cfg(any(test, feature = "test-seams"))]
     pub async fn reinforce_lesson(
         self,
         lesson_id: i64,
@@ -272,6 +328,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         .await
     }
 
+    #[cfg(any(test, feature = "test-seams"))]
     pub async fn count_lesson_evidence(self, lesson_id: i64) -> Result<i64, PersistError> {
         crate::metrics::time_db("count_lesson_evidence", async move {
             let count = sqlx::query_scalar!(
@@ -299,10 +356,10 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                    FROM memory.lessons l
                    JOIN memory.lesson_stages st ON st.id = l.stage_id AND st.code = 'raw'
                    JOIN memory.lesson_sources so ON so.id = l.source_id AND so.code = 'judge'
-                   JOIN (SELECT lesson_id, count(*) AS n
-                           FROM memory.lesson_proposal_evidence
-                          WHERE lesson_id IS NOT NULL
-                          GROUP BY lesson_id) e ON e.lesson_id = l.id
+                   JOIN (SELECT b.lesson_id, count(*) AS n
+                           FROM memory.lesson_backers_v b
+                           JOIN memory.lesson_proposal_evidence p ON p.lesson_id = b.holder_id
+                          GROUP BY b.lesson_id) e ON e.lesson_id = l.id
                   WHERE l.archived_at IS NULL AND l.retired_at IS NULL
                     AND l.duplicate_of_id IS NULL
                     AND e.n >= $1

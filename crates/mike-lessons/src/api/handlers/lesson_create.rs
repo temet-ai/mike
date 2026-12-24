@@ -1,6 +1,7 @@
 use super::*;
 use crate::store::persistence::knowledge_repo::KnowledgePersist as _;
 use crate::store::persistence::lessons::NewLessonWrite;
+use crate::store::persistence::lessons::write_time::NeighbourSearch;
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
 
 pub async fn create_lesson(
@@ -190,13 +191,14 @@ async fn near_lessons(
     };
     let neighbours = handle
         .lessons()
-        .find_lesson_neighbours(
+        .find_lesson_neighbours(NeighbourSearch {
             project_id,
-            &vector,
-            crate::lesson_proposer::relate::NEIGHBOUR_MAX_DISTANCE,
-            crate::lesson_proposer::relate::NEIGHBOUR_LIMIT,
-            &config.model,
-        )
+            embedding: &vector,
+            embedding_model: &config.model,
+            stage_role: None,
+            max_distance: crate::lesson_proposer::relate::NEIGHBOUR_MAX_DISTANCE,
+            limit: crate::lesson_proposer::relate::NEIGHBOUR_LIMIT,
+        })
         .await
         .unwrap_or_default();
     neighbours

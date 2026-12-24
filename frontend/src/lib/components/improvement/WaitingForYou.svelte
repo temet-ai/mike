@@ -1,14 +1,22 @@
 <!--
 @component
-What is waiting on you, as three tabs with counts: Lessons, Nudges and Directives. The tabs are
-always rendered, even when every count is 0; each panel carries its own empty line. Pure layout
-over three already-resolved panels passed as snippets. The caller owns which tab is open (it keeps
-it in the URL).
+What is waiting on you, as two tabs with counts: Lessons and Directives. The tabs are always
+rendered, even when every count is 0; each panel carries its own empty line. A count that is still
+loading is a bar of the same width, and one that could not be loaded a dash. Pure layout over two
+panels passed as snippets. The caller owns which tab is open (it keeps it in the URL).
 -->
 <script module lang="ts">
-	export type WaitingTab = 'lessons' | 'nudges' | 'directives';
+	export type WaitingTab = 'lessons' | 'directives';
 
-	export const WAITING_TABS: readonly WaitingTab[] = ['lessons', 'nudges', 'directives'];
+	/** `null` when it could not be loaded. */
+	export type WaitingCount = number | 'loading' | null;
+
+	export interface WaitingCounts {
+		lessons: WaitingCount;
+		directives: WaitingCount;
+	}
+
+	export const WAITING_TABS: readonly WaitingTab[] = ['lessons', 'directives'];
 
 	export function isWaitingTab(value: string | null): value is WaitingTab {
 		return value !== null && (WAITING_TABS as readonly string[]).includes(value);
@@ -17,18 +25,24 @@ it in the URL).
 
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import { Skeleton } from '$lib/components/ui/skeleton';
 	import * as Tabs from '$lib/components/ui/tabs';
 
 	interface Props {
-		counts: { lessons: number; nudges: number; directives: number };
+		counts: WaitingCounts;
 		tab: WaitingTab;
 		lessons: Snippet;
-		nudges: Snippet;
 		directives: Snippet;
 	}
 
-	let { counts, tab = $bindable(), lessons, nudges, directives }: Props = $props();
+	let { counts, tab = $bindable(), lessons, directives }: Props = $props();
 </script>
+
+{#snippet countOf(count: WaitingCount)}
+	<span class="wfy-count">
+		{#if count === 'loading'}<Skeleton class="w-[2ch]" />{:else}{count ?? '—'}{/if}
+	</span>
+{/snippet}
 
 <div class="wfy" data-slot="waiting-for-you">
 	<Tabs.Root
@@ -42,25 +56,33 @@ it in the URL).
 		<div class="wfy-bar">
 			<Tabs.List aria-label="What is waiting for you">
 				<Tabs.Trigger value="lessons">
-					Lessons<span class="wfy-count">{counts.lessons}</span>
-				</Tabs.Trigger>
-				<Tabs.Trigger value="nudges">
-					Nudges<span class="wfy-count">{counts.nudges}</span>
+					Lessons{@render countOf(counts.lessons)}
 				</Tabs.Trigger>
 				<Tabs.Trigger value="directives">
-					Directives<span class="wfy-count">{counts.directives}</span>
+					Directives{@render countOf(counts.directives)}
 				</Tabs.Trigger>
 			</Tabs.List>
 		</div>
 		<Tabs.Content value="lessons">{@render lessons()}</Tabs.Content>
-		<Tabs.Content value="nudges">{@render nudges()}</Tabs.Content>
 		<Tabs.Content value="directives">{@render directives()}</Tabs.Content>
 	</Tabs.Root>
 </div>
 
 <style>
-	.wfy {
+	/* In a taller PartRoom the open panel's frame fills the room, and its bands stay at the top. */
+	.wfy,
+	.wfy > :global([data-slot='tabs']),
+	.wfy :global([data-slot='tabs-content'][data-state='active']) {
+		display: flex;
+		flex: 1 0 auto;
+		flex-direction: column;
 		min-width: 0;
+	}
+	.wfy :global([data-slot='tabs-content'] > .edge) {
+		flex: 1 0 auto;
+	}
+	.wfy :global([data-slot='tabs-content'] > .edge > *) {
+		flex: none;
 	}
 	.wfy-bar {
 		display: flex;

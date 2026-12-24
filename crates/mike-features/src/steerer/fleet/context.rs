@@ -165,7 +165,6 @@ pub struct EvalInputs {
     pub subagent_persona: Option<String>,
     pub judged_turn_id: Option<i64>,
     pub evaluation_turn_id: Option<i64>,
-    pub question: Option<String>,
 }
 
 pub struct EvalTarget {

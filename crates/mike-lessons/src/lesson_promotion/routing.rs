@@ -8,7 +8,7 @@ use super::coverage::{Embedded, Unit, covered_lessons, hand_written_units};
 use super::model::{LessonRow, STANDING_FILE};
 use super::plan::group_by_project;
 use super::render::standing_body;
-use super::routes::{RouteDecision, decide_routes, standing_rows};
+use super::routes::{RouteDecision, decide_routes, deliver_by_injection, standing_rows};
 use super::worktrees::{StandingCopy, standing_copies};
 use crate::analysis::EmbeddingService;
 use crate::lesson_worker::LessonRoute;
@@ -28,6 +28,7 @@ pub(super) struct RoutingInputs<'a> {
     pub locations: &'a BTreeMap<String, Vec<String>>,
     pub existing: BTreeMap<i64, LessonRoute>,
     pub eligible: Eligible<'a>,
+    pub holds_standing: Eligible<'a>,
     pub coverage: Option<&'a CoverageSettings<'a>>,
 }
 
@@ -171,7 +172,10 @@ pub(super) async fn route_lessons(persist: &PersistHandle, inputs: &RoutingInput
             Err(_) => BTreeMap::new(),
         };
         covered_total += covered.len();
-        let project_decisions = decide_routes(&lessons, &covered);
+        let mut project_decisions = decide_routes(&lessons, &covered);
+        if !(inputs.holds_standing)(&checkout) {
+            deliver_by_injection(&mut project_decisions);
+        }
         let rows = standing_rows(&lessons, &project_decisions);
         if !rows.is_empty() {
             let path = checkout.join(STANDING_FILE);

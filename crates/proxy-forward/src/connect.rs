@@ -17,9 +17,14 @@ pub struct ConnectTarget {
 }
 
 pub async fn handle(mut client: TcpStream, ctx: MitmContext) -> Result<(), ForwardError> {
-    let (target, leftover) = match read_connect_target(&mut client).await {
-        Ok(t) => t,
-        Err(e) => {
+    let stopping = ctx.stopping.clone();
+    let (target, leftover) = match stopping
+        .run_until_cancelled(read_connect_target(&mut client))
+        .await
+    {
+        None => return Ok(()),
+        Some(Ok(t)) => t,
+        Some(Err(e)) => {
             send_bad_request(&mut client).await;
             return Err(e);
         }

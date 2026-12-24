@@ -20,11 +20,10 @@ pub fn improvement_tools() -> Vec<Tool> {
         Cow::Borrowed(TOOL_GET_IMPROVEMENT_EFFECTS),
         Cow::Borrowed(
             "List every action the judge's labels drove (a lesson approved from a correction, an \
-             approved directive, a turn-guard question) with its measured effect: a before/after \
-             or holdback/treated share of corrected turns, a 95% Newcombe interval once the read \
-             point is reached, or `not_enough_data` with the sample size below it. `project` \
-             narrows lesson actions to one project; guard questions are global and appear only in \
-             the unfiltered call. Lesson before/after uses curated labels, not live judge verdicts. \
+             approved directive) with its measured effect: a before/after share of corrected \
+             turns, a 95% Newcombe interval once the read point is reached, or `not_enough_data` \
+             with the sample size below it. `project` narrows the list to one project. Lesson \
+             before/after uses curated labels, not live judge verdicts. \
              Set include_exposures for separate seven-day delivery/live-outcome associations; neither establishes causal benefit.",
         ),
         object_schema(

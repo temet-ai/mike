@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT left(t.user_prompt, 8000) AS ask,\n                          right(said.answer, 4000) AS answer\n                     FROM (\n                         SELECT ot.id, ot.user_prompt\n                           FROM memory.operator_turns ot\n                           JOIN sessions.sessions s ON s.id = ot.session_id\n                          WHERE s.session_uuid = $1\n                            AND ot.closed_at IS NOT NULL\n                            AND (ot.opened_by IS NULL OR ot.opened_by = 'operator')\n                          ORDER BY ot.created_at DESC\n                          LIMIT 1\n                     ) t\n                     LEFT JOIN LATERAL memory.turn_answers(ARRAY[t.id]) said ON true",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "ask",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "answer",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "6c94fbdbbbf1bfe656f80ac059c0bb18089bfa1c1e85163b0743c0bdf2199720"
+}

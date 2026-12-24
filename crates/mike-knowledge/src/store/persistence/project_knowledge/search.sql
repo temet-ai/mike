@@ -430,7 +430,7 @@ WITH own_turn AS (
            COALESCE(wt.status, 'unknown'), NULL,
            CASE WHEN wlast.entry_date IS NOT NULL THEN wlast.entry_date::timestamp AT TIME ZONE 'UTC'
                 ELSE wt.updated_at END,
-           ts_rank_cd(doc.tsv, q.tsq), 0::double precision,
+           ts_rank_cd(doc.tsv, q.tsq), COALESCE(sem.score, 0),
            jsonb_build_object('thread_id', wt.id, 'slug', wt.slug, 'goal', wt.goal),
            doc.txt, NULL::jsonb, 'work_thread:' || wt.slug, NULL, NULL, false
       FROM work.threads wt LEFT JOIN work.thread_state wts ON wts.thread_id = wt.id CROSS JOIN q
@@ -441,8 +441,9 @@ WITH own_turn AS (
               wts.decisions) AS txt) txt
      CROSS JOIN LATERAL (SELECT txt.txt,
               COALESCE(wt.search_tsv, ''::tsvector) || COALESCE(wts.search_tsv, ''::tsvector) AS tsv) doc
+      LEFT JOIN semantic sem ON sem.reference = 'work_thread:' || wt.slug
      WHERE wt.project_id = $1 AND ($3::text[] IS NULL OR 'work_thread' = ANY($3::text[]))
-       AND ($2 = '' OR doc.tsv @@ q.match_tsq)
+       AND ($2 = '' OR doc.tsv @@ q.match_tsq OR sem.score IS NOT NULL)
     UNION ALL
     SELECT COALESCE(doc.tsv @@ q.ident_tsq, false),
            'thread_entry:' || l.id, 'thread_entry',

@@ -1,5 +1,6 @@
 pub mod dispatch;
 pub mod labels;
+pub mod operator_label;
 pub mod reads;
 pub mod resolve;
 #[cfg(test)]
@@ -8,17 +9,7 @@ mod tests;
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 
-pub use reads::{EvaluationFilter, EvaluationStatsFilter};
-
-#[derive(Debug, Clone, sqlx::FromRow)]
-pub struct EvaluationRow {
-    pub uuid: uuid::Uuid,
-    pub operator_turn_id: i64,
-    pub status: String,
-    pub intervention_uuid: Option<uuid::Uuid>,
-    pub dispatched_at: DateTime<Utc>,
-    pub resolved_at: Option<DateTime<Utc>>,
-}
+pub use reads::EvaluationFilter;
 
 pub const UNRECORDED_ABSTENTION: &str = "no_judgement_recorded";
 
@@ -87,25 +78,4 @@ pub struct EvaluationListRow {
     pub label_source: Option<String>,
     pub labelled_at: Option<DateTime<Utc>>,
     pub label_evidence: Option<serde_json::Value>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, sqlx::FromRow)]
-pub struct EvaluationStatsRow {
-    pub steerer_id: i64,
-    pub steerer_name: String,
-    pub question: Option<String>,
-    pub mode: String,
-    pub evaluations: i64,
-    pub in_flight: i64,
-    pub fires: i64,
-    pub passes: i64,
-    pub tp: i64,
-    pub fp: i64,
-    pub tn: i64,
-    #[sqlx(rename = "fn")]
-    #[serde(rename = "fn")]
-    pub false_negatives: i64,
-    pub indeterminate: i64,
-    pub unlabelled: i64,
-    pub non_actor_fires: i64,
 }

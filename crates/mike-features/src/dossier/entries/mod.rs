@@ -79,6 +79,20 @@ pub async fn link_ledger_step(
     Ok(report)
 }
 
+pub async fn realign_promises(
+    persist: &PersistHandle,
+    rebuilt_turn_ids: &[i64],
+) -> Result<u64, PersistError> {
+    let stored = persist
+        .dossier()
+        .load_promise_texts(rebuilt_turn_ids)
+        .await?;
+    persist
+        .dossier()
+        .set_promise_spans(&promises::moved_spans(&stored))
+        .await
+}
+
 pub async fn run_entries_step(
     persist: &PersistHandle,
     session_ids: &[i64],

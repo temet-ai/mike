@@ -103,12 +103,14 @@ impl FleetDb<'_> {
     pub async fn due_conditions(
         self,
         machine_uuid: Uuid,
+        after: i64,
     ) -> Result<Vec<ConditionRow>, ConditionError> {
         let rows = sqlx::query_file_as!(
             ConditionRow,
             "src/store/persistence/conditions/sql/due.sql",
             machine_uuid,
-            DUE_LIMIT
+            DUE_LIMIT,
+            after
         )
         .fetch_all(&self.pool)
         .await?;

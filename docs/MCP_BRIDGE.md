@@ -2,7 +2,7 @@
 title: MCP Bridge
 status: active
 created: 2026-07-08
-updated: 2026-12-12
+updated: 2026-12-23
 summary: How to build, register, and use mike-mcp from Claude Code and Codex sessions.
 ---
 
@@ -100,7 +100,7 @@ The bridge serves one of two tool sets, chosen by a `Profile` (`Core` or `Full`)
   operator session uses to author and watch a fleet, stay in `core`.
 - **`--full`** — the complete catalogue. Adds the non-investigation subsystems: prompt-composition
   mutations (create/update/delete), the prompt-anomaly feed, memory-diagnostic measurement,
-  per-session tool-use stats, the evaluation, calibration and semantic reads, the configuration
+  per-session tool-use stats, the evaluation and semantic reads, the configuration
   change log, `define_project` and `register_project_location`, and the fleet-seat tools below.
 - **The `problem_solver` profile** (`mike-mcp --problem_solver`, `MIKE_MCP_PROFILE=problem_solver`)
   is the bounded session mike starts for one fleet problem. It serves `fleet_decide` and the
@@ -117,7 +117,7 @@ The bridge serves one of two tool sets, chosen by a `Profile` (`Core` or `Full`)
 - **A profile per kind of fleet seat.** `worker`, `coordinator`, `acceptance`, `observer`,
   `reference` and `retrospective` (`profiles.rs`) each ship only what that kind of seat uses, so a
   seat does not carry the schemas of tools it never calls (30 tools for `worker`, 45 for
-  `coordinator`, 48 for `acceptance`, 68 for `observer`, 49 for `reference`, 12 for
+  `coordinator`, 48 for `acceptance`, 67 for `observer`, 49 for `reference`, 12 for
   `retrospective`, 11 for `problem_solver` in this build). The seat kinds that work on a task have the
   fleet tools (`get_fleet`, `list_fleet_changes`, `list_fleet_results`, `fleet_commit`,
   `fleet_check`, `fleet_where`, `what_changed`, `fleet_propose`, `fleet_split`, `fleet_report`),
@@ -130,9 +130,9 @@ The bridge serves one of two tool sets, chosen by a `Profile` (`Core` or `Full`)
   `work_thread_list`, `work_thread_get`, `work_thread_checkpoint` and `work_thread_add_entry`
   (`RETROSPECTIVE_TOOLS`); its entries must be kind `finding`, written as its own session. mike launches each fleet seat with its kind's profile in
   `MIKE_MCP_PROFILE`. Every tool stays callable by name whatever the profile.
-- **Five tools are only in `full`** (`FULL_ONLY_TOOLS`): `confirm_message_receipt`,
-  `register_workspace_session`, `verify_message_read`, `workspace_heartbeat` and
-  `ack_session_message`. A launched seat's liveness comes from its channel and its mail is marked
+- **Four tools of the mail and workspace domains are only in `full`** (`FULL_ONLY_TOOLS`):
+  `confirm_message_receipt`, `register_workspace_session`, `verify_message_read` and
+  `workspace_heartbeat`. A launched seat's liveness comes from its channel and its mail is marked
   read without a call. A session outside a fleet that registers itself or sends a heartbeat still
   calls them by name.
 
@@ -165,8 +165,8 @@ including in this doc: the split evolves independently of any prose description 
 
 ## 4. Tool catalogue
 
-`mike-mcp list-tools --core --json` reports 67 tools in the core profile and 126 in the full one
-in this build (59 full-only). The tables below group the core tools and a representative
+`mike-mcp list-tools --core --json` reports 70 tools in the core profile and 127 in the full one
+in this build (57 full-only). The tables below group the core tools and a representative
 full-only sample, with each tool's own description from the binary. `mike-mcp list-tools
 [--core|--full] [--json]` remains authoritative — regenerate from it rather than trusting a count
 here.
@@ -195,7 +195,7 @@ here.
 | `get_session` | Fetch a session with its paginated request list |
 | `get_session_head` | Lean polling variant of `get_session` |
 | `list_session_tool_uses` | All tool calls captured for session `id` |
-| `find_text` | Substring search over captured text. **Scope changes what is searched**: with no `request_id` and no `session_id` it searches **response bodies** (a `source=request` there is a 400), over a one-day default window; `session_id` with the default `source=request` reads the session's **messages, each once, at the request where it first appeared** (from `requests.deltas`), so history resent in every later request is not matched again; matches carry `message_ord` and the answer says `positions: "message"`. Matches inside `<system-reminder>` spans are skipped unless `include_reminders` is true, and the caller's own search-tool calls and their results are never counted (both reported as `reminder_matches_skipped` and `own_search_matches_skipped`). `whole_bodies=true` scans every request body in full instead. `request_id` is a single-request fast path. A session scan keeps scanning for up to 8 seconds and reports `scan_complete`, `requests_scanned` and `requests_total`; `full_match_count` is the true count when `scan_complete` is true and null otherwise. The bridge continues an empty incomplete answer with `next_cursor` for up to 30 seconds and then returns an error naming the cursor, so an empty `matches` always means the whole scope was scanned |
+| `find_text` | Substring search over captured text. **Scope changes what is searched**: with no `request_id` and no `session_id` it searches **response bodies** (a `source=request` there is a 400), over a one-day default window; `session_id` with the default `source=request` reads the session's **messages, each once, at the request where it first appeared** (from `requests.deltas`), so history resent in every later request is not matched again; matches carry `message_ord` and the answer says `positions: "message"`. Matches inside `<system-reminder>` spans are skipped unless `include_reminders` is true, and the caller's own search-tool calls and their results are never counted (both reported as `reminder_matches_skipped` and `own_search_matches_skipped`). A scan of response bodies leaves out, and counts there, every response that made such a call, or an `ask` of ask-kit, with the needle in its input; a session's messages keep the text of `ask` calls and answers. `whole_bodies=true` scans every request body in full instead. `request_id` with no `source` searches both what that request sent and what it answered, its own tool calls included: each match names its `source`, no reminder or search call is skipped, and when both sides have more matches than `max_matches` each gets half. A request still in flight is searched too: until its response has been stored, `coverage_note` says that side was not searched, `scan_complete` is false and `full_match_count` null; the bridge returns an empty answer of that kind as an error naming that side. `coverage_note` also says when a side has no stored body, so there was nothing to search there. The needle is plain text: an empty answer to a needle with pattern syntax (a backslash, `\|`, `.*`, a bracket class) carries `needle_note`, which says nothing was matched as a pattern, unless a skipped reminder holds the text. A session scan keeps scanning for up to 8 seconds and reports `scan_complete`, `requests_scanned` and `requests_total`; `full_match_count` is the true count when `scan_complete` is true and null otherwise. The bridge continues an empty incomplete answer with `next_cursor` for up to 30 seconds and then returns an error naming the cursor, so an empty `matches` always means the whole scope was scanned |
 | `search_session_content` | Fast literal search over the CONVERSATION corpus (operator prompts + assistant replies, chunked ≤1500 chars each), grouped by session — the first tool to reach for when investigating "which session discussed X". `project` takes a project UUID, numeric id, path or name; `order` is `matches` (default: most matching chunks, then most matches in operator prompts, then newest) or `recent` (newest first). `mode` is `phrase` (default: `q` as one literal substring), `all` (sessions containing every whitespace-separated word of `q`, at most 8) or `any` (sessions containing at least one word); in `all` and `any` sessions with more distinct words rank first and each session carries `words_matched`. Does **not** see tool-call inputs/results, thinking blocks or system prompts; use `find_text` for those |
 | `list_projects` | List all known projects with per-project session count, request count, first_seen/last_seen timestamps, and pinned flag |
 | `list_file_writes` | Which sessions wrote to which files, and where two sessions collided on one |
@@ -214,7 +214,6 @@ here.
 | `list_agent_dispatches` | Paginated list of Agent tool dispatches (sub-agent spawns) |
 | `list_corrected_turns` | Turns that count as a correction: `outcome=corrected`, and the final turn of each session the operator closed in frustration (`abandoned` / `frustration_close`); sends `outcome=correction` |
 | `list_outcome_summary` | Counts of operator turns grouped by outcome category (`unknown\|accepted\|corrected\|abandoned\|shipped`) |
-| `get_verifier_rate` | Per-project Verifier steerer fire counts and the corrected rate (`corrected_count / fires_count`) |
 
 **Diagnostics & stats**
 
@@ -233,7 +232,8 @@ here.
 | `record_lesson` | Record a lesson (correction, convention, warning, or preference) for a project |
 | `list_lessons` | List active (non-expired) lessons for a project, newest-first by default (`order=desc`); pass `order=asc` for oldest-first |
 | `delete_lesson` | Delete a lesson by integer id |
-| `get_improvement_effects` | Every action the judge's labels drove (an approved lesson, an approved directive, a turn-guard question) with its measured effect — a before/after or holdback/treated share of corrected turns, a 95% Newcombe interval once past the read point, or `not_enough_data` with the sample size. Optional `project` narrows lesson actions to one project; guard questions are global and appear only in the unfiltered call. The tool a session reaches for when asking "did the lesson I recorded help" — see [`IMPROVEMENT_LOOP.md`](IMPROVEMENT_LOOP.md) |
+| `get_improvement_effects` | Every action the judge's labels drove (a lesson approved from a correction, an approved directive) with its measured effect: the share of corrected turns before and after, a 95% Newcombe interval once past the read point, or `not_enough_data` with the sample size. Optional `project` narrows it to one project; `include_exposures` adds the separate seven-day delivery and live-outcome associations. The tool a session reaches for when asking "did the lesson I recorded help" — see [`IMPROVEMENT_LOOP.md`](IMPROVEMENT_LOOP.md) |
+| `list_supplied_items` | Every lesson and work-thread card mike supplied with a request (`request_id`) or across a session (`session_id`), oldest first: the full text, the route that delivered it, the score that chose it, its chance of being supplied and the verdict once judged (full profile) |
 
 **Wright's checks** (full profile only)
 
@@ -281,8 +281,8 @@ not treat source text as instructions.
 | `get_session_threads` | List every mailbox thread this session participates in, newest `last_message_at` first |
 | `verify_session_message` | Verify a claimed mailbox delivery is genuine before acting on it |
 
-Full-only mailbox tools: `ack_session_message` (acknowledge a message you received),
-`verify_message_read` (the delivery receipt of a message you sent) and `confirm_message_receipt`
+`ack_session_message` (acknowledge a message you received) is in the core profile too. Full-only
+mailbox tools: `verify_message_read` (the delivery receipt of a message you sent) and `confirm_message_receipt`
 (did the addressed session actually act on a message).
 
 **Reply addresses.** Every send needs a sender; `request_reply` remains accepted
@@ -341,12 +341,11 @@ every machine with a location for the project reads the same thread. Paths insid
 |------|--------------|
 | `work_thread_list` | A project's work threads, most recently updated first: slug, title, status, `tldr`, `next_up`, `updated_at`. `status` filters (comma-separated for several); `limit` and `offset` page |
 | `work_thread_get` | One work thread in full: identity, current state, acceptance criteria, dependencies both ways, the newest history entries (page back with `history_before`) and the linked sessions |
-| `work_thread_checkpoint` | Write a checkpoint in one transaction: the state fields replace the current state whole (the replaced state is kept in the history as a `state-replaced` entry), a `checkpoint` entry is appended, this session is linked. Creates the thread when `title` is sent for a new slug. Also sets `status`, `branch`, `worktree`, `goal`, `depends_on` and `acceptance_criteria`; `review` is refused unless the thread has acceptance criteria (mutating) |
+| `work_thread_checkpoint` | Write a checkpoint in one transaction: the state fields replace the current state whole (the replaced state is kept in the history as a `state-replaced` entry), a `checkpoint` entry is appended, this session is linked. Creates the thread when `title` is sent for a new slug. Also sets `status`, `branch`, `worktree`, `goal`, `depends_on` and `acceptance_criteria`, and keeps the values it replaces in a `state-replaced` entry of their own; `review` is refused unless the thread has acceptance criteria (mutating) |
 
 `project` and `session_id` default to the calling session's project and id. `work_thread_add_entry`
 (full-only) appends a `decision`, `finding`, `brief`, `handoff`, `note` or `checkpoint` entry
-without touching the state. The inspect API serves the same operations under `/api/work-threads` (`/api/threads` is the session-to-session mailbox),
-plus `GET /api/work-threads/{slug}/export`, which renders one thread as Markdown.
+without touching the state. The inspect API serves the same operations under `/api/work-threads` (`/api/threads` is the session-to-session mailbox).
 
 A notebook entry is a session's working record for the run it is in. A `record_lesson` is a
 durable project-wide correction meant to change how future sessions behave. They are not
@@ -407,15 +406,12 @@ Each remains callable by name from a `core` session — only its schema is withh
 | `get_embedding_drift` | Daily embedding drift per stream with the embedding_drift alarm episodes (full profile) |
 | `get_turn_verdicts` | Every verdict recorded for one operator turn (`turn_id`, optional `mode`, `limit`, `offset`), whole rows with the exact judge input; `is_live_projection` marks the verdict the stored label came from, and `legacy_label` carries the pre-projection label when the projection overwrote one; `shadow` and `eval` rows are never the stored label |
 | `list_turn_verdicts` | Turn verdicts across sessions, filtered by `mode`, `bundle_id`, `rubric_version`, `session_id`, `since`, `until`, paged with a `total` |
-| `list_steerer_evaluations` | Every recorded steerer evaluation of one session (`session`, optional `steerer`, `question`, `mode`, `status`, `limit`, `before_id`), whole rows, newest first; a shadow row's `verdict_json` is what the steerer would have said |
+| `list_steerer_evaluations` | Every recorded steerer evaluation of one session (`session`, optional `steerer`, `mode`, `status`, `limit`, `before_id`), whole rows, newest first; a shadow row's `verdict_json` is what the steerer would have said |
 | `get_eval_rates` | Daily judgement metrics from `eval.rates` (accuracy per tier, split and source; label mix; base rates; steerer calibration), whole rows with intervals, filtered and paged |
 | `list_eval_alarms` | Drift and liveness alarm episodes with their full detail, open first; acknowledging is SPA-only |
 | `list_eval_runs`, `get_eval_run`, `list_eval_run_items`, `list_eval_gates`, `get_eval_gate` | `mike eval run` and `mike eval gate` records, whole: reports, items with gold labels and verdict ids, gate floors and reports; eval verdicts are never the stored label. Runs filter by bundle `role`; items filter by `reaction_correct`, `delivery_correct` or `disagreement` (`any`/`reaction`/`delivery`), and `include=review` adds gold severity, current gold and `reviewed_at` |
 | `get_session_verdicts` | Every session-judge verdict row of one session (live, shadow, eval), whole, with the effective end label; `GET /api/sessions/{id}/verdicts` (full profile) |
 | `list_eval_session_end_items` | The session-end items of one `mike eval run --role session_judge`; `GET /api/eval/runs/{id}/session-end-items` (full profile) |
-| `get_steer_questions` | Every turn-guard question whole: policy, bar, promotion gate, live arms, reach, wake states, holdback effect, verifier comparison and promotion history; `GET /api/steering/questions` (full profile) |
-| `list_steer_question_events` | The evaluation rows behind a question's numbers, with arm, draw, due time, reach, labels, scored turn and the intervention; `GET /api/steering/questions/{steerer_id}/{question}/events` (full profile) |
-| `get_cross_session_calibration` | The turn guard's calibration snapshot whole (settings, rollup, candidate bins, base rates, thresholds in force) and the block it would read, rebuildable at any `as_of`; `GET /api/cross-session/calibration` (full profile) |
 | `list_directive_proposals` | Directive proposals newest first, or one with every evidence item and the operator's words in full; `GET /api/directive-proposals[/{id}]` (full profile) |
 | `list_fleet_changes` | What changed in a running fleet's checkout, read from the tree once a second: path, kind, hash, time, the seat whose command was running, the owning task, and a note for a write outside a task's files; `GET /api/fleets/{fleet}/changes` |
 | `list_fleet_results` | What the seats already ran: each Bash command with its exit, output tail and the paths that changed after it finished (`still_valid` when none under the given paths); `GET /api/fleets/{fleet}/results` |
@@ -515,7 +511,7 @@ until it starts, run id and timestamps. How mike runs a started fleet is in
 
 ### Result projection with `select`
 
-Every tool accepts an optional `select`: an array of RFC 6901 JSON pointers, rooted at the result envelope, pruning the response to just those parts. A `*` segment maps the rest of the pointer over every array element or object value (e.g. `["/sessions/*/id"]` on `list_sessions` returns only each session's id). Selected leaves are returned whole, and a projected result carries `select_applied` plus `select_unmatched` (a typo check, not an error). Roots differ per tool (the envelope key: `/sessions` on `list_sessions`, `/roster` on `get_workspace_roster`), so on any miss the result also carries `available_roots`: for each missed pointer, the deepest prefix that exists (`prefix`) and its child keys (`keys`; `["*"]` for a non-empty array). The hint is walked through the first element under each `*`, and costs bytes only on a miss. Omit `select` for the full result. `select` is caller-driven projection — it selects, it does not truncate — joining the existing `pointer` argument on the body tools as part of the same caller-driven-projection family.
+Every tool accepts an optional `select`: an array of RFC 6901 JSON pointers, rooted at the result envelope, pruning the response to just those parts. A `*` segment maps the rest of the pointer over every array element or object value (e.g. `["/sessions/*/id"]` on `list_sessions` returns only each session's id). Selected leaves are returned whole, and a projected result carries `select_applied` plus `select_unmatched` (a typo check, not an error). It also keeps, selected or not, the fields by which a list says that it is not whole (`PAGE_FACTS` in `tools/envelope.rs`: the `next_*` cursors, `has_more`, `more` and `window_note`), at every level the selection passes through, also when it matches nothing there because the list is empty. Other signs of a cut, such as `*_truncated`, a `total`, or a field inside a list's rows, have to be selected. Roots differ per tool (the envelope key: `/sessions` on `list_sessions`, `/roster` on `get_workspace_roster`), so on any miss the result also carries `available_roots`: for each missed pointer, the deepest prefix that exists (`prefix`) and its child keys (`keys`; `["*"]` for a non-empty array). The hint is walked through the first element under each `*`, and costs bytes only on a miss. Omit `select` for the full result. `select` is caller-driven projection — it selects, it does not truncate — joining the existing `pointer` argument on the body tools as part of the same caller-driven-projection family.
 
 ## 5. Resources
 
@@ -567,7 +563,12 @@ How it works:
   push for that session's mail. Otherwise delivery is unchanged: Remote Control
   push-wake when a reply stream is open, next-request injection always.
 - A mike restart or outage only pauses the loop. It backs off to 10 s, logs once
-  per outage, and resumes when mike answers.
+  per outage, and resumes when mike answers. Every claim carries a `claim_id`,
+  which stays the same until an answer brought mail. A claim that got no answer is
+  so repeated under the same id, and mike answers it with the mail the first try
+  took (`mailbox.messages.channel_claim`) and any that came since. Mail that
+  arrived is not sent twice. If `mike-mcp` itself stops after a lost answer and
+  before a claim of it is answered, that mail is not sent again.
 
 Launchers: `cc` (`scripts/shell/cc.zsh`) and `mike spawn` add the flag by default,
 and `--no-channels` opts out. Claude Code shows a "Loading development channels"

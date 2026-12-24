@@ -17,8 +17,12 @@
 #
 # Roots: $CARGO_SWEEP_ROOTS (colon-separated), else the folder that holds this
 # checkout's parent (…/projects for …/projects/temet/temet-proxy), $HOME/projects
-# and $HOME/.cache. A target folder is one named target or *-target that holds
-# cargo's CACHEDIR.TAG or .rustc_info.json. Its immediate subfolders that hold
+# and $HOME/.cache, and for build folders also $HOME/.local/state and the volume the
+# projects are on. A target folder is one named target or *-target that holds cargo's
+# CACHEDIR.TAG or .rustc_info.json, or one of any other name that holds .rustc_info.json,
+# which cargo writes at the top of every build folder: 394GB on 2026-12-16 and 43GB a week
+# later stood in folders with other names or in other places. A folder of another name is left
+# alone while a program in it runs or a command in ~/.local/bin links to it. Its immediate subfolders that hold
 # CACHEDIR.TAG are target folders too (target/fleet, target/fleet-check, any
 # CARGO_TARGET_DIR=target/<name>); nothing else is searched inside one.
 #
@@ -38,10 +42,16 @@ for arg in "$@"; do
 done
 
 roots=()
+more_roots=()
 if [[ -n "${CARGO_SWEEP_ROOTS:-}" ]]; then
   IFS=: read -r -a roots <<< "${CARGO_SWEEP_ROOTS}"
 else
-  roots=("$(dirname "$(dirname "${root}")")" "${HOME}/projects" "${HOME}/.cache")
+  projects="$(dirname "$(dirname "${root}")")"
+  roots=("${projects}" "${HOME}/projects" "${HOME}/.cache")
+  # leftover-sweep looks for repositories a few folders below each root, so it keeps the roots above.
+  more_roots=("${HOME}/.local/state")
+  volume="$(dirname "${projects}")"
+  case "${HOME}/" in "${volume%/}/"*) ;; *) more_roots+=("${volume}") ;; esac
 fi
 
 # Finished worktrees and old scratchpad folders go first (scripts/leftover-sweep): a removed
@@ -66,16 +76,35 @@ empty_finished() {
   finished+=("${dir}")
 }
 
+# Programs that run now, and what the commands in ~/.local/bin link to, one path a line.
+programs="$(
+  if [[ -d /proc/self ]]; then
+    for p in /proc/[0-9]*; do readlink "${p}/exe" 2>/dev/null; done
+  else
+    ps -axo comm= 2>/dev/null
+  fi
+  for link in "${HOME}"/.local/bin/* "${HOME}"/.cargo/bin/*; do
+    [[ -L "${link}" ]] && readlink "${link}"
+  done
+)"
+holds_program() {
+  awk -v p="$1/" 'index($0, p) == 1 { found = 1 } END { exit !found }' <<< "${programs}"
+}
+
 targets=()
 seen=" "
 searched=" "
 nested=" "
-for base in "${roots[@]}"; do
+for base in "${roots[@]}" "${more_roots[@]+"${more_roots[@]}"}"; do
   [[ -d "${base}" ]] || continue
   base="$(cd "${base}" && pwd -P)"
   case "${searched}" in *" ${base} "*) continue ;; esac
   searched="${searched}${base} "
   while IFS= read -r dir; do
+    if [[ "${dir}" == */.rustc_info.json ]]; then
+      dir="${dir%/.rustc_info.json}"
+      holds_program "$(cd "${dir}" && pwd -P)" && continue
+    fi
     real="$(cd "${dir}" && pwd -P)"
     case "${seen}" in *" ${real} "*) continue ;; esac
     # A target folder that only scripts/cx built in has no marker of its own, just its
@@ -95,8 +124,9 @@ for base in "${roots[@]}"; do
       targets+=("${sub}")
     done
   done < <(find "${base}" \
-    \( -name node_modules -o -name .git -o -name .venv -o -name venv -o -name vendor -o -name __pycache__ \) -prune -o \
-    -type d \( -name target -o -name '*-target' \) -print -prune 2>/dev/null)
+    \( -name node_modules -o -name .git -o -name .venv -o -name venv -o -name vendor -o -name __pycache__ -o -name '.Trash*' \) -prune -o \
+    -type d \( -name target -o -name '*-target' \) -print -prune -o \
+    -type f -name .rustc_info.json -print 2>/dev/null)
 done
 
 # A detached checkout (a gate, check or release build) is finished once its
@@ -161,11 +191,13 @@ built_in_minutes() {
   [[ -n "$(recent_files "$1" -mmin -"$2")" ]]
 }
 
-# The nightly test run and the deploy builds (deploy, and deploy-<target> on deus) keep their build folders warm between runs,
-# which may be more than a day apart; they are kept under the cap, never emptied.
+# The nightly test run, the tests compiled for new checkouts (scripts/warm-checkouts) and the deploy
+# builds (deploy, and deploy-<target> on deus) keep their build folders between runs, which may be
+# more than a day apart; they are kept under the cap, never emptied.
 warm() {
   case "$1" in
     */.claude/worktrees/nightly/target | */.claude/worktrees/nightly/target/* | \
+      */.claude/worktrees/warm/target | */.claude/worktrees/warm/target/* | \
       */.claude/worktrees/deploy/target | */.claude/worktrees/deploy/target/* | \
       */.claude/worktrees/deploy-*/target | */.claude/worktrees/deploy-*/target/* | \
       */target/mbx-deploy | */target/deploy-cargo) return 0 ;;
@@ -184,7 +216,7 @@ for dir in "${targets[@]+"${targets[@]}"}"; do
   fi
   if [[ "${nested}" == *" ${dir} "* ]]; then
     why=""   # a target folder inside a target folder goes with its parent
-    # A session's mbx folder (scripts/cx builds in target/mbx-<session>) holds hard
+    # A session's mbx folder (scripts/cx builds in target/mbx-1) holds hard
     # links into mbx's store; once the session has stopped building, empty it.
     if [[ "$(basename "${dir}")" == mbx-* ]] && ! written_within "${dir}" "${detached_days}"; then
       why="its session's mbx build folder was not built in for ${detached_days}d"

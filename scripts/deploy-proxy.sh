@@ -74,6 +74,10 @@
 #                                                   # 60s under an installed service)
 #   ./scripts/deploy-proxy.sh --build-only     # build, stage and check the identity ONLY;
 #                                              # no migrate-check, no smoke, no cutover
+#   ./scripts/deploy-proxy.sh --ahead=812      # --build-only for main as it will be once pull
+#                                              # request 812 is merged, so that the deploy after
+#                                              # the merge has nothing left to compile
+#                                              # (scripts/build-ahead starts it on both machines)
 #
 # THE BUILD — cached, at the lowest priority, and only when HEAD is not already live.
 # ----------------------------------------------------------------------------------
@@ -192,6 +196,7 @@ RELEASE_FLAG="--release"
 BUILD_PROFILE="release"
 DRY_RUN="false"
 BUILD_ONLY="false"
+AHEAD_OF=""
 FORCE="false"
 WAIT_MAX_SECONDS=300
 SERVICE_WAIT_SECONDS=60
@@ -201,11 +206,16 @@ for arg in "$@"; do
         --debug)                RELEASE_FLAG=""; BUILD_PROFILE="debug" ;;
         --dry-run)              DRY_RUN="true" ;;
         --build-only)           BUILD_ONLY="true" ;;
+        --ahead=*)              BUILD_ONLY="true"; AHEAD_OF="${arg#*=}" ;;
         --force)                FORCE="true" ;;
         --health-timeout=*)     WAIT_MAX_SECONDS="${arg#*=}"; SERVICE_WAIT_SECONDS="${arg#*=}" ;;
-        *) echo "deploy-proxy.sh: unknown argument '${arg}' (expected --release, --debug, --dry-run, --build-only, --force, or --health-timeout=N)" >&2; exit 2 ;;
+        *) echo "deploy-proxy.sh: unknown argument '${arg}' (expected --release, --debug, --dry-run, --build-only, --ahead=PR, --force, or --health-timeout=N)" >&2; exit 2 ;;
     esac
 done
+if [[ "${AHEAD_OF}" == *[!0-9]* ]]; then
+    echo "deploy-proxy.sh: --ahead takes a pull request's number, not '${AHEAD_OF}'" >&2
+    exit 2
+fi
 
 DEPLOY_DIR="${PROJECT_ROOT}/.deploy"
 mkdir -p "${DEPLOY_DIR}"
@@ -374,6 +384,27 @@ refresh_mike_cli() {
     fi
 }
 
+# The same for mike-mcp, the MCP bridge. Few commits touch it and a new one forces a Claude Code
+# restart, so it is built only when its sources or the installed binary no longer match the stamp
+# the last install left (mcp_bridge_stamp, scripts/lib/deploy-build.sh). A failure leaves the old
+# one in place and never stops the deploy.
+refresh_mike_mcp() {
+    local bridge="${INSTALL_DIR:-${HOME}/.local/bin}/mike-mcp" stamp="${DEPLOY_DIR}/mike-mcp.stamp"
+    [[ -f "${bridge}" ]] || return 0
+    [[ "$(git -C "${PROJECT_ROOT}" rev-parse --git-dir 2>/dev/null)" \
+        == "$(git -C "${PROJECT_ROOT}" rev-parse --git-common-dir 2>/dev/null)" ]] || return 0
+    if [[ "${FORCE}" != "true" && -s "${stamp}" ]] \
+        && [[ "$(mcp_bridge_stamp "${PROJECT_ROOT}" "${bridge}")" == "$(cat "${stamp}")" ]]; then
+        return 0
+    fi
+    echo "==> mike-mcp changed — building it and installing it to ${bridge%/*} (restart Claude Code to pick it up)"
+    if (cd "${PROJECT_ROOT}" && BUILD_GATE_CLASS=deploy make install 9>&-); then
+        mcp_bridge_stamp "${PROJECT_ROOT}" "${bridge}" >"${stamp}"
+    else
+        echo "==> Could not install mike-mcp — ${bridge} stays as it was; run: make install" >&2
+    fi
+}
+
 # Single-shot liveness probe of an inspect bind (host:port). 0 = a proxy is
 # answering /api/health now. Distinct from wait_healthy: no retry/watch loop —
 # just "is something live right now" for the smart-skip decision.
@@ -505,6 +536,11 @@ if ${USE_SERVICE}; then
     LIVE_BIN="${SERVICE_BIN}"
 fi
 HEAD_SHA="$(git -C "${PROJECT_ROOT}" rev-parse HEAD 2>/dev/null || true)"
+# Read here, under the lock: a deploy this one waited for may have merged the pull request.
+if [[ -n "${AHEAD_OF}" ]] && ! HEAD_SHA="$(deploy_ahead_commit "${PROJECT_ROOT}" "${AHEAD_OF}")"; then
+    echo "==> --ahead: #${AHEAD_OF} is on main already, conflicts with it or cannot be fetched — nothing to compile"
+    exit 0
+fi
 # The build compiles HEAD_SHA in a worktree of its own, so commits, pulls and edits in this
 # checkout while the build runs never change what is built.
 BUILD_TREE="${PROJECT_ROOT}"
@@ -619,6 +655,10 @@ if [[ "${BUILD_ONLY}" == "true" ]]; then
     echo "==> --build-only: ${STAGED_BIN} reports ${STAGED_SHA}; no migrate-check, smoke or cutover."
     exit 0
 fi
+
+# Before the cutover: deploy-everywhere ends as soon as the Mac answers on the new build, and
+# whatever this script still does over its connection then ends with it.
+[[ "${DRY_RUN}" == "true" ]] || refresh_mike_mcp || true
 
 # ── resolve effective config from the NEW binary (authoritative port source) ─
 eval "$("${STAGED_BIN}" print-config --shell)"
@@ -811,6 +851,7 @@ if [[ -f "${PID_FILE}" ]]; then
     fi
 fi
 echo "==> Freeing real ports ${MIKE_PORT}, ${INSPECT_PORT}"
+let_mike_finish "${MIKE_PORT}"
 free_port "${MIKE_PORT}"
 free_port "${INSPECT_PORT}"
 
@@ -888,6 +929,7 @@ if ${USE_UNITS}; then
     systemctl --user stop mike-stack-proxy.service 2>/dev/null || true
 fi
 kill "${NEW_PID}" 2>/dev/null || true
+let_mike_finish "${MIKE_PORT}"
 free_port "${MIKE_PORT}"
 free_port "${INSPECT_PORT}"
 

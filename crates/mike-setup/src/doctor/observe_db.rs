@@ -20,7 +20,7 @@ pub(super) async fn observe_database(config: &ProxyConfig) -> DatabaseFacts {
     };
     DatabaseFacts {
         persist_enabled: config.persist_enabled,
-        redacted_url: url.map(crate::config::load::redact_database_url),
+        redacted_url: url.map(crate::config::load::redact_url),
         server,
     }
 }

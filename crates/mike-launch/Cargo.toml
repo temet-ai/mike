@@ -6,6 +6,9 @@ rust-version.workspace = true
 license.workspace = true
 publish = false
 description = "Launch, mailbox, work threads and fleets of mike (crate split S3, docs/adr/0002-split-crate-mike.md)."
+# sqlx names a query's file to the compiler only when the query returns columns. This writes a digest
+# of all query files for src/lib.rs to include, so a changed INSERT or UPDATE is not left out of a build.
+build = "../query_files.rs"
 
 [lib]
 name = "mike_launch"
@@ -87,10 +90,11 @@ tracing-subscriber = { workspace = true, features = ["json"] }
 uuid = { workspace = true }
 
 [dev-dependencies]
+proc-macro2 = { version = "1", features = ["proc-macro"] }  # not used: shared with macros, see scripts/lint-rust-one-build
 mike-base = { path = "../mike-base", features = ["test-seams"] }
+mike-codex = { path = "../mike-codex", features = ["test-seams"] }
 mike-runtime = { path = "../mike-runtime", features = ["test-seams"] }
 futures = "0.3"
-insta = { version = "1", features = ["json"] }
 proptest = "1"
 proptest-derive = "0.9"
 serial_test = { version = "4", default-features = false }

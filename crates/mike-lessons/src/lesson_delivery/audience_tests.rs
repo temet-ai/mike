@@ -1,4 +1,5 @@
 use super::*;
+use crate::session_state::{LaunchedFor, Launcher};
 
 fn view(kind: Option<SessionKind>) -> SessionView {
     SessionView {
@@ -76,5 +77,53 @@ fn audience_session_mike_has_not_seen_yet_follows_its_cwd() {
     assert_eq!(
         of_seen(&Seen::Unread, Some("/mnt/data/projects/x")),
         SessionAudience::Unattended
+    );
+}
+
+fn launched(kind: SessionKind, launcher: Launcher, launched_for: LaunchedFor) -> SessionView {
+    SessionView {
+        launcher: Some(launcher),
+        launched_for: Box::new(launched_for),
+        ..view(Some(kind))
+    }
+}
+
+fn reviewer() -> LaunchedFor {
+    LaunchedFor {
+        stage: Some("review".to_owned()),
+        role: Some("reviewer".to_owned()),
+        ..LaunchedFor::default()
+    }
+}
+
+#[test]
+fn audience_program_session_carries_its_stage_key() {
+    for (kind, attended) in [
+        (SessionKind::Stage, false),
+        (SessionKind::Interactive, true),
+    ] {
+        assert_eq!(
+            of_view(Some(&launched(kind, Launcher::TemetWork, reviewer())), None),
+            SessionAudience::Stage {
+                key: "temet_work:reviewer".to_owned(),
+                attended
+            },
+            "{kind:?}"
+        );
+    }
+}
+
+#[test]
+fn audience_session_a_person_started_carries_no_stage_key() {
+    assert_eq!(
+        of_view(
+            Some(&launched(
+                SessionKind::Interactive,
+                Launcher::Person,
+                reviewer()
+            )),
+            None
+        ),
+        SessionAudience::Operator
     );
 }

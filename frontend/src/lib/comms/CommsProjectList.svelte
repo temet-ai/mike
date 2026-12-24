@@ -6,7 +6,8 @@
 	import FilteredEmptyState from '$lib/components/shared/FilteredEmptyState.svelte';
 	import SearchField from '$lib/components/shared/SearchField.svelte';
 	import ProjectDirectory from '$lib/components/projects/ProjectDirectory.svelte';
-	import { isUnknownProjectPath, projectMatchesQuery } from '$lib/fleet/projectTree';
+	import { isUnknownProjectPath } from '$lib/fleet/projectTree';
+	import { projectNames } from '$lib/projectNames.svelte';
 	import type { FleetProjectWithCounts } from '$lib/fleet/types';
 	import CommsThreadFilters from './CommsThreadFilters.svelte';
 	import CommsThreadRows from './CommsThreadRows.svelte';
@@ -66,9 +67,7 @@
 	const trimmedQuery = $derived(projectQuery.trim());
 	const normalizedQuery = $derived(trimmedQuery.toLowerCase());
 	const isSearching = $derived(normalizedQuery.length > 0);
-	const matchCount = $derived(
-		projects.filter((p) => projectMatchesQuery(p, normalizedQuery)).length
-	);
+	const matchCount = $derived(projects.filter((p) => projectNames.matches(p, projectQuery)).length);
 	const pinnedCount = $derived(
 		projects.filter((p) => p.pinned && !isUnknownProjectPath(p.project_path)).length
 	);

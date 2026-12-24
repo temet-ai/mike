@@ -285,7 +285,7 @@ pub fn parse_header(value: &str, request_session: Uuid) -> Option<(Launcher, Lau
 
 pub fn classify(evidence: &OriginEvidence) -> Option<(Launcher, LaunchedFor, OriginRule)> {
     if let Some((launcher, launched_for)) = evidence.header.clone() {
-        let started_by_program = evidence.entrypoint == Some(Entrypoint::Sdk);
+        let started_by_program = evidence.entrypoint.is_some_and(Entrypoint::is_a_programs);
         let launcher = if launcher == Launcher::Person && started_by_program {
             Launcher::OtherProgram
         } else {
@@ -364,6 +364,7 @@ fn of_prompt(prompt: &str) -> Option<(Launcher, LaunchedFor, OriginRule)> {
 fn of_entrypoint(entrypoint: Entrypoint) -> Option<(Launcher, LaunchedFor, OriginRule)> {
     let (launcher, rule) = match entrypoint {
         Entrypoint::Sdk => (Launcher::OtherProgram, OriginRule::EntrypointSdk),
+        Entrypoint::AskKit => (Launcher::AskKit, OriginRule::EntrypointSdk),
         Entrypoint::Cli => (Launcher::Person, OriginRule::EntrypointCli),
     };
     Some((launcher, LaunchedFor::default(), rule))

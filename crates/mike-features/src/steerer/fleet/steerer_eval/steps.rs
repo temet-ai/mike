@@ -1,23 +1,13 @@
-use super::checklist_seam;
 use super::delivery_gate::delivery_gate;
 use super::gates::{already_fired_for_turn, debounce_allows_fire};
 use super::log::{
     log_confidence_declined, log_debounced, log_quorum_not_reached, log_verdict_declined,
 };
-use super::portions;
-use super::verdict_call::resolve_effective_client;
-use super::writer::{Writer, judge_message, written_verdict};
-use super::{Abstention, EvalWindow, Exit, WindowState};
+use super::verdict_call::{VerdictAttempt, attempt_verdict, resolve_effective_client};
+use super::{Abstention, EvalWindow, Exit, StepOutcome, WindowState};
 use crate::llm::OpenRouterClient;
-use crate::steerer::checklist_point::Part;
-use crate::steerer::fleet::assessment::thread::Thread;
-use crate::steerer::fleet::intervention::DeterministicOverrides;
-use crate::steerer::fleet::judge::{apply_evidence_gate, confirm_quorum};
-use crate::steerer::fleet::session_block::{BlockRequest, session_block};
-use crate::steerer::fleet::verifier_arming::{
-    ensure_verifier_context_fallback, verifier_arming_check,
-};
-use crate::steerer::fleet::verifier_judge::Reads;
+use crate::steerer::fleet::judge::{apply_evidence_gate, build_judge_user_message, confirm_quorum};
+use crate::steerer::fleet::session_block::{BlockRequest, session_block, with_session_block};
 use crate::steerer::note_policy::{self, NoteLimits, SessionNotes, VerdictStop};
 use crate::steerer::refocus::resolve_verdict_system_prompt;
 use crate::steerer::registry::Steerer;
@@ -29,7 +19,6 @@ pub struct ResolvedVerdict {
     pub effective_llm: OpenRouterClient,
     pub system: String,
     pub user_msg: String,
-    pub jev_decided: bool,
 }
 
 pub fn gate_decline_reason(steerer: &Steerer) -> Abstention {
@@ -104,40 +93,11 @@ pub async fn resolve_verdict_for_steerer(
     )
     .await;
     let effective_llm = resolve_effective_client(window.base_llm, steerer, window.scope());
-    ensure_verifier_context_fallback(
-        window.ctx,
-        steerer,
-        window.eval_inputs,
-        window.session_uuid,
-        &mut state.verifier_context,
-    )
-    .await;
     let session_block = window_session_block(window, state).await;
-    let writer = Writer {
-        llm: &effective_llm,
-        system: &system,
-        session_block: &session_block,
-        keep_text: window.ctx.settings.settings().steerer_retain_pass_verdicts,
-    };
-    Box::pin(portions::read(window, steerer, state, &writer)).await?;
-    let user_msg = judge_message(window, steerer, state, &session_block);
-    let jev = Box::pin(checklist_seam::run(window, steerer, state)).await;
-    let (verdict, jev_decided) = match jev.as_ref().filter(|j| !j.fires()) {
-        Some(quiet) => (quiet.no_fire().await, true),
-        None => {
-            let scope = (window, steerer);
-            let written = Box::pin(written_verdict(scope, state, &writer, Part::Last)).await?;
-            match jev.as_ref() {
-                Some(jev) => (jev.fire_with(&written).await, true),
-                None => {
-                    let gated = evidence_gated(written);
-                    writer.fold(state, &gated, Part::Last);
-                    (gated, false)
-                }
-            }
-        }
-    };
-    portions::accept(state);
+    let user_msg = with_session_block(build_judge_user_message(window.eval_inputs), &session_block);
+    let mut verdict =
+        written_verdict(window, steerer, state, (&effective_llm, &system, &user_msg)).await?;
+    apply_evidence_gate(&mut verdict);
     state.outcome.last_verdict = Some(verdict.clone());
 
     Ok(ResolvedVerdict {
@@ -145,20 +105,33 @@ pub async fn resolve_verdict_for_steerer(
         effective_llm,
         system,
         user_msg,
-        jev_decided,
     })
 }
 
-fn evidence_gated(mut verdict: SteererVerdict) -> SteererVerdict {
-    apply_evidence_gate(&mut verdict);
-    verdict
-}
-
-fn reads_of(thread: Option<&Thread>) -> Reads {
-    match thread {
-        None => Reads::TurnAndSession,
-        Some(t) if t.assessment.version > 0 && t.assessment.shows_items() => Reads::Neither,
-        Some(_) => Reads::SessionOnly,
+async fn written_verdict(
+    window: &EvalWindow<'_>,
+    steerer: &Steerer,
+    state: &mut WindowState<'_>,
+    call: (&OpenRouterClient, &str, &str),
+) -> Result<SteererVerdict, Exit> {
+    match attempt_verdict(call, window.target, steerer, state.debounce).await {
+        VerdictAttempt::Success(verdict) => Ok(*verdict),
+        VerdictAttempt::Refused => {
+            state.outcome.refused = true;
+            state.outcome.abstain(Abstention::GovernorRefused);
+            Err(Exit::not_judged(
+                StepOutcome::StopWindow,
+                Abstention::GovernorRefused,
+            ))
+        }
+        VerdictAttempt::Failed => {
+            state.outcome.failed = true;
+            state.outcome.abstain(Abstention::LlmCallFailed);
+            Err(Exit::not_judged(
+                StepOutcome::Continue,
+                Abstention::LlmCallFailed,
+            ))
+        }
     }
 }
 
@@ -170,9 +143,6 @@ pub async fn pre_verdict_decline(
     let ctx = window.ctx;
     let target = window.target;
 
-    if let Some(reason) = portions::open(window, steerer, state).await {
-        return Some(reason);
-    }
     if let Some(reason) = session_policy_decline(window).await {
         return Some(reason);
     }
@@ -194,21 +164,6 @@ pub async fn pre_verdict_decline(
     if already_fired_for_turn(ctx, window.eval_inputs, steerer, target).await {
         return Some(Abstention::AlreadyFiredForTurn);
     }
-    if verifier_arming_check(
-        ctx,
-        steerer,
-        window.eval_inputs,
-        window.session_uuid,
-        (
-            &mut state.verifier_context,
-            reads_of(state.thread.as_deref()),
-        ),
-        target,
-    )
-    .await
-    {
-        return Some(Abstention::ArmingSuppressed);
-    }
     None
 }
 
@@ -216,12 +171,11 @@ pub async fn post_verdict_decline(
     window: &EvalWindow<'_>,
     steerer: &Steerer,
     resolved: &ResolvedVerdict,
-    overrides: &DeterministicOverrides,
     notes: Option<&SessionNotes>,
 ) -> Option<Abstention> {
     let target = window.target;
     let verdict = &resolved.verdict;
-    let forced = overrides.any() || window.ctx.config.force_fire;
+    let forced = window.ctx.config.force_fire;
 
     let threshold = crate::cross_session::effective::effective_fire_threshold(
         &crate::cross_session::current(),
@@ -229,7 +183,7 @@ pub async fn post_verdict_decline(
         steerer.params.confidence_threshold,
     );
     match note_policy::stop_before_quorum(verdict, f64::from(threshold), notes) {
-        Some(VerdictStop::Declined) if !overrides.any() => {
+        Some(VerdictStop::Declined) => {
             log_verdict_declined(target, steerer.id, verdict);
             return Some(Abstention::VerdictDeclined);
         }
@@ -242,7 +196,7 @@ pub async fn post_verdict_decline(
         }
         _ => {}
     }
-    if !forced && !resolved.jev_decided {
+    if !forced {
         let (votes_fire, votes_total) = confirm_quorum(
             &resolved.effective_llm,
             &resolved.system,

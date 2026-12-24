@@ -72,7 +72,6 @@ fn features_settings_registered_meta_holds_moved_keys() {
         super::meta_dossier::ENTRIES_ENABLED_KEY,
         super::meta_eval::HOLDOUT_PERCENT_KEY,
         super::meta_eval_alarms::EVAL_ROLLUP_ENABLED,
-        super::meta_turn_guard::FLEET_SEATS_KEY,
         super::cross_session::STEERER_BAR_KEY,
     ] {
         assert!(

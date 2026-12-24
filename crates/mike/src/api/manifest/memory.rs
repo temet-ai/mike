@@ -40,13 +40,6 @@ pub(super) const ROUTES: &[RouteEntry] = &[
     ),
     route(
         "GET",
-        "/api/sessions/{id}/acceptance-criteria",
-        Coverage::Exempt {
-            reason: "Acceptance-criteria read route (temet-ai/mike-private#152); demand-driven MCP policy — no tool until a named agent workflow needs it.",
-        },
-    ),
-    route(
-        "GET",
         "/api/sessions/{id}/turns/{turn_id}/tool-calls",
         Coverage::Exempt {
             reason: "UI-only turn tool-calls drawer; agent investigation uses the existing get_request_tool_calls tool per request",
@@ -101,13 +94,6 @@ pub(super) const ROUTES: &[RouteEntry] = &[
         "GET",
         "/api/recall/project-context",
         Coverage::Tool("recall_project_context"),
-    ),
-    route(
-        "GET",
-        "/api/recall/file-history",
-        Coverage::Exempt {
-            reason: "file-scoped recall REST endpoint; MCP tool removed (zero agent usage; superseded by recall_similar_turns + find_text)",
-        },
     ),
     route(
         "POST",
@@ -200,13 +186,6 @@ pub(super) const ROUTES: &[RouteEntry] = &[
     ),
     route(
         "GET",
-        "/api/lessons/{id}/relations",
-        Coverage::Exempt {
-            reason: "lesson-relations read surface; no agent workflow needs it yet (temet-ai/mike-private#110)",
-        },
-    ),
-    route(
-        "GET",
         "/api/lessons/archived",
         Coverage::Exempt {
             reason: "consolidation-audit read surface; no agent workflow needs it yet (temet-ai/mike-private#110)",
@@ -233,10 +212,6 @@ pub(super) fn register(router: Router<AppState>) -> Router<AppState> {
         .route(
             "/api/recall/project-context",
             get(handlers::recall_project_context),
-        )
-        .route(
-            "/api/recall/file-history",
-            get(handlers::recall_file_history),
         )
         .route(
             "/api/recall/similar-turns",
@@ -294,9 +269,5 @@ pub(super) fn register(router: Router<AppState>) -> Router<AppState> {
         .route(
             "/api/memory/relations/{id}/reject",
             post(memory_audit::reject_lesson_relation),
-        )
-        .route(
-            "/api/lessons/{id}/relations",
-            get(memory_audit::list_lesson_relations_for_lesson),
         )
 }

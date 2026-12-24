@@ -142,17 +142,7 @@ async fn streaming_with_many_chunks_reaches_complete() -> anyhow::Result<()> {
     let body_bytes = resp.bytes().await?;
     assert!(!body_bytes.is_empty(), "client body must not be empty");
 
-    let list: Value = client
-        .get(format!("{inspect_url}/api/requests"))
-        .send()
-        .await?
-        .json()
-        .await?;
-    let id = list
-        .as_array()
-        .and_then(|a| a.first())
-        .and_then(|r| r["id"].as_u64())
-        .ok_or_else(|| anyhow::anyhow!("no request recorded"))?;
+    let id = common::first_request_id(&client, &inspect_url).await?;
 
     let detail = wait_for_complete(&client, &inspect_url, id, Duration::from_secs(5)).await?;
 

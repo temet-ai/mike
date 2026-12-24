@@ -9,6 +9,7 @@ pub struct DedupIndexEntry {
     pub tool_use_id: String,
     pub timestamp: DateTime<Utc>,
     pub byte_len: u64,
+    pub content_len: usize,
 }
 
 pub type SessionDedupIndex = HashMap<(String, String), DedupIndexEntry>;
@@ -127,50 +128,88 @@ struct FoldCtx<'a> {
     armed: bool,
 }
 
+fn content_sha(content: &Value) -> Option<(String, u64)> {
+    let bytes = serde_json::to_vec(content).ok()?;
+    Some((hex::encode(Sha256::digest(&bytes)), bytes.len() as u64))
+}
+
+fn content_len(content: &Value) -> usize {
+    match content {
+        Value::String(text) => text.len(),
+        other => other.to_string().len(),
+    }
+}
+
 fn record_read_like(
     file_path: String,
     block: &Value,
     tool_use_id: &str,
     ctx: &mut FoldCtx<'_>,
 ) -> (Option<DedupHit>, Option<String>) {
-    let content = block.get("content").cloned().unwrap_or(Value::Null);
-    let Ok(bytes) = serde_json::to_vec(&content) else {
+    let content = block.get("content").unwrap_or(&Value::Null);
+    let Some((sha, byte_len)) = content_sha(content) else {
         return (None, None);
     };
-    let byte_len = bytes.len() as u64;
-    let mut hasher = Sha256::new();
-    hasher.update(&bytes);
-    let sha = hex::encode(hasher.finalize());
 
     ctx.stats.read_bytes_total += byte_len;
+    let path_stats = ctx.stats.per_path.entry(file_path.clone()).or_default();
     let key = (file_path.clone(), sha);
-    let hit = ctx.index.get(&key).map(|prior| DedupHit {
-        file_path: file_path.clone(),
+    let Some(prior) = ctx.index.get(&key) else {
+        ctx.index.insert(
+            key,
+            DedupIndexEntry {
+                tool_use_id: tool_use_id.to_owned(),
+                timestamp: ctx.now,
+                byte_len,
+                content_len: content_len(content),
+            },
+        );
+        enforce_cap(ctx.index);
+        return (None, None);
+    };
+    let hit = DedupHit {
+        file_path,
         prior_tool_use_id: prior.tool_use_id.clone(),
         prior_timestamp: prior.timestamp,
         byte_len: prior.byte_len,
-    });
-    let stub = if let Some(hit) = &hit {
-        ctx.stats.hit_count += 1;
-        ctx.stats.would_save_bytes += byte_len;
-        let path_stats = ctx.stats.per_path.entry(file_path.clone()).or_default();
-        path_stats.hit_count += 1;
-        path_stats.would_save_bytes += byte_len;
-        ctx.armed.then(|| stub_text(hit))
-    } else {
-        ctx.stats.per_path.entry(file_path.clone()).or_default();
-        None
     };
-    ctx.index.insert(
-        key,
-        DedupIndexEntry {
-            tool_use_id: tool_use_id.to_owned(),
-            timestamp: ctx.now,
-            byte_len,
-        },
-    );
-    enforce_cap(ctx.index);
-    (hit, stub)
+    ctx.stats.hit_count += 1;
+    ctx.stats.would_save_bytes += byte_len;
+    path_stats.hit_count += 1;
+    path_stats.would_save_bytes += byte_len;
+    let stub = ctx.armed.then(|| stub_text(&hit));
+    (Some(hit), stub)
+}
+
+fn is_whole_conversation(body: &Value) -> bool {
+    body.pointer("/thread/type").and_then(Value::as_str) != Some("continue")
+}
+
+const SHORT_CONTENT: usize = 1_024;
+
+fn still_holds(content: &Value, sha: &str, entry: &DedupIndexEntry) -> bool {
+    content_len(content) == entry.content_len
+        && (entry.content_len > SHORT_CONTENT
+            || content_sha(content).is_some_and(|(held, _)| held == sha))
+}
+
+fn forget_reads_missing_from(body: &Value, index: &mut SessionDedupIndex) {
+    if index.is_empty() {
+        return;
+    }
+    let held: HashMap<&str, &Value> = body
+        .get("messages")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|message| message.get("content")?.as_array())
+        .flatten()
+        .filter_map(|block| Some((block.get("tool_use_id")?.as_str()?, block.get("content")?)))
+        .collect();
+    index.retain(|(_, sha), entry| {
+        held.get(entry.tool_use_id.as_str())
+            .is_some_and(|content| still_holds(content, sha, entry))
+    });
 }
 
 fn invalidate_paths_in_command(index: &mut SessionDedupIndex, command: &str) {
@@ -244,12 +283,41 @@ pub struct DedupInput<'a> {
 }
 
 impl<'a> DedupInput<'a> {
+    #[cfg(any(test, feature = "test-seams"))]
     pub fn whole_body(body: &'a Value) -> Self {
         Self {
             body,
             continued_reply: None,
         }
     }
+}
+
+struct LastTurn<'a> {
+    user_msg_index: usize,
+    use_by_id: HashMap<&'a str, (&'a str, &'a Value)>,
+    results: &'a [Value],
+}
+
+fn last_turn(input: DedupInput<'_>) -> Option<LastTurn<'_>> {
+    let msgs = crate::extract::request::messages_ignoring_trailing_system(input.body)?;
+    let user_msg_index = msgs.len().checked_sub(1)?;
+    let assistant_msg = match user_msg_index.checked_sub(1) {
+        Some(i) => &msgs[i],
+        None => input.continued_reply?,
+    };
+    let user_msg = &msgs[user_msg_index];
+    if assistant_msg.get("role").and_then(Value::as_str) != Some("assistant")
+        || user_msg.get("role").and_then(Value::as_str) != Some("user")
+    {
+        return None;
+    }
+    let use_by_id = index_tool_uses(assistant_msg.get("content")?.as_array()?);
+    let results = user_msg.get("content")?.as_array()?;
+    (!use_by_id.is_empty()).then_some(LastTurn {
+        user_msg_index,
+        use_by_id,
+        results,
+    })
 }
 
 fn fold(
@@ -260,36 +328,13 @@ fn fold(
     armed: bool,
 ) -> (Vec<DedupHit>, Option<Value>) {
     let body = input.body;
-    let Some(msgs) = crate::extract::request::messages_ignoring_trailing_system(body) else {
-        return (Vec::new(), None);
-    };
-    let Some(user_msg_index) = msgs.len().checked_sub(1) else {
-        return (Vec::new(), None);
-    };
-    let assistant_msg = match user_msg_index.checked_sub(1) {
-        Some(i) => &msgs[i],
-        None => match input.continued_reply {
-            Some(earlier) => earlier,
-            None => return (Vec::new(), None),
-        },
-    };
-    let user_msg = &msgs[user_msg_index];
-    if assistant_msg.get("role").and_then(Value::as_str) != Some("assistant")
-        || user_msg.get("role").and_then(Value::as_str) != Some("user")
-    {
-        return (Vec::new(), None);
+    if is_whole_conversation(body) {
+        forget_reads_missing_from(body, index);
     }
-    let Some(tool_uses) = assistant_msg.get("content").and_then(Value::as_array) else {
+    let Some(turn) = last_turn(input) else {
         return (Vec::new(), None);
     };
-    let Some(tool_results) = user_msg.get("content").and_then(Value::as_array) else {
-        return (Vec::new(), None);
-    };
-
-    let use_by_id = index_tool_uses(tool_uses);
-    if use_by_id.is_empty() {
-        return (Vec::new(), None);
-    }
+    index.retain(|_, entry| !turn.use_by_id.contains_key(entry.tool_use_id.as_str()));
 
     let mut ctx = FoldCtx {
         index,
@@ -297,9 +342,22 @@ fn fold(
         now,
         armed,
     };
-    let (hits, stub_targets) = fold_tool_results(tool_results, &use_by_id, &mut ctx);
-    let rewritten = splice_stub_targets(body, user_msg_index, &stub_targets);
+    let (hits, stub_targets) = fold_tool_results(turn.results, &turn.use_by_id, &mut ctx);
+    let rewritten = splice_stub_targets(body, turn.user_msg_index, &stub_targets);
     (hits, rewritten)
+}
+
+pub fn invalidate_edited(input: DedupInput<'_>, index: &mut SessionDedupIndex) {
+    let Some(turn) = last_turn(input) else {
+        return;
+    };
+    for (name, tool_input) in turn.use_by_id.into_values() {
+        match classify(name, tool_input) {
+            ToolShape::Invalidates(file_path) => invalidate_path(index, &file_path),
+            ToolShape::BashCommand(command) => invalidate_paths_in_command(index, command),
+            ToolShape::ReadLike(_) | ToolShape::Irrelevant => {}
+        }
+    }
 }
 
 pub fn observe(
@@ -327,6 +385,10 @@ pub mod tests_support;
 #[cfg(test)]
 #[path = "read_dedup_tests_observe.rs"]
 pub mod tests_observe;
+
+#[cfg(test)]
+#[path = "read_dedup_tests_reachable.rs"]
+pub mod tests_reachable;
 
 #[cfg(test)]
 #[path = "read_dedup_tests_thread.rs"]

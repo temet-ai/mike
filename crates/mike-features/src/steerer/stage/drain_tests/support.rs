@@ -122,7 +122,7 @@ pub async fn seed_intervention(
     expires_at: chrono::DateTime<chrono::Utc>,
 ) -> anyhow::Result<uuid::Uuid> {
     let steerer_id: i64 =
-        sqlx::query_scalar!("SELECT id FROM steering.steerers WHERE name = 'verifier'")
+        sqlx::query_scalar!("SELECT id FROM steering.steerers WHERE name = 'refocus'")
             .fetch_one(pool)
             .await?;
     let intervention_uuid = uuid::Uuid::new_v4();
@@ -137,9 +137,7 @@ pub async fn seed_intervention(
             authority_code: "redirect",
             trigger_request_id: Some(trigger_request_id),
             confidence: Some(0.9),
-            off_thread_topic: None,
             payload_text: Some("nudge text"),
-            missing_evidence: None,
             model: Some("test-model"),
             anchor_text: None,
             intervention_uuid,
@@ -149,8 +147,6 @@ pub async fn seed_intervention(
             bundle_id: None,
             delivery_channel: None,
             addressed_to: None,
-            deliver_after: None,
-            wake_state: None,
         })
         .await?;
     Ok(intervention_uuid)

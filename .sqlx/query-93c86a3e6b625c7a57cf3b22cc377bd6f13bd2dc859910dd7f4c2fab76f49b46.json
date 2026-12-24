@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mailbox.messages m\n                    SET claimed_at = NULL\n                  WHERE m.claimed_at < now() - interval '5 minutes'\n                    AND m.to_session_id IS NOT NULL\n                    AND m.sent_request_id IS NULL\n                    AND m.sent_at IS NULL\n                    AND m.channel_delivered_at IS NULL\n                    AND m.consumed_at IS NULL\n                    AND m.dead_lettered_at IS NULL\n                    AND NOT EXISTS (\n                        SELECT 1 FROM mailbox.outbox o\n                         WHERE o.message_uuid = m.message_uuid AND o.runtime = 'codex')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "93c86a3e6b625c7a57cf3b22cc377bd6f13bd2dc859910dd7f4c2fab76f49b46"
+}

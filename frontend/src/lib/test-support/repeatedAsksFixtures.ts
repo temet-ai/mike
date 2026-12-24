@@ -1,8 +1,10 @@
 import type { RepeatGroup, RepeatItem, RepeatsResponse } from '$lib/api/improvement';
+import { NO_PROJECT_PATH } from '$lib/projectNames.svelte';
 
 /*
  * "What you keep saying" fixtures: four groups taken from the captured data of 2026-10-16, with
- * made-up session ids and the short variants of each message written in the same voice.
+ * made-up session ids and the short variants of each message written in the same voice, and a
+ * made-up group of go-aheads that is longer than the page shows at first, twelve in one week.
  * `weekly` is worked out from the item dates, so the bars and the items always agree.
  */
 
@@ -33,13 +35,17 @@ function weeklyOf(items: RepeatItem[]): number[] {
 	return weekly;
 }
 
+function pathOf(project: string): string {
+	return project === NO_PROJECT_PATH ? project : `/home/operator/${project}`;
+}
+
 function group(id: number, live: boolean, projects: string[], items: RepeatItem[]): RepeatGroup {
 	return {
 		id,
 		n: items.length,
 		first_at: items[0]!.at,
 		last_at: items.at(-1)!.at,
-		projects,
+		projects: projects.map(pathOf),
 		weekly: weeklyOf(items),
 		live,
 		items
@@ -47,7 +53,7 @@ function group(id: number, live: boolean, projects: string[], items: RepeatItem[
 }
 
 function item(turn_id: number, session_id: string, at: string, project: string, text: string) {
-	return { turn_id, session_id, at, project, text } satisfies RepeatItem;
+	return { turn_id, session_id, at, project_path: pathOf(project), text } satisfies RepeatItem;
 }
 
 const COORDINATE = group(
@@ -320,6 +326,33 @@ const COMMIT_AND_PUSH = group(
 	]
 );
 
+const GO_AHEADS = ['yes', 'do it', 'ok, go ahead', 'yes please', 'sure'];
+
+const DAY_MS = 86_400_000;
+const goAheadAt = (n: number) =>
+	Date.parse('2026-08-22T10:05:00Z') + (n < 12 ? n / 2 : 6 + (n - 11) * 3) * DAY_MS;
+
+const GO_AHEAD = group(
+	30001,
+	true,
+	['ferry-times', 'tide-table'],
+	Array.from({ length: 26 }, (_, n) => ({
+		...item(
+			30001 + n,
+			`7c4e19a2-5d38-4b06-9f71-0000000000${String(n + 10)}`,
+			new Date(goAheadAt(n)).toISOString(),
+			n % 3 === 0 ? 'tide-table' : 'ferry-times',
+			GO_AHEADS[n % GO_AHEADS.length]!
+		),
+		said_before:
+			n % 3 === 0
+				? 'timetable** is in place.\n\n1. **Tests:** all 14 pass.\n2. **Left open:** the `night` ferry has no times yet.\n\nShall I merge it now?'
+				: n % 3 === 1
+					? 'The winter timetable is in place and its 14 tests pass.\n\nShall I merge it now?'
+					: 'All checks on the pull request are green. If you agree, I will merge it.'
+	}))
+);
+
 export const REPEATS: RepeatsResponse = {
 	weeks: 12,
 	threshold: 0.84,
@@ -327,7 +360,7 @@ export const REPEATS: RepeatsResponse = {
 	turns: 1745,
 	computed_at: '2026-10-16T09:00:00Z',
 	week_starts: REPEAT_WEEK_STARTS,
-	groups: [GET_WORK_DONE, COORDINATE, ARTIFACT, COMMIT_AND_PUSH]
+	groups: [GO_AHEAD, GET_WORK_DONE, COORDINATE, ARTIFACT, COMMIT_AND_PUSH]
 };
 
 /** A fixed "now" for stories and tests, so "last said" reads the same on every run. */

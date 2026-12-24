@@ -32,7 +32,7 @@ describe('summarizeCapability', () => {
 		const held = actorWork('fleet_steerer', { problems: ['held_too_long', 'repeats_calls'] });
 		const failing = actorWork('judge_effect', { problems: ['keeps_failing'] });
 		const line = (work: typeof healthy) => summarizeCapability('scoped_work', 'server text', work);
-		expect(line(ACTOR_WORK)).toBe('12 actors · 1 needs attention');
+		expect(line(ACTOR_WORK)).toBe('11 actors · 1 needs attention');
 		expect(line([...healthy, held, failing])).toBe('4 actors · 2 need attention');
 		expect(line(healthy)).toBe('2 actors · none needs attention');
 	});
@@ -63,5 +63,14 @@ describe('summarizeCapability', () => {
 				'Learning promotion: This machine may not run this job now: machine fenced.'
 			)
 		).toBe('1 not admitted');
+	});
+
+	it('counts a run that raised an alarm apart from a failing one', () => {
+		expect(
+			summarizeCapability(
+				'scheduled_jobs',
+				'Learning promotion: The latest run, finished 2026-12-22 03:30 UTC, raised an alarm (exit code 3) and still wrote its report. Alarm output: edited by hand: /home/op/mike/.claude/rules/mike-lessons.md | Weekly usage audit: 1 run(s) in a row failed. The latest, finished 2026-12-20 06:04 UTC, exited with code 2.'
+			)
+		).toBe('1 failing · 1 raised an alarm');
 	});
 });

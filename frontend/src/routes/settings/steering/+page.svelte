@@ -2,8 +2,6 @@
 	import AppliesTag from '$lib/components/ui/applies-tag/applies-tag.svelte';
 	import SettingsPage from '$lib/components/settings/SettingsPage.svelte';
 	import PageAlarms from '$lib/components/settings/PageAlarms.svelte';
-	import GuardQuestionsPanel from '$lib/components/settings/GuardQuestionsPanel.svelte';
-	import GuardCalibrationPanel from '$lib/components/settings/GuardCalibrationPanel.svelte';
 	import DecisionsSettings from '$lib/components/settings/DecisionsSettings.svelte';
 	import DecisionsCalibrationPanel from '$lib/components/settings/DecisionsCalibrationPanel.svelte';
 	import {
@@ -45,6 +43,7 @@
 	import type { OpenRouterUsageDto } from '$lib/api/usage';
 	import { listSteerers, patchSteerer, listModels, setAllSteererModels } from '$lib/api/steering';
 	import type { SteererDto, ModelEntry } from '$lib/types';
+	import { projectNames } from '$lib/projectNames.svelte';
 	import type { SteeringPageData } from './+page';
 
 	const { data }: { data: SteeringPageData } = $props();
@@ -474,8 +473,6 @@
 		{savingPoints}
 		rowErrors={pointErrors}
 	/>
-	<GuardQuestionsPanel />
-	<GuardCalibrationPanel />
 
 	{#if usesOpenRouter}
 		<div class="st-env" data-augmented-ui="tl-clip br-clip border">
@@ -696,7 +693,9 @@
 						{#if fleetMeta(s) !== ''}
 							<span class="st-fleet-meta">{fleetMeta(s)}</span>
 						{/if}
-						{#if s.project_path}<span class="st-fleet-scope">{s.project_path}</span>{/if}
+						{#if s.project_path}<span class="st-fleet-scope">
+								{projectNames.label(s.project_path)}
+							</span>{/if}
 						{#if !isInherited(s)}
 							<Tooltip text={modelHierarchyHint(s)}>
 								<span class="st-fleet-model">{effectiveModel(s)}</span>

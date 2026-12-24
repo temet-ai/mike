@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH opened AS (\n    SELECT i.project_id, i.folder, max(i.lesson_watermark) AS watermark\n      FROM memory.skill_installs i\n     WHERE i.retired_at IS NULL\n       AND EXISTS (SELECT 1\n                     FROM memory.skill_live_outcomes o\n                    WHERE o.project_id = i.project_id AND o.folder = i.folder AND o.loads > 0)\n     GROUP BY i.project_id, i.folder\n), topiced AS (\n    SELECT l.id, l.project_id, l.agent_id, l.topic, pl.code AS placement,\n           coalesce(nullif(left(btrim(regexp_replace(lower(l.topic), '[^a-z0-9]+', '-', 'g'), '-'), 40), ''), 'project') AS topic_slug,\n           coalesce(nullif(left(btrim(regexp_replace(lower(coalesce(nullif(a.name, ''), l.agent_id::text)), '[^a-z0-9]+', '-', 'g'), '-'), 40), ''), 'project') AS agent_slug\n      FROM memory.lessons l\n      LEFT JOIN memory.lesson_placements pl ON pl.id = l.placement_id\n      LEFT JOIN agents.agents a ON a.id = l.agent_id\n     WHERE l.archived_at IS NULL AND l.topic IS NOT NULL\n)\nSELECT t.id AS \"id!\"\n  FROM topiced t\n  LEFT JOIN memory.lesson_placement_reviews written ON written.lesson_id = t.id AND written.decision = 'accepted'\n WHERE t.placement = 'nowhere'\n    OR (t.placement IN ('rule', 'agent') AND written.lesson_id IS NOT NULL)\nUNION\nSELECT t.id\n  FROM topiced t\n  JOIN opened ON opened.project_id = t.project_id\n WHERE (t.placement IS NULL OR t.placement = 'skill')\n   AND t.topic NOT LIKE 'shared:%'\n   AND t.topic NOT LIKE 'verifier:%'\n   AND t.id <= opened.watermark\n   AND (opened.folder = t.topic_slug\n        OR (t.agent_id IS NOT NULL\n            AND opened.folder = left(t.topic_slug || '-' || t.agent_slug, 63)))\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "5d9215d5cb5207bbf68d16673b4f725741fc1a9bc728f594d8e5d9785ad7f263"
+}

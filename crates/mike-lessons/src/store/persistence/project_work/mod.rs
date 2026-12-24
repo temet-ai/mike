@@ -295,6 +295,7 @@ impl LessonsDb<'_> {
         .await
     }
 
+    #[cfg(any(test, feature = "test-seams"))]
     pub async fn waiting_projects(
         self,
         purpose: Purpose,

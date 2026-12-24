@@ -12,6 +12,7 @@ use super::claude_args::{bare_prompt_present, slug, title};
 use super::*;
 use crate::launch::backend::{Placement, SplitDirection};
 use crate::launch::brief::{BriefMode, DEFAULT_BRIEF_INLINE_MAX, PromptSource};
+use crate::launch::cli::delivery::Delivery;
 
 fn toks(s: &[&str]) -> Vec<String> {
     s.iter().map(|t| t.to_string()).collect()
@@ -77,6 +78,17 @@ fn split_model_opus_tab_hi_preassigns_first_and_keeps_tab() {
     assert_eq!(spec.flags.placement, Some(Placement::Tab));
     assert_eq!(spec.title, "cc·opus");
     assert_eq!(spec.model.as_deref(), Some("opus"));
+}
+
+#[test]
+fn assemble_prompt_that_starts_with_a_dash_stays_a_prompt() {
+    let spec = assemble(&["--no-remote-control"], Some("--continue"));
+    assert_eq!(spec.args.last().map(String::as_str), Some(" --continue"));
+    assert_eq!(spec.prompt.as_deref(), Some("--continue"));
+
+    let typed_later = Delivery::split(&spec, false);
+    assert_eq!(typed_later.prompt.as_deref(), Some("--continue"));
+    assert_eq!(typed_later.args, spec.args[..spec.args.len() - 1]);
 }
 
 #[test]

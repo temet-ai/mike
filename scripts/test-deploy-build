@@ -32,6 +32,55 @@ eq "deployed as debug, deploying release: build" build "$(needed "$head" release
 eq "no profile record (deployed before it existed): build" build "$(needed "$head" release "$head" "" "$head")"
 eq "no HEAD: build" build "$(needed "" release "" release "")"
 
+# ── deploy_ahead_commit, against a small origin with pull requests ───────────
+work="$scratch/ahead/work" origin="$scratch/ahead/origin.git"
+g() { git -C "$work" -c user.name=t -c user.email=t@example.com "$@"; }
+git init -q --bare -b main "$origin" && git clone -q "$origin" "$work" 2>/dev/null
+save() { printf '%s\n' "$2" >"$work/$1"; g add "$1"; g commit -q -m "$3"; }
+save lib.rs one "first"; save other.rs one "second"; g push -q origin HEAD:main
+g checkout -q -b fix; save lib.rs two "the fix"; g push -q origin HEAD:refs/pull/7/head
+g checkout -q -b clash origin/main; save other.rs three "a clash"; g push -q origin HEAD:refs/pull/8/head
+g checkout -q -b main2 origin/main; save other.rs two "main moved"; g push -q origin HEAD:main
+g checkout -q --detach origin/main~1; before="$(g rev-parse HEAD)"
+
+ahead="$(deploy_ahead_commit "$work" 7)"
+eq "ahead of a merge: the pull request's change" two "$(g show "$ahead:lib.rs" 2>/dev/null)"
+eq "ahead of a merge: main's change since" two "$(g show "$ahead:other.rs" 2>/dev/null)"
+eq "ahead of a merge: the checkout is left alone" "$before $(g status --porcelain)" "$(g rev-parse HEAD) "
+eq "ahead of a merge: no reference is left" "" "$(g for-each-ref refs/build-ahead)"
+g checkout -q -b squash origin/main; g merge -q --squash refs/heads/fix >/dev/null; g commit -q -m "the fix (#7)"
+eq "a squash merge has the same tree, so its deploy compiles nothing" "$(g rev-parse "$ahead^{tree}")" "$(g rev-parse "HEAD^{tree}")"
+g push -q origin HEAD:main
+none() { local out; if out="$(deploy_ahead_commit "$work" "$1" 2>/dev/null)"; then echo "built $out"; else echo "nothing${out:+ but $out}"; fi; }
+eq "a pull request that is on main already: nothing" nothing "$(none 7)"
+eq "a pull request that conflicts with main: nothing" nothing "$(none 8)"
+eq "a pull request that does not exist: nothing" nothing "$(none 9)"
+
+# ── scripts/build-ahead, with a stand-in gh ──────────────────────────────────
+mkdir -p "$scratch/bin"
+printf '#!/bin/sh\ncase "$*" in *812*) echo 812 ;; "pr view --json"*) echo 815 ;; esac\n' >"$scratch/bin/gh"
+chmod +x "$scratch/bin/gh"
+ahead_run() { PATH="$scratch/bin:$PATH" "$root/scripts/build-ahead" --dry-run "$@" 2>&1; echo "exit $?"; }
+eq "build-ahead starts on omit and the Mac" "omit mac" "$(ahead_run 812 | sed -n 's/^\([a-z]*\): .*--ahead=812 .*/\1/p' | xargs)"
+eq "without a number it takes this branch's pull request" 2 "$(ahead_run | grep -c -- '--ahead=815 ')"
+eq "a fork's pull request starts nothing" "exit 2" "$(ahead_run 900 | tail -n 1)"
+
+# ── scripts/merge-check, on the same small origin with stand-ins for gh, build-ahead and cx ──
+g checkout -q -B fix2 origin/main; mkdir -p "$work/scripts"; cp "$root/scripts/merge-check" "$work/scripts/"
+printf '#!/bin/sh\necho built ahead\n' >"$work/scripts/build-ahead"
+printf '#!/bin/sh\necho "compiled: $*"\nexit 7\n' >"$work/scripts/cx"
+chmod +x "$work"/scripts/*; g add scripts; save lib.rs four "another fix"
+printf '#!/bin/sh\ncat "%s"\n' "$scratch/checked" >"$scratch/bin/gh"
+merge_check() { (cd "$work" && PATH="$scratch/bin:$PATH" scripts/merge-check 2>&1; echo "exit $?") | tail -n "$1"; }
+g rev-parse HEAD >"$scratch/checked"
+eq "merge check: what GitHub checked on top of main compiles nothing" "exit 0" "$(merge_check 1)"
+eq "merge check: it starts the build ahead" 1 "$(merge_check 9 | grep -c '^built ahead$')"
+g rev-parse HEAD~1 >"$scratch/checked"
+eq "merge check: a commit GitHub has not checked is compiled, and a failure stops the merge" "exit 7" "$(merge_check 1)"
+g rev-parse HEAD >"$scratch/checked"; g checkout -q -b main3 origin/main; save other.rs five "main moved again"
+g push -q origin HEAD:main; g checkout -q fix2
+eq "merge check: main has moved since, so the workspace is compiled" "compiled: check --workspace --all-targets" "$(merge_check 2 | head -n 1)"
+
 # ── deploy_build_info_sha ────────────────────────────────────────────────────
 fake() {
     local path="$scratch/$1"
@@ -104,6 +153,42 @@ done
 for sub in fmt metadata tree run doc ""; do
     if heavy_build_is_heavy "$sub"; then bad "${sub:-<none>} is exempt"; else ok "${sub:-<none>} is exempt"; fi
 done
+
+# ── mcp_bridge_stamp ─────────────────────────────────────────────────────────
+if command -v git >/dev/null 2>&1; then
+    repo="$scratch/repo" installed="$scratch/mike-mcp"
+    mkdir -p "$repo/crates/mike-mcp/src" "$repo/crates/mike/src"
+    echo 'fn main() {}' >"$repo/crates/mike-mcp/src/main.rs"
+    echo 'mod proxy;' >"$repo/crates/mike/src/lib.rs"
+    echo 'lock' >"$repo/Cargo.lock"
+    git -C "$repo" init -q && git -C "$repo" add -A
+    git -C "$repo" -c user.name=t -c user.email=t@t commit -q -m first
+    echo binary >"$installed"
+    differs() { if [[ "$(mcp_bridge_stamp "$repo" "$installed")" == "$stamp" ]]; then echo same; else echo differs; fi; }
+    stamp="$(mcp_bridge_stamp "$repo" "$installed")"
+    if [[ "$stamp" =~ ^[0-9a-f]{64}$ ]]; then ok "mike-mcp stamp is one hash"; else bad "mike-mcp stamp is one hash" "$stamp"; fi
+    echo 'mod store;' >>"$repo/crates/mike/src/lib.rs"
+    git -C "$repo" -c user.name=t -c user.email=t@t commit -q -am second
+    eq "a commit outside mike-mcp keeps the stamp" same "$(differs)"
+    echo '// edit' >>"$repo/crates/mike-mcp/src/main.rs"
+    eq "an edit in mike-mcp changes the stamp" differs "$(differs)"
+    git -C "$repo" checkout -q -- .
+    echo 'new' >"$repo/crates/mike-mcp/src/new.rs"
+    eq "a new file in mike-mcp changes the stamp" differs "$(differs)"
+    rm "$repo/crates/mike-mcp/src/new.rs"
+    echo 'lock 2' >"$repo/Cargo.lock"
+    eq "another dependency lock changes the stamp" differs "$(differs)"
+    git -C "$repo" checkout -q -- .
+    eq "undone edits bring the stamp back" same "$(differs)"
+    echo other >"$installed"
+    eq "another installed binary changes the stamp" differs "$(differs)"
+    eq "no installed binary gives no stamp" "" "$(mcp_bridge_stamp "$repo" "$scratch/absent")"
+else
+    skip "mike-mcp stamp needs git"
+fi
+eq "a deploy refreshes mike-mcp before the cutover, and not with --build-only" "--build-only refresh_mike_mcp Cutover:" \
+    "$(grep -oE '^    echo "==> --build-only: \$\{STAGED_BIN|\|\| refresh_mike_mcp|"==> Cutover: stopping' "$root/scripts/deploy-proxy.sh" \
+        | grep -oE -- '--build-only|refresh_mike_mcp|Cutover:' | uniq | tr '\n' ' ' | sed 's/ $//')"
 
 # ── deploy-proxy.sh wiring ───────────────────────────────────────────────────
 deploy="$root/scripts/deploy-proxy.sh"

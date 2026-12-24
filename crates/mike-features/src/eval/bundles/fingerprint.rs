@@ -75,11 +75,10 @@ pub fn session_judge_probe() -> String {
     probe_sha256(&outputs)
 }
 
-pub fn steerer_probe(kind: &str, trigger_point: &str, verifier_budget: &str) -> String {
-    let output = crate::steerer::fleet::steerer_input_probe(kind, trigger_point, verifier_budget);
-    sha256_hex(output.as_bytes())
+pub fn steerer_probe(trigger_point: &str) -> String {
+    sha256_hex(crate::steerer::fleet::steerer_input_probe(trigger_point).as_bytes())
 }
 
-pub fn gate_probe(pattern: &str, kind: &str) -> String {
-    sha256_hex(crate::steerer::fleet::steerer_gate_probe(pattern, kind).as_bytes())
+pub fn gate_probe(pattern: &str) -> String {
+    sha256_hex(crate::steerer::fleet::steerer_gate_probe(pattern).as_bytes())
 }

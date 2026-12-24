@@ -1,13 +1,25 @@
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 const INSTALLER: &str = "scripts/codex-hooks/install";
 
-pub(crate) fn installer() -> Option<PathBuf> {
-    let executable = std::env::current_exe().ok();
-    installer_in(executable.as_deref(), Path::new(env!("CARGO_MANIFEST_DIR")))
+static BUILT_FROM: OnceLock<PathBuf> = OnceLock::new();
+
+pub fn built_from(checkout: Option<&str>) {
+    if let Some(checkout) = checkout {
+        BUILT_FROM.get_or_init(|| PathBuf::from(checkout));
+    }
 }
 
-fn installer_in(executable: Option<&Path>, build_checkout: &Path) -> Option<PathBuf> {
+pub(crate) fn installer() -> Option<PathBuf> {
+    let executable = std::env::current_exe().ok();
+    installer_in(
+        executable.as_deref(),
+        BUILT_FROM.get().map(PathBuf::as_path),
+    )
+}
+
+fn installer_in(executable: Option<&Path>, build_checkout: Option<&Path>) -> Option<PathBuf> {
     if let Some(executable) = executable {
         let canonical = executable.canonicalize().ok();
         for path in canonical.as_deref().into_iter().chain(Some(executable)) {
@@ -23,7 +35,7 @@ fn installer_in(executable: Option<&Path>, build_checkout: &Path) -> Option<Path
             }
         }
     }
-    checkout_assets(build_checkout)
+    build_checkout.and_then(checkout_assets)
 }
 
 fn checkout_assets(path: &Path) -> Option<PathBuf> {
@@ -60,7 +72,7 @@ mod tests {
         let expected = assets(&directory.path().join("share/mike"))?;
         let executable = directory.path().join("bin/mike");
         assert_eq!(
-            installer_in(Some(&executable), Path::new("/missing-build")),
+            installer_in(Some(&executable), Some(Path::new("/missing-build"))),
             Some(expected)
         );
         Ok(())
@@ -71,7 +83,7 @@ mod tests {
         let directory = tempfile::tempdir()?;
         let expected = assets(directory.path())?;
         let build = directory.path().join("crates/mike-launch");
-        assert_eq!(installer_in(None, &build), None);
+        assert_eq!(installer_in(None, Some(&build)), None);
         let marker = directory.path().join("crates/mike-codex/Cargo.toml");
         std::fs::create_dir_all(
             marker
@@ -79,9 +91,9 @@ mod tests {
                 .ok_or_else(|| anyhow::anyhow!("missing parent"))?,
         )?;
         std::fs::write(marker, "[package]")?;
-        assert_eq!(installer_in(None, &build), Some(expected.clone()));
+        assert_eq!(installer_in(None, Some(&build)), Some(expected.clone()));
         std::fs::remove_file(expected.with_file_name("mike-codex-hook"))?;
-        assert_eq!(installer_in(None, &build), None);
+        assert_eq!(installer_in(None, Some(&build)), None);
         Ok(())
     }
 }

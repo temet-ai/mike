@@ -27,7 +27,7 @@ async fn ledger(pool: &PgPool) -> Result<Vec<Value>> {
 
 async fn doctor(database_url: Option<&str>, persistent: bool) -> Result<Value> {
     let home = tempfile::tempdir()?;
-    let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_mike"));
+    let mut command = tokio::process::Command::new(crate::mike_program::mike_program()?);
     command
         .args(["doctor", "--json"])
         .env_clear()

@@ -2,6 +2,8 @@ use serde_json::Value;
 
 pub const EFFICIENCY_MIN_INTERVAL_SECS: u64 = 1_800;
 pub const DEFAULT_ADVICE_MEMORY_HOURS: u64 = 24;
+const MAX_ADVICE_MEMORY_HOURS: u64 = 24 * 3650;
+const MAX_MIN_INTERVAL_SECS: u64 = 3600 * MAX_ADVICE_MEMORY_HOURS;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Rollout {
@@ -27,7 +29,6 @@ pub enum Requirement {
 pub struct RolloutParams {
     pub rollout: Rollout,
     pub quiescence_after_secs: Option<i64>,
-    pub quiescence_question: Option<String>,
     pub class: SteererClass,
     pub min_interval_secs: u64,
     pub advice_memory_hours: u64,
@@ -78,16 +79,15 @@ impl RolloutParams {
         Self {
             rollout: parse_rollout(v),
             quiescence_after_secs: present(v, "quiescence_after_secs").and_then(Value::as_i64),
-            quiescence_question: present(v, "quiescence_question")
-                .and_then(Value::as_str)
-                .map(str::to_owned),
             class,
             min_interval_secs: present(v, "min_interval_secs")
                 .and_then(Value::as_u64)
-                .unwrap_or(default_interval),
+                .unwrap_or(default_interval)
+                .min(MAX_MIN_INTERVAL_SECS),
             advice_memory_hours: present(v, "advice_memory_hours")
                 .and_then(Value::as_u64)
-                .unwrap_or(DEFAULT_ADVICE_MEMORY_HOURS),
+                .unwrap_or(DEFAULT_ADVICE_MEMORY_HOURS)
+                .min(MAX_ADVICE_MEMORY_HOURS),
             requires: parse_requires(v),
         }
     }
@@ -104,6 +104,18 @@ mod tests {
     }
 
     #[test]
+    fn steerer_params_times_stay_within_ten_years() {
+        let hours = |v| RolloutParams::from_json(&v).advice_memory_hours;
+        assert_eq!(hours(json!({"advice_memory_hours": 48})), 48);
+        assert_eq!(
+            hours(json!({"advice_memory_hours": u64::MAX})),
+            super::MAX_ADVICE_MEMORY_HOURS
+        );
+        let interval = RolloutParams::from_json(&json!({"min_interval_secs": u64::MAX}));
+        assert_eq!(interval.min_interval_secs, super::MAX_MIN_INTERVAL_SECS);
+    }
+
+    #[test]
     fn steerer_params_rollout_shadow_parsed() {
         let p = RolloutParams::from_json(&json!({"rollout": "shadow"}));
         assert_eq!(p.rollout, Rollout::Shadow);
@@ -117,11 +129,8 @@ mod tests {
 
     #[test]
     fn steerer_params_quiescence_after_secs_parsed() {
-        let p = RolloutParams::from_json(
-            &json!({"quiescence_after_secs": 90, "quiescence_question": "unbacked_wait"}),
-        );
+        let p = RolloutParams::from_json(&json!({"quiescence_after_secs": 90}));
         assert_eq!(p.quiescence_after_secs, Some(90));
-        assert_eq!(p.quiescence_question.as_deref(), Some("unbacked_wait"));
     }
 
     #[test]

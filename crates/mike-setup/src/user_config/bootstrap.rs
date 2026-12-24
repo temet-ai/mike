@@ -81,13 +81,6 @@ pub fn observe_selected(selected: Option<&Path>) -> anyhow::Result<()> {
     Ok(())
 }
 
-pub fn require_valid_config_file() -> anyhow::Result<()> {
-    match provenance().map(|p| &p.state) {
-        Some(FileState::Unusable(why)) => anyhow::bail!("{why}"),
-        _ => Ok(()),
-    }
-}
-
 pub fn render_sources() -> String {
     match provenance() {
         Some(p) => render_provenance(p),

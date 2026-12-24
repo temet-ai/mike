@@ -60,7 +60,7 @@ async fn deferred_commit_rejection_is_read_back_as_not_committed_and_leaves_noth
         snapshot.pending
     );
     assert!(snapshot.pending.is_empty(), "{:?}", snapshot.pending);
-    assert!(snapshot.locally_settled());
+    assert!(snapshot.known_in_this_process && snapshot.nothing_left_to_finish());
     assert!(
         h.other
             .fleet()

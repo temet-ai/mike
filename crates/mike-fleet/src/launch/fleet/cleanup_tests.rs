@@ -253,3 +253,30 @@ async fn a_linked_worktree_is_not_a_run_clone() -> anyhow::Result<()> {
     assert!(matches!(verdict, Verdict::Keep(why) if why.contains("own .git")));
     Ok(())
 }
+
+#[tokio::test]
+async fn a_marker_that_is_a_link_or_not_text_is_neither_used_nor_changed() -> anyhow::Result<()> {
+    let root = tempfile::tempdir()?;
+    let clone = root.path().join("clones/project-run");
+    std::fs::create_dir_all(clone.join(".git"))?;
+    let outside = root.path().join("names.txt");
+    std::fs::write(&outside, "my-fleet\n")?;
+    let marker = clone.join(RUN_CLONE_MARKER);
+    std::os::unix::fs::symlink(&outside, &marker)?;
+    let def = FleetDefinition {
+        repo: clone.to_string_lossy().into_owned(),
+        ..FleetDefinition::default()
+    };
+    mark_run_clone(&def, root.path(), "other-fleet");
+    assert_eq!(std::fs::read_to_string(&outside)?, "my-fleet\n");
+    let Verdict::Keep(why) = verdict(&clone, "my-fleet", "run", None).await else {
+        anyhow::bail!("a clone marked through a link was removed");
+    };
+    assert!(why.contains("cannot be read"), "{why}");
+
+    std::fs::remove_file(&marker)?;
+    std::fs::write(&marker, [0xff, 0xfe])?;
+    mark_run_clone(&def, root.path(), "other-fleet");
+    assert_eq!(std::fs::read(&marker)?, [0xff, 0xfe]);
+    Ok(())
+}

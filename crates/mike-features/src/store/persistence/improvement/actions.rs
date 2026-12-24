@@ -1,5 +1,6 @@
 use chrono::{DateTime, Utc};
 
+use super::effect::ACTION_EFFECT_SQL_VERSION;
 use crate::store::persistence::PersistError;
 
 #[derive(Debug, Clone, PartialEq, sqlx::FromRow)]
@@ -20,20 +21,6 @@ pub struct LessonActionRow {
     pub window_end_after: Option<DateTime<Utc>>,
 }
 
-#[derive(Debug, Clone, PartialEq, sqlx::FromRow)]
-pub struct GuardQuestionActionRow {
-    pub question: String,
-    pub mode: String,
-    pub k_holdback: Option<i32>,
-    pub n_holdback: Option<i32>,
-    pub window_start_holdback: Option<DateTime<Utc>>,
-    pub window_end_holdback: Option<DateTime<Utc>>,
-    pub k_treated: Option<i32>,
-    pub n_treated: Option<i32>,
-    pub window_start_treated: Option<DateTime<Utc>>,
-    pub window_end_treated: Option<DateTime<Utc>>,
-}
-
 impl crate::store::persistence::eval_repo::EvalDb<'_> {
     pub async fn list_lesson_actions(
         self,
@@ -46,6 +33,7 @@ impl crate::store::persistence::eval_repo::EvalDb<'_> {
                         LessonActionRow,
                         "src/store/persistence/improvement/lesson_actions_for_project.sql",
                         project_id,
+                        ACTION_EFFECT_SQL_VERSION,
                     )
                     .fetch_all(&self.pool)
                     .await?
@@ -54,6 +42,7 @@ impl crate::store::persistence::eval_repo::EvalDb<'_> {
                     sqlx::query_file_as!(
                         LessonActionRow,
                         "src/store/persistence/improvement/lesson_actions.sql",
+                        ACTION_EFFECT_SQL_VERSION,
                     )
                     .fetch_all(&self.pool)
                     .await?
@@ -77,21 +66,6 @@ impl crate::store::persistence::eval_repo::EvalDb<'_> {
             .fetch_optional(&self.pool)
             .await?;
             Ok(row)
-        })
-        .await
-    }
-
-    pub async fn list_guard_question_actions(
-        self,
-    ) -> Result<Vec<GuardQuestionActionRow>, PersistError> {
-        crate::metrics::time_db("list_guard_question_actions", async move {
-            let rows = sqlx::query_file_as!(
-                GuardQuestionActionRow,
-                "src/store/persistence/improvement/guard_question_actions.sql",
-            )
-            .fetch_all(&self.pool)
-            .await?;
-            Ok(rows)
         })
         .await
     }

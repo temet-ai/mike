@@ -3,6 +3,7 @@
 	import type { ProjectMergeSuggestion } from '$lib/api';
 	import { Button } from '$lib/components/ui/button';
 	import SectionCard from '$lib/components/detail/SectionCard.svelte';
+	import { projectNames } from '$lib/projectNames.svelte';
 
 	interface Props {
 		suggestions: readonly ProjectMergeSuggestion[];
@@ -10,6 +11,10 @@
 	}
 
 	const { suggestions, onMerge }: Props = $props();
+
+	function place(path: string): string {
+		return projectNames.place(path) ?? projectNames.name(path);
+	}
 
 	function likelihood(probability: number): string {
 		return `${Math.round(probability * 100)}% likely the same project`;
@@ -28,10 +33,10 @@
 					<li class="pms-row" data-slot="project-merge-suggestion">
 						<div class="pms-pair">
 							<span class="pms-path" data-slot="project-merge-suggestion-source">
-								{suggestion.source_path}
+								{place(suggestion.source_path)}
 							</span>
 							<span class="pms-path pms-path--target" data-slot="project-merge-suggestion-target">
-								{suggestion.target_path}
+								{place(suggestion.target_path)}
 							</span>
 						</div>
 						<span class="pms-reason" data-slot="project-merge-suggestion-reason">
@@ -40,7 +45,7 @@
 						<Button
 							variant="ghost"
 							onclick={() => onMerge(suggestion)}
-							aria-label={`Merge ${suggestion.source_path} into ${suggestion.target_path}`}
+							aria-label={`Merge ${place(suggestion.source_path)} into ${place(suggestion.target_path)}`}
 							data-slot="project-merge-suggestion-merge"
 						>
 							Merge

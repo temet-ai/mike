@@ -2,7 +2,7 @@
 title: Development
 status: active
 created: 2026-07-08
-updated: 2026-12-22
+updated: 2026-12-23
 summary: Scripts that exist, what the nightly job runs, and house rules for code in mike.
 ---
 
@@ -28,11 +28,82 @@ Storybook, the interactive workbench at `:6006`, is the systemd user unit `mike-
 
 ## Builds and the shared cache
 
-`scripts/cx` builds through mbx into `target/mbx-<session>`. The first build in that directory goes to
-the shared store, so another checkout of the same commit restores it instead of compiling. Every build
-after it compiles the crates you edited incrementally, in that directory only, and takes the rest from
-the store. The incremental state of all checkouts together is kept under 20 GiB and for three days
-(`MBX_GC_INCREMENTAL_MAX_SIZE`, `MBX_GC_INCREMENTAL_MAX_AGE`).
+`scripts/cx` builds through mbx into `target/mbx-1`, the same directory for every session in a
+checkout, so a new session goes on from the compiler's saved work of the last one. A second build in the
+same checkout waits until the first has compiled (`cx: waits for the build in …`), and when both want the same
+build it then finds everything built. It waits longest for a build from scratch. It gives its place at the build
+gate back while it waits, so a build in another checkout can run, and asks for one again afterwards. `ps` shows what
+it waits for: `flock <checkout>/target/mbx-1/debug/.cargo-lock true`. On the Mac, whose gate has one place, it waits
+at the gate. Without `flock` and without a gate, cargo waits (`Blocking waiting for file lock on build directory`).
+
+**An edit while another session's tests run reaches those tests.** A waiting build starts when the first has
+compiled, not when its tests are done. If a file was edited in between, it replaces the test programs in
+`target/mbx-1`, and the tests that the first session has yet to start run the edited code. Run them again before
+you believe a failure in code that another session is editing.
+
+The first build in a checkout, and the first after main was taken in, puts what it compiles into the
+shared store, and another checkout at the same commit restores it instead of compiling. In every
+other build, a crate you edited stays in this checkout, and the rest comes from the store. With mbx 2.5.1
+a checkout keeps the compiler's saved work of every crate it compiled itself with that version, and uses it also for the first build
+after a merge and the first edit after that. With a version before 2.1.0 those two compile whole crates: 647 s for
+that edit, against 83.
+
+On omit no session has to be that first one after a deploy between 22:00 and 06:00: `scripts/warm-checkouts`
+then compiles the deployed commit's tests and lint in a worktree of its own, `.claude/worktrees/warm`. The
+next deploy stops it if it is still running. By day it does not run, because the checkouts share a disk with
+the capture database and mike's statements time out behind a quarter of an hour of compiling.
+
+Testing one crate after another takes the same builds of what they share. cargo decides two things
+about a dependency by what is built together in one command, and either one, when it differs, compiles
+the dependency and every crate above it again:
+
+- Its features. `scripts/cx` names `crates/mike-unify` beside the crate you name, for check, clippy,
+  test and nextest. That crate has no code, and its dev-dependencies ask for what the tests of the
+  whole workspace ask for.
+- The debug information of a library that macros use, such as `proc-macro2`: it gets some only when a
+  test uses the same library. So each crate has the few that this is about as dev-dependencies, marked
+  `not used`.
+
+No program that ships contains anything because of this, and `cx build` and plain cargo do not name
+`mike-unify`. `scripts/lint-rust-one-build`, part of `scripts/lint-rust`, compares cargo's plan for
+each crate's tests with the one for the whole workspace. When a changed dependency makes them differ,
+it says which, and `scripts/lint-rust-one-build --fix` writes both lists again. `cx check -p <crate>`
+without its tests still takes the crate's own features, so it shows whether the crate compiles alone.
+
+The saved work of all checkouts together is kept under 20 GiB (40 on omit) and for 30 days
+(`MBX_GC_INCREMENTAL_MAX_SIZE`, `MBX_GC_INCREMENTAL_MAX_AGE`). A checkout that built every test holds about
+10 GB of it. When the disk has less free than `MBX_GC_MIN_FREE_SIZE`, mbx removes saved work first, however
+new it is.
+
+**What is still compiled whole or again**, whichever version is installed:
+
+- The first edit in a checkout that has only restored the crates, such as a new one: there is no saved work to
+  start from. With mbx 2.5.1 that edit took 512 s, and the next one 89.
+- In a second checkout, a crate that gained or lost a source file in the merge, although the first checkout
+  stored it: mbx looks it up by the file list of the build before. A new checkout restores it.
+- After a merge that changes types all over `mike-base`, nearly everything: rustc finds the saved work and
+  redoes it, with plain Cargo too.
+
+**mbx counts a crate as built from saved work also when the compiler ignored that work.** Do not go by
+its count (`private_state_existing_compilations`). Look at the seconds the crate takes, against those of its
+first build (`scripts/cx check -p <crate> --timings`), or ask rustc: point `RUSTC` at a script with the
+lines below, build, make an edit and build again. The second build must not print `completely ignoring
+cache`. The first always does, because the script itself changes the arguments.
+
+```sh
+#!/usr/bin/env bash
+case " $* " in *incremental=*) export RUSTC_BOOTSTRAP=1; set -- "$@" -Zincremental-info ;; esac
+exec "$(rustup which rustc)" "$@"
+```
+
+`scripts/cx` leans on where mbx keeps its notes, which mbx does not promise. Before the machines get another
+mbx, run `MBX_BIN=<new mbx> scripts/test-cx-saved-work`. What a machine has to do for 2.5.1, and how to go
+back, is in [the trial's README](../scripts/mbx-trial/README.md#23-december-2026-mbx-251).
+
+Another build profile for our own machines was measured on 22 December 2026 and not adopted: none
+brought a one-line change under a third of its compile time without slowing requests by more than
+10%. LTO, codegen units, `opt-level` and mold are all in
+[the table](../scripts/mbx-trial/README.md#22-december-2026-no-build-profile-is-fast-enough).
 
 ## What runs when
 
@@ -84,9 +155,19 @@ Every heavy cargo build on a machine (check, clippy, build, test, nextest, bench
 
 Database-backed tests need an explicit `MIKE_TEST_ADMIN_URL` pointing at a disposable PostgreSQL instance with pgvector. `scripts/test-db/up.sh` starts one on every machine and in CI, with its data in memory and no password check: cloning a database for a test takes 70 ms there, and a password login cost a debug build about 50 ms on each of a test's connections. Stopping it empties it. The fixture refuses the known live-capture instance and creates only its disposable databases.
 
+**Sessions share one server, eight tests at a time.** A test process takes one of eight places on the server before it makes its database and keeps it until it ends (`test_support/places.rs`, advisory locks on the admin connection). The others wait in the order they came, so the server carries the load of one suite whatever number of sessions run theirs, and none of a test's database time limits run while it waits. Without this, eight sessions of eight tests filled the server's 2 GB, because a test database takes 37 MB, and tests failed in every session. Making and dropping databases also gets slower the more of them there are at a time. A place belongs to a process, so this holds for nextest, which gives each test its own; `cargo test` runs all its threads on one place. The places are counted in the database that `MIKE_TEST_ADMIN_URL` names, so sessions share them only when they name the same one. After ten minutes without a free place the test fails and names the processes that hold them (`mike-test-<pid>`).
+
+**A run's shared database goes when its run is over.** Each test process marks its run as alive with an advisory lock. The next run that makes one drops those of every run that has no process left. Databases of tests that were killed go after an hour, as before.
+
+**Test databases wait longer than production.** The URL of a test database gives 60 s for a lock and 120 s for a statement, which replace the pools' 5 s and 5 to 30 s ([`CONFIGURATION.md`](CONFIGURATION.md#storage)). It says so as `options=-c%20lock_timeout%3D60s…`, because `psql` refuses the `options[lock_timeout]=60s` form. A test that checks production's limits connects through `TestDbHandle::url_with_production_limits`.
+
 Test builds hold no migrations. A test that needs them reads the `.sql` files of its own checkout at run time (`store/persistence/migrations_source.rs`), so adding or changing a migration recompiles nothing. Release builds embed them in the binary, and a deploy refuses a binary whose set differs from its source (`scripts/lib/migration-guard.sh`).
 
-`TestDb` prepares a template named after the names, sizes and modification times of those files and after this machine's identity, so only the first test after a change runs the migrations. The template already holds this machine's row, so a clone needs no connection of its own before the test's. Handles cloned from that current template open their pools without running migrations again. Historical fixtures from `acquire_at_version` still migrate when `persist()` is called; migration tests can also call the production connection methods directly.
+`TestDb` prepares a template named after the names, sizes and modification times of those files, so only the first test after a change runs the migrations. Handles cloned from that current template open their pools without running migrations again. Historical fixtures from `acquire_at_version` still migrate when `persist()` is called; migration tests can also call the production connection methods directly.
+
+On Linux, Docker Desktop excepted, `up.sh` runs the container on the machine's own network, bound to 127.0.0.1: the port proxy took a tenth of the CPU of a run.
+
+**Test executables are linked at a fixed address** on GitHub's Linux runners only (`crates/test_executable.rs`, called by the shared build script `crates/query_files.rs` for every crate without a `src/main.rs`). Every test is a process of its own, and a position-independent debug executable spends half of its start on 142,000 relocations. Shipped binaries are not affected. mbx keeps no saved work for a compile with a linker argument, so at a desk it made each edit of `mike-features` take 56 s instead of 33.
 
 The schema checksum test compares the migrations to `crates/mike/tests/schema/migration-baseline.json`, frozen at source `3cadea314`. Existing migration versions keep their checksum.
 

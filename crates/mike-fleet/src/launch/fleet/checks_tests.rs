@@ -363,3 +363,39 @@ fn a_chain_lint_survives_a_cycle_and_an_unknown_task() {
         .collect();
     assert!(found.is_empty(), "{found:?}");
 }
+
+#[test]
+fn a_branch_git_would_read_as_an_option_or_a_refspec_is_missing() {
+    for branch in ["--tags", "main:other"] {
+        let found = about(
+            &check_definition(&changed(json!({"branch": branch}))),
+            "branch",
+        );
+        assert_eq!(
+            found,
+            [format!("`{branch}` is not a branch name git accepts")]
+        );
+    }
+}
+
+#[test]
+fn a_gate_pattern_that_can_name_no_test_is_missing_with_the_reason() {
+    for (pattern, reason) in [
+        ("FAIL .+", "put the name in a group"),
+        ("FAIL (", "cannot be used"),
+    ] {
+        let def =
+            changed(json!({"gate": {"timeout_pattern": pattern, "failure_pattern": pattern}}));
+        let found = check_definition(&def);
+        for item in ["gate.timeout_pattern", "gate.failure_pattern"] {
+            let problems = about(&found, item);
+            assert_eq!(problems.len(), 1, "{item} {pattern}");
+            assert!(problems[0].contains(reason), "{}", problems[0]);
+        }
+    }
+    let def = changed(json!({"gate": {"failure_pattern": r"FAIL (?P<test>\S+)"}}));
+    assert_eq!(
+        about(&check_definition(&def), "gate.failure_pattern").len(),
+        0
+    );
+}

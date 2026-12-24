@@ -36,7 +36,7 @@ pub fn entries() -> Vec<SettingMeta> {
             "llm.budget.eval.share_pct",
             "Budget share: evaluation (%)",
             0,
-            "The share of every limit above that is guaranteed to evaluation calls: the offline mike eval runs and the turn guard's shadow labeller. At 0 the evaluation role draws only on the pool that no worker has been guaranteed, which is whatever the nine shares leave out of 100, so it can never take a production worker's share. Raise it for a measurement window and put it back afterwards. Shares that add up to more than 100 are scaled down proportionally, so the limits as a whole are never exceeded.",
+            "The share of every limit above that is guaranteed to evaluation calls: the offline mike eval runs. At 0 the evaluation role draws only on the pool that no worker has been guaranteed, which is whatever the nine shares leave out of 100, so it can never take a production worker's share. Raise it for a measurement window and put it back afterwards. Shares that add up to more than 100 are scaled down proportionally, so the limits as a whole are never exceeded.",
         ),
         share_entry(
             "llm.budget.decision.share_pct",
@@ -48,7 +48,7 @@ pub fn entries() -> Vec<SettingMeta> {
             "llm.budget.other.share_pct",
             "Budget share: other callers (%)",
             5,
-            "The share of every limit above that is guaranteed to every other caller taken together: operator-invoked assists and dry-runs, the correction classifier, and anything not tagged with a worker role. Inside this share those callers are never refused because a worker used more than its own; past it they may only draw on the pool that no worker has been guaranteed, which is whatever the nine shares leave out of 100. Shares that add up to more than 100 are scaled down proportionally, so the limits as a whole are never exceeded.",
+            "The share of every limit above that is guaranteed to every other caller taken together: operator-invoked assists, the correction classifier, and anything not tagged with a worker role. Inside this share those callers are never refused because a worker used more than its own; past it they may only draw on the pool that no worker has been guaranteed, which is whatever the nine shares leave out of 100. Shares that add up to more than 100 are scaled down proportionally, so the limits as a whole are never exceeded.",
         ),
         share_entry(
             "llm.budget.side_call.share_pct",
@@ -71,7 +71,7 @@ fn daily_call_cap_entry() -> SettingMeta {
             crate::session_state::actors::DEFAULT_DAILY_CALL_CAP,
         )),
         label: "Model calls per session per day",
-        description: "The most model calls mike makes for one session in 24 hours, counted over every part that acts on a session: the judges, lesson supply, the who-wrote-this check, the steerers and turn guard, the roster side call and the other decision points. A session at the limit gets no new call from any of them until its count falls; lessons and blocks it already holds stay as they are. Rejudge and evaluation runs judge history on purpose and are not limited by it.",
+        description: "The most model calls mike makes for one session in 24 hours, counted over every part that acts on a session: the judges, lesson supply, the who-wrote-this check, the steerers, the roster side call and the other decision points. A session at the limit gets no new call from any of them until its count falls; lessons and blocks it already holds stay as they are. Rejudge and evaluation runs judge history on purpose and are not limited by it.",
         min_i64: Some(1),
         max_i64: Some(100_000),
         min_f64: None,

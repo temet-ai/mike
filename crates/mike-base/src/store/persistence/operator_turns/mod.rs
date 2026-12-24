@@ -2,6 +2,7 @@ use chrono::{DateTime, Utc};
 
 use crate::types::SortOrder;
 
+pub mod answers;
 pub mod chunks;
 pub mod correction;
 pub mod eligibility;
@@ -71,14 +72,12 @@ pub struct QuiescentTurnRow {
     pub end_request_id: i64,
     pub steerer_id: i64,
     pub idle_seconds: i64,
-    pub question: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QuiescenceTarget {
     pub steerer_id: i64,
     pub idle_after_secs: i64,
-    pub question: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
@@ -185,7 +184,7 @@ pub const TURN_SELECT_BASE: &str = "
       ) stp ON true
       -- Keyed on the already-resolved stp.stop_request_id, not correlated per candidate row (sql-set-based.md).
       LEFT JOIN LATERAL (
-            SELECT string_agg(b.content, '' ORDER BY b.seq_ord) AS stop_response
+            SELECT string_agg(b.content, E'\\n\\n' ORDER BY b.seq_ord) AS stop_response
               FROM responses.stream_blocks b
               JOIN responses.stream_block_types bt ON bt.id = b.block_type_id
              WHERE b.request_id = stp.stop_request_id AND bt.code = 'text'
@@ -223,23 +222,6 @@ pub struct JudgeCandidateRow {
     pub final_assistant_text: String,
     pub tool_call_count: i32,
     pub tool_error_count: i32,
-}
-
-#[derive(Debug, Clone)]
-pub struct TurnJudgmentStamp<'a> {
-    pub turn_id: i64,
-    pub outcome_code: &'a str,
-    pub judge_model: &'a str,
-    pub rubric_version: &'a str,
-    pub detail: Option<TurnJudgeDetail>,
-    pub bundle_id: Option<i64>,
-}
-
-#[derive(Debug, Clone)]
-pub struct TurnJudgeDetail {
-    pub rationale: Option<String>,
-    pub unmet_ask: Option<String>,
-    pub evidence_quality: Option<String>,
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -349,7 +331,7 @@ const SESSION_OVERVIEW_SELECT_BASE: &str = "
       ) stp ON true
       -- Keyed on the already-resolved stp.stop_request_id, not correlated per candidate row (sql-set-based.md).
       LEFT JOIN LATERAL (
-            SELECT string_agg(b.content, '' ORDER BY b.seq_ord) AS stop_response
+            SELECT string_agg(b.content, E'\\n\\n' ORDER BY b.seq_ord) AS stop_response
               FROM responses.stream_blocks b
               JOIN responses.stream_block_types bt ON bt.id = b.block_type_id
              WHERE b.request_id = stp.stop_request_id AND bt.code = 'text'

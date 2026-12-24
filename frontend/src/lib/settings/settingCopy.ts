@@ -114,21 +114,11 @@ export const SETTING_COPY: Record<string, SettingCopy> = {
 	},
 	'steerer.retain_pass_verdicts': {
 		description: 'Keep verdicts that found nothing to correct, so the record holds every check.',
-		hint: 'Uses more storage. When off, the verifier also saves no Claude conversation to continue from.'
+		hint: 'Uses more storage.'
 	},
 	'steerer.session_note_limit': {
-		description:
-			'Most steering notes one session receives in the window below, from all steerers and the turn guard.',
+		description: 'Most steering notes one session receives in the window below, from all steerers.',
 		hint: 'The first note needs a need of medium or high; every later one needs high. At the limit no note is sent and no judge is called for that session until the window moves on.'
-	},
-	'steerer.verifier.input_budget': {
-		description: 'How much of the session the verifier sends to its model.',
-		hint: 'verifier-input-v1 caps each part and lists older tool calls as counts; v1-wide doubles most caps; uncapped sends everything and costs about fifteen times more per call. It only narrows what the enabled verifier sends.'
-	},
-	'steerer.intake_criteria.input_budget': {
-		description:
-			'How much of the operator’s ask history the acceptance criteria author sends to its model.',
-		hint: 'intake-criteria-input-v1 caps each ask, the list of asks and the project path, and says how many earlier asks it left out; uncapped sends every ask whole and costs more on a long session. It only narrows what the enabled author sends.'
 	},
 	'session_judge.reasoning_effort': {
 		description:
@@ -169,8 +159,7 @@ export const SETTING_COPY: Record<string, SettingCopy> = {
 		hint: BUDGET_SHARE_HINT
 	},
 	'llm.budget.eval.share_pct': {
-		description:
-			'Guaranteed share for offline evaluation runs and the turn guard’s shadow labeller.',
+		description: 'Guaranteed share for offline evaluation runs.',
 		hint: `${BUDGET_SHARE_HINT} At 0 evaluation uses only the unreserved pool; raise it for a measurement window and put it back afterwards.`
 	},
 	'llm.budget.decision.share_pct': {
@@ -179,7 +168,7 @@ export const SETTING_COPY: Record<string, SettingCopy> = {
 	},
 	'llm.budget.other.share_pct': {
 		description:
-			'Guaranteed share for other callers: operator assists, dry-runs and the correction classifier.',
+			'Guaranteed share for other callers: operator assists and the correction classifier.',
 		hint: BUDGET_SHARE_HINT
 	},
 	'llm.budget.side_call.share_pct': {
@@ -340,37 +329,15 @@ export const SETTING_COPY: Record<string, SettingCopy> = {
 		description: 'Raise an alarm when the live turn judge’s precision or recall drops.',
 		hint: 'Local SQL reading eval.rates. No traffic is changed and nothing leaves the machine.'
 	},
-	'steerer.turn_guard.max_calls_per_day': {
-		description:
-			'Most model calls the turn guard makes in a day starting 02:00 SAST, quorum calls included.',
-		hint: 'At the cap the open questions are recorded as daily_cap and left out of recall. Acts only while the turn_guard toggle is on.'
-	},
-	'steerer.turn_guard.label_live_passes': {
-		description: 'Also label live evaluations that passed, from the operator’s next message.',
-		hint: 'A treated fire is never labelled this way, because the nudge confounds the next message. Acts only while the turn_guard toggle is on.'
-	},
-	'steerer.turn_guard.fleet_seats': {
-		description: 'Judge fleet seats’ done claims and unbacked waits as well, behind holdback.',
-		hint: 'Relapse and authorised handback stay off for fleet seats. Acts only while the turn_guard toggle is on.'
-	},
-	'steerer.turn_guard.auto_demote': {
-		description:
-			'Move a live guard question back to shadow when its precision falls below its bar.',
-		hint: 'An hourly check also demotes on measured harm in the holdback arm, and a wake question to append after two weeks over the wrong-wake ceiling. Demotion only reduces traffic changes. Applies within a minute.'
-	},
-	'guard.calibration.input_mode': {
-		description:
-			'off leaves the guard’s call unchanged; live adds a calibration block to its input.',
-		hint: 'Switch on only after mike guard replay --calibration shows precision at least as good with the block. Applies within a minute.'
-	},
 	'guard.threshold.mode': {
 		description:
-			'off keeps each question’s static threshold; apply lets the daily pass set it from labelled bins.',
-		hint: 'Each threshold stays within its floor and the ceiling; every change is written to config.change_log.'
+			'off keeps the confidence threshold set on the monitor-over-sleep steerer; apply lets the daily pass set it from the steerer’s labelled notes.',
+		hint: 'The threshold stays between 0.6 and the ceiling; every change is written to config.change_log.'
 	},
 	'guard.threshold.steerer_bar': {
-		description: 'Precision bar for the verifier and monitor thresholds (Wilson lower bound).',
-		hint: 'Their confidence threshold rises to the lowest value that clears this bar. When none does, the pass records below_bar and keeps the threshold in force.'
+		description:
+			'Precision the monitor-over-sleep steerer’s notes must reach (Wilson lower bound).',
+		hint: 'Its confidence threshold rises to the lowest value that clears this bar. When none does, the pass records below_bar and keeps the threshold in force.'
 	},
 	'lesson_relations.enabled': {
 		description: 'Propose supersedes, refines, recurs and contradicts relations between lessons.',
@@ -448,15 +415,11 @@ export const SETTING_COPY: Record<string, SettingCopy> = {
 	},
 	'llm.local.api_key_env': {
 		description: 'Name of the environment variable holding the local server’s API key.',
-		hint: 'Read at call time. A missing or empty variable sends no key, which suits a llama-server started without --api-key.'
+		hint: 'Read at call time. A missing or empty variable sends no key, which suits a llama-server started without --api-key. The name must contain LLM or LLAMA and end in KEY or TOKEN.'
 	},
 	'decisions.daily_spend_ceiling_usd': {
 		description:
 			'Most Jev calls may cost in a day starting 02:00 SAST, in USD. Past it decisions are skipped. 0 means no limit.'
-	},
-	'decisions.criteria_source.mode': {
-		description:
-			'Jev picks which linked work threads the operator asked a session to do; only their criteria join its verifier.'
 	},
 	'judge_lessons.auto_promote_min_evidence': {
 		description:
@@ -471,10 +434,6 @@ export const SETTING_COPY: Record<string, SettingCopy> = {
 		description:
 			'Let the overnight worker adjust ranking settings when the day’s graded searches improve.',
 		hint: 'Each change is recorded as a setting with the source rerank_tuner.'
-	},
-	'semantic.relapse_evidence': {
-		description:
-			'record stores similar earlier corrections in the guard’s evaluation record; input also adds the best one to its prompt.'
 	},
 	'knowledge_embedding.budget_secs': {
 		description: 'Seconds one sweep keeps embedding before it rests.',
@@ -523,10 +482,6 @@ export const SETTING_COPY: Record<string, SettingCopy> = {
 		description: 'Hour from which the daily rollup runs: 3 is 05:00 SAST.',
 		hint: 'The number counts hours on the server clock, which is two hours behind SAST. 3 runs after the day’s turns have closed.'
 	},
-	'decisions.turn_guard.hold_below': {
-		description:
-			'Before sending a nudge the turn guard averages four answers about it. A nudge that scores below this is held back and not sent. In shadow mode it is sent anyway and marked as one that would have been held.'
-	},
 	'eval.alarm.label_mix.min_turns': {
 		description:
 			'Fewest judged real turns in the 7-day window before the label-mix alarm can fire.',
@@ -543,24 +498,8 @@ export const SETTING_COPY: Record<string, SettingCopy> = {
 		description:
 			'Kappa on the reaction axis below which the shadow bundle no longer agrees with the live one.'
 	},
-	'steerer.turn_guard.max_label_calls_per_day': {
-		description:
-			'Most labeller calls in a day starting 02:00 SAST, labelling shadow rows from the operator’s next message.',
-		hint: 'Acts only while the turn_guard toggle is on.'
-	},
-	'steerer.turn_guard.holdback_pct': {
-		description:
-			'Share of a live question’s would-fires withheld at random as the control arm. 0 turns measurement off.',
-		hint: 'Applies within a minute.'
-	},
-	'guard.threshold.weight.next_message': {
-		description:
-			'Weight of a label inferred from the operator’s next message. 1 counts it fully, 0 ignores it.',
-		hint: 'It is the weakest source because the next message may be about something else.'
-	},
 	'directives.proposer.sources': {
-		description:
-			'Sources the daily directive proposer runs: repeated_directive, confirmed_handback.'
+		description: 'Sources the daily directive proposer runs: repeated_directive.'
 	},
 	'lesson_relations.proposer_model': {
 		description:
@@ -604,7 +543,7 @@ export const SETTING_COPY: Record<string, SettingCopy> = {
 	},
 	'steerer.openrouter_api_key_env': {
 		description: 'Name of the environment variable holding the OpenRouter API key.',
-		hint: 'Set it in the proxy’s environment, then use Verify to confirm it is present and non-empty.'
+		hint: 'Set it in the proxy’s environment, then use Verify to confirm it is present and non-empty. The name must contain OPENROUTER and end in KEY or TOKEN.'
 	},
 	'eval.alarm.label_mix.min_chi2': {
 		description:

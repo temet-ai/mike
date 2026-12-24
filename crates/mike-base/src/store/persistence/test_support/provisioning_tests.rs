@@ -6,6 +6,10 @@ fn required_admin_url() -> anyhow::Result<Option<String>> {
     Ok(Some(admin_url))
 }
 
+async fn connect_single(url: &str) -> anyhow::Result<PgConnection> {
+    Ok(PgConnection::connect(url).await?)
+}
+
 fn unique_prefix(case: &str) -> String {
     format!(
         "claude_proxy_test_{case}_{}_",
@@ -13,24 +17,25 @@ fn unique_prefix(case: &str) -> String {
     )
 }
 
-async fn create_empty_db(admin_pool: &PgPool, name: &str) -> anyhow::Result<()> {
-    admin_pool
+async fn create_empty_db(admin: &mut PgConnection, name: &str) -> anyhow::Result<()> {
+    anyhow::ensure!(name.len() <= 63, "the server cuts {name} to 63 characters");
+    admin
         .execute(AssertSqlSafe(format!("CREATE DATABASE \"{name}\"")))
         .await?;
     Ok(())
 }
 
-async fn db_exists(admin_pool: &PgPool, name: &str) -> anyhow::Result<bool> {
+async fn db_exists(admin: &mut PgConnection, name: &str) -> anyhow::Result<bool> {
     Ok(
         sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1)")
             .bind(name)
-            .fetch_one(admin_pool)
+            .fetch_one(admin)
             .await?,
     )
 }
 
-async fn force_drop(admin_pool: &PgPool, name: &str) {
-    let _ = admin_pool
+async fn force_drop(admin: &mut PgConnection, name: &str) {
+    let _ = admin
         .execute(AssertSqlSafe(format!(
             "DROP DATABASE IF EXISTS \"{name}\" WITH (FORCE)"
         )))
@@ -78,12 +83,12 @@ async fn instance_guard_refuses_an_instance_hosting_the_marker_database() -> any
     let Some(admin_url) = required_admin_url()? else {
         return Ok(());
     };
-    let admin_pool = connect_single(&admin_url).await?;
+    let mut admin = connect_single(&admin_url).await?;
     let marker = format!("claude_proxy_test_marker_{}", uuid::Uuid::new_v4().simple());
-    create_empty_db(&admin_pool, &marker).await?;
-    let refused = refuse_instance_hosting(&admin_pool, &marker).await;
-    force_drop(&admin_pool, &marker).await;
-    admin_pool.close().await;
+    create_empty_db(&mut admin, &marker).await?;
+    let refused = refuse_instance_hosting(&mut admin, &marker).await;
+    force_drop(&mut admin, &marker).await;
+    admin.close().await?;
     let err = match refused {
         Ok(()) => anyhow::bail!("an instance hosting the marker database must be refused"),
         Err(e) => e,
@@ -97,10 +102,9 @@ async fn instance_guard_accepts_an_instance_without_the_marker_database() -> any
     let Some(admin_url) = required_admin_url()? else {
         return Ok(());
     };
-    let admin_pool = connect_single(&admin_url).await?;
-    refuse_instance_hosting(&admin_pool, "claude_proxy_test_no_such_marker").await?;
-    prepare_instance(&admin_pool, &admin_url).await?;
-    admin_pool.close().await;
+    let mut admin = connect_single(&admin_url).await?;
+    refuse_instance_hosting(&mut admin, "claude_proxy_test_no_such_marker").await?;
+    guard_against_capture_instance(&mut admin).await?;
     Ok(())
 }
 
@@ -109,14 +113,14 @@ async fn sweep_spares_a_database_created_inside_the_minimum_age() -> anyhow::Res
     let Some(admin_url) = required_admin_url()? else {
         return Ok(());
     };
-    let admin_pool = connect_single(&admin_url).await?;
+    let mut admin = connect_single(&admin_url).await?;
     let prefix = unique_prefix("fresh");
     let fresh = format!("{prefix}db");
-    create_empty_db(&admin_pool, &fresh).await?;
-    sweep_orphans(&admin_pool, &prefix, "unrelated_keep", 60).await?;
-    let survived = db_exists(&admin_pool, &fresh).await?;
-    force_drop(&admin_pool, &fresh).await;
-    admin_pool.close().await;
+    create_empty_db(&mut admin, &fresh).await?;
+    sweep_orphans(&mut admin, &prefix, "unrelated_keep", 60).await?;
+    let survived = db_exists(&mut admin, &fresh).await?;
+    force_drop(&mut admin, &fresh).await;
+    admin.close().await?;
     assert!(
         survived,
         "a database created seconds ago with no connection must survive a 60 minute sweep"
@@ -130,17 +134,17 @@ async fn sweep_spares_a_database_with_a_live_connection_even_when_old_enough() -
     let Some(admin_url) = required_admin_url()? else {
         return Ok(());
     };
-    let admin_pool = connect_single(&admin_url).await?;
+    let mut admin = connect_single(&admin_url).await?;
     let prefix = unique_prefix("live");
     let in_use = format!("{prefix}db");
-    create_empty_db(&admin_pool, &in_use).await?;
-    let user_pool = connect_single(&replace_db_name(&admin_url, &in_use)?).await?;
-    sqlx::query("SELECT 1").execute(&user_pool).await?;
-    sweep_orphans(&admin_pool, &prefix, "unrelated_keep", 0).await?;
-    let survived = db_exists(&admin_pool, &in_use).await?;
-    user_pool.close().await;
-    force_drop(&admin_pool, &in_use).await;
-    admin_pool.close().await;
+    create_empty_db(&mut admin, &in_use).await?;
+    let mut user = connect_single(&replace_db_name(&admin_url, &in_use)?).await?;
+    sqlx::query("SELECT 1").execute(&mut user).await?;
+    sweep_orphans(&mut admin, &prefix, "unrelated_keep", 0).await?;
+    let survived = db_exists(&mut admin, &in_use).await?;
+    user.close().await?;
+    force_drop(&mut admin, &in_use).await;
+    admin.close().await?;
     assert!(survived, "a database with a live connection must survive");
     Ok(())
 }
@@ -150,18 +154,18 @@ async fn sweep_spares_the_kept_run_database_and_drops_an_old_orphan() -> anyhow:
     let Some(admin_url) = required_admin_url()? else {
         return Ok(());
     };
-    let admin_pool = connect_single(&admin_url).await?;
+    let mut admin = connect_single(&admin_url).await?;
     let prefix = unique_prefix("orphan");
     let kept = format!("{prefix}kept");
-    let orphan = format!("{prefix}orphan");
-    create_empty_db(&admin_pool, &kept).await?;
-    create_empty_db(&admin_pool, &orphan).await?;
-    sweep_orphans(&admin_pool, &prefix, &kept, 0).await?;
-    let kept_survived = db_exists(&admin_pool, &kept).await?;
-    let orphan_survived = db_exists(&admin_pool, &orphan).await?;
-    force_drop(&admin_pool, &kept).await;
-    force_drop(&admin_pool, &orphan).await;
-    admin_pool.close().await;
+    let orphan = format!("{prefix}old");
+    create_empty_db(&mut admin, &kept).await?;
+    create_empty_db(&mut admin, &orphan).await?;
+    sweep_orphans(&mut admin, &prefix, &kept, 0).await?;
+    let kept_survived = db_exists(&mut admin, &kept).await?;
+    let orphan_survived = db_exists(&mut admin, &orphan).await?;
+    force_drop(&mut admin, &kept).await;
+    force_drop(&mut admin, &orphan).await;
+    admin.close().await?;
     assert!(kept_survived, "the kept run database must survive");
     assert!(
         !orphan_survived,
@@ -175,19 +179,78 @@ async fn sweep_leaves_databases_outside_its_prefix_alone() -> anyhow::Result<()>
     let Some(admin_url) = required_admin_url()? else {
         return Ok(());
     };
-    let admin_pool = connect_single(&admin_url).await?;
+    let mut admin = connect_single(&admin_url).await?;
     let other = unique_prefix("other");
     let mine = unique_prefix("mine");
     let bystander = format!("{other}db");
-    create_empty_db(&admin_pool, &bystander).await?;
-    sweep_orphans(&admin_pool, &mine, "unrelated_keep", 0).await?;
-    let survived = db_exists(&admin_pool, &bystander).await?;
-    force_drop(&admin_pool, &bystander).await;
-    admin_pool.close().await;
+    create_empty_db(&mut admin, &bystander).await?;
+    sweep_orphans(&mut admin, &mine, "unrelated_keep", 0).await?;
+    let survived = db_exists(&mut admin, &bystander).await?;
+    force_drop(&mut admin, &bystander).await;
+    admin.close().await?;
     assert!(
         survived,
         "a database outside the sweep prefix must not be touched"
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn finished_run_sweep_drops_only_runs_without_a_live_process() -> anyhow::Result<()> {
+    let Some(admin_url) = required_admin_url()? else {
+        return Ok(());
+    };
+    let mut admin = connect_single(&admin_url).await?;
+    let mut live_process = connect_single(&admin_url).await?;
+    let prefix = unique_prefix("runs");
+    let (mine, live, over) = (
+        format!("{prefix}mine"),
+        format!("{prefix}live"),
+        format!("{prefix}over"),
+    );
+    for name in [&mine, &live, &over] {
+        create_empty_db(&mut admin, name).await?;
+    }
+    mark_run_alive(&mut live_process, &live).await?;
+
+    sweep_finished_runs(&mut admin, &prefix, &mine).await?;
+    let after_one = [
+        db_exists(&mut admin, &mine).await?,
+        db_exists(&mut admin, &live).await?,
+        db_exists(&mut admin, &over).await?,
+    ];
+    live_process.close().await?;
+    sqlx::query("SELECT pg_advisory_lock($1, hashtext($2))")
+        .bind(RUN_ALIVE_KEY)
+        .bind(&live)
+        .execute(&mut admin)
+        .await?;
+    sweep_finished_runs(&mut admin, &prefix, &mine).await?;
+    let live_after_its_end = db_exists(&mut admin, &live).await?;
+    for name in [&mine, &live, &over] {
+        force_drop(&mut admin, name).await;
+    }
+    admin.close().await?;
+
+    assert_eq!(after_one, [true, true, false], "mine, live, over");
+    assert!(!live_after_its_end, "a run that has ended must be dropped");
+    Ok(())
+}
+
+#[tokio::test]
+async fn bootstrap_marks_its_run_alive_for_as_long_as_the_process_lives() -> anyhow::Result<()> {
+    let Some(test_db) = crate::store::persistence::test_support::TestDb::bootstrap().await? else {
+        return Ok(());
+    };
+    drop(test_db);
+    let mut other_run = connect_single(&super::super::requirements::admin_url()?).await?;
+    let called_finished: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock($1, hashtext($2))")
+        .bind(RUN_ALIVE_KEY)
+        .bind(run_db_name())
+        .fetch_one(&mut other_run)
+        .await?;
+    other_run.close().await?;
+    assert!(!called_finished);
     Ok(())
 }
 
@@ -202,18 +265,18 @@ async fn template_sweep_drops_an_old_unused_template_and_keeps_the_current_one()
     let Some(admin_url) = required_admin_url()? else {
         return Ok(());
     };
-    let admin_pool = connect_single(&admin_url).await?;
+    let mut admin = connect_single(&admin_url).await?;
     let prefix = unique_template_prefix("stale");
     let current = format!("{prefix}current");
     let stale = format!("{prefix}stale");
-    create_empty_db(&admin_pool, &current).await?;
-    create_empty_db(&admin_pool, &stale).await?;
-    sweep_stale_templates(&admin_pool, &prefix, &current, 0).await?;
-    let current_survived = db_exists(&admin_pool, &current).await?;
-    let stale_survived = db_exists(&admin_pool, &stale).await?;
-    force_drop(&admin_pool, &current).await;
-    force_drop(&admin_pool, &stale).await;
-    admin_pool.close().await;
+    create_empty_db(&mut admin, &current).await?;
+    create_empty_db(&mut admin, &stale).await?;
+    sweep_stale_templates(&mut admin, &prefix, &current, 0).await?;
+    let current_survived = db_exists(&mut admin, &current).await?;
+    let stale_survived = db_exists(&mut admin, &stale).await?;
+    force_drop(&mut admin, &current).await;
+    force_drop(&mut admin, &stale).await;
+    admin.close().await?;
     assert!(current_survived, "the current template must survive");
     assert!(
         !stale_survived,
@@ -227,14 +290,14 @@ async fn template_sweep_spares_a_template_younger_than_the_minimum_age() -> anyh
     let Some(admin_url) = required_admin_url()? else {
         return Ok(());
     };
-    let admin_pool = connect_single(&admin_url).await?;
+    let mut admin = connect_single(&admin_url).await?;
     let prefix = unique_template_prefix("young");
     let young = format!("{prefix}db");
-    create_empty_db(&admin_pool, &young).await?;
-    sweep_stale_templates(&admin_pool, &prefix, "unrelated_keep", 60).await?;
-    let survived = db_exists(&admin_pool, &young).await?;
-    force_drop(&admin_pool, &young).await;
-    admin_pool.close().await;
+    create_empty_db(&mut admin, &young).await?;
+    sweep_stale_templates(&mut admin, &prefix, "unrelated_keep", 60).await?;
+    let survived = db_exists(&mut admin, &young).await?;
+    force_drop(&mut admin, &young).await;
+    admin.close().await?;
     assert!(
         survived,
         "a template built seconds ago must survive a 60 minute sweep"
@@ -247,22 +310,22 @@ async fn template_sweep_drops_an_old_template_marked_ready() -> anyhow::Result<(
     let Some(admin_url) = required_admin_url()? else {
         return Ok(());
     };
-    let admin_pool = connect_single(&admin_url).await?;
+    let mut admin = connect_single(&admin_url).await?;
     let prefix = unique_template_prefix("ready");
     let stale = format!("{prefix}stale");
-    create_empty_db(&admin_pool, &stale).await?;
-    mark_template_ready(&admin_pool, &stale).await?;
-    sweep_stale_templates(&admin_pool, &prefix, "unrelated_keep", 0).await?;
-    let survived = db_exists(&admin_pool, &stale).await?;
+    create_empty_db(&mut admin, &stale).await?;
+    mark_template_ready(&mut admin, &stale, uuid::Uuid::new_v4()).await?;
+    sweep_stale_templates(&mut admin, &prefix, "unrelated_keep", 0).await?;
+    let survived = db_exists(&mut admin, &stale).await?;
     if survived {
-        admin_pool
+        admin
             .execute(AssertSqlSafe(format!(
                 "ALTER DATABASE \"{stale}\" IS_TEMPLATE false"
             )))
             .await?;
-        force_drop(&admin_pool, &stale).await;
+        force_drop(&mut admin, &stale).await;
     }
-    admin_pool.close().await;
+    admin.close().await?;
     assert!(
         !survived,
         "an old template marked ready must be unmarked and dropped"
@@ -275,10 +338,13 @@ async fn prepare_template_leaves_the_template_marked_ready() -> anyhow::Result<(
     let Some(admin_url) = required_admin_url()? else {
         return Ok(());
     };
-    let admin_pool = connect_single(&admin_url).await?;
-    prepare_instance(&admin_pool, &admin_url).await?;
-    let ready = template_is_ready(&admin_pool, template_db_name().await?).await?;
-    admin_pool.close().await;
+    let mut admin = connect_single(&admin_url).await?;
+    let host = crate::machine_identity::load_default().await?.machine_uuid;
+    prepare_template_db(&mut admin, &admin_url, host).await?;
+    let ready = ready_template(&mut admin, template_db_name()?)
+        .await?
+        .is_some();
+    admin.close().await?;
     assert!(
         ready,
         "a prepared template is marked ready so later test processes skip connecting to it"

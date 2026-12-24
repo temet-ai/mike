@@ -209,7 +209,6 @@ async fn the_seed_holds_every_check_with_its_thresholds_in_params() -> anyhow::R
             "setting_no_machine_can_run",
             "slow_queries",
             "stale_launches",
-            "steerers_evaluating",
             "steering_work_without_reader",
             "tool_contract_errors",
             "undelivered_mail",

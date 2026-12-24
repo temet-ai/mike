@@ -23,6 +23,7 @@
 		shellState,
 		toggleSessionsCollapsed
 	} from '$lib/stores/shellState.svelte';
+	import { projectNames } from '$lib/projectNames.svelte';
 
 	function isoForLabel(iso: string | null): string {
 		const d = parseIso(iso);
@@ -49,6 +50,7 @@
 	}
 
 	let { now }: Props = $props();
+	const uid = $props.id();
 
 	const sessionStore = getContext<SessionListStore>(SESSION_LIST_STORE_KEY);
 	const collapseStore = getContext<CollapseStore>(COLLAPSE_STORE_KEY);
@@ -129,23 +131,27 @@
 		{:else if sessions.length === 0 && loading}
 			<div class="p-4 text-center text-xs text-[var(--text-3)]">Loading…</div>
 		{:else}
-			{#each groups as group (group.project)}
+			{#each groups as group, index (group.project)}
 				{@const collapsed = isCollapsed(group.project)}
 				{@const projectPinned = isProjectPinned(group)}
+				{@const apart = projectNames.apart(group.project)}
 				<div class="project-group">
 					<div class="project-head-row">
-						<Tooltip text={group.project}>
+						<Tooltip text={projectNames.place(group.project) ?? group.name}>
 							{#snippet child({ props })}
 								<button
 									{...props}
 									type="button"
 									class="project-head"
 									aria-expanded={!collapsed}
-									aria-controls={`project-body-${group.project}`}
+									aria-controls={`${uid}-project-${index}`}
 									onclick={() => toggleGroup(group.project)}
 								>
 									<DisclosureMarker open={!collapsed} size={11} />
-									<span class="project-label">{group.project}</span>
+									<span class="project-label">
+										{group.name}
+										{#if apart !== null}<span class="project-place">{apart}</span>{/if}
+									</span>
 									<span class="project-count">{group.sessions.length}</span>
 								</button>
 							{/snippet}
@@ -175,7 +181,7 @@
 							: decorated.slice(0, UNPINNED_VISIBLE_CAP)}
 						{@const hiddenUnpinned = decorated.length - visibleDecorated.length}
 						{@const visibleSessions = visibleDecorated}
-						<div class="project-body" id={`project-body-${group.project}`}>
+						<div class="project-body" id={`${uid}-project-${index}`}>
 							{#each visibleSessions as entry (entry.s.id)}
 								{@const session = entry.s}
 								{@const status = entry.status}
@@ -335,8 +341,7 @@
 		display: flex;
 		align-items: center;
 	}
-	.project-head-row :global(.is-pinned),
-	.project-head-row > :last-child {
+	.project-head-row > :global(:last-child) {
 		flex-shrink: 0;
 		margin-right: 8px;
 	}
@@ -371,9 +376,12 @@
 	.project-label {
 		flex: 1 1 auto;
 		min-width: 0;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
+		overflow-wrap: anywhere;
+		text-align: start;
+	}
+	.project-place {
+		letter-spacing: normal;
+		text-transform: none;
 	}
 	.project-count {
 		flex-shrink: 0;

@@ -1,7 +1,7 @@
 use super::*;
 
 const FIGURE_SQL: &str = include_str!(
-    "../../store/persistence/migrations/20261231211200_session_figures_without_history.sql"
+    "../../store/persistence/migrations/20261231218000_supply_verdicts_on_quiet_sessions.sql"
 );
 
 fn figure_actor_array() -> Vec<String> {

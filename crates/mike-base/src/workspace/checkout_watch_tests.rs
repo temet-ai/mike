@@ -87,3 +87,21 @@ fn marks_carry_a_worktree_whose_parent_is_missing_or_wrong() {
         ]
     );
 }
+
+#[test]
+fn knowledge_project_declared_outside_the_checkout_is_not_used() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let (repo, other) = (dir.path().join("repo"), dir.path().join("other"));
+    let project = Uuid::new_v4();
+    std::fs::create_dir_all(repo.join(".mike"))?;
+    std::fs::create_dir_all(&other)?;
+    let text = format!("{{\"project_uuid\": \"{project}\"}}");
+    std::fs::write(other.join("knowledge.json"), &text)?;
+    let config = repo.join(".mike/knowledge.json");
+    std::os::unix::fs::symlink(other.join("knowledge.json"), &config)?;
+    assert_eq!(super::knowledge_project(&repo), None);
+    std::fs::remove_file(&config)?;
+    std::fs::write(&config, &text)?;
+    assert_eq!(super::knowledge_project(&repo), Some(project));
+    Ok(())
+}

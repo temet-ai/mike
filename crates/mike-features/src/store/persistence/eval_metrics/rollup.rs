@@ -2,9 +2,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use sqlx::PgConnection;
 
 use super::super::PersistError;
-use super::{
-    sql_accuracy, sql_base_rate, sql_guard_calibration, sql_label_mix, sql_steer_calibration,
-};
+use super::{sql_accuracy, sql_base_rate, sql_label_mix, sql_steer_calibration};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RollupCtx {
@@ -20,7 +18,6 @@ pub enum Family {
     LabelMix,
     BaseRate,
     SteerCalibration,
-    GuardCalibration,
 }
 
 impl Family {
@@ -30,7 +27,6 @@ impl Family {
             Self::LabelMix => "label_mix",
             Self::BaseRate => "base_rate",
             Self::SteerCalibration => "steer_calibration",
-            Self::GuardCalibration => "guard_calibration",
         }
     }
 }
@@ -40,7 +36,6 @@ pub const FAMILIES: &[Family] = &[
     Family::LabelMix,
     Family::BaseRate,
     Family::SteerCalibration,
-    Family::GuardCalibration,
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -70,7 +65,6 @@ async fn run_family(
         Family::LabelMix => sql_label_mix::insert(conn, ctx).await,
         Family::BaseRate => sql_base_rate::insert(conn, ctx).await,
         Family::SteerCalibration => sql_steer_calibration::insert(conn, ctx).await,
-        Family::GuardCalibration => sql_guard_calibration::insert(conn, ctx).await,
     }
 }
 

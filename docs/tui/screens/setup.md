@@ -2,7 +2,7 @@
 title: mike TUI — Setup screen spec
 status: active
 created: 2026-07-20
-updated: 2026-11-06
+updated: 2026-12-22
 summary: Layout, data sources, states, and keymap for all ten steps of the guided Setup flow — the terminal step chooses and live-validates the backend `mike spawn` launches into.
 ---
 
@@ -168,7 +168,7 @@ and everything stays at its default.
 |---|---|
 | watch-only | mike records and shows the traffic and changes none of it. Every switch that rewrites a request or sends captured text to another service is off; the rest keep their defaults. |
 | recommended | Watch only, plus recall, lessons and reminders — notes added to what Claude Code sends to Anthropic, built on this machine; nothing leaves it for them. |
-| everything | All switches on the settings page, including the ones that send captured text to OpenRouter (steerers, turn judge, session judge, lesson proposer, turn guard) and the ones that rewrite requests and responses. The ones that call a model do nothing until a provider is set up in the next steps. |
+| everything | All switches on the settings page, including the ones that send captured text to OpenRouter (steerers, turn judge, session judge, lesson proposer) and the ones that rewrite requests and responses. The ones that call a model do nothing until a provider is set up in the next steps. |
 
 **Tests.** `setup/tests/features_tests.rs`.
 

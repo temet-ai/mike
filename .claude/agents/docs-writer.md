@@ -13,7 +13,8 @@ every claim comes from a file you read in this session, cited by its repository 
 - The request pipeline's stages, in order: `STAGE_ORDER` in `crates/mike-features/src/pipeline/mod.rs`.
   The steerer drain (`steerer/stage/mod.rs`) and `weasel_intercept/` run outside that list.
 - Inspect routes: `crates/mike/src/api/manifest/*.rs` (method, path, coverage reason) and the
-  handler named in each module's `register`.
+  handler named in each module's `register`; a part's routes, settings, toggles and jobs: its
+  `part.rs` (`crates/mike/src/parts.rs` lists the parts).
 - What a commit did: `git show --stat <sha>`, then the files it lists.
 - What a fleet task reported, when a doc is filled from one: `list_fleet_results` and
   `what_changed`. Write a row as pending until its report has landed.

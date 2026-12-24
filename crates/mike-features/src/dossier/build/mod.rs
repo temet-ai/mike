@@ -34,6 +34,7 @@ const UPSERT_CHUNK: usize = 500;
 pub struct BuildConfig {
     pub settle: Duration,
     pub decisions: Option<crate::llm::decisions::env::DecisionEnv>,
+    pub finish_checks_since: DateTime<Utc>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -47,6 +48,7 @@ pub struct BuildReport {
     pub stamped: u64,
     pub entries: crate::dossier::entries::EntriesReport,
     pub steering_facts: u64,
+    pub finish_checks: u64,
 }
 
 impl BuildReport {
@@ -64,6 +66,7 @@ impl BuildReport {
         self.stamped += other.stamped;
         self.entries.absorb(&other.entries);
         self.steering_facts += other.steering_facts;
+        self.finish_checks += other.finish_checks;
     }
 }
 
@@ -196,7 +199,11 @@ pub async fn build_sessions(
         report.inserted += outcome.inserted;
         report.updated += outcome.updated;
         report.reclassified += outcome.reclassified;
+        let rebuilt: Vec<i64> = chunk.iter().map(|row| row.operator_turn_id).collect();
+        crate::dossier::entries::realign_promises(persist, &rebuilt).await?;
     }
+    report.finish_checks =
+        crate::finish_checks::record(persist, session_ids, cfg.finish_checks_since, true).await?;
     report.stamped = persist
         .dossier()
         .stamp_turn_facts_built_at(&plan.unchanged_turn_ids, now)

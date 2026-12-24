@@ -17,7 +17,7 @@ const fn client_serves(key: &'static str) -> ToggleMeta {
     }
 }
 
-pub static TOGGLE_META: &[ToggleMeta] = &[
+pub static BASE_TOGGLES: &[ToggleMeta] = &[
     ToggleMeta {
         key: "agent_lessons",
         scope: ToggleScope::Session,
@@ -191,11 +191,6 @@ pub static TOGGLE_META: &[ToggleMeta] = &[
     },
     ToggleMeta {
         key: "steerer",
-        scope: ToggleScope::Global,
-        applies: ToggleApplies::Immediate,
-    },
-    ToggleMeta {
-        key: "turn_guard",
         scope: ToggleScope::Global,
         applies: ToggleApplies::Immediate,
     },

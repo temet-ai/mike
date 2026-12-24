@@ -3,9 +3,15 @@ use crate::store::persistence::lessons_repo::LessonsPersist as _;
 #[path = "actor_tests.rs"]
 mod actor_tests;
 #[cfg(test)]
+mod admission_tests;
+#[cfg(test)]
+mod backlog_tests;
+#[cfg(test)]
 mod completion_tests;
 mod deferred;
 mod evaluation;
+#[cfg(test)]
+mod fallback_tests;
 pub mod jev;
 #[cfg(test)]
 mod launcher_turn_tests;
@@ -27,6 +33,11 @@ mod span_text_tests;
 mod state_memos;
 #[cfg(test)]
 mod tests;
+mod thread_call;
+#[cfg(test)]
+mod thread_call_tests;
+mod topic_use;
+mod use_fit;
 #[cfg(test)]
 mod window_tests;
 
@@ -41,7 +52,7 @@ use crate::lessons_settings::meta_memory_loop::SUPPLY_VERDICT_PROMPT_KEY;
 use crate::llm::decisions::point::Decider;
 use crate::llm::{LlmCallContext, LlmError, LlmRole, OpenRouterClient};
 use crate::memory_workers::{SUPPLY_VERDICT, Skip};
-use crate::session_state::actors::{self, DAY, Inputs, PEOPLE_AND_SEATS, Policy};
+use crate::session_state::actors::{self, Inputs, PEOPLE_AND_SEATS, Policy};
 use crate::settings::memory_prompts::text_from_rows;
 use crate::state::AppState;
 use crate::store::persistence::PersistHandle;
@@ -54,7 +65,7 @@ use prompt::{Answer, SYSTEM, schema};
 pub use result::Pass;
 use result::write_result;
 
-pub static POLICY: Policy = Policy::new("supply_verdict", PEOPLE_AND_SEATS).within(DAY);
+pub static POLICY: Policy = Policy::new("supply_verdict", PEOPLE_AND_SEATS);
 
 const LEASE_ROLE: &crate::worker_roles::RoleSpec = &crate::worker_roles::SUPPLY_VERDICT;
 const TICK_INTERVAL: Duration = Duration::from_secs(600);
@@ -74,6 +85,7 @@ pub fn seed_from_newest_verdict(
     ))
 }
 pub const LIVE_BATCH_LIMIT: i64 = 25;
+const SCREEN_ROUNDS: usize = 4;
 pub const HISTORY_BATCH_LIMIT: i64 = 5;
 const LOOKBACK_DAYS: i64 = 14;
 const SETTLE_MINUTES: i64 = 30;
@@ -94,6 +106,8 @@ pub enum JudgeError {
     #[error("{0}")]
     RateLimited(String),
     #[error("{0}")]
+    SessionAtCap(String),
+    #[error("{0}")]
     Failed(String),
 }
 
@@ -105,7 +119,9 @@ impl From<String> for JudgeError {
 
 impl From<LlmError> for JudgeError {
     fn from(error: LlmError) -> Self {
-        if error.is_refusal() {
+        if matches!(error, LlmError::SessionCapReached { .. }) {
+            Self::SessionAtCap(error.to_string())
+        } else if error.is_refusal() {
             Self::RateLimited(error.to_string())
         } else {
             Self::Failed(error.to_string())
@@ -197,9 +213,19 @@ pub fn spawn_supply_verdict(state: &AppState) {
 }
 
 pub async fn run_tick(state: &AppState, persist: &PersistHandle, now: DateTime<Utc>) -> Tick {
-    let mut tick = gated_tick(state, persist, now).await;
+    let tick = gated_tick(state, persist, now).await;
+    finish(state, persist, tick, (now, DueReason::Scheduled)).await
+}
+
+async fn finish(
+    state: &AppState,
+    persist: &PersistHandle,
+    mut tick: Tick,
+    (now, due): (DateTime<Utc>, DueReason),
+) -> Tick {
     situations::refresh(&state.embedding_service(), persist, &mut tick).await;
-    record(persist, &tick, DueReason::Scheduled).await;
+    use_fit::refresh(persist, &mut tick, now).await;
+    record(persist, &tick, due).await;
     tick
 }
 
@@ -231,16 +257,14 @@ async fn gated_tick(state: &AppState, persist: &PersistHandle, now: DateTime<Utc
 }
 
 pub async fn run_now(state: &AppState, persist: &PersistHandle, now: DateTime<Utc>) -> Tick {
-    let mut tick = if state.in_force.toggles().judge_lessons {
+    let tick = if state.in_force.toggles().judge_lessons {
         let decider = state.decision_env().and_then(|env| env.decider(jev::POINT));
         let settings = ProposerSettings::load(persist).await;
         judge_with_model(state, persist, settings, decider, now).await
     } else {
         Tick::Off
     };
-    situations::refresh(&state.embedding_service(), persist, &mut tick).await;
-    record(persist, &tick, DueReason::Manual).await;
-    tick
+    finish(state, persist, tick, (now, DueReason::Manual)).await
 }
 
 pub fn skip_of(tick: Tick) -> Result<Pass, Skip> {
@@ -350,34 +374,38 @@ async fn ready_items(
     judge: &impl SupplyJudge,
     now: DateTime<Utc>,
 ) -> Result<Vec<PendingVerdict>, crate::store::persistence::PersistError> {
-    let sessions =
-        PendingSessions::of(POLICY.kinds, now - policy_window()).for_judgment(judge.rubric(), now);
-    let items = persist
-        .lessons()
-        .supplied_items_pending_verdict(
-            LIVE_BATCH_LIMIT,
-            now - chrono::Duration::days(LOOKBACK_DAYS),
-            now - chrono::Duration::minutes(SETTLE_MINUTES),
-            &sessions,
-        )
-        .await?;
-    Ok(screened(persist, items).await)
+    let mut sessions = PendingSessions::of(POLICY.kinds).for_judgment(judge.rubric(), now);
+    let mut ready = Vec::new();
+    for _ in 0..SCREEN_ROUNDS {
+        let items = persist
+            .lessons()
+            .supplied_items_pending_verdict(
+                LIVE_BATCH_LIMIT,
+                now - chrono::Duration::days(LOOKBACK_DAYS),
+                now - chrono::Duration::minutes(SETTLE_MINUTES),
+                &sessions,
+            )
+            .await?;
+        let (acted_on, left_alone) = screened(persist, items).await;
+        ready = acted_on;
+        if left_alone.is_empty() {
+            break;
+        }
+        sessions.left_alone.extend(left_alone);
+    }
+    Ok(ready)
 }
 
-fn policy_window() -> chrono::Duration {
-    POLICY
-        .window
-        .and_then(|window| chrono::Duration::from_std(window).ok())
-        .unwrap_or(chrono::Duration::days(1))
-}
-
-async fn screened(persist: &PersistHandle, items: Vec<PendingVerdict>) -> Vec<PendingVerdict> {
+async fn screened(
+    persist: &PersistHandle,
+    items: Vec<PendingVerdict>,
+) -> (Vec<PendingVerdict>, Vec<i64>) {
     let sessions: Vec<i64> = items.iter().map(|item| item.session_id).collect();
     let screen = actors::screen(persist, &POLICY, Inputs::with_cap(i64::MAX), &sessions).await;
-    items
+    let (acted_on, left): (Vec<_>, Vec<_>) = items
         .into_iter()
-        .filter(|item| screen.acts(item.session_id))
-        .collect()
+        .partition(|item| screen.acts(item.session_id));
+    (acted_on, left.iter().map(|item| item.session_id).collect())
 }
 
 pub async fn judge_batch(

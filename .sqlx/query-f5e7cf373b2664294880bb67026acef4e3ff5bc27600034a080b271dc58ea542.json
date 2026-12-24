@@ -1,0 +1,66 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH programs AS (\n                       SELECT s.id, s.launcher, s.first_seen,\n                              COALESCE(NULLIF(btrim(s.launched_for ->> 'role'), ''),\n                                       NULLIF(btrim(s.launched_for ->> 'stage'), '')) AS stage\n                         FROM sessions.sessions s\n                        WHERE s.launcher = ANY($4)\n                          AND ($3::text IS NULL OR s.launcher = $3)),\n                   said AS (\n                       SELECT date_trunc('week', i.created_at AT TIME ZONE 'UTC')::date AS week,\n                              p.launcher, p.stage, COALESCE(i.kind, 'unclassified') AS kind,\n                              count(*) AS n\n                         FROM memory.interjections i\n                         JOIN programs p ON p.id = i.session_id\n                        WHERE ($1::timestamptz IS NULL OR i.created_at >= $1)\n                          AND ($2::timestamptz IS NULL OR i.created_at < $2)\n                        GROUP BY 1, 2, 3, 4),\n                   started AS (\n                       SELECT date_trunc('week', p.first_seen AT TIME ZONE 'UTC')::date AS week,\n                              p.launcher, p.stage, count(*) AS n\n                         FROM programs p\n                        GROUP BY 1, 2, 3)\n                   SELECT said.week AS \"week!\", said.launcher AS \"launcher!\", said.stage,\n                          said.kind AS \"kind!\", said.n AS \"count!\", COALESCE(started.n, 0) AS \"sessions!\"\n                     FROM said\n                     LEFT JOIN started ON started.week = said.week\n                                      AND started.launcher = said.launcher\n                                      AND started.stage IS NOT DISTINCT FROM said.stage\n                    ORDER BY said.week DESC, said.launcher, said.stage NULLS LAST, said.kind",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "week!",
+        "type_info": "Date",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "launcher!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "launcher"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "stage",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "kind!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "sessions!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Timestamptz",
+        "Timestamptz",
+        "Text",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null,
+      true,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "f5e7cf373b2664294880bb67026acef4e3ff5bc27600034a080b271dc58ea542"
+}

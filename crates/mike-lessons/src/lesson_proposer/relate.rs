@@ -7,6 +7,7 @@ use super::placement::{self, Home, Placement, PlacementAnswer};
 use super::prompt::write_guidance;
 use crate::lesson_shape::assess;
 use crate::llm::{CallUsage, LlmError, OpenRouterClient};
+use crate::store::persistence::lessons::proposals::ProposalSource;
 use crate::store::persistence::lessons::write_time::{NeighbourLesson, PlannedRelation};
 use crate::store::persistence::project_knowledge::GuidanceRow;
 
@@ -99,7 +100,7 @@ impl WriteTimeVerdict {
 }
 
 pub struct NewLessonContext {
-    pub verdict_id: i64,
+    pub source: ProposalSource,
     pub source_turn_id: i64,
     pub max_chars: usize,
 }
@@ -189,7 +190,8 @@ fn planned(
         rationale: reason.to_owned(),
         evidence: json!({
             "decision": relation.code(),
-            "verdict_id": context.verdict_id,
+            "verdict_id": context.source.verdict_id(),
+            "interjection_id": context.source.interjection_id(),
             "new_source_turn_id": context.source_turn_id,
             "first_seen_at": neighbour.created_at,
             "related": {

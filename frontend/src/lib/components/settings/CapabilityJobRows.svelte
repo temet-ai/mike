@@ -51,6 +51,7 @@
 
 	const STATUS_TEXT = {
 		failing: 'Failing',
+		alarm: 'Raised an alarm',
 		ok: 'Succeeded',
 		elsewhere: 'Runs elsewhere',
 		not_admitted: 'Not admitted',
@@ -141,7 +142,11 @@
 						<DisclosureMarker open={jobOpen[job.name] === true} size={12} />
 						{job.name}
 					</span>
-					<span class="cj-value cj-status" class:cj-stale={job.status === 'failing'}>
+					<span
+						class="cj-value cj-status"
+						class:cj-stale={job.status === 'alarm'}
+						class:cj-failing={job.status === 'failing'}
+					>
 						{STATUS_TEXT[job.status]}
 					</span>
 					<span class="cj-value cj-time">
@@ -149,7 +154,17 @@
 					</span>
 				</button>
 				{#if jobOpen[job.name]}
-					<p class="cj-raw">{localiseUtc(job.text)}</p>
+					{#each job.alarms as alarm, i (i)}
+						<p class="cj-raw" data-slot="capability-job-alarm">
+							{#if alarm.about}
+								<a class="cj-link" href={alarm.about.href}>{alarm.text}</a>
+							{:else}
+								{alarm.text}
+							{/if}
+						</p>
+					{:else}
+						<p class="cj-raw">{localiseUtc(job.text)}</p>
+					{/each}
 					{#if job.status === 'failing' && job.fix}
 						<p class="cj-fix">
 							<span class="cj-fix-lead">Fix:</span>
@@ -259,6 +274,9 @@
 	.cj-stale {
 		color: var(--status-warning-fg);
 	}
+	.cj-failing {
+		color: var(--status-danger-fg);
+	}
 	.cj-raw {
 		margin: 0;
 		padding: var(--space-2) 0 var(--space-2) var(--space-4);
@@ -267,6 +285,11 @@
 		color: var(--text-2);
 		line-height: 1.55;
 		overflow-wrap: anywhere;
+	}
+	.cj-link {
+		color: inherit;
+		text-decoration: underline;
+		text-underline-offset: 2px;
 	}
 	.cj-fix {
 		margin: 0;

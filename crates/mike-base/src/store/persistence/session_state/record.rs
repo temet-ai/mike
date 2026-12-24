@@ -56,23 +56,6 @@ impl PersistHandle {
             None => Ok(false),
         }
     }
-
-    pub async fn end_session_by_uuid(
-        tx: &mut Transaction<'_, Postgres>,
-        session_uuid: uuid::Uuid,
-        reason: EndReason,
-    ) -> Result<bool, PersistError> {
-        let session_id = sqlx::query_scalar!(
-            "SELECT id FROM sessions.sessions WHERE session_uuid = $1",
-            session_uuid,
-        )
-        .fetch_optional(&mut **tx)
-        .await?;
-        match session_id {
-            Some(id) => Self::end_session(tx, id, reason).await,
-            None => Ok(false),
-        }
-    }
 }
 
 async fn reopen_runtime_end(

@@ -111,8 +111,6 @@ async fn launch_lifecycle_round_trips_every_column_and_lists_newest_first() -> a
     launch_db
         .record_launch_opened(id, &opened_surface())
         .await?;
-    assert_eq!(launch_db.count_open_launches("herdr").await?, 1);
-    assert_eq!(launch_db.count_open_launches("tmux").await?, 0);
 
     let stderr = StderrCapture::capture("warning: something\n");
     launch_db
@@ -147,7 +145,6 @@ async fn launch_lifecycle_round_trips_every_column_and_lists_newest_first() -> a
     assert!(closed.closed_at.is_some());
     assert_eq!(closed.close_reason.as_deref(), Some("kill"));
     assert_eq!(closed.close_process_exited, Some(true));
-    assert_eq!(launch_db.count_open_launches("herdr").await?, 0);
     assert!(
         launch_db
             .list_launches(&LaunchListFilter {

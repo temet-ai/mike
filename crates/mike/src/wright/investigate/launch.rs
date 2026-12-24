@@ -13,7 +13,6 @@ use super::home::{self, HomeInputs, RunDir};
 use super::relay::{RelayServer, RelayTargets};
 use super::sandbox::{self, SandboxPlan, WorkAccess};
 use super::{RunMode, RunRequest, conversation_file, login, slot};
-use crate::llm::claude::thread::Thread;
 
 pub(crate) struct Launched {
     pub(crate) child: Child,
@@ -33,9 +32,13 @@ fn resume_args(req: &RunRequest) -> Vec<String> {
     let Some(resume) = &req.resume else {
         return Vec::new();
     };
-    let mut args = Thread::From(&resume.session.to_string()).args();
-    args.extend(["--model".to_owned(), resume.model.clone()]);
-    args
+    vec![
+        "--resume".to_owned(),
+        resume.session.to_string(),
+        "--fork-session".to_owned(),
+        "--model".to_owned(),
+        resume.model.clone(),
+    ]
 }
 
 pub(crate) fn claude_args(req: &RunRequest, session: Uuid) -> Vec<OsString> {

@@ -18,7 +18,7 @@
 		const canvas = within(canvasElement);
 		await expect(canvas.getByText(/Fewer corrections:/)).toBeInTheDocument();
 		await expect(canvas.getByText(/27% of 96 turns/)).toBeInTheDocument();
-		await expect(canvas.getByText(/30-turn read point/)).toBeInTheDocument();
+		await expect(canvas.getByText(/20-turn read point/)).toBeInTheDocument();
 		await expect(canvas.getByText(/3–19/)).toBeInTheDocument();
 	}}
 />

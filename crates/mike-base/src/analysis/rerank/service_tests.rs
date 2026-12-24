@@ -30,18 +30,12 @@ fn loading_body() -> serde_json::Value {
     json!({"error": {"code": 503, "message": "Loading model", "type": "unavailable_error"}})
 }
 
-fn refused_url() -> anyhow::Result<String> {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
-    let addr = listener.local_addr()?;
-    drop(listener);
-    Ok(format!("http://{addr}"))
-}
+const REFUSED_URL: &str = "http://127.0.0.1:1";
 
 #[test]
 fn default_config_is_disabled_with_the_planned_values() {
     let config = RerankConfig::default();
     assert!(!config.enabled);
-    assert!(!config.tuning_enabled);
     assert_eq!(config.model, "bge-reranker-v2-m3");
     assert_eq!(config.timeout_ms, 800);
     assert_eq!(config.candidates, 50);
@@ -281,7 +275,7 @@ async fn rerank_when_the_body_is_not_json_returns_parse_error() -> anyhow::Resul
 
 #[tokio::test]
 async fn rerank_when_nothing_listens_returns_http_error_naming_the_url() -> anyhow::Result<()> {
-    let url = refused_url()?;
+    let url = REFUSED_URL.to_owned();
     let service = RerankService::new(&enabled(&url));
 
     let outcome = service.rerank("query", &documents(2), allow_all).await;
@@ -291,6 +285,19 @@ async fn rerank_when_nothing_listens_returns_http_error_naming_the_url() -> anyh
         "{outcome:?}"
     );
     Ok(())
+}
+
+#[tokio::test]
+async fn rerank_address_with_credentials_shows_none_of_them() {
+    let url = REFUSED_URL.replace("://", "://ada:se-cret@");
+    let service = RerankService::new(&enabled(&url));
+
+    let failed = service.rerank("query", &documents(2), allow_all).await;
+    let refused = service.rerank("query", &documents(2), |_| false).await;
+    let health = service.health().await;
+
+    let shown = format!("{failed:?} {refused:?} {health:?} {:?}", service.status());
+    assert!(!shown.contains("se-cret"), "{shown}");
 }
 
 #[tokio::test]
@@ -345,7 +352,7 @@ async fn health_when_server_answers_503_for_another_reason_is_unavailable() -> a
 
 #[tokio::test]
 async fn health_when_nothing_listens_is_unavailable_and_names_the_url() -> anyhow::Result<()> {
-    let url = refused_url()?;
+    let url = REFUSED_URL.to_owned();
     let service = RerankService::new(&enabled(&url));
 
     let health = service.health().await;

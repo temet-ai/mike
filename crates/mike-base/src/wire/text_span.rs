@@ -32,3 +32,23 @@ pub fn parse_spans(value: &Value) -> Vec<TextSpan> {
         })
         .collect()
 }
+
+pub fn conversation_ranges(total: usize, spans: &[TextSpan]) -> Vec<(usize, usize)> {
+    let mut ranges = Vec::new();
+    let mut from = 0;
+    for side in spans.iter().filter(|span| span.is_sidecar()) {
+        let start = side.start.min(total);
+        if start > from {
+            ranges.push((from, start));
+        }
+        from = from.max(side.end);
+    }
+    if from < total {
+        ranges.push((from, total));
+    }
+    ranges
+}
+
+#[cfg(test)]
+#[path = "text_span_tests.rs"]
+mod tests;

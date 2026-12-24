@@ -38,11 +38,13 @@
 		const legendButtons = Array.from(
 			canvasElement.querySelectorAll('.legend-filter__entry')
 		) as HTMLButtonElement[];
-		await expect(legendButtons.some((b) => b.textContent?.includes('verifier'))).toBe(true);
-		await expect(legendButtons.some((b) => b.textContent?.includes('Turn judge'))).toBe(true);
-		await expect(legendButtons.some((b) => b.textContent?.includes('Steerer · verifier'))).toBe(
-			false
+		await expect(legendButtons.some((b) => b.textContent?.includes('monitor-over-sleep'))).toBe(
+			true
 		);
+		await expect(legendButtons.some((b) => b.textContent?.includes('Turn judge'))).toBe(true);
+		await expect(
+			legendButtons.some((b) => b.textContent?.includes('Steerer · monitor-over-sleep'))
+		).toBe(false);
 
 		const cols = canvasElement.querySelectorAll('.sc-col');
 		await expect(cols.length).toBe(7);
@@ -55,17 +57,17 @@
 		);
 		await expect(groupLabels).toContain('Steerers');
 		await expect(groupLabels).toContain('Turn judge');
-		await expect(firstOpen.textContent).toContain('verifier');
-		await expect(firstOpen.textContent).not.toContain('Steerer · verifier');
+		await expect(firstOpen.textContent).toContain('monitor-over-sleep');
+		await expect(firstOpen.textContent).not.toContain('Steerer · monitor-over-sleep');
 
-		const verifierToggle = legendButtons.find((b) => b.textContent?.includes('verifier'));
-		await expect(verifierToggle).toBeTruthy();
-		await userEvent.click(verifierToggle as HTMLButtonElement);
-		await waitFor(() => expect(verifierToggle?.getAttribute('aria-pressed')).toBe('false'));
+		const monitorToggle = legendButtons.find((b) => b.textContent?.includes('monitor-over-sleep'));
+		await expect(monitorToggle).toBeTruthy();
+		await userEvent.click(monitorToggle as HTMLButtonElement);
+		await waitFor(() => expect(monitorToggle?.getAttribute('aria-pressed')).toBe('false'));
 
 		await userEvent.unhover(lastCol);
 		const reopened = await openTooltip(lastCol);
-		await expect(reopened.textContent).not.toContain('verifier');
+		await expect(reopened.textContent).not.toContain('monitor-over-sleep');
 		await expect(reopened.textContent).toContain('Turn judge');
 	}}
 />

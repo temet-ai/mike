@@ -67,10 +67,6 @@ export interface SessionSteeringRow {
 	reverted_at: string | null;
 	revert_reason: string | null;
 	created_at: string;
-	delivery_channel?: 'append' | 'wake' | null;
-	deliver_after?: string | null;
-	wake_state?: string | null;
-	delivered_request_id?: number | null;
 	evaluation_uuid?: string | null;
 }
 
@@ -102,30 +98,6 @@ export interface SessionSteeringParams {
 }
 
 const SESSION_STEERING_MAX_LIMIT = 500;
-
-export interface PrecheckVerdict {
-	send: boolean;
-	score: number;
-	why: string;
-}
-
-export interface Precheck {
-	record_id: number | null;
-	question_set: string;
-	answers: Record<string, number>;
-	refusals: number;
-	verdict: PrecheckVerdict;
-	fail_open: boolean;
-	error: string | null;
-}
-
-export interface ChangedFileFact {
-	path: string;
-	kind: string;
-	added: number;
-	removed: number;
-	committed: boolean | null;
-}
 
 export interface SessionEvaluationRow {
 	id: number;
@@ -177,20 +149,31 @@ export async function getSessionEvaluations(
 	});
 }
 
-export function precheckOf(evaluation: SessionEvaluationRow | null): Precheck | null {
-	const raw = evaluation?.verdict_json?.['precheck'];
-	if (typeof raw !== 'object' || raw === null) return null;
-	return raw as Precheck;
+async function send<T>(method: string, path: string, body?: unknown): Promise<T> {
+	const res = await fetch(path, {
+		method,
+		headers: { accept: 'application/json', 'content-type': 'application/json' },
+		body: body === undefined ? undefined : JSON.stringify(body)
+	});
+	if (!res.ok) {
+		let message = `${method} ${path} failed: ${res.status} ${res.statusText}`;
+		try {
+			const parsed = (await res.json()) as { error?: string };
+			if (parsed.error) message = parsed.error;
+		} catch {
+			message = `${method} ${path} failed: ${res.status}`;
+		}
+		throw new ApiError(message, res.status, path);
+	}
+	return (await res.json()) as T;
 }
 
-export function changedFilesOf(evaluation: SessionEvaluationRow | null): ChangedFileFact[] {
-	const facts = evaluation?.verdict_json?.['facts'] as
-		{ observation?: { changed?: ChangedFileFact[] } } | undefined;
-	return facts?.observation?.changed ?? [];
-}
-
-export function isHeldEvaluation(evaluation: SessionEvaluationRow): boolean {
-	return precheckOf(evaluation)?.verdict.send === false;
+export function labelEvaluation(
+	uuid: string,
+	label: 'right' | 'wrong',
+	note?: string
+): Promise<unknown> {
+	return send('POST', `/api/steering/evaluations/${uuid}/label`, { label, note });
 }
 
 export async function getSteeredRequest(requestId: number): Promise<SteeredRequestRow | null> {
@@ -379,28 +362,6 @@ export async function revertIntervention(
 		throw new ApiError(`PATCH ${path} failed: ${res.status} ${res.statusText}`, res.status, path);
 	}
 	void invalidateApiCache('/api/sessions');
-}
-
-export interface VerifierCounts {
-	fired: number;
-	delivered: number;
-	/** Live evaluations run; absent from servers older than this field. */
-	evaluated?: number;
-}
-
-export async function getVerifierCounts(sessionId: string): Promise<VerifierCounts | null> {
-	const path = `/api/sessions/${encodeURIComponent(sessionId)}/verifier-counts`;
-	try {
-		const res = await fetch(path, { headers: { accept: 'application/json' } });
-		if (res.status === 404) return null;
-		if (!res.ok) {
-			throw new ApiError(`GET ${path} failed: ${res.status} ${res.statusText}`, res.status, path);
-		}
-		return (await res.json()) as VerifierCounts;
-	} catch (err) {
-		if (err instanceof ApiError) throw err;
-		return null;
-	}
 }
 
 export async function listModels(): Promise<ModelsResponse | null> {

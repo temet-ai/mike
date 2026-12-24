@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 fn workspace_crates() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
+    crate::test_paths::crate_dir()
         .parent()
         .map(Path::to_path_buf)
         .unwrap_or_default()
@@ -25,11 +25,11 @@ fn source_files(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 fn prunes_decisions(text: &str) -> bool {
-    let flat = text
-        .to_ascii_lowercase()
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
+    let text = text.to_ascii_lowercase();
+    if !text.contains("decisions") {
+        return false;
+    }
+    let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
     [
         "delete from decisions.",
         "truncate decisions.",

@@ -1,14 +1,14 @@
 # Let a small model make mike's quick decisions
 
-At many places mike has to answer a small question before it acts: is this nudge worth sending,
-does this message correct the previous turn, does this mail need to wake a session now. Until
-now mike answered those with keyword lists, thresholds or a larger model. With decisions
+At many places mike has to answer a small question before it acts: does this message correct the
+previous turn, would this lesson change what the session does next, does this mail need to wake a
+session now. Until now mike answered those with keyword lists, thresholds or a larger model. With decisions
 switched on, a small, fast model called Jev (`typesafe/jev-1.14`, served by OpenRouter) answers
 the question instead. Each place where mike asks is a decision point.
 
 mike supplies the facts and acts on the answer. The question is always narrow, a yes or no or a
-choice from a short list, and Jev never writes a nudge or takes an action itself. A decision
-changes what mike does, such as holding a nudge or waking a session. It does not change what you
+choice from a short list, and Jev never writes a note or takes an action itself. A decision
+changes what mike does, such as holding a lesson back or waking a session. It does not change what you
 type or what Claude Code sends to Anthropic.
 
 Decisions send text from your sessions to OpenRouter, so they are off until you turn them on.
@@ -23,38 +23,21 @@ nothing here comes from a real capture.
 
 ## Follow the example correction
 
-Continue the example from [Quickstart](quickstart.md). In the `docs` session Claude has just
-moved Homebrew to the top of the install page, as you asked, and ends its turn with "The install
-page now lists Homebrew first." It did not preview the page.
+Continue the example from [Quickstart](quickstart.md). In the `docs` session Claude listed Homebrew
+second on the install page, and you wrote "Put Homebrew first on the install page."
 
-mike's turn guard watches for turns that claim to be finished without anything having checked
-the work, and it would normally send Claude a nudge saying so. A nudge costs Claude a turn, and
-here it would not help: the change is one reordered list in a text file, and the final message
-says exactly what changed.
+With the [judge](judge.md) on, mike labels the turn where Claude put Homebrew second. The **Turn
+judge** point gives Jev that turn and your next message and asks yes or no questions. Two of them
+are whether your message names something the turn got wrong and whether it asks for the same thing
+again. mike's own code turns the answers into the label, here a turn you corrected.
 
-On current post-alpha.5 source builds, inspect the pre-check rather than expecting this
-fictional example to produce a particular answer. The `verifier_precheck_v4` question set
-asks five questions about unfinished work, work still running, earlier completion, a gap
-already disclosed, and whether the nudge matches the operator's ask. Code rules can also
-hold a nudge without calling Jev, for example for an empty or machine-text ask or a mailbox
-nudge. These are not the same as model judgements.
-
-1. Open the `docs` session, then **Session controls**, then **Steering activity**, and open
-   the **Intervention timeline**.
-2. Find the pre-check for that turn. Read the recorded question set, answers or code rule,
-   and the actual held/sent result, not just the score.
-3. Check whether a later outcome exists before calling the decision right. No outcome
-   means unlabelled, not correct. A held nudge does not by itself demonstrate what a reply
-   to that nudge would have been.
-
-In this source version, the model recommends sending only when the unfinished-work answer
-is at least 0.8 and the strongest veto is below 0.6. The displayed composed score is not a
-single 0.3 send threshold. A deterministic 10% holdback sample, where an evaluation UUID is present, lets an
-otherwise-held nudge continue through the existing delivery path to collect later evidence.
-This also applies to code-rule holds; it does not prove delivery succeeded. A hold
-recommendation therefore does not always mean no nudge was sent. **FAILED OPEN** means the pre-check could not settle the call and
-mike continued down its existing path. Check your running build and record: these details
-are not a promise about alpha.5 or an unverified deployment.
+1. Open **Judge** and check that **Labelling** reads **On**.
+2. Open the `docs` session a little later and find the turn before your correction. Its label says
+   how you took it.
+3. Open **Settings**, then **Steering**, and find **Turn judge** in the **Decision points** table.
+   Its **Calls** went up.
+4. Treat the label as a model's judgement. If it is wrong, set the right one on the turn; the table
+   compares Jev's answers with the labels you set.
 
 ## Switch decisions on
 
@@ -96,20 +79,10 @@ the fleet's definition, under its `decisions` keys: `stop_check`, `wake_check`, 
 itself. See [Write a fleet definition](fleets/definition.md). The switch on the Steering page
 still turns all of them off at once.
 
-In post-alpha.5 builds containing PR #453, **Steering note check** uses
-`decisions.note_gate.mode`. The point defaults to **On**, but the global
-**Decisions** switch defaults off. The point also needs persistence and an
-available configured OpenRouter Decisions client. **Shadow** can still send
-the input to OpenRouter and record the hypothetical result, but it does not
-hold the note. **Off** makes no call for this point. If the call fails or does
-not return both usable scores, the note is allowed past this check; other
-checks and delivery rules still apply. See [Steering](steering.md#check-why-a-steering-note-was-held)
-and [Privacy](privacy.md#steering-note-check).
-
 ## See how well each point does
 
 mike records every call: the question, the answer, how long it took, what it cost and whether
-it changed anything. There are three places to read the results.
+it changed anything. There are two places to read the results.
 
 - **Decision points** on **Settings**, **Steering**. Each row is one point. **Calls** counts the
   answers in the last 14 days and **Applied** the ones that changed what mike did. **Fail-open**
@@ -117,23 +90,17 @@ it changed anything. There are three places to read the results.
   review judged right, shown with a 95% interval so a small sample reads as a wide range.
   **Spend** is what the calls cost, and **Findings** counts problems the periodic review found;
   open a row to read them. A row that reads **not run** has had no calls in the window.
-  For the turn-guard pre-check, **Right** counts held nudges that were labelled wrong, because
-  a held nudge that would have been wrong means the hold was correct.
-- The session's **Intervention timeline**, which shows the pre-check as in the example above.
 - For a fleet, open the fleet, click a session, and read the **Decisions** group in the
   inspector.
 
 ### Do not mistake a score for proof
 
-Compare a decision point with simple baselines, such as sending every eligible nudge or
-holding every one, on the same labelled examples and question-set version. The
-[verifier investigation](https://github.com/temet-ai/mike/issues/305#issuecomment-6907425570)
-reported that its replay did not beat holding every fire; that is a reported result, not
-an independent test of your installation. The later reply supplies evidence the pre-check
-did not have when it acted. Better wording alone cannot supply a missing fact.
+Compare a decision point with simple baselines, such as always answering yes or always answering
+no, on the same labelled examples and question-set version. Better wording alone cannot supply a
+fact the point did not have when it answered.
 
 Read the label's evidence, sample size and whether it came from a replay or a later live
-outcome. A high hold count is not measured accuracy. Do not turn a point off or change its
+outcome. A high **Applied** count is not measured accuracy. Do not turn a point off or change its
 threshold solely because one replay looks poor; first identify the fact or failure mode
 that would justify a change and compare like-for-like results.
 
@@ -142,14 +109,13 @@ that would justify a change and compare like-for-like results.
 Current post-alpha.5 source builds provide `mike decisions replay` to ask today's questions
 about historical evidence and compare the answers with labels. It is not an offline dry
 run. It calls the configured decisions model through the configured OpenRouter endpoint,
-transmits the reconstructed context and can incur charges. It does not send the replayed
-nudge to a live session or establish how that session would respond. Switching off live
+transmits the reconstructed context and can incur charges. It sends nothing
+to a live session and does not establish how one would respond. Switching off live
 decisions is not a promise that an explicitly requested CLI replay makes no model calls.
 
 [The replay report in PR #333](https://github.com/temet-ai/mike/pull/333) reports improvements
 on the same `claude_review` examples used to investigate the weak points, including 50/50
-for text origin and 45/45 for criteria source. Those are agreement results on that reviewed
-set, not independent accuracy estimates or proof of live prompt behavior. The report also
+for text origin. Those are agreement results on that reviewed set, not independent accuracy estimates or proof of live prompt behavior. The report also
 notes turn-judge variation between 37/50 and 38/50 on the same code. Keep an untouched
 labelled set for a separate evaluation before generalizing an improvement.
 
@@ -162,8 +128,6 @@ labels and answers, not just aggregate scores. Review and redact it before shari
 The replay may reconstruct context rather than reproduce the original request exactly:
 
 - Text-origin replay reads the captured request body and recomputes its signals.
-- Criteria-source replay combines stored thread criteria with opening and recent operator
-  asks from the ledger, bounded by the original record's time.
 - Leaf-judge replay supplements the report with captured command output and test names at
   its commit. `MIKE_REPLAY_REPOS` names a parent directory whose immediate children are
   searched for a repository containing that SHA, not a list of paths or a repository by
@@ -202,5 +166,5 @@ the time one call may take, and `decisions.model` names the model. Settings are 
 | A high **Fail-open** share | Calls are timing out or being refused | Check the key and the limits above; mike is using the old path meanwhile |
 | A row reading **per fleet** | The mode comes from a fleet definition | Change it in the definition |
 
-Related pages: [Steering](steering.md) for the nudges the pre-check holds, [The judge](judge.md)
-for the labels that decide whether a hold was right, and [Fleets](fleets/README.md).
+Related pages: [The judge](judge.md) for how turns are labelled, [Steering](steering.md) for the
+notes a session gets, and [Fleets](fleets/README.md).

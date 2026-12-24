@@ -9,6 +9,9 @@ use super::super::snapshot::{KeeperSnapshot, ProjectThreads, ThreadEntry, Thread
 use super::super::supply::Carrier;
 use super::{CardAsk, card_for};
 use crate::config::ProxyConfig;
+use crate::lesson_cache::supply_hold::{
+    AskedBy, Item, K_TURNS, Mark, Standing, asked, cards_supplied, sent, supplies,
+};
 use crate::session_state::SessionKind;
 use crate::session_state::actors::{SessionView, calls};
 use crate::state::AppState;
@@ -99,7 +102,7 @@ async fn memory_keeper_card_skips_print_session() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
-async fn card_for_delivered_card_advances_seen_ord() -> anyhow::Result<()> {
+async fn card_for_a_delivered_card_is_not_given_again_for_the_same_prompt() -> anyhow::Result<()> {
     let me = Uuid::new_v4();
     let log = ThreadLog {
         latest_ord: Some(4),
@@ -112,7 +115,25 @@ async fn card_for_delivered_card_advances_seen_ord() -> anyhow::Result<()> {
         .store(Arc::new(snapshot_linking_with(&[me], log)));
 
     assert!(card_for(&state, &ask(me)).await.is_some());
-    assert_eq!(state.keeper_seen.of(me).get(&9), Some(&4));
     assert!(card_for(&state, &ask(me)).await.is_none());
+    Ok(())
+}
+
+#[tokio::test]
+async fn card_for_supply_hold_leaves_the_count_of_a_for_prompt_ask_to_its_route()
+-> anyhow::Result<()> {
+    let me = Uuid::new_v4();
+    let session = me.to_string();
+    let other = Item::Card(77);
+    let state = AppState::new(ProxyConfig::for_tests_in_memory()).await?;
+    cards_supplied(&session, &[(other, Mark::default())], None);
+    for prompt in 1..=K_TURNS {
+        let words = ask(me).prompt.unwrap_or_default();
+        asked(&session, AskedBy::ForPrompt, words);
+        sent(&session, &format!("id {prompt}"), words);
+        card_for(&state, &ask(me)).await;
+    }
+    let standing = supplies(&session).standing(other, |_| false);
+    assert_eq!(standing, Standing::Held);
     Ok(())
 }

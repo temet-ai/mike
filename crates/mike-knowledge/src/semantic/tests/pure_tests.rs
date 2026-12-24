@@ -5,7 +5,7 @@ use super::egress::{EgressState, allow, egress_state, is_loopback_url};
 use super::embedder::{
     CanaryVectors, EmbedderShape, cosine, embedder_key, same_embedder, verify_passes,
 };
-use super::floors::{Floor, FloorSet, best_allowed, floor_status, percentile, promotion_refused};
+use super::floors::{Floor, FloorSet, floor_status, percentile};
 use crate::analysis::embeddings::{EmbedError, EmbeddingConfig};
 
 fn cfg(url: &str) -> EmbeddingConfig {
@@ -123,19 +123,8 @@ fn score_is_similarity_minus_pair_floor() -> anyhow::Result<()> {
 }
 
 #[test]
-fn item_score_takes_best_allowed_pair_and_a_missing_floor_is_an_error() {
-    let set = floors();
-    let best = best_allowed(
-        &set,
-        &[
-            ("prompt:corr", 0.85),
-            ("ending:corr", 0.84),
-            ("ending:ending", 0.99),
-        ],
-        &["prompt:corr", "ending:corr"],
-    );
-    assert_eq!(best.map(|(p, _)| p).as_deref(), Some("ending:corr"));
-    assert!(set.score("ending:ending", 0.99).is_err());
+fn score_of_a_pair_without_a_floor_is_an_error() {
+    assert!(floors().score("ending:ending", 0.99).is_err());
 }
 
 #[test]
@@ -151,13 +140,6 @@ fn insufficient_pair_never_enters_force_and_recompute_is_monitoring() {
     assert_eq!(floor_status(9_999, true), "insufficient");
     assert_eq!(floor_status(40_000, true), "in_force");
     assert_eq!(floor_status(40_000, false), "monitoring");
-}
-
-#[test]
-fn promote_refused_while_llm_facing_consumer_uses_pair() {
-    assert!(promotion_refused("prompt:corr", &["prompt:corr"], false));
-    assert!(!promotion_refused("prompt:corr", &["prompt:corr"], true));
-    assert!(!promotion_refused("corr:corr", &["prompt:corr"], false));
 }
 
 #[test]

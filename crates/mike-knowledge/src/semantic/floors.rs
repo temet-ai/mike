@@ -26,10 +26,6 @@ pub fn all_pairs() -> Vec<&'static str> {
     pairs
 }
 
-pub fn split_pair(pair: &str) -> Option<(&str, &str)> {
-    pair.split_once(':')
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct Floor {
     pub id: i64,
@@ -78,18 +74,6 @@ impl FloorSet {
     }
 }
 
-pub fn best_allowed(
-    set: &FloorSet,
-    candidates: &[(&str, f64)],
-    allowed: &[&str],
-) -> Option<(String, Scored)> {
-    candidates
-        .iter()
-        .filter(|(pair, _)| allowed.contains(pair))
-        .filter_map(|(pair, sim)| set.score(pair, *sim).ok().map(|s| ((*pair).to_owned(), s)))
-        .max_by(|a, b| a.1.score.total_cmp(&b.1.score))
-}
-
 pub fn percentile(sorted: &[f64], q: f64) -> Option<f64> {
     if sorted.is_empty() {
         return None;
@@ -108,8 +92,4 @@ pub fn floor_status(n_pairs: i64, first_for_key: bool) -> &'static str {
     } else {
         "monitoring"
     }
-}
-
-pub fn promotion_refused(pair: &str, llm_facing_pairs: &[&str], rebundle: bool) -> bool {
-    !rebundle && llm_facing_pairs.contains(&pair)
 }

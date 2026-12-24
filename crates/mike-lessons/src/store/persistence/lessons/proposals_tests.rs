@@ -3,6 +3,12 @@ use crate::store::persistence::eval_repo::EvalPersist as _;
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
 #[path = "proposals_allowance_tests.rs"]
 mod allowance;
+#[path = "cases_tests.rs"]
+mod cases;
+#[path = "proposals_finish_check_tests.rs"]
+mod finish_checks;
+#[path = "proposals_interjection_tests.rs"]
+mod interjection;
 #[path = "proposals_placement_tests.rs"]
 mod placement;
 #[path = "proposals_queue_tests.rs"]
@@ -12,7 +18,8 @@ pub mod write_time;
 
 use chrono::Utc;
 
-use super::proposals::{EvidenceWrite, NewCandidateLesson, ProposalError};
+use super::proposals::{EvidenceWrite, NewCandidateLesson, ProposalError, ProposalSource};
+use super::write_time::NeighbourSearch;
 use crate::store::persistence::test_support;
 use crate::store::persistence::turn_facts::TurnFactsRow;
 use crate::store::persistence::turn_verdicts::{
@@ -236,7 +243,7 @@ async fn fixture(
 
 fn no_evidence(verdict_id: i64, turn_id: i64, similar: &serde_json::Value) -> EvidenceWrite<'_> {
     EvidenceWrite {
-        verdict_id,
+        source: ProposalSource::Verdict(verdict_id),
         operator_turn_id: turn_id,
         lesson_id: None,
         similar,
@@ -247,6 +254,17 @@ fn no_evidence(verdict_id: i64, turn_id: i64, similar: &serde_json::Value) -> Ev
     }
 }
 
+fn general_search(project_id: i64, embedding: &[f32]) -> NeighbourSearch<'_> {
+    NeighbourSearch {
+        project_id,
+        embedding,
+        embedding_model: "test-embedder",
+        stage_role: None,
+        max_distance: 0.25,
+        limit: 5,
+    }
+}
+
 async fn create_test_lesson(fx: &Fixture, text: &str) -> anyhow::Result<i64> {
     let embedding = unit_embedding();
     let lesson_id = fx
@@ -254,6 +272,7 @@ async fn create_test_lesson(fx: &Fixture, text: &str) -> anyhow::Result<i64> {
         .lessons()
         .create_candidate_lesson(
             NewCandidateLesson {
+                from_finds: None,
                 kind: "correction",
                 text,
                 source_turn_id: fx.turn_id,
@@ -288,7 +307,7 @@ async fn selection_takes_resolved_corrections_at_any_confidence_without_evidence
     seed_verdict(db, OTHER_SESSION, project, 0.9, "pending", false).await?;
     let since = Utc::now() - chrono::Duration::days(1);
     let candidates = db.lessons().select_correction_candidates(since, 10).await?;
-    let selected: Vec<i64> = candidates.iter().map(|c| c.verdict_id).collect();
+    let selected: Vec<i64> = candidates.iter().map(|c| c.source.id()).collect();
     assert_eq!(selected, vec![fx.verdict_id, unsure.verdict_id]);
     assert_eq!(
         candidates[0].correcting_message.as_deref(),
@@ -300,7 +319,7 @@ async fn selection_takes_resolved_corrections_at_any_confidence_without_evidence
         .record_evidence(no_evidence(fx.verdict_id, fx.turn_id, &similar))
         .await?;
     let candidates = db.lessons().select_correction_candidates(since, 10).await?;
-    let selected: Vec<i64> = candidates.iter().map(|c| c.verdict_id).collect();
+    let selected: Vec<i64> = candidates.iter().map(|c| c.source.id()).collect();
     assert_eq!(selected, vec![unsure.verdict_id]);
     fx.db.cleanup().await?;
     Ok(())
@@ -344,7 +363,7 @@ async fn finds_an_active_lesson_as_a_neighbour_within_the_distance() -> anyhow::
     let found = fx
         .handle
         .lessons()
-        .find_lesson_neighbours(fx.project_id, &unit_embedding(), 0.25, 5, "test-embedder")
+        .find_lesson_neighbours(general_search(fx.project_id, &unit_embedding()))
         .await?;
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].id, lesson_id);
@@ -355,7 +374,7 @@ async fn finds_an_active_lesson_as_a_neighbour_within_the_distance() -> anyhow::
     let none = fx
         .handle
         .lessons()
-        .find_lesson_neighbours(fx.project_id, &far, 0.25, 5, "test-embedder")
+        .find_lesson_neighbours(general_search(fx.project_id, &far))
         .await?;
     assert!(none.is_empty());
     fx.db.cleanup().await?;

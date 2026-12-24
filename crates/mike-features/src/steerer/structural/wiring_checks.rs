@@ -4,12 +4,13 @@ use sqlx::PgPool;
 use super::never_fired::{FLEET_EVENT_KIND, check_never_written_fleet_event_kind};
 use super::wiring::{
     CoverageRow, FLEET_EVENT_WINDOW_DAYS, Finding, GRADE_MIN_EVENTS, JobRow, RetirementRow,
-    SEARCH_GRADE_COVERAGE, STAGE_SAMPLE_REQUESTS, SUPPLY_VERDICT_COVERAGE, ShadowQuestionRow,
-    StageRow, SteererActivityRow, ToggleRow, UNAUDITED_FLEET_DAYS, UnauditedFleet,
-    VERDICT_MIN_ITEMS, coverage_findings, dormant_findings, fleet_event_findings, job_findings,
-    retirement_findings, shadow_findings, stage_findings, toggle_findings,
-    unaudited_fleet_findings,
+    SEARCH_GRADE_COVERAGE, STAGE_SAMPLE_REQUESTS, SUPPLY_VERDICT_COVERAGE, StageRow,
+    SteererActivityRow, ToggleRow, UNAUDITED_FLEET_DAYS, UnauditedFleet, VERDICT_MIN_ITEMS,
+    coverage_findings, dormant_findings, fleet_event_findings, job_findings, retirement_findings,
+    shadow_findings, stage_findings, toggle_findings, unaudited_fleet_findings,
 };
+
+use crate::session_state::actors::PEOPLE_AND_SEATS;
 
 type Checked = Result<Option<Vec<Finding>>, sqlx::Error>;
 
@@ -72,17 +73,6 @@ pub(super) async fn toggles_off(pool: &PgPool, now: DateTime<Utc>) -> Checked {
 }
 
 pub(super) async fn steerer_state(pool: &PgPool, now: DateTime<Utc>) -> Checked {
-    let questions = sqlx::query_as!(
-        ShadowQuestionRow,
-        r#"
-        SELECT s.name AS "steerer!", q.question AS "question!", q.updated_at AS "updated_at!"
-          FROM steering.question_policies q
-          JOIN steering.steerers s ON s.id = q.steerer_id
-         WHERE q.mode = 'shadow' AND s.deleted_at IS NULL
-        "#
-    )
-    .fetch_all(pool)
-    .await?;
     let steerers = sqlx::query_as!(
         SteererActivityRow,
         r#"
@@ -99,7 +89,7 @@ pub(super) async fn steerer_state(pool: &PgPool, now: DateTime<Utc>) -> Checked 
     )
     .fetch_all(pool)
     .await?;
-    let mut findings = shadow_findings(&questions, &steerers, now);
+    let mut findings = shadow_findings(&steerers, now);
     findings.extend(dormant_findings(&steerers, now));
     Ok(Some(findings))
 }
@@ -144,17 +134,23 @@ pub(super) async fn closed_fleets_unaudited(pool: &PgPool) -> Checked {
 }
 
 pub(super) async fn supply_verdict_coverage(pool: &PgPool, now: DateTime<Utc>) -> Checked {
+    let judged_kinds: Vec<String> = PEOPLE_AND_SEATS
+        .iter()
+        .map(|kind| kind.as_str().to_owned())
+        .collect();
     let row = sqlx::query_as!(
         CoverageRow,
         r#"
         SELECT count(*) AS "total!", count(v.supplied_item_id) AS "covered!"
           FROM memory.supplied_items i
+          JOIN sessions.sessions s ON s.id = i.session_id
           LEFT JOIN memory.supplied_item_verdicts v ON v.supplied_item_id = i.id
          WHERE i.supplied_at BETWEEN $1 AND $2
-           AND i.item_kind <> 'topic'
+           AND coalesce(s.kind, 'unknown') = ANY($3::text[])
         "#,
         now - Duration::hours(72),
-        now - Duration::hours(24)
+        now - Duration::hours(24),
+        &judged_kinds
     )
     .fetch_one(pool)
     .await?;

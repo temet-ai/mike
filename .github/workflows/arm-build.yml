@@ -8,7 +8,9 @@ name: ARM build
 #   there too, so never name one. Both jobs are skipped if the repository becomes private.
 # - Artifact storage counts towards the plan's allowance, also for a public repository. There is
 #   one artifact, for one day at most: a run deletes the ones before it after its own upload.
-# - No cache, no secret, and no trigger but a push to main. A new push cancels the run before it.
+# - No cache, no secret, and no trigger but a push to main. One run at a time.
+# A running build finishes, and GitHub keeps only the newest push waiting behind it. If a push
+# cancelled it, no build would finish on a day with merges less than a build apart.
 on:
   push:
     branches: [main]
@@ -17,7 +19,7 @@ permissions: {}
 
 concurrency:
   group: arm-build
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 defaults:
   run:

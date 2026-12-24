@@ -1,11 +1,12 @@
 <!--
 @component
 Items waiting on you, grouped by project and then by the conversation they came from: a project
-band (name, full path on hover, count), then a band per conversation linking to it, then each
-item. Shared by the Lessons and Nudges lists so both read the same way.
+band (name, folder on hover or beside a name two projects have, count), then a band per conversation linking to it, then each
+item.
 -->
 <script lang="ts" generics="T extends ConversationItem">
 	import type { Snippet } from 'svelte';
+	import { projectNames } from '$lib/projectNames.svelte';
 	import { groupByProjectAndConversation } from './groupByConversation';
 	import type { ConversationItem } from './groupByConversation';
 
@@ -26,10 +27,12 @@ item. Shared by the Lessons and Nudges lists so both read the same way.
 	}
 </script>
 
-{#each groups as project (project.projectLabel)}
+{#each groups as project (project.projectPath)}
+	{@const apart = projectNames.apart(project.projectPath)}
 	<div class="band-hd band-hd--static pcg-project" data-slot="project-group">
-		<h3 class="machine pcg-project-name" title={project.projectPath ?? undefined}>
-			{project.projectLabel}
+		<h3 class="pcg-project-name" title={projectNames.place(project.projectPath)}>
+			<span class="machine">{projectNames.name(project.projectPath)}</span>
+			{#if apart !== null}<span class="pcg-project-place">{apart}</span>{/if}
 		</h3>
 		<span class="band-hd__meta">
 			{project.conversations.length}
@@ -63,6 +66,12 @@ item. Shared by the Lessons and Nudges lists so both read the same way.
 		font-size: var(--text-sm);
 		font-weight: var(--weight-medium);
 		color: var(--text-1);
+	}
+	.pcg-project-place {
+		margin-left: var(--space-2);
+		font-family: var(--font-mono);
+		color: var(--text-3);
+		overflow-wrap: anywhere;
 	}
 	.pcg-conv {
 		padding-left: calc(var(--space-4) + 10px + var(--space-2));

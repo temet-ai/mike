@@ -43,6 +43,8 @@ fn launchd_proxy_agent_matches_the_expected_plist() {
   <true/>
   <key>KeepAlive</key>
   <true/>
+  <key>ExitTimeOut</key>
+  <integer>80</integer>
   <key>StandardOutPath</key>
   <string>/Users/ada/.local/state/mike/logs/proxy.log</string>
   <key>StandardErrorPath</key>
@@ -72,6 +74,7 @@ fn launchd_sidecar_agent_runs_mike_forward_serve_under_its_own_label() {
         "{plist}"
     );
     assert!(plist.contains("logs/sidecar.log"), "{plist}");
+    assert!(plist.contains("<integer>10</integer>"), "{plist}");
 }
 
 #[test]
@@ -112,6 +115,7 @@ WorkingDirectory=/home/ada/.local/state/mike
 Environment=\"PATH=/usr/local/bin:/usr/bin\"
 Restart=on-failure
 RestartSec=3
+TimeoutStopSec=80
 StandardOutput=append:/home/ada/.local/state/mike/logs/proxy.log
 StandardError=append:/home/ada/.local/state/mike/logs/proxy.log
 
@@ -165,4 +169,14 @@ fn both_renderings_carry_the_marker_that_uninstall_looks_for() {
     let spec = spec(ServiceKind::Proxy, "/usr/bin/mike", "/state", "/usr/bin");
     assert!(crate::service::files::is_ours(&launchd::render(&spec)));
     assert!(crate::service::files::is_ours(&systemd::render(&spec)));
+}
+
+#[test]
+fn exit_seconds_reads_the_limit_and_falls_back_to_launchds_own() {
+    let named = |value: &str| format!("<dict>\n  <key>ExitTimeOut</key>\n  {value}\n</dict>");
+    assert_eq!(launchd::exit_seconds(&named("<integer>80</integer>")), 80);
+    assert_eq!(launchd::exit_seconds(&named("<integer> 45 </integer>")), 45);
+    assert_eq!(launchd::exit_seconds(&named("<integer>0</integer>")), 80);
+    assert_eq!(launchd::exit_seconds(&named("<string>80</string>")), 20);
+    assert_eq!(launchd::exit_seconds("<dict></dict>"), 20);
 }

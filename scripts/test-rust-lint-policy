@@ -137,6 +137,34 @@ for setting in \
   fi
 done
 
+# A copy of the workspace in which mike-unify no longer asks for one feature, and the tests of
+# mike-base no longer share the library that macros use.
+WORKSPACE="$TMP_REPO/workspace"
+UNIFY="crates/mike-unify/Cargo.toml"
+BASE="crates/mike-base/Cargo.toml"
+git init -q "$WORKSPACE"
+(cd "$REPO" && git ls-files -z Cargo.toml Cargo.lock rust-toolchain.toml .cargo 'crates/*.rs' 'crates/*Cargo.toml' \
+  scripts/cx scripts/lib scripts/lint-rust-one-build | tar --null -T - -cf -) | tar -C "$WORKSPACE" -xf -
+sed '/^mike = /s/, features = .*]//' "$REPO/$UNIFY" >"$WORKSPACE/$UNIFY"
+sed '/^proc-macro2 = /d' "$REPO/$BASE" >"$WORKSPACE/$BASE"
+said="$("$WORKSPACE/scripts/lint-rust-one-build" 2>&1)" && status=passes || status=fails
+if [[ "$status" == fails && "$said" == *"$UNIFY lacks: mike ="* && "$said" == *"mike "*" is built without test-seams"*"mike-mcp"* ]]; then
+  ok "a feature taken out of mike-unify fails, by name"
+else
+  bad "a feature taken out of mike-unify fails, by name ($status: $said)"
+fi
+if [[ "$status" == fails && "$said" == *"proc-macro2 "*" is built with debuginfo 0 and not line-tables-only"*"for the tests of mike-base"* ]]; then
+  ok "a library built with another profile for one crate fails, by name"
+else
+  bad "a library built with another profile for one crate fails, by name ($status: $said)"
+fi
+if said="$("$WORKSPACE/scripts/lint-rust-one-build" --fix 2>&1)" &&
+  cmp -s "$REPO/$UNIFY" "$WORKSPACE/$UNIFY" && cmp -s "$REPO/$BASE" "$WORKSPACE/$BASE"; then
+  ok "lint-rust-one-build --fix puts both back"
+else
+  bad "lint-rust-one-build --fix puts both back ($said)"
+fi
+
 if (( fail == 0 )); then
   echo "rust-lint-policy: PASS (${pass} checks)"
   exit 0

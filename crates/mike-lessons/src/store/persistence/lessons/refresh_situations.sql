@@ -1,3 +1,6 @@
+-- supply_turns and states are MATERIALIZED on purpose. The planner expects few judged supplies and
+-- otherwise works the states of every session out again for each of them: over 170 s on 8,800
+-- supplies, against 0.5 s this way.
 WITH due AS (
     SELECT i.lesson_id
       FROM memory.supplied_items i
@@ -19,7 +22,7 @@ judged AS (
       JOIN memory.supplied_item_verdicts v ON v.supplied_item_id = i.id
      WHERE COALESCE(v.hand_verdict, v.verdict) IN ('used', 'ignored', 'not_applicable')
 ),
-supply_turns AS (
+supply_turns AS MATERIALIZED (
     SELECT j.lesson_id, j.used, turn.id AS turn_id
       FROM judged j
      CROSS JOIN LATERAL (
@@ -39,7 +42,7 @@ turn_vectors AS (
        AND item.session_id IN (SELECT session_id FROM judged)
      ORDER BY item.operator_turn_id, item.id DESC
 ),
-states AS (
+states AS MATERIALIZED (
     SELECT v.turn_id,
            avg(v.embedding) OVER (
                PARTITION BY v.session_id ORDER BY t.created_at, t.id
