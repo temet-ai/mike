@@ -1,6 +1,3 @@
-#[path = "common/mike_program.rs"]
-mod mike_program;
-
 #[path = "cli/claude_wrapper.rs"]
 mod claude_wrapper;
 #[path = "cli/doctor.rs"]

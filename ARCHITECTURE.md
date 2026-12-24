@@ -278,13 +278,13 @@ The runtime settings catalog is edited in `/settings`. Filter rules are **not** 
 
 ### 8. Four-tier test taxonomy
 
-Tests are split across named `[[test]]` binary targets in `crates/mike/Cargo.toml` (`proxy`, `integration`, `e2e`, `cli`, `schema`, `reminder_on_token` and several `*_contracts` / `release_*` targets) so nextest can run them in parallel:
+Tests are split across named `[[test]]` binary targets in `crates/mike/Cargo.toml` (`proxy`, `integration`, `e2e` and a few small ones that do not use the `mike` library) so nextest can run them in parallel. `integration` also holds quick tests that need no database, in its modules `cli`, `schema`, `reminder_on_token` and `release_contracts`:
 
 | Tier | Named target | What it covers | DB? | Upstream? |
 |---|---|---|---|---|
 | **Proxy** | `proxy` | Handler pipeline, SSE tee, filter, weasel intercept, config (wiremock-only tests in `crates/mike/tests/proxy/`) | No | Wiremock (no real Anthropic) |
 | **Integration** | `integration` | DB writes, persistence, migration round-trips, operator turn lifecycle | Real Postgres | No |
-| **Schema** | `schema` | Migration checksums — fails if a migration file changes after merging | Real Postgres | No |
+| **Schema** | `integration` (module `schema`) | Migration checksums — fails if a migration file changes after merging | No | No |
 | **E2E** | `e2e` | Full system: proxy bind + inspect bind + DB + real SSE stream | Real Postgres | Wiremock |
 
 Unit tests live beside the code in `src/`. `.config/nextest.toml` partitions the suite: the default profile runs the tests that need no database, the `db` profile the rest, and `ci` all of them.
@@ -309,7 +309,7 @@ Unit tests live beside the code in `src/`. `.config/nextest.toml` partitions the
 
 **Test DB isolation.** Use `TestDb` from `crates/mike-base/src/store/persistence/test_support/`. `TestDb::acquire` hands out a shared database: own your rows with unique ids, and do not assert global counts, truncate tables or issue unscoped deletes. Use `TestDb::acquire_isolated` when a test needs an empty private database, and call `handle.cleanup().await`.
 
-**Schema tests (`schema` target).** After a migration is merged, its checksum is fixed. `crates/mike/tests/schema/migration_checksums.rs` compares every file in `store/persistence/migrations/` with `migration-baseline.json`. This catches the "I edited a migration that's already applied" class of mistake early.
+**Schema tests (`schema` in the `integration` target).** After a migration is merged, its checksum is fixed. `crates/mike/tests/schema/migration_checksums.rs` compares every file in `store/persistence/migrations/` with `migration-baseline.json`. This catches the "I edited a migration that's already applied" class of mistake early.
 
 **Two-phase write.** Every captured request goes through two DB writes:
 1. `insert_request_initial` — stub `Pending` row before upstream send. Enables FK-valid content-block inserts during streaming.
@@ -416,9 +416,9 @@ Commit the `.sqlx/` changes with the migration and the code that uses it. Do not
 
 After writing a migration:
 
-1. Run the schema target: `make test-t t=migration_checksums`. It compares every migration with a frozen baseline and needs no database; new migrations are accepted, a changed or removed historical one fails.
+1. Run the schema tests: `make test-t t=migration_checksums`. It compares every migration with a frozen baseline and needs no database; new migrations are accepted, a changed or removed historical one fails.
 2. If you see a checksum failure, you edited a migration that was already applied. Fix the issue in a NEW migration file, never by editing the existing one, and never regenerate the frozen manifest to silence the check.
-3. The schema target runs in the landing gate.
+3. The schema tests run in the landing gate.
 
 #### When the proxy is running against an existing DB
 

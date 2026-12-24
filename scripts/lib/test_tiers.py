@@ -22,9 +22,9 @@ PATH_MODULE = re.compile(r'#\[path\s*=\s*"([^"\n]+)"\]\s*(?:pub(?:\([^)]*\))?\s+
 SUFFIX = "(_[a-z0-9_]+)?"
 
 
-def name_filter(names):
+def name_filter(names, inside=""):
     forms = [name + SUFFIX if "::" in name else name for name in sorted(names)]
-    return "test(/^(" + "|".join(forms) + ")::/)"
+    return f"test(/^{inside}(" + "|".join(forms) + ")::/)"
 
 
 def module_path(parts):
@@ -54,6 +54,8 @@ def db_filter(spec):
     libs = " | ".join(f"binary(={name.replace('-', '_')})" for name in SPLIT_CRATES)
     fast.append(f"(({libs}) & {name_filter(spec['fast_mike_lib_modules'])})")
     fast.append(f"(binary(=cli) & {name_filter(spec['fast_mike_cli_modules'])})")
+    fast.append(f"(binary(=integration) & {name_filter(spec['fast_mike_integration_modules'])})")
+    fast.append(f"(binary(=integration) & {name_filter(spec['fast_mike_cli_modules'], 'cli::')})")
     packages = " | ".join(f"package(={name})" for name in SPLIT_CRATES)
     return f"({packages}) & not (" + " | ".join(fast) + ")"
 
@@ -71,7 +73,7 @@ def source_is_fast(path, spec):
     if area == "tests":
         if name == "cli" and len(parts) > 4:
             return Path(parts[4]).stem in spec["fast_mike_cli_modules"]
-        return name in spec["fast_mike_harnesses"]
+        return name in spec["fast_mike_harnesses"] or name in spec["fast_mike_integration_modules"]
     return False
 
 
