@@ -3592,7 +3592,9 @@ row-level triggers on the tables the dataset reads. Workers that cache a dataset
 primary key to learn whether to reload, instead of hashing the source tables on every tick. The UPDATE
 triggers fire only when a watched value really changed, so no-op writes (re-projection, upserts that change
 nothing, `last_seen` bumps) leave the counters alone. `memory.bump_change_generation()` is the trigger
-function; its arguments name the rows to bump. Read by `store/persistence/lessons/injectable.rs` (the
+function; its arguments name the rows to bump. It locks them in name order first, so two statements that
+bump the same rows cannot deadlock (`20261231229100_change_counters_locked_in_name_order.sql`). Read by
+`store/persistence/lessons/injectable.rs` (the
 `lessons` row, together with a count of lessons past `expires_at`, since a lesson can leave the injectable
 set by time without a write), `lessons/vectors.rs` (`lessons`) and the change-record watch
 (`change_record/watch/working.rs`, `session_projects`). The proxy's lesson snapshot keys its lessons by
