@@ -3724,8 +3724,9 @@ ids; lessons the mike mod added are the `[lesson:<id>]` lines under its heading,
 recorded from earlier sessions in this project [lesson:<id>]` lines; cards are the `[keeper:<hash>]`
 markers in the client's body (mod or tether) and the cards the proxy stage added on this request, joined to the newest
 `memory.keeper_supplies` row of the session with that `block_hash`. Proxy topics come from the stage's
-injected list; mod and tether topics are read from the body by `recall_injector::client_topics::topics_of`,
-only where a client puts them (a system message, or a reminder in a user message), never from a tool result.
+injected list; mod and tether topics are read from the body by `recall_injector::client_topics::topics_of`.
+Client lessons and topics are read only where a client puts them (`client_text.rs`: a line of its own in a
+system message, or in a reminder in a user message), never from a tool result.
 A client-added lesson or topic is in every later request of the context, so it is recorded once per
 session, route and item in each context: a row is skipped when one exists since the context the request
 was sent in began (the newest `state.session_contexts` row whose `began_at` is not after the request's
