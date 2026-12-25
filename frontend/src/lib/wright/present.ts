@@ -802,8 +802,8 @@ export function followupLine(f: WrightFollowup, limits: FollowupLimits | null = 
 /** When Wright files the next issue: its daily cap, and the wait while its fixer has a full queue. */
 function filingRule({ daily_filed, daily_handoffs }: FollowupLimits): string {
 	const cap = `It files at most ${daily_filed} a day`;
-	if (daily_handoffs <= 0) return `${cap}.`;
-	const queue = daily_handoffs === 1 ? 'an issue waits' : `${daily_handoffs} issues wait`;
+	if (daily_filed <= 0 || daily_handoffs <= 0) return `${cap}.`;
+	const queue = daily_handoffs === 1 ? 'an issue waits' : `${daily_handoffs} or more issues wait`;
 	return `${cap}, and none while ${queue} for a fixer.`;
 }
 
