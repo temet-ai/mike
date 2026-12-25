@@ -2,6 +2,7 @@ use serde_json::{Value, json};
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
+use super::questions::{key, situation_key};
 use super::rows::keep_rows;
 use super::{Candidate, Context, POINT};
 use crate::llm::OpenRouterClient;
@@ -12,10 +13,19 @@ use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::acquire_ephemeral_db;
 
 pub fn reply(chances: &[(i64, f64)]) -> Value {
-    let answers: serde_json::Map<String, Value> = chances
-        .iter()
-        .map(|(id, p)| (format!("lesson_{id}"), json!({"type": "noul", "noul": p})))
-        .collect();
+    let plain: Vec<_> = chances.iter().map(|(id, p)| (*id, *p, None)).collect();
+    reply_with_situations(&plain)
+}
+
+pub fn reply_with_situations(chances: &[(i64, f64, Option<f64>)]) -> Value {
+    let noul = |p: f64| json!({"type": "noul", "noul": p});
+    let mut answers = serde_json::Map::new();
+    for (id, fits, met) in chances {
+        answers.insert(key(*id), noul(*fits));
+        if let Some(met) = met {
+            answers.insert(situation_key(*id), noul(*met));
+        }
+    }
     json!({
         "model": "typesafe/jev-1.14",
         "answers": answers,
@@ -70,6 +80,7 @@ fn row_candidate(row: &Row) -> Candidate<'_> {
         id: row.id,
         kind: "correction",
         text: row.text,
+        situational: false,
     }
 }
 

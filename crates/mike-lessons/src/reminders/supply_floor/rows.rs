@@ -1,4 +1,4 @@
-use super::{Candidate, Context, apply, is_held};
+use super::{Candidate, Context, apply, apply_counted, is_held};
 use crate::llm::decisions::point::Decider;
 
 pub async fn keep_rows<T: Send + Sync>(
@@ -21,4 +21,41 @@ pub async fn keep_rows<T: Send + Sync>(
     rows.into_iter()
         .filter(|row| kept.contains(&candidate(row).id))
         .collect()
+}
+
+pub struct ForPrompt<T> {
+    pub rows: Vec<T>,
+    pub not_yet: usize,
+    pub no_answer: usize,
+}
+
+pub async fn keep_for_prompt<T: Send + Sync>(
+    decider: Option<&Decider>,
+    context: Context<'_>,
+    mut rows: Vec<T>,
+    candidate: for<'a> fn(&'a T) -> Candidate<'a>,
+) -> ForPrompt<T> {
+    let Some(decider) = decider else {
+        let chosen = rows.len();
+        rows.retain(|row| !candidate(row).situational);
+        return ForPrompt {
+            no_answer: chosen - rows.len(),
+            not_yet: 0,
+            rows,
+        };
+    };
+    let context = Context {
+        situations: true,
+        ..context
+    };
+    let kept = {
+        let asked: Vec<Candidate<'_>> = rows.iter().map(candidate).collect();
+        apply_counted(decider, &context, &asked).await
+    };
+    rows.retain(|row| kept.ids.contains(&candidate(row).id));
+    ForPrompt {
+        rows,
+        not_yet: kept.not_yet,
+        no_answer: kept.no_answer,
+    }
 }

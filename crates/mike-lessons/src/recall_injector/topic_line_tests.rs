@@ -12,6 +12,7 @@ fn lesson(id: i64, text: &str) -> InjectableLesson {
         route: LessonRoute::Injection,
         source_session: None,
         audience: None,
+        situational: false,
     }
 }
 

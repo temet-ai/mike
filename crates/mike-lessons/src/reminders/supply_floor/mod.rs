@@ -15,14 +15,16 @@ mod tests;
 
 use serde_json::json;
 
+use crate::lesson_cache::InjectableLesson;
 use crate::lesson_delivery::prompt_context::PromptContext;
+use crate::lesson_situation::MET_AT;
 use crate::llm::decisions::deferred::Unrecorded;
 use crate::llm::decisions::point::Decider;
 use crate::llm::decisions::record::DecisionSubject;
 use crate::session_state::actors::{self, Decision, PEOPLE_SEATS_AND_CODEX, Policy};
 use crate::state_store::{REQUEST_PRIME_BUDGET, prime_session};
 pub use compose::{FLOOR, Supply, compose};
-use decided::Decided;
+use decided::{Decided, Remembered};
 pub use questions::{POINT, QUESTION_SET};
 
 pub static POLICY: Policy = Policy::new(POINT, PEOPLE_SEATS_AND_CODEX);
@@ -38,6 +40,7 @@ pub struct Context<'a> {
     pub text: &'a str,
     pub earlier: PromptContext,
     pub defer: bool,
+    pub situations: bool,
 }
 
 impl<'a> Context<'a> {
@@ -52,6 +55,7 @@ impl<'a> Context<'a> {
             text,
             earlier: PromptContext::default(),
             defer: true,
+            situations: false,
         }
     }
 }
@@ -66,42 +70,69 @@ pub struct Candidate<'a> {
     pub id: i64,
     pub kind: &'a str,
     pub text: &'a str,
+    pub situational: bool,
 }
 
-pub async fn keep_above_floor<'a>(
-    decider: &Decider,
-    context: &Context<'_>,
-    selected: Vec<&'a crate::lesson_cache::InjectableLesson>,
-) -> Vec<&'a crate::lesson_cache::InjectableLesson> {
-    let asked: Vec<Candidate<'_>> = selected
-        .iter()
-        .map(|l| Candidate {
-            id: l.id,
-            kind: &l.kind,
-            text: &l.text,
-        })
-        .collect();
-    let kept = apply(decider, context, &asked).await;
-    selected
-        .into_iter()
-        .filter(|l| kept.contains(&l.id))
-        .collect()
+impl<'a> From<&'a InjectableLesson> for Candidate<'a> {
+    fn from(lesson: &'a InjectableLesson) -> Self {
+        Self {
+            id: lesson.id,
+            kind: &lesson.kind,
+            text: &lesson.text,
+            situational: lesson.situational,
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+struct Answers {
+    kept: Vec<i64>,
+    held: Vec<i64>,
+    not_yet: Vec<i64>,
+}
+
+impl Answers {
+    fn add(&mut self, later: Self) {
+        self.kept.extend(later.kept);
+        self.held.extend(later.held);
+        self.not_yet.extend(later.not_yet);
+    }
+
+    fn has(&self, id: i64) -> bool {
+        [&self.kept, &self.held, &self.not_yet]
+            .iter()
+            .any(|ids| ids.contains(&id))
+    }
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Kept {
+    pub ids: Vec<i64>,
+    pub not_yet: usize,
+    pub no_answer: usize,
 }
 
 struct Sorted<'a> {
-    sent: Vec<i64>,
+    answers: Answers,
     fresh: Vec<Candidate<'a>>,
 }
 
-fn sort_decided<'a>(session: &str, context: i64, lessons: &[Candidate<'a>]) -> Sorted<'a> {
+fn sort_decided<'a>(
+    context: &Context<'_>,
+    context_id: i64,
+    lessons: &[Candidate<'a>],
+) -> Sorted<'a> {
     let mut sorted = Sorted {
-        sent: Vec::new(),
+        answers: Answers::default(),
         fresh: Vec::new(),
     };
     for lesson in lessons {
-        match decided::decision_in(session, context, lesson.id) {
-            Some(Decided::Sent) => sorted.sent.push(lesson.id),
-            Some(Decided::Held) => {}
+        let asked = state::asked_about(context, lesson);
+        match decided::decision_in(context.session, context_id, lesson.id, asked.as_deref()) {
+            Some(Decided::Sent) => sorted.answers.kept.push(lesson.id),
+            Some(Decided::Held) => sorted.answers.held.push(lesson.id),
+            Some(Decided::NotYet) => sorted.answers.not_yet.push(lesson.id),
+            Some(Decided::NoAnswer) => {}
             None => sorted.fresh.push(*lesson),
         }
     }
@@ -113,19 +144,46 @@ pub async fn apply(
     context: &Context<'_>,
     lessons: &[Candidate<'_>],
 ) -> Vec<i64> {
+    apply_counted(decider, context, lessons).await.ids
+}
+
+pub async fn apply_counted(
+    decider: &Decider,
+    context: &Context<'_>,
+    lessons: &[Candidate<'_>],
+) -> Kept {
+    let lessons: Vec<Candidate<'_>> = lessons
+        .iter()
+        .map(|lesson| Candidate {
+            situational: lesson.situational && context.situations,
+            ..*lesson
+        })
+        .collect();
     if lessons.is_empty() {
-        return Vec::new();
+        return Kept::default();
     }
+    let answers = answers(decider, context, &lessons).await;
+    Kept {
+        ids: in_order(&lessons, &answers.kept),
+        not_yet: answers.not_yet.len(),
+        no_answer: lessons
+            .iter()
+            .filter(|lesson| lesson.situational && !answers.has(lesson.id))
+            .count(),
+    }
+}
+
+async fn answers(decider: &Decider, context: &Context<'_>, lessons: &[Candidate<'_>]) -> Answers {
     let _primed = prime_session(context.session, REQUEST_PRIME_BUDGET).await;
     let session_id = session_db_id(decider, context.session);
     let context_id = decided::context_of(context.session);
-    let sorted = sort_decided(context.session, context_id, lessons);
+    let mut sorted = sort_decided(context, context_id, lessons);
     if sorted.fresh.is_empty() {
-        return in_order(lessons, &sorted.sent);
+        return sorted.answers;
     }
     if context.defer {
         background::schedule(decider, context, context_id, &sorted.fresh);
-        return in_order(lessons, &sorted.sent);
+        return sorted.answers;
     }
     let session_id = match session_id {
         Some(id) => Some(id),
@@ -142,17 +200,16 @@ pub async fn apply(
         }
         None => false,
     };
-    if !acts {
-        return in_order(lessons, &sorted.sent);
+    if acts {
+        let asked = Asking {
+            session_id,
+            context_id,
+            lessons: &sorted.fresh,
+        };
+        let fresh = ask(decider, context, &asked).await;
+        sorted.answers.add(fresh);
     }
-    let mut kept = sorted.sent;
-    let asked = Asking {
-        session_id,
-        context_id,
-        lessons: &sorted.fresh,
-    };
-    kept.extend(ask(decider, context, &asked).await);
-    in_order(lessons, &kept)
+    sorted.answers
 }
 
 fn in_order(lessons: &[Candidate<'_>], kept: &[i64]) -> Vec<i64> {
@@ -169,8 +226,7 @@ struct Asking<'a, 'b> {
     lessons: &'a [Candidate<'b>],
 }
 
-async fn ask(decider: &Decider, context: &Context<'_>, asking: &Asking<'_, '_>) -> Vec<i64> {
-    let ids: Vec<i64> = asking.lessons.iter().map(|l| l.id).collect();
+async fn ask(decider: &Decider, context: &Context<'_>, asking: &Asking<'_, '_>) -> Answers {
     let subject = DecisionSubject {
         request_id: Some(context.request_id),
         session_id: asking.session_id,
@@ -182,31 +238,55 @@ async fn ask(decider: &Decider, context: &Context<'_>, asking: &Asking<'_, '_>) 
             state::state(context.text, &context.earlier, asking.lessons),
             questions::questions(asking.lessons),
             subject,
-            json!({ "floor": FLOOR }),
+            json!({ "floor": FLOOR, "met_at": MET_AT }),
         )
         .await;
-    let (kept, composed, applied) = match compose(&asked, &ids) {
+    match compose(&asked, asking.lessons) {
         Some(supply) if decider.applies() => {
-            decided::remember(
-                context.session,
-                asking.context_id,
-                &supply.keep,
-                &supply.hold,
-            );
-            let applied = if supply.hold.is_empty() {
-                "sent"
-            } else {
-                "held"
-            };
-            (supply.keep.clone(), asked.composed(supply.json()), applied)
+            asking.remember(context, Decided::Sent, &supply.keep);
+            asking.remember(context, Decided::Held, &supply.hold);
+            asking.remember(context, Decided::NotYet, &supply.not_yet);
+            asking.remember(context, Decided::NoAnswer, &supply.no_answer);
+            record_later(pending, asked.composed(supply.json()), supply.applied());
+            Answers {
+                kept: supply.keep,
+                held: supply.hold,
+                not_yet: supply.not_yet,
+            }
         }
         other => {
             let score = other.map_or(0.0, |s| s.score);
-            (ids, asked.composed(json!({ "score": score })), "none")
+            record_later(pending, asked.composed(json!({ "score": score })), "none");
+            let (waiting, plain) = asking.by_situation();
+            asking.remember(context, Decided::NoAnswer, &waiting);
+            Answers {
+                kept: plain,
+                ..Answers::default()
+            }
         }
-    };
-    record_later(pending, composed, applied);
-    kept
+    }
+}
+
+impl Asking<'_, '_> {
+    fn by_situation(&self) -> (Vec<i64>, Vec<i64>) {
+        let (waiting, plain): (Vec<_>, Vec<_>) =
+            self.lessons.iter().partition(|lesson| lesson.situational);
+        let ids = |lessons: Vec<&Candidate<'_>>| lessons.iter().map(|l| l.id).collect();
+        (ids(waiting), ids(plain))
+    }
+
+    fn remember(&self, context: &Context<'_>, decision: Decided, ids: &[i64]) {
+        let decisions = self
+            .lessons
+            .iter()
+            .filter(|lesson| ids.contains(&lesson.id))
+            .map(|lesson| Remembered {
+                lesson_id: lesson.id,
+                decision,
+                asked: state::asked_about(context, lesson),
+            });
+        decided::remember(context.session, self.context_id, decisions);
+    }
 }
 
 fn record_later(pending: Option<Unrecorded>, composed: serde_json::Value, applied: &'static str) {

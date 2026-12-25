@@ -95,6 +95,7 @@ pub struct InjectableLesson {
     pub route: LessonRoute,
     pub source_session: Option<String>,
     pub audience: Option<LessonAudience>,
+    pub situational: bool,
 }
 
 impl InjectableLesson {
@@ -199,6 +200,7 @@ impl LessonSnapshot {
                             route: LessonRoute::Injection,
                             source_session: None,
                             audience: Some(LessonAudience::Any),
+                            situational: false,
                         }
                     })
                     .collect();
@@ -231,6 +233,7 @@ impl LessonSnapshot {
                     route: LessonRoute::Injection,
                     source_session: None,
                     audience: Some(LessonAudience::Any),
+                    situational: false,
                 }
             })
             .collect();
@@ -269,6 +272,7 @@ impl LessonSnapshot {
                             route: LessonRoute::Injection,
                             source_session: None,
                             audience: Some(LessonAudience::Any),
+                            situational: false,
                         }
                     })
                     .collect();

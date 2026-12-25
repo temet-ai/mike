@@ -1,0 +1,101 @@
+use serde_json::{Value, json};
+use wiremock::matchers::{body_string_contains, method, path};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+use super::supply_calls_tests::{PROJECT_ID, ask, interactive, judged_by, route_on, snapshot};
+use super::{ForPromptRequest, above_floor};
+use crate::lesson_delivery::DeliveredLesson;
+use crate::lesson_delivery::prompt_context::PromptContext;
+use crate::reminders::supply_floor::POINT;
+use crate::reminders::supply_floor::rows_tests::reply_with_situations;
+use crate::state::AppState;
+use crate::store::persistence::supplied_items::tests::Fixture;
+
+async fn answers(server: &MockServer, prompt: &str, status: u16, body: Value) {
+    Mock::given(method("POST"))
+        .and(path("/alpha/decisions"))
+        .and(body_string_contains(prompt))
+        .respond_with(ResponseTemplate::new(status).set_body_json(body))
+        .mount(server)
+        .await;
+}
+
+async fn world(server: &MockServer) -> anyhow::Result<(Fixture, AppState)> {
+    let f = Fixture::shared().await?;
+    let mut lessons = snapshot(&f.lessons, None);
+    for lesson in lessons.by_project.values_mut().flatten() {
+        lesson.situational = lesson.id == f.lessons[1];
+    }
+    let mut state = route_on(&f, lessons).await?;
+    judged_by(&mut state, server)?;
+    interactive(&f).await?;
+    Ok((f, state))
+}
+
+fn chances(f: &Fixture, met: f64) -> Value {
+    reply_with_situations(&[(f.lessons[0], 0.9, None), (f.lessons[1], 0.9, Some(met))])
+}
+
+#[tokio::test]
+async fn prompt_outside_a_lessons_situation_gets_no_lesson() -> anyhow::Result<()> {
+    let server = MockServer::start().await;
+    let (f, state) = world(&server).await?;
+    let (outside, inside) = ("make fmt, no toggle", "make fmt, name the toggle");
+    answers(&server, outside, 200, chances(&f, 0.1)).await;
+    answers(&server, inside, 200, chances(&f, 0.9)).await;
+    assert_eq!(ask(&state, f.session, outside).await?, [f.lessons[0]]);
+    assert_eq!(ask(&state, f.session, inside).await?, [f.lessons[1]]);
+    Ok(())
+}
+
+async fn kept(state: &AppState, f: &Fixture, prompt: &str) -> anyhow::Result<Vec<i64>> {
+    let request: ForPromptRequest = serde_json::from_value(json!({
+        "session": f.session.to_string(),
+        "project": "/srv/project",
+        "prompt": prompt,
+    }))?;
+    let lessons = state.lesson_cache.load();
+    let chosen = lessons
+        .for_project(Some(PROJECT_ID))
+        .iter()
+        .map(|lesson| DeliveredLesson {
+            id: lesson.id,
+            kind: lesson.kind.clone(),
+            text: lesson.text.clone(),
+            revision: String::new(),
+            rev: 1,
+            situational: lesson.situational,
+        })
+        .collect();
+    let kept = above_floor(state, &request, PromptContext::default(), chosen).await;
+    Ok(kept.rows.iter().map(|lesson| lesson.id).collect())
+}
+
+fn set_mode(state: &AppState, mode: &str) {
+    let mut settings = (*state.in_force.settings()).clone();
+    settings
+        .decisions_point_modes
+        .insert(POINT.to_owned(), mode.to_owned());
+    state.in_force.set_settings(settings);
+}
+
+#[tokio::test]
+async fn situation_lesson_waits_for_an_answer_on_the_client_route() -> anyhow::Result<()> {
+    let server = MockServer::start().await;
+    let (f, mut state) = world(&server).await?;
+    answers(&server, "failing prompt", 500, json!({})).await;
+    answers(&server, "prompt", 200, chances(&f, 0.9)).await;
+    let (plain, both) = (vec![f.lessons[0]], f.lessons[..2].to_vec());
+
+    let judge = state.judge_llm.take();
+    assert_eq!(kept(&state, &f, "first prompt").await?, plain, "no judge");
+    state.judge_llm = judge;
+    set_mode(&state, "off");
+    assert_eq!(kept(&state, &f, "second prompt").await?, plain, "off");
+    set_mode(&state, "shadow");
+    assert_eq!(kept(&state, &f, "third prompt").await?, plain, "shadow");
+    set_mode(&state, "on");
+    assert_eq!(kept(&state, &f, "failing prompt").await?, plain, "failed");
+    assert_eq!(kept(&state, &f, "fifth prompt").await?, both);
+    Ok(())
+}

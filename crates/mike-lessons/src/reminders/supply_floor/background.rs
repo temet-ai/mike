@@ -1,7 +1,8 @@
 use std::collections::HashSet;
 use std::sync::{LazyLock, Mutex, PoisonError};
 
-use super::{Asking, Candidate, Context, POLICY, ask, decided, session_db_id, sort_decided};
+use super::decided::{self, Decided};
+use super::{Asking, Candidate, Context, POLICY, ask, session_db_id, sort_decided};
 use crate::llm::decisions::point::Decider;
 use crate::session_state::actors;
 
@@ -25,6 +26,35 @@ impl Drop for Pending {
     }
 }
 
+struct OwnedLesson {
+    id: i64,
+    kind: String,
+    text: String,
+    situational: bool,
+}
+
+impl From<&Candidate<'_>> for OwnedLesson {
+    fn from(lesson: &Candidate<'_>) -> Self {
+        Self {
+            id: lesson.id,
+            kind: lesson.kind.to_owned(),
+            text: lesson.text.to_owned(),
+            situational: lesson.situational,
+        }
+    }
+}
+
+impl OwnedLesson {
+    fn candidate(&self) -> Candidate<'_> {
+        Candidate {
+            id: self.id,
+            kind: &self.kind,
+            text: &self.text,
+            situational: self.situational,
+        }
+    }
+}
+
 pub(super) fn schedule(
     decider: &Decider,
     context: &Context<'_>,
@@ -45,7 +75,7 @@ pub(super) fn schedule(
     let earlier = context.earlier.clone();
     let lessons: Vec<_> = lessons
         .iter()
-        .map(|lesson| (lesson.id, lesson.kind.to_owned(), lesson.text.to_owned()))
+        .map(|lesson| OwnedLesson::from(lesson))
         .collect();
     tokio::spawn(async move {
         let session = &pending.0.0;
@@ -68,32 +98,26 @@ pub(super) fn schedule(
         {
             return;
         }
-        let candidates: Vec<_> = lessons
-            .iter()
-            .map(|(id, kind, text)| Candidate {
-                id: *id,
-                kind,
-                text,
-            })
-            .collect();
-        let fresh = sort_decided(session, context_id, &candidates).fresh;
-        if fresh.is_empty() {
-            return;
-        }
+        let candidates: Vec<_> = lessons.iter().map(OwnedLesson::candidate).collect();
         let context = Context {
             session,
             request_id,
             text: &text,
             earlier,
             defer: false,
+            situations: true,
         };
+        let fresh = sort_decided(&context, context_id, &candidates).fresh;
+        if fresh.is_empty() {
+            return;
+        }
         let asking = Asking {
             session_id: Some(id),
             context_id,
             lessons: &fresh,
         };
-        let kept = ask(&decider, &context, &asking).await;
-        decided::remember(session, context_id, &kept, &[]);
+        let kept = ask(&decider, &context, &asking).await.kept;
+        asking.remember(&context, Decided::Sent, &kept);
     });
 }
 

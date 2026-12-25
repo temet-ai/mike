@@ -78,6 +78,7 @@ fn lessons() -> Vec<Candidate<'static>> {
         id,
         kind: "correction",
         text,
+        situational: false,
     })
     .collect()
 }

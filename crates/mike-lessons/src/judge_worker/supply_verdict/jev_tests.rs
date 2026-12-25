@@ -333,3 +333,22 @@ fn state_keeps_the_first_nine_and_the_last_machine_turn_and_1kb_of_calls() {
             .is_some_and(|l| l.ends_with("more calls left out]"))
     );
 }
+
+#[test]
+fn situation_is_met_in_the_same_words_before_and_after_the_judges_wording_is_unchanged() {
+    assert_eq!(QUESTION_SET, "supply_verdict_v5");
+    assert_eq!(MET_AT, 0.5);
+    let asked =
+        serde_json::to_value(&questions(PromptAuthor::Person)[SITUATION]).unwrap_or_default();
+    assert_eq!(
+        asked,
+        json!({
+            "type": "noul",
+            "instructions": "Did this turn meet the situation `memory.text` is about: did the turn or the machine turns after it do, or set out to do, the thing the memory governs? A turn that never came near that action, file or decision did not meet it, even when it did nothing the memory forbids.",
+            "criteria": {
+                "true": "The turn did, or set out to do, the action, file or decision the memory governs.",
+                "false": "The turn never came near the action, file or decision the memory governs.",
+            },
+        })
+    );
+}

@@ -115,6 +115,7 @@ impl Lesson {
                 route: LessonRoute::Injection,
                 source_session: row.source_session,
                 audience: LessonAudience::of_stored(row.audience.as_deref(), row.audience_role),
+                situational: false,
             },
         }
     }

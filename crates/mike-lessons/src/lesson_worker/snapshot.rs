@@ -1,3 +1,4 @@
+use crate::lesson_situation::{has_situation, last_part};
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
 use std::collections::{HashMap, HashSet};
 
@@ -42,6 +43,8 @@ fn group_injectable(
     let mut by_project: HashMap<i64, Vec<InjectableLesson>> = HashMap::new();
     let mut by_agent: HashMap<i64, Vec<InjectableLesson>> = HashMap::new();
     for row in rows {
+        let project_name = last_part(&row.project_path);
+        let situational = has_situation(&row.text, project_name, row.reworded_by_review);
         let lesson = InjectableLesson {
             id: row.id,
             kind: row.kind,
@@ -52,6 +55,7 @@ fn group_injectable(
             route: LessonRoute::from_code(row.route.as_deref()),
             source_session: row.source_session,
             audience: LessonAudience::of_stored(row.audience.as_deref(), row.audience_role),
+            situational,
         };
         if let Some(agent_id) = lesson.agent_id {
             by_agent.entry(agent_id).or_default().push(lesson.clone());

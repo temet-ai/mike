@@ -1,16 +1,21 @@
 use serde_json::{Value, json};
 
-use super::questions::key;
+use super::Candidate;
+use super::questions::{key, situation_key};
+use crate::lesson_situation::MET_AT;
 use crate::llm::decisions::point::Asked;
 
 pub const FLOOR: f64 = 0.5;
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Supply {
     pub keep: Vec<i64>,
     pub hold: Vec<i64>,
+    pub not_yet: Vec<i64>,
+    pub no_answer: Vec<i64>,
     pub score: f64,
     pub chances: Vec<(i64, f64)>,
+    pub situations: Vec<(i64, f64)>,
 }
 
 impl Supply {
@@ -19,38 +24,63 @@ impl Supply {
             "score": self.score,
             "keep": self.keep,
             "hold": self.hold,
+            "not_yet": self.not_yet,
+            "no_answer": self.no_answer,
             "chances": self.chances,
+            "situations": self.situations,
             "floor": FLOOR,
+            "met_at": MET_AT,
         })
+    }
+
+    pub fn applied(&self) -> &'static str {
+        if self.hold.is_empty() && self.not_yet.is_empty() && self.no_answer.is_empty() {
+            "sent"
+        } else {
+            "held"
+        }
+    }
+
+    fn sort(&mut self, lesson: &Candidate<'_>, chance: f64, met: Option<f64>) {
+        let place = if chance < FLOOR {
+            &mut self.hold
+        } else if !lesson.situational {
+            &mut self.keep
+        } else {
+            match met {
+                Some(met) if met >= MET_AT => &mut self.keep,
+                Some(_) => &mut self.not_yet,
+                None => &mut self.no_answer,
+            }
+        };
+        place.push(lesson.id);
     }
 }
 
-pub fn compose(asked: &Asked, ids: &[i64]) -> Option<Supply> {
+pub fn compose(asked: &Asked, lessons: &[Candidate<'_>]) -> Option<Supply> {
     if asked.failed() {
         return None;
     }
-    let chances: Vec<(i64, f64)> = ids
-        .iter()
-        .map(|id| asked.noul(&key(*id)).map(|p| (*id, p)))
-        .collect::<Option<_>>()?;
-    let keep = chances
-        .iter()
-        .filter(|(_, p)| *p >= FLOOR)
-        .map(|(id, _)| *id)
-        .collect();
-    let hold = chances
-        .iter()
-        .filter(|(_, p)| *p < FLOOR)
-        .map(|(id, _)| *id)
-        .collect();
-    let right: f64 = chances
+    let mut supply = Supply {
+        chances: lessons
+            .iter()
+            .map(|lesson| asked.noul(&key(lesson.id)).map(|p| (lesson.id, p)))
+            .collect::<Option<_>>()?,
+        ..Supply::default()
+    };
+    for (lesson, (_, chance)) in lessons.iter().zip(supply.chances.clone()) {
+        let met = lesson
+            .situational
+            .then(|| asked.noul(&situation_key(lesson.id)))
+            .flatten();
+        supply.situations.extend(met.map(|p| (lesson.id, p)));
+        supply.sort(lesson, chance, met);
+    }
+    let right: f64 = supply
+        .chances
         .iter()
         .map(|(_, p)| if *p >= FLOOR { *p } else { 1.0 - *p })
         .sum();
-    Some(Supply {
-        keep,
-        hold,
-        score: right / chances.len().max(1) as f64,
-        chances,
-    })
+    supply.score = right / supply.chances.len().max(1) as f64;
+    Some(supply)
 }

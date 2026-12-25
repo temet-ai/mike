@@ -17,6 +17,8 @@ use crate::memory_keeper::block::Block;
 use crate::memory_keeper::deliver::{CardAsk, card_for, serves_cards};
 use crate::memory_keeper::supply::Carrier;
 use crate::recall_injector::{formatter, topic_line};
+use crate::reminders::supply_floor::rows::{ForPrompt, keep_for_prompt};
+use crate::reminders::supply_floor::{self, Candidate, Context};
 use crate::state::AppState;
 use crate::state_store;
 use mike_base::session_state::{ContextRow, current};
@@ -131,7 +133,8 @@ async fn chosen(
         return lessons;
     }
     let asked = lessons.lessons.len();
-    lessons.lessons = above_floor(state, request, context, lessons.lessons).await;
+    let kept = above_floor(state, request, context, lessons.lessons).await;
+    lessons.lessons = kept.rows;
     lessons.outcome.tally.jev_kept(asked, lessons.lessons.len());
     lessons
 }
@@ -176,34 +179,27 @@ async fn above_floor(
     request: &ForPromptRequest,
     earlier: PromptContext,
     chosen: Vec<DeliveredLesson>,
-) -> Vec<DeliveredLesson> {
-    use crate::reminders::supply_floor::{self, Candidate, Context};
-    let Some(decider) = state
+) -> ForPrompt<DeliveredLesson> {
+    let decider = state
         .decider(supply_floor::POINT)
-        .map(crate::llm::decisions::point::Decider::inline)
-    else {
-        return chosen;
-    };
-    let asked: Vec<Candidate<'_>> = chosen
-        .iter()
-        .map(|l| Candidate {
-            id: l.id,
-            kind: &l.kind,
-            text: &l.text,
-        })
-        .collect();
+        .map(crate::llm::decisions::point::Decider::inline);
     let context = Context {
         session: request.session.as_str(),
         request_id: 0,
         text: &request.prompt,
         earlier,
-        defer: false,
+        ..Context::default()
     };
-    let kept = supply_floor::apply(&decider, &context, &asked).await;
-    chosen
-        .into_iter()
-        .filter(|l| kept.contains(&l.id))
-        .collect()
+    keep_for_prompt(decider.as_ref(), context, chosen, delivered_candidate).await
+}
+
+fn delivered_candidate(lesson: &DeliveredLesson) -> Candidate<'_> {
+    Candidate {
+        id: lesson.id,
+        kind: &lesson.kind,
+        text: &lesson.text,
+        situational: lesson.situational,
+    }
 }
 
 async fn card(state: &AppState, session: Uuid, request: &ForPromptRequest) -> Option<Block> {
@@ -364,3 +360,7 @@ mod audience_tests;
 #[cfg(test)]
 #[path = "lesson_delivery_situation_tests.rs"]
 mod situation_tests;
+
+#[cfg(test)]
+#[path = "lesson_delivery_opening_tests.rs"]
+mod opening_tests;

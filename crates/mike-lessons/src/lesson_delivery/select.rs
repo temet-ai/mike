@@ -17,6 +17,8 @@ pub struct DeliveredLesson {
     pub text: String,
     pub revision: String,
     pub rev: i32,
+    #[serde(skip)]
+    pub situational: bool,
 }
 
 pub struct PromptLessons<'a> {
@@ -149,6 +151,7 @@ pub fn select_counted(request: PromptLessons<'_>) -> PromptSelection {
             text: lesson.text.trim().to_owned(),
             revision: revision(lesson),
             rev: lesson.revision,
+            situational: lesson.situational,
         })
         .collect();
     tally.supplied = i32::try_from(lessons.len()).unwrap_or(i32::MAX);

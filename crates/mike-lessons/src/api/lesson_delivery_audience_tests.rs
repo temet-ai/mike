@@ -35,6 +35,7 @@ fn snapshot(ids: [i64; 3]) -> LessonSnapshot {
             route: LessonRoute::Injection,
             source_session: None,
             audience,
+            situational: false,
         })
         .collect();
     LessonSnapshot {
