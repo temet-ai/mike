@@ -1,4 +1,5 @@
 pub const MET_AT: f64 = 0.5;
+pub const COMES_UP_AT: f64 = 0.35;
 
 const OPENINGS: [&str; 31] = [
     "when",

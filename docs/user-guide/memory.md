@@ -241,7 +241,7 @@ lesson's text does not set that restriction.
 
 Some lessons open with the situation they apply to: "When ...", "Before ...", "On a release
 build, ...". With **Inject lessons** on, mike gives such a lesson for a prompt only when Jev, a small
-decision model reached through OpenRouter, says that the work in the prompt is likely to come to that
+decision model reached through OpenRouter, says that the work in the prompt comes to that
 situation. Otherwise the lesson is left out, and mike asks again at your next prompt. The same goes
 for every text that mike reworded, as described below. Lessons that are plain rules do not wait for
 this answer.

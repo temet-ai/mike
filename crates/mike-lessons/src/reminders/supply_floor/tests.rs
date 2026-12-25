@@ -138,7 +138,7 @@ fn compose_lesson_whose_situation_has_not_come_up_is_not_kept() {
         .map(|id| (key(id), noul(0.9)))
         .collect();
     answers.insert(key(4), noul(0.2));
-    for (id, met) in [(2, 0.5), (3, 0.49), (4, 0.9)] {
+    for (id, met) in [(2, 0.35), (3, 0.34), (4, 0.9)] {
         answers.insert(situation_key(id), noul(met));
     }
     let Some(supply) = compose(&Asked::answered(answers), &lessons) else {

@@ -17,7 +17,7 @@ use serde_json::json;
 
 use crate::lesson_cache::InjectableLesson;
 use crate::lesson_delivery::prompt_context::PromptContext;
-use crate::lesson_situation::MET_AT;
+use crate::lesson_situation::COMES_UP_AT;
 use crate::llm::decisions::deferred::Unrecorded;
 use crate::llm::decisions::point::Decider;
 use crate::llm::decisions::record::DecisionSubject;
@@ -238,7 +238,7 @@ async fn ask(decider: &Decider, context: &Context<'_>, asking: &Asking<'_, '_>) 
             state::state(context.text, &context.earlier, asking.lessons),
             questions::questions(asking.lessons),
             subject,
-            json!({ "floor": FLOOR, "met_at": MET_AT }),
+            json!({ "floor": FLOOR, "comes_up_at": COMES_UP_AT }),
         )
         .await;
     match compose(&asked, asking.lessons) {

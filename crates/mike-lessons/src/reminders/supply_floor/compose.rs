@@ -2,7 +2,7 @@ use serde_json::{Value, json};
 
 use super::Candidate;
 use super::questions::{key, situation_key};
-use crate::lesson_situation::MET_AT;
+use crate::lesson_situation::COMES_UP_AT;
 use crate::llm::decisions::point::Asked;
 
 pub const FLOOR: f64 = 0.5;
@@ -29,7 +29,7 @@ impl Supply {
             "chances": self.chances,
             "situations": self.situations,
             "floor": FLOOR,
-            "met_at": MET_AT,
+            "comes_up_at": COMES_UP_AT,
         })
     }
 
@@ -48,7 +48,7 @@ impl Supply {
             &mut self.keep
         } else {
             match met {
-                Some(met) if met >= MET_AT => &mut self.keep,
+                Some(met) if met >= COMES_UP_AT => &mut self.keep,
                 Some(_) => &mut self.not_yet,
                 None => &mut self.no_answer,
             }

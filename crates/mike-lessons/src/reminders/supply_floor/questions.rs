@@ -40,10 +40,10 @@ fn fits(id: i64) -> Question {
 fn situation(id: i64) -> Question {
     noul(
         &format!(
-            "Is the work that `task` starts or carries on likely to come to the situation that the lesson at `lessons.{id}` is about: at some point before that work is finished, is the assistant likely to do, or set out to do, the thing the lesson governs? `task` may only carry on earlier work, as \"fix it\", \"do it\" or an empty text does: then judge the work that `earlier_ask` and `last_assistant_action` show is under way."
+            "Does the work in `task` come to the situation that the lesson at `lessons.{id}` is about: will the assistant, in doing what `task` asks through to its end, do or set out to do the thing the lesson governs? `task` may only carry on earlier work, as \"fix it\", \"do it\" or an empty text does: then judge the work that `earlier_ask` and `last_assistant_action` show is under way."
         ),
         &format!(
-            "{} It is enough that the work is likely to come to it on the way or at its end, for example when it has to be checked, reported, handed over or deployed, or when it was asked for by another session.",
+            "{} This includes a step that finishing the task needs.",
             BEFORE_GIVING.met()
         ),
         &format!(
