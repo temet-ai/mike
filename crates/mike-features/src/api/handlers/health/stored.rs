@@ -361,8 +361,12 @@ async fn probe_capture_pool(
 /// Notes a capture outage and returns the newest capture this process wrote.
 pub async fn note_capture_outage(state: &AppState) -> Option<chrono::DateTime<chrono::Utc>> {
     let (reading, newest_capture) = read_capture_outage(state).await?;
-    if let Some(event) = capture_outage::note_reading(reading) {
-        super::database_row::write(state, &event);
+    match capture_outage::note_reading(reading) {
+        Some(event) => super::database_row::write(state, &event),
+        None if reading == capture_outage::OutageReading::Healthy => {
+            super::database_row::end_earlier_down(state);
+        }
+        None => {}
     }
     newest_capture
 }

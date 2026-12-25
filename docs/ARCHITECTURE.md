@@ -1008,7 +1008,9 @@ views in [`SCHEMA.md`](SCHEMA.md#domain-state)):
   - `database` (`answering` or `down`, the tier in `detail`, `affects_sessions = true`), written
     when the capture-outage tracker announces an outage or a recovery
     (`health/stored.rs::note_capture_outage`, `health/database_row.rs`); the recovery row carries
-    the down period.
+    the down period. The tracker lives in memory, so the first healthy reading of a process also
+    ends a `down` row that an earlier process of the machine left behind (`end_earlier_down`), and
+    a healthy reading after a write of the row that failed does the same.
   - `database_load` (`ok` or `high`, `affects_sessions = false`), written by the db_cost monitor
     when its condition changes (`db_cost/load_row.rs`).
   - `openrouter_credit` (`answering` or `out_of_credit`, `affects_sessions = true`), one row per

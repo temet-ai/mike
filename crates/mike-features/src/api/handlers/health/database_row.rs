@@ -1,3 +1,5 @@
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use chrono::Utc;
 use serde_json::json;
 
@@ -7,6 +9,8 @@ use crate::store::persistence::ActiveDbTarget;
 use crate::store::persistence::state::dependencies::DependencyRow;
 
 pub const DEPENDENCY: &str = "database";
+
+static EARLIER_DOWN_ENDED: AtomicBool = AtomicBool::new(false);
 
 fn tier(state: &AppState) -> &'static str {
     match state
@@ -53,11 +57,43 @@ pub fn write(state: &AppState, event: &CaptureOutageEvent) {
     tokio::spawn(async move {
         match persist.upsert_dependency(machine, &row).await {
             Ok(()) => crate::mike_state::cache::poke(),
-            Err(error) => tracing::warn!(
-                error = %error,
-                condition = row.condition,
-                "database dependency fact not saved; the recovery row records the down period"
-            ),
+            Err(error) => {
+                EARLIER_DOWN_ENDED.store(false, Ordering::Relaxed);
+                tracing::warn!(
+                    error = %error,
+                    condition = row.condition,
+                    "database dependency fact not saved; the recovery row records the down period"
+                );
+            }
+        }
+    });
+}
+
+pub fn end_earlier_down(state: &AppState) {
+    let Some(persist) = state.persist().cloned() else {
+        return;
+    };
+    let Some(machine) = persist.host_machine() else {
+        return;
+    };
+    if EARLIER_DOWN_ENDED.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    let answered_at = Utc::now();
+    tokio::spawn(async move {
+        match persist
+            .end_dependency_down(machine, DEPENDENCY, answered_at)
+            .await
+        {
+            Ok(true) => crate::mike_state::cache::poke(),
+            Ok(false) => {}
+            Err(error) => {
+                EARLIER_DOWN_ENDED.store(false, Ordering::Relaxed);
+                tracing::warn!(
+                    error = %error,
+                    "an earlier database outage is still shown as down; the next healthy reading tries again"
+                );
+            }
         }
     });
 }
