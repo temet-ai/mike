@@ -414,7 +414,7 @@ Each remains callable by name from a `core` session — only its schema is withh
 | `list_eval_session_end_items` | The session-end items of one `mike eval run --role session_judge`; `GET /api/eval/runs/{id}/session-end-items` (full profile) |
 | `list_directive_proposals` | Directive proposals newest first, or one with every evidence item and the operator's words in full; `GET /api/directive-proposals[/{id}]` (full profile) |
 | `list_fleet_changes` | What changed in a running fleet's checkout, read from the tree once a second: path, kind, hash, time, the seat whose command was running, the owning task, and a note for a write outside a task's files; `GET /api/fleets/{fleet}/changes` |
-| `list_fleet_results` | What the seats already ran: each Bash command with its exit, output tail and the paths that changed after it finished (`still_valid` when none under the given paths); `GET /api/fleets/{fleet}/results` |
+| `list_fleet_results` | What the seats already ran: each Bash command with its exit, output tail and the paths that changed after it finished (`still_valid` when none under the given paths). `offset` pages past `limit`, and `command_chars` cuts long commands, marked `command_truncated`; `GET /api/fleets/{fleet}/results` |
 | `fleet_commit` | Commit a seat's own changed files, or the paths it names, through mike without the shared index; never refused on a judgement (a foreign path or a failing check comes back in `warnings`); pushed by the server, or by the bridge from the seat's own environment when the server cannot, with git's words in `push_error` (mutating); `POST /api/fleets/{fleet}/commit` |
 | `fleet_check` | Read the project's declared check at the newest commit of the run's branch, run by mike in the fleet's shared checkout as the seats have it (once per committed state; mike also starts it by itself after each commit, a finished run is reused, one in flight is joined), with its diagnostics sorted into the asker's files, other seats' files (that seat told once) and the rest; `POST /api/fleets/{fleet}/check` |
 | `get_fleet_record` | The measured record of a closed fleet run: time to done, minutes lost to fleet faults with their breakdown, tokens per accepted task by seat kind, manual interventions, and the counts that explain them. `against` adds a second run's record and the per-field difference; `recompute` computes the record again from the capture database and stores it; `GET /api/fleets/{fleet}/record[?against=…][&recompute=true]` (full profile) |
@@ -486,7 +486,10 @@ until it starts, run id and timestamps. How mike runs a started fleet is in
   writes one `report` note whose body is the seat's `summary` followed by what to look at, with
   the commit, the check's verdict at that commit, whether the check ran after the seat's last
   change, the brief version the seat read and the evidence paths, and tells the judge once. It
-  refuses a task the session does not hold. Over `POST /api/fleets/{fleet}/report`.
+  refuses a task the session does not hold. The answer is under 4,000 characters: the note id,
+  `status` (who reads the report next), `refused` (what keeps it from being accepted),
+  `unestablished` and how many earlier commands were recorded. The commands themselves and the
+  rulings are in the note's `data.proof`. Over `POST /api/fleets/{fleet}/report`.
 - **`fleet_verdict`** (`fleet`, `session_id`, `task`, `criteria`, `verdict`, `scope`, `reason`,
   `report_note`): acceptance's decision, in the shape the register reads, naming the brief version
   judged; mike tells the seat once. Only the acceptance session may call it. Over
