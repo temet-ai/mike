@@ -321,8 +321,8 @@ async fn found_behind_nearer_documents(
     .fetch_one(pool)
     .await?;
     let expected = match kind {
-        "memory" => format!("artifact:{}", embedded_memory(&seeded).await?),
-        _ => format!("note:{}", embedded_note(pool, project).await?),
+        "memory" => embedded_memory(&seeded).await?,
+        _ => embedded_note(pool, project).await?,
     };
     let (literal, _, _) = query_vector(0, MODEL);
     let mut tx = pool.begin().await?;
@@ -348,7 +348,7 @@ async fn found_behind_nearer_documents(
     Ok((hits.references, expected))
 }
 
-async fn embedded_note(pool: &sqlx::PgPool, project: i64) -> anyhow::Result<i64> {
+async fn embedded_note(pool: &sqlx::PgPool, project: i64) -> anyhow::Result<String> {
     let session: i64 = sqlx::query_scalar(
         "INSERT INTO sessions.sessions (session_uuid, project_id, first_seen, last_seen)
          VALUES ($1, $2, now(), now()) RETURNING id",
@@ -363,11 +363,10 @@ async fn embedded_note(pool: &sqlx::PgPool, project: i64) -> anyhow::Result<i64>
     .bind(session)
     .fetch_one(pool)
     .await?;
-    embed_close_by(pool, "note", note).await?;
-    Ok(note)
+    embed_close_by(pool, "note", note).await
 }
 
-async fn embedded_memory(seeded: &Seeded) -> anyhow::Result<i64> {
+async fn embedded_memory(seeded: &Seeded) -> anyhow::Result<String> {
     let pool = seeded.handle.pool();
     let location_uuid: Uuid = sqlx::query_scalar(
         "SELECT location_uuid FROM memory.knowledge_sources WHERE name = 'artifacts'",
@@ -394,28 +393,29 @@ async fn embedded_memory(seeded: &Seeded) -> anyhow::Result<i64> {
     .bind(source_uuid)
     .fetch_one(pool)
     .await?;
-    embed_close_by(pool, "artifact", revision).await?;
-    Ok(revision)
+    embed_close_by(pool, "artifact", revision).await
 }
 
-async fn embed_close_by(pool: &sqlx::PgPool, kind: &str, source_id: i64) -> anyhow::Result<()> {
+async fn embed_close_by(pool: &sqlx::PgPool, kind: &str, id: i64) -> anyhow::Result<String> {
     let mut close_by = axis(0);
     close_by[1] = 0.5;
-    sqlx::query(
+    let reference = sqlx::query_scalar(
         "WITH state AS (
              INSERT INTO memory.knowledge_embedding_state
                  (source_kind, source_id, model_key, completed_at)
-             VALUES ($1, $2, $3, now()) RETURNING id)
-         INSERT INTO memory.knowledge_embedding_chunks (state_id, ordinal, body, embedding)
-         SELECT id, 0, 'warm', $4::text::public.vector FROM state",
+             VALUES ($1, $2, $3, now()) RETURNING id, reference
+         ), chunk AS (
+             INSERT INTO memory.knowledge_embedding_chunks (state_id, ordinal, body, embedding)
+             SELECT id, 0, 'warm', $4::text::public.vector FROM state)
+         SELECT reference FROM state",
     )
     .bind(kind)
-    .bind(source_id)
+    .bind(id)
     .bind(MODEL)
     .bind(vector_to_text_literal(&close_by))
-    .execute(pool)
+    .fetch_one(pool)
     .await?;
-    Ok(())
+    Ok(reference)
 }
 
 #[tokio::test]
