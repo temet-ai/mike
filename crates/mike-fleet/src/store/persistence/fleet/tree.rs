@@ -143,6 +143,17 @@ impl crate::store::persistence::fleet_repo::FleetDb<'_> {
         since: DateTime<Utc>,
         limit: i64,
     ) -> Result<Vec<TreeResultRow>, PersistError> {
+        self.tree_results_page(run_id, command, since, (limit, 0))
+            .await
+    }
+
+    pub async fn tree_results_page(
+        self,
+        run_id: &str,
+        command: Option<&str>,
+        since: DateTime<Utc>,
+        (limit, offset): (i64, i64),
+    ) -> Result<Vec<TreeResultRow>, PersistError> {
         let rows: Vec<TreeResultRow> = crate::metrics::time_db("launch_tree_results", async move {
             let rows = sqlx::query_file_as!(
                 TreeResultRow,
@@ -151,6 +162,7 @@ impl crate::store::persistence::fleet_repo::FleetDb<'_> {
                 command.unwrap_or_default(),
                 since,
                 limit,
+                offset,
             )
             .fetch_all(&self.pool)
             .await?;

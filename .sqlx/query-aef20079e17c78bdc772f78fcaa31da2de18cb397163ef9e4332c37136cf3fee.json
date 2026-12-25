@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT u.id AS use_id,\n       l.seat,\n       l.session_uuid,\n       u.input->>'command' AS command,\n       rs.completed_at AS started_at,\n       r.created_at AS \"finished_at?\",\n       r.is_error AS \"is_error?\",\n       r.content AS \"content?\"\n  FROM launch.launches l\n  JOIN sessions.sessions s    ON s.session_uuid = l.session_uuid\n  JOIN tools.uses u           ON u.session_id = s.id AND u.tool_name = 'Bash'\n  JOIN responses.responses rs ON rs.request_id = u.request_id\n  LEFT JOIN tools.results r   ON r.tool_use_id = u.id\n WHERE l.run_id = $1\n   AND l.seat IS NOT NULL\n   AND u.created_at >= $3\n   AND COALESCE(u.input->>'command', '') ILIKE '%' || $2::text || '%'\n ORDER BY u.id DESC\n LIMIT $4\n",
+  "query": "SELECT u.id AS use_id,\n       l.seat,\n       l.session_uuid,\n       u.input->>'command' AS command,\n       rs.completed_at AS started_at,\n       r.created_at AS \"finished_at?\",\n       r.is_error AS \"is_error?\",\n       r.content AS \"content?\"\n  FROM launch.launches l\n  JOIN sessions.sessions s    ON s.session_uuid = l.session_uuid\n  JOIN tools.uses u           ON u.session_id = s.id AND u.tool_name = 'Bash'\n  JOIN responses.responses rs ON rs.request_id = u.request_id\n  LEFT JOIN tools.results r   ON r.tool_use_id = u.id\n WHERE l.run_id = $1\n   AND l.seat IS NOT NULL\n   AND u.created_at >= $3\n   AND COALESCE(u.input->>'command', '') ILIKE '%' || $2::text || '%'\n ORDER BY u.id DESC\n LIMIT $4\nOFFSET $5\n",
   "describe": {
     "columns": [
       {
@@ -92,6 +92,7 @@
         "Text",
         "Text",
         "Timestamptz",
+        "Int8",
         "Int8"
       ]
     },
@@ -106,5 +107,5 @@
       false
     ]
   },
-  "hash": "f7530996176746c26356cbc55323cc6195e6ad99a8ff095557f624bbec6871bc"
+  "hash": "aef20079e17c78bdc772f78fcaa31da2de18cb397163ef9e4332c37136cf3fee"
 }

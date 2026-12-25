@@ -17,3 +17,4 @@ SELECT u.id AS use_id,
    AND COALESCE(u.input->>'command', '') ILIKE '%' || $2::text || '%'
  ORDER BY u.id DESC
  LIMIT $4
+OFFSET $5
