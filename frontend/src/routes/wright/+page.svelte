@@ -6,7 +6,7 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 -->
 <script lang="ts">
 	import { resolvedPathWithSearch } from '$lib/resolveHref';
-	import { onMount, untrack } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import { replaceState } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { Button } from '$lib/components/ui/button';
@@ -22,8 +22,8 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 	import WrightFollowupRow from '$lib/components/wright/WrightFollowupRow.svelte';
 	import WrightProblemDetail from '$lib/components/wright/WrightProblemDetail.svelte';
 	import WrightProblemRow from '$lib/components/wright/WrightProblemRow.svelte';
-	import type { WrightProblem } from '$lib/api/wright';
-	import type { Feed } from '$lib/wright/feed';
+	import { getProblem, type WrightProblem } from '$lib/api/wright';
+	import { errorMessage, type Feed } from '$lib/wright/feed';
 	import {
 		hashWithoutPair,
 		pairTokenFromHash,
@@ -67,11 +67,51 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 	}
 
 	let token = $state<string | null>(null);
-	let requestedProblem = $state<number | null>(null);
 	const paired = $derived(token !== null);
 
 	const problems = $derived<WrightProblem[]>([...store.open.rows, ...store.earlier.rows]);
 	const problemById = (id: number): WrightProblem | undefined => problems.find((p) => p.id === id);
+
+	/** A row a link can ask for, by the id it has on the page: `#cause-18`, `#problem-703`. */
+	type Item = { kind: 'cause' | 'problem'; id: number };
+
+	type ProblemBand = 'open' | 'earlier';
+	const bandOf = (problem: WrightProblem): ProblemBand =>
+		problem.state === 'open' ? 'open' : 'earlier';
+
+	/** The item on show because a link asked for it. */
+	let requested = $state.raw<Item | null>(null);
+	/** The problem a link asked for, when the lists do not reach it: older than the rows loaded. */
+	let linked = $state.raw<WrightProblem | null>(null);
+	let linkError = $state.raw<{ item: Item; detail: string } | null>(null);
+	const requestedCause = $derived(requested?.kind === 'cause' ? requested.id : null);
+	const requestedProblem = $derived(requested?.kind === 'problem' ? requested.id : null);
+	/** The band that holds the requested row. */
+	const requestedBand = $derived.by<'triage' | ProblemBand | null>(() => {
+		if (requested === null) return null;
+		if (requested.kind === 'cause') return 'triage';
+		const { id } = requested;
+		if (store.open.rows.some((p) => p.id === id)) return 'open';
+		if (store.earlier.rows.some((p) => p.id === id)) return 'earlier';
+		return linked === null ? null : bandOf(linked);
+	});
+
+	/** The band's rows, and after them the problem a link asked for when it is not among them. */
+	function rowsWithLinked(rows: WrightProblem[], band: ProblemBand): WrightProblem[] {
+		if (linked === null || bandOf(linked) !== band || problemById(linked.id)) return rows;
+		return [...rows, linked];
+	}
+
+	/** Where a problem's cause is on the page: the cause it leads in the queue, else its own row. */
+	function causeRowId(problemId: number): string {
+		const cause = store.causes.rows.find(
+			(c) =>
+				c.problem_id === problemId ||
+				store.causeProblems[c.cause_id]?.rows.some((p) => p.id === problemId)
+		);
+		return cause === undefined ? `problem-${problemId}` : `cause-${cause.cause_id}`;
+	}
+
 	const waitingCauses = $derived(
 		store.causes.rows.filter((c) => causeState(c, store.waitedHours) === 'waiting').length
 	);
@@ -100,9 +140,62 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 	});
 	const actionDays = $derived(groupByDay(store.actions.rows, (a) => a.created_at));
 
+	function itemFromHash(hash: string): Item | null {
+		const match = /^#(cause|problem)-(\d+)$/.exec(hash);
+		return match === null ? null : { kind: match[1] as Item['kind'], id: Number(match[2]) };
+	}
+
+	/** Settles when the lists have loaded: which band holds a problem is known only then. */
+	let loaded: Promise<void> = Promise.resolve();
+	/** The item asked for last, so an answer that comes after a newer request is dropped. */
+	let asked: Item | null = null;
+
+	/** Opens the band and the row of what a link names, and brings the row to the top. */
+	async function openItem(item: Item): Promise<void> {
+		asked = item;
+		requested = null;
+		linkError = null;
+		await loaded;
+		if (item.kind === 'problem' && !problemById(item.id) && linked?.id !== item.id) {
+			try {
+				const { problem } = await getProblem(item.id, { episode_limit: 1 });
+				if (asked === item) linked = problem;
+			} catch (err) {
+				if (asked === item) linkError = { item, detail: errorMessage(err) };
+				return;
+			}
+		}
+		await tick();
+		if (asked !== item) return;
+		requested = item;
+		await tick();
+		// After the browser's own jump to the fragment, which can land on another row of the problem.
+		setTimeout(() => {
+			const row = document.querySelector<HTMLElement>(
+				`#wright-band-${requestedBand} [id="${item.kind}-${item.id}"]`
+			);
+			row?.scrollIntoView({ block: 'start' });
+			row?.querySelector<HTMLElement>('button[aria-expanded]')?.focus({ preventScroll: true });
+		});
+	}
+
 	function readHash(): void {
-		const match = /^#problem-(\d+)$/.exec(window.location.hash);
-		requestedProblem = match === null ? null : Number(match[1]);
+		const item = itemFromHash(window.location.hash);
+		if (item === null) {
+			asked = null;
+			requested = null;
+		} else if (item.kind !== asked?.kind || item.id !== asked.id) {
+			void openItem(item);
+		}
+	}
+
+	/** A click on a row's link opens the row even when the address already names it. */
+	function onLinkClick(event: MouseEvent): void {
+		if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+			return;
+		const link = event.target instanceof Element ? event.target.closest('a') : null;
+		const item = itemFromHash(link?.getAttribute('href') ?? '');
+		if (item !== null) void openItem(item);
 	}
 
 	function takePairing(): void {
@@ -123,18 +216,20 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 	onMount(() => {
 		takePairing();
 		readTriageView();
+		loaded = store.loadAll();
 		readHash();
-		void store.loadAll();
 		const stop = store.startLive();
 		const onVisible = (): void => {
 			if (document.visibilityState === 'visible') void store.refresh();
 		};
 		document.addEventListener('visibilitychange', onVisible);
 		window.addEventListener('hashchange', readHash);
+		document.addEventListener('click', onLinkClick);
 		return () => {
 			stop();
 			document.removeEventListener('visibilitychange', onVisible);
 			window.removeEventListener('hashchange', readHash);
+			document.removeEventListener('click', onLinkClick);
 		};
 	});
 
@@ -161,6 +256,7 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 	seen: string | null = null,
 	grouped: boolean = false
 )}
+	{@const rows = rowsWithLinked(feed.rows, unmarked === 'open' ? 'open' : 'earlier')}
 	{#if feed.status === 'loading'}
 		<WrightNote>Loading.</WrightNote>
 	{:else if feed.status === 'error'}
@@ -171,10 +267,10 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 		/>
 	{:else if feed.status === 'missing'}
 		<WrightNote>Not in the running mike yet.</WrightNote>
-	{:else if feed.rows.length === 0}
+	{:else if rows.length === 0}
 		<WrightNote>{empty}</WrightNote>
 	{:else}
-		{#each grouped ? groupProblemsByKind(feed.rows) : [null] as group (group?.check ?? '')}
+		{#each grouped ? groupProblemsByKind(rows) : [null] as group (group?.check ?? '')}
 			{#if group !== null}
 				<p class="machine wr-subday">
 					<span>{group.title}</span> · {group.rows.length}{group.shared.length > 0
@@ -185,7 +281,7 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 				</p>
 			{/if}
 			<ul class="wr-rows" role="list" aria-label={group?.title}>
-				{#each group?.rows ?? feed.rows as problem (problem.id)}
+				{#each group?.rows ?? rows as problem (problem.id)}
 					<WrightProblemRow
 						{problem}
 						unmarkedState={unmarked}
@@ -246,6 +342,7 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 		actionError={store.triageError}
 		initialView={triageView}
 		onView={rememberTriageView}
+		{requestedCause}
 		onClearError={store.clearTriageError}
 		onRetry={() => void store.loadAll()}
 		onPin={(id, pinned) => store.pinCause(id, pinned)}
@@ -326,6 +423,7 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 					sending={store.sending}
 					sendError={store.sendError}
 					undo={store.undo}
+					{causeRowId}
 					onSend={(text) => store.send(text)}
 					onUndoSteer={(message) => void store.undoSteer(message)}
 					onRetry={() => void store.loadAll()}
@@ -334,6 +432,16 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 
 			<section class="wr-doing" aria-labelledby="wr-doing-h">
 				<h2 class="machine wr-col-h" id="wr-doing-h">What Wright is doing</h2>
+				{#if linkError !== null}
+					{@const { item, detail } = linkError}
+					<div class="wr-link-error">
+						<LoadErrorBanner
+							title={`Could not open problem ${item.id}`}
+							{detail}
+							onRetry={() => void openItem(item)}
+						/>
+					</div>
+				{/if}
 				<div class="edge mech-group wr-stack">
 					<WrightBand
 						id="triage"
@@ -341,6 +449,7 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 						meta={causeMeta}
 						held={store.causes.held.length}
 						onShowHeld={store.showHeldCauses}
+						requestOpen={requestedBand === 'triage'}
 					>
 						{@render causeList()}
 					</WrightBand>
@@ -351,6 +460,7 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 						meta={openMeta}
 						held={store.open.held.length}
 						onShowHeld={store.showHeldOpen}
+						requestOpen={requestedBand === 'open'}
 					>
 						{@render problemList(
 							store.open,
@@ -389,6 +499,7 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 						meta={`${store.earlier.total ?? store.earlier.rows.length} ${(store.earlier.total ?? store.earlier.rows.length) === 1 ? 'problem' : 'problems'}`}
 						held={store.earlier.held.length}
 						onShowHeld={store.showHeldEarlier}
+						requestOpen={requestedBand === 'earlier'}
 						defaultOpen={false}
 					>
 						{@render problemList(
@@ -517,6 +628,10 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 	.wr-col-h {
 		margin: 0 0 var(--space-2);
 		color: var(--text-3);
+	}
+
+	.wr-link-error {
+		margin-block-end: var(--space-3);
 	}
 
 	.wr-stack {
