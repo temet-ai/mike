@@ -23,6 +23,7 @@
 		stubFetchError,
 		stubFetchPending
 	} from '$lib/test-support';
+	import { invalidateSessionToolUses } from '$lib/stores/cache/sessionToolUses.svelte';
 	import { closeDrawer, shellState } from '$lib/stores/shellState.svelte';
 	import { createSessionFlowStore } from '$lib/session-flow/sessionFlowStore.svelte';
 	import { createSessionFlowLiveAdapter } from '$lib/session-flow/liveAdapter';
@@ -49,6 +50,13 @@
 		'below the steerer toggle, which is wrong. We need a reusable component for ' +
 		'defining a worker/agent: the top shows what the worker is, then lets the user ' +
 		'enable/disable it; if disabled, the model selection collapses.';
+
+	const NARRATIVE =
+		'The settings page held the steerer, worker and model settings in one list. This session moved ' +
+		'the workers to `/settings/workers`, built a card that shows what a worker is and hides its ' +
+		'model while it is off, and moved the OpenRouter key into the steerer card.\n\n' +
+		'The navigation, the style guide and the migration behind the switches followed. The last ' +
+		'request checks the new page in the browser.';
 
 	function buildSummary(overrides: Partial<SessionSummary> = {}): SessionSummary {
 		return {
@@ -185,10 +193,20 @@
 			id: 234,
 			message_count: 48,
 			turn_origin: 'subagent',
-			subagent_persona: 'Frontend Development Expert',
+			subagent_persona: 'frontend-developer',
 			created_at: '2026-06-27T09:30:00Z',
 			completed_at: '2026-06-27T09:30:26Z',
 			human_prompt: 'Build WorkerCard component + story'
+		}),
+		buildRequest({
+			id: 240,
+			model: 'claude-haiku-4-5-20251001',
+			message_count: 12,
+			turn_origin: 'subagent',
+			subagent_persona: 'release-tooling-developer',
+			created_at: '2026-06-27T10:10:00Z',
+			completed_at: '2026-06-27T10:10:21Z',
+			human_prompt: 'Compare the settings routes with their docs'
 		}),
 		buildRequest({
 			id: 248,
@@ -234,6 +252,7 @@
 		})
 	];
 
+	const PROJECT = '/Users/vimes/projects/temet/temet-proxy';
 	const SETTINGS_WRITE_FILES: string[] = [
 		'frontend/src/routes/settings/+page.svelte',
 		'frontend/src/routes/settings/+layout.svelte',
@@ -259,30 +278,43 @@
 		'frontend/src/routes/settings/workers/page.test.ts'
 	];
 
-	function buildSettingsToolUses(sessionId: string): ToolUsesResponse {
-		const rows: ToolUseDto[] = SETTINGS_WRITE_FILES.map((file_path, i) => ({
-			request_id: 213 + i,
-			session_id: sessionId,
-			created_at: '2026-06-27T09:31:00Z',
-			tool_id: `toolu_settings_write_${i.toString().padStart(3, '0')}`,
-			tool_name: file_path.endsWith('.svelte') || file_path.endsWith('.ts') ? 'Edit' : 'Write',
-			input: { file_path },
-			file_path,
-			ord: 0
-		}));
-		rows.push({
-			request_id: 234,
-			session_id: sessionId,
-			created_at: '2026-06-27T09:30:00Z',
-			tool_id: 'toolu_settings_agent_001',
-			tool_name: 'Agent',
-			input: {
-				subagent_type: 'frontend-developer',
-				description: 'Build WorkerCard component + story'
-			},
-			file_path: null,
-			ord: 0
-		});
+	/** What the session handed to agents, repeated in this order for as many as a story asks for. */
+	const DISPATCHES: [subagentType: string, description: string][] = [
+		['frontend-developer', 'Build WorkerCard component + story'],
+		['rust-developer', 'Add the workers settings module and its migration'],
+		['frontend-developer', 'Move the OpenRouter key into the steerer card'],
+		['ui-designer', 'Check the workers page against the settings page'],
+		['Explore', 'Find every read of the global model toggle'],
+		['frontend-developer', 'Collapse the model select of a disabled worker'],
+		['release-tooling-developer', 'Compare the settings routes with their docs']
+	];
+
+	function buildSettingsToolUses(sessionId: string, dispatches: number): ToolUsesResponse {
+		const rows: ToolUseDto[] = SETTINGS_WRITE_FILES.map((file) => `${PROJECT}/${file}`).map(
+			(file_path, i) => ({
+				request_id: 213 + i,
+				session_id: sessionId,
+				created_at: '2026-06-27T09:31:00Z',
+				tool_id: `toolu_settings_write_${i.toString().padStart(3, '0')}`,
+				tool_name: file_path.endsWith('.svelte') || file_path.endsWith('.ts') ? 'Edit' : 'Write',
+				input: { file_path },
+				file_path,
+				ord: 0
+			})
+		);
+		for (let i = 0; i < dispatches; i++) {
+			const [subagent_type, description] = DISPATCHES[i % DISPATCHES.length]!;
+			rows.push({
+				request_id: 234 + i,
+				session_id: sessionId,
+				created_at: '2026-06-27T09:30:00Z',
+				tool_id: `toolu_settings_agent_${i.toString().padStart(3, '0')}`,
+				tool_name: 'Agent',
+				input: { subagent_type, description },
+				file_path: null,
+				ord: 0
+			});
+		}
 		return { session_id: sessionId, total_count: rows.length, offset: 0, limit: 1000, rows };
 	}
 
@@ -444,7 +476,7 @@
 	}
 
 	/** A session with its requests, answered the way the inspect API answers the whole page. */
-	function stubSession(requests: RequestSummary[], summary: SessionSummary): void {
+	function stubSession(requests: RequestSummary[], summary: SessionSummary, dispatches = 4): void {
 		const turns = requests.length > 0 ? DEFAULT_OPERATOR_TURNS : [];
 		stubSessionOverviewFetch({
 			sessionId: STORY_SESSION_ID,
@@ -454,10 +486,12 @@
 			summary,
 			toolUses:
 				requests.length > 0
-					? buildSettingsToolUses(STORY_SESSION_ID)
+					? buildSettingsToolUses(STORY_SESSION_ID, dispatches)
 					: { session_id: STORY_SESSION_ID, total_count: 0, offset: 0, limit: 1000, rows: [] },
 			operatorTurns: turns
 		});
+		// Every story shows the same session, so an earlier story's tool uses must not answer for it.
+		invalidateSessionToolUses(STORY_SESSION_ID);
 		stubTimeSpentFetch();
 		stubSessionPanelsFetch(STORY_SESSION_ID);
 		// The page remembers which panels were opened; each run starts as a first visit.
@@ -558,6 +592,26 @@
 		['Mailbox', 'WorkerCard is ready for the workers page']
 	];
 
+	const AGENTS_DETAIL = buildDetail(DEFAULT_REQUESTS, {
+		summary: buildSummary({ request_count: 279 }),
+		total_requests: 279
+	});
+
+	const agentsPanel = (canvasElement: HTMLElement): HTMLElement | null =>
+		canvasElement.querySelector<HTMLElement>('.s-tg-agents');
+
+	/** Every dispatch is listed, and the panel ends where its list does. */
+	async function expectAgents(canvasElement: HTMLElement, count: number): Promise<void> {
+		await waitFor(() =>
+			expect(agentsPanel(canvasElement)?.querySelectorAll('.s-dispatch-link')).toHaveLength(count)
+		);
+		const panel = agentsPanel(canvasElement)!;
+		const ends = Array.from(panel.querySelectorAll('.s-dispatch-item'), (item) =>
+			Math.round(item.getBoundingClientRect().bottom)
+		);
+		await expect(panel.getBoundingClientRect().bottom - Math.max(...ends)).toBeLessThan(24);
+	}
+
 	const { Story } = defineMeta({
 		title: 'Routes/Sessions/Detail',
 		component: SessionDetailRouteHarness,
@@ -577,6 +631,7 @@
 			detail: buildDetail(DEFAULT_REQUESTS, {
 				summary: buildSummary({
 					request_count: 279,
+					narrative_overview: NARRATIVE,
 					launcher: 'temet_work',
 					launched_for: { issue: 'temet-ai/mike#629', stage: 'review', role: 'reviewer' }
 				}),
@@ -630,6 +685,8 @@
 				'108 h model · 116 h 12 min waiting'
 			)
 		);
+
+		await expectAgents(canvasElement, 4);
 
 		const list = canvasElement.querySelector<HTMLElement>('[data-slot="session-mechanisms"]')!;
 		for (const [title, shows] of PANELS) {
@@ -817,6 +874,94 @@
 				}
 			}
 		}
+	}}
+/>
+
+<Story
+	name="WithoutAgents"
+	args={{
+		detailStore: buildMockDetailStore({
+			detail: AGENTS_DETAIL,
+			operatorTurns: DEFAULT_OPERATOR_TURNS
+		}),
+		sessionStore: buildMockSessionListStore({ sessions: [buildSummary()] }),
+		flowStore: createSessionFlowStore({ fetchPage: buildFlowFetchPage(STORY_SESSION_ID) })
+	}}
+	loaders={[
+		async () => {
+			stubSession(DEFAULT_REQUESTS, buildSummary({ request_count: 279 }), 0);
+			return {};
+		}
+	]}
+	parameters={{
+		sveltekit_experimental: {
+			state: {
+				page: {
+					url: new URL(`http://localhost/sessions/${STORY_SESSION_ID}`),
+					params: { sessionId: STORY_SESSION_ID }
+				}
+			}
+		}
+	}}
+	play={async ({ canvasElement }) => {
+		const tree = await within(canvasElement).findByRole('tree', { name: 'Changed files' });
+		await expect(agentsPanel(canvasElement)).toBeNull();
+
+		// The folders stand in two columns, and none moves when another one opens.
+		const places = (): [path: string | undefined, left: number][] =>
+			Array.from(tree.querySelectorAll<HTMLElement>('.fc-column > ul > li > button'), (folder) => [
+				folder.dataset.folderPath,
+				folder.getBoundingClientRect().left
+			]);
+		const closed = within(tree).getByRole('treeitem', {
+			name: /^Expand folder .*frontend\/src\/lib$/
+		});
+		const top = closed.offsetTop;
+		const before = places();
+		await expect(new Set(before.map(([, left]) => left)).size).toBeGreaterThan(1);
+		await userEvent.click(closed);
+		await expect(closed).toHaveAttribute('aria-expanded', 'true');
+		await expect(closed.offsetTop).toBe(top);
+		await expect(places()).toEqual(expect.arrayContaining(before));
+		await userEvent.click(closed);
+		closed.blur();
+	}}
+/>
+
+<Story
+	name="FortyAgents"
+	args={{
+		detailStore: buildMockDetailStore({
+			detail: AGENTS_DETAIL,
+			operatorTurns: DEFAULT_OPERATOR_TURNS
+		}),
+		sessionStore: buildMockSessionListStore({ sessions: [buildSummary()] }),
+		flowStore: createSessionFlowStore({ fetchPage: buildFlowFetchPage(STORY_SESSION_ID) })
+	}}
+	loaders={[
+		async () => {
+			stubSession(DEFAULT_REQUESTS, buildSummary({ request_count: 279 }), 40);
+			return {};
+		}
+	]}
+	parameters={{
+		sveltekit_experimental: {
+			state: {
+				page: {
+					url: new URL(`http://localhost/sessions/${STORY_SESSION_ID}`),
+					params: { sessionId: STORY_SESSION_ID }
+				}
+			}
+		}
+	}}
+	play={async ({ canvasElement }) => {
+		await expectAgents(canvasElement, 40);
+		const last = Array.from(canvasElement.querySelectorAll<HTMLElement>('.s-dispatch-link')).at(
+			-1
+		)!;
+		last.focus();
+		await expect(last).toHaveFocus();
+		last.blur();
 	}}
 />
 

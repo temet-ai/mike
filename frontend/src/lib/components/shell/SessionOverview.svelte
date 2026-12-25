@@ -288,8 +288,14 @@
 			{#if !hasRequests && !detail?.observation && !detail?.captures_available}
 				<p class="s-empty-note">No requests captured yet.</p>
 			{:else if hasRequests}
-				{#snippet metricsBlock()}
-					<div class="s-tg-aside">
+				<div class="s-top">
+					<div class="s-tg-main">
+						<SessionNarrativeOverview overview={summary?.narrative_overview ?? ''} />
+
+						<SessionOverviewSummary quality={detail?.quality ?? null} {sessionId} />
+					</div>
+
+					<div class="s-tg-metrics">
 						<SessionMetrics
 							{requestCount}
 							status={statusInfo}
@@ -303,124 +309,109 @@
 							{now}
 						/>
 					</div>
-				{/snippet}
-				<div class="s-top-grid" class:s-top-grid--stacked={!panels.agents && !panels.files}>
-					<div class="s-tg-col">
-						<div class="s-tg-main">
-							<SessionNarrativeOverview overview={summary?.narrative_overview ?? ''} />
 
-							<SessionOverviewSummary quality={detail?.quality ?? null} {sessionId} />
+					{#if panels.files}
+						<div class="s-tg-files">
+							<FilesChangedCard
+								files={changedFiles}
+								loading={toolUsesLoading}
+								error={toolUsesError}
+								onRetry={retryToolUses}
+							/>
 						</div>
+					{/if}
 
-						{#if panels.agents}{@render metricsBlock()}{/if}
-					</div>
-
-					<div class="s-tg-col" class:s-tg-col--fit={panels.agents}>
-						{#if !panels.agents}{@render metricsBlock()}{/if}
-						{#if panels.files}
-							<div class="s-tg-files">
-								<FilesChangedCard
-									files={changedFiles}
-									loading={toolUsesLoading}
-									error={toolUsesError}
-									onRetry={retryToolUses}
-								/>
-							</div>
-						{/if}
-
-						{#if panels.agents}
-							<div class="s-tg-agents" class:s-tg-agents--loading={toolUsesLoading}>
-								<div class="s-card s-card-no-pad edge edge-cyan">
-									<div class="s-card-hd panel-hd s-card-hd-pad">
-										<Users size={12} aria-hidden="true" />
-										Agents dispatched
-										{#if !toolUsesLoading && !toolUsesError}
-											<span class="s-badge">{totalDispatches}</span>
-										{/if}
-										{#if !toolUsesLoading && agentGroups.length > 1}
-											<span class="s-badge-note">· {agentGroups.length} types</span>
-										{/if}
-										<a
-											class="s-card-hd-link"
-											href={resolve(
-												(project
-													? `/diagnostics/agent-dispatches?project=${encodeURIComponent(project)}`
-													: '/diagnostics/agent-dispatches') as
-													| `/diagnostics/agent-dispatches?${string}`
-													| '/diagnostics/agent-dispatches'
-											)}
-											aria-label="View all agent dispatches across sessions"
-										>
-											All →
-										</a>
-									</div>
-									{#if toolUsesError}
-										<div class="s-card-err-pad">
-											<LoadErrorBanner
-												title="Couldn't load tool uses"
-												detail={toolUsesError}
-												hint="Files changed and agents active are derived from the same fetch."
-												onRetry={retryToolUses}
-											/>
-										</div>
-									{:else if toolUsesLoading}
-										<div class="s-agent-skel">
-											<div class="s-skel-block" data-motion="wait" aria-hidden="true"></div>
-											<div
-												class="s-skel-block s-skel-block--short"
-												data-motion="wait"
-												aria-hidden="true"
-											></div>
-										</div>
-									{:else}
-										{#each agentGroups as group (group.subagentType)}
-											{@const fgVar = agentFgVar(group.subagentType)}
-											<div class="s-agent-group">
-												<div class="s-agent-type-row">
-													<span class="s-agent-type" style:color={fgVar ?? ''}>
-														{group.subagentType}
-													</span>
-													<span class="s-agent-count">
-														{group.events.length}
-														{group.events.length === 1 ? 'dispatch' : 'dispatches'}
-													</span>
-													{#if group.model}
-														<span class="s-agent-model">{group.model}</span>
-													{:else}
-														<span
-															class="s-agent-model s-agent-model-unknown"
-															title="Model unavailable — no subagent request matched this persona label"
-														>
-															—
-														</span>
-													{/if}
-												</div>
-												<div class="s-dispatch-list">
-													{#each group.events as event, di (di)}
-														<div class="s-dispatch-item">
-															<a
-																href={resolve(
-																	`sessions/${encodeURIComponent(sessionId)}/requests/${event.requestId}` as `sessions/${string}/requests/${string}`
-																)}
-																class="s-dispatch-link"
-																aria-label="Go to dispatch request #{event.requestId}"
-																title="Go to the request that issued this Task call"
-															>
-																#{event.requestId}
-															</a>
-															<div class="s-dispatch-desc">
-																{event.description ?? '(no description)'}
-															</div>
-														</div>
-													{/each}
-												</div>
-											</div>
-										{/each}
+					{#if panels.agents}
+						<div class="s-tg-agents">
+							<div class="s-card s-card-no-pad edge edge-cyan">
+								<div class="s-card-hd panel-hd s-card-hd-pad">
+									<Users size={12} aria-hidden="true" />
+									Agents dispatched
+									{#if !toolUsesLoading && !toolUsesError}
+										<span class="s-badge">{totalDispatches}</span>
 									{/if}
+									{#if !toolUsesLoading && agentGroups.length > 1}
+										<span class="s-badge-note">· {agentGroups.length} types</span>
+									{/if}
+									<a
+										class="s-card-hd-link"
+										href={resolve(
+											(project
+												? `/diagnostics/agent-dispatches?project=${encodeURIComponent(project)}`
+												: '/diagnostics/agent-dispatches') as
+												`/diagnostics/agent-dispatches?${string}` | '/diagnostics/agent-dispatches'
+										)}
+										aria-label="View all agent dispatches across sessions"
+									>
+										All →
+									</a>
 								</div>
+								{#if toolUsesError}
+									<div class="s-card-err-pad">
+										<LoadErrorBanner
+											title="Couldn't load tool uses"
+											detail={toolUsesError}
+											hint="Files changed and agents active are derived from the same fetch."
+											onRetry={retryToolUses}
+										/>
+									</div>
+								{:else if toolUsesLoading}
+									<div class="s-agent-skel">
+										<div class="s-skel-block" data-motion="wait" aria-hidden="true"></div>
+										<div
+											class="s-skel-block s-skel-block--short"
+											data-motion="wait"
+											aria-hidden="true"
+										></div>
+									</div>
+								{:else}
+									{#each agentGroups as group (group.subagentType)}
+										{@const fgVar = agentFgVar(group.subagentType)}
+										<div class="s-agent-group">
+											<div class="s-agent-type-row">
+												<span class="s-agent-type" style:color={fgVar ?? ''}>
+													{group.subagentType}
+												</span>
+												<span class="s-agent-count">
+													{group.events.length}
+													{group.events.length === 1 ? 'dispatch' : 'dispatches'}
+												</span>
+												{#if group.model}
+													<span class="s-agent-model">{group.model}</span>
+												{:else}
+													<span
+														class="s-agent-model s-agent-model-unknown"
+														title="Model unavailable — no subagent request matched this persona label"
+													>
+														—
+													</span>
+												{/if}
+											</div>
+											<div class="s-dispatch-list">
+												{#each group.events as event, di (di)}
+													<div class="s-dispatch-item">
+														<a
+															href={resolve(
+																`sessions/${encodeURIComponent(sessionId)}/requests/${event.requestId}` as `sessions/${string}/requests/${string}`
+															)}
+															class="s-dispatch-link"
+															aria-label="Go to dispatch request #{event.requestId}"
+															title="Go to the request that issued this Task call"
+														>
+															#{event.requestId}
+														</a>
+														<div class="s-dispatch-desc">
+															{event.description ?? '(no description)'}
+														</div>
+													</div>
+												{/each}
+											</div>
+										</div>
+									{/each}
+								{/if}
 							</div>
-						{/if}
-					</div>
+						</div>
+					{/if}
 				</div>
 			{/if}
 		</div>
@@ -488,29 +479,18 @@
 		color: var(--text-3);
 	}
 
-	.s-top-grid {
-		display: grid;
-		grid-template-columns: 1fr;
-		grid-template-areas: 'main' 'aside' 'files' 'agents';
+	/* One panel under the other, each the full width and as tall as what it lists. */
+	.s-top {
+		display: flex;
+		flex-direction: column;
 		flex: 0 0 auto;
 	}
-	.s-tg-col {
-		display: contents;
-	}
-	.s-tg-main {
-		grid-area: main;
-	}
-	.s-tg-aside {
-		grid-area: aside;
-	}
-	.s-tg-files {
-		grid-area: files;
-	}
-	.s-tg-agents {
-		grid-area: agents;
+	.s-top > :global(* + *),
+	.s-tg-main > :global(* + *) {
+		margin-top: -1px;
 	}
 	.s-tg-main,
-	.s-tg-aside,
+	.s-tg-metrics,
 	.s-tg-files,
 	.s-tg-agents {
 		display: flex;
@@ -518,147 +498,79 @@
 		min-width: 0;
 		background: var(--surface-card);
 	}
-	.s-tg-main > :global(* + *) {
-		margin-top: -1px;
+
+	/* The panels read as one frame: only its first and last corners are cut. */
+	.s-top > :global(* + *) > :global(*),
+	.s-tg-main > :global(* + * > .sos-block) {
+		--edge-tl: 0px;
 	}
-	.s-tg-main > :global(:last-child),
-	.s-tg-aside > :global(:last-child),
-	.s-tg-files > :global(:last-child),
-	.s-tg-agents > :global(:last-child) {
-		flex: 1 1 auto;
+	.s-top > :global(:not(:last-child)) > :global(*),
+	.s-tg-main > :global(* > .sos-block) {
+		--edge-br: 0px;
 	}
 
-	.s-tg-main > :global(:first-child) {
-		--edge-br: 0px;
-	}
-	.s-tg-main > :global(:last-child) {
-		--edge-tl: 0px;
-		--edge-br: 0px;
-	}
-	.s-tg-aside > :global(*) {
-		--edge-tl: 0px;
-		--edge-br: 0px;
-	}
-	.s-tg-files > :global(*) {
-		--edge-tl: 0px;
-		--edge-br: 0px;
-	}
-	.s-tg-agents > :global(*) {
-		--edge-tl: 0px;
-	}
-
-	@media (min-width: 860px) and (max-width: 1849.98px) {
-		/* Two columns that end together: the last card of the shorter column stretches to meet the other. */
-		.s-top-grid {
-			grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-			grid-template-areas: none;
-			align-items: stretch;
-		}
-		.s-tg-col {
-			display: flex;
-			flex-direction: column;
-			min-width: 0;
-		}
-		.s-tg-main,
-		.s-tg-aside,
-		.s-tg-files,
-		.s-tg-agents {
-			grid-area: auto;
-			margin-bottom: -1px;
-		}
-		.s-tg-col > :global(:last-child) {
-			flex: 1 1 auto;
-		}
-		.s-tg-main > :global(:last-child) {
-			--edge-tl: initial;
-			--edge-br: initial;
-		}
-		/* Files and agents take the height of the column beside them; the agent list scrolls inside it. */
-		.s-tg-col--fit {
-			height: 0;
-			min-height: 100%;
-		}
-		.s-tg-col--fit .s-tg-files {
-			flex: 0 0 auto;
-		}
-		.s-tg-col--fit .s-tg-agents {
-			flex: 1 1 0;
-			min-height: 12rem;
-		}
-		/* While the dispatches load there is nothing to list: the panel keeps its own height. */
-		.s-tg-col--fit .s-tg-agents--loading {
-			flex: 0 0 auto;
-			min-height: 0;
-		}
-		.s-tg-col--fit .s-tg-agents > :global(:last-child) {
-			min-height: 0;
-			overflow-y: auto;
-		}
-		/* Only the metrics beside the overview: stacked full width, so neither column frames empty space. */
-		.s-top-grid--stacked {
-			grid-template-columns: minmax(0, 1fr);
-		}
-		.s-top-grid--stacked .s-tg-col > :global(:last-child) {
-			flex: 0 0 auto;
-		}
-		/* Full width: the judge verdict sits beside the overview text and the metrics take four columns. */
-		.s-top-grid--stacked .s-tg-main {
+	@media (min-width: 860px) {
+		/* The judge's verdict sits beside the overview text. */
+		.s-tg-main {
 			flex-direction: row;
-			align-items: stretch;
 		}
-		.s-top-grid--stacked .s-tg-main > :global(*) {
+		.s-tg-main > :global(*) {
+			flex: 3 1 0;
 			min-width: 0;
 		}
-		.s-top-grid--stacked .s-tg-main > :global(:first-child) {
-			flex: 3 1 0;
+		/* Both cards end together, and their headings sit on one line. */
+		.s-tg-main > :global(.sno-card) {
+			height: auto;
+			padding: 1px;
 		}
-		.s-top-grid--stacked .s-tg-main > :global(:last-child) {
-			flex: 2 1 0;
+		.s-tg-main :global(.sno-card-hd),
+		.s-tg-main :global(.sno-body) {
+			padding: 14px 16px;
 		}
-		.s-top-grid--stacked .s-tg-main > :global(* + *) {
+		.s-tg-main > :global(.sos-elev) {
+			display: grid;
+		}
+		.s-tg-main > :global(* + *) {
+			flex-grow: 2;
 			margin-top: 0;
 			margin-left: -1px;
 		}
-		.s-top-grid--stacked .s-tg-aside :global(.sm-rows) {
+	}
+
+	@media (min-width: 1200px) {
+		/* Eight tiles fill two rows of four. */
+		.s-tg-metrics :global(.sm-rows) {
 			grid-template-columns: repeat(4, minmax(0, 1fr));
 		}
-	}
+		.s-tg-metrics :global(.sm-row--stack) {
+			grid-column: auto;
+		}
+		.s-tg-metrics :global(.sm-models) {
+			display: grid;
+			grid-template-columns: repeat(auto-fill, minmax(21rem, 1fr));
+			column-gap: var(--space-5);
+		}
+		.s-tg-metrics :global(.sm-models-k) {
+			grid-column: 1 / -1;
+		}
 
-	@media (min-width: 1850px) {
-		.s-top-grid {
-			grid-template-columns: minmax(0, 820px) minmax(340px, 440px) minmax(320px, 1fr);
-			grid-template-areas:
-				'main aside files'
-				'agents agents agents';
+		/* With no overview text the label has the whole width: the note goes beside the choices. */
+		.s-tg-main > :global(:only-child .glc) {
+			display: grid;
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+			column-gap: var(--space-5);
 		}
-		.s-tg-aside,
-		.s-tg-files {
-			margin-left: -1px;
+		.s-tg-main > :global(:only-child .glc > *) {
+			grid-column: 1 / -1;
 		}
-		.s-tg-files {
-			margin-top: 0;
+		.s-tg-main > :global(:only-child .glc > .glc-axes),
+		.s-tg-main > :global(:only-child .glc > .glc-save) {
+			grid-column: 1;
 		}
-		.s-tg-agents {
-			margin-left: 0;
-			margin-top: -1px;
-		}
-	}
-
-	@media (min-width: 2200px) {
-		.s-top-grid {
-			grid-template-columns:
-				minmax(0, 820px) minmax(340px, 440px)
-				minmax(320px, 1fr) minmax(320px, 1fr);
-			grid-template-areas: 'main aside files agents';
-		}
-		.s-tg-aside,
-		.s-tg-files,
-		.s-tg-agents {
-			margin-left: -1px;
-		}
-		.s-tg-files,
-		.s-tg-agents {
-			margin-top: 0;
+		.s-tg-main > :global(:only-child .glc > .glc-note) {
+			grid-column: 2;
+			grid-row: span 2;
+			max-width: none;
 		}
 	}
 
@@ -727,7 +639,7 @@
 		padding: 10px 12px;
 		border-top: 1px solid var(--border-subtle);
 	}
-	.s-agent-group:first-of-type {
+	.s-card-hd + .s-agent-group {
 		border-top: none;
 	}
 	.s-agent-type-row {
@@ -736,6 +648,21 @@
 		align-items: center;
 		gap: 6px 8px;
 		margin-bottom: 6px;
+	}
+	@media (min-width: 860px) {
+		/* One line per agent type: its name, count and model, then its dispatches. */
+		.s-agent-group {
+			display: grid;
+			grid-template-columns: 10.5rem 5.5rem 7.5rem minmax(0, 1fr);
+			column-gap: var(--space-3);
+			align-items: baseline;
+		}
+		.s-agent-type-row {
+			display: contents;
+		}
+		.s-agent-model {
+			justify-self: start;
+		}
 	}
 	.s-agent-type {
 		font-family: var(--font-mono-condensed);
@@ -760,15 +687,18 @@
 		font-style: italic;
 	}
 	.s-dispatch-list {
-		display: flex;
-		flex-direction: column;
-		gap: 6px;
+		columns: 20rem;
+		column-gap: var(--space-4);
 	}
 	.s-dispatch-item {
 		display: grid;
 		grid-template-columns: max-content minmax(0, 1fr);
 		column-gap: var(--space-2);
 		align-items: baseline;
+		break-inside: avoid;
+	}
+	.s-dispatch-item + .s-dispatch-item {
+		margin-top: 6px;
 	}
 	.s-dispatch-link {
 		font-family: var(--font-mono-condensed);

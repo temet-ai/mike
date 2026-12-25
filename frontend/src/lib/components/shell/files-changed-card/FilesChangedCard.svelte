@@ -55,6 +55,13 @@
 
 	type TreeRow = DirectoryRow | FileRow | SeparatorRow;
 
+	/** The folder that holds everything, its folders in two columns, and the files beside them. */
+	interface TreeLayout {
+		trunk: TreeRow[];
+		columns: TreeRow[][];
+		rest: TreeRow[];
+	}
+
 	const INITIAL_ROW_BUDGET = 16;
 
 	let { files, loading = false, error = null, onRetry }: Props = $props();
@@ -159,10 +166,11 @@
 
 	function flattenVisibleTree(
 		nodes: readonly TreeNode[],
-		collapsed: ReadonlySet<string>
+		collapsed: ReadonlySet<string>,
+		depth = 0
 	): TreeRow[] {
 		const rows: TreeRow[] = [];
-		appendRows(nodes, 0, collapsed, rows);
+		appendRows(nodes, depth, collapsed, rows);
 
 		for (let index = 0; index < rows.length - 1; index += 1) {
 			const current = rows[index];
@@ -219,6 +227,64 @@
 		return expanded;
 	}
 
+	function openingRows(node: TreeNode, opening: ReadonlyMap<string, boolean>): number {
+		if (node.kind === 'file' || !opening.get(node.path)) return 1;
+		return node.children.reduce((rows, child) => rows + openingRows(child, opening), 1);
+	}
+
+	/**
+	 * Where the second column starts, so that both are as even as they can be when the card opens. It
+	 * goes by how the card opens and not by what is open now: a folder never changes column.
+	 */
+	function secondColumnStart(
+		folders: readonly DirectoryNode[],
+		opening: ReadonlyMap<string, boolean>
+	): number {
+		const heights = folders.map((folder) => openingRows(folder, opening));
+		const total = heights.reduce((sum, height) => sum + height, 0);
+		let best = 1;
+		let tallest = Infinity;
+		let first = 0;
+		for (let start = 1; start < folders.length; start += 1) {
+			first += heights[start - 1] ?? 0;
+			const taller = Math.max(first, total - first);
+			if (taller < tallest) {
+				tallest = taller;
+				best = start;
+			}
+		}
+		return best;
+	}
+
+	function layOutTree(
+		nodes: readonly TreeNode[],
+		opening: ReadonlyMap<string, boolean>,
+		collapsed: ReadonlySet<string>
+	): TreeLayout {
+		const only = nodes.length === 1 ? nodes[0] : undefined;
+		const trunk = only?.kind === 'directory' ? only : null;
+		const branches = trunk ? trunk.children : nodes;
+		const folders = branches.filter((node): node is DirectoryNode => node.kind === 'directory');
+		if (folders.length < 2 || (trunk && collapsed.has(trunk.path))) {
+			return { trunk: flattenVisibleTree(nodes, collapsed), columns: [], rest: [] };
+		}
+
+		const depth = trunk ? 1 : 0;
+		const separator: SeparatorRow = { kind: 'separator', depth };
+		const start = secondColumnStart(folders, opening);
+		const first = flattenVisibleTree(folders.slice(0, start), collapsed, depth);
+		const second = flattenVisibleTree(folders.slice(start), collapsed, depth);
+		const files = branches.filter((node) => node.kind === 'file');
+		if (first[0]?.kind === 'directory') first[0].connectsBefore = trunk !== null;
+		return {
+			trunk: trunk
+				? [{ kind: 'directory', node: trunk, depth: 0, connectsBefore: false, connectsAfter: true }]
+				: [],
+			columns: [first, [separator, ...second]],
+			rest: files.length > 0 ? [separator, ...flattenVisibleTree(files, collapsed, depth)] : []
+		};
+	}
+
 	function isExpanded(path: string): boolean {
 		return expansion.get(path) ?? defaults.get(path) ?? true;
 	}
@@ -246,60 +312,15 @@
 	let collapsedDirectories = $derived(
 		new Set(Array.from(defaults.keys()).filter((path) => !isExpanded(path)))
 	);
-	let treeRows = $derived(flattenVisibleTree(fileTree, collapsedDirectories));
+	let layout = $derived(layOutTree(fileTree, defaults, collapsedDirectories));
 	let hasCollapsed = $derived(collapsedDirectories.size > 0);
 	let hasDirectories = $derived(defaults.size > 0);
 </script>
 
-<div class="fc-card edge edge-blue">
-	<div class="fc-card-heading panel-hd">
-		<FileCode2 size={13} aria-hidden="true" />
-		Files changed
-		{#if !loading && !error}
-			<span class="fc-total">{files.length}</span>
-		{/if}
-		{#if !loading && !error && hasDirectories}
-			<div class="fc-tree-actions">
-				<button
-					type="button"
-					class="fc-tree-action"
-					title="Expand all"
-					aria-label="Expand all folders"
-					disabled={!hasCollapsed}
-					onclick={() => setAllExpanded(true)}
-				>
-					<ChevronsUpDown size={13} aria-hidden="true" />
-				</button>
-				<button
-					type="button"
-					class="fc-tree-action"
-					title="Collapse all"
-					aria-label="Collapse all folders"
-					disabled={collapsedDirectories.size === defaults.size}
-					onclick={() => setAllExpanded(false)}
-				>
-					<ChevronsDownUp size={13} aria-hidden="true" />
-				</button>
-			</div>
-		{/if}
-	</div>
-
-	{#if error}
-		<LoadErrorBanner
-			title="Couldn't load tool uses"
-			detail={error}
-			hint="Files changed and agents active are derived from the same fetch."
-			{onRetry}
-		/>
-	{:else if loading}
-		<div class="fc-skeleton" data-motion="wait" aria-hidden="true"></div>
-		<div class="fc-skeleton" data-motion="wait" aria-hidden="true"></div>
-		<div class="fc-skeleton fc-skeleton--short" data-motion="wait" aria-hidden="true"></div>
-	{:else if files.length === 0}
-		<div class="fc-empty">No files changed</div>
-	{:else}
-		<ul class="fc-file-tree" role="tree" aria-label="Changed files">
-			{#each treeRows as row, index (row.kind === 'separator' ? `separator:${index}` : row.node.path)}
+{#snippet treeRows(rows: readonly TreeRow[])}
+	{#if rows.length > 0}
+		<ul class="fc-rows" role="none">
+			{#each rows as row, index (row.kind === 'separator' ? `separator:${index}` : row.node.path)}
 				{#if row.kind === 'directory'}
 					<li
 						class="fc-tree-row fc-tree-row--directory"
@@ -352,6 +373,67 @@
 				{/if}
 			{/each}
 		</ul>
+	{/if}
+{/snippet}
+
+<div class="fc-card edge edge-blue">
+	<div class="fc-card-heading panel-hd">
+		<FileCode2 size={13} aria-hidden="true" />
+		Files changed
+		{#if !loading && !error}
+			<span class="fc-total">{files.length}</span>
+		{/if}
+		{#if !loading && !error && hasDirectories}
+			<div class="fc-tree-actions">
+				<button
+					type="button"
+					class="fc-tree-action"
+					title="Expand all"
+					aria-label="Expand all folders"
+					disabled={!hasCollapsed}
+					onclick={() => setAllExpanded(true)}
+				>
+					<ChevronsUpDown size={13} aria-hidden="true" />
+				</button>
+				<button
+					type="button"
+					class="fc-tree-action"
+					title="Collapse all"
+					aria-label="Collapse all folders"
+					disabled={collapsedDirectories.size === defaults.size}
+					onclick={() => setAllExpanded(false)}
+				>
+					<ChevronsDownUp size={13} aria-hidden="true" />
+				</button>
+			</div>
+		{/if}
+	</div>
+
+	{#if error}
+		<LoadErrorBanner
+			title="Couldn't load tool uses"
+			detail={error}
+			hint="Files changed and agents active are derived from the same fetch."
+			{onRetry}
+		/>
+	{:else if loading}
+		<div class="fc-skeleton" data-motion="wait" aria-hidden="true"></div>
+		<div class="fc-skeleton" data-motion="wait" aria-hidden="true"></div>
+		<div class="fc-skeleton fc-skeleton--short" data-motion="wait" aria-hidden="true"></div>
+	{:else if files.length === 0}
+		<div class="fc-empty">No files changed</div>
+	{:else}
+		<div class="fc-file-tree" role="tree" aria-label="Changed files">
+			{@render treeRows(layout.trunk)}
+			{#if layout.columns.length > 0}
+				<div class="fc-columns">
+					{#each layout.columns as column, index (index)}
+						<div class="fc-column">{@render treeRows(column)}</div>
+					{/each}
+				</div>
+			{/if}
+			{@render treeRows(layout.rest)}
+		</div>
 	{/if}
 </div>
 
@@ -422,12 +504,34 @@
 	}
 
 	.fc-file-tree {
-		display: flex;
-		flex-direction: column;
+		container-type: inline-size;
 		min-width: 0;
+	}
+
+	/* The files of a folder sit side by side where there is room; a folder keeps a line of its own. */
+	.fc-rows {
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
 		margin: 0;
 		padding: 0;
 		list-style: none;
+	}
+	.fc-tree-row--directory,
+	.fc-tree-separator {
+		grid-column: 1 / -1;
+	}
+
+	@container (min-width: 56rem) {
+		.fc-columns {
+			display: grid;
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+			column-gap: var(--space-5);
+			align-items: start;
+		}
+		/* The line between the columns' folders belongs to the one-column tree. */
+		.fc-column + .fc-column > .fc-rows > .fc-tree-separator:first-child {
+			display: none;
+		}
 	}
 
 	.fc-tree-row {
@@ -495,6 +599,7 @@
 	}
 
 	.fc-file-row {
+		margin-top: 3px;
 		display: grid;
 		grid-template-columns: 13px minmax(0, 1fr);
 		align-items: start;
