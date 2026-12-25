@@ -2,7 +2,7 @@
 title: Architecture
 status: active
 created: 2026-01-01
-updated: 2026-12-23
+updated: 2026-12-25
 summary: Design rationale, key decisions, and domain layout for mike.
 ---
 

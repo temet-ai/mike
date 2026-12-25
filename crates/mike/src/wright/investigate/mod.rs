@@ -229,11 +229,19 @@ fn unavailable(e: impl std::fmt::Display) -> StartRefused {
     StartRefused::Unavailable(e.to_string())
 }
 
+#[derive(Debug)]
+struct Claimed {
+    id: i64,
+    deadline: DateTime<Utc>,
+    attended: Attended,
+}
+
 async fn claim(
     ctx: &EngineerContext,
     req: &RunRequest,
     session: Uuid,
-) -> Result<(i64, DateTime<Utc>), StartRefused> {
+) -> Result<Claimed, StartRefused> {
+    let attended = Attended::new(session);
     reconcile::reconcile(&ctx.persist, &ctx.machine)
         .await
         .map_err(unavailable)?;
@@ -253,7 +261,11 @@ async fn claim(
     match ctx.persist.web().insert_wright_run(&row).await {
         Ok(Inserted::Started {
             id, deadline_at, ..
-        }) => Ok((id, deadline_at)),
+        }) => Ok(Claimed {
+            id,
+            deadline: deadline_at,
+            attended,
+        }),
         Ok(Inserted::Busy) => Err(StartRefused::Busy),
         Ok(Inserted::DailyLimit { started, limit }) => {
             Err(StartRefused::DailyLimit { started, limit })
@@ -287,8 +299,11 @@ pub(crate) async fn start_run(
     }
     req.resume = conversation_file::choose(ctx, &req).await;
     let session = Uuid::new_v4();
-    let attended = Attended::new(session);
-    let (id, deadline) = claim(ctx, &req, session).await?;
+    let Claimed {
+        id,
+        deadline,
+        attended,
+    } = claim(ctx, &req, session).await?;
     let dir = RunDir::new(&ctx.paths.runs, id);
     let start = launch::Start {
         id,

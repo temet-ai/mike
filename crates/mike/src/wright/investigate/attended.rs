@@ -9,6 +9,7 @@ fn sessions() -> MutexGuard<'static, BTreeSet<Uuid>> {
     ATTENDED.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+#[derive(Debug)]
 pub(crate) struct Attended(Uuid);
 
 impl Attended {

@@ -4,12 +4,13 @@ use chrono::Utc;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use super::attended::Attended;
 use super::conversation_file::{choose, place};
 use super::finish::{Ended, Settled, settle};
 use super::home::RunDir;
 use super::request::{request_for, root_cause_request_for};
 use super::test_support::{Rig, script};
-use super::{EngineerContext, RunEnd, RunRequest, claim, compare};
+use super::{Claimed, EngineerContext, RunEnd, RunRequest, claim, compare};
 use crate::store::persistence::web_repo::{WebDb, WebPersist as _};
 use crate::store::persistence::wright::{Pick, RootCausePick};
 use crate::wright::{CheckOutcome, CheckRun, Finding};
@@ -27,6 +28,7 @@ pub(super) struct Run {
     pub(super) session: Uuid,
     pub(super) req: RunRequest,
     pub(super) dir: RunDir,
+    _attended: Attended,
 }
 
 pub(super) fn finding(words: &str) -> Value {
@@ -171,7 +173,7 @@ impl Case {
     ) -> anyhow::Result<Run> {
         req.resume = choose(ctx, &req).await;
         let session = Uuid::new_v4();
-        let (id, _) = claim(ctx, &req, session).await?;
+        let Claimed { id, attended, .. } = claim(ctx, &req, session).await?;
         let dir = RunDir::new(&ctx.paths.runs, id);
         dir.create().map_err(anyhow::Error::msg)?;
         place(&dir, req.resume.as_ref()).map_err(anyhow::Error::msg)?;
@@ -180,6 +182,7 @@ impl Case {
             session,
             req,
             dir,
+            _attended: attended,
         })
     }
 

@@ -57,7 +57,7 @@ fn elsewhere(row: &LiveRun, overdue: bool) -> Verdict {
 fn starting(pid: i32, overdue: bool, alive: bool) -> Verdict {
     if !alive {
         return Verdict::Reconcile(format!(
-            "launch uncertain: mike process {pid} wrote the row and is gone before it recorded a sandbox; a sandbox cannot outlive it (--die-with-parent)"
+            "launch uncertain: mike process {pid} wrote the row and is gone, or gave the run up, before it recorded a sandbox; a sandbox cannot outlive it (--die-with-parent)"
         ));
     }
     if overdue {
@@ -102,9 +102,9 @@ pub(crate) fn judge(row: &LiveRun, me: &Machine, now: DateTime<Utc>, live: &Live
     }
 }
 
-pub(crate) fn mike_alive(pid: i32) -> bool {
+fn another_mike_alive(pid: i32) -> bool {
     if u32::try_from(pid).is_ok_and(|pid| pid == std::process::id()) {
-        return true;
+        return false;
     }
     let Ok(cmdline) = std::fs::read(format!("/proc/{pid}/cmdline")) else {
         return false;
@@ -131,7 +131,7 @@ pub(crate) async fn settle(persist: &PersistHandle, me: &Machine) -> Result<Sett
     let live = persist.web().live_wright_runs().await?;
     let now = Utc::now();
     let checks = Liveness {
-        starter: mike_alive,
+        starter: another_mike_alive,
         sandbox: process::bwrap_alive,
         attended: attended::is_attended,
     };
