@@ -121,8 +121,11 @@
 					</Badge>
 				</p>
 				<p class="detail__meta">
-					{humanise(f.kind)}{#if f.owning_part}
-						· owned by {f.owning_part}{/if} · {dayAndTimeInline(f.created_at)}
+					{[
+						humanise(f.kind),
+						...(f.owning_part ? [`owned by ${f.owning_part}`] : []),
+						dayAndTimeInline(f.created_at)
+					].join(' · ')}
 				</p>
 				<dl class="detail__fields">
 					<dt>Suspected</dt>

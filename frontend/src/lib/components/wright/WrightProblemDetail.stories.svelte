@@ -23,6 +23,14 @@
 				'The schema marks `tldr` optional while `checkpoint()` rejects an empty one.\n\nThe caller reads the schema, so it never learns of the rule.',
 			remedy:
 				'1. Mark `tldr` required in `work_threads.rs`.\n2. Name the limit of `tldr` in the description.'
+		},
+		{
+			...findingFixture(),
+			id: 6,
+			cause_established: false,
+			confirmed_cause: null,
+			suspected_cause:
+				'It came after an earlier `needs `slug`` refusal. The check matched any tool named `mcp__%`.'
 		}
 	];
 </script>
@@ -57,6 +65,15 @@
 		);
 		await expect(field('Confirmed')).toContain('The caller reads the schema');
 		await expect(field('Remedy')).toMatch(/1\..*Mark tldr required.*2\..*Name the limit/s);
+
+		await expect(finding).toHaveTextContent('Code defect · owned by crates/mike-mcp/');
+
+		// A quoted message with code of its own is one piece of code; the sentences after it are text.
+		const quoting = canvasElement.querySelector('#finding-6') as HTMLElement;
+		await expect([...quoting.querySelectorAll('code')].map((el) => el.textContent)).toEqual([
+			'needs `slug`',
+			'mcp__%'
+		]);
 
 		await expect(canvas.getByRole('list', { name: 'Repair 2 progress' })).toBeVisible();
 		await expect(canvas.getByRole('link', { name: /Commit afc42e23c4d1/ })).toHaveAttribute(
