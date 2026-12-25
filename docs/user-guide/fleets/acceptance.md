@@ -121,9 +121,9 @@ is described above.
 Without an acceptance seat, the built-in judge handles commit-backed reports with one
 model call. It reads:
 
-- the diff of the reported commit;
-- the report's facts: the commit, the outcomes, the command run and its exit, the tests changed,
-  and what was not established;
+- the diff of every commit the task made, up to the reported one;
+- the report's facts: the commit, the outcomes, the command run, its exit and the end of its output,
+  the tests changed, the check results it cites, and what was not established;
 - the floor's result;
 - the task's brief and the outcomes it serves, with their checks;
 - any outstanding obligations for the task.

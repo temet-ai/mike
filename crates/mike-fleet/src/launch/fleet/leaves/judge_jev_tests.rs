@@ -38,7 +38,7 @@ fn input(exit: Option<i32>, unestablished: &[&str]) -> JudgeInput {
         floor: Outcome::Passed {
             sha: "abc123".to_owned(),
         },
-        diff: "+fn a() {}".to_owned(),
+        diffs: vec!["+fn a() {}".to_owned()],
         open_obligations: Vec::new(),
         task_brief: String::new(),
         shared_with: Vec::new(),
@@ -188,7 +188,7 @@ fn answer_of_a_check_composes_nothing() {
 #[test]
 fn state_cuts_a_long_diff_between_its_head_and_its_tail() {
     let mut long = input(Some(0), &[]);
-    long.diff = format!("{}{}", "a".repeat(5000), "z".repeat(5000));
+    long.diffs = vec![format!("{}{}", "a".repeat(5000), "z".repeat(5000))];
     let state = state(&long);
     let diff = state["diff"].as_str().unwrap_or_default();
     assert!(diff.starts_with('a') && diff.ends_with('z'));

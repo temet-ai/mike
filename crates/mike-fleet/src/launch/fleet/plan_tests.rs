@@ -111,6 +111,14 @@ fn a_worker_is_told_its_task_and_who_to_talk_to() {
     assert!(seat.prompt.contains("- frontend/src/routes/improvement/**"));
     assert!(seat.prompt.contains("blocked true when you cannot go on"));
     assert!(seat.prompt.contains("runs the task's floor at that commit"));
+    assert!(
+        seat.prompt.contains(&format!(
+            "gives the judge the diffs of all your task's commits, the report's `criteria`, `exercised`, `tests_changed` and `unestablished`, the last {} characters of the newest Bash run",
+            super::leaves::check_output::OUTPUT_CHARS
+        )),
+        "the brief says what the judge is given: {}",
+        seat.prompt
+    );
     assert!(worker(&def, &facts(), "P99", session).is_none());
 }
 
