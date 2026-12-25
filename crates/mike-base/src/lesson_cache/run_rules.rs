@@ -45,8 +45,19 @@ impl DeliveryStep {
     }
 
     pub fn is_named_in(self, text: &str) -> bool {
-        self.words().is_some_and(|words| words.is_match(text))
+        self.words()
+            .is_some_and(|words| words.is_match(&without_file_names(text)))
     }
+}
+
+fn without_file_names(text: &str) -> String {
+    text.split_whitespace()
+        .filter(|word| {
+            let name = word.trim_matches(|c: char| !c.is_alphanumeric() && c != '.');
+            !name.trim_end_matches('.').contains('.')
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 pub fn forbidden_by(rules: &[String]) -> Vec<DeliveryStep> {

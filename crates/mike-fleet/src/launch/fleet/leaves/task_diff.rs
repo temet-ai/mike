@@ -64,10 +64,15 @@ pub(super) async fn patch_of(repo: &str, sha: &str, limit: usize) -> String {
 }
 
 pub fn excerpt(patches: &[String]) -> String {
-    let share = EXCERPT_CHARS.min(EXCERPT_CHARS_IN_ALL / patches.len().max(1));
-    patches
+    let Some((reported, earlier)) = patches.split_last() else {
+        return String::new();
+    };
+    let left = EXCERPT_CHARS_IN_ALL - EXCERPT_CHARS;
+    let share = EXCERPT_CHARS.min(left / earlier.len().max(1));
+    earlier
         .iter()
         .map(|patch| cut(patch, share))
+        .chain([cut(reported, EXCERPT_CHARS)])
         .collect::<Vec<_>>()
         .join("\n")
 }

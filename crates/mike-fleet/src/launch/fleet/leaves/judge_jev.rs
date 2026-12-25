@@ -9,7 +9,7 @@ use crate::llm::decisions::point::{Asked, Decider, noul};
 use crate::llm::decisions::record::DecisionSubject;
 
 pub const POINT: &str = "leaf_judge";
-pub const QUESTION_SET: &str = "leaf_judge_v5";
+pub const QUESTION_SET: &str = "leaf_judge_v6";
 pub const PASS_AT: f64 = 0.75;
 pub const FAIL_AT: f64 = 0.25;
 pub const LEANS_MET_AT: f64 = 0.5;

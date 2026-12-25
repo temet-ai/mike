@@ -62,3 +62,15 @@ fn a_fleet_seat_gets_a_lesson_for_any_session_unless_its_run_forbids_the_step() 
     assert!(ruled.admits(&lesson(TEST_DATABASE, LessonAudience::Any)));
     assert!(!free.admits(&lesson(TEST_DATABASE, LessonAudience::Operator)));
 }
+
+#[test]
+fn a_file_name_does_not_name_a_step() {
+    for text in [
+        "Look for a repeated timeout in `.deploy/mike.log` first.",
+        "Read scripts/deploy-proxy.sh, then merge-check.py.",
+    ] {
+        assert!(!DeliveryStep::Deploy.is_named_in(text), "{text}");
+        assert!(!DeliveryStep::Merge.is_named_in(text), "{text}");
+    }
+    assert!(DeliveryStep::Deploy.is_named_in("Merge it, then deploy."));
+}

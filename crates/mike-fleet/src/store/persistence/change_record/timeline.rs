@@ -6,6 +6,8 @@ use super::open_memo::Watermark;
 use crate::change_record::{OpenChange, ShellCommand, WorkingCheckout};
 use crate::store::persistence::PersistError;
 
+const SESSIONS_RUNNING: &str = include_str!("sessions_running.sql");
+
 impl crate::store::persistence::fleet_repo::FleetDb<'_> {
     pub async fn open_changes(self, checkout: &str) -> Result<Vec<OpenChange>, PersistError> {
         let revision = self.memo::<super::open_memo::OpenChangesMemo>().revision();
@@ -21,6 +23,19 @@ impl crate::store::persistence::fleet_repo::FleetDb<'_> {
         self.memo::<super::open_memo::OpenChangesMemo>()
             .remember(checkout, at, Arc::clone(&rows));
         Ok(Arc::unwrap_or_clone(rows))
+    }
+
+    pub async fn sessions_running(self, session_ids: &[i64]) -> Result<Vec<i64>, PersistError> {
+        if session_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        crate::metrics::time_db("change_record_sessions_running", async move {
+            Ok(sqlx::query_scalar(SESSIONS_RUNNING)
+                .bind(session_ids)
+                .fetch_all(&self.pool)
+                .await?)
+        })
+        .await
     }
 
     pub async fn newest_change_event(self, checkout: &str) -> Result<Option<i64>, PersistError> {

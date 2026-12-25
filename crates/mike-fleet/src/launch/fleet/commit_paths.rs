@@ -66,6 +66,7 @@ pub fn owner_of<'a>(def: &'a FleetDefinition, path: &str) -> Option<(&'a String,
 pub struct Recorded {
     pub mine: Vec<String>,
     pub others: Vec<String>,
+    pub others_running: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -84,11 +85,25 @@ pub async fn record_paths(
         return None;
     }
     let identity = persist.session_identity_by_uuid(session).await.ok()??;
+    let open = persist.fleet().open_changes(&def.repo).await.ok()?;
+    let mut authors: Vec<i64> = open
+        .iter()
+        .filter_map(|change| change.session_id)
+        .filter(|id| *id != identity.id)
+        .collect();
+    authors.sort_unstable();
+    authors.dedup();
+    let running = persist.fleet().sessions_running(&authors).await.ok()?;
     let mut recorded = Recorded::default();
-    for open in persist.fleet().open_changes(&def.repo).await.ok()? {
-        match open.session_id {
-            Some(id) if id == identity.id => recorded.mine.push(open.path),
-            Some(_) => recorded.others.push(open.path),
+    for change in open {
+        match change.session_id {
+            Some(id) if id == identity.id => recorded.mine.push(change.path),
+            Some(id) => {
+                if running.contains(&id) {
+                    recorded.others_running.push(change.path.clone());
+                }
+                recorded.others.push(change.path);
+            }
             None => {}
         }
     }
@@ -108,6 +123,10 @@ pub fn choose_automatic(
         if owned && others && covers(&owner.shared, path) {
             chosen.warnings.push(format!(
                 "`{path}` is a shared file that another session changed last, and is left uncommitted; name the file to commit it"
+            ));
+        } else if owned && recorded.others_running.contains(path) && !covers(&owner.foreign, path) {
+            chosen.warnings.push(format!(
+                "`{path}` was last changed by another session that is still running, and is left uncommitted; name the file to commit it"
             ));
         } else if owned || recorded.mine.contains(path) {
             if owned && others && !covers(&owner.foreign, path) {

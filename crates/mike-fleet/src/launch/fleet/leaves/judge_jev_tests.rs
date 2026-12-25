@@ -343,5 +343,5 @@ fn state_carries_the_cited_receipt_command_exit_and_output_tail() {
 fn met_question_tells_the_judge_to_weigh_a_cited_receipt() {
     let text = format!("{:?}", met_question(&criterion("C1")));
     assert!(text.contains("report.cited_receipts"));
-    assert_eq!(QUESTION_SET, "leaf_judge_v5");
+    assert_eq!(QUESTION_SET, "leaf_judge_v6");
 }

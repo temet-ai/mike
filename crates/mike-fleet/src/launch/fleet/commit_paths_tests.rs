@@ -27,7 +27,7 @@ fn changed() -> Vec<String> {
 fn mine(items: &[&str]) -> Recorded {
     Recorded {
         mine: strings(items),
-        others: Vec::new(),
+        ..Recorded::default()
     }
 }
 
@@ -79,8 +79,8 @@ fn a_task_file_another_session_changed_last_is_committed_and_a_shared_one_is_lef
     let mut owner = owner();
     owner.shared.push("crates/client/ui/b.rs".into());
     let recorded = Recorded {
-        mine: Vec::new(),
         others: strings(&["crates/client/a.rs", "crates/client/ui/b.rs"]),
+        ..Recorded::default()
     };
     let both = strings(&["crates/client/a.rs", "crates/client/ui/b.rs"]);
     let chosen = choose_automatic(&owner, &both, &recorded)?;
@@ -153,7 +153,7 @@ fn a_snapshot_regeneration_attributed_to_a_peer_cannot_be_swept_into_its_commit(
     recorded.extend((0..50).map(|n| format!("tests/snapshots/mix_{n}.snap")));
     let credited = Recorded {
         mine: recorded.clone(),
-        others: Vec::new(),
+        ..Recorded::default()
     };
     let Ok(chosen) = choose_automatic(&owner, &recorded, &credited) else {
         panic!("the caller's own source file is selected");
@@ -220,4 +220,25 @@ fn a_folder_with_nothing_changed_under_it_is_not_a_commit() {
         both.paths,
         strings(&["crates/client/a.rs", "crates/client/ui/b.rs"])
     );
+}
+
+#[test]
+fn a_file_a_running_session_changed_last_is_left_out_and_named() -> Result<(), String> {
+    let both = strings(&["crates/client/a.rs", "crates/client/b.rs"]);
+    let recorded = Recorded {
+        mine: strings(&["crates/client/b.rs"]),
+        others: strings(&["crates/client/a.rs"]),
+        others_running: strings(&["crates/client/a.rs"]),
+    };
+    let chosen = choose_automatic(&owner(), &both, &recorded)?;
+    assert_eq!(chosen.paths, strings(&["crates/client/b.rs"]));
+    assert!(
+        chosen
+            .warnings
+            .iter()
+            .any(|w| w.contains("`crates/client/a.rs`") && w.contains("still running")),
+        "{:?}",
+        chosen.warnings
+    );
+    Ok(())
 }

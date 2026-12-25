@@ -40,4 +40,9 @@ fn every_commit_keeps_its_own_part_of_a_long_excerpt() {
         );
     }
     assert!(shown.chars().count() < EXCERPT_CHARS_IN_ALL + 6 * 40);
+    let newest = shown.rsplit("commit5 ").next().unwrap_or_default();
+    assert!(
+        newest.chars().count() > EXCERPT_CHARS - 40,
+        "the newest commit keeps its full room"
+    );
 }
