@@ -3,7 +3,9 @@ use super::perf::Perf;
 use super::port::{RepairEngineer, RepairJob, RepairRun};
 use crate::state::AppState;
 use crate::wright::investigate::refusal::REFUSED_BY_API;
-use crate::wright::investigate::{self, EngineerContext, RunEnd, RunMode, RunRequest};
+use crate::wright::investigate::{
+    self, EngineerContext, RunEnd, RunMode, RunRequest, StartRefused,
+};
 
 pub(crate) struct InvestigateEngineer {
     state: AppState,
@@ -24,6 +26,13 @@ fn not_started(reason: String) -> RepairRun {
     }
 }
 
+fn refused(refusal: &StartRefused) -> RepairRun {
+    RepairRun {
+        occupied: refusal.passes(),
+        ..not_started(refusal.to_string())
+    }
+}
+
 fn ended(end: &RunEnd, output: &Result<serde_json::Value, String>) -> RepairRun {
     if let Err(reason) = output
         && reason.starts_with(REFUSED_BY_API)
@@ -41,10 +50,10 @@ fn ended(end: &RunEnd, output: &Result<serde_json::Value, String>) -> RepairRun 
     let perf = output.as_ref().map(Perf::from_output).unwrap_or_default();
     let already_fixed = output.as_ref().ok().and_then(AlreadyFixed::from_output);
     RepairRun {
-        not_started: None,
         failure,
         perf,
         already_fixed,
+        ..RepairRun::default()
     }
 }
 
@@ -74,7 +83,30 @@ impl RepairEngineer for InvestigateEngineer {
                 let outcome = investigate::wait(handle).await;
                 ended(&outcome.end, &outcome.output)
             }
-            Err(refused) => not_started(refused.to_string()),
+            Err(refusal) => refused(&refusal),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{StartRefused, refused};
+
+    #[test]
+    fn refused_start_is_occupied_only_when_the_refusal_passes_by_itself() {
+        let busy = refused(&StartRefused::Busy);
+        assert!(busy.occupied);
+        assert_eq!(
+            busy.not_started.as_deref(),
+            Some("another engineer run is live")
+        );
+        assert!(refused(&StartRefused::Overloaded("a build".to_owned())).occupied);
+
+        let broken = refused(&StartRefused::Launch {
+            investigation_id: 1,
+            reason: "no sandbox".to_owned(),
+        });
+        assert!(!broken.occupied);
+        assert!(broken.not_started.is_some());
     }
 }
