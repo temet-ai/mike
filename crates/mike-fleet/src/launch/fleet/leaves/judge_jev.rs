@@ -7,7 +7,6 @@ use super::judge::{CriterionText, JudgeAnswer, JudgeInput, JudgeVerdict, Judged,
 use crate::llm::decisions::Question;
 use crate::llm::decisions::point::{Asked, Decider, noul};
 use crate::llm::decisions::record::DecisionSubject;
-use crate::llm::decisions::text::{head_chars, tail_chars};
 
 pub const POINT: &str = "leaf_judge";
 pub const QUESTION_SET: &str = "leaf_judge_v5";
@@ -16,8 +15,6 @@ pub const FAIL_AT: f64 = 0.25;
 pub const LEANS_MET_AT: f64 = 0.5;
 pub const RUNS_CHECK_AT: f64 = 0.75;
 pub const CAVEAT_AT: f64 = 0.5;
-const DIFF_HEAD_CHARS: usize = 4000;
-const DIFF_TAIL_CHARS: usize = 2000;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Composed {
@@ -84,23 +81,12 @@ pub fn questions(criteria: &[CriterionText], report: &ReportFacts) -> BTreeMap<S
     out
 }
 
-fn diff_excerpt(diff: &str) -> String {
-    if diff.chars().count() <= DIFF_HEAD_CHARS + DIFF_TAIL_CHARS {
-        return diff.to_owned();
-    }
-    format!(
-        "{}\n... diff cut here ...\n{}",
-        head_chars(diff, DIFF_HEAD_CHARS),
-        tail_chars(diff, DIFF_TAIL_CHARS)
-    )
-}
-
 pub fn state(input: &JudgeInput) -> Value {
     json!({
         "task": input.task,
         "criteria": input.criteria,
         "report": input.report,
-        "diff": diff_excerpt(&input.diff),
+        "diff": super::task_diff::excerpt(&input.diffs),
         "open_obligations": input.open_obligations,
         "task_brief": input.task_brief,
         "shared_with": input.shared_with,
@@ -161,7 +147,11 @@ fn evidence_read(input: &JudgeInput) -> Vec<String> {
             "report: exercised `{}` (exit {:?}), changed tests {:?}",
             input.report.exercised_command, input.report.exercised_exit, input.report.tests_changed
         ),
-        format!("the diff of commit {}", input.floor.sha()),
+        format!(
+            "the diffs of the task's {} commit(s) up to {}",
+            input.diffs.len(),
+            input.floor.sha()
+        ),
     ]
 }
 

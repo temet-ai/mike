@@ -9,6 +9,8 @@ pub(crate) mod thread_protocol;
 
 #[cfg(test)]
 mod scanner_tests;
+#[cfg(test)]
+mod two_pass_tests;
 
 use std::time::Duration;
 

@@ -109,7 +109,7 @@ fn input(floor: Outcome) -> JudgeInput {
             unestablished: Vec::new(),
         },
         floor,
-        diff: "+fn refused()".into(),
+        diffs: vec!["+fn refused()".into()],
         open_obligations: Vec::new(),
         task_brief: String::new(),
         shared_with: Vec::new(),

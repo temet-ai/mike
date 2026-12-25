@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT f.definition -> 'rules' AS \"rules?\"\n                     FROM launch.launches l\n                     JOIN launch.fleets f ON f.run_id = l.run_id\n                    WHERE l.session_uuid = $1\n                    ORDER BY l.created_at DESC, l.id DESC, f.id DESC\n                    LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "rules?",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "ff6d402a795a945014f6a6213cfac6678b36a33d463dff752f617af93679aea6"
+}

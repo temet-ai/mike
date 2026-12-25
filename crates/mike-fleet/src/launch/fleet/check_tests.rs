@@ -14,7 +14,9 @@ use super::check_report::{answer, sort, text};
 
 #[path = "check_db_tests.rs"]
 pub mod mail;
-use super::commit_verify::{Evidence, describe, judge};
+use super::commit_verify::{
+    Evidence, Verification, Verifier, describe, how_to_prove, judge, verify,
+};
 use super::diagnostics::Diagnostic;
 use super::plan::{reference, worker};
 use super::plan_tests::facts;
@@ -183,6 +185,54 @@ fn a_failed_check_in_the_committed_files_warns_and_elsewhere_does_not() {
     assert_eq!(elsewhere, Evidence::FailsElsewhere("abcdef012345".into()));
     assert!(describe(&elsewhere).starts_with("not proven:"));
     assert!(describe(&Evidence::Unchecked("x".into())).starts_with("not yet proven;"));
+}
+
+#[tokio::test]
+async fn a_commit_without_a_check_names_the_empty_field_and_the_operation_that_covers_it() {
+    let operations = json!({
+        "check": {"command": "make check", "purpose": "types", "inputs": ["."]},
+        "web": {"command": "make web", "purpose": "stories", "inputs": ["frontend/"]},
+        "gate": {"command": "make gate", "purpose": "everything"},
+    });
+    let bare = changed(json!({"check": {"command": ""}, "execution": {"operations": operations}}));
+    let said = |path: &str| how_to_prove(&bare, &[path.to_string()]).unwrap_or_default();
+    let rust = said("crates/a.rs");
+    assert!(rust.contains("`check.command` is empty"), "{rust}");
+    assert!(
+        rust.ends_with("receipt in your report: check (`make check`)"),
+        "{rust}"
+    );
+    assert!(said("frontend/a.ts").ends_with("report: web (`make web`), check (`make check`)"));
+
+    let paths = vec!["crates/a.rs".to_string()];
+    let commit = Verification {
+        def: &bare,
+        tree: "t",
+        paths: &paths,
+    };
+    let nowhere = Verifier {
+        persist: None,
+        run: "r",
+    };
+    let answer = verify(nowhere, commit).await;
+    assert_eq!(
+        answer.text,
+        "not proven; the definition's `check.command` is empty"
+    );
+    assert_eq!(answer.warning.as_deref(), Some(rust.as_str()));
+
+    let narrow = changed(
+        json!({"check": {"command": ""}, "execution": {"operations": {
+            "web": {"command": "make web", "purpose": "stories", "inputs": ["frontend/"]},
+        }}}),
+    );
+    assert!(
+        how_to_prove(&narrow, &paths)
+            .unwrap_or_default()
+            .ends_with("none of its declared operations (web) lists these files in `inputs`")
+    );
+    let none = changed(json!({"check": {"command": ""}}));
+    assert_eq!(how_to_prove(&none, &paths), None);
 }
 
 #[test]

@@ -226,6 +226,49 @@ async fn a_passing_judge_verdict_is_recorded_against_the_report_and_accepts_the_
     Ok(())
 }
 
+async fn commit_file(repo: &str, path: &str, subject: &str) -> anyhow::Result<String> {
+    std::fs::write(
+        std::path::Path::new(repo).join(path),
+        format!("{subject}\n"),
+    )?;
+    let run = async |args: &[&str]| {
+        git(repo, args, None)
+            .await
+            .ok_or_else(|| anyhow::anyhow!("git {args:?} failed"))
+    };
+    run(&["add", path]).await?;
+    run(&["commit", "-q", "-m", subject]).await?;
+    let head = run(&["rev-parse", "HEAD"]).await?;
+    Ok(String::from_utf8_lossy(&head).trim().to_string())
+}
+
+#[tokio::test]
+async fn the_judge_is_given_every_commit_of_the_task_and_none_of_a_peers() -> anyhow::Result<()> {
+    let Some(mut f) = fixture().await? else {
+        return Ok(());
+    };
+    let repo = f.def.repo.clone();
+    let first = commit_file(&repo, "mine/first.txt", "first of P1").await?;
+    let peers = commit_file(&repo, "theirs/peer.txt", "work of P2").await?;
+    let second = commit_file(&repo, "mine/second.txt", "second of P1").await?;
+    for (task, sha) in [("P1", &first), ("P2", &peers), ("P1", &second)] {
+        crate::launch::fleet::commit_landed::record(&f.persist, &f.run, (task, f.seat), sha).await;
+    }
+    f.sha = second;
+    let model = Canned::new(vec![f.answer("pass", Value::Null)]);
+    let floor = Outcome::Passed { sha: f.sha.clone() };
+    judge_report(&model, &f.persist, &f.def, &f.report(), floor).await?;
+    let asked = model.user(0);
+    let at = |text: &str| asked.find(text);
+    assert!(
+        at("first of P1").is_some() && at("first of P1") < at("second of P1"),
+        "{asked}"
+    );
+    assert_eq!(at("work of P2"), None, "{asked}");
+    f.db.cleanup().await?;
+    Ok(())
+}
+
 #[tokio::test]
 async fn a_failing_judge_verdict_sends_the_task_to_rework_with_what_is_needed() -> anyhow::Result<()>
 {

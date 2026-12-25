@@ -116,7 +116,12 @@ fn the_prompt_carries_the_fixed_questions_the_thread_and_the_fork_command() -> a
     let job = Job::new("run", &json!({}), json!([{"seat": "worker"}]));
     let row = fleet_row("prompted", None);
     let prompt = super::retrospective_launch::prompt(&row, &def, &job);
-    assert!(prompt.contains("claude -p --resume <seat-session> --fork-session --tools \"\""));
+    assert!(
+        prompt.contains(
+            "`claude -p --resume <seat-session> --fork-session --tools \"\" -- \"<the questions>\"`"
+        ),
+        "--tools takes every word up to the next flag, so the questions follow `--`: {prompt}"
+    );
     assert!(prompt.contains("effort between real work on your task and fleet machinery"));
     assert!(prompt.contains("system prompt of about ten lines"));
     assert!(prompt.contains("work thread `fleet-runs`"));

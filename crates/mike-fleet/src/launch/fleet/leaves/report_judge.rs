@@ -3,6 +3,7 @@ use crate::store::persistence::launch_repo::LaunchPersist as _;
 use uuid::Uuid;
 
 use super::judge_jev::jev_judge;
+use super::task_diff;
 use super::{
     CriterionText, EarlierVerdict, JudgeAnswer, JudgeInput, JudgeVerdict, LeafError, LeafModel,
     ReportFacts, SharedTask, judge, verdict_events,
@@ -14,11 +15,8 @@ use crate::launch::fleet::floor::Outcome;
 use crate::launch::fleet::problems::{self, Trigger};
 use crate::launch::fleet::report::Exercised;
 use crate::launch::fleet::status::note_facts;
-use crate::launch::fleet::watch::git;
 use crate::llm::decisions::point::Decider;
 use crate::store::persistence::PersistHandle;
-
-const PATCH_BYTES: usize = 1 << 20;
 
 #[derive(Debug, Clone)]
 pub struct ReportToJudge {
@@ -60,7 +58,8 @@ pub async fn judge_report_with(
         .await
         .unwrap_or_default();
     let earlier = earlier_rounds(&events, &report.task);
-    let input = input_for(persist, def, report, floor, earlier.clone()).await;
+    let commits = task_diff::commits_of(&events, &report.task, &report.sha);
+    let input = input_for(persist, def, report, (floor, &commits), earlier.clone()).await;
     let by_jev = match decider {
         Some(decider) => jev_judge(decider, &input, report.note).await,
         None => None,
@@ -229,7 +228,7 @@ async fn input_for(
     persist: &PersistHandle,
     def: &FleetDefinition,
     report: &ReportToJudge,
-    floor: Outcome,
+    (floor, commits): (Outcome, &[String]),
     earlier_verdicts: Vec<EarlierVerdict>,
 ) -> JudgeInput {
     let criteria = report
@@ -264,7 +263,7 @@ async fn input_for(
         criteria,
         report: facts,
         floor,
-        diff: patch_of(&def.repo, &report.sha).await,
+        diffs: task_diff::patches_of(&def.repo, commits).await,
         open_obligations: open_obligations(persist, def, report).await,
         task_brief: task_brief(def, &report.task),
         shared_with: shared_with(def, &report.task, &report.criteria),
@@ -313,33 +312,6 @@ fn facts(report: &ReportToJudge) -> ReportFacts {
         tests_changed: report.tests_changed.clone(),
         unestablished: report.unestablished.clone(),
     }
-}
-
-pub(super) async fn patch_of(repo: &str, sha: &str) -> String {
-    let args = [
-        "show",
-        "--no-color",
-        "--stat",
-        "--patch",
-        "--format=%H %s",
-        "--end-of-options",
-        sha,
-    ];
-    let Some(raw) = git(repo, &args, None).await else {
-        return String::new();
-    };
-    let text = String::from_utf8_lossy(&raw).into_owned();
-    if text.len() <= PATCH_BYTES {
-        return text;
-    }
-    let end = (0..=PATCH_BYTES)
-        .rev()
-        .find(|i| text.is_char_boundary(*i))
-        .unwrap_or(0);
-    format!(
-        "{}\n[the patch is longer than {PATCH_BYTES} bytes; the rest is in commit {sha}]",
-        &text[..end]
-    )
 }
 
 async fn open_obligations(

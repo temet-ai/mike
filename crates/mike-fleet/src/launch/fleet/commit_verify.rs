@@ -1,5 +1,7 @@
 use super::check::{short, state_for};
 use super::check_run::baseline::diagnostics;
+use super::checks::normal;
+use super::commit_paths::covers;
 use super::definition::FleetDefinition;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::fleet::TreeCheckRow;
@@ -39,6 +41,7 @@ pub async fn verify(verifier: Verifier<'_>, v: Verification<'_>) -> Verified {
             "the check fails at the content of this commit in the files just committed:\n{}",
             lines.join("\n")
         )),
+        Evidence::NoCheck(_) if !v.def.check.declared() => how_to_prove(v.def, v.paths),
         _ => None,
     };
     Verified {
@@ -54,7 +57,7 @@ async fn gather(
     paths: &[String],
 ) -> Evidence {
     if !def.check.declared() {
-        return Evidence::NoCheck("no check command is declared".to_string());
+        return Evidence::NoCheck("the definition's `check.command` is empty".to_string());
     }
     if !super::operation::reusable(def) {
         return Evidence::Unchecked("this operation has no reusable-result contract; the committed revision needs its own check".into());
@@ -75,6 +78,61 @@ async fn gather(
         )),
         Err(err) => Evidence::Unchecked(format!("check results could not be read: {err}")),
     }
+}
+
+pub fn how_to_prove(def: &FleetDefinition, paths: &[String]) -> Option<String> {
+    let operations = &def.execution.operations;
+    if operations.is_empty() {
+        return None;
+    }
+    let mut covering: Vec<(usize, String)> = operations
+        .iter()
+        .filter_map(|(name, operation)| {
+            let narrowness = coverage(&operation.inputs, paths)?;
+            Some((
+                narrowness,
+                format!("{name} (`{}`)", operation.command.trim()),
+            ))
+        })
+        .collect();
+    covering.sort_by_key(|(narrowness, _)| std::cmp::Reverse(*narrowness));
+    let next = if !covering.is_empty() {
+        format!(
+            "run a declared operation that covers these files, with its exact command in fleet_check, and cite its receipt in your report: {}",
+            covering
+                .into_iter()
+                .map(|(_, named)| named)
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    } else {
+        let names: Vec<&str> = operations.keys().map(String::as_str).collect();
+        format!(
+            "none of its declared operations ({}) lists these files in `inputs`",
+            names.join(", ")
+        )
+    };
+    Some(format!(
+        "no check ran on this commit, because the definition's `check.command` is empty; {next}"
+    ))
+}
+
+fn coverage(inputs: &[String], paths: &[String]) -> Option<usize> {
+    inputs
+        .iter()
+        .map(|input| normal(input))
+        .filter_map(|input| {
+            if input == "." {
+                return Some(0);
+            }
+            let length = input.len();
+            let covering = [input];
+            paths
+                .iter()
+                .any(|path| covers(&covering, path))
+                .then_some(length)
+        })
+        .max()
 }
 
 pub fn judge(def: &FleetDefinition, row: &TreeCheckRow, paths: &[String]) -> Evidence {

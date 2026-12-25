@@ -9,11 +9,12 @@ use tokio::sync::Mutex;
 use super::holdings::SessionHoldings;
 use super::marks::{ChangeMark, LessonOutcome};
 use super::outcome;
+use super::session_audience::SessionAudience;
 use super::situation::{
     Known, LessonSituation, Placed, SessionStates, SituationCall, Situations, WantedState,
     best_probability, estimates, likely, mean_state, place,
 };
-use super::snapshot::{InjectableLesson, LessonAudience, LessonSnapshot};
+use super::snapshot::{InjectableLesson, LessonSnapshot};
 use super::supply_hold;
 use super::use_probability::{SEMANTIC_FLOOR, UseCalibration};
 
@@ -71,33 +72,6 @@ pub struct Selection<'a> {
     pub best_probability: Option<f32>,
     pub floor: Option<f32>,
     pub semantic_ready: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SessionAudience {
-    Operator,
-    Unattended,
-    Stage { key: String, attended: bool },
-}
-
-impl SessionAudience {
-    pub fn admits(&self, lesson: &InjectableLesson) -> bool {
-        if let Some(LessonAudience::StageRole(role)) = &lesson.audience {
-            return matches!(self, Self::Stage { key, .. } if key == role);
-        }
-        match self {
-            Self::Operator | Self::Stage { attended: true, .. } => true,
-            Self::Unattended | Self::Stage { .. } => lesson.audience == Some(LessonAudience::Any),
-        }
-    }
-
-    pub fn code(&self) -> &'static str {
-        match self {
-            Self::Operator => "operator",
-            Self::Unattended => "unattended",
-            Self::Stage { .. } => "stage",
-        }
-    }
 }
 
 #[derive(Debug, Clone)]

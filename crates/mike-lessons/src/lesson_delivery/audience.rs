@@ -1,13 +1,26 @@
+use std::sync::LazyLock;
+use std::time::{Duration, Instant};
+
 use chrono::Utc;
 use uuid::Uuid;
 
+use crate::bounded_map::BoundedMap;
 use crate::lesson_cache::SessionAudience;
+use crate::lesson_cache::run_rules::{DeliveryStep, forbidden_by};
 use crate::session_state::SessionKind;
 use crate::session_state::actors::{self, Inputs, OPERATORS, Policy, SessionView};
 use crate::session_state::interjection::stage_key;
 use crate::session_state::kind::is_stage_cwd;
 use crate::state_store::REQUEST_PRIME_BUDGET;
 use crate::store::persistence::PersistHandle;
+use crate::store::persistence::lessons_repo::LessonsPersist as _;
+
+const RUN_RULES_FOR: Duration = Duration::from_secs(60);
+const RUN_RULES_CAP: usize = 1024;
+
+type ReadRules = (Instant, Option<Vec<DeliveryStep>>);
+static RUN_RULES: LazyLock<BoundedMap<Uuid, ReadRules>> =
+    LazyLock::new(|| BoundedMap::new(RUN_RULES_CAP));
 
 pub static POLICY: Policy = Policy::new("operator_lessons", OPERATORS).uncounted();
 
@@ -54,7 +67,7 @@ pub async fn of_session(
             .unwrap_or(Seen::Unread),
         None => Seen::Unread,
     };
-    let audience = of_seen(&seen, cwd);
+    let audience = in_its_run(persist, session, &seen, of_seen(&seen, cwd)).await;
     tracing::debug!(
         session_id = %session,
         kind = ?match &seen {
@@ -65,6 +78,65 @@ pub async fn of_session(
         "lesson delivery: the session's audience"
     );
     audience
+}
+
+fn may_be_a_seat(seen: &Seen) -> bool {
+    match seen {
+        Seen::View(view) => {
+            is_a_seat(view) || matches!(view.kind, None | Some(SessionKind::Unknown))
+        }
+        Seen::NotYet | Seen::Unread => true,
+    }
+}
+
+fn is_a_seat(view: &SessionView) -> bool {
+    matches!(
+        view.kind,
+        Some(SessionKind::FleetSeat | SessionKind::Template)
+    )
+}
+
+async fn in_its_run(
+    persist: Option<&PersistHandle>,
+    session: &str,
+    seen: &Seen,
+    audience: SessionAudience,
+) -> SessionAudience {
+    let (Some(persist), Ok(uuid)) = (persist, Uuid::parse_str(session)) else {
+        return audience;
+    };
+    if !may_be_a_seat(seen) {
+        return audience;
+    }
+    match forbidden_steps(persist, uuid).await {
+        Ok(Some(ruled)) => SessionAudience::FleetSeat { ruled },
+        Ok(None) => audience,
+        Err(()) if matches!(seen, Seen::View(view) if is_a_seat(view)) => {
+            tracing::warn!(session_id = %session, "the rules of this seat's fleet could not be read; lessons that name a delivery step are held back for this prompt");
+            SessionAudience::FleetSeat {
+                ruled: DeliveryStep::ALL.to_vec(),
+            }
+        }
+        Err(()) => audience,
+    }
+}
+
+async fn forbidden_steps(
+    persist: &PersistHandle,
+    session: Uuid,
+) -> Result<Option<Vec<DeliveryStep>>, ()> {
+    if let Some((read_at, steps)) = RUN_RULES.get(&session)
+        && read_at.elapsed() < RUN_RULES_FOR
+    {
+        return Ok(steps);
+    }
+    let read = persist.lessons().fleet_rules_of_session(session);
+    let Ok(Ok(rules)) = tokio::time::timeout(REQUEST_PRIME_BUDGET, read).await else {
+        return Err(());
+    };
+    let steps = rules.map(|rules| forbidden_by(&rules));
+    RUN_RULES.insert(session, (Instant::now(), steps.clone()));
+    Ok(steps)
 }
 
 async fn seen(persist: &PersistHandle, session: &str) -> Seen {

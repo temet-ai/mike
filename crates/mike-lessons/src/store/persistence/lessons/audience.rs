@@ -52,4 +52,33 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         })
         .await
     }
+
+    pub async fn fleet_rules_of_session(
+        self,
+        session: uuid::Uuid,
+    ) -> Result<Option<Vec<String>>, PersistError> {
+        crate::metrics::time_db("fleet_rules_of_session", async move {
+            let rules = sqlx::query_scalar!(
+                r#"SELECT f.definition -> 'rules' AS "rules?"
+                     FROM launch.launches l
+                     JOIN launch.fleets f ON f.run_id = l.run_id
+                    WHERE l.session_uuid = $1
+                    ORDER BY l.created_at DESC, l.id DESC, f.id DESC
+                    LIMIT 1"#,
+                session
+            )
+            .fetch_optional(&self.pool)
+            .await?;
+            Ok(rules.map(|rules| {
+                rules
+                    .as_ref()
+                    .and_then(serde_json::Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|rule| rule.as_str().map(str::to_owned))
+                    .collect()
+            }))
+        })
+        .await
+    }
 }
