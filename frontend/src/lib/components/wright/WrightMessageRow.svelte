@@ -38,8 +38,8 @@ title whose problem the reply does not link stays plain bold text.
 		lines.forEach((line, index) => {
 			if (line.startsWith('```')) fenced = !fenced;
 			const match = fenced ? null : CAUSE_LINE.exec(line);
-			const problemId =
-				match === null ? null : problemOfTitle(links, lines.slice(0, index).join('\n'));
+			const before = lines.filter((_, at) => at < index).join('\n');
+			const problemId = match === null ? null : problemOfTitle(links, before);
 			if (match === null || problemId === null) {
 				text.push(line);
 				return;
