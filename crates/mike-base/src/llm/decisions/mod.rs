@@ -196,6 +196,7 @@ pub mod proposal_queue;
 pub mod record;
 pub mod reuse;
 pub mod text;
+pub mod weekly;
 
 #[cfg(test)]
 mod deferred_tests;
