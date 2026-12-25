@@ -138,7 +138,8 @@ where
         output: String,
     ) -> Result<Gated, PersistError> {
         let (mut cand, mut output) = (cand, output);
-        for round in 1..=BATCH_ROUNDS {
+        let earlier = u32::try_from(self.row.rounds).unwrap_or_default();
+        for round in earlier + 1..=BATCH_ROUNDS {
             let next = match self.round(round, &cand, &output).await? {
                 Round::Edited(next) => next,
                 Round::Idle => break,
@@ -155,11 +156,7 @@ where
         self.blame_and_revert(cand, output).await
     }
 
-    async fn run_round(
-        &self,
-        round: u32,
-        output: &str,
-    ) -> Result<Result<Perf, String>, PersistError> {
+    async fn run_round(&self, round: u32, output: &str) -> Result<RepairRun, PersistError> {
         let fixes = self
             .ctx
             .persist
@@ -167,21 +164,7 @@ where
             .wright_fix_batch_fixes(self.row.id)
             .await?;
         let job = batch_job(&self.path, &fixes, round, output);
-        Ok(match self.ctx.engineer.run_in_worktree(&job).await {
-            RepairRun {
-                not_started: None,
-                failure: None,
-                perf,
-                ..
-            } => Ok(perf),
-            RepairRun {
-                failure: Some(why), ..
-            }
-            | RepairRun {
-                not_started: Some(why),
-                ..
-            } => Err(why),
-        })
+        Ok(self.ctx.engineer.run_in_worktree(&job).await)
     }
 
     async fn round(
@@ -194,14 +177,20 @@ where
             return Ok(Round::Stop(BatchEnd::Interrupted));
         }
         let perf = match self.run_round(round, output).await? {
-            Ok(perf) => perf,
-            Err(why) => {
-                if let Some(until) = limited(self.ctx).await? {
-                    let reason =
-                        format!("{why}; the batch waits for the Claude limit until {until}");
-                    return Ok(Round::Stop(self.stalled(&reason).await?));
-                }
-                return Ok(self.round_failed(round, &why));
+            RepairRun {
+                not_started: None,
+                failure: None,
+                perf,
+                ..
+            } => perf,
+            RepairRun {
+                not_started,
+                failure,
+                occupied,
+                ..
+            } => {
+                let why = not_started.or(failure).unwrap_or_default();
+                return self.round_without_result(round, &why, occupied).await;
             }
         };
         let Some(sha) = self.commit_round_change(round, cand, &perf).await else {
@@ -215,10 +204,25 @@ where
             ..BatchUpdate::default()
         })
         .await?;
+        self.row.rounds += 1;
         Ok(Round::Edited(Candidate {
             sha,
             ..cand.clone()
         }))
+    }
+
+    async fn round_without_result(
+        &self,
+        round: u32,
+        why: &str,
+        occupied: bool,
+    ) -> Result<Round, PersistError> {
+        let reason = match limited(self.ctx).await? {
+            Some(until) => format!("{why}; the batch waits for the Claude limit until {until}"),
+            None if occupied => format!("the push was refused and the engineer is occupied: {why}"),
+            None => return Ok(self.round_failed(round, why)),
+        };
+        Ok(Round::Stop(self.stalled(&reason).await?))
     }
 
     fn round_failed(&self, round: u32, why: &str) -> Round {

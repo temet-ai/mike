@@ -2,6 +2,7 @@ use super::batch_land::BatchEnd;
 use super::batch_rounds::BATCH_ROUNDS;
 use super::fixtures_tests::{Bench, FIXED, WritesFiles};
 use super::landing_tests::three_batched;
+use super::port::RepairRun;
 use super::{batch_states, states, tick};
 
 fn broken_third() -> WritesFiles {
@@ -11,6 +12,14 @@ fn broken_third() -> WritesFiles {
         .then(&[("src/c.txt", "BROKEN 0\n")])
         .then(&[("src/c.txt", "BROKEN 1\n")])
         .then(&[("src/c.txt", "BROKEN 2\n")])
+}
+
+fn occupied() -> RepairRun {
+    RepairRun {
+        not_started: Some("another engineer run is live".to_owned()),
+        occupied: true,
+        ..RepairRun::default()
+    }
 }
 
 async fn close_the_day(bench: &Bench) -> anyhow::Result<i64> {
@@ -67,6 +76,66 @@ async fn refused_gate_gets_two_rounds_then_reverts_the_blamed_fix_and_lands_the_
         "the blamed fix is not on main"
     );
     assert_eq!(bench.ctx.runner.prs().len(), 1);
+    bench.cleanup().await
+}
+
+#[tokio::test]
+async fn refused_gate_while_the_engineer_is_occupied_waits_and_lands_every_fix()
+-> anyhow::Result<()> {
+    let engineer = WritesFiles::new(&[])
+        .then(&[("src/calc.sh", FIXED)])
+        .then(&[("src/b.txt", "two\n")])
+        .then(&[("src/c.txt", "BROKEN 0\n")])
+        .then_ending(&[], occupied())
+        .then(&[("src/c.txt", "fixed\n")]);
+    let bench = Bench::boot(engineer).await?;
+    let findings = three_batched(&bench).await?;
+    let id = close_the_day(&bench).await?;
+
+    let report = tick(&bench.ctx, true, true).await?;
+    assert_eq!(report.batches, vec![(id, BatchEnd::Interrupted)]);
+    let waiting = bench.only_batch().await?;
+    assert_eq!(waiting.state, batch_states::GATING);
+    assert_eq!(waiting.rounds, 0, "a round that never started is not one");
+    let reason = waiting.reason.unwrap_or_default();
+    assert!(reason.contains("another engineer run is live"), "{reason}");
+    for finding in findings {
+        assert_eq!(bench.repair_of(finding).await?.state, states::BATCHED);
+    }
+
+    let report = tick(&bench.ctx, true, true).await?;
+    assert_eq!(report.batches, vec![(id, BatchEnd::Landed)]);
+    for finding in findings {
+        let repair = bench.repair_of(finding).await?;
+        assert_eq!(repair.state, states::LANDED, "{:?}", repair.reason);
+    }
+    assert_eq!(bench.scratch.on_main("src/c.txt")?, "fixed");
+    bench.cleanup().await
+}
+
+#[tokio::test]
+async fn a_batch_that_waited_between_its_rounds_gets_two_rounds_in_all() -> anyhow::Result<()> {
+    let engineer = WritesFiles::new(&[])
+        .then(&[("src/calc.sh", FIXED)])
+        .then(&[("src/b.txt", "two\n")])
+        .then(&[("src/c.txt", "BROKEN 0\n")])
+        .then(&[("src/c.txt", "BROKEN 1\n")])
+        .then_ending(&[], occupied())
+        .then(&[("src/c.txt", "BROKEN 2\n")]);
+    let bench = Bench::boot(engineer).await?;
+    let [_, _, third] = three_batched(&bench).await?;
+    let id = close_the_day(&bench).await?;
+
+    let report = tick(&bench.ctx, true, true).await?;
+    assert_eq!(report.batches, vec![(id, BatchEnd::Interrupted)]);
+    assert_eq!(bench.only_batch().await?.rounds, 1);
+
+    let report = tick(&bench.ctx, true, true).await?;
+    assert_eq!(report.batches, vec![(id, BatchEnd::Landed)]);
+    let jobs = bench.ctx.engineer.jobs();
+    assert_eq!(jobs.len(), 6, "three fixes, round 1, and round 2 twice");
+    assert!(jobs[5].brief.contains("round 2 of 2"), "{}", jobs[5].brief);
+    assert_eq!(bench.repair_of(third).await?.state, states::DROPPED);
     bench.cleanup().await
 }
 
