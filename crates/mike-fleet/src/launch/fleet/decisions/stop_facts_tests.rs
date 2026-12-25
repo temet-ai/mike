@@ -13,6 +13,7 @@ fn base_facts() -> StopFacts {
         last_check: None,
         open_asks: Vec::new(),
         check_running: false,
+        own_check_running: false,
         done_when: None,
         last_commit_sha: None,
         last_commit_at: None,
@@ -62,6 +63,7 @@ fn unchecked_changes_needs_uncommitted_files_and_no_passing_check() {
         last_check: None,
         open_asks: Vec::new(),
         check_running: false,
+        own_check_running: false,
         done_when: None,
         last_commit_sha: None,
         last_commit_at: None,
@@ -273,4 +275,49 @@ fn worked_since_needs_an_event_after_the_given_time() {
         ..base_facts()
     };
     assert!(committed.worked_since(since));
+}
+
+fn asked(ledger: &str, minutes_ago: i64, exit: Option<i32>) -> SeatCheckRow {
+    let started_at = Utc::now() - Duration::minutes(minutes_ago);
+    SeatCheckRow {
+        run_id: ledger.to_owned(),
+        started_at,
+        finished_at: exit.map(|_| started_at + Duration::seconds(30)),
+        exit_code: exit,
+    }
+}
+
+#[test]
+fn own_checks_an_unfinished_check_is_waited_for_until_it_is_too_old_to_be_alive() {
+    let run = format!("own-{}", Uuid::new_v4());
+    let ledger = format!("{run}#command:abc");
+    let waiting =
+        |minutes_ago| own_checks(&[asked(&ledger, minutes_ago, None)], &run, Utc::now()).waiting;
+    assert!(waiting(1));
+    assert!(!waiting(PENDING_CHECK_MINUTES + 1));
+    assert!(!own_checks(&[asked(&ledger, 1, Some(0))], &run, Utc::now()).waiting);
+}
+
+#[test]
+fn own_checks_the_newest_finished_check_of_the_tree_is_the_last_one() {
+    let passed = |rows: &[SeatCheckRow]| {
+        own_checks(rows, "run", Utc::now())
+            .last
+            .map(|check| check.passed)
+    };
+    let command = |minutes_ago, exit| asked("run#command:abc", minutes_ago, Some(exit));
+    assert_eq!(passed(&[command(5, 1), command(9, 0)]), Some(false));
+    assert_eq!(passed(&[command(9, 1), command(5, 0)]), Some(true));
+    assert_eq!(passed(&[asked("run", 5, Some(0))]), Some(true));
+    for of_a_commit in [
+        "run#command:abc#baseline:def:abc",
+        "run#gate",
+        "run#ruling:1:a",
+    ] {
+        assert_eq!(
+            passed(&[asked(of_a_commit, 1, Some(0))]),
+            None,
+            "{of_a_commit}"
+        );
+    }
 }

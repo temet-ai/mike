@@ -6,19 +6,19 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::super::check::{asker, is_running};
+use super::super::check::{asker, awaits, is_running};
+use super::super::check_run::{baseline, is_focused};
 use super::super::commit::covers;
 use super::super::definition::FleetDefinition;
 use super::super::events::{EventKind, FleetEvent};
 use super::super::seated::Seated;
 use super::text;
 use crate::store::persistence::PersistHandle;
-use crate::store::persistence::fleet::TreeCheckRow;
+use crate::store::persistence::fleet::{SeatCheckRow, TreeCheckRow};
 use crate::store::persistence::fleet_repo::FleetPersist as _;
 use crate::store::persistence::launch_repo::LaunchPersist as _;
 use crate::store::persistence::mailbox::MailboxMessageWithActivity;
 
-const CHANGES_READ: i64 = 500;
 const MAIL_PREVIEW_BYTES: usize = 160;
 const MAIL_LISTED: usize = 3;
 const PENDING_CHECK_MINUTES: i64 = 30;
@@ -53,6 +53,7 @@ pub struct StopFacts {
     pub last_check: Option<LastCheck>,
     pub open_asks: Vec<String>,
     pub check_running: bool,
+    pub own_check_running: bool,
     pub done_when: Option<Value>,
     pub last_commit_sha: Option<String>,
     pub last_commit_at: Option<DateTime<Utc>>,
@@ -95,7 +96,7 @@ impl StopFacts {
     }
 }
 
-fn last_check_of(row: Option<crate::store::persistence::fleet::TreeCheckRow>) -> Option<LastCheck> {
+fn last_check_of(row: Option<TreeCheckRow>) -> Option<LastCheck> {
     row.filter(|r| r.finished_at.is_some()).map(|r| LastCheck {
         passed: r.passed(),
         finished_at: r.finished_at,
@@ -211,10 +212,57 @@ async fn open_asks(
     asks
 }
 
+fn still_pending(started: DateTime<Utc>, now: DateTime<Utc>) -> bool {
+    started > now - Duration::minutes(PENDING_CHECK_MINUTES)
+}
+
 pub fn check_pending(row: Option<&TreeCheckRow>, now: DateTime<Utc>) -> bool {
-    row.is_some_and(|row| {
-        row.finished_at.is_none() && row.started_at > now - Duration::minutes(PENDING_CHECK_MINUTES)
-    })
+    row.is_some_and(|row| row.finished_at.is_none() && still_pending(row.started_at, now))
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OwnChecks {
+    pub waiting: bool,
+    pub last: Option<LastCheck>,
+}
+
+pub fn own_checks(rows: &[SeatCheckRow], run: &str, now: DateTime<Utc>) -> OwnChecks {
+    let reads_the_tree =
+        |ledger: &str| (ledger == run || is_focused(ledger)) && !baseline::is_baseline(ledger);
+    OwnChecks {
+        waiting: rows.iter().any(|row| {
+            row.finished_at.is_none()
+                && (is_running(&row.run_id) || still_pending(row.started_at, now))
+        }),
+        last: rows
+            .iter()
+            .filter(|row| row.finished_at.is_some() && reads_the_tree(&row.run_id))
+            .max_by_key(|row| row.finished_at)
+            .map(|row| LastCheck {
+                passed: row.exit_code == Some(0),
+                finished_at: row.finished_at,
+            }),
+    }
+}
+
+async fn own_checks_of(
+    persist: &PersistHandle,
+    run: &str,
+    (seat, session): (&str, Uuid),
+) -> OwnChecks {
+    let rows = persist
+        .fleet()
+        .seat_tree_checks(run, seat)
+        .await
+        .unwrap_or_else(|error| {
+            tracing::warn!(%run, seat, %error, "fleet stop check: the seat's checks could not be read");
+            Vec::new()
+        });
+    let own = own_checks(&rows, run, Utc::now());
+    OwnChecks {
+        waiting: own.waiting || awaits(run, session),
+        ..own
+    }
 }
 
 async fn last_change(
@@ -222,16 +270,14 @@ async fn last_change(
     run: &str,
     dirty: &[String],
 ) -> Option<DateTime<Utc>> {
-    let changes = persist
+    persist
         .fleet()
-        .tree_changes_since(run, DateTime::<Utc>::MIN_UTC, None, CHANGES_READ)
+        .newest_tree_change(run, dirty)
         .await
-        .ok()?;
-    changes
-        .iter()
-        .filter(|c| dirty.contains(&c.path))
-        .map(|c| c.seen_at)
-        .max()
+        .unwrap_or_else(|error| {
+            tracing::warn!(%run, %error, "fleet stop check: the seat's newest change could not be read");
+            None
+        })
 }
 
 pub async fn gather(
@@ -251,7 +297,9 @@ pub async fn gather(
     let last_change_at = last_change(persist, run, &dirty).await;
     let latest = persist.fleet().latest_tree_check(run).await.ok().flatten();
     let pending = check_pending(latest.as_ref(), Utc::now());
-    let last_check = last_check_of(latest);
+    let runs_check = last_check_of(latest);
+    let own = own_checks_of(persist, run, (&who.seat, session)).await;
+    let own_passed = !dirty.is_empty() && passed_after(own.last.as_ref(), last_change_at);
     let record = match persist.fleet().fleet_events_for_task(run, &task).await {
         Ok(events) => task_record(&events),
         Err(_) => TaskRecord::default(),
@@ -263,13 +311,14 @@ pub async fn gather(
         .and_then(|d| serde_json::to_value(d).ok());
     Some(StopFacts {
         seat: who.seat,
-        check_passed_after_change: passed_after(last_check.as_ref(), last_change_at),
+        check_passed_after_change: own_passed || passed_after(runs_check.as_ref(), last_change_at),
         task,
         uncommitted: dirty,
         last_change_at,
-        last_check,
+        last_check: own.last.or(runs_check),
         open_asks: open_asks(persist, def, run, session).await,
-        check_running: is_running(run) || pending,
+        check_running: is_running(run) || pending || own.waiting,
+        own_check_running: own.waiting,
         done_when,
         last_commit_sha: record.last_commit_sha,
         last_commit_at: record.last_commit_at,

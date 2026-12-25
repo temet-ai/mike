@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT max(seen_at) AS seen_at\n  FROM launch.tree_changes\n WHERE run_id = $1\n   AND path = ANY ($2::text[])\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "seen_at",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "363ca60fe37d2ff6bbe743d64c59e8c47e52d89d0cb7a99ec10f6c8fbbabbb96"
+}

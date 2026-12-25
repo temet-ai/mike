@@ -3,12 +3,20 @@ use uuid::Uuid;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
+use super::super::stop_facts::gather;
 use super::super::test_support::DecisionsFixture;
 use super::*;
 use crate::feature_toggles::FeatureToggles;
+use crate::launch::fleet::check::{CheckRequest, asker};
+use crate::launch::fleet::check_run::requested;
+use crate::launch::fleet::definition::FleetDefinition;
+use crate::launch::fleet::seated::Seated;
+use crate::launch::fleet::watch::git;
 use crate::llm::OpenRouterClient;
 use crate::mike_state::InForce;
 use crate::settings::SettingsOverlay;
+use crate::store::persistence::fleet::NewTreeChange;
+use crate::store::persistence::fleet_repo::FleetPersist as _;
 
 fn answers(claims: f64, waiting: f64, unanswered: f64) -> Value {
     let noul = |value: f64| json!({"type": "noul", "noul": value});
@@ -65,6 +73,7 @@ fn facts(uncommitted: usize) -> StopFacts {
         last_check: None,
         open_asks: Vec::new(),
         check_running: false,
+        own_check_running: false,
         done_when: None,
         last_commit_sha: None,
         last_commit_at: None,
@@ -224,4 +233,207 @@ async fn fleet_stop_check_skips_ended_seat() -> anyhow::Result<()> {
     let asked_after = server.received_requests().await.unwrap_or_default().len();
     assert_eq!(asked_after, asked_before);
     fx.finish().await
+}
+
+const OWN_COMMAND: &str = "scripts/cx nextest run -p parser";
+const PEER_COMMAND: &str = "scripts/sb-test docs";
+
+struct WaitingSeat {
+    fx: DecisionsFixture,
+    checkout: tempfile::TempDir,
+    def: FleetDefinition,
+    decisions: FleetDecisions,
+    jev: MockServer,
+}
+
+impl WaitingSeat {
+    async fn boot() -> anyhow::Result<Option<Self>> {
+        let checkout = tempfile::tempdir()?;
+        let repo = checkout.path().to_string_lossy().into_owned();
+        std::fs::create_dir_all(checkout.path().join("src/parser"))?;
+        std::fs::write(checkout.path().join("src/parser/a.rs"), "one\n")?;
+        for args in [
+            vec!["init", "-q", "-b", "main"],
+            vec!["config", "user.email", "t@example.com"],
+            vec!["config", "user.name", "t"],
+            vec!["add", "."],
+            vec!["commit", "-q", "-m", "base"],
+        ] {
+            git(&repo, &args, None)
+                .await
+                .ok_or_else(|| anyhow::anyhow!("git {args:?}"))?;
+        }
+        let extra = json!({"repo": repo, "branch": "main"});
+        let Some(fx) = DecisionsFixture::boot(extra).await? else {
+            return Ok(None);
+        };
+        let row = fx
+            .handle
+            .fleet()
+            .find_fleet(&fx.run)
+            .await?
+            .ok_or_else(|| anyhow::anyhow!("the fixture's fleet is not stored"))?;
+        let def = FleetDefinition::from_value(&row.definition).map_err(anyhow::Error::msg)?;
+        let jev = stub(200, answers(0.05, 0.05, 0.05)).await;
+        let (decisions, _) = layer(&jev, &fx, true)?;
+        Ok(Some(Self {
+            fx,
+            checkout,
+            def,
+            decisions,
+            jev,
+        }))
+    }
+
+    async fn edit(&self) -> anyhow::Result<()> {
+        std::fs::write(
+            self.checkout.path().join("src/parser/a.rs"),
+            Uuid::new_v4().to_string(),
+        )?;
+        self.fx
+            .handle
+            .fleet()
+            .insert_tree_changes(
+                &self.fx.run,
+                &[NewTreeChange {
+                    path: "src/parser/a.rs".into(),
+                    change: "modified".into(),
+                    content_sha: None,
+                }],
+            )
+            .await?;
+        Ok(())
+    }
+
+    async fn asks(&self, session: Uuid, command: &str) -> anyhow::Result<i64> {
+        let request = CheckRequest {
+            session,
+            wait_seconds: None,
+            status: false,
+            test: None,
+            command: Some(command.to_owned()),
+            commit: None,
+            ruling: None,
+            withdraw: None,
+        };
+        let ledger = requested(&self.def, &self.fx.run, &request)
+            .map_err(anyhow::Error::msg)?
+            .ok_or_else(|| anyhow::anyhow!("a command has a ledger of its own"))?
+            .ledger;
+        self.stored(session, &ledger, command).await
+    }
+
+    async fn stored(&self, session: Uuid, ledger: &str, command: &str) -> anyhow::Result<i64> {
+        let seated = Seated::of_run(&self.fx.handle, &self.fx.run, &self.def).await;
+        let who = asker(&self.def, &seated, session)
+            .ok_or_else(|| anyhow::anyhow!("the session holds no seat"))?;
+        Ok(self
+            .fx
+            .handle
+            .fleet()
+            .begin_tree_check(ledger, "state", command, &who.seat)
+            .await?)
+    }
+
+    async fn ends(&self, receipt: i64, exit: i32) -> anyhow::Result<()> {
+        self.fx
+            .handle
+            .fleet()
+            .finish_tree_check(receipt, Some(exit), "", Some("state"))
+            .await?;
+        Ok(())
+    }
+
+    async fn stops(&self) -> anyhow::Result<StopAnswer> {
+        let seated = Seated::of_run(&self.fx.handle, &self.fx.run, &self.def).await;
+        let facts = gather(
+            &self.fx.handle,
+            (&self.def, &seated),
+            &self.fx.run,
+            self.fx.worker,
+        )
+        .await
+        .ok_or_else(|| anyhow::anyhow!("the worker holds a task"))?;
+        Ok(answer(
+            Some(&self.decisions),
+            Mode::On,
+            (facts, StopRequest::default()),
+            (self.fx.worker, self.fx.fleet_id),
+        )
+        .await)
+    }
+
+    async fn jev_was_asked(&self) -> bool {
+        !self
+            .jev
+            .received_requests()
+            .await
+            .unwrap_or_default()
+            .is_empty()
+    }
+}
+
+fn let_through(got: &StopAnswer) -> bool {
+    got.decision == Decision::LetThrough
+}
+
+#[tokio::test]
+async fn stop_a_seat_waiting_for_its_own_check_is_never_sent_back() -> anyhow::Result<()> {
+    let Some(seat) = WaitingSeat::boot().await? else {
+        return Ok(());
+    };
+    seat.edit().await?;
+    let unchecked = seat.stops().await?;
+    assert_eq!(unchecked.decision, Decision::PushBack, "{unchecked:?}");
+    seat.asks(seat.fx.peer, PEER_COMMAND).await?;
+    let only_a_peer = seat.stops().await?;
+    assert_eq!(only_a_peer.decision, Decision::PushBack, "{only_a_peer:?}");
+
+    let own = seat.asks(seat.fx.worker, OWN_COMMAND).await?;
+    let queued = seat.stops().await?;
+    assert!(let_through(&queued), "queued: {queued:?}");
+
+    seat.fx
+        .handle
+        .fleet()
+        .mark_tree_check_executing(own)
+        .await?;
+    let running = seat.stops().await?;
+    assert!(let_through(&running), "running: {running:?}");
+
+    seat.ends(own, 0).await?;
+    let theirs = seat
+        .stored(seat.fx.peer, &seat.fx.run, PEER_COMMAND)
+        .await?;
+    seat.ends(theirs, 1).await?;
+    let passed = seat.stops().await?;
+    assert!(let_through(&passed), "passed: {passed:?}");
+    assert!(!seat.jev_was_asked().await);
+
+    seat.edit().await?;
+    let changed_since = seat.stops().await?;
+    assert_eq!(
+        changed_since.decision,
+        Decision::PushBack,
+        "{changed_since:?}"
+    );
+    seat.fx.finish().await
+}
+
+#[tokio::test]
+async fn stop_with_everything_committed_waits_for_the_seats_own_check_only() -> anyhow::Result<()> {
+    let Some(seat) = WaitingSeat::boot().await? else {
+        return Ok(());
+    };
+    seat.asks(seat.fx.peer, PEER_COMMAND).await?;
+    let own = seat.asks(seat.fx.worker, OWN_COMMAND).await?;
+    let waiting = seat.stops().await?;
+    assert!(let_through(&waiting), "{waiting:?}");
+    assert!(!seat.jev_was_asked().await);
+
+    seat.ends(own, 0).await?;
+    let idle = seat.stops().await?;
+    assert_eq!(idle.decision, Decision::PushBack, "{idle:?}");
+    assert!(seat.jev_was_asked().await);
+    seat.fx.finish().await
 }

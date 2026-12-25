@@ -61,3 +61,28 @@ async fn a_superseded_receipt_that_lands_leaves_the_newer_flight_and_its_waiters
     assert_eq!(landed(&run, 2).await, vec![session]);
     assert!(!in_flight().contains_key(&run));
 }
+
+#[tokio::test]
+async fn a_session_promised_the_result_of_a_command_awaits_it_until_it_lands() {
+    let run = format!("flight-awaits-{}", Uuid::new_v4());
+    let ledger = format!("{run}#command:abc");
+    let session = Uuid::new_v4();
+    let (_sender, receiver) = watch::channel(None);
+    in_flight().insert(
+        ledger.clone(),
+        InFlight {
+            id: 3,
+            running: false,
+            state: "an earlier state".into(),
+            commit: "commit".into(),
+            started_at: Utc::now(),
+            done: receiver,
+        },
+    );
+    wait_for_mail(&ledger, session);
+    assert!(awaits(&run, session));
+    assert!(!awaits(&run, Uuid::new_v4()));
+    assert!(!awaits("another-run", session));
+    assert_eq!(landed(&ledger, 3).await, vec![session]);
+    assert!(!awaits(&run, session));
+}

@@ -13,6 +13,7 @@ fn facts(uncommitted: usize, passed_after: bool, running: bool) -> StopFacts {
         last_check: None,
         open_asks: Vec::new(),
         check_running: running,
+        own_check_running: false,
         done_when: None,
         last_commit_sha: None,
         last_commit_at: None,
