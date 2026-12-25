@@ -204,6 +204,7 @@ where
             ..BatchUpdate::default()
         })
         .await?;
+        self.row.rounds += 1;
         Ok(Round::Edited(Candidate {
             sha,
             ..cand.clone()
