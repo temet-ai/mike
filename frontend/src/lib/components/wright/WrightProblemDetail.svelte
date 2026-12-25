@@ -26,6 +26,8 @@
 		detail: ProblemDetailState | undefined;
 		undo: Record<string, UndoStatus>;
 		undoDisabledReason?: string | null;
+		/** The finding a link (`#finding-id`) asks for: its card is marked. */
+		requestedFinding?: number | null;
 		onUndo: (actionId: number) => void;
 		onMore: (feed: DetailFeed) => void;
 		onRetry: () => void;
@@ -36,6 +38,7 @@
 		detail,
 		undo,
 		undoDisabledReason = null,
+		requestedFinding = null,
 		onUndo,
 		onMore,
 		onRetry
@@ -113,7 +116,12 @@
 				const ref = findingEvidenceRef(e.kind, e.ref);
 				return { icon: FileSearch, text: ref.text, href: ref.href, external: ref.external };
 			})}
-			<article class="detail__card" id="finding-{f.id}">
+			<article
+				class="detail__card"
+				class:detail__card--requested={f.id === requestedFinding}
+				id="finding-{f.id}"
+				tabindex="-1"
+			>
 				<p class="detail__line">
 					<strong><InlineMarkdown text={f.symptom} /></strong>
 					<Badge variant={f.cause_established ? 'chip-active' : 'chip-muted'}>
@@ -288,8 +296,18 @@
 		border-top: var(--hairline) solid var(--border-subtle);
 	}
 
-	.detail__card:target {
+	/* The mark reaches past the text on both sides, into the row's own padding, so nothing moves. */
+	.detail__card:target,
+	.detail__card--requested {
 		background: var(--surface-2);
+		box-shadow:
+			calc(-1 * var(--space-2)) 0 var(--surface-2),
+			var(--space-2) 0 var(--surface-2);
+	}
+
+	/* A link puts the focus here to read on from; the mark shows where that is. */
+	.detail__card--requested:focus {
+		outline: none;
 	}
 
 	.detail__list {
