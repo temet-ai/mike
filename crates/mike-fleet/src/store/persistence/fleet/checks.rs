@@ -21,6 +21,7 @@ pub struct TreeCheckRow {
 pub struct SeatCheckRow {
     pub run_id: String,
     pub started_at: DateTime<Utc>,
+    pub executing_at: Option<DateTime<Utc>>,
     pub finished_at: Option<DateTime<Utc>>,
     pub exit_code: Option<i32>,
 }

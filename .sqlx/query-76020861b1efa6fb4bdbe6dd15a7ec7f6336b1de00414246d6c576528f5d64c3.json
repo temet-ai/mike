@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT run_id,\n       started_at,\n       finished_at,\n       exit_code\n  FROM launch.tree_checks\n WHERE (run_id = $1 OR starts_with(run_id, $1 || '#'))\n   AND $2 = ANY (askers)\n ORDER BY id DESC\n",
+  "query": "SELECT run_id,\n       started_at,\n       executing_at,\n       finished_at,\n       exit_code\n  FROM launch.tree_checks\n WHERE (run_id = $1 OR starts_with(run_id, $1 || '#'))\n   AND $2 = ANY (askers)\n ORDER BY id DESC\n",
   "describe": {
     "columns": [
       {
@@ -27,6 +27,17 @@
       },
       {
         "ordinal": 2,
+        "name": "executing_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "launch.tree_checks",
+            "name": "executing_at"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
         "name": "finished_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -37,7 +48,7 @@
         }
       },
       {
-        "ordinal": 3,
+        "ordinal": 4,
         "name": "exit_code",
         "type_info": "Int4",
         "origin": {
@@ -58,8 +69,9 @@
       false,
       false,
       true,
+      true,
       true
     ]
   },
-  "hash": "2877c492aa4096554106214cac682feed62fc1f964499e49971fa56fab78685b"
+  "hash": "76020861b1efa6fb4bdbe6dd15a7ec7f6336b1de00414246d6c576528f5d64c3"
 }

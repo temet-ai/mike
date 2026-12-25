@@ -1,5 +1,6 @@
 SELECT run_id,
        started_at,
+       executing_at,
        finished_at,
        exit_code
   FROM launch.tree_checks

@@ -1,5 +1,24 @@
 use super::*;
 
+pub fn take_off(run: &str, id: i64) {
+    let (_, done) = watch::channel(None);
+    in_flight().insert(
+        run.to_owned(),
+        InFlight {
+            id,
+            running: false,
+            state: "state".into(),
+            commit: "commit".into(),
+            started_at: Utc::now(),
+            done,
+        },
+    );
+}
+
+pub fn land(id: i64) {
+    in_flight().retain(|_, flight| flight.id != id);
+}
+
 #[tokio::test]
 async fn completion_waits_for_admission_before_draining_its_waiters() -> anyhow::Result<()> {
     let run = format!("flight-race-{}", Uuid::new_v4());

@@ -7,7 +7,7 @@ use super::super::stop_facts::gather;
 use super::super::test_support::DecisionsFixture;
 use super::*;
 use crate::feature_toggles::FeatureToggles;
-use crate::launch::fleet::check::{CheckRequest, asker};
+use crate::launch::fleet::check::{CheckRequest, asker, flight_tests};
 use crate::launch::fleet::check_run::requested;
 use crate::launch::fleet::definition::FleetDefinition;
 use crate::launch::fleet::seated::Seated;
@@ -320,7 +320,9 @@ impl WaitingSeat {
             .map_err(anyhow::Error::msg)?
             .ok_or_else(|| anyhow::anyhow!("a command has a ledger of its own"))?
             .ledger;
-        self.stored(session, &ledger, command).await
+        let receipt = self.stored(session, &ledger, command).await?;
+        flight_tests::take_off(&ledger, receipt);
+        Ok(receipt)
     }
 
     async fn stored(&self, session: Uuid, ledger: &str, command: &str) -> anyhow::Result<i64> {
@@ -336,6 +338,7 @@ impl WaitingSeat {
     }
 
     async fn ends(&self, receipt: i64, exit: i32) -> anyhow::Result<()> {
+        flight_tests::land(receipt);
         self.fx
             .handle
             .fleet()
@@ -400,6 +403,13 @@ async fn stop_a_seat_waiting_for_its_own_check_is_never_sent_back() -> anyhow::R
         .await?;
     let running = seat.stops().await?;
     assert!(let_through(&running), "running: {running:?}");
+    flight_tests::land(own);
+    let cut_off = seat.stops().await?;
+    assert_eq!(
+        cut_off.decision,
+        Decision::PushBack,
+        "mike restarted, so no result arrives: {cut_off:?}"
+    );
 
     seat.ends(own, 0).await?;
     let theirs = seat

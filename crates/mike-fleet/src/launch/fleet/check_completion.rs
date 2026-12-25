@@ -54,6 +54,10 @@ pub fn phase(run: &str) -> Option<&'static str> {
     found
 }
 
+pub fn alive(run: &str) -> bool {
+    super::super::check::is_running(run) && blocked(run).is_ok()
+}
+
 pub fn blocked(run: &str) -> Result<(), String> {
     let why = pending()
         .iter()

@@ -173,7 +173,9 @@ pub fn is_running(run: &str) -> bool {
 
 pub fn awaits(run: &str, session: Uuid) -> bool {
     waiting().iter().any(|held| {
-        base_run(held.key()) == run && held.contains(&session) && is_running(held.key())
+        base_run(held.key()) == run
+            && held.contains(&session)
+            && super::check_run::completion::alive(held.key())
     })
 }
 
