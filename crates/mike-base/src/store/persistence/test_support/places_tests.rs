@@ -56,6 +56,26 @@ async fn take_every_place_held_waits_until_one_is_free() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
+async fn take_a_test_killed_while_it_waits_leaves_the_queue() -> anyhow::Result<()> {
+    let places = places_of_this_test(1, Duration::from_secs(600));
+    let (mut first, mut killed, mut next) = (login().await?, login().await?, login().await?);
+    places.take(&mut first).await?;
+    let waiting = tokio::spawn(async move { places.take(&mut killed).await });
+    until_someone_queues(&mut next, places.key).await?;
+
+    waiting.abort();
+    assert!(waiting.await.is_err_and(|end| end.is_cancelled()));
+
+    next.execute("SET lock_timeout = '10s'").await?;
+    sqlx::query("SELECT pg_advisory_lock($1, $2)")
+        .bind(places.key)
+        .bind(QUEUE)
+        .execute(&mut next)
+        .await?;
+    Ok(())
+}
+
+#[tokio::test]
 async fn take_no_place_comes_free_names_the_holders() -> anyhow::Result<()> {
     let places = places_of_this_test(1, Duration::from_millis(20));
     let (mut first, mut second) = (login().await?, login().await?);

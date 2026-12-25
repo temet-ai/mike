@@ -110,6 +110,10 @@ impl TestDb {
         })
     }
 
+    fn own_handle(&self, kind: DbKind) -> anyhow::Result<TestDbHandle> {
+        self.handle(self.ctx.run.database_name(), kind)
+    }
+
     pub async fn acquire_shared(&self) -> anyhow::Result<TestDbHandle> {
         let db_name = RUN_DB_READY
             .get_or_try_init(|| async {
@@ -131,7 +135,7 @@ impl TestDb {
     }
 
     pub async fn acquire_isolated(&self) -> anyhow::Result<TestDbHandle> {
-        let mut handle = self.handle(self.ctx.run.database_name(), DbKind::Isolated)?;
+        let mut handle = self.own_handle(DbKind::Isolated)?;
         let ctx = &self.ctx;
         let admin = self.admin().await?;
         create_database_from_template(
@@ -147,7 +151,7 @@ impl TestDb {
     }
 
     pub async fn acquire_at_version(&self, version: i64) -> anyhow::Result<TestDbHandle> {
-        let mut handle = self.handle(self.ctx.run.database_name(), DbKind::Historical)?;
+        let mut handle = self.own_handle(DbKind::Historical)?;
         let admin = self.admin().await?;
         create_database_at_version(
             &mut *admin.lock().await,

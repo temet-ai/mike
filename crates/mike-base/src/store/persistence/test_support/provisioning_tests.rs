@@ -212,8 +212,12 @@ async fn finished_run_sweep_drops_only_runs_without_a_live_process() -> anyhow::
         create_empty_db(&mut admin, name).await?;
     }
     mark_run_alive(&mut live_process, &live).await?;
+    let names = RunNames {
+        shared: &prefix,
+        of_run: "none",
+    };
 
-    sweep_finished_runs(&mut admin, &prefix, "none", &mine).await?;
+    sweep_finished_runs(&mut admin, names, &mine).await?;
     let after_one = [
         db_exists(&mut admin, &mine).await?,
         db_exists(&mut admin, &live).await?,
@@ -225,7 +229,7 @@ async fn finished_run_sweep_drops_only_runs_without_a_live_process() -> anyhow::
         .bind(&live)
         .execute(&mut admin)
         .await?;
-    sweep_finished_runs(&mut admin, &prefix, "none", &mine).await?;
+    sweep_finished_runs(&mut admin, names, &mine).await?;
     let live_after_its_end = db_exists(&mut admin, &live).await?;
     for name in [&mine, &live, &over] {
         force_drop(&mut admin, name).await;
@@ -237,19 +241,13 @@ async fn finished_run_sweep_drops_only_runs_without_a_live_process() -> anyhow::
     Ok(())
 }
 
-async fn key_of_a_run_that_ended(
-    admin: &mut PgConnection,
-    admin_url: &str,
-) -> anyhow::Result<RunKey> {
-    let mut process = connect_single(admin_url).await?;
-    let run = mark_run_alive(&mut process, &unique_prefix("over")).await?;
-    process.close().await?;
+async fn wait_until_nobody_marks(admin: &mut PgConnection, run: RunKey) -> anyhow::Result<()> {
     sqlx::query("SELECT pg_advisory_lock($1, $2), pg_advisory_unlock($1, $2)")
         .bind(RUN_ALIVE_KEY)
         .bind(run.0)
         .execute(admin)
         .await?;
-    Ok(run)
+    Ok(())
 }
 
 #[tokio::test]
@@ -259,17 +257,24 @@ async fn finished_run_sweep_drops_what_the_tests_of_a_killed_run_left() -> anyho
     };
     let mut admin = connect_single(&admin_url).await?;
     let mut live_process = connect_single(&admin_url).await?;
-    let of_run = short_prefix("claude_proxy_test_of");
-    let my_run = unique_prefix("mine");
-    let mine = mark_run_alive(&mut admin, &my_run).await?;
+    let mut killed_process = connect_single(&admin_url).await?;
+    let mine = mark_run_alive(&mut admin, &run_db_name()).await?;
     let live = mark_run_alive(&mut live_process, &unique_prefix("live")).await?;
-    let over = key_of_a_run_that_ended(&mut admin, &admin_url).await?;
-    let names = [mine, live, over].map(|run| run.name_after(&of_run));
+    let over = mark_run_alive(&mut killed_process, &unique_prefix("over")).await?;
+    let names = [mine, live, over].map(RunKey::database_name);
     for name in &names {
         create_empty_db(&mut admin, name).await?;
+        sweep_orphans(&mut admin, name, "unrelated_keep", 0).await?;
+        assert!(
+            db_exists(&mut admin, name).await?,
+            "{name} was swept by age"
+        );
     }
+    killed_process.close().await?;
+    wait_until_nobody_marks(&mut admin, over).await?;
 
-    sweep_finished_runs(&mut admin, "none", &of_run, &my_run).await?;
+    sweep_finished_runs(&mut admin, RUN_NAMES, &run_db_name()).await?;
+    wait_until_nobody_marks(&mut admin, over).await?;
     let mut kept = Vec::new();
     for name in &names {
         kept.push(db_exists(&mut admin, name).await?);
@@ -293,7 +298,7 @@ async fn isolated_database_is_named_after_its_run() -> anyhow::Result<()> {
     admin.close().await?;
     let name = extract_db_name(&isolated.database_url)?;
     isolated.cleanup().await?;
-    let expected = format!("{OF_RUN_NAME_PREFIX}{:08x}_", run.0);
+    let expected = format!("{}{:08x}_", RUN_NAMES.of_run, run.0);
     assert!(
         name.starts_with(&expected),
         "{name} is not one of {expected}"
@@ -320,12 +325,8 @@ async fn bootstrap_marks_its_run_alive_for_as_long_as_the_process_lives() -> any
 }
 
 fn unique_template_prefix(case: &str) -> String {
-    short_prefix(&format!("{TEMPLATE_NAME_PREFIX}{case}"))
-}
-
-fn short_prefix(start: &str) -> String {
     let id = uuid::Uuid::new_v4().simple().to_string();
-    format!("{start}_{}_", &id[..12])
+    format!("{TEMPLATE_NAME_PREFIX}{case}_{}_", &id[..12])
 }
 
 #[tokio::test]

@@ -33,9 +33,22 @@ const SWEEP_NAME_PREFIX: &str = "claude_proxy_test_";
 
 const TEMPLATE_NAME_PREFIX: &str = "claude_proxy_test_template_";
 
-const RUN_NAME_PREFIX: &str = "claude_proxy_test_suite_";
+#[derive(Debug, Clone, Copy)]
+struct RunNames<'a> {
+    shared: &'a str,
+    of_run: &'a str,
+}
 
-const OF_RUN_NAME_PREFIX: &str = "claude_proxy_test_of_run_";
+const RUN_NAMES: RunNames<'static> = RunNames {
+    shared: "claude_proxy_test_suite_",
+    of_run: "claude_proxy_test_of_run_",
+};
+
+impl RunNames<'_> {
+    fn cover(self, database: &str) -> bool {
+        database.starts_with(self.shared) || database.starts_with(self.of_run)
+    }
+}
 
 const RUN_ALIVE_KEY: i32 = 0x7275_6e73;
 
@@ -217,7 +230,7 @@ pub fn run_db_name() -> String {
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
         .collect();
-    format!("{RUN_NAME_PREFIX}{sanitised}")
+    format!("{}{sanitised}", RUN_NAMES.shared)
 }
 
 pub async fn mark_run_alive(admin: &mut PgConnection, run_db: &str) -> anyhow::Result<RunKey> {
@@ -234,12 +247,8 @@ pub struct RunKey(i32);
 
 impl RunKey {
     pub fn database_name(self) -> String {
-        self.name_after(OF_RUN_NAME_PREFIX)
-    }
-
-    fn name_after(self, prefix: &str) -> String {
         let unique = Uuid::new_v4().as_u64_pair().0;
-        format!("{prefix}{:08x}_{unique:016x}", self.0)
+        format!("{}{:08x}_{unique:016x}", RUN_NAMES.of_run, self.0)
     }
 }
 
@@ -271,7 +280,7 @@ async fn create_run_db(
     if database_exists(admin, run_db).await? {
         return Ok(());
     }
-    sweep_finished_runs(admin, RUN_NAME_PREFIX, OF_RUN_NAME_PREFIX, run_db).await?;
+    sweep_finished_runs(admin, RUN_NAMES, run_db).await?;
     sweep_orphan_test_dbs(admin, run_db).await?;
     sweep_stale_templates(
         admin,
@@ -285,8 +294,7 @@ async fn create_run_db(
 
 async fn sweep_finished_runs(
     admin: &mut PgConnection,
-    run_prefix: &str,
-    of_run_prefix: &str,
+    names: RunNames<'_>,
     keep_run_db: &str,
 ) -> anyhow::Result<()> {
     let databases: Vec<(String, i32)> = sqlx::query_as(
@@ -299,8 +307,8 @@ async fn sweep_finished_runs(
                    FROM pg_database) named
           WHERE run <> hashtext($3)",
     )
-    .bind(run_prefix)
-    .bind(of_run_prefix)
+    .bind(names.shared)
+    .bind(names.of_run)
     .bind(keep_run_db)
     .fetch_all(&mut *admin)
     .await?;
@@ -350,8 +358,7 @@ async fn sweep_orphans(
     )
     .fetch_all(&mut *admin)
     .await?;
-    orphans
-        .retain(|name| !name.starts_with(RUN_NAME_PREFIX) && !name.starts_with(OF_RUN_NAME_PREFIX));
+    orphans.retain(|name| !RUN_NAMES.cover(name));
     drop_databases(admin, orphans).await;
     Ok(())
 }
