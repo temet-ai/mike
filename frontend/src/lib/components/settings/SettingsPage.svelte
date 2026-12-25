@@ -49,9 +49,8 @@
 
 <style>
 	.settings-page-scroll {
+		/* The window scrolls, not this box: an overflow here would stop a table's header from sticking. */
 		height: 100%;
-		min-height: 0;
-		overflow-y: auto;
 		background: var(--surface-bg);
 	}
 	.settings-page {

@@ -1,73 +1,73 @@
 import { describe, expect, it } from 'vitest';
 import type { DecisionPointRow, PointScore } from '$lib/api/decisions';
-import {
-	failOpenPercent,
-	formatSpend,
-	groupTotals,
-	hasHistory,
-	matchesFilter,
-	rightCell
-} from './calibration';
+import { ENDED_AREA, groupByArea } from './areas';
+import { formatMs, formatSpend, hasHistory, matchesFilter, windowFacts } from './calibration';
+import { calibrationFixture } from './__fixtures__/calibration';
 
-function score(over: Partial<PointScore> = {}, calls = 10): PointScore {
-	return {
-		counts: {
-			point: 'x',
-			calls,
-			applied_on: 4,
-			fail_open: 1,
-			schema_errors: 0,
-			refused: 0,
-			question_refusals: 0,
-			cost_usd: 0.0123,
-			latency_p50_ms: 400,
-			latency_p95_ms: 900,
-			labelled: 8,
-			labelled_last_7d: 3
-		},
-		auroc: 0.8,
-		labels_per_day: 1,
-		labels_short: 0,
-		applied_labelled: 8,
-		applied_right: 6,
-		applied_precision_lower: 0.4,
-		findings: [],
-		...over
-	};
+const points = calibrationFixture().points;
+
+function row(point: string): DecisionPointRow {
+	const found = points.find((p) => p.point === point);
+	if (!found) throw new Error(`No ${point} in the fixture`);
+	return found;
 }
 
-function row(point: string, s: PointScore | null): DecisionPointRow {
-	return { point, label: null, area: 'judges', mode: 'on', mode_source: 'setting', score: s };
+function scoreOf(point: string): PointScore {
+	return row(point).score as PointScore;
 }
 
 describe('calibration helpers', () => {
-	it('shows applied right and an interval for ordinary points', () => {
-		const cell = rightCell(row('turn_judge', score()));
-		expect(cell.counts).toBe('6/8');
-		expect(cell.interval).toMatch(/^0\.\d\d–0\.\d\d$/);
+	it('gives the 14-day figures, leaving out the ones at zero', () => {
+		const facts = windowFacts(scoreOf('correction_classifier'));
+		expect(facts.map((f) => [f.label, f.value])).toEqual([
+			['Applied', '1,474 (73%)'],
+			['Failed', '85 (4%)'],
+			['Not sent', '84'],
+			['95% answered within', '757 ms'],
+			['Spend', '$0.0519'],
+			['Labels needed', '30 more']
+		]);
 	});
 
-	it('shows a dash with no labelled decisions or no score', () => {
-		expect(rightCell(row('a', score({ applied_labelled: 0 }))).counts).toBe('—');
-		expect(rightCell(row('a', null)).counts).toBe('—');
+	it('names unreadable and declined answers and the AUROC when there are any', () => {
+		const score = scoreOf('skill_trigger');
+		const counts = { ...score.counts, schema_errors: 1, question_refusals: 3 };
+		const facts = windowFacts({ ...score, counts });
+		expect(facts.map((f) => f.label)).toEqual([
+			'Applied',
+			'Failed',
+			'Unreadable answers',
+			'Questions Jev declined',
+			'95% answered within',
+			'AUROC',
+			'Spend'
+		]);
+		expect(facts.find((f) => f.label === 'AUROC')?.value).toBe('0.74');
 	});
 
-	it('computes the fail-open share and spend', () => {
-		expect(failOpenPercent(row('a', score()))).toBe('10%');
-		expect(failOpenPercent(row('a', score({}, 0)))).toBe('0%');
+	it('formats times and spend', () => {
+		expect([null, 0.4, 774.5, 1865].map(formatMs)).toEqual(['—', '<1 ms', '775 ms', '1,865 ms']);
 		expect(formatSpend(0.0123)).toBe('$0.0123');
 	});
 
-	it('totals calls and spend and reports history', () => {
-		const rows = [row('a', score()), row('b', null)];
-		expect(groupTotals(rows)).toEqual({ calls: 10, spend: 0.0123 });
-		expect(hasHistory(rows)).toBe(true);
-		expect(hasHistory([row('b', null)])).toBe(false);
+	it('has history once a point has a week', () => {
+		expect(hasHistory(points)).toBe(true);
+		expect(hasHistory([row('gate_blame'), { ...row('turn_judge'), weekly: undefined }])).toBe(
+			false
+		);
 	});
 
 	it('filters by label and point id', () => {
-		expect(matchesFilter(row('turn_judge', null), 'JUDGE')).toBe(true);
-		expect(matchesFilter(row('turn_judge', null), 'lesson')).toBe(false);
-		expect(matchesFilter(row('turn_judge', null), '  ')).toBe(true);
+		expect(matchesFilter(row('turn_judge'), 'JUDGE')).toBe(true);
+		expect(matchesFilter(row('turn_judge'), 'turn_j')).toBe(true);
+		expect(matchesFilter(row('turn_judge'), 'lesson')).toBe(false);
+		expect(matchesFilter(row('turn_judge'), '  ')).toBe(true);
+	});
+
+	it('puts the points no code asks any more in a last group', () => {
+		const last = groupByArea(points).at(-1);
+		expect(last?.area).toEqual(ENDED_AREA);
+		expect(last?.rows.every((r) => r.label === null)).toBe(true);
+		expect(last?.rows.map((r) => r.point)).toContain('verifier_precheck');
 	});
 });

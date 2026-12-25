@@ -538,7 +538,11 @@
 		await expect(canvasElement.textContent).toContain('Confidence threshold');
 		await expect(canvasElement.textContent).toContain('Debounce turns');
 		await expect(canvasElement.textContent).not.toContain('Refocus: ');
-		await expect(canvasElement.textContent).not.toContain('Correction classifier');
+		// The decision points name one of their own; the settings of the page have none.
+		const settingLabels = Array.from(
+			canvasElement.querySelectorAll('.cfg-sec:not(#decision-points)')
+		).map((section) => section.textContent ?? '');
+		await expect(settingLabels.join(' ')).not.toContain('Correction classifier');
 		await expect(canvasElement.textContent).toContain('OpenRouter API key env var');
 		const keyEnvInput = canvasElement.querySelector(
 			'input[aria-label="OpenRouter API key env var"]'
