@@ -21,6 +21,7 @@ fixtures in the shapes of artifacts/2026-11-14/wright/BUILD_PLAN.md (installWrig
 		type TriageCall,
 		type WrightScenario
 	} from '$lib/components/__fixtures__/wright';
+	import { TRIAGE_VIEW_KEY } from '$lib/components/wright/WrightTriage.svelte';
 	import { PAIR_STORAGE_KEY } from '$lib/wright/pairing';
 
 	const { Story } = defineMeta({
@@ -37,6 +38,7 @@ fixtures in the shapes of artifacts/2026-11-14/wright/BUILD_PLAN.md (installWrig
 			try {
 				if (paired) localStorage.setItem(PAIR_STORAGE_KEY, 'story-token');
 				else localStorage.removeItem(PAIR_STORAGE_KEY);
+				localStorage.removeItem(TRIAGE_VIEW_KEY);
 			} catch {
 				// Storage blocked: the page renders unpaired.
 			}

@@ -15,7 +15,7 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 	import PageIntro from '$lib/components/shared/PageIntro.svelte';
 	import WrightActionRow from '$lib/components/wright/WrightActionRow.svelte';
 	import WrightBand from '$lib/components/wright/WrightBand.svelte';
-	import WrightTriage, { type TriageView } from '$lib/components/wright/WrightTriage.svelte';
+	import WrightTriage from '$lib/components/wright/WrightTriage.svelte';
 	import WrightConversation from '$lib/components/wright/WrightConversation.svelte';
 	import WrightNote from '$lib/components/wright/WrightNote.svelte';
 	import WrightFixRow from '$lib/components/wright/WrightFixRow.svelte';
@@ -48,28 +48,6 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 	import { proxyEvents } from '$lib/ws.svelte';
 
 	const store = createWrightStore();
-
-	const TRIAGE_VIEW_KEY = 'mike:wright:triage-view';
-	/** Ranked or By area: remembered in this browser only. */
-	let triageView = $state<TriageView>('ranked');
-
-	function readTriageView(): void {
-		try {
-			const saved = localStorage.getItem(TRIAGE_VIEW_KEY);
-			if (saved === 'ranked' || saved === 'area') triageView = saved;
-		} catch {
-			// Storage blocked: the queue opens on Ranked.
-		}
-	}
-
-	function rememberTriageView(view: TriageView): void {
-		triageView = view;
-		try {
-			localStorage.setItem(TRIAGE_VIEW_KEY, view);
-		} catch {
-			// The choice lasts until the page is closed.
-		}
-	}
 
 	let token = $state<string | null>(null);
 	const paired = $derived(token !== null);
@@ -265,7 +243,6 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 
 	onMount(() => {
 		takePairing();
-		readTriageView();
 		loaded = store.loadAll();
 		readHash();
 		const stop = store.startLive();
@@ -390,8 +367,6 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 		{paired}
 		busy={store.triageBusy}
 		actionError={store.triageError}
-		initialView={triageView}
-		onView={rememberTriageView}
 		{requestedCause}
 		onClearError={store.clearTriageError}
 		onRetry={() => void store.loadAll()}
