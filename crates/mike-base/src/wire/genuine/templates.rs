@@ -15,9 +15,29 @@ fn compile(source: &str) -> Regex {
 
 pub const TOOL_PROMPT_PATTERN: &str = r"^\s*(A session-scoped Stop hook is now active with condition:|The [A-Za-z0-9_.-]+ plugin sent a message:|Perform a web search for the query:|You score how well a stand-in predicted|Coordinator wake for fleet )";
 
-const PROGRAM_SOURCES: [(&str, PromptKind); 16] = [
+const PROGRAM_SOURCES: [(&str, PromptKind); 21] = [
     (r"^\s*<hc[ >]", PromptKind::PeerMessage),
+    (
+        r"^\s*From session [0-9a-f]{8}(-[0-9a-f-]{27})?: ",
+        PromptKind::PeerMessage,
+    ),
+    (
+        r"^\s*Mail from [^\n()]+ \(([^\n()]+, )?session [0-9a-f]{8}(-[0-9a-f-]{27})?\): ",
+        PromptKind::PeerMessage,
+    ),
+    (
+        r"^\s*Coordinator( \([^\n()]+\))?: ",
+        PromptKind::PeerMessage,
+    ),
     (r"^\s*TemeT:", PromptKind::LauncherPrompt),
+    (
+        r"^\s*(\S+\. )?Your (task )?(brief|handover)( \(\d+ characters\))? is saved at /",
+        PromptKind::LauncherPrompt,
+    ),
+    (
+        r"^\s*You are (the|a) Claude (Code )?(implementer (for|responsible for) |session( that other sessions hand work over to\.|\. Another session, with session id ))",
+        PromptKind::LauncherPrompt,
+    ),
     (
         r"^\s*Round \d+ of \S+ on #\d+: you are step \d+ now\.",
         PromptKind::LauncherPrompt,
@@ -75,7 +95,10 @@ const PROGRAM_SOURCES: [(&str, PromptKind); 16] = [
 
 const TEMPLATE_SOURCES: [(&str, PromptKind); 25] = [
     (TOOL_PROMPT_PATTERN, PromptKind::ToolPrompt),
-    (r"^\s*Another Claude session sent", PromptKind::PeerMessage),
+    (
+        r"^\s*(<system-reminder[^>\n]*>\s*)?Another Claude session sent",
+        PromptKind::PeerMessage,
+    ),
     (
         r"^\s*<(teammate-message|agent-message)",
         PromptKind::PeerMessage,
