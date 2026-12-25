@@ -11,15 +11,16 @@ async fn seed_authors(persist: &PersistHandle, count: i64) -> anyhow::Result<()>
     sqlx::query(
         "INSERT INTO decisions.records
              (point, mode, question_set, question_set_hash, model_requested, state, questions,
-              request_body, outcome, answers, applied)
+              request_body, outcome, answers, thresholds, applied)
          SELECT 'change_author', 'on', 'test_v1', 'h', 'typesafe/jev-1.14', '{\"n\": 1}',
                 '{\"who\": {\"type\": \"choice\", \"instructions\": \"\",
                             \"criteria\": {\"s1\": \"one\", \"unknown\": \"none\"}},
                   \"writes\": {\"type\": \"noul\", \"instructions\": \"\",
                                \"criteria\": {\"true\": \"\", \"false\": \"\"}}}',
                 '{}', 'ok',
-                '{\"who\": {\"type\": \"choice\", \"choice\": \"s1\"},
-                  \"writes\": {\"type\": \"noul\", \"noul\": 0.9}}', 'none'
+                '{\"who\": {\"type\": \"choice\", \"choice\": \"s1\", \"probabilities\": {\"s1\": 0.9}},
+                  \"writes\": {\"type\": \"noul\", \"noul\": 0.9}}',
+                '{\"writes_at\": 0.7, \"pick_at\": 0.6}', 'none'
            FROM generate_series(1, $1)",
     )
     .bind(count)
@@ -65,7 +66,7 @@ async fn a_pass_labels_one_call_per_point_until_the_days_allowance_is_used() -> 
     let db = factory.acquire_isolated().await?;
     let persist = db.persist().await?;
     seed_authors(&persist, 5).await?;
-    let (_server, judge) = model_answering(json!({"who": "s1", "writes": false})).await?;
+    let (_server, judge) = model_answering(json!({"who": "s1", "writes": true})).await?;
     let one = SecondPass {
         labelled: 1,
         ..SecondPass::default()

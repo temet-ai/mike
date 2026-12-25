@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 use super::{CHECKED_PERCENT, Share, drawn};
 use crate::judge_worker::supply_verdict::tests::{FakeJudge, answer};
 use crate::judge_worker::supply_verdict::{JudgeError, jev, judge_batch};
+use crate::llm::decisions::{store, weekly::weeks_until};
 use crate::reminders::supply_floor::rows_tests::{decider, stub};
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
 use crate::store::persistence::supplied_items::tests::{Fixture, lesson};
@@ -131,5 +132,25 @@ async fn a_lesson_let_through_is_marked_judged_by_the_model_and_scores_the_hold(
     .fetch_all(f.handle.pool())
     .await?;
     assert_eq!(marked, [(f.lessons[0], 0.05, true, "unknown".to_owned())]);
+    let weeks = weeks_until(Utc::now());
+    let counted = async || -> anyhow::Result<Vec<(i64, i64, i64)>> {
+        let holds = store(&f.handle).weekly_lesson_holds(&weeks).await?;
+        Ok(holds
+            .iter()
+            .map(|week| (week.let_through, week.judged, week.right))
+            .collect())
+    };
+    assert_eq!(counted().await?, [(1, 1, 1)]);
+    sqlx::query(
+        "UPDATE memory.supplied_item_verdicts SET model = 'typesafe/jev-1.14'
+          WHERE supplied_item_id IN (SELECT supplied_item_id FROM decisions.let_through_lessons)",
+    )
+    .execute(f.handle.pool())
+    .await?;
+    assert_eq!(
+        counted().await?,
+        [(1, 0, 0)],
+        "Jev's own verdict does not score its hold"
+    );
     f._db.cleanup().await
 }

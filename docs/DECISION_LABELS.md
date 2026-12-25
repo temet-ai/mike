@@ -58,7 +58,7 @@ The supply verdict worker writes the labels of `supply_verdict` itself. For 25% 
 | | `second_answer` | 70 | claude | current; compared on the reaction and the delivery the answers add up to | yes |
 | | `sonnet_rejudge` | not known yet | claude | current (#710); only the turns Jev was unsure about, so it is left out of the point's right-rate and label counts and shown on its own per week | no: it does not stand for the point's turns |
 | | `operator_label` | - | operator | retired: scored below chance (#305) | no |
-| `correction_classifier` | `second_answer` | 70 | claude | current | yes |
+| `correction_classifier` | `second_answer` | 70 | claude | current; compared on the kind mike decided. A message it left undecided is not asked again | yes |
 | | `operator_kind` | 0 | operator | current; only when the operator sets an ask's kind | yes |
 | `session_judge` | `session_shipped` | 124 | git | current, but Jev has not been asked since 5 Dec | yes |
 | | `operator_turn_mix` | 0 | operator | current | yes |
@@ -132,17 +132,19 @@ A decision that holds something back leaves no outcome, so nobody learns when it
 
 **How lesson supply does it** (`crates/mike-lessons/src/reminders/supply_floor/let_through.rs`):
 
-- `decision_labels.let_through_percent` sets the share. The draw depends on the session, its context and the lesson, so a lesson held once is not drawn again in the same context.
+- `decision_labels.let_through_percent` sets the share. The draw depends on the session, its context and the lesson, so a lesson has one outcome per context: one that was let through can go out again there once its ten prompts are over.
 - It applies to the lessons a client asks for with a prompt, which is all but one or two calls a week. Lessons from a recall and an agent's own lessons are not recorded as supplies, so they could not be scored.
 - A lesson tied to a situation is let through only when Jev says its situation has come up.
 - The record keeps Jev's answer in `hold`, and adds `let_through` and `let_through_chance`. The supply gets that chance in `memory.supplied_items.chance`, which is 1 for every other lesson.
-- claude/sonnet judges every one of them.
+- claude/sonnet judges them. When it cannot, Jev's own verdict is stored, and the right-rate below leaves it out.
+- A supply of this kind does not count towards retiring the lesson (`lessons/retire_by_outcome.sql`): the session got the lesson as an experiment.
 
 The weekly right-rate of the holds:
 
 ```sql
 SELECT date_trunc('week', supplied_at)::date AS week, count(*) AS let_through,
-       count(hold_was_right) AS judged, count(*) FILTER (WHERE hold_was_right) AS right_to_hold
+       count(hold_was_right) FILTER (WHERE writer <> 'jev') AS judged,
+       count(*) FILTER (WHERE hold_was_right AND writer <> 'jev') AS right_to_hold
   FROM decisions.let_through_lessons GROUP BY 1 ORDER BY 1;
 ```
 

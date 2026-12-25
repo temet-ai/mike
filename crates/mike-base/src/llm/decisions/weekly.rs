@@ -74,8 +74,9 @@ impl super::DecisionStore<'_> {
             Ok(sqlx::query_as!(
                 HoldsWeek,
                 r#"SELECT date_trunc('week', supplied_at)::date AS "week!",
-                          count(*) AS "let_through!", count(hold_was_right) AS "judged!",
-                          count(*) FILTER (WHERE hold_was_right) AS "right!"
+                          count(*) AS "let_through!",
+                          count(hold_was_right) FILTER (WHERE writer <> 'jev') AS "judged!",
+                          count(*) FILTER (WHERE hold_was_right AND writer <> 'jev') AS "right!"
                      FROM decisions.let_through_lessons
                     WHERE supplied_at >= $1
                     GROUP BY 1 ORDER BY 1"#,

@@ -8,7 +8,8 @@ WITH left_today AS (
        AND o.label_source = $2
        AND r.point = $1
 )
-SELECT r.id AS "id!", r.state AS "state!", r.questions AS "questions!", r.answers AS "answers!"
+SELECT r.id AS "id!", r.state AS "state!", r.questions AS "questions!", r.answers AS "answers!",
+       r.thresholds AS "thresholds!"
   FROM decisions.records r
  WHERE r.id IN (
        SELECT c.id

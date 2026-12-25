@@ -338,6 +338,17 @@ async fn retire_by_outcome_rarely_followed_lesson_leaves_supply_and_stays_search
     followed_record.extend(["ignored"; 2]);
     supply_in_sessions(&pool, project_id, followed, &followed_record).await?;
     supply_in_sessions(&pool, project_id, unproven, &["ignored"; 3]).await?;
+    let tried = lesson(
+        &handle,
+        project_id,
+        "Bilby fixtures go into a folder of their own.",
+    )
+    .await?;
+    supply_in_sessions(&pool, project_id, tried, &["ignored"; 12]).await?;
+    sqlx::query("UPDATE memory.supplied_items SET chance = 0.05 WHERE lesson_id = $1")
+        .bind(tried)
+        .execute(&pool)
+        .await?;
 
     let outcome = lessons_db.lesson_outcome(ignored).await?;
     assert_eq!(
@@ -377,6 +388,11 @@ async fn retire_by_outcome_rarely_followed_lesson_leaves_supply_and_stays_search
         retired(&pool, unproven).await?.0,
         None,
         "three judged supplies are below the evidence minimum"
+    );
+    assert_eq!(
+        retired(&pool, tried).await?.0,
+        None,
+        "a lesson that was held and sent anyway is not retired for it"
     );
     assert!(retired_now >= 1, "the run retires the ignored lesson");
 
