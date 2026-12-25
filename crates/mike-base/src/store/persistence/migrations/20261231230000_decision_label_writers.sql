@@ -5,6 +5,7 @@ SET LOCAL lock_timeout = '5s';
 CREATE TABLE IF NOT EXISTS decisions.label_writers (
     label_source text PRIMARY KEY,
     writer       text NOT NULL,
+    whole_point  boolean NOT NULL DEFAULT true,
     CONSTRAINT label_writers_writer_check CHECK (writer = ANY (ARRAY[
         'operator', 'git', 'session', 'code', 'claude', 'jev', 'mixed']))
 );
@@ -44,6 +45,7 @@ INSERT INTO decisions.label_writers (label_source, writer) VALUES
     ('next_check_same_tree', 'code'),
     ('claude_review', 'claude'),
     ('sonnet_rejudge', 'claude'),
+    ('second_answer', 'claude'),
     ('expected_trigger', 'claude'),
     ('steerer_llm_verdict', 'claude'),
     ('jev_after_stream', 'jev'),
@@ -56,6 +58,11 @@ INSERT INTO decisions.label_writers (label_source, writer) VALUES
     ('supplied_card_verdict', 'mixed'),
     ('recalled_lesson_verdict', 'mixed')
 ON CONFLICT (label_source) DO UPDATE SET writer = EXCLUDED.writer;
+
+UPDATE decisions.label_writers SET whole_point = false WHERE label_source = 'sonnet_rejudge';
+
+COMMENT ON COLUMN decisions.label_writers.whole_point IS
+    'False for a source that labels only some kind of call, so that it says nothing about the point as a whole: sonnet_rejudge labels the turns Jev was unsure about (#710). Such a label is left out of the point''s right-rate and label counts.';
 
 CREATE TABLE IF NOT EXISTS decisions.retired_labels (
     point        text NOT NULL,
@@ -143,11 +150,20 @@ CREATE OR REPLACE VIEW decisions.labels AS
 SELECT o.record_id, r.point, r.created_at AS decided_at, o.label = 'right' AS is_right,
        o.label_source, o.writer,
        o.writer NOT IN ('jev', 'mixed', 'unknown') AS not_by_jev,
+       coalesce(w.whole_point, true) AS whole_point,
+       CASE o.writer
+           WHEN 'operator' THEN 0
+           WHEN 'git' THEN 1 WHEN 'session' THEN 1 WHEN 'code' THEN 1
+           WHEN 'claude' THEN 2
+           WHEN 'jev' THEN 4
+           ELSE 3
+       END AS writer_rank,
        o.labelled_at
   FROM decisions.outcomes o
   JOIN decisions.records r ON r.id = o.record_id
+  LEFT JOIN decisions.label_writers w ON w.label_source = o.label_source
  WHERE NOT EXISTS (SELECT 1 FROM decisions.retired_labels gone
                     WHERE gone.point = r.point AND gone.label_source = o.label_source);
 
 COMMENT ON VIEW decisions.labels IS
-    'The labels of every decision point, without the retired sources. A point''s labels that Jev did not write: WHERE point = ... AND not_by_jev.';
+    'The labels of every decision point, without the retired sources. A point''s labels that Jev did not write: WHERE point = ... AND not_by_jev. Where one label per decision is wanted, take the lowest writer_rank, then the newest: the operator''s own label counts before any other, whenever it was written. whole_point is false for a source that labels only some kind of call.';

@@ -53,7 +53,7 @@ async fn judged_with(second: Result<super::Answer, JudgeError>) -> anyhow::Resul
             .fetch_optional(f.handle.pool())
             .await?;
     let labels = sqlx::query_as(
-        "SELECT label, writer FROM decisions.outcomes WHERE label_source = 'sonnet_rejudge'",
+        "SELECT label, writer FROM decisions.outcomes WHERE label_source = 'second_answer'",
     )
     .fetch_all(f.handle.pool())
     .await?;

@@ -2,34 +2,48 @@ use std::collections::BTreeMap;
 
 use serde_json::{Map, Value, json};
 
+use crate::analysis::judge::jev::questions::ACCEPTED;
+use crate::analysis::judge::jev::{Shape, compose};
+use crate::analysis::judge::two_axis::{Delivery, Reaction};
 use crate::llm::decisions::Answer;
-use crate::llm::decisions::point::record_outcome;
+use crate::llm::decisions::point::{Asked, record_outcome};
 use crate::llm::model_ref::{ModelRef, Provider};
 use crate::llm::{LlmError, OpenRouterClient};
 use crate::store::persistence::{PersistError, PersistHandle};
 
-pub const SOURCE: &str = "sonnet_rejudge";
+pub const SOURCE: &str = "second_answer";
+
+#[derive(Debug, Clone, Copy)]
+pub enum Compared {
+    Every,
+    One(&'static str),
+    ReactionAndDelivery,
+}
 
 pub struct Sampled {
     pub point: &'static str,
-    pub decisive: Option<&'static str>,
+    pub compared: Compared,
 }
 
 const fn all(point: &'static str) -> Sampled {
     Sampled {
         point,
-        decisive: None,
+        compared: Compared::Every,
     }
 }
 
 const fn one(point: &'static str, question: &'static str) -> Sampled {
     Sampled {
         point,
-        decisive: Some(question),
+        compared: Compared::One(question),
     }
 }
 
 pub const SAMPLED: &[Sampled] = &[
+    Sampled {
+        point: "turn_judge",
+        compared: Compared::ReactionAndDelivery,
+    },
     one("change_author", "who"),
     one("correction_classifier", "corrects_prior_turn"),
     all("lesson_relation"),
@@ -82,23 +96,50 @@ fn agrees(jev: &Answer, second: &Value) -> Option<bool> {
 }
 
 pub fn jev_was_right(
-    decisive: Option<&str>,
+    compared: Compared,
     jev: &BTreeMap<String, Answer>,
     second: &Value,
 ) -> Option<bool> {
     if jev.is_empty() {
         return None;
     }
-    if let Some(question) = decisive {
-        return agrees(jev.get(question)?, &second[question]);
+    match compared {
+        Compared::Every => jev
+            .iter()
+            .map(|(question, answer)| agrees(answer, &second[question]))
+            .try_fold(true, |so_far, same| Some(so_far && same?)),
+        Compared::One(question) => agrees(jev.get(question)?, &second[question]),
+        Compared::ReactionAndDelivery => {
+            let answered = yes_or_no(jev.keys(), second)?;
+            Some(axes(jev.clone())? == axes(answered)?)
+        }
     }
-    jev.iter()
-        .map(|(question, answer)| agrees(answer, &second[question]))
-        .try_fold(true, |so_far, same| Some(so_far && same?))
+}
+
+fn yes_or_no<'a>(
+    questions: impl Iterator<Item = &'a String>,
+    second: &Value,
+) -> Option<BTreeMap<String, Answer>> {
+    questions
+        .map(|question| {
+            let noul = f64::from(u8::from(second[question].as_bool()?));
+            let answer = Answer::Noul {
+                noul,
+                confidence: None,
+            };
+            Some((question.clone(), answer))
+        })
+        .collect()
+}
+
+fn axes(answers: BTreeMap<String, Answer>) -> Option<(Reaction, Delivery)> {
+    let has_next = answers.contains_key(ACCEPTED);
+    let verdict = compose(&Asked::answered(answers), Shape::TwoAxis { has_next })?;
+    Some((verdict.reaction, verdict.delivery))
 }
 
 #[derive(Debug, sqlx::FromRow)]
-struct Asked {
+struct Call {
     id: i64,
     state: Value,
     questions: Value,
@@ -109,10 +150,10 @@ async fn sample(
     persist: &PersistHandle,
     sampled: &Sampled,
     per_day: i64,
-) -> Result<Vec<Asked>, PersistError> {
+) -> Result<Vec<Call>, PersistError> {
     crate::metrics::time_db("second_judge_sample", async move {
         Ok(sqlx::query_file_as!(
-            Asked,
+            Call,
             "src/decision_labels/second_judge_sample.sql",
             sampled.point,
             SOURCE,
@@ -166,7 +207,7 @@ impl SecondPass {
     }
 }
 
-async fn answer(judge: &OpenRouterClient, asked: &Asked) -> Result<Value, LlmError> {
+async fn answer(judge: &OpenRouterClient, asked: &Call) -> Result<Value, LlmError> {
     let Some(schema) = schema(&asked.questions) else {
         return Ok(Value::Null);
     };
@@ -177,13 +218,13 @@ async fn answer(judge: &OpenRouterClient, asked: &Asked) -> Result<Value, LlmErr
 async fn label(
     persist: &PersistHandle,
     sampled: &Sampled,
-    asked: &Asked,
+    asked: &Call,
     second: Value,
     judge: &OpenRouterClient,
 ) -> bool {
     let jev: BTreeMap<String, Answer> =
         serde_json::from_value(asked.answers.clone()).unwrap_or_default();
-    let Some(right) = jev_was_right(sampled.decisive, &jev, &second) else {
+    let Some(right) = jev_was_right(sampled.compared, &jev, &second) else {
         return false;
     };
     let evidence = json!({ "answers": second, "model": judge.model() });

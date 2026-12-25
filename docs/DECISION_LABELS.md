@@ -25,12 +25,16 @@ A label says whether one decision was right. It is a row in `decisions.outcomes`
 | `mixed` | A row from before 25 Dec 2026 that was drawn from verdicts of several writers |
 | `unknown` | Its source has no row in `decisions.label_writers` |
 
+A decision can have several labels. Where one is wanted, the operator's own label counts first, whenever it was written. After it come git, sessions and code, then Claude, then Jev, and the newest within each (`writer_rank` in the view).
+
+A source that labels only some kind of call says nothing about the point as a whole. `whole_point` is false for it, and the right-rates and label counts leave it out.
+
 Labels drawn from supply verdicts carry the writer of those verdicts, and count as Jev's as soon as one of them is Jev's.
 
 This query selects a point's labels without the ones Jev wrote. Retired sources are left out of the view.
 
 ```sql
-SELECT * FROM decisions.labels WHERE point = 'lesson_supply' AND not_by_jev;
+SELECT * FROM decisions.labels WHERE point = 'lesson_supply' AND not_by_jev AND whole_point;
 ```
 
 A decider that replaces Jev trains on these labels only. Jev's own labels are for comparison.
@@ -40,7 +44,7 @@ A decider that replaces Jev trains on these labels only. Jev's own labels are fo
 The `decision_labels` worker (`crates/mike-lessons/src/decision_labels/`) runs every hour on one machine, whether or not the decisions loop is on.
 
 - It runs the label syncs (`crates/mike-base/src/llm/decisions/outcome_sync.rs`).
-- It asks for **second answers**: a Claude model (`judge_lessons.model`, `claude/sonnet`) answers the stored questions of a random call from the same stored facts, and its answer is the label Jev is scored on. The source is `sonnet_rejudge`. `decision_labels.second_judge_per_day` sets how many a day each point gets (10, so 70 a week).
+- It asks for **second answers**: a Claude model (`judge_lessons.model`, `claude/sonnet`) answers the stored questions of a random call from the same stored facts, and its answer is the label Jev is scored on. The source is `second_answer`. `decision_labels.second_judge_per_day` sets how many a day each point gets (10, so 70 a week).
 
 The supply verdict worker writes the labels of `supply_verdict` itself. For 25% of the lessons mike chose and every lesson that went out although Jev held it, the Claude model judges as well, and its verdict is the one kept.
 
@@ -51,9 +55,10 @@ The supply verdict worker writes the labels of `supply_verdict` itself. For 25% 
 | Point | Label source | A week | Writer | State | Train |
 |---|---|---|---|---|---|
 | `turn_judge` | `operator_gold_axes` | 0 | operator | current; needs the operator to label turns | yes |
-| | `sonnet_rejudge` | see #710 | claude | current; written by the turn judge's own second pass | yes |
+| | `second_answer` | 70 | claude | current; compared on the reaction and the delivery the answers add up to | yes |
+| | `sonnet_rejudge` | not known yet | claude | current (#710); only the turns Jev was unsure about, so it is left out of the point's right-rate and label counts and shown on its own per week | no: it does not stand for the point's turns |
 | | `operator_label` | - | operator | retired: scored below chance (#305) | no |
-| `correction_classifier` | `sonnet_rejudge` | 70 | claude | current | yes |
+| `correction_classifier` | `second_answer` | 70 | claude | current | yes |
 | | `operator_kind` | 0 | operator | current; only when the operator sets an ask's kind | yes |
 | `session_judge` | `session_shipped` | 124 | git | current, but Jev has not been asked since 5 Dec | yes |
 | | `operator_turn_mix` | 0 | operator | current | yes |
@@ -63,14 +68,14 @@ The supply verdict worker writes the labels of `supply_verdict` itself. For 25% 
 | `recall_topic` | `recalled_lesson_verdict` | 0 | the supply verdicts | current | when not Jev's |
 | `lesson_shape` | `lesson_operator_verdict` | 1 | operator | current | yes |
 | `topic_assign` | `lesson_operator_verdict` | 55 | operator | current; a lesson nobody archived counts as right after a week | with care: mostly silence |
-| `lesson_relation` | `sonnet_rejudge` | 70 | claude | current | yes |
+| `lesson_relation` | `second_answer` | 70 | claude | current | yes |
 | | `operator_relation_decision` | 0 | operator | current | yes |
-| `lesson_relate` | `sonnet_rejudge` | 70 | claude | current | yes |
+| `lesson_relate` | `second_answer` | 70 | claude | current | yes |
 | | `placement_review` | 0 | operator | current | yes |
 | `lesson_audience` | none | - | - | about 100 calls a week; its answers are not applied yet | - |
 | `topic_merge` | none | - | - | about 145 calls a week; no table records whether a merge was right | - |
-| `semantic_tag` | `sonnet_rejudge` | 70 | claude | current | yes |
-| `supply_verdict` | `sonnet_rejudge` | about 150 | claude | current; 25% of the lessons mike chose | yes |
+| `semantic_tag` | `second_answer` | 70 | claude | current | yes |
+| `supply_verdict` | `second_answer` | about 150 | claude | current; 25% of the lessons mike chose | yes |
 | | `hand_verdict` | 0 | operator | current; only when the operator checks an item | yes |
 | `search_grade` | `search_result_used` | 27 | session | current | yes |
 | | `search_used_reference` | 17 | session | current | yes |
@@ -78,20 +83,20 @@ The supply verdict worker writes the labels of `supply_verdict` itself. For 25% 
 | `skill_trigger` | `expected_trigger` | 256 | claude | current; the model that drafts a skill writes the expected answer | yes |
 | `proposal_order` | `operator_proposal_decision` | 0 | operator | current | yes |
 | `label_prelabel` | `operator_gold_label` | 1 | operator | current | yes |
-| `text_origin` | `sonnet_rejudge` | 70 | claude | current | yes |
+| `text_origin` | `second_answer` | 70 | claude | current | yes |
 | | `next_turn_reaction` | - | mixed | retired: scored below chance (#305) | no |
 | `probe_session` | `later_operator_turns` | 204 | operator | current; it seldom shows a probe | yes |
 | `directive` | none | - | - | 4 calls in the last week | - |
 | | `next_turn_reaction` | - | mixed | retired: scored below chance (#305) | no |
 | `prod_detect` | `message_anchor` | 329 | code | current; only where the message text settles it | yes |
-| | `sonnet_rejudge` | 70 | claude | current; also covers the short messages the rule leaves open | yes |
+| | `second_answer` | 70 | claude | current; also covers the short messages the rule leaves open | yes |
 | | `next_turn_reaction` | - | mixed | retired: scored below chance (#305) | no |
-| `diagnostic_phrase` | `sonnet_rejudge` | 70 | claude | current | yes |
+| `diagnostic_phrase` | `second_answer` | 70 | claude | current | yes |
 | | `next_turn_reaction` | - | mixed | retired: scored below chance (#305) | no |
 | `weasel_after` | `jev_after_stream` | - | jev | retired and no longer written: Jev labelled its own answer. Not asked since 15 Nov | no |
 | `gate_blame` | `next_gate_pass` | 0 | session | current; asked only while a fleet's gate fails | yes |
 | `code_finding_keep` | none | - | - | about 2 calls a week | - |
-| `change_author` | `sonnet_rejudge` | 70 | claude | current | yes |
+| `change_author` | `second_answer` | 70 | claude | current | yes |
 | | `next_commit_author` | - | git | retired and no longer written: scored below chance (#305) | no |
 | `blocked_dialog` | none | - | - | about 20 calls a week; no later event confirms the dialog's name | - |
 | `needs_operator` | none | - | - | not asked since 27 Nov; `workspace.questions` cannot tell who answered | - |
