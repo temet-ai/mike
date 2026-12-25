@@ -8,10 +8,9 @@
 		typed,
 		type TypedBody
 	} from '$lib/test-support/storyFetchStubs';
+	import { DIRECTIVES_PER_PAGE } from './listPages';
 	import type { DirectiveProposal, ProposalDetail } from '$lib/api/directiveProposals';
 	import type { DirectiveProposalApprovedDto, DirectiveProposalRejectedDto } from '$lib/types';
-
-	let rejected = false;
 
 	const PROPOSAL: DirectiveProposal = {
 		id: 4,
@@ -33,14 +32,31 @@
 		decision_note: null
 	};
 
+	// Three pages, the last with one proposal.
+	const PROPOSALS: DirectiveProposal[] = [
+		PROPOSAL,
+		...Array.from({ length: 2 * DIRECTIVES_PER_PAGE }, (_, i) => ({
+			...PROPOSAL,
+			id: 20 + i,
+			uuid: `00000000-0000-4000-8000-${String(20 + i).padStart(12, '0')}`,
+			proposed_text: `Push when the checks pass, proposal ${i + 1}.`
+		}))
+	];
+	let open = PROPOSALS;
+
 	function router(method: string, url: string): TypedBody {
+		const decidedId = Number(url.match(/\/(\d+)\/(?:approve|reject)$/)?.[1]);
 		if (method === 'POST' && url.includes('/approve')) {
-			rejected = true; // reuses the "decided" flag: an approved proposal also drops off the list
-			return typed<DirectiveProposalApprovedDto>({ id: 4, status: 'approved', lessons: [] });
+			open = open.filter((proposal) => proposal.id !== decidedId);
+			return typed<DirectiveProposalApprovedDto>({
+				id: decidedId,
+				status: 'approved',
+				lessons: []
+			});
 		}
 		if (method === 'POST' && url.includes('/reject')) {
-			rejected = true;
-			return typed<DirectiveProposalRejectedDto>({ id: 4, status: 'rejected' });
+			open = open.filter((proposal) => proposal.id !== decidedId);
+			return typed<DirectiveProposalRejectedDto>({ id: decidedId, status: 'rejected' });
 		}
 		if (url.match(/\/api\/directive-proposals\/4$/)) {
 			return typed<ProposalDetail>({
@@ -75,12 +91,24 @@
 				next_cursor: number | null;
 				suggested_accept?: Record<string, number>;
 			}>({
-				proposals: rejected ? [] : [PROPOSAL],
+				proposals: open,
 				next_cursor: null,
 				...(url.includes('sort=suggested') ? { suggested_accept: { '4': 0.7 } } : {})
 			});
 		}
 		return typed<Record<string, never>>({});
+	}
+
+	/** The distance from the top of the window at which an element's first text is drawn. */
+	function firstLineOf(el: Element): number {
+		const texts = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+		while (texts.nextNode()) {
+			if (!texts.currentNode.textContent?.trim()) continue;
+			const line = document.createRange();
+			line.selectNodeContents(texts.currentNode);
+			return line.getBoundingClientRect().top;
+		}
+		throw new Error('the element has no text');
 	}
 
 	const { Story } = defineMeta({
@@ -94,7 +122,7 @@
 	name="DirectiveProposalsSection"
 	loaders={[
 		async () => {
-			rejected = false;
+			open = PROPOSALS;
 			stubFetchJsonRouter(router);
 			return {};
 		}
@@ -107,7 +135,46 @@
 		await expect(canvasElement.querySelector('[data-proposal-text]')?.textContent).toBe(
 			PROPOSAL.proposed_text
 		);
-		await userEvent.click(canvas.getByRole('button', { name: 'Every piece of evidence' }));
+
+		const heading = canvas.getByRole('heading', { level: 2 });
+		await expect(heading).toHaveTextContent('Proposed standing directives · 11');
+		const header = heading.closest('header, .band-hd')!;
+		await expect(
+			firstLineOf(header.nextElementSibling!) - header.getBoundingClientRect().bottom
+		).toBeGreaterThanOrEqual(12);
+		for (const card of canvasElement.querySelectorAll('[data-proposal-id]')) {
+			const lined = getComputedStyle(card).borderTopWidth === '0px' ? card.parentElement! : card;
+			await expect(getComputedStyle(lined).borderTopWidth).not.toBe('0px');
+			await expect(firstLineOf(card) - lined.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+				12
+			);
+		}
+
+		const shownIds = () =>
+			[...canvasElement.querySelectorAll('[data-proposal-id]')].map((card) =>
+				Number(card.getAttribute('data-proposal-id'))
+			);
+		const next = canvas.getByRole('button', {
+			name: 'Next page of Proposed standing directives'
+		});
+		const seen = shownIds();
+		await expect(seen).toHaveLength(DIRECTIVES_PER_PAGE);
+		await userEvent.click(next);
+		seen.push(...shownIds());
+		await userEvent.click(next);
+		await expect(shownIds()).toHaveLength(1);
+		seen.push(...shownIds());
+		await expect(seen).toEqual(PROPOSALS.map((proposal) => proposal.id));
+
+		// The last page empties, so the section goes to the page before it.
+		await userEvent.click(canvas.getByRole('button', { name: 'Reject' }));
+		await waitFor(() => expect(heading).toHaveTextContent('Proposed standing directives · 10'));
+		await expect(shownIds()).toEqual(seen.filter((_, i) => i >= 5 && i < 10));
+
+		await userEvent.click(
+			canvas.getByRole('button', { name: 'Previous page of Proposed standing directives' })
+		);
+		await userEvent.click(canvas.getAllByRole('button', { name: 'Every piece of evidence' })[0]!);
 		await waitFor(() =>
 			expect(canvasElement.querySelector('[data-evidence-ref="12"]')?.textContent).toContain(
 				'is gone'
@@ -123,13 +190,15 @@
 					.trim()
 			).toBe('accept 70%')
 		);
-		await expect(canvas.getByRole('button', { name: 'Reject' })).toBeEnabled();
-		await userEvent.click(canvas.getByRole('button', { name: 'Reject' }));
+
+		open = [PROPOSAL];
+		await userEvent.click(canvas.getAllByRole('button', { name: 'Reject' })[0]!);
 		await waitFor(() => expect(canvas.getByText('No open proposals.')).toBeTruthy());
 	}}
 >
 	{#snippet template()}
-		<div class="bg-[var(--surface-bg)] p-4">
+		<!-- As far from the top of the window as the app's top bar keeps it, where the heading sticks. -->
+		<div class="bg-[var(--surface-bg)] px-4 pt-12 pb-4">
 			<DirectiveProposalsSection />
 		</div>
 	{/snippet}

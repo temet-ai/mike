@@ -72,6 +72,7 @@
 		await userEvent.click(canvas.getByRole('button', { name: 'Approve' }));
 		const textarea = canvas.getByLabelText('Approve this as a lesson (edit the text if you want):');
 		await expect(textarea).toHaveValue(PROPOSAL.proposed_text);
+		await expect(textarea.closest('[data-slot="field"]')).not.toBeNull();
 
 		await userEvent.clear(textarea);
 		await userEvent.type(textarea, 'Push freely in /work/mike.');
