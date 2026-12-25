@@ -13,6 +13,7 @@ SELECT :'lo'::timestamptz AS window_start, :'hi'::timestamptz AS window_end, now
 -- Each boot that ran in the window. Machines are numbered in the order of their ids, because the
 -- output is posted in public. A machine is covered when every boot has the change, the first started
 -- before the window, the last was alive at its end, and no two boots are more than 15 minutes apart.
+-- hours is how long it ran between lo and hi, all its boots together.
 WITH boots AS (
     SELECT machine_uuid, started_at, left(build_sha, 12) AS build,
            coalesce(stopped_at, heartbeat_at, started_at) AS ended_at,
@@ -26,6 +27,7 @@ WITH boots AS (
 )
 SELECT machine, count(*) AS boots, string_agg(build, ' ' ORDER BY started_at) AS builds,
        min(started_at) AS first_boot, max(ended_at) AS last_seen,
+       round((extract(epoch FROM sum(least(ended_at, :'hi') - greatest(started_at, :'lo'))) / 3600)::numeric, 1) AS hours,
        bool_and(has_change) AND min(started_at) <= :'lo'
            AND max(ended_at) >= :'hi'::timestamptz - interval '10 minutes'
            AND coalesce(bool_and(started_at - previous_end <= interval '15 minutes')
@@ -189,30 +191,59 @@ SELECT c.model, c.outcome, count(*) AS calls, round(avg(c.prompt_tokens)) AS inp
  GROUP BY c.model, c.outcome ORDER BY c.model, c.outcome;
 \endif
 
--- How often a lesson that meets the rewording rule went to its own project's sessions in the 14 days
--- before hi, by route. On 16 December 2026 it was 5,025 for 69 lessons, operator's lessons left out.
+-- How often a lesson that met the rewording rule at lo went to its own project's sessions between lo
+-- and hi, beside every other lesson. The rule reads the verdicts of the 14 days before lo, on lessons
+-- in use at lo and not written by the operator. A lesson counts as reworded when a project review
+-- replaced it before hi. The 5,025 times for 69 lessons read on 16 December 2026 covered 14 days, by a
+-- query that left out every lesson archived since, so compare windows of equal length instead.
 WITH judged AS (
     SELECT i.lesson_id, i.session_id, bool_or(coalesce(v.hand_verdict, v.verdict) = 'used') AS used
       FROM memory.supplied_item_verdicts v
       JOIN memory.supplied_items i ON i.id = v.supplied_item_id
-      JOIN memory.lessons l ON l.id = i.lesson_id AND l.archived_at IS NULL AND l.retired_at IS NULL
+      JOIN memory.lessons l ON l.id = i.lesson_id
+       AND coalesce(l.archived_at, 'infinity') >= :'lo' AND coalesce(l.retired_at, 'infinity') >= :'lo'
       JOIN memory.lesson_sources o ON o.id = l.source_id AND o.code <> 'operator'
       JOIN sessions.sessions s ON s.id = i.session_id AND s.project_id = l.project_id
-     WHERE v.judged_at >= :'hi'::timestamptz - interval '14 days' AND v.judged_at < :'hi'
+     WHERE v.judged_at >= :'lo'::timestamptz - interval '14 days' AND v.judged_at < :'lo'
      GROUP BY i.lesson_id, i.session_id
 ), weak AS (
-    SELECT lesson_id FROM judged GROUP BY lesson_id
+    SELECT j.lesson_id, EXISTS (SELECT 1 FROM memory.lesson_relations r
+                                 WHERE r.to_lesson_id = j.lesson_id AND r.decided_by = 'project_review'
+                                   AND r.decided_at < :'hi') AS reworded
+      FROM judged j GROUP BY j.lesson_id
     HAVING count(*) >= 10 AND count(*) FILTER (WHERE used) * 10 <= count(*)
 ), given AS (
-    SELECT i.route, i.lesson_id, i.session_id
-      FROM weak w
-      JOIN memory.supplied_items i ON i.lesson_id = w.lesson_id
+    SELECT i.lesson_id, i.session_id
+      FROM memory.supplied_items i
       JOIN memory.lessons l ON l.id = i.lesson_id
       JOIN sessions.sessions s ON s.id = i.session_id AND s.project_id = l.project_id
-     WHERE i.supplied_at >= :'hi'::timestamptz - interval '14 days' AND i.supplied_at < :'hi'
+     WHERE i.supplied_at >= :'lo' AND i.supplied_at < :'hi'
 )
-SELECT coalesce(route, 'all') AS route, count(DISTINCT lesson_id) AS lessons, count(*) AS times_given
-  FROM given GROUP BY GROUPING SETS ((route), ()) ORDER BY grouping(route), route;
+SELECT CASE WHEN w.reworded THEN 'little used, reworded by a review'
+            WHEN w.reworded IS FALSE THEN 'little used, not reworded' ELSE 'every other lesson' END AS lessons,
+       count(DISTINCT coalesce(w.lesson_id, g.lesson_id)) AS count, count(g.session_id) AS times_given,
+       count(DISTINCT g.session_id) AS sessions
+  FROM weak w FULL JOIN given g USING (lesson_id)
+ GROUP BY w.reworded ORDER BY 1;
+
+-- Every rewording a project review decided before hi, whatever lo is: how many of the new texts were
+-- given to a session and judged, in how many sessions, and in how many of those they were used. The
+-- target is the rewording rule itself: a miss is 10 judged sessions or more with 10% of them or fewer used.
+WITH reworded AS (
+    SELECT from_lesson_id AS new FROM memory.lesson_relations
+     WHERE decided_by = 'project_review' AND decided_at < :'hi'
+), judged AS (
+    SELECT w.new, i.session_id, bool_or(coalesce(v.hand_verdict, v.verdict) = 'used') AS used
+      FROM reworded w
+      JOIN memory.supplied_items i ON i.lesson_id = w.new
+      JOIN memory.supplied_item_verdicts v ON v.supplied_item_id = i.id AND v.judged_at < :'hi'
+     GROUP BY w.new, i.session_id
+)
+SELECT (SELECT count(*) FROM reworded) AS rewordings,
+       (SELECT count(DISTINCT i.lesson_id) FROM reworded w JOIN memory.supplied_items i
+          ON i.lesson_id = w.new AND i.supplied_at < :'hi') AS given,
+       count(DISTINCT new) AS judged, count(*) AS judged_sessions, count(*) FILTER (WHERE used) AS used_in
+  FROM judged;
 
 -- One rewording followed to a session that was given the new text and that session's verdict: the one
 -- whose new text reached most sessions. No row means that no reworded text has been judged yet.
