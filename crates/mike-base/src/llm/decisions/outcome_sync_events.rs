@@ -4,23 +4,19 @@ impl super::DecisionStore<'_> {
     pub(super) async fn sync_event_outcomes(&self) -> Result<u64, PersistError> {
         let fleet = self.sync_fleet_event_outcomes().await?;
         let sessions = self.sync_session_event_outcomes().await?;
-        let authors = self.sync_author_event_outcomes().await?;
+        let shipped = self.sync_shipped_outcomes().await?;
         let tasks = self.sync_task_event_outcomes().await?;
-        Ok(fleet + sessions + authors + tasks)
+        Ok(fleet + sessions + shipped + tasks)
     }
 
-    async fn sync_author_event_outcomes(&self) -> Result<u64, PersistError> {
-        crate::metrics::time_db("sync_author_event_outcomes", async move {
-            let commits =
-                sqlx::query_file!("src/llm/decisions/sql/outcomes/change_author_next_commit.sql")
+    async fn sync_shipped_outcomes(&self) -> Result<u64, PersistError> {
+        crate::metrics::time_db("sync_shipped_outcomes", async move {
+            Ok(
+                sqlx::query_file!("src/llm/decisions/sql/outcomes/session_shipped.sql")
                     .execute(self.0.pool())
                     .await?
-                    .rows_affected();
-            let shipped = sqlx::query_file!("src/llm/decisions/sql/outcomes/session_shipped.sql")
-                .execute(self.0.pool())
-                .await?
-                .rows_affected();
-            Ok(commits + shipped)
+                    .rows_affected(),
+            )
         })
         .await
     }
@@ -91,7 +87,3 @@ impl super::DecisionStore<'_> {
 #[cfg(test)]
 #[path = "outcome_sync_later_tests.rs"]
 mod later_tests;
-
-#[cfg(test)]
-#[path = "outcome_sync_author_plan_tests.rs"]
-mod author_plan_tests;

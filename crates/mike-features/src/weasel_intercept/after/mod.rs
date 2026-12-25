@@ -56,16 +56,6 @@ pub async fn ask(env: &DecisionEnv, cut: &Cut) -> Option<Verdict> {
             applied,
         )
         .await;
-    if let Some(v) = recorded {
-        decider
-            .outcome(
-                &asked,
-                v.label(),
-                "jev_after_stream",
-                json!({ "word": cut.word, "request_id": cut.request_id }),
-            )
-            .await;
-    }
     verdict
 }
 

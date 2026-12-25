@@ -194,12 +194,13 @@ mod outcome_sync_events;
 pub mod point;
 pub mod proposal_queue;
 pub mod record;
-pub mod retired;
 pub mod reuse;
 pub mod text;
 
 #[cfg(test)]
 mod deferred_tests;
+#[cfg(test)]
+mod label_doc_tests;
 #[cfg(test)]
 mod operator_text_tests;
 #[cfg(test)]
@@ -222,6 +223,8 @@ mod outcome_sync_support_tests;
 mod outcome_sync_tests;
 #[cfg(test)]
 mod outcome_sync_usage_tests;
+#[cfg(test)]
+mod outcome_writer_tests;
 #[cfg(test)]
 mod retention_tests;
 #[cfg(test)]

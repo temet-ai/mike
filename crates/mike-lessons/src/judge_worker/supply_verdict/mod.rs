@@ -24,6 +24,7 @@ mod rejudge_tests;
 mod result;
 #[cfg(test)]
 mod retry_tests;
+mod second;
 mod situations;
 pub mod span_text;
 #[cfg(test)]
@@ -312,7 +313,7 @@ async fn judge_with_model(
     find_or_open(Some(persist), WORKER).await.started();
     match decider {
         Some(decider) => {
-            let decided = jev::JevJudge::new(&judge, decider);
+            let decided = jev::JevJudge::new(&judge, decider).checking(second::Share::LIVE);
             Tick::Ran(judge_batch(persist, &decided, now).await)
         }
         None => Tick::Ran(judge_batch(persist, &judge, now).await),

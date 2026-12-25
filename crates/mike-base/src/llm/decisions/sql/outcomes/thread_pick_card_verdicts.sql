@@ -13,7 +13,8 @@ WITH supplies AS (
 verdicts AS (
     SELECT s.record_id,
            bool_or(COALESCE(v.hand_verdict, v.verdict) = 'used') AS used,
-           count(*) AS cards
+           count(*) AS cards,
+           decisions.one_writer(array_agg(DISTINCT decisions.verdict_writer(v.model, v.hand_verdict IS NOT NULL))) AS writer
       FROM supplies s
       JOIN decisions.records r ON r.id = s.record_id AND r.point = 'thread_pick'
       JOIN sessions.sessions ss ON ss.session_uuid = s.session_uuid
@@ -26,11 +27,12 @@ verdicts AS (
       JOIN memory.supplied_item_verdicts v ON v.supplied_item_id = si.id
      GROUP BY s.record_id
 )
-INSERT INTO decisions.outcomes (record_id, label, label_source, evidence)
+INSERT INTO decisions.outcomes (record_id, label, label_source, evidence, writer)
 SELECT v.record_id,
        CASE WHEN v.used THEN 'right' ELSE 'wrong' END,
        'supplied_card_verdict',
-       jsonb_build_object('judged_cards', v.cards, 'any_used', v.used)
+       jsonb_build_object('judged_cards', v.cards, 'any_used', v.used),
+       v.writer
   FROM verdicts v
  WHERE NOT EXISTS (SELECT 1 FROM decisions.outcomes o
                     WHERE o.record_id = v.record_id AND o.label_source = 'supplied_card_verdict')

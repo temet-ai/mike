@@ -169,9 +169,7 @@ impl Env {
     }
 
     pub async fn sync(&self) -> anyhow::Result<u64> {
-        Ok(super::store(&self.handle)
-            .sync_downstream_outcomes()
-            .await?)
+        Ok(super::store(&self.handle).sync_outcomes().await?)
     }
 
     pub async fn lesson(&self) -> anyhow::Result<i64> {

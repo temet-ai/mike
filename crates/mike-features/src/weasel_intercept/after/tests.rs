@@ -40,11 +40,11 @@ fn compose_labels_a_real_weasel_and_an_ordinary_use() {
     let Some(weasel) = compose(&answered(0.9)) else {
         panic!("an answered question must compose");
     };
-    assert_eq!(weasel.label(), "weasel");
+    assert!(weasel.weasel);
     let Some(ordinary) = compose(&answered(0.1)) else {
         panic!("an answered question must compose");
     };
-    assert_eq!(ordinary.label(), "not_weasel");
+    assert!(!ordinary.weasel);
     assert!((ordinary.score() - 0.9).abs() < 1e-9);
 }
 

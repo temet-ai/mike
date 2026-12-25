@@ -7,8 +7,9 @@ pub(super) fn owned(points: &[&str]) -> Vec<String> {
 }
 
 impl super::DecisionStore<'_> {
-    pub async fn sync_downstream_outcomes(&self) -> Result<u64, PersistError> {
-        let mut synced = self.sync_session_and_supply_outcomes().await?;
+    pub async fn sync_outcomes(&self) -> Result<u64, PersistError> {
+        let mut synced = self.sync_operator_label_outcomes().await?;
+        synced += self.sync_session_and_supply_outcomes().await?;
         synced += self.sync_lesson_outcomes().await?;
         synced += self.sync_fleet_and_project_outcomes().await?;
         synced += self.sync_event_outcomes().await?;

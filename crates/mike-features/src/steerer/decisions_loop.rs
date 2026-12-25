@@ -10,25 +10,12 @@ use crate::store::persistence::launch_repo::LaunchPersist as _;
 use crate::store::persistence::work_threads::entry::EntryInput;
 use crate::store::persistence::{PersistError, PersistHandle};
 
-mod bar_evidence;
-mod bar_gh;
-mod bar_issues;
-
-#[cfg(test)]
-#[path = "decisions_loop/bar_issues_tests.rs"]
-mod bar_issues_tests;
-#[cfg(test)]
-#[path = "decisions_loop/bar_run_tests.rs"]
-mod bar_run_tests;
-
 pub const THREAD: &str = "jev-decisions";
 pub const OVERDUE: Duration = Duration::hours(24);
 pub const WINDOW: Duration = Duration::days(14);
 pub const MAX_FAIL_OPEN: f64 = 0.05;
 pub const MIN_LABELS: i64 = 30;
 pub const MIN_CALLS_FOR_SILENCE: i64 = 20;
-pub const BAR_SHARE: f64 = 0.75;
-pub const BAR_MIN_LABELLED: usize = 20;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct PointScore {
@@ -47,21 +34,6 @@ pub struct PointScore {
     pub findings: Vec<String>,
 }
 
-impl PointScore {
-    pub fn under_bar(&self) -> bool {
-        self.labelled >= BAR_MIN_LABELLED && self.share.is_some_and(|share| share < BAR_SHARE)
-    }
-}
-
-fn bar_finding(labelled: usize, right: usize, share: Option<f64>) -> Option<String> {
-    let share = share.filter(|share| labelled >= BAR_MIN_LABELLED && *share < BAR_SHARE)?;
-    Some(format!(
-        "right on {right} of {labelled} labelled outcomes ({:.0}%), under the bar {:.0}%",
-        share * 100.0,
-        BAR_SHARE * 100.0
-    ))
-}
-
 pub const APPLIED_PRECISION_BAR: f64 = 0.6;
 
 fn applied_precision(rows: &[&LabelledDecision]) -> (usize, usize, Option<f64>) {
@@ -69,7 +41,7 @@ fn applied_precision(rows: &[&LabelledDecision]) -> (usize, usize, Option<f64>) 
         .iter()
         .filter(|l| l.applied.as_deref().is_some_and(|a| a != "none"))
         .collect();
-    let right = applied.iter().filter(|l| is_right(&l.label)).count();
+    let right = applied.iter().filter(|l| l.is_right).count();
     let lower = wilson_lower_bound(right as f64, applied.len() as f64);
     (applied.len(), right, lower)
 }
@@ -81,10 +53,6 @@ fn applied_finding(n: usize, lower: Option<f64>) -> Option<String> {
             "of {n} labelled applied decisions, the share that were right has a lower bound of {lower:.2}, under the bar {APPLIED_PRECISION_BAR:.2}"
         )
     })
-}
-
-fn is_right(label: &str) -> bool {
-    label == "right"
 }
 
 fn findings(counts: &PointCounts) -> Vec<String> {
@@ -115,7 +83,7 @@ pub fn score_point(counts: PointCounts, labelled: &[LabelledDecision]) -> PointS
         .collect();
     let scored: Vec<(f64, bool)> = rows
         .iter()
-        .filter_map(|l| l.score.map(|s| (s, is_right(&l.label))))
+        .filter_map(|l| l.score.map(|s| (s, l.is_right)))
         .collect();
     let sent: Vec<&&LabelledDecision> = rows
         .iter()
@@ -126,9 +94,8 @@ pub fn score_point(counts: PointCounts, labelled: &[LabelledDecision]) -> PointS
     let (applied_n, applied_right, applied_lower) = applied_precision(&rows);
     let mut found = findings(&counts);
     found.extend(applied_finding(applied_n, applied_lower));
-    let right = rows.iter().filter(|l| is_right(&l.label)).count();
+    let right = rows.iter().filter(|l| l.is_right).count();
     let share = (!rows.is_empty()).then(|| right as f64 / rows.len() as f64);
-    found.extend(bar_finding(rows.len(), right, share));
     PointScore {
         labelled: rows.len(),
         right,
@@ -138,7 +105,7 @@ pub fn score_point(counts: PointCounts, labelled: &[LabelledDecision]) -> PointS
         applied_precision_lower: applied_lower,
         auroc: auroc(&scored),
         sent_labelled: sent.len(),
-        sent_right: sent.iter().filter(|l| is_right(&l.label)).count(),
+        sent_right: sent.iter().filter(|l| l.is_right).count(),
         labels_per_day: per_day,
         labels_short,
         findings: found,
@@ -193,24 +160,8 @@ async fn file_findings(persist: &PersistHandle, scores: &[PointScore]) -> Option
     }
 }
 
-pub async fn sync_outcomes(persist: &PersistHandle) -> Result<u64, PersistError> {
-    let store = crate::llm::decisions::store(persist);
-    let mut synced = store.sync_operator_label_outcomes().await?;
-    synced += store.sync_downstream_outcomes().await?;
-    Ok(synced)
-}
-
 pub async fn run(persist: &PersistHandle, now: DateTime<Utc>) -> Result<Value, PersistError> {
-    run_with(persist, now, &bar_gh::Gh).await
-}
-
-async fn run_with(
-    persist: &PersistHandle,
-    now: DateTime<Utc>,
-    tracker: &dyn bar_gh::IssueTracker,
-) -> Result<Value, PersistError> {
     let store = crate::llm::decisions::store(persist);
-    let synced = sync_outcomes(persist).await?;
     let since = now - WINDOW;
     let counts = store.decision_point_counts(since).await?;
     let labelled = store.labelled_decisions(since).await?;
@@ -220,40 +171,19 @@ async fn run_with(
         .map(|c| score_point(c, &labelled))
         .collect();
     let finding_entry = file_findings(persist, &scores).await;
-    let mut report = json!({
-        "synced_outcomes": synced,
+    let report = json!({
         "window_days": WINDOW.num_days(),
         "points": scores,
         "finding_entry": finding_entry,
-        "bar_issues": [],
     });
     let id = store.insert_decision_loop_run(now, &report).await?;
-    let ctx = bar_issues::Context { run: id, now };
-    let filed = file_and_record(persist, tracker, &scores, &ctx, &mut report).await;
     tracing::info!(
         run = id,
         points = scores.len(),
         failing = scores.iter().filter(|s| !s.findings.is_empty()).count(),
-        issues = filed,
-        synced_outcomes = synced,
         "decisions_loop: scored the decision points"
     );
     Ok(report)
-}
-
-async fn file_and_record(
-    persist: &PersistHandle,
-    tracker: &dyn bar_gh::IssueTracker,
-    scores: &[PointScore],
-    ctx: &bar_issues::Context,
-    report: &mut Value,
-) -> usize {
-    let filed = bar_issues::file_under_bar(persist, tracker, scores, ctx).await;
-    if !filed.is_empty() {
-        report["bar_issues"] = json!(filed);
-        bar_issues::store_report(persist, ctx.run, report).await;
-    }
-    filed.len()
 }
 
 #[cfg(test)]
@@ -277,7 +207,7 @@ mod tests {
             point: "p".to_owned(),
             score: Some(score),
             applied: Some(applied.to_owned()),
-            label: label.to_owned(),
+            is_right: label == "right",
         }
     }
 

@@ -1,0 +1,39 @@
+use super::spawn_decision_labels;
+use super::worker::WORKER;
+use crate::parts::{FromRef, Job, Part, PartSettings, SettingReader};
+use crate::settings::SettingApplies;
+use crate::state::AppState;
+
+pub fn part<S>() -> Part<S>
+where
+    S: Clone + Send + Sync + 'static,
+    AppState: FromRef<S>,
+{
+    Part {
+        settings: LabelSettings::declared(),
+        jobs: vec![Job::new(&[WORKER], spawn_decision_labels)],
+        ..Part::named("decision_labels")
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LabelSettings {
+    pub second_judge_per_day: i64,
+}
+
+impl PartSettings for LabelSettings {
+    const GROUP: &'static str = "Decisions";
+    const APPLIES: SettingApplies = SettingApplies::NextCycle;
+
+    fn read(from: &mut SettingReader<'_>) -> Self {
+        Self {
+            second_judge_per_day: from.int(
+                "decision_labels.second_judge_per_day",
+                10,
+                0..=200,
+                "Second answers per point and day",
+                "How many of Jev's answers a day, at each decision point whose answers nothing else checks, the lesson judge's Claude model answers again from the same stored facts. Its answer is the label Jev is scored on. 0 asks none. It works only while the decisions toggle is on.",
+            ),
+        }
+    }
+}

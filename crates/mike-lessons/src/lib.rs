@@ -1,5 +1,6 @@
 pub use mike_features::*;
 pub mod api;
+pub mod decision_labels;
 pub mod judge_worker;
 pub mod learning_audit;
 pub mod lesson_delivery;

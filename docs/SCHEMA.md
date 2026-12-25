@@ -5831,18 +5831,25 @@ Indexes: `idx_decision_records_point_created` `(point, created_at)`; `idx_decisi
 
 ### `decisions.outcomes`
 
-Labels for records, many per record and never overwritten. `decisions_loop` writes downstream labels from the operator's reaction, supplied-item verdicts, lesson and placement reviews, later checks and project or thread changes (see "Jev decision points: where each outcome comes from" in [`ARCHITECTURE.md`](ARCHITECTURE.md)).
+Labels for records, many per record and never overwritten. The hourly `decision_labels` worker writes downstream labels from supplied-item verdicts, lesson and placement reviews, later checks, project or thread changes and a Claude model's second answers ([`DECISION_LABELS.md`](DECISION_LABELS.md); see "Jev decision points: where each outcome comes from" in [`ARCHITECTURE.md`](ARCHITECTURE.md)).
 
 | Column | Type | Notes |
 |---|---|---|
 | `id` | `BIGSERIAL PRIMARY KEY` | |
 | `record_id` | `BIGINT NOT NULL` | FK → `decisions.records(id)` |
 | `label` | `TEXT NOT NULL` | CHECK `btrim(label) <> ''` |
-| `label_source` | `TEXT NOT NULL` | CHECK `btrim(label_source) <> ''`; for example `hand_verdict`, `tool_name_rule`, `jev_after_stream` |
+| `label_source` | `TEXT NOT NULL` | CHECK `btrim(label_source) <> ''`; for example `hand_verdict`, `message_anchor`, `sonnet_rejudge` |
 | `evidence` | `JSONB NOT NULL DEFAULT '{}'` | |
-| `labelled_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
+| `labelled_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | Indexed |
+| `writer` | `TEXT NOT NULL` | Who wrote the label. CHECK `IN ('operator', 'git', 'session', 'code', 'claude', 'jev', 'mixed', 'unknown')`. The trigger `trg_outcomes_label_writer` fills it from `decisions.label_writers` when an insert leaves it out |
 
 UNIQUE `(record_id, label_source, label)`, so sources that disagree are all kept.
+
+### `decisions.label_writers`, `decisions.retired_labels` and the view `decisions.labels`
+
+`decisions.label_writers (label_source PRIMARY KEY, writer)` says who writes each source's labels; `mixed` means the SQL that copies verdicts writes the writer itself. `decisions.retired_labels (point, label_source, reason)` lists the sources that are no longer read. `decisions.labels` is one row per label without the retired ones: `record_id`, `point`, `decided_at`, `is_right`, `label_source`, `writer`, `not_by_jev`, `labelled_at`. `not_by_jev` is false for `jev`, `mixed` and `unknown`.
+
+`decisions.verdict_writer(model, by_hand)` gives the writer of a supply verdict, and `decisions.one_writer(writers[])` the writer of a label drawn from several: `jev` as soon as one of them is Jev's.
 
 ### `decisions.loop_runs`
 
