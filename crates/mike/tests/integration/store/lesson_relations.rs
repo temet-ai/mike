@@ -204,7 +204,11 @@ async fn confirmed_supersedes_excludes_only_the_older_lesson_from_injection() ->
     Ok(())
 }
 
-async fn lesson(handle: &PersistHandle, project_id: i64, text: &str) -> anyhow::Result<i64> {
+pub(super) async fn lesson(
+    handle: &PersistHandle,
+    project_id: i64,
+    text: &str,
+) -> anyhow::Result<i64> {
     Ok(handle
         .lessons()
         .create_lesson_with_topic(NewLessonWrite {
@@ -221,7 +225,7 @@ async fn lesson(handle: &PersistHandle, project_id: i64, text: &str) -> anyhow::
         .id)
 }
 
-async fn supply_in_sessions(
+pub(super) async fn supply_in_sessions(
     pool: &sqlx::PgPool,
     project_id: i64,
     lesson_id: i64,
@@ -253,7 +257,7 @@ async fn supply_in_sessions(
     Ok(())
 }
 
-async fn retired(
+pub(super) async fn retired(
     pool: &sqlx::PgPool,
     lesson_id: i64,
 ) -> anyhow::Result<(Option<String>, Option<String>, Option<i64>)> {
@@ -338,17 +342,6 @@ async fn retire_by_outcome_rarely_followed_lesson_leaves_supply_and_stays_search
     followed_record.extend(["ignored"; 2]);
     supply_in_sessions(&pool, project_id, followed, &followed_record).await?;
     supply_in_sessions(&pool, project_id, unproven, &["ignored"; 3]).await?;
-    let tried = lesson(
-        &handle,
-        project_id,
-        "Bilby fixtures go into a folder of their own.",
-    )
-    .await?;
-    supply_in_sessions(&pool, project_id, tried, &["ignored"; 12]).await?;
-    sqlx::query("UPDATE memory.supplied_items SET chance = 0.05 WHERE lesson_id = $1")
-        .bind(tried)
-        .execute(&pool)
-        .await?;
 
     let outcome = lessons_db.lesson_outcome(ignored).await?;
     assert_eq!(
@@ -388,11 +381,6 @@ async fn retire_by_outcome_rarely_followed_lesson_leaves_supply_and_stays_search
         retired(&pool, unproven).await?.0,
         None,
         "three judged supplies are below the evidence minimum"
-    );
-    assert_eq!(
-        retired(&pool, tried).await?.0,
-        None,
-        "a lesson that was held and sent anyway is not retired for it"
     );
     assert!(retired_now >= 1, "the run retires the ignored lesson");
 
