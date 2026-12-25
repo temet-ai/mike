@@ -1,0 +1,95 @@
+<script module lang="ts">
+	import { defineMeta } from '@storybook/addon-svelte-csf';
+	import { expect, userEvent, within } from 'storybook/test';
+	import RelationsSection from './RelationsSection.svelte';
+	import { RELATIONS_PER_PAGE } from './listPages';
+	import type { LessonRelation } from '$lib/api/memoryFeedback';
+
+	function relation(n: number, over: Partial<LessonRelation> = {}): LessonRelation {
+		return {
+			id: n,
+			uuid: `018f7c00-0000-7000-8000-${String(n).padStart(12, '0')}`,
+			kind: 'refines',
+			status: 'proposed',
+			method: 'adjudicated',
+			from_lesson_id: 100 + n,
+			from_lesson_text: `Build with the shared target folder; relation ${n}.`,
+			from_lesson_created_at: '2026-07-24T11:00:00Z',
+			to_lesson_id: 200 + n,
+			to_lesson_text: `Install the linker first; relation ${n}.`,
+			to_lesson_created_at: '2026-06-17T08:00:00Z',
+			candidate_distance: 0.0421,
+			evidence_json: {},
+			proposer_model: 'claude-sonnet-5',
+			proposer_rationale: 'Both name the same build step.',
+			adjudicator_model: null,
+			adjudicator_agrees: null,
+			adjudicator_rationale: null,
+			detector_version: 'lesson-relations-v1',
+			proposed_at: '2026-07-29T02:10:00Z',
+			decided_at: null,
+			decided_by: null,
+			created_at: '2026-07-29T02:10:00Z',
+			...over
+		};
+	}
+
+	const { Story } = defineMeta({
+		title: 'Memory/RelationsSection',
+		component: RelationsSection,
+		tags: ['autodocs']
+	});
+</script>
+
+<script lang="ts">
+	let page = $state(1);
+	let relations = $state(Array.from({ length: 12 }, (_, i) => relation(i + 1)));
+	const shown = $derived(
+		relations.slice((page - 1) * RELATIONS_PER_PAGE, page * RELATIONS_PER_PAGE)
+	);
+
+	function confirm(decided: LessonRelation): void {
+		relations = relations.map((r) => (r.id === decided.id ? { ...r, status: 'confirmed' } : r));
+	}
+</script>
+
+<Story
+	name="RelationsSection"
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		const shownIds = () =>
+			[...canvasElement.querySelectorAll('[data-relation-id]')].map((card) =>
+				Number(card.getAttribute('data-relation-id'))
+			);
+		const next = canvas.getByRole('button', { name: 'Next page of Relationships' });
+
+		await expect(canvas.getByText('12 relations')).toBeInTheDocument();
+		const seen = shownIds();
+		await expect(seen).toHaveLength(RELATIONS_PER_PAGE);
+		await userEvent.click(canvas.getAllByRole('button', { name: 'Confirm' })[0]!);
+		await expect(canvas.getByText('confirmed')).toBeInTheDocument();
+
+		await userEvent.click(next);
+		seen.push(...shownIds());
+		await userEvent.click(next);
+		await expect(shownIds()).toEqual([11, 12]);
+		seen.push(...shownIds());
+		await expect(seen).toEqual(Array.from({ length: 12 }, (_, i) => i + 1));
+		await expect(next).toBeDisabled();
+	}}
+>
+	{#snippet template()}
+		<div class="bg-[var(--surface-bg)] p-4">
+			<RelationsSection
+				relations={shown}
+				total={relations.length}
+				{page}
+				onPage={(next) => {
+					page = next;
+				}}
+				onConfirm={confirm}
+				onReject={() => {}}
+			/>
+		</div>
+	{/snippet}
+</Story>

@@ -1,29 +1,30 @@
 <script lang="ts">
 	import type { LessonOutcomeSummary } from '$lib/api/memoryFeedback';
 	import LessonOutcomeRow from './LessonOutcomeRow.svelte';
+	import MemorySection from './MemorySection.svelte';
+	import { OUTCOMES_PER_PAGE, pageCountOf } from './listPages';
 
 	interface Props {
 		outcomes: LessonOutcomeSummary[];
 	}
 
 	let { outcomes }: Props = $props();
+
+	let picked = $state(1);
+	const page = $derived(Math.min(picked, pageCountOf(outcomes.length, OUTCOMES_PER_PAGE)));
+	const shown = $derived(outcomes.slice((page - 1) * OUTCOMES_PER_PAGE, page * OUTCOMES_PER_PAGE));
 </script>
 
-<section
-	class="ocs-section"
-	data-design="funk"
-	data-augmented-ui="tl-clip br-clip border"
-	aria-labelledby="ocs-heading"
+<MemorySection
+	title="Outcomes"
+	noun="outcome"
+	total={outcomes.length}
+	{page}
+	perPage={OUTCOMES_PER_PAGE}
+	onPage={(next) => {
+		picked = next;
+	}}
 >
-	<header class="ocs-head">
-		<h2 id="ocs-heading" class="ocs-title">Outcomes</h2>
-		{#if outcomes.length > 0}
-			<span class="ocs-count">
-				{outcomes.length}
-				{outcomes.length === 1 ? 'outcome' : 'outcomes'}
-			</span>
-		{/if}
-	</header>
 	<p class="ocs-caveat">
 		What happened in sessions <em>after</em> each lesson was injected — not proof the lesson caused it.
 		A lesson injected into a session that later succeeded is a correlation, not evidence of that outcome.
@@ -33,49 +34,14 @@
 		<p class="ocs-empty">No lesson has been injected into a request yet.</p>
 	{:else}
 		<ul class="ocs-list" role="list">
-			{#each outcomes as outcome (outcome.lesson_id)}
+			{#each shown as outcome (outcome.lesson_id)}
 				<li><LessonOutcomeRow {outcome} /></li>
 			{/each}
 		</ul>
 	{/if}
-</section>
+</MemorySection>
 
 <style>
-	.ocs-section {
-		--edge: var(--edge-sm);
-		--aug-tl: var(--edge);
-		--aug-br: var(--edge);
-		--aug-border-all: var(--hairline);
-		--aug-border-bg: var(--edge-line);
-		background: var(--edge-surface);
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-3);
-		padding: var(--edge-pad, calc(var(--edge) + var(--space-1)));
-	}
-
-	.ocs-head {
-		display: flex;
-		align-items: center;
-		gap: var(--space-2);
-	}
-
-	.ocs-title {
-		margin: 0;
-		font-family: var(--font-mono, monospace);
-		font-size: var(--text-sm);
-		font-weight: var(--weight-display);
-		text-transform: uppercase;
-		letter-spacing: var(--track-machine);
-		color: var(--text-1);
-	}
-
-	.ocs-count {
-		font-family: var(--font-mono, monospace);
-		font-size: var(--text-xs);
-		color: var(--text-2);
-	}
-
 	.ocs-caveat {
 		margin: 0;
 		font-size: var(--text-xs);

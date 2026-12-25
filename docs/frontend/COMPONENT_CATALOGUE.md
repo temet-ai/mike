@@ -2,7 +2,7 @@
 title: Frontend Component Catalogue
 status: active
 created: 2026-09-08
-updated: 2026-12-22
+updated: 2026-12-25
 summary: Every component-name family (Card, Panel, Row, ...) with two or more members, its canonical component, and why every other member is not yet an extension of it.
 ---
 
@@ -484,6 +484,8 @@ Tied at 2 importers with three other members; `SettingsSection` is the one whose
 names its shape as a reusable pattern ("one settings group rendered as a single card"), used
 identically across every settings page.
 
+- `frontend/src/lib/components/memory/MemorySection.svelte` — the frame, heading and pager the sections of
+  `/memory` share; its heading stays in view while a page of the list is read, which a settings group has no use for.
 - `frontend/src/lib/components/memory/OutcomesSection.svelte` — a presentational lesson-outcome
   feedback panel for `/memory`; the parent page owns fetch/loading/error state, unlike
   SettingsSection's self-contained frame.

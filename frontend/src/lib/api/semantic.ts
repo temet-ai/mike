@@ -69,10 +69,13 @@ async function send<T>(method: string, path: string, body?: unknown): Promise<T>
 	return (await res.json()) as T;
 }
 
-export async function listCandidates(status = 'open'): Promise<CandidatesResponse> {
+export async function listCandidates(
+	status: string,
+	slice: { offset: number; limit: number }
+): Promise<CandidatesResponse> {
 	const body = await send<CandidatesResponse>(
 		'GET',
-		`/api/semantic/patterns/candidates?status=${status}`
+		`/api/semantic/patterns/candidates?status=${status}&offset=${slice.offset}&limit=${slice.limit}`
 	);
 	if (!Array.isArray(body?.candidates)) {
 		throw new Error('the pattern candidates response has no candidates list');

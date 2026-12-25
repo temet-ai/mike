@@ -5,9 +5,7 @@ import { getLessonRelations, getLessonOutcomes } from '$lib/api/memoryFeedback';
 import type { LessonRelation, LessonOutcomeSummary } from '$lib/api/memoryFeedback';
 import { getFleetProjects } from '$lib/fleet/api';
 import type { FleetProjectSummary } from '$lib/fleet/types';
-
-const DECISIONS_PAGE_SIZE = 50;
-const RELATIONS_PAGE_SIZE = 50;
+import { DECISIONS_PER_PAGE, RELATIONS_PER_PAGE } from '$lib/components/memory/listPages';
 
 export interface MemoryPageData {
 	runs: ConsolidationRun[] | null;
@@ -31,8 +29,8 @@ export const load: PageLoad = async (): Promise<MemoryPageData> => {
 	const [runsResult, decisionsResult, relationsResult, outcomesResult, projectsResult] =
 		await Promise.allSettled([
 			getLatestConsolidationRuns(),
-			getMemoryDecisions({ limit: DECISIONS_PAGE_SIZE }),
-			getLessonRelations({ limit: RELATIONS_PAGE_SIZE }),
+			getMemoryDecisions({ limit: DECISIONS_PER_PAGE }),
+			getLessonRelations({ limit: RELATIONS_PER_PAGE }),
 			getLessonOutcomes(),
 			getFleetProjects()
 		]);

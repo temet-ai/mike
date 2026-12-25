@@ -8,8 +8,12 @@
 		validSlug
 	} from '$lib/api/semantic';
 	import type { CandidateEntry } from '$lib/api/semantic';
+	import MemorySection from './MemorySection.svelte';
+	import { CANDIDATES_PER_PAGE, readListPage } from './listPages';
 
 	let entries = $state<CandidateEntry[]>([]);
+	let total = $state(0);
+	let page = $state(1);
 	let loadError = $state<string | null>(null);
 	let expanded = $state<Record<number, boolean>>({});
 	let slug = $state<Record<number, string>>({});
@@ -17,9 +21,23 @@
 	let note = $state<Record<number, string>>({});
 	let rowError = $state<Record<number, string | null>>({});
 
+	async function show(next: number): Promise<void> {
+		const read = await readListPage(
+			async (slice) => {
+				const answer = await listCandidates('open', slice);
+				return { items: answer.candidates, total: answer.total };
+			},
+			next,
+			CANDIDATES_PER_PAGE
+		);
+		entries = read.items;
+		total = read.total;
+		page = read.page;
+	}
+
 	async function load(): Promise<void> {
 		try {
-			entries = (await listCandidates('open')).candidates;
+			await show(page);
 			loadError = null;
 		} catch (e) {
 			loadError = e instanceof Error ? e.message : String(e);
@@ -56,8 +74,15 @@
 	});
 </script>
 
-<section class="flex flex-col gap-3" data-testid="pattern-candidates">
-	<h2 class="text-sm font-semibold text-[var(--text-strong)]">Possible new failure patterns</h2>
+<MemorySection
+	title="Possible new failure patterns"
+	noun="candidate"
+	{total}
+	{page}
+	perPage={CANDIDATES_PER_PAGE}
+	onPage={show}
+	testId="pattern-candidates"
+>
 	{#if loadError}
 		<p class="text-micro text-[var(--text-3)]" role="alert">
 			Could not load candidates: {loadError}
@@ -128,4 +153,4 @@
 			</article>
 		{/each}
 	{/if}
-</section>
+</MemorySection>

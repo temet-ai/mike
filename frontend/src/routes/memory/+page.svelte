@@ -13,9 +13,15 @@
 	import RunsStrip from '$lib/components/memory/RunsStrip.svelte';
 	import DecisionActionCard from '$lib/components/memory/DecisionActionCard.svelte';
 	import RelationsSection from '$lib/components/memory/RelationsSection.svelte';
+	import MemorySection from '$lib/components/memory/MemorySection.svelte';
 	import OutcomesSection from '$lib/components/memory/OutcomesSection.svelte';
 	import DirectiveProposalsSection from '$lib/components/memory/DirectiveProposalsSection.svelte';
 	import PatternCandidatesPanel from '$lib/components/memory/PatternCandidatesPanel.svelte';
+	import {
+		DECISIONS_PER_PAGE,
+		RELATIONS_PER_PAGE,
+		readListPage
+	} from '$lib/components/memory/listPages';
 	import { ApiError } from '$lib/api';
 	import {
 		getLatestConsolidationRuns,
@@ -65,47 +71,37 @@
 		}
 	}
 
-	const RELATIONS_PAGE_SIZE = 50;
-
 	let relationItems = $state<LessonRelation[]>([]);
 	let relationsTotal = $state(0);
+	let relationsPage = $state(1);
 	let relationsError = $state<string | null>(null);
 	let relationsLoading = $state(false);
-	let relationsLoadingMore = $state(false);
-	let relationsLoadMoreError = $state<string | null>(null);
+
+	async function showRelations(next: number): Promise<void> {
+		const read = await readListPage(
+			async (slice) => {
+				const answer = await getLessonRelations(slice);
+				return { items: answer.items, total: answer.total_count };
+			},
+			next,
+			RELATIONS_PER_PAGE
+		);
+		relationItems = read.items;
+		relationsTotal = read.total;
+		relationsPage = read.page;
+	}
 
 	async function retryRelations(): Promise<void> {
 		relationsLoading = true;
 		relationsError = null;
 		try {
-			const result = await getLessonRelations({ limit: RELATIONS_PAGE_SIZE });
-			relationItems = result.items;
-			relationsTotal = result.total_count;
+			await showRelations(1);
 		} catch (err) {
 			relationsError = err instanceof ApiError ? err.message : String(err);
 		} finally {
 			relationsLoading = false;
 		}
 	}
-
-	async function loadMoreRelations(): Promise<void> {
-		relationsLoadingMore = true;
-		relationsLoadMoreError = null;
-		try {
-			const result = await getLessonRelations({
-				offset: relationItems.length,
-				limit: RELATIONS_PAGE_SIZE
-			});
-			relationItems = [...relationItems, ...result.items];
-			relationsTotal = result.total_count;
-		} catch (err) {
-			relationsLoadMoreError = err instanceof ApiError ? err.message : String(err);
-		} finally {
-			relationsLoadingMore = false;
-		}
-	}
-
-	const relationsRemaining = $derived(Math.max(0, relationsTotal - relationItems.length));
 
 	let decidingRelationId = $state<number | null>(null);
 	let relationDecideErrors = $state<Record<number, string>>({});
@@ -158,14 +154,11 @@
 		}
 	}
 
-	const PAGE_SIZE = 50;
-
 	let decisionItems = $state<ConsolidationAction[]>([]);
 	let decisionsTotal = $state(0);
+	let decisionsPage = $state(1);
 	let decisionsError = $state<string | null>(null);
 	let decisionsLoading = $state(false);
-	let loadingMore = $state(false);
-	let loadMoreError = $state<string | null>(null);
 
 	let projectFilter = $state('');
 	let sessionFilter = $state('');
@@ -262,17 +255,15 @@
 		'Project, session, and file filters all require an exact match on the stored value — no partial, alias, or case-insensitive matching. Clear the filters, or pick a known project below.'
 	);
 
-	const showResultCounts = $derived(!decisionsLoading && !decisionsError);
+	const decisionsKnown = $derived(!decisionsLoading && !decisionsError);
 
-	function filtersToQuery(offset: number, filters: AppliedDecisionFilters) {
+	function filtersToQuery(filters: AppliedDecisionFilters) {
 		const query: {
-			offset: number;
-			limit: number;
 			project?: string;
 			session?: string;
 			file?: string;
 			action_kind?: ActionKind;
-		} = { offset, limit: PAGE_SIZE };
+		} = {};
 		if (filters.project) query.project = filters.project;
 		if (filters.session) query.session = filters.session;
 		if (filters.file) query.file = filters.file;
@@ -280,39 +271,41 @@
 		return query;
 	}
 
+	// Counts the reads, so an answer that a later read overtook does not replace what that one shows.
+	let decisionReads = 0;
+
+	async function showDecisions(next: number): Promise<void> {
+		const mine = ++decisionReads;
+		const query = filtersToQuery(appliedFilters);
+		const read = await readListPage(
+			async (slice) => {
+				const answer = await getMemoryDecisions({ ...query, ...slice });
+				return { items: answer.items, total: answer.total_count };
+			},
+			next,
+			DECISIONS_PER_PAGE
+		);
+		if (mine !== decisionReads) return;
+		decisionItems = read.items;
+		decisionsTotal = read.total;
+		decisionsPage = read.page;
+	}
+
 	async function loadDecisions(): Promise<void> {
 		decisionsLoading = true;
 		decisionsError = null;
-		loadMoreError = null;
-		const snapshot: AppliedDecisionFilters = {
+		appliedFilters = {
 			project: projectFilter,
 			session: sessionFilter,
 			file: fileFilter,
 			actionKind: actionKindFilter
 		};
-		appliedFilters = snapshot;
 		try {
-			const result = await getMemoryDecisions(filtersToQuery(0, snapshot));
-			decisionItems = result.items;
-			decisionsTotal = result.total_count;
+			await showDecisions(1);
 		} catch (err) {
 			decisionsError = err instanceof ApiError ? err.message : String(err);
 		} finally {
 			decisionsLoading = false;
-		}
-	}
-
-	async function loadMoreDecisions(): Promise<void> {
-		loadingMore = true;
-		loadMoreError = null;
-		try {
-			const result = await getMemoryDecisions(filtersToQuery(decisionItems.length, appliedFilters));
-			decisionItems = [...decisionItems, ...result.items];
-			decisionsTotal = result.total_count;
-		} catch (err) {
-			loadMoreError = err instanceof ApiError ? err.message : String(err);
-		} finally {
-			loadingMore = false;
 		}
 	}
 
@@ -329,8 +322,6 @@
 		actionKindFilter = '';
 		void loadDecisions();
 	}
-
-	const remaining = $derived(Math.max(0, decisionsTotal - decisionItems.length));
 
 	let restoringActionId = $state<number | null>(null);
 	let restoreErrors = $state<Record<number, string>>({});
@@ -399,14 +390,9 @@
 <section class="mem-page">
 	<header class="mem-page__head">
 		<PageIntro title="Memory" level="h1">
-			<span class="flex items-center gap-1.5 flex-wrap">
-				<span>What consolidation has done to your project's</span>
-				<span class="inline-flex items-center gap-1">
-					<span>lessons</span>
-					<HelpHint slug="lesson" />
-				</span>
-				<span>— every promotion, archive, and restore, with the evidence behind it.</span>
-			</span>
+			What consolidation has done to your project's
+			<span class="mem-lede-term">lessons<HelpHint slug="lesson" /> —</span>
+			every promotion, archive, and restore, with the evidence behind it.
 		</PageIntro>
 	</header>
 
@@ -434,15 +420,13 @@
 		<RelationsSection
 			relations={relationItems}
 			total={relationsTotal}
+			page={relationsPage}
+			onPage={showRelations}
 			onConfirm={handleConfirmRelation}
 			onReject={handleRejectRelation}
 			decidingId={decidingRelationId}
 			decisionAnnouncement={relationDecisionAnnouncement}
 			decideErrors={relationDecideErrors}
-			remaining={relationsRemaining}
-			loadingMore={relationsLoadingMore}
-			loadMoreError={relationsLoadMoreError}
-			onLoadMore={loadMoreRelations}
 		/>
 	{/if}
 
@@ -459,10 +443,16 @@
 		<DirectiveProposalsSection />
 	{/if}
 
-	<section class="mem-feed-section" data-design="funk" aria-labelledby="mem-feed-heading">
-		<h2 id="mem-feed-heading" class="mem-feed-heading">Decisions</h2>
+	<MemorySection
+		title="Decisions"
+		noun="decision"
+		total={decisionsKnown ? decisionsTotal : 0}
+		page={decisionsPage}
+		perPage={DECISIONS_PER_PAGE}
+		onPage={showDecisions}
+	>
 		<span class="sr-only" role="status" aria-live="polite">{restoreAnnouncement}</span>
-		<form class="mem-filters" data-augmented-ui="tl-clip br-clip border" onsubmit={applyFilters}>
+		<form class="mem-filters" onsubmit={applyFilters}>
 			<div class="mem-filter mem-filter--project">
 				<span class="mem-filter__label">
 					<span id="mem-filter-project-label">Project</span>
@@ -531,13 +521,7 @@
 				<button type="submit" class="mem-filter__apply">Apply</button>
 				<button type="button" class="mem-filter__clear" onclick={clearFilters}>Clear</button>
 			</div>
-			<FilterScopeStatus
-				{scopeLabel}
-				shownCount={showResultCounts ? decisionItems.length : undefined}
-				totalCount={showResultCounts ? decisionsTotal : undefined}
-				itemNoun="decision"
-				dirty={filtersDirty}
-			/>
+			<FilterScopeStatus {scopeLabel} dirty={filtersDirty} />
 		</form>
 
 		{#if decisionsLoading}
@@ -598,76 +582,37 @@
 					</li>
 				{/each}
 			</ul>
-			{#if remaining > 0}
-				<div class="mem-footer" data-augmented-ui="tl-clip br-clip border">
-					<span class="mem-footer__count" role="status">
-						Showing {decisionItems.length} of {decisionsTotal.toLocaleString()}; {remaining.toLocaleString()}
-						more not loaded.
-					</span>
-					<button
-						type="button"
-						class="mem-footer__load-more"
-						disabled={loadingMore}
-						onclick={loadMoreDecisions}
-					>
-						{loadingMore ? 'Loading…' : 'Load more decisions'}
-					</button>
-					{#if loadMoreError}
-						<span class="mem-footer__error" role="alert">{loadMoreError}</span>
-					{/if}
-				</div>
-			{/if}
 		{/if}
-	</section>
+	</MemorySection>
 </section>
 
 <style>
-	.mem-feed-section {
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-4);
-	}
-	.mem-feed-heading {
-		margin: 0;
-		font-family: var(--font-mono, monospace);
-		font-size: var(--text-sm);
-		font-weight: var(--weight-display);
-		text-transform: uppercase;
-		letter-spacing: var(--track-machine);
-		color: var(--text-1);
-	}
-
 	.mem-page {
 		padding: 16px;
 		display: flex;
 		flex-direction: column;
 		gap: 16px;
+		box-sizing: border-box;
+		width: 100%;
 		max-width: 1000px;
 		margin: 0 auto;
 		flex: 1 1 auto;
-		min-height: 0;
-		overflow-y: auto;
+	}
+
+	/* The dash stays on the line of the word before it. */
+	.mem-lede-term {
+		white-space: nowrap;
+	}
+	.mem-lede-term :global(.help-hint-trigger) {
+		margin-left: var(--space-1);
+		vertical-align: -0.2em;
 	}
 
 	.mem-filters {
-		--edge-tl: var(--edge-sm);
-		--edge-br: var(--edge-md);
-		--aug-tl: var(--edge-tl);
-		--aug-br: var(--edge-br);
-		--aug-border-all: var(--hairline);
-		--aug-border-bg: linear-gradient(
-			135deg,
-			var(--cyan) 0%,
-			var(--cyan-border) 45%,
-			var(--line) 80%
-		);
 		display: flex;
 		gap: var(--space-3);
 		flex-wrap: wrap;
 		align-items: flex-end;
-		padding: calc(var(--edge-tl) + var(--space-1)) calc(var(--edge-br) + var(--space-1))
-			calc(var(--edge-br) + var(--space-1)) calc(var(--edge-tl) + var(--space-1));
-		background: var(--edge-surface);
 	}
 	.mem-filter {
 		display: flex;
@@ -748,46 +693,6 @@
 		margin: 0;
 		padding: 0;
 		list-style: none;
-	}
-
-	.mem-footer {
-		--edge: var(--edge-sm);
-		--aug-tl: var(--edge);
-		--aug-br: var(--edge);
-		--aug-border-all: var(--hairline);
-		--aug-border-bg: var(--edge-line);
-		background: var(--edge-surface);
-		display: flex;
-		align-items: center;
-		gap: var(--space-3);
-		padding: var(--space-2) calc(var(--edge) + var(--space-1));
-		flex-wrap: wrap;
-	}
-	.mem-footer__count {
-		font-size: var(--text-xs);
-		color: var(--text-2);
-	}
-	.mem-footer__load-more {
-		border: var(--hairline) solid var(--line);
-		background: var(--surface-2);
-		color: var(--text-1);
-		border-radius: var(--r-tol);
-		padding: var(--space-1) var(--space-3);
-		font-size: var(--text-xs);
-		cursor: pointer;
-		transition: border-color var(--dur-1) var(--ease-io);
-	}
-	.mem-footer__load-more:hover:not(:disabled) {
-		border-color: var(--cyan-border);
-		color: var(--text-1);
-	}
-	.mem-footer__load-more:disabled {
-		opacity: 0.6;
-		cursor: default;
-	}
-	.mem-footer__error {
-		font-size: var(--text-xs);
-		color: var(--signal-error);
 	}
 
 	.mem-empty-projects {

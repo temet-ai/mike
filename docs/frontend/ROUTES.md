@@ -2,7 +2,7 @@
 title: Frontend Architecture — Routes, Components, Stores, API
 status: active
 created: 2026-06-21
-updated: 2026-12-23
+updated: 2026-12-25
 summary: Route-by-route audit of the SvelteKit SPA — route map, layout hierarchy, component inventory, stores, WebSocket integration, and the typed API client.
 ---
 
@@ -51,7 +51,7 @@ Every file under `frontend/src/routes/`. Dynamic segments use `[name]` syntax; t
 | `/code-findings` | `routes/code-findings/+page.svelte` | `code-findings/RuleOutcomeTable`, `RuleCatalogueTable`, `CheckoutRulesTable`; `OverviewBand`, `SectionCard`, `ui/data-table` | Which code rules fire, whether sessions are told and whether they fix what they are told; rule catalogue; watched checkouts and project rule files. Window in `?hours=`. |
 | `/diagnostics/agent-dispatches` | `routes/diagnostics/agent-dispatches/+page.svelte` | Agent-dispatch feed | Cross-session agent-dispatch drill-down. |
 | `/diagnostics/prompt-cache` | `routes/diagnostics/prompt-cache/+page.svelte` | `cache-breaks/CacheBreakGroups`, `CacheBreakTable`; `SectionCard`, `ui/data-table` | Every prompt-cache break and expiry in the last 24 h or 7 d, grouped by cause, with a rescan button. Window in `?hours=`. |
-| `/memory` | `routes/memory/+page.svelte` | `RunsStrip`, `DecisionActionCard`, `RelationsSection`, `OutcomesSection`, `DirectiveProposalsSection`, `PatternCandidatesPanel`, `WhatThisTouches` (`memory/`) | Memory page: lessons with their outcomes and relations, the semantic worker's pattern candidates, and directive proposals awaiting a decision. |
+| `/memory` | `routes/memory/+page.svelte` | `RunsStrip`, `MemorySection` (frame, heading and pager of each list), `DecisionActionCard`, `RelationsSection`, `OutcomesSection`, `DirectiveProposalsSection`, `PatternCandidatesPanel`, `WhatThisTouches` (`memory/`) | Memory page: lessons with their outcomes and relations, the semantic worker's pattern candidates, and directive proposals awaiting a decision. |
 | `/skills` | `routes/skills/+page.svelte` | `SkillModeControl`, `SkillFolderRow` per project in `Tabs` | The skills mike writes into your projects from their lessons, and your say over them. |
 | `/skills/[id]` | `routes/skills/[id]/+page.svelte` | `SkillStateBadge`, `SkillFilesViewer`, `SkillLessonList`, `SkillEvidence`, `SkillRevisionList`, `SkillPlacementAdvice` (`skills/`); `SectionCard` | One skill draft: its files, the lessons behind it, evidence, revisions and placement. |
 | `/proposals` | `routes/proposals/+page.svelte` | `proposals/ProposalRow` per project in `Tabs` | Lessons that belong in a rule or an agent definition, for you to accept or decline. |
