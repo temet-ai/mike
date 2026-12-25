@@ -240,7 +240,7 @@ cutover_case() {
         PID_FILE="$d/pid" DEPLOY_DIR="$d" PROJECT_ROOT="$d" SMOKE_LOG="$d/smoke" SERVICE_ID=test.service
         INSPECT_ADDR=127.0.0.1:1 MIKE_ADDR=127.0.0.1:2 SERVICE_WAIT_SECONDS=1 CUTOVER_DONE=false
         after_first="$1" after_second="$2"
-        verify_live_build_sha() { :; }; refresh_mike_cli() { :; }; warn_if_web_ui_is_stale() { :; }
+        verify_live_build_sha() { :; }; refresh_mike_cli() { :; }
         managed_service_log() { echo "$d/no-log"; }
         sync_service_sidecar() { echo "sidecar synced"; }
         managed_service_restart() { echo $(( $(cat "$d/restarts") + 1 )) >"$d/restarts"; }

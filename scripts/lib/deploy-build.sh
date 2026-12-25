@@ -80,12 +80,14 @@ deploy_ahead_commit() {
         commit-tree "${tree}" -p "${main}" -p "${head}" -m "main with #${pr}, compiled ahead of its merge"
 }
 
-# deploy_web_page TREE SHA: builds the web page of commit SHA in TREE/frontend/build, which
+# deploy_web_page TREE SHA [LOG]: builds the web page of commit SHA in TREE/frontend/build, which
 # crates/mike/build.rs embeds. A page already built there from the same frontend/ is kept: the
-# git tree it came from is noted in node_modules, which a clean of TREE leaves alone. Returns 1,
-# with TREE/frontend/build absent, when pnpm is missing or the build fails.
+# git tree it came from is noted in node_modules, which a clean of TREE leaves alone. The note is
+# removed before a build starts, so a build that is cut off is never taken for a finished one.
+# Returns 1, with TREE/frontend/build absent and the reason in LOG, when pnpm is missing, a step
+# fails or one takes longer than DEPLOY_WEB_PAGE_SECS (300).
 deploy_web_page() {
-    local page="$1/frontend" want note
+    local page="$1/frontend" log="${3:-/dev/null}" want note
     note="${page}/node_modules/.mike-web-page"
     want="$(git -C "$1" rev-parse --verify -q "$2:frontend")" || return 1
     if [[ ! -L "${page}/build" && -f "${page}/build/index.html" && "$(cat "${note}" 2>/dev/null)" == "${want}" ]]; then
@@ -95,10 +97,13 @@ deploy_web_page() {
         # A deploy over ssh or from a service has neither folder on its PATH.
         PATH="${PATH}:${HOME}/.local/bin:/opt/homebrew/bin"
         cd "${page}" || exit 1
+        rm -f "${note}"
         rm -rf build
-        command -v pnpm >/dev/null || exit 1
-        pnpm install --frozen-lockfile --prefer-offline >/dev/null && pnpm run build >/dev/null \
-            && [[ -f build/index.html ]]
-    ) || { rm -rf "${page}/build"; return 1; }
+        command -v pnpm || { echo "pnpm is not installed"; exit 1; }
+        # CI=true: pnpm replaces a node_modules it cannot use without asking. perl's alarm ends a
+        # step that hangs; macOS has no timeout(1).
+        step() { CI=true perl -e 'alarm shift; exec @ARGV or exit 127' "${DEPLOY_WEB_PAGE_SECS:-300}" "$@"; }
+        step pnpm install --frozen-lockfile --prefer-offline && step pnpm run build && [[ -f build/index.html ]]
+    ) </dev/null >"${log}" 2>&1 9>&- || { rm -rf "${page}/build"; return 1; }
     printf '%s\n' "${want}" >"${note}"
 }

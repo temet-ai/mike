@@ -585,8 +585,9 @@ else
         # UI only when it is there. A checkout that has one deploys with the UI of this commit.
         # When that cannot be built, the deploy goes on with the main checkout's and says so.
         if [[ -f "${PROJECT_ROOT}/frontend/build/index.html" ]] \
-            && ! deploy_web_page "${BUILD_TREE}" "${HEAD_SHA}"; then
-            echo "==> WARNING: the web page of ${HEAD_SHA:0:12} could not be built; this mike serves the one in ${PROJECT_ROOT}/frontend/build, which can be older" >&2
+            && ! deploy_web_page "${BUILD_TREE}" "${HEAD_SHA}" "${PROJECT_ROOT}/.deploy/web-page.log"; then
+            echo "==> WARNING: the web page of ${HEAD_SHA:0:12} could not be built; this mike serves the one in ${PROJECT_ROOT}/frontend/build, which can be older. The end of .deploy/web-page.log:" >&2
+            tail -n 5 "${PROJECT_ROOT}/.deploy/web-page.log" >&2 || true
             ln -s "${PROJECT_ROOT}/frontend/build" "${BUILD_TREE}/frontend/build"
         fi
         echo "==> Building ${HEAD_SHA:0:12} in ${BUILD_TREE}"

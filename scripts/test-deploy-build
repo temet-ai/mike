@@ -36,14 +36,15 @@ eq "no HEAD: build" build "$(needed "" release "" release "")"
 page="$scratch/page"; tools="$scratch/tools"; mkdir -p "$page/frontend" "$tools"
 cat >"$tools/pnpm" <<'STUB'
 #!/usr/bin/env bash
-[[ -e "$PNPM_FAILS" ]] && exit 1
+[[ -e "$PNPM_FAILS" ]] && { echo "no space"; exit 1; }
+[[ -e "$PNPM_HANGS" && "$1" == run ]] && { mkdir -p build; echo half >build/index.html; exec sleep 30; }
 case "$1" in
     install) mkdir -p node_modules ;;
     run) mkdir -p build && cp page.txt build/index.html && echo built >>"$PNPM_LOG" ;;
 esac
 STUB
 chmod +x "$tools/pnpm"
-export PNPM_LOG="$scratch/pnpm.log" PNPM_FAILS="$scratch/pnpm-fails"
+export PNPM_LOG="$scratch/pnpm.log" PNPM_FAILS="$scratch/pnpm-fails" PNPM_HANGS="$scratch/pnpm-hangs"
 pg() { git -C "$page" -c user.name=t -c user.email=t@example.com "$@"; }
 web() { if PATH="$tools:$PATH" deploy_web_page "$page" "$(pg rev-parse HEAD)"; then echo ready; else echo none; fi; }
 builds() { if [[ -f "$PNPM_LOG" ]]; then grep -c built "$PNPM_LOG"; else echo 0; fi; }
@@ -61,7 +62,17 @@ eq "a changed frontend/" ready "$(web)"
 eq "  builds the page again" two "$(cat "$page/frontend/build/index.html")"
 echo three >"$page/frontend/page.txt"; pg commit -qam three; touch "$PNPM_FAILS"
 eq "a page that cannot be built" none "$(web)"
+eq "  says why in its log" 1 "$(PATH="$tools:$PATH" deploy_web_page "$page" "$(pg rev-parse HEAD)" "$scratch/page.log"; grep -c "no space" "$scratch/page.log")"
 eq "  leaves no older one behind" absent "$([[ -e "$page/frontend/build" ]] && echo present || echo absent)"
+rm "$PNPM_FAILS"; pg checkout -q HEAD~1; web >/dev/null; pg checkout -q -; touch "$PNPM_HANGS"
+eq "a build that hangs is ended" none "$(DEPLOY_WEB_PAGE_SECS=1 web)"
+( PATH="$tools:$PATH" DEPLOY_WEB_PAGE_SECS=20 deploy_web_page "$page" "$(pg rev-parse HEAD)" ) & cut=$!
+until [[ -f "$page/frontend/build/index.html" ]]; do sleep 0.1; done
+kill -9 "$cut" 2>/dev/null; pkill -9 -P "$cut" 2>/dev/null; wait "$cut" 2>/dev/null
+rm "$PNPM_HANGS"; pg checkout -q HEAD~1
+eq "after a build that was cut off" ready "$(web)"
+eq "  the page is built again" two "$(cat "$page/frontend/build/index.html")"
+pkill -f "$scratch" 2>/dev/null
 
 # ── deploy_ahead_commit, against a small origin with pull requests ───────────
 work="$scratch/ahead/work" origin="$scratch/ahead/origin.git"
