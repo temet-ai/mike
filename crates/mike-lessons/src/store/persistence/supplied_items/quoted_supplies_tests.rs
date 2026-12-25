@@ -80,7 +80,13 @@ async fn quoted_supplies_migration_removes_only_the_named_rows_with_their_verdic
     quoted_lesson(&f).await?;
     let other = f.requests[1];
     let topic = Carried::Topic;
-    row(&f, 22195, TOPIC_REQUEST, topic("shared:operator-relayed-mail")).await?;
+    row(
+        &f,
+        22195,
+        TOPIC_REQUEST,
+        topic("shared:operator-relayed-mail"),
+    )
+    .await?;
     row(&f, 22202, TOPIC_REQUEST, topic("wright")).await?;
     row(&f, 22196, other, topic("deploy")).await?;
     row(&f, 22197, TOPIC_REQUEST, topic("tests")).await?;

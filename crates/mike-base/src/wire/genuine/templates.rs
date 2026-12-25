@@ -93,7 +93,7 @@ const PROGRAM_SOURCES: [(&str, PromptKind); 21] = [
     ),
 ];
 
-const TEMPLATE_SOURCES: [(&str, PromptKind); 25] = [
+const TEMPLATE_SOURCES: [(&str, PromptKind); 26] = [
     (TOOL_PROMPT_PATTERN, PromptKind::ToolPrompt),
     (
         r"^\s*(<system-reminder[^>\n]*>\s*)?Another Claude session sent",
@@ -140,6 +140,10 @@ const TEMPLATE_SOURCES: [(&str, PromptKind); 25] = [
     (r"(?i)^\s*rt-\S+\s+seat", PromptKind::LoopWakeup),
     (r"^\s*<task-notification", PromptKind::TaskNotification),
     (r"^\s*\[SYSTEM NOTIFICATION", PromptKind::BackgroundEvent),
+    (
+        r"^\s*\[Cross-session idle notice\]",
+        PromptKind::BackgroundEvent,
+    ),
     (r"^\s*Tool loaded\.\s*\z", PromptKind::ToolLoaded),
     (r"^\s*Stop hook feedback:", PromptKind::HookFeedback),
     (

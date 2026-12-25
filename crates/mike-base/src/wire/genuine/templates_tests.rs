@@ -20,7 +20,7 @@ fn live(text: &str, last_user_message: &str, author: &str, has_agent_id: bool) -
     })
 }
 
-const POSITIVES: [(&str, PromptKind); 27] = [
+const POSITIVES: [(&str, PromptKind); 28] = [
     (
         "[SUGGESTION MODE: Suggest what the user might naturally type next into Claude Code.]",
         PromptKind::AnalysisProbe,
@@ -68,6 +68,10 @@ const POSITIVES: [(&str, PromptKind); 27] = [
         "[SYSTEM NOTIFICATION - NOT USER INPUT] task ended",
         PromptKind::BackgroundEvent,
     ),
+    (
+        "[Cross-session idle notice] \"uds:/run/user/1000/cc-socks/3.sock\", which you asked to be notified about, is idle now",
+        PromptKind::BackgroundEvent,
+    ),
     ("Tool loaded.\n", PromptKind::ToolLoaded),
     (
         "Stop hook feedback:\nack the mail",
@@ -108,7 +112,7 @@ const MORE_POSITIVES: [(&str, PromptKind); 7] = [
     ),
 ];
 
-const NEGATIVES: [&str; 20] = [
+const NEGATIVES: [&str; 21] = [
     "please tell me what another Claude session sent",
     "the teammate-message tag is documented here",
     "we saw 3 prior loop wakeups found earlier",
@@ -123,6 +127,7 @@ const NEGATIVES: [&str; 20] = [
     "please add a seat to the table",
     "see the task-notification docs",
     "the SYSTEM NOTIFICATION docs",
+    "what is a [Cross-session idle notice]?",
     "Tool loaded. and then more text",
     "the stop hook feedback docs",
     "this session was continued",
