@@ -28,7 +28,8 @@
 			.getBoundingClientRect();
 		await expect(nav.width).toBe(260);
 		await expect(page.left).toBe(nav.right);
-		await expect(page.right).toBe(document.documentElement.clientWidth);
+		// The body scrolls, so its width leaves out the scrollbar where one takes room.
+		await expect(page.right).toBe(document.body.clientWidth);
 	}
 </script>
 

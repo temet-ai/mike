@@ -471,6 +471,8 @@
 
 	const SCALE_WORKER_COUNT = 32;
 	const scaleRecoveryRecovered = { current: false };
+	/** The recovered answer waits for this, so the story can see the page load. */
+	let recoveredAnswer = Promise.resolve();
 
 	function buildScaleWorkers(
 		sessionId: string,
@@ -502,6 +504,7 @@
 
 	function buildScaleRecoveryFlowFetchPage(sessionId: string): FetchSessionFlowPage {
 		return async ({ component }) => {
+			if (scaleRecoveryRecovered.current) await recoveredAnswer;
 			const primary = component === 'requests';
 			const workerCount = scaleRecoveryRecovered.current
 				? SCALE_WORKER_COUNT + 1
@@ -871,11 +874,14 @@
 		adapter.observeConnectionState(stream.state);
 		await expect(canvas.getByText('Loading flow data…')).not.toBeVisible();
 
+		let answer = (): void => {};
+		recoveredAnswer = new Promise((resolve) => (answer = resolve));
 		scaleRecoveryRecovered.current = true;
 		stream.state = 'connected';
 		adapter.observeConnectionState(stream.state);
 
 		await waitFor(() => expect(canvas.getByText('Loading flow data…')).toBeVisible());
+		answer();
 		await waitFor(() =>
 			expect(canvas.getAllByRole('button', { name: /^Inspect Worker \d+/ })).toHaveLength(
 				SCALE_WORKER_COUNT + 1
