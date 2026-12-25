@@ -66,6 +66,9 @@ pub(crate) async fn get_response_body(
     Path(id): Path<u64>,
     Query(params): Query<BodyPointerParams>,
 ) -> Response {
+    if held_request(&state, id).await.is_some() {
+        return pending_response_error();
+    }
     let body = match load_response_body_from_db(&state, id).await {
         Ok(Some(hit)) => hit,
         Ok(None) => return StatusCode::NOT_FOUND.into_response(),
