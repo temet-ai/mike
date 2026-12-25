@@ -63,6 +63,8 @@
 	}
 
 	const INITIAL_ROW_BUDGET = 16;
+	/** How tall the shorter of two columns has to be, as a part of the taller one. */
+	const EVEN_COLUMNS = 0.6;
 
 	let { files, loading = false, error = null, onRetry }: Props = $props();
 	let expansion = new SvelteMap<string, boolean>();
@@ -233,13 +235,14 @@
 	}
 
 	/**
-	 * Where the second column starts, so that both are as even as they can be when the card opens. It
-	 * goes by how the card opens and not by what is open now: a folder never changes column.
+	 * Where the second column starts, so that both are as even as they can be when the card opens, or
+	 * null when one would still be much shorter and leave a hole. It goes by how the card opens and
+	 * not by what is open now: a folder never changes column.
 	 */
 	function secondColumnStart(
 		folders: readonly DirectoryNode[],
 		opening: ReadonlyMap<string, boolean>
-	): number {
+	): number | null {
 		const heights = folders.map((folder) => openingRows(folder, opening));
 		const total = heights.reduce((sum, height) => sum + height, 0);
 		let best = 1;
@@ -253,7 +256,7 @@
 				best = start;
 			}
 		}
-		return best;
+		return total - tallest >= EVEN_COLUMNS * tallest ? best : null;
 	}
 
 	function layOutTree(
@@ -265,14 +268,18 @@
 		const trunk = only?.kind === 'directory' ? only : null;
 		const branches = trunk ? trunk.children : nodes;
 		const folders = branches.filter((node): node is DirectoryNode => node.kind === 'directory');
-		if (folders.length < 2 || (trunk && collapsed.has(trunk.path))) {
+		const start = secondColumnStart(folders, opening);
+		if (start === null || (trunk && collapsed.has(trunk.path))) {
 			return { trunk: flattenVisibleTree(nodes, collapsed), columns: [], rest: [] };
 		}
 
 		const depth = trunk ? 1 : 0;
 		const separator: SeparatorRow = { kind: 'separator', depth };
-		const start = secondColumnStart(folders, opening);
-		const first = flattenVisibleTree(folders.slice(0, start), collapsed, depth);
+		const first = flattenVisibleTree(
+			folders.filter((_, i) => i < start),
+			collapsed,
+			depth
+		);
 		const second = flattenVisibleTree(folders.slice(start), collapsed, depth);
 		const files = branches.filter((node) => node.kind === 'file');
 		if (first[0]?.kind === 'directory') first[0].connectsBefore = trunk !== null;

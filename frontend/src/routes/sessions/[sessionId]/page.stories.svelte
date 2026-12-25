@@ -592,7 +592,10 @@
 		['Mailbox', 'WorkerCard is ready for the workers page']
 	];
 
-	const AGENTS_DETAIL = buildDetail(DEFAULT_REQUESTS, {
+	/** The same requests without the agents' own, so no agent's model is known. */
+	const WITHOUT_AGENT_MODELS = DEFAULT_REQUESTS.filter((r) => r.turn_origin !== 'subagent');
+
+	const AGENTS_DETAIL = buildDetail(WITHOUT_AGENT_MODELS, {
 		summary: buildSummary({ request_count: 279 }),
 		total_requests: 279
 	});
@@ -606,6 +609,10 @@
 			expect(agentsPanel(canvasElement)?.querySelectorAll('.s-dispatch-link')).toHaveLength(count)
 		);
 		const panel = agentsPanel(canvasElement)!;
+		const cells = panel.querySelectorAll('.s-agent-model').length;
+		const unknown = panel.querySelectorAll('.s-agent-model-unknown').length;
+		// Where no agent's model is known, no column of dashes stands in for it.
+		await expect(cells === 0 || unknown < cells).toBe(true);
 		const ends = Array.from(panel.querySelectorAll('.s-dispatch-item'), (item) =>
 			Math.round(item.getBoundingClientRect().bottom)
 		);
@@ -940,7 +947,7 @@
 	}}
 	loaders={[
 		async () => {
-			stubSession(DEFAULT_REQUESTS, buildSummary({ request_count: 279 }), 40);
+			stubSession(WITHOUT_AGENT_MODELS, buildSummary({ request_count: 279 }), 40);
 			return {};
 		}
 	]}
@@ -956,6 +963,7 @@
 	}}
 	play={async ({ canvasElement }) => {
 		await expectAgents(canvasElement, 40);
+		await expect(agentsPanel(canvasElement)!.querySelector('.s-agent-model')).toBeNull();
 		const last = Array.from(canvasElement.querySelectorAll<HTMLElement>('.s-dispatch-link')).at(
 			-1
 		)!;

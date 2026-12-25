@@ -197,6 +197,7 @@
 			agentGroups: agentGroups.length
 		})
 	);
+	const knowsAgentModel = $derived(agentGroups.some((group) => group.model));
 	const totalDispatches = $derived(agentGroups.reduce((n, g) => n + g.events.length, 0));
 
 	$effect(() => {
@@ -367,7 +368,7 @@
 								{:else}
 									{#each agentGroups as group (group.subagentType)}
 										{@const fgVar = agentFgVar(group.subagentType)}
-										<div class="s-agent-group">
+										<div class="s-agent-group" class:s-agent-group--model={knowsAgentModel}>
 											<div class="s-agent-type-row">
 												<span class="s-agent-type" style:color={fgVar ?? ''}>
 													{group.subagentType}
@@ -378,7 +379,7 @@
 												</span>
 												{#if group.model}
 													<span class="s-agent-model">{group.model}</span>
-												{:else}
+												{:else if knowsAgentModel}
 													<span
 														class="s-agent-model s-agent-model-unknown"
 														title="Model unavailable — no subagent request matched this persona label"
@@ -387,7 +388,10 @@
 													</span>
 												{/if}
 											</div>
-											<div class="s-dispatch-list">
+											<div
+												class="s-dispatch-list"
+												class:s-dispatch-list--many={group.events.length > 1}
+											>
 												{#each group.events as event, di (di)}
 													<div class="s-dispatch-item">
 														<a
@@ -650,12 +654,15 @@
 		margin-bottom: 6px;
 	}
 	@media (min-width: 860px) {
-		/* One line per agent type: its name, count and model, then its dispatches. */
+		/* One line per agent type: its name, count, model where one is known, then its dispatches. */
 		.s-agent-group {
 			display: grid;
-			grid-template-columns: 10.5rem 5.5rem 7.5rem minmax(0, 1fr);
+			grid-template-columns: 10.5rem 5.5rem minmax(0, 1fr);
 			column-gap: var(--space-3);
 			align-items: baseline;
+		}
+		.s-agent-group--model {
+			grid-template-columns: 10.5rem 5.5rem 7.5rem minmax(0, 1fr);
 		}
 		.s-agent-type-row {
 			display: contents;
@@ -686,7 +693,7 @@
 		color: var(--text-faint);
 		font-style: italic;
 	}
-	.s-dispatch-list {
+	.s-dispatch-list--many {
 		columns: 20rem;
 		column-gap: var(--space-4);
 	}
