@@ -56,7 +56,7 @@ metrics-exporter-prometheus = { version = "0.18", default-features = false }
 regex = "1"
 reqwest = { workspace = true }
 rustix = { version = "1.1.6", features = ["process", "fs"] }
-nix = { version = "0.32", default-features = false, features = ["resource", "user"] }
+nix = { version = "0.32", default-features = false, features = ["fs", "resource", "user"] }
 secrecy = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

@@ -66,13 +66,7 @@ fn read_path_that_leaves_the_root_is_outside() -> anyhow::Result<()> {
 fn read_what_is_not_a_regular_file_is_refused_without_waiting() -> anyhow::Result<()> {
     let at = fixture()?;
     let pipe = at.root.join("pipe");
-    rustix::fs::mknodat(
-        rustix::fs::CWD,
-        &pipe,
-        rustix::fs::FileType::Fifo,
-        Mode::from_raw_mode(0o600),
-        0,
-    )?;
+    crate::test_paths::make_pipe(&pipe)?;
     for path in ["docs", "pipe"] {
         let read = read(&at.root, wanted(path), 100);
         assert!(

@@ -309,7 +309,6 @@ fn the_operators_own_skills_folder_may_be_a_link() -> anyhow::Result<()> {
 #[test]
 fn a_generated_file_that_became_a_link_is_replaced_and_a_pipe_is_a_conflict() -> anyhow::Result<()>
 {
-    use rustix::fs::{CWD, FileType, Mode, mknodat};
     let dir = tempfile::tempdir()?;
     let state = dir.path().join("home/.local/state/promotion");
     let checkout = dir.path().join("checkout");
@@ -324,7 +323,7 @@ fn a_generated_file_that_became_a_link_is_replaced_and_a_pipe_is_a_conflict() ->
     std::os::unix::fs::symlink(&kept, &linked)?;
     for pipe in &pipes {
         fs::create_dir_all(pipe.parent().unwrap_or(&checkout))?;
-        mknodat(CWD, pipe, FileType::Fifo, Mode::from_raw_mode(0o600), 0)?;
+        crate::test_paths::make_pipe(pipe)?;
     }
     let desired: BTreeMap<String, String> = [&linked, &pipes[0]]
         .map(|path| (path.display().to_string(), "body".to_owned()))
