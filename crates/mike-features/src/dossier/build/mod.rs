@@ -144,13 +144,13 @@ pub async fn classify_stage(
     now: DateTime<Utc>,
     execute: bool,
 ) -> Result<ClassifyOutcome, PersistError> {
-    let mut reread = classify_step::start_classes(
-        &persist
-            .dossier()
-            .load_operator_prompts_typed_in_loops(session_ids, CLASSIFIER_VERSION)
-            .await?,
-    );
+    let typed_in_loops = persist
+        .dossier()
+        .load_operator_prompts_typed_in_loops(session_ids, CLASSIFIER_VERSION)
+        .await?;
+    let mut reread = classify_step::start_classes(&typed_in_loops);
     let classified = if execute {
+        classify_step::relabel(persist, &typed_in_loops).await?;
         classify_step::ensure_classifications(persist, session_ids).await?
     } else {
         let pending = persist

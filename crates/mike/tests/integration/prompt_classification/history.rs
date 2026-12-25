@@ -190,6 +190,12 @@ async fn dossier_backfill_moves_program_prompts_off_the_operator() -> anyhow::Re
     assert_eq!(kind_of(&f, 9001).await?.as_deref(), Some("launcher-prompt"));
     assert_eq!(kind_of(&f, 9010).await?.as_deref(), Some("launcher-prompt"));
     assert_eq!(kind_of(&f, 9011).await?.as_deref(), Some("operator"));
+    assert_eq!(kind_of(&f, 9012).await?.as_deref(), Some("launcher-prompt"));
+    assert_eq!(kind_of(&f, 9013).await?.as_deref(), Some("operator"));
+    assert_eq!(
+        kind_of(&f, 9015).await?.as_deref(),
+        Some("teammate-message")
+    );
 
     let again = run_backfill(&f.handle, &backfill(&f, true), |_| {}).await?;
     assert_eq!((again.classified, again.opened_by_filled), (0, 0));

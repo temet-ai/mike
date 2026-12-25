@@ -47,6 +47,19 @@ fn reclassify_row(prompt: &PromptToClassify) -> ReclassifyRow {
     }
 }
 
+pub async fn relabel(
+    persist: &PersistHandle,
+    prompts: &[PromptToClassify],
+) -> Result<(), PersistError> {
+    let rows: Vec<ReclassifyRow> = prompts
+        .iter()
+        .map(reclassify_row)
+        .filter(|row| row.kind != PromptKind::Empty.stored_code())
+        .collect();
+    persist.reclassify_batch(&rows).await?;
+    Ok(())
+}
+
 pub async fn ensure_classifications(
     persist: &PersistHandle,
     session_ids: &[i64],
