@@ -3657,7 +3657,7 @@ of the shared settings tables. A running mike records the generation it has load
 - `recall_topics`: `trg_recall_topics_generation_ins`/`_upd`/`_del` on `memory.recall_topics` (once per statement that changed rows)
 - `filter_rules`: `trg_rules_generation_ins`/`_del` (once per statement that changed rows) and `trg_rules_generation_upd` (per row that changed) on `rules.rules`
 - `settings_in_force`: `trg_settings_in_force_generation`/`_upd` on `config.settings` (insert, delete, a change of `key` or `value`), `trg_machine_settings_in_force_generation`/`_upd` on `config.machine_settings` (insert, delete, a change of `machine_uuid`, `key` or `value`), `trg_feature_toggles_in_force_generation`/`_upd` on `config.feature_toggles` (insert, delete, a change of `key`, `enabled` or `operator_set`); migrations `20261211100007` to `20261211100009`. An equal-value upsert moves `updated_at` and bumps nothing
-- `thread_card_sources`: `trg_thread_card_candidates_card_sources` on `work.thread_card_candidates` (insert or delete, once per statement), `trg_threads_card_sources`/`_upd` on `work.threads` (any change), `trg_thread_state_card_sources`/`_upd` on `work.thread_state` (the state fields, `files` and `updated_at`; not the embedding columns), `trg_thread_log_card_sources`/`_upd` on `work.thread_log` (any change), `trg_thread_sessions_card_sources`/`_upd` on `work.thread_sessions` (insert, delete, a change of `contribution`; not `last_seen_at`)
+- `thread_card_sources`: `trg_thread_card_candidates_card_sources` on `work.thread_card_candidates` (insert or delete, once per statement), `trg_threads_card_sources`/`_upd` on `work.threads` (any change), `trg_thread_state_card_sources`/`_upd` on `work.thread_state` (the state fields, `files` and `updated_at`), `trg_thread_log_card_sources`/`_upd` on `work.thread_log` (any change), `trg_thread_sessions_card_sources`/`_upd` on `work.thread_sessions` (insert, delete, a change of `contribution`; not `last_seen_at`)
 
 The same migration adds `idx_lessons_expires_at` on `memory.lessons (expires_at) WHERE expires_at IS NOT NULL`
 for the expiry count.
@@ -7469,8 +7469,7 @@ and never appended to; the state it replaces moves to `work.thread_log` first as
 `state-replaced` entry. `thread_id` is the primary key, so one row per thread is a structural fact.
 `tldr` is the injected unit and is length-bounded on purpose: the hook this replaces died of
 unbounded accumulation. Its text is embedded with its thread as the knowledge kind `work_thread`
-(`memory.knowledge_body_work_thread_v`). The table's own embedding columns were never filled:
-`20261231228000` dropped their index, and nothing in this build reads or writes them.
+(`memory.knowledge_body_work_thread_v`); the table holds no vector of its own.
 
 | Column | Type | Purpose |
 |---|---|---|
@@ -7480,7 +7479,6 @@ unbounded accumulation. Its text is embedded with its thread as the knowledge ki
 | `blockers` | `TEXT NOT NULL DEFAULT ''` | |
 | `open_questions` | `TEXT NOT NULL DEFAULT ''` | |
 | `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
-| `embedding`, `embedding_model`, `embedded_at` | `vector(768)`, `TEXT`, `TIMESTAMPTZ`, all NULL | Always NULL. Kept only for builds from before `20261231228000`, which set them to NULL on a checkpoint; a follow-up drops them once every machine runs a newer build |
 | `tldr` | `TEXT NOT NULL DEFAULT ''` | The short summary a session reads to decide whether the thread is its business; CHECK `length(tldr) <= 600` |
 | `source_updated_at` | `TIMESTAMPTZ NULL` | Always NULL now: every writer clears it |
 | `decisions` | `TEXT NOT NULL DEFAULT ''` | Decisions in force, replaced whole like the other fields (`20261022120000`) |
@@ -7488,7 +7486,6 @@ unbounded accumulation. Its text is embedded with its thread as the knowledge ki
 | `search_tsv` | `TSVECTOR GENERATED ALWAYS AS (to_tsvector('english', tldr \|\| E'\n' \|\| where_we_are \|\| E'\n' \|\| next_up \|\| E'\n' \|\| blockers \|\| E'\n' \|\| open_questions \|\| E'\n' \|\| decisions)) STORED` | Each part wrapped in `COALESCE(.., '')`; read by `project_knowledge/search.sql` together with `work.threads.search_tsv` (`20261110110000_knowledge_search_stored_text.sql`) |
 
 **Constraints:**
-- `thread_state_embedding_consistent`: `embedding`, `embedded_at` and `embedding_model` all NULL or all non-NULL
 - `thread_state_tldr_bounded`: `length(tldr) <= 600`
 
 ---
@@ -7508,11 +7505,9 @@ import. `20261111170900_work_threads_cleanup.sql` copied every row of the retire
 | `source_path` | `TEXT NULL` | The worklog the criteria were read from; NULL for a thread created in mike (NOT NULL dropped by `20261022120000`) |
 | `parsed_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
 | `parse_error` | `TEXT NULL` | Non-NULL when the worklog was read but no acceptance-criteria block could be extracted |
-| `embedding`, `embedding_model`, `embedded_at` | `vector(768)`, `TEXT`, `TIMESTAMPTZ`, all NULL | Always NULL, kept for older builds like those of `work.thread_state` |
 
 **Constraints:**
 - `thread_acceptance_criteria_has_text_or_error`: `criteria_text IS NOT NULL OR parse_error IS NOT NULL`
-- `thread_acceptance_criteria_embedding_consistent`: `embedding`, `embedded_at` and `embedding_model` all NULL or all non-NULL
 
 ---
 
