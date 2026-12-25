@@ -298,6 +298,150 @@ async fn rerank_passages_for_a_turn_returns_its_chunk_nearest_the_query() -> any
     close(seeded).await
 }
 
+async fn found_behind_nearer_documents(
+    kind: &str,
+    nearer: i32,
+    nearest_first: bool,
+) -> anyhow::Result<(Vec<String>, String)> {
+    let seeded = seeded().await?;
+    embed_chunks(&seeded, MODEL, &[("a long document", 0)]).await?;
+    let pool = seeded.handle.pool();
+    sqlx::query(
+        "INSERT INTO memory.knowledge_embedding_chunks (state_id, ordinal, body, embedding)
+         SELECT c.state_id, g.n, c.body, c.embedding
+           FROM memory.knowledge_embedding_chunks c, generate_series(1, $1) AS g(n)",
+    )
+    .bind(nearer - 1)
+    .execute(pool)
+    .await?;
+    let project: i64 = sqlx::query_scalar(
+        "SELECT project_id FROM memory.knowledge_embedding_state WHERE reference = $1",
+    )
+    .bind(&seeded.reference)
+    .fetch_one(pool)
+    .await?;
+    let expected = match kind {
+        "memory" => embedded_memory(&seeded).await?,
+        _ => embedded_note(pool, project).await?,
+    };
+    let (literal, _, _) = query_vector(0, MODEL);
+    let mut tx = pool.begin().await?;
+    sqlx::query("SET LOCAL enable_sort = off")
+        .execute(&mut *tx)
+        .await?;
+    let hits = super::semantic_hits::semantic_hits(
+        &mut tx,
+        super::semantic_hits::SemanticAsk {
+            project_id: project,
+            literal: &literal,
+            model_keys: &[MODEL.to_owned()],
+            model_name: "embedder",
+            cut: [0.5, 0.5],
+            nearest_first,
+            caller: None,
+            kinds: Some(&[kind.to_owned()]),
+        },
+    )
+    .await?;
+    tx.rollback().await?;
+    close(seeded).await?;
+    Ok((hits.references, expected))
+}
+
+async fn embedded_note(pool: &sqlx::PgPool, project: i64) -> anyhow::Result<String> {
+    let session: i64 = sqlx::query_scalar(
+        "INSERT INTO sessions.sessions (session_uuid, project_id, first_seen, last_seen)
+         VALUES ($1, $2, now(), now()) RETURNING id",
+    )
+    .bind(Uuid::new_v4())
+    .bind(project)
+    .fetch_one(pool)
+    .await?;
+    let note: i64 = sqlx::query_scalar(
+        "INSERT INTO workspace.session_notes (session_id, title) VALUES ($1, 'warm') RETURNING id",
+    )
+    .bind(session)
+    .fetch_one(pool)
+    .await?;
+    embed_close_by(pool, "note", note).await
+}
+
+async fn embedded_memory(seeded: &Seeded) -> anyhow::Result<String> {
+    let pool = seeded.handle.pool();
+    let location_uuid: Uuid = sqlx::query_scalar(
+        "SELECT location_uuid FROM memory.knowledge_sources WHERE name = 'artifacts'",
+    )
+    .fetch_one(pool)
+    .await?;
+    let knowledge = seeded.handle.knowledge();
+    let source = knowledge
+        .register_knowledge_source(&SourceInput {
+            location_uuid,
+            name: "claude-memory".into(),
+            root_path: "/work/memory".into(),
+        })
+        .await?;
+    let source_uuid: Uuid = serde_json::from_value(source["source_uuid"].clone())?;
+    let scan = ScanInput {
+        generation: 0,
+        documents: vec![document("Keep the cache warm", "accepted")],
+    };
+    knowledge.ingest_knowledge_scan(source_uuid, &scan).await?;
+    let revision: i64 = sqlx::query_scalar(
+        "SELECT current_revision FROM memory.knowledge_documents WHERE source_uuid = $1",
+    )
+    .bind(source_uuid)
+    .fetch_one(pool)
+    .await?;
+    embed_close_by(pool, "artifact", revision).await
+}
+
+async fn embed_close_by(pool: &sqlx::PgPool, kind: &str, id: i64) -> anyhow::Result<String> {
+    let mut close_by = axis(0);
+    close_by[1] = 0.5;
+    let reference = sqlx::query_scalar(
+        "WITH state AS (
+             INSERT INTO memory.knowledge_embedding_state
+                 (source_kind, source_id, model_key, completed_at)
+             VALUES ($1, $2, $3, now()) RETURNING id, reference
+         ), chunk AS (
+             INSERT INTO memory.knowledge_embedding_chunks (state_id, ordinal, body, embedding)
+             SELECT id, 0, 'warm', $4::text::public.vector FROM state)
+         SELECT reference FROM state",
+    )
+    .bind(kind)
+    .bind(id)
+    .bind(MODEL)
+    .bind(vector_to_text_literal(&close_by))
+    .fetch_one(pool)
+    .await?;
+    Ok(reference)
+}
+
+#[tokio::test]
+async fn semantic_hits_of_one_kind_are_found_behind_200_nearer_chunks_of_another()
+-> anyhow::Result<()> {
+    let (found, note) = found_behind_nearer_documents("note", 200, false).await?;
+    assert_eq!(found, vec![note]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn semantic_hits_of_one_kind_are_found_behind_1000_nearer_chunks_of_another_nearest_first()
+-> anyhow::Result<()> {
+    let (found, note) = found_behind_nearer_documents("note", 1000, true).await?;
+    assert_eq!(found, vec![note]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn semantic_hits_of_a_memory_are_found_behind_200_nearer_chunks_of_other_documents()
+-> anyhow::Result<()> {
+    let (found, memory) = found_behind_nearer_documents("memory", 200, false).await?;
+    assert_eq!(found, vec![memory]);
+    Ok(())
+}
+
 async fn embedded_thread(handle: &PersistHandle, body: &str) -> anyhow::Result<i64> {
     let project = seed_project(handle.pool(), &format!("/passages/{}", Uuid::new_v4())).await?;
     let thread: i64 = sqlx::query_scalar(
