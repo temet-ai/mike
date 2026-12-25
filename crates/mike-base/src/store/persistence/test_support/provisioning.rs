@@ -33,7 +33,22 @@ const SWEEP_NAME_PREFIX: &str = "claude_proxy_test_";
 
 const TEMPLATE_NAME_PREFIX: &str = "claude_proxy_test_template_";
 
-const RUN_NAME_PREFIX: &str = "claude_proxy_test_suite_";
+#[derive(Debug, Clone, Copy)]
+struct RunNames<'a> {
+    shared: &'a str,
+    of_run: &'a str,
+}
+
+const RUN_NAMES: RunNames<'static> = RunNames {
+    shared: "claude_proxy_test_suite_",
+    of_run: "claude_proxy_test_of_run_",
+};
+
+impl RunNames<'_> {
+    fn cover(self, database: &str) -> bool {
+        database.starts_with(self.shared) || database.starts_with(self.of_run)
+    }
+}
 
 const RUN_ALIVE_KEY: i32 = 0x7275_6e73;
 
@@ -215,13 +230,26 @@ pub fn run_db_name() -> String {
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
         .collect();
-    format!("{RUN_NAME_PREFIX}{sanitised}")
+    format!("{}{sanitised}", RUN_NAMES.shared)
 }
 
-pub async fn mark_run_alive(admin: &mut PgConnection, run_db: &str) -> anyhow::Result<()> {
-    let mark = format!("SELECT pg_advisory_lock_shared({RUN_ALIVE_KEY}, hashtext('{run_db}'))");
-    admin.execute(AssertSqlSafe(mark)).await?;
-    Ok(())
+pub async fn mark_run_alive(admin: &mut PgConnection, run_db: &str) -> anyhow::Result<RunKey> {
+    let mark = format!(
+        "SELECT hashtext('{run_db}'),
+                pg_advisory_lock_shared({RUN_ALIVE_KEY}, hashtext('{run_db}'))"
+    );
+    let marked = sqlx::raw_sql(AssertSqlSafe(mark)).fetch_one(admin).await?;
+    Ok(RunKey(marked.try_get(0)?))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RunKey(i32);
+
+impl RunKey {
+    pub fn database_name(self) -> String {
+        let unique = Uuid::new_v4().as_u64_pair().0;
+        format!("{}{:08x}_{unique:016x}", RUN_NAMES.of_run, self.0)
+    }
 }
 
 pub async fn ensure_run_db(
@@ -252,7 +280,7 @@ async fn create_run_db(
     if database_exists(admin, run_db).await? {
         return Ok(());
     }
-    sweep_finished_runs(admin, RUN_NAME_PREFIX, run_db).await?;
+    sweep_finished_runs(admin, RUN_NAMES, run_db).await?;
     sweep_orphan_test_dbs(admin, run_db).await?;
     sweep_stale_templates(
         admin,
@@ -266,31 +294,39 @@ async fn create_run_db(
 
 async fn sweep_finished_runs(
     admin: &mut PgConnection,
-    name_prefix: &str,
+    names: RunNames<'_>,
     keep_run_db: &str,
 ) -> anyhow::Result<()> {
-    let runs: Vec<String> = sqlx::query_scalar(
-        "SELECT datname::text FROM pg_database WHERE starts_with(datname, $1) AND datname <> $2",
+    let databases: Vec<(String, i32)> = sqlx::query_as(
+        "SELECT datname, run
+           FROM (SELECT datname::text,
+                        CASE WHEN starts_with(datname, $1) THEN hashtext(datname::text)
+                             WHEN datname ~ ('^' || $2 || '[0-9a-f]{8}_')
+                             THEN ('x' || substr(datname, length($2) + 1, 8))::bit(32)::int4
+                        END AS run
+                   FROM pg_database) named
+          WHERE run <> hashtext($3)",
     )
-    .bind(name_prefix)
+    .bind(names.shared)
+    .bind(names.of_run)
     .bind(keep_run_db)
     .fetch_all(&mut *admin)
     .await?;
-    for run in runs {
-        let finished: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock($1, hashtext($2))")
+    for (database, run) in databases {
+        let finished: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock($1, $2)")
             .bind(RUN_ALIVE_KEY)
-            .bind(&run)
+            .bind(run)
             .fetch_one(&mut *admin)
             .await?;
         if finished {
             let _ = admin
                 .execute(AssertSqlSafe(format!(
-                    "DROP DATABASE IF EXISTS \"{run}\" WITH (FORCE)"
+                    "DROP DATABASE IF EXISTS \"{database}\" WITH (FORCE)"
                 )))
                 .await;
-            sqlx::query("SELECT pg_advisory_unlock($1, hashtext($2))")
+            sqlx::query("SELECT pg_advisory_unlock($1, $2)")
                 .bind(RUN_ALIVE_KEY)
-                .bind(&run)
+                .bind(run)
                 .execute(&mut *admin)
                 .await?;
         }
@@ -322,7 +358,7 @@ async fn sweep_orphans(
     )
     .fetch_all(&mut *admin)
     .await?;
-    orphans.retain(|name| !name.starts_with(RUN_NAME_PREFIX));
+    orphans.retain(|name| !RUN_NAMES.cover(name));
     drop_databases(admin, orphans).await;
     Ok(())
 }

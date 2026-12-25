@@ -305,7 +305,7 @@ Unit tests live beside the code in `src/`. `.config/nextest.toml` partitions the
 
 **Migrations.** `store/persistence/migrations.rs` embeds `store/persistence/migrations/` with `sqlx::migrate!`. Only `mike serve` applies them; other subcommands refuse to run while the migration ledger differs from the binary. The proxy never runs against an unmigrated schema.
 
-**Test database.** DB-backed tests provision ephemeral databases (`claude_proxy_test_<uuid>`) on the Postgres that `MIKE_TEST_ADMIN_URL` names; `scripts/test-db/` starts a throwaway container for it (`mike-test-pg` on `127.0.0.1:6667`). Tests never touch the capture database.
+**Test database.** DB-backed tests provision ephemeral databases (`claude_proxy_test_of_run_<run>_<id>`) on the Postgres that `MIKE_TEST_ADMIN_URL` names; `scripts/test-db/` starts a throwaway container for it (`mike-test-pg` on `127.0.0.1:6667`). Tests never touch the capture database.
 
 **Test DB isolation.** Use `TestDb` from `crates/mike-base/src/store/persistence/test_support/`. `TestDb::acquire` hands out a shared database: own your rows with unique ids, and do not assert global counts, truncate tables or issue unscoped deletes. Use `TestDb::acquire_isolated` when a test needs an empty private database, and call `handle.cleanup().await`.
 

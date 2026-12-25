@@ -9,6 +9,7 @@ use uuid::Uuid;
 use crate::store::persistence::wright::{Inserted, NewInvestigation};
 
 pub(crate) mod admission;
+mod attended;
 pub(crate) mod brief;
 pub(crate) mod compare;
 pub(crate) mod context;
@@ -64,6 +65,7 @@ mod test_support;
 #[cfg(test)]
 mod thread_tests;
 
+use attended::Attended;
 pub(crate) use context::EngineerContext;
 use conversation_file::Resume;
 use home::RunDir;
@@ -209,6 +211,7 @@ pub(crate) struct RunHandle {
     root: i32,
     relay: Option<RelayServer>,
     ctx: EngineerContext,
+    _attended: Attended,
 }
 
 #[derive(Debug, Clone)]
@@ -226,11 +229,19 @@ fn unavailable(e: impl std::fmt::Display) -> StartRefused {
     StartRefused::Unavailable(e.to_string())
 }
 
+#[derive(Debug)]
+struct Claimed {
+    id: i64,
+    deadline: DateTime<Utc>,
+    attended: Attended,
+}
+
 async fn claim(
     ctx: &EngineerContext,
     req: &RunRequest,
     session: Uuid,
-) -> Result<(i64, DateTime<Utc>), StartRefused> {
+) -> Result<Claimed, StartRefused> {
+    let attended = Attended::new(session);
     reconcile::reconcile(&ctx.persist, &ctx.machine)
         .await
         .map_err(unavailable)?;
@@ -250,7 +261,11 @@ async fn claim(
     match ctx.persist.web().insert_wright_run(&row).await {
         Ok(Inserted::Started {
             id, deadline_at, ..
-        }) => Ok((id, deadline_at)),
+        }) => Ok(Claimed {
+            id,
+            deadline: deadline_at,
+            attended,
+        }),
         Ok(Inserted::Busy) => Err(StartRefused::Busy),
         Ok(Inserted::DailyLimit { started, limit }) => {
             Err(StartRefused::DailyLimit { started, limit })
@@ -284,7 +299,11 @@ pub(crate) async fn start_run(
     }
     req.resume = conversation_file::choose(ctx, &req).await;
     let session = Uuid::new_v4();
-    let (id, deadline) = claim(ctx, &req, session).await?;
+    let Claimed {
+        id,
+        deadline,
+        attended,
+    } = claim(ctx, &req, session).await?;
     let dir = RunDir::new(&ctx.paths.runs, id);
     let start = launch::Start {
         id,
@@ -304,6 +323,7 @@ pub(crate) async fn start_run(
             root: launched.root,
             relay: Some(launched.relay),
             ctx: ctx.clone(),
+            _attended: attended,
         }),
         Err(reason) => {
             dir.remove_home();

@@ -16,6 +16,8 @@ pub const TEST_SERVER: Places = Places {
 
 const QUEUE: i32 = 0;
 
+const NOTICE_A_KILLED_TEST: (&str, &str) = ("client_connection_check_interval", "200ms");
+
 #[derive(Debug, Clone, Copy)]
 pub struct Places {
     pub key: i32,
@@ -25,7 +27,11 @@ pub struct Places {
 
 pub async fn connect_admin(admin_url: &str) -> anyhow::Result<PgConnection> {
     let options: PgConnectOptions = admin_url.parse()?;
-    Ok(options.application_name(&process_name()).connect().await?)
+    Ok(options
+        .application_name(&process_name())
+        .options([NOTICE_A_KILLED_TEST])
+        .connect()
+        .await?)
 }
 
 pub fn process_name() -> String {

@@ -1,8 +1,9 @@
 use crate::store::persistence::web_repo::WebPersist as _;
 use chrono::{DateTime, Duration, Utc};
+use uuid::Uuid;
 
 use super::context::Machine;
-use super::process;
+use super::{attended, process};
 use crate::store::persistence::wright::LiveRun;
 use crate::store::persistence::{PersistError, PersistHandle};
 
@@ -19,6 +20,7 @@ pub(crate) enum Verdict {
 pub(crate) struct Liveness {
     pub(crate) starter: fn(i32) -> bool,
     pub(crate) sandbox: fn(i32) -> bool,
+    pub(crate) attended: fn(Uuid) -> bool,
 }
 
 fn same_machine(row: &LiveRun, me: &Machine) -> bool {
@@ -53,14 +55,14 @@ fn elsewhere(row: &LiveRun, overdue: bool) -> Verdict {
 }
 
 fn starting(pid: i32, overdue: bool, alive: bool) -> Verdict {
-    if !alive {
-        return Verdict::Reconcile(format!(
-            "launch uncertain: mike process {pid} wrote the row and is gone before it recorded a sandbox; a sandbox cannot outlive it (--die-with-parent)"
-        ));
-    }
     if overdue {
         return Verdict::Reconcile(format!(
             "launch uncertain: mike process {pid} has not recorded a sandbox by the deadline and grace"
+        ));
+    }
+    if !alive {
+        return Verdict::Reconcile(format!(
+            "launch uncertain: mike process {pid} wrote the row and is gone, or gave the run up, before it recorded a sandbox"
         ));
     }
     Verdict::Keep
@@ -87,6 +89,9 @@ pub(crate) fn judge(row: &LiveRun, me: &Machine, now: DateTime<Utc>, live: &Live
     if !same_machine(row, me) {
         return elsewhere(row, overdue);
     }
+    if !overdue && (live.attended)(row.session_uuid) {
+        return Verdict::Keep;
+    }
     match (row.state.as_str(), row.pid) {
         (_, None) => Verdict::Reconcile(
             "launch uncertain: the row records no process, so whether a sandbox started is unknown"
@@ -97,9 +102,9 @@ pub(crate) fn judge(row: &LiveRun, me: &Machine, now: DateTime<Utc>, live: &Live
     }
 }
 
-pub(crate) fn mike_alive(pid: i32) -> bool {
+fn another_mike_alive(pid: i32) -> bool {
     if u32::try_from(pid).is_ok_and(|pid| pid == std::process::id()) {
-        return true;
+        return false;
     }
     let Ok(cmdline) = std::fs::read(format!("/proc/{pid}/cmdline")) else {
         return false;
@@ -126,8 +131,9 @@ pub(crate) async fn settle(persist: &PersistHandle, me: &Machine) -> Result<Sett
     let live = persist.web().live_wright_runs().await?;
     let now = Utc::now();
     let checks = Liveness {
-        starter: mike_alive,
+        starter: another_mike_alive,
         sandbox: process::bwrap_alive,
+        attended: attended::is_attended,
     };
     let mut ids = Vec::new();
     let mut reasons = Vec::new();
