@@ -121,6 +121,10 @@ fn classify_temet_work_openings_are_launcher() {
         "Your session ended and has been started again. You are still the reviewer of temet-work#391",
         "Review the pull request for textkit#3: List the helpers in the README.",
         "Round 97, stage tend. TemeT has closed what was finished.",
+        "Round 37, stage tend.\n\nTemeT has closed what was finished.",
+        "Refine temet-work#14: A GitLab code host. It is issue 14 of temet-ai/temet-work in its tracker.\nRead the issue",
+        "Work on sandbox#41: Add a note. It is issue 41 of temet-ai/temet-work-sandbox in its tracker.",
+        "GitHub issue temet-ai/mike#626: Session state\nhttps://github.com/temet-ai/mike/issues/626\n\nDawid said",
         "You are this issue's planner: you plan the work.",
         "You are this issue's planner. You plan the work, and you leave the code alone.",
         "You are one of the reviewers of this issue: a stage found it unclear.",
@@ -137,6 +141,8 @@ fn classify_temet_work_openings_are_launcher() {
         "You are this issue's author, so say why",
         "The author pushed it during this review, so read it again",
         "A new round of coffee on me",
+        "Work on mike#804: start with the tests",
+        "GitHub issue temet-ai/mike#626: is this still open?",
     ] {
         assert_eq!(typed(text), person(), "{text}");
     }

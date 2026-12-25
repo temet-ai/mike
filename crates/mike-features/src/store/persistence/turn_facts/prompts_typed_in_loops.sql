@@ -18,5 +18,6 @@ SELECT r.id AS request_id, r.session_id, r.human_prompt, r.last_user_message,
    AND NOT EXISTS (
        SELECT 1
          FROM prompt_kinds.classifications c
-        WHERE c.request_id = r.id)
+        WHERE c.request_id = r.id
+          AND c.classifier_version = $2)
  ORDER BY r.id

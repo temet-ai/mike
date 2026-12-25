@@ -147,7 +147,7 @@ pub async fn classify_stage(
     let mut reread = classify_step::start_classes(
         &persist
             .dossier()
-            .load_operator_prompts_typed_in_loops(session_ids)
+            .load_operator_prompts_typed_in_loops(session_ids, CLASSIFIER_VERSION)
             .await?,
     );
     let classified = if execute {

@@ -70,7 +70,7 @@ pub async fn classify_operator_prompts_typed_in_loops(
     let classified = ensure_classifications(persist, session_ids).await?;
     let unread = persist
         .dossier()
-        .load_operator_prompts_typed_in_loops(session_ids)
+        .load_operator_prompts_typed_in_loops(session_ids, CLASSIFIER_VERSION)
         .await?;
     let rows: Vec<ReclassifyRow> = unread.iter().map(reclassify_row).collect();
     let outcome = persist.reclassify_batch(&rows).await?;
