@@ -2,8 +2,69 @@
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import { userEvent, within, expect, waitFor } from 'storybook/test';
 	import { __setRetryDelaysForTesting, __resetRetryDelaysForTesting } from '$lib/api';
+	import type { FeatureDto } from '$lib/api/settings';
+	import type { FleetProjectWithCounts } from '$lib/fleet/types';
 	import { shellState } from '$lib/stores/shellState.svelte';
+	import { stubFetchJsonRouter, typed } from '$lib/test-support/storyFetchStubs';
+	import type { SessionSummary } from '$lib/types';
 	import CommandPaletteHarness from '../__harness__/CommandPaletteHarness.svelte';
+
+	function session(
+		id: string,
+		title: string,
+		folder: string,
+		requests: number,
+		prompt: string
+	): SessionSummary {
+		return {
+			id,
+			project: folder,
+			project_id: 1,
+			project_resolution: 'git',
+			cwd: folder,
+			first_seen: '2026-06-26T17:18:00Z',
+			last_seen: '2026-06-27T19:11:00Z',
+			request_count: requests,
+			models: ['claude-opus-4-8'],
+			last_status: 'Complete',
+			title,
+			originating_operator_prompt: prompt,
+			pinned: false
+		};
+	}
+
+	const SESSIONS: SessionSummary[] = [
+		session(
+			'f1c8a2d0-7b4e-4a90-b3c2-9d5e8a1f6c20',
+			'Reorganize settings nav and routes',
+			'/Users/vimes/projects/temet/temet-proxy',
+			279,
+			'Move the workers to a settings page of their own.'
+		),
+		session(
+			'3b7e9c14-52aa-4f0d-8c61-0e4d7a92b5f3',
+			'Search finds a session by its first prompt',
+			'/Users/vimes/projects/temet/temet-proxy',
+			64,
+			'Reorganize the search box so a session is found by what was asked.'
+		),
+		session(
+			'a90d41e6-1f38-4c75-9b2e-6c5f30d8e7a1',
+			'Publish the kit gallery',
+			'/Users/vimes/projects/temet/ask-kit',
+			112,
+			'Put every kit on one page with its install line.'
+		)
+	];
+
+	/** The sessions route as the server answers it: `search` matches a title or the session's own text. */
+	function sessionsFor(url: string): SessionSummary[] {
+		const search = new URL(url, 'http://localhost').searchParams.get('search')?.toLowerCase();
+		if (!search) return SESSIONS;
+		return SESSIONS.filter((s) =>
+			`${s.title} ${s.originating_operator_prompt}`.toLowerCase().includes(search)
+		);
+	}
 
 	const { Story } = defineMeta({
 		title: 'Shell/CommandPalette',
@@ -14,6 +75,17 @@
 
 <Story
 	name="Default"
+	loaders={[
+		async () => {
+			localStorage.clear();
+			stubFetchJsonRouter((_method, url) => {
+				if (url.includes('/api/sessions')) return typed<SessionSummary[]>(sessionsFor(url));
+				if (url.includes('/api/projects')) return typed<FleetProjectWithCounts[]>([]);
+				return typed<FeatureDto[]>([]);
+			});
+			return {};
+		}
+	]}
 	parameters={{
 		sveltekit_experimental: {
 			state: {
@@ -86,7 +158,17 @@
 		await body.findByRole('combobox');
 		await userEvent.keyboard('{Escape}');
 		await waitFor(() => expect(body.queryByRole('dialog')).not.toBeInTheDocument());
+
 		shellState.commandPaletteOpen = true;
-		await body.findByRole('combobox');
+		await userEvent.type(await body.findByRole('combobox'), 'reorganize');
+		const found = await body.findByRole('group', { name: 'Sessions · 2' });
+		await expect(
+			within(found).getByRole('option', { name: /Reorganize settings nav and routes/ })
+		).toBeVisible();
+		await expect(
+			within(found).getByRole('option', { name: /“reorganize” in the first prompt/ })
+		).toBeVisible();
+		await expect(body.queryByRole('alert')).not.toBeInTheDocument();
+		await expect(body.getByRole('dialog')).not.toHaveTextContent(/search failed/i);
 	}}
 />
