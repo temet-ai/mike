@@ -7,6 +7,8 @@ it with an optional note. It has no frame of its own: `DirectiveProposalsSection
 and the line and the room between two proposals.
 -->
 <script lang="ts">
+	import MarkdownText from '$lib/components/shared/MarkdownText.svelte';
+	import { scrollsItsText } from '$lib/scroll-utils';
 	import { untrack } from 'svelte';
 	import { Button } from '$lib/components/ui/button';
 	import * as Field from '$lib/components/ui/field';
@@ -108,7 +110,9 @@ and the line and the room between two proposals.
 			</p>
 			<AcceptChance {chance} show={showChance} />
 		</div>
-		<p class="dpc-text" data-proposal-text>{proposal.proposed_text}</p>
+		<div class="dpc-text" data-proposal-text {@attach scrollsItsText}>
+			<MarkdownText text={proposal.proposed_text} />
+		</div>
 
 		<Button
 			variant="outline"
@@ -123,7 +127,12 @@ and the line and the room between two proposals.
 			<ol class="dpc-evidence">
 				{#each detail.evidence as ev (ev.kind + ev.ref_id)}
 					<li class="dpc-evidence-item" data-evidence-ref={ev.ref_id}>
-						{ev.gone ? `${ev.kind} ${ev.ref_id} is gone` : (ev.message_text ?? '')}
+						{#if ev.gone}
+							{ev.kind}
+							{ev.ref_id} is gone
+						{:else}
+							<MarkdownText text={ev.message_text ?? ''} />
+						{/if}
 					</li>
 				{/each}
 			</ol>
@@ -186,14 +195,22 @@ and the line and the room between two proposals.
 		flex-direction: column;
 		gap: var(--space-3);
 	}
+	/* Some directives are pages long; they scroll here so the decision stays within reach. The last
+	   lines fade while there is more below, and come back with the focus, whose ring a mask would cut. */
 	.dpc-text {
-		margin: 0;
-		font-family: var(--font-display);
-		font-size: var(--text-lg);
-		font-weight: var(--weight-display);
-		color: var(--text-1);
-		white-space: pre-wrap;
-		overflow-wrap: anywhere;
+		max-block-size: 9.5lh;
+		overflow-y: auto;
+		scrollbar-width: thin;
+		scrollbar-color: var(--border-strong) transparent;
+		font-size: var(--text-sm);
+		line-height: 1.6;
+	}
+	.dpc-text:global([data-more]):not(:focus-visible) {
+		mask-image: linear-gradient(#000 calc(100% - 2lh), transparent);
+	}
+	.dpc-text:focus-visible {
+		outline: 2px solid var(--interactive-focus-ring);
+		outline-offset: 2px;
 	}
 	.dpc-evidence {
 		margin: 0;

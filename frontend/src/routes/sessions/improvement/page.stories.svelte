@@ -144,7 +144,7 @@
 		const directivesTab = canvas.getByRole('tab', { name: /Directives/ });
 		await expect(directivesTab).toHaveAttribute('aria-selected', 'true');
 		await expect(
-			await canvas.findByText(/Never run `scripts\/gate` in a working tree/)
+			await canvas.findByText('scripts/gate', { selector: '[data-proposal-text] code' })
 		).toBeVisible();
 
 		await userEvent.click(lessonsTab);

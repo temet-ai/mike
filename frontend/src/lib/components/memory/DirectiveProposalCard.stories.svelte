@@ -33,6 +33,15 @@
 		decision_note: null
 	};
 
+	const LONG_WITH_CODE: DirectiveProposal = {
+		...PROPOSAL,
+		id: 8,
+		proposed_text: `Wrap every build in \`flock /tmp/build.lock\` and run \`cargo fmt --check\` first.\n${'You said so again in this session.\n'.repeat(40)}`
+	};
+
+	const proposalText = (canvasElement: HTMLElement): HTMLElement =>
+		canvasElement.querySelector<HTMLElement>('[data-proposal-text]')!;
+
 	interface Sent {
 		method: string;
 		url: string;
@@ -64,9 +73,10 @@
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await expect(canvasElement.textContent).toContain('You confirmed this was already authorised');
-		await expect(canvasElement.querySelector('[data-proposal-text]')?.textContent).toBe(
-			PROPOSAL.proposed_text
-		);
+		const shown = proposalText(canvasElement);
+		await expect(shown.innerText.replace(/\n+/g, '\n')).toBe(PROPOSAL.proposed_text);
+		await expect(shown).not.toHaveAttribute('tabindex');
+		await expect(shown).not.toHaveAttribute('data-more');
 
 		// Approve, with the text edited first — exact method, path and body land at the API.
 		await userEvent.click(canvas.getByRole('button', { name: 'Approve' }));
@@ -108,6 +118,33 @@
 	{#snippet template()}
 		<div class="bg-[var(--surface-bg)] p-4">
 			<DirectiveProposalCard proposal={PROPOSAL} />
+		</div>
+	{/snippet}
+</Story>
+
+<Story
+	name="A long directive with code"
+	play={async ({ canvasElement }) => {
+		const shown = proposalText(canvasElement);
+		await expect([...shown.querySelectorAll('code')].map((c) => c.textContent)).toEqual([
+			'flock /tmp/build.lock',
+			'cargo fmt --check'
+		]);
+		await expect(shown.textContent).not.toContain('`');
+		// The text scrolls in its own box, so the decision stays within reach.
+		await expect(shown.scrollHeight).toBeGreaterThan(shown.clientHeight);
+		await expect(shown.getBoundingClientRect().height).toBeLessThan(260);
+		await expect(shown.tabIndex).toBe(0);
+		// The last lines fade until the end of the text is reached, so a cut text never looks complete.
+		await expect(getComputedStyle(shown).maskImage).toContain('linear-gradient');
+		shown.scrollTop = shown.scrollHeight;
+		await waitFor(() => expect(shown).not.toHaveAttribute('data-more'));
+		await expect(getComputedStyle(shown).maskImage).toBe('none');
+	}}
+>
+	{#snippet template()}
+		<div class="bg-[var(--surface-bg)] p-4">
+			<DirectiveProposalCard proposal={LONG_WITH_CODE} />
 		</div>
 	{/snippet}
 </Story>
