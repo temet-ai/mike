@@ -4,7 +4,9 @@
 	import type { WrightProblem, WrightRepair } from '$lib/api/wright';
 	import { Button } from '$lib/components/ui/button';
 	import Badge from '$lib/components/shared/Badge.svelte';
+	import InlineMarkdown from '$lib/components/shared/InlineMarkdown.svelte';
 	import LinkChipRow, { type LinkChip } from '$lib/components/shared/LinkChipRow.svelte';
+	import MarkdownText from '$lib/components/shared/MarkdownText.svelte';
 	import type { Feed } from '$lib/wright/feed';
 	import { observationsText } from '$lib/wright/causes';
 	import type { DetailFeed, ProblemDetailState, UndoStatus } from '$lib/wright/store.svelte';
@@ -113,18 +115,25 @@
 			})}
 			<article class="detail__card" id="finding-{f.id}">
 				<p class="detail__line">
-					<strong>{f.symptom}</strong>
+					<strong><InlineMarkdown text={f.symptom} /></strong>
 					<Badge variant={f.cause_established ? 'chip-active' : 'chip-muted'}>
 						{f.cause_established ? 'Cause established' : 'Cause not established'}
 					</Badge>
 				</p>
-				<p class="detail__text">Suspected: {f.suspected_cause}</p>
-				{#if f.confirmed_cause}<p class="detail__text">Confirmed: {f.confirmed_cause}</p>{/if}
 				<p class="detail__meta">
 					{humanise(f.kind)}{#if f.owning_part}
 						· owned by {f.owning_part}{/if} · {dayAndTimeInline(f.created_at)}
 				</p>
-				<p class="detail__text">Remedy: {f.remedy}</p>
+				<dl class="detail__fields">
+					<dt>Suspected</dt>
+					<dd><MarkdownText text={f.suspected_cause} /></dd>
+					{#if f.confirmed_cause}
+						<dt>Confirmed</dt>
+						<dd><MarkdownText text={f.confirmed_cause} /></dd>
+					{/if}
+					<dt>Remedy</dt>
+					<dd><MarkdownText text={f.remedy} /></dd>
+				</dl>
 				<LinkChipRow items={chips} label="Evidence for finding {f.id}" />
 			</article>
 		{/each}
@@ -299,6 +308,26 @@
 
 	.detail__text {
 		display: block;
+	}
+
+	/* The label column stays put while a text runs to several paragraphs or steps. */
+	.detail__fields {
+		display: grid;
+		grid-template-columns: max-content minmax(0, 1fr);
+		gap: var(--space-2) var(--space-3);
+		margin-block: var(--space-1);
+		margin-inline: 0;
+		font-family: var(--font-mono);
+		font-size: var(--text-sm);
+		line-height: 1.5;
+	}
+
+	.detail__fields dt {
+		color: var(--text-3);
+	}
+
+	.detail__fields dd {
+		margin: 0;
 	}
 
 	.detail__statement {
