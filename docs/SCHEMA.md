@@ -3726,10 +3726,12 @@ markers in the client's body (mod or tether) and the cards the proxy stage added
 `memory.keeper_supplies` row of the session with that `block_hash`. Proxy topics come from the stage's
 injected list; mod and tether topics are read from the body by `recall_injector::client_topics::topics_of`.
 A client-added lesson or topic is in every later request of the context, so it is recorded once per
-session, route and item in each context (`state.current_context`): a row is skipped when one exists since
-the current context began (for a lesson supplied again after its hold, #737, when there are as many as
-there were supplies), except on a request that starts a context or continues a thread, which records
-every client item it carries. A client card has at most one row per supply in `memory.keeper_supplies`.
+session, route and item in each context: a row is skipped when one exists since the context the request
+was sent in began (the newest `state.session_contexts` row whose `began_at` is not after the request's
+`created_at`, #1001; a compaction request is stored after the next context has begun). For a lesson
+supplied again after its hold (#737) it is skipped when there are as many rows as there were supplies.
+A request that starts a context or continues a thread records every client item it carries. A client
+card has at most one row per supply in `memory.keeper_supplies`.
 A proxy-added item is recorded on the request it was added to, and no write adds a second row for its
 own request. Read by `GET /api/supplied-items` (MCP `list_supplied_items`) and
 `/figures`, by the supply-verdict pass, which judges a card once per (operator turn, session,
