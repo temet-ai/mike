@@ -8,7 +8,7 @@ use crate::store::persistence::{PersistHandle, pool, pool_classes::PoolClasses};
 
 use super::places::{AdminLogin, TEST_SERVER, connect_admin};
 use super::provisioning::{
-    Template, create_database_at_version, create_database_from_template, drop_database,
+    RunKey, Template, create_database_at_version, create_database_from_template, drop_database,
     ensure_run_db, guard_against_capture_instance, guard_against_dev_db, mark_run_alive,
     prepare_template_db, run_db_name,
 };
@@ -26,6 +26,7 @@ struct TestDbContext {
     admin_url: String,
     host: Uuid,
     template: Template,
+    run: RunKey,
     place: AdminLogin,
 }
 
@@ -33,7 +34,7 @@ impl TestDbContext {
     async fn open(admin_url: String) -> anyhow::Result<Self> {
         let mut admin = connect_admin(&admin_url).await?;
         guard_against_capture_instance(&mut admin).await?;
-        mark_run_alive(&mut admin, &run_db_name()).await?;
+        let run = mark_run_alive(&mut admin, &run_db_name()).await?;
         TEST_SERVER.take(&mut admin).await?;
         let host = crate::machine_identity::load_default().await?.machine_uuid;
         let template = prepare_template_db(&mut admin, &admin_url, host).await?;
@@ -41,6 +42,7 @@ impl TestDbContext {
             admin_url,
             host,
             template,
+            run,
             place: Arc::new(Mutex::new(admin)),
         })
     }
@@ -108,6 +110,10 @@ impl TestDb {
         })
     }
 
+    fn own_handle(&self, kind: DbKind) -> anyhow::Result<TestDbHandle> {
+        self.handle(self.ctx.run.database_name(), kind)
+    }
+
     pub async fn acquire_shared(&self) -> anyhow::Result<TestDbHandle> {
         let db_name = RUN_DB_READY
             .get_or_try_init(|| async {
@@ -129,7 +135,7 @@ impl TestDb {
     }
 
     pub async fn acquire_isolated(&self) -> anyhow::Result<TestDbHandle> {
-        let mut handle = self.handle(ephemeral_name(), DbKind::Isolated)?;
+        let mut handle = self.own_handle(DbKind::Isolated)?;
         let ctx = &self.ctx;
         let admin = self.admin().await?;
         create_database_from_template(
@@ -145,7 +151,7 @@ impl TestDb {
     }
 
     pub async fn acquire_at_version(&self, version: i64) -> anyhow::Result<TestDbHandle> {
-        let mut handle = self.handle(ephemeral_name(), DbKind::Historical)?;
+        let mut handle = self.own_handle(DbKind::Historical)?;
         let admin = self.admin().await?;
         create_database_at_version(
             &mut *admin.lock().await,
@@ -160,10 +166,6 @@ impl TestDb {
         conn.close().await?;
         Ok(handle)
     }
-}
-
-fn ephemeral_name() -> String {
-    format!("claude_proxy_test_{}", Uuid::new_v4().simple())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
