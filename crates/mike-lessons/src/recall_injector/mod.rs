@@ -170,6 +170,7 @@ fn row_candidate(row: &LessonRow) -> Candidate<'_> {
         id: row.id,
         kind: &row.kind,
         text: &row.text,
+        situational: false,
     }
 }
 

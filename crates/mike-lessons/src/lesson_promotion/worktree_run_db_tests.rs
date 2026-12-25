@@ -170,3 +170,37 @@ async fn a_rules_folder_linked_outside_leaves_the_lesson_on_injection_and_writes
     assert_eq!(routes.get(&lesson), Some(&LessonRoute::Injection));
     db.cleanup().await
 }
+
+#[tokio::test]
+async fn rules_file_lesson_taken_out_is_not_written_again() -> anyhow::Result<()> {
+    let test_db = TestDb::bootstrap()
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
+    let db = test_db.acquire().await?;
+    let persist = db.persist().await?;
+    let dir = tempfile::Builder::new()
+        .prefix(".mike-taken-out-run-")
+        .tempdir_in(folder_a_checkout_may_live_in())?;
+    let checkout = dir.path().join("proj");
+    std::fs::create_dir_all(checkout.join(".git"))?;
+    let environment = Environment {
+        home: dir.path().join("home"),
+        root: dir.path().join("root"),
+        machine_uuid: Uuid::new_v4(),
+    };
+    let lesson = standing_lesson(&persist, environment.machine_uuid, &checkout).await?;
+    promote(&persist, None, &environment, &Options::default()).await?;
+    assert!(checkout.join(STANDING_FILE).exists());
+
+    sqlx::query("UPDATE memory.lesson_routes SET prompt_only_at = now() WHERE lesson_id = $1")
+        .bind(lesson)
+        .execute(persist.pool())
+        .await?;
+    for _ in 0..2 {
+        promote(&persist, None, &environment, &Options::default()).await?;
+        assert!(!checkout.join(STANDING_FILE).exists());
+        let routes = store::existing_routes(persist.pool()).await?;
+        assert_eq!(routes.get(&lesson), Some(&LessonRoute::Injection));
+    }
+    db.cleanup().await
+}

@@ -3,6 +3,8 @@ mod directive;
 mod jev;
 mod labelled;
 mod leaf_judge;
+mod lesson_supply;
+mod lesson_supply_counts;
 mod phrase;
 mod point;
 mod run;
@@ -13,6 +15,8 @@ mod text_origin_captured;
 mod turn_judge;
 mod turn_review;
 
+#[cfg(test)]
+mod lesson_supply_tests;
 #[cfg(test)]
 mod run_tests;
 #[cfg(test)]
@@ -55,6 +59,8 @@ pub enum ReplayPointArg {
     DiagnosticPhrase,
     #[value(name = "session_judge")]
     SessionJudge,
+    #[value(name = "lesson_supply")]
+    LessonSupply,
 }
 
 #[derive(Debug, Clone, Args)]
@@ -150,6 +156,9 @@ async fn execute_reviewed(
 pub(super) async fn run(args: DecisionsReplayArgs, cli: CliOverrides) -> Result<()> {
     let persist = super::eval::connect(cli.clone(), false).await?;
     let jev = LiveJev::connect(cli, &persist).await?;
+    if matches!(args.point, ReplayPointArg::LessonSupply) {
+        return lesson_supply::run(&persist, &jev, args.since, &args.out).await;
+    }
     execute(&args, &persist, &jev).await?;
     Ok(())
 }

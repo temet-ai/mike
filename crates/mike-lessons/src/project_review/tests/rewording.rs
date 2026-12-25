@@ -137,3 +137,54 @@ async fn a_rewording_is_served_and_followed_up() -> anyhow::Result<()> {
 
     w.finish().await
 }
+
+#[tokio::test]
+async fn rules_file_lesson_is_taken_out_and_not_reworded() -> anyhow::Result<()> {
+    let w = World::new().await?;
+    let project = w.project("/review/rules-file").await?;
+    let weak = w.lesson(project, "Build indexes concurrently.").await?;
+    sqlx::query(
+        "INSERT INTO memory.lesson_routes (lesson_id, project_id, route, revision)
+         VALUES ($1, $2, 'standing', 1)",
+    )
+    .bind(weak)
+    .bind(project)
+    .execute(w.persist.pool())
+    .await?;
+    w.judged((project, weak), "not_applicable", 20, 900).await?;
+    let before = w.count("SELECT count(*) FROM memory.lessons").await?;
+
+    reword_all(&w);
+    let accepted = w.accepted(project).await?;
+
+    assert!(accepted.reworded.is_empty());
+    assert!(
+        accepted.result.contains("kept 0,")
+            && accepted.result.contains("taken out of the rules file 1"),
+        "{}",
+        accepted.result
+    );
+    assert_eq!(
+        w.count("SELECT count(*) FROM memory.lessons").await?,
+        before
+    );
+    let saved = w.saved(project).await?;
+    let entry = saved.lessons.iter().find(|entry| entry.id == weak);
+    assert!(
+        entry.is_some_and(|e| e.decision == Decision::Keep && e.prompt_only),
+        "{entry:?}"
+    );
+    assert!(saved.render().contains("(taken out of the rules file)"));
+    let (route, only_for_prompts): (String, bool) = sqlx::query_as(
+        "SELECT route, prompt_only_at IS NOT NULL FROM memory.lesson_routes WHERE lesson_id = $1",
+    )
+    .bind(weak)
+    .fetch_one(w.persist.pool())
+    .await?;
+    assert_eq!(
+        (route.as_str(), only_for_prompts),
+        ("standing", true),
+        "the file keeps it until the next promotion"
+    );
+    w.finish().await
+}

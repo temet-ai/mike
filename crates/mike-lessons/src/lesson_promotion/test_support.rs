@@ -47,6 +47,7 @@ pub(super) fn lesson(id: i64, topic: Option<&str>) -> LessonRow {
         covered_by: None,
         revision: 1,
         audience: None,
+        prompt_only: false,
     }
 }
 

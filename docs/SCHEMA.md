@@ -2,7 +2,7 @@
 title: Database Schema Reference
 status: active
 created: 2026-05-01
-updated: 2026-12-23
+updated: 2026-12-25
 summary: Reference for mike's multi-schema Postgres database — tables, columns, FKs, indexes, views, and triggers. The migrations are the source of truth.
 ---
 
@@ -3130,6 +3130,27 @@ proxy's lesson snapshot reloads.
 | `covered_by` | `TEXT NULL` | Path of that file; set exactly when `route = 'covered'` |
 | `revision` | `INTEGER NOT NULL` | The lesson revision the route was decided for |
 | `decided_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
+| `prompt_only_at` | `TIMESTAMPTZ NULL` | When a project review took the lesson out of the project's rules file (#997, `20261231229200`); NULL when none did. The next `mike learning promote` run then moves the route off `standing` |
+
+### `memory.prompt_only_lessons` (view)
+
+Added in `20261231229200_lessons_given_only_for_a_prompt.sql` (#997). The lessons that are given only for a
+prompt: those a project review reworded, and those it took out of the rules file
+(`lesson_routes.prompt_only_at`). A lesson's line is the lesson and every earlier text, following confirmed
+`supersedes` relations with method `rewritten` and `decided_by = 'project_review'`. A rewrite by the shape
+pass, which splits one lesson into several, is not followed. A text that a review has replaced is never a
+`lesson_id`, only a `text_id` of the newest lesson of its line.
+
+| Column | Type | Purpose |
+|---|---|---|
+| `lesson_id` | `BIGINT` | The newest lesson of the line |
+| `text_id` | `BIGINT` | One text of the line, the newest one included |
+
+The record of such a lesson is the supplies of all its texts on every route but `standing`. Lesson selection
+(`store/persistence/lessons/lesson_records.sql`), the situations (`refresh_situations.sql`) and the daily fit of
+the probability of use (`judged_supplies.sql`) read it that way. Every other lesson has its own supplies on every
+route as its record. The lesson page (`outcome_counts.sql`) and retirement (`retire_by_outcome.sql`) read each
+text's own supplies.
 
 ### `memory.lesson_relations`
 
@@ -3543,12 +3564,14 @@ candidates one filter dropped, applied in the column order below by the shared c
 | `unlikely` | `INTEGER NOT NULL DEFAULT 0` | Placed by the situation rule but with a probability of use under the calibration's floor (#736, `20261231223700`) |
 | `over_budget` | `INTEGER NOT NULL DEFAULT 0` | Above the floor but past the 6,000-byte budget or the lesson limit |
 | `jev_held` | `INTEGER NOT NULL DEFAULT 0` | Held by the Jev `lesson_supply` gate on this call |
+| `not_yet` | `INTEGER NOT NULL DEFAULT 0` | Lessons whose situation has not come up in this prompt, by the `lesson_supply` decision (#997, `20261231229200`). They are asked about again at the next prompt |
+| `no_answer` | `INTEGER NOT NULL DEFAULT 0` | Lessons that open with a situation and were left out because no usable answer about it was there: no decision model, shadow mode, a failed call or an answer still on its way (#997, `20261231229200`) |
 | `best_score` | `REAL NULL` | The best relevance score; NULL when nothing was ranked |
 | `best_probability` | `REAL NULL` | The best probability of use among the lessons the floor judged: those over the text cut that the situation rule let through, without the ones that go out only as a topic line; NULL when there was none (#736) |
 | `floor` | `REAL NULL` | The relevance floor, `max(0.05, 0.5 × best)`; NULL for an empty query |
 | `semantic_ready` | `BOOLEAN NULL` | Whether the query had a vector; NULL when ranking did not run |
 | `supplied` | `INTEGER NOT NULL` | Lessons supplied |
-| `reason` | `TEXT NOT NULL` | `supplied`, or the first filter that left no candidates: `no_candidates` (empty pool, or only non-injection and agent lessons), `own`, `held`, `topic_withheld`, `jev_held_earlier`, `below_floor`, `situation_held`, `unlikely`, `over_budget`, `jev_held`; `off` and `state_unknown` for the mod route's early exits (toggle off; session state did not load in time). CHECKed |
+| `reason` | `TEXT NOT NULL` | `supplied`, or the first filter that left no candidates: `no_candidates` (empty pool, or only non-injection and agent lessons), `own`, `held`, `topic_withheld`, `jev_held_earlier`, `below_floor`, `situation_held`, `unlikely`, `over_budget`, `jev_held`, `not_yet`, `no_answer`; `off` and `state_unknown` for the mod route's early exits (toggle off; session state did not load in time). CHECKed |
 
 **Indexes:**
 - `idx_lesson_supply_calls_called_at`: `called_at` (BTree)
@@ -3766,7 +3789,9 @@ session state of the lesson's supplies judged `used`, and of those judged `ignor
 (a hand verdict wins; `corrected_anyway` and `came_back` are in neither). A supply's state is the mean of
 its turn's `turn_prompt` vector in `memory.semantic_items` and the three before it in the session; the
 turn is the session's latest one that started at or before the supply's request, and a supply whose turn
-has no vector on the embedder of record is not counted. Written by the supply-verdict pass
+has no vector on the embedder of record is not counted. A lesson in `memory.prompt_only_lessons` has the
+supplies of every text of its line, without the `standing` ones, so a reworded lesson has its means at the next
+pass, before it has a verdict of its own. Written by the supply-verdict pass
 (`store/persistence/lessons/refresh_situations.sql`), read by lesson selection
 (`lesson_worker/relevance.rs`) and `state.lesson_situation_reach`.
 

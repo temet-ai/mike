@@ -2,7 +2,7 @@ use chrono::Duration;
 use sqlx::PgConnection;
 
 use super::assessment::{Change, Decision, Key};
-use super::decide::{Decided, Rewording, entry, refused};
+use super::decide::{Decided, Rewording, TakenOut, entry, refused, stays_in_rules_file};
 use super::evidence::Batch;
 use super::prompt::{Input, Request, SYSTEM, fingerprint};
 use crate::store::persistence::lessons::shape_apply::{
@@ -102,6 +102,7 @@ impl Acceptance<'_> {
                 .unwrap_or_else(|| self.claim.position()),
         );
         let reworded = self.reword(&mut tx, &mut decided, embedded).await?;
+        self.take_out(&mut tx, &mut decided).await?;
         let body = self.input.last.next(self.change(&decided, through));
         let read = read_items(self.input, &self.request.batch);
         let rubric: String = fingerprint(SYSTEM).chars().take(RUBRIC_CHARS).collect();
@@ -173,6 +174,39 @@ impl Acceptance<'_> {
         Ok(reworded)
     }
 
+    async fn take_out(
+        &self,
+        conn: &mut PgConnection,
+        decided: &mut Decided,
+    ) -> Result<(), PersistError> {
+        let wanted = std::mem::take(&mut decided.taken_out);
+        if wanted.is_empty() {
+            return Ok(());
+        }
+        let ids: Vec<i64> = wanted.iter().map(|out| out.lesson.id).collect();
+        store::lock_lessons(&mut *conn, &ids).await?;
+        let current = store::lessons(&mut *conn, &self.claim.work, &ids).await?;
+        let mut leaving = Vec::new();
+        for TakenOut { lesson, evidence } in &wanted {
+            let kept = entry(lesson, Decision::Keep, evidence);
+            let allowed = match current.iter().find(|now| now.id == lesson.id) {
+                Some(now) if now.revision == lesson.revision => now.may_leave_rules_file(),
+                _ => Err("its text changed meanwhile"),
+            };
+            match allowed {
+                Ok(()) => {
+                    leaving.push(lesson.id);
+                    decided.entries.push(kept.taken_out_of_rules_file());
+                }
+                Err(why) => {
+                    decided.entries.push(kept);
+                    decided.findings.push(stays_in_rules_file(lesson.id, why));
+                }
+            }
+        }
+        store::give_only_for_prompts(conn, &leaving).await
+    }
+
     async fn replace(
         &self,
         conn: &mut PgConnection,
@@ -230,20 +264,20 @@ impl Acceptance<'_> {
     }
 
     fn result(&self, version: i32, decided: &Decided) -> String {
-        let count = |decision| {
+        let of = |decision| {
             decided
                 .entries
                 .iter()
-                .filter(|entry| entry.decision == decision)
-                .count()
+                .filter(move |entry| entry.decision == decision)
         };
+        let taken_out = of(Decision::Keep).filter(|entry| entry.prompt_only).count();
         format!(
-            "review {version} of {} verdicts, {} left: kept {}, watched {}, reworded {}, {} questions settled, {} opened, {} names dropped",
+            "review {version} of {} verdicts, {} left: kept {}, watched {}, reworded {}, taken out of the rules file {taken_out}, {} questions settled, {} opened, {} names dropped",
             self.request.batch.verdicts,
             left_waiting(self.input, &self.request.batch),
-            count(Decision::Keep),
-            count(Decision::Watch),
-            count(Decision::Reword),
+            of(Decision::Keep).count() - taken_out,
+            of(Decision::Watch).count(),
+            of(Decision::Reword).count(),
             decided.settled.len(),
             decided.opened.len(),
             decided.dropped

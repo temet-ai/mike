@@ -1,18 +1,13 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT i.lesson_id AS \"lesson_id!\", i.session_id, i.supplied_at,\n       i.route <> 'standing' AND i.score IS NOT NULL AS \"chosen!\",\n       i.score, i.situation_score, coalesce(i.fan, asked.fan) AS fan,\n       coalesce(i.matched_by_words, NOT asked.semantic_ready) AS \"by_words?\",\n       coalesce(v.hand_verdict, v.verdict) AS \"verdict!\",\n       v.hand_verdict IS NULL AND v.question_set IS NOT NULL AS \"by_jev!\"\n  FROM memory.supplied_items i\n  JOIN memory.supplied_item_verdicts v ON v.supplied_item_id = i.id\n  LEFT JOIN LATERAL (\n       SELECT c.situation_held + c.unlikely + c.over_budget + c.jev_held + c.supplied AS fan,\n              c.semantic_ready\n         FROM memory.lesson_supply_calls c\n        WHERE i.fan IS NULL AND i.score IS NOT NULL\n          AND c.session_id = i.session_id\n          AND (c.route = 'proxy') = (i.route = 'proxy')\n          AND c.called_at BETWEEN i.supplied_at - interval '5 minutes'\n                              AND i.supplied_at + interval '5 seconds'\n          AND c.supplied > 0\n        ORDER BY greatest(c.called_at - i.supplied_at, i.supplied_at - c.called_at)\n        LIMIT 1) asked ON true\n WHERE i.item_kind = 'lesson'\n ORDER BY i.supplied_at, i.id\n",
+  "query": "-- A supply of an earlier text counts once, for the line's current lesson.\nWITH prompt_only AS MATERIALIZED (\n    SELECT lesson_id, text_id FROM memory.prompt_only_lessons\n)\nSELECT COALESCE(p.lesson_id, i.lesson_id) AS \"lesson_id!\", i.session_id, i.supplied_at,\n       i.route <> 'standing' AND i.score IS NOT NULL AS \"chosen!\",\n       i.score, i.situation_score, coalesce(i.fan, asked.fan) AS fan,\n       coalesce(i.matched_by_words, NOT asked.semantic_ready) AS \"by_words?\",\n       coalesce(v.hand_verdict, v.verdict) AS \"verdict!\",\n       v.hand_verdict IS NULL AND v.question_set IS NOT NULL AS \"by_jev!\"\n  FROM memory.supplied_items i\n  JOIN memory.supplied_item_verdicts v ON v.supplied_item_id = i.id\n  LEFT JOIN prompt_only p ON p.text_id = i.lesson_id\n  LEFT JOIN LATERAL (\n       SELECT c.situation_held + c.unlikely + c.over_budget + c.jev_held + c.not_yet\n              + c.no_answer + c.supplied AS fan,\n              c.semantic_ready\n         FROM memory.lesson_supply_calls c\n        WHERE i.fan IS NULL AND i.score IS NOT NULL\n          AND c.session_id = i.session_id\n          AND (c.route = 'proxy') = (i.route = 'proxy')\n          AND c.called_at BETWEEN i.supplied_at - interval '5 minutes'\n                              AND i.supplied_at + interval '5 seconds'\n          AND c.supplied > 0\n        ORDER BY greatest(c.called_at - i.supplied_at, i.supplied_at - c.called_at)\n        LIMIT 1) asked ON true\n WHERE i.item_kind = 'lesson'\n   AND (p.text_id IS NULL OR i.route <> 'standing')\n ORDER BY i.supplied_at, i.id\n",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
         "name": "lesson_id!",
         "type_info": "Int8",
-        "origin": {
-          "Table": {
-            "table": "memory.supplied_items",
-            "name": "lesson_id"
-          }
-        }
+        "origin": "Expression"
       },
       {
         "ordinal": 1,
@@ -93,7 +88,7 @@
       "Left": []
     },
     "nullable": [
-      true,
+      null,
       false,
       false,
       null,
@@ -105,5 +100,5 @@
       null
     ]
   },
-  "hash": "c5278ae4fb4e09f6e7be35fed2dedefa75b62bfbd843e2a2da377f8685cc3fa2"
+  "hash": "b4855341eb145810b233dc3d0fcaffa3237f0470de7ee6bf7a671e313c4871b1"
 }

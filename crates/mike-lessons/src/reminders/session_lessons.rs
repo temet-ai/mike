@@ -7,6 +7,8 @@ use crate::proxy::remote_control::inject::PushDeps;
 use crate::recall_injector::topic_line;
 use crate::store::models::{ReminderSource, RequestId};
 
+use super::supply_floor::rows::keep_for_prompt;
+use super::supply_floor::{Candidate, Context};
 use super::{RemindersConfig, RemindersOutcome, formatter, push_or_append_reminder};
 
 pub struct SessionLessonsRequest<'a> {
@@ -128,20 +130,16 @@ pub async fn apply_session_lessons_counted(
     tally.ranked(&selection);
     let selected = selection.chosen;
     let asked = selected.len();
-    let all_lessons = match floor {
-        Some(decider) => {
-            let context = super::supply_floor::Context {
-                session: session_id,
-                request_id: i64::try_from(request_id.as_u64()).unwrap_or(0),
-                text: &query,
-                defer: true,
-                ..Default::default()
-            };
-            super::supply_floor::keep_above_floor(decider, &context, selected).await
-        }
-        None => selected,
+    let context = Context {
+        session: session_id,
+        request_id: i64::try_from(request_id.as_u64()).unwrap_or(0),
+        text: &ask.asked,
+        defer: true,
+        ..Context::default()
     };
-    tally.jev_kept(asked, all_lessons.len());
+    let kept = keep_for_prompt(floor, context, selected, |lesson| Candidate::from(*lesson)).await;
+    tally.jev_kept(asked, &kept);
+    let all_lessons = kept.rows;
     let reminder_text = build_session_lesson_reminder_text(
         session_id,
         &all_lessons,

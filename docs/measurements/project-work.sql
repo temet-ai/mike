@@ -229,11 +229,15 @@ SELECT CASE WHEN w.reworded THEN 'little used, reworded by a review'
 -- Every rewording a project review decided before hi, whatever lo is: how many of the new texts were
 -- given to a session and judged, in how many sessions, and in how many of those they were used. The
 -- target is the rewording rule itself: a miss is 10 judged sessions or more with 10% of them or fewer used.
+-- The last two columns count only what was given between lo and hi, and judged before hi. For mike#997,
+-- lo is its deploy and hi is seven days later.
 WITH reworded AS (
     SELECT from_lesson_id AS new FROM memory.lesson_relations
      WHERE decided_by = 'project_review' AND decided_at < :'hi'
 ), judged AS (
-    SELECT w.new, i.session_id, bool_or(coalesce(v.hand_verdict, v.verdict) = 'used') AS used
+    SELECT w.new, i.session_id, bool_or(coalesce(v.hand_verdict, v.verdict) = 'used') AS used,
+           bool_or(i.supplied_at >= :'lo') AS given_in_window,
+           bool_or(i.supplied_at >= :'lo' AND coalesce(v.hand_verdict, v.verdict) = 'used') AS used_in_window
       FROM reworded w
       JOIN memory.supplied_items i ON i.lesson_id = w.new
       JOIN memory.supplied_item_verdicts v ON v.supplied_item_id = i.id AND v.judged_at < :'hi'
@@ -242,7 +246,9 @@ WITH reworded AS (
 SELECT (SELECT count(*) FROM reworded) AS rewordings,
        (SELECT count(DISTINCT i.lesson_id) FROM reworded w JOIN memory.supplied_items i
           ON i.lesson_id = w.new AND i.supplied_at < :'hi') AS given,
-       count(DISTINCT new) AS judged, count(*) AS judged_sessions, count(*) FILTER (WHERE used) AS used_in
+       count(DISTINCT new) AS judged, count(*) AS judged_sessions, count(*) FILTER (WHERE used) AS used_in,
+       count(*) FILTER (WHERE given_in_window) AS judged_of_window,
+       count(*) FILTER (WHERE used_in_window) AS used_of_window
   FROM judged;
 
 -- One rewording followed to a session that was given the new text and that session's verdict: the one

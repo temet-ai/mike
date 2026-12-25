@@ -29,3 +29,29 @@ fn recent_user_prompts_body_prompt_first_and_captured_copy_not_repeated() {
 fn conversation_query_malformed_body_has_no_query() {
     assert_eq!(conversation_query(b"invalid", &[]), (String::new(), 0));
 }
+
+#[test]
+fn conversation_ask_asked_text_stays_the_same_through_a_tool_loop() {
+    let prompt = br#"{"messages":[{"role":"user","content":"cargo checks"}]}"#;
+    let step = br#"{"messages":[{"role":"user","content":"cargo checks"},{"role":"user","content":[{"type":"tool_result","content":"ok"},{"type":"text","text":"<system-reminder>notes</system-reminder>"}]}]}"#;
+    let continued = br#"{"thread":{"type":"continue"},"messages":[{"role":"user","content":[{"type":"tool_result","content":"ok"},{"type":"text","text":"<system-reminder>notes</system-reminder>"}]}]}"#;
+    let captured = ["cargo checks".to_owned()];
+    assert_eq!(conversation_ask(prompt, &[]).asked, "cargo checks");
+    assert_eq!(conversation_ask(step, &[]).asked, "cargo checks");
+    assert_eq!(conversation_ask(continued, &captured).asked, "cargo checks");
+}
+
+#[test]
+fn conversation_ask_machine_brief_keeps_its_text_and_typed_words_change_what_is_asked() {
+    let brief =
+        br#"{"messages":[{"role":"user","content":"Mail from session 3f2a: check the build"}]}"#;
+    let interrupted = br#"{"messages":[{"role":"user","content":"cargo checks"},{"role":"user","content":[{"type":"tool_result","content":"ok"},{"type":"text","text":"stop, deploy first"}]}]}"#;
+    assert_eq!(
+        conversation_ask(brief, &[]).asked,
+        "Mail from session 3f2a: check the build"
+    );
+    assert_eq!(
+        conversation_ask(interrupted, &[]).asked,
+        "cargo checks\nstop, deploy first"
+    );
+}

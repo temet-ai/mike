@@ -15,6 +15,7 @@ fn lesson(id: i64, judged: i64, last: Option<(Decision, i64)>) -> Lesson {
         own: true,
         counts: counts(judged),
         rewordings: 0,
+        in_rules_file: false,
         replaces: None,
         last: last.map(|(decision, then)| LessonEntry {
             id,
@@ -25,6 +26,7 @@ fn lesson(id: i64, judged: i64, last: Option<(Decision, i64)>) -> Lesson {
             evidence: Vec::new(),
             replacement: None,
             note: None,
+            prompt_only: false,
         }),
     }
 }
@@ -72,6 +74,7 @@ fn the_rule_for_a_rewording_needs_ten_sessions_and_at_most_a_tenth_used() {
         |l| l.source = "operator".to_owned(),
         |l| l.rewordings = 2,
         |l| l.active = false,
+        |l| l.in_rules_file = true,
     ] {
         let mut other = lesson(1, 30, None);
         change(&mut other);
@@ -167,4 +170,18 @@ fn the_instructions_every_session_reads_are_listed_before_agent_files() {
         paths,
         ["AGENTS.md", ".claude/rules/b.md", ".claude/agents/a.md"]
     );
+}
+
+#[test]
+fn rules_file_lesson_may_leave_the_file_after_any_number_of_rewordings() {
+    let mut weak = lesson(1, 10, None);
+    assert!(
+        weak.may_leave_rules_file().is_err(),
+        "it is not in the file"
+    );
+    weak.in_rules_file = true;
+    weak.rewordings = 5;
+    assert_eq!(weak.may_leave_rules_file(), Ok(()));
+    weak.source = "operator".to_owned();
+    assert!(weak.may_leave_rules_file().is_err());
 }

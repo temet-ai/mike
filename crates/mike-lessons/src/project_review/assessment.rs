@@ -11,6 +11,7 @@ pub const POINT_CHARS: usize = 120;
 pub const DETAIL_CHARS: usize = 180;
 const PROJECT_CHARS: usize = 40;
 const NOTE_CHARS: usize = 80;
+const TAKEN_OUT: &str = "taken out of the rules file";
 const SUPPORT: usize = 4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -82,12 +83,19 @@ pub struct LessonEntry {
     pub replacement: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub prompt_only: bool,
 }
 
 impl LessonEntry {
     pub fn supported_by(mut self, evidence: &[i64]) -> Self {
         self.evidence = evidence.iter().copied().take(SUPPORT).collect();
         self
+    }
+
+    pub fn taken_out_of_rules_file(mut self) -> Self {
+        self.prompt_only = true;
+        self.noted(TAKEN_OUT)
     }
 
     pub fn noted(mut self, note: &str) -> Self {

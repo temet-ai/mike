@@ -53,6 +53,8 @@ pub(crate) struct ReviewEntry {
     pub kept: Vec<i64>,
     pub watched: Vec<i64>,
     pub reworded: Vec<Rewording>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub prompt_only: Vec<i64>,
     pub questions: Vec<OpenedQuestion>,
     pub findings: Vec<NewFinding>,
     pub findings_standing: usize,
@@ -137,7 +139,14 @@ impl Row {
             version: self.version,
             checkpoint_id: self.id,
             accepted_at: self.created_at,
-            kept: decided(Decision::Keep).map(|entry| entry.id).collect(),
+            kept: decided(Decision::Keep)
+                .filter(|entry| !entry.prompt_only)
+                .map(|entry| entry.id)
+                .collect(),
+            prompt_only: decided(Decision::Keep)
+                .filter(|entry| entry.prompt_only)
+                .map(|entry| entry.id)
+                .collect(),
             watched: decided(Decision::Watch).map(|entry| entry.id).collect(),
             reworded: decided(Decision::Reword)
                 .filter_map(|entry| entry.replacement.map(|to| Rewording { from: entry.id, to }))

@@ -58,11 +58,14 @@ is set, so add one under Integrations. **off: the decisions toggle is off** mean
 there and the switch is not. The table stays visible under a **Decisions off** note when earlier
 calls exist, so you can still read their history.
 
-mike works the same with decisions off. Every point falls back to the keyword list, threshold
-or larger model it used before. The same happens for a single call that fails: if Jev times out
-(the limit is 3 seconds), refuses, returns an answer mike cannot read, or the rate limit is
-reached, mike takes the old path for that one call and carries on. A failed call never blocks a
-session.
+With decisions off, every point but one falls back to the keyword list, threshold or larger model it
+used before. The same happens for a single call that fails: if Jev times out (the limit is 3
+seconds), refuses, returns an answer mike cannot read, or the rate limit is reached, mike takes the
+old path for that one call and carries on. A failed call never blocks a session.
+
+The exception is a lesson that opens with a situation ("When ...", "Before ..."). mike gives it for a
+prompt only after Jev has said that the prompt comes to that situation, so without an answer it is
+left out. See [Lessons that open with a situation](memory.md#lessons-that-open-with-a-situation).
 
 ## Set a mode for one point
 

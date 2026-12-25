@@ -25,11 +25,7 @@ pub async fn apply_agent_lessons(req: AgentLessonsRequest<'_>) -> RemindersOutco
 }
 
 fn lesson_candidate<'a>(lesson: &'a &InjectableLesson) -> Candidate<'a> {
-    Candidate {
-        id: lesson.id,
-        kind: &lesson.kind,
-        text: &lesson.text,
-    }
+    Candidate::from(*lesson)
 }
 
 pub async fn apply_agent_lessons_with_floor(

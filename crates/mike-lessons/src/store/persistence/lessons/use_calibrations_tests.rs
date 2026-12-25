@@ -119,8 +119,8 @@ async fn judged_supply_without_a_recorded_fan_takes_it_from_the_call_that_suppli
     sqlx::query(
         "INSERT INTO memory.lesson_supply_calls
                 (session_id, route, called_at, below_floor, over_budget, jev_held, situation_held,
-                 supplied, reason, semantic_ready)
-         SELECT i.session_id, ask.route, i.supplied_at - ask.before, 9, 2, 1, 1, ask.supplied,
+                 not_yet, no_answer, supplied, reason, semantic_ready)
+         SELECT i.session_id, ask.route, i.supplied_at - ask.before, 9, 2, 1, 1, 3, 4, ask.supplied,
                 'supplied', false
            FROM memory.supplied_items i,
                 (VALUES ('proxy', interval '2 seconds', 1), ('proxy', interval '1 second', 0),
@@ -133,7 +133,7 @@ async fn judged_supply_without_a_recorded_fan_takes_it_from_the_call_that_suppli
     .await?;
     let judged = read().await?;
     assert_eq!(judged.len(), 1);
-    assert_eq!((judged[0].fan, judged[0].by_jev), (Some(5), false));
+    assert_eq!((judged[0].fan, judged[0].by_jev), (Some(12), false));
     assert!(judged[0].chosen);
     assert_eq!(judged[0].by_words, Some(true));
     Ok(())

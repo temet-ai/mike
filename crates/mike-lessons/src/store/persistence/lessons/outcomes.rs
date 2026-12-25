@@ -38,6 +38,25 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         .await
     }
 
+    pub async fn lesson_records(
+        self,
+        lesson_ids: &[i64],
+    ) -> Result<Vec<LessonOutcome>, PersistError> {
+        if lesson_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        crate::metrics::time_db("lesson_records", async move {
+            Ok(sqlx::query_file_as!(
+                LessonOutcome,
+                "src/store/persistence/lessons/lesson_records.sql",
+                lesson_ids
+            )
+            .fetch_all(self.pool())
+            .await?)
+        })
+        .await
+    }
+
     pub async fn lesson_outcome(self, lesson_id: i64) -> Result<LessonOutcome, PersistError> {
         let found = self.lesson_outcomes(&[lesson_id]).await?;
         Ok(found.into_iter().next().unwrap_or(LessonOutcome {
@@ -90,3 +109,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         .await
     }
 }
+
+#[cfg(test)]
+#[path = "lesson_records_tests.rs"]
+mod lesson_records_tests;

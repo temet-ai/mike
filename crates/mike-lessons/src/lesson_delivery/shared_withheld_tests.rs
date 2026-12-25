@@ -28,6 +28,7 @@ fn with_covered_shared_lesson(own: Vec<(&str, Option<&str>, bool)>) -> LessonSna
         route: LessonRoute::Injection,
         source_session: None,
         audience: Some(LessonAudience::Any),
+        situational: false,
     }];
     let withheld: HashSet<i64> = snapshot
         .topic_withheld
