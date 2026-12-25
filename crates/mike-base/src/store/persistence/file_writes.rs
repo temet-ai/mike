@@ -35,6 +35,9 @@ pub struct FileWriteFilter<'a> {
     pub collisions_only: bool,
 }
 
+const DID_NOT_FAIL: &str = " AND NOT EXISTS (SELECT 1 FROM tools.results failed
+                        WHERE failed.tool_use_id = u.id AND failed.is_error)";
+
 fn push_session_filter(qb: &mut QueryBuilder<Postgres>, filter: &FileWriteFilter<'_>) {
     if let Some(session_uuid) = filter.session_uuid {
         qb.push(" AND r.session_id IN (SELECT id FROM sessions.sessions WHERE session_uuid = ")
@@ -70,6 +73,7 @@ fn push_grouped_writes(qb: &mut QueryBuilder<Postgres>, filter: &FileWriteFilter
           WHERE u.operation = 'write'
             AND u.file_path IS NOT NULL",
     );
+    qb.push(DID_NOT_FAIL);
     push_write_filters(qb, filter);
     qb.push(" GROUP BY u.file_path");
     if filter.collisions_only {
@@ -142,7 +146,7 @@ pub async fn fetch_writes_for_paths(
           WHERE u.operation = 'write'
             AND u.file_path = ANY(",
     );
-    qb.push_bind(paths.to_vec()).push(")");
+    qb.push_bind(paths.to_vec()).push(")").push(DID_NOT_FAIL);
     if let Some(from) = filter.from {
         qb.push(" AND u.created_at >= ").push_bind(from);
     }

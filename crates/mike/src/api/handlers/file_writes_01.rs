@@ -63,8 +63,9 @@ pub(crate) struct FileWritesResponse {
 pub(crate) const FILE_WRITES_COVERAGE: &str = "Edit/Write/NotebookEdit calls only. Bash-mediated changes (git, shell \
      redirects, stash) carry no captured file path and are not represented. \
      write_count counts editing-tool calls, NOT changes: a file can show several writes \
-     and be byte-identical, because a session edited and reverted. net_line_delta gives \
-     lines added minus removed, where non-zero proves the file changed and zero does not \
+     and be byte-identical, because a session edited and reverted. A call that failed \
+     wrote nothing and is left out. net_line_delta gives lines \
+     added minus removed, where non-zero proves the file changed and zero does not \
      prove it did not (a revert nets to zero, as does any same-line-count substitution). \
      Neither number is a substitute for a diff when the answer matters.";
 

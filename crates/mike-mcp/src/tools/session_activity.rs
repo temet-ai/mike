@@ -191,7 +191,7 @@ fn list_file_writes_tool() -> Tool {
              reverted shows writes and is byte-identical. net_line_delta is lines added minus removed: \
              non-zero proves the file changed; zero does not prove it did not, since a revert or any \
              same-line-count substitution nets to zero, so diff before concluding. `collisions_only: true` \
-             keeps only files that 2+ sessions wrote. Covers Edit, Write and NotebookEdit only: Bash never \
+             keeps only files that 2+ sessions wrote. A call that failed is left out. Covers Edit, Write and NotebookEdit only: Bash never \
              records a file path, so git operations, shell redirects and stashes are invisible, and an \
              empty result means no captured file-tool write, not that nothing touched the file.",
         ),
