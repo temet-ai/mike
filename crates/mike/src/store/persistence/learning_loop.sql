@@ -23,7 +23,11 @@ SELECT rq.n AS "requests!", rq.at AS requests_at,
           FROM (SELECT x.created_at FROM memory.lesson_relations x ORDER BY x.id DESC LIMIT $2) x
          WHERE x.created_at >= $1) lr,
        (SELECT count(*) AS n, max(c.started_at) AS at
-          FROM memory.consolidation_runs c WHERE c.started_at >= $1) cr,
+          FROM memory.consolidation_runs c
+          JOIN memory.consolidation_run_kinds k ON k.id = c.run_kind_id
+         WHERE c.started_at >= $1
+           AND (k.code <> 'gc' OR EXISTS (SELECT 1 FROM memory.consolidation_actions a
+                                           WHERE a.run_id = c.id))) cr,
        (SELECT count(*) AS n, max(i.supplied_at) AS at
           FROM memory.supplied_items i WHERE i.supplied_at >= $1) si,
        (SELECT count(*) AS n, max(d.judged_at) AS at
