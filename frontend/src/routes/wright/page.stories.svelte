@@ -21,6 +21,7 @@ fixtures in the shapes of artifacts/2026-11-14/wright/BUILD_PLAN.md (installWrig
 		type TriageCall,
 		type WrightScenario
 	} from '$lib/components/__fixtures__/wright';
+	import type { WrightProblem } from '$lib/api/wright';
 	import { TRIAGE_VIEW_KEY } from '$lib/components/wright/WrightTriage.svelte';
 	import { PAIR_STORAGE_KEY } from '$lib/wright/pairing';
 
@@ -56,52 +57,65 @@ fixtures in the shapes of artifacts/2026-11-14/wright/BUILD_PLAN.md (installWrig
 		pending: true
 	};
 
-	/** Healthy problems past the first page of the list, the last of them named by a reply. */
-	const OLD_PROBLEM = problemFixture({
-		id: 694,
-		check_name: 'mcp_tool_errors',
-		resource: 'mcp__mike__find_text: missing field `needle`',
-		state: 'healthy',
-		healthy_at: ago(60 * 24 * 20)
-	});
+	/**
+	 * A reply about five problems. 703 and 720 are open. 731, 695 and 694 have healed, and only the
+	 * first is on the first page of the healed ones; the causes of 731 and 695 are still in the queue.
+	 */
 	const CAUSES_NAMED: WrightScenario = {
 		...normalScenario(),
-		// 720 leads no cause: it is one of the problems of cause 21.
-		open: [...openProblems(), problemFixture({ id: 720 })],
+		open: [...openProblems(), problemFixture({ id: 720, cause_id: 21 })],
 		healthy: [
-			...Array.from({ length: 60 }, (_, i) =>
-				problemFixture({ id: 2000 + i, state: 'healthy', healthy_at: ago(60) })
-			),
-			OLD_PROBLEM
+			healed({ id: 731, check_name: 'log_warnings', cause_id: 23 }),
+			...Array.from({ length: 60 }, (_, i) => healed({ id: 2000 + i })),
+			healed({ id: 695, check_name: 'decisions_health', cause_id: 10 }),
+			healed({ id: 694, check_name: 'mcp_tool_errors', cause_id: 4 })
 		],
 		messages: [
-			messageFixture({ body: 'What did your engineer find about problems 703, 720 and 694?' }),
+			messageFixture({ body: 'What did your engineer find about these five problems?' }),
 			messageFixture({
 				id: 2,
 				author: 'wright',
 				reply_to: 1,
-				body: 'Problem 703 is mail nobody reads.\n\n**Cause: the seat ended before it read its mail.** The sender is told once a day.\n\nProblem 720 comes with a decision nobody took.\n\n**Cause: a dialog waited for an answer.** It closed by itself.\n\nProblem 694 has not failed since.\n\n**Cause: the callers sent the wrong argument name.** `find_text` takes `needle`.',
-				links: [
-					{ kind: 'problem', id: 703 },
-					{ kind: 'problem', id: 720 },
-					{ kind: 'problem', id: 694 }
-				]
+				body: [
+					'Problem 703 is mail nobody reads.',
+					'**Cause: the seat ended before it read its mail.** The sender is told once a day.',
+					'Problem 720 comes with a decision nobody took.',
+					'**Cause: a dialog waited for an answer.** It closed by itself.',
+					'Problem 731 has healed, and the same warning still comes from another machine.',
+					'**Cause: the database closed idle connections.** The pool opens them again.',
+					'Problem 695 has healed, and other points still fail.',
+					'**Cause: the judge had no key.** Its calls were refused.',
+					'Problem 694 has not failed since.',
+					'**Cause: the callers sent the wrong argument name.** `find_text` takes `needle`.'
+				].join('\n\n'),
+				links: [703, 720, 731, 695, 694].map((id) => ({ kind: 'problem' as const, id }))
 			})
 		]
 	};
-	/** Each cause answers with its own problems, so a title that opens another cause fails. */
-	const MEMBERS: Record<number, number[]> = { 10: [707], 18: [703], 21: [707, 720] };
 
-	async function setupCausesNamed() {
-		await setup(CAUSES_NAMED, true)();
-		const answer = globalThis.fetch;
-		globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-			const cause = /\/api\/wright\/causes\/(\d+)\/problems$/.exec(String(input));
-			if (cause === null) return answer(input, init);
-			const ids = MEMBERS[Number(cause[1])] ?? [];
-			return Response.json({ problems: CAUSES_NAMED.open.filter((p) => ids.includes(p.id)) });
-		}) as typeof fetch;
-		return {};
+	function healed(over: Partial<WrightProblem>): WrightProblem {
+		return problemFixture({ state: 'healthy', healthy_at: ago(60), ...over });
+	}
+
+	/** What an older mike sends: the field is not in the answer at all. */
+	const withoutCause = (problem: WrightProblem): WrightProblem =>
+		({ ...problem, cause_id: undefined }) as unknown as WrightProblem;
+
+	/** The problem lists of a cause and the single problems the page read, in order. */
+	let reads: string[] = [];
+
+	function setupCausesNamed(scenario: WrightScenario) {
+		return async () => {
+			await setup(scenario, true)();
+			reads = [];
+			const answer = globalThis.fetch;
+			globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+				const read = /\/api\/wright\/(causes\/\d+\/problems|problems\/\d+)/.exec(String(input));
+				if (read !== null) reads.push(read[1]!);
+				return answer(input, init);
+			}) as typeof fetch;
+			return {};
+		};
 	}
 </script>
 
@@ -201,20 +215,28 @@ fixtures in the shapes of artifacts/2026-11-14/wright/BUILD_PLAN.md (installWrig
 
 <Story
 	name="Cause title"
-	loaders={[setupCausesNamed]}
+	loaders={[setupCausesNamed(CAUSES_NAMED)]}
 	play={async ({ canvas }) => {
-		const queued = await canvas.findByRole('link', {
-			name: 'Cause: the seat ended before it read its mail.'
-		});
+		const title = (name: string): Promise<HTMLElement> => canvas.findByRole('link', { name });
 		const queue = canvas.getByRole('region', { name: 'Triage queue' });
-		await waitFor(() => expect(queued).toHaveAttribute('href', '#cause-18'));
-		const cause = queue.querySelector<HTMLElement>('#cause-18')!;
-		const toggle = cause.querySelector<HTMLElement>('.cause__toggle')!;
-		await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+		const toggleOf = (cause: number): HTMLElement =>
+			queue.querySelector<HTMLElement>(`#cause-${cause} .cause__toggle`)!;
+
+		// Each problem names its cause, so no list and no single problem is read to find it.
+		const queued = await title('Cause: the seat ended before it read its mail.');
+		await waitFor(() => expect(queued).toHaveAttribute('href', '#cause-22'));
+		const shared = await title('Cause: a dialog waited for an answer.');
+		await expect(shared).toHaveAttribute('href', '#cause-21');
+		const healedTitle = await title('Cause: the database closed idle connections.');
+		await expect(healedTitle).toHaveAttribute('href', '#cause-23');
+		await expect(reads).toEqual([]);
 
 		// A title whose cause is in the queue opens it, and opens it again after it was closed.
+		const toggle = toggleOf(22);
+		await expect(toggle).toHaveAttribute('aria-expanded', 'false');
 		await userEvent.click(queued);
 		await waitFor(() => expect(toggle).toHaveAttribute('aria-expanded', 'true'));
+		const cause = queue.querySelector<HTMLElement>('#cause-22')!;
 		await expect(within(cause).getByText('How it is ranked')).toBeVisible();
 		await waitFor(() => expect(toggle).toHaveFocus());
 		await userEvent.click(toggle);
@@ -223,19 +245,26 @@ fixtures in the shapes of artifacts/2026-11-14/wright/BUILD_PLAN.md (installWrig
 		await waitFor(() => expect(toggle).toHaveAttribute('aria-expanded', 'true'));
 
 		// A problem that shares its cause and is not the lead one: the title opens the cause as well.
-		const shared = canvas.getByRole('link', { name: 'Cause: a dialog waited for an answer.' });
-		await waitFor(() => expect(shared).toHaveAttribute('href', '#cause-21'));
-		const sharedToggle = queue.querySelector<HTMLElement>('#cause-21 .cause__toggle')!;
-		await expect(sharedToggle).toHaveAttribute('aria-expanded', 'false');
+		await expect(toggleOf(21)).toHaveAttribute('aria-expanded', 'false');
 		await userEvent.click(shared);
-		await waitFor(() => expect(sharedToggle).toHaveAttribute('aria-expanded', 'true'));
+		await waitFor(() => expect(toggleOf(21)).toHaveAttribute('aria-expanded', 'true'));
 
-		// A problem past the loaded rows, in a band that is closed: it is read, and its row opens.
+		// A healed problem whose cause another problem keeps in the queue: that cause opens.
+		await expect(toggleOf(23)).toHaveAttribute('aria-expanded', 'false');
+		await userEvent.click(healedTitle);
+		await waitFor(() => expect(toggleOf(23)).toHaveAttribute('aria-expanded', 'true'));
 		const band = canvas.getByRole('button', { name: /Healthy again/ });
 		await expect(band).toHaveAttribute('aria-expanded', 'false');
-		await userEvent.click(
-			canvas.getByRole('link', { name: 'Cause: the callers sent the wrong argument name.' })
-		);
+
+		// One past the loaded rows is read at the click, and its cause opens too.
+		await expect(reads.filter((read) => read.startsWith('problems/'))).toEqual([]);
+		await userEvent.click(await title('Cause: the judge had no key.'));
+		await waitFor(() => expect(toggleOf(10)).toHaveAttribute('aria-expanded', 'true'));
+		await expect(reads.filter((read) => read.startsWith('problems/'))).toEqual(['problems/695']);
+
+		// One whose cause has left the queue: its own row opens, in a band that was closed.
+		await expect(band).toHaveAttribute('aria-expanded', 'false');
+		await userEvent.click(await title('Cause: the callers sent the wrong argument name.'));
 		const row = await waitFor(() => {
 			const el = document.querySelector<HTMLElement>('#wright-band-earlier #problem-694');
 			expect(el).not.toBeNull();
@@ -247,6 +276,34 @@ fixtures in the shapes of artifacts/2026-11-14/wright/BUILD_PLAN.md (installWrig
 		);
 		await userEvent.click(band);
 		await expect(band).toHaveAttribute('aria-expanded', 'false');
+	}}
+/>
+
+<Story
+	name="Cause title from an older mike"
+	loaders={[
+		setupCausesNamed({
+			...CAUSES_NAMED,
+			open: CAUSES_NAMED.open.map(withoutCause),
+			healthy: CAUSES_NAMED.healthy.map(withoutCause)
+		})
+	]}
+	play={async ({ canvas }) => {
+		// The answers name no cause: the title opens the cause the problem leads, else its own row.
+		await waitFor(() =>
+			expect(
+				canvas.getByRole('link', { name: 'Cause: the seat ended before it read its mail.' })
+			).toHaveAttribute('href', '#cause-18')
+		);
+		const shared = canvas.getByRole('link', { name: 'Cause: a dialog waited for an answer.' });
+		await waitFor(() => expect(shared).toHaveAttribute('href', '#problem-720'));
+		await userEvent.click(shared);
+		await waitFor(() =>
+			expect(
+				document.querySelector('#wright-band-open #problem-720 .problem__toggle')
+			).toHaveAttribute('aria-expanded', 'true')
+		);
+		await expect(reads.filter((read) => read.startsWith('causes/'))).toEqual([]);
 	}}
 />
 
