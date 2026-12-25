@@ -12,7 +12,7 @@ use super::commit_modules;
 use super::commit_note;
 use super::commit_paths::record_paths;
 pub use super::commit_paths::{
-    Chosen, Ownership, choose_from_record, choose_paths, covers, owner_of, ownership,
+    Chosen, Ownership, Recorded, choose_automatic, choose_paths, covers, owner_of, ownership,
 };
 use super::commit_verify::{Verification, Verifier, verify};
 use super::definition::FleetDefinition;
@@ -266,32 +266,31 @@ async fn select_paths(
     changed: &[String],
 ) -> Result<(Chosen, &'static str), String> {
     let named = !request.paths.is_empty();
-    let mut warnings = Vec::new();
-    if !named
-        && let Some(recorded) = record_paths(verifier, def, request.session).await
-        && let Some(chosen) = choose_from_record(owner, changed, &recorded)
-    {
-        if !chosen.paths.is_empty() {
-            return Ok((chosen, "record"));
-        }
-        warnings = chosen.warnings;
-    }
-    let from = if named { "named" } else { "task" };
-    let mut chosen = match choose_paths(owner, changed, &request.paths) {
-        Err(why) if request.allow_empty => Chosen {
-            paths: Vec::new(),
-            warnings: vec![why],
-        },
-        Err(why) => {
-            return Err(std::iter::once(why)
-                .chain(warnings)
-                .collect::<Vec<_>>()
-                .join("; "));
-        }
-        Ok(chosen) => chosen,
+    let recorded = if named {
+        None
+    } else {
+        record_paths(verifier, def, request.session).await
     };
-    chosen.warnings.extend(warnings);
-    Ok((chosen, from))
+    let from = match &recorded {
+        _ if named => "named",
+        Some(record) if record.mine.iter().any(|path| changed.contains(path)) => "record",
+        _ => "task",
+    };
+    let chosen = if named {
+        choose_paths(owner, changed, &request.paths)
+    } else {
+        choose_automatic(owner, changed, &recorded.unwrap_or_default())
+    };
+    match chosen {
+        Err(why) if request.allow_empty => Ok((
+            Chosen {
+                paths: Vec::new(),
+                warnings: vec![why],
+            },
+            from,
+        )),
+        chosen => chosen.map(|chosen| (chosen, from)),
+    }
 }
 
 fn closing_words() -> Option<&'static Regex> {

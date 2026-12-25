@@ -141,9 +141,10 @@ One route, `GET /api/changes?view=changes|standing|whose|mine|diff` (and `tail` 
   time of its last change; whether the project's check ran at a tree state after the caller's
   last change, however many changes others made since, and its verdict (the fleet's declared
   check, else the newest check recorded for the checkout); and the check and verdict events attached to those paths. It does not move the
-  place. `fleet_commit` with no paths named commits these paths when the record is on (the answer
-  says `paths_from: record`), and the task's files when it is off or has nothing for the session
-  (`paths_from: task`); `fleet_report` uses the same check-after-last-change answer.
+  place. `fleet_commit` with no paths named commits every changed file of the task, and with them
+  these paths when the record is on (the answer says `paths_from: record` when the record credits the
+  session with a changed file, else `paths_from: task`); a change made by a shell command often has no
+  recorded author, so the record alone does not decide what is committed; `fleet_report` uses the same check-after-last-change answer.
 
 - **`diff`**: a unified diff, as `unified_diff`, `truncated`, `source` and `unavailable`
   (default 400 lines, at most 2000, set with `line_limit`). With `commit` (four or more hex
