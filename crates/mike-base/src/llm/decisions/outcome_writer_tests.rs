@@ -2,6 +2,9 @@ use serde_json::json;
 
 use super::outcome_sync_support_tests::{Env, NewRecord};
 
+const ONE_SIDED: &str =
+    include_str!("../../store/persistence/migrations/20261231230300_one_sided_labels.sql");
+
 #[tokio::test]
 async fn a_label_without_a_writer_gets_the_writer_of_its_source() -> anyhow::Result<()> {
     let Some(env) = Env::boot(0).await? else {
@@ -33,6 +36,8 @@ async fn a_label_nobody_gave_has_the_writer_silence() -> anyhow::Result<()> {
         ("lesson_operator_verdict", "wrong", "operator"),
         ("operator_merge", "wrong", "silence"),
         ("operator_merge", "right", "operator"),
+        ("operator_status_change", "wrong", "silence"),
+        ("operator_status_change", "right", "session"),
         ("later_operator_turns", "right", "session"),
         ("later_operator_turns", "wrong", "session"),
     ] {
@@ -41,6 +46,44 @@ async fn a_label_nobody_gave_has_the_writer_silence() -> anyhow::Result<()> {
             .insert_decision_outcome(record, label, source, &json!({}))
             .await?;
         assert_eq!(env.writer(record).await?, expected, "{source} {label}");
+    }
+    env.finish().await
+}
+
+#[tokio::test]
+async fn labels_stored_before_the_writer_silence_get_it_from_the_migration() -> anyhow::Result<()> {
+    let Some(env) = Env::boot(0).await? else {
+        return Ok(());
+    };
+    let start = ONE_SIDED.find("UPDATE decisions.outcomes o");
+    let rewrite = start.and_then(|at| ONE_SIDED[at..].split(';').next());
+    let rewrite = rewrite.ok_or_else(|| anyhow::anyhow!("the migration rewrites no labels"))?;
+    let mut stored = Vec::new();
+    for (source, label, before, after) in [
+        ("lesson_operator_verdict", "right", "operator", "silence"),
+        ("lesson_operator_verdict", "wrong", "operator", "operator"),
+        ("operator_merge", "wrong", "operator", "silence"),
+        ("operator_status_change", "wrong", "session", "silence"),
+        ("operator_status_change", "right", "session", "session"),
+        ("later_operator_turns", "wrong", "operator", "session"),
+        ("hand_verdict", "right", "operator", "operator"),
+    ] {
+        let record = env.record(NewRecord::new("topic_assign", "chosen")).await?;
+        sqlx::query(
+            "INSERT INTO decisions.outcomes (record_id, label, label_source, writer)
+             VALUES ($1, $2, $3, $4)",
+        )
+        .bind(record)
+        .bind(label)
+        .bind(source)
+        .bind(before)
+        .execute(env.handle.pool())
+        .await?;
+        stored.push((record, source, label, after));
+    }
+    sqlx::query(rewrite).execute(env.handle.pool()).await?;
+    for (record, source, label, after) in stored {
+        assert_eq!(env.writer(record).await?, after, "{source} {label}");
     }
     env.finish().await
 }

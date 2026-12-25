@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH subjects AS (\n    SELECT r.id AS record_id, r.created_at, l.id::bigint AS lesson_id\n      FROM decisions.records r\n      CROSS JOIN LATERAL jsonb_array_elements_text(\n               COALESCE(r.composed -> 'verdict' -> 'lesson_ids', '[]'::jsonb)\n           ) l(id)\n     WHERE r.point = ANY($1)\n       AND r.created_at >= now() - interval '30 days'\n       AND r.applied = 'chosen'\n),\nstates AS (\n    SELECT s.record_id, s.created_at,\n           COALESCE(bool_or(ar.code IN ('operator', 'rejected_by_operator')), false) AS by_operator,\n           COALESCE(bool_or(ar.code = 'not_a_lesson'), false) AS by_mike,\n           count(*) AS lessons\n      FROM subjects s\n      JOIN memory.lessons ls ON ls.id = s.lesson_id\n      LEFT JOIN memory.lesson_archived_reasons ar ON ar.id = ls.archived_reason_id\n     GROUP BY s.record_id, s.created_at\n)\nINSERT INTO decisions.outcomes (record_id, label, label_source, writer, evidence)\nSELECT st.record_id,\n       CASE WHEN st.by_operator OR st.by_mike THEN 'wrong' ELSE 'right' END,\n       'lesson_operator_verdict',\n       CASE WHEN st.by_mike AND NOT st.by_operator THEN 'mixed' END,\n       jsonb_build_object('lessons', st.lessons, 'rejected_by_operator', st.by_operator,\n                          'retired_by_mike', st.by_mike)\n  FROM states st\n WHERE (st.by_operator OR st.by_mike OR st.created_at <= now() - interval '7 days')\n   AND NOT EXISTS (SELECT 1 FROM decisions.outcomes o\n                    WHERE o.record_id = st.record_id AND o.label_source = 'lesson_operator_verdict')\nON CONFLICT (record_id, label_source, label) DO NOTHING\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "35fe878b884eadf82e8917ce0d41d42bbc92dcdd89abbbb2a95ad313dfb1663e"
+}

@@ -2,51 +2,8 @@
 -- and a label that nobody gave has the writer silence and not operator.
 SET LOCAL lock_timeout = '5s';
 
-ALTER TABLE decisions.label_writers ADD COLUMN IF NOT EXISTS silent_label text;
-
-UPDATE decisions.label_writers SET whole_point = false
- WHERE label_source IN ('message_anchor', 'thread_kept_moving',
-                        'lesson_operator_verdict', 'operator_merge');
-UPDATE decisions.label_writers SET silent_label = 'right' WHERE label_source = 'lesson_operator_verdict';
-UPDATE decisions.label_writers SET silent_label = 'wrong' WHERE label_source = 'operator_merge';
-UPDATE decisions.label_writers SET writer = 'session' WHERE label_source = 'later_operator_turns';
-
-ALTER TABLE decisions.label_writers DROP CONSTRAINT IF EXISTS label_writers_silence_is_one_sided;
-ALTER TABLE decisions.label_writers ADD CONSTRAINT label_writers_silence_is_one_sided
-    CHECK (silent_label IS NULL OR NOT whole_point);
-
-COMMENT ON COLUMN decisions.label_writers.silent_label IS
-    'The label this source gives when nobody did anything in the time it waits: right for a lesson nobody archived in 7 days, wrong for a merge nobody made in 14. Such a label gets the writer silence. The source''s own writer can then only say the other thing, so whole_point is false.';
-
-COMMENT ON COLUMN decisions.label_writers.whole_point IS
-    'False for a source that says nothing about the point as a whole, because it can only say right, can only say wrong, or labels only calls that are harder or easier than the rest: sonnet_rejudge the turns Jev was unsure about (#710), message_anchor the messages whose text settles the answer. Its labels are left out of the point''s right-rate and label counts.';
-
--- Takes the table's lock before the rows are changed, so that no other mike adds one with the old writer.
-ALTER TABLE decisions.outcomes DROP CONSTRAINT IF EXISTS outcomes_writer_check;
-ALTER TABLE decisions.outcomes ADD CONSTRAINT outcomes_writer_check CHECK (writer = ANY (ARRAY[
-    'operator', 'git', 'session', 'code', 'claude', 'jev', 'silence', 'mixed', 'unknown']));
-
-CREATE OR REPLACE FUNCTION decisions.fill_label_writer()
-RETURNS trigger LANGUAGE plpgsql AS $$
-BEGIN
-    IF NEW.writer IS NULL THEN
-        SELECT CASE WHEN w.silent_label = NEW.label THEN 'silence' ELSE w.writer END
-          INTO NEW.writer
-          FROM decisions.label_writers w WHERE w.label_source = NEW.label_source;
-        NEW.writer := coalesce(NEW.writer, 'unknown');
-    END IF;
-    RETURN NEW;
-END $$;
-
-UPDATE decisions.outcomes o
-   SET writer = CASE WHEN w.silent_label = o.label THEN 'silence' ELSE w.writer END
-  FROM decisions.label_writers w
- WHERE w.label_source = o.label_source
-   AND (w.silent_label = o.label OR w.label_source = 'later_operator_turns');
-
-COMMENT ON COLUMN decisions.outcomes.writer IS
-    'Who wrote the label. An insert that leaves it out gets silence when the label is its source''s silent_label in decisions.label_writers, else the writer named there. silence: nobody did anything in the time the source waits. mixed: a row written before this column from verdicts of several writers. unknown: the source has no writer.';
-
+-- The locks are taken in the order the running mikes take them: a reader of the view locks the view and
+-- then its tables, and an insert locks outcomes and then label_writers. The other order can deadlock.
 CREATE OR REPLACE VIEW decisions.labels AS
 SELECT o.record_id, r.point, r.created_at AS decided_at, o.label = 'right' AS is_right,
        o.label_source, o.writer,
@@ -69,6 +26,51 @@ SELECT o.record_id, r.point, r.created_at AS decided_at, o.label = 'right' AS is
 
 COMMENT ON VIEW decisions.labels IS
     'The labels of every decision point, without the retired sources. A point''s labels that Jev did not write: WHERE point = ... AND not_by_jev AND whole_point. Where one label per decision is wanted, take the lowest writer_rank, then the newest: the operator''s own label counts before any other, whenever it was written, and silence after all. whole_point is false for a source that can only say right, can only say wrong, or labels only calls that are harder or easier than the rest.';
+
+ALTER TABLE decisions.outcomes DROP CONSTRAINT IF EXISTS outcomes_writer_check;
+ALTER TABLE decisions.outcomes ADD CONSTRAINT outcomes_writer_check CHECK (writer = ANY (ARRAY[
+    'operator', 'git', 'session', 'code', 'claude', 'jev', 'silence', 'mixed', 'unknown']));
+
+ALTER TABLE decisions.label_writers ADD COLUMN IF NOT EXISTS silent_label text;
+
+UPDATE decisions.label_writers SET whole_point = false
+ WHERE label_source IN ('message_anchor', 'thread_kept_moving', 'lesson_operator_verdict',
+                        'operator_merge', 'operator_status_change');
+UPDATE decisions.label_writers SET silent_label = 'right' WHERE label_source = 'lesson_operator_verdict';
+UPDATE decisions.label_writers SET silent_label = 'wrong'
+ WHERE label_source IN ('operator_merge', 'operator_status_change');
+UPDATE decisions.label_writers SET writer = 'session' WHERE label_source = 'later_operator_turns';
+
+ALTER TABLE decisions.label_writers DROP CONSTRAINT IF EXISTS label_writers_silence_is_one_sided;
+ALTER TABLE decisions.label_writers ADD CONSTRAINT label_writers_silence_is_one_sided
+    CHECK (silent_label IS NULL OR NOT whole_point);
+
+COMMENT ON COLUMN decisions.label_writers.silent_label IS
+    'The label this source gives when nobody did anything in the time it waits: right for a lesson nobody archived in 7 days, wrong for a merge nobody made, or a thread nobody closed, in 14. Such a label gets the writer silence. The source''s own writer can then only say the other thing, so whole_point is false.';
+
+COMMENT ON COLUMN decisions.label_writers.whole_point IS
+    'False for a source that says nothing about the point as a whole, because it can only say right, can only say wrong, or labels only calls that are harder or easier than the rest: sonnet_rejudge the turns Jev was unsure about (#710), message_anchor the messages whose text settles the answer. Its labels are left out of the point''s right-rate and label counts.';
+
+CREATE OR REPLACE FUNCTION decisions.fill_label_writer()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.writer IS NULL THEN
+        SELECT CASE WHEN w.silent_label = NEW.label THEN 'silence' ELSE w.writer END
+          INTO NEW.writer
+          FROM decisions.label_writers w WHERE w.label_source = NEW.label_source;
+        NEW.writer := coalesce(NEW.writer, 'unknown');
+    END IF;
+    RETURN NEW;
+END $$;
+
+UPDATE decisions.outcomes o
+   SET writer = CASE WHEN w.silent_label = o.label THEN 'silence' ELSE w.writer END
+  FROM decisions.label_writers w
+ WHERE w.label_source = o.label_source
+   AND (w.silent_label = o.label OR w.label_source = 'later_operator_turns');
+
+COMMENT ON COLUMN decisions.outcomes.writer IS
+    'Who wrote the label. An insert that leaves it out gets silence when the label is its source''s silent_label in decisions.label_writers, else the writer named there. silence: nobody did anything in the time the source waits. mixed: verdicts of several writers, or a lesson that mike''s own lesson check retired. unknown: the source has no writer.';
 
 -- text_origin is asked no more (#361), so neither the figures of the parts that act on a session nor
 -- Wright's calls_without_session name it. Every other measure and actor is as 20261231218000 and
@@ -190,4 +192,4 @@ COMMENT ON FUNCTION state.session_actor_figures(timestamptz, timestamptz) IS
 UPDATE wright.checks
    SET params = jsonb_set(params, '{actors}', (params -> 'actors') - 'text_origin'),
        updated_at = now()
- WHERE name = 'calls_without_session';
+ WHERE name = 'calls_without_session' AND params ? 'actors';

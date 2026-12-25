@@ -112,7 +112,7 @@ The supply verdict worker writes the labels of `supply_verdict` itself. For 25% 
 | | `acceptance_verdict` | 0 | session | current | yes |
 | `mail_reply_link` | `asker_followed_up` | 30 | session | current | yes |
 | `project_merge` | `operator_merge` | 3 | operator or silence | current; left out of the right-rate. A pair nobody merged counts as wrong after two weeks | no: it is almost all silence |
-| `thread_status` | `operator_status_change` | 3 | session | current | yes |
+| `thread_status` | `operator_status_change` | 3 | session or silence | current; left out of the right-rate. A thread nobody closed counts as wrong after two weeks | no: a wrong label is only silence |
 | | `thread_kept_moving` | 3 | session | current; left out of the right-rate, because it can only say wrong | no: it can only say wrong |
 | `docs_agent` | none | - | - | not asked since 14 Nov | - |
 | `log_group` | none | - | - | not asked since 8 Dec, when Wright was switched off. Add it to the second answers when Wright is on again | - |

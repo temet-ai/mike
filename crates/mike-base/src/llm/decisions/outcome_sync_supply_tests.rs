@@ -250,46 +250,57 @@ async fn lesson_placement_is_scored_by_the_operators_placement_review() -> anyho
     env.finish().await
 }
 
+async fn archive(env: &Env, lesson: i64, reason: &str) -> anyhow::Result<()> {
+    sqlx::query(
+        "UPDATE memory.lessons
+            SET archived_at = now(),
+                stage_id = (SELECT id FROM memory.lesson_stages WHERE code = 'archived'),
+                archived_reason_id = (SELECT id FROM memory.lesson_archived_reasons
+                                       WHERE code = $2)
+          WHERE id = $1",
+    )
+    .bind(lesson)
+    .bind(reason)
+    .execute(env.handle.pool())
+    .await?;
+    Ok(())
+}
+
 #[tokio::test]
 async fn lesson_decisions_are_wrong_when_the_operator_rejected_the_lesson_and_right_once_it_survived()
 -> anyhow::Result<()> {
     let Some(env) = Env::boot(0).await? else {
         return Ok(());
     };
-    let (rejected, kept, fresh) = (
+    let (rejected, kept, fresh, retired) = (
+        env.lesson().await?,
         env.lesson().await?,
         env.lesson().await?,
         env.lesson().await?,
     );
-    sqlx::query!(
-        "UPDATE memory.lessons
-            SET archived_at = now(),
-                stage_id = (SELECT id FROM memory.lesson_stages WHERE code = 'archived'),
-                archived_reason_id = (SELECT id FROM memory.lesson_archived_reasons
-                                       WHERE code = 'rejected_by_operator')
-          WHERE id = $1",
-        rejected
-    )
-    .execute(env.handle.pool())
-    .await?;
+    archive(&env, rejected, "rejected_by_operator").await?;
+    archive(&env, retired, "not_a_lesson").await?;
     let mut ids = Vec::new();
     for (point, lesson, age) in [
         ("lesson_shape", rejected, 1),
         ("topic_assign", kept, 8),
         ("topic_assign", fresh, 1),
+        ("lesson_shape", retired, 1),
     ] {
         let mut record =
             NewRecord::new(point, "chosen").verdict(json!({"score": 0.8, "lesson_ids": [lesson]}));
         record.age_days = age;
         ids.push(env.record(record).await?);
     }
-    assert_eq!(env.sync().await?, 2);
+    assert_eq!(env.sync().await?, 3);
     let source = "lesson_operator_verdict";
     assert_eq!(env.labels(ids[0]).await?, vec![pair("wrong", source)]);
     assert_eq!(env.labels(ids[1]).await?, vec![pair("right", source)]);
     assert!(env.labels(ids[2]).await?.is_empty());
     assert_eq!(env.writer(ids[0]).await?, "operator");
     assert_eq!(env.writer(ids[1]).await?, "silence");
+    assert_eq!(env.labels(ids[3]).await?, vec![pair("wrong", source)]);
+    assert_eq!(env.writer(ids[3]).await?, "mixed");
     assert_eq!(env.sync().await?, 0);
     env.finish().await
 }
