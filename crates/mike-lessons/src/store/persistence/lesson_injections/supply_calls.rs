@@ -16,6 +16,8 @@ pub struct SupplyTally {
     pub unlikely: i32,
     pub over_budget: i32,
     pub jev_held: i32,
+    pub not_yet: i32,
+    pub no_answer: i32,
     pub best_score: Option<f32>,
     pub best_probability: Option<f32>,
     pub floor: Option<f32>,
@@ -56,6 +58,8 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                 .bind(tally.situation_held)
                 .bind(tally.unlikely)
                 .bind(tally.best_probability)
+                .bind(tally.not_yet)
+                .bind(tally.no_answer)
                 .execute(&self.pool)
                 .await?;
             Ok(done.rows_affected() > 0)

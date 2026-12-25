@@ -134,8 +134,8 @@ async fn chosen(
     }
     let asked = lessons.lessons.len();
     let kept = above_floor(state, request, context, lessons.lessons).await;
+    lessons.outcome.tally.jev_kept(asked, &kept);
     lessons.lessons = kept.rows;
-    lessons.outcome.tally.jev_kept(asked, lessons.lessons.len());
     lessons
 }
 

@@ -18,6 +18,7 @@ fn weak(id: i64) -> Lesson {
         own: true,
         counts: Counts::from([12, 0, 0, 0, 12]),
         rewordings: 0,
+        in_rules_file: false,
         replaces: None,
         last: None,
     }
@@ -150,5 +151,39 @@ fn a_question_is_opened_once_for_a_lesson_and_blank_findings_are_left_out() -> a
     let opened: Vec<i64> = decided.opened.iter().map(|q| q.lesson_id).collect();
     assert_eq!(opened, [2]);
     assert!(decided.findings.is_empty());
+    Ok(())
+}
+
+#[test]
+fn rules_file_lesson_is_taken_out_whether_or_not_a_text_came_with_it() -> anyhow::Result<()> {
+    let mut input = input();
+    for lesson in input.material.lessons.values_mut() {
+        lesson.in_rules_file = true;
+    }
+    if let Some(used) = input.material.lessons.get_mut(&4) {
+        used.counts = Counts::from([12, 6, 0, 0, 6]);
+    }
+    let mut lessons: Vec<LessonAnswer> = (1..=4).map(|id| decision(id, Decision::Reword)).collect();
+    lessons[0].text = "When it fits, do it.".to_owned();
+    let Review::Ask(request) = input.review() else {
+        anyhow::bail!("there was something to ask");
+    };
+    assert!(
+        request
+            .user
+            .contains("in the rules file; reword takes it out")
+    );
+    let answer = Answer {
+        lessons,
+        ..Answer::default()
+    };
+    let decided = decide(answer, &input, &request);
+    let taken: Vec<i64> = decided.taken_out.iter().map(|out| out.lesson.id).collect();
+    assert_eq!(taken, [1, 2, 3], "it does not count toward two rewordings");
+    assert!(decided.rewordings.is_empty());
+    let refused: Vec<&str> = decided.findings.iter().map(|f| f.point.as_str()).collect();
+    assert_eq!(refused.len(), 1);
+    assert!(refused[0].starts_with("L4 should leave the rules file"));
+    assert_eq!(decided.entries.len(), 1);
     Ok(())
 }

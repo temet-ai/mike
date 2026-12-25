@@ -1,26 +1,41 @@
 -- supply_turns and states are MATERIALIZED on purpose. The planner expects few judged supplies and
 -- otherwise works the states of every session out again for each of them: over 170 s on 8,800
 -- supplies, against 0.5 s this way.
-WITH due AS (
-    SELECT i.lesson_id
-      FROM memory.supplied_items i
+--
+-- A lesson in memory.prompt_only_lessons has the supplies of every text of its line as its record,
+-- except those in the rules file ('standing'). due counts those too: a lesson with no other supply
+-- then gets a row of zeros in place of the means its rules-file supplies gave it.
+WITH prompt_only AS MATERIALIZED (
+    SELECT lesson_id, text_id FROM memory.prompt_only_lessons
+),
+record_texts AS (
+    SELECT l.id AS lesson_id, COALESCE(p.text_id, l.id) AS text_id,
+           p.lesson_id IS NOT NULL AS prompt_only
+      FROM memory.lessons l
+      LEFT JOIN prompt_only p ON p.lesson_id = l.id
+     WHERE l.retired_at IS NULL AND l.archived_at IS NULL
+),
+due AS (
+    SELECT r.lesson_id
+      FROM record_texts r
+      JOIN memory.supplied_items i ON i.lesson_id = r.text_id AND i.item_kind = 'lesson'
       JOIN memory.supplied_item_verdicts v ON v.supplied_item_id = i.id
-      JOIN memory.lessons l ON l.id = i.lesson_id AND l.retired_at IS NULL AND l.archived_at IS NULL
       LEFT JOIN memory.lesson_situations held
-        ON held.lesson_id = i.lesson_id AND held.embedding_model = $1
-     WHERE i.item_kind = 'lesson'
-     GROUP BY i.lesson_id, held.refreshed_at
+        ON held.lesson_id = r.lesson_id AND held.embedding_model = $1
+     GROUP BY r.lesson_id, held.refreshed_at
     HAVING held.refreshed_at IS NULL
         OR held.refreshed_at < now() - interval '1 day'
         OR max(greatest(v.judged_at, v.hand_checked_at)) > held.refreshed_at
 ),
 judged AS (
-    SELECT i.lesson_id, i.session_id, i.request_id,
+    SELECT r.lesson_id, i.session_id, i.request_id,
            COALESCE(v.hand_verdict, v.verdict) = 'used' AS used
       FROM due
-      JOIN memory.supplied_items i ON i.lesson_id = due.lesson_id AND i.item_kind = 'lesson'
+      JOIN record_texts r ON r.lesson_id = due.lesson_id
+      JOIN memory.supplied_items i ON i.lesson_id = r.text_id AND i.item_kind = 'lesson'
       JOIN memory.supplied_item_verdicts v ON v.supplied_item_id = i.id
      WHERE COALESCE(v.hand_verdict, v.verdict) IN ('used', 'ignored', 'not_applicable')
+       AND NOT (r.prompt_only AND i.route = 'standing')
 ),
 supply_turns AS MATERIALIZED (
     SELECT j.lesson_id, j.used, turn.id AS turn_id

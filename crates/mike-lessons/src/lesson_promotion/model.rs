@@ -23,6 +23,7 @@ pub struct LessonRow {
     pub covered_by: Option<String>,
     pub revision: i32,
     pub audience: Option<String>,
+    pub prompt_only: bool,
 }
 
 #[derive(Debug, Clone)]

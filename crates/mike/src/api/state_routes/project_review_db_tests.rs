@@ -11,6 +11,7 @@ use crate::project_review::assessment::{
 use crate::store::persistence::test_support::seed_project;
 
 const ROUTE: &str = "/api/state/project-reviews";
+const TAKEN_OUT: i64 = 20_000_000;
 
 fn finding(text: &str) -> Finding {
     Finding::new(text, &format!("{text} in full"))
@@ -26,6 +27,7 @@ fn kept(id: i64) -> LessonEntry {
         evidence: vec![3],
         replacement: None,
         note: None,
+        prompt_only: false,
     }
 }
 
@@ -161,7 +163,7 @@ async fn seed_reviews(served: &Served) -> anyhow::Result<Reviews> {
         ..Change::default()
     });
     let third = second.next(Change {
-        lessons: vec![kept(docs.lesson)],
+        lessons: vec![kept(docs.lesson), kept(TAKEN_OUT).taken_out_of_rules_file()],
         standing: vec![1, 2],
         findings: vec![finding("THIRD")],
         ..Change::default()
@@ -297,6 +299,7 @@ async fn assert_each_version_is_listed_once(
     assert!(docs[0].0 < docs[1].0, "they are on different pages");
     assert_eq!(docs[1].1.findings_standing, 2);
     assert_eq!(docs[1].1.kept, [reviews.docs.lesson]);
+    assert_eq!(docs[1].1.prompt_only, [TAKEN_OUT]);
     let wide = on_pages("wide");
     let versions: Vec<i32> = wide.iter().map(|(_, entry)| entry.version).collect();
     assert_eq!(versions, [1, 2, 3]);

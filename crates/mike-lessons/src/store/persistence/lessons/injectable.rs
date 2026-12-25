@@ -109,3 +109,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         .await
     }
 }
+
+#[cfg(test)]
+#[path = "injectable_tests.rs"]
+mod injectable_tests;

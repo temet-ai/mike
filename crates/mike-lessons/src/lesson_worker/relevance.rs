@@ -90,7 +90,7 @@ async fn refresh_outcomes(
     }
     refresh_calibration(relevance, persist).await;
     let ids: Vec<i64> = eligible.iter().copied().collect();
-    match persist.lessons().lesson_outcomes(&ids).await {
+    match persist.lessons().lesson_records(&ids).await {
         Ok(rows) => relevance.replace_outcomes(rows).await,
         Err(error) => {
             tracing::warn!(%error, "lesson outcome records unavailable; ranking by match alone");

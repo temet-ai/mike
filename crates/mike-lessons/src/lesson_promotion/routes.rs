@@ -36,6 +36,7 @@ fn belongs_in_standing_set(row: &LessonRow) -> bool {
         Some(_) => false,
     };
     row.agent_id.is_none()
+        && !row.prompt_only
         && !is_for_some_sessions_only(row)
         && !is_workflow_topic(row)
         && placed_for_memory

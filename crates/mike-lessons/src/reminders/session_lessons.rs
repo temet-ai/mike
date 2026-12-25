@@ -138,8 +138,8 @@ pub async fn apply_session_lessons_counted(
         ..Context::default()
     };
     let kept = keep_for_prompt(floor, context, selected, |lesson| Candidate::from(*lesson)).await;
+    tally.jev_kept(asked, &kept);
     let all_lessons = kept.rows;
-    tally.jev_kept(asked, all_lessons.len());
     let reminder_text = build_session_lesson_reminder_text(
         session_id,
         &all_lessons,

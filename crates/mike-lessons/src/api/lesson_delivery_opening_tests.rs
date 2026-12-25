@@ -45,6 +45,17 @@ async fn prompt_outside_a_lessons_situation_gets_no_lesson() -> anyhow::Result<(
     answers(&server, inside, 200, chances(&f, 0.9)).await;
     assert_eq!(ask(&state, f.session, outside).await?, [f.lessons[0]]);
     assert_eq!(ask(&state, f.session, inside).await?, [f.lessons[1]]);
+    state.tracker.close();
+    state.tracker.wait().await;
+    let counted: Vec<(i32, i32, i32)> = sqlx::query_as(
+        "SELECT c.not_yet, c.no_answer, c.supplied
+           FROM memory.lesson_supply_calls c JOIN sessions.sessions s ON s.id = c.session_id
+          WHERE s.session_uuid = $1 ORDER BY c.not_yet DESC",
+    )
+    .bind(f.session)
+    .fetch_all(f.handle.pool())
+    .await?;
+    assert_eq!(counted, [(1, 0, 1), (0, 0, 1)]);
     Ok(())
 }
 

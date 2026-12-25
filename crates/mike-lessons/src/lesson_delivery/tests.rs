@@ -147,6 +147,20 @@ fn supply_reason_every_match_too_unlikely_to_be_used_says_unlikely() {
 }
 
 #[test]
+fn supply_reason_every_match_waiting_for_its_situation_says_not_yet_or_no_answer() {
+    for (not_yet, no_answer, reason) in [(2, 0, "not_yet"), (1, 1, "no_answer")] {
+        let tally = super::supply_tally::SupplyTally {
+            pool: 3,
+            below_floor: 1,
+            not_yet,
+            no_answer,
+            ..Default::default()
+        };
+        assert_eq!(tally.reason().code(), reason);
+    }
+}
+
+#[test]
 fn lessons_held_at_their_current_revision_are_not_selected() {
     let snapshot = snapshot();
     let current = [HeldTag {

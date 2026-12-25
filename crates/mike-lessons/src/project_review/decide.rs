@@ -20,6 +20,12 @@ pub struct Rewording {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TakenOut {
+    pub lesson: Lesson,
+    pub evidence: Vec<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewQuestion {
     pub lesson_id: i64,
     pub revision: i32,
@@ -39,6 +45,7 @@ pub struct Settled {
 pub struct Decided {
     pub entries: Vec<LessonEntry>,
     pub rewordings: Vec<Rewording>,
+    pub taken_out: Vec<TakenOut>,
     pub opened: Vec<NewQuestion>,
     pub settled: Vec<Settled>,
     pub standing: Vec<i64>,
@@ -56,6 +63,7 @@ pub fn entry(lesson: &Lesson, decision: Decision, evidence: &[i64]) -> LessonEnt
         evidence: Vec::new(),
         replacement: None,
         note: None,
+        prompt_only: false,
     }
     .supported_by(evidence)
 }
@@ -64,6 +72,13 @@ pub fn refused(lesson: i64, text: &str, why: &str) -> Finding {
     Finding::new(
         &format!("L{lesson} should be reworded, and a review may not: {why}"),
         &format!("Proposed: {text}"),
+    )
+}
+
+pub fn stays_in_rules_file(lesson: i64, why: &str) -> Finding {
+    Finding::new(
+        &format!("L{lesson} should leave the rules file, and a review may not: {why}"),
+        "",
     )
 }
 
@@ -190,6 +205,7 @@ impl Reading<'_> {
                 let watched = entry(lesson, Decision::Watch, &evidence);
                 self.decided.entries.push(watched);
             }
+            Decision::Reword if lesson.in_rules_file => self.take_out(lesson, evidence),
             Decision::Reword => self.reword(lesson, &answer, evidence),
         }
     }
@@ -211,6 +227,21 @@ impl Reading<'_> {
             waits_for: shortened(&answer.waits_for, WAITS_FOR_CHARS),
             evidence: evidence.to_vec(),
         });
+    }
+
+    fn take_out(&mut self, lesson: &Lesson, evidence: Vec<i64>) {
+        match lesson.may_leave_rules_file() {
+            Ok(()) => self.decided.taken_out.push(TakenOut {
+                lesson: lesson.clone(),
+                evidence,
+            }),
+            Err(why) => {
+                let kept = entry(lesson, Decision::Keep, &evidence);
+                self.decided.entries.push(kept);
+                let finding = stays_in_rules_file(lesson.id, why);
+                self.decided.findings.push(finding);
+            }
+        }
     }
 
     fn reword(&mut self, lesson: &Lesson, answer: &LessonAnswer, evidence: Vec<i64>) {

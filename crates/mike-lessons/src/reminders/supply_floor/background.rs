@@ -73,10 +73,7 @@ pub(super) fn schedule(
     let request_id = context.request_id;
     let text = context.text.to_owned();
     let earlier = context.earlier.clone();
-    let lessons: Vec<_> = lessons
-        .iter()
-        .map(|lesson| OwnedLesson::from(lesson))
-        .collect();
+    let lessons: Vec<_> = lessons.iter().map(OwnedLesson::from).collect();
     tokio::spawn(async move {
         let session = &pending.0.0;
         let id = match session_db_id(&decider, session) {
