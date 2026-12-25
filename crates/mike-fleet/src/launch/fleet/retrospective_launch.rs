@@ -87,7 +87,7 @@ fn debrief(def: &FleetDefinition) -> String {
         .collect::<Vec<_>>()
         .join("\n");
     format!(
-        "Debrief the seats. For each worker seat in the roster that has a session, run from Bash exactly `claude -p --resume <seat-session> --fork-session --tools \"\" \"<the questions>\"`. The fork leaves the seat's own session untouched and gives it no tools. Ask these questions, verbatim:\n{questions}"
+        "Debrief the seats. For each worker seat in the roster that has a session, run from Bash exactly `claude -p --resume <seat-session> --fork-session --tools \"\" -- \"<the questions>\"`. The fork leaves the seat's own session untouched and gives it no tools. Ask these questions, verbatim:\n{questions}"
     )
 }
 
