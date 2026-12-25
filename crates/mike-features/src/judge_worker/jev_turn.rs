@@ -1,3 +1,5 @@
+use serde_json::json;
+
 use crate::analysis::judge::input_v2::JudgeTurnContext;
 use crate::analysis::judge::jev::{self, Composed, JevVerdict, Shape, TurnFacts};
 use crate::analysis::judge::two_axis::TwoAxisVerdict;
@@ -12,6 +14,8 @@ use super::v2_judge::{V2JudgeConfig, V2Judged, judge_turn_v2};
 #[cfg(test)]
 #[path = "jev_turn_tests.rs"]
 mod jev_turn_tests;
+
+const REJUDGE_SOURCE: &str = "sonnet_rejudge";
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Words {
@@ -71,6 +75,34 @@ pub fn facts_of(ctx: &JudgeTurnContext) -> TurnFacts<'_> {
     }
 }
 
+async fn rejudge(
+    decider: &Decider,
+    llm: &OpenRouterClient,
+    cfg: &V2JudgeConfig,
+    ctx: &JudgeTurnContext,
+    jev: &JevVerdict,
+) -> Option<V2Judged> {
+    let second = judge_turn_v2(llm, cfg, ctx).await.ok()?;
+    let (reaction, delivery) = (second.verdict.reaction, second.verdict.delivery);
+    let label = if jev.composed.reaction == reaction {
+        "right"
+    } else {
+        "wrong"
+    };
+    let evidence = json!({
+        "operator_turn_id": ctx.turn_id,
+        "reaction": reaction.code(),
+        "delivery": delivery.code(),
+        "model": second.model.as_deref().unwrap_or(&cfg.model),
+        "jev_reaction": jev.composed.reaction.code(),
+        "jev_delivery": jev.composed.delivery.code(),
+    });
+    decider
+        .outcome(&jev.asked, label, REJUDGE_SOURCE, evidence)
+        .await;
+    Some(second)
+}
+
 pub async fn judge_v2(
     decider: &Decider,
     llm: &OpenRouterClient,
@@ -83,7 +115,7 @@ pub async fn judge_v2(
     };
     let verdict = jev::decide(decider, &facts_of(ctx), shape, threshold).await?;
     let text = if verdict.composed.uncertain() {
-        judge_turn_v2(llm, cfg, ctx).await.ok()
+        rejudge(decider, llm, cfg, ctx, &verdict).await
     } else {
         None
     };

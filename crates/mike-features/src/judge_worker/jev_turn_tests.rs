@@ -1,11 +1,23 @@
+use serde_json::{Value, json};
+use wiremock::matchers::{method, path};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
 use super::{Words, facts_of, legacy_verdict, two_axis_verdict, with_jev_cost};
 use crate::analysis::judge::input_v2::JudgeTurnContext;
-use crate::analysis::judge::jev::{Composed, JevVerdict, question_set};
+use crate::analysis::judge::jev::questions::{ACCEPTED, DELIVERED, REDIRECTED, questions};
+use crate::analysis::judge::jev::{Composed, JevVerdict, POINT, Shape, question_set};
 use crate::analysis::judge::two_axis::{Delivery, Reaction};
 use crate::analysis::judge::{EvidenceQuality, JudgeLabel};
+use crate::judge_worker::live_judge::{LiveJudge, judge_and_promote};
+use crate::judge_worker::live_shared::LiveJudgeShared;
+use crate::judge_worker::ownership_test_support::{Fixture, breaker};
+use crate::judge_worker::turn_sweep::reserve_claim_batch;
 use crate::judge_worker::v2_judge::asker_of;
 use crate::llm::CallUsage;
-use crate::llm::decisions::point::Asked;
+use crate::llm::OpenRouterClient;
+use crate::llm::decisions::point::{Asked, Decider};
+use crate::llm::decisions::record::DecisionMode;
+use crate::settings::SettingsOverlay;
 use crate::wire::genuine::PromptAuthor;
 
 fn composed() -> Composed {
@@ -128,4 +140,168 @@ fn facts_of_a_launcher_turn_asks_as_the_program() {
 fn asker_of_reads_the_launcher_kind_and_nothing_else_as_a_program() {
     assert_eq!(asker_of("launcher"), PromptAuthor::Launcher);
     assert_eq!(asker_of("genuine"), PromptAuthor::Person);
+}
+
+fn jev_reply(yes: &[(&str, f64)]) -> Value {
+    let answers: serde_json::Map<String, Value> = questions(Shape::TwoAxis { has_next: true })
+        .into_keys()
+        .map(|key| {
+            let noul = yes
+                .iter()
+                .find(|(k, _)| *k == key)
+                .map_or(0.05, |(_, p)| *p);
+            (key, json!({"type": "noul", "noul": noul}))
+        })
+        .collect();
+    json!({
+        "model": "typesafe/jev-1.14",
+        "answers": answers,
+        "usage": {"input_tokens": 10, "output_tokens": 1, "cost": 0.00001}
+    })
+}
+
+async fn jev_server(yes: &[(&str, f64)]) -> MockServer {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/alpha/decisions"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(jev_reply(yes)))
+        .mount(&server)
+        .await;
+    server
+}
+
+async fn answer_with_the_last_turn(f: &Fixture) -> anyhow::Result<[i64; 3]> {
+    let [disagreed, agreed, failed, next] = f.turns[..] else {
+        anyhow::bail!("the fixture seeds four turns");
+    };
+    let judged = [disagreed, agreed, failed];
+    sqlx::query(
+        "UPDATE memory.operator_turns SET user_prompt = 'Now add the backoff too.' WHERE id = $1",
+    )
+    .bind(next)
+    .execute(f.persist.pool())
+    .await?;
+    let answered = sqlx::query(
+        "UPDATE memory.turn_facts f
+            SET next_state = 'resolved', next_genuine_turn_id = n.id,
+                next_genuine_request_id = n.start_request_id, next_genuine_at = n.created_at
+           FROM memory.operator_turns n
+          WHERE f.operator_turn_id = ANY($1) AND n.id = $2",
+    )
+    .bind(judged)
+    .bind(next)
+    .execute(f.persist.pool())
+    .await?;
+    anyhow::ensure!(answered.rows_affected() == 3, "the judged turns have facts");
+    Ok(judged)
+}
+
+#[derive(Debug, sqlx::FromRow)]
+struct StoredVerdict {
+    reaction: String,
+    delivery: String,
+    rationale: String,
+}
+
+#[derive(Debug, PartialEq, sqlx::FromRow)]
+struct StoredLabel {
+    label: String,
+    label_source: String,
+    evidence: Value,
+}
+
+async fn stored(f: &Fixture, turn: i64) -> anyhow::Result<(StoredVerdict, Vec<StoredLabel>)> {
+    let verdict = sqlx::query_as(
+        "SELECT reaction, delivery, rationale FROM memory.turn_verdicts
+          WHERE operator_turn_id = $1 AND mode = 'live'",
+    )
+    .bind(turn)
+    .fetch_one(f.persist.pool())
+    .await?;
+    let labels = sqlx::query_as(
+        "SELECT o.label, o.label_source, o.evidence
+           FROM decisions.outcomes o JOIN decisions.records r ON r.id = o.record_id
+          WHERE r.point = $1 AND r.operator_turn_id = $2",
+    )
+    .bind(POINT)
+    .bind(turn)
+    .fetch_all(f.persist.pool())
+    .await?;
+    Ok((verdict, labels))
+}
+
+async fn judged(
+    f: &Fixture,
+    turn: i64,
+    jev_says: &[(&str, f64)],
+) -> anyhow::Result<(StoredVerdict, Vec<StoredLabel>)> {
+    let server = jev_server(jev_says).await;
+    let client = OpenRouterClient::new(
+        "sk-test".to_owned(),
+        "typesafe/jev-1.14".to_owned(),
+        Some(server.uri()),
+        None,
+    )?;
+    let decider = Decider::with_mode(
+        &client,
+        &f.persist,
+        &SettingsOverlay::default(),
+        POINT,
+        DecisionMode::On,
+    )
+    .ok_or_else(|| anyhow::anyhow!("no decider"))?;
+    let shared = LiveJudgeShared::default();
+    let judge = LiveJudge {
+        jev: Some(decider),
+        ..f.judge(&f.persist, &shared)
+    };
+    let reservation = reserve_claim_batch(&f.llm, false, 1)
+        .map_err(|delay| anyhow::anyhow!("test reservation deferred: {delay:?}"))?;
+    let run = judge_and_promote(&judge, &reservation, &mut breaker(), &[turn]).await;
+    anyhow::ensure!(run.promoted == 1, "the verdict was not stored");
+    stored(f, turn).await
+}
+
+fn label(label: &str, evidence: Value) -> StoredLabel {
+    StoredLabel {
+        label: label.to_owned(),
+        label_source: "sonnet_rejudge".to_owned(),
+        evidence,
+    }
+}
+
+#[tokio::test]
+async fn unsure_jev_answer_keeps_the_second_judges_reaction_as_its_label() -> anyhow::Result<()> {
+    let Some(f) = Fixture::new(4).await? else {
+        return Ok(());
+    };
+    let [disagreed, agreed, failed] = answer_with_the_last_turn(&f).await?;
+    f.model.release();
+
+    let (verdict, labels) = judged(&f, disagreed, &[(REDIRECTED, 0.55), (DELIVERED, 0.9)]).await?;
+    assert_eq!(verdict.reaction, "redirected");
+    assert_eq!(verdict.delivery, "delivered");
+    assert_eq!(verdict.rationale, "The requested retry was implemented.");
+    let evidence = json!({
+        "operator_turn_id": disagreed, "model": "test-model",
+        "reaction": "accepted", "delivery": "delivered",
+        "jev_reaction": "redirected", "jev_delivery": "delivered",
+    });
+    assert_eq!(labels, [label("wrong", evidence)]);
+
+    let (verdict, labels) = judged(&f, agreed, &[(ACCEPTED, 0.6)]).await?;
+    assert_eq!(verdict.reaction, "accepted");
+    let evidence = json!({
+        "operator_turn_id": agreed, "model": "test-model",
+        "reaction": "accepted", "delivery": "delivered",
+        "jev_reaction": "accepted", "jev_delivery": "none",
+    });
+    assert_eq!(labels, [label("right", evidence)]);
+
+    f.model.status(400);
+    let (verdict, labels) = judged(&f, failed, &[(REDIRECTED, 0.55)]).await?;
+    assert_eq!(verdict.reaction, "redirected");
+    assert_eq!(labels, []);
+    assert_eq!(f.model.calls(), 3);
+    f.cleanup().await
 }
