@@ -1,4 +1,5 @@
 <script lang="ts">
+	import MarkdownText from '$lib/components/shared/MarkdownText.svelte';
 	import { onMount } from 'svelte';
 	import {
 		dismissCandidate,
@@ -113,7 +114,7 @@
 					{c.member_count} corrections in {c.session_count} sessions, {c.window_start.split('T')[0]} to
 					{c.window_end.split('T')[0]}
 				</p>
-				<p class="whitespace-pre-wrap text-sm text-[var(--text-strong)]">{medoidText(entry)}</p>
+				<div class="text-sm"><MarkdownText text={medoidText(entry)} /></div>
 				<Button
 					variant="outline"
 					size="sm"
@@ -127,10 +128,14 @@
 					<ol class="flex flex-col gap-3">
 						{#each entry.members as m (m.item_id)}
 							<li
-								class="whitespace-pre-wrap border-t border-[var(--border-subtle)] pt-3 text-xs text-[var(--text-2)]"
+								class="border-t border-[var(--border-subtle)] pt-3 text-xs text-[var(--text-2)]"
 								data-member-id={m.item_id}
 							>
-								{m.status === 'gone' ? `item ${m.item_id} is gone` : m.text}
+								{#if m.status === 'gone'}
+									item {m.item_id} is gone
+								{:else}
+									<MarkdownText text={m.text ?? ''} />
+								{/if}
 							</li>
 						{/each}
 					</ol>
