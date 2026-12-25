@@ -1623,6 +1623,12 @@ kind = "local"
 reason = "compiled regex constant"
 
 [[store]]
+file = "crates/mike/src/wright/investigate/attended.rs"
+name = "ATTENDED"
+kind = "local"
+reason = "engineer runs this process works on, at most one claimed at a time; the live row in wright.investigations is the durable claim"
+
+[[store]]
 file = "crates/mike/src/wright/watch/logs_jev.rs"
 name = "MEMO"
 kind = "cache_of"
