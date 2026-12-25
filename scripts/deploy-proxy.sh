@@ -93,9 +93,9 @@
 # into the staged copy. A staged binary whose --build-info does not report HEAD, or whose
 # --list-embedded-migrations differs from the build tree's migration files, is refused before
 # anything touches the live proxy. Without mbx (or with MIKE_DEPLOY_BUILD_CACHE=cargo) it is
-# plain cargo with MIKE_BUILD_IDENTITY=git into <target>/deploy-cargo. The main checkout's
-# frontend/build is linked into the worktree, so the UI stays embedded without a frontend
-# build. Decisions: scripts/lib/deploy-build.sh.
+# plain cargo with MIKE_BUILD_IDENTITY=git into <target>/deploy-cargo. A checkout with a
+# frontend/build gets the UI of the deployed commit, built in the worktree when frontend/ has
+# changed. Decisions: scripts/lib/deploy-build.sh.
 #
 # Stop the deployed proxy later with ./scripts/stop-proxy.sh (frees the ports).
 #
@@ -581,9 +581,12 @@ else
             mkdir -p "$(dirname "${BUILD_TREE}")"
             git -C "${PROJECT_ROOT}" worktree add -q --force --detach "${BUILD_TREE}" "${HEAD_SHA}"
         fi
-        # frontend/build is ignored, so the worktree has none; crates/mike/build.rs embeds the
-        # UI only when it is there. Link the main checkout's, so the deploy keeps the UI it had.
-        if [[ -f "${PROJECT_ROOT}/frontend/build/index.html" && ! -e "${BUILD_TREE}/frontend/build" ]]; then
+        # frontend/build is ignored, so a new worktree has none; crates/mike/build.rs embeds the
+        # UI only when it is there. A checkout that has one deploys with the UI of this commit.
+        # When that cannot be built, the deploy goes on with the main checkout's and says so.
+        if [[ -f "${PROJECT_ROOT}/frontend/build/index.html" ]] \
+            && ! deploy_web_page "${BUILD_TREE}" "${HEAD_SHA}"; then
+            echo "==> WARNING: the web page of ${HEAD_SHA:0:12} could not be built; this mike serves the one in ${PROJECT_ROOT}/frontend/build, which can be older" >&2
             ln -s "${PROJECT_ROOT}/frontend/build" "${BUILD_TREE}/frontend/build"
         fi
         echo "==> Building ${HEAD_SHA:0:12} in ${BUILD_TREE}"

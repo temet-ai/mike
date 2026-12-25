@@ -32,6 +32,37 @@ eq "deployed as debug, deploying release: build" build "$(needed "$head" release
 eq "no profile record (deployed before it existed): build" build "$(needed "$head" release "$head" "" "$head")"
 eq "no HEAD: build" build "$(needed "" release "" release "")"
 
+# ── deploy_web_page, with a stand-in for pnpm ────────────────────────────────
+page="$scratch/page"; tools="$scratch/tools"; mkdir -p "$page/frontend" "$tools"
+cat >"$tools/pnpm" <<'STUB'
+#!/usr/bin/env bash
+[[ -e "$PNPM_FAILS" ]] && exit 1
+case "$1" in
+    install) mkdir -p node_modules ;;
+    run) mkdir -p build && cp page.txt build/index.html && echo built >>"$PNPM_LOG" ;;
+esac
+STUB
+chmod +x "$tools/pnpm"
+export PNPM_LOG="$scratch/pnpm.log" PNPM_FAILS="$scratch/pnpm-fails"
+pg() { git -C "$page" -c user.name=t -c user.email=t@example.com "$@"; }
+web() { if PATH="$tools:$PATH" deploy_web_page "$page" "$(pg rev-parse HEAD)"; then echo ready; else echo none; fi; }
+builds() { if [[ -f "$PNPM_LOG" ]]; then grep -c built "$PNPM_LOG"; else echo 0; fi; }
+pg init -q -b main; printf 'build/\nnode_modules/\n' >"$page/.gitignore"
+echo one >"$page/frontend/page.txt"; pg add -A; pg commit -q -m one
+mkdir "$scratch/old-page"; echo old >"$scratch/old-page/index.html"; ln -s "$scratch/old-page" "$page/frontend/build"
+eq "a linked page of another build is replaced" ready "$(web)"
+eq "  by this commit's" one "$(cat "$page/frontend/build/index.html")"
+eq "  and the linked folder is left alone" old "$(cat "$scratch/old-page/index.html")"
+echo x >"$page/other"; pg add -A; pg commit -q -m "nothing of the page"; pg clean -fdq
+eq "a commit that leaves frontend/ as it was" ready "$(web)"
+eq "  builds no page" 1 "$(builds)"
+echo two >"$page/frontend/page.txt"; pg commit -qam two
+eq "a changed frontend/" ready "$(web)"
+eq "  builds the page again" two "$(cat "$page/frontend/build/index.html")"
+echo three >"$page/frontend/page.txt"; pg commit -qam three; touch "$PNPM_FAILS"
+eq "a page that cannot be built" none "$(web)"
+eq "  leaves no older one behind" absent "$([[ -e "$page/frontend/build" ]] && echo present || echo absent)"
+
 # ── deploy_ahead_commit, against a small origin with pull requests ───────────
 work="$scratch/ahead/work" origin="$scratch/ahead/origin.git"
 g() { git -C "$work" -c user.name=t -c user.email=t@example.com "$@"; }

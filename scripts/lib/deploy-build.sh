@@ -79,3 +79,26 @@ deploy_ahead_commit() {
     git -C "${repo}" -c user.name=mike -c user.email=mike@localhost \
         commit-tree "${tree}" -p "${main}" -p "${head}" -m "main with #${pr}, compiled ahead of its merge"
 }
+
+# deploy_web_page TREE SHA: builds the web page of commit SHA in TREE/frontend/build, which
+# crates/mike/build.rs embeds. A page already built there from the same frontend/ is kept: the
+# git tree it came from is noted in node_modules, which a clean of TREE leaves alone. Returns 1,
+# with TREE/frontend/build absent, when pnpm is missing or the build fails.
+deploy_web_page() {
+    local page="$1/frontend" want note
+    note="${page}/node_modules/.mike-web-page"
+    want="$(git -C "$1" rev-parse --verify -q "$2:frontend")" || return 1
+    if [[ ! -L "${page}/build" && -f "${page}/build/index.html" && "$(cat "${note}" 2>/dev/null)" == "${want}" ]]; then
+        return 0
+    fi
+    (
+        # A deploy over ssh or from a service has neither folder on its PATH.
+        PATH="${PATH}:${HOME}/.local/bin:/opt/homebrew/bin"
+        cd "${page}" || exit 1
+        rm -rf build
+        command -v pnpm >/dev/null || exit 1
+        pnpm install --frozen-lockfile --prefer-offline >/dev/null && pnpm run build >/dev/null \
+            && [[ -f build/index.html ]]
+    ) || { rm -rf "${page}/build"; return 1; }
+    printf '%s\n' "${want}" >"${note}"
+}
