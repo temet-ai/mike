@@ -15,19 +15,14 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 	import PageIntro from '$lib/components/shared/PageIntro.svelte';
 	import WrightActionRow from '$lib/components/wright/WrightActionRow.svelte';
 	import WrightBand from '$lib/components/wright/WrightBand.svelte';
-	import WrightTriage, { type TriageView } from '$lib/components/wright/WrightTriage.svelte';
+	import WrightTriage from '$lib/components/wright/WrightTriage.svelte';
 	import WrightConversation from '$lib/components/wright/WrightConversation.svelte';
 	import WrightNote from '$lib/components/wright/WrightNote.svelte';
 	import WrightFixRow from '$lib/components/wright/WrightFixRow.svelte';
 	import WrightFollowupRow from '$lib/components/wright/WrightFollowupRow.svelte';
 	import WrightProblemDetail from '$lib/components/wright/WrightProblemDetail.svelte';
 	import WrightProblemRow from '$lib/components/wright/WrightProblemRow.svelte';
-	import {
-		getProblem,
-		listCauseProblems,
-		type WrightCause,
-		type WrightProblem
-	} from '$lib/api/wright';
+	import { getProblem, type WrightCause, type WrightProblem } from '$lib/api/wright';
 	import { errorMessage, type Feed } from '$lib/wright/feed';
 	import {
 		hashWithoutPair,
@@ -49,28 +44,6 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 
 	const store = createWrightStore();
 
-	const TRIAGE_VIEW_KEY = 'mike:wright:triage-view';
-	/** Ranked or By area: remembered in this browser only. */
-	let triageView = $state<TriageView>('ranked');
-
-	function readTriageView(): void {
-		try {
-			const saved = localStorage.getItem(TRIAGE_VIEW_KEY);
-			if (saved === 'ranked' || saved === 'area') triageView = saved;
-		} catch {
-			// Storage blocked: the queue opens on Ranked.
-		}
-	}
-
-	function rememberTriageView(view: TriageView): void {
-		triageView = view;
-		try {
-			localStorage.setItem(TRIAGE_VIEW_KEY, view);
-		} catch {
-			// The choice lasts until the page is closed.
-		}
-	}
-
 	let token = $state<string | null>(null);
 	const paired = $derived(token !== null);
 
@@ -79,6 +52,8 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 
 	/** A row a link can ask for, by the id it has on the page: `#cause-18`, `#problem-703`. */
 	type Item = { kind: 'cause' | 'problem'; id: number };
+	/** What a link names: a row, or the cause of a problem that is not loaded: `#cause-of-694`. */
+	type Target = Item | { kind: 'cause-of'; id: number };
 
 	type ProblemBand = 'open' | 'earlier';
 	const bandOf = (problem: WrightProblem): ProblemBand =>
@@ -88,7 +63,7 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 	let requested = $state.raw<Item | null>(null);
 	/** The problem a link asked for, when the lists do not reach it: older than the rows loaded. */
 	let linked = $state.raw<WrightProblem | null>(null);
-	let linkError = $state.raw<{ item: Item; detail: string } | null>(null);
+	let linkError = $state.raw<{ target: Target; detail: string } | null>(null);
 	const requestedCause = $derived(requested?.kind === 'cause' ? requested.id : null);
 	const requestedProblem = $derived(requested?.kind === 'problem' ? requested.id : null);
 	/** The band that holds the requested row. */
@@ -107,57 +82,34 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 		return [...rows, linked];
 	}
 
-	/** The open problems of each cause that has several: a problem's own row does not name its cause. */
-	let causeMembers = $state.raw<Record<number, number[]>>({});
-	/** The counts each cause had when its members were read: a member that joins or leaves changes them. */
-	const membersRead: Record<number, string> = {};
-	const memberCounts = (cause: WrightCause): string => `${cause.problems}/${cause.observations}`;
+	/** A problem the page has read, on show or not. */
+	const knownProblem = (id: number): WrightProblem | undefined =>
+		[...problems, ...store.open.held, ...store.earlier.held].find((p) => p.id === id) ??
+		(linked?.id === id ? linked : undefined);
 
-	/** The queued cause of a problem: the one it leads, or the one it is a member of. */
+	/** The queued cause of a problem: the one it names, or the one it leads if an older mike names none. */
 	function causeOf(problemId: number): WrightCause | undefined {
 		const queue = store.causes.rows;
+		const causeId = knownProblem(problemId)?.cause_id;
 		return (
-			queue.find((c) => c.problem_id === problemId) ??
-			queue.find((c) => causeMembers[c.cause_id]?.includes(problemId))
+			queue.find((c) => c.cause_id === causeId) ?? queue.find((c) => c.problem_id === problemId)
 		);
 	}
 
 	/** Where a problem's cause is on the page: its cause in the queue, else its own row. */
-	function causeRowId(problemId: number): string {
+	function causeRow(problemId: number): Item {
 		const cause = causeOf(problemId);
-		return cause === undefined ? `problem-${problemId}` : `cause-${cause.cause_id}`;
+		return cause === undefined
+			? { kind: 'problem', id: problemId }
+			: { kind: 'cause', id: cause.cause_id };
 	}
 
-	/** A cause lists its open problems only, so there is no use reading the lists for a healed one. */
-	function mayBeOpen(problemId: number): boolean {
-		const { rows, held, cursor } = store.open;
-		if (rows.some((p) => p.id === problemId) || held.some((p) => p.id === problemId)) return true;
-		return cursor !== null && !store.earlier.rows.some((p) => p.id === problemId);
+	/** The fragment of a cause's title. A problem not read yet is read when its title is clicked. */
+	function causeRowId(problemId: number): string {
+		const row = causeRow(problemId);
+		if (row.kind === 'problem' && !knownProblem(problemId)) return `cause-of-${problemId}`;
+		return `${row.kind}-${row.id}`;
 	}
-
-	async function readMembers(cause: WrightCause): Promise<void> {
-		membersRead[cause.cause_id] = memberCounts(cause);
-		try {
-			const members = await listCauseProblems(cause.cause_id);
-			causeMembers = { ...causeMembers, [cause.cause_id]: members.map((p) => p.id) };
-		} catch {
-			// The title opens the problem's own row until the next refresh reads the members.
-			delete membersRead[cause.cause_id];
-		}
-	}
-
-	$effect(() => {
-		if (store.causes.status !== 'ready' || store.open.status !== 'ready') return;
-		const unplaced = store.messages.rows
-			.flatMap((message) => message.links)
-			.some((link) => link.kind === 'problem' && !causeOf(link.id) && mayBeOpen(link.id));
-		if (!unplaced) return;
-		for (const cause of store.causes.rows) {
-			if (cause.problems > 1 && membersRead[cause.cause_id] !== memberCounts(cause)) {
-				void readMembers(cause);
-			}
-		}
-	});
 
 	const waitingCauses = $derived(
 		store.causes.rows.filter((c) => causeState(c, store.waitedHours) === 'waiting').length
@@ -187,36 +139,42 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 	});
 	const actionDays = $derived(groupByDay(store.actions.rows, (a) => a.created_at));
 
-	function itemFromHash(hash: string): Item | null {
-		const match = /^#(cause|problem)-(\d+)$/.exec(hash);
-		return match === null ? null : { kind: match[1] as Item['kind'], id: Number(match[2]) };
+	function targetFromHash(hash: string): Target | null {
+		const match = /^#(cause-of|cause|problem)-(\d+)$/.exec(hash);
+		return match === null ? null : { kind: match[1] as Target['kind'], id: Number(match[2]) };
 	}
 
 	/** Settles when the lists have loaded: which band holds a problem is known only then. */
 	let loaded: Promise<void> = Promise.resolve();
-	/** The item asked for last, so an answer that comes after a newer request is dropped. */
-	let asked: Item | null = null;
+	/** What was asked for last, so an answer that comes after a newer request is dropped. */
+	let asked: Target | null = null;
 
 	/** Opens the band and the row of what a link names, and brings the row to the top. */
-	async function openItem(item: Item): Promise<void> {
-		asked = item;
+	async function openTarget(target: Target): Promise<void> {
+		asked = target;
 		requested = null;
 		linkError = null;
 		await loaded;
-		if (item.kind === 'problem' && !problemById(item.id) && linked?.id !== item.id) {
+		const isRead =
+			target.kind === 'cause' ||
+			(target.kind === 'cause-of' && causeOf(target.id) !== undefined) ||
+			problemById(target.id) !== undefined ||
+			linked?.id === target.id;
+		if (!isRead) {
 			try {
-				const { problem } = await getProblem(item.id, { episode_limit: 1 });
-				if (asked === item) linked = problem;
+				const { problem } = await getProblem(target.id, { episode_limit: 1 });
+				if (asked === target) linked = problem;
 			} catch (err) {
-				if (asked !== item) return;
-				linkError = { item, detail: errorMessage(err) };
+				if (asked !== target) return;
+				linkError = { target, detail: errorMessage(err) };
 				await tick();
 				document.querySelector('.wr-link-error')?.scrollIntoView({ block: 'nearest' });
 				return;
 			}
 		}
 		await tick();
-		if (asked !== item) return;
+		if (asked !== target) return;
+		const item = target.kind === 'cause-of' ? causeRow(target.id) : target;
 		requested = item;
 		await tick();
 		// After the browser's own jump to the fragment, which can land on another row of the problem.
@@ -230,12 +188,12 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 	}
 
 	function readHash(): void {
-		const item = itemFromHash(window.location.hash);
-		if (item === null) {
+		const target = targetFromHash(window.location.hash);
+		if (target === null) {
 			asked = null;
 			requested = null;
-		} else if (item.kind !== asked?.kind || item.id !== asked.id) {
-			void openItem(item);
+		} else if (target.kind !== asked?.kind || target.id !== asked.id) {
+			void openTarget(target);
 		}
 	}
 
@@ -244,8 +202,8 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 		if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
 			return;
 		const link = event.target instanceof Element ? event.target.closest('a') : null;
-		const item = itemFromHash(link?.getAttribute('href') ?? '');
-		if (item !== null) void openItem(item);
+		const target = targetFromHash(link?.getAttribute('href') ?? '');
+		if (target !== null) void openTarget(target);
 	}
 
 	function takePairing(): void {
@@ -265,7 +223,6 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 
 	onMount(() => {
 		takePairing();
-		readTriageView();
 		loaded = store.loadAll();
 		readHash();
 		const stop = store.startLive();
@@ -390,8 +347,6 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 		{paired}
 		busy={store.triageBusy}
 		actionError={store.triageError}
-		initialView={triageView}
-		onView={rememberTriageView}
 		{requestedCause}
 		onClearError={store.clearTriageError}
 		onRetry={() => void store.loadAll()}
@@ -483,12 +438,12 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 			<section class="wr-doing" aria-labelledby="wr-doing-h">
 				<h2 class="machine wr-col-h" id="wr-doing-h">What Wright is doing</h2>
 				{#if linkError !== null}
-					{@const { item, detail } = linkError}
+					{@const { target, detail } = linkError}
 					<div class="wr-link-error">
 						<LoadErrorBanner
-							title={`Could not open problem ${item.id}`}
+							title={`Could not open problem ${target.id}`}
 							{detail}
-							onRetry={() => void openItem(item)}
+							onRetry={() => void openTarget(target)}
 						/>
 					</div>
 				{/if}

@@ -1,6 +1,7 @@
 -- One row per point, answerer and week of the decision. A decision with several labels counts once
 -- in each rate: by the operator's label if there is one, else by the best writer's newest. The answerer is Jev for every model of Jev's, else the model
--- that was asked, so a second answerer shows beside Jev as soon as it writes records.
+-- that was asked, so a second answerer shows beside Jev as soon as it writes records. Of the labels
+-- that say nothing about the point as a whole, only those of the turns Jev was unsure about are shown.
 WITH calls AS (
     SELECT r.id, r.point, date_trunc('week', r.created_at)::date AS week, r.latency_ms,
            CASE WHEN r.model_requested LIKE '%typesafe/%' THEN 'jev' ELSE r.model_requested END
@@ -21,6 +22,7 @@ labels AS (
                               ORDER BY l.writer_rank, l.labelled_at DESC, l.label_source) AS place
       FROM decisions.labels l
       JOIN calls c ON c.id = l.record_id
+     WHERE l.whole_point OR l.label_source = 'sonnet_rejudge'
 ),
 rated AS (
     SELECT point, answerer, week,

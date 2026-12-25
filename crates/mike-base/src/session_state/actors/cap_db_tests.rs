@@ -143,7 +143,7 @@ async fn decider_call_record_carries_subject_session_and_point() -> anyhow::Resu
         &base,
         &fx.handle,
         &SettingsOverlay::default(),
-        "text_origin",
+        "correction_classifier",
         DecisionMode::On,
     )
     .ok_or_else(|| anyhow::anyhow!("no decider"))?;
@@ -160,7 +160,7 @@ async fn decider_call_record_carries_subject_session_and_point() -> anyhow::Resu
     assert_eq!(recorded.len(), 1);
     assert_eq!(recorded[0].session_id, Some(session));
     assert_eq!(recorded[0].operator_turn_id, Some(77));
-    assert_eq!(recorded[0].actor, Some("text_origin"));
+    assert_eq!(recorded[0].actor, Some("correction_classifier"));
     fx.db.cleanup().await
 }
 

@@ -38,7 +38,7 @@ With `--drill`, never send `ready`; report what it would start.
 5. **Tasks,** a few to a call. `tasks.T1` and so on, each with:
    - `name`; `discipline` (a key under `workers`); `criteria` (the ids it serves);
    - `files`: paths it may touch, including generated snapshots. Give each output a producer and scoped update command; `shared_files` alone names no producer.
-   - `after`: at most three task ids it cannot start without; it waits for their passing floor and judge, not the close.
+   - `after`: the task ids it cannot start without; it waits for their passing floor and judge, not the close.
    - `brief`: one independent task, its criteria, owned files, and what to read first (threads by slug). The seat knows only the rules, the definition and this brief.
 
    Start independent tasks together. Enumerate required screens and interactions, with their fixture/reference/demo-data producers. Put the thinnest real end-to-end path and these producers in the first wave. Integration is never a closing collection task.

@@ -17,6 +17,11 @@ export type MdBlock =
 
 const LINK_RE = /^\[([^\]]+)\]\(([^)]+)\)$/;
 const BOLD_RE = /^\*\*((?:[^*]|\*(?!\*))+)\*\*$/;
+/** Where a line is split into code, bold and links. The first form is a quoted message that has code
+ *  of its own (`needs `slug``): one code span. Pairing its backticks in order would turn the sentences
+ *  after it into code. */
+const INLINE_RE =
+	/(`[^`\s][^`]*\s`[^`\s]+`[^`\s]*`|`[^`]+`|\*\*(?:[^*]|\*(?!\*))+\*\*|\[[^[\]]+\]\((?:[^)\]]|\](?!\())+\))/;
 const SAFE_HREF_RE = /^(https?:\/\/|mailto:)/i;
 
 /** Only absolute http(s) and mailto targets become links. Anything else (`javascript:`,
@@ -40,10 +45,7 @@ function pushSegment(out: MdSegment[], seg: MdSegment): void {
 
 function parseInline(text: string, bold = false): MdSegment[] {
 	const out: MdSegment[] = [];
-	const parts = text.split(
-		/(`[^`]+`|\*\*(?:[^*]|\*(?!\*))+\*\*|\[[^[\]]+\]\((?:[^)\]]|\](?!\())+\))/
-	);
-	for (const part of parts) {
+	for (const part of text.split(INLINE_RE)) {
 		if (!part) continue;
 		const linkMatch = LINK_RE.exec(part);
 		const boldMatch = BOLD_RE.exec(part);

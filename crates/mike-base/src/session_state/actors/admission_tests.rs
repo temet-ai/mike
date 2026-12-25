@@ -2,7 +2,7 @@ use super::*;
 use crate::session_state::SessionKind;
 use crate::store::persistence::project_state::fixture::Fixture;
 
-static LIVE: Policy = Policy::new("text_origin", super::super::PEOPLE).skipping_ended();
+static LIVE: Policy = Policy::new("turn_judge", super::super::PEOPLE).skipping_ended();
 
 #[test]
 fn missing_cache_waits_for_state() {

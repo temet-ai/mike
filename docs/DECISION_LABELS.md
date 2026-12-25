@@ -12,7 +12,7 @@ A label says whether one decision was right. It is a row in `decisions.outcomes`
 
 ## Who writes a label
 
-`decisions.outcomes.writer` holds one of these. An insert that leaves it out gets the writer of its source from `decisions.label_writers`.
+`decisions.outcomes.writer` holds one of these. An insert that leaves it out gets the writer of its source from `decisions.label_writers`, or `silence` when the label is the one that source gives after waiting (`silent_label` there).
 
 | Writer | Meaning |
 |---|---|
@@ -22,12 +22,21 @@ A label says whether one decision was right. It is a row in `decisions.outcomes`
 | `code` | A rule in code settles it from the stored facts |
 | `claude` | A Claude model judged it |
 | `jev` | Jev wrote it, at this point or at another |
+| `silence` | Nobody gave it: nothing happened in the days the source waits |
 | `mixed` | A row from before 25 Dec 2026 that was drawn from verdicts of several writers |
 | `unknown` | Its source has no row in `decisions.label_writers` |
 
-A decision can have several labels. Where one is wanted, the operator's own label counts first, whenever it was written. After it come git, sessions and code, then Claude, then Jev, and the newest within each (`writer_rank` in the view).
+A decision can have several labels. Where one is wanted, the operator's own label counts first, whenever it was written. After it come git, sessions and code, then Claude, then Jev, then silence, and the newest within each (`writer_rank` in the view).
 
-A source that labels only some kind of call says nothing about the point as a whole. `whole_point` is false for it, and the right-rates and label counts leave it out.
+A source says nothing about a point as a whole when it can only say right, can only say wrong, or labels only calls that are harder or easier than the rest. `whole_point` is false for it, and the right-rates and label counts leave it out. These are the five:
+
+| Source | Point | Why it is left out |
+|---|---|---|
+| `message_anchor` | `prod_detect` | It labels only the messages whose text settles the answer, which are the easy ones |
+| `thread_kept_moving` | `thread_status` | It can only say wrong |
+| `lesson_operator_verdict` | `lesson_shape`, `topic_assign` | Archiving a lesson can only say wrong. Right comes from seven days of silence |
+| `operator_merge` | `project_merge` | Merging can only say right. Wrong comes from fourteen days of silence |
+| `sonnet_rejudge` | `turn_judge` | It labels only the turns Jev was unsure about. The decisions page shows it on a line of its own |
 
 Labels drawn from supply verdicts carry the writer of those verdicts, and count as Jev's as soon as one of them is Jev's.
 
@@ -44,7 +53,7 @@ A decider that replaces Jev trains on these labels only. Jev's own labels are fo
 The `decision_labels` worker (`crates/mike-lessons/src/decision_labels/`) runs every hour on one machine, whether or not the decisions loop is on.
 
 - It runs the label syncs (`crates/mike-base/src/llm/decisions/outcome_sync.rs`).
-- It asks for **second answers**: a Claude model (`judge_lessons.model`, `claude/sonnet`) answers the stored questions of a random call from the same stored facts, and its answer is the label Jev is scored on. The source is `second_answer`. `decision_labels.second_judge_per_day` sets how many a day each point gets (10, so 70 a week).
+- It asks for **second answers**: a Claude model (`judge_lessons.model`, `claude/sonnet`) answers the stored questions of a random call from the same stored facts, and its answer is the label Jev is scored on. The source is `second_answer`. `decision_labels.second_judge_per_day` sets how many a day each point gets (10, so 70 a week). It goes up to 24, because the worker asks one an hour at each point.
 
 The supply verdict worker writes the labels of `supply_verdict` itself. For 25% of the lessons mike chose and every lesson that went out although Jev held it, the Claude model judges as well, and its verdict is the one kept.
 
@@ -56,7 +65,7 @@ The supply verdict worker writes the labels of `supply_verdict` itself. For 25% 
 |---|---|---|---|---|---|
 | `turn_judge` | `operator_gold_axes` | 0 | operator | current; needs the operator to label turns | yes |
 | | `second_answer` | 70 | claude | current; compared on the reaction and the delivery the answers add up to | yes |
-| | `sonnet_rejudge` | not known yet | claude | current (#710); only the turns Jev was unsure about, so it is left out of the point's right-rate and label counts and shown on its own per week | no: it does not stand for the point's turns |
+| | `sonnet_rejudge` | not known yet | claude | current (#710); only the turns Jev was unsure about, so it is left out of the right-rate and label counts and shown on its own per week | no: it does not stand for the point's turns |
 | | `operator_label` | - | operator | retired: scored below chance (#305) | no |
 | `correction_classifier` | `second_answer` | 70 | claude | current; compared on the kind mike decided. A message it left undecided is not asked again | yes |
 | | `operator_kind` | 0 | operator | current; only when the operator sets an ask's kind | yes |
@@ -66,8 +75,8 @@ The supply verdict worker writes the labels of `supply_verdict` itself. For 25% 
 | | `held_lesson_verdict` | 264 | the supply verdicts | current | when not Jev's |
 | `thread_pick` | `supplied_card_verdict` | 78 | the supply verdicts | current | when not Jev's |
 | `recall_topic` | `recalled_lesson_verdict` | 0 | the supply verdicts | current | when not Jev's |
-| `lesson_shape` | `lesson_operator_verdict` | 1 | operator | current | yes |
-| `topic_assign` | `lesson_operator_verdict` | 55 | operator | current; a lesson nobody archived counts as right after a week | with care: mostly silence |
+| `lesson_shape` | `lesson_operator_verdict` | 1 | operator or silence | current; left out of the right-rate. A lesson nobody archived counts as right after a week | no: it is almost all silence |
+| `topic_assign` | `lesson_operator_verdict` | 55 | operator or silence | current; left out of the right-rate. A lesson nobody archived counts as right after a week | no: it is almost all silence |
 | `lesson_relation` | `second_answer` | 70 | claude | current | yes |
 | | `operator_relation_decision` | 0 | operator | current | yes |
 | `lesson_relate` | `second_answer` | 70 | claude | current | yes |
@@ -83,10 +92,10 @@ The supply verdict worker writes the labels of `supply_verdict` itself. For 25% 
 | `skill_trigger` | `expected_trigger` | 256 | claude | current; the model that drafts a skill writes the expected answer | yes |
 | `proposal_order` | `operator_proposal_decision` | 0 | operator | current | yes |
 | `label_prelabel` | `operator_gold_label` | 1 | operator | current | yes |
-| `probe_session` | `later_operator_turns` | 204 | operator | current; it seldom shows a probe | yes |
+| `probe_session` | `later_operator_turns` | 204 | session | current; whether the operator wrote in the session again. It seldom shows a probe | yes |
 | `directive` | none | - | - | 4 calls in the last week | - |
 | | `next_turn_reaction` | - | mixed | retired: scored below chance (#305) | no |
-| `prod_detect` | `message_anchor` | 329 | code | current; only where the message text settles it | yes |
+| `prod_detect` | `message_anchor` | 329 | code | current; left out of the right-rate, because it labels only the messages whose text settles it | no: it does not stand for the point's messages |
 | | `second_answer` | 70 | claude | current; also covers the short messages the rule leaves open | yes |
 | | `next_turn_reaction` | - | mixed | retired: scored below chance (#305) | no |
 | `diagnostic_phrase` | `second_answer` | 70 | claude | current | yes |
@@ -102,9 +111,9 @@ The supply verdict worker writes the labels of `supply_verdict` itself. For 25% 
 | `leaf_judge` | `task_after_pass` | 18 | session | current; asked only while a fleet runs | yes |
 | | `acceptance_verdict` | 0 | session | current | yes |
 | `mail_reply_link` | `asker_followed_up` | 30 | session | current | yes |
-| `project_merge` | `operator_merge` | 3 | operator | current | yes |
-| `thread_status` | `operator_status_change` | 3 | session | current | yes |
-| | `thread_kept_moving` | 3 | session | current; it can only say wrong | yes |
+| `project_merge` | `operator_merge` | 3 | operator or silence | current; left out of the right-rate. A pair nobody merged counts as wrong after two weeks | no: it is almost all silence |
+| `thread_status` | `operator_status_change` | 3 | session or silence | current; left out of the right-rate. A thread nobody closed counts as wrong after two weeks | no: a wrong label is only silence |
+| | `thread_kept_moving` | 3 | session | current; left out of the right-rate, because it can only say wrong | no: it can only say wrong |
 | `docs_agent` | none | - | - | not asked since 14 Nov | - |
 | `log_group` | none | - | - | not asked since 8 Dec, when Wright was switched off. Add it to the second answers when Wright is on again | - |
 | `fleet_stop_check` | `next_task_state` | 13 | session | current; asked only while a fleet runs | yes |

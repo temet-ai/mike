@@ -303,11 +303,17 @@ async fn judged_after_end_ignores_a_call_within_the_hour_and_other_actors() -> a
 #[tokio::test]
 async fn calls_without_session_finds_actor_call() -> anyhow::Result<()> {
     let db = Db::boot().await?;
-    call(&db, None, "text_origin", "1 hour").await?;
+    call(&db, None, "correction_classifier", "1 hour").await?;
 
     let findings = db.findings("calls_without_session").await?;
-    let Some(found) = findings.iter().find(|f| f.resource == "text_origin") else {
-        anyhow::bail!("no finding for text_origin: {:?}", resources(&findings));
+    let Some(found) = findings
+        .iter()
+        .find(|f| f.resource == "correction_classifier")
+    else {
+        anyhow::bail!(
+            "no finding for correction_classifier: {:?}",
+            resources(&findings)
+        );
     };
     assert!(found.evidence["calls"].as_i64().unwrap_or(0) >= 1);
     db.cleanup().await

@@ -61,6 +61,31 @@ describe('parseSimpleMarkdown', () => {
 		]);
 	});
 
+	it.each([
+		['`needs `slug`` refusal', 'needs `slug`', ' refusal'],
+		[
+			'`checkpoint: <error>needs `tldr`</error>`: 4 failures',
+			'checkpoint: <error>needs `tldr`</error>',
+			': 4 failures'
+		]
+	])(
+		'keeps a quoted message that has code of its own as one code span: %s',
+		(quoted, code, rest) => {
+			const [block] = parseSimpleMarkdown(`An earlier ${quoted}. The tool named \`mcp__%\` ran.`);
+
+			expect(block).toEqual({
+				kind: 'paragraph',
+				segments: [
+					{ text: 'An earlier ', bold: false, code: false, href: null },
+					{ text: code, bold: false, code: true, href: null },
+					{ text: `${rest}. The tool named `, bold: false, code: false, href: null },
+					{ text: 'mcp__%', bold: false, code: true, href: null },
+					{ text: ' ran.', bold: false, code: false, href: null }
+				]
+			});
+		}
+	);
+
 	it('collects a fenced code block verbatim, without stripping content', () => {
 		const blocks = parseSimpleMarkdown('```\nline one\nline two\n```');
 		expect(blocks).toEqual([{ kind: 'code', text: 'line one\nline two' }]);

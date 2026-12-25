@@ -12,6 +12,8 @@
 
 	let pendingVisible = $state(false);
 	let pendingTimer: ReturnType<typeof setTimeout> | null = null;
+	// The stream is 'disconnected' both before its first attempt and after it gives up.
+	let attempted = false;
 
 	const wsState = $derived(proxyEvents.state);
 
@@ -24,12 +26,13 @@
 
 	$effect(() => {
 		const state = wsState;
+		if (state !== 'disconnected') attempted = true;
 		if (state === 'connected') {
 			clearPendingTimer();
 			pendingVisible = false;
 			return;
 		}
-		if (state === 'disconnected') {
+		if (state === 'disconnected' && attempted) {
 			clearPendingTimer();
 			pendingVisible = true;
 			return;
@@ -100,7 +103,7 @@
 			</div>
 			<div class="connection-banner__body">
 				<strong class="connection-banner__title" data-slot="connection-banner-title">
-					Reconnecting to inspect API…
+					{wsState === 'connecting' ? 'Connecting' : 'Reconnecting'} to inspect API…
 				</strong>
 			</div>
 		{/if}

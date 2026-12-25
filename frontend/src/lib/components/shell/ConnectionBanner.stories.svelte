@@ -1,8 +1,39 @@
 <script module lang="ts">
+	import { tick } from 'svelte';
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import { expect, fn, userEvent, waitFor } from 'storybook/test';
+	import type { ConnectionState } from '$lib/types';
 	import ConnectionBanner from './ConnectionBanner.svelte';
 	import { proxyEvents } from '$lib/ws.svelte';
+
+	// The stubbed stream's `state` is a plain field. Reading it through `moves` lets `moveTo`
+	// change the state under a mounted banner, while a template may still assign it.
+	let moves = $state(0);
+	let connection: ConnectionState = proxyEvents.state;
+	Object.defineProperty(proxyEvents, 'state', {
+		configurable: true,
+		enumerable: true,
+		get: () => {
+			void moves;
+			return connection;
+		},
+		set: (next: ConnectionState) => {
+			connection = next;
+		}
+	});
+
+	async function moveTo(next: ConnectionState): Promise<void> {
+		connection = next;
+		moves += 1;
+		await tick();
+	}
+
+	/** How far the banner pushes down the content below it. */
+	function bannerRoom(canvasElement: HTMLElement): number {
+		const frame = canvasElement.querySelector('[data-testid="frame"]')!;
+		const below = canvasElement.querySelector('[data-testid="below"]')!;
+		return below.getBoundingClientRect().top - frame.getBoundingClientRect().top;
+	}
 
 	let connectSpy = fn();
 
@@ -44,20 +75,62 @@
 </Story>
 
 <Story
+	name="First connection"
+	tags={['interactive']}
+	play={async ({ canvasElement }) => {
+		await moveTo('connecting');
+		expect(canvasElement.querySelector('[data-slot="connection-banner"]')).toBeNull();
+		expect(bannerRoom(canvasElement)).toBe(0);
+
+		// The first attempt failed.
+		await moveTo('reconnecting');
+		await waitFor(
+			() => {
+				expect(slotText(canvasElement, 'connection-banner-title')).toBe(
+					'Reconnecting to inspect API…'
+				);
+			},
+			{ timeout: 6000 }
+		);
+		expect(bannerRoom(canvasElement)).toBeGreaterThan(0);
+
+		await moveTo('connected');
+		expect(canvasElement.querySelector('[data-slot="connection-banner"]')).toBeNull();
+		expect(bannerRoom(canvasElement)).toBe(0);
+
+		// The connection was lost and the stream gave up.
+		await moveTo('disconnected');
+		expect(slotText(canvasElement, 'connection-banner-title')).toBe(
+			'Cannot reach this instance’s inspect API.'
+		);
+		expect(bannerRoom(canvasElement)).toBeGreaterThan(0);
+	}}
+>
+	{#snippet template()}
+		<!-- What the stream reports before the layout asks it to connect. -->
+		{@const _ = proxyEvents.state = 'disconnected'}
+		<div class="bg-[var(--surface-bg)] w-[700px]" data-testid="frame">
+			<ConnectionBanner />
+			<p class="p-4 text-xs text-[var(--text-2)]" data-testid="below">The page below the banner.</p>
+		</div>
+	{/snippet}
+</Story>
+
+<Story
 	name="Disconnected"
 	tags={['interactive']}
 	play={async ({ canvasElement }) => {
+		await waitFor(() => {
+			expect(slotText(canvasElement, 'connection-banner-title')).toBe(
+				'Cannot reach this instance’s inspect API.'
+			);
+		});
 		const retry = canvasElement.querySelector(
 			'[data-slot="connection-banner-retry"]'
 		) as HTMLButtonElement | null;
 		const docs = canvasElement.querySelector(
 			'[data-slot="connection-banner-docs"]'
 		) as HTMLAnchorElement | null;
-		await waitFor(() => {
-			expect(slotText(canvasElement, 'connection-banner-title')).toBe(
-				'Cannot reach this instance’s inspect API.'
-			);
-		});
 		expect(retry).not.toBeNull();
 		await userEvent.click(retry!);
 		expect(connectSpy).toHaveBeenCalledTimes(1);

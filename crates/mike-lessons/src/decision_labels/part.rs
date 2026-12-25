@@ -1,3 +1,4 @@
+use super::second_judge::MOST_PER_DAY;
 use super::spawn_decision_labels;
 use super::worker::WORKER;
 use crate::parts::{FromRef, Job, Part, PartSettings, SettingReader};
@@ -31,9 +32,9 @@ impl PartSettings for LabelSettings {
             second_judge_per_day: from.int(
                 "decision_labels.second_judge_per_day",
                 10,
-                0..=200,
+                0..=MOST_PER_DAY,
                 "Second answers per point and day",
-                "How many of Jev's answers a day, at each decision point whose answers nothing else checks, the lesson judge's Claude model answers again from the same stored facts. Its answer is the label Jev is scored on. 0 asks none. It works only while the decisions toggle is on.",
+                "How many of Jev's answers a day, at each decision point whose answers nothing else checks, the lesson judge's Claude model answers again from the same stored facts. Its answer is the label Jev is scored on. One is asked an hour at each point, so 24 is the most a day. 0 asks none. It works only while the decisions toggle is on.",
             ),
             let_through_percent: from.int(
                 "decision_labels.let_through_percent",

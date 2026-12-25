@@ -3,7 +3,9 @@ use std::collections::BTreeMap;
 use serde_json::{Value, json};
 
 use super::{Compared, author, correction, decides, is_claude, jev_was_right, schema};
+use crate::decision_labels::LabelSettings;
 use crate::llm::decisions::Answer;
+use crate::parts::PartSettings as _;
 
 fn noul(noul: f64) -> Answer {
     Answer::Noul {
@@ -156,4 +158,14 @@ fn a_message_mike_left_undecided_is_not_asked_again() {
     assert_eq!(jev_was_right(compared, &jev(0.6), &at, &yes), None);
     assert!(decides(compared, &jev(0.8), &at));
     assert!(!decides(compared, &jev(0.6), &at));
+}
+
+#[test]
+fn second_answers_a_day_are_limited_to_what_an_hourly_worker_asks() {
+    let declared = LabelSettings::declared();
+    let limit = declared
+        .iter()
+        .find(|setting| setting.key == "decision_labels.second_judge_per_day")
+        .and_then(|setting| setting.max_i64);
+    assert_eq!(limit, Some(24));
 }

@@ -3,17 +3,38 @@
 The triage band's body: the queue of causes in the order the engineer works in, switchable to the By
 area view (a section for each named group, then each derived area), and what the operator can do to
 it. Rows are selected with a checkbox for Merge into and Group; each row can be pinned, moved up or
-down (or dragged on the Ranked view) and added to a group. Unpaired, every action is off and the one
-line under the switch says why. The list and the two views keep the order they are given: the store
-holds it still while Wright refreshes and reorders it after an action.
+down (or dragged on the Ranked view) and added to a group. The view chosen last is remembered in
+this browser. Unpaired, every action is off and the one line under the switch says why. The list and
+the two views keep the order they are given: the store holds it still while Wright refreshes and
+reorders it after an action.
 -->
 <script module lang="ts">
-	export type TriageView = 'ranked' | 'area';
+	type TriageView = 'ranked' | 'area';
+
+	/** Where this browser keeps the view chosen last. */
+	export const TRIAGE_VIEW_KEY = 'mike:wright:triage-view';
+
+	function savedView(): TriageView {
+		try {
+			return localStorage.getItem(TRIAGE_VIEW_KEY) === 'area' ? 'area' : 'ranked';
+		} catch {
+			// Storage blocked: the queue opens on Ranked.
+			return 'ranked';
+		}
+	}
+
+	function saveView(view: string): void {
+		try {
+			localStorage.setItem(TRIAGE_VIEW_KEY, view);
+		} catch {
+			// The choice lasts until the page is closed.
+		}
+	}
 </script>
 
 <script lang="ts">
 	import { Folder, GitMerge, FolderPlus, X } from '@lucide/svelte';
-	import { untrack, type Snippet } from 'svelte';
+	import type { Snippet } from 'svelte';
 	import type { WrightCause, WrightGroup, WrightProblem } from '$lib/api/wright';
 	import LoadErrorBanner from '$lib/components/shared/LoadErrorBanner.svelte';
 	import { Button } from '$lib/components/ui/button';
@@ -54,8 +75,6 @@ holds it still while Wright refreshes and reorders it after an action.
 		busy?: boolean;
 		/** The refusal of the last action, shown where it was asked. */
 		actionError?: string | null;
-		initialView?: TriageView;
-		onView?: (view: TriageView) => void;
 		/** A dialog opens: the page drops the last refusal so the dialog does not show it. */
 		onClearError?: () => void;
 		onRetry?: () => void;
@@ -88,8 +107,6 @@ holds it still while Wright refreshes and reorders it after an action.
 		paired,
 		busy = false,
 		actionError = null,
-		initialView = 'ranked',
-		onView,
 		onClearError,
 		onRetry,
 		onPin,
@@ -105,8 +122,7 @@ holds it still while Wright refreshes and reorders it after an action.
 		problem
 	}: Props = $props();
 
-	/** The view the page remembered; the switch changes it from then on. */
-	let view = $state<TriageView>(untrack(() => initialView));
+	let view = $state<TriageView>(savedView());
 
 	let selectedIds = $state<number[]>([]);
 	/** The selection as the rows now show it: a cause that left the queue drops out. */
@@ -232,11 +248,7 @@ holds it still while Wright refreshes and reorders it after an action.
 	<WrightNote>Nothing to triage. Every open problem has an answer.</WrightNote>
 {:else}
 	<div class="tri" data-slot="wright-triage">
-		<Tabs.Root
-			bind:value={view}
-			onValueChange={(next) => onView?.(next as TriageView)}
-			class="tri__tabs"
-		>
+		<Tabs.Root bind:value={view} onValueChange={saveView} class="tri__tabs">
 			<div class="tri__bar">
 				<Tabs.List aria-label="View of the triage queue">
 					<Tabs.Trigger value="ranked">Ranked</Tabs.Trigger>

@@ -13,13 +13,18 @@
 		openProblems
 	} from '../__fixtures__/wright';
 	import { openDialog } from '../__fixtures__/dialogs';
-	import WrightTriage from './WrightTriage.svelte';
+	import WrightTriage, { TRIAGE_VIEW_KEY } from './WrightTriage.svelte';
 
 	const { Story } = defineMeta({
 		title: 'Wright/WrightTriage',
 		component: WrightTriage,
 		tags: ['autodocs'],
-		parameters: { layout: 'padded' }
+		parameters: { layout: 'padded' },
+		beforeEach: () => {
+			const forget = (): void => localStorage.removeItem(TRIAGE_VIEW_KEY);
+			forget();
+			return forget;
+		}
 	});
 
 	/** In the engineer's order: the pinned cause first, then by rank. */
@@ -98,7 +103,6 @@
 	const onSeparate = fn(ok);
 	const onGroup = fn(async (_ids: number[], _target: unknown) => true);
 	const onOpenCause = fn();
-	const onView = fn();
 	const names = (root: HTMLElement): string[] =>
 		[...root.querySelectorAll('[data-slot="wright-cause-row"]')].map((li) => li.id);
 </script>
@@ -184,7 +188,7 @@
 
 		// By area: a named group first, then the derived areas, each ordered by its best cause.
 		await userEvent.click(canvas.getByRole('tab', { name: 'By area' }));
-		await expect(onView).toHaveBeenLastCalledWith('area');
+		await expect(localStorage.getItem(TRIAGE_VIEW_KEY)).toBe('area');
 		const headings = canvas.getAllByRole('heading', { level: 3 });
 		await expect(headings.map((h) => h.querySelector('.tri__section-name')?.textContent)).toEqual([
 			'Mail delivery',
@@ -220,7 +224,6 @@
 				maxAttempts={MAX_ATTEMPTS}
 				causeProblems={problems}
 				paired={true}
-				{onView}
 				{onPin}
 				{onMove}
 				{onMerge}

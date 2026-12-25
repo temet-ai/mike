@@ -39,6 +39,7 @@ export function problemFixture(over: Partial<WrightProblem> = {}): WrightProblem
 		opened_at: ago(420),
 		last_seen_at: ago(3),
 		healthy_at: null,
+		cause_id: null,
 		episodes: 1,
 		latest_evidence: {
 			error_kind: '<tool_use_error>work_thread_checkpoint needs `tldr`</tool_use_error>',
@@ -181,13 +182,14 @@ export function causes(): WrightCause[] {
 
 export function openProblems(): WrightProblem[] {
 	return [
-		problemFixture(),
+		problemFixture({ cause_id: 21 }),
 		problemFixture({
 			id: 703,
 			check_name: 'undelivered_mail',
 			scope: 'mail',
 			source: 'capture_db',
 			resource: SESSION,
+			cause_id: 22,
 			opened_at: ago(60 * 26),
 			latest_evidence: {
 				message_uuids: ['c2a1f0d4-7b1e-4c8a-9a07-0e3c5d2b1a99'],

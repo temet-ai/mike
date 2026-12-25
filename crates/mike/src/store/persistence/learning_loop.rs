@@ -48,3 +48,6 @@ impl crate::store::persistence::web_repo::WebDb<'_> {
         .await
     }
 }
+
+#[cfg(test)]
+mod tests;

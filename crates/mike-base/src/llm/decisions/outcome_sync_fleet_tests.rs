@@ -89,6 +89,8 @@ async fn a_merge_suggestion_is_right_once_merged_and_wrong_after_two_weeks_unmer
         env.labels(ids[1]).await?,
         vec![pair("wrong", "operator_merge")]
     );
+    assert_eq!(env.writer(ids[0]).await?, "operator");
+    assert_eq!(env.writer(ids[1]).await?, "silence");
     assert!(env.labels(ids[2]).await?.is_empty());
     assert_eq!(env.sync().await?, 0);
     env.finish().await
@@ -127,6 +129,8 @@ async fn a_finished_thread_suggestion_is_right_when_the_thread_moved_on_and_wron
     let source = "operator_status_change";
     assert_eq!(env.labels(ids[0]).await?, vec![pair("right", source)]);
     assert_eq!(env.labels(ids[1]).await?, vec![pair("wrong", source)]);
+    assert_eq!(env.writer(ids[0]).await?, "session");
+    assert_eq!(env.writer(ids[1]).await?, "silence");
     assert!(env.labels(ids[2]).await?.is_empty());
     assert_eq!(env.sync().await?, 0);
     env.finish().await

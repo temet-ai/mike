@@ -124,6 +124,7 @@ pub(crate) struct ProblemRow {
     pub(crate) opened_at: DateTime<Utc>,
     pub(crate) last_seen_at: DateTime<Utc>,
     pub(crate) healthy_at: Option<DateTime<Utc>>,
+    pub(crate) cause_id: Option<i64>,
     pub(crate) episodes: i64,
     pub(crate) latest_evidence: Option<Value>,
 }

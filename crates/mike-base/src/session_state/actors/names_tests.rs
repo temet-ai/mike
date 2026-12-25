@@ -1,13 +1,11 @@
 use super::*;
 
-const FIGURE_SQL: &str = include_str!(
-    "../../store/persistence/migrations/20261231218000_supply_verdicts_on_quiet_sessions.sql"
-);
+const FIGURE_SQL: &str =
+    include_str!("../../store/persistence/migrations/20261231230300_one_sided_labels.sql");
 
 fn figure_actor_array() -> Vec<String> {
-    let start = FIGURE_SQL
-        .find("ARRAY[")
-        .map_or(0, |at| at + "ARRAY[".len());
+    let opening = "c.actor = ANY (ARRAY[";
+    let start = FIGURE_SQL.find(opening).map_or(0, |at| at + opening.len());
     let end = FIGURE_SQL[start..].find(']').map_or(start, |at| start + at);
     FIGURE_SQL[start..end]
         .split(',')

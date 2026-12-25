@@ -27,6 +27,8 @@ mod followups_tests;
 #[cfg(test)]
 mod investigations_tests;
 #[cfg(test)]
+mod problems_tests;
+#[cfg(test)]
 mod relay_tests;
 #[cfg(test)]
 mod remedies_tests;

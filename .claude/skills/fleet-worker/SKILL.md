@@ -15,11 +15,7 @@ Read the project's fleet file first when your brief names one. Your task's open 
 
 ## Reporting
 
-Report with `fleet_report` when your task's work is in, giving:
-
-- `exercised` {command, exit, output_ref}: the command that exercises the changed behaviour, word for word as you ran it in Bash, with the proof at the end of its output, or a fleet_check cited in `output_ref` as `receipt <id>`;
-- `tests_changed`: every test, assertion, fixture or baseline you changed, or `"none"`;
-- `unestablished`: what you could not establish, with its obligation; `[]` when nothing.
+Report with `fleet_report` when your task's work is in.
 
 Address a received FAIL before new work, then end the turn.
 

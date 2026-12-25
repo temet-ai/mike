@@ -154,6 +154,15 @@ impl Env {
         .await?)
     }
 
+    pub async fn writer(&self, record: i64) -> anyhow::Result<String> {
+        Ok(
+            sqlx::query_scalar("SELECT writer FROM decisions.outcomes WHERE record_id = $1")
+                .bind(record)
+                .fetch_one(self.handle.pool())
+                .await?,
+        )
+    }
+
     pub async fn labels(&self, record_id: i64) -> anyhow::Result<Vec<(String, String)>> {
         let rows = sqlx::query!(
             "SELECT label, label_source FROM decisions.outcomes

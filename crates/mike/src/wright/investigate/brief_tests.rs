@@ -24,6 +24,7 @@ fn problem(resource: &str) -> ProblemRow {
         opened_at: Utc::now(),
         last_seen_at: Utc::now(),
         healthy_at: None,
+        cause_id: None,
         episodes: 1,
         latest_evidence: None,
     }

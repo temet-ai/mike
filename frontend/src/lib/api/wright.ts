@@ -24,15 +24,18 @@ export interface WrightProblem {
 	opened_at: string;
 	last_seen_at: string;
 	healthy_at: string | null;
+	/** The cause it belongs to, also after it healed; null until a cause is found for it. */
+	cause_id: number | null;
 	episodes: number;
 	latest_evidence: Record<string, unknown>;
 }
 
-/** A problem as the wire may send it: `statement` is absent before its backend deploys. */
-export type WireProblem = Omit<WrightProblem, 'statement'> & { statement?: string | null };
+/** A problem as the wire may send it: an older mike leaves out `statement` and `cause_id`. */
+export type WireProblem = Omit<WrightProblem, 'statement' | 'cause_id'> &
+	Partial<Pick<WrightProblem, 'statement' | 'cause_id'>>;
 
 export function normaliseProblem(wire: WireProblem): WrightProblem {
-	return { ...wire, statement: wire.statement ?? null };
+	return { ...wire, statement: wire.statement ?? null, cause_id: wire.cause_id ?? null };
 }
 
 export interface ProblemsPage {

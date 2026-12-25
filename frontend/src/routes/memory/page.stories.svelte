@@ -15,6 +15,7 @@
 	import type { LessonDto } from '$lib/types';
 	import type { LessonOutcomeSummary, LessonRelation } from '$lib/api/memoryFeedback';
 	import type { FleetProjectSummary } from '$lib/fleet/types';
+	import { DECISIONS_PER_PAGE, RELATIONS_PER_PAGE } from '$lib/components/memory/listPages';
 
 	const KEY_OF_FOLDER = {
 		'/Users/dev/temet-proxy': HARBOUR,
@@ -192,16 +193,26 @@
 		}
 	];
 
-	const DECISIONS_ALL = [ARCHIVED_ACTION, PROMOTED_ACTION, SKIPPED_ACTION];
-	const DECISIONS_PAGE_1_A = DECISIONS_ALL[0]!;
-	const DECISIONS_PAGE_1_B = DECISIONS_ALL[1]!;
+	// Three pages, with the skipped one last.
+	const DECISIONS_ALL: ConsolidationAction[] = [
+		ARCHIVED_ACTION,
+		PROMOTED_ACTION,
+		...Array.from({ length: 2 * DECISIONS_PER_PAGE }, (_, i) => ({
+			...SKIPPED_ACTION,
+			id: 100 + i,
+			outcome: 'applied' as const,
+			error: null,
+			lesson_text: `Checked again by the nightly run, decision ${i + 1}.`
+		})),
+		SKIPPED_ACTION
+	];
 
 	const RELATION_FROM_71_TEXT =
 		'FIXED 2026-07-24: sccache + lld are required for the shared CARGO_TARGET_DIR — preflight-toolchain.sh now auto-installs both via Homebrew.';
 	const RELATION_TO_42_TEXT =
 		'The macOS linker needs lld installed manually before a shared target dir build will link in reasonable time.';
 
-	const RELATIONS_ALL: LessonRelation[] = [
+	const NAMED_RELATIONS: LessonRelation[] = [
 		{
 			id: 9,
 			uuid: '018f7c00-0000-7000-8000-000000000009',
@@ -260,6 +271,24 @@
 		}
 	];
 
+	// Three pages, the last with one relation.
+	const RELATIONS_ALL: LessonRelation[] = [
+		...NAMED_RELATIONS,
+		...Array.from({ length: 2 * RELATIONS_PER_PAGE - 1 }, (_, i) => ({
+			...NAMED_RELATIONS[0]!,
+			id: 100 + i,
+			uuid: `018f7c00-0000-7000-8000-${String(100 + i).padStart(12, '0')}`,
+			status: 'rejected' as const,
+			from_lesson_id: 300 + i,
+			from_lesson_text: `Keep one build folder, relation ${i + 1}.`,
+			to_lesson_id: 400 + i,
+			to_lesson_text: `Give every checkout its own build folder, relation ${i + 1}.`,
+			evidence_json: {},
+			proposer_rationale: null,
+			adjudicator_rationale: null
+		}))
+	];
+
 	const OUTCOMES_ALL: LessonOutcomeSummary[] = [
 		{
 			lesson_id: 71,
@@ -291,13 +320,18 @@
 			runs: RUNS,
 			runsLoadError: null,
 			decisions: {
-				items: [DECISIONS_PAGE_1_A, DECISIONS_PAGE_1_B],
+				items: DECISIONS_ALL.filter((_, i) => i < DECISIONS_PER_PAGE),
 				total_count: DECISIONS_ALL.length,
-				limit: 50,
+				limit: DECISIONS_PER_PAGE,
 				offset: 0
 			},
 			decisionsLoadError: null,
-			relations: { items: RELATIONS_ALL, total_count: RELATIONS_ALL.length, limit: 50, offset: 0 },
+			relations: {
+				items: RELATIONS_ALL.filter((_, i) => i < RELATIONS_PER_PAGE),
+				total_count: RELATIONS_ALL.length,
+				limit: RELATIONS_PER_PAGE,
+				offset: 0
+			},
 			relationsLoadError: null,
 			lessonOutcomes: OUTCOMES_ALL,
 			lessonOutcomesLoadError: null,
@@ -305,6 +339,29 @@
 			projectsLoadError: null,
 			nextNightlyAt: NEXT_NIGHTLY_AT
 		};
+	}
+
+	const SECTIONS = [
+		`Relationships · ${RELATIONS_ALL.length}`,
+		`Outcomes · ${OUTCOMES_ALL.length}`,
+		'Possible new failure patterns',
+		'Proposed standing directives',
+		`Decisions · ${DECISIONS_ALL.length}`
+	];
+
+	/** The distance from the top at which a word of the text is drawn. */
+	function lineOf(text: Element, word: string): number {
+		const words = document.createTreeWalker(text, NodeFilter.SHOW_TEXT);
+		while (words.nextNode()) {
+			const node = words.currentNode;
+			const at = node.textContent?.indexOf(word) ?? -1;
+			if (at < 0) continue;
+			const range = document.createRange();
+			range.setStart(node, at);
+			range.setEnd(node, at + word.length);
+			return Math.round(range.getBoundingClientRect().top);
+		}
+		throw new Error(`the text has no "${word}"`);
 	}
 
 	function jsonResponse(body: unknown): Promise<Response> {
@@ -370,12 +427,21 @@
 				return jsonResponse({ error: 'relation not found' });
 			}
 			if (url.includes('/api/memory/relations')) {
+				const search = new URL(url, 'http://localhost').searchParams;
+				const offset = Number(search.get('offset') ?? '0');
+				const limit = Number(search.get('limit') ?? '50');
 				return jsonResponse({
-					items: RELATIONS_ALL,
+					items: RELATIONS_ALL.slice(offset, offset + limit),
 					total_count: RELATIONS_ALL.length,
-					limit: 50,
-					offset: 0
+					limit,
+					offset
 				});
+			}
+			if (url.includes('/api/semantic/patterns/candidates')) {
+				return jsonResponse({ candidates: [], total: 0, limit: 10, offset: 0 });
+			}
+			if (url.includes('/api/directive-proposals')) {
+				return jsonResponse({ proposals: [], next_cursor: null });
 			}
 			if (url.includes('/api/memory/lesson-outcomes')) {
 				return jsonResponse(OUTCOMES_ALL);
@@ -419,11 +485,30 @@
 		const canvas = within(canvasElement);
 
 		await expect(canvas.getByText(/your files are not altered/i)).toBeInTheDocument();
+
+		const intro = canvasElement.querySelector('[data-slot="page-intro-lede"]')!;
+		await expect(intro.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+			"What consolidation has done to your project's lessons — every promotion, archive, and restore, with the evidence behind it."
+		);
+		await expect(within(intro as HTMLElement).getByRole('button')).toHaveAccessibleName(
+			/what is lesson/i
+		);
+		await expect(lineOf(intro, 'every')).toBe(lineOf(intro, 'lessons'));
+
+		const headings = canvas.getAllByRole('heading', { level: 2 });
+		await expect(headings.map((h) => h.textContent?.trim())).toEqual(SECTIONS);
+		const headingStyles = headings.map((h) => {
+			const { fontFamily, fontWeight, textTransform, fontSize, color } = getComputedStyle(h);
+			return [fontFamily, fontWeight, textTransform, fontSize, color].join(' | ');
+		});
+		await expect([...new Set(headingStyles)]).toHaveLength(1);
 		await expect(await canvas.findByText('Last nightly upkeep')).toBeInTheDocument();
 		await expect(
 			await canvas.findByText(renderedText(ARCHIVED_ACTION.lesson_text))
 		).toBeInTheDocument();
-		await expect(await canvas.findByText(/Showing 2 of 3/)).toBeInTheDocument();
+		await expect(canvasElement.querySelectorAll('[data-action-id]')).toHaveLength(
+			DECISIONS_PER_PAGE
+		);
 
 		await expect(await canvas.findByText('From — lesson #71')).toBeInTheDocument();
 		await expect(canvas.getByText('To — lesson #42')).toBeInTheDocument();
@@ -441,16 +526,42 @@
 			confirmButtons.length - 1
 		);
 
+		const relationIds = () =>
+			[...canvasElement.querySelectorAll('[data-relation-id]')].map((card) =>
+				Number(card.getAttribute('data-relation-id'))
+			);
+		const relationsSeen = relationIds();
+		await expect(relationsSeen).toHaveLength(RELATIONS_PER_PAGE);
+		const nextRelations = canvas.getByRole('button', { name: 'Next page of Relationships' });
+		while (nextRelations.getAttribute('aria-disabled') !== 'true') {
+			const last = relationIds().at(-1);
+			await userEvent.click(nextRelations);
+			await waitFor(() => expect(relationIds().at(-1)).not.toBe(last));
+			relationsSeen.push(...relationIds());
+		}
+		await expect(relationsSeen).toEqual(RELATIONS_ALL.map((relation) => relation.id));
+
 		await expect(canvas.getByText(/not proof the lesson caused it/i)).toBeInTheDocument();
 		await expect(canvas.getByText('success 6 (avg quality 0.82)')).toBeInTheDocument();
 		await expect(
 			canvas.getByText(/full lesson text not returned by this endpoint yet/i)
 		).toBeInTheDocument();
 
-		await userEvent.click(canvas.getByRole('button', { name: /load more decisions/i }));
+		const decisionsPage = canvas.getByRole('textbox', { name: /^page of decisions/i });
+		await userEvent.clear(decisionsPage);
+		await userEvent.type(decisionsPage, '3');
+		await userEvent.tab();
 		await waitFor(() => expect(canvas.getByText(SKIPPED_ACTION.error!)).toBeInTheDocument());
+		await expect(canvas.getByRole('button', { name: 'Next page of Decisions' })).toHaveAttribute(
+			'aria-disabled',
+			'true'
+		);
+		const previousDecisions = canvas.getByRole('button', { name: 'Previous page of Decisions' });
+		await userEvent.click(previousDecisions);
+		await waitFor(() => expect(decisionsPage).toHaveValue('2'));
+		await userEvent.click(previousDecisions);
 
-		const restoreButton = canvas.getByRole('button', { name: /restore this lesson/i });
+		const restoreButton = await canvas.findByRole('button', { name: /restore this lesson/i });
 		await userEvent.click(restoreButton);
 		await waitFor(() =>
 			expect(canvas.queryByRole('button', { name: /restore this lesson/i })).not.toBeInTheDocument()
@@ -459,7 +570,12 @@
 		const actionSelect = canvas.getByLabelText('Action') as HTMLSelectElement;
 		await userEvent.selectOptions(actionSelect, 'promoted_to_daily');
 		await userEvent.click(canvas.getByRole('button', { name: /^apply$/i }));
-		await waitFor(() => expect(canvas.queryByText(/Showing/)).not.toBeInTheDocument());
+		await waitFor(() =>
+			expect(canvas.getByRole('heading', { name: /^decisions/i })).toHaveTextContent(
+				'Decisions · 1'
+			)
+		);
+		await expect(canvas.queryByRole('navigation', { name: 'Decisions pages' })).toBeNull();
 		await expect(canvas.getByText(renderedText(PROMOTED_ACTION.lesson_text))).toBeInTheDocument();
 
 		const projectSelect = canvas.getByLabelText('Project') as HTMLSelectElement;

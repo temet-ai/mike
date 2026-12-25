@@ -387,6 +387,11 @@ describe('normaliseProblem', () => {
 		const whole = `SELECT ${'x, '.repeat(9000)}y FROM wright.problems`;
 		expect(normaliseProblem({ ...wire, statement: whole }).statement).toBe(whole);
 	});
+
+	it('reads the cause as null when an older mike does not send it, and keeps the one sent', () => {
+		expect(normaliseProblem(wire).cause_id).toBeNull();
+		expect(normaliseProblem({ ...wire, cause_id: 21 }).cause_id).toBe(21);
+	});
 });
 
 describe('sectionsByArea', () => {

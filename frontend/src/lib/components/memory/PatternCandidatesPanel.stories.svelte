@@ -31,6 +31,22 @@
 		]
 	};
 
+	// Two pages: the named one first, then eleven that stay open.
+	const CANDIDATES: CandidateEntry[] = [
+		CANDIDATE,
+		...Array.from({ length: 11 }, (_, i) => ({
+			candidate: {
+				...CANDIDATE.candidate,
+				id: 20 + i,
+				member_item_ids: [100 + i],
+				member_count: 1,
+				session_count: 1,
+				medoid_item_id: 100 + i
+			},
+			members: [{ item_id: 100 + i, text: `another correction, ${i + 1}` }]
+		}))
+	];
+
 	function router(method: string, url: string): TypedBody {
 		if (method === 'POST' && url.includes('/name')) {
 			status = 'named';
@@ -42,11 +58,15 @@
 			});
 		}
 		if (url.includes('/api/semantic/patterns/candidates')) {
+			const search = new URL(url, 'http://localhost').searchParams;
+			const offset = Number(search.get('offset'));
+			const limit = Number(search.get('limit'));
+			const open = status === 'open' ? CANDIDATES : [];
 			return typed<CandidatesResponse>({
-				candidates: status === 'open' ? [CANDIDATE] : [],
-				total: status === 'open' ? 1 : 0,
-				limit: 50,
-				offset: 0
+				candidates: open.slice(offset, offset + limit),
+				total: open.length,
+				limit,
+				offset
 			});
 		}
 		return typed<Record<string, never>>({});
@@ -73,19 +93,30 @@
 		await waitFor(() =>
 			expect(canvas.getByText(/4 corrections in 3 sessions/)).toBeInTheDocument()
 		);
+		const shown = () => canvasElement.querySelectorAll('[data-candidate-id]').length;
+		await expect(canvas.getByRole('heading', { level: 2 })).toHaveTextContent(
+			'Possible new failure patterns · 12'
+		);
+		await expect(shown()).toBe(10);
+		await userEvent.click(canvas.getByRole('button', { name: /^next page/i }));
+		await expect(await canvas.findByText('another correction, 11')).toBeInTheDocument();
+		await expect(shown()).toBe(2);
+		await userEvent.click(canvas.getByRole('button', { name: /^previous page/i }));
 		await expect(
-			canvas.getByText('run the real suite, not the one you edited')
+			await canvas.findByText('run the real suite, not the one you edited')
 		).toBeInTheDocument();
-		await userEvent.click(canvas.getByRole('button', { name: 'Every member' }));
-		await expect(canvas.getByText('item 14 is gone')).toBeInTheDocument();
-		await userEvent.click(canvas.getByRole('button', { name: 'Name' }));
-		await expect(canvas.getByRole('alert')).toHaveTextContent(/3 to 64 lowercase/);
-		await userEvent.type(canvas.getByLabelText('Pattern name for candidate 7'), 'ran-wrong-suite');
+
+		const first = within(canvasElement.querySelector<HTMLElement>('[data-candidate-id="7"]')!);
+		await userEvent.click(first.getByRole('button', { name: 'Every member' }));
+		await expect(first.getByText('item 14 is gone')).toBeInTheDocument();
+		await userEvent.click(first.getByRole('button', { name: 'Name' }));
+		await expect(first.getByRole('alert')).toHaveTextContent(/3 to 64 lowercase/);
+		await userEvent.type(first.getByLabelText('Pattern name for candidate 7'), 'ran-wrong-suite');
 		await userEvent.type(
-			canvas.getByLabelText('Description for candidate 7'),
+			first.getByLabelText('Description for candidate 7'),
 			'Ran a different test suite than the gate runs.'
 		);
-		await userEvent.click(canvas.getByRole('button', { name: 'Name' }));
+		await userEvent.click(first.getByRole('button', { name: 'Name' }));
 		await waitFor(() => expect(canvas.getByText('No open candidates.')).toBeInTheDocument());
 	}}
 />
