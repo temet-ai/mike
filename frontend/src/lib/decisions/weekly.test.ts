@@ -26,7 +26,8 @@ function shown(point: string, key: string) {
 
 describe('week dates', () => {
 	it('keeps the Monday in any time zone', () => {
-		expect(weeks.map(weekHeading).slice(0, 3)).toEqual(['2 Nov', '9 Nov', '16 Nov']);
+		const [first, second, third] = weeks.map(weekHeading);
+		expect([first, second, third]).toEqual(['2 Nov', '9 Nov', '16 Nov']);
 		expect(weekTip('2026-11-23', false)).toBe('Monday 23 November to Sunday 29 November.');
 		expect(weekTip('2026-11-30', false)).toBe('Monday 30 November to Sunday 6 December.');
 		expect(weekTip('2026-12-21', true)).toBe('The week so far, from Monday 21 December.');

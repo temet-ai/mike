@@ -1,4 +1,5 @@
 use serde_json::{Map, Value};
+#[cfg(any(test, feature = "test-seams"))]
 use sqlx::PgPool;
 
 use super::error::PersistError;
@@ -18,6 +19,7 @@ struct ToolUseRow {
     input: Option<Value>,
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 #[derive(Debug, Default)]
 struct EnvelopeRow {
     model: Option<String>,
@@ -161,6 +163,7 @@ pub async fn assemble_message_with_envelope(
     Ok(Some(Value::Object(msg)))
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 pub async fn assemble_message_json(
     pool: &PgPool,
     request_id: i64,

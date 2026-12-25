@@ -1,26 +1,9 @@
-use serde_json::Value;
 use uuid::Uuid;
 
-use super::assemble::assemble_message_json;
 use super::{PersistError, PersistHandle};
 use crate::store::thread_links::{FollowupAnswer, MAX_FOLLOWUPS};
 
 impl PersistHandle {
-    pub async fn predecessor_reply(&self, request_id: i64) -> Result<Option<Value>, PersistError> {
-        let row = sqlx::query!(
-            "SELECT r.predecessor_request_id
-               FROM requests.requests r
-              WHERE r.id = $1",
-            request_id,
-        )
-        .fetch_optional(&self.pool)
-        .await?;
-        let Some(predecessor) = row.and_then(|row| row.predecessor_request_id) else {
-            return Ok(None);
-        };
-        assemble_message_json(&self.pool, predecessor).await
-    }
-
     pub async fn latest_prompts(
         &self,
         session: Uuid,

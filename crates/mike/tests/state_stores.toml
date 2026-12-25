@@ -212,6 +212,42 @@ reason = "held lessons per session, and the recall topics placed in the session'
 owner = "#631"
 
 [[store]]
+file = "crates/mike-base/src/lesson_cache/run_rules.rs"
+name = "CLOSE_ISSUE"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-base/src/lesson_cache/run_rules.rs"
+name = "DEPLOY"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-base/src/lesson_cache/run_rules.rs"
+name = "FORBIDS"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-base/src/lesson_cache/run_rules.rs"
+name = "MERGE"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-base/src/lesson_cache/run_rules.rs"
+name = "PULL_REQUEST"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-base/src/lesson_cache/run_rules.rs"
+name = "PUSH"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
 file = "crates/mike-base/src/lesson_cache/scores.rs"
 name = "SCORES"
 kind = "handle"
@@ -1512,6 +1548,14 @@ file = "crates/mike-launch/src/work_threads/import/sections.rs"
 name = "UUID"
 kind = "local"
 reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/lesson_delivery/audience.rs"
+name = "RUN_RULES"
+kind = "cache_of"
+table = "launch.fleets"
+reason = "the delivery steps a fleet's rules forbid, per session, read again after 60 s; at most 1,024 sessions"
+owner = "#1023"
 
 [[store]]
 file = "crates/mike-lessons/src/lesson_promotion/render.rs"
