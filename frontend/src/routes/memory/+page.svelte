@@ -454,9 +454,9 @@
 		/>
 	{:else if !outcomesLoading}
 		<OutcomesSection outcomes={lessonOutcomes} />
-		<PatternCandidatesPanel />
-		<DirectiveProposalsSection />
 	{/if}
+	<PatternCandidatesPanel />
+	<DirectiveProposalsSection />
 
 	<MemorySection
 		title="Decisions"
