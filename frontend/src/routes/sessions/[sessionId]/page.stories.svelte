@@ -540,6 +540,7 @@
 	const PANELS: [title: string, shows: string][] = [
 		['Session controls', 'Agent-lane guard'],
 		['Where the time went', 'Slowest commands'],
+		['Flagged responses 0 findings', 'No findings for this session.'],
 		['Tool uses', 'crates/mike-base/src/settings/mod.rs'],
 		['Code findings', 'scripts/deploy-proxy.sh'],
 		['Memory actions', 'No memory actions recorded for this session yet.'],
@@ -629,7 +630,7 @@
 		const list = canvasElement.querySelector<HTMLElement>('[data-slot="session-mechanisms"]')!;
 		for (const [title, shows] of PANELS) {
 			const toggle = await within(list).findByRole('button', { name: title });
-			const panel = toggle.closest<HTMLElement>('.dsc-card')!;
+			const panel = toggle.closest<HTMLElement>('.dsc-card, .sab-wrapper')!;
 			// Prompt cache opens by itself when the session has breaks; every other panel starts closed.
 			const startsOpen = title === 'Prompt cache';
 			await expect(toggle).toHaveAttribute('aria-expanded', String(startsOpen));
