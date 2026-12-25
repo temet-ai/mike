@@ -120,7 +120,7 @@ fn the_prompt_carries_the_fixed_questions_the_thread_and_the_fork_command() -> a
         prompt.contains(
             "`claude -p --resume <seat-session> --fork-session --tools \"\" -- \"<the questions>\"`"
         ),
-        "--tools takes every word up to the next flag, so the questions follow `--`: {prompt}"
+        "--tools takes every word up to the next flag, so the questions follow `--`"
     );
     assert!(prompt.contains("effort between real work on your task and fleet machinery"));
     assert!(prompt.contains("system prompt of about ten lines"));
