@@ -113,7 +113,7 @@ view in the list, also when a link opened the page on the last one.
 		height: auto;
 		max-block-size: min(
 			100%,
-			max(12rem, 100dvh - max(var(--pjt-top), var(--pjt-at, 0px)) - var(--space-4))
+			max(12rem, 100dvh - max(var(--pjt-top), var(--pjt-at, 0px)) - var(--space-8))
 		);
 		padding: var(--space-2);
 		overflow-y: auto;
