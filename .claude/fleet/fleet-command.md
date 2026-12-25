@@ -9,8 +9,7 @@ You are the **author** of a fleet for this goal: **$ARGUMENTS**
 
 Write the definition with `define_fleet`; mike starts it. Do not coordinate, launch seats or build. Once running, report where to watch and stop.
 
-- `--drill`: write the definition until nothing is missing, never send `ready`, and report what it would start.
-- No flag: write it, send `ready`, report.
+With `--drill`, never send `ready`; report what it would start.
 
 ## Ground rules
 
@@ -45,7 +44,7 @@ Write the definition with `define_fleet`; mike starts it. Do not coordinate, lau
    Start independent tasks together. Enumerate required screens and interactions, with their fixture/reference/demo-data producers. Put the thinnest real end-to-end path and these producers in the first wave. Integration is never a closing collection task.
 6. **Rules.** `rules`: only what no seat may do in this run in particular.
 7. **Fix what the answer lists.** Work through `missing`, `at_ready.machine` (what this machine would refuse) and `at_ready.starts`, until both lists are empty, or until `missing` is empty when there is no `at_ready`.
-8. **Send `ready: true`** (not in `--drill`). With the `fleet_auto_start` setting off, the fleet waits for `mike fleet start <slug>`.
+8. **Send `ready: true`.** With the `fleet_auto_start` setting off, the fleet waits for `mike fleet start <slug>`.
 9. **Report and stop.** The slug, `mike fleet status <slug>`, the workspace name (`fleet-<slug>-<8 hex>`), the seats and tasks started, the tasks waiting, and which seats carry a goal. If the start `failed`, read `start_report` in `get_fleet`, fix the definition and send `ready` again.
 
 When `at_ready.machine` says the fleet does not fit the terminal, do not add `after` or switch `reference` off: report the two numbers to the operator, or cut the goal and name the rest for the next fleet.
