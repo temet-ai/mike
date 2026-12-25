@@ -233,3 +233,21 @@ async fn attempt_verdict_local_does_not_draw_on_the_shared_call_limiter() -> any
     assert_eq!(verdict, TestVerdict { label: true });
     Ok(())
 }
+
+#[tokio::test]
+#[serial_test::serial(llm_provider)]
+async fn attempt_verdict_local_at_an_address_without_a_scheme_shows_no_credentials()
+-> anyhow::Result<()> {
+    let server = MockServer::start().await;
+    let _endpoint = EndpointGuard::point_at(&server, UNSET_KEY_ENV);
+    install_endpoint_for_tests("ada:se-cret@gpu.example:8080/v1", UNSET_KEY_ENV);
+    let failed = local_client(&server)?
+        .attempt_verdict::<TestVerdict>("sys", "user", &test_schema())
+        .await
+        .err()
+        .map(|error| error.to_string())
+        .unwrap_or_default();
+    assert!(!failed.is_empty());
+    assert!(!failed.contains("se-cret"), "{failed}");
+    Ok(())
+}

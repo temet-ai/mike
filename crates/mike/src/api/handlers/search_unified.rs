@@ -1,4 +1,5 @@
 use super::*;
+use crate::search_events::Asked;
 
 pub(crate) struct FindTextMatchParams<'a> {
     pub(crate) needle: &'a str,
@@ -20,20 +21,24 @@ pub(crate) async fn find_text(
     State(state): State<AppState>,
     Query(params): Query<FindTextUnifiedParams>,
 ) -> Result<Json<FindTextUnifiedResponse>, (StatusCode, Json<FindTextErrorBody>)> {
-    let caller = params.caller_session_id.clone();
-    let answer = find_text_answer(&state, params).await?;
-    record_answer(&state, caller.as_deref(), &answer.0);
+    let asked = Asked::now(params.caller_session_id.as_deref());
+    let mut answer = find_text_answer(&state, params).await?;
+    let only_in_reminders = answer.reminder_matches_skipped.unwrap_or(0) > 0;
+    if answer.matches.is_empty() && !only_in_reminders {
+        answer.needle_note = literal_needle_note(&answer.needle);
+    }
+    record_answer(&state, asked, &answer.0);
     Ok(answer)
 }
 
-fn record_answer(state: &AppState, caller: Option<&str>, answer: &FindTextUnifiedResponse) {
+fn record_answer(state: &AppState, asked: Asked, answer: &FindTextUnifiedResponse) {
     let unfinished_page = answer.matches.is_empty() && answer.scan_complete == Some(false);
     if unfinished_page {
         return;
     }
     crate::search_events::record_text_search(
         &state.knowledge_state(),
-        caller,
+        asked,
         &answer.needle,
         answer.matches.iter().map(|found| found.request_id),
     );
@@ -86,7 +91,10 @@ async fn find_text_answer(
     };
 
     match (params.request_id, params.session_id.as_deref()) {
-        (Some(rid), _) => find_text_scoped_request(state, rid, &match_params).await,
+        (Some(rid), _) if params.source.is_some() => {
+            find_text_named_source(state, rid, &match_params).await
+        }
+        (Some(rid), _) => find_text_both_sides(state, rid, &match_params).await,
         (None, Some(sid)) => {
             find_text_scoped_session(
                 state,
@@ -292,102 +300,6 @@ async fn scan_corpus_candidates(
     }
 
     Ok((full_count, all_matches, own_skipped))
-}
-
-pub(crate) async fn find_text_scoped_request(
-    state: &AppState,
-    rid: u64,
-    params: &FindTextMatchParams<'_>,
-) -> Result<Json<FindTextUnifiedResponse>, (StatusCode, Json<FindTextErrorBody>)> {
-    let body = match resolve_body_for_find(state, rid, params.source).await {
-        Ok(Some(body)) => body,
-        Ok(None) => {
-            return Err(find_text_error(
-                StatusCode::NOT_FOUND,
-                &format!("request id {rid} not found"),
-            ));
-        }
-        Err(status) => {
-            return Err(find_text_error(status, "body lookup failed"));
-        }
-    };
-
-    let session_id = match state.persist() {
-        Some(handle) => match handle.fetch_request_by_id(rid).await {
-            Ok(Some(req)) => req.session_id,
-            Ok(None) => {
-                return Err(find_text_error(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "session metadata unavailable for request",
-                ));
-            }
-            Err(e) => {
-                tracing::warn!(error = %e, request_id = rid, "find_text: session lookup failed");
-                return Err(find_text_error(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "session lookup failed",
-                ));
-            }
-        },
-        None => {
-            return Err(find_text_error(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "persistence unavailable — cannot resolve session_id for request",
-            ));
-        }
-    };
-
-    let source_str = params.source.as_wire_str();
-    let text = match body.as_ref().and_then(|b| std::str::from_utf8(b).ok()) {
-        Some(s) => s.to_string(),
-        None => {
-            return Ok(Json(FindTextUnifiedResponse {
-                needle: params.needle.to_owned(),
-                case_sensitive: params.case_sensitive,
-                context_bytes: params.context_bytes,
-                full_match_count: Some(0),
-                matches_truncated: false,
-                matches: Vec::new(),
-                ..Default::default()
-            }));
-        }
-    };
-
-    let (full_count, raw_matches) = crate::web_base::body_search::find_in_str(
-        &text,
-        params.needle,
-        params.case_sensitive,
-        params.context_bytes,
-        params.max_matches,
-    );
-    let truncated = full_count > raw_matches.len() as u64;
-
-    let matches = raw_matches
-        .into_iter()
-        .map(|m| UnifiedTextMatch {
-            request_id: rid,
-            message_ord: None,
-            session_id: session_id.clone(),
-            source: source_str,
-            byte_offset: m.byte_offset,
-            match_length: m.match_length,
-            line: m.line,
-            column: m.column,
-            before: m.before,
-            matched: m.matched,
-            after: m.after,
-        })
-        .collect();
-
-    Ok(Json(FindTextUnifiedResponse {
-        needle: params.needle.to_owned(),
-        case_sensitive: params.case_sensitive,
-        context_bytes: params.context_bytes,
-        full_match_count: Some(full_count),
-        matches_truncated: truncated,
-        matches,
-        ..Default::default()
-    }))
 }
 
 #[cfg(test)]

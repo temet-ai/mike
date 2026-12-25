@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 
 use super::definition::FleetDefinition;
 use super::operation::Execution;
+use crate::workspace::inside::{self, TEXT_LIMIT};
 
 pub const PROFILE_PATH: &str = ".claude/fleet/operations.json";
 
@@ -58,20 +59,11 @@ pub fn apply_bytes(bytes: &[u8], definition: &mut Value) -> Result<(), String> {
 
 pub async fn apply(project: &str, definition: &mut Value) -> Result<(), String> {
     let path = Path::new(project).join(PROFILE_PATH);
-    let bytes = match tokio::fs::read(&path).await {
+    let bytes = match inside::load(Path::new(project), Path::new(PROFILE_PATH), TEXT_LIMIT).await {
         Ok(bytes) => bytes,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(e) => return Err(format!("{}: {e}", path.display())),
+        Err(e) if e.is_missing() => return Ok(()),
+        Err(e) => return Err(format!("operation profile {e}")),
     };
-    let root = tokio::fs::canonicalize(project)
-        .await
-        .map_err(|e| e.to_string())?;
-    let resolved = tokio::fs::canonicalize(&path)
-        .await
-        .map_err(|e| e.to_string())?;
-    if !resolved.starts_with(root) {
-        return Err("operation profile must resolve inside its project".into());
-    }
     apply_bytes(&bytes, definition).map_err(|e| format!("{}: {e}", path.display()))
 }
 
@@ -152,6 +144,48 @@ mod tests {
         std::fs::create_dir_all(dir.path().join(".claude/fleet"))?;
         std::fs::write(dir.path().join(PROFILE_PATH), b"bad-json")?;
         assert!(apply(&root, &mut definition).await.is_err());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn operation_profile_linked_inside_is_read_and_outside_is_refused_unread()
+    -> anyhow::Result<()> {
+        let outside = tempfile::tempdir()?;
+        std::fs::write(outside.path().join("operations.json"), profile())?;
+        let dir = tempfile::tempdir()?;
+        let root = dir.path().to_string_lossy();
+        let folder = dir.path().join(".claude/fleet");
+        std::fs::create_dir_all(&folder)?;
+        let link = dir.path().join(PROFILE_PATH);
+
+        std::fs::write(dir.path().join("shared.json"), profile())?;
+        std::os::unix::fs::symlink("../../shared.json", &link)?;
+        let mut definition = json!({});
+        apply(&root, &mut definition)
+            .await
+            .map_err(anyhow::Error::msg)?;
+        assert!(definition["execution"]["operations"]["types"].is_object());
+
+        std::fs::remove_file(&link)?;
+        std::os::unix::fs::symlink(outside.path(), &link)?;
+        let Err(refused) = apply(&root, &mut json!({})).await else {
+            anyhow::bail!("a profile outside the project was accepted");
+        };
+        assert!(refused.contains("leads outside"), "{refused}");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn operation_profile_over_the_size_limit_is_refused() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        std::fs::create_dir_all(dir.path().join(".claude/fleet"))?;
+        let mut bytes = profile();
+        bytes.resize(usize::try_from(TEXT_LIMIT)? + 1, b' ');
+        std::fs::write(dir.path().join(PROFILE_PATH), bytes)?;
+        let Err(refused) = apply(&dir.path().to_string_lossy(), &mut json!({})).await else {
+            anyhow::bail!("a profile over the limit was accepted");
+        };
+        assert!(refused.contains("larger than"), "{refused}");
         Ok(())
     }
 }

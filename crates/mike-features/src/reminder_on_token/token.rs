@@ -76,6 +76,7 @@ pub fn parse_payload(b64: &str) -> Option<Payload> {
     })
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 pub fn parse_token(text: &str) -> Option<Payload> {
     let span = find_span(text)?;
     parse_payload(span.inner_b64.as_deref()?)

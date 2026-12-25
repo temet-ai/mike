@@ -8,12 +8,9 @@ use crate::llm::OpenRouterClient;
 use crate::llm::decisions::point::Decider;
 use crate::llm::decisions::record::DecisionMode;
 use crate::settings::SettingsOverlay;
-use crate::store::persistence::test_support::acquire_ephemeral_db;
 
 async fn deferred_fallback(mode: DecisionMode, status: u16, body: Value) -> anyhow::Result<()> {
-    let db = acquire_ephemeral_db()
-        .await?
-        .ok_or_else(|| anyhow::anyhow!("test DB required"))?;
+    let db = rows_tests::shared_db().await?;
     let persist = db.persist().await?;
     let server = BlockedModel::start(status, body).await?;
     let client = OpenRouterClient::new(
@@ -37,11 +34,13 @@ async fn deferred_fallback(mode: DecisionMode, status: u16, body: Value) -> anyh
             id: 1,
             kind: "correction",
             text: "use scripts/cx",
+            situational: false,
         },
         Candidate {
             id: 2,
             kind: "correction",
             text: "never cargo clean",
+            situational: false,
         },
     ];
     assert_reused(&decider, &context, &candidates, &server).await?;
@@ -107,4 +106,53 @@ async fn deferred_error_while_model_blocked_coalesces_and_reuses_fallback() -> a
         json!({ "error": "invalid test reply" }),
     )
     .await
+}
+
+#[tokio::test]
+async fn situation_answer_counts_only_for_its_prompt() -> anyhow::Result<()> {
+    let db = rows_tests::shared_db().await?;
+    let persist = db.persist().await?;
+    let answer = rows_tests::reply_with_situations(&[(1, 0.9, Some(0.9))]);
+    let server = BlockedModel::start(200, answer).await?;
+    let client = OpenRouterClient::new(
+        "sk-test".to_owned(),
+        "typesafe/jev-1.14".to_owned(),
+        Some(server.base.clone()),
+        None,
+    )?;
+    let overlay = SettingsOverlay::default();
+    let decider = Decider::with_mode(&client, &persist, &overlay, POINT, DecisionMode::On)
+        .ok_or_else(|| anyhow::anyhow!("no decider"))?;
+    let session = rows_tests::ready_session(&persist).await?;
+    let lesson = [Candidate {
+        id: 1,
+        kind: "correction",
+        text: "On a release build, check the packaged binary",
+        situational: true,
+    }];
+    let asking = |text| Context {
+        session: &session,
+        request_id: 1,
+        text,
+        defer: true,
+        situations: true,
+        ..Context::default()
+    };
+    let (first, second) = (asking("start the release"), asking("tidy the docs"));
+
+    assert!(apply(&decider, &first, &lesson).await.is_empty());
+    tokio::time::timeout(Duration::from_secs(10), server.started()).await?;
+    assert!(apply(&decider, &second, &lesson).await.is_empty());
+    server.release();
+    rows_tests::wait_background(&session).await?;
+    assert!(
+        apply(&decider, &second, &lesson).await.is_empty(),
+        "the answer was about the first prompt"
+    );
+    tokio::time::timeout(Duration::from_secs(10), server.started()).await?;
+    server.release();
+    rows_tests::wait_background(&session).await?;
+    assert_eq!(server.calls(), 2, "the second prompt is asked about itself");
+    assert_eq!(apply(&decider, &second, &lesson).await, [1]);
+    Ok(())
 }

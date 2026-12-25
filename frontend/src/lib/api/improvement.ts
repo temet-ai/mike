@@ -158,6 +158,8 @@ export interface TrendPoint {
 	judgesStarted: string[];
 	/** Main judges of the labelled week before that are no longer main judges this week. */
 	judgesStopped: string[];
+	/** Lessons approved in these seven days, by the judge or by the operator. */
+	lessonsApproved: number;
 }
 
 export interface TrendJudge {
@@ -165,26 +167,15 @@ export interface TrendJudge {
 	count: number;
 }
 
-export interface TrendMarker {
-	date: string;
-	label: string;
-	href: ResolvedPathname;
-}
-
 export interface TrendResponse {
 	weekly: TrendPoint[];
-	markers: TrendMarker[];
 }
 
+/** What the last 7 days decided; what waits is counted from the lists themselves. */
 export interface ImprovementSummary {
-	lessonCandidateCount: number;
-	openProposalCount: number;
 	week: {
 		lessonsApproved: number;
 		lessonsRejected: number;
-		proposalsDecided: number;
-		proposalsApproved: number;
-		proposalsRejected: number;
 	};
 }
 
@@ -542,6 +533,7 @@ export interface TrendPointDto {
 	k: number;
 	n: number;
 	judges: TrendJudgeDto[];
+	lessons_approved: number;
 }
 
 /** A judge that wrote at least this share of a week's labels counts as one of its main judges. */
@@ -583,48 +575,26 @@ export function toTrendPoints(dtos: TrendPointDto[]): TrendPoint[] {
 		const judgesStarted = main && before ? main.filter((j) => !before.includes(j)) : [];
 		const judgesStopped = main && before ? before.filter((j) => !main.includes(j)) : [];
 		if (main !== null) previous = main;
-		return { weekEnd: dto.week_end, k: dto.k, n: dto.n, judges, judgesStarted, judgesStopped };
+		return {
+			weekEnd: dto.week_end,
+			k: dto.k,
+			n: dto.n,
+			judges,
+			judgesStarted,
+			judgesStopped,
+			lessonsApproved: dto.lessons_approved
+		};
 	});
-}
-
-interface ChangeLogRowDto {
-	id: number;
-	changed_at: string;
-	subject_kind: string;
-	subject_key: string;
-	op: string;
-	new_value: { stage?: string } | null;
-}
-
-function markerLabel(row: ChangeLogRowDto): string {
-	const kind = row.subject_kind === 'lesson_decision' ? 'lesson' : 'directive';
-	const stage = row.new_value?.stage;
-	if (stage === 'daily' || stage === 'long_term') return `A ${kind} was approved`;
-	if (stage === 'archived') return `A ${kind} was rejected`;
-	return `A ${kind} was decided`;
-}
-
-function markerHref(row: ChangeLogRowDto): ResolvedPathname {
-	return row.subject_kind === 'lesson_decision'
-		? lessonHref(row.subject_key)
-		: resolve('/sessions/improvement');
-}
-
-function toTrendMarker(row: ChangeLogRowDto): TrendMarker {
-	return { date: row.changed_at, label: markerLabel(row), href: markerHref(row) };
 }
 
 export async function getCorrectionTrend(params: { weeks?: number } = {}): Promise<TrendResponse> {
 	const qs = new URLSearchParams();
 	qs.set('weeks', String(params.weeks ?? 8));
-	const dto = await send<{ points: TrendPointDto[]; markers: ChangeLogRowDto[] }>(
+	const dto = await send<{ points: TrendPointDto[] }>(
 		'GET',
 		`/api/improvement/trend?${qs.toString()}`
 	);
-	return {
-		weekly: toTrendPoints(dto.points),
-		markers: dto.markers.map(toTrendMarker)
-	};
+	return { weekly: toTrendPoints(dto.points) };
 }
 
 /** One thing the operator said, in full, as captured. */
@@ -634,6 +604,8 @@ export interface RepeatItem {
 	at: string;
 	project_path: string;
 	text: string;
+	/** The end of the answer a go-ahead ("yes, do it") was given to. Absent on every other message. */
+	said_before?: string;
 }
 
 /** A group of messages that ask for the same thing. `weekly` lines up with `week_starts`. */
@@ -714,25 +686,15 @@ export async function getFinishChecks(
 }
 
 interface SummaryViewDto {
-	candidates_waiting: number;
-	directive_proposals_waiting: number;
 	lessons_approved_7d: number;
 	lessons_rejected_7d: number;
-	proposals_decided_7d: number;
-	proposals_approved_7d: number;
-	proposals_rejected_7d: number;
 }
 
 function toImprovementSummary(dto: SummaryViewDto): ImprovementSummary {
 	return {
-		lessonCandidateCount: dto.candidates_waiting,
-		openProposalCount: dto.directive_proposals_waiting,
 		week: {
 			lessonsApproved: dto.lessons_approved_7d,
-			lessonsRejected: dto.lessons_rejected_7d,
-			proposalsDecided: dto.proposals_decided_7d,
-			proposalsApproved: dto.proposals_approved_7d,
-			proposalsRejected: dto.proposals_rejected_7d
+			lessonsRejected: dto.lessons_rejected_7d
 		}
 	};
 }

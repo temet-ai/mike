@@ -48,6 +48,7 @@ impl Poster {
         self.stale
     }
 
+    #[cfg(any(test, feature = "test-seams"))]
     pub fn awaiting_replies(&self) -> bool {
         self.last_delivery.is_some()
     }

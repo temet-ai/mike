@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::lesson_cache::SessionAudience;
+use crate::lesson_cache::supply_hold::{self, AskedBy, LessonNews};
 use crate::lesson_delivery::audience;
 use crate::lesson_delivery::holdings::{spawn_record_call, spawn_record_holdings};
 use crate::lesson_delivery::prompt_context::PromptContext;
@@ -15,7 +16,9 @@ use crate::lesson_worker::relevance::{PromptNow, earlier_turns, embed_now};
 use crate::memory_keeper::block::Block;
 use crate::memory_keeper::deliver::{CardAsk, card_for, serves_cards};
 use crate::memory_keeper::supply::Carrier;
-use crate::recall_injector::formatter;
+use crate::recall_injector::{formatter, topic_line};
+use crate::reminders::supply_floor::rows::{ForPrompt, keep_for_prompt};
+use crate::reminders::supply_floor::{self, Candidate, Context};
 use crate::state::AppState;
 use crate::state_store;
 use mike_base::session_state::{ContextRow, current};
@@ -77,6 +80,7 @@ pub async fn post_for_prompt(
         audience::of_session(state.persist(), &request.session, Some(cwd)),
     );
     request.project_id = place.map(|place| place.project_id);
+    supply_hold::asked(&request.session, AskedBy::ForPrompt, &request.prompt);
     let lessons = if primed.known() {
         let query = match_text(&state, &context, &request, earlier.as_deref()).await;
         chosen(&state, &request, (&query, context), audience).await
@@ -110,7 +114,7 @@ pub async fn post_for_prompt(
         lessons: lessons.lessons,
         topic_catalog: topics
             .as_deref()
-            .and_then(|topics| formatter::memory_note(topics, true)),
+            .and_then(|entries| formatter::memory_note(&topic_line::names_of(entries), true)),
         memory_grammar: topics.is_some().then_some(formatter::MEMORY_TAG_GRAMMAR),
         memory_topics: topics.unwrap_or_default(),
         memory_keeper_hash: card.as_ref().map(|block| block.hash.clone()),
@@ -129,8 +133,9 @@ async fn chosen(
         return lessons;
     }
     let asked = lessons.lessons.len();
-    lessons.lessons = above_floor(state, request, context, lessons.lessons).await;
-    lessons.outcome.tally.jev_kept(asked, lessons.lessons.len());
+    let kept = above_floor(state, request, context, lessons.lessons).await;
+    lessons.outcome.tally.jev_kept(asked, &kept);
+    lessons.lessons = kept.rows;
     lessons
 }
 
@@ -174,34 +179,27 @@ async fn above_floor(
     request: &ForPromptRequest,
     earlier: PromptContext,
     chosen: Vec<DeliveredLesson>,
-) -> Vec<DeliveredLesson> {
-    use crate::reminders::supply_floor::{self, Candidate, Context};
-    let Some(decider) = state
+) -> ForPrompt<DeliveredLesson> {
+    let decider = state
         .decider(supply_floor::POINT)
-        .map(crate::llm::decisions::point::Decider::inline)
-    else {
-        return chosen;
-    };
-    let asked: Vec<Candidate<'_>> = chosen
-        .iter()
-        .map(|l| Candidate {
-            id: l.id,
-            kind: &l.kind,
-            text: &l.text,
-        })
-        .collect();
+        .map(crate::llm::decisions::point::Decider::inline);
     let context = Context {
         session: request.session.as_str(),
         request_id: 0,
         text: &request.prompt,
         earlier,
-        defer: false,
+        ..Context::default()
     };
-    let kept = supply_floor::apply(&decider, &context, &asked).await;
-    chosen
-        .into_iter()
-        .filter(|l| kept.contains(&l.id))
-        .collect()
+    keep_for_prompt(decider.as_ref(), context, chosen, delivered_candidate).await
+}
+
+fn delivered_candidate(lesson: &DeliveredLesson) -> Candidate<'_> {
+    Candidate {
+        id: lesson.id,
+        kind: &lesson.kind,
+        text: &lesson.text,
+        situational: lesson.situational,
+    }
 }
 
 async fn card(state: &AppState, session: Uuid, request: &ForPromptRequest) -> Option<Block> {
@@ -304,9 +302,12 @@ async fn read_current_context(
 fn track_client_holdings(state: &AppState, snapshot: &LessonSnapshot, request: &ForPromptRequest) {
     let session = request.session.as_str();
     let Some(versions) = request.held_versions.as_ref() else {
+        let listed = lesson_delivery::revisions_of(snapshot, request.project_id, &request.held);
+        supply_hold::note_lessons(session, &listed, LessonNews::Seen);
         return;
     };
     let held = lesson_delivery::client_held(snapshot, request.project_id, versions);
+    supply_hold::note_lessons(session, &held, LessonNews::Seen);
     let fresh = snapshot.relevance.holdings().hold(session, &held);
     spawn_record_holdings(state, session, CLIENT_ROUTE, fresh, None);
 }
@@ -317,11 +318,17 @@ fn record_given(
     (session, client_confirms): (&str, bool),
     lessons: &[DeliveredLesson],
 ) {
+    let given: Vec<(i64, i32)> = lessons
+        .iter()
+        .map(|lesson| (lesson.id, lesson.rev))
+        .collect();
+    let news = if client_confirms {
+        LessonNews::Offered
+    } else {
+        LessonNews::Supplied(None)
+    };
+    supply_hold::note_lessons(session, &given, news);
     if !client_confirms {
-        let given: Vec<(i64, i32)> = lessons
-            .iter()
-            .map(|lesson| (lesson.id, lesson.rev))
-            .collect();
         let fresh = snapshot.relevance.holdings().hold(session, &given);
         spawn_record_holdings(state, session, CLIENT_ROUTE, fresh, None);
     }
@@ -353,3 +360,7 @@ mod audience_tests;
 #[cfg(test)]
 #[path = "lesson_delivery_situation_tests.rs"]
 mod situation_tests;
+
+#[cfg(test)]
+#[path = "lesson_delivery_opening_tests.rs"]
+mod opening_tests;

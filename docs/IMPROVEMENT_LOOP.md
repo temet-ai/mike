@@ -162,11 +162,12 @@ keeps its text. A lesson the operator wrote for one project is compared only wit
 
 A lesson whose finds all come from one project stays in it. When they come from two or more projects,
 or from a session without one, the lesson is shared: its topic becomes `shared:<topic>`
-(`shared:before-stopping` when it had none), and every project gets it. The prompts say that the text
-is the session's own finding, so a lesson from it does not claim that the operator said anything. Finds
-have their own daily call limit, `finish_check_lessons.max_per_day` (default `100`, `0` reads none).
-`mike finish-check-lessons` prints the groups, the lessons it would write, the distances and what the
-model refused, and writes nothing.
+(`shared:before-stopping` when it had none), and every project gets it. While `recall_injector`
+is on, it is left out on a machine where one of the user's own rules already says it. The prompts say
+that the text is the session's own finding, so a lesson from it does not claim that the operator said
+anything. Finds have their own daily call limit, `finish_check_lessons.max_per_day` (default `100`, `0`
+reads none). `mike finish-check-lessons` prints the groups, the lessons it would write, the distances
+and what the model refused, and writes nothing.
 
 **Automatic promotion:** a lesson candidate starts at stage `raw`. Once its backing evidence (the
 original correction plus every reinforcing one) reaches `judge_lessons.auto_promote_min_evidence`
@@ -285,11 +286,21 @@ with the turns you corrected, what still waits on you, and whether you're being 
 less. A summary strip sits on top, then four parts: **Waiting for you** (tabs for lesson
 candidates and directive proposals — approve or reject them right there; the open tab is in
 `?waiting=`), **What you keep saying** (instructions
-you repeated, from `/api/improvement/repeats`), **What sessions had left out** (what sessions
+you repeated, also in other words, from `/api/improvement/repeats`; messages of one session within an
+hour count as one time, a model says which messages mean the same with at most
+`repeats.calls_per_day` calls a day (default `40`, `0` asks none); the page shows the last result at once and renews it
+behind when it is 15 minutes old, and says how old it is once that is more than a day), **What
+sessions had left out** (what sessions
 found missing when they were held before they stopped, by week and as a list, from
 `/api/improvement/finish-checks`; [finish-checks.sql](measurements/finish-checks.sql) counts the
 same over the captured requests) and, in a side rail, **Is it getting better** (the trend and the
-per-action effect table).
+per-action effect table). The page is drawn at once and each part fills in when its own request
+answers; a part that fails says so in its place, with a Retry of its own.
+
+[asked-again.sql](measurements/asked-again.sql) counts, per week, four things the operator says in
+different words each time: that his machine is slow because
+of what sessions run, "where are we?", a plain "do it" after a session asked whether to finish, and
+that text on a screen is not plain. Read it to see whether a change that should end one of them did.
 
 **Sessions › What the judge did › One lesson** (`/sessions/improvement/lessons/[id]`) is a
 single lesson, waiting or decided. The line under the title says what its state is and what can

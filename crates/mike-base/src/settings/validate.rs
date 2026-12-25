@@ -194,6 +194,7 @@ pub fn validate_setting_value(
         SettingKind::Json => validate_number_map(key, value, meta),
     }?;
     crate::llm::provider::validate_setting(key, &validated)?;
+    super::key_variable::validate_key_variable(key, &validated)?;
     Ok(validated)
 }
 

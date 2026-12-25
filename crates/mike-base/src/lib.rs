@@ -3,6 +3,7 @@ pub mod analysis;
 pub mod anthropic_cli;
 pub mod base_state;
 pub mod bounded_map;
+pub mod bounded_regex;
 pub mod cache_scope;
 pub mod change_feed;
 pub mod change_log;
@@ -49,6 +50,8 @@ pub mod state_store;
 pub mod store;
 #[cfg(any(test, feature = "test-seams"))]
 pub mod test_paths;
+#[cfg(any(test, feature = "test-seams"))]
+pub mod test_support;
 pub mod types;
 pub mod web_base;
 pub mod wire;

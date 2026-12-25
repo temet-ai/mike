@@ -2,7 +2,7 @@
 title: Portable projects and project knowledge
 status: active
 created: 2026-09-20
-updated: 2026-12-17
+updated: 2026-12-23
 summary: Link checkouts on multiple machines, synchronize original documents and lessons, and retrieve project evidence through Mike MCP.
 ---
 
@@ -223,6 +223,17 @@ Memory and skill search results carry `source_kind` `memory` or `skill`, and
 `artifact:<revision>` and is read with `read_project_knowledge`. The existing
 embedding worker embeds the new documents with the other artifacts.
 
+In a checkout's `skills`, `instructions` and declared sources, a link that stays inside the checkout
+counts: `CLAUDE.md -> AGENTS.md` is indexed. A link that leads outside counts only when git does not
+track it, because then somebody placed it on this machine: an ignored `artifacts` folder that leads to
+another repository is indexed, and so is a shared skill linked into `.claude/skills`. A link that git
+tracks came with the repository, so what it leads to outside is left out with a warning in the log. The
+same goes for every link that leads outside a folder that is no git checkout. What a placed link names
+is the new border: a link in there that leads further out is left out. `.mike/knowledge.json` itself has
+to lie in the checkout. A file over 8 MiB is left out. Left-out files leave current search like missing
+ones. When git cannot answer, the scan is put off and nothing leaves the index. The Claude home's own
+sources follow their links wherever they lead.
+
 ### Machine-level Claude home sources
 
 Post-alpha.5 builds containing #309 and #311 also scan `<claude home>/agents`,
@@ -292,9 +303,9 @@ model only through the lesson proposer, which is off unless `judge_lessons` is o
 
 ## Knowledge kinds
 
-Kinds of knowledge are data, not a fixed list. The eleven built-in kinds (`artifact`, `lesson`, `note`,
-`thread`, `thread_entry`, `question_answer`, `unmet_ask`, `correction`, `learning`, `mail`, `session`) can be
-switched off or retuned but not deleted. You can add another from a table in the capture database without a
+Kinds of knowledge are data, not a fixed list. The twelve built-in kinds (`artifact`, `lesson`, `note`,
+`thread`, `thread_entry`, `question_answer`, `unmet_ask`, `correction`, `learning`, `mail`, `session`,
+`work_thread`) can be switched off or retuned but not deleted. You can add another from a table in the capture database without a
 code change, on `/settings/knowledge` or through the inspect API, and `search_project_knowledge` finds its
 items like any other (reference `<kind>:<key>`, usable as the `kind` filter).
 
@@ -317,7 +328,8 @@ field at fault (HTTP 400 `{error, field}`).
 
 Search reads every kind that is not built in through one arm over `memory.knowledge_embedding_state`, which
 carries each item's `name`, `label` and `search_tsv` (written when the item is embedded), so a new kind needs no
-query of its own. Rerank passages and guidance join embedding state by `reference`. Built-in kinds keep their own
+query of its own. Rerank passages and guidance join embedding state by `reference`; a passage of a work thread also by project,
+because its slug is unique only there. Built-in kinds keep their own
 search queries.
 
 Health: when an enabled kind has failed items or its oldest waiting item became ready more than 5 minutes ago (`behind`), the `project_knowledge`
@@ -380,7 +392,8 @@ Claude and Codex:
 - `search_project_knowledge`: project UUID/path, text query, optional source `kind`,
   historical inclusion, and pagination. Sources are artifacts, Claude Code memory files
   (`memory`), project skills (`skill`), lessons, session notes, turns, comms threads
-  (`thread`), work threads (`work_thread`), and session memory: work-thread log entries
+  (`thread`), work threads (`work_thread`, found by words and, once the thread has a state, by
+  meaning), and session memory: work-thread log entries
   (`thread_entry`), answered seat questions (`question_answer`), the turn judge's unmet asks
   and corrections (`unmet_ask`, `correction`, from each turn's newest live verdict), session
   learnings (`learning`), session overviews (`session`: the judge's overview of about 500
@@ -456,8 +469,9 @@ is `reranked`, `loading`, `off` or `unavailable`. With `rerank.enabled` on, the 
 `rerank.candidates` results are reordered by a reranker model and each reordered item
 carries `rerank_score`; in every other state `detail` says why the results are in
 plain order. `recall_project_context` always uses the plain order. Each search is
-recorded in `memory.search_events` with the calling session, which the MCP bridge
-supplies as `session_id`; a later pass marks the returned references the same session
+recorded in `memory.search_events` with the session that asked. The MCP bridge supplies the
+id its process started with as `session_id`; when that process has resumed another session,
+mike finds the one that asked from what it captured. A later pass marks the returned references the same session
 read or named within the next five turns.
 
 For direct HTTP integrations, the equivalent endpoints are

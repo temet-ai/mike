@@ -7,6 +7,7 @@ use super::ledger::Ledger;
 use super::render::CHOOSE_BACKEND;
 use super::runner::Runner;
 use super::sidecar;
+use crate::config::load::redact_url;
 use crate::launch::{BackendId, Check, ProbeReport, ValidationReport};
 use crate::store::persistence::launch::NewBackendValidation;
 
@@ -150,13 +151,14 @@ pub fn stored_backend_check(body: Result<&serde_json::Value, &String>) -> Check 
 }
 
 async fn sidecar_check(url: &str) -> Check {
+    let shown = redact_url(url);
     match sidecar::sidecar_reachable(url).await {
-        Ok(status) => Check::pass("sidecar", format!("{url} answered HTTP {status}")),
+        Ok(status) => Check::pass("sidecar", format!("{shown} answered HTTP {status}")),
         Err(why) => Check::fail(
             "sidecar",
             why,
             format!(
-                "start proxy-forward on {url} (scripts/start-proxy.sh brings it up) or set \
+                "start proxy-forward on {shown} (scripts/start-proxy.sh brings it up) or set \
                  MIKE_LAUNCH_PROXY_FORWARD_URL"
             ),
         ),

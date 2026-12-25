@@ -10,14 +10,14 @@ pub(super) const ROUTES: &[RouteEntry] = &[
         "GET",
         "/api/interjections",
         Coverage::Exempt {
-            reason: "read over HTTP by TemeT, temet-work and the ask-kit mike kit to see what a person typed into the sessions they started; a session asks through the kit",
+            reason: "what a person typed into the sessions a program started; the ask-kit mike kit is meant to read it and does not yet",
         },
     ),
     route(
         "GET",
         "/api/interjections/weekly",
         Coverage::Exempt {
-            reason: "weekly interjection counts per stage beside the sessions started, read over HTTP by TemeT, temet-work and the ask-kit mike kit",
+            reason: "weekly interjection counts per stage beside the sessions started; the ask-kit mike kit is meant to read it and does not yet",
         },
     ),
 ];

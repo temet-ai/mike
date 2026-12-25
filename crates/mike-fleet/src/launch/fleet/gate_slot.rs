@@ -1,6 +1,8 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use crate::workspace::inside::{self, TEXT_LIMIT};
+
 #[path = "gate_isolation.rs"]
 pub mod isolated;
 
@@ -70,23 +72,26 @@ async fn write_exclude(repo: &Path) -> Result<(), String> {
     .await?;
     super::managed_command::preparation_allowed()?;
     let common = PathBuf::from(common);
-    let exclude = common.join("info").join("exclude");
-    let known = std::fs::read_to_string(&exclude).unwrap_or_default();
+    let exclude = Path::new("info/exclude");
+    let known = match inside::read_text(&common, exclude, TEXT_LIMIT) {
+        Ok(known) => known,
+        Err(error) if error.is_missing() => String::new(),
+        Err(error) => return Err(error.to_string()),
+    };
     let listed = known.lines().any(|line| {
         line.trim() == EXCLUDE_LINE || line.trim() == EXCLUDE_LINE.trim_end_matches('/')
     });
     if listed {
         return Ok(());
     }
-    if let Some(parent) = exclude.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
+    std::fs::create_dir_all(common.join("info")).map_err(|e| e.to_string())?;
     let newline = if known.is_empty() || known.ends_with('\n') {
         ""
     } else {
         "\n"
     };
-    std::fs::write(&exclude, format!("{known}{newline}{EXCLUDE_LINE}\n")).map_err(|e| e.to_string())
+    let text = format!("{known}{newline}{EXCLUDE_LINE}\n");
+    inside::overwrite(&common, exclude, text.as_bytes()).map_err(|e| e.to_string())
 }
 
 pub fn managed_directory(repo: &Path) -> Result<PathBuf, String> {
@@ -307,6 +312,29 @@ mod tests {
         assert_eq!(slot_for(&alias.to_string_lossy()), Some(slot.clone()));
         std::fs::create_dir_all(&slot)?;
         assert_eq!(slot_for(&alias.to_string_lossy()), Some(slot));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn an_exclude_file_that_is_a_link_is_left_as_it_is() -> anyhow::Result<()> {
+        let root = tempfile::tempdir()?;
+        let repo = root.path().join("project");
+        std::fs::create_dir_all(&repo)?;
+        said(&repo, &["init", "-q"]).await?;
+        let outside = root.path().join("notes.txt");
+        std::fs::write(&outside, "kept")?;
+        std::fs::create_dir_all(repo.join(".git/info"))?;
+        let exclude = repo.join(".git/info/exclude");
+        let _ = std::fs::remove_file(&exclude);
+        std::os::unix::fs::symlink(&outside, &exclude)?;
+        exclude_slots(&repo).await;
+        assert_eq!(std::fs::read_to_string(&outside)?, "kept");
+        std::fs::remove_file(&exclude)?;
+        exclude_slots(&repo).await;
+        assert_eq!(
+            std::fs::read_to_string(&exclude)?,
+            format!("{EXCLUDE_LINE}\n")
+        );
         Ok(())
     }
 }

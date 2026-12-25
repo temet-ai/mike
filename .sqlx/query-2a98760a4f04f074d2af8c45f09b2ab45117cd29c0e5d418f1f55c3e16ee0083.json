@@ -1,0 +1,36 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO memory.lesson_use_calibrations\n                    (adopted, weights, floor, train_rows, held_out_rows, held_out_log_loss,\n                     in_force_log_loss, bands, at_floor)\n             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)\n             RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "memory.lesson_use_calibrations",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bool",
+        "Jsonb",
+        "Float8",
+        "Int4",
+        "Int4",
+        "Float8",
+        "Float8",
+        "Jsonb",
+        "Jsonb"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "2a98760a4f04f074d2af8c45f09b2ab45117cd29c0e5d418f1f55c3e16ee0083"
+}

@@ -13,8 +13,9 @@ Writes timings.json, timings.csv and report.md next to them.
 Categories (the four the operator asked for, plus `scripts` for the
 repository's own tooling suites, which have no per-test reporter):
   unit          Rust lib/bin unit tests, vitest `unit` project
-  integration   Rust tests/*.rs harnesses (proxy, cli, schema, reminder_on_token,
-                and the DB-backed `integration` harness), vitest `integration`
+  integration   Rust tests/*.rs harnesses (proxy, and `integration`, whose cli, schema,
+                reminder_on_token and release_contracts modules are reported apart from
+                its DB-backed ones), vitest `integration`
   e2e           Rust `e2e` harness (DB + proxy fixtures), Playwright
   visual        vitest `storybook` browser project (stories, axe, screenshots)
   scripts       shell / Python / Node regression suites (phase-level only)
@@ -32,11 +33,19 @@ from pathlib import Path
 RUST_HARNESS = {
     "proxy": ("integration", "rust-proxy", "fast"),
     "cli": ("integration", "rust-cli", "fast"),
-    "schema": ("integration", "rust-schema", "fast"),
-    "reminder_on_token": ("integration", "rust-reminder_on_token", "fast"),
     "integration": ("integration", "rust-integration-db", "db"),
+    "integration/cli": ("integration", "rust-cli", "fast"),
+    "integration/schema": ("integration", "rust-schema", "fast"),
+    "integration/reminder_on_token": ("integration", "rust-reminder_on_token", "fast"),
+    "integration/release_contracts": ("integration", "rust-release_contracts", "fast"),
     "e2e": ("e2e", "rust-e2e-db", "db"),
 }
+
+
+def rust_group(suite: ET.Element, case: ET.Element) -> str:
+    binary_id = case.get("classname", suite.get("name", ""))
+    module = f"{binary_id}/{case.get('name', '').partition('::')[0]}"
+    return module if module.partition("::")[2] in RUST_HARNESS else binary_id
 
 
 def classify_rust(binary_id: str) -> tuple[str, str, str]:
@@ -88,7 +97,7 @@ def load_rust(out: Path) -> list[dict]:
     p = out / "rust-junit.xml"
     if not p.exists():
         return []
-    return rows_from_junit(p, "rust", classify_rust, lambda s, c: c.get("classname", s.get("name", "")))
+    return rows_from_junit(p, "rust", classify_rust, rust_group)
 
 
 def load_vitest(out: Path) -> list[dict]:

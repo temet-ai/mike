@@ -26,7 +26,7 @@ pub use location_index::{IndexedLocation, LocationIndex};
 pub use place::{Placement, PlacementSource};
 pub use select::Selection;
 pub use session_map::SessionPlaceMap;
-pub use transient::is_transient_folder;
+pub use transient::{home_takes_folder, is_transient_folder};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ProjectState {
@@ -129,6 +129,10 @@ mod missed_db_tests;
 #[cfg(test)]
 #[path = "replace_db_tests.rs"]
 mod replace_db_tests;
+
+#[cfg(test)]
+#[path = "threads_follow_db_tests.rs"]
+mod threads_follow_db_tests;
 
 #[cfg(test)]
 #[path = "history_db_tests.rs"]

@@ -17,7 +17,7 @@ pub struct TurnFacts<'a> {
     pub human_prompt: &'a str,
     pub subagent_persona: Option<&'a str>,
     pub inherits_turn: bool,
-    pub main_lane_without_agent: bool,
+    pub abort_closes_the_turn: bool,
     pub aborted: bool,
 }
 
@@ -154,7 +154,7 @@ async fn plan_aborted_turn(
         TurnDisposition::PromptInLoop
         | TurnDisposition::LauncherPromptInLoop
         | TurnDisposition::Attach
-            if facts.main_lane_without_agent =>
+            if facts.abort_closes_the_turn =>
         {
             let aborted = close_open_turn_for_session(tx, facts.session_db_id()).await?;
             plan.join = aborted;

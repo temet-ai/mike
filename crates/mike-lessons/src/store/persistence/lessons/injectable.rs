@@ -17,6 +17,8 @@ pub struct InjectableLessonRow {
     pub source_session: Option<String>,
     pub audience: Option<String>,
     pub audience_role: Option<String>,
+    pub project_path: String,
+    pub reworded_by_review: bool,
 }
 
 const FINGERPRINT: &str = "SELECT g.generation,
@@ -67,7 +69,14 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         crate::metrics::time_db("list_project_injectable_lessons", async move {
             let rows = sqlx::query_as::<_, InjectableLessonRow>( // grader-allow: reads memory.lessons.revision and memory.lesson_routes, added in 20261115140100, before their .sqlx entries are prepared
                 r#"SELECT l.id, COALESCE(p.merged_into_id, p.id) AS project_id, lk.code AS kind, l.text, l.topic, l.agent_id,
-                          l.revision, lr.route, src_session.session_uuid::text AS source_session, l.audience, l.audience_role
+                          l.revision, lr.route, src_session.session_uuid::text AS source_session, l.audience, l.audience_role, p.project_path,
+                          EXISTS (
+                              SELECT 1
+                                FROM memory.lesson_relations r
+                                JOIN memory.lesson_relation_kinds rk ON rk.id = r.kind_id AND rk.code = 'supersedes'
+                                JOIN memory.lesson_relation_statuses rs ON rs.id = r.status_id AND rs.code = 'confirmed'
+                               WHERE r.from_lesson_id = l.id AND r.decided_by = 'project_review'
+                          ) AS reworded_by_review
                      FROM memory.lessons l
                      JOIN projects.projects p ON p.id = l.project_id
                      LEFT JOIN memory.lesson_routes lr ON lr.lesson_id = l.id
@@ -100,3 +109,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         .await
     }
 }
+
+#[cfg(test)]
+#[path = "injectable_tests.rs"]
+mod injectable_tests;

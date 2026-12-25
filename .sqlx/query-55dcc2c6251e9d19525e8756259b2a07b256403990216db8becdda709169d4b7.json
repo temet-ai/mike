@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "-- Queues what is derived from the text of the turns ($1) that lost or gained requests to be built\n-- again: chunks, facts and search rows. A turn's ending goes. Its prompt has not changed, and\n-- assigned patterns and pattern candidates point at that row, so it stays and is marked: the search\n-- worker, which builds a turn's rows only while it has none, builds a marked turn's once more.\nWITH chunks AS (\n    UPDATE memory.operator_turns SET embedded_at = NULL WHERE id = ANY($1::bigint[])\n), facts AS (\n    UPDATE memory.turn_facts SET max_request_id = 0 WHERE operator_turn_id = ANY($1::bigint[])\n), prompts AS (\n    UPDATE memory.semantic_items\n       SET data = data || '{\"build_again\": true}'\n     WHERE operator_turn_id = ANY($1::bigint[]) AND kind = 'turn_prompt'\n)\nDELETE FROM memory.semantic_items\n WHERE operator_turn_id = ANY($1::bigint[]) AND kind = 'turn_ending'\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "55dcc2c6251e9d19525e8756259b2a07b256403990216db8becdda709169d4b7"
+}

@@ -13,4 +13,6 @@ pub struct LessonOutcome {
     pub used: i64,
     pub corrected_anyway: i64,
     pub ignored: i64,
+    pub not_applicable: i64,
+    pub judged_all: i64,
 }

@@ -90,21 +90,6 @@ fn inject_reminder_continue_body_with_continued_reply_without_trigger_is_noop() 
 }
 
 #[test]
-fn has_thinking_blocks_continue_body_with_thinking_in_continued_reply_is_true() -> anyhow::Result<()>
-{
-    let reply = crate::conversation::ContinuedReply::from_value(&json!({
-        "role": "assistant", "content": [
-            {"type": "thinking", "thinking": "hm", "signature": "sig"},
-            {"type": "text", "text": "a"}
-        ]
-    }));
-    let body: Value = serde_json::from_slice(&thread_body(vec![tool_result()])?)?;
-    assert!(has_thinking_blocks(&body, &reply));
-    assert!(!has_thinking_blocks(&body, &crate::conversation::NO_REPLY));
-    Ok(())
-}
-
-#[test]
 fn lazy_sections_continued_reply_with_thinking_is_before_thinking() -> anyhow::Result<()> {
     let rules = cfg(vec![inject_reminder_rule(42)]);
     let reply = crate::conversation::ContinuedReply::from_value(&json!({

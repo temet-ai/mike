@@ -8,8 +8,7 @@ use crate::store::persistence::questions::AskedQuestion;
 use crate::store::persistence::session_notes::NewSessionNote;
 
 #[tokio::test]
-async fn a_question_about_a_note_is_listed_with_the_note_and_survives_its_deletion()
--> anyhow::Result<()> {
+async fn a_question_about_a_note_names_the_note_and_survives_its_deletion() -> anyhow::Result<()> {
     let Some(f) = fixture().await? else {
         return Ok(());
     };
@@ -53,11 +52,9 @@ async fn a_question_about_a_note_is_listed_with_the_note_and_survives_its_deleti
     let about = f
         .handle
         .launch()
-        .questions_about_note(note.note_uuid)
+        .question_by_uuid(asked.question_uuid)
         .await?;
-    assert_eq!(about.len(), 1);
-    assert_eq!(about[0].question_uuid, asked.question_uuid);
-    assert_eq!(about[0].about_note, Some(note.note_uuid));
+    assert_eq!(about.and_then(|q| q.about_note), Some(note.note_uuid));
 
     f.handle.fleet().delete_session_note(note.note_uuid).await?;
     let kept = f
@@ -66,13 +63,6 @@ async fn a_question_about_a_note_is_listed_with_the_note_and_survives_its_deleti
         .question_by_uuid(asked.question_uuid)
         .await?;
     assert!(kept.is_some_and(|q| q.about_note.is_none()));
-    assert!(
-        f.handle
-            .launch()
-            .questions_about_note(note.note_uuid)
-            .await?
-            .is_empty()
-    );
     f.db.cleanup().await?;
     Ok(())
 }

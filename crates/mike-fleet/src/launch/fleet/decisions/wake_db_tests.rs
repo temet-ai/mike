@@ -106,7 +106,7 @@ async fn hold_a_not_yet_answer_holds_and_the_claim_skips_it_while_the_check_is_o
     assert!(
         fx.handle
             .fleet()
-            .claim_channel_messages_honouring(fx.worker, 10, true)
+            .claim_channel_messages_honouring(fx.worker, 10, true, None)
             .await?
             .is_empty()
     );
@@ -147,7 +147,7 @@ async fn flipping_the_toggle_off_releases_held_mail_and_the_next_decision_is_not
     let claimed = fx
         .handle
         .fleet()
-        .claim_channel_messages_honouring(fx.worker, 10, false)
+        .claim_channel_messages_honouring(fx.worker, 10, false, None)
         .await?;
     assert_eq!(
         claimed.iter().map(|m| m.message_uuid).collect::<Vec<_>>(),

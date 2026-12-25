@@ -11,6 +11,18 @@ mod split_crates;
 #[path = "common/test_db.rs"]
 mod test_db;
 
+#[path = "cli.rs"]
+mod cli;
+#[cfg(feature = "test-seams")]
+#[path = "doctor_database_contracts.rs"]
+mod doctor_database_contracts;
+#[path = "release_contracts.rs"]
+mod release_contracts;
+#[path = "reminder_on_token.rs"]
+mod reminder_on_token;
+#[path = "schema.rs"]
+mod schema;
+
 #[path = "integration/agent_identity_unification.rs"]
 mod agent_identity_unification;
 #[path = "integration/agent_instances/mod.rs"]
@@ -33,6 +45,8 @@ mod config_changed_notify;
 mod create_steerer_no_agent;
 #[path = "integration/cross_session/mod.rs"]
 mod cross_session;
+#[path = "integration/database_gone_forwarding.rs"]
+mod database_gone_forwarding;
 #[path = "integration/db_listener_run.rs"]
 mod db_listener_run;
 #[path = "integration/decisions_replay_db.rs"]

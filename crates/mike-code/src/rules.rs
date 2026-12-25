@@ -6,6 +6,8 @@ use ast_grep_language::SupportLang;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
+use crate::pattern_budget::PatternBudget;
+
 const BUILTIN: [(&str, &str); 6] = [
     ("rust.yml", include_str!("../rules/rust.yml")),
     ("rust-sql.yml", include_str!("../rules/rust-sql.yml")),
@@ -73,6 +75,15 @@ impl RuleSet {
             .iter()
             .map(|(file, text)| (file.as_str(), text.as_str()))
             .collect();
+        let mut budget = PatternBudget::new();
+        for (file, text) in &project {
+            budget
+                .charge_file(text)
+                .map_err(|reason| RuleError::Parse {
+                    file: (*file).to_string(),
+                    reason,
+                })?;
+        }
         Self::build(&BUILTIN, &project)
     }
 

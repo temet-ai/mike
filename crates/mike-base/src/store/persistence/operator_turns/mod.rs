@@ -224,23 +224,6 @@ pub struct JudgeCandidateRow {
     pub tool_error_count: i32,
 }
 
-#[derive(Debug, Clone)]
-pub struct TurnJudgmentStamp<'a> {
-    pub turn_id: i64,
-    pub outcome_code: &'a str,
-    pub judge_model: &'a str,
-    pub rubric_version: &'a str,
-    pub detail: Option<TurnJudgeDetail>,
-    pub bundle_id: Option<i64>,
-}
-
-#[derive(Debug, Clone)]
-pub struct TurnJudgeDetail {
-    pub rationale: Option<String>,
-    pub unmet_ask: Option<String>,
-    pub evidence_quality: Option<String>,
-}
-
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct PendingEmbeddingRow {
     pub turn_id: i64,

@@ -1,11 +1,13 @@
 use serde_json::{Map, Value, json};
 
-use super::Candidate;
+use super::{Candidate, Context};
 use crate::lesson_delivery::prompt_context::PromptContext;
 use crate::llm::decisions::text::{head_chars, tail_chars};
 use crate::memory_keeper::resolve_text::typed_words;
+use crate::wire::manifest::sha256_hex;
 
-const CONTEXT_CHARS: usize = 1_500;
+const TASK_END_CHARS: usize = 1_500;
+const MIDDLE_CUT: &str = "\n[the middle of the task is cut here]\n";
 const LESSON_CHARS: usize = 700;
 
 pub fn state(context: &str, earlier: &PromptContext, lessons: &[Candidate<'_>]) -> Value {
@@ -19,7 +21,7 @@ pub fn state(context: &str, earlier: &PromptContext, lessons: &[Candidate<'_>]) 
         })
         .collect();
     let mut state = json!({
-        "task": tail_chars(&typed_words(context), CONTEXT_CHARS),
+        "task": both_ends(&typed_words(context)),
         "lessons": by_id,
     });
     if !earlier.earlier_ask.is_empty() {
@@ -29,4 +31,27 @@ pub fn state(context: &str, earlier: &PromptContext, lessons: &[Candidate<'_>]) 
         state["last_assistant_action"] = json!(earlier.last_action);
     }
     state
+}
+
+pub fn both_ends(task: &str) -> String {
+    if task.chars().count() <= 2 * TASK_END_CHARS {
+        return task.to_owned();
+    }
+    format!(
+        "{}{MIDDLE_CUT}{}",
+        head_chars(task, TASK_END_CHARS),
+        tail_chars(task, TASK_END_CHARS)
+    )
+}
+
+pub fn asked_about(context: &Context<'_>, lesson: &Candidate<'_>) -> Option<String> {
+    lesson.situational.then(|| {
+        let asked = json!([
+            context.text,
+            context.earlier.earlier_ask,
+            context.earlier.last_action,
+            lesson.text
+        ]);
+        sha256_hex(asked.to_string().as_bytes())
+    })
 }

@@ -8,11 +8,8 @@ use crate::store::persistence::test_support::{
 };
 use crate::store::persistence::{PersistError, PersistHandle};
 
-pub fn any_session(now: chrono::DateTime<Utc>) -> PendingSessions {
-    PendingSessions::of(
-        crate::session_state::actors::EVERY_KIND,
-        now - Duration::days(14),
-    )
+pub fn any_session() -> PendingSessions {
+    PendingSessions::of(crate::session_state::actors::EVERY_KIND)
 }
 
 pub struct Fixture {
@@ -126,12 +123,14 @@ pub fn lesson(id: i64, route: &'static str, score: Option<f64>) -> SuppliedLesso
         route,
         score,
         choice: None,
+        supplies: None,
     }
 }
 
 fn card(hash: &str, proxy: bool) -> CarriedCard {
     CarriedCard {
         hash: hash.to_owned(),
+        copies: 1,
         added_by_proxy: proxy,
     }
 }
@@ -158,7 +157,7 @@ async fn supplied_items_for_request_lists_lessons_and_cards_with_route_score_and
     assert_eq!(
         f.handle
             .lessons()
-            .record_supplied_cards(first, f.session, &cards)
+            .record_supplied_cards(first, f.session, &cards, Default::default())
             .await?,
         2
     );
@@ -175,7 +174,7 @@ async fn supplied_items_for_request_lists_lessons_and_cards_with_route_score_and
     let again = f
         .handle
         .lessons()
-        .record_supplied_cards(second, f.session, &cards)
+        .record_supplied_cards(second, f.session, &cards, Default::default())
         .await?;
     assert_eq!(
         again, 1,
@@ -184,7 +183,7 @@ async fn supplied_items_for_request_lists_lessons_and_cards_with_route_score_and
     assert_eq!(
         f.handle
             .lessons()
-            .record_supplied_cards(second, f.session, &cards)
+            .record_supplied_cards(second, f.session, &cards, Default::default())
             .await?,
         0,
         "a retry for the same request writes nothing twice"
@@ -234,7 +233,12 @@ async fn pending_verdict_full_batch_takes_the_newest_of_each_kind() -> anyhow::R
         .await?;
     f.handle
         .lessons()
-        .record_supplied_cards(f.requests[0], f.session, &[card("aaaaaaaaaaaa", false)])
+        .record_supplied_cards(
+            f.requests[0],
+            f.session,
+            &[card("aaaaaaaaaaaa", false)],
+            Default::default(),
+        )
         .await?;
     sqlx::query(
         "UPDATE memory.supplied_items SET supplied_at = supplied_at - interval '1 day'
@@ -262,7 +266,7 @@ async fn pending_verdict_full_batch_takes_the_newest_of_each_kind() -> anyhow::R
     let pending = f
         .handle
         .lessons()
-        .supplied_items_pending_verdict(2, now - Duration::days(14), now, &any_session(now))
+        .supplied_items_pending_verdict(2, now - Duration::days(14), now, &any_session())
         .await?;
     assert_eq!(pending.len(), 2);
     assert!(pending.iter().any(|p| p.item_kind == "card"));
@@ -285,7 +289,7 @@ async fn verdicts_figures_and_hand_sample_count_ignored_items_as_cost() -> anyho
     let pending = f
         .handle
         .lessons()
-        .supplied_items_pending_verdict(10, now - Duration::days(14), now, &any_session(now))
+        .supplied_items_pending_verdict(10, now - Duration::days(14), now, &any_session())
         .await?;
     assert_eq!(pending.len(), 2);
     for (item, verdict) in pending.iter().zip(["used", "ignored"]) {
@@ -307,7 +311,7 @@ async fn verdicts_figures_and_hand_sample_count_ignored_items_as_cost() -> anyho
     let left = f
         .handle
         .lessons()
-        .supplied_items_pending_verdict(10, now - Duration::days(14), now, &any_session(now))
+        .supplied_items_pending_verdict(10, now - Duration::days(14), now, &any_session())
         .await?;
     assert!(left.is_empty());
 
@@ -355,7 +359,12 @@ async fn proxy_card_twice_in_one_turn(f: &Fixture) -> anyhow::Result<()> {
     for request in &f.requests[..2] {
         f.handle
             .lessons()
-            .record_supplied_cards(*request, f.session, &[card("bbbbbbbbbbbb", true)])
+            .record_supplied_cards(
+                *request,
+                f.session,
+                &[card("bbbbbbbbbbbb", true)],
+                Default::default(),
+            )
             .await?;
     }
     sqlx::query(
@@ -378,7 +387,7 @@ async fn pending_verdicts_proxy_card_repeated_in_turn_picks_one_row() -> anyhow:
     let pending = f
         .handle
         .lessons()
-        .supplied_items_pending_verdict(10, now - Duration::days(14), now, &any_session(now))
+        .supplied_items_pending_verdict(10, now - Duration::days(14), now, &any_session())
         .await?;
     let cards: Vec<_> = pending.iter().filter(|p| p.item_kind == "card").collect();
     assert_eq!(cards.len(), 1, "{pending:?}");
@@ -411,7 +420,7 @@ async fn pending_verdicts_skips_sibling_of_judged_pair() -> anyhow::Result<()> {
     let pending = f
         .handle
         .lessons()
-        .supplied_items_pending_verdict(10, now - Duration::days(14), now, &any_session(now))
+        .supplied_items_pending_verdict(10, now - Duration::days(14), now, &any_session())
         .await?;
     assert!(pending.iter().all(|p| p.item_kind != "card"), "{pending:?}");
     Ok(())

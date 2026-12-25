@@ -1,4 +1,5 @@
 use crate::lesson_cache::relevance::Selection;
+use crate::reminders::supply_floor::rows::ForPrompt;
 use crate::state::AppState;
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
 
@@ -26,8 +27,11 @@ pub enum SupplyReason {
     JevHeldEarlier,
     BelowFloor,
     SituationHeld,
+    Unlikely,
     OverBudget,
     JevHeld,
+    NotYet,
+    NoAnswer,
 }
 
 impl SupplyReason {
@@ -43,8 +47,11 @@ impl SupplyReason {
             Self::JevHeldEarlier => "jev_held_earlier",
             Self::BelowFloor => "below_floor",
             Self::SituationHeld => "situation_held",
+            Self::Unlikely => "unlikely",
             Self::OverBudget => "over_budget",
             Self::JevHeld => "jev_held",
+            Self::NotYet => "not_yet",
+            Self::NoAnswer => "no_answer",
         }
     }
 }
@@ -69,15 +76,20 @@ impl SupplyTally {
     pub fn ranked(&mut self, selection: &Selection<'_>) {
         self.below_floor = count(selection.below_floor);
         self.situation_held = count(selection.situation_held);
+        self.unlikely = count(selection.unlikely);
         self.over_budget = count(selection.over_budget);
         self.best_score = selection.best_score;
+        self.best_probability = selection.best_probability;
         self.floor = selection.floor;
         self.semantic_ready = Some(selection.semantic_ready);
     }
 
-    pub fn jev_kept(&mut self, asked: usize, kept: usize) {
-        self.jev_held = count(asked.saturating_sub(kept));
-        self.supplied = count(kept);
+    pub fn jev_kept<T>(&mut self, asked: usize, kept: &ForPrompt<T>) {
+        let left_out = asked.saturating_sub(kept.rows.len());
+        self.not_yet = count(kept.not_yet);
+        self.no_answer = count(kept.no_answer);
+        self.jev_held = count(left_out.saturating_sub(kept.not_yet + kept.no_answer));
+        self.supplied = count(kept.rows.len());
     }
 
     pub fn reason(&self) -> SupplyReason {
@@ -92,8 +104,11 @@ impl SupplyTally {
             (self.jev_held_earlier, SupplyReason::JevHeldEarlier),
             (self.below_floor, SupplyReason::BelowFloor),
             (self.situation_held, SupplyReason::SituationHeld),
+            (self.unlikely, SupplyReason::Unlikely),
             (self.over_budget, SupplyReason::OverBudget),
             (self.jev_held, SupplyReason::JevHeld),
+            (self.not_yet, SupplyReason::NotYet),
+            (self.no_answer, SupplyReason::NoAnswer),
         ];
         let mut remaining = self.pool;
         let mut last_drop = SupplyReason::NoCandidates;

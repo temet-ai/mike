@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use uuid::Uuid;
 
-use crate::store::persistence::project_state::is_transient_folder;
+use crate::store::persistence::project_state::{home_takes_folder, is_transient_folder};
 use crate::store::persistence::{PersistError, PersistHandle};
 
 const WORKSPACE_MARKERS: [&str; 3] = ["CLAUDE.md", "AGENTS.md", ".claude"];
@@ -43,6 +43,25 @@ pub fn claude_home(home: &Path) -> PathBuf {
         .unwrap_or_else(|| home.join(".claude"))
 }
 
+fn real(path: &Path) -> PathBuf {
+    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+}
+
+pub fn holds_claude_home(checkout: &Path, claude_home: &Path) -> bool {
+    let (checkout, followed) = (real(checkout), real(claude_home));
+    let own_folder = checkout.join(".claude");
+    let named = claude_home
+        .parent()
+        .zip(claude_home.file_name())
+        .map(|(folder, name)| real(folder).join(name));
+    checkout == followed || own_folder == followed || named.is_some_and(|own| own_folder == own)
+}
+
+pub fn boundary(checkout: &Path) -> Option<&Path> {
+    let own = host_home().is_some_and(|home| holds_claude_home(checkout, &claude_home(&home)));
+    (!own).then_some(checkout)
+}
+
 pub async fn machine_home_location(
     persist: &PersistHandle,
     machine: Uuid,
@@ -51,8 +70,11 @@ pub async fn machine_home_location(
     let Some(home) = host_home() else {
         return Ok(None);
     };
+    if !home_takes_folder(cwd) {
+        return Ok(None);
+    }
     let cwd = Path::new(cwd);
-    if !cwd.starts_with(&home) || is_transient(cwd) {
+    if !cwd.starts_with(&home) {
         return Ok(None);
     }
     if let Some(top) = top_folder(cwd, &home)

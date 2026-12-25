@@ -1,0 +1,54 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "-- Gives each request of the main session its turn by its place in the session: those between a new\n-- turn's start ($1) and the next turn's ($2), and every re-labelled one ($3). A side request that\n-- had no turn stays without one. Agents' requests follow their dispatch, in detach_agents.sql.\nWITH placed AS (\n    SELECT r.id AS request_id, t.id AS turn_id\n      FROM unnest($1::bigint[], $2::bigint[]) AS p(turn_id, next_start_id)\n      JOIN memory.operator_turns t ON t.id = p.turn_id\n      JOIN requests.requests r ON r.session_id = t.session_id\n                              AND r.id >= t.start_request_id\n                              AND (p.next_start_id IS NULL OR r.id < p.next_start_id)\n    UNION\n    SELECT r.id, newest.id\n      FROM requests.requests r\n     CROSS JOIN LATERAL (\n           SELECT t.id\n             FROM memory.operator_turns t\n            WHERE t.session_id = r.session_id AND t.start_request_id <= r.id\n              AND t.opened_by IS DISTINCT FROM 'agent'\n            ORDER BY t.start_request_id DESC\n            LIMIT 1\n     ) newest\n     WHERE r.id = ANY($3::bigint[])\n)\nUPDATE requests.requests r\n   SET operator_turn_id = placed.turn_id\n  FROM placed, requests.turn_origins o\n WHERE r.id = placed.request_id\n   AND o.id = r.turn_origin_id\n   AND o.code NOT IN ('subagent', 'workflow_subagent')\n   AND r.claude_code_agent_id IS NULL\n   AND r.operator_turn_id IS DISTINCT FROM placed.turn_id\n   AND (r.operator_turn_id IS NOT NULL OR o.code IN ('primary', 'primary_first'))\nRETURNING r.id AS \"request_id!\", r.session_id AS \"session_id!\", old.operator_turn_id AS \"from_turn_id?\"\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "request_id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "requests.requests",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "session_id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "requests.requests",
+            "name": "session_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "from_turn_id?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "requests.requests",
+            "name": "operator_turn_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8Array",
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "e96795ed90a48b1196052df1b2a38a509a0acde1feeadd88fabd9ff3ffd86971"
+}

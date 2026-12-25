@@ -35,8 +35,7 @@ pub async fn import_prompt_compositions(
             ),
         ));
     }
-    let mut rows: Vec<PromptCompositionImportRowResult> =
-        Vec::with_capacity(body.compositions.len());
+    let mut rows: Vec<PromptCompositionImportRowResult> = Vec::new();
     let mut imported = 0u32;
     let mut skipped = 0u32;
     let mut errors = 0u32;

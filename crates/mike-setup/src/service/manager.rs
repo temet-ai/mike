@@ -75,6 +75,23 @@ impl Manager {
         self.unit_dir.join(name)
     }
 
+    pub(crate) fn exit_seconds(&self, kind: ServiceKind) -> u64 {
+        let file = std::fs::read_to_string(self.file_path(kind)).unwrap_or_default();
+        launchd::exit_seconds(&file)
+    }
+
+    pub(crate) fn short_stop_warning(&self, kind: ServiceKind) -> Option<String> {
+        let allowed = self.exit_seconds(kind);
+        let needed = kind.stop_seconds();
+        (self.platform == Platform::Launchd && allowed < needed).then(|| {
+            format!(
+                "{}: launchd ends it {allowed}s into a stop, and it should get {needed}s to store what is open. Set ExitTimeOut to {needed} in {}, or run `mike service install`, which writes that file again",
+                kind.name(),
+                self.file_path(kind).display()
+            )
+        })
+    }
+
     pub(crate) fn render(&self, spec: &Spec) -> String {
         match self.platform {
             Platform::Launchd => launchd::render(spec),

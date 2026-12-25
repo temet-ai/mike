@@ -11,6 +11,7 @@ use crate::held_blocks::{self, Observation, Observed, RequestRef};
 use crate::state::AppState;
 use crate::store::models::RequestId;
 use crate::store::persistence::{PersistError, PersistHandle};
+use mike_base::lesson_cache::supply_hold;
 use mike_base::session_state::contexts::{ContextCause, ContextRow, ProxySighting};
 use mike_base::session_state::current;
 use mike_base::store::models::request_id::is_fallback;
@@ -26,7 +27,10 @@ pub async fn begin(ctx: &StageContext<'_>, incoming: &[u8]) {
     }
     STARTED.insert(ctx.request_id.as_u64(), Utc::now());
     load(ctx).await;
-    held_blocks::begin(ctx.session_id, ctx.request_id.as_u64(), incoming);
+    let summary = held_blocks::begin(ctx.session_id, ctx.request_id.as_u64(), incoming);
+    if summary.is_some_and(|summary| current::summary_is_new(ctx.session_id, &summary)) {
+        supply_hold::forget_lessons(ctx.session_id);
+    }
 }
 
 async fn load(ctx: &StageContext<'_>) {
@@ -243,6 +247,7 @@ impl Drop for Pending {
     fn drop(&mut self) {
         if !self.bound {
             held_blocks::abandon(&self.session, self.in_flight);
+            supply_hold::abandon(&self.session, self.in_flight);
         }
     }
 }

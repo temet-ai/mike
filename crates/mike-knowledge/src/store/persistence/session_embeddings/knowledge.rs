@@ -12,6 +12,26 @@ pub struct SessionKnowledge {
     pub generated_at: chrono::DateTime<chrono::Utc>,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct RelatedSessions<'a> {
+    pub ids: &'a [Uuid],
+    pub picked_by: Option<&'a str>,
+}
+
+impl<'a> RelatedSessions<'a> {
+    pub const NOT_READ: RelatedSessions<'static> = RelatedSessions {
+        ids: &[],
+        picked_by: Some("none"),
+    };
+
+    pub fn by_centroid(ids: &'a [Uuid]) -> Self {
+        Self {
+            ids,
+            picked_by: Some("centroid"),
+        }
+    }
+}
+
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct SessionLesson {
     pub id: i64,
@@ -27,25 +47,28 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
         session_id: Uuid,
         topics: &[String],
         learnings: &[String],
-        related_session_ids: &[Uuid],
+        related: RelatedSessions<'_>,
         verdict_id: Option<i64>,
     ) -> Result<(), PersistError> {
         crate::metrics::time_db("upsert_session_knowledge", async move {
             sqlx::query!(
                 "INSERT INTO memory.session_knowledge
-                     (session_id, topics, learnings, related_session_ids, verdict_id, generated_at)
-                 VALUES ($1, $2, $3, $4, $5, now())
+                     (session_id, topics, learnings, related_session_ids, verdict_id, related_by,
+                      generated_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, now())
                  ON CONFLICT (session_id) DO UPDATE
                     SET topics               = EXCLUDED.topics,
                         learnings            = EXCLUDED.learnings,
                         related_session_ids  = EXCLUDED.related_session_ids,
                         verdict_id           = EXCLUDED.verdict_id,
+                        related_by           = EXCLUDED.related_by,
                         generated_at         = EXCLUDED.generated_at",
                 session_id,
                 topics,
                 learnings,
-                related_session_ids,
+                related.ids,
                 verdict_id,
+                related.picked_by,
             )
             .execute(&self.pool)
             .await?;

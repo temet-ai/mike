@@ -20,6 +20,7 @@ pub mod reads;
 pub mod retention;
 pub mod shape;
 pub mod shape_apply;
+pub mod shared_coverage;
 #[cfg(test)]
 pub mod situation_test_fixture;
 pub mod situations;
@@ -32,6 +33,7 @@ pub mod skill_review_detail;
 pub mod skill_review_writes;
 pub mod skill_verdicts;
 pub mod topics;
+pub mod use_calibrations;
 pub mod vector_repair;
 pub mod vectors;
 pub mod write_time;

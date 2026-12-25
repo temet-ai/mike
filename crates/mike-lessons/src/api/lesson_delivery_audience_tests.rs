@@ -1,7 +1,9 @@
 use std::collections::HashMap;
 
 use super::supply_calls_tests::{PROJECT_ID, ask, route_on};
-use crate::lesson_cache::{InjectableLesson, LessonAudience, LessonRoute, LessonSnapshot};
+use crate::lesson_cache::{
+    InjectableLesson, LessonAudience, LessonRoute, LessonSnapshot, supply_hold,
+};
 use crate::session_state::actors::{self, calls};
 use crate::state::AppState;
 use crate::store::persistence::supplied_items::tests::Fixture;
@@ -33,6 +35,7 @@ fn snapshot(ids: [i64; 3]) -> LessonSnapshot {
             route: LessonRoute::Injection,
             source_session: None,
             audience,
+            situational: false,
         })
         .collect();
     LessonSnapshot {
@@ -78,6 +81,7 @@ async fn given(state: &AppState, f: &Fixture) -> anyhow::Result<Vec<i64>> {
         .relevance
         .holdings()
         .forget(&f.session.to_string());
+    supply_hold::forget_lessons(&f.session.to_string());
     ids.sort_unstable();
     Ok(ids)
 }

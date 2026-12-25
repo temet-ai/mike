@@ -43,7 +43,11 @@ async fn restart(db: &PersistHandle, job: &Input) -> anyhow::Result<Input> {
     Ok(recovered)
 }
 
-async fn take(db: &PersistHandle, actor: &str, owner: Executor) -> anyhow::Result<Input> {
+pub(super) async fn take(
+    db: &PersistHandle,
+    actor: &str,
+    owner: Executor,
+) -> anyhow::Result<Input> {
     db.eval()
         .claim_input(actor, owner, Selection::default())
         .await?
@@ -253,6 +257,7 @@ async fn only_serving_machine_attempts_delivery_and_restart_reconciles_once() ->
 
 async fn save_result(fx: &Fixture, sid: i64, text: &str) -> anyhow::Result<Input> {
     use crate::store::persistence::judge::{SessionVerdictInsert, insert_session_verdict};
+    use crate::store::persistence::session_embeddings::RelatedSessions;
     sqlx::query!(
         "SELECT state.queue_session_input($1,'session_judge','digest',0,NULL,NULL,now())",
         sid
@@ -285,7 +290,15 @@ async fn save_result(fx: &Fixture, sid: i64, text: &str) -> anyhow::Result<Input
         },
     )
     .await?;
-    effects::save(tx, &job, Some(id), &verdict, &[], &[]).await?;
+    effects::save(
+        tx,
+        &job,
+        Some(id),
+        &verdict,
+        RelatedSessions::by_centroid(&[]),
+        &[],
+    )
+    .await?;
     take(&fx.persist, "judge_effect", fx.executor).await
 }
 

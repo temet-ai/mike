@@ -168,7 +168,7 @@ export const SETTING_COPY: Record<string, SettingCopy> = {
 	},
 	'llm.budget.other.share_pct': {
 		description:
-			'Guaranteed share for other callers: operator assists, dry-runs and the correction classifier.',
+			'Guaranteed share for other callers: operator assists and the correction classifier.',
 		hint: BUDGET_SHARE_HINT
 	},
 	'llm.budget.side_call.share_pct': {
@@ -415,7 +415,7 @@ export const SETTING_COPY: Record<string, SettingCopy> = {
 	},
 	'llm.local.api_key_env': {
 		description: 'Name of the environment variable holding the local server’s API key.',
-		hint: 'Read at call time. A missing or empty variable sends no key, which suits a llama-server started without --api-key.'
+		hint: 'Read at call time. A missing or empty variable sends no key, which suits a llama-server started without --api-key. The name must contain LLM or LLAMA and end in KEY or TOKEN.'
 	},
 	'decisions.daily_spend_ceiling_usd': {
 		description:
@@ -543,7 +543,7 @@ export const SETTING_COPY: Record<string, SettingCopy> = {
 	},
 	'steerer.openrouter_api_key_env': {
 		description: 'Name of the environment variable holding the OpenRouter API key.',
-		hint: 'Set it in the proxy’s environment, then use Verify to confirm it is present and non-empty.'
+		hint: 'Set it in the proxy’s environment, then use Verify to confirm it is present and non-empty. The name must contain OPENROUTER and end in KEY or TOKEN.'
 	},
 	'eval.alarm.label_mix.min_chi2': {
 		description:

@@ -1,5 +1,5 @@
 use crate::store::persistence::fleet_repo::FleetPersist as _;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::OnceLock;
 use std::time::Duration;
 
@@ -10,6 +10,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::base_state::BaseState;
 use crate::change_record::watch::FileDelta;
+use crate::change_record::watch::git::Git;
 use crate::mike_state::InForce;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::fleet::NewTreeChange;
@@ -133,7 +134,7 @@ pub enum Seen {
 impl Tree {
     pub async fn baseline(repo: &str) -> Option<Self> {
         let status = git(repo, &STATUS, None).await?;
-        let known = current(repo, &status).await?;
+        let known = current(repo, &status, &BTreeMap::new()).await?;
         Some(Self {
             known,
             last_status: status,
@@ -172,7 +173,7 @@ impl Tree {
         if status == self.last_status {
             return Vec::new();
         }
-        let Some(now) = current(repo, &status).await else {
+        let Some(now) = current(repo, &status, &self.known).await else {
             return Vec::new();
         };
         self.last_status = status;
@@ -182,10 +183,14 @@ impl Tree {
     }
 }
 
-async fn current(repo: &str, status: &[u8]) -> Option<BTreeMap<String, String>> {
+async fn current(
+    repo: &str,
+    status: &[u8],
+    before: &BTreeMap<String, String>,
+) -> Option<BTreeMap<String, String>> {
     let index = git(repo, &["ls-files", "-s", "-z"], None).await?;
     let mut now = parse_index(&index);
-    apply_hashes(repo, &mut now, &parse_status(status)).await;
+    apply_hashes(repo, &mut now, &parse_status(status), before).await;
     Some(now)
 }
 
@@ -256,52 +261,40 @@ pub fn parse_status(raw: &[u8]) -> Vec<Seen> {
 fn changed_entry(text: &str, path_field: usize) -> Option<Seen> {
     let fields: Vec<&str> = text.splitn(path_field + 1, ' ').collect();
     let path = fields.get(path_field)?.to_string();
-    let worktree = fields.get(1)?.chars().nth(1)?;
-    Some(if worktree == 'D' {
-        Seen::Gone(path)
-    } else {
-        Seen::Present(path)
-    })
+    let is_a_submodule = fields.get(2)?.starts_with('S');
+    match fields.get(1)?.as_bytes() {
+        [_, b'D'] | [b'D', b'.'] => Some(Seen::Gone(path)),
+        [_, b'.'] => None,
+        _ if is_a_submodule => None,
+        _ => Some(Seen::Present(path)),
+    }
 }
 
-async fn apply_hashes(repo: &str, known: &mut BTreeMap<String, String>, seen: &[Seen]) {
-    let present: Vec<&str> = seen
-        .iter()
-        .filter_map(|s| match s {
-            Seen::Present(p) => Some(p.as_str()),
-            Seen::Gone(_) => None,
-        })
-        .collect();
-    for path in seen.iter().filter_map(|s| match s {
-        Seen::Gone(p) => Some(p),
-        Seen::Present(_) => None,
-    }) {
-        known.remove(path);
+async fn apply_hashes(
+    repo: &str,
+    known: &mut BTreeMap<String, String>,
+    seen: &[Seen],
+    before: &BTreeMap<String, String>,
+) {
+    let mut present = Vec::new();
+    for path in seen {
+        match path {
+            Seen::Present(path) => present.push(path.clone()),
+            Seen::Gone(path) => {
+                known.remove(path);
+            }
+        }
     }
     if present.is_empty() {
         return;
     }
-    let input = present.join("\n") + "\n";
-    let Some(out) = git(
-        repo,
-        &["hash-object", "--stdin-paths"],
-        Some(input.as_bytes()),
-    )
-    .await
-    else {
-        return;
-    };
-    let shas = String::from_utf8_lossy(&out);
-    let mut gone: BTreeSet<&str> = BTreeSet::new();
-    for (path, sha) in present.iter().zip(shas.lines()) {
-        if sha.is_empty() {
-            gone.insert(path);
-        } else {
-            known.insert((*path).to_string(), sha.to_string());
+    for path in &present {
+        if let Some(sha) = before.get(path) {
+            known.insert(path.clone(), sha.clone());
         }
     }
-    for path in gone {
-        known.remove(path);
+    if let Ok(hashed) = Git::new(repo).hash_paths_unstored(&present).await {
+        known.extend(hashed);
     }
 }
 
@@ -334,6 +327,9 @@ pub mod follow;
 pub mod feed_tests;
 
 #[cfg(test)]
+mod hash_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -354,7 +350,10 @@ mod tests {
     fn the_status_listing_tells_present_from_gone() {
         let raw = b"1 .M N... 100644 100644 100644 aaaa aaaa src/lib.rs\0\
                     1 .D N... 100644 100644 000000 bbbb bbbb gone.rs\0\
-                    2 R. N... 100644 100644 100644 cccc cccc R100 new.rs\0old.rs\0\
+                    1 D. N... 100644 000000 000000 dddd 0000 removed.rs\0\
+                    1 M. N... 100644 100644 100644 eeee ffff staged.rs\0\
+                    1 MM S..U 160000 160000 160000 eeee ffff module\0\
+                    2 RM N... 100644 100644 100644 cccc cccc R100 new.rs\0old.rs\0\
                     ? notes.md\0";
         let seen = parse_status(raw);
         assert_eq!(
@@ -362,6 +361,7 @@ mod tests {
             vec![
                 Seen::Present("src/lib.rs".into()),
                 Seen::Gone("gone.rs".into()),
+                Seen::Gone("removed.rs".into()),
                 Seen::Present("new.rs".into()),
                 Seen::Present("notes.md".into()),
             ]

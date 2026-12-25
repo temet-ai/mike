@@ -1,8 +1,9 @@
 use chrono::{DateTime, Utc};
-use serde::Serialize;
+use serde::{Serialize, Serializer};
 use uuid::Uuid;
 
 use super::super::PersistError;
+use crate::config::load::redact_url;
 use crate::store::models::RowChangedTable;
 use crate::store::persistence::feed_memo::{Memo, Scope};
 
@@ -27,6 +28,7 @@ pub struct EmbedderRow {
     pub dim: i32,
     pub chunk_max_chars: i32,
     pub prefix_version: String,
+    #[serde(serialize_with = "without_credentials")]
     pub urls_seen: Vec<String>,
     pub canary_version: String,
     pub canary_vectors: serde_json::Value,
@@ -35,6 +37,10 @@ pub struct EmbedderRow {
     pub last_checked_at: DateTime<Utc>,
     pub copy_valid_from: Option<DateTime<Utc>>,
     pub copy_verify: Option<serde_json::Value>,
+}
+
+fn without_credentials<S: Serializer>(urls: &[String], serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.collect_seq(urls.iter().map(|url| redact_url(url)))
 }
 
 #[derive(Debug, Clone, PartialEq)]

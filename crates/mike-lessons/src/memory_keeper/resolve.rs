@@ -7,7 +7,7 @@ use super::resolve_text::{
     Text, contains_bounded, is_deictic, operator_text, tokenize, typed_words,
 };
 
-const MIN_SCORE: f64 = 0.3;
+pub const MIN_SCORE: f64 = 0.3;
 const LEAD_MARGIN: f64 = 0.15;
 const MAX_SEVERAL: usize = 3;
 const RECENT_TURN_LIMIT: usize = 3;

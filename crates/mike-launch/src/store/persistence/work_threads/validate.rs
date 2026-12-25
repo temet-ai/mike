@@ -79,7 +79,7 @@ pub fn kind(value: &str) -> Result<&str, WorkThreadError> {
         return Ok(kind);
     }
     Err(invalid(format!(
-        "kind `{value}` is not one of {}; `state-replaced` entries are written by checkpoints only",
+        "kind `{value}` is not one of {}; `state-replaced` entries are written by mike itself",
         WRITABLE_KINDS.join(", ")
     )))
 }

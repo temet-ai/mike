@@ -23,16 +23,18 @@ pub struct TtlRequest {
     pub ttl_secs: Option<u64>,
 }
 
-pub fn bad_ttl_zero_response() -> Response {
-    (
-        StatusCode::BAD_REQUEST,
-        "ttl_secs must be >= 1; use pinning for indefinite retention",
-    )
-        .into_response()
-}
+const MAX_TTL_SECS: u64 = 100 * 365 * 24 * 3600;
 
-pub fn parse_ttl_secs(ttl_secs: Option<u64>) -> Option<std::time::Duration> {
-    ttl_secs.map(std::time::Duration::from_secs)
+pub fn parse_ttl_secs(
+    ttl_secs: Option<u64>,
+) -> Result<Option<std::time::Duration>, (StatusCode, &'static str)> {
+    if ttl_secs.is_some_and(|secs| !(1..=MAX_TTL_SECS).contains(&secs)) {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "ttl_secs must be between 1 and 3153600000 (100 years); use pinning for indefinite retention",
+        ));
+    }
+    Ok(ttl_secs.map(std::time::Duration::from_secs))
 }
 
 pub async fn patch_session_pin(
@@ -80,10 +82,10 @@ pub async fn patch_session_ttl(
     let Some(persist) = state.persist.as_ref() else {
         return persist_unavailable_response();
     };
-    if matches!(body.ttl_secs, Some(0)) {
-        return bad_ttl_zero_response();
-    }
-    let ttl = parse_ttl_secs(body.ttl_secs);
+    let ttl = match parse_ttl_secs(body.ttl_secs) {
+        Ok(ttl) => ttl,
+        Err(refused) => return refused.into_response(),
+    };
     if let Err(e) = persist.launch().set_session_ttl(&session_id, ttl).await {
         return persist_error_response(e);
     }
@@ -286,10 +288,10 @@ pub async fn patch_project_ttl(
     let Some(persist) = state.persist.as_ref() else {
         return persist_unavailable_response();
     };
-    if matches!(body.ttl_secs, Some(0)) {
-        return bad_ttl_zero_response();
-    }
-    let ttl = parse_ttl_secs(body.ttl_secs);
+    let ttl = match parse_ttl_secs(body.ttl_secs) {
+        Ok(ttl) => ttl,
+        Err(refused) => return refused.into_response(),
+    };
     match persist.launch().set_project_ttl(&project_path, ttl).await {
         Ok(project) => Json(serde_json::json!({
             "project_uuid": project.project_uuid,
@@ -298,5 +300,31 @@ pub async fn patch_project_ttl(
         }))
         .into_response(),
         Err(selection) => selection_response(selection),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+
+    #[test]
+    fn parse_ttl_secs_outside_one_second_to_a_hundred_years_is_refused() {
+        assert_eq!(parse_ttl_secs(None), Ok(None));
+        for secs in [1, MAX_TTL_SECS] {
+            assert_eq!(
+                parse_ttl_secs(Some(secs)),
+                Ok(Some(Duration::from_secs(secs)))
+            );
+        }
+        for secs in [0, MAX_TTL_SECS + 1, u64::MAX] {
+            assert!(
+                parse_ttl_secs(Some(secs)).is_err_and(|(status, why)| {
+                    status == StatusCode::BAD_REQUEST && why.contains("pinning")
+                }),
+                "{secs}"
+            );
+        }
     }
 }

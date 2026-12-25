@@ -30,6 +30,7 @@ fn snapshot(ids: [i64; 2]) -> LessonSnapshot {
         route: LessonRoute::Injection,
         source_session: None,
         audience: Some(crate::lesson_cache::LessonAudience::Any),
+        situational: false,
     };
     LessonSnapshot {
         by_project: HashMap::from([(
@@ -37,6 +38,9 @@ fn snapshot(ids: [i64; 2]) -> LessonSnapshot {
             vec![
                 lesson(ids[0], "run make fmt before committing"),
                 lesson(ids[1], "name the toggle by what it does"),
+                lesson(-1, "read the migration ledger first"),
+                lesson(-2, "pin the browser version"),
+                lesson(-3, "quote paths that hold spaces"),
             ],
         )]),
         ..Default::default()
@@ -65,7 +69,7 @@ fn request(session: Uuid, held: &[(i64, String)], refresh: bool) -> Json<ForProm
     Json(ForPromptRequest {
         session: session.to_string(),
         project: "/srv/project".to_owned(),
-        prompt: String::new(),
+        prompt: "run make fmt, then name the toggle by what it does".to_owned(),
         held: Vec::new(),
         held_versions: Some(held.iter().cloned().collect()),
         _refresh: refresh,

@@ -41,11 +41,13 @@ SELECT l.id, l.revision, l.text, src.code AS source,
        coalesce(c.judged, 0) AS judged, coalesce(c.used, 0) AS used,
        coalesce(c.corrected, 0) AS corrected, coalesce(c.ignored, 0) AS ignored,
        coalesce(c.not_applicable, 0) AS not_applicable,
-       coalesce(v.rewordings, 0) AS rewordings, v.replaces, old.text AS replaced_text
+       coalesce(v.rewordings, 0) AS rewordings, v.replaces, old.text AS replaced_text,
+       coalesce(given.route = 'standing', false) AS in_rules_file
   FROM wanted n
   JOIN memory.lessons l ON l.id = n.id
   JOIN memory.lesson_sources src ON src.id = l.source_id
   LEFT JOIN counts c ON c.lesson_id = l.id
   LEFT JOIN reviews v ON v.lesson_id = l.id
   LEFT JOIN memory.lessons old ON old.id = v.replaces
+  LEFT JOIN memory.lesson_routes given ON given.lesson_id = l.id
  ORDER BY l.id

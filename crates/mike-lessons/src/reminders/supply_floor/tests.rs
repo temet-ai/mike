@@ -1,7 +1,8 @@
 use std::collections::BTreeMap;
 
 use super::compose::compose;
-use super::questions::{key, questions};
+use super::decided::{Decided, Remembered};
+use super::questions::{key, questions, situation_key};
 use super::state::state;
 use super::{Candidate, decided, is_held};
 use crate::lesson_delivery::prompt_context::PromptContext;
@@ -13,7 +14,12 @@ fn lesson(id: i64, text: &str) -> Candidate<'_> {
         id,
         kind: "correction",
         text,
+        situational: false,
     }
+}
+
+fn numbered(ids: &[i64]) -> Vec<Candidate<'static>> {
+    ids.iter().map(|id| lesson(*id, "a rule")).collect()
 }
 
 fn answered(pairs: &[(i64, f64)]) -> Asked {
@@ -35,7 +41,10 @@ fn answered(pairs: &[(i64, f64)]) -> Asked {
 
 #[test]
 fn compose_splits_lessons_at_the_floor() {
-    let supply = compose(&answered(&[(1, 0.9), (2, 0.2), (3, 0.5)]), &[1, 2, 3]);
+    let supply = compose(
+        &answered(&[(1, 0.9), (2, 0.2), (3, 0.5)]),
+        &numbered(&[1, 2, 3]),
+    );
     let Some(supply) = supply else {
         panic!("no supply");
     };
@@ -45,12 +54,12 @@ fn compose_splits_lessons_at_the_floor() {
 
 #[test]
 fn compose_failed_ask_is_none_so_every_lesson_is_supplied_as_today() {
-    assert!(compose(&Asked::failed_with("timeout"), &[1, 2]).is_none());
+    assert!(compose(&Asked::failed_with("timeout"), &numbered(&[1, 2])).is_none());
 }
 
 #[test]
 fn compose_missing_answer_is_none() {
-    assert!(compose(&answered(&[(1, 0.9)]), &[1, 2]).is_none());
+    assert!(compose(&answered(&[(1, 0.9)]), &numbered(&[1, 2])).is_none());
 }
 
 #[test]
@@ -100,8 +109,66 @@ fn state_carries_the_earlier_ask_and_the_end_of_the_assistant_action() {
 
 #[test]
 fn held_lessons_are_remembered_per_session() {
-    decided::remember("supply-floor-test-session", 0, &[], &[41]);
+    let held = Remembered {
+        lesson_id: 41,
+        decision: Decided::Held,
+        asked: None,
+    };
+    decided::remember("supply-floor-test-session", 0, [held]);
     assert!(is_held("supply-floor-test-session", 41));
     assert!(!is_held("supply-floor-test-session", 42));
     assert!(!is_held("another-session", 41));
+}
+
+fn noul(noul: f64) -> Answer {
+    Answer::Noul {
+        noul,
+        confidence: None,
+    }
+}
+
+#[test]
+fn compose_lesson_whose_situation_has_not_come_up_is_not_kept() {
+    let mut lessons = numbered(&[1, 2, 3, 4, 5]);
+    for lesson in &mut lessons[1..] {
+        lesson.situational = true;
+    }
+    let mut answers: BTreeMap<String, Answer> = [1, 2, 3, 5]
+        .into_iter()
+        .map(|id| (key(id), noul(0.9)))
+        .collect();
+    answers.insert(key(4), noul(0.2));
+    for (id, met) in [(2, 0.35), (3, 0.34), (4, 0.9)] {
+        answers.insert(situation_key(id), noul(met));
+    }
+    let Some(supply) = compose(&Asked::answered(answers), &lessons) else {
+        panic!("no supply");
+    };
+    assert_eq!(supply.keep, [1, 2]);
+    assert_eq!(supply.not_yet, [3]);
+    assert_eq!(supply.hold, [4], "it is about other work");
+    assert_eq!(supply.no_answer, [5]);
+    assert_eq!(supply.json()["hold"], serde_json::json!([4]));
+}
+
+#[test]
+fn questions_ask_about_the_situation_of_a_situational_lesson_only() {
+    let mut lessons = numbered(&[7, 9]);
+    lessons[1].situational = true;
+    let asked: Vec<String> = questions(&lessons).into_keys().collect();
+    assert_eq!(asked, ["lesson_7", "lesson_9", "situation_9"]);
+}
+
+#[test]
+fn state_long_task_keeps_its_start_and_its_end() {
+    let sent =
+        |task: &str| state(task, &PromptContext::default(), &[lesson(1, "x")])["task"].clone();
+    let whole = format!("FIRST{}LAST", "m".repeat(2_991));
+    assert_eq!(sent(&whole), whole);
+    let long = format!("FIRST{}LAST", "m".repeat(9_000));
+    let cut = sent(&long);
+    let cut = cut.as_str().unwrap_or_default();
+    assert!(cut.starts_with("FIRST") && cut.ends_with("LAST"));
+    assert!(cut.contains("the middle of the task is cut here"));
+    assert!(cut.chars().count() < 3_100);
 }

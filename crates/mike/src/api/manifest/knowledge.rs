@@ -133,7 +133,7 @@ pub(super) fn register(router: Router<AppState>) -> Router<AppState> {
         .route("/api/knowledge/sources", post(api::register_source))
         .route(
             "/api/knowledge/sources/{id}/scan",
-            post(api::scan).layer(DefaultBodyLimit::disable()),
+            post(api::scan).layer(DefaultBodyLimit::max(api::MAX_SCAN_BYTES)),
         )
         .route("/api/knowledge/search", get(api::search))
         .route("/api/knowledge/read", get(api::read))

@@ -36,6 +36,7 @@ fn belongs_in_standing_set(row: &LessonRow) -> bool {
         Some(_) => false,
     };
     row.agent_id.is_none()
+        && !row.prompt_only
         && !is_for_some_sessions_only(row)
         && !is_workflow_topic(row)
         && placed_for_memory
@@ -75,6 +76,14 @@ pub(super) fn decide_routes(
         .collect();
     decisions.sort_by_key(|decision| decision.lesson_id);
     decisions
+}
+
+pub(super) fn deliver_by_injection(decisions: &mut [RouteDecision]) {
+    for decision in decisions {
+        if decision.route == LessonRoute::Standing {
+            decision.route = LessonRoute::Injection;
+        }
+    }
 }
 
 pub(super) fn standing_rows<'a>(

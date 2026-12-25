@@ -6,6 +6,7 @@ use tokio::sync::mpsc;
 
 use crate::error::ProxyError;
 use crate::feature_toggles::ResolvedToggles;
+use crate::injected_replay::attempts::AwaitedAnswer;
 use crate::state::AppState;
 use crate::store::models::{ProxyEvent, RequestId, RequestStatus};
 
@@ -28,6 +29,7 @@ pub async fn forward_streaming(ctx: ResponseCtx) -> Result<Response, ProxyError>
         handler_start,
         streaming_model,
         resp_headers,
+        awaited_answer,
         ..
     } = ctx;
 
@@ -61,9 +63,10 @@ pub async fn forward_streaming(ctx: ResponseCtx) -> Result<Response, ProxyError>
             forwarded_headers_for_correction,
             upstream_body_for_correction,
             session_id,
+            awaited_answer,
         })
     } else {
-        spawn_plain_tee(&state, request_id, upstream_resp)
+        spawn_plain_tee(&state, request_id, upstream_resp, awaited_answer)
     };
     in_flight_guard.forget();
 
@@ -113,6 +116,7 @@ struct InterceptedStreamSetup<'a> {
     forwarded_headers_for_correction: HeaderMap,
     upstream_body_for_correction: Bytes,
     session_id: String,
+    awaited_answer: Option<AwaitedAnswer>,
 }
 
 fn spawn_intercepted_stream(setup: InterceptedStreamSetup<'_>) -> Body {
@@ -125,13 +129,14 @@ fn spawn_intercepted_stream(setup: InterceptedStreamSetup<'_>) -> Body {
         forwarded_headers_for_correction,
         upstream_body_for_correction,
         session_id,
+        awaited_answer,
     } = setup;
 
     let (body_tx, body_rx) = mpsc::channel::<Result<Bytes, std::io::Error>>(32);
     let (parser_tx, parser_rx) = mpsc::channel::<Bytes>(64);
     let (store_event_tx, store_event_rx) = mpsc::channel(512);
 
-    spawn_parser_keeping_reply(state, request_id, parser_rx, store_event_tx);
+    spawn_parser_keeping_reply(state, request_id, parser_rx, store_event_tx, awaited_answer);
 
     spawn_store_updater_for(state, request_id, store_event_rx);
 
@@ -163,12 +168,13 @@ fn spawn_plain_tee(
     state: &AppState,
     request_id: RequestId,
     upstream_resp: reqwest::Response,
+    awaited_answer: Option<AwaitedAnswer>,
 ) -> Body {
     let (body, parser_rx) = crate::sse::tee::tee_sse_response(upstream_resp, &state.tracker);
 
     let (store_event_tx, store_event_rx) = mpsc::channel(512);
 
-    spawn_parser_keeping_reply(state, request_id, parser_rx, store_event_tx);
+    spawn_parser_keeping_reply(state, request_id, parser_rx, store_event_tx, awaited_answer);
 
     spawn_store_updater_for(state, request_id, store_event_rx);
     body
@@ -179,6 +185,7 @@ fn spawn_parser_keeping_reply(
     request_id: RequestId,
     parser_rx: mpsc::Receiver<Bytes>,
     store_event_tx: mpsc::Sender<ProxyEvent>,
+    awaited_answer: Option<AwaitedAnswer>,
 ) {
     let (event_tx, store) = (state.event_tx.clone(), state.store.clone());
     crate::observability::spans::spawn_tracked(&state.tracker, async move {
@@ -190,6 +197,9 @@ fn spawn_parser_keeping_reply(
         )
         .await;
         if let Some(reply) = reply {
+            if let Some(answer) = awaited_answer {
+                answer.given_by(&reply);
+            }
             store.write().await.remember_reply(&reply);
         }
     });

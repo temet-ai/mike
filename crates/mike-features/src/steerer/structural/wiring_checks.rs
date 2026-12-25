@@ -10,6 +10,8 @@ use super::wiring::{
     shadow_findings, stage_findings, toggle_findings, unaudited_fleet_findings,
 };
 
+use crate::session_state::actors::PEOPLE_AND_SEATS;
+
 type Checked = Result<Option<Vec<Finding>>, sqlx::Error>;
 
 pub(super) async fn stage_applied(pool: &PgPool) -> Checked {
@@ -132,17 +134,23 @@ pub(super) async fn closed_fleets_unaudited(pool: &PgPool) -> Checked {
 }
 
 pub(super) async fn supply_verdict_coverage(pool: &PgPool, now: DateTime<Utc>) -> Checked {
+    let judged_kinds: Vec<String> = PEOPLE_AND_SEATS
+        .iter()
+        .map(|kind| kind.as_str().to_owned())
+        .collect();
     let row = sqlx::query_as!(
         CoverageRow,
         r#"
         SELECT count(*) AS "total!", count(v.supplied_item_id) AS "covered!"
           FROM memory.supplied_items i
+          JOIN sessions.sessions s ON s.id = i.session_id
           LEFT JOIN memory.supplied_item_verdicts v ON v.supplied_item_id = i.id
          WHERE i.supplied_at BETWEEN $1 AND $2
-           AND i.item_kind <> 'topic'
+           AND coalesce(s.kind, 'unknown') = ANY($3::text[])
         "#,
         now - Duration::hours(72),
-        now - Duration::hours(24)
+        now - Duration::hours(24),
+        &judged_kinds
     )
     .fetch_one(pool)
     .await?;

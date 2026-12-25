@@ -5,13 +5,17 @@ use crate::db_provision::runner::sandbox_guard;
 
 #[test]
 fn a_url_built_by_mike_db_up_is_recognised_with_its_port_and_password() {
-    let url = url_for("abc123", 6701);
-    assert_eq!(url, "postgres://mike:abc123@127.0.0.1:6701/mike");
+    let password = generate_password();
+    let url = url_for(&password, 6701);
+    assert_eq!(
+        url,
+        format!("postgres://mike:{password}@127.0.0.1:6701/mike")
+    );
     assert_eq!(
         managed_from_url(&url),
         Some(Managed {
             port: 6701,
-            password: "abc123".to_string()
+            password
         })
     );
 }

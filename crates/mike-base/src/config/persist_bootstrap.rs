@@ -203,7 +203,7 @@ async fn fall_back_to_local(
         .as_deref()
         .ok_or(PersistError::MissingDatabaseUrl)?;
     tracing::warn!(
-        local_database_url = %load::redact_database_url(local_url),
+        local_database_url = %load::redact_url(local_url),
         "{reason}"
     );
     let handle = connect_and_preflight(local_url, connect).await?;

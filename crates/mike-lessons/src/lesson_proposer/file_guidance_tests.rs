@@ -82,3 +82,26 @@ fn an_agent_file_is_labelled_as_an_agent_and_cited_by_its_name() {
 fn an_empty_lesson_matches_nothing() {
     assert!(rank("", vec![document(RULES_SOURCE, "a.md", "anything at all")]).is_empty());
 }
+
+#[tokio::test]
+async fn a_rule_that_leads_outside_the_checkout_is_not_read() -> anyhow::Result<()> {
+    use std::os::unix::fs::symlink;
+    let dir = tempfile::tempdir()?;
+    let (root, other) = (dir.path().join("checkout"), dir.path().join("other"));
+    std::fs::create_dir_all(root.join(".claude/rules"))?;
+    std::fs::create_dir_all(&other)?;
+    std::fs::write(other.join("far.md"), "outside")?;
+    std::fs::write(root.join("near.md"), "inside")?;
+    symlink(other.join("far.md"), root.join(".claude/rules/far.md"))?;
+    symlink("../../near.md", root.join(".claude/rules/near.md"))?;
+    symlink(&other, root.join(".claude/agents"))?;
+    let mut found = Vec::new();
+    read_directory(&root, "rules", RULES_SOURCE, &mut found).await;
+    read_directory(&root, "agents", AGENTS_SOURCE, &mut found).await;
+    let bodies: Vec<&str> = found
+        .iter()
+        .map(|document| document.body.as_str())
+        .collect();
+    assert_eq!(bodies, vec!["inside"]);
+    Ok(())
+}

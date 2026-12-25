@@ -8,8 +8,10 @@ use super::held::find;
 use super::origin::{heading_block_ids, tether_line_ids};
 use super::standing_file::standing_file_ids;
 use crate::lesson_cache::Choice;
+use crate::lesson_cache::supply_hold::supplies;
 use crate::memory_keeper::block::KEEPER_MARKER_OPEN;
 use crate::recall_injector::client_topics::{SINGULAR_LINE, topics_of};
+use crate::recall_injector::topic_line::topic_of;
 use crate::state::AppState;
 use crate::store::models::RequestId;
 use crate::store::persistence::PersistHandle;
@@ -32,9 +34,9 @@ pub struct SupplyEvidence {
 pub fn read_evidence(
     session: &str,
     original: &[u8],
-    sent: &[u8],
-    proxy_lessons: &[i64],
+    (proxy_lessons, proxy_cards): (&[i64], &[String]),
 ) -> SupplyEvidence {
+    let known = supplies(session);
     let mut lessons = Vec::new();
     let routes = [
         ("proxy", proxy_lessons.to_vec()),
@@ -54,26 +56,23 @@ pub fn read_evidence(
                 route,
                 score: chosen_score(session, lesson_id),
                 choice: chosen_choice(session, lesson_id),
+                supplies: known.lesson_supplies(lesson_id),
             });
         }
     }
-    let carried = card_hashes(original);
-    let mut cards: Vec<CarriedCard> = carried
-        .iter()
-        .map(|hash| CarriedCard {
-            hash: hash.clone(),
+    let mut cards: Vec<CarriedCard> = card_copies(original)
+        .into_iter()
+        .map(|(hash, copies)| CarriedCard {
+            hash,
+            copies,
             added_by_proxy: false,
         })
         .collect();
-    cards.extend(
-        card_hashes(sent)
-            .into_iter()
-            .filter(|hash| !carried.contains(hash))
-            .map(|hash| CarriedCard {
-                hash,
-                added_by_proxy: true,
-            }),
-    );
+    cards.extend(proxy_cards.iter().map(|hash| CarriedCard {
+        hash: hash.clone(),
+        copies: 1,
+        added_by_proxy: true,
+    }));
     SupplyEvidence {
         lessons,
         cards,
@@ -88,10 +87,10 @@ pub fn read_topics(
 ) -> Vec<SuppliedTopic> {
     let mut topics: Vec<SuppliedTopic> = proxy_topics
         .iter()
-        .map(|topic| SuppliedTopic {
-            topic: topic.clone(),
+        .map(|entry| SuppliedTopic {
+            topic: topic_of(entry).to_owned(),
             route: "proxy",
-            text: format!("{SINGULAR_LINE}{topic}."),
+            text: format!("{SINGULAR_LINE}{entry}."),
         })
         .collect();
     topics.extend(
@@ -106,9 +105,9 @@ pub fn read_topics(
     topics
 }
 
-pub fn card_hashes(body: &[u8]) -> Vec<String> {
+pub fn card_copies(body: &[u8]) -> Vec<(String, i32)> {
     let marker = KEEPER_MARKER_OPEN.as_bytes();
-    let mut hashes = Vec::new();
+    let mut found: Vec<(String, i32)> = Vec::new();
     let mut from = 0;
     while let Some(offset) = find(body.get(from..).unwrap_or_default(), marker) {
         let start = from + offset + marker.len();
@@ -116,11 +115,12 @@ pub fn card_hashes(body: &[u8]) -> Vec<String> {
         let Some(hash) = card_hash_at(body, start) else {
             continue;
         };
-        if !hashes.contains(&hash) {
-            hashes.push(hash);
+        match found.iter_mut().find(|(known, _)| *known == hash) {
+            Some((_, copies)) => *copies += 1,
+            None => found.push((hash, 1)),
         }
     }
-    hashes
+    found
 }
 
 fn card_hash_at(body: &[u8], start: usize) -> Option<String> {
@@ -143,8 +143,7 @@ pub fn spawn_supply_records(state: &AppState, capture: SupplyCapture<'_>) {
     let mut evidence = read_evidence(
         capture.session_id,
         capture.original,
-        capture.sent,
-        capture.proxy_lessons,
+        (capture.proxy_lessons, capture.proxy_cards),
     );
     evidence.topics = read_topics(capture.original, &known, capture.proxy_topics);
     spawn_standing_seen(
@@ -226,6 +225,7 @@ async fn scored_after_prime(session: &str, mut evidence: SupplyEvidence) -> Supp
     let primed =
         crate::state_store::prime_session(session, crate::state_store::WORKER_READ_BUDGET).await;
     if primed.known() {
+        let known = supplies(session);
         for lesson in &mut evidence.lessons {
             lesson.score = lesson
                 .score
@@ -234,6 +234,9 @@ async fn scored_after_prime(session: &str, mut evidence: SupplyEvidence) -> Supp
                 .choice
                 .or_else(|| chosen_choice(session, lesson.lesson_id))
                 .or(Some(Choice::TEXT));
+            lesson.supplies = lesson
+                .supplies
+                .or_else(|| known.lesson_supplies(lesson.lesson_id));
         }
     }
     evidence
@@ -252,8 +255,9 @@ pub async fn record_evidence(
         .iter()
         .cloned()
         .partition(|card| card.added_by_proxy);
-    retry_cards(persist, request_id, session, &client).await;
-    record_proxy_cards(persist, request_id, session, &proxy).await;
+    let at = (request_id, session);
+    retry_cards(persist, at, &client, placement).await;
+    record_proxy_cards(persist, at, &proxy, placement).await;
 }
 
 async fn record_lessons(
@@ -288,18 +292,18 @@ async fn record_topics(
 
 async fn record_proxy_cards(
     persist: &PersistHandle,
-    request_id: i64,
-    session: Uuid,
+    (request_id, session): (i64, Uuid),
     cards: &[CarriedCard],
+    placement: Placement,
 ) {
     let written = persist
         .lessons()
-        .record_supplied_cards(request_id, session, cards)
+        .record_supplied_cards(request_id, session, cards, placement)
         .await;
     match written {
         Ok(rows) if (rows as usize) < cards.len() => {
             tokio::time::sleep(CARD_RECORD_RETRY).await;
-            retry_cards(persist, request_id, session, cards).await;
+            retry_cards(persist, (request_id, session), cards, placement).await;
         }
         Ok(_) => {}
         Err(error) => tracing::warn!(request_id, %error, "proxy cards not recorded"),
@@ -308,13 +312,13 @@ async fn record_proxy_cards(
 
 async fn retry_cards(
     persist: &PersistHandle,
-    request_id: i64,
-    session: Uuid,
+    (request_id, session): (i64, Uuid),
     cards: &[CarriedCard],
+    placement: Placement,
 ) {
     let written = persist
         .lessons()
-        .record_supplied_cards(request_id, session, cards)
+        .record_supplied_cards(request_id, session, cards, placement)
         .await;
     if let Err(error) = written {
         tracing::warn!(request_id, %error, "supplied cards not recorded");

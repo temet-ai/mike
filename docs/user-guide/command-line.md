@@ -30,7 +30,7 @@ For Codex, use [the Codex launch path](codex.md#connect-codex), not `mike claude
 |---|---|
 | `mike service install [--dry-run]` | Writes the two service definitions, starts both, and checks that mike answers. On Linux they are systemd user units named `mike.service` and `mike-forward.service`. On macOS they are launchd agents named `ai.temet.mike.proxy` and `ai.temet.mike.forward`. Running it again changes nothing unless a definition would differ. |
 | `mike service status` | Shows whether each service is installed, loaded and running. Exits 1 when either is down. |
-| `mike service restart [--dry-run]` | Restarts both. Run it after you upgrade mike. |
+| `mike service restart [--dry-run]` | Restarts both. Run it after you upgrade mike. On macOS it can take up to 100 seconds while the old mike finishes its work; it says so while it waits. Exits 1 and says what to do when mike is not running afterwards. If it says that launchd ends mike too early, run `mike service install` once. |
 | `mike service uninstall [--dry-run]` | Stops both and removes the definitions, only when they carry the comment `Managed by mike service install`. A file you wrote yourself at the same path is left alone. Logs are kept. |
 
 `--dry-run` prints what would be written and run, and changes nothing. Install refuses to run while a development stack is running. On Linux, user services stop when you log out unless you run `sudo loginctl enable-linger $USER` once; mike never runs `sudo` for you.
@@ -57,7 +57,7 @@ Flags worth knowing:
 | `--database-url-file <FILE>` | `mike setup --mode existing` | A file only you can read, holding the database address. mike does not accept passwords as command-line arguments. |
 | `--port <PORT>` | `mike setup --mode docker` | Port for the database on your machine. Default 6666. |
 | `--image <IMAGE>` | `mike setup --mode docker` | A different database image, pinned by digest. It must run PostgreSQL 19. |
-| `--shell` | `mike print-config` | Prints the settings as shell exports. Credentials and database addresses are left out. |
+| `--shell` | `mike print-config` | Prints the settings as shell exports. Keys and database addresses are left out; the address of another service is printed as it is set, with its user and password if it has them. |
 | `--paths` | `mike print-config` | Prints the configuration, data, state and log folders as JSON, without contacting any service. |
 
 ### The database
@@ -144,7 +144,7 @@ The sidecar lets Claude Code's Remote Control traffic be captured, and keeps Cla
 
 | Command | What it does |
 |---|---|
-| `mike wright pair [--open]` | Prints the address of the [Wright page](pages.md#system) with the operator token that pairs a browser, so that browser can post in the conversation with Wright and undo its actions. `--open` also opens the address in your browser. The token is created on first use. The printed URL is a credential, not a shareable page link; see [pairing precautions](settings.md#pair-only-your-own-browser). |
+| `mike wright pair [--open]` | Shows the address of the [Wright page](pages.md#system) with the operator token that pairs a browser, so that browser can post in the conversation with Wright and undo its actions. `--open` opens the address in your browser and does not show it. Without it the address appears in your terminal only: it is never written to a pipe or a file, and without a terminal the command stops. The token is created on first use. The address is a credential, not a shareable page link; see [pairing precautions](settings.md#pair-only-your-own-browser). |
 | `mike decisions export [--since <TIME>] [--point <POINT>] [--with-outcomes] [--out <FILE>]` | Writes the recorded answers of the small decision model, one per line, to a file or to the terminal. See [Decisions](decisions.md). |
 | `mike decisions loop [--force]` | Runs the daily review of those answers and prints its report. It does nothing when a run finished in the last 24 hours, unless you pass `--force`. |
 | `mike decisions ask <STATE> <QUESTIONS>` | Puts a set of questions, read from two JSON files, to the decision model and prints its answers. Needs the provider key described on the Decisions page. |

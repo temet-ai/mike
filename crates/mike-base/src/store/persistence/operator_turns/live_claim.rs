@@ -101,6 +101,7 @@ pub struct LiveFailure<'a> {
 }
 
 impl PersistHandle {
+    #[cfg(any(test, feature = "test-seams"))]
     pub async fn claim_live_candidates(&self, claim: LiveClaim) -> Result<Vec<i64>, PersistError> {
         let claimed = self.claim_live_candidates_dated(claim).await?;
         Ok(claimed.into_iter().map(|(id, _)| id).collect())

@@ -21,6 +21,20 @@ pub async fn lock_lessons(conn: &mut PgConnection, ids: &[i64]) -> Result<(), Pe
     Ok(())
 }
 
+pub async fn give_only_for_prompts(
+    conn: &mut PgConnection,
+    ids: &[i64],
+) -> Result<(), PersistError> {
+    sqlx::query(
+        "UPDATE memory.lesson_routes SET prompt_only_at = now()
+          WHERE lesson_id = ANY($1) AND prompt_only_at IS NULL",
+    )
+    .bind(ids)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
 pub async fn insert_version(
     conn: &mut PgConnection,
     claim: &Claim,

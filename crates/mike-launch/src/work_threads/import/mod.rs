@@ -19,10 +19,13 @@ use super::cli::ImportArgs;
 use crate::config::CliOverrides;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::work_threads::ImportOutcome;
+use crate::workspace::inside;
 use parse::{ParseContext, Parsed, parse_worklog, registry_stub};
 use registry::RegistryEntry;
 use report::Report;
 use sources::{ResolvedProject, WorklogFile};
+
+const MAX_WORKLOG_BYTES: u64 = 8 * 1024 * 1024;
 
 pub async fn run(args: ImportArgs, overrides: CliOverrides) -> anyhow::Result<()> {
     let config =
@@ -88,6 +91,7 @@ fn file_date(path: &Path) -> NaiveDate {
 }
 
 fn read_one(
+    repo: &Path,
     file: &WorklogFile,
     project: &ResolvedProject,
     entry: Option<&RegistryEntry>,
@@ -100,7 +104,7 @@ fn read_one(
         registry: entry,
         file_date: file_date(&file.path),
     };
-    match std::fs::read(&file.path) {
+    match inside::read_within(Some(repo), &file.path, MAX_WORKLOG_BYTES) {
         Ok(bytes) => {
             let mut parsed = parse_worklog(&ctx, &String::from_utf8_lossy(&bytes));
             if std::str::from_utf8(&bytes).is_err() {
@@ -125,6 +129,7 @@ fn collect(repo: &str, project: &ResolvedProject, entries: &[&RegistryEntry]) ->
         .iter()
         .map(|file| {
             read_one(
+                Path::new(repo),
                 file,
                 project,
                 entries.iter().copied().find(|e| e.thread == file.slug),
@@ -163,10 +168,13 @@ async fn import_repo(
         }
     };
     let parsed = collect(repo, &project, entries);
+    let mut to_link = Vec::new();
     for item in &parsed {
-        apply_one(handle, &project, item, dry_run, report).await;
+        if apply_one(handle, &project, item, dry_run, report).await {
+            to_link.push(item);
+        }
     }
-    link_dependencies(handle, &project, &parsed, dry_run, report).await;
+    link_dependencies(handle, &project, &parsed, &to_link, dry_run, report).await;
 }
 
 async fn apply_one(
@@ -175,7 +183,7 @@ async fn apply_one(
     item: &Parsed,
     dry_run: bool,
     report: &mut Report,
-) {
+) -> bool {
     let thread = &item.thread;
     let label = format!("{} [{}]", thread.slug, project.name);
     report.log_entries += thread.entries.len();
@@ -196,9 +204,11 @@ async fn apply_one(
                 .left_alone
                 .push((label, format!("could not be checked: {error}"))),
         }
-        return;
+        return true;
     }
-    match handle.launch().import_work_thread(project.id, thread).await {
+    let outcome = handle.launch().import_work_thread(project.id, thread).await;
+    let stored = matches!(outcome, Ok(ImportOutcome::Created | ImportOutcome::Updated));
+    match outcome {
         Ok(ImportOutcome::Created) => report.created.push(label),
         Ok(ImportOutcome::Updated) => report.updated.push(label),
         Ok(ImportOutcome::LeftAlone(why)) => report.left_alone.push((label, why)),
@@ -206,16 +216,18 @@ async fn apply_one(
             .parse_errors
             .push((thread.source_path.clone(), format!("not stored: {error}"))),
     }
+    stored
 }
 
 async fn link_dependencies(
     handle: &PersistHandle,
     project: &ResolvedProject,
     parsed: &[Parsed],
+    to_link: &[&Parsed],
     dry_run: bool,
     report: &mut Report,
 ) {
-    for item in parsed.iter().filter(|item| !item.depends_on.is_empty()) {
+    for item in to_link.iter().filter(|item| !item.depends_on.is_empty()) {
         let slug = &item.thread.slug;
         let unresolved = if dry_run {
             unknown_in_dry_run(handle, project, parsed, &item.depends_on).await

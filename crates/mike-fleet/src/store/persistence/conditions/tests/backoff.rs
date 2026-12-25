@@ -117,7 +117,7 @@ async fn due_conditions_are_this_machines_armed_rows_whose_time_has_come() -> an
         .mark_condition_failed_attempt(waiting.id, "try later")
         .await?;
 
-    let due = fleet.due_conditions(machine).await?;
+    let due = fleet.due_conditions(machine, 0).await?;
     let ids: Vec<Uuid> = due.iter().map(|r| r.condition_uuid).collect();
     assert_eq!(ids, vec![ready.condition_uuid]);
     f.db.cleanup().await
@@ -142,7 +142,7 @@ async fn mark_fired_records_the_outcome_once_and_removes_the_row_from_due() -> a
     assert_eq!(fired.state, "fired");
     assert!(fired.fired_at.is_some());
     assert_eq!(fired.outcome, Some(outcome.clone()));
-    assert!(fleet.due_conditions(machine).await?.is_empty());
+    assert!(fleet.due_conditions(machine, 0).await?.is_empty());
     assert!(
         fleet
             .mark_condition_fired(row.id, Fired::Missed, &outcome)

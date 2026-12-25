@@ -3,9 +3,12 @@ pub mod agent_instance_capture;
 pub mod agents;
 pub mod assemble;
 pub mod capture_classification;
+pub mod capture_reach;
 pub mod capture_retry;
 pub mod capture_support;
 mod capture_write_memo;
+#[cfg(test)]
+mod change_counters_db_tests;
 pub mod change_log;
 pub mod change_record;
 pub mod client_stages;

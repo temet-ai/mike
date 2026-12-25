@@ -48,7 +48,6 @@ pub struct TickReport {
     pub rollup_id: Option<i64>,
     pub new_generation: bool,
     pub threshold_changes: Vec<i64>,
-    pub pass_outcome: Option<String>,
     pub proposer: Option<proposer::ProposerReport>,
 }
 
@@ -66,10 +65,8 @@ impl CrossSessionWorker {
             ..TickReport::default()
         };
         let snapshot = if report.new_generation {
-            let pass =
+            report.threshold_changes =
                 threshold_pass::run_threshold_pass(&self.persist, &fresh, Utc::now()).await?;
-            report.threshold_changes = pass.changes;
-            report.pass_outcome = Some(pass.outcome.to_owned());
             if self.toggles.toggles().directive_proposer
                 && let Some(id) = rollup
             {

@@ -20,7 +20,7 @@ and there is no `DATABASE_URL` env var in this repo. What a bare `cargo build` i
 *does* lack is everything the untracked `.env` carries — `MIKE_DATABASE_URL`,
 `MIKE_TEST_ADMIN_URL` and the rest — so any DB-backed test fails on an unset variable. Use
 `scripts/cx <cargo args>` instead: it resolves the repo root from its own location (so it runs
-from any cwd), sources `.env`, and builds through mbx into `target/mbx-<number>` (into
+from any cwd), sources `.env`, and builds through mbx into `target/mbx-1` (into
 `target/` when mbx is not installed).
 
 A live Postgres is required for two things: `scripts/sqlx-prepare` (to regenerate the `.sqlx` cache
@@ -75,8 +75,8 @@ it and stops it, and deploys work as before. To set it up on a Mac:
    Local Network.
 2. Copy the script to `~/.config/mike/in-terminal`.
 3. In `~/Library/LaunchAgents/ai.temet.mike.proxy.plist`, put its full path first in
-   `ProgramArguments`, before the wrapper or the `mike` path that is there, and set `ExitTimeOut`
-   to `80`. Then run `launchctl bootout gui/$(id -u)/ai.temet.mike.proxy` and
+   `ProgramArguments`, before the wrapper or the `mike` path that is there, and check that
+   `ExitTimeOut` is `80` (a file from an older mike has none). Then run `launchctl bootout gui/$(id -u)/ai.temet.mike.proxy` and
    `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/ai.temet.mike.proxy.plist`.
 
 `hc ls` shows the terminal. mike's output still goes to `~/.local/state/mike/logs/proxy.log`.

@@ -7,18 +7,19 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::budget::cap_from_setting;
-use super::checkout::eligible_checkout;
+use super::checkout::{Holds, eligible_checkout};
 use super::cleanup::{CleanupReport, clean_up};
 use super::drafts::DraftSets;
 use super::ledger::{Ledger, Measured, shipped_skills};
 use super::model::{LessonRow, STANDING_FILE};
-use super::owned::{Conflicts, Manifest, add_exclude_lines, exclude_file, reconcile_with_copies};
+use super::owned::{Conflicts, Manifest, add_exclude_lines, leads_outside, reconcile_with_copies};
 use super::plan::{PlanInputs, SkillPlan, group_by_project, plan_skills};
 use super::publish::{Published, publish_outcomes, report_installs};
 use super::routing::{CoverageSettings, Routing, RoutingInputs, route_lessons};
 use super::settle::{SettleInputs, Settled, settle};
 use super::state::{Environment, load_json, load_recipes, store_json};
 use super::store;
+use super::worktrees::{common_dir, linked_worktrees};
 use crate::lesson_worker::LessonRoute;
 use crate::store::persistence::PersistHandle;
 
@@ -97,10 +98,10 @@ fn collect_excludes(
 fn apply_excludes(excludes: &BTreeMap<PathBuf, Vec<String>>, apply: bool) -> Vec<String> {
     let mut skipped = Vec::new();
     for (checkout, lines) in excludes {
-        match exclude_file(checkout) {
+        match common_dir(checkout) {
             None => skipped.push(checkout.display().to_string()),
-            Some(target) if apply => {
-                if add_exclude_lines(&target, lines).is_err() {
+            Some(common) if apply => {
+                if add_exclude_lines(&common, lines).is_err() {
                     skipped.push(checkout.display().to_string());
                 }
             }
@@ -183,6 +184,13 @@ fn result_json(summary: &Summary<'_>) -> Value {
     })
 }
 
+fn holds_standing_file(checkout: &Path, holds: Holds<'_>) -> bool {
+    holds(checkout, STANDING_FILE)
+        && linked_worktrees(checkout)
+            .iter()
+            .all(|worktree| holds(worktree, STANDING_FILE))
+}
+
 struct Decided {
     routing: Routing,
     plan: SkillPlan,
@@ -199,7 +207,11 @@ async fn decide(
 ) -> Result<Decided> {
     let today = chrono::Local::now().date_naive();
     let home = environment.home.clone();
+    let state = environment.state_dir();
     let eligible = move |path: &Path| eligible_checkout(path, &home);
+    let holds =
+        |checkout: &Path, file: &str| !leads_outside(checkout, &checkout.join(file), &state);
+    let holds_standing = |checkout: &Path| holds_standing_file(checkout, &holds);
     let routing = route_lessons(
         persist,
         &RoutingInputs {
@@ -207,6 +219,7 @@ async fn decide(
             locations: &facts.locations,
             existing: facts.existing.clone(),
             eligible: &eligible,
+            holds_standing: &holds_standing,
             coverage,
         },
     )
@@ -227,6 +240,7 @@ async fn decide(
             skill_roots: &roots,
             runner: &runner,
             eligible: &eligible,
+            holds: &holds,
         },
         ledger,
     );
@@ -278,7 +292,7 @@ pub async fn promote(
         &mut manifest,
         &state,
         apply,
-    )?;
+    );
     let exclude_skipped = apply_excludes(&collect_excludes(&plan, &routing, &conflicts), apply);
     let published = if apply {
         publish_outcomes(persist, &mut ledger).await

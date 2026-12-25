@@ -31,13 +31,6 @@ pub(super) const ROUTES: &[RouteEntry] = &[
         "/api/work-threads/{slug}/entries",
         Coverage::Tool("work_thread_add_entry"),
     ),
-    route(
-        "GET",
-        "/api/work-threads/{slug}/export",
-        Coverage::Exempt {
-            reason: "Markdown rendering of one thread for people to read or hand on; a session reads the same content as structured fields through work_thread_get",
-        },
-    ),
 ];
 
 pub(super) fn register(router: Router<AppState>) -> Router<AppState> {
@@ -51,5 +44,4 @@ pub(super) fn register(router: Router<AppState>) -> Router<AppState> {
             get(api::get_thread).patch(api::patch_thread),
         )
         .route("/api/work-threads/{slug}/entries", post(api::add_entry))
-        .route("/api/work-threads/{slug}/export", get(api::export_thread))
 }

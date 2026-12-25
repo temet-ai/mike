@@ -1,5 +1,4 @@
-use std::collections::VecDeque;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
@@ -13,7 +12,6 @@ use crate::state_store::LinkRow;
 pub mod outage_tests;
 
 pub const DOWN_AFTER: Duration = Duration::from_secs(15 * 60);
-const PENDING_CAP: usize = 32;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NoticeKind {
@@ -46,10 +44,6 @@ impl OperatorNotice {
             ),
         }
     }
-}
-
-pub trait NoticeSink: Send + Sync {
-    fn deliver(&self, notice: &OperatorNotice);
 }
 
 #[derive(Debug, Clone, Default)]
@@ -136,20 +130,9 @@ impl OutageTracker {
 }
 
 static TRACKER: OnceLock<OutageTracker> = OnceLock::new();
-static SINK: OnceLock<Arc<dyn NoticeSink>> = OnceLock::new();
-static PENDING: Mutex<VecDeque<OperatorNotice>> = Mutex::new(VecDeque::new());
 
 fn tracker() -> &'static OutageTracker {
     TRACKER.get_or_init(OutageTracker::default)
-}
-
-pub fn install_sink(sink: Arc<dyn NoticeSink>) -> bool {
-    SINK.set(sink).is_ok()
-}
-
-pub fn drain_pending() -> Vec<OperatorNotice> {
-    let mut queue = PENDING.lock().unwrap_or_else(|e| e.into_inner());
-    queue.drain(..).collect()
 }
 
 fn log_down(message: &str) {
@@ -168,25 +151,9 @@ fn log_notice(notice: &OperatorNotice) {
     }
 }
 
-fn deliver_notice(notice: &OperatorNotice) {
-    match SINK.get() {
-        Some(sink) => sink.deliver(notice),
-        None => DesktopSink.deliver(notice),
-    }
-}
-
-fn queue_notice(notice: OperatorNotice) {
-    let mut queue = PENDING.lock().unwrap_or_else(|e| e.into_inner());
-    if queue.len() >= PENDING_CAP {
-        queue.pop_front();
-    }
-    queue.push_back(notice);
-}
-
 fn emit(notice: OperatorNotice) {
     log_notice(&notice);
-    deliver_notice(&notice);
-    queue_notice(notice);
+    DesktopSink.deliver(&notice);
 }
 
 pub fn note_failure(role: LlmRole, error: &str) {
@@ -215,7 +182,7 @@ pub(crate) fn restore(role: &str, row: &LinkRow) {
     }
 }
 
-pub struct DesktopSink;
+struct DesktopSink;
 
 impl DesktopSink {
     fn command(notice: &OperatorNotice) -> Option<(&'static str, Vec<String>)> {
@@ -239,14 +206,7 @@ impl DesktopSink {
             ],
         ))
     }
-}
 
-fn on_path(program: &str) -> bool {
-    std::env::var_os("PATH")
-        .is_some_and(|paths| std::env::split_paths(&paths).any(|dir| dir.join(program).is_file()))
-}
-
-impl NoticeSink for DesktopSink {
     fn deliver(&self, notice: &OperatorNotice) {
         let Some((program, args)) = Self::command(notice) else {
             return;
@@ -257,4 +217,9 @@ impl NoticeSink for DesktopSink {
             }
         });
     }
+}
+
+fn on_path(program: &str) -> bool {
+    std::env::var_os("PATH")
+        .is_some_and(|paths| std::env::split_paths(&paths).any(|dir| dir.join(program).is_file()))
 }

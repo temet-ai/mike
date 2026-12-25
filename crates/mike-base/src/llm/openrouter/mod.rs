@@ -10,7 +10,7 @@ use tokio::time::sleep;
 
 use super::budget::Budget;
 use super::error::LlmError;
-use super::limiter::{self, CallLimiter, LimiterSnapshot, Reservation};
+use super::limiter::{self, CallLimiter, Reservation};
 use super::model_ref::{ModelRef, Provider};
 use super::provider::{self, ModelTier};
 use super::runtime::{LiveSettingsSource, LlmRuntimeSettings};
@@ -276,7 +276,8 @@ impl OpenRouterClient {
         self.inner.limiter.reserve(self.inner.role, calls)
     }
 
-    pub fn limiter_snapshot(&self) -> LimiterSnapshot {
+    #[cfg(any(test, feature = "test-seams"))]
+    pub fn limiter_snapshot(&self) -> limiter::LimiterSnapshot {
         self.inner.limiter.snapshot()
     }
 

@@ -16,7 +16,11 @@ impl ResyncEngine {
         Ok(last.unwrap_or(0))
     }
 
-    async fn advance_cursor(&self, table: &str, last_local_id: i64) -> Result<(), ResyncError> {
+    pub(super) async fn advance_cursor(
+        &self,
+        table: &str,
+        last_local_id: i64,
+    ) -> Result<(), ResyncError> {
         sqlx::query!(
             "INSERT INTO sync.cursor (table_name, last_local_id, updated_at)
              VALUES ($1, $2, now())
@@ -30,7 +34,7 @@ impl ResyncEngine {
         Ok(())
     }
 
-    async fn read_batch(
+    pub(super) async fn read_batch(
         &self,
         spec: &TableSpec,
         cursor: i64,

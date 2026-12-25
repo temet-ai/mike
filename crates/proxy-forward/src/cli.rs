@@ -52,7 +52,7 @@ async fn serve(config: Config) -> anyhow::Result<()> {
         .await
         .context("proxy-forward server loop exited with an error")?;
     tracing::info!("proxy-forward exiting normally");
-    Ok(())
+    std::process::exit(0)
 }
 
 fn log_starting(config: &Config) {

@@ -50,7 +50,7 @@ fn check_tool() -> Tool {
             ),
             (
                 "test",
-                json!({"type": "string", "description": "One test to run on its own, named as the project's focused-test command expects (definition `check.test_command`), for example `mike::cli claude_wrapper::x`. Runs only that test on the shared checkout (clean historical checkout with commit); the result is recorded for every seat."}),
+                json!({"type": "string", "description": "One test to run on its own, named as the project's focused-test command expects (definition `check.test_command`), for example `mike::integration cli::claude_wrapper::x`. Runs only that test on the shared checkout (clean historical checkout with commit); the result is recorded for every seat."}),
             ),
             (
                 "commit",

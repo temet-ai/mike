@@ -55,20 +55,22 @@ mod read_dedup_shadow;
 mod reminders;
 #[path = "proxy/remote_control.rs"]
 mod remote_control;
+#[path = "proxy/repeated_prompt.rs"]
+mod repeated_prompt;
 #[path = "proxy/request_filter.rs"]
 mod request_filter;
 #[path = "proxy/roundtrip.rs"]
 mod roundtrip;
 #[path = "proxy/stalled_persistence.rs"]
 mod stalled_persistence;
+#[path = "proxy/steer_delivery.rs"]
+mod steer_delivery;
 #[path = "proxy/steerer_assist.rs"]
 mod steerer_assist;
 #[path = "proxy/steerer_bulk_model.rs"]
 mod steerer_bulk_model;
 #[path = "proxy/steerer_byte_identity.rs"]
 mod steerer_byte_identity;
-#[path = "proxy/steerer_dry_run.rs"]
-mod steerer_dry_run;
 #[path = "proxy/steerer_openrouter.rs"]
 mod steerer_openrouter;
 #[path = "proxy/steerer_openrouter_key_put.rs"]

@@ -1,6 +1,6 @@
 use crate::store::persistence::eval_repo::EvalPersist as _;
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, Duration, Utc};
@@ -72,27 +72,4 @@ pub async fn list_rejudge_runs(State(state): State<AppState>) -> Response {
         }
     }
     Json(serde_json::json!({ "runs": views })).into_response()
-}
-
-pub async fn get_rejudge_run(State(state): State<AppState>, Path(id): Path<i64>) -> Response {
-    let Some(persist) = state.persist() else {
-        return error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "session persistence is disabled".to_owned(),
-        );
-    };
-    match persist.eval().get_rejudge_run(id).await {
-        Ok(Some(run)) => match view(persist, run).await {
-            Ok(v) => Json(v).into_response(),
-            Err(resp) => resp,
-        },
-        Ok(None) => error(
-            StatusCode::NOT_FOUND,
-            format!("no re-judge run with id {id}"),
-        ),
-        Err(e) => error(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            format!("persistence error: {e}"),
-        ),
-    }
 }

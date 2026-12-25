@@ -74,6 +74,7 @@ REVIEW_BLOCK='.entries[] |
   "### \(.project), review \(.version) (checkpoint \(.checkpoint_id), \(.accepted_at))",
   "Lessons kept: \(.kept | map(tostring) | join(" ") | if . == "" then "none" else . end). Watched: \(.watched | map(tostring) | join(" ") | if . == "" then "none" else . end).",
   (.reworded[] | "Reworded lesson \(.from) as lesson \(.to)."),
+  ((.prompt_only // [])[] | "Took lesson \(.) out of the rules file: it is given only for a prompt it fits."),
   (.questions[] | "Open question \(.id) on lesson \(.lesson_id): \(.question) It waits for: \(.waits_for)"),
   (.findings[] | "Finding: \(.point)" + (if .detail == "" then "" else " - \(.detail)" end)),
   (if .findings_standing > 0 then "Earlier findings that still stand: \(.findings_standing)." else empty end),

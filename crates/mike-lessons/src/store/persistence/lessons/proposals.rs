@@ -301,6 +301,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         .await
     }
 
+    #[cfg(any(test, feature = "test-seams"))]
     pub async fn reinforce_lesson(
         self,
         lesson_id: i64,
@@ -327,6 +328,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         .await
     }
 
+    #[cfg(any(test, feature = "test-seams"))]
     pub async fn count_lesson_evidence(self, lesson_id: i64) -> Result<i64, PersistError> {
         crate::metrics::time_db("count_lesson_evidence", async move {
             let count = sqlx::query_scalar!(

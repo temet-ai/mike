@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use chrono::Utc;
 use uuid::Uuid;
 
-use super::rows_tests::{asked_bodies, reply, stub};
+use super::rows_tests::{asked_bodies, reply, shared_db, stub};
 use super::{Candidate, Context, POINT, apply, is_held};
 use crate::llm::decisions::point::Decider;
 use crate::llm::decisions::record::DecisionMode;
@@ -78,6 +78,7 @@ fn lessons() -> Vec<Candidate<'static>> {
         id,
         kind: "correction",
         text,
+        situational: false,
     })
     .collect()
 }
@@ -132,9 +133,7 @@ fn enter_context(session: &str, id: i64) {
 #[tokio::test]
 async fn lesson_supply_skips_print_session_and_adds_no_lessons() -> anyhow::Result<()> {
     calls::clear();
-    let Some(db) = acquire_ephemeral_db().await? else {
-        return Ok(());
-    };
+    let db = shared_db().await?;
     let persist = db.persist().await?;
     let server = stub(200, reply(&[(1, 0.9), (2, 0.9), (3, 0.9)])).await;
     let sink = Arc::new(Recording::default());
@@ -155,9 +154,7 @@ async fn lesson_supply_skips_print_session_and_adds_no_lessons() -> anyhow::Resu
 #[tokio::test]
 async fn lesson_supply_call_record_carries_session() -> anyhow::Result<()> {
     calls::clear();
-    let Some(db) = acquire_ephemeral_db().await? else {
-        return Ok(());
-    };
+    let db = shared_db().await?;
     let persist = db.persist().await?;
     let server = stub(200, reply(&[(1, 0.9), (2, 0.2), (3, 0.9)])).await;
     let sink = Arc::new(Recording::default());
@@ -180,9 +177,9 @@ async fn lesson_supply_call_record_carries_session() -> anyhow::Result<()> {
 #[tokio::test]
 async fn lesson_supply_over_cap_keeps_held_lessons_and_asks_nothing() -> anyhow::Result<()> {
     calls::clear();
-    let Some(db) = acquire_ephemeral_db().await? else {
-        return Ok(());
-    };
+    let db = acquire_ephemeral_db()
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
     let persist = db.persist().await?;
     let server = stub(200, reply(&[(1, 0.9), (2, 0.2)])).await;
     let sink = Arc::new(Recording::default());
@@ -212,9 +209,7 @@ async fn lesson_supply_over_cap_keeps_held_lessons_and_asks_nothing() -> anyhow:
 #[tokio::test]
 async fn lesson_decided_once_per_context_survives_restart() -> anyhow::Result<()> {
     calls::clear();
-    let Some(db) = acquire_ephemeral_db().await? else {
-        return Ok(());
-    };
+    let db = shared_db().await?;
     let persist = db.persist().await?;
     queue().set_accepting(true);
     let server = stub(200, reply(&[(1, 0.9), (2, 0.2)])).await;
@@ -256,9 +251,7 @@ async fn lesson_decided_once_per_context_survives_restart() -> anyhow::Result<()
 
 #[tokio::test]
 async fn lesson_supply_cold_state_makes_no_model_call() -> anyhow::Result<()> {
-    let Some(db) = acquire_ephemeral_db().await? else {
-        return Ok(());
-    };
+    let db = shared_db().await?;
     let persist = db.persist().await?;
     let server = stub(200, reply(&[(1, 0.9)])).await;
     let sink = Arc::new(Recording::default());
@@ -272,9 +265,7 @@ async fn lesson_supply_cold_state_makes_no_model_call() -> anyhow::Result<()> {
 
 #[tokio::test]
 async fn deferred_supply_is_consumed_by_the_next_request_without_reasking() -> anyhow::Result<()> {
-    let Some(db) = acquire_ephemeral_db().await? else {
-        return Ok(());
-    };
+    let db = shared_db().await?;
     let persist = db.persist().await?;
     let server = stub(200, reply(&[(1, 0.9), (2, 0.2)])).await;
     let sink = Arc::new(Recording::default());

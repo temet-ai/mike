@@ -22,6 +22,7 @@ impl RequestStage for ReminderOnTokenStage {
             body.body(),
             reminder_on_token_enabled,
             body.continued_reply(),
+            std::path::Path::new(ctx.cwd),
         )
         .await;
         let (new_bytes, reason_code, detail) = match outcome {

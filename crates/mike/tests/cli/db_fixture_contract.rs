@@ -20,7 +20,7 @@ fn selected_database_test_refuses_missing_or_blank_admin_url() -> anyhow::Result
         command
             .args([
                 "--exact",
-                "db_fixture_contract::selected_database_test_refuses_missing_or_blank_admin_url",
+                "cli::db_fixture_contract::selected_database_test_refuses_missing_or_blank_admin_url",
                 "--nocapture",
             ])
             .env_clear()

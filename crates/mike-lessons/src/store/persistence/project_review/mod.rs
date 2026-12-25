@@ -18,7 +18,8 @@ mod writes;
 pub use merge::carry_review;
 pub use writes::{
     NewVersion, close_questions, close_unused_questions, drop_exceptions, follow_rewordings,
-    insert_version, lock_lessons, mark_carries_read, mark_questions_shown, open_questions, settle,
+    give_only_for_prompts, insert_version, lock_lessons, mark_carries_read, mark_questions_shown,
+    open_questions, settle,
 };
 
 pub const MIN_WAITING: i64 = 20;
@@ -63,6 +64,7 @@ struct LessonRow {
     rewordings: i64,
     replaces: Option<i64>,
     replaced_text: Option<String>,
+    in_rules_file: bool,
 }
 
 impl LessonRow {
@@ -89,6 +91,7 @@ impl LessonRow {
             active: self.active,
             own: self.own,
             rewordings: self.rewordings,
+            in_rules_file: self.in_rules_file,
         }
     }
 }

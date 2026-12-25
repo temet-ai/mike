@@ -60,12 +60,13 @@ pub struct Lesson {
     pub own: bool,
     pub counts: Counts,
     pub rewordings: i64,
+    pub in_rules_file: bool,
     pub replaces: Option<Replaced>,
     pub last: Option<LessonEntry>,
 }
 
 impl Lesson {
-    pub fn may_be_reworded(&self) -> Result<(), &'static str> {
+    fn fits_few_sessions(&self) -> Result<(), &'static str> {
         if !self.active {
             Err("it is no longer in use")
         } else if !self.own {
@@ -76,11 +77,42 @@ impl Lesson {
             Err("fewer than 10 sessions were judged")
         } else if self.counts.used * 10 > self.counts.judged {
             Err("more than 10% of its sessions used it")
+        } else {
+            Ok(())
+        }
+    }
+
+    pub fn may_be_reworded(&self) -> Result<(), &'static str> {
+        self.fits_few_sessions()?;
+        if self.in_rules_file {
+            Err("every session reads it in the rules file")
         } else if self.rewordings >= MAX_REWORDINGS {
             Err("reviews reworded it twice in a row already")
         } else {
             Ok(())
         }
+    }
+
+    pub fn may_leave_rules_file(&self) -> Result<(), &'static str> {
+        if self.in_rules_file {
+            self.fits_few_sessions()
+        } else {
+            Err("it is no longer in the rules file")
+        }
+    }
+
+    fn allowed(&self) -> String {
+        if self.in_rules_file {
+            let read = "every session reads it in the rules file";
+            return self.may_leave_rules_file().map_or_else(
+                |why| format!("{read}, and it may not be taken out: {why}"),
+                |()| format!("{read}; reword takes it out"),
+            );
+        }
+        self.may_be_reworded().map_or_else(
+            |why| format!("may not be reworded: {why}"),
+            |()| "may be reworded".to_owned(),
+        )
     }
 
     fn settled(&self, verdicts: &[&Verdict]) -> bool {
@@ -218,11 +250,12 @@ fn lesson_block(lesson: &Lesson, verdicts: &[&Verdict]) -> String {
         lesson.revision,
         shortened(&lesson.text, LESSON_CHARS)
     );
-    let allowed = match lesson.may_be_reworded() {
-        Ok(()) => "may be reworded".to_owned(),
-        Err(why) => format!("may not be reworded: {why}"),
-    };
-    let _ = writeln!(out, "14 days, by session: {}; {allowed}", lesson.counts);
+    let _ = writeln!(
+        out,
+        "14 days, by session: {}; {}",
+        lesson.counts,
+        lesson.allowed()
+    );
     if let Some(old) = &lesson.replaces {
         let then = old
             .counts

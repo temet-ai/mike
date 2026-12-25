@@ -49,23 +49,6 @@ impl TurnOrigin {
             | Self::AgentLabelSidecar => false,
         }
     }
-
-    pub fn resends_the_session_tool_list(&self) -> bool {
-        match self {
-            Self::Primary
-            | Self::PrimaryFirst
-            | Self::Subagent
-            | Self::WorkflowSubagent
-            | Self::CountTokensSidecar
-            | Self::NextInputSuggestionSidecar => true,
-            Self::TitleSidecar
-            | Self::AdvisorSidecar
-            | Self::QuotaProbe
-            | Self::MonitorSidecar
-            | Self::WebFetchSidecar
-            | Self::AgentLabelSidecar => false,
-        }
-    }
 }
 
 #[cfg(test)]
