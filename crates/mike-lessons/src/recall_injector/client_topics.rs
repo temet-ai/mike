@@ -1,18 +1,49 @@
 use std::collections::BTreeSet;
 
+use serde::Deserialize;
+use serde_json::value::RawValue;
+
 use super::topic_line::{entry_in, topic_of};
+use crate::lesson_delivery::held::find;
 use crate::wire::system_reminder::{CLOSE, OPEN_PREFIX, Producer};
 
 pub const SINGULAR_LINE: &str = "Project memory topic relevant here: ";
 pub const PLURAL_LINE: &str = "Project memory topics relevant here: ";
+const MARKER: &str = "Project memory topic";
+const HOOK_CONTEXT: &str = "hook additional context: ";
 const JOIN: &str = ", ";
 
-fn note_opens() -> [String; 2] {
-    let source = Producer::MemoryNote.source();
-    [
-        format!("{OPEN_PREFIX} source=\\\"{source}\\\""),
-        format!("{OPEN_PREFIX} source=\"{source}\""),
-    ]
+#[derive(Deserialize)]
+struct Conversation<'a> {
+    #[serde(borrow, default)]
+    messages: Vec<Message<'a>>,
+}
+
+#[derive(Deserialize)]
+struct Message<'a> {
+    role: &'a str,
+    #[serde(borrow)]
+    content: &'a RawValue,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Content {
+    Text(String),
+    Blocks(Vec<Block>),
+}
+
+#[derive(Deserialize)]
+struct Block {
+    #[serde(rename = "type")]
+    kind: String,
+    text: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Place {
+    User,
+    System,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -38,40 +69,98 @@ pub struct CarriedTopic {
 }
 
 pub fn topics_of(original: &[u8], known_topics: &BTreeSet<String>) -> Vec<CarriedTopic> {
-    let body = String::from_utf8_lossy(original);
     let mut found: Vec<CarriedTopic> = Vec::new();
-    for (start, plural) in line_starts(&body) {
-        let prefix = if plural { PLURAL_LINE } else { SINGULAR_LINE };
-        let rest = &body[start + prefix.len()..];
-        let list = if plural {
-            list_text(rest).to_owned()
-        } else {
-            entry_in(escaped_line(rest)).map_or_else(|| list_text(rest).to_owned(), unescaped)
-        };
-        let in_note = inside_memory_note(&body[..start]);
-        let route = match (plural, in_note) {
-            (true, true) => TopicRoute::Mod,
-            (false, true) => continue,
-            (_, false) => TopicRoute::Tether,
-        };
-        let names = if plural {
-            only_split(&list, known_topics)
-        } else {
-            let topic = topic_of(&list);
-            known_topics.contains(topic).then(|| vec![topic.to_owned()])
-        };
-        let text = format!("{prefix}{list}.");
-        for topic in names.unwrap_or_default() {
-            if !found.iter().any(|t| t.topic == topic && t.route == route) {
-                found.push(CarriedTopic {
-                    topic,
-                    route,
-                    text: text.clone(),
-                });
+    for (place, text) in client_texts(original) {
+        for (start, plural) in line_starts(&text) {
+            if !added_by_a_client(place, &text[..start]) {
+                continue;
+            }
+            for carried in carried_at(&text, (start, plural), known_topics) {
+                if !found
+                    .iter()
+                    .any(|t| t.topic == carried.topic && t.route == carried.route)
+                {
+                    found.push(carried);
+                }
             }
         }
     }
     found
+}
+
+fn client_texts(original: &[u8]) -> Vec<(Place, String)> {
+    if find(original, MARKER.as_bytes()).is_none() {
+        return Vec::new();
+    }
+    let Ok(conversation) = serde_json::from_slice::<Conversation<'_>>(original) else {
+        return Vec::new();
+    };
+    let mut texts = Vec::new();
+    for message in conversation.messages {
+        let place = match message.role {
+            "user" => Place::User,
+            "system" => Place::System,
+            _ => continue,
+        };
+        if !message.content.get().contains(MARKER) {
+            continue;
+        }
+        match serde_json::from_str::<Content>(message.content.get()) {
+            Ok(Content::Text(text)) => texts.push((place, text)),
+            Ok(Content::Blocks(blocks)) => texts.extend(
+                blocks
+                    .into_iter()
+                    .filter(|block| block.kind == "text")
+                    .filter_map(|block| Some((place, block.text?))),
+            ),
+            Err(_) => {}
+        }
+    }
+    texts
+}
+
+fn added_by_a_client(place: Place, before: &str) -> bool {
+    let starts_a_line =
+        before.is_empty() || before.ends_with('\n') || before.ends_with(HOOK_CONTEXT);
+    let in_reminder = before.matches(OPEN_PREFIX).count() > before.matches(CLOSE).count();
+    starts_a_line && (place == Place::System || in_reminder)
+}
+
+fn carried_at(
+    text: &str,
+    (start, plural): (usize, bool),
+    known_topics: &BTreeSet<String>,
+) -> Vec<CarriedTopic> {
+    let prefix = if plural { PLURAL_LINE } else { SINGULAR_LINE };
+    let line = text[start + prefix.len()..]
+        .lines()
+        .next()
+        .unwrap_or_default();
+    let list = if plural {
+        list_text(line)
+    } else {
+        entry_in(line).unwrap_or_else(|| list_text(line))
+    };
+    let route = match (plural, inside_memory_note(&text[..start])) {
+        (true, true) => TopicRoute::Mod,
+        (false, true) => return Vec::new(),
+        (_, false) => TopicRoute::Tether,
+    };
+    let names = if plural {
+        only_split(list, known_topics)
+    } else {
+        let topic = topic_of(list);
+        known_topics.contains(topic).then(|| vec![topic.to_owned()])
+    };
+    names
+        .unwrap_or_default()
+        .into_iter()
+        .map(|topic| CarriedTopic {
+            topic,
+            route,
+            text: format!("{prefix}{list}."),
+        })
+        .collect()
 }
 
 pub fn proxy_note_entries(injected: &str) -> Vec<String> {
@@ -79,7 +168,7 @@ pub fn proxy_note_entries(injected: &str) -> Vec<String> {
     for (start, _) in injected.match_indices(SINGULAR_LINE) {
         let rest = &injected[start + SINGULAR_LINE.len()..];
         let line = rest.lines().next().unwrap_or_default();
-        let entry = entry_in(line).unwrap_or_else(|| list_text(rest));
+        let entry = entry_in(line).unwrap_or_else(|| list_text(line));
         if !entry.is_empty() && !entries.iter().any(|known| known == entry) {
             entries.push(entry.to_owned());
         }
@@ -97,50 +186,16 @@ fn line_starts(body: &str) -> Vec<(usize, bool)> {
     starts
 }
 
-fn escaped_line(rest: &str) -> &str {
-    let bytes = rest.as_bytes();
-    let mut at = 0;
-    while let Some(byte) = bytes.get(at) {
-        match byte {
-            b'\n' | b'"' => break,
-            b'\\' if bytes.get(at + 1) == Some(&b'n') => break,
-            b'\\' => at += 2,
-            _ => at += 1,
-        }
-    }
-    rest.get(..at).unwrap_or(rest)
-}
-
-fn unescaped(text: &str) -> String {
-    serde_json::from_str(&format!("\"{text}\"")).unwrap_or_else(|_| text.to_owned())
-}
-
-fn list_text(rest: &str) -> &str {
-    let end = [
-        rest.find("\\n"),
-        rest.find('\n'),
-        rest.find('"'),
-        rest.find('<'),
-    ]
-    .into_iter()
-    .flatten()
-    .min()
-    .unwrap_or(rest.len());
-    rest[..end]
-        .trim_end()
-        .strip_suffix('.')
-        .unwrap_or(&rest[..end])
+fn list_text(line: &str) -> &str {
+    let listed = line.split('<').next().unwrap_or_default().trim_end();
+    listed.strip_suffix('.').unwrap_or(listed)
 }
 
 fn inside_memory_note(before: &str) -> bool {
-    let opened = note_opens()
-        .iter()
-        .filter_map(|open| before.rfind(open.as_str()))
-        .max();
-    let Some(opened) = opened else {
-        return false;
-    };
-    !before[opened..].contains(CLOSE)
+    let open = format!("{OPEN_PREFIX} source=\"{}\"", Producer::MemoryNote.source());
+    before
+        .rfind(&open)
+        .is_some_and(|opened| !before[opened..].contains(CLOSE))
 }
 
 fn only_split(list: &str, known: &BTreeSet<String>) -> Option<Vec<String>> {
