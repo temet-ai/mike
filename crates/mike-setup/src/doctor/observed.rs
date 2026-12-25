@@ -144,6 +144,13 @@ pub(crate) struct ConnectionFacts {
     pub(crate) route: Option<Route>,
     pub(crate) function_name: Option<String>,
     pub(crate) shells: Vec<ShellFacts>,
+    pub(crate) mods: ModFacts,
+}
+
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ModFacts {
+    pub(crate) listed: usize,
+    pub(crate) missing: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
