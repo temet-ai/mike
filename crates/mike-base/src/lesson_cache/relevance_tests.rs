@@ -1,4 +1,5 @@
 use super::*;
+use crate::lesson_cache::LessonAudience;
 use crate::lesson_cache::marks::LessonOutcome;
 
 fn op<'q>(session: &'q str, query: &'q str, limit: usize) -> Ask<'q> {

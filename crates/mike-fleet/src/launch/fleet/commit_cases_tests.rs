@@ -389,14 +389,14 @@ async fn commit_with_the_record(
 }
 
 #[tokio::test]
-async fn a_commit_with_no_paths_excludes_foreign_recorded_paths_when_the_record_is_on()
+async fn a_commit_with_no_paths_takes_the_tasks_unrecorded_file_and_leaves_a_foreign_one_out()
 -> anyhow::Result<()> {
     let Some(report) = commit_with_the_record(true).await? else {
         return Ok(());
     };
     assert_eq!(report.refused, None, "{report:?}");
     assert_eq!(report.paths_from, "record");
-    assert_eq!(report.paths, vec!["mine/a.txt"]);
+    assert_eq!(report.paths, vec!["mine/a.txt", "mine/unrecorded.txt"]);
     assert!(
         report
             .warnings

@@ -3,9 +3,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde_json::{Value, json};
 
-use super::prompt::Answer;
+use super::prompt::{Answer, valid};
 use super::span_text::{Shown, shown_turns, tool_lines};
-use super::{JudgeError, Judgment, Purpose, SupplyJudge, topic_use};
+use super::{JudgeError, Judgment, Purpose, SupplyJudge, second, topic_use};
 use crate::lesson_situation::{AFTERWARDS, MET_AT};
 use crate::llm::decisions::env::{head_chars, tail_chars};
 use crate::llm::decisions::operator_text::typed_by_operator;
@@ -289,6 +289,7 @@ pub struct JevJudge<'a, J> {
     tripped: AtomicBool,
     inner_refused: AtomicBool,
     last_was_jev: AtomicBool,
+    checked: second::Share,
 }
 
 impl<'a, J: SupplyJudge> JevJudge<'a, J> {
@@ -300,7 +301,13 @@ impl<'a, J: SupplyJudge> JevJudge<'a, J> {
             tripped: AtomicBool::new(false),
             inner_refused: AtomicBool::new(false),
             last_was_jev: AtomicBool::new(false),
+            checked: second::Share::NONE,
         }
+    }
+
+    pub fn checking(mut self, checked: second::Share) -> Self {
+        self.checked = checked;
+        self
     }
 
     async fn ask_inner(
@@ -321,7 +328,7 @@ impl<'a, J: SupplyJudge> JevJudge<'a, J> {
         outcome
     }
 
-    async fn ask(&self, item: &PendingVerdict, purpose: Purpose) -> Outcome {
+    async fn ask(&self, item: &PendingVerdict, purpose: Purpose) -> (Option<i64>, Outcome) {
         let asked = self
             .decider
             .clone()
@@ -364,13 +371,26 @@ impl<'a, J: SupplyJudge> JevJudge<'a, J> {
                 applied,
             )
             .await;
-        if !self.decider.applies() {
-            return Outcome::Model;
-        }
-        match composed {
+        let outcome = match composed {
+            _ if !self.decider.applies() => Outcome::Model,
             Some(Composed::Decided(answer, _)) => Outcome::Answer(answer),
             Some(Composed::Unsure) => Outcome::Unsure,
             None => Outcome::Model,
+        };
+        (asked.record_id, outcome)
+    }
+
+    async fn checked(&self, item: &PendingVerdict, user: &str, purpose: Purpose) -> Option<Answer> {
+        if purpose != Purpose::Live || !self.checked.takes(item) {
+            return None;
+        }
+        match self.ask_inner(item, user, purpose).await {
+            Ok(Judgment::Label(answer)) if valid(&answer) => Some(answer),
+            Ok(_) => None,
+            Err(error) => {
+                tracing::debug!(%error, item = item.item_id, "supply_verdict: no second answer; Jev's stands");
+                None
+            }
         }
     }
 }
@@ -419,7 +439,16 @@ impl<J: SupplyJudge + Sync> SupplyJudge for JevJudge<'_, J> {
         if self.tripped.load(Ordering::Relaxed) {
             return self.inner.judge(item, user, purpose).await;
         }
-        match self.ask(item, purpose).await {
+        let (record, outcome) = self.ask(item, purpose).await;
+        if !matches!(outcome, Outcome::Model)
+            && let Some(second) = self.checked(item, user, purpose).await
+        {
+            if let (Some(record), Outcome::Answer(jev)) = (record, &outcome) {
+                second::label(self.decider.persist(), record, jev, &second, item).await;
+            }
+            return Ok(Judgment::Label(second));
+        }
+        match outcome {
             Outcome::Answer(answer) => {
                 self.last_was_jev.store(true, Ordering::Relaxed);
                 Ok(Judgment::Label(answer))

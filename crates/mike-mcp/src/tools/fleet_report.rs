@@ -48,7 +48,7 @@ fn typed_report_fields() -> Vec<(&'static str, Value)> {
                 "properties": {
                     "command": text("The command you ran."),
                     "exit": {"type": "integer", "description": "Its exit code."},
-                    "output_ref": text("Where its output is kept: a file path or note id.")
+                    "output_ref": text("Where its output is kept: `receipt <id>` for a fleet_check, whose result the judge then reads, else a file path or note id, which the judge does not open.")
                 },
                 "required": ["command", "exit", "output_ref"],
                 "additionalProperties": false
@@ -141,8 +141,10 @@ fn report_tool() -> Tool {
              mike runs the task's declared floor at that commit, writes a \
              `report` note in your notebook with what it finds itself: the commit, the \
              check's verdict at that commit, whether the check ran after your last change and \
-             the brief version you read; and tells the judge the floor result and your \
-             evidence paths, never your own words about the work. Also refused, naming the \
+             the brief version you read; and gives the judge the floor result, the diffs of \
+             your task's commits, the typed fields with the end of the newest Bash run of the \
+             exercised command, and up to four checks cited as `receipt <id>` in `output_ref` or \
+             `unestablished`, never your summary, `look_at` or evidence files. Also refused, naming the \
              problem, when your session does not hold the task, a criterion is not the \
              task's, or `slice` is empty. Returns `{report: {note, task, slice, criteria, commit, check, \
              checked_after_last_change, brief_version, evidence, told_acceptance, \

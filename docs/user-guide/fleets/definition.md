@@ -23,7 +23,7 @@ The definition lives in mike's database, and Claude reads and changes it with th
 ## Outcomes the judge can check
 
 Each criterion has the text you asked for and a check: what someone would look at to know it is
-true. The judge decides from the commit's diff, the command the worker ran and this check, so
+true. The judge decides from the diffs of the task's commits, the command the worker ran and this check, so
 a check that names something you can observe gets a fair verdict, and a vague one does not.
 
 | Weak | Better |

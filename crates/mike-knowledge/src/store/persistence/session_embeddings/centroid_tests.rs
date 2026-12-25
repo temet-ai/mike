@@ -90,3 +90,61 @@ async fn nearest_sessions_by_centroid_compares_the_mean_of_the_turn_chunks() -> 
     assert!((found[1].similarity - expected).abs() < 1e-3, "{found:?}");
     db.cleanup().await
 }
+
+#[tokio::test]
+async fn thread_vectors_migration_drops_the_columns_and_clears_only_centroids_of_the_rollout()
+-> anyhow::Result<()> {
+    let Some(server) = TestDb::bootstrap().await? else {
+        return Ok(());
+    };
+    let db = server.acquire_isolated().await?;
+    let persist = db.persist().await?;
+    let pool = persist.pool();
+    let left: Vec<String> = sqlx::query_scalar(
+        "SELECT table_name || '.' || column_name FROM information_schema.columns
+          WHERE table_schema = 'work' AND table_name IN ('thread_state', 'thread_acceptance_criteria')
+            AND column_name IN ('embedding', 'embedding_model', 'embedded_at')",
+    )
+    .fetch_all(pool)
+    .await?;
+    assert_eq!(left, Vec::<String>::new());
+
+    let project = seed_project(pool, "/centroid/rollout").await?;
+    let before = session(&persist, project, 0.0, &[10.0]).await?;
+    let during = session(&persist, project, 0.0, &[20.0]).await?;
+    sqlx::query(
+        "UPDATE memory.session_embeddings e
+            SET embedded_at = m.installed_on
+                + CASE WHEN e.session_id = $1 THEN interval '-1 hour' ELSE interval '1 hour' END
+           FROM public._sqlx_migrations m WHERE m.version = 20261231228000",
+    )
+    .bind(before)
+    .execute(pool)
+    .await?;
+    // mike-keep: rust-sql-from-string include_str! puts the migration file in at compile time, and raw_sql is needed because it holds several statements
+    sqlx::raw_sql(include_str!(
+        "../../../../../mike-base/src/store/persistence/migrations/20261231229400_thread_tables_hold_no_vectors.sql"
+    ))
+    .execute(pool)
+    .await?;
+    let kept: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT session_id FROM memory.session_embeddings WHERE centroid IS NOT NULL",
+    )
+    .fetch_all(pool)
+    .await?;
+    assert_eq!(kept, [before]);
+
+    let filled = persist
+        .knowledge()
+        .fill_session_centroids(MODEL, 500)
+        .await?;
+    assert_eq!(filled, 1);
+    let missing: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT session_id FROM memory.session_embeddings WHERE centroid IS NULL AND session_id = $1",
+    )
+    .bind(during)
+    .fetch_all(pool)
+    .await?;
+    assert_eq!(missing, Vec::<Uuid>::new());
+    db.cleanup().await
+}

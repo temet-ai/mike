@@ -39,8 +39,4 @@ impl SessionView {
     pub fn quiet_for(&self, now: DateTime<Utc>) -> Option<chrono::Duration> {
         self.last_active_at.map(|at| now - at)
     }
-
-    pub fn kind_ranked_above(&self, rank: u8) -> bool {
-        self.kind_rule.is_some_and(|rule| rule.rank() > rank)
-    }
 }

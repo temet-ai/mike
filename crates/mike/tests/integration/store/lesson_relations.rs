@@ -204,7 +204,11 @@ async fn confirmed_supersedes_excludes_only_the_older_lesson_from_injection() ->
     Ok(())
 }
 
-async fn lesson(handle: &PersistHandle, project_id: i64, text: &str) -> anyhow::Result<i64> {
+pub(super) async fn lesson(
+    handle: &PersistHandle,
+    project_id: i64,
+    text: &str,
+) -> anyhow::Result<i64> {
     Ok(handle
         .lessons()
         .create_lesson_with_topic(NewLessonWrite {
@@ -221,7 +225,7 @@ async fn lesson(handle: &PersistHandle, project_id: i64, text: &str) -> anyhow::
         .id)
 }
 
-async fn supply_in_sessions(
+pub(super) async fn supply_in_sessions(
     pool: &sqlx::PgPool,
     project_id: i64,
     lesson_id: i64,
@@ -253,7 +257,7 @@ async fn supply_in_sessions(
     Ok(())
 }
 
-async fn retired(
+pub(super) async fn retired(
     pool: &sqlx::PgPool,
     lesson_id: i64,
 ) -> anyhow::Result<(Option<String>, Option<String>, Option<i64>)> {

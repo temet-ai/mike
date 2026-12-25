@@ -424,20 +424,6 @@ sync_service_sidecar() {
     return 1
 }
 
-# The installed service serves the web UI embedded in its binary, which is compiled from
-# frontend/build. This script does not rebuild that folder, so say when it predates the newest
-# frontend commit: the deploy would put an older web UI live.
-warn_if_web_ui_is_stale() {
-    local built changed
-    built="$(date -r "${PROJECT_ROOT}/frontend/build/index.html" +%s 2>/dev/null || echo 0)"
-    changed="$(git -C "${PROJECT_ROOT}" log -1 --format=%ct -- frontend/src frontend/static \
-        ':(exclude,glob)frontend/src/**/*.stories.*' ':(exclude,glob)frontend/src/**/*.test.*' 2>/dev/null || true)"
-    if (( built < ${changed:-0} )); then
-        echo "==> WARNING: frontend/build is older than the newest frontend commit, so this deploy" >&2
-        echo "    carries an older web UI. Run 'make spa' and deploy again to bring it up to date." >&2
-    fi
-}
-
 # Put binary $1 where the service runs it. The copy is made beside it and renamed over it, so
 # the running process keeps its own inode (cp over a running binary SIGKILLs it on macOS) and
 # SERVICE_BIN is never missing. 0 = replaced, 1 = nothing changed.
@@ -470,7 +456,6 @@ restart_service_and_wait() {
 cutover_via_service() {
     local service_log
     service_log="$(managed_service_log || true)"
-    warn_if_web_ui_is_stale
     echo "==> Cutover: replacing ${SERVICE_BIN} and restarting ${SERVICE_ID}"
     if ! install_service_binary "${STAGED_BIN}"; then
         echo "==> Could not write ${SERVICE_BIN} — the service was not touched." >&2

@@ -1,7 +1,8 @@
 use serde_json::json;
 
 use super::LESSONS_HEADING;
-use super::held::{find, tag_at};
+use super::held::tag_at;
+use crate::client_text::client_texts;
 use crate::wire::manifest::{ManifestBuilder, UnchangedStage};
 
 pub const MOD_LESSONS_STAGE: &str = "mod_lessons";
@@ -19,66 +20,40 @@ pub fn mod_lesson_ids(body: &[u8]) -> Vec<i64> {
 }
 
 pub fn tether_line_ids(body: &[u8]) -> Vec<i64> {
-    let prefix = TETHER_LESSON_PREFIX.as_bytes();
     let mut ids = Vec::new();
-    let mut from = 0;
-    while let Some(offset) = find(body.get(from..).unwrap_or_default(), prefix) {
-        let tag_start = from + offset + prefix.len();
-        from = tag_start;
-        if let Some((id, _)) = tag_at(body, tag_start)
-            && !ids.contains(&id)
-        {
-            ids.push(id);
+    for text in client_texts(body, TETHER_LESSON_PREFIX) {
+        for line in text.lines_after(TETHER_LESSON_PREFIX) {
+            add_tag(line, &mut ids);
         }
     }
     ids
 }
 
 pub fn heading_block_ids(body: &[u8]) -> Vec<i64> {
-    let heading = LESSONS_HEADING.as_bytes();
     let mut ids = Vec::new();
-    let mut from = 0;
-    while let Some(offset) = find(body.get(from..).unwrap_or_default(), heading) {
-        let after_heading = from + offset + heading.len();
-        from = after_heading;
-        let mut line = line_start_at(body, after_heading);
-        while let Some(start) = line {
-            let Some((id, end)) = tag_at(body, start) else {
-                break;
+    for text in client_texts(body, LESSONS_HEADING) {
+        for block in text.lines_after(LESSONS_HEADING) {
+            let Some(lines) = block.strip_prefix('\n') else {
+                continue;
             };
-            if !ids.contains(&id) {
-                ids.push(id);
+            for line in lines.lines() {
+                if !add_tag(line, &mut ids) {
+                    break;
+                }
             }
-            line = next_line_start(body, end);
         }
     }
     ids
 }
 
-pub(super) fn line_start_at(body: &[u8], at: usize) -> Option<usize> {
-    match (body.get(at), body.get(at + 1)) {
-        (Some(b'\\'), Some(b'n')) => Some(at + 2),
-        (Some(b'\n'), _) => Some(at + 1),
-        _ => None,
+fn add_tag(line: &str, ids: &mut Vec<i64>) -> bool {
+    let Some((id, _)) = tag_at(line.as_bytes(), 0) else {
+        return false;
+    };
+    if !ids.contains(&id) {
+        ids.push(id);
     }
-}
-
-pub(super) fn next_line_start(body: &[u8], from: usize) -> Option<usize> {
-    let mut at = from;
-    while let Some(byte) = body.get(at) {
-        match byte {
-            b'\\' => {
-                if body.get(at + 1) == Some(&b'n') {
-                    return Some(at + 2);
-                }
-                at += 2;
-            }
-            b'\n' => return Some(at + 1),
-            b'"' => return None,
-            _ => at += 1,
-        }
-    }
-    None
+    true
 }
 
 pub fn label_mod_lessons(body: &[u8], manifest: &mut ManifestBuilder) -> Vec<i64> {

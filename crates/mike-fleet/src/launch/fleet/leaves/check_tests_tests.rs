@@ -1,5 +1,5 @@
 use super::check_tests::{candidate_files, names_in, test_names};
-use super::report_judge::patch_of;
+use super::task_diff::patch_of;
 
 #[test]
 fn candidate_files_take_test_files_from_the_command_and_the_changed_tests() {
@@ -61,7 +61,7 @@ async fn a_reported_commit_that_reads_as_an_option_gives_nothing_and_writes_noth
     let commit = format!("--output={}/written", dir.path().display());
     let repo = repo.to_string_lossy();
 
-    assert_eq!(patch_of(&repo, &commit).await, "");
+    assert_eq!(patch_of(&repo, &commit, 100).await, "");
     assert!(
         test_names(&repo, &commit, &["lib.rs".to_owned()])
             .await

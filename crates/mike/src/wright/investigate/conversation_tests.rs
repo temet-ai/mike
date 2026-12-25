@@ -346,4 +346,19 @@ fn the_last_request_is_read_from_the_conversation() {
         Some(("m2", 437))
     );
     assert_eq!(last_request("{}\n"), None);
+    let two_passes = json!({
+        "timestamp": "2026-12-25T17:04:16Z",
+        "message": {"model": "m", "usage": {
+            "input_tokens": 4, "cache_read_input_tokens": 798_365, "output_tokens": 1_092,
+            "iterations": [
+                {"type": "message", "input_tokens": 2, "cache_read_input_tokens": 392_941, "output_tokens": 237},
+                {"type": "message", "input_tokens": 2, "cache_read_input_tokens": 405_424, "output_tokens": 855},
+            ],
+        }},
+    });
+    assert_eq!(
+        last_request(&two_passes.to_string()).map(|last| last.context_tokens),
+        Some(406_281),
+        "the context is the last pass, not the sum of both"
+    );
 }

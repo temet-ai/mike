@@ -21,7 +21,8 @@ mike checks the project without seeing anyone's unfinished edits.
 A worker commits with the `fleet_commit` tool, or `mike fleet commit -m "<message>"` in its
 pane. It:
 
-1. takes the changed files its task owns, leaving out files another task owns;
+1. takes every changed file its task owns, and names in a warning the changed files it leaves out,
+   such as those another task owns;
 2. builds the commit in a private index, so nothing else staged in the folder gets into it;
 3. runs the repository's `.git/hooks/pre-commit` against that index, when the repository has one;
 4. adds a `Fleet-Seat` line to the message naming the session that made the commit;
@@ -39,8 +40,8 @@ them in first, and stops if the merge would touch a file another session has not
 ### Verify what was committed and tested
 
 Inspect the `fleet_commit` response's paths, `paths_from` and warnings, then compare
-with the files your task actually changed. `paths_from: "record"` identifies the
-selection source, not proof that every required file was included. Read the resulting
+with the files your task actually changed. A changed file that belongs to no task, and whose
+author mike could not tell, is left out and named in a warning; commit it by naming it. Read the resulting
 commit without changing the shared checkout:
 
 ```sh
@@ -48,11 +49,8 @@ git show --stat --oneline <commit-sha>
 git show <commit-sha>:<path>
 ```
 
-If an owned file is missing, coordinate a follow-up through `fleet_commit`; do not
-stage everyone else's edits or treat the shared folder's successful build as proof
-that the commit compiles. [Issue #423](https://github.com/temet-ai/mike/issues/423)
-reports an omitted file; it remained open when source `0ad4acd5` was checked. This
-is a verification step, not a claim that automatic omission detection is fixed.
+If a file is missing, commit it with a second `fleet_commit` that names it; do not stage everyone
+else's edits or treat the shared folder's successful build as proof that the commit compiles.
 
 Use `Refs #<issue>` in fleet commit messages. Mike rewrites closing keywords such as
 `Fixes` and `Closes` to `Refs`, leaving issue closure to the acceptance workflow. If a

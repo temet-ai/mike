@@ -11,23 +11,15 @@
 		type DecisionPointRow,
 		type DecisionsCalibration
 	} from '$lib/api/decisions';
-	import { groupByArea } from '$lib/decisions/areas';
-	import {
-		NO_VALUE,
-		failOpenPercent,
-		formatMs,
-		formatSpend,
-		groupTotals,
-		hasHistory,
-		matchesFilter,
-		rightCell,
-		rowLabel
-	} from '$lib/decisions/calibration';
+	import { ENDED_AREA, groupByArea } from '$lib/decisions/areas';
+	import { formatSpend, hasHistory, matchesFilter, rowLabel } from '$lib/decisions/calibration';
+	import { checkedRows, weekHeading, weekTip } from '$lib/decisions/weekly';
 	import FilteredEmptyState from '$lib/components/shared/FilteredEmptyState.svelte';
 	import LoadErrorBanner from '$lib/components/shared/LoadErrorBanner.svelte';
 	import SearchField from '$lib/components/shared/SearchField.svelte';
 	import Tooltip from '$lib/components/shared/Tooltip.svelte';
-	import { Select, type SelectOption } from '$lib/components/ui/select';
+	import { RateCell } from '$lib/components/ui/rate-cell';
+	import DecisionPointDetail from './DecisionPointDetail.svelte';
 	import SettingsSection from './SettingsSection.svelte';
 
 	interface Props {
@@ -50,72 +42,37 @@
 		now = Date.now()
 	}: Props = $props();
 
-	const MODE_OPTIONS: SelectOption[] = [
-		{ value: 'on', label: 'on' },
-		{ value: 'shadow', label: 'shadow' },
-		{ value: 'off', label: 'off' }
-	];
-
-	const COLUMNS: { key: string; label: string; tip: string; numeric: boolean }[] = [
-		{
-			key: 'point',
-			label: 'Point',
-			tip: 'The point id, for example turn_judge.',
-			numeric: false
-		},
-		{
-			key: 'mode',
-			label: 'Mode',
-			tip: 'A blank cell means on: it acts on the answer. Shadow records it only. Off does not call Jev. Hover or focus a row to change its mode.',
-			numeric: false
-		},
-		{ key: 'calls', label: 'Calls', tip: 'Calls in the window.', numeric: true },
-		{
-			key: 'applied',
-			label: 'Applied',
-			tip: 'Calls whose answer changed what mike did.',
-			numeric: true
-		},
-		{
-			key: 'fail',
-			label: 'Fail-open',
-			tip: 'Share of calls that failed and fell back to the off behaviour.',
-			numeric: true
-		},
-		{
-			key: 'auroc',
-			label: 'AUROC',
-			tip: 'How well the score separates right from wrong outcomes. 0.5 is chance, 1 is perfect.',
-			numeric: true
-		},
-		{
-			key: 'right',
-			label: 'Right',
-			tip: 'Applied answers that the labeller judged right, with a 95% interval.',
-			numeric: true
-		},
-		{ key: 'spend', label: 'Spend', tip: 'Spend in the window.', numeric: true },
-		{
-			key: 'findings',
-			label: 'Findings',
-			tip: 'Problems the review found. Open the row to read them.',
-			numeric: true
-		}
-	];
+	const RIGHT_TIP =
+		'The share that was right, then the number of labels. Under 10 labels it shows the number right out of the total.';
 
 	const collapseStore = getContext<CollapseStore | undefined>(COLLAPSE_STORE_KEY);
-	let localCollapsed = $state<Record<string, boolean>>({});
+	let localCollapsed = $state<Record<string, boolean>>({ [ENDED_AREA.key]: true });
 	let query = $state('');
+	/** Groups closed by hand while a filter is on, for that filter text only. */
+	let closedInFilter = $state<{ query: string; keys: string[] }>({ query: '', keys: [] });
 	let openPoint = $state<string | null>(null);
+
+	collapseStore?.setDefault(groupKey(ENDED_AREA.key), true);
+
+	const filtering = $derived(query.trim() !== '');
+	const closedNow = $derived(closedInFilter.query === query ? closedInFilter.keys : []);
 
 	function groupKey(key: string): string {
 		return `decisions:group:${key}`;
 	}
 	function groupOpen(key: string): boolean {
+		if (filtering) return !closedNow.includes(key);
 		if (collapseStore) return collapseStore.isExpanded(groupKey(key), true);
 		return !(localCollapsed[key] ?? false);
 	}
 	function toggleGroup(key: string): void {
+		if (filtering) {
+			const keys = closedNow.includes(key)
+				? closedNow.filter((k) => k !== key)
+				: [...closedNow, key];
+			closedInFilter = { query, keys };
+			return;
+		}
 		if (collapseStore) {
 			collapseStore.toggle(groupKey(key));
 			return;
@@ -126,38 +83,31 @@
 		openPoint = openPoint === point ? null : point;
 	}
 
-	const filtering = $derived(query.trim() !== '');
 	const rows = $derived(calibration?.points ?? []);
+	const weeks = $derived(calibration?.weeks ?? []);
 	const shown = $derived(rows.filter((r) => matchesFilter(r, query)));
 	const groups = $derived(groupByArea(shown));
 	const layerOff = $derived(calibration !== null && !calibration.layer.on);
-	const showTable = $derived(calibration !== null && (!layerOff || hasHistory(rows)));
+	const showTable = $derived(!layerOff || hasHistory(rows));
 	const lastReview = $derived(
-		calibration?.last_loop_at ? formatRelative(calibration.last_loop_at, now) : 'none yet'
+		calibration?.last_loop_at
+			? `Last review ${formatRelative(calibration.last_loop_at, now)}`
+			: 'No review yet'
 	);
 
-	function isSaving(point: string): boolean {
-		return savingPoints.includes(point);
+	function errorOf(row: DecisionPointRow): string | null {
+		return rowErrors[row.point] ?? null;
 	}
 	function isOpen(row: DecisionPointRow): boolean {
-		return openPoint === row.point || (rowErrors[row.point] ?? null) !== null;
+		return openPoint === row.point || errorOf(row) !== null;
 	}
-	function modeOf(row: DecisionPointRow): DecisionMode {
-		return (row.mode === 'off' || row.mode === 'shadow' ? row.mode : 'on') as DecisionMode;
+	/** Off or shadow, said after the name; a fleet's own mode is not the point's to show. */
+	function modeMark(row: DecisionPointRow): string | null {
+		return modeIsSetting(row) && row.mode !== 'on' ? row.mode : null;
 	}
-	function isOff(row: DecisionPointRow): boolean {
-		return row.mode === 'off';
-	}
-	function modeTip(row: DecisionPointRow): string {
-		return `Set by ${row.mode_source}.`;
-	}
-	/** A count with thousands separators. */
-	function count(value: number): string {
-		return value.toLocaleString('en-GB');
-	}
-
-	function fixed(value: number | null, digits = 2): string {
-		return value === null ? NO_VALUE : value.toFixed(digits);
+	function findingsMark(row: DecisionPointRow): string | null {
+		const n = row.score?.findings.length ?? 0;
+		return n === 0 ? null : `${n} ${n === 1 ? 'finding' : 'findings'}`;
 	}
 </script>
 
@@ -165,30 +115,26 @@
 	{#snippet action()}
 		<SearchField label="Filter decision points" bind:value={query} placeholder="Filter" />
 	{/snippet}
-	{#snippet description()}
-		What Jev answered at each decision point over the last {calibration?.window_days ?? '—'} days, and
-		how often the applied answer was right. Last review: {lastReview}.
-	{/snippet}
 
 	{#if loadError !== null}
 		<div class="dcp-pad">
 			<LoadErrorBanner title="Couldn't load decision points" detail={loadError} {onRetry} />
 		</div>
-	{:else if calibration === null}
+	{:else if calibration?.weeks === undefined}
 		<div class="dcp-skeleton" aria-hidden="true">
 			<div class="dcp-skel" data-motion="wait"></div>
 			<div class="dcp-skel" data-motion="wait"></div>
 			<div class="dcp-skel" data-motion="wait"></div>
 		</div>
 	{:else}
-		{#if calibration.spend}
-			{@const spend = calibration.spend}
-			<div
-				class="dcp-spend"
-				data-slot="decisions-spend"
-				data-reached={spend.reached ? '' : undefined}
-			>
-				<span class="dcp-spend__text">
+		{@const spend = calibration.spend}
+		<div
+			class="dcp-spend"
+			data-slot="decisions-spend"
+			data-reached={spend?.reached ? '' : undefined}
+		>
+			{#if spend}
+				<span>
 					{#if spend.ceiling_usd > 0}
 						Spent today {formatSpend(spend.today_usd)} of ${spend.ceiling_usd.toFixed(2)} ceiling
 					{:else}
@@ -197,18 +143,19 @@
 				</span>
 				{#if spend.reached}
 					<span class="dcp-spend__reached" role="status">
-						Daily ceiling reached: every point is taking its off path until 02:00 SAST.
+						Daily ceiling reached: every point is off until 02:00 SAST.
 					</span>
 				{/if}
-			</div>
-		{/if}
+			{/if}
+			<span class="dcp-spend__review">{lastReview}</span>
+		</div>
 
 		{#if layerOff}
 			<div class="dcp-off" data-slot="decisions-off" role="status">
 				<span class="machine dcp-off__label">Decisions off</span>
 				<span class="dcp-off__reason">{offReason(calibration.layer)}</span>
 				{#if showTable}
-					<span class="dcp-off__note">Earlier calls in the window are shown below.</span>
+					<span class="dcp-off__note">Earlier weeks are shown below.</span>
 				{/if}
 			</div>
 		{/if}
@@ -226,197 +173,134 @@
 					/>
 				</div>
 			{:else}
-				<div class="dcp-scroll" data-dim={layerOff ? '' : undefined}>
-					<div class="dcp-table" role="table" aria-label="Decision points">
-						<div class="dcp-row dcp-head" role="row">
-							{#each COLUMNS as col (col.key)}
-								<span
-									class="dcp-cell dcp-head__cell machine"
-									class:dcp-num={col.numeric}
-									role="columnheader"
-								>
-									<Tooltip text={col.tip}>
-										{#snippet child({ props })}
-											<span class="dcp-tip" {...props}>{col.label}</span>
-										{/snippet}
-									</Tooltip>
-								</span>
+				<div class="dcp-frame">
+					<div
+						class="dcp-scroll"
+						data-slot="decisions-table"
+						data-dim={layerOff ? '' : undefined}
+						style:--weeks={weeks.length}
+					>
+						<div class="dcp-table" role="table" aria-label="Decision points">
+							<div class="dcp-head machine" role="rowgroup">
+								<div class="dcp-grid" role="row">
+									<span class="dcp-head__over" role="columnheader" aria-colspan={weeks.length}>
+										<Tooltip text={RIGHT_TIP}>
+											{#snippet child({ props })}
+												<span class="dcp-tip" {...props}>Right, on labels Jev did not write</span>
+											{/snippet}
+										</Tooltip>
+									</span>
+								</div>
+								<div class="dcp-grid" role="row">
+									<span class="dcp-head__point" role="columnheader">Point</span>
+									{#each weeks as week, i (week)}
+										<span class="dcp-head__week" role="columnheader">
+											<Tooltip text={weekTip(week, i === weeks.length - 1)}>
+												{#snippet child({ props })}
+													<span class="dcp-tip" {...props}>{weekHeading(week)}</span>
+												{/snippet}
+											</Tooltip>
+										</span>
+									{/each}
+								</div>
+							</div>
+
+							{#each groups as group (group.area.key)}
+								{@const open = groupOpen(group.area.key)}
+								<div role="rowgroup">
+									<div role="row">
+										<div role="cell" aria-colspan={weeks.length + 1}>
+											<button
+												type="button"
+												class="dcp-grid dcp-group"
+												data-open={open ? '' : undefined}
+												aria-expanded={open}
+												title="Click to {open ? 'hide' : 'show'} {group.area.label} points"
+												onclick={() => toggleGroup(group.area.key)}
+											>
+												<span class="dcp-group__label machine">{group.area.label}</span>
+												<span class="dcp-group__count">
+													{group.rows.length}
+													{group.rows.length === 1 ? 'point' : 'points'}
+												</span>
+											</button>
+										</div>
+									</div>
+
+									{#if open}
+										{#each group.rows as row (row.point)}
+											{@render pointRow(row)}
+											{#if isOpen(row)}
+												<DecisionPointDetail
+													{row}
+													{weeks}
+													holds={calibration.lesson_holds ?? []}
+													windowDays={calibration.window_days}
+													saving={savingPoints.includes(row.point)}
+													error={errorOf(row)}
+													{onModeChange}
+												/>
+											{/if}
+										{/each}
+									{/if}
+								</div>
 							{/each}
 						</div>
-
-						{#each groups as group (group.area.key)}
-							{@const totals = groupTotals(group.rows)}
-							{@const open = groupOpen(group.area.key)}
-							<div role="rowgroup">
-								<div role="row">
-									<div role="cell">
-										<button
-											type="button"
-											class="dcp-row dcp-group"
-											data-open={open ? '' : undefined}
-											aria-expanded={open}
-											title="Click to {open ? 'hide' : 'show'} {group.area.label} points"
-											onclick={() => toggleGroup(group.area.key)}
-										>
-											<span class="dcp-cell dcp-group__label machine">{group.area.label}</span>
-											<span class="dcp-cell dcp-group__count">{group.rows.length} points</span>
-											<span class="dcp-cell dcp-num">{count(totals.calls)}</span>
-											<span class="dcp-cell"></span>
-											<span class="dcp-cell"></span>
-											<span class="dcp-cell"></span>
-											<span class="dcp-cell"></span>
-											<span class="dcp-cell dcp-num">{formatSpend(totals.spend)}</span>
-											<span class="dcp-cell"></span>
-										</button>
-									</div>
-								</div>
-
-								{#if open}
-									{#each group.rows as row (row.point)}
-										{@const score = row.score}
-										{@const right = rightCell(row)}
-										{@const rowOpen = isOpen(row)}
-										{@const err = rowErrors[row.point] ?? null}
-										<div
-											class="dcp-row dcp-data"
-											class:dcp-row--open={rowOpen}
-											class:dcp-row--off={isOff(row)}
-											role="row"
-											data-point={row.point}
-										>
-											<span class="dcp-cell dcp-point" role="cell">
-												<button
-													type="button"
-													class="dcp-point__btn"
-													aria-expanded={rowOpen}
-													onclick={() => toggleRow(row.point)}
-												>
-													<Tooltip text={row.point}>
-														{#snippet child({ props })}
-															<span class="dcp-point__name" {...props}>{rowLabel(row)}</span>
-														{/snippet}
-													</Tooltip>
-												</button>
-											</span>
-											<span
-												class="dcp-cell dcp-mode"
-												class:dcp-mode--show={err !== null || isSaving(row.point)}
-												role="cell"
-											>
-												{#if modeIsSetting(row)}
-													<!-- Only a row that is not on says its mode; the select shows on hover or focus. -->
-													<span class="dcp-mode__text" aria-hidden="true">
-														{modeOf(row) === 'on' ? '' : modeOf(row)}
-													</span>
-													<Select
-														class="dcp-select"
-														aria-label="{rowLabel(row)} mode"
-														value={modeOf(row)}
-														options={MODE_OPTIONS}
-														disabled={isSaving(row.point)}
-														data-invalid={err !== null ? '' : undefined}
-														onchange={(event) =>
-															onModeChange?.(
-																row.point,
-																(event.currentTarget as HTMLSelectElement).value as DecisionMode
-															)}
-													/>
-												{:else}
-													<Tooltip text={modeTip(row)}>
-														{#snippet child({ props })}
-															<span class="dcp-fleet-mode" {...props}>per fleet</span>
-														{/snippet}
-													</Tooltip>
-												{/if}
-											</span>
-											{#if score === null}
-												<span class="dcp-cell dcp-notrun" role="cell">
-													{isOff(row) ? 'off' : 'not run'}
-												</span>
-											{:else}
-												<span class="dcp-cell dcp-num" role="cell">
-													{count(score.counts.calls)}
-												</span>
-												<span class="dcp-cell dcp-num" role="cell">
-													{count(score.counts.applied_on)}
-												</span>
-												<span class="dcp-cell dcp-num" role="cell">{failOpenPercent(row)}</span>
-												<span class="dcp-cell dcp-num" role="cell">{fixed(score.auroc)}</span>
-												<span class="dcp-cell dcp-num" role="cell">
-													{right.counts}{right.interval === '' ? '' : ` ${right.interval}`}
-												</span>
-												<span class="dcp-cell dcp-num" role="cell">
-													{formatSpend(score.counts.cost_usd)}
-												</span>
-												<span
-													class="dcp-cell dcp-num"
-													class:dcp-findings={score.findings.length > 0}
-													role="cell"
-												>
-													{score.findings.length === 0 ? '' : score.findings.length}
-												</span>
-											{/if}
-										</div>
-
-										{#if rowOpen}
-											<div role="row">
-												<div role="cell" class="dcp-detail" data-point-detail={row.point}>
-													{#if err !== null}
-														<p class="dcp-detail__error" role="alert">
-															Could not save the mode of {rowLabel(row)}: {err}
-														</p>
-													{/if}
-													{#if score === null}
-														<p class="dcp-detail__line">No calls in the window.</p>
-													{:else}
-														<div class="dcp-findings-list">
-															{#each score.findings as finding (finding)}
-																<p class="dcp-finding">{finding}</p>
-															{:else}
-																<p class="dcp-detail__line">No findings</p>
-															{/each}
-														</div>
-														<dl class="dcp-facts">
-															<dt>Latency p50 / p95</dt>
-															<dd>
-																{formatMs(score.counts.latency_p50_ms)} / {formatMs(
-																	score.counts.latency_p95_ms
-																)}
-															</dd>
-															<dt>Labelled in the window</dt>
-															<dd>{count(score.counts.labelled)}</dd>
-															<dt>Labelled in the last 7 days</dt>
-															<dd>{count(score.counts.labelled_last_7d)}</dd>
-															<dt>Labels per day</dt>
-															<dd>{score.labels_per_day.toFixed(1)}</dd>
-															<dt>Labels short of the minimum</dt>
-															<dd>
-																{count(score.labels_short)}{#if score.labels_short > 0}: collect
-																	them now with <code>
-																		mike decisions replay --point {score.counts.point}
-																	</code>{/if}
-															</dd>
-															<dt>Schema errors</dt>
-															<dd>{count(score.counts.schema_errors)}</dd>
-															<dt>Refused</dt>
-															<dd>{count(score.counts.refused)}</dd>
-															<dt>Question refusals</dt>
-															<dd>{count(score.counts.question_refusals)}</dd>
-														</dl>
-													{/if}
-												</div>
-											</div>
-										{/if}
-									{/each}
-								{/if}
-							</div>
-						{/each}
 					</div>
 				</div>
 			{/if}
 		{/if}
 	{/if}
 </SettingsSection>
+
+{#snippet pointRow(row: DecisionPointRow)}
+	{@const lines = checkedRows(row.weekly ?? [], weeks)}
+	{@const mode = modeMark(row)}
+	{@const findings = findingsMark(row)}
+	<!-- The whole block takes the click; the name inside it is the button for keys and screen readers. -->
+	<div
+		class="dcp-data"
+		class:dcp-data--open={isOpen(row)}
+		class:dcp-data--off={mode === 'off'}
+		role="presentation"
+		data-point={row.point}
+		onclick={() => toggleRow(row.point)}
+	>
+		{#each lines.length > 0 ? lines : [null] as line, i (line?.answerer.id ?? '')}
+			<div class="dcp-grid" role="row">
+				<span class="dcp-point" role="rowheader">
+					{#if i === 0}
+						<button type="button" class="dcp-point__btn" aria-expanded={isOpen(row)}>
+							<Tooltip text={row.point}>
+								{#snippet child({ props })}
+									<span class="dcp-point__name" {...props}>{rowLabel(row)}</span>
+								{/snippet}
+							</Tooltip>
+						</button>
+						{#if mode !== null}<span class="dcp-mark">{mode}</span>{/if}
+						{#if findings !== null}
+							<span class="dcp-mark dcp-mark--findings">{findings}</span>
+						{/if}
+					{:else}
+						<span class="sr-only">{rowLabel(row)}</span>
+					{/if}
+					{#if line !== null && lines.length > 1}
+						<span class="dcp-answerer" title={line.answerer.id}>{line.answerer.name}</span>
+					{/if}
+				</span>
+				{#if line === null}
+					<span class="dcp-none" role="cell" aria-colspan={weeks.length}>
+						{mode === 'off' ? '' : 'no calls'}
+					</span>
+				{:else}
+					{#each line.cells as cell, w (weeks[w])}
+						<RateCell {...cell} role="cell" />
+					{/each}
+				{/if}
+			</div>
+		{/each}
+	</div>
+{/snippet}
 
 <style>
 	.dcp-pad {
@@ -439,7 +323,7 @@
 		align-items: baseline;
 		gap: var(--space-2);
 		min-height: var(--control-h);
-		padding: var(--space-2) calc(var(--edge-md) + var(--space-2));
+		padding: var(--space-2) var(--space-3);
 		border-bottom: var(--hairline) solid var(--border-subtle);
 		font-family: var(--font-mono);
 		font-size: var(--text-xs);
@@ -452,13 +336,17 @@
 	.dcp-spend__reached {
 		color: var(--text-1);
 	}
+	.dcp-spend__review {
+		margin-left: auto;
+		color: var(--text-3);
+	}
 	.dcp-off {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: baseline;
 		gap: var(--space-2);
 		min-height: var(--control-h);
-		padding: var(--space-2) calc(var(--edge-md) + var(--space-2));
+		padding: var(--space-2) var(--space-3);
 		border-bottom: var(--hairline) solid var(--border-subtle);
 		background: var(--surface-2);
 	}
@@ -474,198 +362,158 @@
 		font-size: var(--text-xs);
 		color: var(--text-3);
 	}
-	.dcp-scroll {
-		--dcp-cols: minmax(13rem, 1.6fr) 5.5rem 4rem 4rem 5rem 3.75rem 8.5rem 4.5rem 4.5rem;
-		--dcp-fg: var(--text-1);
-		overflow-x: auto;
+	.dcp-frame {
+		container-type: inline-size;
 		min-width: 0;
 	}
+	.dcp-scroll {
+		--dcp-week: 4.5rem;
+		--dcp-cols: minmax(0, 1fr) repeat(var(--weeks), var(--dcp-week));
+		min-width: 0;
+		color: var(--text-1);
+	}
+	@media (min-width: 1500px) {
+		.dcp-scroll {
+			--dcp-week: 6rem;
+		}
+	}
+	/* Scrolling sideways would stop the week header from staying in view, so only a narrow card does. */
+	@container (max-width: 53rem) {
+		.dcp-scroll {
+			overflow-x: auto;
+		}
+		.dcp-table {
+			min-width: 53rem;
+		}
+	}
 	.dcp-scroll[data-dim] {
-		--dcp-fg: var(--text-3);
+		color: var(--text-3);
 	}
-	.dcp-table {
-		min-width: 53rem;
-		font-family: var(--font-mono);
-		font-size: var(--text-xs);
-		font-variant-numeric: tabular-nums;
-		color: var(--dcp-fg);
+	.dcp-scroll[data-dim],
+	.dcp-data--off {
+		--rate-cell-text: var(--text-3);
+		--rate-cell-fill: var(--border-strong);
 	}
-	.dcp-row {
-		box-sizing: border-box;
+	.dcp-grid {
 		display: grid;
 		grid-template-columns: var(--dcp-cols);
 		align-items: center;
-		height: var(--control-h);
-		border: 0;
-		border-bottom: var(--hairline) solid var(--border-subtle);
-		padding: 0;
-		background: transparent;
-		color: inherit;
-		font: inherit;
-		text-align: left;
-		width: 100%;
-	}
-	.dcp-cell {
-		min-width: 0;
-		padding: 0 var(--space-2);
-		white-space: nowrap;
-	}
-	.dcp-num {
-		text-align: right;
 	}
 	.dcp-head {
 		position: sticky;
-		top: 0;
+		/* Under the app's top bar. */
+		top: 44px;
 		z-index: 1;
+		border-bottom: var(--hairline) solid var(--border-subtle);
 		background: var(--surface-2);
 		color: var(--text-2);
-	}
-	.dcp-head__cell {
 		font-size: var(--text-xs);
+	}
+	.dcp-head > .dcp-grid {
+		min-height: var(--space-5);
+	}
+	.dcp-head__over {
+		grid-column: 2 / -1;
+		padding-inline: var(--space-2);
+		color: var(--text-3);
+	}
+	.dcp-head__point {
+		padding-inline: var(--space-3) var(--space-2);
+	}
+	.dcp-head__week {
+		font-variant-numeric: lining-nums;
+		padding-inline: var(--space-2);
+		white-space: nowrap;
 	}
 	.dcp-tip {
 		cursor: help;
 	}
 	.dcp-group {
+		box-sizing: border-box;
+		width: 100%;
+		min-height: var(--control-h);
+		padding: 0;
+		border: 0;
+		border-bottom: var(--hairline) solid var(--border-subtle);
 		background: var(--surface-2);
-		cursor: pointer;
 		color: var(--text-1);
+		font: inherit;
+		text-align: left;
+		cursor: pointer;
 	}
 	.dcp-group:not([data-open]) .dcp-group__label {
 		color: var(--text-3);
 	}
-	.dcp-group:hover {
+	.dcp-group:hover,
+	.dcp-group:not([data-open]):hover .dcp-group__label {
 		color: var(--text-strong);
 	}
-	.dcp-group:focus-visible {
-		outline: 2px solid var(--interactive-focus-ring);
-		outline-offset: -2px;
-	}
-	.dcp-group__label {
-		font-size: var(--text-xs);
-	}
-	.dcp-group__count {
-		color: var(--text-3);
-	}
-	.dcp-data:hover {
-		background: var(--surface-2);
-	}
-	.dcp-row--open,
-	.dcp-row--open:hover {
-		background: var(--funk-cyan-dim);
-	}
-	.dcp-row--off .dcp-point__name,
-	.dcp-row--off .dcp-num {
-		color: var(--text-3);
-	}
-	.dcp-point {
-		font-family: var(--font-body, inherit);
-		font-size: var(--text-sm);
-		padding: 0;
-	}
-	.dcp-point__btn {
-		display: block;
-		width: 100%;
-		height: var(--control-h);
-		padding: 0 var(--space-2);
-		border: 0;
-		background: transparent;
-		color: inherit;
-		font: inherit;
-		text-align: left;
-		cursor: pointer;
-		overflow-wrap: anywhere;
-		white-space: normal;
-		line-height: 1.2;
-	}
+	.dcp-group:focus-visible,
 	.dcp-point__btn:focus-visible {
 		outline: 2px solid var(--interactive-focus-ring);
 		outline-offset: -2px;
 	}
-	.dcp-row--open .dcp-point__name {
-		color: var(--funk-cyan);
+	.dcp-group__label {
+		padding-inline: var(--space-3) var(--space-2);
+		font-size: var(--text-xs);
 	}
-	.dcp-mode {
-		display: grid;
-		align-items: center;
-		padding: 0 var(--space-1);
-	}
-	.dcp-mode > :global(*) {
-		grid-area: 1 / 1;
-	}
-	.dcp-mode__text {
-		padding-inline: calc(var(--edge-sm) + var(--space-1));
-		color: var(--text-1);
-	}
-	.dcp-mode :global(.dcp-select) {
-		width: 100%;
-		opacity: 0;
-	}
-	.dcp-data:hover .dcp-mode :global(.dcp-select),
-	.dcp-data:focus-within .dcp-mode :global(.dcp-select),
-	.dcp-mode--show :global(.dcp-select) {
-		opacity: 1;
-	}
-	.dcp-data:hover .dcp-mode__text,
-	.dcp-data:focus-within .dcp-mode__text,
-	.dcp-mode--show .dcp-mode__text {
-		visibility: hidden;
-	}
-	.dcp-mode :global(.dcp-select .sel__frame:has(select[data-invalid])) {
-		--edge-line: var(--status-danger-border);
-	}
-	.dcp-fleet-mode {
+	.dcp-group__count,
+	.dcp-none {
+		grid-column: 2 / -1;
+		padding-inline: var(--space-2);
 		color: var(--text-3);
-		cursor: help;
-	}
-	.dcp-notrun {
-		grid-column: 3 / -1;
-		color: var(--text-3);
-	}
-	.dcp-findings {
-		color: var(--status-warning-fg);
-	}
-	.dcp-detail {
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-2);
-		padding: var(--space-3) calc(var(--edge-md) + var(--space-2));
-		border-bottom: var(--hairline) solid var(--border-subtle);
-		background: var(--surface-card);
-		font-size: var(--text-sm);
-		overflow-wrap: anywhere;
-	}
-	.dcp-detail__line {
-		margin: 0;
-		color: var(--text-3);
-	}
-	.dcp-detail__error {
-		margin: 0;
-		color: var(--status-danger-fg);
-	}
-	.dcp-findings-list {
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-1);
-	}
-	.dcp-finding {
-		margin: 0;
-		color: var(--status-warning-fg);
-	}
-	.dcp-facts {
-		display: grid;
-		grid-template-columns: minmax(12rem, max-content) minmax(0, 1fr);
-		gap: var(--space-1) var(--space-4);
-		margin: 0;
 		font-family: var(--font-mono);
 		font-size: var(--text-xs);
-		font-variant-numeric: tabular-nums;
 	}
-	.dcp-facts dt {
+	.dcp-data {
+		border-bottom: var(--hairline) solid var(--border-subtle);
+		cursor: pointer;
+	}
+	.dcp-data:hover {
+		background: var(--surface-2);
+	}
+	.dcp-data--open,
+	.dcp-data--open:hover {
+		background: var(--funk-cyan-dim);
+	}
+	.dcp-point {
+		display: flex;
+		align-items: center;
+		gap: var(--space-2);
+		min-width: 0;
+		min-height: var(--control-h);
+		padding-right: var(--space-2);
+		font-size: var(--text-sm);
+	}
+	.dcp-point__btn {
+		flex: 0 1 auto;
+		min-width: 0;
+		min-height: var(--control-h);
+		/* Room for the focus ring after the name, taken back from the gap to the next mark. */
+		margin-right: calc(-1 * var(--space-2));
+		padding: 0 var(--space-2) 0 var(--space-3);
+		border: 0;
+		background: transparent;
+		color: inherit;
+		font: inherit;
+		line-height: 1.2;
+		text-align: left;
+		overflow-wrap: anywhere;
+		cursor: pointer;
+	}
+	.dcp-data--open .dcp-point__name {
+		color: var(--funk-cyan);
+	}
+	.dcp-mark,
+	.dcp-answerer {
+		flex: none;
 		color: var(--text-3);
+		font-size: var(--text-xs);
 	}
-	.dcp-facts dd {
-		margin: 0;
-		color: var(--text-1);
+	.dcp-mark--findings {
+		color: var(--status-warning-fg);
+	}
+	.dcp-answerer {
+		margin-left: auto;
 	}
 </style>

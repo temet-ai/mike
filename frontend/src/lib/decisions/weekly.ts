@@ -1,0 +1,261 @@
+import type {
+	AnswererWeek,
+	DecisionPointRow,
+	LabelWriter,
+	LessonHoldsWeek
+} from '$lib/api/decisions';
+import { formatCount, formatMs } from './calibration';
+
+export interface Answerer {
+	id: string;
+	name: string;
+}
+
+export interface RateFigures {
+	right: number;
+	total: number;
+	asked: boolean;
+	title: string;
+}
+
+/** The cells of one answerer, or of all of them when `answerer` is null. */
+export interface WeekCells<T> {
+	answerer: Answerer | null;
+	cells: T[];
+}
+
+interface LineBase {
+	key: string;
+	label: string;
+	tip?: string;
+}
+
+export type DetailLine =
+	| (LineBase & { kind: 'text'; rows: WeekCells<string>[] })
+	| (LineBase & { kind: 'rate'; rows: WeekCells<RateFigures>[] });
+
+const JEV = 'jev';
+
+const WRITER_LINES: readonly { writer: LabelWriter; label: string; tip?: string }[] = [
+	{ writer: 'operator', label: 'Labels by the operator' },
+	{ writer: 'git', label: 'Labels from git' },
+	{ writer: 'session', label: 'Labels from later in the session' },
+	{ writer: 'code', label: 'Labels by a rule in code' },
+	{ writer: 'claude', label: 'Labels by Claude' },
+	{ writer: 'jev', label: 'Labels by Jev' },
+	{
+		writer: 'mixed',
+		label: 'Labels by several writers',
+		tip: 'From before 25 December 2026. Counted under all labels only.'
+	},
+	{
+		writer: 'unknown',
+		label: 'Labels with no known writer',
+		tip: 'Counted under all labels only.'
+	}
+];
+
+// A week is a plain date: read and written in UTC, no time zone can move it to the Sunday before.
+function dayOf(week: string, plusDays = 0): Date {
+	const day = new Date(`${week}T00:00:00Z`);
+	day.setUTCDate(day.getUTCDate() + plusDays);
+	return day;
+}
+
+const SHORT = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+const LONG = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' });
+
+export function weekHeading(week: string): string {
+	return SHORT.format(dayOf(week));
+}
+
+export function weekTip(week: string, isLast: boolean): string {
+	const monday = `Monday ${LONG.format(dayOf(week))}`;
+	if (isLast) return `The week so far, from ${monday}.`;
+	return `${monday} to Sunday ${LONG.format(dayOf(week, 6))}.`;
+}
+
+function inWeek(week: string, words: string): string {
+	return `Week of ${LONG.format(dayOf(week))}: ${words}`;
+}
+
+/** Jev first, then the others by name. */
+export function answerersOf(weekly: readonly AnswererWeek[]): Answerer[] {
+	const ids = [...new Set(weekly.map((w) => w.answerer))];
+	return ids
+		.map((id) => ({ id, name: id === JEV ? 'Jev' : (id.split('/').at(-1) ?? id) }))
+		.sort((a, b) => {
+			if (a.id === JEV || b.id === JEV) return a.id === JEV ? -1 : 1;
+			return a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
+		});
+}
+
+type Entry = AnswererWeek | undefined;
+
+function entryOf(weekly: readonly AnswererWeek[], answerer: string, week: string): Entry {
+	return weekly.find((w) => w.answerer === answerer && w.week === week);
+}
+
+function rate(week: string, right: number, total: number, calls: number): RateFigures {
+	const asked = calls > 0;
+	const callWords = `${formatCount(calls)} ${calls === 1 ? 'call' : 'calls'}`;
+	const words =
+		total > 0
+			? `${formatCount(right)} of ${formatCount(total)} right`
+			: asked
+				? `${callWords}, no labels`
+				: 'no calls';
+	return { right, total, asked, title: inWeek(week, words) };
+}
+
+/** The row itself: right on labels Jev did not write, one line of cells per answerer. */
+export function checkedRows(
+	weekly: readonly AnswererWeek[],
+	weeks: readonly string[]
+): { answerer: Answerer; cells: RateFigures[] }[] {
+	return answerersOf(weekly).map((answerer) => ({
+		answerer,
+		cells: weeks.map((week) => {
+			const e = entryOf(weekly, answerer.id, week);
+			return rate(week, e?.checked_right ?? 0, e?.checked ?? 0, e?.calls ?? 0);
+		})
+	}));
+}
+
+interface CellRule<T> {
+	cell: (entry: Entry, week: string) => T;
+	/** What two answerers are compared on. Empty when the cell shows nothing. */
+	shows: (cell: T) => string;
+}
+
+/**
+ * One line of cells per answerer that has something to show, or a single one when the answerers
+ * agree in every week that more than one of them answered.
+ */
+function split<T>(
+	weekly: readonly AnswererWeek[],
+	weeks: readonly string[],
+	rule: CellRule<T>
+): WeekCells<T>[] {
+	const answerers = answerersOf(weekly);
+	const lines = answerers.map((answerer) => {
+		const entries = weeks.map((week) => entryOf(weekly, answerer.id, week));
+		return { answerer, entries, cells: weeks.map((week, i) => rule.cell(entries[i], week)) };
+	});
+	const first = lines[0];
+	if (first === undefined) return [];
+	if (lines.length === 1) return [{ answerer: null, cells: first.cells }];
+
+	const perWeek = weeks.map((_, i) => lines.filter((line) => line.entries[i] !== undefined));
+	const shared = perWeek
+		.map((who, i) => who.map((line) => rule.shows(line.cells[i] as T)))
+		.filter((values) => values.length > 1);
+	if (shared.length > 0 && shared.every((values) => new Set(values).size === 1)) {
+		const cells = weeks.map((_, i) => (perWeek[i]?.[0] ?? first).cells[i] as T);
+		return [{ answerer: null, cells }];
+	}
+	return lines
+		.filter((line) => line.cells.some((cell) => rule.shows(cell) !== ''))
+		.map(({ answerer, cells }) => ({ answerer, cells }));
+}
+
+function countOrBlank(value: number | undefined): string {
+	return value ? formatCount(value) : '';
+}
+
+const showsText = (text: string): string => text;
+const showsRate = (cell: RateFigures): string =>
+	cell.total > 0 ? `${cell.right}/${cell.total}` : cell.asked ? 'asked' : '';
+
+function holdLines(holds: readonly LessonHoldsWeek[], weeks: readonly string[]): DetailLine[] {
+	const at = (week: string) => holds.find((h) => h.week === week);
+	return [
+		{
+			key: 'held-sent',
+			kind: 'text',
+			label: 'Held lessons sent anyway',
+			tip: 'Lessons Jev held back that were sent anyway, to see whether holding them was right.',
+			rows: [{ answerer: null, cells: weeks.map((week) => countOrBlank(at(week)?.let_through)) }]
+		},
+		{
+			key: 'held-right',
+			kind: 'rate',
+			label: 'Holding was right',
+			rows: [
+				{
+					answerer: null,
+					cells: weeks.map((week) => {
+						const { let_through: sent = 0, judged = 0, right = 0 } = at(week) ?? {};
+						const words =
+							judged > 0
+								? `${formatCount(right)} of ${formatCount(judged)} right`
+								: sent > 0
+									? `${formatCount(sent)} sent, none judged`
+									: 'none sent';
+						return { right, total: judged, asked: sent > 0, title: inWeek(week, words) };
+					})
+				}
+			]
+		}
+	];
+}
+
+/** The weekly lines of an opened row, each only when it has something to show. */
+export function detailLines(
+	row: DecisionPointRow,
+	weeks: readonly string[],
+	holds: readonly LessonHoldsWeek[]
+): DetailLine[] {
+	const weekly = (row.weekly ?? []).filter((w) => weeks.includes(w.week));
+	const text = (cell: (entry: Entry) => string) =>
+		split<string>(weekly, weeks, { cell, shows: showsText });
+	const rates = (cell: (entry: Entry, week: string) => RateFigures) =>
+		split<RateFigures>(weekly, weeks, { cell, shows: showsRate });
+
+	const lines: DetailLine[] = [];
+	if (weekly.length > 0)
+		lines.push({
+			key: 'calls',
+			kind: 'text',
+			label: 'Calls',
+			rows: text((e) => countOrBlank(e?.calls))
+		});
+	if (weekly.some((w) => w.latency_p50_ms !== null))
+		lines.push({
+			key: 'median',
+			kind: 'text',
+			label: 'Median time',
+			rows: text((e) => (e?.latency_p50_ms == null ? '' : formatMs(e.latency_p50_ms)))
+		});
+	if (weekly.some((w) => w.labelled !== w.checked))
+		lines.push({
+			key: 'all-labels',
+			kind: 'rate',
+			label: 'Right, all labels',
+			rows: rates((e, week) => rate(week, e?.labelled_right ?? 0, e?.labelled ?? 0, e?.calls ?? 0))
+		});
+	if (weekly.some((w) => w.unsure > 0))
+		lines.push({
+			key: 'unsure',
+			kind: 'rate',
+			label: 'Right when Jev was unsure',
+			// Not every call was unsure, so a week without a label shows no empty track.
+			rows: rates((e, week) => {
+				const total = e?.unsure ?? 0;
+				if (total > 0) return rate(week, e?.unsure_right ?? 0, total, 0);
+				return { right: 0, total: 0, asked: false, title: inWeek(week, 'no labels') };
+			})
+		});
+	for (const { writer, label, tip } of WRITER_LINES) {
+		if (!weekly.some((w) => (w.writers[writer] ?? 0) > 0)) continue;
+		lines.push({
+			key: `writer-${writer}`,
+			kind: 'text',
+			label,
+			tip,
+			rows: text((e) => countOrBlank(e?.writers[writer]))
+		});
+	}
+	if (row.point === 'lesson_supply' && holds.length > 0) lines.push(...holdLines(holds, weeks));
+	return lines;
+}

@@ -1,0 +1,92 @@
+use super::super::compose::Supply;
+use super::super::{Candidate, Context, decided, is_held, rows::keep_for_prompt, rows_tests};
+use super::Share;
+
+fn held(ids: &[i64], situations: Vec<(i64, f64)>) -> Supply {
+    Supply {
+        hold: ids.to_vec(),
+        situations,
+        ..Supply::default()
+    }
+}
+
+fn lesson(id: i64, situational: bool) -> Candidate<'static> {
+    Candidate {
+        id,
+        kind: "correction",
+        text: "a rule",
+        situational,
+    }
+}
+
+#[test]
+fn five_percent_of_the_held_lessons_go_out_and_the_same_ones_each_time() {
+    let ids: Vec<i64> = (1..=20_000).collect();
+    let lessons: Vec<_> = ids.iter().map(|id| lesson(*id, false)).collect();
+    let supply = held(&ids, Vec::new());
+    let picked = Share::percent(5).picks(("a-session", 7), &supply, &lessons);
+    let percent = picked.len() as f64 / 200.0;
+    assert!((percent - 5.0).abs() < 0.6, "{percent}");
+    let again = Share::percent(5).picks(("a-session", 7), &supply, &lessons);
+    assert_eq!(picked, again);
+    let none = Share::percent(0).picks(("a-session", 7), &supply, &lessons);
+    assert!(none.is_empty());
+}
+
+#[test]
+fn a_kept_lesson_and_one_whose_situation_has_not_come_up_are_never_let_through() {
+    let supply = Supply {
+        keep: vec![1],
+        not_yet: vec![2],
+        ..held(&[3, 4, 5], vec![(3, 0.34), (4, 0.35)])
+    };
+    let lessons = [
+        lesson(1, false),
+        lesson(2, true),
+        lesson(3, true),
+        lesson(4, true),
+        lesson(5, true),
+    ];
+    let picked = Share::percent(100).picks(("s", 0), &supply, &lessons);
+    assert_eq!(picked, [4], "5 has no answer about its situation");
+}
+
+#[test]
+fn the_record_keeps_jevs_hold_beside_what_went_out_and_its_chance() {
+    let mut supply = held(&[2, 3], Vec::new());
+    assert_eq!(supply.json().get("let_through"), None);
+    supply.let_through = vec![3];
+    supply.let_through_chance = 0.05;
+    let recorded = supply.json();
+    assert_eq!(recorded["hold"], serde_json::json!([2, 3]));
+    assert_eq!(recorded["let_through"], serde_json::json!([3]));
+    assert_eq!(recorded["let_through_chance"], serde_json::json!(0.05));
+    assert_eq!(supply.applied(), "held");
+}
+
+#[tokio::test]
+async fn a_lesson_let_through_goes_out_once_and_counts_as_sent() -> anyhow::Result<()> {
+    let db = rows_tests::shared_db().await?;
+    let persist = db.persist().await?;
+    let server = rows_tests::stub(200, rows_tests::reply(&[(1, 0.9), (2, 0.2)])).await;
+    let decider = rows_tests::decider(&server, &persist)?;
+    let session = rows_tests::ready_session(&persist).await?;
+    let context = |share| Context {
+        session: &session,
+        request_id: 1,
+        text: "editing the parser",
+        let_through: share,
+        ..Context::default()
+    };
+    let rows = vec![lesson(1, false), lesson(2, false)];
+    let sent = keep_for_prompt(Some(&decider), context(Share::percent(100)), rows, |row| {
+        *row
+    })
+    .await;
+    let ids: Vec<i64> = sent.rows.iter().map(|row| row.id).collect();
+    assert_eq!(ids, [1, 2]);
+    assert!(!is_held(&session, 2));
+    assert_eq!(decided::decision(&session, 2), Some(decided::Decided::Sent));
+    persist.pool().close().await;
+    db.cleanup().await
+}

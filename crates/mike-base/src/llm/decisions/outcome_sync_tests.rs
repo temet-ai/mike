@@ -10,7 +10,7 @@ async fn request_linked_points_get_no_turn_reaction_label() -> anyhow::Result<()
     let turns = env.turns().await?;
     env.set_outcome(turns[0].id, "accepted", "operator").await?;
     env.set_outcome(turns[1].id, "corrected", "judge").await?;
-    let mut accepted = NewRecord::new("text_origin", "chosen");
+    let mut accepted = NewRecord::new("directive", "chosen");
     accepted.session_id = Some(env.session_id);
     accepted.request_id = Some(turns[0].start_request_id);
     let mut corrected = NewRecord::new("diagnostic_phrase", "skipped");

@@ -19,10 +19,10 @@ use crate::store::persistence::supplied_items::SuppliedLesson;
 #[test]
 fn read_evidence_names_each_lesson_route_and_splits_client_cards_from_proxy_cards() {
     let original = concat!(
-        r#"{"messages":[{"content":"Lessons recorded from earlier sessions in this project:\n"#,
-        r#"[lesson:12] keep it narrow\n[lesson:7] no stash\" , "x":"#,
-        r#""Lesson recorded from earlier sessions in this project [lesson:9] tether line ","#,
-        r#""[keeper:aaaaaaaaaaaa]\ncard"}]}"#
+        r#"{"messages":[{"role":"system","content":"Lessons recorded from earlier sessions in this project:\n"#,
+        r#"[lesson:12] keep it narrow\n[lesson:7] no stash\n"#,
+        r#"Lesson recorded from earlier sessions in this project [lesson:9] tether line\n"#,
+        r#"[keeper:aaaaaaaaaaaa]\ncard"}]}"#
     );
     let added = ["bbbbbbbbbbbb".to_owned()];
     let evidence = read_evidence("s1", original.as_bytes(), (&[3, 12], &added));
@@ -141,7 +141,7 @@ async fn record_evidence_writes_chosen_by_and_situation_score() -> anyhow::Resul
     assert!(chosen_in_state(&session, &lessons).await);
 
     let original = format!(
-        "\"Lesson recorded from earlier sessions in this project [lesson:{}] tether line \"",
+        r#"{{"messages":[{{"role":"system","content":"Lesson recorded from earlier sessions in this project [lesson:{}] tether line"}}]}}"#,
         ids[2]
     );
     let evidence = read_evidence(&session, original.as_bytes(), (&ids[..2], &[]));

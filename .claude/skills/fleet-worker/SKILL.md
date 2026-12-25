@@ -5,25 +5,21 @@ description: "Work as a worker or template seat of a Mike fleet: finish one task
 
 # Working in a fleet
 
-**Template:** read only the brief's listed files, in order. Do not edit or summarize. End with `READY`; workers inherit this context.
-
-**Worker:** before your first slice, read the project's fleet file when your brief names one; your task's obligations are notes tagged `fleet:<fleet id>`. Without a project agent, read one or two neighbouring files for conventions.
+Read the project's fleet file first when your brief names one. Your task's open obligations are notes tagged `acceptance-obligation` and `fleet:<fleet id>`.
 
 ## Working
 
 - Change only your task's files and generated outputs. Never accept or restore peers' snapshots.
 - Use existing libraries, conventions and project commands; `ask` before adding a dependency, tool or convention.
-- Send an outside failure's command and output to its owner. Do not repair peers' work.
+- Do not repair peers' work: send an outside failure's command and output to its owner.
 
 ## Reporting
 
 Report with `fleet_report` when your task's work is in, giving:
 
-- `sha` (or `commit`): the commit you report, and `criteria`: the criterion ids the slice serves;
-- `exercised` {command, exit, output_ref}: the command that exercised the changed behaviour, its exit code and where its output is kept;
-- `tests_changed`: the paths of every test, assertion, fixture or baseline you changed, or `"none"`;
-- `unestablished`: what you could not establish, linked to its acceptance obligation; `[]` when nothing;
-- `slice`, `look_at` and `evidence` paths.
+- `exercised` {command, exit, output_ref}: the command that exercises the changed behaviour, word for word as you ran it in Bash, with the proof at the end of its output, or a fleet_check cited in `output_ref` as `receipt <id>`;
+- `tests_changed`: every test, assertion, fixture or baseline you changed, or `"none"`;
+- `unestablished`: what you could not establish, with its obligation; `[]` when nothing.
 
 Address a received FAIL before new work, then end the turn.
 

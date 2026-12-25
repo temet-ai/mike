@@ -6,6 +6,7 @@ WITH judged AS (
       JOIN memory.supplied_item_verdicts v ON v.supplied_item_id = i.id
       JOIN memory.lessons l ON l.id = i.lesson_id AND l.retired_at IS NULL AND l.archived_at IS NULL
      WHERE i.item_kind = 'lesson'
+       AND COALESCE(i.chance, 1) >= 1
        AND COALESCE(v.hand_verdict, v.verdict) <> 'not_applicable'
      GROUP BY i.lesson_id, i.session_id
 ), counts AS (

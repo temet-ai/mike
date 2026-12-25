@@ -1,6 +1,5 @@
 use super::STANDING_HEADING;
 use super::held::{find, tag_at};
-use super::origin::{line_start_at, next_line_start};
 
 const PREAMBLE_LINES: usize = 4;
 
@@ -43,6 +42,32 @@ fn collect_tag_lines(body: &[u8], first: usize, ids: &mut Vec<i64>) {
         }
         line = next_line_start(body, end);
     }
+}
+
+fn line_start_at(body: &[u8], at: usize) -> Option<usize> {
+    match (body.get(at), body.get(at + 1)) {
+        (Some(b'\\'), Some(b'n')) => Some(at + 2),
+        (Some(b'\n'), _) => Some(at + 1),
+        _ => None,
+    }
+}
+
+fn next_line_start(body: &[u8], from: usize) -> Option<usize> {
+    let mut at = from;
+    while let Some(byte) = body.get(at) {
+        match byte {
+            b'\\' => {
+                if body.get(at + 1) == Some(&b'n') {
+                    return Some(at + 2);
+                }
+                at += 2;
+            }
+            b'\n' => return Some(at + 1),
+            b'"' => return None,
+            _ => at += 1,
+        }
+    }
+    None
 }
 
 #[cfg(test)]

@@ -24,6 +24,7 @@ mod rejudge_tests;
 mod result;
 #[cfg(test)]
 mod retry_tests;
+mod second;
 mod situations;
 pub mod span_text;
 #[cfg(test)]
@@ -312,7 +313,7 @@ async fn judge_with_model(
     find_or_open(Some(persist), WORKER).await.started();
     match decider {
         Some(decider) => {
-            let decided = jev::JevJudge::new(&judge, decider);
+            let decided = jev::JevJudge::new(&judge, decider).checking(second::Share::LIVE);
             Tick::Ran(judge_batch(persist, &decided, now).await)
         }
         None => Tick::Ran(judge_batch(persist, &judge, now).await),
@@ -369,6 +370,12 @@ async fn attach_standing(persist: &PersistHandle, now: DateTime<Utc>) {
     }
 }
 
+async fn mark_let_through(persist: &PersistHandle) {
+    if let Err(error) = persist.lessons().mark_let_through().await {
+        tracing::warn!(%error, "supply_verdict: lessons let through not marked");
+    }
+}
+
 async fn ready_items(
     persist: &PersistHandle,
     judge: &impl SupplyJudge,
@@ -415,6 +422,7 @@ pub async fn judge_batch(
 ) -> Pass {
     let mut pass = Pass::default();
     attach_standing(persist, now).await;
+    mark_let_through(persist).await;
     let ready = match ready_items(persist, judge, now).await {
         Ok(items) => items,
         Err(error) => {

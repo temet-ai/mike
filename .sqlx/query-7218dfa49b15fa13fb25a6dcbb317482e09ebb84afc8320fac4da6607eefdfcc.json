@@ -1,0 +1,44 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT date_trunc('week', supplied_at)::date AS \"week!\",\n                          count(*) AS \"let_through!\",\n                          count(hold_was_right) FILTER (WHERE writer <> 'jev') AS \"judged!\",\n                          count(*) FILTER (WHERE hold_was_right AND writer <> 'jev') AS \"right!\"\n                     FROM decisions.let_through_lessons\n                    WHERE supplied_at >= $1\n                    GROUP BY 1 ORDER BY 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "week!",
+        "type_info": "Date",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "let_through!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "judged!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "right!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "7218dfa49b15fa13fb25a6dcbb317482e09ebb84afc8320fac4da6607eefdfcc"
+}

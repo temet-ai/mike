@@ -16,7 +16,7 @@ See [Privacy](privacy.md).
 
 Open **Settings** in the menu, then **Steering**, <http://localhost:9990/settings/steering>. The
 **Decisions** section at the top holds the switch and the limits. The **Decision points**
-section below it lists every point with its mode and how well it has done.
+section below it lists every point and how often its answers were right, week by week.
 
 This is a fictional example. The `docs` session in `~/projects/site` is a small demonstration;
 nothing here comes from a real capture.
@@ -34,8 +34,8 @@ again. mike's own code turns the answers into the label, here a turn you correct
 1. Open **Judge** and check that **Labelling** reads **On**.
 2. Open the `docs` session a little later and find the turn before your correction. Its label says
    how you took it.
-3. Open **Settings**, then **Steering**, and find **Turn judge** in the **Decision points** table.
-   Its **Calls** went up.
+3. Open **Settings**, then **Steering**, and click **Turn judge** in the **Decision points** table.
+   In the opened row, **Calls** went up for this week.
 4. Treat the label as a model's judgement. If it is wrong, set the right one on the turn; the table
    compares Jev's answers with the labels you set.
 
@@ -45,8 +45,8 @@ again. mike's own code turns the answers into the label, here a turn you correct
    there is nothing to call without one.
 2. Open **Settings**, then **Steering**, and switch on **Jev decisions** in the **Decisions**
    section.
-3. Look at the **Decision points** table. Each point shows its mode, and a point that has not
-   yet made a call reads **not run**.
+3. Look at the **Decision points** table. A point that has not made a call in the last eight weeks
+   reads **no calls**.
 
 The switch applies to the next decision, with no restart. While it is off, no point calls Jev,
 whatever the point's own mode says.
@@ -69,14 +69,15 @@ left out. See [Lessons that open with a situation](memory.md#lessons-that-open-w
 
 ## Set a mode for one point
 
-Each point has a mode, set with the selector in its row of the **Decision points** table:
+Each point has a mode. Click its row in the **Decision points** table and set it with the **Mode**
+selector. A row shows **off** or **shadow** after the point's name, and nothing when the point is on.
 
 - **On** is the default. The answer is acted on.
 - **Shadow** records the answer and compares it with what happened, but mike does not act on
   it. Use it to watch a point before you trust it, or while you are debugging one.
 - **Off** stops that point from calling Jev.
 
-The five points that belong to fleets read **per fleet** instead of a selector. They are set in
+The five points that belong to fleets read **set per fleet** instead of a selector. They are set in
 the fleet's definition, under its `decisions` keys: `stop_check`, `wake_check`, `triage`,
 `commit_message` and `effort`, each `off`, `shadow` or `on`. A worker can override them for
 itself. See [Write a fleet definition](fleets/definition.md). The switch on the Steering page
@@ -87,12 +88,16 @@ still turns all of them off at once.
 mike records every call: the question, the answer, how long it took, what it cost and whether
 it changed anything. There are two places to read the results.
 
-- **Decision points** on **Settings**, **Steering**. Each row is one point. **Calls** counts the
-  answers in the last 14 days and **Applied** the ones that changed what mike did. **Fail-open**
-  is the share of calls that failed and fell back. **Right** is how many applied answers a later
-  review judged right, shown with a 95% interval so a small sample reads as a wide range.
-  **Spend** is what the calls cost, and **Findings** counts problems the periodic review found;
-  open a row to read them. A row that reads **not run** has had no calls in the window.
+- **Decision points** on **Settings**, **Steering**. Each row is one point and each column is one of
+  the last eight weeks. A cell shows the share of answers that were right, then the number of
+  labels, counting only labels that Jev did not write. With fewer than 10 labels it shows the number
+  right out of the total, such as **3/4**. An empty bar means calls and no labels, and a blank cell
+  means no calls. **1 finding** after a name is a problem the periodic review found.
+
+  Click a row to open it. It shows each week's calls, the median time of a call and who wrote the
+  labels. Below that are the last 14 days: **Applied** counts the answers that changed what mike did,
+  **Failed** the calls without a usable answer, and **Spend** what the calls cost. The findings are
+  written out at the end. Points mike no longer asks are in the last group, **No longer asked**.
 - For a fleet, open the fleet, click a session, and read the **Decisions** group in the
   inspector.
 
@@ -165,9 +170,9 @@ the time one call may take, and `decisions.model` names the model. Settings are 
 |---|---|---|
 | **off: no OpenRouter key** | No key is set | Add one under Settings, Integrations |
 | **off: the decisions toggle is off** | The switch is off | Switch on **Jev decisions** |
-| A row reading **not run** | No calls in the last 14 days | Wait for the point to come up, or check it is not set to **Off** |
-| A high **Fail-open** share | Calls are timing out or being refused | Check the key and the limits above; mike is using the old path meanwhile |
-| A row reading **per fleet** | The mode comes from a fleet definition | Change it in the definition |
+| A row reading **no calls** | No calls in the last eight weeks | Wait for the point to come up, or check it is not set to **Off** |
+| A high **Failed** share in an opened row | Calls are timing out or being refused | Check the key and the limits above; mike is using the old path meanwhile |
+| **set per fleet** in an opened row | The mode comes from a fleet definition | Change it in the definition |
 
 Related pages: [The judge](judge.md) for how turns are labelled, [Steering](steering.md) for the
 notes a session gets, and [Fleets](fleets/README.md).
