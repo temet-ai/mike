@@ -208,7 +208,7 @@ async fn a_seat_commits_its_own_changed_files_and_a_peers_staged_work_stays_out(
             session,
             message: "feat: my slice".into(),
             paths: vec![],
-            allow_empty: false,
+            ..CommitRequest::default()
         },
         NO_DB,
     )
@@ -240,7 +240,7 @@ async fn a_seat_commits_its_own_changed_files_and_a_peers_staged_work_stays_out(
             session,
             message: "x".into(),
             paths: vec![],
-            allow_empty: false,
+            ..CommitRequest::default()
         },
         NO_DB,
     )
@@ -260,6 +260,7 @@ async fn a_message_with_no_file_change_lands_only_when_an_empty_commit_is_asked_
         message: "chore: the trial import is done\n\nCloses #60".into(),
         paths: vec![],
         allow_empty,
+        ..CommitRequest::default()
     };
     let before = git(&repo, &["rev-parse", "HEAD^{tree}"], None).await;
 
@@ -299,7 +300,7 @@ async fn a_change_that_names_a_peers_uncommitted_file_is_committed_all_the_same(
             session,
             message: "x".into(),
             paths: vec![],
-            allow_empty: false,
+            ..CommitRequest::default()
         },
         NO_DB,
     )

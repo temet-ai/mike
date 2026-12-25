@@ -184,7 +184,7 @@ pub async fn tell_acceptance(
 }
 
 pub async fn write(persist: &PersistHandle, session: Uuid, message: &str, report: &CommitReport) {
-    let Some(sha) = report.sha.as_deref() else {
+    let Some(sha) = report.committed_sha() else {
         return;
     };
     let numstat = git(&report.repo, &["show", "--numstat", "--format=", sha], None)

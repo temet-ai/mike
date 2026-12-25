@@ -37,6 +37,16 @@ still lands on the branch, and every `fleet_commit` answer carries `push_error` 
 words until a push succeeds. If the remote holds commits the folder does not, mike merges
 them in first, and stops if the merge would touch a file another session has not committed yet.
 
+### Review a commit before it is pushed
+
+When a commit needs a review first, the worker calls `fleet_commit` with `push: false`. The commit
+lands on the branch and stays on your machine. After the review has passed, the worker calls
+`fleet_commit` again with `push_commit` and the commit's sha, and mike pushes it.
+
+A push sends every commit beneath it, so while one commit waits, later commits of the other
+workers wait too. Their answers have `pushed` false and, in `push_held`, the commit they wait for
+and the call that pushes it. If the worker has already ended, the coordinator can make that call.
+
 ### Verify what was committed and tested
 
 Inspect the `fleet_commit` response's paths, `paths_from` and warnings, then compare

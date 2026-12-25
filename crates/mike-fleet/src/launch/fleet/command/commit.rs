@@ -100,8 +100,12 @@ pub async fn resolve(api: &Api, key: &str) -> Result<String, FleetError> {
         .ok_or_else(|| FleetError::Refused(format!("no fleet has the run id `{key}`")))
 }
 
+fn left_to_this_shell(report: &CommitReport) -> bool {
+    report.sha.is_some() && !report.pushed && report.push_held.is_none() && !report.repo.is_empty()
+}
+
 async fn push_from_this_shell(api: &Api, fleet: &str, report: &mut CommitReport) {
-    if report.sha.is_none() || report.pushed || report.repo.is_empty() {
+    if !left_to_this_shell(report) {
         return;
     }
     match push_until_it_lands(api, fleet, &report.repo, &report.branch).await {
@@ -155,10 +159,12 @@ fn warnings_text(report: &CommitReport) -> String {
 }
 
 fn push_text(report: &CommitReport) -> String {
-    match (report.pushed, &report.push_error) {
-        (true, _) => ", pushed".to_string(),
-        (false, Some(why)) => format!(", not pushed ({why})"),
-        (false, None) => ", not pushed".to_string(),
+    if report.pushed {
+        return ", pushed".to_string();
+    }
+    match report.push_held.as_ref().or(report.push_error.as_ref()) {
+        Some(why) => format!(", not pushed ({why})"),
+        None => ", not pushed".to_string(),
     }
 }
 
@@ -220,5 +226,23 @@ mod tests {
             render(&warned)
                 .ends_with("\nwarning: `b.rs` is not one of task T1's files and not a shared file")
         );
+    }
+
+    #[test]
+    fn a_commit_held_back_for_a_review_is_not_pushed_from_the_shell() {
+        let failed = CommitReport {
+            sha: Some("0123456789abcdef".into()),
+            repo: "/srv/p".into(),
+            branch: "main".into(),
+            push_error: Some("fatal: could not read Username".into()),
+            ..CommitReport::default()
+        };
+        assert!(left_to_this_shell(&failed));
+        let held = CommitReport {
+            push_held: Some("waits for its review".into()),
+            ..failed
+        };
+        assert!(!left_to_this_shell(&held));
+        assert!(render(&held).contains("not pushed (waits for its review)"));
     }
 }

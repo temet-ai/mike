@@ -3,6 +3,9 @@ use std::time::Duration;
 
 use super::branch_name::BranchName;
 
+#[path = "push_hold.rs"]
+pub mod hold;
+
 pub const PUSH_ATTEMPTS: usize = 4;
 pub const PUSH_RETRY: Duration = Duration::from_millis(800);
 const PUSH_TIMEOUT: Duration = Duration::from_secs(20);
@@ -86,8 +89,11 @@ async fn push_unbounded(repo: &str, branch: &str) -> Result<(), String> {
     push_once(repo, branch).await
 }
 
-async fn push_with_timeout(repo: &str, branch: &str, timeout: Duration) -> Result<(), String> {
-    tokio::time::timeout(timeout, push_unbounded(repo, branch))
+async fn within(
+    timeout: Duration,
+    pushing: impl Future<Output = Result<(), String>>,
+) -> Result<(), String> {
+    tokio::time::timeout(timeout, pushing)
         .await
         .unwrap_or_else(|_| {
             Err(format!(
@@ -98,7 +104,14 @@ async fn push_with_timeout(repo: &str, branch: &str, timeout: Duration) -> Resul
 }
 
 pub async fn push(repo: &str, branch: &str) -> Result<(), String> {
-    push_with_timeout(repo, branch, PUSH_TIMEOUT).await
+    within(PUSH_TIMEOUT, push_unbounded(repo, branch)).await
+}
+
+pub async fn push_commits(repo: &str, up_to: &str, branch: &str) -> Result<(), String> {
+    let refspec = format!("{up_to}:{}", BranchName::parse(branch)?.reference());
+    let args = ["push", "--no-verify", "-q", "origin", &refspec];
+    let pushing = async { git_said(repo, &args).await.map(|_| ()) };
+    within(PUSH_TIMEOUT, pushing).await
 }
 
 pub async fn dry_run(repo: &str, branch: &str) -> Result<(), String> {
@@ -246,7 +259,7 @@ mod tests {
         permissions.set_mode(0o755);
         std::fs::set_permissions(&hook, permissions)?;
         let repo = s.fleet.to_string_lossy();
-        let result = push_with_timeout(&repo, "main", Duration::from_millis(50)).await;
+        let result = within(Duration::from_millis(50), push_unbounded(&repo, "main")).await;
         assert_eq!(result, Err("git push timed out after 50 ms".to_string()));
         Ok(())
     }

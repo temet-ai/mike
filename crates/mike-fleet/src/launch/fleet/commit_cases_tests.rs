@@ -26,7 +26,7 @@ fn ask(session: Uuid, paths: &[&str]) -> CommitRequest {
         session,
         message: "feat: slice".into(),
         paths: paths.iter().map(|p| (*p).to_string()).collect(),
-        allow_empty: false,
+        ..CommitRequest::default()
     }
 }
 

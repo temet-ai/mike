@@ -4,7 +4,7 @@ use std::sync::{Arc, OnceLock};
 use dashmap::DashMap;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, OwnedMutexGuard};
 use uuid::Uuid;
 
 use super::commit_check;
@@ -16,7 +16,7 @@ pub use super::commit_paths::{
 };
 use super::commit_verify::{Verification, Verifier, verify};
 use super::definition::FleetDefinition;
-use super::push::{merge_origin, push};
+use super::push::{hold, merge_origin};
 use super::seated::Seated;
 use super::watch::git;
 
@@ -24,14 +24,19 @@ const HOOK: &str = ".git/hooks/pre-commit";
 const INDEX_ATTEMPTS: usize = 20;
 const INDEX_RETRY: std::time::Duration = std::time::Duration::from_millis(250);
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CommitRequest {
     pub session: Uuid,
+    #[serde(default)]
     pub message: String,
     #[serde(default)]
     pub paths: Vec<String>,
     #[serde(default)]
     pub allow_empty: bool,
+    #[serde(default)]
+    pub push: Option<bool>,
+    #[serde(default)]
+    pub push_commit: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -45,6 +50,8 @@ pub struct CommitReport {
     pub pushed: bool,
     #[serde(default)]
     pub push_error: Option<String>,
+    #[serde(default)]
+    pub push_held: Option<String>,
     pub verified: String,
     #[serde(default)]
     pub warnings: Vec<String>,
@@ -55,15 +62,26 @@ pub struct CommitReport {
     pub branch: String,
 }
 
+impl CommitReport {
+    pub fn committed_sha(&self) -> Option<&str> {
+        self.sha.as_deref().filter(|_| !self.paths_from.is_empty())
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IntegrateReport {
     pub merged: bool,
     pub problem: Option<String>,
 }
 
-fn locks() -> &'static DashMap<String, Arc<Mutex<()>>> {
+async fn one_at_a_time(repo: &str) -> OwnedMutexGuard<()> {
     static LOCKS: OnceLock<DashMap<String, Arc<Mutex<()>>>> = OnceLock::new();
-    LOCKS.get_or_init(DashMap::new)
+    let lock = LOCKS
+        .get_or_init(DashMap::new)
+        .entry(repo.to_string())
+        .or_insert_with(|| Arc::new(Mutex::new(())))
+        .clone();
+    lock.lock_owned().await
 }
 
 pub async fn commit(
@@ -72,6 +90,10 @@ pub async fn commit(
     request: &CommitRequest,
     verifier: Verifier<'_>,
 ) -> CommitReport {
+    let _held = one_at_a_time(&def.repo).await;
+    if let Some(named) = &request.push_commit {
+        return hold::push_named((def, seated, verifier.run), request, named).await;
+    }
     let Some(owner) = ownership(def, seated, request.session) else {
         return refused(
             "?",
@@ -79,12 +101,6 @@ pub async fn commit(
             format!("session {} holds no task in this fleet", request.session),
         );
     };
-    let repo = def.repo.as_str();
-    let lock = locks()
-        .entry(repo.to_string())
-        .or_insert_with(|| Arc::new(Mutex::new(())))
-        .clone();
-    let _held = lock.lock().await;
     let previous = match verifier.persist {
         Some(persist) => {
             super::ruling_proof::newest_commit(persist, request.session, &owner.task).await
@@ -105,8 +121,9 @@ pub async fn commit(
                 paths: landed.paths,
                 paths_from: landed.paths_from.to_string(),
                 sha: Some(landed.sha),
-                pushed: landed.push_error.is_none(),
-                push_error: landed.push_error,
+                pushed: landed.sent.pushed,
+                push_error: landed.sent.push_error,
+                push_held: landed.sent.push_held,
                 verified: landed.verified,
                 warnings: landed.warnings,
                 refused: None,
@@ -140,11 +157,7 @@ pub async fn commit(
 }
 
 pub async fn integrate(def: &FleetDefinition) -> IntegrateReport {
-    let lock = locks()
-        .entry(def.repo.clone())
-        .or_insert_with(|| Arc::new(Mutex::new(())))
-        .clone();
-    let _held = lock.lock().await;
+    let _held = one_at_a_time(&def.repo).await;
     let merged = match on_the_runs_branch(def).await {
         Ok(()) => merge_origin(&def.repo, &def.branch).await,
         Err(why) => Err(why),
@@ -187,7 +200,7 @@ struct Landed {
     paths_from: &'static str,
     paths: Vec<String>,
     sha: String,
-    push_error: Option<String>,
+    sent: hold::Sent,
     verified: String,
     warnings: Vec<String>,
     issues: Vec<u32>,
@@ -200,6 +213,12 @@ async fn commit_locked(
     verifier: Verifier<'_>,
 ) -> Result<Landed, String> {
     let repo = def.repo.as_str();
+    let branch = hold::Branch {
+        repo,
+        name: &def.branch,
+        run: verifier.run,
+    };
+    hold::may_hold(branch, &owner.task, request)?;
     on_the_runs_branch(def).await?;
     let changed = changed_paths(repo).await?;
     let (
@@ -240,18 +259,12 @@ async fn commit_locked(
     }
     let message = message_for(&said, owner, request.session, &verified_text);
     let sha = land(repo, &def.branch, &staged, (&paths, &message)).await?;
-    let push_error = push(repo, &def.branch)
-        .await
-        .err()
-        .map(|words| match words.trim() {
-            "" => "git push failed and said nothing".to_string(),
-            said => said.to_string(),
-        });
+    let sent = hold::after_commit(branch, &owner.task, &sha, request).await;
     Ok(Landed {
         paths_from,
         paths,
         sha,
-        push_error,
+        sent,
         verified: verified_text,
         warnings,
         issues,

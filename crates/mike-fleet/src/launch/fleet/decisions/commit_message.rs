@@ -121,7 +121,7 @@ pub async fn for_report(
         &super::super::commit::CommitReport,
     ),
 ) -> Vec<String> {
-    let Some(sha) = report.sha.as_deref().filter(|_| report.refused.is_none()) else {
+    let Some(sha) = report.committed_sha().filter(|_| report.refused.is_none()) else {
         return Vec::new();
     };
     let mode = def.session_decision_mode(Point::CommitMessage, seated, request.session);
