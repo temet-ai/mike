@@ -83,6 +83,12 @@ async fn lesson_supply_replay_counts_keep_long_and_unasked_pairs_in_both_totals(
         user_prompt: Some(long.clone()),
         ..supply(1, "used", &end(&long))
     };
+    let wrapped = Supply {
+        user_prompt: Some(format!(
+            "Another Claude session sent a message:\n{long}\n\nThis came from another session."
+        )),
+        ..supply(10, "used", &end(&long))
+    };
     let complete = supply(2, "used", &"y".repeat(1_499));
     let another_turn = Supply {
         user_prompt: Some("something else".to_owned()),
@@ -107,12 +113,19 @@ async fn lesson_supply_replay_counts_keep_long_and_unasked_pairs_in_both_totals(
         ..supply(8, "used", "the release build")
     };
     let ignored = supply(9, "ignored", "the release build");
-    let supplies = [from_its_turn, complete, another_turn, unrecorded, failed]
-        .into_iter()
-        .chain(one_of_two)
-        .chain(left_out)
-        .chain([plain_rule, ignored])
-        .collect();
+    let supplies = [
+        from_its_turn,
+        wrapped,
+        complete,
+        another_turn,
+        unrecorded,
+        failed,
+    ]
+    .into_iter()
+    .chain(one_of_two)
+    .chain(left_out)
+    .chain([plain_rule, ignored])
+    .collect();
 
     let jev = Noting::new();
     let (report, lines) = replay(supplies, &jev).await;
@@ -120,8 +133,8 @@ async fn lesson_supply_replay_counts_keep_long_and_unasked_pairs_in_both_totals(
     assert_eq!(
         report.used,
         Row {
-            total: 3,
-            given: 2,
+            total: 4,
+            given: 3,
             not_asked: [("its long prompt is not in its turn", 1)].into(),
             ..Row::default()
         }
@@ -138,18 +151,18 @@ async fn lesson_supply_replay_counts_keep_long_and_unasked_pairs_in_both_totals(
     );
     assert_eq!(report.others, 1);
     assert!((report.left_out_of_not_applicable() - 0.25).abs() < f64::EPSILON);
-    assert!((report.given_of_used() - 2.0 / 3.0).abs() < f64::EPSILON);
+    assert!((report.given_of_used() - 0.75).abs() < f64::EPSILON);
     let tasks = jev.tasks();
-    assert!(
-        tasks[0].starts_with("START") && tasks[0].ends_with("END"),
-        "the long task is asked with its start and its end"
-    );
-    assert_eq!(tasks[1].chars().count(), 1_499);
+    let long_tasks = tasks
+        .iter()
+        .filter(|task| task.starts_with("START") && task.ends_with("END"));
     assert_eq!(
-        lines.len(),
-        9,
-        "one line for each supply that was looked at"
+        long_tasks.count(),
+        2,
+        "asked with their start and their end"
     );
+    assert!(tasks.contains(&"y".repeat(1_499)));
+    assert_eq!(lines.len(), 10, "one line for each supply looked at");
 }
 
 #[tokio::test]

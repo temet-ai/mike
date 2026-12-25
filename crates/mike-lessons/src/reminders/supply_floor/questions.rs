@@ -40,11 +40,14 @@ fn fits(id: i64) -> Question {
 fn situation(id: i64) -> Question {
     noul(
         &format!(
-            "Has the situation that the lesson at `lessons.{id}` is about come up: does the work in `task` do, or set out to do, the thing the lesson governs? Where `earlier_ask` and `last_assistant_action` are present, `task` continues them: read it with them."
+            "Does the work in `task` come to the situation that the lesson at `lessons.{id}` is about: will the assistant, in doing what `task` asks through to its end, do or set out to do the thing the lesson governs? `task` may only carry on earlier work, as \"fix it\", \"do it\" or an empty text does: then judge the work that `earlier_ask` and `last_assistant_action` show is under way."
         ),
-        &BEFORE_GIVING.met(),
         &format!(
-            "{} This includes a task of the same kind of work that is outside the lesson's situation, and a task that does not say what it is about.",
+            "{} This includes a step that finishing the task needs.",
+            BEFORE_GIVING.met()
+        ),
+        &format!(
+            "{} This includes a task of the same kind of work that is outside the lesson's situation, and work that cannot be told from `task`, `earlier_ask` and `last_assistant_action`.",
             BEFORE_GIVING.not_met()
         ),
     )

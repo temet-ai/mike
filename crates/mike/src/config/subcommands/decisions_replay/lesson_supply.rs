@@ -21,6 +21,7 @@ use crate::store::persistence::PersistHandle;
 
 const DAYS: i64 = 14;
 const CUT_AT: usize = 1_500;
+const WRAPPER_LEAD: &str = "sent a message:";
 const FAILURES_IN_A_ROW: usize = 10;
 
 const SUPPLIES: &str = "SELECT i.id AS item_id, i.session_id, i.lesson_id, i.supplied_at, i.item_text,
@@ -74,13 +75,26 @@ fn said(state: &Value, key: &str) -> String {
 }
 
 fn whole_task(recorded: &str, user_prompt: Option<&str>) -> Option<String> {
-    let whole = typed_words(user_prompt.unwrap_or_default());
-    let is_the_prompt = both_ends(&whole) == recorded || tail_chars(&whole, CUT_AT) == recorded;
     if recorded.chars().count() < CUT_AT {
-        Some(recorded.to_owned())
-    } else {
-        is_the_prompt.then_some(whole)
+        return Some(recorded.to_owned());
     }
+    let prompt = user_prompt?;
+    [Some(prompt), without_wrapper(prompt, recorded)]
+        .into_iter()
+        .flatten()
+        .map(typed_words)
+        .find(|whole| both_ends(whole) == recorded || tail_chars(whole, CUT_AT) == recorded)
+}
+
+fn without_wrapper<'a>(prompt: &'a str, recorded: &str) -> Option<&'a str> {
+    let (lead, message) = prompt.split_once('\n')?;
+    let message = if lead.ends_with(WRAPPER_LEAD) {
+        message
+    } else {
+        prompt
+    };
+    let end = message.rfind(recorded)? + recorded.len();
+    message.get(..end)
 }
 
 impl Supply {
