@@ -194,8 +194,11 @@
 					</p>
 				{/if}
 				<p class="detail__meta">
-					{humanise(r.state)}{#if r.branch}
-						· branch {r.branch}{/if} · {dayAndTimeInline(r.created_at)}
+					{[
+						humanise(r.state),
+						...(r.branch ? [`branch ${r.branch}`] : []),
+						dayAndTimeInline(r.created_at)
+					].join(' · ')}
 				</p>
 				<LinkChipRow items={chips} label="Repair {r.id} links" />
 			</article>
