@@ -46,7 +46,7 @@ impl World {
         let mut snapshot = LessonSnapshot::from_pairs([(
             1,
             vec![
-                lesson("run make fmt on the release build"),
+                lesson("Check the packaged binary of the release build twice"),
                 lesson("On a release build, check the packaged binary"),
             ],
         )]);
@@ -163,7 +163,8 @@ async fn situation_answer_counts_only_for_its_prompt_through_the_tool_loop() -> 
     let w = World::new().await?;
     let server = stub(200, both_fit()).await;
     let on = w.decider(&server, DecisionMode::On)?;
-    let prompt = json!({ "role": "user", "content": "start the release build" });
+    let prompt =
+        json!({ "role": "user", "content": "check the packaged binary of the release build" });
     let step = json!({ "role": "user", "content": [
         { "type": "tool_result", "content": "ok" },
         { "type": "text", "text": "<system-reminder>release build notes</system-reminder>" },
