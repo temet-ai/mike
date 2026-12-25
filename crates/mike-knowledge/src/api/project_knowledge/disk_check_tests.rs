@@ -141,7 +141,7 @@ async fn inspect_reads_a_skill_linked_from_elsewhere_in_its_checkout() -> anyhow
 async fn inspect_of_what_is_not_a_regular_file_is_unreadable() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
     let pipe = dir.path().join("CONFIGURATION.md");
-    crate::test_paths::make_pipe(&pipe)?;
+    crate::test_support::make_pipe(&pipe)?;
     let root = dir.path().to_string_lossy().into_owned();
     let recorded = hash("x");
     let document = indexed(&root, "x", &recorded);

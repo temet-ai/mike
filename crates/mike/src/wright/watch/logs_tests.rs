@@ -324,7 +324,7 @@ async fn warnings_in_one_burst_below_min_minutes_are_not_a_finding() {
 async fn read_tail_of_a_log_that_is_a_pipe_is_refused() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
     let pipe = dir.path().join("mike.log");
-    crate::test_paths::make_pipe(&pipe)?;
+    crate::test_support::make_pipe(&pipe)?;
     let answered = tokio::time::timeout(std::time::Duration::from_secs(2), read_tail(&pipe)).await;
     let _releases_a_reader_that_waits = std::fs::File::options()
         .read(true)

@@ -50,6 +50,8 @@ pub mod state_store;
 pub mod store;
 #[cfg(any(test, feature = "test-seams"))]
 pub mod test_paths;
+#[cfg(any(test, feature = "test-seams"))]
+pub mod test_support;
 pub mod types;
 pub mod web_base;
 pub mod wire;

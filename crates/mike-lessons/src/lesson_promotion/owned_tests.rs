@@ -323,7 +323,7 @@ fn a_generated_file_that_became_a_link_is_replaced_and_a_pipe_is_a_conflict() ->
     std::os::unix::fs::symlink(&kept, &linked)?;
     for pipe in &pipes {
         fs::create_dir_all(pipe.parent().unwrap_or(&checkout))?;
-        crate::test_paths::make_pipe(pipe)?;
+        crate::test_support::make_pipe(pipe)?;
     }
     let desired: BTreeMap<String, String> = [&linked, &pipes[0]]
         .map(|path| (path.display().to_string(), "body".to_owned()))

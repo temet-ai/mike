@@ -169,7 +169,7 @@ fn the_mail_uuid_comes_from_the_attention_row_so_a_retry_cannot_duplicate_it() {
 async fn the_end_of_an_output_that_is_a_pipe_is_not_waited_for() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
     let pipe = dir.path().join("output");
-    crate::test_paths::make_pipe(&pipe)?;
+    crate::test_support::make_pipe(&pipe)?;
     let named = pipe.to_string_lossy();
     let answered = tokio::time::timeout(
         std::time::Duration::from_secs(2),
