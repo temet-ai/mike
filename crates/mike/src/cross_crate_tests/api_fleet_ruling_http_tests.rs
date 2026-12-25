@@ -74,11 +74,20 @@ async fn rule(h: &Harness, fleet: Uuid, data: &Value) -> anyhow::Result<Uuid> {
 async fn report_outcome(h: &Harness, sha: &str, outcome: &str) -> anyhow::Result<Value> {
     let (code, report) = h.post("report", report_body(WORKER, sha)).await?;
     assert_eq!(code, StatusCode::OK, "{report}");
-    assert_eq!(
-        report["proof"]["rulings"][0]["outcome"], outcome,
-        "{report}"
-    );
-    Ok(report)
+    let refused = report["refused"].as_array().cloned().unwrap_or_default();
+    match outcome {
+        "passed" => assert!(refused.is_empty(), "{report}"),
+        _ => assert!(
+            refused.len() == 1
+                && refused[0]
+                    .as_str()
+                    .is_some_and(|line| line.contains(&format!(" is {outcome}"))),
+            "{report}"
+        ),
+    }
+    let kept = h.stored_report(&report).await?;
+    assert_eq!(kept["proof"]["rulings"][0]["outcome"], outcome, "{kept}");
+    Ok(kept)
 }
 
 async fn check(h: &Harness, note: Uuid, sha: &str) -> anyhow::Result<Value> {

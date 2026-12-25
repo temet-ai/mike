@@ -66,7 +66,8 @@ async fn with_the_record_on_a_report_says_whether_the_check_ran_after_the_seats_
         first["checked_after_last_change"]["verdict"], "passed",
         "{first}"
     );
-    let shown = first["acceptance_was_shown"].as_str().unwrap_or_default();
+    let mail = h.inbox(ACCEPTANCE).await?;
+    let shown = mail.last().map(String::as_str).unwrap_or_default();
     assert!(
         shown.contains("The check ran after the seat's last change: yes, passed."),
         "{shown}"
@@ -79,7 +80,8 @@ async fn with_the_record_on_a_report_says_whether_the_check_ran_after_the_seats_
         second["checked_after_last_change"]["ran"], false,
         "{second}"
     );
-    let shown = second["acceptance_was_shown"].as_str().unwrap_or_default();
+    let mail = h.inbox(ACCEPTANCE).await?;
+    let shown = mail.last().map(String::as_str).unwrap_or_default();
     assert!(
         shown.contains("The check ran after the seat's last change: no."),
         "{shown}"

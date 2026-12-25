@@ -3,7 +3,6 @@ use crate::store::persistence::launch_repo::LaunchPersist as _;
 use axum::Json;
 use axum::extract::{Path, State};
 use chrono::Utc;
-use serde::Serialize;
 use uuid::Uuid;
 
 use super::definition_view::DefinitionError;
@@ -31,24 +30,15 @@ use crate::store::persistence::session_notes::{
     NewSessionNote, NoteOrder, SessionNoteFilter, SessionNoteRow,
 };
 
+#[path = "report_answer.rs"]
+pub mod report_answer;
+use report_answer::{Outcome, ReportAnswer, answer};
+
 const COMMIT_NOTES_READ: i64 = 100;
 const CHECKS_READ: i64 = 100;
 const FLOOR_TREE_DAYS: i64 = 7;
 const COMMIT_KIND: &str = "result";
 const COMMIT_TAG: &str = "commit";
-
-#[derive(Debug, Serialize)]
-pub struct ReportAnswer {
-    note: Uuid,
-    task: String,
-    slice: String,
-    criteria: Vec<String>,
-    #[serde(flatten)]
-    facts: CommitFacts,
-    evidence: Vec<String>,
-    told_acceptance: bool,
-    acceptance_was_shown: String,
-}
 
 async fn newest_commit(persist: &PersistHandle, session: Uuid, task: &str) -> Option<String> {
     let filter = SessionNoteFilter {
@@ -279,11 +269,10 @@ fn spawn_floor(
 
 async fn dispatch(
     persist: &PersistHandle,
-    (def, seated): (&FleetDefinition, &Seated),
+    (def, route): (&FleetDefinition, Route),
     (run, task, seat, sha): (&str, &str, Uuid, &str),
     (declared_floor, shown): (bool, &str),
 ) -> bool {
-    let route = route(def, seated, sha, declared_floor);
     match route {
         Route::NoCommit => {
             leaves::tell_seat(persist, seat, &no_commit_mail(task)).await;
@@ -370,28 +359,23 @@ pub async fn report_slice(
     .await;
     let seat = format!("the seat of task {}", req.task);
     let shown = acceptance_mail(&seat, &req, &criteria, &facts, note.note_uuid);
+    let sha = facts.commit.as_deref().unwrap_or_default();
+    let declared_floor = task.done_when.is_some();
+    let route = route(&def, &seated, sha, declared_floor);
     let told_acceptance = dispatch(
         persist,
-        (&def, &seated),
-        (
-            &run,
-            &req.task,
-            session,
-            facts.commit.as_deref().unwrap_or_default(),
-        ),
-        (task.done_when.is_some(), &shown),
+        (&def, route),
+        (&run, &req.task, session, sha),
+        (declared_floor, &shown),
     )
     .await;
-    Ok(Json(ReportAnswer {
+    let outcome = Outcome {
         note: note.note_uuid,
-        task: req.task,
-        slice: req.slice.trim().to_string(),
-        criteria,
-        facts,
-        evidence: req.evidence,
+        route,
+        declared_floor,
         told_acceptance,
-        acceptance_was_shown: shown,
-    }))
+    };
+    Ok(Json(answer(session, &req, criteria, facts, &outcome)))
 }
 
 #[cfg(test)]
