@@ -195,7 +195,13 @@ pub(crate) fn last_request(text: &str) -> Option<LastRequest> {
     text.lines().rev().find_map(|line| {
         let row: Value = serde_json::from_str(line).ok()?;
         let usage = row["message"]["usage"].as_object()?;
-        let count = |key: &str| usage.get(key).and_then(Value::as_i64).unwrap_or(0);
+        let last_pass = usage
+            .get("iterations")
+            .and_then(Value::as_array)
+            .and_then(|passes| passes.iter().rfind(|pass| pass["type"] == "message"))
+            .and_then(Value::as_object)
+            .unwrap_or(usage);
+        let count = |key: &str| last_pass.get(key).and_then(Value::as_i64).unwrap_or(0);
         Some(LastRequest {
             model: row["message"]["model"].as_str()?.to_owned(),
             context_tokens: count("input_tokens")

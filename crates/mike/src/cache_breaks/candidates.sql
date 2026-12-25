@@ -1,3 +1,6 @@
+-- An answer of several passes read the cache first in its first pass, and leaves the next request
+-- what its last pass read and wrote. How long that lives is taken from the whole answer, because
+-- a later pass writes its few tokens for five minutes only.
 WITH main_origins AS (
     SELECT id FROM requests.turn_origins WHERE code IN ('primary', 'primary_first')
 )
@@ -9,9 +12,9 @@ SELECT rs.id                                                   AS "response_id!"
        CASE WHEN r.last_user_message LIKE '%Mail from %'
               OR r.last_user_message LIKE '%<channel source="mike"%' THEN 'mail'
             ELSE ak.code END                                   AS "woken_by!",
-       COALESCE(rs.cache_read_input_tokens, 0)                 AS "cache_read!",
-       COALESCE(rs.cache_creation_input_tokens, 0)             AS "cache_creation!",
-       COALESCE(rs.input_tokens, 0)                            AS "input!",
+       COALESCE(responses.token_count(now_pass.usage, 'cache_read_input_tokens'), 0)     AS "cache_read!",
+       COALESCE(responses.token_count(now_pass.usage, 'cache_creation_input_tokens'), 0) AS "cache_creation!",
+       COALESCE(responses.token_count(now_pass.usage, 'input_tokens'), 0)                AS "input!",
        COALESCE((rs.token_usage -> 'cache_creation' ->> 'ephemeral_1h_input_tokens')::bigint, 0) AS "creation_1h!",
        COALESCE((rs.token_usage -> 'cache_creation' ->> 'ephemeral_5m_input_tokens')::bigint, 0) AS "creation_5m!",
        p.id                                                    AS "prev_request_id!",
@@ -24,14 +27,16 @@ SELECT rs.id                                                   AS "response_id!"
   FROM responses.responses rs
   JOIN requests.requests r ON r.id = rs.request_id
   JOIN requests.author_kinds ak ON ak.id = r.author_kind_id
+  CROSS JOIN LATERAL (SELECT responses.first_pass(rs.token_usage) AS usage) now_pass
   CROSS JOIN LATERAL (
         SELECT q.id, q.model, qs.completed_at,
-               COALESCE(qs.cache_read_input_tokens, 0)     AS cache_read,
-               COALESCE(qs.cache_creation_input_tokens, 0) AS cache_creation,
+               COALESCE(responses.token_count(last_pass.usage, 'cache_read_input_tokens'), 0)     AS cache_read,
+               COALESCE(responses.token_count(last_pass.usage, 'cache_creation_input_tokens'), 0) AS cache_creation,
                COALESCE((qs.token_usage -> 'cache_creation' ->> 'ephemeral_1h_input_tokens')::bigint, 0) AS creation_1h,
                COALESCE((qs.token_usage -> 'cache_creation' ->> 'ephemeral_5m_input_tokens')::bigint, 0) AS creation_5m
           FROM requests.requests q
           JOIN responses.responses qs ON qs.request_id = q.id
+          CROSS JOIN LATERAL (SELECT responses.last_pass(qs.token_usage) AS usage) last_pass
          WHERE q.session_id = r.session_id
            AND q.created_at < r.created_at
            AND q.turn_origin_id IN (SELECT id FROM main_origins)

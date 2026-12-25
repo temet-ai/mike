@@ -2302,6 +2302,13 @@ the `token_usage` JSONB at write time, so per-turn sums are `SUM(col)` instead o
 | `completed_at` | `TIMESTAMPTZ NOT NULL` | Stream termination wall clock |
 | `persisted_at` | `TIMESTAMPTZ NOT NULL DEFAULT NOW()` | When row was written |
 
+An answer of several model passes (the API runs a server-side tool such as the advisor inside it) has the
+sum of its passes in these columns, which is what cost is worked out from, and each pass in
+`token_usage->'iterations'`. `responses.first_pass(token_usage)` and `responses.last_pass(token_usage)`
+return the usage of its first and last `message` pass (the whole usage when there are no passes), and
+`responses.context_tokens(token_usage)` is the size of its context: the input, cache read and cache written
+of the last pass. `runtime.model_call_facts.context_tokens` uses it (`20261231229310`, #1005).
+
 **Indexes:**
 - `idx_request_responses_request_id`: `request_id` (BTree)
 - `idx_request_responses_completed_at`: `completed_at` BRIN
