@@ -14,6 +14,23 @@
 	const NOW = new Date('2026-07-29T14:00:00Z').getTime();
 	const NEXT_NIGHTLY_AT = '2026-07-30T03:00:00+02:00';
 
+	function innerEdges(el: Element): { left: number; right: number } {
+		const box = el.getBoundingClientRect();
+		const style = getComputedStyle(el);
+		return {
+			left: box.left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft),
+			right: box.right - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight)
+		};
+	}
+
+	/** The width inside an element's padding that its text does not fill. */
+	function emptyWidthBeside(el: Element): number {
+		const text = document.createRange();
+		text.selectNodeContents(el);
+		const inner = innerEdges(el);
+		return inner.right - inner.left - text.getBoundingClientRect().width;
+	}
+
 	const RUNS: ConsolidationRun[] = [
 		{
 			id: 3,
@@ -80,8 +97,19 @@
 		const gcBadge = canvas.getByText('partial');
 		const gcCell = canvas.getByText('Last GC pass').parentElement!;
 		await expect(gcCell).toContainElement(gcBadge);
-		// The badge is as wide as its word, not as wide as its cell.
-		await expect(gcBadge.offsetWidth).toBeLessThan(gcCell.offsetWidth / 2);
+		for (const badge of [...canvas.getAllByText('completed'), gcBadge]) {
+			await expect(Math.abs(emptyWidthBeside(badge))).toBeLessThan(1);
+		}
+		// The cells reach from one inner edge of the strip to the other.
+		const strip = canvas.getByLabelText('Consolidation run status');
+		const cells = [...strip.children].map((cell) => cell.getBoundingClientRect());
+		const inner = innerEdges(strip);
+		await expect(Math.abs(Math.min(...cells.map((cell) => cell.left)) - inner.left)).toBeLessThan(
+			1
+		);
+		await expect(Math.abs(Math.max(...cells.map((cell) => cell.right)) - inner.right)).toBeLessThan(
+			1
+		);
 		const nextNightlyCell = canvas.getByText('Next nightly (expected)').parentElement!;
 		await expect(
 			within(nextNightlyCell).getByText(formatClockAbsolute(NEXT_NIGHTLY_AT))

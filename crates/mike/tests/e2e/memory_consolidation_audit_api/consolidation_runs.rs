@@ -1,6 +1,7 @@
 use crate::db_helpers;
 
 use anyhow::Context as _;
+use chrono::Timelike as _;
 use serde_json::Value;
 
 use super::support::{
@@ -105,6 +106,22 @@ async fn assert_unfiltered_list_newest_first(
     assert_eq!(gc_row["action_count"], 1);
     assert_eq!(gc_row["kind"], "gc");
     assert_eq!(gc_row["trigger"], "schedule");
+    assert_next_nightly_is_three_on_this_machine(&body)
+}
+
+fn assert_next_nightly_is_three_on_this_machine(body: &Value) -> anyhow::Result<()> {
+    let sent = body["next_nightly_at"]
+        .as_str()
+        .context("next_nightly_at must be a time")?;
+    let next = chrono::DateTime::parse_from_rfc3339(sent)?;
+    let ahead = next.to_utc() - chrono::Utc::now();
+    assert!(
+        ahead > chrono::Duration::zero() && ahead <= chrono::Duration::hours(25),
+        "the next nightly time must be within the coming day: {sent}"
+    );
+    let on_this_machine = next.with_timezone(&chrono::Local);
+    assert_eq!((on_this_machine.hour(), on_this_machine.minute()), (3, 0));
+    assert_eq!(next.offset(), &on_this_machine.fixed_offset().timezone());
     Ok(())
 }
 
