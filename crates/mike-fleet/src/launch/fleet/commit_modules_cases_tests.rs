@@ -8,7 +8,7 @@ fn ask(session: Uuid) -> CommitRequest {
         session,
         message: "feat: list".into(),
         paths: Vec::new(),
-        ..CommitRequest::default()
+        allow_empty: false,
     }
 }
 

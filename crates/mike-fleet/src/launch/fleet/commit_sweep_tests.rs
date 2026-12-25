@@ -54,7 +54,7 @@ async fn a_named_folder_commit_leaves_a_nested_peer_task_out_and_names_it() -> a
             session,
             message: "feat: mine".into(),
             paths: vec!["mine".into()],
-            ..CommitRequest::default()
+            allow_empty: false,
         },
         NO_DB,
     )
@@ -91,7 +91,7 @@ async fn an_unnamed_commit_takes_its_own_files_under_a_folder_and_leaves_the_nes
             session,
             message: "feat: mine".into(),
             paths: vec![],
-            ..CommitRequest::default()
+            allow_empty: false,
         },
         NO_DB,
     )

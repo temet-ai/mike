@@ -48,7 +48,7 @@ async fn shared_scaffold_commits_before_peer_work_and_accepts_a_later_named_cont
                 session: author,
                 message: "feat: shared scaffold contribution".into(),
                 paths: vec!["shared.rs".into()],
-                ..CommitRequest::default()
+                allow_empty: false,
             },
             NO_DB,
         )
