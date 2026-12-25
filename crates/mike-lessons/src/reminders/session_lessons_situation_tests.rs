@@ -7,7 +7,7 @@ use super::session_lessons::{SessionLessonsRequest, apply_session_lessons_with_f
 use super::session_lessons_query::conversation_ask;
 use super::supply_floor::POINT;
 use super::supply_floor::rows_tests::{
-    asked_bodies, ready_session, reply_with_situations, stub, wait_background,
+    asked_bodies, ready_session, reply_with_situations, shared_db, stub, wait_background,
 };
 use super::test_support::noop_push_deps;
 use super::{RemindersConfig, RemindersOutcome};
@@ -20,7 +20,7 @@ use crate::llm::decisions::record::DecisionMode;
 use crate::settings::SettingsOverlay;
 use crate::store::models::RequestId;
 use crate::store::persistence::PersistHandle;
-use crate::store::persistence::test_support::{TestDb, TestDbHandle};
+use crate::store::persistence::test_support::TestDbHandle;
 
 const PLAIN: i64 = 1;
 const SITUATIONAL: i64 = 2;
@@ -35,11 +35,7 @@ struct World {
 
 impl World {
     async fn new() -> anyhow::Result<Self> {
-        let db = TestDb::bootstrap()
-            .await?
-            .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?
-            .acquire()
-            .await?;
+        let db = shared_db().await?;
         let persist = db.persist().await?;
         let session = ready_session(&persist).await?;
         let lesson = |text: &str| ("correction".to_owned(), text.to_owned());

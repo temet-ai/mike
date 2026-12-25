@@ -256,7 +256,7 @@ fn assert_shown(review: &Value, lesson: i64) {
     }
     let lengths = ["decisions", "findings", "questions", "merged"]
         .map(|list| review[list].as_array().map(Vec::len));
-    assert_eq!(lengths, [Some(1), Some(3), Some(12), Some(0)]);
+    assert_eq!(lengths, [Some(2), Some(3), Some(12), Some(0)]);
     for (path, value) in [
         ("/version", json!(3)),
         ("/read_through_item", json!(17)),

@@ -8,12 +8,9 @@ use crate::llm::OpenRouterClient;
 use crate::llm::decisions::point::Decider;
 use crate::llm::decisions::record::DecisionMode;
 use crate::settings::SettingsOverlay;
-use crate::store::persistence::test_support::{TestDb, acquire_ephemeral_db};
 
 async fn deferred_fallback(mode: DecisionMode, status: u16, body: Value) -> anyhow::Result<()> {
-    let db = acquire_ephemeral_db()
-        .await?
-        .ok_or_else(|| anyhow::anyhow!("test DB required"))?;
+    let db = rows_tests::shared_db().await?;
     let persist = db.persist().await?;
     let server = BlockedModel::start(status, body).await?;
     let client = OpenRouterClient::new(
@@ -113,11 +110,7 @@ async fn deferred_error_while_model_blocked_coalesces_and_reuses_fallback() -> a
 
 #[tokio::test]
 async fn situation_answer_counts_only_for_its_prompt() -> anyhow::Result<()> {
-    let db = TestDb::bootstrap()
-        .await?
-        .ok_or_else(|| anyhow::anyhow!("test DB required"))?
-        .acquire()
-        .await?;
+    let db = rows_tests::shared_db().await?;
     let persist = db.persist().await?;
     let answer = rows_tests::reply_with_situations(&[(1, 0.9, Some(0.9))]);
     let server = BlockedModel::start(200, answer).await?;
@@ -148,7 +141,7 @@ async fn situation_answer_counts_only_for_its_prompt() -> anyhow::Result<()> {
     let (first, second) = (asking("start the release"), asking("tidy the docs"));
 
     assert!(apply(&decider, &first, &lesson).await.is_empty());
-    server.started().await;
+    tokio::time::timeout(Duration::from_secs(10), server.started()).await?;
     assert!(apply(&decider, &second, &lesson).await.is_empty());
     server.release();
     rows_tests::wait_background(&session).await?;
@@ -156,7 +149,7 @@ async fn situation_answer_counts_only_for_its_prompt() -> anyhow::Result<()> {
         apply(&decider, &second, &lesson).await.is_empty(),
         "the answer was about the first prompt"
     );
-    server.started().await;
+    tokio::time::timeout(Duration::from_secs(10), server.started()).await?;
     server.release();
     rows_tests::wait_background(&session).await?;
     assert_eq!(server.calls(), 2, "the second prompt is asked about itself");

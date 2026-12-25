@@ -10,14 +10,14 @@ use crate::llm::decisions::env::DecisionEnv;
 use crate::proxy::remote_control::ReplyStreams;
 use crate::proxy::remote_control::inject::PushDeps;
 use crate::reminders::supply_floor::rows_tests::{
-    asked_bodies, ready_session_in_project, reply, stub, wait_background,
+    asked_bodies, ready_session_in_project, reply, shared_db, stub, wait_background,
 };
 use crate::settings::SettingsOverlay;
 use crate::store::models::RequestId;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::lessons::NewLessonWrite;
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
-use crate::store::persistence::test_support::{acquire_ephemeral_db, seed_project};
+use crate::store::persistence::test_support::seed_project;
 
 const FIRST: &str = "use the staging bucket for deploy checks";
 const SECOND: &str = "tag the release before the deploy";
@@ -126,9 +126,7 @@ fn injected_text(outcome: RecallOutcome) -> anyhow::Result<String> {
 
 #[tokio::test]
 async fn recall_with_the_point_off_injects_every_lesson() -> anyhow::Result<()> {
-    let Some(db) = acquire_ephemeral_db().await? else {
-        return Ok(());
-    };
+    let db = shared_db().await?;
     let persist = db.persist().await?;
     let seeded = seed(&persist).await?;
     let text = injected_text(recalled(&persist, &seeded, None).await?)?;
@@ -139,9 +137,7 @@ async fn recall_with_the_point_off_injects_every_lesson() -> anyhow::Result<()> 
 
 #[tokio::test]
 async fn recall_with_the_point_on_injects_only_lessons_at_the_floor() -> anyhow::Result<()> {
-    let Some(db) = acquire_ephemeral_db().await? else {
-        return Ok(());
-    };
+    let db = shared_db().await?;
     let persist = db.persist().await?;
     let seeded = seed(&persist).await?;
     let [first, second] = seeded.ids;
@@ -163,9 +159,7 @@ async fn recall_with_the_point_on_injects_only_lessons_at_the_floor() -> anyhow:
 
 #[tokio::test]
 async fn recall_with_every_lesson_below_the_floor_declines() -> anyhow::Result<()> {
-    let Some(db) = acquire_ephemeral_db().await? else {
-        return Ok(());
-    };
+    let db = shared_db().await?;
     let persist = db.persist().await?;
     let seeded = seed(&persist).await?;
     let [first, second] = seeded.ids;
@@ -188,9 +182,7 @@ async fn recall_with_every_lesson_below_the_floor_declines() -> anyhow::Result<(
 
 #[tokio::test]
 async fn recall_with_a_failing_call_injects_every_lesson() -> anyhow::Result<()> {
-    let Some(db) = acquire_ephemeral_db().await? else {
-        return Ok(());
-    };
+    let db = shared_db().await?;
     let persist = db.persist().await?;
     let seeded = seed(&persist).await?;
     let server = stub(500, json!({})).await;
