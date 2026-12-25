@@ -10,6 +10,7 @@ Every button is always present and is disabled when it does not apply, so the ro
 	import MarkdownText from '$lib/components/shared/MarkdownText.svelte';
 	import { Button } from '$lib/components/ui/button';
 	import { formatDay } from '$lib/components/eval/evalReview';
+	import { scrollsItsText } from '$lib/scroll-utils';
 	import type { Proposal } from '$lib/api/proposals';
 	import { proposalOutcome, proposalTarget } from './proposalTarget';
 
@@ -80,8 +81,7 @@ Every button is always present and is disabled when it does not apply, so the ro
 		{#if proposal.user_prompt}
 			<div class="pr-wide">
 				<dt>What you said when it was learned</dt>
-				<!-- svelte-ignore a11y_no_noninteractive_tabindex (a long prompt scrolls here, also by keyboard) -->
-				<dd class="pr-said" tabindex="0">{proposal.user_prompt}</dd>
+				<dd class="pr-said" {@attach scrollsItsText}>{proposal.user_prompt}</dd>
 			</div>
 		{/if}
 	</dl>
@@ -166,8 +166,8 @@ Every button is always present and is disabled when it does not apply, so the ro
 		margin: 0;
 		color: var(--text-1);
 	}
-	/* Some prompts are pages long; they scroll here so the decision stays within reach. The half
-	   line at the end shows that there is more. */
+	/* Some prompts are pages long; they scroll here so the decision stays within reach. The last
+	   lines fade while there is more below, and come back with the focus, whose ring a mask would cut. */
 	.pr-facts .pr-said {
 		max-block-size: 9.5lh;
 		overflow-y: auto;
@@ -175,6 +175,9 @@ Every button is always present and is disabled when it does not apply, so the ro
 		scrollbar-color: var(--border-strong) transparent;
 		white-space: pre-wrap;
 		overflow-wrap: anywhere;
+	}
+	.pr-said:global([data-more]):not(:focus-visible) {
+		mask-image: linear-gradient(#000 calc(100% - 2lh), transparent);
 	}
 	.pr-said:focus-visible {
 		outline: 2px solid var(--interactive-focus-ring);

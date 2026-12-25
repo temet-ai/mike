@@ -40,9 +40,12 @@
 		await expect(fresh.getByText('.claude/rules/dependency-pins.md')).toBeInTheDocument();
 		await expect(fresh.getByText(/^Creates/)).toBeInTheDocument();
 		await expect(fresh.getByText(/# Dependency pins/)).toBeInTheDocument();
-		await expect(
-			fresh.getByText('no, put the tag pin back, the release build cannot see your local path')
-		).toBeInTheDocument();
+		const shortPrompt = fresh.getByText(
+			'no, put the tag pin back, the release build cannot see your local path'
+		);
+		await expect(shortPrompt).toBeInTheDocument();
+		await expect(shortPrompt).not.toHaveAttribute('tabindex');
+		await expect(getComputedStyle(shortPrompt).maskImage).toBe('none');
 		await expect(fresh.getByRole('button', { name: 'Undo decision' })).toBeDisabled();
 		await userEvent.click(fresh.getByRole('button', { name: 'Accept' }));
 		await expect(onDecide).toHaveBeenCalledWith('accept');
@@ -75,6 +78,8 @@
 		await expect(said.textContent).toBe(PROPOSAL_WITH_CODE.user_prompt);
 		await expect(said.scrollHeight).toBeGreaterThan(said.clientHeight);
 		await expect(box(said).height).toBeLessThan(200);
+		await expect(said.tabIndex).toBe(0);
+		await expect(getComputedStyle(said).maskImage).toContain('linear-gradient');
 		// The change is the text of the file itself, so its backticks stay.
 		await expect(coded.querySelector('pre')).toHaveTextContent('- Run `cargo fmt --check` on');
 	}}
