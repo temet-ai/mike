@@ -40,7 +40,7 @@ impl ToolUseColumns {
             }
             let fp: Option<String> = input_val
                 .as_ref()
-                .and_then(|v| v.get("file_path"))
+                .and_then(|v| v.get("file_path").or_else(|| v.get("notebook_path")))
                 .and_then(|v| v.as_str())
                 .map(str::to_string);
             cols.file_paths.push(fp);
@@ -322,4 +322,21 @@ pub async fn write_tool_results(
             tool_name: row.tool_name,
         })
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn notebook_edit_is_stored_with_the_path_of_its_notebook() {
+        let call = ToolCall {
+            tool_id: "toolu_1".to_owned(),
+            name: "NotebookEdit".to_owned(),
+            input_json: r#"{"notebook_path":"/work/a.ipynb","new_source":"x"}"#.to_owned(),
+            complete: true,
+        };
+        let cols = ToolUseColumns::from_calls(&[call]);
+        assert_eq!(cols.file_paths, vec![Some("/work/a.ipynb".to_owned())]);
+    }
 }

@@ -1,0 +1,37 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH own_turn AS (\n    SELECT max(t.id) AS id\n    FROM memory.operator_turns t JOIN sessions.sessions s ON s.id = t.session_id\n    WHERE s.session_uuid = $7::uuid AND (t.opened_by IS NULL OR t.opened_by = 'operator')\n), own_refs AS (\n    SELECT 'turn:' || o.id AS reference FROM own_turn o WHERE o.id IS NOT NULL\n    UNION ALL\n    SELECT vk.kind || ':' || v.id\n    FROM own_turn o\n    JOIN memory.live_turn_verdicts_v v ON v.operator_turn_id = o.id\n    CROSS JOIN (VALUES ('unmet_ask'), ('correction')) vk(kind)\n), wanted_documents AS MATERIALIZED (\n    SELECT d.current_revision AS id\n    FROM memory.knowledge_sources s JOIN memory.knowledge_documents d ON d.source_uuid = s.source_uuid\n    WHERE $8::text[] && ARRAY['artifact', 'memory', 'skill'] AND d.current_revision IS NOT NULL\n      AND CASE s.name WHEN 'claude-memory' THEN 'memory' WHEN 'skills' THEN 'skill' ELSE 'artifact' END = ANY($8::text[])\n), nearest_knowledge_chunks AS MATERIALIZED (\n    SELECT c.state_id, c.embedding <=> $2::text::public.vector AS distance\n    FROM memory.knowledge_embedding_chunks c\n    WHERE $6::bool\n    ORDER BY c.embedding <=> $2::text::public.vector\n    LIMIT 1000\n), nearest_wanted_chunks AS MATERIALIZED (\n    SELECT e.reference, 1 - n.distance AS score\n    FROM nearest_knowledge_chunks n\n    JOIN memory.knowledge_embedding_state e ON e.id = n.state_id\n    WHERE (e.project_id = $1 OR (e.project_id IS NULL AND e.source_kind = 'artifact')) AND e.reference IS NOT NULL\n      AND e.model_key = ANY($3::text[]) AND e.completed_at IS NOT NULL\n      AND ($8::text[] IS NULL OR CASE WHEN e.source_kind = 'artifact' THEN e.source_id IN (SELECT w.id FROM wanted_documents w)\n                                      ELSE split_part(e.reference, ':', 1) = ANY($8::text[]) END)\n    ORDER BY n.distance\n    LIMIT 200\n), semantic_chunks AS (\n    (SELECT e.reference, 1 - (c.embedding <=> $2::text::public.vector) AS score\n     FROM memory.knowledge_embedding_chunks c\n     JOIN memory.knowledge_embedding_state e ON e.id = c.state_id\n     WHERE NOT $6::bool AND $8::text[] IS NULL\n       AND (e.project_id = $1 OR (e.project_id IS NULL AND e.source_kind = 'artifact')) AND e.reference IS NOT NULL\n       AND e.model_key = ANY($3::text[]) AND e.completed_at IS NOT NULL\n     ORDER BY c.embedding <=> $2::text::public.vector\n     LIMIT 200)\n    UNION ALL\n    -- \"+ 0\" keeps the approximate index out: it stops before it reaches a rare kind.\n    (SELECT e.reference, 1 - (c.embedding <=> $2::text::public.vector)\n     FROM memory.knowledge_embedding_chunks c\n     JOIN memory.knowledge_embedding_state e ON e.id = c.state_id\n     WHERE $8::text[] IS NOT NULL AND (NOT $6::bool OR (SELECT count(*) FROM nearest_wanted_chunks) < 200)\n       AND CASE WHEN e.source_kind = 'artifact' THEN e.source_id IN (SELECT w.id FROM wanted_documents w)\n                ELSE split_part(e.reference, ':', 1) = ANY($8::text[]) END\n       AND (e.project_id = $1 OR (e.project_id IS NULL AND e.source_kind = 'artifact')) AND e.reference IS NOT NULL\n       AND e.model_key = ANY($3::text[]) AND e.completed_at IS NOT NULL\n     ORDER BY (c.embedding <=> $2::text::public.vector) + 0\n     LIMIT 200)\n    UNION ALL\n    SELECT reference, score FROM nearest_wanted_chunks\n    UNION ALL\n    (SELECT 'turn:' || c.turn_id, 1 - (c.chunk_embedding <=> $2::text::public.vector)\n     FROM memory.operator_turn_chunks c JOIN memory.operator_turns t ON t.id = c.turn_id\n     WHERE t.project_id = $1 AND c.embedding_model = $4\n       AND ($8::text[] IS NULL OR 'turn' = ANY($8::text[]))\n       AND (t.opened_by IS NULL OR t.opened_by = 'operator')\n     ORDER BY c.chunk_embedding <=> $2::text::public.vector\n     LIMIT 200)\n)\nSELECT reference AS \"reference!\", score AS \"score!\"\nFROM (SELECT reference, max(score) AS score, max(max(score)) OVER () AS best\n      FROM semantic_chunks\n      WHERE NOT EXISTS (SELECT 1 FROM own_refs o WHERE o.reference = semantic_chunks.reference)\n      GROUP BY reference) per_reference\nWHERE score >= GREATEST(($5::float8[])[1], best - ($5::float8[])[2])\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "reference!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "score!",
+        "type_info": "Float8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "TextArray",
+        "Text",
+        "Float8Array",
+        "Bool",
+        "Uuid",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "f76cbf9f46e0c166433665a418fd075843994993f3e92b9b3086d120ccbbea1c"
+}

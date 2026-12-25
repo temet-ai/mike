@@ -25,7 +25,34 @@ const UPSERT_DEPENDENCY: &str = r"INSERT INTO state.dependencies AS d
         affects_sessions = EXCLUDED.affects_sessions,
         checked_at = GREATEST(d.checked_at, EXCLUDED.checked_at)";
 
+const END_DEPENDENCY_DOWN: &str = r"UPDATE state.dependencies
+    SET condition = 'answering',
+        since = $3,
+        detail = (detail - 'reason')
+                 || jsonb_build_object('last_down_since', since, 'last_down_until', $3::timestamptz),
+        checked_at = $3
+  WHERE machine_uuid = $1 AND dependency = $2 AND scope = ''
+    AND condition = 'down' AND checked_at < $3";
+
 impl PersistHandle {
+    pub async fn end_dependency_down(
+        &self,
+        machine: Uuid,
+        dependency: &str,
+        answered_at: DateTime<Utc>,
+    ) -> Result<bool, PersistError> {
+        crate::metrics::time_db("end_dependency_down", async move {
+            let ended = sqlx::query(END_DEPENDENCY_DOWN)
+                .bind(machine)
+                .bind(dependency)
+                .bind(answered_at)
+                .execute(&self.pool)
+                .await?;
+            Ok(ended.rows_affected() > 0)
+        })
+        .await
+    }
+
     pub async fn upsert_dependency(
         &self,
         machine: Uuid,

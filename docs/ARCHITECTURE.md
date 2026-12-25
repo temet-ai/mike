@@ -466,7 +466,7 @@ So there are exactly three things to know about configuring mike:
 
 **Master feature toggles** (`GET /api/settings/features`, `PATCH /api/settings/features/{key}`) — the feature enables declared by `FeatureToggles` in `crates/mike-base/src/feature_toggles/mod.rs` and by each part's `part.rs` ([ADR 0005](adr/0005-parts.md)). They map to `config.feature_toggles` and the in-memory ArcSwap; `TOGGLE_META` carries scope and reactivity. Use the endpoint or source registry for current membership and defaults.
 
-**Settings catalogue** (`GET /api/settings`, `PATCH /api/settings/{key}`) — the tunable, non-boolean parameters, validated at runtime against the compile-time `SETTINGS_META` registry. The registry is assembled in `crates/mike-base/src/settings/registry.rs` from base's per-area `meta_*.rs` files, each part's `part.rs` and the feature crates' own files (ADR 0002, S7), which are the catalogue's source of truth; read the count from them or from the endpoint, never from a number written here. Values are persisted in the open-keyspace `config.settings` Postgres table. The GET response shape is `{ settings: SettingMeta[], steerer_openrouter_configured_via_env: bool }` — the OpenRouter API key value is never exposed, only its presence.
+**Settings catalogue** (`GET /api/settings`, `PATCH /api/settings/{key}`) — the tunable, non-boolean parameters, validated at runtime against the compile-time `SETTINGS_META` registry. The registry is assembled in `crates/mike-base/src/settings/registry.rs` from base's per-area `meta_*.rs` files, each part's `part.rs` and the feature crates' own files (ADR 0002, S7), which are the catalogue's source of truth; read the count from them or from the endpoint, never from a number written here. Values are persisted in the open-keyspace `config.settings` Postgres table. The GET response shape is `{ settings: SettingMeta[], steerer_openrouter_configured_via_env: bool }` — the OpenRouter API key value is never exposed, only its presence. When the stored values cannot be read, the GET answers an error (503 when the database is temporarily unavailable), not the compiled defaults.
 
 Reactivity is encoded in each entry's `scope` and `applies` fields:
 
@@ -633,7 +633,7 @@ What got deleted: `requests.tool_calls`, `requests.tool_results`, three compatib
 - **Retry** — a temporary failure is retried by `capture_retry` (1 s doubling to 60 s, giving up after 30 minutes); `/api/health` counts waiting and unrecorded captures. A refused write is counted as unrecorded. While the database gives no answer at all, requests take this path without asking it, and a background probe notices its return (`persistence/capture_reach.rs`; see CAPTURE_OUTAGES.md).
 - **Held subagent requests** — a subagent request whose agent id has no known dispatch yet is held in memory (`RequestStore::hold_for_dispatch`, `store/held_requests.rs`) until a later request resolves it, at most 10 minutes (`HOLD_LIMIT`) or until shutdown; past the bound it is written with no turn and `reconcile_dispatch_results` fills the turn later.
 - **Other writers** — writes that reference an in-flight request (prompt-kind classification, steering stamps, the mailbox request link, push-carrier stamps, lesson injections, supplied items, proxy compaction contexts, response intercepts, intervention trigger ids, `mark_intercepted`, the response hook) wait for its row through the row gate (`PersistHandle::after_request_row` / `defer_until_request_row`).
-- **Readers** — `GET /api/sessions/{id}/requests` and `GET /api/requests` merge in the session's in-flight requests from the `RequestStore` (`crates/mike/src/api/handlers/in_flight_requests.rs`); the stream chunks endpoint and accumulated text read the held blocks for a request whose row is not written yet.
+- **Readers** — `GET /api/sessions/{id}/requests` and `GET /api/requests` merge in the session's in-flight requests from the `RequestStore` (`crates/mike/src/api/handlers/in_flight_requests.rs`); the stream chunks endpoint and accumulated text read the held blocks for a request whose row is not written yet. `GET /api/requests/{id}/summary` answers from the held request too, and `GET /api/requests/{id}/body/response` answers 404 with `"status": "Pending"` until the row is written.
 
 `insert_request_initial` (`IdMode::Ensure`) and `snapshot_request` remain for the repair and backfill paths and tests.
 
@@ -1008,7 +1008,9 @@ views in [`SCHEMA.md`](SCHEMA.md#domain-state)):
   - `database` (`answering` or `down`, the tier in `detail`, `affects_sessions = true`), written
     when the capture-outage tracker announces an outage or a recovery
     (`health/stored.rs::note_capture_outage`, `health/database_row.rs`); the recovery row carries
-    the down period.
+    the down period. The tracker lives in memory, so the first healthy reading of a process also
+    ends a `down` row that an earlier process of the machine left behind (`end_earlier_down`), and
+    a healthy reading after a write of the row that failed does the same.
   - `database_load` (`ok` or `high`, `affects_sessions = false`), written by the db_cost monitor
     when its condition changes (`db_cost/load_row.rs`).
   - `openrouter_credit` (`answering` or `out_of_credit`, `affects_sessions = true`), one row per
@@ -1747,7 +1749,7 @@ Authoritative list lives in `crates/mike/src/api/manifest.rs`; the SPA's typed c
 | CRUD | `/api/agents`, `/api/agents/{id}` | Agent registry |
 | CRUD | `/api/volatile-lines`, `/api/volatile-lines/{id}` | Volatile-line registry |
 
-All non-2xx responses surface as `ApiError(message, status, url)` so callers can branch on 404 / 409 / 503. DELETE endpoints normalise 204 and 200-with-warnings into one shape.
+All non-2xx responses surface as `ApiError(message, status, url)` so callers can branch on 404 / 409 / 503. `GET /api/requests` answers such an error when its query fails, and does not fall back to the few requests held in memory. DELETE endpoints normalise 204 and 200-with-warnings into one shape.
 
 ---
 

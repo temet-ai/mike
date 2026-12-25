@@ -37,6 +37,8 @@ mod diagnostic_memory;
 mod spa_delta_fallback;
 pub(crate) use spa_delta_fallback::spa_delta_fallback_route;
 mod agent_dispatches;
+#[cfg(test)]
+mod database_row_restart_tests;
 mod embedding_change;
 mod file_writes_01;
 mod lesson_list_delete;
@@ -61,7 +63,11 @@ mod recall_own_turn_tests;
 mod recall_recent_tests;
 mod request_body;
 mod request_deltas;
+#[cfg(test)]
+mod request_list_db_error_tests;
 mod request_transform;
+#[cfg(test)]
+mod running_request_reads_tests;
 mod scheduled_jobs;
 mod scheduled_jobs_status;
 pub(crate) mod scoped_work;
@@ -75,6 +81,8 @@ mod session_summary;
 mod settings_01;
 mod settings_01_launch_values;
 mod settings_02;
+#[cfg(test)]
+mod settings_db_error_tests;
 pub mod spend_01;
 mod steered_request_dto;
 mod steerer_assist;

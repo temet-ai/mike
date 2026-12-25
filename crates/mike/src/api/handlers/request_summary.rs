@@ -191,12 +191,7 @@ pub(crate) async fn list_requests(
                 let summaries = merge_in_flight(summaries, in_flight, order, (first_page, limit));
                 return Ok((header_map, axum::Json(summaries)).into_response());
             }
-            Err(e) => {
-                tracing::warn!(
-                    error = %e,
-                    "list_requests: DB query failed; falling back to in-memory walk"
-                );
-            }
+            Err(e) => return Err(crate::web_base::persist_error_response(e)),
         }
     }
 
@@ -269,15 +264,26 @@ fn add_next_cursor_header(headers: &mut axum::http::HeaderMap, next: Option<Keys
     }
 }
 
+pub(super) fn has_known_lane(req: &InterceptedRequest) -> bool {
+    match req.turn_origin.as_str() {
+        "primary" => true,
+        "subagent" => req.agent_instance_id.is_some(),
+        _ => false,
+    }
+}
+
 pub(crate) async fn get_request_summary(
     State(state): State<AppState>,
     Path(id): Path<u64>,
 ) -> Result<Json<RequestSummary>, StatusCode> {
-    let req = match load_request_from_db(&state, id).await? {
-        Some(req) => req,
-        None => return Err(StatusCode::NOT_FOUND),
+    let found = match held_request(&state, id).await {
+        Some(held) => Some(held),
+        None => load_request_from_db(&state, id).await?,
     };
-    let predecessor_request_id = if req.turn_origin == "primary" || req.turn_origin == "subagent" {
+    let Some(req) = found else {
+        return Err(StatusCode::NOT_FOUND);
+    };
+    let predecessor_request_id = if has_known_lane(&req) {
         match state.persist() {
             Some(handle) => {
                 let session_db_id = handle
