@@ -169,6 +169,21 @@ fn the_route_and_the_shell_function_warn_until_chosen_and_written() -> anyhow::R
 }
 
 #[test]
+fn a_listed_mod_folder_that_is_gone_is_named() -> anyhow::Result<()> {
+    let mut observed = healthy();
+    observed.connection.mods.listed = 3;
+    let ok = evaluate(&observed);
+    assert_eq!(check(&ok, "claude_mods")?.status, Status::Ok);
+    observed.connection.mods.missing = vec!["/home/me/.claude/mods/fleet-comms".to_string()];
+    let warned = evaluate(&observed);
+    let found = check(&warned, "claude_mods")?;
+    assert_eq!(found.status, Status::Warn);
+    assert!(found.detail.contains("/home/me/.claude/mods/fleet-comms"));
+    assert_eq!(found.fix.as_deref(), Some("mike setup claude"));
+    Ok(())
+}
+
+#[test]
 fn background_models_warn_when_no_provider_exists_and_never_print_a_key() -> anyhow::Result<()> {
     let mut observed = healthy();
     observed.models.claude_on_path = false;

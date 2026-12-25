@@ -1,4 +1,4 @@
-use super::observed::{ConnectionFacts, McpFacts};
+use super::observed::{ConnectionFacts, McpFacts, ModFacts};
 use super::{Check, SetupStep};
 
 pub(super) fn mcp(facts: &McpFacts) -> Vec<Check> {
@@ -84,5 +84,24 @@ pub(super) fn connection(facts: &ConnectionFacts) -> Vec<Check> {
             ),
         )
     };
-    vec![route, function]
+    vec![route, function, mods(&facts.mods)]
+}
+
+fn mods(facts: &ModFacts) -> Check {
+    if facts.missing.is_empty() {
+        return Check::ok(
+            "claude_mods",
+            "claude mods",
+            format!("{} mod folders listed, all present", facts.listed),
+        );
+    }
+    Check::warn(
+        "claude_mods",
+        "claude mods",
+        format!(
+            "CLAUDE_CODE_PLUGIN_DIRS in ~/.claude/settings.json lists folders that do not exist, so Claude Code does not load them: {}",
+            facts.missing.join(", ")
+        ),
+        Some(SetupStep::Claude),
+    )
 }

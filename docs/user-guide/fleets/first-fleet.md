@@ -38,7 +38,8 @@ changes too. A preview uses the author session, so it still consumes model usage
    ```
 
    `mike serve` writes this command to `~/.claude/commands/fleet.md` when no file of that name
-   exists. A file you edited or linked there is left alone.
+   exists. A file you edited or linked there is left alone. A link whose target is gone, for
+   example after you renamed the folder it pointed to, is replaced with mike's own copy.
 
 2. That session is the fleet's author. It reads the project's instructions, writes the
    definition with mike's `define_fleet` tool, and fixes what mike says is missing until

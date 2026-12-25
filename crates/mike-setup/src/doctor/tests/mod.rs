@@ -6,8 +6,8 @@ use super::checks::evaluate;
 use super::code_scan::{BuiltinRules, CodeScanFacts};
 use super::observed::{
     BuildFacts, CapabilityFacts, CodexFacts, ConfigFileFacts, ConnectionFacts, DatabaseFacts,
-    EmbeddingFacts, ExtensionFacts, FeatureFacts, JobFacts, McpFacts, MigrationFacts, ModelFacts,
-    Observed, PromptAssistantFacts, RerankFacts, ServerFacts, ServiceFacts, ShellFacts,
+    EmbeddingFacts, ExtensionFacts, FeatureFacts, JobFacts, McpFacts, MigrationFacts, ModFacts,
+    ModelFacts, Observed, PromptAssistantFacts, RerankFacts, ServerFacts, ServiceFacts, ShellFacts,
     SidecarFacts, SpaFacts, ToolFacts, WorkerProviderFacts,
 };
 use super::{Check, Report, SetupStep, Status, render};
@@ -87,6 +87,7 @@ fn healthy() -> Observed {
                 shell: "zsh",
                 block: Ok(true),
             }],
+            mods: ModFacts::default(),
         },
         models: ModelFacts {
             claude_on_path: true,
