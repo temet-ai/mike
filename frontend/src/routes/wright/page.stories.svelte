@@ -16,6 +16,7 @@ fixtures in the shapes of artifacts/2026-11-14/wright/BUILD_PLAN.md (installWrig
 		messageFixture,
 		messages,
 		normalScenario,
+		openProblems,
 		problemFixture,
 		type TriageCall,
 		type WrightScenario
@@ -63,6 +64,8 @@ fixtures in the shapes of artifacts/2026-11-14/wright/BUILD_PLAN.md (installWrig
 	});
 	const CAUSES_NAMED: WrightScenario = {
 		...normalScenario(),
+		// 720 leads no cause: it is one of the problems of cause 21.
+		open: [...openProblems(), problemFixture({ id: 720 })],
 		healthy: [
 			...Array.from({ length: 60 }, (_, i) =>
 				problemFixture({ id: 2000 + i, state: 'healthy', healthy_at: ago(60) })
@@ -70,19 +73,34 @@ fixtures in the shapes of artifacts/2026-11-14/wright/BUILD_PLAN.md (installWrig
 			OLD_PROBLEM
 		],
 		messages: [
-			messageFixture({ body: 'What did your engineer find about problems 703 and 694?' }),
+			messageFixture({ body: 'What did your engineer find about problems 703, 720 and 694?' }),
 			messageFixture({
 				id: 2,
 				author: 'wright',
 				reply_to: 1,
-				body: 'Problem 703 is mail nobody reads.\n\n**Cause: the seat ended before it read its mail.** The sender is told once a day.\n\nProblem 694 has not failed since.\n\n**Cause: the callers sent the wrong argument name.** `find_text` takes `needle`.',
+				body: 'Problem 703 is mail nobody reads.\n\n**Cause: the seat ended before it read its mail.** The sender is told once a day.\n\nProblem 720 comes with a decision nobody took.\n\n**Cause: a dialog waited for an answer.** It closed by itself.\n\nProblem 694 has not failed since.\n\n**Cause: the callers sent the wrong argument name.** `find_text` takes `needle`.',
 				links: [
 					{ kind: 'problem', id: 703 },
+					{ kind: 'problem', id: 720 },
 					{ kind: 'problem', id: 694 }
 				]
 			})
 		]
 	};
+	/** Each cause answers with its own problems, so a title that opens another cause fails. */
+	const MEMBERS: Record<number, number[]> = { 10: [707], 18: [703], 21: [707, 720] };
+
+	async function setupCausesNamed() {
+		await setup(CAUSES_NAMED, true)();
+		const answer = globalThis.fetch;
+		globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+			const cause = /\/api\/wright\/causes\/(\d+)\/problems$/.exec(String(input));
+			if (cause === null) return answer(input, init);
+			const ids = MEMBERS[Number(cause[1])] ?? [];
+			return Response.json({ problems: CAUSES_NAMED.open.filter((p) => ids.includes(p.id)) });
+		}) as typeof fetch;
+		return {};
+	}
 </script>
 
 <Story
@@ -181,7 +199,7 @@ fixtures in the shapes of artifacts/2026-11-14/wright/BUILD_PLAN.md (installWrig
 
 <Story
 	name="Cause title"
-	loaders={[setup(CAUSES_NAMED, true)]}
+	loaders={[setupCausesNamed]}
 	play={async ({ canvas }) => {
 		const queued = await canvas.findByRole('link', {
 			name: 'Cause: the seat ended before it read its mail.'
@@ -201,6 +219,14 @@ fixtures in the shapes of artifacts/2026-11-14/wright/BUILD_PLAN.md (installWrig
 		await expect(toggle).toHaveAttribute('aria-expanded', 'false');
 		await userEvent.click(queued);
 		await waitFor(() => expect(toggle).toHaveAttribute('aria-expanded', 'true'));
+
+		// A problem that shares its cause and is not the lead one: the title opens the cause as well.
+		const shared = canvas.getByRole('link', { name: 'Cause: a dialog waited for an answer.' });
+		await waitFor(() => expect(shared).toHaveAttribute('href', '#cause-21'));
+		const sharedToggle = queue.querySelector<HTMLElement>('#cause-21 .cause__toggle')!;
+		await expect(sharedToggle).toHaveAttribute('aria-expanded', 'false');
+		await userEvent.click(shared);
+		await waitFor(() => expect(sharedToggle).toHaveAttribute('aria-expanded', 'true'));
 
 		// A problem past the loaded rows, in a band that is closed: it is read, and its row opens.
 		const band = canvas.getByRole('button', { name: /Healthy again/ });

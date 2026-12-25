@@ -22,7 +22,12 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 	import WrightFollowupRow from '$lib/components/wright/WrightFollowupRow.svelte';
 	import WrightProblemDetail from '$lib/components/wright/WrightProblemDetail.svelte';
 	import WrightProblemRow from '$lib/components/wright/WrightProblemRow.svelte';
-	import { getProblem, type WrightProblem } from '$lib/api/wright';
+	import {
+		getProblem,
+		listCauseProblems,
+		type WrightCause,
+		type WrightProblem
+	} from '$lib/api/wright';
 	import { errorMessage, type Feed } from '$lib/wright/feed';
 	import {
 		hashWithoutPair,
@@ -102,15 +107,57 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 		return [...rows, linked];
 	}
 
-	/** Where a problem's cause is on the page: the cause it leads in the queue, else its own row. */
-	function causeRowId(problemId: number): string {
-		const cause = store.causes.rows.find(
-			(c) =>
-				c.problem_id === problemId ||
-				store.causeProblems[c.cause_id]?.rows.some((p) => p.id === problemId)
+	/** The open problems of each cause that has several: a problem's own row does not name its cause. */
+	let causeMembers = $state.raw<Record<number, number[]>>({});
+	/** The counts each cause had when its members were read: a member that joins or leaves changes them. */
+	const membersRead: Record<number, string> = {};
+	const memberCounts = (cause: WrightCause): string => `${cause.problems}/${cause.observations}`;
+
+	/** The queued cause of a problem: the one it leads, or the one it is a member of. */
+	function causeOf(problemId: number): WrightCause | undefined {
+		const queue = store.causes.rows;
+		return (
+			queue.find((c) => c.problem_id === problemId) ??
+			queue.find((c) => causeMembers[c.cause_id]?.includes(problemId))
 		);
+	}
+
+	/** Where a problem's cause is on the page: its cause in the queue, else its own row. */
+	function causeRowId(problemId: number): string {
+		const cause = causeOf(problemId);
 		return cause === undefined ? `problem-${problemId}` : `cause-${cause.cause_id}`;
 	}
+
+	/** A cause lists its open problems only, so there is no use reading the lists for a healed one. */
+	function mayBeOpen(problemId: number): boolean {
+		const { rows, held, cursor } = store.open;
+		if (rows.some((p) => p.id === problemId) || held.some((p) => p.id === problemId)) return true;
+		return cursor !== null && !store.earlier.rows.some((p) => p.id === problemId);
+	}
+
+	async function readMembers(cause: WrightCause): Promise<void> {
+		membersRead[cause.cause_id] = memberCounts(cause);
+		try {
+			const members = await listCauseProblems(cause.cause_id);
+			causeMembers = { ...causeMembers, [cause.cause_id]: members.map((p) => p.id) };
+		} catch {
+			// The title opens the problem's own row until the next refresh reads the members.
+			delete membersRead[cause.cause_id];
+		}
+	}
+
+	$effect(() => {
+		if (store.causes.status !== 'ready' || store.open.status !== 'ready') return;
+		const unplaced = store.messages.rows
+			.flatMap((message) => message.links)
+			.some((link) => link.kind === 'problem' && !causeOf(link.id) && mayBeOpen(link.id));
+		if (!unplaced) return;
+		for (const cause of store.causes.rows) {
+			if (cause.problems > 1 && membersRead[cause.cause_id] !== memberCounts(cause)) {
+				void readMembers(cause);
+			}
+		}
+	});
 
 	const waitingCauses = $derived(
 		store.causes.rows.filter((c) => causeState(c, store.waitedHours) === 'waiting').length
