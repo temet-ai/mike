@@ -26,11 +26,13 @@
 		const typed = canvas.getByRole('textbox', { name: 'Page of Relationships, out of 1305' });
 		const width = pager.getBoundingClientRect().width;
 
-		await expect(previous).toBeDisabled();
+		await expect(previous).toHaveAttribute('aria-disabled', 'true');
 		await userEvent.click(next);
 		await expect(typed).toHaveValue('2');
-		await userEvent.click(previous);
+		previous.focus();
+		await userEvent.keyboard('{Enter}{Enter}');
 		await expect(typed).toHaveValue('1');
+		await expect(previous).toHaveFocus();
 
 		const askFor = async (text: string) => {
 			await userEvent.clear(typed);
@@ -39,7 +41,7 @@
 		};
 		await askFor('9999');
 		await expect(typed).toHaveValue('1305');
-		await expect(next).toBeDisabled();
+		await expect(next).toHaveAttribute('aria-disabled', 'true');
 		await expect(pager.getBoundingClientRect().width).toBe(width);
 		await askFor('700');
 		await expect(typed).toHaveValue('700');

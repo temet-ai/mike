@@ -342,11 +342,11 @@
 	}
 
 	const SECTIONS = [
-		'Relationships',
-		'Outcomes',
+		`Relationships · ${RELATIONS_ALL.length}`,
+		`Outcomes · ${OUTCOMES_ALL.length}`,
 		'Possible new failure patterns',
 		'Proposed standing directives',
-		'Decisions'
+		`Decisions · ${DECISIONS_ALL.length}`
 	];
 
 	/** The distance from the top at which a word of the text is drawn. */
@@ -509,7 +509,6 @@
 		await expect(canvasElement.querySelectorAll('[data-action-id]')).toHaveLength(
 			DECISIONS_PER_PAGE
 		);
-		await expect(canvas.getByText(`${DECISIONS_ALL.length} decisions`)).toBeInTheDocument();
 
 		await expect(await canvas.findByText('From — lesson #71')).toBeInTheDocument();
 		await expect(canvas.getByText('To — lesson #42')).toBeInTheDocument();
@@ -534,7 +533,7 @@
 		const relationsSeen = relationIds();
 		await expect(relationsSeen).toHaveLength(RELATIONS_PER_PAGE);
 		const nextRelations = canvas.getByRole('button', { name: 'Next page of Relationships' });
-		while (!(nextRelations as HTMLButtonElement).disabled) {
+		while (nextRelations.getAttribute('aria-disabled') !== 'true') {
 			const last = relationIds().at(-1);
 			await userEvent.click(nextRelations);
 			await waitFor(() => expect(relationIds().at(-1)).not.toBe(last));
@@ -553,7 +552,10 @@
 		await userEvent.type(decisionsPage, '3');
 		await userEvent.tab();
 		await waitFor(() => expect(canvas.getByText(SKIPPED_ACTION.error!)).toBeInTheDocument());
-		await expect(canvas.getByRole('button', { name: 'Next page of Decisions' })).toBeDisabled();
+		await expect(canvas.getByRole('button', { name: 'Next page of Decisions' })).toHaveAttribute(
+			'aria-disabled',
+			'true'
+		);
 		const previousDecisions = canvas.getByRole('button', { name: 'Previous page of Decisions' });
 		await userEvent.click(previousDecisions);
 		await waitFor(() => expect(decisionsPage).toHaveValue('2'));
@@ -568,7 +570,11 @@
 		const actionSelect = canvas.getByLabelText('Action') as HTMLSelectElement;
 		await userEvent.selectOptions(actionSelect, 'promoted_to_daily');
 		await userEvent.click(canvas.getByRole('button', { name: /^apply$/i }));
-		await expect(await canvas.findByText('1 decision')).toBeInTheDocument();
+		await waitFor(() =>
+			expect(canvas.getByRole('heading', { name: /^decisions/i })).toHaveTextContent(
+				'Decisions · 1'
+			)
+		);
 		await expect(canvas.queryByRole('navigation', { name: 'Decisions pages' })).toBeNull();
 		await expect(canvas.getByText(renderedText(PROMOTED_ACTION.lesson_text))).toBeInTheDocument();
 

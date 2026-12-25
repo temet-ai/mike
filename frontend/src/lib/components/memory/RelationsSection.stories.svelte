@@ -63,7 +63,7 @@
 			);
 		const next = canvas.getByRole('button', { name: 'Next page of Relationships' });
 
-		await expect(canvas.getByText('12 relations')).toBeInTheDocument();
+		await expect(canvas.getByRole('heading', { level: 2 })).toHaveTextContent('Relationships · 12');
 		const seen = shownIds();
 		await expect(seen).toHaveLength(RELATIONS_PER_PAGE);
 		await userEvent.click(canvas.getAllByRole('button', { name: 'Confirm' })[0]!);
@@ -75,7 +75,7 @@
 		await expect(shownIds()).toEqual([11, 12]);
 		seen.push(...shownIds());
 		await expect(seen).toEqual(Array.from({ length: 12 }, (_, i) => i + 1));
-		await expect(next).toBeDisabled();
+		await expect(next).toHaveAttribute('aria-disabled', 'true');
 	}}
 >
 	{#snippet template()}

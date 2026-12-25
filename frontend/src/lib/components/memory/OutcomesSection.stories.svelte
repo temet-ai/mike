@@ -35,7 +35,7 @@
 			);
 		const next = canvas.getByRole('button', { name: 'Next page of Outcomes' });
 
-		await expect(canvas.getByText('23 outcomes')).toBeInTheDocument();
+		await expect(canvas.getByRole('heading', { level: 2 })).toHaveTextContent('Outcomes · 23');
 		const seen = shownIds();
 		await expect(seen).toHaveLength(OUTCOMES_PER_PAGE);
 		await userEvent.click(next);
@@ -44,6 +44,6 @@
 		await expect(shownIds()).toEqual([21, 22, 23]);
 		seen.push(...shownIds());
 		await expect(seen).toEqual(OUTCOMES.map((outcome) => outcome.lesson_id));
-		await expect(next).toBeDisabled();
+		await expect(next).toHaveAttribute('aria-disabled', 'true');
 	}}
 />

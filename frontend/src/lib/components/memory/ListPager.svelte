@@ -1,7 +1,8 @@
 <!--
 @component
 Previous, next and a page number to type, for a list shown one page at a time. Its width depends on
-the number of pages, never on the page shown, so the buttons stay under the pointer.
+the number of pages, never on the page shown, so the buttons stay under the pointer. At either end a
+button keeps keyboard focus and ignores the press.
 -->
 <script lang="ts">
 	import { ChevronLeft, ChevronRight } from '@lucide/svelte';
@@ -21,7 +22,7 @@ the number of pages, never on the page shown, so the buttons stay under the poin
 	let { label, page, pageCount, busy = false, onPage }: Props = $props();
 
 	function turn(next: number): void {
-		if (!busy) void onPage(next);
+		if (!busy && next >= 1 && next <= pageCount) void onPage(next);
 	}
 
 	async function jump(event: Event): Promise<void> {
@@ -41,7 +42,7 @@ the number of pages, never on the page shown, so the buttons stay under the poin
 		size="sm"
 		class="w-7 px-0"
 		aria-label="Previous page of {label}"
-		disabled={page <= 1}
+		aria-disabled={page <= 1}
 		onclick={() => turn(page - 1)}
 	>
 		<ChevronLeft aria-hidden="true" />
@@ -65,7 +66,7 @@ the number of pages, never on the page shown, so the buttons stay under the poin
 		size="sm"
 		class="w-7 px-0"
 		aria-label="Next page of {label}"
-		disabled={page >= pageCount}
+		aria-disabled={page >= pageCount}
 		onclick={() => turn(page + 1)}
 	>
 		<ChevronRight aria-hidden="true" />

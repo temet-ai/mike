@@ -94,7 +94,9 @@
 			expect(canvas.getByText(/4 corrections in 3 sessions/)).toBeInTheDocument()
 		);
 		const shown = () => canvasElement.querySelectorAll('[data-candidate-id]').length;
-		await expect(canvas.getByText('12 candidates')).toBeInTheDocument();
+		await expect(canvas.getByRole('heading', { level: 2 })).toHaveTextContent(
+			'Possible new failure patterns · 12'
+		);
 		await expect(shown()).toBe(10);
 		await userEvent.click(canvas.getByRole('button', { name: /^next page/i }));
 		await expect(await canvas.findByText('another correction, 11')).toBeInTheDocument();

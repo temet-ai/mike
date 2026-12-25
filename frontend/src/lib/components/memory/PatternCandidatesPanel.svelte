@@ -76,7 +76,6 @@
 
 <MemorySection
 	title="Possible new failure patterns"
-	noun="candidate"
 	{total}
 	{page}
 	perPage={CANDIDATES_PER_PAGE}

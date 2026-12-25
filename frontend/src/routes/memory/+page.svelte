@@ -445,7 +445,6 @@
 
 	<MemorySection
 		title="Decisions"
-		noun="decision"
 		total={decisionsKnown ? decisionsTotal : 0}
 		page={decisionsPage}
 		perPage={DECISIONS_PER_PAGE}

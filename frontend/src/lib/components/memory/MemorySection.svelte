@@ -15,9 +15,8 @@ from the bottom of a long page. A new page opens at its first item.
 		title: string;
 		/** Explains the section, in a tooltip beside its heading. */
 		hint?: string;
+		/** How many items there are on all pages. */
 		total?: number;
-		/** One of the items, such as "relation". */
-		noun: string;
 		/** Counted from 1. */
 		page?: number;
 		perPage: number;
@@ -27,17 +26,7 @@ from the bottom of a long page. A new page opens at its first item.
 		children: Snippet;
 	}
 
-	let {
-		title,
-		hint,
-		total = 0,
-		noun,
-		page = 1,
-		perPage,
-		onPage,
-		testId,
-		children
-	}: Props = $props();
+	let { title, hint, total = 0, page = 1, perPage, onPage, testId, children }: Props = $props();
 
 	const headingId = $props.id();
 	const pageCount = $derived(pageCountOf(total, perPage));
@@ -45,17 +34,17 @@ from the bottom of a long page. A new page opens at its first item.
 	let root = $state<HTMLElement | null>(null);
 	let head = $state<HTMLElement | null>(null);
 	let turning = $state(false);
-	let turnError = $state<string | null>(null);
+	let failed = $state<{ page: number; reason: string } | null>(null);
 
 	async function turn(next: number): Promise<void> {
 		turning = true;
-		turnError = null;
+		failed = null;
 		try {
 			await onPage?.(next);
 			await tick();
 			openAtFirstItem();
 		} catch (err) {
-			turnError = `Page ${next} did not load: ${err instanceof Error ? err.message : String(err)}`;
+			failed = { page: next, reason: err instanceof Error ? err.message : String(err) };
 		} finally {
 			turning = false;
 		}
@@ -63,7 +52,7 @@ from the bottom of a long page. A new page opens at its first item.
 
 	function openAtFirstItem(): void {
 		if (!root || !head) return;
-		const readPast = head.getBoundingClientRect().top - root.getBoundingClientRect().top > 1;
+		const readPast = head.getBoundingClientRect().top - root.getBoundingClientRect().top > 2;
 		if (readPast) root.scrollIntoView({ block: 'start' });
 	}
 </script>
@@ -77,23 +66,27 @@ from the bottom of a long page. A new page opens at its first item.
 	data-testid={testId}
 >
 	<header bind:this={head} class="ms-head">
-		<h2 id={headingId} class="machine ms-title">{title}</h2>
+		<h2 class="machine ms-title">
+			<span id={headingId}>{title}</span><span aria-live="polite">
+				{total > 0 ? ` · ${total.toLocaleString()}` : ''}
+			</span>
+		</h2>
 		{#if hint}
 			<TitleHint text={hint} {title} size={12} />
 		{/if}
-		<span class="ms-count" aria-live="polite">
-			{#if total > 0}{total.toLocaleString()} {total === 1 ? noun : `${noun}s`}{/if}
-		</span>
 		{#if pageCount > 1}
 			<div class="ms-pager">
+				{#if failed}
+					<p class="ms-failed" role="alert">
+						Page {failed.page.toLocaleString()} did not load
+						<TitleHint text={failed.reason} label="Why the page did not load" size={12} />
+					</p>
+				{/if}
 				<ListPager label={title} {page} {pageCount} busy={turning} onPage={turn} />
 			</div>
 		{/if}
 	</header>
 	<div class="ms-body">
-		{#if turnError}
-			<p class="ms-error" role="alert">{turnError}</p>
-		{/if}
 		{@render children()}
 	</div>
 </section>
@@ -101,6 +94,9 @@ from the bottom of a long page. A new page opens at its first item.
 <style>
 	.ms {
 		--edge: var(--edge-sm);
+		/* A turned page lands with its heading where the heading sticks, so the pager stays under the
+		   pointer: 44px less this frame's line, from where the window's scroll padding would put it. */
+		scroll-margin-top: calc(43px - var(--control-h-lg) - var(--space-4));
 		min-width: 0;
 		/* The frame's own line. The heading and the body pad themselves; the cards inside read --edge-pad. */
 		padding: 1px;
@@ -116,7 +112,7 @@ from the bottom of a long page. A new page opens at its first item.
 		gap: var(--space-1) var(--space-2);
 		box-sizing: border-box;
 		min-block-size: 41px;
-		padding: calc(var(--space-1) + 1px) var(--space-4);
+		padding: calc(var(--space-1) + 1px) calc(var(--space-4) - 1px);
 		border-bottom: var(--hairline) solid var(--border-subtle);
 		background: var(--surface-card);
 		clip-path: polygon(var(--edge) 0, 100% 0, 100% 100%, 0 100%, 0 var(--edge));
@@ -126,24 +122,30 @@ from the bottom of a long page. A new page opens at its first item.
 		font-size: var(--text-xs);
 		color: var(--text-1);
 	}
-	.ms-count {
-		font-family: var(--font-mono);
-		font-size: var(--text-xs);
-		color: var(--text-2);
-	}
 	.ms-pager {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: flex-end;
+		gap: var(--space-1) var(--space-4);
 		margin-left: auto;
+	}
+	.ms-failed {
+		display: flex;
+		align-items: center;
+		gap: var(--space-1);
+		margin: 0;
+		font-size: var(--text-xs);
+		color: var(--status-danger-fg);
 	}
 	.ms-body {
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-3);
-		padding: var(--space-4);
+		padding: var(--space-4) calc(var(--space-4) - 1px);
 	}
-	.ms-error {
-		margin: 0;
-		font-size: var(--text-xs);
-		color: var(--status-danger-fg);
-		overflow-wrap: anywhere;
+	/* A control that takes focus scrolls clear of the heading above it. */
+	.ms-body :global(:is(a, button, input, select, textarea, [tabindex])) {
+		scroll-margin-top: 41px;
 	}
 </style>

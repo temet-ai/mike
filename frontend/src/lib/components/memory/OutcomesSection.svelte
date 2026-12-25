@@ -17,7 +17,6 @@
 
 <MemorySection
 	title="Outcomes"
-	noun="outcome"
 	total={outcomes.length}
 	{page}
 	perPage={OUTCOMES_PER_PAGE}

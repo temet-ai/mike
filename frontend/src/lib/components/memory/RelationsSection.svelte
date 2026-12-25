@@ -33,7 +33,6 @@
 <MemorySection
 	title="Relationships"
 	hint="Lessons the consolidation pass has flagged as related to one another — one superseding, refining, recurring with, or contradicting another. Confirming or rejecting a relation never deletes a lesson; it only records the judgment."
-	noun="relation"
 	{total}
 	{page}
 	perPage={RELATIONS_PER_PAGE}
