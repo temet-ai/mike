@@ -99,6 +99,7 @@ pub struct PendingVerdict {
     pub source_revision: String,
     pub item_kind: String,
     pub route: String,
+    pub chance: f64,
     pub item_text: String,
     pub session_id: i64,
     pub session_uuid: Uuid,
@@ -408,6 +409,18 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         .fetch_all(self.pool())
         .await?;
         Ok(rows)
+    }
+
+    pub async fn mark_let_through(self) -> Result<u64, PersistError> {
+        crate::metrics::time_db("mark_let_through", async move {
+            Ok(
+                sqlx::query_file!("src/store/persistence/supplied_items/mark_let_through.sql")
+                    .execute(self.pool())
+                    .await?
+                    .rows_affected(),
+            )
+        })
+        .await
     }
 
     pub async fn supply_history_progress(self) -> Result<SupplyHistoryProgress, PersistError> {

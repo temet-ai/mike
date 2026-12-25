@@ -25,16 +25,6 @@ async fn other_session(env: &Env) -> anyhow::Result<Other> {
     })
 }
 
-async fn describe(env: &Env, id: i64, state: Value, answers: Value) -> anyhow::Result<()> {
-    sqlx::query("UPDATE decisions.records SET state = $2, answers = $3 WHERE id = $1")
-        .bind(id)
-        .bind(state)
-        .bind(answers)
-        .execute(env.handle.pool())
-        .await?;
-    Ok(())
-}
-
 struct Change<'a> {
     kind: &'a str,
     session: i64,
@@ -58,106 +48,6 @@ async fn change_event(env: &Env, change: Change<'_>) -> anyhow::Result<()> {
     .execute(env.handle.pool())
     .await?;
     Ok(())
-}
-
-async fn author_record(
-    env: &Env,
-    file: &str,
-    pick: &str,
-    sessions: [i64; 2],
-) -> anyhow::Result<i64> {
-    let id = env
-        .record(NewRecord::new("change_author", "chosen"))
-        .await?;
-    let candidates: Vec<Value> = sessions
-        .iter()
-        .map(|session| json!({"id": format!("s{session}")}))
-        .collect();
-    describe(
-        env,
-        id,
-        json!({"changed_file": file, "candidate_sessions": candidates}),
-        json!({"who": {"type": "choice", "choice": pick}}),
-    )
-    .await?;
-    Ok(id)
-}
-
-#[tokio::test]
-async fn change_author_is_scored_against_the_session_that_committed_the_file() -> anyhow::Result<()>
-{
-    let Some(env) = Env::boot(0).await? else {
-        return Ok(());
-    };
-    let other = other_session(&env).await?;
-    let (a, b) = (env.session_id, other.id);
-    let pick_a = format!("s{a}");
-    let pick_b = format!("s{b}");
-    let unknown = "unknown".to_owned();
-    let cases = [
-        ("right.rs", &pick_a, a, "shell", 10, Some("right")),
-        (
-            "wrong.rs",
-            &pick_b,
-            a,
-            "fleet_seat_trailer",
-            10,
-            Some("wrong"),
-        ),
-        ("unknown.rs", &unknown, b, "shell", 10, Some("wrong")),
-        ("jev.rs", &pick_a, a, "jev", 10, None),
-        ("late.rs", &pick_a, a, "shell", 7 * 60, None),
-    ];
-    let mut ids = Vec::new();
-    for (file, pick, committer, author, minutes, _) in cases {
-        ids.push(author_record(&env, file, pick, [a, b]).await?);
-        let change = Change {
-            kind: "commit",
-            session: committer,
-            paths: vec![file.to_owned()],
-            author,
-            minutes,
-        };
-        change_event(&env, change).await?;
-    }
-    assert_eq!(env.sync().await?, 3);
-    for (id, case) in ids.iter().zip(cases) {
-        let expected: Vec<_> = case
-            .5
-            .into_iter()
-            .map(|l| pair(l, "next_commit_author"))
-            .collect();
-        assert_eq!(env.labels(*id).await?, expected, "{}", case.0);
-    }
-    assert_eq!(env.sync().await?, 0);
-    env.finish().await
-}
-
-#[tokio::test]
-async fn change_author_record_past_one_day_is_not_rescanned() -> anyhow::Result<()> {
-    let Some(env) = Env::boot(0).await? else {
-        return Ok(());
-    };
-    let other = other_session(&env).await?;
-    let (a, b) = (env.session_id, other.id);
-    let id = author_record(&env, "stale.rs", &format!("s{a}"), [a, b]).await?;
-    sqlx::query(
-        "UPDATE decisions.records SET created_at = now() - interval '2 days' WHERE id = $1",
-    )
-    .bind(id)
-    .execute(env.handle.pool())
-    .await?;
-    let change = Change {
-        kind: "commit",
-        session: a,
-        paths: vec!["stale.rs".to_owned()],
-        author: "shell",
-        minutes: -2 * 24 * 60 + 10,
-    };
-    change_event(&env, change).await?;
-    assert_eq!(env.sync().await?, 0);
-    assert!(env.labels(id).await?.is_empty());
-    env.finish().await
 }
 
 async fn run_with_fleet(env: &Env, run: &str, state: &str) -> anyhow::Result<()> {

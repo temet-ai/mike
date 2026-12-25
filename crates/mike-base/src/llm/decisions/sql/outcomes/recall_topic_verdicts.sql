@@ -35,16 +35,18 @@ supplied AS (
 verdicts AS (
     SELECT s.record_id,
            bool_or(COALESCE(v.hand_verdict, v.verdict) = 'used') AS useful,
-           count(DISTINCT s.supplied_item_id) AS items
+           count(DISTINCT s.supplied_item_id) AS items,
+           decisions.one_writer(array_agg(DISTINCT decisions.verdict_writer(v.model, v.hand_verdict IS NOT NULL))) AS writer
       FROM supplied s
       JOIN memory.supplied_item_verdicts v ON v.supplied_item_id = s.supplied_item_id
      GROUP BY s.record_id
 )
-INSERT INTO decisions.outcomes (record_id, label, label_source, evidence)
+INSERT INTO decisions.outcomes (record_id, label, label_source, evidence, writer)
 SELECT v.record_id,
        CASE WHEN v.useful THEN 'right' ELSE 'wrong' END,
        'recalled_lesson_verdict',
-       jsonb_build_object('judged_items', v.items, 'any_used', v.useful)
+       jsonb_build_object('judged_items', v.items, 'any_used', v.useful),
+       v.writer
   FROM verdicts v
  WHERE NOT EXISTS (SELECT 1 FROM decisions.outcomes o
                     WHERE o.record_id = v.record_id AND o.label_source = 'recalled_lesson_verdict')

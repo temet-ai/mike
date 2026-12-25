@@ -1,0 +1,91 @@
+use serde_json::json;
+
+use super::outcome_sync_support_tests::{Env, NewRecord};
+
+async fn writer(env: &Env, record: i64) -> anyhow::Result<String> {
+    Ok(
+        sqlx::query_scalar("SELECT writer FROM decisions.outcomes WHERE record_id = $1")
+            .bind(record)
+            .fetch_one(env.handle.pool())
+            .await?,
+    )
+}
+
+#[tokio::test]
+async fn a_label_without_a_writer_gets_the_writer_of_its_source() -> anyhow::Result<()> {
+    let Some(env) = Env::boot(0).await? else {
+        return Ok(());
+    };
+    for (source, expected) in [
+        ("operator_gold_axes", "operator"),
+        ("sonnet_rejudge", "claude"),
+        ("message_anchor", "code"),
+        ("sent_lesson_verdict", "mixed"),
+        ("never_listed", "unknown"),
+    ] {
+        let record = env.record(NewRecord::new("turn_judge", "sent")).await?;
+        super::store(&env.handle)
+            .insert_decision_outcome(record, "right", source, &json!({}))
+            .await?;
+        assert_eq!(writer(&env, record).await?, expected, "{source}");
+    }
+    env.finish().await
+}
+
+#[tokio::test]
+async fn one_query_selects_a_points_labels_without_the_ones_jev_wrote() -> anyhow::Result<()> {
+    let Some(env) = Env::boot(0).await? else {
+        return Ok(());
+    };
+    let mut records = Vec::new();
+    for _ in 0..4 {
+        records.push(env.record(NewRecord::new("lesson_supply", "sent")).await?);
+    }
+    sqlx::query(
+        "INSERT INTO decisions.outcomes (record_id, label, label_source, writer)
+         SELECT record, 'right', source, writer
+           FROM unnest($1::bigint[],
+                       ARRAY['sent_lesson_verdict', 'sent_lesson_verdict', 'held_lesson_verdict', 'hand_verdict'],
+                       ARRAY['jev', 'claude', 'mixed', 'operator']) AS l(record, source, writer)",
+    )
+    .bind(&records)
+    .execute(env.handle.pool())
+    .await?;
+    let writers: Vec<String> = sqlx::query_scalar(
+        "SELECT writer FROM decisions.labels
+          WHERE point = 'lesson_supply' AND not_by_jev ORDER BY writer",
+    )
+    .fetch_all(env.handle.pool())
+    .await?;
+    assert_eq!(writers, ["claude", "operator"]);
+    env.finish().await
+}
+
+#[tokio::test]
+async fn a_label_drawn_from_several_verdicts_is_jevs_when_one_of_them_is() -> anyhow::Result<()> {
+    let Some(env) = Env::boot(0).await? else {
+        return Ok(());
+    };
+    for (verdicts, expected) in [
+        (vec![("claude/sonnet", false)], "claude"),
+        (
+            vec![("claude/sonnet", false), ("typesafe/jev-1.14", false)],
+            "jev",
+        ),
+        (vec![("typesafe/jev-1.14", true)], "operator"),
+        (vec![("recall_tag", false)], "code"),
+        (vec![("someone/else", false)], "unknown"),
+    ] {
+        let (models, hands): (Vec<&str>, Vec<bool>) = verdicts.into_iter().unzip();
+        let found: String = sqlx::query_scalar(
+            "SELECT decisions.one_writer(array_agg(decisions.verdict_writer(m, h)))
+               FROM unnest($1::text[], $2::boolean[]) AS v(m, h)",
+        )
+        .bind(&models)
+        .bind(&hands)
+        .fetch_one(env.handle.pool())
+        .await?;
+        assert_eq!(found, expected, "{models:?}");
+    }
+    env.finish().await
+}

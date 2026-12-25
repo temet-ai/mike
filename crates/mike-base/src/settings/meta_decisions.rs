@@ -127,11 +127,6 @@ points![
         "Jev pre-labels turns so only uncertain ones go to review."
     ),
     (
-        "text_origin",
-        "Operator or machine text",
-        "Jev classifies prompt text the exact markers did not match."
-    ),
-    (
         "probe_session",
         "Probe session",
         "Jev decides whether a session is a probe."
@@ -234,7 +229,7 @@ pub fn area(point: &str) -> &'static str {
         | "lesson_relation" | "lesson_relate" | "lesson_audience" | "topic_merge"
         | "semantic_tag" | "search_grade" | "repeats_group" | "skill_trigger"
         | "proposal_order" => "memory and lessons",
-        "text_origin" | "probe_session" | "directive" => "capture",
+        "probe_session" | "directive" => "capture",
         p if p.starts_with("fleet_") => "fleet",
         _ => "launch, mail and tools",
     }

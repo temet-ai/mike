@@ -1,5 +1,6 @@
 use crate::analysis::EmbeddingService;
 use crate::store::persistence::{PersistError, PersistHandle};
+use crate::wire::genuine::PromptClass;
 
 pub use crate::store::persistence::operator_turns::{
     OperatorTurnRow, PendingChunk, PendingEmbeddingRow, TURN_SELECT_BASE,
@@ -251,17 +252,10 @@ pub struct PromptKindClassificationInput<'a> {
     pub user_agent: Option<&'a str>,
 }
 
-#[derive(Debug, Clone, Copy)]
-pub struct RecordedPrompt {
-    pub class: crate::wire::genuine::PromptClass,
-    pub request_id: i64,
-    pub session_db_id: i64,
-}
-
 pub async fn record_prompt_kind_classification(
     persist: Option<&PersistHandle>,
     input: PromptKindClassificationInput<'_>,
-) -> Option<RecordedPrompt> {
+) -> Option<PromptClass> {
     use crate::extract::request::{TurnOrigin, TurnType};
 
     let is_operator_turn_opener = matches!(
@@ -277,7 +271,7 @@ pub async fn record_prompt_kind_classification(
         return None;
     };
     match classify_and_write(persist, &input, db_id).await {
-        Ok(recorded) => Some(recorded),
+        Ok(class) => Some(class),
         Err(e) => {
             tracing::warn!(
                 request_id = %input.request_id,
@@ -295,7 +289,7 @@ async fn classify_and_write(
     persist: &PersistHandle,
     input: &PromptKindClassificationInput<'_>,
     session_db_id: i64,
-) -> Result<RecordedPrompt, PersistError> {
+) -> Result<PromptClass, PersistError> {
     use crate::extract::request::TurnOrigin;
     use crate::store::persistence::opening_launch::{PromptSighting, session_prompt_facts};
     use crate::wire::genuine::repeat::repeat_key;
@@ -323,11 +317,7 @@ async fn classify_and_write(
     persist
         .write_prompt_classification(request_id, session_db_id, &class, key.as_deref())
         .await?;
-    Ok(RecordedPrompt {
-        class,
-        request_id,
-        session_db_id,
-    })
+    Ok(class)
 }
 
 fn mark_missed(persist: &PersistHandle, session_id: &str) {

@@ -8,6 +8,7 @@ fn item() -> PendingVerdict {
         item_id: 1,
         item_kind: "lesson".to_owned(),
         route: "injected".to_owned(),
+        chance: 1.0,
         item_text: "Never nohup the proxy.".to_owned(),
         session_id: 5,
         session_uuid: uuid::Uuid::nil(),

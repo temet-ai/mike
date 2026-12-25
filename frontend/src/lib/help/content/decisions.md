@@ -1,6 +1,6 @@
 ## Where to find it
 
-Open **Settings** in the left navigation, then **Steering**. The **Decisions** section at the top holds the master switch and the limits. The **Decision points** section below it lists every decision point with its mode and its track record. For a single session, open the session, open **Session controls**, then **Steering activity**, and open the **Intervention timeline**. For a fleet seat, open the fleet, click the seat, and read the **Decisions** group in the inspector.
+Open **Settings** in the left navigation, then **Steering**. The **Decisions** section at the top holds the master switch and the limits. The **Decision points** section below it lists every decision point and how often its answers were right, week by week. For a single session, open the session, open **Session controls**, then **Steering activity**, and open the **Intervention timeline**. For a fleet seat, open the fleet, click the seat, and read the **Decisions** group in the inspector.
 
 ## What a decision point is
 
@@ -22,13 +22,22 @@ Each decision point has its own mode.
 - **Shadow**: the answer is recorded and compared with what happened, but mike does not act on it. Use it to watch a new point before trusting it.
 - **Off**: the point does not call Jev.
 
-Change a mode with the selector in the Decision points table. The five fleet points are the exception. Their mode comes from the fleet's definition, so the table shows **per fleet** instead of a selector.
+To change a mode, click the point's row in the Decision points table and use the **Mode** selector. A point that is on shows no mode in its row; the others show **off** or **shadow** after the name. The five fleet points are the exception. Their mode comes from the fleet's definition, so the opened row shows **set per fleet** instead of a selector.
 
 ## Reading the Decision points table
 
-Each row is one decision point. **Calls** counts the answers in the last 14 days and **Applied** counts the ones that changed what mike did. **Fail-open** is the share of calls that failed and fell back to the off behaviour. **Right** shows how many of the applied answers a later review judged right, with a 95% interval, so a small sample shows as a wide range instead of a false certainty. **Spend** is the cost of the calls. **Findings** counts problems the periodic review found; open the row to read them.
+Each row is one decision point and each column is one of the last eight weeks, starting on the Monday it names. A cell shows how often the point was right that week, counting only labels that Jev did not write.
 
-A row that reads **not run** has had no calls in the window. A row that reads **off** is switched off. When the layer is off but earlier calls exist, the table stays visible under a **Decisions off** note so the history can still be read.
+- With 10 labels or more, the cell shows the share that was right and then the number of labels. From 30 labels on, the bar under it is coloured.
+- With fewer than 10 labels it shows the number right out of the total, such as **3/4**.
+- An empty bar means there were calls that week and no labels.
+- A blank cell means there were no calls. A row that reads **no calls** had none in all eight weeks.
+
+**1 finding** after a name is a problem the periodic review found. When more than one model has answered at a point, each has its own line, with its name.
+
+Click a row to open it. It shows each week's calls, the median time of a call and who wrote the labels. Below that are the figures for the last 14 days: **Applied** counts the answers that changed what mike did, **Failed** counts the calls without a usable answer, and **Spend** is what the calls cost. The findings follow, written out.
+
+Points that mike no longer asks are in the last group, **No longer asked**, which is closed until you click it. When the layer is off but earlier calls exist, the table stays visible under a **Decisions off** note so the history can still be read.
 
 ## Whether a nudge was right
 

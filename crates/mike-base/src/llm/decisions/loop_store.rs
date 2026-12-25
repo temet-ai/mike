@@ -25,7 +25,7 @@ pub struct LabelledDecision {
     pub point: String,
     pub score: Option<f64>,
     pub applied: Option<String>,
-    pub label: String,
+    pub is_right: bool,
 }
 
 impl super::DecisionStore<'_> {
@@ -33,17 +33,12 @@ impl super::DecisionStore<'_> {
         &self,
         since: DateTime<Utc>,
     ) -> Result<Vec<PointCounts>, PersistError> {
-        let (retired_points, retired_sources) = super::retired::retired_columns();
         crate::metrics::time_db("decision_point_counts", async move {
-            Ok(sqlx::query_file_as!(
-                PointCounts,
-                "src/llm/decisions/sql/point_counts.sql",
-                since,
-                &retired_points,
-                &retired_sources
+            Ok(
+                sqlx::query_file_as!(PointCounts, "src/llm/decisions/sql/point_counts.sql", since)
+                    .fetch_all(self.0.pool())
+                    .await?,
             )
-            .fetch_all(self.0.pool())
-            .await?)
         })
         .await
     }
@@ -52,14 +47,11 @@ impl super::DecisionStore<'_> {
         &self,
         since: DateTime<Utc>,
     ) -> Result<Vec<LabelledDecision>, PersistError> {
-        let (retired_points, retired_sources) = super::retired::retired_columns();
         crate::metrics::time_db("labelled_decisions", async move {
             Ok(sqlx::query_file_as!(
                 LabelledDecision,
                 "src/llm/decisions/sql/labelled.sql",
-                since,
-                &retired_points,
-                &retired_sources
+                since
             )
             .fetch_all(self.0.pool())
             .await?)
@@ -67,17 +59,14 @@ impl super::DecisionStore<'_> {
         .await
     }
 
-    pub async fn sync_operator_label_outcomes(&self) -> Result<u64, PersistError> {
+    pub(super) async fn sync_operator_label_outcomes(&self) -> Result<u64, PersistError> {
         crate::metrics::time_db("sync_operator_label_outcomes", async move {
-            let turns = sqlx::query_file!("src/llm/decisions/sql/sync_turn_judge_outcomes.sql")
-                .execute(self.0.pool())
-                .await?
-                .rows_affected();
-            let kinds = sqlx::query_file!("src/llm/decisions/sql/sync_correction_outcomes.sql")
-                .execute(self.0.pool())
-                .await?
-                .rows_affected();
-            Ok(turns + kinds)
+            Ok(
+                sqlx::query_file!("src/llm/decisions/sql/sync_correction_outcomes.sql")
+                    .execute(self.0.pool())
+                    .await?
+                    .rows_affected(),
+            )
         })
         .await
     }
@@ -109,42 +98,6 @@ impl super::DecisionStore<'_> {
             .bind(report)
             .fetch_one(self.0.pool())
             .await?)
-        })
-        .await
-    }
-
-    pub async fn update_decision_loop_report(
-        &self,
-        run: i64,
-        report: &Value,
-    ) -> Result<(), PersistError> {
-        crate::metrics::time_db("update_decision_loop_report", async move {
-            sqlx::query!(
-                "UPDATE decisions.loop_runs SET report = $2 WHERE id = $1",
-                run,
-                report
-            )
-            .execute(self.0.pool())
-            .await?;
-            Ok(())
-        })
-        .await
-    }
-
-    pub async fn decision_loop_reports_since(
-        &self,
-        since: DateTime<Utc>,
-        key: &str,
-    ) -> Result<Vec<Value>, PersistError> {
-        crate::metrics::time_db("decision_loop_reports_since", async move {
-            let rows = sqlx::query_scalar!(
-                "SELECT report -> $2::text FROM decisions.loop_runs WHERE finished_at >= $1",
-                since,
-                key
-            )
-            .fetch_all(self.0.pool())
-            .await?;
-            Ok(rows.into_iter().flatten().collect())
         })
         .await
     }

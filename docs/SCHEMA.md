@@ -3759,7 +3759,7 @@ restore the topics each session holds in its current context.
 | `card_hash` | `TEXT NULL` | The card's marker hash; set exactly for a card; not indexed |
 | `route` | `TEXT NOT NULL` | CHECK `IN ('proxy', 'mod', 'tether', 'standing')`; `standing` rows are added by the supply-verdict pass for the standing-file lessons closest to a turn (`record_standing.sql`), once per session and lesson, and only for lessons in the session's `memory.standing_lessons_seen` row, so the session's own requests carried the lesson's line in the rules file block. Unjudged standing rows recorded before that rule were deleted by `20261229100101` |
 | `score` | `DOUBLE PRECISION NULL` | Lesson: the ranker relevance that chose it, remembered in process (`lesson_delivery::remember_scores`). Card: the resolver score. NULL when not known |
-| `chance` | `DOUBLE PRECISION NULL` | Probability that a request like this is given the item: 1 (no holdout, deterministic ranker; cards recorded before 2026-12-04 carry the 0.8 keeper share of the ended holdout); CHECK 0 to 1 |
+| `chance` | `DOUBLE PRECISION NULL` | Probability that a request like this is given the item: 1 for a lesson Jev kept, the let-through share (0.05) for a lesson Jev held that went out anyway (`mark_let_through.sql`, run by the supply verdict worker), 1 for a card (cards recorded before 2026-12-04 carry the 0.8 keeper share of the ended holdout); CHECK 0 to 1 |
 | `item_text` | `TEXT NOT NULL` | The text supplied, whole |
 | `supplied_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
 | `chosen_by` | `TEXT NULL` | CHECK `IN ('situation', 'text')`. The rule that chose a lesson mike supplied (#705, `20261231212401`), from the session memo `lesson_choice`; a lesson with no memo is `text`, the rule for every lesson without a situation score. NULL on cards, topics, `standing` rows, rows older than the column, and when the session's memos did not load |
@@ -5813,7 +5813,7 @@ One row per Jev call, for every outcome, written by `OpenRouterClient::decide` a
 |---|---|---|
 | `id` | `BIGSERIAL PRIMARY KEY` | |
 | `created_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
-| `point` | `TEXT NOT NULL` | The decision point, such as `turn_judge`, `text_origin` or `fleet_effort`; CHECK `point ~ '^[a-z][a-z0-9_]{1,62}$'`. The registered points are `POINTS` in `crates/mike-base/src/settings/meta_decisions.rs` and `FLEET_POINTS` in `crates/mike-base/src/settings/meta_decisions_fleet.rs`; rows of other points are history |
+| `point` | `TEXT NOT NULL` | The decision point, such as `turn_judge`, `lesson_supply` or `fleet_effort`; CHECK `point ~ '^[a-z][a-z0-9_]{1,62}$'`. The registered points are `POINTS` in `crates/mike-base/src/settings/meta_decisions.rs` and `FLEET_POINTS` in `crates/mike-base/src/settings/meta_decisions_fleet.rs`; rows of other points are history |
 | `mode` | `TEXT NOT NULL` | CHECK `IN ('shadow', 'on', 'replay', 'cli')` |
 | `question_set`, `question_set_hash` | `TEXT NOT NULL` | The point's question-set name (bumped with every wording change) and the first 8 bytes of the SHA-256 of the questions sent |
 | `thresholds` | `JSONB NOT NULL DEFAULT '{}'` | The thresholds the caller composed with, such as `{"hold_below": 0.3}` |
@@ -5840,18 +5840,27 @@ Indexes: `idx_decision_records_point_created` `(point, created_at)`; `idx_decisi
 
 ### `decisions.outcomes`
 
-Labels for records, many per record and never overwritten. `decisions_loop` writes downstream labels from the operator's reaction, supplied-item verdicts, lesson and placement reviews, later checks and project or thread changes (see "Jev decision points: where each outcome comes from" in [`ARCHITECTURE.md`](ARCHITECTURE.md)).
+Labels for records, many per record and never overwritten. The hourly `decision_labels` worker writes downstream labels from supplied-item verdicts, lesson and placement reviews, later checks, project or thread changes and a Claude model's second answers ([`DECISION_LABELS.md`](DECISION_LABELS.md); see "Jev decision points: where each outcome comes from" in [`ARCHITECTURE.md`](ARCHITECTURE.md)).
 
 | Column | Type | Notes |
 |---|---|---|
 | `id` | `BIGSERIAL PRIMARY KEY` | |
 | `record_id` | `BIGINT NOT NULL` | FK → `decisions.records(id)` |
 | `label` | `TEXT NOT NULL` | CHECK `btrim(label) <> ''` |
-| `label_source` | `TEXT NOT NULL` | CHECK `btrim(label_source) <> ''`; for example `hand_verdict`, `tool_name_rule`, `jev_after_stream` |
+| `label_source` | `TEXT NOT NULL` | CHECK `btrim(label_source) <> ''`; for example `hand_verdict`, `message_anchor`, `second_answer` |
 | `evidence` | `JSONB NOT NULL DEFAULT '{}'` | |
-| `labelled_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
+| `labelled_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | Indexed |
+| `writer` | `TEXT NOT NULL` | Who wrote the label. CHECK `IN ('operator', 'git', 'session', 'code', 'claude', 'jev', 'mixed', 'unknown')`. The trigger `trg_outcomes_label_writer` fills it from `decisions.label_writers` when an insert leaves it out |
 
 UNIQUE `(record_id, label_source, label)`, so sources that disagree are all kept.
+
+### `decisions.label_writers`, `decisions.retired_labels` and the view `decisions.labels`
+
+`decisions.label_writers (label_source PRIMARY KEY, writer, whole_point)` says who writes each source's labels; `mixed` means the SQL that copies verdicts writes the writer itself. `decisions.retired_labels (point, label_source, reason)` lists the sources that are no longer read. `decisions.labels` is one row per label without the retired ones: `record_id`, `point`, `decided_at`, `is_right`, `label_source`, `writer`, `not_by_jev`, `whole_point`, `writer_rank`, `labelled_at`. `not_by_jev` is false for `jev`, `mixed` and `unknown`; `whole_point` is false for a source that labels only some kind of call; `writer_rank` puts the operator first and Jev last.
+
+`decisions.let_through_lessons` is one row per lesson that Jev held and that went out anyway (`memory.supplied_items.chance` under 1): the supply, its `chance`, and once judged its `verdict`, `writer` and `hold_was_right` (the session did not use it).
+
+`decisions.verdict_writer(model, by_hand)` gives the writer of a supply verdict, and `decisions.one_writer(writers[])` the writer of a label drawn from several: `jev` as soon as one of them is Jev's.
 
 ### `decisions.loop_runs`
 

@@ -2,6 +2,7 @@ use std::collections::HashSet;
 use std::sync::{LazyLock, Mutex, PoisonError};
 
 use super::decided::{self, Decided};
+use super::let_through::Share;
 use super::{Asking, Candidate, Context, POLICY, ask, session_db_id, sort_decided};
 use crate::llm::decisions::point::Decider;
 use crate::session_state::actors;
@@ -103,6 +104,7 @@ pub(super) fn schedule(
             earlier,
             defer: false,
             situations: true,
+            let_through: Share::default(),
         };
         let fresh = sort_decided(&context, context_id, &candidates).fresh;
         if fresh.is_empty() {

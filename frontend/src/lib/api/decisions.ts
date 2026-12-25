@@ -34,6 +34,32 @@ export interface PointScore {
 	findings: string[];
 }
 
+export type LabelWriter =
+	'operator' | 'git' | 'session' | 'code' | 'claude' | 'jev' | 'mixed' | 'unknown';
+
+/** What one answerer did at a point in one week. `week` is the Monday, as a plain date. */
+export interface AnswererWeek {
+	answerer: string;
+	week: string;
+	calls: number;
+	latency_p50_ms: number | null;
+	writers: Partial<Record<LabelWriter, number>>;
+	checked: number;
+	checked_right: number;
+	labelled: number;
+	labelled_right: number;
+	unsure: number;
+	unsure_right: number;
+}
+
+/** Lessons Jev held back that were sent anyway in one week. */
+export interface LessonHoldsWeek {
+	week: string;
+	let_through: number;
+	judged: number;
+	right: number;
+}
+
 export interface DecisionPointRow {
 	point: string;
 	label: string | null;
@@ -41,6 +67,8 @@ export interface DecisionPointRow {
 	mode: string;
 	mode_source: string;
 	score: PointScore | null;
+	/** Absent from a server older than the weekly figures, as are `weeks` and `lesson_holds`. */
+	weekly?: AnswererWeek[];
 }
 
 export interface DecisionSpend {
@@ -54,6 +82,8 @@ export interface DecisionsCalibration {
 	spend?: DecisionSpend;
 	window_days: number;
 	last_loop_at: string | null;
+	weeks?: string[];
+	lesson_holds?: LessonHoldsWeek[];
 	points: DecisionPointRow[];
 }
 

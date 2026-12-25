@@ -11,13 +11,14 @@ WITH calls AS (
 sent AS (
     SELECT c.record_id, 'sent_lesson_verdict'::text AS label_source,
            bool_or(COALESCE(v.hand_verdict, v.verdict) = 'used') AS useful,
-           count(*) AS items
+           count(*) AS items,
+           decisions.one_writer(array_agg(DISTINCT decisions.verdict_writer(v.model, v.hand_verdict IS NOT NULL))) AS writer
       FROM calls c
       CROSS JOIN LATERAL jsonb_array_elements_text(COALESCE(c.keep, '[]'::jsonb)) k(id)
       JOIN memory.supplied_items si
         ON si.session_id = c.session_id
        AND si.item_kind = 'lesson'
-       AND si.route = 'proxy'
+       AND si.route <> 'standing'
        AND si.lesson_id = k.id::bigint
        AND si.supplied_at >= c.created_at
        AND si.supplied_at < c.created_at + interval '2 minutes'
@@ -27,12 +28,14 @@ sent AS (
 held AS (
     SELECT c.record_id, 'held_lesson_verdict'::text AS label_source,
            bool_or(COALESCE(v.hand_verdict, v.verdict) = 'used') AS useful,
-           count(*) AS items
+           count(*) AS items,
+           decisions.one_writer(array_agg(DISTINCT decisions.verdict_writer(v.model, v.hand_verdict IS NOT NULL))) AS writer
       FROM calls c
       CROSS JOIN LATERAL jsonb_array_elements_text(COALESCE(c.hold, '[]'::jsonb)) h(id)
       JOIN memory.supplied_items si
         ON si.session_id = c.session_id
        AND si.item_kind = 'lesson'
+       AND si.route <> 'standing'
        AND si.lesson_id = h.id::bigint
        AND si.supplied_at > c.created_at
       JOIN memory.supplied_item_verdicts v ON v.supplied_item_id = si.id
@@ -43,7 +46,7 @@ verdicts AS (
     UNION ALL
     SELECT * FROM held
 )
-INSERT INTO decisions.outcomes (record_id, label, label_source, evidence)
+INSERT INTO decisions.outcomes (record_id, label, label_source, evidence, writer)
 SELECT v.record_id,
        CASE
            WHEN v.label_source = 'sent_lesson_verdict' AND v.useful THEN 'right'
@@ -52,7 +55,8 @@ SELECT v.record_id,
            ELSE 'right'
        END,
        v.label_source,
-       jsonb_build_object('judged_items', v.items, 'any_used', v.useful)
+       jsonb_build_object('judged_items', v.items, 'any_used', v.useful),
+       v.writer
   FROM verdicts v
  WHERE NOT EXISTS (SELECT 1 FROM decisions.outcomes o
                     WHERE o.record_id = v.record_id AND o.label_source = v.label_source)

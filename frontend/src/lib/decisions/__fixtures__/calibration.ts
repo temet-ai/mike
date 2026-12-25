@@ -1,62 +1,77 @@
 import type {
+	AnswererWeek,
 	DecisionPointRow,
 	DecisionSpend,
 	DecisionsCalibration,
-	PointScore
+	LessonHoldsWeek
 } from '$lib/api/decisions';
+import { POINTS, WEEKS, realScore, realWeekly } from './weekly';
 
-export function scoreFixture(
-	point: string,
-	over: Partial<PointScore> = {},
-	calls = 120
-): PointScore {
-	return {
-		counts: {
-			point,
-			calls,
-			applied_on: Math.round(calls / 3),
-			fail_open: 6,
-			schema_errors: 1,
-			refused: 2,
-			question_refusals: 3,
-			cost_usd: calls * 0.00021,
-			latency_p50_ms: 420,
-			latency_p95_ms: 1180,
-			labelled: 54,
-			labelled_last_7d: 19,
-			...(over.counts ?? {})
-		},
-		auroc: 0.81,
-		labels_per_day: 2.7,
-		labels_short: 0,
-		applied_labelled: 40,
-		applied_right: 33,
-		applied_precision_lower: 0.68,
-		findings: [],
-		...over
-	};
-}
-
-function point(
-	id: string,
-	label: string | null,
-	area: string,
-	over: Partial<DecisionPointRow> = {}
-): DecisionPointRow {
-	return {
-		point: id,
-		label,
-		area,
-		mode: 'on',
-		mode_source: 'setting',
-		score: null,
-		...over
-	};
-}
-
-export const SPEND_UNDER: DecisionSpend = { today_usd: 0.42, ceiling_usd: 5, reached: false };
+export const SPEND_UNDER: DecisionSpend = { today_usd: 0.18, ceiling_usd: 5, reached: false };
 export const SPEND_REACHED: DecisionSpend = { today_usd: 5.01, ceiling_usd: 5, reached: true };
 export const SPEND_NO_CEILING: DecisionSpend = { today_usd: 12.5, ceiling_usd: 0, reached: false };
+
+/** Modes nobody has set: the capture database has every point on. */
+const MADE_UP_MODES: Record<string, string> = {
+	weasel_after: 'off',
+	gate_blame: 'off',
+	topic_merge: 'shadow'
+};
+
+/** A second answerer beside Jev. No such model has answered yet. */
+function madeUpSecondAnswerer(): AnswererWeek[] {
+	const week = (at: number, calls: number, labels: number, right: number): AnswererWeek => ({
+		answerer: 'made-up/learned',
+		week: WEEKS[at] as string,
+		calls,
+		latency_p50_ms: 0.4,
+		writers: { git: labels },
+		checked: labels,
+		checked_right: right,
+		labelled: labels,
+		labelled_right: right,
+		unsure: 0,
+		unsure_right: 0
+	});
+	return [week(3, 1118, 112, 103), week(4, 2117, 136, 123)];
+}
+
+/** Labels written only for turns Jev was unsure of: week in WEEKS, labels, right. */
+const MADE_UP_UNSURE: [week: number, labels: number, right: number][] = [
+	[4, 6, 4],
+	[5, 41, 27],
+	[6, 14, 8]
+];
+
+const MADE_UP_HOLDS: LessonHoldsWeek[] = [
+	{ week: WEEKS[3] as string, let_through: 31, judged: 28, right: 19 },
+	{ week: WEEKS[4] as string, let_through: 40, judged: 38, right: 30 },
+	{ week: WEEKS[5] as string, let_through: 36, judged: 9, right: 6 },
+	{ week: WEEKS[6] as string, let_through: 12, judged: 0, right: 0 }
+];
+
+function weeklyOf(point: string): AnswererWeek[] {
+	const weekly = realWeekly(point);
+	if (point === 'session_judge') return [...weekly, ...madeUpSecondAnswerer()];
+	if (point !== 'turn_judge') return weekly;
+	return weekly.map((w) => {
+		const made = MADE_UP_UNSURE.find(([at]) => WEEKS[at] === w.week);
+		return made ? { ...w, unsure: made[1], unsure_right: made[2] } : w;
+	});
+}
+
+function rowOf([point, label, area]: (typeof POINTS)[number]): DecisionPointRow {
+	const fleet = point.startsWith('fleet_');
+	return {
+		point,
+		label,
+		area,
+		mode: MADE_UP_MODES[point] ?? 'on',
+		mode_source: fleet ? 'fleet definition (decisions key, default on)' : 'setting',
+		score: realScore(point),
+		weekly: weeklyOf(point)
+	};
+}
 
 export function calibrationFixture(
 	layerOn = true,
@@ -66,36 +81,9 @@ export function calibrationFixture(
 		layer: layerOn ? { on: true, reason: null } : { on: false, reason: 'off: no OpenRouter key' },
 		spend,
 		window_days: 14,
-		last_loop_at: '2026-11-14T06:00:00Z',
-		points: [
-			point('prod_detect', 'Prod detection', 'steering'),
-			point('diagnostic_phrase', 'Diagnostic phrases', 'steering', { mode: 'off' }),
-			point('turn_judge', 'Turn judge', 'judges', {
-				score: scoreFixture('turn_judge', {
-					findings: [
-						'the share of calls that failed open is 5.0%, above the bar 3.0%',
-						'of 40 labelled applied decisions, the share that were right has a lower bound of 0.55, under the bar 0.60'
-					]
-				})
-			}),
-			point('session_judge', 'Session judge', 'judges', {
-				score: scoreFixture('session_judge', { auroc: null, applied_labelled: 0 }, 12)
-			}),
-			point('lesson_supply', 'Lesson supply floor', 'memory and lessons', {
-				score: scoreFixture('lesson_supply', {}, 410)
-			}),
-			point('topic_assign', 'Topic assignment', 'memory and lessons'),
-			point('text_origin', 'Text origin', 'capture', {
-				score: scoreFixture('text_origin', {}, 33)
-			}),
-			point('fleet_stop_check', 'Fleet stop check', 'fleet', {
-				mode_source: 'fleet definition (decisions key, default on)',
-				score: scoreFixture('fleet_stop_check', {}, 8)
-			}),
-			point('fleet_effort', 'Fleet effort split', 'fleet', {
-				mode_source: 'fleet definition (decisions key, default on)'
-			}),
-			point('mail_reply_link', 'Mail reply link', 'launch, mail and tools')
-		]
+		last_loop_at: '2026-12-08T00:40:35Z',
+		weeks: WEEKS,
+		lesson_holds: MADE_UP_HOLDS,
+		points: POINTS.map(rowOf)
 	};
 }

@@ -29,7 +29,12 @@
 <script lang="ts">
 	let layerOn = $state(true);
 	let spend = $state<DecisionSpend>(SPEND_UNDER);
-	const calibration = $derived(calibrationFixture(layerOn, spend));
+	let olderServer = $state(false);
+	let rowErrors = $state<Record<string, string | null>>({});
+	const calibration = $derived({
+		...calibrationFixture(layerOn, spend),
+		...(olderServer ? { weeks: undefined } : {})
+	});
 </script>
 
 <Story
@@ -41,48 +46,85 @@
 		const row = (point: string) =>
 			canvasElement.querySelector<HTMLElement>(`[data-point="${point}"]`) as HTMLElement;
 
-		await expect(canvas.getByText('Turn judge')).toBeVisible();
-		await expect(canvas.getAllByRole('columnheader')).toHaveLength(9);
-		await expect(row('session_judge').textContent).toContain('$0.0025');
-		await expect(row('prod_detect').textContent).toContain('not run');
-		await expect(row('diagnostic_phrase').textContent).toContain('off');
-		await expect(row('fleet_stop_check').textContent).toContain('per fleet');
-		await expect(row('turn_judge').textContent).toContain('33/40');
+		const detail = (point: string) =>
+			canvasElement.querySelector<HTMLElement>(`[data-point-detail="${point}"]`);
+		const cellsOf = (el: Element | null | undefined) =>
+			Array.from(el?.querySelectorAll('[role="row"]') ?? []).map((line) =>
+				Array.from(line.querySelectorAll('[role="cell"]')).map((cell) => cell.textContent?.trim())
+			);
+		const search = () => canvas.getByRole('searchbox', { name: 'Filter decision points' });
 
-		const before = box(canvasElement.querySelector('.dcp-table'));
+		// The week header, and rows that say only what differs from the rest.
+		await expect(canvas.getAllByRole('columnheader').map((el) => el.textContent?.trim())).toEqual([
+			'Right, on labels Jev did not write',
+			'Point',
+			...['2 Nov', '9 Nov', '16 Nov', '23 Nov', '30 Nov', '7 Dec', '14 Dec', '21 Dec']
+		]);
+		await expect(row('turn_judge').querySelector('.dcp-mark')).toBeNull();
+		await expect(row('prod_detect').textContent).toContain('1 finding');
+		await expect(row('weasel_after').textContent).toContain('off');
+		await expect(row('gate_blame').textContent).not.toContain('no calls');
+		await expect(row('fleet_wake_check').textContent).toContain('no calls');
+		await expect(row('fleet_wake_check').querySelector('[data-slot="rate-cell"]')).toBeNull();
+		await expect(cellsOf(row('session_judge'))).toHaveLength(2);
+		await expect(row('session_judge').textContent).toContain('learned');
+		await expect(row('verifier_precheck')).toBeNull();
+
+		// A click anywhere on the row opens it, one at a time, and only the lines are added.
+		const table = canvasElement.querySelector('.dcp-table') as HTMLElement;
+		await expect(table.scrollWidth).toBe(table.clientWidth);
 		const rowBefore = box(row('turn_judge'));
-		const nextBefore = box(row('session_judge'));
+		await userEvent.click(row('turn_judge').querySelectorAll('[role="cell"]')[2] as HTMLElement);
+		await expect(box(row('turn_judge'))).toEqual(rowBefore);
+		await expect(detail('turn_judge')?.textContent).toContain('Right when Jev was unsure');
+		const left = (el: Element) => Math.round(el.getBoundingClientRect().left);
+		const lefts = (el: Element) => Array.from(el.querySelectorAll('[role="cell"]')).map(left);
+		await expect(
+			lefts(detail('turn_judge')?.querySelector('[data-line="calls"]') as Element)
+		).toEqual(lefts(row('turn_judge')));
 
-		const select = canvas.getByLabelText('Turn judge mode') as HTMLSelectElement;
-		await userEvent.selectOptions(select, 'shadow');
+		await userEvent.selectOptions(canvas.getByLabelText('Turn judge mode'), 'shadow');
 		await waitFor(() => expect(onModeChange).toHaveBeenCalledWith('turn_judge', 'shadow'));
-		await expect(box(row('turn_judge'))).toEqual(rowBefore);
-		await expect(box(row('session_judge')).top).toBe(nextBefore.top);
-		await expect(box(canvasElement.querySelector('.dcp-table')).height).toBe(before.height);
+		await expect(detail('turn_judge')).not.toBeNull();
 
-		await userEvent.click(within(row('turn_judge')).getByRole('button', { name: 'Turn judge' }));
-		const detail = canvasElement.querySelector('[data-point-detail="turn_judge"]');
-		await expect(detail?.textContent).toContain('failed open is 5.0%');
-		await expect(box(row('turn_judge'))).toEqual(rowBefore);
-
-		await userEvent.click(canvas.getByRole('button', { name: /Judges/ }));
-		await expect(canvasElement.querySelector('[data-point="turn_judge"]')).toBeNull();
-		await userEvent.click(canvas.getByRole('button', { name: /Judges/ }));
-
-		await userEvent.type(
-			canvas.getByRole('searchbox', { name: 'Filter decision points' }),
-			'lesson'
+		await userEvent.click(
+			within(row('lesson_supply')).getByRole('button', { name: 'Lesson supply floor' })
 		);
+		await expect(detail('turn_judge')).toBeNull();
+		await expect(detail('lesson_supply')?.textContent).toContain('Holding was right');
+		await expect(detail('lesson_supply')?.textContent).toContain('1,271 (99%)');
+
+		await userEvent.click(canvas.getByRole('button', { name: /^Judges/ }));
+		await expect(row('turn_judge')).toBeNull();
+		await userEvent.click(canvas.getByRole('button', { name: /^Judges/ }));
+
+		await userEvent.click(canvas.getByRole('button', { name: /^No longer asked/ }));
+		await expect(cellsOf(row('verifier_precheck'))).toHaveLength(2);
+		await userEvent.click(canvas.getByRole('button', { name: /^No longer asked/ }));
+
+		// A filter opens every group with a match, the ended ones too.
+		await userEvent.type(search(), 'check');
+		await waitFor(() => expect(row('turn_judge')).toBeNull());
+		await expect(row('fleet_stop_check')).toBeVisible();
+		await expect(row('verifier_precheck')).toBeVisible();
+		await userEvent.clear(search());
+		await waitFor(() => expect(row('verifier_precheck')).toBeNull());
+
+		// A mode that could not be saved opens its row and says so first.
+		rowErrors = { thread_pick: 'the settings store is read-only' };
 		await waitFor(() =>
-			expect(canvasElement.querySelector('[data-point="turn_judge"]')).toBeNull()
+			expect(within(detail('thread_pick') as HTMLElement).getByRole('alert')).toHaveTextContent(
+				'Could not save the mode of Thread pick: the settings store is read-only'
+			)
 		);
-		await expect(canvas.getByText('Lesson supply floor')).toBeVisible();
-		await userEvent.clear(canvas.getByRole('searchbox', { name: 'Filter decision points' }));
+		rowErrors = {};
+		await waitFor(() => expect(detail('thread_pick')).toBeNull());
 
 		const slot = () => canvasElement.querySelector<HTMLElement>('[data-slot="decisions-spend"]');
 		await expect(slot()?.textContent?.replace(/\s+/g, ' ')).toContain(
-			'Spent today $0.4200 of $5.00 ceiling'
+			'Spent today $0.1800 of $5.00 ceiling'
 		);
+		await expect(slot()?.textContent).toContain('Last review 17d ago');
 		await expect(slot()?.textContent).not.toContain('Daily ceiling reached');
 		const slotBefore = box(slot());
 		const firstRowTop = box(canvasElement.querySelector('.dcp-scroll')).top;
@@ -90,7 +132,7 @@
 		spend = SPEND_REACHED;
 		await waitFor(() => expect(slot()?.textContent).toContain('Daily ceiling reached'));
 		await expect(slot()?.textContent?.replace(/\s+/g, ' ')).toContain(
-			'Daily ceiling reached: every point is taking its off path until 02:00 SAST.'
+			'Daily ceiling reached: every point is off until 02:00 SAST.'
 		);
 		await expect(box(slot()).height).toBe(slotBefore.height);
 		await expect(box(canvasElement.querySelector('.dcp-scroll')).top).toBe(firstRowTop);
@@ -107,12 +149,25 @@
 		);
 		await expect(canvasElement.textContent).toContain('no OpenRouter key');
 		await expect(canvasElement.querySelector('[data-point="turn_judge"]')).not.toBeNull();
+		await expect(canvasElement.textContent).toContain('Earlier weeks are shown below.');
 		layerOn = true;
+
+		// A server without the weekly figures leaves the panel waiting, not broken.
+		olderServer = true;
+		await waitFor(() => expect(canvasElement.querySelector('.dcp-skeleton')).not.toBeNull());
+		olderServer = false;
+		await waitFor(() => expect(row('turn_judge')).toBeVisible());
 	}}
 >
 	{#snippet template(args)}
-		<div style="width: 70rem; background: var(--surface-bg); padding: var(--space-4);">
-			<DecisionsCalibrationPanel {...args} {calibration} now={Date.parse('2026-11-14T08:00:00Z')} />
+		<!-- 872px is the width the settings page gives the card at 1440. -->
+		<div style="width: 872px; background: var(--surface-bg);">
+			<DecisionsCalibrationPanel
+				{...args}
+				{calibration}
+				{rowErrors}
+				now={Date.parse('2026-12-25T08:00:00Z')}
+			/>
 		</div>
 	{/snippet}
 </Story>

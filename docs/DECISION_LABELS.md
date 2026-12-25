@@ -1,0 +1,151 @@
+---
+title: Where the labels of each decision point come from
+status: active
+created: 2026-12-25
+updated: 2026-12-25
+summary: One row per decision point - its label sources, how many labels a week each gives, who writes them, and whether a decider that replaces Jev may train on them.
+---
+
+# Where the labels of each decision point come from
+
+A label says whether one decision was right. It is a row in `decisions.outcomes`. [Section 18b of `ARCHITECTURE.md`](ARCHITECTURE.md#jev-decision-points-where-each-outcome-comes-from) says how each source works its label out. This page says who writes it and what it may be used for.
+
+## Who writes a label
+
+`decisions.outcomes.writer` holds one of these. An insert that leaves it out gets the writer of its source from `decisions.label_writers`.
+
+| Writer | Meaning |
+|---|---|
+| `operator` | Dawid did or said something that settles it |
+| `git` | A push or a commit settles it |
+| `session` | What a session did later settles it |
+| `code` | A rule in code settles it from the stored facts |
+| `claude` | A Claude model judged it |
+| `jev` | Jev wrote it, at this point or at another |
+| `mixed` | A row from before 25 Dec 2026 that was drawn from verdicts of several writers |
+| `unknown` | Its source has no row in `decisions.label_writers` |
+
+A decision can have several labels. Where one is wanted, the operator's own label counts first, whenever it was written. After it come git, sessions and code, then Claude, then Jev, and the newest within each (`writer_rank` in the view).
+
+A source that labels only some kind of call says nothing about the point as a whole. `whole_point` is false for it, and the right-rates and label counts leave it out.
+
+Labels drawn from supply verdicts carry the writer of those verdicts, and count as Jev's as soon as one of them is Jev's.
+
+This query selects a point's labels without the ones Jev wrote. Retired sources are left out of the view.
+
+```sql
+SELECT * FROM decisions.labels WHERE point = 'lesson_supply' AND not_by_jev AND whole_point;
+```
+
+A decider that replaces Jev trains on these labels only. Jev's own labels are for comparison.
+
+## Who writes them, and when
+
+The `decision_labels` worker (`crates/mike-lessons/src/decision_labels/`) runs every hour on one machine, whether or not the decisions loop is on.
+
+- It runs the label syncs (`crates/mike-base/src/llm/decisions/outcome_sync.rs`).
+- It asks for **second answers**: a Claude model (`judge_lessons.model`, `claude/sonnet`) answers the stored questions of a random call from the same stored facts, and its answer is the label Jev is scored on. The source is `second_answer`. `decision_labels.second_judge_per_day` sets how many a day each point gets (10, so 70 a week).
+
+The supply verdict worker writes the labels of `supply_verdict` itself. For 25% of the lessons mike chose and every lesson that went out although Jev held it, the Claude model judges as well, and its verdict is the one kept.
+
+## The points
+
+"A week" is the number of labels, from the weeks of 24 November and 1 December 2026, the last two full weeks of labelling before it stopped on 8 December. For second answers it is what the setting allows. "Train" says whether a replacement may train on the source.
+
+| Point | Label source | A week | Writer | State | Train |
+|---|---|---|---|---|---|
+| `turn_judge` | `operator_gold_axes` | 0 | operator | current; needs the operator to label turns | yes |
+| | `second_answer` | 70 | claude | current; compared on the reaction and the delivery the answers add up to | yes |
+| | `sonnet_rejudge` | not known yet | claude | current (#710); only the turns Jev was unsure about, so it is left out of the point's right-rate and label counts and shown on its own per week | no: it does not stand for the point's turns |
+| | `operator_label` | - | operator | retired: scored below chance (#305) | no |
+| `correction_classifier` | `second_answer` | 70 | claude | current | yes |
+| | `operator_kind` | 0 | operator | current; only when the operator sets an ask's kind | yes |
+| `session_judge` | `session_shipped` | 124 | git | current, but Jev has not been asked since 5 Dec | yes |
+| | `operator_turn_mix` | 0 | operator | current | yes |
+| `lesson_supply` | `sent_lesson_verdict` | 6 | the supply verdicts | current; counted only lessons sent by the proxy until 25 Dec, now every route | when not Jev's |
+| | `held_lesson_verdict` | 264 | the supply verdicts | current | when not Jev's |
+| `thread_pick` | `supplied_card_verdict` | 78 | the supply verdicts | current | when not Jev's |
+| `recall_topic` | `recalled_lesson_verdict` | 0 | the supply verdicts | current | when not Jev's |
+| `lesson_shape` | `lesson_operator_verdict` | 1 | operator | current | yes |
+| `topic_assign` | `lesson_operator_verdict` | 55 | operator | current; a lesson nobody archived counts as right after a week | with care: mostly silence |
+| `lesson_relation` | `second_answer` | 70 | claude | current | yes |
+| | `operator_relation_decision` | 0 | operator | current | yes |
+| `lesson_relate` | `second_answer` | 70 | claude | current | yes |
+| | `placement_review` | 0 | operator | current | yes |
+| `lesson_audience` | none | - | - | about 100 calls a week; its answers are not applied yet | - |
+| `topic_merge` | none | - | - | about 145 calls a week; no table records whether a merge was right | - |
+| `semantic_tag` | `second_answer` | 70 | claude | current | yes |
+| `supply_verdict` | `second_answer` | about 150 | claude | current; 25% of the lessons mike chose | yes |
+| | `hand_verdict` | 0 | operator | current; only when the operator checks an item | yes |
+| `search_grade` | `search_result_used` | 27 | session | current | yes |
+| | `search_used_reference` | 17 | session | current | yes |
+| `repeats_group` | none | - | - | about 210 calls a week; nothing later shows whether two asks were the same | - |
+| `skill_trigger` | `expected_trigger` | 256 | claude | current; the model that drafts a skill writes the expected answer | yes |
+| `proposal_order` | `operator_proposal_decision` | 0 | operator | current | yes |
+| `label_prelabel` | `operator_gold_label` | 1 | operator | current | yes |
+| `probe_session` | `later_operator_turns` | 204 | operator | current; it seldom shows a probe | yes |
+| `directive` | none | - | - | 4 calls in the last week | - |
+| | `next_turn_reaction` | - | mixed | retired: scored below chance (#305) | no |
+| `prod_detect` | `message_anchor` | 329 | code | current; only where the message text settles it | yes |
+| | `second_answer` | 70 | claude | current; also covers the short messages the rule leaves open | yes |
+| | `next_turn_reaction` | - | mixed | retired: scored below chance (#305) | no |
+| `diagnostic_phrase` | `second_answer` | 70 | claude | current | yes |
+| | `next_turn_reaction` | - | mixed | retired: scored below chance (#305) | no |
+| `weasel_after` | `jev_after_stream` | - | jev | retired and no longer written: Jev labelled its own answer. Not asked since 15 Nov | no |
+| `gate_blame` | `next_gate_pass` | 0 | session | current; asked only while a fleet's gate fails | yes |
+| `code_finding_keep` | none | - | - | about 2 calls a week | - |
+| `change_author` | `second_answer` | 70 | claude | current | yes |
+| | `next_commit_author` | - | git | retired and no longer written: scored below chance (#305) | no |
+| `blocked_dialog` | none | - | - | about 20 calls a week; no later event confirms the dialog's name | - |
+| `needs_operator` | none | - | - | not asked since 27 Nov; `workspace.questions` cannot tell who answered | - |
+| `problem_solver` | `problem_after_24h` | 7 | session | current; asked only while a fleet runs | yes |
+| `leaf_judge` | `task_after_pass` | 18 | session | current; asked only while a fleet runs | yes |
+| | `acceptance_verdict` | 0 | session | current | yes |
+| `mail_reply_link` | `asker_followed_up` | 30 | session | current | yes |
+| `project_merge` | `operator_merge` | 3 | operator | current | yes |
+| `thread_status` | `operator_status_change` | 3 | session | current | yes |
+| | `thread_kept_moving` | 3 | session | current; it can only say wrong | yes |
+| `docs_agent` | none | - | - | not asked since 14 Nov | - |
+| `log_group` | none | - | - | not asked since 8 Dec, when Wright was switched off. Add it to the second answers when Wright is on again | - |
+| `fleet_stop_check` | `next_task_state` | 13 | session | current; asked only while a fleet runs | yes |
+| | `next_stop_facts` | 1 | session | current | yes |
+| `fleet_wake_check` | `woken_seat_acted` | 0 | session | current; woken seats only | yes |
+| `fleet_triage` | `next_check_same_tree` | 0 | code | current; `retry` answers only | yes |
+| `fleet_commit_message` | none | - | - | asked only while a fleet runs; it warns and never refuses | - |
+| `fleet_effort` | none | - | - | asked only while a fleet runs; it labels requests for a report | - |
+
+Every point also has up to 50 `claude_review` labels from a one-time check on 14 to 16 November 2026. A replacement may train on them.
+
+## Holds that go through anyway
+
+A decision that holds something back leaves no outcome, so nobody learns when it was wrong. Each point that holds therefore has a share of its holds that goes through anyway, or a reason for none.
+
+| Point | What it holds | Share | Why |
+|---|---|---|---|
+| `lesson_supply` | a lesson | 5% | Jev held 715 lessons and kept 719 in the week to 25 Dec 2026, so about 36 more lessons a week go out. A month gives about 150 scored holds, which puts the right-rate within 6 points. A wrong one costs a few lines in one prompt |
+| `thread_pick` | a work thread's card | none | About 7 calls a week. No share under a half would score the holds within months |
+| `fleet_wake_check` | a wake for a seat that has mail | none | It wakes a working seat for nothing, and the mail reaches the seat on its next turn in any case. The point has no records in the last 30 days |
+| `fleet_stop_check` | a seat's stop, once | none | A stop let through ends a task with work undone. Its push-backs already get a label from what the seat did next (`next_stop_facts`) |
+| `needs_operator` | a question on its way to the coordinator | none | Not asked since 27 Nov 2026, and nothing records who answered |
+
+`turn_guard_precheck`, `verifier_precheck`, `note_gate`, `wake_recheck` and `rule_check` held things too and are gone. `fleet_commit_message` only adds a warning.
+
+**How lesson supply does it** (`crates/mike-lessons/src/reminders/supply_floor/let_through.rs`):
+
+- `decision_labels.let_through_percent` sets the share. The draw depends on the session, its context and the lesson, so a lesson held once is not drawn again in the same context.
+- It applies to the lessons a client asks for with a prompt, which is all but one or two calls a week. Lessons from a recall and an agent's own lessons are not recorded as supplies, so they could not be scored.
+- A lesson tied to a situation is let through only when Jev says its situation has come up.
+- The record keeps Jev's answer in `hold`, and adds `let_through` and `let_through_chance`. The supply gets that chance in `memory.supplied_items.chance`, which is 1 for every other lesson.
+- claude/sonnet judges every one of them.
+
+The weekly right-rate of the holds:
+
+```sql
+SELECT date_trunc('week', supplied_at)::date AS week, count(*) AS let_through,
+       count(hold_was_right) AS judged, count(*) FILTER (WHERE hold_was_right) AS right_to_hold
+  FROM decisions.let_through_lessons GROUP BY 1 ORDER BY 1;
+```
+
+## Points that mike no longer asks
+
+`ended_on`, `criteria_contract`, `criteria_source`, `steerer_checklist`, `step_class`, `rule_check`, `note_gate` and `commit_message` were last asked on 21 and 22 December 2026, `turn_guard_precheck` and `verifier_precheck` on 10 and 11 December, and `wake_recheck` on 14 November. `text_origin` went on 25 December: rules in code say who wrote a prompt and were right more often (#361). No code in this repository asks any of them. Their records and labels stay in the database and get no new labels.

@@ -49,11 +49,10 @@ fn known<P: ReplayPoint>() -> KnownPoint {
 }
 
 pub(in crate::config::subcommands) fn known_point(name: &str) -> Option<KnownPoint> {
-    use super::{correction, directive, text_origin, turn_judge};
+    use super::{correction, directive, turn_judge};
     [
         known::<turn_judge::TurnJudge>(),
         known::<correction::Correction>(),
-        known::<text_origin::TextOrigin>(),
         known::<directive::Directive>(),
     ]
     .into_iter()

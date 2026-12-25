@@ -1,0 +1,53 @@
+use sha2::{Digest, Sha256};
+
+use super::Candidate;
+use super::compose::Supply;
+use crate::lesson_situation::COMES_UP_AT;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Share(f64);
+
+impl Share {
+    pub fn percent(percent: i64) -> Self {
+        Self(percent.clamp(0, 100) as f64 / 100.0)
+    }
+
+    pub fn chance(self) -> f64 {
+        self.0
+    }
+
+    pub fn picks(
+        self,
+        (session, context_id): (&str, i64),
+        supply: &Supply,
+        lessons: &[Candidate<'_>],
+    ) -> Vec<i64> {
+        lessons
+            .iter()
+            .filter(|lesson| supply.hold.contains(&lesson.id))
+            .filter(|lesson| !lesson.situational || came_up(supply, lesson.id))
+            .map(|lesson| lesson.id)
+            .filter(|id| draw(session, context_id, *id) < self.0)
+            .collect()
+    }
+}
+
+fn came_up(supply: &Supply, lesson_id: i64) -> bool {
+    supply
+        .situations
+        .iter()
+        .any(|(id, met)| *id == lesson_id && *met >= COMES_UP_AT)
+}
+
+fn draw(session: &str, context_id: i64, lesson_id: i64) -> f64 {
+    let digest = Sha256::digest(format!("{session}:{context_id}:{lesson_id}").as_bytes());
+    let head = digest
+        .iter()
+        .take(4)
+        .fold(0_u32, |so_far, byte| (so_far << 8) | u32::from(*byte));
+    f64::from(head) / (f64::from(u32::MAX) + 1.0)
+}
+
+#[cfg(test)]
+#[path = "let_through_tests.rs"]
+mod tests;

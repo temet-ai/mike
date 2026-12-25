@@ -16,11 +16,13 @@ pub struct Supply {
     pub score: f64,
     pub chances: Vec<(i64, f64)>,
     pub situations: Vec<(i64, f64)>,
+    pub let_through: Vec<i64>,
+    pub let_through_chance: f64,
 }
 
 impl Supply {
     pub fn json(&self) -> Value {
-        json!({
+        let mut recorded = json!({
             "score": self.score,
             "keep": self.keep,
             "hold": self.hold,
@@ -30,7 +32,12 @@ impl Supply {
             "situations": self.situations,
             "floor": FLOOR,
             "comes_up_at": COMES_UP_AT,
-        })
+        });
+        if !self.let_through.is_empty() {
+            recorded["let_through"] = json!(self.let_through);
+            recorded["let_through_chance"] = json!(self.let_through_chance);
+        }
+        recorded
     }
 
     pub fn applied(&self) -> &'static str {

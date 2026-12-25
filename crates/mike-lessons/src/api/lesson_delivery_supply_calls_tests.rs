@@ -62,6 +62,8 @@ pub(super) fn snapshot(ids: &[i64], recorder: Option<Uuid>) -> LessonSnapshot {
     }
 }
 
+const LET_THROUGH: &str = "decision_labels.let_through_percent";
+
 pub(super) async fn route_on(f: &Fixture, snapshot: LessonSnapshot) -> anyhow::Result<AppState> {
     let mut state = AppState::new(ProxyConfig::for_tests_in_memory()).await?;
     let fresh = f._db.persist().await?;
@@ -79,6 +81,7 @@ pub(super) async fn route_on(f: &Fixture, snapshot: LessonSnapshot) -> anyhow::R
                 .into_iter()
                 .collect(),
         ));
+    state.in_force.set_shared_for_tests(LET_THROUGH, json!(0));
     session_memos().install_relevance(state.lesson_cache.load().relevance.clone());
     session_memos().install_source(Arc::new(fresh));
     state.session_places.set(f.session.to_string(), PROJECT_ID);
@@ -230,6 +233,21 @@ pub(super) fn judged_by(state: &mut AppState, server: &wiremock::MockServer) -> 
         state.decider(supply_floor::POINT).is_some(),
         "the lesson_supply decider is not built"
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_held_lesson_goes_out_when_the_let_through_share_picks_it() -> anyhow::Result<()> {
+    let f = Fixture::shared().await?;
+    let chances: Vec<(i64, f64)> = f.lessons.iter().map(|id| (*id, 0.1)).collect();
+    let server = stub(200, reply(&chances)).await;
+    let mut state = route_on(&f, snapshot(&f.lessons, None)).await?;
+    state.in_force.set_shared_for_tests(LET_THROUGH, json!(100));
+    judged_by(&mut state, &server)?;
+    interactive(&f).await?;
+    assert!(!ask(&state, f.session, "make fmt toggle").await?.is_empty());
+    let row = recorded(&state, &f).await?;
+    assert_eq!((row.reason.as_str(), row.jev_held), ("supplied", 0));
     Ok(())
 }
 

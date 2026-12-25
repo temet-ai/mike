@@ -2,10 +2,11 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use serde::Serialize;
 
 use crate::llm::decisions::loop_store::PointCounts;
+use crate::llm::decisions::weekly::{AnswererWeek, HoldsWeek, weeks_until};
 use crate::settings::SettingsOverlay;
 use crate::settings::meta_decisions::{FLEET_POINTS, POINTS, area};
 use crate::state::AppState;
@@ -25,6 +26,7 @@ pub struct PointRow {
     pub mode: String,
     pub mode_source: &'static str,
     pub score: Option<PointScore>,
+    pub weekly: Vec<AnswererWeek>,
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -64,6 +66,8 @@ pub struct Calibration {
     pub spend: SpendState,
     pub window_days: i64,
     pub last_loop_at: Option<DateTime<Utc>>,
+    pub weeks: Vec<NaiveDate>,
+    pub lesson_holds: Vec<HoldsWeek>,
     pub points: Vec<PointRow>,
 }
 
@@ -108,10 +112,30 @@ fn row(overlay: &SettingsOverlay, point: &str, label: Option<&'static str>) -> P
         mode,
         mode_source,
         score: None,
+        weekly: Vec::new(),
     }
 }
 
-pub fn rows(overlay: &SettingsOverlay, scores: Vec<PointScore>) -> Vec<PointRow> {
+fn row_of<'a>(
+    out: &'a mut Vec<PointRow>,
+    overlay: &SettingsOverlay,
+    point: &str,
+) -> &'a mut PointRow {
+    let at = out
+        .iter()
+        .position(|r| r.point == point)
+        .unwrap_or_else(|| {
+            out.push(row(overlay, point, None));
+            out.len() - 1
+        });
+    &mut out[at]
+}
+
+pub fn rows(
+    overlay: &SettingsOverlay,
+    scores: Vec<PointScore>,
+    weekly: Vec<AnswererWeek>,
+) -> Vec<PointRow> {
     let mut out: Vec<PointRow> = POINTS
         .iter()
         .map(|p| (p.point, p.label))
@@ -119,14 +143,12 @@ pub fn rows(overlay: &SettingsOverlay, scores: Vec<PointScore>) -> Vec<PointRow>
         .map(|(point, label)| row(overlay, point, Some(label)))
         .collect();
     for score in scores {
-        match out.iter_mut().find(|r| r.point == score.counts.point) {
-            Some(r) => r.score = Some(score),
-            None => {
-                let mut r = row(overlay, &score.counts.point, None);
-                r.score = Some(score);
-                out.push(r);
-            }
-        }
+        let point = score.counts.point.clone();
+        row_of(&mut out, overlay, &point).score = Some(score);
+    }
+    for week in weekly {
+        let point = week.point.clone();
+        row_of(&mut out, overlay, &point).weekly.push(week);
     }
     out
 }
@@ -144,6 +166,36 @@ async fn scores(
         .collect())
 }
 
+struct Read {
+    scores: Vec<PointScore>,
+    last_loop_at: Option<DateTime<Utc>>,
+    spent: f64,
+    weekly: Vec<AnswererWeek>,
+    lesson_holds: Vec<HoldsWeek>,
+}
+
+async fn read(
+    persist: &crate::store::persistence::PersistHandle,
+    since: DateTime<Utc>,
+    weeks: &[NaiveDate],
+) -> Result<Read, crate::store::persistence::PersistError> {
+    let store = crate::llm::decisions::store(persist);
+    let (scores, last_loop_at, spent, weekly, lesson_holds) = tokio::try_join!(
+        scores(persist, since),
+        store.last_decision_loop_at(),
+        decision_spend_today(persist),
+        store.weekly_answers(weeks),
+        store.weekly_lesson_holds(weeks),
+    )?;
+    Ok(Read {
+        scores,
+        last_loop_at,
+        spent,
+        weekly,
+        lesson_holds,
+    })
+}
+
 pub async fn get_calibration(State(state): State<AppState>) -> Response {
     let Some(persist) = state.persist() else {
         return (
@@ -156,22 +208,16 @@ pub async fn get_calibration(State(state): State<AppState>) -> Response {
     let has_key = state.decision_env().is_some();
     let overlay = state.in_force.settings();
     let since = Utc::now() - decisions_loop::WINDOW;
-    let result = async {
-        let scored = scores(persist, since).await?;
-        let last = crate::llm::decisions::store(persist)
-            .last_decision_loop_at()
-            .await?;
-        let spent = decision_spend_today(persist).await?;
-        Ok::<_, crate::store::persistence::PersistError>((scored, last, spent))
-    }
-    .await;
-    match result {
-        Ok((scored, last_loop_at, spent)) => Json(Calibration {
+    let weeks = weeks_until(Utc::now());
+    match read(persist, since, &weeks).await {
+        Ok(read) => Json(Calibration {
             layer: layer_state(toggle_on, has_key),
-            spend: spend_state(spent, overlay.decisions_daily_spend_ceiling_usd),
+            spend: spend_state(read.spent, overlay.decisions_daily_spend_ceiling_usd),
             window_days: decisions_loop::WINDOW.num_days(),
-            last_loop_at,
-            points: rows(&overlay, scored),
+            last_loop_at: read.last_loop_at,
+            weeks,
+            lesson_holds: read.lesson_holds,
+            points: rows(&overlay, read.scores, read.weekly),
         })
         .into_response(),
         Err(e) => (
@@ -220,8 +266,25 @@ mod tests {
             },
             &[],
         );
-        let out = rows(&overlay, vec![score]);
-        assert_eq!(out.len(), POINTS.len() + FLEET_POINTS.len());
+        let week = |point: &str| AnswererWeek {
+            point: point.to_owned(),
+            answerer: "jev".to_owned(),
+            week: NaiveDate::MIN,
+            calls: 1,
+            latency_p50_ms: None,
+            writers: Default::default(),
+            checked: 0,
+            checked_right: 0,
+            labelled: 0,
+            labelled_right: 0,
+            unsure: 0,
+            unsure_right: 0,
+        };
+        let weekly = vec![week("turn_judge"), week("rule_check"), week("rule_check")];
+        let out = rows(&overlay, vec![score], weekly);
+        assert_eq!(out.len(), POINTS.len() + FLEET_POINTS.len() + 1);
+        let gone = out.iter().find(|r| r.point == "rule_check");
+        assert_eq!(gone.map(|r| r.weekly.len()), Some(2));
         let judge = out.iter().find(|r| r.point == "turn_judge");
         assert_eq!(judge.map(|r| r.mode.as_str()), Some("shadow"));
         assert!(judge.is_some_and(|r| r.score.is_none() && r.area == "judges"));

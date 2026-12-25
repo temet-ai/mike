@@ -1,6 +1,7 @@
 mod background;
 pub mod compose;
 pub mod decided;
+pub mod let_through;
 pub mod questions;
 pub mod rows;
 pub mod state;
@@ -25,6 +26,7 @@ use crate::session_state::actors::{self, Decision, PEOPLE_SEATS_AND_CODEX, Polic
 use crate::state_store::{REQUEST_PRIME_BUDGET, prime_session};
 pub use compose::{FLOOR, Supply, compose};
 use decided::{Decided, Remembered};
+use let_through::Share;
 pub use questions::{POINT, QUESTION_SET};
 
 pub static POLICY: Policy = Policy::new(POINT, PEOPLE_SEATS_AND_CODEX);
@@ -41,6 +43,7 @@ pub struct Context<'a> {
     pub earlier: PromptContext,
     pub defer: bool,
     pub situations: bool,
+    pub let_through: Share,
 }
 
 impl<'a> Context<'a> {
@@ -56,6 +59,7 @@ impl<'a> Context<'a> {
             earlier: PromptContext::default(),
             defer: true,
             situations: false,
+            let_through: Share::default(),
         }
     }
 }
@@ -242,15 +246,16 @@ async fn ask(decider: &Decider, context: &Context<'_>, asking: &Asking<'_, '_>) 
         )
         .await;
     match compose(&asked, asking.lessons) {
-        Some(supply) if decider.applies() => {
-            asking.remember(context, Decided::Sent, &supply.keep);
-            asking.remember(context, Decided::Held, &supply.hold);
+        Some(mut supply) if decider.applies() => {
+            let (sent, held) = asking.let_some_through(context, &mut supply);
+            asking.remember(context, Decided::Sent, &sent);
+            asking.remember(context, Decided::Held, &held);
             asking.remember(context, Decided::NotYet, &supply.not_yet);
             asking.remember(context, Decided::NoAnswer, &supply.no_answer);
             record_later(pending, asked.composed(supply.json()), supply.applied());
             Answers {
-                kept: supply.keep,
-                held: supply.hold,
+                kept: sent,
+                held,
                 not_yet: supply.not_yet,
             }
         }
@@ -268,6 +273,18 @@ async fn ask(decider: &Decider, context: &Context<'_>, asking: &Asking<'_, '_>) 
 }
 
 impl Asking<'_, '_> {
+    fn let_some_through(&self, context: &Context<'_>, supply: &mut Supply) -> (Vec<i64>, Vec<i64>) {
+        let share = context.let_through;
+        supply.let_through = share.picks((context.session, self.context_id), supply, self.lessons);
+        supply.let_through_chance = share.chance();
+        let (through, held): (Vec<i64>, Vec<i64>) = supply
+            .hold
+            .iter()
+            .partition(|id| supply.let_through.contains(id));
+        let sent = supply.keep.iter().copied().chain(through).collect();
+        (sent, held)
+    }
+
     fn by_situation(&self) -> (Vec<i64>, Vec<i64>) {
         let (waiting, plain): (Vec<_>, Vec<_>) =
             self.lessons.iter().partition(|lesson| lesson.situational);

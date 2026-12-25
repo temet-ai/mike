@@ -14,10 +14,6 @@ pub struct Verdict {
 }
 
 impl Verdict {
-    pub fn label(&self) -> &'static str {
-        if self.weasel { "weasel" } else { "not_weasel" }
-    }
-
     pub fn score(&self) -> f64 {
         self.probability.max(1.0 - self.probability)
     }

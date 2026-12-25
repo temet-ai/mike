@@ -6,7 +6,6 @@ use crate::error::ProxyError;
 use crate::extract::request::{TurnOrigin, TurnType};
 use crate::extract::signals::RequestSignals;
 use crate::in_flight::InFlightGuard;
-use crate::llm::text_origin::captured::{Arrival, captured_before};
 use crate::state::AppState;
 use crate::store::AttachToolResultsOutcome;
 use crate::store::models::{InterceptedRequest, ProxyEvent, RequestId, SystemReminder, ToolResult};
@@ -193,7 +192,7 @@ pub async fn capture_and_register(
         turn_origin: &turn_origin,
         turn_type: &turn_type,
         human_prompt_for_classification: &human_prompt_for_classification,
-        classification_lane: ClassificationLane::of(&intercepted, body_bytes),
+        classification_lane: ClassificationLane::of(&intercepted),
     })
     .await;
 
@@ -262,13 +261,11 @@ struct ClassificationLane<'a> {
     is_tool_loop: bool,
     has_agent_id: bool,
     user_agent: Option<&'a str>,
-    request_body: &'a bytes::Bytes,
 }
 
 impl<'a> ClassificationLane<'a> {
-    fn of(intercepted: &'a InterceptedRequest, request_body: &'a bytes::Bytes) -> Self {
+    fn of(intercepted: &'a InterceptedRequest) -> Self {
         Self {
-            request_body,
             last_user_message: &intercepted.last_user_message,
             is_tool_loop: intercepted.is_tool_loop,
             has_agent_id: intercepted.claude_code_agent_id.is_some(),
@@ -320,7 +317,7 @@ async fn run_post_mint_attribution(args: PostMintAttributionArgs<'_>) {
         classification_lane.is_tool_loop,
         classification_lane.has_agent_id,
     );
-    let recorded = crate::store::operator_turns::record_prompt_kind_classification(
+    crate::store::operator_turns::record_prompt_kind_classification(
         state.persist.as_ref(),
         crate::store::operator_turns::PromptKindClassificationInput {
             turn_origin,
@@ -336,60 +333,6 @@ async fn run_post_mint_attribution(args: PostMintAttributionArgs<'_>) {
         },
     )
     .await;
-    spawn_text_origin(
-        state,
-        recorded,
-        human_prompt_for_classification,
-        &classification_lane,
-        author,
-    );
-}
-
-fn spawn_text_origin(
-    state: &AppState,
-    recorded: Option<crate::store::operator_turns::RecordedPrompt>,
-    text: &str,
-    lane: &ClassificationLane<'_>,
-    author: &str,
-) {
-    let Some(recorded) = recorded.filter(|r| super::text_origin_gate::undecided(r.class)) else {
-        return;
-    };
-    if !super::text_origin_gate::asks(state.persist.as_ref(), recorded.session_db_id) {
-        return;
-    }
-    let (Some(env), Some(persist)) = (state.decision_env(), state.persist.clone()) else {
-        return;
-    };
-    let (request_id, session_db_id) = (recorded.request_id, recorded.session_db_id);
-    let (text, author) = (text.to_owned(), author.to_owned());
-    let (last_user_message, has_agent_id) = (lane.last_user_message.to_owned(), lane.has_agent_id);
-    let body = lane.request_body.clone();
-    let store = std::sync::Arc::clone(&state.store);
-    crate::observability::spans::spawn_tracked(&state.tracker, async move {
-        let arrival = Arrival {
-            session_db_id,
-            request_id,
-            text: &text,
-            body: &body,
-        };
-        let reply = async { store.read().await.continued_reply(&body).value().cloned() };
-        let captured = captured_before(&persist, &arrival, reply).await;
-        let prior = crate::llm::text_origin::prior_with(&body, &captured);
-        let signals = crate::llm::text_origin::signals_with(&body, &text, &captured);
-        let input = crate::llm::text_origin::Unmatched {
-            signals,
-            request_id,
-            session_db_id,
-            text,
-            last_user_message,
-            previous_user_message: prior.user_message,
-            previous_assistant_reply: prior.assistant_reply,
-            author,
-            has_agent_id,
-        };
-        crate::llm::text_origin::classify(&env, &input).await;
-    });
 }
 
 struct CaptureFinishArgs<'a> {
@@ -488,7 +431,3 @@ fn bind_code_notes(state: &AppState, pipeline_request: RequestId, capture_reques
         .code_notes
         .bind_capture_id(pipeline_request.as_u64(), capture);
 }
-
-#[cfg(test)]
-#[path = "text_origin_calls_tests.rs"]
-mod text_origin_calls_tests;
