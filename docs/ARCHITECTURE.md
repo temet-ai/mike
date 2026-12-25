@@ -466,7 +466,7 @@ So there are exactly three things to know about configuring mike:
 
 **Master feature toggles** (`GET /api/settings/features`, `PATCH /api/settings/features/{key}`) — the feature enables declared by `FeatureToggles` in `crates/mike-base/src/feature_toggles/mod.rs` and by each part's `part.rs` ([ADR 0005](adr/0005-parts.md)). They map to `config.feature_toggles` and the in-memory ArcSwap; `TOGGLE_META` carries scope and reactivity. Use the endpoint or source registry for current membership and defaults.
 
-**Settings catalogue** (`GET /api/settings`, `PATCH /api/settings/{key}`) — the tunable, non-boolean parameters, validated at runtime against the compile-time `SETTINGS_META` registry. The registry is assembled in `crates/mike-base/src/settings/registry.rs` from base's per-area `meta_*.rs` files, each part's `part.rs` and the feature crates' own files (ADR 0002, S7), which are the catalogue's source of truth; read the count from them or from the endpoint, never from a number written here. Values are persisted in the open-keyspace `config.settings` Postgres table. The GET response shape is `{ settings: SettingMeta[], steerer_openrouter_configured_via_env: bool }` — the OpenRouter API key value is never exposed, only its presence.
+**Settings catalogue** (`GET /api/settings`, `PATCH /api/settings/{key}`) — the tunable, non-boolean parameters, validated at runtime against the compile-time `SETTINGS_META` registry. The registry is assembled in `crates/mike-base/src/settings/registry.rs` from base's per-area `meta_*.rs` files, each part's `part.rs` and the feature crates' own files (ADR 0002, S7), which are the catalogue's source of truth; read the count from them or from the endpoint, never from a number written here. Values are persisted in the open-keyspace `config.settings` Postgres table. The GET response shape is `{ settings: SettingMeta[], steerer_openrouter_configured_via_env: bool }` — the OpenRouter API key value is never exposed, only its presence. When the stored values cannot be read, the GET answers an error (503 when the database is temporarily unavailable), not the compiled defaults.
 
 Reactivity is encoded in each entry's `scope` and `applies` fields:
 
@@ -1747,7 +1747,7 @@ Authoritative list lives in `crates/mike/src/api/manifest.rs`; the SPA's typed c
 | CRUD | `/api/agents`, `/api/agents/{id}` | Agent registry |
 | CRUD | `/api/volatile-lines`, `/api/volatile-lines/{id}` | Volatile-line registry |
 
-All non-2xx responses surface as `ApiError(message, status, url)` so callers can branch on 404 / 409 / 503. DELETE endpoints normalise 204 and 200-with-warnings into one shape.
+All non-2xx responses surface as `ApiError(message, status, url)` so callers can branch on 404 / 409 / 503. `GET /api/requests` answers such an error when its query fails, and does not fall back to the few requests held in memory. DELETE endpoints normalise 204 and 200-with-warnings into one shape.
 
 ---
 

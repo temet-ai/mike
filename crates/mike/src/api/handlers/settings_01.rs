@@ -114,8 +114,8 @@ pub(crate) struct SettingErrorBody {
 pub(crate) async fn list_settings(
     State(state): State<AppState>,
     Query(query): Query<MachineQuery>,
-) -> Json<serde_json::Value> {
-    let view = machine_view_or_empty(&state, query.machine).await;
+) -> Result<Json<serde_json::Value>, Response> {
+    let view = machine_view_or_defaults(&state, query.machine).await?;
     let launch_resolved = super::settings_01_launch_values::launch_resolved_values(&state);
 
     let settings: Vec<serde_json::Value> = crate::settings::SETTINGS_META
@@ -134,11 +134,11 @@ pub(crate) async fn list_settings(
         crate::config::reload_openrouter_key(&state.config(), &env_var_name)
             .is_ok_and(|key| key.is_some());
 
-    Json(serde_json::json!({
+    Ok(Json(serde_json::json!({
         "machine": { "uuid": view.machine_uuid, "name": view.machine_name },
         "settings": settings,
         "steerer_openrouter_configured_via_env": steerer_openrouter_configured_via_env,
-    }))
+    })))
 }
 
 #[derive(Debug, Deserialize)]

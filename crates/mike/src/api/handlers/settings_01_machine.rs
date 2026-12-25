@@ -6,16 +6,17 @@ pub(crate) struct MachineQuery {
     pub machine: Option<uuid::Uuid>,
 }
 
-pub(super) async fn machine_view_or_empty(
+pub(super) async fn machine_view_or_defaults(
     state: &AppState,
     machine: Option<uuid::Uuid>,
-) -> crate::settings::service::MachineView {
+) -> Result<crate::settings::service::MachineView, Response> {
+    use crate::settings::service::SettingsServiceError as E;
     let Some(svc) = state.settings_service() else {
-        return Default::default();
+        return Ok(Default::default());
     };
-    svc.machine_view(machine).await.unwrap_or_else(|e| {
-        tracing::warn!(error = %e, "failed to fetch settings from DB; falling back to compiled defaults");
-        Default::default()
+    svc.machine_view(machine).await.map_err(|e| match e {
+        E::Persistence(e) => crate::web_base::persist_error_response(e),
+        other => service_error(other).into_response(),
     })
 }
 

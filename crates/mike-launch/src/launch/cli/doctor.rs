@@ -105,6 +105,9 @@ async fn fetch_settings_body(inspect_addr: &str) -> Result<serde_json::Value, St
         .send()
         .await
         .map_err(|e| format!("{url} did not answer: {e}"))?;
+    if !response.status().is_success() {
+        return Err(format!("{url} answered HTTP {}", response.status()));
+    }
     response
         .json::<serde_json::Value>()
         .await
@@ -118,7 +121,7 @@ pub fn stored_backend_check(body: Result<&serde_json::Value, &String>) -> Check 
             return Check::fail(
                 "stored launch_backend",
                 format!("cannot tell which machine's launch_backend applies: {why}"),
-                "start the proxy (`mike serve`) and run doctor again",
+                "start the proxy (`mike serve`), or wait until its database answers, and run doctor again",
             );
         }
     };
@@ -313,7 +316,7 @@ async fn record(ledger: &Ledger, probe: &ProbeReport, report: &ValidationReport)
 
 #[cfg(test)]
 pub mod stored_backend_tests {
-    use super::stored_backend_check;
+    use super::{fetch_settings_body, stored_backend_check};
 
     fn body(source: &str) -> serde_json::Value {
         serde_json::json!({
@@ -345,5 +348,21 @@ pub mod stored_backend_tests {
         let check = stored_backend_check(Err(&why));
         assert!(!check.passed);
         assert!(check.detail.contains(&why), "{}", check.detail);
+    }
+
+    #[tokio::test]
+    async fn stored_backend_check_of_a_proxy_that_answers_an_error_names_the_error()
+    -> anyhow::Result<()> {
+        let proxy = wiremock::MockServer::start().await;
+        let unavailable = serde_json::json!({"error": "the database does not answer"});
+        wiremock::Mock::given(wiremock::matchers::path("/api/settings"))
+            .respond_with(wiremock::ResponseTemplate::new(503).set_body_json(unavailable))
+            .mount(&proxy)
+            .await;
+        let body = fetch_settings_body(&proxy.address().to_string()).await;
+        let check = stored_backend_check(body.as_ref());
+        assert!(!check.passed);
+        assert!(check.detail.contains("503"), "{}", check.detail);
+        Ok(())
     }
 }
