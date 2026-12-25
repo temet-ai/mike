@@ -17,7 +17,7 @@ struct Seeded {
     request_b: i64,
 }
 
-async fn seed_write_and_error(
+async fn seed_failed_write(
     handle: &PersistHandle,
     session_db_id: i64,
     request_id: i64,
@@ -49,14 +49,30 @@ async fn seed_write_and_error(
     Ok(())
 }
 
+async fn seed_write(handle: &PersistHandle, session: i64, request: i64) -> anyhow::Result<()> {
+    sqlx::query(
+        "INSERT INTO tools.uses (wire_tool_use_id, request_id, ord, tool_name, input, session_id,
+                                 operation, file_path)
+         VALUES ($1, $2, 1, 'Edit', '{}'::jsonb, $3, 'write', '/shared/session-filter.rs')",
+    )
+    .bind(format!("tu-session-filter-write-{session}"))
+    .bind(request)
+    .bind(session)
+    .execute(handle.pool())
+    .await?;
+    Ok(())
+}
+
 async fn seed_two_sessions(handle: &PersistHandle) -> anyhow::Result<Seeded> {
     let project_id = seed_project(handle.pool(), "proj-session-filter").await?;
     let session_a = seed_session(handle.pool(), SESSION_A, project_id).await?;
     let session_b = seed_session(handle.pool(), SESSION_B, project_id).await?;
     let request_a = seed_request(handle.pool(), session_a, project_id).await?;
     let request_b = seed_request(handle.pool(), session_b, project_id).await?;
-    seed_write_and_error(handle, session_a, request_a, "a").await?;
-    seed_write_and_error(handle, session_b, request_b, "b").await?;
+    seed_failed_write(handle, session_a, request_a, "a").await?;
+    seed_failed_write(handle, session_b, request_b, "b").await?;
+    seed_write(handle, session_a, request_a).await?;
+    seed_write(handle, session_b, request_b).await?;
     Ok(Seeded {
         project_id,
         request_a,
