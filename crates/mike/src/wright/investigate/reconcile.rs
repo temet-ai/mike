@@ -55,14 +55,14 @@ fn elsewhere(row: &LiveRun, overdue: bool) -> Verdict {
 }
 
 fn starting(pid: i32, overdue: bool, alive: bool) -> Verdict {
-    if !alive {
-        return Verdict::Reconcile(format!(
-            "launch uncertain: mike process {pid} wrote the row and is gone, or gave the run up, before it recorded a sandbox; a sandbox cannot outlive it (--die-with-parent)"
-        ));
-    }
     if overdue {
         return Verdict::Reconcile(format!(
             "launch uncertain: mike process {pid} has not recorded a sandbox by the deadline and grace"
+        ));
+    }
+    if !alive {
+        return Verdict::Reconcile(format!(
+            "launch uncertain: mike process {pid} wrote the row and is gone, or gave the run up, before it recorded a sandbox"
         ));
     }
     Verdict::Keep
