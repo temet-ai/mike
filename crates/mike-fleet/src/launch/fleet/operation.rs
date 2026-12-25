@@ -154,25 +154,19 @@ pub fn context(def: &FleetDefinition) -> String {
         );
     }
     for (name, op) in &def.execution.operations {
-        let line = format!(
-            "- {name}: `{}` — {}. Exclusive host resources: {}. Completed-result reuse: {}.",
-            op.command,
-            op.purpose,
-            if op.resources.is_empty() {
-                "none".into()
-            } else {
-                op.resources
-                    .iter()
-                    .map(ResourceClaim::describe)
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            },
-            if op.cache_key.is_some() {
-                "declared clean-source inputs and environment only"
-            } else {
-                "disabled"
-            },
-        );
+        let mut line = format!("- {name}: `{}` — {}.", op.command, op.purpose);
+        if !op.resources.is_empty() {
+            let claims: Vec<String> = op.resources.iter().map(ResourceClaim::describe).collect();
+            line.push_str(&format!(
+                " Exclusive host resources: {}.",
+                claims.join(", ")
+            ));
+        }
+        if op.cache_key.is_some() {
+            line.push_str(
+                " A completed result is reused for the same declared inputs and environment.",
+            );
+        }
         if lines.iter().map(String::len).sum::<usize>() + line.len() > 4000 {
             lines.push("Further operation declarations are available in the fleet definition; retrieve the operation needed for this task.".into());
             break;
