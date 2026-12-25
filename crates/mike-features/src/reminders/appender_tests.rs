@@ -1,4 +1,4 @@
-use super::appender::{append_block_to_last_user_message, payload_present_in_last_user_message};
+use super::appender::{append_block_to_last_user_message, payload_present_in_new_user_messages};
 use serde_json::{Value, json};
 
 #[test]
@@ -244,7 +244,7 @@ fn assert_plain_string_gains_block(trailing_system: bool) -> anyhow::Result<()> 
     if trailing_system {
         assert_eq!(parsed["messages"][2]["content"], "tail");
     }
-    assert!(payload_present_in_last_user_message(&out, "REMINDER"));
+    assert!(payload_present_in_new_user_messages(&out, "REMINDER"));
     Ok(())
 }
 
@@ -371,7 +371,7 @@ fn presence_check_true_after_real_append() -> anyhow::Result<()> {
         .ok()
         .ok_or_else(|| anyhow::anyhow!("expected rewrite"))?;
     assert!(
-        payload_present_in_last_user_message(&new_bytes, payload),
+        payload_present_in_new_user_messages(&new_bytes, payload),
         "payload appended by the same function must be detected present"
     );
     Ok(())
@@ -392,7 +392,7 @@ fn presence_check_survives_json_escaping_of_newlines_and_quotes() -> anyhow::Res
         "wire bytes escape the payload; raw substring would be a false negative"
     );
     assert!(
-        payload_present_in_last_user_message(&new_bytes, payload),
+        payload_present_in_new_user_messages(&new_bytes, payload),
         "JSON-aware check must confirm the escaped payload is present"
     );
     Ok(())
@@ -405,7 +405,7 @@ fn presence_check_false_when_inject_did_not_mutate_body() -> anyhow::Result<()> 
     });
     let bytes = serde_json::to_vec(&unmutated)?;
     assert!(
-        !payload_present_in_last_user_message(&bytes, "<system-reminder>x</system-reminder>"),
+        !payload_present_in_new_user_messages(&bytes, "<system-reminder>x</system-reminder>"),
         "payload absent from body must report not-present"
     );
     Ok(())
@@ -420,7 +420,7 @@ fn presence_check_false_on_partial_substring_match() -> anyhow::Result<()> {
     });
     let bytes = serde_json::to_vec(&body)?;
     assert!(
-        !payload_present_in_last_user_message(&bytes, "<system-reminder>x</system-reminder>"),
+        !payload_present_in_new_user_messages(&bytes, "<system-reminder>x</system-reminder>"),
         "substring-only match must not count as delivered"
     );
     Ok(())
@@ -428,13 +428,13 @@ fn presence_check_false_on_partial_substring_match() -> anyhow::Result<()> {
 
 #[test]
 fn presence_check_false_on_invalid_or_shapeless_body() -> anyhow::Result<()> {
-    assert!(!payload_present_in_last_user_message(b"not json {{{", "X"));
+    assert!(!payload_present_in_new_user_messages(b"not json {{{", "X"));
     let no_messages = serde_json::to_vec(&json!({"model": "claude"}))?;
-    assert!(!payload_present_in_last_user_message(&no_messages, "X"));
+    assert!(!payload_present_in_new_user_messages(&no_messages, "X"));
     let string_content = serde_json::to_vec(&json!({
         "messages": [{"role": "user", "content": "hello"}],
     }))?;
-    assert!(!payload_present_in_last_user_message(&string_content, "X"));
+    assert!(!payload_present_in_new_user_messages(&string_content, "X"));
     Ok(())
 }
 
@@ -450,5 +450,19 @@ fn empty_reminder_text_returns_none() -> anyhow::Result<()> {
             .is_none()
     );
     assert!(append_block_to_last_user_message(&bytes, "").ok().is_none());
+    Ok(())
+}
+
+#[test]
+fn presence_check_looks_at_every_user_message_after_the_last_reply() -> anyhow::Result<()> {
+    let said =
+        |role: &str, text: &str| json!({"role": role, "content": [{"type": "text", "text": text}]});
+    let body = serde_json::to_vec(&json!({"messages": [
+        said("user", "old"), said("assistant", "reply"), said("user", "refused"), said("user", "newest"),
+    ]}))?;
+    assert!(payload_present_in_new_user_messages(&body, "refused"));
+    assert!(payload_present_in_new_user_messages(&body, "newest"));
+    assert!(!payload_present_in_new_user_messages(&body, "old"));
+    assert!(!payload_present_in_new_user_messages(&body, "reply"));
     Ok(())
 }

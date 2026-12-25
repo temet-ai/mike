@@ -292,3 +292,20 @@ fn explicit_browser_policy_is_preserved() {
     assert_eq!(settings["env"]["BROWSER"], "/operator/chosen-helper");
     assert_eq!(settings["env"]["TMPDIR"], "/state/mike/seats/holdfast/tmp");
 }
+
+#[test]
+fn a_program_name_with_a_path_gets_no_shim_and_the_others_do() -> std::io::Result<()> {
+    let scratch = tempfile::tempdir()?;
+    let exe = scratch.path().join("mike");
+    std::fs::write(&exe, "binary")?;
+    let full = scratch.path().join("full");
+    write_shims(
+        scratch.path(),
+        &exe,
+        &["../climbed", &full.to_string_lossy(), "make"],
+    )?;
+    assert!(!scratch.path().join("climbed").exists());
+    assert!(!full.exists());
+    assert!(scratch.path().join("bin/make").is_file());
+    Ok(())
+}

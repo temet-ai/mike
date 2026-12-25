@@ -13,11 +13,12 @@ use crate::feature_toggles::ResolvedToggles;
 use crate::in_flight::InFlightGuard;
 use crate::metrics::{COUNTER_REQUESTS_TOTAL, HISTOGRAM_UPSTREAM_LATENCY, status_bucket};
 use crate::state::AppState;
-use crate::store::models::{RequestId, SystemReminder};
+use crate::store::models::RequestId;
 
 pub mod attribution;
 pub mod capture_prep;
 pub mod capture_register;
+pub mod carried;
 pub mod channel_link;
 pub mod finalize;
 pub mod guards;
@@ -173,10 +174,11 @@ pub struct PipelineResult {
     pub session_toggles: Arc<ResolvedToggles>,
     pub in_flight_guard: InFlightGuard,
     pub streaming_model: Option<String>,
-    pub injected_reminders: Vec<SystemReminder>,
+    pub injected_reminders: carried::CarriedReminders,
     pub observed_composition_applied: bool,
     pub composed_system_text: Option<String>,
     pub carrier_eligible: bool,
+    pub awaited_answer: Option<crate::injected_replay::attempts::AwaitedAnswer>,
 }
 
 pub enum PipelineOutcome {
@@ -216,7 +218,12 @@ pub async fn forward_to_upstream(
         .headers(req_headers)
         .body(upstream_body)
         .build()
-        .map_err(|e| ProxyError::Internal(format!("failed to build upstream request: {e}")))?;
+        .map_err(|e| {
+            ProxyError::Internal(format!(
+                "failed to build upstream request: {}",
+                e.without_url()
+            ))
+        })?;
     let upstream_resp = super::upstream::send_with_retry(&state.client, upstream_req)
         .await
         .map_err(ProxyError::UpstreamConnect)?;

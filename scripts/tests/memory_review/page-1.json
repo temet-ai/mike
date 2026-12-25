@@ -11,6 +11,7 @@
       "kept": [101, 102],
       "watched": [103],
       "reworded": [{"from": 90, "to": 110}],
+      "prompt_only": [104],
       "questions": [
         {"id": 5, "lesson_id": 103, "question": "Does it fit fleet seats?", "waits_for": "ten seat sessions"}
       ],

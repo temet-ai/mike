@@ -3,6 +3,8 @@ use std::process::Stdio;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
+use crate::workspace::inside;
+
 pub const HASH_BATCH: usize = 500;
 pub const STORE_LIMIT: u64 = 1024 * 1024;
 
@@ -106,10 +108,33 @@ impl Git {
     }
 
     pub async fn hash_paths(&self, paths: &[String]) -> Result<Vec<(String, String)>, GitError> {
-        let (stored, large): (Vec<String>, Vec<String>) =
-            paths.iter().cloned().partition(|p| self.storable(p));
-        let mut out = Vec::with_capacity(paths.len());
-        for (list, write) in [(&stored, true), (&large, false)] {
+        self.hash_regular(paths, STORE_LIMIT).await
+    }
+
+    pub async fn hash_paths_unstored(
+        &self,
+        paths: &[String],
+    ) -> Result<Vec<(String, String)>, GitError> {
+        self.hash_regular(paths, 0).await
+    }
+
+    async fn hash_regular(
+        &self,
+        paths: &[String],
+        store_limit: u64,
+    ) -> Result<Vec<(String, String)>, GitError> {
+        let files = self.regular_files(paths, store_limit).await?;
+        let mut out = Vec::with_capacity(files.len());
+        let mut stored = Vec::new();
+        let mut unstored = Vec::new();
+        for file in files {
+            if file.store {
+                stored.push(file.path);
+            } else {
+                unstored.push(file.path);
+            }
+        }
+        for (list, write) in [(&stored, true), (&unstored, false)] {
             for chunk in list.chunks(HASH_BATCH) {
                 match self.hash_chunk(chunk, write).await {
                     Ok(hashed) => out.extend(hashed),
@@ -120,8 +145,22 @@ impl Git {
         Ok(out)
     }
 
-    fn storable(&self, path: &str) -> bool {
-        std::fs::symlink_metadata(self.absolute(path)).is_ok_and(|m| m.len() <= STORE_LIMIT)
+    async fn regular_files(
+        &self,
+        paths: &[String],
+        store_limit: u64,
+    ) -> Result<Vec<RegularFile>, GitError> {
+        let (root, paths) = (PathBuf::from(&self.root), paths.to_vec());
+        tokio::task::spawn_blocking(move || {
+            let root = root.canonicalize().unwrap_or(root);
+            let root = checkout_top(&root);
+            paths
+                .into_iter()
+                .filter_map(|path| RegularFile::open(root, path, store_limit))
+                .collect()
+        })
+        .await
+        .map_err(|error| self.output_error("hash-object", error.to_string()))
     }
 
     async fn hash_chunk(
@@ -129,7 +168,7 @@ impl Git {
         chunk: &[String],
         write: bool,
     ) -> Result<Vec<(String, String)>, GitError> {
-        let input = chunk.join("\n") + "\n";
+        let input: String = chunk.iter().map(|path| input_line(path)).collect();
         let args: &[&str] = if write {
             &["hash-object", "-w", "--stdin-paths"]
         } else {
@@ -236,6 +275,40 @@ impl Git {
     }
 }
 
+struct RegularFile {
+    path: String,
+    store: bool,
+}
+
+impl RegularFile {
+    fn open(root: &Path, path: String, store_limit: u64) -> Option<Self> {
+        let file = inside::open(root, Path::new(&path)).ok()?;
+        let size = file.metadata().ok()?.len();
+        Some(Self {
+            store: store_limit > 0 && size <= store_limit,
+            path,
+        })
+    }
+}
+
+fn checkout_top(root: &Path) -> &Path {
+    root.ancestors()
+        .find(|folder| folder.join(".git").exists())
+        .unwrap_or(root)
+}
+
+fn input_line(path: &str) -> String {
+    if !path.starts_with('"') && !path.contains(['\n', '\r']) {
+        return format!("{path}\n");
+    }
+    let quoted = path
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('\n', "\\n")
+        .replace('\r', "\\r");
+    format!("\"{quoted}\"\n")
+}
+
 async fn drain<R: tokio::io::AsyncRead + Unpin>(pipe: &mut Option<R>) -> Vec<u8> {
     let mut buf = Vec::new();
     if let Some(reader) = pipe.as_mut() {
@@ -249,4 +322,22 @@ pub fn split_nul(raw: &[u8]) -> Vec<String> {
         .filter(|e| !e.is_empty())
         .map(|e| String::from_utf8_lossy(e).into_owned())
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn hash_paths_in_a_folder_of_a_checkout_reads_paths_from_its_top() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let part = dir.path().join("part");
+        std::fs::create_dir(&part)?;
+        std::fs::write(part.join("notes.md"), "notes")?;
+        let git = Git::new(part.to_string_lossy());
+        git.run(&["init", "-q", ".."]).await?;
+        let hashed = git.hash_paths_unstored(&["part/notes.md".into()]).await?;
+        assert_eq!(hashed.len(), 1);
+        Ok(())
+    }
 }

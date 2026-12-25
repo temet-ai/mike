@@ -2,7 +2,7 @@
 title: Why mike-base is not being split
 status: active
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-24
 summary: crates/mike-base is not being split. 64 of the last 82 merges that changed Rust change it and 59 of them recompile every crate, but a 13-step split would take only 29 s off the 276 s of incremental compile time a merge costs, and its first step, which was built and measured, 2.6 s. This records the measurements, what each step would save, and what would have to change for a split to be worth doing.
 ---
 
@@ -160,12 +160,14 @@ leave it and sit beside the chain. The best sets found would save 2.5 s a merge 
 2.3 s in `mike-features`, 1.3 s in `mike-knowledge`, 0.7 s in `mike-runtime`, and nothing in
 `mike-fleet` and `mike-lessons`.
 
-**The test programs of `crates/mike` may.** Half of the 121 s that `mike` itself takes goes into
+**The test programs of `crates/mike` do.** Half of the 121 s that `mike` itself takes goes into
 the programs under `crates/mike/tests`. Each one that contains the `mike` library takes about 3 s
 to link, however small it is. Moving the tests of five small ones (`cli`, `schema`,
-`release_contracts`, `reminder_on_token`, `doctor_database_contracts`) into `integration` should
-save about 15 s in 81 of 82 merges. That is an estimate from the measured link times. It is to be
-measured in a pull request of its own after #849, and kept only if it saves 10 s or more.
+`release_contracts`, `reminder_on_token`, `doctor_database_contracts`) into `integration` was
+estimated to save about 15 s of compiler time in 81 of 82 merges, and was to be kept only if it
+saved 10 s or more. Measured in #994 with four one-line edits before and four after, it saves 22 s
+of compiler time, 103 s to 82 s. The wait falls by 9.6 s, 45.2 s to 35.6 s, as the programs were
+linked side by side. The change was kept.
 
 ## What would have to change
 

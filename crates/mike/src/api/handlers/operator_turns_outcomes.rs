@@ -112,14 +112,7 @@ pub(crate) async fn list_operator_turns_by_outcome(
         )
             .into_response()
     })?;
-    let session_db_id = if let Some(ref uuid) = params.session {
-        handle.resolve_session_db_id(uuid).await.map_err(|e| {
-            tracing::warn!(error = %e, "list_operator_turns_by_outcome: session_db_id resolution failed");
-            persist_error_response(e)
-        })?
-    } else {
-        None
-    };
+    let session_db_id = turn_session_filter(handle, params.session.as_deref()).await?;
     let filter = crate::store::persistence::operator_turns::ListTurnsFilter {
         project_path: params.project,
         session_db_id,

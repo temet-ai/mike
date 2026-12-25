@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO work.thread_acceptance_criteria (thread_id, criteria_text)\n         VALUES ($1, $2)\n         ON CONFLICT (thread_id) DO UPDATE SET\n            criteria_text = EXCLUDED.criteria_text,\n            parsed_at = now(),\n            parse_error = NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "107c9b7c63e43b5236ce44a6cd3094f4a3c00fd86c9abe089dba034f62b2e233"
+}

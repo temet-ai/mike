@@ -108,7 +108,7 @@ fn into_parts_carries_every_field_forward() {
     assert_eq!(parts.filtered_stored, Some(new_bytes));
     assert!(parts.filter_applied);
     assert_eq!(parts.firing_rule_ids, vec![7i64]);
-    assert_eq!(parts.injected_lesson_ids, vec![9i64]);
+    assert_eq!(parts.injected.lesson_ids, vec![9i64]);
 }
 
 #[test]

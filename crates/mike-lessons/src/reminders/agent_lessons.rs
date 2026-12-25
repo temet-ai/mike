@@ -19,16 +19,13 @@ pub struct AgentLessonsRequest<'a> {
     pub push_deps: &'a PushDeps,
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 pub async fn apply_agent_lessons(req: AgentLessonsRequest<'_>) -> RemindersOutcome {
     apply_agent_lessons_with_floor(req, None).await
 }
 
 fn lesson_candidate<'a>(lesson: &'a &InjectableLesson) -> Candidate<'a> {
-    Candidate {
-        id: lesson.id,
-        kind: &lesson.kind,
-        text: &lesson.text,
-    }
+    Candidate::from(*lesson)
 }
 
 pub async fn apply_agent_lessons_with_floor(

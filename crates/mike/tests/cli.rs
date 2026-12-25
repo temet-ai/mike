@@ -1,6 +1,3 @@
-#[path = "common/mike_program.rs"]
-mod mike_program;
-
 #[path = "cli/claude_wrapper.rs"]
 mod claude_wrapper;
 #[path = "cli/doctor.rs"]
@@ -14,6 +11,8 @@ mod eval_withdraw_batch;
 
 #[path = "cli/fleet_lifecycle.rs"]
 mod fleet_lifecycle;
+#[path = "cli/origin_backfill_typed_prompts.rs"]
+mod origin_backfill_typed_prompts;
 #[path = "cli/user_guide.rs"]
 mod user_guide;
 #[path = "cli/version.rs"]
@@ -28,3 +27,6 @@ mod local_bind;
 
 #[path = "cli/setup.rs"]
 mod setup;
+#[cfg(unix)]
+#[path = "cli/wright_pair.rs"]
+mod wright_pair;

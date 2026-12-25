@@ -120,9 +120,8 @@ async fn apply_continue_prompt_appends_the_card_to_the_last_user_turn() -> Resul
 
 #[tokio::test]
 async fn apply_same_prompt_twice_gives_byte_identical_bodies() -> Result<()> {
-    let session = nth_session(0);
-    let first = run_stage(session, "where are we").await?;
-    let second = run_stage(session, "where are we").await?;
+    let first = run_stage(nth_session(0), "where are we").await?;
+    let second = run_stage(nth_session(5), "where are we").await?;
     assert_eq!(first.body(), second.body());
     Ok(())
 }
@@ -173,7 +172,7 @@ async fn keeper_prompts_continuation_takes_earlier_prompts_from_the_captured_req
         &id,
     );
     earlier.human_prompt = "fix the deploy script".to_owned();
-    state.store.write().await.insert(earlier);
+    state.store.write().await.hold_prompt(&earlier);
     let toggles = state.resolve_session_toggles(&id);
     let filter_cfg = FilterConfig::default();
     let lessons = LessonSnapshot::default();

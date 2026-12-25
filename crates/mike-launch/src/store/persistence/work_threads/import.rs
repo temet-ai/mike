@@ -93,7 +93,7 @@ fn log_rows(thread: &ImportedThread) -> LogRows {
 
 async fn touched_in_mike(tx: &mut Tx<'_>, thread_id: i64) -> Result<bool, WorkThreadError> {
     Ok(sqlx::query_scalar!(
-        r#"SELECT t.source_path IS NULL OR EXISTS (
+        r#"SELECT t.source_path IS NULL OR t.updated_at IS DISTINCT FROM t.parsed_at OR EXISTS (
                 SELECT 1 FROM work.thread_log l
                  WHERE l.thread_id = t.id AND NOT jsonb_exists(COALESCE(l.data, '{}'::jsonb), 'imported_from')) AS "touched!"
            FROM work.threads t WHERE t.id = $1"#,
@@ -149,8 +149,7 @@ async fn upsert_state(
             tldr = EXCLUDED.tldr, where_we_are = EXCLUDED.where_we_are, next_up = EXCLUDED.next_up,
             blockers = EXCLUDED.blockers, open_questions = EXCLUDED.open_questions,
             decisions = EXCLUDED.decisions, files = EXCLUDED.files, updated_at = now(),
-            source_updated_at = NULL,
-            embedding = NULL, embedding_model = NULL, embedded_at = NULL",
+            source_updated_at = NULL",
         thread_id,
         &state.tldr,
         &state.where_we_are,
@@ -176,8 +175,7 @@ async fn upsert_criteria(
          VALUES ($1, $2, $3)
          ON CONFLICT (thread_id) DO UPDATE SET
             criteria_text = EXCLUDED.criteria_text, source_path = EXCLUDED.source_path,
-            parsed_at = now(), parse_error = NULL,
-            embedding = NULL, embedding_model = NULL, embedded_at = NULL",
+            parsed_at = now(), parse_error = NULL",
         thread_id,
         text,
         source_path,

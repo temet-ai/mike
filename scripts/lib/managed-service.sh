@@ -265,13 +265,24 @@ managed_service_pid() {
     return 0
 }
 
+# How many seconds launchd gives a service to end before it kills it: ExitTimeOut in its file, or
+# launchd's own 20. 0 means no limit there; mike ends itself within 60, so 80 is enough.
+managed_service_exit_seconds() {
+    local seconds
+    seconds="$(plutil -extract ExitTimeOut raw -o - "$(managed_service_file "$1")" 2>/dev/null || true)"
+    [[ "${seconds}" == 0 ]] && seconds=80
+    [[ "${seconds}" =~ ^[1-9][0-9]*$ ]] || seconds=20
+    printf '%s\n' "${seconds}"
+}
+
 # Restart one service, or start it when scripts/stop-proxy.sh has unloaded it. On launchd a
 # loaded job is registered again (bootout, then bootstrap), never kickstarted: a job can carry a
 # code requirement for the binary it was loaded with, and after a deploy replaces that binary
 # launchd refuses every spawn of it with exit 78, EX_CONFIG (mike#698). A job bootstrapped again
 # carries none. bootout returns before the old process has exited, and until it has, bootstrap
-# fails with "5: Input/output error"; the job's exit timeout is 5 s before SIGKILL, so bootstrap
-# is retried for 20 s.
+# fails with "5: Input/output error". mike takes up to 40 s to end while model answers are open
+# (10 s for connections, 30 s for what it still writes), so bootstrap is retried for as long as
+# launchd lets the job end, and 20 s more.
 managed_service_restart() {
     local kind="$1" id out deadline
     id="$(managed_service_identifier "${kind}")" || return 1
@@ -282,7 +293,7 @@ managed_service_restart() {
     if launchctl print "gui/$(id -u)/${id}" >/dev/null 2>&1; then
         launchctl bootout "gui/$(id -u)/${id}" || true
     fi
-    deadline=$(( SECONDS + ${MANAGED_SERVICE_BOOTSTRAP_SECONDS:-20} ))
+    deadline=$(( SECONDS + ${MANAGED_SERVICE_BOOTSTRAP_SECONDS:-$(( $(managed_service_exit_seconds "${kind}") + 20 ))} ))
     until out="$(launchctl bootstrap "gui/$(id -u)" "$(managed_service_file "${kind}")" 2>&1)"; do
         if (( SECONDS >= deadline )); then
             printf '%s\n' "${out}" >&2
@@ -312,6 +323,23 @@ managed_service_stop() {
     elif launchctl print "gui/$(id -u)/${id}" >/dev/null 2>&1; then
         launchctl bootout "gui/$(id -u)/${id}"
     fi
+}
+
+# Ask the mike that listens on a port to stop, and wait until it has ended, before a caller frees
+# the port with SIGKILL. mike stores the requests that are open and ends itself within 60 s
+# (SHUTDOWN_HARD_DEADLINE_SECS in crates/mike/src/serve/shutdown.rs); killed before that it loses
+# them. launchctl bootout returns while mike still does this. Does nothing when nobody listens.
+let_mike_finish() {
+    local port="$1" pid deadline
+    pid="$(lsof -ti ":${port}" -sTCP:LISTEN 2>/dev/null | head -n 1 || true)"
+    [[ -z "${pid}" ]] && return 0
+    echo "==> Waiting for mike (pid ${pid}) to store what is open and end; it takes 60 s at most"
+    kill "${pid}" 2>/dev/null || true
+    deadline=$(( SECONDS + ${MIKE_STOP_SECONDS:-70} ))
+    while kill -0 "${pid}" 2>/dev/null; do
+        (( SECONDS < deadline )) || return 0
+        sleep 0.3
+    done
 }
 
 # For a script that binds mike's own ports: stop here while the installed service runs. Its

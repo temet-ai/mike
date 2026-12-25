@@ -212,13 +212,6 @@ reason = "held lessons per session, and the recall topics placed in the session'
 owner = "#631"
 
 [[store]]
-file = "crates/mike-base/src/lesson_cache/keeper.rs"
-name = "SeenOrds.sessions"
-kind = "local"
-reason = "the thread-log ord of the last card each session received from this process; a restart forgets it, and the next card goes out once (keeping it across restarts is out of scope in #465)"
-owner = "#465"
-
-[[store]]
 file = "crates/mike-base/src/lesson_cache/scores.rs"
 name = "SCORES"
 kind = "handle"
@@ -231,6 +224,20 @@ name = "CHOICES"
 kind = "handle"
 table = "state.session_memos"
 reason = "lesson_choice memo: the rule that chose each lesson in the session and its situation score"
+
+[[store]]
+file = "crates/mike-base/src/lesson_cache/supply_hold.rs"
+name = "CHANGING"
+kind = "local"
+reason = "held while one supply hold is read, changed and written back, so that two requests of a session do not lose each other's change"
+
+[[store]]
+file = "crates/mike-base/src/lesson_cache/supply_hold.rs"
+name = "LEDGERS"
+kind = "handle"
+table = "state.session_memos"
+reason = "supply_hold memo: the session's prompt count, and the prompt at which each lesson and thread card was last supplied"
+owner = "#737"
 
 [[store]]
 file = "crates/mike-base/src/lesson_cache/snapshot.rs"
@@ -350,18 +357,6 @@ name = "LINKS"
 kind = "handle"
 table = "state.llm_links"
 reason = "the saved state of every LLM link, loaded at boot"
-
-[[store]]
-file = "crates/mike-base/src/llm/outage.rs"
-name = "PENDING"
-kind = "local"
-reason = "notice queue that drain_pending empties into the sink"
-
-[[store]]
-file = "crates/mike-base/src/llm/outage.rs"
-name = "SINK"
-kind = "local"
-reason = "where outage notices go, set once at startup"
 
 [[store]]
 file = "crates/mike-base/src/llm/outage.rs"
@@ -609,6 +604,24 @@ table = "state.worker_memos"
 reason = "worker memos, loaded at boot and written through the write queue"
 
 [[store]]
+file = "crates/mike-base/src/store/persistence/capture_retry/at_stop.rs"
+name = "GIVEN_UP_WHILE_STOPPING"
+kind = "local"
+reason = "retries given up during this process's stop"
+
+[[store]]
+file = "crates/mike-base/src/store/persistence/capture_retry/at_stop.rs"
+name = "RETRIES"
+kind = "local"
+reason = "retry tasks running in this process"
+
+[[store]]
+file = "crates/mike-base/src/store/persistence/capture_retry/at_stop.rs"
+name = "STOPPING"
+kind = "local"
+reason = "whether this process is stopping"
+
+[[store]]
 file = "crates/mike-base/src/store/persistence/capture_retry/ledger.rs"
 name = "LEDGER"
 kind = "local"
@@ -755,12 +768,6 @@ kind = "local"
 reason = "this boot's id, read once"
 
 [[store]]
-file = "crates/mike-code/src/import_graph.rs"
-name = "IMPORT_SPEC_RE"
-kind = "local"
-reason = "compiled regex constant"
-
-[[store]]
 file = "crates/mike-code/src/rules.rs"
 name = "BUILT"
 kind = "local"
@@ -775,6 +782,30 @@ reason = "compiled regex constant"
 [[store]]
 file = "crates/mike-code/src/wiring/names.rs"
 name = "BRACES"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-code/src/wiring/names.rs"
+name = "BOUND_NAME"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-code/src/wiring/names.rs"
+name = "INTERPOLATED_NAME"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-code/src/wiring/names.rs"
+name = "PARAMETER_LIST"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-code/src/wiring/names.rs"
+name = "STRING_CONSTANT"
 kind = "local"
 reason = "compiled regex constant"
 
@@ -1000,6 +1031,13 @@ name = "SEEN_BY_SESSION"
 kind = "handle"
 table = "state.session_memos"
 reason = "notices_seen memo: which notices the session has seen"
+
+[[store]]
+file = "crates/mike-features/src/repeated_notices/memory.rs"
+name = "SEEN_WHEN_ASKED"
+kind = "handle"
+table = "state.session_memos"
+reason = "notices_seen memo, sub-key last_asked: what had been seen before the last continuation that held a notice"
 
 [[store]]
 file = "crates/mike-features/src/steerer/fleet/context.rs"
@@ -1534,13 +1572,6 @@ name = "MEMORY"
 kind = "cache_of"
 table = "decisions.records"
 reason = "merge-suggest answers per project pair"
-
-[[store]]
-file = "crates/mike/src/api/improvement/repeats/mod.rs"
-name = "CACHE"
-kind = "cache_of"
-table = "requests.requests"
-reason = "repeated asks with a 15 min TTL"
 
 [[store]]
 file = "crates/mike/src/api/route_counter.rs"

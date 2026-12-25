@@ -7,13 +7,12 @@ const LESSONS: &str = "crates/mike-lessons/src/";
 const LAUNCH: &str = "crates/mike-launch/src/";
 const FLEET: &str = "crates/mike-fleet/src/";
 
-const REQUIRED: [(&str, &str); 45] = [
+const REQUIRED: [(&str, &str); 44] = [
     (BASE, "state_store/session/mod.rs MEMOS"),
     (BASE, "state_store/worker.rs WORKER_MEMOS"),
     (BASE, "state_store/queue.rs QUEUE"),
     (BASE, "llm/health.rs HEALTH"),
     (BASE, "llm/outage.rs TRACKER"),
-    (BASE, "llm/outage.rs PENDING"),
     (BASE, "llm/claude/limit.rs GATE"),
     (BASE, "llm/backoff.rs GLOBAL"),
     (BASE, "llm/decisions/breaker.rs SHARED"),

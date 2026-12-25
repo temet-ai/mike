@@ -6,6 +6,8 @@ pub mod lesson_delivery;
 pub mod lesson_promotion;
 pub mod lesson_proposer;
 pub mod lesson_relations;
+pub mod lesson_situation;
+pub mod lesson_use;
 pub mod lesson_worker;
 pub mod lessons_settings;
 pub mod memory_harvester;

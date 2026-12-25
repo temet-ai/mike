@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use super::{ForPromptRequest, post_for_prompt};
 use crate::config::ProxyConfig;
-use crate::lesson_cache::{InjectableLesson, LessonRoute, LessonSnapshot};
+use crate::lesson_cache::{InjectableLesson, LessonRoute, LessonSnapshot, UseCalibration};
 use crate::llm::OpenRouterClient;
 use crate::reminders::supply_floor;
 use crate::reminders::supply_floor::rows_tests::{reply, stub};
@@ -31,6 +31,8 @@ struct Row {
     jev_held: i32,
     best_score: Option<f32>,
     floor: Option<f32>,
+    unlikely: i32,
+    best_probability: Option<f32>,
 }
 
 pub(super) fn snapshot(ids: &[i64], recorder: Option<Uuid>) -> LessonSnapshot {
@@ -51,6 +53,7 @@ pub(super) fn snapshot(ids: &[i64], recorder: Option<Uuid>) -> LessonSnapshot {
             route: LessonRoute::Injection,
             source_session: recorder.map(|session| session.to_string()),
             audience: Some(crate::lesson_cache::LessonAudience::Any),
+            situational: false,
         })
         .collect();
     LessonSnapshot {
@@ -107,7 +110,7 @@ async fn recorded(state: &AppState, f: &Fixture) -> anyhow::Result<Row> {
     state.tracker.wait().await;
     let row: Option<Row> = sqlx::query_as(
         "SELECT c.reason, c.supplied, c.own, c.held, c.below_floor, c.jev_held,
-                c.best_score, c.floor
+                c.best_score, c.floor, c.unlikely, c.best_probability
            FROM memory.lesson_supply_calls c
            JOIN sessions.sessions s ON s.id = c.session_id
           WHERE s.session_uuid = $1 AND c.route = 'mod'
@@ -175,7 +178,27 @@ async fn lesson_supply_calls_supplied_when_a_lesson_matches() -> anyhow::Result<
     Ok(())
 }
 
-async fn interactive(f: &Fixture) -> anyhow::Result<()> {
+#[tokio::test]
+async fn lesson_supply_calls_unlikely_records_best_probability() -> anyhow::Result<()> {
+    let f = Fixture::shared().await?;
+    let state = route_on(&f, snapshot(&f.lessons, None)).await?;
+    let relevance = state.lesson_cache.load().relevance.clone();
+    relevance.replace_calibration(UseCalibration {
+        floor: 0.99,
+        ..UseCalibration::BUILT_IN
+    });
+    assert!(ask(&state, f.session, "make fmt toggle").await?.is_empty());
+    let row = recorded(&state, &f).await?;
+    assert_eq!((row.reason.as_str(), row.supplied), ("unlikely", 0));
+    assert_eq!(row.unlikely, 2);
+    assert!(
+        row.best_probability
+            .is_some_and(|best| best > 0.0 && best < 0.99)
+    );
+    Ok(())
+}
+
+pub(super) async fn interactive(f: &Fixture) -> anyhow::Result<()> {
     let id: i64 = sqlx::query_scalar("SELECT id FROM sessions.sessions WHERE session_uuid = $1")
         .bind(f.session)
         .fetch_one(f.handle.pool())
@@ -190,12 +213,7 @@ async fn interactive(f: &Fixture) -> anyhow::Result<()> {
     Ok(())
 }
 
-#[tokio::test]
-async fn lesson_supply_calls_jev_held_when_the_decider_holds_every_lesson() -> anyhow::Result<()> {
-    let f = Fixture::shared().await?;
-    let chances: Vec<(i64, f64)> = f.lessons.iter().map(|id| (*id, 0.1)).collect();
-    let server = stub(200, reply(&chances)).await;
-    let mut state = route_on(&f, snapshot(&f.lessons, None)).await?;
+pub(super) fn judged_by(state: &mut AppState, server: &wiremock::MockServer) -> anyhow::Result<()> {
     state.judge_llm = Some(OpenRouterClient::new(
         "sk-test".to_owned(),
         "typesafe/jev-1.14".to_owned(),
@@ -212,6 +230,16 @@ async fn lesson_supply_calls_jev_held_when_the_decider_holds_every_lesson() -> a
         state.decider(supply_floor::POINT).is_some(),
         "the lesson_supply decider is not built"
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn lesson_supply_calls_jev_held_when_the_decider_holds_every_lesson() -> anyhow::Result<()> {
+    let f = Fixture::shared().await?;
+    let chances: Vec<(i64, f64)> = f.lessons.iter().map(|id| (*id, 0.1)).collect();
+    let server = stub(200, reply(&chances)).await;
+    let mut state = route_on(&f, snapshot(&f.lessons, None)).await?;
+    judged_by(&mut state, &server)?;
     interactive(&f).await?;
     assert!(ask(&state, f.session, "make fmt toggle").await?.is_empty());
     let row = recorded(&state, &f).await?;

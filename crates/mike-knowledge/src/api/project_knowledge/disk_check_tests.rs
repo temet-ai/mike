@@ -101,3 +101,59 @@ async fn annotate_ignores_reads_that_are_not_artifacts() {
     annotate(&mut read).await;
     assert!(read.get("on_disk").is_none());
 }
+
+#[tokio::test]
+async fn inspect_does_not_compare_a_link_that_leads_outside_and_follows_one_inside()
+-> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let (root, file) = (dir.path().join("repo"), dir.path().join("elsewhere.md"));
+    std::fs::create_dir(&root)?;
+    std::fs::write(&file, "same")?;
+    let link = root.join("CONFIGURATION.md");
+    let text = root.to_string_lossy().into_owned();
+    let content_hash = hash("same");
+    std::os::unix::fs::symlink(&file, &link)?;
+    let outside = inspect(&indexed(&text, "same", &content_hash)).await;
+    assert!(matches!(outside, OnDisk::NotChecked(_)), "{outside:?}");
+
+    std::fs::rename(&file, root.join("own.md"))?;
+    std::fs::remove_file(&link)?;
+    std::os::unix::fs::symlink("own.md", &link)?;
+    let inside = inspect(&indexed(&text, "same", &content_hash)).await;
+    assert_eq!(inside, OnDisk::Matches);
+    Ok(())
+}
+
+#[tokio::test]
+async fn inspect_reads_a_skill_linked_from_elsewhere_in_its_checkout() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    std::fs::create_dir_all(dir.path().join(".claude/skills"))?;
+    std::fs::write(dir.path().join("skill.md"), "same")?;
+    let root = dir.path().join(".claude/skills");
+    std::os::unix::fs::symlink("../../skill.md", root.join("CONFIGURATION.md"))?;
+    let content_hash = hash("same");
+    let read = inspect(&indexed(&root.to_string_lossy(), "same", &content_hash)).await;
+    assert_eq!(read, OnDisk::Matches);
+    Ok(())
+}
+
+#[tokio::test]
+async fn inspect_of_what_is_not_a_regular_file_is_unreadable() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let pipe = dir.path().join("CONFIGURATION.md");
+    crate::test_support::make_pipe(&pipe)?;
+    let root = dir.path().to_string_lossy().into_owned();
+    let recorded = hash("x");
+    let document = indexed(&root, "x", &recorded);
+    let answered =
+        tokio::time::timeout(std::time::Duration::from_secs(2), inspect(&document)).await;
+    let _releases_a_reader_that_waits = std::fs::File::options()
+        .read(true)
+        .write(true)
+        .open(&pipe)?;
+    let OnDisk::Unreadable(why) = answered? else {
+        anyhow::bail!("a pipe was compared with the indexed text");
+    };
+    assert!(why.contains("not a regular file"), "{why}");
+    Ok(())
+}

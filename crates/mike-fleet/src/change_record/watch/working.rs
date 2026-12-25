@@ -104,6 +104,7 @@ impl Working {
         self.expires = at;
     }
 
+    #[cfg(any(test, feature = "test-seams"))]
     pub(super) fn expires(&self) -> Option<DateTime<Utc>> {
         self.expires
     }

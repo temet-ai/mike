@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use crate::workspace::inside::{self, PathError, TEXT_LIMIT};
+
 const WORKER_SKILL: &str = include_str!("../../../../../.claude/skills/fleet-worker/SKILL.md");
 
 const SKILLS: [(&str, &str); 1] = [("fleet-worker", WORKER_SKILL)];
@@ -47,19 +49,27 @@ pub fn home() -> PathBuf {
     crate::config::paths::live_install_guard::home().unwrap_or_else(|| PathBuf::from("/"))
 }
 
-pub fn paths_for(repo: &str) -> FleetPaths {
-    let state = default_state_dir(&home());
+pub fn paths_for(repo: &str) -> Result<FleetPaths, String> {
+    paths_in(repo, &default_state_dir(&home())).map_err(|error| {
+        tracing::warn!(repo, %error, "fleet: a file of the project's own cannot be used, so no seat is started or briefed with the built-in one");
+        format!("a fleet file of the project cannot be used: {error}")
+    })
+}
+
+fn paths_in(repo: &str, state: &Path) -> Result<FleetPaths, PathError> {
     let text = |name: &str| {
-        resolve_file(repo, &state, name)
-            .unwrap_or_else(|| Path::new(repo).join(FLEET_DIR).join(name))
-            .to_string_lossy()
-            .into_owned()
+        resolve_file(repo, state, name).map(|found| {
+            found
+                .unwrap_or_else(|| Path::new(repo).join(FLEET_DIR).join(name))
+                .to_string_lossy()
+                .into_owned()
+        })
     };
-    FleetPaths {
-        rules: text("rules.md"),
-        checks: text("outcome-checks.sh"),
-        project: project_file(repo, PROJECT_FILE).map(|p| p.to_string_lossy().into_owned()),
-    }
+    Ok(FleetPaths {
+        rules: text("rules.md")?,
+        checks: text("outcome-checks.sh")?,
+        project: project_file(repo, PROJECT_FILE)?.map(|p| p.to_string_lossy().into_owned()),
+    })
 }
 
 pub fn generic_agent(name: &str) -> Option<&'static str> {
@@ -91,30 +101,69 @@ pub fn default_state_dir(home: &Path) -> PathBuf {
     dir
 }
 
-pub fn project_file(repo: &str, name: &str) -> Option<PathBuf> {
-    let path = Path::new(repo).join(FLEET_DIR).join(name);
-    path.is_file().then_some(path)
+pub fn project_file(repo: &str, name: &str) -> Result<Option<PathBuf>, PathError> {
+    file_inside(Path::new(repo), Path::new(repo).join(FLEET_DIR).join(name))
 }
 
-pub fn resolve_file(repo: &str, state: &Path, name: &str) -> Option<PathBuf> {
-    if let Some(own) = project_file(repo, name) {
-        return Some(own);
+pub fn project_files_problem(repo: &str) -> Option<String> {
+    ["rules.md", "outcome-checks.sh", PROJECT_FILE]
+        .into_iter()
+        .find_map(|name| project_file(repo, name).err())
+        .map(|error| error.to_string())
+}
+
+fn file_inside(root: &Path, path: PathBuf) -> Result<Option<PathBuf>, PathError> {
+    match inside::read_text(root, &path, TEXT_LIMIT) {
+        Ok(_) => Ok(Some(path)),
+        Err(error) if error.is_missing() => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+pub fn read_file(repo: &str, state: &Path, path: &Path) -> Result<String, PathError> {
+    match inside::read_text(state, path, TEXT_LIMIT) {
+        Err(error) if error.is_missing() || matches!(error, PathError::Outside { .. }) => {
+            inside::read_text(Path::new(repo), path, TEXT_LIMIT)
+        }
+        read => read,
+    }
+}
+
+pub fn resolve_file(repo: &str, state: &Path, name: &str) -> Result<Option<PathBuf>, PathError> {
+    if let Some(own) = project_file(repo, name)? {
+        return Ok(Some(own));
     }
     let generic = state.join(name);
-    (generic_file(name).is_some() && generic.is_file()).then_some(generic)
+    Ok((generic_file(name).is_some() && generic.is_file()).then_some(generic))
 }
 
-pub fn resolve_contract(repo: &str, state: &Path, file: &str) -> Option<PathBuf> {
+pub fn resolve_contract(
+    repo: &str,
+    state: &Path,
+    file: &str,
+) -> Result<Option<PathBuf>, PathError> {
     let path = Path::new(file);
     if path.is_absolute() {
-        return path.is_file().then(|| path.to_path_buf());
+        return match file_inside(state, path.to_path_buf()) {
+            Ok(Some(own)) => Ok(Some(own)),
+            Ok(None) | Err(_) => file_inside(Path::new(repo), path.to_path_buf()),
+        };
     }
-    let in_repo = Path::new(repo).join(path);
-    if in_repo.is_file() {
-        return Some(in_repo);
+    if let Some(in_repo) = file_inside(Path::new(repo), Path::new(repo).join(path))? {
+        return Ok(Some(in_repo));
     }
-    let name = path.file_name()?.to_str()?;
-    resolve_file(repo, state, name)
+    match path.file_name().and_then(|name| name.to_str()) {
+        Some(name) => resolve_file(repo, state, name),
+        None => Ok(None),
+    }
+}
+
+pub fn contract_to_launch(repo: &str, state: &Path, file: &str) -> PathBuf {
+    match resolve_contract(repo, state, file) {
+        Ok(Some(path)) => path,
+        Ok(None) => Path::new(repo).join(file),
+        Err(_) => state.join("refused-contract").join("nothing-is-here.md"),
+    }
 }
 
 pub fn install_files(state: &Path) -> Result<(), String> {
@@ -263,20 +312,104 @@ mod tests {
         install_files(&state).map_err(anyhow::Error::msg)?;
         let repo_text = repo.to_string_lossy().into_owned();
         assert_eq!(
-            resolve_file(&repo_text, &state, "rules.md"),
+            resolve_file(&repo_text, &state, "rules.md")?,
             Some(state.join("rules.md"))
         );
         std::fs::write(repo.join(".claude/fleet/rules.md"), "our own rules")?;
         assert_eq!(
-            resolve_file(&repo_text, &state, "rules.md"),
+            resolve_file(&repo_text, &state, "rules.md")?,
             Some(repo.join(".claude/fleet/rules.md"))
         );
-        assert_eq!(resolve_file(&repo_text, &state, "nothing.md"), None);
+        assert_eq!(resolve_file(&repo_text, &state, "nothing.md")?, None);
         assert_eq!(
-            resolve_contract(&repo_text, &state, ".claude/fleet/worker-contract.md"),
+            resolve_contract(&repo_text, &state, ".claude/fleet/worker-contract.md")?,
             Some(state.join("worker-contract.md")),
             "a contract named by its repository path falls back to mike's copy"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn paths_of_a_project_whose_own_rules_are_refused_never_name_the_built_in_ones()
+    -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let (repo, state) = (dir.path().join("repo"), dir.path().join("state"));
+        std::fs::create_dir_all(repo.join(FLEET_DIR))?;
+        install_files(&state).map_err(anyhow::Error::msg)?;
+        let repo_text = repo.to_string_lossy().into_owned();
+        let built_in = state.join("rules.md").to_string_lossy().into_owned();
+        assert_eq!(paths_in(&repo_text, &state)?.rules, built_in);
+        std::fs::write(dir.path().join("far.md"), "somebody else's rules")?;
+        std::os::unix::fs::symlink(
+            dir.path().join("far.md"),
+            repo.join(FLEET_DIR).join("rules.md"),
+        )?;
+        assert!(matches!(
+            paths_in(&repo_text, &state),
+            Err(PathError::Outside { .. })
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn fleet_file_that_is_too_large_or_not_text_is_named_before_a_run() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let (repo, state) = (dir.path().join("repo"), dir.path().join("state"));
+        std::fs::create_dir_all(repo.join(FLEET_DIR))?;
+        let repo_text = repo.to_string_lossy().into_owned();
+        let large = vec![b'a'; usize::try_from(TEXT_LIMIT)? + 1];
+        for (name, bytes) in [("rules.md", &b"caf\xe9"[..]), ("own.md", &large[..])] {
+            std::fs::write(repo.join(FLEET_DIR).join(name), bytes)?;
+        }
+        assert!(project_files_problem(&repo_text).is_some_and(|why| why.contains("rules.md")));
+        assert!(resolve_contract(&repo_text, &state, ".claude/fleet/own.md").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn contract_outside_the_repository_is_not_resolved_by_any_name() -> anyhow::Result<()> {
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir()?;
+        let (repo, state) = (dir.path().join("repo"), dir.path().join("state"));
+        let fleet = repo.join(".claude/fleet");
+        std::fs::create_dir_all(&fleet)?;
+        install_files(&state).map_err(anyhow::Error::msg)?;
+        let outside = dir.path().join("notes.md");
+        std::fs::write(&outside, "not the fleet's")?;
+        symlink(&outside, fleet.join("linked.md"))?;
+        symlink(&outside, fleet.join("worker-contract.md"))?;
+        assert_eq!(project_files_problem(&repo.to_string_lossy()), None);
+        symlink(&outside, fleet.join("project.md"))?;
+        std::fs::write(repo.join("AGENTS.md"), "ours")?;
+        symlink("../../AGENTS.md", fleet.join("own.md"))?;
+        let repo_text = repo.to_string_lossy().into_owned();
+        for file in [
+            outside.to_string_lossy().as_ref(),
+            "../notes.md",
+            ".claude/fleet/linked.md",
+            ".claude/fleet/worker-contract.md",
+        ] {
+            assert!(
+                resolve_contract(&repo_text, &state, file).is_err(),
+                "{file}"
+            );
+            assert!(
+                !contract_to_launch(&repo_text, &state, file).exists(),
+                "{file}"
+            );
+        }
+        assert!(project_files_problem(&repo_text).is_some_and(|why| why.contains("project.md")));
+        assert!(read_file(&repo_text, &state, &outside).is_err());
+        let own = fleet.join("own.md");
+        let built_in = state.join("worker-contract.md");
+        for path in [&own, &built_in] {
+            let named = path.to_string_lossy();
+            assert_eq!(
+                resolve_contract(&repo_text, &state, &named)?.as_ref(),
+                Some(path)
+            );
+        }
+        assert_eq!(read_file(&repo_text, &state, &own)?, "ours");
         Ok(())
     }
 

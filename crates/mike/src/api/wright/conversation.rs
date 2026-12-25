@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use axum::Json;
 use axum::body::Bytes;
+use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -98,15 +99,24 @@ pub(crate) fn require_operator(headers: &HeaderMap) -> Result<(), Unauthorized> 
     authorize_headers(headers, operator_token().as_ref())
 }
 
-fn parse_json<T: serde::de::DeserializeOwned>(bytes: &Bytes) -> Result<T, String> {
-    serde_json::from_slice(bytes).map_err(|e| {
-        format!(
-            "the request body is not the expected JSON (line {}, column {}): {e}; body was `{}`",
-            e.line(),
-            e.column(),
-            String::from_utf8_lossy(bytes)
-        )
-    })
+pub(super) fn parse_json<T: serde::de::DeserializeOwned>(bytes: &Bytes) -> Result<T, String> {
+    Json::from_bytes(bytes)
+        .map(|Json(body)| body)
+        .map_err(|refusal| without_the_sent_text(&refusal))
+}
+
+fn without_the_sent_text(refusal: &JsonRejection) -> String {
+    let text = refusal.body_text();
+    if matches!(refusal, JsonRejection::JsonSyntaxError(_)) {
+        let reason = text.rsplit(": ").next().unwrap_or_default();
+        return format!("the body could not be read as JSON: {reason}");
+    }
+    match text.find(['"', '`']).zip(text.rfind(", expected ")) {
+        Some((sent, expected)) if sent < expected => {
+            format!("{}{}", text[..sent].trim_end(), &text[expected..])
+        }
+        _ => text,
+    }
 }
 
 fn steer_json(view: &MessageView) -> Value {
@@ -201,8 +211,8 @@ fn validate(body: &PostBody) -> Result<(), String> {
     let id = body.client_msg_id.trim();
     if id.is_empty() || id.chars().count() > CLIENT_MSG_ID_MAX || id != body.client_msg_id {
         return Err(format!(
-            "client_msg_id is `{}`; it must be 1 to {CLIENT_MSG_ID_MAX} characters with no surrounding spaces",
-            body.client_msg_id
+            "client_msg_id has {} characters; it must be 1 to {CLIENT_MSG_ID_MAX} characters with no surrounding spaces",
+            body.client_msg_id.chars().count()
         ));
     }
     let chars = body.body.trim().chars().count();

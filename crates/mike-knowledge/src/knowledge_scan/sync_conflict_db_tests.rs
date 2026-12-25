@@ -67,7 +67,7 @@ impl External {
         write(&file, body)?;
         let input = ScanInput {
             generation: self.source.generation + offset,
-            documents: vec![files::read_document(root, &file, SourceKind::Tree)?],
+            documents: vec![files::read_document(root, &file, SourceKind::Tree, None)?],
         };
         let result = db
             .knowledge()

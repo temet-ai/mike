@@ -1,6 +1,7 @@
 use crate::analysis::AnalysisConfig;
 use crate::config::memory_cap::CapManagerConfig;
 
+#[cfg(any(test, feature = "test-seams"))]
 use super::load;
 use super::schema::ProxyConfig;
 
@@ -68,24 +69,29 @@ pub fn default_spa_origins() -> Vec<String> {
 }
 
 impl ProxyConfig {
+    #[cfg(any(test, feature = "test-seams"))]
     pub fn set_openrouter_base_url(&mut self, url: String) {
         self.steerer.openrouter_base_url = url;
     }
 
+    #[cfg(any(test, feature = "test-seams"))]
     pub fn set_openrouter_api_key(&mut self, key: String) {
         self.steerer.openrouter_api_key = Some(secrecy::SecretString::new(key.into()));
     }
 
+    #[cfg(any(test, feature = "test-seams"))]
     pub fn set_judge_enabled(&mut self, enabled: bool) {
         self.steerer.judge.enabled = enabled;
     }
 
+    #[cfg(any(test, feature = "test-seams"))]
     pub fn set_composition_enabled(&mut self, enabled: bool) {
         self.composition_enabled = enabled;
     }
 }
 
 impl ProxyConfig {
+    #[cfg(any(test, feature = "test-seams"))]
     pub fn try_parse_from<I, T>(args: I) -> Result<Self, clap::Error>
     where
         I: IntoIterator<Item = T>,

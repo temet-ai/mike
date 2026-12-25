@@ -11,7 +11,6 @@ pub mod dossier_view;
 pub mod eval_bundles;
 pub mod eval_labels;
 pub mod eval_metrics;
-pub mod eval_pointer;
 pub mod eval_rejudge;
 pub mod eval_repo;
 pub mod eval_runs;

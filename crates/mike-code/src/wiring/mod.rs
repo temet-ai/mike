@@ -105,10 +105,14 @@ fn is_wired(declaration: &index::Declaration, references: &References, route: bo
         }
     }
     route
-        && references
+        && (references
             .prefixes
             .iter()
             .any(|prefix| declaration.name.starts_with(prefix.as_str()))
+            || references
+                .unmatched_routes
+                .iter()
+                .any(|called| names::same_route_shape(called, &declaration.name)))
 }
 
 fn to_u32(value: usize) -> u32 {

@@ -2,7 +2,7 @@
 title: Scoped work and actor continuity
 status: draft
 created: 2026-12-12
-updated: 2026-12-22
+updated: 2026-12-25
 summary: Ownership, durable progress, admission and the extension contract for session, project and machine work.
 ---
 
@@ -390,8 +390,18 @@ one through the same path as the shape pass (`shape_apply.rs`), with `decided_by
 and keeps its audience, placement and machine. A text that came from two rewordings in a row is not
 reworded again. A proposal that may not be applied is kept as a finding, and when the embedder does
 not answer the lesson is watched instead. The next review shows the new text's verdicts beside the
-old text and its counts. A reworded lesson that is kept in the project's rules file reaches that file at the
-next `learning_promote` run.
+old text and its counts.
+
+Every session reads the project's rules file (`.claude/rules/mike-lessons.md`), so no wording can limit
+who gets a lesson that is in it. For such a lesson "reword" means taking it out: under the same rule,
+without the limits of two a review and two in a row, the accepting transaction sets
+`memory.lesson_routes.prompt_only_at`, and no new text is made. The saved entry says `keep` with
+`prompt_only` and the note "taken out of the rules file", because a machine on an older build reads the
+same review and knows no other decision. A text that a review wrote is given only for a prompt too.
+Both are in the view `memory.prompt_only_lessons`; the next `learning_promote` run leaves them out of
+the file and routes them to `injection`. Until then the file still has them, so no session misses one
+in between. A new text starts from the record of the texts before it
+([ARCHITECTURE.md](ARCHITECTURE.md), "Situation rule").
 
 ### When projects are merged
 
@@ -406,8 +416,10 @@ judged afresh, because another project's sessions are given them.
 `GET /api/projects/{project}/state` shows the last review under `review`: the decisions, findings,
 verdicts waiting, every open question and the reviews that came with merged projects.
 `GET /api/state/project-reviews` lists the accepted versions since the last daily memory review, in
-pages of at most 10,000 characters, for `scripts/memory-review`. The figures for a period are in
-[project-work.sql](measurements/project-work.sql).
+pages of at most 10,000 characters, for `scripts/memory-review`. The figures for a period come from
+[project-work.sql](measurements/project-work.sql): it counts the times a seldom used lesson was given
+between `lo` and `hi`, and what became of all rewordings decided before `hi`, with the sessions given a new text between `lo` and `hi` counted apart. Its figures for the first
+seven days are in [project-work.md](measurements/project-work.md), beside the seven days before.
 
 ## Reading the progress of an actor
 

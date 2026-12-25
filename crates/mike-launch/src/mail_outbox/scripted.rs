@@ -41,6 +41,7 @@ impl ScriptedSeat {
         self.0.lock().ok().map(|script| look(&script))
     }
 
+    #[cfg(any(test, feature = "test-seams"))]
     pub fn copies_of(&self, message: Uuid) -> usize {
         let id = message.to_string();
         self.read(|s| {
@@ -195,6 +196,7 @@ pub async fn queued(persist: &PersistHandle, generation: i64) -> anyhow::Result<
     Ok(message)
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 pub fn as_recipient(seat: &CodexRecipient<ScriptedSeat>) -> &dyn Recipient {
     seat
 }

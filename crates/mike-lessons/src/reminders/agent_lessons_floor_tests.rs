@@ -3,14 +3,13 @@ use serde_json::json;
 use super::RemindersOutcome;
 use super::agent_lessons::{AgentLessonsRequest, apply_agent_lessons_with_floor};
 use super::supply_floor::rows_tests::{
-    asked_bodies, decider, ready_session, reply, stub, wait_background,
+    asked_bodies, decider, ready_session, reply, shared_db, stub, wait_background,
 };
 use super::test_support::{noop_push_deps, subagent_body_with_system};
 use crate::extract::request::TurnOrigin;
 use crate::lesson_worker::LessonSnapshot;
 use crate::llm::decisions::point::Decider;
 use crate::store::models::RequestId;
-use crate::store::persistence::test_support::acquire_ephemeral_db;
 
 const FIRST: &str = "never approve without running tests";
 const SECOND: &str = "prefer small diffs";
@@ -67,9 +66,7 @@ async fn agent_lessons_with_the_point_off_supply_every_lesson() -> anyhow::Resul
 
 #[tokio::test]
 async fn agent_lessons_with_the_point_on_supply_only_lessons_at_the_floor() -> anyhow::Result<()> {
-    let Some(db) = acquire_ephemeral_db().await? else {
-        return Ok(());
-    };
+    let db = shared_db().await?;
     let persist = db.persist().await?;
     let server = stub(200, reply(&[(1, 0.9), (2, 0.1)])).await;
     let decider = decider(&server, &persist)?;
@@ -96,9 +93,7 @@ async fn agent_lessons_with_the_point_on_supply_only_lessons_at_the_floor() -> a
 
 #[tokio::test]
 async fn agent_lessons_with_every_lesson_below_the_floor_supply_nothing() -> anyhow::Result<()> {
-    let Some(db) = acquire_ephemeral_db().await? else {
-        return Ok(());
-    };
+    let db = shared_db().await?;
     let persist = db.persist().await?;
     let server = stub(200, reply(&[(1, 0.1), (2, 0.2)])).await;
     let decider = decider(&server, &persist)?;
@@ -117,9 +112,7 @@ async fn agent_lessons_with_every_lesson_below_the_floor_supply_nothing() -> any
 
 #[tokio::test]
 async fn agent_lessons_with_a_failing_call_supply_every_lesson() -> anyhow::Result<()> {
-    let Some(db) = acquire_ephemeral_db().await? else {
-        return Ok(());
-    };
+    let db = shared_db().await?;
     let persist = db.persist().await?;
     let server = stub(500, json!({})).await;
     let decider = decider(&server, &persist)?;

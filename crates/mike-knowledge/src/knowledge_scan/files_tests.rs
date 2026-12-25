@@ -217,3 +217,78 @@ fn collect_reports_a_missing_root_as_an_io_error() {
     );
     assert!(matches!(result, Err(ScanError::Io { .. })));
 }
+
+fn found_within(
+    checkout: &std::path::Path,
+    root: &str,
+    kind: SourceKind,
+    scope: &Scope,
+) -> Result<Vec<String>, ScanError> {
+    let root = checkout.join(root);
+    let paths = super::files::selected(&root, kind, scope, Some(checkout))?;
+    paths
+        .iter()
+        .map(|path| super::files::read_document(&root, path, kind, Some(checkout)))
+        .map(|read| read.map(|document| document.relative_path))
+        .collect()
+}
+
+#[test]
+fn scan_of_a_checkout_leaves_out_links_that_lead_outside_it_and_keeps_its_own() -> anyhow::Result<()>
+{
+    use std::os::unix::fs::symlink;
+    let dir = tempfile::tempdir()?;
+    let (repo, outside) = (dir.path().join("repo"), dir.path().join("outside"));
+    write(&outside, "x/SKILL.md", "outside")?;
+    write(&outside, "note.md", "outside")?;
+    write(&repo, "AGENTS.md", "ours")?;
+    write(&repo, ".agents/skills/own/SKILL.md", "ours")?;
+    write(&repo, ".claude/rules/kept.md", "ours")?;
+    fs::create_dir_all(repo.join(".claude/skills"))?;
+    symlink("AGENTS.md", repo.join("CLAUDE.md"))?;
+    symlink("../../.agents/skills/own", repo.join(".claude/skills/own"))?;
+    symlink(outside.join("x"), repo.join(".claude/skills/x"))?;
+    symlink(&outside, repo.join(".claude/agents"))?;
+    symlink(&outside, repo.join("docs"))?;
+
+    let named = found_within(&repo, "", SourceKind::Instructions, &instructions_scope())?;
+    assert_eq!(
+        named,
+        vec![".claude/rules/kept.md", "AGENTS.md", "CLAUDE.md"]
+    );
+    let everything = Scope::default();
+    let skills = found_within(&repo, ".claude/skills", SourceKind::Skills, &everything)?;
+    assert_eq!(skills, vec!["own/SKILL.md"]);
+    assert!(found_within(&repo, "docs", SourceKind::Tree, &everything)?.is_empty());
+
+    symlink(outside.join("note.md"), repo.join("late.md"))?;
+    let read =
+        super::files::read_document(&repo, &repo.join("late.md"), SourceKind::Tree, Some(&repo));
+    assert!(matches!(read, Err(ScanError::Io { .. })));
+    Ok(())
+}
+
+#[test]
+fn scan_of_the_operators_own_folder_follows_its_links() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    write(dir.path(), "dotfiles/x/SKILL.md", "mine")?;
+    fs::create_dir_all(dir.path().join("home/skills"))?;
+    std::os::unix::fs::symlink(
+        dir.path().join("dotfiles/x"),
+        dir.path().join("home/skills/x"),
+    )?;
+    let documents = collect(&dir.path().join("home/skills"), SourceKind::Skills)?;
+    assert_eq!(documents.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn scan_leaves_out_a_document_over_the_size_limit() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    write(dir.path(), "kept.md", "kept")?;
+    fs::File::create(dir.path().join("large.md"))?.set_len(super::files::MAX_DOCUMENT_BYTES + 1)?;
+    let documents = collect(dir.path(), SourceKind::Tree)?;
+    let paths: Vec<&str> = documents.iter().map(|d| d.relative_path.as_str()).collect();
+    assert_eq!(paths, vec!["kept.md"]);
+    Ok(())
+}

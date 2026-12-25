@@ -1,6 +1,5 @@
 pub mod backing;
 pub mod calls;
-pub mod coordinator;
 pub mod session_kind;
 pub mod write;
 

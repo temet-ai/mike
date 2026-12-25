@@ -1,8 +1,9 @@
-use chrono::{Duration, Utc};
+use chrono::Utc;
 
 use super::RequestStore;
 use super::models::{InterceptedRequest, RequestId};
-use super::retention::RetentionPolicy;
+use super::persistence::{RowState, capture_retry};
+use super::retention::{RetentionPolicy, expiry_cutoff};
 use super::views::ByteBudgetEvictionOutcome;
 
 pub fn failed_stream_blocks_bytes(req: &InterceptedRequest) -> u64 {
@@ -69,11 +70,17 @@ fn entry_bytes(req: &InterceptedRequest) -> u64 {
 }
 
 impl RequestStore {
+    pub(super) fn awaits_first_write(&self, id: RequestId) -> bool {
+        self.persist()
+            .is_some_and(|persist| persist.request_row_state(id) == RowState::Pending)
+            && !capture_retry::is_kept_by_retry(id)
+    }
+
     fn evict_oldest_with_reason(&mut self, reason: &'static str) -> Option<u64> {
         let now = Utc::now();
         let evict_pos = self.order.iter().enumerate().rev().find_map(|(i, id)| {
             self.entries.get(id).and_then(|req| {
-                if !req.status.is_terminal() {
+                if !req.status.is_terminal() || self.awaits_first_write(*id) {
                     return None;
                 }
 
@@ -92,10 +99,7 @@ impl RequestStore {
                     } else {
                         self.retention.max_age
                     };
-                    let ttl_chrono_duration = Duration::from_std(ttl_std_duration)
-                        .unwrap_or_else(|_| Duration::seconds(3600));
-                    let cutoff = now - ttl_chrono_duration;
-                    if req.created_at > cutoff {
+                    if req.created_at > expiry_cutoff(now, ttl_std_duration) {
                         return None;
                     }
                 }
@@ -139,6 +143,7 @@ impl RequestStore {
         let mut bytes_freed: u64 = 0;
         let mut entries_evicted: u64 = 0;
         self.held_replies = Default::default();
+        self.session_prompts = Default::default();
         while bytes_freed < target_bytes {
             match self.evict_oldest_with_reason("cap_manager_shed") {
                 Some(freed) => {

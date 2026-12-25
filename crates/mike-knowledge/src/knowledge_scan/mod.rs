@@ -14,6 +14,8 @@ pub mod files_tests;
 #[cfg(test)]
 pub mod frontmatter_tests;
 #[cfg(test)]
+mod linked_source_db_tests;
+#[cfg(test)]
 pub mod machine_db_tests;
 #[cfg(test)]
 pub mod machine_tests;

@@ -321,23 +321,6 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         .await
     }
 
-    pub async fn list_relations_for_lesson(
-        self,
-        lesson_id: i64,
-    ) -> Result<Vec<LessonRelationRow>, PersistError> {
-        crate::metrics::time_db("list_relations_for_lesson", async move {
-            let rows = sqlx::query_file_as!(
-                LessonRelationRow,
-                "src/store/persistence/lesson_relations/relations_for_lesson.sql",
-                lesson_id,
-            )
-            .fetch_all(&self.pool)
-            .await?;
-            Ok(rows)
-        })
-        .await
-    }
-
     pub async fn list_project_ids_with_embedded_lessons(self) -> Result<Vec<i64>, PersistError> {
         crate::metrics::time_db("list_project_ids_with_embedded_lessons", async move {
             let ids = sqlx::query_scalar!(
@@ -395,6 +378,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         .await
     }
 
+    #[cfg(any(test, feature = "test-seams"))]
     pub async fn list_injectable_lessons(
         self,
         project: &str,

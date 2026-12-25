@@ -131,10 +131,6 @@ impl ChildGraph {
         self.parents.get(thread_id)
     }
 
-    pub fn fork_source(&self, thread_id: &str) -> Option<&ParentLink> {
-        self.forks.get(thread_id)
-    }
-
     pub fn state(&self, thread_id: &str) -> Option<ChildState> {
         self.states.get(thread_id).copied()
     }

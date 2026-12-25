@@ -287,3 +287,52 @@ async fn prompt_in_loop_aborted_same_prompt_tool_loop_opens_nothing() -> anyhow:
     db.cleanup().await?;
     Ok(())
 }
+
+async fn cut(handle: &PersistHandle, session: &str, id: u64) -> anyhow::Result<()> {
+    let mut req = request(session, &step(id, Some("p-a"), true, SKILL_TEXT));
+    req.status = RequestStatus::Error(AbortCause::StreamCutShort.error_message().into());
+    req.intercepted = true;
+    handle.record_request(&req, HeldPolicy::WriteNow).await?;
+    Ok(())
+}
+
+async fn turn_end(handle: &PersistHandle, session: &str) -> anyhow::Result<i64> {
+    Ok(sqlx::query_scalar(
+        "SELECT t.end_request_id
+           FROM memory.operator_turns t
+           JOIN sessions.sessions s ON s.id = t.session_id
+          WHERE s.session_uuid = $1::text::uuid",
+    )
+    .bind(session)
+    .fetch_one(&handle.pool)
+    .await?)
+}
+
+#[tokio::test]
+async fn cut_reply_recorded_as_an_error_leaves_the_turn_open_for_its_correction()
+-> anyhow::Result<()> {
+    let Some(db) = test_support::acquire_ephemeral_db().await? else {
+        return Ok(());
+    };
+    let handle = db.persist().await?;
+    let s = uuid::Uuid::new_v4().to_string();
+    capture(
+        &handle,
+        &s,
+        step(574_801, Some("p-a"), false, "refactor it"),
+    )
+    .await?;
+    cut(&handle, &s, 574_802).await?;
+    capture(&handle, &s, step(574_803, Some("p-a"), true, SKILL_TEXT)).await?;
+
+    capture(&handle, &s, step(574_805, Some("p-a"), true, SKILL_TEXT)).await?;
+    cut(&handle, &s, 574_804).await?;
+
+    assert_eq!(turns(&handle, &s).await?, vec![open_turn(574_801)]);
+    assert_eq!(turn_end(&handle, &s).await?, 574_805);
+    for request in [574_802, 574_803, 574_804] {
+        assert_eq!(turn_start_of(&handle, request).await?, Some(574_801));
+    }
+    db.cleanup().await?;
+    Ok(())
+}

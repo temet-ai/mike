@@ -10,6 +10,7 @@ fn entry(id: i64, decision: Decision) -> LessonEntry {
         evidence: vec![],
         replacement: None,
         note: None,
+        prompt_only: false,
     }
     .supported_by(&[12_345_678; 9])
 }

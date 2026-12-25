@@ -1,5 +1,6 @@
 use uuid::Uuid;
 
+use super::shape_apply::{RewrittenRule, ShapeRewrite, Terms, rewrite_on};
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::{
     TestDb, TestDbHandle, seed_project, seed_session_turns,
@@ -168,14 +169,79 @@ impl SituationFixture {
         &self,
         lesson: i64,
         turn: usize,
+        verdict: (&str, Option<&str>),
+        times: i32,
+    ) -> anyhow::Result<()> {
+        self.supplied_and_judged(lesson, turn, verdict, times, "proxy")
+            .await
+    }
+
+    pub async fn judged_in_rules_file(
+        &self,
+        lesson: i64,
+        turn: usize,
+        verdict: &str,
+    ) -> anyhow::Result<()> {
+        self.supplied_and_judged(lesson, turn, (verdict, None), 1, "standing")
+            .await
+    }
+
+    pub async fn rewritten(
+        &self,
+        lesson: i64,
+        text: &str,
+        decided_by: &str,
+    ) -> anyhow::Result<i64> {
+        let rules = [RewrittenRule {
+            text: text.to_owned(),
+            embedding: None,
+        }];
+        let rewrite = ShapeRewrite {
+            lesson_id: lesson,
+            rules: &rules,
+            model: "test",
+            original_chars: text.len(),
+            rationale: "test",
+        };
+        let terms = Terms {
+            decided_by,
+            detector: "test",
+            revision: None,
+            keeps_delivery: false,
+        };
+        let mut tx = self.handle.pool().begin().await?;
+        let ids = rewrite_on(&mut tx, &rewrite, &terms).await?;
+        tx.commit().await?;
+        ids.and_then(|ids| ids.first().copied())
+            .ok_or_else(|| anyhow::anyhow!("lesson {lesson} was not rewritten"))
+    }
+
+    pub async fn taken_out_of_rules_file(&self, lesson: i64) -> anyhow::Result<()> {
+        sqlx::query(
+            "INSERT INTO memory.lesson_routes
+                    (lesson_id, project_id, route, revision, prompt_only_at)
+             VALUES ($1, $2, 'injection', 1, now())",
+        )
+        .bind(lesson)
+        .bind(self.project)
+        .execute(self.handle.pool())
+        .await?;
+        Ok(())
+    }
+
+    async fn supplied_and_judged(
+        &self,
+        lesson: i64,
+        turn: usize,
         (verdict, hand): (&str, Option<&str>),
         times: i32,
+        route: &str,
     ) -> anyhow::Result<()> {
         sqlx::query(
             "WITH item AS (
                  INSERT INTO memory.supplied_items
                         (session_id, request_id, item_kind, lesson_id, route, item_text)
-                 SELECT s.id, $2, 'lesson', $3, 'proxy', 'a lesson'
+                 SELECT s.id, $2, 'lesson', $3, $7, 'a lesson'
                    FROM sessions.sessions s, generate_series(1, $6)
                   WHERE s.session_uuid = $1
                  RETURNING id)
@@ -191,6 +257,7 @@ impl SituationFixture {
         .bind(verdict)
         .bind(hand)
         .bind(times)
+        .bind(route)
         .execute(self.handle.pool())
         .await?;
         Ok(())

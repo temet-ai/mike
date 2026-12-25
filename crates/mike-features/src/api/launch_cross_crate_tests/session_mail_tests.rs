@@ -46,7 +46,7 @@ impl Env {
         Ok(Some(Self { db, state, session }))
     }
 
-    async fn queue_mail(&self, body: &str) -> anyhow::Result<Uuid> {
+    async fn mail_written_on_another_machine(&self, body: &str) -> anyhow::Result<Uuid> {
         let message_uuid = Uuid::new_v4();
         let persist = self
             .state
@@ -56,6 +56,11 @@ impl Env {
             .launch()
             .insert_message(message_uuid, self.session, None, body)
             .await?;
+        Ok(message_uuid)
+    }
+
+    async fn queue_mail(&self, body: &str) -> anyhow::Result<Uuid> {
+        let message_uuid = self.mail_written_on_another_machine(body).await?;
         self.state.store.write().await.enqueue_reminder(
             &self.session.to_string(),
             SystemReminder {
@@ -116,6 +121,37 @@ async fn mail_claim_answers_a_pending_message_once() -> anyhow::Result<()> {
     assert_eq!(block.source, "mailbox");
     assert_eq!(block.message_id, Some(message_uuid));
     assert!(block.text.contains("please look at the failing test"));
+    assert!(env.claim().await?.blocks.is_empty());
+    env.state.shutdown().cancel();
+    env.db.cleanup().await
+}
+
+#[tokio::test]
+async fn mail_claim_answers_mail_another_machine_wrote_once_and_in_the_order_written()
+-> anyhow::Result<()> {
+    let Some(env) = Env::boot().await? else {
+        return Ok(());
+    };
+    let mut written = vec![
+        env.mail_written_on_another_machine("stop").await?,
+        env.queue_mail("go on").await?,
+    ];
+    for _ in 0..14 {
+        written.push(env.mail_written_on_another_machine("and report").await?);
+    }
+    written.push(env.queue_mail("then rest").await?);
+    let claimed: Vec<_> = env
+        .claim()
+        .await?
+        .blocks
+        .iter()
+        .map(|block| (block.source, block.message_id))
+        .collect();
+    let expected: Vec<_> = written
+        .into_iter()
+        .map(|message| ("mailbox", Some(message)))
+        .collect();
+    assert_eq!(claimed, expected);
     assert!(env.claim().await?.blocks.is_empty());
     env.state.shutdown().cancel();
     env.db.cleanup().await

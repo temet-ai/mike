@@ -9,6 +9,7 @@ use super::plan::ControlSeats;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::fleet::{FleetCheckoutUser, FleetRow};
 use crate::store::persistence::session_notes::NewSessionNote;
+use crate::workspace::inside::{self, PathError, TEXT_LIMIT};
 
 pub const RUN_CLONE_MARKER: &str = ".mike-run-clone";
 
@@ -84,6 +85,12 @@ fn holds_only_slots(repo: &Path) -> bool {
         .unwrap_or(false)
 }
 
+fn read_marker(repo: &Path) -> Result<String, PathError> {
+    let marker = Path::new(RUN_CLONE_MARKER);
+    inside::writable(repo, marker)?;
+    inside::read_text(repo, marker, TEXT_LIMIT)
+}
+
 pub fn mark_run_clone(def: &FleetDefinition, project: &Path, slug: &str) {
     let repo = Path::new(&def.repo);
     let same = match (repo.canonicalize(), project.canonicalize()) {
@@ -93,15 +100,19 @@ pub fn mark_run_clone(def: &FleetDefinition, project: &Path, slug: &str) {
     if same || !repo.join(".git").is_dir() {
         return;
     }
-    let marker = repo.join(RUN_CLONE_MARKER);
-    let known = std::fs::read_to_string(&marker).unwrap_or_default();
-    if marker_names(&known, slug, slug) {
-        return;
-    }
-    let written = std::fs::write(&marker, format!("{known}{slug}\n"));
+    let written = match read_marker(repo) {
+        Ok(known) if marker_names(&known, slug, slug) => return,
+        Ok(known) => write_marker(repo, &format!("{known}{slug}\n")),
+        Err(err) if err.is_missing() => write_marker(repo, &format!("{slug}\n")),
+        Err(err) => Err(err),
+    };
     if let Err(err) = written {
         tracing::warn!(error = %err, repo = %def.repo, "fleet: the run's clone could not be marked");
     }
+}
+
+fn write_marker(repo: &Path, names: &str) -> Result<(), PathError> {
+    inside::overwrite(repo, Path::new(RUN_CLONE_MARKER), names.as_bytes())
 }
 
 pub async fn verdict(repo: &Path, slug: &str, run: &str, in_use_by: Option<&str>) -> Verdict {
@@ -113,9 +124,12 @@ pub async fn verdict(repo: &Path, slug: &str, run: &str, in_use_by: Option<&str>
             "fleet {other} is not done and uses the same folder"
         ));
     }
-    match std::fs::read_to_string(repo.join(RUN_CLONE_MARKER)) {
+    match read_marker(repo) {
         Ok(content) if marker_names(&content, slug, run) => {}
         Ok(_) => return Verdict::Keep(format!("{RUN_CLONE_MARKER} names another run")),
+        Err(err) if !err.is_missing() => {
+            return Verdict::Keep(format!("{RUN_CLONE_MARKER} cannot be read: {err}"));
+        }
         Err(_) => {
             return Verdict::Keep(format!(
                 "no {RUN_CLONE_MARKER}: nothing says mike or a lead made it for this run"

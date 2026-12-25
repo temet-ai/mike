@@ -5,7 +5,7 @@ use super::tests::document;
 use super::{KnowledgeQuery, LocationInput, ScanInput, SourceInput};
 use crate::store::operator_turns::vector_to_text_literal;
 use crate::store::persistence::PersistHandle;
-use crate::store::persistence::test_support::{TestDbHandle, acquire_ephemeral_db};
+use crate::store::persistence::test_support::{TestDbHandle, acquire_ephemeral_db, seed_project};
 
 const MODEL: &str = "test-model";
 
@@ -116,6 +116,10 @@ fn query_vector(axis_index: usize, model: &str) -> super::QueryEmbedding {
     )
 }
 
+fn anywhere(references: &[String]) -> Vec<(String, i64)> {
+    references.iter().map(|r| (r.clone(), 0)).collect()
+}
+
 async fn close(seeded: Seeded) -> anyhow::Result<()> {
     seeded.handle.pool().close().await;
     seeded.db.cleanup().await
@@ -135,7 +139,7 @@ async fn rerank_passages_with_a_query_vector_returns_the_nearest_chunk() -> anyh
         .handle
         .knowledge()
         .knowledge_rerank_passages(
-            std::slice::from_ref(&seeded.reference),
+            &anywhere(std::slice::from_ref(&seeded.reference)),
             Some(&query_vector(5, MODEL)),
         )
         .await?;
@@ -160,7 +164,7 @@ async fn rerank_passages_without_a_query_vector_returns_the_first_chunk() -> any
     let passages = seeded
         .handle
         .knowledge()
-        .knowledge_rerank_passages(std::slice::from_ref(&seeded.reference), None)
+        .knowledge_rerank_passages(&anywhere(std::slice::from_ref(&seeded.reference)), None)
         .await?;
 
     assert_eq!(
@@ -179,7 +183,7 @@ async fn rerank_passages_for_another_embedding_model_returns_nothing() -> anyhow
         .handle
         .knowledge()
         .knowledge_rerank_passages(
-            std::slice::from_ref(&seeded.reference),
+            &anywhere(std::slice::from_ref(&seeded.reference)),
             Some(&query_vector(0, MODEL)),
         )
         .await?;
@@ -207,7 +211,7 @@ async fn rerank_passages_with_unparseable_or_unembedded_references_returns_nothi
     let passages = seeded
         .handle
         .knowledge()
-        .knowledge_rerank_passages(&references, Some(&query_vector(0, MODEL)))
+        .knowledge_rerank_passages(&anywhere(&references), Some(&query_vector(0, MODEL)))
         .await?;
 
     assert!(passages.is_empty());
@@ -272,12 +276,15 @@ async fn rerank_passages_for_a_turn_returns_its_chunk_nearest_the_query() -> any
     let near = seeded
         .handle
         .knowledge()
-        .knowledge_rerank_passages(std::slice::from_ref(&turn), Some(&query_vector(5, MODEL)))
+        .knowledge_rerank_passages(
+            &anywhere(std::slice::from_ref(&turn)),
+            Some(&query_vector(5, MODEL)),
+        )
         .await?;
     let first = seeded
         .handle
         .knowledge()
-        .knowledge_rerank_passages(std::slice::from_ref(&turn), None)
+        .knowledge_rerank_passages(&anywhere(std::slice::from_ref(&turn)), None)
         .await?;
 
     assert_eq!(
@@ -352,4 +359,61 @@ async fn semantic_hits_of_one_kind_are_found_behind_200_nearer_chunks_of_another
     tx.rollback().await?;
     assert_eq!(hits.references, vec![format!("note:{note}")]);
     close(seeded).await
+}
+
+async fn embedded_thread(handle: &PersistHandle, body: &str) -> anyhow::Result<i64> {
+    let project = seed_project(handle.pool(), &format!("/passages/{}", Uuid::new_v4())).await?;
+    let thread: i64 = sqlx::query_scalar(
+        "INSERT INTO work.threads (project_id, slug, title) VALUES ($1, 'release', 'Release')
+         RETURNING id",
+    )
+    .bind(project)
+    .fetch_one(handle.pool())
+    .await?;
+    sqlx::query("INSERT INTO work.thread_state (thread_id, tldr) VALUES ($1, $2)")
+        .bind(thread)
+        .bind(body)
+        .execute(handle.pool())
+        .await?;
+    let state: i64 = sqlx::query_scalar(
+        "INSERT INTO memory.knowledge_embedding_state (source_kind, source_id, model_key, completed_at)
+         VALUES ('work_thread', $1, $2, now()) RETURNING id",
+    )
+    .bind(thread)
+    .bind(MODEL)
+    .fetch_one(handle.pool())
+    .await?;
+    sqlx::query(
+        "INSERT INTO memory.knowledge_embedding_chunks (state_id, ordinal, body, embedding)
+         VALUES ($1, 0, $2, $3::text::public.vector)",
+    )
+    .bind(state)
+    .bind(body)
+    .bind(vector_to_text_literal(&axis(5)))
+    .execute(handle.pool())
+    .await?;
+    Ok(project)
+}
+
+#[tokio::test]
+async fn rerank_passages_for_a_work_thread_come_from_the_project_it_was_found_in()
+-> anyhow::Result<()> {
+    let db = acquire_ephemeral_db()
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
+    let handle = db.persist().await?;
+    let reference = "work_thread:release".to_owned();
+    for body in ["the first project", "the second project"] {
+        let project = embedded_thread(&handle, body).await?;
+        let passages = handle
+            .knowledge()
+            .knowledge_rerank_passages(
+                &[(reference.clone(), project)],
+                Some(&query_vector(5, MODEL)),
+            )
+            .await?;
+        assert_eq!(passages.get(&reference).map(String::as_str), Some(body));
+    }
+    handle.pool().close().await;
+    db.cleanup().await
 }

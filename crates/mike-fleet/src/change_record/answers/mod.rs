@@ -8,11 +8,15 @@ pub mod feed;
 pub mod lines;
 pub mod mentions;
 pub mod mine;
+#[cfg(test)]
+mod own_history_tests;
 pub mod remote;
 #[cfg(test)]
 pub mod remote_tests;
 #[cfg(test)]
 mod since_commit_tests;
+#[cfg(test)]
+mod since_time_tests;
 pub mod standing;
 pub mod tail;
 pub mod whose;

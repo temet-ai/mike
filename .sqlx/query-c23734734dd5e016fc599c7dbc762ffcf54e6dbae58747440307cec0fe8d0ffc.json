@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH\n    t0 AS (UPDATE requests.requests SET project_id = $2 WHERE project_id = $1),\n    t1 AS (UPDATE memory.operator_turns SET project_id = $2 WHERE project_id = $1),\n    t2 AS (UPDATE memory.lessons SET project_id = $2 WHERE project_id = $1),\n    t3 AS (UPDATE memory.directive_lessons SET project_id = $2 WHERE project_id = $1),\n    t4 AS (UPDATE memory.directive_proposals SET project_id = $2 WHERE project_id = $1),\n    t5 AS (UPDATE memory.lesson_file_changes SET project_id = $2 WHERE project_id = $1),\n    t6 AS (UPDATE memory.consolidation_actions SET project_id = $2 WHERE project_id = $1),\n    t7 AS (UPDATE memory.semantic_items SET project_id = $2 WHERE project_id = $1),\n    t8 AS (UPDATE workspace.session_registrations SET project_id = $2 WHERE project_id = $1),\n    t9 AS (UPDATE workspace.coordination_events SET project_id = $2 WHERE project_id = $1),\n    t10 AS (UPDATE steering.steerers SET project_id = $2 WHERE project_id = $1),\n    t11 AS (UPDATE mailbox.threads SET project_id = $2 WHERE project_id = $1),\n    t12 AS (UPDATE projects.locations SET project_id = $2 WHERE project_id = $1),\n    t13 AS (INSERT INTO projects.project_checks (project_id, kind, command, set_by, updated_at)\n            SELECT $2, kind, command, set_by, updated_at FROM projects.project_checks\n             WHERE project_id = $1\n            ON CONFLICT (project_id, kind) DO NOTHING),\n    moved AS (\n        UPDATE work.threads t\n           SET project_id = $2,\n               slug = CASE WHEN taken.id IS NULL THEN t.slug\n                           ELSE left(t.slug, 90) || '-merged-' || t.id END,\n               updated_at = CASE WHEN taken.id IS NULL THEN t.updated_at ELSE now() END\n          FROM work.threads own\n          LEFT JOIN work.threads taken ON taken.project_id = $2 AND taken.slug = own.slug\n         WHERE own.id = t.id AND own.project_id = $1\n        RETURNING old.slug AS former_slug, new.slug)\nUPDATE launch.conditions c\n   SET project_id = $2, thread_slug = COALESCE(m.slug, own.thread_slug)\n  FROM launch.conditions own\n  LEFT JOIN moved m ON m.former_slug = own.thread_slug\n WHERE own.id = c.id AND own.project_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c23734734dd5e016fc599c7dbc762ffcf54e6dbae58747440307cec0fe8d0ffc"
+}

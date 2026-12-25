@@ -6,7 +6,6 @@ use bytes::Bytes;
 use serde_json::Value;
 
 use crate::conversation::ContinuedReply;
-use crate::conversation::reply::message_has_thinking;
 use crate::filter::{FilterConfig, FilterKind, FilterRule, rule_applies};
 use crate::wire::splice::{ThinkingFence, splice_edit};
 
@@ -194,13 +193,6 @@ fn bare_tag_name(token: &str) -> Option<&str> {
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
     ok.then_some(inner)
-}
-
-pub fn has_thinking_blocks(body: &Value, reply: &ContinuedReply) -> bool {
-    body.get("messages")
-        .and_then(Value::as_array)
-        .is_some_and(|msgs| msgs.iter().any(message_has_thinking))
-        || reply.has_thinking()
 }
 
 #[cfg(test)]

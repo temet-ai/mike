@@ -84,6 +84,7 @@ fn collect_tags(body: &[u8], tags: &mut Vec<HeldTag>) {
     }
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 pub fn held_lesson_ids(body: &[u8]) -> Vec<i64> {
     let mut ids = Vec::new();
     for tag in held_lesson_tags(body) {

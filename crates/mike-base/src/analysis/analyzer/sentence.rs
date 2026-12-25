@@ -1,9 +1,9 @@
-use regex::Regex;
+use regex::RegexSet;
 
 pub fn sentence_matches_any_filter(
     text: &str,
     match_range: (usize, usize),
-    filters: &[Regex],
+    filters: &[RegexSet],
 ) -> bool {
     if filters.is_empty() {
         return false;

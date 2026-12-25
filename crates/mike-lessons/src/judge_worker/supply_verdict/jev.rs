@@ -5,7 +5,8 @@ use serde_json::{Value, json};
 
 use super::prompt::Answer;
 use super::span_text::{Shown, shown_turns, tool_lines};
-use super::{JudgeError, Judgment, Purpose, SupplyJudge};
+use super::{JudgeError, Judgment, Purpose, SupplyJudge, topic_use};
+use crate::lesson_situation::{AFTERWARDS, MET_AT};
 use crate::llm::decisions::env::{head_chars, tail_chars};
 use crate::llm::decisions::operator_text::typed_by_operator;
 use crate::llm::decisions::point::{Asked, Decider, noul};
@@ -32,7 +33,6 @@ const MAX_FILES: usize = 30;
 
 pub const YES_AT: f64 = 0.7;
 pub const NO_AT: f64 = 0.3;
-pub const APPLIES_AT: f64 = 0.5;
 
 const CARD_TAGS: [&str; 3] = ["[thread:", "[entry:", "[keeper:"];
 use crate::wire::system_reminder::{CLOSE as REMINDER_CLOSE, OPEN_PREFIX as REMINDER_OPEN};
@@ -73,8 +73,8 @@ pub fn questions(asker: PromptAuthor) -> BTreeMap<String, Question> {
             SITUATION.to_owned(),
             noul(
                 "Did this turn meet the situation `memory.text` is about: did the turn or the machine turns after it do, or set out to do, the thing the memory governs? A turn that never came near that action, file or decision did not meet it, even when it did nothing the memory forbids.",
-                "The turn did, or set out to do, the action, file or decision the memory governs.",
-                "The turn never came near the action, file or decision the memory governs.",
+                &AFTERWARDS.met(),
+                &AFTERWARDS.not_met(),
             ),
         ),
         (CORRECTS.to_owned(), corrects_question(asker)),
@@ -149,15 +149,23 @@ fn prompt_keys(asker: PromptAuthor) -> (&'static str, &'static str) {
     }
 }
 
+fn memory(item: &PendingVerdict) -> Value {
+    let mut memory = json!({
+        "text": head_chars(&memory_text(&item.item_text), MEMORY_CHARS),
+    });
+    if let Some(facts) = topic_use::facts(item) {
+        memory["topic_recall"] = facts;
+    }
+    memory
+}
+
 pub fn state(item: &PendingVerdict) -> Value {
     let files: Vec<&String> = item.files_touched.iter().take(MAX_FILES).collect();
     let prompt = words_of(item.asker, item.user_prompt.as_deref()).unwrap_or_default();
     let next = words_of(item.asker, item.next_message.as_deref());
     let (prompt_key, next_key) = prompt_keys(item.asker);
     json!({
-        "memory": {
-            "text": head_chars(&memory_text(&item.item_text), MEMORY_CHARS),
-        },
+        "memory": memory(item),
         prompt_key: head_chars(&prompt, PROMPT_CHARS),
         "tools_used": item.tools_used,
         "supplied_turn_tool_calls": tool_lines(&item.supplied_tool_calls, TOOL_BYTES),
@@ -207,7 +215,7 @@ pub fn verdict_of(answers: Answers) -> Option<(&'static str, f64)> {
         situation,
         corrects,
     } = answers;
-    if situation < APPLIES_AT {
+    if situation < MET_AT {
         return Some(("not_applicable", 1.0 - situation));
     }
     let corrects = corrects.unwrap_or(0.0);
@@ -330,7 +338,7 @@ impl<'a, J: SupplyJudge> JevJudge<'a, J> {
                 json!({"purpose": purpose.actor()}),
             )
             .await;
-        if asked.failed() {
+        if asked.next_would_fail() {
             self.tripped.store(true, Ordering::Relaxed);
         }
         let composed = compose(&asked, has_next_message(item));

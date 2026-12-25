@@ -115,10 +115,6 @@ fn proc_cwd(pid: u32) -> Option<String> {
     crate::launch::process::cwd(pid).map(|p| p.to_string_lossy().into_owned())
 }
 
-pub fn claude_child_of(window_pid: u32) -> Option<u32> {
-    crate::launch::process::claude_child_of(window_pid)
-}
-
 pub async fn wait_for_child_pid(window_pid: u32, budget: Duration) -> Option<u32> {
     let deadline = Instant::now() + budget;
     loop {

@@ -36,6 +36,7 @@ pub struct ReportToJudge {
 
 pub const FAILS_BEFORE_A_PROBLEM: usize = 3;
 
+#[cfg(any(test, feature = "test-seams"))]
 pub async fn judge_report(
     model: &dyn LeafModel,
     persist: &PersistHandle,

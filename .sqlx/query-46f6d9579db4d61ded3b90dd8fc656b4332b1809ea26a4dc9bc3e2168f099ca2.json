@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT r.human_prompt FROM requests.requests r\n              WHERE r.session_id = $1 AND r.id < $2\n                AND r.turn_origin_id IN (1, 6) AND r.claude_code_agent_id IS NULL\n                AND NOT r.is_tool_loop AND r.human_prompt <> ''\n                AND (r.human_prompt = $3 AND r.predecessor_request_id = (\n                        SELECT rr.request_id FROM responses.responses rr\n                         WHERE rr.upstream_message_id = $4\n                         ORDER BY rr.request_id DESC\n                         LIMIT 1)) IS NOT TRUE\n              GROUP BY r.human_prompt, r.predecessor_request_id\n              ORDER BY max(r.id) DESC\n              LIMIT $5",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "human_prompt",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "requests.requests",
+            "name": "human_prompt"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Text",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "46f6d9579db4d61ded3b90dd8fc656b4332b1809ea26a4dc9bc3e2168f099ca2"
+}

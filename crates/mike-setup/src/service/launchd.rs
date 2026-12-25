@@ -1,6 +1,9 @@
 use super::files::MARKER;
 use super::spec::Spec;
 
+const EXIT_SECONDS_WHEN_UNNAMED: u64 = 20;
+const EXIT_SECONDS_WHEN_UNLIMITED: u64 = 80;
+
 fn escape(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -54,8 +57,26 @@ pub(crate) fn render(spec: &Spec) -> String {
     entry(&mut out, "  ", "EnvironmentVariables", &environment(spec));
     entry(&mut out, "  ", "RunAtLoad", "<true/>");
     entry(&mut out, "  ", "KeepAlive", "<true/>");
+    entry(
+        &mut out,
+        "  ",
+        "ExitTimeOut",
+        &format!("<integer>{}</integer>", spec.kind.stop_seconds()),
+    );
     entry(&mut out, "  ", "StandardOutPath", &string(&log));
     entry(&mut out, "  ", "StandardErrorPath", &string(&log));
     out.push_str("</dict>\n</plist>\n");
     out
+}
+
+pub(crate) fn exit_seconds(plist: &str) -> u64 {
+    plist
+        .split_once("<key>ExitTimeOut</key>")
+        .and_then(|(_, rest)| rest.trim_start().strip_prefix("<integer>"))
+        .and_then(|rest| rest.split_once("</integer>"))
+        .and_then(|(seconds, _)| seconds.trim().parse::<u64>().ok())
+        .map_or(EXIT_SECONDS_WHEN_UNNAMED, |seconds| match seconds {
+            0 => EXIT_SECONDS_WHEN_UNLIMITED,
+            limited => limited,
+        })
 }

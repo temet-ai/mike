@@ -1,10 +1,14 @@
-use crate::store::persistence::eval_repo::EvalPersist as _;
+mod choose;
+mod compared;
 mod group;
+mod judge;
+#[cfg(test)]
+mod other_words_db_tests;
+#[cfg(test)]
+mod page_db_tests;
 mod pairs;
-
-use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{Duration as StdDuration, Instant};
+mod part;
+mod renew;
 
 use axum::Json;
 use axum::extract::{Query, State};
@@ -15,16 +19,18 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::llm::decisions::env::DecisionEnv;
 use crate::state::AppState;
+use crate::store::persistence::PersistError;
 use crate::store::persistence::improvement::repeats::PushbackPrompt;
+use compared::Compared;
+
+pub(crate) use part::part;
 
 const DEFAULT_WEEKS: i64 = 12;
 const DEFAULT_MIN_COUNT: usize = 3;
 const DEFAULT_THRESHOLD: f32 = 0.84;
 const MIN_SPAN_DAYS: i64 = 7;
 const LIVE_DAYS: i64 = 14;
-const CACHE_TTL: StdDuration = StdDuration::from_secs(15 * 60);
 
 #[derive(Debug, Default, Deserialize)]
 pub(crate) struct RepeatsQuery {
@@ -33,16 +39,18 @@ pub(crate) struct RepeatsQuery {
     pub threshold: Option<f32>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct RepeatItem {
     pub turn_id: i64,
     pub session_id: Uuid,
     pub at: DateTime<Utc>,
     pub project_path: String,
     pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub said_before: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct RepeatGroup {
     pub id: i64,
     pub n: usize,
@@ -54,7 +62,7 @@ pub(crate) struct RepeatGroup {
     pub items: Vec<RepeatItem>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct RepeatsResponse {
     pub weeks: i64,
     pub threshold: f32,
@@ -66,37 +74,37 @@ pub(crate) struct RepeatsResponse {
     pub groups: Vec<RepeatGroup>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-struct CacheKey {
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Shape {
     weeks: i64,
     min_count: usize,
-    threshold_bits: u32,
+    threshold: f32,
 }
 
-type Cache = Mutex<HashMap<CacheKey, (Instant, Arc<RepeatsResponse>)>>;
+impl Shape {
+    fn asked_for(q: &RepeatsQuery) -> Self {
+        Self {
+            weeks: q.weeks.unwrap_or(DEFAULT_WEEKS).clamp(1, 52),
+            min_count: q.min.unwrap_or(DEFAULT_MIN_COUNT).clamp(2, 50),
+            threshold: q.threshold.unwrap_or(DEFAULT_THRESHOLD).clamp(0.5, 0.99),
+        }
+    }
 
-fn cache() -> &'static Cache {
-    static CACHE: OnceLock<Cache> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+    fn is_kept(self) -> bool {
+        self == Self::asked_for(&RepeatsQuery::default())
+    }
+
+    fn made(self, response: &RepeatsResponse) -> bool {
+        self == Self {
+            weeks: response.weeks,
+            min_count: response.min_count,
+            threshold: response.threshold,
+        }
+    }
 }
 
-fn cached(key: CacheKey) -> Option<Arc<RepeatsResponse>> {
-    let guard = match cache().lock() {
-        Ok(g) => g,
-        Err(poisoned) => poisoned.into_inner(),
-    };
-    guard
-        .get(&key)
-        .filter(|(at, _)| at.elapsed() < CACHE_TTL)
-        .map(|(_, r)| Arc::clone(r))
-}
-
-fn remember(key: CacheKey, response: Arc<RepeatsResponse>) {
-    let mut guard = match cache().lock() {
-        Ok(g) => g,
-        Err(poisoned) => poisoned.into_inner(),
-    };
-    guard.insert(key, (Instant::now(), response));
+fn since(now: DateTime<Utc>, weeks: i64) -> DateTime<Utc> {
+    now - Duration::weeks(weeks)
 }
 
 fn error(status: StatusCode, message: String) -> Response {
@@ -110,41 +118,25 @@ fn item(p: &PushbackPrompt) -> RepeatItem {
         at: p.at,
         project_path: p.project_path.clone(),
         text: p.text.clone(),
+        said_before: p.said_before.clone(),
     }
 }
 
-const MACHINE_OPENERS: [&str; 8] = [
-    "Coordinator wake",
-    "coordinator wake",
-    "Acceptance seat",
-    "acceptance pass:",
-    "observer deep cycle",
-    "Stop hook feedback:",
-    "A session-scoped Stop hook",
-    "Output token limit hit",
-];
-
-fn is_machine_written(text: &str) -> bool {
-    let t = text.trim_start();
-    MACHINE_OPENERS.iter().any(|opener| t.starts_with(opener))
-}
-
-fn first_of_each_text_per_session(prompts: &[PushbackPrompt]) -> Vec<&PushbackPrompt> {
-    let mut seen = HashSet::new();
-    prompts
-        .iter()
-        .filter(|p| !is_machine_written(&p.text))
-        .filter(|p| seen.insert((p.session_id, p.text.trim())))
-        .collect()
+async fn beside_the_requests<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, PersistError> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|e| PersistError::DataInvariant(format!("comparing the messages stopped: {e}")))
 }
 
 fn build_group(
-    prompts: &[&PushbackPrompt],
+    prompts: &[PushbackPrompt],
     members: &[usize],
     starts: &[DateTime<Utc>],
     now: DateTime<Utc>,
 ) -> RepeatGroup {
-    let mut ordered: Vec<&PushbackPrompt> = members.iter().map(|&i| prompts[i]).collect();
+    let mut ordered: Vec<&PushbackPrompt> = members.iter().map(|&i| &prompts[i]).collect();
     ordered.sort_by_key(|p| (p.at, p.turn_id));
     let ats: Vec<DateTime<Utc>> = ordered.iter().map(|p| p.at).collect();
     let mut projects: Vec<String> = ordered.iter().map(|p| p.project_path.clone()).collect();
@@ -166,7 +158,8 @@ fn build_group(
 
 fn keeps(group: &RepeatGroup, min_count: usize) -> bool {
     let span = (group.last_at - group.first_at).num_days();
-    group.n >= min_count && (span >= MIN_SPAN_DAYS || group.projects.len() >= 2)
+    let said: Vec<_> = group.items.iter().map(|i| (i.session_id, i.at)).collect();
+    group::occasions(&said) >= min_count && (span >= MIN_SPAN_DAYS || group.projects.len() >= 2)
 }
 
 #[cfg(test)]
@@ -177,59 +170,54 @@ pub(crate) fn compute(
     min_count: usize,
     threshold: f32,
 ) -> RepeatsResponse {
-    let kept = first_of_each_text_per_session(prompts);
-    let sim = similarity(&kept);
-    assemble(
-        prompts.len(),
-        &kept,
-        &sim,
-        (now, weeks, min_count, threshold),
-    )
+    let shape = Shape {
+        weeks,
+        min_count,
+        threshold,
+    };
+    assemble(&Compared::of(prompts.to_vec()), now, shape)
 }
 
-pub(crate) async fn compute_decided(
-    env: Option<&DecisionEnv>,
-    prompts: &[PushbackPrompt],
+async fn compute_judged(
+    judge: Option<&judge::Judge>,
+    prompts: Vec<PushbackPrompt>,
     now: DateTime<Utc>,
-    shape: (i64, usize, f32),
-) -> RepeatsResponse {
-    let (weeks, min_count, threshold) = shape;
-    let kept = first_of_each_text_per_session(prompts);
-    let mut sim = similarity(&kept);
-    pairs::refine(env, &kept, &mut sim, threshold).await;
-    assemble(
-        prompts.len(),
-        &kept,
-        &sim,
-        (now, weeks, min_count, threshold),
-    )
+    shape: Shape,
+) -> Result<RepeatsResponse, PersistError> {
+    let mut compared = compare(prompts).await?;
+    if let Some(judge) = judge {
+        compared = judge.refine(compared, shape.threshold).await?;
+    }
+    into_groups(compared, now, shape).await
 }
 
-fn similarity(kept: &[&PushbackPrompt]) -> Vec<Vec<f32>> {
-    let vectors: Vec<&[f32]> = kept.iter().map(|p| p.embedding.as_slice()).collect();
-    group::cosine_matrix(&vectors)
+async fn compare(prompts: Vec<PushbackPrompt>) -> Result<Compared, PersistError> {
+    beside_the_requests(move || Compared::of(prompts)).await
 }
 
-fn assemble(
-    total: usize,
-    kept: &[&PushbackPrompt],
-    sim: &[Vec<f32>],
-    shape: (DateTime<Utc>, i64, usize, f32),
-) -> RepeatsResponse {
-    let (now, weeks, min_count, threshold) = shape;
-    let starts = group::week_starts(now, weeks);
-    let mut groups: Vec<RepeatGroup> = group::star_groups(sim, threshold)
+async fn into_groups(
+    compared: Compared,
+    now: DateTime<Utc>,
+    shape: Shape,
+) -> Result<RepeatsResponse, PersistError> {
+    beside_the_requests(move || assemble(&compared, now, shape)).await
+}
+
+fn assemble(compared: &Compared, now: DateTime<Utc>, shape: Shape) -> RepeatsResponse {
+    let kept = &compared.kept;
+    let starts = group::week_starts(now, shape.weeks);
+    let mut groups: Vec<RepeatGroup> = group::star_groups(&compared.sim, shape.threshold)
         .iter()
         .map(|members| build_group(kept, members, &starts, now))
-        .filter(|g| keeps(g, min_count))
+        .filter(|g| keeps(g, shape.min_count))
         .collect();
     groups.sort_by(|a, b| b.n.cmp(&a.n).then(a.id.cmp(&b.id)));
     RepeatsResponse {
-        weeks,
-        threshold,
-        min_count,
+        weeks: shape.weeks,
+        threshold: shape.threshold,
+        min_count: shape.min_count,
         turns: kept.len(),
-        duplicates: total - kept.len(),
+        duplicates: compared.said - kept.len(),
         computed_at: now,
         week_starts: starts.iter().map(|s| s.date_naive()).collect(),
         groups,
@@ -246,53 +234,39 @@ pub(crate) async fn get_repeats(
             "session persistence is disabled".to_owned(),
         );
     };
-    let weeks = q.weeks.unwrap_or(DEFAULT_WEEKS).clamp(1, 52);
-    let min_count = q.min.unwrap_or(DEFAULT_MIN_COUNT).clamp(2, 50);
-    let threshold = q.threshold.unwrap_or(DEFAULT_THRESHOLD).clamp(0.5, 0.99);
-    let key = CacheKey {
-        weeks,
-        min_count,
-        threshold_bits: threshold.to_bits(),
+    let shape = Shape::asked_for(&q);
+    let found = if shape.is_kept() {
+        renew::last_result(&state, persist, shape).await
+    } else {
+        renew::without_asking(&state, persist, shape).await
     };
-    if let Some(hit) = cached(key) {
-        return Json(hit.as_ref()).into_response();
+    match found {
+        Ok(response) => Json(response).into_response(),
+        Err(e) => error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("persistence error: {e}"),
+        ),
     }
-    let now = Utc::now();
-    let since = now - Duration::weeks(weeks);
-    let prompts = match persist
-        .eval()
-        .list_pushback_prompts_with_vectors(since)
-        .await
-    {
-        Ok(rows) => rows,
-        Err(e) => {
-            return error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("persistence error: {e}"),
-            );
-        }
-    };
-    let env = state.decision_env();
-    let response =
-        Arc::new(compute_decided(env.as_ref(), &prompts, now, (weeks, min_count, threshold)).await);
-    remember(key, Arc::clone(&response));
-    Json(response.as_ref()).into_response()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::store::persistence::improvement::repeats::AskKind;
     use chrono::TimeZone;
 
     fn prompt(turn_id: i64, day: u32, project: &str, text: &str, v: [f32; 2]) -> PushbackPrompt {
         let norm = (v[0] * v[0] + v[1] * v[1]).sqrt();
         PushbackPrompt {
             turn_id,
-            session_id: Uuid::nil(),
+            session_id: Uuid::from_u128(turn_id.unsigned_abs().into()),
             at: Utc.with_ymd_and_hms(2026, 10, day, 9, 0, 0).unwrap(),
             project_path: format!("/mnt/data/projects/{project}"),
             text: text.to_owned(),
             embedding: vec![v[0] / norm, v[1] / norm],
+            kind: None,
+            said_before: None,
+            asked: text.to_owned(),
         }
     }
 
@@ -343,7 +317,6 @@ mod tests {
     #[test]
     fn compute_counts_the_same_text_once_per_session_and_again_in_another_session() {
         let now = Utc.with_ymd_and_hms(2026, 10, 16, 12, 0, 0).unwrap();
-        let other = Uuid::from_u128(7);
         let mut prompts = vec![
             prompt(1, 1, "gg", "create a mr", [1.0, 0.0]),
             prompt(2, 1, "gg", "create a mr", [1.0, 0.0]),
@@ -351,7 +324,9 @@ mod tests {
             prompt(4, 9, "gg", "create a mr", [1.0, 0.0]),
             prompt(5, 15, "gg", "create the mr", [1.0, 0.02]),
         ];
-        prompts[3].session_id = other;
+        for at in [0, 1, 2, 4] {
+            prompts[at].session_id = Uuid::nil();
+        }
         let out = compute(&prompts, now, 3, 3, 0.9);
         assert_eq!((out.turns, out.duplicates), (3, 2));
         assert_eq!(out.groups.len(), 1);
@@ -396,6 +371,79 @@ mod tests {
         let out = compute(&prompts, now, 3, 2, 0.9);
         assert_eq!((out.turns, out.duplicates), (1, 3));
         assert!(out.groups.is_empty());
+    }
+
+    #[test]
+    fn compute_groups_the_same_words_before_they_have_a_vector() {
+        let now = Utc.with_ymd_and_hms(2026, 10, 16, 12, 0, 0).unwrap();
+        let said = |turn_id, day| PushbackPrompt {
+            embedding: Vec::new(),
+            ..prompt(turn_id, day, "ferry", "status?", [1.0, 0.0])
+        };
+        let r = compute(&[said(1, 2), said(2, 9), said(3, 14)], now, 12, 3, 0.84);
+        assert_eq!(r.groups[0].n, 3);
+    }
+
+    #[test]
+    fn compute_keeps_go_aheads_apart_until_the_model_calls_them_the_same() {
+        let now = Utc.with_ymd_and_hms(2026, 10, 16, 12, 0, 0).unwrap();
+        let go = |turn_id, day, answered: &str| PushbackPrompt {
+            kind: Some(AskKind::Go),
+            asked: format!("yes, to: {answered}"),
+            ..prompt(turn_id, day, "ferry", "yes", [1.0, 0.0])
+        };
+        let said = [
+            go(1, 2, "Publish it?"),
+            go(2, 9, "Delete the old charts?"),
+            go(3, 14, "Which harbour comes first?"),
+        ];
+        assert_eq!(compute(&said, now, 12, 3, 0.84).groups.len(), 0);
+    }
+
+    #[test]
+    fn compute_drops_a_group_said_twice_in_one_hour_of_a_session() {
+        let now = Utc.with_ymd_and_hms(2026, 10, 16, 12, 0, 0).unwrap();
+        let mut prompts = vec![
+            prompt(1, 1, "gg", "put the map left", [1.0, 0.0]),
+            prompt(2, 1, "gg", "the map goes left", [1.0, 0.02]),
+            prompt(3, 15, "mike", "map to the left", [1.0, 0.04]),
+        ];
+        assert_eq!(compute(&prompts, now, 3, 3, 0.9).groups.len(), 1);
+
+        prompts[1].session_id = prompts[0].session_id;
+
+        assert!(compute(&prompts, now, 3, 3, 0.9).groups.is_empty());
+    }
+
+    fn six_hundred_messages() -> Vec<PushbackPrompt> {
+        (0..600)
+            .map(|n| prompt(n, 15, "ferry", &format!("message {n}"), [1.0, n as f32]))
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn compare_leaves_its_thread_to_other_requests() -> anyhow::Result<()> {
+        let other_request = tokio::spawn(async {});
+
+        let compared = compare(six_hundred_messages()).await?;
+
+        assert!(other_request.is_finished());
+        assert_eq!(compared.sim.len(), 600);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn into_groups_leaves_its_thread_to_other_requests() -> anyhow::Result<()> {
+        let now = Utc.with_ymd_and_hms(2026, 10, 16, 12, 0, 0).unwrap();
+        let compared = Compared::of(six_hundred_messages());
+        let other_request = tokio::spawn(async {});
+
+        let shape = Shape::asked_for(&RepeatsQuery::default());
+        let out = into_groups(compared, now, shape).await?;
+
+        assert!(other_request.is_finished());
+        assert_eq!(out.turns, 600);
+        Ok(())
     }
 
     #[test]

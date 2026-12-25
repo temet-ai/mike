@@ -54,6 +54,7 @@ pub(super) async fn supplied(f: &Fixture) -> anyhow::Result<()> {
                 route: "proxy",
                 score: None,
                 choice: None,
+                supplies: None,
             }],
             Default::default(),
         )
@@ -205,10 +206,7 @@ pub(super) async fn pending(f: &Fixture) -> anyhow::Result<PendingVerdict> {
             1,
             now - Duration::days(14),
             now,
-            &PendingSessions::of(
-                crate::session_state::actors::EVERY_KIND,
-                now - Duration::days(14),
-            ),
+            &PendingSessions::of(crate::session_state::actors::EVERY_KIND),
         )
         .await?
         .pop()
@@ -317,6 +315,7 @@ async fn unsure_full_batch_does_not_hide_later_eligible_items() -> anyhow::Resul
             route: "proxy",
             score: None,
             choice: None,
+            supplies: None,
         })
         .collect();
     f.handle

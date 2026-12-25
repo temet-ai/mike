@@ -73,8 +73,9 @@ any `source="proxy-…"` marker back.
 
 Consequences:
 
-- A once-per-session injection (lessons, workspace briefing,
-  `OncePerSessionPerContent` gating) is seen by the model for **exactly one
+- A once-per-session injection (workspace briefing,
+  `OncePerSessionPerContent` gating), and a lesson or thread card between two
+  supplies (more than ten prompts apart), is seen by the model for **exactly one
   request**, then it is gone.
 - Anything that must stay in view has to be either re-attached on every
   request, or delivered by a route Claude Code keeps (the channel or Remote
@@ -310,7 +311,8 @@ it with the next prompt.
 What each session holds is a stored record, `memory.lesson_holdings` (lesson id and
 revision): what the route gave the client, the mod's `held_versions` that still match the
 current text, what the proxy injected, and tagged lessons seen in any request. The stage
-never injects a lesson the session holds at its revision, including after a restart; it
+does not inject a lesson the session holds at its revision, including after a restart, until more
+than ten prompts have passed since it was supplied (temet-ai/mike#737); it
 does not read held lessons from the request body alone, because Claude Code's
 thread-continuation requests carry only the new messages. A client `refresh` (compaction,
 new session) clears the session's record. The mod also sends

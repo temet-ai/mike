@@ -242,6 +242,10 @@ keeps working; run `mike service restart` afterwards to pick up the new build.
 | macOS | launchd user agents in `~/Library/LaunchAgents`, loaded with `launchctl bootstrap gui/<uid>` | `ai.temet.mike.proxy`, `ai.temet.mike.forward` |
 | Linux | systemd user units in `~/.config/systemd/user`, enabled with `systemctl --user enable --now` | `mike.service`, `mike-forward.service` |
 
+Both files say how long a stop may take before the process is killed (`ExitTimeOut` and
+`TimeoutStopSec`): 80 s for the proxy, which ends itself within 60 s, and 10 s for the sidecar.
+Files written by an older mike do not say it; run `mike service install` once to update them. That replaces changes you made to them by hand.
+
 Settings come from the per-user config file (see [`CONFIGURATION.md`](CONFIGURATION.md)), not
 from a checkout's `.env`, and the services run in `~/.local/state/mike` (or `$XDG_STATE_HOME/mike`),
 where their output goes to `logs/proxy.log` and `logs/sidecar.log`. Their `PATH` holds
@@ -252,7 +256,7 @@ where their output goes to `logs/proxy.log` and `logs/sidecar.log`. Their `PATH`
 |---|---|
 | `mike service install [--dry-run]` | Writes the two files, starts both services, then waits until the inspect API reports this binary's build and the sidecar port answers, and prints what it checked. Running it again changes nothing unless the files would differ |
 | `mike service status` | Shows for each service whether it is installed, loaded and running, with the process id, then repeats the health check. Exits 1 when either service is down |
-| `mike service restart [--dry-run]` | Restarts both services and repeats the health check |
+| `mike service restart [--dry-run]` | Restarts both services and repeats the health check. launchd starts no new process while the old one is still ending, so on macOS it waits for as long as the service's file allows (`ExitTimeOut`) and 20 s more, and says so. If that is not enough it says that mike is not running and how to start it, and exits 1 |
 | `mike service uninstall [--dry-run]` | Stops both services and removes the files, only if they begin with the comment `Managed by mike service install`. A file you wrote yourself at the same path is left alone. The log files are kept |
 
 `--dry-run` prints the files and the commands without writing or running anything. mike refuses

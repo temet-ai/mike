@@ -1,9 +1,9 @@
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Utc};
 use std::collections::VecDeque;
 
 use super::RequestStore;
 use super::models::{InterceptedRequest, RequestId, RequestStatus};
-use super::retention::RetentionPolicy;
+use super::retention::{RetentionPolicy, expiry_cutoff};
 use super::views::ByteBudgetEvictionOutcome;
 
 impl RequestStore {
@@ -53,7 +53,7 @@ impl RequestStore {
             bytes_remaining_after_human = %bytesize::ByteSize::b(outcome.bytes_remaining_after),
             budget = outcome.budget,
             budget_human = %bytesize::ByteSize::b(outcome.budget),
-            "in-memory store still over byte budget after on-insert eviction — every remaining entry is non-terminal or pinned"
+            "in-memory store still over byte budget after on-insert eviction — every remaining entry is open, pinned or not written yet"
         );
     }
 
@@ -117,8 +117,8 @@ impl RequestStore {
         let ids_to_remove: Vec<RequestId> = self
             .entries
             .iter()
-            .filter(|(_, req)| {
-                if !req.status.is_terminal() {
+            .filter(|(id, req)| {
+                if !req.status.is_terminal() || self.awaits_first_write(**id) {
                     return false;
                 }
 
@@ -132,10 +132,7 @@ impl RequestStore {
                 }
 
                 let effective_cutoff = if let Some(ttl_str) = meta.ttl_override() {
-                    let ttl_std_duration = RetentionPolicy::parse_duration(ttl_str);
-                    let ttl_chrono_duration = Duration::from_std(ttl_std_duration)
-                        .unwrap_or_else(|_| Duration::seconds(3600));
-                    Utc::now() - ttl_chrono_duration
+                    expiry_cutoff(Utc::now(), RetentionPolicy::parse_duration(ttl_str))
                 } else {
                     cutoff
                 };

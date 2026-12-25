@@ -25,6 +25,8 @@ pub fn permit(config: &EmbeddingConfig) -> Result<(), EmbedError> {
     if config.allow_remote || is_loopback_url(&config.url) {
         Ok(())
     } else {
-        Err(EmbedError::Refused(config.url.clone()))
+        Err(EmbedError::Refused(crate::config::load::redact_url(
+            &config.url,
+        )))
     }
 }

@@ -113,42 +113,6 @@ async fn apply_recall_injection_unchanged_when_no_tags() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
-async fn apply_recall_injection_r1_guard_skips_thinking_blocks() -> anyhow::Result<()> {
-    let body = json!({
-        "messages": [
-            {
-                "role": "assistant",
-                "content": [
-                    {"type": "thinking", "thinking": "..."},
-                    {"type": "text", "text": "<mem:recall topic=\"x\"/>"}
-                ]
-            },
-            {"role": "user", "content": [{"type": "text", "text": "ok"}]}
-        ]
-    });
-    let raw = serde_json::to_vec(&body)?;
-    let cfg = RecallInjectorConfig {
-        enabled: true,
-        max_lessons_per_topic: 5,
-    };
-    let outcome = apply_recall_injection(RecallInjectionRequest {
-        raw: &raw,
-        project_id: Some(1),
-        persist: &None,
-        cfg: &cfg,
-        request_id: RequestId::next(),
-        session_id: "session-recall-test",
-        push_deps: &noop_push_deps(),
-    })
-    .await;
-    assert!(matches!(
-        outcome,
-        RecallOutcome::Declined("recall_thinking_guard")
-    ));
-    Ok(())
-}
-
-#[tokio::test]
 async fn apply_recall_injection_unchanged_when_no_persist() -> anyhow::Result<()> {
     let body = json!({
         "messages": [

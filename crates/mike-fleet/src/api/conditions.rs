@@ -97,7 +97,9 @@ fn after(now: DateTime<Utc>, label: &str, secs: i64) -> Result<DateTime<Utc>, Co
             "{label} is {secs}; it must not be negative"
         )));
     }
-    Ok(now + Duration::seconds(secs))
+    Duration::try_seconds(secs)
+        .and_then(|wait| now.checked_add_signed(wait))
+        .ok_or_else(|| invalid(format!("{label} is {secs}; that is too far ahead")))
 }
 
 fn start_of(

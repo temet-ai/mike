@@ -1,21 +1,62 @@
+use std::collections::HashMap;
+
 use chrono::{DateTime, Duration, NaiveTime, Utc};
+use uuid::Uuid;
+
+const LANES: usize = 8;
+const BLOCK: usize = 32;
+
+fn dot(a: &[f32], b: &[f32]) -> f32 {
+    let (a_lanes, a_rest) = a.as_chunks::<LANES>();
+    let (b_lanes, b_rest) = b.as_chunks::<LANES>();
+    let mut sums = [0.0f32; LANES];
+    for (a, b) in a_lanes.iter().zip(b_lanes) {
+        for ((sum, a), b) in sums.iter_mut().zip(a).zip(b) {
+            *sum += a * b;
+        }
+    }
+    let rest: f32 = a_rest.iter().zip(b_rest).map(|(a, b)| a * b).sum();
+    sums.iter().sum::<f32>() + rest
+}
 
 pub(super) fn cosine_matrix(vectors: &[&[f32]]) -> Vec<Vec<f32>> {
     let n = vectors.len();
     let mut sim = vec![vec![0.0f32; n]; n];
-    for i in 0..n {
-        sim[i][i] = 1.0;
-        for j in (i + 1)..n {
-            let dot = vectors[i]
-                .iter()
-                .zip(vectors[j])
-                .map(|(a, b)| a * b)
-                .sum::<f32>();
-            sim[i][j] = dot;
-            sim[j][i] = dot;
+    let blocks = || {
+        (0..n)
+            .step_by(BLOCK)
+            .map(|from| from..(from + BLOCK).min(n))
+    };
+    for (at, rows) in blocks().enumerate() {
+        for columns in blocks().skip(at) {
+            for i in rows.clone() {
+                for j in columns.start.max(i + 1)..columns.end {
+                    let cosine = dot(vectors[i], vectors[j]);
+                    sim[i][j] = cosine;
+                    sim[j][i] = cosine;
+                }
+            }
         }
     }
+    for (i, row) in sim.iter_mut().enumerate() {
+        row[i] = 1.0;
+    }
     sim
+}
+
+pub(super) fn occasions(oldest_first: &[(Uuid, DateTime<Utc>)]) -> usize {
+    let mut begun: HashMap<Uuid, DateTime<Utc>> = HashMap::new();
+    let mut count = 0;
+    for &(session, at) in oldest_first {
+        let is_new = begun
+            .get(&session)
+            .is_none_or(|since| at - *since > Duration::hours(1));
+        if is_new {
+            begun.insert(session, at);
+            count += 1;
+        }
+    }
+    count
 }
 
 pub(super) fn star_groups(sim: &[Vec<f32>], threshold: f32) -> Vec<Vec<usize>> {
@@ -85,6 +126,44 @@ mod tests {
         assert!((sim[0][0] - 1.0).abs() < 1e-6);
         assert!((sim[0][1] - sim[1][0]).abs() < 1e-6);
         assert!((sim[0][1] - std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-3);
+    }
+
+    #[test]
+    fn cosine_matrix_over_several_blocks_equals_the_product_of_each_pair() {
+        let (n, length) = (2 * BLOCK + 3, 2 * LANES + 5);
+        let vectors: Vec<Vec<f32>> = (0..n)
+            .map(|i| (0..length).map(|k| ((i * 7 + k * 3) % 11) as f32).collect())
+            .collect();
+        let slices: Vec<&[f32]> = vectors.iter().map(Vec::as_slice).collect();
+        let product = |i: usize, j: usize| -> f32 {
+            vectors[i].iter().zip(&vectors[j]).map(|(a, b)| a * b).sum()
+        };
+
+        let sim = cosine_matrix(&slices);
+
+        for (i, row) in sim.iter().enumerate() {
+            let expected: Vec<f32> = (0..n)
+                .map(|j| if i == j { 1.0 } else { product(i, j) })
+                .collect();
+            assert_eq!(*row, expected);
+        }
+    }
+
+    #[test]
+    fn occasions_in_one_session_within_an_hour_count_once() {
+        let at = |hour, minute| Utc.with_ymd_and_hms(2026, 10, 1, hour, minute, 0).unwrap();
+        let (one, other) = (Uuid::from_u128(1), Uuid::from_u128(2));
+
+        assert_eq!(occasions(&[]), 0);
+        assert_eq!(
+            occasions(&[(one, at(9, 0)), (one, at(9, 30)), (one, at(10, 0))]),
+            1
+        );
+        assert_eq!(occasions(&[(one, at(9, 0)), (one, at(10, 1))]), 2);
+        assert_eq!(
+            occasions(&[(one, at(9, 0)), (other, at(9, 1)), (one, at(9, 2))]),
+            2
+        );
     }
 
     #[test]

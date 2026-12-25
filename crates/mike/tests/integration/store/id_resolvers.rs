@@ -1,7 +1,4 @@
-use mike::store::persistence::id_resolvers::{
-    resolve_agent_id_by_uuid, resolve_lesson_id_by_uuid, resolve_or_create_agent_id,
-    resolve_session_id,
-};
+use mike::store::persistence::id_resolvers::{resolve_or_create_agent_id, resolve_session_id};
 
 use crate::test_db::{TestDb, seed_project};
 
@@ -266,53 +263,6 @@ async fn resolve_or_create_agent_id_idempotent_same_id() -> anyhow::Result<()> {
             .fetch_one(handle.pool())
             .await?;
     assert_eq!(count, 1, "exactly one agents row for the name");
-
-    Ok(())
-}
-
-#[tokio::test]
-async fn resolve_agent_id_by_uuid_none_for_missing() -> anyhow::Result<()> {
-    let Some(factory) = TestDb::bootstrap().await? else {
-        eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
-        return Ok(());
-    };
-    let handle_db = factory.acquire_shared().await?;
-    let handle = handle_db.persist().await?;
-
-    let missing = resolve_agent_id_by_uuid(handle.pool(), uuid::Uuid::new_v4()).await?;
-    assert!(missing.is_none(), "unknown agent uuid must resolve to None");
-
-    let name = format!("uuid-agent-{}", uuid::Uuid::new_v4());
-    let created_id = resolve_or_create_agent_id(handle.pool(), &name).await?;
-    let (agent_uuid,): (uuid::Uuid,) =
-        sqlx::query_as("SELECT uuid FROM agents.agents WHERE id = $1")
-            .bind(created_id)
-            .fetch_one(handle.pool())
-            .await?;
-    let resolved = resolve_agent_id_by_uuid(handle.pool(), agent_uuid).await?;
-    assert_eq!(
-        resolved,
-        Some(created_id),
-        "known agent uuid must resolve to its bigint id"
-    );
-
-    Ok(())
-}
-
-#[tokio::test]
-async fn resolve_lesson_id_by_uuid_none_for_missing() -> anyhow::Result<()> {
-    let Some(factory) = TestDb::bootstrap().await? else {
-        eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
-        return Ok(());
-    };
-    let handle_db = factory.acquire_shared().await?;
-    let handle = handle_db.persist().await?;
-
-    let missing = resolve_lesson_id_by_uuid(handle.pool(), uuid::Uuid::new_v4()).await?;
-    assert!(
-        missing.is_none(),
-        "unknown lesson uuid must resolve to None"
-    );
 
     Ok(())
 }

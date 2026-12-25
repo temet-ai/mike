@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.message_uuid AS \"message_uuid!\"\n                     FROM mailbox.messages m\n                    WHERE m.claimed_at IS NOT NULL\n                      AND m.to_session_id IS NOT NULL\n                      AND m.sent_request_id IS NULL\n                      AND m.sent_at IS NULL\n                      AND m.channel_delivered_at IS NULL\n                      AND m.consumed_at IS NULL\n                      AND m.dead_lettered_at IS NULL\n                      AND NOT EXISTS (\n                          SELECT 1 FROM mailbox.outbox o\n                           WHERE o.message_uuid = m.message_uuid AND o.runtime = 'codex')",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "message_uuid!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mailbox.messages",
+            "name": "message_uuid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "687ade08708e7fd77223782e3f14f32d428a1cacfc11d44f6f277fe6bf6172ba"
+}

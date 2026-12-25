@@ -22,28 +22,6 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
         .await
     }
 
-    pub async fn release_held_mail(self, to_session_uuid: uuid::Uuid) -> Result<u64, PersistError> {
-        crate::metrics::time_db("mailbox_release_held_mail", async move {
-            let done = sqlx::query!(
-                "UPDATE mailbox.messages m
-                    SET held_until_turn = false
-                   FROM sessions.sessions s
-                  WHERE s.id = m.to_session_id
-                    AND s.session_uuid = $1
-                    AND m.held_until_turn
-                    AND m.sent_request_id IS NULL
-                    AND m.channel_delivered_at IS NULL
-                    AND m.consumed_at IS NULL
-                    AND m.dead_lettered_at IS NULL",
-                to_session_uuid,
-            )
-            .execute(&self.pool)
-            .await?;
-            Ok(done.rows_affected())
-        })
-        .await
-    }
-
     pub async fn release_held_message(
         self,
         message_uuid: uuid::Uuid,

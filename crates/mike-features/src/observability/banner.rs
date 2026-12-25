@@ -2,6 +2,7 @@ use std::time::Instant;
 
 use tracing::info;
 
+use crate::config::load::redact_url;
 use crate::state::AppState;
 
 pub async fn emit_startup_banner(state: &AppState) {
@@ -57,7 +58,7 @@ pub async fn emit_startup_banner(state: &AppState) {
         process_rss_bytes = process_rss_bytes,
         proxy_listen_addr = %config.proxy_listen_addr,
         inspect_listen_addr = %config.inspect_listen_addr,
-        upstream_url = %config.upstream_url,
+        upstream_url = %redact_url(&config.upstream_url),
         budget_max_request_body_bytes = config.max_request_body_bytes,
         budget_max_store_bytes = config.max_store_bytes,
         budget_max_in_flight = config.max_in_flight,

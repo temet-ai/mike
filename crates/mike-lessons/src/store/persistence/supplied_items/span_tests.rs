@@ -21,6 +21,7 @@ impl Fixture {
             route: "proxy",
             score: Some(0.75),
             choice: None,
+            supplies: None,
         };
         self.handle
             .lessons()
@@ -73,7 +74,7 @@ impl Fixture {
         Ok(self
             .handle
             .lessons()
-            .supplied_items_pending_verdict(10, now - Duration::days(14), now, &any_session(now))
+            .supplied_items_pending_verdict(10, now - Duration::days(14), now, &any_session())
             .await?)
     }
 }

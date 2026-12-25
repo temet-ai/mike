@@ -1,3 +1,5 @@
+#[cfg(test)]
+pub mod asking_session_tests;
 pub mod attribute_callers;
 #[cfg(test)]
 pub mod attribute_callers_tests;
@@ -22,6 +24,10 @@ pub mod mark_used_thread_tests;
 pub mod quoted_tests;
 #[cfg(test)]
 pub mod record_tests;
+#[cfg(test)]
+pub mod resumed_fixture_tests;
+#[cfg(test)]
+pub mod resumed_tests;
 
 pub use mark_used::{USED_BATCH, UsedPass};
 pub use record::NewSearchEvent;

@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH chunks AS (\n    SELECT l2_normalize(avg(otc.chunk_embedding)) AS centroid\n      FROM sessions.sessions s\n      JOIN memory.operator_turns ot ON ot.session_id = s.id\n      JOIN memory.operator_turn_chunks otc ON otc.turn_id = ot.id\n     WHERE s.session_uuid = $1 AND otc.embedding_model = $3\n)\nINSERT INTO memory.session_embeddings\n    (session_id, embedding, embedding_model, source, chunk_count,\n     source_updated_at, embedded_at, centroid)\nSELECT $1, $2::text::vector, $3, $4, $5, $6, now(), c.centroid\n  FROM chunks c\nON CONFLICT (session_id) DO UPDATE\n   SET embedding          = EXCLUDED.embedding,\n       embedding_model    = EXCLUDED.embedding_model,\n       source             = EXCLUDED.source,\n       chunk_count        = EXCLUDED.chunk_count,\n       source_updated_at  = EXCLUDED.source_updated_at,\n       embedded_at        = EXCLUDED.embedded_at,\n       centroid           = EXCLUDED.centroid\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Int4",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3950e22285ee477e599819a18c4d1b7a04b7d333df1d619bb3e0057b8e2af370"
+}

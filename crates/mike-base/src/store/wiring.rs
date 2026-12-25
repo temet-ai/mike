@@ -25,6 +25,7 @@ impl RequestStore {
             session_dedup_index: HashMap::new(),
             session_dedup_stats: HashMap::new(),
             held_replies: crate::conversation::replies::HeldReplies::default(),
+            session_prompts: Default::default(),
             held_for_dispatch: HashMap::new(),
             held_for_placement: HashMap::new(),
             analyzer_registry: None,

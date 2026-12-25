@@ -11,7 +11,7 @@ use super::credentials::{
 };
 use super::runner::Runner;
 use super::server::{Server, ServerError};
-use crate::config::load::redact_database_url;
+use crate::config::load::redact_url;
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Timing {
@@ -107,7 +107,7 @@ pub(crate) async fn up<R: Runner, S: Server>(
         already_running,
         replaced_url: stored
             .filter(|_| managed.is_none())
-            .map(|old| redact_database_url(&old)),
+            .map(|old| redact_url(&old)),
         migrations_applied,
     })
 }

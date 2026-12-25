@@ -64,7 +64,7 @@ impl Machines {
         Ok(self
             .here
             .fleet()
-            .claim_channel_messages_honouring(self.session, 10, honour_held)
+            .claim_channel_messages_honouring(self.session, 10, honour_held, None)
             .await?
             .len())
     }
@@ -131,6 +131,28 @@ async fn channel_claim_found_empty_while_honouring_holds_still_claims_held_mail_
     m.mailbox_moved();
     assert_eq!(m.claimed(true).await?, 0);
     assert_eq!(m.claimed(false).await?, 1);
+    m.db.cleanup().await
+}
+
+#[tokio::test]
+async fn channel_claim_repeated_after_another_one_found_nothing_still_gets_its_mail()
+-> anyhow::Result<()> {
+    let Some(m) = machines().await? else {
+        return Ok(());
+    };
+    let message = m.mail_from_other_machine().await?;
+    let claim = async |id: Uuid| {
+        let mail = m
+            .here
+            .fleet()
+            .claim_channel_messages_honouring(m.session, 10, false, Some(id))
+            .await?;
+        anyhow::Ok(mail.iter().map(|row| row.message_uuid).collect::<Vec<_>>())
+    };
+    let (unanswered, other) = (Uuid::new_v4(), Uuid::new_v4());
+    assert_eq!(claim(unanswered).await?, vec![message]);
+    assert!(claim(other).await?.is_empty());
+    assert_eq!(claim(unanswered).await?, vec![message]);
     m.db.cleanup().await
 }
 

@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use super::error::LaunchError;
+use crate::workspace::inside;
 
 const GIT_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -110,6 +111,12 @@ fn carry_over_one(main_root: &Path, worktree_folder: &Path, relative: &Path) -> 
     if std::fs::symlink_metadata(&dest).is_ok() {
         return CarryOverOutcome::AlreadyPresent {
             relative: relative.to_path_buf(),
+        };
+    }
+    if let Err(refused) = inside::writable(worktree_folder, relative) {
+        return CarryOverOutcome::Failed {
+            relative: relative.to_path_buf(),
+            detail: refused.to_string(),
         };
     }
     if let Some(parent) = dest.parent()
@@ -343,6 +350,21 @@ mod tests {
         let wt = tempfile::tempdir()?;
         let outcomes = carry_over(main.path(), wt.path(), &[PathBuf::from(".mcp.json")]);
         assert!(matches!(&outcomes[0], CarryOverOutcome::NoSource { .. }));
+        Ok(())
+    }
+
+    #[test]
+    fn carry_over_into_a_folder_linked_outside_the_worktree_fails() -> anyhow::Result<()> {
+        let main = tempfile::tempdir()?;
+        let wt = tempfile::tempdir()?;
+        let other = tempfile::tempdir()?;
+        std::fs::create_dir(main.path().join(".claude"))?;
+        std::fs::write(main.path().join(".claude/settings.local.json"), "{}")?;
+        std::os::unix::fs::symlink(other.path(), wt.path().join(".claude"))?;
+        let file = PathBuf::from(".claude/settings.local.json");
+        let outcomes = carry_over(main.path(), wt.path(), &[file]);
+        assert!(matches!(&outcomes[..], [CarryOverOutcome::Failed { .. }]));
+        assert_eq!(std::fs::read_dir(other.path())?.count(), 0);
         Ok(())
     }
 }

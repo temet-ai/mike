@@ -234,7 +234,7 @@ async fn session_scan_unknown_session_is_not_found() -> anyhow::Result<()> {
 
 #[tokio::test]
 async fn unscoped_search_without_source_reads_response_bodies() -> anyhow::Result<()> {
-    let Some(mut fx) = fixture().await? else {
+    let Some(mut fx) = corpus_fixture().await? else {
         return Ok(());
     };
     let request = fx.add_request("{}").await?;

@@ -319,3 +319,17 @@ async fn warnings_in_one_burst_below_min_minutes_are_not_a_finding() {
     assert!(findings_with(None, &at(1), now, &params).await.is_empty());
     assert_eq!(findings_with(None, &at(60), now, &params).await.len(), 1);
 }
+
+#[tokio::test]
+async fn read_tail_of_a_log_that_is_a_pipe_is_refused() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let pipe = dir.path().join("mike.log");
+    crate::test_support::make_pipe(&pipe)?;
+    let answered = tokio::time::timeout(std::time::Duration::from_secs(2), read_tail(&pipe)).await;
+    let _releases_a_reader_that_waits = std::fs::File::options()
+        .read(true)
+        .write(true)
+        .open(&pipe)?;
+    assert!(answered?.is_err_and(|e| e.contains("not a regular file")));
+    Ok(())
+}

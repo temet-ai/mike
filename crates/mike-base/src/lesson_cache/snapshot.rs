@@ -20,6 +20,7 @@ pub struct LessonSnapshot {
     pub by_agent: HashMap<i64, Vec<InjectableLesson>>,
     pub persona_alias_map: HashMap<String, i64>,
     pub topic_withheld: Arc<HashSet<i64>>,
+    pub shared_covered: Arc<HashSet<i64>>,
     pub lessons_fingerprint: Option<ChangeMark>,
     pub sessions_fingerprint: Option<ChangeMark>,
 }
@@ -94,6 +95,7 @@ pub struct InjectableLesson {
     pub route: LessonRoute,
     pub source_session: Option<String>,
     pub audience: Option<LessonAudience>,
+    pub situational: bool,
 }
 
 impl InjectableLesson {
@@ -107,6 +109,10 @@ impl InjectableLesson {
 impl LessonSnapshot {
     pub fn withholds_content(&self, lesson: &InjectableLesson) -> bool {
         lesson.topic.is_some() && self.topic_withheld.contains(&lesson.id)
+    }
+
+    pub fn shared_is_covered(&self, lesson: &InjectableLesson) -> bool {
+        lesson.topic.is_none() && self.shared_covered.contains(&lesson.id)
     }
 
     pub fn for_project(&self, project_id: Option<i64>) -> &[InjectableLesson] {
@@ -171,6 +177,7 @@ impl LessonSnapshot {
         self.by_project.len()
     }
 
+    #[cfg(any(test, feature = "test-seams"))]
     pub fn from_pairs<I>(entries: I) -> Self
     where
         I: IntoIterator<Item = (i64, Vec<(String, String)>)>,
@@ -193,6 +200,7 @@ impl LessonSnapshot {
                             route: LessonRoute::Injection,
                             source_session: None,
                             audience: Some(LessonAudience::Any),
+                            situational: false,
                         }
                     })
                     .collect();
@@ -225,6 +233,7 @@ impl LessonSnapshot {
                     route: LessonRoute::Injection,
                     source_session: None,
                     audience: Some(LessonAudience::Any),
+                    situational: false,
                 }
             })
             .collect();
@@ -235,6 +244,7 @@ impl LessonSnapshot {
         }
     }
 
+    #[cfg(any(test, feature = "test-seams"))]
     pub fn from_agent_fixtures<A, L>(aliases: A, agent_lessons: L) -> Self
     where
         A: IntoIterator<Item = (String, i64)>,
@@ -262,6 +272,7 @@ impl LessonSnapshot {
                             route: LessonRoute::Injection,
                             source_session: None,
                             audience: Some(LessonAudience::Any),
+                            situational: false,
                         }
                     })
                     .collect();

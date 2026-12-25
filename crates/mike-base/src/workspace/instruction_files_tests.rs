@@ -107,3 +107,23 @@ fn instruction_files_skip_a_symlinked_folder_outside_the_root() -> anyhow::Resul
     );
     Ok(())
 }
+
+#[test]
+fn instruction_files_skip_a_file_linked_from_outside_the_root() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path().join("repo");
+    write(&tmp.path().join("far.md"), "outside")?;
+    write(&root.join("AGENTS.md"), "inside")?;
+    std::fs::create_dir_all(root.join(".claude/rules"))?;
+    std::os::unix::fs::symlink("AGENTS.md", root.join("CLAUDE.md"))?;
+    for link in ["CLAUDE.local.md", ".claude/rules/far.md"] {
+        std::os::unix::fs::symlink(tmp.path().join("far.md"), root.join(link))?;
+    }
+    let paths: Vec<String> = listed(&root).into_iter().map(|(path, _)| path).collect();
+    assert_eq!(paths, vec!["AGENTS.md", "CLAUDE.md"]);
+    let cached = super::cached_files(&root, &mut Default::default(), &[], &mut 0)?;
+    let mut paths: Vec<String> = cached.into_iter().map(|file| file.rel_path).collect();
+    paths.sort();
+    assert_eq!(paths, vec!["AGENTS.md", "CLAUDE.md"]);
+    Ok(())
+}

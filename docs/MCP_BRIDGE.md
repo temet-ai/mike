@@ -2,7 +2,7 @@
 title: MCP Bridge
 status: active
 created: 2026-07-08
-updated: 2026-12-22
+updated: 2026-12-23
 summary: How to build, register, and use mike-mcp from Claude Code and Codex sessions.
 ---
 
@@ -195,7 +195,7 @@ here.
 | `get_session` | Fetch a session with its paginated request list |
 | `get_session_head` | Lean polling variant of `get_session` |
 | `list_session_tool_uses` | All tool calls captured for session `id` |
-| `find_text` | Substring search over captured text. **Scope changes what is searched**: with no `request_id` and no `session_id` it searches **response bodies** (a `source=request` there is a 400), over a one-day default window; `session_id` with the default `source=request` reads the session's **messages, each once, at the request where it first appeared** (from `requests.deltas`), so history resent in every later request is not matched again; matches carry `message_ord` and the answer says `positions: "message"`. Matches inside `<system-reminder>` spans are skipped unless `include_reminders` is true, and the caller's own search-tool calls and their results are never counted (both reported as `reminder_matches_skipped` and `own_search_matches_skipped`). `whole_bodies=true` scans every request body in full instead. `request_id` is a single-request fast path. A session scan keeps scanning for up to 8 seconds and reports `scan_complete`, `requests_scanned` and `requests_total`; `full_match_count` is the true count when `scan_complete` is true and null otherwise. The bridge continues an empty incomplete answer with `next_cursor` for up to 30 seconds and then returns an error naming the cursor, so an empty `matches` always means the whole scope was scanned |
+| `find_text` | Substring search over captured text. **Scope changes what is searched**: with no `request_id` and no `session_id` it searches **response bodies** (a `source=request` there is a 400), over a one-day default window; `session_id` with the default `source=request` reads the session's **messages, each once, at the request where it first appeared** (from `requests.deltas`), so history resent in every later request is not matched again; matches carry `message_ord` and the answer says `positions: "message"`. Matches inside `<system-reminder>` spans are skipped unless `include_reminders` is true, and the caller's own search-tool calls and their results are never counted (both reported as `reminder_matches_skipped` and `own_search_matches_skipped`). A scan of response bodies leaves out, and counts there, every response that made such a call, or an `ask` of ask-kit, with the needle in its input; a session's messages keep the text of `ask` calls and answers. `whole_bodies=true` scans every request body in full instead. `request_id` with no `source` searches both what that request sent and what it answered, its own tool calls included: each match names its `source`, no reminder or search call is skipped, and when both sides have more matches than `max_matches` each gets half. A request still in flight is searched too: until its response has been stored, `coverage_note` says that side was not searched, `scan_complete` is false and `full_match_count` null; the bridge returns an empty answer of that kind as an error naming that side. `coverage_note` also says when a side has no stored body, so there was nothing to search there. The needle is plain text: an empty answer to a needle with pattern syntax (a backslash, `\|`, `.*`, a bracket class) carries `needle_note`, which says nothing was matched as a pattern, unless a skipped reminder holds the text. A session scan keeps scanning for up to 8 seconds and reports `scan_complete`, `requests_scanned` and `requests_total`; `full_match_count` is the true count when `scan_complete` is true and null otherwise. The bridge continues an empty incomplete answer with `next_cursor` for up to 30 seconds and then returns an error naming the cursor, so an empty `matches` always means the whole scope was scanned |
 | `search_session_content` | Fast literal search over the CONVERSATION corpus (operator prompts + assistant replies, chunked ≤1500 chars each), grouped by session — the first tool to reach for when investigating "which session discussed X". `project` takes a project UUID, numeric id, path or name; `order` is `matches` (default: most matching chunks, then most matches in operator prompts, then newest) or `recent` (newest first). `mode` is `phrase` (default: `q` as one literal substring), `all` (sessions containing every whitespace-separated word of `q`, at most 8) or `any` (sessions containing at least one word); in `all` and `any` sessions with more distinct words rank first and each session carries `words_matched`. Does **not** see tool-call inputs/results, thinking blocks or system prompts; use `find_text` for those |
 | `list_projects` | List all known projects with per-project session count, request count, first_seen/last_seen timestamps, and pinned flag |
 | `list_file_writes` | Which sessions wrote to which files, and where two sessions collided on one |
@@ -341,12 +341,11 @@ every machine with a location for the project reads the same thread. Paths insid
 |------|--------------|
 | `work_thread_list` | A project's work threads, most recently updated first: slug, title, status, `tldr`, `next_up`, `updated_at`. `status` filters (comma-separated for several); `limit` and `offset` page |
 | `work_thread_get` | One work thread in full: identity, current state, acceptance criteria, dependencies both ways, the newest history entries (page back with `history_before`) and the linked sessions |
-| `work_thread_checkpoint` | Write a checkpoint in one transaction: the state fields replace the current state whole (the replaced state is kept in the history as a `state-replaced` entry), a `checkpoint` entry is appended, this session is linked. Creates the thread when `title` is sent for a new slug. Also sets `status`, `branch`, `worktree`, `goal`, `depends_on` and `acceptance_criteria`; `review` is refused unless the thread has acceptance criteria (mutating) |
+| `work_thread_checkpoint` | Write a checkpoint in one transaction: the state fields replace the current state whole (the replaced state is kept in the history as a `state-replaced` entry), a `checkpoint` entry is appended, this session is linked. Creates the thread when `title` is sent for a new slug. Also sets `status`, `branch`, `worktree`, `goal`, `depends_on` and `acceptance_criteria`, and keeps the values it replaces in a `state-replaced` entry of their own; `review` is refused unless the thread has acceptance criteria (mutating) |
 
 `project` and `session_id` default to the calling session's project and id. `work_thread_add_entry`
 (full-only) appends a `decision`, `finding`, `brief`, `handoff`, `note` or `checkpoint` entry
-without touching the state. The inspect API serves the same operations under `/api/work-threads` (`/api/threads` is the session-to-session mailbox),
-plus `GET /api/work-threads/{slug}/export`, which renders one thread as Markdown.
+without touching the state. The inspect API serves the same operations under `/api/work-threads` (`/api/threads` is the session-to-session mailbox).
 
 A notebook entry is a session's working record for the run it is in. A `record_lesson` is a
 durable project-wide correction meant to change how future sessions behave. They are not
@@ -512,7 +511,7 @@ until it starts, run id and timestamps. How mike runs a started fleet is in
 
 ### Result projection with `select`
 
-Every tool accepts an optional `select`: an array of RFC 6901 JSON pointers, rooted at the result envelope, pruning the response to just those parts. A `*` segment maps the rest of the pointer over every array element or object value (e.g. `["/sessions/*/id"]` on `list_sessions` returns only each session's id). Selected leaves are returned whole, and a projected result carries `select_applied` plus `select_unmatched` (a typo check, not an error). Roots differ per tool (the envelope key: `/sessions` on `list_sessions`, `/roster` on `get_workspace_roster`), so on any miss the result also carries `available_roots`: for each missed pointer, the deepest prefix that exists (`prefix`) and its child keys (`keys`; `["*"]` for a non-empty array). The hint is walked through the first element under each `*`, and costs bytes only on a miss. Omit `select` for the full result. `select` is caller-driven projection — it selects, it does not truncate — joining the existing `pointer` argument on the body tools as part of the same caller-driven-projection family.
+Every tool accepts an optional `select`: an array of RFC 6901 JSON pointers, rooted at the result envelope, pruning the response to just those parts. A `*` segment maps the rest of the pointer over every array element or object value (e.g. `["/sessions/*/id"]` on `list_sessions` returns only each session's id). Selected leaves are returned whole, and a projected result carries `select_applied` plus `select_unmatched` (a typo check, not an error). It also keeps, selected or not, the fields by which a list says that it is not whole (`PAGE_FACTS` in `tools/envelope.rs`: the `next_*` cursors, `has_more`, `more` and `window_note`), at every level the selection passes through, also when it matches nothing there because the list is empty. Other signs of a cut, such as `*_truncated`, a `total`, or a field inside a list's rows, have to be selected. Roots differ per tool (the envelope key: `/sessions` on `list_sessions`, `/roster` on `get_workspace_roster`), so on any miss the result also carries `available_roots`: for each missed pointer, the deepest prefix that exists (`prefix`) and its child keys (`keys`; `["*"]` for a non-empty array). The hint is walked through the first element under each `*`, and costs bytes only on a miss. Omit `select` for the full result. `select` is caller-driven projection — it selects, it does not truncate — joining the existing `pointer` argument on the body tools as part of the same caller-driven-projection family.
 
 ## 5. Resources
 
@@ -564,7 +563,12 @@ How it works:
   push for that session's mail. Otherwise delivery is unchanged: Remote Control
   push-wake when a reply stream is open, next-request injection always.
 - A mike restart or outage only pauses the loop. It backs off to 10 s, logs once
-  per outage, and resumes when mike answers.
+  per outage, and resumes when mike answers. Every claim carries a `claim_id`,
+  which stays the same until an answer brought mail. A claim that got no answer is
+  so repeated under the same id, and mike answers it with the mail the first try
+  took (`mailbox.messages.channel_claim`) and any that came since. Mail that
+  arrived is not sent twice. If `mike-mcp` itself stops after a lost answer and
+  before a claim of it is answered, that mail is not sent again.
 
 Launchers: `cc` (`scripts/shell/cc.zsh`) and `mike spawn` add the flag by default,
 and `--no-channels` opts out. Claude Code shows a "Loading development channels"

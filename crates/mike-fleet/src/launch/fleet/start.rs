@@ -136,6 +136,7 @@ async fn prepare(
     }
     let mut def = FleetDefinition::from_value(&row.definition)?;
     resolve_repo_on_this_machine(persist, &row, &mut def).await?;
+    let paths = super::bundle::paths_for(&def.repo)?;
     let checkout = persist
         .fleet()
         .fleet_folder(&row)
@@ -160,7 +161,7 @@ async fn prepare(
         slug: row.slug.clone(),
         run_id,
         seats: control_seats(persist, &def, row.created_by).await,
-        paths: super::bundle::paths_for(&def.repo),
+        paths,
     };
     Ok((def, facts))
 }
