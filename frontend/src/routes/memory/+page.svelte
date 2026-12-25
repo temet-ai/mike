@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { History, HelpCircle } from '@lucide/svelte';
 	import { page } from '$app/state';
@@ -158,7 +158,11 @@
 	let decisionsTotal = $state(0);
 	let decisionsPage = $state(1);
 	let decisionsError = $state<string | null>(null);
-	let decisionsLoading = $state(false);
+	let decisionLoads = $state(0);
+	const decisionsLoading = $derived(decisionLoads > 0);
+	let pageRoot = $state<HTMLElement | null>(null);
+	/** Pixels kept free under the page, so that a shorter list does not move the filter form down the window. */
+	let roomBelow = $state(0);
 
 	let projectFilter = $state('');
 	let sessionFilter = $state('');
@@ -255,8 +259,6 @@
 		'Project, session, and file filters all require an exact match on the stored value — no partial, alias, or case-insensitive matching. Clear the filters, or pick a known project below.'
 	);
 
-	const decisionsKnown = $derived(!decisionsLoading && !decisionsError);
-
 	function filtersToQuery(filters: AppliedDecisionFilters) {
 		const query: {
 			project?: string;
@@ -274,9 +276,10 @@
 	// Counts the reads, so an answer that a later read overtook does not replace what that one shows.
 	let decisionReads = 0;
 
-	async function showDecisions(next: number): Promise<void> {
+	/** The list and the scope above it stay as they are until the answer replaces both. */
+	async function readDecisions(next: number, filters: AppliedDecisionFilters): Promise<void> {
 		const mine = ++decisionReads;
-		const query = filtersToQuery(appliedFilters);
+		const query = filtersToQuery(filters);
 		const read = await readListPage(
 			async (slice) => {
 				const answer = await getMemoryDecisions({ ...query, ...slice });
@@ -286,26 +289,38 @@
 			DECISIONS_PER_PAGE
 		);
 		if (mine !== decisionReads) return;
+		appliedFilters = filters;
 		decisionItems = read.items;
 		decisionsTotal = read.total;
 		decisionsPage = read.page;
 	}
 
+	function showDecisions(next: number): Promise<void> {
+		return readDecisions(next, appliedFilters);
+	}
+
 	async function loadDecisions(): Promise<void> {
-		decisionsLoading = true;
-		decisionsError = null;
-		appliedFilters = {
+		const filters: AppliedDecisionFilters = {
 			project: projectFilter,
 			session: sessionFilter,
 			file: fileFilter,
 			actionKind: actionKindFilter
 		};
+		decisionLoads += 1;
+		roomBelow = window.innerHeight;
 		try {
-			await showDecisions(1);
+			await readDecisions(1, filters);
+			decisionsError = null;
 		} catch (err) {
+			appliedFilters = filters;
 			decisionsError = err instanceof ApiError ? err.message : String(err);
 		} finally {
-			decisionsLoading = false;
+			decisionLoads -= 1;
+			await tick();
+			if (pageRoot) {
+				const pageEnd = pageRoot.getBoundingClientRect().bottom - roomBelow;
+				roomBelow = Math.max(0, window.innerHeight - pageEnd);
+			}
 		}
 	}
 
@@ -387,7 +402,7 @@
 	<title>Memory — mike</title>
 </svelte:head>
 
-<section class="mem-page">
+<section class="mem-page" bind:this={pageRoot} style:--room-below="{roomBelow}px">
 	<header class="mem-page__head">
 		<PageIntro title="Memory" level="h1">
 			What consolidation has done to your project's
@@ -445,7 +460,7 @@
 
 	<MemorySection
 		title="Decisions"
-		total={decisionsKnown ? decisionsTotal : 0}
+		total={decisionsError ? 0 : decisionsTotal}
 		page={decisionsPage}
 		perPage={DECISIONS_PER_PAGE}
 		onPage={showDecisions}
@@ -520,12 +535,14 @@
 				<button type="submit" class="mem-filter__apply">Apply</button>
 				<button type="button" class="mem-filter__clear" onclick={clearFilters}>Clear</button>
 			</div>
-			<FilterScopeStatus {scopeLabel} dirty={filtersDirty} />
+			<FilterScopeStatus
+				{scopeLabel}
+				dirty={filtersDirty || decisionsLoading}
+				dirtyMessage={decisionsLoading ? 'Loading…' : undefined}
+			/>
 		</form>
 
-		{#if decisionsLoading}
-			<div class="mem-status" role="status" aria-live="polite">Loading…</div>
-		{:else if decisionsError}
+		{#if decisionsError}
 			<LoadErrorBanner
 				title="Couldn't load the decision feed"
 				detail={decisionsError}
@@ -568,7 +585,7 @@
 				{/if}
 			</FilteredEmptyState>
 		{:else}
-			<ul class="mem-feed" role="list">
+			<ul class="mem-feed" role="list" aria-busy={decisionsLoading}>
 				{#each decisionItems as action (action.id)}
 					<li>
 						<DecisionActionCard
@@ -587,7 +604,7 @@
 
 <style>
 	.mem-page {
-		padding: 16px;
+		padding: 16px 16px calc(16px + var(--room-below));
 		display: flex;
 		flex-direction: column;
 		gap: 16px;
@@ -677,12 +694,6 @@
 	.mem-filter__clear:hover {
 		border-color: var(--cyan-border);
 		color: var(--text-1);
-	}
-
-	.mem-status {
-		font-size: var(--text-sm);
-		color: var(--text-2);
-		padding: var(--space-2) 0;
 	}
 
 	.mem-feed {

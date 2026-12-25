@@ -373,7 +373,21 @@
 		);
 	}
 
+	/** While set, an answer about decisions waits for it. */
+	let decisionsAnswer: Promise<void> | null = null;
+
+	/** Holds the next answers about decisions back until the function it returns is called. */
+	function holdDecisions(): () => void {
+		let release = (): void => {};
+		decisionsAnswer = new Promise((resolve) => (release = resolve));
+		return () => {
+			decisionsAnswer = null;
+			release();
+		};
+	}
+
 	function stubMemoryFetch(): void {
+		decisionsAnswer = null;
 		globalThis.fetch = (async (input: RequestInfo | URL) => {
 			const url =
 				typeof input === 'string'
@@ -383,6 +397,7 @@
 						: (input as Request).url;
 
 			if (url.includes('/api/memory/decisions')) {
+				await decisionsAnswer;
 				const search = new URL(url, 'http://localhost').searchParams;
 				const offset = Number(search.get('offset') ?? '0');
 				const limit = Number(search.get('limit') ?? '50');
@@ -615,6 +630,60 @@
 >
 	{#snippet template()}
 		<div class="h-[900px] w-[1100px] overflow-y-auto bg-[var(--surface-bg)]">
+			<Page data={buildData()} />
+		</div>
+	{/snippet}
+</Story>
+
+<Story
+	name="The filter form stays in place"
+	loaders={[
+		async () => {
+			stubMemoryFetch();
+			return {};
+		}
+	]}
+	parameters={{
+		sveltekit_experimental: {
+			state: { page: { url: new URL('http://localhost/memory'), params: {} } }
+		}
+	}}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		const window = canvas.getByTestId('window');
+		const apply = canvas.getByRole('button', { name: /^apply$/i });
+		const form = apply.closest('form')!;
+		const top = () => Math.round(form.getBoundingClientRect().top);
+		const shown = () => canvasElement.querySelectorAll('[data-action-id]').length;
+
+		window.scrollTop += top() - window.getBoundingClientRect().top - 80;
+		await expect(shown()).toBe(DECISIONS_PER_PAGE);
+		await userEvent.selectOptions(canvas.getByLabelText('Action'), 'promoted_to_daily');
+		let before = top();
+		let answer = holdDecisions();
+		await userEvent.click(apply);
+		await expect(await canvas.findByText('Loading…')).toBeVisible();
+		await expect(top()).toBe(before);
+		await expect(shown()).toBe(DECISIONS_PER_PAGE);
+		answer();
+		await waitFor(() => expect(shown()).toBe(1));
+		await expect(canvas.queryByText('Loading…')).toBeNull();
+		await expect(top()).toBe(before);
+
+		window.scrollTop = window.scrollHeight;
+		before = top();
+		answer = holdDecisions();
+		await userEvent.click(canvas.getByRole('button', { name: /^clear$/i }));
+		await expect(await canvas.findByText('Loading…')).toBeVisible();
+		await expect(top()).toBe(before);
+		await expect(shown()).toBe(1);
+		answer();
+		await waitFor(() => expect(shown()).toBe(DECISIONS_PER_PAGE));
+		await expect(top()).toBe(before);
+	}}
+>
+	{#snippet template()}
+		<div data-testid="window" class="h-dvh overflow-y-auto bg-[var(--surface-bg)]">
 			<Page data={buildData()} />
 		</div>
 	{/snippet}
