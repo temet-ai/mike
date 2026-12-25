@@ -3263,8 +3263,13 @@ workers: `session` (`lesson_worker/session_consolidation.rs`) and `nightly` (`le
 for one project each, `gc` (`lesson_worker/gc.rs`) and `upkeep` (`nightly.rs`) for the installation.
 Runs exist only to group and time; all meaning lives on
 `memory.consolidation_actions`, and there are deliberately no count columns here (totals are computed
-on read). A `session`, `nightly` or `gc` run is written in the transaction that changes its lessons
-(`store/persistence/consolidation_audit.rs`), so one without an action is not stored. An `upkeep` run
+on read). A `session` or `nightly` run is written in the transaction that changes its lessons
+(`store/persistence/consolidation_audit.rs`), so one without an action is not stored. A `gc` run is
+written the same way, and one that removed nothing is stored too, because its `started_at` says when
+expired lessons were last checked. Each finished `gc` pass deletes the earlier `gc` runs that completed
+without an action, so there is at most one such row, not one an hour. No pass of these three kinds
+commits a `running` row, so one that is found was left by an earlier mike that stopped. The next `gc`
+pass makes it `failed`, with the error `mike stopped before it finished`. An `upkeep` run
 writes no actions. It is inserted as `running` before its work and finished in the transaction of its
 effects (`store/persistence/upkeep_runs.rs`), so the run of a machine that died stays `running` and
 is resumed, and the unique `cutoff` allows one per nightly hour. A run still unfinished at the next

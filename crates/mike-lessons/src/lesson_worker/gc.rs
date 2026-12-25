@@ -7,22 +7,27 @@ pub async fn run_gc(persist: &PersistHandle) -> Result<bool, PersistError> {
     if !lessons.try_lock_upkeep(&mut tx).await? {
         return Ok(false);
     }
+    let abandoned = lessons.fail_abandoned_runs(&mut tx).await?;
     let run = lessons
         .start_consolidation_run(&mut tx, "gc", "schedule")
         .await?;
     let (archived, deleted) = lessons.gc_expired_lessons(&mut tx, run).await?;
-    if archived + deleted == 0 {
-        tx.rollback().await?;
-        return Ok(true);
-    }
     lessons
         .finish_consolidation_run(&mut tx, run, "completed", None)
         .await?;
+    lessons.delete_earlier_empty_gc_runs(&mut tx, run).await?;
     tx.commit().await?;
-    tracing::info!(
-        archived,
-        deleted,
-        "lesson_worker: expired lessons archived or deleted"
-    );
+    log_changes(abandoned, archived, deleted);
     Ok(true)
+}
+
+fn log_changes(abandoned: u64, archived: u64, deleted: u64) {
+    if abandoned + archived + deleted > 0 {
+        tracing::info!(
+            abandoned,
+            archived,
+            deleted,
+            "lesson_worker: expired lessons removed and abandoned runs closed"
+        );
+    }
 }

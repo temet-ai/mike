@@ -3,6 +3,8 @@ use sqlx::PgConnection;
 
 use super::PersistError;
 
+const ABANDONED: &str = "mike stopped before it finished";
+
 pub struct ConsolidationActionRecord {
     pub lesson_id: i64,
     pub lesson_text: String,
@@ -68,6 +70,46 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                 status,
                 error,
             )
+            .execute(conn)
+            .await?;
+            Ok(())
+        })
+        .await
+    }
+
+    pub async fn fail_abandoned_runs(self, conn: &mut PgConnection) -> Result<u64, PersistError> {
+        crate::metrics::time_db("fail_abandoned_runs", async move {
+            let closed = sqlx::query(
+                "UPDATE memory.consolidation_runs r
+                    SET status_id = failed.id, finished_at = now(), error = $1
+                   FROM memory.consolidation_run_statuses failed,
+                        memory.consolidation_run_statuses running
+                  WHERE failed.code = 'failed' AND running.code = 'running'
+                    AND r.cutoff IS NULL AND r.status_id = running.id",
+            )
+            .bind(ABANDONED)
+            .execute(conn)
+            .await?;
+            Ok(closed.rows_affected())
+        })
+        .await
+    }
+
+    pub async fn delete_earlier_empty_gc_runs(
+        self,
+        conn: &mut PgConnection,
+        latest: i64,
+    ) -> Result<(), PersistError> {
+        crate::metrics::time_db("delete_earlier_empty_gc_runs", async move {
+            sqlx::query(
+                "DELETE FROM memory.consolidation_runs r
+                  USING memory.consolidation_run_kinds k, memory.consolidation_run_statuses s
+                  WHERE k.code = 'gc' AND s.code = 'completed'
+                    AND r.run_kind_id = k.id AND r.status_id = s.id AND r.id < $1
+                    AND NOT EXISTS (SELECT 1 FROM memory.consolidation_actions a
+                                     WHERE a.run_id = r.id)",
+            )
+            .bind(latest)
             .execute(conn)
             .await?;
             Ok(())

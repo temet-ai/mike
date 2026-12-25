@@ -1,5 +1,7 @@
 pub mod archive;
 pub mod consolidation;
+#[cfg(test)]
+mod gc_tests;
 pub mod outcomes;
 pub mod relations;
 pub mod session_lessons;
