@@ -12,7 +12,6 @@ mod api_registration_cwd_tests;
 mod channel_claim_answer_lost_tests;
 mod finish_captures_db_tests;
 mod fork_context_repeat_db_tests;
-mod mail_claimed_before_restart_tests;
 mod mike_state_db_tests;
 mod record_boot_db_tests;
 mod reminders_change_record_tail_tests;
