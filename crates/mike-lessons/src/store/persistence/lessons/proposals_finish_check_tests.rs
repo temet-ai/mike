@@ -268,8 +268,11 @@ async fn waiting_finds_near_is_other_sessions_of_any_project_within_the_distance
     assert_eq!(waiting_near(&fx, of(&too_far)).await?, vec![]);
     let same_session = search(fx.project_id, found.session_id, &away);
     assert_eq!(waiting_near(&fx, same_session).await?, vec![]);
+    let after_the_find: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
+        .fetch_one(fx.handle.pool())
+        .await?;
     let too_late = FindSearch {
-        since: Utc::now(),
+        since: after_the_find,
         ..of(&away)
     };
     assert_eq!(waiting_near(&fx, too_late).await?, vec![]);
