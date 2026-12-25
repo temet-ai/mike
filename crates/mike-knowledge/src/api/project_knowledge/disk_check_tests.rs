@@ -141,13 +141,7 @@ async fn inspect_reads_a_skill_linked_from_elsewhere_in_its_checkout() -> anyhow
 async fn inspect_of_what_is_not_a_regular_file_is_unreadable() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
     let pipe = dir.path().join("CONFIGURATION.md");
-    rustix::fs::mknodat(
-        rustix::fs::CWD,
-        &pipe,
-        rustix::fs::FileType::Fifo,
-        rustix::fs::Mode::RUSR | rustix::fs::Mode::WUSR,
-        0,
-    )?;
+    crate::test_support::make_pipe(&pipe)?;
     let root = dir.path().to_string_lossy().into_owned();
     let recorded = hash("x");
     let document = indexed(&root, "x", &recorded);

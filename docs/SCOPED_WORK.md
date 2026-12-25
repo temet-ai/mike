@@ -2,7 +2,7 @@
 title: Scoped work and actor continuity
 status: draft
 created: 2026-12-12
-updated: 2026-12-22
+updated: 2026-12-25
 summary: Ownership, durable progress, admission and the extension contract for session, project and machine work.
 ---
 
@@ -406,8 +406,10 @@ judged afresh, because another project's sessions are given them.
 `GET /api/projects/{project}/state` shows the last review under `review`: the decisions, findings,
 verdicts waiting, every open question and the reviews that came with merged projects.
 `GET /api/state/project-reviews` lists the accepted versions since the last daily memory review, in
-pages of at most 10,000 characters, for `scripts/memory-review`. The figures for a period are in
-[project-work.sql](measurements/project-work.sql).
+pages of at most 10,000 characters, for `scripts/memory-review`. The figures for a period come from
+[project-work.sql](measurements/project-work.sql): it counts the times a seldom used lesson was given
+between `lo` and `hi`, and what became of all rewordings decided before `hi`. Its figures for the first
+seven days are in [project-work.md](measurements/project-work.md), beside the seven days before.
 
 ## Reading the progress of an actor
 
