@@ -111,6 +111,16 @@ export interface Paged<T> {
 	offset: number;
 }
 
+/** A page of runs. `next_nightly_at` is worked out on the machine's own clock; an older mike leaves it out. */
+export interface ConsolidationRunsPage extends Paged<ConsolidationRun> {
+	next_nightly_at?: string | null;
+}
+
+export interface LatestConsolidationRuns {
+	runs: ConsolidationRun[];
+	nextNightlyAt: string | null;
+}
+
 export interface ConsolidationRunsFilters {
 	kind?: RunKind;
 	status?: RunStatus;
@@ -144,27 +154,30 @@ function toQuery(params: Record<string, string | number | undefined>): string {
 
 export async function getConsolidationRuns(
 	filters: ConsolidationRunsFilters = {}
-): Promise<Paged<ConsolidationRun>> {
+): Promise<ConsolidationRunsPage> {
 	const path = `/api/memory/consolidation/runs${toQuery(filters)}`;
 	return cachedGet(path, async () => {
 		const res = await fetch(path, { headers: { accept: 'application/json' } });
 		if (!res.ok) {
 			throw new ApiError(`GET ${path} failed: ${res.status} ${res.statusText}`, res.status, path);
 		}
-		return (await res.json()) as Paged<ConsolidationRun>;
+		return (await res.json()) as ConsolidationRunsPage;
 	});
 }
 
 /**
- * The newest run of each kind in `RUN_STRIP_KINDS`, in that order. Each kind is asked for
- * separately, so a busy day of session runs cannot push the newest upkeep or expiry run out
- * of the answer. One failed request fails the whole call.
+ * The newest run of each kind in `RUN_STRIP_KINDS`, in that order, and when the nightly work is
+ * next due. Each kind is asked for separately, so a busy day of session runs cannot push the
+ * newest upkeep or expiry run out of the answer. One failed request fails the whole call.
  */
-export async function getLatestConsolidationRuns(): Promise<ConsolidationRun[]> {
+export async function getLatestConsolidationRuns(): Promise<LatestConsolidationRuns> {
 	const pages = await Promise.all(
 		RUN_STRIP_KINDS.map((kind) => getConsolidationRuns({ kind, limit: 1 }))
 	);
-	return pages.flatMap((page) => page.items);
+	return {
+		runs: pages.flatMap((page) => page.items),
+		nextNightlyAt: pages[0]?.next_nightly_at ?? null
+	};
 }
 
 export async function getConsolidationRun(

@@ -1,7 +1,7 @@
 pub mod action_record;
 pub mod cache_worker;
 pub mod consolidation_worker;
-mod cutoff;
+pub(crate) mod cutoff;
 pub mod gc;
 pub mod nightly;
 #[cfg(test)]

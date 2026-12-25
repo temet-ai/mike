@@ -37,6 +37,7 @@
 	import { getFleetProjects } from '$lib/fleet/api';
 	import type { FleetProjectSummary } from '$lib/fleet/types';
 	import { projectNames } from '$lib/projectNames.svelte';
+	import { onApiCacheUpdate } from '$lib/stores/cache/apiCache.svelte';
 	import type { MemoryPageData } from './+page';
 
 	const { data }: { data: MemoryPageData } = $props();
@@ -52,12 +53,13 @@
 	];
 
 	let runs = $state<ConsolidationRun[]>([]);
+	let nextNightlyAt = $state<string | null>(null);
 	let runsError = $state<string | null>(null);
 
 	async function retryRuns(): Promise<void> {
 		runsError = null;
 		try {
-			runs = await getLatestConsolidationRuns();
+			({ runs, nextNightlyAt } = await getLatestConsolidationRuns());
 		} catch (err) {
 			runsError = err instanceof ApiError ? err.message : String(err);
 		}
@@ -358,6 +360,7 @@
 
 	onMount(() => {
 		runs = data.runs ?? [];
+		nextNightlyAt = data.nextNightlyAt;
 		runsError = data.runsLoadError;
 		decisionItems = data.decisions?.items ?? [];
 		decisionsTotal = data.decisions?.total_count ?? 0;
@@ -376,10 +379,16 @@
 		if (urlSession) sessionFilter = urlSession;
 		if (urlProject || urlSession) void loadDecisions();
 
-		if (data.runsLoadError) void retryRuns();
 		if (data.relationsLoadError) void retryRelations();
 		if (data.lessonOutcomesLoadError) void retryOutcomes();
 		if (data.projectsLoadError) void retryProjects();
+
+		// A tab left open overnight loads yesterday's stored answer, whose next nightly time has passed.
+		// The fresh one arrives either before the page is drawn or later, as a cache update.
+		void retryRuns();
+		return onApiCacheUpdate('/api/memory/consolidation/runs', () => void retryRuns(), {
+			prefix: true
+		});
 	});
 </script>
 
@@ -411,7 +420,7 @@
 			onRetry={retryRuns}
 		/>
 	{:else}
-		<RunsStrip {runs} nightlyHourUtc={data.nightlyHourUtc} now={Date.now()} />
+		<RunsStrip {runs} {nextNightlyAt} now={Date.now()} />
 	{/if}
 
 	{#if relationsError}

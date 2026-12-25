@@ -8,11 +8,12 @@
 
 	interface Props {
 		runs: ConsolidationRun[];
-		nightlyHourUtc: number | null;
+		/** When the nightly work is next due, as the machine that runs it answered. */
+		nextNightlyAt: string | null;
 		now: number;
 	}
 
-	let { runs, nightlyHourUtc, now }: Props = $props();
+	let { runs, nextNightlyAt, now }: Props = $props();
 
 	const KIND_LABELS: Record<RunStripKind, string> = {
 		session: 'Last session run',
@@ -36,19 +37,6 @@
 		if (status === 'partial') return 'warning';
 		return 'muted';
 	}
-
-	const nextNightly = $derived.by((): Date | null => {
-		if (nightlyHourUtc === null) return null;
-		const today = new Date(now);
-		const at = Date.UTC(
-			today.getUTCFullYear(),
-			today.getUTCMonth(),
-			today.getUTCDate(),
-			nightlyHourUtc
-		);
-		// UTC has no daylight saving, so the next day is exactly 24 hours on.
-		return new Date(at <= now ? at + 24 * 60 * 60 * 1000 : at);
-	});
 </script>
 
 <div
@@ -75,15 +63,12 @@
 			</span>
 		</div>
 	{/each}
-	{#if nextNightly}
+	{#if nextNightlyAt}
 		<div class="rs-item">
 			<span class="rs-item__label">Next nightly (expected)</span>
 			<span class="rs-item__value">
-				<span
-					class="rs-item__when font-mono text-micro tabular-nums"
-					title={nextNightly.toISOString()}
-				>
-					{formatClockAbsolute(nextNightly.toISOString())}
+				<span class="rs-item__when font-mono text-micro tabular-nums" title={nextNightlyAt}>
+					{formatClockAbsolute(nextNightlyAt)}
 				</span>
 			</span>
 		</div>

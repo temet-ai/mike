@@ -3,6 +3,7 @@
 	import { within, expect } from 'storybook/test';
 	import RunsStrip from './RunsStrip.svelte';
 	import type { ConsolidationRun } from '$lib/api/memoryDecisions';
+	import { formatClockAbsolute } from '$lib/time';
 
 	const { Story } = defineMeta({
 		title: 'Memory/RunsStrip',
@@ -11,6 +12,7 @@
 	});
 
 	const NOW = new Date('2026-07-29T14:00:00Z').getTime();
+	const NEXT_NIGHTLY_AT = '2026-07-30T03:00:00+02:00';
 
 	const RUNS: ConsolidationRun[] = [
 		{
@@ -62,7 +64,7 @@
 
 <Story
 	name="Default"
-	args={{ runs: RUNS, nightlyHourUtc: 3, now: NOW }}
+	args={{ runs: RUNS, nextNightlyAt: NEXT_NIGHTLY_AT, now: NOW }}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await expect(canvas.getByText('Last session run')).toBeInTheDocument();
@@ -80,7 +82,10 @@
 		await expect(gcCell).toContainElement(gcBadge);
 		// The badge is as wide as its word, not as wide as its cell.
 		await expect(gcBadge.offsetWidth).toBeLessThan(gcCell.offsetWidth / 2);
-		await expect(canvas.getByText('Next nightly (expected)')).toBeInTheDocument();
+		const nextNightlyCell = canvas.getByText('Next nightly (expected)').parentElement!;
+		await expect(
+			within(nextNightlyCell).getByText(formatClockAbsolute(NEXT_NIGHTLY_AT))
+		).toBeInTheDocument();
 	}}
 >
 	{#snippet template(args)}

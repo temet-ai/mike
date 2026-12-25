@@ -27,6 +27,8 @@
 		tags: ['autodocs']
 	});
 
+	const NEXT_NIGHTLY_AT = '2026-07-30T03:00:00+02:00';
+
 	const RUNS: ConsolidationRun[] = [
 		{
 			id: 3,
@@ -301,7 +303,7 @@
 			lessonOutcomesLoadError: null,
 			projects: PROJECTS_ALL,
 			projectsLoadError: null,
-			nightlyHourUtc: 3
+			nextNightlyAt: NEXT_NIGHTLY_AT
 		};
 	}
 
@@ -349,7 +351,8 @@
 					items: filtered.slice(offset, offset + limit),
 					total_count: filtered.length,
 					limit,
-					offset
+					offset,
+					next_nightly_at: NEXT_NIGHTLY_AT
 				});
 			}
 			if (url.includes('/api/memory/relations/')) {

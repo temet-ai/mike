@@ -3,10 +3,13 @@ use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::Response;
+use chrono::{DateTime, Local, TimeZone};
 use serde::{Deserialize, Serialize};
 
 use super::{Paged, clamp_limit, clamp_offset, parse_session_filter};
 use crate::api::handlers::lesson_error;
+use crate::lesson_worker::cutoff::NightlyHour;
+use crate::lessons_settings::LessonWorkerConfig;
 use crate::state::AppState;
 use crate::store::persistence::consolidation_reads::{
     ConsolidationActionRow, ConsolidationDecisionsFilter, ConsolidationRunRow,
@@ -204,10 +207,26 @@ pub struct ConsolidationRunsListParams {
     pub offset: Option<i64>,
 }
 
+#[derive(Debug, Serialize)]
+pub struct ConsolidationRunsDto {
+    #[serde(flatten)]
+    pub page: Paged<ConsolidationRunDto>,
+    pub next_nightly_at: Option<String>,
+}
+
+fn next_nightly_at<Tz: TimeZone>(now: &DateTime<Tz>, hour: u8) -> Option<String> {
+    let next = NightlyHour::around(now, hour)?.next;
+    Some(
+        next.with_timezone(&now.timezone())
+            .fixed_offset()
+            .to_rfc3339(),
+    )
+}
+
 pub async fn list_consolidation_runs(
     State(state): State<AppState>,
     Query(params): Query<ConsolidationRunsListParams>,
-) -> Result<Json<Paged<ConsolidationRunDto>>, Response> {
+) -> Result<Json<ConsolidationRunsDto>, Response> {
     let Some(handle) = state.persist() else {
         return Err(persist_unavailable_response());
     };
@@ -230,11 +249,15 @@ pub async fn list_consolidation_runs(
             tracing::warn!(error = %e, "list_consolidation_runs: query failed");
             persist_error_response(e)
         })?;
-    Ok(Json(Paged {
-        items: rows.into_iter().map(ConsolidationRunDto::from).collect(),
-        total_count,
-        limit: filter.limit,
-        offset: filter.offset,
+    let worker = state.config().sections.get::<LessonWorkerConfig>();
+    Ok(Json(ConsolidationRunsDto {
+        page: Paged {
+            items: rows.into_iter().map(ConsolidationRunDto::from).collect(),
+            total_count,
+            limit: filter.limit,
+            offset: filter.offset,
+        },
+        next_nightly_at: next_nightly_at(&Local::now(), worker.nightly_consolidation_hour),
     }))
 }
 
@@ -361,4 +384,54 @@ pub async fn list_session_memory_actions(
     Ok(Json(
         rows.into_iter().map(ConsolidationActionDto::from).collect(),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::FixedOffset;
+
+    #[test]
+    fn next_nightly_is_the_hour_on_the_machines_own_clock() -> anyhow::Result<()> {
+        let two_hours_ahead =
+            FixedOffset::east_opt(2 * 3_600).ok_or_else(|| anyhow::anyhow!("no such offset"))?;
+        for (now, next) in [
+            ("2026-12-17T00:59:59Z", "2026-12-17T03:00:00+02:00"),
+            ("2026-12-17T01:00:00Z", "2026-12-18T03:00:00+02:00"),
+            ("2026-12-17T03:30:00Z", "2026-12-18T03:00:00+02:00"),
+            ("2026-12-17T22:30:00Z", "2026-12-18T03:00:00+02:00"),
+        ] {
+            let on_the_machine = DateTime::parse_from_rfc3339(now)?.with_timezone(&two_hours_ahead);
+            assert_eq!(
+                next_nightly_at(&on_the_machine, 3).as_deref(),
+                Some(next),
+                "{now}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn the_runs_answer_keeps_its_page_fields_beside_the_next_nightly_time() -> anyhow::Result<()> {
+        let answer = serde_json::to_value(ConsolidationRunsDto {
+            page: Paged {
+                items: Vec::new(),
+                total_count: 0,
+                limit: 1,
+                offset: 0,
+            },
+            next_nightly_at: Some("2026-12-18T03:00:00+02:00".to_owned()),
+        })?;
+        assert_eq!(
+            answer,
+            serde_json::json!({
+                "items": [],
+                "total_count": 0,
+                "limit": 1,
+                "offset": 0,
+                "next_nightly_at": "2026-12-18T03:00:00+02:00"
+            })
+        );
+        Ok(())
+    }
 }
