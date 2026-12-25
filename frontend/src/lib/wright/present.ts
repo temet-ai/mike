@@ -799,6 +799,14 @@ export function followupLine(f: WrightFollowup, limits: FollowupLimits | null = 
 	}
 }
 
+/** When Wright files the next issue: its daily cap, and the wait while its fixer has a full queue. */
+function filingRule({ daily_filed, daily_handoffs }: FollowupLimits): string {
+	const cap = `It files at most ${daily_filed} a day`;
+	if (daily_filed <= 0 || daily_handoffs <= 0) return `${cap}.`;
+	const queue = daily_handoffs === 1 ? 'an issue waits' : `${daily_handoffs} or more issues wait`;
+	return `${cap}, and none while ${queue} for a fixer.`;
+}
+
 /** The plain meaning of a state, for the badge's tooltip; the daily limits are named once known. */
 export function followupTooltip(
 	state: FollowupState,
@@ -807,7 +815,7 @@ export function followupTooltip(
 	switch (state) {
 		case 'open':
 			return `Wright wrote this down and has not opened an issue for it.${
-				limits === null ? '' : ` It files at most ${limits.daily_filed} a day.`
+				limits === null ? '' : ` ${filingRule(limits)}`
 			}`;
 		case 'filed':
 			return `Wright opened the issue and is waiting for a quiet machine to start a session on it.${

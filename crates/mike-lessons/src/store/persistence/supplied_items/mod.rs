@@ -19,6 +19,8 @@ pub use span::{SpanTurn, TOOL_LINE_BYTES, cut_bytes, tool_line};
 pub use topic_recall::TopicRecall;
 
 #[cfg(test)]
+mod compaction_tests;
+#[cfg(test)]
 mod context_tests;
 #[cfg(test)]
 mod repeat_tests;

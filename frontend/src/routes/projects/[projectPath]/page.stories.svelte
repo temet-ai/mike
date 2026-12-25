@@ -1,6 +1,10 @@
 <script module lang="ts">
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import { within, expect, userEvent, waitFor } from 'storybook/test';
+	import PageBesideNav, {
+		PAGE_VIEWPORT,
+		expectBesideNav
+	} from '../../sessions/__harness__/PageBesideNav.svelte';
 	import Page from './+page.svelte';
 	import type { FleetProjectWithCounts } from '$lib/fleet/types';
 	import { stubFetchJsonRouter, typed } from '$lib/test-support/storyFetchStubs';
@@ -10,6 +14,11 @@
 	import { timeSpentFromUrl } from '$lib/components/__fixtures__/timeSpent';
 	import { PROJECT_STATE } from '$lib/test-support/stateFixtures';
 	import type { ProjectState } from '$lib/api/state';
+	import type { ProjectEmbeddingGraph } from '$lib/api/embeddingGraph';
+	import type { LaunchRow } from '$lib/api/launches';
+	import type { ArchivedLesson } from '$lib/api/memoryDecisions';
+	import type { RecallProjectContextDto } from '$lib/types';
+	import { buildLaunchRow } from '$lib/components/__fixtures__/launch';
 	import 'augmented-ui/augmented-ui.min.css';
 
 	const STORY_PROJECT_PATH = '/Users/dev/temet-proxy';
@@ -29,6 +38,7 @@
 	const PROJECTS: FleetProjectWithCounts[] = [
 		{
 			project_path: STORY_PROJECT_PATH,
+			project_id: 12,
 			project_uuid: STORY_PROJECT_UUID,
 			session_count: 42,
 			request_count: 1380,
@@ -49,10 +59,47 @@
 		}
 	];
 
+	const SESSION_MAP: ProjectEmbeddingGraph = {
+		project_id: 12,
+		project_path: STORY_PROJECT_PATH,
+		centroid: { present: false, session_count: 0, embedded_at: null },
+		nodes: [],
+		edges: [],
+		sibling_projects: []
+	};
+	const LAUNCHES: LaunchRow[] = [
+		buildLaunchRow({
+			id: 88,
+			folder: STORY_PROJECT_PATH,
+			repo_root: STORY_PROJECT_PATH,
+			opened: true,
+			delivered: true,
+			confirmed: true,
+			result: 'success',
+			created_at: '2026-07-16T08:00:00Z',
+			opened_at: '2026-07-16T08:00:04Z'
+		})
+	];
+	const PROJECT_MEMORY: RecallProjectContextDto = {
+		project_path: STORY_PROJECT_PATH,
+		recent_corrected: [],
+		recent_shipped: [],
+		lessons: []
+	};
+
+	/** The panels that start closed, each with text it shows once open. */
+	const CLOSED_PANELS: [title: string, shows: string][] = [
+		['Session map', 'No embedded sessions for this project yet.'],
+		['Where the time went', 'Slowest commands'],
+		['Launches', 'herdr'],
+		['Project memory', 'No recorded lessons or turns for this project yet.']
+	];
+
 	const { Story } = defineMeta({
 		title: 'Routes/Projects/Detail',
 		component: Page,
-		tags: ['autodocs']
+		tags: ['autodocs'],
+		...PAGE_VIEWPORT
 	});
 </script>
 
@@ -60,7 +107,14 @@
 	name="Populated"
 	loaders={[
 		async () => {
+			// The page remembers which panels were opened; each run starts as a first visit.
+			localStorage.clear();
 			stubFetchJsonRouter((method, url, body) => {
+				if (url.includes('/embedding-graph')) return typed<ProjectEmbeddingGraph>(SESSION_MAP);
+				if (url.includes('/api/launches')) return typed<LaunchRow[]>(LAUNCHES);
+				if (url.includes('/api/recall/project-context'))
+					return typed<RecallProjectContextDto>(PROJECT_MEMORY);
+				if (url.includes('/api/lessons/archived')) return typed<ArchivedLesson[]>([]);
 				if (url.includes('/api/time_spent')) {
 					timeSpentUrls.push(url);
 					return typed<TimeSpentDto>(timeSpentFromUrl(url));
@@ -122,6 +176,7 @@
 	}}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
+		await expectBesideNav(canvasElement);
 
 		const path = await canvas.findByText(STORY_PROJECT_PATH, {
 			selector: '[data-slot="project-detail-path"]'
@@ -331,14 +386,27 @@
 			if (heading?.textContent !== 'temet-proxy') throw new Error('heading not reverted yet');
 		});
 
+		for (const [title, shows] of CLOSED_PANELS) {
+			const toggle = canvas.getByRole('button', { name: title });
+			const panel = toggle.closest<HTMLElement>('.dsc-card')!;
+			await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+			await userEvent.click(toggle);
+			await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+			await waitFor(() => expect(panel.textContent).toContain(shows));
+			await expect(within(panel).queryByRole('alert')).toBeNull();
+			await userEvent.click(toggle);
+			await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+		}
+		window.scrollTo(0, 0);
+
 		const back = canvasElement.querySelector('[data-slot="project-detail-back"]') as HTMLElement;
 		await expect(back).not.toBeNull();
 		await expect(back).toHaveAttribute('href', '/projects');
 	}}
 >
 	{#snippet template()}
-		<div class="h-[600px] w-[900px] overflow-hidden bg-[var(--surface-bg)]">
+		<PageBesideNav>
 			<Page />
-		</div>
+		</PageBesideNav>
 	{/snippet}
 </Story>

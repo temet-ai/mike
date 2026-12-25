@@ -46,7 +46,8 @@ function runsServer(input: RequestInfo | URL): Response {
 		items: matching.slice(offset, offset + limit),
 		total_count: matching.length,
 		limit,
-		offset
+		offset,
+		next_nightly_at: '2026-12-18T03:00:00+02:00'
 	});
 }
 
@@ -71,5 +72,6 @@ describe('memory page load', () => {
 		expect(runs.find((r) => r.kind === 'upkeep')?.id).toBe(UPKEEP.id);
 		expect(runs.find((r) => r.kind === 'gc')?.id).toBe(GC.id);
 		expect(runs.find((r) => r.kind === 'session')?.id).toBe(SESSIONS[SESSIONS.length - 1]!.id);
+		expect(data.nextNightlyAt).toBe('2026-12-18T03:00:00+02:00');
 	});
 });

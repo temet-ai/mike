@@ -112,6 +112,9 @@ pub(crate) fn log_tick(report: &TickReport) {
     if let Some(Handoff::NoQuietMachine(reasons)) = &report.handoff {
         log_no_quiet_machine(reasons);
     }
+    if let Some(held) = report.filed.as_ref().and_then(|filing| filing.held) {
+        tracing::debug!(?held, "wright follow-ups: no issue is filed now");
+    }
 }
 
 fn log_changes<F: std::fmt::Debug, W: std::fmt::Debug>(

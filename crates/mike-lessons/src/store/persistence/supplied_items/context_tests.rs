@@ -12,12 +12,12 @@ const STARTS: Placement = Placement {
     starts_context: true,
     continues: false,
 };
-const WHOLE: Placement = Placement {
+pub(super) const WHOLE: Placement = Placement {
     starts_context: false,
     continues: false,
 };
 
-fn tether(lesson_id: i64) -> [SuppliedLesson; 1] {
+pub(super) fn tether(lesson_id: i64) -> [SuppliedLesson; 1] {
     [SuppliedLesson {
         lesson_id,
         route: "tether",
@@ -28,7 +28,7 @@ fn tether(lesson_id: i64) -> [SuppliedLesson; 1] {
 }
 
 impl Fixture {
-    async fn context(&self, cause: &str, ago: Duration) -> anyhow::Result<()> {
+    pub(super) async fn context(&self, cause: &str, ago: Duration) -> anyhow::Result<()> {
         sqlx::query(
             "INSERT INTO state.session_contexts (session_id, began_at, cause, reported_by)
              SELECT s.id, clock_timestamp() - $2::interval, $3,
@@ -43,7 +43,7 @@ impl Fixture {
         Ok(())
     }
 
-    async fn rows(&self, kind: &str) -> anyhow::Result<i64> {
+    pub(super) async fn rows(&self, kind: &str) -> anyhow::Result<i64> {
         Ok(sqlx::query_scalar(
             "SELECT count(*) FROM memory.supplied_items i
                JOIN sessions.sessions s ON s.id = i.session_id
@@ -53,6 +53,14 @@ impl Fixture {
         .bind(kind)
         .fetch_one(self.handle.pool())
         .await?)
+    }
+
+    pub(super) async fn sent_now(&self, request: i64) -> anyhow::Result<()> {
+        sqlx::query("UPDATE requests.requests SET created_at = clock_timestamp() WHERE id = $1")
+            .bind(request)
+            .execute(self.handle.pool())
+            .await?;
+        Ok(())
     }
 
     async fn place(&self, request: i64, lesson: i64, placement: Placement) -> anyhow::Result<u64> {
@@ -76,6 +84,7 @@ async fn supplied_rows_one_per_context_for_client_routes() -> anyhow::Result<()>
         "a whole re-send is no new placement"
     );
     f.context("compacted", Duration::zero()).await?;
+    f.sent_now(r[2]).await?;
     assert_eq!(
         f.place(r[2], lesson, WHOLE).await?,
         1,
@@ -170,6 +179,7 @@ async fn outcome_counts_one_per_session_across_two_contexts() -> anyhow::Result<
     f.context("first", Duration::hours(2)).await?;
     f.place(r[0], lesson, WHOLE).await?;
     f.context("compacted", Duration::zero()).await?;
+    f.sent_now(r[1]).await?;
     f.place(r[1], lesson, WHOLE).await?;
     let items = f
         .handle

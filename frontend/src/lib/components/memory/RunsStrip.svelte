@@ -8,11 +8,12 @@
 
 	interface Props {
 		runs: ConsolidationRun[];
-		nightlyHourUtc: number | null;
+		/** When the nightly work is next due, as the machine that runs it answered. */
+		nextNightlyAt: string | null;
 		now: number;
 	}
 
-	let { runs, nightlyHourUtc, now }: Props = $props();
+	let { runs, nextNightlyAt, now }: Props = $props();
 
 	const KIND_LABELS: Record<RunStripKind, string> = {
 		session: 'Last session run',
@@ -36,19 +37,6 @@
 		if (status === 'partial') return 'warning';
 		return 'muted';
 	}
-
-	const nextNightly = $derived.by((): Date | null => {
-		if (nightlyHourUtc === null) return null;
-		const today = new Date(now);
-		const at = Date.UTC(
-			today.getUTCFullYear(),
-			today.getUTCMonth(),
-			today.getUTCDate(),
-			nightlyHourUtc
-		);
-		// UTC has no daylight saving, so the next day is exactly 24 hours on.
-		return new Date(at <= now ? at + 24 * 60 * 60 * 1000 : at);
-	});
 </script>
 
 <div
@@ -60,27 +48,28 @@
 	{#each stripItems as item (item.kind)}
 		<div class="rs-item">
 			<span class="rs-item__label">{item.label}</span>
-			{#if item.run}
-				<span class="badge-nx badge-{statusTone(item.run.status)}">{item.run.status}</span>
-				<span
-					class="rs-item__when font-mono text-micro tabular-nums"
-					title={formatClockAbsolute(item.run.started_at)}
-				>
-					{formatRelative(item.run.started_at, now)}
-				</span>
-			{:else}
-				<span class="rs-item__none">never run</span>
-			{/if}
+			<span class="rs-item__value">
+				{#if item.run}
+					<span class="badge-nx badge-{statusTone(item.run.status)}">{item.run.status}</span>
+					<span
+						class="rs-item__when font-mono text-micro tabular-nums"
+						title={formatClockAbsolute(item.run.started_at)}
+					>
+						{formatRelative(item.run.started_at, now)}
+					</span>
+				{:else}
+					<span class="rs-item__none">never run</span>
+				{/if}
+			</span>
 		</div>
 	{/each}
-	{#if nextNightly}
+	{#if nextNightlyAt}
 		<div class="rs-item">
 			<span class="rs-item__label">Next nightly (expected)</span>
-			<span
-				class="rs-item__when font-mono text-micro tabular-nums"
-				title={nextNightly.toISOString()}
-			>
-				{formatClockAbsolute(nextNightly.toISOString())}
+			<span class="rs-item__value">
+				<span class="rs-item__when font-mono text-micro tabular-nums" title={nextNightlyAt}>
+					{formatClockAbsolute(nextNightlyAt)}
+				</span>
 			</span>
 		</div>
 	{/if}
@@ -94,9 +83,9 @@
 		--aug-border-all: var(--hairline);
 		--aug-border-bg: var(--edge-line);
 		background: var(--edge-surface);
-		display: flex;
-		flex-wrap: wrap;
-		gap: var(--space-5);
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+		gap: var(--space-4) var(--space-5);
 		padding: var(--edge-pad, calc(var(--edge) + var(--space-1)));
 	}
 
@@ -104,7 +93,15 @@
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-1);
-		min-width: 140px;
+	}
+
+	/* As tall as a badge, so a cell without one keeps its text on the same line as the rest. */
+	.rs-item__value {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--space-2);
+		min-block-size: 18px;
 	}
 
 	.rs-item__label {

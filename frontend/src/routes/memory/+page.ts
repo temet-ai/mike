@@ -3,7 +3,6 @@ import { getLatestConsolidationRuns, getMemoryDecisions } from '$lib/api/memoryD
 import type { ConsolidationRun, ConsolidationAction, Paged } from '$lib/api/memoryDecisions';
 import { getLessonRelations, getLessonOutcomes } from '$lib/api/memoryFeedback';
 import type { LessonRelation, LessonOutcomeSummary } from '$lib/api/memoryFeedback';
-import { getSettings } from '$lib/api/settings';
 import { getFleetProjects } from '$lib/fleet/api';
 import type { FleetProjectSummary } from '$lib/fleet/types';
 
@@ -21,7 +20,7 @@ export interface MemoryPageData {
 	lessonOutcomesLoadError: string | null;
 	projects: FleetProjectSummary[] | null;
 	projectsLoadError: string | null;
-	nightlyHourUtc: number | null;
+	nextNightlyAt: string | null;
 }
 
 function errorMessage(reason: unknown): string {
@@ -29,23 +28,17 @@ function errorMessage(reason: unknown): string {
 }
 
 export const load: PageLoad = async (): Promise<MemoryPageData> => {
-	const [
-		runsResult,
-		decisionsResult,
-		relationsResult,
-		outcomesResult,
-		settingsResult,
-		projectsResult
-	] = await Promise.allSettled([
-		getLatestConsolidationRuns(),
-		getMemoryDecisions({ limit: DECISIONS_PAGE_SIZE }),
-		getLessonRelations({ limit: RELATIONS_PAGE_SIZE }),
-		getLessonOutcomes(),
-		getSettings(),
-		getFleetProjects()
-	]);
+	const [runsResult, decisionsResult, relationsResult, outcomesResult, projectsResult] =
+		await Promise.allSettled([
+			getLatestConsolidationRuns(),
+			getMemoryDecisions({ limit: DECISIONS_PAGE_SIZE }),
+			getLessonRelations({ limit: RELATIONS_PAGE_SIZE }),
+			getLessonOutcomes(),
+			getFleetProjects()
+		]);
 
-	const runs = runsResult.status === 'fulfilled' ? runsResult.value : null;
+	const runs = runsResult.status === 'fulfilled' ? runsResult.value.runs : null;
+	const nextNightlyAt = runsResult.status === 'fulfilled' ? runsResult.value.nextNightlyAt : null;
 	const runsLoadError = runsResult.status === 'rejected' ? errorMessage(runsResult.reason) : null;
 
 	const decisions = decisionsResult.status === 'fulfilled' ? decisionsResult.value : null;
@@ -64,14 +57,6 @@ export const load: PageLoad = async (): Promise<MemoryPageData> => {
 	const projectsLoadError =
 		projectsResult.status === 'rejected' ? errorMessage(projectsResult.reason) : null;
 
-	let nightlyHourUtc: number | null = null;
-	if (settingsResult.status === 'fulfilled') {
-		const setting = settingsResult.value.settings.find(
-			(s) => s.key === 'lesson_worker.nightly_consolidation_hour'
-		);
-		if (setting && typeof setting.value === 'number') nightlyHourUtc = setting.value;
-	}
-
 	return {
 		runs,
 		runsLoadError,
@@ -83,6 +68,6 @@ export const load: PageLoad = async (): Promise<MemoryPageData> => {
 		lessonOutcomesLoadError,
 		projects,
 		projectsLoadError,
-		nightlyHourUtc
+		nextNightlyAt
 	};
 };

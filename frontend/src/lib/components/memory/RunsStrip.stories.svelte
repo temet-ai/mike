@@ -3,6 +3,7 @@
 	import { within, expect } from 'storybook/test';
 	import RunsStrip from './RunsStrip.svelte';
 	import type { ConsolidationRun } from '$lib/api/memoryDecisions';
+	import { formatClockAbsolute } from '$lib/time';
 
 	const { Story } = defineMeta({
 		title: 'Memory/RunsStrip',
@@ -11,6 +12,24 @@
 	});
 
 	const NOW = new Date('2026-07-29T14:00:00Z').getTime();
+	const NEXT_NIGHTLY_AT = '2026-07-30T03:00:00+02:00';
+
+	function innerEdges(el: Element): { left: number; right: number } {
+		const box = el.getBoundingClientRect();
+		const style = getComputedStyle(el);
+		return {
+			left: box.left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft),
+			right: box.right - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight)
+		};
+	}
+
+	/** The width inside an element's padding that its text does not fill. */
+	function emptyWidthBeside(el: Element): number {
+		const text = document.createRange();
+		text.selectNodeContents(el);
+		const inner = innerEdges(el);
+		return inner.right - inner.left - text.getBoundingClientRect().width;
+	}
 
 	const RUNS: ConsolidationRun[] = [
 		{
@@ -62,7 +81,7 @@
 
 <Story
 	name="Default"
-	args={{ runs: RUNS, nightlyHourUtc: 3, now: NOW }}
+	args={{ runs: RUNS, nextNightlyAt: NEXT_NIGHTLY_AT, now: NOW }}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await expect(canvas.getByText('Last session run')).toBeInTheDocument();
@@ -75,8 +94,26 @@
 		await expect(canvas.queryByText('failed')).not.toBeInTheDocument();
 		await expect(canvas.getByText('Last GC pass')).toBeInTheDocument();
 		await expect(canvas.getAllByText('completed')).toHaveLength(2);
-		await expect(canvas.getByText('partial')).toBeInTheDocument();
-		await expect(canvas.getByText('Next nightly (expected)')).toBeInTheDocument();
+		const gcBadge = canvas.getByText('partial');
+		const gcCell = canvas.getByText('Last GC pass').parentElement!;
+		await expect(gcCell).toContainElement(gcBadge);
+		for (const badge of [...canvas.getAllByText('completed'), gcBadge]) {
+			await expect(Math.abs(emptyWidthBeside(badge))).toBeLessThan(1);
+		}
+		// The cells reach from one inner edge of the strip to the other.
+		const strip = canvas.getByLabelText('Consolidation run status');
+		const cells = [...strip.children].map((cell) => cell.getBoundingClientRect());
+		const inner = innerEdges(strip);
+		await expect(Math.abs(Math.min(...cells.map((cell) => cell.left)) - inner.left)).toBeLessThan(
+			1
+		);
+		await expect(Math.abs(Math.max(...cells.map((cell) => cell.right)) - inner.right)).toBeLessThan(
+			1
+		);
+		const nextNightlyCell = canvas.getByText('Next nightly (expected)').parentElement!;
+		await expect(
+			within(nextNightlyCell).getByText(formatClockAbsolute(NEXT_NIGHTLY_AT))
+		).toBeInTheDocument();
 	}}
 >
 	{#snippet template(args)}

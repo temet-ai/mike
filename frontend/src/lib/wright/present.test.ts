@@ -358,6 +358,17 @@ describe('follow-ups', () => {
 		expect(followupTooltip('filed', limits)).toContain('at most 2 a day');
 		expect(followupTooltip('open')).not.toContain('at most');
 	});
+
+	it('says an open follow-up waits while the fixer queue is full, unless either budget is zero', () => {
+		const open = (daily_handoffs: number, daily_filed = 3) =>
+			followupTooltip('open', followupLimitsFixture({ daily_filed, daily_handoffs }));
+		expect(open(2)).toMatch(
+			/ It files at most 3 a day, and none while 2 or more issues wait for a fixer\.$/
+		);
+		expect(open(1)).toMatch(/, and none while an issue waits for a fixer\.$/);
+		expect(open(0)).toMatch(/ It files at most 3 a day\.$/);
+		expect(open(2, 0)).toMatch(/ It files at most 0 a day\.$/);
+	});
 });
 
 describe('evidenceFigures', () => {

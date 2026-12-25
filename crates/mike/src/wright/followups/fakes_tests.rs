@@ -42,8 +42,13 @@ impl Cmd {
     }
 }
 
+enum Answer {
+    Same(CmdOutput),
+    Nth(fn(usize) -> CmdOutput),
+}
+
 pub(super) struct FakeRunner {
-    rules: Vec<(Program, String, CmdOutput)>,
+    rules: Vec<(Program, String, Answer)>,
     calls: Mutex<Vec<Cmd>>,
 }
 
@@ -56,7 +61,19 @@ impl FakeRunner {
     }
 
     pub(super) fn on(mut self, program: Program, needle: &str, out: CmdOutput) -> Self {
-        self.rules.push((program, needle.to_owned(), out));
+        self.rules
+            .push((program, needle.to_owned(), Answer::Same(out)));
+        self
+    }
+
+    pub(super) fn on_nth(
+        mut self,
+        program: Program,
+        needle: &str,
+        out: fn(usize) -> CmdOutput,
+    ) -> Self {
+        self.rules
+            .push((program, needle.to_owned(), Answer::Nth(out)));
         self
     }
 
@@ -92,7 +109,10 @@ impl CommandRunner for FakeRunner {
                     stdout: String::new(),
                     stderr: format!("the fake runner has no answer for {line}"),
                 },
-                |(_, _, out)| out.clone(),
+                |(program, needle, answer)| match answer {
+                    Answer::Same(out) => out.clone(),
+                    Answer::Nth(out) => out(self.called(*program, needle).len()),
+                },
             ))
     }
 }

@@ -22,6 +22,8 @@
 		sending: boolean;
 		sendError: string | null;
 		undo: Record<string, UndoStatus>;
+		/** The id of the row that shows a problem's cause, for the cause titles in the replies. */
+		causeRowId?: (problemId: number) => string;
 		/** Resolves with the stored message's id (or null) and whether it was stored. */
 		onSend: (text: string) => Promise<{ ok: boolean; id: number | null }>;
 		onUndoSteer: (message: WrightMessage) => void;
@@ -37,6 +39,7 @@
 		sending,
 		sendError,
 		undo,
+		causeRowId,
 		onSend,
 		onUndoSteer,
 		onRetry
@@ -148,6 +151,7 @@
 							message={m}
 							{undo}
 							undoDisabledReason={paired ? null : 'Pair this browser to undo'}
+							{causeRowId}
 							{onUndoSteer}
 						/>
 					{/each}

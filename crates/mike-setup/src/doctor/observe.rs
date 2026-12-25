@@ -5,7 +5,8 @@ use serde_json::Value;
 
 use super::observed::{
     BuildFacts, CapabilityFacts, ConfigFileFacts, ConnectionFacts, EmbeddingFacts, McpFacts,
-    ModelFacts, Observed, RerankFacts, ServiceFacts, ShellFacts, SidecarFacts, SpaFacts, ToolFacts,
+    ModFacts, ModelFacts, Observed, RerankFacts, ServiceFacts, ShellFacts, SidecarFacts, SpaFacts,
+    ToolFacts,
 };
 use crate::claude_code::{Locations, gather_status, locate_mcp_binary};
 use crate::config::ProxyConfig;
@@ -261,11 +262,20 @@ fn observe_claude_code() -> (McpFacts, ConnectionFacts) {
                     route: None,
                     function_name: None,
                     shells: Vec::new(),
+                    mods: ModFacts::default(),
                 },
             );
         }
     };
     let status = gather_status(&locations);
+    let listed = status.listed_mods.unwrap_or_default();
+    let mods = ModFacts {
+        listed: listed.len(),
+        missing: listed
+            .into_iter()
+            .filter(|dir| !std::path::Path::new(dir).is_dir())
+            .collect(),
+    };
     let shells = status
         .shells
         .iter()
@@ -283,6 +293,7 @@ fn observe_claude_code() -> (McpFacts, ConnectionFacts) {
             route: status.route,
             function_name: status.function_name,
             shells,
+            mods,
         },
     )
 }

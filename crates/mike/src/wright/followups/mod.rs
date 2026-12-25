@@ -34,6 +34,8 @@ mod handoff_tests;
 mod landed_tests;
 #[cfg(test)]
 mod parse_tests;
+#[cfg(test)]
+mod week_tests;
 
 use context::{FollowupContext, Here, gh_ready};
 use runner::{ProcessRunner, StepError};

@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH session AS (\n    SELECT s.id, coalesce(sent_in.began_at, '-infinity'::timestamptz) AS context_began_at\n      FROM sessions.sessions s\n      LEFT JOIN LATERAL (\n           SELECT c.began_at\n             FROM state.session_contexts c\n             JOIN requests.requests r ON r.id = $1 AND r.created_at >= c.began_at\n            WHERE c.session_id = s.id\n            ORDER BY c.began_at DESC, c.id DESC\n            LIMIT 1) sent_in ON true\n     WHERE s.session_uuid = $5\n)\nINSERT INTO memory.supplied_items\n       (session_id, request_id, item_kind, topic, route, chance, item_text)\nSELECT s.id, $1, 'topic', u.topic, u.route, 1.0, u.item_text\n  FROM UNNEST($2::text[], $3::text[], $4::text[]) AS u(topic, route, item_text)\n CROSS JOIN session s\n WHERE NOT EXISTS (\n       SELECT 1 FROM memory.supplied_items seen\n        WHERE seen.session_id = s.id\n          AND seen.item_kind = 'topic'\n          AND seen.topic = u.topic\n          AND seen.route = u.route\n          AND (seen.request_id = $1\n               OR (u.route <> 'proxy' AND NOT $6::bool\n                   AND seen.supplied_at >= s.context_began_at)))\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "TextArray",
+        "TextArray",
+        "TextArray",
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b61e10a83b5a6131843f0d6fe2bde78f24a3acd15b5e8a471c46d8b0b8bd481c"
+}

@@ -2,8 +2,11 @@
 	import { stubTimeSpentFetch } from '$lib/components/__fixtures__/timeSpent';
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import { expect, userEvent, waitFor, within } from 'storybook/test';
+	import { PAGE_VIEWPORT, expectBesideNav } from '../__harness__/PageBesideNav.svelte';
 	import SessionDetailRouteHarness from './__harness__/SessionDetailRouteHarness.svelte';
+	import { stubSessionPanelsFetch } from './__fixtures__/sessionPanels';
 	import type {
+		ModelTokenUsage,
 		OperatorTurnDto,
 		RequestSummary,
 		SessionDetail,
@@ -11,11 +14,15 @@
 		ToolUseDto,
 		ToolUsesResponse
 	} from '$lib/types';
+	import { ApiError } from '$lib/api';
+	import { stubSessionOverviewFetch } from '$lib/components/__fixtures__/bandBodies';
 	import {
-		stubBandBodyFetch,
-		stubSessionOverviewFetch
-	} from '$lib/components/__fixtures__/bandBodies';
-	import { buildMockDetailStore, buildMockSessionListStore } from '$lib/test-support';
+		buildMockDetailStore,
+		buildMockSessionListStore,
+		stubFetch404,
+		stubFetchError,
+		stubFetchPending
+	} from '$lib/test-support';
 	import { closeDrawer, shellState } from '$lib/stores/shellState.svelte';
 	import { createSessionFlowStore } from '$lib/session-flow/sessionFlowStore.svelte';
 	import { createSessionFlowLiveAdapter } from '$lib/session-flow/liveAdapter';
@@ -111,6 +118,35 @@
 			...overrides
 		};
 	}
+
+	const MODEL_USAGE: ModelTokenUsage[] = [
+		{
+			model: 'claude-opus-4-8',
+			response_count: 184,
+			input_tokens: 41_200,
+			output_tokens: 312_400,
+			cache_read_tokens: 38_600_000,
+			cache_write_tokens: 1_840_000
+		},
+		{
+			model: 'claude-sonnet-4-6',
+			response_count: 81,
+			input_tokens: 18_900,
+			output_tokens: 96_700,
+			cache_read_tokens: 9_120_000,
+			cache_write_tokens: 604_000
+		},
+		{
+			model: 'claude-haiku-4-5',
+			response_count: 14,
+			input_tokens: 6_300,
+			output_tokens: 2_100,
+			cache_read_tokens: 0,
+			cache_write_tokens: 0
+		}
+	];
+	const tokens = (key: Exclude<keyof ModelTokenUsage, 'model'>): number =>
+		MODEL_USAGE.reduce((sum, row) => sum + row[key], 0);
 
 	const DEFAULT_REQUESTS: RequestSummary[] = [
 		buildRequest({
@@ -319,6 +355,18 @@
 								kind: 'session',
 								session_id: sessionId,
 								label: 'Reorganize settings nav and routes'
+							}),
+							flowActor('dispatch-234', {
+								kind: 'unresolved_dispatch',
+								session_id: sessionId,
+								label: 'frontend-developer',
+								producer_id: null
+							}),
+							flowActor('worker-234', {
+								session_id: sessionId,
+								label: 'frontend-developer',
+								producer_id: 'worker-234',
+								parent_actor_id: 'dispatch-234'
 							})
 						]
 					: [],
@@ -335,6 +383,36 @@
 									request_id: '201',
 									detail_href: '/api/requests/201'
 								}
+							}),
+							flowActivity('dispatches:234:started', {
+								kind: 'dispatches',
+								actor_id: 'dispatch-234',
+								occurred_at: flowTime(5000),
+								ended_at: flowTime(18000),
+								source: {
+									table: 'agent_dispatches',
+									row_id: '234',
+									session_id: sessionId,
+									request_id: '234',
+									detail_href: null
+								},
+								metadata: {
+									...flowActivity().metadata,
+									agent_name: 'frontend-developer',
+									dispatch_description: 'Build WorkerCard component + story'
+								}
+							}),
+							flowActivity('requests:234:started', {
+								actor_id: 'worker-234',
+								occurred_at: flowTime(6000),
+								ended_at: flowTime(18000),
+								source: {
+									table: 'requests',
+									row_id: '234',
+									session_id: sessionId,
+									request_id: '234',
+									detail_href: '/api/requests/234'
+								}
 							})
 						]
 					: [],
@@ -346,13 +424,56 @@
 		};
 	}
 
+	const emptyFlowPage: FetchSessionFlowPage = async ({ sessionId, component }) => ({
+		version: 1,
+		session_id: sessionId,
+		availability: {
+			eligible: { capture_version: 1, admitted_at: flowTime(0), producer: 'claude_code' }
+		},
+		actors: [],
+		activities: [],
+		relationships: [],
+		coverage: flowCoverage({ component, exhausted: true }),
+		next_cursor: null
+	});
+
+	function failedFlowPage(message: string, status: number): FetchSessionFlowPage {
+		return async ({ sessionId }) => {
+			throw new ApiError(message, status, `/api/sessions/${sessionId}/flow`);
+		};
+	}
+
+	/** A session with its requests, answered the way the inspect API answers the whole page. */
+	function stubSession(requests: RequestSummary[], summary: SessionSummary): void {
+		const turns = requests.length > 0 ? DEFAULT_OPERATOR_TURNS : [];
+		stubSessionOverviewFetch({
+			sessionId: STORY_SESSION_ID,
+			requests,
+			kickoffRequestId: DEFAULT_REQUESTS[0]!.id,
+			kickoffUserPrompt: KICKOFF_PROMPT,
+			summary,
+			toolUses:
+				requests.length > 0
+					? buildSettingsToolUses(STORY_SESSION_ID)
+					: { session_id: STORY_SESSION_ID, total_count: 0, offset: 0, limit: 1000, rows: [] },
+			operatorTurns: turns
+		});
+		stubTimeSpentFetch();
+		stubSessionPanelsFetch(STORY_SESSION_ID);
+		// The page remembers which panels were opened; each run starts as a first visit.
+		localStorage.clear();
+	}
+
 	const PINNED_DETAIL = buildDetail(DEFAULT_REQUESTS, {
 		summary: buildSummary({ pinned: true, request_count: 279 }),
 		total_requests: 279
 	});
 
+	const SLOW_PAGE = { timeout: 5000 };
 	const SCALE_WORKER_COUNT = 32;
 	const scaleRecoveryRecovered = { current: false };
+	/** The recovered answer waits for this, so the story can see the page load. */
+	let recoveredAnswer = Promise.resolve();
 
 	function buildScaleWorkers(
 		sessionId: string,
@@ -384,6 +505,7 @@
 
 	function buildScaleRecoveryFlowFetchPage(sessionId: string): FetchSessionFlowPage {
 		return async ({ component }) => {
+			if (scaleRecoveryRecovered.current) await recoveredAnswer;
 			const primary = component === 'requests';
 			const workerCount = scaleRecoveryRecovered.current
 				? SCALE_WORKER_COUNT + 1
@@ -418,10 +540,29 @@
 		fetchPage: buildScaleRecoveryFlowFetchPage(STORY_SESSION_ID)
 	});
 
+	/** The panels under the overview, in the page's order, each with text it shows once open. */
+	const PANELS: [title: string, shows: string][] = [
+		['Session controls', 'Agent-lane guard'],
+		['Where the time went', 'Slowest commands'],
+		['Flagged responses 0 findings', 'No findings for this session.'],
+		['Tool uses', 'crates/mike-base/src/settings/mod.rs'],
+		['Code findings', 'scripts/deploy-proxy.sh'],
+		['Memory actions', 'No memory actions recorded for this session yet.'],
+		['Lessons touching this session', 'Compose a settings page from SettingsPage'],
+		['Prompt cache', 'Session id reminder'],
+		['What the session holds now', '#3902'],
+		['What mike delivered', 'frontend-review'],
+		['Claude Code steps and captured requests', 'Every step matched a captured request.'],
+		['Related sessions', 'This session has no embedding yet'],
+		['Launch', 'herdr'],
+		['Mailbox', 'WorkerCard is ready for the workers page']
+	];
+
 	const { Story } = defineMeta({
 		title: 'Routes/Sessions/Detail',
 		component: SessionDetailRouteHarness,
 		tags: ['autodocs'],
+		...PAGE_VIEWPORT,
 		argTypes: {
 			detailStore: { control: false },
 			sessionStore: { control: false }
@@ -439,7 +580,19 @@
 					launcher: 'temet_work',
 					launched_for: { issue: 'temet-ai/mike#629', stage: 'review', role: 'reviewer' }
 				}),
-				total_requests: 279
+				total_requests: 279,
+				model_breakdown: MODEL_USAGE.map(({ model, response_count }) => ({
+					model,
+					count: response_count
+				})),
+				token_usage: {
+					input_tokens: tokens('input_tokens'),
+					output_tokens: tokens('output_tokens'),
+					cache_read_tokens: tokens('cache_read_tokens'),
+					cache_write_tokens: tokens('cache_write_tokens'),
+					response_count: tokens('response_count'),
+					by_model: MODEL_USAGE
+				}
 			}),
 			hasOlder: true,
 			operatorTurns: DEFAULT_OPERATOR_TURNS
@@ -451,16 +604,7 @@
 	}}
 	loaders={[
 		async () => {
-			stubSessionOverviewFetch({
-				sessionId: STORY_SESSION_ID,
-				requests: DEFAULT_REQUESTS,
-				kickoffRequestId: DEFAULT_REQUESTS[0]!.id,
-				kickoffUserPrompt: KICKOFF_PROMPT,
-				summary: buildSummary({ request_count: 279 }),
-				toolUses: buildSettingsToolUses(STORY_SESSION_ID),
-				operatorTurns: DEFAULT_OPERATOR_TURNS
-			});
-			stubTimeSpentFetch();
+			stubSession(DEFAULT_REQUESTS, buildSummary({ request_count: 279 }));
 			return {};
 		}
 	]}
@@ -476,6 +620,7 @@
 	}}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
+		await expectBesideNav(canvasElement);
 		await expect(canvas.getByRole('heading', { name: 'Requests' })).toBeVisible();
 		await expect(
 			canvasElement.querySelector('[data-slot="session-origin"]')?.textContent?.replace(/\s+/g, ' ')
@@ -485,9 +630,22 @@
 				'108 h model · 116 h 12 min waiting'
 			)
 		);
-		await expect(
-			canvas.getByText('Session Flow loads once this section scrolls into view.')
-		).toBeInTheDocument();
+
+		const list = canvasElement.querySelector<HTMLElement>('[data-slot="session-mechanisms"]')!;
+		for (const [title, shows] of PANELS) {
+			const toggle = await within(list).findByRole('button', { name: title });
+			const panel = toggle.closest<HTMLElement>('.dsc-card, .sab-wrapper')!;
+			// Prompt cache opens by itself when the session has breaks; every other panel starts closed.
+			const startsOpen = title === 'Prompt cache';
+			await expect(toggle).toHaveAttribute('aria-expanded', String(startsOpen));
+			if (startsOpen) await userEvent.click(toggle);
+			await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+			await userEvent.click(toggle);
+			await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+			await waitFor(() => expect(panel.textContent).toContain(shows));
+			await expect(within(panel).queryByRole('alert')).toBeNull();
+			if (!startsOpen) await userEvent.click(toggle);
+		}
 
 		const turn201 = canvasElement.querySelector('[data-band-id="201"]');
 		if (!turn201) throw new Error('Turn card for the kickoff request (201) did not render');
@@ -514,14 +672,13 @@
 		await waitFor(() =>
 			expect(within(document.body).queryByRole('dialog')).not.toBeInTheDocument()
 		);
+
+		// Leave the page as it opens: every turn listed, from the top.
+		await userEvent.click(canvas.getByRole('button', { name: 'Show all requests' }));
+		await expect(canvas.queryByText(/Couldn't load|could not be loaded/)).toBeNull();
+		window.scrollTo(0, 0);
 	}}
->
-	{#snippet template(args)}
-		<div class="w-[900px] h-[700px] bg-[var(--surface-bg)] overflow-hidden">
-			<SessionDetailRouteHarness {...args} />
-		</div>
-	{/snippet}
-</Story>
+/>
 
 <Story
 	name="Empty"
@@ -529,11 +686,12 @@
 		detailStore: buildMockDetailStore({ detail: buildDetail([]) }),
 		sessionStore: buildMockSessionListStore({
 			sessions: [buildSummary({ pinned: false, title: null })]
-		})
+		}),
+		flowStore: createSessionFlowStore({ fetchPage: emptyFlowPage })
 	}}
 	loaders={[
 		async () => {
-			stubBandBodyFetch();
+			stubSession([], buildSummary({ request_count: 0 }));
 			return {};
 		}
 	]}
@@ -547,13 +705,7 @@
 			}
 		}
 	}}
->
-	{#snippet template(args)}
-		<div class="w-[900px] h-[700px] bg-[var(--surface-bg)] overflow-hidden">
-			<SessionDetailRouteHarness {...args} />
-		</div>
-	{/snippet}
-</Story>
+/>
 
 <Story
 	name="Loading"
@@ -561,8 +713,15 @@
 		detailStore: buildMockDetailStore({ detail: null, loading: true }),
 		sessionStore: buildMockSessionListStore({
 			sessions: [buildSummary({ pinned: false, title: null })]
-		})
+		}),
+		flowStore: createSessionFlowStore({ fetchPage: () => new Promise(() => {}) })
 	}}
+	loaders={[
+		async () => {
+			stubFetchPending();
+			return {};
+		}
+	]}
 	parameters={{
 		sveltekit_experimental: {
 			state: {
@@ -573,13 +732,7 @@
 			}
 		}
 	}}
->
-	{#snippet template(args)}
-		<div class="w-[900px] h-[700px] bg-[var(--surface-bg)] overflow-hidden">
-			<SessionDetailRouteHarness {...args} />
-		</div>
-	{/snippet}
-</Story>
+/>
 
 <Story
 	name="Error"
@@ -590,63 +743,12 @@
 		}),
 		sessionStore: buildMockSessionListStore({
 			sessions: [buildSummary({ pinned: false, title: null })]
-		})
-	}}
-	parameters={{
-		sveltekit_experimental: {
-			state: {
-				page: {
-					url: new URL(`http://localhost/sessions/${STORY_SESSION_ID}`),
-					params: { sessionId: STORY_SESSION_ID }
-				}
-			}
-		}
-	}}
->
-	{#snippet template(args)}
-		<div class="w-[900px] h-[700px] bg-[var(--surface-bg)] overflow-hidden">
-			<SessionDetailRouteHarness {...args} />
-		</div>
-	{/snippet}
-</Story>
-
-<Story
-	name="NotFound"
-	args={{
-		detailStore: buildMockDetailStore({ detail: null, notFound: true }),
-		sessionStore: buildMockSessionListStore({
-			sessions: [buildSummary({ pinned: false, title: null })]
-		})
-	}}
-	parameters={{
-		sveltekit_experimental: {
-			state: {
-				page: {
-					url: new URL(`http://localhost/sessions/${STORY_SESSION_ID}`),
-					params: { sessionId: STORY_SESSION_ID }
-				}
-			}
-		}
-	}}
->
-	{#snippet template(args)}
-		<div class="w-[900px] h-[700px] bg-[var(--surface-bg)] overflow-hidden">
-			<SessionDetailRouteHarness {...args} />
-		</div>
-	{/snippet}
-</Story>
-
-<Story
-	name="Pinned"
-	args={{
-		detailStore: buildMockDetailStore({ detail: PINNED_DETAIL }),
-		sessionStore: buildMockSessionListStore({
-			sessions: [buildSummary({ pinned: true, title: 'Auth module test suite' })]
-		})
+		}),
+		flowStore: createSessionFlowStore({ fetchPage: failedFlowPage('connection refused', 503) })
 	}}
 	loaders={[
 		async () => {
-			stubBandBodyFetch();
+			stubFetchError('connection refused');
 			return {};
 		}
 	]}
@@ -660,13 +762,63 @@
 			}
 		}
 	}}
->
-	{#snippet template(args)}
-		<div class="w-[900px] h-[700px] bg-[var(--surface-bg)] overflow-hidden">
-			<SessionDetailRouteHarness {...args} />
-		</div>
-	{/snippet}
-</Story>
+/>
+
+<Story
+	name="NotFound"
+	args={{
+		detailStore: buildMockDetailStore({ detail: null, notFound: true }),
+		sessionStore: buildMockSessionListStore({
+			sessions: [buildSummary({ pinned: false, title: null })]
+		}),
+		flowStore: createSessionFlowStore({
+			fetchPage: failedFlowPage('Flow request failed (404)', 404)
+		})
+	}}
+	loaders={[
+		async () => {
+			stubFetch404();
+			return {};
+		}
+	]}
+	parameters={{
+		sveltekit_experimental: {
+			state: {
+				page: {
+					url: new URL(`http://localhost/sessions/${STORY_SESSION_ID}`),
+					params: { sessionId: STORY_SESSION_ID }
+				}
+			}
+		}
+	}}
+/>
+
+<Story
+	name="Pinned"
+	args={{
+		detailStore: buildMockDetailStore({ detail: PINNED_DETAIL }),
+		sessionStore: buildMockSessionListStore({
+			sessions: [buildSummary({ pinned: true, title: 'Auth module test suite' })]
+		}),
+		flowStore: createSessionFlowStore({ fetchPage: buildFlowFetchPage(STORY_SESSION_ID) })
+	}}
+	loaders={[
+		async () => {
+			stubSession(DEFAULT_REQUESTS, buildSummary({ request_count: 279 }));
+			return {};
+		}
+	]}
+	parameters={{
+		sveltekit_experimental: {
+			state: {
+				page: {
+					url: new URL(`http://localhost/sessions/${STORY_SESSION_ID}`),
+					params: { sessionId: STORY_SESSION_ID }
+				}
+			}
+		}
+	}}
+/>
 
 <Story
 	name="FlowScaleRecovery"
@@ -687,15 +839,7 @@
 		async () => {
 			scaleRecoveryRecovered.current = false;
 			scaleRecoveryFlowStore.deactivate();
-			stubSessionOverviewFetch({
-				sessionId: STORY_SESSION_ID,
-				requests: DEFAULT_REQUESTS,
-				kickoffRequestId: DEFAULT_REQUESTS[0]!.id,
-				kickoffUserPrompt: KICKOFF_PROMPT,
-				summary: buildSummary({ request_count: DEFAULT_REQUESTS.length }),
-				toolUses: buildSettingsToolUses(STORY_SESSION_ID),
-				operatorTurns: DEFAULT_OPERATOR_TURNS
-			});
+			stubSession(DEFAULT_REQUESTS, buildSummary({ request_count: DEFAULT_REQUESTS.length }));
 			return {};
 		}
 	]}
@@ -711,12 +855,15 @@
 	}}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await waitFor(() => expect(canvas.getByText('Session flow')).toBeInTheDocument());
+		// The whole page draws before the flow does, which takes over a second on a slow machine.
+		await waitFor(() => expect(canvas.getByText('Session flow')).toBeInTheDocument(), SLOW_PAGE);
 
-		await waitFor(() =>
-			expect(canvas.getAllByRole('button', { name: /^Inspect Worker \d+/ })).toHaveLength(
-				SCALE_WORKER_COUNT
-			)
+		await waitFor(
+			() =>
+				expect(canvas.getAllByRole('button', { name: /^Inspect Worker \d+/ })).toHaveLength(
+					SCALE_WORKER_COUNT
+				),
+			SLOW_PAGE
 		);
 		await expect(canvas.queryByRole('alert')).not.toBeInTheDocument();
 
@@ -731,27 +878,29 @@
 		adapter.observeConnectionState(stream.state);
 		await expect(canvas.getByText('Loading flow data…')).not.toBeVisible();
 
+		let answer = (): void => {};
+		recoveredAnswer = new Promise((resolve) => (answer = resolve));
 		scaleRecoveryRecovered.current = true;
 		stream.state = 'connected';
 		adapter.observeConnectionState(stream.state);
 
-		await waitFor(() => expect(canvas.getByText('Loading flow data…')).toBeVisible());
-		await waitFor(() =>
-			expect(canvas.getAllByRole('button', { name: /^Inspect Worker \d+/ })).toHaveLength(
-				SCALE_WORKER_COUNT + 1
-			)
+		await waitFor(() => expect(canvas.getByText('Loading flow data…')).toBeVisible(), SLOW_PAGE);
+		answer();
+		await waitFor(
+			() =>
+				expect(canvas.getAllByRole('button', { name: /^Inspect Worker \d+/ })).toHaveLength(
+					SCALE_WORKER_COUNT + 1
+				),
+			SLOW_PAGE
 		);
-		await waitFor(() => expect(canvas.getByText('Loading flow data…')).not.toBeVisible());
+		await waitFor(
+			() => expect(canvas.getByText('Loading flow data…')).not.toBeVisible(),
+			SLOW_PAGE
+		);
 		await expect(canvas.queryByText(/partly loaded/i)).not.toBeInTheDocument();
 		await expect(canvas.queryByRole('alert')).not.toBeInTheDocument();
 
 		adapter.dispose();
 		stream.disconnect();
 	}}
->
-	{#snippet template(args)}
-		<div class="w-[900px] h-[700px] bg-[var(--surface-bg)] overflow-hidden">
-			<SessionDetailRouteHarness {...args} />
-		</div>
-	{/snippet}
-</Story>
+/>

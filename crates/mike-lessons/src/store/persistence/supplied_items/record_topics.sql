@@ -1,7 +1,13 @@
 WITH session AS (
-    SELECT s.id, coalesce(c.began_at, '-infinity'::timestamptz) AS context_began_at
+    SELECT s.id, coalesce(sent_in.began_at, '-infinity'::timestamptz) AS context_began_at
       FROM sessions.sessions s
-      LEFT JOIN LATERAL state.current_context(s.id) c ON true
+      LEFT JOIN LATERAL (
+           SELECT c.began_at
+             FROM state.session_contexts c
+             JOIN requests.requests r ON r.id = $1 AND r.created_at >= c.began_at
+            WHERE c.session_id = s.id
+            ORDER BY c.began_at DESC, c.id DESC
+            LIMIT 1) sent_in ON true
      WHERE s.session_uuid = $5
 )
 INSERT INTO memory.supplied_items

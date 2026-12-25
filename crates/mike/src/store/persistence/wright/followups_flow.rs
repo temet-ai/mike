@@ -72,6 +72,7 @@ impl Default for KeptLimits {
 
 const TO_FILE: &str = include_str!("sql/followups/to_file.sql");
 const FILED_TODAY: &str = include_str!("sql/followups/filed_today.sql");
+const WAITING_FOR_FIXER: &str = include_str!("sql/followups/waiting_for_fixer.sql");
 const MARK_FILED: &str = include_str!("sql/followups/mark_filed.sql");
 const NEXT_HANDOFF: &str = include_str!("sql/followups/next_handoff.sql");
 const HANDOFFS_TODAY: &str = include_str!("sql/followups/handoffs_today.sql");
@@ -178,6 +179,12 @@ impl crate::store::persistence::web_repo::WebDb<'_> {
 
     pub(crate) async fn wright_followups_filed_today(self) -> Result<i64, PersistError> {
         Ok(sqlx::query_scalar(FILED_TODAY)
+            .fetch_one(self.pool())
+            .await?)
+    }
+
+    pub(crate) async fn wright_followups_waiting_for_fixer(self) -> Result<i64, PersistError> {
+        Ok(sqlx::query_scalar(WAITING_FOR_FIXER)
             .fetch_one(self.pool())
             .await?)
     }

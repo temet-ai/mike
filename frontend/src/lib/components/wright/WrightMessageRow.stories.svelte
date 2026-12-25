@@ -43,10 +43,14 @@
 	name="Markdown body"
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
+		const title = canvas.getByRole('link', { name: 'Cause: find_text was sent the wrong name.' });
+		await expect(title).toHaveAttribute('href', '#cause-18');
+		await expect(title.closest('strong')).not.toBeNull();
+		await expect(title.closest('p')).toHaveTextContent(/wrong name\. needle is what it takes\.$/);
+		// A reply that links no problem has nothing to open: its title stays bold text.
 		await expect(canvas.getByText('Cause: the callers sent the wrong name.').tagName).toBe(
 			'STRONG'
 		);
-		await expect(canvas.getByText('find_text').tagName).toBe('CODE');
 		await expect(canvasElement.textContent).not.toContain('**');
 	}}
 >
@@ -56,6 +60,17 @@
 		>
 			<WrightMessageRow
 				message={messageFixture({
+					author: 'wright',
+					body: 'I read the three failures.\n\n**Cause: `find_text` was sent the wrong name.** `needle` is what it takes.\n\n- request 765231 sent `query`',
+					links: [{ kind: 'problem', id: 703 }]
+				})}
+				undo={{}}
+				causeRowId={(problemId) => (problemId === 703 ? 'cause-18' : `problem-${problemId}`)}
+				{onUndoSteer}
+			/>
+			<WrightMessageRow
+				message={messageFixture({
+					id: 2,
 					author: 'wright',
 					body: '**Cause: the callers sent the wrong name.** `find_text` renames it.'
 				})}
