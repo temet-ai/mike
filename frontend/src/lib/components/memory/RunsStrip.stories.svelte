@@ -75,7 +75,11 @@
 		await expect(canvas.queryByText('failed')).not.toBeInTheDocument();
 		await expect(canvas.getByText('Last GC pass')).toBeInTheDocument();
 		await expect(canvas.getAllByText('completed')).toHaveLength(2);
-		await expect(canvas.getByText('partial')).toBeInTheDocument();
+		const gcBadge = canvas.getByText('partial');
+		const gcCell = canvas.getByText('Last GC pass').parentElement!;
+		await expect(gcCell).toContainElement(gcBadge);
+		// The badge is as wide as its word, not as wide as its cell.
+		await expect(gcBadge.offsetWidth).toBeLessThan(gcCell.offsetWidth / 2);
 		await expect(canvas.getByText('Next nightly (expected)')).toBeInTheDocument();
 	}}
 >
