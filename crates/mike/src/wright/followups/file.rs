@@ -1,4 +1,5 @@
-use crate::store::persistence::web_repo::WebPersist as _;
+use crate::store::persistence::PersistError;
+use crate::store::persistence::web_repo::{WebDb, WebPersist as _};
 use serde::Deserialize;
 
 use super::FollowupError;
@@ -13,9 +14,15 @@ pub(crate) enum Filing {
     Created(i32),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Held {
+    DailyCap,
+    FixerQueue { waiting: i64 },
+}
+
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct FileReport {
-    pub(crate) capped: bool,
+    pub(crate) held: Option<Held>,
     pub(crate) filed: Vec<(i64, Filing)>,
     pub(crate) failed: Vec<(i64, String)>,
 }
@@ -28,6 +35,25 @@ struct Listed {
     body: String,
 }
 
+async fn room_to_file(
+    web: WebDb<'_>,
+    limits: &FollowupLimits,
+) -> Result<Result<i64, Held>, PersistError> {
+    let room_today = i64::from(limits.daily_filed) - web.wright_followups_filed_today().await?;
+    if room_today <= 0 {
+        return Ok(Err(Held::DailyCap));
+    }
+    if limits.daily_handoffs <= 0 {
+        return Ok(Ok(room_today));
+    }
+    let waiting = web.wright_followups_waiting_for_fixer().await?;
+    let queue_room = i64::from(limits.daily_handoffs) - waiting;
+    if queue_room <= 0 {
+        return Ok(Err(Held::FixerQueue { waiting }));
+    }
+    Ok(Ok(room_today.min(queue_room)))
+}
+
 pub(crate) async fn file<R, S>(
     ctx: &FollowupContext<R, S>,
     limits: &FollowupLimits,
@@ -36,12 +62,14 @@ where
     R: CommandRunner,
 {
     let web = ctx.persist.web();
-    let room = i64::from(limits.daily_filed) - web.wright_followups_filed_today().await?;
     let mut report = FileReport::default();
-    if room <= 0 {
-        report.capped = true;
-        return Ok(report);
-    }
+    let room = match room_to_file(web, limits).await? {
+        Ok(room) => room,
+        Err(held) => {
+            report.held = Some(held);
+            return Ok(report);
+        }
+    };
     for row in web.wright_followups_to_file(room).await? {
         match file_one(ctx, &limits.repo, &row).await {
             Ok(filing) => report.filed.push((row.id, filing)),

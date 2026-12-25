@@ -296,10 +296,13 @@ Do not casually change the repository with outstanding follow-ups: later handoff
 use the current repository with the stored issue number. Review those records first.
 
 The `daily_filed` budget controls new issue filings; `daily_handoffs` controls new fixer
-launches. Setting either to zero disables that step, not the other one. These are separate
-from internal engineer limits and remedy limits. Changes to follow-up limits require the
-operator token through the limits API; the page shows the records, not a universal approval
-queue. Do not enable the feature assuming each issue or merge will ask you first.
+launches. Filing also waits while `daily_handoffs` or more filed issues have no fixer yet, so
+that issues are not opened faster than they are worked on; the follow-ups that wait stay open
+on the Wright page and are filed when there is room. Setting either budget to zero disables
+that step, not the other one. These are separate from internal engineer limits and remedy
+limits. Changes to follow-up limits require the operator token through the limits API; the
+page shows the records, not a universal approval queue. Do not enable the feature assuming
+each issue or merge will ask you first.
 
 Switching off `wright` stops subsequent worker passes, but is not a recall of published
 issues or a reliable cancellation of work already handed to an ordinary fixer. Budget

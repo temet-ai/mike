@@ -1,6 +1,6 @@
 use super::body::marker;
 use super::fakes_tests::{CHECK, Env, FakeRunner, FakeSessions, REPO, ok};
-use super::file::{Filing, file};
+use super::file::{Filing, Held, file};
 use super::runner::Program;
 use crate::store::persistence::wright::FollowupLimitsPatch;
 
@@ -54,10 +54,82 @@ async fn file_daily_cap_reached_files_no_more_that_day() -> anyhow::Result<()> {
     let report = file(&ctx, &limits).await?;
     assert_eq!(report.filed, vec![(first, Filing::Created(77))]);
     let again = file(&ctx, &limits).await?;
-    assert!(again.capped);
+    assert_eq!(again.held, Some(Held::DailyCap));
     assert!(again.filed.is_empty());
     assert_eq!(ctx.runner.called(Program::Gh, "issue create").len(), 1);
     assert_eq!(env.state_of(second).await?.0, "open");
+    env.db.cleanup().await
+}
+
+fn files_every_issue() -> FakeRunner {
+    FakeRunner::new()
+        .on(Program::Gh, "issue list", ok("[]"))
+        .on_nth(Program::Gh, "issue create", |nth| {
+            ok(&format!("https://github.com/{REPO}/issues/{}\n", 200 + nth))
+        })
+}
+
+fn budgets(daily_filed: i32, daily_handoffs: i32) -> FollowupLimitsPatch {
+    FollowupLimitsPatch {
+        daily_filed: Some(daily_filed),
+        daily_handoffs: Some(daily_handoffs),
+        ..FollowupLimitsPatch::default()
+    }
+}
+
+#[tokio::test]
+async fn file_with_fixer_queue_full_files_none() -> anyhow::Result<()> {
+    let env = Env::boot().await?;
+    let limits = env.limits(budgets(3, 2)).await?;
+    env.filed("launch", 61).await?;
+    env.filed("mailbox", 62).await?;
+    let (open, _) = env.followup("hardening", "wire").await?;
+    let ctx = env.ctx(files_every_issue(), sessions());
+    let report = file(&ctx, &limits).await?;
+    assert_eq!(report.held, Some(Held::FixerQueue { waiting: 2 }));
+    assert!(report.filed.is_empty());
+    assert!(ctx.runner.calls().is_empty());
+    assert_eq!(env.state_of(open).await?, ("open".to_owned(), 0, None));
+    env.db.cleanup().await
+}
+
+#[tokio::test]
+async fn file_with_one_place_in_fixer_queue_files_one() -> anyhow::Result<()> {
+    let env = Env::boot().await?;
+    let limits = env.limits(budgets(3, 2)).await?;
+    env.filed("launch", 63).await?;
+    let (first, _) = env.followup("hardening", "mailbox").await?;
+    let (second, _) = env.followup("hardening", "wire").await?;
+    let (third, _) = env.followup("hardening", "store").await?;
+    let ctx = env.ctx(files_every_issue(), sessions());
+    let report = file(&ctx, &limits).await?;
+    assert_eq!(report.held, None);
+    assert_eq!(report.filed, vec![(first, Filing::Created(201))]);
+    for waiting in [second, third] {
+        assert_eq!(env.state_of(waiting).await?.0, "open");
+    }
+    env.db.cleanup().await
+}
+
+#[tokio::test]
+async fn file_with_handoffs_off_ignores_fixer_queue() -> anyhow::Result<()> {
+    let env = Env::boot().await?;
+    let limits = env.limits(budgets(4, 0)).await?;
+    env.filed("launch", 64).await?;
+    env.filed("mailbox", 65).await?;
+    let (first, _) = env.followup("hardening", "wire").await?;
+    let (second, _) = env.followup("hardening", "store").await?;
+    let (over_the_cap, _) = env.followup("hardening", "judge").await?;
+    let ctx = env.ctx(files_every_issue(), sessions());
+    let report = file(&ctx, &limits).await?;
+    assert_eq!(
+        report.filed,
+        vec![
+            (first, Filing::Created(201)),
+            (second, Filing::Created(202)),
+        ]
+    );
+    assert_eq!(env.state_of(over_the_cap).await?.0, "open");
     env.db.cleanup().await
 }
 
