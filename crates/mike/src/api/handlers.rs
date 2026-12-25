@@ -37,6 +37,8 @@ mod diagnostic_memory;
 mod spa_delta_fallback;
 pub(crate) use spa_delta_fallback::spa_delta_fallback_route;
 mod agent_dispatches;
+#[cfg(test)]
+mod database_row_restart_tests;
 mod embedding_change;
 mod file_writes_01;
 mod lesson_list_delete;
