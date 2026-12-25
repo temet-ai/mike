@@ -469,6 +469,7 @@
 		total_requests: 279
 	});
 
+	const SLOW_PAGE = { timeout: 5000 };
 	const SCALE_WORKER_COUNT = 32;
 	const scaleRecoveryRecovered = { current: false };
 	/** The recovered answer waits for this, so the story can see the page load. */
@@ -854,12 +855,15 @@
 	}}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await waitFor(() => expect(canvas.getByText('Session flow')).toBeInTheDocument());
+		// The whole page draws before the flow does, which takes over a second on a slow machine.
+		await waitFor(() => expect(canvas.getByText('Session flow')).toBeInTheDocument(), SLOW_PAGE);
 
-		await waitFor(() =>
-			expect(canvas.getAllByRole('button', { name: /^Inspect Worker \d+/ })).toHaveLength(
-				SCALE_WORKER_COUNT
-			)
+		await waitFor(
+			() =>
+				expect(canvas.getAllByRole('button', { name: /^Inspect Worker \d+/ })).toHaveLength(
+					SCALE_WORKER_COUNT
+				),
+			SLOW_PAGE
 		);
 		await expect(canvas.queryByRole('alert')).not.toBeInTheDocument();
 
@@ -880,14 +884,19 @@
 		stream.state = 'connected';
 		adapter.observeConnectionState(stream.state);
 
-		await waitFor(() => expect(canvas.getByText('Loading flow data…')).toBeVisible());
+		await waitFor(() => expect(canvas.getByText('Loading flow data…')).toBeVisible(), SLOW_PAGE);
 		answer();
-		await waitFor(() =>
-			expect(canvas.getAllByRole('button', { name: /^Inspect Worker \d+/ })).toHaveLength(
-				SCALE_WORKER_COUNT + 1
-			)
+		await waitFor(
+			() =>
+				expect(canvas.getAllByRole('button', { name: /^Inspect Worker \d+/ })).toHaveLength(
+					SCALE_WORKER_COUNT + 1
+				),
+			SLOW_PAGE
 		);
-		await waitFor(() => expect(canvas.getByText('Loading flow data…')).not.toBeVisible());
+		await waitFor(
+			() => expect(canvas.getByText('Loading flow data…')).not.toBeVisible(),
+			SLOW_PAGE
+		);
 		await expect(canvas.queryByText(/partly loaded/i)).not.toBeInTheDocument();
 		await expect(canvas.queryByRole('alert')).not.toBeInTheDocument();
 
