@@ -33,7 +33,7 @@ pub fn state(context: &str, earlier: &PromptContext, lessons: &[Candidate<'_>]) 
     state
 }
 
-fn both_ends(task: &str) -> String {
+pub fn both_ends(task: &str) -> String {
     if task.chars().count() <= 2 * TASK_END_CHARS {
         return task.to_owned();
     }
