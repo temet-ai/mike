@@ -251,7 +251,13 @@ See artifacts/2026-09-29/judge-pages-redesign/SPEC.md §1.
 					</PartRoom>
 				</section>
 			</section>
-			<aside class="imp-rail" id="imp-better" aria-labelledby="imp-better-hd">
+			<!-- svelte-ignore a11y_no_noninteractive_tabindex (beside the lists the rail scrolls by itself, and nothing in it takes the focus until its parts arrive) -->
+			<aside
+				class="imp-rail"
+				id="imp-better"
+				aria-labelledby="imp-better-hd"
+				tabindex={columns === 2 ? 0 : undefined}
+			>
 				<h2 class="imp-h2" id="imp-better-hd">Is it getting better</h2>
 				<p class="imp-note">
 					These numbers compare periods before and after each change. They are not a controlled
@@ -324,6 +330,10 @@ See artifacts/2026-09-29/judge-pages-redesign/SPEC.md §1.
 		top: var(--space-4);
 		max-block-size: calc(100dvh - 44px - 2 * var(--space-4));
 		overflow-y: auto;
+	}
+	.imp-rail:focus-visible {
+		outline: 2px solid var(--interactive-focus-ring);
+		outline-offset: var(--space-2);
 	}
 	.imp-h2 {
 		margin: 0;

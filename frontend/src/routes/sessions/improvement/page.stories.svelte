@@ -232,6 +232,13 @@
 		await expect(canvas.queryByText(/No lessons or directives are active/)).not.toBeInTheDocument();
 		await expect(canvas.queryByText(/Nothing you have said three times/)).not.toBeInTheDocument();
 		await expect(canvas.queryByRole('alert')).not.toBeInTheDocument();
+
+		// Nothing in the rail takes the focus yet, so the rail does, and the arrow keys scroll it.
+		const rail = canvas.getByRole('complementary', { name: 'Is it getting better' });
+		await expect(getComputedStyle(rail).overflowY).toBe('auto');
+		rail.focus();
+		await expect(rail).toHaveFocus();
+		rail.blur();
 	}}
 />
 
