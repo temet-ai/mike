@@ -161,7 +161,10 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 				const { problem } = await getProblem(item.id, { episode_limit: 1 });
 				if (asked === item) linked = problem;
 			} catch (err) {
-				if (asked === item) linkError = { item, detail: errorMessage(err) };
+				if (asked !== item) return;
+				linkError = { item, detail: errorMessage(err) };
+				await tick();
+				document.querySelector('.wr-link-error')?.scrollIntoView({ block: 'nearest' });
 				return;
 			}
 		}
@@ -632,6 +635,7 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 
 	.wr-link-error {
 		margin-block-end: var(--space-3);
+		scroll-margin-block: var(--space-6);
 	}
 
 	.wr-stack {
