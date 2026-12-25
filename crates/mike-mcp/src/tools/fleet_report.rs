@@ -151,7 +151,7 @@ fn report_tool() -> Tool {
              unestablished, unestablished_total, shortened, earlier_commands, told_acceptance, \
              full_report}}`: `status` says who reads the report next; `refused` lists what keeps \
              it from being accepted (no commit, a required ruling without a pass); \
-             `earlier_commands` only counts your task's recorded commands. `shortened` is true \
+             `earlier_commands` only counts your task's recorded commands, null when they could not be read. `shortened` is true \
              when a long entry or list was cut here; the note named by `note` holds everything. \
              The verdict comes back to you as a `[mike verdict]` message. `select` roots at \
              `/report`.",

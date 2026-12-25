@@ -26,7 +26,7 @@ pub struct ReportAnswer {
     unestablished: Vec<String>,
     unestablished_total: usize,
     shortened: bool,
-    earlier_commands: usize,
+    earlier_commands: Option<usize>,
     told_acceptance: bool,
     full_report: String,
 }
@@ -124,10 +124,14 @@ pub fn answer(
         unestablished,
         unestablished_total: all_open.len(),
         shortened: slice_cut || refused_cut || open_cut,
-        earlier_commands: facts.proof.receipts.len(),
+        earlier_commands: facts
+            .proof
+            .unavailable
+            .is_none()
+            .then_some(facts.proof.receipts.len()),
         told_acceptance: outcome.told_acceptance,
         full_report: format!(
-            "the note holds the whole report, with every earlier command and ruling: list_session_notes (session_id {session}, kind {REPORT_KIND})"
+            "the note holds the whole report, with every earlier command and ruling: list_session_notes (session_id {session}, kind {REPORT_KIND}, limit 1, select [\"/notes/notes/0/body\"])"
         ),
     }
 }
