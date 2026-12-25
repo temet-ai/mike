@@ -4,6 +4,7 @@ use serde::Serialize;
 use std::collections::HashSet;
 
 use super::caller::{AnswerError, Caller};
+use super::feed::commit_sha;
 use super::lines::{ChangeLine, line_of, names_for};
 use crate::change_record::{ChangeKind, ChangeQuery};
 use crate::store::persistence::PersistHandle;
@@ -134,7 +135,7 @@ async fn start_after(
                 .await?;
             commits
                 .iter()
-                .find(|e| e.after_sha.as_deref().is_some_and(|s| s.starts_with(sha)))
+                .rfind(|e| commit_sha(e).is_some_and(|s| s.starts_with(sha)))
                 .map(|e| Some(e.id))
                 .ok_or_else(|| AnswerError::UnknownCommit(sha.clone()))
         }

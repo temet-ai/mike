@@ -7,6 +7,7 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use super::diff_git::{relative_path, resolve_commit, run, valid_object};
+use super::feed::commit_sha;
 use super::lines::{ChangeLine, line_of, names_for};
 use super::{WhoseAnswer, whose};
 use crate::change_record::writers::{author_of, change_record_enabled};
@@ -192,9 +193,7 @@ async fn commit_fact(
         }
         Err(_) => (Vec::new(), true),
     };
-    let event = events
-        .iter()
-        .find(|e| e.kind == ChangeKind::Commit && e.after_sha.as_deref() == Some(commit));
+    let event = events.iter().rfind(|e| commit_sha(e) == Some(commit));
     CommitFact {
         commit: commit.to_string(),
         on_current_branch: ancestry(repo, commit, "HEAD").await,
@@ -294,6 +293,33 @@ mod tests {
         assert_eq!(answer.files, vec!["README.md"]);
         assert!(answer.recorded_author.is_none());
         assert!(answer.latest_recorded_check.is_none());
+        let recorded = ChangeEvent {
+            id: 1,
+            project_id: 1,
+            checkout: repo.to_string(),
+            at: Utc::now(),
+            kind: ChangeKind::Commit,
+            session_id: Some(7),
+            run_id: None,
+            task: None,
+            paths: vec!["README.md".to_owned()],
+            subject: "first".to_owned(),
+            detail: serde_json::json!({"sha": sha.trim()}),
+            before_sha: None,
+            after_sha: None,
+        };
+        let mut again = recorded.clone();
+        again.id = 2;
+        again.session_id = Some(8);
+        let names = [(7, "ada"), (8, "bob")]
+            .map(|(id, name)| (id, (name.to_owned(), uuid::Uuid::nil())))
+            .into();
+        let known = commit_fact(&repo, sha.trim(), &[again, recorded], &names).await;
+        let author = known
+            .recorded_author
+            .ok_or_else(|| anyhow::anyhow!("the recorded commit was not found"))?;
+        assert_eq!(author.who, "ada");
+        assert_eq!(author.commit.as_deref(), sha.trim().get(..8));
         Ok(())
     }
 
