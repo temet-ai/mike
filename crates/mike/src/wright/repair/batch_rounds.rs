@@ -1,5 +1,4 @@
 use crate::store::persistence::web_repo::WebPersist as _;
-use chrono::{TimeDelta, Utc};
 use serde_json::json;
 
 use super::batch::limited;
@@ -18,7 +17,6 @@ use crate::store::persistence::PersistError;
 use crate::store::persistence::wright::{BatchFix, BatchUpdate};
 
 pub(crate) const BATCH_ROUNDS: u32 = 2;
-const ENGINEER_WAIT: TimeDelta = TimeDelta::days(1);
 const REFUSAL_INPUT: &str = "refusal.json";
 
 fn log_round_failed(batch: i64, round: u32, why: &str) {
@@ -140,7 +138,8 @@ where
         output: String,
     ) -> Result<Gated, PersistError> {
         let (mut cand, mut output) = (cand, output);
-        for round in 1..=BATCH_ROUNDS {
+        let earlier = u32::try_from(self.row.rounds).unwrap_or_default();
+        for round in earlier + 1..=BATCH_ROUNDS {
             let next = match self.round(round, &cand, &output).await? {
                 Round::Edited(next) => next,
                 Round::Idle => break,
@@ -187,11 +186,11 @@ where
             RepairRun {
                 not_started,
                 failure,
+                occupied,
                 ..
             } => {
-                let started = not_started.is_none();
                 let why = not_started.or(failure).unwrap_or_default();
-                return self.round_without_result(round, &why, started).await;
+                return self.round_without_result(round, &why, occupied).await;
             }
         };
         let Some(sha) = self.commit_round_change(round, cand, &perf).await else {
@@ -215,28 +214,14 @@ where
         &self,
         round: u32,
         why: &str,
-        started: bool,
+        occupied: bool,
     ) -> Result<Round, PersistError> {
-        if let Some(until) = limited(self.ctx).await? {
-            let reason = format!("{why}; the batch waits for the Claude limit until {until}");
-            return Ok(Round::Stop(self.stalled(&reason).await?));
-        }
-        if started {
-            return Ok(self.round_failed(round, why));
-        }
-        self.wait_for_the_engineer(why).await.map(Round::Stop)
-    }
-
-    async fn wait_for_the_engineer(&self, why: &str) -> Result<BatchEnd, PersistError> {
-        let since = self.row.closed_at.unwrap_or_else(Utc::now);
-        if self.ctx.stopping() || Utc::now() - since < ENGINEER_WAIT {
-            let reason = format!("the push was refused and the engineer could not start: {why}");
-            return self.stalled(&reason).await;
-        }
-        let reason = format!(
-            "the push was refused, and a day after the batch was closed the engineer still could not start: {why}"
-        );
-        self.hold(batch_states::REFUSED, reason).await
+        let reason = match limited(self.ctx).await? {
+            Some(until) => format!("{why}; the batch waits for the Claude limit until {until}"),
+            None if occupied => format!("the push was refused and the engineer is occupied: {why}"),
+            None => return Ok(self.round_failed(round, why)),
+        };
+        Ok(Round::Stop(self.stalled(&reason).await?))
     }
 
     fn round_failed(&self, round: u32, why: &str) -> Round {

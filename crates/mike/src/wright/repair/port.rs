@@ -20,6 +20,7 @@ pub(crate) struct RepairJob {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct RepairRun {
     pub(crate) not_started: Option<String>,
+    pub(crate) occupied: bool,
     pub(crate) failure: Option<String>,
     pub(crate) perf: Perf,
     pub(crate) already_fixed: Option<AlreadyFixed>,

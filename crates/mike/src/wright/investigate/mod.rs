@@ -200,6 +200,19 @@ pub(crate) enum StartRefused {
     },
 }
 
+impl StartRefused {
+    pub(crate) fn passes(&self) -> bool {
+        match self {
+            Self::Disabled
+            | Self::Overloaded(_)
+            | Self::Busy
+            | Self::DailyLimit { .. }
+            | Self::Limited { .. } => true,
+            Self::Unavailable(_) | Self::Launch { .. } => false,
+        }
+    }
+}
+
 pub(crate) struct RunHandle {
     pub(crate) investigation_id: i64,
     pub(crate) session_uuid: Uuid,
