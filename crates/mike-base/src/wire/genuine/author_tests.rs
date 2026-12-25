@@ -147,6 +147,27 @@ fn pasted(text: &str) -> String {
 }
 
 #[test]
+fn classify_briefs_of_other_launchers_are_launcher() {
+    for text in [
+        "rust-T18-b216b4da. Your brief is saved at /home/unit/.local/state/mike/briefs/b216b4da.md",
+        "Your task brief (2599 characters) is saved at /home/unit/.local/state/mike/briefs/9f08.md",
+        "You are the Claude Code implementer for temet-work issue 749 in your own isolated checkout",
+        "You are the Claude implementer responsible for finishing temet-ai/temet-work PR #756 only",
+        "You are a Claude Code session that other sessions hand work over to. Reply only: ready.",
+        "You are a Claude Code session. Another session, with session id 9271ae01, is taking over",
+    ] {
+        assert_eq!(typed(text), launcher_by(CaptureRule::A), "{text}");
+    }
+    for text in [
+        "You are not getting any further and just doing test fix test fix",
+        "You are the Claude Code expert here, so say which hook it is",
+        "Your brief is saved at the wrong place",
+    ] {
+        assert_eq!(typed(text), person(), "{text}");
+    }
+}
+
+#[test]
 fn classify_paste_that_is_a_programs_whole_message_is_launcher() {
     let message = pasted("temet-work: Fix these, from the review or the checks:\n- a check failed");
     for text in [
@@ -185,6 +206,35 @@ fn classify_hc_wrapper_is_peer() {
         let class = typed(text);
         assert_eq!(class.kind, PromptKind::PeerMessage, "{text}");
         assert_eq!(class.author, PromptAuthor::Peer, "{text}");
+    }
+}
+
+#[test]
+fn classify_message_typed_by_another_session_is_peer() {
+    for text in [
+        "From session b8e75c9b: push now, without waiting for the local check-changed.",
+        "From session b8e75c9b-0c1d-4a5e-9f30-7d1f6a2b3c4d: push now",
+        "Mail from reference (session 98f17bee-a22a-4320-9190-f4284ee0b132): the chain can move",
+        "Mail from worker-T1 (task T1, session 98f17bee-a22a-4320-9190-f4284ee0b132): done",
+        "The user sent a new message while you were working:\nFrom session b8e75c9b: push now",
+        "<system-reminder id=\"03a36f6603971bfa\">\nAnother Claude session sent a message while you were working:\nstop",
+        "Coordinator: LANE GRANTED to JC01-A at 09:44Z (msg 60da72ed): run the tests",
+        "Coordinator (d4761f2b, yes I am the coordinator): see mailbox.",
+    ] {
+        let class = typed(text);
+        assert_eq!(class.kind, PromptKind::PeerMessage, "{text}");
+        assert_eq!(class.author, PromptAuthor::Peer, "{text}");
+    }
+    for text in [
+        "From session b8e75c9b take the plan and build it",
+        "From session to session it forgets: why?",
+        "From the work we did today: write the lessons down",
+        "Mail from Bob (the plumber): did you see the invoice?",
+        "session b8e75c9b: is it still running?",
+        "Coordinator seats are too slow, why?",
+        "From session b8e75c9b: push now\nThe user sent a new message while you were working:\nno, wait",
+    ] {
+        assert_eq!(typed(text), person(), "{text}");
     }
 }
 
