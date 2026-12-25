@@ -41,21 +41,18 @@ export interface LessonRelationsFilters {
 	[key: string]: string | number | undefined;
 }
 
-export type InjectionOutcomeCode = 'unknown' | 'success' | 'partial' | 'failure';
+export const INJECTION_OUTCOMES = ['success', 'partial', 'failure', 'unknown'] as const;
+export type InjectionOutcomeCode = (typeof INJECTION_OUTCOMES)[number];
 
-export interface LessonOutcomeBucket {
-	outcome: InjectionOutcomeCode;
-	count: number;
-	avg_quality_score: number | null;
-}
-
+/** `LessonOutcomeSummaryDto` in `crates/mike-lessons/src/api/memory_audit/outcomes.rs`. */
 export interface LessonOutcomeSummary {
 	lesson_id: number;
-	kind: string;
-	lesson_text?: string;
+	lesson_text: string;
 	injection_count: number;
 	distinct_session_count: number;
-	outcomes_observed_after_injection: LessonOutcomeBucket[];
+	/** The session judge's verdicts given after the lesson was injected, by what each one says. */
+	outcome_counts: Record<InjectionOutcomeCode, number>;
+	mean_quality_score: number | null;
 }
 
 function toQuery(params: Record<string, string | number | undefined>): string {
@@ -166,7 +163,9 @@ export function isDecidableRelation(status: RelationStatus): boolean {
 	return status === 'proposed' || status === 'contested';
 }
 
-export function outcomeBucketTone(outcome: string): 'active' | 'warning' | 'error' | 'muted' {
+export function outcomeBucketTone(
+	outcome: InjectionOutcomeCode
+): 'active' | 'warning' | 'error' | 'muted' {
 	switch (outcome) {
 		case 'success':
 			return 'active';

@@ -292,26 +292,19 @@
 	const OUTCOMES_ALL: LessonOutcomeSummary[] = [
 		{
 			lesson_id: 71,
-			kind: 'long_term',
 			lesson_text: RELATION_FROM_71_TEXT,
 			injection_count: 14,
 			distinct_session_count: 9,
-			outcomes_observed_after_injection: [
-				{ outcome: 'success', count: 6, avg_quality_score: 0.82 },
-				{ outcome: 'partial', count: 2, avg_quality_score: 0.51 },
-				{ outcome: 'failure', count: 1, avg_quality_score: 0.12 },
-				{ outcome: 'unknown', count: 0, avg_quality_score: null }
-			]
+			outcome_counts: { success: 6, partial: 2, failure: 1, unknown: 0 },
+			mean_quality_score: 0.6733
 		},
 		{
 			lesson_id: 42,
-			kind: 'daily',
+			lesson_text: RELATION_TO_42_TEXT,
 			injection_count: 3,
 			distinct_session_count: 3,
-			outcomes_observed_after_injection: [
-				{ outcome: 'success', count: 1, avg_quality_score: 0.6 },
-				{ outcome: 'unknown', count: 2, avg_quality_score: null }
-			]
+			outcome_counts: { success: 0, partial: 0, failure: 0, unknown: 0 },
+			mean_quality_score: null
 		}
 	];
 
@@ -557,10 +550,8 @@
 		await expect(relationsSeen).toEqual(RELATIONS_ALL.map((relation) => relation.id));
 
 		await expect(canvas.getByText(/not proof the lesson caused it/i)).toBeInTheDocument();
-		await expect(canvas.getByText('success 6 (avg quality 0.82)')).toBeInTheDocument();
-		await expect(
-			canvas.getByText(/full lesson text not returned by this endpoint yet/i)
-		).toBeInTheDocument();
+		await expect(canvas.getByText('success 6')).toBeInTheDocument();
+		await expect(canvas.getByText('average quality 0.67')).toBeInTheDocument();
 
 		const decisionsPage = canvas.getByRole('textbox', { name: /^page of decisions/i });
 		await userEvent.clear(decisionsPage);

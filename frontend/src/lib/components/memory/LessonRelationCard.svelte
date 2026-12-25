@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Check, X } from '@lucide/svelte';
+	import InlineMarkdown from '$lib/components/shared/InlineMarkdown.svelte';
 	import {
 		describeRelationKind,
 		describeRelationMethod,
@@ -80,11 +81,15 @@
 	<div class="lrc-compare-grid">
 		<div class="lrc-compare-cell">
 			<span class="lrc-compare-label">From — lesson #{relation.from_lesson_id}</span>
-			<p class="lrc-compare-text">{relation.from_lesson_text}</p>
+			<p class="lrc-compare-text" data-lesson-text>
+				<InlineMarkdown text={relation.from_lesson_text} />
+			</p>
 		</div>
 		<div class="lrc-compare-cell">
 			<span class="lrc-compare-label">To — lesson #{relation.to_lesson_id}</span>
-			<p class="lrc-compare-text">{relation.to_lesson_text}</p>
+			<p class="lrc-compare-text" data-lesson-text>
+				<InlineMarkdown text={relation.to_lesson_text} />
+			</p>
 		</div>
 	</div>
 
@@ -106,7 +111,7 @@
 			{/if}
 			{#if relation.proposer_rationale}
 				<dt>Proposer rationale</dt>
-				<dd class="lrc-rationale">{relation.proposer_rationale}</dd>
+				<dd class="lrc-rationale"><InlineMarkdown text={relation.proposer_rationale} /></dd>
 			{/if}
 			{#if relation.adjudicator_model}
 				<dt>Adjudicator</dt>
@@ -121,7 +126,7 @@
 			{/if}
 			{#if relation.adjudicator_rationale}
 				<dt>Adjudicator rationale</dt>
-				<dd class="lrc-rationale">{relation.adjudicator_rationale}</dd>
+				<dd class="lrc-rationale"><InlineMarkdown text={relation.adjudicator_rationale} /></dd>
 			{/if}
 		</dl>
 		{#if evidenceJsonText}

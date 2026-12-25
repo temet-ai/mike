@@ -13,15 +13,15 @@
 			status: 'proposed',
 			method: 'adjudicated',
 			from_lesson_id: 100 + n,
-			from_lesson_text: `Build with the shared target folder; relation ${n}.`,
+			from_lesson_text: `Build with the shared \`CARGO_TARGET_DIR\`; relation ${n}.`,
 			from_lesson_created_at: '2026-07-24T11:00:00Z',
 			to_lesson_id: 200 + n,
-			to_lesson_text: `Install the linker first; relation ${n}.`,
+			to_lesson_text: `Install \`lld\` first; relation ${n}.`,
 			to_lesson_created_at: '2026-06-17T08:00:00Z',
 			candidate_distance: 0.0421,
 			evidence_json: {},
 			proposer_model: 'claude-sonnet-5',
-			proposer_rationale: 'Both name the same build step.',
+			proposer_rationale: 'Both name the step before `make spa`.',
 			adjudicator_model: null,
 			adjudicator_agrees: null,
 			adjudicator_rationale: null,
@@ -66,6 +66,15 @@
 		await expect(canvas.getByRole('heading', { level: 2 })).toHaveTextContent('Relationships · 12');
 		const seen = shownIds();
 		await expect(seen).toHaveLength(RELATIONS_PER_PAGE);
+		const texts = [...canvasElement.querySelectorAll('[data-lesson-text]')];
+		await expect(texts).toHaveLength(2 * RELATIONS_PER_PAGE);
+		const rationales = canvas.getAllByText('make spa', { selector: 'code' });
+		await expect(rationales).toHaveLength(RELATIONS_PER_PAGE);
+		await expect(rationales[0]!.parentElement).not.toHaveTextContent('`');
+		for (const text of texts) {
+			await expect(text.querySelector('code')).toHaveTextContent(/^(CARGO_TARGET_DIR|lld)$/);
+			await expect(text).not.toHaveTextContent('`');
+		}
 		await userEvent.click(canvas.getAllByRole('button', { name: 'Confirm' })[0]!);
 		await expect(canvas.getByText('confirmed')).toBeInTheDocument();
 

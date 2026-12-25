@@ -1,5 +1,10 @@
 <script lang="ts">
-	import { outcomeBucketTone, type LessonOutcomeSummary } from '$lib/api/memoryFeedback';
+	import InlineMarkdown from '$lib/components/shared/InlineMarkdown.svelte';
+	import {
+		INJECTION_OUTCOMES,
+		outcomeBucketTone,
+		type LessonOutcomeSummary
+	} from '$lib/api/memoryFeedback';
 
 	interface Props {
 		outcome: LessonOutcomeSummary;
@@ -7,15 +12,7 @@
 
 	let { outcome }: Props = $props();
 
-	function bucketLabel(
-		bucket: LessonOutcomeSummary['outcomes_observed_after_injection'][number]
-	): string {
-		const quality =
-			bucket.avg_quality_score !== null
-				? ` (avg quality ${bucket.avg_quality_score.toFixed(2)})`
-				: '';
-		return `${bucket.outcome} ${bucket.count}${quality}`;
-	}
+	const seen = $derived(INJECTION_OUTCOMES.filter((code) => outcome.outcome_counts[code] > 0));
 </script>
 
 <article
@@ -26,7 +23,6 @@
 >
 	<header class="lor-head">
 		<span class="lor-chip">lesson #{outcome.lesson_id}</span>
-		<span class="lor-chip">{outcome.kind}</span>
 		<span class="lor-chip">injected {outcome.injection_count}×</span>
 		<span class="lor-chip">
 			{outcome.distinct_session_count} distinct session{outcome.distinct_session_count === 1
@@ -35,23 +31,27 @@
 		</span>
 	</header>
 
-	{#if outcome.lesson_text}
-		<p class="lor-text">{outcome.lesson_text}</p>
-	{:else}
-		<p class="lor-text lor-text--missing">
-			Full lesson text not returned by this endpoint yet — shown by kind and id only.
-		</p>
-	{/if}
+	<p class="lor-text" data-lesson-text><InlineMarkdown text={outcome.lesson_text} /></p>
 
-	<div
-		class="lor-outcomes"
-		role="group"
-		aria-label="Session-judge outcomes observed after injection"
-	>
-		{#each outcome.outcomes_observed_after_injection as bucket (bucket.outcome)}
-			<span class="badge-nx badge-{outcomeBucketTone(bucket.outcome)}">{bucketLabel(bucket)}</span>
-		{/each}
-	</div>
+	{#if seen.length > 0}
+		<div
+			class="lor-outcomes"
+			role="group"
+			aria-label="Session-judge outcomes observed after injection"
+		>
+			{#each seen as code (code)}
+				<span class="badge-nx badge-{outcomeBucketTone(code)}">
+					{code}
+					{outcome.outcome_counts[code]}
+				</span>
+			{/each}
+			{#if outcome.mean_quality_score !== null}
+				<span class="lor-note">average quality {outcome.mean_quality_score.toFixed(2)}</span>
+			{/if}
+		</div>
+	{:else}
+		<p class="lor-note">No session has been judged since it was injected.</p>
+	{/if}
 </article>
 
 <style>
@@ -95,14 +95,16 @@
 		color: var(--text-1);
 	}
 
-	.lor-text--missing {
-		font-style: italic;
-		color: var(--text-faint);
+	.lor-note {
+		margin: 0;
+		font-size: var(--text-label);
+		color: var(--text-3);
 	}
 
 	.lor-outcomes {
 		display: flex;
-		gap: var(--space-1);
+		align-items: center;
+		gap: var(--space-2);
 		flex-wrap: wrap;
 	}
 </style>
