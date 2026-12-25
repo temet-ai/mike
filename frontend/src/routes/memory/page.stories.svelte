@@ -320,14 +320,14 @@
 			runs: RUNS,
 			runsLoadError: null,
 			decisions: {
-				items: DECISIONS_ALL.slice(0, DECISIONS_PER_PAGE),
+				items: DECISIONS_ALL.filter((_, i) => i < DECISIONS_PER_PAGE),
 				total_count: DECISIONS_ALL.length,
 				limit: DECISIONS_PER_PAGE,
 				offset: 0
 			},
 			decisionsLoadError: null,
 			relations: {
-				items: RELATIONS_ALL.slice(0, RELATIONS_PER_PAGE),
+				items: RELATIONS_ALL.filter((_, i) => i < RELATIONS_PER_PAGE),
 				total_count: RELATIONS_ALL.length,
 				limit: RELATIONS_PER_PAGE,
 				offset: 0
