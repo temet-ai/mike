@@ -130,6 +130,43 @@ fn the_prompt_carries_the_fixed_questions_the_thread_and_the_fork_command() -> a
     Ok(())
 }
 
+#[test]
+fn the_prompt_gives_each_list_call_with_a_page_size_and_without_bodies_it_does_not_need()
+-> anyhow::Result<()> {
+    let row = fleet_row("prompted", None);
+    let job = Job::new("run", &json!({}), json!([]));
+    let prompt = super::retrospective_launch::prompt(&row, &FleetDefinition::default(), &job);
+    for (tool, calls) in [
+        ("list_fleet_results", 1),
+        ("list_session_notes", 3),
+        ("work_thread_list", 1),
+    ] {
+        let prefix = format!("{tool} {{");
+        let given: Vec<serde_json::Value> = prompt
+            .lines()
+            .filter(|line| line.starts_with(&prefix))
+            .map(|line| serde_json::from_str(&line[tool.len()..]))
+            .collect::<Result<_, _>>()?;
+        assert_eq!(given.len(), calls, "{tool}: {prompt}");
+        for call in given {
+            assert!(
+                call["limit"].is_i64() && call["offset"] == 0,
+                "{tool} {call}"
+            );
+            let select = call["select"].as_array().cloned().unwrap_or_default();
+            assert!(!select.is_empty(), "{tool} {call}");
+            assert!(
+                call["kind"] == "finding"
+                    || !select
+                        .iter()
+                        .any(|field| field.as_str().is_some_and(|f| f.ends_with("/body"))),
+                "{tool} {call}"
+            );
+        }
+    }
+    Ok(())
+}
+
 fn fleet_row(slug: &str, created_by: Option<Uuid>) -> crate::store::persistence::fleet::FleetRow {
     crate::store::persistence::fleet::FleetRow {
         id: 1,

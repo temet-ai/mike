@@ -113,3 +113,39 @@ async fn a_report_after_thirty_commands_is_answered_in_under_4000_characters() -
     );
     h.cleanup().await
 }
+
+#[tokio::test]
+async fn recorded_commands_are_read_a_page_at_a_time_with_each_command_cut_to_the_asked_length()
+-> anyhow::Result<()> {
+    let Some(h) = Harness::boot().await? else {
+        return Ok(());
+    };
+    earlier_commands(&h).await?;
+    let read = |query: &'static str| {
+        let request = h.client.get(format!("{}/results?{query}", h.base));
+        async move {
+            let answer: Value = request.send().await?.error_for_status()?.json().await?;
+            answer["results"]
+                .as_array()
+                .cloned()
+                .ok_or_else(|| anyhow::anyhow!("no results: {answer}"))
+        }
+    };
+    let first = read("limit=20&command_chars=24&include_output=true").await?;
+    let second = read("limit=20&offset=20&command_chars=24&include_output=true").await?;
+    assert_eq!((first.len(), second.len()), (20, EARLIER - 20));
+    let seen: std::collections::BTreeSet<i64> = first
+        .iter()
+        .chain(&second)
+        .filter_map(|row| row["use_id"].as_i64())
+        .collect();
+    assert_eq!(seen.len(), EARLIER, "a command is on two pages");
+    assert_eq!(first[0]["command"], "cargo test case_30 --lon");
+    assert_eq!(first[0]["command_truncated"], true);
+
+    let whole = read("limit=1&command=case_30").await?;
+    let command = whole[0]["command"].as_str().unwrap_or_default();
+    assert!(command.len() > 4_000, "{command}");
+    assert!(whole[0].get("command_truncated").is_none());
+    h.cleanup().await
+}
