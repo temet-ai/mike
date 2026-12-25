@@ -10,6 +10,7 @@ fn item(span: Vec<SpanTurn>) -> PendingVerdict {
         item_id: 1,
         item_kind: "lesson".to_owned(),
         route: "proxy".to_owned(),
+        chance: 1.0,
         item_text: "Finish the whole job: merge, pull, clean up the worktree.".to_owned(),
         session_id: 5,
         session_uuid: uuid::Uuid::nil(),

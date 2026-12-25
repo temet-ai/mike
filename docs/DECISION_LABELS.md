@@ -42,7 +42,7 @@ The `decision_labels` worker (`crates/mike-lessons/src/decision_labels/`) runs e
 - It runs the label syncs (`crates/mike-base/src/llm/decisions/outcome_sync.rs`).
 - It asks for **second answers**: a Claude model (`judge_lessons.model`, `claude/sonnet`) answers the stored questions of a random call from the same stored facts, and its answer is the label Jev is scored on. The source is `sonnet_rejudge`. `decision_labels.second_judge_per_day` sets how many a day each point gets (10, so 70 a week).
 
-The supply verdict worker writes the labels of `supply_verdict` itself. For 25% of the lessons mike chose, the Claude model judges as well, and its verdict is the one kept.
+The supply verdict worker writes the labels of `supply_verdict` itself. For 25% of the lessons mike chose and every lesson that went out although Jev held it, the Claude model judges as well, and its verdict is the one kept.
 
 ## The points
 
@@ -114,6 +114,36 @@ The supply verdict worker writes the labels of `supply_verdict` itself. For 25% 
 Every point also has up to 50 `claude_review` labels from a one-time check on 14 to 16 November 2026. A replacement may train on them.
 
 `text_origin` has no label from how its session was started (the user-agent and the launcher). Rules in code already use those facts before Jev is asked, so what is left are prompts they cannot settle: in a session a person opened, both a person and a program can write the next prompt.
+
+## Holds that go through anyway
+
+A decision that holds something back leaves no outcome, so nobody learns when it was wrong. Each point that holds therefore has a share of its holds that goes through anyway, or a reason for none.
+
+| Point | What it holds | Share | Why |
+|---|---|---|---|
+| `lesson_supply` | a lesson | 5% | Jev held 715 lessons and kept 719 in the week to 25 Dec 2026, so about 36 more lessons a week go out. A month gives about 150 scored holds, which puts the right-rate within 6 points. A wrong one costs a few lines in one prompt |
+| `thread_pick` | a work thread's card | none | About 7 calls a week. No share under a half would score the holds within months |
+| `fleet_wake_check` | a wake for a seat that has mail | none | It wakes a working seat for nothing, and the mail reaches the seat on its next turn in any case. The point has no records in the last 30 days |
+| `fleet_stop_check` | a seat's stop, once | none | A stop let through ends a task with work undone. Its push-backs already get a label from what the seat did next (`next_stop_facts`) |
+| `needs_operator` | a question on its way to the coordinator | none | Not asked since 27 Nov 2026, and nothing records who answered |
+
+`turn_guard_precheck`, `verifier_precheck`, `note_gate`, `wake_recheck` and `rule_check` held things too and are gone. `fleet_commit_message` only adds a warning.
+
+**How lesson supply does it** (`crates/mike-lessons/src/reminders/supply_floor/let_through.rs`):
+
+- `decision_labels.let_through_percent` sets the share. The draw depends on the session, its context and the lesson, so a lesson held once is not drawn again in the same context.
+- It applies to the lessons a client asks for with a prompt, which is all but one or two calls a week. Lessons from a recall and an agent's own lessons are not recorded as supplies, so they could not be scored.
+- A lesson tied to a situation is let through only when Jev says its situation has come up.
+- The record keeps Jev's answer in `hold`, and adds `let_through` and `let_through_chance`. The supply gets that chance in `memory.supplied_items.chance`, which is 1 for every other lesson.
+- claude/sonnet judges every one of them.
+
+The weekly right-rate of the holds:
+
+```sql
+SELECT date_trunc('week', supplied_at)::date AS week, count(*) AS let_through,
+       count(hold_was_right) AS judged, count(*) FILTER (WHERE hold_was_right) AS right_to_hold
+  FROM decisions.let_through_lessons GROUP BY 1 ORDER BY 1;
+```
 
 ## Points that mike no longer asks
 

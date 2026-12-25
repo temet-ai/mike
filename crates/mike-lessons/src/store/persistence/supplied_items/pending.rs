@@ -23,6 +23,7 @@ struct PendingRow {
     reaction: Option<String>,
     next_message: Option<String>,
     span_turn_ids: Vec<i64>,
+    chance: f64,
 }
 
 impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
@@ -100,6 +101,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                 source_revision: r.source_revision,
                 item_kind: r.item_kind,
                 route: r.route,
+                chance: r.chance,
                 item_text: r.item_text,
                 session_id: r.session_id,
                 session_uuid: r.session_uuid,

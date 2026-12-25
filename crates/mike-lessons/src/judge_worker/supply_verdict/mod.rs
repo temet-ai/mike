@@ -416,6 +416,9 @@ pub async fn judge_batch(
 ) -> Pass {
     let mut pass = Pass::default();
     attach_standing(persist, now).await;
+    if let Err(error) = persist.lessons().mark_let_through().await {
+        tracing::warn!(%error, "supply_verdict: lessons let through not marked");
+    }
     let ready = match ready_items(persist, judge, now).await {
         Ok(items) => items,
         Err(error) => {

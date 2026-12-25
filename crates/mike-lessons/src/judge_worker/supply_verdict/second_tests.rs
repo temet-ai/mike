@@ -87,3 +87,49 @@ async fn jevs_verdict_stands_when_the_second_judge_fails() -> anyhow::Result<()>
     assert!(stored.labels.is_empty());
     Ok(())
 }
+
+#[tokio::test]
+async fn a_lesson_let_through_is_marked_judged_by_the_model_and_scores_the_hold()
+-> anyhow::Result<()> {
+    let f = Fixture::boot().await?;
+    let session: i64 =
+        sqlx::query_scalar("SELECT id FROM sessions.sessions WHERE session_uuid = $1")
+            .bind(f.session)
+            .fetch_one(f.handle.pool())
+            .await?;
+    let verdict = json!({"verdict": {
+        "keep": [f.lessons[1]], "hold": [f.lessons[0]],
+        "let_through": [f.lessons[0]], "let_through_chance": 0.05,
+    }});
+    sqlx::query(
+        "INSERT INTO decisions.records
+             (created_at, point, mode, question_set, question_set_hash, model_requested, state,
+              questions, request_body, outcome, composed, applied, session_id)
+         VALUES (now() - interval '1 minute', 'lesson_supply', 'on', 'test_v1', 'h',
+                 'typesafe/jev-1.14', '{}', '{}', '{}', 'ok', $1, 'held', $2)",
+    )
+    .bind(verdict)
+    .bind(session)
+    .execute(f.handle.pool())
+    .await?;
+    let supplied = [
+        lesson(f.lessons[0], "tether", None),
+        lesson(f.lessons[1], "tether", None),
+    ];
+    f.handle
+        .lessons()
+        .record_supplied_lessons(f.requests[0], f.session, &supplied, Default::default())
+        .await?;
+    let server = stub(200, jev_says_used()).await;
+    let model = FakeJudge::new(vec![answer("ignored")]);
+    let judge =
+        jev::JevJudge::new(&model, decider(&server, &f.handle)?).checking(Share::LET_THROUGH);
+    judge_batch(&f.handle, &judge, Utc::now() + Duration::hours(1)).await;
+    let marked: Vec<(i64, f64, bool, String)> = sqlx::query_as(
+        "SELECT lesson_id, chance, hold_was_right, writer FROM decisions.let_through_lessons",
+    )
+    .fetch_all(f.handle.pool())
+    .await?;
+    assert_eq!(marked, [(f.lessons[0], 0.05, true, "unknown".to_owned())]);
+    f._db.cleanup().await
+}

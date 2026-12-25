@@ -3750,7 +3750,7 @@ restore the topics each session holds in its current context.
 | `card_hash` | `TEXT NULL` | The card's marker hash; set exactly for a card; not indexed |
 | `route` | `TEXT NOT NULL` | CHECK `IN ('proxy', 'mod', 'tether', 'standing')`; `standing` rows are added by the supply-verdict pass for the standing-file lessons closest to a turn (`record_standing.sql`), once per session and lesson, and only for lessons in the session's `memory.standing_lessons_seen` row, so the session's own requests carried the lesson's line in the rules file block. Unjudged standing rows recorded before that rule were deleted by `20261229100101` |
 | `score` | `DOUBLE PRECISION NULL` | Lesson: the ranker relevance that chose it, remembered in process (`lesson_delivery::remember_scores`). Card: the resolver score. NULL when not known |
-| `chance` | `DOUBLE PRECISION NULL` | Probability that a request like this is given the item: 1 (no holdout, deterministic ranker; cards recorded before 2026-12-04 carry the 0.8 keeper share of the ended holdout); CHECK 0 to 1 |
+| `chance` | `DOUBLE PRECISION NULL` | Probability that a request like this is given the item: 1 for a lesson Jev kept, the let-through share (0.05) for a lesson Jev held that went out anyway (`mark_let_through.sql`, run by the supply verdict worker), 1 for a card ( cards recorded before 2026-12-04 carry the 0.8 keeper share of the ended holdout); CHECK 0 to 1 |
 | `item_text` | `TEXT NOT NULL` | The text supplied, whole |
 | `supplied_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
 | `chosen_by` | `TEXT NULL` | CHECK `IN ('situation', 'text')`. The rule that chose a lesson mike supplied (#705, `20261231212401`), from the session memo `lesson_choice`; a lesson with no memo is `text`, the rule for every lesson without a situation score. NULL on cards, topics, `standing` rows, rows older than the column, and when the session's memos did not load |
@@ -5848,6 +5848,8 @@ UNIQUE `(record_id, label_source, label)`, so sources that disagree are all kept
 ### `decisions.label_writers`, `decisions.retired_labels` and the view `decisions.labels`
 
 `decisions.label_writers (label_source PRIMARY KEY, writer)` says who writes each source's labels; `mixed` means the SQL that copies verdicts writes the writer itself. `decisions.retired_labels (point, label_source, reason)` lists the sources that are no longer read. `decisions.labels` is one row per label without the retired ones: `record_id`, `point`, `decided_at`, `is_right`, `label_source`, `writer`, `not_by_jev`, `labelled_at`. `not_by_jev` is false for `jev`, `mixed` and `unknown`.
+
+`decisions.let_through_lessons` is one row per lesson that Jev held and that went out anyway (`memory.supplied_items.chance` under 1): the supply, its `chance`, and once judged its `verdict`, `writer` and `hold_was_right` (the session did not use it).
 
 `decisions.verdict_writer(model, by_hand)` gives the writer of a supply verdict, and `decisions.one_writer(writers[])` the writer of a label drawn from several: `jev` as soon as one of them is Jev's.
 

@@ -39,7 +39,8 @@ SELECT i.id AS "id!", i.supplied_at AS "supplied_at!",
        f.prompt_kind AS "prompt_kind!", ot.user_prompt AS "user_prompt?", said.answer AS "final_reply?",
        ot.tools_used AS "tools_used?", ot.files_touched AS "files_touched?",
        ot.reaction AS "reaction?", nxt.human_prompt AS "next_message?",
-       f.reply_window_segment_ids AS "span_turn_ids!"
+       f.reply_window_segment_ids AS "span_turn_ids!",
+       coalesce(i.chance, 1) AS "chance!"
   FROM chosen c
   JOIN memory.supplied_items i ON i.id = c.id
   JOIN memory.supply_judgment_inputs rev ON rev.supplied_item_id = i.id

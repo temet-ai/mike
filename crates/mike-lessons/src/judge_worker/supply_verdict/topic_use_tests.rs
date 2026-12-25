@@ -19,6 +19,7 @@ fn item(final_reply: &str, delivered: Option<bool>) -> PendingVerdict {
         item_id: 1,
         item_kind: "topic".to_owned(),
         route: "tether".to_owned(),
+        chance: 1.0,
         item_text:
             "Project memory topic relevant here: deploy — seen before: Use the script · lesson 5."
                 .to_owned(),

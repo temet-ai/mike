@@ -4,6 +4,7 @@ use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::decision_labels::LabelSettings;
 use crate::lesson_cache::SessionAudience;
 use crate::lesson_cache::supply_hold::{self, AskedBy, LessonNews};
 use crate::lesson_delivery::audience;
@@ -16,7 +17,9 @@ use crate::lesson_worker::relevance::{PromptNow, earlier_turns, embed_now};
 use crate::memory_keeper::block::Block;
 use crate::memory_keeper::deliver::{CardAsk, card_for, serves_cards};
 use crate::memory_keeper::supply::Carrier;
+use crate::parts::PartSettings as _;
 use crate::recall_injector::{formatter, topic_line};
+use crate::reminders::supply_floor::let_through::Share;
 use crate::reminders::supply_floor::rows::{ForPrompt, keep_for_prompt};
 use crate::reminders::supply_floor::{self, Candidate, Context};
 use crate::state::AppState;
@@ -188,6 +191,7 @@ async fn above_floor(
         request_id: 0,
         text: &request.prompt,
         earlier,
+        let_through: Share::percent(LabelSettings::in_force(&state.in_force).let_through_percent),
         ..Context::default()
     };
     keep_for_prompt(decider.as_ref(), context, chosen, delivered_candidate).await

@@ -17,10 +17,15 @@ impl Share {
     pub const LIVE: Self = Self(Some(CHECKED_PERCENT));
     #[cfg(test)]
     pub const EVERY: Self = Self(Some(100));
+    #[cfg(test)]
+    pub const LET_THROUGH: Self = Self(Some(0));
 
     pub fn takes(self, item: &PendingVerdict) -> bool {
         let chosen = item.item_kind == "lesson" && item.route != "standing";
-        chosen && self.0.is_some_and(|percent| drawn(item.item_id, percent))
+        chosen
+            && self
+                .0
+                .is_some_and(|percent| item.chance < 1.0 || drawn(item.item_id, percent))
     }
 }
 
