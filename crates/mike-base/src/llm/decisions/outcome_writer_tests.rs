@@ -2,15 +2,6 @@ use serde_json::json;
 
 use super::outcome_sync_support_tests::{Env, NewRecord};
 
-async fn writer(env: &Env, record: i64) -> anyhow::Result<String> {
-    Ok(
-        sqlx::query_scalar("SELECT writer FROM decisions.outcomes WHERE record_id = $1")
-            .bind(record)
-            .fetch_one(env.handle.pool())
-            .await?,
-    )
-}
-
 #[tokio::test]
 async fn a_label_without_a_writer_gets_the_writer_of_its_source() -> anyhow::Result<()> {
     let Some(env) = Env::boot(0).await? else {
@@ -27,7 +18,29 @@ async fn a_label_without_a_writer_gets_the_writer_of_its_source() -> anyhow::Res
         super::store(&env.handle)
             .insert_decision_outcome(record, "right", source, &json!({}))
             .await?;
-        assert_eq!(writer(&env, record).await?, expected, "{source}");
+        assert_eq!(env.writer(record).await?, expected, "{source}");
+    }
+    env.finish().await
+}
+
+#[tokio::test]
+async fn a_label_nobody_gave_has_the_writer_silence() -> anyhow::Result<()> {
+    let Some(env) = Env::boot(0).await? else {
+        return Ok(());
+    };
+    for (source, label, expected) in [
+        ("lesson_operator_verdict", "right", "silence"),
+        ("lesson_operator_verdict", "wrong", "operator"),
+        ("operator_merge", "wrong", "silence"),
+        ("operator_merge", "right", "operator"),
+        ("later_operator_turns", "right", "session"),
+        ("later_operator_turns", "wrong", "session"),
+    ] {
+        let record = env.record(NewRecord::new("topic_assign", "chosen")).await?;
+        super::store(&env.handle)
+            .insert_decision_outcome(record, label, source, &json!({}))
+            .await?;
+        assert_eq!(env.writer(record).await?, expected, "{source} {label}");
     }
     env.finish().await
 }

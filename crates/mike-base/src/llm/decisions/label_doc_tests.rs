@@ -23,10 +23,14 @@ async fn every_source_and_writer_in_the_table_is_the_databases() -> anyhow::Resu
     let Some(env) = Env::boot(0).await? else {
         return Ok(());
     };
-    let known: Vec<(String, String)> =
-        sqlx::query_as("SELECT label_source, writer FROM decisions.label_writers")
-            .fetch_all(env.handle.pool())
-            .await?;
+    let known: Vec<(String, String, bool)> = sqlx::query_as(
+        "SELECT label_source,
+                writer || CASE WHEN silent_label IS NULL THEN '' ELSE ' or silence' END,
+                whole_point
+           FROM decisions.label_writers",
+    )
+    .fetch_all(env.handle.pool())
+    .await?;
     let rows: Vec<Vec<&str>> = DOC
         .lines()
         .filter(|line| line.starts_with('|') && line.matches(" | ").count() == 5)
@@ -37,15 +41,19 @@ async fn every_source_and_writer_in_the_table_is_the_databases() -> anyhow::Resu
         let Some(source) = row[1].strip_prefix('`').and_then(|s| s.strip_suffix('`')) else {
             continue;
         };
-        let writer = known
-            .iter()
-            .find(|(name, _)| name == source)
-            .map(|(_, writer)| writer.as_str());
+        let listed = known.iter().find(|(name, _, _)| name == source);
+        let writer = listed.map(|(_, writer, _)| writer.as_str());
         let expected = match row[3] {
             "the supply verdicts" => "mixed",
             stated => stated,
         };
         assert_eq!(writer, Some(expected), "{source}");
+        let left_out = row[4].contains("left out of the right-rate");
+        assert_eq!(
+            listed.map(|(_, _, whole)| !whole),
+            Some(left_out),
+            "{source}"
+        );
         checked += 1;
     }
     assert!(checked > 40, "{checked}");

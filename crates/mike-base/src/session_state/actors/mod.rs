@@ -14,7 +14,6 @@ pub use policy::{
 pub use view::SessionView;
 
 pub const SESSION_ACTORS: &[&str] = &[
-    "text_origin",
     "turn_judge",
     "session_judge",
     "session_end_judge",
@@ -45,7 +44,6 @@ pub const UNATTENDED_FIGURE_ACTORS: &[&str] = &[
     "turn_judge",
     "supply_verdict",
     "lesson_supply",
-    "text_origin",
 ];
 
 pub fn is_session_actor(actor: &str) -> bool {

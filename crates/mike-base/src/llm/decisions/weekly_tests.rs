@@ -1,4 +1,7 @@
+use std::collections::BTreeMap;
+
 use chrono::{TimeZone as _, Utc};
+use serde_json::json;
 
 use super::weeks_until;
 use crate::llm::decisions::outcome_sync_support_tests::{Env, NewRecord};
@@ -137,5 +140,53 @@ async fn labels_of_unsure_turns_stay_out_of_the_points_rate_and_have_their_own()
     assert_eq!((week.checked_right, week.checked), (1, 1));
     assert_eq!((week.unsure_right, week.unsure), (0, 2));
     assert_eq!(week.writers.get("claude"), Some(&1));
+    env.finish().await
+}
+
+#[tokio::test]
+async fn a_source_that_can_only_say_one_thing_stays_out_of_the_points_rate() -> anyhow::Result<()> {
+    let Some(env) = Env::boot(0).await? else {
+        return Ok(());
+    };
+    let store = crate::llm::decisions::store(&env.handle);
+    for given in [
+        vec![("message_anchor", "right")],
+        vec![("thread_kept_moving", "wrong")],
+        vec![("lesson_operator_verdict", "right")],
+        vec![("lesson_operator_verdict", "wrong")],
+        vec![("operator_merge", "wrong")],
+        vec![("second_answer", "right")],
+        vec![("message_anchor", "right"), ("second_answer", "wrong")],
+        vec![
+            ("lesson_operator_verdict", "right"),
+            ("second_answer", "wrong"),
+        ],
+    ] {
+        let record = env.record(NewRecord::new("prod_detect", "sent")).await?;
+        for (source, label) in given {
+            store
+                .insert_decision_outcome(record, label, source, &json!({}))
+                .await?;
+        }
+    }
+
+    let weekly = store.weekly_answers(&weeks_until(Utc::now())).await?;
+    let week = &weekly[0];
+    assert_eq!((weekly.len(), week.calls), (1, 8));
+    assert_eq!((week.checked_right, week.checked), (1, 3));
+    assert_eq!((week.labelled_right, week.labelled), (1, 3));
+    assert_eq!(week.writers.0, BTreeMap::from([("claude".to_owned(), 3)]));
+    assert_eq!((week.unsure_right, week.unsure), (0, 0));
+
+    let since = Utc::now() - chrono::Duration::days(1);
+    let mut rights: Vec<bool> = store
+        .labelled_decisions(since)
+        .await?
+        .iter()
+        .map(|labelled| labelled.is_right)
+        .collect();
+    rights.sort_unstable();
+    assert_eq!(rights, [false, false, true]);
+    assert_eq!(store.decision_point_counts(since).await?[0].labelled, 3);
     env.finish().await
 }

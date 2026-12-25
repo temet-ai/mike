@@ -17,7 +17,7 @@ use crate::store::persistence::worker_leases::gate::model_verdict;
 use crate::worker_roles::{Need, RoleSpec};
 use crate::worker_state::{Cadence, DueReason, Ran, RunResult, WorkerSpec, find_or_open};
 
-const TICK_INTERVAL: Duration = Duration::from_secs(3600);
+pub(super) const TICK_INTERVAL: Duration = Duration::from_secs(3600);
 
 pub static ROLE: RoleSpec = RoleSpec {
     name: "decision_labels",

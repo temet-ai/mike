@@ -89,6 +89,8 @@ async fn a_merge_suggestion_is_right_once_merged_and_wrong_after_two_weeks_unmer
         env.labels(ids[1]).await?,
         vec![pair("wrong", "operator_merge")]
     );
+    assert_eq!(env.writer(ids[0]).await?, "operator");
+    assert_eq!(env.writer(ids[1]).await?, "silence");
     assert!(env.labels(ids[2]).await?.is_empty());
     assert_eq!(env.sync().await?, 0);
     env.finish().await

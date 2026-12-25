@@ -288,6 +288,8 @@ async fn lesson_decisions_are_wrong_when_the_operator_rejected_the_lesson_and_ri
     assert_eq!(env.labels(ids[0]).await?, vec![pair("wrong", source)]);
     assert_eq!(env.labels(ids[1]).await?, vec![pair("right", source)]);
     assert!(env.labels(ids[2]).await?.is_empty());
+    assert_eq!(env.writer(ids[0]).await?, "operator");
+    assert_eq!(env.writer(ids[1]).await?, "silence");
     assert_eq!(env.sync().await?, 0);
     env.finish().await
 }
