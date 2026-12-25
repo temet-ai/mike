@@ -29,7 +29,7 @@ Unpaired, the checkbox, grip and actions are left out; paired, they show on hove
 		TriangleAlert,
 		Wrench
 	} from '@lucide/svelte';
-	import type { Component, Snippet } from 'svelte';
+	import { untrack, type Component, type Snippet } from 'svelte';
 	import type { WrightCause } from '$lib/api/wright';
 	import Badge from '$lib/components/shared/Badge.svelte';
 	import LinkChipRow, { type LinkChip } from '$lib/components/shared/LinkChipRow.svelte';
@@ -83,6 +83,8 @@ Unpaired, the checkbox, grip and actions are left out; paired, they show on hove
 		onDragOver?: (id: number, edge: DropEdge) => void;
 		onDrop?: (id: number, edge: DropEdge) => void;
 		onDragEnd?: () => void;
+		/** A link to this row (`#cause-id`) asks for its detail to be open. */
+		requestOpen?: boolean;
 		/** Called the first time the detail opens, so the page can load the cause's problems. */
 		onOpen?: (cause: WrightCause) => void;
 		/** The latest evidence of the cause's problem, when the page has it: a repair's row names its state. */
@@ -112,6 +114,7 @@ Unpaired, the checkbox, grip and actions are left out; paired, they show on hove
 		onDragOver,
 		onDrop,
 		onDragEnd,
+		requestOpen = false,
 		onOpen,
 		children
 	}: Props = $props();
@@ -128,10 +131,13 @@ Unpaired, the checkbox, grip and actions are left out; paired, they show on hove
 	/** The detail repeats the statement only when the row's one line cut it short. */
 	let resourceEl = $state<HTMLElement | null>(null);
 	let cut = $state(false);
-	function toggle(): void {
+	function setOpen(next: boolean): void {
 		cut = resourceEl !== null && resourceEl.scrollWidth > resourceEl.clientWidth;
-		open = !open;
+		open = next;
 	}
+	$effect(() => {
+		if (requestOpen) untrack(() => setOpen(true));
+	});
 	let opened = false;
 	$effect(() => {
 		if (open && !opened) {
@@ -220,6 +226,7 @@ Unpaired, the checkbox, grip and actions are left out; paired, they show on hove
 	class="cause"
 	class:cause--waiting={waiting}
 	class:cause--readonly={readonly}
+	class:cause--requested={requestOpen}
 	class:cause--selected={selected}
 	class:cause--dragging={dragging}
 	id="cause-{cause.cause_id}"
@@ -257,7 +264,7 @@ Unpaired, the checkbox, grip and actions are left out; paired, they show on hove
 			class="cause__toggle"
 			aria-expanded={open}
 			aria-controls="cause-{cause.cause_id}-detail"
-			onclick={toggle}
+			onclick={() => setOpen(!open)}
 		>
 			<span class="cause__head">
 				<span class="cause__title">{problemTitle(cause.check_name)}</span>
@@ -421,6 +428,10 @@ Unpaired, the checkbox, grip and actions are left out; paired, they show on hove
 			inset var(--hairline) 0 0 var(--status-warning-border),
 			inset calc(var(--hairline) * -1) 0 0 var(--status-warning-border),
 			inset 0 calc(var(--hairline) * -1) 0 var(--status-warning-border);
+	}
+
+	.cause--requested {
+		background: var(--surface-2);
 	}
 
 	.cause--selected {

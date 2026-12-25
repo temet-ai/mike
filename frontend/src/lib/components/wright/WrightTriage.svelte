@@ -65,6 +65,8 @@ holds it still while Wright refreshes and reorders it after an action.
 		onMerge: (rootId: number, ids: number[]) => Promise<boolean>;
 		onSeparate: (mergeId: number) => Promise<boolean>;
 		onGroup: (ids: number[], target: GroupTarget | null) => Promise<boolean>;
+		/** The cause a link asks for: its row opens. */
+		requestedCause?: number | null;
 		/** A cause's row opened for the first time: load its problems. */
 		onOpenCause: (cause: WrightCause) => void;
 		onRetryProblems: (causeId: number) => void;
@@ -95,6 +97,7 @@ holds it still while Wright refreshes and reorders it after an action.
 		onMerge,
 		onSeparate,
 		onGroup,
+		requestedCause = null,
 		onOpenCause,
 		onRetryProblems,
 		onShowHeldProblems,
@@ -199,6 +202,7 @@ holds it still while Wright refreshes and reorders it after an action.
 		onDragOver={dragOver}
 		onDrop={dropOn}
 		onDragEnd={endDrag}
+		requestOpen={requestedCause === cause.cause_id}
 		onOpen={onOpenCause}
 	>
 		<WrightCauseDetail

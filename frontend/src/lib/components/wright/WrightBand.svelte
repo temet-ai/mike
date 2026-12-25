@@ -14,15 +14,37 @@
 		held?: number;
 		onShowHeld?: () => void;
 		defaultOpen?: boolean;
+		/** A link asks for a row of this band: it opens, and the remembered choice stays as it was. */
+		requestOpen?: boolean;
 		children: Snippet;
 	}
 
-	const { id, label, meta, held = 0, onShowHeld, defaultOpen = true, children }: Props = $props();
+	const {
+		id,
+		label,
+		meta,
+		held = 0,
+		onShowHeld,
+		defaultOpen = true,
+		requestOpen = false,
+		children
+	}: Props = $props();
 
 	const store: CollapseStore =
 		getContext<CollapseStore | undefined>(COLLAPSE_STORE_KEY) ?? createCollapseStore();
 	const key = $derived(`wright:band:${id}`);
-	const open = $derived(store.isExpanded(key, defaultOpen));
+	const chosen = $derived(store.isExpanded(key, defaultOpen));
+	let opened = $state(false);
+	const open = $derived(chosen || opened);
+
+	$effect(() => {
+		if (requestOpen) opened = true;
+	});
+
+	function toggle(): void {
+		if (chosen || !opened) store.toggle(key);
+		opened = false;
+	}
 </script>
 
 <section class="wright-band" data-slot="wright-band" aria-label={label}>
@@ -32,7 +54,7 @@
 			class="band-hd"
 			aria-expanded={open}
 			aria-controls="wright-band-{id}"
-			onclick={() => store.toggle(key)}
+			onclick={toggle}
 		>
 			<DisclosureMarker {open} />
 			<span class="machine wright-band__label">{label}</span>

@@ -86,7 +86,12 @@
 	);
 </script>
 
-<li class="problem" id="problem-{problem.id}" data-slot="wright-problem-row">
+<li
+	class="problem"
+	class:problem--requested={requestOpen}
+	id="problem-{problem.id}"
+	data-slot="wright-problem-row"
+>
 	<button
 		type="button"
 		class="problem__toggle"
@@ -151,7 +156,7 @@
 		border-top: var(--hairline) solid var(--border-subtle);
 	}
 
-	.problem:target {
+	.problem--requested {
 		background: var(--surface-2);
 	}
 

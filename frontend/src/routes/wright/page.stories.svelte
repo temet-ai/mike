@@ -16,6 +16,7 @@ fixtures in the shapes of artifacts/2026-11-14/wright/BUILD_PLAN.md (installWrig
 		messageFixture,
 		messages,
 		normalScenario,
+		problemFixture,
 		type TriageCall,
 		type WrightScenario
 	} from '$lib/components/__fixtures__/wright';
@@ -50,6 +51,37 @@ fixtures in the shapes of artifacts/2026-11-14/wright/BUILD_PLAN.md (installWrig
 			messageFixture({ id: 5, created_at: ago(1), body: 'Why is the checkpoint tool failing?' })
 		],
 		pending: true
+	};
+
+	/** Healthy problems past the first page of the list, the last of them named by a reply. */
+	const OLD_PROBLEM = problemFixture({
+		id: 694,
+		check_name: 'mcp_tool_errors',
+		resource: 'mcp__mike__find_text: missing field `needle`',
+		state: 'healthy',
+		healthy_at: ago(60 * 24 * 20)
+	});
+	const CAUSES_NAMED: WrightScenario = {
+		...normalScenario(),
+		healthy: [
+			...Array.from({ length: 60 }, (_, i) =>
+				problemFixture({ id: 2000 + i, state: 'healthy', healthy_at: ago(60) })
+			),
+			OLD_PROBLEM
+		],
+		messages: [
+			messageFixture({ body: 'What did your engineer find about problems 703 and 694?' }),
+			messageFixture({
+				id: 2,
+				author: 'wright',
+				reply_to: 1,
+				body: 'Problem 703 is mail nobody reads.\n\n**Cause: the seat ended before it read its mail.** The sender is told once a day.\n\nProblem 694 has not failed since.\n\n**Cause: the callers sent the wrong argument name.** `find_text` takes `needle`.',
+				links: [
+					{ kind: 'problem', id: 703 },
+					{ kind: 'problem', id: 694 }
+				]
+			})
+		]
 	};
 </script>
 
@@ -144,6 +176,49 @@ fixtures in the shapes of artifacts/2026-11-14/wright/BUILD_PLAN.md (installWrig
 		await expect(
 			await within(rows[0]!).findByText('work_thread_checkpoint is called without a tldr')
 		).toBeVisible();
+	}}
+/>
+
+<Story
+	name="Cause title"
+	loaders={[setup(CAUSES_NAMED, true)]}
+	play={async ({ canvas }) => {
+		const queued = await canvas.findByRole('link', {
+			name: 'Cause: the seat ended before it read its mail.'
+		});
+		const queue = canvas.getByRole('region', { name: 'Triage queue' });
+		await waitFor(() => expect(queued).toHaveAttribute('href', '#cause-18'));
+		const cause = queue.querySelector<HTMLElement>('#cause-18')!;
+		const toggle = cause.querySelector<HTMLElement>('.cause__toggle')!;
+		await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+
+		// A title whose cause is in the queue opens it, and opens it again after it was closed.
+		await userEvent.click(queued);
+		await waitFor(() => expect(toggle).toHaveAttribute('aria-expanded', 'true'));
+		await expect(within(cause).getByText('How it is ranked')).toBeVisible();
+		await waitFor(() => expect(toggle).toHaveFocus());
+		await userEvent.click(toggle);
+		await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+		await userEvent.click(queued);
+		await waitFor(() => expect(toggle).toHaveAttribute('aria-expanded', 'true'));
+
+		// A problem past the loaded rows, in a band that is closed: it is read, and its row opens.
+		const band = canvas.getByRole('button', { name: /Healthy again/ });
+		await expect(band).toHaveAttribute('aria-expanded', 'false');
+		await userEvent.click(
+			canvas.getByRole('link', { name: 'Cause: the callers sent the wrong argument name.' })
+		);
+		const row = await waitFor(() => {
+			const el = document.querySelector<HTMLElement>('#wright-band-earlier #problem-694');
+			expect(el).not.toBeNull();
+			return el!;
+		});
+		await expect(band).toHaveAttribute('aria-expanded', 'true');
+		await waitFor(() =>
+			expect(row.querySelector('.problem__toggle')).toHaveAttribute('aria-expanded', 'true')
+		);
+		await userEvent.click(band);
+		await expect(band).toHaveAttribute('aria-expanded', 'false');
 	}}
 />
 
