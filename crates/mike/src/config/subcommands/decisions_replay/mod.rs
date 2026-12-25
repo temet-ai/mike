@@ -10,8 +10,6 @@ mod point;
 mod run;
 mod session;
 mod summary;
-mod text_origin;
-mod text_origin_captured;
 mod turn_judge;
 mod turn_review;
 
@@ -47,8 +45,6 @@ pub enum ReplayPointArg {
     TurnJudge,
     #[value(name = "correction")]
     Correction,
-    #[value(name = "text_origin")]
-    TextOrigin,
     #[value(name = "directive")]
     Directive,
     #[value(name = "turn_judge_review")]
@@ -129,10 +125,6 @@ async fn execute_reviewed(
     let limit = args.limit.unwrap_or(i64::MAX);
     let out = args.out.as_path();
     match args.point {
-        ReplayPointArg::TextOrigin => {
-            finish::<text_origin::TextOrigin>(text_origin::load(persist, since, limit), jev, out)
-                .await
-        }
         ReplayPointArg::Directive => {
             finish::<directive::Directive>(directive::load(persist, since, limit), jev, out).await
         }

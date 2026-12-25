@@ -5804,7 +5804,7 @@ One row per Jev call, for every outcome, written by `OpenRouterClient::decide` a
 |---|---|---|
 | `id` | `BIGSERIAL PRIMARY KEY` | |
 | `created_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
-| `point` | `TEXT NOT NULL` | The decision point, such as `turn_judge`, `text_origin` or `fleet_effort`; CHECK `point ~ '^[a-z][a-z0-9_]{1,62}$'`. The registered points are `POINTS` in `crates/mike-base/src/settings/meta_decisions.rs` and `FLEET_POINTS` in `crates/mike-base/src/settings/meta_decisions_fleet.rs`; rows of other points are history |
+| `point` | `TEXT NOT NULL` | The decision point, such as `turn_judge`, `lesson_supply` or `fleet_effort`; CHECK `point ~ '^[a-z][a-z0-9_]{1,62}$'`. The registered points are `POINTS` in `crates/mike-base/src/settings/meta_decisions.rs` and `FLEET_POINTS` in `crates/mike-base/src/settings/meta_decisions_fleet.rs`; rows of other points are history |
 | `mode` | `TEXT NOT NULL` | CHECK `IN ('shadow', 'on', 'replay', 'cli')` |
 | `question_set`, `question_set_hash` | `TEXT NOT NULL` | The point's question-set name (bumped with every wording change) and the first 8 bytes of the SHA-256 of the questions sent |
 | `thresholds` | `JSONB NOT NULL DEFAULT '{}'` | The thresholds the caller composed with, such as `{"hold_below": 0.3}` |

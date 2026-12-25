@@ -83,8 +83,6 @@ The supply verdict worker writes the labels of `supply_verdict` itself. For 25% 
 | `skill_trigger` | `expected_trigger` | 256 | claude | current; the model that drafts a skill writes the expected answer | yes |
 | `proposal_order` | `operator_proposal_decision` | 0 | operator | current | yes |
 | `label_prelabel` | `operator_gold_label` | 1 | operator | current | yes |
-| `text_origin` | `second_answer` | 70 | claude | current | yes |
-| | `next_turn_reaction` | - | mixed | retired: scored below chance (#305) | no |
 | `probe_session` | `later_operator_turns` | 204 | operator | current; it seldom shows a probe | yes |
 | `directive` | none | - | - | 4 calls in the last week | - |
 | | `next_turn_reaction` | - | mixed | retired: scored below chance (#305) | no |
@@ -118,8 +116,6 @@ The supply verdict worker writes the labels of `supply_verdict` itself. For 25% 
 
 Every point also has up to 50 `claude_review` labels from a one-time check on 14 to 16 November 2026. A replacement may train on them.
 
-`text_origin` has no label from how its session was started (the user-agent and the launcher). Rules in code already use those facts before Jev is asked, so what is left are prompts they cannot settle: in a session a person opened, both a person and a program can write the next prompt.
-
 ## Holds that go through anyway
 
 A decision that holds something back leaves no outcome, so nobody learns when it was wrong. Each point that holds therefore has a share of its holds that goes through anyway, or a reason for none.
@@ -152,4 +148,4 @@ SELECT date_trunc('week', supplied_at)::date AS week, count(*) AS let_through,
 
 ## Points that mike no longer asks
 
-`ended_on`, `criteria_contract`, `criteria_source`, `steerer_checklist`, `step_class`, `rule_check`, `note_gate` and `commit_message` were last asked on 21 and 22 December 2026, `turn_guard_precheck` and `verifier_precheck` on 10 and 11 December, and `wake_recheck` on 14 November. No code in this repository asks them. Their records and labels stay in the database and get no new labels.
+`ended_on`, `criteria_contract`, `criteria_source`, `steerer_checklist`, `step_class`, `rule_check`, `note_gate` and `commit_message` were last asked on 21 and 22 December 2026, `turn_guard_precheck` and `verifier_precheck` on 10 and 11 December, and `wake_recheck` on 14 November. `text_origin` went on 25 December: rules in code say who wrote a prompt and were right more often (#361). No code in this repository asks any of them. Their records and labels stay in the database and get no new labels.

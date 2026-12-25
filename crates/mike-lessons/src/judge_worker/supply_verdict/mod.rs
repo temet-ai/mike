@@ -370,6 +370,12 @@ async fn attach_standing(persist: &PersistHandle, now: DateTime<Utc>) {
     }
 }
 
+async fn mark_let_through(persist: &PersistHandle) {
+    if let Err(error) = persist.lessons().mark_let_through().await {
+        tracing::warn!(%error, "supply_verdict: lessons let through not marked");
+    }
+}
+
 async fn ready_items(
     persist: &PersistHandle,
     judge: &impl SupplyJudge,
@@ -416,9 +422,7 @@ pub async fn judge_batch(
 ) -> Pass {
     let mut pass = Pass::default();
     attach_standing(persist, now).await;
-    if let Err(error) = persist.lessons().mark_let_through().await {
-        tracing::warn!(%error, "supply_verdict: lessons let through not marked");
-    }
+    mark_let_through(persist).await;
     let ready = match ready_items(persist, judge, now).await {
         Ok(items) => items,
         Err(error) => {

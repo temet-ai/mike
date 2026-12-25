@@ -25,7 +25,6 @@ pub mod guards;
 pub mod mutation_stages;
 pub mod request_pipeline;
 pub mod state_stamp;
-pub mod text_origin_gate;
 pub mod workspace_register;
 pub mod wright_engineer;
 

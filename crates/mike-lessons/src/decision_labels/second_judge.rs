@@ -50,7 +50,6 @@ pub const SAMPLED: &[Sampled] = &[
     all("diagnostic_phrase"),
     all("semantic_tag"),
     one("lesson_relate", "home"),
-    one("text_origin", "origin"),
     all("prod_detect"),
 ];
 

@@ -17,7 +17,6 @@ pub mod provider;
 pub mod runtime;
 pub mod saved_breaker;
 pub mod side_call;
-pub mod text_origin;
 pub mod usage;
 
 pub use error::LlmError;

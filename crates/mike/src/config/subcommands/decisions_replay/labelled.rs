@@ -8,7 +8,7 @@ use crate::store::persistence::PersistHandle;
 pub(super) const SOURCE: &str = "claude_review";
 
 const SQL: &str = "SELECT r.id AS record_id, r.created_at, r.state, r.composed, \
-            r.answers, r.request_id, r.session_id, r.operator_turn_id, o.label, o.evidence \
+            r.answers, r.operator_turn_id, o.label, o.evidence \
        FROM decisions.outcomes o \
        JOIN decisions.records r ON r.id = o.record_id \
       WHERE r.point = $1 AND o.label_source = $2 AND o.label IN ('right', 'wrong') \
@@ -23,8 +23,6 @@ pub(super) struct Labelled {
     pub state: Value,
     pub composed: Option<Value>,
     pub answers: Option<Value>,
-    pub request_id: Option<i64>,
-    pub session_id: Option<i64>,
     pub operator_turn_id: Option<i64>,
     pub label: String,
     pub evidence: Value,
