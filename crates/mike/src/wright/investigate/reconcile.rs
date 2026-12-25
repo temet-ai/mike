@@ -1,8 +1,9 @@
 use crate::store::persistence::web_repo::WebPersist as _;
 use chrono::{DateTime, Duration, Utc};
+use uuid::Uuid;
 
 use super::context::Machine;
-use super::process;
+use super::{attended, process};
 use crate::store::persistence::wright::LiveRun;
 use crate::store::persistence::{PersistError, PersistHandle};
 
@@ -19,6 +20,7 @@ pub(crate) enum Verdict {
 pub(crate) struct Liveness {
     pub(crate) starter: fn(i32) -> bool,
     pub(crate) sandbox: fn(i32) -> bool,
+    pub(crate) attended: fn(Uuid) -> bool,
 }
 
 fn same_machine(row: &LiveRun, me: &Machine) -> bool {
@@ -87,6 +89,9 @@ pub(crate) fn judge(row: &LiveRun, me: &Machine, now: DateTime<Utc>, live: &Live
     if !same_machine(row, me) {
         return elsewhere(row, overdue);
     }
+    if !overdue && (live.attended)(row.session_uuid) {
+        return Verdict::Keep;
+    }
     match (row.state.as_str(), row.pid) {
         (_, None) => Verdict::Reconcile(
             "launch uncertain: the row records no process, so whether a sandbox started is unknown"
@@ -128,6 +133,7 @@ pub(crate) async fn settle(persist: &PersistHandle, me: &Machine) -> Result<Sett
     let checks = Liveness {
         starter: mike_alive,
         sandbox: process::bwrap_alive,
+        attended: attended::is_attended,
     };
     let mut ids = Vec::new();
     let mut reasons = Vec::new();

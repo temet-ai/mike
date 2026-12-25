@@ -18,6 +18,7 @@ fn me() -> Machine {
 fn row(state: &str, host: &str, pid: Option<i32>, deadline_in: Duration) -> LiveRun {
     LiveRun {
         id: 1,
+        session_uuid: ATTENDED,
         state: state.to_owned(),
         host: host.to_owned(),
         machine_uuid: None,
@@ -36,13 +37,25 @@ fn no(_: i32) -> bool {
     false
 }
 
+const ATTENDED: Uuid = Uuid::from_u128(1);
+
+fn attended(session: Uuid) -> bool {
+    session == ATTENDED
+}
+
+fn nobody(_: Uuid) -> bool {
+    false
+}
+
 const ALIVE: Liveness = Liveness {
     starter: yes,
     sandbox: yes,
+    attended: nobody,
 };
 const DEAD: Liveness = Liveness {
     starter: no,
     sandbox: no,
+    attended: nobody,
 };
 
 #[test]
@@ -70,6 +83,19 @@ fn investigate_judge_reconciles_dead_or_uncertain_rows_of_this_machine() {
     ));
     assert!(matches!(
         judge(&row("starting", HOST, Some(9), overdue), &me(), now, &ALIVE),
+        Verdict::Reconcile(_)
+    ));
+}
+
+#[test]
+fn judge_run_this_mike_still_attends_is_kept_until_deadline_and_grace() {
+    let now = Utc::now();
+    let live = Liveness { attended, ..DEAD };
+    let ended = row("running", HOST, Some(9), Duration::minutes(10));
+    assert_eq!(judge(&ended, &me(), now, &live), Verdict::Keep);
+    let overdue = row("running", HOST, Some(9), -(GRACE + Duration::minutes(1)));
+    assert!(matches!(
+        judge(&overdue, &me(), now, &live),
         Verdict::Reconcile(_)
     ));
 }

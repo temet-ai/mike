@@ -9,6 +9,7 @@ use uuid::Uuid;
 use crate::store::persistence::wright::{Inserted, NewInvestigation};
 
 pub(crate) mod admission;
+mod attended;
 pub(crate) mod brief;
 pub(crate) mod compare;
 pub(crate) mod context;
@@ -64,6 +65,7 @@ mod test_support;
 #[cfg(test)]
 mod thread_tests;
 
+use attended::Attended;
 pub(crate) use context::EngineerContext;
 use conversation_file::Resume;
 use home::RunDir;
@@ -209,6 +211,7 @@ pub(crate) struct RunHandle {
     root: i32,
     relay: Option<RelayServer>,
     ctx: EngineerContext,
+    _attended: Attended,
 }
 
 #[derive(Debug, Clone)]
@@ -284,6 +287,7 @@ pub(crate) async fn start_run(
     }
     req.resume = conversation_file::choose(ctx, &req).await;
     let session = Uuid::new_v4();
+    let attended = Attended::new(session);
     let (id, deadline) = claim(ctx, &req, session).await?;
     let dir = RunDir::new(&ctx.paths.runs, id);
     let start = launch::Start {
@@ -304,6 +308,7 @@ pub(crate) async fn start_run(
             root: launched.root,
             relay: Some(launched.relay),
             ctx: ctx.clone(),
+            _attended: attended,
         }),
         Err(reason) => {
             dir.remove_home();

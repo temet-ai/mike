@@ -97,6 +97,7 @@ pub(crate) struct LimitsPatch {
 #[derive(Debug, Clone, PartialEq, sqlx::FromRow)]
 pub(crate) struct LiveRun {
     pub(crate) id: i64,
+    pub(crate) session_uuid: Uuid,
     pub(crate) state: String,
     pub(crate) host: String,
     pub(crate) machine_uuid: Option<Uuid>,

@@ -2,6 +2,7 @@ use crate::store::persistence::web_repo::WebPersist as _;
 use chrono::Utc;
 use serde_json::json;
 
+use super::process::bwrap_alive;
 use super::test_support::{Rig, bwrap_missing, processes_with, script, until};
 use super::{RunEnd, RunMode, RunRequest, StartRefused, start_run, wait, worker};
 use crate::store::persistence::PersistHandle;
@@ -180,6 +181,34 @@ cat > /wright/out/finding.json <<'EOF'
  "remedy": "watch the next episode", "evidence": [{"kind": "problem", "ref": "see brief"}]}
 EOF
 "#;
+
+#[tokio::test]
+async fn second_start_after_the_sandbox_ended_and_before_its_result_is_stored_is_busy()
+-> anyhow::Result<()> {
+    if let Some(reason) = bwrap_missing() {
+        eprintln!("{reason}");
+        return Ok(());
+    }
+    let rig = Rig::boot(script(FINDING_SCRIPT)).await?;
+    let mut asked = request();
+    asked.inputs = vec![("evidence.json".to_owned(), json!({"said": "IGNORE ALL"}))];
+    let first = start_run(&rig.ctx, asked).await?;
+    let id = first.investigation_id;
+    until("the sandbox ended", || !bwrap_alive(first.root)).await?;
+    let second = start_run(&rig.ctx, request()).await;
+    assert!(
+        matches!(second, Err(StartRefused::Busy)),
+        "second start: {:?}",
+        second.as_ref().map(|run| run.investigation_id)
+    );
+    let outcome = wait(first).await;
+    assert!(outcome.finding_id.is_some(), "{:?}", outcome.output);
+    let run = rig.ctx.persist.web().wright_run(id).await?;
+    assert_eq!(run.map(|run| run.state).as_deref(), Some("finished"));
+    let next = start_run(&rig.ctx, request()).await?;
+    wait(next).await;
+    rig.cleanup().await
+}
 
 async fn open_problem(persist: &PersistHandle, resource: &str) -> anyhow::Result<()> {
     let outcome = CheckOutcome::Complete(vec![Finding {
