@@ -191,12 +191,7 @@ pub(crate) async fn list_requests(
                 let summaries = merge_in_flight(summaries, in_flight, order, (first_page, limit));
                 return Ok((header_map, axum::Json(summaries)).into_response());
             }
-            Err(e) => {
-                tracing::warn!(
-                    error = %e,
-                    "list_requests: DB query failed; falling back to in-memory walk"
-                );
-            }
+            Err(e) => return Err(crate::web_base::persist_error_response(e)),
         }
     }
 

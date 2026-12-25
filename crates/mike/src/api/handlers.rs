@@ -61,6 +61,8 @@ mod recall_own_turn_tests;
 mod recall_recent_tests;
 mod request_body;
 mod request_deltas;
+#[cfg(test)]
+mod request_list_db_error_tests;
 mod request_transform;
 mod scheduled_jobs;
 mod scheduled_jobs_status;
@@ -75,6 +77,8 @@ mod session_summary;
 mod settings_01;
 mod settings_01_launch_values;
 mod settings_02;
+#[cfg(test)]
+mod settings_db_error_tests;
 pub mod spend_01;
 mod steered_request_dto;
 mod steerer_assist;
