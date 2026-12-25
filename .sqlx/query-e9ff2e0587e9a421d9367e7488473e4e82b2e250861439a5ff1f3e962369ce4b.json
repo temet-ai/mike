@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT r.point AS \"point!\",\n       count(*) AS \"calls!\",\n       count(*) FILTER (WHERE r.mode = 'on' AND r.applied IS NOT NULL AND r.applied <> 'none') AS \"applied_on!\",\n       count(*) FILTER (WHERE r.fail_open) AS \"fail_open!\",\n       count(*) FILTER (WHERE r.outcome = 'schema_error') AS \"schema_errors!\",\n       count(*) FILTER (WHERE r.outcome LIKE 'refused_%' OR r.outcome = 'no_key') AS \"refused!\",\n       COALESCE(sum(r.question_refusals), 0)::bigint AS \"question_refusals!\",\n       COALESCE(sum(r.cost_usd), 0)::float8 AS \"cost_usd!\",\n       percentile_cont(0.5) WITHIN GROUP (ORDER BY r.latency_ms)::float8 AS \"latency_p50_ms?\",\n       percentile_cont(0.95) WITHIN GROUP (ORDER BY r.latency_ms)::float8 AS \"latency_p95_ms?\",\n       count(o.record_id) AS \"labelled!\",\n       count(o.record_id) FILTER (WHERE o.first_label >= now() - interval '7 days') AS \"labelled_last_7d!\"\n  FROM decisions.records r\n  LEFT JOIN (SELECT x.record_id, min(x.labelled_at) AS first_label\n               FROM decisions.outcomes x\n               JOIN decisions.records rr ON rr.id = x.record_id\n               LEFT JOIN unnest($2::text[], $3::text[]) AS retired(point, label_source)\n                 ON retired.point = rr.point AND retired.label_source = x.label_source\n              WHERE rr.created_at >= $1 AND rr.mode IN ('on', 'shadow')\n                AND retired.point IS NULL\n              GROUP BY x.record_id) o ON o.record_id = r.id\n WHERE r.created_at >= $1 AND r.mode IN ('on', 'shadow')\n GROUP BY r.point\n ORDER BY r.point\n",
+  "query": "SELECT r.point AS \"point!\",\n       count(*) AS \"calls!\",\n       count(*) FILTER (WHERE r.mode = 'on' AND r.applied IS NOT NULL AND r.applied <> 'none') AS \"applied_on!\",\n       count(*) FILTER (WHERE r.fail_open) AS \"fail_open!\",\n       count(*) FILTER (WHERE r.outcome = 'schema_error') AS \"schema_errors!\",\n       count(*) FILTER (WHERE r.outcome LIKE 'refused_%' OR r.outcome = 'no_key') AS \"refused!\",\n       COALESCE(sum(r.question_refusals), 0)::bigint AS \"question_refusals!\",\n       COALESCE(sum(r.cost_usd), 0)::float8 AS \"cost_usd!\",\n       percentile_cont(0.5) WITHIN GROUP (ORDER BY r.latency_ms)::float8 AS \"latency_p50_ms?\",\n       percentile_cont(0.95) WITHIN GROUP (ORDER BY r.latency_ms)::float8 AS \"latency_p95_ms?\",\n       count(o.record_id) AS \"labelled!\",\n       count(o.record_id) FILTER (WHERE o.first_label >= now() - interval '7 days') AS \"labelled_last_7d!\"\n  FROM decisions.records r\n  LEFT JOIN (SELECT x.record_id, min(x.labelled_at) AS first_label\n               FROM decisions.labels x\n              WHERE x.decided_at >= $1 AND x.whole_point\n              GROUP BY x.record_id) o ON o.record_id = r.id\n WHERE r.created_at >= $1 AND r.mode IN ('on', 'shadow')\n GROUP BY r.point\n ORDER BY r.point\n",
   "describe": {
     "columns": [
       {
@@ -83,9 +83,7 @@
     ],
     "parameters": {
       "Left": [
-        "Timestamptz",
-        "TextArray",
-        "TextArray"
+        "Timestamptz"
       ]
     },
     "nullable": [
@@ -103,5 +101,5 @@
       null
     ]
   },
-  "hash": "22dbf76c728e23c76bb1f548dab1b6c3410e7c5c48803e81c06ff5ca7588b42b"
+  "hash": "e9ff2e0587e9a421d9367e7488473e4e82b2e250861439a5ff1f3e962369ce4b"
 }

@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "-- The supply that followed a decision to let a held lesson through takes the share as its chance.\nWITH let_through AS (\n    SELECT r.id AS record_id, r.session_id, r.created_at, l.id::bigint AS lesson_id,\n           (r.composed -> 'verdict' ->> 'let_through_chance')::float8 AS chance\n      FROM decisions.records r\n     CROSS JOIN LATERAL jsonb_array_elements_text(r.composed -> 'verdict' -> 'let_through') l(id)\n     WHERE r.point = 'lesson_supply'\n       AND r.created_at >= now() - interval '2 days'\n       AND r.session_id IS NOT NULL\n       AND jsonb_typeof(r.composed -> 'verdict' -> 'let_through') = 'array'\n),\nfollowed AS (\n    SELECT DISTINCT ON (t.record_id, t.lesson_id) i.id, t.chance\n      FROM let_through t\n      JOIN memory.supplied_items i\n        ON i.session_id = t.session_id\n       AND i.lesson_id = t.lesson_id\n       AND i.item_kind = 'lesson'\n       AND i.route <> 'standing'\n       AND i.supplied_at >= t.created_at\n       AND i.supplied_at < t.created_at + interval '30 minutes'\n     ORDER BY t.record_id, t.lesson_id, i.supplied_at, i.id\n)\nUPDATE memory.supplied_items i\n   SET chance = f.chance\n  FROM followed f\n WHERE i.id = f.id AND i.chance = 1\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "7956e0ec6eb898ba3eb50f8880dec90a66f431c61ef18ddef32b34e5ee353d3b"
+}
