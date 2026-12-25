@@ -2,6 +2,7 @@ use crate::store::persistence::web_repo::WebPersist as _;
 use chrono::{Duration, Utc};
 use uuid::Uuid;
 
+use super::attended::Attended;
 use super::context::{Machine, Program};
 use super::reconcile::{GRACE, Liveness, Verdict, judge, reconcile, settle};
 use super::test_support::{HOST, Rig};
@@ -18,6 +19,7 @@ fn me() -> Machine {
 fn row(state: &str, host: &str, pid: Option<i32>, deadline_in: Duration) -> LiveRun {
     LiveRun {
         id: 1,
+        session_uuid: ATTENDED,
         state: state.to_owned(),
         host: host.to_owned(),
         machine_uuid: None,
@@ -36,13 +38,25 @@ fn no(_: i32) -> bool {
     false
 }
 
+const ATTENDED: Uuid = Uuid::from_u128(1);
+
+fn attended(session: Uuid) -> bool {
+    session == ATTENDED
+}
+
+fn nobody(_: Uuid) -> bool {
+    false
+}
+
 const ALIVE: Liveness = Liveness {
     starter: yes,
     sandbox: yes,
+    attended: nobody,
 };
 const DEAD: Liveness = Liveness {
     starter: no,
     sandbox: no,
+    attended: nobody,
 };
 
 #[test]
@@ -70,6 +84,19 @@ fn investigate_judge_reconciles_dead_or_uncertain_rows_of_this_machine() {
     ));
     assert!(matches!(
         judge(&row("starting", HOST, Some(9), overdue), &me(), now, &ALIVE),
+        Verdict::Reconcile(_)
+    ));
+}
+
+#[test]
+fn judge_run_this_mike_still_attends_is_kept_until_deadline_and_grace() {
+    let now = Utc::now();
+    let live = Liveness { attended, ..DEAD };
+    let ended = row("running", HOST, Some(9), Duration::minutes(10));
+    assert_eq!(judge(&ended, &me(), now, &live), Verdict::Keep);
+    let overdue = row("running", HOST, Some(9), -(GRACE + Duration::minutes(1)));
+    assert!(matches!(
+        judge(&overdue, &me(), now, &live),
         Verdict::Reconcile(_)
     ));
 }
@@ -154,6 +181,25 @@ async fn investigate_stale_starting_row_is_reconciled_before_a_retry() -> anyhow
         insert(persist, HOST, 1).await?,
         Inserted::Started { .. }
     ));
+    rig.cleanup().await
+}
+
+#[tokio::test]
+async fn starting_row_of_this_mike_is_kept_only_while_it_works_on_the_run() -> anyhow::Result<()> {
+    let rig = Rig::boot(Program::Claude).await?;
+    let persist = &rig.ctx.persist;
+    let own = i32::try_from(std::process::id())?;
+    let Inserted::Started { id, .. } = insert(persist, HOST, own).await? else {
+        anyhow::bail!("the first start was refused");
+    };
+    let session = persist.web().live_wright_runs().await?[0].session_uuid;
+    let attended = Attended::new(session);
+    assert!(reconcile(persist, &me()).await?.is_empty());
+    drop(attended);
+    assert_eq!(reconcile(persist, &me()).await?, vec![id]);
+    let (state, reason) = state_of(persist, id).await?;
+    assert_eq!(state, "reconciled");
+    assert!(reason.is_some_and(|r| r.contains("launch uncertain")));
     rig.cleanup().await
 }
 
