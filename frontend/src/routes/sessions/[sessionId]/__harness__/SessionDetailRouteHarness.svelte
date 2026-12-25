@@ -8,6 +8,7 @@
 	import type { SessionDetailStore } from '$lib/stores/cache/sessionDetailStore.svelte';
 	import type { SessionListStore } from '$lib/stores/sessions.svelte';
 	import type { SessionFlowStore } from '$lib/session-flow/sessionFlowStore.svelte';
+	import PageBesideNav from '../../__harness__/PageBesideNav.svelte';
 	import SessionDetailPage from '../+page.svelte';
 
 	interface Props {
@@ -28,4 +29,6 @@
 	}
 </script>
 
-<SessionDetailPage />
+<PageBesideNav>
+	<SessionDetailPage />
+</PageBesideNav>
