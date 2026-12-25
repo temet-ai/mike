@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 
+use super::feed::commit_sha;
 use crate::change_record::{ChangeEvent, ChangeKind};
 use crate::store::persistence::{PersistError, PersistHandle};
 
@@ -73,7 +74,7 @@ pub fn line_of(event: &ChangeEvent, names: &Names) -> ChangeLine {
         (None, None) => NO_AUTHOR.to_owned(),
     };
     let commit = (event.kind == ChangeKind::Commit)
-        .then_some(event.after_sha.as_deref())
+        .then(|| commit_sha(event))
         .flatten()
         .map(|sha| sha.chars().take(SHORT_SHA).collect());
     ChangeLine {
