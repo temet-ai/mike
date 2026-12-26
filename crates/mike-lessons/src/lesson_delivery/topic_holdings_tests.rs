@@ -3,7 +3,7 @@ use std::sync::Arc;
 use bytes::Bytes;
 use chrono::{Duration, Utc};
 
-use super::select::{catalog_for_prompt, known_topics};
+use super::select::{PromptTopics, known_topics, topics_for_prompt};
 use super::supplied::{read_topics, spawn_supply_records};
 use crate::config::ProxyConfig;
 use crate::extract::request::TurnOrigin;
@@ -41,6 +41,20 @@ fn snapshot() -> LessonSnapshot {
             ("run the narrow tests before the suite", Some("tests"), true),
         ],
     )
+}
+
+pub(super) fn catalog(snapshot: &LessonSnapshot, session: &str, prompt: &str) -> Vec<String> {
+    topics_for_prompt(PromptTopics {
+        snapshot,
+        session,
+        project_id: Some(PROJECT),
+        prompt,
+        limit: 3,
+        audience: crate::lesson_cache::SessionAudience::Operator,
+    })
+    .into_iter()
+    .map(|topic| topic.entry)
+    .collect()
 }
 
 fn hook_body(text: &str) -> Bytes {
@@ -155,23 +169,11 @@ fn topic_not_given_twice_in_one_context() {
     let snapshot = snapshot();
     let session = uuid::Uuid::new_v4().to_string();
     compacted(&session, 1, Utc::now() - Duration::hours(1));
-    let first = catalog_for_prompt(
-        &snapshot,
-        &session,
-        Some(PROJECT),
-        "deploy the release",
-        crate::lesson_cache::SessionAudience::Operator,
-    );
+    let first = catalog(&snapshot, &session, "deploy the release");
     assert_eq!(first, [DEPLOY]);
     hold_carried(&snapshot, &session, &mod_body());
     assert!(
-        catalog_for_prompt(
-            &snapshot,
-            &session,
-            Some(PROJECT),
-            "deploy the release",
-            crate::lesson_cache::SessionAudience::Operator
-        )
+        catalog(&snapshot, &session, "deploy the release")
         .is_empty()
     );
 }
@@ -192,13 +194,7 @@ fn two_lessons_on_one_topic() -> LessonSnapshot {
 
 #[test]
 fn topic_line_for_tether_names_the_best_matching_lesson_of_the_topic() {
-    let offered = catalog_for_prompt(
-        &two_lessons_on_one_topic(),
-        &uuid::Uuid::new_v4().to_string(),
-        Some(PROJECT),
-        "watch the release checks, then deploy",
-        crate::lesson_cache::SessionAudience::Operator,
-    );
+    let offered = catalog(&two_lessons_on_one_topic(), &uuid::Uuid::new_v4().to_string(), "watch the release checks, then deploy");
     assert_eq!(
         offered,
         ["deploy — seen before: Watch the release checks before the deploy · lesson 2"]
@@ -237,24 +233,12 @@ fn topic_given_again_after_compaction() {
     compacted(&session, 1, Utc::now() - Duration::hours(1));
     hold_carried(&snapshot, &session, &mod_body());
     assert!(
-        catalog_for_prompt(
-            &snapshot,
-            &session,
-            Some(PROJECT),
-            "deploy the release",
-            crate::lesson_cache::SessionAudience::Operator
-        )
+        catalog(&snapshot, &session, "deploy the release")
         .is_empty()
     );
     compacted(&session, 2, Utc::now() + Duration::seconds(1));
     assert_eq!(
-        catalog_for_prompt(
-            &snapshot,
-            &session,
-            Some(PROJECT),
-            "deploy the release",
-            crate::lesson_cache::SessionAudience::Operator
-        ),
+        catalog(&snapshot, &session, "deploy the release"),
         [DEPLOY]
     );
 }
@@ -370,13 +354,7 @@ async fn client_placed_topics_suppressed_after_switch_to_proxy() -> anyhow::Resu
     assert!(restored.holds_topic(&session, "deploy") && restored.holds_topic(&session, "tests"));
     compacted(&session, 9, Utc::now() + Duration::seconds(1));
     assert!(!restored.holds_topic(&session, "deploy"));
-    let mut again = catalog_for_prompt(
-        &snapshot,
-        &session,
-        Some(PROJECT),
-        "deploy and run tests",
-        crate::lesson_cache::SessionAudience::Operator,
-    );
+    let mut again = catalog(&snapshot, &session, "deploy and run tests");
     again.sort();
     assert_eq!(again, [DEPLOY, TESTS]);
     Ok(())
@@ -386,13 +364,7 @@ fn assert_topics_held(snapshot: &LessonSnapshot, session: &str) {
     let holdings = snapshot.relevance.holdings();
     assert!(holdings.holds_topic(session, "deploy") && holdings.holds_topic(session, "tests"));
     assert!(
-        catalog_for_prompt(
-            snapshot,
-            session,
-            Some(PROJECT),
-            "deploy and run tests",
-            crate::lesson_cache::SessionAudience::Operator
-        )
+        catalog(snapshot, session, "deploy and run tests")
         .is_empty()
     );
     let lessons: Vec<_> = snapshot.for_project(Some(PROJECT)).iter().collect();

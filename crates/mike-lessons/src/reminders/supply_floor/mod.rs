@@ -75,6 +75,7 @@ pub struct Candidate<'a> {
     pub kind: &'a str,
     pub text: &'a str,
     pub situational: bool,
+    pub topic_line: bool,
 }
 
 impl<'a> From<&'a InjectableLesson> for Candidate<'a> {
@@ -84,6 +85,7 @@ impl<'a> From<&'a InjectableLesson> for Candidate<'a> {
             kind: &lesson.kind,
             text: &lesson.text,
             situational: lesson.situational,
+            topic_line: false,
         }
     }
 }
@@ -169,9 +171,13 @@ pub async fn apply_counted(
     let answers = answers(decider, context, &lessons).await;
     Kept {
         ids: in_order(&lessons, &answers.kept),
-        not_yet: answers.not_yet.len(),
+        not_yet: lessons
+            .iter()
+            .filter(|lesson| !lesson.topic_line && answers.not_yet.contains(&lesson.id))
+            .count(),
         no_answer: lessons
             .iter()
+            .filter(|lesson| !lesson.topic_line)
             .filter(|lesson| lesson.situational && !answers.has(lesson.id))
             .count(),
     }
@@ -262,7 +268,7 @@ async fn ask(decider: &Decider, context: &Context<'_>, asking: &Asking<'_, '_>) 
         other => {
             let score = other.map_or(0.0, |s| s.score);
             record_later(pending, asked.composed(json!({ "score": score })), "none");
-            let (waiting, plain) = asking.by_situation();
+            let (waiting, plain) = asking.without_an_answer();
             asking.remember(context, Decided::NoAnswer, &waiting);
             Answers {
                 kept: plain,
@@ -285,9 +291,11 @@ impl Asking<'_, '_> {
         (sent, held)
     }
 
-    fn by_situation(&self) -> (Vec<i64>, Vec<i64>) {
-        let (waiting, plain): (Vec<_>, Vec<_>) =
-            self.lessons.iter().partition(|lesson| lesson.situational);
+    fn without_an_answer(&self) -> (Vec<i64>, Vec<i64>) {
+        let (waiting, plain): (Vec<_>, Vec<_>) = self
+            .lessons
+            .iter()
+            .partition(|lesson| lesson.situational || lesson.topic_line);
         let ids = |lessons: Vec<&Candidate<'_>>| lessons.iter().map(|l| l.id).collect();
         (ids(waiting), ids(plain))
     }

@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -12,7 +14,9 @@ use crate::lesson_delivery::copied_history;
 use crate::lesson_delivery::holdings::{spawn_record_call, spawn_record_holdings};
 use crate::lesson_delivery::prompt_context::PromptContext;
 use crate::lesson_delivery::supply_tally::{Outcome, SupplyReason, spawn_record_supply};
-use crate::lesson_delivery::{self, CLIENT_ROUTE, DeliveredLesson, PromptLessons};
+use crate::lesson_delivery::{
+    self, CLIENT_ROUTE, DeliveredLesson, MOST_TOPICS, PromptLessons, PromptTopics, TopicLine,
+};
 use crate::lesson_worker::LessonSnapshot;
 use crate::lesson_worker::relevance::{PromptNow, earlier_turns, embed_now};
 use crate::memory_keeper::block::Block;
@@ -64,7 +68,7 @@ pub struct ForPromptResponse {
 struct Lessons {
     arm: &'static str,
     lessons: Vec<DeliveredLesson>,
-    memory_topics: Option<Vec<String>>,
+    memory_topics: Option<Vec<TopicLine>>,
     outcome: Outcome,
 }
 
@@ -116,7 +120,10 @@ pub async fn post_for_prompt(
     } else {
         None
     };
-    let topics = lessons.memory_topics;
+    let topics = lessons.memory_topics.map(|lines| {
+        let entries: BTreeMap<_, _> = lines.into_iter().map(|l| (l.topic, l.entry)).collect();
+        entries.into_values().collect::<Vec<_>>()
+    });
     Ok(Json(ForPromptResponse {
         arm: lessons.arm,
         lessons: lessons.lessons,
@@ -149,7 +156,11 @@ async fn chosen(
         return lessons;
     }
     let asked = lessons.lessons.len();
-    let kept = above_floor(state, request, context, lessons.lessons).await;
+    let topics = lessons.memory_topics.take();
+    let named = topics.is_some();
+    let offered = Offered::all(lessons.lessons, topics.unwrap_or_default());
+    let (kept, topics) = Offered::sorted(above_floor(state, request, context, offered).await);
+    lessons.memory_topics = named.then_some(topics);
     lessons.outcome.tally.jev_kept(asked, &kept);
     lessons.lessons = kept.rows;
     let held = copied_history::leave_out_held(&request.session, &mut lessons.lessons);
@@ -196,8 +207,8 @@ async fn above_floor(
     state: &AppState,
     request: &ForPromptRequest,
     earlier: PromptContext,
-    chosen: Vec<DeliveredLesson>,
-) -> ForPrompt<DeliveredLesson> {
+    chosen: Vec<Offered>,
+) -> ForPrompt<Offered> {
     let decider = state
         .decider(supply_floor::POINT)
         .map(crate::llm::decisions::point::Decider::inline);
@@ -206,18 +217,65 @@ async fn above_floor(
         request_id: 0,
         text: &request.prompt,
         earlier,
-        let_through: Share::percent(LabelSettings::in_force(&state.in_force).let_through_percent),
+        let_through: let_through_share(state, &request.session),
         ..Context::default()
     };
-    keep_for_prompt(decider.as_ref(), context, chosen, delivered_candidate).await
+    keep_for_prompt(decider.as_ref(), context, chosen, Offered::candidate).await
 }
 
-fn delivered_candidate(lesson: &DeliveredLesson) -> Candidate<'_> {
-    Candidate {
-        id: lesson.id,
-        kind: &lesson.kind,
-        text: &lesson.text,
-        situational: lesson.situational,
+fn let_through_share(state: &AppState, session: &str) -> Share {
+    let settings = LabelSettings::in_force(&state.in_force);
+    if audience::started_by_a_program(session) {
+        Share::percent(settings.let_through_percent_launched).in_any_situation()
+    } else {
+        Share::percent(settings.let_through_percent)
+    }
+}
+
+enum Offered {
+    Lesson(DeliveredLesson),
+    Topic(TopicLine),
+}
+
+impl Offered {
+    fn all(lessons: Vec<DeliveredLesson>, topics: Vec<TopicLine>) -> Vec<Self> {
+        let lessons = lessons.into_iter().map(Self::Lesson);
+        lessons.chain(topics.into_iter().map(Self::Topic)).collect()
+    }
+
+    fn sorted(kept: ForPrompt<Self>) -> (ForPrompt<DeliveredLesson>, Vec<TopicLine>) {
+        let (mut rows, mut topics) = (Vec::new(), Vec::new());
+        for offered in kept.rows {
+            match offered {
+                Self::Lesson(lesson) => rows.push(lesson),
+                Self::Topic(topic) => topics.push(topic),
+            }
+        }
+        let lessons = ForPrompt {
+            rows,
+            not_yet: kept.not_yet,
+            no_answer: kept.no_answer,
+        };
+        (lessons, topics)
+    }
+
+    fn candidate(&self) -> Candidate<'_> {
+        match self {
+            Self::Lesson(lesson) => Candidate {
+                id: lesson.id,
+                kind: &lesson.kind,
+                text: &lesson.text,
+                situational: lesson.situational,
+                topic_line: false,
+            },
+            Self::Topic(topic) => Candidate {
+                id: topic.lesson_id,
+                kind: &topic.kind,
+                text: &topic.text,
+                situational: topic.situational,
+                topic_line: true,
+            },
+        }
     }
 }
 
@@ -262,15 +320,6 @@ fn lessons(
     let session = request.session.as_str();
     crate::client_stages::declare_from_client(state, session, [crate::client_stages::LESSONS]);
     track_client_holdings(state, &snapshot, request);
-    let memory_topics = toggles.recall_injector.then(|| {
-        lesson_delivery::catalog_for_prompt(
-            &snapshot,
-            session,
-            request.project_id,
-            &request.prompt,
-            audience.clone(),
-        )
-    });
     let selection = lesson_delivery::select_counted(PromptLessons {
         snapshot: &snapshot,
         session_id: session,
@@ -281,7 +330,27 @@ fn lessons(
         held_tags: &[],
         limit: settings.max_lessons_to_inject,
         content_only: toggles.recall_injector,
-        audience,
+        audience: audience.clone(),
+    });
+    let room = settings
+        .max_lessons_to_inject
+        .saturating_sub(selection.lessons.len());
+    let memory_topics = toggles.recall_injector.then(|| {
+        let mut topics = lesson_delivery::topics_for_prompt(PromptTopics {
+            snapshot: &snapshot,
+            session,
+            project_id: request.project_id,
+            prompt: &request.prompt,
+            limit: room.min(MOST_TOPICS),
+            audience,
+        });
+        topics.retain(|topic| {
+            !selection
+                .lessons
+                .iter()
+                .any(|lesson| snapshot.state_the_same_rule(lesson.id, topic.lesson_id))
+        });
+        topics
     });
     Lessons {
         arm: CLIENT_ROUTE,
@@ -379,6 +448,10 @@ mod audience_tests;
 #[cfg(test)]
 #[path = "lesson_delivery_situation_tests.rs"]
 mod situation_tests;
+
+#[cfg(test)]
+#[path = "lesson_delivery_topics_tests.rs"]
+mod topics_tests;
 
 #[cfg(test)]
 #[path = "lesson_delivery_opening_tests.rs"]

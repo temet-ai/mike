@@ -8,15 +8,64 @@ use super::text::shortened;
 use crate::lesson_proposer::shape_rewrite::accepted_rules;
 
 const MAX_REWORDED: usize = 2;
+const MAX_JOINED: usize = 2;
 const MAX_NEW_FINDINGS: usize = 5;
 const ENOUGH_REWORDED: &str = "two were reworded in this review";
+const ENOUGH_JOINED: &str = "two pairs were joined in this review";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rewording {
     pub lesson: Lesson,
+    pub joined: Option<Lesson>,
     pub text: String,
     pub reason: String,
     pub evidence: Vec<i64>,
+}
+
+impl Rewording {
+    pub fn lessons(&self) -> impl Iterator<Item = &Lesson> {
+        std::iter::once(&self.lesson).chain(&self.joined)
+    }
+
+    pub fn decision(&self) -> Decision {
+        if self.joined.is_some() {
+            Decision::Join
+        } else {
+            Decision::Reword
+        }
+    }
+
+    pub fn done(&self, new: i64) -> Vec<LessonEntry> {
+        let done = |old: &Lesson, other: Option<&Lesson>| LessonEntry {
+            replacement: Some(new),
+            joined_with: other.map(|other| other.id),
+            ..entry(old, Decision::Reword, &self.evidence)
+        };
+        let second = self.joined.as_ref();
+        std::iter::once(done(&self.lesson, second))
+            .chain(second.map(|other| done(other, Some(&self.lesson))))
+            .collect()
+    }
+
+    pub fn allowed(&self, now: &[Lesson]) -> Result<(), String> {
+        let current = |shown: &Lesson| {
+            now.iter()
+                .find(|lesson| lesson.id == shown.id && lesson.revision == shown.revision)
+                .ok_or_else(|| "its text changed meanwhile".to_owned())
+        };
+        let lesson = current(&self.lesson)?;
+        match &self.joined {
+            Some(other) => lesson.may_join(current(other)?),
+            None => lesson.may_be_reworded().map_err(str::to_owned),
+        }
+    }
+
+    pub fn refused(&self, why: &str) -> Finding {
+        match &self.joined {
+            Some(other) => not_joined(self.lesson.id, other.id, &self.text, why),
+            None => refused(self.lesson.id, &self.text, why),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,6 +111,7 @@ pub fn entry(lesson: &Lesson, decision: Decision, evidence: &[i64]) -> LessonEnt
         counts: lesson.counts,
         evidence: Vec::new(),
         replacement: None,
+        joined_with: None,
         note: None,
         prompt_only: false,
     }
@@ -72,6 +122,13 @@ pub fn refused(lesson: i64, text: &str, why: &str) -> Finding {
     Finding::new(
         &format!("L{lesson} should be reworded, and a review may not: {why}"),
         &format!("Proposed: {text}"),
+    )
+}
+
+pub fn not_joined(lesson: i64, other: i64, text: &str, why: &str) -> Finding {
+    Finding::new(
+        &format!("L{lesson} and L{other} should be joined, and a review may not: {why}"),
+        text,
     )
 }
 
@@ -110,7 +167,11 @@ pub fn decide(answer: Answer, input: &Input, request: &Request) -> Decided {
     for settled in answer.answered {
         reading.settle(settled);
     }
-    for lesson in answer.lessons {
+    let (joins, others): (Vec<_>, Vec<_>) = answer
+        .lessons
+        .into_iter()
+        .partition(|lesson| lesson.decision == Decision::Join);
+    for lesson in joins.into_iter().chain(others) {
         reading.lesson(lesson);
     }
     for finding in answer.findings.iter().take(MAX_NEW_FINDINGS) {
@@ -207,6 +268,7 @@ impl Reading<'_> {
             }
             Decision::Reword if lesson.in_rules_file => self.take_out(lesson, evidence),
             Decision::Reword => self.reword(lesson, &answer, evidence),
+            Decision::Join => self.join(lesson, &answer, evidence),
         }
     }
 
@@ -248,6 +310,7 @@ impl Reading<'_> {
         match self.one_rule(lesson, &answer.text) {
             Ok(text) => self.decided.rewordings.push(Rewording {
                 lesson: lesson.clone(),
+                joined: None,
                 text,
                 reason: shortened(&answer.reason, QUESTION_CHARS),
                 evidence,
@@ -269,10 +332,72 @@ impl Reading<'_> {
 
     fn one_rule(&self, lesson: &Lesson, text: &str) -> Result<String, String> {
         lesson.may_be_reworded()?;
-        if self.decided.rewordings.len() >= MAX_REWORDED {
+        if self.applied(Decision::Reword) >= MAX_REWORDED {
             return Err(ENOUGH_REWORDED.to_owned());
         }
-        if text.trim() == lesson.text.trim() {
+        self.short_rule(&[lesson], text)
+    }
+
+    fn applied(&self, decision: Decision) -> usize {
+        self.decided
+            .rewordings
+            .iter()
+            .filter(|done| done.decision() == decision)
+            .count()
+    }
+
+    fn join(&mut self, lesson: &Lesson, answer: &LessonAnswer, evidence: Vec<i64>) {
+        let material = &self.input.material;
+        let shown = self.request.batch.open.contains(&answer.with)
+            || material
+                .repeats_of(lesson.id)
+                .any(|other| other.id == answer.with);
+        let other = material
+            .lessons
+            .get(&answer.with)
+            .filter(|other| shown && other.id != lesson.id && !self.seen.contains(&other.id));
+        let Some(other) = other else {
+            self.decided.dropped += 1;
+            let watched = entry(lesson, Decision::Watch, &evidence);
+            self.decided.entries.push(watched);
+            return;
+        };
+        match self.joined_rule(lesson, other, &answer.text) {
+            Ok(text) => {
+                self.seen.insert(other.id);
+                self.decided.rewordings.push(Rewording {
+                    lesson: lesson.clone(),
+                    joined: Some(other.clone()),
+                    text,
+                    reason: shortened(&answer.reason, QUESTION_CHARS),
+                    evidence,
+                });
+            }
+            Err(why) => {
+                let decision = if why == ENOUGH_JOINED {
+                    Decision::Watch
+                } else {
+                    Decision::Keep
+                };
+                self.decided
+                    .entries
+                    .push(entry(lesson, decision, &evidence));
+                let finding = not_joined(lesson.id, other.id, &answer.text, &why);
+                self.decided.findings.push(finding);
+            }
+        }
+    }
+
+    fn joined_rule(&self, lesson: &Lesson, other: &Lesson, text: &str) -> Result<String, String> {
+        lesson.may_join(other)?;
+        if self.applied(Decision::Join) >= MAX_JOINED {
+            return Err(ENOUGH_JOINED.to_owned());
+        }
+        self.short_rule(&[lesson, other], text)
+    }
+
+    fn short_rule(&self, replaced: &[&Lesson], text: &str) -> Result<String, String> {
+        if replaced.iter().any(|old| old.text.trim() == text.trim()) {
             return Err("the proposed text is the same".to_owned());
         }
         let rules = accepted_rules(&[text.to_owned()], self.input.max_chars)

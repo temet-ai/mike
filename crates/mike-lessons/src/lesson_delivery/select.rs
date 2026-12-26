@@ -1,6 +1,6 @@
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use super::candidates::{CandidateAsk, ClientHeld, LeaveOut, candidates};
 use super::held::{HeldTag, held_lesson_tags, is_held};
@@ -142,8 +142,9 @@ pub fn select_counted(request: PromptLessons<'_>) -> PromptSelection {
         },
     );
     tally.ranked(&selection);
-    let lessons: Vec<DeliveredLesson> = selection
-        .chosen
+    let lessons: Vec<DeliveredLesson> = request
+        .snapshot
+        .without_repeats(selection.chosen)
         .into_iter()
         .map(|lesson| DeliveredLesson {
             id: lesson.id,
@@ -171,22 +172,57 @@ pub fn known_topics(snapshot: &LessonSnapshot, project_id: Option<i64>) -> BTree
         .collect()
 }
 
-pub fn catalog_for_prompt(
-    snapshot: &LessonSnapshot,
-    session: &str,
-    project_id: Option<i64>,
-    prompt: &str,
-    audience: SessionAudience,
-) -> Vec<String> {
+pub const MOST_TOPICS: usize = 3;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TopicLine {
+    pub topic: String,
+    pub entry: String,
+    pub lesson_id: i64,
+    pub kind: String,
+    pub text: String,
+    pub situational: bool,
+}
+
+impl TopicLine {
+    fn of(topic: &str, lesson: &InjectableLesson) -> Self {
+        Self {
+            topic: topic.to_owned(),
+            entry: topic_line::entry(topic, lesson),
+            lesson_id: lesson.id,
+            kind: lesson.kind.clone(),
+            text: lesson.text.clone(),
+            situational: lesson.situational,
+        }
+    }
+}
+
+pub struct PromptTopics<'a> {
+    pub snapshot: &'a LessonSnapshot,
+    pub session: &'a str,
+    pub project_id: Option<i64>,
+    pub prompt: &'a str,
+    pub limit: usize,
+    pub audience: SessionAudience,
+}
+
+pub fn topics_for_prompt(request: PromptTopics<'_>) -> Vec<TopicLine> {
+    let PromptTopics {
+        snapshot,
+        session,
+        project_id,
+        prompt,
+        limit,
+        audience,
+    } = request;
     let holdings = snapshot.relevance.holdings();
     let candidates: Vec<_> = project_pool(snapshot, project_id)
         .filter(|lesson| snapshot.withholds_content(lesson))
         .filter(|lesson| !lesson.recorded_by(session))
         .filter(|lesson| {
-            lesson
-                .topic
-                .as_deref()
-                .is_none_or(|topic| !holdings.holds_topic(session, topic))
+            lesson.topic.as_deref().is_none_or(|topic| {
+                audience.admits_topic(topic) && !holdings.holds_topic(session, topic)
+            })
         })
         .collect();
     let selected = snapshot.relevance.select(
@@ -194,17 +230,17 @@ pub fn catalog_for_prompt(
         Ask {
             session,
             query: prompt,
-            limit: 3,
+            limit,
             audience,
             topic_only: Some(&snapshot.topic_withheld),
         },
     );
-    let mut best = BTreeMap::new();
-    for lesson in selected {
-        if let Some(topic) = lesson.topic.as_deref() {
-            best.entry(topic)
-                .or_insert_with(|| topic_line::entry(topic, lesson));
-        }
-    }
-    best.into_values().collect()
+    let mut named = HashSet::new();
+    snapshot
+        .without_repeats(selected)
+        .into_iter()
+        .filter_map(|lesson| Some((lesson.topic.as_deref()?, lesson)))
+        .filter(|(topic, _)| named.insert(*topic))
+        .map(|(topic, lesson)| TopicLine::of(topic, lesson))
+        .collect()
 }

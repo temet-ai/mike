@@ -12,6 +12,8 @@ pub type LessonCache = Arc<ArcSwap<LessonSnapshot>>;
 static CLIENT_SERVED: MemoView<bool> = MemoView::new(MemoKind::AgentLessonsClient);
 static PROXY_GIVEN: MemoView<bool> = MemoView::new(MemoKind::AgentLessonsProxy);
 
+pub type Repeats = HashMap<i64, HashSet<i64>>;
+
 #[derive(Debug, Default, Clone)]
 pub struct LessonSnapshot {
     pub shared: Vec<InjectableLesson>,
@@ -21,6 +23,7 @@ pub struct LessonSnapshot {
     pub persona_alias_map: HashMap<String, i64>,
     pub topic_withheld: Arc<HashSet<i64>>,
     pub shared_covered: Arc<HashSet<i64>>,
+    pub repeats: Arc<Repeats>,
     pub lessons_fingerprint: Option<ChangeMark>,
     pub sessions_fingerprint: Option<ChangeMark>,
 }
@@ -113,6 +116,32 @@ impl LessonSnapshot {
 
     pub fn shared_is_covered(&self, lesson: &InjectableLesson) -> bool {
         lesson.topic.is_none() && self.shared_covered.contains(&lesson.id)
+    }
+
+    pub fn newer_repeats(&self, lesson_id: i64) -> Option<&HashSet<i64>> {
+        self.repeats.get(&lesson_id)
+    }
+
+    pub fn state_the_same_rule(&self, a: i64, b: i64) -> bool {
+        let newer = |older: i64, id: i64| {
+            self.newer_repeats(older)
+                .is_some_and(|newer| newer.contains(&id))
+        };
+        newer(a, b) || newer(b, a)
+    }
+
+    pub fn without_repeats<'a>(
+        &self,
+        chosen: Vec<&'a InjectableLesson>,
+    ) -> Vec<&'a InjectableLesson> {
+        let ids: HashSet<i64> = chosen.iter().map(|lesson| lesson.id).collect();
+        chosen
+            .into_iter()
+            .filter(|lesson| {
+                self.newer_repeats(lesson.id)
+                    .is_none_or(|newer| newer.is_disjoint(&ids))
+            })
+            .collect()
     }
 
     pub fn for_project(&self, project_id: Option<i64>) -> &[InjectableLesson] {

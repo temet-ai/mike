@@ -3,7 +3,7 @@ use wiremock::matchers::{body_string_contains, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::supply_calls_tests::{PROJECT_ID, ask, interactive, judged_by, route_on, snapshot};
-use super::{ForPromptRequest, above_floor};
+use super::{ForPromptRequest, Offered, above_floor};
 use crate::lesson_delivery::DeliveredLesson;
 use crate::lesson_delivery::prompt_context::PromptContext;
 use crate::llm::decisions::typed_stub;
@@ -70,7 +70,8 @@ async fn kept(state: &AppState, f: &Fixture, prompt: &str) -> anyhow::Result<Vec
     let chosen = lessons
         .for_project(Some(PROJECT_ID))
         .iter()
-        .map(|lesson| DeliveredLesson {
+        .map(|lesson| {
+            Offered::Lesson(DeliveredLesson {
             id: lesson.id,
             kind: lesson.kind.clone(),
             text: lesson.text.clone(),
@@ -78,8 +79,10 @@ async fn kept(state: &AppState, f: &Fixture, prompt: &str) -> anyhow::Result<Vec
             rev: 1,
             situational: lesson.situational,
         })
+        })
         .collect();
     let kept = above_floor(state, &request, PromptContext::default(), chosen).await;
+    let (kept, _) = Offered::sorted(kept);
     Ok(kept.rows.iter().map(|lesson| lesson.id).collect())
 }
 

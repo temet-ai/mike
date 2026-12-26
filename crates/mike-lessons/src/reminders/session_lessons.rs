@@ -128,7 +128,7 @@ pub async fn apply_session_lessons_counted(
         },
     );
     tally.ranked(&selection);
-    let selected = selection.chosen;
+    let selected = snapshot.without_repeats(selection.chosen);
     let asked = selected.len();
     let context = Context {
         session: session_id,

@@ -7,7 +7,7 @@ use uuid::Uuid;
 use crate::bounded_map::BoundedMap;
 use crate::lesson_cache::SessionAudience;
 use crate::lesson_cache::run_rules::{DeliveryStep, forbidden_by};
-use crate::session_state::SessionKind;
+use crate::session_state::{Launcher, SessionKind};
 use crate::session_state::actors::{self, Inputs, OPERATORS, Policy, SessionView};
 use crate::session_state::interjection::stage_key;
 use crate::session_state::kind::is_stage_cwd;
@@ -78,6 +78,18 @@ pub async fn of_session(
         "lesson delivery: the session's audience"
     );
     audience
+}
+
+pub fn started_by_a_program(session: &str) -> bool {
+    Uuid::parse_str(session)
+        .ok()
+        .and_then(actors::calls::cached_by_uuid)
+        .is_some_and(|view| {
+            let program = view
+                .launcher
+                .is_some_and(|launcher| launcher != Launcher::Person);
+            program && !crate::judge_worker::supply_verdict::POLICY.leaves_alone(view.kind)
+        })
 }
 
 fn may_be_a_seat(seen: &Seen) -> bool {

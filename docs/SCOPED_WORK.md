@@ -388,7 +388,11 @@ judged in at least ten of its sessions in 14 days and used in at most a tenth of
 review. The rule is checked again in the accepting transaction. The new lesson supersedes the old
 one through the same path as the shape pass (`shape_apply.rs`), with `decided_by = 'project_review'`,
 and keeps its audience, placement and machine. A text that came from two rewordings in a row is not
-reworded again. A proposal that may not be applied is kept as a finding, and when the embedder does
+reworded again. A review can also join two lessons that state the same rule into one new text that
+supersedes both (#1056), at most two pairs a review: both are active, belong to this project, are
+not the operator's words and not in the rules file, and reach the same sessions. A lesson to decide
+is shown with the text of each known repeat. The saved entry says `reword` and names the other lesson
+in `with`, so that a machine on an older build can read it. A proposal that may not be applied is kept as a finding, and when the embedder does
 not answer the lesson is watched instead. The next review shows the new text's verdicts beside the
 old text and its counts.
 

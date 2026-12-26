@@ -242,6 +242,10 @@ pub enum Composed {
     Unsure,
 }
 
+pub fn was_let_through(item: &PendingVerdict) -> bool {
+    item.item_kind == "lesson" && item.route != "standing" && item.chance < 1.0
+}
+
 pub fn has_next_message(item: &PendingVerdict) -> bool {
     words_of(item.asker, item.next_message.as_deref()).is_some_and(|text| !text.trim().is_empty())
 }
@@ -427,6 +431,9 @@ impl<J: SupplyJudge + Sync> SupplyJudge for JevJudge<'_, J> {
         purpose: Purpose,
     ) -> Result<Judgment, JudgeError> {
         self.last_was_jev.store(false, Ordering::Relaxed);
+        if was_let_through(item) {
+            return self.ask_inner(item, user, purpose).await;
+        }
         if self.tripped.load(Ordering::Relaxed) {
             return self.ask_the_model(item, user, purpose).await;
         }

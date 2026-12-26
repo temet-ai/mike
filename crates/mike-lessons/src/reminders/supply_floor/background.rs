@@ -52,6 +52,7 @@ impl OwnedLesson {
             kind: &self.kind,
             text: &self.text,
             situational: self.situational,
+            topic_line: false,
         }
     }
 }

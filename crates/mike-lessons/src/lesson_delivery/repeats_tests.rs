@@ -1,0 +1,101 @@
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use crate::lesson_cache::SessionAudience;
+use crate::lesson_delivery::{PromptLessons, select_counted};
+use crate::lesson_worker::refresh::refresh_lesson_cache_inner;
+use crate::lesson_worker::{LessonCache, LessonSnapshot};
+use crate::project_review::test_support::lessons;
+use crate::store::persistence::test_support::{acquire_ephemeral_db, seed_project};
+
+const PROJECT: i64 = 1;
+
+fn pair() -> LessonSnapshot {
+    let mut snapshot = LessonSnapshot::from_topic_fixtures(
+        PROJECT,
+        vec![
+            ("merge without waiting for builds", None, false),
+            ("merge at once without waiting for builds", None, false),
+            ("merge from the release branch", None, false),
+        ],
+    );
+    snapshot.repeats = Arc::new(HashMap::from([(1, HashSet::from([2]))]));
+    snapshot
+}
+
+fn given(snapshot: &LessonSnapshot, session: &str) -> Vec<i64> {
+    let mut ids: Vec<i64> = select_counted(PromptLessons {
+        snapshot,
+        session_id: session,
+        project_id: Some(PROJECT),
+        prompt: "merge without waiting for release builds",
+        held: &[],
+        held_versions: None,
+        held_tags: &[],
+        limit: 5,
+        content_only: true,
+        audience: SessionAudience::Operator,
+    })
+    .lessons
+    .iter()
+    .map(|lesson| lesson.id)
+    .collect();
+    ids.sort_unstable();
+    ids
+}
+
+#[test]
+fn of_two_lessons_with_the_same_rule_only_the_newer_goes_out() {
+    let session = uuid::Uuid::new_v4().to_string();
+    assert_eq!(given(&pair(), &session), [2, 3]);
+    let mut unrelated = pair();
+    unrelated.repeats = Arc::default();
+    assert_eq!(given(&unrelated, &session), [1, 2, 3]);
+}
+
+#[test]
+fn the_older_one_stays_out_while_the_session_holds_the_newer() {
+    let snapshot = pair();
+    let session = uuid::Uuid::new_v4().to_string();
+    snapshot.relevance.holdings().hold(&session, &[(2, 1)]);
+    assert_eq!(given(&snapshot, &session), [3]);
+}
+
+#[tokio::test]
+async fn pairs_are_read_at_nine_tenths_and_the_later_lesson_is_the_newer() -> anyhow::Result<()> {
+    let Some(db) = acquire_ephemeral_db().await? else {
+        return Ok(());
+    };
+    let handle = db.persist().await?;
+    let project = seed_project(handle.pool(), "/repeats").await?;
+    let texts = ["a", "b", "c", "d", "e", "f"].map(|name| format!("Rule {name}."));
+    let ids = lessons(&handle, project, &texts).await?;
+    sqlx::query(
+        "INSERT INTO memory.lesson_relations
+             (from_lesson_id, to_lesson_id, kind_id, method_id, status_id, detector_version,
+              evidence_json)
+         SELECT $1[r.newer], $1[r.older], k.id, m.id, s.id, 'test',
+                jsonb_build_object('jev_probability', r.probability)
+           FROM (VALUES (2, 1, 'refines', 'proposed', 0.98),
+                        (3, 4, 'recurs', 'confirmed', 0.9),
+                        (5, 1, 'refines', 'proposed', 0.89),
+                        (6, 1, 'refines', 'contested', 0.99),
+                        (5, 6, 'contradicts', 'proposed', 0.99))
+                AS r(newer, older, kind, status, probability)
+           JOIN memory.lesson_relation_kinds k ON k.code = r.kind
+           JOIN memory.lesson_relation_statuses s ON s.code = r.status
+           JOIN memory.lesson_relation_methods m ON m.code = 'adjudicated'",
+    )
+    .bind(&ids)
+    .execute(handle.pool())
+    .await?;
+    let cache = LessonCache::default();
+    refresh_lesson_cache_inner(&handle, &cache).await;
+    let expected = HashMap::from([
+        (ids[0], HashSet::from([ids[1]])),
+        (ids[2], HashSet::from([ids[3]])),
+    ]);
+    assert_eq!(*cache.load().repeats, expected);
+    handle.pool().close().await;
+    db.cleanup().await
+}

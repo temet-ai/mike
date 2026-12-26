@@ -58,17 +58,36 @@ pub fn candidates<'a>(ask: &CandidateAsk<'a>) -> (Vec<&'a InjectableLesson>, Sup
     let mut tally = SupplyTally::default();
     let mut seen = HashSet::new();
     let mut kept = Vec::new();
+    let present = newer_repeats_present(ask, &supplies);
     for lesson in project_pool(ask.snapshot, ask.project_id) {
         if !seen.insert(lesson.id) {
             continue;
         }
         tally.pool = tally.pool.saturating_add(1);
-        match dropped(ask, &supplies, lesson) {
+        let repeats_one_present = ask
+            .snapshot
+            .newer_repeats(lesson.id)
+            .is_some_and(|newer| !newer.is_disjoint(&present));
+        let dropped = dropped(ask, &supplies, lesson)
+            .or_else(|| repeats_one_present.then_some(Dropped::Held));
+        match dropped {
             Some(filter) => tally.drop_one(filter),
             None => kept.push(lesson),
         }
     }
     (kept, tally)
+}
+
+fn newer_repeats_present(ask: &CandidateAsk<'_>, supplies: &Supplies<'_>) -> HashSet<i64> {
+    if ask.snapshot.repeats.is_empty() {
+        return HashSet::new();
+    }
+    let newer: HashSet<i64> = ask.snapshot.repeats.values().flatten().copied().collect();
+    project_pool(ask.snapshot, ask.project_id)
+        .filter(|lesson| newer.contains(&lesson.id))
+        .filter(|lesson| !lesson.route.is_injection() || held(ask, supplies, lesson))
+        .map(|lesson| lesson.id)
+        .collect()
 }
 
 fn held(ask: &CandidateAsk<'_>, supplies: &Supplies<'_>, lesson: &InjectableLesson) -> bool {

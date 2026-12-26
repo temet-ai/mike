@@ -2,11 +2,11 @@ use chrono::Duration;
 use sqlx::PgConnection;
 
 use super::assessment::{Change, Decision, Key};
-use super::decide::{Decided, Rewording, TakenOut, entry, refused, stays_in_rules_file};
+use super::decide::{Decided, Rewording, TakenOut, entry, stays_in_rules_file};
 use super::evidence::Batch;
 use super::prompt::{Input, Request, SYSTEM, fingerprint};
 use crate::store::persistence::lessons::shape_apply::{
-    RewrittenRule, RuleEmbedding, ShapeRewrite, Terms, rewrite_on,
+    RewrittenRule, RuleEmbedding, ShapeRewrite, Terms, also_replaces, rewrite_on,
 };
 use crate::store::persistence::project_review::{
     self as store, MIN_WAITING, NewVersion, ReviewClaim,
@@ -138,7 +138,10 @@ impl Acceptance<'_> {
         if embedded.is_empty() {
             return Ok(Vec::new());
         }
-        let ids: Vec<i64> = embedded.iter().map(|e| e.rewording.lesson.id).collect();
+        let ids: Vec<i64> = embedded
+            .iter()
+            .flat_map(|e| e.rewording.lessons().map(|lesson| lesson.id))
+            .collect();
         store::lock_lessons(&mut *conn, &ids).await?;
         let current = store::lessons(&mut *conn, &self.claim.work, &ids).await?;
         let mut reworded = Vec::new();
@@ -147,28 +150,23 @@ impl Acceptance<'_> {
             embedding,
         } in embedded
         {
-            let shown = &rewording.lesson;
-            let now = current.iter().find(|lesson| lesson.id == shown.id);
-            let allowed = match now {
-                Some(now) if now.revision == shown.revision => now.may_be_reworded(),
-                _ => Err("its text changed meanwhile"),
-            };
+            let allowed = rewording.allowed(&current);
             let new = match allowed {
                 Ok(()) => self.replace(&mut *conn, &rewording, embedding).await?,
                 Err(_) => None,
             };
             if let Some(new) = new {
-                let mut done = entry(shown, Decision::Reword, &rewording.evidence);
-                done.replacement = Some(new);
-                decided.entries.push(done);
-                reworded.push((shown.id, new));
+                reworded.extend(rewording.lessons().map(|old| (old.id, new)));
+                decided.entries.extend(rewording.done(new));
             } else {
-                let why = allowed.err().unwrap_or("it was changed meanwhile");
-                let kept = entry(shown, Decision::Keep, &rewording.evidence);
-                decided.entries.push(kept);
-                decided
-                    .findings
-                    .push(refused(shown.id, &rewording.text, why));
+                let why = allowed
+                    .err()
+                    .unwrap_or_else(|| "it was changed meanwhile".to_owned());
+                let kept = rewording
+                    .lessons()
+                    .map(|old| entry(old, Decision::Keep, &rewording.evidence));
+                decided.entries.extend(kept);
+                decided.findings.push(rewording.refused(&why));
             }
         }
         Ok(reworded)
@@ -230,8 +228,17 @@ impl Acceptance<'_> {
             revision: Some(rewording.lesson.revision),
             keeps_delivery: true,
         };
-        let ids = rewrite_on(conn, &rewrite, &terms).await?;
-        Ok(ids.and_then(|ids| ids.first().copied()))
+        let ids = rewrite_on(&mut *conn, &rewrite, &terms).await?;
+        let new = ids.and_then(|ids| ids.first().copied());
+        if let (Some(new), Some(other)) = (new, &rewording.joined) {
+            let second = ShapeRewrite {
+                lesson_id: other.id,
+                original_chars: other.text.chars().count(),
+                ..rewrite
+            };
+            also_replaces(conn, new, &second, &terms).await?;
+        }
+        Ok(new)
     }
 
     fn change(&self, decided: &Decided, through: Key) -> Change {
@@ -270,14 +277,18 @@ impl Acceptance<'_> {
                 .iter()
                 .filter(move |entry| entry.decision == decision)
         };
+        let joined = of(Decision::Reword)
+            .filter(|entry| entry.joined_with.is_some())
+            .count();
         let taken_out = of(Decision::Keep).filter(|entry| entry.prompt_only).count();
         format!(
-            "review {version} of {} verdicts, {} left: kept {}, watched {}, reworded {}, taken out of the rules file {taken_out}, {} questions settled, {} opened, {} names dropped",
+            "review {version} of {} verdicts, {} left: kept {}, watched {}, reworded {}, joined {}, taken out of the rules file {taken_out}, {} questions settled, {} opened, {} names dropped",
             self.request.batch.verdicts,
             left_waiting(self.input, &self.request.batch),
             of(Decision::Keep).count() - taken_out,
             of(Decision::Watch).count(),
-            of(Decision::Reword).count(),
+            of(Decision::Reword).count() - joined,
+            joined,
             decided.settled.len(),
             decided.opened.len(),
             decided.dropped

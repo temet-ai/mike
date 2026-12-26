@@ -19,6 +19,7 @@ fn weak(id: i64) -> Lesson {
         counts: Counts::from([12, 0, 0, 0, 12]),
         rewordings: 0,
         in_rules_file: false,
+        reach: "any".to_owned(),
         replaces: None,
         last: None,
     }
@@ -47,7 +48,8 @@ fn input() -> Input {
                     waiting: 4,
                 })
                 .collect(),
-            lessons: (1..=4).map(|id| (id, weak(id))).collect::<HashMap<_, _>>(),
+            lessons: (1..=5).map(|id| (id, weak(id))).collect::<HashMap<_, _>>(),
+            repeats: vec![(4, 5)],
         },
         questions: vec![OpenQuestion {
             id: 7,
@@ -185,5 +187,76 @@ fn rules_file_lesson_is_taken_out_whether_or_not_a_text_came_with_it() -> anyhow
     assert_eq!(refused.len(), 1);
     assert!(refused[0].starts_with("L4 should leave the rules file"));
     assert_eq!(decided.entries.len(), 1);
+    Ok(())
+}
+
+fn join(id: i64, with: i64, text: &str) -> LessonAnswer {
+    LessonAnswer {
+        with,
+        text: text.to_owned(),
+        ..decision(id, Decision::Join)
+    }
+}
+
+#[test]
+fn two_lessons_are_joined_once_and_the_other_needs_no_decision() -> anyhow::Result<()> {
+    let text = "When you test, run one test.";
+    let decided = read(Answer {
+        lessons: vec![
+            decision(2, Decision::Keep),
+            join(1, 2, text),
+            join(2, 1, text),
+            join(4, 5, "When you push, rebase first."),
+        ],
+        ..Answer::default()
+    })?;
+    let joined: Vec<(i64, Option<i64>)> = decided
+        .rewordings
+        .iter()
+        .map(|r| (r.lesson.id, r.joined.as_ref().map(|other| other.id)))
+        .collect();
+    assert_eq!(joined, [(1, Some(2)), (4, Some(5))]);
+    assert!(decided.entries.is_empty(), "{:?}", decided.entries);
+    assert_eq!(decided.dropped, 2);
+    Ok(())
+}
+
+#[test]
+fn a_join_with_a_lesson_whose_text_was_not_shown_is_watched_instead() -> anyhow::Result<()> {
+    let decided = read(Answer {
+        lessons: vec![
+            join(1, 5, "When you test, run one test."),
+            join(2, 77, "When you push, rebase first."),
+            join(3, 3, "When you merge, tag it."),
+        ],
+        ..Answer::default()
+    })?;
+    assert!(decided.rewordings.is_empty());
+    let entries: Vec<_> = decided.entries.iter().map(|e| (e.id, e.decision)).collect();
+    let watched = |id| (id, Decision::Watch);
+    assert_eq!(entries, [watched(1), watched(2), watched(3)]);
+    Ok(())
+}
+
+#[test]
+fn a_join_of_lessons_for_different_sessions_becomes_a_finding() -> anyhow::Result<()> {
+    let mut input = input();
+    if let Some(other) = input.material.lessons.get_mut(&2) {
+        other.reach = "operator".to_owned();
+    }
+    let Review::Ask(request) = input.review() else {
+        anyhow::bail!("there was something to ask");
+    };
+    let answer = Answer {
+        lessons: vec![join(1, 2, "When you test, run one test.")],
+        ..Answer::default()
+    };
+    let decided = decide(answer, &input, &request);
+    assert!(decided.rewordings.is_empty());
+    assert!(
+        decided.findings[0]
+            .point
+            .starts_with("L1 and L2 should be joined")
+    );
     Ok(())
 }
