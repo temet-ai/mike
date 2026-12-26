@@ -1,0 +1,80 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "-- A random pick from the calls since $3, so the sample stands for the point's calls and not for its\n-- busiest hour. $4 is how many to take, $5 the calls that are not to be drawn again. The pick comes\n-- back in random order too: whoever stops halfway has asked about a random part of it. A call that\n-- Claude answered is not drawn, because Claude would be checking itself. Nor is a call of a session\n-- that a program drives: its prompts say nothing about the operator.\nSELECT r.id AS \"id!\", r.state AS \"state!\", r.questions AS \"questions!\", r.answers AS \"answers!\",\n       r.thresholds AS \"thresholds!\"\n  FROM decisions.records r\n WHERE r.id IN (\n       SELECT c.id\n         FROM decisions.records c\n        WHERE c.point = $1\n          AND c.created_at >= $3\n          AND c.mode = 'on'\n          AND c.outcome = 'ok'\n          AND c.model_requested NOT LIKE 'claude/%'\n          AND c.question_refusals = 0\n          AND c.answers IS NOT NULL\n          AND c.id <> ALL ($5::bigint[])\n          AND NOT sessions.a_program_drives(c.session_id)\n          AND NOT EXISTS (SELECT 1 FROM decisions.outcomes o\n                           WHERE o.record_id = c.id AND o.label_source = $2)\n        ORDER BY random()\n        LIMIT $4)\n ORDER BY random()\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "decisions.records",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "state!",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "decisions.records",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "questions!",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "decisions.records",
+            "name": "questions"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "answers!",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "decisions.records",
+            "name": "answers"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "thresholds!",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "decisions.records",
+            "name": "thresholds"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Timestamptz",
+        "Int8",
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "0b1f1d5d8105f96275bef54839ee3adb42fe7bab6385ad18e7cc0bc2260e48ca"
+}

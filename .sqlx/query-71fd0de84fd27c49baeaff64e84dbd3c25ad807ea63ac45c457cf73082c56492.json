@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT r.id AS request_id, r.session_id, r.human_prompt, r.last_user_message,\n       COALESCE(ak.code, 'operator') AS \"author!\",\n       (r.claude_code_agent_id IS NOT NULL) AS \"has_agent_id!\",\n       sent.user_agent AS \"user_agent?\", sent.origin AS \"origin_header?\",\n       own.session_uuid AS \"session_uuid!\", FALSE AS \"filed_as_a_programs!\",\n       NULL::text AS \"launcher?\",\n       FALSE AS \"has_brief!\"\n  FROM memory.operator_turns t\n  JOIN requests.requests r ON r.id = t.start_request_id\n  LEFT JOIN requests.author_kinds ak ON ak.id = r.author_kind_id\n  JOIN sessions.sessions own ON own.id = r.session_id\n  LEFT JOIN LATERAL (\n       SELECT max(h.pair->>1) FILTER (WHERE lower(h.pair->>0) = 'user-agent') AS user_agent,\n              max(h.pair->>1) FILTER (WHERE lower(h.pair->>0) = 'x-session-origin') AS origin\n         FROM jsonb_array_elements(r.request_headers) AS h(pair)\n  ) sent ON TRUE\n WHERE t.session_id = ANY($1)\n   AND t.opened_by = 'operator'\n   AND NOT EXISTS (\n       SELECT 1\n         FROM prompt_kinds.classifications c\n        WHERE c.request_id = r.id\n          AND c.classifier_version = $2)\n ORDER BY r.id\n",
+  "query": "SELECT r.id AS request_id, r.session_id, r.human_prompt, r.last_user_message,\n       COALESCE(ak.code, 'operator') AS \"author!\",\n       (r.claude_code_agent_id IS NOT NULL) AS \"has_agent_id!\",\n       sent.user_agent AS \"user_agent?\", sent.origin AS \"origin_header?\",\n       own.session_uuid AS \"session_uuid!\", FALSE AS \"filed_as_a_programs!\",\n       NULL::text AS \"launcher?\",\n       FALSE AS \"has_brief!\"\n  FROM memory.operator_turns t\n  JOIN requests.requests r ON r.id = t.start_request_id\n  LEFT JOIN requests.author_kinds ak ON ak.id = r.author_kind_id\n  JOIN sessions.sessions own ON own.id = r.session_id\n  LEFT JOIN LATERAL (\n       SELECT max(h.pair->>1) FILTER (WHERE lower(h.pair->>0) = 'user-agent') AS user_agent,\n              max(h.pair->>1) FILTER (WHERE lower(h.pair->>0) = 'x-session-origin') AS origin\n         FROM jsonb_array_elements(r.request_headers) AS h(pair)\n  ) sent ON TRUE\n WHERE t.session_id = ANY($1)\n   AND t.opened_by = 'operator'\n   AND NOT EXISTS (\n       SELECT 1\n         FROM prompt_kinds.classifications c\n        WHERE c.request_id = r.id\n          AND (c.classifier_version = $2 OR c.rule = 'person'))\n ORDER BY r.id\n",
   "describe": {
     "columns": [
       {
@@ -122,5 +122,5 @@
       null
     ]
   },
-  "hash": "2fc90d5b29938f9ea47dcab0087b94ab843fb77f4025a3707354d2b4f0e4569b"
+  "hash": "71fd0de84fd27c49baeaff64e84dbd3c25ad807ea63ac45c457cf73082c56492"
 }
