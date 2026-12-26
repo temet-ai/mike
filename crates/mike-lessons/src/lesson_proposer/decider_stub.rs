@@ -15,23 +15,23 @@ use crate::store::persistence::PersistHandle;
 const UNREACHABLE: &str = "http://127.0.0.1:1";
 const MODEL: &str = "typesafe/jev-1.14";
 
-pub struct StubDecider {
+pub(crate) struct StubDecider {
     server: MockServer,
 }
 
-pub fn noul(p: f64) -> Value {
+pub(crate) fn noul(p: f64) -> Value {
     json!({ "type": "noul", "noul": p })
 }
 
-pub fn pick(option: &str) -> Value {
+pub(crate) fn pick(option: &str) -> Value {
     json!({ "type": "choice", "choice": option, "probabilities": { option: 0.9 } })
 }
 
-pub fn refusal() -> Value {
+pub(crate) fn refusal() -> Value {
     json!({ "type": "refusal" })
 }
 
-pub const LEFT_OUT: Value = Value::Null;
+pub(crate) const LEFT_OUT: Value = Value::Null;
 
 fn reply(request: &Request, answer: impl Fn(&str, &Value) -> Value) -> ResponseTemplate {
     let asked: Value = serde_json::from_slice(&request.body).unwrap_or(Value::Null);
@@ -50,7 +50,7 @@ fn reply(request: &Request, answer: impl Fn(&str, &Value) -> Value) -> ResponseT
 }
 
 impl StubDecider {
-    pub async fn failing() -> Self {
+    pub(crate) async fn failing() -> Self {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
             .and(path("/alpha/decisions"))
@@ -60,7 +60,9 @@ impl StubDecider {
         Self { server }
     }
 
-    pub async fn answering(answer: impl Fn(&str, &Value) -> Value + Send + Sync + 'static) -> Self {
+    pub(crate) async fn answering(
+        answer: impl Fn(&str, &Value) -> Value + Send + Sync + 'static,
+    ) -> Self {
         let stub = Self {
             server: MockServer::start().await,
         };
@@ -68,7 +70,7 @@ impl StubDecider {
         stub
     }
 
-    pub async fn now_answers(
+    pub(crate) async fn now_answers(
         &self,
         answer: impl Fn(&str, &Value) -> Value + Send + Sync + 'static,
     ) {
@@ -80,22 +82,26 @@ impl StubDecider {
             .await;
     }
 
-    pub async fn calls(&self) -> usize {
+    pub(crate) async fn calls(&self) -> usize {
         self.server
             .received_requests()
             .await
             .map_or(0, |requests| requests.len())
     }
 
-    pub fn env(&self, persist: &PersistHandle) -> anyhow::Result<DecisionEnv> {
+    pub(crate) fn env(&self, persist: &PersistHandle) -> anyhow::Result<DecisionEnv> {
         self.env_in_mode(persist, "on")
     }
 
-    pub fn env_in_mode(&self, persist: &PersistHandle, mode: &str) -> anyhow::Result<DecisionEnv> {
+    pub(crate) fn env_in_mode(
+        &self,
+        persist: &PersistHandle,
+        mode: &str,
+    ) -> anyhow::Result<DecisionEnv> {
         self.env_with(persist, |_| mode)
     }
 
-    pub fn env_of_one_point(
+    pub(crate) fn env_of_one_point(
         &self,
         persist: &PersistHandle,
         point: &str,
@@ -129,16 +135,16 @@ impl StubDecider {
     }
 }
 
-pub struct Bench {
-    pub env: DecisionEnv,
-    pub embedding: EmbeddingService,
-    pub settings: ProposerSettings,
+pub(crate) struct Bench {
+    pub(crate) env: DecisionEnv,
+    pub(crate) embedding: EmbeddingService,
+    pub(crate) settings: ProposerSettings,
     llm: OpenRouterClient,
     semantic: SemanticConfig,
 }
 
 impl Bench {
-    pub fn new(env: DecisionEnv) -> anyhow::Result<Self> {
+    pub(crate) fn new(env: DecisionEnv) -> anyhow::Result<Self> {
         let llm = OpenRouterClient::new(
             "sk-test".to_owned(),
             "test-model".to_owned(),
@@ -159,7 +165,7 @@ impl Bench {
         })
     }
 
-    pub fn deps(&self) -> ProposerDeps<'_> {
+    pub(crate) fn deps(&self) -> ProposerDeps<'_> {
         ProposerDeps {
             persist: self.env.persist(),
             llm: &self.llm,
@@ -171,7 +177,7 @@ impl Bench {
     }
 }
 
-pub async fn let_the_wait_after_unusable_answers_pass(
+pub(crate) async fn let_the_wait_after_unusable_answers_pass(
     persist: &PersistHandle,
 ) -> anyhow::Result<()> {
     sqlx::query("UPDATE decisions.records SET created_at = created_at - interval '1 day'")
