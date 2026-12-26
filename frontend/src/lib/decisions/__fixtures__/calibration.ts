@@ -3,7 +3,8 @@ import type {
 	DecisionPointRow,
 	DecisionSpend,
 	DecisionsCalibration,
-	LessonHoldsWeek
+	LessonHoldsWeek,
+	LocalAnswerWeek
 } from '$lib/api/decisions';
 import { POINTS, WEEKS, realScore, realWeekly } from './weekly';
 
@@ -43,6 +44,35 @@ const MADE_UP_UNSURE: [week: number, labels: number, right: number][] = [
 	[6, 14, 8]
 ];
 
+/** Jev and a local model on the same turns. No local model has answered yet. */
+function madeUpLocalAnswers(): LocalAnswerWeek[] {
+	const both = (
+		at: number,
+		answered: number,
+		[checked, jevRight, localRight]: [number, number, number],
+		[unsure, jevUnsureRight, localUnsureRight]: [number, number, number]
+	): LocalAnswerWeek[] => {
+		const same = { week: WEEKS[at] as string, answered, checked, unsure };
+		return [
+			{
+				...same,
+				answerer: 'jev',
+				latency_p50_ms: 512,
+				checked_right: jevRight,
+				unsure_right: jevUnsureRight
+			},
+			{
+				...same,
+				answerer: 'made-up/small-judge-1',
+				latency_p50_ms: 94,
+				checked_right: localRight,
+				unsure_right: localUnsureRight
+			}
+		];
+	};
+	return [...both(6, 1240, [68, 55, 55], [14, 8, 10]), ...both(7, 310, [0, 0, 0], [0, 0, 0])];
+}
+
 const MADE_UP_HOLDS: LessonHoldsWeek[] = [
 	{ week: WEEKS[3] as string, let_through: 31, judged: 28, right: 19 },
 	{ week: WEEKS[4] as string, let_through: 40, judged: 38, right: 30 },
@@ -69,7 +99,8 @@ function rowOf([point, label, area]: (typeof POINTS)[number]): DecisionPointRow 
 		mode: MADE_UP_MODES[point] ?? 'on',
 		mode_source: fleet ? 'fleet definition (decisions key, default on)' : 'setting',
 		score: realScore(point),
-		weekly: weeklyOf(point)
+		weekly: weeklyOf(point),
+		local_answers: point === 'turn_judge' ? madeUpLocalAnswers() : []
 	};
 }
 

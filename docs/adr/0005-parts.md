@@ -58,7 +58,7 @@ wiring.
 | `docs/user-guide/settings.md` | The guide says in its own words what each toggle does; a test finds a missing one |
 | The order of start-up | `serve/` decides it; a part says only how its jobs start |
 
-Central until a part needs it: setting kinds other than on/off, whole number, number and text (one
+Central until a part needs it: setting kinds other than on/off, whole number, number, line and text (one
 reader each in `parts/settings.rs`), settings per machine, scheduled scripts, MCP tools, and a role of
 its own for a job's model calls (`LlmRole`, which a database check also lists).
 

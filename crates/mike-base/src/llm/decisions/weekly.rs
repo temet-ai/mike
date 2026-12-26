@@ -42,7 +42,7 @@ pub fn weeks_until(now: DateTime<Utc>) -> Vec<NaiveDate> {
         .collect()
 }
 
-fn start_of(weeks: &[NaiveDate]) -> DateTime<Utc> {
+pub(super) fn start_of(weeks: &[NaiveDate]) -> DateTime<Utc> {
     weeks
         .first()
         .and_then(|week| week.and_hms_opt(0, 0, 0))

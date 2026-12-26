@@ -186,6 +186,7 @@ pub mod deferred;
 pub mod env;
 pub mod export;
 pub mod fleet_counts;
+pub mod local_answers;
 pub mod loop_store;
 pub mod operator_text;
 pub mod outcome_sync;

@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
 
-use super::{Compared, author, correction, decides, is_claude, jev_was_right, schema};
+use super::{Compared, author, correction, decides, evidence, is_claude, jev_was_right, schema};
 use crate::decision_labels::LabelSettings;
 use crate::llm::decisions::Answer;
 use crate::parts::PartSettings as _;
@@ -119,6 +119,33 @@ fn the_turn_judge_is_compared_on_what_its_answers_add_up_to() {
     assert_eq!(right(says(true, true)), Some(true), "the check is no axis");
     assert_eq!(right(says(false, false)), Some(false));
     assert_eq!(right(json!({"operator_accepted": true})), None);
+}
+
+#[test]
+fn the_turn_judges_second_answer_keeps_the_reaction_and_the_delivery_it_adds_up_to() {
+    let jev = answers(vec![
+        ("operator_accepted", noul(0.8)),
+        ("delivered_the_ask", noul(0.9)),
+    ]);
+    let second = json!({"operator_accepted": true, "delivered_the_ask": true});
+    assert_eq!(
+        evidence(
+            Compared::ReactionAndDelivery,
+            &jev,
+            second.clone(),
+            "claude/sonnet"
+        ),
+        json!({
+            "answers": second.clone(),
+            "model": "claude/sonnet",
+            "reaction": "accepted",
+            "delivery": "delivered",
+        })
+    );
+    assert_eq!(
+        evidence(Compared::Every, &jev, second.clone(), "claude/sonnet"),
+        json!({"answers": second, "model": "claude/sonnet"})
+    );
 }
 
 fn pick(session: &str, probability: f64, writes: f64) -> BTreeMap<String, Answer> {

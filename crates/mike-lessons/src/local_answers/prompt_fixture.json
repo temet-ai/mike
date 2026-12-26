@@ -1,0 +1,9 @@
+{
+ "state": {
+  "operator_request": "Fix the \"tab\"\there",
+  "assistant_turn_end": "Done.\nC:\\temp café → ok \u001b[0m",
+  "operator_next_message": "no, that's <b>wrong</b>"
+ },
+ "system": "You answer one question about a recorded coding session. The state is JSON. Answer with one word, yes or no.",
+ "user": "State:\n{\"operator_request\": \"Fix the \\\"tab\\\"\\there\", \"assistant_turn_end\": \"Done.\\nC:\\\\temp café → ok \\u001b[0m\", \"operator_next_message\": \"no, that's <b>wrong</b>\"}\n\nQuestion: Does operator_next_message say or imply the assistant got something wrong in the turn: a mistake, a misread ask, an unchecked claim, an ignored instruction, or work not done? Re-asking for the same thing counts.\nyes: The next message corrects, challenges or re-asks for something the turn got wrong.\nno: The next message does not fault the turn.\n\nAnswer yes or no."
+}

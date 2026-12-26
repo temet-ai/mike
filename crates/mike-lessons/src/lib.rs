@@ -12,6 +12,7 @@ pub mod lesson_situation;
 pub mod lesson_use;
 pub mod lesson_worker;
 pub mod lessons_settings;
+pub mod local_answers;
 pub mod memory_harvester;
 pub mod memory_keeper;
 pub mod project_review;

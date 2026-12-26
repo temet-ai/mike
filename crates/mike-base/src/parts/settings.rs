@@ -105,9 +105,27 @@ impl<'a> SettingReader<'a> {
         label: &'static str,
         description: &'static str,
     ) -> String {
+        let setting = self.setting(key, SettingKind::Text, default.into(), label, description);
+        self.words(setting, default, max_len)
+    }
+
+    pub fn string(
+        &mut self,
+        key: &'static str,
+        default: &'static str,
+        max_len: usize,
+        label: &'static str,
+        description: &'static str,
+    ) -> String {
+        let setting = self.setting(key, SettingKind::String, default.into(), label, description);
+        self.words(setting, default, max_len)
+    }
+
+    fn words(&mut self, setting: SettingMeta, default: &str, max_len: usize) -> String {
+        let key = setting.key;
         self.declared.push(SettingMeta {
             max_len: Some(max_len),
-            ..self.setting(key, SettingKind::Text, default.into(), label, description)
+            ..setting
         });
         self.stored(key, |stored| stored.as_str().map(str::to_owned))
             .filter(|text| !text.trim().is_empty())

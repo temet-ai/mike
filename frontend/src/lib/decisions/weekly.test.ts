@@ -76,7 +76,11 @@ describe('detailLines', () => {
 			'Calls',
 			'Median time',
 			'Right when Jev was unsure',
-			'Labels by Claude'
+			'Labels by Claude',
+			'Corrected or not, right',
+			'Corrected or not, when Jev was unsure',
+			'Median time of the local model',
+			'Answers by the local model'
 		]);
 		expect(linesOf('lesson_supply').map((l) => l.label)).toEqual([
 			'Calls',
@@ -117,5 +121,43 @@ describe('detailLines', () => {
 		expect(shown('verifier_precheck', 'writer-claude')).toEqual([
 			['Jev', '', '42', '8', '', '', '', '', '']
 		]);
+	});
+
+	it('puts the local model beside Jev, each on its own line even when their figures agree', () => {
+		expect(shown('turn_judge', 'local-checked')).toEqual([
+			['Jev', '', '', '', '', '', '', '55/68', ''],
+			['Local model', '', '', '', '', '', '', '55/68', '']
+		]);
+		expect(shown('turn_judge', 'local-unsure')).toEqual([
+			['Jev', '', '', '', '', '', '', '8/14', ''],
+			['Local model', '', '', '', '', '', '', '10/14', '']
+		]);
+		expect(shown('turn_judge', 'local-median')).toEqual([
+			[null, '', '', '', '', '', '', '94 ms', '94 ms']
+		]);
+		expect(shown('turn_judge', 'local-answered')).toEqual([
+			[null, '', '', '', '', '', '', '1,240', '310']
+		]);
+	});
+
+	it('names the local models when more than one answered', () => {
+		const judge = row('turn_judge');
+		const [jev, local] = judge.local_answers ?? [];
+		if (!jev || !local) throw new Error('No local answers in the fixture');
+		const local_answers = [jev, local, { ...local, answerer: 'made-up/small-judge-2' }];
+		const answered = detailLines({ ...judge, local_answers }, weeks, holds).find(
+			(l) => l.key === 'local-answered'
+		);
+		expect(answered?.rows.map((r) => r.answerer?.name)).toEqual(['small-judge-1', 'small-judge-2']);
+	});
+
+	it('shows only the local lines that have figures, and none from an older server', () => {
+		const judge = row('turn_judge');
+		const keys = (local_answers: DecisionPointRow['local_answers']) =>
+			detailLines({ ...judge, local_answers }, weeks, holds)
+				.map((l) => l.key)
+				.filter((key) => key.startsWith('local-'));
+		expect(keys(undefined)).toEqual([]);
+		expect(keys(judge.local_answers?.slice(2))).toEqual(['local-median', 'local-answered']);
 	});
 });

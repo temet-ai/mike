@@ -2,7 +2,7 @@
 title: Database Schema Reference
 status: active
 created: 2026-05-01
-updated: 2026-12-25
+updated: 2026-12-26
 summary: Reference for mike's multi-schema Postgres database — tables, columns, FKs, indexes, views, and triggers. The migrations are the source of truth.
 ---
 
@@ -5866,6 +5866,24 @@ UNIQUE `(record_id, label_source, label)`, so sources that disagree are all kept
 `decisions.let_through_lessons` is one row per lesson that Jev held and that went out anyway (`memory.supplied_items.chance` under 1): the supply, its `chance`, and once judged its `verdict`, `writer` and `hold_was_right` (the session did not use it).
 
 `decisions.verdict_writer(model, by_hand)` gives the writer of a supply verdict, and `decisions.one_writer(writers[])` the writer of a label drawn from several: `jev` as soon as one of them is Jev's.
+
+### `decisions.local_answers`
+
+`20261231230400`, #719. What a model on one of the operator's own machines answered to a yes/no question about a decision Jev had already made, from the same stored facts. The `local_answers` worker writes it and the decisions page compares it with Jev; nothing acts on it ([`DECISION_LABELS.md`](DECISION_LABELS.md#a-local-model-beside-jev)).
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | `BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY` | |
+| `record_id` | `BIGINT NOT NULL` | FK → `decisions.records(id)` ON DELETE RESTRICT |
+| `question` | `TEXT NOT NULL` | The question as put to the model, with what counts as yes and as no. CHECK not blank |
+| `model` | `TEXT NOT NULL` | `local_answers.model` when it was asked. CHECK not blank |
+| `yes` | `BOOLEAN NULL` | The answer: `probability` is 0.5 or more |
+| `probability` | `DOUBLE PRECISION NULL` | The probability of yes among yes and no. CHECK between 0 and 1 |
+| `latency_ms` | `INTEGER NOT NULL` | How long the request took. CHECK `>= 0` |
+| `error` | `TEXT NULL` | Why there is no answer: the 4xx status with its body, or the reply without a yes or no |
+| `answered_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
+
+UNIQUE `(record_id, question, model)`, which also serves the foreign key. `local_answers_answer_or_error` allows a row either `yes` and `probability` or `error`.
 
 ### `decisions.loop_runs`
 
