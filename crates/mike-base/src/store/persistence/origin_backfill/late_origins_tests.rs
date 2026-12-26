@@ -17,11 +17,8 @@ fn turn() -> OperatorTurn {
         created_at: Utc::now(),
         session_uuid: Uuid::new_v4(),
         cwd: Some("/mnt/data/projects/temet/temet-proxy".to_owned()),
-        launcher: Some("person".to_owned()),
-        has_brief: false,
         origin_header: None,
         user_agent: Some("claude-cli/2.1.400 (external, cli)".to_owned()),
-        opens_session: true,
     }
 }
 
@@ -38,12 +35,6 @@ fn a_turn_is_a_programs_only_on_evidence_of_its_own() {
     assert_eq!(job.evidence(), Some(Evidence::Header));
     job.session_uuid = Uuid::new_v4();
     assert_eq!(job.evidence(), None, "the header names another session");
-
-    let mut stage = turn();
-    stage.launcher = Some("temet_work".to_owned());
-    assert_eq!(stage.evidence(), Some(Evidence::Launch));
-    stage.opens_session = false;
-    assert_eq!(stage.evidence(), None, "a person steps into a stage");
 
     let scratch = OperatorTurn {
         cwd: Some(SCRATCH.to_owned()),
@@ -76,7 +67,7 @@ async fn counts(handle: &PersistHandle, session: Uuid) -> anyhow::Result<[i64; 5
                 (SELECT count(*) FROM memory.ask_ledger_entries a JOIN own ON own.id = a.operator_turn_id),
                 (SELECT count(*) FROM memory.turn_verdicts v JOIN own ON own.id = v.operator_turn_id),
                 (SELECT count(*) FROM decisions.outcomes o JOIN decisions.records r ON r.id = o.record_id
-                   JOIN own ON own.id = r.operator_turn_id)",
+                   JOIN own ON own.start_request_id = r.request_id)",
     )
     .bind(session)
     .fetch_one(handle.pool())
@@ -98,8 +89,9 @@ async fn conclude(handle: &PersistHandle) -> anyhow::Result<()> {
          WITH r AS (
              INSERT INTO decisions.records
                     (point, mode, question_set, question_set_hash, model_requested, state, questions,
-                     request_body, outcome, session_id, operator_turn_id)
-             SELECT 'turn_judge', 'on', 'q', 'h', 'local/m', '{}', '{}', '{}', 'ok', session_id, id
+                     request_body, outcome, session_id, operator_turn_id, request_id)
+             SELECT 'turn_judge', 'on', 'q', 'h', 'local/m', '{}', '{}', '{}', 'ok', session_id,
+                    NULL, start_request_id
                FROM memory.operator_turns RETURNING id)
          INSERT INTO decisions.outcomes (record_id, label, label_source, writer)
          SELECT id, 'right', 'second_answer', 'claude' FROM r;",
@@ -150,6 +142,10 @@ async fn an_origin_that_becomes_known_late_takes_back_what_was_concluded() -> an
     assert_eq!(counts(&handle, person).await?, [1, 1, 1, 1, 1]);
     let again = handle.operator_turns_a_program_typed(window, &[]).await?;
     assert!(again.is_empty());
+
+    let given_back = handle.file_as_a_persons_turns(&[late[0].turn_id]).await?;
+    assert_eq!(given_back, [late[0].turn_id]);
+    assert_eq!(counts(&handle, program).await?[0], 1);
     db.cleanup().await
 }
 

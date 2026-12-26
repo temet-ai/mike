@@ -24,7 +24,8 @@ fn classify_stored(prompt: &PromptToClassify) -> PromptClass {
         author: &prompt.author,
         has_agent_id: prompt.has_agent_id,
         session: SessionPromptFacts::of(prompt.user_agent.as_deref(), Some(&opening)).driven(
-            drives_the_process(prompt.origin_header.as_deref(), prompt.session_uuid),
+            prompt.filed_as_a_programs
+                || drives_the_process(prompt.origin_header.as_deref(), prompt.session_uuid),
         ),
     })
 }

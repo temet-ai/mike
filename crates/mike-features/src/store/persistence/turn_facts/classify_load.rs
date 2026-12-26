@@ -12,6 +12,7 @@ pub struct PromptToClassify {
     pub user_agent: Option<String>,
     pub origin_header: Option<String>,
     pub session_uuid: uuid::Uuid,
+    pub filed_as_a_programs: bool,
     pub launcher: Option<String>,
     pub has_brief: bool,
 }

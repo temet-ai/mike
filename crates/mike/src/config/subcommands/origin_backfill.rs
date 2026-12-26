@@ -33,6 +33,7 @@ struct BackfillSummary {
     typed_prompts: TypedPromptSummary,
     program_turns: BTreeMap<String, u64>,
     program_turns_taken_back: u64,
+    person_turns_given_back: u64,
     per_day: BTreeMap<String, DaySummary>,
 }
 
@@ -145,6 +146,8 @@ pub(super) async fn origin_backfill(args: OriginBackfillArgs, cli: CliOverrides)
     if args.execute {
         let taken_back = ph.take_back_program_turns(&program_turns).await?;
         summary.program_turns_taken_back = taken_back.len() as u64;
+        let given_back = ph.file_as_a_persons_turns(&args.person_turns).await?;
+        summary.person_turns_given_back = given_back.len() as u64;
     }
     let closed = ph.origin_backfill_closed_by_agent(window).await?;
     summary.closed_by_agent_turns = closed.len() as u64;
@@ -175,8 +178,8 @@ fn print_summary(summary: &BackfillSummary) {
         summary.closed_by_agent_turns
     );
     println!(
-        "typed by a program and filed as the operator's: {:?}; taken back: {}",
-        summary.program_turns, summary.program_turns_taken_back
+        "typed by a program and filed as the operator's: {:?}; taken back: {}; given back to the operator: {}",
+        summary.program_turns, summary.program_turns_taken_back, summary.person_turns_given_back
     );
     let typed = &summary.typed_prompts;
     println!(

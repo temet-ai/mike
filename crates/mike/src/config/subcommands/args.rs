@@ -224,6 +224,12 @@ pub struct OriginBackfillArgs {
         help = "Also file these turns as a program's, for prompts that a program typed and that nothing stored shows"
     )]
     pub program_turns: Vec<i64>,
+    #[arg(
+        long,
+        value_delimiter = ',',
+        help = "File these turns as the operator's again, for prompts a person typed that were taken for a program's"
+    )]
+    pub person_turns: Vec<i64>,
     #[arg(long)]
     pub execute: bool,
 }

@@ -34,6 +34,7 @@ WITH turns AS (
     DELETE FROM memory.operator_turn_chunks c USING turns WHERE c.turn_id = turns.id
 ), labels AS (
     DELETE FROM decisions.outcomes o USING decisions.records r, turns
-     WHERE r.id = o.record_id AND r.operator_turn_id = turns.id
+     WHERE r.id = o.record_id
+       AND (r.operator_turn_id = turns.id OR r.request_id = turns.start_request_id)
 )
 SELECT id AS "id!" FROM turns

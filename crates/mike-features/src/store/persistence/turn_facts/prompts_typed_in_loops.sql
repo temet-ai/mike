@@ -2,7 +2,7 @@ SELECT r.id AS request_id, r.session_id, r.human_prompt, r.last_user_message,
        COALESCE(ak.code, 'operator') AS "author!",
        (r.claude_code_agent_id IS NOT NULL) AS "has_agent_id!",
        sent.user_agent AS "user_agent?", sent.origin AS "origin_header?",
-       own.session_uuid AS "session_uuid!",
+       own.session_uuid AS "session_uuid!", FALSE AS "filed_as_a_programs!",
        NULL::text AS "launcher?",
        FALSE AS "has_brief!"
   FROM memory.operator_turns t

@@ -6,7 +6,7 @@ use super::super::{PersistError, PersistHandle};
 use super::typed_prompts::Window;
 use crate::session_state::kind::is_claude_scratch;
 use crate::session_state::origin::drives_the_process;
-use crate::wire::genuine::{OpeningLaunch, SessionPromptFacts};
+use crate::wire::genuine::SessionPromptFacts;
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 struct OperatorTurn {
@@ -15,11 +15,8 @@ struct OperatorTurn {
     created_at: DateTime<Utc>,
     session_uuid: Uuid,
     cwd: Option<String>,
-    launcher: Option<String>,
-    has_brief: bool,
     origin_header: Option<String>,
     user_agent: Option<String>,
-    opens_session: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -28,7 +25,6 @@ pub enum Evidence {
     Header,
     Client,
     ScratchFolder,
-    Launch,
     Named,
 }
 
@@ -43,19 +39,12 @@ pub struct ProgramTurn {
 impl OperatorTurn {
     fn evidence(&self) -> Option<Evidence> {
         let by_client = SessionPromptFacts::of(self.user_agent.as_deref(), None);
-        let opening = OpeningLaunch {
-            launcher: self.launcher.clone(),
-            has_brief: self.has_brief,
-        };
         if drives_the_process(self.origin_header.as_deref(), self.session_uuid) {
             Some(Evidence::Header)
         } else if by_client.run_by_a_program {
             Some(Evidence::Client)
         } else if self.cwd.as_deref().is_some_and(is_claude_scratch) {
             Some(Evidence::ScratchFolder)
-        } else if self.opens_session && SessionPromptFacts::of(None, Some(&opening)).launched_first
-        {
-            Some(Evidence::Launch)
         } else {
             None
         }
@@ -110,6 +99,18 @@ impl PersistHandle {
             Ok(sqlx::query_file_scalar!(
                 "src/store/persistence/origin_backfill/take_back.sql",
                 &ids,
+            )
+            .fetch_all(self.pool())
+            .await?)
+        })
+        .await
+    }
+
+    pub async fn file_as_a_persons_turns(&self, ids: &[i64]) -> Result<Vec<i64>, PersistError> {
+        crate::metrics::time_db("file_as_a_persons_turns", async move {
+            Ok(sqlx::query_file_scalar!(
+                "src/store/persistence/origin_backfill/file_as_a_persons.sql",
+                ids,
             )
             .fetch_all(self.pool())
             .await?)

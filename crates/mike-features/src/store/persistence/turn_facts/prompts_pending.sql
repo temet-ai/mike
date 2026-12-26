@@ -3,6 +3,9 @@ SELECT r.id AS request_id, r.session_id, r.human_prompt, r.last_user_message,
        (r.claude_code_agent_id IS NOT NULL) AS "has_agent_id!",
        sent.user_agent AS "user_agent?", sent.origin AS "origin_header?",
        own.session_uuid AS "session_uuid!",
+       (c.rule IS NOT DISTINCT FROM 'session' AND EXISTS (
+           SELECT 1 FROM memory.operator_turns filed
+            WHERE filed.start_request_id = r.id AND filed.opened_by = 'launcher')) AS "filed_as_a_programs!",
        opening.launcher AS "launcher?",
        COALESCE(opening.prompt_present, FALSE) AS "has_brief!"
   FROM requests.requests r
@@ -24,6 +27,7 @@ SELECT r.id AS request_id, r.session_id, r.human_prompt, r.last_user_message,
               SELECT l.prompt_present
                 FROM launch.launches l
                WHERE l.session_uuid = s.session_uuid
+                 AND l.created_at <= r.created_at
                ORDER BY l.created_at, l.id
                LIMIT 1
          ) la ON TRUE

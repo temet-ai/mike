@@ -56,6 +56,8 @@ async fn read_opening_launch(
                   SELECT l.prompt_present
                     FROM launch.launches l
                    WHERE l.session_uuid = s.session_uuid
+                     AND l.created_at <= coalesce((SELECT r.created_at FROM requests.requests r
+                                                    WHERE r.id = $2), now())
                    ORDER BY l.created_at, l.id
                    LIMIT 1
              ) la ON TRUE
