@@ -112,6 +112,7 @@ pub mod run_text_notes;
 pub mod seat;
 pub mod seat_args;
 pub mod seat_settings;
+pub mod seat_waits;
 pub mod seated;
 pub mod shared_tree;
 pub mod shutdown;

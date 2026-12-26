@@ -109,6 +109,35 @@ async fn a_silent_seat_with_unread_mail_is_woken_once_for_it() -> anyhow::Result
 }
 
 #[tokio::test]
+async fn a_silent_seat_is_woken_for_channel_mail_it_never_took_a_turn_on() -> anyhow::Result<()> {
+    let Some(seat) = WaitingSeat::boot().await? else {
+        return Ok(());
+    };
+    let last = Utc::now() - Duration::minutes(10);
+    seat.launches("b1", "true", (last, None)).await?;
+    let stored = seat.fx.handle.launch();
+    stored
+        .insert_message(Uuid::new_v4(), seat.fx.worker, None, "the schema changed")
+        .await?;
+    let pool = seat.fx.handle.pool();
+    sqlx::query("UPDATE mailbox.messages SET channel_delivered_at = now(), consumed_at = now()")
+        .execute(pool)
+        .await?;
+    assert!(silent_mail(&seat, Utc::now()).await?.is_empty(), "read");
+
+    sqlx::query("UPDATE mailbox.messages SET consumed_at = NULL")
+        .execute(pool)
+        .await?;
+    assert_eq!(silent_mail(&seat, Utc::now()).await?.len(), 1);
+    sqlx::query("UPDATE mailbox.messages SET channel_delivered_at = now()")
+        .execute(pool)
+        .await?;
+    let later = Utc::now() + Duration::minutes(10);
+    assert!(silent_mail(&seat, later).await?.is_empty(), "woken once");
+    seat.finish().await
+}
+
+#[tokio::test]
 async fn mail_that_an_answered_request_carried_wakes_nobody() -> anyhow::Result<()> {
     let Some(seat) = WaitingSeat::boot().await? else {
         return Ok(());

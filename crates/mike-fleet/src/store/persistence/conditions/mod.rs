@@ -3,6 +3,7 @@ pub mod ops;
 pub mod spec;
 pub mod thread_context;
 pub mod types;
+pub mod waits;
 pub mod words;
 
 #[cfg(test)]

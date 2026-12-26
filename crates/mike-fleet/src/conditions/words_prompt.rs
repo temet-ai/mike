@@ -22,6 +22,16 @@ pub enum WordsVerdict {
     Unsure,
 }
 
+impl WordsVerdict {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Holds => "holds",
+            Self::NotYet => "not_yet",
+            Self::Unsure => "unsure",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct WordsAnswer {
     pub answer: WordsVerdict,

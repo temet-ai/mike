@@ -86,3 +86,40 @@ fn git_calls_a_folder_that_cannot_be_read_is_unknown() {
     );
     assert_eq!(git_calls("git pull", None), vec![unknown("pull")]);
 }
+
+#[test]
+fn git_calls_after_cd_dash_run_in_the_folder_the_command_was_in_before() {
+    let wt = "/w/a/.claude/worktrees/r";
+    let command = format!(
+        "cd {wt}; S=/tmp/s\ncd crates/mike/tests; git diff -U0 . | head; cd - >/dev/null\ngit add -A; git commit -q -m x; cd -; git status"
+    );
+    let inside = format!("{wt}/crates/mike/tests");
+    assert_eq!(
+        git_calls(&command, Some("/w/a")),
+        vec![
+            said(&inside, "diff"),
+            said(wt, "add"),
+            said(wt, "commit"),
+            said(&inside, "status"),
+        ]
+    );
+    let nowhere = GitCall {
+        dir: Dir::Unknown,
+        subcommand: "commit".to_owned(),
+    };
+    assert_eq!(git_calls("cd - && git commit", Some("/w/a")), [nowhere]);
+}
+
+#[test]
+fn git_calls_after_popd_run_in_the_folder_pushd_left() {
+    let command = "pushd /w/b >/dev/null && git fetch && pushd sub && git status; popd; git commit -qam x; popd; git push";
+    assert_eq!(
+        git_calls(command, Some("/w/a")),
+        vec![
+            said("/w/b", "fetch"),
+            said("/w/b/sub", "status"),
+            said("/w/b", "commit"),
+            assumed("/w/a", "push"),
+        ]
+    );
+}

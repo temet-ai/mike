@@ -286,7 +286,9 @@ async fn words_gate_turn_judged_once_until_another_ends() -> anyhow::Result<()> 
 
     fleet.stamp_condition_checked(row.id).await?;
     assert!(!gate(&f.handle, &session, &row).await?.ended_since_check);
-    fleet.mark_condition_judged(row.id, through).await?;
+    fleet
+        .mark_condition_judged(row.id, through, ("not_yet", "nothing yet"))
+        .await?;
     assert!(!gate(&f.handle, &session, &row).await?.turn_landed);
 
     end_reported(&f.handle, &session, seconds_ago(1), "aborted").await?;

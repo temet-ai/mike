@@ -173,6 +173,22 @@ export interface FleetDecisionModes {
 	effort: FleetDecisionMode;
 }
 
+export interface FleetSeatWait {
+	condition: string;
+	state: 'armed' | 'fired' | 'missed' | 'failed' | 'cancelled';
+	kind: string;
+	waits_for: string;
+	not_before: string;
+	deadline: string | null;
+	last_verdict?: { answer: 'holds' | 'not_yet' | 'unsure'; reason: string; at: string };
+}
+
+export interface FleetStatusSeat {
+	seat: string;
+	session: string | null;
+	waits?: FleetSeatWait[];
+}
+
 export interface FleetAcceptanceStatus {
 	fleet: string;
 	slug: string;
@@ -186,4 +202,5 @@ export interface FleetAcceptanceStatus {
 	obligations?: FleetAcceptanceObligation[];
 	blocked: { seat: string; title: string }[];
 	needs_operator: { at: string; seat: string; title: string }[];
+	seats?: FleetStatusSeat[];
 }

@@ -1,0 +1,142 @@
+use std::collections::BTreeMap;
+
+use serde::Serialize;
+use serde_json::Value;
+use uuid::Uuid;
+
+use super::status::{FleetStatus, LastVerdict, SeatWait};
+use crate::llm::decisions::text::head_chars;
+use crate::store::persistence::PersistHandle;
+use crate::store::persistence::conditions::waits::WaitRow;
+use crate::store::persistence::fleet_repo::FleetPersist as _;
+
+const TEXT_CHARS: usize = 200;
+
+pub type Seats = BTreeMap<Uuid, String>;
+pub type Waits = BTreeMap<Uuid, Vec<SeatWait>>;
+
+fn named(session: &Value, seats: &Seats) -> String {
+    let Some(uuid) = session.as_str() else {
+        return "another session".to_owned();
+    };
+    let seat = uuid.parse().ok().and_then(|uuid: Uuid| seats.get(&uuid));
+    match seat {
+        Some(seat) => seat.clone(),
+        None => format!("session {}", head_chars(uuid, 8)),
+    }
+}
+
+fn waits_for(kind: &str, spec: &Value, seats: &Seats) -> String {
+    let text = |key: &str| spec[key].as_str().unwrap_or_default().trim().to_owned();
+    let session = || named(&spec["session_uuid"], seats);
+    let said = match kind {
+        "time" => "a set time".to_owned(),
+        "session_turn_ended" => format!("the end of a turn of {}", session()),
+        "session_ended" => format!("the end of {}", session()),
+        "fleet_event" => match text("task").as_str() {
+            "" => format!("the fleet event {}", text("kind")),
+            task => format!("the fleet event {} of task {task}", text("kind")),
+        },
+        "sql" => format!("a query: {}", text("query")),
+        "words" => format!("{}: {}", session(), text("text")),
+        other => other.to_owned(),
+    };
+    head_chars(&said, TEXT_CHARS).to_owned()
+}
+
+pub fn wait(row: WaitRow, seats: &Seats) -> SeatWait {
+    let last_verdict = row
+        .last_verdict
+        .zip(row.last_verdict_at)
+        .map(|(answer, at)| LastVerdict {
+            answer,
+            reason: row.last_verdict_reason.unwrap_or_default(),
+            at,
+        });
+    SeatWait {
+        condition: row.condition_uuid,
+        waits_for: waits_for(&row.kind, &row.spec, seats),
+        state: row.state,
+        kind: row.kind,
+        not_before: row.not_before,
+        deadline: row.deadline,
+        last_verdict,
+    }
+}
+
+pub async fn read(persist: &PersistHandle, seats: &Seats) -> Waits {
+    let sessions: Vec<Uuid> = seats.keys().copied().collect();
+    let rows = persist
+        .fleet()
+        .waits_of_sessions(&sessions)
+        .await
+        .inspect_err(|error| {
+            tracing::warn!(%error, "fleet status: what the seats wait for could not be read");
+        })
+        .unwrap_or_default();
+    let mut waits = Waits::new();
+    for row in rows {
+        let session = row.session_uuid;
+        waits.entry(session).or_default().push(wait(row, seats));
+    }
+    waits
+}
+
+#[derive(Debug, Serialize)]
+pub struct WaitingSeat {
+    pub seat: String,
+    pub session: Uuid,
+    pub waits: Vec<SeatWait>,
+}
+
+impl WaitingSeat {
+    pub fn is(&self, session: &str) -> bool {
+        self.session.to_string().eq_ignore_ascii_case(session)
+    }
+}
+
+pub async fn seats_that_wait(persist: &PersistHandle, run: Option<&str>) -> Vec<WaitingSeat> {
+    let Some(run) = run else {
+        return Vec::new();
+    };
+    let rows = persist
+        .fleet()
+        .fleet_seat_rows(run)
+        .await
+        .unwrap_or_default();
+    let seats: Seats = rows
+        .into_iter()
+        .filter_map(|row| Some((row.session_uuid?, row.seat?)))
+        .collect();
+    let waits = read(persist, &seats).await;
+    waits
+        .into_iter()
+        .filter_map(|(session, waits)| {
+            let seat = seats.get(&session)?.clone();
+            Some(WaitingSeat {
+                seat,
+                session,
+                waits,
+            })
+        })
+        .collect()
+}
+
+pub async fn add(persist: &PersistHandle, status: &mut FleetStatus) {
+    let seats: Seats = status
+        .seats
+        .iter()
+        .filter_map(|seat| Some((seat.session?, seat.seat.clone())))
+        .collect();
+    let mut waits = read(persist, &seats).await;
+    for seat in &mut status.seats {
+        seat.waits = seat
+            .session
+            .and_then(|session| waits.remove(&session))
+            .unwrap_or_default();
+    }
+}
+
+#[cfg(test)]
+#[path = "seat_waits_tests.rs"]
+mod tests;
