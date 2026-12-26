@@ -223,7 +223,6 @@ fn shared_lesson_covered_by_a_rule_takes_no_catalog_slot() {
         project_id: Some(PROJECT),
         prompt: "merge the release build",
         limit: MOST_TOPICS,
-        beside_lessons: true,
         audience: SessionAudience::Operator,
     });
     let mut names: Vec<_> = topics.into_iter().map(|line| line.topic).collect();

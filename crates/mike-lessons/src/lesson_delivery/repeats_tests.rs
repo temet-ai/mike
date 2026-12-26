@@ -132,7 +132,6 @@ fn topics(
         project_id: Some(PROJECT),
         prompt,
         limit: 3,
-        beside_lessons: false,
         audience,
     })
     .iter()
@@ -186,16 +185,4 @@ fn a_repeat_takes_no_place_of_another_lesson() {
     let session = uuid::Uuid::new_v4().to_string();
     assert_eq!(given_at_most(2, &pair(), &session), [2, 3]);
     assert_eq!(given_at_most(1, &pair(), &session), [2]);
-}
-
-#[test]
-fn topics_alone_leave_out_the_lessons_that_need_an_answer_for_this_prompt() {
-    let session = uuid::Uuid::new_v4().to_string();
-    let mut snapshot = three_topic_lessons();
-    for lesson in snapshot.by_project.values_mut().flatten() {
-        lesson.situational = lesson.id == 2;
-    }
-    let asked = (session.as_str(), "deploy and merge the release");
-    let alone = topics(&snapshot, asked, SessionAudience::Operator);
-    assert!(alone.contains(&3) && !alone.contains(&2), "{alone:?}");
 }

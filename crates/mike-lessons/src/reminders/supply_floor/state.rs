@@ -45,7 +45,7 @@ pub fn both_ends(task: &str) -> String {
 }
 
 pub fn asked_about(context: &Context<'_>, lesson: &Candidate<'_>) -> Option<String> {
-    lesson.situational.then(|| {
+    (lesson.situational && !lesson.topic_line).then(|| {
         let asked = json!([
             context.text,
             context.earlier.earlier_ask,

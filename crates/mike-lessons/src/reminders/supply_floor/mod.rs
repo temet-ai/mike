@@ -215,14 +215,25 @@ async fn answers(decider: &Decider, context: &Context<'_>, lessons: &[Candidate<
         background::schedule(decider, context, context_id, &sorted.fresh);
         return sorted.answers;
     }
-    if sorted.fresh.iter().all(|lesson| lesson.topic_line) {
-        let lasting = |lesson: &&Candidate<'_>| !lesson.situational;
-        let later: Vec<_> = sorted.fresh.iter().filter(lasting).copied().collect();
-        if !later.is_empty() {
-            background::schedule(decider, context, context_id, &later);
-        }
-        return sorted.answers;
+    let (topics, lessons): (Vec<_>, Vec<_>) =
+        sorted.fresh.iter().partition(|lesson| lesson.topic_line);
+    if !lessons.is_empty() {
+        let asking = (session_id, context_id);
+        let fresh = ask_inline(decider, context, asking, &lessons).await;
+        sorted.answers.add(fresh);
     }
+    if !topics.is_empty() {
+        background::schedule(decider, context, context_id, &topics);
+    }
+    sorted.answers
+}
+
+async fn ask_inline(
+    decider: &Decider,
+    context: &Context<'_>,
+    (session_id, context_id): (Option<i64>, i64),
+    lessons: &[Candidate<'_>],
+) -> Answers {
     let session_id = match session_id {
         Some(id) => Some(id),
         None => decider
@@ -238,16 +249,15 @@ async fn answers(decider: &Decider, context: &Context<'_>, lessons: &[Candidate<
         }
         None => false,
     };
-    if acts {
-        let asked = Asking {
-            session_id,
-            context_id,
-            lessons: &sorted.fresh,
-        };
-        let fresh = ask(decider, context, &asked).await;
-        sorted.answers.add(fresh);
+    if !acts {
+        return Answers::default();
     }
-    sorted.answers
+    let asking = Asking {
+        session_id,
+        context_id,
+        lessons,
+    };
+    ask(decider, context, &asking).await
 }
 
 fn in_order(lessons: &[Candidate<'_>], kept: &[i64]) -> Vec<i64> {

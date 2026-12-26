@@ -204,7 +204,6 @@ pub struct PromptTopics<'a> {
     pub project_id: Option<i64>,
     pub prompt: &'a str,
     pub limit: usize,
-    pub beside_lessons: bool,
     pub audience: SessionAudience,
 }
 
@@ -215,7 +214,6 @@ pub fn topics_for_prompt(request: PromptTopics<'_>) -> Vec<TopicLine> {
         project_id,
         prompt,
         limit,
-        beside_lessons,
         audience,
     } = request;
     let holdings = snapshot.relevance.holdings();
@@ -226,7 +224,6 @@ pub fn topics_for_prompt(request: PromptTopics<'_>) -> Vec<TopicLine> {
     let candidates: Vec<_> = project_pool(snapshot, project_id)
         .filter(|lesson| snapshot.withholds_content(lesson))
         .filter(|lesson| !lesson.recorded_by(session))
-        .filter(|lesson| beside_lessons || !lesson.situational)
         .filter(|lesson| !topic_is_held(session, lesson.id))
         .filter(|lesson| !snapshot.repeats_one_of(lesson.id, &present))
         .filter(|lesson| {
