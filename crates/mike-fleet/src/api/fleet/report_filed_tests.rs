@@ -39,7 +39,7 @@ async fn seated_in_a_terminal(f: &Fixture) -> anyhow::Result<()> {
     Ok(())
 }
 
-async fn ran(f: &Fixture, command: &str, output: &str) -> anyhow::Result<()> {
+async fn ran(f: &Fixture, command: &str, output: &str) -> anyhow::Result<i64> {
     let pool = f.persist.pool();
     let project = f.persist.sentinel_project_id().await?;
     let session = f
@@ -64,7 +64,7 @@ async fn ran(f: &Fixture, command: &str, output: &str) -> anyhow::Result<()> {
         .bind(json!(output))
         .execute(pool)
         .await?;
-    Ok(())
+    Ok(id)
 }
 
 async fn stored_report(f: &Fixture) -> anyhow::Result<Value> {
@@ -185,6 +185,117 @@ async fn a_report_is_told_which_command_mike_has_no_output_for() -> anyhow::Resu
         json!([]),
         "the judge reads the receipt of the command: {answer}"
     );
+    f.db.cleanup().await?;
+    Ok(())
+}
+
+const TESTS: &str = "scripts/cx nextest run -p mike-fleet";
+
+struct Background<'a> {
+    reply: &'a str,
+    state: &'a str,
+    printed: Option<&'a str>,
+}
+
+async fn ran_in_background(
+    f: &Fixture,
+    folder: &std::path::Path,
+    task: &str,
+    ran_as: &Background<'_>,
+) -> anyhow::Result<()> {
+    let output = folder.join(format!("{task}.output"));
+    if let Some(printed) = ran_as.printed {
+        std::fs::write(&output, printed)?;
+        let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        std::fs::File::options()
+            .write(true)
+            .open(&output)?
+            .set_modified(hour_ago)?;
+    }
+    let output = output.to_string_lossy().into_owned();
+    let reply = ran_as.reply.replace("{task}", task);
+    let reply = format!("{reply} Output is being written to: {output}. You will be notified.");
+    let id = ran(f, TESTS, &reply).await?;
+    sqlx::query(
+        "INSERT INTO agents.work_items
+             (session_id, wire_tool_use_id, kind, task_id, launched_request_id, launched_at,
+              output_path, state, finished_at)
+         SELECT session_id, wire_tool_use_id, 'bash', $2, request_id, created_at, $3, $4,
+                CASE WHEN $4 <> 'running' THEN now() END
+           FROM tools.uses WHERE id = $1",
+    )
+    .bind(id)
+    .bind(task)
+    .bind(&output)
+    .bind(ran_as.state)
+    .execute(f.persist.pool())
+    .await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_judge_reads_what_a_finished_background_run_printed() -> anyhow::Result<()> {
+    let Some(f) = fixture().await? else {
+        return Ok(());
+    };
+    seated_in_a_terminal(&f).await?;
+    commit_note(&f, "P1", &f.sha).await?;
+    let folder = tempfile::tempdir()?;
+    let asked = "Command running in background with ID: {task}.";
+    let too_long = "Command did not complete within its 120s timeout and was moved to the background (ID: {task}).";
+    for (task, reply, state) in [
+        ("b1", asked, "completed"),
+        ("b2", too_long, "completed"),
+        ("b3", asked, "running"),
+    ] {
+        let printed = format!("{task}: 7 tests passed\n[exited with code 0]\n");
+        let ran_as = Background {
+            reply,
+            state,
+            printed: Some(&printed),
+        };
+        ran_in_background(&f, folder.path(), task, &ran_as).await?;
+        assert_eq!(
+            exercised_output(&f.persist, &f.run, TESTS).await,
+            printed.trim(),
+            "{task}"
+        );
+        let exercised = json!({"command": TESTS, "exit": 0, "output_ref": "above"});
+        let answer = reported(&f, exercised).await?;
+        assert_eq!(answer["warnings"], json!([]), "{task}: {answer}");
+    }
+    f.db.cleanup().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_background_run_without_readable_output_is_named_and_its_launch_message_is_not_shown()
+-> anyhow::Result<()> {
+    let Some(f) = fixture().await? else {
+        return Ok(());
+    };
+    seated_in_a_terminal(&f).await?;
+    commit_note(&f, "P1", &f.sha).await?;
+    let folder = tempfile::tempdir()?;
+    for (task, state, printed, named) in [
+        ("b1", "running", Some("compiling\n"), "still running"),
+        ("b2", "failed", None, "failed in the background"),
+        ("b3", "completed", None, "finished in the background"),
+    ] {
+        let ran_as = Background {
+            reply: "Command running in background with ID: {task}.",
+            state,
+            printed,
+        };
+        ran_in_background(&f, folder.path(), task, &ran_as).await?;
+        let shown = exercised_output(&f.persist, &f.run, TESTS).await;
+        assert!(shown.contains(named), "{task}: {shown}");
+        assert!(!shown.contains("with ID"), "{task}: {shown}");
+        let exercised = json!({"command": TESTS, "exit": 0, "output_ref": "above"});
+        let answer = reported(&f, exercised).await?;
+        let told = answer["warnings"][0].as_str().unwrap_or_default();
+        assert!(told.contains(named), "{task}: {answer}");
+    }
     f.db.cleanup().await?;
     Ok(())
 }

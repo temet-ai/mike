@@ -2,13 +2,15 @@ use chrono::{Duration, Utc};
 use serde_json::Value;
 
 use super::judge::CitedReceipt;
-use crate::launch::fleet::background_result::launched_in_background;
+use super::run_output::{RunOutput, output_of};
+use crate::launch::fleet::background_result::completion_unknown;
 use crate::launch::fleet::check_run::base_run;
 use crate::launch::fleet::report::Exercised;
 use crate::llm::decisions::text::tail_chars;
 use crate::store::persistence::fleet::{TreeCheckRow, TreeResultRow};
 use crate::store::persistence::fleet_repo::FleetPersist as _;
 use crate::store::persistence::{PersistError, PersistHandle};
+use crate::work_registry_worker::delivery::close_jobs_from_output;
 
 pub const OUTPUT_CHARS: usize = 2_000;
 const LOOK_BACK_HOURS: i64 = 24;
@@ -86,36 +88,71 @@ async fn newest_run(
     run: &str,
     command: &str,
 ) -> Result<Option<TreeResultRow>, PersistError> {
-    let command = command.trim();
-    if command.is_empty() {
-        return Ok(None);
-    }
     let since = Utc::now() - Duration::hours(LOOK_BACK_HOURS);
     let rows = persist
         .fleet()
         .tree_results(run, Some(command), since, 1)
+        .await?;
+    Ok(rows.into_iter().next())
+}
+
+async fn newest_run_once_ended(
+    persist: &PersistHandle,
+    run: &str,
+    command: &str,
+) -> Result<Option<TreeResultRow>, PersistError> {
+    let newest = newest_run(persist, run, command).await?;
+    let Some(session) = newest
+        .as_ref()
+        .filter(|row| completion_unknown(row))
+        .and_then(|row| row.session_uuid)
+    else {
+        return Ok(newest);
+    };
+    let Some(id) = persist.resolve_session_db_id(&session.to_string()).await? else {
+        return Ok(newest);
+    };
+    close_jobs_from_output(persist, id).await?;
+    newest_run(persist, run, command).await
+}
+
+async fn newest_output(
+    persist: &PersistHandle,
+    run: &str,
+    command: &str,
+) -> Result<Option<RunOutput>, PersistError> {
+    let command = command.trim();
+    if command.is_empty() {
+        return Ok(None);
+    }
+    let newest = newest_run_once_ended(persist, run, command)
         .await
         .inspect_err(|err| {
             tracing::warn!(%run, error = %err, "fleet report: could not read the exercised command's output");
         })?;
-    Ok(rows.into_iter().next())
+    Ok(match newest {
+        Some(row) => Some(output_of(&row).await),
+        None => None,
+    })
 }
 
 pub async fn exercised_output(persist: &PersistHandle, run: &str, command: &str) -> String {
-    newest_run(persist, run, command)
-        .await
-        .ok()
-        .flatten()
-        .and_then(|row| row.content)
-        .as_ref()
-        .map(excerpt)
-        .unwrap_or_default()
+    let Ok(Some(output)) = newest_output(persist, run, command).await else {
+        return String::new();
+    };
+    match without_output(Some(&output)) {
+        Some(missing @ (NoOutput::StillRunning | NoOutput::Lost { .. })) => {
+            format!("(mike has no output of this command: {})", missing.why())
+        }
+        _ => output.printed().to_owned(),
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NoOutput {
     NeverRun,
-    Background,
+    StillRunning,
+    Lost { failed: bool },
     PrintedNothing,
     Unread,
 }
@@ -126,9 +163,15 @@ impl NoOutput {
             Self::NeverRun => {
                 format!("no seat of this run ran it in Bash in the last {LOOK_BACK_HOURS} hours")
             }
-            Self::Background => {
-                "its newest run went to the background, so only its launch message is recorded"
+            Self::StillRunning => {
+                "its newest run is still running in the background, so it has no result yet"
                     .to_owned()
+            }
+            Self::Lost { failed } => {
+                let ended = if failed { "failed" } else { "finished" };
+                format!(
+                    "its newest run {ended} in the background, and the file it printed to could not be read"
+                )
             }
             Self::PrintedNothing => "its newest run printed nothing".to_owned(),
             Self::Unread => "the recorded commands could not be read".to_owned(),
@@ -136,15 +179,16 @@ impl NoOutput {
     }
 }
 
-fn without_output(newest: Option<&TreeResultRow>) -> Option<NoOutput> {
-    let Some(row) = newest else {
-        return Some(NoOutput::NeverRun);
-    };
-    let text = excerpt(row.content.as_ref()?);
-    if launched_in_background(row) {
-        return Some(NoOutput::Background);
+fn without_output(newest: Option<&RunOutput>) -> Option<NoOutput> {
+    match newest {
+        None => Some(NoOutput::NeverRun),
+        Some(RunOutput::BeingStored) => None,
+        Some(RunOutput::StillRunning) => Some(NoOutput::StillRunning),
+        Some(RunOutput::Lost { failed }) => Some(NoOutput::Lost { failed: *failed }),
+        Some(RunOutput::Printed(text)) => {
+            (text.is_empty() || text == PRINTED_NOTHING).then_some(NoOutput::PrintedNothing)
+        }
     }
-    (text.is_empty() || text == PRINTED_NOTHING).then_some(NoOutput::PrintedNothing)
 }
 
 pub(crate) async fn no_output(
@@ -154,7 +198,7 @@ pub(crate) async fn no_output(
     unestablished: &[String],
 ) -> Option<NoOutput> {
     let command = exercised.command.trim();
-    let missing = match newest_run(persist, run, command).await {
+    let missing = match newest_output(persist, run, command).await {
         Ok(newest) => without_output(newest.as_ref())?,
         Err(_) => NoOutput::Unread,
     };
