@@ -1,0 +1,202 @@
+use std::fmt::Write as _;
+
+use serde_json::{Value, json};
+
+use crate::llm::LlmError;
+use crate::llm::decisions::Question;
+
+const SYSTEM: &str = "You answer one question about a recorded coding session. The state is JSON. Answer with one word, yes or no.";
+const LETTERS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+const LIKELY_TOKENS: u8 = 100;
+
+pub enum Asks {
+    YesOrNo,
+    OneOf(Vec<String>),
+}
+
+fn by_stored_order(left: &str, right: &str) -> std::cmp::Ordering {
+    left.len().cmp(&right.len()).then_with(|| left.cmp(right))
+}
+
+pub fn stored_text(value: &Value) -> String {
+    let mut out = String::new();
+    write_stored(value, &mut out);
+    out
+}
+
+fn write_stored(value: &Value, out: &mut String) {
+    match value {
+        Value::Object(map) => {
+            let mut keys: Vec<&String> = map.keys().collect();
+            keys.sort_by(|a, b| by_stored_order(a, b));
+            out.push('{');
+            for (at, key) in keys.into_iter().enumerate() {
+                if at > 0 {
+                    out.push_str(", ");
+                }
+                let _ = write!(out, "{}: ", Value::from(key.as_str()));
+                write_stored(&map[key], out);
+            }
+            out.push('}');
+        }
+        Value::Array(items) => {
+            out.push('[');
+            for (at, item) in items.iter().enumerate() {
+                if at > 0 {
+                    out.push_str(", ");
+                }
+                write_stored(item, out);
+            }
+            out.push(']');
+        }
+        other => {
+            let _ = write!(out, "{other}");
+        }
+    }
+}
+
+fn words(value: &Value) -> String {
+    value
+        .as_str()
+        .map_or_else(|| stored_text(value), str::to_owned)
+}
+
+fn unsupported(why: &str) -> LlmError {
+    super::super::schema_error(why.to_owned())
+}
+
+fn options(asked: &Value) -> Result<(String, Asks), LlmError> {
+    let criteria = asked["criteria"]
+        .as_object()
+        .filter(|criteria| !criteria.is_empty())
+        .ok_or_else(|| unsupported("a choice question has no options"))?;
+    if criteria.len() > LETTERS.len() {
+        return Err(unsupported("a choice question has more than 52 options"));
+    }
+    let mut keys: Vec<&String> = criteria.keys().collect();
+    keys.sort_by(|a, b| by_stored_order(a, b));
+    let listed: Vec<String> = LETTERS
+        .chars()
+        .zip(&keys)
+        .map(|(letter, key)| format!("{letter}. {key}: {}", words(&criteria[*key])))
+        .collect();
+    Ok((
+        format!(
+            "Options:\n{}\n\nAnswer with the letter of one option.",
+            listed.join("\n")
+        ),
+        Asks::OneOf(keys.into_iter().cloned().collect()),
+    ))
+}
+
+fn yes_or_no(asked: &Value) -> String {
+    let criteria = &asked["criteria"];
+    if criteria.is_null() {
+        return "\nAnswer yes or no.".to_owned();
+    }
+    format!(
+        "yes: {}\nno: {}\n\nAnswer yes or no.",
+        words(&criteria["true"]),
+        words(&criteria["false"])
+    )
+}
+
+pub fn user(state: &str, question: &Question) -> Result<(String, Asks), LlmError> {
+    let asked = serde_json::to_value(question)?;
+    let (tail, asks) = match asked["type"].as_str() {
+        Some("noul") => (yes_or_no(&asked), Asks::YesOrNo),
+        Some("choice") => options(&asked)?,
+        _ => {
+            return Err(unsupported(
+                "the local model cannot answer this kind of question",
+            ));
+        }
+    };
+    let instructions = words(&asked["instructions"]);
+    Ok((
+        format!("State:\n{state}\n\nQuestion: {instructions}\n{tail}"),
+        asks,
+    ))
+}
+
+pub fn request(model: &str, slot: u8, user: &str) -> Value {
+    json!({
+        "model": model,
+        "messages": [
+            {"role": "system", "content": SYSTEM},
+            {"role": "user", "content": user},
+        ],
+        "temperature": 0,
+        "max_tokens": 1,
+        "logprobs": true,
+        "top_logprobs": LIKELY_TOKENS,
+        "cache_prompt": true,
+        "id_slot": slot,
+    })
+}
+
+pub fn letter(at: usize) -> Option<char> {
+    LETTERS.chars().nth(at)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use super::*;
+    use crate::llm::decisions::NoulCriteria;
+
+    #[test]
+    fn text_has_the_key_order_and_the_spaces_of_the_stored_state() {
+        let state = json!({"zz": 1, "a": {"longer": [true, null], "b": "x \"y\"\n"}, "ccc": 0.5});
+        assert_eq!(
+            stored_text(&state),
+            r#"{"a": {"b": "x \"y\"\n", "longer": [true, null]}, "zz": 1, "ccc": 0.5}"#
+        );
+    }
+
+    #[test]
+    fn a_yes_or_no_question_reads_as_the_corrections_were_measured() -> Result<(), LlmError> {
+        let question = Question::Noul {
+            instructions: "Is it done?".to_owned(),
+            criteria: NoulCriteria {
+                yes: "It is.".to_owned(),
+                no: "It is not.".to_owned(),
+            },
+        };
+        assert_eq!(
+            user("{}", &question)?.0,
+            "State:\n{}\n\nQuestion: Is it done?\nyes: It is.\nno: It is not.\n\nAnswer yes or no."
+        );
+        let bare = Question::NoulShaped {
+            instructions: json!({"question": "Done?", "note": "n"}),
+            criteria: None,
+        };
+        assert_eq!(
+            user("{}", &bare)?.0,
+            "State:\n{}\n\nQuestion: {\"note\": \"n\", \"question\": \"Done?\"}\n\nAnswer yes or no."
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_choice_lists_its_options_by_letter_and_refuses_more_than_there_are_letters()
+    -> Result<(), LlmError> {
+        let choice = |keys: Vec<String>| Question::Choice {
+            instructions: "Which?".to_owned(),
+            criteria: keys
+                .into_iter()
+                .map(|key| (key.clone(), format!("means {key}")))
+                .collect::<BTreeMap<_, _>>(),
+        };
+        let (text, asks) = user("{}", &choice(vec!["other".to_owned(), "new".to_owned()]))?;
+        assert_eq!(
+            text,
+            "State:\n{}\n\nQuestion: Which?\nOptions:\nA. new: means new\nB. other: means other\n\nAnswer with the letter of one option."
+        );
+        assert!(matches!(asks, Asks::OneOf(keys) if keys == ["new", "other"]));
+        let too_many = (0..53).map(|n| n.to_string()).collect();
+        assert!(user("{}", &choice(too_many)).is_err());
+        Ok(())
+    }
+}

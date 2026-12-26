@@ -59,6 +59,7 @@ pub(crate) fn verdict(
                 delivery: axes.1,
                 failure_tags: None,
                 severity: None,
+                corrected_by: None,
             },
             confidence,
             rationale: "the operator's next message says the retry was never tested",

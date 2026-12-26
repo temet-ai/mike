@@ -1,0 +1,55 @@
+use crate::parts::{PartSettings, SettingReader};
+use crate::settings::SettingApplies;
+
+const NAME_CHARS: usize = 200;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocalAnswerSettings {
+    pub machine: String,
+    pub url: String,
+    pub model: String,
+    pub decides: bool,
+}
+
+impl LocalAnswerSettings {
+    pub fn decides_corrections(&self) -> bool {
+        self.decides && !self.machine.trim().is_empty()
+    }
+}
+
+impl PartSettings for LocalAnswerSettings {
+    const GROUP: &'static str = "Decisions";
+    const APPLIES: SettingApplies = SettingApplies::NextCycle;
+
+    fn read(from: &mut SettingReader<'_>) -> Self {
+        Self {
+            machine: from.string(
+                "local_answers.machine",
+                "",
+                NAME_CHARS,
+                "Machine of the local model",
+                "The name of the machine whose local model answers whether a turn was corrected. Its answers are compared with Jev's, and local_answers.decides says which of the two counts. Empty turns the model off.",
+            ),
+            url: from.string(
+                "local_answers.url",
+                "http://127.0.0.1:11437",
+                NAME_CHARS,
+                "Address of the local model",
+                "Where the model's server listens. Every machine that judges turns sends the text of the turn there, so a machine that is not the model's own needs an address it can reach. Any address but a loopback one needs semantic.allow_remote_embedding.",
+            ),
+            model: from.string(
+                "local_answers.model",
+                "qwen3-4b-turn-judge-1",
+                NAME_CHARS,
+                "Name of the local model",
+                "The name its server gives the model, stored with each answer. While the server gives another name, no answer is stored. A new name has the turns of the last day answered again.",
+            ),
+            decides: from.bool(
+                "local_answers.decides",
+                false,
+                "Local model decides corrections",
+                "On, the local model decides whether a turn was corrected. When it gives no answer within ten seconds, the turn judge's own answer counts. Off, the turn judge decides it: Jev or Claude, as decisions.jev_points says. The judge's other answers settle the rest of the verdict either way.",
+            ),
+        }
+    }
+}

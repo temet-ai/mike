@@ -163,6 +163,7 @@ fn falls_through(error: &LlmError) -> bool {
         | LlmError::RateLimited { .. }
         | LlmError::SpendCeilingExceeded { .. }
         | LlmError::UsageLimited { .. }
+        | LlmError::PlanLeftToSessions { .. }
         | LlmError::OutOfCredit { .. } => true,
         LlmError::Http { status } => matches!(status, 500..=599 | 401 | 402 | 403 | 404 | 429),
         LlmError::SessionCapReached { .. } => false,

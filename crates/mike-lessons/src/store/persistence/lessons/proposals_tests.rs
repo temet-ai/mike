@@ -192,6 +192,7 @@ async fn seed_verdict(
                     delivery: "shipped",
                     failure_tags: None,
                     severity: None,
+                    corrected_by: None,
                 },
                 confidence,
                 rationale: "missed the edge case",

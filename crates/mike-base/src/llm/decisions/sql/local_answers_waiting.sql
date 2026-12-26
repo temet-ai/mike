@@ -1,4 +1,4 @@
--- The turns of the last day that Jev judged live and that this model has not answered this question
+-- The turns of the last day that were judged live and that this model has not answered this question
 -- about. A turn asked by a program keeps its texts under other keys, so it is not among them.
 SELECT r.id AS "record_id!",
        r.state ->> 'operator_request' AS "operator_request!",

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT v.id AS \"id!\", v.operator_turn_id AS \"operator_turn_id!\", v.session_id AS \"session_id!\",\n       s.session_uuid AS \"session_uuid!\", o.code AS \"turn_outcome?\", v.mode AS \"mode!\",\n       v.bundle_id, v.rubric_version AS \"rubric_version!\",\n       v.input_builder_version AS \"input_builder_version!\", v.slices AS \"slices!\", v.model AS \"model!\",\n       v.source AS \"source!\", v.reaction, v.delivery, v.legacy_label,\n       v.confidence AS \"confidence!\", v.rationale AS \"rationale!\", v.unmet_ask AS \"unmet_ask!\",\n       v.evidence_quality AS \"evidence_quality!\", v.projected AS \"projected!\",\n       v.next_genuine_request_id, v.as_of AS \"as_of!\", v.input_text AS \"input_text!\",\n       v.generation_id, v.cost_usd, v.failure_tags, v.severity,\n       v.prompt_tokens, v.completion_tokens, v.latency_ms, v.created_at AS \"created_at!\"\n  FROM memory.turn_verdicts v\n  JOIN sessions.sessions s ON s.id = v.session_id\n  JOIN memory.operator_turns t ON t.id = v.operator_turn_id\n  LEFT JOIN memory.turn_outcomes o ON o.id = t.outcome_id\n WHERE v.operator_turn_id = $1 AND v.mode = ANY($2::text[])\n ORDER BY v.created_at DESC, v.id DESC\n LIMIT $3 OFFSET $4\n",
+  "query": "SELECT v.id AS \"id!\", v.operator_turn_id AS \"operator_turn_id!\", v.session_id AS \"session_id!\",\n       s.session_uuid AS \"session_uuid!\", o.code AS \"turn_outcome?\", v.mode AS \"mode!\",\n       v.bundle_id, v.rubric_version AS \"rubric_version!\",\n       v.input_builder_version AS \"input_builder_version!\", v.slices AS \"slices!\", v.model AS \"model!\",\n       v.source AS \"source!\", v.reaction, v.delivery, v.legacy_label,\n       v.confidence AS \"confidence!\", v.rationale AS \"rationale!\", v.unmet_ask AS \"unmet_ask!\",\n       v.evidence_quality AS \"evidence_quality!\", v.projected AS \"projected!\",\n       v.next_genuine_request_id, v.as_of AS \"as_of!\", v.input_text AS \"input_text!\",\n       v.generation_id, v.cost_usd, v.failure_tags, v.severity,\n       v.prompt_tokens, v.completion_tokens, v.latency_ms, v.corrected_by, v.created_at AS \"created_at!\"\n  FROM memory.turn_verdicts v\n  JOIN sessions.sessions s ON s.id = v.session_id\n  JOIN memory.operator_turns t ON t.id = v.operator_turn_id\n  LEFT JOIN memory.turn_outcomes o ON o.id = t.outcome_id\n WHERE v.operator_turn_id = $1 AND v.mode = ANY($2::text[])\n ORDER BY v.created_at DESC, v.id DESC\n LIMIT $3 OFFSET $4\n",
   "describe": {
     "columns": [
       {
@@ -335,6 +335,17 @@
       },
       {
         "ordinal": 30,
+        "name": "corrected_by",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memory.turn_verdicts",
+            "name": "corrected_by"
+          }
+        }
+      },
+      {
+        "ordinal": 31,
         "name": "created_at!",
         "type_info": "Timestamptz",
         "origin": {
@@ -384,8 +395,9 @@
       true,
       true,
       true,
+      true,
       false
     ]
   },
-  "hash": "37d98e2ca0a3cb6bf01ee5d7c905242c4a91230899a54e3aeefc33ef425b9d9e"
+  "hash": "c19bdcce593ca6646c381f862234505aa44e1c14d97a98a499e55418bf5b1700"
 }

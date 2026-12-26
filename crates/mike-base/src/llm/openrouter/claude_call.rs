@@ -16,6 +16,12 @@ impl OpenRouterClient {
         schema: &Value,
         live: Option<&LlmRuntimeSettings>,
     ) -> Result<(T, CallUsage), LlmError> {
+        if let Some(store) = self
+            .admission_store()
+            .filter(|_| !self.inner.somebody_waits)
+        {
+            Box::pin(claude::plan_share::left_to_mike(&store, self.inner.role)).await?;
+        }
         let started = Instant::now();
         let reasoning_effort = live.map_or("", |s| s.reasoning_effort.as_str());
         let sent_body = self.cli_sent_body(
@@ -30,7 +36,7 @@ impl OpenRouterClient {
             user,
             schema,
             reasoning_effort,
-            timeout: claude::DEFAULT_TIMEOUT,
+            timeout: self.inner.cli_limit.unwrap_or(claude::DEFAULT_TIMEOUT),
         };
         let client = self
             .shared_admitted(crate::llm::model_ref::Provider::Claude)

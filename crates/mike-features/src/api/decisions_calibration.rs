@@ -5,9 +5,13 @@ use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::Serialize;
 
+use super::decisions_moves::{is_a_judge, judge_of_turns};
 use crate::llm::decisions::local_answers::LocalAnswerWeek;
 use crate::llm::decisions::loop_store::PointCounts;
+use crate::llm::decisions::moves::DecisionMove;
 use crate::llm::decisions::weekly::{AnswererWeek, HoldsWeek, weeks_until};
+use crate::local_judge::LocalAnswerSettings;
+use crate::parts::PartSettings as _;
 use crate::settings::SettingsOverlay;
 use crate::settings::meta_decisions::{FLEET_POINTS, POINTS, area};
 use crate::state::AppState;
@@ -29,6 +33,28 @@ pub struct PointRow {
     pub score: Option<PointScore>,
     pub weekly: Vec<AnswererWeek>,
     pub local_answers: Vec<LocalAnswerWeek>,
+    pub moves: Vec<ShownMove>,
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+pub struct ShownMove {
+    #[serde(flatten)]
+    pub moved: DecisionMove,
+    pub in_force: bool,
+    pub decided_by: String,
+}
+
+pub fn shown(moved: DecisionMove, settings: &LocalAnswerSettings, judge: &str) -> ShownMove {
+    let ours = settings.decides_corrections();
+    ShownMove {
+        in_force: if is_a_judge(&moved.to_answerer) {
+            !ours && moved.to_answerer == judge
+        } else {
+            ours
+        },
+        decided_by: if ours { &settings.model } else { judge }.to_owned(),
+        moved,
+    }
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -116,6 +142,7 @@ fn row(overlay: &SettingsOverlay, point: &str, label: Option<&'static str>) -> P
         score: None,
         weekly: Vec::new(),
         local_answers: Vec::new(),
+        moves: Vec::new(),
     }
 }
 
@@ -139,6 +166,7 @@ pub fn rows(
     scores: Vec<PointScore>,
     weekly: Vec<AnswererWeek>,
     local_answers: Vec<LocalAnswerWeek>,
+    moves: Vec<ShownMove>,
 ) -> Vec<PointRow> {
     let mut out: Vec<PointRow> = POINTS
         .iter()
@@ -157,6 +185,10 @@ pub fn rows(
     for week in local_answers {
         let point = week.point.clone();
         row_of(&mut out, overlay, &point).local_answers.push(week);
+    }
+    for moved in moves {
+        let point = moved.moved.point.clone();
+        row_of(&mut out, overlay, &point).moves.push(moved);
     }
     out
 }
@@ -181,6 +213,7 @@ struct Read {
     weekly: Vec<AnswererWeek>,
     local_answers: Vec<LocalAnswerWeek>,
     lesson_holds: Vec<HoldsWeek>,
+    moves: Vec<DecisionMove>,
 }
 
 async fn read(
@@ -189,13 +222,14 @@ async fn read(
     weeks: &[NaiveDate],
 ) -> Result<Read, crate::store::persistence::PersistError> {
     let store = crate::llm::decisions::store(persist);
-    let (scores, last_loop_at, spent, weekly, local_answers, lesson_holds) = tokio::try_join!(
+    let (scores, last_loop_at, spent, weekly, local_answers, lesson_holds, moves) = tokio::try_join!(
         scores(persist, since),
         store.last_decision_loop_at(),
         decision_spend_today(persist),
         store.weekly_answers(weeks),
         store.weekly_local_answers(weeks),
         store.weekly_lesson_holds(weeks),
+        store.newest_decision_moves(),
     )?;
     Ok(Read {
         scores,
@@ -204,6 +238,7 @@ async fn read(
         weekly,
         local_answers,
         lesson_holds,
+        moves,
     })
 }
 
@@ -216,21 +251,38 @@ pub async fn get_calibration(State(state): State<AppState>) -> Response {
             .into_response();
     };
     let toggle_on = state.in_force.toggles().decisions;
-    let has_key = state.decision_env().is_some();
+    let has_key = state
+        .decision_env()
+        .is_some_and(|env| env.somebody_answers());
     let overlay = state.in_force.settings();
     let since = Utc::now() - decisions_loop::WINDOW;
     let weeks = weeks_until(Utc::now());
     match read(persist, since, &weeks).await {
-        Ok(read) => Json(Calibration {
-            layer: layer_state(toggle_on, has_key),
-            spend: spend_state(read.spent, overlay.decisions_daily_spend_ceiling_usd),
-            window_days: decisions_loop::WINDOW.num_days(),
-            last_loop_at: read.last_loop_at,
-            weeks,
-            lesson_holds: read.lesson_holds,
-            points: rows(&overlay, read.scores, read.weekly, read.local_answers),
-        })
-        .into_response(),
+        Ok(read) => {
+            let settings = LocalAnswerSettings::in_force(&state.in_force);
+            let judge = judge_of_turns(&overlay);
+            let moves = read
+                .moves
+                .into_iter()
+                .map(|m| shown(m, &settings, &judge))
+                .collect();
+            Json(Calibration {
+                layer: layer_state(toggle_on, has_key),
+                spend: spend_state(read.spent, overlay.decisions_daily_spend_ceiling_usd),
+                window_days: decisions_loop::WINDOW.num_days(),
+                last_loop_at: read.last_loop_at,
+                weeks,
+                lesson_holds: read.lesson_holds,
+                points: rows(
+                    &overlay,
+                    read.scores,
+                    read.weekly,
+                    read.local_answers,
+                    moves,
+                ),
+            })
+            .into_response()
+        }
         Err(e) => (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(serde_json::json!({ "error": e.to_string() })),
@@ -242,6 +294,7 @@ pub async fn get_calibration(State(state): State<AppState>) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::api::decisions_moves::JEV;
 
     #[test]
     fn layer_state_names_why_it_is_off() {
@@ -261,6 +314,52 @@ mod tests {
         assert!(!spend_state(4.99, 5.0).reached);
         assert!(spend_state(5.0, 5.0).reached);
         assert!(!spend_state(500.0, 0.0).reached);
+    }
+
+    fn moved_to_ours() -> DecisionMove {
+        DecisionMove {
+            point: "turn_judge".to_owned(),
+            part: "corrected".to_owned(),
+            from_answerer: "jev".to_owned(),
+            to_answerer: "small-1".to_owned(),
+            labels: None,
+            from_right: None,
+            to_right: None,
+            difference_low: None,
+            difference_high: None,
+            source: "a test".to_owned(),
+            moved_at: DateTime::UNIX_EPOCH,
+        }
+    }
+
+    fn ours_decides() -> LocalAnswerSettings {
+        LocalAnswerSettings {
+            machine: "omit".to_owned(),
+            model: "small-1".to_owned(),
+            decides: true,
+            ..LocalAnswerSettings::of_rows(&Default::default())
+        }
+    }
+
+    #[test]
+    fn a_move_counts_until_somebody_else_decides_that_part() {
+        let switched_back = LocalAnswerSettings {
+            decides: false,
+            ..ours_decides()
+        };
+        assert!(!shown(moved_to_ours(), &switched_back, JEV).in_force);
+        let back = DecisionMove {
+            to_answerer: JEV.to_owned(),
+            ..moved_to_ours()
+        };
+        assert!(shown(back.clone(), &switched_back, JEV).in_force);
+        let by_claude = shown(back.clone(), &switched_back, "claude/sonnet");
+        assert!(!by_claude.in_force);
+        assert_eq!(by_claude.decided_by, "claude/sonnet");
+        let on_again = shown(back, &ours_decides(), JEV);
+        assert!(!on_again.in_force);
+        assert_eq!(on_again.decided_by, "small-1");
+        assert!(shown(moved_to_ours(), &ours_decides(), JEV).in_force);
     }
 
     #[test]
@@ -297,13 +396,15 @@ mod tests {
             answerer: "small-1".to_owned(),
             week: NaiveDate::MIN,
             answered: 1,
+            decided: 1,
             latency_p50_ms: None,
             checked: 0,
             checked_right: 0,
             unsure: 0,
             unsure_right: 0,
         };
-        let out = rows(&overlay, vec![score], weekly, vec![local]);
+        let moved = shown(moved_to_ours(), &ours_decides(), JEV);
+        let out = rows(&overlay, vec![score], weekly, vec![local], vec![moved]);
         assert_eq!(out.len(), POINTS.len() + FLEET_POINTS.len() + 1);
         let gone = out.iter().find(|r| r.point == "rule_check");
         assert_eq!(gone.map(|r| r.weekly.len()), Some(2));
@@ -311,6 +412,7 @@ mod tests {
         assert_eq!(judge.map(|r| r.mode.as_str()), Some("shadow"));
         assert!(judge.is_some_and(|r| r.score.is_none() && r.area == "judges"));
         assert_eq!(judge.map(|r| r.local_answers.len()), Some(1));
+        assert_eq!(judge.map(|r| r.moves.len()), Some(1));
         let scored = out.iter().find(|r| r.point == "correction_classifier");
         assert!(scored.is_some_and(|r| r.score.is_some() && r.mode == "on"));
         let stop = out.iter().find(|r| r.point == "fleet_stop_check");

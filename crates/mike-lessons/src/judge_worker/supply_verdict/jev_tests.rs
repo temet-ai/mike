@@ -158,7 +158,7 @@ fn compose_rationale_names_each_answer() -> anyhow::Result<()> {
     };
     assert_eq!(
         answer.rationale,
-        "Jev: situation met 0.80, acted on memory 0.90, no next message, so used (probability 0.72)"
+        "situation met 0.80, acted on memory 0.90, no next message, so used (probability 0.72)"
     );
     Ok(())
 }

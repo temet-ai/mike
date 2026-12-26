@@ -2,10 +2,15 @@ use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
 
+use super::breaker::Breaker;
 use super::deferred::Unrecorded;
+use super::ours::Ours;
+use super::ours::routes::asks_jev;
+use super::record::CallResult;
 use super::record::{Applied, DecisionContext, DecisionMode, DecisionSubject};
-use super::{Answer, DecisionRequest, Question};
-use crate::llm::{LlmCallContext, OpenRouterClient};
+use super::{Answer, DecisionRequest, DecisionResponse, Question};
+use crate::llm::model_ref::{ModelRef, Provider};
+use crate::llm::{LlmCallContext, LlmError, OpenRouterClient};
 use crate::session_state::actors::{self, Decision, Policy, Skip};
 use crate::settings::SettingsOverlay;
 use crate::store::persistence::PersistHandle;
@@ -33,6 +38,7 @@ fn concerns_this_item_only(error: &crate::llm::LlmError) -> bool {
 #[derive(Clone)]
 pub struct Decider {
     client: OpenRouterClient,
+    ours: Option<Ours>,
     persist: PersistHandle,
     pub point: &'static str,
     pub mode: DecisionMode,
@@ -84,11 +90,24 @@ impl Decider {
         point: &'static str,
         mode: DecisionMode,
     ) -> Option<Self> {
+        let ours = if asks_jev(&overlay.decisions_jev_points, point) {
+            None
+        } else {
+            Some(Ours::at(
+                point,
+                &base.with_decision_store(persist.clone()),
+                overlay,
+            )?)
+        };
         let client = super::decision_client(base, overlay)
             .ok()?
             .with_decision_store(persist.clone());
+        if ours.is_none() && !client.has_api_key() {
+            return None;
+        }
         Some(Self {
             client,
+            ours,
             persist: persist.clone(),
             point,
             mode,
@@ -130,11 +149,40 @@ impl Decider {
 
     pub fn inline(mut self) -> Self {
         self.client = self.client.with_timeout(INLINE_TIMEOUT);
+        self.ours = self.ours.map(|ours| ours.inline(INLINE_TIMEOUT));
         self
     }
 
     pub fn model(&self) -> &str {
-        self.client.model()
+        self.ours
+            .as_ref()
+            .map_or_else(|| self.client.model(), Ours::model)
+    }
+
+    pub fn asks_jev(&self) -> bool {
+        self.ours.is_none()
+    }
+
+    pub fn is_claude(&self) -> bool {
+        ModelRef::parse(self.model()).provider == Provider::Claude
+    }
+
+    fn breaker(&self) -> Option<&'static Breaker> {
+        match &self.ours {
+            None => Some(&super::breaker::SHARED),
+            Some(ours) => ours.breaker(),
+        }
+    }
+
+    async fn answer(
+        &self,
+        client: &OpenRouterClient,
+        request: &DecisionRequest,
+    ) -> (Value, CallResult, Result<DecisionResponse, LlmError>) {
+        match &self.ours {
+            None => Box::pin(client.decide_unrecorded(request)).await,
+            Some(ours) => Box::pin(ours.answer(request, client)).await,
+        }
     }
 
     pub fn persist(&self) -> &PersistHandle {
@@ -156,11 +204,14 @@ impl Decider {
         let (context, request) = self.prepare(question_set, state, questions, subject, thresholds);
         let expected = request.questions.len();
         let now = std::time::Instant::now();
-        if let Some(refused) = breaker_open(now, expected) {
-            return refused;
-        }
-        let outcome = client.decide(&request, &context).await;
-        settle(now, expected, outcome.record_id, outcome.result)
+        let _trial = match breaker_gate(self.breaker(), now, expected) {
+            Ok(trial) => trial,
+            Err(refused) => return refused,
+        };
+        let outcome = client
+            .recorded(&request, &context, Box::pin(self.answer(&client, &request)))
+            .await;
+        self.settle(expected, outcome.record_id, outcome.result)
     }
 
     pub async fn ask_unrecorded(
@@ -178,12 +229,13 @@ impl Decider {
         let (context, request) = self.prepare(question_set, state, questions, subject, thresholds);
         let expected = request.questions.len();
         let now = std::time::Instant::now();
-        if let Some(refused) = breaker_open(now, expected) {
-            return (refused, None);
-        }
+        let _trial = match breaker_gate(self.breaker(), now, expected) {
+            Ok(trial) => trial,
+            Err(refused) => return (refused, None),
+        };
         let asked_at = chrono::Utc::now();
-        let (body, call, result) = client.decide_unrecorded(&request).await;
-        let asked = settle(now, expected, None, result);
+        let (body, call, result) = self.answer(&client, &request).await;
+        let asked = self.settle(expected, None, result);
         let pending = Unrecorded {
             persist: self.persist.clone(),
             context,
@@ -194,6 +246,23 @@ impl Decider {
             fail_open: asked.failed(),
         };
         (asked, Some(pending))
+    }
+
+    fn settle(
+        &self,
+        expected: usize,
+        record_id: Option<i64>,
+        result: Result<DecisionResponse, LlmError>,
+    ) -> Asked {
+        if let Some(breaker) = self.breaker() {
+            match &result {
+                Ok(_) => breaker.succeeded(),
+                Err(LlmError::Timeout) if self.ours.as_ref().is_some_and(Ours::is_waited_for) => {}
+                Err(e) if breaks(e) => breaker.failed(std::time::Instant::now()),
+                Err(_) => {}
+            }
+        }
+        settled(expected, record_id, result)
     }
 
     fn prepare(
@@ -208,7 +277,7 @@ impl Decider {
         context.subject = subject;
         context.thresholds = thresholds;
         let request = DecisionRequest {
-            model: self.client.model().to_owned(),
+            model: self.model().to_owned(),
             state,
             questions,
         };
@@ -239,27 +308,29 @@ impl Decider {
     }
 }
 
-fn breaker_open(now: std::time::Instant, expected: usize) -> Option<Asked> {
-    match super::breaker::SHARED.gate(now) {
-        super::breaker::Gate::Open { .. } => Some(Asked {
+fn breaker_gate(
+    breaker: Option<&'static Breaker>,
+    now: std::time::Instant,
+    expected: usize,
+) -> Result<Option<super::breaker::Trial<'static>>, Asked> {
+    let Some(breaker) = breaker else {
+        return Ok(None);
+    };
+    match breaker.gate(now) {
+        super::breaker::Gate::Open { .. } => Err(Asked {
             expected,
-            ..Asked::failed_with("decisions breaker open after repeated Jev failures")
+            ..Asked::failed_with("decisions breaker open after repeated failures")
         }),
-        _ => None,
+        super::breaker::Gate::Probe => Ok(Some(breaker.trial())),
+        super::breaker::Gate::Closed => Ok(None),
     }
 }
 
-fn settle(
-    now: std::time::Instant,
+fn settled(
     expected: usize,
     record_id: Option<i64>,
-    result: Result<super::DecisionResponse, crate::llm::LlmError>,
+    result: Result<DecisionResponse, LlmError>,
 ) -> Asked {
-    match &result {
-        Ok(_) => super::breaker::SHARED.succeeded(),
-        Err(e) if breaks(e) => super::breaker::SHARED.failed(now),
-        Err(_) => {}
-    }
     match result {
         Ok(response) => answered_by(record_id, expected, response),
         Err(error) => Asked {
@@ -398,97 +469,5 @@ pub fn choice(instructions: &str, options: &[(&str, &str)]) -> Question {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn overlay_with(point: &str, mode: &str) -> SettingsOverlay {
-        let mut o = SettingsOverlay::default();
-        o.decisions_point_modes
-            .insert(point.to_owned(), mode.to_owned());
-        o
-    }
-
-    #[test]
-    fn point_mode_toggle_off_is_none_for_every_mode() {
-        let o = overlay_with("turn_judge", "on");
-        assert_eq!(point_mode(false, &o, "turn_judge"), None);
-    }
-
-    #[test]
-    fn point_mode_defaults_to_on_and_honours_shadow_and_off() {
-        let d = SettingsOverlay::default();
-        assert_eq!(point_mode(true, &d, "turn_judge"), Some(DecisionMode::On));
-        let s = overlay_with("turn_judge", "shadow");
-        assert_eq!(
-            point_mode(true, &s, "turn_judge"),
-            Some(DecisionMode::Shadow)
-        );
-        let off = overlay_with("turn_judge", "off");
-        assert_eq!(point_mode(true, &off, "turn_judge"), None);
-    }
-
-    #[test]
-    fn asked_failed_on_error_missing_answer_or_refusal() {
-        assert!(Asked::failed_with("timeout").failed());
-        let mut a = Asked::answered(BTreeMap::from([(
-            "q".to_owned(),
-            Answer::Noul {
-                noul: 0.9,
-                confidence: None,
-            },
-        )]));
-        assert!(!a.failed());
-        assert_eq!(a.noul("q"), Some(0.9));
-        a.expected = 2;
-        assert!(a.failed());
-        let r = Asked::answered(BTreeMap::from([("q".to_owned(), Answer::Refusal)]));
-        assert!(r.failed());
-    }
-
-    #[test]
-    fn settle_failure_of_one_item_leaves_the_next_worth_asking() {
-        use crate::llm::LlmError;
-        let settled = |error| settle(std::time::Instant::now(), 1, None, Err(error));
-        let unreadable = settled(LlmError::Schema(
-            <serde_json::Error as serde::de::Error>::custom("no answer"),
-        ));
-        assert!(unreadable.failed() && !unreadable.next_would_fail());
-        let capped = settled(LlmError::SessionCapReached {
-            session_id: 1,
-            calls: 500,
-            cap: 500,
-        });
-        assert!(capped.failed() && !capped.next_would_fail());
-        assert!(settled(LlmError::Timeout).next_would_fail());
-        assert!(settled(LlmError::RateLimited { limit: 30 }).next_would_fail());
-    }
-
-    #[test]
-    fn asked_choice_reads_the_chosen_probability() {
-        let a = Asked::answered(BTreeMap::from([(
-            "pick".to_owned(),
-            Answer::Choice {
-                choice: "b".to_owned(),
-                probabilities: BTreeMap::from([("a".to_owned(), 0.2), ("b".to_owned(), 0.8)]),
-                confidence: None,
-            },
-        )]));
-        assert_eq!(a.choice("pick"), Some(("b", 0.8)));
-        assert_eq!(a.choice("other"), None);
-    }
-
-    #[test]
-    fn answered_by_reported_cost_carries_the_cost_on_the_asked() {
-        let response = super::super::DecisionResponse {
-            model: "typesafe/jev-1.14".to_owned(),
-            answers: BTreeMap::new(),
-            usage: crate::llm::CallUsage {
-                cost_usd: Some(0.000_072),
-                ..crate::llm::CallUsage::default()
-            },
-        };
-        let asked = answered_by(Some(7), 0, response);
-        assert_eq!(asked.cost_usd, Some(0.000_072));
-        assert_eq!(asked.record_id, Some(7));
-    }
-}
+#[path = "point_tests.rs"]
+mod tests;

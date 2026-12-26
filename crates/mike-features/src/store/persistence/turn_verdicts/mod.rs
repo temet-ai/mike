@@ -51,6 +51,7 @@ pub enum VerdictShape<'a> {
         delivery: &'a str,
         failure_tags: Option<Vec<String>>,
         severity: Option<&'a str>,
+        corrected_by: Option<&'a str>,
     },
     Legacy {
         label: &'a str,
@@ -119,6 +120,7 @@ pub struct TurnVerdictRow {
     pub prompt_tokens: Option<i32>,
     pub completion_tokens: Option<i32>,
     pub latency_ms: Option<i32>,
+    pub corrected_by: Option<String>,
     pub created_at: DateTime<Utc>,
 }
 
@@ -139,7 +141,7 @@ pub const VERDICT_COLUMNS: &str = "v.id, v.operator_turn_id, v.session_id, s.ses
      v.slices, v.model, v.source, v.reaction, v.delivery, v.legacy_label, v.confidence, \
      v.rationale, v.unmet_ask, v.evidence_quality, v.projected, v.next_genuine_request_id, \
      v.as_of, v.input_text, v.generation_id, v.cost_usd, v.failure_tags, v.severity, \
-     v.prompt_tokens, v.completion_tokens, v.latency_ms, v.created_at";
+     v.prompt_tokens, v.completion_tokens, v.latency_ms, v.corrected_by, v.created_at";
 
 pub const VERDICT_FROM: &str = "FROM memory.turn_verdicts v \
      JOIN sessions.sessions s ON s.id = v.session_id \

@@ -80,7 +80,8 @@ describe('detailLines', () => {
 			'Right on corrections',
 			'Right on corrections, Jev unsure',
 			'Answers by the local model',
-			'Median time of the local model'
+			'Median time of the local model',
+			'Turns decided by the local model'
 		]);
 		expect(linesOf('lesson_supply').map((l) => l.label)).toEqual([
 			'Calls',
@@ -138,6 +139,9 @@ describe('detailLines', () => {
 		expect(shown('turn_judge', 'local-answered')).toEqual([
 			[null, '', '', '', '', '', '', '640', '310']
 		]);
+		expect(shown('turn_judge', 'local-decided')).toEqual([
+			[null, '', '', '', '', '', '', '', '286']
+		]);
 	});
 
 	it('says of a week of shared turns how many there were, and does not call them calls', () => {
@@ -161,6 +165,28 @@ describe('detailLines', () => {
 		expect(answered?.rows.map((r) => r.answerer?.name)).toEqual(['small-judge-1', 'small-judge-2']);
 	});
 
+	it('does not take Claude, who judges the rest of the turn, for a local model', () => {
+		const judge = row('turn_judge');
+		const [jev, local] = judge.local_answers ?? [];
+		if (!jev || !local) throw new Error('No local answers in the fixture');
+		const local_answers = [{ ...jev, answerer: 'claude/sonnet' }, local];
+		const lines = detailLines({ ...judge, local_answers }, weeks, holds);
+		const names = (key: string) =>
+			lines.find((l) => l.key === key)?.rows.map((r) => r.answerer?.name ?? null);
+		expect(names('local-checked')).toEqual(['Claude sonnet', 'Local model']);
+		expect(names('local-answered')).toEqual([null]);
+	});
+
+	it('leaves out of the unsure turns whoever judged none of them', () => {
+		const judge = row('turn_judge');
+		const [jev, local] = judge.local_answers ?? [];
+		if (!jev || !local) throw new Error('No local answers in the fixture');
+		const claude = { ...jev, answerer: 'claude/sonnet', unsure: 0, unsure_right: 0 };
+		const lines = detailLines({ ...judge, local_answers: [jev, claude, local] }, weeks, holds);
+		const names = lines.find((l) => l.key === 'local-unsure')?.rows.map((r) => r.answerer?.name);
+		expect(names).toEqual(['Jev', 'Local model']);
+	});
+
 	it('shows only the local lines that have figures, and none from an older server', () => {
 		const judge = row('turn_judge');
 		const keys = (local_answers: DecisionPointRow['local_answers']) =>
@@ -168,6 +194,10 @@ describe('detailLines', () => {
 				.map((l) => l.key)
 				.filter((key) => key.startsWith('local-'));
 		expect(keys(undefined)).toEqual([]);
-		expect(keys(judge.local_answers?.slice(2))).toEqual(['local-answered', 'local-median']);
+		expect(keys(judge.local_answers?.slice(2))).toEqual([
+			'local-answered',
+			'local-median',
+			'local-decided'
+		]);
 	});
 });

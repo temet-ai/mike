@@ -18,6 +18,7 @@ pub struct LiveTick<'a> {
     pub overlay: &'a SettingsOverlay,
     pub judge_cfg: &'a JudgeConfig,
     pub decisions_on: bool,
+    pub local: Option<crate::local_judge::LocalJudge>,
 }
 
 pub const QUEUE_RECONCILE_SECS: i64 = 3_600;
@@ -69,6 +70,7 @@ async fn run_tick(
             t.overlay,
             crate::analysis::judge::jev::POINT,
         ),
+        local: t.local.clone(),
     };
     let window_days = t.overlay.turn_judge_live_window_days;
     let sweep = if include_live {

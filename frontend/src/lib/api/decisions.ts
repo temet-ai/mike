@@ -60,11 +60,31 @@ export interface LocalAnswerWeek {
 	answerer: string;
 	week: string;
 	answered: number;
+	/** Turns whose verdict took this answer. Absent from a server older than the first move. */
+	decided?: number;
 	latency_p50_ms: number | null;
 	checked: number;
 	checked_right: number;
 	unsure: number;
 	unsure_right: number;
+}
+
+/** Part of a point's answer handed from one answerer to another. The figures are all there or all null. */
+export interface DecisionMove {
+	part: string;
+	from_answerer: string;
+	to_answerer: string;
+	labels: number | null;
+	from_right: number | null;
+	to_right: number | null;
+	difference_low: number | null;
+	difference_high: number | null;
+	source: string;
+	moved_at: string;
+	/** False once somebody else decides this part again. */
+	in_force: boolean;
+	/** Who decides this part now. Absent from a server that knew only Jev. */
+	decided_by?: string;
 }
 
 /** Lessons Jev held back that were sent anyway in one week. */
@@ -86,6 +106,8 @@ export interface DecisionPointRow {
 	weekly?: AnswererWeek[];
 	/** Absent from a server older than the local answers, and empty where no local model answered. */
 	local_answers?: LocalAnswerWeek[];
+	/** The newest move of each part. Absent from a server older than the first move. */
+	moves?: DecisionMove[];
 }
 
 export interface DecisionSpend {

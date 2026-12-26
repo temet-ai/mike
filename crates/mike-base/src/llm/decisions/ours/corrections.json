@@ -1,0 +1,31 @@
+{
+  "correction_classifier": {
+    "corrects_prior_turn": {
+      "a": -0.301,
+      "b": 0.6532
+    }
+  },
+  "lesson_supply": {
+    "lesson_*": {
+      "a": -1.2514,
+      "b": 0.6628
+    },
+    "situation_*": {
+      "a": -1.0055,
+      "b": 0.7066
+    }
+  },
+  "project_merge": {
+    "same": {
+      "a": 1.9103,
+      "b": 2.2476
+    }
+  },
+  "recall_topic": {
+    "typed_*": {
+      "a": -4.4213,
+      "b": 0.8074,
+      "against": "none"
+    }
+  }
+}

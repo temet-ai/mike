@@ -1,0 +1,146 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT ON (point, part)\n                        point, part, from_answerer, to_answerer, labels, from_right, to_right,\n                        difference_low, difference_high, source, moved_at\n                   FROM decisions.moves\n                  ORDER BY point, part, moved_at DESC, id DESC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "point",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "decisions.moves",
+            "name": "point"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "part",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "decisions.moves",
+            "name": "part"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "from_answerer",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "decisions.moves",
+            "name": "from_answerer"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "to_answerer",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "decisions.moves",
+            "name": "to_answerer"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "labels",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "decisions.moves",
+            "name": "labels"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "from_right",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "decisions.moves",
+            "name": "from_right"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "to_right",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "decisions.moves",
+            "name": "to_right"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "difference_low",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "decisions.moves",
+            "name": "difference_low"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "difference_high",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "decisions.moves",
+            "name": "difference_high"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "source",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "decisions.moves",
+            "name": "source"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "moved_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "decisions.moves",
+            "name": "moved_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "8b77a8af43e694f23e82b3a2cde68091eab34ec67d8da0ecae4d105344d6c7dd"
+}

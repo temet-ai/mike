@@ -103,6 +103,7 @@ async fn live_verdict(f: &Fixture, turn: i64) -> anyhow::Result<()> {
                     delivery: "partial",
                     failure_tags: None,
                     severity: None,
+                    corrected_by: None,
                 },
                 confidence: 0.9,
                 rationale: "corrected",
