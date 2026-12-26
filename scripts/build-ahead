@@ -6,7 +6,8 @@
 #
 # PR defaults to the pull request of the current branch. It starts `deploy-proxy.sh --ahead=PR` on
 # both machines and returns at once. That build uses the deploy's own folder, profile and cache,
-# takes the deploy's lock, and changes nothing that runs. Each machine writes
+# takes the deploy's lock, and changes nothing that runs. It steps aside for a deploy that is under
+# way, and a deploy that starts ends it, so a deploy never waits for it. Each machine writes
 # ~/.local/state/mike/build-ahead.log. A machine that does not answer is named and left out: its
 # deploy compiles after the merge, as before. So a merge never waits for this or fails on it: it
 # exits 0, or 2 when there is nothing to build. A pull request from someone else's fork is refused,
