@@ -232,6 +232,20 @@ records before changing anything. **Enabling Wright is not just enabling local c
 it can change settings, call a model, publish issues and commit fixes for later batch publication and merge.
 Read [Wright privacy](privacy.md#wright-evidence-and-external-follow-ups) first.
 
+### Switch it on and off
+
+`wright` is off until you turn it on, on the Settings page or with this command:
+
+```bash
+curl -X PATCH http://localhost:9989/api/settings/features/wright \
+  -H 'content-type: application/json' -d '{"enabled": true}'
+```
+
+Send `false` to turn it off. One switch covers every machine that shares the database, and it
+takes effect within about 15 seconds without a restart. Turning it off stops new checks,
+investigations, repairs and filing, and ends an engineer run that is under way. A fixer session
+that has already started carries on.
+
 There are distinct paths, not one universal sandbox:
 
 | Path | What it can do |
@@ -239,7 +253,7 @@ There are distinct paths, not one universal sandbox:
 | Checks | Inspect local signals and record problems and episodes |
 | Known remedies | Apply enabled fixes through their owning subsystem, within remedy limits; some change settings or filter rules |
 | Internal investigation | Run a bounded Claude investigation with restricted access and record a finding; this still sends evidence to the model provider |
-| Internal code repair | Prepare a constrained patch and commit it into a shared daily batch. A later batch process gates, publishes and merges the combined changes; it does not deploy |
+| Internal code repair | Prepare a constrained patch and commit it into a shared daily batch. A later step pushes the batch, opens one pull request and merges it; it does not deploy |
 | Follow-up fixer | File a GitHub issue and start an ordinary fixer session in the shared daily worktree. Current instructions require committing its own paths, not pushing, opening a PR or merging. An issue needing no change can instead be explained and closed |
 
 The internal repair's restrictions, including its 20-file/600-line patch limit, do **not**
@@ -250,18 +264,23 @@ host's tools, credentials and repository audience before enabling this path.
 ### Understand the daily batch
 
 The following behavior requires source containing PR #409, not every post-alpha.5 build.
-Internal repairs and follow-up fixers share `wright/fixes-YYYY-MM-DD` on the configured
-fix host. A committed internal repair can be **batched** without being merged. After the
-UTC day ends, Wright waits for active editing and handed-off fixers before closing the
-batch and attempting its combined gate and merge. Publication is not guaranteed at midnight.
+Internal repairs and follow-up fixers share the branch `wright/fixes` on the configured
+fix host; every day starts it again from `main`. A committed internal repair can be **batched**
+without being merged. After the UTC day ends, Wright waits for active editing and handed-off
+fixers, then closes the batch, pushes it, opens one pull request and merges it at once.
 
-Gate retries and corrective rounds can occur. Inspect a failed or blocked batch rather
-than repeatedly launching the same repair. Preserve the shared worktree and its committed
+**Nothing runs your tests before that merge.** A repair gets one compile check of the parts it
+touched, with the project's `build` command (`mike project checks`), and the pull request's own
+checks are not waited for ([#1092](https://github.com/temet-ai/mike/issues/1092)). Protect the
+branch on GitHub if a change must pass its checks first; a merge GitHub refuses holds the batch.
+
+A push that is refused is tried again with corrective rounds. Inspect a failed or blocked batch
+rather than repeatedly launching the same repair. Preserve the shared worktree and its committed
 fixes while investigating.
 
 `GET /api/wright/fix-batches` lists batch state. The operator-only
 `POST /api/wright/fix-batches/{id}/land` requests early closure of an eligible batch so a
-later fix-host tick can gate and land it. This can lead to publication and merge: it is
+later fix-host tick can push and merge it. This can lead to publication and merge: it is
 not a status check, and a successful response does not prove the batch has merged.
 
 ### Check the internal engineer's instructions
