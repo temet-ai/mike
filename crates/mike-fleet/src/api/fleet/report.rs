@@ -17,6 +17,7 @@ use crate::launch::fleet::brief_notes_sync::latest_part;
 use crate::launch::fleet::events::{EventPayload, NewFleetEvent, ReportFiled, VerdictRecorded};
 use crate::launch::fleet::floor;
 use crate::launch::fleet::leaves;
+use crate::launch::fleet::leaves::check_output::no_output;
 use crate::launch::fleet::report::{
     CHECK_NO_COMMIT, CHECK_RECORD_OFF, CommitFacts, REPORT_KIND, REPORT_TAG, ReportRequest,
     acceptance_mail, acceptance_session, check_at_commit, check_report, newest_commit_of,
@@ -379,11 +380,14 @@ async fn file_report(
         (declared_floor, &shown),
     )
     .await;
+    let exercised = req.exercised.clone().unwrap_or_default();
+    let unestablished = req.unestablished.as_deref().unwrap_or_default();
     let outcome = Outcome {
         note: note.note_uuid,
         route,
         declared_floor,
         told_acceptance,
+        no_output: no_output(persist, run, &exercised, unestablished).await,
     };
     Ok(answer(session, &req, criteria, facts, &outcome))
 }

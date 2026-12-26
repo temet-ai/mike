@@ -249,11 +249,7 @@ async fn input_for(
     facts.cited_receipts = super::check_output::cited_receipts(
         persist,
         &report.run,
-        &format!(
-            "{} {}",
-            facts.exercised_output_ref,
-            report.unestablished.join(" ")
-        ),
+        &super::check_output::cited_text(&facts.exercised_output_ref, &report.unestablished),
     )
     .await;
     let files = super::check_tests::candidate_files(&facts.exercised_command, &facts.tests_changed);

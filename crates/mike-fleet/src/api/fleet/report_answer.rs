@@ -3,6 +3,7 @@ use uuid::Uuid;
 
 use super::Route;
 use crate::change_record::answers::CheckAfterLastChange;
+use crate::launch::fleet::leaves::check_output::NoOutput;
 use crate::launch::fleet::report::{CommitFacts, REPORT_KIND, ReportRequest};
 use crate::launch::fleet::ruling_proof::RulingProof;
 
@@ -23,6 +24,7 @@ pub struct ReportAnswer {
     brief_version: Option<i64>,
     refused: Vec<String>,
     refused_total: usize,
+    warnings: Vec<String>,
     unestablished: Vec<String>,
     unestablished_total: usize,
     shortened: bool,
@@ -36,6 +38,7 @@ pub struct Outcome {
     pub route: Route,
     pub declared_floor: bool,
     pub told_acceptance: bool,
+    pub no_output: Option<NoOutput>,
 }
 
 fn status(outcome: &Outcome) -> &'static str {
@@ -97,6 +100,16 @@ fn entries(all: &[String], most: usize) -> (Vec<String>, bool) {
     (shown, all.len() > most || cut.contains(&true))
 }
 
+fn output_warning(req: &ReportRequest, missing: NoOutput) -> (String, bool) {
+    let command = req.exercised.as_ref().map(|e| e.command.as_str());
+    let (command, cut) = entry(command.unwrap_or_default());
+    let why = missing.why();
+    let warning = format!(
+        "mike has no output for the exercised command `{command}`: {why}. The report is filed, and whoever judges it sees no output of this command. Run it in Bash exactly as you report it, in the foreground and printing its result, or cite its finished fleet_check as `receipt <id>`, and report again."
+    );
+    (warning, cut)
+}
+
 pub fn answer(
     session: Uuid,
     req: &ReportRequest,
@@ -109,6 +122,11 @@ pub fn answer(
     let (slice, slice_cut) = entry(&req.slice);
     let (refused, refused_cut) = entries(&all_refused, REFUSED_SHOWN);
     let (unestablished, open_cut) = entries(all_open, UNESTABLISHED_SHOWN);
+    let (warnings, warning_cut): (Vec<String>, Vec<bool>) = outcome
+        .no_output
+        .map(|missing| output_warning(req, missing))
+        .into_iter()
+        .unzip();
     ReportAnswer {
         note: outcome.note,
         status: status(outcome),
@@ -121,9 +139,10 @@ pub fn answer(
         brief_version: facts.brief_version,
         refused,
         refused_total: all_refused.len(),
+        warnings,
         unestablished,
         unestablished_total: all_open.len(),
-        shortened: slice_cut || refused_cut || open_cut,
+        shortened: slice_cut || refused_cut || open_cut || warning_cut.contains(&true),
         earlier_commands: facts
             .proof
             .unavailable
