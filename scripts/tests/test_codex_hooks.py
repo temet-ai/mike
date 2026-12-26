@@ -1,10 +1,12 @@
 """Codex setup/receipt contracts, using isolated homes and fake external programs."""
 import json
 import os
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import threading
 import tomllib
 import unittest
 import uuid
@@ -351,67 +353,167 @@ sys.exit(int(os.environ.get('CURL_EXIT', '0')))
         self.assertFalse(expired.exists())
         self.assertLess((state / f"{MIKE_SESSION}.json").stat().st_size, 256)
 
-    def launch(self, command='cdx "a prompt"', codex_exit=0, **env):
+    def sidecar(self, status=200, body='{"lane": "codex", "mike": "up"}'):
+        """A sidecar that answers GET /codex/route-health with body, and 404 for anything else."""
+        class Answer(BaseHTTPRequestHandler):
+            def do_GET(self):
+                known = self.path == "/codex/route-health"
+                self.send_response(status if known else 404)
+                self.end_headers()
+                self.wfile.write(body.encode() if known else b"")
+
+            def log_message(self, *args):
+                pass
+
+        server = HTTPServer(("127.0.0.1", 0), Answer)
+        thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01})
+        thread.start()
+        self.addCleanup(lambda: (server.shutdown(), thread.join(), server.server_close()))
+        return f"http://127.0.0.1:{server.server_port}"
+
+    def config(self, text=None):
+        path = self.home / "config.toml"
+        if text is not None:
+            path.write_text(text)
+        return path.read_text()
+
+    MCP = '[mcp_servers.mike]\ncommand = "custom-mcp"\n'
+
+    def test_route_adds_one_top_level_key_and_keeps_the_rest_byte_for_byte(self):
+        original = ('# mine\nnotify = [\n  ["a"],\n]\nmodel = "m"  # kept\n\n'
+                    '[profiles.x]\nopenai_base_url = "http://other"\n' + self.MCP)
+        self.config(original)
+        (self.home / "config.toml").chmod(0o600)
+        sidecar = self.sidecar()
+        result = self.install("--proxy-only", "--route", "--sidecar", sidecar)
+        routed = self.config()
+        self.assertEqual(tomllib.loads(routed),
+                         {**tomllib.loads(original), "openai_base_url": sidecar + "/codex"})
+        self.assertTrue(routed.endswith(original))
+        self.assertIn("now goes through Mike", result.stderr)
+        self.assertEqual((self.home / "config.toml").stat().st_mode & 0o777, 0o600)
+        again = self.install("--proxy-only", "--route", "--sidecar", sidecar)
+        self.assertEqual(self.config(), routed)
+        self.assertEqual(again.stderr.count("\n"), 1)
+        self.assertIn("already goes through Mike", again.stderr)
+        self.assertIn("removed", self.install("--unroute").stderr)
+        self.assertEqual(self.config(), original)
+
+    def test_route_alone_installs_no_hooks(self):
+        self.install("--route", "--sidecar", self.sidecar())
+        self.assertEqual(json.loads((self.home / "hooks.json").read_text())["hooks"], {})
+        self.assertNotIn("otel", tomllib.loads(self.config()))
+
+    def test_route_is_not_written_unless_the_sidecar_answers_for_codex(self):
+        self.config(self.MCP)
+        for sidecar in ("http://127.0.0.1:1", self.sidecar(status=400), self.sidecar(body="{}"),
+                        self.sidecar(body="[]"), self.sidecar(body="ok")):
+            with self.subTest(sidecar=sidecar):
+                result = self.install("--proxy-only", "--route", "--sidecar", sidecar, check=False)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("not routed through Mike", result.stderr)
+                self.assertEqual(self.config(), self.MCP)
+
+    def test_route_asks_the_sidecar_itself_and_not_through_a_proxy(self):
+        self.env["http_proxy"] = "http://127.0.0.1:1"
+        self.config(self.MCP)
+        self.install("--proxy-only", "--route", "--sidecar", self.sidecar())
+        self.assertIn("openai_base_url", self.config())
+
+    def test_route_replaces_an_older_mike_address_and_keeps_its_comment(self):
+        sidecar = self.sidecar()
+        for old in ('openai_base_url = "http://127.0.0.1:9988/codex"  # note\n',
+                    "openai_base_url='http://localhost:9988/codex/pid/7'  # note\n"):
+            with self.subTest(old=old):
+                self.config('model = "m"\n' + old + self.MCP)
+                self.install("--proxy-only", "--route", "--sidecar", sidecar)
+                text = self.config()
+                self.assertEqual(tomllib.loads(text)["openai_base_url"], sidecar + "/codex")
+                self.assertIn("  # note\n", text)
+                self.assertEqual(text.count("openai_base_url"), 1)
+
+    def test_an_address_that_is_not_mikes_is_kept_by_route_and_unroute(self):
+        for url in ("https://proxy.example/v1", "http://10.0.0.7:9987/codex",
+                    "http://127.0.0.1:4000/v1"):
+            with self.subTest(url=url):
+                original = f'openai_base_url = "{url}"\n' + self.MCP
+                self.config(original)
+                for flags in (("--proxy-only", "--route", "--sidecar", self.sidecar()), ("--unroute",)):
+                    self.assertIn("kept openai_base_url", self.install(*flags).stderr)
+                    self.assertEqual(self.config(), original)
+
+    def test_unroute_changes_nothing_else_and_needs_no_route(self):
+        self.config(self.MCP)
+        self.assertIn("nothing to remove", self.install("--unroute").stderr)
+        self.assertEqual(self.config(), self.MCP)
+        self.assertFalse((self.home / "hooks.json").exists())
+
+    def test_a_linked_config_stays_a_link(self):
+        real = self.root / "dotfiles.toml"
+        real.write_text(self.MCP)
+        (self.home / "config.toml").symlink_to(real)
+        self.install("--proxy-only", "--route", "--sidecar", self.sidecar())
+        self.assertTrue((self.home / "config.toml").is_symlink())
+        self.assertIn("openai_base_url", real.read_text())
+
+    def launch(self, command='cdx "a prompt"', installs=None):
+        """Run a launcher beside an installer that notes its arguments and writes `installs`."""
         self.program("codex", """
 import sys
 with open(os.environ['CALL_LOG'], 'a') as log:
-    log.write(json.dumps({'codex': sys.argv[1:], 'pid': os.getpid()}) + '\\n')
+    log.write(json.dumps({'codex': sys.argv[1:]}) + '\\n')
 print('codex says hi')
-sys.exit(int(os.environ['CODEX_EXIT']))
+sys.exit(7)
 """)
+        scripts = self.root / "scripts"
+        (scripts / "shell").mkdir(parents=True, exist_ok=True)
+        (scripts / "codex-hooks").mkdir(exist_ok=True)
+        shutil.copy(ROOT / "scripts/shell/cdx.zsh", scripts / "shell")
+        installer = scripts / "codex-hooks/install"
+        installer.write_text(f"""#!/usr/bin/env python3
+import json, os, sys
+with open(os.environ['CALL_LOG'], 'a') as log:
+    log.write(json.dumps({{'install': sys.argv[1:]}}) + '\\n')
+if {installs!r}:
+    open(os.path.join(os.environ['CODEX_HOME'], 'config.toml'), 'w').write({installs!r})
+""")
+        installer.chmod(0o755)
         result = subprocess.run(["zsh", "-f", "-c", 'source "$1"; ' + command, "zsh",
-                                 str(ROOT / "scripts/shell/cdx.zsh")],
-                                env={**self.env, "CODEX_EXIT": str(codex_exit), **env},
-                                text=True, capture_output=True)
+                                 str(scripts / "shell/cdx.zsh")],
+                                env=self.env, text=True, capture_output=True)
         calls = self.calls()
         self.log.unlink()
         return result, calls
 
-    @staticmethod
-    def base_url(codex):
-        setting = next(arg for arg in codex["codex"] if arg.startswith("openai_base_url="))
-        return tomllib.loads(setting)["openai_base_url"]
+    ROUTE = 'openai_base_url = "http://127.0.0.1:9987/codex"\n'
 
     @unittest.skipUnless(shutil.which("zsh"), "zsh is needed for the launcher")
-    def test_cdx_installs_hooks_and_preserves_codex_approval_settings(self):
+    def test_launchers_are_plain_codex_once_the_route_is_set(self):
+        self.config(self.ROUTE + self.MCP)
         result, calls = self.launch()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertTrue((self.home / "hooks.json").exists())
-        args = next(call["codex"] for call in calls if "codex" in call)
-        self.assertEqual(args[-1], "a prompt")
-        self.assertNotIn("--dangerously-bypass-approvals-and-sandbox", args)
+        self.assertEqual(calls, [{"codex": ["a prompt"]}])
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (7, "codex says hi\n", ""))
+        _, calls = self.launch('cx "a prompt"')
+        self.assertEqual(calls, [{"codex": ["--dangerously-bypass-approvals-and-sandbox", "a prompt"]}])
 
     @unittest.skipUnless(shutil.which("zsh"), "zsh is needed for the launcher")
-    def test_cdx_names_codex_own_pid_only_to_a_proxy_on_this_machine(self):
-        for proxy in ("http://127.0.0.1:9988", "http://localhost:9988", "http://[::1]:9988"):
-            with self.subTest(proxy=proxy):
-                _, calls = self.launch(MIKE_CDX_PROXY=proxy)
-                codex = next(call for call in calls if "codex" in call)
-                self.assertEqual(self.base_url(codex), f"{proxy}/codex/pid/{codex['pid']}")
-        for proxy in ("http://omit:9988", "http://127.0.0.1.example:9988", "http://10.0.0.7:9988"):
-            with self.subTest(proxy=proxy):
-                _, calls = self.launch(MIKE_CDX_PROXY=proxy)
-                codex = next(call for call in calls if "codex" in call)
-                self.assertEqual(self.base_url(codex), f"{proxy}/codex")
+    def test_cdx_asks_for_the_route_when_it_is_missing(self):
+        result, calls = self.launch(installs=self.ROUTE)
+        self.assertEqual(calls[0]["install"][:2], ["--proxy-only", "--route"])
+        self.assertIn(str(self.home), calls[0]["install"])
+        self.assertEqual(calls[1], {"codex": ["a prompt"]})
+        self.assertEqual(result.stderr, "")
 
     @unittest.skipUnless(shutil.which("zsh"), "zsh is needed for the launcher")
-    def test_cdx_asks_mike_to_reap_after_codex_and_keeps_its_exit_and_output(self):
-        for proxy in ("http://127.0.0.1:9988", "http://omit:9988"):
-            with self.subTest(proxy=proxy):
-                result, calls = self.launch(codex_exit=7, MIKE_CDX_PROXY=proxy)
+    def test_cdx_says_uncaptured_when_the_route_stays_missing(self):
+        for config in ("", 'openai_base_url = "https://proxy.example/v1"\n',
+                       "[profiles.x]\n" + self.ROUTE):
+            with self.subTest(config=config):
+                self.config(config)
+                result, calls = self.launch()
+                self.assertIn("UNCAPTURED", result.stderr)
+                self.assertEqual(calls[-1], {"codex": ["a prompt"]})
                 self.assertEqual(result.returncode, 7)
-                self.assertTrue(result.stdout.endswith("codex says hi\n"), result.stdout)
-                self.assertIn("codex", calls[-2])
-                self.assertIn("POST", calls[-1]["args"])
-                self.assertEqual(calls[-1]["args"][-1],
-                                 "http://mike.test:9989/api/workspace/reap")
-
-    @unittest.skipUnless(shutil.which("zsh"), "zsh is needed for the launcher")
-    def test_cdx_without_mike_starts_codex_uncaptured_and_asks_for_nothing(self):
-        result, calls = self.launch(codex_exit=3, CURL_EXIT="7")
-        self.assertEqual(result.returncode, 3)
-        self.assertIn("UNCAPTURED", result.stderr)
-        self.assertEqual(calls[-1]["codex"], ["a prompt"])
 
 
 if __name__ == "__main__":

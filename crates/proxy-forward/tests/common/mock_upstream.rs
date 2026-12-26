@@ -48,6 +48,13 @@ impl RecordedRequest {
 }
 
 pub async fn plain_http_stub(reply_body: &'static str) -> Result<StubHandle> {
+    plain_reply_stub(move || text_response(reply_body)).await
+}
+
+pub async fn plain_reply_stub<R>(reply: R) -> Result<StubHandle>
+where
+    R: Fn() -> Response<Full<Bytes>> + Clone + Send + Sync + 'static,
+{
     let listener = TcpListener::bind("127.0.0.1:0")
         .await
         .context("bind plain stub")?;
@@ -61,14 +68,16 @@ pub async fn plain_http_stub(reply_body: &'static str) -> Result<StubHandle> {
                 break;
             };
             let received = Arc::clone(&received_clone);
+            let reply = reply.clone();
             tokio::spawn(async move {
                 let io = TokioIo::new(stream);
                 let service = service_fn(move |req| {
                     let received = Arc::clone(&received);
+                    let reply = reply.clone();
                     async move {
                         let rec = record(req).await;
                         received.lock().await.push(rec);
-                        Ok::<_, Infallible>(text_response(reply_body))
+                        Ok::<_, Infallible>(reply())
                     }
                 });
                 let _ = hyper::server::conn::http1::Builder::new()

@@ -2,7 +2,7 @@
 title: Codex Responses capture
 status: active
 created: 2026-11-11
-updated: 2026-12-22
+updated: 2026-12-26
 summary: Complete Codex proxy capture, shared body references, and the authentication and transport boundary.
 session_id:
   - 83f69e4d-2806-46e6-8748-85f6ad4cbb16
@@ -19,19 +19,58 @@ from this wire-capture path.
 
 ## How to start a captured Codex session
 
-For a managed terminal, follow the [Codex setup guide](user-guide/codex.md#connect-codex).
-If you start Codex from your own Zsh shell, source `scripts/shell/cdx.zsh` and run
-`cdx` in place of `codex`. It preserves your Codex approval and sandbox settings.
-The separate `cx` shortcut bypasses both safeguards. The shell function is unrelated
+Start Codex as usual: `codex`, `codex exec` in a script or service, the desktop app, or a tool
+that opens Codex. One top-level setting in `~/.codex/config.toml` sends every session of that
+Codex home through mike:
+
+```toml
+openai_base_url = "http://127.0.0.1:9987/codex"
+```
+
+`:9987` is mike's sidecar (`crates/proxy-forward`). A deploy writes the setting when
+`~/.codex/config.toml` exists. To write or remove it by hand:
+
+```bash
+scripts/codex-hooks/install --codex-home ~/.codex --proxy-only --route
+scripts/codex-hooks/install --codex-home ~/.codex --unroute
+```
+
+`--route` writes the setting only when the sidecar answers `GET /codex/route-health`. It keeps an
+address that isn't mike's, and leaves the rest of the file as it is. Codex reads the setting when
+it starts, so a session or a Codex background server that is already running keeps its old address
+until it is restarted. `mike doctor` warns when Codex is installed and the setting is missing.
+
+`scripts/shell/cdx.zsh` has two shortcuts for Zsh: `cdx` is plain `codex`, and `cx` is `codex`
+without approvals or sandbox. When the setting is missing they run the installer, and if it is
+still missing they print `UNCAPTURED` and start Codex anyway. The shell function `cx` is unrelated
 to the Cargo wrapper at `scripts/cx`.
 
-When the health check passes, the wrapper points Codex at Mike’s `/codex` route
-(`http://127.0.0.1:9988/codex/pid/<Codex's pid>` by default; see
-[How a `cdx` session ends](#how-a-cdx-session-ends)). If the health check fails, it prints
-`UNCAPTURED` on stderr and starts plain Codex without adding Mike’s proxy URL.
-If capture is required, stop and check Mike before sending the real task. A
-successful reply or exit is not a capture receipt: [verify the prompt and reply
-in Sessions](user-guide/codex.md#check-capture).
+`mike spawn open <folder> --runtime codex` gives its session an address of its own on `:9988`,
+which wins over the setting; see the [Codex setup guide](user-guide/codex.md#connect-codex).
+
+A successful reply is not a capture receipt: [verify the prompt and reply in
+Sessions](user-guide/codex.md#check-capture).
+
+### What the sidecar does
+
+The sidecar reads the first line of each connection. A plain HTTP request for `/codex` or
+`/codex/…` takes the Codex route (`src/codex/`, `src/route/codex/`):
+
+| Request | Answer |
+|---|---|
+| `GET /codex/route-health` | From the sidecar: `{"lane":"codex","mike":"up"}`, or `down` or `unknown` |
+| WebSocket upgrade | From the sidecar: `426 Upgrade Required`, so Codex uses HTTP |
+| Anything else while mike is up | Sent to mike at the same path, with the client's pid added |
+| Anything else while mike is down | Sent to OpenAI, **not captured** |
+
+Down is decided as for Claude Code: a request that arrives in the first 15 seconds of an outage
+waits for mike, and after that requests go to OpenAI at once. A request also goes to OpenAI when
+mike could not be reached, or answered 503 with `x-mike-capture-unavailable: 1`, which means it
+sent nothing on. A request that fails after mike took it is answered 502 and is not sent again.
+
+On the way to OpenAI the sidecar picks the upstream as mike does (below), removes `/codex` and a
+`/pid/…` or `/launch/…` segment from the path, and drops `x-session-origin` and every `x-mike-*`
+header. Each such request is logged at `warn` as `request sent past mike, NOT captured`.
 
 ## What mike does with it
 
@@ -52,35 +91,43 @@ The proxy bind (`:9988`) serves `/codex/{*rest}` (`crates/mike-features/src/prox
    aborted response. A fully relayed Content-Length body is also complete without another poll.
    Per-frame parsing is bounded at 1 MiB; oversized or invalid frames are reported as observation
    gaps. Complete capture and forwarded bytes are unaffected.
-4. A WebSocket upgrade on `/codex/responses` is answered `426 Upgrade Required` and recorded as
-   `transport = websocket_refused`. Codex 0.167.1 then falls back to HTTP POST with SSE for the
+4. A WebSocket upgrade on `/codex/responses` that reaches mike itself is answered `426 Upgrade
+   Required` and recorded as `transport = websocket_refused`; one that reaches the sidecar is
+   refused there and not recorded. Codex 0.167.1 then falls back to HTTP POST with SSE for the
    rest of the session (observed on both auth routes).
 5. Spawned sessions use `/codex/launch/<Mike-session-UUID>` as their provider base URL.
    The proxy validates that open Codex launch, binds the native thread to its reserved
    identity, and keeps child threads distinct. Ordinary `/codex` traffic can register
-   its native thread directly. `cdx` and `cx` use `/codex/pid/<pid>`: every session resolved
+   its native thread directly. The sidecar uses `/codex/pid/<pid>`: every session resolved
    from that traffic, child threads included, is registered with that pid. Both segments are
    removed from the upstream URL, and a path that carries both is refused. Hooks are not
    required for capture or identity.
 
-### How a `cdx` session ends
+### How a session ends
 
 Codex sends no message when it exits, and Mike's hooks stay off, so the pid is what ends the
-session. The wrapper runs Codex with `exec` in a subshell, so the pid in the URL is Codex's own.
-The proxy registers the session with that pid and the machine's boot id, which lets the
-workspace reaper check the process. After Codex exits, the wrapper posts to
-`POST /api/workspace/reap`, which runs one reaper sweep at once: the registration is released
-and the session ends with `ended_reason` `reaped_dead_pid`. The sweep releases only
-registrations whose process is gone or whose lease lapsed over 24 hours ago. If the post fails,
-the reaper's own tick (120 seconds) does the same.
+session. The sidecar looks up the process at the other end of a connection once, when the first
+request on it goes to mike (`crates/proxy-forward/src/codex/client_pid/`), and gives up after
+500 ms:
+
+- **macOS**: `lsof` names the process.
+- **Linux**: `/proc/net/tcp` gives the socket and `/proc/<pid>/fd` the process that holds it. Codex
+  hides its open files, seen in 0.179.0, so it doesn't show up there. The sidecar then takes the only
+  `codex` process of the same user. When several run, it takes the one that started at most 10
+  seconds before the session did, which the `session-id` header tells (a version 7 UUID holds its
+  time). When none or more than one fits, for example for a resumed session, the pid is left out.
+
+Mike registers the session with that pid and the machine's boot id. The workspace reaper checks
+the process every 120 seconds; once it is gone, the registration is released and the session ends
+with `ended_reason` `reaped_dead_pid`. A session run by Codex's background server has the server's
+pid.
 
 A request registers its session before it is forwarded. Recording the exchange afterwards only
 renews the lease of a registration that is still held, and stamps the call with the time the
 response ended, so a record written after Codex exits does not reopen the session.
 
-The pid is left out when `MIKE_CDX_PROXY` is not on this machine (127.0.0.1, localhost or
-`[::1]`), because the other machine cannot check it. Those sessions, and Codex sessions from
-`mike spawn open … --runtime codex`, have no pid and wait for the 24-hour lease grace.
+A session without a pid stays on the roster until its lease has lapsed for 24 hours. That is also
+the case for Codex sessions from `mike spawn open … --runtime codex`.
 
 ## Capture and storage
 
@@ -137,13 +184,17 @@ model list, in this version. It does not redirect login, token refresh or teleme
 ## Uncaptured paths (flagged, not hidden)
 
 - **WebSocket Responses transport.** Refused rather than relayed; frames over a WebSocket are
-  never captured. If a future Codex stops falling back to HTTP, its turns fail visibly through
-  `cdx` instead of passing uncaptured.
-- **Codex started without a proxy launcher or provider URL.** Goes straight to OpenAI. Through the forward sidecar
-  (`HTTPS_PROXY=:9987`) its CONNECTs to `api.openai.com` and `chatgpt.com` are blind tunnels; the
-  sidecar now logs them at `warn` naming `cdx` (`proxy-forward/src/connect.rs`). The sidecar's
-  MITM, cert resolver and upgrade bridge stay Anthropic-only (`intercept_host`), and any
-  WebSocket upgrade through the sidecar remains a direct, uncaptured bridge (`route/upgrade.rs`).
+  never captured. If a future Codex stops falling back to HTTP, its turns fail visibly
+  instead of passing uncaptured.
+- **Mike down for more than 15 seconds.** The sidecar sends Codex's requests to OpenAI and logs each one.
+- **The sidecar itself down.** Codex cannot reach its address and fails; nothing falls back. The
+  service manager restarts the sidecar.
+- **Codex without the setting.** A Codex home other than `~/.codex` that has no route, a
+  `-c openai_base_url=…` of its own, `--ignore-user-config`, or a session that started before the
+  setting was written. It goes straight to OpenAI. With `HTTPS_PROXY=:9987` its CONNECTs to
+  `api.openai.com` and `chatgpt.com` are blind tunnels, which the sidecar logs at `warn`
+  (`proxy-forward/src/connect.rs`). Mike's own `codex exec` side calls use `--ignore-user-config`
+  and so are never captured as sessions.
 - **Non-model calls** (auth refresh, `chatgpt.com` analytics, plugin and MCP traffic) do not use
   `openai_base_url` and are not captured.
 - **Compressed bodies.** Complete zstd payloads are decoded for storage, with the original

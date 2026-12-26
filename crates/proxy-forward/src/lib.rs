@@ -1,6 +1,7 @@
 pub mod ca;
 pub mod cert_resolver;
 pub mod cli;
+mod codex;
 pub mod config;
 pub mod connect;
 pub mod error;

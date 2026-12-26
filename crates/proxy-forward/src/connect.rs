@@ -4,6 +4,7 @@ use std::task::{Context, Poll};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio::net::TcpStream;
 
+use crate::codex::{self, client_pid::SocketEnds};
 use crate::error::ForwardError;
 use crate::mitm::{self, MitmContext};
 use crate::tunnel;
@@ -16,14 +17,29 @@ pub struct ConnectTarget {
     pub port: u16,
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum Opening {
+    Connect {
+        target: ConnectTarget,
+        leftover: Vec<u8>,
+    },
+    Codex {
+        read: Vec<u8>,
+    },
+}
+
 pub async fn handle(mut client: TcpStream, ctx: MitmContext) -> Result<(), ForwardError> {
     let stopping = ctx.stopping.clone();
     let (target, leftover) = match stopping
-        .run_until_cancelled(read_connect_target(&mut client))
+        .run_until_cancelled(read_opening(&mut client))
         .await
     {
         None => return Ok(()),
-        Some(Ok(t)) => t,
+        Some(Ok(Opening::Connect { target, leftover })) => (target, leftover),
+        Some(Ok(Opening::Codex { read })) => {
+            let ends = SocketEnds::of(&client);
+            return codex::serve(PrefixedStream::new(read, client), ends, ctx).await;
+        }
         Some(Err(e)) => {
             send_bad_request(&mut client).await;
             return Err(e);
@@ -97,7 +113,7 @@ fn warn_uncaptured_model_tunnel(target: &ConnectTarget) {
 }
 
 fn warn_first_model_tunnel(target: &ConnectTarget) {
-    tracing::warn!(host = %target.host, port = target.port, "CONNECT → blind tunnel to an OpenAI model host: Codex traffic through this sidecar is NOT captured; start Codex with `cdx` so it reaches mike's /codex route (warned once per host per process)");
+    tracing::warn!(host = %target.host, port = target.port, "CONNECT → blind tunnel to an OpenAI model host: model calls sent this way are NOT captured; `openai_base_url` in Codex's config.toml sends them through mike (scripts/codex-hooks/install --route; warned once per host per process)");
 }
 
 fn note_repeat_model_tunnel(target: &ConnectTarget) {
@@ -129,7 +145,7 @@ fn is_intercept_host(host: &str, intercept_host: &str) -> bool {
     host.eq_ignore_ascii_case(intercept_host)
 }
 
-async fn read_connect_target<S>(client: &mut S) -> Result<(ConnectTarget, Vec<u8>), ForwardError>
+async fn read_opening<S>(client: &mut S) -> Result<Opening, ForwardError>
 where
     S: tokio::io::AsyncRead + Unpin,
 {
@@ -143,6 +159,9 @@ where
             ));
         }
         buf.extend_from_slice(&chunk[..n]);
+        if codex::opens_lane(&buf) {
+            return Ok(Opening::Codex { read: buf });
+        }
         if let Some(end) = find_header_end(&buf) {
             break end;
         }
@@ -155,7 +174,7 @@ where
 
     let target = parse_connect_line(&buf)?;
     let leftover = buf[header_end..].to_vec();
-    Ok((target, leftover))
+    Ok(Opening::Connect { target, leftover })
 }
 
 fn find_header_end(buf: &[u8]) -> Option<usize> {
@@ -278,22 +297,31 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn read_connect_target_preserves_pipelined_bytes() -> Result<(), ForwardError> {
+    async fn read_opening_preserves_pipelined_bytes() -> Result<(), ForwardError> {
         let raw: &[u8] =
             b"CONNECT api.anthropic.com:443 HTTP/1.1\r\nHost: h\r\n\r\n\x16\x03\x01HELLO";
         let mut client = raw;
-        let (target, leftover) = read_connect_target(&mut client).await?;
-        assert_eq!(target.host, "api.anthropic.com");
-        assert_eq!(leftover, b"\x16\x03\x01HELLO");
+        assert_eq!(
+            read_opening(&mut client).await?,
+            Opening::Connect {
+                target: parse_connect_line(raw)?,
+                leftover: b"\x16\x03\x01HELLO".to_vec(),
+            }
+        );
         Ok(())
     }
 
     #[tokio::test]
-    async fn read_connect_target_no_pipeline_yields_empty_leftover() -> Result<(), ForwardError> {
+    async fn read_opening_no_pipeline_yields_empty_leftover() -> Result<(), ForwardError> {
         let raw: &[u8] = b"CONNECT api.anthropic.com:443 HTTP/1.1\r\nHost: h\r\n\r\n";
         let mut client = raw;
-        let (_target, leftover) = read_connect_target(&mut client).await?;
-        assert!(leftover.is_empty(), "no pipelined bytes → empty leftover");
+        assert_eq!(
+            read_opening(&mut client).await?,
+            Opening::Connect {
+                target: parse_connect_line(raw)?,
+                leftover: Vec::new(),
+            }
+        );
         Ok(())
     }
 

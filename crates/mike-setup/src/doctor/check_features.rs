@@ -71,11 +71,20 @@ fn worker_provider(facts: &WorkerProviderFacts) -> Check {
 }
 
 fn codex_proxy(facts: &CodexFacts) -> Check {
+    if facts.on_path && !facts.routed {
+        return warn_with_fix(
+            "codex_proxy",
+            "codex proxy",
+            "Codex is not routed through mike: only sessions from `mike spawn` are captured"
+                .to_owned(),
+            "run mike's scripts/codex-hooks/install --route --codex-home ~/.codex",
+        );
+    }
     Check::ok(
         "codex_proxy",
         "codex proxy",
         if facts.on_path {
-            "Codex is available; launch through `mike spawn open <folder> --runtime codex` or `cdx` for capture. Hooks are not required."
+            "every Codex session goes through mike's sidecar. Hooks are not required."
         } else {
             "Codex is not on PATH"
         },

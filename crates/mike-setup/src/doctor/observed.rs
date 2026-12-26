@@ -48,6 +48,7 @@ pub(crate) struct WorkerProviderFacts {
 #[derive(Debug, Clone)]
 pub(crate) struct CodexFacts {
     pub(crate) on_path: bool,
+    pub(crate) routed: bool,
 }
 
 #[derive(Debug, Clone)]

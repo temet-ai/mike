@@ -472,6 +472,7 @@ cutover_via_service() {
         rm -f "${PID_FILE}"   # the supervisor owns the pid; a pid file of ours would only mislead
         refresh_mike_cli || true
         sync_service_sidecar || exit 1
+        route_codex_through_sidecar "${PROJECT_ROOT}/scripts/codex-hooks/install"
         echo
         echo "==> Cutover complete. The new proxy is live and healthy under ${SERVICE_ID}."
         echo "    proxy bind:   http://${MIKE_ADDR}/v1/"

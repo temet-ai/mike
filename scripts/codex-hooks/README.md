@@ -2,21 +2,25 @@
 title: Connecting ordinary Codex sessions to Mike
 status: active
 created: 2026-11-11
-updated: 2026-12-22
+updated: 2026-12-26
 summary: Legacy hook compatibility and proxy-only setup for ordinary Codex sessions.
 ---
 
 # Connecting ordinary Codex sessions to Mike
 
-`cdx` and `mike spawn open <folder> --runtime codex` now use proxy capture and
-identity. They run this installer with `--proxy-only`: it prepares MCP, removes
-Mike-owned hooks and disables Mike's previously installed metadata exporter.
-Unrelated hooks and operator telemetry settings are preserved. No hook trust review
-is needed for the proxy integration; see [Codex capture](../../docs/CODEX_CAPTURE.md).
+`mike spawn open <folder> --runtime codex` and every deploy run this installer with
+`--proxy-only`: it prepares MCP, removes Mike-owned hooks and disables Mike's previously
+installed metadata exporter. Unrelated hooks and operator telemetry settings are preserved.
+No hook trust review is needed for the proxy integration; see
+[Codex capture](../../docs/CODEX_CAPTURE.md).
 
-Without hooks there is no `SessionEnd`. A `cdx` session is registered with Codex's pid and is
-ended by the workspace reaper once that process is gone; see
-[How a `cdx` session ends](../../docs/CODEX_CAPTURE.md#how-a-cdx-session-ends).
+`--route` sends every session of the Codex home through Mike's sidecar by writing the top-level
+key `openai_base_url` in `config.toml`; it includes `--proxy-only`. `--unroute` removes the key
+again and changes nothing else. Both keep an address that isn't Mike's, and running either twice
+changes nothing the second time. `--sidecar` names another address than `http://127.0.0.1:9987`.
+
+Without hooks there is no `SessionEnd`. The workspace reaper ends a session once its Codex
+process is gone; see [How a session ends](../../docs/CODEX_CAPTURE.md#how-a-session-ends).
 
 The remaining sections describe the legacy hook adapter. It is not the capture or
 injection foundation for new ordinary launches.
