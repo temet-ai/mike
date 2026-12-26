@@ -60,6 +60,11 @@ const WRITER_LINES: readonly { writer: LabelWriter; label: string; tip?: string 
 	{ writer: 'claude', label: 'Labels by Claude' },
 	{ writer: 'jev', label: 'Labels by Jev' },
 	{
+		writer: 'our_model',
+		label: "Own model's labels",
+		tip: "mike's own model judged the outcome itself. Not counted in any share of right answers."
+	},
+	{
 		writer: 'mixed',
 		label: 'Labels by several writers',
 		tip: 'From before 25 December 2026. Counted under all labels only.'
@@ -130,7 +135,7 @@ function unsureRate(week: string, right: number, total: number): RateFigures {
 	return { right: 0, total: 0, asked: false, title: inWeek(week, 'no labels') };
 }
 
-/** The row itself: right on labels Jev did not write, one line of cells per answerer. */
+/** The row itself: right on labels that neither Jev nor mike's own model wrote, one line of cells per answerer. */
 export function checkedRows(
 	weekly: readonly AnswererWeek[],
 	weeks: readonly string[]

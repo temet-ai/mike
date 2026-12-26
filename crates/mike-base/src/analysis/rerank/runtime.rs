@@ -34,6 +34,7 @@ pub struct RerankStatus {
     pub last_ok_at: Option<DateTime<Utc>>,
     pub last_error: Option<String>,
     pub last_error_at: Option<DateTime<Utc>>,
+    pub failing_since: Option<DateTime<Utc>>,
 }
 
 pub struct Runtime {
@@ -41,6 +42,7 @@ pub struct Runtime {
     last: Option<Outcome>,
     last_ok_at: Option<DateTime<Utc>>,
     last_error: Option<(DateTime<Utc>, String)>,
+    failing_since: Option<DateTime<Utc>>,
 }
 
 impl Runtime {
@@ -58,6 +60,7 @@ impl Runtime {
             last: None,
             last_ok_at: None,
             last_error: None,
+            failing_since: None,
         }
     }
 
@@ -84,6 +87,7 @@ impl Runtime {
         self.last = Some(Outcome::Ok);
         self.last_ok_at = Some(Utc::now());
         self.last_error = None;
+        self.failing_since = None;
     }
 
     pub fn record_loading(&mut self) {
@@ -93,7 +97,9 @@ impl Runtime {
     pub fn record_failure(&mut self, message: String) {
         self.breaker.record(false, Instant::now());
         self.last = Some(Outcome::Failed);
-        self.last_error = Some((Utc::now(), message));
+        let now = Utc::now();
+        self.last_error = Some((now, message));
+        self.failing_since.get_or_insert(now);
     }
 
     pub fn status(&mut self, enabled: bool, url: String, model: String) -> RerankStatus {
@@ -118,6 +124,7 @@ impl Runtime {
             last_ok_at: self.last_ok_at,
             last_error: self.last_error.as_ref().map(|(_, m)| m.clone()),
             last_error_at: self.last_error.as_ref().map(|(at, _)| *at),
+            failing_since: self.failing_since,
         }
     }
 }

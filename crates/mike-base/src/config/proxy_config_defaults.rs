@@ -111,6 +111,14 @@ impl ProxyConfig {
             ..Self::default()
         }
     }
+
+    #[cfg(any(test, feature = "test-seams"))]
+    pub fn for_tests_without_a_mike() -> Self {
+        Self {
+            inspect_listen_addr: "127.0.0.1:1".to_owned(),
+            ..Self::for_tests_in_memory()
+        }
+    }
 }
 
 fn private_test_installation() -> std::path::PathBuf {

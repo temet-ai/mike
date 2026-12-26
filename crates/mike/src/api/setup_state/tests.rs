@@ -48,12 +48,13 @@ async fn setup_state_route_returns_the_doctor_report_and_the_presets() -> anyhow
     use axum::http::{Request, StatusCode};
     use tower::ServiceExt;
 
-    let state = AppState::new(crate::config::ProxyConfig::for_tests_in_memory()).await?;
+    let config = crate::config::ProxyConfig::for_tests_without_a_mike();
+    let state = AppState::new(config).await?;
     let res = crate::api::manifest::inspect_router(state)
         .oneshot(
             Request::builder()
                 .uri("/api/setup/state")
-                .header(axum::http::header::HOST, "127.0.0.1:9989")
+                .header(axum::http::header::HOST, "127.0.0.1:1")
                 .body(Body::empty())?,
         )
         .await?;

@@ -188,11 +188,27 @@ impl InspectClient {
     pub(crate) fn with_max_response_bytes(base_url: String, max_response_bytes: u64) -> Self {
         Self {
             base_url,
-            client: reqwest::Client::builder()
-                .user_agent(USER_AGENT)
+            client: away_from_the_live_mike(reqwest::Client::builder().user_agent(USER_AGENT))
                 .build()
                 .unwrap_or_default(),
             max_response_bytes,
         }
     }
+}
+
+#[cfg(not(test))]
+fn away_from_the_live_mike(builder: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
+    builder
+}
+
+#[cfg(test)]
+fn away_from_the_live_mike(builder: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
+    builder.proxy(reqwest::Proxy::custom(|url| {
+        assert!(
+            url.port() != Some(9989),
+            "a test asked {url}, the default inspect address, where this machine's own mike \
+             answers. Give the client the address of a stub."
+        );
+        None::<reqwest::Url>
+    }))
 }

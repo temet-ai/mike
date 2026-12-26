@@ -20,8 +20,7 @@ impl HerdrCli {
     pub fn new(bin: impl Into<PathBuf>) -> Self {
         Self {
             bin: bin.into(),
-            inspect_url: std::env::var("MIKE_INSPECT_URL")
-                .unwrap_or_else(|_| "http://127.0.0.1:9989".into()),
+            inspect_url: super::prompt::blocked_remote::base_url(),
         }
     }
 

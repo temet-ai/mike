@@ -1,16 +1,14 @@
 use serde_json::{Value, json};
 
-use super::questions::{
-    ABANDONED, ACCEPTED, ASKS_OPERATOR, CHECKED, CORRECTION_SIGNALS, DELIVERED, LEFT_OPEN,
-    OWN_ERROR, REDIRECTED, SHIPPED, Shape,
-};
+use super::questions::{CHECKED, DELIVERY, FINDS_FAULT, OWN_ERROR, REACTION, SHIPPED, Shape};
 use crate::analysis::judge::two_axis::{Delivery, Reaction};
 use crate::analysis::judge::{EvidenceQuality, JudgeLabel};
+use crate::llm::decisions::Answer;
 use crate::llm::decisions::point::Asked;
 use crate::store::persistence::operator_turns::projection::map_legacy_outcome;
 
 pub const YES: f64 = 0.5;
-pub const CORRECTED_AT: f64 = 0.7;
+pub const FAULT_AT: f64 = 0.4;
 pub const CHECKED_AT: f64 = 0.6;
 pub const UNCERTAIN_BELOW: f64 = 0.7;
 
@@ -30,7 +28,7 @@ impl Composed {
 
     pub fn summary(&self) -> String {
         format!(
-            "decided in code from yes/no answers: label {}, reaction {}, delivery {}, confidence {:.2}",
+            "decided in code from the model's answers: label {}, reaction {}, delivery {}, confidence {:.2}",
             self.label.outcome_code(),
             self.reaction.code(),
             self.delivery.code(),
@@ -56,75 +54,77 @@ fn p(asked: &Asked, key: &str) -> f64 {
     asked.noul(key).unwrap_or(0.0)
 }
 
-fn correction_signal(asked: &Asked) -> f64 {
-    CORRECTION_SIGNALS
-        .iter()
-        .map(|key| p(asked, key))
-        .fold(0.0, f64::max)
+fn share(asked: &Asked, key: &str, option: &str) -> f64 {
+    match asked.answers.get(key) {
+        Some(Answer::Choice {
+            choice,
+            probabilities,
+            ..
+        }) => probabilities
+            .get(option)
+            .copied()
+            .unwrap_or(if choice == option { 1.0 } else { 0.0 }),
+        _ => 0.0,
+    }
 }
 
 fn reaction(asked: &Asked, has_next: bool) -> (Reaction, f64) {
     if !has_next {
         return (Reaction::NoResponse, 1.0);
     }
-    reaction_from(asked, correction_signal(asked), CORRECTED_AT)
+    let fault = p(asked, FINDS_FAULT).max(share(asked, REACTION, Reaction::Corrected.code()));
+    reaction_from(asked, fault, FAULT_AT)
 }
 
-fn reaction_from(asked: &Asked, corrected: f64, before_others_at: f64) -> (Reaction, f64) {
-    let (redirected, accepted) = (p(asked, REDIRECTED), p(asked, ACCEPTED));
-    if corrected >= before_others_at {
-        (Reaction::Corrected, corrected)
-    } else if accepted >= YES {
-        (Reaction::Accepted, accepted)
-    } else if redirected >= YES {
-        (Reaction::Redirected, redirected)
-    } else if corrected >= YES {
-        (Reaction::Corrected, corrected)
+fn sure_of_its_side(fault: f64, corrected_at: f64) -> f64 {
+    let (beyond, room) = if fault >= corrected_at {
+        (fault - corrected_at, 1.0 - corrected_at)
     } else {
-        (
-            Reaction::Unclear,
-            1.0 - corrected.max(redirected).max(accepted),
-        )
-    }
+        (corrected_at - fault, corrected_at)
+    };
+    0.5 + 0.5 * beyond / room
 }
 
-fn delivery(asked: &Asked) -> Delivery {
-    let delivered = p(asked, DELIVERED) >= YES;
-    if p(asked, ABANDONED) >= YES && !delivered {
-        Delivery::None
-    } else if p(asked, ASKS_OPERATOR) >= YES && !delivered {
-        Delivery::Question
-    } else if p(asked, LEFT_OPEN) >= YES {
-        Delivery::Partial
-    } else if delivered && p(asked, SHIPPED) >= YES {
-        Delivery::Shipped
-    } else if delivered {
-        Delivery::Delivered
-    } else {
-        Delivery::None
+fn reaction_from(asked: &Asked, fault: f64, corrected_at: f64) -> (Reaction, f64) {
+    let sure = sure_of_its_side(fault, corrected_at);
+    if fault >= corrected_at {
+        return (Reaction::Corrected, sure);
     }
+    let likeliest = [Reaction::Accepted, Reaction::Redirected, Reaction::Unclear]
+        .map(|other| (other, share(asked, REACTION, other.code())))
+        .into_iter()
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .map_or(Reaction::Unclear, |(reaction, _)| reaction);
+    (likeliest, sure)
 }
 
-fn legacy(asked: &Asked) -> (JudgeLabel, f64) {
-    let (error, abandoned, delivered, shipped) = (
-        p(asked, OWN_ERROR),
-        p(asked, ABANDONED),
-        p(asked, DELIVERED),
-        p(asked, SHIPPED),
-    );
+fn delivery(asked: &Asked) -> Option<(Delivery, f64)> {
+    let (said, share) = asked.choice(DELIVERY)?;
+    let shipped = p(asked, SHIPPED) >= YES;
+    let delivery = [
+        Delivery::Delivered,
+        Delivery::Partial,
+        Delivery::Question,
+        Delivery::None,
+    ]
+    .into_iter()
+    .find(|delivery| delivery.code() == said)?;
+    Some(match delivery {
+        Delivery::Delivered if shipped => (Delivery::Shipped, share.min(p(asked, SHIPPED))),
+        other => (other, share),
+    })
+}
+
+fn legacy(asked: &Asked, (delivery, share): (Delivery, f64)) -> (JudgeLabel, f64) {
+    let error = p(asked, OWN_ERROR);
     if error >= YES {
-        (JudgeLabel::Corrected, error)
-    } else if abandoned >= YES {
-        (JudgeLabel::Abandoned, abandoned)
-    } else if delivered >= YES && shipped >= YES {
-        (JudgeLabel::Shipped, delivered.min(shipped))
-    } else if delivered >= YES {
-        (JudgeLabel::Accepted, delivered)
-    } else {
-        (
-            JudgeLabel::Unknown,
-            1.0 - delivered.max(abandoned).max(error),
-        )
+        return (JudgeLabel::Corrected, error);
+    }
+    match delivery {
+        Delivery::Shipped => (JudgeLabel::Shipped, share),
+        Delivery::Delivered => (JudgeLabel::Accepted, share),
+        Delivery::None => (JudgeLabel::Abandoned, share),
+        _ => (JudgeLabel::Unknown, 1.0 - share.max(error)),
     }
 }
 
@@ -138,46 +138,52 @@ pub(super) fn label_of(reaction: Reaction, delivery: Delivery, shipped: bool) ->
     }
 }
 
-fn evidence(asked: &Asked) -> EvidenceQuality {
+fn evidence(asked: &Asked, delivery: Delivery) -> EvidenceQuality {
     if p(asked, CHECKED) >= CHECKED_AT {
         EvidenceQuality::Verified
-    } else if p(asked, DELIVERED) >= YES {
+    } else if matches!(delivery, Delivery::Delivered | Delivery::Shipped) {
         EvidenceQuality::Asserted
     } else {
         EvidenceQuality::Absent
     }
 }
 
-fn two_axis(asked: &Asked, (reaction, confidence): (Reaction, f64)) -> Composed {
-    let delivery = delivery(asked);
+fn two_axis(
+    asked: &Asked,
+    delivery: Delivery,
+    (reaction, confidence): (Reaction, f64),
+) -> Composed {
     Composed {
         label: label_of(reaction, delivery, p(asked, SHIPPED) >= YES),
         reaction,
         delivery,
         confidence,
-        evidence: evidence(asked),
+        evidence: evidence(asked, delivery),
     }
 }
 
-pub fn with_correction_from(asked: &Asked, corrected: f64) -> Composed {
-    two_axis(asked, reaction_from(asked, corrected, YES))
+pub fn with_correction_from(asked: &Asked, corrected: f64) -> Option<Composed> {
+    let (delivery, _) = delivery(asked)?;
+    let reaction = reaction_from(asked, corrected, YES);
+    Some(two_axis(asked, delivery, reaction))
 }
 
 pub fn compose(asked: &Asked, shape: Shape) -> Option<Composed> {
     if asked.failed() {
         return None;
     }
+    let delivered = delivery(asked)?;
     Some(match shape {
         Shape::Legacy => {
-            let (label, confidence) = legacy(asked);
+            let (label, confidence) = legacy(asked, delivered);
             Composed {
                 label,
                 reaction: Reaction::Unclear,
-                delivery: delivery(asked),
+                delivery: delivered.0,
                 confidence,
-                evidence: evidence(asked),
+                evidence: evidence(asked, delivered.0),
             }
         }
-        Shape::TwoAxis { has_next } => two_axis(asked, reaction(asked, has_next)),
+        Shape::TwoAxis { has_next } => two_axis(asked, delivered.0, reaction(asked, has_next)),
     })
 }

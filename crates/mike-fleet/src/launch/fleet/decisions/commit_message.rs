@@ -8,7 +8,7 @@ use crate::llm::decisions::Question;
 use crate::llm::decisions::point::{Asked, Decider, noul};
 use crate::llm::decisions::record::DecisionSubject;
 
-pub const QUESTION_SET: &str = "fleet_commit_message_v1";
+pub const QUESTION_SET: &str = "fleet_commit_message_v2";
 pub const DIFF_CAP_BYTES: usize = 8 * 1024;
 pub const DESCRIBES_BELOW: f64 = 0.4;
 pub const UNMENTIONED_ABOVE: f64 = 0.6;
@@ -30,17 +30,17 @@ pub fn questions() -> BTreeMap<String, Question> {
         (
             DESCRIBES.to_owned(),
             noul(
-                "Does the commit message describe what the diff changes?",
-                "The message names the change the diff makes.",
-                "The message describes something the diff does not do, or says nothing about what it does.",
+                "Does `commit_message` name the main change that the diff makes?",
+                "Yes, the message says what this commit does, in its own words.",
+                "No, the message is about something the diff does not do, or says nothing about the change.",
             ),
         ),
         (
             UNMENTIONED.to_owned(),
             noul(
-                "Does the diff contain a substantial change that the commit message does not mention?",
-                "The diff holds a real change, such as another feature, fix or file group, that the message leaves out.",
-                "Everything substantial in the diff is covered by the message.",
+                "Is there a second, unrelated change in the diff that `commit_message` says nothing about? Tests, docs, generated files and small edits that belong to the named change do not count.",
+                "Yes: another feature or fix is in the diff, and the message does not mention it.",
+                "No: the diff is the change the message names, with what belongs to it.",
             ),
         ),
     ])

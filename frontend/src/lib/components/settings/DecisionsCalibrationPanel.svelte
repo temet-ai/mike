@@ -166,7 +166,9 @@
 									<span class="dcp-head__over" role="columnheader" aria-colspan={weeks.length}>
 										<Tooltip text={RIGHT_TIP}>
 											{#snippet child({ props })}
-												<span class="dcp-tip" {...props}>Right, on labels Jev did not write</span>
+												<span class="dcp-tip" {...props}>
+													Right, without labels by Jev or mike's own model
+												</span>
 											{/snippet}
 										</Tooltip>
 									</span>

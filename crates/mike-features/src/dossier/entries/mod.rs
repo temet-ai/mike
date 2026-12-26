@@ -35,7 +35,7 @@ impl EntriesReport {
         self.ledger_rows_linked += other.ledger_rows_linked;
         self.entries_written += other.entries_written;
         self.closes_written += other.closes_written;
-        self.asking = self.asking.max(other.asking);
+        self.asking = self.asking.and(other.asking);
     }
 }
 

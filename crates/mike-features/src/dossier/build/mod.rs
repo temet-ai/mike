@@ -69,7 +69,7 @@ impl BuildReport {
         self.entries.absorb(&other.entries);
         self.steering_facts += other.steering_facts;
         self.finish_checks += other.finish_checks;
-        self.asking = self.asking.max(other.asking);
+        self.asking = self.asking.and(other.asking);
     }
 }
 
@@ -219,7 +219,7 @@ pub async fn build_sessions(
         cfg.decisions.as_ref(),
     )
     .await?;
-    report.asking = plan.asking.max(report.entries.asking);
+    report.asking = plan.asking.and(report.entries.asking);
     report.steering_facts = crate::dossier::steering_facts::for_closed_turns(persist, session_ids)
         .await?
         .written;

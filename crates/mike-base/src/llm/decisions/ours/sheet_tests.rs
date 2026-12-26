@@ -35,10 +35,6 @@ fn done() -> Question {
 #[test]
 fn a_sheet_holds_the_stored_text_and_every_question_with_its_options_in_stored_order()
 -> anyhow::Result<()> {
-    let shaped = Question::NoulShaped {
-        instructions: json!({"question": "Done?", "note": "n"}),
-        criteria: None,
-    };
     let level = Question::Score {
         instructions: "How much?".to_owned(),
         criteria: vec!["none".to_owned(), "all".to_owned()],
@@ -46,7 +42,6 @@ fn a_sheet_holds_the_stored_text_and_every_question_with_its_options_in_stored_o
     let asked = request(vec![
         ("done", done()),
         ("level", level),
-        ("shaped", shaped),
         ("which", choice(&["other", "new"])),
     ]);
     assert_eq!(
@@ -55,7 +50,6 @@ fn a_sheet_holds_the_stored_text_and_every_question_with_its_options_in_stored_o
             r#"{"state":"{\"a\": \"x\", \"longer\": 1}","questions":{"#,
             r#""done":{"type":"noul","instructions":"Is it done?","criteria":{"true":"It is.","false":"It is not."}},"#,
             r#""level":{"type":"score","instructions":"How much?","criteria":["none","all"]},"#,
-            r#""shaped":{"type":"noul","instructions":"{\"note\": \"n\", \"question\": \"Done?\"}"},"#,
             r#""which":{"type":"choice","instructions":"Which?","criteria":{"new":"means new","other":"means other"}}}}"#,
         )
     );

@@ -14,7 +14,7 @@ use crate::llm::decisions::{Question, record::DecisionSubject};
 use crate::store::persistence::lesson_relations::CandidateLessonPair;
 
 pub const POINT: &str = "lesson_relation";
-pub const QUESTION_SET: &str = "lesson_relation_v2";
+pub const QUESTION_SET: &str = "lesson_relation_v3";
 pub const UNRELATED: &str = "unrelated";
 pub const MIN_CITES: f64 = 0.7;
 pub const MIN_RELATION: f64 = 0.5;
@@ -26,21 +26,24 @@ const TEXT_CHARS: usize = 700;
 const RELATIONS: &[(&str, &str)] = &[
     (
         KIND_SUPERSEDES,
-        "the newer lesson corrects or replaces the older one, so the newer text should win",
+        "The older lesson is wrong or out of date now: following it would be a mistake, because the newer one says to do it differently.",
     ),
     (
         KIND_REFINES,
-        "the newer lesson adds a new condition, command, path or value to the older one, and both stay true",
+        "Both lessons still hold and can be followed together: the newer one adds a detail, a case, a command, a path or a condition.",
     ),
     (
         KIND_RECURS,
-        "both lessons state the same rule and the newer one adds no new condition, command, path or value; it only rewords the older one",
+        "The newer lesson only says the same thing again in other words, with nothing added.",
     ),
     (
         KIND_CONTRADICTS,
-        "the two cannot both be true and neither is simply the newer version of the other",
+        "The two tell the assistant opposite things, and it is not clear which one holds.",
     ),
-    (UNRELATED, "different subjects, or similar only in topic"),
+    (
+        UNRELATED,
+        "They are about different things, or only share a topic.",
+    ),
 ];
 
 pub struct PairJev {
@@ -142,7 +145,7 @@ pub fn questions(pair: &CandidateLessonPair, cite: Option<&Cite>) -> BTreeMap<St
         RELATION_KEY.to_owned(),
         choice(
             &format!(
-                "How does the newer lesson {newer} relate to the older lesson {older}? \"X is broken\" and \"X was fixed\" are a supersedes or contradicts, never recurs."
+                "Two lessons tell an assistant how to work. Compare the newer lesson {newer} with the older lesson {older}. Which is true of the pair?"
             ),
             RELATIONS,
         ),

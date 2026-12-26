@@ -28,12 +28,6 @@ pub enum Question {
         instructions: String,
         criteria: NoulCriteria,
     },
-    #[serde(rename = "noul", skip_deserializing)]
-    NoulShaped {
-        instructions: Value,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        criteria: Option<Value>,
-    },
     Choice {
         instructions: String,
         criteria: BTreeMap<String, String>,

@@ -58,11 +58,7 @@ impl TerminalBackend for HerdrBackend {
     }
 
     fn set_inspect_addr(&mut self, address: &str) {
-        self.cli.inspect_url = if address.contains("://") {
-            address.trim_end_matches('/').into()
-        } else {
-            format!("http://{}", address.trim_end_matches('/'))
-        };
+        self.cli.inspect_url = prompt::blocked_remote::url_of(address);
     }
 
     fn capabilities(&self) -> Capabilities {

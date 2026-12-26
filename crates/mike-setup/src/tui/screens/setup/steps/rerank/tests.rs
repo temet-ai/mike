@@ -189,7 +189,7 @@ fn the_units_name_the_installed_server_model_and_forwarder() {
     assert!(units[1].1.contains(
         "ExecStart=/usr/lib/systemd/systemd-socket-proxyd --exit-idle-time=600 127.0.0.1:11436"
     ));
-    assert!(units[1].1.contains("Requires=mike-stack-rerank.service"));
+    assert!(units[1].1.contains("\nBindsTo=mike-stack-rerank.service\n"));
     assert!(units[2].1.contains("StopWhenUnneeded=yes"));
     assert!(units[2].1.contains("--sleep-idle-seconds 600\n"));
     assert!(units[2].1.contains(&format!(

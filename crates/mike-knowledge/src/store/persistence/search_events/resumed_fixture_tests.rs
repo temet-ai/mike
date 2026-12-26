@@ -142,7 +142,8 @@ impl Process {
         sqlx::query(
             "INSERT INTO tools.uses (wire_tool_use_id, request_id, session_id, ord, tool_name,
                 input, created_at)
-             SELECT 'toolu_' || gen_random_uuid(), r.id, r.session_id, 0, $2, $3, r.created_at
+             SELECT 'toolu_' || gen_random_uuid(), r.id, r.session_id,
+                    (SELECT count(*) FROM tools.uses u WHERE u.request_id = r.id), $2, $3, r.created_at
                FROM requests.requests r WHERE r.id = $1",
         )
         .bind(request)
@@ -183,6 +184,13 @@ impl Process {
     pub async fn lookup_by(&self, caller: &Seen, query: &str, secs: i64) -> anyhow::Result<i64> {
         self.fixture
             .record_asked((Some(caller.uuid), self.ago(secs)), query, &[ANSWER])
+            .await
+    }
+
+    pub async fn lookup_by_a_slow_clock(&self, query: &str, secs: i64) -> anyhow::Result<i64> {
+        let stamped = self.ago(secs) - Duration::milliseconds(500);
+        self.fixture
+            .record_asked((Some(self.startup.uuid), stamped), query, &[ANSWER])
             .await
     }
 

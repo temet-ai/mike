@@ -19,7 +19,7 @@ fn setup_text_entry_keeps_question_mark_literal_and_ctrl_slash_available() {
 
 #[test]
 fn new_app_lands_on_setup_when_unconfigured_and_home_when_configured() {
-    let mut unconfigured = ProxyConfig::for_tests_in_memory();
+    let mut unconfigured = ProxyConfig::for_tests_without_a_mike();
     unconfigured.persist_enabled = true;
     unconfigured.database_url = None;
     assert!(matches!(
@@ -27,7 +27,7 @@ fn new_app_lands_on_setup_when_unconfigured_and_home_when_configured() {
         Screen::Setup(_)
     ));
 
-    let mut configured = ProxyConfig::for_tests_in_memory();
+    let mut configured = ProxyConfig::for_tests_without_a_mike();
     configured.persist_enabled = true;
     configured.database_url = Some("postgres://127.0.0.1:5432/mike".to_string());
     assert!(matches!(App::new(configured, HOST).screen, Screen::Home(_)));
@@ -35,7 +35,7 @@ fn new_app_lands_on_setup_when_unconfigured_and_home_when_configured() {
 
 #[tokio::test]
 async fn question_mark_and_ctrl_slash_both_toggle_the_shortcuts_overlay() {
-    let mut config = ProxyConfig::for_tests_in_memory();
+    let mut config = ProxyConfig::for_tests_without_a_mike();
     config.database_url = Some("postgres://127.0.0.1:5432/mike".to_string());
     let mut app = App::new(config, HOST);
     assert!(!app.show_shortcuts);
@@ -53,7 +53,7 @@ async fn question_mark_and_ctrl_slash_both_toggle_the_shortcuts_overlay() {
 
 #[tokio::test]
 async fn overlay_absorbs_keys_except_esc() {
-    let mut config = ProxyConfig::for_tests_in_memory();
+    let mut config = ProxyConfig::for_tests_without_a_mike();
     config.database_url = Some("postgres://127.0.0.1:5432/mike".to_string());
     let mut app = App::new(config, HOST);
 
@@ -72,7 +72,7 @@ async fn overlay_absorbs_keys_except_esc() {
 
 #[tokio::test]
 async fn draw_does_not_panic_on_any_screen_with_or_without_the_overlay() {
-    let mut config = ProxyConfig::for_tests_in_memory();
+    let mut config = ProxyConfig::for_tests_without_a_mike();
     config.database_url = Some("postgres://127.0.0.1:5432/mike".to_string());
     let mut app = App::new(config, HOST);
     let _ = render_to_string(100, 30, |frame, _area| app.draw(frame));
@@ -83,7 +83,7 @@ async fn draw_does_not_panic_on_any_screen_with_or_without_the_overlay() {
 
 #[tokio::test]
 async fn top_bar_is_on_every_nav_screen_and_the_rail_does_not_stretch() {
-    let mut config = ProxyConfig::for_tests_in_memory();
+    let mut config = ProxyConfig::for_tests_without_a_mike();
     config.database_url = Some("postgres://127.0.0.1:5432/mike".to_string());
     let mut app = App::new(config, HOST);
 
@@ -110,7 +110,7 @@ async fn top_bar_is_on_every_nav_screen_and_the_rail_does_not_stretch() {
 
 #[tokio::test]
 async fn nav_focused_arrow_keys_switch_screens_without_resetting_selection() {
-    let mut config = ProxyConfig::for_tests_in_memory();
+    let mut config = ProxyConfig::for_tests_without_a_mike();
     config.database_url = Some("postgres://127.0.0.1:5432/mike".to_string());
     let mut app = App::new(config, HOST);
     assert!(matches!(app.screen, Screen::Home(_)));
@@ -131,7 +131,7 @@ async fn nav_focused_arrow_keys_switch_screens_without_resetting_selection() {
 
 #[tokio::test]
 async fn g_and_shift_g_jump_to_the_ends_of_the_rail() {
-    let mut config = ProxyConfig::for_tests_in_memory();
+    let mut config = ProxyConfig::for_tests_without_a_mike();
     config.database_url = Some("postgres://127.0.0.1:5432/mike".to_string());
     let mut app = App::new(config, HOST);
 
@@ -146,7 +146,7 @@ async fn g_and_shift_g_jump_to_the_ends_of_the_rail() {
 
 #[tokio::test]
 async fn nav_rail_reaches_sessions_at_the_fourth_position() {
-    let mut config = ProxyConfig::for_tests_in_memory();
+    let mut config = ProxyConfig::for_tests_without_a_mike();
     config.database_url = Some("postgres://127.0.0.1:5432/mike".to_string());
     let mut app = App::new(config, HOST);
 
@@ -162,7 +162,7 @@ async fn nav_rail_reaches_sessions_at_the_fourth_position() {
 
 #[tokio::test]
 async fn tab_hands_focus_to_content_and_back_tab_returns_it() {
-    let mut config = ProxyConfig::for_tests_in_memory();
+    let mut config = ProxyConfig::for_tests_without_a_mike();
     config.database_url = Some("postgres://127.0.0.1:5432/mike".to_string());
     let mut app = App::new(config, HOST);
 
@@ -177,7 +177,7 @@ async fn tab_hands_focus_to_content_and_back_tab_returns_it() {
 
 #[tokio::test]
 async fn esc_from_config_content_returns_to_home_with_the_rail_immediately_browsable() {
-    let mut config = ProxyConfig::for_tests_in_memory();
+    let mut config = ProxyConfig::for_tests_without_a_mike();
     config.database_url = Some("postgres://127.0.0.1:5432/mike".to_string());
     let mut app = App::new(config, HOST);
 
@@ -201,7 +201,7 @@ async fn esc_from_config_content_returns_to_home_with_the_rail_immediately_brows
 
 #[tokio::test]
 async fn draw_does_not_panic_after_navigating_to_config_or_setup() {
-    let mut config = ProxyConfig::for_tests_in_memory();
+    let mut config = ProxyConfig::for_tests_without_a_mike();
     config.database_url = Some("postgres://127.0.0.1:5432/mike".to_string());
     let mut app = App::new(config, HOST);
 

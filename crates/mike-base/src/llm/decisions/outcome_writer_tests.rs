@@ -4,6 +4,8 @@ use super::outcome_sync_support_tests::{Env, NewRecord};
 
 const ONE_SIDED: &str =
     include_str!("../../store/persistence/migrations/20261231230300_one_sided_labels.sql");
+const OUR_MODEL: &str =
+    include_str!("../../store/persistence/migrations/20261231231300_labels_of_our_own_model.sql");
 
 #[tokio::test]
 async fn a_label_without_a_writer_gets_the_writer_of_its_source() -> anyhow::Result<()> {
@@ -89,20 +91,76 @@ async fn labels_stored_before_the_writer_silence_get_it_from_the_migration() -> 
 }
 
 #[tokio::test]
-async fn one_query_selects_a_points_labels_without_the_ones_jev_wrote() -> anyhow::Result<()> {
+async fn labels_our_model_wrote_before_it_had_a_writer_get_it_from_the_migration()
+-> anyhow::Result<()> {
+    let Some(env) = Env::boot(0).await? else {
+        return Ok(());
+    };
+    let start = OUR_MODEL.find("UPDATE decisions.outcomes");
+    let rewrite = start.and_then(|at| OUR_MODEL[at..].split(';').next());
+    let rewrite = rewrite.ok_or_else(|| anyhow::anyhow!("the migration rewrites no labels"))?;
+    let record = env.record(NewRecord::new("lesson_supply", "sent")).await?;
+    sqlx::query(
+        "INSERT INTO decisions.outcomes (record_id, label, label_source, writer)
+         SELECT $1, label, source, writer
+           FROM unnest(ARRAY['right', 'right', 'right', 'wrong', 'right'],
+                       ARRAY['sent_lesson_verdict', 'supplied_card_verdict', 'held_lesson_verdict',
+                             'sent_lesson_verdict', 'never_listed'],
+                       ARRAY['unknown', 'unknown', 'mixed', 'claude', 'unknown'])
+             AS l(label, source, writer)",
+    )
+    .bind(record)
+    .execute(env.handle.pool())
+    .await?;
+    sqlx::query(rewrite).execute(env.handle.pool()).await?;
+    let writers: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT label_source, label, writer FROM decisions.outcomes
+          WHERE record_id = $1 ORDER BY label_source, label",
+    )
+    .bind(record)
+    .fetch_all(env.handle.pool())
+    .await?;
+    let writers: Vec<(&str, &str, &str)> = writers
+        .iter()
+        .map(|(source, label, writer)| (source.as_str(), label.as_str(), writer.as_str()))
+        .collect();
+    assert_eq!(
+        writers,
+        [
+            ("held_lesson_verdict", "right", "mixed"),
+            ("never_listed", "right", "unknown"),
+            ("sent_lesson_verdict", "right", "our_model"),
+            ("sent_lesson_verdict", "wrong", "claude"),
+            ("supplied_card_verdict", "right", "our_model"),
+        ]
+    );
+    let exported = super::store(&env.handle)
+        .export_decisions(chrono::DateTime::UNIX_EPOCH, Some("lesson_supply"), true)
+        .await?;
+    let named = exported[0]["outcomes"].as_array().map_or(0, |all| {
+        all.iter().filter(|o| o["writer"].is_string()).count()
+    });
+    assert_eq!(named, 5, "{exported:?}");
+    env.finish().await
+}
+
+#[tokio::test]
+async fn one_query_selects_a_points_labels_without_the_ones_a_decision_model_wrote()
+-> anyhow::Result<()> {
     let Some(env) = Env::boot(0).await? else {
         return Ok(());
     };
     let mut records = Vec::new();
-    for _ in 0..4 {
+    for _ in 0..5 {
         records.push(env.record(NewRecord::new("lesson_supply", "sent")).await?);
     }
     sqlx::query(
         "INSERT INTO decisions.outcomes (record_id, label, label_source, writer)
          SELECT record, 'right', source, writer
            FROM unnest($1::bigint[],
-                       ARRAY['sent_lesson_verdict', 'sent_lesson_verdict', 'held_lesson_verdict', 'hand_verdict'],
-                       ARRAY['jev', 'claude', 'mixed', 'operator']) AS l(record, source, writer)",
+                       ARRAY['sent_lesson_verdict', 'sent_lesson_verdict', 'held_lesson_verdict',
+                             'hand_verdict', 'sent_lesson_verdict'],
+                       ARRAY['jev', 'claude', 'mixed', 'operator', 'our_model']) AS l(record, source, writer)",
     )
     .bind(&records)
     .execute(env.handle.pool())
@@ -118,7 +176,8 @@ async fn one_query_selects_a_points_labels_without_the_ones_jev_wrote() -> anyho
 }
 
 #[tokio::test]
-async fn a_label_drawn_from_several_verdicts_is_jevs_when_one_of_them_is() -> anyhow::Result<()> {
+async fn a_label_drawn_from_several_verdicts_is_a_decision_models_when_one_of_them_is()
+-> anyhow::Result<()> {
     let Some(env) = Env::boot(0).await? else {
         return Ok(());
     };
@@ -130,6 +189,16 @@ async fn a_label_drawn_from_several_verdicts_is_jevs_when_one_of_them_is() -> an
         ),
         (vec![("typesafe/jev-1.14", true)], "operator"),
         (vec![("recall_tag", false)], "code"),
+        (vec![("local/small-judge-1", false)], "our_model"),
+        (vec![("local/small-judge-1", true)], "operator"),
+        (
+            vec![
+                ("claude/sonnet", false),
+                ("typesafe/jev-1.14", false),
+                ("local/small-judge-1", false),
+            ],
+            "our_model",
+        ),
         (vec![("someone/else", false)], "unknown"),
     ] {
         let (models, hands): (Vec<&str>, Vec<bool>) = verdicts.into_iter().unzip();
