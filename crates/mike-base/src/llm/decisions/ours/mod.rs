@@ -65,7 +65,14 @@ impl Ours {
         let within = lane.within(engine);
         let by = match engine {
             Engine::Local => By::Local(LocalModel::of(overlay)),
-            Engine::Claude => By::Claude(Box::new(claude::client(base, overlay, within).ok()?)),
+            Engine::Claude => {
+                let client = claude::client(base, overlay, within).ok()?;
+                By::Claude(Box::new(if lane == Lane::Background {
+                    client
+                } else {
+                    client.with_somebody_waiting()
+                }))
+            }
         };
         Some(Self {
             by,

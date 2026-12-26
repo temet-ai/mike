@@ -316,6 +316,52 @@ mod tests {
         assert!(!spend_state(500.0, 0.0).reached);
     }
 
+    fn moved_to_ours() -> DecisionMove {
+        DecisionMove {
+            point: "turn_judge".to_owned(),
+            part: "corrected".to_owned(),
+            from_answerer: "jev".to_owned(),
+            to_answerer: "small-1".to_owned(),
+            labels: None,
+            from_right: None,
+            to_right: None,
+            difference_low: None,
+            difference_high: None,
+            source: "a test".to_owned(),
+            moved_at: DateTime::UNIX_EPOCH,
+        }
+    }
+
+    fn ours_decides() -> LocalAnswerSettings {
+        LocalAnswerSettings {
+            machine: "omit".to_owned(),
+            model: "small-1".to_owned(),
+            decides: true,
+            ..LocalAnswerSettings::of_rows(&Default::default())
+        }
+    }
+
+    #[test]
+    fn a_move_counts_until_somebody_else_decides_that_part() {
+        let switched_back = LocalAnswerSettings {
+            decides: false,
+            ..ours_decides()
+        };
+        assert!(!shown(moved_to_ours(), &switched_back, JEV).in_force);
+        let back = DecisionMove {
+            to_answerer: JEV.to_owned(),
+            ..moved_to_ours()
+        };
+        assert!(shown(back.clone(), &switched_back, JEV).in_force);
+        let by_claude = shown(back.clone(), &switched_back, "claude/sonnet");
+        assert!(!by_claude.in_force);
+        assert_eq!(by_claude.decided_by, "claude/sonnet");
+        let on_again = shown(back, &ours_decides(), JEV);
+        assert!(!on_again.in_force);
+        assert_eq!(on_again.decided_by, "small-1");
+        assert!(shown(moved_to_ours(), &ours_decides(), JEV).in_force);
+    }
+
     #[test]
     fn rows_list_every_registered_point_and_mark_unrun_ones_without_a_score() {
         let mut overlay = SettingsOverlay::default();
@@ -357,43 +403,7 @@ mod tests {
             unsure: 0,
             unsure_right: 0,
         };
-        let moved = DecisionMove {
-            point: "turn_judge".to_owned(),
-            part: "corrected".to_owned(),
-            from_answerer: "jev".to_owned(),
-            to_answerer: "small-1".to_owned(),
-            labels: None,
-            from_right: None,
-            to_right: None,
-            difference_low: None,
-            difference_high: None,
-            source: "a test".to_owned(),
-            moved_at: DateTime::UNIX_EPOCH,
-        };
-        let decides = LocalAnswerSettings {
-            machine: "omit".to_owned(),
-            model: "small-1".to_owned(),
-            decides: true,
-            ..LocalAnswerSettings::of_rows(&Default::default())
-        };
-        let switched_back = LocalAnswerSettings {
-            decides: false,
-            ..decides.clone()
-        };
-        assert!(!shown(moved.clone(), &switched_back, JEV).in_force);
-        let back = DecisionMove {
-            to_answerer: JEV.to_owned(),
-            ..moved.clone()
-        };
-        assert!(shown(back.clone(), &switched_back, JEV).in_force);
-        let by_claude = shown(back.clone(), &switched_back, "claude/sonnet");
-        assert!(!by_claude.in_force);
-        assert_eq!(by_claude.decided_by, "claude/sonnet");
-        let on_again = shown(back, &decides, JEV);
-        assert!(!on_again.in_force);
-        assert_eq!(on_again.decided_by, "small-1");
-        let moved = shown(moved, &decides, JEV);
-        assert!(moved.in_force);
+        let moved = shown(moved_to_ours(), &ours_decides(), JEV);
         let out = rows(&overlay, vec![score], weekly, vec![local], vec![moved]);
         assert_eq!(out.len(), POINTS.len() + FLEET_POINTS.len() + 1);
         let gone = out.iter().find(|r| r.point == "rule_check");
