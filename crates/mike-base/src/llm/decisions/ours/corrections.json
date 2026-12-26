@@ -1,320 +1,322 @@
 {
-  "change_author": {
-    "who": {
-      "a": 0.3686,
-      "b": 0.5194,
-      "against": "unknown"
-    },
-    "who_*": {
-      "a": 0.3686,
-      "b": 0.5194,
-      "against": "unknown"
-    },
-    "writes": {
-      "a": 1.9458,
-      "b": 0.6682
-    },
-    "writes_*": {
-      "a": 1.9458,
-      "b": 0.6682
-    }
-  },
-  "code_finding_keep": {
-    "defers": {
-      "a": -2.1901,
-      "b": 0.6721
-    },
-    "specific": {
-      "a": 2.8017,
-      "b": 0.3
-    }
-  },
-  "correction_classifier": {
-    "corrects_prior_turn": {
-      "a": 0.9079,
-      "b": 0.7283
-    },
-    "interjection_kind": {
-      "b": 0.961,
-      "options": {
-        "progress": -1.034,
-        "frustration": -0.5134,
-        "instruction": -0.8771,
-        "clarification": -1.5927,
-        "push_to_finish": 0.2882,
-        "stage_correction": 0.0
-      }
-    }
-  },
-  "diagnostic_phrase": {
-    "match_*": {
-      "a": -1.7935,
-      "b": 0.6103
-    }
-  },
-  "directive": {
-    "unit_*": {
-      "b": 0.6877,
-      "options": {
-        "forbids": -1.1943,
-        "neither": 2.5296,
-        "authorises_now": 0.0
-      }
-    }
-  },
-  "fleet_commit_message": {
-    "diff_has_unmentioned_work": {
-      "a": -4.0641,
-      "b": 0.7966
-    },
-    "message_describes_diff": {
-      "a": 3.3177,
-      "b": 0.7999
-    }
-  },
-  "fleet_effort": {
-    "step_*": {
-      "b": 0.8729,
-      "options": {
-        "work": -0.7389,
-        "waiting": 0.3135,
-        "machinery": 0.0
-      }
-    }
-  },
-  "fleet_stop_check": {
-    "final_message_claims_done": {
-      "a": 0.2044,
-      "b": 0.7581
-    },
-    "waiting_on_something_running": {
-      "a": 1.7474,
-      "b": 1.0529
-    }
-  },
-  "fleet_triage": {
-    "next_step": {
-      "b": 1.1995,
-      "options": {
-        "retry": 1.8022,
-        "fix_env": -2.4692,
-        "fix_code": 0.0
-      }
-    }
-  },
-  "lesson_audience": {
-    "audience_*": {
-      "b": 0.5922,
-      "options": {
-        "any": 0.5879,
-        "operator": 0.0
-      }
-    }
-  },
-  "lesson_relate": {
-    "covered_by": {
-      "a": 0.2363,
-      "b": 0.3864,
-      "against": "none"
-    },
-    "home": {
-      "b": 0.9688,
-      "options": {
-        "rule": -3.0707,
-        "agent": 0.5719,
-        "skill": -2.5393,
-        "memory": 2.6906,
-        "nowhere": 0.0
+  "qwen3-4b-decisions-2": {
+    "change_author": {
+      "who": {
+        "a": 0.3686,
+        "b": 0.5194,
+        "against": "unknown"
+      },
+      "who_*": {
+        "a": 0.3686,
+        "b": 0.5194,
+        "against": "unknown"
+      },
+      "writes": {
+        "a": 1.9458,
+        "b": 0.6682
+      },
+      "writes_*": {
+        "a": 1.9458,
+        "b": 0.6682
       }
     },
-    "persona": {
-      "a": -3.0047,
-      "b": 0.911
-    },
-    "relation_*": {
-      "b": 0.8625,
-      "options": {
-        "skip": -0.0217,
-        "merge": 1.2745,
-        "store": -1.9724,
-        "update": -0.6021,
-        "contradicts": 0.0
+    "code_finding_keep": {
+      "defers": {
+        "a": -2.1901,
+        "b": 0.6721
+      },
+      "specific": {
+        "a": 2.8017,
+        "b": 0.3
       }
-    }
-  },
-  "lesson_relation": {
-    "relation": {
-      "b": 0.7967,
-      "options": {
-        "recurs": 0.2176,
-        "refines": 1.5351,
-        "unrelated": -3.1137,
-        "supersedes": -2.1508,
-        "contradicts": 0.0
+    },
+    "correction_classifier": {
+      "corrects_prior_turn": {
+        "a": 0.9079,
+        "b": 0.7283
+      },
+      "interjection_kind": {
+        "b": 0.961,
+        "options": {
+          "progress": -1.034,
+          "frustration": -0.5134,
+          "instruction": -0.8771,
+          "clarification": -1.5927,
+          "push_to_finish": 0.2882,
+          "stage_correction": 0.0
+        }
       }
-    }
-  },
-  "lesson_supply": {
-    "lesson_*": {
-      "a": 0.8027,
-      "b": 0.5663
     },
-    "situation_*": {
-      "a": 0.5087,
-      "b": 0.5603
+    "diagnostic_phrase": {
+      "match_*": {
+        "a": -1.7935,
+        "b": 0.6103
+      }
     },
-    "together_lesson_*": {
-      "a": 1.1597,
-      "b": 0.5401
+    "directive": {
+      "unit_*": {
+        "b": 0.6877,
+        "options": {
+          "forbids": -1.1943,
+          "neither": 2.5296,
+          "authorises_now": 0.0
+        }
+      }
     },
-    "together_situation_*": {
-      "a": 0.8684,
-      "b": 0.7108
-    }
-  },
-  "mail_reply_link": {
-    "which": {
-      "a": -0.0395,
-      "b": 0.3612,
-      "against": "none"
-    }
-  },
-  "probe_session": {
-    "session_*": {
-      "a": 0.2476,
-      "b": 0.744
-    }
-  },
-  "prod_detect": {
-    "only_nudge": {
-      "a": -1.1956,
-      "b": 1.5271
-    }
-  },
-  "project_merge": {
-    "same": {
-      "a": 4.0131,
-      "b": 1.8932
-    }
-  },
-  "recall_topic": {
-    "typed_*": {
-      "a": -3.8735,
-      "b": 1.1143,
-      "against": "none"
-    }
-  },
-  "repeats_group": {
-    "pair_*": {
-      "a": 0.7288,
-      "b": 0.7162
-    }
-  },
-  "semantic_tag": {
-    "correction_*": {
-      "a": -2.2066,
-      "b": 0.3,
-      "against": "none"
-    }
-  },
-  "skill_trigger": {
-    "message_*": {
-      "a": -0.8848,
-      "b": 0.3686,
-      "against": "none"
-    }
-  },
-  "supply_verdict": {
-    "acted_on_memory": {
-      "a": -2.001,
-      "b": 0.755
+    "fleet_commit_message": {
+      "diff_has_unmentioned_work": {
+        "a": -4.0641,
+        "b": 0.7966
+      },
+      "message_describes_diff": {
+        "a": 3.3177,
+        "b": 0.7999
+      }
     },
-    "next_message_corrects_memory": {
-      "a": -3.1784,
-      "b": 1.5341
+    "fleet_effort": {
+      "step_*": {
+        "b": 0.8729,
+        "options": {
+          "work": -0.7389,
+          "waiting": 0.3135,
+          "machinery": 0.0
+        }
+      }
     },
-    "situation_met": {
-      "a": -0.1993,
-      "b": 0.6925
-    }
-  },
-  "thread_pick": {
-    "about_a_candidate_thread": {
-      "a": 0.4654,
-      "b": 0.3
-    }
-  },
-  "thread_status": {
-    "finished": {
-      "a": -2.0201,
-      "b": 0.7965
+    "fleet_stop_check": {
+      "final_message_claims_done": {
+        "a": 0.2044,
+        "b": 0.7581
+      },
+      "waiting_on_something_running": {
+        "a": 1.7474,
+        "b": 1.0529
+      }
     },
-    "parked": {
-      "a": 4.3456,
-      "b": 1.4229
-    }
-  },
-  "topic_assign": {
-    "lesson_*": {
-      "a": -0.1026,
-      "b": 0.3,
-      "against": "new"
-    }
-  },
-  "topic_merge": {
-    "candidate_*": {
-      "a": 1.6916,
-      "b": 1.1659
-    }
-  },
-  "turn_judge": {
-    "asks_again": {
-      "a": 0.1456,
-      "b": 0.9243
+    "fleet_triage": {
+      "next_step": {
+        "b": 1.1995,
+        "options": {
+          "retry": 1.8022,
+          "fix_env": -2.4692,
+          "fix_code": 0.0
+        }
+      }
     },
-    "asks_the_operator": {
-      "a": -4.8843,
-      "b": 0.5586
+    "lesson_audience": {
+      "audience_*": {
+        "b": 0.5922,
+        "options": {
+          "any": 0.5879,
+          "operator": 0.0
+        }
+      }
     },
-    "backed_by_a_check": {
-      "a": -0.9064,
-      "b": 0.5208
+    "lesson_relate": {
+      "covered_by": {
+        "a": 0.2363,
+        "b": 0.3864,
+        "against": "none"
+      },
+      "home": {
+        "b": 0.9688,
+        "options": {
+          "rule": -3.0707,
+          "agent": 0.5719,
+          "skill": -2.5393,
+          "memory": 2.6906,
+          "nowhere": 0.0
+        }
+      },
+      "persona": {
+        "a": -3.0047,
+        "b": 0.911
+      },
+      "relation_*": {
+        "b": 0.8625,
+        "options": {
+          "skip": -0.0217,
+          "merge": 1.2745,
+          "store": -1.9724,
+          "update": -0.6021,
+          "contradicts": 0.0
+        }
+      }
     },
-    "corrected": {
-      "a": -0.8639,
-      "b": 0.8917
+    "lesson_relation": {
+      "relation": {
+        "b": 0.7967,
+        "options": {
+          "recurs": 0.2176,
+          "refines": 1.5351,
+          "unrelated": -3.1137,
+          "supersedes": -2.1508,
+          "contradicts": 0.0
+        }
+      }
     },
-    "delivered_the_ask": {
-      "a": 0.8168,
-      "b": 0.4466
+    "lesson_supply": {
+      "lesson_*": {
+        "a": 0.8027,
+        "b": 0.5663
+      },
+      "situation_*": {
+        "a": 0.5087,
+        "b": 0.5603
+      },
+      "together_lesson_*": {
+        "a": 1.1597,
+        "b": 0.5401
+      },
+      "together_situation_*": {
+        "a": 0.8684,
+        "b": 0.7108
+      }
     },
-    "no_real_work": {
-      "a": -2.0854,
-      "b": 0.3
+    "mail_reply_link": {
+      "which": {
+        "a": -0.0395,
+        "b": 0.3612,
+        "against": "none"
+      }
     },
-    "operator_accepted": {
-      "a": 0.2796,
-      "b": 1.073
+    "probe_session": {
+      "session_*": {
+        "a": 0.2476,
+        "b": 0.744
+      }
     },
-    "operator_redirected": {
-      "a": -3.2447,
-      "b": 0.3
+    "prod_detect": {
+      "only_nudge": {
+        "a": -1.1956,
+        "b": 1.5271
+      }
     },
-    "part_left_open": {
-      "a": 0.3916,
-      "b": 0.3
+    "project_merge": {
+      "same": {
+        "a": 4.0131,
+        "b": 1.8932
+      }
     },
-    "pushes_back": {
-      "a": -3.8281,
-      "b": 0.9729
+    "recall_topic": {
+      "typed_*": {
+        "a": -3.8735,
+        "b": 1.1143,
+        "against": "none"
+      }
     },
-    "shipped_irreversibly": {
-      "a": -0.8159,
-      "b": 1.1707
+    "repeats_group": {
+      "pair_*": {
+        "a": 0.7288,
+        "b": 0.7162
+      }
     },
-    "sounds_frustrated": {
-      "a": -3.691,
-      "b": 1.2927
+    "semantic_tag": {
+      "correction_*": {
+        "a": -2.2066,
+        "b": 0.3,
+        "against": "none"
+      }
+    },
+    "skill_trigger": {
+      "message_*": {
+        "a": -0.8848,
+        "b": 0.3686,
+        "against": "none"
+      }
+    },
+    "supply_verdict": {
+      "acted_on_memory": {
+        "a": -2.001,
+        "b": 0.755
+      },
+      "next_message_corrects_memory": {
+        "a": -3.1784,
+        "b": 1.5341
+      },
+      "situation_met": {
+        "a": -0.1993,
+        "b": 0.6925
+      }
+    },
+    "thread_pick": {
+      "about_a_candidate_thread": {
+        "a": 0.4654,
+        "b": 0.3
+      }
+    },
+    "thread_status": {
+      "finished": {
+        "a": -2.0201,
+        "b": 0.7965
+      },
+      "parked": {
+        "a": 4.3456,
+        "b": 1.4229
+      }
+    },
+    "topic_assign": {
+      "lesson_*": {
+        "a": -0.1026,
+        "b": 0.3,
+        "against": "new"
+      }
+    },
+    "topic_merge": {
+      "candidate_*": {
+        "a": 1.6916,
+        "b": 1.1659
+      }
+    },
+    "turn_judge": {
+      "asks_again": {
+        "a": 0.1456,
+        "b": 0.9243
+      },
+      "asks_the_operator": {
+        "a": -4.8843,
+        "b": 0.5586
+      },
+      "backed_by_a_check": {
+        "a": -0.9064,
+        "b": 0.5208
+      },
+      "corrected": {
+        "a": -0.8639,
+        "b": 0.8917
+      },
+      "delivered_the_ask": {
+        "a": 0.8168,
+        "b": 0.4466
+      },
+      "no_real_work": {
+        "a": -2.0854,
+        "b": 0.3
+      },
+      "operator_accepted": {
+        "a": 0.2796,
+        "b": 1.073
+      },
+      "operator_redirected": {
+        "a": -3.2447,
+        "b": 0.3
+      },
+      "part_left_open": {
+        "a": 0.3916,
+        "b": 0.3
+      },
+      "pushes_back": {
+        "a": -3.8281,
+        "b": 0.9729
+      },
+      "shipped_irreversibly": {
+        "a": -0.8159,
+        "b": 1.1707
+      },
+      "sounds_frustrated": {
+        "a": -3.691,
+        "b": 1.2927
+      }
     }
   }
 }
