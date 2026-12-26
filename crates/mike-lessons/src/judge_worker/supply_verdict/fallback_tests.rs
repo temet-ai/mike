@@ -3,8 +3,11 @@ use serde_json::json;
 
 use super::tests::{FakeJudge, answer};
 use super::{JudgeError, jev, judge_batch};
+use crate::feature_toggles::FeatureToggles;
+use crate::llm::claude::plan_share::left_to_mike;
 use crate::llm::decisions::point::Decider;
-use crate::llm::{LlmError, OpenRouterClient};
+use crate::llm::{LlmError, LlmRole, OpenRouterClient};
+use crate::mike_state::InForce;
 use crate::reminders::supply_floor::rows_tests::stub;
 use crate::settings::SettingsOverlay;
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
@@ -55,20 +58,20 @@ async fn items_wait_while_the_plan_is_nearly_used_up_and_the_fallback_is_not_ask
         .lessons()
         .record_supplied_lessons(f.requests[0], f.session, &supplied, Default::default())
         .await?;
-    sqlx::query(
-        "INSERT INTO responses.responses
-             (request_id, response_status, response_headers, response_body, completed_at, persisted_at)
-         VALUES ($1, 200, $2, ''::bytea, now(), now())",
-    )
-    .bind(f.requests[0])
-    .bind(json!([["anthropic-ratelimit-unified-7d-utilization", "0.93"]]))
-    .execute(f.handle.pool())
-    .await?;
     let client = OpenRouterClient::new(String::new(), "typesafe/jev-1.14".to_owned(), None, None)?;
+    let in_force = f
+        .handle
+        .in_force()
+        .unwrap_or_else(|| InForce::new(FeatureToggles::default(), SettingsOverlay::default()));
+    f.handle.attach_in_force(&in_force);
     let overlay = SettingsOverlay {
         decisions_jev_points: "none".to_owned(),
+        decisions_claude_plan_share_pct: 0,
         ..SettingsOverlay::default()
     };
+    in_force.set_settings(overlay.clone());
+    let closed = left_to_mike(&f.handle, LlmRole::Decision).await;
+    anyhow::ensure!(closed.is_err(), "the test must not reach Claude");
     let decider = Decider::for_point(&client, &f.handle, true, &overlay, jev::POINT)
         .ok_or_else(|| anyhow::anyhow!("no supply decider"))?;
     let fallback = FakeJudge::new(vec![answer("used")]);
@@ -83,6 +86,6 @@ async fn items_wait_while_the_plan_is_nearly_used_up_and_the_fallback_is_not_ask
     .bind(jev::POINT)
     .fetch_one(f.handle.pool())
     .await?;
-    assert_eq!(outcome, "refused_ceiling");
+    assert_eq!(outcome, "refused_admission");
     f._db.cleanup().await
 }

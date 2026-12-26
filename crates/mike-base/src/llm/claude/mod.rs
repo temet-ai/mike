@@ -12,6 +12,7 @@ use limit::LimitGate;
 #[cfg(any(test, feature = "test-seams"))]
 pub mod bin_env;
 pub mod limit;
+pub mod plan_share;
 #[cfg(test)]
 mod tests;
 

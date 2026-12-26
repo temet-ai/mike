@@ -47,9 +47,9 @@ function isClaude(answerer: string): boolean {
 	return answerer.startsWith('claude/');
 }
 
-/** Jev or Claude, who judge the whole turn. The others are models on the operator's own machines. */
+/** Whoever answers all the turn judge's questions. The others are asked the one question only. */
 export function isJudge(answerer: string): boolean {
-	return answerer === JEV || isClaude(answerer);
+	return answerer === JEV || isClaude(answerer) || answerer.startsWith('local/');
 }
 
 const WRITER_LINES: readonly { writer: LabelWriter; label: string; tip?: string }[] = [
@@ -261,7 +261,7 @@ function localLines(answers: readonly LocalAnswerWeek[], weeks: readonly string[
 			key: 'local-checked',
 			kind: 'rate',
 			label: 'Right on corrections',
-			tip: "Was the turn corrected? Only this question, over the turns both answered. Checked against the operator's answer or Claude's.",
+			tip: "Was the turn corrected? Only this question, over the turns the local model also answered. Checked against the operator's answer or Claude's.",
 			rows: rates((a, week) =>
 				sharedRate(week, a?.checked_right ?? 0, a?.checked ?? 0, a?.answered ?? 0)
 			)
@@ -272,7 +272,9 @@ function localLines(answers: readonly LocalAnswerWeek[], weeks: readonly string[
 			kind: 'rate',
 			label: 'Right on corrections, Jev unsure',
 			tip: "The same question, over the turns Jev was unsure about, checked against Claude's answer. The line 'Right when Jev was unsure' above counts Jev's whole verdict on a turn.",
-			rows: rates((a, week) => unsureRate(week, a?.unsure_right ?? 0, a?.unsure ?? 0))
+			rows: rates((a, week) => unsureRate(week, a?.unsure_right ?? 0, a?.unsure ?? 0)).filter(
+				({ cells }) => cells.some((cell) => cell.total > 0)
+			)
 		});
 	if (models.length > 0)
 		lines.push(

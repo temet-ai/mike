@@ -22,7 +22,8 @@ fn record_outcome(e: &LlmError) -> Option<LlmCallOutcome> {
         LlmError::UsageLimited { ran: true, .. } => Some(LlmCallOutcome::RefusedRate),
         LlmError::UsageLimited { ran: false, .. }
         | LlmError::ProviderUnavailable { .. }
-        | LlmError::OutOfCredit { .. } => Some(LlmCallOutcome::RefusedAdmission),
+        | LlmError::OutOfCredit { .. }
+        | LlmError::PlanLeftToSessions { .. } => Some(LlmCallOutcome::RefusedAdmission),
         LlmError::SessionCapReached { .. } => Some(LlmCallOutcome::RefusedSessionCap),
         LlmError::CeilingExceeded { .. }
         | LlmError::FallbackAllowanceUsed { .. }

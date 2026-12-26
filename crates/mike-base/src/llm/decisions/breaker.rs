@@ -7,7 +7,7 @@ use crate::state_store::LinkRow;
 pub const OPEN_AFTER: u32 = 5;
 pub const FIRST_COOLDOWN: Duration = Duration::from_secs(30);
 pub const MAX_COOLDOWN: Duration = Duration::from_secs(15 * 60);
-pub const LONGEST_LOCAL_COOLDOWN: Duration = Duration::from_secs(60);
+pub const OUR_MAX_COOLDOWN: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Gate {
@@ -163,7 +163,8 @@ impl Drop for Trial<'_> {
 }
 
 pub static SHARED: Breaker = Breaker::linked(Some(DECISIONS), "Jev", MAX_COOLDOWN);
-pub static LOCAL: Breaker = Breaker::linked(None, "the local model", LONGEST_LOCAL_COOLDOWN);
+pub static CLAUDE: Breaker = Breaker::linked(None, "claude/sonnet", OUR_MAX_COOLDOWN);
+pub static LOCAL: Breaker = Breaker::linked(None, "the local model", OUR_MAX_COOLDOWN);
 
 #[cfg(test)]
 mod tests {
@@ -186,12 +187,12 @@ mod tests {
 
     #[test]
     fn the_local_models_pause_stays_at_a_minute() {
-        let b = Breaker::linked(None, "the local model", LONGEST_LOCAL_COOLDOWN);
+        let b = Breaker::linked(None, "the local model", OUR_MAX_COOLDOWN);
         let t0 = Instant::now();
         for _ in 0..OPEN_AFTER + 6 {
             b.failed(t0);
         }
-        assert_eq!(b.gate(t0 + LONGEST_LOCAL_COOLDOWN), Gate::Probe);
+        assert_eq!(b.gate(t0 + OUR_MAX_COOLDOWN), Gate::Probe);
     }
 
     #[test]

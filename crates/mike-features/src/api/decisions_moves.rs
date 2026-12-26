@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 
 use crate::llm::decisions::moves::{MoveFigures, NewMove};
 use crate::llm::decisions::ours::claude::MODEL as CLAUDE;
-use crate::llm::decisions::ours::routes::asks_jev;
+use crate::llm::decisions::ours::routes::{Engine, asks_jev, engine};
 use crate::local_judge::LocalAnswerSettings;
 use crate::local_judge::ask::{may_leave_the_machine, refused_address};
 use crate::parts::PartSettings as _;
@@ -63,19 +63,19 @@ fn plain_fault(request: &MoveRequest, settings: &LocalAnswerSettings) -> Option<
     request.figures.and_then(|figures| figures.fault())
 }
 
-fn judge_of_turns(overlay: &SettingsOverlay) -> &'static str {
-    if asks_jev(
-        &overlay.decisions_jev_points,
-        crate::analysis::judge::jev::POINT,
-    ) {
-        JEV
-    } else {
-        CLAUDE
+pub fn judge_of_turns(overlay: &SettingsOverlay) -> String {
+    let point = crate::analysis::judge::jev::POINT;
+    if asks_jev(&overlay.decisions_jev_points, point) {
+        return JEV.to_owned();
+    }
+    match engine(point, &overlay.decisions_local_points) {
+        Some(Engine::Local) => format!("local/{}", overlay.decisions_local_model),
+        Some(Engine::Claude) | None => CLAUDE.to_owned(),
     }
 }
 
 pub fn is_a_judge(answerer: &str) -> bool {
-    answerer == JEV || answerer == CLAUDE
+    answerer == JEV || answerer.starts_with("claude/") || answerer.starts_with("local/")
 }
 
 pub async fn post_move(
@@ -96,9 +96,9 @@ pub async fn post_move(
     let to_local = request.to == MoveTo::Local;
     let judge = judge_of_turns(&state.in_force.settings());
     let (from_answerer, to_answerer) = if to_local {
-        (judge, settings.model.as_str())
+        (judge.as_str(), settings.model.as_str())
     } else {
-        (settings.model.as_str(), judge)
+        (settings.model.as_str(), judge.as_str())
     };
     let new = NewMove {
         point: crate::analysis::judge::jev::POINT,

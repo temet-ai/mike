@@ -5,7 +5,7 @@ use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::Serialize;
 
-use super::decisions_moves::is_a_judge;
+use super::decisions_moves::{is_a_judge, judge_of_turns};
 use crate::llm::decisions::local_answers::LocalAnswerWeek;
 use crate::llm::decisions::loop_store::PointCounts;
 use crate::llm::decisions::moves::DecisionMove;
@@ -41,11 +41,17 @@ pub struct ShownMove {
     #[serde(flatten)]
     pub moved: DecisionMove,
     pub in_force: bool,
+    pub judge: String,
 }
 
-pub fn shown(moved: DecisionMove, settings: &LocalAnswerSettings) -> ShownMove {
+pub fn shown(moved: DecisionMove, settings: &LocalAnswerSettings, judge: &str) -> ShownMove {
     ShownMove {
-        in_force: is_a_judge(&moved.to_answerer) != settings.decides_corrections(),
+        in_force: if is_a_judge(&moved.to_answerer) {
+            !settings.decides_corrections() && moved.to_answerer == judge
+        } else {
+            settings.decides_corrections()
+        },
+        judge: judge.to_owned(),
         moved,
     }
 }
@@ -253,10 +259,11 @@ pub async fn get_calibration(State(state): State<AppState>) -> Response {
     match read(persist, since, &weeks).await {
         Ok(read) => {
             let settings = LocalAnswerSettings::in_force(&state.in_force);
+            let judge = judge_of_turns(&overlay);
             let moves = read
                 .moves
                 .into_iter()
-                .map(|m| shown(m, &settings))
+                .map(|m| shown(m, &settings, &judge))
                 .collect();
             Json(Calibration {
                 layer: layer_state(toggle_on, has_key),
@@ -286,6 +293,7 @@ pub async fn get_calibration(State(state): State<AppState>) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::api::decisions_moves::JEV;
 
     #[test]
     fn layer_state_names_why_it_is_off() {
@@ -371,8 +379,14 @@ mod tests {
             decides: false,
             ..decides.clone()
         };
-        assert!(!shown(moved.clone(), &switched_back).in_force);
-        let moved = shown(moved, &decides);
+        assert!(!shown(moved.clone(), &switched_back, JEV).in_force);
+        let back = DecisionMove {
+            to_answerer: JEV.to_owned(),
+            ..moved.clone()
+        };
+        assert!(shown(back.clone(), &switched_back, JEV).in_force);
+        assert!(!shown(back, &switched_back, "claude/sonnet").in_force);
+        let moved = shown(moved, &decides, JEV);
         assert!(moved.in_force);
         let out = rows(&overlay, vec![score], weekly, vec![local], vec![moved]);
         assert_eq!(out.len(), POINTS.len() + FLEET_POINTS.len() + 1);

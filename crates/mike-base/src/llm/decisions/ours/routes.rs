@@ -25,7 +25,8 @@ impl Lane {
             (Self::Waited, Engine::Local) => 3,
             (Self::Waited, Engine::Claude) => 10,
             (Self::Soon, _) => 20,
-            (Self::Background, _) => 120,
+            (Self::Background, Engine::Local) => 30,
+            (Self::Background, Engine::Claude) => 60,
         })
     }
 
@@ -37,7 +38,12 @@ impl Lane {
     }
 }
 
-const NOT_ASKED: &[&str] = &["blocked_dialog", "fleet_commit_message", "thread_pick"];
+const NOT_ASKED: &[&str] = &[
+    "blocked_dialog",
+    "fleet_commit_message",
+    "session_judge",
+    "thread_pick",
+];
 
 const FOR_A_PROMPT: &[&str] = &["lesson_supply", "recall_topic", "thread_pick"];
 

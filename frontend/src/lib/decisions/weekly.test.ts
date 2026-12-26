@@ -177,6 +177,16 @@ describe('detailLines', () => {
 		expect(names('local-answered')).toEqual([null]);
 	});
 
+	it('leaves out of the unsure turns whoever judged none of them', () => {
+		const judge = row('turn_judge');
+		const [jev, local] = judge.local_answers ?? [];
+		if (!jev || !local) throw new Error('No local answers in the fixture');
+		const claude = { ...jev, answerer: 'claude/sonnet', unsure: 0, unsure_right: 0 };
+		const lines = detailLines({ ...judge, local_answers: [jev, claude, local] }, weeks, holds);
+		const names = lines.find((l) => l.key === 'local-unsure')?.rows.map((r) => r.answerer?.name);
+		expect(names).toEqual(['Jev', 'Local model']);
+	});
+
 	it('shows only the local lines that have figures, and none from an older server', () => {
 		const judge = row('turn_judge');
 		const keys = (local_answers: DecisionPointRow['local_answers']) =>

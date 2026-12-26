@@ -88,6 +88,7 @@ struct Inner {
     decision_store: Option<crate::store::persistence::PersistHandle>,
     admission_id: Option<i64>,
     fallback_limit: Option<u32>,
+    cli_limit: Option<Duration>,
 }
 
 #[derive(Clone)]
@@ -139,6 +140,7 @@ impl OpenRouterClient {
                 decision_store: None,
                 admission_id: None,
                 fallback_limit: None,
+                cli_limit: None,
             }),
         })
     }
@@ -201,6 +203,14 @@ impl OpenRouterClient {
     pub fn with_limiter(&self, limiter: Arc<CallLimiter>) -> Self {
         let mut inner = (*self.inner).clone();
         inner.limiter = limiter;
+        Self {
+            inner: Arc::new(inner),
+        }
+    }
+
+    pub fn with_one_cli_try(&self, limit: Duration) -> Self {
+        let mut inner = (*self.inner).clone();
+        inner.cli_limit = Some(limit);
         Self {
             inner: Arc::new(inner),
         }
@@ -306,11 +316,15 @@ impl OpenRouterClient {
         }
         for attempt in 1..=MAX_ATTEMPTS {
             crate::scoped_work::execution::check_resource(transport, role).await?;
-            pause_for_timeouts(transport).await;
+            if client.inner.cli_limit.is_none() {
+                pause_for_timeouts(transport).await;
+            }
             let outcome = client
                 .attempt_verdict::<kept::WithSource<T>>(system, user, &schema)
                 .await;
-            note_transport_outcome(transport, &outcome);
+            if client.inner.cli_limit.is_none() {
+                note_transport_outcome(transport, &outcome);
+            }
             match outcome {
                 Ok((answered, usage)) => {
                     kept::keep_verdict(&request, &answered, &usage);
@@ -320,7 +334,10 @@ impl OpenRouterClient {
                     return Ok((answered.parsed, usage));
                 }
                 Err(e) => {
-                    if !is_retryable(&e) || attempt == MAX_ATTEMPTS {
+                    if !is_retryable(&e)
+                        || attempt == MAX_ATTEMPTS
+                        || client.inner.cli_limit.is_some()
+                    {
                         crate::scoped_work::execution::refused(&e, transport, role).await;
                         note_final_failure(role, transport, &client.credit_scope(), &e);
                         return Err(e);

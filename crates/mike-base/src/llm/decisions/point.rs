@@ -93,7 +93,11 @@ impl Decider {
         let ours = if asks_jev(&overlay.decisions_jev_points, point) {
             None
         } else {
-            Some(Ours::at(point, base, overlay)?)
+            Some(Ours::at(
+                point,
+                &base.with_decision_store(persist.clone()),
+                overlay,
+            )?)
         };
         let client = super::decision_client(base, overlay)
             .ok()?
@@ -177,7 +181,7 @@ impl Decider {
     ) -> (Value, CallResult, Result<DecisionResponse, LlmError>) {
         match &self.ours {
             None => client.decide_unrecorded(request).await,
-            Some(ours) => ours.answer(request, client, &self.persist).await,
+            Some(ours) => ours.answer(request, client).await,
         }
     }
 
@@ -207,7 +211,7 @@ impl Decider {
         let outcome = client
             .recorded(&request, &context, self.answer(&client, &request))
             .await;
-        self.settle(now, expected, outcome.record_id, outcome.result)
+        self.settle(expected, outcome.record_id, outcome.result)
     }
 
     pub async fn ask_unrecorded(
@@ -231,7 +235,7 @@ impl Decider {
         };
         let asked_at = chrono::Utc::now();
         let (body, call, result) = self.answer(&client, &request).await;
-        let asked = self.settle(now, expected, None, result);
+        let asked = self.settle(expected, None, result);
         let pending = Unrecorded {
             persist: self.persist.clone(),
             context,
@@ -246,7 +250,6 @@ impl Decider {
 
     fn settle(
         &self,
-        now: std::time::Instant,
         expected: usize,
         record_id: Option<i64>,
         result: Result<DecisionResponse, LlmError>,
@@ -255,7 +258,7 @@ impl Decider {
             match &result {
                 Ok(_) => breaker.succeeded(),
                 Err(LlmError::Timeout) if self.ours.as_ref().is_some_and(Ours::is_waited_for) => {}
-                Err(e) if breaks(e) => breaker.failed(now),
+                Err(e) if breaks(e) => breaker.failed(std::time::Instant::now()),
                 Err(_) => {}
             }
         }

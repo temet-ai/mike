@@ -60,8 +60,11 @@ function whatOf(move: DecisionMove): string {
 	const day = DAY.format(new Date(move.moved_at));
 	const [to, from] = [named(move.to_answerer), named(move.from_answerer)];
 	if (move.in_force) return `${part}: decided by ${to} since ${day}, before that by ${from}.`;
+	const now = named(move.judge ?? move.from_answerer);
+	if (isJudge(move.to_answerer))
+		return `${part}: decided by ${now}. Handed back to ${to} on ${day}.`;
 	const took = to.charAt(0).toUpperCase() + to.slice(1);
-	return `${part}: decided by ${from}. ${took} took over on ${day} and was switched back in the settings.`;
+	return `${part}: decided by ${now}. ${took} took over from ${from} on ${day} and was switched back in the settings.`;
 }
 
 /** The newest move of each part of a point, in words. */

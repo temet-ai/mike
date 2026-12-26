@@ -198,12 +198,6 @@ kind = "local"
 reason = "client or handle set once at startup"
 
 [[store]]
-file = "crates/mike-base/src/llm/decisions/ours/plan_share.rs"
-name = "SEEN"
-kind = "local"
-reason = "the share of the Claude plan in use, read again from the captured replies after a minute"
-
-[[store]]
 file = "crates/mike-base/src/llm/decisions/ours/routes.rs"
 name = "BUILT_IN"
 kind = "local"
@@ -338,6 +332,12 @@ name = "GATE"
 kind = "handle"
 table = "state.llm_links"
 reason = "claude CLI limit gate, key claude_cli"
+
+[[store]]
+file = "crates/mike-base/src/llm/claude/plan_share.rs"
+name = "SEEN"
+kind = "local"
+reason = "the share of the Claude plan in use, read again from the captured replies after a minute"
 
 [[store]]
 file = "crates/mike-base/src/llm/codex/login.rs"

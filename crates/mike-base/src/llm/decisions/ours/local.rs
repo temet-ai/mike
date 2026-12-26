@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use reqwest::redirect::Policy;
 use serde_json::{Map, Value, json};
-use tokio::sync::Semaphore;
+use tokio::sync::{Semaphore, SemaphorePermit};
 
 use super::prompt::{self, Asks};
 use super::routes::{Corrections, Lane};
@@ -19,6 +19,7 @@ pub const PROVIDER: &str = "local";
 
 static HTTP: LazyLock<Option<reqwest::Client>> = LazyLock::new(|| {
     crate::http_client::builder("local-decisions")
+        .connect_timeout(CONNECT_WITHIN)
         .redirect(Policy::none())
         .no_proxy()
         .build()
@@ -27,6 +28,8 @@ static HTTP: LazyLock<Option<reqwest::Client>> = LazyLock::new(|| {
         )
         .ok()
 });
+
+const CONNECT_WITHIN: Duration = Duration::from_millis(800);
 
 static ONE_AT_A_TIME: Semaphore = Semaphore::const_new(1);
 
@@ -69,7 +72,12 @@ impl LocalModel {
     ) -> Answered {
         let body = serde_json::to_value(request).unwrap_or(Value::Null);
         let started = Instant::now();
-        let asked = tokio::time::timeout(within, self.every_question(point, request, lane)).await;
+        let asked = match self.turn_in(lane, within).await {
+            Ok(_turn) => {
+                tokio::time::timeout(within, self.every_question(point, request, lane)).await
+            }
+            Err(busy) => Ok(Err(busy)),
+        };
         let latency_ms = i32::try_from(started.elapsed().as_millis()).ok();
         let (outcome, result) = match asked {
             Ok(Ok(read)) => return self.answered(body, read, latency_ms),
@@ -87,6 +95,24 @@ impl LocalModel {
         (body, call, Err(result))
     }
 
+    async fn turn_in(
+        &self,
+        lane: Lane,
+        within: Duration,
+    ) -> Result<Option<SemaphorePermit<'static>>, LlmError> {
+        if lane != Lane::Background {
+            return Ok(None);
+        }
+        match tokio::time::timeout(within, ONE_AT_A_TIME.acquire()).await {
+            Ok(Ok(turn)) => Ok(Some(turn)),
+            _ => Err(LlmError::ProviderUnavailable {
+                model: self.recorded_as.clone(),
+                provider: PROVIDER,
+                missing: "it was busy with other background calls".to_owned(),
+            }),
+        }
+    }
+
     async fn every_question(
         &self,
         point: &str,
@@ -99,15 +125,6 @@ impl LocalModel {
                     .to_owned(),
             ));
         }
-        let _turn = match lane {
-            Lane::Waited | Lane::Soon => None,
-            Lane::Background => Some(
-                ONE_AT_A_TIME
-                    .acquire()
-                    .await
-                    .map_err(|_| LlmError::Timeout)?,
-            ),
-        };
         let state = prompt::stored_text(&request.state);
         let mut read = BTreeMap::new();
         for (key, question) in &request.questions {

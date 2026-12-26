@@ -1,11 +1,12 @@
 pub mod claude;
 pub mod local;
-pub mod plan_share;
 pub mod prompt;
 pub mod routes;
 
 #[cfg(test)]
 mod local_tests;
+#[cfg(test)]
+mod plan_share_tests;
 
 use std::time::Duration;
 
@@ -16,7 +17,6 @@ use super::record::CallResult;
 use super::{DecisionRequest, DecisionResponse};
 use crate::llm::{LlmError, OpenRouterClient};
 use crate::settings::SettingsOverlay;
-use crate::store::persistence::PersistHandle;
 use local::LocalModel;
 use routes::{Engine, Lane};
 
@@ -31,6 +31,11 @@ fn outcome_of(error: &LlmError) -> &'static str {
         LlmError::Schema(_) => "schema_error",
         LlmError::RateLimited { .. } => "refused_rate",
         LlmError::CeilingExceeded { .. } | LlmError::UsageLimited { .. } => "refused_ceiling",
+        LlmError::SpendCeilingExceeded { .. } => "refused_spend",
+        LlmError::SessionCapReached { .. } => "refused_session_cap",
+        LlmError::PlanLeftToSessions { .. } | LlmError::ProviderUnavailable { .. } => {
+            "refused_admission"
+        }
         _ => "transport_error",
     }
 }
@@ -38,10 +43,7 @@ fn outcome_of(error: &LlmError) -> &'static str {
 #[derive(Clone)]
 enum By {
     Local(LocalModel),
-    Claude {
-        client: Box<OpenRouterClient>,
-        most_pct: i64,
-    },
+    Claude(Box<OpenRouterClient>),
 }
 
 #[derive(Clone)]
@@ -59,36 +61,34 @@ impl Ours {
         overlay: &SettingsOverlay,
     ) -> Option<Self> {
         let engine = routes::engine(point, &overlay.decisions_local_points)?;
+        let lane = routes::lane(point);
+        let within = lane.within(engine);
         let by = match engine {
             Engine::Local => By::Local(LocalModel::of(overlay)),
-            Engine::Claude => By::Claude {
-                client: Box::new(claude::client(base).ok()?),
-                most_pct: overlay.decisions_claude_plan_share_pct,
-            },
+            Engine::Claude => By::Claude(Box::new(claude::client(base, overlay, within).ok()?)),
         };
-        let lane = routes::lane(point);
         Some(Self {
             by,
             point,
             lane,
-            within: lane.within(engine),
+            within,
         })
     }
 
     #[must_use]
     pub fn inline(mut self, limit: Duration) -> Self {
         self.lane = Lane::Waited;
-        self.within = match self.by {
-            By::Local(_) => limit,
-            By::Claude { .. } => INLINE_CLAUDE,
-        };
+        match &mut self.by {
+            By::Local(_) => self.within = limit,
+            By::Claude(client) => **client = client.with_one_cli_try(INLINE_CLAUDE),
+        }
         self
     }
 
     pub fn model(&self) -> &str {
         match &self.by {
             By::Local(model) => model.name(),
-            By::Claude { client, .. } => client.model(),
+            By::Claude(client) => client.model(),
         }
     }
 
@@ -99,26 +99,20 @@ impl Ours {
     pub fn breaker(&self) -> Option<&'static Breaker> {
         match self.by {
             By::Local(_) => Some(&super::breaker::LOCAL),
-            By::Claude { .. } => None,
+            By::Claude(_) => Some(&super::breaker::CLAUDE),
         }
     }
 
-    pub async fn answer(
-        &self,
-        request: &DecisionRequest,
-        caller: &OpenRouterClient,
-        persist: &PersistHandle,
-    ) -> Answered {
+    pub async fn answer(&self, request: &DecisionRequest, caller: &OpenRouterClient) -> Answered {
         match &self.by {
             By::Local(model) => {
                 model
                     .answer(self.point, request, self.lane, self.within)
                     .await
             }
-            By::Claude { client, most_pct } => {
+            By::Claude(client) => {
                 let client = client.with_call_context(caller.call_context());
-                let room = plan_share::left_for_decisions(persist, *most_pct).await;
-                claude::answer(&client, request, self.within, room).await
+                claude::answer(&client, request).await
             }
         }
     }
