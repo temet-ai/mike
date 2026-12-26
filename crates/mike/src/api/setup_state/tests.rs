@@ -48,9 +48,7 @@ async fn setup_state_route_returns_the_doctor_report_and_the_presets() -> anyhow
     use axum::http::{Request, StatusCode};
     use tower::ServiceExt;
 
-    let mut config = crate::config::ProxyConfig::for_tests_in_memory();
-    config.inspect_listen_addr = "127.0.0.1:1".to_owned();
-    let state = AppState::new(config).await?;
+    let state = AppState::new(crate::config::ProxyConfig::for_tests_in_memory()).await?;
     let res = crate::api::manifest::inspect_router(state)
         .oneshot(
             Request::builder()

@@ -9,6 +9,7 @@ use crate::feature_toggles::FeatureToggles;
 use crate::llm::decisions::typed_stub;
 use crate::llm::link_state;
 use crate::machine_state::{Capability, CapabilityRow};
+use crate::reminders::supply_floor::rows_tests::stub;
 use crate::state::AppState;
 use crate::state_store::LinkRow;
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
@@ -129,7 +130,7 @@ async fn a_machine_that_cannot_reach_our_model_lets_another_one_judge() -> anyho
         .fetch_optional(f.handle.pool())
         .await?)
     };
-    let down = MockServer::start().await;
+    let down = stub(503, json!({})).await;
     let up = jev_that_answers_all_but("a text no item has").await;
     let now = Utc::now() + Duration::hours(1);
 

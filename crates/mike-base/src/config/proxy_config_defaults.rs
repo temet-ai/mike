@@ -107,11 +107,14 @@ impl ProxyConfig {
     pub fn for_tests_in_memory() -> Self {
         Self {
             persist_enabled: false,
+            inspect_listen_addr: NOBODY_LISTENS.to_owned(),
             config_path: private_test_installation(),
             ..Self::default()
         }
     }
 }
+
+const NOBODY_LISTENS: &str = "127.0.0.1:1";
 
 fn private_test_installation() -> std::path::PathBuf {
     const MAX_FOLDER_PATH_LEN: usize = 40;
