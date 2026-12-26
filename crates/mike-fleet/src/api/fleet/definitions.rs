@@ -13,6 +13,7 @@ use super::definition_patch::{
 };
 use super::definition_view::{DefinitionError, FleetView, digest_view, seat_view};
 use crate::base_state::BaseState;
+use crate::launch::fleet::seat_waits::seats_that_wait;
 use crate::launch::fleet::shutdown::{self, DONE, RUNNING, STOPPING, StopReport};
 use crate::launch::fleet::tell_digest::{SlotQueue, slot_queue};
 use crate::launch::fleet::{
@@ -167,13 +168,11 @@ pub async fn get_fleet(
     match query.view.as_deref() {
         None | Some("full") => {
             let view = at_ready::view(&state, &row).await;
-            super::observations::with_observations(
-                persistence(&state)?,
-                row.run_id.as_deref(),
-                &view,
-            )
-            .await
-            .map(Json)
+            let persist = persistence(&state)?;
+            let run = row.run_id.as_deref();
+            let mut view = super::observations::with_observations(persist, run, &view).await?;
+            view["waits"] = json!(seats_that_wait(persist, run).await);
+            Ok(Json(view))
         }
         Some("seat") => {
             let def = FleetDefinition::from_value(&row.definition)
@@ -182,7 +181,13 @@ pub async fn get_fleet(
                 (persist, Some(run)) => task_sessions(persist, run, &def).await,
                 _ => Default::default(),
             };
-            let body = seat_view(&def, query.session.as_deref(), &sessions);
+            let mut body = seat_view(&def, query.session.as_deref(), &sessions);
+            if body["you"].is_object() {
+                let own = query.session.as_deref().unwrap_or_default().trim();
+                let mine = seats_that_wait(persistence(&state)?, row.run_id.as_deref()).await;
+                let mine = mine.into_iter().find(|seat| seat.is(own));
+                body["you"]["waits"] = json!(mine.map(|seat| seat.waits).unwrap_or_default());
+            }
             Ok(Json(header(&row, body)))
         }
         Some("digest") => {

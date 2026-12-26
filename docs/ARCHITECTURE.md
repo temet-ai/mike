@@ -360,10 +360,13 @@ tether is a separate program with a Claude Code mod. In a session that loads it,
 | Mail and launch briefs | pushed over the mike channel or Remote Control, else added to the next request | tether claims them on `POST /api/sessions/{id}/mail/claim` |
 | Work threads | the tools of `mike-mcp`, and the `thread` mod's commands and pane | tether's tools, commands and pane |
 | Sessions pane, unread mail, `/recall`, replies through mike's mailbox | the mods `mike` and `mike-mail` | tether |
+| Mail in the briefing | names `send_session_message` | says nothing about it: Claude Code's own `SendMessage` and tether's `send_mail` both go through mike's mailbox |
 | End of a turn, for `wait_for` | known at the next prompt, or after 30 idle minutes | reported within about a second |
 | Tools from `mike-mcp` in the `core` profile | all of them | all but `record_lesson`, `work_thread_list`, `work_thread_get`, `work_thread_checkpoint`, `send_session_message` and `ack_session_message`, whose work tether's tools do |
 
 Codex sessions and sessions started without the tether mod are in the first column. A fleet seat with tether is in the second, except that it keeps the fixed tool list of its role.
+
+**What stays in mike.** Lessons have one store, mike's `memory.lessons`: `record_lesson` writes there from tether and from `mike-mcp` alike. The learning loop (the harvester, the lesson proposer, the judges and the memory review) runs in mike and reads that store; tether only delivers what it chooses. Filter rules, the other request rewrites, steering and the fleet engine stay in mike as well.
 
 **Which tools a session is offered (temet-ai/mike#1082).** tether names two groups, `thread_tools` and `mail_tools`, in the `serves` of its first heartbeat or registration, once the session may register its tools. mike keeps that in memory (`crates/mike-base/src/client_tools.rs`) and counts it for 10 minutes from the last time tether named them. When Claude Code asks `mike-mcp` for its tools, `mike-mcp` looks for a folder named `tether` in `CLAUDE_CODE_PLUGIN_DIRS`. Without one it answers at once with all its tools. With one it asks `GET /api/sessions/{id}/client-tools?wait_ms=3000`, which answers as soon as tether has spoken, and leaves out the tools of the groups named (`crates/mike-mcp/src/tether_tools.rs`). If nothing is said in 3 seconds, or mike does not answer, the session is offered everything: twice is better than not at all. The list is settled once for each start of `mike-mcp`, because a tools array that changes breaks the prompt cache.
 

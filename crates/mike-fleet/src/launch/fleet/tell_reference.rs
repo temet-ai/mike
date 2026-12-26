@@ -222,6 +222,7 @@ mod tests {
             opened_at: Some(at(opened)),
             closed: false,
             first_request_cache: None,
+            waits: Vec::new(),
         }
     }
 

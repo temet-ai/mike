@@ -104,6 +104,33 @@ pub struct SeatStatus {
     pub closed: bool,
     #[serde(default)]
     pub first_request_cache: Option<FirstRequestCache>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub waits: Vec<SeatWait>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SeatWait {
+    pub condition: uuid::Uuid,
+    pub state: String,
+    pub kind: String,
+    pub waits_for: String,
+    pub not_before: DateTime<Utc>,
+    pub deadline: Option<DateTime<Utc>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_verdict: Option<LastVerdict>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LastVerdict {
+    pub answer: String,
+    pub reason: String,
+    pub at: DateTime<Utc>,
+}
+
+impl SeatWait {
+    pub fn is_open(&self) -> bool {
+        self.state == "armed"
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

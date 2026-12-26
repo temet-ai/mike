@@ -1,0 +1,136 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH mine AS (\n    SELECT c.*,\n           row_number() OVER (PARTITION BY c.created_by_session, c.state = 'armed' ORDER BY c.id DESC) AS newest\n      FROM launch.conditions c\n     WHERE c.created_by_session = ANY ($1::uuid[])\n       AND (c.state = 'armed' OR c.last_verdict IS NOT NULL)\n)\nSELECT m.created_by_session AS \"session_uuid!\",\n       m.condition_uuid AS \"condition_uuid!\",\n       m.state AS \"state!\",\n       m.kind AS \"kind!\",\n       m.spec AS \"spec!\",\n       m.not_before AS \"not_before!\",\n       m.deadline,\n       m.last_verdict,\n       m.last_verdict_reason,\n       m.last_verdict_at\n  FROM mine m\n WHERE m.state = 'armed' OR m.newest = 1\n ORDER BY m.id\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "session_uuid!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "launch.conditions",
+            "name": "created_by_session"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "condition_uuid!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "launch.conditions",
+            "name": "condition_uuid"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "state!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "launch.conditions",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "kind!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "launch.conditions",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "spec!",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "launch.conditions",
+            "name": "spec"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "not_before!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "launch.conditions",
+            "name": "not_before"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "deadline",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "launch.conditions",
+            "name": "deadline"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "last_verdict",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "launch.conditions",
+            "name": "last_verdict"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "last_verdict_reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "launch.conditions",
+            "name": "last_verdict_reason"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "last_verdict_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "launch.conditions",
+            "name": "last_verdict_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "04793d5893f2ff441289c304f80706a63d5855109a00af888d92c4c7719c6de6"
+}

@@ -134,6 +134,7 @@ mod tests {
             opened_at: Some(at("2026-11-01T07:00:00Z")),
             closed,
             first_request_cache: None,
+            waits: Vec::new(),
         }
     }
 

@@ -391,7 +391,7 @@ fn the_digest_of_a_twelve_task_fleet_is_under_600_tokens() -> anyhow::Result<()>
         now,
         missing: Vec::new(),
     };
-    let status = build(header, &def, &seats, &[]);
+    let mut status = build(header, &def, &seats, &[]);
     let digest = digest_view(&status, SlotQueue::default());
     assert!(digest.get("waiting_for_slot").is_none());
     let queued = digest_view(
@@ -418,5 +418,29 @@ fn the_digest_of_a_twelve_task_fleet_is_under_600_tokens() -> anyhow::Result<()>
         "{} tokens: {digest}",
         tokens_of(&digest)
     );
+    let deadline = now + chrono::Duration::hours(1);
+    let wait = |state: &str| crate::launch::fleet::status::SeatWait {
+        condition: Uuid::nil(),
+        state: state.into(),
+        kind: "time".into(),
+        waits_for: "a set time".into(),
+        not_before: now,
+        deadline: Some(deadline),
+        last_verdict: None,
+    };
+    let waiting = status
+        .seats
+        .iter_mut()
+        .find(|seat| seat.seat == "rust-developer-T1")
+        .ok_or_else(|| anyhow::anyhow!("no seat for T1"))?;
+    waiting.waits = vec![wait("fired"), wait("armed")];
+    let digest = digest_view(&status, SlotQueue::default());
+    let rows = digest["tasks"].as_array().cloned().unwrap_or_default();
+    let waits = |task: &str| {
+        let row = rows.iter().find(|row| row["task"] == task);
+        row.and_then(|row| row.get("waits").cloned())
+    };
+    assert_eq!(waits("T1"), Some(json!([wait("armed")])));
+    assert_eq!(waits("T2"), None);
     Ok(())
 }
