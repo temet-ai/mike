@@ -153,11 +153,11 @@ Every point also has up to 50 `claude_review` labels from a one-time check on 14
 
 ## The model on one question of the turn judge
 
-mike's own model answers every decision point. It answers one of the turn judge's questions a second time, with the prompt it was tuned on: was the turn corrected. With `local_answers.decides` on, the verdict takes that answer, and the turn judge's other answers settle the rest: accepted or redirected, and what was delivered. With it off, the answers are only compared with the turn judge's.
+`qwen3-4b-decisions-2` can answer one of the turn judge's questions a second time, with the prompt it was tuned on: was the turn corrected. That needs a server that takes `/v1/chat/completions`; since 26 December 2026 it is off on Dawid's machines (see [below](#how-our-own-model-is-asked)). With `local_answers.decides` on, the verdict takes that answer, and the turn judge's other answers settle the rest: accepted or redirected, and what was delivered. With it off, the answers are only compared with the turn judge's.
 
 The turn judge's own answers decide that part as well whenever the model has not answered within ten seconds, cannot be reached, or failed twice in a row less than a minute ago (the wait doubles up to ten minutes). `memory.turn_verdicts.corrected_by` names the model that decided.
 
-`scripts/install-local-judge <model.gguf> <name>` installs the model and its on-demand service on the machine named in the setting. With `--lan` the service also listens for the other machines, which judge turns too; `local_answers.url` must then be an address they reach, such as `http://omit:11437`, and `semantic.allow_remote_embedding` must be on. The port has no password.
+`scripts/install-local-judge <model.gguf> <name>` installs the model and its on-demand service on the machine named in the setting. With `--lan` the service also listens for the other machines, which judge turns too; `local_answers.url` must then be an address they reach, such as `http://<machine>:11437`, and `semantic.allow_remote_embedding` must be on. The port has no password.
 
 To hand the decision over, or back, with the comparison it rests on:
 
@@ -207,16 +207,44 @@ SELECT a.record_id, a.model, a.yes AS local_says_corrected, a.probability,
 
 `crates/mike-base/src/llm/decisions/ours/` sends every question of a call in one request to `POST /v1/systemone` of llama-server: the stored facts as one text, and the questions with their options (`sheet.rs`). The model reads the facts once and all questions in the same batch, and writes nothing. The facts are shortened to 8,000 characters, and to 5,000 for `leaf_judge` (`fit.rs`): on 70 reports whose outcome is known, 24,000 characters ordered right above wrong no better (81 against 80, where 50 is chance) and took 506 ms instead of 319. A server that answers 404 or 501 runs a model without that endpoint, and gets the questions one by one through `/v1/chat/completions` (`one_by_one.rs`).
 
-`scripts/install-decision-model [--lan]` installs the model that has the endpoint: `d1-2b`, which is `d1-2B-Q4_K_M.gguf` of [Liquid AI](https://huggingface.co/LiquidAI/d1-2B-GGUF), in llama.cpp's Vulkan release. Both are pinned by checksum; the model file's sha256 is `cffbc50726df43a4e398253e160e3ea1f36ae9c8707082eabe1744016f97220a`. Its licence, the [LFM Open License v1.0](https://huggingface.co/LiquidAI/d1-2B-GGUF/blob/main/LICENSE), allows every use, commercial use included, to a person or company with less than 10 million US dollars of revenue a year. It listens on port 11439, beside the model of `scripts/install-local-judge` on 11437, so two settings move every machine from one to the other, and back:
+**The model that answers on Dawid's machines** is `qwen3-4b-decisions-2`, which is not published. Since 26 December 2026, 16:31 SAST, it answers through `/v1/systemone` too: its file got two header entries, `qwen3.decision.type` and `tokenizer.chat_template.systemone`, and the second holds the text of `prompt.rs`. The weights did not change, and 61 of 61 answers stayed the same. It needs llama.cpp `b13721` or newer. All questions share one memory of 16,384 tokens (`-c 16384 -np 16 -kvu`). When several long calls fill it, the server drops all of them with "Context size has been exceeded"; the limit of 8,000 characters is there for that as well.
+
+- The question of the [section above](#the-model-on-one-question-of-the-turn-judge) uses the old endpoint, which this server refuses. So `local_answers.decides` is off there and `local_answers.machine` is empty.
+- `skill_trigger` is off there. It offers more than 52 skills, the most that the old way takes, and through the new endpoint one call would keep the graphics card busy for about ten seconds.
+- Built-in corrections are left out there for `prod_detect`, `diagnostic_phrase`, `repeats_group` and `lesson_supply`'s `lesson_*` (setting `local_answers.corrections`): they made these points less often right. At `prod_detect` it was 67% with them and 83% without, on 74 labels from events.
+
+**A model anybody can install** is `d1-2b`: `scripts/install-decision-model [--lan]` fetches `d1-2B-Q4_K_M.gguf` of [Liquid AI](https://huggingface.co/LiquidAI/d1-2B-GGUF) and llama.cpp's Vulkan release. Both are pinned by checksum; the model file's sha256 is `cffbc50726df43a4e398253e160e3ea1f36ae9c8707082eabe1744016f97220a`. Its licence, the [LFM Open License v1.0](https://huggingface.co/LiquidAI/d1-2B-GGUF/blob/main/LICENSE), allows every use, commercial use included, to a person or company with less than 10 million US dollars of revenue a year. It listens on port 11439, beside the model of `scripts/install-local-judge` on 11437, so two settings move every machine from one to the other, and back:
 
 ```bash
-curl -s -X PATCH localhost:9989/api/settings/local_answers.url -H 'content-type: application/json' -d '{"value": "http://omit:11439"}'
+curl -s -X PATCH localhost:9989/api/settings/local_answers.url -H 'content-type: application/json' -d '{"value": "http://<machine>:11439"}'
 curl -s -X PATCH localhost:9989/api/settings/local_answers.model -H 'content-type: application/json' -d '{"value": "d1-2b"}'
 ```
 
-Back to the former model are the same two calls with `http://omit:11437` and `qwen3-4b-decisions-2`. Its server starts on the first question, which waits about five seconds for it.
-
 A changed setting reaches every machine within a second. In between, a call that meets the other model fails with `transport_error` instead of being stored under the wrong name.
+
+### How often the two are right
+
+Measured on 26 December 2026 (#1067). `d1-2b` did not take over, because of `lesson_supply`.
+
+These labels come from Dawid's messages, from later events or from git. "Worst" is the kind of answer that a model gets right least often.
+
+| Point | Cases | d1-2b | Worst | qwen3-4b-decisions-2, with its corrections | Worst |
+|---|---|---|---|---|---|
+| `turn_judge`, reaction | 88 | 94% | corrected, 41 of 44 | 93% | accepted, 41 of 44 |
+| `correction_classifier`, clear words | 79 | 97% | no correction, 37 of 39 | 91% | no correction, 35 of 39 |
+| `correction_classifier`, kinds Dawid set | 23 | 74% | no correction, 7 of 10 | 74% | no correction, 5 of 10 |
+| `probe_session` | 29 | 97% | real session, 14 of 15 | 86% | real session, 11 of 15 |
+| `prod_detect` | 29 | 93% | not a nudge, 13 of 15 | 79% | nudge, 8 of 14 |
+| `mail_reply_link` | 40 | 60% | | 52% | |
+| `leaf_judge` | 20 | 60% | met, 3 of 10 | 70% | met, 6 of 10 |
+| `fleet_stop_check` | 20 | 65% | may not stop, 5 of 10 | 60% | may not stop, 3 of 10 |
+| `change_author` | 78 | 42 right, 1 wrong name, 35 left open | | 52 right, 6 wrong names, 20 left open | |
+
+- The wording and the cut-offs of `turn_judge` and `correction_classifier` were chosen with `d1-2b` on labels of the same kind. That favours it in these rows.
+- `mail_reply_link`: always taking the newest message is right in 298 of 362 labelled replies, more often than either model.
+- `change_author`: the cut-off of 0.5 also holds on 195 labels from git, where `d1-2b` gave 97 right names and 3 wrong ones and left 95 open.
+
+Every other point only has labels written by Claude, and their wordings were chosen with such labels as well. There a figure shows agreement with Claude and nothing more. `lesson_supply`'s question whether a lesson fits is the largest of them: on 290 cases `d1-2b` agrees in 67%, `qwen3-4b-decisions-2` in 80% with its correction and in 86% without, and always saying no would agree in 70%. The [whole table](https://github.com/temet-ai/mike/issues/1067) is on #1067.
 
 **Where the time of a call went** is in `usage.parts_ms` of its record. The parts add up to `latency_ms`:
 
@@ -224,7 +252,7 @@ A changed setting reaches every machine within a second. In between, a call that
 |---|---|
 | `turn` | Waiting for the one background call that may run at a time |
 | `mike` | Building the text and reading the reply |
-| `between` | The network and the server. With `/v1/systemone` it includes the reading, which the server times in its journal only |
+| `between` | The network and the server. With `/v1/systemone` it includes the reading; the server's journal has the start, the end and the number of tokens of each request |
 | `read`, `write` | Reading the text and writing the answer, as `/v1/chat/completions` reports them |
 | `unanswered` | A request that was still open when the time was up |
 
@@ -234,7 +262,7 @@ A decision that holds something back leaves no outcome, so nobody learns when it
 
 | Point | What it holds | Share | Why |
 |---|---|---|---|
-| `lesson_supply` | a lesson | 5% | Jev held 715 lessons and kept 719 in the week to 25 Dec 2026, so about 36 more lessons a week go out. A month gives about 150 scored holds, which puts the right-rate within 6 points. A wrong one costs a few lines in one prompt |
+| `lesson_supply` | a lesson | 5% | Jev held 715 lessons and kept 719 in the week to 25 Dec 2026, so about 36 more lessons a week go out. A month gives about 150 scored holds, which puts the right-rate within 6 points. A wrong one costs a few lines in one prompt. The draw is wider in sessions that a program runs, see below |
 | `thread_pick` | a work thread's card | none | About 7 calls a week. No share under a half would score the holds within months |
 | `fleet_wake_check` | a wake for a seat that has mail | none | It wakes a working seat for nothing, and the mail reaches the seat on its next turn in any case. The point has no records in the last 30 days |
 | `fleet_stop_check` | a seat's stop, once | none | A stop let through ends a task with work undone. Its push-backs already get a label from what the seat did next (`next_stop_facts`) |
@@ -244,9 +272,11 @@ A decision that holds something back leaves no outcome, so nobody learns when it
 
 **How lesson supply does it** (`crates/mike-lessons/src/reminders/supply_floor/let_through.rs`):
 
-- `decision_labels.let_through_percent` sets the share. The draw depends on the session, its context and the lesson, so a lesson has one outcome per context: one that was let through can go out again there once its ten prompts are over.
+- `decision_labels.let_through_percent` sets the share, and `decision_labels.let_through_percent_programs` the share in sessions that a program runs: a fleet's seats, temet-work and mike's own jobs. A session started with `mike spawn` or in TemeT counts as a person's, because Dawid works in those himself. The draw depends on the session, its context and the lesson, so a lesson has one outcome per context: one that was let through can go out again there once its ten prompts are over.
 - It applies to the lessons a client asks for with a prompt, which is all but one or two calls a week. Lessons from a recall and an agent's own lessons are not recorded as supplies, so they could not be scored.
-- A lesson tied to a situation is let through only when the decision model says its situation has come up.
+- In a person's session, a lesson tied to a situation is let through only when the decision model says its situation has come up. In a program's session every held lesson can be picked. Without that, most holds could never be scored: from 25 December 2026, 20:46 UTC to 26 December, 12:15 UTC there were 459 holds, 94 could be drawn, and 2 were.
+- A print session gets no verdict, so its holds cannot be scored. It keeps the narrower draw.
+- A topic line is never let through. Its lesson was not given, so nothing would say whether the hold was right.
 - The record keeps the model's answer in `hold`, and adds `let_through` and `let_through_chance`. The supply gets that chance in `memory.supplied_items.chance`, which is 1 for every other lesson.
 - The supply verdict says whether the session used it. claude/sonnet gives that verdict, not the model that held the lesson. A verdict of Jev's or of our own model is left out of the right-rate below.
 - A supply of this kind does not count towards retiring the lesson (`lessons/retire_by_outcome.sql`): the session got the lesson as an experiment.

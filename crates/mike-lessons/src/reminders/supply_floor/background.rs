@@ -32,6 +32,7 @@ struct OwnedLesson {
     kind: String,
     text: String,
     situational: bool,
+    topic_line: bool,
 }
 
 impl From<&Candidate<'_>> for OwnedLesson {
@@ -41,6 +42,7 @@ impl From<&Candidate<'_>> for OwnedLesson {
             kind: lesson.kind.to_owned(),
             text: lesson.text.to_owned(),
             situational: lesson.situational,
+            topic_line: lesson.topic_line,
         }
     }
 }
@@ -52,6 +54,7 @@ impl OwnedLesson {
             kind: &self.kind,
             text: &self.text,
             situational: self.situational,
+            topic_line: self.topic_line,
         }
     }
 }
@@ -125,7 +128,7 @@ pub(super) fn schedule(
 mod background_tests;
 
 #[cfg(test)]
-pub(super) async fn wait_for(session: &str, context: i64) {
+pub async fn wait_for(session: &str, context: i64) {
     loop {
         let notified = FINISHED.notified();
         tokio::pin!(notified);

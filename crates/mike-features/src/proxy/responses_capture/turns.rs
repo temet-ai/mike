@@ -249,6 +249,13 @@ pub(super) fn header_pairs(headers: &Value) -> Vec<(String, String)> {
     serde_json::from_value(headers.clone()).unwrap_or_default()
 }
 
+pub(super) fn user_agent(record: &ExchangeRecord) -> Option<String> {
+    header_pairs(&record.request_headers)
+        .into_iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case("user-agent"))
+        .map(|(_, value)| value)
+}
+
 fn status(record: &ExchangeRecord, finished: &Finished) -> RequestStatus {
     let refused = record.response_status.filter(|status| *status >= 400);
     let error = finished

@@ -3,11 +3,12 @@ use wiremock::matchers::{body_string_contains, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::supply_calls_tests::{PROJECT_ID, ask, interactive, judged_by, route_on, snapshot};
-use super::{ForPromptRequest, above_floor};
+use super::{ForPromptRequest, Offered, above_floor};
 use crate::lesson_delivery::DeliveredLesson;
 use crate::lesson_delivery::prompt_context::PromptContext;
 use crate::llm::decisions::typed_stub;
 use crate::reminders::supply_floor::POINT;
+use crate::reminders::supply_floor::let_through::Share;
 use crate::reminders::supply_floor::rows_tests::reply_with_situations;
 use crate::state::AppState;
 use crate::store::persistence::supplied_items::tests::Fixture;
@@ -70,16 +71,20 @@ async fn kept(state: &AppState, f: &Fixture, prompt: &str) -> anyhow::Result<Vec
     let chosen = lessons
         .for_project(Some(PROJECT_ID))
         .iter()
-        .map(|lesson| DeliveredLesson {
-            id: lesson.id,
-            kind: lesson.kind.clone(),
-            text: lesson.text.clone(),
-            revision: String::new(),
-            rev: 1,
-            situational: lesson.situational,
+        .map(|lesson| {
+            Offered::Lesson(DeliveredLesson {
+                id: lesson.id,
+                kind: lesson.kind.clone(),
+                text: lesson.text.clone(),
+                revision: String::new(),
+                rev: 1,
+                situational: lesson.situational,
+            })
         })
         .collect();
-    let kept = above_floor(state, &request, PromptContext::default(), chosen).await;
+    let earlier = (PromptContext::default(), Share::default());
+    let kept = above_floor(state, &request, earlier, chosen).await;
+    let (kept, _) = Offered::sorted(kept);
     Ok(kept.rows.iter().map(|lesson| lesson.id).collect())
 }
 

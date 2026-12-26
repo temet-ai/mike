@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use crate::extract::request::TurnOrigin;
 use crate::lesson_cache::{Ask, SessionAudience};
 use crate::lesson_delivery::candidates::{CandidateAsk, ClientHeld, LeaveOut, candidates};
@@ -76,6 +78,15 @@ fn proxy_candidates<'a>(
     })
 }
 
+fn without_newer_beside<'a>(
+    snapshot: &LessonSnapshot,
+    mut kept: Vec<&'a InjectableLesson>,
+) -> Vec<&'a InjectableLesson> {
+    let sent: HashSet<i64> = kept.iter().map(|lesson| lesson.id).collect();
+    kept.retain(|lesson| !snapshot.repeats_one_of(lesson.id, &sent));
+    kept
+}
+
 pub async fn apply_session_lessons_counted(
     req: SessionLessonsRequest<'_>,
     captured_prompts: &[String],
@@ -117,7 +128,7 @@ pub async fn apply_session_lessons_counted(
         recall_injector_enabled,
         floor.is_some(),
     );
-    let selection = snapshot.relevance.select_counted(
+    let selection = snapshot.relevance.select_distinct(
         &candidates,
         Ask {
             session: session_id,
@@ -126,6 +137,7 @@ pub async fn apply_session_lessons_counted(
             audience,
             topic_only: recall_injector_enabled.then(|| snapshot.topic_withheld.as_ref()),
         },
+        &snapshot.repeats,
     );
     tally.ranked(&selection);
     let selected = selection.chosen;
@@ -139,7 +151,9 @@ pub async fn apply_session_lessons_counted(
     };
     let kept = keep_for_prompt(floor, context, selected, |lesson| Candidate::from(*lesson)).await;
     tally.jev_kept(asked, &kept);
-    let all_lessons = kept.rows;
+    let sent = kept.rows.len();
+    let all_lessons = without_newer_beside(snapshot, kept.rows);
+    tally.held_since(sent - all_lessons.len());
     let reminder_text = build_session_lesson_reminder_text(
         session_id,
         &all_lessons,

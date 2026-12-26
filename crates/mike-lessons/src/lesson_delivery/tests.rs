@@ -298,13 +298,7 @@ fn relevant_installed_procedure_is_offered_without_claiming_content_delivery() -
             ("CSS animation timing", Some("motion"), true),
         ],
     );
-    let topics = catalog_for_prompt(
-        &snapshot,
-        "s1",
-        Some(1),
-        "review database migration",
-        crate::lesson_cache::SessionAudience::Operator,
-    );
+    let topics = super::topic_holdings_tests::catalog(&snapshot, "s1", "review database migration");
     assert_eq!(
         topics,
         ["database-migrations — seen before: database migration rollout · lesson 1"]
@@ -319,14 +313,7 @@ fn a_prompt_matching_no_topic_names_none() {
         vec![("CSS animation timing", Some("motion"), true)],
     );
     assert!(
-        catalog_for_prompt(
-            &snapshot,
-            "s1",
-            Some(1),
-            "rename the config field",
-            crate::lesson_cache::SessionAudience::Operator
-        )
-        .is_empty()
+        super::topic_holdings_tests::catalog(&snapshot, "s1", "rename the config field").is_empty()
     );
 }
 

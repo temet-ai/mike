@@ -71,9 +71,16 @@ pub fn client_from_user_agent(ua: &str) -> Option<(String, String)> {
 }
 
 fn codex_agent(ua: &str) -> Option<(&str, &str)> {
-    ua.trim()
-        .split_once('/')
-        .filter(|(program, _)| program.to_ascii_lowercase().starts_with(CODEX_CLIENT))
+    ua.trim().split_once('/').filter(|(program, rest)| {
+        program.to_ascii_lowercase().starts_with(CODEX_CLIENT) || embeds_codex(program, rest)
+    })
+}
+
+fn embeds_codex(program: &str, rest: &str) -> bool {
+    rest.strip_suffix(')')
+        .and_then(|rest| rest.rsplit_once('('))
+        .and_then(|(_, client)| client.split_once("; "))
+        .is_some_and(|(name, _)| name == program)
 }
 
 fn agent_items(ua: &str) -> Option<impl Iterator<Item = &str>> {

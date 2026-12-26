@@ -103,6 +103,10 @@ pub async fn read_input(
     let mut ids: Vec<i64> = verdicts.iter().map(|v| v.lesson_id).collect();
     ids.sort_unstable();
     ids.dedup();
+    let repeats = store::repeats_of(&mut *conn, &ids).await?;
+    ids.extend(repeats.iter().flat_map(|(older, newer)| [older, newer]));
+    ids.sort_unstable();
+    ids.dedup();
     let lessons = store::lessons(&mut *conn, work, &ids).await?;
     Ok(Input {
         project: store::project_name(&mut *conn, work.project_id).await?,
@@ -112,6 +116,7 @@ pub async fn read_input(
         material: Material {
             verdicts,
             lessons: lessons.into_iter().map(|l| (l.id, l)).collect(),
+            repeats,
         },
         questions: store::asked(&mut *conn, work.id).await?,
         carried: store::carried(&mut *conn, work.id).await?,
@@ -198,9 +203,10 @@ impl Desk<'_> {
                 }),
                 Err(error) => {
                     tracing::warn!(lesson_id = rewording.lesson.id, %error, "project_review: a reworded lesson was not embedded; it is watched instead");
-                    let watched = entry(&rewording.lesson, Decision::Watch, &rewording.evidence)
-                        .noted("not reworded: the embedder did not answer");
-                    decided.entries.push(watched);
+                    decided.entries.extend(rewording.lessons().map(|lesson| {
+                        entry(lesson, Decision::Watch, &rewording.evidence)
+                            .noted("not reworded: the embedder did not answer")
+                    }));
                 }
             }
         }

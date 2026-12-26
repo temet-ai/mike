@@ -8,6 +8,7 @@ use mike_codex::injection::{InjectionOutcome, Insert, RequestInfo, RequestInspec
 
 use super::ResponsesState;
 use super::record::ExchangeRecord;
+use crate::extract::headers::PROMPT_ASSISTANT_CODEX_AGENT;
 
 #[derive(Debug)]
 pub(super) struct PendingInjection {
@@ -31,6 +32,9 @@ pub(super) async fn prepare(
     let Some(host) = &state.host else {
         return Ok(());
     };
+    if is_mikes_own_assistant(record) {
+        return Ok(());
+    }
     let Some(session) = eligible_session(record).map(|id| id.to_string()) else {
         return Ok(());
     };
@@ -73,6 +77,11 @@ async fn write_context(
             Ok(())
         }
     }
+}
+
+fn is_mikes_own_assistant(record: &ExchangeRecord) -> bool {
+    super::turns::user_agent(record)
+        .is_some_and(|agent| agent.starts_with(PROMPT_ASSISTANT_CODEX_AGENT))
 }
 
 pub(super) fn eligible_session(record: &ExchangeRecord) -> Option<uuid::Uuid> {

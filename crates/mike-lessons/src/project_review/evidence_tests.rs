@@ -16,6 +16,7 @@ fn lesson(id: i64, judged: i64, last: Option<(Decision, i64)>) -> Lesson {
         counts: counts(judged),
         rewordings: 0,
         in_rules_file: false,
+        reach: "any".to_owned(),
         replaces: None,
         last: last.map(|(decision, then)| LessonEntry {
             id,
@@ -25,6 +26,7 @@ fn lesson(id: i64, judged: i64, last: Option<(Decision, i64)>) -> Lesson {
             counts: counts(then),
             evidence: Vec::new(),
             replacement: None,
+            joined_with: None,
             note: None,
             prompt_only: false,
         }),
@@ -97,6 +99,7 @@ fn a_batch_is_cut_where_the_room_ends_and_one_verdict_always_fits() {
     let mut material = Material {
         verdicts: vec![big],
         lessons: HashMap::from([(1, first), (2, lesson(2, 9, None))]),
+        repeats: Vec::new(),
     };
     material
         .verdicts
@@ -120,6 +123,7 @@ fn a_verdict_that_was_judged_again_is_marked_and_the_telling_rationales_are_show
             .chain([again])
             .collect(),
         lessons: HashMap::from([(1, lesson(1, 5, None))]),
+        repeats: Vec::new(),
     };
     let text = material.batch(5_000).text;
     assert!(text.contains("came_back 5; not_applicable 1 2 3 4; judged again 5"));
@@ -184,4 +188,27 @@ fn rules_file_lesson_may_leave_the_file_after_any_number_of_rewordings() {
     assert_eq!(weak.may_leave_rules_file(), Ok(()));
     weak.source = "operator".to_owned();
     assert!(weak.may_leave_rules_file().is_err());
+}
+
+#[test]
+fn a_known_repeat_is_shown_with_its_text_and_whether_it_may_be_joined() {
+    let mut material = Material {
+        verdicts: vec![verdict(1, 1, "ignored")],
+        lessons: HashMap::from([(1, lesson(1, 5, None)), (2, lesson(2, 4, None))]),
+        repeats: vec![(1, 2)],
+    };
+    let line = "States the same rule as L2 (used in 0 of 4 sessions; may be joined): Text of 2.";
+    assert!(material.batch(5_000).text.contains(line));
+    if let Some(other) = material.lessons.get_mut(&2) {
+        other.source = "operator".to_owned();
+    }
+    let text = material.batch(5_000).text;
+    assert!(
+        text.contains("may not be joined: L2: the operator wrote it"),
+        "{text}"
+    );
+    if let Some(other) = material.lessons.get_mut(&2) {
+        other.active = false;
+    }
+    assert!(!material.batch(5_000).text.contains("States the same rule"));
 }

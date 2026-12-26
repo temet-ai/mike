@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "-- Two lessons in use that state the same rule: the older one, and the newer one that is sent in its place.\n-- By id: a rewritten lesson keeps the date of the text it replaced.\nSELECT least(a.id, b.id) AS \"older!\", greatest(a.id, b.id) AS \"newer!\"\n  FROM memory.lesson_relations r\n  JOIN memory.lesson_relation_kinds k ON k.id = r.kind_id AND k.code IN ('refines', 'recurs')\n  JOIN memory.lesson_relation_statuses s ON s.id = r.status_id AND s.code <> 'contested'\n  JOIN memory.lessons a ON a.id = r.from_lesson_id\n  JOIN memory.lessons b ON b.id = r.to_lesson_id\n WHERE (r.evidence_json ->> 'jev_probability')::float8 >= $1\n   AND a.archived_at IS NULL AND a.retired_at IS NULL\n   AND b.archived_at IS NULL AND b.retired_at IS NULL\n   AND ($2::bigint[] IS NULL OR a.id = ANY($2) OR b.id = ANY($2))\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "older!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "newer!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Float8",
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "ff9c657495c49cc4012e37af960717df3617ea5acdb8f6f872570c7d9b2e0dbe"
+}

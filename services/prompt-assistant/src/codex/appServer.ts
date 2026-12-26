@@ -16,6 +16,14 @@ export interface CodexAccountStatus {
 	error: string | null;
 }
 
+/**
+ * Codex sessions of this account go through mike by `openai_base_url` in Codex's own config. An
+ * empty value makes Codex use OpenAI's address again, for this process only.
+ */
+export function appServerArgs(capture: boolean): string[] {
+	return capture ? ['app-server'] : ['app-server', '-c', 'openai_base_url=""'];
+}
+
 export class CodexAppServer {
 	private child: ChildProcessWithoutNullStreams;
 	private nextId = 1;
@@ -50,8 +58,8 @@ export class CodexAppServer {
 		});
 	}
 
-	static async start(): Promise<CodexAppServer> {
-		const child = spawn('codex', ['app-server'], {
+	static async start(capture = true): Promise<CodexAppServer> {
+		const child = spawn('codex', appServerArgs(capture), {
 			stdio: ['pipe', 'pipe', 'pipe']
 		});
 		const server = new CodexAppServer(child);

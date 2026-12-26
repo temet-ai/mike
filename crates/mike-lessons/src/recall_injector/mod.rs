@@ -203,6 +203,7 @@ fn row_candidate(row: &LessonRow) -> Candidate<'_> {
         kind: &row.kind,
         text: &row.text,
         situational: false,
+        topic_line: false,
     }
 }
 
