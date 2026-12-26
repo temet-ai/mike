@@ -10,7 +10,7 @@ Every call is recorded, with the question, the answer, how long it took and what
 
 ## The switch
 
-The **Decisions** switch in the Decisions section turns the whole layer on or off. It applies to the next decision with no restart. With the switch off, no decision point calls the decision model, whatever its own mode says.
+The **Enabled** switch in the Decisions section turns the whole layer on or off. It applies to the next decision with no restart. With the switch off, no decision point calls the decision model, whatever its own mode says.
 
 The setting **Points Jev answers** says which model answers a point: mike's own model, which needs no key, or Jev, an outside model on OpenRouter. When Jev answers every point, the layer is also off without an OpenRouter key. Where mike shows **off: no OpenRouter key**, add a key under **Settings**, then **Integrations**. Where it shows **off: the decisions toggle is off**, turn the switch on. The two reasons look alike in the lists but are fixed in different places.
 

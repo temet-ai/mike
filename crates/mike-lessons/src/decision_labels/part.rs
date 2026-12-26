@@ -34,7 +34,7 @@ impl PartSettings for LabelSettings {
                 10,
                 0..=MOST_PER_DAY,
                 "Second answers per point and day",
-                "How many of the decision model's answers a day, at each decision point whose answers nothing else checks, the lesson judge's Claude model answers again from the same stored facts. Its answer is the label it is scored on. One is asked an hour at each point, so 24 is the most a day. 0 asks none. It works only while the decisions toggle is on.",
+                "How many of the decision model's answers a day, at each decision point whose answers nothing else checks, the lesson judge's Claude model answers again from the same stored facts. Claude's answer is the label the decision model is scored on. One is asked an hour at each point, so 24 is the most a day. 0 asks none. It works only while the decisions toggle is on.",
             ),
             let_through_percent: from.int(
                 "decision_labels.let_through_percent",

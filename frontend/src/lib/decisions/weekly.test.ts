@@ -75,10 +75,10 @@ describe('detailLines', () => {
 		expect(linesOf('turn_judge').map((l) => l.label)).toEqual([
 			'Calls',
 			'Median time',
-			'Right when the model was unsure',
+			'Right when the judge was unsure',
 			'Labels by Claude',
 			'Right on corrections',
-			'Right on corrections, model unsure',
+			'Right on corrections, judge unsure',
 			'Answers by the local model',
 			'Median time of the local model',
 			'Turns decided by the local model'

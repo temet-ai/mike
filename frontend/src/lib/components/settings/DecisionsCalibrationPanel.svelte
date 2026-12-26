@@ -143,7 +143,7 @@
 				</span>
 				{#if spend.reached}
 					<span class="dcp-spend__reached" role="status">
-						Daily ceiling reached: every point is off until 02:00 SAST.
+						Daily ceiling reached: Jev's points are off until 02:00 SAST.
 					</span>
 				{/if}
 			{/if}

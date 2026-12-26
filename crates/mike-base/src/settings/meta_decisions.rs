@@ -308,7 +308,7 @@ fn fixed_entries() -> Vec<SettingMeta> {
             ..base(
                 HOURLY_KEY,
                 "Decisions per hour",
-                "The hourly ceiling of the decisions limiter.",
+                "The most calls the points Jev answers may make in an hour; past it such a point behaves as if decisions were off.",
             )
         },
         SettingMeta {
@@ -327,7 +327,7 @@ fn fixed_entries() -> Vec<SettingMeta> {
             max_len: Some(120),
             ..base(
                 MODEL_KEY,
-                "Decisions model",
+                "Jev model",
                 "The Jev model, on OpenRouter's Decisions endpoint. It is asked at the points named in decisions.jev_points, and at none while that says none.",
             )
         },

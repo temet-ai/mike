@@ -160,9 +160,7 @@
 		label="Decisions"
 		tone={decisions.on ? 'ok' : 'info'}
 		status={decisions.status}
-		detail={decisions.on
-			? `Answers narrow questions at mike's decision points: ${decisions.model} on OpenRouter at the points Jev answers, mike's own model at the others. Neither uses a tier.`
-			: `Would use ${decisions.model} on OpenRouter at the points Jev answers, and mike's own model at the others. Neither uses a tier.`}
+		detail={`${decisions.model} on OpenRouter at the points Jev answers, mike's own model at the others. Neither uses a tier.`}
 	/>
 
 	{#if jobs.length === 0}
