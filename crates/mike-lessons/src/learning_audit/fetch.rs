@@ -66,7 +66,9 @@ async fn fetch_rows(
     }
 }
 
-async fn run_spec(pool: &PgPool, spec: &Spec, window: &Window) -> Result<Vec<Value>, sqlx::Error> {
+pub(super) async fn read_only(
+    pool: &PgPool,
+) -> Result<sqlx::Transaction<'static, sqlx::Postgres>, sqlx::Error> {
     let mut tx = pool.begin().await?;
     sqlx::query("SET TRANSACTION READ ONLY")
         .execute(&mut *tx)
@@ -78,6 +80,11 @@ async fn run_spec(pool: &PgPool, spec: &Spec, window: &Window) -> Result<Vec<Val
     .bind(LOCK_TIMEOUT_MS)
     .execute(&mut *tx)
     .await?;
+    Ok(tx)
+}
+
+async fn run_spec(pool: &PgPool, spec: &Spec, window: &Window) -> Result<Vec<Value>, sqlx::Error> {
+    let mut tx = read_only(pool).await?;
     let rows = fetch_rows(&mut tx, spec, window).await?;
     tx.rollback().await?;
     Ok(rows)

@@ -244,6 +244,7 @@ fn request<'a>(snapshot: &'a LessonSnapshot, held: &'a [i64]) -> PromptLessons<'
         session_id: "s1",
         project_id: Some(1),
         prompt: "run make fmt, name the toggle and push the branch",
+        now: worked_example::Now::default(),
         held,
         held_versions: None,
         held_tags: &[],

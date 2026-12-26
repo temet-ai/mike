@@ -35,6 +35,7 @@ fn given_at_most(limit: usize, snapshot: &LessonSnapshot, session: &str) -> Vec<
         session_id: session,
         project_id: Some(PROJECT),
         prompt: "merge without waiting for release builds",
+        now: crate::lesson_delivery::worked_example::Now::default(),
         held: &[],
         held_versions: None,
         held_tags: &[],

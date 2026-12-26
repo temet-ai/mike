@@ -30,6 +30,8 @@ mod relevance_situation_tests;
 #[path = "relevance_use_tests.rs"]
 mod relevance_use_tests;
 
+pub const MOST_BYTES: usize = 6000;
+
 const QUERY_CAPACITY: usize = 128;
 const EMBEDS_PER_PASS: usize = 8;
 const MAX_QUERY_BYTES: usize = 8192;
@@ -377,7 +379,7 @@ fn newest_of_each_rule<'a>(likely: &[Placed<'a>], repeats: &Repeats) -> Vec<Plac
 }
 
 fn within_budget<'a>(placed: &[Placed<'a>], limit: usize) -> Vec<Placed<'a>> {
-    let mut remaining = 6000usize;
+    let mut remaining = MOST_BYTES;
     placed
         .iter()
         .copied()

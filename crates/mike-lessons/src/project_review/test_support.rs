@@ -1,9 +1,12 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Mutex, PoisonError};
 
+use chrono::DateTime;
 use uuid::Uuid;
 
-use super::assessment::Decision;
+use super::assessment::{Counts, Decision};
+use super::evidence::Verdict;
+use super::lesson::{Author, Lesson};
 use super::prompt::{Answer, LessonAnswer};
 use super::review::{Desk, Outcome, Reviewer, Unanswered};
 use crate::analysis::{EmbeddingConfig, EmbeddingService};
@@ -32,8 +35,9 @@ const JUDGE: &str = "WITH n AS (
     RETURNING id, session_id
 ), i AS (
     INSERT INTO memory.supplied_items (session_id, request_id, item_kind, lesson_id, route, item_text)
-    SELECT r.session_id, r.id, 'lesson', n.lesson, 'proxy', 'given'
-      FROM r JOIN s ON s.id = r.session_id JOIN n ON n.session = s.session_uuid RETURNING id
+    SELECT r.session_id, r.id, 'lesson', n.lesson, 'proxy', l.text
+      FROM r JOIN s ON s.id = r.session_id JOIN n ON n.session = s.session_uuid
+      JOIN memory.lessons l ON l.id = n.lesson RETURNING id
 )
 INSERT INTO memory.supplied_item_verdicts
        (supplied_item_id, verdict, rationale, model, input_text, judged_at)
@@ -101,6 +105,10 @@ pub fn verdicts_in(user: &str) -> BTreeMap<i64, usize> {
             continue;
         }
         let listed = line.split("judged again").next().unwrap_or_default();
+        let listed = listed
+            .split("on an earlier text")
+            .next()
+            .unwrap_or_default();
         let listed = listed.split_once(':').map_or("", |(_, ids)| ids);
         for id in listed
             .split([' ', ';'])
@@ -132,6 +140,48 @@ pub fn decide_all(user: &str, with: Decision) -> Answer {
             .map(|lesson| decision(lesson, with))
             .collect(),
         ..Answer::default()
+    }
+}
+
+pub fn generated(id: i64, counts: Counts) -> Lesson {
+    Lesson {
+        id,
+        revision: 1,
+        text: format!("Text of {id}."),
+        author: Author::Generated,
+        worked_example: false,
+        active: true,
+        own: true,
+        counts,
+        disputed: 0,
+        rewordings: 0,
+        in_rules_file: false,
+        reach: "any".to_owned(),
+        replaces: None,
+        last: None,
+    }
+}
+
+pub fn verdict(item_id: i64, lesson_id: i64, label: &str) -> Verdict {
+    Verdict {
+        item_id,
+        judged_at: DateTime::UNIX_EPOCH,
+        lesson_id,
+        label: label.to_owned(),
+        rationale: format!("why {item_id}"),
+        quote: String::new(),
+        disputes: false,
+        of_current_text: true,
+        revised: false,
+        waiting: 0,
+    }
+}
+
+pub fn dispute(item_id: i64, lesson_id: i64) -> Verdict {
+    Verdict {
+        quote: format!("words {item_id}"),
+        disputes: true,
+        ..verdict(item_id, lesson_id, "came_back")
     }
 }
 

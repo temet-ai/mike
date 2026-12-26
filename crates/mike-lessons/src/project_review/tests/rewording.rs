@@ -62,13 +62,7 @@ async fn a_rewording_is_served_and_followed_up() -> anyhow::Result<()> {
     let weak = w.lesson(project, "Build indexes concurrently.").await?;
     let operators = w.lesson(project, "The operator's own words.").await?;
     let thrice = already_reworded_twice(&w, project).await?;
-    sqlx::query(
-        "UPDATE memory.lessons l SET source_id = (SELECT id FROM memory.lesson_sources WHERE code = 'operator')
-          WHERE l.id = $1",
-    )
-    .bind(operators)
-    .execute(w.persist.pool())
-    .await?;
+    w.approved_by_the_operator(operators).await?;
     sqlx::query(
         "UPDATE memory.lessons SET placement_id = 4, placed_at = now(), placement_reason = 'a fact'
           WHERE id = $1",

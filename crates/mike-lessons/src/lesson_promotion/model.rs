@@ -1,5 +1,9 @@
+use std::collections::BTreeSet;
+
 use serde::Deserialize;
 use uuid::Uuid;
+
+use crate::lesson_delivery::worked_example::is_worked_example;
 
 pub const MARKER: &str = "<!-- mike-learning-generated:v1 -->";
 pub const STANDING_FILE: &str = ".claude/rules/mike-lessons.md";
@@ -24,6 +28,19 @@ pub struct LessonRow {
     pub revision: i32,
     pub audience: Option<String>,
     pub prompt_only: bool,
+}
+
+impl LessonRow {
+    pub(super) fn is_worked_example(&self) -> bool {
+        self.source == "worked_example" || is_worked_example(self.topic.as_deref())
+    }
+
+    pub(super) fn attributed(mut self, generated: &BTreeSet<i64>) -> Self {
+        if self.source == "operator" && generated.contains(&self.id) {
+            self.source = "session".to_owned();
+        }
+        self
+    }
 }
 
 #[derive(Debug, Clone)]

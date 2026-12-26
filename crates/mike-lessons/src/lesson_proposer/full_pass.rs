@@ -3,12 +3,14 @@ use serde_json::Value;
 
 use super::skill_author::AuthorPassReport;
 use super::skill_eval::EvalPassReport;
+use super::techniques::{self, TechniqueReport};
 use super::topics::TopicPassReport;
 use super::{ProposerDeps, ProposerReport, run_aggregate, skill_author, skill_eval, topics};
 
 #[derive(Debug, Default, Clone, PartialEq, Serialize)]
 pub struct FullPass {
     pub proposer: ProposerReport,
+    pub techniques: TechniqueReport,
     pub topics: TopicPassReport,
     pub skill_author: AuthorPassReport,
     pub skill_eval: EvalPassReport,
@@ -74,6 +76,7 @@ async fn manual_correction(
 pub(crate) async fn periodic(deps: &ProposerDeps<'_>) -> FullPass {
     let prompts = &deps.settings.prompts;
     let proposer = run_aggregate(deps, false).await;
+    let techniques = techniques::run_pass(deps).await;
     let (persist, llm, decisions) = (deps.persist, deps.llm, deps.decisions);
     let topics = topics::run_pass(persist, llm, decisions, &prompts.topic, topics::BATCH).await;
     let skill_author = skill_author::run_pass(persist, llm, &prompts.skill_author).await;
@@ -81,6 +84,7 @@ pub(crate) async fn periodic(deps: &ProposerDeps<'_>) -> FullPass {
     let skill_eval = skill_eval::run_pass_with(persist, llm, calls).await;
     FullPass {
         proposer,
+        techniques,
         topics,
         skill_author,
         skill_eval,

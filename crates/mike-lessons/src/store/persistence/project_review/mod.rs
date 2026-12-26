@@ -6,9 +6,11 @@ use sqlx::{FromRow, PgConnection};
 use super::PersistError;
 use super::lessons_repo::LessonsDb;
 use super::project_work::Claim;
+use crate::lesson_promotion::STANDING_FILE;
 use crate::project_review::assessment::{Assessment, Counts, Finding, Key, LessonEntry};
 use crate::project_review::carries::Carried;
-use crate::project_review::evidence::{InstructionFile, Lesson, Replaced, Verdict};
+use crate::project_review::evidence::{InstructionFile, Verdict};
+use crate::project_review::lesson::{Author, Lesson, Replaced};
 use crate::project_review::questions::OpenQuestion;
 use crate::scoped_work::Executor;
 
@@ -19,7 +21,7 @@ pub use merge::carry_review;
 pub use writes::{
     NewVersion, close_questions, close_unused_questions, drop_exceptions, follow_rewordings,
     give_only_for_prompts, insert_version, lock_lessons, mark_carries_read, mark_questions_shown,
-    open_questions, settle,
+    open_questions, retire_disputed, settle,
 };
 
 pub const MIN_WAITING: i64 = 20;
@@ -53,12 +55,14 @@ struct LessonRow {
     id: i64,
     revision: i32,
     text: String,
-    source: String,
+    author: String,
+    worked_example: bool,
     active: bool,
     own: bool,
     judged: i64,
     used: i64,
     corrected: i64,
+    disputed: i64,
     ignored: i64,
     not_applicable: i64,
     rewordings: i64,
@@ -88,14 +92,22 @@ impl LessonRow {
             id: self.id,
             revision: self.revision,
             text: self.text,
-            source: self.source,
+            author: Author::from_code(&self.author),
+            worked_example: self.worked_example,
             active: self.active,
             own: self.own,
+            disputed: self.disputed,
             rewordings: self.rewordings,
             in_rules_file: self.in_rules_file,
             reach: self.reach,
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, FromRow)]
+pub struct CopyOfLesson {
+    pub lesson_id: i64,
+    pub place: String,
 }
 
 #[derive(Debug, FromRow)]
@@ -104,6 +116,17 @@ struct CarriedRow {
     version: i32,
     findings: Option<Json<Vec<Finding>>>,
     project: String,
+}
+
+pub async fn copies(
+    conn: &mut PgConnection,
+    ids: &[i64],
+) -> Result<Vec<CopyOfLesson>, PersistError> {
+    Ok(sqlx::query_as(include_str!("copies.sql"))
+        .bind(ids)
+        .bind(STANDING_FILE)
+        .fetch_all(conn)
+        .await?)
 }
 
 pub async fn last_version(

@@ -2,6 +2,7 @@ pub mod finish_checks;
 pub mod interjections;
 pub mod queue;
 pub mod source;
+pub mod worked_examples;
 
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};

@@ -1,92 +1,15 @@
 use super::*;
+use crate::project_review::assessment::Counts;
+use crate::project_review::lesson::{Author, Replaced};
+use crate::project_review::test_support::{dispute, generated, verdict};
 
-fn lesson(id: i64, judged: i64, last: Option<(Decision, i64)>) -> Lesson {
-    let counts = |judged| Counts {
-        judged,
-        not_applicable: judged,
-        ..Counts::default()
-    };
-    Lesson {
-        id,
-        revision: 1,
-        text: format!("Text of {id}."),
-        source: "harvester".to_owned(),
-        active: true,
-        own: true,
-        counts: counts(judged),
-        rewordings: 0,
-        in_rules_file: false,
-        reach: "any".to_owned(),
-        replaces: None,
-        last: last.map(|(decision, then)| LessonEntry {
-            id,
-            revision: 1,
-            version: 3,
-            decision,
-            counts: counts(then),
-            evidence: Vec::new(),
-            replacement: None,
-            joined_with: None,
-            note: None,
-            prompt_only: false,
-        }),
-    }
-}
-
-fn verdict(item_id: i64, lesson_id: i64, label: &str) -> Verdict {
-    Verdict {
-        item_id,
-        judged_at: DateTime::UNIX_EPOCH,
-        lesson_id,
-        label: label.to_owned(),
-        rationale: format!("why {item_id}"),
-        revised: false,
-        waiting: 0,
-    }
-}
-
-#[test]
-fn a_kept_lesson_opens_again_when_something_new_is_known() {
-    let quiet = verdict(1, 1, "ignored");
-    let kept = |judged, then| lesson(1, judged, Some((Decision::Keep, then)));
-    assert!(kept(11, 6).settled(&[&quiet]));
-    assert!(!kept(12, 6).settled(&[&quiet]), "twice as many sessions");
-    assert!(!kept(7, 6).settled(&[&verdict(2, 1, "came_back")]));
-    assert!(!kept(7, 6).settled(&[&verdict(2, 1, "corrected_anyway")]));
-    let mut edited = kept(7, 6);
-    edited.revision = 2;
-    assert!(!edited.settled(&[&quiet]));
-    assert!(!lesson(1, 7, Some((Decision::Watch, 6))).settled(&[&quiet]));
-    assert!(!lesson(1, 7, None).settled(&[&quiet]));
-    let mut retired = lesson(1, 7, None);
-    retired.active = false;
-    assert!(retired.settled(&[&quiet]));
-}
-
-#[test]
-fn the_rule_for_a_rewording_needs_ten_sessions_and_at_most_a_tenth_used() {
-    let mut weak = lesson(1, 10, None);
-    weak.counts.used = 1;
-    assert_eq!(weak.may_be_reworded(), Ok(()));
-    weak.counts.used = 2;
-    assert!(weak.may_be_reworded().is_err());
-    assert!(lesson(1, 9, None).may_be_reworded().is_err());
-    for change in [
-        (|l: &mut Lesson| l.own = false) as fn(&mut Lesson),
-        |l| l.source = "operator".to_owned(),
-        |l| l.rewordings = 2,
-        |l| l.active = false,
-        |l| l.in_rules_file = true,
-    ] {
-        let mut other = lesson(1, 30, None);
-        change(&mut other);
-        assert!(other.may_be_reworded().is_err());
-    }
+fn lesson(id: i64, judged: i64) -> Lesson {
+    generated(id, Counts::from([judged, 0, 0, 0, judged]))
 }
 
 #[test]
 fn a_batch_is_cut_where_the_room_ends_and_one_verdict_always_fits() {
-    let mut first = lesson(1, 30, None);
+    let mut first = lesson(1, 30);
     first.text = "t".repeat(5_000);
     first.replaces = Some(Replaced {
         id: 9,
@@ -98,7 +21,7 @@ fn a_batch_is_cut_where_the_room_ends_and_one_verdict_always_fits() {
     big.waiting = 400;
     let mut material = Material {
         verdicts: vec![big],
-        lessons: HashMap::from([(1, first), (2, lesson(2, 9, None))]),
+        lessons: HashMap::from([(1, first), (2, lesson(2, 9))]),
         repeats: Vec::new(),
     };
     material
@@ -122,12 +45,40 @@ fn a_verdict_that_was_judged_again_is_marked_and_the_telling_rationales_are_show
             .map(|id| verdict(id, 1, "not_applicable"))
             .chain([again])
             .collect(),
-        lessons: HashMap::from([(1, lesson(1, 5, None))]),
+        lessons: HashMap::from([(1, lesson(1, 5))]),
         repeats: Vec::new(),
     };
     let text = material.batch(5_000).text;
     assert!(text.contains("came_back 5; not_applicable 1 2 3 4; judged again 5"));
     assert!(text.contains("- 5 came_back: why 5") && !text.contains("why 1"));
+    assert!(!text.contains("Quote:"));
+}
+
+#[test]
+fn a_use_is_shown_beside_the_quotes_of_the_sessions_that_were_corrected_on_it() {
+    let mut on_another_text = verdict(9, 1, "ignored");
+    on_another_text.of_current_text = false;
+    let mut disputed = lesson(1, 12);
+    disputed.disputed = 3;
+    let material = Material {
+        verdicts: (1..=3)
+            .map(|id| dispute(id, 1))
+            .chain((4..=8).map(|id| verdict(id, 1, "used")))
+            .chain([on_another_text])
+            .collect(),
+        lessons: HashMap::from([(1, disputed)]),
+        repeats: Vec::new(),
+    };
+    let batch = material.batch(5_000);
+    let text = &batch.text;
+    assert!(
+        text.contains("followed and then corrected on it 3; may be reworded; may be withdrawn")
+    );
+    assert!(text.contains("came_back 1 2 3; used 4 5 6 7 8; ignored 9; on an earlier text 9"));
+    let shown = |line: &str| text.lines().filter(|l| l.contains(line)).count();
+    assert_eq!((shown("Quote: words"), shown(" used: why 8")), (2, 1));
+    let newest = material.newest_dispute(&batch, 1).map(|v| v.item_id);
+    assert_eq!(newest, Some(3));
 }
 
 #[test]
@@ -177,30 +128,16 @@ fn the_instructions_every_session_reads_are_listed_before_agent_files() {
 }
 
 #[test]
-fn rules_file_lesson_may_leave_the_file_after_any_number_of_rewordings() {
-    let mut weak = lesson(1, 10, None);
-    assert!(
-        weak.may_leave_rules_file().is_err(),
-        "it is not in the file"
-    );
-    weak.in_rules_file = true;
-    weak.rewordings = 5;
-    assert_eq!(weak.may_leave_rules_file(), Ok(()));
-    weak.source = "operator".to_owned();
-    assert!(weak.may_leave_rules_file().is_err());
-}
-
-#[test]
 fn a_known_repeat_is_shown_with_its_text_and_whether_it_may_be_joined() {
     let mut material = Material {
         verdicts: vec![verdict(1, 1, "ignored")],
-        lessons: HashMap::from([(1, lesson(1, 5, None)), (2, lesson(2, 4, None))]),
+        lessons: HashMap::from([(1, lesson(1, 5)), (2, lesson(2, 4))]),
         repeats: vec![(1, 2)],
     };
     let line = "States the same rule as L2 (used in 0 of 4 sessions; may be joined): Text of 2.";
     assert!(material.batch(5_000).text.contains(line));
     if let Some(other) = material.lessons.get_mut(&2) {
-        other.source = "operator".to_owned();
+        other.author = Author::Person;
     }
     let text = material.batch(5_000).text;
     assert!(

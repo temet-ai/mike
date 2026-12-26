@@ -252,7 +252,7 @@ fn a_retired_topic_skill_stays_retired_until_it_gains_a_lesson() -> anyhow::Resu
 }
 
 #[test]
-fn a_skill_with_ten_loads_and_a_corrected_rate_above_base_is_retired() -> anyhow::Result<()> {
+fn a_skill_corrected_clearly_more_often_than_the_project_is_retired() -> anyhow::Result<()> {
     let mut home = Home::new()?;
     let mut first = Case::new(pair());
     first.loads = loaded(DEPLOY);
@@ -260,7 +260,7 @@ fn a_skill_with_ten_loads_and_a_corrected_rate_above_base_is_retired() -> anyhow
     assert!(skill_path(&home, DEPLOY).exists());
     let mut second = Case::new(pair());
     second.loads = loaded(DEPLOY);
-    second.measured = measured(DEPLOY, 12, 8, 4);
+    second.measured = measured(DEPLOY, 22, 20, 10);
     let outcome = home.run(second)?;
     assert_eq!(outcome.settled.harmful, vec![key(DEPLOY)]);
     assert!(outcome.settled.retired.is_empty());
@@ -280,11 +280,63 @@ fn a_skill_with_ten_loads_and_a_corrected_rate_above_base_is_retired() -> anyhow
     assert!(!entry.published);
     let recorded = entry.outcome.clone().unwrap_or_default();
     assert_eq!(recorded["retired_reason"], "corrected_above_base");
-    assert_eq!(recorded["loads"], 12);
-    assert_eq!(recorded["corrected_turns"], 4);
+    assert_eq!(recorded["loads"], 22);
+    assert_eq!(recorded["corrected_turns"], 10);
     assert_eq!(recorded["first_shipped_on"], today().to_string());
     let held = home.run(Case::new(pair()))?;
     assert_eq!(held.plan.held_retired, vec![key(DEPLOY)]);
+    Ok(())
+}
+
+#[test]
+fn a_skill_with_many_loads_and_one_judged_turn_is_kept_and_reported() -> anyhow::Result<()> {
+    let mut home = Home::new()?;
+    let mut first = Case::new(pair());
+    first.loads = loaded(DEPLOY);
+    home.run(first)?;
+    let mut second = Case::new(pair());
+    second.loads = loaded(DEPLOY);
+    second.measured = measured(DEPLOY, 30, 1, 1);
+    let outcome = home.run(second)?;
+    assert!(outcome.settled.harmful.is_empty());
+    assert_eq!(outcome.settled.unproven, vec![key(DEPLOY)]);
+    assert!(skill_path(&home, DEPLOY).exists());
+    Ok(())
+}
+
+#[test]
+fn a_skill_retired_on_one_judged_turn_is_shipped_again() -> anyhow::Result<()> {
+    let mut home = Home::new()?;
+    home.run(Case::new(pair()))?;
+    let outcome = |judged: i32, corrected: i32| {
+        serde_json::json!({
+            "project": project_uuid(), "folder": DEPLOY, "first_shipped_on": "2026-11-01",
+            "window_start": "2026-11-01T00:00:00Z", "window_end": "2026-11-14T00:00:00Z",
+            "loads": 22, "load_sessions": 3, "loaded_turns": 21, "judged_turns": judged,
+            "corrected_turns": corrected, "base_judged_turns": 40, "base_corrected_turns": 8,
+            "retired_at": "2026-11-14T00:00:00Z", "retired_reason": "corrected_above_base",
+        })
+    };
+    for (judged, corrected, ships) in [(20, 10, false), (1, 1, true)] {
+        if let Some(entry) = home.ledger.get_mut(&key(DEPLOY)) {
+            entry.retired_at = Some("2026-11-14".to_owned());
+            entry.retired_reason = Some("corrected_above_base".to_owned());
+            entry.outcome = Some(outcome(judged, corrected));
+        }
+        let run = home.run(Case::new(pair()))?;
+        assert_eq!(run.plan.held_retired.is_empty(), ships);
+        assert_eq!(skill_path(&home, DEPLOY).exists(), ships);
+    }
+    assert!(home.ledger[&key(DEPLOY)].retired_at.is_none());
+    Ok(())
+}
+
+#[test]
+fn worked_examples_alone_make_no_topic_skill() -> anyhow::Result<()> {
+    let mut home = Home::new()?;
+    let outcome = home.run(Case::new(lessons("technique:check-the-receiver", 1..4)))?;
+    assert!(outcome.plan.emitted.is_empty() && outcome.plan.held_for_approval.is_empty());
+    assert!(home.skill_names().is_empty());
     Ok(())
 }
 

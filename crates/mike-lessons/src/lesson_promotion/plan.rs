@@ -8,7 +8,7 @@ use super::checkout::{Eligible, Holds, local_checkout};
 use super::drafts::{
     DraftSets, TopicCandidate, chosen_draft, drafted_references, feeds_topic_skill, keep_reviewed,
 };
-use super::ledger::{Ledger, LedgerEntry, hold};
+use super::ledger::{Ledger, LedgerEntry, hold, retired_without_proof};
 use super::model::{DraftRow, LessonRow, Recipe, skill_key};
 use super::render::{
     lessons_reference, recipe_skill, shared_memory, shared_skill, skill_folder, slug, topic_skill,
@@ -76,7 +76,8 @@ fn group_topics(lessons: &[LessonRow]) -> BTreeMap<String, Vec<LessonRow>> {
         let Some(topic) = row.topic.as_deref().filter(|t| !t.trim().is_empty()) else {
             continue;
         };
-        if topic.starts_with("shared:") || topic.starts_with("verifier:") {
+        if topic.starts_with("shared:") || topic.starts_with("verifier:") || row.is_worked_example()
+        {
             continue;
         }
         let key = slug(topic);
@@ -192,6 +193,7 @@ fn verdict<'a>(inputs: &PlanInputs<'a>, ledger: &Ledger, key: &str, watermark: i
             None | Some("unloaded") | Some("corrected_above_base")
         )
         && watermark <= entry.lesson_watermark
+        && !retired_without_proof(entry)
     {
         return Verdict::HeldRetired;
     }
@@ -226,7 +228,13 @@ fn emit(
         plan.skipped.insert(candidate.project.clone());
         return;
     };
-    let watermark = candidate.rows.iter().map(|row| row.id).max().unwrap_or(0);
+    let watermark = candidate
+        .rows
+        .iter()
+        .filter(|row| !row.is_worked_example())
+        .map(|row| row.id)
+        .max()
+        .unwrap_or(0);
     match verdict(inputs, ledger, key, watermark) {
         Verdict::HeldByUser => {
             hold(ledger, key, "user", inputs.today);

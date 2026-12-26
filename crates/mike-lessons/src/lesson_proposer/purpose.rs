@@ -18,7 +18,7 @@ pub struct PurposeReport {
     pub moved_lessons: u64,
 }
 
-fn stem(word: &str) -> String {
+pub(crate) fn stem(word: &str) -> String {
     let chars = word.chars().count();
     if chars > 5 && word.ends_with("ing") {
         return word[..word.len() - 3].to_owned();

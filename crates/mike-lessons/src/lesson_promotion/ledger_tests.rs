@@ -28,16 +28,21 @@ fn entry(first: &str) -> LedgerEntry {
 }
 
 #[test]
-fn a_skill_is_corrected_above_base_only_with_ten_loads_and_a_higher_rate() {
-    assert!(corrected_above_base(&live_row("x", 10, 8, 4)));
-    assert!(!corrected_above_base(&live_row("x", 9, 8, 8)));
-    assert!(!corrected_above_base(&live_row("x", 30, 10, 2)));
-    assert!(!corrected_above_base(&live_row("x", 30, 10, 1)));
-    assert!(!corrected_above_base(&live_row("x", 30, 0, 0)));
-    let mut no_base = live_row("x", 30, 5, 5);
-    no_base.base_judged_turns = 0;
-    no_base.base_corrected_turns = 0;
-    assert!(!corrected_above_base(&no_base));
+fn a_skill_is_worse_than_base_only_with_ten_judged_turns_and_a_rate_clear_of_chance() {
+    let judged = |judged, corrected| against_base(&live_row("x", 90, judged, corrected));
+    assert_eq!(judged(20, 10), AgainstBase::Worse);
+    assert_eq!(judged(10, 5), AgainstBase::Worse);
+    for (turns, corrected) in [(1, 1), (9, 9), (10, 3), (60, 13)] {
+        assert_eq!(judged(turns, corrected), AgainstBase::Unproven);
+    }
+    for (turns, corrected) in [(10, 2), (10, 1), (0, 0)] {
+        assert_eq!(judged(turns, corrected), AgainstBase::NoWorse);
+    }
+    let mut base = live_row("x", 90, 20, 20);
+    (base.base_judged_turns, base.base_corrected_turns) = (9, 0);
+    assert_eq!(against_base(&base), AgainstBase::Unproven);
+    base.base_judged_turns = 0;
+    assert_eq!(against_base(&base), AgainstBase::NoWorse);
 }
 
 #[test]

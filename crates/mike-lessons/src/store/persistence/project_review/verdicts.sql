@@ -11,8 +11,10 @@ WITH since AS (
      WHERE (p.id = $1 OR p.merged_into_id = $1) AND c.created_at > now() - interval '30 days'
 )
 SELECT q.supplied_item_id AS item_id, q.judged_at, q.lesson_id, q.verdict AS label, q.rationale,
+       v.evidence AS quote, v.disputes, v.of_current_text,
        r.item_id IS NOT NULL AS revised, count(*) OVER () AS waiting
   FROM state.project_verdicts_waiting q
+  JOIN memory.lesson_verdicts v ON v.supplied_item_id = q.supplied_item_id
   LEFT JOIN read r ON r.item_id = q.supplied_item_id
  WHERE q.project_id = $1 AND q.judged_at >= (SELECT at FROM since)
  ORDER BY q.judged_at, q.supplied_item_id

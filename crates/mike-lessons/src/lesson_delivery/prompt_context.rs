@@ -1,5 +1,6 @@
 use uuid::Uuid;
 
+use super::worked_example::Now;
 use crate::llm::decisions::text::tail_chars;
 use crate::memory_keeper::resolve_text::typed_words;
 use crate::store::persistence::PersistHandle;
@@ -32,6 +33,15 @@ impl PromptContext {
         Self {
             earlier_ask: tail_chars(&typed_words(ask), EARLIER_CHARS).to_owned(),
             last_action: tail_chars(answer.trim(), EARLIER_CHARS).to_owned(),
+        }
+    }
+
+    pub fn now<'a>(&'a self, prompt: &'a str) -> Now<'a> {
+        Now {
+            prompt,
+            earlier: &self.earlier_ask,
+            last_reply: &self.last_action,
+            done: "",
         }
     }
 

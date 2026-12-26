@@ -2,8 +2,12 @@ use std::collections::{HashMap, HashSet};
 
 use super::audience::reads_rules_file;
 use super::held::{HeldTag, is_held};
+use super::said::Said;
 use super::select::{project_pool, revision};
 use super::supply_tally::{Dropped, SupplyTally};
+use super::worked_example::{Known, Now, WorkedExample, is_worked_example};
+use crate::lesson_cache::Ask;
+use crate::lesson_cache::relevance::{MOST_BYTES, Selection};
 use crate::lesson_cache::supply_hold::{self, Standing, Supplies};
 use crate::lesson_worker::{InjectableLesson, LessonSnapshot};
 
@@ -52,13 +56,22 @@ pub struct CandidateAsk<'a> {
     pub client: ClientHeld<'a>,
     pub leave_out: LeaveOut,
     pub jev_earlier: bool,
+    pub now: Now<'a>,
 }
 
-pub fn candidates<'a>(ask: &CandidateAsk<'a>) -> (Vec<&'a InjectableLesson>, SupplyTally) {
+pub struct Offers<'a> {
+    pub lessons: Vec<&'a InjectableLesson>,
+    pub example: Option<&'a InjectableLesson>,
+    pub tally: SupplyTally,
+}
+
+pub fn candidates<'a>(ask: &CandidateAsk<'a>) -> Offers<'a> {
     let supplies = supply_hold::supplies(ask.session_id);
+    let said = Said::of(ask.now.prompt);
     let mut tally = SupplyTally::default();
     let mut seen = HashSet::new();
     let mut kept = Vec::new();
+    let mut examples = Vec::new();
     let present = newer_present(ask.snapshot, (ask.session_id, ask.project_id), |lesson| {
         held(ask, &supplies, lesson)
     });
@@ -66,16 +79,134 @@ pub fn candidates<'a>(ask: &CandidateAsk<'a>) -> (Vec<&'a InjectableLesson>, Sup
         if !seen.insert(lesson.id) {
             continue;
         }
+        if is_worked_example(lesson.topic.as_deref()) {
+            examples.push(lesson);
+            continue;
+        }
         tally.pool = tally.pool.saturating_add(1);
-        let repeats_one_present = ask.snapshot.repeats_one_of(lesson.id, &present);
-        let dropped = dropped(ask, &supplies, lesson)
-            .or_else(|| repeats_one_present.then_some(Dropped::Held));
+        let has_it =
+            || ask.snapshot.repeats_one_of(lesson.id, &present) || said.states(&lesson.text);
+        let dropped = dropped(ask, &supplies, lesson).or_else(|| has_it().then_some(Dropped::Held));
         match dropped {
             Some(filter) => tally.drop_one(filter),
             None => kept.push(lesson),
         }
     }
-    (kept, tally)
+    let example = best_example(ask, &supplies, &examples, &mut tally);
+    Offers {
+        lessons: kept,
+        example,
+        tally,
+    }
+}
+
+impl<'a> Offers<'a> {
+    pub fn choose(&mut self, snapshot: &LessonSnapshot, ask: Ask<'_>) -> Selection<'a> {
+        let relevance = &snapshot.relevance;
+        let Some(example) = self.example else {
+            let selection = relevance.select_distinct(&self.lessons, ask, &snapshot.repeats);
+            self.tally.ranked(&selection);
+            return selection;
+        };
+        let mut beside = self.lessons.clone();
+        beside.push(example);
+        let fits = relevance
+            .select_distinct(&beside, ask.clone(), &snapshot.repeats)
+            .chosen
+            .iter()
+            .any(|lesson| lesson.id == example.id);
+        let limit = ask.limit;
+        let mut selection = relevance.select_distinct(&self.lessons, ask, &snapshot.repeats);
+        if !fits {
+            selection.below_floor += 1;
+        } else if goes_out_anyway(&selection.chosen, example) {
+            self.tally.drop_one(Dropped::Held);
+        } else if has_room(&selection.chosen, example, limit) {
+            selection.chosen.push(example);
+        } else {
+            selection.over_budget += 1;
+        }
+        self.tally.ranked(&selection);
+        selection
+    }
+}
+
+fn goes_out_anyway(chosen: &[&InjectableLesson], example: &InjectableLesson) -> bool {
+    WorkedExample::read(&example.text).is_some_and(|example| {
+        chosen
+            .iter()
+            .any(|lesson| example.method_is_stated_in(&lesson.text))
+    })
+}
+
+fn has_room(chosen: &[&InjectableLesson], example: &InjectableLesson, limit: usize) -> bool {
+    let bytes: usize = chosen.iter().map(|lesson| lesson.text.len()).sum();
+    chosen.len() < limit && bytes + example.text.len() <= MOST_BYTES
+}
+
+fn best_example<'a>(
+    ask: &CandidateAsk<'a>,
+    supplies: &Supplies<'_>,
+    examples: &[&'a InjectableLesson],
+    tally: &mut SupplyTally,
+) -> Option<&'a InjectableLesson> {
+    if examples.is_empty() {
+        return None;
+    }
+    let now = ask.now.situation();
+    let mut matching: Vec<(f32, &'a InjectableLesson, WorkedExample)> = examples
+        .iter()
+        .filter_map(|lesson| {
+            let example = WorkedExample::read(&lesson.text)?;
+            Some((example.cue_met(&now)?, *lesson, example))
+        })
+        .collect();
+    matching.sort_by(|a, b| b.0.total_cmp(&a.0).then(b.1.id.cmp(&a.1.id)));
+    let known = ask.now.all_words();
+    for (_, lesson, example) in matching {
+        tally.pool = tally.pool.saturating_add(1);
+        let reason = example_dropped(ask, supplies, lesson)
+            .or_else(|| has_the_method(ask, supplies, &example, &known).then_some(Dropped::Held));
+        match reason {
+            Some(filter) => tally.drop_one(filter),
+            None => return Some(lesson),
+        }
+    }
+    None
+}
+
+fn example_dropped(
+    ask: &CandidateAsk<'_>,
+    supplies: &Supplies<'_>,
+    lesson: &InjectableLesson,
+) -> Option<Dropped> {
+    dropped(ask, supplies, lesson).or_else(|| {
+        if ask.snapshot.withholds_content(lesson) {
+            Some(Dropped::TopicWithheld)
+        } else if ask.snapshot.relevance.standing(supplies, lesson) != Standing::Fresh {
+            Some(Dropped::Held)
+        } else {
+            None
+        }
+    })
+}
+
+fn has_the_method(
+    ask: &CandidateAsk<'_>,
+    supplies: &Supplies<'_>,
+    example: &WorkedExample,
+    known: &HashSet<String>,
+) -> bool {
+    let reads_rules = reads_rules_file(ask.session_id);
+    example.method_is(Known::Mentioned, known)
+        || project_pool(ask.snapshot, ask.project_id)
+            .filter(|lesson| !is_worked_example(lesson.topic.as_deref()))
+            .filter(|lesson| {
+                ask.snapshot.withholds_content(lesson)
+                    || (reads_rules && !lesson.route.is_injection())
+                    || held(ask, supplies, lesson)
+            })
+            .any(|lesson| example.method_is_stated_in(&lesson.text))
 }
 
 pub(super) fn newer_present(

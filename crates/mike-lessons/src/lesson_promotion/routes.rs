@@ -39,6 +39,7 @@ fn belongs_in_standing_set(row: &LessonRow) -> bool {
         && !row.prompt_only
         && !is_for_some_sessions_only(row)
         && !is_workflow_topic(row)
+        && !row.is_worked_example()
         && placed_for_memory
         && (row.stage == "long_term" || row.source == "operator")
 }

@@ -7,6 +7,7 @@ mod retention;
 mod shape;
 mod skill_coverage;
 mod skill_draft_eval;
+mod skill_draft_examples;
 mod skill_draft_review;
 mod skill_drafts;
 mod skill_eval_competition;

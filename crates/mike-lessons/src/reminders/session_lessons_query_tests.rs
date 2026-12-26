@@ -55,3 +55,31 @@ fn conversation_ask_machine_brief_keeps_its_text_and_typed_words_change_what_is_
         "cargo checks\nstop, deploy first"
     );
 }
+
+#[test]
+fn conversation_ask_reads_the_reply_before_the_prompt_and_what_was_done_since() {
+    let body = serde_json::json!({"messages": [
+        {"role": "user", "content": "build it"},
+        {"role": "assistant", "content": [{"type": "text", "text": "The build stalls."}]},
+        {"role": "user", "content": "go on"},
+        {"role": "assistant", "content": [
+            {"type": "text", "text": "Looking."},
+            {"type": "tool_use", "name": "Bash", "input": {"command": "fuser build.lock"}},
+        ]},
+        {"role": "user", "content": [{"type": "tool_result", "content": "4711"}]},
+    ]});
+    let ask = conversation_ask(body.to_string().as_bytes(), &[]);
+    let now = ask.now();
+    assert_eq!((now.prompt, now.last_reply), ("go on", "The build stalls."));
+    assert_eq!(now.earlier, "build it\ngo on");
+    for step in ["The build stalls.", "Looking.", "fuser build.lock"] {
+        assert!(now.done.contains(step), "{step}: {}", now.done);
+    }
+    assert!(!now.done.contains("4711"));
+}
+
+#[test]
+fn conversation_ask_malformed_body_is_empty() {
+    let ask = conversation_ask(b"invalid", &["cargo checks".to_owned()]);
+    assert_eq!((ask.asked.as_str(), ask.done.as_str()), ("", ""));
+}

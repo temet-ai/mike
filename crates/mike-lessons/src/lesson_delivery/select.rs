@@ -5,6 +5,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use super::candidates::{CandidateAsk, ClientHeld, LeaveOut, candidates, newer_present};
 use super::held::{HeldTag, held_lesson_tags, is_held};
 use super::supply_tally::SupplyTally;
+use super::worked_example::{Now, is_worked_example};
 use crate::lesson_cache::supply_hold::{self, Standing};
 use crate::lesson_cache::{Ask, SessionAudience};
 use crate::lesson_worker::{InjectableLesson, LessonSnapshot};
@@ -27,6 +28,7 @@ pub struct PromptLessons<'a> {
     pub session_id: &'a str,
     pub project_id: Option<i64>,
     pub prompt: &'a str,
+    pub now: Now<'a>,
     pub held: &'a [i64],
     pub held_versions: Option<&'a HashMap<i64, String>>,
     pub held_tags: &'a [HeldTag],
@@ -130,10 +132,11 @@ pub fn select_counted(request: PromptLessons<'_>) -> PromptSelection {
             LeaveOut::Nothing
         },
         jev_earlier: true,
+        now: request.now,
     };
-    let (candidates, mut tally) = candidates(&ask);
-    let selection = request.snapshot.relevance.select_distinct(
-        &candidates,
+    let mut offers = candidates(&ask);
+    let selection = offers.choose(
+        request.snapshot,
         Ask {
             session: request.session_id,
             query: request.prompt,
@@ -141,9 +144,8 @@ pub fn select_counted(request: PromptLessons<'_>) -> PromptSelection {
             audience: request.audience,
             topic_only: None,
         },
-        &request.snapshot.repeats,
     );
-    tally.ranked(&selection);
+    let mut tally = offers.tally;
     let lessons: Vec<DeliveredLesson> = selection
         .chosen
         .into_iter()
@@ -223,6 +225,7 @@ pub fn topics_for_prompt(request: PromptTopics<'_>) -> Vec<TopicLine> {
     });
     let candidates: Vec<_> = project_pool(snapshot, project_id)
         .filter(|lesson| snapshot.withholds_content(lesson))
+        .filter(|lesson| !is_worked_example(lesson.topic.as_deref()))
         .filter(|lesson| !lesson.recorded_by(session))
         .filter(|lesson| !topic_is_held(session, lesson.id))
         .filter(|lesson| !snapshot.repeats_one_of(lesson.id, &present))

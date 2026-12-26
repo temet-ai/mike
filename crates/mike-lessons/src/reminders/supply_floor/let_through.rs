@@ -1,7 +1,10 @@
+use std::collections::HashSet;
+
 use sha2::{Digest, Sha256};
 
 use super::Candidate;
 use super::compose::Supply;
+use crate::lesson_delivery::worked_example::WorkedExample;
 use crate::lesson_situation::COMES_UP_AT;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -36,10 +39,15 @@ impl Share {
         supply: &Supply,
         lessons: &[Candidate<'_>],
     ) -> Vec<i64> {
+        if self.chance == 0.0 || supply.hold.is_empty() {
+            return Vec::new();
+        }
+        let held: HashSet<_> = supply.hold.iter().copied().collect();
         lessons
             .iter()
-            .filter(|lesson| supply.hold.contains(&lesson.id))
+            .filter(|lesson| held.contains(&lesson.id))
             .filter(|lesson| !lesson.topic_line)
+            .filter(|lesson| WorkedExample::read(lesson.text).is_none())
             .filter(|lesson| {
                 self.any_situation || !lesson.situational || came_up(supply, lesson.id)
             })

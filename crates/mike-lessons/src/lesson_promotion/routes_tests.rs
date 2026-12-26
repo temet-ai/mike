@@ -50,6 +50,39 @@ fn standing_lessons_are_the_memory_placed_long_term_or_operator_ones() {
 }
 
 #[test]
+fn a_lesson_a_session_saved_does_not_stand_as_the_operators_before_it_is_long_term() {
+    let raw = |id| LessonRow {
+        stage: "raw".to_owned(),
+        ..memory(id)
+    };
+    let generated = std::collections::BTreeSet::from([1, 3]);
+    let rows: Vec<LessonRow> = [raw(1), raw(2), memory(3)]
+        .into_iter()
+        .map(|row| row.attributed(&generated))
+        .collect();
+    let sources: Vec<&str> = rows.iter().map(|row| row.source.as_str()).collect();
+    assert_eq!(sources, ["session", "operator", "session"]);
+    let decisions = decide_routes(&rows, &BTreeMap::new());
+    assert_eq!(route_of(&decisions, 1), Some(LessonRoute::Injection));
+    assert_eq!(route_of(&decisions, 2), Some(LessonRoute::Standing));
+    assert_eq!(route_of(&decisions, 3), Some(LessonRoute::Standing));
+}
+
+#[test]
+fn a_worked_example_never_stands_however_long_it_is_kept() {
+    let by_topic = LessonRow {
+        topic: Some("technique:check-the-receiver".to_owned()),
+        ..memory(1)
+    };
+    let by_source = LessonRow {
+        source: "worked_example".to_owned(),
+        ..memory(2)
+    };
+    let decisions = decide_routes(&[by_topic, by_source], &BTreeMap::new());
+    assert!(decisions.iter().all(|d| d.route == LessonRoute::Injection));
+}
+
+#[test]
 fn lessons_that_feed_skills_or_belong_to_an_agent_or_a_shared_workflow_stay_injected() {
     let skill = LessonRow {
         placement: Some("skill".to_owned()),

@@ -19,6 +19,7 @@ mod store;
 mod test_support;
 mod worktrees;
 
+pub(crate) use model::STANDING_FILE;
 pub use routing::CoverageSettings;
 pub use run::{Options, PromotionReport, promote};
 pub use state::{Environment, acquire_lock};

@@ -13,6 +13,7 @@ SELECT near.id AS lesson_id,
                SELECT COALESCE(l.topic, '') LIKE 'shared:%' AS shared,
                       src.code = 'judge' AND COALESCE(l.topic, '') NOT LIKE 'verifier:%' AS by_mike) reach
          WHERE l.archived_at IS NULL
+           AND src.code <> 'worked_example'
            AND l.agent_id IS NULL
            AND l.audience_role IS NULL
            AND l.embedding_model = $2

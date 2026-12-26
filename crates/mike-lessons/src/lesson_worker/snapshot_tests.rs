@@ -1,7 +1,56 @@
 //! Tests for [`super::snapshot::LessonSnapshot`]'s agent-scoped lookups,
 //! persona resolution, and first-injection claim.
 
-use super::snapshot::LessonSnapshot;
+use std::collections::{HashMap, HashSet};
+
+use super::snapshot::{LessonSnapshot, group_injectable, never_an_example};
+use crate::store::persistence::lessons::InjectableLessonRow;
+
+fn row(id: i64, topic: Option<&str>, only_for_prompts: bool) -> InjectableLessonRow {
+    InjectableLessonRow {
+        id,
+        project_id: 1,
+        kind: "convention".to_owned(),
+        text: "Previously, when a build stalls, read its log.".to_owned(),
+        topic: topic.map(str::to_owned),
+        agent_id: Some(7),
+        revision: 1,
+        route: None,
+        source_session: None,
+        audience: Some("any".to_owned()),
+        audience_role: None,
+        project_path: "/srv/project".to_owned(),
+        only_for_prompts,
+    }
+}
+
+#[test]
+fn group_injectable_example_waits_for_its_situation_and_is_no_agent_lesson() {
+    let rows = vec![
+        row(1, Some("technique:stalled-build"), false),
+        row(2, Some("builds"), false),
+        row(3, None, true),
+    ];
+    let (by_project, by_agent) = group_injectable(rows);
+    let waits: HashMap<i64, bool> = by_project[&1]
+        .iter()
+        .map(|lesson| (lesson.id, lesson.situational))
+        .collect();
+    assert_eq!(waits, HashMap::from([(1, true), (2, false), (3, true)]));
+    let of_agent: Vec<i64> = by_agent[&7].iter().map(|lesson| lesson.id).collect();
+    assert_eq!(of_agent, [2, 3]);
+}
+
+#[test]
+fn never_an_example_keeps_a_lesson_that_only_an_example_repeats() {
+    let rows = [
+        row(3, Some("technique:stalled-build"), false),
+        row(4, None, false),
+    ];
+    let repeats = HashMap::from([(1, HashSet::from([3])), (2, HashSet::from([3, 4]))]);
+    let kept = never_an_example(repeats, &rows);
+    assert_eq!(kept, HashMap::from([(2, HashSet::from([4]))]));
+}
 
 fn fixture_snapshot() -> LessonSnapshot {
     LessonSnapshot::from_agent_fixtures(

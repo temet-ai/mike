@@ -57,7 +57,7 @@ fn ask(session: Uuid, held: Vec<i64>) -> PromptAsk<'static> {
     PromptAsk {
         session,
         cwd: "/work/app",
-        prompt: "run make fmt before committing the browser version",
+        prompt: "commit the browser version once you run make fmt",
         last_answer: None,
         held,
         request_id: RequestId::fallback(),

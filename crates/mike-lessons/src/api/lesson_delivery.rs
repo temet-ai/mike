@@ -14,6 +14,7 @@ use crate::lesson_delivery::copied_history;
 use crate::lesson_delivery::holdings::{spawn_record_call, spawn_record_holdings};
 use crate::lesson_delivery::prompt_context::PromptContext;
 use crate::lesson_delivery::supply_tally::{Outcome, SupplyReason, spawn_record_supply};
+use crate::lesson_delivery::worked_example::Now;
 use crate::lesson_delivery::{
     self, CLIENT_ROUTE, DeliveredLesson, MOST_TOPICS, PromptLessons, PromptTopics, TopicLine,
 };
@@ -177,7 +178,8 @@ async fn chosen(
     audience: SessionAudience,
 ) -> Lessons {
     let share = let_through_share(state, &request.session, &audience);
-    let mut lessons = lessons(state, request, query, audience);
+    let now = context.now(&request.prompt);
+    let mut lessons = lessons(state, request, (query, now), audience);
     if lessons.outcome.early.is_some() {
         return lessons;
     }
@@ -337,7 +339,7 @@ async fn card(state: &AppState, session: Uuid, request: &ForPromptRequest) -> Op
 fn lessons(
     state: &AppState,
     request: &ForPromptRequest,
-    query: &str,
+    (query, now): (&str, Now<'_>),
     audience: SessionAudience,
 ) -> Lessons {
     let toggles = state.in_force.toggles();
@@ -363,6 +365,7 @@ fn lessons(
         session_id: session,
         project_id: request.project_id,
         prompt: query,
+        now,
         held: &request.held,
         held_versions: request.held_versions.as_ref(),
         held_tags: &[],

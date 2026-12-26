@@ -71,6 +71,42 @@ impl World {
         judge(&self.persist, judged).await
     }
 
+    pub async fn quoted_by_claude(&self, items: &[i64]) -> anyhow::Result<()> {
+        sqlx::query(
+            "UPDATE memory.supplied_item_verdicts
+                SET model = 'claude-judge', evidence = 'No, leave that alone.'
+              WHERE supplied_item_id = ANY($1)",
+        )
+        .bind(items)
+        .execute(self.persist.pool())
+        .await?;
+        Ok(())
+    }
+
+    pub async fn checked_by_a_person(&self, items: &[i64]) -> anyhow::Result<()> {
+        sqlx::query(
+            "UPDATE memory.supplied_item_verdicts
+                SET hand_verdict = verdict, hand_checked_by = 'a person', hand_checked_at = now()
+              WHERE supplied_item_id = ANY($1)",
+        )
+        .bind(items)
+        .execute(self.persist.pool())
+        .await?;
+        Ok(())
+    }
+
+    pub async fn approved_by_the_operator(&self, lesson: i64) -> anyhow::Result<()> {
+        sqlx::query(
+            "INSERT INTO config.change_log (subject_kind, subject_key, op, new_value, via)
+             VALUES ('lesson_decision', $1::bigint::text, 'update',
+                     '{\"stage\": \"daily\", \"decided_by\": \"operator\"}', 'mike')",
+        )
+        .bind(lesson)
+        .execute(self.persist.pool())
+        .await?;
+        Ok(())
+    }
+
     pub async fn review(&self, project: i64) -> anyhow::Result<Outcome> {
         make_due(&self.persist, project).await?;
         let (reviewed, outcome) =

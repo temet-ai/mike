@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::discovery::{Discovery, Overtaken, Survey};
 use super::fetch::Window;
 use super::findings::{Finding, findings, opportunity};
 use super::promotion::{PromotionState, Publication};
@@ -80,6 +81,9 @@ pub(super) struct Report {
     pub(super) exposures: Value,
     pub(super) previous_window: Option<PreviousWindow>,
     pub(super) reuse_events: Vec<Value>,
+    pub(super) discoveries: Vec<Discovery>,
+    pub(super) discovery_survey: Survey,
+    pub(super) overtaken_advice: Vec<Overtaken>,
 }
 
 fn project_totals(data: &Value) -> BTreeMap<String, ProjectTotals> {
