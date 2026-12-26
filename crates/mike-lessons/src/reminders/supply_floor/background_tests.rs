@@ -27,12 +27,14 @@ async fn deferred_fallback(mode: DecisionMode, status: u16, body: Value) -> anyh
             kind: "correction",
             text: "use scripts/cx",
             situational: false,
+            topic_line: false,
         },
         Candidate {
             id: 2,
             kind: "correction",
             text: "never cargo clean",
             situational: false,
+            topic_line: false,
         },
     ];
     assert_reused(&decider, &context, &candidates, &server).await?;
@@ -114,6 +116,7 @@ async fn situation_answer_counts_only_for_its_prompt() -> anyhow::Result<()> {
         kind: "correction",
         text: "On a release build, check the packaged binary",
         situational: true,
+        topic_line: false,
     }];
     let asking = |text| Context {
         session: &session,

@@ -11,7 +11,7 @@ use super::questions::{self, OpenQuestion, Picked};
 use super::text::{chars, shortened};
 
 pub const MAX_CHARS: usize = 24_000;
-pub const FIXED_CHARS: usize = 3_000;
+pub const FIXED_CHARS: usize = 3_300;
 pub const SYSTEM: &str = include_str!("system.md");
 
 const LAST: &str = "\n## Your last assessment\n";
@@ -161,6 +161,8 @@ pub struct LessonAnswer {
     #[serde(default)]
     pub text: String,
     #[serde(default)]
+    pub with: i64,
+    #[serde(default)]
     pub question: String,
     #[serde(default)]
     pub waits_for: String,
@@ -205,10 +207,11 @@ pub fn schema() -> Value {
     object(json!({
         "lessons": list(object(json!({
             "lesson": number,
-            "decision": {"type": "string", "enum": ["keep", "watch", "reword"]},
+            "decision": {"type": "string", "enum": ["keep", "watch", "reword", "join"]},
             "evidence": list(number.clone()),
             "reason": text,
             "text": text,
+            "with": number,
             "question": text,
             "waits_for": text,
         }))),

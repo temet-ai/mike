@@ -24,28 +24,26 @@ for d in "$repo"/mods/*/; do
   mods="$mods $(basename "$d")"
 done
 
-# 1. fresh HOME: every mod but wiretap is linked to the repository copy
+# 1. fresh HOME: every mod is linked to the repository copy
 h1="$tmp/h1"; mkdir -p "$h1"
 out=$(HOME="$h1" "$install" 2>&1); rc=$?
 check "fresh install exits 0" [ "$rc" = 0 ]
 for m in $mods; do
-  if [ "$m" = wiretap ]; then
-    check "wiretap not linked without the flag" [ ! -e "$h1/.claude/mods/wiretap" ]
-  else
-    check "$m linked to the repository copy" is_link_to "$h1/.claude/mods/$m" "$repo/mods/$m"
-  fi
+  check "$m linked to the repository copy" is_link_to "$h1/.claude/mods/$m" "$repo/mods/$m"
 done
 check "prints CLAUDE_CODE_PLUGIN_DIRS" contains "$out" "CLAUDE_CODE_PLUGIN_DIRS=$h1/.claude/mods/"
-check "output names no wiretap path" bash -c '! printf "%s" "$1" | grep -q "^CLAUDE_CODE_PLUGIN_DIRS=.*wiretap"' _ "$out"
 
 # 2. second run changes nothing
 out2=$(HOME="$h1" "$install" 2>&1); rc=$?
 check "second run exits 0" [ "$rc" = 0 ]
 check "second run says already linked" contains "$out2" "already linked"
 
-# 3. --with-wiretap links wiretap too
-HOME="$h1" "$install" --with-wiretap >/dev/null 2>&1
-check "--with-wiretap links wiretap" is_link_to "$h1/.claude/mods/wiretap" "$repo/mods/wiretap"
+# 3. a link to a mod the repository no longer has is removed, another broken link is not
+ln -s "$repo/mods/gone" "$h1/.claude/mods/gone"
+ln -s "$tmp/nowhere" "$h1/.claude/mods/theirs"
+HOME="$h1" "$install" >/dev/null 2>&1
+check "link to a removed mod is gone" [ ! -L "$h1/.claude/mods/gone" ]
+check "somebody else's broken link is kept" [ -L "$h1/.claude/mods/theirs" ]
 
 # 4. an existing real directory is left untouched with a message
 h2="$tmp/h2"; mkdir -p "$h2/.claude/mods/mike"
@@ -90,7 +88,6 @@ JSON
 HOME="$h5" "$install" >/dev/null 2>&1
 dirs=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["env"]["CLAUDE_CODE_PLUGIN_DIRS"])' "$h5/.claude/settings.json")
 check "settings: linked mods listed" contains "$dirs" "$h5/.claude/mods/mike"
-check "settings: wiretap not listed" bash -c '! printf "%s" "$1" | grep -q wiretap' _ "$dirs"
 check "settings: foreign entry kept" contains "$dirs" "/elsewhere/mod"
 check "settings: other keys untouched" python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d["model"]=="x" and d["env"]["OTHER"]=="1" and d["hooks"]=={"Stop":[]} else 1)' "$h5/.claude/settings.json"
 before=$(cat "$h5/.claude/settings.json")
@@ -110,6 +107,35 @@ check "bad settings.json: no staged file left" bash -c '! ls "$1"/.claude/settin
 h7="$tmp/h7"; mkdir -p "$h7"
 HOME="$h7" "$install" >/dev/null 2>&1
 check "settings created" python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if list(d)==["env"] and "CLAUDE_CODE_PLUGIN_DIRS" in d["env"] else 1)' "$h7/.claude/settings.json"
+
+# 11. with tether there, the mods it replaces are unlinked and tether stays listed
+mkdir -p "$tmp/tether"
+ln -s "$tmp/tether" "$h7/.claude/mods/tether"
+python3 -I - "$h7/.claude" <<'PY'
+import json, sys
+path = sys.argv[1] + "/settings.json"
+d = json.load(open(path))
+d["env"]["CLAUDE_CODE_PLUGIN_DIRS"] += ":" + sys.argv[1] + "/mods/tether/:" + sys.argv[1] + "/mods/own:" + sys.argv[1] + "/mods/wiretap"
+json.dump(d, open(path, "w"))
+PY
+HOME="$h7" "$install" >/dev/null 2>&1; rc=$?
+check "with tether: exits 0" [ "$rc" = 0 ]
+dirs=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["env"]["CLAUDE_CODE_PLUGIN_DIRS"])' "$h7/.claude/settings.json")
+for m in mike mike-mail mods thread; do
+  check "with tether: $m unlinked" [ ! -L "$h7/.claude/mods/$m" ]
+  check "with tether: $m not listed" bash -c 'case ":$1:" in *"/mods/$2:"*) exit 1 ;; esac' _ "$dirs" "$m"
+done
+check "with tether: fleet-comms still linked" is_link_to "$h7/.claude/mods/fleet-comms" "$repo/mods/fleet-comms"
+check "with tether: tether still listed" contains "$dirs" "$h7/.claude/mods/tether"
+check "a mod of the user's own stays listed" contains "$dirs" "$h7/.claude/mods/own"
+check "wiretap is not listed any more" bash -c 'case "$1" in *wiretap*) exit 1 ;; esac' _ "$dirs"
+
+# 12. tether listed from another folder counts as well
+h8="$tmp/h8"; mkdir -p "$h8/.claude"
+echo '{"env":{"CLAUDE_CODE_PLUGIN_DIRS":"/elsewhere/tether"}}' > "$h8/.claude/settings.json"
+HOME="$h8" "$install" >/dev/null 2>&1
+check "tether elsewhere: mike not linked" [ ! -e "$h8/.claude/mods/mike" ]
+check "tether elsewhere: fleet-comms linked" is_link_to "$h8/.claude/mods/fleet-comms" "$repo/mods/fleet-comms"
 
 echo
 echo "install-mods tests: $pass passed, $fail failed"

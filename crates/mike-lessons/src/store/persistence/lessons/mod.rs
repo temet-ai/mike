@@ -17,6 +17,7 @@ pub mod proposals;
 #[cfg(test)]
 pub mod proposals_tests;
 pub mod reads;
+pub mod repeats;
 pub mod retention;
 pub mod shape;
 pub mod shape_apply;

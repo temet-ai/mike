@@ -3549,7 +3549,7 @@ Seeded rows: `primary`(1) `subagent`(2).
 ### `memory.lesson_delivery_arms`
 
 Added in `20261014180000_mod_lesson_delivery.sql`, with the `mod_lesson_delivery` feature toggle (global,
-default off). While the toggle is on, the client (the mike mod or tether) adds lessons as hook context at
+default on since #1082). While the toggle is on, a client that asks for them (tether) adds lessons as hook context at
 prompt submit and the proxy stops injecting lessons into the sessions it serves. One row per session whose
 client asked. Written by `record_lesson_delivery` (`store/persistence/lesson_injections/delivery_arm.rs`)
 from `POST /api/lessons/for-prompt`; read at startup by `recent_client_sessions` (`holdings.rs`) to rebuild
@@ -3793,7 +3793,7 @@ restore the topics each session holds in its current context.
 | `card_hash` | `TEXT NULL` | The card's marker hash; set exactly for a card; not indexed |
 | `route` | `TEXT NOT NULL` | CHECK `IN ('proxy', 'mod', 'tether', 'standing')`; `standing` rows are added by the supply-verdict pass for the standing-file lessons closest to a turn (`record_standing.sql`), once per session and lesson, and only for lessons in the session's `memory.standing_lessons_seen` row, so the session's own requests carried the lesson's line in the rules file block. Unjudged standing rows recorded before that rule were deleted by `20261229100101` |
 | `score` | `DOUBLE PRECISION NULL` | Lesson: the ranker relevance that chose it, remembered in process (`lesson_delivery::remember_scores`). Card: the resolver score. NULL when not known |
-| `chance` | `DOUBLE PRECISION NULL` | Probability that a request like this is given the item: 1 for a lesson the decision model kept, the let-through share (0.05) for a lesson it held that went out anyway (`mark_let_through.sql`, run by the supply verdict worker), 1 for a card (cards recorded before 2026-12-04 carry the 0.8 keeper share of the ended holdout); CHECK 0 to 1 |
+| `chance` | `DOUBLE PRECISION NULL` | Probability that a request like this is given the item: 1 for a lesson the decision model kept, the let-through share for a lesson it held that went out anyway (`decision_labels.let_through_percent`, or `let_through_percent_programs` in a session that a program runs) (`mark_let_through.sql`, run by the supply verdict worker), 1 for a card (cards recorded before 2026-12-04 carry the 0.8 keeper share of the ended holdout); CHECK 0 to 1 |
 | `item_text` | `TEXT NOT NULL` | The text supplied, whole |
 | `supplied_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
 | `chosen_by` | `TEXT NULL` | CHECK `IN ('situation', 'text')`. The rule that chose a lesson mike supplied (#705, `20261231212401`), from the session memo `lesson_choice`; a lesson with no memo is `text`, the rule for every lesson without a situation score. NULL on cards, topics, `standing` rows, rows older than the column, and when the session's memos did not load |

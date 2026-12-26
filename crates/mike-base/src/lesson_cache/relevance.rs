@@ -14,7 +14,7 @@ use super::situation::{
     Known, LessonSituation, Placed, SessionStates, SituationCall, Situations, WantedState,
     best_probability, estimates, likely, mean_state, place,
 };
-use super::snapshot::{InjectableLesson, LessonSnapshot};
+use super::snapshot::{InjectableLesson, LessonSnapshot, Repeats};
 use super::supply_hold;
 use super::use_probability::{SEMANTIC_FLOOR, UseCalibration};
 
@@ -108,6 +108,15 @@ impl LessonRelevance {
         lessons: &[&'a InjectableLesson],
         ask: Ask<'_>,
     ) -> Selection<'a> {
+        self.select_distinct(lessons, ask, &Repeats::new())
+    }
+
+    pub fn select_distinct<'a>(
+        &self,
+        lessons: &[&'a InjectableLesson],
+        ask: Ask<'_>,
+        repeats: &Repeats,
+    ) -> Selection<'a> {
         let Ask {
             session,
             query,
@@ -159,7 +168,7 @@ impl LessonRelevance {
         let placed = place(&judged);
         let best_probability = best_probability(&placed, topic_only);
         let likely = likely(&calibration, &placed, topic_only);
-        let chosen = within_budget(&likely, limit);
+        let chosen = within_budget(&newest_of_each_rule(&likely, repeats), limit);
         super::scores::remember_chosen(session, &chosen);
         Selection {
             below_floor: ranked.len() - above.len(),
@@ -342,6 +351,29 @@ fn situation_call(
         .map_or(SituationCall::Text, |(situations, now)| {
             situations.score(lesson_id, now)
         })
+}
+
+fn newest_of_each_rule<'a>(likely: &[Placed<'a>], repeats: &Repeats) -> Vec<Placed<'a>> {
+    let newer_than = |older: &InjectableLesson| {
+        let newer = repeats.get(&older.id)?;
+        likely
+            .iter()
+            .filter(|other| newer.contains(&other.lesson.id))
+            .filter(|other| older.situational || !other.lesson.situational)
+            .max_by_key(|other| other.lesson.id)
+    };
+    let mut taken = HashSet::new();
+    likely
+        .iter()
+        .map(|placed| {
+            let mut newest = placed;
+            while let Some(newer) = newer_than(newest.lesson) {
+                newest = newer;
+            }
+            *newest
+        })
+        .filter(|placed| taken.insert(placed.lesson.id))
+        .collect()
 }
 
 fn within_budget<'a>(placed: &[Placed<'a>], limit: usize) -> Vec<Placed<'a>> {

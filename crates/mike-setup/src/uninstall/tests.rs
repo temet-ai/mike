@@ -171,7 +171,7 @@ async fn removing_the_connection_takes_out_only_what_mike_wrote() -> anyhow::Res
         locations.claude_settings(),
         r#"{"model":"opus","env":{"CLAUDE_CODE_PLUGIN_DIRS":"/foreign"}}"#,
     )?;
-    add_mods(&locations, &mods, false)?;
+    add_mods(&locations, &mods)?;
 
     let findings = remove_connection(&locations)?;
     assert!(crate::finding::all_passed(&findings), "{findings:?}");

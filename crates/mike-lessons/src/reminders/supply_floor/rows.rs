@@ -36,10 +36,14 @@ pub async fn keep_for_prompt<T: Send + Sync>(
     candidate: for<'a> fn(&'a T) -> Candidate<'a>,
 ) -> ForPrompt<T> {
     let Some(decider) = decider else {
-        let chosen = rows.len();
+        let no_answer = rows
+            .iter()
+            .map(candidate)
+            .filter(|asked| asked.situational && !asked.topic_line)
+            .count();
         rows.retain(|row| !candidate(row).situational);
         return ForPrompt {
-            no_answer: chosen - rows.len(),
+            no_answer,
             not_yet: 0,
             rows,
         };

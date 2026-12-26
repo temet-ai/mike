@@ -101,10 +101,10 @@ first (Claude can do this with `register_project_location`).
 
 ## If you use tether
 
-If your sessions also load the tether mod, tether provides threads itself: the `thread` mod's
-list is left to tether and stays out of the first prompt. The mods README marks the `thread`
-mod as superseded by tether wherever tether runs, kept for machines without it. A public
-install does not include tether, so the `thread` mod above is what you get.
+tether is a separate add-on that is not public yet, so with a public install the `thread` mod above
+is what you get. In a session that loads tether, tether brings the thread commands, pane and tools
+itself. mike then leaves the `thread` mod out, and does not offer its own `work_thread_*` tools a
+second time.
 
 ## When something looks wrong
 

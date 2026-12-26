@@ -6,7 +6,7 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 
 use super::common::{base_outcome, failure};
-use crate::claude_code::{add_mods, find_mods_source, list_mods};
+use crate::claude_code::{add_mods, find_mods_source, has_tether, list_mods};
 use crate::finding::Finding;
 use crate::tui::screens::setup::panel::{Choice, Panel, PanelEvent};
 use crate::tui::screens::setup::step::{Cx, Hints, Outcome, WizardStep};
@@ -14,14 +14,12 @@ use crate::tui::screens::setup::step::{Cx, Hints, Outcome, WizardStep};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum ModsAction {
     Install,
-    InstallWithWiretap,
     Leave,
 }
 
 pub(super) struct ModsInputs {
     pub(super) root: Option<PathBuf>,
     pub(super) default_set: Vec<String>,
-    pub(super) with_wiretap: Vec<String>,
 }
 
 fn names(dirs: &[PathBuf]) -> Vec<String> {
@@ -30,17 +28,15 @@ fn names(dirs: &[PathBuf]) -> Vec<String> {
         .collect()
 }
 
-pub(super) fn inputs_for(root: Option<PathBuf>) -> ModsInputs {
+pub(super) fn inputs_for(root: Option<PathBuf>, tether: bool) -> ModsInputs {
     match root {
         Some(root) => ModsInputs {
-            default_set: names(&list_mods(&root, false)),
-            with_wiretap: names(&list_mods(&root, true)),
+            default_set: names(&list_mods(&root, tether)),
             root: Some(root),
         },
         None => ModsInputs {
             root: None,
             default_set: Vec::new(),
-            with_wiretap: Vec::new(),
         },
     }
 }
@@ -58,7 +54,7 @@ pub(super) fn plan_panel(inputs: &ModsInputs) -> Panel<ModsAction> {
         )
         .with_note("A Homebrew install keeps the mods in the share/mike/mods folder under the Homebrew prefix. A mike built without them has nothing to install here.");
     };
-    let mut choices = vec![
+    let choices = vec![
         Choice::new(
             ModsAction::Install,
             format!("Install the mods: {}", inputs.default_set.join(", ")),
@@ -66,18 +62,8 @@ pub(super) fn plan_panel(inputs: &ModsInputs) -> Panel<ModsAction> {
         )
         .recommended()
         .command("mike claude-code mods"),
+        leave,
     ];
-    if inputs.with_wiretap.len() > inputs.default_set.len() {
-        choices.push(
-            Choice::new(
-                ModsAction::InstallWithWiretap,
-                "Install them and wiretap",
-                "wiretap writes every prompt and tool call of every session to a file, so it is off unless you ask for it.",
-            )
-            .command("mike claude-code mods --with-wiretap"),
-        );
-    }
-    choices.push(leave);
     Panel::new(vec![format!("Mods folder: {}", root.display())], choices)
 }
 
@@ -98,12 +84,11 @@ impl ModsStep {
         let Some(action) = self.panel.selected().map(|c| c.action) else {
             return;
         };
-        let with_wiretap = action == ModsAction::InstallWithWiretap;
         let findings = match (action, &self.root) {
             (ModsAction::Leave, _) => vec![Finding::note(
                 "Nothing was changed. Run `mike claude-code mods` later to install the mods.",
             )],
-            (_, Some(root)) => match add_mods(&cx.env.locations, root, with_wiretap) {
+            (_, Some(root)) => match add_mods(&cx.env.locations, root) {
                 Ok(findings) => findings,
                 Err(e) => failure(e),
             },
@@ -123,9 +108,10 @@ impl WizardStep for ModsStep {
         "claude code"
     }
 
-    async fn enter(&mut self, _cx: &mut Cx<'_>) {
+    async fn enter(&mut self, cx: &mut Cx<'_>) {
         self.root = find_mods_source();
-        self.panel = plan_panel(&inputs_for(self.root.clone()));
+        let tether = has_tether(&cx.env.locations);
+        self.panel = plan_panel(&inputs_for(self.root.clone(), tether));
     }
 
     async fn key(&mut self, key: KeyEvent, cx: &mut Cx<'_>) -> Outcome {

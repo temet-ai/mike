@@ -24,6 +24,16 @@ impl SessionAudience {
         }
     }
 
+    pub fn admits_topic(&self, topic: &str) -> bool {
+        match self {
+            Self::FleetSeat { ruled } => {
+                let name = topic.replace(['-', '_', ':'], " ");
+                !ruled.iter().any(|step| step.is_named_in(&name))
+            }
+            Self::Operator | Self::Unattended | Self::Stage { .. } => true,
+        }
+    }
+
     pub fn code(&self) -> &'static str {
         match self {
             Self::Operator => "operator",

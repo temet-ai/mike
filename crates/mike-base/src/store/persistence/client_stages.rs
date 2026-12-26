@@ -29,6 +29,17 @@ impl PersistHandle {
         .await
     }
 
+    pub async fn forget_client_stages(&self, session_uuid: Uuid) -> Result<(), PersistError> {
+        crate::metrics::time_db("forget_client_stages", async move {
+            sqlx::query("DELETE FROM sessions.client_stages WHERE session_uuid = $1")
+                .bind(session_uuid)
+                .execute(&self.pool)
+                .await?;
+            Ok(())
+        })
+        .await
+    }
+
     pub async fn recent_client_stages(
         &self,
         since: DateTime<Utc>,

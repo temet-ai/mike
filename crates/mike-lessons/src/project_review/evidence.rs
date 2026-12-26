@@ -9,6 +9,8 @@ use super::text::{chars, ids, shortened};
 pub const MAX_VERDICTS: usize = 300;
 pub const FILES_ROOM: usize = 1_000;
 const LESSON_CHARS: usize = 1_500;
+const REPEAT_CHARS: usize = 600;
+const REPEATS: usize = 2;
 const RATIONALE_CHARS: usize = 300;
 const RATIONALES: usize = 3;
 const HASH_CHARS: usize = 8;
@@ -61,6 +63,7 @@ pub struct Lesson {
     pub counts: Counts,
     pub rewordings: i64,
     pub in_rules_file: bool,
+    pub reach: String,
     pub replaces: Option<Replaced>,
     pub last: Option<LessonEntry>,
 }
@@ -90,6 +93,33 @@ impl Lesson {
             Err("reviews reworded it twice in a row already")
         } else {
             Ok(())
+        }
+    }
+
+    pub fn may_be_joined(&self) -> Result<(), &'static str> {
+        if !self.active {
+            Err("it is no longer in use")
+        } else if !self.own {
+            Err("another project owns it")
+        } else if self.source == "operator" {
+            Err("the operator wrote it")
+        } else if self.in_rules_file {
+            Err("every session reads it in the rules file")
+        } else {
+            Ok(())
+        }
+    }
+
+    pub fn may_join(&self, other: &Self) -> Result<(), String> {
+        for lesson in [self, other] {
+            lesson
+                .may_be_joined()
+                .map_err(|why| format!("L{}: {why}", lesson.id))?;
+        }
+        if self.reach == other.reach {
+            Ok(())
+        } else {
+            Err("they are given to different sessions".to_owned())
         }
     }
 
@@ -136,6 +166,7 @@ impl Lesson {
 pub struct Material {
     pub verdicts: Vec<Verdict>,
     pub lessons: HashMap<i64, Lesson>,
+    pub repeats: Vec<(i64, i64)>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -163,6 +194,18 @@ impl Material {
         }
         fitting.cut = fitting.verdicts < self.waiting();
         fitting
+    }
+
+    pub fn repeats_of(&self, id: i64) -> impl Iterator<Item = &Lesson> {
+        self.repeats
+            .iter()
+            .filter_map(move |(older, newer)| match id {
+                id if id == *older => Some(newer),
+                id if id == *newer => Some(older),
+                _ => None,
+            })
+            .filter_map(|other| self.lessons.get(other))
+            .filter(|other| other.active)
     }
 
     pub fn waiting(&self) -> usize {
@@ -196,6 +239,9 @@ impl Material {
                 Some(lesson) => {
                     open.insert(*id);
                     asked.push_str(&lesson_block(lesson, verdicts));
+                    for other in self.repeats_of(*id).take(REPEATS) {
+                        asked.push_str(&repeat_line(lesson, other));
+                    }
                 }
                 None => settled.push_str(&settled_line(*id, lesson, verdicts)),
             }
@@ -239,6 +285,20 @@ fn settled_line(id: i64, lesson: Option<&Lesson>, verdicts: &[&Verdict]) -> Stri
         _ => "no longer in use",
     };
     format!("L{id} {state}: {}\n", grouped(verdicts))
+}
+
+fn repeat_line(lesson: &Lesson, other: &Lesson) -> String {
+    let allowed = lesson.may_join(other).map_or_else(
+        |why| format!("may not be joined: {why}"),
+        |()| "may be joined".to_owned(),
+    );
+    format!(
+        "States the same rule as L{} (used in {} of {} sessions; {allowed}): {}\n",
+        other.id,
+        other.counts.used,
+        other.counts.judged,
+        shortened(&other.text, REPEAT_CHARS)
+    )
 }
 
 fn lesson_block(lesson: &Lesson, verdicts: &[&Verdict]) -> String {

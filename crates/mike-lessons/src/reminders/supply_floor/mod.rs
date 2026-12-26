@@ -1,4 +1,4 @@
-mod background;
+pub(crate) mod background;
 pub mod compose;
 pub mod decided;
 pub mod let_through;
@@ -33,6 +33,10 @@ pub static POLICY: Policy = Policy::new(POINT, PEOPLE_SEATS_AND_CODEX);
 
 pub fn is_held(session: &str, lesson_id: i64) -> bool {
     decided::decision(session, lesson_id) == Some(Decided::Held)
+}
+
+pub fn topic_is_held(session: &str, lesson_id: i64) -> bool {
+    decided::decision(session, decided::of_topic(lesson_id)) == Some(Decided::Held)
 }
 
 #[derive(Default)]
@@ -75,6 +79,17 @@ pub struct Candidate<'a> {
     pub kind: &'a str,
     pub text: &'a str,
     pub situational: bool,
+    pub topic_line: bool,
+}
+
+impl Candidate<'_> {
+    fn remembered_as(&self) -> i64 {
+        if self.topic_line {
+            decided::of_topic(self.id)
+        } else {
+            self.id
+        }
+    }
 }
 
 impl<'a> From<&'a InjectableLesson> for Candidate<'a> {
@@ -84,6 +99,7 @@ impl<'a> From<&'a InjectableLesson> for Candidate<'a> {
             kind: &lesson.kind,
             text: &lesson.text,
             situational: lesson.situational,
+            topic_line: false,
         }
     }
 }
@@ -132,7 +148,13 @@ fn sort_decided<'a>(
     };
     for lesson in lessons {
         let asked = state::asked_about(context, lesson);
-        match decided::decision_in(context.session, context_id, lesson.id, asked.as_deref()) {
+        let known = decided::decision_in(
+            context.session,
+            context_id,
+            lesson.remembered_as(),
+            asked.as_deref(),
+        );
+        match known {
             Some(Decided::Sent) => sorted.answers.kept.push(lesson.id),
             Some(Decided::Held) => sorted.answers.held.push(lesson.id),
             Some(Decided::NotYet) => sorted.answers.not_yet.push(lesson.id),
@@ -169,9 +191,13 @@ pub async fn apply_counted(
     let answers = answers(decider, context, &lessons).await;
     Kept {
         ids: in_order(&lessons, &answers.kept),
-        not_yet: answers.not_yet.len(),
+        not_yet: lessons
+            .iter()
+            .filter(|lesson| !lesson.topic_line && answers.not_yet.contains(&lesson.id))
+            .count(),
         no_answer: lessons
             .iter()
+            .filter(|lesson| !lesson.topic_line)
             .filter(|lesson| lesson.situational && !answers.has(lesson.id))
             .count(),
     }
@@ -187,6 +213,14 @@ async fn answers(decider: &Decider, context: &Context<'_>, lessons: &[Candidate<
     }
     if context.defer {
         background::schedule(decider, context, context_id, &sorted.fresh);
+        return sorted.answers;
+    }
+    if sorted.fresh.iter().all(|lesson| lesson.topic_line) {
+        let lasting = |lesson: &&Candidate<'_>| !lesson.situational;
+        let later: Vec<_> = sorted.fresh.iter().filter(lasting).copied().collect();
+        if !later.is_empty() {
+            background::schedule(decider, context, context_id, &later);
+        }
         return sorted.answers;
     }
     let session_id = match session_id {
@@ -262,7 +296,7 @@ async fn ask(decider: &Decider, context: &Context<'_>, asking: &Asking<'_, '_>) 
         other => {
             let score = other.map_or(0.0, |s| s.score);
             record_later(pending, asked.composed(json!({ "score": score })), "none");
-            let (waiting, plain) = asking.by_situation();
+            let (waiting, plain) = asking.without_an_answer(decider.applies());
             asking.remember(context, Decided::NoAnswer, &waiting);
             Answers {
                 kept: plain,
@@ -285,9 +319,11 @@ impl Asking<'_, '_> {
         (sent, held)
     }
 
-    fn by_situation(&self) -> (Vec<i64>, Vec<i64>) {
-        let (waiting, plain): (Vec<_>, Vec<_>) =
-            self.lessons.iter().partition(|lesson| lesson.situational);
+    fn without_an_answer(&self, applies: bool) -> (Vec<i64>, Vec<i64>) {
+        let (waiting, plain): (Vec<_>, Vec<_>) = self
+            .lessons
+            .iter()
+            .partition(|lesson| lesson.situational || (applies && lesson.topic_line));
         let ids = |lessons: Vec<&Candidate<'_>>| lessons.iter().map(|l| l.id).collect();
         (ids(waiting), ids(plain))
     }
@@ -298,7 +334,7 @@ impl Asking<'_, '_> {
             .iter()
             .filter(|lesson| ids.contains(&lesson.id))
             .map(|lesson| Remembered {
-                lesson_id: lesson.id,
+                lesson_id: lesson.remembered_as(),
                 decision,
                 asked: state::asked_about(context, lesson),
             });

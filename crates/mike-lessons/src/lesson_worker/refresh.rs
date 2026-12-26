@@ -67,15 +67,22 @@ pub async fn refresh_lesson_cache_inner(persist: &PersistHandle, cache: &LessonC
 }
 
 fn rebuild(previous: &LessonSnapshot, refreshed: Refreshed) -> LessonSnapshot {
-    let (by_project, by_agent, shared, lessons_fingerprint) = match refreshed.lessons {
+    let (by_project, by_agent, shared, repeats, lessons_fingerprint) = match refreshed.lessons {
         Some(set) => {
             let shared = shared_lessons(&set.by_project);
-            (set.by_project, set.by_agent, shared, Some(set.fingerprint))
+            (
+                set.by_project,
+                set.by_agent,
+                shared,
+                Arc::new(set.repeats),
+                Some(set.fingerprint),
+            )
         }
         None => (
             previous.by_project.clone(),
             previous.by_agent.clone(),
             previous.shared.clone(),
+            previous.repeats.clone(),
             previous.lessons_fingerprint,
         ),
     };
@@ -87,6 +94,7 @@ fn rebuild(previous: &LessonSnapshot, refreshed: Refreshed) -> LessonSnapshot {
         persona_alias_map: refreshed.persona_alias_map,
         topic_withheld: refreshed.topic_withheld,
         shared_covered: refreshed.shared_covered,
+        repeats,
         lessons_fingerprint,
         sessions_fingerprint: None,
     }

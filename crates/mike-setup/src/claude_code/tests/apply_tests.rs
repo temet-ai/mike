@@ -163,7 +163,7 @@ fn removing_the_functions_leaves_the_rest_of_each_rc_file() -> anyhow::Result<()
 fn mods_are_added_recorded_and_removed_without_touching_foreign_entries() -> anyhow::Result<()> {
     let machine = Machine::new()?;
     let root = machine.dir.path().join("share");
-    for name in ["mike", "mods", "wiretap"] {
+    for name in ["mike", "mods"] {
         let dir = root.join(name).join(".claude-plugin");
         std::fs::create_dir_all(&dir)?;
         std::fs::write(dir.join("plugin.json"), "{}")?;
@@ -178,12 +178,11 @@ fn mods_are_added_recorded_and_removed_without_touching_foreign_entries() -> any
         &settings_file,
         r#"{"env":{"CLAUDE_CODE_PLUGIN_DIRS":"/foreign"}}"#,
     )?;
-    let findings = add_mods(&machine.locations, &root, false)?;
+    let findings = add_mods(&machine.locations, &root)?;
     assert!(all_passed(&findings), "{findings:?}");
     let status = gather(&machine.locations);
     assert!(status.mods_in_place());
     assert_eq!(status.recorded_mods.len(), 2);
-    assert!(!status.recorded_mods.iter().any(|d| d.ends_with("wiretap")));
     let removed = remove_mods(&machine.locations)?;
     assert!(all_passed(&removed));
     let doc: Value = serde_json::from_str(&std::fs::read_to_string(&settings_file)?)?;
@@ -193,11 +192,42 @@ fn mods_are_added_recorded_and_removed_without_touching_foreign_entries() -> any
 }
 
 #[test]
+fn mods_that_tether_replaces_are_taken_out_once_tether_is_there() -> anyhow::Result<()> {
+    let machine = Machine::new()?;
+    let root = machine.dir.path().join("share");
+    for name in ["fleet-comms", "mike", "mike-mail", "mods", "thread"] {
+        let dir = root.join(name).join(".claude-plugin");
+        std::fs::create_dir_all(&dir)?;
+        std::fs::write(dir.join("plugin.json"), "{}")?;
+    }
+    add_mods(&machine.locations, &root)?;
+    assert_eq!(gather(&machine.locations).recorded_mods.len(), 5);
+    let settings_file = machine.locations.claude_settings();
+    let mut doc: Value = serde_json::from_str(&std::fs::read_to_string(&settings_file)?)?;
+    let before = doc["env"]["CLAUDE_CODE_PLUGIN_DIRS"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    doc["env"]["CLAUDE_CODE_PLUGIN_DIRS"] = format!("{before}:/h/.claude/mods/tether").into();
+    std::fs::write(&settings_file, doc.to_string())?;
+
+    assert!(all_passed(&add_mods(&machine.locations, &root)?));
+
+    let doc: Value = serde_json::from_str(&std::fs::read_to_string(&settings_file)?)?;
+    let root = root.display();
+    assert_eq!(
+        doc["env"]["CLAUDE_CODE_PLUGIN_DIRS"],
+        format!("{root}/fleet-comms:/h/.claude/mods/tether")
+    );
+    Ok(())
+}
+
+#[test]
 fn a_mods_folder_with_no_mods_is_an_error() -> anyhow::Result<()> {
     let machine = Machine::new()?;
     let empty: PathBuf = machine.dir.path().join("empty");
     std::fs::create_dir_all(&empty)?;
-    assert!(add_mods(&machine.locations, &empty, false).is_err());
+    assert!(add_mods(&machine.locations, &empty).is_err());
     Ok(())
 }
 

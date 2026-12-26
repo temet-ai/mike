@@ -32,7 +32,7 @@ Nothing here runs until it is switched on at `/settings` (or
 | `change_record` | The watcher records file changes, commits and pushes, and the note, mail, check and brief handlers write an event. The answers read what was recorded. With it off `GET /api/changes` returns `{"recording": false, ...}`. |
 | `change_record_tail` | The answers of `fleet_commit`, `fleet_check`, `write_session_note` and `send_session_message` carry `since_you_last_looked`, and the first request of a turn carries a reminder with the same lines. With it off they are byte for byte what they were. |
 
-A third toggle, `client_serves_change_record_tail` (also off), lets a client that asks
+A third toggle, `client_serves_change_record_tail` (on by default), lets a client that asks
 `POST /api/sessions/{id}/context` for a session's prompt context take the tail lines itself;
 the proxy's reminder stage then stands aside for that session
 (`change_record_tail_served_by_client` in the transformation manifest). It matters only when

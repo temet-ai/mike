@@ -1,6 +1,6 @@
 import type { PageLoad } from './$types';
 import { ApiError } from '$lib/api';
-import { USAGE_MODELS_DAYS, getModelUsage, getOpenRouterUsage } from '$lib/api/usage';
+import { USAGE_MODELS_DAYS, getModelUsageInTime, getOpenRouterUsage } from '$lib/api/usage';
 import type { ModelUsageRow, OpenRouterUsageDto } from '$lib/api/usage';
 import { listSteerers } from '$lib/api/steering';
 import type { SteererDto } from '$lib/types';
@@ -19,6 +19,7 @@ export interface IntegrationsPageData {
 	modelUsage: ModelUsageRow[] | null;
 	modelUsageError: string | null;
 	modelUsageUnavailable: boolean;
+	modelUsageLate: boolean;
 	steerers: SteererDto[] | null;
 	steerersError: string | null;
 	steerersUnavailable: boolean;
@@ -54,7 +55,7 @@ export const load: PageLoad = async (): Promise<IntegrationsPageData> => {
 		spendResult
 	] = await Promise.allSettled([
 		getOpenRouterUsage(),
-		getModelUsage(USAGE_MODELS_DAYS),
+		getModelUsageInTime(USAGE_MODELS_DAYS),
 		listSteerers(),
 		getAnthropicIntegration(),
 		getCodexIntegration(),
@@ -65,7 +66,8 @@ export const load: PageLoad = async (): Promise<IntegrationsPageData> => {
 	const openrouterUsage = orResult.status === 'fulfilled' ? orResult.value : null;
 	const orFailure = orResult.status === 'rejected' ? describeFailure(orResult.reason) : null;
 
-	const modelUsage = modelsResult.status === 'fulfilled' ? modelsResult.value.models : null;
+	const modelUsage =
+		modelsResult.status === 'fulfilled' ? (modelsResult.value?.models ?? null) : null;
 	const modelsFailure =
 		modelsResult.status === 'rejected' ? describeFailure(modelsResult.reason) : null;
 
@@ -91,6 +93,7 @@ export const load: PageLoad = async (): Promise<IntegrationsPageData> => {
 		modelUsage,
 		modelUsageError: modelsFailure?.message ?? null,
 		modelUsageUnavailable: modelsFailure?.unavailable ?? false,
+		modelUsageLate: modelsResult.status === 'fulfilled' && modelsResult.value === null,
 		steerers,
 		steerersError: steerersFailure?.message ?? null,
 		steerersUnavailable: steerersFailure?.unavailable ?? false,

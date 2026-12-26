@@ -65,6 +65,7 @@ struct LessonRow {
     replaces: Option<i64>,
     replaced_text: Option<String>,
     in_rules_file: bool,
+    reach: String,
 }
 
 impl LessonRow {
@@ -92,6 +93,7 @@ impl LessonRow {
             own: self.own,
             rewordings: self.rewordings,
             in_rules_file: self.in_rules_file,
+            reach: self.reach,
         }
     }
 }
@@ -170,6 +172,13 @@ pub async fn lessons(
         .into_iter()
         .map(|row| row.with_entries(&entries))
         .collect())
+}
+
+pub async fn repeats_of(
+    conn: &mut PgConnection,
+    ids: &[i64],
+) -> Result<Vec<(i64, i64)>, PersistError> {
+    super::lessons::repeats::pairs(conn, Some(ids)).await
 }
 
 pub async fn asked(conn: &mut PgConnection, work: i64) -> Result<Vec<OpenQuestion>, PersistError> {

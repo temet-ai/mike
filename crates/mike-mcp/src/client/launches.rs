@@ -26,6 +26,26 @@ impl InspectClient {
         .map(|_| ())
     }
 
+    pub(crate) async fn client_tool_groups(
+        &self,
+        session: &str,
+        wait: std::time::Duration,
+    ) -> Result<Vec<String>, McpError> {
+        let answer = self
+            .get_json(
+                &format!("/api/sessions/{session}/client-tools"),
+                &[("wait_ms", wait.as_millis().to_string())],
+            )
+            .await?;
+        Ok(answer["groups"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect())
+    }
+
     pub(crate) async fn kill_session(&self, session: &str) -> Result<Value, McpError> {
         self.delete_json_with_not_found(
             &format!("/api/launches/{session}"),

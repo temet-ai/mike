@@ -3,7 +3,7 @@ import { getFeatures, getSettings } from '$lib/api/settings';
 import type { FeatureDto, SettingMeta } from '$lib/api/settings';
 import { getAssistantHealth } from '$lib/api/assistant';
 import type { AssistantHealth } from '$lib/api/assistant';
-import { USAGE_MODELS_DAYS, getModelUsage } from '$lib/api/usage';
+import { USAGE_MODELS_DAYS, getModelUsageInTime } from '$lib/api/usage';
 
 export interface AssistantsPageData {
 	features: FeatureDto[] | null;
@@ -13,11 +13,12 @@ export interface AssistantsPageData {
 	health: AssistantHealth | null;
 	healthError: string | null;
 	observedClaudeModelIds: string[];
+	modelUsageLate: boolean;
 }
 
 export const load: PageLoad = async (): Promise<AssistantsPageData> => {
 	const [featuresResult, settingsResult, healthResult, modelUsageResult] = await Promise.allSettled(
-		[getFeatures(), getSettings(), getAssistantHealth(), getModelUsage(USAGE_MODELS_DAYS)]
+		[getFeatures(), getSettings(), getAssistantHealth(), getModelUsageInTime(USAGE_MODELS_DAYS)]
 	);
 
 	const features = featuresResult.status === 'fulfilled' ? featuresResult.value : null;
@@ -45,7 +46,7 @@ export const load: PageLoad = async (): Promise<AssistantsPageData> => {
 			: null;
 
 	const observedClaudeModelIds =
-		modelUsageResult.status === 'fulfilled'
+		modelUsageResult.status === 'fulfilled' && modelUsageResult.value !== null
 			? [
 					...new Set(
 						modelUsageResult.value.models
@@ -62,6 +63,7 @@ export const load: PageLoad = async (): Promise<AssistantsPageData> => {
 		settingsLoadError,
 		health,
 		healthError,
-		observedClaudeModelIds
+		observedClaudeModelIds,
+		modelUsageLate: modelUsageResult.status === 'fulfilled' && modelUsageResult.value === null
 	};
 };

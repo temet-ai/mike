@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
+use super::audience::reads_rules_file;
 use super::held::{HeldTag, is_held};
 use super::select::{project_pool, revision};
 use super::supply_tally::{Dropped, SupplyTally};
@@ -58,17 +59,40 @@ pub fn candidates<'a>(ask: &CandidateAsk<'a>) -> (Vec<&'a InjectableLesson>, Sup
     let mut tally = SupplyTally::default();
     let mut seen = HashSet::new();
     let mut kept = Vec::new();
+    let present = newer_present(ask.snapshot, (ask.session_id, ask.project_id), |lesson| {
+        held(ask, &supplies, lesson)
+    });
     for lesson in project_pool(ask.snapshot, ask.project_id) {
         if !seen.insert(lesson.id) {
             continue;
         }
         tally.pool = tally.pool.saturating_add(1);
-        match dropped(ask, &supplies, lesson) {
+        let repeats_one_present = ask.snapshot.repeats_one_of(lesson.id, &present);
+        let dropped = dropped(ask, &supplies, lesson)
+            .or_else(|| repeats_one_present.then_some(Dropped::Held));
+        match dropped {
             Some(filter) => tally.drop_one(filter),
             None => kept.push(lesson),
         }
     }
     (kept, tally)
+}
+
+pub(super) fn newer_present(
+    snapshot: &LessonSnapshot,
+    (session, project_id): (&str, Option<i64>),
+    held: impl Fn(&InjectableLesson) -> bool,
+) -> HashSet<i64> {
+    if snapshot.repeats.is_empty() {
+        return HashSet::new();
+    }
+    let newer: HashSet<i64> = snapshot.repeats.values().flatten().copied().collect();
+    let reads_rules = reads_rules_file(session);
+    project_pool(snapshot, project_id)
+        .filter(|lesson| newer.contains(&lesson.id))
+        .filter(|lesson| (reads_rules && !lesson.route.is_injection()) || held(lesson))
+        .map(|lesson| lesson.id)
+        .collect()
 }
 
 fn held(ask: &CandidateAsk<'_>, supplies: &Supplies<'_>, lesson: &InjectableLesson) -> bool {

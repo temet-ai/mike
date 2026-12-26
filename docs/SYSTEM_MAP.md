@@ -58,7 +58,7 @@ Three invariants hold everywhere:
 | Prompt assistant | `127.0.0.1:9985` | `services/prompt-assistant/` (Node) | Rewords captured system prompts with the Claude Agent SDK or Codex. The page reaches it through mike at `/api/assistant/*` (`crates/mike-features/src/api/prompt_assistant.rs`), from this machine only. Backend of `/settings/assistants`. |
 | Terminal UI | tty | bare `mike` on a terminal (`crates/mike-setup/src/tui/`) | Home, config, setup wizard, start/stop, sessions, requests. Bare `mike` off a tty runs `serve`. |
 | Database | `:6666` owned Docker, `:5440` dev capture DB, `:6667` test DB | PostgreSQL 19 with pgvector (`crates/mike-setup/resources/postgres19.Dockerfile`) | Primary store. Memory-only "trial" mode exists. |
-| Claude Code mods | in Claude Code | `mods/` | Panes, status line, chips and skills inside Claude Code (`mike`, `fleet-comms`, `mike-mail`, `mods`, `thread`, `wiretap`). |
+| Claude Code mods | in Claude Code | `mods/` | Panes, status line, chips and skills inside Claude Code (`mike`, `fleet-comms`, `mike-mail`, `mods`, `thread`). Where tether is installed, only `fleet-comms` is. |
 | Dev-only | `:6006` Storybook | `scripts/systemd/mike-stack-*.service.in` | Started with `systemctl --user start mike-stack-storybook`, never by `scripts/start-proxy.sh` or a release install. |
 
 Installed services: `mike service install` writes `mike.service` and
@@ -139,7 +139,7 @@ tether serves the `mike_session_roster` tool from a session's first request; mik
 After the stages: prompt composition (`compose_prompt/`; `composition_enabled`
 exists in config but the stage does not read it), a cache-scope tripwire
 (`proxy/engine/guards.rs`), capture admission, then forwarding. Each
-`client_serves_*` toggle (11 keys, `client_serves_self_identity` on) tells mike
+`client_serves_*` toggle (10 keys, all on) tells mike
 to stand aside for one stage when the Claude Code mod does it itself
 ([`ARCHITECTURE.md` §4.7](ARCHITECTURE.md#47-client-served-stages-temet-aimike-private442)).
 
@@ -213,7 +213,7 @@ Where the decisions layer lives: the decider, the calls to mike's own model (`ou
 | Each state shown in one place: what mike knows about a session, a project, a machine and mike itself right now, and the milestone's measures, read from the loaders the parts act on; every request's manifest and every model call names the state it read (temet-ai/mike#633) | `mike` `api/state_routes/` (`session.rs`, `project.rs`, `machines.rs`, `mike.rs`, `measures.rs`), `api/manifest/state.rs`, `mike-features` `proxy/engine/state_stamp.rs`, `mike-base` `wire/manifest.rs`, `store/persistence/state/milestone_measures.rs`, `store/persistence/state/actor_work.rs`, `mike_state/work.rs`, migrations `20261217100000`–`20261217100003`, `20261217100031`, `20261231210500`–`20261231210504`, `20261231211200` | REST `GET /api/sessions/{id}/state`, `/api/projects/{selector}/state`, `/api/machines`, `/api/machines/{name}`, `/api/mike/state`, `/api/state/measures?from=&to=` or `?deploy=` (all MCP-`Exempt`; the SPA reads all but `/api/machines/{name}` and `/api/state/measures`; the ask-kit mike kit is meant to read them and does not yet); SQL `state.milestone_measures`, `state.actor_work`, `state.actor_progress`, `state.session_work_standing`, `projects.unresolved_breakdown`; the Settings row "Work per session"; `llm.calls.boot_id`, `settings_version`; manifest `state` stamp; Wright checks `lease_without_live_holder`, `setting_machine_cannot_run`, `judged_after_end`, `calls_without_session`, `scoped_work_stuck`. Verify: `curl -s localhost:9989/api/mike/state \| jq '.roles_known, .work'`, `curl -s localhost:9989/api/machines \| jq '.[].name'`, `curl -s localhost:9989/api/mike/state \| jq '.status, .alerts'`, `curl -s 'localhost:9989/api/state/measures' \| jq '.measures'`. Tests: `scripts/cx nextest run -p mike --profile db state_routes` | [`ARCHITECTURE.md`](ARCHITECTURE.md#reading-the-states-633), [`SCHEMA.md`](SCHEMA.md#llmcalls) |
 | Wright: checks mike itself every five minutes, and within a minute of a failed request or a changed machine, model link, dependency, role or setting, for the machine or role that changed where the check allows it; finds the cause of a problem in investigations that continue from the last accepted finding; applies known fixes, repairs and follow-ups; answers the operator (temet-ai/mike#781); off by default; [`WRIGHT_DRILL.md`](WRIGHT_DRILL.md) runs it in an isolated copy | `mike` `wright/` (`watch/`, `investigate/`, `remedies/`, `repair/`, `followups/`, `conversation/`), `mike-base` `mike_state/signals.rs`, migration `20261231211000` | REST `/api/wright/*`; MCP `wright_checks`; UI `/wright`; toggle `wright` | [`ARCHITECTURE.md`](ARCHITECTURE.md), [`SCOPED_WORK.md`](SCOPED_WORK.md#machine-recovery-and-wrights-causes), figures [`wright-causes.sql`](measurements/wright-causes.sql) |
 | Skills: drafts from accepted lessons, policy, install and retire, live outcomes | `lesson_proposer/`, `lesson_promotion/` (`mike learning promote`; standing lessons to `.claude/rules/mike-lessons.md` in the checkout and its linked worktrees, routes in `memory.lesson_routes`) | REST `/api/skills/*`; CLI `mike learning promote`; UI `/skills` | [`LEARNING_OPERATIONS.md`](LEARNING_OPERATIONS.md) |
-| Claude Code mods: sessions pane, mail on the status line, `/recall`, fleet pane, `/mods`, thread skills, wiretap | `mods/` | `mike claude-code mods [--with-wiretap]` | [`mods/README.md`](../mods/README.md), user guide [mods](user-guide/mods.md) |
+| Claude Code mods: sessions pane, mail on the status line, `/recall`, fleet pane, `/mods`, thread skills | `mods/` | `mike claude-code mods` | [`mods/README.md`](../mods/README.md), user guide [mods](user-guide/mods.md) |
 
 ### Setup, operation and repair
 
@@ -245,7 +245,8 @@ wins over a code default, so an upgrade never changes what an install does.
   `retention_sweep`, `channel_link_sweep`, `workspace_capture_registration`,
   `fleet_auto_start`, `prompt_assistant` (read only by the SPA),
   `semantic_context` (refuses a non-loopback embedder),
-  `client_serves_self_identity`, `launch_brief` (mails a long launch brief from mike).
+  `mod_lesson_delivery` and the ten `client_serves_*` keys (they let tether take a stage over),
+  `launch_brief` (mails a long launch brief from mike).
 - **Off by default, rewrite traffic:** `reminders`, `recall_injector`,
   `agent_lessons`, `self_identity_reminder`, `workspace_briefing`,
   `mailbox_redelivery`, `repeated_notices`, `reminder_on_token`,
@@ -254,8 +255,7 @@ wins over a code default, so an upgrade never changes what an install does.
 - **Off by default, call a model:** `steerer`, `judge_worker`,
   `session_judge`, `judge_lessons`.
 - **Off by default, local:** `dossier_builder`, `directive_proposer`,
-  `change_record`, `native_peer_mail`, `mod_lesson_delivery`,
-  ten `client_serves_*` keys.
+  `change_record`, `native_peer_mail`.
 
 Presets (`feature_presets/plan.rs`): **watch-only** is every default;
 **recommended** adds `recall_injector`, `agent_lessons`, `reminders`,
@@ -317,7 +317,7 @@ seat contracts; `mike-mcp list-tools --full --json` is the catalogue.
 `crates/mike/src/api/manifest/` holds one file per area; each row names the
 route, the handler and its MCP coverage. Areas: `requests`, `sessions`,
 `session_mail`, `memory`, `lesson_delivery`, `projects`, `knowledge`,
-`filters`, `prompts`, `prompt_shaping`, `steering`,
+`filters`, `prompts`, `steering`,
 `evaluations`, `verdicts`, `dossier`, `eval`,
 `eval_metrics`, `semantic`, `cross_session`, `improvement`, `skills`,
 `skill_outcomes`, `proposals`, `fleets`, `launches`, `workspace`, `questions`,

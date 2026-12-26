@@ -208,13 +208,14 @@ What opens no turn:
 
 Who wrote a prompt is decided as for Claude Code. A user agent of `codex-tui`, an editor or the phone
 app is a person's; `codex_exec`, an SDK or an app-server client is a program's, so its prompts are the
-launcher's. The first prompt of a session that `mike spawn`, a fleet or temet-work started is the
+launcher's. An app-server client sends its own name, and Codex repeats that name at the end of the
+agent string: `<name>/<Codex version> (…) … (<name>; <client version>)`. The first prompt of a session that `mike spawn`, a fleet or temet-work started is the
 launcher's as well. The session's `kind` follows from the same facts (`interactive`, `print`,
 `stage`, `fleet_seat`); `codex` is the kind of a session about which nothing but its runtime is known.
 
 ## Lessons
 
-Lessons need the `mod_lesson_delivery` toggle and the **Inject lessons** setting, as in a session with the
+Lessons need the `mod_lesson_delivery` toggle (on by default) and the **Inject lessons** setting, as in a session with the
 tether mod; the memory topics need the `recall_injector` toggle.
 
 A typed or launched prompt is asked for at the shared path a client with the tether mod uses
@@ -238,6 +239,10 @@ The row of the prompt gets `memory.supplied_items` and `memory.lesson_injections
 
 An answer that ends a turn is read for `<mem:update …>` tags, as Claude's is. The phrase analyzers
 run on every answer, and `diagnostic_phrase` drops what they matched by mistake.
+
+mike's prompt assistant can run on Codex. Its requests are captured and get no lessons, mail or
+reminders, as when it runs on Claude. With `prompt_assistant.capture` off, it starts Codex with an
+empty `openai_base_url`, so its requests go straight to OpenAI.
 
 What does not apply to Codex:
 

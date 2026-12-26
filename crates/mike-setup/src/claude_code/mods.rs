@@ -7,7 +7,8 @@ use super::error::ClaudeCodeError;
 use super::locations::Locations;
 
 pub(crate) const ENV_KEY: &str = "CLAUDE_CODE_PLUGIN_DIRS";
-const OPT_IN_ONLY: &str = "wiretap";
+const TETHER: &str = "tether";
+const LEFT_TO_TETHER: [&str; 4] = ["mike", "mike-mail", "mods", "thread"];
 
 fn is_mods_root(dir: &Path) -> bool {
     std::fs::read_dir(dir).is_ok_and(|entries| {
@@ -67,16 +68,24 @@ pub(crate) fn find_for_process() -> Option<PathBuf> {
     find_source(exe.as_deref(), cwd.as_deref())
 }
 
-pub(crate) fn list(root: &Path, with_wiretap: bool) -> Vec<PathBuf> {
+fn name_of(dir: &Path) -> Option<&str> {
+    dir.file_name().and_then(std::ffi::OsStr::to_str)
+}
+
+pub(crate) fn tether_in(listed: &[String]) -> bool {
+    listed
+        .iter()
+        .any(|dir| name_of(Path::new(dir)) == Some(TETHER))
+}
+
+pub(crate) fn list(root: &Path, tether: bool) -> Vec<PathBuf> {
     let mut found: Vec<PathBuf> = std::fs::read_dir(root)
         .into_iter()
         .flatten()
         .flatten()
         .map(|entry| entry.path())
         .filter(|dir| dir.join(".claude-plugin").join("plugin.json").is_file())
-        .filter(|dir| {
-            with_wiretap || dir.file_name().and_then(std::ffi::OsStr::to_str) != Some(OPT_IN_ONLY)
-        })
+        .filter(|dir| !tether || !name_of(dir).is_some_and(|name| LEFT_TO_TETHER.contains(&name)))
         .collect();
     found.sort();
     found
@@ -171,6 +180,10 @@ pub(crate) fn uninstall(
         Ok(Removal::Removed)
     })?;
     Ok(removal)
+}
+
+pub(crate) fn has_tether(locations: &Locations) -> bool {
+    listed(locations).is_ok_and(|dirs| tether_in(&dirs))
 }
 
 pub(crate) fn listed(locations: &Locations) -> Result<Vec<String>, ClaudeCodeError> {

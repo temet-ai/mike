@@ -83,34 +83,34 @@ fn repeated_notices_defaults_off_and_round_trips() -> anyhow::Result<()> {
 }
 
 #[test]
-fn memory_keeper_toggles_default_off() {
+fn every_toggle_that_lets_tether_serve_defaults_on() {
     let defaults = FeatureToggles::default();
-    assert!(!defaults.memory_keeper);
-    assert!(!defaults.client_serves_memory_keeper);
-    assert_eq!(get_toggle_enabled(&defaults, "memory_keeper"), Some(false));
-    assert_eq!(
-        get_toggle_enabled(&defaults, "client_serves_memory_keeper"),
-        Some(false)
-    );
+    let served: Vec<&str> = TOGGLE_META
+        .iter()
+        .map(|meta| meta.key)
+        .filter(|key| key.starts_with("client_serves_") || *key == "mod_lesson_delivery")
+        .collect();
+    assert_eq!(served.len(), 11);
+    for key in served {
+        assert_eq!(get_toggle_enabled(&defaults, key), Some(true), "{key}");
+    }
 }
 
 #[test]
-fn memory_keeper_toggles_set_independently() {
-    let worker_on = set_toggle_enabled(&FeatureToggles::default(), "memory_keeper", true);
+fn memory_keeper_defaults_off_and_sets_apart_from_the_tether_toggle() {
+    let defaults = FeatureToggles::default();
+    assert_eq!(get_toggle_enabled(&defaults, "memory_keeper"), Some(false));
+    let tether_off = set_toggle_enabled(&defaults, "client_serves_memory_keeper", false);
+    assert!(
+        tether_off
+            .as_ref()
+            .is_some_and(|t| !t.client_serves_memory_keeper && !t.memory_keeper)
+    );
+    let worker_on = set_toggle_enabled(&defaults, "memory_keeper", true);
     assert!(
         worker_on
             .as_ref()
-            .is_some_and(|t| t.memory_keeper && !t.client_serves_memory_keeper)
-    );
-    let client_on = set_toggle_enabled(
-        &FeatureToggles::default(),
-        "client_serves_memory_keeper",
-        true,
-    );
-    assert!(
-        client_on
-            .as_ref()
-            .is_some_and(|t| t.client_serves_memory_keeper && !t.memory_keeper)
+            .is_some_and(|t| t.memory_keeper && t.client_serves_memory_keeper)
     );
 }
 

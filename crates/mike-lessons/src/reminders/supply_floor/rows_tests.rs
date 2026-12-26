@@ -80,6 +80,7 @@ fn row_candidate(row: &Row) -> Candidate<'_> {
         kind: "correction",
         text: row.text,
         situational: false,
+        topic_line: false,
     }
 }
 
