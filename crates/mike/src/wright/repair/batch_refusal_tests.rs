@@ -35,6 +35,7 @@ async fn refused_gate_gets_two_rounds_then_reverts_the_blamed_fix_and_lands_the_
     let [first, second, third] = three_batched(&bench).await?;
     let id = close_the_day(&bench).await?;
 
+    tick(&bench.ctx, true, true).await?;
     let report = tick(&bench.ctx, true, true).await?;
     assert_eq!(report.batches, vec![(id, BatchEnd::Landed)]);
     let batch = bench.batches().await?.remove(0);
@@ -103,6 +104,7 @@ async fn refused_gate_while_the_engineer_is_occupied_waits_and_lands_every_fix()
         assert_eq!(bench.repair_of(finding).await?.state, states::BATCHED);
     }
 
+    tick(&bench.ctx, true, true).await?;
     let report = tick(&bench.ctx, true, true).await?;
     assert_eq!(report.batches, vec![(id, BatchEnd::Landed)]);
     for finding in findings {
@@ -130,6 +132,7 @@ async fn a_batch_that_waited_between_its_rounds_gets_two_rounds_in_all() -> anyh
     assert_eq!(report.batches, vec![(id, BatchEnd::Interrupted)]);
     assert_eq!(bench.only_batch().await?.rounds, 1);
 
+    tick(&bench.ctx, true, true).await?;
     let report = tick(&bench.ctx, true, true).await?;
     assert_eq!(report.batches, vec![(id, BatchEnd::Landed)]);
     let jobs = bench.ctx.engineer.jobs();
@@ -200,6 +203,7 @@ async fn a_round_that_edits_the_gate_is_refused_and_the_blamed_fix_is_reverted()
     close_the_day(&bench).await?;
 
     tick(&bench.ctx, true, true).await?;
+    tick(&bench.ctx, true, true).await?;
     let batch = bench.batches().await?.remove(0);
     assert_eq!(batch.state, batch_states::LANDED, "{:?}", batch.reason);
     assert_eq!(batch.rounds, 0, "a refused round edit does not count");
@@ -265,6 +269,7 @@ async fn shutdown_while_gating_leaves_the_batch_gating_and_a_restart_lands_it() 
     );
 
     let restarted = bench.restarted(WritesFiles::new(&[]).then(&[("src/c.txt", "fixed\n")]));
+    tick(&restarted, true, true).await?;
     let report = tick(&restarted, true, true).await?;
     assert_eq!(report.batches, vec![(id, BatchEnd::Landed)]);
     let landed = bench.batches().await?.remove(0);

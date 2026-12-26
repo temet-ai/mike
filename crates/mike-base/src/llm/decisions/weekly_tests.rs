@@ -219,3 +219,35 @@ async fn a_source_that_can_only_say_one_thing_stays_out_of_the_points_rate() -> 
     assert_eq!(store.decision_point_counts(since).await?[0].labelled, 3);
     env.finish().await
 }
+
+#[tokio::test]
+async fn labels_about_the_operator_from_a_session_a_program_drives_count_in_no_score()
+-> anyhow::Result<()> {
+    let Some(env) = Env::boot(0).await? else {
+        return Ok(());
+    };
+    let store = crate::llm::decisions::store(&env.handle);
+    for point in ["turn_judge", "lesson_supply"] {
+        let mut asked = NewRecord::new(point, "sent");
+        asked.session_id = Some(env.session_id);
+        let record = env.record(asked).await?;
+        label(&env, record, "right", "claude").await?;
+    }
+    let since = Utc::now() - chrono::Duration::days(1);
+    let scored = async || -> anyhow::Result<(Vec<String>, i64)> {
+        let labelled = store.labelled_decisions(since).await?;
+        let points = labelled.into_iter().map(|label| label.point).collect();
+        let weekly = store.weekly_answers(&weeks_until(Utc::now())).await?;
+        Ok((points, weekly.iter().map(|week| week.labelled).sum()))
+    };
+    let mut both = scored().await?;
+    both.0.sort_unstable();
+    let points = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect();
+    assert_eq!(both, (points(&["lesson_supply", "turn_judge"]), 2));
+    sqlx::query("UPDATE sessions.sessions SET cwd = '/tmp/claude-1000/s/1/try' WHERE id = $1")
+        .bind(env.session_id)
+        .execute(env.handle.pool())
+        .await?;
+    assert_eq!(scored().await?, (points(&["lesson_supply"]), 1));
+    env.finish().await
+}

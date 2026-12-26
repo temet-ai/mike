@@ -1,5 +1,7 @@
 use super::assemble;
-use super::opening_launch::{PromptSighting, session_prompt_facts, user_agent};
+use super::opening_launch::{
+    PromptSighting, driven_by_a_program, session_prompt_facts, user_agent,
+};
 use super::request_snapshot::{
     TerminalResponseInsert, insert_request_diagnostics, insert_terminal_response_row,
 };
@@ -106,6 +108,7 @@ async fn complete_request_in_turn(
                 &mut **tx,
                 &PromptSighting {
                     user_agent: user_agent(req),
+                    driven: driven_by_a_program(req),
                     first_of_session: req.turn_origin == "primary_first",
                     session_db_id,
                     request_db_id,

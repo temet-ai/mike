@@ -362,7 +362,7 @@ The value is `key=value` pairs separated by `;`. Unknown keys are ignored.
 
 | Key | Meaning |
 |---|---|
-| `launcher` | Required. `person`, `mike_spawn`, `mike_fleet`, `temet_herdr`, `temet_work`, `ask_kit` or `mike_job`. Any other name is recorded as `other_program`, with the name in `program` |
+| `launcher` | Required. `person`, `mike_spawn`, `mike_fleet`, `temet_herdr`, `temet_work`, `ask_kit` or `mike_job`. Any other name is recorded as `other_program`, with the name in `program`. With `mike_job`, `ask_kit` or a name of your own, every prompt of the process counts as the program's; with the others only the first one does, because a person may type into the session |
 | `session` | The session's own id, the one it runs with. Required from every launcher but `ask_kit`, whose warm sessions get their id later. mike ignores a header whose `session` is not the request's `x-claude-code-session-id`: a `claude` started inside the session inherits the environment and is not the launcher's |
 | `issue` | `owner/repo#number`; the session page links it, and `/api/sessions?issue=` takes it whole or as `repo#number` |
 | `step`, `stage`, `role`, `purpose` | Which part of the work this session does, such as `stage=review; role=reviewer` or `purpose=label` |

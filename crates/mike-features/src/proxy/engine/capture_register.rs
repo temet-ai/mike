@@ -263,6 +263,7 @@ struct ClassificationLane<'a> {
     is_tool_loop: bool,
     has_agent_id: bool,
     user_agent: Option<&'a str>,
+    driven: bool,
 }
 
 impl<'a> ClassificationLane<'a> {
@@ -272,6 +273,7 @@ impl<'a> ClassificationLane<'a> {
             is_tool_loop: intercepted.is_tool_loop,
             has_agent_id: intercepted.claude_code_agent_id.is_some(),
             user_agent: crate::store::persistence::opening_launch::user_agent(intercepted),
+            driven: crate::store::persistence::opening_launch::driven_by_a_program(intercepted),
         }
     }
 }
@@ -332,6 +334,7 @@ async fn run_post_mint_attribution(args: PostMintAttributionArgs<'_>) {
             author,
             has_agent_id: classification_lane.has_agent_id,
             user_agent: classification_lane.user_agent,
+            driven: classification_lane.driven,
         },
     )
     .await;

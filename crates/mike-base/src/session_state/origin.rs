@@ -283,6 +283,18 @@ pub fn parse_header(value: &str, request_session: Uuid) -> Option<(Launcher, Lau
     Some((launcher, launched_for))
 }
 
+const DRIVERS: [Launcher; 3] = [Launcher::MikeJob, Launcher::AskKit, Launcher::OtherProgram];
+
+pub fn is_driven_by(launcher: Launcher) -> bool {
+    DRIVERS.contains(&launcher)
+}
+
+pub fn drives_the_process(header: Option<&str>, session: Uuid) -> bool {
+    header
+        .and_then(|value| parse_header(value, session))
+        .is_some_and(|(launcher, _)| is_driven_by(launcher))
+}
+
 pub fn classify(evidence: &OriginEvidence) -> Option<(Launcher, LaunchedFor, OriginRule)> {
     if let Some((launcher, launched_for)) = evidence.header.clone() {
         let started_by_program = evidence.entrypoint.is_some_and(Entrypoint::is_a_programs);

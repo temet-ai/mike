@@ -82,6 +82,8 @@ mike second-answers --count 50 --point semantic_tag --from 2026-12-19T00:00:00Z 
 
 A lesson that was held and went out anyway is judged by the Claude model (`judge_lessons.model`) and never by the model that held it. While Claude is busy the lesson waits for a later pass. At `supply_verdict` the labels are the operator's own checks (`hand_verdict`). Until 26 December 2026 a Claude model also judged 25% of the lessons mike chose and every lesson that went out although it was held (`second_answer`).
 
+A session that a program drives (one of mike's jobs, an ask-kit question, a script, or a test in a scratch folder) says nothing about how Dawid works (#1088). The second judge draws none of its decisions. The labels of the points that read what the operator said and did (`turn_judge`, `correction_classifier`, `session_judge`, `directive`, `prod_detect`) count in no score there; the view `decisions.labels` leaves them out. Labels of other points stay, such as whether a lesson fitted.
+
 ## The points
 
 "A week" is the number of labels, from the weeks of 24 November and 1 December 2026, the last two full weeks of labelling before it stopped on 8 December. For second answers it is what the setting allows by default.

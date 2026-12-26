@@ -2,7 +2,7 @@ WITH b AS (
     UPDATE wright.fix_batches
        SET state = 'landed', merge_sha = $2::text, pr_url = COALESCE($3::text, pr_url),
            landed_at = now(), closed_at = COALESCE(closed_at, now()), updated_at = now()
-     WHERE id = $1::bigint AND state IN ('closed', 'gating')
+     WHERE id = $1::bigint AND state IN ('closed', 'gating', 'refused', 'failed')
     RETURNING id
 ),
 r AS (

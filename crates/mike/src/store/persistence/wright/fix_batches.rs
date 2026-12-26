@@ -13,6 +13,7 @@ const FIXES: &str = include_str!("sql/fix_batch_fixes.sql");
 const ONE: &str = include_str!("sql/fix_batch_one.sql");
 const LIST: &str = include_str!("sql/fix_batch_list.sql");
 const TO_LAND: &str = include_str!("sql/fix_batch_to_land.sql");
+const HELD: &str = include_str!("sql/fix_batch_held.sql");
 const OPEN: &str = include_str!("sql/fix_batch_open.sql");
 const REMAP_REPAIRS: &str = include_str!("sql/fix_batch_remap_repairs.sql");
 const REMAP_FOLLOWUPS: &str = include_str!("sql/fix_batch_remap_followups.sql");
@@ -33,6 +34,7 @@ pub(crate) struct FixBatchRow {
     pub(crate) gate_output: Option<String>,
     pub(crate) gate_output_bytes: Option<i32>,
     pub(crate) pr_url: Option<String>,
+    pub(crate) pushed_sha: Option<String>,
     pub(crate) merge_sha: Option<String>,
     pub(crate) reason: Option<String>,
     pub(crate) created_at: DateTime<Utc>,
@@ -79,9 +81,11 @@ pub(crate) struct BatchUpdate {
     pub(crate) gate_output: Option<String>,
     pub(crate) gate_output_bytes: Option<i32>,
     pub(crate) pr_url: Option<String>,
+    pub(crate) pushed_sha: Option<String>,
     pub(crate) merge_sha: Option<String>,
     pub(crate) reason: Option<String>,
     pub(crate) rounds_added: i32,
+    pub(crate) pull_ended: bool,
 }
 
 impl crate::store::persistence::web_repo::WebDb<'_> {
@@ -146,6 +150,8 @@ impl crate::store::persistence::web_repo::WebDb<'_> {
             .bind(update.reason.as_deref())
             .bind(update.rounds_added)
             .bind(update.branches.as_deref())
+            .bind(update.pushed_sha.as_deref())
+            .bind(update.pull_ended)
             .fetch_optional(self.pool())
             .await?;
         Ok(moved.is_some())
@@ -215,6 +221,18 @@ impl crate::store::persistence::web_repo::WebDb<'_> {
     ) -> Result<Vec<FixBatchRow>, PersistError> {
         Ok(
             sqlx::query_as(TO_LAND) // grader-allow: Wright's store runs its include_str! SQL at runtime; no .sqlx entry
+                .bind(machine)
+                .fetch_all(self.pool())
+                .await?,
+        )
+    }
+
+    pub(crate) async fn held_wright_fix_batches(
+        self,
+        machine: Option<Uuid>,
+    ) -> Result<Vec<FixBatchRow>, PersistError> {
+        Ok(
+            sqlx::query_as(HELD) // grader-allow: Wright's store runs its include_str! SQL at runtime; no .sqlx entry
                 .bind(machine)
                 .fetch_all(self.pool())
                 .await?,

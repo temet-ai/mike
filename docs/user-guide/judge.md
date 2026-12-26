@@ -45,6 +45,31 @@ Homebrew first on the install page." because Claude had listed Homebrew second.
 corrections you repeated. With nothing waiting, the tabs read **No lessons are waiting on you.**
 and **No standing directives are waiting on you.**
 
+## Whose prompt it was
+
+The judge reads a turn as yours when you typed the prompt that opened it. These count as a program's:
+
+- every prompt of a `claude -p` run;
+- every prompt of a session that a script or one of mike's own jobs runs, if the script says so in a
+  request header;
+- the first prompt of a session that another program started for you;
+- messages between sessions.
+
+Resume a script's session in your own terminal, and what you type from then on is yours again. If you
+type into the terminal the script is using, mike cannot tell you apart from it.
+
+When mike learns only later that a program typed a prompt, it files the turn as the program's within
+about an hour, and removes the corrections and verdicts it had drawn from it.
+
+If you write a script that types into Claude Code, start it like this, so that its prompts are not taken
+for yours:
+
+```sh
+session=$(uuidgen | tr 'A-Z' 'a-z')
+ANTHROPIC_CUSTOM_HEADERS="x-session-origin: launcher=my-script; session=$session" \
+  claude --session-id "$session"
+```
+
 ## Read the Judge page
 
 The strip at the top shows, for the tab you are on:

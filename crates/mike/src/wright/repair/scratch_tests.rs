@@ -7,6 +7,11 @@ use tempfile::TempDir;
 
 use super::runner::{Cmd, CmdOutput, CommandRunner, ProcessRunner, Program};
 
+#[path = "scratch_github_tests.rs"]
+mod github;
+
+pub(super) use github::{Checks, Github};
+
 pub(super) const BUGGY: &str = "add() { echo $(( $1 - $2 )); }\n";
 pub(super) const FIXED: &str = "add() { echo $(( $1 + $2 )); }\n";
 const CHECK: &str = ". ./src/calc.sh
@@ -155,6 +160,10 @@ impl Scratch {
         sh(&self.remote, &["show", &format!("main:{path}")])
     }
 
+    pub(super) fn branch_lock(&self) -> PathBuf {
+        self.root.join(".git/refs/heads/wright/fixes.lock")
+    }
+
     pub(super) fn gate_log(&self) -> String {
         std::fs::read_to_string(self.hooks.join("gate.log")).unwrap_or_default()
     }
@@ -221,6 +230,7 @@ pub(super) struct ScratchGh {
     pub(super) scratch: Arc<Scratch>,
     pub(super) prs: Mutex<Vec<Pr>>,
     pub(super) commands: Mutex<Vec<Cmd>>,
+    pub(super) github: Mutex<Github>,
     pub(super) move_main_on_create: Mutex<u32>,
     pub(super) cx_exit: Mutex<i32>,
     pub(super) perf_exits: Mutex<std::collections::VecDeque<i32>>,
@@ -251,6 +261,7 @@ impl ScratchGh {
             scratch,
             prs: Mutex::new(Vec::new()),
             commands: Mutex::new(Vec::new()),
+            github: Mutex::new(Github::default()),
             move_main_on_create: Mutex::new(0),
             cx_exit: Mutex::new(0),
             perf_exits: Mutex::new(std::collections::VecDeque::new()),
@@ -328,78 +339,15 @@ impl ScratchGh {
             .unwrap_or_default()
     }
 
-    fn create(&self, args: &[String]) -> io::Result<CmdOutput> {
-        let branch = arg_after(args, "--head").unwrap_or_default().to_owned();
-        let moves = self
-            .move_main_on_create
-            .lock()
-            .map(|mut n| {
-                let due = *n > 0;
-                *n = n.saturating_sub(1);
-                due
-            })
-            .unwrap_or(false);
-        if moves {
-            self.scratch.move_main("docs/peer.md").map_err(other)?;
-        }
-        let mut prs = self.lock_prs()?;
-        let url = format!("https://scratch.invalid/pull/{}", prs.len() + 1);
-        prs.push(Pr {
-            url: url.clone(),
-            branch,
-            state: PrState::Open,
-        });
-        reply(0, format!("{url}\n"))
-    }
-
-    fn merge(&self, args: &[String]) -> io::Result<CmdOutput> {
-        let url = args.get(2).cloned().unwrap_or_default();
-        let head = arg_after(args, "--match-head-commit")
-            .unwrap_or_default()
-            .to_owned();
-        let Some(pr) = self.prs().into_iter().find(|pr| pr.url == url) else {
-            return reply(1, format!("no pull request {url}"));
-        };
-        if self.scratch.remote_branch(&pr.branch).as_deref() != Some(head.as_str()) {
-            return reply(1, "head commit does not match".to_owned());
-        }
-        let merged = self.scratch.squash(&pr.branch, &url).map_err(other)?;
-        let mut prs = self.lock_prs()?;
-        for open in prs.iter_mut().filter(|p| p.url == url) {
-            open.state = PrState::Merged(merged.clone());
-        }
-        reply(0, String::new())
-    }
-
-    fn view(&self, args: &[String]) -> io::Result<CmdOutput> {
-        let url = args.get(2).cloned().unwrap_or_default();
-        let oid = self
-            .prs()
-            .into_iter()
-            .find_map(|pr| match pr.state {
-                PrState::Merged(sha) if pr.url == url => Some(sha),
-                _ => None,
-            })
-            .unwrap_or_default();
-        reply(0, format!("{oid}\n"))
-    }
-
-    fn close(&self, args: &[String]) -> io::Result<CmdOutput> {
-        let url = args.get(2).cloned().unwrap_or_default();
-        let mut prs = self.lock_prs()?;
-        for pr in prs.iter_mut().filter(|p| p.url == url) {
-            pr.state = PrState::Closed;
-        }
-        reply(0, String::new())
-    }
-
     fn gh(&self, cmd: &Cmd) -> io::Result<CmdOutput> {
         let verb: Vec<&str> = cmd.args.iter().take(2).map(String::as_str).collect();
         match verb.as_slice() {
             ["pr", "create"] => self.create(&cmd.args),
             ["pr", "merge"] => self.merge(&cmd.args),
             ["pr", "view"] => self.view(&cmd.args),
-            ["pr", "close"] => self.close(&cmd.args),
+            ["pr", "comment"] => reply(0, String::new()),
+            ["pr", "list"] => self.list(&cmd.args),
+            ["run", "list"] => reply(0, "[]".to_owned()),
             _ => reply(2, format!("scratch gh does not know `{}`", cmd.line())),
         }
     }

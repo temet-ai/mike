@@ -1,8 +1,7 @@
 use crate::store::persistence::web_repo::WebPersist as _;
 
 use super::batch_land::BatchEnd;
-use super::fixtures_tests::{Bench, sh};
-use super::land::MAX_GATES;
+use super::fixtures_tests::{Bench, Checks, sh};
 use super::landing_tests::{three_batched, three_fixes};
 use super::worktree::BATCH_BRANCH;
 use super::{batch_states, tick};
@@ -45,6 +44,7 @@ async fn a_landed_batch_deletes_its_branch_here_and_on_the_remote() -> anyhow::R
     let batch_head = local_sha(&bench, BATCH_BRANCH);
     bench.backdate(open.id).await?;
 
+    tick(&bench.ctx, true, true).await?;
     let report = tick(&bench.ctx, true, true).await?;
     assert_eq!(report.batches, vec![(open.id, BatchEnd::Landed)]);
     assert_eq!(bench.scratch.remote_branch(BATCH_BRANCH), None);
@@ -67,13 +67,11 @@ async fn a_batch_pushes_past_names_another_batch_holds_and_leaves_them() -> anyh
     bench.backdate(open.id).await?;
 
     tick(&bench.ctx, true, true).await?;
+    let third = format!("{BATCH_BRANCH}-3");
+    assert_eq!(bench.ctx.runner.prs()[0].branch, third);
+    tick(&bench.ctx, true, true).await?;
     let landed = batch(&bench, open.id).await?;
     assert_eq!(landed.state, batch_states::LANDED, "{:?}", landed.reason);
-    let third = format!("{BATCH_BRANCH}-3");
-    assert_eq!(
-        landed.branches,
-        vec![BATCH_BRANCH.to_owned(), third.clone()]
-    );
     assert_eq!(
         bench.scratch.remote_branch(BATCH_BRANCH).as_deref(),
         Some(stale.as_str())
@@ -95,22 +93,17 @@ async fn a_held_batch_moves_its_branch_aside_and_the_next_starts_from_main() -> 
     three_batched(&bench).await?;
     let open = bench.only_batch().await?;
     bench.backdate(open.id).await?;
-    if let Ok(mut moves) = bench.ctx.runner.move_main_on_create.lock() {
-        *moves = u32::try_from(MAX_GATES)?;
-    }
+    bench
+        .ctx
+        .runner
+        .set_github(|github| github.checks = Checks::Failed);
 
+    tick(&bench.ctx, true, true).await?;
     let report = tick(&bench.ctx, true, true).await?;
     assert_eq!(report.batches, vec![(open.id, BatchEnd::Held)]);
     let held = batch(&bench, open.id).await?;
-    assert_eq!(held.state, batch_states::FAILED);
-    let parked = format!("wright/held-{}", open.id);
-    assert_eq!(held.branches.first(), Some(&parked));
-    let suffixed = format!("{parked}-");
-    assert!(
-        held.branches.len() > 1 && held.branches[1..].iter().all(|b| b.starts_with(&suffixed)),
-        "{:?}",
-        held.branches
-    );
+    assert_eq!(held.state, batch_states::REFUSED);
+    assert_eq!(held.branches, vec![format!("wright/held-{}", open.id)]);
     assert_eq!(held.branches.last(), Some(&held.branch));
     assert!(
         local_sha(&bench, BATCH_BRANCH)

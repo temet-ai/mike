@@ -66,7 +66,7 @@ pub(crate) async fn land_fix_batch_as_operator(
         );
         return Ok(Json(json!({
             "batch": batch,
-            "landing": "closed; the fix host's next repair tick (within two minutes) gates and lands it",
+            "landing": "closed; the fix host's next repair tick (within two minutes) pushes it and opens its pull request, which is merged once its checks have passed",
         })));
     }
     let batch = web

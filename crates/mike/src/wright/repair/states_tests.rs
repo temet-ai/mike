@@ -17,6 +17,7 @@ async fn state_of(bench: &Bench, finding: i64) -> anyhow::Result<String> {
 async fn land_the_day(bench: &Bench) -> anyhow::Result<()> {
     let batch = bench.only_batch().await?;
     bench.backdate(batch.id).await?;
+    tick(&bench.ctx, true, true).await?;
     let report = tick(&bench.ctx, true, true).await?;
     assert_eq!(report.batches, vec![(batch.id, BatchEnd::Landed)]);
     Ok(())

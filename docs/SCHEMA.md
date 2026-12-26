@@ -483,7 +483,7 @@ facts, all nullable with no default. Who writes each and how readers use them:
 | Column | Type | Definition |
 |---|---|---|
 | `kind` | `TEXT NULL` | CHECK `sessions_kind_check`: `interactive`, `print`, `ask_kit`, `fleet_seat`, `template`, `workflow`, `subagent`, `wright_engineer`, `codex`, `agy`, `stage`, `unknown` (`stage` since `20261230100000`) |
-| `kind_rule` | `TEXT NULL` | CHECK `sessions_kind_rule_check`: `launch_seat`, `wright`, `codex`, `ask_kit_cwd`, `stage_cwd`, `entrypoint_sdk`, `path`, `probe`, `jev_probe`, `probe_rejected`, `lane`, `legacy_class`, `launch_plain`, `entrypoint_cli`, `flow`, `none`. Changed only when `sessions.kind_rule_supersedes(new, stored)` |
+| `kind_rule` | `TEXT NULL` | CHECK `sessions_kind_rule_check`: `launch_seat`, `wright`, `codex`, `ask_kit_cwd`, `stage_cwd`, `entrypoint_sdk`, `path`, `probe`, `jev_probe`, `probe_rejected`, `lane`, `legacy_class`, `launch_plain`, `entrypoint_cli`, `flow`, `none`. Changed only when `sessions.kind_rule_supersedes(new, stored)`, or by the hourly sweep when a person kept typing in a session filed as a test (`probe_rejected`) |
 | `launcher` | `TEXT NULL` | Who started the session (`20261231211300`, #695). CHECK `sessions_launcher_check`: `person`, `mike_spawn`, `mike_fleet`, `temet_herdr`, `temet_work`, `ask_kit`, `mike_job`, `other_program`; NULL when nothing says |
 | `launcher_rule` | `TEXT NULL` | CHECK `sessions_launcher_rule_check`: `header`, `launch`, `wright`, `ask_kit_cwd`, `temet_cwd`, `prompt`, `entrypoint_sdk`, `entrypoint_cli`, `none`. Changed only when `sessions.launcher_rule_supersedes(new, stored)` |
 | `launched_for` | `JSONB NULL` | What the session was started for: an object (CHECK `sessions_launched_for_check`) with any of `issue`, `step`, `stage`, `role`, `purpose`, `run_id`, `seat`, `launch_id`, `asker`, `kit`, `ask`, `job`, `program`; NULL when nothing is known |
@@ -515,6 +515,8 @@ and a parity test.
 |---|---|
 | `sessions.kind_rule_rank(rule text) → integer` | IMMUTABLE. 13 for `launch_seat` down to 1 for `none`; `ask_kit_cwd` and `stage_cwd` share 10; the three probe rules share 7; `codex` and `flow` share 2, so any rule that says who uses a session outranks its runtime; NULL for an unknown rule |
 | `sessions.kind_rule_supersedes(new text, old text) → boolean` | IMMUTABLE. True when `old` is NULL, `new` ranks higher, or `old = 'probe'` and `new = 'probe_rejected'` |
+| `sessions.is_driven_by_a_program(launcher text, cwd text) → boolean` | IMMUTABLE (migration `20261231234500`, #1088). True for the launchers `mike_job`, `ask_kit` and `other_program`, and for a scratch folder that Claude Code makes for itself. The second judge draws no decision of such a session, and `decisions.labels` leaves out its labels of the points that read the operator's words |
+| `sessions.a_program_drives(session_id bigint) → boolean` | STABLE. The same for a stored session; false for NULL or an unknown id. `decisions.labels` and the second judge's sample read it |
 | `sessions.launcher_rule_rank(rule text) → integer` | IMMUTABLE (`20261231211300`). 9 for `header` down to 1 for `none`; NULL for an unknown rule |
 | `sessions.launcher_rule_supersedes(new text, old text) → boolean` | IMMUTABLE. True when `old` is NULL or `new` ranks higher |
 | `sessions.session_class_of(kind text) → text` | IMMUTABLE. The old `memory.turn_facts.session_class` code: `interactive`, `stage`, `unknown` → `operator`; `print`, `ask_kit`, `wright_engineer`, `codex`, `agy` → `synthetic`; the other four to themselves; NULL → NULL |
@@ -2925,7 +2927,7 @@ recomputes live only for the one open turn.
 | `subject_command` | `TEXT NULL` | Slash-command/skill that opened the turn, parsed from the opening `user_prompt`; NULL when the opening prompt is not a command invocation. Set with `subject_agent` in the INSERT that opens the turn (`open_new_turn`, `open_replacement_turn`) |
 | `subject_agent` | `TEXT NULL` | Agent persona active for the turn — the opening request's `subagent_persona`, defaulting to `main` |
 | `skills_used` | `TEXT[] NULL` | Distinct skill names invoked mid-turn via the `Skill` tool; materialized at close, mirrors `agents_dispatched` |
-| `opened_by` | `TEXT NULL` | CHECK `operator`, `launcher`, `machine`, `agent`. `operator`: a person typed the prompt that opened the row. `launcher` (migration `20261231212003`): the program that runs the session wrote it, such as TemeT, temet-work or a print run (`docs/ARCHITECTURE.md`, "Who wrote a prompt"). `machine`: an in-lane machine event (hook feedback, teammate message, system notification, loop wakeup) opened it. `agent`: a historical row opened by a request that carried an agent id, written only by `mike origin-backfill`. The same command opens the turns of typed prompts that never got one, with `created_at` set to when the prompt was typed. NULL on rows created before migration `20260924100000`; readers treat NULL as operator |
+| `opened_by` | `TEXT NULL` | CHECK `operator`, `launcher`, `machine`, `agent`. `operator`: a person typed the prompt that opened the row. `launcher` (migration `20261231212003`): the program that runs the session wrote it, such as TemeT, temet-work, a print run or one of mike's jobs (`docs/ARCHITECTURE.md`, "Who wrote a prompt"). `machine`: an in-lane machine event (hook feedback, teammate message, system notification, loop wakeup) opened it. `agent`: a historical row opened by a request that carried an agent id, written only by `mike origin-backfill`. The same command opens the turns of typed prompts that never got one, with `created_at` set to when the prompt was typed. NULL on rows created before migration `20260924100000`; readers treat NULL as operator |
 | `search_tsv` | `TSVECTOR NULL` | `GENERATED ALWAYS AS (to_tsvector('english', coalesce(user_prompt,'') \|\| ' ' \|\| coalesce(final_assistant_text,''))) STORED`; backs `idx_operator_turns_search_tsv` full-text search |
 
 `judge_model`/`judge_rubric_version` (migration `20260625000001_judge_labeling.sql`) are the judge worker's
@@ -5583,7 +5585,8 @@ the table above describes the historical matching only.
 
 Migration `20261231212000_launcher_prompt_kind.sql` adds `launcher-prompt`, a prompt written by the program that
 runs the session, and `20261231212001` adds rule `session`, for a prompt decided by how the session started
-(a print run's user-agent, or the first prompt of a session a program launched).
+(a print run's user-agent, or the first prompt of a session a program launched). `20261231234500` adds rule
+`person`: a person said that the operator typed the prompt, and no rule files it otherwise (#1088).
 
 ### `prompt_kinds.classifications`
 
@@ -8357,18 +8360,20 @@ every Wright fix.
 
 One row per UTC day of Wright fixes (migration `20261118100000_wright_fix_batches.sql`). Repair runs and
 issue fixers commit to `branch` (`wright/fixes`; a held batch's branches are renamed `wright/held-<id>[-n]`; rows from before 2026-12-01 carry `wright/fixes-YYYY-MM-DD`) in `worktree` on the fix host
-(`machine_uuid`); after the day ends the branch is rebased, opened as one
-pull request and squash-merged. Read at `GET /api/wright/fix-batches`.
+(`machine_uuid`); after the day ends the branch is rebased and opened as one
+pull request, which is squash-merged once its checks have passed. Read at `GET /api/wright/fix-batches`.
 
 | Column | Type | Purpose |
 |---|---|---|
 | `id` | `BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY` | |
 | `day` | `DATE NOT NULL UNIQUE` | The UTC day the batch collects |
-| `branch` / `branches` / `worktree` | `TEXT NOT NULL` / `TEXT[] NOT NULL` / `TEXT NOT NULL` | `branch` is the branch the current gate pushes; `branches` lists every one used (a rebase after main moved starts `-<n>`, so no push is forced) |
+| `branch` / `branches` / `worktree` | `TEXT NOT NULL` / `TEXT[] NOT NULL` / `TEXT NOT NULL` | `branch` is the branch the current gate pushes; `branches` lists every one used (a name taken on `origin` gets `-<n>`, so no push is forced) |
 | `machine_uuid` / `base_sha` | `UUID NULL` / `TEXT NULL` | The fix host and the main commit the current gate is based on |
 | `state` | `TEXT NOT NULL DEFAULT 'open'` | `open`, `closed`, `gating`, `refused` (held for the operator), `landed`, `failed` (CHECK) |
 | `rounds` | `INTEGER NOT NULL DEFAULT 0` | Engineer rounds spent on a refused gate |
 | `gate_exit` / `gate_output` / `gate_output_bytes` | `INTEGER NULL` / `TEXT NULL` / `INTEGER NULL` | The last gate; an output over 512 KB is not kept |
+| `pushed_sha` | `TEXT NULL` | The commit pushed for the pull request, the only one Wright merges (migration `20261231235000_wright_fix_batches_pushed_sha.sql`) |
+| `pull_ended_at` | `TIMESTAMPTZ NULL` | When the pull request of a batch that was not merged ended; it is not followed after that (migration `20261231235100_wright_fix_batches_pull_ended.sql`) |
 | `pr_url` / `merge_sha` / `reason` | `TEXT NULL` | `reason` is required for `refused` and `failed`, `merge_sha` and `landed_at` for `landed` (CHECKs) |
 | `created_at` / `closed_at` / `landed_at` / `updated_at` | `TIMESTAMPTZ` | `closed_at` is set in every state but `open` (CHECK) |
 

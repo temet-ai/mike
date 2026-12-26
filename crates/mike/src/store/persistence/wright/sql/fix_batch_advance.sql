@@ -10,6 +10,8 @@ UPDATE wright.fix_batches
        gate_output_bytes = CASE WHEN $6::integer IS NOT NULL THEN $8::integer
                                 ELSE gate_output_bytes END,
        pr_url = COALESCE($9::text, pr_url),
+       pushed_sha = COALESCE($14::text, pushed_sha),
+       pull_ended_at = CASE WHEN $15::boolean THEN now() ELSE pull_ended_at END,
        merge_sha = COALESCE($10::text, merge_sha),
        reason = COALESCE($11::text, reason),
        rounds = rounds + $12::integer,
