@@ -56,6 +56,14 @@ the judge did not label.
 		typeof verdict?.input_text === 'string' && verdict.input_text ? verdict.input_text : null
 	);
 	const sections = $derived(judgeInputSections(input));
+	/** Said once for the reason and for what the judge saw. */
+	const withheld = $derived(
+		verdict?.input_is_left_out && !verdict.rationale
+			? input === null
+				? WITHHELD.verdictAndInput
+				: WITHHELD.verdict
+			: null
+	);
 	const missed = $derived(judgeMissedLast(judgeSaw));
 	const stillWanted = $derived(
 		axis === 'delivery' && verdict?.unmet_ask ? verdict.unmet_ask : null
@@ -128,9 +136,7 @@ the judge did not label.
 				<div class="eac-field">
 					<span class="machine eac-k">Its reason</span>
 					<p class="eac-v">
-						{verdict.input_is_left_out && !verdict.rationale
-							? WITHHELD.verdict
-							: verdict.rationale || 'none given.'}
+						{withheld ?? (verdict.rationale || 'none given.')}
 					</p>
 				</div>
 				{#if stillWanted}
@@ -167,11 +173,8 @@ the judge did not label.
 							{/if}
 						</div>
 					{/if}
-				{:else if verdict.input_is_left_out}
-					<p class="eac-saw" data-testid="input-left-out">
-						What the judge saw is not shown: this turn or its reply is kept out of what mike learns
-						from.
-					</p>
+				{:else if verdict.input_is_left_out && withheld === null}
+					<p class="eac-saw" data-testid="input-left-out">{WITHHELD.input}</p>
 				{/if}
 			{/if}
 		{/if}

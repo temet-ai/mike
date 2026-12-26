@@ -239,6 +239,10 @@
 	.under--first {
 		line-height: 20px;
 	}
+	.clue,
+	.clue + .under {
+		white-space: nowrap;
+	}
 	/* The percentage stands on the line of the other figures. */
 	.point :global(.point__proven) {
 		padding: 3px 0 0;

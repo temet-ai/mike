@@ -6,6 +6,7 @@ import {
 	formatPoints,
 	formatProbability,
 	localTimes,
+	questionText,
 	windowLabel,
 	windowOf
 } from './format';
@@ -44,6 +45,19 @@ describe('days and windows', () => {
 		);
 		// Without a zone there is no telling which moment it was.
 		expect(localTimes('m3, 2026-12-26T18:58')).toBe('m3, 2026-12-26T18:58');
+	});
+
+	it('writes a question that is stored in parts as sentences, the main part first', () => {
+		const at = '2026-12-26T19:14:22Z';
+		expect(questionText({ note: 'Not at once', compare: ['a', 'b c'], question: 'Is it?' })).toBe(
+			'Is it? Note: Not at once. Compare: “a”, “b c”.'
+		);
+		expect(questionText({ what: 'It broke', examples: ['no', 'why?'] })).toBe(
+			'It broke. Examples: “no”, “why?”.'
+		);
+		expect(questionText({ what: `Since ${at}` })).toBe(`Since ${formatInstant(at)}.`);
+		expect(questionText({ known_since: 2 })).toBe('Known since: 2.');
+		expect(['Plain.', null, undefined].map(questionText)).toEqual(['Plain.', '', '']);
 	});
 
 	it('names the year only when it is another one', () => {

@@ -1,4 +1,4 @@
-import type { RecordDetail, RecordLine, RecordPage, Review } from '$lib/api/decisions';
+import type { Question, RecordDetail, RecordLine, RecordPage, Review } from '$lib/api/decisions';
 import { MODEL, NOW } from './points';
 
 const ago = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString();
@@ -236,6 +236,40 @@ export function severalQuestionsFixture(): RecordDetail {
 		],
 		later: []
 	});
+}
+
+/** Questions of the turn judge as an earlier version stored them: in parts, and one without its answers. */
+export const QUESTIONS_IN_PARTS: Record<string, Question> = {
+	asks_again: {
+		type: 'noul',
+		instructions: {
+			note: 'A next step does not count',
+			compare: ['request', 'next_message'],
+			question: 'Does the next message ask again for the same thing?'
+		}
+	},
+	names_an_error: {
+		type: 'noul',
+		instructions: 'Does the next message name a fault?',
+		criteria: {
+			true: { what: 'It points at a fault', examples: ['the kiln is still cold', 'wrong glaze'] },
+			false: { what: 'It goes on', examples: ['now the bowls'] }
+		}
+	}
+};
+
+/** One decision with the questions that are stored in parts. */
+export function partsFixture(keys = Object.keys(QUESTIONS_IN_PARTS)): RecordDetail {
+	return {
+		...severalQuestionsFixture(),
+		id: 9011,
+		question_count: keys.length,
+		questions: Object.fromEntries(
+			Object.entries(QUESTIONS_IN_PARTS).filter(([key]) => keys.includes(key))
+		),
+		answers: Object.fromEntries(keys.map((key) => [key, { type: 'noul', noul: 0.2 }])),
+		items: []
+	};
 }
 
 export function unansweredFixture(): RecordDetail {

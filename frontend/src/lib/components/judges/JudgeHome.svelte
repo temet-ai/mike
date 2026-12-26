@@ -331,9 +331,9 @@ its settings. Everything about operating this judge is here and nowhere else.
 							<p class="jh-lede">
 								Its accuracy is measured on a fixed set of turns that AI models labelled beforehand:
 								two labelled each turn separately and a third settled where they differed. A score
-								is agreement with those labels, not proof that the judge is right. Where the two
-								differ, you can choose a label yourself. It is saved as an unverified review and
-								does not count in the score.
+								is agreement with those labels, not proof that the judge is right. Where the judge
+								and the label differ, you can choose a label yourself. It is saved as an unverified
+								review and does not count in the score.
 							</p>
 						{:else}
 							<p class="jh-lede">

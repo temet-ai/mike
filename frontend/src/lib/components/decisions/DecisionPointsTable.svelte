@@ -59,7 +59,7 @@
 		{
 			key: 'point',
 			label: 'Point',
-			width: '334px',
+			width: '318px',
 			tooltip:
 				'The grey text after a name is the version of its questions. A point without "off" or "record only" is on.'
 		},
@@ -110,7 +110,7 @@
 		{
 			key: 'clues',
 			label: 'Clues',
-			width: '84px',
+			width: '100px',
 			align: 'end',
 			sortable: true,
 			tooltip:

@@ -33,7 +33,7 @@
 		await expect(canvas.getAllByRole('rowheader')).toHaveLength(6);
 		const heads = canvas.getAllByRole('columnheader');
 		await expect(heads.map((head) => Math.round(head.getBoundingClientRect().width))).toEqual([
-			334, 104, 100, 84, 92, 96, 84, 144, 100
+			318, 104, 100, 84, 92, 96, 100, 144, 100
 		]);
 		await userEvent.click(canvas.getByRole('button', { name: 'Time' }));
 		await expect(ids()[0]).toBe('supply_verdict');

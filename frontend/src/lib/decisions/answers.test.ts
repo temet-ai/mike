@@ -3,6 +3,7 @@ import type { Question } from '$lib/api/decisions';
 import {
 	answerSummary,
 	hasTimes,
+	lastingNames,
 	modelAnswer,
 	optionRows,
 	questionGroups,
@@ -30,6 +31,12 @@ describe('times in the answers on offer', () => {
 		expect(optionRows(timed, null)?.map((row) => [row.key, row.text])).toEqual([[at, text]]);
 		expect(reviewOptions(timed)).toEqual([{ value: at, label: `${at}: ${text}` }]);
 		expect([timed, parent].map(hasTimes)).toEqual([true, false]);
+	});
+});
+
+describe('names of questions', () => {
+	it('leaves out those that hold the id of one case', () => {
+		expect(lastingNames(['step_1336603', 'corrected', 'lesson_7a'])).toEqual(['corrected']);
 	});
 });
 

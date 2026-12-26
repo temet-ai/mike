@@ -26,7 +26,7 @@
 	import { Button } from '$lib/components/ui/button';
 	import { Skeleton } from '$lib/components/ui/skeleton';
 	import { answerSummary, tookEffect } from '$lib/decisions/answers';
-	import { formatInstant, formatMs, localTimes, NO_VALUE, windowOf } from '$lib/decisions/format';
+	import { formatInstant, formatMs, NO_VALUE, questionText, windowOf } from '$lib/decisions/format';
 	import { pointHref, recordHref, SHOWS } from '$lib/decisions/links';
 	import { failureOf, Loaded, outcomeOf } from '$lib/decisions/loaded.svelte';
 	import { onDecisionsRefresh } from '$lib/decisions/refresh';
@@ -98,7 +98,7 @@
 	const intro = $derived.by(() => {
 		if (record?.text_held) return heldDecision(record.text_held);
 		const [first] = questions;
-		if (questions.length === 1 && first) return localTimes(first[1].instructions);
+		if (questions.length === 1 && first) return questionText(first[1].instructions);
 		return questions.length > 1 ? `${questions.length} questions about one case` : undefined;
 	});
 	const reviews = $derived(

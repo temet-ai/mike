@@ -6,6 +6,7 @@ import { __resetApiCacheForTests, invalidateApiCache } from '$lib/stores/cache/a
 import { decisionsAnswer, type Answer } from '$lib/decisions/__fixtures__/api';
 import { NOW, without } from '$lib/decisions/__fixtures__/points';
 import {
+	partsFixture,
 	recordFixture,
 	reviewFixture,
 	severalQuestionsFixture
@@ -66,6 +67,17 @@ afterEach(async () => {
 });
 
 describe('a decision', () => {
+	it.each([
+		['one question', ['asks_again'], 'Does the next message ask again for the same thing? Note:'],
+		['two', undefined, 'It points at a fault. Examples: “the kiln is still cold”, “wrong glaze”.']
+	])('opens with %s that is stored in parts', async (_, keys, words) => {
+		answer = (path) =>
+			path.includes('/records/9011') ? { body: partsFixture(keys) } : decisionsAnswer(path);
+		await open('9011', 'turn_judge');
+		expect(text()).toContain(words);
+		expect(text()).not.toContain('[object');
+	});
+
 	it('shows what was asked, answered, used and seen afterwards', async () => {
 		await open('9010', 'mail_reply_link', '?show=wrong');
 		expect(text()).toContain('Which earlier message does this reply answer?');

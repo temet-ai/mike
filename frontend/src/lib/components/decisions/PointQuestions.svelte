@@ -7,12 +7,13 @@
 		DataTableRow,
 		type DataTableColumn
 	} from '$lib/components/ui/data-table';
-	import { optionRows, questionGroups } from '$lib/decisions/answers';
+	import { lastingNames, optionRows, questionGroups } from '$lib/decisions/answers';
 	import {
 		formatCount,
 		formatMoment,
 		formatMs,
 		NO_VALUE,
+		questionText,
 		textOf,
 		windowLabel
 	} from '$lib/decisions/format';
@@ -78,8 +79,9 @@
 			<span class="set__hash">{set.hash}</span>
 		</div>
 		{#if set.text_held}
+			{@const names = lastingNames(Object.keys(set.questions))}
 			<p class="quiet held">
-				{heldVersion(set.text_held)} It asks: {Object.keys(set.questions).join(', ')}.
+				{heldVersion(set.text_held)}{names.length > 0 ? ` It asks: ${names.join(', ')}.` : ''}
 			</p>
 		{/if}
 		{#each set.text_held ? [] : questionGroups(set.questions) as { question, keys } (keys[0])}
@@ -93,7 +95,7 @@
 					<CodeBlock lang="json" code={textOf(question)} />
 				{:else}
 					<div>
-						<p class="question__text">{question.instructions}</p>
+						<p class="question__text">{questionText(question.instructions)}</p>
 						<dl>
 							{#each criteria as option (option.key)}
 								<dt>{option.name}</dt>

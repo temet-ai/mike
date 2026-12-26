@@ -14,6 +14,7 @@ import { __resetApiCacheForTests, invalidateApiCache } from '$lib/stores/cache/a
 import { decisionsAnswer, type Answer } from '$lib/decisions/__fixtures__/api';
 import { detailFixture, LEARNED_CASES, NOW, without } from '$lib/decisions/__fixtures__/points';
 import { PROGRESS_POINTS } from '$lib/decisions/__fixtures__/progress';
+import { QUESTIONS_IN_PARTS } from '$lib/decisions/__fixtures__/records';
 import { formatMoment } from '$lib/decisions/format';
 import { openAt, page } from '$lib/test-support/navigation.svelte';
 
@@ -581,6 +582,25 @@ describe('evidence, learning and questions', () => {
 		expect(screen.getByRole('heading', { name: 'supply_verdict_program_v1' })).toBeTruthy();
 		expect(text()).toContain('It asks for a change to work the turn already reported as done.');
 		expect(text()).toContain('All of it.');
+	});
+
+	it('shows a version whose questions are stored in parts, and names no single case', async () => {
+		const judge = detailFixture('turn_judge');
+		const [version] = detailFixture('supply_verdict').questions ?? [];
+		if (!version) throw new Error('no version');
+		const parts = { ...version, question_set: 'turn_judge_v3', questions: QUESTIONS_IN_PARTS };
+		const held = { ...parts, hash: 'held', text_held: 'left_out' as const };
+		const step = { type: 'noul' as const, instructions: '' };
+		answerWith(() => ({
+			...judge,
+			questions: [parts, { ...held, questions: { step_1336603: step } }]
+		}));
+		await open('turn_judge', '?tab=questions');
+		expect(text()).toContain(
+			'Does the next message ask again for the same thing? Note: A next step does not count.'
+		);
+		expect(text()).toContain('It points at a fault. Examples: “the kiln is still cold”');
+		expect(text()).not.toMatch(/\[object|It asks|step_1336603/);
 	});
 
 	it.each(['evidence', 'learning', 'questions'])('says what is missing on %s', async (tab) => {

@@ -84,12 +84,14 @@
 		);
 
 		leftOut = true;
-		await expect(await c.findByTestId('input-left-out')).toBeVisible();
-		await expect(canvasElement.textContent).toContain("The judge's reason is not shown");
+		await expect(
+			await c.findByText(/^The judge's reason and what the judge saw are not shown: this turn/)
+		).toBeVisible();
+		await expect(canvasElement.textContent?.match(/not shown/g)).toHaveLength(1);
 		await expect(canvasElement.textContent).not.toContain('none given');
 		await expect(c.queryByRole('button', { name: 'Show what the judge saw' })).toBeNull();
 		leftOut = false;
-		await waitFor(() => expect(c.queryByTestId('input-left-out')).toBeNull());
+		await waitFor(() => expect(c.queryByText(/not shown: this turn/)).toBeNull());
 	}}
 >
 	{#snippet template(args)}

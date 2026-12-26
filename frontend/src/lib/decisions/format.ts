@@ -89,6 +89,9 @@ export function localTimes(text: string): string {
 	return text.replace(ISO_TIME, (iso) => (parseIso(iso) === null ? iso : formatInstant(iso)));
 }
 
+/** Whether a text holds a time that `localTimes` would write in another way. */
+export const hasTime = (text: string) => localTimes(text) !== text;
+
 /** The first letter as a capital. Reasons are stored as parts of a sentence. */
 export function capital(text: string): string {
 	return text.charAt(0).toUpperCase() + text.slice(1);
@@ -97,4 +100,29 @@ export function capital(text: string): string {
 /** Text of any stored value: words as they are, everything else as JSON. */
 export function textOf(value: unknown): string {
 	return typeof value === 'string' ? value : (JSON.stringify(value, null, 2) ?? '');
+}
+
+/** The parts that say the thing itself. They come first and without their name. */
+const MAIN_PARTS: readonly string[] = ['question', 'what'];
+
+const asSentence = (text: string) => (/[.!?:]$/.test(text) ? text : `${text}.`);
+
+/**
+ * A text in a question as one paragraph, with its times in local time. A text stored in parts starts with
+ * the question or the meaning, and the other parts follow with their names: "Examples: “yes”, “now deploy it”."
+ */
+export function questionText(value: unknown): string {
+	if (value === null || value === undefined) return '';
+	if (typeof value !== 'object' || Array.isArray(value)) return localTimes(textOf(value));
+	const parts = Object.entries(value);
+	const isMain = ([name]: [string, unknown]) => MAIN_PARTS.includes(name);
+	const words = (part: unknown) =>
+		Array.isArray(part) ? part.map((one) => `“${textOf(one)}”`).join(', ') : textOf(part);
+	const sentences = [
+		...parts.filter(isMain).map(([, part]) => words(part)),
+		...parts
+			.filter((part) => !isMain(part))
+			.map(([name, part]) => `${capital(name.replaceAll('_', ' '))}: ${words(part)}`)
+	];
+	return localTimes(sentences.map(asSentence).join(' '));
 }

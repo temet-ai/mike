@@ -66,6 +66,8 @@ height never changes with it.
 			: '—'
 	);
 	const pending = $derived(note.trim() !== '');
+	/** The hints would open over the reason why nothing was saved. */
+	const refused = $derived(status?.tone === 'danger');
 
 	function chosen(q: BarQuestion): string | null {
 		return picks[q.axis] ?? q.saved;
@@ -187,7 +189,7 @@ height never changes with it.
 				>
 					{#if !single}<span class="machine eb-q">{ROW_LABEL[q.axis]}</span>{/if}
 					{#each q.candidates as c (c.label)}
-						<Tooltip text={disputedHelp(c.label)} placement="bottom">
+						<Tooltip text={disputedHelp(c.label)} placement="bottom" disabled={refused}>
 							{#snippet child({ props })}
 								<Button
 									{...props}
@@ -205,7 +207,7 @@ height never changes with it.
 					{/each}
 					<span class="eb-else">Something else:</span>
 					{#each q.others as o (o.label)}
-						<Tooltip text={otherHelp(o)} placement="bottom">
+						<Tooltip text={otherHelp(o)} placement="bottom" disabled={refused}>
 							{#snippet child({ props })}
 								<Button
 									{...props}

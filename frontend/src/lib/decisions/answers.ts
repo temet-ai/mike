@@ -1,5 +1,5 @@
 import type { Question, RecordDetail, RecordItem, RecordUse } from '$lib/api/decisions';
-import { capital, formatInstant, localTimes, textOf } from './format';
+import { capital, formatInstant, hasTime, questionText, textOf } from './format';
 import { answerWithChance, answerWord } from './words';
 
 /** One line under a question: an answer that was on offer, with the chance the model gave it. */
@@ -52,7 +52,7 @@ export function optionRows(question: Question, answer: unknown): OptionRow[] | n
 		return inSentOrder(Object.keys(offered)).map((key) => ({
 			key,
 			name: key,
-			text: localTimes(offered[key] ?? ''),
+			text: questionText(offered[key]),
 			chance: chanceOf(answer, key),
 			chosen: key === choice
 		}));
@@ -64,14 +64,14 @@ export function optionRows(question: Question, answer: unknown): OptionRow[] | n
 			{
 				key: 'true',
 				name: 'yes',
-				text: localTimes(criteria?.true ?? ''),
+				text: questionText(criteria?.true),
 				chance: yes,
 				chosen: yes !== null && yes >= 0.5
 			},
 			{
 				key: 'false',
 				name: 'no',
-				text: localTimes(criteria?.false ?? ''),
+				text: questionText(criteria?.false),
 				chance: no,
 				chosen: yes !== null && yes < 0.5
 			}
@@ -80,13 +80,13 @@ export function optionRows(question: Question, answer: unknown): OptionRow[] | n
 	if (type === 'score') {
 		const score = numberOf(fieldOf(answer, 'score'));
 		const steps = Array.isArray(criteria)
-			? criteria.map((text, step): [string, string] => [String(step), text])
+			? criteria.map((text, step): [string, unknown] => [String(step), text])
 			: Object.entries(weighed(answer, score === null ? null : String(Math.round(score))) ?? {});
 		if (steps.length === 0) return null;
 		return steps.map(([step, text]) => ({
 			key: step,
 			name: step,
-			text: localTimes(text),
+			text: questionText(text),
 			chance: chanceOf(answer, step),
 			chosen: score !== null && String(Math.round(score)) === step
 		}));
@@ -96,9 +96,11 @@ export function optionRows(question: Question, answer: unknown): OptionRow[] | n
 
 /** Whether a question or its answers hold times, which are shown in another zone than the model read them in. */
 export function hasTimes(question: Question): boolean {
-	const texts = [question.instructions, ...Object.values(question.criteria ?? {})];
-	return texts.some((text) => typeof text === 'string' && localTimes(text) !== text);
+	return hasTime(textOf([question.instructions, ...Object.values(question.criteria ?? {})]));
 }
+
+/** The names of questions, without those that hold the id of one case and so say nothing of the version. */
+export const lastingNames = (keys: readonly string[]) => keys.filter((key) => idOf(key) === null);
 
 /** Questions that say the same, with that text once. */
 export interface QuestionGroup {
@@ -194,11 +196,11 @@ export function reviewOptions(question: Question): { value: string; label: strin
 	if (question.type === 'score')
 		return (question.criteria ?? []).map((text, step) => ({
 			value: String(step),
-			label: `${step}: ${localTimes(text)}`
+			label: `${step}: ${questionText(text)}`
 		}));
 	return inSentOrder(Object.keys(question.criteria ?? {})).map((key) => ({
 		value: key,
-		label: `${key}: ${localTimes(question.criteria[key] ?? '')}`
+		label: `${key}: ${questionText(question.criteria[key])}`
 	}));
 }
 

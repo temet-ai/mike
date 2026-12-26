@@ -17,7 +17,7 @@
 		receiptWords,
 		wasOverridden
 	} from '$lib/decisions/answers';
-	import { formatProbability, localTimes, textOf } from '$lib/decisions/format';
+	import { formatProbability, questionText, textOf } from '$lib/decisions/format';
 	import { answerWithChance, answerWord, methodWord, outcomeWords } from '$lib/decisions/words';
 	import NotOffered from './NotOffered.svelte';
 	import Part from './Part.svelte';
@@ -172,7 +172,7 @@
 								<CodeBlock lang="json" code={textOf(group.question)} />
 							{:else}
 								<div class="asked__columns">
-									<p>{localTimes(group.question.instructions)}</p>
+									<p>{questionText(group.question.instructions)}</p>
 									<dl>
 										{#each group.options as option (option.key)}
 											<dt>{option.name}</dt>

@@ -203,10 +203,18 @@ export interface PointsReport {
 	points: PointSummary[];
 }
 
+/** A text in a question. Some versions store it in parts: the question or the meaning, and what goes with it. */
+export type QuestionText = string | { [part: string]: string | string[] };
+
 export type Question =
-	| { type: 'noul'; instructions: string; criteria: { true: string; false: string } }
-	| { type: 'choice'; instructions: string; criteria: Record<string, string> }
-	| { type: 'score'; instructions: string; criteria: string[] };
+	| {
+			type: 'noul';
+			instructions: QuestionText;
+			/** Missing where the question says it all. */
+			criteria?: { true: QuestionText; false: QuestionText };
+	  }
+	| { type: 'choice'; instructions: QuestionText; criteria: Record<string, QuestionText> }
+	| { type: 'score'; instructions: QuestionText; criteria: QuestionText[] };
 
 /** Why the text of a stored decision is not shown. Its answers, times and results still are. */
 export type TextHeld = 'withdrawn' | 'left_out' | 'sources_not_known';

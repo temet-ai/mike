@@ -612,6 +612,8 @@ export const WITHHELD = {
 	reply:
 		'Your reply belongs to a turn that is left out of what mike learns from, so it is not shown.',
 	verdict: `The judge's reason is not shown: ${LEFT_OUT}.`,
+	verdictAndInput: `The judge's reason and what the judge saw are not shown: ${LEFT_OUT}.`,
+	input: `What the judge saw is not shown: ${LEFT_OUT}.`,
 	label: `What was written about this label is not shown: ${LEFT_OUT}.`
 } as const;
 
