@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT r.id AS request_id, r.session_id, r.human_prompt, r.last_user_message,\n       COALESCE(ak.code, 'operator') AS \"author!\",\n       (r.claude_code_agent_id IS NOT NULL) AS \"has_agent_id!\",\n       sent.user_agent AS \"user_agent?\", sent.origin AS \"origin_header?\",\n       own.session_uuid AS \"session_uuid!\",\n       opening.launcher AS \"launcher?\",\n       COALESCE(opening.prompt_present, FALSE) AS \"has_brief!\"\n  FROM requests.requests r\n  JOIN requests.turn_types tt ON tt.id = r.turn_type_id AND tt.code = 'user_prompt'\n  JOIN requests.turn_origins o ON o.id = r.turn_origin_id\n                              AND o.code IN ('primary', 'primary_first')\n  LEFT JOIN requests.author_kinds ak ON ak.id = r.author_kind_id\n  LEFT JOIN prompt_kinds.classifications c ON c.request_id = r.id\n  JOIN sessions.sessions own ON own.id = r.session_id\n  LEFT JOIN LATERAL (\n       SELECT max(h.pair->>1) FILTER (WHERE lower(h.pair->>0) = 'user-agent') AS user_agent,\n              max(h.pair->>1) FILTER (WHERE lower(h.pair->>0) = 'x-session-origin') AS origin\n         FROM jsonb_array_elements(r.request_headers) AS h(pair)\n  ) sent ON TRUE\n  LEFT JOIN LATERAL (\n       SELECT s.launcher, la.prompt_present\n         FROM sessions.sessions s\n         LEFT JOIN LATERAL (\n              SELECT l.prompt_present\n                FROM launch.launches l\n               WHERE l.session_uuid = s.session_uuid\n               ORDER BY l.created_at, l.id\n               LIMIT 1\n         ) la ON TRUE\n        WHERE s.id = r.session_id\n          AND o.code = 'primary_first'\n          AND NOT EXISTS (\n              SELECT 1\n                FROM memory.operator_turns t\n               WHERE t.session_id = r.session_id\n                 AND t.start_request_id < r.id)\n  ) opening ON TRUE\n WHERE r.session_id = ANY($1)\n   AND (c.id IS NULL OR c.classifier_version IS DISTINCT FROM $2)\n ORDER BY r.id\n",
+  "query": "SELECT r.id AS request_id, r.session_id, r.human_prompt, r.last_user_message,\n       COALESCE(ak.code, 'operator') AS \"author!\",\n       (r.claude_code_agent_id IS NOT NULL) AS \"has_agent_id!\",\n       sent.user_agent AS \"user_agent?\", sent.origin AS \"origin_header?\",\n       own.session_uuid AS \"session_uuid!\", FALSE AS \"filed_as_a_programs!\",\n       NULL::text AS \"launcher?\",\n       FALSE AS \"has_brief!\"\n  FROM memory.operator_turns t\n  JOIN requests.requests r ON r.id = t.start_request_id\n  LEFT JOIN requests.author_kinds ak ON ak.id = r.author_kind_id\n  JOIN sessions.sessions own ON own.id = r.session_id\n  LEFT JOIN LATERAL (\n       SELECT max(h.pair->>1) FILTER (WHERE lower(h.pair->>0) = 'user-agent') AS user_agent,\n              max(h.pair->>1) FILTER (WHERE lower(h.pair->>0) = 'x-session-origin') AS origin\n         FROM jsonb_array_elements(r.request_headers) AS h(pair)\n  ) sent ON TRUE\n WHERE t.session_id = ANY($1)\n   AND t.opened_by = 'operator'\n   AND NOT EXISTS (\n       SELECT 1\n         FROM prompt_kinds.classifications c\n        WHERE c.request_id = r.id\n          AND c.classifier_version = $2)\n ORDER BY r.id\n",
   "describe": {
     "columns": [
       {
@@ -84,17 +84,18 @@
       },
       {
         "ordinal": 9,
-        "name": "launcher?",
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "sessions.sessions",
-            "name": "launcher"
-          }
-        }
+        "name": "filed_as_a_programs!",
+        "type_info": "Bool",
+        "origin": "Expression"
       },
       {
         "ordinal": 10,
+        "name": "launcher?",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 11,
         "name": "has_brief!",
         "type_info": "Bool",
         "origin": "Expression"
@@ -116,9 +117,10 @@
       null,
       null,
       false,
-      true,
+      null,
+      null,
       null
     ]
   },
-  "hash": "4c8a657e3f0116d067c7353a10903da73f335faedb82b7152d107e2f7f663120"
+  "hash": "2fc90d5b29938f9ea47dcab0087b94ab843fb77f4025a3707354d2b4f0e4569b"
 }
