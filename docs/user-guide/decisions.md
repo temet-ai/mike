@@ -94,8 +94,8 @@ anything. There are two places to read the results.
 
 - **Decision points** on **Settings**, **Steering**. Each row is one point and each column is one of
   the last eight weeks. A cell shows the share of answers that were right, then the number of
-  labels, leaving out the labels written by Jev, the outside model that mike used until
-  26 December 2026. When more than one model has answered at a point, each
+  labels, leaving out the labels written by mike's own model and by Jev, the outside model that
+  mike used until 26 December 2026. When more than one model has answered at a point, each
   has its own line, with its name. With fewer than 10 labels it shows the number
   right out of the total, such as **3/4**. An empty bar means calls and no labels, and a blank cell
   means no calls. **1 finding** after a name is a problem the periodic review found.
