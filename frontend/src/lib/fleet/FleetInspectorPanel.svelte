@@ -74,7 +74,8 @@
 	const waits = $derived(
 		acceptanceStatus?.seats?.find((seat) => seat.session === acceptanceSessionId)?.waits ?? []
 	);
-	const stillWaits = $derived(waits.some((wait) => wait.state === 'armed'));
+	const openWaits = $derived(waits.filter((wait) => wait.state === 'armed'));
+	const endedWaits = $derived(waits.filter((wait) => wait.state !== 'armed'));
 
 	const decisionsFleet = $derived(acceptanceStatus?.fleet ?? null);
 	let decisionsFigures = $state<SeatDecisionFigures | null>(null);
@@ -220,10 +221,16 @@
 				<div class="fleet-inspector__task">{node.workingOnNow ?? '—'}</div>
 			</div>
 
-			{#if waits.length > 0}
+			{#if openWaits.length > 0}
 				<div class="fleet-inspector__grp" data-slot="fleet-inspector-waits">
-					<h4>{stillWaits ? 'Waits for' : 'Last wait'}</h4>
-					<SeatWaits {waits} {now} />
+					<h4>Waits for</h4>
+					<SeatWaits waits={openWaits} {now} />
+				</div>
+			{/if}
+			{#if endedWaits.length > 0}
+				<div class="fleet-inspector__grp" data-slot="fleet-inspector-last-wait">
+					<h4>Last wait</h4>
+					<SeatWaits waits={endedWaits} {now} />
 				</div>
 			{/if}
 
