@@ -14,7 +14,7 @@ import type {
 import type { FleetMessage, FleetPanel, FleetThread, Link } from "../types";
 import { INK, fleetStateColour, roleColour } from "./ink";
 import { isControlSeat, ownGoal } from "./goal";
-import { STOP_UNREACHABLE, askStopCheck, probeStopCheck } from "./stop-check";
+import { STOP_UNREACHABLE, askStopCheck, probeStopCheck, runningCommands } from "./stop-check";
 import { countGoalContinuation, freshGoalBudget, goalBudgetKey, goalBudgetStopReason, readGoalBudget, renewsGoalBudget, reportGoalPause } from "./goal-budget";
 import { drawNeed, drawPanel } from "./panel";
 import { headWidth } from "./head";
@@ -1315,12 +1315,13 @@ export const register: Register = (on) => {
     const panel = (await read($, fleetStatus)).panel;
     if (panel !== null && panel.isOwn && !isControlSeat(panel, session)) {
       const said = (e as unknown as { last_assistant_message?: string }).last_assistant_message;
-      const answer = await askStopCheck($, INSPECT, panel.fleet, session, said, e.stop_hook_active === true);
+      const running = runningCommands(e.background_tasks);
+      const answer = await askStopCheck($, INSPECT, panel.fleet, session, said, e.stop_hook_active === true, running);
       if (typeof answer !== "string") {
         return answer.decision === "push_back" ? { block: answer.reason } : next(e);
       }
       if (answer === "unreachable" && isStopChecked) {
-        return e.stop_hook_active ? next(e) : { block: STOP_UNREACHABLE };
+        return e.stop_hook_active || running.length > 0 ? next(e) : { block: STOP_UNREACHABLE };
       }
     }
     const goal = ownGoal(panel, session);

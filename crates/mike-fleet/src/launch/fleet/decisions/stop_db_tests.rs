@@ -74,6 +74,7 @@ pub(super) fn facts(uncommitted: usize) -> StopFacts {
         open_asks: Vec::new(),
         check_running: false,
         own_check_running: false,
+        own_command_running: None,
         done_when: None,
         last_commit_sha: None,
         last_commit_at: None,
@@ -86,8 +87,7 @@ pub(super) fn facts(uncommitted: usize) -> StopFacts {
 pub(super) fn said_done() -> StopRequest {
     StopRequest {
         final_message: Some("T1 is finished and reported.".into()),
-        stop_hook_active: false,
-        probe: false,
+        ..StopRequest::default()
     }
 }
 
@@ -222,7 +222,7 @@ async fn fleet_stop_check_skips_ended_seat() -> anyhow::Result<()> {
 const OWN_COMMAND: &str = "scripts/cx nextest run -p parser";
 const PEER_COMMAND: &str = "scripts/sb-test docs";
 
-struct WaitingSeat {
+pub(super) struct WaitingSeat {
     fx: DecisionsFixture,
     checkout: tempfile::TempDir,
     def: FleetDefinition,
@@ -231,7 +231,7 @@ struct WaitingSeat {
 }
 
 impl WaitingSeat {
-    async fn boot() -> anyhow::Result<Option<Self>> {
+    pub(super) async fn boot() -> anyhow::Result<Option<Self>> {
         let checkout = tempfile::tempdir()?;
         let repo = checkout.path().to_string_lossy().into_owned();
         std::fs::create_dir_all(checkout.path().join("src/parser"))?;
@@ -269,7 +269,7 @@ impl WaitingSeat {
         }))
     }
 
-    async fn edit(&self) -> anyhow::Result<()> {
+    pub(super) async fn edit(&self) -> anyhow::Result<()> {
         std::fs::write(
             self.checkout.path().join("src/parser/a.rs"),
             Uuid::new_v4().to_string(),
@@ -332,6 +332,14 @@ impl WaitingSeat {
     }
 
     async fn stops(&self) -> anyhow::Result<StopAnswer> {
+        self.stops_with(StopRequest::default()).await
+    }
+
+    pub(super) async fn finish(self) -> anyhow::Result<()> {
+        self.fx.finish().await
+    }
+
+    pub(super) async fn stops_with(&self, request: StopRequest) -> anyhow::Result<StopAnswer> {
         let seated = Seated::of_run(&self.fx.handle, &self.fx.run, &self.def).await;
         let facts = gather(
             &self.fx.handle,
@@ -344,13 +352,13 @@ impl WaitingSeat {
         Ok(answer(
             Some(&self.decisions),
             Mode::On,
-            (facts, StopRequest::default()),
+            (facts, request),
             (self.fx.worker, self.fx.fleet_id),
         )
         .await)
     }
 
-    async fn jev_was_asked(&self) -> bool {
+    pub(super) async fn jev_was_asked(&self) -> bool {
         !self
             .jev
             .received_requests()

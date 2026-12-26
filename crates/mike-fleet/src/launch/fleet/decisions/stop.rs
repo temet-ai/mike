@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::config::{Mode, Point};
+use super::stop_commands::{BackgroundCommand, awaited};
 use super::stop_facts::StopFacts;
 use super::{FleetDecisions, text};
 use crate::llm::decisions::Question;
@@ -23,6 +24,7 @@ pub const WAITING_ABOVE: f64 = 0.6;
 pub const UNANSWERED_ABOVE: f64 = 0.6;
 const MESSAGE_HEAD_BYTES: usize = 600;
 const MESSAGE_TAIL_BYTES: usize = 900;
+const COMMAND_HEAD_BYTES: usize = 200;
 
 const UNANSWERED_ONCE: &str = "the stop check got no answer, so this stop is sent back once. If work is left, go on with it. If the task is done, or you wait for something or are blocked, say which and stop again";
 const UNANSWERED_AGAIN: &str =
@@ -40,6 +42,8 @@ pub struct StopRequest {
     pub stop_hook_active: bool,
     #[serde(default)]
     pub probe: bool,
+    #[serde(default)]
+    pub background_commands: Vec<BackgroundCommand>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -92,6 +96,14 @@ pub fn code_step(facts: &StopFacts, request: &StopRequest) -> Step {
         return Step::Settled(
             Decision::LetThrough,
             "the seat's own check is queued or running and its result arrives by mail".to_owned(),
+        );
+    }
+    if let Some(command) = &facts.own_command_running {
+        return Step::Settled(
+            Decision::LetThrough,
+            format!(
+                "the seat's own background command is still running and wakes the seat when it ends: {command}"
+            ),
         );
     }
     if facts.unchecked_changes() {
@@ -319,9 +331,11 @@ pub async fn judge(
 pub async fn answer(
     decisions: Option<&FleetDecisions>,
     mode: Mode,
-    (facts, request): (StopFacts, StopRequest),
+    (mut facts, request): (StopFacts, StopRequest),
     (session, fleet_id): (Uuid, i64),
 ) -> StopAnswer {
+    facts.own_command_running = awaited(session, &request.background_commands, Utc::now())
+        .map(|running| text::head(&running.command, COMMAND_HEAD_BYTES).to_owned());
     let Some(decider) = decisions.and_then(|d| d.decider(Point::StopCheck, mode)) else {
         PUSHED.remove(&session);
         return StopAnswer::off("the stop check is off for this seat");
@@ -354,6 +368,10 @@ mod tests;
 #[cfg(test)]
 #[path = "stop_db_tests.rs"]
 mod db_tests;
+
+#[cfg(test)]
+#[path = "stop_command_db_tests.rs"]
+mod command_db_tests;
 
 #[cfg(test)]
 #[path = "stop_unanswered_db_tests.rs"]

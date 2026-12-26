@@ -1239,6 +1239,12 @@ kind = "local"
 reason = "fleet stop: last push seen per session"
 
 [[store]]
+file = "crates/mike-fleet/src/launch/fleet/decisions/stop_commands.rs"
+name = "WAITED_SINCE"
+kind = "local"
+reason = "fleet stop: since when a seat waits for each of its running background commands; a restart starts the hour again"
+
+[[store]]
 file = "crates/mike-fleet/src/launch/fleet/decisions/stop_facts.rs"
 name = "REFUSALS"
 kind = "local"

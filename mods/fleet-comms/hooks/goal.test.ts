@@ -69,7 +69,7 @@ test("the own seat's goal is read by session, within the limit, from the own fle
   expect(ownGoal(panel([seat("acceptance-aaaa1111", OWN, "x".repeat(GOAL_MAX_CHARS + 1))]), OWN)).toBe(null);
 });
 
-type World = { goal: string | null; ran: string[]; role?: string; seatName?: string; saved?: Record<string, unknown>; failStore?: boolean; dropPrompt?: boolean; notes?: string[]; failNotes?: boolean; stopCheck?: () => { status: number; body: unknown } };
+type World = { goal: string | null; ran: string[]; role?: string; seatName?: string; saved?: Record<string, unknown>; failStore?: boolean; dropPrompt?: boolean; notes?: string[]; failNotes?: boolean; stopCheck?: (asked: Record<string, unknown>) => { status: number; body: unknown } };
 
 function status(w: World) {
   return {
@@ -125,7 +125,7 @@ function boot($: Engine, on: On, w: World) {
       if (w.failNotes) throw new Error("notes unavailable");
     }
     if (e.url.endsWith("/stop-facts") && w.stopCheck !== undefined) {
-      const { status: code, body } = w.stopCheck();
+      const { status: code, body } = w.stopCheck(JSON.parse(String(e.init?.body ?? "{}")));
       return { value: { status: code, ok: code < 400, headers: {}, text: JSON.stringify(body) } };
     }
     if (e.url.includes("/api/fleets/by-session/")) return ok(status(w));
@@ -352,4 +352,27 @@ test("a stop goes through when the fleet no longer runs or the stop check is swi
     w.stopCheck = () => answer;
     expect((await $.classic.Stop({ ...STOP, stop_hook_active: false })).block).toBeUndefined();
   }
+});
+
+const RUNNING_TEST = { id: "b1", type: "shell", status: "running", description: "parser tests", command: "cx nextest run -p parser" };
+const RUNNING_HELPER = { id: "a1", type: "subagent", status: "running", description: "read the docs" };
+
+test("a stop tells mike which of the seat's own shell commands still run", async ($, on) => {
+  const asked: Record<string, unknown>[] = [];
+  const w: World = { goal: "Finish T2", ran: [], stopCheck: (body) => { asked.push(body); return DECIDING(); } };
+  const clock = boot($, on, w);
+  await start($, clock);
+  await $.classic.Stop({ ...STOP, background_tasks: [RUNNING_TEST, RUNNING_HELPER] });
+  await $.classic.Stop(STOP);
+  expect(asked.map((body) => body.background_commands)).toEqual([[{ id: "b1", command: "cx nextest run -p parser" }], []]);
+});
+
+test("while mike cannot be reached, a seat whose own command still runs is not sent back", async ($, on) => {
+  const w: World = { goal: "Finish T2", ran: [], stopCheck: DECIDING };
+  const clock = boot($, on, w);
+  await start($, clock);
+  await $.turn.complete(TURN_DONE);
+  w.stopCheck = () => ({ status: 503, body: {} });
+  const waiting = await $.classic.Stop({ ...STOP, stop_hook_active: false, background_tasks: [RUNNING_TEST] });
+  expect(waiting.block).toBeUndefined();
 });

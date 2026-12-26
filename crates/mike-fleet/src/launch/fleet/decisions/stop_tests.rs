@@ -14,6 +14,7 @@ fn facts(uncommitted: usize, passed_after: bool, running: bool) -> StopFacts {
         open_asks: Vec::new(),
         check_running: running,
         own_check_running: false,
+        own_command_running: None,
         done_when: None,
         last_commit_sha: None,
         last_commit_at: None,
@@ -44,9 +45,8 @@ fn first_stop() -> StopRequest {
 
 fn second_stop() -> StopRequest {
     StopRequest {
-        final_message: None,
         stop_hook_active: true,
-        probe: false,
+        ..StopRequest::default()
     }
 }
 
