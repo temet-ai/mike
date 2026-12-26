@@ -22,9 +22,7 @@ fn correction_decider(
     ctx: &FleetCtx,
     ph: &crate::store::persistence::PersistHandle,
 ) -> Option<crate::llm::decisions::point::Decider> {
-    let keyed = crate::llm::key::keyed_client(&ctx.llm, &ctx.key_slot)?;
     crate::llm::decisions::point::Decider::for_point(
-        &keyed,
         ph,
         ctx.toggles.toggles().decisions,
         &ctx.settings.settings(),

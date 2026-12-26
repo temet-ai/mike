@@ -106,7 +106,7 @@ async fn proposer_pass(ctx: &SweepContext<'_>, toggle_on: bool) -> Result<Value,
         return Err(Skip::NoClient);
     };
     let semantic = semantic_config(ctx.persist).await;
-    let env = ctx.decision_env(&llm);
+    let env = ctx.decision_env();
     let deps = ProposerDeps {
         persist: ctx.persist,
         llm: &llm,

@@ -69,7 +69,7 @@ async fn a_lesson_let_through_goes_out_once_and_counts_as_sent() -> anyhow::Resu
     let db = rows_tests::shared_db().await?;
     let persist = db.persist().await?;
     let server = rows_tests::stub(200, rows_tests::reply(&[(1, 0.9), (2, 0.2)])).await;
-    let decider = rows_tests::decider(&server, &persist)?;
+    let decider = rows_tests::decider(&server, &persist);
     let session = rows_tests::ready_session(&persist).await?;
     let context = |share| Context {
         session: &session,

@@ -5,10 +5,9 @@ use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::*;
-use crate::llm::OpenRouterClient;
 use crate::llm::decisions::Answer;
 use crate::llm::decisions::record::DecisionMode;
-use crate::settings::SettingsOverlay;
+use crate::llm::decisions::typed_stub;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::acquire_ephemeral_db;
 
@@ -27,7 +26,7 @@ fn picked(key: &str, p: f64) -> Asked {
 
 fn reply(key: &str) -> Value {
     json!({
-        "model": "typesafe/jev-1.14",
+        "model": "small-1",
         "answers": {WHICH: {"type": "choice", "choice": key, "probabilities": {key: 0.9}}},
         "usage": {"input_tokens": 10, "output_tokens": 1, "cost": 0.00001}
     })
@@ -36,28 +35,20 @@ fn reply(key: &str) -> Value {
 async fn stub(status: u16, body: Value) -> MockServer {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/alpha/decisions"))
+        .and(path(typed_stub::PATH))
         .respond_with(ResponseTemplate::new(status).set_body_json(body))
         .mount(&server)
         .await;
     server
 }
 
-fn decider(server: &MockServer, persist: &PersistHandle) -> anyhow::Result<Decider> {
-    let client = OpenRouterClient::new(
-        "sk-test".to_owned(),
-        "typesafe/jev-1.14".to_owned(),
-        Some(server.uri()),
-        None,
-    )?;
+fn decider(server: &MockServer, persist: &PersistHandle) -> Decider {
     Decider::with_mode(
-        &client,
         persist,
-        &SettingsOverlay::default(),
+        &typed_stub::overlay(&server.uri()),
         POINT,
         DecisionMode::On,
     )
-    .ok_or_else(|| anyhow::anyhow!("no decider"))
 }
 
 #[test]
@@ -102,7 +93,7 @@ async fn dialog_on_an_answered_choice_names_the_dialog_jev_picked() -> anyhow::R
     };
     let persist = db.persist().await?;
     let server = stub(200, reply("permission_prompt")).await;
-    let decider = decider(&server, &persist)?;
+    let decider = decider(&server, &persist);
     let found = dialog(Some(&decider), "Allow this command?\n1. Yes\n2. No").await;
     assert_eq!(found.as_deref(), Some("a tool permission prompt"));
     persist.pool().close().await;
@@ -116,7 +107,7 @@ async fn dialog_with_a_failing_client_falls_back_to_the_screen_rule() -> anyhow:
     };
     let persist = db.persist().await?;
     let server = stub(500, json!({})).await;
-    let decider = decider(&server, &persist)?;
+    let decider = decider(&server, &persist);
     let found = dialog(Some(&decider), TRUST).await;
     assert_eq!(found.as_deref(), Some("the folder trust dialog"));
     persist.pool().close().await;

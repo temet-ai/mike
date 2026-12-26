@@ -11,8 +11,8 @@ use crate::judge_worker::session_end::schema::SessionVerdictV3;
 use crate::llm::OpenRouterClient;
 use crate::llm::decisions::point::Decider;
 use crate::llm::decisions::record::DecisionMode;
+use crate::llm::decisions::typed_stub;
 use crate::session_state::SessionKind;
-use crate::settings::SettingsOverlay;
 use crate::store::test_support::TestDb;
 
 fn judged_by_model() -> SessionJudgementV3 {
@@ -44,7 +44,7 @@ fn judged_by_model() -> SessionJudgementV3 {
 
 fn answered() -> Value {
     json!({
-        "model": "typesafe/jev-1.14",
+        "model": "small-1",
         "answers": {
             "outcome": {"type": "choice", "choice": "success",
                 "probabilities": {"success": 0.9, "partial": 0.05, "failure": 0.03, "unknown": 0.02}},
@@ -58,7 +58,7 @@ fn answered() -> Value {
 async fn stub(status: u16, body: Value) -> MockServer {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/alpha/decisions"))
+        .and(path(typed_stub::PATH))
         .respond_with(ResponseTemplate::new(status).set_body_json(body))
         .mount(&server)
         .await;
@@ -91,27 +91,18 @@ async fn apply(reply: Option<(u16, Value)>) -> anyhow::Result<Option<(bool, Sess
     };
     let client = OpenRouterClient::new(
         "sk-test".to_owned(),
-        "typesafe/jev-1.14".to_owned(),
-        Some(
-            server
-                .as_ref()
-                .map_or_else(|| "http://127.0.0.1:1".to_owned(), MockServer::uri),
-        ),
+        "test/model".to_owned(),
+        Some("http://127.0.0.1:1".to_owned()),
         None,
     )?;
-    let decider = server
-        .as_ref()
-        .map(|_| {
-            Decider::with_mode(
-                &client,
-                &persist,
-                &SettingsOverlay::default(),
-                crate::judge_worker::session_poll::jev::POINT,
-                DecisionMode::On,
-            )
-            .ok_or_else(|| anyhow::anyhow!("no decider"))
-        })
-        .transpose()?;
+    let decider = server.as_ref().map(|server| {
+        Decider::with_mode(
+            &persist,
+            &typed_stub::overlay(&server.uri()),
+            crate::judge_worker::session_poll::jev::POINT,
+            DecisionMode::On,
+        )
+    });
     let poll = LivePoll {
         persist: &persist,
         llm: &client,

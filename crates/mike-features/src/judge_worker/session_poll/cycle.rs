@@ -58,7 +58,6 @@ pub async fn run_poll(
     };
     let llm = llm.with_reservation(&reservation);
     let jev = crate::llm::decisions::point::Decider::for_point(
-        &llm,
         deps.persist,
         deps.toggles.toggles().decisions,
         &deps.settings.settings(),
@@ -131,7 +130,6 @@ async fn run_v3_poll(
     };
     let llm = llm.with_reservation(&reservation);
     let jev = crate::llm::decisions::point::Decider::for_point(
-        &llm,
         deps.persist,
         deps.toggles.toggles().decisions,
         &deps.settings.settings(),

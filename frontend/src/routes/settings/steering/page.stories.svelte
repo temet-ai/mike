@@ -32,15 +32,14 @@
 	const SETTINGS: SettingMeta[] = [
 		meta({
 			group: 'Decisions',
-			key: 'decisions.timeout_ms',
+			key: 'decisions.claude_plan_share_pct',
 			kind: 'int',
-			default: 3000,
-			value: 3000,
-			label: 'Decision timeout (ms)',
-			description:
-				'How long a point that Jev answers waits for it before mike acts as if the layer were off.',
-			min_i64: 200,
-			max_i64: 30000
+			default: 80,
+			value: 80,
+			label: 'Claude plan left to sessions (percent used)',
+			description: "mike's background work on Claude stops when this share of the plan is used.",
+			min_i64: 1,
+			max_i64: 100
 		}),
 		meta({
 			group: 'Decisions',

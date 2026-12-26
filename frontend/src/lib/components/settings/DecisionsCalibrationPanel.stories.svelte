@@ -2,13 +2,7 @@
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 	import DecisionsCalibrationPanel from './DecisionsCalibrationPanel.svelte';
-	import {
-		SPEND_NO_CEILING,
-		SPEND_REACHED,
-		SPEND_UNDER,
-		calibrationFixture
-	} from '$lib/decisions/__fixtures__/calibration';
-	import type { DecisionSpend } from '$lib/api/decisions';
+	import { calibrationFixture } from '$lib/decisions/__fixtures__/calibration';
 
 	const onModeChange = fn();
 
@@ -28,11 +22,10 @@
 
 <script lang="ts">
 	let layerOn = $state(true);
-	let spend = $state<DecisionSpend>(SPEND_UNDER);
 	let olderServer = $state(false);
 	let rowErrors = $state<Record<string, string | null>>({});
 	const calibration = $derived({
-		...calibrationFixture(layerOn, spend),
+		...calibrationFixture(layerOn),
 		...(olderServer ? { weeks: undefined } : {})
 	});
 </script>
@@ -120,34 +113,15 @@
 		rowErrors = {};
 		await waitFor(() => expect(detail('thread_pick')).toBeNull());
 
-		const slot = () => canvasElement.querySelector<HTMLElement>('[data-slot="decisions-spend"]');
-		await expect(slot()?.textContent?.replace(/\s+/g, ' ')).toContain(
-			'Spent today $0.1800 of $5.00 ceiling'
-		);
-		await expect(slot()?.textContent).toContain('Last review 17d ago');
-		await expect(slot()?.textContent).not.toContain('Daily ceiling reached');
-		const slotBefore = box(slot());
-		const firstRowTop = box(canvasElement.querySelector('.dcp-scroll')).top;
-
-		spend = SPEND_REACHED;
-		await waitFor(() => expect(slot()?.textContent).toContain('Daily ceiling reached'));
-		await expect(slot()?.textContent?.replace(/\s+/g, ' ')).toContain(
-			"Daily ceiling reached: Jev's points are off until 02:00 SAST."
-		);
-		await expect(box(slot()).height).toBe(slotBefore.height);
-		await expect(box(canvasElement.querySelector('.dcp-scroll')).top).toBe(firstRowTop);
-
-		spend = SPEND_NO_CEILING;
-		await waitFor(() => expect(slot()?.textContent).toContain('no daily ceiling'));
-		await expect(slot()?.textContent).toContain('$12.5000');
-		await expect(box(slot()).height).toBe(slotBefore.height);
-		spend = SPEND_UNDER;
+		await expect(
+			canvasElement.querySelector('[data-slot="decisions-review"]')?.textContent
+		).toContain('Last review 17d ago');
 
 		layerOn = false;
 		await waitFor(() =>
 			expect(canvasElement.querySelector('[data-slot="decisions-off"]')).not.toBeNull()
 		);
-		await expect(canvasElement.textContent).toContain('no OpenRouter key');
+		await expect(canvasElement.textContent).toContain('the decisions toggle is off');
 		await expect(canvasElement.querySelector('[data-point="turn_judge"]')).not.toBeNull();
 		await expect(canvasElement.textContent).toContain('Earlier weeks are shown below.');
 		layerOn = true;

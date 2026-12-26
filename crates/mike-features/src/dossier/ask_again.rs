@@ -13,17 +13,14 @@ use crate::steerer::correction_classifier;
 use crate::steerer::fleet::interjection_backfill::{self, Tally};
 use crate::store::persistence::PersistError;
 use crate::store::persistence::dossier_repo::DossierPersist as _;
-use crate::worker_roles::{ModelNeed, Need, RoleSpec};
+use crate::worker_roles::{Need, RoleSpec};
 use crate::worker_state::{Cadence, WorkerSpec};
 
 pub const EVERY: Duration = Duration::from_secs(3600);
 
 pub static ROLE: RoleSpec = RoleSpec {
     name: "dossier_ask_again",
-    needs: Need::Models(&[ModelNeed {
-        key: "decisions.model",
-        tier: None,
-    }]),
+    needs: Need::None,
 };
 
 pub const WORKER: WorkerSpec =

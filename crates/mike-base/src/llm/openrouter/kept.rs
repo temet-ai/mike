@@ -4,7 +4,6 @@ use serde_json::{Value, json};
 
 use super::CallUsage;
 use crate::llm::LlmRole;
-use crate::llm::decisions::{DecisionOutcome, DecisionResponse};
 use crate::scoped_work::answers::fingerprint;
 use crate::scoped_work::execution::{keep_answer, kept_answer};
 
@@ -27,12 +26,6 @@ struct KeptVerdict {
     usage: CallUsage,
 }
 
-#[derive(Serialize, Deserialize)]
-struct KeptDecision {
-    record_id: Option<i64>,
-    response: DecisionResponse,
-}
-
 pub fn verdict_request(role: LlmRole, model: &str, parts: (&str, &str, &Value)) -> String {
     let (system, user, schema) = parts;
     fingerprint(
@@ -52,27 +45,6 @@ pub fn keep_verdict<T>(request: &str, answered: &WithSource<T>, usage: &CallUsag
         serde_json::to_value(KeptVerdict {
             answer: answered.source.clone(),
             usage: usage.clone(),
-        })
-        .ok()
-    });
-}
-
-pub fn kept_decision(request: &str) -> Option<DecisionOutcome> {
-    let kept: KeptDecision = serde_json::from_value(kept_answer(request)?).ok()?;
-    Some(DecisionOutcome {
-        record_id: kept.record_id,
-        result: Ok(kept.response),
-    })
-}
-
-pub fn keep_decision(request: &str, outcome: &DecisionOutcome) {
-    let Ok(response) = &outcome.result else {
-        return;
-    };
-    keep_answer(request, || {
-        serde_json::to_value(KeptDecision {
-            record_id: outcome.record_id,
-            response: response.clone(),
         })
         .ok()
     });

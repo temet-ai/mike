@@ -7,10 +7,9 @@ use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::*;
-use crate::llm::OpenRouterClient;
 use crate::llm::decisions::Answer;
 use crate::llm::decisions::record::DecisionMode;
-use crate::settings::SettingsOverlay;
+use crate::llm::decisions::typed_stub;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::acquire_ephemeral_db;
 
@@ -37,7 +36,7 @@ fn answered(p: f64) -> Asked {
 
 fn reply(p: f64) -> Value {
     json!({
-        "model": "typesafe/jev-1.14",
+        "model": "small-1",
         "answers": {SAME: {"type": "noul", "noul": p}},
         "usage": {"input_tokens": 10, "output_tokens": 1, "cost": 0.00001}
     })
@@ -46,28 +45,20 @@ fn reply(p: f64) -> Value {
 async fn stub(status: u16, body: Value) -> MockServer {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/alpha/decisions"))
+        .and(path(typed_stub::PATH))
         .respond_with(ResponseTemplate::new(status).set_body_json(body))
         .mount(&server)
         .await;
     server
 }
 
-fn decider(server: &MockServer, persist: &PersistHandle) -> anyhow::Result<Decider> {
-    let client = OpenRouterClient::new(
-        "sk-test".to_owned(),
-        "typesafe/jev-1.14".to_owned(),
-        Some(server.uri()),
-        None,
-    )?;
+fn decider(server: &MockServer, persist: &PersistHandle) -> Decider {
     Decider::with_mode(
-        &client,
         persist,
-        &SettingsOverlay::default(),
+        &typed_stub::overlay(&server.uri()),
         POINT,
         DecisionMode::On,
     )
-    .ok_or_else(|| anyhow::anyhow!("no decider"))
 }
 
 #[test]
@@ -115,7 +106,7 @@ async fn suggest_on_a_high_answer_proposes_the_merge_without_making_it() -> anyh
     };
     let persist = db.persist().await?;
     let server = stub(200, reply(0.9)).await;
-    let decider = decider(&server, &persist)?;
+    let decider = decider(&server, &persist);
     let candidates = [
         project("/src/billing", "billing", None, 0),
         project("/src/billing-wt-1", "billing-wt-1", None, 4),
@@ -135,7 +126,7 @@ async fn suggest_with_a_failing_client_proposes_nothing() -> anyhow::Result<()> 
     };
     let persist = db.persist().await?;
     let server = stub(500, json!({})).await;
-    let decider = decider(&server, &persist)?;
+    let decider = decider(&server, &persist);
     let candidates = [
         project("/src/ledger", "ledger", None, 0),
         project("/src/ledger-wt-1", "ledger-wt-1", None, 4),

@@ -13,7 +13,7 @@ pub(super) const ROUTES: &[RouteEntry] = &[
         "POST",
         "/api/decisions/ask",
         Coverage::Exempt {
-            reason: "scripts/docs-agent only: records its Jev calls through the decisions recorder",
+            reason: "scripts/docs-agent only: records its decision calls through the decisions recorder",
         },
     ),
     route(
@@ -41,7 +41,7 @@ pub(super) const ROUTES: &[RouteEntry] = &[
         "POST",
         "/api/decisions/records/{id}/outcome",
         Coverage::Exempt {
-            reason: "the Jev labelling session calls it over HTTP to grade one decision record; investigating sessions only read decisions",
+            reason: "the decision labelling session calls it over HTTP to grade one decision record; investigating sessions only read decisions",
         },
     ),
     route(

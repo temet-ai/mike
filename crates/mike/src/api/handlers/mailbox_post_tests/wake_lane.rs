@@ -6,9 +6,11 @@ use tokio::sync::watch;
 
 use super::*;
 
+use crate::llm::decisions::typed_stub;
+
 const SLOW: &str = "this check takes long";
 const PATIENCE: Duration = Duration::from_secs(10);
-const DECISION_TIMEOUT_MS: i64 = 30_000;
+const DECISION_LIMIT: Duration = Duration::from_secs(30);
 
 struct SlowJev {
     url: String,
@@ -22,7 +24,7 @@ async fn wake(State(jev): State<Arc<SlowJev>>, body: String) -> Json<Value> {
         let _ = jev.open.subscribe().wait_for(|open| *open).await;
     }
     Json(json!({
-        "model": "typesafe/jev-1.14",
+        "model": "small-1",
         "answers": {"wake": {"type": "choice", "choice": "wake", "probabilities": {"wake": 0.9}}},
         "usage": {"input_tokens": 10, "output_tokens": 1, "cost": 0.00001}
     }))
@@ -37,7 +39,7 @@ impl SlowJev {
             open: watch::Sender::new(false),
         });
         let router = axum::Router::new()
-            .route("/alpha/decisions", axum::routing::post(wake))
+            .route(typed_stub::PATH, axum::routing::post(wake))
             .with_state(jev.clone());
         tokio::spawn(async move { axum::serve(listener, router).await });
         Ok(jev)
@@ -68,7 +70,7 @@ async fn slow_fleet() -> anyhow::Result<Option<(Fleet, Arc<SlowJev>)>> {
     f.env
         .state
         .in_force
-        .update_settings(|settings| settings.decisions_timeout_ms = DECISION_TIMEOUT_MS);
+        .update_settings(|settings| typed_stub::answer_within(settings, DECISION_LIMIT));
     Ok(Some((f, jev)))
 }
 

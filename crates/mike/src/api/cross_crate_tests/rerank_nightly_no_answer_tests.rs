@@ -11,6 +11,7 @@ use crate::api::cross_crate_tests::rerank_nightly_worker_tests::{
     AlwaysIdle, at, seeded_documents,
 };
 use crate::api::rerank_search::harness::Harness;
+use crate::llm::decisions::typed_stub;
 use crate::rerank_nightly::first_ten::{ResultGrade, Scored};
 use crate::rerank_nightly::search_decide::{self, NoAnswer, SearchJev};
 use crate::rerank_nightly::{Pass, night_pass, quiet_budget};
@@ -43,7 +44,7 @@ fn answer(model: Model, request: &Request) -> ResponseTemplate {
         _ => json!({"type": "noul", "noul": 0.9}),
     };
     ResponseTemplate::new(200).set_body_json(json!({
-        "model": "typesafe/jev-1.14",
+        "model": "small-1",
         "answers": {"result_1": first, "result_2": {"type": "noul", "noul": 0.1}},
         "usage": {}
     }))
@@ -51,7 +52,7 @@ fn answer(model: Model, request: &Request) -> ResponseTemplate {
 
 impl Night {
     async fn with_two_searches() -> anyhow::Result<Self> {
-        let mut harness = Harness::boot().await?;
+        let harness = Harness::boot().await?;
         harness.enable_rerank(2_000);
         harness.reranker_prefers_later_documents(None).await;
         let rescue = json!(0.025);
@@ -63,19 +64,17 @@ impl Night {
         let server = MockServer::start().await;
         let answers = Arc::clone(&model);
         Mock::given(method("POST"))
-            .and(path("/alpha/decisions"))
+            .and(path(typed_stub::PATH))
             .respond_with(move |request: &Request| {
                 let model = answers.lock().map(|m| *m).unwrap_or_default();
                 answer(model, request)
             })
             .mount(&server)
             .await;
-        Arc::make_mut(&mut harness.state.config).set_openrouter_base_url(server.uri());
-        let key = secrecy::SecretString::new("sk-test".into());
         harness
             .state
-            .steerer_openrouter_key
-            .store(Arc::new(Some(key)));
+            .in_force
+            .update_settings(|settings| typed_stub::answer_from(settings, &server.uri()));
         let mut toggles = (*harness.state.in_force.toggles()).clone();
         toggles.decisions = true;
         harness.state.in_force.set_toggles(toggles);

@@ -12,10 +12,10 @@ _DECISIONS_TIMEOUT = 10
 
 
 def decide(state: dict, questions: dict, point: str = DECISIONS_POINT) -> dict | None:
-    """Ask Jev typed questions about `state` through mike's decisions route, so
+    """Ask mike's decision model typed questions about `state` through mike's decisions route, so
     the call is recorded in decisions.records like every other decision point.
 
-    Returns the `answers` object when Jev decided, or None when the decisions
+    Returns the `answers` object when it decided, or None when the decisions
     layer is off for this point, mike cannot be reached, or the call failed, so
     the caller falls back to the chat-completions path. Never raises."""
     try:

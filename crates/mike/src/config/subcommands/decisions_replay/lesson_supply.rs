@@ -137,7 +137,7 @@ impl Supply {
     fn given(&self, reply: Reply) -> (Given, Value) {
         let answers = match reply {
             Reply::Answered { answers, .. } => answers,
-            Reply::Failed(error) | Reply::Stop(error) => return (Given::Failed, json!(error)),
+            Reply::Failed(error) => return (Given::Failed, json!(error)),
         };
         let supply = compose(&Asked::answered(answers), &[self.candidate()]);
         let given = match &supply {
@@ -188,9 +188,6 @@ impl<J: Jev> Run<'_, J> {
         }
         let request = supply.request(&call, self.jev.model());
         let reply = self.jev.ask(&request).await;
-        if let Reply::Stop(why) = &reply {
-            self.stopped = Some(why.clone());
-        }
         let (given, composed) = supply.given(reply);
         self.failures = if given == Given::Failed {
             self.failures + 1
@@ -198,8 +195,7 @@ impl<J: Jev> Run<'_, J> {
             0
         };
         if self.failures >= FAILURES_IN_A_ROW {
-            let why = format!("{FAILURES_IN_A_ROW} calls in a row failed");
-            self.stopped.get_or_insert(why);
+            self.stopped = Some(format!("{FAILURES_IN_A_ROW} calls in a row failed"));
         }
         self.line(
             supply,

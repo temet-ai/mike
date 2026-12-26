@@ -5,13 +5,12 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 use super::super::test_support::DecisionsFixture;
 use super::*;
 use crate::feature_toggles::FeatureToggles;
-use crate::llm::OpenRouterClient;
+use crate::llm::decisions::typed_stub;
 use crate::mike_state::InForce;
-use crate::settings::SettingsOverlay;
 
 fn picked(key: &str) -> Value {
     json!({
-        "model": "typesafe/jev-1.14",
+        "model": "small-1",
         "answers": {"next_step": {"type": "choice", "choice": key,
             "probabilities": {"retry": 0.1, "fix_code": 0.1, "fix_env": 0.1, key: 0.8}}},
         "usage": {"input_tokens": 10, "output_tokens": 1, "cost": 0.00001}
@@ -21,7 +20,7 @@ fn picked(key: &str) -> Value {
 async fn stub(status: u16, body: Value) -> MockServer {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/alpha/decisions"))
+        .and(path(typed_stub::PATH))
         .respond_with(ResponseTemplate::new(status).set_body_json(body))
         .mount(&server)
         .await;
@@ -29,21 +28,14 @@ async fn stub(status: u16, body: Value) -> MockServer {
 }
 
 fn decisions(server: &MockServer, fx: &DecisionsFixture) -> anyhow::Result<FleetDecisions> {
-    let client = OpenRouterClient::new(
-        "sk-test".to_owned(),
-        "typesafe/jev-1.14".to_owned(),
-        Some(server.uri()),
-        None,
-    )?;
     Ok(FleetDecisions::new(
-        client,
         fx.handle.clone(),
         InForce::new(
             FeatureToggles {
                 decisions: true,
                 ..FeatureToggles::default()
             },
-            SettingsOverlay::default(),
+            typed_stub::overlay(&server.uri()),
         ),
     ))
 }

@@ -18,12 +18,12 @@ use crate::judge_worker::ownership_test_support::{Fixture, breaker};
 use crate::judge_worker::turn_sweep::reserve_claim_batch;
 use crate::judge_worker::v2_judge::asker_of;
 use crate::llm::CallUsage;
-use crate::llm::OpenRouterClient;
 use crate::llm::decisions::point::{Asked, Decider};
 use crate::llm::decisions::record::DecisionMode;
+use crate::llm::decisions::typed_stub;
 use crate::local_judge::{LocalAnswerSettings, LocalJudge};
 use crate::parts::PartSettings as _;
-use crate::settings::SettingsOverlay;
+use crate::settings::meta_decisions::DEFAULT_LOCAL_MODEL;
 use crate::wire::genuine::PromptAuthor;
 
 fn composed() -> Composed {
@@ -161,7 +161,7 @@ fn jev_reply(yes: &[(&str, f64)]) -> Value {
         })
         .collect();
     json!({
-        "model": "typesafe/jev-1.14",
+        "model": "small-1",
         "answers": answers,
         "usage": {"input_tokens": 10, "output_tokens": 1, "cost": 0.00001}
     })
@@ -170,7 +170,7 @@ fn jev_reply(yes: &[(&str, f64)]) -> Value {
 async fn jev_server(yes: &[(&str, f64)]) -> MockServer {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/alpha/decisions"))
+        .and(path(typed_stub::PATH))
         .respond_with(ResponseTemplate::new(200).set_body_json(jev_reply(yes)))
         .mount(&server)
         .await;
@@ -253,20 +253,12 @@ async fn judged_beside(
     local: Option<LocalJudge>,
 ) -> anyhow::Result<(StoredVerdict, Vec<StoredLabel>)> {
     let server = jev_server(jev_says).await;
-    let client = OpenRouterClient::new(
-        "sk-test".to_owned(),
-        "typesafe/jev-1.14".to_owned(),
-        Some(server.uri()),
-        None,
-    )?;
     let decider = Decider::with_mode(
-        &client,
         &f.persist,
-        &SettingsOverlay::default(),
+        &typed_stub::overlay(&server.uri()),
         POINT,
         DecisionMode::On,
-    )
-    .ok_or_else(|| anyhow::anyhow!("no decider"))?;
+    );
     let shared = LiveJudgeShared::default();
     let judge = LiveJudge {
         jev: Some(decider),
@@ -413,7 +405,7 @@ async fn the_local_model_decides_corrected_and_jev_decides_it_when_no_answer_com
     assert_eq!(verdict.reaction, "corrected");
     assert_eq!(
         verdict.corrected_by.as_deref(),
-        Some(crate::settings::meta_decisions::DEFAULT_MODEL)
+        Some(format!("local/{DEFAULT_LOCAL_MODEL}").as_str())
     );
     let (composed, said) = kept(&f, unanswered).await?;
     assert_eq!(composed.get("live"), None);

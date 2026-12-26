@@ -13,7 +13,6 @@ use crate::store::persistence::turn_verdicts::JudgeTurnContextRow;
 pub(super) enum Mode {
     Answer(f64),
     Fail,
-    Stop,
 }
 
 pub(super) struct Stub {
@@ -44,7 +43,6 @@ impl Jev for Stub {
         match self.mode {
             Mode::Answer(noul) => answered(request, noul),
             Mode::Fail => Reply::Failed("timeout".to_owned()),
-            Mode::Stop => Reply::Stop("daily ceiling".to_owned()),
         }
     }
 }

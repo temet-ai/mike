@@ -1,3 +1,4 @@
+use crate::llm::decisions::typed_stub;
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
 
 use chrono::{Duration, Utc};
@@ -158,7 +159,7 @@ async fn supply_verdict_rejudge_replaces_old_question_set_jev_verdicts_only() ->
     let server = crate::reminders::supply_floor::rows_tests::stub(
         200,
         serde_json::json!({
-            "model": "typesafe/jev-1.14",
+            "model": "small-1",
             "answers": {
                 "situation_met": {"type": "noul", "noul": 0.1},
                 "next_message_corrects_memory": {"type": "noul", "noul": 0.1},
@@ -168,17 +169,10 @@ async fn supply_verdict_rejudge_replaces_old_question_set_jev_verdicts_only() ->
         }),
     )
     .await;
-    let client = crate::llm::OpenRouterClient::new(
-        "sk-test".to_owned(),
-        "typesafe/jev-1.14".to_owned(),
-        Some(server.uri()),
-        None,
-    )?;
     let decider = crate::llm::decisions::point::Decider::for_point(
-        &client,
         &f.handle,
         true,
-        &crate::settings::SettingsOverlay::default(),
+        &typed_stub::overlay(&server.uri()),
         jev::POINT,
     )
     .ok_or_else(|| anyhow::anyhow!("no supply decider"))?;
@@ -247,4 +241,22 @@ async fn supply_verdict_rejudge_waits_while_jev_is_not_deciding() -> anyhow::Res
     assert_eq!(pass.rejudged, 0);
     assert_eq!(row(&f, old).await?.0, "used");
     Ok(())
+}
+
+#[tokio::test]
+async fn the_rubric_stays_the_one_stored_verdicts_were_judged_under() -> anyhow::Result<()> {
+    let f = Fixture::boot().await?;
+    let overlay = crate::settings::SettingsOverlay::default();
+    let decider =
+        crate::llm::decisions::point::Decider::for_point(&f.handle, true, &overlay, jev::POINT)
+            .ok_or_else(|| anyhow::anyhow!("no supply decider"))?;
+    let inner = JevLike {
+        verdict: "used",
+        decides: true,
+    };
+    assert_eq!(
+        jev::JevJudge::new(&inner, decider).rubric(),
+        "47d7c14f13de292c89eef7db74e4ef3c86d1a59c7e518306bd6abc0483c84f28"
+    );
+    f._db.cleanup().await
 }

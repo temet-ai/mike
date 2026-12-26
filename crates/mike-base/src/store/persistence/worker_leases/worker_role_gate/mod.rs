@@ -113,10 +113,10 @@ fn uuid_of(persist: &PersistHandle) -> anyhow::Result<Uuid> {
         .ok_or_else(|| anyhow::anyhow!("the handle has no host machine"))
 }
 
-static ROLE: &RoleSpec = &worker_roles::DECISIONS_LOOP;
+static ROLE: &RoleSpec = &worker_roles::JUDGE_WORKER;
 
 async fn agy_role(rig: &Rig) -> anyhow::Result<()> {
-    rig.setting("decisions.model", serde_json::json!("agy/gemini-low"))
+    rig.setting("judge_worker.model", serde_json::json!("agy/gemini-low"))
         .await
 }
 
@@ -335,7 +335,7 @@ async fn key_limit_403_moves_supply_verdict() -> anyhow::Result<()> {
         serde_json::json!("google/gemini-3.5-flash-lite"),
     )
     .await?;
-    let role = &worker_roles::SUPPLY_VERDICT;
+    let role = &worker_roles::SUPPLY_VERDICT_MODEL;
     let a = rig.machine("a").await?;
     let b = rig.machine("b").await?;
     can(&a, &[(Capability::OpenRouterKey, true)]).await?;

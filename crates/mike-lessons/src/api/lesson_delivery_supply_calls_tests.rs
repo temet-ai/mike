@@ -10,7 +10,7 @@ use uuid::Uuid;
 use super::{ForPromptRequest, post_for_prompt};
 use crate::config::ProxyConfig;
 use crate::lesson_cache::{InjectableLesson, LessonRoute, LessonSnapshot, UseCalibration};
-use crate::llm::OpenRouterClient;
+use crate::llm::decisions::typed_stub;
 use crate::reminders::supply_floor;
 use crate::reminders::supply_floor::rows_tests::{reply, stub};
 use crate::session_state::SessionKind;
@@ -216,16 +216,10 @@ pub(super) async fn interactive(f: &Fixture) -> anyhow::Result<()> {
     Ok(())
 }
 
-pub(super) fn judged_by(state: &mut AppState, server: &wiremock::MockServer) -> anyhow::Result<()> {
-    state.judge_llm = Some(OpenRouterClient::new(
-        "sk-test".to_owned(),
-        "typesafe/jev-1.14".to_owned(),
-        Some(server.uri()),
-        None,
-    )?);
+pub(super) fn judged_by(state: &AppState, server: &wiremock::MockServer) -> anyhow::Result<()> {
     state
-        .steerer_openrouter_key
-        .store(Arc::new(Some(secrecy::SecretString::new("sk-test".into()))));
+        .in_force
+        .update_settings(|settings| typed_stub::answer_from(settings, &server.uri()));
     let mut toggles = (*state.in_force.toggles()).clone();
     toggles.decisions = true;
     state.in_force.set_toggles(toggles);
@@ -241,9 +235,9 @@ async fn a_held_lesson_goes_out_when_the_let_through_share_picks_it() -> anyhow:
     let f = Fixture::shared().await?;
     let chances: Vec<(i64, f64)> = f.lessons.iter().map(|id| (*id, 0.1)).collect();
     let server = stub(200, reply(&chances)).await;
-    let mut state = route_on(&f, snapshot(&f.lessons, None)).await?;
+    let state = route_on(&f, snapshot(&f.lessons, None)).await?;
     state.in_force.set_shared_for_tests(LET_THROUGH, json!(100));
-    judged_by(&mut state, &server)?;
+    judged_by(&state, &server)?;
     interactive(&f).await?;
     assert!(!ask(&state, f.session, "make fmt toggle").await?.is_empty());
     let row = recorded(&state, &f).await?;
@@ -256,8 +250,8 @@ async fn lesson_supply_calls_jev_held_when_the_decider_holds_every_lesson() -> a
     let f = Fixture::shared().await?;
     let chances: Vec<(i64, f64)> = f.lessons.iter().map(|id| (*id, 0.1)).collect();
     let server = stub(200, reply(&chances)).await;
-    let mut state = route_on(&f, snapshot(&f.lessons, None)).await?;
-    judged_by(&mut state, &server)?;
+    let state = route_on(&f, snapshot(&f.lessons, None)).await?;
+    judged_by(&state, &server)?;
     interactive(&f).await?;
     assert!(ask(&state, f.session, "make fmt toggle").await?.is_empty());
     let row = recorded(&state, &f).await?;

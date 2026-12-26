@@ -2,16 +2,11 @@ import type {
 	AnswererWeek,
 	DecisionPointRow,
 	DecisionMove,
-	DecisionSpend,
 	DecisionsCalibration,
 	LessonHoldsWeek,
 	LocalAnswerWeek
 } from '$lib/api/decisions';
 import { POINTS, WEEKS, realScore, realWeekly } from './weekly';
-
-export const SPEND_UNDER: DecisionSpend = { today_usd: 0.18, ceiling_usd: 5, reached: false };
-export const SPEND_REACHED: DecisionSpend = { today_usd: 5.01, ceiling_usd: 5, reached: true };
-export const SPEND_NO_CEILING: DecisionSpend = { today_usd: 12.5, ceiling_usd: 0, reached: false };
 
 /** Modes nobody has set: the capture database has every point on. */
 const MADE_UP_MODES: Record<string, string> = {
@@ -127,13 +122,11 @@ function rowOf([point, label, area]: (typeof POINTS)[number]): DecisionPointRow 
 	};
 }
 
-export function calibrationFixture(
-	layerOn = true,
-	spend: DecisionSpend = SPEND_UNDER
-): DecisionsCalibration {
+export function calibrationFixture(layerOn = true): DecisionsCalibration {
 	return {
-		layer: layerOn ? { on: true, reason: null } : { on: false, reason: 'off: no OpenRouter key' },
-		spend,
+		layer: layerOn
+			? { on: true, reason: null }
+			: { on: false, reason: 'off: the decisions toggle is off' },
 		window_days: 14,
 		last_loop_at: '2026-12-08T00:40:35Z',
 		weeks: WEEKS,

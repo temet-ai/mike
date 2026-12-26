@@ -247,7 +247,7 @@ async fn jev_judge_on_answers_that_show_every_criterion_passes() -> anyhow::Resu
         ]),
     )
     .await;
-    let decider = jev_decider(&server, &fx.handle, POINT, DecisionMode::On)?;
+    let decider = jev_decider(&server, &fx.handle, POINT, DecisionMode::On);
     let judged = jev_judge(&decider, &input(Some(0), &[]), uuid::Uuid::new_v4()).await;
     assert_eq!(judged.map(|j| j.answer.verdict), Some(JudgeVerdict::Pass));
     fx.finish().await
@@ -259,7 +259,7 @@ async fn jev_judge_with_a_failing_client_leaves_the_judgement_to_the_model() -> 
         return Ok(());
     };
     let server = stub_jev(500, json!({})).await;
-    let decider = jev_decider(&server, &fx.handle, POINT, DecisionMode::On)?;
+    let decider = jev_decider(&server, &fx.handle, POINT, DecisionMode::On);
     let note = uuid::Uuid::new_v4();
     assert_eq!(jev_judge(&decider, &input(Some(0), &[]), note).await, None);
     fx.finish().await
@@ -275,7 +275,7 @@ async fn jev_judge_below_the_floor_asks_nothing() -> anyhow::Result<()> {
         noul_body(&[("criterion_C1", 0.9), ("criterion_C2", 0.9)]),
     )
     .await;
-    let decider = jev_decider(&server, &fx.handle, POINT, DecisionMode::On)?;
+    let decider = jev_decider(&server, &fx.handle, POINT, DecisionMode::On);
     let mut failed = input(Some(0), &[]);
     failed.floor = Outcome::Failed {
         sha: "abc123".to_owned(),

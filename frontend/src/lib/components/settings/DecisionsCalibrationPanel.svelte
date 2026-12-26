@@ -12,7 +12,7 @@
 		type DecisionsCalibration
 	} from '$lib/api/decisions';
 	import { ENDED_AREA, groupByArea } from '$lib/decisions/areas';
-	import { formatSpend, hasHistory, matchesFilter, rowLabel } from '$lib/decisions/calibration';
+	import { hasHistory, matchesFilter, rowLabel } from '$lib/decisions/calibration';
 	import { checkedRows, weekHeading, weekTip } from '$lib/decisions/weekly';
 	import FilteredEmptyState from '$lib/components/shared/FilteredEmptyState.svelte';
 	import LoadErrorBanner from '$lib/components/shared/LoadErrorBanner.svelte';
@@ -113,6 +113,9 @@
 
 <SettingsSection title="Decision points" id="decision-points" testId="decisions-calibration">
 	{#snippet action()}
+		<span class="dcp-review" data-slot="decisions-review">
+			{calibration?.weeks === undefined ? '' : lastReview}
+		</span>
 		<SearchField label="Filter decision points" bind:value={query} placeholder="Filter" />
 	{/snippet}
 
@@ -127,29 +130,6 @@
 			<div class="dcp-skel" data-motion="wait"></div>
 		</div>
 	{:else}
-		{@const spend = calibration.spend}
-		<div
-			class="dcp-spend"
-			data-slot="decisions-spend"
-			data-reached={spend?.reached ? '' : undefined}
-		>
-			{#if spend}
-				<span>
-					{#if spend.ceiling_usd > 0}
-						Spent today {formatSpend(spend.today_usd)} of ${spend.ceiling_usd.toFixed(2)} ceiling
-					{:else}
-						Spent today {formatSpend(spend.today_usd)}, no daily ceiling
-					{/if}
-				</span>
-				{#if spend.reached}
-					<span class="dcp-spend__reached" role="status">
-						Daily ceiling reached: Jev's points are off until 02:00 SAST.
-					</span>
-				{/if}
-			{/if}
-			<span class="dcp-spend__review">{lastReview}</span>
-		</div>
-
 		{#if layerOff}
 			<div class="dcp-off" data-slot="decisions-off" role="status">
 				<span class="machine dcp-off__label">Decisions off</span>
@@ -316,28 +296,13 @@
 		height: var(--control-h);
 		background: var(--surface-2);
 	}
-	.dcp-spend {
-		box-sizing: border-box;
-		display: flex;
-		flex-wrap: wrap;
-		align-items: baseline;
-		gap: var(--space-2);
-		min-height: var(--control-h);
-		padding: var(--space-2) var(--space-3);
-		border-bottom: var(--hairline) solid var(--border-subtle);
+	.dcp-review {
+		width: 20ch;
+		margin-right: var(--space-2);
 		font-family: var(--font-mono);
 		font-size: var(--text-xs);
-		font-variant-numeric: tabular-nums;
-		color: var(--text-2);
-	}
-	.dcp-spend[data-reached] {
-		background: var(--surface-2);
-	}
-	.dcp-spend__reached {
-		color: var(--text-1);
-	}
-	.dcp-spend__review {
-		margin-left: auto;
+		text-align: right;
+		white-space: nowrap;
 		color: var(--text-3);
 	}
 	.dcp-off {

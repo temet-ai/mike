@@ -3,12 +3,12 @@ title: Where the labels of each decision point come from
 status: active
 created: 2026-12-25
 updated: 2026-12-26
-summary: One row per decision point - its label sources, how many labels a week each gives, who writes them, and whether a decider that replaces Jev may train on them.
+summary: One row per decision point - its label sources, how many labels a week each gives, who writes them, and whether a new decision model may train on them.
 ---
 
 # Where the labels of each decision point come from
 
-A label says whether one decision was right. It is a row in `decisions.outcomes`. [Section 18b of `ARCHITECTURE.md`](ARCHITECTURE.md#jev-decision-points-where-each-outcome-comes-from) says how each source works its label out. This page says who writes it and what it may be used for.
+A label says whether one decision was right. It is a row in `decisions.outcomes`. [Section 18b of `ARCHITECTURE.md`](ARCHITECTURE.md#decision-points-where-each-outcome-comes-from) says how each source works its label out. This page says who writes it and what it may be used for.
 
 ## Who writes a label
 
@@ -21,10 +21,10 @@ A label says whether one decision was right. It is a row in `decisions.outcomes`
 | `session` | What a session did later settles it |
 | `code` | A rule in code settles it from the stored facts |
 | `claude` | A Claude model judged it |
-| `jev` | Jev wrote it, at this point or at another |
+| `jev` | Jev, the outside model that answered the points until 26 December 2026, wrote it, at this point or at another |
 | `silence` | Nobody gave it: nothing happened in the days the source waits |
 | `mixed` | A row from before 25 Dec 2026 that was drawn from verdicts of several writers |
-| `unknown` | Its source has no row in `decisions.label_writers` |
+| `unknown` | Its source has no row in `decisions.label_writers`, or it was drawn from a supply verdict of mike's own decision model |
 
 A decision can have several labels. Where one is wanted, the operator's own label counts first, whenever it was written. After it come git, sessions and code, then Claude, then Jev, then silence, and the newest within each (`writer_rank` in the view).
 
@@ -36,7 +36,7 @@ A source says nothing about a point as a whole when it can only say right, can o
 | `thread_kept_moving` | `thread_status` | It can only say wrong |
 | `lesson_operator_verdict` | `lesson_shape`, `topic_assign` | Archiving a lesson can only say wrong. Right comes from seven days of silence |
 | `operator_merge` | `project_merge` | Merging can only say right. Wrong comes from fourteen days of silence |
-| `sonnet_rejudge` | `turn_judge` | It labels only the turns Jev was unsure about. The decisions page shows it on a line of its own |
+| `sonnet_rejudge` | `turn_judge` | It labels only the turns the decision model was unsure about. The decisions page shows it on a line of its own |
 
 Labels drawn from supply verdicts carry the writer of those verdicts, and count as Jev's as soon as one of them is Jev's.
 
@@ -46,14 +46,14 @@ This query selects a point's labels without the ones Jev wrote. Retired sources 
 SELECT * FROM decisions.labels WHERE point = 'lesson_supply' AND not_by_jev AND whole_point;
 ```
 
-A decider that replaces Jev trains on these labels only. Jev's own labels are for comparison.
+A new decision model trains on these labels only. Jev's own labels are for comparison.
 
 ## Who writes them, and when
 
 The `decision_labels` worker (`crates/mike-lessons/src/decision_labels/`) runs every hour on one machine, whether or not the decisions loop is on.
 
 - It runs the label syncs (`crates/mike-base/src/llm/decisions/outcome_sync.rs`).
-- It asks for **second answers**: a Claude model (`judge_lessons.model`, `claude/sonnet`) answers the stored questions of a random call from the same stored facts, and its answer is the label Jev is scored on. The source is `second_answer`. At `turn_judge` the evidence also names the `reaction` and the `delivery` its answers add up to. `decision_labels.second_judge_per_day` sets how many a day each point gets. The default is 10, so 70 a week. On Dawid's machines it is 24 since 26 December 2026, so 168 a week. 24 is the most, because the worker asks one an hour at each point.
+- It asks for **second answers**: a Claude model (`judge_lessons.model`, `claude/sonnet`) answers the stored questions of a random call from the same stored facts, and its answer is the label the decision model is scored on. The source is `second_answer`. At `turn_judge` the evidence also names the `reaction` and the `delivery` its answers add up to. `decision_labels.second_judge_per_day` sets how many a day each point gets. The default is 10, so 70 a week. On Dawid's machines it is 24 since 26 December 2026, so 168 a week. 24 is the most, because the worker asks one an hour at each point.
 
 ### Second answers on request
 
@@ -66,13 +66,13 @@ mike second-answers --count 50 --point semantic_tag --from 2026-12-19T00:00:00Z 
 ```
 
 - It draws, asks and stores with the worker's own code (`second_judge.rs`), so its labels are the worker's: source `second_answer`, writer `claude`, and counted in the right-rates in the same way. Their evidence also holds `"on_request": true`. The worker leaves those out when it counts what it asked today, so the command does not use up `decision_labels.second_judge_per_day`, and that limit does not hold for the command.
-- `--count` is the number of answers to store at each point, up to 1,000. A call that has a second answer is never drawn. A call that Jev left undecided is not asked about, and it and a call whose answer failed are replaced by another. When the window holds too few calls, the command stores what there is and says so.
+- `--count` is the number of answers to store at each point, up to 1,000. A call that has a second answer is never drawn. A call that was left undecided is not asked about, and it and a call whose answer failed are replaced by another. When the window holds too few calls, the command stores what there is and says so.
 - `--from` sets where the window starts. Without it, the window is the last 24 hours, as for the worker.
 - The model is `judge_lessons.model`, which must be a Claude model. Three calls run at a time. They count as the judge's calls in mike's own call limits. When a minute's calls are used up, the command waits and goes on.
 - It stops at the first refusal, such as Claude's usage limit, and after nine failed calls in a row. What it stored until then stays. The end of the output says for each point how many were stored, left undecided and failed.
 - The worker and the command can run at the same time, also on two machines. Each takes a database lock on a call before it asks about it (`claim.rs`), so no call is asked about twice.
 
-The supply verdict worker writes the labels of `supply_verdict` itself. For 25% of the lessons mike chose and every lesson that went out although Jev held it, the Claude model judges as well, and its verdict is the one kept.
+At `supply_verdict` the labels are the operator's own checks (`hand_verdict`). Until 26 December 2026 a Claude model also judged 25% of the lessons mike chose and every lesson that went out although it was held (`second_answer`).
 
 ## The points
 
@@ -82,16 +82,16 @@ The supply verdict worker writes the labels of `supply_verdict` itself. For 25% 
 |---|---|---|---|---|---|
 | `turn_judge` | `operator_gold_axes` | 0 | operator | current; needs the operator to label turns | yes |
 | | `second_answer` | 70 | claude | current; compared on the reaction and the delivery the answers add up to | yes |
-| | `sonnet_rejudge` | not known yet | claude | current (#710); only the turns Jev was unsure about, so it is left out of the right-rate and label counts and shown on its own per week | no: it does not stand for the point's turns |
+| | `sonnet_rejudge` | not known yet | claude | current (#710); only the turns the model was unsure about, so it is left out of the right-rate and label counts and shown on its own per week | no: it does not stand for the point's turns |
 | | `operator_label` | - | operator | retired: scored below chance (#305) | no |
 | `correction_classifier` | `second_answer` | 70 | claude | current; compared on the kind mike decided. A message it left undecided is not asked again | yes |
 | | `operator_kind` | 0 | operator | current; only when the operator sets an ask's kind | yes |
 | `session_judge` | `session_shipped` | 124 | git | current, but Jev has not been asked since 5 Dec | yes |
 | | `operator_turn_mix` | 0 | operator | current | yes |
-| `lesson_supply` | `sent_lesson_verdict` | 6 | the supply verdicts | current; counted only lessons sent by the proxy until 25 Dec, now every route | when not Jev's |
-| | `held_lesson_verdict` | 264 | the supply verdicts | current | when not Jev's |
-| `thread_pick` | `supplied_card_verdict` | 78 | the supply verdicts | current | when not Jev's |
-| `recall_topic` | `recalled_lesson_verdict` | 0 | the supply verdicts | current | when not Jev's |
+| `lesson_supply` | `sent_lesson_verdict` | 6 | the supply verdicts | current; counted only lessons sent by the proxy until 25 Dec, now every route | only the operator's, Claude's and code's |
+| | `held_lesson_verdict` | 264 | the supply verdicts | current | only the operator's, Claude's and code's |
+| `thread_pick` | `supplied_card_verdict` | 78 | the supply verdicts | current | only the operator's, Claude's and code's |
+| `recall_topic` | `recalled_lesson_verdict` | 0 | the supply verdicts | current | only the operator's, Claude's and code's |
 | `lesson_shape` | `lesson_operator_verdict` | 1 | operator or silence | current; left out of the right-rate. A lesson nobody archived counts as right after a week | no: it is almost all silence |
 | `topic_assign` | `lesson_operator_verdict` | 55 | operator or silence | current; left out of the right-rate. A lesson nobody archived counts as right after a week | no: it is almost all silence |
 | `lesson_relation` | `second_answer` | 70 | claude | current | yes |
@@ -142,11 +142,11 @@ The supply verdict worker writes the labels of `supply_verdict` itself. For 25% 
 
 Every point also has up to 50 `claude_review` labels from a one-time check on 14 to 16 November 2026. A replacement may train on them.
 
-## A local model beside Jev
+## The model on one question of the turn judge
 
-A small model on one of the operator's machines answers one of the turn judge's questions too: was the turn corrected. With `local_answers.decides` on, the verdict takes its answer, and Jev's other answers settle the rest: accepted or redirected, and what was delivered. With it off, the answers are only compared with Jev's.
+mike's own model answers every decision point. It answers one of the turn judge's questions a second time, with the prompt it was tuned on: was the turn corrected. With `local_answers.decides` on, the verdict takes that answer, and the turn judge's other answers settle the rest: accepted or redirected, and what was delivered. With it off, the answers are only compared with the turn judge's.
 
-Jev decides that part as well whenever the model has not answered within ten seconds, cannot be reached, or failed twice in a row less than a minute ago (the wait doubles up to ten minutes). `memory.turn_verdicts.corrected_by` names the model that decided.
+The turn judge's own answers decide that part as well whenever the model has not answered within ten seconds, cannot be reached, or failed twice in a row less than a minute ago (the wait doubles up to ten minutes). `memory.turn_verdicts.corrected_by` names the model that decided.
 
 `scripts/install-local-judge <model.gguf> <name>` installs the model and its on-demand service on the machine named in the setting. With `--lan` the service also listens for the other machines, which judge turns too; `local_answers.url` must then be an address they reach, such as `http://omit:11437`, and `semantic.allow_remote_embedding` must be on. The port has no password.
 
@@ -160,9 +160,9 @@ curl -s localhost:9989/api/decisions/moves -H 'content-type: application/json' -
 }'
 ```
 
-`to` is `local` or `jev`, and `figures` may be left out. The call writes the move to `decisions.moves` and changes `local_answers.decides`. Call it again with the new figures when another model is installed under a new name. The move is what the decisions page shows in the opened row of the turn judge. Turning the setting off on the settings page works at once too; the page then says that the move was switched back.
+`to` is `local` or `judge` (the turn judge's own answers; `jev`, its name until 26 December 2026, still works), and `figures` may be left out. The call writes the move to `decisions.moves` and changes `local_answers.decides`. Call it again with the new figures when another model is installed under a new name. The move is what the decisions page shows in the opened row of the turn judge. Turning the setting off on the settings page works at once too; the page then says that the move was switched back.
 
-The `local_answers` worker (`crates/mike-lessons/src/local_answers/`) looks once a minute for turns of the last 24 hours that Jev judged live, that the operator asked, and that have a next message. It asks the model about the ones it has not answered, oldest first and at most 40 a minute, and stores each answer in `decisions.local_answers`. It sends no request when no turn is waiting, so the model's server can stop when it is idle.
+The `local_answers` worker (`crates/mike-lessons/src/local_answers/`) looks once a minute for turns of the last 24 hours that the turn judge judged live, that the operator asked, and that have a next message. It asks the model about the ones it has not answered, oldest first and at most 40 a minute, and stores each answer in `decisions.local_answers`. It sends no request when no turn is waiting, so the model's server can stop when it is idle.
 
 - When the server cannot be reached, takes longer than 60 seconds or answers with a 5xx status, nothing is stored. The worker waits two minutes, then twice as long after each further failure, up to 30 minutes, and takes the turns up again while they are under 24 hours old.
 - A turn that ends three times in a row in a 5xx status or a timeout is stored as an error, and the worker goes on with the next turn. A server that cannot be reached does not count towards the three.
@@ -179,13 +179,13 @@ The `local_answers` worker (`crates/mike-lessons/src/local_answers/`) looks once
 
 A changed setting counts from the worker's next minute, even while it waits after a failure. The prompt in `prompt.rs` is the exact text the model was tuned on, so changing a word of it needs a new model.
 
-The decisions page compares the two in the opened row of the turn judge. The query is `crates/mike-base/src/llm/decisions/sql/weekly_local.sql`. It counts only the model of the newest answer, and only the turns that model answered, for Jev as well. Answers of earlier models stay in the table. Jev is still asked and still scored on what it alone would have said, so the page shows it when the local model falls behind. It takes the truth from labels Jev did not write: the operator's reaction (`operator_gold_axes`), else Claude's (`second_answer`). Second answers from before 26 December 2026 do not name a reaction and are left out. The turns Jev was unsure about are counted apart, against `sonnet_rejudge`.
+The decisions page compares the two in the opened row of the turn judge. The query is `crates/mike-base/src/llm/decisions/sql/weekly_local.sql`. It counts only the model of the newest answer, and only the turns that model answered, for the turn judge as well. Answers of earlier models stay in the table. The turn judge is still scored on what its own answers alone would have said, so the page shows it when the other answer falls behind. It takes the truth from labels Jev did not write: the operator's reaction (`operator_gold_axes`), else Claude's (`second_answer`). Second answers from before 26 December 2026 do not name a reaction and are left out. The turns the turn judge was unsure about are counted apart, against `sonnet_rejudge`.
 
 This query lists the turns on which the two differ:
 
 ```sql
 SELECT a.record_id, a.model, a.yes AS local_says_corrected, a.probability,
-       r.composed -> 'verdict' ->> 'reaction' AS jev_reaction
+       r.composed -> 'verdict' ->> 'reaction' AS judge_reaction
   FROM decisions.local_answers a
   JOIN decisions.records r ON r.id = a.record_id
  WHERE a.error IS NULL
@@ -212,9 +212,9 @@ A decision that holds something back leaves no outcome, so nobody learns when it
 
 - `decision_labels.let_through_percent` sets the share. The draw depends on the session, its context and the lesson, so a lesson has one outcome per context: one that was let through can go out again there once its ten prompts are over.
 - It applies to the lessons a client asks for with a prompt, which is all but one or two calls a week. Lessons from a recall and an agent's own lessons are not recorded as supplies, so they could not be scored.
-- A lesson tied to a situation is let through only when Jev says its situation has come up.
-- The record keeps Jev's answer in `hold`, and adds `let_through` and `let_through_chance`. The supply gets that chance in `memory.supplied_items.chance`, which is 1 for every other lesson.
-- claude/sonnet judges them. When it cannot, Jev's own verdict is stored, and the right-rate below leaves it out.
+- A lesson tied to a situation is let through only when the decision model says its situation has come up.
+- The record keeps the model's answer in `hold`, and adds `let_through` and `let_through_chance`. The supply gets that chance in `memory.supplied_items.chance`, which is 1 for every other lesson.
+- The supply verdict says whether the session used it. Until 26 December 2026 claude/sonnet gave that verdict. Since then the decision model gives it itself, with the writer `unknown`, so the right-rate below is no longer independent of the model it scores.
 - A supply of this kind does not count towards retiring the lesson (`lessons/retire_by_outcome.sql`): the session got the lesson as an experiment.
 
 The weekly right-rate of the holds:

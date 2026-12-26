@@ -61,7 +61,7 @@ def _noul_questions() -> dict:
 
 
 def classify_with_jev(files: list[str], stat: str, diff_head: str) -> dict | None:
-    """Per-category Noul answers from Jev, composed into the same dict the chat
+    """Per-category Noul answers from mike's decision model, composed into the same dict the chat
     path returns. None when the call fails or an answer is missing or malformed,
     so the caller falls back to the chat-completions classifier."""
     state = {"changed_files": files, "diff_summary": stat, "diff_head": diff_head}
@@ -73,7 +73,7 @@ def classify_with_jev(files: list[str], stat: str, diff_head: str) -> dict | Non
         answer = answers.get(name)
         value = answer.get("noul") if isinstance(answer, dict) else None
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= 1:
-            print(f"  analyze: Jev gave no usable answer for {name!r} — using the chat classifier")
+            print(f"  analyze: the decision model gave no usable answer for {name!r} — using the chat classifier")
             return None
         affected[name] = value >= _YES_AT
     top = sorted({f.split("/")[0] for f in files})

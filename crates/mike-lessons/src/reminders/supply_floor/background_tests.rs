@@ -4,23 +4,15 @@ use serde_json::{Value, json};
 
 use super::super::{Candidate, Context, POINT, apply, decided, rows_tests};
 use crate::api::test_support::BlockedModel;
-use crate::llm::OpenRouterClient;
 use crate::llm::decisions::point::Decider;
 use crate::llm::decisions::record::DecisionMode;
-use crate::settings::SettingsOverlay;
+use crate::llm::decisions::typed_stub;
 
 async fn deferred_fallback(mode: DecisionMode, status: u16, body: Value) -> anyhow::Result<()> {
     let db = rows_tests::shared_db().await?;
     let persist = db.persist().await?;
     let server = BlockedModel::start(status, body).await?;
-    let client = OpenRouterClient::new(
-        "sk-test".to_owned(),
-        "typesafe/jev-1.14".to_owned(),
-        Some(server.base.clone()),
-        None,
-    )?;
-    let decider = Decider::with_mode(&client, &persist, &SettingsOverlay::default(), POINT, mode)
-        .ok_or_else(|| anyhow::anyhow!("no decider"))?;
+    let decider = Decider::with_mode(&persist, &typed_stub::overlay(&server.base), POINT, mode);
     let session = rows_tests::ready_session(&persist).await?;
     let context = Context {
         session: &session,
@@ -114,15 +106,8 @@ async fn situation_answer_counts_only_for_its_prompt() -> anyhow::Result<()> {
     let persist = db.persist().await?;
     let answer = rows_tests::reply_with_situations(&[(1, 0.9, Some(0.9))]);
     let server = BlockedModel::start(200, answer).await?;
-    let client = OpenRouterClient::new(
-        "sk-test".to_owned(),
-        "typesafe/jev-1.14".to_owned(),
-        Some(server.base.clone()),
-        None,
-    )?;
-    let overlay = SettingsOverlay::default();
-    let decider = Decider::with_mode(&client, &persist, &overlay, POINT, DecisionMode::On)
-        .ok_or_else(|| anyhow::anyhow!("no decider"))?;
+    let overlay = typed_stub::overlay(&server.base);
+    let decider = Decider::with_mode(&persist, &overlay, POINT, DecisionMode::On);
     let session = rows_tests::ready_session(&persist).await?;
     let lesson = [Candidate {
         id: 1,
