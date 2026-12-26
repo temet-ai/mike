@@ -7,17 +7,17 @@ pub const FAILURES_BEFORE_STOP: usize = 3;
 pub enum Heard {
     Answers,
     Unreadable,
-    TooSlowOrRefused,
+    TooSlow,
     Nothing,
 }
 
 impl Heard {
     pub fn cost_no_answer(self) -> bool {
-        matches!(self, Self::TooSlowOrRefused | Self::Nothing)
+        matches!(self, Self::TooSlow | Self::Nothing)
     }
 
     pub fn is_the_calls_own_failure(self) -> bool {
-        matches!(self, Self::Unreadable | Self::TooSlowOrRefused)
+        matches!(self, Self::Unreadable | Self::TooSlow)
     }
 }
 
@@ -25,7 +25,7 @@ pub fn heard(asked: &Asked) -> Heard {
     match &asked.error {
         None => Heard::Answers,
         Some(_) if asked.this_item_only => Heard::Unreadable,
-        Some(_) if about_this_call_only(asked) => Heard::TooSlowOrRefused,
+        Some(_) if about_this_call_only(asked) => Heard::TooSlow,
         Some(_) => Heard::Nothing,
     }
 }
@@ -40,7 +40,7 @@ mod tests {
         let silent = Asked::failed_with("connection refused");
         assert_eq!(heard(&silent), Heard::Nothing);
         let slow = Asked::failed_with(&crate::llm::LlmError::Timeout.to_string());
-        assert_eq!(heard(&slow), Heard::TooSlowOrRefused);
+        assert_eq!(heard(&slow), Heard::TooSlow);
         let unreadable = Asked {
             this_item_only: true,
             ..silent

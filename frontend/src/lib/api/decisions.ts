@@ -53,7 +53,7 @@ export interface AnswererWeek {
 }
 
 /**
- * What Jev or the local model answered in one week to whether a turn was corrected, over the turns
+ * What the decision model or the local model answered in one week to whether a turn was corrected, over the turns
  * both answered. `week` is the Monday, as a plain date.
  */
 export interface LocalAnswerWeek {
@@ -87,7 +87,7 @@ export interface DecisionMove {
 	decided_by?: string;
 }
 
-/** Lessons Jev held back that were sent anyway in one week. */
+/** Lessons the decision model held back that were sent anyway in one week. */
 export interface LessonHoldsWeek {
 	week: string;
 	let_through: number;
@@ -110,15 +110,8 @@ export interface DecisionPointRow {
 	moves?: DecisionMove[];
 }
 
-export interface DecisionSpend {
-	today_usd: number;
-	ceiling_usd: number;
-	reached: boolean;
-}
-
 export interface DecisionsCalibration {
 	layer: DecisionLayer;
-	spend?: DecisionSpend;
 	window_days: number;
 	last_loop_at: string | null;
 	weeks?: string[];

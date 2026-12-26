@@ -66,7 +66,7 @@ export const FEATURE_COPY: Record<string, FeatureCopy> = {
 		label: 'Decisions',
 		description:
 			"Asks the decision model narrow questions at mike's decision points. Each point has its own mode below.",
-		find: 'jev typesafe openrouter local model shadow'
+		find: 'jev local model shadow'
 	},
 	side_calls: {
 		label: 'Side calls',

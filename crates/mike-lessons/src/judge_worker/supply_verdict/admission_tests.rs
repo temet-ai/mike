@@ -1,7 +1,4 @@
-use std::sync::Arc;
-
 use chrono::{Duration, Utc};
-use secrecy::SecretString;
 use serde_json::json;
 use wiremock::matchers::{body_string_contains, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -9,6 +6,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 use super::{Tick, run_tick};
 use crate::config::ProxyConfig;
 use crate::feature_toggles::FeatureToggles;
+use crate::llm::decisions::typed_stub;
 use crate::llm::link_state;
 use crate::machine_state::{Capability, CapabilityRow};
 use crate::state::AppState;
@@ -24,20 +22,20 @@ async fn jev_that_answers_all_but(unanswered: &str) -> MockServer {
     let server = MockServer::start().await;
     let reply = |answers: serde_json::Value| {
         ResponseTemplate::new(200).set_body_json(json!({
-            "model": "typesafe/jev-1.14",
+            "model": "small-1",
             "answers": answers,
             "usage": {"input_tokens": 10, "output_tokens": 1, "cost": 0.00001}
         }))
     };
     Mock::given(method("POST"))
-        .and(path("/alpha/decisions"))
+        .and(path(typed_stub::PATH))
         .and(body_string_contains(unanswered))
         .respond_with(reply(json!({"situation_met": noul(0.9)})))
         .with_priority(1)
         .mount(&server)
         .await;
     Mock::given(method("POST"))
-        .and(path("/alpha/decisions"))
+        .and(path(typed_stub::PATH))
         .respond_with(reply(json!({
             "situation_met": noul(0.9),
             "next_message_corrects_memory": noul(0.1),
@@ -49,13 +47,12 @@ async fn jev_that_answers_all_but(unanswered: &str) -> MockServer {
 }
 
 async fn judging_state(f: &Fixture, jev: &MockServer) -> anyhow::Result<AppState> {
-    let mut config = ProxyConfig::for_tests_in_memory();
-    config.set_openrouter_base_url(jev.uri());
+    let config = ProxyConfig::for_tests_in_memory();
     let mut state = AppState::new(config).await?;
     state.persist = Some(f.handle.clone());
     state
-        .steerer_openrouter_key
-        .store(Arc::new(Some(SecretString::from("sk-test".to_owned()))));
+        .in_force
+        .update_settings(|settings| typed_stub::answer_from(settings, &jev.uri()));
     state.in_force.set_toggles(FeatureToggles {
         judge_lessons: true,
         decisions: true,

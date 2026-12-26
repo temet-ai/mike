@@ -11,8 +11,6 @@ pub(super) async fn current(
         "llm.rate_limit_per_minute",
         "llm.ceiling_max_calls",
         "llm.ceiling_window_secs",
-        "decisions.rate_per_minute",
-        "decisions.max_calls_per_hour",
     ]
     .map(str::to_owned);
     let rows = sqlx::query!(
@@ -30,11 +28,10 @@ pub(super) async fn current(
             ("session_actors.daily_call_cap", _) => {
                 request.session_cap = request.session_cap.min(value.max(1))
             }
-            ("llm.rate_limit_per_minute", "global")
-            | ("decisions.rate_per_minute", "decisions") => {
+            ("llm.rate_limit_per_minute", "global") => {
                 request.limits.rate_per_window = request.limits.rate_per_window.min(count);
             }
-            ("llm.ceiling_max_calls", "global") | ("decisions.max_calls_per_hour", "decisions") => {
+            ("llm.ceiling_max_calls", "global") => {
                 request.limits.ceiling_max_calls = request.limits.ceiling_max_calls.min(count);
             }
             ("llm.ceiling_window_secs", "global") => {

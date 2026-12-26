@@ -37,7 +37,7 @@ describe('calibration helpers', () => {
 			'Applied',
 			'Failed',
 			'Unreadable answers',
-			'Questions the model declined',
+			'Questions Jev declined',
 			'95% answered within',
 			'AUROC',
 			'Spend'

@@ -3,10 +3,9 @@ use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::*;
-use crate::llm::OpenRouterClient;
 use crate::llm::decisions::Answer;
 use crate::llm::decisions::record::DecisionMode;
-use crate::settings::SettingsOverlay;
+use crate::llm::decisions::typed_stub;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::acquire_ephemeral_db;
 
@@ -38,7 +37,7 @@ fn picked(key: &str, p: f64) -> Asked {
 
 fn reply_body(key: &str) -> serde_json::Value {
     json!({
-        "model": "typesafe/jev-1.14",
+        "model": "small-1",
         "answers": {WHICH: {"type": "choice", "choice": key, "probabilities": {key: 0.9}}},
         "usage": {"input_tokens": 10, "output_tokens": 1, "cost": 0.00001}
     })
@@ -47,28 +46,20 @@ fn reply_body(key: &str) -> serde_json::Value {
 async fn stub(status: u16, body: serde_json::Value) -> MockServer {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/alpha/decisions"))
+        .and(path(typed_stub::PATH))
         .respond_with(ResponseTemplate::new(status).set_body_json(body))
         .mount(&server)
         .await;
     server
 }
 
-fn decider(server: &MockServer, persist: &PersistHandle) -> anyhow::Result<Decider> {
-    let client = OpenRouterClient::new(
-        "sk-test".to_owned(),
-        "typesafe/jev-1.14".to_owned(),
-        Some(server.uri()),
-        None,
-    )?;
+fn decider(server: &MockServer, persist: &PersistHandle) -> Decider {
     Decider::with_mode(
-        &client,
         persist,
-        &SettingsOverlay::default(),
+        &typed_stub::overlay(&server.uri()),
         POINT,
         DecisionMode::On,
     )
-    .ok_or_else(|| anyhow::anyhow!("no decider"))
 }
 
 #[test]
@@ -175,7 +166,7 @@ async fn link_on_an_answered_choice_names_the_message() -> anyhow::Result<()> {
     };
     let persist = db.persist().await?;
     let server = stub(200, reply_body("m1")).await;
-    let decider = decider(&server, &persist)?;
+    let decider = decider(&server, &persist);
     let linked = link(&decider, "Yes, the parser is fine.", &candidates()).await;
     assert_eq!(
         linked,
@@ -195,7 +186,7 @@ async fn link_with_a_failing_client_is_unanswered() -> anyhow::Result<()> {
     };
     let persist = db.persist().await?;
     let server = stub(500, json!({})).await;
-    let decider = decider(&server, &persist)?;
+    let decider = decider(&server, &persist);
     let linked = link(&decider, "Yes.", &candidates()).await;
     assert_eq!(linked, Linked::Unanswered);
     persist.pool().close().await;

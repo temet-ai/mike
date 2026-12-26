@@ -167,7 +167,7 @@ async fn a_keep_the_model_had_no_answer_for_is_not_stored_and_is_judged_when_giv
     let detail = json!({"author": "tool_call"});
     let (uuid, ids, _) = found(&f.handle, detail, "warning").await?;
     let silent = stub_jev(500, json!({})).await;
-    let decider = jev_decider(&silent, &f.handle, judge::POINT, DecisionMode::On)?;
+    let decider = jev_decider(&silent, &f.handle, judge::POINT, DecisionMode::On);
     let ruling = answer(&f.handle, Some(&decider), ids[0], uuid, Claim::Keep, FACT).await?;
     assert_eq!(ruling.answer, "unanswered");
     assert!(ruling.message.contains("again"), "{}", ruling.message);
@@ -179,7 +179,7 @@ async fn a_keep_the_model_had_no_answer_for_is_not_stored_and_is_judged_when_giv
 
     let answers = noul_body(&[("specific", 0.9), ("defers", 0.1)]);
     let answering = stub_jev(200, answers).await;
-    let decider = jev_decider(&answering, &f.handle, judge::POINT, DecisionMode::On)?;
+    let decider = jev_decider(&answering, &f.handle, judge::POINT, DecisionMode::On);
     let ruling = answer(&f.handle, Some(&decider), ids[0], uuid, Claim::Keep, FACT).await?;
     assert_eq!(ruling.answer, "kept");
     assert_eq!(outcomes(&f.handle).await?, ["kept", "kept"]);
@@ -211,7 +211,7 @@ async fn a_keep_the_model_gives_no_usable_answer_to_goes_to_the_operator_at_the_
     let mut declined = noul_body(&[("defers", 0.1)]);
     declined["answers"]["specific"] = json!({"type": "refusal"});
     let server = stub_jev(200, declined).await;
-    let decider = jev_decider(&server, &f.handle, judge::POINT, DecisionMode::On)?;
+    let decider = jev_decider(&server, &f.handle, judge::POINT, DecisionMode::On);
     let mut given = Vec::new();
     for _ in 0..3 {
         let ruling = answer(&f.handle, Some(&decider), ids[0], uuid, Claim::Keep, FACT).await?;

@@ -256,11 +256,6 @@ async fn model_in_force(persist: &PersistHandle, need: &ModelNeed) -> Option<Mod
         .flatten()
         .and_then(|value| value.as_str().map(str::to_owned))
         .unwrap_or_default();
-    if need.key == crate::settings::meta_decisions::MODEL_KEY && own.trim().is_empty() {
-        return Some(ModelRef::parse(
-            crate::settings::meta_decisions::DEFAULT_MODEL,
-        ));
-    }
     let resolved = crate::llm::provider::resolve(need.tier, own.trim());
     let resolved = resolved.trim();
     (!resolved.is_empty()).then(|| ModelRef::parse(resolved))

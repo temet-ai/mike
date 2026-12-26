@@ -78,19 +78,6 @@ async fn failing_jev_writes_an_error_line_without_composed_or_outcome() -> anyho
 }
 
 #[tokio::test]
-async fn a_stop_reply_ends_the_run_before_the_next_item() {
-    let items = vec![
-        correction_ready(1, "correction", None),
-        correction_ready(2, "correction", None),
-    ];
-    let stub = Stub::new(Mode::Stop);
-    let replayed = replay::<Correction>(&items, &stub).await;
-    assert!(replayed.outcomes.is_empty());
-    assert_eq!(replayed.stopped.as_deref(), Some("daily ceiling"));
-    assert_eq!(stub.calls(), 1);
-}
-
-#[tokio::test]
 async fn ten_failures_in_a_row_end_the_run() {
     let items: Vec<_> = (0..12)
         .map(|i| correction_ready(i, "correction", None))

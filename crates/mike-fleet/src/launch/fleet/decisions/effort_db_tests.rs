@@ -7,9 +7,8 @@ use super::super::config::Mode;
 use super::super::test_support::DecisionsFixture;
 use super::*;
 use crate::feature_toggles::FeatureToggles;
-use crate::llm::OpenRouterClient;
+use crate::llm::decisions::typed_stub;
 use crate::mike_state::InForce;
-use crate::settings::SettingsOverlay;
 use crate::store::persistence::fleet::tests::seed::{seed_request, seed_response, usage};
 use crate::store::persistence::launch_repo::LaunchPersist as _;
 
@@ -60,7 +59,7 @@ async fn seed(fx: &DecisionsFixture) -> anyhow::Result<Seeded> {
 
 fn labelled(second: i64) -> Value {
     json!({
-        "model": "typesafe/jev-1.14",
+        "model": "small-1",
         "answers": {format!("step_{second}"): {"type": "choice", "choice": "work",
             "probabilities": {"work": 0.9, "machinery": 0.05, "waiting": 0.05}}},
         "usage": {"input_tokens": 10, "output_tokens": 1, "cost": 0.00001}
@@ -70,7 +69,7 @@ fn labelled(second: i64) -> Value {
 async fn stub(status: u16, body: Value) -> MockServer {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/alpha/decisions"))
+        .and(path(typed_stub::PATH))
         .respond_with(ResponseTemplate::new(status).set_body_json(body))
         .mount(&server)
         .await;
@@ -81,21 +80,14 @@ pub(super) fn decisions(
     server: &MockServer,
     fx: &DecisionsFixture,
 ) -> anyhow::Result<FleetDecisions> {
-    let client = OpenRouterClient::new(
-        "sk-test".to_owned(),
-        "typesafe/jev-1.14".to_owned(),
-        Some(server.uri()),
-        None,
-    )?;
     Ok(FleetDecisions::new(
-        client,
         fx.handle.clone(),
         InForce::new(
             FeatureToggles {
                 decisions: true,
                 ..FeatureToggles::default()
             },
-            SettingsOverlay::default(),
+            typed_stub::overlay(&server.uri()),
         ),
     ))
 }

@@ -7,13 +7,13 @@ use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 use super::{ProposerDeps, ProposerSettings};
 use crate::analysis::{EmbeddingConfig, EmbeddingService};
 use crate::llm::decisions::env::DecisionEnv;
+use crate::llm::decisions::typed_stub;
 use crate::llm::{LlmRole, OpenRouterClient};
 use crate::semantic::SemanticConfig;
-use crate::settings::SettingsOverlay;
 use crate::store::persistence::PersistHandle;
 
 const UNREACHABLE: &str = "http://127.0.0.1:1";
-const MODEL: &str = "typesafe/jev-1.14";
+const MODEL: &str = "small-1";
 
 pub(crate) struct StubDecider {
     server: MockServer,
@@ -59,7 +59,7 @@ impl StubDecider {
     ) -> Self {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
-            .and(path("/alpha/decisions"))
+            .and(path(typed_stub::PATH))
             .respond_with(move |request: &Request| {
                 let asked = body_of(request);
                 if asked["questions"].as_object().map_or(0, Map::len) > 1 {
@@ -80,7 +80,7 @@ impl StubDecider {
     pub(crate) async fn failing_with(status: u16) -> Self {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
-            .and(path("/alpha/decisions"))
+            .and(path(typed_stub::PATH))
             .respond_with(ResponseTemplate::new(status))
             .mount(&server)
             .await;
@@ -103,7 +103,7 @@ impl StubDecider {
     ) {
         self.server.reset().await;
         Mock::given(method("POST"))
-            .and(path("/alpha/decisions"))
+            .and(path(typed_stub::PATH))
             .respond_with(move |request: &Request| reply(request, &answer))
             .mount(&self.server)
             .await;
@@ -141,24 +141,13 @@ impl StubDecider {
         persist: &PersistHandle,
         mode: impl Fn(&str) -> &'m str,
     ) -> anyhow::Result<DecisionEnv> {
-        let client = OpenRouterClient::new(
-            "sk-test".to_owned(),
-            MODEL.to_owned(),
-            Some(self.server.uri()),
-            None,
-        )?;
-        let mut overlay = SettingsOverlay::default();
+        let mut overlay = typed_stub::overlay(&self.server.uri());
         for point in crate::settings::meta_decisions::POINTS {
             overlay
                 .decisions_point_modes
                 .insert(point.point.to_owned(), mode(point.point).to_owned());
         }
-        Ok(DecisionEnv::new(
-            client,
-            persist.clone(),
-            true,
-            Arc::new(overlay),
-        ))
+        Ok(DecisionEnv::new(persist.clone(), true, Arc::new(overlay)))
     }
 }
 

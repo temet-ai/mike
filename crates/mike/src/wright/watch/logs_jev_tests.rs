@@ -3,10 +3,9 @@ use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::*;
-use crate::llm::OpenRouterClient;
 use crate::llm::decisions::Answer;
 use crate::llm::decisions::record::DecisionMode;
-use crate::settings::SettingsOverlay;
+use crate::llm::decisions::typed_stub;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::acquire_ephemeral_db;
 use crate::wright::watch::logs::shape;
@@ -45,7 +44,7 @@ fn answered(p: f64) -> Asked {
 
 fn reply(p: f64) -> Value {
     json!({
-        "model": "typesafe/jev-1.14",
+        "model": "small-1",
         "answers": {SAME: {"type": "noul", "noul": p}},
         "usage": {"input_tokens": 10, "output_tokens": 1, "cost": 0.00001}
     })
@@ -54,28 +53,20 @@ fn reply(p: f64) -> Value {
 async fn stub(status: u16, body: Value) -> MockServer {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/alpha/decisions"))
+        .and(path(typed_stub::PATH))
         .respond_with(ResponseTemplate::new(status).set_body_json(body))
         .mount(&server)
         .await;
     server
 }
 
-fn decider(server: &MockServer, persist: &PersistHandle) -> anyhow::Result<Decider> {
-    let client = OpenRouterClient::new(
-        "sk-test".to_owned(),
-        "typesafe/jev-1.14".to_owned(),
-        Some(server.uri()),
-        None,
-    )?;
+fn decider(server: &MockServer, persist: &PersistHandle) -> Decider {
     Decider::with_mode(
-        &client,
         persist,
-        &SettingsOverlay::default(),
+        &typed_stub::overlay(&server.uri()),
         POINT,
         DecisionMode::On,
     )
-    .ok_or_else(|| anyhow::anyhow!("no decider"))
 }
 
 fn two_wordings() -> Vec<LogLine> {
@@ -163,7 +154,7 @@ async fn merge_uses_a_remembered_verdict_without_asking_again() -> anyhow::Resul
     };
     let persist = db.persist().await?;
     let server = stub(500, json!({})).await;
-    let decider = decider(&server, &persist)?;
+    let decider = decider(&server, &persist);
     let lines = wordings_on("mike::memoised");
     let listed: Vec<_> = groups(&lines).into_iter().collect();
     remember(memo_key(&listed[0].0, &listed[1].0), 0.93);
@@ -185,7 +176,7 @@ async fn merge_asks_a_pair_once_and_remembers_the_answer() -> anyhow::Result<()>
     };
     let persist = db.persist().await?;
     let server = stub(200, reply(0.95)).await;
-    let decider = decider(&server, &persist)?;
+    let decider = decider(&server, &persist);
     let lines = wordings_on("mike::asked_once");
     assert_eq!(merge(&decider, groups(&lines), 3).await.len(), 1);
     assert_eq!(merge(&decider, groups(&lines), 3).await.len(), 1);
@@ -279,7 +270,7 @@ async fn merge_on_a_same_problem_answer_joins_the_groups() -> anyhow::Result<()>
     };
     let persist = db.persist().await?;
     let server = stub(200, reply(0.95)).await;
-    let decider = decider(&server, &persist)?;
+    let decider = decider(&server, &persist);
     let lines = wordings_on("mike::joined");
     let joined = merge(&decider, groups(&lines), 3).await;
     assert_eq!(joined.len(), 1);
@@ -295,7 +286,7 @@ async fn merge_with_a_failing_client_leaves_the_groups_as_the_digit_rule_made_th
     };
     let persist = db.persist().await?;
     let server = stub(500, json!({})).await;
-    let decider = decider(&server, &persist)?;
+    let decider = decider(&server, &persist);
     let lines = wordings_on("mike::failing");
     let joined = merge(&decider, groups(&lines), 3).await;
     assert_eq!(joined.len(), 2);

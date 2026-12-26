@@ -1,4 +1,3 @@
-use std::sync::Arc;
 use std::time::Duration;
 
 use axum::extract::{Query, State};
@@ -9,6 +8,7 @@ use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
 
 use super::{RepeatsQuery, get_repeats};
 use crate::config::ProxyConfig;
+use crate::llm::decisions::typed_stub;
 use crate::state::AppState;
 use crate::store::persistence::test_support::{
     TestDbHandle, acquire_ephemeral_db, seed_project, seed_session_turns,
@@ -52,7 +52,7 @@ impl Respond for Model {
         ResponseTemplate::new(200)
             .set_delay(self.after)
             .set_body_json(json!({
-                "model": "typesafe/jev-1.14",
+                "model": "small-1",
                 "answers": answers,
                 "usage": {"input_tokens": 10, "output_tokens": 1, "cost": 0.00001}
             }))
@@ -72,7 +72,7 @@ impl World {
         };
         let jev = MockServer::start().await;
         Mock::given(method("POST"))
-            .and(path("/alpha/decisions"))
+            .and(path(typed_stub::PATH))
             .respond_with(model)
             .mount(&jev)
             .await;
@@ -272,13 +272,12 @@ impl World {
 }
 
 async fn mike_on(db: &TestDbHandle, jev: &MockServer) -> anyhow::Result<AppState> {
-    let mut config = ProxyConfig::for_tests_in_memory();
-    config.set_openrouter_base_url(jev.uri());
+    let config = ProxyConfig::for_tests_in_memory();
     let mut state = AppState::new(config).await?;
     state.persist = Some(db.persist().await?);
     state
-        .steerer_openrouter_key
-        .store(Arc::new(Some(secrecy::SecretString::new("sk-test".into()))));
+        .in_force
+        .update_settings(|settings| typed_stub::answer_from(settings, &jev.uri()));
     let mut toggles = (*state.in_force.toggles()).clone();
     toggles.decisions = true;
     state.in_force.set_toggles(toggles);

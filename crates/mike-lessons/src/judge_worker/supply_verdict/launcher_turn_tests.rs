@@ -2,11 +2,10 @@ use chrono::{Duration, Utc};
 use serde_json::{Value, json};
 
 use super::{ModelJudge, jev, judge_batch};
-use crate::llm::OpenRouterClient;
 use crate::llm::decisions::point::Decider;
 use crate::llm::decisions::record::DecisionMode;
+use crate::llm::decisions::typed_stub;
 use crate::reminders::supply_floor::rows_tests::stub;
-use crate::settings::SettingsOverlay;
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
 use crate::store::persistence::supplied_items::tests::{Fixture, lesson};
 
@@ -46,7 +45,7 @@ async fn supply_a_launcher_turn(f: &Fixture) -> anyhow::Result<()> {
 
 fn answers() -> Value {
     json!({
-        "model": "typesafe/jev-1.14",
+        "model": "small-1",
         "answers": {
             "situation_met": {"type": "noul", "noul": 0.9},
             "next_message_corrects_memory": {"type": "noul", "noul": 0.9},
@@ -61,15 +60,8 @@ async fn launcher_turn_is_judged_with_the_programs_next_prompt() -> anyhow::Resu
     let f = Fixture::boot().await?;
     supply_a_launcher_turn(&f).await?;
     let server = stub(200, answers()).await;
-    let client = OpenRouterClient::new(
-        "sk-test".to_owned(),
-        "typesafe/jev-1.14".to_owned(),
-        Some(server.uri()),
-        None,
-    )?;
-    let overlay = SettingsOverlay::default();
-    let decider = Decider::with_mode(&client, &f.handle, &overlay, jev::POINT, DecisionMode::On)
-        .ok_or_else(|| anyhow::anyhow!("no supply decider"))?;
+    let overlay = typed_stub::overlay(&server.uri());
+    let decider = Decider::with_mode(&f.handle, &overlay, jev::POINT, DecisionMode::On);
     let fallback = ModelJudge {
         llm: Err("no model in this test".to_owned()),
         model: "claude/sonnet".to_owned(),

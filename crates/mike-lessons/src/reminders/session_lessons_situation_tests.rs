@@ -14,10 +14,9 @@ use super::{RemindersConfig, RemindersOutcome};
 use crate::extract::request::TurnOrigin;
 use crate::lesson_cache::SessionAudience;
 use crate::lesson_worker::LessonSnapshot;
-use crate::llm::OpenRouterClient;
 use crate::llm::decisions::point::Decider;
 use crate::llm::decisions::record::DecisionMode;
-use crate::settings::SettingsOverlay;
+use crate::llm::decisions::typed_stub;
 use crate::store::models::RequestId;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::TestDbHandle;
@@ -58,16 +57,9 @@ impl World {
         })
     }
 
-    fn decider(&self, server: &MockServer, mode: DecisionMode) -> anyhow::Result<Decider> {
-        let client = OpenRouterClient::new(
-            "sk-test".to_owned(),
-            "typesafe/jev-1.14".to_owned(),
-            Some(server.uri()),
-            None,
-        )?;
-        let overlay = SettingsOverlay::default();
-        Decider::with_mode(&client, &self.persist, &overlay, POINT, mode)
-            .ok_or_else(|| anyhow::anyhow!("no decider"))
+    fn decider(&self, server: &MockServer, mode: DecisionMode) -> Decider {
+        let overlay = typed_stub::overlay(&server.uri());
+        Decider::with_mode(&self.persist, &overlay, POINT, mode)
     }
 
     async fn send(&self, messages: Value, floor: Option<&Decider>) -> anyhow::Result<Vec<i64>> {
@@ -127,12 +119,12 @@ async fn situation_lesson_waits_for_an_answer_on_the_proxy_route() -> anyhow::Re
     assert_eq!(w.send(prompt, None).await?, [PLAIN], "no judge");
 
     let positive = stub(200, both_fit()).await;
-    let shadow = w.decider(&positive, DecisionMode::Shadow)?;
+    let shadow = w.decider(&positive, DecisionMode::Shadow);
     let given = w.answered("go on with the release build", &shadow).await?;
     assert_eq!(given, [PLAIN], "shadow mode");
 
     let failing = stub(500, json!({})).await;
-    let broken = w.decider(&failing, DecisionMode::On)?;
+    let broken = w.decider(&failing, DecisionMode::On);
     let given = w.answered("make the release build", &broken).await?;
     assert_eq!(given, [PLAIN], "a failed call");
     let calls = asked_bodies(&failing).await.len();
@@ -148,7 +140,7 @@ async fn situation_lesson_waits_for_an_answer_on_the_proxy_route() -> anyhow::Re
         "a failed call is not repeated in the tool loop"
     );
 
-    let on = w.decider(&positive, DecisionMode::On)?;
+    let on = w.decider(&positive, DecisionMode::On);
     let given = w.answered("finish the release build", &on).await?;
     assert_eq!(given, [PLAIN, SITUATIONAL]);
     Ok(())
@@ -158,7 +150,7 @@ async fn situation_lesson_waits_for_an_answer_on_the_proxy_route() -> anyhow::Re
 async fn situation_answer_counts_only_for_its_prompt_through_the_tool_loop() -> anyhow::Result<()> {
     let w = World::new().await?;
     let server = stub(200, both_fit()).await;
-    let on = w.decider(&server, DecisionMode::On)?;
+    let on = w.decider(&server, DecisionMode::On);
     let prompt =
         json!({ "role": "user", "content": "check the packaged binary of the release build" });
     let step = json!({ "role": "user", "content": [

@@ -105,7 +105,7 @@ pub(super) async fn finish_check_lessons(
     let llm = lesson_client(&config, &overlay, &settings, args.limit)?;
     let toggles =
         crate::mike_state::in_force::toggles_from_rows(persist.fetch_feature_toggles().await?);
-    let decisions = DecisionEnv::new(llm.clone(), persist.clone(), toggles.decisions, overlay);
+    let decisions = DecisionEnv::new(persist.clone(), toggles.decisions, overlay);
     eprintln!(
         "Reading up to {} finds with {}. The result is printed at the end.",
         args.limit,

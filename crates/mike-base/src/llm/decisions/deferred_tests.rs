@@ -6,45 +6,32 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::point::{Decider, noul};
 use super::record::{DecisionMode, DecisionSubject};
-use crate::llm::OpenRouterClient;
-use crate::settings::SettingsOverlay;
+use crate::llm::decisions::typed_stub;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::acquire_ephemeral_db;
 
 async fn answering(status: u16) -> MockServer {
     let server = MockServer::start().await;
     let body = json!({
-        "model": "typesafe/jev-1.14",
+        "model": "small-1",
         "answers": {"keep": {"type": "noul", "noul": 0.8}},
         "usage": {"input_tokens": 10, "output_tokens": 1, "cost": 0.00001}
     });
     Mock::given(method("POST"))
-        .and(path("/alpha/decisions"))
+        .and(path(typed_stub::PATH))
         .respond_with(ResponseTemplate::new(status).set_body_json(body))
         .mount(&server)
         .await;
     server
 }
 
-fn decider(
-    server: &MockServer,
-    persist: &PersistHandle,
-    point: &'static str,
-) -> anyhow::Result<Decider> {
-    let client = OpenRouterClient::new(
-        "sk-test".to_owned(),
-        "typesafe/jev-1.14".to_owned(),
-        Some(server.uri()),
-        None,
-    )?;
+fn decider(server: &MockServer, persist: &PersistHandle, point: &'static str) -> Decider {
     Decider::with_mode(
-        &client,
         persist,
-        &SettingsOverlay::default(),
+        &typed_stub::overlay(&server.uri()),
         point,
         DecisionMode::On,
     )
-    .ok_or_else(|| anyhow::anyhow!("no decider"))
 }
 
 fn one_question() -> BTreeMap<String, super::Question> {
@@ -63,7 +50,7 @@ async fn ask_unrecorded_answers_and_record_writes_one_row_with_its_mark_and_ask_
     let persist = db.persist().await?;
     let server = answering(200).await;
     let point = "deferred_test_answered";
-    let decider = decider(&server, &persist, point)?;
+    let decider = decider(&server, &persist, point);
     let before = chrono::Utc::now();
     let (asked, pending) = decider
         .ask_unrecorded(
@@ -125,7 +112,7 @@ async fn ask_unrecorded_failed_call_records_the_failure_as_fail_open() -> anyhow
     let persist = db.persist().await?;
     let server = answering(500).await;
     let point = "deferred_test_failed";
-    let decider = decider(&server, &persist, point)?;
+    let decider = decider(&server, &persist, point);
     let (asked, pending) = decider
         .ask_unrecorded(
             "set_v1",

@@ -69,7 +69,7 @@ async fn agent_lessons_with_the_point_on_supply_only_lessons_at_the_floor() -> a
     let db = shared_db().await?;
     let persist = db.persist().await?;
     let server = stub(200, reply(&[(1, 0.9), (2, 0.1)])).await;
-    let decider = decider(&server, &persist)?;
+    let decider = decider(&server, &persist);
     let session = ready_session(&persist).await?;
     assert!(matches!(
         run(&session, Some(&decider)).await?,
@@ -96,7 +96,7 @@ async fn agent_lessons_with_every_lesson_below_the_floor_supply_nothing() -> any
     let db = shared_db().await?;
     let persist = db.persist().await?;
     let server = stub(200, reply(&[(1, 0.1), (2, 0.2)])).await;
-    let decider = decider(&server, &persist)?;
+    let decider = decider(&server, &persist);
     let session = ready_session(&persist).await?;
     assert!(matches!(
         run(&session, Some(&decider)).await?,
@@ -115,7 +115,7 @@ async fn agent_lessons_with_a_failing_call_supply_every_lesson() -> anyhow::Resu
     let db = shared_db().await?;
     let persist = db.persist().await?;
     let server = stub(500, json!({})).await;
-    let decider = decider(&server, &persist)?;
+    let decider = decider(&server, &persist);
     let session = ready_session(&persist).await?;
     assert!(matches!(
         run(&session, Some(&decider)).await?,

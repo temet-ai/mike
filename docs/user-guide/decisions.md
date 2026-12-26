@@ -3,19 +3,19 @@
 At many places mike has to answer a small question before it acts: does this message correct the
 previous turn, would this lesson change what the session does next, does this mail need to wake a
 session now. Until now mike answered those with keyword lists, thresholds or a larger model. With decisions
-switched on, a small, fast model called Jev (`typesafe/jev-1.14`, served by OpenRouter) answers
-the question instead. Each place where mike asks is a decision point.
+switched on, a small, fast model of mike's own answers the question instead. It runs on your own
+server. Each place where mike asks is a decision point.
 
 mike supplies the facts and acts on the answer. The question is always narrow, a yes or no or a
-choice from a short list, and Jev never writes a note or takes an action itself. A decision
+choice from a short list, and the model never writes a note or takes an action itself. A decision
 changes what mike does, such as holding a lesson back or waking a session. It does not change what you
 type or what Claude Code sends to Anthropic.
 
-Decisions send text from your sessions to OpenRouter, so they are off until you turn them on.
-See [Privacy](privacy.md).
+Decisions are off until you turn them on. The text a question needs goes to the address in
+`local_answers.url`, which is your own machine unless you name another. See [Privacy](privacy.md).
 
 Open **Settings** in the menu, then **Steering**, <http://localhost:9990/settings/steering>. The
-**Decisions** section at the top holds the switch and the limits. The **Decision points**
+**Decisions** section at the top holds the switch and the model's settings. The **Decision points**
 section below it lists every point and how often its answers were right, week by week.
 
 This is a fictional example. The `docs` session in `~/projects/site` is a small demonstration;
@@ -27,7 +27,7 @@ Continue the example from [Quickstart](quickstart.md). In the `docs` session Cla
 second on the install page, and you wrote "Put Homebrew first on the install page."
 
 With the [judge](judge.md) on, mike labels the turn where Claude put Homebrew second. The **Turn
-judge** point gives Jev that turn and your next message and asks yes or no questions. Two of them
+judge** point gives the model that turn and your next message and asks yes or no questions. Two of them
 are whether your message names something the turn got wrong and whether it asks for the same thing
 again. mike's own code turns the answers into the label, here a turn you corrected.
 
@@ -37,34 +37,38 @@ again. mike's own code turns the answers into the label, here a turn you correct
 3. Open **Settings**, then **Steering**, and click **Turn judge** in the **Decision points** table.
    In the opened row, **Calls** went up for this week.
 4. Treat the label as a model's judgement. If it is wrong, set the right one on the turn; the table
-   compares Jev's answers with the labels you set.
+   compares the model's answers with the labels you set.
 
 ## Switch decisions on
 
-1. Add an OpenRouter key under **Settings**, then **Integrations**. Jev runs on OpenRouter, so
-   there is nothing to call without one.
-2. Open **Settings**, then **Steering**, and switch on **Enabled** in the **Decisions**
-   section.
+1. Start the model's server. mike does not come with the model file yet, so you need one of your
+   own, in the `.gguf` format that llama.cpp reads. From a checkout on a Linux machine,
+   `scripts/install-local-judge <model.gguf> qwen3-4b-decisions-2` installs it, and it listens on
+   `http://127.0.0.1:11437`. The name must be the one in the setting `local_answers.model`, or its
+   answers do not count. For a server on another machine, add `--lan` to that command there, set
+   `local_answers.url` to its address and switch on `semantic.allow_remote_embedding`. No key is
+   needed.
+2. Open **Settings**, then **Steering**, and switch on **Enabled** in the **Decisions** section.
 3. Look at the **Decision points** table. A point that has not made a call in the last eight weeks
    reads **no calls**.
 
-The switch applies to the next decision, with no restart. While it is off, no point calls Jev,
+The switch applies to the next decision, with no restart. While it is off, no point calls the model,
 whatever the point's own mode says.
 
 ## What you see when decisions are off
 
-Where a status line is shown for decisions, it says why. **off: no OpenRouter key** means no key
-is set, so add one under Integrations. **off: the decisions toggle is off** means the key is
-there and the switch is not. The table stays visible under a **Decisions off** note when earlier
+Where a status line is shown for decisions, **off: the decisions toggle is off** means the switch is
+off. The table stays visible under a **Decisions off** note when earlier
 calls exist, so you can still read their history.
 
 With decisions off, every point but one falls back to the keyword list, threshold or larger model it
-used before. The same happens for a single call that fails: if Jev times out (the limit is 3
-seconds), refuses, returns an answer mike cannot read, or the rate limit is reached, mike takes the
-old path for that one call and carries on. A failed call never blocks a session.
+used before. A single call can also fail: the model is not running, is busy, takes too long (2.5
+seconds where a session waits, up to 30 seconds for background work) or gives an answer mike cannot
+read. A point that a session waits for then takes the old path for that one call. Background work,
+such as judging turns, waits and tries again later. A failed call never blocks a session.
 
 The exception is a lesson that opens with a situation ("When ...", "Before ..."). mike gives it for a
-prompt only after Jev has said that the prompt comes to that situation, so without an answer it is
+prompt only after the model has said that the prompt comes to that situation, so without an answer it is
 left out. See [Lessons that open with a situation](memory.md#lessons-that-open-with-a-situation).
 
 ## Set a mode for one point
@@ -75,7 +79,7 @@ selector. A row shows **off** or **shadow** after the point's name, and nothing 
 - **On** is the default. The answer is acted on.
 - **Shadow** records the answer and compares it with what happened, but mike does not act on
   it. Use it to watch a point before you trust it, or while you are debugging one.
-- **Off** stops that point from calling Jev.
+- **Off** stops that point from calling the model.
 
 The five points that belong to fleets read **set per fleet** instead of a selector. They are set in
 the fleet's definition, under its `decisions` keys: `stop_check`, `wake_check`, `triage`,
@@ -85,19 +89,21 @@ still turns all of them off at once.
 
 ## See how well each point does
 
-mike records every call: the question, the answer, how long it took, what it cost and whether
-it changed anything. There are two places to read the results.
+mike records every call: the question, the answer, how long it took and whether it changed
+anything. There are two places to read the results.
 
 - **Decision points** on **Settings**, **Steering**. Each row is one point and each column is one of
   the last eight weeks. A cell shows the share of answers that were right, then the number of
-  labels, counting only labels that Jev did not write. With fewer than 10 labels it shows the number
+  labels, leaving out the labels written by Jev, the outside model that mike used until
+  26 December 2026. When more than one model has answered at a point, each
+  has its own line, with its name. With fewer than 10 labels it shows the number
   right out of the total, such as **3/4**. An empty bar means calls and no labels, and a blank cell
   means no calls. **1 finding** after a name is a problem the periodic review found.
 
   Click a row to open it. It shows each week's calls, the median time of a call and who wrote the
   labels. Below that are the last 14 days: **Applied** counts the answers that changed what mike did,
-  **Failed** the calls without a usable answer, and **Spend** what the calls cost. The findings are
-  written out at the end. Points mike no longer asks are in the last group, **No longer asked**.
+  **Failed** the calls without a usable answer. **Spend** is shown when a call cost something, which
+  only calls to Jev did. The findings are written out at the end. Points mike no longer asks are in the last group, **No longer asked**.
 - For a fleet, open the fleet, click a session, and read the **Decisions** group in the
   inspector.
 
@@ -116,8 +122,8 @@ that would justify a change and compare like-for-like results.
 
 Current post-alpha.5 source builds provide `mike decisions replay` to ask today's questions
 about historical evidence and compare the answers with labels. It is not an offline dry
-run. It calls the configured decisions model through the configured OpenRouter endpoint,
-transmits the reconstructed context and can incur charges. It sends nothing
+run. It calls mike's decision model at `local_answers.url` and sends it the reconstructed
+context. It sends nothing
 to a live session and does not establish how one would respond. Switching off live
 decisions is not a promise that an explicitly requested CLI replay makes no model calls.
 
@@ -152,26 +158,17 @@ performed for this guide or confirmation that an installed release includes the 
 
 ## What it costs and how it is limited
 
-A call costs about $0.00005. Decisions have their own spend share, so they cannot use up the
-budget the other models rely on, and their own limits, which are settings:
-
-| Setting | Default | What it limits |
-|---|---|---|
-| `decisions.rate_per_minute` | 120 | Calls in any one minute |
-| `decisions.max_calls_per_hour` | 3000 | Calls in any one hour |
-
-A call over a limit takes the old path, as a failed call does. `decisions.timeout_ms` (3000) is
-the time one call may take, and `decisions.model` names the model. Settings are listed in
-[Settings](settings.md).
+A call costs nothing but the time of the machine that runs the model. Background calls go one at a
+time, so that a session's question does not wait behind them. `local_answers.model` names the model
+and `local_answers.url` says where it listens. Settings are listed in [Settings](settings.md).
 
 ## If something looks wrong
 
 | You see | What it means | What to do |
 |---|---|---|
-| **off: no OpenRouter key** | No key is set | Add one under Settings, Integrations |
 | **off: the decisions toggle is off** | The switch is off | Switch on **Enabled** in the **Decisions** section |
 | A row reading **no calls** | No calls in the last eight weeks | Wait for the point to come up, or check it is not set to **Off** |
-| A high **Failed** share in an opened row | Calls are timing out or being refused | Check the key and the limits above; mike is using the old path meanwhile |
+| A high **Failed** share in an opened row | The model's server is down, slow or busy | Check that it runs at `local_answers.url`; points that a session waits for use the old path meanwhile |
 | **set per fleet** in an opened row | The mode comes from a fleet definition | Change it in the definition |
 
 Related pages: [The judge](judge.md) for how turns are labelled, [Steering](steering.md) for the

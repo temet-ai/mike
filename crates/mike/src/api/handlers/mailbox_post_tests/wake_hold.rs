@@ -2,11 +2,13 @@ use super::*;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
+use crate::llm::decisions::typed_stub;
+
 const SUBJECTS: [Option<&str>; 2] = [None, Some("heads up")];
 
 fn answer(pick: &str) -> Value {
     json!({
-        "model": "typesafe/jev-1.14",
+        "model": "small-1",
         "answers": {"wake": {"type": "choice", "choice": pick,
             "probabilities": {"wake": 0.1, "not_yet": 0.8, "unrelated": 0.1}}},
         "usage": {"input_tokens": 10, "output_tokens": 1, "cost": 0.00001}
@@ -16,7 +18,7 @@ fn answer(pick: &str) -> Value {
 async fn jev(status: u16, body: Value) -> MockServer {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/alpha/decisions"))
+        .and(path(typed_stub::PATH))
         .respond_with(ResponseTemplate::new(status).set_body_json(body))
         .mount(&server)
         .await;
