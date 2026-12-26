@@ -3,11 +3,12 @@
 	import { formatMoment } from '$lib/decisions/format';
 	import { rowKey } from '$lib/decisions/learning';
 	import {
+		barKind,
 		comparison,
 		fitsSince,
 		isLessonFit,
-		laterFate,
 		newerPreview,
+		resultNote,
 		resultOf,
 		shareWords,
 		type ProgressQuestion
@@ -32,7 +33,8 @@
 	const grouped = $derived(question.group === 'few');
 	const preview = $derived(resultOf(fit) === 'preview');
 	const both = $derived(preview ? null : comparison(fit));
-	const later = $derived(laterFate(fit, selected));
+	/** Only what the chosen model has is a score of today. */
+	const current = $derived(barKind(fit, selected) === 'chosen');
 	const newer = $derived(newerPreview(question.fits, fit));
 	const since = $derived(question.fits.length >= (grouped ? 2 : SCROLLS_FROM));
 </script>
@@ -41,7 +43,7 @@
 	<p class="figures__name">{axisWord(question.axis)}</p>
 	{#if question.variant}<p class="quiet">{question.variant}</p>{/if}
 	{#if both !== null}
-		<dl class="figures__pair">
+		<dl class="figures__pair" data-current={current ? '' : undefined}>
 			{#each [['Before', both.before], ['After', both.after]] as const as [word, share] (word)}
 				{@const said = shareWords(share)}
 				<div data-share={word}>
@@ -57,8 +59,7 @@
 		<p class="figures__none">No figure for the point</p>
 	{/if}
 	<div class="figures__when" data-after={both === null ? undefined : ''}>
-		{#if !grouped}<ProgressResult {fit} />{/if}
-		{#if later !== null}<p class="quiet">{later}</p>{/if}
+		{#if !grouped}<ProgressResult {fit} note={resultNote(fit, selected)} under />{/if}
 		<button type="button" onclick={() => onOpenFit(rowKey(fit))}>{formatMoment(fit.at)}</button>
 		{#if newer !== null}<p class="quiet">{newer}</p>{/if}
 		{#if since}<p class="quiet">{fitsSince(question.fits, now)}</p>{/if}
@@ -84,7 +85,7 @@
 	}
 	.figures__pair {
 		display: flex;
-		gap: var(--space-5);
+		gap: var(--space-4);
 		margin: 10px 0 0;
 		color: var(--text-3);
 		font-size: var(--text-xs);
@@ -99,11 +100,11 @@
 		white-space: nowrap;
 	}
 	.figures__share {
-		color: var(--text-1);
+		color: var(--text-2);
 		font: var(--weight-display) var(--text-xl) / var(--leading-tight) var(--font-display);
 	}
-	[data-share='Before'] .figures__share {
-		color: var(--text-2);
+	[data-current] [data-share='After'] .figures__share {
+		color: var(--text-1);
 	}
 	.figures__none {
 		margin-top: 10px;

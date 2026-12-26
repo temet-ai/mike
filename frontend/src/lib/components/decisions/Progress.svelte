@@ -10,20 +10,22 @@
 		firstChoice,
 		hasBars,
 		hasCurve,
-		isLessonFit,
 		measuredSteps,
 		questionsOf,
+		rowHeight,
 		secondColumn,
 		settled,
 		sharedTerms,
 		type BarKind,
 		type ProgressQuestion
 	} from '$lib/decisions/progress';
+	import { helpOf } from '$lib/decisions/progressHelp';
 	import { axisWord, counted, writerWord } from '$lib/decisions/words';
 	import Part from './Part.svelte';
 	import ProgressCurve from './ProgressCurve.svelte';
 	import ProgressFigures from './ProgressFigures.svelte';
 	import ProgressFits from './ProgressFits.svelte';
+	import ProgressKey from './ProgressKey.svelte';
 	import ProgressNeeds from './ProgressNeeds.svelte';
 
 	/**
@@ -64,25 +66,34 @@
 			? fits.at(-1)
 			: (fits.find((fit) => rowKey(fit) === choices[key]) ?? firstChoice(fits));
 
-	const lessonsOnly = $derived((point.fits ?? []).every(isLessonFit));
+	const selected = $derived(point.learned?.selected);
+	/** A mike from before the curves. Its questions stand two beside each other, in the room of the curves. */
+	const older = $derived(
+		tested.length > 0 && tested.every(({ fits }) => fits.every((fit) => fit.curve === undefined))
+	);
+	/** The column keeps the width it had when the part was opened, and one fit left no room for these words. */
+	const underTime = $derived(
+		width < 170 || !tested.some(({ fits }) => fits.length > 1)
+			? null
+			: tested.some(({ fits }) => hasBars(fits))
+				? 'each fit on newer cases'
+				: 'newest first'
+	);
 	const isPlotted = (fit: Fit | undefined) => measuredSteps(fit?.curve ?? []).length > 0;
-
-	/** With one fit there is nothing to choose, so its row is as high as it needs to be. */
-	function tallest({ fits }: ProgressQuestion): string | undefined {
-		if (fits.length < 2) return undefined;
-		return fits.some(isPlotted) ? '196px' : '176px';
-	}
 
 	const BARS: readonly { kind: 'before' | BarKind; word: string }[] = [
 		{ kind: 'before', word: 'Before' },
 		{ kind: 'chosen', word: 'After, chosen' },
+		{ kind: 'past', word: 'After, no longer chosen' },
 		{ kind: 'not_chosen', word: 'After, not chosen' },
 		{ kind: 'few', word: 'Too few cases' },
 		{ kind: 'none', word: 'Nothing to compare' }
 	];
 	const legend = $derived.by(() => {
-		const drawn = tested.flatMap(({ fits }) => (hasBars(fits) ? fits.map(barKind) : []));
-		const compares = drawn.includes('chosen') || drawn.includes('not_chosen');
+		const drawn = tested.flatMap(({ fits }) =>
+			hasBars(fits) ? fits.map((fit) => barKind(fit, selected)) : []
+		);
+		const compares = drawn.some((kind) => kind !== 'few' && kind !== 'none');
 		return BARS.filter(({ kind }) => (kind === 'before' ? compares : drawn.includes(kind)));
 	});
 
@@ -108,28 +119,13 @@
 	const oneVariant = (row: ProgressQuestion[]) =>
 		new Set(row.map((question) => question.variant)).size === 1;
 
-	const HELP = {
-		part: 'A fit learns a small model from proven past cases and tests it on newer ones. Every number is in the table under Fits.',
-		time: 'Both bars of a fit answered the same newer cases, without and with the fitted model. The next fit is tested on newer cases again, so its bars can also move because the cases changed.',
-		curve:
-			'The same fit, learned from a quarter, half and all of its training sessions and tested each time on the same cases. This is the model alone. Over time counts what mike would have answered with it, so the figures differ.',
-		preview:
-			'There are too few cases for a model that may answer. mike learned from the cases it has, to see whether there is anything to learn. The result is tested on hard or partial cases and answers nothing.',
-		has: 'Counted at the newest fit of the question.',
-		same: 'Test cases that are right if the answer is always the one more common in the training cases of that step. The grey area shows the highest of the three. Only what is above it was learned.',
-		loss: "How far the model's chances were from the right answers. Being sure and wrong costs the most. Lower is better, and 0 is perfect."
-	};
-	const sessionsHelp = $derived(
-		lessonsOnly
-			? 'Separate session families. A session and those started from it count as one.'
-			: 'Separate sessions or tasks. Ten cases from one session count as one.'
-	);
+	const help = $derived(helpOf(point.fits ?? []));
 </script>
 
-{#snippet head(title: string, help: string | null, under: string | null)}
+{#snippet head(title: string, hint: string | null, under: string | null)}
 	<div class="head">
 		<span class="panel-subhd head__title">
-			{title}{#if help !== null}<TitleHint text={help} {title} size={11} />{/if}
+			{title}{#if hint !== null}<TitleHint text={hint} {title} size={11} />{/if}
 		</span>
 		{#if under !== null}<span class="head__under">{under}</span>{/if}
 	</div>
@@ -137,18 +133,18 @@
 
 {#snippet numberHeads()}
 	<div class="numbers">
-		{@render head('Sessions', sessionsHelp, null)}
+		{@render head('Sessions', help.sessions, null)}
 		{@render head('Cases', null, null)}
 		{@render head('Right', null, null)}
-		{@render head('Same answer', HELP.same, null)}
-		{@render head('Log loss', HELP.loss, null)}
+		{@render head('Same answer', help.same, null)}
+		{@render head('Log loss', help.loss, null)}
 	</div>
 {/snippet}
 
 {#snippet legendKeys()}
 	<ul class="legend" aria-label="Bars over time">
 		{#each legend as { kind, word } (kind)}
-			<li><span class="key" data-bar={kind}></span>{word}</li>
+			<li><ProgressKey {kind} />{word}</li>
 		{/each}
 	</ul>
 {/snippet}
@@ -185,7 +181,7 @@
 	{#if isCounted(question)}<p class="question__count">{casesText(question.cases)}</p>{/if}
 {/snippet}
 
-<Part title="Progress" help={HELP.part} actions={legend.length > 0 ? legendKeys : undefined}>
+<Part title="Progress" help={help.part} actions={legend.length > 0 ? legendKeys : undefined}>
 	<div class="progress" data-slot="progress">
 		{#if !known}
 			<p class="quiet">{NO_VALUE}</p>
@@ -196,49 +192,53 @@
 					class="group"
 					role="group"
 					data-group="tested"
+					data-pairs={older ? '' : undefined}
 					style:--second="{width}px"
 					aria-label="Tested"
 				>
 					<div class="question question--heads">
 						<div class="panel-subhd head__group">Tested</div>
-						{@render head(
-							'Over time',
-							HELP.time,
-							tested.some(({ fits }) => fits.length > 1) ? 'each fit on newer cases' : null
-						)}
-						<div class="third">
-							{@render head('Learning curve', HELP.curve, 'the model by itself')}
-							{#if curves}{@render numberHeads()}{/if}
-						</div>
+						{@render head('Over time', help.time, underTime)}
+						{#if !older}
+							<div class="third">
+								{@render head('Learning curve', help.curve, 'the model by itself')}
+								{#if curves}{@render numberHeads()}{/if}
+							</div>
+						{/if}
 					</div>
+					{#if older && tested.length > 1}
+						<div class="question question--heads" aria-hidden="true">
+							<div></div>
+							{@render head('Over time', null, underTime)}
+						</div>
+					{/if}
 					{#each tested as question (question.key)}
 						{@const fit = shownFit(question)}
 						{#if fit}
 							<div
 								class="question question--tested"
 								data-question={question.key}
-								style:--tallest={tallest(question)}
+								style:--tallest="{rowHeight(question.fits)}px"
 							>
-								<ProgressFigures
-									{question}
-									{fit}
-									{now}
-									selected={point.learned?.selected}
-									{onOpenFit}
-								/>
+								<ProgressFigures {question} {fit} {now} {selected} {onOpenFit} />
 								<ProgressFits
 									fits={question.fits}
 									{width}
 									chosen={rowKey(fit)}
 									name={axisWord(question.axis)}
 									{now}
-									selected={point.learned?.selected}
+									{selected}
 									onChoose={(key) => (choices[question.key] = key)}
 								/>
-								<ProgressCurve {fit} name={axisWord(question.axis)} labelled />
+								{#if !older}
+									<ProgressCurve {fit} name={axisWord(question.axis)} {selected} labelled />
+								{/if}
 							</div>
 						{/if}
 					{/each}
+					{#if older}
+						<p class="group__note">Learning curves need a newer version of mike.</p>
+					{/if}
 				</div>
 			{/if}
 
@@ -248,10 +248,10 @@
 				<div class="group" role="group" data-group="few" aria-label="Too few cases">
 					<div class="question question--heads">
 						<div class="panel-subhd head__group">Too few cases</div>
-						{@render head('What it has', HELP.has, null)}
+						{@render head('What it has', help.has, null)}
 						{#if previews}
 							<div class="third">
-								{@render head('Preview', HELP.preview, 'no model made')}
+								{@render head('Preview', help.preview, 'no model made')}
 								{#if plotted}{@render numberHeads()}{/if}
 							</div>
 						{/if}
@@ -348,7 +348,26 @@
 	.question + .question {
 		border-top: var(--hairline) solid var(--border-subtle);
 	}
-	/* As high as its tallest fit, so that choosing another one moves nothing under it. */
+	.group[data-pairs] {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		column-gap: var(--space-5);
+	}
+	.group[data-pairs] > .question {
+		grid-template-columns: minmax(0, 1fr) var(--second);
+	}
+	.group[data-pairs] > .question--heads {
+		border-top: 0;
+	}
+	.group__note {
+		grid-column: 1 / -1;
+		padding-top: var(--space-3);
+		border-top: var(--hairline) solid var(--border-subtle);
+		color: var(--text-3);
+		font-size: var(--text-sm);
+		line-height: 18px;
+	}
+	/* As high as its tallest fit, so that neither choosing one nor a new one moves what is under it. */
 	.question--tested {
 		grid-template-rows: minmax(var(--tallest, 0px), auto);
 	}
@@ -364,14 +383,14 @@
 	}
 	.third {
 		display: grid;
-		grid-template-columns: minmax(0, 1fr) 316px;
+		grid-template-columns: minmax(0, 1fr) 326px;
 		align-items: end;
-		gap: var(--space-4);
+		gap: var(--space-2);
 		min-width: 0;
 	}
 	.numbers {
 		display: grid;
-		grid-template-columns: 76px 44px 72px 74px 50px;
+		grid-template-columns: 74px 46px 80px 74px 52px;
 		align-items: end;
 		text-align: right;
 	}
@@ -411,26 +430,6 @@
 		display: flex;
 		align-items: center;
 		gap: 6px;
-	}
-	.key {
-		width: 10px;
-		height: 10px;
-		background: var(--border-strong);
-	}
-	.key[data-bar='chosen'] {
-		background: var(--data-teal-fg);
-	}
-	.key[data-bar='not_chosen'] {
-		border: 2px solid var(--data-teal-fg);
-		background: var(--data-teal-bg);
-	}
-	.key[data-bar='few'] {
-		border: 1px dashed var(--text-3);
-		background: transparent;
-	}
-	.key[data-bar='none'] {
-		border: 1px solid var(--text-3);
-		background: repeating-linear-gradient(135deg, var(--border-strong) 0 2px, transparent 2px 4px);
 	}
 	.names {
 		display: flex;

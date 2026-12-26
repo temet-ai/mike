@@ -25,6 +25,13 @@
 		};
 		const words = (axis: string) => of(axis).textContent?.replace(/\s+/g, ' ') ?? '';
 		await expect(words('check_happened')).toMatch(/Before 74% 61 of 82 ?After 90% 74 of 82/);
+		// Only what the chosen model has stands out, because only that is a score of today.
+		const colour = (axis: string, word: string) => {
+			const figure = of(axis).querySelector(`[data-share="${word}"] .figures__share`);
+			return figure ? getComputedStyle(figure).color : '';
+		};
+		await expect(colour('check_happened', 'After')).not.toBe(colour('check_happened', 'Before'));
+		await expect(colour('done', 'After')).toBe(colour('done', 'Before'));
 		await expect(words('corrected')).toMatch(/Before 5 of 9 ?After 6 of 9/);
 		await expect(words('corrected')).not.toContain('%');
 		await expect(words('backed_by_a_check')).toContain('No figure for the point');

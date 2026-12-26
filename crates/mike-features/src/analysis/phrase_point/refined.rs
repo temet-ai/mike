@@ -95,7 +95,8 @@ impl Refined {
         self
     }
 
-    pub fn drops_any(&self) -> bool {
+    #[cfg(test)]
+    pub(super) fn drops_any(&self) -> bool {
         self.findings.iter().any(|finding| !finding.excuse)
     }
 

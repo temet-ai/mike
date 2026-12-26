@@ -24,7 +24,8 @@ pub async fn upsert_examples(
     .await
 }
 
-pub async fn withdraw_examples(
+#[cfg(test)]
+pub(super) async fn withdraw_examples(
     persist: &PersistHandle,
     keys: &[ExampleKey],
 ) -> Result<u64, PersistError> {

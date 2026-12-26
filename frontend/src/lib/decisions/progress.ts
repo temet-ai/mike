@@ -60,6 +60,10 @@ export function laterFate(
 	return now.length > 0 ? 'later replaced' : 'taken out of use';
 }
 
+/** What stands beside a result: what became of a chosen model since, or that one on trial answers nothing yet. */
+export const resultNote = (fit: Fit, selected: readonly SelectedModel[] | undefined) =>
+	resultOf(fit) === 'candidate' ? 'answers nothing yet' : laterFate(fit, selected);
+
 // What a fit was tested on
 
 export type TestKind = 'whole' | 'mixed' | 'part' | 'lessons' | 'unknown';
@@ -132,10 +136,66 @@ export function testCases(fit: Fit): number | null | undefined {
 export const mayPrintShare = (kind: TestKind, tested: number) =>
 	kind === 'whole' && !['none', 'few'].includes(rateTier(tested));
 
-/** The most that always giving the same answer gets right at any step. A model has to do better than that to have learned something. */
-export function barToBeat(steps: readonly CurveStep[]): number | null {
-	const same = steps.flatMap(({ right_if_same: n }) => (typeof n === 'number' ? [n] : []));
-	return same.length === 0 ? null : Math.max(...same);
+/**
+ * What a step has of always giving one same answer: the most that any answer gets right that way. Where
+ * the fit did not record it, what the answer more common in the training of the step gets.
+ */
+export const fixedAnswer = (step: CurveStep): number | null =>
+	step.best_fixed ?? step.right_if_same ?? null;
+
+export interface Bar {
+	right: number;
+	/** False when another fixed answer may get more than this one. */
+	highest: boolean;
+}
+
+/** What a model has to beat to have learned something. Every step has the same test, so the highest figure counts. */
+export function barToBeat(steps: readonly CurveStep[]): Bar | null {
+	const known = steps
+		.flatMap(({ best_fixed: best, right_if_same: same }) => [best, same])
+		.filter((figure) => typeof figure === 'number');
+	if (known.length === 0) return null;
+	const right = Math.max(...known);
+	const tested = measuredSteps(steps).at(-1)?.tested ?? 0;
+	// Each case has one right answer, so no other answer gets more than the cases this one gets wrong.
+	const highest =
+		steps.some((step) => typeof step.best_fixed === 'number') || right >= tested - right;
+	return { right, highest };
+}
+
+/** The chance to get at least this many right by luck, when every case is right as often as the bar has it. */
+export function chanceOf(right: number, tested: number, bar: number): number {
+	if (right <= 0 || bar >= tested) return 1;
+	if (bar <= 0 || right > tested) return 0;
+	const odds = Math.log(bar) - Math.log(tested - bar);
+	// In logarithms, because the first terms of a large test are too small for a number.
+	let term = tested * Math.log1p(-bar / tested);
+	let sum = 0;
+	for (let hits = 0; hits <= tested; hits += 1) {
+		if (hits >= right) sum += Math.exp(term);
+		term += Math.log(tested - hits) - Math.log(hits + 1) + odds;
+	}
+	return Math.min(1, sum);
+}
+
+/** From this chance on, a lead can be luck. */
+const LUCK = 0.05;
+
+/**
+ * How the last measured step stands to the bar. Only `clear` may look or read as if something was
+ * learned. `unknown`: no bar at all. `open`: above a bar that may not be the highest. `level`: not
+ * above it. `close`: above it by no more than luck can give, or on too few cases.
+ */
+export type Lead = 'unknown' | 'open' | 'level' | 'close' | 'clear';
+
+export function leadOf(steps: readonly CurveStep[]): Lead {
+	const last = measuredSteps(steps).at(-1);
+	const bar = barToBeat(steps);
+	if (last === undefined || bar === null) return 'unknown';
+	if (last.right <= bar.right) return 'level';
+	if (!bar.highest) return 'open';
+	const few = rateTier(last.tested) === 'few';
+	return few || chanceOf(last.right, last.tested, bar.right) >= LUCK ? 'close' : 'clear';
 }
 
 const RIGHT: Record<TestKind, string> = {
@@ -146,16 +206,25 @@ const RIGHT: Record<TestKind, string> = {
 	part: 'hard or partial cases right'
 };
 
-/** What the last step got right, beside what no learning at all would get. Null when no step was measured. */
+const NOT_SHOWN = 'so this does not show whether anything was learned.';
+const ENDINGS: Record<Exclude<Lead, 'unknown'>, string> = {
+	open: `, ${NOT_SHOWN}`,
+	level: ', so nothing is learned yet.',
+	close: '. That is too close to tell.',
+	clear: '.'
+};
+
+/** What the last step got right, and whether that shows any learning. Null when no step was measured. */
 export function curveSentence(steps: readonly CurveStep[], kind: TestKind): string | null {
 	const last = measuredSteps(steps).at(-1);
 	if (last === undefined) return null;
 	const of = (n: number) => `${formatCount(n)} of ${formatCount(last.tested)}`;
 	const right = `${of(last.right)} ${RIGHT[kind]}.`;
-	const best = barToBeat(steps);
-	if (best === null) return right;
-	const same = `Always giving the same answer gets ${of(best)}`;
-	return `${right} ${same}${last.right > best ? '.' : ', so nothing is learned yet.'}`;
+	const [bar, lead] = [barToBeat(steps), leadOf(steps)];
+	if (bar === null || lead === 'unknown')
+		return `${right} There is no figure for always giving the same answer, ${NOT_SHOWN}`;
+	const most = bar.highest ? `up to ${of(bar.right)}` : `${of(bar.right)} or more`;
+	return `${right} Always giving the same answer gets ${most}${ENDINGS[lead]}`;
 }
 
 /** Why steps could not be measured, one line for each reason: "25%, 50%: …". */
@@ -188,18 +257,19 @@ export function comparison(
 	return before?.total && after?.total ? { before, after } : null;
 }
 
-/** How a fit stands in the bars over time. */
-export type BarKind = 'chosen' | 'not_chosen' | 'few' | 'none';
+/** How a fit stands in the bars over time. `past`: it was chosen, and no longer is. */
+export type BarKind = 'chosen' | 'past' | 'not_chosen' | 'few' | 'none';
 
-export function barKind(fit: Fit): BarKind {
+export function barKind(fit: Fit, selected: readonly SelectedModel[] | undefined): BarKind {
 	const result = resultOf(fit);
 	if (result === 'preview') return 'few';
 	if (comparison(fit) === null) return 'none';
-	return result === 'chosen' ? 'chosen' : 'not_chosen';
+	if (result !== 'chosen') return 'not_chosen';
+	return laterFate(fit, selected) === null ? 'chosen' : 'past';
 }
 
-/** "20 December, chosen. Before 49 of 60, after 55 of 60." */
-export function fitName(fit: Fit): string {
+/** "20 December, chosen, later replaced. Before 49 of 60, after 55 of 60." */
+export function fitName(fit: Fit, selected?: readonly SelectedModel[]): string {
 	const at = parseIso(fit.at);
 	const day =
 		at === null
@@ -209,7 +279,8 @@ export function fitName(fit: Fit): string {
 	const of = (share: Share) => `${formatCount(share.right)} of ${formatCount(share.total)}`;
 	const figures = both ? ` Before ${of(both.before)}, after ${of(both.after)}.` : '';
 	const result = fitResult(fit);
-	return `${day}${result.charAt(0).toLowerCase()}${result.slice(1)}.${figures}`;
+	const note = resultNote(fit, selected);
+	return `${day}${result.charAt(0).toLowerCase()}${result.slice(1)}${note ? `, ${note}` : ''}.${figures}`;
 }
 
 /** Test cases that stand for the point and are in neither share, because one of the two had no answer. */
@@ -329,7 +400,7 @@ export const hasCurve = (fit: Fit | undefined) => (fit?.curve ?? []).length > 0;
 /** Lesson models are never compared with what mike answers now, so their fits stand in a list and not in bars. */
 export const hasBars = (fits: readonly Fit[]) => fits.some((fit) => !isLessonFit(fit));
 
-const WIDTHS: readonly number[] = [120, 120, 154, 212, 271];
+const WIDTHS: readonly number[] = [120, 120, 170, 238, 306];
 const WIDEST = 320;
 
 /** One width of the second column for all questions of a group, so that their charts line up. */
@@ -387,4 +458,22 @@ export function newerPreview(fits: readonly Fit[], shown: Fit): string | null {
 	const newest = fits.at(-1);
 	if (!newest || newest === shown || newest.decision !== 'insufficient') return null;
 	return resultOf(shown) === 'preview' ? null : `${formatMoment(newest.at)} too few cases`;
+}
+
+// Room
+
+/** As many letters as the sentence under a curve can have on two lines of its narrowest place. */
+const TWO_LINES = 140;
+
+/**
+ * How high a row of tested fits is from the start, so that neither choosing another fit nor a new one
+ * that comes with a refresh moves what stands under it.
+ */
+export function rowHeight(fits: readonly Fit[]): number {
+	if (fits.every((fit) => fit.curve === undefined)) return 176;
+	const longest = Math.max(
+		0,
+		...fits.map((fit) => curveSentence(fit.curve ?? [], testedOf(fit).kind)?.length ?? 0)
+	);
+	return longest > TWO_LINES ? 214 : 196;
 }

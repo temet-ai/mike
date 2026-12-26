@@ -127,7 +127,8 @@ fn lease_claim_query(
 }
 
 impl PersistHandle {
-    pub async fn claim_judge_turns(
+    #[cfg(any(test, feature = "test-seams"))]
+    pub(super) async fn claim_judge_turns(
         &self,
         bundle_id: i64,
         scope: ClaimScope,

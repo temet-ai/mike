@@ -75,7 +75,8 @@ The line about pairs kept back, with its question: turned down once, refused onc
 	}}
 >
 	{#snippet template()}
-		<div class="w-[800px]">
+		<!-- As wide as the card on the projects page at 1440. -->
+		<div class="w-[1100px]">
 			<ProjectHeldPairs {count} {shown} listed={1} onShow={show} />
 			<span class="sr-only" data-testid="asked">{asked}</span>
 		</div>

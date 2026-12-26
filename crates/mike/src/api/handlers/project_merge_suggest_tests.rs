@@ -334,7 +334,7 @@ async fn a_held_pair_is_asked_about_and_stays_off_the_list_until_somebody_wants_
         .fetch_one(persist.pool())
         .await?;
     assert!(is_uniform);
-    assert_eq!(what_became_of(&persist).await?.0, false);
+    assert!(!what_became_of(&persist).await?.0);
 
     assert_eq!(samples::release(&persist).await?, 1);
     let found = suggest(&decider, &candidates, &HashSet::new()).await?;

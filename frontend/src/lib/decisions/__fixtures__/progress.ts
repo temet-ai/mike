@@ -29,8 +29,18 @@ type Row = [
 
 const TOO_FEW = 'nothing can be learned from so few cases';
 
-/** The steps of one curve. Every step has the same test. */
-export function curveOf(rows: Row[], tested: number, whole: number, groups: number): CurveStep[] {
+/**
+ * The steps of one curve. Every step has the same test, and so the same most that one fixed answer gets:
+ * the highest `same` unless it is given.
+ */
+export function curveOf(
+	rows: Row[],
+	tested: number,
+	whole: number,
+	groups: number,
+	fixed: number | null = Math.max(-1, ...rows.map(([, , , , same]) => same ?? -1))
+): CurveStep[] {
+	const best = fixed === -1 ? null : fixed;
 	return rows.map(([percent, sessions, cases, right, same = null, loss = null]) => ({
 		percent,
 		groups: sessions,
@@ -40,6 +50,7 @@ export function curveOf(rows: Row[], tested: number, whole: number, groups: numb
 		tested_groups: right === null ? null : groups,
 		tested_whole: right === null ? null : whole,
 		right_if_same: right === null ? null : same,
+		best_fixed: right === null ? null : best,
 		log_loss: right === null ? null : loss,
 		why: right === null ? TOO_FEW : null
 	}));
@@ -151,8 +162,8 @@ function examplesOf(
 		groups: Math.ceil(examples * 0.7),
 		answered: examples,
 		answered_right: Math.floor(examples * 0.8),
-		window_answered: 0,
-		window_answered_right: 0,
+		window_answered: Math.ceil(examples * 0.2),
+		window_answered_right: Math.floor(examples * 0.16),
 		first_at: at(30),
 		last_at: at(1)
 	};
@@ -190,9 +201,60 @@ const modelOf = (
 
 const newestFirst = (fits: Fit[]) => [...fits].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
 
+const ending = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
+
+/** The line under the name of a point without an answering model, as mike words it. */
+function whyOf({ evidence }: PointDetail, fits: Fit[], chosen: number, examples: number): string {
+	const [last] = newestFirst(fits);
+	if (chosen > 0)
+		return `A fitted model is chosen for ${chosen} of its questions, and no machine has loaded it yet.`;
+	if (last?.decision === 'insufficient')
+		return `Too few cases for a fit yet. ${ending(last.reason)}`;
+	if (last?.decision === 'candidate') return `A fitted model is on trial. ${ending(last.reason)}`;
+	if (last !== undefined) return `The last fitted model was not put in use. ${ending(last.reason)}`;
+	if (examples > 0)
+		return `${examples} examples from ${Math.ceil(examples * 0.7)} sessions or tasks, and no fit has run on them yet.`;
+	return `No proven case yet. Needs: ${evidence.charAt(0).toLowerCase()}${evidence.slice(1)}.`;
+}
+
+/** The head of the page in the terms of its Learning tab: the same cases, fits and chosen models. */
+function agreeing(point: PointDetail): PointDetail {
+	const [training, fits] = [point.training ?? [], point.fits ?? []];
+	const sum = (of: (row: TrainingSource) => number | undefined) =>
+		training.reduce((total, row) => total + (of(row) ?? 0), 0);
+	const chosen = point.learned?.selected.length ?? 0;
+	const [last] = newestFirst(fits);
+	const examples = sum((row) => row.examples);
+	return {
+		...point,
+		...(point.state === 'inactive'
+			? {}
+			: { state: 'unresolved', why: whyOf(point, fits, chosen, examples) }),
+		volume: { ...point.volume, by_fit: 0 },
+		labels: {
+			...point.labels,
+			independent: {
+				right: sum((row) => row.window_answered_right),
+				total: sum((row) => row.window_answered)
+			}
+		},
+		learning: {
+			examples,
+			groups: sum((row) => row.groups),
+			last_fit_at: last?.at ?? null,
+			last_fit_result: last?.decision ?? null,
+			selected: chosen,
+			loaded_on: 0,
+			served: 0,
+			last_served_at: null,
+			active: 0
+		}
+	};
+}
+
 function pointWith(name: string, change: Partial<PointDetail>): PointDetail {
 	const base = detailFixture(name);
-	return {
+	return agreeing({
 		...base,
 		sources: SOURCES,
 		activations: [],
@@ -202,7 +264,7 @@ function pointWith(name: string, change: Partial<PointDetail>): PointDetail {
 		...change,
 		fits: newestFirst(change.fits ?? []),
 		learned: { ...base.learned, machines: [], selected: change.learned?.selected ?? [] }
-	};
+	});
 }
 
 const MAIL = { variant: 'mail_reply_link_v1', axis: 'which' };
@@ -568,8 +630,8 @@ export const PROGRESS_POINTS = {
 			fits: [
 				...[24, 22, 19, 16].map((days, i) => lessonFit(i + 1, at(days), {})),
 				lessonFit(5, at(9), {
-					decision: 'kept',
-					reason: 'It would hold back lessons that sessions used',
+					decision: 'activated',
+					reason: 'It holds back 21 of 100 lessons that do not apply',
 					artifact_id: 5,
 					curve: curveOf(
 						[
@@ -630,13 +692,18 @@ export const PROGRESS_POINTS = {
 				lessonFit(3, at(1), {})
 			]
 		}),
-	/** Two fits that recorded no curve. The model of the first was taken out of use. */
+	/** Two fits that recorded no curve. The model of the first was taken out of use, the second is on trial. */
 	project_merge: (): PointDetail => {
 		const question = { variant: 'project_merge_v1', axis: 'same_project' };
 		return pointWith('project_merge', {
 			fits: [
 				fitOf(question, at(6), { ...chosen(49, 55, 60, 12), ...testedOn(64, 0) }),
-				fitOf(question, at(1), { ...kept(64, 63, 70, 13), ...testedOn(70, 0) })
+				fitOf(question, at(1), {
+					...kept(58, 64, 70, 13),
+					...testedOn(70, 0),
+					decision: 'candidate',
+					reason: 'Right on 64 of 70 past cases, before 58, and not yet tried on real prompts'
+				})
 			],
 			training: [examplesOf(question, 300)]
 		});
@@ -646,11 +713,12 @@ export const PROGRESS_POINTS = {
 		const many = manyQuestions();
 		const older = (fit: Fit) =>
 			without(without(without(without(fit, 'curve'), 'tested_on'), 'gain'), 'certainty');
-		return {
+		return agreeing({
 			...detailFixture('fleet_triage'),
 			sources: SOURCES,
+			training: many.training,
 			learned: many.learned,
 			fits: many.fits.map(older)
-		};
+		});
 	}
 } satisfies Record<string, () => PointDetail>;

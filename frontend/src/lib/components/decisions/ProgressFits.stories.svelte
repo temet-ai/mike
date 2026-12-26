@@ -39,11 +39,24 @@
 		const bars = [...canvasElement.querySelectorAll('[data-bar]')].map((bar) =>
 			bar.getAttribute('data-bar')
 		);
-		for (const kind of ['chosen', 'not_chosen', 'few', 'none']) await expect(bars).toContain(kind);
+		for (const kind of ['chosen', 'past', 'not_chosen', 'few', 'none'])
+			await expect(bars).toContain(kind);
+
+		// Percentages over the bars, their cases under them, and no percentage under 10 cases.
+		const drawn = (name: string) => {
+			const chart = canvasElement
+				.querySelector(`[aria-label^="Fits of ${name},"]`)
+				?.closest('[data-slot="progress-fits"]');
+			return [...(chart?.querySelectorAll('.bars text') ?? [])].map((t) => t.textContent?.trim());
+		};
+		await expect(drawn('done')).toEqual(['69%', '69%', '21 Dec', '36 cases']);
+		await expect(drawn('corrected')).toEqual(['23 Dec', '9 cases']);
+		const filled = [...canvasElement.querySelectorAll('g[data-bar="chosen"]')];
+		await expect(filled).toHaveLength(2);
 
 		// By mouse
 		const slot = group('check_happened').getByRole('button', {
-			name: '16 December, chosen. Before 38 of 52, after 44 of 52.'
+			name: '16 December, chosen, later replaced. Before 38 of 52, after 44 of 52.'
 		});
 		await userEvent.hover(slot);
 		const page = within(canvasElement.ownerDocument.body);
@@ -60,6 +73,7 @@
 		await expect(pressed('check_happened')).toBe(1);
 		await expect(onChoose).toHaveBeenCalledTimes(2);
 
+		await expect(within(canvasElement).getByText('Chosen, later replaced')).toBeVisible();
 		const rows = group('applicable').getAllByRole('button');
 		await expect(rows).toHaveLength(5);
 		rows[0]?.focus();

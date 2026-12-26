@@ -31,8 +31,8 @@ Only proven cases can train and test a learned model. A model that did well enou
 **Progress**, at the top of the **Learning** tab, shows how far each question is.
 
 - With too few cases, it shows how much there is of what a fit needs. A **preview** learns from the cases there are, to see whether there is anything to learn. It makes no model.
-- **Over time** has two bars for each fit: how often mike was right without the fitted model and with it, on the same newer cases. A filled bar was chosen, an outlined bar was not. **On trial** means that a model did well on past cases and is now tried beside real prompts. Its answers are not used yet.
-- **Learning curve** shows the model by itself, after learning from a quarter, half and all of its sessions. The grey area is what always giving the same answer gets right. Only what is above it was learned.
+- **Over time** has two bars for each fit: how often mike was right without the fitted model and with it, on the same newer cases. A bright bar is the model that is chosen now, a dim bar one that was chosen before, and an outlined bar one that was not chosen. **On trial** means that a model did well on past cases and is now tried beside real prompts. Its answers are not used yet.
+- **Learning curve** shows the model by itself, after learning from a quarter, half and all of its sessions. The grey area is the most that always giving one same answer gets right. The sentence below says whether the model is clearly above it, too close to tell, or not above it. Without a figure for the grey area, nothing shows whether anything was learned. The line is cyan only for a model that is clearly above.
 - Tests on hard or partial cases show counts and no percentage, because they do not say how good the point is.
 
 The **Evidence** tab of a point shows where each kind came from, and how many answers have no known outcome.

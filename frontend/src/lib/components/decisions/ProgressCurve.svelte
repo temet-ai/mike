@@ -1,11 +1,14 @@
 <script lang="ts">
-	import type { Fit } from '$lib/api/decisions';
+	import type { Fit, SelectedModel } from '$lib/api/decisions';
 	import { wholePercent } from '$lib/components/ui/rate-cell';
 	import { formatCount, NO_VALUE } from '$lib/decisions/format';
 	import { sentence } from '$lib/decisions/learning';
 	import {
 		barToBeat,
 		curveSentence,
+		fixedAnswer,
+		laterFate,
+		leadOf,
 		mayPrintShare,
 		measuredSteps,
 		resultOf,
@@ -18,8 +21,8 @@
 
 	/**
 	 * How one fit learned from a quarter, half and all of its sessions, each time tested on the same
-	 * cases: the plot, its numbers and what they come to. The grey area is what always giving the same
-	 * answer gets right, so only what stands above it was learned.
+	 * cases: the plot, its numbers and what they come to. The grey area is the most that always giving
+	 * one same answer gets right. Without a clear lead over it nothing here has the colour of a model.
 	 */
 	interface Props {
 		fit: Fit;
@@ -27,9 +30,11 @@
 		name: string;
 		/** Says beside the numbers that a preview made no model, where the heading does not. */
 		labelled?: boolean;
+		/** The models chosen now. The area under the line is filled only for one of them. */
+		selected?: SelectedModel[];
 	}
 
-	const { fit, name, labelled = false }: Props = $props();
+	const { fit, name, labelled = false, selected }: Props = $props();
 	const uid = $props.id();
 
 	const TOP = 14;
@@ -37,6 +42,10 @@
 	const RIGHT = 8;
 	const HEIGHT = 104;
 	const BOTTOM = 34;
+	/** A sentence under this many letters is not broken over two lines. */
+	const SHORT = 40;
+	/** From this many test cases the total has no room in the table. It stands in the sentence. */
+	const WIDE_TEST = 1000;
 	/** Of a digit of the axis, to keep two numbers of sessions apart. */
 	const DIGIT = 6.6;
 
@@ -45,7 +54,9 @@
 	const last = $derived(measured.at(-1));
 	const result = $derived(resultOf(fit));
 	const tested = $derived(testedOf(fit));
-	const best = $derived(barToBeat(steps));
+	const best = $derived(barToBeat(steps)?.right ?? null);
+	const lead = $derived(leadOf(steps));
+	const current = $derived(resultOf(fit) === 'chosen' && laterFate(fit, selected) === null);
 	const reasons = $derived(unmeasuredReasons(steps));
 	const size = $derived(testSizeWords(tested.kind, last?.tested_groups));
 	const isMeasured = (percent: number) => measured.some((step) => step.percent === percent);
@@ -91,7 +102,13 @@
 		{/if}
 	</p>
 {:else}
-	<div class="curve" data-slot="progress-curve" data-result={result} data-kind={tested.kind}>
+	<div
+		class="curve"
+		data-slot="progress-curve"
+		data-result={result}
+		data-lead={lead}
+		data-kind={tested.kind}
+	>
 		<div class="curve__both">
 			<div class="curve__plot" bind:clientWidth={width}>
 				<svg width={LEFT + plot + RIGHT} height={TOP + HEIGHT + BOTTOM} aria-hidden="true">
@@ -115,19 +132,7 @@
 							<text x="4" y={best / cases < 0.2 ? y(best) - 6 : HEIGHT - 7}>
 								always the same answer
 							</text>
-							{#each steps as step (step.percent)}
-								{#if step.right_if_same !== null && step.right_if_same < best}
-									<line
-										class="own"
-										data-part="own"
-										x1={x(step.groups) - 6}
-										x2={x(step.groups) + 6}
-										y1={y(step.right_if_same)}
-										y2={y(step.right_if_same)}
-									/>
-								{/if}
-							{/each}
-							{#if result === 'chosen'}
+							{#if current && lead === 'clear'}
 								<clipPath id="{uid}-above">
 									<rect width={plot} height={y(best)} />
 								</clipPath>
@@ -197,11 +202,11 @@
 					</p>{/if}
 				<table aria-label="{result === 'preview' ? 'Preview' : 'Learning curve'} of {name}">
 					<colgroup>
-						{#each [76, 44, 72, 74, 50] as column, i (i)}<col style:width="{column}px" />{/each}
+						{#each [32, 42, 46, 80, 74, 52] as column, i (i)}<col style:width="{column}px" />{/each}
 					</colgroup>
 					<thead class="sr-only">
 						<tr>
-							{#each ['Sessions', 'Cases', 'Right', 'Same answer', 'Log loss'] as head (head)}
+							{#each ['Share of the sessions', 'Sessions', 'Cases', 'Right', 'Same answer', 'Log loss'] as head (head)}
 								<th scope="col">{head}</th>
 							{/each}
 						</tr>
@@ -209,28 +214,25 @@
 					<tbody>
 						{#each steps as step (step.percent)}
 							{@const known = isMeasured(step.percent)}
+							{@const same = fixedAnswer(step)}
 							<tr
 								data-marked={marked === step.percent ? '' : undefined}
 								onpointerenter={() => (marked = step.percent)}
 								onpointerleave={() => (marked = null)}
 							>
-								<td>
-									<span class="quiet part-of">{step.percent}%</span>
-									{formatCount(step.groups)}
-								</td>
+								<td class="quiet part-of">{step.percent}%</td>
+								<td>{formatCount(step.groups)}</td>
 								<td>{formatCount(step.cases)}</td>
 								<td>
 									{#if known}
-										{formatCount(step.right ?? 0)} of {formatCount(step.tested ?? 0)}
+										{formatCount(step.right ?? 0)}{(step.tested ?? 0) < WIDE_TEST
+											? ` of ${formatCount(step.tested ?? 0)}`
+											: ''}
 									{:else}
 										<span class="quiet">too few</span>
 									{/if}
 								</td>
-								<td class="quiet">
-									{step.right_if_same === null || step.right_if_same === undefined
-										? ''
-										: formatCount(step.right_if_same)}
-								</td>
+								<td class="quiet">{same === null ? '' : formatCount(same)}</td>
 								<td>{known ? (step.log_loss?.toFixed(2) ?? NO_VALUE) : ''}</td>
 							</tr>
 						{/each}
@@ -259,8 +261,8 @@
 			</div>
 		</div>
 		<p class="curve__says">
-			{#each (curveSentence(steps, tested.kind) ?? '').split(/(?<=\. )/) as said (said)}
-				<span>{said}</span>
+			{#each (curveSentence(steps, tested.kind) ?? '').split(/(?<=\.) /) as said, i (i)}
+				{i === 0 ? '' : ' '}<span data-short={said.length < SHORT ? '' : undefined}>{said}</span>
 			{/each}
 		</p>
 	</div>
@@ -272,17 +274,17 @@
 		font-size: var(--text-sm);
 		line-height: 18px;
 	}
-	/* Only a fit that made a model has its colour. */
+	/* Only a model that is clearly above the grey area has the colour of one. */
 	.curve {
-		--ink: var(--data-teal-fg);
-	}
-	.curve[data-result='preview'] {
 		--ink: var(--text-2);
+	}
+	.curve[data-lead='clear']:not([data-result='preview']) {
+		--ink: var(--data-teal-fg);
 	}
 	.curve__both {
 		display: grid;
-		grid-template-columns: minmax(0, 1fr) 316px;
-		gap: var(--space-4);
+		grid-template-columns: minmax(0, 1fr) 326px;
+		gap: var(--space-2);
 	}
 	.curve__plot {
 		min-width: 0;
@@ -300,8 +302,14 @@
 		pointer-events: none;
 	}
 	.share {
-		fill: var(--text-1);
+		paint-order: stroke;
+		stroke: var(--surface-card);
+		stroke-width: 4px;
+		fill: var(--text-2);
 		font-weight: var(--weight-display);
+	}
+	.curve[data-lead='clear'] .share {
+		fill: var(--text-1);
 	}
 	.area {
 		fill: var(--surface-3);
@@ -313,10 +321,6 @@
 	.edge-line {
 		stroke: var(--border-strong);
 		shape-rendering: crispEdges;
-	}
-	.own {
-		stroke: var(--border-strong);
-		stroke-width: 2;
 	}
 	.missing {
 		stroke: var(--text-3);
@@ -341,7 +345,7 @@
 		line-height: 16px;
 	}
 	table {
-		width: 316px;
+		width: 326px;
 		margin-top: var(--space-1);
 		border-collapse: collapse;
 		table-layout: fixed;
@@ -362,7 +366,7 @@
 	.quiet {
 		color: var(--text-3);
 	}
-	.part-of {
+	td.part-of {
 		font-size: var(--text-xs);
 	}
 	.kind {
@@ -397,14 +401,14 @@
 	.kind__part {
 		background: repeating-linear-gradient(135deg, var(--ink) 0 2px, transparent 2px 4px);
 	}
-	/* A line ends where a sentence does. */
 	.curve__says {
-		display: flex;
-		flex-wrap: wrap;
-		column-gap: 1ch;
 		margin-top: var(--space-2);
 		color: var(--text-1);
 		font-size: var(--text-sm);
 		line-height: 18px;
+		text-wrap: balance;
+	}
+	.curve__says > [data-short] {
+		white-space: nowrap;
 	}
 </style>

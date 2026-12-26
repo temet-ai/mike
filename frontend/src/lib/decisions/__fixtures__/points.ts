@@ -565,6 +565,7 @@ function learnedDetail(summary: PointSummary): Partial<PointDetail> {
 					tested_groups: 41,
 					tested_whole: 60,
 					right_if_same: 38,
+					best_fixed: 38,
 					log_loss: log_loss as number,
 					why: null
 				})),

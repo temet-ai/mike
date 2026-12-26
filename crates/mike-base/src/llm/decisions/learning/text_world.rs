@@ -49,7 +49,7 @@ pub fn example(item: &str, session: i64, at: DateTime<Utc>) -> NewExample {
     }
 }
 
-pub fn saying(words: &str, origins: Vec<Value>) -> Option<Value> {
+pub(super) fn saying(words: &str, origins: Vec<Value>) -> Option<Value> {
     Some(made_from(
         json!({"state": {"text": words}, "questions": {AXIS: {}}}),
         origins,

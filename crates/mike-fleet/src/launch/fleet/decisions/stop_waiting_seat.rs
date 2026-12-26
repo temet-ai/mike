@@ -97,7 +97,7 @@ impl WaitingSeat {
         Ok((session, request))
     }
 
-    pub async fn starts_agent(
+    pub(in crate::launch::fleet) async fn starts_agent(
         &self,
         id: &str,
         owner: Option<&str>,
@@ -121,7 +121,7 @@ impl WaitingSeat {
         Ok(())
     }
 
-    pub async fn asks_agent_again(&self, id: &str, at: DateTime<Utc>) -> anyhow::Result<()> {
+    pub(super) async fn asks_agent_again(&self, id: &str, at: DateTime<Utc>) -> anyhow::Result<()> {
         let (session, request) = self.steps(at).await?;
         sqlx::query(
             "INSERT INTO tools.uses (wire_tool_use_id, request_id, session_id, ord, tool_name, input, created_at)
@@ -137,7 +137,7 @@ impl WaitingSeat {
         Ok(())
     }
 
-    pub fn owes_a_report(&mut self) {
+    pub(super) fn owes_a_report(&mut self) {
         if let Some(task) = self.def.tasks.get_mut("T1") {
             task.criteria = vec!["C1".into()];
         }

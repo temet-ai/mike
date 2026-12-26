@@ -77,10 +77,14 @@ mod text_tests;
 #[cfg(test)]
 mod text_world;
 
-pub use answer::{Learned, answer, answers_all, chances, predict};
+#[cfg(test)]
+use answer::predict;
+pub use answer::{Learned, answer, answers_all, chances};
 pub use cycle::{Step, Terms, learn_from_new_evidence, put_in_force_by_hand};
 pub use example::{ExampleKey, NewExample, SyncScope, Synced, axis_of};
-pub use example_store::{upsert_examples, withdraw_examples};
+pub use example_store::upsert_examples;
+#[cfg(test)]
+use example_store::withdraw_examples;
 pub use features::{features_of, stripped, words_of};
 pub use served::version;
 pub use text::{digest_of, made_from, origin_read, origin_there};

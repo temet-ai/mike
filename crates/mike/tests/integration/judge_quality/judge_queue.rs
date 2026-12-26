@@ -6,6 +6,7 @@ use mike::store::persistence::operator_turns::projection::ProjectionMode;
 use mike::store::persistence::operator_turns::{LiveClaim, LiveFailure};
 use mike::store::persistence::turn_verdicts::VerdictMode;
 
+use super::fixtures::history_claim;
 use super::promotion_support::{bundle, closed_turn, facts, params, verdict};
 use crate::turn_facts::{Fixture, fixture, resolve, sample_row};
 
@@ -165,8 +166,7 @@ async fn a_permanent_failure_dequeues_and_a_rejudge_run_requeues() -> anyhow::Re
     );
     assert_eq!(
         f.handle
-            .eval()
-            .claim_rejudge_candidates(&window, 10)
+            .claim_history_turns(history_claim(window, 10))
             .await?,
         vec![turn]
     );

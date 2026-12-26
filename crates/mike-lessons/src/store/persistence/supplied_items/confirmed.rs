@@ -1,5 +1,6 @@
 use uuid::Uuid;
 
+#[cfg(test)]
 use super::{Placement, SuppliedLesson};
 use crate::store::persistence::PersistError;
 use crate::store::persistence::lessons_repo::LessonsDb;
@@ -28,7 +29,8 @@ impl Inserted {
 }
 
 impl LessonsDb<'_> {
-    pub async fn record_supplied_lessons(
+    #[cfg(test)]
+    pub(crate) async fn record_supplied_lessons(
         self,
         request_id: i64,
         session: Uuid,

@@ -14,6 +14,7 @@ import { __resetApiCacheForTests, invalidateApiCache } from '$lib/stores/cache/a
 import { decisionsAnswer, type Answer } from '$lib/decisions/__fixtures__/api';
 import { detailFixture, LEARNED_CASES, NOW, without } from '$lib/decisions/__fixtures__/points';
 import { PROGRESS_POINTS } from '$lib/decisions/__fixtures__/progress';
+import { formatMoment } from '$lib/decisions/format';
 import { openAt, page } from '$lib/test-support/navigation.svelte';
 
 vi.mock('$app/state', async () => await import('$lib/test-support/navigation.svelte'));
@@ -354,8 +355,10 @@ describe('evidence, learning and questions', () => {
 
 		answerWith(LEARNED_CASES.not_answering);
 		await open('turn_judge', '?tab=learning');
+		const loaded = formatMoment(LEARNED_CASES.not_answering().learned.machines[0]?.loaded_at);
+		expect(loaded).toMatch(/^\d\d? Dec \d\d:\d\d$/);
 		expect(tableRows('Learned models by machine', [0, 2, 3, 4])).toEqual([
-			['desk', 'Loaded model 12, 26 Dec 05:40', '0', 'no answer in 28 days']
+			['desk', `Loaded model 12, ${loaded}`, '0', 'no answer in 28 days']
 		]);
 		cleanup();
 		await invalidateApiCache('');
@@ -522,6 +525,27 @@ describe('evidence, learning and questions', () => {
 		const late = document.querySelector('[data-question="thread_pick_v2/late"]');
 		expect(late?.closest('[data-group]')?.getAttribute('data-group')).toBe('few');
 		expect(late?.textContent).not.toMatch(/chosen/i);
+	});
+
+	it('says under Fits what became of a chosen model, and compares no model for lessons', async () => {
+		answerWith(PROGRESS_POINTS.turn_judge);
+		await open('turn_judge', '?tab=learning');
+		const table = () => screen.getByRole('table', { name: 'Fits' });
+		const results = [...table().querySelectorAll('[data-slot="status-mark"]')].map((mark) =>
+			mark.textContent?.trim()
+		);
+		expect(results.filter((result) => result === 'Chosen')).toHaveLength(2);
+		expect(results.filter((result) => result === 'Chosen, later replaced')).toHaveLength(3);
+		const heads = () =>
+			within(table())
+				.getAllByRole('columnheader')
+				.map((head) => head.textContent?.trim());
+		expect(heads()).toContain('Before');
+		cleanup();
+		await invalidateApiCache('');
+		answerWith(PROGRESS_POINTS.lesson_supply);
+		await open('lesson_supply', '?tab=learning');
+		expect(heads()).toEqual(['When', 'Question', 'Result', 'Test cases', 'Reason']);
 	});
 
 	it('names the versions that were asked when none of the present ones was', async () => {

@@ -4,7 +4,6 @@ use chrono::{DateTime, Utc};
 use serde::Serialize;
 
 use crate::store::persistence::PersistError;
-use crate::store::persistence::operator_turns::judge_claim::HistoryClaim;
 use crate::store::persistence::operator_turns::projection::OUTCOME_PROJECTION_VERSION;
 
 pub use progress::{RejudgeProgress, RejudgeWindow};
@@ -207,22 +206,6 @@ impl crate::store::persistence::eval_repo::EvalDb<'_> {
             )
             .fetch_all(&self.pool)
             .await?)
-        })
-        .await
-    }
-
-    pub async fn claim_rejudge_candidates(
-        self,
-        window: &RejudgeWindow,
-        limit: i64,
-    ) -> Result<Vec<i64>, PersistError> {
-        self.claim_history_turns(HistoryClaim {
-            bundle_id: window.bundle_id,
-            since: window.since,
-            until: window.until,
-            held_back: &[],
-            worth_judging: false,
-            limit,
         })
         .await
     }

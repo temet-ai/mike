@@ -2,7 +2,7 @@
 	import type { Attachment } from 'svelte/attachments';
 	import type { Fit, SelectedModel } from '$lib/api/decisions';
 	import * as TooltipUI from '$lib/components/ui/tooltip';
-	import { capital, formatCount, formatDay, formatMoment } from '$lib/decisions/format';
+	import { capital, formatDay, formatMoment } from '$lib/decisions/format';
 	import { fitDifference, rowKey } from '$lib/decisions/learning';
 	import {
 		barKind,
@@ -11,11 +11,13 @@
 		hasBars,
 		laterFate,
 		listed,
+		resultNote,
 		resultOf,
 		shareWords,
 		uncompared
 	} from '$lib/decisions/progress';
 	import { counted } from '$lib/decisions/words';
+	import ProgressKey from './ProgressKey.svelte';
 	import ProgressResult from './ProgressResult.svelte';
 
 	/**
@@ -44,7 +46,9 @@
 	const LEFT = 34;
 	const HEIGHT = 104;
 	const BOTTOM = 34;
-	const SLOT = { most: 59, least: 20, wide: 50 };
+	const SLOT = { most: 68, least: 20, wide: 60, day: 50 };
+	/** Of a digit under the bars. */
+	const DIGIT = 6.6;
 
 	const bars = $derived(hasBars(fits));
 	const plot = $derived(width - LEFT);
@@ -53,10 +57,18 @@
 	const slot = $derived(
 		scrolls ? plot / Math.floor(plot / SLOT.least) : Math.min(SLOT.most, plot / fits.length)
 	);
-	const wide = $derived(slot >= SLOT.wide);
-	const bar = $derived(Math.min(20, (slot - 7) / 2));
+	/** Under the day: the cases both bars stand on, or why there are no bars. */
+	function underDay(fit: Fit): string {
+		if (resultOf(fit) === 'preview') return 'too few';
+		const total = comparison(fit)?.after.total;
+		return total === undefined ? 'none' : counted(total, 'case', 'cases');
+	}
+	const longest = $derived(DIGIT * Math.max(...fits.map((fit) => underDay(fit).length)));
+	/** Percentages stand over the bars only where their cases have room under them. */
+	const wide = $derived(fits.length === 1 || (slot >= SLOT.wide && slot >= longest + 6));
+	const bar = $derived(Math.min(26, (slot - 7) / 2));
 	const full = $derived(scrolls ? slot * fits.length : plot);
-	const every = $derived(Math.ceil(SLOT.wide / slot));
+	const every = $derived(Math.ceil(SLOT.day / slot));
 
 	/** The list keeps the fit it was opened with, so that choosing another one moves no row. */
 	let kept = $state.raw<string | null>(null);
@@ -90,10 +102,13 @@
 		next?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
 	}
 
-	/** The newest fits are what the chart opens on. */
+	/** The newest fits are what the chart opens on, and stays on until it is scrolled away from them. */
+	let onNewest = true;
 	const atTheEnd: Attachment<HTMLElement> = (node) => {
-		node.scrollLeft = node.scrollWidth;
+		if (full > 0 && onNewest) node.scrollLeft = node.scrollWidth;
 	};
+	const scrolled = ({ currentTarget: node }: { currentTarget: HTMLElement }) =>
+		(onNewest = node.scrollLeft + node.clientWidth >= node.scrollWidth - 1);
 </script>
 
 {#snippet hover(fit: Fit)}
@@ -101,12 +116,12 @@
 	{@const missing = uncompared(fit)}
 	<div class="tip" data-slot="progress-tip">
 		<p class="tip__when">{formatMoment(fit.at)}</p>
-		<ProgressResult {fit} later={laterFate(fit, selected)} />
+		<ProgressResult {fit} note={resultNote(fit, selected)} />
 		{#if both !== null}
 			{#each [['before', both.before], ['after', both.after]] as const as [word, share] (word)}
 				{@const said = shareWords(share)}
 				<p class="tip__share">
-					<span class="tip__key" data-bar={word === 'before' ? 'before' : resultOf(fit)}></span>
+					<ProgressKey kind={word === 'before' ? 'before' : barKind(fit, selected)} />
 					<strong>{said.main}</strong>
 					{said.cases ?? ''}
 					{word}
@@ -133,14 +148,14 @@
 					class="choice choice--{kind}"
 					data-fit-choice={key}
 					aria-pressed={key === chosen}
-					aria-label={fitName(fit)}
+					aria-label={fitName(fit, selected)}
 					tabindex={key === chosen ? 0 : -1}
 					style:width={kind === 'slot' ? `${slot}px` : undefined}
 					onclick={() => choose(key)}
 				>
 					{#if kind === 'row'}
 						<span>{formatMoment(fit.at)}</span>
-						<ProgressResult {fit} />
+						<ProgressResult {fit} note={laterFate(fit, selected)} />
 					{/if}
 				</button>
 			{/snippet}
@@ -160,7 +175,12 @@
 				</text>
 			{/each}
 		</svg>
-		<div class="time__plot" data-scrolls={scrolls ? '' : undefined} {@attach atTheEnd}>
+		<div
+			class="time__plot"
+			data-scrolls={scrolls ? '' : undefined}
+			onscroll={scrolled}
+			{@attach atTheEnd}
+		>
 			<div class="time__inner" style:width="{full}px">
 				<!-- svelte-ignore a11y_no_noninteractive_element_interactions (the arrow keys move between its buttons) -->
 				<div
@@ -190,7 +210,7 @@
 						{/each}
 						{#each fits as fit, i (rowKey(fit))}
 							{@const middle = (i + 0.5) * slot}
-							{@const kind = barKind(fit)}
+							{@const kind = barKind(fit, selected)}
 							{@const both = comparison(fit)}
 							{@const newest = i === fits.length - 1}
 							<g data-bar={kind}>
@@ -219,26 +239,31 @@
 												2}z"
 										/>
 									{:else}
+										{@const edge = kind === 'past' ? 1 : 2}
 										<rect
-											class="after after--open"
-											x={middle + 2}
-											y={HEIGHT - after + 1}
-											width={bar - 2}
-											height={Math.max(0, after - 1)}
+											class="after after--{kind === 'past' ? 'past' : 'open'}"
+											x={middle + 1 + edge / 2}
+											y={HEIGHT - after + edge / 2}
+											width={bar - edge}
+											height={Math.max(0, after - edge / 2)}
 										/>
 									{/if}
-									{#if wide && both.after.right < 1000 && both.before.right < 1000}
-										<text x={middle - bar / 2 - 1} y={HEIGHT - before - 5} text-anchor="middle">
-											{both.before.right}
-										</text>
-										<text
-											class="strong"
-											x={middle + bar / 2 + 1}
-											y={HEIGHT - after - 5}
-											text-anchor="middle"
-										>
-											{both.after.right}
-										</text>
+									{#if wide}
+										{#each [[both.before, middle - bar / 2 - 1, before], [both.after, middle + bar / 2 + 1, after]] as const as [share, x, high], side (side)}
+											{@const said = shareWords(share)}
+											{#if said.cases !== null}
+												<text
+													class="over"
+													class:strong={side === 1 && kind === 'chosen'}
+													data-on={rowKey(fit) === chosen ? '' : undefined}
+													{x}
+													y={HEIGHT - high - 5}
+													text-anchor="middle"
+												>
+													{said.main}
+												</text>
+											{/if}
+										{/each}
 									{/if}
 								{/if}
 							</g>
@@ -254,11 +279,7 @@
 							{/if}
 							{#if wide}
 								<text x={middle} y={HEIGHT + 30} text-anchor="middle">
-									{kind === 'few'
-										? 'too few'
-										: both === null
-											? 'none'
-											: `of ${formatCount(both.after.total)}`}
+									{underDay(fit)}
 								</text>
 							{/if}
 						{/each}
@@ -333,7 +354,7 @@
 	}
 	.choice--row {
 		display: grid;
-		grid-template-columns: 120px 1fr;
+		grid-template-columns: 104px 1fr;
 		align-items: start;
 		width: 100%;
 		min-height: 26px;
@@ -352,6 +373,15 @@
 		font-size: var(--text-xs);
 		font-variant-numeric: tabular-nums;
 	}
+	/* Keeps the line of 100% out of the figure. */
+	.over {
+		paint-order: stroke;
+		stroke: var(--surface-card);
+		stroke-width: 4px;
+	}
+	.over[data-on] {
+		stroke: var(--surface-2);
+	}
 	text.strong {
 		fill: var(--text-1);
 	}
@@ -365,6 +395,10 @@
 	}
 	.after {
 		fill: var(--data-teal-fg);
+	}
+	.after--past {
+		fill: color-mix(in oklab, var(--data-teal-fg) 40%, var(--surface-card));
+		stroke: var(--data-teal-fg);
 	}
 	.after--open {
 		fill: var(--data-teal-bg);
@@ -399,18 +433,5 @@
 		align-items: center;
 		gap: var(--space-2);
 		font-variant-numeric: tabular-nums lining-nums;
-	}
-	.tip__key {
-		flex: none;
-		width: 10px;
-		height: 10px;
-		background: var(--border-strong);
-	}
-	.tip__key[data-bar='chosen'] {
-		background: var(--data-teal-fg);
-	}
-	.tip__key[data-bar='not_chosen'] {
-		border: 2px solid var(--data-teal-fg);
-		background: var(--data-teal-bg);
 	}
 </style>

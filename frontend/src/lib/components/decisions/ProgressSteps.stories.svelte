@@ -48,7 +48,7 @@
 			'',
 			'Nothing can be learned from so few cases.'
 		]);
-		await expect(cells('Preview', 3)[4]).toBe('');
+		await expect(cells('Preview', 3).slice(3, 6)).toEqual(['16 of 24', '', '16 of 24']);
 		await expect(canvas.getByText('No curve was recorded for this fit.')).toBeVisible();
 	}}
 >

@@ -9,7 +9,8 @@
 	import { wholePercent } from '$lib/components/ui/rate-cell';
 	import { formatCount, NO_VALUE } from '$lib/decisions/format';
 	import { sentence } from '$lib/decisions/learning';
-	import { mayPrintShare, resultOf, testedOf } from '$lib/decisions/progress';
+	import { fixedAnswer, mayPrintShare, resultOf, testedOf } from '$lib/decisions/progress';
+	import { helpOf } from '$lib/decisions/progressHelp';
 
 	/** Every number of a fit's learning curve, one row for each part of the sessions it learned from. */
 	interface Props {
@@ -18,18 +19,24 @@
 
 	const { fit }: Props = $props();
 
-	const COLUMNS: DataTableColumn[] = [
+	const columns: DataTableColumn[] = $derived([
 		{ key: 'part', label: 'Learned from', width: '150px' },
 		{ key: 'sessions', label: 'Sessions', width: '86px', align: 'end' },
 		{ key: 'cases', label: 'Cases', width: '70px', align: 'end' },
 		{ key: 'right', label: 'Right', width: '96px', align: 'end' },
 		{ key: 'share', label: 'Share', width: '64px', align: 'end' },
-		{ key: 'same', label: 'Always the same answer', width: '124px', align: 'end' },
+		{
+			key: 'same',
+			label: 'Always the same answer',
+			width: '136px',
+			align: 'end',
+			tooltip: helpOf([fit]).same
+		},
 		{ key: 'loss', label: 'Log loss', width: '70px', align: 'end' },
 		{ key: 'test', label: 'Test sessions', width: '86px', align: 'end' },
 		{ key: 'whole', label: 'For the point', width: '90px', align: 'end' },
 		{ key: 'note', label: 'Note' }
-	];
+	]);
 	const title = $derived(resultOf(fit) === 'preview' ? 'Preview' : 'Learning curve');
 	const kind = $derived(testedOf(fit).kind);
 
@@ -42,7 +49,7 @@
 {#if (fit.curve ?? []).length > 0}
 	<div class="steps" data-slot="progress-steps">
 		<p class="panel-subhd" aria-hidden="true">{title}</p>
-		<DataTable label={title} columns={COLUMNS}>
+		<DataTable label={title} {columns}>
 			<tbody>
 				{#each fit.curve ?? [] as step (step.percent)}
 					{@const measured = step.right !== null && step.tested !== null}
@@ -60,7 +67,7 @@
 								{wholePercent(step.right, step.tested)}%
 							{/if}
 						</DataTableCell>
-						<DataTableCell align="end" mono>{of(step.right_if_same)}</DataTableCell>
+						<DataTableCell align="end" mono>{of(fixedAnswer(step))}</DataTableCell>
 						<DataTableCell align="end" mono>
 							{measured ? (step.log_loss?.toFixed(2) ?? NO_VALUE) : ''}
 						</DataTableCell>

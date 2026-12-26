@@ -275,7 +275,8 @@ impl LessonRelevance {
         self.on_trial.confirm(candidate, Instant::now());
     }
 
-    pub fn fit_on_trial(&self) -> Option<i64> {
+    #[cfg(test)]
+    fn fit_on_trial(&self) -> Option<i64> {
         self.on_trial.at(Instant::now()).map(|fit| fit.fit_id)
     }
 

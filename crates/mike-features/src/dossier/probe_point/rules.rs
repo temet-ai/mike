@@ -49,7 +49,8 @@ impl ObservedWork {
         })
     }
 
-    pub fn real_since(&self) -> Option<DateTime<Utc>> {
+    #[cfg(test)]
+    pub(super) fn real_since(&self) -> Option<DateTime<Utc>> {
         match (self.first_commit_at, self.third_prompt_at) {
             (Some(commit), Some(prompt)) => Some(commit.min(prompt)),
             (commit, prompt) => commit.or(prompt),

@@ -216,13 +216,23 @@ Open the point, then its **Learning** tab. **Progress** has a row for each quest
   **Preview** shows how that went. A preview makes no model and answers nothing.
 - **Tested**: its newest fits, up to 20, oldest on the left. The two bars of a fit are **Before**, how
   often mike was right without the model, and **After**, how often it is right with it, on the same newer
-  cases. A filled bar is a model that was chosen, an outlined bar one that was not.
-  **On trial** means that a model did well on past cases and is now tried beside real prompts. Its
+  cases. A bright bar is the model that is chosen now, a dim one a model that was chosen before, and an
+  outlined one a model that was not chosen. **On trial** means that a model did well on past cases and is now tried beside real prompts. Its
   answers are not used yet.
 
 **Learning curve** shows what the model gets right by itself after learning from a quarter, half and all of
-its sessions. The grey area is what you get by always giving the same answer. Only what is above it was
-learned, and the sentence below says so when nothing is.
+its sessions. A model can look good only because one answer is right most of the time. So the grey area shows
+the most that anyone would get right by always giving one same answer. The sentence below the curve says
+which of these holds:
+
+- **Nothing is learned yet**: the model is not above the grey area.
+- **Too close to tell**: it is above, but on fewer than 10 test cases, or by so little that luck alone gives
+  such a lead 5 times in 100 or more.
+- **This does not show whether anything was learned**: the most that one answer gets is not known. That is
+  usual for questions where every case has its own options.
+- Only the two counts: the lead is clear.
+
+The line is cyan only for a model with a clear lead. In every other case, and in a preview, it is grey.
 
 A percentage stands only where there are enough cases and all of them settle the whole question. Tests on
 hard or partial cases show counts, and don't tell you how good the point is.

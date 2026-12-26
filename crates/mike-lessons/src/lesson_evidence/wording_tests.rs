@@ -21,7 +21,10 @@ fn features_tell_an_instruction_from_a_report() {
 
 #[test]
 fn features_count_who_the_text_speaks_of() {
-    assert_eq!(number("Tell the user in his local time.", "person_words"), 2.0);
+    assert_eq!(
+        number("Tell the user in his local time.", "person_words"),
+        2.0
+    );
     assert_eq!(number("A fleet seat ends its brief.", "program_words"), 3.0);
 }
 

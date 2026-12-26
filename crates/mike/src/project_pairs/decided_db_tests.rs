@@ -48,7 +48,7 @@ async fn what_was_shown_is_read_from_the_database_and_a_removed_decision_is_take
         version: "project_merge_v1/another-machine".to_owned(),
         attempt_id: None,
     };
-    offers::keep(&persist, &[listed.clone()]).await?;
+    offers::keep(&persist, std::slice::from_ref(&listed)).await?;
     offers::keep(&persist, &[listed]).await?;
     sqlx::query(SUGGESTED_BY_AN_OLD_BUILD)
         .bind(made[2])

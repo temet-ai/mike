@@ -28,7 +28,13 @@ fn told(point: &str, variant: &str, axis: &str, features: &Value) -> Option<(Tol
     Some((told, decides))
 }
 
-pub fn predict(point: &str, variant: &str, axis: &str, features: &Value) -> Option<(String, f64)> {
+#[cfg(test)]
+pub(super) fn predict(
+    point: &str,
+    variant: &str,
+    axis: &str,
+    features: &Value,
+) -> Option<(String, f64)> {
     let (told, decides) = told(point, variant, axis, features)?;
     decides.then_some((told.answer, told.confidence))
 }

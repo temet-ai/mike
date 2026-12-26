@@ -14,6 +14,19 @@
 	});
 	const points = Object.values(PROGRESS_POINTS).map((of) => of());
 	const onOpenFit = fn();
+
+	const mail = PROGRESS_POINTS.mail_reply_link();
+	const second = (mail.fits ?? []).slice(0, 1).map((fit) => ({
+		...fit,
+		key: 'second',
+		id: 900,
+		decision: 'insufficient' as const,
+		at: new Date(NOW - 3_600_000).toISOString()
+	}));
+	let refreshed = $state(false);
+	const refreshing = $derived(
+		refreshed ? { ...mail, fits: [...second, ...(mail.fits ?? [])] } : mail
+	);
 </script>
 
 <Story
@@ -34,7 +47,12 @@
 		await expect(words('change_author')).toContain('14 cases to learn from');
 		await expect(words('supply_verdict')).toContain('7 questions');
 		await expect(words('project_merge')).toContain('No curve was recorded for this fit.');
-		await expect(words('fleet_triage')).toContain('—');
+		// A mike that sends no curves gets one line for all its questions, not a dash for each.
+		await expect(words('fleet_triage')).not.toContain('—');
+		await expect(
+			words('fleet_triage').match(/Learning curves need a newer version of mike\./g)
+		).toHaveLength(1);
+		await expect(words('project_merge')).toContain('On trial answers nothing yet');
 		await expect(words('weasel_after')).toContain(
 			"Can't be used: it was changed after it was stored"
 		);
@@ -46,6 +64,18 @@
 		// A question with too few cases is never written of as a model.
 		for (const group of canvasElement.querySelectorAll('[data-group="few"]'))
 			await expect(group.textContent).not.toMatch(/chosen|learning curve|figure/i);
+
+		// A fit that comes with a refresh moves nothing, also where it is the second of its question.
+		const late = canvasElement.querySelector<HTMLElement>('[data-refresh]')!;
+		const below = () => late.getBoundingClientRect().height;
+		const height = below();
+		await userEvent.click(within(canvasElement).getByRole('button', { name: 'Refresh' }));
+		await expect(
+			within(late)
+				.getByRole('group', { name: /^Fits of which/ })
+				.querySelectorAll('button')
+		).toHaveLength(2);
+		await expect(below()).toBe(height);
 
 		// Choosing a fit changes its own question and moves nothing.
 		const judge = of('turn_judge');
@@ -79,6 +109,10 @@
 					<Progress {point} now={NOW} {onOpenFit} />
 				</div>
 			{/each}
+			<div class="edge mech-group" data-refresh>
+				<Progress point={refreshing} now={NOW} {onOpenFit} />
+			</div>
+			<button type="button" class="self-start" onclick={() => (refreshed = true)}>Refresh</button>
 		</div>
 	{/snippet}
 </Story>

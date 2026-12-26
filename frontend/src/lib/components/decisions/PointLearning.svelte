@@ -24,12 +24,15 @@
 	import {
 		fitsLeftOut,
 		hasCurve,
+		isLessonFit,
+		resultNote,
 		resultOf,
 		shareWords,
 		testCases,
 		testedOf,
 		testKindNotes
 	} from '$lib/decisions/progress';
+	import { helpOf } from '$lib/decisions/progressHelp';
 	import { answerWord, axisWord, roleWord, writerWord } from '$lib/decisions/words';
 	import LearnedModels from './LearnedModels.svelte';
 	import Part from './Part.svelte';
@@ -66,22 +69,27 @@
 		{ key: 'observes', label: 'What it reads' }
 	];
 	const COMPARED = 'Both answered the same newer cases, which the fit had not seen.';
-	const FITS: DataTableColumn[] = [
+	/** A model for lessons is never compared with the answers without it. */
+	const compared = $derived(!(point.fits ?? []).every(isLessonFit));
+	const fitColumns: DataTableColumn[] = $derived([
 		{ key: 'when', label: 'When', width: '116px' },
 		{ key: 'question', label: 'Question', width: '180px' },
-		{ key: 'result', label: 'Result', width: '136px' },
-		{ key: 'before', label: 'Before', width: '92px', align: 'end', tooltip: COMPARED },
-		{ key: 'after', label: 'After', width: '92px', align: 'end', tooltip: COMPARED },
+		{ key: 'result', label: 'Result', width: '206px' },
+		...(compared
+			? ([
+					{ key: 'before', label: 'Before', width: '92px', align: 'end', tooltip: COMPARED },
+					{ key: 'after', label: 'After', width: '92px', align: 'end', tooltip: COMPARED }
+				] as const)
+			: []),
 		{
 			key: 'test',
 			label: 'Test cases',
-			width: '150px',
+			width: compared ? '150px' : '204px',
 			align: 'end',
-			tooltip:
-				'Cases that stand for the point settle the whole question. Hard ones are cases mike was unsure about, and partial ones prove only a part. Before and After count only the first kind.'
+			tooltip: helpOf(point.fits ?? []).tested
 		},
 		{ key: 'reason', label: 'Reason' }
-	];
+	]);
 
 	const by = $derived(point.answered_by);
 	const otherwise = $derived.by(() => {
@@ -158,7 +166,7 @@
 	<Part title="Fits"><p class="empty">{NO_VALUE}</p></Part>
 {:else if fits.length > 0}
 	<Part title="Fits">
-		<DataTable label="Fits" columns={FITS} bind:ref={table}>
+		<DataTable label="Fits" columns={fitColumns} bind:ref={table}>
 			<tbody>
 				{#each fits as fit (rowKey(fit))}
 					{@const key = rowKey(fit)}
@@ -183,13 +191,15 @@
 							<div class="under">{fit.variant}</div>
 						</DataTableCell>
 						<DataTableCell>
-							<ProgressResult {fit} />
+							<ProgressResult {fit} note={resultNote(fit, point.learned?.selected)} />
 							{#if resultOf(fit) === 'preview' && hasCurve(fit)}
 								<div class="under under--mark">preview</div>
 							{/if}
 						</DataTableCell>
-						<DataTableCell align="end" mono>{@render share(fit.before)}</DataTableCell>
-						<DataTableCell align="end" mono>{@render share(fit.after)}</DataTableCell>
+						{#if compared}
+							<DataTableCell align="end" mono>{@render share(fit.before)}</DataTableCell>
+							<DataTableCell align="end" mono>{@render share(fit.after)}</DataTableCell>
+						{/if}
 						<DataTableCell align="end" mono>
 							{#if typeof cases === 'number'}
 								{formatCount(cases)}
@@ -206,7 +216,7 @@
 					</DataTableRow>
 					{#if expanded}
 						<tr id="fit-{key}">
-							<td class="fit__detail" colspan={FITS.length}>
+							<td class="fit__detail" colspan={fitColumns.length}>
 								{#each [fitWindows(fit), fitCases(fit)] as line, i (i)}
 									{#if line !== null}<p>{line}</p>{/if}
 								{/each}
