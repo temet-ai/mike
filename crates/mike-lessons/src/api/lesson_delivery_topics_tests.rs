@@ -128,6 +128,11 @@ async fn topic_line_stays_out_beside_a_newer_lesson_with_the_same_rule() -> anyh
     let f = Fixture::shared().await?;
     let server = stub(200, reply(&[(f.lessons[0], 0.9), (f.lessons[1], 0.9)])).await;
     let state = world(&f, &server).await?;
+    assert_eq!(
+        given_for(&state, &f, "name the toggle").await?,
+        (Vec::new(), 0)
+    );
+    topics_answered(&f).await;
     let mut lessons = one_lesson_and_one_topic(&f);
     lessons.repeats = Arc::new(HashMap::from([(
         f.lessons[1],

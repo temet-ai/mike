@@ -11,10 +11,17 @@ const MAX_PENDING: usize = 32;
 #[cfg(test)]
 static FINISHED: tokio::sync::Notify = tokio::sync::Notify::const_new();
 
-static PENDING: LazyLock<Mutex<HashSet<(String, i64)>>> =
-    LazyLock::new(|| Mutex::new(HashSet::new()));
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum About {
+    Lessons,
+    Topics,
+}
 
-struct Pending((String, i64));
+type Key = (String, i64, About);
+
+static PENDING: LazyLock<Mutex<HashSet<Key>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
+
+struct Pending(Key);
 
 impl Drop for Pending {
     fn drop(&mut self) {
@@ -65,7 +72,12 @@ pub(super) fn schedule(
     context_id: i64,
     lessons: &[Candidate<'_>],
 ) {
-    let key = (context.session.to_owned(), context_id);
+    let about = if lessons.iter().all(|lesson| lesson.topic_line) {
+        About::Topics
+    } else {
+        About::Lessons
+    };
+    let key = (context.session.to_owned(), context_id, about);
     {
         let mut pending = PENDING.lock().unwrap_or_else(PoisonError::into_inner);
         if pending.len() >= MAX_PENDING || !pending.insert(key.clone()) {
@@ -136,7 +148,8 @@ pub async fn wait_for(session: &str, context: i64) {
         if !PENDING
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .contains(&(session.to_owned(), context))
+            .iter()
+            .any(|(pending, at, _)| pending == session && *at == context)
         {
             return;
         }

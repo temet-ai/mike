@@ -144,3 +144,42 @@ async fn situation_answer_counts_only_for_its_prompt() -> anyhow::Result<()> {
     assert_eq!(apply(&decider, &second, &lesson).await, [1]);
     Ok(())
 }
+
+#[tokio::test]
+async fn a_pending_question_about_a_topic_does_not_push_out_one_about_a_lesson()
+-> anyhow::Result<()> {
+    let db = rows_tests::shared_db().await?;
+    let persist = db.persist().await?;
+    let server = BlockedModel::start(200, rows_tests::reply(&[(1, 0.9), (2, 0.9)])).await?;
+    let overlay = typed_stub::overlay(&server.base);
+    let decider = Decider::with_mode(&persist, &overlay, POINT, DecisionMode::On);
+    let session = rows_tests::ready_session(&persist).await?;
+    let candidate = |id, topic_line| Candidate {
+        id,
+        kind: "correction",
+        text: "Check the packaged binary",
+        situational: false,
+        topic_line,
+    };
+    let context = Context {
+        session: &session,
+        request_id: 1,
+        text: "start the release",
+        defer: true,
+        ..Context::default()
+    };
+    for (id, topic_line) in [(1, true), (2, false)] {
+        assert!(
+            apply(&decider, &context, &[candidate(id, topic_line)])
+                .await
+                .is_empty()
+        );
+        tokio::time::timeout(Duration::from_secs(10), server.started()).await?;
+    }
+    assert_eq!(server.calls(), 2);
+    server.release();
+    server.release();
+    rows_tests::wait_background(&session).await?;
+    assert_eq!(apply(&decider, &context, &[candidate(2, false)]).await, [2]);
+    Ok(())
+}
