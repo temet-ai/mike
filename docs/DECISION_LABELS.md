@@ -102,7 +102,7 @@ A lesson that was held and went out anyway is judged by the Claude model (`judge
 | `lesson_audience` | none | - | - | about 100 calls a week; its answers are not applied yet | - |
 | `topic_merge` | none | - | - | about 145 calls a week; no table records whether a merge was right | - |
 | `semantic_tag` | `second_answer` | 70 | claude | current | yes |
-| `supply_verdict` | `second_answer` | about 150 | claude | current; 25% of the lessons mike chose | yes |
+| `supply_verdict` | `second_answer` | - | claude | no longer written since 26 Dec 2026; it was 25% of the lessons mike chose | yes |
 | | `hand_verdict` | 0 | operator | current; only when the operator checks an item | yes |
 | `search_grade` | `search_result_used` | 27 | session | current | yes |
 | | `search_used_reference` | 17 | session | current | yes |

@@ -2,7 +2,7 @@
 title: Development
 status: active
 created: 2026-07-08
-updated: 2026-12-23
+updated: 2026-12-26
 summary: Scripts that exist, what the nightly job runs, and house rules for code in mike.
 ---
 
@@ -162,6 +162,31 @@ Database-backed tests need an explicit `MIKE_TEST_ADMIN_URL` pointing at a dispo
 **Test databases wait longer than production.** The URL of a test database gives 60 s for a lock and 120 s for a statement, which replace the pools' 5 s and 5 to 30 s ([`CONFIGURATION.md`](CONFIGURATION.md#storage)). It says so as `options=-c%20lock_timeout%3D60s…`, because `psql` refuses the `options[lock_timeout]=60s` form. A test that checks production's limits connects through `TestDbHandle::url_with_production_limits`.
 
 Test builds hold no migrations. A test that needs them reads the `.sql` files of its own checkout at run time (`store/persistence/migrations_source.rs`), so adding or changing a migration recompiles nothing. Release builds embed them in the binary, and a deploy refuses a binary whose set differs from its source (`scripts/lib/migration-guard.sh`).
+
+### Migration numbers
+
+A migration's number is the digits before the first `_` of its file name. No two migrations may share one, because sqlx refuses to apply either. A new one must be higher than every number on main, because `mike serve` refuses a migration older than one already applied. Either mistake stops the deploy on every machine.
+
+`scripts/check-migration-order [MAIN] [COMMIT]` checks both (default: `origin/main` and `HEAD`). GitHub runs it on each pull request with Rust or SQL changes, and on main after each merge. `scripts/merge-check` runs it against main as it is at that moment. Two pull requests can each pass alone and still bring the same number, as #1071 and #1074 did on 26 December 2026. So when you merge a pull request with a migration by hand, run this just before:
+
+```sh
+git fetch origin && scripts/check-migration-order
+```
+
+When it fails:
+
+| It says | Do this |
+|---|---|
+| `two migrations have the version N` | If main has already renamed one of the two, merge main into your branch. Otherwise rename your own migration to a number above every other |
+| `N sorts below M, the newest migration on main` | Rename your migration to a number above M |
+
+Change the number wherever your change uses it: tests that read the file with `include_str!`, `docs/SCHEMA.md` and `docs/ARCHITECTURE.md`. If main itself holds two migrations with one number, stop the deploys, ask the database which of them is applied (`SELECT version, description FROM _sqlx_migrations ORDER BY version DESC LIMIT 5`), and rename one that is not, in a small pull request of its own. Never rename a migration that is applied anywhere.
+
+### Tests and the mike on this machine
+
+A test never asks the mike that runs on the machine, because its answer changes with that mike's settings and model. In test builds the HTTP clients refuse mike's default inspect address, `127.0.0.1:9989`, and the test fails with "a test asked http://127.0.0.1:9989/…, the default inspect address". Give the code under test the address of a stub. Where nothing should answer, `ProxyConfig::for_tests_without_a_mike()` names an address that nobody listens on. The refusal is in `mike-base/src/http_client.rs`, and `mike-mcp` and `proxy-forward` have their own. A test that calls `reqwest` directly is not covered.
+
+A test that compares a time from the database with one from the machine must take both from the database (`SELECT clock_timestamp()`), because the two clocks can differ by a fraction of a second (#1072).
 
 `TestDb` prepares a template named after the names, sizes and modification times of those files, so only the first test after a change runs the migrations. Handles cloned from that current template open their pools without running migrations again. Historical fixtures from `acquire_at_version` still migrate when `persist()` is called; migration tests can also call the production connection methods directly.
 
