@@ -10,6 +10,7 @@ use tokio_util::task::TaskTracker;
 
 use crate::error::ForwardError;
 use crate::health::ProxyHealth;
+use crate::route::DispatchCtx;
 use crate::upstream::UpstreamClients;
 
 #[derive(Clone)]
@@ -26,6 +27,21 @@ pub struct MitmContext {
     pub(crate) cutover_grace: Duration,
 }
 
+impl MitmContext {
+    pub(crate) fn dispatch_ctx(&self) -> DispatchCtx<'_> {
+        DispatchCtx {
+            health: &self.health,
+            clients: &self.clients,
+            upstream_authority: &self.upstream_authority,
+            intercept_host: &self.intercept_host,
+            direct_target: self.direct_target.as_deref(),
+            max_body_bytes: self.max_body_bytes,
+            tracker: &self.tracker,
+            cutover_grace: self.cutover_grace,
+        }
+    }
+}
+
 pub async fn serve<S>(client: S, ctx: MitmContext) -> Result<(), ForwardError>
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
@@ -39,35 +55,10 @@ where
     };
     let tls = accepted.map_err(|e| ForwardError::TlsAccept(e.to_string()))?;
 
-    let clients = ctx.clients.clone();
-    let health = ctx.health.clone();
-    let upstream_authority = ctx.upstream_authority.clone();
-    let intercept_host = Arc::clone(&ctx.intercept_host);
-    let direct_target = ctx.direct_target.clone();
-    let max_body_bytes = ctx.max_body_bytes;
-    let tracker = ctx.tracker.clone();
-    let cutover_grace = ctx.cutover_grace;
-
     let service = service_fn(move |req| {
-        let clients = clients.clone();
-        let health = health.clone();
-        let upstream_authority = upstream_authority.clone();
-        let intercept_host = Arc::clone(&intercept_host);
-        let direct_target = direct_target.clone();
-        let tracker = tracker.clone();
+        let ctx = ctx.clone();
         async move {
-            let ctx = crate::route::DispatchCtx {
-                health: &health,
-                clients: &clients,
-                upstream_authority: &upstream_authority,
-                intercept_host: &intercept_host,
-                direct_target: direct_target.as_deref(),
-                max_body_bytes,
-                tracker: &tracker,
-                cutover_grace,
-            };
-            let resp = crate::route::dispatch(req, ctx).await;
-            Ok::<_, std::convert::Infallible>(resp)
+            Ok::<_, std::convert::Infallible>(crate::route::dispatch(req, ctx.dispatch_ctx()).await)
         }
     });
 

@@ -15,6 +15,7 @@ use super::tee::Tee;
 use super::{ROUTE_PREFIX, ResponsesState, correlate, headers};
 use crate::extract::headers::{filter_request_headers, filter_response_headers};
 
+const CAPTURE_UNAVAILABLE_HEADER: &str = "x-mike-capture-unavailable";
 const REFUSED_WEBSOCKET: &str = "mike captures Codex Responses traffic over HTTP; the WebSocket transport is refused so Codex falls back to HTTP/SSE";
 
 pub async fn handle(State(state): State<ResponsesState>, request: Request) -> Response {
@@ -22,7 +23,10 @@ pub async fn handle(State(state): State<ResponsesState>, request: Request) -> Re
     let (parts, body) = request.into_parts();
     let (mut record, request_writer, response_writer) = match prepare(&state, &parts).await {
         Ok(prepared) => prepared,
-        Err(error) => return capture_unavailable(&error),
+        Err(error) => {
+            discard(body).await;
+            return capture_unavailable(&error);
+        }
     };
     let request = RequestBody::new(body.into_data_stream().boxed(), request_writer);
     super::record::prepare_identity(&state, &mut record).await;
@@ -49,7 +53,12 @@ pub async fn handle(State(state): State<ResponsesState>, request: Request) -> Re
     });
     outcome
         .await
-        .unwrap_or_else(|error| capture_unavailable(&error.to_string()))
+        .unwrap_or_else(|error| forwarding_lost(&error.to_string()))
+}
+
+async fn discard(body: Body) {
+    let mut unread = body.into_data_stream();
+    while let Some(Ok(_)) = unread.next().await {}
 }
 
 async fn forward_staged(
@@ -91,9 +100,21 @@ async fn forward_staged(
 
 fn capture_unavailable(error: &str) -> Response {
     tracing::error!(error, "Codex request could not enter capture");
-    plain(
+    let mut response = plain(
         StatusCode::SERVICE_UNAVAILABLE,
         &format!("Codex capture unavailable: {error}"),
+    );
+    response
+        .headers_mut()
+        .insert(CAPTURE_UNAVAILABLE_HEADER, HeaderValue::from_static("1"));
+    response
+}
+
+fn forwarding_lost(error: &str) -> Response {
+    tracing::error!(error, "Codex request was lost while it was forwarded");
+    plain(
+        StatusCode::SERVICE_UNAVAILABLE,
+        &format!("Codex forwarding stopped: {error}"),
     )
 }
 

@@ -1,4 +1,5 @@
 use super::*;
+use crate::doctor::observe_features::routes_codex;
 
 fn warning(observed: &Observed, id: &str) -> anyhow::Result<Check> {
     let checks = evaluate(observed);
@@ -51,11 +52,38 @@ fn codex_proxy_does_not_require_legacy_hooks() -> anyhow::Result<()> {
     let checks = evaluate(&observed);
     assert_eq!(check(&checks, "codex_proxy")?.status, Status::Ok);
     observed.features.codex.on_path = true;
+    observed.features.codex.routed = true;
     let checks = evaluate(&observed);
     let proxy = check(&checks, "codex_proxy")?;
     assert_eq!(proxy.status, Status::Ok);
     assert!(proxy.detail.contains("Hooks are not required"));
     Ok(())
+}
+
+#[test]
+fn codex_proxy_warns_when_codex_is_installed_but_not_routed() -> anyhow::Result<()> {
+    let mut observed = healthy();
+    observed.features.codex.on_path = true;
+    let proxy = warning(&observed, "codex_proxy")?;
+    assert!(proxy.detail.contains("not routed through mike"));
+    assert!(proxy.fix.is_some_and(|fix| fix.contains("--route")));
+    Ok(())
+}
+
+#[test]
+fn only_a_top_level_mike_address_on_this_machine_routes_codex() {
+    assert!(routes_codex(
+        "openai_base_url = \"http://127.0.0.1:9987/codex\"\n[a]\nb = 1"
+    ));
+    for other in [
+        "",
+        "openai_base_url = \"https://api.openai.com/v1\"",
+        "openai_base_url = \"http://10.0.0.7:9987/codex\"",
+        "[profiles.a]\nopenai_base_url = \"http://127.0.0.1:9987/codex\"",
+        "[broken",
+    ] {
+        assert!(!routes_codex(other), "{other}");
+    }
 }
 
 #[test]

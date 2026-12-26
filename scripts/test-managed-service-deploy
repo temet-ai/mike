@@ -243,6 +243,7 @@ cutover_case() {
         verify_live_build_sha() { :; }; refresh_mike_cli() { :; }
         managed_service_log() { echo "$d/no-log"; }
         sync_service_sidecar() { echo "sidecar synced"; }
+        route_codex_through_sidecar() { echo "Codex routed, sidecar in place: $(grep -c '^sidecar synced$' "$d/out")"; }
         managed_service_restart() { echo $(( $(cat "$d/restarts") + 1 )) >"$d/restarts"; }
         health_boot_generation() {
             case "$(cat "$d/restarts")" in 0) echo old ;; 1) echo "$after_first" ;; *) echo "$after_second" ;; esac
@@ -257,6 +258,7 @@ eq "a new process answering is a successful cutover" "0" "$(cat "$d/rc")"
 eq "after a cutover the service runs the staged binary" "staged" "$(cat "$d/bin/mike")"
 eq "after a cutover the record holds the staged binary" "staged" "$(cat "$d/deployed" 2>/dev/null)"
 eq "the sidecar is looked at only after the proxy is healthy" "1" "$(grep -c 'sidecar synced' "$d/out")"
+eq "Codex is routed once the sidecar is in place" "1" "$(grep -c 'Codex routed, sidecar in place: 1' "$d/out")"
 d="$(cutover_case old rolled-back)"
 eq "a build that never answers fails the deploy" "1" "$(cat "$d/rc")"
 eq "a failed cutover puts the previous binary back" "previous" "$(cat "$d/bin/mike")"

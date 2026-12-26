@@ -18,9 +18,25 @@ Capture has no new automatic expiry or storage quota. Repeated content is refere
 
 ## Connect Codex
 
-Before you start, [verify that your mike build supports Codex](install.md#choose-your-client-first). Do not follow the alpha.5 package instructions. Install and sign in to the Codex CLI. Start mike with a reachable PostgreSQL database; the managed launcher needs a durable launch record and will refuse memory-only trial storage. Choose a [terminal backend](sessions.md#choose-a-terminal-first). You do not need to register Claude Code, enable its sidecar, or turn on a Codex capture switch.
+Before you start, [verify that your mike build supports Codex](install.md#choose-your-client-first). Do not follow the alpha.5 package instructions. Install and sign in to the Codex CLI. Start mike with a reachable PostgreSQL database; the managed launcher needs a durable launch record and will refuse memory-only trial storage. Choose a [terminal backend](sessions.md#choose-a-terminal-first). You do not need to register Claude Code or turn on a Codex capture switch.
 
-Open a fresh Codex terminal through mike:
+Route Codex through mike once, from a mike source checkout with mike running:
+
+```sh
+scripts/codex-hooks/install --codex-home ~/.codex --proxy-only --route
+```
+
+This adds one line to `~/.codex/config.toml`, `openai_base_url = "http://127.0.0.1:9987/codex"`.
+It also adds mike's MCP server when Codex doesn't have it, and removes hooks an older mike installed.
+From then on, start Codex as you always do: `codex`, `codex exec` in a script or service, or the
+desktop app. Restart any Codex that is already open. If you have set another address there, the
+installer keeps it and says so.
+
+The address is mike's sidecar. While mike is down, it sends Codex's requests straight to OpenAI, so
+Codex keeps working and those requests are not captured. To undo the change, run the installer with
+`--unroute` in place of `--proxy-only --route`.
+
+You can also open a Codex terminal through mike:
 
 ```sh
 mike spawn open /path/to/project --runtime codex
@@ -41,12 +57,8 @@ thread to that same ID when model traffic arrives. Opening a terminal does not c
 initial prompt was answered. Codex has no Claude Remote Control channel, so the
 launcher does not wait for one.
 
-If you start Codex from your own Zsh shell, source `scripts/shell/cdx.zsh` and use
-`cdx` to keep your normal Codex settings. The separate `cx` shortcut bypasses
-approval and sandbox safeguards. If the Mike health check fails, the wrapper prints
-`UNCAPTURED` and starts plain Codex without adding Mike’s proxy URL. If you need
-capture, stop and check Mike before sending the real task. Then [verify the prompt
-and reply in Sessions](#check-capture).
+If you need capture, check it before sending the real task: [verify the prompt and reply in
+Sessions](#check-capture).
 
 Capture and session identity do not require hook installation or hook trust.
 Unrelated hooks and native Codex approval settings remain yours. The proxy is the
@@ -75,7 +87,7 @@ Codex versions without native queue support still receive mail on an eligible re
 
 ## Check capture
 
-Run `mike doctor` to check that mike is available. In the launched Codex session, send a harmless prompt, such as `Reply with CAPTURE OK without reading any files`. Open <http://localhost:9990>, find the session under **Sessions**, and open its capture list. Verify the prompt and reply there, including the exchange’s completion status. A launch ID or a successful Codex reply alone is not evidence that the exchange was saved.
+Run `mike doctor` to check that mike is available and Codex is routed through it. In a Codex session, send a harmless prompt, such as `Reply with CAPTURE OK without reading any files`. Open <http://localhost:9990>, find the session under **Sessions**, and open its capture list. Verify the prompt and reply there, including the exchange’s completion status. A launch ID or a successful Codex reply alone is not evidence that the exchange was saved.
 
 If you're checking capture across machines, use **Sessions** on a Mike instance
 connected to the same capture database. By default, Ask Kit questions that name
@@ -98,7 +110,8 @@ is not visible through this route.
 
 | What you see | What to do |
 |---|---|
-| The launched session has no captures | Check that mike is running and that the session uses Mike's proxy URL, then send a prompt. |
+| The session has no captures | Check that mike is running and that `~/.codex/config.toml` sets `openai_base_url` to `http://127.0.0.1:9987/codex`. Restart Codex, then send a prompt. |
+| Codex cannot connect to `127.0.0.1:9987` | The sidecar is not running. Start mike, or run the installer with `--unroute` to use Codex without it. |
 | Mail cannot resolve the Codex thread to a Mike session | Check that model traffic goes through Mike and that captures appear. After updating Mike MCP, reconnect that server or start a new session. |
 | A body is marked interrupted | The connection ended before the complete body arrived; the received bytes are retained. |
 | A body downloads instead of displaying text | It contains binary or encoded data; the download preserves it. |

@@ -1,3 +1,4 @@
+mod codex_lane;
 #[path = "../common/mod.rs"]
 mod common;
 mod harness;

@@ -123,6 +123,9 @@
 #     and only after the proxy is healthy. It is the failover layer that covers the proxy's
 #     restart, and a restart of it breaks every stream open through it. The web UI on :9990 is
 #     the service's own.
+#
+# Once the sidecar is up, every deploy also points ~/.codex/config.toml at it, so that Codex
+# sessions reach mike however they are started (scripts/lib/codex-route.sh).
 
 set -euo pipefail
 
@@ -306,6 +309,8 @@ SMOKE_LOG="${DEPLOY_DIR}/smoke.log"
 # shellcheck source=lib/proxy-runtime.sh
 source "${SCRIPT_DIR}/lib/proxy-runtime.sh"
 source "${SCRIPT_DIR}/lib/stack-units.sh"
+# shellcheck source=lib/codex-route.sh
+source "${SCRIPT_DIR}/lib/codex-route.sh"
 USE_UNITS=false
 if stack_units_enabled; then
     USE_UNITS=true
@@ -737,6 +742,7 @@ if [[ "${DRY_RUN}" == "false" && "${FORCE}" == "false" && -x "${LIVE_BIN}" ]] \
         ensure_stack_units_running
     fi
     refresh_mike_cli || true
+    route_codex_through_sidecar "${SCRIPT_DIR}/codex-hooks/install"
     exit 0
 fi
 
@@ -906,6 +912,7 @@ if wait_healthy "${INSPECT_ADDR}" "${NEW_PID}" "new proxy"; then
         ensure_stack_units_running
     fi
     refresh_mike_cli || true
+    route_codex_through_sidecar "${SCRIPT_DIR}/codex-hooks/install"
     printf '%s\n' "${HEAD_SHA}" >"${DEPLOY_DIR}/mike.deployed.commit"
     printf '%s\n' "${BUILD_PROFILE}" >"${DEPLOY_DIR}/mike.deployed.profile"
     # Healthy and on the right commit is not yet "this machine is up on it": wait for the new

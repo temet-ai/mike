@@ -1,4 +1,5 @@
 use std::ffi::OsStr;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use super::observed::{
@@ -45,7 +46,26 @@ fn worker_provider(models: &ModelFacts) -> WorkerProviderFacts {
 fn codex(models: &ModelFacts) -> CodexFacts {
     CodexFacts {
         on_path: models.codex_on_path,
+        routed: codex_config().is_some_and(|config| routes_codex(&config)),
     }
+}
+
+fn codex_config() -> Option<String> {
+    let home = std::env::var_os("CODEX_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".codex")))?;
+    std::fs::read_to_string(home.join("config.toml")).ok()
+}
+
+pub(super) fn routes_codex(config: &str) -> bool {
+    let base_url = config
+        .parse::<toml::Table>()
+        .ok()
+        .and_then(|table| reqwest::Url::parse(table.get("openai_base_url")?.as_str()?).ok());
+    base_url.is_some_and(|url| {
+        matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"))
+            && (url.path() == "/codex" || url.path().starts_with("/codex/"))
+    })
 }
 
 async fn toggle_enabled(config: &ProxyConfig, key: &str) -> bool {

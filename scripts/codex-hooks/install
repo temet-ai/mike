@@ -4,6 +4,10 @@
 --proxy-only prepares MCP and removes Mike-owned hooks and the legacy exporter.
 Without it, install the legacy lifecycle/mail hooks, subject to Codex's trust review.
 Unrelated hooks and settings are preserved; complete capture belongs to the proxy.
+
+--route sends every Codex session of this home through Mike's sidecar: it writes the
+top-level key openai_base_url in config.toml, once the sidecar answers for Codex.
+It includes --proxy-only. --unroute removes that key again and changes nothing else.
 """
 import argparse
 import fcntl
@@ -15,6 +19,8 @@ import shutil
 import socket
 import sys
 import tomllib
+from urllib.parse import urlsplit
+import urllib.request
 
 
 EVENTS = ("SessionStart", "SessionEnd", "UserPromptSubmit", "PostToolUse", "Stop",
@@ -38,10 +44,93 @@ def setting(text, section, key, value):
     return text[:start] + block + text[end:]
 
 
+ROUTE_KEY = "openai_base_url"
+
+
+def is_mike_route(url):
+    """Whether a base URL is Mike's Codex route on this machine."""
+    try:
+        parts = urlsplit(url)
+    except (AttributeError, TypeError, ValueError):
+        return False
+    return (parts.scheme == "http" and parts.hostname in ("127.0.0.1", "localhost", "::1")
+            and (parts.path == "/codex" or parts.path.startswith("/codex/")))
+
+
+def sidecar_has_codex_lane(sidecar):
+    # A proxy from the environment would answer for the sidecar, or be the sidecar.
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(sidecar + "/codex/route-health", timeout=2) as answer:
+            return json.load(answer).get("lane") == "codex"
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def edit_route(config, expected, pattern, replacement):
+    """Replace the one match of pattern that changes the top-level key and nothing else."""
+    for match in re.finditer(pattern, config):
+        edited = config[:match.start()] + replacement + config[match.end():]
+        try:
+            if tomllib.loads(edited) == expected:
+                return edited
+        except tomllib.TOMLDecodeError:
+            pass
+    raise ValueError(f"cannot find the line that sets {ROUTE_KEY} in config.toml; change it by hand.")
+
+
+def routed(config, sidecar):
+    """config.toml with the route, what was done, and whether Codex goes through the sidecar."""
+    wanted = sidecar.rstrip("/") + "/codex"
+    parsed = tomllib.loads(config)
+    current = parsed.get(ROUTE_KEY)
+    if current == wanted:
+        return config, f"Codex already goes through Mike: {ROUTE_KEY} is {wanted}.", True
+    if current is not None and not is_mike_route(current):
+        return config, f"kept {ROUTE_KEY} = {json.dumps(current)}; Codex does not go through Mike.", True
+    if not sidecar_has_codex_lane(sidecar.rstrip("/")):
+        return config, (f"Codex is not routed through Mike: the sidecar at {sidecar} does not "
+                        "answer for Codex. Update and start Mike, then run this again."), False
+    expected = {**parsed, ROUTE_KEY: wanted}
+    if current is None:
+        # The first line of the file is above every table, whatever the file holds.
+        config = f"{ROUTE_KEY} = {json.dumps(wanted)}\n" + config
+        if tomllib.loads(config) != expected:
+            raise ValueError(f"cannot add {ROUTE_KEY} to config.toml; add it by hand.")
+    else:
+        value = r"""(?m)(?<==)[ \t]*(?:"[^"\n]*"|'[^'\n]*')"""
+        config = edit_route(config, expected, value, " " + json.dumps(wanted))
+    return config, f"Codex now goes through Mike: {ROUTE_KEY} is {wanted}.", True
+
+
+def unroute(codex_home, print_only):
+    path = codex_home / "config.toml"
+    config = path.read_text() if path.exists() else ""
+    parsed = tomllib.loads(config)
+    current = parsed.pop(ROUTE_KEY, None)
+    if current is None:
+        notice = f"nothing to remove: {ROUTE_KEY} is not set."
+    elif not is_mike_route(current):
+        notice = f"kept {ROUTE_KEY} = {json.dumps(current)}; it is not Mike's."
+    else:
+        line = r"(?m)^[ \t]*[\"']?" + ROUTE_KEY + r"[\"']?[ \t]*=.*(?:\n|\Z)"
+        config = edit_route(config, parsed, line, "")
+        notice = f"Codex no longer goes through Mike: removed {ROUTE_KEY}."
+        if not print_only:
+            write_changed(path, config)
+    if print_only:
+        print(config)
+    print(f"install: {notice}", file=sys.stderr)
+
+
 def write_changed(path, text):
+    path = path.resolve()  # A config kept elsewhere behind a link stays there.
     if path.exists() and path.read_text() == text:
         return False
     temporary = path.with_name(path.name + ".mike-tmp")
+    temporary.touch(mode=0o600)
+    if path.exists():
+        shutil.copymode(path, temporary)
     temporary.write_text(text)
     temporary.replace(path)
     return True
@@ -109,18 +198,28 @@ def main():
     parser.add_argument("--require-mcp", action="store_true")
     parser.add_argument("--proxy-only", action="store_true",
                         help="prepare MCP and remove Mike-owned hooks; capture uses the proxy")
+    route = parser.add_mutually_exclusive_group()
+    route.add_argument("--route", action="store_true",
+                       help="send every Codex session through Mike's sidecar; includes --proxy-only")
+    route.add_argument("--unroute", action="store_true",
+                       help="only remove the route that --route wrote")
+    parser.add_argument("--sidecar", default="http://127.0.0.1:9987",
+                        help="address of Mike's sidecar for --route (default %(default)s)")
     output = parser.add_mutually_exclusive_group()
     output.add_argument("--print", action="store_true", dest="print_only")
     output.add_argument("--report-json", action="store_true")
     args = parser.parse_args()
+    args.proxy_only |= args.route
     codex_home = args.codex_home.expanduser().resolve()
+    run = (lambda: unroute(codex_home, args.print_only)) if args.unroute else (
+        lambda: install(args, codex_home))
     if args.print_only:
-        install(args, codex_home)
+        run()
         return
     codex_home.mkdir(parents=True, exist_ok=True, mode=0o700)
     with (codex_home / ".mike-setup.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        install(args, codex_home)
+        run()
 
 
 def install(args, codex_home):
@@ -178,6 +277,9 @@ def install(args, codex_home):
                 raise ValueError("mike-mcp is missing; install it before spawning an integrated Codex session.")
             print("install: mike-mcp is missing; install it before receiving mail through Codex tools.",
                   file=sys.stderr)
+    route_notice, route_ok = "", True
+    if args.route:
+        config, route_notice, route_ok = routed(config, args.sidecar)
     # Validate before writing either file. Existing user telemetry remains untouched.
     installed = tomllib.loads(config)
     rendered = json.dumps(doc, indent=2) + "\n"
@@ -198,6 +300,10 @@ def install(args, codex_home):
                           "mike_otel_exporter": uses_mike_exporter(installed, args.mike_url)}))
     elif notice:
         print(notice, file=sys.stderr)
+    if not route_ok:
+        raise ValueError(route_notice)
+    if route_notice:
+        print(f"install: {route_notice}", file=sys.stderr)
 
 
 if __name__ == "__main__":

@@ -220,14 +220,37 @@ deploy_stack_binary() {
   }
 }
 
+# The sidecar is the installed mike too (`mike forward serve`), so it keeps running the old build
+# until its unit restarts. A restart breaks every answer streaming through it, so that happens only
+# when the sidecar's own code changed since the commit recorded at its last restart.
+sync_sidecar() {
+  usable_unit mike-forward.service || return 0
+  local record="${XDG_STATE_HOME:-$HOME/.local/state}/mike/sidecar.commit" base=""
+  [ -f "$record" ] && base="$(cat "$record")"
+  if [ -n "$base" ] && git -C "$REPO" diff --quiet "$base" "$sha" -- \
+      crates/proxy-forward crates/mike-setup/src/forward.rs Cargo.lock 2>/dev/null; then
+    echo "==> The sidecar's code has not changed since ${base:0:9}; leaving it running"
+  else
+    restart_unit mike-forward.service
+  fi
+  mkdir -p "$(dirname "$record")"
+  printf '%s\n' "$sha" > "$record"
+}
+
 if [ "$restart" = 1 ]; then
   if usable_unit mike.service; then
     restart_unit mike.service
+    sync_sidecar
   elif usable_unit mike-stack-proxy.service; then
     deploy_stack_binary
     restart_unit mike-stack-proxy.service
   else
     echo "==> No mike.service or mike-stack-proxy here; restart mike yourself to run $short"
+  fi
+  if [ -f "$work/tools/scripts/lib/codex-route.sh" ]; then
+    # shellcheck source=lib/codex-route.sh
+    source "$work/tools/scripts/lib/codex-route.sh"
+    route_codex_through_sidecar "$work/tools/scripts/codex-hooks/install"
   fi
 fi
 echo "deploy-release-build: $("$mike_bin" --version)"

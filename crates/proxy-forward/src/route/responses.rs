@@ -12,25 +12,28 @@ pub(super) fn empty_body() -> ResponseBody {
 }
 
 pub(super) fn payload_too_large(max_body_bytes: usize) -> Response<ResponseBody> {
-    let body = Full::new(Bytes::from(format!(
-        "request body exceeds the maximum buffered size of {max_body_bytes} bytes"
-    )))
-    .map_err(|never: std::convert::Infallible| match never {})
-    .boxed();
-    Response::builder()
-        .status(StatusCode::PAYLOAD_TOO_LARGE)
-        .header(http::header::CONTENT_TYPE, "text/plain")
-        .body(body)
-        .unwrap_or_else(|_| Response::new(empty_body()))
+    with_body(
+        StatusCode::PAYLOAD_TOO_LARGE,
+        "text/plain",
+        format!("request body exceeds the maximum buffered size of {max_body_bytes} bytes"),
+    )
 }
 
 pub(super) fn bad_gateway(msg: &str) -> Response<ResponseBody> {
-    let body = Full::new(Bytes::from(msg.to_string()))
+    with_body(StatusCode::BAD_GATEWAY, "text/plain", msg.to_string())
+}
+
+pub(super) fn with_body(
+    status: StatusCode,
+    content_type: &'static str,
+    text: impl Into<Bytes>,
+) -> Response<ResponseBody> {
+    let body = Full::new(text.into())
         .map_err(|never: std::convert::Infallible| match never {})
         .boxed();
     Response::builder()
-        .status(StatusCode::BAD_GATEWAY)
-        .header(http::header::CONTENT_TYPE, "text/plain")
+        .status(status)
+        .header(http::header::CONTENT_TYPE, content_type)
         .body(body)
         .unwrap_or_else(|_| Response::new(empty_body()))
 }

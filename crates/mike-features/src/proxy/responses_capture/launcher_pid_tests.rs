@@ -84,6 +84,12 @@ async fn launcher_pid_invalid_or_beside_a_launch_is_refused() -> anyhow::Result<
             StatusCode::SERVICE_UNAVAILABLE,
             "{path} must not be relayed"
         );
+        assert!(
+            response
+                .headers()
+                .contains_key("x-mike-capture-unavailable"),
+            "{path} must say that nothing was sent"
+        );
     }
     Ok(())
 }
