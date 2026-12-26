@@ -8,6 +8,10 @@ const WRAPPERS: &[&str] = &[
     "env", "command", "exec", "nohup", "time", "builtin", "sudo", "nice",
 ];
 
+const LEADING_KEYWORDS: &[&str] = &["do", "then", "else", "elif", "{", "!"];
+const BLOCK_STARTS: &[&str] = &["if", "while", "until", "for", "select", "case"];
+const BLOCK_ENDS: &[&str] = &["fi", "done", "esac"];
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Dir {
     Said(String),
@@ -21,6 +25,17 @@ pub struct GitCall {
     pub subcommand: String,
 }
 
+impl Dir {
+    fn if_still(self, earlier: &Self) -> Self {
+        if self == *earlier {
+            self
+        } else {
+            Self::Unknown
+        }
+    }
+}
+
+#[derive(Clone)]
 struct Folders {
     here: Dir,
     before: Dir,
@@ -72,14 +87,69 @@ impl Folders {
     }
 }
 
+struct Shell {
+    folders: Folders,
+    outside_parentheses: Vec<Folders>,
+    before_blocks: Vec<Folders>,
+}
+
+impl Shell {
+    fn past_keywords<'a>(&mut self, words: &'a [String]) -> &'a [String] {
+        let mut rest = words;
+        while let Some((word, tail)) = rest.split_first() {
+            let word = word.as_str();
+            if BLOCK_STARTS.contains(&word) {
+                self.before_blocks.push(self.folders.clone());
+            } else if BLOCK_ENDS.contains(&word) {
+                self.forget_folders_a_block_may_have_changed();
+            } else if !LEADING_KEYWORDS.contains(&word) {
+                break;
+            }
+            rest = if matches!(word, "for" | "select" | "case") {
+                &[]
+            } else {
+                tail
+            };
+        }
+        rest
+    }
+
+    fn forget_folders_a_block_may_have_changed(&mut self) {
+        let Some(earlier) = self.before_blocks.pop() else {
+            return;
+        };
+        let Folders { here, before, .. } = self.folders.clone();
+        self.folders.here = here.if_still(&earlier.here);
+        self.folders.before = before.if_still(&earlier.before);
+    }
+
+    fn close_parenthesis(&mut self) {
+        if let Some(outside) = self.outside_parentheses.pop() {
+            self.folders = outside;
+        }
+    }
+
+    fn git_call(&mut self, words: &[String]) -> Option<GitCall> {
+        let (first, rest) = past_prefixes(self.past_keywords(words)).split_first()?;
+        if self.folders.follow(first, rest) || !is_git(first) {
+            return None;
+        }
+        git_call(&self.folders.here, rest)
+    }
+}
+
 pub fn git_calls(command: &str, cwd: Option<&str>) -> Vec<GitCall> {
-    let mut folders = Folders::starting_in(cwd);
+    let mut shell = Shell {
+        folders: Folders::starting_in(cwd),
+        outside_parentheses: Vec::new(),
+        before_blocks: Vec::new(),
+    };
     let mut calls = Vec::new();
-    for words in simple_commands(&without_heredoc_bodies(command)) {
-        match past_prefixes(&words).split_first() {
-            Some((first, rest)) if folders.follow(first, rest) => {}
-            Some((first, rest)) if is_git(first) => calls.extend(git_call(&folders.here, rest)),
-            _ => {}
+    for part in parts(&without_heredoc_bodies(command)) {
+        match part {
+            Part::Command(words) => calls.extend(shell.git_call(&words)),
+            Part::Open => shell.outside_parentheses.push(shell.folders.clone()),
+            Part::Close => shell.close_parenthesis(),
         }
     }
     calls
@@ -205,9 +275,15 @@ fn without_heredoc_bodies(command: &str) -> String {
     kept.join("\n")
 }
 
+enum Part {
+    Command(Vec<String>),
+    Open,
+    Close,
+}
+
 #[derive(Default)]
 struct Splitter {
-    commands: Vec<Vec<String>>,
+    parts: Vec<Part>,
     words: Vec<String>,
     word: String,
     in_word: bool,
@@ -229,8 +305,14 @@ impl Splitter {
     fn end_command(&mut self) {
         self.end_word();
         if !self.words.is_empty() {
-            self.commands.push(std::mem::take(&mut self.words));
+            let words = std::mem::take(&mut self.words);
+            self.parts.push(Part::Command(words));
         }
+    }
+
+    fn parenthesis(&mut self, part: Part) {
+        self.end_command();
+        self.parts.push(part);
     }
 
     fn quoted(&mut self, chars: &mut Chars<'_>, close: char) {
@@ -256,20 +338,22 @@ impl Splitter {
     }
 }
 
-fn simple_commands(text: &str) -> Vec<Vec<String>> {
+fn parts(text: &str) -> Vec<Part> {
     let mut split = Splitter::default();
     let mut chars = text.chars();
     while let Some(c) = chars.next() {
         match c {
             '\'' | '"' => split.quoted(&mut chars, c),
             '\\' => split.escaped(&mut chars),
-            ';' | '&' | '|' | '\n' | '(' | ')' => split.end_command(),
+            ';' | '&' | '|' | '\n' => split.end_command(),
+            '(' => split.parenthesis(Part::Open),
+            ')' => split.parenthesis(Part::Close),
             c if c.is_whitespace() => split.end_word(),
             c => split.push(c),
         }
     }
     split.end_command();
-    split.commands
+    split.parts
 }
 
 #[cfg(test)]

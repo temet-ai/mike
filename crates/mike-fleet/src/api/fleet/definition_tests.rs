@@ -442,5 +442,15 @@ fn the_digest_of_a_twelve_task_fleet_is_under_600_tokens() -> anyhow::Result<()>
     };
     assert_eq!(waits("T1"), Some(json!([wait("armed")])));
     assert_eq!(waits("T2"), None);
+
+    for seat in &mut status.seats {
+        seat.closed = true;
+    }
+    let digest = digest_view(&status, SlotQueue::default());
+    let rows = digest["tasks"].as_array().cloned().unwrap_or_default();
+    assert!(
+        rows.iter().all(|row| row.get("waits").is_none()),
+        "a closed seat waits for nothing"
+    );
     Ok(())
 }

@@ -141,7 +141,7 @@ fn open_waits<'a>(status: &'a FleetStatus, seat: Option<&str>) -> Vec<&'a SeatWa
     status
         .seats
         .iter()
-        .filter(|row| seat == Some(row.seat.as_str()))
+        .filter(|row| !row.closed && seat == Some(row.seat.as_str()))
         .flat_map(|row| row.waits.iter().filter(|wait| wait.is_open()))
         .collect()
 }

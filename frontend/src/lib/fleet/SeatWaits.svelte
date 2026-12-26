@@ -27,17 +27,22 @@
 	{#each waits as wait (wait.condition)}
 		<li class="sw-wait" data-state={wait.state}>
 			<p class="sw-for">
-				{#if wait.kind === 'time'}{@render clock(wait.not_before)}{:else}{wait.waits_for}{/if}
+				{wait.waits_for}
 			</p>
 			<dl class="sw-facts">
-				{#if wait.state === 'armed'}
-					<dt>deadline</dt>
-					<dd>
-						{#if wait.deadline}{@render clock(wait.deadline)}{:else}none{/if}
-					</dd>
-				{:else}
+				{#if wait.kind === 'time'}
+					<dt>at</dt>
+					<dd>{@render clock(wait.not_before)}</dd>
+				{/if}
+				{#if wait.state !== 'armed'}
 					<dt>ended</dt>
 					<dd>{ENDS[wait.state]}</dd>
+				{:else if wait.deadline}
+					<dt>deadline</dt>
+					<dd>{@render clock(wait.deadline)}</dd>
+				{:else if wait.kind !== 'time'}
+					<dt>deadline</dt>
+					<dd>none</dd>
 				{/if}
 				{#if wait.last_verdict}
 					<dt>last answer</dt>
