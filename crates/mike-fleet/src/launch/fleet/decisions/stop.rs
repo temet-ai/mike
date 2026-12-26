@@ -248,7 +248,9 @@ pub fn still_open(facts: &StopFacts, since: DateTime<Utc>) -> Option<String> {
     match code_step(facts, &StopRequest::default()) {
         Step::Settled(Decision::PushBack, reason) => Some(reason),
         Step::Ask if facts.last_report_at.is_none_or(|at| at < since) => {
-            let since = facts.last_report_at.map_or("yet", |_| "since you started it");
+            let since = facts
+                .last_report_at
+                .map_or("yet", |_| "since you started it");
             Some(format!("task {} has no report {since}", facts.task))
         }
         _ => None,
