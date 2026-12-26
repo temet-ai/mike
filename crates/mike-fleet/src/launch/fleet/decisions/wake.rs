@@ -240,7 +240,7 @@ pub async fn counts_document(persist: &PersistHandle, fleet_id: i64) -> Value {
             .insert(row.applied, row.count);
     }
     json!({
-        "basis": "wake checks answered by Jev, per seat: `held` waited for the seat's next turn, `sent` woke the seat; mail from the operator or the system, replies to the seat's own messages and mail from the fleet's control seats are never held and are not counted",
+        "basis": "wake checks answered by the decision model, per seat: `held` waited for the seat's next turn, `sent` woke the seat; mail from the operator or the system, replies to the seat's own messages and mail from the fleet's control seats are never held and are not counted",
         "by_seat": seats,
     })
 }

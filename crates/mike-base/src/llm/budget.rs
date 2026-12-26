@@ -16,7 +16,6 @@ pub struct RoleSharePcts {
     pub lesson_proposer: u32,
     pub eval: u32,
     pub other: u32,
-    pub decision: u32,
     pub side_call: u32,
 }
 
@@ -30,7 +29,6 @@ impl RoleShares {
         pct[LlmRole::LessonProposer.slot()] = p.lesson_proposer;
         pct[LlmRole::Eval.slot()] = p.eval;
         pct[LlmRole::Unattributed.slot()] = p.other;
-        pct[LlmRole::Decision.slot()] = p.decision;
         pct[LlmRole::SideCall.slot()] = p.side_call;
         Self { pct }
     }
@@ -71,7 +69,6 @@ impl Default for RoleShares {
             lesson_proposer: 10,
             eval: 0,
             other: 5,
-            decision: 5,
             side_call: 5,
         })
     }
@@ -196,7 +193,7 @@ mod tests {
         assert_eq!(shares.pct(LlmRole::LessonProposer), 10);
         assert_eq!(shares.pct(LlmRole::Eval), 0);
         assert_eq!(shares.pct(LlmRole::Unattributed), 5);
-        assert_eq!(shares.pct(LlmRole::Decision), 5);
+        assert_eq!(shares.pct(LlmRole::Decision), 0);
         assert_eq!(shares.pct(LlmRole::SideCall), 5);
     }
 
@@ -204,20 +201,19 @@ mod tests {
     fn eval_role_inside_its_share_is_not_refused_when_pool_is_gone() {
         let shares = RoleShares::default()
             .with_pct(LlmRole::Eval, 10)
-            .with_pct(LlmRole::Unattributed, 5)
-            .with_pct(LlmRole::Decision, 0);
+            .with_pct(LlmRole::Unattributed, 5);
         let mut full = counts(25, 20, 25, 5, 0);
         full[LlmRole::Unattributed.index()] = 15;
         assert_eq!(calls_available(100, &shares, &full, LlmRole::Eval), 10);
     }
 
     #[test]
-    fn default_guarantees_leave_ten_percent_shared() {
+    fn default_guarantees_leave_fifteen_percent_shared() {
         let shares = RoleShares::default();
         let guaranteed: u32 = LlmRole::ALL.iter().map(|r| shares.pct(*r)).sum();
-        assert_eq!(guaranteed, 90);
-        for (ceiling, expected) in [(0.70, 0.245), (5.00, 1.75)] {
-            let reach = shares.guaranteed_usd(LlmRole::Steerer, ceiling) + ceiling * 0.10;
+        assert_eq!(guaranteed, 85);
+        for (ceiling, expected) in [(0.70, 0.28), (5.00, 2.00)] {
+            let reach = shares.guaranteed_usd(LlmRole::Steerer, ceiling) + ceiling * 0.15;
             assert!((reach - expected).abs() < 1e-9, "{ceiling}: {reach}");
         }
         assert!((shares.guaranteed_usd(LlmRole::Eval, 5.0)).abs() < 1e-12);
@@ -240,7 +236,6 @@ mod tests {
             lesson_proposer: 0,
             eval: 0,
             other: 0,
-            decision: 0,
             side_call: 0,
         });
         for limit in [1, 7, 12, 30, 100, 600, 100_000] {
@@ -262,7 +257,6 @@ mod tests {
             lesson_proposer: 0,
             eval: 0,
             other: 0,
-            decision: 0,
             side_call: 0,
         });
         let sum: u32 = LlmRole::ALL
@@ -283,7 +277,6 @@ mod tests {
             lesson_proposer: 0,
             eval: 0,
             other: 0,
-            decision: 0,
             side_call: 0,
         });
         let full = counts(50, 30, 0, 0, 0);
@@ -304,7 +297,6 @@ mod tests {
             lesson_proposer: 0,
             eval: 0,
             other: 0,
-            decision: 0,
             side_call: 0,
         });
         let steerer_saturated = counts(25, 0, 0, 0, 0);
@@ -333,7 +325,6 @@ mod tests {
             lesson_proposer: 0,
             eval: 0,
             other: 0,
-            decision: 0,
             side_call: 0,
         });
         assert_eq!(
@@ -348,7 +339,6 @@ mod tests {
             lesson_proposer: 0,
             eval: 0,
             other: 0,
-            decision: 0,
             side_call: 0,
         });
         assert_eq!(
@@ -375,7 +365,6 @@ mod tests {
             lesson_proposer: 0,
             eval: 0,
             other: 0,
-            decision: 0,
             side_call: 0,
         });
         let mut spent = RoleSpend::default();
@@ -403,7 +392,6 @@ mod tests {
             lesson_proposer: 0,
             eval: 0,
             other: 0,
-            decision: 0,
             side_call: 0,
         });
         let mut spent = RoleSpend::default();

@@ -22,7 +22,6 @@ const UNKNOWN: &str = "unknown";
 const WRITES_AT: f64 = 0.7;
 const PICK_AT: f64 = 0.6;
 const COMMAND_CHARS: usize = 300;
-const THIS_CALL_REFUSED: [u16; 3] = [400, 413, 422];
 const REUSE_FOR: Duration = Duration::from_secs(5 * 60);
 
 #[derive(Clone, Copy)]
@@ -342,12 +341,7 @@ fn mean_probability(verdicts: &[Verdict]) -> Option<f64> {
 }
 
 fn about_this_call_only(asked: &Asked) -> bool {
-    let told = |error: LlmError| asked.error.as_deref() == Some(error.to_string().as_str());
-    asked.this_item_only
-        || told(LlmError::Timeout)
-        || THIS_CALL_REFUSED
-            .into_iter()
-            .any(|status| told(LlmError::Http { status }))
+    asked.this_item_only || asked.error.as_deref() == Some(LlmError::Timeout.to_string().as_str())
 }
 
 async fn ask_once(decider: &Decider, candidates: &[i64], files: &[Facts<'_>]) -> (Answered, bool) {

@@ -57,7 +57,7 @@ pub static LESSON_PROPOSER: RoleSpec = role(
     "lesson_proposer",
     Need::Models(&[model("judge_lessons.model", ModelTier::Fast)]),
 );
-pub static SUPPLY_VERDICT: RoleSpec = role("supply_verdict", DECISIONS_LOOP.needs);
+pub static SUPPLY_VERDICT: RoleSpec = role("supply_verdict", Need::None);
 pub static SUPPLY_VERDICT_MODEL: RoleSpec = role(
     "supply_verdict",
     Need::Models(&[model("judge_lessons.model", ModelTier::Fast)]),
@@ -69,13 +69,7 @@ pub static LESSON_RELATIONS: RoleSpec = role(
         model("lesson_relations.adjudicator_model", ModelTier::Strong),
     ]),
 );
-pub static DECISIONS_LOOP: RoleSpec = role(
-    "decisions_loop",
-    Need::Models(&[ModelNeed {
-        key: "decisions.model",
-        tier: None,
-    }]),
-);
+pub static DECISIONS_LOOP: RoleSpec = role("decisions_loop", Need::None);
 pub static SIDE_CALL_ROSTER: RoleSpec = role(
     "side_call_roster",
     Need::Chain {
@@ -85,13 +79,7 @@ pub static SIDE_CALL_ROSTER: RoleSpec = role(
 pub static KNOWLEDGE_EMBEDDING: RoleSpec = role("knowledge_embedding", Need::Embedder);
 pub static WRIGHT_ENGINEER: RoleSpec = role("wright_engineer", Need::ClaudeCli);
 pub static WRIGHT_CONVERSATION: RoleSpec = role("wright_conversation", Need::ClaudeCli);
-pub static MEMORY_KEEPER_CARDS: RoleSpec = role(
-    "memory_keeper_cards",
-    Need::Models(&[ModelNeed {
-        key: "decisions.model",
-        tier: None,
-    }]),
-);
+pub static MEMORY_KEEPER_CARDS: RoleSpec = role("memory_keeper_cards", Need::None);
 pub static MEMORY_REVIEW: RoleSpec = role("memory_review", Need::ClaudeCli);
 pub static LEARNING_AUDIT: RoleSpec = role("learning_audit", Need::None);
 pub static USAGE_AUDIT: RoleSpec = role("usage_audit", Need::None);

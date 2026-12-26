@@ -78,7 +78,7 @@
 	);
 	const available = $derived(all.filter((p) => p.available));
 	const jobs = $derived(runningJobs(features, settings));
-	const decisions = $derived(decisionsModelRow(features, settings, providers?.providers ?? []));
+	const decisions = $derived(decisionsModelRow(features, settings));
 	const mode = $derived(text('llm.provider') || providers?.llm_provider || PER_JOB);
 
 	const modeOptions = $derived<SelectOption[]>([
@@ -160,7 +160,7 @@
 		label="Decisions"
 		tone={decisions.on ? 'ok' : 'info'}
 		status={decisions.status}
-		detail={`${decisions.model} on OpenRouter at the points Jev answers, mike's own model at the others. Neither uses a tier.`}
+		detail={`${decisions.model}, on a server of yours. It needs no key and does not use a tier.`}
 	/>
 
 	{#if jobs.length === 0}

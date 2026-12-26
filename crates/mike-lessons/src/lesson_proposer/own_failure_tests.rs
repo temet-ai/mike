@@ -4,8 +4,7 @@ use super::no_answer_tests::Fixture;
 use super::shape_pass;
 
 #[tokio::test]
-async fn lesson_audience_batch_that_is_too_large_is_asked_one_by_one_for_free() -> anyhow::Result<()>
-{
+async fn lesson_audience_batch_that_is_too_large_is_asked_one_by_one() -> anyhow::Result<()> {
     let Some(fx) = Fixture::new().await? else {
         return Ok(());
     };
@@ -21,7 +20,7 @@ async fn lesson_audience_batch_that_is_too_large_is_asked_one_by_one_for_free() 
         assert_eq!(fx.audience(lesson).await?.as_deref(), Some("any"));
     }
     assert_eq!(decider.calls().await, 3);
-    assert_eq!(fx.maintenance_calls().await?, 2);
+    assert_eq!(fx.maintenance_calls().await?, 3);
     fx.db.cleanup().await
 }
 
@@ -61,6 +60,6 @@ async fn lesson_whose_own_question_is_refused_as_too_large_waits_before_the_next
 
     assert_eq!(fx.audience(lesson).await?, None);
     assert_eq!(decider.calls().await, 1);
-    assert_eq!(fx.maintenance_calls().await?, 0);
+    assert_eq!(fx.maintenance_calls().await?, 1);
     fx.db.cleanup().await
 }

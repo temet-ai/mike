@@ -94,14 +94,11 @@ fn set_mode(state: &AppState, mode: &str) {
 #[tokio::test]
 async fn situation_lesson_waits_for_an_answer_on_the_client_route() -> anyhow::Result<()> {
     let server = MockServer::start().await;
-    let (f, mut state) = world(&server).await?;
+    let (f, state) = world(&server).await?;
     answers(&server, "failing prompt", 500, json!({})).await;
     answers(&server, "prompt", 200, chances(&f, 0.9)).await;
     let (plain, both) = (vec![f.lessons[0]], f.lessons[..2].to_vec());
 
-    let judge = state.judge_llm.take();
-    assert_eq!(kept(&state, &f, "first prompt").await?, plain, "no judge");
-    state.judge_llm = judge;
     set_mode(&state, "off");
     assert_eq!(kept(&state, &f, "second prompt").await?, plain, "off");
     set_mode(&state, "shadow");

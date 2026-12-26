@@ -162,37 +162,29 @@ async fn claude_gate_and_provider_backoff_hold_after_reopen() -> anyhow::Result<
 }
 
 #[tokio::test]
-async fn both_limiter_windows_read_back_after_reopen() -> anyhow::Result<()> {
+async fn a_limiter_window_reads_back_after_reopen() -> anyhow::Result<()> {
     let reopen = Reopen::boot().await?;
     let start = wall_ms(TimeDelta::seconds(-10));
     let role = LlmRole::ALL[0];
-    for limiter_name in ["global", "decisions"] {
-        limiter::save(
-            &Saved {
-                limiter: limiter_name,
-                window: RATE,
-                start,
-            },
-            role,
-            3,
-        );
-    }
+    limiter::save(
+        &Saved {
+            limiter: "global",
+            window: RATE,
+            start,
+        },
+        role,
+        3,
+    );
     reopen.flush().await;
     let rows = reopen.persist.load_limiter_windows(reopen.machine).await?;
-    assert_eq!(rows.len(), 2);
+    assert_eq!(rows.len(), 1);
     limiter::restore(rows);
-    for limiter_name in ["global", "decisions"] {
-        let Some(loaded) = limiter::load(
-            limiter_name,
-            RATE,
-            Duration::from_secs(3_600),
-            Instant::now(),
-        ) else {
-            anyhow::bail!("{limiter_name} rate window did not come back");
-        };
-        assert_eq!(loaded.used[role.index()], 3);
-        assert_eq!(loaded.start_wall, start);
-    }
+    let Some(loaded) = limiter::load("global", RATE, Duration::from_secs(3_600), Instant::now())
+    else {
+        anyhow::bail!("the rate window did not come back");
+    };
+    assert_eq!(loaded.used[role.index()], 3);
+    assert_eq!(loaded.start_wall, start);
     Ok(())
 }
 

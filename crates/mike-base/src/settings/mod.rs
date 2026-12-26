@@ -181,19 +181,10 @@ pub struct SettingsOverlay {
 
     pub llm_budget_other_share_pct: i64,
 
-    pub llm_budget_decision_share_pct: i64,
-
     pub llm_budget_side_call_share_pct: i64,
 
     pub session_actors_daily_call_cap: i64,
-
-    pub decisions_model: String,
-    pub decisions_timeout_ms: i64,
     pub decisions_point_modes: std::collections::BTreeMap<String, String>,
-    pub decisions_rate_per_minute: i64,
-    pub decisions_max_calls_per_hour: i64,
-    pub decisions_daily_spend_ceiling_usd: f64,
-    pub decisions_jev_points: String,
     pub decisions_claude_plan_share_pct: i64,
     pub decisions_local_corrections: String,
     pub decisions_local_url: String,
@@ -279,16 +270,9 @@ impl Default for SettingsOverlay {
             llm_budget_lesson_proposer_share_pct: 10,
             llm_budget_eval_share_pct: 0,
             llm_budget_other_share_pct: 5,
-            llm_budget_decision_share_pct: 5,
             llm_budget_side_call_share_pct: 5,
             session_actors_daily_call_cap: crate::session_state::actors::DEFAULT_DAILY_CALL_CAP,
-            decisions_model: meta_decisions::DEFAULT_MODEL.to_owned(),
-            decisions_timeout_ms: meta_decisions::DEFAULT_TIMEOUT_MS,
             decisions_point_modes: std::collections::BTreeMap::new(),
-            decisions_rate_per_minute: meta_decisions::DEFAULT_RATE_PER_MINUTE,
-            decisions_max_calls_per_hour: meta_decisions::DEFAULT_MAX_CALLS_PER_HOUR,
-            decisions_daily_spend_ceiling_usd: meta_decisions::DEFAULT_DAILY_SPEND_CEILING_USD,
-            decisions_jev_points: meta_decisions::DEFAULT_JEV_POINTS.to_owned(),
             decisions_claude_plan_share_pct: meta_decisions::DEFAULT_CLAUDE_PLAN_SHARE_PCT,
             decisions_local_corrections: meta_decisions::BUILT_IN_CORRECTIONS.to_owned(),
             decisions_local_url: meta_decisions::DEFAULT_LOCAL_URL.to_owned(),

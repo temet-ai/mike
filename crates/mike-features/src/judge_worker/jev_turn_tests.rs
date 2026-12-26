@@ -23,6 +23,7 @@ use crate::llm::decisions::record::DecisionMode;
 use crate::llm::decisions::typed_stub;
 use crate::local_judge::{LocalAnswerSettings, LocalJudge};
 use crate::parts::PartSettings as _;
+use crate::settings::meta_decisions::DEFAULT_LOCAL_MODEL;
 use crate::wire::genuine::PromptAuthor;
 
 fn composed() -> Composed {
@@ -404,7 +405,7 @@ async fn the_local_model_decides_corrected_and_jev_decides_it_when_no_answer_com
     assert_eq!(verdict.reaction, "corrected");
     assert_eq!(
         verdict.corrected_by.as_deref(),
-        Some(crate::settings::meta_decisions::DEFAULT_MODEL)
+        Some(format!("local/{DEFAULT_LOCAL_MODEL}").as_str())
     );
     let (composed, said) = kept(&f, unanswered).await?;
     assert_eq!(composed.get("live"), None);

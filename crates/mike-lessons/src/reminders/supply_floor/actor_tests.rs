@@ -110,12 +110,8 @@ async fn lesson_supply_over_cap_keeps_held_lessons_and_asks_nothing() -> anyhow:
     let first = apply(&decider, &context(&session), &lessons()[..2]).await;
     assert_eq!(first, vec![1]);
 
-    seen(
-        990_003,
-        uuid,
-        SessionKind::Interactive,
-        DEFAULT_DAILY_CALL_CAP,
-    );
+    sqlx::query("INSERT INTO llm.calls (role, model, outcome, session_id, actor) SELECT 'steerer', 'test/model', 'ok', 990003, 'fleet_steerer' FROM generate_series(1, $1)")
+        .bind(DEFAULT_DAILY_CALL_CAP).execute(persist.pool()).await?;
     let over = apply(&decider, &context(&session), &lessons()).await;
 
     assert_eq!(

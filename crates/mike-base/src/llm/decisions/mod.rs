@@ -83,27 +83,6 @@ impl Answer {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct WireUsage {
-    #[serde(default)]
-    pub input_tokens: Option<i64>,
-    #[serde(default)]
-    pub output_tokens: Option<i64>,
-    #[serde(default)]
-    pub cost: Option<f64>,
-}
-
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct WireResponse {
-    #[serde(default)]
-    pub id: Option<String>,
-    #[serde(default)]
-    pub provider: Option<String>,
-    pub model: String,
-    pub answers: BTreeMap<String, Answer>,
-    pub usage: WireUsage,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DecisionResponse {
     pub model: String,
     pub answers: BTreeMap<String, Answer>,
@@ -117,10 +96,6 @@ pub struct DecisionOutcome {
 }
 
 impl DecisionResponse {
-    pub fn refusals(&self) -> usize {
-        self.answers.values().filter(|a| a.is_refusal()).count()
-    }
-
     pub fn noul(&self, question: &str) -> Option<f64> {
         self.answers.get(question).and_then(Answer::noul)
     }
@@ -128,67 +103,6 @@ impl DecisionResponse {
 
 fn schema_error(message: String) -> LlmError {
     LlmError::Schema(<serde_json::Error as serde::de::Error>::custom(message))
-}
-
-fn off_the_list<'a>(
-    answers: &'a BTreeMap<String, Answer>,
-    asked: &DecisionRequest,
-) -> Option<&'a str> {
-    answers.iter().find_map(|(name, answer)| {
-        let (Answer::Choice { choice, .. }, Some(Question::Choice { criteria, .. })) =
-            (answer, asked.questions.get(name))
-        else {
-            return None;
-        };
-        (!criteria.contains_key(choice)).then_some(name.as_str())
-    })
-}
-
-pub fn parse_response(body: &str, asked: &DecisionRequest) -> Result<WireResponse, LlmError> {
-    let wire: WireResponse = serde_json::from_str(body)?;
-    if let Some(missing) = asked
-        .questions
-        .keys()
-        .find(|q| !wire.answers.contains_key(*q))
-    {
-        return Err(schema_error(format!(
-            "decisions response has no answer for question `{missing}`"
-        )));
-    }
-    if let Some(name) = off_the_list(&wire.answers, asked) {
-        return Err(schema_error(format!(
-            "decisions answer `{name}` names an option that was not offered"
-        )));
-    }
-    if let Some((name, _)) = wire.answers.iter().find(|(_, a)| match a {
-        Answer::Noul { noul, .. } => !(0.0..=1.0).contains(noul),
-        _ => false,
-    }) {
-        return Err(schema_error(format!(
-            "decisions answer `{name}` is outside 0..1"
-        )));
-    }
-    Ok(wire)
-}
-
-pub fn decision_client(
-    base: &super::OpenRouterClient,
-    overlay: &crate::settings::SettingsOverlay,
-) -> Result<super::OpenRouterClient, LlmError> {
-    let timeout_ms = u64::try_from(overlay.decisions_timeout_ms.clamp(200, 30_000)).unwrap_or(3000);
-    Ok(base
-        .with_model(overlay.decisions_model.clone())?
-        .with_role(super::LlmRole::Decision)
-        .with_limiter(super::limiter::decisions_limiter(overlay))
-        .with_timeout(std::time::Duration::from_millis(timeout_ms)))
-}
-
-pub fn decisions_url(base_url: &str) -> String {
-    let trimmed = base_url.trim_end_matches('/');
-    match trimmed.strip_suffix("/v1") {
-        Some(api) => format!("{api}/alpha/decisions"),
-        None => format!("{trimmed}/alpha/decisions"),
-    }
 }
 
 #[derive(Clone, Copy)]

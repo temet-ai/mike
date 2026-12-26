@@ -5,7 +5,6 @@ use crate::llm::model_ref::{ModelRef, Provider};
 use crate::llm::provider::{LlmProvider, MODEL_SETTING_KEYS, PROVIDER_KEY, ProviderPolicy, SLOTS};
 use crate::machine_state::{Capabilities, MachineNow, Verdict};
 use mike_base::settings::local_llm::SIDE_CALL_MODELS_KEY;
-use mike_base::settings::meta_decisions::MODEL_KEY as DECISIONS_MODEL_KEY;
 
 #[cfg(test)]
 #[path = "setting_capability_check.rs"]
@@ -32,7 +31,6 @@ enum Shape {
 
 pub fn is_checked_key(key: &str) -> bool {
     MODEL_SETTING_KEYS.contains(&key)
-        || key == DECISIONS_MODEL_KEY
         || key == SIDE_CALL_MODELS_KEY
         || key == PROVIDER_KEY
         || SLOTS.iter().any(|slot| slot.key == key)
