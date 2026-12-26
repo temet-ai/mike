@@ -102,6 +102,19 @@ async fn a_seat_that_waits_is_shown_with_its_deadline_and_one_that_does_not_is_l
     assert_eq!(told, Some(("not_yet", reason)));
     assert_eq!(seat.waits[1].waits_for, "worker-T2: the docs are done");
 
+    let pool = fx.handle.pool();
+    sqlx::query("UPDATE launch.launches SET closed_at = now()")
+        .execute(pool)
+        .await?;
+    let closed = seats_that_wait(&fx.handle, Some(&fx.run)).await;
+    assert!(
+        closed.is_empty(),
+        "a closed seat waits for nothing: {closed:?}"
+    );
+    sqlx::query("UPDATE launch.launches SET closed_at = NULL")
+        .execute(pool)
+        .await?;
+
     sqlx::query("UPDATE launch.conditions SET state = 'fired', fired_at = now()")
         .execute(fx.handle.pool())
         .await?;

@@ -1,16 +1,17 @@
 use std::path::{Component, Path, PathBuf};
-use std::str::Chars;
 use std::sync::OnceLock;
 
 use regex::Regex;
 
+mod parts;
+mod walk;
+
+use parts::parts;
+use walk::Shell;
+
 const WRAPPERS: &[&str] = &[
     "env", "command", "exec", "nohup", "time", "builtin", "sudo", "nice",
 ];
-
-const LEADING_KEYWORDS: &[&str] = &["do", "then", "else", "elif", "{", "!"];
-const BLOCK_STARTS: &[&str] = &["if", "while", "until", "for", "select", "case"];
-const BLOCK_ENDS: &[&str] = &["fi", "done", "esac"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Dir {
@@ -25,131 +26,15 @@ pub struct GitCall {
     pub subcommand: String,
 }
 
-impl Dir {
-    fn if_still(self, earlier: &Self) -> Self {
-        if self == *earlier {
-            self
-        } else {
-            Self::Unknown
-        }
-    }
-}
-
-#[derive(Clone)]
-struct Folders {
-    here: Dir,
-    before: Dir,
-    pushed: Vec<Dir>,
-}
-
-impl Folders {
-    fn starting_in(cwd: Option<&str>) -> Self {
-        let here = cwd
-            .filter(|cwd| cwd.starts_with('/'))
-            .map_or(Dir::Unknown, |cwd| Dir::Assumed(normal(Path::new(cwd))));
-        Self {
-            here,
-            before: Dir::Unknown,
-            pushed: Vec::new(),
-        }
-    }
-
-    fn go(&mut self, to: Dir) {
-        self.before = std::mem::replace(&mut self.here, to);
-    }
-
-    fn follow(&mut self, program: &str, args: &[String]) -> bool {
-        match program {
-            "cd" => self.go(self.entered(args)),
-            "pushd" => {
-                self.pushed.push(self.here.clone());
-                self.go(self.entered(args));
-            }
-            "popd" => {
-                let back = self.pushed.pop().unwrap_or(Dir::Unknown);
-                self.go(back);
-            }
-            _ => return false,
-        }
-        true
-    }
-
-    fn entered(&self, args: &[String]) -> Dir {
-        match args
-            .iter()
-            .find(|arg| *arg == "-" || !arg.starts_with('-'))
-            .map(String::as_str)
-        {
-            Some("-") => self.before.clone(),
-            Some(folder) => resolve(&self.here, folder),
-            None => Dir::Unknown,
-        }
-    }
-}
-
-struct Shell {
-    folders: Folders,
-    outside_parentheses: Vec<Folders>,
-    before_blocks: Vec<Folders>,
-}
-
-impl Shell {
-    fn past_keywords<'a>(&mut self, words: &'a [String]) -> &'a [String] {
-        let mut rest = words;
-        while let Some((word, tail)) = rest.split_first() {
-            let word = word.as_str();
-            if BLOCK_STARTS.contains(&word) {
-                self.before_blocks.push(self.folders.clone());
-            } else if BLOCK_ENDS.contains(&word) {
-                self.forget_folders_a_block_may_have_changed();
-            } else if !LEADING_KEYWORDS.contains(&word) {
-                break;
-            }
-            rest = if matches!(word, "for" | "select" | "case") {
-                &[]
-            } else {
-                tail
-            };
-        }
-        rest
-    }
-
-    fn forget_folders_a_block_may_have_changed(&mut self) {
-        let Some(earlier) = self.before_blocks.pop() else {
-            return;
-        };
-        let Folders { here, before, .. } = self.folders.clone();
-        self.folders.here = here.if_still(&earlier.here);
-        self.folders.before = before.if_still(&earlier.before);
-    }
-
-    fn close_parenthesis(&mut self) {
-        if let Some(outside) = self.outside_parentheses.pop() {
-            self.folders = outside;
-        }
-    }
-
-    fn git_call(&mut self, words: &[String]) -> Option<GitCall> {
-        let (first, rest) = past_prefixes(self.past_keywords(words)).split_first()?;
-        if self.folders.follow(first, rest) || !is_git(first) {
-            return None;
-        }
-        git_call(&self.folders.here, rest)
-    }
-}
-
 pub fn git_calls(command: &str, cwd: Option<&str>) -> Vec<GitCall> {
-    let mut shell = Shell {
-        folders: Folders::starting_in(cwd),
-        outside_parentheses: Vec::new(),
-        before_blocks: Vec::new(),
-    };
+    let mut shell = Shell::starting_in(cwd);
     let mut calls = Vec::new();
-    for part in parts(&without_heredoc_bodies(command)) {
-        match part {
-            Part::Command(words) => calls.extend(shell.git_call(&words)),
-            Part::Open => shell.outside_parentheses.push(shell.folders.clone()),
-            Part::Close => shell.close_parenthesis(),
+    for part in &parts(&without_heredoc_bodies(command)) {
+        if let Some((program, args)) = past_prefixes(shell.command(part)).split_first()
+            && !shell.folders.follow(program, args)
+            && is_git(program)
+        {
+            calls.extend(git_call(&shell.folders.here, args));
         }
     }
     calls
@@ -273,87 +158,6 @@ fn without_heredoc_bodies(command: &str) -> String {
             .map(|delimiter| delimiter.as_str().to_owned());
     }
     kept.join("\n")
-}
-
-enum Part {
-    Command(Vec<String>),
-    Open,
-    Close,
-}
-
-#[derive(Default)]
-struct Splitter {
-    parts: Vec<Part>,
-    words: Vec<String>,
-    word: String,
-    in_word: bool,
-}
-
-impl Splitter {
-    fn push(&mut self, c: char) {
-        self.word.push(c);
-        self.in_word = true;
-    }
-
-    fn end_word(&mut self) {
-        if self.in_word {
-            self.words.push(std::mem::take(&mut self.word));
-            self.in_word = false;
-        }
-    }
-
-    fn end_command(&mut self) {
-        self.end_word();
-        if !self.words.is_empty() {
-            let words = std::mem::take(&mut self.words);
-            self.parts.push(Part::Command(words));
-        }
-    }
-
-    fn parenthesis(&mut self, part: Part) {
-        self.end_command();
-        self.parts.push(part);
-    }
-
-    fn quoted(&mut self, chars: &mut Chars<'_>, close: char) {
-        self.in_word = true;
-        while let Some(c) = chars.next() {
-            match c {
-                c if c == close => return,
-                '\\' if close == '"' => {
-                    if let Some(next) = chars.next() {
-                        self.push(next);
-                    }
-                }
-                c => self.push(c),
-            }
-        }
-    }
-
-    fn escaped(&mut self, chars: &mut Chars<'_>) {
-        match chars.next() {
-            Some('\n') | None => {}
-            Some(next) => self.push(next),
-        }
-    }
-}
-
-fn parts(text: &str) -> Vec<Part> {
-    let mut split = Splitter::default();
-    let mut chars = text.chars();
-    while let Some(c) = chars.next() {
-        match c {
-            '\'' | '"' => split.quoted(&mut chars, c),
-            '\\' => split.escaped(&mut chars),
-            ';' | '&' | '|' | '\n' => split.end_command(),
-            '(' => split.parenthesis(Part::Open),
-            ')' => split.parenthesis(Part::Close),
-            c if c.is_whitespace() => split.end_word(),
-            c => split.push(c),
-        }
-    }
-    split.end_command();
-    split.parts
 }
 
 #[cfg(test)]

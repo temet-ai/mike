@@ -141,11 +141,22 @@ async fn a_silent_seat_is_woken_for_channel_mail_it_never_took_a_turn_on() -> an
         "UPDATE mailbox.messages SET channel_delivered_at = now() - interval '6 minutes'",
     )
     .await?;
-    let again = silent_mail(&seat, Utc::now()).await?;
-    assert!(again.is_empty(), "once for one silence: {again:?}");
+    let soon = silent_mail(&seat, Utc::now() + Duration::minutes(14)).await?;
+    assert!(soon.is_empty(), "just woken: {soon:?}");
+    let quarter = Utc::now() + Duration::minutes(16);
+    assert_eq!(silent_mail(&seat, quarter).await?.len(), 1, "still silent");
+    let same = silent_mail(&seat, Utc::now() + Duration::minutes(40)).await?;
+    assert!(same.is_empty(), "no newer mail: {same:?}");
 
-    seat.launches("b2", "true", (Utc::now(), None)).await?;
-    let later = Utc::now() + Duration::minutes(10);
+    channel_mail(&seat, "and the docs").await?;
+    mark(
+        &seat,
+        "UPDATE mailbox.messages SET channel_delivered_at = now() - interval '6 minutes'",
+    )
+    .await?;
+    let spoke = Utc::now() + Duration::seconds(5);
+    seat.launches("b2", "true", (spoke, None)).await?;
+    let later = spoke + Duration::minutes(6);
     assert_eq!(silent_mail(&seat, later).await?.len(), 1, "a new silence");
     seat.finish().await
 }

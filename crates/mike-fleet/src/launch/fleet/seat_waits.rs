@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 use serde_json::Value;
@@ -117,6 +117,11 @@ pub async fn seats_that_wait(persist: &PersistHandle, run: Option<&str>) -> Vec<
         .fleet_seat_rows(run)
         .await
         .unwrap_or_default();
+    let closed: BTreeSet<Uuid> = rows
+        .iter()
+        .filter(|row| row.closed_at.is_some())
+        .filter_map(|row| row.session_uuid)
+        .collect();
     let seats: Seats = rows
         .into_iter()
         .filter_map(|row| Some((row.session_uuid?, row.seat?)))
@@ -124,8 +129,9 @@ pub async fn seats_that_wait(persist: &PersistHandle, run: Option<&str>) -> Vec<
     let waits = read(persist, &seats).await;
     waits
         .into_iter()
-        .filter_map(|(session, waits)| {
-            let seat = seats.get(&session)?.clone();
+        .filter_map(|(session, mut waits)| {
+            waits.retain(|wait| !(wait.is_open() && closed.contains(&session)));
+            let seat = seats.get(&session).filter(|_| !waits.is_empty())?.clone();
             Some(WaitingSeat {
                 seat,
                 session,
@@ -147,6 +153,8 @@ pub async fn add(persist: &PersistHandle, status: &mut FleetStatus) {
             .session
             .and_then(|session| waits.remove(&session))
             .unwrap_or_default();
+        let closed = seat.closed;
+        seat.waits.retain(|wait| !(closed && wait.is_open()));
     }
 }
 
