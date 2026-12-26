@@ -1,11 +1,13 @@
 WITH session AS (
-    SELECT s.id, coalesce(sent_in.began_at, '-infinity'::timestamptz) AS context_began_at
+    SELECT s.id, sent.operator_turn_id,
+           coalesce(sent_in.began_at, '-infinity'::timestamptz) AS context_began_at
       FROM sessions.sessions s
+      LEFT JOIN requests.requests sent ON sent.id = $1
       LEFT JOIN LATERAL (
            SELECT c.began_at
              FROM state.session_contexts c
-             JOIN requests.requests r ON r.id = $1 AND r.created_at >= c.began_at
             WHERE c.session_id = s.id
+              AND c.began_at <= sent.created_at
             ORDER BY c.began_at DESC, c.id DESC
             LIMIT 1) sent_in ON true
      WHERE s.session_uuid = $5
@@ -24,10 +26,14 @@ SELECT s.id, $1, 'lesson', l.id, u.route, u.score, 1.0, l.text, u.chosen_by, u.s
  CROSS JOIN session s
  CROSS JOIN LATERAL (
        SELECT count(*) FILTER (WHERE seen.request_id = $1) AS on_this_request,
+              count(*) FILTER (WHERE carrier.operator_turn_id = s.operator_turn_id) AS in_turn,
               count(*) FILTER (WHERE seen.supplied_at >= s.context_began_at) AS in_context
          FROM memory.supplied_items seen
+         JOIN requests.requests carrier ON carrier.id = seen.request_id
         WHERE seen.session_id = s.id
           AND seen.lesson_id = l.id
           AND seen.route = u.route) seen
  WHERE seen.on_this_request = 0
-   AND (u.route = 'proxy' OR $6::bool OR seen.in_context < coalesce(u.supplies, 1))
+   AND (u.route = 'proxy'
+        OR (seen.in_turn = 0
+            AND ($6::bool OR seen.in_context < coalesce(u.supplies, 1))))

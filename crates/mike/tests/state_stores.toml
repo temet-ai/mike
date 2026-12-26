@@ -1502,6 +1502,13 @@ reason = "bounded recall-topic assessments with context, input, model, rubric an
 owner = "#773"
 
 [[store]]
+file = "crates/mike-lessons/src/recall_injector/unknown_topic.rs"
+name = "TOLD"
+kind = "local"
+reason = "the unknown recall topics each session was told about, bounded; after a restart a session that asks for the same topic again is told once more"
+owner = "#730"
+
+[[store]]
 file = "crates/mike-launch/src/launch/session_tail.rs"
 name = "TAIL"
 kind = "local"

@@ -214,6 +214,13 @@ pub fn expand(persist: &PersistHandle, project: i64, typed: &[String]) -> Vec<St
         .expand(project, typed, Utc::now())
 }
 
+pub fn mapped(persist: &PersistHandle, project: i64, typed: &str) -> Option<String> {
+    persist
+        .memo::<RecallTopics>()
+        .get(project, typed, Utc::now())
+        .and_then(|known| known.mapped())
+}
+
 pub fn unasked(persist: &PersistHandle, project: i64, typed: &[String]) -> Vec<String> {
     persist
         .memo::<RecallTopics>()

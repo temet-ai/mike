@@ -5,6 +5,7 @@ use std::time::Duration;
 use uuid::Uuid;
 
 use super::held::find;
+use super::new_messages::new_messages;
 use super::origin::{heading_block_ids, tether_line_ids};
 use super::standing_file::standing_file_ids;
 use crate::lesson_cache::Choice;
@@ -37,11 +38,12 @@ pub fn read_evidence(
     (proxy_lessons, proxy_cards): (&[i64], &[String]),
 ) -> SupplyEvidence {
     let known = supplies(session);
+    let new = new_messages(original);
     let mut lessons = Vec::new();
     let routes = [
         ("proxy", proxy_lessons.to_vec()),
-        ("mod", heading_block_ids(original)),
-        ("tether", tether_line_ids(original)),
+        ("mod", heading_block_ids(&new)),
+        ("tether", tether_line_ids(&new)),
     ];
     for (route, ids) in routes {
         for lesson_id in ids {
@@ -145,7 +147,19 @@ pub fn spawn_supply_records(state: &AppState, capture: SupplyCapture<'_>) {
         capture.original,
         (capture.proxy_lessons, capture.proxy_cards),
     );
-    evidence.topics = read_topics(capture.original, &known, capture.proxy_topics);
+    evidence.topics = read_topics(
+        &new_messages(capture.original),
+        &known,
+        capture.proxy_topics,
+    );
+    let in_the_body: Vec<String> = read_topics(capture.original, &known, capture.proxy_topics)
+        .into_iter()
+        .map(|topic| topic.topic)
+        .collect();
+    snapshot
+        .relevance
+        .holdings()
+        .hold_topics(capture.session_id, &in_the_body);
     spawn_standing_seen(
         state,
         persist,
@@ -155,11 +169,6 @@ pub fn spawn_supply_records(state: &AppState, capture: SupplyCapture<'_>) {
     if evidence.lessons.is_empty() && evidence.cards.is_empty() && evidence.topics.is_empty() {
         return;
     }
-    let held: Vec<String> = evidence.topics.iter().map(|t| t.topic.clone()).collect();
-    snapshot
-        .relevance
-        .holdings()
-        .hold_topics(capture.session_id, &held);
     let placement = Placement {
         starts_context: capture.starts_context,
         continues: capture.continues,
@@ -238,8 +247,13 @@ async fn scored_after_prime(session: &str, mut evidence: SupplyEvidence) -> Supp
                 .supplies
                 .or_else(|| known.lesson_supplies(lesson.lesson_id));
         }
+        evidence.lessons.retain(was_chosen_for_the_session);
     }
     evidence
+}
+
+fn was_chosen_for_the_session(lesson: &SuppliedLesson) -> bool {
+    lesson.route == "proxy" || lesson.score.is_some() || lesson.supplies.is_some()
 }
 
 pub async fn record_evidence(

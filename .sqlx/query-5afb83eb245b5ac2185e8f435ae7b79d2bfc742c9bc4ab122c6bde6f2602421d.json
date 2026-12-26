@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "-- What the worker may still ask today at a point ($1), of its allowance ($3). Answers a person asked\n-- for with `mike second-answers` do not use it up.\nSELECT greatest($3::bigint - count(*), 0) AS \"left!\"\n  FROM decisions.outcomes o\n  JOIN decisions.records r ON r.id = o.record_id\n WHERE o.labelled_at >= now() - interval '24 hours'\n   AND o.label_source = $2\n   AND r.point = $1\n   AND NOT jsonb_exists(o.evidence, 'on_request')\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "left!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "5afb83eb245b5ac2185e8f435ae7b79d2bfc742c9bc4ab122c6bde6f2602421d"
+}

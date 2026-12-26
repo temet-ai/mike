@@ -53,13 +53,30 @@ A decider that replaces Jev trains on these labels only. Jev's own labels are fo
 The `decision_labels` worker (`crates/mike-lessons/src/decision_labels/`) runs every hour on one machine, whether or not the decisions loop is on.
 
 - It runs the label syncs (`crates/mike-base/src/llm/decisions/outcome_sync.rs`).
-- It asks for **second answers**: a Claude model (`judge_lessons.model`, `claude/sonnet`) answers the stored questions of a random call from the same stored facts, and its answer is the label Jev is scored on. The source is `second_answer`. At `turn_judge` the evidence also names the `reaction` and the `delivery` its answers add up to. `decision_labels.second_judge_per_day` sets how many a day each point gets (10, so 70 a week). It goes up to 24, because the worker asks one an hour at each point.
+- It asks for **second answers**: a Claude model (`judge_lessons.model`, `claude/sonnet`) answers the stored questions of a random call from the same stored facts, and its answer is the label Jev is scored on. The source is `second_answer`. At `turn_judge` the evidence also names the `reaction` and the `delivery` its answers add up to. `decision_labels.second_judge_per_day` sets how many a day each point gets. The default is 10, so 70 a week. On Dawid's machines it is 24 since 26 December 2026, so 168 a week. 24 is the most, because the worker asks one an hour at each point.
+
+### Second answers on request
+
+`mike second-answers` asks for a number of second answers at once, when a point needs labels sooner than the worker gives them.
+
+```sh
+mike second-answers --count 50                                # says how many calls it would ask about
+mike second-answers --count 50 --execute                      # 50 at each of the worker's points
+mike second-answers --count 50 --point semantic_tag --from 2026-12-19T00:00:00Z --execute
+```
+
+- It draws, asks and stores with the worker's own code (`second_judge.rs`), so its labels are the worker's: source `second_answer`, writer `claude`, and counted in the right-rates in the same way. Their evidence also holds `"on_request": true`. The worker leaves those out when it counts what it asked today, so the command does not use up `decision_labels.second_judge_per_day`, and that limit does not hold for the command.
+- `--count` is the number of answers to store at each point, up to 1,000. A call that has a second answer is never drawn. A call that Jev left undecided is not asked about, and it and a call whose answer failed are replaced by another. When the window holds too few calls, the command stores what there is and says so.
+- `--from` sets where the window starts. Without it, the window is the last 24 hours, as for the worker.
+- The model is `judge_lessons.model`, which must be a Claude model. Three calls run at a time. They count as the judge's calls in mike's own call limits. When a minute's calls are used up, the command waits and goes on.
+- It stops at the first refusal, such as Claude's usage limit, and after nine failed calls in a row. What it stored until then stays. The end of the output says for each point how many were stored, left undecided and failed.
+- The worker and the command can run at the same time, also on two machines. Each takes a database lock on a call before it asks about it (`claim.rs`), so no call is asked about twice.
 
 The supply verdict worker writes the labels of `supply_verdict` itself. For 25% of the lessons mike chose and every lesson that went out although Jev held it, the Claude model judges as well, and its verdict is the one kept.
 
 ## The points
 
-"A week" is the number of labels, from the weeks of 24 November and 1 December 2026, the last two full weeks of labelling before it stopped on 8 December. For second answers it is what the setting allows. "Train" says whether a replacement may train on the source.
+"A week" is the number of labels, from the weeks of 24 November and 1 December 2026, the last two full weeks of labelling before it stopped on 8 December. For second answers it is what the setting allows by default. "Train" says whether a replacement may train on the source.
 
 | Point | Label source | A week | Writer | State | Train |
 |---|---|---|---|---|---|

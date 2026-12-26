@@ -1,6 +1,7 @@
 use uuid::Uuid;
 
 use super::topic::{self, NearMissContext};
+use super::unknown_topic::{Untold, has_rows, without_rows};
 use super::{RecallInjectorConfig, formatter, list_rows, order_by_requested_topics, recall_topics};
 use crate::llm::decisions::env::DecisionEnv;
 use crate::store::persistence::PersistHandle;
@@ -10,6 +11,22 @@ use crate::store::persistence::lessons::LessonRow;
 pub struct RecallAnswer {
     pub lesson_ids: Vec<i64>,
     pub text: Option<String>,
+}
+
+#[derive(Default)]
+pub struct Recalled {
+    pub unknown: Vec<String>,
+    topics: Vec<String>,
+    rows: Vec<LessonRow>,
+}
+
+impl Recalled {
+    pub fn answer(&self, untold: &Untold) -> RecallAnswer {
+        RecallAnswer {
+            lesson_ids: self.rows.iter().map(|row| row.id).collect(),
+            text: untold.before(formatter::format_recall_reminder(&self.topics, &self.rows)),
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -24,48 +41,40 @@ pub async fn answer_recall(
     topics: &[String],
     cfg: &RecallInjectorConfig,
 ) -> RecallAnswer {
-    answer_recall_with(persist, project_id, topics, cfg, None).await
+    recall(persist, project_id, topics, cfg, None)
+        .await
+        .answer(&Untold::default())
 }
 
-pub async fn answer_recall_with(
+pub async fn recall(
     persist: &PersistHandle,
     project_id: Option<i64>,
     topics: &[String],
     cfg: &RecallInjectorConfig,
     learning: Option<NearMissLearning>,
-) -> RecallAnswer {
+) -> Recalled {
     let Some(project_id) = project_id.filter(|_| !topics.is_empty()) else {
-        return RecallAnswer::default();
+        return Recalled::default();
     };
     let read = recall_topics::expand(persist, project_id, topics);
     let per_topic_limit = i64::try_from(cfg.max_lessons_per_topic).unwrap_or(i64::MAX);
     let Some(rows) = list_rows(persist, project_id, &read, per_topic_limit).await else {
-        return RecallAnswer::default();
+        return Recalled::default();
     };
+    let mut missing = without_rows(topics, &rows);
+    let unasked = recall_topics::unasked(persist, project_id, &missing);
+    missing.retain(|typed| {
+        !recall_topics::mapped(persist, project_id, typed)
+            .is_some_and(|mapped| has_rows(&mapped, &rows))
+    });
     if let Some(learning) = learning {
-        let missing = recall_topics::unasked(persist, project_id, &unmatched(topics, &rows));
-        spawn_learning(persist.clone(), project_id, missing, learning);
+        spawn_learning(persist.clone(), project_id, unasked, learning);
     }
-    let rows = order_by_requested_topics(&read, rows);
-    match formatter::format_recall_reminder(&read, &rows) {
-        Some(text) => RecallAnswer {
-            lesson_ids: rows.iter().map(|row| row.id).collect(),
-            text: Some(text),
-        },
-        None => RecallAnswer::default(),
+    Recalled {
+        unknown: missing,
+        rows: order_by_requested_topics(&read, rows),
+        topics: read,
     }
-}
-
-fn unmatched(typed: &[String], rows: &[LessonRow]) -> Vec<String> {
-    typed
-        .iter()
-        .filter(|topic| {
-            !rows
-                .iter()
-                .any(|r| r.topic.as_deref() == Some(topic.as_str()))
-        })
-        .cloned()
-        .collect()
 }
 
 fn spawn_learning(

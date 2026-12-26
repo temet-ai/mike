@@ -1,13 +1,6 @@
--- A random pick from the last day, so the sample stands for the point's calls and not for its
--- busiest hour. $3 is the day's allowance, $4 what one pass may take of it.
-WITH left_today AS (
-    SELECT greatest($3::bigint - count(*), 0) AS n
-      FROM decisions.outcomes o
-      JOIN decisions.records r ON r.id = o.record_id
-     WHERE o.labelled_at >= now() - interval '24 hours'
-       AND o.label_source = $2
-       AND r.point = $1
-)
+-- A random pick from the calls since $3, so the sample stands for the point's calls and not for its
+-- busiest hour. $4 is how many to take, $5 the calls that are not to be drawn again. The pick comes
+-- back in random order too: whoever stops halfway has asked about a random part of it.
 SELECT r.id AS "id!", r.state AS "state!", r.questions AS "questions!", r.answers AS "answers!",
        r.thresholds AS "thresholds!"
   FROM decisions.records r
@@ -15,12 +8,14 @@ SELECT r.id AS "id!", r.state AS "state!", r.questions AS "questions!", r.answer
        SELECT c.id
          FROM decisions.records c
         WHERE c.point = $1
-          AND c.created_at >= now() - interval '24 hours'
+          AND c.created_at >= $3
           AND c.mode = 'on'
           AND c.outcome = 'ok'
           AND c.question_refusals = 0
           AND c.answers IS NOT NULL
+          AND c.id <> ALL ($5::bigint[])
           AND NOT EXISTS (SELECT 1 FROM decisions.outcomes o
                            WHERE o.record_id = c.id AND o.label_source = $2)
         ORDER BY random()
-        LIMIT (SELECT least(n, $4::bigint) FROM left_today))
+        LIMIT $4)
+ ORDER BY random()

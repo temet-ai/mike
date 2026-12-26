@@ -84,7 +84,7 @@ const REPEATS: [(i64, i64, i64); 5] = [
     (22264, 1_306_366, 5012),
 ];
 
-async fn judged_items(
+pub(super) async fn judged_items(
     tx: &mut sqlx::PgConnection,
     f: &Fixture,
     items: &[(i64, i64, i64)],
@@ -144,7 +144,10 @@ async fn judged_items(
     Ok(())
 }
 
-async fn kept(tx: &mut sqlx::PgConnection, f: &Fixture) -> anyhow::Result<Vec<(i64, bool)>> {
+pub(super) async fn kept(
+    tx: &mut sqlx::PgConnection,
+    f: &Fixture,
+) -> anyhow::Result<Vec<(i64, bool)>> {
     Ok(sqlx::query_as(
         "SELECT i.id, v.supplied_item_id IS NOT NULL
            FROM memory.supplied_items i

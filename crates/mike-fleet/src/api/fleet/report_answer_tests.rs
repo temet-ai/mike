@@ -3,7 +3,8 @@ use uuid::Uuid;
 
 use super::{Outcome, answer};
 use crate::api::fleet::report::Route;
-use crate::launch::fleet::report::{CHECK_NOT_YET, CommitFacts, ReportRequest};
+use crate::launch::fleet::leaves::check_output::NoOutput;
+use crate::launch::fleet::report::{CHECK_NOT_YET, CommitFacts, Exercised, ReportRequest};
 use crate::launch::fleet::report_proof::ReportProof;
 use crate::launch::fleet::ruling_proof::RulingProof;
 
@@ -28,6 +29,17 @@ fn ruling(outcome: &str, required: bool, problem: Option<&str>) -> RulingProof {
     }
 }
 
+fn facts(proof: ReportProof) -> CommitFacts {
+    CommitFacts {
+        commit: Some("a".repeat(40)),
+        check: CHECK_NOT_YET.into(),
+        checked_after_last_change: None,
+        brief_version: Some(1),
+        check_command: "make check".into(),
+        proof,
+    }
+}
+
 fn told(
     (route, declared_floor, told_acceptance): (Route, bool, bool),
     unestablished: &[String],
@@ -39,21 +51,20 @@ fn told(
         unestablished: Some(unestablished.to_vec()),
         ..ReportRequest::default()
     };
-    let facts = CommitFacts {
-        commit: Some("a".repeat(40)),
-        check: CHECK_NOT_YET.into(),
-        checked_after_last_change: None,
-        brief_version: Some(1),
-        check_command: "make check".into(),
-        proof,
-    };
     let outcome = Outcome {
         note: Uuid::from_u128(9),
         route,
         declared_floor,
         told_acceptance,
+        no_output: None,
     };
-    let shown = answer(Uuid::from_u128(8), &req, vec!["C6".into()], facts, &outcome);
+    let shown = answer(
+        Uuid::from_u128(8),
+        &req,
+        vec!["C6".into()],
+        facts(proof),
+        &outcome,
+    );
     Ok(serde_json::to_value(shown)?)
 }
 
@@ -142,5 +153,42 @@ fn long_entries_are_counted_and_marked_as_shortened() -> anyhow::Result<()> {
     let text = serde_json::to_string_pretty(&json!({"report": shown}))?;
     let size = text.chars().count();
     assert!(size < 4_000, "{size} characters: {text}");
+    Ok(())
+}
+
+#[test]
+fn a_long_command_without_output_is_named_by_its_start() -> anyhow::Result<()> {
+    let req = ReportRequest {
+        exercised: Some(Exercised {
+            command: format!("make start{}", " word".repeat(500)),
+            exit: Some(0),
+            output_ref: "above".into(),
+        }),
+        ..ReportRequest::default()
+    };
+    let outcome = Outcome {
+        note: Uuid::from_u128(9),
+        route: Route::Judge,
+        declared_floor: false,
+        told_acceptance: false,
+        no_output: Some(NoOutput::PrintedNothing),
+    };
+    let shown = answer(
+        Uuid::from_u128(8),
+        &req,
+        Vec::new(),
+        facts(ReportProof::default()),
+        &outcome,
+    );
+    let shown = serde_json::to_value(shown)?;
+    let warning = shown["warnings"][0].as_str().unwrap_or_default();
+    assert!(warning.contains("`make start word"), "{warning}");
+    assert!(
+        warning.contains("its newest run printed nothing"),
+        "{warning}"
+    );
+    assert!(warning.chars().count() < 600, "{warning}");
+    assert_eq!(shown["shortened"], true, "{shown}");
+    assert_eq!(shown["refused"], json!([]), "{shown}");
     Ok(())
 }

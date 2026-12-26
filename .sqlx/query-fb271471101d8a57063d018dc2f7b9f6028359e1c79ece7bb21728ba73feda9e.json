@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.id AS \"id!\" FROM unnest($1::bigint[]) AS c(id)\n                WHERE pg_try_advisory_lock(hashtextextended('mike:second_answer:' || c.id::text, 0))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "fb271471101d8a57063d018dc2f7b9f6028359e1c79ece7bb21728ba73feda9e"
+}

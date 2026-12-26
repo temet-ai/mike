@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use chrono::{DateTime, Utc};
 
 use clap::Args;
+use clap::builder::PossibleValuesParser;
 
 #[derive(Debug, Clone, Args)]
 pub struct PrintConfigArgs {
@@ -232,6 +233,40 @@ pub struct InterjectionsBackfillArgs {
     #[arg(
         long,
         help = "Write the rows and classify each with one model call; without it, only count them"
+    )]
+    pub execute: bool,
+}
+
+#[derive(Debug, Clone, Args)]
+#[command(
+    about = "Have the Claude judge answer a number of Jev's stored questions again, as labels to score Jev on",
+    long_about = "Have the Claude judge answer a number of Jev's stored questions again, as labels to score Jev on.\n\nThe hourly worker asks about one call an hour at each decision point. This command asks about as many as you name, drawn at random by the worker's own rule, with the model of the setting judge_lessons.model. A call that already has a second answer is not asked about again. The labels count like the worker's, and do not use up its daily limit (decision_labels.second_judge_per_day). Without --execute it only prints how many calls it would ask about."
+)]
+pub struct SecondAnswersArgs {
+    #[arg(
+        long,
+        value_name = "POINT",
+        value_parser = PossibleValuesParser::new(crate::decision_labels::second_judge::points()),
+        help = "Ask at this decision point only; without it, at every point the hourly worker asks at"
+    )]
+    pub point: Option<String>,
+    #[arg(
+        long,
+        value_name = "N",
+        value_parser = clap::value_parser!(u16).range(1..=1000),
+        help = "How many second answers to store at each point. A call that Jev left undecided, or whose answer failed, is replaced by another"
+    )]
+    pub count: u16,
+    #[arg(
+        long,
+        value_name = "TIME",
+        value_parser = parse_timestamp,
+        help = "Draw from the calls since this RFC 3339 time; without it, from the last 24 hours, as the worker does"
+    )]
+    pub from: Option<DateTime<Utc>>,
+    #[arg(
+        long,
+        help = "Ask and store, with one Claude call for each answer, three at a time. It stops at the first refusal, such as a usage limit, and keeps what it stored"
     )]
     pub execute: bool,
 }

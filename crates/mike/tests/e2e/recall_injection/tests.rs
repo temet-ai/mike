@@ -97,10 +97,7 @@ async fn recall_injection_end_to_end() -> anyhow::Result<()> {
     let unplaced: Value = serde_json::from_slice(&received[1].body)?;
     assert_eq!(unplaced["messages"], body["messages"]);
 
-    recall_injection_no_matching_lesson_forwards_unchanged(
-        &state, &pool, &client, &proxy_url, &mock,
-    )
-    .await?;
+    recall_injection_unknown_topic_is_told_so(&state, &pool, &client, &proxy_url, &mock).await?;
     shutdown.cancel();
     pool.close().await;
     db.cleanup().await?;
@@ -235,7 +232,7 @@ async fn recall_injection_disabled_forwards_body_unchanged() -> anyhow::Result<(
     Ok(())
 }
 
-async fn recall_injection_no_matching_lesson_forwards_unchanged(
+async fn recall_injection_unknown_topic_is_told_so(
     state: &mike::state::AppState,
     pool: &sqlx::PgPool,
     client: &reqwest::Client,
@@ -265,29 +262,18 @@ async fn recall_injection_no_matching_lesson_forwards_unchanged(
     assert_eq!(received.len(), 1, "expected exactly 1 forwarded request");
 
     let forwarded: Value = serde_json::from_slice(&received[0].body)?;
-    let messages = forwarded["messages"]
-        .as_array()
-        .ok_or_else(|| anyhow::anyhow!("messages must be array"))?;
-    let last_msg = messages
-        .last()
-        .ok_or_else(|| anyhow::anyhow!("messages must be non-empty"))?;
-    let content = last_msg["content"]
-        .as_array()
-        .ok_or_else(|| anyhow::anyhow!("content must be array"))?;
-    let last_block = content
-        .last()
-        .ok_or_else(|| anyhow::anyhow!("content must be non-empty"))?;
-    let block_text = last_block["text"].as_str().unwrap_or("");
-
-    assert!(
-        !block_text.contains("<system-reminder"),
-        "no matching lesson must not produce a system-reminder; got: {block_text}"
-    );
-
     let original: Value = serde_json::from_slice(&raw_body_bytes)?;
+    let mut expected = original["messages"].clone();
+    expected[2]["content"]
+        .as_array_mut()
+        .ok_or_else(|| anyhow::anyhow!("the last message has no content array"))?
+        .push(serde_json::json!({
+            "type": "text",
+            "text": "<system-reminder source=\"proxy-recall\">\nNothing is stored for the topic \"ghost-topic\".\n</system-reminder>"
+        }));
     assert_eq!(
-        forwarded["messages"], original["messages"],
-        "messages array must be byte-identical when no match found"
+        forwarded["messages"], expected,
+        "the session is told once that the topic is unknown, and nothing else changes"
     );
 
     Ok(())

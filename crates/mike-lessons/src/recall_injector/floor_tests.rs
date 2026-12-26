@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 use super::{
     RecallInjectionRequest, RecallInjectorConfig, RecallOutcome, apply_recall_injection_with,
 };
+use crate::lesson_cache::LessonSnapshot;
 use crate::llm::OpenRouterClient;
 use crate::llm::decisions::env::DecisionEnv;
 use crate::proxy::remote_control::ReplyStreams;
@@ -104,6 +105,7 @@ async fn recalled(
             raw: &raw,
             project_id: Some(seeded.project_id),
             persist: &persist,
+            snapshot: &LessonSnapshot::default(),
             cfg: &cfg,
             request_id: RequestId::next(),
             session_id: &seeded.session,

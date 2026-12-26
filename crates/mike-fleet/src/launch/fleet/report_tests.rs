@@ -245,8 +245,7 @@ type Mutation = Box<dyn FnOnce(&mut ReportRequest)>;
 
 #[test]
 fn a_report_missing_a_typed_field_is_refused_naming_it() {
-    let cases: [(&str, Mutation); 8] = [
-        ("`commit`", Box::new(|r| r.sha = None)),
+    let cases: [(&str, Mutation); 7] = [
         ("`criteria`", Box::new(|r| r.criteria.clear())),
         ("`exercised`", Box::new(|r| r.exercised = None)),
         (

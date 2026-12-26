@@ -1,15 +1,25 @@
 use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::time::Duration;
 
+use chrono::{DateTime, Utc};
+use futures::future::join_all;
 use serde_json::{Map, Value, json};
 
-use super::worker::TICK_INTERVAL;
+use super::claim::Claim;
+use super::on_request::past_the_minutes_limit;
+use super::worker::{ROLE, TICK_INTERVAL};
 use crate::analysis::judge::jev::questions::ACCEPTED;
 use crate::analysis::judge::jev::{Shape, compose};
 use crate::analysis::judge::two_axis::{Delivery, Reaction};
+use crate::config::steerer::SteererConfig;
+use crate::lesson_proposer::ProposerSettings;
 use crate::llm::decisions::Answer;
-use crate::llm::decisions::point::{Asked, record_outcome};
+use crate::llm::decisions::point::Asked;
 use crate::llm::model_ref::{ModelRef, Provider};
-use crate::llm::{LlmError, OpenRouterClient};
+use crate::llm::{LlmError, LlmRole, LlmUsageSink, OpenRouterClient};
+use crate::machine_state::Verdict;
+use crate::store::persistence::worker_leases::gate::model_verdict;
 use crate::store::persistence::{PersistError, PersistHandle};
 
 pub const SOURCE: &str = "second_answer";
@@ -62,6 +72,10 @@ pub const SAMPLED: &[Sampled] = &[
     one("lesson_relate", "home"),
     all("prod_detect"),
 ];
+
+pub fn points() -> impl Iterator<Item = &'static str> {
+    SAMPLED.iter().map(|sampled| sampled.point)
+}
 
 const PER_TICK: i64 = 1;
 
@@ -184,9 +198,35 @@ fn axes(answers: Answers) -> Option<(Reaction, Delivery)> {
     Some((verdict.reaction, verdict.delivery))
 }
 
+pub async fn client(
+    persist: &PersistHandle,
+    steerer: &SteererConfig,
+    sink: Option<&Arc<dyn LlmUsageSink>>,
+    now: DateTime<Utc>,
+) -> Result<OpenRouterClient, String> {
+    let model = ProposerSettings::load(persist).await.effective_model;
+    if !is_claude(&model) {
+        return Err(format!(
+            "second answers need a Claude model, and judge_lessons.model is {model}"
+        ));
+    }
+    let caps = persist.capabilities().await;
+    if let Verdict::No(reason) = model_verdict(&caps, ROLE.name, &ModelRef::parse(&model), now) {
+        return Err(format!("this machine cannot ask {model}: {reason}"));
+    }
+    OpenRouterClient::new(
+        String::new(),
+        model,
+        Some(steerer.openrouter_base_url.clone()),
+        Some(Duration::from_secs(steerer.request_timeout_secs)),
+    )
+    .map(|client| client.with_attribution(LlmRole::JudgeWorker, sink))
+    .map_err(|error| error.to_string())
+}
+
 #[derive(Debug, sqlx::FromRow)]
-struct Call {
-    id: i64,
+pub(super) struct Call {
+    pub id: i64,
     state: Value,
     questions: Value,
     answers: Value,
@@ -197,12 +237,26 @@ impl Call {
     fn jev(&self) -> Answers {
         serde_json::from_value(self.answers.clone()).unwrap_or_default()
     }
+
+    pub fn was_decided(&self, sampled: &Sampled) -> bool {
+        decides(sampled.compared, &self.jev(), &self.thresholds)
+    }
 }
 
-async fn sample(
+pub(super) struct Draw<'a> {
+    pub since: DateTime<Utc>,
+    pub most: i64,
+    pub without: &'a [i64],
+}
+
+pub fn workers_window(now: DateTime<Utc>) -> DateTime<Utc> {
+    now - chrono::Duration::hours(24)
+}
+
+pub(super) async fn draw(
     persist: &PersistHandle,
     sampled: &Sampled,
-    per_day: i64,
+    from: &Draw<'_>,
 ) -> Result<Vec<Call>, PersistError> {
     crate::metrics::time_db("second_judge_sample", async move {
         Ok(sqlx::query_file_as!(
@@ -210,10 +264,29 @@ async fn sample(
             "src/decision_labels/second_judge_sample.sql",
             sampled.point,
             SOURCE,
-            per_day,
-            PER_TICK
+            from.since,
+            from.most,
+            from.without
         )
         .fetch_all(persist.pool())
+        .await?)
+    })
+    .await
+}
+
+async fn left_today(
+    persist: &PersistHandle,
+    sampled: &Sampled,
+    per_day: i64,
+) -> Result<i64, PersistError> {
+    crate::metrics::time_db("second_judge_left_today", async move {
+        Ok(sqlx::query_file_scalar!(
+            "src/decision_labels/second_judge_left_today.sql",
+            sampled.point,
+            SOURCE,
+            per_day
+        )
+        .fetch_one(persist.pool())
         .await?)
     })
     .await
@@ -223,43 +296,124 @@ async fn sample(
 pub struct SecondPass {
     pub labelled: usize,
     pub failed: usize,
+    pub last_failure: Option<String>,
     pub refused: Option<String>,
+}
+
+impl SecondPass {
+    fn add(&mut self, other: Self) {
+        self.labelled += other.labelled;
+        self.failed += other.failed;
+        self.last_failure = other.last_failure.or(self.last_failure.take());
+        self.refused = self.refused.take().or(other.refused);
+    }
 }
 
 pub async fn run(
     persist: &PersistHandle,
-    judge: &OpenRouterClient,
+    client: &OpenRouterClient,
     per_day: i64,
 ) -> Result<SecondPass, PersistError> {
+    let judge = Judge {
+        persist,
+        client,
+        asked_by: AskedBy::Worker,
+    };
+    let since = workers_window(Utc::now());
     let mut pass = SecondPass::default();
     for sampled in SAMPLED {
-        for asked in sample(persist, sampled, per_day).await? {
-            if !decides(sampled.compared, &asked.jev(), &asked.thresholds) {
-                continue;
-            }
-            match answer(judge, &asked).await {
-                Ok(second) => pass.count(label(persist, sampled, &asked, second, judge).await),
-                Err(error) if error.is_refusal() => {
-                    pass.refused = Some(error.to_string());
-                    return Ok(pass);
-                }
-                Err(error) => {
-                    tracing::warn!(%error, record = asked.id, point = sampled.point, "decision_labels: no second answer");
-                    pass.failed += 1;
-                }
-            }
+        let from = Draw {
+            since,
+            most: left_today(persist, sampled, per_day).await?.min(PER_TICK),
+            without: &[],
+        };
+        let mut calls = draw(persist, sampled, &from).await?;
+        calls.retain(|call| call.was_decided(sampled));
+        pass.add(judge.ask_together(sampled, &calls).await?);
+        if pass.refused.is_some() {
+            break;
         }
     }
     Ok(pass)
 }
 
-impl SecondPass {
-    fn count(&mut self, labelled: bool) {
-        if labelled {
-            self.labelled += 1;
-        } else {
-            self.failed += 1;
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum AskedBy {
+    Worker,
+    Person,
+}
+
+pub(super) struct Judge<'a> {
+    pub persist: &'a PersistHandle,
+    pub client: &'a OpenRouterClient,
+    pub asked_by: AskedBy,
+}
+
+impl Judge<'_> {
+    pub async fn ask_together(
+        &self,
+        sampled: &Sampled,
+        calls: &[Call],
+    ) -> Result<SecondPass, PersistError> {
+        let mut pass = SecondPass::default();
+        if calls.is_empty() {
+            return Ok(pass);
         }
+        let ids: Vec<i64> = calls.iter().map(|call| call.id).collect();
+        let claim = Claim::take(self.persist, &ids).await?;
+        let mine = calls.iter().filter(|call| claim.holds(call.id));
+        for answered in join_all(mine.map(|call| self.ask(sampled, call))).await {
+            pass.add(answered);
+        }
+        claim.release().await;
+        Ok(pass)
+    }
+
+    async fn ask(&self, sampled: &Sampled, call: &Call) -> SecondPass {
+        let answered = match self.asked_by {
+            AskedBy::Worker => answer(self.client, call).await,
+            AskedBy::Person => past_the_minutes_limit(|| answer(self.client, call)).await,
+        };
+        let failure = match answered {
+            Ok(second) => match self.label(sampled, call, second).await {
+                Ok(()) => {
+                    return SecondPass {
+                        labelled: 1,
+                        ..SecondPass::default()
+                    };
+                }
+                Err(reason) => reason,
+            },
+            Err(error) if error.is_refusal() => {
+                return SecondPass {
+                    refused: Some(error.to_string()),
+                    ..SecondPass::default()
+                };
+            }
+            Err(error) => error.to_string(),
+        };
+        tracing::warn!(%failure, record = call.id, point = sampled.point, "decision_labels: no second answer");
+        SecondPass {
+            failed: 1,
+            last_failure: Some(failure),
+            ..SecondPass::default()
+        }
+    }
+
+    async fn label(&self, sampled: &Sampled, call: &Call, second: Value) -> Result<(), String> {
+        let jev = call.jev();
+        let right = jev_was_right(sampled.compared, &jev, &call.thresholds, &second)
+            .ok_or("the answer cannot be compared with Jev's")?;
+        let mut evidence = evidence(sampled.compared, &jev, second, self.client.model());
+        if self.asked_by == AskedBy::Person {
+            evidence["on_request"] = true.into();
+        }
+        let label = if right { "right" } else { "wrong" };
+        crate::llm::decisions::store(self.persist)
+            .insert_decision_outcome(call.id, label, SOURCE, &evidence)
+            .await
+            .map(|_| ())
+            .map_err(|error| format!("the label was not stored: {error}"))
     }
 }
 
@@ -282,23 +436,6 @@ fn evidence(compared: Compared, jev: &Answers, second: Value, model: &str) -> Va
         evidence["delivery"] = delivery.code().into();
     }
     evidence
-}
-
-async fn label(
-    persist: &PersistHandle,
-    sampled: &Sampled,
-    asked: &Call,
-    second: Value,
-    judge: &OpenRouterClient,
-) -> bool {
-    let Some(right) = jev_was_right(sampled.compared, &asked.jev(), &asked.thresholds, &second)
-    else {
-        return false;
-    };
-    let evidence = evidence(sampled.compared, &asked.jev(), second, judge.model());
-    let label = if right { "right" } else { "wrong" };
-    record_outcome(persist, asked.id, label, SOURCE, evidence).await;
-    true
 }
 
 #[cfg(test)]

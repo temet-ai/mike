@@ -2,14 +2,18 @@ use chrono::{Duration, Utc};
 use serde_json::Value;
 
 use super::judge::CitedReceipt;
+use crate::launch::fleet::background_result::launched_in_background;
+use crate::launch::fleet::check_run::base_run;
+use crate::launch::fleet::report::Exercised;
 use crate::llm::decisions::text::tail_chars;
-use crate::store::persistence::PersistHandle;
-use crate::store::persistence::fleet::TreeCheckRow;
+use crate::store::persistence::fleet::{TreeCheckRow, TreeResultRow};
 use crate::store::persistence::fleet_repo::FleetPersist as _;
+use crate::store::persistence::{PersistError, PersistHandle};
 
 pub const OUTPUT_CHARS: usize = 2_000;
 const LOOK_BACK_HOURS: i64 = 24;
 const MAX_CITED: usize = 4;
+const PRINTED_NOTHING: &str = "(Bash completed with no output)";
 
 pub fn result_text(content: &Value) -> String {
     match content {
@@ -63,7 +67,7 @@ pub async fn cited_receipts(persist: &PersistHandle, run: &str, cited: &str) -> 
     let mut out = Vec::new();
     for id in cited_receipt_ids(cited).into_iter().take(MAX_CITED) {
         match persist.fleet().tree_check(id).await {
-            Ok(Some(row)) if row.run_id == run => out.push(cited_receipt(&row)),
+            Ok(Some(row)) if base_run(&row.run_id) == run => out.push(cited_receipt(&row)),
             Ok(_) => {}
             Err(err) => {
                 tracing::warn!(%run, id, error = %err, "leaf judge: could not read a cited receipt");
@@ -73,24 +77,95 @@ pub async fn cited_receipts(persist: &PersistHandle, run: &str, cited: &str) -> 
     out
 }
 
-pub async fn exercised_output(persist: &PersistHandle, run: &str, command: &str) -> String {
-    if command.trim().is_empty() {
-        return String::new();
+pub(super) fn cited_text(output_ref: &str, unestablished: &[String]) -> String {
+    format!("{output_ref} {}", unestablished.join(" "))
+}
+
+async fn newest_run(
+    persist: &PersistHandle,
+    run: &str,
+    command: &str,
+) -> Result<Option<TreeResultRow>, PersistError> {
+    let command = command.trim();
+    if command.is_empty() {
+        return Ok(None);
     }
     let since = Utc::now() - Duration::hours(LOOK_BACK_HOURS);
-    match persist
+    let rows = persist
         .fleet()
-        .tree_results(run, Some(command.trim()), since, 1)
+        .tree_results(run, Some(command), since, 1)
         .await
-    {
-        Ok(rows) => rows
-            .first()
-            .and_then(|row| row.content.as_ref())
-            .map(excerpt)
-            .unwrap_or_default(),
-        Err(err) => {
-            tracing::warn!(%run, error = %err, "leaf judge: could not read the exercised command's output");
-            String::new()
+        .inspect_err(|err| {
+            tracing::warn!(%run, error = %err, "fleet report: could not read the exercised command's output");
+        })?;
+    Ok(rows.into_iter().next())
+}
+
+pub async fn exercised_output(persist: &PersistHandle, run: &str, command: &str) -> String {
+    newest_run(persist, run, command)
+        .await
+        .ok()
+        .flatten()
+        .and_then(|row| row.content)
+        .as_ref()
+        .map(excerpt)
+        .unwrap_or_default()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoOutput {
+    NeverRun,
+    Background,
+    PrintedNothing,
+    Unread,
+}
+
+impl NoOutput {
+    pub fn why(self) -> String {
+        match self {
+            Self::NeverRun => {
+                format!("no seat of this run ran it in Bash in the last {LOOK_BACK_HOURS} hours")
+            }
+            Self::Background => {
+                "its newest run went to the background, so only its launch message is recorded"
+                    .to_owned()
+            }
+            Self::PrintedNothing => "its newest run printed nothing".to_owned(),
+            Self::Unread => "the recorded commands could not be read".to_owned(),
         }
     }
 }
+
+fn without_output(newest: Option<&TreeResultRow>) -> Option<NoOutput> {
+    let Some(row) = newest else {
+        return Some(NoOutput::NeverRun);
+    };
+    let text = excerpt(row.content.as_ref()?);
+    if launched_in_background(row) {
+        return Some(NoOutput::Background);
+    }
+    (text.is_empty() || text == PRINTED_NOTHING).then_some(NoOutput::PrintedNothing)
+}
+
+pub(crate) async fn no_output(
+    persist: &PersistHandle,
+    run: &str,
+    exercised: &Exercised,
+    unestablished: &[String],
+) -> Option<NoOutput> {
+    let command = exercised.command.trim();
+    let missing = match newest_run(persist, run, command).await {
+        Ok(newest) => without_output(newest.as_ref())?,
+        Err(_) => NoOutput::Unread,
+    };
+    let cited = cited_text(&exercised.output_ref, unestablished);
+    let in_a_receipt = cited_receipts(persist, run, &cited)
+        .await
+        .iter()
+        .any(|receipt| receipt.exit_code.is_some() && receipt.command.contains(command));
+    (!in_a_receipt).then_some(missing)
+}
+
+#[cfg(test)]
+#[path = "check_output_tests.rs"]
+mod check_output_tests;

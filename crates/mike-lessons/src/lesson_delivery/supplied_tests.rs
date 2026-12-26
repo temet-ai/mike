@@ -6,6 +6,7 @@ use super::{
     scored_after_prime,
 };
 use crate::lesson_cache::situation::WantedState;
+use crate::lesson_cache::supply_hold::{LessonNews, note_lessons};
 use crate::lesson_cache::{
     Ask, Choice, InjectableLesson, LessonRelevance, LessonRoute, LessonSituation, SessionAudience,
     UseEstimate,
@@ -140,6 +141,7 @@ async fn record_evidence_writes_chosen_by_and_situation_score() -> anyhow::Resul
     ];
     assert!(chosen_in_state(&session, &lessons).await);
 
+    note_lessons(&session, &[(ids[2], 1)], LessonNews::Supplied(None));
     let original = format!(
         r#"{{"messages":[{{"role":"system","content":"Lesson recorded from earlier sessions in this project [lesson:{}] tether line"}}]}}"#,
         ids[2]

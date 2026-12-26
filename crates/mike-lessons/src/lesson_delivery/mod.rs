@@ -6,6 +6,7 @@ mod earlier_tests;
 pub mod held;
 pub mod holdings;
 pub mod hooks;
+pub mod new_messages;
 pub mod origin;
 pub mod prompt_context;
 pub mod select;

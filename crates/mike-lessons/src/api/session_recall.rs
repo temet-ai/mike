@@ -8,7 +8,7 @@ use tokio::time::Instant;
 use uuid::Uuid;
 
 use crate::api::client_serves::by_deadline;
-use crate::recall_injector::{self, NearMissLearning, RecallAnswer, RecallInjectorConfig};
+use crate::recall_injector::{self, NearMissLearning, RecallAnswer, RecallInjectorConfig, Untold};
 use crate::state::AppState;
 
 const RECALL_BUDGET: Duration = Duration::from_millis(200);
@@ -53,12 +53,11 @@ pub async fn post_session_recall(
                 env,
                 session: Uuid::parse_str(&id).ok(),
             });
-            let answer = by_deadline(deadline, async move {
-                recall_injector::answer_recall_with(&persist, project, &topics, &cfg, learning)
-                    .await
+            let recalled = by_deadline(deadline, async move {
+                recall_injector::recall(&persist, project, &topics, &cfg, learning).await
             })
             .await;
-            let Some(answer) = answer else {
+            let Some(recalled) = recalled else {
                 tracing::info!(session_id = %id, "recall: lessons not read inside the budget; the proxy recalls for this turn");
                 return Ok(Json(RecallResponse {
                     topics: request.topics,
@@ -66,6 +65,10 @@ pub async fn post_session_recall(
                     text: None,
                 }));
             };
+            let snapshot = state.lesson_cache.load();
+            let untold = Untold::of(&snapshot, project, &id, &recalled.unknown);
+            let answer = recalled.answer(&untold);
+            untold.told(&id);
             answer
         }
         None => RecallAnswer::default(),
@@ -80,3 +83,5 @@ pub async fn post_session_recall(
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod unknown_topic_tests;

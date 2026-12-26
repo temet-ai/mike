@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH session AS (\n    SELECT s.id, sent.operator_turn_id,\n           coalesce(sent_in.began_at, '-infinity'::timestamptz) AS context_began_at\n      FROM sessions.sessions s\n      LEFT JOIN requests.requests sent ON sent.id = $1\n      LEFT JOIN LATERAL (\n           SELECT c.began_at\n             FROM state.session_contexts c\n            WHERE c.session_id = s.id\n              AND c.began_at <= sent.created_at\n            ORDER BY c.began_at DESC, c.id DESC\n            LIMIT 1) sent_in ON true\n     WHERE s.session_uuid = $5\n)\nINSERT INTO memory.supplied_items\n       (session_id, request_id, item_kind, lesson_id, route, score, chance, item_text,\n        chosen_by, situation_score, use_probability, fan, calibration_id,\n        matched_by_words)\nSELECT s.id, $1, 'lesson', l.id, u.route, u.score, 1.0, l.text, u.chosen_by, u.situation_score,\n       u.use_probability, u.fan, u.calibration_id, u.matched_by_words\n  FROM UNNEST($2::bigint[], $3::text[], $4::float8[], $7::text[], $8::float8[],\n              $9::float8[], $10::integer[], $11::bigint[], $12::boolean[], $13::integer[])\n       AS u(lesson_id, route, score, chosen_by, situation_score, use_probability, fan,\n            calibration_id, matched_by_words, supplies)\n  JOIN memory.lessons l ON l.id = u.lesson_id\n CROSS JOIN session s\n CROSS JOIN LATERAL (\n       SELECT count(*) FILTER (WHERE seen.request_id = $1) AS on_this_request,\n              count(*) FILTER (WHERE carrier.operator_turn_id = s.operator_turn_id) AS in_turn,\n              count(*) FILTER (WHERE seen.supplied_at >= s.context_began_at) AS in_context\n         FROM memory.supplied_items seen\n         JOIN requests.requests carrier ON carrier.id = seen.request_id\n        WHERE seen.session_id = s.id\n          AND seen.lesson_id = l.id\n          AND seen.route = u.route) seen\n WHERE seen.on_this_request = 0\n   AND (u.route = 'proxy'\n        OR (seen.in_turn = 0\n            AND ($6::bool OR seen.in_context < coalesce(u.supplies, 1))))\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8Array",
+        "TextArray",
+        "Float8Array",
+        "Uuid",
+        "Bool",
+        "TextArray",
+        "Float8Array",
+        "Float8Array",
+        "Int4Array",
+        "Int8Array",
+        "BoolArray",
+        "Int4Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7d7230cd3396a8d2dd892457bbfadbd1ab4c9b9d23753ffc45c4281cc7b1a4b2"
+}

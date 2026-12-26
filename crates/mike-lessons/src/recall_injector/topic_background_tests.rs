@@ -72,6 +72,11 @@ impl Fixture {
         )
         .await
     }
+
+    async fn unknown_while_blocked(&self, env: &DecisionEnv) -> Option<Vec<String>> {
+        let gathered = self.gather(env).await?;
+        gathered.rows.is_empty().then_some(gathered.unknown)
+    }
 }
 
 #[tokio::test]
@@ -100,16 +105,19 @@ async fn proxy_lookup_while_model_blocked_returns_and_later_consumes_mapping() -
         true,
         Arc::new(SettingsOverlay::default()),
     );
-    assert!(f.gather(&env).await.is_none());
+    let told = Some(vec!["deploy".to_owned()]);
+    assert_eq!(f.unknown_while_blocked(&env).await, told);
     tokio::time::timeout(Duration::from_secs(10), server.started()).await?;
     for _ in 0..3 {
-        assert!(f.gather(&env).await.is_none());
+        assert_eq!(f.unknown_while_blocked(&env).await, told);
     }
     assert_eq!(server.calls(), 1);
     server.release();
     let gathered = tokio::time::timeout(Duration::from_secs(10), async {
         loop {
-            if let Some(gathered) = f.gather(&env).await {
+            if let Some(gathered) = f.gather(&env).await
+                && !gathered.rows.is_empty()
+            {
                 break gathered;
             }
             tokio::task::yield_now().await;
@@ -118,6 +126,7 @@ async fn proxy_lookup_while_model_blocked_returns_and_later_consumes_mapping() -
     .await?;
     assert!(gathered.rows.iter().any(|row| row.id == f.lesson));
     assert!(gathered.topics.iter().any(|topic| topic == "deploying"));
+    assert!(gathered.unknown.is_empty(), "{:?}", gathered.unknown);
     assert_eq!(server.calls(), 1);
     let recorded: Option<i64> = sqlx::query_scalar(
         "SELECT session_id FROM decisions.records WHERE point = 'recall_topic' AND session_id = $1 LIMIT 1",

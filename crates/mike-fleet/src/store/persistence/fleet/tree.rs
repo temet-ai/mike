@@ -47,6 +47,12 @@ pub struct BackgroundEnd {
     pub finished_at: Option<DateTime<Utc>>,
 }
 
+fn literal_pattern(text: &str) -> String {
+    text.replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_")
+}
+
 impl crate::store::persistence::fleet_repo::FleetDb<'_> {
     pub async fn background_ends(
         self,
@@ -154,12 +160,13 @@ impl crate::store::persistence::fleet_repo::FleetDb<'_> {
         since: DateTime<Utc>,
         (limit, offset): (i64, i64),
     ) -> Result<Vec<TreeResultRow>, PersistError> {
+        let command = literal_pattern(command.unwrap_or_default());
         let rows: Vec<TreeResultRow> = crate::metrics::time_db("launch_tree_results", async move {
             let rows = sqlx::query_file_as!(
                 TreeResultRow,
                 "src/store/persistence/fleet/tree_results.sql",
                 run_id,
-                command.unwrap_or_default(),
+                &command,
                 since,
                 limit,
                 offset,

@@ -36,6 +36,7 @@ mod print_config;
 mod print_config_state;
 mod reclaim_space;
 mod repair_repeated_messages;
+mod second_answers;
 mod semantic;
 mod semantic_backtest;
 mod sent_content;
@@ -89,6 +90,7 @@ pub enum ConfigCommand {
     Machine(machine::MachineCommand),
     OriginBackfill(OriginBackfillArgs),
     InterjectionsBackfill(InterjectionsBackfillArgs),
+    SecondAnswers(SecondAnswersArgs),
     FinishCheckLessons(FinishCheckLessonsArgs),
     ResolveSessionProjects(session_projects::ResolveSessionProjectsArgs),
 }
@@ -180,6 +182,7 @@ async fn run_machine_command(cmd: ConfigCommand, cli: CliOverrides) -> Result<()
         ConfigCommand::InterjectionsBackfill(args) => {
             interjections_backfill::interjections_backfill(args, cli).await
         }
+        ConfigCommand::SecondAnswers(args) => second_answers::second_answers(args, cli).await,
         ConfigCommand::FinishCheckLessons(args) => {
             finish_check_lessons::finish_check_lessons(args, cli).await
         }
