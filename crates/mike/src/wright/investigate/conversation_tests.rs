@@ -78,7 +78,7 @@ async fn an_accepted_conversation_is_continued_and_any_other_is_not() -> anyhow:
         ),
         (
             "over the budget",
-            "UPDATE wright.provider_threads SET context_tokens = 120001 WHERE finding_id = $1",
+            "UPDATE wright.provider_threads SET context_tokens = 400001 WHERE finding_id = $1",
         ),
         (
             "another Claude Code",
