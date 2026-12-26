@@ -3,11 +3,14 @@ use std::collections::{BTreeMap, HashSet};
 use serde_json::{Value, json};
 
 use super::ProposerDeps;
+use super::heard::{FAILURES_BEFORE_STOP, Heard, heard};
 use crate::lesson_shape::{Assessment, Shape, opens_with_status_word};
-use crate::llm::decisions::env::head_chars;
-use crate::llm::decisions::point::{Asked, noul};
+use crate::llm::decisions::env::{DecisionEnv, head_chars};
+use crate::llm::decisions::point::{Asked, Decider, noul};
 use crate::llm::decisions::{Question, record::DecisionSubject};
+use crate::store::persistence::PersistHandle;
 use crate::store::persistence::lessons::shape::UncheckedLesson;
+use crate::store::persistence::lessons_repo::LessonsPersist as _;
 
 pub const POINT: &str = "lesson_shape";
 pub const QUESTION_SET: &str = "lesson_shape_v1";
@@ -21,20 +24,32 @@ fn question_key(id: i64) -> String {
     format!("lesson_{id}")
 }
 
+fn may_state_a_rule(text: &str, topic: Option<&str>, shape: Shape) -> bool {
+    let verifier = topic.is_some_and(|t| t.starts_with(VERIFIER_TOPIC_PREFIX));
+    shape == Shape::Status && !verifier && opens_with_status_word(text)
+}
+
+pub fn waits_for_an_answer(
+    decisions: Option<&DecisionEnv>,
+    text: &str,
+    topic: Option<&str>,
+    assessment: &Assessment,
+) -> bool {
+    may_state_a_rule(text, topic, assessment.shape)
+        && decisions
+            .and_then(|env| env.decider(POINT))
+            .is_some_and(|decider| decider.applies())
+}
+
 pub fn candidates<'a>(
     rows: &'a [UncheckedLesson],
     findings: &[(i64, Assessment)],
 ) -> Vec<&'a UncheckedLesson> {
     rows.iter()
         .filter(|row| {
-            let flagged_status = findings
-                .iter()
-                .any(|(id, a)| *id == row.id && a.shape == Shape::Status);
-            let verifier = row
-                .topic
-                .as_deref()
-                .is_some_and(|t| t.starts_with(VERIFIER_TOPIC_PREFIX));
-            flagged_status && !verifier && opens_with_status_word(&row.text)
+            findings.iter().any(|(id, a)| {
+                *id == row.id && may_state_a_rule(&row.text, row.topic.as_deref(), a.shape)
+            })
         })
         .collect()
 }
@@ -112,22 +127,33 @@ fn cleared(assessment: &Assessment, p: f64) -> Assessment {
     }
 }
 
-pub async fn clear_false_status(
-    deps: &ProposerDeps<'_>,
-    rows: &[UncheckedLesson],
-    findings: &mut Vec<(i64, Assessment)>,
-) {
-    let Some(decider) = deps.decisions.and_then(|e| e.decider(POINT)) else {
-        return;
-    };
-    let wanted = candidates(rows, findings);
-    let mut open: HashSet<i64> = wanted.iter().map(|row| row.id).collect();
-    let mut answers_left = MAX_CALLS;
-    for group in wanted.chunks(GROUP) {
-        if answers_left == 0 {
-            break;
+struct Gate<'a> {
+    decider: &'a Decider,
+    findings: &'a mut [(i64, Assessment)],
+    open: HashSet<i64>,
+    answers_left: usize,
+    failures_in_a_row: usize,
+}
+
+impl Gate<'_> {
+    fn may_ask(&self) -> bool {
+        self.answers_left > 0 && self.failures_in_a_row < FAILURES_BEFORE_STOP
+    }
+
+    async fn ask_together(&mut self, group: &[&UncheckedLesson]) {
+        if self.ask(group).await == Heard::Unreadable && group.len() > 1 {
+            self.failures_in_a_row -= 1;
+            for lesson in group {
+                if self.may_ask() {
+                    self.ask(std::slice::from_ref(lesson)).await;
+                }
+            }
         }
-        let asked = decider
+    }
+
+    async fn ask(&mut self, group: &[&UncheckedLesson]) -> Heard {
+        let asked = self
+            .decider
             .ask(
                 QUESTION_SET,
                 state(group),
@@ -136,33 +162,81 @@ pub async fn clear_false_status(
                 json!({ "min_rule": MIN_RULE }),
             )
             .await;
-        let settled: Vec<i64> = answered(&asked, group).collect();
-        if !settled.is_empty() {
-            answers_left -= 1;
-        }
         let rules = compose(&asked, group);
-        let score = applied_score(&asked, group);
         let applied = if rules.is_empty() { "none" } else { "chosen" };
         let lesson_ids: Vec<i64> = rules.iter().map(|(id, _)| *id).collect();
-        decider
+        let score = applied_score(&asked, group);
+        self.decider
             .mark(
                 &asked,
                 asked.composed(json!({ "score": score, "lesson_ids": lesson_ids })),
                 applied,
             )
             .await;
-        if !decider.applies() {
-            continue;
+        self.take_in(answered(&asked, group).collect(), rules);
+        heard(&asked)
+    }
+
+    fn take_in(&mut self, settled: Vec<i64>, rules: Vec<(i64, f64)>) {
+        if settled.is_empty() {
+            self.failures_in_a_row += 1;
+            return;
+        }
+        self.answers_left -= 1;
+        self.failures_in_a_row = 0;
+        if !self.decider.applies() {
+            return;
         }
         for id in settled {
-            open.remove(&id);
+            self.open.remove(&id);
         }
         for (id, p) in rules {
-            if let Some((_, assessment)) = findings.iter_mut().find(|(fid, _)| *fid == id) {
+            if let Some((_, assessment)) = self.findings.iter_mut().find(|(fid, _)| *fid == id) {
                 *assessment = cleared(assessment, p);
             }
         }
     }
+}
+
+async fn waiting_lessons(persist: &PersistHandle) -> Vec<i64> {
+    persist
+        .lessons()
+        .lessons_waiting_after_unusable_answers(POINT)
+        .await
+        .unwrap_or_else(|error| {
+            tracing::warn!(%error, "lesson_proposer: earlier unusable shape answers could not be read");
+            Vec::new()
+        })
+}
+
+pub async fn clear_false_status(
+    deps: &ProposerDeps<'_>,
+    rows: &[UncheckedLesson],
+    findings: &mut Vec<(i64, Assessment)>,
+) {
+    let Some(decider) = deps.decisions.and_then(|e| e.decider(POINT)) else {
+        return;
+    };
+    let mut wanted = candidates(rows, findings);
+    if wanted.is_empty() {
+        return;
+    }
+    let mut gate = Gate {
+        decider: &decider,
+        open: wanted.iter().map(|row| row.id).collect(),
+        findings,
+        answers_left: MAX_CALLS,
+        failures_in_a_row: 0,
+    };
+    let waiting = waiting_lessons(deps.persist).await;
+    wanted.retain(|row| !waiting.contains(&row.id));
+    for group in wanted.chunks(GROUP) {
+        if !gate.may_ask() {
+            break;
+        }
+        gate.ask_together(group).await;
+    }
+    let open = gate.open;
     if decider.applies() {
         findings.retain(|(id, _)| !open.contains(id));
     }

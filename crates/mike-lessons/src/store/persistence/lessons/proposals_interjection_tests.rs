@@ -275,7 +275,7 @@ async fn a_stage_role_lesson_is_kept_apart_from_general_lessons() -> anyhow::Res
     assert_eq!(near(Some(REVIEWER)).await?, vec![staged]);
     assert_eq!(near(Some("temet_work:builder")).await?, Vec::<i64>::new());
 
-    let undecided = fx.handle.lessons().lessons_without_audience(10).await?;
+    let undecided = fx.handle.lessons().lessons_without_audience(10, &[]).await?;
     assert_eq!(
         undecided.iter().map(|lesson| lesson.id).collect::<Vec<_>>(),
         vec![general]

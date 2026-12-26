@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO memory.lesson_pair_candidates (lesson_a_id, lesson_b_id, score, distance, judged_at)\n                   SELECT u.lesson_a_id, u.lesson_b_id, 0, u.distance, now()\n                     FROM UNNEST($1::bigint[], $2::bigint[], $3::float8[])\n                          AS u(lesson_a_id, lesson_b_id, distance)\n                   ON CONFLICT (lesson_a_id, lesson_b_id) DO UPDATE SET judged_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8Array",
+        "Float8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "478d3a99980f9174c8090fc5c6f51ed5c755d09138a491d2dee2764111a17991"
+}

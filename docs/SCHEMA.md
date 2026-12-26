@@ -4298,7 +4298,8 @@ near-duplicates, written by the `rerank_nightly` worker (`rerank_nightly/lesson_
 `store/persistence/lesson_pair_candidates.rs`) among pairs within the relation detector's distance threshold
 plus 0.10 (at most 0.6), 300 per project. `mike detect-lesson-relations` judges the unjudged pairs first
 (`lesson_relations/reranked.rs`, highest score first, until 100 are answered or 100 are not) and sets
-`judged_at` on the pairs a model answered about; the others are read again by the next run. Nothing in this
+`judged_at` on the pairs a model answered about; the others are read again by the next run. Its distance pass
+adds a pair a model found unrelated with `score` 0 and `judged_at` set, and leaves judged pairs out. Nothing in this
 table is a relation, and the worker never writes `memory.lesson_relations`.
 
 | Column | Type | Purpose |
@@ -5151,7 +5152,8 @@ Added in `20261005000000_learning_proposal_queue.sql`. One durable replay job pe
 because embedding is unavailable, the immutable proposer inputs and the wire response are saved here as
 `awaiting_embedding` and replayed once `next_attempt_at` is due (back-off `15 * 2^n` s capped at 1 h,
 `retry_count` capped at 16), ending `applied`; a job whose nudge question (`prod_detect`) got no answer keeps
-that status without a back-off and only moves behind the others through `updated_at` (#1050); a job whose verdict is no longer in
+that status without a back-off and only moves behind the others through `updated_at` (#1050), while a refused or
+unreadable answer uses the back-off and the fifth ends the asking; a job whose verdict is no longer in
 `memory.lesson_eligible_corrections_v` becomes `rejected`; a job from an interjection or a find has no such check. A find that is not
 about the same kind of step as a lesson or another session's find waits as `awaiting_repeat` with its rule's
 embedding, and becomes `applied` when a later find of another session, in any project, makes a lesson of both.
@@ -5324,8 +5326,8 @@ proposal into a rule or agent file; the page shows the file and the text to add.
 `maintenance_consumed BIGINT NOT NULL DEFAULT 0` was added in migration
 `20261014230000_lesson_maintenance_budget.sql`. It counts the model calls the shape rewrite pass and
 the placement pass reserved on the UTC day in `day`, apart from `consumed`, which counts the
-correction proposer's calls. The audience pass reserves one too, and takes it off the count again when it got
-no answer (#1050). The ceiling for `maintenance_consumed` is the setting
+correction proposer's calls. The audience pass reserves one per call too, and takes it off the count again when the
+call got no answer at all (#1050). The ceiling for `maintenance_consumed` is the setting
 `judge_lessons.maintenance_max_per_day`.
 
 `finds_consumed BIGINT NOT NULL DEFAULT 0` was added in `20261231213008_lesson_proposer_finds_consumed.sql`.

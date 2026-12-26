@@ -77,6 +77,35 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         .await
     }
 
+    pub async fn record_unrelated_lesson_pairs(
+        self,
+        pairs: &[&CandidateLessonPair],
+    ) -> Result<usize, PersistError> {
+        if pairs.is_empty() {
+            return Ok(0);
+        }
+        let a: Vec<i64> = pairs.iter().map(|p| p.lesson_a_id).collect();
+        let b: Vec<i64> = pairs.iter().map(|p| p.lesson_b_id).collect();
+        let distances: Vec<f64> = pairs.iter().map(|p| p.distance).collect();
+        crate::metrics::time_db("record_unrelated_lesson_pairs", async move {
+            let written = sqlx::query!(
+                r#"INSERT INTO memory.lesson_pair_candidates (lesson_a_id, lesson_b_id, score, distance, judged_at)
+                   SELECT u.lesson_a_id, u.lesson_b_id, 0, u.distance, now()
+                     FROM UNNEST($1::bigint[], $2::bigint[], $3::float8[])
+                          AS u(lesson_a_id, lesson_b_id, distance)
+                   ON CONFLICT (lesson_a_id, lesson_b_id) DO UPDATE SET judged_at = now()"#,
+                &a,
+                &b,
+                &distances,
+            )
+            .execute(self.pool())
+            .await?
+            .rows_affected();
+            Ok(usize::try_from(written).unwrap_or(usize::MAX))
+        })
+        .await
+    }
+
     pub async fn mark_lesson_pairs_judged(
         self,
         pairs: &[(i64, i64)],

@@ -148,9 +148,19 @@ pub async fn run_pass(deps: &ProposerDeps<'_>) -> PurposeReport {
         }
     };
     let plan = super::purpose_pick::plan_moves(deps.decisions, &purposes).await;
+    if plan.is_empty() {
+        return report;
+    }
+    let Ok(Some(lock)) = super::worker_lock::take(deps.persist).await else {
+        tracing::info!(
+            "lesson_proposer: another run holds the lessons; the topics merge at the next tick"
+        );
+        return report;
+    };
     for (project_id, moves) in plan {
         merge_project(deps, project_id, &moves, &mut report).await;
     }
+    super::worker_lock::give_up(lock).await;
     report
 }
 

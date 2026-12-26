@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT q.lesson_id AS \"lesson_id!\"\n                     FROM (SELECT substring(k.key FROM '[0-9]+$')::bigint AS lesson_id, r.created_at\n                             FROM decisions.records r\n                            CROSS JOIN LATERAL jsonb_object_keys(r.questions) AS k(key)\n                            WHERE r.point = $1\n                              AND r.mode = 'on'\n                              AND r.outcome IN ('ok', 'schema_error')\n                              AND r.created_at > now() - interval '7 days') q\n                    WHERE q.lesson_id IS NOT NULL\n                    GROUP BY q.lesson_id\n                   HAVING max(q.created_at) > now()\n                          - least(interval '1 day', interval '5 minutes' * (2 ^ least(count(*), 10)))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "lesson_id!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "59b90f23cff9320f41594ee53708fd7a395ff077a3b2f9cd5a9ef4f9dfde547e"
+}

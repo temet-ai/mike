@@ -70,31 +70,40 @@ pub struct LessonShapeDto {
     pub message: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShapeNext {
+    AskedLater,
+    Held,
+    ProposerOff,
+}
+
 impl LessonShapeDto {
     pub fn from_assessment(
         assessment: &crate::lesson_shape::Assessment,
         max_chars: usize,
-        held: bool,
+        next: ShapeNext,
     ) -> Option<Self> {
         if assessment.is_rule() {
             return None;
         }
         let detail = &assessment.detail;
-        let message = if held {
-            format!(
+        let message = match next {
+            ShapeNext::AskedLater => format!(
+                "Stored and injected as written, though it reads like a status note: {detail}. A model decides on the lesson proposer's next pass whether it states a rule. If it doesn't, the proposer rewrites or archives it, so open it with the instruction if it is meant as a rule."
+            ),
+            ShapeNext::Held => format!(
                 "Stored, but held at the raw stage and not injected: {detail}. It is promoted once it is rewritten as one durable rule (the imperative, the trigger, what to do, at most {max_chars} characters). The lesson proposer rewrites it on its next pass, or record a corrected lesson that supersedes this one."
-            )
-        } else {
-            format!(
+            ),
+            ShapeNext::ProposerOff => format!(
                 "Stored and injected as written, but it does not read as a rule: {detail}. The lesson proposer is off, so nothing will rewrite it; restate it as one durable rule of at most {max_chars} characters and record that instead."
-            )
+            ),
         };
         Some(Self {
             finding: assessment.shape.code(),
             detail: assessment.detail.clone(),
             chars: assessment.chars,
             max_chars,
-            held,
+            held: next == ShapeNext::Held,
             message,
         })
     }

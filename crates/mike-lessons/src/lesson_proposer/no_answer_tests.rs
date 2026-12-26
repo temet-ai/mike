@@ -1,7 +1,9 @@
 use serde_json::Value;
 
-use super::decider_stub::{Bench, StubDecider, noul, pick, refusal};
-use super::{audience_pass, purpose, shape_pass};
+use super::decider_stub::{
+    Bench, LEFT_OUT, StubDecider, let_the_wait_after_unusable_answers_pass, noul, pick, refusal,
+};
+use super::{audience_pass, purpose, purpose_pick, run_tick, shape_pass};
 use crate::store::persistence::lessons::NewLessonWrite;
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
 use crate::store::persistence::{PersistHandle, test_support};
@@ -289,13 +291,13 @@ async fn lesson_audience_without_an_answer_stays_open_and_costs_no_maintenance_c
     assert_eq!(fx.audience(second).await?, None);
     assert_eq!(fx.maintenance_calls().await?, 1);
 
-    decider.now_answers(|_, _| refusal()).await;
-    audience_pass::run_pass(&bench.deps()).await;
-
-    assert_eq!(fx.audience(second).await?, None);
-    assert_eq!(fx.maintenance_calls().await?, 1);
-
     decider.now_answers(audience_for(second)).await;
+    let waits = audience_pass::run_pass(&bench.deps()).await;
+
+    assert_eq!(waits, audience_pass::AudienceReport::default());
+    assert_eq!(decider.calls().await, 0);
+
+    let_the_wait_after_unusable_answers_pass(&fx.handle).await?;
     audience_pass::run_pass(&bench.deps()).await;
 
     assert_eq!(fx.audience(second).await?.as_deref(), Some("any"));
@@ -306,7 +308,187 @@ async fn lesson_audience_without_an_answer_stays_open_and_costs_no_maintenance_c
             .await?;
     assert_eq!(
         marked.iter().map(Option::as_deref).collect::<Vec<_>>(),
-        vec![None, Some("chosen"), Some("none"), Some("chosen")]
+        vec![None, Some("chosen"), Some("chosen")]
     );
+    fx.db.cleanup().await
+}
+
+#[tokio::test]
+async fn lesson_audience_refused_counts_against_the_daily_limit() -> anyhow::Result<()> {
+    let Some(fx) = Fixture::new().await? else {
+        return Ok(());
+    };
+    let lesson = fx.lesson(PLAIN_RULE).await?;
+    let decider = StubDecider::answering(|_, _| refusal()).await;
+    let bench = Bench::new(decider.env(&fx.handle)?)?;
+
+    audience_pass::run_pass(&bench.deps()).await;
+
+    assert_eq!(fx.audience(lesson).await?, None);
+    assert_eq!(fx.maintenance_calls().await?, 1);
+    fx.db.cleanup().await
+}
+
+#[tokio::test]
+async fn lesson_audience_left_out_of_a_joined_answer_does_not_hold_its_neighbours()
+-> anyhow::Result<()> {
+    let Some(fx) = Fixture::new().await? else {
+        return Ok(());
+    };
+    let left_out = fx.lesson("Never answered.").await?;
+    let neighbours = [
+        fx.lesson(PLAIN_RULE).await?,
+        fx.lesson("Pull first.").await?,
+    ];
+    let key_left_out = audience_pass::key(left_out);
+    let decider = StubDecider::answering(move |key, _| {
+        if key == key_left_out {
+            LEFT_OUT
+        } else {
+            pick("any")
+        }
+    })
+    .await;
+    let bench = Bench::new(decider.env(&fx.handle)?)?;
+
+    let report = audience_pass::run_pass(&bench.deps()).await;
+
+    assert_eq!((report.decided, report.unanswered), (2, 1), "{report:?}");
+    for lesson in neighbours {
+        assert_eq!(fx.audience(lesson).await?.as_deref(), Some("any"));
+    }
+    assert_eq!(fx.audience(left_out).await?, None);
+    assert_eq!(fx.maintenance_calls().await?, 4);
+    fx.db.cleanup().await
+}
+
+#[tokio::test]
+async fn lesson_shape_left_out_of_a_joined_answer_does_not_hold_its_neighbours()
+-> anyhow::Result<()> {
+    let Some(fx) = Fixture::new().await? else {
+        return Ok(());
+    };
+    let left_out = fx.lesson("Done means the log is empty.").await?;
+    let neighbour = fx.lesson(STATUS_WORDED_RULE).await?;
+    let decider = StubDecider::answering(move |key, _| {
+        if key.ends_with(&format!("_{left_out}")) {
+            LEFT_OUT
+        } else {
+            noul(0.9)
+        }
+    })
+    .await;
+    let bench = Bench::new(decider.env(&fx.handle)?)?;
+
+    let report = shape_pass::run_pass(&bench.deps()).await;
+
+    assert_eq!((report.checked, report.unanswered), (1, 1), "{report:?}");
+    assert_eq!(fx.shape(neighbour).await?.as_deref(), Some("rule"));
+    assert_eq!(fx.shape(left_out).await?, None);
+
+    let asked = decider.calls().await;
+    shape_pass::run_pass(&bench.deps()).await;
+    assert_eq!(decider.calls().await, asked);
+
+    let_the_wait_after_unusable_answers_pass(&fx.handle).await?;
+    decider.now_answers(|_, _| noul(0.9)).await;
+    shape_pass::run_pass(&bench.deps()).await;
+    assert_eq!(fx.shape(left_out).await?.as_deref(), Some("rule"));
+    fx.db.cleanup().await
+}
+
+#[tokio::test]
+async fn lesson_shape_stops_after_three_refused_calls_in_a_row() -> anyhow::Result<()> {
+    let Some(fx) = Fixture::new().await? else {
+        return Ok(());
+    };
+    for n in 0..20 {
+        fx.lesson(&format!("Done means check {n} has passed."))
+            .await?;
+    }
+    let decider = StubDecider::answering(|_, _| refusal()).await;
+    let bench = Bench::new(decider.env(&fx.handle)?)?;
+
+    let report = shape_pass::run_pass(&bench.deps()).await;
+
+    assert_eq!(decider.calls().await, 3);
+    assert_eq!((report.checked, report.unanswered), (0, 20), "{report:?}");
+    fx.db.cleanup().await
+}
+
+async fn topics_that_share_words(fx: &Fixture, projects: usize) -> anyhow::Result<()> {
+    for n in 0..projects {
+        let project = format!("/tmp/no-answer-topics-{n}");
+        let project_id = test_support::seed_project(fx.handle.pool(), &project).await?;
+        for topic in ["database-migration", "database-migrations"] {
+            let text = format!("Project {n} keeps {topic} in one folder.");
+            fx.skill_lesson(project_id, topic, &text).await?;
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn topic_merge_stops_after_three_refusals_and_goes_on_with_the_others_next_time()
+-> anyhow::Result<()> {
+    let Some(fx) = Fixture::new().await? else {
+        return Ok(());
+    };
+    topics_that_share_words(&fx, 5).await?;
+    let decider = StubDecider::answering(|_, _| refusal()).await;
+    let bench = Bench::new(decider.env(&fx.handle)?)?;
+
+    let report = purpose::run_pass(&bench.deps()).await;
+
+    assert_eq!(report, purpose::PurposeReport::default());
+    assert_eq!(decider.calls().await, 3);
+
+    decider.now_answers(|_, _| noul(0.9)).await;
+    let report = purpose::run_pass(&bench.deps()).await;
+
+    assert_eq!(report.merged_topics, 2, "{report:?}");
+    assert_eq!(decider.calls().await, 2);
+
+    let_the_wait_after_unusable_answers_pass(&fx.handle).await?;
+    let report = purpose::run_pass(&bench.deps()).await;
+
+    assert_eq!(report.merged_topics, 3, "{report:?}");
+    fx.db.cleanup().await
+}
+
+#[tokio::test]
+async fn topic_merge_does_not_hold_the_proposers_lock_while_it_asks() -> anyhow::Result<()> {
+    let Some(fx) = Fixture::new().await? else {
+        return Ok(());
+    };
+    topics_that_share_words(&fx, 1).await?;
+    let (asked, mut was_asked) = tokio::sync::mpsc::unbounded_channel();
+    let (go_on, may_go_on) = std::sync::mpsc::channel::<()>();
+    let may_go_on = std::sync::Mutex::new(may_go_on);
+    let decider = StubDecider::answering(move |_, _| {
+        let _ = asked.send(());
+        if let Ok(may_go_on) = may_go_on.lock() {
+            let _ = may_go_on.recv();
+        }
+        noul(0.9)
+    })
+    .await;
+    let bench = Bench::new(decider.env_of_one_point(&fx.handle, purpose_pick::POINT)?)?;
+
+    let deps = bench.deps();
+    let lock_while_asking = async {
+        was_asked.recv().await;
+        let lock = fx.handle.lessons().lock_lesson_proposer().await?;
+        let was_free = lock.is_some();
+        if let Some(lock) = lock {
+            lock.rollback().await?;
+        }
+        go_on.send(())?;
+        anyhow::Ok(was_free)
+    };
+    let (report, was_free) = tokio::join!(run_tick(&deps), lock_while_asking);
+
+    assert!(was_free?);
+    assert_eq!(report.purpose.merged_topics, 1, "{report:?}");
     fx.db.cleanup().await
 }

@@ -10,7 +10,7 @@ use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::acquire_ephemeral_db;
 
 pub(super) struct CountingJudge {
-    proposals: AtomicUsize,
+    pub(super) proposals: AtomicUsize,
 }
 
 impl RelationJudge for CountingJudge {

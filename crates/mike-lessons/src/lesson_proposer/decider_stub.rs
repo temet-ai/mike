@@ -31,6 +31,8 @@ pub fn refusal() -> Value {
     json!({ "type": "refusal" })
 }
 
+pub const LEFT_OUT: Value = Value::Null;
+
 fn reply(request: &Request, answer: impl Fn(&str, &Value) -> Value) -> ResponseTemplate {
     let asked: Value = serde_json::from_slice(&request.body).unwrap_or(Value::Null);
     let answers: Map<String, Value> = asked["questions"]
@@ -38,6 +40,7 @@ fn reply(request: &Request, answer: impl Fn(&str, &Value) -> Value) -> ResponseT
         .into_iter()
         .flat_map(Map::keys)
         .map(|key| (key.clone(), answer(key, &asked["state"])))
+        .filter(|(_, answer)| *answer != LEFT_OUT)
         .collect();
     ResponseTemplate::new(200).set_body_json(json!({
         "model": MODEL,
@@ -89,6 +92,22 @@ impl StubDecider {
     }
 
     pub fn env_in_mode(&self, persist: &PersistHandle, mode: &str) -> anyhow::Result<DecisionEnv> {
+        self.env_with(persist, |_| mode)
+    }
+
+    pub fn env_of_one_point(
+        &self,
+        persist: &PersistHandle,
+        point: &str,
+    ) -> anyhow::Result<DecisionEnv> {
+        self.env_with(persist, |other| if other == point { "on" } else { "off" })
+    }
+
+    fn env_with<'m>(
+        &self,
+        persist: &PersistHandle,
+        mode: impl Fn(&str) -> &'m str,
+    ) -> anyhow::Result<DecisionEnv> {
         let client = OpenRouterClient::new(
             "sk-test".to_owned(),
             MODEL.to_owned(),
@@ -99,7 +118,7 @@ impl StubDecider {
         for point in crate::settings::meta_decisions::POINTS {
             overlay
                 .decisions_point_modes
-                .insert(point.point.to_owned(), mode.to_owned());
+                .insert(point.point.to_owned(), mode(point.point).to_owned());
         }
         Ok(DecisionEnv::new(
             client,
@@ -150,4 +169,13 @@ impl Bench {
             decisions: Some(&self.env),
         }
     }
+}
+
+pub async fn let_the_wait_after_unusable_answers_pass(
+    persist: &PersistHandle,
+) -> anyhow::Result<()> {
+    sqlx::query("UPDATE decisions.records SET created_at = created_at - interval '1 day'")
+        .execute(persist.pool())
+        .await?;
+    Ok(())
 }

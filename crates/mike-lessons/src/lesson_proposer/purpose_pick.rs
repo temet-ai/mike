@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use dashmap::DashMap;
 use serde_json::{Value, json};
 
+use super::heard::FAILURES_BEFORE_STOP;
 use super::purpose::{
     plan_moves as plan_moves_by_words, same_purpose, shares_a_word, sorted_by_project,
 };
@@ -160,7 +161,38 @@ async fn reused(decider: &Decider, state: &Value, count: usize) -> Option<Option
 struct Pass<'d> {
     decider: &'d Decider,
     answers_left: usize,
+    failures_in_a_row: usize,
     samples: Samples,
+}
+
+impl Pass<'_> {
+    fn may_ask(&self) -> bool {
+        self.answers_left > 0 && self.failures_in_a_row < FAILURES_BEFORE_STOP
+    }
+
+    fn heard(&mut self, answered: bool) {
+        if answered {
+            self.answers_left -= 1;
+            self.failures_in_a_row = 0;
+        } else {
+            self.failures_in_a_row += 1;
+        }
+    }
+}
+
+async fn waits_after_unusable_answers(decider: &Decider, state: &Value) -> bool {
+    match decider
+        .persist()
+        .lessons()
+        .unusable_answers_to(POINT, state)
+        .await
+    {
+        Ok(found) => found.waits,
+        Err(error) => {
+            tracing::warn!(%error, "topic_merge: earlier unusable answers could not be read");
+            false
+        }
+    }
 }
 
 async fn survivor_for<'a>(
@@ -197,13 +229,11 @@ async fn survivor_for<'a>(
     {
         return settled(key, found, &candidates);
     }
-    if pass.answers_left == 0 {
+    if !pass.may_ask() || waits_after_unusable_answers(decider, &facts).await {
         return without_answer();
     }
     let verdict = ask_verdict(decider, facts, topic, &candidates).await;
-    if verdict.is_some() {
-        pass.answers_left -= 1;
-    }
+    pass.heard(verdict.is_some());
     match verdict {
         Some(found) if decider.applies() => settled(key, found, &candidates),
         _ => without_answer(),
@@ -260,6 +290,7 @@ pub async fn plan_moves(
     let mut pass = Pass {
         decider: &decider,
         answers_left: MAX_CALLS,
+        failures_in_a_row: 0,
         samples: Samples::new(),
     };
     let mut plan = BTreeMap::new();

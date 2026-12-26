@@ -9,6 +9,7 @@ use crate::store::persistence::test_support;
 struct Stub {
     asked: Mutex<Vec<i64>>,
     answer: fn(i64) -> Option<&'static str>,
+    refused_a_call: bool,
 }
 
 impl Stub {
@@ -16,6 +17,7 @@ impl Stub {
         Self {
             asked: Mutex::new(Vec::new()),
             answer,
+            refused_a_call: false,
         }
     }
 
@@ -32,6 +34,14 @@ impl Stub {
 
 #[async_trait::async_trait]
 impl Asker for Stub {
+    async fn reserve(&self) -> Reservation {
+        if self.refused_a_call {
+            Reservation::Refused
+        } else {
+            Reservation::Reserved
+        }
+    }
+
     async fn ask(&self, lessons: &[LessonForAudience]) -> Asked {
         if let Ok(mut asked) = self.asked.lock() {
             asked.extend(lessons.iter().map(|lesson| lesson.id));
@@ -159,7 +169,7 @@ async fn audience_pass_stub_decider_fills_only_null_rows_and_bumps_generation() 
     let before = fx.generation().await?;
 
     let stub = Stub::new(operator_when_odd);
-    let report = decide_batch(&fx.handle, &stub, || async { Reservation::Reserved }).await;
+    let report = decide_batch(&fx.handle, &stub).await;
 
     assert_eq!(stub.asked(), vec![first, second]);
     assert_eq!(report.decided, 2);
@@ -169,7 +179,7 @@ async fn audience_pass_stub_decider_fills_only_null_rows_and_bumps_generation() 
         assert_eq!(fx.audience(id).await?.as_deref(), expected, "{id}");
     }
     assert!(fx.generation().await? > before);
-    let again = decide_batch(&fx.handle, &stub, || async { Reservation::Reserved }).await;
+    let again = decide_batch(&fx.handle, &stub).await;
     assert_eq!(again, AudienceReport::default());
     fx.db.cleanup().await
 }
@@ -180,8 +190,11 @@ async fn audience_pass_budget_refusal_stops_before_asking() -> anyhow::Result<()
         return Ok(());
     };
     let lesson = fx.lesson("Run the tests once.").await?;
-    let stub = Stub::new(operator_when_odd);
-    let report = decide_batch(&fx.handle, &stub, || async { Reservation::Refused }).await;
+    let stub = Stub {
+        refused_a_call: true,
+        ..Stub::new(operator_when_odd)
+    };
+    let report = decide_batch(&fx.handle, &stub).await;
     assert!(report.budget_exhausted);
     assert!(stub.asked().is_empty());
     assert_eq!(fx.audience(lesson).await?, None);
@@ -195,7 +208,7 @@ async fn audience_pass_lesson_the_answer_leaves_out_stays_open() -> anyhow::Resu
     };
     let lesson = fx.lesson("Keep the brief short.").await?;
     let stub = Stub::new(|_| None);
-    let report = decide_batch(&fx.handle, &stub, || async { Reservation::Reserved }).await;
+    let report = decide_batch(&fx.handle, &stub).await;
     assert_eq!((report.decided, report.unanswered), (0, 1));
     assert_eq!(fx.audience(lesson).await?, None);
     fx.db.cleanup().await
@@ -220,10 +233,14 @@ async fn audience_pass_lessons_never_answered_do_not_keep_the_others_waiting() -
     let mut passes = 0;
     while fx.audience(behind).await?.is_none() {
         assert!(passes < 100, "the lesson behind a full batch had no turn");
-        decide_batch(&fx.handle, &stub, || async { Reservation::Reserved }).await;
+        decide_batch(&fx.handle, &stub).await;
         passes += 1;
     }
-    let open = fx.handle.lessons().lessons_without_audience(100).await?;
+    let open = fx
+        .handle
+        .lessons()
+        .lessons_without_audience(100, &[])
+        .await?;
     assert_eq!(open.len(), batch);
     fx.db.cleanup().await
 }

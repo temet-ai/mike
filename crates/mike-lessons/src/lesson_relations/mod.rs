@@ -197,13 +197,22 @@ pub async fn run_detection_on_model(
             .collect();
         report.candidate_pairs_considered += pairs.len();
 
+        let mut unrelated = Vec::new();
         for pair in &pairs {
-            if let PairOutcome::Related(detected) =
-                detection::detect_one_pair(persist, judge, pair, dry_run).await?
-            {
-                debug_assert_relation_invariants(&detected);
-                report.relations.push(detected);
+            match detection::detect_one_pair(persist, judge, pair, dry_run).await? {
+                PairOutcome::Related(detected) => {
+                    debug_assert_relation_invariants(&detected);
+                    report.relations.push(detected);
+                }
+                PairOutcome::NoRelation => unrelated.push(pair),
+                PairOutcome::Unanswered => {}
             }
+        }
+        if !dry_run {
+            persist
+                .lessons()
+                .record_unrelated_lesson_pairs(&unrelated)
+                .await?;
         }
     }
 

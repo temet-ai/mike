@@ -73,7 +73,6 @@ async fn fetch_inserted(
 }
 
 impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
-    #[cfg(any(test, feature = "test-seams"))]
     pub async fn create_lesson_with_topic(
         self,
         new: NewLessonWrite<'_>,

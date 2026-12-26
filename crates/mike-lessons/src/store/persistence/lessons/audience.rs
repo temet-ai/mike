@@ -13,6 +13,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
     pub async fn lessons_without_audience(
         self,
         limit: i64,
+        waiting: &[i64],
     ) -> Result<Vec<LessonForAudience>, PersistError> {
         crate::metrics::time_db("lessons_without_audience", async move {
             Ok(sqlx::query_as!(
@@ -22,9 +23,11 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                      JOIN memory.lesson_kinds k ON k.id = l.kind_id
                     WHERE l.audience IS NULL
                       AND l.archived_at IS NULL
+                      AND l.id <> ALL($2)
                     ORDER BY (l.retired_at IS NULL) DESC, random()
                     LIMIT $1"#,
-                limit
+                limit,
+                waiting
             )
             .fetch_all(&self.pool)
             .await?)

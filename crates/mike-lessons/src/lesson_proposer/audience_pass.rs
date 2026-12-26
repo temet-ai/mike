@@ -1,10 +1,10 @@
 use std::collections::BTreeMap;
-use std::future::Future;
 
 use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::ProposerDeps;
+use super::heard::{FAILURES_BEFORE_STOP, Heard, heard};
 use super::maintenance::{self, Reservation};
 use crate::lesson_cache::LessonAudience;
 use crate::llm::decisions::Question;
@@ -38,12 +38,6 @@ pub struct AudienceReport {
     pub budget_exhausted: bool,
 }
 
-impl AudienceReport {
-    fn got_no_answer(&self) -> bool {
-        self.unanswered > 0 && self.decided + self.failed == 0
-    }
-}
-
 #[async_trait::async_trait]
 pub trait Asker: Send + Sync {
     async fn ask(&self, lessons: &[LessonForAudience]) -> Asked;
@@ -53,14 +47,21 @@ pub trait Asker: Send + Sync {
     }
 
     async fn mark(&self, _asked: &Asked, _decided: Value) {}
+
+    async fn reserve(&self) -> Reservation {
+        Reservation::Reserved
+    }
+
+    async fn give_back(&self) {}
 }
 
-struct JevAsker {
+struct JevAsker<'a> {
     decider: Decider,
+    deps: &'a ProposerDeps<'a>,
 }
 
 #[async_trait::async_trait]
-impl Asker for JevAsker {
+impl Asker for JevAsker<'_> {
     async fn ask(&self, lessons: &[LessonForAudience]) -> Asked {
         self.decider
             .ask(
@@ -81,6 +82,14 @@ impl Asker for JevAsker {
         let nothing_decided = decided.as_object().is_none_or(serde_json::Map::is_empty);
         let applied = if nothing_decided { "none" } else { "chosen" };
         self.decider.mark(asked, decided, applied).await;
+    }
+
+    async fn reserve(&self) -> Reservation {
+        maintenance::reserve(self.deps, MaintenancePass::Audience).await
+    }
+
+    async fn give_back(&self) {
+        maintenance::give_back(self.deps, MaintenancePass::Audience).await;
     }
 }
 
@@ -128,64 +137,102 @@ pub async fn run_pass(deps: &ProposerDeps<'_>) -> AudienceReport {
     let Some(decider) = deps.decisions.and_then(|env| env.decider(POINT)) else {
         return AudienceReport::default();
     };
-    let asker = JevAsker { decider };
-    let report = decide_batch(deps.persist, &asker, || {
-        maintenance::reserve(deps, MaintenancePass::Audience)
-    })
-    .await;
-    if report.got_no_answer() {
-        maintenance::give_back(deps, MaintenancePass::Audience).await;
+    decide_batch(deps.persist, &JevAsker { decider, deps }).await
+}
+
+pub async fn decide_batch(persist: &PersistHandle, asker: &dyn Asker) -> AudienceReport {
+    let mut report = AudienceReport::default();
+    if !asker.applies() {
+        return report;
+    }
+    let lessons = undecided(persist).await;
+    if lessons.is_empty() {
+        return report;
+    }
+    if ask(persist, asker, &lessons, &mut report).await == Some(Heard::Unreadable)
+        && lessons.len() > 1
+    {
+        ask_one_by_one(persist, asker, &lessons, &mut report).await;
+    }
+    if !report.budget_exhausted {
+        report.unanswered = lessons.len() as u64 - report.decided - report.failed;
     }
     report
 }
 
-pub async fn decide_batch<R, F>(
+async fn ask_one_by_one(
     persist: &PersistHandle,
     asker: &dyn Asker,
-    reserve: R,
-) -> AudienceReport
-where
-    R: FnOnce() -> F,
-    F: Future<Output = Reservation>,
-{
-    let mut report = AudienceReport::default();
-    let lessons = undecided(persist).await;
-    if lessons.is_empty() || !asker.applies() {
-        return report;
+    lessons: &[LessonForAudience],
+    report: &mut AudienceReport,
+) {
+    let mut failures_in_a_row = 0;
+    for lesson in lessons {
+        if failures_in_a_row >= FAILURES_BEFORE_STOP {
+            return;
+        }
+        let decided_before = report.decided;
+        if ask(persist, asker, std::slice::from_ref(lesson), report)
+            .await
+            .is_none()
+        {
+            return;
+        }
+        if report.decided > decided_before {
+            failures_in_a_row = 0;
+        } else {
+            failures_in_a_row += 1;
+        }
     }
-    match reserve().await {
+}
+
+async fn ask(
+    persist: &PersistHandle,
+    asker: &dyn Asker,
+    lessons: &[LessonForAudience],
+    report: &mut AudienceReport,
+) -> Option<Heard> {
+    match asker.reserve().await {
         Reservation::Reserved => {}
         Reservation::Refused => {
             report.budget_exhausted = true;
-            return report;
+            return None;
         }
-        Reservation::Failed => return report,
+        Reservation::Failed => return None,
     }
-    let asked = asker.ask(&lessons).await;
+    let asked = asker.ask(lessons).await;
+    let heard = heard(&asked);
+    if heard == Heard::Nothing {
+        asker.give_back().await;
+    }
     if let Some(error) = asked.error.as_deref() {
         log_question_failed(error, lessons.len());
-        report.unanswered = lessons.len() as u64;
-        return report;
+        return Some(heard);
     }
     let mut decided = serde_json::Map::new();
-    for lesson in &lessons {
-        if let Some(audience) = store_one(persist, lesson.id, &asked, &mut report).await {
+    for lesson in lessons {
+        if let Some(audience) = store_one(persist, lesson.id, &asked, report).await {
             decided.insert(lesson.id.to_string(), json!(audience.code()));
         }
     }
     asker.mark(&asked, Value::Object(decided)).await;
-    report
+    Some(heard)
 }
 
 async fn undecided(persist: &PersistHandle) -> Vec<LessonForAudience> {
-    persist
-        .lessons()
-        .lessons_without_audience(AUDIENCES_PER_TICK)
-        .await
-        .unwrap_or_else(|error| {
-            tracing::warn!(%error, "lesson_proposer: audience pass could not read lessons without an audience");
-            Vec::new()
-        })
+    let lessons = persist.lessons();
+    let found = async {
+        let waiting = lessons
+            .lessons_waiting_after_unusable_answers(POINT)
+            .await?;
+        lessons
+            .lessons_without_audience(AUDIENCES_PER_TICK, &waiting)
+            .await
+    };
+    found.await.unwrap_or_else(|error: crate::store::persistence::PersistError| {
+        tracing::warn!(%error, "lesson_proposer: audience pass could not read lessons without an audience");
+        Vec::new()
+    })
 }
 
 fn log_question_failed(error: &str, lessons: usize) {
@@ -200,7 +247,6 @@ async fn store_one(
 ) -> Option<LessonAudience> {
     let Some(audience) = audience_of(asked, lesson_id) else {
         log_left_open(lesson_id);
-        report.unanswered += 1;
         return None;
     };
     let stored = persist
@@ -223,7 +269,7 @@ fn log_store_failed(lesson_id: i64, error: &crate::store::persistence::PersistEr
 fn log_left_open(lesson_id: i64) {
     tracing::info!(
         lesson_id,
-        "lesson_proposer: the audience answer left this lesson out; it is asked about again"
+        "lesson_proposer: the audience answer left this lesson out; it is asked about again later"
     );
 }
 

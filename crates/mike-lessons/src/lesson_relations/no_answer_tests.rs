@@ -1,11 +1,12 @@
 use super::decide::{JevJudge, PairJev};
 use super::reranked_tests::{judge, queued_pair};
 use super::schema::{AdjudicatorVerdict, ProposerVerdict};
-use super::{RelationJudge, run_detection_on_reranked};
+use super::{CandidateScope, RelationJudge, run_detection_on_model, run_detection_on_reranked};
 use crate::lesson_proposer::decider_stub::{StubDecider, noul, pick, refusal};
 use crate::llm::LlmError;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::acquire_ephemeral_db;
+use std::sync::atomic::Ordering;
 
 struct SilentJudge;
 
@@ -161,5 +162,44 @@ async fn lesson_relation_refused_for_one_pair_still_settles_the_other() -> anyho
 
     assert!(!is_judged(&handle, first).await?);
     assert!(is_judged(&handle, second).await?);
+    db.cleanup().await
+}
+
+#[tokio::test]
+async fn lesson_relation_pair_with_a_number_is_judged_once_when_the_models_find_none()
+-> anyhow::Result<()> {
+    let Some(db) = acquire_ephemeral_db().await? else {
+        return Ok(());
+    };
+    let handle = db.persist().await?;
+    let (project, a, b) = citing_pair(&handle).await?;
+    sqlx::query("DELETE FROM memory.lesson_pair_candidates")
+        .execute(handle.pool())
+        .await?;
+    let decider = StubDecider::failing().await;
+    let jev = pair_jev(&decider, &handle)?;
+    let says_unrelated = judge();
+    let judge = JevJudge {
+        inner: &says_unrelated,
+        jev: Some(&jev),
+    };
+    let scope = CandidateScope {
+        model: "test",
+        distance_threshold: 0.2,
+    };
+
+    let silent = JevJudge {
+        inner: &SilentJudge,
+        jev: Some(&jev),
+    };
+    run_detection_on_model(&handle, &silent, scope, &[project], false, &[]).await?;
+    let first = run_detection_on_model(&handle, &judge, scope, &[project], false, &[]).await?;
+    let second = run_detection_on_model(&handle, &judge, scope, &[project], false, &[]).await?;
+
+    assert_eq!(first.candidate_pairs_considered, 1);
+    assert_eq!(second.candidate_pairs_considered, 0);
+    assert_eq!(says_unrelated.proposals.load(Ordering::SeqCst), 1);
+    assert!(relations_from(&handle, b).await?.is_empty());
+    assert!(is_judged(&handle, a).await?);
     db.cleanup().await
 }

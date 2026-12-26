@@ -103,7 +103,10 @@ over `lessons.shape.max_chars` characters (default 500), opening with a status w
 Left unmet, Done, Built and similar), naming a session uuid or an early commit sha as its
 subject, or carrying a `verifier:` topic. A flagged lesson is accepted whole, recorded in
 `memory.lesson_shape_findings`, held at `raw`, kept out of consolidation, auto-promotion and
-injection, and the `record_lesson` result says why in its `shape` field. The shape pass
+injection, and the `record_lesson` result says why in its `shape` field. While the decision point
+`lesson_shape` is on, a lesson that only opens with a status word is not flagged at once: it stays
+unread until the point has answered whether it states a rule, and a lesson a person recorded is
+injected meanwhile (#1050). The shape pass
 (`lesson_proposer/shape_pass.rs`, at most three lessons per tick, reserved from
 the proposer budget) rewrites it into up to four rules with a `supersedes` relation of method
 `rewritten` to the original, which is archived as `superseded` with its text kept. A

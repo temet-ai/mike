@@ -206,6 +206,21 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         .await
     }
 
+    pub async fn lesson_shape_is_settled(self, lesson_id: i64) -> Result<bool, PersistError> {
+        crate::metrics::time_db("lesson_shape_is_settled", async move {
+            Ok(sqlx::query_scalar!(
+                r#"SELECT EXISTS (
+                       SELECT 1 FROM memory.lesson_shape_findings f
+                        WHERE f.lesson_id = $1 AND f.resolution IS NOT NULL) AS "settled!""#,
+                lesson_id,
+            )
+            .fetch_one(&self.pool)
+            .await?)
+        })
+        .await
+    }
+
+    #[cfg(any(test, feature = "test-seams"))]
     pub async fn lesson_has_open_shape_finding(self, lesson_id: i64) -> Result<bool, PersistError> {
         crate::metrics::time_db("lesson_has_open_shape_finding", async move {
             Ok(sqlx::query_scalar!(

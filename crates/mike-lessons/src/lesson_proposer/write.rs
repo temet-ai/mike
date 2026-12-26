@@ -1,7 +1,8 @@
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
 use serde_json::Value;
 
-use crate::lesson_shape::assess;
+use crate::lesson_shape::{Assessment, assess};
+use crate::llm::decisions::env::DecisionEnv;
 use crate::store::persistence::PersistError;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::lessons::placement::PlacementWrite;
@@ -14,6 +15,7 @@ use super::ProposerSettings;
 use super::dedupe::Embedded;
 use super::prompt::ProposedLesson;
 use super::relate::{WriteAction, WriteTimeVerdict};
+use super::shape_gate;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WriteOutcome {
@@ -95,9 +97,19 @@ async fn record_only(
     }))
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 pub async fn decide_and_write(
     persist: &PersistHandle,
     settings: &ProposerSettings,
+    decision: &Decision<'_>,
+) -> Result<WriteOutcome, PersistError> {
+    decide(persist, settings, None, decision).await
+}
+
+pub async fn decide(
+    persist: &PersistHandle,
+    settings: &ProposerSettings,
+    decisions: Option<&DecisionEnv>,
     decision: &Decision<'_>,
 ) -> Result<WriteOutcome, PersistError> {
     if !decision.candidate.is_confident(settings.min_confidence) {
@@ -120,7 +132,7 @@ pub async fn decide_and_write(
         return Ok(WriteOutcome::AwaitingEmbedding);
     };
 
-    create(persist, settings, decision, rule, embedded).await
+    create(persist, settings, decisions, decision, (rule, embedded)).await
 }
 
 async fn discard(
@@ -181,16 +193,16 @@ async fn skip(
 async fn create(
     persist: &PersistHandle,
     settings: &ProposerSettings,
+    decisions: Option<&DecisionEnv>,
     decision: &Decision<'_>,
-    rule: &str,
-    embedded: &Embedded,
+    (rule, embedded): (&str, &Embedded),
 ) -> Result<WriteOutcome, PersistError> {
     let candidate = decision.candidate;
     let text = decision
         .verdict
         .and_then(WriteTimeVerdict::replacement)
         .unwrap_or(rule);
-    let assessment = assess(text, None, settings.max_chars);
+    let shape = shape_at_write(decisions, text, settings.max_chars);
     let relations = decision.verdict.map_or(&[][..], |v| v.relations.as_slice());
     let placement = decision.verdict.map(|v| PlacementWrite {
         home: v.placement.home.code(),
@@ -208,7 +220,7 @@ async fn create(
                 request_id: None,
                 embedding: &embedded.vector,
                 embedding_model: &embedded.model,
-                shape: Some(&assessment),
+                shape: shape.as_ref(),
                 relations,
                 placement,
                 from_finds: None,
@@ -224,6 +236,16 @@ async fn create(
         lesson_id,
         promoted,
     })
+}
+
+pub(super) fn shape_at_write(
+    decisions: Option<&DecisionEnv>,
+    text: &str,
+    max_chars: usize,
+) -> Option<Assessment> {
+    let assessment = assess(text, None, max_chars);
+    let waits = shape_gate::waits_for_an_answer(decisions, text, None, &assessment);
+    (!waits).then_some(assessment)
 }
 
 const WAITING_BATCH: i64 = 50;
@@ -253,11 +275,7 @@ pub(super) async fn maybe_promote(
     if settings.auto_promote_min_evidence <= 0 {
         return Ok(false);
     }
-    if persist
-        .lessons()
-        .lesson_has_open_shape_finding(lesson_id)
-        .await?
-    {
+    if !persist.lessons().lesson_shape_is_settled(lesson_id).await? {
         return Ok(false);
     }
     let count = persist

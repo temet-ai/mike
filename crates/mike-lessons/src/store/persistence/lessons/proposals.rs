@@ -363,8 +363,8 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                   WHERE l.archived_at IS NULL AND l.retired_at IS NULL
                     AND l.duplicate_of_id IS NULL
                     AND e.n >= $1
-                    AND NOT EXISTS (SELECT 1 FROM memory.lesson_shape_findings f
-                                     WHERE f.lesson_id = l.id AND f.resolution IS NULL)
+                    AND EXISTS (SELECT 1 FROM memory.lesson_shape_findings f
+                                 WHERE f.lesson_id = l.id AND f.resolution IS NOT NULL)
                   ORDER BY l.id DESC
                   LIMIT $2",
             )

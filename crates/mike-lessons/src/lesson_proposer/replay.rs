@@ -6,6 +6,7 @@ use super::{
 };
 use crate::bounded_map::BoundedMap;
 use crate::llm::decisions::record::DecisionSubject;
+use crate::steerer::prod_point::{self, Nudge};
 use crate::store::persistence::lessons::proposals::ProposalSource;
 use crate::store::persistence::lessons::proposals::queue::SavedProposal;
 use crate::store::persistence::lessons::write_time::{NeighbourLesson, NeighbourSearch};
@@ -144,21 +145,21 @@ const PROD_ANSWERS_KEPT: usize = 10_000;
 static PROD_ANSWERS: std::sync::LazyLock<BoundedMap<ProposalSource, bool>> =
     std::sync::LazyLock::new(|| BoundedMap::new(PROD_ANSWERS_KEPT));
 
-async fn is_prod_message(deps: &ProposerDeps<'_>, saved: &SavedProposal) -> Option<bool> {
+async fn ask_whether_prod(deps: &ProposerDeps<'_>, saved: &SavedProposal) -> Nudge {
     let candidate = &saved.candidate;
     if candidate.source.verdict_id().is_none() {
-        return Some(false);
+        return Nudge::Decided(false);
     }
     let Some(message) = candidate.correcting_message.as_deref() else {
-        return Some(false);
+        return Nudge::Decided(false);
     };
     if let Some(known) = PROD_ANSWERS.get(&candidate.source) {
-        return Some(known);
+        return Nudge::Decided(known);
     }
     let decider = deps
         .decisions
-        .and_then(|env| env.decider(crate::steerer::prod_point::POINT));
-    let answer = crate::steerer::prod_point::detect(
+        .and_then(|env| env.decider(prod_point::POINT));
+    let answer = prod_point::detect(
         decider.as_ref(),
         message,
         candidate.final_assistant_text.as_deref(),
@@ -168,9 +169,30 @@ async fn is_prod_message(deps: &ProposerDeps<'_>, saved: &SavedProposal) -> Opti
             ..DecisionSubject::default()
         },
     )
-    .await?;
-    PROD_ANSWERS.insert(candidate.source.clone(), answer);
-    Some(answer)
+    .await;
+    if let Nudge::Decided(is_prod) = answer {
+        PROD_ANSWERS.insert(candidate.source.clone(), is_prod);
+    }
+    answer
+}
+
+const UNUSABLE_ANSWERS_BEFORE_THE_LENGTH_RULE: i64 = 5;
+
+async fn prod_after_unusable_answers(
+    deps: &ProposerDeps<'_>,
+    saved: &SavedProposal,
+) -> Result<Option<bool>, String> {
+    let candidate = &saved.candidate;
+    let message = candidate.correcting_message.as_deref().unwrap_or_default();
+    let state = prod_point::state(message, candidate.final_assistant_text.as_deref());
+    let found = deps
+        .persist
+        .lessons()
+        .unusable_answers_to(prod_point::POINT, &state)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok((found.times >= UNUSABLE_ANSWERS_BEFORE_THE_LENGTH_RULE)
+        .then(|| prod_point::is_prod(message)))
 }
 
 async fn left_open(deps: &ProposerDeps<'_>, saved: &SavedProposal) -> Result<WriteOutcome, String> {
@@ -186,8 +208,9 @@ pub async fn apply_saved(
     deps: &ProposerDeps<'_>,
     saved: &SavedProposal,
 ) -> Result<WriteOutcome, String> {
-    let answered = is_prod_message(deps, saved).await;
-    if answered.is_none() && wants_relation(deps, saved, false).is_some() {
+    let nudge = ask_whether_prod(deps, saved).await;
+    let answer_matters = wants_relation(deps, saved, false).is_some();
+    if nudge == Nudge::NoAnswer && answer_matters {
         return left_open(deps, saved).await;
     }
     deps.persist
@@ -195,7 +218,14 @@ pub async fn apply_saved(
         .touch_lesson_proposal(&saved.candidate.source)
         .await
         .map_err(|e| e.to_string())?;
-    let prod = answered.unwrap_or(false);
+    let prod = match nudge {
+        Nudge::Decided(is_prod) => is_prod,
+        _ if !answer_matters => false,
+        _ => match prod_after_unusable_answers(deps, saved).await? {
+            Some(is_prod) => is_prod,
+            None => return Ok(WriteOutcome::AwaitingAnswer),
+        },
+    };
     let rule = wants_relation(deps, saved, prod);
     let embedded = embedding_for_rule(deps.embedding, rule.as_deref()).await;
     if let (Some(rule), Some(embedded), Some(_)) = (
@@ -224,7 +254,7 @@ pub async fn apply_saved(
         generation_id: saved.generation_id.as_deref(),
         similar: &saved.similar,
     };
-    write::decide_and_write(deps.persist, deps.settings, &decision)
+    write::decide(deps.persist, deps.settings, deps.decisions, &decision)
         .await
         .map_err(|e| e.to_string())
 }

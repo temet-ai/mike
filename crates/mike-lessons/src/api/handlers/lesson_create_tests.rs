@@ -141,3 +141,60 @@ async fn create_lesson_without_a_project_writes_nothing_on_the_sentinel() -> any
     assert_eq!(projects, vec![project]);
     db.cleanup().await
 }
+
+fn turn_on(state: &AppState, decisions: bool) {
+    state
+        .steerer_openrouter_key
+        .store(std::sync::Arc::new(Some(secrecy::SecretString::new(
+            "sk-test".into(),
+        ))));
+    let mut toggles = (*state.in_force.toggles()).clone();
+    toggles.judge_lessons = true;
+    toggles.decisions = decisions;
+    state.in_force.set_toggles(toggles);
+}
+
+async fn record_status_worded(state: &AppState) -> anyhow::Result<(i64, bool, String)> {
+    let body = serde_json::from_value(json!({
+        "project_path": "create-lesson-shape",
+        "kind": "convention",
+        "text": "Committed migrations are never edited.",
+    }))?;
+    let created = create_lesson(State(state.clone()), Json(body)).await;
+    let Ok((_, Json(created))) = created else {
+        anyhow::bail!("the lesson was not stored");
+    };
+    let Some(shape) = created.shape else {
+        anyhow::bail!("the answer names no shape");
+    };
+    Ok((created.lesson.id, shape.held, shape.message))
+}
+
+#[tokio::test]
+async fn create_lesson_worded_like_a_status_is_injected_and_unread_while_the_point_is_on()
+-> anyhow::Result<()> {
+    let Some(db) = test_support::acquire_ephemeral_db().await? else {
+        return Ok(());
+    };
+    let handle = db.persist().await?;
+    test_support::seed_project(handle.pool(), "create-lesson-shape").await?;
+    let mut state = AppState::new(ProxyConfig::for_tests_in_memory()).await?;
+    state.persist = Some(handle.clone());
+    turn_on(&state, false);
+
+    let (word_rule, held, _) = record_status_worded(&state).await?;
+    assert!(held);
+    let finding = handle.lessons().shape_finding(word_rule).await?;
+    assert_eq!(finding.map(|f| f.shape).as_deref(), Some("status"));
+
+    turn_on(&state, true);
+    let (unread, held, message) = record_status_worded(&state).await?;
+
+    assert!(!held);
+    assert!(message.contains("injected as written"), "{message}");
+    assert_eq!(handle.lessons().shape_finding(unread).await?, None);
+    let injected = handle.lessons().list_project_injectable_lessons().await?;
+    let ids: Vec<i64> = injected.iter().map(|lesson| lesson.id).collect();
+    assert_eq!(ids, vec![unread]);
+    db.cleanup().await
+}

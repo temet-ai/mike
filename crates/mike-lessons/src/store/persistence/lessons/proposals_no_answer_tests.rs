@@ -4,8 +4,11 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::{Fixture, OTHER_SESSION, fixture, seed_verdict, unit_embedding};
 use crate::analysis::{EmbeddingConfig, EmbeddingService};
-use crate::lesson_proposer::decider_stub::{Bench, StubDecider, noul, pick};
-use crate::lesson_proposer::{ProposedLesson, ProposerReport, WriteOutcome, replay};
+use crate::lesson_proposer::decider_stub::{Bench, StubDecider, noul, pick, refusal};
+use crate::lesson_proposer::dedupe::Embedded;
+use crate::lesson_proposer::{
+    ProposedLesson, ProposerReport, WriteOutcome, replay, shape_pass, write,
+};
 use crate::store::persistence::lessons::proposals::queue::SavedProposal;
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
 
@@ -197,5 +200,88 @@ async fn prod_detect_switched_off_keeps_the_length_rule() -> anyhow::Result<()> 
     assert_eq!(report.evidence_only, 1, "{report:?}");
     assert_eq!(job(&fx).await?.0, "rejected");
     assert_eq!(decider.calls().await, 0);
+    fx.db.cleanup().await
+}
+
+async fn make_due(fx: &Fixture) -> anyhow::Result<()> {
+    sqlx::query("UPDATE memory.lesson_proposal_jobs SET next_attempt_at = now()")
+        .execute(fx.handle.pool())
+        .await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn prod_detect_refused_waits_longer_each_time_and_ends_with_the_length_rule()
+-> anyhow::Result<()> {
+    let Some(fx) = fixture(0.9, "resolved", true).await? else {
+        return Ok(());
+    };
+    save_proposals(&fx).await?;
+    let decider = StubDecider::answering(|_, _| refusal()).await;
+    let bench = Bench::new(decider.env(&fx.handle)?)?;
+
+    for refused in 1..5 {
+        let mut report = ProposerReport::default();
+        replay::retry_pending(&bench.deps(), &mut report).await;
+        assert_eq!(report.awaiting_answer, 1, "{report:?}");
+        assert_eq!(job(&fx).await?, ("awaiting_embedding".to_owned(), refused));
+        let due = fx.handle.lessons().pending_lesson_proposals(10).await?;
+        assert!(due.is_empty());
+        make_due(&fx).await?;
+    }
+    let mut report = ProposerReport::default();
+    replay::retry_pending(&bench.deps(), &mut report).await;
+
+    assert_eq!(report.evidence_only, 1, "{report:?}");
+    assert_eq!(job(&fx).await?.0, "rejected");
+    assert_eq!(decider.calls().await, 5);
+    fx.db.cleanup().await
+}
+
+#[tokio::test]
+async fn judged_lesson_worded_like_a_status_waits_for_the_shape_answer_before_promotion()
+-> anyhow::Result<()> {
+    let Some(fx) = fixture(0.9, "resolved", true).await? else {
+        return Ok(());
+    };
+    let mut proposals = save_proposals(&fx).await?;
+    let mut saved = proposals.remove(0);
+    saved.proposed.rule = "Committed migrations are never edited.".to_owned();
+    let decider = StubDecider::failing().await;
+    let bench = Bench::new(decider.env(&fx.handle)?)?;
+    let deps = bench.deps();
+    let embedded = Embedded {
+        vector: unit_embedding(),
+        model: "test-embedder".to_owned(),
+    };
+    let decision = write::Decision {
+        prod: false,
+        candidate: &saved.candidate,
+        proposed: &saved.proposed,
+        embedding: Some(&embedded),
+        verdict: None,
+        model: &saved.model,
+        cost_usd: None,
+        generation_id: None,
+        similar: &saved.similar,
+    };
+
+    let outcome = write::decide(&fx.handle, deps.settings, deps.decisions, &decision).await?;
+
+    let WriteOutcome::Created {
+        lesson_id,
+        promoted,
+    } = outcome
+    else {
+        anyhow::bail!("a lesson expected, got {outcome:?}");
+    };
+    assert!(!promoted);
+    assert_eq!(fx.handle.lessons().shape_finding(lesson_id).await?, None);
+    shape_pass::run_pass(&deps).await;
+    assert_eq!(write::promote_waiting(&fx.handle, deps.settings).await?, 0);
+
+    decider.now_answers(|_, _| noul(0.9)).await;
+    shape_pass::run_pass(&deps).await;
+    assert_eq!(write::promote_waiting(&fx.handle, deps.settings).await?, 1);
     fx.db.cleanup().await
 }

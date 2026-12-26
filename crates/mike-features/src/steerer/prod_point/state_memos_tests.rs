@@ -7,7 +7,7 @@ use crate::llm::OpenRouterClient;
 use crate::llm::decisions::point::Decider;
 use crate::llm::decisions::record::{DecisionMode, DecisionSubject};
 use crate::settings::SettingsOverlay;
-use crate::steerer::prod_point::{self, POINT};
+use crate::steerer::prod_point::{self, Nudge, POINT};
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::acquire_ephemeral_db;
 
@@ -44,9 +44,17 @@ fn decider_in(
 }
 
 fn only_nudge(p: f64) -> Value {
+    reply(json!({"type": "noul", "noul": p}))
+}
+
+fn refused() -> Value {
+    reply(json!({"type": "refusal"}))
+}
+
+fn reply(answer: Value) -> Value {
     json!({
         "model": "typesafe/jev-1.14",
-        "answers": {"only_nudge": {"type": "noul", "noul": p}},
+        "answers": {"only_nudge": answer},
         "usage": {"input_tokens": 10, "output_tokens": 1, "cost": 0.00001}
     })
 }
@@ -70,7 +78,7 @@ async fn prod_point_answer_read_back_after_reopen() -> anyhow::Result<()> {
     )
     .await;
     assert_eq!(calls(&first_model).await, 1);
-    assert_eq!(first, Some(true));
+    assert_eq!(first, Nudge::Decided(true));
 
     SHARED.answers.clear();
     let second_model = stub(500, json!({"error": "must not be asked"})).await;
@@ -100,16 +108,25 @@ async fn prod_point_without_an_answer_is_undecided_and_asked_again() -> anyhow::
         prod_point::detect(decider, correction, REPLY, DecisionSubject::default()).await
     };
 
-    assert_eq!(ask(Some(&decider(&silent, &persist)?)).await, None);
+    assert_eq!(
+        ask(Some(&decider(&silent, &persist)?)).await,
+        Nudge::NoAnswer
+    );
+
+    let refusing = stub(200, refused()).await;
+    assert_eq!(
+        ask(Some(&decider(&refusing, &persist)?)).await,
+        Nudge::UnusableAnswer
+    );
 
     let shadow = decider_in(&silent, &persist, DecisionMode::Shadow)?;
-    assert_eq!(ask(Some(&shadow)).await, Some(true));
-    assert_eq!(ask(None).await, Some(true));
+    assert_eq!(ask(Some(&shadow)).await, Nudge::Decided(true));
+    assert_eq!(ask(None).await, Nudge::Decided(true));
 
     let answering = stub(200, only_nudge(0.05)).await;
     assert_eq!(
         ask(Some(&decider(&answering, &persist)?)).await,
-        Some(false)
+        Nudge::Decided(false)
     );
     assert_eq!(calls(&answering).await, 1);
     persist.pool().close().await;
