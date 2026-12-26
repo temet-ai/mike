@@ -9,7 +9,6 @@ use super::ours::routes::asks_jev;
 use super::record::CallResult;
 use super::record::{Applied, DecisionContext, DecisionMode, DecisionSubject};
 use super::{Answer, DecisionRequest, DecisionResponse, Question};
-use crate::llm::model_ref::{ModelRef, Provider};
 use crate::llm::{LlmCallContext, LlmError, OpenRouterClient};
 use crate::session_state::actors::{self, Decision, Policy, Skip};
 use crate::settings::SettingsOverlay;
@@ -93,11 +92,7 @@ impl Decider {
         let ours = if asks_jev(&overlay.decisions_jev_points, point) {
             None
         } else {
-            Some(Ours::at(
-                point,
-                &base.with_decision_store(persist.clone()),
-                overlay,
-            )?)
+            Some(Ours::at(point, overlay))
         };
         let client = super::decision_client(base, overlay)
             .ok()?
@@ -163,14 +158,10 @@ impl Decider {
         self.ours.is_none()
     }
 
-    pub fn is_claude(&self) -> bool {
-        ModelRef::parse(self.model()).provider == Provider::Claude
-    }
-
-    fn breaker(&self) -> Option<&'static Breaker> {
-        match &self.ours {
-            None => Some(&super::breaker::SHARED),
-            Some(ours) => ours.breaker(),
+    fn breaker(&self) -> &'static Breaker {
+        match self.ours {
+            None => &super::breaker::SHARED,
+            Some(_) => &super::breaker::LOCAL,
         }
     }
 
@@ -181,7 +172,7 @@ impl Decider {
     ) -> (Value, CallResult, Result<DecisionResponse, LlmError>) {
         match &self.ours {
             None => Box::pin(client.decide_unrecorded(request)).await,
-            Some(ours) => Box::pin(ours.answer(request, client)).await,
+            Some(ours) => Box::pin(ours.answer(request)).await,
         }
     }
 
@@ -254,13 +245,12 @@ impl Decider {
         record_id: Option<i64>,
         result: Result<DecisionResponse, LlmError>,
     ) -> Asked {
-        if let Some(breaker) = self.breaker() {
-            match &result {
-                Ok(_) => breaker.succeeded(),
-                Err(LlmError::Timeout) if self.ours.as_ref().is_some_and(Ours::is_waited_for) => {}
-                Err(e) if breaks(e) => breaker.failed(std::time::Instant::now()),
-                Err(_) => {}
-            }
+        let breaker = self.breaker();
+        match &result {
+            Ok(_) => breaker.succeeded(),
+            Err(LlmError::Timeout) if self.ours.as_ref().is_some_and(Ours::is_waited_for) => {}
+            Err(e) if breaks(e) => breaker.failed(std::time::Instant::now()),
+            Err(_) => {}
         }
         settled(expected, record_id, result)
     }
@@ -309,13 +299,10 @@ impl Decider {
 }
 
 fn breaker_gate(
-    breaker: Option<&'static Breaker>,
+    breaker: &'static Breaker,
     now: std::time::Instant,
     expected: usize,
 ) -> Result<Option<super::breaker::Trial<'static>>, Asked> {
-    let Some(breaker) = breaker else {
-        return Ok(None);
-    };
     match breaker.gate(now) {
         super::breaker::Gate::Open { .. } => Err(Asked {
             expected,

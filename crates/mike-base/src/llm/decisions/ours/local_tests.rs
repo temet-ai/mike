@@ -244,3 +244,84 @@ async fn the_setting_moves_a_point_to_our_answerer_without_a_key_and_the_record_
     );
     env.finish().await
 }
+
+fn one(question: Question, state: Value) -> DecisionRequest {
+    DecisionRequest {
+        model: "local/small-1".to_owned(),
+        state,
+        questions: BTreeMap::from([("q".to_owned(), question)]),
+    }
+}
+
+#[tokio::test]
+async fn facts_too_long_for_the_model_are_shortened_until_they_fit() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(|request: &wiremock::Request| {
+            if request.body.len() > 8_500 {
+                ResponseTemplate::new(400).set_body_string("exceeds the available context size")
+            } else {
+                reply(&[("yes", 0.9), ("no", 0.1)])
+            }
+        })
+        .mount(&server)
+        .await;
+    let question = Question::Noul {
+        instructions: "Is it done?".to_owned(),
+        criteria: NoulCriteria {
+            yes: "It is.".to_owned(),
+            no: "It is not.".to_owned(),
+        },
+    };
+    let long = one(
+        question,
+        json!({"ask": "do it", "log": "a line of a log ".repeat(5_000)}),
+    );
+    let (_, call, result) = model(server.uri())
+        .answer("p", &long, Lane::Waited, SOON_ENOUGH)
+        .await;
+    assert_eq!(call.outcome, "ok", "{:?}", call.error);
+    let noul = result.ok().and_then(|r| r.noul("q")).unwrap_or(0.0);
+    assert!((noul - 0.9).abs() < 1e-9);
+    let sent = server.received_requests().await.unwrap_or_default();
+    assert_eq!(sent.len(), 2);
+    assert!(String::from_utf8_lossy(&sent[1].body).contains("do it"));
+}
+
+#[tokio::test]
+async fn more_options_than_letters_are_asked_in_rounds_and_a_score_is_the_expected_level() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(reply(&[("B", 0.8), ("A", 0.2)]))
+        .mount(&server)
+        .await;
+    let model = model(server.uri());
+    let many = Question::Choice {
+        instructions: "Which topic?".to_owned(),
+        criteria: (0..80)
+            .map(|n| (format!("topic-{n:02}"), "a topic".to_owned()))
+            .collect(),
+    };
+    let (_, call, result) = model
+        .answer("p", &one(many, json!({})), Lane::Waited, SOON_ENOUGH)
+        .await;
+    assert_eq!(call.outcome, "ok", "{:?}", call.error);
+    assert!(matches!(
+        result.as_ref().ok().and_then(|r| r.answers.get("q")),
+        Some(Answer::Choice { choice, probabilities, .. })
+            if choice == "topic-53" && probabilities.len() == 2
+    ));
+
+    let score = Question::Score {
+        instructions: "How much?".to_owned(),
+        criteria: vec!["none".to_owned(), "half".to_owned(), "all".to_owned()],
+    };
+    let (_, _, result) = model
+        .answer("p", &one(score, json!({})), Lane::Waited, SOON_ENOUGH)
+        .await;
+    assert!(matches!(
+        result.as_ref().ok().and_then(|r| r.answers.get("q")),
+        Some(Answer::Score { score, probabilities, .. })
+            if (score - 0.8).abs() < 1e-9 && probabilities.len() == 3
+    ));
+}

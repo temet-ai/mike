@@ -2,6 +2,7 @@ use std::fmt::Write as _;
 
 use serde_json::{Value, json};
 
+use super::fit::middle_out;
 use crate::llm::LlmError;
 use crate::llm::decisions::Question;
 
@@ -9,9 +10,11 @@ const SYSTEM: &str = "You answer one question about a recorded coding session. T
 const LETTERS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 const LIKELY_TOKENS: u8 = 100;
 
+#[derive(Debug, PartialEq)]
 pub enum Asks {
     YesOrNo,
     OneOf(Vec<String>),
+    Level(usize),
 }
 
 fn by_stored_order(left: &str, right: &str) -> std::cmp::Ordering {
@@ -65,28 +68,49 @@ fn unsupported(why: &str) -> LlmError {
     super::super::schema_error(why.to_owned())
 }
 
+const MOST_FOR_OPTIONS: usize = 5_000;
+pub const MOST_OPTIONS: usize = LETTERS.len();
+
+fn listed(options: &[(String, String)]) -> String {
+    let each = MOST_FOR_OPTIONS / options.len().max(1);
+    let lines: Vec<String> = LETTERS
+        .chars()
+        .zip(options)
+        .map(|(letter, (key, means))| format!("{letter}. {key}: {}", middle_out(means, each)))
+        .collect();
+    format!(
+        "Options:\n{}\n\nAnswer with the letter of one option.",
+        lines.join("\n")
+    )
+}
+
 fn options(asked: &Value) -> Result<(String, Asks), LlmError> {
     let criteria = asked["criteria"]
         .as_object()
         .filter(|criteria| !criteria.is_empty())
         .ok_or_else(|| unsupported("a choice question has no options"))?;
-    if criteria.len() > LETTERS.len() {
-        return Err(unsupported("a choice question has more than 52 options"));
-    }
     let mut keys: Vec<&String> = criteria.keys().collect();
     keys.sort_by(|a, b| by_stored_order(a, b));
-    let listed: Vec<String> = LETTERS
-        .chars()
-        .zip(&keys)
-        .map(|(letter, key)| format!("{letter}. {key}: {}", words(&criteria[*key])))
+    let offered: Vec<(String, String)> = keys
+        .into_iter()
+        .take(MOST_OPTIONS)
+        .map(|key| (key.clone(), words(&criteria[key])))
         .collect();
-    Ok((
-        format!(
-            "Options:\n{}\n\nAnswer with the letter of one option.",
-            listed.join("\n")
-        ),
-        Asks::OneOf(keys.into_iter().cloned().collect()),
-    ))
+    let text = listed(&offered);
+    let keys = offered.into_iter().map(|(key, _)| key).collect();
+    Ok((text, Asks::OneOf(keys)))
+}
+
+fn levels(asked: &Value) -> Result<(String, Asks), LlmError> {
+    let levels: Vec<(String, String)> = asked["criteria"]
+        .as_array()
+        .filter(|levels| !levels.is_empty() && levels.len() <= MOST_OPTIONS)
+        .ok_or_else(|| unsupported("a score question has no levels"))?
+        .iter()
+        .enumerate()
+        .map(|(at, means)| (at.to_string(), words(means)))
+        .collect();
+    Ok((listed(&levels), Asks::Level(levels.len())))
 }
 
 fn yes_or_no(asked: &Value) -> String {
@@ -106,6 +130,7 @@ pub fn user(state: &str, question: &Question) -> Result<(String, Asks), LlmError
     let (tail, asks) = match asked["type"].as_str() {
         Some("noul") => (yes_or_no(&asked), Asks::YesOrNo),
         Some("choice") => options(&asked)?,
+        Some("score") => levels(&asked)?,
         _ => {
             return Err(unsupported(
                 "the local model cannot answer this kind of question",
@@ -180,8 +205,7 @@ mod tests {
     }
 
     #[test]
-    fn a_choice_lists_its_options_by_letter_and_refuses_more_than_there_are_letters()
-    -> Result<(), LlmError> {
+    fn a_choice_lists_its_options_by_letter() -> Result<(), LlmError> {
         let choice = |keys: Vec<String>| Question::Choice {
             instructions: "Which?".to_owned(),
             criteria: keys
@@ -195,8 +219,26 @@ mod tests {
             "State:\n{}\n\nQuestion: Which?\nOptions:\nA. new: means new\nB. other: means other\n\nAnswer with the letter of one option."
         );
         assert!(matches!(asks, Asks::OneOf(keys) if keys == ["new", "other"]));
-        let too_many = (0..53).map(|n| n.to_string()).collect();
-        assert!(user("{}", &choice(too_many)).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn a_score_lists_its_levels_and_long_options_are_shortened() -> Result<(), LlmError> {
+        let score = Question::Score {
+            instructions: "How much?".to_owned(),
+            criteria: vec!["none".to_owned(), "all".to_owned()],
+        };
+        let (text, asks) = user("{}", &score)?;
+        assert!(text.contains("A. 0: none\nB. 1: all"));
+        assert_eq!(asks, Asks::Level(2));
+        let long = Question::Choice {
+            instructions: "Which?".to_owned(),
+            criteria: (0..39)
+                .map(|n| (format!("skill-{n}"), "words ".repeat(500)))
+                .collect(),
+        };
+        let (text, _) = user("{}", &long)?;
+        assert!(text.chars().count() < 7_000);
         Ok(())
     }
 }

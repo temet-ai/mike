@@ -6,16 +6,18 @@ use reqwest::redirect::Policy;
 use serde_json::{Map, Value, json};
 use tokio::sync::{Semaphore, SemaphorePermit};
 
+use super::fit;
 use super::prompt::{self, Asks};
 use super::routes::{Corrections, Lane};
 use super::{Answered, outcome_of};
 use crate::analysis::embeddings::egress::is_loopback_url;
 use crate::llm::decisions::record::CallResult;
-use crate::llm::decisions::{Answer, DecisionRequest, DecisionResponse, schema_error};
+use crate::llm::decisions::{Answer, DecisionRequest, DecisionResponse, Question, schema_error};
 use crate::llm::{CallUsage, LlmError};
 use crate::settings::SettingsOverlay;
 
 pub const PROVIDER: &str = "local";
+const LEAST_FOR_THE_FACTS: usize = 1_500;
 
 static HTTP: LazyLock<Option<reqwest::Client>> = LazyLock::new(|| {
     crate::http_client::builder("local-decisions")
@@ -125,17 +127,92 @@ impl LocalModel {
                     .to_owned(),
             ));
         }
-        let state = prompt::stored_text(&request.state);
+        for (at, chars) in fit::CHARS.iter().enumerate() {
+            match self.questions_within(point, request, lane, *chars).await {
+                Err(error) if too_long(&error) && at + 1 < fit::CHARS.len() => {}
+                done => return done,
+            }
+        }
+        Err(schema_error("the facts do not fit the model".to_owned()))
+    }
+
+    async fn questions_within(
+        &self,
+        point: &str,
+        request: &DecisionRequest,
+        lane: Lane,
+        chars: usize,
+    ) -> Result<BTreeMap<String, Read>, LlmError> {
+        let asked: Vec<(&String, Vec<Question>)> = request
+            .questions
+            .iter()
+            .map(|(key, question)| (key, in_rounds(question)))
+            .collect();
+        let mut beside = 0;
+        for round in asked.iter().flat_map(|(_, rounds)| rounds) {
+            beside = beside.max(prompt::user("", round)?.0.chars().count());
+        }
+        let room = chars.saturating_sub(beside).max(LEAST_FOR_THE_FACTS);
+        let state = fit::within(&request.state, room, prompt::stored_text);
         let mut read = BTreeMap::new();
-        for (key, question) in &request.questions {
-            let (user, asks) = prompt::user(&state, question)?;
-            let reply = self.post(&user, lane).await?;
-            read.insert(
-                key.clone(),
-                read_reply(&self.corrections, (point, key), asks, &reply)?,
-            );
+        for (key, rounds) in asked {
+            let answer = self
+                .one_question((point, key), &state, rounds, lane)
+                .await?;
+            read.insert(key.clone(), answer);
         }
         Ok(read)
+    }
+
+    async fn one_question(
+        &self,
+        named: (&str, &str),
+        state: &str,
+        mut rounds: Vec<Question>,
+        lane: Lane,
+    ) -> Result<Read, LlmError> {
+        if rounds.len() > 1 {
+            let mut winners = BTreeMap::new();
+            let mut asks = String::new();
+            for round in rounds {
+                let won = self.put(named, state, &round, lane).await?;
+                if let (
+                    Question::Choice {
+                        instructions,
+                        criteria,
+                    },
+                    Answer::Choice { choice, .. },
+                ) = (round, won.answer)
+                {
+                    winners.extend(
+                        criteria
+                            .get_key_value(&choice)
+                            .map(|(k, v)| (k.clone(), v.clone())),
+                    );
+                    asks = instructions;
+                }
+            }
+            rounds = vec![Question::Choice {
+                instructions: asks,
+                criteria: winners,
+            }];
+        }
+        match rounds.pop() {
+            Some(last) => self.put(named, state, &last, lane).await,
+            None => Err(schema_error("a question without a round".to_owned())),
+        }
+    }
+
+    async fn put(
+        &self,
+        named: (&str, &str),
+        state: &str,
+        question: &Question,
+        lane: Lane,
+    ) -> Result<Read, LlmError> {
+        let (user, asks) = prompt::user(state, question)?;
+        let reply = self.post(&user, lane).await?;
+        read_reply(&self.corrections, named, asks, &reply)
     }
 
     async fn post(&self, user: &str, lane: Lane) -> Result<Value, LlmError> {
@@ -216,6 +293,31 @@ impl LocalModel {
     }
 }
 
+fn too_long(error: &LlmError) -> bool {
+    matches!(error, LlmError::Schema(why) if why.to_string().contains("context size"))
+}
+
+fn in_rounds(question: &Question) -> Vec<Question> {
+    match question {
+        Question::Choice {
+            instructions,
+            criteria,
+        } if criteria.len() > prompt::MOST_OPTIONS => criteria
+            .iter()
+            .collect::<Vec<_>>()
+            .chunks(prompt::MOST_OPTIONS)
+            .map(|part| Question::Choice {
+                instructions: instructions.clone(),
+                criteria: part
+                    .iter()
+                    .map(|(k, v)| ((*k).clone(), (*v).clone()))
+                    .collect(),
+            })
+            .collect(),
+        other => vec![other.clone()],
+    }
+}
+
 fn shares(reply: &Value, same: impl Fn(&str) -> Option<usize>, of: usize) -> Option<Vec<f64>> {
     let likely = reply
         .pointer("/choices/0/logprobs/content/0/top_logprobs")?
@@ -232,6 +334,15 @@ fn shares(reply: &Value, same: impl Fn(&str) -> Option<usize>, of: usize) -> Opt
     }
     let all: f64 = shares.iter().sum();
     (all > 0.0 && all.is_finite()).then(|| shares.iter().map(|share| share / all).collect())
+}
+
+fn letters(of: usize) -> impl Fn(&str) -> Option<usize> {
+    move |text| {
+        (0..of).find(|at| {
+            prompt::letter(*at)
+                .is_some_and(|letter| text.len() == letter.len_utf8() && text.starts_with(letter))
+        })
+    }
 }
 
 fn read_reply(
@@ -260,14 +371,7 @@ fn read_reply(
             (answer, json!({ "yes": yes }))
         }
         Asks::OneOf(options) => {
-            let of = |text: &str| {
-                (0..options.len()).find(|at| {
-                    prompt::letter(*at).is_some_and(|letter| {
-                        text.len() == letter.len_utf8() && text.starts_with(letter)
-                    })
-                })
-            };
-            let found = shares(reply, of, options.len()).ok_or_else(nothing)?;
+            let found = shares(reply, letters(options.len()), options.len()).ok_or_else(nothing)?;
             let read: BTreeMap<String, f64> = options.into_iter().zip(found).collect();
             let raw = json!(read);
             let probabilities = corrections.choice(point, key, read);
@@ -278,6 +382,22 @@ fn read_reply(
                 .ok_or_else(nothing)?;
             let answer = Answer::Choice {
                 choice,
+                probabilities,
+                confidence: None,
+            };
+            (answer, raw)
+        }
+        Asks::Level(levels) => {
+            let found = shares(reply, letters(levels), levels).ok_or_else(nothing)?;
+            let score = found.iter().enumerate().map(|(at, p)| at as f64 * p).sum();
+            let probabilities: BTreeMap<String, f64> = found
+                .iter()
+                .enumerate()
+                .map(|(at, p)| (at.to_string(), *p))
+                .collect();
+            let raw = json!(probabilities);
+            let answer = Answer::Score {
+                score,
                 probabilities,
                 confidence: None,
             };
