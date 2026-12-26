@@ -134,7 +134,7 @@ deploy_run_alive() {
 # state in the meantime.
 # shellcheck disable=SC2046,SC2086 # one word per process
 deploy_run_end() {
-    local runs="${1:?}" pid="${2:?}" tree="" before tries
+    local runs="${1:?}" pid="${2:?}" tree="" before tries began
     mv "${runs}/${pid}.$3" "${runs}/${pid}.ended" 2>/dev/null || return 1
     deploy_run_write "${runs}" "${pid}" ended "$4"
     for (( tries = 0; tries < 10; tries++ )); do
@@ -144,9 +144,9 @@ deploy_run_end() {
     done
     kill -TERM ${tree} 2>/dev/null
     kill -CONT ${tree} 2>/dev/null
-    for (( tries = ${DEPLOY_RUN_END_SECS:-3} * 5; tries > 0; tries-- )); do
-        tree="$(deploy_run_alive ${tree})"
-        [[ -n "${tree}" ]] || break
+    began="${SECONDS}"
+    while tree="$(deploy_run_alive ${tree})"; [[ -n "${tree}" ]]; do
+        (( SECONDS - began < ${DEPLOY_RUN_END_SECS:-3} )) || break
         sleep 0.2
     done
     [[ -z "${tree}" ]] || kill -KILL $(deploy_run_tree ${tree}) 2>/dev/null

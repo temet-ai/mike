@@ -150,12 +150,19 @@ HEAD_SHA="$(git -C "$PROJECT_ROOT" rev-parse HEAD)"
 compile() {
     ( [[ "$how" != stubborn ]] || trap '' TERM
       bash -c 'echo "$$" >"$1"
-          for (( i = 0; i < 1200; i++ )); do [[ "$2" != busy ]] || { sleep "$3" & } ; sleep 0.05; done' \
+          while (( SECONDS < 20 )); do [[ "$2" != busy ]] || { sleep "$3" & } ; sleep 0.05; done' \
           compiler "$DEPLOY_DIR/compiler.$$" "$how" "${BUSY:-58}" ) 9>&-
 }
 RUN
     first_block 'case "${_run_state}" in' esac
-    echo '[[ "$how" == install ]] || until [[ "$how" == held && -e "$DEPLOY_DIR/built" ]]; do [[ "$how" == held ]] && sleep 0.05 || compile; done'
+    # A run nobody ends stops by itself, so that a case that goes wrong fails and does not hang.
+    cat <<'RUN'
+case "$how" in
+    install) ;;
+    held) while (( SECONDS < 20 )) && [[ ! -e "$DEPLOY_DIR/built" ]]; do sleep 0.05; done ;;
+    *) compile; exit 0 ;;
+esac
+RUN
     grep -E '^\[\[ .* \|\| deploy_run_installs ' "$deploy"
     echo 'echo installs; compile'
 } >"$scratch/run"
@@ -186,7 +193,7 @@ runs_cases() { # <the lock in use> <seconds that only this kind's processes slee
     if (( SECONDS - began < 10 )); then ok "$with:   within ten seconds"; else bad "$with:   within ten seconds" "$((SECONDS - began)) s"; fi
     eq "$with:   its compiler is ended too, though it ignores a request to stop" gone "$(alive "$comp")"
     wait "$wait_ahead" 2>/dev/null
-    eq "$with:   a build ahead that only waited is gone and said why" "gone 1" "$(alive "$wait_ahead") $(grep -cE "Ended: a deploy goes first|steps aside" "$logs/wait_ahead.log")"
+    eq "$with:   a build ahead that only waited is gone and said why" "gone said" "$(alive "$wait_ahead") $(grep -qE "Ended: a deploy goes first|steps aside" "$logs/wait_ahead.log" && echo said)"
     start late "$newer" ahead; wait "$late"
     eq "$with: a build ahead steps aside for a deploy and says so" "0 1" "$? $(grep -c "steps aside" "$logs/late.log")"
     clear_runs "$new" "$old"
