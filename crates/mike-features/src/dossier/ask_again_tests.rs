@@ -2,14 +2,14 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use chrono::Utc;
-use serde_json::Value;
 use tokio::time::Instant;
 
 use super::super::ask_again_fixture::{
-    COMMIT, Fixture, NO_MERGE, NO_PUSH, PUSH_BACK, READ_AS_A_PROBE, kind, row,
+    COMMIT, Fixture, NO_MERGE, NO_PUSH, PUSH_BACK, READ_AS_A_PROBE, REFUSED, TOO_SLOW, kind, row,
 };
 use super::{EVERY, Hourly, interjection_kinds};
-use crate::dossier::directive_point;
+use crate::dossier::asking::Asking;
+use crate::dossier::directive_point::{self, Answer, Decision};
 use crate::session_state::actors::calls;
 use crate::settings::SettingsOverlay;
 use crate::steerer::fleet::interjection_backfill::Tally;
@@ -126,76 +126,6 @@ async fn a_point_that_is_switched_off_leaves_the_word_rule_as_it_is() -> anyhow:
 }
 
 #[tokio::test]
-async fn the_hourly_pass_fills_the_kind_of_stored_interjections_only() -> anyhow::Result<()> {
-    let Some(f) = Fixture::with_the_decider_down().await? else {
-        return Ok(());
-    };
-    let env = f.env(SettingsOverlay::default())?;
-    let session = f.session(Some("temet_work")).await?;
-    let mut requests = Vec::new();
-    for (minute, text) in (0..).zip([
-        "Review the pull request.",
-        "why are you as a reviewer rerunning the tests",
-        "that was the wrong branch",
-        "carry on",
-        "and now the docs",
-        "a prompt the intake never recorded",
-    ]) {
-        requests.push(f.prompt(session, minute, text).await?);
-    }
-    sqlx::query(
-        "UPDATE memory.operator_turns SET final_assistant_text = 'answer to: ' || user_prompt",
-    )
-    .execute(f.persist.pool())
-    .await?;
-    let old = f.session(Some("temet_work")).await?;
-    f.prompt(old, 0, "Review the other one.").await?;
-    let too_old = f.prompt(old, -4 * 24 * 60, "from last week").await?;
-    let stored = [
-        (requests[1], "why are you as a reviewer rerunning the tests"),
-        (requests[2], "that was the wrong branch"),
-        (too_old, "from last week"),
-    ];
-    for (request, text) in stored {
-        assert!(
-            f.persist
-                .dossier()
-                .record_interjection(request, text)
-                .await?
-        );
-    }
-
-    let down = interjection_kinds(&env, Utc::now()).await?;
-    assert_eq!((down.found, down.classified), (1, 0));
-    assert_eq!(f.calls().await, 1, "the pass stops when nobody answers");
-    assert_eq!(f.kinds_of_interjections().await?, vec![None, None, None]);
-
-    f.comes_back();
-    let up = interjection_kinds(&env, Utc::now()).await?;
-    assert_eq!((up.found, up.classified), (2, 2));
-    let filled = Some("stage_correction".to_owned());
-    assert_eq!(
-        f.kinds_of_interjections().await?,
-        vec![filled.clone(), filled, None]
-    );
-    let asked = f.server.received_requests().await.unwrap_or_default();
-    let last: Value = asked
-        .last()
-        .map(|request| request.body_json())
-        .transpose()?
-        .unwrap_or_default();
-    assert_eq!(
-        last["state"]["prior_turn_end"],
-        "answer to: why are you as a reviewer rerunning the tests"
-    );
-    assert_eq!(
-        interjection_kinds(&env, Utc::now()).await?,
-        Tally::default()
-    );
-    f.cleanup().await
-}
-
-#[tokio::test]
 async fn an_answer_nobody_can_use_is_no_answer() -> anyhow::Result<()> {
     let Some(f) = Fixture::with_the_decider_down().await? else {
         return Ok(());
@@ -293,6 +223,143 @@ async fn one_question_the_model_leaves_out_does_not_hold_its_neighbours() -> any
 }
 
 #[tokio::test]
+async fn a_question_that_is_too_slow_or_refused_waits_behind_the_others() -> anyhow::Result<()> {
+    let Some(f) = Fixture::with_the_decider_down().await? else {
+        return Ok(());
+    };
+    f.comes_back();
+    let env = f.impatient_env()?;
+    let mut sessions = Vec::new();
+    for text in [
+        &format!("please deploy what was {TOO_SLOW}"),
+        &format!("please merge what was {REFUSED}"),
+        COMMIT,
+    ] {
+        let session = f.session(None).await?;
+        f.prompt(session, 0, "one").await?;
+        f.prompt(session, 1, text).await?;
+        sessions.push(session);
+    }
+    f.build(&sessions, None).await?;
+    let asking = f.build_and_hear(&sessions, &env).await?;
+    assert_eq!(asking, Asking::Answered);
+    let open = |directive| vec![row(directive, "open", None)];
+    assert_eq!(f.directives(sessions[0]).await?, open("deploy allow"));
+    assert_eq!(f.directives(sessions[1]).await?, open("merge allow"));
+    assert_eq!(
+        f.directives(sessions[2]).await?,
+        vec![row("commit allow", "open", Some("jev"))]
+    );
+
+    let newcomer = f.session(None).await?;
+    f.prompt(newcomer, 0, "one").await?;
+    f.prompt(newcomer, 1, "please commit the rest").await?;
+    f.build(&[newcomer], None).await?;
+    let order = f.in_the_order_of_the_pass(&env).await?;
+    assert_eq!(order.first(), Some(&newcomer));
+    assert_eq!(order.len(), 3);
+    f.cleanup().await
+}
+
+#[tokio::test]
+async fn a_prohibition_outlives_sentences_that_are_answered_an_hour_apart() -> anyhow::Result<()> {
+    let Some(f) = Fixture::with_the_decider_down().await? else {
+        return Ok(());
+    };
+    let env = f.impatient_env()?;
+    let session = f.session(None).await?;
+    f.prompt(session, 0, "one").await?;
+    f.prompt(
+        session,
+        1,
+        "Don't push the reviewer on this. I was going to say then push, but the build is too slow.",
+    )
+    .await?;
+    f.build(&[session], Some(&env)).await?;
+    let word_rule = vec![
+        row("push allow", "open", None),
+        row("push forbid", "open", None),
+    ];
+    assert_eq!(f.directives(session).await?, word_rule);
+    f.comes_back();
+    f.pass(&env).await?;
+    assert_eq!(f.directives(session).await?, word_rule);
+
+    f.slow.store(false, Ordering::SeqCst);
+    f.pass(&env).await?;
+    assert_eq!(
+        f.directives(session).await?,
+        vec![
+            row("push allow", "withdrawn", Some("jev")),
+            row("push forbid", "open", Some("jev")),
+        ]
+    );
+    assert_eq!(
+        f.quoted(session).await?,
+        vec![("push forbid".to_owned(), "then push".to_owned())]
+    );
+    f.cleanup().await
+}
+
+#[tokio::test]
+async fn a_directive_in_force_quotes_the_sentence_that_gave_it() -> anyhow::Result<()> {
+    let Some(f) = Fixture::with_the_decider_down().await? else {
+        return Ok(());
+    };
+    let env = f.env(SettingsOverlay::default())?;
+    let session = f.session(None).await?;
+    f.prompt(session, 0, "one").await?;
+    let text = "Please push back on the reviewer. Then push when green.";
+    f.prompt(session, 1, text).await?;
+    f.build(&[session], Some(&env)).await?;
+    let quote = |text: &str| vec![("push allow".to_owned(), text.to_owned())];
+    assert_eq!(f.quoted(session).await?, quote("Please push"));
+    f.comes_back();
+    f.pass(&env).await?;
+    assert_eq!(f.quoted(session).await?, quote("Then push"));
+    f.cleanup().await
+}
+
+#[tokio::test]
+async fn a_later_prohibition_opens_a_withdrawn_one_again() -> anyhow::Result<()> {
+    let Some(f) = Fixture::with_the_decider_down().await? else {
+        return Ok(());
+    };
+    f.comes_back();
+    let env = f.env(SettingsOverlay::default())?;
+    let session = f.session(None).await?;
+    f.prompt(session, 0, "one").await?;
+    f.prompt(session, 1, "Don't push the reviewer on this.")
+        .await?;
+    f.build(&[session], Some(&env)).await?;
+    assert_eq!(
+        f.directives(session).await?,
+        vec![row("push forbid", "withdrawn", Some("jev"))]
+    );
+    let sources = f
+        .persist
+        .dossier()
+        .load_directive_sources(&[session])
+        .await?;
+    let on_another_machine = |said| {
+        let units = directive_point::state::units(&sources);
+        directive_point::compose::entries(&units, |_| Answer::Decided(said))
+    };
+    for (said, status) in [(Decision::Forbids, "open"), (Decision::Neither, "open")] {
+        f.persist
+            .dossier()
+            .settle_directives(&on_another_machine(said))
+            .await?;
+        assert_eq!(
+            f.directives(session).await?,
+            vec![row("push forbid", status, Some("jev"))],
+            "{said:?}"
+        );
+    }
+    f.cleanup().await
+}
+
+#[tokio::test]
 async fn the_pass_leaves_out_sessions_that_can_never_be_settled() -> anyhow::Result<()> {
     let Some(f) = Fixture::with_the_decider_down().await? else {
         return Ok(());
@@ -312,46 +379,6 @@ async fn the_pass_leaves_out_sessions_that_can_never_be_settled() -> anyhow::Res
     calls::set_cap(1);
     calls::note_call(told);
     assert_eq!(f.undecided(&env).await?, Vec::<i64>::new());
-    f.cleanup().await
-}
-
-#[tokio::test]
-async fn commands_and_sessions_nobody_judges_take_no_place_in_the_pass() -> anyhow::Result<()> {
-    let Some(f) = Fixture::with_the_decider_down().await? else {
-        return Ok(());
-    };
-    f.comes_back();
-    let env = f.env(SettingsOverlay::default())?;
-    let session = f.session(Some("temet_work")).await?;
-    let script = f.session(Some("temet_work")).await?;
-    sqlx::query(
-        "UPDATE sessions.sessions SET kind = 'print', kind_rule = 'entrypoint_sdk' WHERE id = $1",
-    )
-    .bind(script)
-    .execute(f.persist.pool())
-    .await?;
-    let command = "/statusline can we remove the clock";
-    for minute in 0..51 {
-        let request = f.prompt(session, minute, command).await?;
-        f.persist
-            .dossier()
-            .record_interjection(request, command)
-            .await?;
-    }
-    let words = "that was the wrong branch";
-    for (at, whose) in [(60, script), (61, session)] {
-        let request = f.prompt(whose, at, words).await?;
-        f.persist
-            .dossier()
-            .record_interjection(request, words)
-            .await?;
-    }
-    let done = interjection_kinds(&env, Utc::now()).await?;
-    assert_eq!((done.found, done.classified), (1, 1));
-    assert_eq!(f.calls().await, 1);
-    let kinds = f.kinds_of_interjections().await?;
-    assert_eq!(kinds.last(), Some(&Some("stage_correction".to_owned())));
-    assert_eq!(kinds.iter().flatten().count(), 1);
     f.cleanup().await
 }
 

@@ -14,7 +14,8 @@ use crate::store::persistence::interjections::PastInterjection;
 use crate::store::persistence::{PersistError, PersistHandle};
 
 const BATCH: i64 = 200;
-const PER_PASS: u64 = 50;
+const READ: i64 = 1000;
+const PER_PASS: usize = 50;
 const LOOKS_BACK: Duration = Duration::from_secs(3 * 24 * 3600);
 
 pub const POLICY: Policy = classifier::POLICY.within(LOOKS_BACK);
@@ -61,35 +62,29 @@ pub async fn fill_missing_kinds(
 ) -> Result<Tally, PersistError> {
     let decider = decider.with_policy(&POLICY);
     let persist = decider.persist();
+    let waiting = persist
+        .dossier()
+        .interjections_without_a_kind(now - LOOKS_BACK, READ)
+        .await?;
     let mut tally = Tally::default();
-    let mut after = 0;
-    while tally.found < PER_PASS && !tally.nobody_answers {
-        let page = persist
-            .dossier()
-            .interjections_without_a_kind(now - LOOKS_BACK, after, BATCH)
-            .await?;
-        let Some(last) = page.last() else {
+    for past in askable(persist, &waiting).await.iter().take(PER_PASS) {
+        actors::views_for(persist, &[past.session_db_id]).await;
+        let reading = interjection::record(persist, past, Some(&decider)).await?;
+        tally.found += 1;
+        tally.classified += u64::from(reading.interjection.is_some());
+        tally.nobody_answers = reading.nobody_answers;
+        if tally.nobody_answers {
             break;
-        };
-        after = last.request_id;
-        for past in askable(persist, &page).await {
-            if tally.found == PER_PASS || tally.nobody_answers {
-                break;
-            }
-            actors::views_for(persist, &[past.session_db_id]).await;
-            let reading = interjection::record(persist, &past, Some(&decider)).await?;
-            tally.found += 1;
-            tally.classified += u64::from(reading.interjection.is_some());
-            tally.nobody_answers = reading.nobody_answers;
         }
     }
     Ok(tally)
 }
 
-async fn askable(persist: &PersistHandle, page: &[PastInterjection]) -> Vec<Interjection> {
-    let sessions: Vec<i64> = page.iter().map(|past| past.session_id).collect();
+async fn askable(persist: &PersistHandle, waiting: &[PastInterjection]) -> Vec<Interjection> {
+    let sessions: Vec<i64> = waiting.iter().map(|past| past.session_id).collect();
     let screen = actors::screen(persist, &POLICY, Inputs::with_cap(actors::cap()), &sessions).await;
-    page.iter()
+    waiting
+        .iter()
         .filter(|past| screen.acts(past.session_id))
         .filter_map(typed)
         .filter(|past| classifier::typed(&past.text).is_some())

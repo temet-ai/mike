@@ -179,7 +179,7 @@ pub async fn refine(
     let Some(decider) = env.and_then(|e| e.decider(POINT)) else {
         return Refined {
             entries: compose::entries(&units, |_| Answer::Open),
-            asking: Asking::NotAsked,
+            asking: Asking::Unheard,
         };
     };
     let decider = decider.with_policy(&POLICY);

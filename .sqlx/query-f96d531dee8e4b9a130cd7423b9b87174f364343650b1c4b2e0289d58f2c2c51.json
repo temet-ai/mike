@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE memory.dossier_entries d\n   SET data = (d.data - 'polarity' - 'read_as') || x.data,\n       status = CASE WHEN x.withdrawn THEN 'withdrawn'\n                     WHEN d.status = 'withdrawn' THEN 'open'\n                     ELSE d.status END,\n       closed_at = CASE WHEN x.withdrawn THEN d.effective_at\n                        WHEN d.status <> 'withdrawn' THEN d.closed_at END,\n       close_recorded_at = CASE WHEN x.withdrawn THEN COALESCE(d.close_recorded_at, now())\n                                WHEN d.status <> 'withdrawn' THEN d.close_recorded_at END,\n       closed_by = CASE WHEN x.withdrawn THEN d.source_ref\n                        WHEN d.status <> 'withdrawn' THEN d.closed_by END\n  FROM jsonb_to_recordset($1::jsonb) AS x(dedup_key text, data jsonb, withdrawn boolean)\n WHERE d.kind = 'directive'\n   AND d.dedup_key = x.dedup_key\n   AND x.data ? 'decided_by'\n   AND (NOT d.data ? 'decided_by'\n        OR (d.status = 'withdrawn' AND x.data->>'polarity' = 'forbid'))\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f96d531dee8e4b9a130cd7423b9b87174f364343650b1c4b2e0289d58f2c2c51"
+}

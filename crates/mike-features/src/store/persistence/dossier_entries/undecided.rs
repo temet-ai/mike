@@ -37,6 +37,7 @@ impl crate::store::persistence::dossier_repo::DossierDb<'_> {
                 seen_since,
                 &kinds,
                 limit,
+                crate::dossier::directive_point::POINT,
             )
             .fetch_all(&self.pool)
             .await?)

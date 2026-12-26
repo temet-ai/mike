@@ -4764,7 +4764,9 @@ answered under its threshold, so the word rule stands). A directive without it w
 and no answer has come yet; the dossier builder asks again. An answer that contradicts such a row gives it
 status `withdrawn`, with `closed_at` at its own `effective_at` and `closed_by` at its own `source_ref`, so it
 was never in force, and moves its `polarity` to `read_as`. A reading the model rejects before any row exists is
-stored the same way. A directive that a withdrawn row had superseded becomes `open` again (#1050).
+stored the same way. A directive that a withdrawn row had superseded becomes `open` again, and so does a
+withdrawn prohibition when a later answer says the operator forbids it. `data.span` moves to the sentence that
+gave the directive when its prompt is settled (#1050).
 
 `trg_dossier_directives_row_changed` (`20261120167200_dossier_directives_row_changed.sql`) publishes `{table: "dossier_directives", id, session_id, op}` on `proxy.row_changed` for each inserted row with `kind = 'directive'`. The semantic worker waits for it before it asks again for directives without a semantic item; directives are written a few times a day, so the commit-time NOTIFY lock is negligible.
 
@@ -4775,7 +4777,7 @@ stored the same way. A directive that a withdrawn row had superseded becomes `op
 | `operator_turn_id` | `BIGINT NULL` | FK → `memory.operator_turns(id)` ON DELETE SET NULL |
 | `kind` | `TEXT NOT NULL` | `directive` or `promise` |
 | `data` | `JSONB NOT NULL` | per kind, above |
-| `status` | `TEXT NOT NULL DEFAULT 'open'` | `open`, `kept`, `broken`, `withdrawn`, `superseded`. A promise changes at most once; a superseded directive can become `open` or `withdrawn`, as above |
+| `status` | `TEXT NOT NULL DEFAULT 'open'` | `open`, `kept`, `broken`, `withdrawn`, `superseded`. A promise changes at most once; a directive moves between `open`, `superseded` and `withdrawn`, as above |
 | `source` | `TEXT NOT NULL` | `capture`, `judge` or `operator` |
 | `source_ref` | `TEXT NOT NULL` | provenance as `<schema.table>:<id>` |
 | `dedup_key` | `TEXT NOT NULL` | `request:<id>:<class>:<polarity>` or `turn:<id>`; unique with `kind` |

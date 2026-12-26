@@ -9,8 +9,6 @@ use crate::llm::decisions::point::Asked;
 use crate::store::persistence::dossier_entries::NewDossierEntry;
 
 pub const DECIDE_AT: f64 = 0.6;
-const BY_THE_MODEL: &str = "jev";
-const LEFT_TO_THE_WORD_RULE: &str = "word_rule";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Decision {
@@ -73,23 +71,47 @@ pub fn compose(asked: &Asked, group: &[&Unit]) -> Vec<Decided> {
 enum HeldBy {
     TheWordRule,
     TheModel,
-    AnOpenQuestion,
 }
 
-fn held_by(unit: &Unit, answer: Answer, polarity: Polarity) -> Option<HeldBy> {
-    let read_so = unit.reading(polarity).is_some();
-    match answer {
-        Answer::Open => read_so.then_some(HeldBy::AnOpenQuestion),
-        Answer::Unsure => read_so.then_some(HeldBy::TheWordRule),
-        Answer::Decided(decision) => {
-            (decision.polarity() == Some(polarity)).then_some(HeldBy::TheModel)
+impl HeldBy {
+    fn code(self) -> &'static str {
+        match self {
+            Self::TheWordRule => "word_rule",
+            Self::TheModel => "jev",
         }
     }
 }
 
-fn decided(mut entry: NewDossierEntry, by: &str) -> NewDossierEntry {
+type Sentence<'a> = (&'a Unit, Answer);
+
+fn held_by((unit, answer): &Sentence<'_>, polarity: Polarity) -> Option<HeldBy> {
+    let read_so = unit.reading(polarity).is_some();
+    let forbids_and_allows =
+        polarity == Polarity::Forbid && unit.reading(Polarity::Allow).is_some();
+    let by_the_word_rule = match answer {
+        Answer::Decided(decision) if decision.polarity() == Some(polarity) => {
+            return Some(HeldBy::TheModel);
+        }
+        Answer::Decided(_) => read_so && forbids_and_allows,
+        Answer::Open | Answer::Unsure => read_so,
+    };
+    by_the_word_rule.then_some(HeldBy::TheWordRule)
+}
+
+fn entry_of(unit: &Unit, polarity: Polarity) -> Option<NewDossierEntry> {
+    let found = unit.reading(polarity).or_else(|| unit.readings.first())?;
+    Some(entry(&unit.source, found, polarity))
+}
+
+fn first_reading(sentences: &[Sentence<'_>], polarity: Polarity) -> Option<NewDossierEntry> {
+    let read_so = |(unit, _): &&Sentence<'_>| unit.reading(polarity).is_some();
+    let (unit, _) = sentences.iter().find(read_so)?;
+    entry_of(unit, polarity)
+}
+
+fn decided(mut entry: NewDossierEntry, by: HeldBy) -> NewDossierEntry {
     if let Value::Object(data) = &mut entry.data {
-        data.insert("decided_by".to_owned(), json!(by));
+        data.insert("decided_by".to_owned(), json!(by.code()));
     }
     entry
 }
@@ -104,29 +126,32 @@ fn withdrawn(mut entry: NewDossierEntry) -> NewDossierEntry {
     entry
 }
 
-fn one_entry(sentences: &[(&Unit, Answer)], polarity: Polarity) -> Option<NewDossierEntry> {
-    let read = sentences
-        .iter()
-        .find_map(|(unit, _)| Some((*unit, unit.reading(polarity)?)));
-    let holding: Vec<(&Unit, HeldBy)> = sentences
-        .iter()
-        .filter_map(|(unit, answer)| Some((*unit, held_by(unit, *answer, polarity)?)))
-        .collect();
-    let (unit, found) = match read {
-        Some(read) => read,
-        None => {
-            let (unit, _) = holding.first()?;
-            (*unit, unit.readings.first()?)
-        }
-    };
-    let held = holding.iter().map(|(_, by)| *by).max();
-    let entry = entry(&unit.source, found, polarity);
-    Some(match held {
-        Some(HeldBy::AnOpenQuestion) => entry,
-        Some(HeldBy::TheWordRule) => decided(entry, LEFT_TO_THE_WORD_RULE),
-        Some(HeldBy::TheModel) => decided(entry, BY_THE_MODEL),
-        None => withdrawn(decided(entry, BY_THE_MODEL)),
+fn while_a_sentence_is_open(
+    sentences: &[Sentence<'_>],
+    polarity: Polarity,
+) -> Option<NewDossierEntry> {
+    first_reading(sentences, polarity).or_else(|| {
+        let forbids = |(_, answer): &&Sentence<'_>| {
+            polarity == Polarity::Forbid && *answer == Answer::Decided(Decision::Forbids)
+        };
+        let (unit, _) = sentences.iter().find(forbids)?;
+        Some(decided(entry_of(unit, polarity)?, HeldBy::TheModel))
     })
+}
+
+fn once_every_sentence_is_answered(
+    sentences: &[Sentence<'_>],
+    polarity: Polarity,
+) -> Option<NewDossierEntry> {
+    let holding = sentences
+        .iter()
+        .filter_map(|sentence| Some((held_by(sentence, polarity)?, sentence.0)))
+        .reduce(|first, next| if next.0 > first.0 { next } else { first });
+    match holding {
+        Some((by, unit)) => Some(decided(entry_of(unit, polarity)?, by)),
+        None => first_reading(sentences, polarity)
+            .map(|rejected| withdrawn(decided(rejected, HeldBy::TheModel))),
+    }
 }
 
 pub fn entries(units: &[Unit], answer: impl Fn(&Unit) -> Answer) -> Vec<NewDossierEntry> {
@@ -135,12 +160,17 @@ pub fn entries(units: &[Unit], answer: impl Fn(&Unit) -> Answer) -> Vec<NewDossi
         .iter()
         .filter(|unit| seen.insert((unit.source.start_request_id, unit.class)))
         .flat_map(|unit| {
-            let sentences: Vec<(&Unit, Answer)> = units
+            let sentences: Vec<Sentence<'_>> = units
                 .iter()
                 .filter(|other| other.is_of_the_same_directive(unit))
                 .map(|other| (other, answer(other)))
                 .collect();
-            [Polarity::Allow, Polarity::Forbid].map(|polarity| one_entry(&sentences, polarity))
+            let settle = if sentences.iter().any(|(_, said)| *said == Answer::Open) {
+                while_a_sentence_is_open
+            } else {
+                once_every_sentence_is_answered
+            };
+            [Polarity::Allow, Polarity::Forbid].map(|polarity| settle(&sentences, polarity))
         })
         .flatten()
         .collect()

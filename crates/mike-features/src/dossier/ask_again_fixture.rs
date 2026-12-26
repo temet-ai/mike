@@ -1,5 +1,6 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use serde_json::{Map, Value, json};
@@ -7,7 +8,8 @@ use wiremock::matchers::method;
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
 use super::ask_again::undecided_sessions;
-use crate::dossier::build::{BuildConfig, build_sessions};
+use crate::dossier::asking::Asking;
+use crate::dossier::build::{BuildConfig, BuildReport, build_sessions};
 use crate::llm::OpenRouterClient;
 use crate::llm::decisions::env::DecisionEnv;
 use crate::settings::SettingsOverlay;
@@ -19,6 +21,10 @@ pub(crate) const PUSH_BACK: &str = "read the review and please push back where i
 pub(crate) const NO_PUSH: &str = "don't push anything before I have read it";
 pub(crate) const COMMIT: &str = "please commit the parser on its own";
 const LEFT_OUT: &str = "left out";
+pub(crate) const TOO_SLOW: &str = "too slow";
+pub(crate) const REFUSED: &str = "too long to read";
+const LIMIT_MS: i64 = 200;
+const LONGER_THAN_THE_LIMIT: Duration = Duration::from_millis(1500);
 pub(crate) const NO_MERGE: &str = "I hoped to open it and then merge, but hold the merge";
 
 pub(crate) struct Fixture {
@@ -28,6 +34,7 @@ pub(crate) struct Fixture {
     pub(crate) server: MockServer,
     down: Arc<AtomicBool>,
     pub(crate) unusable: Arc<AtomicBool>,
+    pub(crate) slow: Arc<AtomicBool>,
     started: DateTime<Utc>,
 }
 
@@ -35,7 +42,22 @@ fn said(sentence: &str) -> &'static str {
     match sentence {
         PUSH_BACK => "neither",
         COMMIT => "authorises_now",
+        _ if sentence.contains("the reviewer") => "neither",
+        _ if sentence.contains("when green") => "authorises_now",
         _ => "forbids",
+    }
+}
+
+fn reply(request: &Request, unusable: bool, slow_ones_wait: bool) -> ResponseTemplate {
+    let asked = String::from_utf8_lossy(&request.body);
+    if asked.contains(REFUSED) {
+        return ResponseTemplate::new(422);
+    }
+    let answered = ResponseTemplate::new(200).set_body_json(answers(request, unusable));
+    if slow_ones_wait && asked.contains(TOO_SLOW) {
+        answered.set_delay(LONGER_THAN_THE_LIMIT)
+    } else {
+        answered
     }
 }
 
@@ -90,13 +112,15 @@ impl Fixture {
         let is_down = down.clone();
         let unusable = Arc::new(AtomicBool::new(false));
         let is_unusable = unusable.clone();
+        let slow = Arc::new(AtomicBool::new(true));
+        let is_slow = slow.clone();
         Mock::given(method("POST"))
             .respond_with(move |request: &Request| {
                 if is_down.load(Ordering::SeqCst) {
                     ResponseTemplate::new(503)
                 } else {
-                    ResponseTemplate::new(200)
-                        .set_body_json(answers(request, is_unusable.load(Ordering::SeqCst)))
+                    let unusable = is_unusable.load(Ordering::SeqCst);
+                    reply(request, unusable, is_slow.load(Ordering::SeqCst))
                 }
             })
             .mount(&server)
@@ -108,6 +132,7 @@ impl Fixture {
             server,
             down,
             unusable,
+            slow,
             started: Utc::now() - chrono::Duration::hours(2),
         }))
     }
@@ -133,6 +158,28 @@ impl Fixture {
             true,
             Arc::new(overlay),
         ))
+    }
+
+    pub(crate) fn impatient_env(&self) -> anyhow::Result<DecisionEnv> {
+        self.env(SettingsOverlay {
+            decisions_timeout_ms: LIMIT_MS,
+            ..SettingsOverlay::default()
+        })
+    }
+
+    pub(crate) async fn quoted(&self, session: i64) -> anyhow::Result<Vec<(String, String)>> {
+        Ok(sqlx::query_as(
+            "SELECT (d.data->>'class') || ' ' || COALESCE(d.data->>'polarity', d.data->>'read_as'),
+                    substr(t.user_prompt, (d.data->'span'->>0)::int + 1,
+                           (d.data->'span'->>1)::int - (d.data->'span'->>0)::int)
+               FROM memory.dossier_entries d
+               JOIN memory.operator_turns t ON t.id = d.operator_turn_id
+              WHERE d.session_id = $1 AND d.kind = 'directive' AND d.status = 'open'
+              ORDER BY d.effective_at, d.id",
+        )
+        .bind(session)
+        .fetch_all(self.persist.pool())
+        .await?)
     }
 
     pub(crate) async fn calls(&self) -> usize {
@@ -202,17 +249,42 @@ impl Fixture {
         sessions: &[i64],
         env: Option<&DecisionEnv>,
     ) -> anyhow::Result<()> {
+        self.built(sessions, env).await?;
+        Ok(())
+    }
+
+    pub(crate) async fn build_and_hear(
+        &self,
+        sessions: &[i64],
+        env: &DecisionEnv,
+    ) -> anyhow::Result<Asking> {
+        Ok(self.built(sessions, Some(env)).await?.asking)
+    }
+
+    async fn built(
+        &self,
+        sessions: &[i64],
+        env: Option<&DecisionEnv>,
+    ) -> anyhow::Result<BuildReport> {
         let now = Utc::now();
         let cfg = BuildConfig {
             settle: chrono::Duration::minutes(30),
             decisions: env.cloned(),
             finish_checks_since: now - chrono::Duration::days(2),
         };
-        build_sessions(&self.persist, sessions, now, &cfg).await?;
-        Ok(())
+        Ok(build_sessions(&self.persist, sessions, now, &cfg).await?)
     }
 
     pub(crate) async fn undecided(&self, env: &DecisionEnv) -> anyhow::Result<Vec<i64>> {
+        let mut sessions = self.in_the_order_of_the_pass(env).await?;
+        sessions.sort_unstable();
+        Ok(sessions)
+    }
+
+    pub(crate) async fn in_the_order_of_the_pass(
+        &self,
+        env: &DecisionEnv,
+    ) -> anyhow::Result<Vec<i64>> {
         Ok(undecided_sessions(env, chrono::Duration::hours(48), Utc::now()).await?)
     }
 

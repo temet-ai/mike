@@ -118,10 +118,10 @@ async fn still_open(env: &DecisionEnv, candidates: Vec<Candidate>) -> Vec<Candid
 pub async fn fill(env: &DecisionEnv, candidates: Vec<Candidate>) -> Asking {
     let wanted = still_open(env, pending(candidates)).await;
     if wanted.is_empty() {
-        return Asking::NotAsked;
+        return Asking::Unheard;
     }
     let Some(decider) = env.decider(POINT) else {
-        return Asking::NotAsked;
+        return Asking::Unheard;
     };
     let wanted: Vec<&Candidate> = wanted.iter().collect();
     ask_open(&AskedOf(&decider), &wanted).await

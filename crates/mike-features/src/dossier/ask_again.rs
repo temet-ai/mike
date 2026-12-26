@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
@@ -111,8 +112,8 @@ pub async fn undecided_sessions(
 ) -> Result<Vec<i64>, PersistError> {
     let mut sessions = undecided_probes(env, now - lookback).await?;
     sessions.extend(undecided_directives(env, now).await?);
-    sessions.sort_unstable();
-    sessions.dedup();
+    let mut seen = HashSet::new();
+    sessions.retain(|id| seen.insert(*id));
     Ok(sessions)
 }
 
@@ -129,3 +130,7 @@ pub async fn interjection_kinds(
 #[cfg(test)]
 #[path = "ask_again_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "ask_again_interjection_tests.rs"]
+mod interjection_tests;

@@ -3,28 +3,26 @@ use std::future::Future;
 use serde::Serialize;
 
 use crate::llm::decisions::point::{Asked, SKIPPED_PREFIX};
+use crate::steerer::prod_point::about_this_call_only;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Asking {
     #[default]
-    NotAsked,
+    Unheard,
     Answered,
     Nobody,
 }
 
 impl Asking {
     pub fn of(asked: &Asked) -> Self {
-        let left_alone = asked
-            .error
-            .as_deref()
-            .is_some_and(|error| error.starts_with(SKIPPED_PREFIX));
-        if left_alone {
-            Self::NotAsked
-        } else if asked.next_would_fail() {
-            Self::Nobody
+        let Some(error) = asked.error.as_deref() else {
+            return Self::Answered;
+        };
+        if error.starts_with(SKIPPED_PREFIX) || about_this_call_only(asked) {
+            Self::Unheard
         } else {
-            Self::Answered
+            Self::Nobody
         }
     }
 }
@@ -53,12 +51,8 @@ async fn without_a_stored_answer<'a, Q: Questions>(
         .collect()
 }
 
-fn unreadable(asked: &Asked) -> bool {
-    asked.error.is_some() && asked.this_item_only
-}
-
 async fn ask_each<Q: Questions>(questions: &Q, group: &[&Q::Item]) -> Asking {
-    let mut asking = Asking::NotAsked;
+    let mut asking = Asking::Unheard;
     for item in group {
         let one = without_a_stored_answer(questions, std::slice::from_ref(item)).await;
         if one.is_empty() {
@@ -73,7 +67,7 @@ async fn ask_each<Q: Questions>(questions: &Q, group: &[&Q::Item]) -> Asking {
 }
 
 pub async fn ask_open<Q: Questions>(questions: &Q, items: &[&Q::Item]) -> Asking {
-    let mut asking = Asking::NotAsked;
+    let mut asking = Asking::Unheard;
     let mut calls = 0;
     for group in items.chunks(Q::GROUP) {
         let open = without_a_stored_answer(questions, group).await;
@@ -86,7 +80,7 @@ pub async fn ask_open<Q: Questions>(questions: &Q, items: &[&Q::Item]) -> Asking
         calls += 1;
         let asked = questions.ask(&open).await;
         asking = asking.max(Asking::of(&asked));
-        if unreadable(&asked) && open.len() > 1 {
+        if open.len() > 1 && about_this_call_only(&asked) {
             asking = asking.max(ask_each(questions, &open).await);
         }
         if asking == Asking::Nobody {

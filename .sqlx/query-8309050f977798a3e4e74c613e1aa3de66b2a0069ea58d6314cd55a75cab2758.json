@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT i.request_id, i.session_id, i.text AS prompt, s.launcher, s.launched_for\n                   FROM memory.interjections i\n                   JOIN sessions.sessions s ON s.id = i.session_id\n                  WHERE i.created_at >= $1\n                    AND i.kind IS NULL\n                    AND i.request_id > $2\n                  ORDER BY i.request_id\n                  LIMIT $3",
+  "query": "WITH asked AS (\n                     SELECT r.request_id, max(r.created_at) AS last_at\n                       FROM decisions.records r\n                      WHERE r.point = $3\n                        AND r.created_at >= $1\n                      GROUP BY r.request_id)\n                 SELECT i.request_id, i.session_id, i.text AS prompt, s.launcher, s.launched_for\n                   FROM memory.interjections i\n                   JOIN sessions.sessions s ON s.id = i.session_id\n                   LEFT JOIN asked a ON a.request_id = i.request_id\n                  WHERE i.created_at >= $1\n                    AND i.kind IS NULL\n                  ORDER BY a.last_at NULLS FIRST, i.request_id\n                  LIMIT $2",
   "describe": {
     "columns": [
       {
@@ -63,7 +63,7 @@
       "Left": [
         "Timestamptz",
         "Int8",
-        "Int8"
+        "Text"
       ]
     },
     "nullable": [
@@ -74,5 +74,5 @@
       true
     ]
   },
-  "hash": "6b57d466f9655757ae96948833c9f68a0af1b4ce2598280a71ce8fbb60eedaad"
+  "hash": "8309050f977798a3e4e74c613e1aa3de66b2a0069ea58d6314cd55a75cab2758"
 }

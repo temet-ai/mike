@@ -196,7 +196,7 @@ impl BuilderLoop {
             match self.build(now).await {
                 Asking::Nobody => break,
                 Asking::Answered => answered = true,
-                Asking::NotAsked => {}
+                Asking::Unheard => {}
             }
             rest = later;
         }
@@ -298,7 +298,7 @@ impl BuilderLoop {
         self.breaker
             .record(outcome.is_ok(), Instant::now().into_std());
         log_outcome(sessions.len(), &outcome);
-        outcome.map_or(Asking::NotAsked, |report| report.asking)
+        outcome.map_or(Asking::Unheard, |report| report.asking)
     }
 }
 

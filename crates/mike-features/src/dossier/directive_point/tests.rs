@@ -172,7 +172,7 @@ fn an_answer_settles_only_the_directive_of_its_own_sentence() {
         rows(text, forbids_first),
         vec![
             in_force(ALLOW, "allow", None),
-            in_force(FORBID, "forbid", Some("jev")),
+            in_force(FORBID, "forbid", None),
         ]
     );
     let rejects_the_second = |sentence: &str| match sentence {
@@ -198,6 +198,38 @@ fn a_second_sentence_keeps_the_directive_the_first_one_did_not_give() {
     assert_eq!(
         rows(text, answers),
         vec![in_force(ALLOW, "allow", Some("jev"))]
+    );
+}
+
+#[test]
+fn a_prohibition_the_model_finds_is_stored_while_another_sentence_is_open() {
+    let text = "I was going to say then push. Push when green, maybe.";
+    let forbids_first = |sentence: &str| match sentence {
+        "I was going to say then push." => Said::Decided(Decision::Forbids),
+        _ => Said::Open,
+    };
+    assert_eq!(
+        rows(text, forbids_first),
+        vec![
+            in_force(ALLOW, "allow", None),
+            in_force(FORBID, "forbid", Some("jev")),
+        ]
+    );
+}
+
+#[test]
+fn a_sentence_that_forbids_and_allows_keeps_its_prohibition() {
+    let text = "Don't push yet, but when the tests pass go ahead and push.";
+    let of = |decision| rows(text, move |_| Said::Decided(decision));
+    let kept = in_force(FORBID, "forbid", Some("word_rule"));
+    assert_eq!(
+        of(Decision::Authorises),
+        vec![in_force(ALLOW, "allow", Some("jev")), kept.clone()]
+    );
+    assert_eq!(of(Decision::Neither), vec![rejected(ALLOW), kept]);
+    assert_eq!(
+        of(Decision::Forbids),
+        vec![rejected(ALLOW), in_force(FORBID, "forbid", Some("jev"))]
     );
 }
 
