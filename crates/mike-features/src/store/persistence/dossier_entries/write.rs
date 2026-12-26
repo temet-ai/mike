@@ -1,5 +1,5 @@
 use super::super::PersistError;
-use super::{DirectiveSettlement, EntryClose, NewDossierEntry, PromiseSpan};
+use super::{EntryClose, NewDossierEntry, PromiseSpan};
 
 impl crate::store::persistence::dossier_repo::DossierDb<'_> {
     pub async fn insert_dossier_entries(
@@ -58,12 +58,12 @@ impl crate::store::persistence::dossier_repo::DossierDb<'_> {
 
     pub async fn settle_directives(
         self,
-        settlements: &[DirectiveSettlement],
+        directives: &[NewDossierEntry],
     ) -> Result<u64, PersistError> {
-        if settlements.is_empty() {
+        if directives.is_empty() {
             return Ok(0);
         }
-        let payload = serde_json::to_value(settlements)?;
+        let payload = serde_json::to_value(directives)?;
         crate::metrics::time_db("settle_directives", async move {
             let done = sqlx::query_file!(
                 "src/store/persistence/dossier_entries/settle_directives.sql",

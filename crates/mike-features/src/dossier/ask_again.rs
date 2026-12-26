@@ -7,14 +7,29 @@ use super::build::session_class::SHORT_PROMPT_CHARS;
 use super::{directive_point, probe_point};
 use crate::llm::decisions::env::DecisionEnv;
 use crate::llm::decisions::point::Decider;
+use crate::session_state::actors::{self, Inputs, Policy};
 use crate::steerer::correction_classifier;
 use crate::steerer::fleet::interjection_backfill::{self, Tally};
 use crate::store::persistence::PersistError;
 use crate::store::persistence::dossier_repo::DossierPersist as _;
+use crate::worker_roles::{ModelNeed, Need, RoleSpec};
+use crate::worker_state::{Cadence, WorkerSpec};
 
 pub const EVERY: Duration = Duration::from_secs(3600);
 
-const SESSIONS_PER_PASS: i64 = 100;
+pub static ROLE: RoleSpec = RoleSpec {
+    name: "dossier_ask_again",
+    needs: Need::Models(&[ModelNeed {
+        key: "decisions.model",
+        tier: None,
+    }]),
+};
+
+pub const WORKER: WorkerSpec =
+    WorkerSpec::new("dossier_ask_again", Cadence::Every(EVERY)).role(&ROLE);
+
+const SESSIONS_READ: i64 = 500;
+const SESSIONS_PER_PASS: usize = 100;
 
 #[derive(Debug, Clone, Copy)]
 pub struct Hourly {
@@ -43,30 +58,59 @@ fn answering(env: &DecisionEnv, point: &'static str) -> Option<Decider> {
     env.decider(point).filter(Decider::applies)
 }
 
+async fn askable(env: &DecisionEnv, policy: &Policy, sessions: Vec<i64>) -> Vec<i64> {
+    let inputs = Inputs::with_cap(actors::cap());
+    let screen = actors::screen(env.persist(), policy, inputs, &sessions).await;
+    sessions
+        .into_iter()
+        .filter(|id| screen.acts(*id))
+        .take(SESSIONS_PER_PASS)
+        .collect()
+}
+
+async fn undecided_probes(
+    env: &DecisionEnv,
+    seen_since: DateTime<Utc>,
+) -> Result<Vec<i64>, PersistError> {
+    if answering(env, probe_point::POINT).is_none() {
+        return Ok(Vec::new());
+    }
+    let short = i32::try_from(SHORT_PROMPT_CHARS).unwrap_or(i32::MAX);
+    let sessions = env
+        .persist()
+        .dossier()
+        .sessions_with_an_undecided_probe(seen_since, short, SESSIONS_READ)
+        .await?;
+    Ok(askable(env, &probe_point::POLICY, sessions).await)
+}
+
+async fn undecided_directives(
+    env: &DecisionEnv,
+    now: DateTime<Utc>,
+) -> Result<Vec<i64>, PersistError> {
+    let policy = &directive_point::POLICY;
+    if answering(env, directive_point::POINT).is_none() {
+        return Ok(Vec::new());
+    }
+    let sessions = env
+        .persist()
+        .dossier()
+        .sessions_with_an_undecided_directive(
+            now - policy.window.unwrap_or(actors::DAY),
+            policy.kinds,
+            SESSIONS_READ,
+        )
+        .await?;
+    Ok(askable(env, policy, sessions).await)
+}
+
 pub async fn undecided_sessions(
     env: &DecisionEnv,
     lookback: chrono::Duration,
     now: DateTime<Utc>,
 ) -> Result<Vec<i64>, PersistError> {
-    let dossier = env.persist().dossier();
-    let mut sessions = Vec::new();
-    if answering(env, probe_point::POINT).is_some() {
-        let short = i32::try_from(SHORT_PROMPT_CHARS).unwrap_or(i32::MAX);
-        sessions = dossier
-            .sessions_with_an_undecided_probe(now - lookback, short, SESSIONS_PER_PASS)
-            .await?;
-    }
-    if answering(env, directive_point::POINT).is_some() {
-        let policy = &directive_point::POLICY;
-        let window = policy
-            .window
-            .and_then(|window| chrono::Duration::from_std(window).ok())
-            .unwrap_or(lookback);
-        let directives = dossier
-            .sessions_with_an_undecided_directive(now - window, policy.kinds, SESSIONS_PER_PASS)
-            .await?;
-        sessions.extend(directives);
-    }
+    let mut sessions = undecided_probes(env, now - lookback).await?;
+    sessions.extend(undecided_directives(env, now).await?);
     sessions.sort_unstable();
     sessions.dedup();
     Ok(sessions)
@@ -76,12 +120,12 @@ pub async fn interjection_kinds(
     env: &DecisionEnv,
     now: DateTime<Utc>,
 ) -> Result<Tally, PersistError> {
-    let Some(decider) = answering(env, correction_classifier::POINT) else {
-        return Ok(Tally::default());
-    };
-    interjection_backfill::fill_missing_kinds(env.persist(), &decider, now).await
+    match answering(env, correction_classifier::POINT) {
+        Some(decider) => interjection_backfill::fill_missing_kinds(decider, now).await,
+        None => Ok(Tally::default()),
+    }
 }
 
 #[cfg(test)]
 #[path = "ask_again_tests.rs"]
-pub(crate) mod tests;
+mod tests;

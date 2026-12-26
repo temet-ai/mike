@@ -1,7 +1,7 @@
 use serde_json::{Map, Value, json};
 
 use super::questions::key;
-use crate::dossier::entries::directives::extract;
+use crate::dossier::entries::directives::{DirectiveMatch, Polarity, extract};
 use crate::llm::decisions::text::head_chars;
 use crate::store::persistence::dossier_entries::{DirectiveSourceRow, DirectiveUnit, SourceRef};
 
@@ -10,20 +10,33 @@ const TURN_CHARS: usize = 800;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unit {
-    pub turn_id: i64,
-    pub session_id: i64,
-    pub request_id: i64,
+    pub source: DirectiveSourceRow,
     pub class: &'static str,
     pub sentence: String,
-    pub turn_text: String,
+    pub readings: Vec<DirectiveMatch>,
 }
 
 impl Unit {
     pub fn stored(&self) -> DirectiveUnit {
         DirectiveUnit {
-            source_ref: SourceRef::request(self.request_id).to_string(),
+            source_ref: SourceRef::request(self.source.start_request_id).to_string(),
             class: self.class.to_owned(),
         }
+    }
+
+    pub fn place(&self) -> (i64, &'static str, usize) {
+        let at = self.readings.first().map_or(0, |found| found.span.0);
+        (self.source.start_request_id, self.class, at)
+    }
+
+    pub fn reading(&self, polarity: Polarity) -> Option<&DirectiveMatch> {
+        self.readings
+            .iter()
+            .find(|found| found.polarity == polarity)
+    }
+
+    pub fn is_of_the_same_directive(&self, other: &Unit) -> bool {
+        self.source.start_request_id == other.source.start_request_id && self.class == other.class
     }
 }
 
@@ -52,22 +65,23 @@ pub fn sentence_around(text: &str, span: (usize, usize)) -> String {
 }
 
 pub fn units(sources: &[DirectiveSourceRow]) -> Vec<Unit> {
-    let mut out = Vec::new();
+    let mut out: Vec<Unit> = Vec::new();
     for source in sources {
-        let mut seen: Vec<&'static str> = Vec::new();
+        let first = out.len();
         for found in extract(&source.user_prompt) {
-            if seen.contains(&found.class) {
-                continue;
+            let sentence = sentence_around(&source.user_prompt, found.span);
+            let known = out[first..]
+                .iter_mut()
+                .find(|unit| unit.class == found.class && unit.sentence == sentence);
+            match known {
+                Some(unit) => unit.readings.push(found),
+                None => out.push(Unit {
+                    source: source.clone(),
+                    class: found.class,
+                    sentence,
+                    readings: vec![found],
+                }),
             }
-            seen.push(found.class);
-            out.push(Unit {
-                turn_id: source.turn_id,
-                session_id: source.session_id,
-                request_id: source.start_request_id,
-                class: found.class,
-                sentence: sentence_around(&source.user_prompt, found.span),
-                turn_text: source.user_prompt.clone(),
-            });
         }
     }
     out
@@ -83,7 +97,7 @@ pub fn state(group: &[&Unit]) -> Value {
                 json!({
                     "action_class": unit.class,
                     "sentence": head_chars(&unit.sentence, SENTENCE_CHARS),
-                    "turn": head_chars(&unit.turn_text, TURN_CHARS),
+                    "turn": head_chars(&unit.source.user_prompt, TURN_CHARS),
                 }),
             )
         })

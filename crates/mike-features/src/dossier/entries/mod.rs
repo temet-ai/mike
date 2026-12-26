@@ -15,6 +15,8 @@ use std::sync::Once;
 use chrono::{DateTime, Duration, Utc};
 use serde::Serialize;
 
+use crate::dossier::asking::Asking;
+use crate::dossier::directive_point;
 use crate::features_settings::meta_dossier::ENTRIES_ENABLED_KEY;
 use crate::store::persistence::{PersistError, PersistHandle};
 
@@ -24,6 +26,7 @@ pub struct EntriesReport {
     pub ledger_rows_linked: u64,
     pub entries_written: u64,
     pub closes_written: u64,
+    pub asking: Asking,
 }
 
 impl EntriesReport {
@@ -32,6 +35,7 @@ impl EntriesReport {
         self.ledger_rows_linked += other.ledger_rows_linked;
         self.entries_written += other.entries_written;
         self.closes_written += other.closes_written;
+        self.asking = self.asking.max(other.asking);
     }
 }
 
@@ -116,20 +120,15 @@ pub async fn run_entries_step_with(
         .load_directive_sources(session_ids)
         .await?;
     let settled = persist.dossier().settled_directives(session_ids).await?;
-    let directives = crate::dossier::directive_point::refine(
-        decisions,
-        &directive_sources,
-        directives::entries_for(&directive_sources),
-        &settled,
-    )
-    .await;
+    let directives = directive_point::refine(decisions, &directive_sources, &settled).await;
+    report.asking = directives.asking;
     report.entries_written += persist
         .dossier()
         .insert_dossier_entries(&directives.entries)
         .await?;
     persist
         .dossier()
-        .settle_directives(&directives.settlements)
+        .settle_directives(&directives.entries)
         .await?;
     report.closes_written += persist.dossier().supersede_directives(session_ids).await?;
     let promise_sources = persist.dossier().load_promise_sources(session_ids).await?;
@@ -175,7 +174,7 @@ pub async fn plan_entries_step(
         .dossier()
         .load_directive_sources(session_ids)
         .await?;
-    let directive_count = directives::entries_for(&directive_sources).len();
+    let directive_count = directive_point::entries_for(&directive_sources).len();
     let promise_sources = persist.dossier().load_promise_sources(session_ids).await?;
     let closes = persist
         .dossier()

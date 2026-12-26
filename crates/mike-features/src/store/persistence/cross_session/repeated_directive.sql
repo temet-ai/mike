@@ -10,6 +10,7 @@ WITH dirs AS (
                                AND sessions.session_class_of(s.kind) = 'operator'
      WHERE e.kind = 'directive'
        AND e.source = 'capture'
+       AND e.status <> 'withdrawn'
        AND e.data ->> 'class' IN ('commit', 'push', 'merge', 'deploy', 'pr', 'proceed', 'ask_first')
        AND e.data ->> 'polarity' IN ('allow', 'forbid')
        AND e.source_ref LIKE 'requests.requests:%'

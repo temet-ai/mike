@@ -130,6 +130,7 @@ async fn interjections_backfill_counts_in_a_dry_run_and_classifies_once_on_execu
         found: 2,
         recorded: 2,
         classified: 2,
+        ..Tally::default()
     };
     assert_eq!(done, both);
     let kind = Some("push_to_finish".to_owned());

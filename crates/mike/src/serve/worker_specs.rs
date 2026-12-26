@@ -13,7 +13,6 @@ pub(crate) static WORKERS: &[WorkerSpec] = &[
     crate::knowledge_scan::WORKER,
     crate::semantic::worker::WORKER,
     crate::judge_worker::spawn::WORKER,
-    crate::dossier::worker::WORKER,
     crate::analysis::phrase_worker::WORKER,
     crate::memory_keeper::worker::WORKER,
     crate::steerer::structural::wiring_worker::WORKER,

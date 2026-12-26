@@ -369,6 +369,7 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
                      JOIN sessions.sessions s ON s.id = e.session_id
                      JOIN requests.requests r ON r.id = split_part(e.source_ref, ':', 2)::bigint
                     WHERE e.kind = 'directive'
+                      AND e.status <> 'withdrawn'
                       AND e.source IN ('capture', 'operator')
                       AND e.source_ref LIKE 'requests.requests:%'
                       AND NOT EXISTS (

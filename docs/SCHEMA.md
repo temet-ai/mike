@@ -4763,7 +4763,8 @@ phrase-selected and are not a complete record of waits.
 answered under its threshold, so the word rule stands). A directive without it was written by the word rule
 and no answer has come yet; the dossier builder asks again. An answer that contradicts such a row gives it
 status `withdrawn`, with `closed_at` at its own `effective_at` and `closed_by` at its own `source_ref`, so it
-was never in force. A directive that a withdrawn row had superseded becomes `open` again (#1050).
+was never in force, and moves its `polarity` to `read_as`. A reading the model rejects before any row exists is
+stored the same way. A directive that a withdrawn row had superseded becomes `open` again (#1050).
 
 `trg_dossier_directives_row_changed` (`20261120167200_dossier_directives_row_changed.sql`) publishes `{table: "dossier_directives", id, session_id, op}` on `proxy.row_changed` for each inserted row with `kind = 'directive'`. The semantic worker waits for it before it asks again for directives without a semantic item; directives are written a few times a day, so the commit-time NOTIFY lock is negligible.
 

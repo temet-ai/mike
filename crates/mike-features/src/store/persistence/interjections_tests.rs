@@ -264,3 +264,27 @@ async fn past_interjections_leave_out_first_prompts_and_those_already_read() -> 
     assert_eq!(next[0].request_id, wanted);
     f.db.cleanup().await
 }
+
+#[tokio::test]
+async fn a_stored_kind_is_not_overwritten_by_a_later_answer() -> anyhow::Result<()> {
+    let Some(f) = Fixture::new().await? else {
+        return Ok(());
+    };
+    let said_at = day(3)?;
+    let session = f.session("temet_work", json!({}), said_at).await?;
+    f.interject(session, Some("progress"), said_at).await?;
+    let (request, _): (i64, i64) =
+        sqlx::query_as("SELECT request_id, id FROM memory.interjections")
+            .fetch_one(f.handle.pool())
+            .await?;
+    f.handle
+        .dossier()
+        .set_interjection_kind(request, "stage_correction", 0.7)
+        .await?;
+    let kept: Option<String> = sqlx::query_scalar("SELECT kind FROM memory.interjections")
+        .fetch_one(f.handle.pool())
+        .await?;
+    assert_eq!(kept.as_deref(), Some("progress"));
+    f.handle.pool().close().await;
+    f.db.cleanup().await
+}

@@ -89,7 +89,8 @@ impl crate::store::persistence::dossier_repo::DossierDb<'_> {
             sqlx::query!(
                 "UPDATE memory.interjections
                     SET kind = $2, probability = $3, classified_at = now()
-                  WHERE request_id = $1",
+                  WHERE request_id = $1
+                    AND kind IS NULL",
                 request_id,
                 kind,
                 probability as f32,
@@ -141,6 +142,7 @@ impl crate::store::persistence::dossier_repo::DossierDb<'_> {
     pub async fn interjections_without_a_kind(
         self,
         since: DateTime<Utc>,
+        after_request_id: i64,
         limit: i64,
     ) -> Result<Vec<PastInterjection>, PersistError> {
         crate::metrics::time_db("interjections_without_a_kind", async move {
@@ -151,9 +153,11 @@ impl crate::store::persistence::dossier_repo::DossierDb<'_> {
                    JOIN sessions.sessions s ON s.id = i.session_id
                   WHERE i.created_at >= $1
                     AND i.kind IS NULL
+                    AND i.request_id > $2
                   ORDER BY i.request_id
-                  LIMIT $2",
+                  LIMIT $3",
                 since,
+                after_request_id,
                 limit,
             )
             .fetch_all(&self.pool)

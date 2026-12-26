@@ -66,11 +66,15 @@ impl Asking {
     }
 }
 
-pub async fn classify(decider: &Decider, message: &Message<'_>) -> Reading {
-    if injected::is_injected(message.operator_text) {
-        return Reading::default();
+pub fn typed(text: &str) -> Option<String> {
+    if injected::is_injected(text) {
+        return None;
     }
-    let Some(typed) = typed_by_operator(message.operator_text) else {
+    typed_by_operator(text)
+}
+
+pub async fn classify(decider: &Decider, message: &Message<'_>) -> Reading {
+    let Some(typed) = typed(message.operator_text) else {
         return Reading::default();
     };
     let asking = Asking::of(message, &typed);

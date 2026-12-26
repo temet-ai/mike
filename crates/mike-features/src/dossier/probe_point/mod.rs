@@ -16,6 +16,7 @@ pub use compose::{PROBE_AT, Verdict, compose};
 pub use questions::{POINT, QUESTION_SET};
 pub use state::{Candidate, Reason};
 
+use super::asking::{Asking, Questions, ask_open};
 use crate::llm::decisions::env::DecisionEnv;
 use crate::llm::decisions::point::{Asked, Decider};
 use crate::llm::decisions::record::DecisionSubject;
@@ -55,23 +56,39 @@ fn pending(candidates: Vec<Candidate>) -> Vec<Candidate> {
         .collect()
 }
 
-async fn reuse_group(decider: &Decider, group: &[&Candidate]) -> bool {
-    let Some((_, asked)) = recent_answers(
-        decider.persist(),
-        POINT,
-        QUESTION_SET,
-        &state::state(group),
-        REUSE_FOR,
-    )
-    .await
-    else {
-        return false;
-    };
-    let found = compose(&asked, group);
-    if decider.applies() {
-        remember(&found);
+struct AskedOf<'a>(&'a Decider);
+
+impl Questions for AskedOf<'_> {
+    type Item = Candidate;
+
+    const GROUP: usize = GROUP;
+    const MAX_CALLS: usize = MAX_CALLS;
+
+    async fn stored(&self, group: &[&Candidate]) -> Vec<usize> {
+        let Some((_, asked)) = recent_answers(
+            self.0.persist(),
+            POINT,
+            QUESTION_SET,
+            &state::state(group),
+            REUSE_FOR,
+        )
+        .await
+        else {
+            return Vec::new();
+        };
+        let found = compose(&asked, group);
+        if self.0.applies() {
+            remember(&found);
+        }
+        let answered = |c: &Candidate| found.iter().any(|v| v.session_id == c.session_id);
+        (0..group.len())
+            .filter(|index| answered(group[*index]))
+            .collect()
     }
-    true
+
+    async fn ask(&self, group: &[&Candidate]) -> Asked {
+        ask_group(self.0, group).await
+    }
 }
 
 pub const POLICY: Policy = Policy::new(POINT, EVERY_KIND);
@@ -98,25 +115,16 @@ async fn still_open(env: &DecisionEnv, candidates: Vec<Candidate>) -> Vec<Candid
         .collect()
 }
 
-pub async fn fill(env: &DecisionEnv, candidates: Vec<Candidate>) {
+pub async fn fill(env: &DecisionEnv, candidates: Vec<Candidate>) -> Asking {
     let wanted = still_open(env, pending(candidates)).await;
     if wanted.is_empty() {
-        return;
+        return Asking::NotAsked;
     }
     let Some(decider) = env.decider(POINT) else {
-        return;
+        return Asking::NotAsked;
     };
-    let refs: Vec<&Candidate> = wanted.iter().collect();
-    let mut calls = 0;
-    for group in refs.chunks(GROUP) {
-        if reuse_group(&decider, group).await {
-            continue;
-        }
-        if calls == MAX_CALLS || ask_group(&decider, group).await.next_would_fail() {
-            break;
-        }
-        calls += 1;
-    }
+    let wanted: Vec<&Candidate> = wanted.iter().collect();
+    ask_open(&AskedOf(&decider), &wanted).await
 }
 
 async fn ask_group(decider: &Decider, group: &[&Candidate]) -> Asked {

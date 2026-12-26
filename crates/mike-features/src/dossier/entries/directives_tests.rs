@@ -1,6 +1,7 @@
 use chrono::Utc;
 
-use super::directives::{Polarity, entries_for, extract};
+use super::directives::{Polarity, extract};
+use crate::dossier::directive_point::entries_for;
 use crate::store::persistence::dossier_entries::DirectiveSourceRow;
 
 fn classes(text: &str) -> Vec<(&'static str, Polarity)> {

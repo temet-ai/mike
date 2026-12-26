@@ -6,6 +6,7 @@ use serde::Serialize;
 use super::allocate::{AllocSection, Allocated, SectionBody, allocate};
 use super::cut::{cut, head_chars};
 use super::judge::{CORR_ASK_CAP, CORR_TEXT_CAP};
+use crate::dossier::entries::directives::polarity_of;
 use crate::dossier::view::full::{
     EntryItem, full_view, genuine_stream, open_turn_text, resolutions,
 };
@@ -95,7 +96,7 @@ pub fn recent_reactions(inputs: &DossierInputs) -> Vec<RecentReaction> {
 }
 
 fn polarity(entry: &EntryItem) -> Polarity {
-    match entry.entry.data.get("polarity").and_then(|v| v.as_str()) {
+    match polarity_of(&entry.entry.data) {
         Some("forbid") => Polarity::Forbid,
         _ => Polarity::Allow,
     }

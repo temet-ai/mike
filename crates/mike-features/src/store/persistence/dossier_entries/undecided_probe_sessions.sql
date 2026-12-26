@@ -10,6 +10,7 @@ WITH answered AS (
          WHERE s.last_seen >= $1
            AND (s.kind_rule = 'probe'
                 OR sessions.kind_rule_supersedes('probe', s.kind_rule))
+           AND s.kind_rule IS DISTINCT FROM 'lane'
            AND NOT EXISTS (SELECT 1 FROM answered a WHERE a.session_id = s.id)
     )
 SELECT u.id AS "id!"
