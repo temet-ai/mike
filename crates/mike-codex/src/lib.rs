@@ -1,6 +1,7 @@
 pub mod capture;
 mod error;
 mod events;
+pub mod exchange;
 pub mod injection;
 pub mod interactive;
 mod model;

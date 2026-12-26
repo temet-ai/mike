@@ -2354,16 +2354,15 @@ Codex sessions get the same facts from their observations. `observation_write::a
 
 ### What kind of session it is
 
-`kind` is one of `interactive`, `stage`, `print`, `ask_kit`, `fleet_seat`, `template`, `workflow`, `subagent`, `wright_engineer`, `codex`, `agy` and `unknown`. `session_state::kind::classify` takes the evidence a writer has and returns the kind with the rule that decided it. The rules, highest rank first, with the rank `sessions.kind_rule_rank` gives them (migrations `20261213100003_sessions_state_functions.sql` and `20261230100001_sessions_kind_stage_functions.sql`):
+`kind` is one of `interactive`, `stage`, `print`, `ask_kit`, `fleet_seat`, `template`, `workflow`, `subagent`, `wright_engineer`, `codex`, `agy` and `unknown`. `session_state::kind::classify` takes the evidence a writer has and returns the kind with the rule that decided it. The rules, highest rank first, with the rank `sessions.kind_rule_rank` gives them (migrations `20261213100003_sessions_state_functions.sql`, `20261230100001_sessions_kind_stage_functions.sql` and `20261231231000_codex_kind_yields.sql`):
 
 | Rule | Rank | Evidence | Kind |
 |---|---|---|---|
 | `launch_seat` | 13 | a launch whose seat starts with `template-`, or that has a non-empty `run_id` and a seat that does not start with `coordinator` | `template` or `fleet_seat` |
 | `wright` | 12 | a `wright.investigations` row for the session | `wright_engineer` |
-| `codex` | 11 | sighted through the runtime (`SightedVia::Runtime`) or a Codex observation | `codex` |
 | `ask_kit_cwd` | 10 | the cwd contains `/.local/state/ask-kit/` or `/warm/cwd` | `ask_kit` |
 | `stage_cwd` | 10 | the cwd is a TemeT or temet-work stage folder (`session_state::kind::is_stage_cwd`): under `/.temet/worktrees/`, a `temet-work*/state/worktrees/` or `temet-work*/state/readers/` folder, or a project's `.claude/worktrees/readers` or `.claude/worktrees/issue-<number>` folder. The two cwd rules never match the same folder | `stage` |
-| `entrypoint_sdk` | 9 | a `cc_entrypoint=` value starting with `sdk`, or with `ask-kit` (a kit that names itself, such as `ask-kit-images`) | `print`; `ask_kit` |
+| `entrypoint_sdk` | 9 | a `cc_entrypoint=` value starting with `sdk`, or with `ask-kit` (a kit that names itself, such as `ask-kit-images`); a Codex user agent nobody types into, such as `codex_exec` | `print`; `ask_kit` |
 | `path` | 8 | a cwd under `/tmp/` or containing `/scratchpad` | `print` |
 | `probe` | 7 | the dossier's probe regex matched the first prompt and no Jev verdict exists yet | `print` |
 | `jev_probe` | 7 | the regex did not match and the Jev verdict is yes | `print` |
@@ -2371,7 +2370,8 @@ Codex sessions get the same facts from their observations. `observation_write::a
 | `lane` | 6 | the dossier's lane counts | `workflow` or `subagent` |
 | `legacy_class` | 5 | no writer since #626's second change; rows the first change's hourly sweep filled from the old `memory.turn_facts.session_class`, which migration `20261224100000` dropped, keep it | `operator` gave `interactive`, `synthetic` gave `print`, the other four themselves |
 | `launch_plain` | 4 | a launch that is not a seat | `interactive` |
-| `entrypoint_cli` | 3 | any other `cc_entrypoint=` value | `interactive` |
+| `entrypoint_cli` | 3 | any other `cc_entrypoint=` value; the Codex terminal, editor, desktop or phone app | `interactive` |
+| `codex` | 2 | sighted through the runtime (`SightedVia::Runtime`) or a Codex observation, and nothing says who uses it | `codex` |
 | `flow` | 2 | flow admission | `interactive` |
 | `none` | 1 | nothing | `unknown` |
 

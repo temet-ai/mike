@@ -2,7 +2,7 @@
 title: Codex Responses capture
 status: active
 created: 2026-11-11
-updated: 2026-12-22
+updated: 2026-12-26
 summary: Complete Codex proxy capture, shared body references, and the authentication and transport boundary.
 session_id:
   - 83f69e4d-2806-46e6-8748-85f6ad4cbb16
@@ -122,6 +122,38 @@ or fleet acceptance.
 headers for correlation. A prewarm request has an empty `turn_id`, recorded as unknown.
 A provider UUID alone does not prove Mike session identity. Nothing is read from
 `experimentalRawEvents`.
+
+## From exchange to turn
+
+When a Codex exchange ends, `responses_capture/turns.rs` also writes it as a row of
+`requests.requests`, through `record_request`, the write a Claude Code request goes through. The
+prompt then opens an operator turn, and the jobs that read turns, tool calls and answers read
+Codex's too: the turn judge, the correction classifier, the steerers and the session jobs. They ask
+the shared `Decider`, so `decisions.jev_points` decides who answers.
+
+| In the row | Where it comes from |
+|---|---|
+| Prompt | the user messages after the model's last output that belong to the running turn (`mike_codex::exchange`), without the context Codex writes itself (`AGENTS.md`, `<environment_context>`, a skill, an aborted turn) |
+| Tool results | the call outputs after the model's last output |
+| Answer and tool calls | the `response.output_item.done` events, stored as stream blocks and `tools.uses` |
+| Path | `/codex/responses`, whatever launcher segments the wire path had |
+| Request headers | as captured, so the row holds Codex's turn id and user agent |
+
+The row holds what the exchange added; the complete bodies stay in the capture documents. It has no
+token usage, which is in `runtime.model_calls`.
+
+What opens no turn:
+
+- a subagent's thread, a thread title, a compaction or a memory pass (`thread_source` other than
+  `user`, or `request_kind` other than `turn`). They stay captured, without a row;
+- a prompt sent again after its answer broke off: the row joins the turn it already opened;
+- a thread another Codex thread started with `create_thread`, until somebody types in it.
+
+Who wrote a prompt is decided as for Claude Code. A user agent of `codex-tui`, an editor or the phone
+app is a person's; `codex_exec`, an SDK or an app-server client is a program's, so its prompts are the
+launcher's. The first prompt of a session that `mike spawn`, a fleet or temet-work started is the
+launcher's as well. The session's `kind` follows from the same facts (`interactive`, `print`,
+`stage`, `fleet_seat`); `codex` is the kind of a session about which nothing but its runtime is known.
 
 ## Observed wire behaviour (codex-cli 0.167.1, `codex exec`, local stub upstream)
 

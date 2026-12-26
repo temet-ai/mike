@@ -9,6 +9,7 @@ pub mod relay;
 pub mod request_body;
 mod spool;
 pub mod tee;
+pub mod turns;
 pub mod wire_observation;
 
 use std::collections::HashMap;

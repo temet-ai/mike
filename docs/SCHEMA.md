@@ -513,7 +513,7 @@ and a parity test.
 
 | Function | Returns |
 |---|---|
-| `sessions.kind_rule_rank(rule text) → integer` | IMMUTABLE. 13 for `launch_seat` down to 1 for `none`; `ask_kit_cwd` and `stage_cwd` share 10; the three probe rules share 7; NULL for an unknown rule |
+| `sessions.kind_rule_rank(rule text) → integer` | IMMUTABLE. 13 for `launch_seat` down to 1 for `none`; `ask_kit_cwd` and `stage_cwd` share 10; the three probe rules share 7; `codex` and `flow` share 2, so any rule that says who uses a session outranks its runtime; NULL for an unknown rule |
 | `sessions.kind_rule_supersedes(new text, old text) → boolean` | IMMUTABLE. True when `old` is NULL, `new` ranks higher, or `old = 'probe'` and `new = 'probe_rejected'` |
 | `sessions.launcher_rule_rank(rule text) → integer` | IMMUTABLE (`20261231211300`). 9 for `header` down to 1 for `none`; NULL for an unknown rule |
 | `sessions.launcher_rule_supersedes(new text, old text) → boolean` | IMMUTABLE. True when `old` is NULL or `new` ranks higher |

@@ -48,17 +48,14 @@ fn plan_complete_row_writes_nothing() {
 }
 
 #[test]
-fn plan_runtime_sighting_supersedes_cli_kind() {
+fn plan_runtime_sighting_keeps_a_cli_kind() {
     let found = plan(
         false,
         &complete(),
         &sighting(SightedVia::Runtime, FirstSight::default()),
         None,
     );
-    assert_eq!(
-        found.and_then(|w| w.kind),
-        Some((SessionKind::Codex, KindRule::Codex))
-    );
+    assert_eq!(found.and_then(|w| w.kind), None);
 }
 
 #[test]
