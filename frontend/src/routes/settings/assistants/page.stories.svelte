@@ -171,6 +171,9 @@
 		'claude-haiku-4-5'
 	];
 
+	/** Seen in captured traffic only: $lib/claudeModels.ts does not list it. */
+	const UNLISTED_MODEL_ID = 'claude-seen-in-traffic-only';
+
 	function buildData(health: AssistantHealth = HEALTH): AssistantsPageData {
 		return {
 			features: FEATURES,
@@ -244,7 +247,7 @@
 		if (url.includes('/api/usage/models'))
 			return json({
 				days: 30,
-				models: OBSERVED_CLAUDE_MODEL_IDS.map((model, i) => ({
+				models: [...OBSERVED_CLAUDE_MODEL_IDS, UNLISTED_MODEL_ID].map((model, i) => ({
 					model,
 					requests: 100 - i,
 					input_tokens: 1000,
@@ -352,10 +355,6 @@
 	]}
 	args={{ data: { ...buildData(HEALTH), observedClaudeModelIds: [], modelUsageLate: true } }}
 	play={async ({ canvasElement }) => {
-		await waitFor(() => {
-			for (const modelId of OBSERVED_CLAUDE_MODEL_IDS) {
-				expect(canvasElement.textContent).toContain(modelId);
-			}
-		});
+		await waitFor(() => expect(canvasElement.textContent).toContain(UNLISTED_MODEL_ID));
 	}}
 />

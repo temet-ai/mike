@@ -63,7 +63,7 @@ const MODEL_USAGE_WAIT_MS = 1000;
 /**
  * Model usage for a page's load, or null when it has not answered within a second: right after
  * mike starts it can take a quarter of a minute. The page then draws, and asks getModelUsage,
- * which shares the unfinished request.
+ * which shares the unfinished request while the browser cache is on.
  */
 export async function getModelUsageInTime(days: number): Promise<ModelUsageResponse | null> {
 	let timer: ReturnType<typeof setTimeout> | undefined;

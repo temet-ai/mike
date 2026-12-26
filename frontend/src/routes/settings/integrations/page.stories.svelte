@@ -1,6 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import { expect, userEvent, waitFor, within } from 'storybook/test';
+	import { __resetApiCacheForTests } from '$lib/stores/cache/apiCache.svelte';
 	import IntegrationsPage from './+page.svelte';
 	import type { ModelUsageRow, OpenRouterUsageDto } from '$lib/api/usage';
 	import type { SteererDto } from '$lib/types';
@@ -462,3 +463,23 @@
 		</div>
 	{/snippet}
 </Story>
+
+<!-- The model usage query answers after the page has drawn, as it does just after mike starts. -->
+<Story
+	name="Model usage arrives late"
+	loaders={[
+		async () => {
+			currentOpenRouterUsage = OPENROUTER_UNCONFIGURED;
+			globalThis.fetch = fetchStub as typeof globalThis.fetch;
+			__resetApiCacheForTests();
+			return {};
+		}
+	]}
+	args={{ data: { ...buildData(), modelUsage: null, modelUsageLate: true } }}
+	play={async ({ canvasElement }) => {
+		await waitFor(() =>
+			expect(canvasElement.querySelector('[data-testid="model-usage-table"]')).not.toBeNull()
+		);
+		await expect(canvasElement.textContent).toContain('12.8M');
+	}}
+/>
