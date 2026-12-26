@@ -31,7 +31,7 @@ export function helpOf(fits: readonly Fit[]) {
 		sessions: lessons
 			? 'Separate session families. A session and those started from it count as one.'
 			: 'Separate sessions or tasks. Ten cases from one session count as one.',
-		same: `The most test cases that one answer gets right when it is always given. The grey area shows it. A lead is too close to tell under 10 test cases, or when luck alone gives it 5 times in 100 or more.${
+		same: `The most test cases that one answer gets right when it is always given. The grey area shows this score only when it is known. A lead is too close to tell under 10 test cases, or when luck alone gives it 5 times in 100 or more.${
 			steps.some((step) => step.right_if_same !== null && typeof step.best_fixed !== 'number')
 				? ' Where a fit did not record the most, this is what the more common answer of its training cases gets.'
 				: ''

@@ -333,8 +333,8 @@ function manyQuestions(): PointDetail {
 			...testedOn(0, 14),
 			curve: curveOf(
 				[
-					[25, 9, 14, 7, 8, 0.68],
-					[50, 18, 31, 9, 8, 0.61],
+					[25, 9, 14, null],
+					[50, 18, 31, null],
 					[100, 36, 58, 12, 8, 0.49]
 				],
 				14,

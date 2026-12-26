@@ -120,7 +120,14 @@
 			await expect(part(name, 'wash')).toHaveLength(0);
 			await expect(words(name)).toMatch(ends);
 		}
-		await expect(part('no_figure', 'same')).toHaveLength(0);
+		for (const name of ['no_figure', 'perhaps_not_the_most']) {
+			await expect(part(name, 'same')).toHaveLength(0);
+			await expect(of(name).querySelector('.edge-line')).toBeNull();
+			await expect(of(name).querySelector('.curve__plot')?.textContent).not.toContain(
+				'always the same answer'
+			);
+		}
+		await expect(part('small_lead', 'same')).toHaveLength(1);
 
 		// Both points stand on the edge of the grey area.
 		await expect(words('nothing_learned')).toContain(
