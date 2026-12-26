@@ -24,7 +24,9 @@
 			(li.textContent ?? '').replace(/\s+/g, ' ').trim()
 		);
 		await expect(texts).toHaveLength(3);
-		await expect(texts[0]).toContain('deadline none');
+		await expect(texts[0]).toContain('a set time at');
+		await expect(texts[0]).not.toContain('deadline');
+		await expect(texts[1]).toContain('deadline');
 		await expect(texts[1]).toContain('the end of a turn of rust-T2 deadline');
 		await expect(texts[2]).toContain('last answer not yet,');
 		await expect(texts[2]).toContain('two parser tests still fail');

@@ -56,7 +56,9 @@ pub(super) fn get_fleet_tool() -> Tool {
              the fleet changes; `view: \"digest\"` reads it on demand: `{fleet: {tasks: [{task, \
              seat, state, ready, accepted, idle_seconds, passes, fails}], accepted, criteria, obligations, waiting_for_slot, build_slots}}`. \
              `waits` lists what a seat waits for with its deadline and the last answer to a \
-             plain-words condition: on `you`, on a digest's task, and for every seat without `view`. Without \
+             plain-words condition: on `you`, on a digest's task, and for every seat without `view`. A \
+             wait is open only while its `state` is `armed`; `you` and the answer without `view` also hold \
+             the newest judged condition that has ended. Without \
              `view` it returns `{fleet: {...}}` with `state` (draft, ready, starting, running, \
              failed or done), the whole `definition` with every brief, `missing` [{`item`, \
              `problem`}], `ready` (true when nothing is missing), `run_id` and timestamps, and, \

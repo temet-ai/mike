@@ -2,7 +2,7 @@ SELECT count(*) AS "count!",
        max(m.id) AS "newest!"
   FROM mailbox.messages m
  WHERE m.to_session_id = $1
-   AND (m.sent_at IS NOT NULL OR m.channel_delivered_at IS NOT NULL)
+   AND LEAST(m.sent_at, m.channel_delivered_at) <= $3
    AND m.consumed_at IS NULL
    AND m.dead_lettered_at IS NULL
    AND NOT (m.from_session_id IS NULL AND starts_with(m.body, $2))

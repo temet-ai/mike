@@ -67,20 +67,30 @@ async fn wake_silent(
     let Some(id) = persist.resolve_session_db_id(&session.to_string()).await? else {
         return Ok(None);
     };
-    let unread = persist.fleet().seat_unread_mail(id, WAKE_OPENING).await?;
+    let long_ago = now - Duration::seconds(SILENT_SECONDS);
+    let unread = persist
+        .fleet()
+        .seat_unread_mail(id, WAKE_OPENING, long_ago)
+        .await?;
     let Some(unread) = unread else {
         return Ok(None);
     };
     let last = persist.fleet().seat_last_step(id).await?;
-    if last.is_some_and(|step| step.is_working) || !silent(last.map(|step| step.at), now) {
+    let last_at = last.as_ref().map(|step| step.at);
+    if last.is_some_and(|step| step.is_working) || !silent(last_at, now) {
         return Ok(None);
     }
-    let key = wake_key(session, unread.newest);
-    if told::already(persist, run.id, &key).await {
-        return Ok(None);
+    let keys = [
+        wake_key(session, unread.newest),
+        silence_key(session, last_at),
+    ];
+    for key in &keys {
+        if told::already(persist, run.id, key).await {
+            return Ok(None);
+        }
     }
     let sent = mail(run, session, &wake_line(unread.count)).await?;
-    told::mark(persist, run.id, &[key]).await;
+    told::mark(persist, run.id, &keys).await;
     Ok(sent.then_some(unread.count))
 }
 
@@ -110,6 +120,11 @@ pub fn silent(last: Option<DateTime<Utc>>, now: DateTime<Utc>) -> bool {
 
 pub fn wake_key(session: Uuid, newest_unread: i64) -> String {
     format!("wake:{session}:{newest_unread}")
+}
+
+fn silence_key(session: Uuid, last: Option<DateTime<Utc>>) -> String {
+    let since = last.map_or(0, |at| at.timestamp_micros());
+    format!("wake:{session}:silent-since:{since}")
 }
 
 fn wake_line(unread: i64) -> String {

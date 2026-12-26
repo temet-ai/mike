@@ -56,9 +56,11 @@ async fn silent_mail(seat: &WaitingSeat, now: DateTime<Utc>) -> anyhow::Result<V
 }
 
 async fn all_mail_is_delivered(seat: &WaitingSeat) -> anyhow::Result<()> {
-    sqlx::query("UPDATE mailbox.messages SET sent_at = now() WHERE sent_at IS NULL")
-        .execute(seat.fx.handle.pool())
-        .await?;
+    sqlx::query(
+        "UPDATE mailbox.messages SET sent_at = now() - interval '6 minutes' WHERE sent_at IS NULL",
+    )
+    .execute(seat.fx.handle.pool())
+    .await?;
     Ok(())
 }
 
@@ -115,26 +117,51 @@ async fn a_silent_seat_is_woken_for_channel_mail_it_never_took_a_turn_on() -> an
     };
     let last = Utc::now() - Duration::minutes(10);
     seat.launches("b1", "true", (last, None)).await?;
-    let stored = seat.fx.handle.launch();
-    stored
-        .insert_message(Uuid::new_v4(), seat.fx.worker, None, "the schema changed")
-        .await?;
-    let pool = seat.fx.handle.pool();
-    sqlx::query("UPDATE mailbox.messages SET channel_delivered_at = now(), consumed_at = now()")
-        .execute(pool)
-        .await?;
-    assert!(silent_mail(&seat, Utc::now()).await?.is_empty(), "read");
+    channel_mail(&seat, "the schema changed").await?;
+    mark(
+        &seat,
+        "UPDATE mailbox.messages SET channel_delivered_at = now()",
+    )
+    .await?;
+    let woken = silent_mail(&seat, Utc::now()).await?;
+    assert!(woken.is_empty(), "the mail has only just come: {woken:?}");
 
-    sqlx::query("UPDATE mailbox.messages SET consumed_at = NULL")
-        .execute(pool)
-        .await?;
+    mark(
+        &seat,
+        "UPDATE mailbox.messages SET channel_delivered_at = now() - interval '6 minutes', consumed_at = now()",
+    )
+    .await?;
+    assert!(silent_mail(&seat, Utc::now()).await?.is_empty(), "read");
+    mark(&seat, "UPDATE mailbox.messages SET consumed_at = NULL").await?;
     assert_eq!(silent_mail(&seat, Utc::now()).await?.len(), 1);
-    sqlx::query("UPDATE mailbox.messages SET channel_delivered_at = now()")
-        .execute(pool)
-        .await?;
+
+    channel_mail(&seat, "and the parser too").await?;
+    mark(
+        &seat,
+        "UPDATE mailbox.messages SET channel_delivered_at = now() - interval '6 minutes'",
+    )
+    .await?;
+    let again = silent_mail(&seat, Utc::now()).await?;
+    assert!(again.is_empty(), "once for one silence: {again:?}");
+
+    seat.launches("b2", "true", (Utc::now(), None)).await?;
     let later = Utc::now() + Duration::minutes(10);
-    assert!(silent_mail(&seat, later).await?.is_empty(), "woken once");
+    assert_eq!(silent_mail(&seat, later).await?.len(), 1, "a new silence");
     seat.finish().await
+}
+
+async fn channel_mail(seat: &WaitingSeat, text: &str) -> anyhow::Result<()> {
+    seat.fx
+        .handle
+        .launch()
+        .insert_message(Uuid::new_v4(), seat.fx.worker, None, text)
+        .await?;
+    Ok(())
+}
+
+async fn mark(seat: &WaitingSeat, update: &'static str) -> anyhow::Result<()> {
+    sqlx::query(update).execute(seat.fx.handle.pool()).await?;
+    Ok(())
 }
 
 #[tokio::test]
@@ -151,7 +178,7 @@ async fn mail_that_an_answered_request_carried_wakes_nobody() -> anyhow::Result<
         .await?;
     sqlx::query(
         "UPDATE mailbox.messages
-            SET sent_at = now(), sent_request_id = (SELECT max(id) FROM requests.requests)",
+            SET sent_at = now() - interval '6 minutes', sent_request_id = (SELECT max(id) FROM requests.requests)",
     )
     .execute(seat.fx.handle.pool())
     .await?;

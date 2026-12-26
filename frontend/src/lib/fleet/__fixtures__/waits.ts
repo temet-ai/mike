@@ -38,9 +38,10 @@ export const ENDED_WORDS: FleetSeatWait = {
 	...OPEN_WORDS,
 	condition: '00000000-0000-4000-8000-000000000004',
 	state: 'fired',
+	waits_for: 'rust-T3: the schema is on main',
 	last_verdict: {
 		answer: 'holds',
-		reason: 'Its last turn reports all parser tests green on commit 3f9c2a7.',
+		reason: 'Its last turn says the schema was merged as commit 3f9c2a7.',
 		at: '2026-12-26T15:58:00Z'
 	}
 };

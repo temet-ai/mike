@@ -49,12 +49,15 @@ fn a_wait_says_in_words_what_it_is_for() {
         ),
         (
             "words",
-            json!({"session_uuid": peer, "text": "the parser builds"}),
+            json!({"session_uuid": peer, "text": "the parser\n  builds"}),
             "rust-T2: the parser builds",
         ),
     ] {
         assert_eq!(waits_for(kind, &spec, &seats), expected);
     }
+    let long = json!({"query": "select 1 ".repeat(60)});
+    let cut = waits_for("sql", &long, &seats);
+    assert!(cut.ends_with('…') && cut.chars().count() <= 201, "{cut}");
 }
 
 #[tokio::test]

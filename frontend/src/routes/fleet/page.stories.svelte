@@ -6,7 +6,7 @@
 	import { shortSessionId } from '$lib/format';
 	import { proxyEvents } from '$lib/ws.svelte';
 	import { acceptanceStatusFixture } from '$lib/fleet/__fixtures__/acceptance';
-	import { OPEN_TURN, OPEN_WORDS } from '$lib/fleet/__fixtures__/waits';
+	import { ENDED_WORDS, OPEN_TURN, OPEN_WORDS } from '$lib/fleet/__fixtures__/waits';
 	import type {
 		FleetGraphEdge,
 		FleetGraphNode,
@@ -302,7 +302,7 @@
 	const NODES_BY_SESSION_ID = new Map(ALL_NODES.map((n) => [n.session_id, n]));
 
 	function waitingStatus() {
-		const waits = [OPEN_TURN, OPEN_WORDS];
+		const waits = [ENDED_WORDS, OPEN_TURN, OPEN_WORDS];
 		return {
 			...acceptanceStatusFixture(),
 			seats: [{ seat: 'rust-T1', session: RUST_DEV_ID, waits }]
@@ -446,6 +446,10 @@
 		await userEvent.click(rustDevRow().querySelector('.flb-row__id') as HTMLElement);
 		await waitFor(() => expect(waitsOf()?.querySelector('h4')?.textContent).toBe('Waits for'));
 		await expect(waitsOf()?.textContent).toContain('two parser tests still fail');
+		await expect(waitsOf()?.textContent).not.toContain('the schema is on main');
+		const lastWait = canvasElement.querySelector('[data-slot="fleet-inspector-last-wait"]');
+		await expect(lastWait?.querySelector('h4')?.textContent).toBe('Last wait');
+		await expect(lastWait?.textContent).toContain('the schema is on main');
 		await userEvent.click(coordRow().querySelector('.flb-row__id') as HTMLElement);
 		await waitFor(() => expect(waitsOf()).toBeNull());
 
