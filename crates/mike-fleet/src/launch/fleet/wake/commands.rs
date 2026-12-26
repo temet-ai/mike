@@ -1,21 +1,23 @@
-use chrono::{DateTime, Utc};
+use std::sync::LazyLock;
+
+use chrono::{DateTime, Duration, Utc};
+use dashmap::DashMap;
 use uuid::Uuid;
 
-use super::{record, seats, silent};
-use crate::base_state::{BaseState, MailPush};
-use crate::launch::brief_delivery::brief_reminder;
+use super::{Run, mail, record, silent};
 use crate::launch::fleet::decisions::stop::{COMMAND_HEAD_BYTES, still_open};
 use crate::launch::fleet::decisions::stop_commands::{Overdue, overdue};
 use crate::launch::fleet::decisions::{Mode, Point, stop_facts, text};
-use crate::launch::fleet::definition::FleetDefinition;
-use crate::launch::fleet::seated::Seated;
+use crate::launch::fleet::fold::fold;
 use crate::launch::fleet::told;
 use crate::store::persistence::fleet::SeatCommand;
 use crate::store::persistence::fleet_repo::FleetPersist as _;
-use crate::store::persistence::launch_repo::LaunchPersist as _;
-use crate::store::persistence::workspace::QueuedLaunchBrief;
 use crate::store::persistence::{PersistError, PersistHandle};
 use crate::work_registry_worker::delivery::close_jobs_from_output;
+
+const PAUSE: Duration = Duration::minutes(5);
+
+static PAUSED_UNTIL: LazyLock<DashMap<Uuid, DateTime<Utc>>> = LazyLock::new(DashMap::new);
 
 struct Late {
     command: SeatCommand,
@@ -40,36 +42,31 @@ impl Late {
     }
 }
 
-pub(super) async fn pass(
-    state: &BaseState,
-    persist: &PersistHandle,
-    def: &FleetDefinition,
-    run: &str,
-    now: DateTime<Utc>,
-) {
-    if state.in_force.toggles().decisions {
-        wake_late_seats(state.mail_push(), persist, (def, run), now).await;
-    }
-}
-
-async fn wake_late_seats(
-    push: &dyn MailPush,
-    persist: &PersistHandle,
-    (def, run): (&FleetDefinition, &str),
-    now: DateTime<Utc>,
-) {
-    for (task, session) in seats(def) {
-        match wake(push, persist, (def, run), session, now).await {
+pub(super) async fn wake_late_seats(run: &Run<'_>, now: DateTime<Utc>) {
+    for (task, session) in run.seated.workers() {
+        if is_paused(session, now) {
+            continue;
+        }
+        match wake(run, (task, session), now).await {
             Ok(Some(line)) => {
                 let detail = serde_json::json!({ "line": line });
-                record(persist, def, run, (&task, session), detail).await;
+                record(run, (task, session), detail).await;
             }
             Ok(None) => {}
             Err(error) => {
-                tracing::warn!(run, session_id = %session, %error, "fleet: a seat could not be woken after its background command");
+                tracing::warn!(run = run.id, session_id = %session, %error, "fleet: a seat could not be woken after its background command");
             }
         }
     }
+}
+
+fn is_paused(session: Uuid, now: DateTime<Utc>) -> bool {
+    PAUSED_UNTIL.get(&session).is_some_and(|until| now < *until)
+}
+
+fn pause(session: Uuid, now: DateTime<Utc>) {
+    PAUSED_UNTIL.retain(|_, until| now < *until);
+    PAUSED_UNTIL.insert(session, now + PAUSE);
 }
 
 async fn late(
@@ -83,7 +80,7 @@ async fn late(
     let Some(last) = persist.fleet().seat_last_step(id).await? else {
         return Ok(None);
     };
-    if last.calls_a_tool || !silent(Some(last.at), now) {
+    if last.is_working || !silent(Some(last.at), now) {
         return Ok(None);
     }
     close_jobs_from_output(persist, id).await?;
@@ -101,56 +98,52 @@ async fn late(
 }
 
 async fn wake(
-    push: &dyn MailPush,
-    persist: &PersistHandle,
-    (def, run): (&FleetDefinition, &str),
-    session: Uuid,
+    run: &Run<'_>,
+    (task, session): (&str, Uuid),
     now: DateTime<Utc>,
 ) -> Result<Option<String>, PersistError> {
-    let Some(late) = late(persist, session, now).await? else {
+    let Some(late) = late(run.persist, session, now).await? else {
         return Ok(None);
     };
+    pause(session, now);
     let key = late.key(session);
-    if told::already(persist, run, &key).await {
+    if told::already(run.persist, run.id, &key).await {
         return Ok(None);
     }
-    let seated = Seated::of_run(persist, run, def).await;
-    if def.session_decision_mode(Point::StopCheck, &seated, session) != Mode::On {
-        return Ok(None);
-    }
-    let Some(facts) = stop_facts::gather(persist, (def, &seated), run, session).await else {
-        return Ok(None);
-    };
-    let Some(open) = still_open(&facts, late.command.launched_at) else {
+    let Some(open) = open_work(run, (task, session), late.command.launched_at).await? else {
         return Ok(None);
     };
     let line = late.line(&open);
-    let sent = mail(push, persist, session, &line).await?;
-    told::mark(persist, run, &[key]).await;
+    let sent = mail(run, session, &line).await?;
+    told::mark(run.persist, run.id, &[key]).await;
     Ok(sent.then_some(line))
 }
 
-async fn mail(
-    push: &dyn MailPush,
-    persist: &PersistHandle,
-    to: Uuid,
-    line: &str,
-) -> Result<bool, PersistError> {
-    let inserted = persist
-        .launch()
-        .insert_message(Uuid::new_v4(), to, None, line)
+async fn open_work(
+    run: &Run<'_>,
+    (task, session): (&str, Uuid),
+    since: DateTime<Utc>,
+) -> Result<Option<String>, PersistError> {
+    let mode = run
+        .def
+        .session_decision_mode(Point::StopCheck, run.seated, session);
+    if mode != Mode::On {
+        return Ok(None);
+    }
+    let facts = stop_facts::gather(run.persist, (run.def, run.seated), run.id, session).await;
+    let Some(facts) = facts else {
+        return Ok(None);
+    };
+    let events = run
+        .persist
+        .fleet()
+        .fleet_events_for_task(run.id, task)
         .await?;
-    let Some(inserted) = inserted else {
-        return Ok(false);
-    };
-    let queued = QueuedLaunchBrief {
-        message_uuid: inserted.message_uuid,
-        body: line.to_owned(),
-        queued_at: inserted.queued_at,
-    };
-    push.deliver_or_enqueue(to, brief_reminder(to, &queued))
-        .await;
-    Ok(true)
+    let accepted = fold(&events, DateTime::<Utc>::MAX_UTC).done_tasks(run.def);
+    if facts.uncommitted.is_empty() && accepted.contains(task) {
+        return Ok(None);
+    }
+    Ok(still_open(&facts, since))
 }
 
 #[cfg(test)]

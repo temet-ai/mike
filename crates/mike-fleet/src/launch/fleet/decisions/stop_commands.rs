@@ -1,11 +1,19 @@
-use chrono::{DateTime, Duration, Utc};
-use serde::Deserialize;
+use std::sync::LazyLock;
 
-use crate::store::persistence::PersistHandle;
+use chrono::{DateTime, Duration, Utc};
+use dashmap::DashMap;
+use serde::Deserialize;
+use uuid::Uuid;
+
 use crate::store::persistence::fleet::SeatCommand;
 use crate::store::persistence::fleet_repo::FleetPersist as _;
+use crate::store::persistence::{PersistError, PersistHandle};
 
 const WAITS_AT_MOST: Duration = Duration::hours(1);
+const CAPTURED_WITHIN: Duration = Duration::minutes(1);
+const FORGOTTEN_AFTER: Duration = Duration::days(1);
+
+static UNCAPTURED: LazyLock<DashMap<(Uuid, String), DateTime<Utc>>> = LazyLock::new(DashMap::new);
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct BackgroundCommand {
@@ -63,17 +71,48 @@ pub fn overdue(
         .map(Overdue::PastItsHour)
 }
 
-pub async fn captured_commands(persist: &PersistHandle, session: uuid::Uuid) -> Vec<SeatCommand> {
-    let read = async {
-        match persist.resolve_session_db_id(&session.to_string()).await? {
-            Some(id) => persist.fleet().seat_commands(id).await,
-            None => Ok(Vec::new()),
+async fn captured_commands(
+    persist: &PersistHandle,
+    session: Uuid,
+) -> Result<Vec<SeatCommand>, PersistError> {
+    match persist.resolve_session_db_id(&session.to_string()).await? {
+        Some(id) => persist.fleet().seat_commands(id).await,
+        None => Ok(Vec::new()),
+    }
+}
+
+fn first_seen(session: Uuid, id: &str, now: DateTime<Utc>) -> DateTime<Utc> {
+    UNCAPTURED.retain(|_, seen| now - *seen < FORGOTTEN_AFTER);
+    *UNCAPTURED.entry((session, id.to_owned())).or_insert(now)
+}
+
+fn may_be_captured_yet<'a>(
+    session: Uuid,
+    running: &'a [BackgroundCommand],
+    known: &[SeatCommand],
+    now: DateTime<Utc>,
+) -> Option<&'a BackgroundCommand> {
+    running
+        .iter()
+        .filter(|command| captured(command, known).is_none())
+        .find(|command| now - first_seen(session, &command.id, now) < CAPTURED_WITHIN)
+}
+
+pub async fn waited_for<'a>(
+    persist: &PersistHandle,
+    session: Uuid,
+    running: &'a [BackgroundCommand],
+) -> Option<&'a BackgroundCommand> {
+    let first = running.first()?;
+    let now = Utc::now();
+    match captured_commands(persist, session).await {
+        Ok(known) => awaited(running, &known, now)
+            .or_else(|| may_be_captured_yet(session, running, &known, now)),
+        Err(error) => {
+            tracing::warn!(session_id = %session, %error, "fleet stop check: the seat's background commands could not be read");
+            Some(first)
         }
-    };
-    read.await.unwrap_or_else(|error| {
-        tracing::warn!(session_id = %session, %error, "fleet stop check: the seat's background commands could not be read");
-        Vec::new()
-    })
+    }
 }
 
 #[cfg(test)]

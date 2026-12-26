@@ -1240,9 +1240,9 @@ reason = "fleet stop: last push seen per session"
 
 [[store]]
 file = "crates/mike-fleet/src/launch/fleet/decisions/stop_commands.rs"
-name = "WAITED_SINCE"
+name = "UNCAPTURED"
 kind = "local"
-reason = "fleet stop: since when a seat waits for each of its running background commands; a restart starts the hour again"
+reason = "fleet stop: when a background command whose launch is not captured yet was first seen; a restart gives it another minute"
 
 [[store]]
 file = "crates/mike-fleet/src/launch/fleet/decisions/stop_facts.rs"
@@ -1381,6 +1381,12 @@ file = "crates/mike-fleet/src/launch/fleet/watch.rs"
 name = "WATCHERS"
 kind = "local"
 reason = "fleet registry: watchers to cancel"
+
+[[store]]
+file = "crates/mike-fleet/src/launch/fleet/wake/commands.rs"
+name = "PAUSED_UNTIL"
+kind = "local"
+reason = "fleet wake: until when a silent seat with an ended or overdue background command is not looked at again; after a restart it is looked at once more"
 
 [[store]]
 file = "crates/mike-fleet/src/store/persistence/change_record/newest_memo.rs"

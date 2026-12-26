@@ -13,7 +13,13 @@ pub struct SeatCommand {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LastStep {
     pub at: DateTime<Utc>,
-    pub calls_a_tool: bool,
+    pub is_working: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UnreadMail {
+    pub count: i64,
+    pub newest: i64,
 }
 
 impl crate::store::persistence::fleet_repo::FleetDb<'_> {
@@ -25,6 +31,24 @@ impl crate::store::persistence::fleet_repo::FleetDb<'_> {
                 session_db_id,
             )
             .fetch_all(&self.pool)
+            .await?)
+        })
+        .await
+    }
+
+    pub async fn seat_unread_mail(
+        self,
+        session_db_id: i64,
+        wake_opening: &str,
+    ) -> Result<Option<UnreadMail>, PersistError> {
+        crate::metrics::time_db("fleet_seat_unread_mail", async move {
+            Ok(sqlx::query_file_as!(
+                UnreadMail,
+                "src/store/persistence/fleet/seat_commands_sql/unread.sql",
+                session_db_id,
+                wake_opening,
+            )
+            .fetch_optional(&self.pool)
             .await?)
         })
         .await

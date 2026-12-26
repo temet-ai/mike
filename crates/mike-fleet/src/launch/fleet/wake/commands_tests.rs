@@ -1,51 +1,69 @@
-use std::sync::Mutex;
-
 use chrono::Duration;
 
+use super::super::tests::Pushed;
 use super::*;
-use crate::base_state::PushFuture;
 use crate::launch::fleet::decisions::stop::db_tests::WaitingSeat;
-use crate::store::models::SystemReminder;
+use crate::launch::fleet::events::{
+    EventPayload, NewFleetEvent, ReportFiled, SeatClosed, VerdictRecorded,
+};
+use crate::launch::fleet::seated::Seated;
+use crate::store::persistence::fleet::tests::seed::{seed_request, seed_response, usage};
+use crate::store::persistence::launch_repo::LaunchPersist as _;
 
 const SERVER: &str = "npm run dev";
 
-#[derive(Default)]
-struct Pushed(Mutex<Vec<(Uuid, String)>>);
-
-impl Pushed {
-    fn take(&self) -> Vec<(Uuid, String)> {
-        std::mem::take(&mut self.0.lock().unwrap_or_else(|held| held.into_inner()))
-    }
-}
-
-impl MailPush for Pushed {
-    fn push_via_remote_control<'a>(&'a self, _: Uuid, _: &'a SystemReminder) -> PushFuture<'a> {
-        Box::pin(async { false })
-    }
-
-    fn deliver_or_enqueue(&self, to: Uuid, reminder: SystemReminder) -> PushFuture<'_> {
-        let mut pushed = self.0.lock().unwrap_or_else(|held| held.into_inner());
-        pushed.push((to, reminder.payload));
-        Box::pin(async { true })
-    }
-
-    fn push_or_queue(&self, _: Uuid, _: SystemReminder) -> PushFuture<'_> {
-        Box::pin(async { false })
-    }
-}
-
 async fn mail_after(seat: &WaitingSeat, now: DateTime<Utc>) -> anyhow::Result<Vec<String>> {
-    let pushed = Pushed::default();
-    let fleet = (&seat.def, seat.fx.run.as_str());
-    wake_late_seats(&pushed, &seat.fx.handle, fleet, now).await;
-    pushed
-        .take()
-        .into_iter()
-        .map(|(to, body)| {
-            anyhow::ensure!(to == seat.fx.worker, "{to} was mailed");
-            Ok(body)
+    let seated = Seated::of_run(&seat.fx.handle, &seat.fx.run, &seat.def).await;
+    let push = Pushed::default();
+    let run = Run {
+        push: &push,
+        persist: &seat.fx.handle,
+        def: &seat.def,
+        seated: &seated,
+        id: &seat.fx.run,
+    };
+    wake_late_seats(&run, now).await;
+    push.to(seat.fx.worker)
+}
+
+async fn asks_again(
+    seat: &WaitingSeat,
+    agent: Option<&str>,
+    (at, status): (DateTime<Utc>, &str),
+) -> anyhow::Result<()> {
+    let pool = seat.fx.handle.pool();
+    let core = seat.fx.handle.launch().resolve_session_core(seat.fx.worker);
+    let (session, project) = core.await?.ok_or_else(|| anyhow::anyhow!("no session"))?;
+    let request = seed_request(pool, session, project, None, at).await?;
+    if status == "complete" {
+        seed_response(pool, request, &usage(1, 0, 0)).await?;
+    }
+    sqlx::query(
+        "UPDATE requests.requests
+            SET claude_code_agent_id = $2,
+                status_id = (SELECT id FROM requests.statuses WHERE code = $3)
+          WHERE id = $1",
+    )
+    .bind(request)
+    .bind(agent)
+    .bind(status)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+async fn happens(seat: &WaitingSeat, payload: EventPayload) -> anyhow::Result<()> {
+    seat.fx
+        .handle
+        .fleet()
+        .append_fleet_event(&NewFleetEvent {
+            run_id: seat.fx.run.clone(),
+            task: Some("T1".into()),
+            session_uuid: Some(seat.fx.worker),
+            payload,
         })
-        .collect()
+        .await?;
+    Ok(())
 }
 
 #[tokio::test]
@@ -98,4 +116,96 @@ async fn a_seat_whose_command_ended_unheard_is_woken_with_what_is_open() -> anyh
         "{mail:?}"
     );
     seat.finish().await
+}
+
+#[tokio::test]
+async fn only_the_seats_own_answered_request_counts_as_its_last_step() -> anyhow::Result<()> {
+    let Some(seat) = WaitingSeat::boot().await? else {
+        return Ok(());
+    };
+    seat.edit().await?;
+    let launched_at = Utc::now() - Duration::minutes(70);
+    seat.launches("b1", SERVER, (launched_at, None)).await?;
+    let own = launched_at + Duration::minutes(1);
+    asks_again(&seat, None, (own, "pending")).await?;
+    let now = Utc::now();
+    assert!(
+        mail_after(&seat, now).await?.is_empty(),
+        "a request without a response is still being answered"
+    );
+    sqlx::query("DELETE FROM requests.requests WHERE status_id = 1")
+        .execute(seat.fx.handle.pool())
+        .await?;
+    asks_again(&seat, Some("a1"), (now, "complete")).await?;
+    assert_eq!(mail_after(&seat, now).await?.len(), 1);
+    seat.finish().await
+}
+
+#[tokio::test]
+async fn a_seat_with_nothing_open_is_looked_at_again_only_after_the_pause() -> anyhow::Result<()> {
+    let Some(seat) = WaitingSeat::boot().await? else {
+        return Ok(());
+    };
+    seat.edit().await?;
+    let check = seat.asks(seat.fx.worker, "scripts/check").await?;
+    seat.ends(check, 0).await?;
+    let launched_at = Utc::now() - Duration::minutes(70);
+    seat.launches("b1", SERVER, (launched_at, None)).await?;
+    let now = Utc::now();
+    assert!(mail_after(&seat, now).await?.is_empty());
+    seat.edit().await?;
+    let paused = now + Duration::seconds(299);
+    assert!(mail_after(&seat, paused).await?.is_empty());
+    assert_eq!(mail_after(&seat, now + PAUSE).await?.len(), 1);
+    seat.finish().await
+}
+
+#[tokio::test]
+async fn a_closed_seat_is_not_woken() -> anyhow::Result<()> {
+    let Some(seat) = WaitingSeat::boot().await? else {
+        return Ok(());
+    };
+    seat.edit().await?;
+    let launched_at = Utc::now() - Duration::minutes(70);
+    seat.launches("b1", SERVER, (launched_at, None)).await?;
+    let closed = EventPayload::SeatClosed(SeatClosed {
+        reason: "task accepted".into(),
+    });
+    happens(&seat, closed).await?;
+    assert!(mail_after(&seat, Utc::now()).await?.is_empty());
+    seat.finish().await
+}
+
+#[tokio::test]
+async fn a_command_started_after_the_report_wakes_the_seat_only_while_the_task_is_not_accepted()
+-> anyhow::Result<()> {
+    for accepted in [true, false] {
+        let Some(mut seat) = WaitingSeat::boot().await? else {
+            return Ok(());
+        };
+        if let Some(task) = seat.def.tasks.get_mut("T1") {
+            task.criteria = vec!["C1".into()];
+        }
+        let note_uuid = Uuid::new_v4();
+        happens(&seat, EventPayload::ReportFiled(ReportFiled { note_uuid })).await?;
+        let verdict = EventPayload::VerdictRecorded(VerdictRecorded {
+            note_uuid,
+            criterion: "C1".into(),
+            passed: accepted,
+            needed: String::new(),
+        });
+        happens(&seat, verdict).await?;
+        let launched_at = Utc::now() + Duration::minutes(1);
+        seat.launches("b1", SERVER, (launched_at, None)).await?;
+        let mail = mail_after(&seat, launched_at + Duration::hours(1)).await?;
+        assert_eq!(mail.is_empty(), accepted, "{mail:?}");
+        if let Some(mail) = mail.first() {
+            assert!(
+                mail.contains("task T1 has no report since you started it"),
+                "{mail}"
+            );
+        }
+        seat.finish().await?;
+    }
+    Ok(())
 }

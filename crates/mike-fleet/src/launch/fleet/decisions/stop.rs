@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::config::{Mode, Point};
-use super::stop_commands::{BackgroundCommand, awaited, captured_commands};
+use super::stop_commands::{BackgroundCommand, waited_for};
 use super::stop_facts::StopFacts;
 use super::{FleetDecisions, text};
 use crate::llm::decisions::Question;
@@ -248,23 +248,11 @@ pub fn still_open(facts: &StopFacts, since: DateTime<Utc>) -> Option<String> {
     match code_step(facts, &StopRequest::default()) {
         Step::Settled(Decision::PushBack, reason) => Some(reason),
         Step::Ask if facts.last_report_at.is_none_or(|at| at < since) => {
-            Some(format!("task {} has no report yet", facts.task))
+            let since = facts.last_report_at.map_or("yet", |_| "since you started it");
+            Some(format!("task {} has no report {since}", facts.task))
         }
         _ => None,
     }
-}
-
-async fn own_command_running(
-    decider: &Decider,
-    session: Uuid,
-    running: &[BackgroundCommand],
-) -> Option<String> {
-    if running.is_empty() {
-        return None;
-    }
-    let known = captured_commands(decider.persist(), session).await;
-    awaited(running, &known, Utc::now())
-        .map(|command| text::head(&command.command, COMMAND_HEAD_BYTES).to_owned())
 }
 
 async fn label_earlier_pushback(decider: &Decider, session: Uuid, facts: &StopFacts) {
@@ -362,7 +350,9 @@ pub async fn answer(
         return StopAnswer::off("the stop check is off for this seat");
     };
     facts.own_command_running =
-        own_command_running(&decider, session, &request.background_commands).await;
+        waited_for(decider.persist(), session, &request.background_commands)
+            .await
+            .map(|command| text::head(&command.command, COMMAND_HEAD_BYTES).to_owned());
     label_earlier_pushback(&decider, session, &facts).await;
     let (decision, reason) = match code_step(&facts, &request) {
         Step::Settled(decision, reason) if decider.applies() => (decision, reason),

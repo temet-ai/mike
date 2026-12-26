@@ -16,7 +16,7 @@ use crate::llm::OpenRouterClient;
 use crate::mike_state::InForce;
 use crate::settings::SettingsOverlay;
 use crate::store::persistence::fleet::NewTreeChange;
-use crate::store::persistence::fleet::tests::seed::seed_request;
+use crate::store::persistence::fleet::tests::seed::{seed_request, seed_response, usage};
 use crate::store::persistence::fleet_repo::FleetPersist as _;
 use crate::store::persistence::launch_repo::LaunchPersist as _;
 
@@ -306,6 +306,7 @@ impl WaitingSeat {
             .ok_or_else(|| anyhow::anyhow!("the worker session was not seeded"))?;
         let pool = self.fx.handle.pool();
         let request = seed_request(pool, session, project, None, at).await?;
+        seed_response(pool, request, &usage(1, 0, 0)).await?;
         let wire = format!("toolu_{}", Uuid::new_v4());
         sqlx::query(
             "INSERT INTO tools.uses (wire_tool_use_id, request_id, session_id, ord, tool_name, input, created_at)
@@ -334,7 +335,7 @@ impl WaitingSeat {
         Ok(())
     }
 
-    async fn asks(&self, session: Uuid, command: &str) -> anyhow::Result<i64> {
+    pub async fn asks(&self, session: Uuid, command: &str) -> anyhow::Result<i64> {
         let request = CheckRequest {
             session,
             wait_seconds: None,
@@ -366,7 +367,7 @@ impl WaitingSeat {
             .await?)
     }
 
-    async fn ends(&self, receipt: i64, exit: i32) -> anyhow::Result<()> {
+    pub async fn ends(&self, receipt: i64, exit: i32) -> anyhow::Result<()> {
         flight_tests::land(receipt);
         self.fx
             .handle

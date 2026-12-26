@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH unjudged AS (\n    SELECT m.id, m.queued_at < now() - interval '5 minutes' AS is_old\n      FROM mailbox.messages m\n     WHERE m.held_until_turn\n       AND m.sent_request_id IS NULL\n       AND m.sent_at IS NULL\n       AND m.channel_delivered_at IS NULL\n       AND m.consumed_at IS NULL\n       AND m.dead_lettered_at IS NULL\n       AND NOT EXISTS (\n           SELECT 1\n             FROM decisions.records r\n            WHERE r.point = 'fleet_wake_check'\n              AND r.created_at >= m.queued_at - interval '1 hour'\n              AND r.message_uuid = m.message_uuid\n              AND r.applied = 'held')\n), released AS (\n    UPDATE mailbox.messages m\n       SET held_until_turn = false\n      FROM unjudged u\n     WHERE m.id = u.id AND u.is_old\n    RETURNING m.id\n)\nSELECT (SELECT count(*) FROM released) AS \"released!\",\n       (SELECT count(*) FROM unjudged WHERE NOT is_old) AS \"too_young!\"\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "released!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "too_young!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "76e9a7de25b29a506839bc1c330af58ac57a2a778a8278ec7580bfbbec0b9f04"
+}

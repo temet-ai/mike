@@ -1,8 +1,134 @@
-use chrono::{Duration, Utc};
+use std::sync::Mutex;
+
+use chrono::{DateTime, Duration, Utc};
 use uuid::Uuid;
 
-use super::{silent, wake_key, wake_reminder};
-use crate::store::models::ReminderSource;
+use super::{Run, SEAT_WOKEN, silent, wake_silent_seats};
+use crate::base_state::{MailPush, PushFuture};
+use crate::launch::fleet::decisions::stop::db_tests::WaitingSeat;
+use crate::launch::fleet::seated::Seated;
+use crate::store::models::SystemReminder;
+use crate::store::persistence::launch_repo::LaunchPersist as _;
+
+#[derive(Default)]
+pub struct Pushed(Mutex<Vec<(Uuid, String)>>);
+
+impl Pushed {
+    pub fn to(&self, seat: Uuid) -> anyhow::Result<Vec<String>> {
+        std::mem::take(&mut *self.0.lock().unwrap_or_else(|held| held.into_inner()))
+            .into_iter()
+            .map(|(to, body)| {
+                anyhow::ensure!(to == seat, "{to} was mailed");
+                Ok(body)
+            })
+            .collect()
+    }
+}
+
+impl MailPush for Pushed {
+    fn push_via_remote_control<'a>(&'a self, _: Uuid, _: &'a SystemReminder) -> PushFuture<'a> {
+        Box::pin(async { false })
+    }
+
+    fn deliver_or_enqueue(&self, to: Uuid, reminder: SystemReminder) -> PushFuture<'_> {
+        let mut pushed = self.0.lock().unwrap_or_else(|held| held.into_inner());
+        pushed.push((to, reminder.payload));
+        Box::pin(async { true })
+    }
+
+    fn push_or_queue(&self, _: Uuid, _: SystemReminder) -> PushFuture<'_> {
+        Box::pin(async { false })
+    }
+}
+
+async fn silent_mail(seat: &WaitingSeat, now: DateTime<Utc>) -> anyhow::Result<Vec<String>> {
+    let seated = Seated::of_run(&seat.fx.handle, &seat.fx.run, &seat.def).await;
+    let push = Pushed::default();
+    let run = Run {
+        push: &push,
+        persist: &seat.fx.handle,
+        def: &seat.def,
+        seated: &seated,
+        id: &seat.fx.run,
+    };
+    wake_silent_seats(&run, now).await;
+    push.to(seat.fx.worker)
+}
+
+async fn all_mail_is_delivered(seat: &WaitingSeat) -> anyhow::Result<()> {
+    sqlx::query("UPDATE mailbox.messages SET sent_at = now() WHERE sent_at IS NULL")
+        .execute(seat.fx.handle.pool())
+        .await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_silent_seat_with_unread_mail_is_woken_once_for_it() -> anyhow::Result<()> {
+    let Some(seat) = WaitingSeat::boot().await? else {
+        return Ok(());
+    };
+    let last = Utc::now() - Duration::minutes(10);
+    seat.launches("b1", "true", (last, None)).await?;
+    let message = Uuid::new_v4();
+    let stored = seat.fx.handle.launch();
+    stored
+        .insert_message(message, seat.fx.worker, None, "the schema changed")
+        .await?;
+    assert!(silent_mail(&seat, Utc::now()).await?.is_empty());
+    all_mail_is_delivered(&seat).await?;
+
+    assert!(
+        silent_mail(&seat, last + Duration::seconds(299))
+            .await?
+            .is_empty()
+    );
+    let woken = silent_mail(&seat, Utc::now()).await?;
+    assert_eq!(woken.len(), 1, "{woken:?}");
+    assert!(woken[0].contains("with 1 unread mike message(s)"));
+    let written: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM mailbox.messages WHERE starts_with(body, 'You have been silent')",
+    )
+    .fetch_one(seat.fx.handle.pool())
+    .await?;
+    assert_eq!(written, 1, "the wake is a mail that exists");
+    let recorded: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM workspace.change_events WHERE subject = $1")
+            .bind(SEAT_WOKEN)
+            .fetch_one(seat.fx.handle.pool())
+            .await?;
+    assert_eq!(recorded, 1);
+
+    all_mail_is_delivered(&seat).await?;
+    seat.launches("b2", "true", (Utc::now(), None)).await?;
+    let later = Utc::now() + Duration::minutes(10);
+    assert!(
+        silent_mail(&seat, later).await?.is_empty(),
+        "neither the same mail nor the wake itself wakes the seat again"
+    );
+    seat.finish().await
+}
+
+#[tokio::test]
+async fn mail_that_an_answered_request_carried_wakes_nobody() -> anyhow::Result<()> {
+    let Some(seat) = WaitingSeat::boot().await? else {
+        return Ok(());
+    };
+    let last = Utc::now() - Duration::minutes(10);
+    seat.launches("b1", "true", (last, None)).await?;
+    seat.fx
+        .handle
+        .launch()
+        .insert_message(Uuid::new_v4(), seat.fx.worker, None, "read already")
+        .await?;
+    sqlx::query(
+        "UPDATE mailbox.messages
+            SET sent_at = now(), sent_request_id = (SELECT max(id) FROM requests.requests)",
+    )
+    .execute(seat.fx.handle.pool())
+    .await?;
+    assert!(silent_mail(&seat, Utc::now()).await?.is_empty());
+    seat.finish().await
+}
 
 #[test]
 fn a_seat_with_no_request_is_silent() {
@@ -19,32 +145,4 @@ fn a_seat_that_spoke_under_five_minutes_ago_is_not_woken() {
 fn a_seat_silent_for_five_minutes_is_woken() {
     let now = Utc::now();
     assert!(silent(Some(now - Duration::seconds(300)), now));
-}
-
-#[test]
-fn the_wake_key_changes_when_the_seat_speaks_again() {
-    let session = Uuid::nil();
-    let first = Utc::now();
-    let second = first + Duration::minutes(10);
-    assert_ne!(
-        wake_key(session, Some(first)),
-        wake_key(session, Some(second))
-    );
-}
-
-#[test]
-fn the_wake_key_is_stable_for_one_silent_stretch() {
-    let session = Uuid::nil();
-    let last = Utc::now();
-    assert_eq!(wake_key(session, Some(last)), wake_key(session, Some(last)));
-}
-
-#[test]
-fn the_wake_names_the_unread_count_and_is_a_mailbox_source() {
-    let reminder = wake_reminder(3);
-    assert!(reminder.payload.contains("3 unread"));
-    assert!(matches!(
-        reminder.source,
-        ReminderSource::SessionMailbox { .. }
-    ));
 }

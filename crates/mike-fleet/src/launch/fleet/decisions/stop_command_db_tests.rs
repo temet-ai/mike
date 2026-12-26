@@ -1,6 +1,6 @@
 use chrono::Duration;
 
-use super::super::stop_commands::BackgroundCommand;
+use super::super::stop_commands::{BackgroundCommand, waited_for};
 use super::db_tests::WaitingSeat;
 use super::*;
 
@@ -50,5 +50,22 @@ async fn stop_a_command_launched_over_an_hour_ago_is_not_waited_for_even_at_the_
     seat.launches("b1", TEST_RUN, (launched_at, None)).await?;
     let stop = seat.stops_with(own_test_runs()).await?;
     assert_eq!(stop.decision, Decision::PushBack, "{stop:?}");
+    seat.finish().await
+}
+
+#[tokio::test]
+async fn stop_a_seat_whose_launches_cannot_be_read_is_not_sent_back() -> anyhow::Result<()> {
+    let Some(seat) = WaitingSeat::boot().await? else {
+        return Ok(());
+    };
+    let request = own_test_runs();
+    seat.fx.handle.pool().close().await;
+    let waited = waited_for(
+        &seat.fx.handle,
+        seat.fx.worker,
+        &request.background_commands,
+    )
+    .await;
+    assert_eq!(waited, request.background_commands.first());
     seat.finish().await
 }

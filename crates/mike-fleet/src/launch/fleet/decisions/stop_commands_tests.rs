@@ -90,3 +90,17 @@ fn overdue_a_command_that_ended_after_the_last_request_wakes_the_seat() {
         "the seat's last request carried the end"
     );
 }
+
+#[test]
+fn an_uncaptured_launch_counts_as_running_for_its_first_minute() {
+    let (session, first) = (Uuid::new_v4(), Utc::now());
+    let commands = running(&["a"]);
+    let waited = |now, known: &[SeatCommand]| {
+        may_be_captured_yet(session, &commands, known, now).map(|command| command.id.clone())
+    };
+    assert_eq!(waited(first, &[]).as_deref(), Some("a"));
+    let within = first + Duration::seconds(59);
+    assert_eq!(waited(within, &[]).as_deref(), Some("a"));
+    assert_eq!(waited(within, &[launched("a", first)]), None);
+    assert_eq!(waited(first + Duration::seconds(60), &[]), None);
+}
