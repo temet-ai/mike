@@ -180,8 +180,8 @@ impl Decider {
         request: &DecisionRequest,
     ) -> (Value, CallResult, Result<DecisionResponse, LlmError>) {
         match &self.ours {
-            None => client.decide_unrecorded(request).await,
-            Some(ours) => ours.answer(request, client).await,
+            None => Box::pin(client.decide_unrecorded(request)).await,
+            Some(ours) => Box::pin(ours.answer(request, client)).await,
         }
     }
 
@@ -209,7 +209,7 @@ impl Decider {
             Err(refused) => return refused,
         };
         let outcome = client
-            .recorded(&request, &context, self.answer(&client, &request))
+            .recorded(&request, &context, Box::pin(self.answer(&client, &request)))
             .await;
         self.settle(expected, outcome.record_id, outcome.result)
     }

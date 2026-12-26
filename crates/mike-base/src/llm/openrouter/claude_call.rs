@@ -20,7 +20,7 @@ impl OpenRouterClient {
             .admission_store()
             .filter(|_| !self.inner.somebody_waits)
         {
-            claude::plan_share::left_to_mike(&store, self.inner.role).await?;
+            Box::pin(claude::plan_share::left_to_mike(&store, self.inner.role)).await?;
         }
         let started = Instant::now();
         let reasoning_effort = live.map_or("", |s| s.reasoning_effort.as_str());
