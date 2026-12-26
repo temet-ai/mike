@@ -317,3 +317,14 @@ fn briefing_keeps_recently_stale_peers() {
         "a stale peer within the grace window must still be shown: {text}"
     );
 }
+
+#[test]
+fn protocol_text_names_a_mail_tool_only_without_tether() {
+    let without = protocol_text(false, false);
+    assert!(without.contains("Reach peers with send_session_message."));
+    let with = protocol_text(false, true);
+    for word in ["send_mail", "send_session_message", "Reach peers"] {
+        assert!(!with.contains(word), "{with}");
+    }
+    assert!(with.ends_with("read peers' with list_session_notes."));
+}
