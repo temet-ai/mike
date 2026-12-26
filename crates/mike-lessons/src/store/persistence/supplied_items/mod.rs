@@ -8,6 +8,8 @@ use crate::wire::genuine::PromptAuthor;
 
 mod card_thread_calls;
 pub use card_thread_calls::ThreadCall;
+mod copied_from;
+pub use copied_from::CopiedFrom;
 mod pending;
 mod progress;
 #[cfg(test)]

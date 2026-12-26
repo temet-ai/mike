@@ -4,12 +4,13 @@ use std::time::Duration;
 
 use uuid::Uuid;
 
+use super::copied_history;
 use super::held::find;
 use super::new_messages::new_messages;
 use super::origin::{heading_block_ids, tether_line_ids};
 use super::standing_file::standing_file_ids;
 use crate::lesson_cache::Choice;
-use crate::lesson_cache::supply_hold::supplies;
+use crate::lesson_cache::supply_hold::{Supplies, supplies};
 use crate::memory_keeper::block::KEEPER_MARKER_OPEN;
 use crate::recall_injector::client_topics::{SINGULAR_LINE, topics_of};
 use crate::recall_injector::topic_line::topic_of;
@@ -141,6 +142,7 @@ pub fn spawn_supply_records(state: &AppState, capture: SupplyCapture<'_>) {
         return;
     };
     let snapshot = state.lesson_cache.load();
+    copied_history::note_lines(state, &snapshot, capture.session_id, capture.original);
     let known = super::select::known_topics(&snapshot, capture.project_id);
     let mut evidence = read_evidence(
         capture.session_id,
@@ -247,9 +249,15 @@ async fn scored_after_prime(session: &str, mut evidence: SupplyEvidence) -> Supp
                 .supplies
                 .or_else(|| known.lesson_supplies(lesson.lesson_id));
         }
-        evidence.lessons.retain(was_chosen_for_the_session);
+        evidence.lessons.retain(|lesson| {
+            was_chosen_for_the_session(lesson) && !is_a_copied_line(&known, lesson)
+        });
     }
     evidence
+}
+
+fn is_a_copied_line(known: &Supplies<'_>, lesson: &SuppliedLesson) -> bool {
+    lesson.route != "proxy" && known.only_copied(lesson.lesson_id)
 }
 
 fn was_chosen_for_the_session(lesson: &SuppliedLesson) -> bool {

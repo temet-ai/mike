@@ -10,9 +10,12 @@ use super::snapshot::InjectableLesson;
 use crate::state_store::{MemoKind, MemoView, Read};
 use crate::wire::manifest::sha256_hex;
 
+mod copied;
 #[cfg(test)]
 #[path = "supply_hold_tests.rs"]
 mod supply_hold_tests;
+
+pub use copied::{History, history_is_read, history_of, note_history, start_from};
 
 pub const K_TURNS: u32 = 10;
 pub const FADE_DEPTH: f64 = 0.5;
@@ -65,12 +68,25 @@ pub struct Mark {
     pub text: Option<String>,
 }
 
+impl Mark {
+    fn revision(revision: i32) -> Self {
+        Self {
+            number: Some(i64::from(revision)),
+            text: None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Supplied {
     pub mark: Mark,
     pub at: DateTime<Utc>,
     turn: u32,
     times: u32,
+    #[serde(default)]
+    copied: bool,
+    #[serde(default)]
+    by_proxy: bool,
     #[serde(skip)]
     request: Option<u64>,
     #[serde(skip)]
@@ -89,6 +105,8 @@ struct Ledger {
     turn: u32,
     prompts: BTreeMap<String, Prompt>,
     items: BTreeMap<String, Supplied>,
+    #[serde(default)]
+    history_read: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -165,6 +183,8 @@ impl Ledger {
             at: Utc::now(),
             turn: self.turn,
             times,
+            copied: false,
+            by_proxy: request.is_some(),
             request,
             before: request.and_then(|request| before?.outside(request)),
         };
@@ -178,6 +198,7 @@ impl Ledger {
             .get_mut(&item.key())
             .filter(|supplied| supplied.is_lesson(session, revision));
         let times = match (news, known) {
+            (LessonNews::Seen, Some(supplied)) if supplied.copied => return false,
             (LessonNews::Seen, Some(supplied)) => {
                 let was_offer = !supplied.was_given();
                 supplied.times = supplied.times.max(1);
@@ -189,11 +210,7 @@ impl Ledger {
                 .map_or(0, |supplied| supplied.times)
                 .saturating_add(1),
         };
-        let mark = Mark {
-            number: Some(i64::from(revision)),
-            text: None,
-        };
-        self.supply(item, mark, (times, news.request()));
+        self.supply(item, Mark::revision(revision), (times, news.request()));
         true
     }
 }
@@ -208,6 +225,10 @@ impl Supplied {
     }
 
     fn was_given(&self) -> bool {
+        self.copied || self.was_supplied()
+    }
+
+    fn was_supplied(&self) -> bool {
         self.times > 0
     }
 
@@ -341,6 +362,16 @@ impl Supplies<'_> {
         }
     }
 
+    pub fn holds_lesson(&self, lesson_id: i64, revision: i32) -> bool {
+        self.lesson_standing(lesson_id, revision) == Standing::Held
+    }
+
+    fn lesson_standing(&self, lesson_id: i64, revision: i32) -> Standing {
+        self.standing(Item::Lesson(lesson_id), |supplied| {
+            !supplied.is_lesson(self.session, revision)
+        })
+    }
+
     pub fn knows_a_card(&self) -> bool {
         matches!(&self.ledger, Read::Known(Some(ledger))
             if ledger.items.keys().any(|key| key.starts_with(CARD)))
@@ -351,7 +382,7 @@ impl Supplies<'_> {
             Read::Known(Some(ledger)) => ledger
                 .items
                 .get(&Item::Lesson(lesson_id).key())
-                .filter(|supplied| supplied.was_given()),
+                .filter(|supplied| supplied.was_supplied()),
             Read::Known(None) | Read::Unknown => None,
         }
     }
@@ -369,10 +400,7 @@ impl Supplies<'_> {
 impl LessonRelevance {
     pub fn standing(&self, supplies: &Supplies<'_>, lesson: &InjectableLesson) -> Standing {
         let (session, id, revision) = (supplies.session, lesson.id, lesson.revision);
-        let standing = supplies.standing(Item::Lesson(id), |supplied| {
-            !supplied.is_lesson(session, revision)
-        });
-        match standing {
+        match supplies.lesson_standing(id, revision) {
             Standing::Fresh if self.holdings().holds(session, id, revision) => Standing::Held,
             standing => standing,
         }

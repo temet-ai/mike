@@ -1,6 +1,7 @@
 pub mod attribution;
 pub mod audience;
 pub mod candidates;
+pub mod copied_history;
 #[cfg(test)]
 mod earlier_tests;
 pub mod held;

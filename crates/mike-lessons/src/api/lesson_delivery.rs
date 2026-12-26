@@ -8,6 +8,7 @@ use crate::decision_labels::LabelSettings;
 use crate::lesson_cache::SessionAudience;
 use crate::lesson_cache::supply_hold::{self, AskedBy, LessonNews};
 use crate::lesson_delivery::audience;
+use crate::lesson_delivery::copied_history;
 use crate::lesson_delivery::holdings::{spawn_record_call, spawn_record_holdings};
 use crate::lesson_delivery::prompt_context::PromptContext;
 use crate::lesson_delivery::supply_tally::{Outcome, SupplyReason, spawn_record_supply};
@@ -75,16 +76,18 @@ pub async fn post_for_prompt(
         return Err(StatusCode::BAD_REQUEST);
     };
     let cwd = request.cwd.as_deref().unwrap_or(&request.project);
-    let (context, earlier, (primed, place), (), audience) = tokio::join!(
+    let (context, earlier, (primed, place), (), audience, history) = tokio::join!(
         PromptContext::load(state.persist(), session),
         earlier_turns(state.persist(), &state.embedding_service, session),
         crate::extract::signals::prime_request(&state, &request.session),
         refresh_current_context(&state, session),
         audience::of_session(state.persist(), &request.session, Some(cwd)),
+        copied_history::read(state.persist(), session),
     );
+    let known = primed.known() && copied_history::begin(&request.session, history);
     request.project_id = place.map(|place| place.project_id);
     supply_hold::asked(&request.session, AskedBy::ForPrompt, &request.prompt);
-    let lessons = if primed.known() {
+    let lessons = if known {
         let query = match_text(&state, &context, &request, earlier.as_deref()).await;
         chosen(&state, &request, (&query, context), audience).await
     } else {
@@ -96,7 +99,7 @@ pub async fn post_for_prompt(
         CLIENT_ROUTE,
         lessons.outcome.clone(),
     );
-    if primed.known() && lessons.arm == CLIENT_ROUTE {
+    if known && lessons.arm == CLIENT_ROUTE {
         let snapshot = state.lesson_cache.load();
         let confirms = request.held_versions.is_some();
         record_given(
@@ -139,6 +142,8 @@ async fn chosen(
     let kept = above_floor(state, request, context, lessons.lessons).await;
     lessons.outcome.tally.jev_kept(asked, &kept);
     lessons.lessons = kept.rows;
+    let held = copied_history::leave_out_held(&request.session, &mut lessons.lessons);
+    lessons.outcome.tally.held_since(held);
     lessons
 }
 
@@ -368,3 +373,7 @@ mod situation_tests;
 #[cfg(test)]
 #[path = "lesson_delivery_opening_tests.rs"]
 mod opening_tests;
+
+#[cfg(test)]
+#[path = "../lesson_delivery/copied_history_tests.rs"]
+mod copied_history_tests;

@@ -806,7 +806,7 @@ sessions and rows expired more than an hour ago).
 | Column | Type | Purpose |
 |---|---|---|
 | `session_uuid` | `UUID NOT NULL` | |
-| `kind` | `TEXT NOT NULL` | `lesson_score`, `steer_debounce`, `verdict_deferred`, `roster_delivered`, `notices_seen`, `agent_lessons_client`, `agent_lessons_proxy`, `wake`, `filter_replay`, `client_take` (#631's), `lesson_decided`, `side_call_backoff` (#634, `20261216063404`), `lesson_choice` (#705, `20261231212403`: the rule that chose a lesson and its situation score, and since #736 its probability of use, fan and calibration), `supply_hold` (#737, `20261231227000`: the session's prompt count, and the prompt at which each lesson and thread card was last supplied) |
+| `kind` | `TEXT NOT NULL` | `lesson_score`, `steer_debounce`, `verdict_deferred`, `roster_delivered`, `notices_seen`, `agent_lessons_client`, `agent_lessons_proxy`, `wake`, `filter_replay`, `client_take` (#631's), `lesson_decided`, `side_call_backoff` (#634, `20261216063404`), `lesson_choice` (#705, `20261231212403`: the rule that chose a lesson and its situation score, and since #736 its probability of use, fan and calibration), `supply_hold` (#737, `20261231227000`: the session's prompt count, the prompt at which each lesson and thread card was last supplied, and since #1053 whether a lesson's line was copied from the session this one was forked from or added by the proxy, and whether that history was read) |
 | `subkey` | `TEXT NOT NULL` | Per kind: lesson id, `<steerer_id>:<topic>`, item id, agent type, source kind, take id, `<context_id>:<lesson_id>` (`lesson_decided`), `roster` (`side_call_backoff`), `last_asked` (`notices_seen`: what had been seen before the last continuation that held a notice), or `''` (`supply_hold` among others) |
 | `value` | `JSONB NOT NULL` | |
 | `expires_at` | `TIMESTAMPTZ` | `wake` 5 min after the wake, `filter_replay` 1 h after last use, `verdict_deferred` the live item's lookback end (historical progress has no timer expiry) |
@@ -6973,7 +6973,7 @@ unaffected. `kind` has a CHECK on the ten values below.
 | `task` | `TEXT NULL` | The fleet task, for a seat of a fleet |
 | `paths` | `TEXT[] NOT NULL` | The files the event concerns, relative to the checkout |
 | `subject` | `TEXT NOT NULL` | One line: a commit subject, a note title, the first line of a mail |
-| `detail` | `JSONB NOT NULL` | Per-kind payload: the tool_use id of an edit, the candidates when no author could be named, a note's or message's id |
+| `detail` | `JSONB NOT NULL` | Per-kind payload: the tool_use id of an edit, the candidates when no author could be named, a note's or message's id. `author` is `pending` until the first look, and `unanswered` while a row of `change_author_questions` is open |
 | `before_sha` / `after_sha` | `TEXT NULL` | Git blob ids of a file's content before and after a change; the content itself is in the repository's object store |
 
 **Indexes:**
@@ -6983,6 +6983,27 @@ unaffected. `kind` has a CHECK on the ten values below.
 - `idx_change_events_commit_session_at` `(session_id, at)` where `kind = 'commit'`: a session's commits, for the change_author outcome labeller
 
 There is deliberately no index on a sha column.
+
+### `workspace.change_author_questions`
+
+One row per change event whose author code could not prove and the `change_author` decision point is
+asked about. The row is written in the statement that sets the event's `detail.author` to `unanswered`,
+so the question outlives an outage of the model and a restart of mike. Added in migration
+`20261231230800_change_author_unanswered.sql`. The machine that recorded the change asks, because it has the
+checkout, and deletes its rows three days after the change (`change_record/watch/asker.rs`).
+
+| Column | Type | Purpose |
+|---|---|---|
+| `change_event_id` | `BIGINT PRIMARY KEY` | FK → `workspace.change_events(id)` ON DELETE CASCADE |
+| `machine_uuid` | `UUID NOT NULL` | FK → `projects.machines(machine_uuid)` ON DELETE CASCADE; the machine that asks |
+| `edits_from` / `shells_from` | `TIMESTAMPTZ NOT NULL` | Where the windows for edit calls and for shell commands start |
+| `changed_at` | `TIMESTAMPTZ NOT NULL` | When the change was seen; both windows end here |
+| `tries` | `INTEGER NOT NULL` | How often the model gave this change no usable answer; an outage does not count |
+| `ask_after` | `TIMESTAMPTZ NOT NULL` | Not asked about before this time |
+| `settled_at` | `TIMESTAMPTZ NULL` | When the author was stored, a session or nobody; NULL while the question is open |
+
+**Indexes:** `idx_change_author_questions_machine_ask_after` `(machine_uuid, ask_after)`: the machine's due
+questions, and the foreign key's own lookups.
 
 ### `workspace.change_places`
 
