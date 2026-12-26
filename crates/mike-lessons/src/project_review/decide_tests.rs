@@ -258,5 +258,7 @@ fn a_join_of_lessons_for_different_sessions_becomes_a_finding() -> anyhow::Resul
             .point
             .starts_with("L1 and L2 should be joined")
     );
+    let entries: Vec<_> = decided.entries.iter().map(|e| (e.id, e.decision)).collect();
+    assert_eq!(entries, [(1, Decision::Keep), (2, Decision::Watch)]);
     Ok(())
 }

@@ -132,7 +132,7 @@ pub fn select_counted(request: PromptLessons<'_>) -> PromptSelection {
         jev_earlier: true,
     };
     let (candidates, mut tally) = candidates(&ask);
-    let selection = request.snapshot.relevance.select_counted(
+    let selection = request.snapshot.relevance.select_distinct(
         &candidates,
         Ask {
             session: request.session_id,
@@ -141,11 +141,11 @@ pub fn select_counted(request: PromptLessons<'_>) -> PromptSelection {
             audience: request.audience,
             topic_only: None,
         },
+        &request.snapshot.repeats,
     );
     tally.ranked(&selection);
-    let lessons: Vec<DeliveredLesson> = request
-        .snapshot
-        .without_repeats(selection.chosen)
+    let lessons: Vec<DeliveredLesson> = selection
+        .chosen
         .into_iter()
         .map(|lesson| DeliveredLesson {
             id: lesson.id,
@@ -204,6 +204,7 @@ pub struct PromptTopics<'a> {
     pub project_id: Option<i64>,
     pub prompt: &'a str,
     pub limit: usize,
+    pub beside_lessons: bool,
     pub audience: SessionAudience,
 }
 
@@ -214,16 +215,18 @@ pub fn topics_for_prompt(request: PromptTopics<'_>) -> Vec<TopicLine> {
         project_id,
         prompt,
         limit,
+        beside_lessons,
         audience,
     } = request;
     let holdings = snapshot.relevance.holdings();
     let supplies = supply_hold::supplies(session);
-    let present = newer_present(snapshot, project_id, |lesson| {
+    let present = newer_present(snapshot, (session, project_id), |lesson| {
         snapshot.relevance.standing(&supplies, lesson) == Standing::Held
     });
     let candidates: Vec<_> = project_pool(snapshot, project_id)
         .filter(|lesson| snapshot.withholds_content(lesson))
         .filter(|lesson| !lesson.recorded_by(session))
+        .filter(|lesson| beside_lessons || !lesson.situational)
         .filter(|lesson| !topic_is_held(session, lesson.id))
         .filter(|lesson| !snapshot.repeats_one_of(lesson.id, &present))
         .filter(|lesson| {
@@ -232,7 +235,7 @@ pub fn topics_for_prompt(request: PromptTopics<'_>) -> Vec<TopicLine> {
             })
         })
         .collect();
-    let selected = snapshot.relevance.select(
+    let selected = snapshot.relevance.select_distinct(
         &candidates,
         Ask {
             session,
@@ -241,10 +244,11 @@ pub fn topics_for_prompt(request: PromptTopics<'_>) -> Vec<TopicLine> {
             audience,
             topic_only: Some(&snapshot.topic_withheld),
         },
+        &snapshot.repeats,
     );
     let mut named = HashSet::new();
-    snapshot
-        .without_repeats(selected)
+    selected
+        .chosen
         .into_iter()
         .filter_map(|lesson| Some((lesson.topic.as_deref()?, lesson)))
         .filter(|(topic, _)| named.insert(*topic))

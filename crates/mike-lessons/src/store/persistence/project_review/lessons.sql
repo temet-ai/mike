@@ -43,7 +43,8 @@ SELECT l.id, l.revision, l.text, src.code AS source,
        coalesce(c.not_applicable, 0) AS not_applicable,
        coalesce(v.rewordings, 0) AS rewordings, v.replaces, old.text AS replaced_text,
        coalesce(given.route = 'standing', false) AS in_rules_file,
-       jsonb_build_array(l.agent_id, l.audience, l.audience_role, l.machine_uuid)::text AS reach
+       jsonb_build_array(l.agent_id, l.audience, l.audience_role, l.machine_uuid,
+                         coalesce(l.topic LIKE 'shared:%', false))::text AS reach
   FROM wanted n
   JOIN memory.lessons l ON l.id = n.id
   JOIN memory.lesson_sources src ON src.id = l.source_id

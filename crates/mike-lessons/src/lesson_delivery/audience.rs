@@ -102,6 +102,13 @@ pub fn run_by_a_program(session: &str, audience: &SessionAudience) -> bool {
         })
 }
 
+pub fn reads_rules_file(session: &str) -> bool {
+    Uuid::parse_str(session)
+        .ok()
+        .and_then(actors::calls::cached_by_uuid)
+        .is_none_or(|view| view.kind != Some(SessionKind::Codex))
+}
+
 fn may_be_a_seat(seen: &Seen) -> bool {
     match seen {
         Seen::View(view) => {

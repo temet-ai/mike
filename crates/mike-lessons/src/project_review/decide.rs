@@ -145,6 +145,7 @@ struct Reading<'a> {
     items: BTreeSet<i64>,
     decided: Decided,
     seen: BTreeSet<i64>,
+    not_joined: BTreeSet<i64>,
 }
 
 pub fn decide(answer: Answer, input: &Input, request: &Request) -> Decided {
@@ -162,6 +163,7 @@ pub fn decide(answer: Answer, input: &Input, request: &Request) -> Decided {
         items: in_batch.chain(in_questions).collect(),
         decided: Decided::default(),
         seen: BTreeSet::new(),
+        not_joined: BTreeSet::new(),
     };
     reading.standing(&answer.standing);
     for settled in answer.answered {
@@ -174,6 +176,7 @@ pub fn decide(answer: Answer, input: &Input, request: &Request) -> Decided {
     for lesson in joins.into_iter().chain(others) {
         reading.lesson(lesson);
     }
+    reading.watch_the_undecided();
     for finding in answer.findings.iter().take(MAX_NEW_FINDINGS) {
         if !finding.point.trim().is_empty() {
             let finding = Finding::new(&finding.point, &finding.detail);
@@ -382,10 +385,20 @@ impl Reading<'_> {
                 self.decided
                     .entries
                     .push(entry(lesson, decision, &evidence));
+                self.not_joined.insert(other.id);
                 let finding = not_joined(lesson.id, other.id, &answer.text, &why);
                 self.decided.findings.push(finding);
             }
         }
+    }
+
+    fn watch_the_undecided(&mut self) {
+        let undecided = self.not_joined.difference(&self.seen);
+        let watched = undecided
+            .filter(|id| self.request.batch.open.contains(id))
+            .filter_map(|id| self.input.material.lessons.get(id))
+            .map(|lesson| entry(lesson, Decision::Watch, &[]));
+        self.decided.entries.extend(watched);
     }
 
     fn joined_rule(&self, lesson: &Lesson, other: &Lesson, text: &str) -> Result<String, String> {

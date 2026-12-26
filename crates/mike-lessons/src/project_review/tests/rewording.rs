@@ -257,3 +257,34 @@ async fn two_repeating_lessons_are_joined_into_one_that_replaces_both() -> anyho
     );
     w.finish().await
 }
+
+#[tokio::test]
+async fn a_lesson_every_project_gets_is_not_joined_with_one_of_this_project() -> anyhow::Result<()>
+{
+    let w = World::new().await?;
+    let project = w.project("/review/reach").await?;
+    let own = w.lesson(project, "Build indexes concurrently.").await?;
+    let shared = w.lesson(project, "An index is built concurrently.").await?;
+    sqlx::query("UPDATE memory.lessons SET topic = 'shared:indexes' WHERE id = $1")
+        .bind(shared)
+        .execute(w.persist.pool())
+        .await?;
+    w.judged_each((project, &[own, shared]), "ignored", 21, 900)
+        .await?;
+    w.local.next(move |user| {
+        let mut answer = decide_all(user, Decision::Join);
+        answer.lessons[0].with = shared;
+        answer.lessons[0].text = NEW_TEXT.to_owned();
+        Ok(answer)
+    });
+    let accepted = w.accepted(project).await?;
+    assert!(accepted.reworded.is_empty(), "{:?}", accepted.reworded);
+    let saved = w.saved(project).await?;
+    assert!(
+        saved
+            .findings
+            .iter()
+            .any(|f| f.point.contains("given to different sessions"))
+    );
+    w.finish().await
+}

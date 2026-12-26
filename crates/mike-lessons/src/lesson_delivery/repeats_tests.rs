@@ -26,6 +26,10 @@ fn pair() -> LessonSnapshot {
 }
 
 fn given(snapshot: &LessonSnapshot, session: &str) -> Vec<i64> {
+    given_at_most(5, snapshot, session)
+}
+
+fn given_at_most(limit: usize, snapshot: &LessonSnapshot, session: &str) -> Vec<i64> {
     let mut ids: Vec<i64> = select_counted(PromptLessons {
         snapshot,
         session_id: session,
@@ -34,7 +38,7 @@ fn given(snapshot: &LessonSnapshot, session: &str) -> Vec<i64> {
         held: &[],
         held_versions: None,
         held_tags: &[],
-        limit: 5,
+        limit,
         content_only: true,
         audience: SessionAudience::Operator,
     })
@@ -128,6 +132,7 @@ fn topics(
         project_id: Some(PROJECT),
         prompt,
         limit: 3,
+        beside_lessons: false,
         audience,
     })
     .iter()
@@ -174,4 +179,23 @@ fn a_held_topic_lesson_makes_way_for_the_next_and_stays_free_for_a_recall() {
     let after = topics(&snapshot, asked, operator);
     assert!(after.contains(&3) && !after.contains(&2), "{after:?}");
     assert!(!crate::reminders::supply_floor::is_held(&session, 2));
+}
+
+#[test]
+fn a_repeat_takes_no_place_of_another_lesson() {
+    let session = uuid::Uuid::new_v4().to_string();
+    assert_eq!(given_at_most(2, &pair(), &session), [2, 3]);
+    assert_eq!(given_at_most(1, &pair(), &session), [2]);
+}
+
+#[test]
+fn topics_alone_leave_out_the_lessons_that_need_an_answer_for_this_prompt() {
+    let session = uuid::Uuid::new_v4().to_string();
+    let mut snapshot = three_topic_lessons();
+    for lesson in snapshot.by_project.values_mut().flatten() {
+        lesson.situational = lesson.id == 2;
+    }
+    let asked = (session.as_str(), "deploy and merge the release");
+    let alone = topics(&snapshot, asked, SessionAudience::Operator);
+    assert!(alone.contains(&3) && !alone.contains(&2), "{alone:?}");
 }

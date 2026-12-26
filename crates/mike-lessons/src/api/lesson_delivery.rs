@@ -187,7 +187,6 @@ async fn chosen(
     let offered = Offered::all(lessons.lessons, topics.unwrap_or_default());
     let (kept, topics) =
         Offered::sorted(above_floor(state, request, (context, share), offered).await);
-    lessons.memory_topics = named.then_some(topics);
     let snapshot = state.lesson_cache.load();
     let sent: HashSet<i64> = kept.rows.iter().map(|lesson| lesson.id).collect();
     lessons.outcome.tally.jev_kept(asked, &kept);
@@ -196,6 +195,12 @@ async fn chosen(
         .lessons
         .retain(|lesson| !snapshot.repeats_one_of(lesson.id, &sent));
     let repeated = sent.len() - lessons.lessons.len();
+    topics.retain(|topic| {
+        !sent
+            .iter()
+            .any(|lesson| snapshot.state_the_same_rule(*lesson, topic.lesson_id))
+    });
+    lessons.memory_topics = named.then_some(topics);
     let held = copied_history::leave_out_held(&request.session, &mut lessons.lessons);
     lessons.outcome.tally.held_since(held + repeated);
     lessons
@@ -369,21 +374,15 @@ fn lessons(
         .max_lessons_to_inject
         .saturating_sub(selection.lessons.len());
     let memory_topics = toggles.recall_injector.then(|| {
-        let mut topics = lesson_delivery::topics_for_prompt(PromptTopics {
+        lesson_delivery::topics_for_prompt(PromptTopics {
             snapshot: &snapshot,
             session,
             project_id: request.project_id,
             prompt: &request.prompt,
             limit: room.min(MOST_TOPICS),
+            beside_lessons: !selection.lessons.is_empty(),
             audience,
-        });
-        topics.retain(|topic| {
-            !selection
-                .lessons
-                .iter()
-                .any(|lesson| snapshot.state_the_same_rule(lesson.id, topic.lesson_id))
-        });
-        topics
+        })
     });
     Lessons {
         arm: CLIENT_ROUTE,

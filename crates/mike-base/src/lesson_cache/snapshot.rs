@@ -130,25 +130,6 @@ impl LessonSnapshot {
         newer(a, b) || newer(b, a)
     }
 
-    pub fn without_repeats<'a>(
-        &self,
-        chosen: Vec<&'a InjectableLesson>,
-    ) -> Vec<&'a InjectableLesson> {
-        let sure: HashSet<i64> = chosen
-            .iter()
-            .filter(|lesson| !lesson.situational)
-            .map(|lesson| lesson.id)
-            .collect();
-        let every: HashSet<i64> = chosen.iter().map(|lesson| lesson.id).collect();
-        chosen
-            .into_iter()
-            .filter(|lesson| {
-                let in_its_place = if lesson.situational { &every } else { &sure };
-                !self.repeats_one_of(lesson.id, in_its_place)
-            })
-            .collect()
-    }
-
     pub fn repeats_one_of(&self, lesson_id: i64, newer: &HashSet<i64>) -> bool {
         self.newer_repeats(lesson_id)
             .is_some_and(|repeats| !repeats.is_disjoint(newer))
