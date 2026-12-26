@@ -16,13 +16,11 @@
 	const onOpenFit = fn();
 
 	const mail = PROGRESS_POINTS.mail_reply_link();
-	const second = (mail.fits ?? []).slice(0, 1).map((fit) => ({
-		...fit,
-		key: 'second',
-		id: 900,
-		decision: 'insufficient' as const,
-		at: new Date(NOW - 3_600_000).toISOString()
-	}));
+	const [newest] = mail.fits ?? [];
+	const at = new Date(NOW - 3_600_000).toISOString();
+	const second = newest
+		? [{ ...newest, key: 'second', id: 900, decision: 'insufficient' as const, at }]
+		: [];
 	let refreshed = $state(false);
 	const refreshing = $derived(
 		refreshed ? { ...mail, fits: [...second, ...(mail.fits ?? [])] } : mail
