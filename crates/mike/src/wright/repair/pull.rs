@@ -148,7 +148,14 @@ fn newest(checks: Vec<Check>) -> BTreeMap<String, Outcome> {
         .collect()
 }
 
-fn workflow_outcomes(runs: Vec<Run>) -> BTreeMap<String, Outcome> {
+fn failed_in(outcomes: &BTreeMap<String, Outcome>, workflow: &str) -> bool {
+    let job = format!("{workflow} / ");
+    outcomes
+        .iter()
+        .any(|(title, outcome)| *outcome == Outcome::Failed && title.starts_with(&job))
+}
+
+fn workflow_outcomes(runs: Vec<Run>) -> Vec<(String, String, Outcome)> {
     let mut kept: BTreeMap<(String, String), Run> = BTreeMap::new();
     for run in runs {
         let key = (run.workflow_name.clone(), run.event.clone());
@@ -162,9 +169,10 @@ fn workflow_outcomes(runs: Vec<Run>) -> BTreeMap<String, Outcome> {
     kept.into_iter()
         .map(|((workflow, event), run)| {
             let outcome = progress(&run.status, run.conclusion.as_deref());
-            (format!("workflow {workflow} on {event}"), outcome)
+            let title = format!("workflow {workflow} on {event}");
+            (workflow, title, outcome)
         })
-        .filter(|(_, outcome)| !matches!(outcome, Outcome::Passed | Outcome::Skipped))
+        .filter(|(_, _, outcome)| !matches!(outcome, Outcome::Passed | Outcome::Skipped))
         .collect()
 }
 
@@ -243,7 +251,11 @@ impl Pull {
         }
         let age = now - self.created_at;
         let mut outcomes = newest(self.status_check_rollup.unwrap_or_default());
-        outcomes.extend(workflow_outcomes(runs));
+        for (workflow, title, outcome) in workflow_outcomes(runs) {
+            if outcome != Outcome::Failed || !failed_in(&outcomes, &workflow) {
+                outcomes.insert(title, outcome);
+            }
+        }
         match judge(&outcomes, age) {
             Verdict::Passed if self.mergeable != "MERGEABLE" => not_known_mergeable(age),
             verdict => verdict,

@@ -197,6 +197,27 @@ async fn a_held_pull_request_is_followed_to_its_end() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
+async fn a_held_batch_whose_issues_closed_with_a_merge_by_hand_is_landed() -> anyhow::Result<()> {
+    let day = published(|github| github.checks = Checks::Failed).await?;
+    day.ticked().await?;
+    sqlx::query(
+        "WITH r AS (UPDATE wright.repairs SET state = 'dropped', reason = 'test' WHERE batch_id = $1)
+         INSERT INTO wright.followups (kind, title, body, state, issue_number, batch_id,
+                                       batch_commit_sha, closed_at)
+         VALUES ('hardening', 'only fix', 'body', 'fixed', 7, $1, 'abc', now())",
+    )
+    .bind(day.batch)
+    .execute(day.bench.ctx.persist.pool())
+    .await?;
+    day.bench.ctx.runner.merge_by_hand()?;
+    day.ten_minutes_pass().await?;
+    assert_eq!(day.ticked().await?, vec![(day.batch, BatchEnd::Landed)]);
+    let row = day.row().await?;
+    assert_eq!(row.reason.as_deref(), Some("its pull request was merged"));
+    day.bench.cleanup().await
+}
+
+#[tokio::test]
 async fn a_closed_pull_request_drops_its_fixes_and_frees_the_problem() -> anyhow::Result<()> {
     let day = published(|_| {}).await?;
     let runner = &day.bench.ctx.runner;

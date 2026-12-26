@@ -99,6 +99,15 @@ fn a_workflow_that_failed_without_a_job_is_a_failure() -> anyhow::Result<()> {
             "{conclusion}: {found:?}"
         );
     }
+    let failed = json!([check("units", "COMPLETED", "FAILURE")]);
+    let runs = json!([run(
+        "Rust quality",
+        "completed",
+        "failure",
+        "2026-12-26T14:50:00Z"
+    )]);
+    let once = Verdict::Stuck("these checks failed: Rust quality / units".to_owned());
+    assert_eq!(verdict(failed, runs, 40)?, once);
     let again = json!([
         run(
             "Rust quality",

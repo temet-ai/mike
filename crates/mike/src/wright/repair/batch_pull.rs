@@ -237,7 +237,8 @@ where
 
     async fn merged(&self, pull: &Pull, merge_sha: String) -> Result<BatchEnd, PersistError> {
         let (runner, root) = (&self.ctx.runner, &self.ctx.repo.root);
-        let note = land::moved_note(runner, root, self.row.base_sha.as_deref(), &merge_sha).await;
+        let moved = land::moved_note(runner, root, self.row.base_sha.as_deref(), &merge_sha).await;
+        let note = Some(moved.unwrap_or_else(|| "its pull request was merged".to_owned()));
         let end = self.finish(Landed { merge_sha, note }).await?;
         if let Some(sha) = &self.row.pushed_sha
             && let Err(e) = worktree::delete_remote(runner, root, &pull.head_ref_name, sha).await
