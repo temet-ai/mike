@@ -55,12 +55,18 @@ fn asked() -> DecisionRequest {
     }
 }
 
-fn model(url: String) -> LocalModel {
+const MEASURED: &str = "qwen3-4b-decisions-2";
+
+fn named(name: &str, url: String) -> LocalModel {
     LocalModel::of(&SettingsOverlay {
         decisions_local_url: url,
-        decisions_local_model: "small-1".to_owned(),
+        decisions_local_model: name.to_owned(),
         ..SettingsOverlay::default()
     })
+}
+
+fn model(url: String) -> LocalModel {
+    named("small-1", url)
 }
 
 async fn serve(server: &MockServer, question: &str, slot: u8, reply: ResponseTemplate) {
@@ -118,7 +124,48 @@ async fn every_question_is_answered_from_the_likely_tokens_and_recorded_with_who
     let usage = call.usage.unwrap_or_default();
     assert_eq!(usage["input_tokens"], json!(80));
     assert_eq!(usage["output_tokens"], json!(2));
-    assert_eq!(usage["parts_ms"]["requests"], json!(2));
+    assert_eq!(usage["parts_ms"]["requests"], json!(3));
+}
+
+async fn serve_sheets(server: &MockServer, reply: ResponseTemplate) {
+    Mock::given(method("POST"))
+        .and(path("/v1/systemone"))
+        .respond_with(reply)
+        .mount(server)
+        .await;
+}
+
+#[tokio::test]
+async fn a_decision_model_gets_all_questions_in_one_request() {
+    let server = MockServer::start().await;
+    let answers = json!({
+        "model": "small-1",
+        "answers": {
+            "done": {"noul": 0.75},
+            "which": {"probabilities": {"new": 0.1, "other": 0.9}},
+        },
+        "usage": {"input_tokens": 60},
+    });
+    serve_sheets(&server, ResponseTemplate::new(200).set_body_json(answers)).await;
+    let (_, call, result) = model(server.uri())
+        .answer("p", &asked(), Lane::Background, SOON_ENOUGH)
+        .await;
+    assert_eq!(result.ok().and_then(|r| r.noul("done")), Some(0.75));
+    let usage = call.usage.unwrap_or_default();
+    assert_eq!(usage["input_tokens"], json!(60));
+    assert_eq!(usage["parts_ms"]["requests"], json!(1));
+}
+
+#[tokio::test]
+async fn a_server_that_answers_as_another_model_is_not_believed() {
+    let server = MockServer::start().await;
+    let answers = json!({"model": "other-2", "answers": {"done": {"noul": 0.75}}});
+    serve_sheets(&server, ResponseTemplate::new(200).set_body_json(answers)).await;
+    let (_, call, result) = model(server.uri())
+        .answer("p", &asked(), Lane::Waited, SOON_ENOUGH)
+        .await;
+    assert!(matches!(&result, Err(LlmError::Transport(why)) if why.contains("other-2")));
+    assert_eq!(call.outcome, "transport_error");
 }
 
 #[tokio::test]
@@ -256,14 +303,18 @@ fn one(question: Question, state: Value) -> DecisionRequest {
 #[tokio::test]
 async fn facts_too_long_for_the_model_are_shortened_until_they_fit() {
     let server = MockServer::start().await;
-    Mock::given(method("POST"))
-        .respond_with(|request: &wiremock::Request| {
-            if request.body.len() > 8_500 {
-                ResponseTemplate::new(400).set_body_string("exceeds the available context size")
+    let at_most = |bytes: usize, short: ResponseTemplate| {
+        move |request: &wiremock::Request| {
+            if request.body.len() > bytes {
+                ResponseTemplate::new(400).set_body_string("input is too large to process")
             } else {
-                reply(&[("yes", 0.9), ("no", 0.1)])
+                short.clone()
             }
-        })
+        }
+    };
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .respond_with(at_most(8_500, reply(&[("yes", 0.9), ("no", 0.1)])))
         .mount(&server)
         .await;
     let question = Question::Noul {
@@ -284,14 +335,35 @@ async fn facts_too_long_for_the_model_are_shortened_until_they_fit() {
     let noul = result.ok().and_then(|r| r.noul("q")).unwrap_or(0.0);
     assert!((noul - 0.9).abs() < 1e-9);
     let sent = server.received_requests().await.unwrap_or_default();
+    assert_eq!(
+        sent.len(),
+        3,
+        "one sheet, which this server has not, and two chats"
+    );
+    assert!(String::from_utf8_lossy(&sent[2].body).contains("do it"));
+
+    server.reset().await;
+    let answers = json!({"model": "small-1", "answers": {"q": {"noul": 0.7}}});
+    Mock::given(path("/v1/systemone"))
+        .respond_with(at_most(
+            12_000,
+            ResponseTemplate::new(200).set_body_json(answers),
+        ))
+        .mount(&server)
+        .await;
+    let (_, _, result) = model(server.uri())
+        .answer("p", &long, Lane::Waited, SOON_ENOUGH)
+        .await;
+    assert_eq!(result.ok().and_then(|r| r.noul("q")), Some(0.7));
+    let sent = server.received_requests().await.unwrap_or_default();
     assert_eq!(sent.len(), 2);
-    assert!(String::from_utf8_lossy(&sent[1].body).contains("do it"));
 }
 
 #[tokio::test]
 async fn more_options_than_letters_are_asked_in_rounds_and_a_score_is_the_expected_level() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
         .respond_with(reply(&[("B", 0.8), ("A", 0.2)]))
         .mount(&server)
         .await;
@@ -341,7 +413,7 @@ async fn questions_about_a_prompts_lessons_go_out_in_one_request() {
         .and(path("/v1/chat/completions"))
         .and(body_string_contains("grammar"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "model": "small-1",
+            "model": MEASURED,
             "choices": [{"logprobs": {"content": [
                 {"token": "A", "top_logprobs": []},
                 token(" yes", 0.95),
@@ -368,7 +440,7 @@ async fn questions_about_a_prompts_lessons_go_out_in_one_request() {
             ("lesson_8".to_owned(), question("8")),
         ]),
     };
-    let (_, call, result) = model(server.uri())
+    let (_, call, result) = named(MEASURED, server.uri())
         .answer("lesson_supply", &request, Lane::Waited, SOON_ENOUGH)
         .await;
     let answers = result.map(|response| response.answers).unwrap_or_default();
@@ -379,5 +451,5 @@ async fn questions_about_a_prompts_lessons_go_out_in_one_request() {
     );
     let usage = call.usage.unwrap_or_default();
     assert_eq!(usage["input_tokens"], json!(500));
-    assert_eq!(usage["parts_ms"]["requests"], json!(1));
+    assert_eq!(usage["parts_ms"]["requests"], json!(2));
 }

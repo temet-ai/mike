@@ -1,8 +1,10 @@
 pub mod fit;
 pub mod local;
+mod one_by_one;
 mod parts;
 pub mod prompt;
 pub mod routes;
+mod sheet;
 pub mod together;
 
 #[cfg(test)]

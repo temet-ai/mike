@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# scripts/install-decision-model [--lan]    install the model that answers mike's decision points, and its on-demand units
+# scripts/install-decision-model --remove   stop the units and delete them (the model and llama.cpp stay)
+#
+# The model is d1-2B of Liquid AI, taken from the publisher's own page; llama.cpp is the project's own
+# Vulkan release. Both are pinned by checksum. The server listens on 127.0.0.1:11439 and loads on the
+# first request. --lan listens on every interface, so that the mike of another machine can ask it. The
+# port has no password, so use it on a network you trust. A reinstall keeps the address the socket had.
+# Then set local_answers.url to http://<machine>:11439 and local_answers.model to d1-2b.
+set -euo pipefail
+
+name=d1-2b
+model_file=d1-2B-Q4_K_M.gguf
+model_from="https://huggingface.co/LiquidAI/d1-2B-GGUF/resolve/929bede74eacc1f46df9785207e979717818c639/${model_file}"
+model_sha=cffbc50726df43a4e398253e160e3ea1f36ae9c8707082eabe1744016f97220a
+release=b13721
+release_file="llama-${release}-bin-ubuntu-vulkan-x64.tar.gz"
+release_from="https://github.com/ggml-org/llama.cpp/releases/download/${release}/${release_file}"
+release_sha=ccf4c5691d82352832cb7db4f019e2dac875ad92654ce5b706ad89db42bb3e01
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+data="${XDG_DATA_HOME:-${HOME}/.local/share}/mike"
+units="${XDG_CONFIG_HOME:-${HOME}/.config}/systemd/user"
+unit=mike-stack-decisions
+
+die() { printf '%s\n' "$*" >&2; exit 1; }
+
+stop_units() {
+    systemctl --user stop "${unit}.socket" "${unit}-proxy.service" "${unit}.service" 2>/dev/null || true
+}
+
+fetch() { # url sha file
+    [[ -f "$3" ]] && sha256sum --status -c <<<"$2  $3" && return 0
+    curl -fL --retry 3 --progress-bar -o "$3.part" "$1"
+    sha256sum --status -c <<<"$2  $3.part" || die "wrong checksum: $1"
+    mv -- "$3.part" "$3"
+}
+
+if [[ "${1:-}" == --remove ]]; then
+    systemctl --user disable "${unit}.socket" 2>/dev/null || true
+    stop_units
+    rm -f "${units}/${unit}.socket" "${units}/${unit}-proxy.service" "${units}/${unit}.service"
+    systemctl --user daemon-reload
+    exit 0
+fi
+
+listen="$(sed -n 's/^ListenStream=//p' "${units}/${unit}.socket" 2>/dev/null || true)"
+listen="${listen:-127.0.0.1:11439}"
+if [[ "${1:-}" == --lan ]]; then
+    listen=0.0.0.0:11439
+    shift
+fi
+[[ $# -eq 0 ]] || die "usage: scripts/install-decision-model [--lan] | --remove"
+proxyd=/usr/lib/systemd/systemd-socket-proxyd
+[[ -x "${proxyd}" ]] || die "not found: ${proxyd}"
+
+llama="${data}/llama.cpp/${release}"
+model="${data}/models/${model_file}"
+mkdir -p "${data}/models" "${data}/llama.cpp" "${units}"
+fetch "${model_from}" "${model_sha}" "${model}"
+if [[ ! -x "${llama}/llama-server" ]]; then
+    fetch "${release_from}" "${release_sha}" "${data}/llama.cpp/${release_file}"
+    rm -rf "${llama}.part"
+    mkdir "${llama}.part"
+    tar -xzf "${data}/llama.cpp/${release_file}" -C "${llama}.part" --strip-components=1
+    mv -- "${llama}.part" "${llama}"
+    rm -f "${data}/llama.cpp/${release_file}"
+fi
+install -m 755 "${root}/scripts/lib/warm-up-decision-model.sh" "${llama}/warm-up"
+
+for file in "${unit}.socket" "${unit}-proxy.service" "${unit}.service"; do
+    sed -e "s|@LLAMA_DIR@|${llama}|g" -e "s|@MODEL@|${model}|g" -e "s|@MODEL_NAME@|${name}|g" \
+        -e "s|@SOCKET_PROXYD@|${proxyd}|g" -e "s|@LISTEN@|${listen}|g" \
+        "${root}/scripts/systemd/${file}.in" > "${units}/${file}"
+done
+systemctl --user daemon-reload
+# The socket goes first: a request that arrives in between would start the services again, and a socket
+# whose service runs does not start.
+stop_units
+systemctl --user enable --now "${unit}.socket"
+printf 'installed %s; it listens on %s and starts on the first request\n' "${name}" "${listen}"

@@ -1,6 +1,7 @@
 use serde_json::Value;
 
 pub const CHARS: [usize; 3] = [11_000, 7_500, 5_000];
+pub const SHEET_CHARS: &[usize] = &[24_000, 11_000, 7_500, 5_000];
 const SHORTEST: usize = 80;
 const CUT: &str = " […] ";
 
