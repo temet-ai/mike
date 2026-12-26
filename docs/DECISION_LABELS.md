@@ -160,7 +160,7 @@ curl -s localhost:9989/api/decisions/moves -H 'content-type: application/json' -
 }'
 ```
 
-`to` is `local` or `jev`, and `figures` may be left out. The call changes `local_answers.decides` and writes the move to `decisions.moves`, which the decisions page shows in the opened row of the turn judge. Turning the setting off on the settings page works at once too; the page then says that the move was switched back.
+`to` is `local` or `jev`, and `figures` may be left out. The call writes the move to `decisions.moves` and changes `local_answers.decides`. Call it again with the new figures when another model is installed under a new name. The move is what the decisions page shows in the opened row of the turn judge. Turning the setting off on the settings page works at once too; the page then says that the move was switched back.
 
 The `local_answers` worker (`crates/mike-lessons/src/local_answers/`) looks once a minute for turns of the last 24 hours that Jev judged live, that the operator asked, and that have a next message. It asks the model about the ones it has not answered, oldest first and at most 40 a minute, and stores each answer in `decisions.local_answers`. It sends no request when no turn is waiting, so the model's server can stop when it is idle.
 

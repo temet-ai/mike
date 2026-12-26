@@ -111,9 +111,10 @@ async fn said_by_the_local_model(
     local: Option<&LocalJudge>,
     facts: &TurnFacts<'_>,
 ) -> Option<Said> {
+    let local = local?;
     let state = jev::state::state(facts, true);
     let texts = Texts::of_state(&state).filter(|_| jev::askable(facts))?;
-    local?.corrected(texts).await
+    local.corrected(texts).await
 }
 
 async fn with_the_local_answer(
@@ -134,15 +135,20 @@ async fn with_the_local_answer(
     verdict
 }
 
-fn words_of_code(verdict: &JevVerdict) -> Option<Words> {
-    let local = verdict.local.as_ref()?;
+fn naming_the_local_model(verdict: &JevVerdict, words: Option<Words>) -> Option<Words> {
+    let Some(local) = &verdict.local else {
+        return words;
+    };
+    let words = words.unwrap_or_else(|| Words {
+        rationale: local.composed.summary(),
+        unmet_ask: String::new(),
+    });
     Some(Words {
         rationale: format!(
-            "{}; {} decided whether the turn was corrected",
-            local.composed.summary(),
-            local.model
+            "{} [{} decided whether the turn was corrected]",
+            words.rationale, local.model
         ),
-        unmet_ask: String::new(),
+        ..words
     })
 }
 
@@ -160,7 +166,7 @@ pub async fn judge_v2(
     let facts = facts_of(ctx);
     let (verdict, said) = tokio::join!(
         jev::decide(decider, &facts, shape, threshold),
-        said_by_the_local_model(local, &facts),
+        said_by_the_local_model(local.filter(|_| decider.applies()), &facts),
     );
     let verdict = with_the_local_answer(decider, verdict?, said).await;
     let text = if verdict.composed.uncertain() {
@@ -176,11 +182,11 @@ pub async fn judge_v2(
             }),
             judged.usage,
         ),
-        None => (words_of_code(&verdict), CallUsage::default()),
+        None => (None, CallUsage::default()),
     };
     let input = crate::analysis::judge::input_v2::build_judge_input_v2(ctx, cfg.builder);
     Some(V2Judged {
-        verdict: two_axis_verdict(verdict.live(), words),
+        verdict: two_axis_verdict(verdict.live(), naming_the_local_model(&verdict, words)),
         usage: with_jev_cost(usage, &verdict),
         input,
         model: Some(decider.model().to_owned()),

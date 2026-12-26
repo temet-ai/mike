@@ -102,6 +102,14 @@ impl Breaker {
         }
     }
 
+    pub fn let_go(&self) {
+        self.lock().probing = false;
+    }
+
+    pub fn trial(&self) -> Trial<'_> {
+        Trial { breaker: self }
+    }
+
     pub fn succeeded(&self) {
         let mut s = self.lock();
         if s.open_until.is_some() {
@@ -135,6 +143,16 @@ impl Breaker {
     }
 }
 
+pub struct Trial<'a> {
+    breaker: &'a Breaker,
+}
+
+impl Drop for Trial<'_> {
+    fn drop(&mut self) {
+        self.breaker.let_go();
+    }
+}
+
 pub static SHARED: Breaker = Breaker::linked(Some(DECISIONS));
 
 #[cfg(test)]
@@ -153,6 +171,23 @@ mod tests {
         assert!(matches!(b.gate(t0), Gate::Open { .. }));
         let later = t0 + FIRST_COOLDOWN + Duration::from_millis(1);
         assert_eq!(b.gate(later), Gate::Probe);
+        assert!(matches!(b.gate(later), Gate::Open { .. }));
+    }
+
+    #[test]
+    fn a_trial_that_ends_without_a_verdict_leaves_the_next_caller_a_trial() {
+        let b = Breaker::new();
+        let t0 = Instant::now();
+        for _ in 0..OPEN_AFTER {
+            b.failed(t0);
+        }
+        let later = t0 + FIRST_COOLDOWN + Duration::from_millis(1);
+        assert_eq!(b.gate(later), Gate::Probe);
+        drop(b.trial());
+        assert_eq!(b.gate(later), Gate::Probe);
+        let trial = b.trial();
+        b.failed(later);
+        drop(trial);
         assert!(matches!(b.gate(later), Gate::Open { .. }));
     }
 

@@ -44,13 +44,8 @@ pub struct ShownMove {
 }
 
 pub fn shown(moved: DecisionMove, settings: &LocalAnswerSettings) -> ShownMove {
-    let answers_now = if settings.decides_corrections() {
-        settings.model.as_str()
-    } else {
-        JEV
-    };
     ShownMove {
-        in_force: moved.to_answerer == answers_now,
+        in_force: (moved.to_answerer != JEV) == settings.decides_corrections(),
         moved,
     }
 }

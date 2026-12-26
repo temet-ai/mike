@@ -411,7 +411,10 @@ async fn the_local_model_decides_corrected_and_jev_decides_it_when_no_answer_com
     let local = local_judge(&slow, Duration::from_millis(20));
     let (verdict, _) = judged_beside(&f, unanswered, &jev_corrects, local).await?;
     assert_eq!(verdict.reaction, "corrected");
-    assert_eq!(verdict.corrected_by.as_deref(), Some("typesafe/jev-1.14"));
+    assert_eq!(
+        verdict.corrected_by.as_deref(),
+        Some(crate::settings::meta_decisions::DEFAULT_MODEL)
+    );
     let (composed, said) = kept(&f, unanswered).await?;
     assert_eq!(composed.get("live"), None);
     assert_eq!(said, [] as [bool; 0]);

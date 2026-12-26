@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 
 use crate::llm::decisions::moves::{MoveFigures, NewMove};
 use crate::local_judge::LocalAnswerSettings;
+use crate::local_judge::ask::{may_leave_the_machine, refused_address};
 use crate::parts::PartSettings as _;
 use crate::state::AppState;
 
@@ -35,15 +36,25 @@ fn refuse(status: StatusCode, error: impl Into<String>) -> Refusal {
     (status, Json(json!({ "error": error.into() })))
 }
 
-pub fn fault(request: &MoveRequest, settings: &LocalAnswerSettings) -> Option<&'static str> {
+pub fn fault(
+    request: &MoveRequest,
+    settings: &LocalAnswerSettings,
+    may_leave: bool,
+) -> Option<String> {
+    if request.to == MoveTo::Local
+        && let Some(refused) = refused_address(&settings.url, may_leave)
+    {
+        return Some(refused);
+    }
+    plain_fault(request, settings).map(str::to_owned)
+}
+
+fn plain_fault(request: &MoveRequest, settings: &LocalAnswerSettings) -> Option<&'static str> {
     if request.source.trim().is_empty() {
         return Some("source must not be empty");
     }
     if request.to == MoveTo::Local && settings.machine.trim().is_empty() {
         return Some("local_answers.machine names no machine, so no local model can decide");
-    }
-    if (request.to == MoveTo::Local) == settings.decides_corrections() {
-        return Some("that answerer decides it already");
     }
     request.figures.and_then(|figures| figures.fault())
 }
@@ -60,7 +71,7 @@ pub async fn post_move(
         ));
     };
     let settings = LocalAnswerSettings::in_force(&state.in_force);
-    if let Some(fault) = fault(&request, &settings) {
+    if let Some(fault) = fault(&request, &settings, may_leave_the_machine(&state.in_force)) {
         return Err(refuse(StatusCode::BAD_REQUEST, fault));
     }
     let to_local = request.to == MoveTo::Local;
@@ -69,11 +80,6 @@ pub async fn post_move(
     } else {
         (settings.model.as_str(), JEV)
     };
-    let source = crate::web_base::change_source::change_source_from_headers(&headers);
-    service
-        .set_checked(DECIDES, Value::Bool(to_local), None, &source)
-        .await
-        .map_err(|error| refuse(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
     let new = NewMove {
         point: crate::analysis::judge::jev::POINT,
         part: CORRECTED,
@@ -85,10 +91,15 @@ pub async fn post_move(
     crate::llm::decisions::store(persist)
         .insert_decision_move(&new)
         .await
+        .map_err(|error| refuse(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
+    let source = crate::web_base::change_source::change_source_from_headers(&headers);
+    service
+        .set_checked(DECIDES, Value::Bool(to_local), None, &source)
+        .await
         .map_err(|error| {
             refuse(
                 StatusCode::INTERNAL_SERVER_ERROR,
-                format!("{DECIDES} is now {to_local}, but the move was not recorded: {error}"),
+                format!("the move is recorded, but {DECIDES} was not changed: {error}"),
             )
         })?;
     Ok(Json(
@@ -100,10 +111,9 @@ pub async fn post_move(
 mod tests {
     use super::*;
 
-    fn settings(machine: &str, decides: bool) -> LocalAnswerSettings {
+    fn settings(machine: &str) -> LocalAnswerSettings {
         LocalAnswerSettings {
             machine: machine.to_owned(),
-            decides,
             ..LocalAnswerSettings::of_rows(&Default::default())
         }
     }
@@ -117,17 +127,25 @@ mod tests {
     }
 
     #[test]
-    fn a_move_needs_a_model_a_source_and_another_answerer_than_now() {
-        let (jev_decides, local_decides) = (settings("omit", false), settings("omit", true));
-        assert_eq!(fault(&request(MoveTo::Local), &jev_decides), None);
-        assert_eq!(fault(&request(MoveTo::Jev), &local_decides), None);
-        assert!(fault(&request(MoveTo::Local), &local_decides).is_some());
-        assert!(fault(&request(MoveTo::Jev), &jev_decides).is_some());
-        assert!(fault(&request(MoveTo::Local), &settings(" ", false)).is_some());
+    fn a_move_needs_a_model_that_may_be_asked_and_a_source() {
+        let ready = settings("omit");
+        let fault = |request: &MoveRequest, settings: &LocalAnswerSettings| {
+            super::fault(request, settings, false)
+        };
+        assert_eq!(fault(&request(MoveTo::Local), &ready), None);
+        assert_eq!(fault(&request(MoveTo::Jev), &ready), None);
+        assert!(fault(&request(MoveTo::Local), &settings(" ")).is_some());
+        let far = LocalAnswerSettings {
+            url: "http://omit:11437".to_owned(),
+            ..ready.clone()
+        };
+        assert!(fault(&request(MoveTo::Local), &far).is_some());
+        assert_eq!(super::fault(&request(MoveTo::Local), &far, true), None);
+        assert_eq!(fault(&request(MoveTo::Jev), &far), None);
         let unsourced = MoveRequest {
             source: " ".to_owned(),
             ..request(MoveTo::Local)
         };
-        assert!(fault(&unsourced, &jev_decides).is_some());
+        assert!(fault(&unsourced, &ready).is_some());
     }
 }
