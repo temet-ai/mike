@@ -5,8 +5,10 @@ use axum::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use tokio::sync::{mpsc, oneshot};
+use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
+use super::lanes::{Lanes, Turn};
 use super::read_wait::{Mark, Pending};
 use super::validation::ParsedSend;
 use crate::api::handlers::{PostSessionMessageBody, PostSessionMessageResponse, tail_for_sender};
@@ -24,19 +26,50 @@ pub(super) struct Job {
     pub(super) body: PostSessionMessageBody,
 }
 
+pub(super) struct Progress {
+    mark: Arc<Mark>,
+    turn: Turn,
+    next_starts: CancellationToken,
+}
+
+impl Progress {
+    pub(super) fn turn(&self) -> &Turn {
+        &self.turn
+    }
+
+    pub(super) fn written(&self, waits: bool) {
+        self.mark.release();
+        if waits {
+            self.next_starts.cancel();
+        }
+    }
+}
+
+impl Drop for Progress {
+    fn drop(&mut self) {
+        self.next_starts.cancel();
+    }
+}
+
 struct Queued {
     state: AppState,
     handle: PersistHandle,
     job: Job,
     reply: oneshot::Sender<Result<Response, Response>>,
-    mark: Arc<Mark>,
+    progress: Progress,
 }
 
 #[derive(Default)]
 struct SendWriter {
     queue: OnceLock<mpsc::UnboundedSender<Queued>>,
     pending: Arc<Pending>,
+    lanes: Arc<Lanes>,
 }
+
+pub(crate) fn enter_lane(handle: &PersistHandle, to: uuid::Uuid) -> Turn {
+    handle.memo::<SendWriter>().lanes.enter(to)
+}
+
 pub(super) async fn accept(
     state: &AppState,
     handle: &PersistHandle,
@@ -49,16 +82,20 @@ pub(super) async fn accept(
     let liveness = job.liveness;
     let writer = handle.memo::<SendWriter>();
     let keys = [Some(to), from, job.parsed.thread_id_param];
-    let mark = Mark::new(writer.pending.clone(), keys.into_iter().flatten().collect());
+    let progress = Progress {
+        mark: Mark::new(writer.pending.clone(), keys.into_iter().flatten().collect()),
+        turn: writer.lanes.enter(to),
+        next_starts: CancellationToken::new(),
+    };
     let queued = Queued {
         state: state.clone(),
         handle: handle.clone(),
         job,
         reply,
-        mark,
+        progress,
     };
     if let Err(mpsc::error::SendError(queued)) = queue(state, &writer).send(queued) {
-        return super::deliver_send(state, handle, &queued.job, &|| {}).await;
+        return super::deliver_send(state, handle, &queued.job, &queued.progress).await;
     }
     let budget = Duration::from_millis(state.config().mailbox_send_answer_ms);
     match tokio::time::timeout(budget, answer).await {
@@ -83,6 +120,7 @@ fn queue(state: &AppState, writer: &SendWriter) -> mpsc::UnboundedSender<Queued>
 }
 
 async fn run(mut rx: mpsc::UnboundedReceiver<Queued>, shutdown: CancellationToken) {
+    let mut sends = JoinSet::new();
     loop {
         let next = tokio::select! {
             biased;
@@ -90,14 +128,22 @@ async fn run(mut rx: mpsc::UnboundedReceiver<Queued>, shutdown: CancellationToke
             () = shutdown.cancelled() => None,
         };
         match next {
-            Some(queued) => settle(queued).await,
+            Some(queued) => start(&mut sends, queued).await,
             None => break,
         }
     }
     rx.close();
     while let Ok(queued) = rx.try_recv() {
-        settle(queued).await;
+        start(&mut sends, queued).await;
     }
+    while sends.join_next().await.is_some() {}
+}
+
+async fn start(sends: &mut JoinSet<()>, queued: Queued) {
+    while sends.try_join_next().is_some() {}
+    let next_starts = queued.progress.next_starts.clone();
+    sends.spawn(settle(queued));
+    next_starts.cancelled().await;
 }
 
 async fn settle(queued: Queued) {
@@ -106,13 +152,12 @@ async fn settle(queued: Queued) {
         handle,
         job,
         reply,
-        mark,
+        progress,
     } = queued;
-    let queued = || mark.release();
     let mut reply = Some(reply);
     let mut wait = FIRST_RETRY;
     for attempt in 0..=RETRIES {
-        let result = super::deliver_send(&state, &handle, &job, &queued).await;
+        let result = super::deliver_send(&state, &handle, &job, &progress).await;
         let status = match &result {
             Ok(response) | Err(response) => response.status(),
         };

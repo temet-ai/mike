@@ -169,15 +169,24 @@ pub async fn stop(
             None => false,
         };
         if !remaining {
-            let fresh = finish_stop(persist, &stopped).await?;
-            if fresh.state == DONE {
-                super::status_pane::close(state, &fresh).await;
-                record_close(state, persist, &fresh).await;
-            }
-            report.state = fresh.state;
+            report.state = settle_stop(state, persist, &stopped).await?;
         }
     }
     Ok(report)
+}
+
+async fn settle_stop(
+    state: &BaseState,
+    persist: &PersistHandle,
+    stopped: &FleetRow,
+) -> Result<String, PersistError> {
+    super::decisions::effort::finish(state, persist, stopped).await;
+    let fresh = finish_stop(persist, stopped).await?;
+    if fresh.state == DONE {
+        super::status_pane::close(state, &fresh).await;
+        record_close(state, persist, &fresh).await;
+    }
+    Ok(fresh.state)
 }
 
 async fn record_close(state: &BaseState, persist: &PersistHandle, row: &FleetRow) {

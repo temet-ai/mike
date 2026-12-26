@@ -12,12 +12,13 @@ const INBOX = { inbox: [{ message_uuid: 'older', from_session_uuid: SENDER }, { 
 type Asked = { url: string; method?: string; body?: string }
 
 const MODEL = { kind: 'model' } as const
+const LAYER_OFF = JSON.stringify({ in_reply_to: null, decided_by: 'off', probability: null })
 
 function mikeAnswers(on: On, asked: Asked[], status = 200) {
   on('session.id', async () => ({ value: SELF }))
   on('http.fetch', async ($, e) => {
     asked.push({ url: e.url, method: e.init?.method, body: e.init?.body as string | undefined })
-    const text = e.url.endsWith('/messages') ? JSON.stringify(INBOX) : '{"message":{}}'
+    const text = e.url.endsWith('/messages') ? JSON.stringify(INBOX) : e.url.endsWith('/reply-link') ? LAYER_OFF : '{"message":{}}'
     return { value: { status: e.url.endsWith('/messages') ? 200 : status, ok: e.url.endsWith('/messages') || status < 400, headers: {}, text } }
   })
 }
@@ -157,7 +158,9 @@ test('a reply to the from_name of mail that was never parsed still goes through 
       ? JSON.stringify({ roster: [{ session_id: SENDER, name: 'c4-s' }] })
       : e.url.endsWith('/messages')
         ? JSON.stringify({ inbox: [{ message_uuid: 'unthreaded-1', from_session_uuid: SENDER }] })
-        : '{"message":{}}'
+        : e.url.endsWith('/reply-link')
+          ? LAYER_OFF
+          : '{"message":{}}'
     return { value: { status: 200, ok: true, headers: {}, text } }
   })
   let reachedNative = false
@@ -201,7 +204,9 @@ test('a reply by name works when the sender is in another project: the name come
         ? JSON.stringify({ name: 'c4-s3', role: null })
         : e.url.endsWith('/messages')
           ? JSON.stringify({ inbox: [{ message_uuid: 'mail-1', from_session_uuid: SENDER, queued_at: '2026-10-08T07:49:00Z' }], outbox: [] })
-          : '{"message":{}}'
+          : e.url.endsWith('/reply-link')
+            ? LAYER_OFF
+            : '{"message":{}}'
     return { value: { status: 200, ok: true, headers: {}, text } }
   })
   let reachedNative = false
@@ -226,12 +231,13 @@ test('counterparts are the other sessions in the inbox and outbox, newest first,
   expect(list.map(c => c.id)).toEqual(['b', 'a'])
 })
 
-function linkAnswers(on: On, asked: Asked[], link: string) {
+function linkAnswers(on: On, asked: Asked[], link: string, status = 200) {
   on('session.id', async () => ({ value: SELF }))
   on('http.fetch', async ($, e) => {
     asked.push({ url: e.url, method: e.init?.method, body: e.init?.body as string | undefined })
-    const text = e.url.endsWith('/messages') ? JSON.stringify(INBOX) : e.url.endsWith('/reply-link') ? link : '{"message":{}}'
-    return { value: { status: 200, ok: true, headers: {}, text } }
+    const isLink = e.url.endsWith('/reply-link')
+    const text = e.url.endsWith('/messages') ? JSON.stringify(INBOX) : isLink ? link : '{"message":{}}'
+    return { value: { status: isLink ? status : 200, ok: !isLink || status < 400, headers: {}, text } }
   })
 }
 
@@ -261,10 +267,29 @@ test('when Jev says the reply answers none of them, the message goes without in_
 
 test('when the decisions layer is off, the reply links to the newest message as before', async ($, on) => {
   const asked: Asked[] = []
-  linkAnswers(on, asked, JSON.stringify({ in_reply_to: null, decided_by: 'off', probability: null }))
+  linkAnswers(on, asked, LAYER_OFF)
   on('session.receive', async ($, e) => ({ text: e.text }))
   await $.session.receive({ origin: { kind: 'peer' }, text: MAIL })
   await $.session.send({ to: ADDRESS, text: 'ok', origin: MODEL })
   const post = asked.find(a => a.method === 'POST' && a.url.endsWith('/message'))
   expect(JSON.parse(post?.body ?? '{}')).toEqual({ message: 'ok', from_session_id: SELF, in_reply_to: 'm-1' })
 })
+
+const NO_ANSWER: [string, string, number][] = [
+  ['the model did not answer', JSON.stringify({ in_reply_to: null, decided_by: 'unanswered', probability: null }), 200],
+  ['the route failed', 'timed out', 504],
+  ['the answer cannot be read', 'not json', 200],
+]
+
+for (const [why, link, status] of NO_ANSWER) {
+  test(`when ${why}, the message goes without in_reply_to`, async ($, on) => {
+    const asked: Asked[] = []
+    linkAnswers(on, asked, link, status)
+    on('session.receive', async ($, e) => ({ text: e.text }))
+    await $.session.receive({ origin: { kind: 'peer' }, text: MAIL })
+    const sent = await $.session.send({ to: ADDRESS, text: 'ok', origin: MODEL })
+    expect(sent.isDelivered).toBe(true)
+    const post = asked.find(a => a.method === 'POST' && a.url.endsWith('/message'))
+    expect(JSON.parse(post?.body ?? '{}')).toEqual({ message: 'ok', from_session_id: SELF })
+  })
+}

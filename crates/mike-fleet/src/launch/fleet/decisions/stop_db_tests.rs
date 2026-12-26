@@ -31,7 +31,7 @@ fn answers(claims: f64, waiting: f64, unanswered: f64) -> Value {
     })
 }
 
-async fn stub(status: u16, body: Value) -> MockServer {
+pub(super) async fn stub(status: u16, body: Value) -> MockServer {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/alpha/decisions"))
@@ -41,7 +41,7 @@ async fn stub(status: u16, body: Value) -> MockServer {
     server
 }
 
-fn layer(
+pub(super) fn layer(
     server: &MockServer,
     fx: &DecisionsFixture,
     on: bool,
@@ -63,7 +63,7 @@ fn layer(
     Ok((decisions, toggles))
 }
 
-fn facts(uncommitted: usize) -> StopFacts {
+pub(super) fn facts(uncommitted: usize) -> StopFacts {
     StopFacts {
         seat: "worker-T1".into(),
         task: "T1".into(),
@@ -83,7 +83,7 @@ fn facts(uncommitted: usize) -> StopFacts {
     }
 }
 
-fn said_done() -> StopRequest {
+pub(super) fn said_done() -> StopRequest {
     StopRequest {
         final_message: Some("T1 is finished and reported.".into()),
         stop_hook_active: false,
@@ -91,7 +91,7 @@ fn said_done() -> StopRequest {
     }
 }
 
-async fn decide(
+pub(super) async fn decide(
     decisions: &FleetDecisions,
     mode: Mode,
     (facts, request): (StopFacts, StopRequest),
@@ -147,22 +147,6 @@ async fn answer_flipping_the_toggle_changes_the_next_stop_with_no_restart() -> a
         decide(&decisions, Mode::On, (facts(0), said_done()), &fx).await,
         Decision::PushBack
     );
-    fx.finish().await
-}
-
-#[tokio::test]
-async fn answer_a_failing_client_is_the_off_path_and_never_a_let_through() -> anyhow::Result<()> {
-    let Some(fx) = DecisionsFixture::boot(json!({})).await? else {
-        return Ok(());
-    };
-    for server in [
-        stub(500, json!({})).await,
-        stub(200, json!({"answers": 3})).await,
-    ] {
-        let (decisions, _) = layer(&server, &fx, true)?;
-        let got = decide(&decisions, Mode::On, (facts(0), said_done()), &fx).await;
-        assert_eq!(got, Decision::Off);
-    }
     fx.finish().await
 }
 

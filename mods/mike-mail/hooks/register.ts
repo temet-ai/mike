@@ -145,34 +145,31 @@ async function inboxFrom($: EngineInterface, self: string, sender: string): Prom
 
 type LinkAnswer = { in_reply_to?: string | null; decided_by?: string }
 
-export async function linkedReply(
+async function linkedReply(
   $: EngineInterface,
   self: string,
   sender: string,
   reply: string,
   candidates: string[],
-): Promise<string | null | undefined> {
-  if (candidates.length === 0) return undefined
+): Promise<LinkAnswer> {
   try {
     const res = await $.http.fetch(`${INSPECT}/api/sessions/${self}/mail/reply-link`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ sender, reply, candidates: candidates.slice(-REPLY_CANDIDATES) }),
     })
-    if (!res.ok) return undefined
-    const answer = JSON.parse(res.text) as LinkAnswer
-    if (answer.decided_by !== 'jev') return undefined
-    return answer.in_reply_to ?? null
+    return res.ok ? ((JSON.parse(res.text) as LinkAnswer | null) ?? {}) : {}
   } catch {
-    return undefined
+    return {}
   }
 }
 
 async function replyTarget($: EngineInterface, self: string, sender: string, reply: string): Promise<string | undefined> {
   const candidates = await inboxFrom($, self, sender)
-  const linked = await linkedReply($, self, sender, reply, candidates)
-  if (linked === undefined) return candidates.at(-1)
-  return linked ?? undefined
+  if (candidates.length === 0) return undefined
+  const answer = await linkedReply($, self, sender, reply, candidates)
+  if (answer.decided_by === 'off') return candidates.at(-1)
+  return answer.in_reply_to ?? undefined
 }
 
 async function sendThroughMike($: EngineInterface, e: SessionSendInput, to: string): Promise<string | null> {

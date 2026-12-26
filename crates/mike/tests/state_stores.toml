@@ -1227,10 +1227,10 @@ kind = "local"
 reason = "compiled regex constant"
 
 [[store]]
-file = "crates/mike-fleet/src/launch/fleet/decisions/effort.rs"
-name = "LAST_LABELLED"
+file = "crates/mike-fleet/src/launch/fleet/decisions/effort_queue.rs"
+name = "QUEUES"
 kind = "local"
-reason = "fleet registry: last effort label per seat"
+reason = "effort labels per run: when the next call is due and how often each step went unanswered; after a restart a step is tried again"
 
 [[store]]
 file = "crates/mike-fleet/src/launch/fleet/decisions/stop.rs"

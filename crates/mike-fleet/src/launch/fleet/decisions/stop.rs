@@ -24,6 +24,10 @@ pub const UNANSWERED_ABOVE: f64 = 0.6;
 const MESSAGE_HEAD_BYTES: usize = 600;
 const MESSAGE_TAIL_BYTES: usize = 900;
 
+const UNANSWERED_ONCE: &str = "the stop check got no answer, so this stop is sent back once. If work is left, go on with it. If the task is done, or you wait for something or are blocked, say which and stop again";
+const UNANSWERED_AGAIN: &str =
+    "the stop check got no answer and the seat was already sent back once";
+
 const CLAIMS_DONE: &str = "final_message_claims_done";
 const WAITING: &str = "waiting_on_something_running";
 const UNANSWERED: &str = "question_to_coordinator_unanswered";
@@ -166,9 +170,18 @@ pub fn questions(with_message: bool) -> BTreeMap<String, Question> {
     asked
 }
 
+fn without_an_answer(request: &StopRequest) -> (Decision, String, f64) {
+    let (decision, reason) = if request.stop_hook_active {
+        (Decision::LetThrough, UNANSWERED_AGAIN)
+    } else {
+        (Decision::PushBack, UNANSWERED_ONCE)
+    };
+    (decision, reason.to_owned(), 1.0)
+}
+
 pub fn compose(asked: &Asked, request: &StopRequest) -> (Decision, String, f64) {
     if asked.failed() {
-        return (Decision::Off, "Jev did not answer".to_owned(), 1.0);
+        return without_an_answer(request);
     }
     let claims = asked.noul(CLAIMS_DONE).unwrap_or(0.0);
     let waiting = asked.noul(WAITING).unwrap_or(0.0);
@@ -288,12 +301,14 @@ pub async fn judge(
         return (Decision::Off, "the stop check is in shadow mode".to_owned());
     }
     let applied = match decision {
+        _ if asked.failed() => "none",
         Decision::PushBack => "pushed_back",
         Decision::LetThrough => "let_through",
         Decision::Off => "none",
     };
     decider.mark(&asked, asked.composed(verdict), applied).await;
     if decision == Decision::PushBack
+        && !asked.failed()
         && let Some(record) = asked.record_id
     {
         PUSHED.insert(session, (record, Utc::now()));
@@ -339,3 +354,7 @@ mod tests;
 #[cfg(test)]
 #[path = "stop_db_tests.rs"]
 mod db_tests;
+
+#[cfg(test)]
+#[path = "stop_unanswered_db_tests.rs"]
+mod unanswered_db_tests;

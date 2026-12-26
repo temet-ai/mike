@@ -5,13 +5,17 @@ use crate::store::persistence::proxy_repo::ProxyPersist as _;
 
 mod audit;
 mod hold;
+mod lanes;
 mod legacy_send;
 mod read_wait;
 mod threaded_send;
 mod validation;
 mod writer;
 
+pub(crate) use hold::{Hold, Letter};
+pub(crate) use lanes::Turn;
 pub(crate) use read_wait::reads_after_sends;
+pub(crate) use writer::enter_lane;
 
 use audit::record_failed_send;
 use validation::validate_send_request;
@@ -22,7 +26,7 @@ struct SendContext<'a> {
     message_uuid: uuid::Uuid,
     liveness: Option<crate::workspace::Liveness>,
     body: &'a PostSessionMessageBody,
-    queued: &'a (dyn Fn() + Send + Sync),
+    progress: &'a writer::Progress,
 }
 
 pub(crate) async fn post_session_message(
@@ -94,7 +98,7 @@ async fn deliver_send(
     state: &AppState,
     handle: &crate::store::persistence::PersistHandle,
     job: &writer::Job,
-    queued: &(dyn Fn() + Send + Sync),
+    progress: &writer::Progress,
 ) -> Result<Response, Response> {
     let writer::Job {
         to_session_uuid,
@@ -110,7 +114,7 @@ async fn deliver_send(
         message_uuid: *message_uuid,
         liveness,
         body,
-        queued,
+        progress,
     };
 
     let facts = mail_facts(&ctx);

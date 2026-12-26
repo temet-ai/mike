@@ -105,9 +105,11 @@ fn compose_none_of_the_three_pushes_back_once() {
 }
 
 #[test]
-fn compose_a_failed_call_is_the_off_path() {
-    let (decision, _, _) = compose(&Asked::failed_with("timeout"), &first_stop());
-    assert_eq!(decision, Decision::Off);
+fn compose_a_failed_call_sends_the_stop_back_once_and_lets_the_second_through() {
+    let (first, reason, _) = compose(&Asked::failed_with("timeout"), &first_stop());
+    let (second, _, _) = compose(&Asked::failed_with("timeout"), &second_stop());
+    assert_eq!((first, second), (Decision::PushBack, Decision::LetThrough));
+    assert!(reason.contains("say which and stop again"), "{reason}");
 }
 
 #[test]

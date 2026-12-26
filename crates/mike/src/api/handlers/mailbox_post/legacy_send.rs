@@ -11,7 +11,7 @@ use crate::state::AppState;
 use crate::store::persistence::mailbox::ThreadedMessageInsert;
 use crate::store::persistence::{PersistError, PersistHandle};
 
-use super::hold::{Hold, hold_candidate_for, settle_hold};
+use super::hold::{Hold, Letter};
 use super::{SendContext, record_failed_send};
 
 pub(super) async fn send(
@@ -19,11 +19,12 @@ pub(super) async fn send(
     state: &AppState,
     ctx: SendContext<'_>,
 ) -> Result<Response, Response> {
-    let hold = hold_candidate_for(handle, state, &ctx, None).await;
-    match insert(handle, &ctx, Hold::provisional(hold.as_ref())).await {
+    let letter = Letter::of_send(handle, &ctx, None).await;
+    let hold = Hold::of(&state.base, letter, ctx.progress.turn()).await;
+    match insert(handle, &ctx, hold.inserts_held()).await {
         Ok(Some((from_session_uuid, queued_at))) => {
-            (ctx.queued)();
-            let held = settle_hold(handle, &ctx, hold).await;
+            ctx.progress.written(hold.waits());
+            let held = hold.settle(handle, ctx.progress.turn()).await;
             Ok(queued_response(handle, state, &ctx, (from_session_uuid, queued_at), held).await)
         }
         Ok(None) => Err(unqueued(handle, &ctx).await),

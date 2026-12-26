@@ -14,7 +14,7 @@ import type {
 import type { FleetMessage, FleetPanel, FleetThread, Link } from "../types";
 import { INK, fleetStateColour, roleColour } from "./ink";
 import { isControlSeat, ownGoal } from "./goal";
-import { askStopCheck, probeStopCheck } from "./stop-check";
+import { STOP_UNREACHABLE, askStopCheck, probeStopCheck } from "./stop-check";
 import { countGoalContinuation, freshGoalBudget, goalBudgetKey, goalBudgetStopReason, readGoalBudget, renewsGoalBudget, reportGoalPause } from "./goal-budget";
 import { drawNeed, drawPanel } from "./panel";
 import { headWidth } from "./head";
@@ -607,6 +607,7 @@ let session = "";
 // it starts from a fleet definition; a session without it was not started as
 // a seat, never becomes one, and gets no timer, request or UI.
 let seatRun: string | null = null;
+let isStopChecked = false;
 const goalNames = new Map<string, string>();
 let inFlight: Promise<void> | null = null;
 
@@ -1279,7 +1280,8 @@ async function armGoal($: EngineInterface): Promise<void> {
   }
   const goal = ownGoal(panel, session);
   if (goal === null) return;
-  if (panel !== null && (await probeStopCheck($, INSPECT, panel.fleet, session))) {
+  isStopChecked = panel !== null && (await probeStopCheck($, INSPECT, panel.fleet, session));
+  if (isStopChecked) {
     if ((await read($, goalArmed)) !== null && !(await read($, goalCleared))) {
       await $.command.run({ command: "goal", args: "clear" });
       await update($, goalCleared, () => true);
@@ -1313,9 +1315,12 @@ export const register: Register = (on) => {
     const panel = (await read($, fleetStatus)).panel;
     if (panel !== null && panel.isOwn && !isControlSeat(panel, session)) {
       const said = (e as unknown as { last_assistant_message?: string }).last_assistant_message;
-      const verdict = await askStopCheck($, INSPECT, panel.fleet, session, said, e.stop_hook_active === true);
-      if (verdict !== null) {
-        return verdict.decision === "push_back" ? { block: verdict.reason } : next(e);
+      const answer = await askStopCheck($, INSPECT, panel.fleet, session, said, e.stop_hook_active === true);
+      if (typeof answer !== "string") {
+        return answer.decision === "push_back" ? { block: answer.reason } : next(e);
+      }
+      if (answer === "unreachable" && isStopChecked) {
+        return e.stop_hook_active ? next(e) : { block: STOP_UNREACHABLE };
       }
     }
     const goal = ownGoal(panel, session);
