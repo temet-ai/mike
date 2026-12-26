@@ -128,6 +128,51 @@ fn a_step_answer_is_found_only_for_its_own_step_prompt_revision_and_context() {
 }
 
 #[test]
+fn a_drawn_lesson_goes_out_with_the_request_that_drew_it_and_with_no_other() {
+    let snapshot = two_lessons();
+    let near: Vec<Placed<'_>> = snapshot.for_project(Some(1)).iter().map(placed).collect();
+    let (step, earlier) = (edited("a.rs"), PromptContext::default());
+    let at = AtStep {
+        session: "step-drawn-once",
+        prompt: "fix it",
+        earlier: &earlier,
+        step: &step,
+        let_through: Share::default(),
+    };
+    let attempt = Uuid::new_v4();
+    let answered = |placed: &Placed<'_>, decision, assignment| Answered {
+        lesson_id: placed.lesson.id,
+        decision,
+        chance: None,
+        assignment,
+        entered: None,
+    };
+    let mut drawn = answered(&near[0], Decided::Held, None);
+    drawn.enter(
+        Entered {
+            lesson_id: near[0].lesson.id,
+            chance: 0.5,
+            drawn: true,
+        },
+        Some(attempt),
+    );
+    let about_the_step = answered(&near[1], Decided::Sent, Some(natural(attempt)));
+    assert_eq!(drawn.decision, Decided::Sent);
+    remember(&at, 3, (&near, &[drawn, about_the_step]));
+
+    let for_the_same_question = |placed: &Placed<'_>| {
+        let question = at.question_about(placed.lesson);
+        decided::at_step(at.session, 3, placed.lesson.id, &question)
+            .map(|found| (found.decision, found.assignment))
+    };
+    assert_eq!(for_the_same_question(&near[0]), Some((Decided::Held, None)));
+    assert_eq!(
+        for_the_same_question(&near[1]),
+        Some((Decided::Sent, Some(natural(attempt))))
+    );
+}
+
+#[test]
 fn what_a_step_was_is_given_as_facts_of_its_own_beside_the_prompt() {
     let snapshot = LessonSnapshot::from_pairs([(
         1,

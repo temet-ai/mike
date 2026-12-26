@@ -173,6 +173,14 @@ impl Answered {
         self.entered.is_some_and(|entered| entered.drawn)
     }
 
+    fn for_other_requests(&self) -> (Decided, Option<Assignment>) {
+        if self.is_drawn() {
+            (Decided::Held, None)
+        } else {
+            (self.decision, self.assignment)
+        }
+    }
+
     fn action(&self) -> &'static str {
         match self.decision {
             Decided::Sent => "sent",
@@ -258,12 +266,15 @@ fn held(sorted: &[Answered], fresh: &[Placed<'_>]) -> Vec<Held> {
 }
 
 fn remember(at: &AtStep<'_>, context_id: i64, (asked, answered): (&[Placed<'_>], &[Answered])) {
-    let decisions = asked.iter().zip(answered).map(|(placed, one)| Remembered {
-        lesson_id: one.lesson_id,
-        decision: one.decision,
-        asked: Some(at.question_about(placed.lesson)),
-        assignment: one.assignment,
-        near: None,
+    let decisions = asked.iter().zip(answered).map(|(placed, one)| {
+        let (decision, assignment) = one.for_other_requests();
+        Remembered {
+            lesson_id: one.lesson_id,
+            decision,
+            asked: Some(at.question_about(placed.lesson)),
+            assignment,
+            near: None,
+        }
     });
     decided::remember_at_step(at.session, context_id, decisions);
 }
