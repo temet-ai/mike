@@ -1,5 +1,6 @@
 use crate::parts::{PartSettings, SettingReader};
 use crate::settings::SettingApplies;
+use crate::settings::meta_decisions::{BUILT_IN_CORRECTIONS, LOCAL_CORRECTIONS_KEY};
 
 const NAME_CHARS: usize = 200;
 
@@ -9,6 +10,7 @@ pub struct LocalAnswerSettings {
     pub url: String,
     pub model: String,
     pub decides: bool,
+    pub corrections: String,
 }
 
 impl LocalAnswerSettings {
@@ -23,6 +25,9 @@ impl PartSettings for LocalAnswerSettings {
 
     fn read(from: &mut SettingReader<'_>) -> Self {
         Self {
+            corrections: from
+                .text_declared_elsewhere(LOCAL_CORRECTIONS_KEY)
+                .unwrap_or_else(|| BUILT_IN_CORRECTIONS.to_owned()),
             machine: from.string(
                 "local_answers.machine",
                 "",
@@ -39,7 +44,7 @@ impl PartSettings for LocalAnswerSettings {
             ),
             model: from.string(
                 "local_answers.model",
-                "qwen3-4b-turn-judge-1",
+                "qwen3-4b-decisions-2",
                 NAME_CHARS,
                 "Name of the local model",
                 "The name its server gives the model, stored with each answer. While the server gives another name, no answer is stored. A new name has the turns of the last day answered again.",

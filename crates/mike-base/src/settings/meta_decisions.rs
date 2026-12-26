@@ -23,7 +23,7 @@ pub const BUILT_IN_CORRECTIONS: &str = "built-in";
 pub const LOCAL_URL_KEY: &str = "local_answers.url";
 pub const DEFAULT_LOCAL_URL: &str = "http://127.0.0.1:11437";
 pub const LOCAL_MODEL_KEY: &str = "local_answers.model";
-pub const DEFAULT_LOCAL_MODEL: &str = "qwen3-4b-turn-judge-1";
+pub const DEFAULT_LOCAL_MODEL: &str = "qwen3-4b-decisions-2";
 
 pub struct PointSetting {
     pub point: &'static str,

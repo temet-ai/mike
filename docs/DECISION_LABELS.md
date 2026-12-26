@@ -174,7 +174,8 @@ The `local_answers` worker (`crates/mike-lessons/src/local_answers/`) looks once
 | `local_answers.machine` | empty | The name of the machine that runs the model, as `mike machine list` gives it. Only the mike on that machine asks. Empty turns it off |
 | `local_answers.url` | `http://127.0.0.1:11437` | Where the server listens. An address on another machine is refused unless `semantic.allow_remote_embedding` is on, because the text of the turn is sent to it |
 | `local_answers.decides` | off | On, the local model decides whether a turn was corrected. It needs `local_answers.machine` |
-| `local_answers.model` | `qwen3-4b-turn-judge-1` | The name stored with each answer. It must be the name the server gives its model, which is the `<name>` of the install script |
+| `local_answers.model` | `qwen3-4b-decisions-2` | The name stored with each answer. It must be the name the server gives its model, which is the `<name>` of the install script |
+| `local_answers.corrections` | `built-in` | How this model's probabilities are read, per point and question, as JSON. The built-in ones belong to `qwen3-4b-decisions-2`. Set it together with the name of another model |
 
 A changed setting counts from the worker's next minute, even while it waits after a failure. The prompt in `prompt.rs` is the exact text the model was tuned on, so changing a word of it needs a new model.
 

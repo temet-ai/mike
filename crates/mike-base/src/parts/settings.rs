@@ -45,6 +45,10 @@ impl<'a> SettingReader<'a> {
         }
     }
 
+    pub fn text_declared_elsewhere(&self, key: &str) -> Option<String> {
+        self.rows.get(key)?.as_str().map(str::to_owned)
+    }
+
     pub fn bool(
         &mut self,
         key: &'static str,

@@ -1,31 +1,48 @@
 {
   "correction_classifier": {
     "corrects_prior_turn": {
-      "a": -0.301,
-      "b": 0.6532
+      "a": 0.9079,
+      "b": 0.7283
+    },
+    "interjection_kind": {
+      "b": 0.961,
+      "options": {
+        "progress": -1.034,
+        "frustration": -0.5134,
+        "instruction": -0.8771,
+        "clarification": -1.5927,
+        "push_to_finish": 0.2882,
+        "stage_correction": 0.0
+      }
     }
   },
   "lesson_supply": {
     "lesson_*": {
-      "a": -1.2514,
-      "b": 0.6628
+      "a": 0.8027,
+      "b": 0.5663
     },
     "situation_*": {
-      "a": -1.0055,
-      "b": 0.7066
+      "a": 0.5087,
+      "b": 0.5603
     }
   },
   "project_merge": {
     "same": {
-      "a": 1.9103,
-      "b": 2.2476
+      "a": 4.0131,
+      "b": 1.8932
     }
   },
   "recall_topic": {
     "typed_*": {
-      "a": -4.4213,
-      "b": 0.8074,
+      "a": -3.8735,
+      "b": 1.1143,
       "against": "none"
+    }
+  },
+  "turn_judge": {
+    "corrected": {
+      "a": -0.8639,
+      "b": 0.8917
     }
   }
 }
