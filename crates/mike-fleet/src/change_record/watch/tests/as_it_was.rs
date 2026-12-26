@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use chrono::{Duration as Span, Utc};
+use chrono::{DateTime, Duration as Span, Utc};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
@@ -233,14 +233,13 @@ async fn a_change_no_look_reached_counts_its_sessions_where_they_were_then() -> 
     scene.finish().await
 }
 
-#[tokio::test]
-async fn the_seat_that_owned_the_file_at_the_first_look_stays_its_author_after_a_restart()
--> anyhow::Result<()> {
-    let Some(fx) = DecisionsFixture::boot(json!({})).await? else {
-        return Ok(());
-    };
-    let root = "/tmp/decisions-test";
-    let at = Utc::now() - Span::minutes(5);
+const SEATED: &str = "/tmp/decisions-test";
+const OWNED: &str = "src/parser/a.rs";
+
+async fn both_seats_run_a_command(
+    fx: &DecisionsFixture,
+    at: DateTime<Utc>,
+) -> anyhow::Result<(i64, i64)> {
     let pool = fx.handle.pool();
     let placed: Vec<(i64, i64)> = sqlx::query_as(
         "WITH placed AS (
@@ -250,10 +249,10 @@ async fn the_seat_that_owned_the_file_at_the_first_look_stays_its_author_after_a
     )
     .bind(fx.worker)
     .bind(fx.peer)
-    .bind(root)
+    .bind(SEATED)
     .fetch_all(pool)
     .await?;
-    let [(owner, project_id), _] = placed[..] else {
+    let [owner, _] = placed[..] else {
         anyhow::bail!("two seats expected, not {placed:?}");
     };
     for (session_id, project) in placed {
@@ -268,77 +267,84 @@ async fn the_seat_that_owned_the_file_at_the_first_look_stays_its_author_after_a
         };
         tool_use_with_input(pool, &bash, &json!({"command": "make fmt"})).await?;
     }
+    Ok(owner)
+}
+
+async fn owned_file_changed(
+    fx: &DecisionsFixture,
+    project_id: i64,
+    at: DateTime<Utc>,
+) -> anyhow::Result<Burst> {
     let moment = Moment {
         windows: Windows::of_files(at, Span::seconds(2), Span::seconds(30)),
         placed: Placed::default(),
         machine: fx.handle.host_machine(),
     };
-    let change = NewChangeEvent {
+    let event = NewChangeEvent {
         project_id,
-        checkout: root.to_owned(),
+        checkout: SEATED.to_owned(),
         at,
         kind: ChangeKind::ShellChange,
         session_id: None,
         run_id: None,
         task: None,
-        paths: vec!["src/parser/a.rs".to_owned()],
-        subject: "modified src/parser/a.rs".to_owned(),
+        paths: vec![OWNED.to_owned()],
+        subject: format!("modified {OWNED}"),
         detail: json!({"author": "pending", "naming": moment.naming()}),
         before_sha: None,
         after_sha: None,
     };
-    let fleet = fx.handle.fleet();
-    let ids = fleet.insert_change_events(&[change]).await?;
-    let changed = Changed::File {
-        path: "src/parser/a.rs".to_owned(),
-        before_sha: None,
-        after_sha: None,
-    };
-    let burst = moment.burst(vec![Unnamed {
+    let ids = fx.handle.fleet().insert_change_events(&[event]).await?;
+    Ok(moment.burst(vec![Unnamed {
         id: ids[0],
-        change: changed,
+        change: Changed::File {
+            path: OWNED.to_owned(),
+            before_sha: None,
+            after_sha: None,
+        },
         marked: None,
         owner: None,
-    }]);
-    let stored = || async {
-        let query = ChangeQuery::everything_after(root, 0, 10);
-        let all = fx.handle.fleet().change_events_after(&query).await?;
-        anyhow::Ok((all[0].session_id, all[0].detail.clone()))
-    };
-    let run_until = |namer: Namer, stats: Arc<WatchStats>| async move {
-        let stopped = CancellationToken::new();
-        let naming = tokio::spawn(namer.run(stopped.clone()));
-        while stats.authors_named.load(Ordering::Acquire) == 0 {
-            anyhow::ensure!(!naming.is_finished(), "the naming task ended");
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-        stopped.cancel();
-        naming.await?;
-        anyhow::Ok(())
-    };
-    let namer = |bursts| {
-        let stats = Arc::new(WatchStats::default());
-        let delay = Duration::from_millis(100);
-        let handle = fx.handle.clone();
-        (
-            Namer::new(handle, root, nobody(), stats.clone(), delay, bursts),
-            stats,
-        )
-    };
-    let (send, bursts) = mpsc::unbounded_channel();
-    send.send(burst)?;
-    let (first, stats) = namer(bursts);
-    run_until(first, stats).await?;
-    let (session, detail) = stored().await?;
-    assert_eq!(session, Some(owner));
-    assert_eq!(detail["naming"]["owner"], owner);
+    }]))
+}
 
-    let (_send, bursts) = mpsc::unbounded_channel();
-    let (mut restarted, stats) = namer(bursts);
-    restarted.take_up_unfinished(Duration::from_secs(30)).await;
-    run_until(restarted, stats).await?;
-    let (session, _) = stored().await?;
-    assert_eq!(session, Some(owner));
+async fn one_look(fx: &DecisionsFixture, burst: Option<Burst>) -> anyhow::Result<ChangeEvent> {
+    let stats = Arc::new(WatchStats::default());
+    let (send, bursts) = mpsc::unbounded_channel();
+    let delay = Duration::from_millis(100);
+    let handle = fx.handle.clone();
+    let mut namer = Namer::new(handle, SEATED, nobody(), stats.clone(), delay, bursts);
+    match burst {
+        Some(burst) => send.send(burst)?,
+        None => namer.take_up_unfinished(Duration::from_secs(30)).await,
+    }
+    let stopped = CancellationToken::new();
+    let naming = tokio::spawn(namer.run(stopped.clone()));
+    while stats.authors_named.load(Ordering::Acquire) == 0 {
+        anyhow::ensure!(!naming.is_finished(), "the naming task ended");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    stopped.cancel();
+    naming.await?;
+    let query = ChangeQuery::everything_after(SEATED, 0, 10);
+    let mut all = fx.handle.fleet().change_events_after(&query).await?;
+    anyhow::ensure!(all.len() == 1, "one change expected: {all:?}");
+    Ok(all.remove(0))
+}
+
+#[tokio::test]
+async fn the_seat_that_owned_the_file_at_the_first_look_stays_its_author_after_a_restart()
+-> anyhow::Result<()> {
+    let Some(fx) = DecisionsFixture::boot(json!({})).await? else {
+        return Ok(());
+    };
+    let at = Utc::now() - Span::minutes(5);
+    let (owner, project_id) = both_seats_run_a_command(&fx, at).await?;
+    let burst = owned_file_changed(&fx, project_id, at).await?;
+    let first = one_look(&fx, Some(burst)).await?;
+    assert_eq!(first.session_id, Some(owner));
+    assert_eq!(first.detail["naming"]["owner"], owner);
+    let restarted = one_look(&fx, None).await?;
+    assert_eq!(restarted.session_id, Some(owner));
     fx.finish().await
 }
 
