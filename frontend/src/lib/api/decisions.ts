@@ -35,7 +35,7 @@ export interface PointScore {
 }
 
 export type LabelWriter =
-	'operator' | 'git' | 'session' | 'code' | 'claude' | 'jev' | 'mixed' | 'unknown';
+	'operator' | 'git' | 'session' | 'code' | 'claude' | 'jev' | 'our_model' | 'mixed' | 'unknown';
 
 /** What one answerer did at a point in one week. `week` is the Monday, as a plain date. */
 export interface AnswererWeek {

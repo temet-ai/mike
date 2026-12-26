@@ -53,7 +53,7 @@ export const FEATURE_COPY: Record<string, FeatureCopy> = {
 	mod_lesson_delivery: {
 		label: 'Lessons delivered by the mike mod',
 		description:
-			'The mike mod adds the lessons that fit a prompt once, tagged with their numbers, and mike stops adding lessons to that session.',
+			'The mike mod adds the lessons that fit a prompt once, tagged with their numbers, and mike stops adding lessons to that session. For a Codex session, mike adds them itself.',
 		find: 'lessons hook context transcript mod tether prompt submit'
 	},
 	repeated_notices: {

@@ -20,14 +20,14 @@ fn answered(p: f64) -> Asked {
 
 #[test]
 fn compose_at_or_above_the_correction_edge_is_a_correction() {
-    assert_eq!(compose(&answered(0.7)).map(|c| c.kind), Some("correction"));
+    assert_eq!(compose(&answered(0.5)).map(|c| c.kind), Some("correction"));
     assert_eq!(compose(&answered(0.95)).map(|c| c.kind), Some("correction"));
 }
 
 #[test]
 fn compose_at_or_below_the_clarification_edge_is_a_clarification() {
     assert_eq!(
-        compose(&answered(0.3)).map(|c| c.kind),
+        compose(&answered(0.2)).map(|c| c.kind),
         Some("clarification")
     );
     assert_eq!(
@@ -38,7 +38,7 @@ fn compose_at_or_below_the_clarification_edge_is_a_clarification() {
 
 #[test]
 fn compose_between_the_edges_records_no_kind_so_the_keyword_kind_stands() {
-    for p in [0.31, 0.5, 0.55, 0.62, 0.69] {
+    for p in [0.21, 0.3, 0.4, 0.49] {
         assert!(compose(&answered(p)).is_none(), "{p}");
     }
 }
@@ -164,12 +164,12 @@ fn reading_of_every_offered_kind_keeps_its_code_and_probability() {
 
 #[test]
 fn reading_between_the_correction_edges_still_keeps_the_interjection_kind() {
-    let asked = chosen(0.5, "progress", 0.9);
+    let asked = chosen(0.4, "progress", 0.9);
     let reading = Reading::of(&asked);
     assert!(reading.ask.is_none());
     assert_eq!(reading.applied(), "passed");
     let composed = reading.json(&asked);
-    assert_eq!(composed["score"], 0.5);
+    assert_eq!(composed["score"], 0.4);
     assert_eq!(composed[KIND], "progress");
 }
 
@@ -178,7 +178,7 @@ fn reading_of_a_v1_answer_applies_and_records_what_it_did_before() {
     for (p, applied, score) in [
         (0.9, "warned", 0.9),
         (0.1, "passed", 0.9),
-        (0.5, "none", 0.5),
+        (0.4, "none", 0.4),
     ] {
         let reading = Reading::of(&answered(p));
         assert_eq!(reading.applied(), applied, "{p}");

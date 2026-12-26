@@ -4,10 +4,7 @@ use anyhow::Result;
 use chrono::{DateTime, Utc};
 
 use super::point::{Judged, Prepared, ReplayPoint};
-use crate::analysis::judge::jev::questions::{
-    ABANDONED, ACCEPTED, ASKS_OPERATOR, CORRECTION_SIGNALS, DELIVERED, LEFT_OPEN, REDIRECTED,
-    SHIPPED,
-};
+use crate::analysis::judge::jev::questions::{FINDS_FAULT, SHIPPED};
 use crate::analysis::judge::jev::{
     self, Composed, POINT, QUESTION_SET, Shape, TurnFacts, UNCERTAIN_BELOW,
 };
@@ -84,14 +81,8 @@ pub(super) fn shape(context: &JudgeTurnContextRow) -> Shape {
 
 fn axis_positive(question: &str, reaction: Option<&str>, delivery: Option<&str>) -> Option<bool> {
     match question {
-        q if CORRECTION_SIGNALS.contains(&q) => reaction.map(|r| r == "corrected"),
-        REDIRECTED => reaction.map(|r| r == "redirected"),
-        ACCEPTED => reaction.map(|r| r == "accepted"),
-        ABANDONED => delivery.map(|d| d == "none"),
+        FINDS_FAULT => reaction.map(|r| r == "corrected"),
         SHIPPED => delivery.map(|d| d == "shipped"),
-        DELIVERED => delivery.map(|d| d == "shipped" || d == "delivered"),
-        LEFT_OPEN => delivery.map(|d| d == "partial"),
-        ASKS_OPERATOR => delivery.map(|d| d == "question"),
         _ => None,
     }
 }

@@ -11,6 +11,7 @@ const EXPORT_SQL: &str = "SELECT jsonb_build_object('format', $3::text)
    FROM decisions.records r
    LEFT JOIN LATERAL (
        SELECT jsonb_agg(jsonb_build_object('label', x.label, 'label_source', x.label_source,
+                                           'writer', x.writer,
                                            'evidence', x.evidence, 'labelled_at', x.labelled_at)
                         ORDER BY x.labelled_at) AS outcomes
          FROM decisions.outcomes x

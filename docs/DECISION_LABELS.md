@@ -24,9 +24,10 @@ A label says whether one decision was right. It is a row in `decisions.outcomes`
 | `jev` | Jev, the outside model that answered the points until 26 December 2026, wrote it, at this point or at another |
 | `silence` | Nobody gave it: nothing happened in the days the source waits |
 | `mixed` | A row from before 25 Dec 2026 that was drawn from verdicts of several writers |
-| `unknown` | Its source has no row in `decisions.label_writers`, or it was drawn from a supply verdict of mike's own decision model |
+| `our_model` | mike's own decision model wrote it: it was drawn from a supply verdict the model gave. No right-rate counts it, because the model would be right for saying so itself |
+| `unknown` | Its source has no row in `decisions.label_writers` |
 
-A decision can have several labels. Where one is wanted, the operator's own label counts first, whenever it was written. After it come git, sessions and code, then Claude, then Jev, then silence, and the newest within each (`writer_rank` in the view).
+A decision can have several labels. Where one is wanted, the operator's own label counts first, whenever it was written. After it come git, sessions and code, then Claude, then Jev, then silence, then mike's own model, and the newest within each (`writer_rank` in the view).
 
 A source says nothing about a point as a whole when it can only say right, can only say wrong, or labels only calls that are harder or easier than the rest. `whole_point` is false for it, and the right-rates and label counts leave it out. These are the five:
 
@@ -38,15 +39,15 @@ A source says nothing about a point as a whole when it can only say right, can o
 | `operator_merge` | `project_merge` | Merging can only say right. Wrong comes from fourteen days of silence |
 | `sonnet_rejudge` | `turn_judge` | It labels only the turns the decision model was unsure about. The decisions page shows it on a line of its own |
 
-Labels drawn from supply verdicts carry the writer of those verdicts, and count as Jev's as soon as one of them is Jev's.
+Labels drawn from supply verdicts carry the writer of those verdicts. They count as our own model's as soon as one of them is, else as Jev's as soon as one is Jev's.
 
-This query selects a point's labels without the ones Jev wrote. Retired sources are left out of the view.
+This query selects a point's labels without the ones Jev or our own model wrote. Retired sources are left out of the view.
 
 ```sql
 SELECT * FROM decisions.labels WHERE point = 'lesson_supply' AND not_by_jev AND whole_point;
 ```
 
-A new decision model trains on these labels only. Jev's own labels are for comparison.
+A new decision model trains on these labels only. Jev's own labels are for comparison. The decisions page shows in each opened row how many labels each writer gave in a week, our own model's too.
 
 ## Who writes them, and when
 
@@ -72,7 +73,7 @@ mike second-answers --count 50 --point semantic_tag --from 2026-12-19T00:00:00Z 
 - It stops at the first refusal, such as Claude's usage limit, and after nine failed calls in a row. What it stored until then stays. The end of the output says for each point how many were stored, left undecided and failed.
 - The worker and the command can run at the same time, also on two machines. Each takes a database lock on a call before it asks about it (`claim.rs`), so no call is asked about twice.
 
-At `supply_verdict` the labels are the operator's own checks (`hand_verdict`). Until 26 December 2026 a Claude model also judged 25% of the lessons mike chose and every lesson that went out although it was held (`second_answer`).
+A lesson that was held and went out anyway is judged by the Claude model (`judge_lessons.model`) and never by the model that held it. While Claude is busy the lesson waits for a later pass. At `supply_verdict` the labels are the operator's own checks (`hand_verdict`). Until 26 December 2026 a Claude model also judged 25% of the lessons mike chose and every lesson that went out although it was held (`second_answer`).
 
 ## The points
 
@@ -101,7 +102,7 @@ At `supply_verdict` the labels are the operator's own checks (`hand_verdict`). U
 | `lesson_audience` | none | - | - | about 100 calls a week; its answers are not applied yet | - |
 | `topic_merge` | none | - | - | about 145 calls a week; no table records whether a merge was right | - |
 | `semantic_tag` | `second_answer` | 70 | claude | current | yes |
-| `supply_verdict` | `second_answer` | about 150 | claude | current; 25% of the lessons mike chose | yes |
+| `supply_verdict` | `second_answer` | - | claude | no longer written since 26 Dec 2026; it was 25% of the lessons mike chose | yes |
 | | `hand_verdict` | 0 | operator | current; only when the operator checks an item | yes |
 | `search_grade` | `search_result_used` | 27 | session | current | yes |
 | | `search_used_reference` | 17 | session | current | yes |
@@ -198,7 +199,7 @@ SELECT a.record_id, a.model, a.yes AS local_says_corrected, a.probability,
 
 `crates/mike-base/src/llm/decisions/ours/` sends every question of a call in one request to `POST /v1/systemone` of llama-server: the stored facts as one text, and the questions with their options (`sheet.rs`). The model reads the facts once and all questions in the same batch, and writes nothing. A server that answers 404 or 501 runs a model without that endpoint, and gets the questions one by one through `/v1/chat/completions` (`one_by_one.rs`).
 
-`scripts/install-decision-model [--lan]` installs the model that has the endpoint: `d1-2b`, which is `d1-2B-Q4_K_M.gguf` of [Liquid AI](https://huggingface.co/LiquidAI/d1-2B-GGUF), under the LFM Open License v1.0, in llama.cpp's Vulkan release. Both are pinned by checksum. It listens on port 11439, beside the model of `scripts/install-local-judge` on 11437, so two settings move every machine from one to the other, and back:
+`scripts/install-decision-model [--lan]` installs the model that has the endpoint: `d1-2b`, which is `d1-2B-Q4_K_M.gguf` of [Liquid AI](https://huggingface.co/LiquidAI/d1-2B-GGUF), in llama.cpp's Vulkan release. Both are pinned by checksum; the model file's sha256 is `cffbc50726df43a4e398253e160e3ea1f36ae9c8707082eabe1744016f97220a`. Its licence, the [LFM Open License v1.0](https://huggingface.co/LiquidAI/d1-2B-GGUF/blob/main/LICENSE), allows every use, commercial use included, to a person or company with less than 10 million US dollars of revenue a year. It listens on port 11439, beside the model of `scripts/install-local-judge` on 11437, so two settings move every machine from one to the other, and back:
 
 ```bash
 curl -s -X PATCH localhost:9989/api/settings/local_answers.url -H 'content-type: application/json' -d '{"value": "http://omit:11439"}'
@@ -241,15 +242,15 @@ A decision that holds something back leaves no outcome, so nobody learns when it
 - A print session gets no verdict, so its holds cannot be scored. It keeps the narrower draw.
 - A topic line is never let through. Its lesson was not given, so nothing would say whether the hold was right.
 - The record keeps the model's answer in `hold`, and adds `let_through` and `let_through_chance`. The supply gets that chance in `memory.supplied_items.chance`, which is 1 for every other lesson.
-- The supply verdict says whether the session used it. claude/sonnet gives that verdict, and never the decision model, which held the lesson (`supply_verdict/jev.rs`, `was_let_through`). While Claude is refused or out of its limit the item waits.
+- The supply verdict says whether the session used it. claude/sonnet gives that verdict, not the model that held the lesson. A verdict of Jev's or of our own model is left out of the right-rate below.
 - A supply of this kind does not count towards retiring the lesson (`lessons/retire_by_outcome.sql`): the session got the lesson as an experiment.
 
 The weekly right-rate of the holds:
 
 ```sql
 SELECT date_trunc('week', supplied_at)::date AS week, count(*) AS let_through,
-       count(hold_was_right) FILTER (WHERE writer IN ('claude', 'operator')) AS judged,
-       count(*) FILTER (WHERE hold_was_right AND writer IN ('claude', 'operator')) AS right_to_hold
+       count(hold_was_right) FILTER (WHERE writer NOT IN ('jev', 'our_model', 'unknown')) AS judged,
+       count(*) FILTER (WHERE hold_was_right AND writer NOT IN ('jev', 'our_model', 'unknown')) AS right_to_hold
   FROM decisions.let_through_lessons GROUP BY 1 ORDER BY 1;
 ```
 

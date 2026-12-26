@@ -75,8 +75,8 @@ impl super::DecisionStore<'_> {
                 HoldsWeek,
                 r#"SELECT date_trunc('week', supplied_at)::date AS "week!",
                           count(*) AS "let_through!",
-                          count(hold_was_right) FILTER (WHERE writer IN ('claude', 'operator')) AS "judged!",
-                          count(*) FILTER (WHERE hold_was_right AND writer IN ('claude', 'operator')) AS "right!"
+                          count(hold_was_right) FILTER (WHERE writer NOT IN ('jev', 'our_model', 'unknown')) AS "judged!",
+                          count(*) FILTER (WHERE hold_was_right AND writer NOT IN ('jev', 'our_model', 'unknown')) AS "right!"
                      FROM decisions.let_through_lessons
                     WHERE supplied_at >= $1
                     GROUP BY 1 ORDER BY 1"#,

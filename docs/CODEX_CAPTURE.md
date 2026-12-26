@@ -177,7 +177,7 @@ When a Codex exchange ends, `responses_capture/turns.rs` also writes it as a row
 `requests.requests`, through `record_request`, the write a Claude Code request goes through. The
 prompt then opens an operator turn, and the jobs that read turns, tool calls and answers read
 Codex's too: the turn judge, the correction classifier, the steerers and the session jobs. They ask
-the shared `Decider`, so `decisions.jev_points` decides who answers.
+the shared `Decider`, so mike's own decision model (`local_answers.model`) answers.
 
 | In the row | Where it comes from |
 |---|---|
@@ -204,6 +204,9 @@ launcher's as well. The session's `kind` follows from the same facts (`interacti
 `stage`, `fleet_seat`); `codex` is the kind of a session about which nothing but its runtime is known.
 
 ## Lessons
+
+Lessons need the `mod_lesson_delivery` toggle and the **Inject lessons** setting, as in a session with the
+tether mod; the memory topics need the `recall_injector` toggle.
 
 A typed or launched prompt is asked for at the shared path a client with the tether mod uses
 (`api::lesson_delivery::for_prompt`), before the request goes on. So the same lessons are eligible, the

@@ -6,7 +6,7 @@ use crate::llm::decisions::Question;
 use crate::llm::decisions::point::noul;
 
 pub const POINT: &str = "lesson_supply";
-pub const QUESTION_SET: &str = "lesson_supply_v4";
+pub const QUESTION_SET: &str = "lesson_supply_v5";
 
 pub fn key(lesson_id: i64) -> String {
     format!("lesson_{lesson_id}")
@@ -30,10 +30,10 @@ pub fn questions(lessons: &[Candidate<'_>]) -> BTreeMap<String, Question> {
 fn fits(id: i64) -> Question {
     noul(
         &format!(
-            "Does following the lesson at `lessons.{id}` keep the assistant's work in line with the task the operator set in `task`? Where `earlier_ask` and `last_assistant_action` are present, `task` continues them: read it with them."
+            "Is `lessons.{id}` about the work the assistant has to do for `task`? Where `earlier_ask` and `last_assistant_action` are present, `task` goes on with that work."
         ),
-        "The lesson is about the kind of work `task` asks for, and following it keeps that work on track, e.g. a deploy lesson when the task is to deploy, or a test rule when the task changes the code it covers.",
-        "The lesson is about other work than `task`: another tool, machine, project or job, or work the task does not ask for.",
+        "The lesson is about something this work involves: the same tool, command, file, service, kind of change or kind of answer.",
+        "The lesson is about something else: another tool, machine, project or kind of work that this task does not touch.",
     )
 }
 

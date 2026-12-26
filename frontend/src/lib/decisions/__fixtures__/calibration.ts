@@ -33,6 +33,23 @@ function madeUpSecondAnswerer(): AnswererWeek[] {
 	return [week(3, 1118, 112, 103), week(4, 2117, 136, 123)];
 }
 
+/** The first day mike's own model answered and wrote the verdicts its labels are drawn from. */
+function ownModelWeek(): AnswererWeek {
+	return {
+		answerer: 'local/qwen3-4b-decisions-2',
+		week: WEEKS[7] as string,
+		calls: 62,
+		latency_p50_ms: 212,
+		writers: { claude: 4, our_model: 3 },
+		checked: 4,
+		checked_right: 3,
+		labelled: 4,
+		labelled_right: 3,
+		unsure: 0,
+		unsure_right: 0
+	};
+}
+
 /** Labels written only for turns Jev was unsure of: week in WEEKS, labels, right. */
 const MADE_UP_UNSURE: [week: number, labels: number, right: number][] = [
 	[4, 6, 4],
@@ -99,6 +116,7 @@ const MADE_UP_HOLDS: LessonHoldsWeek[] = [
 
 function weeklyOf(point: string): AnswererWeek[] {
 	const weekly = realWeekly(point);
+	if (point === 'lesson_supply') return [...weekly, ownModelWeek()];
 	if (point === 'session_judge') return [...weekly, ...madeUpSecondAnswerer()];
 	if (point !== 'turn_judge') return weekly;
 	return weekly.map((w) => {

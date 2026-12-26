@@ -11,6 +11,7 @@ use crate::llm::decisions::env::{head_chars, tail_chars};
 use crate::llm::decisions::operator_text::typed_by_operator;
 use crate::llm::decisions::point::{Asked, Decider, noul};
 use crate::llm::decisions::{Question, record::DecisionSubject};
+use crate::steerer::prod_point::about_this_call_only;
 use crate::store::persistence::supplied_items::{PendingVerdict, SpanTurn};
 use crate::wire::genuine::PromptAuthor;
 use crate::wire::mail_text::MAIL_LEAD;
@@ -242,10 +243,6 @@ pub enum Composed {
     Unsure,
 }
 
-pub fn was_let_through(item: &PendingVerdict) -> bool {
-    item.item_kind == "lesson" && item.route != "standing" && item.chance < 1.0
-}
-
 pub fn has_next_message(item: &PendingVerdict) -> bool {
     words_of(item.asker, item.next_message.as_deref()).is_some_and(|text| !text.trim().is_empty())
 }
@@ -294,6 +291,8 @@ pub struct JevJudge<'a, J> {
     tripped: AtomicBool,
     inner_refused: AtomicBool,
     last_was_jev: AtomicBool,
+    answered: AtomicBool,
+    unreached: AtomicBool,
 }
 
 impl<'a, J: SupplyJudge> JevJudge<'a, J> {
@@ -305,7 +304,15 @@ impl<'a, J: SupplyJudge> JevJudge<'a, J> {
             tripped: AtomicBool::new(false),
             inner_refused: AtomicBool::new(false),
             last_was_jev: AtomicBool::new(false),
+            answered: AtomicBool::new(false),
+            unreached: AtomicBool::new(false),
         }
+    }
+
+    pub fn heard_nothing(&self) -> bool {
+        self.decider.applies()
+            && self.unreached.load(Ordering::Relaxed)
+            && !self.answered.load(Ordering::Relaxed)
     }
 
     async fn ask_the_model(
@@ -357,6 +364,12 @@ impl<'a, J: SupplyJudge> JevJudge<'a, J> {
             .await;
         if asked.next_would_fail() {
             self.tripped.store(true, Ordering::Relaxed);
+            if !about_this_call_only(&asked) {
+                self.unreached.store(true, Ordering::Relaxed);
+            }
+        }
+        if !asked.failed() {
+            self.answered.store(true, Ordering::Relaxed);
         }
         let composed = compose(&asked, has_next_message(item));
         let decided = match &composed {
@@ -388,6 +401,10 @@ impl<'a, J: SupplyJudge> JevJudge<'a, J> {
             None => Outcome::Model,
         }
     }
+}
+
+fn was_held(item: &PendingVerdict) -> bool {
+    item.item_kind == "lesson" && item.route != "standing" && item.chance < 1.0
 }
 
 enum Outcome {
@@ -431,7 +448,7 @@ impl<J: SupplyJudge + Sync> SupplyJudge for JevJudge<'_, J> {
         purpose: Purpose,
     ) -> Result<Judgment, JudgeError> {
         self.last_was_jev.store(false, Ordering::Relaxed);
-        if was_let_through(item) {
+        if was_held(item) {
             return self.ask_inner(item, user, purpose).await;
         }
         if self.tripped.load(Ordering::Relaxed) {

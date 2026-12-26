@@ -17,6 +17,7 @@ fn status(phase: RerankPhase, url: &str) -> RerankStatus {
         last_ok_at: None,
         last_error: None,
         last_error_at: None,
+        failing_since: None,
     }
 }
 

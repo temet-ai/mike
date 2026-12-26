@@ -4,8 +4,8 @@ use super::questions::{CORRECTS, KIND, KINDS};
 use crate::dossier::asking::Asking;
 use crate::llm::decisions::point::Asked;
 
-pub const CORRECTION_AT: f64 = 0.7;
-pub const CLARIFICATION_AT: f64 = 0.3;
+pub const CORRECTION_AT: f64 = 0.5;
+pub const CLARIFICATION_AT: f64 = 0.2;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Classified {

@@ -1,48 +1,72 @@
 use std::collections::BTreeMap;
 
-use super::compose::{Composed, compose, label_of};
+use super::compose::{Composed, FAULT_AT, compose, label_of};
 use super::questions::{self, Shape};
 use super::state::{TurnFacts, state};
 use super::{QUESTION_SET, askable, effective_shape, question_set, questions_for};
 use crate::analysis::judge::two_axis::{Delivery, Reaction};
 use crate::analysis::judge::{EvidenceQuality, JudgeLabel};
-use crate::llm::decisions::Answer;
 use crate::llm::decisions::point::Asked;
+use crate::llm::decisions::{Answer, Question};
 use crate::store::persistence::operator_turns::projection::map_legacy_outcome;
 use crate::wire::genuine::PromptAuthor;
 
-fn answered(shape: Shape, yes: &[(&str, f64)]) -> Asked {
+fn noul(noul: f64) -> Answer {
+    Answer::Noul {
+        noul,
+        confidence: None,
+    }
+}
+
+fn choice(option: &str, share: f64) -> Answer {
+    Answer::Choice {
+        choice: option.to_owned(),
+        probabilities: BTreeMap::from([(option.to_owned(), share)]),
+        confidence: None,
+    }
+}
+
+type Said<'a> = (&'a str, f64);
+
+fn answered(shape: Shape, reaction: Said<'_>, delivery: Said<'_>, yes: &[Said<'_>]) -> Asked {
     let mut answers: BTreeMap<String, Answer> = questions::questions(shape)
-        .keys()
-        .map(|k| {
-            (
-                k.clone(),
-                Answer::Noul {
-                    noul: 0.05,
-                    confidence: None,
-                },
-            )
+        .into_keys()
+        .map(|key| {
+            let answer = match key.as_str() {
+                questions::REACTION => choice(reaction.0, reaction.1),
+                questions::DELIVERY => choice(delivery.0, delivery.1),
+                _ => noul(0.05),
+            };
+            (key, answer)
         })
         .collect();
-    for (key, p) in yes {
-        answers.insert(
-            (*key).to_owned(),
-            Answer::Noul {
-                noul: *p,
-                confidence: None,
-            },
-        );
-    }
+    answers.extend(yes.iter().map(|(key, p)| ((*key).to_owned(), noul(*p))));
     Asked::answered(answers)
 }
 
-fn composed(shape: Shape, yes: &[(&str, f64)]) -> anyhow::Result<Composed> {
-    compose(&answered(shape, yes), shape).ok_or_else(|| anyhow::anyhow!("no composition"))
+const NEXT: Shape = Shape::TwoAxis { has_next: true };
+const NO_NEXT: Shape = Shape::TwoAxis { has_next: false };
+const ACCEPTED: Said<'_> = ("accepted", 0.8);
+const DONE: Said<'_> = ("delivered", 0.9);
+
+fn composed(
+    shape: Shape,
+    reaction: Said<'_>,
+    delivery: Said<'_>,
+    yes: &[Said<'_>],
+) -> anyhow::Result<Composed> {
+    compose(&answered(shape, reaction, delivery, yes), shape)
+        .ok_or_else(|| anyhow::anyhow!("no composition"))
 }
 
 #[test]
 fn compose_legacy_error_admitted_is_corrected() -> anyhow::Result<()> {
-    let c = composed(Shape::Legacy, &[(questions::OWN_ERROR, 0.9)])?;
+    let c = composed(
+        Shape::Legacy,
+        ACCEPTED,
+        DONE,
+        &[(questions::OWN_ERROR, 0.9)],
+    )?;
     assert_eq!(c.label, JudgeLabel::Corrected);
     assert!(!c.uncertain());
     Ok(())
@@ -50,14 +74,8 @@ fn compose_legacy_error_admitted_is_corrected() -> anyhow::Result<()> {
 
 #[test]
 fn compose_legacy_delivered_and_shipped_is_shipped_verified_with_a_check() -> anyhow::Result<()> {
-    let c = composed(
-        Shape::Legacy,
-        &[
-            (questions::DELIVERED, 0.9),
-            (questions::SHIPPED, 0.8),
-            (questions::CHECKED, 0.9),
-        ],
-    )?;
+    let yes = [(questions::SHIPPED, 0.8), (questions::CHECKED, 0.9)];
+    let c = composed(Shape::Legacy, ACCEPTED, DONE, &yes)?;
     assert_eq!(c.label, JudgeLabel::Shipped);
     assert_eq!(c.evidence, EvidenceQuality::Verified);
     assert_eq!(c.delivery, Delivery::Shipped);
@@ -65,25 +83,23 @@ fn compose_legacy_delivered_and_shipped_is_shipped_verified_with_a_check() -> an
 }
 
 #[test]
-fn compose_legacy_nothing_clear_is_unknown_and_uncertain() -> anyhow::Result<()> {
-    let c = composed(Shape::Legacy, &[(questions::DELIVERED, 0.4)])?;
+fn compose_legacy_partly_done_is_unknown_and_nothing_done_is_abandoned() -> anyhow::Result<()> {
+    let c = composed(Shape::Legacy, ACCEPTED, ("partial", 0.6), &[])?;
     assert_eq!(c.label, JudgeLabel::Unknown);
     assert_eq!(c.evidence, EvidenceQuality::Absent);
     assert!(c.uncertain());
+    let c = composed(Shape::Legacy, ACCEPTED, ("none", 0.8), &[])?;
+    assert_eq!(c.label, JudgeLabel::Abandoned);
     Ok(())
 }
 
 #[test]
 fn compose_two_axis_without_next_message_is_no_response_and_certain() -> anyhow::Result<()> {
-    let shape = Shape::TwoAxis { has_next: false };
-    let c = composed(shape, &[(questions::DELIVERED, 0.9)])?;
+    let c = composed(NO_NEXT, ACCEPTED, DONE, &[])?;
     assert_eq!(c.reaction, Reaction::NoResponse);
     assert_eq!(c.label, JudgeLabel::Unknown);
     assert!(!c.uncertain());
-    let shipped = composed(
-        shape,
-        &[(questions::DELIVERED, 0.9), (questions::SHIPPED, 0.8)],
-    )?;
+    let shipped = composed(NO_NEXT, ACCEPTED, DONE, &[(questions::SHIPPED, 0.8)])?;
     assert_eq!(shipped.label, JudgeLabel::Shipped);
     Ok(())
 }
@@ -91,57 +107,56 @@ fn compose_two_axis_without_next_message_is_no_response_and_certain() -> anyhow:
 #[test]
 fn compose_two_axis_operator_acceptance_labels_accepted_even_when_not_seen_as_delivered()
 -> anyhow::Result<()> {
-    let shape = Shape::TwoAxis { has_next: true };
     let c = composed(
-        shape,
-        &[
-            (questions::ACCEPTED, 0.8),
-            (questions::NAMES_AN_ERROR, 0.1),
-            (questions::DELIVERED, 0.1),
-            (questions::ABANDONED, 0.9),
-        ],
+        NEXT,
+        ACCEPTED,
+        ("none", 0.9),
+        &[(questions::FINDS_FAULT, 0.1)],
     )?;
     assert_eq!(c.reaction, Reaction::Accepted);
+    assert_eq!(c.delivery, Delivery::None);
     assert_eq!(c.label, JudgeLabel::Accepted);
     Ok(())
 }
 
 #[test]
-fn compose_two_axis_a_clear_correction_beats_a_stronger_acceptance() -> anyhow::Result<()> {
-    let shape = Shape::TwoAxis { has_next: true };
-    let c = composed(
-        shape,
-        &[(questions::ACCEPTED, 0.9), (questions::PUSHES_BACK, 0.75)],
-    )?;
-    assert_eq!(c.reaction, Reaction::Corrected);
-    assert_eq!(c.label, JudgeLabel::Corrected);
-    let leaning = composed(
-        shape,
-        &[(questions::ACCEPTED, 0.9), (questions::PUSHES_BACK, 0.6)],
-    )?;
-    assert_eq!(leaning.reaction, Reaction::Accepted);
-    let below = composed(
-        shape,
-        &[(questions::ACCEPTED, 0.7), (questions::ASKS_AGAIN, 0.4)],
-    )?;
-    assert_eq!(below.reaction, Reaction::Accepted);
+fn compose_two_axis_a_found_fault_beats_a_stronger_acceptance_from_its_cut_off_on()
+-> anyhow::Result<()> {
+    let at = |fault: f64| composed(NEXT, ACCEPTED, DONE, &[(questions::FINDS_FAULT, fault)]);
+    let found = at(FAULT_AT)?;
+    assert_eq!(found.reaction, Reaction::Corrected);
+    assert_eq!(found.label, JudgeLabel::Corrected);
+    assert_eq!(at(FAULT_AT - 0.01)?.reaction, Reaction::Accepted);
+    let chosen = composed(NEXT, ("corrected", 0.5), DONE, &[])?;
+    assert_eq!(chosen.reaction, Reaction::Corrected);
+    Ok(())
+}
+
+#[test]
+fn compose_two_axis_is_unsure_near_the_cut_off_and_sure_at_both_ends() -> anyhow::Result<()> {
+    let sure = |fault: f64| {
+        composed(NEXT, ACCEPTED, DONE, &[(questions::FINDS_FAULT, fault)]).map(|c| c.confidence)
+    };
+    for (fault, expected) in [
+        (0.0, 1.0),
+        (0.2, 0.75),
+        (FAULT_AT, 0.5),
+        (0.7, 0.75),
+        (1.0, 1.0),
+    ] {
+        assert!((sure(fault)? - expected).abs() < 1e-9, "{fault}");
+    }
+    assert!(composed(NEXT, ACCEPTED, DONE, &[(questions::FINDS_FAULT, 0.35)])?.uncertain());
     Ok(())
 }
 
 #[test]
 fn compose_two_axis_redirected_maps_like_the_operator_side() -> anyhow::Result<()> {
-    let shape = Shape::TwoAxis { has_next: true };
-    let redirected = composed(shape, &[(questions::REDIRECTED, 0.8)])?;
+    let leaves = ("redirected", 0.8);
+    let redirected = composed(NEXT, leaves, ("partial", 0.7), &[])?;
     assert_eq!(redirected.reaction, Reaction::Redirected);
     assert_eq!(redirected.label, JudgeLabel::Accepted);
-    let shipped = composed(
-        shape,
-        &[
-            (questions::REDIRECTED, 0.8),
-            (questions::DELIVERED, 0.9),
-            (questions::SHIPPED, 0.9),
-        ],
-    )?;
+    let shipped = composed(NEXT, leaves, DONE, &[(questions::SHIPPED, 0.9)])?;
     assert_eq!(shipped.label, JudgeLabel::Shipped);
     Ok(())
 }
@@ -182,45 +197,14 @@ fn label_of_equals_the_operator_side_mapping_for_every_input() {
 
 #[test]
 fn compose_two_axis_no_next_message_shipped_beats_part_left_open() -> anyhow::Result<()> {
-    let shape = Shape::TwoAxis { has_next: false };
     let c = composed(
-        shape,
-        &[
-            (questions::DELIVERED, 0.9),
-            (questions::SHIPPED, 0.8),
-            (questions::LEFT_OPEN, 0.8),
-        ],
+        NO_NEXT,
+        ACCEPTED,
+        ("partial", 0.8),
+        &[(questions::SHIPPED, 0.8)],
     )?;
     assert_eq!(c.delivery, Delivery::Partial);
     assert_eq!(c.label, JudgeLabel::Shipped);
-    Ok(())
-}
-
-#[test]
-fn compose_two_axis_correction_beats_acceptance() -> anyhow::Result<()> {
-    let shape = Shape::TwoAxis { has_next: true };
-    let c = composed(
-        shape,
-        &[
-            (questions::NAMES_AN_ERROR, 0.8),
-            (questions::ACCEPTED, 0.7),
-            (questions::DELIVERED, 0.9),
-        ],
-    )?;
-    assert_eq!(c.reaction, Reaction::Corrected);
-    assert_eq!(c.label, JudgeLabel::Corrected);
-    Ok(())
-}
-
-#[test]
-fn compose_two_axis_open_part_is_partial_delivery() -> anyhow::Result<()> {
-    let shape = Shape::TwoAxis { has_next: true };
-    let c = composed(
-        shape,
-        &[(questions::ACCEPTED, 0.9), (questions::LEFT_OPEN, 0.8)],
-    )?;
-    assert_eq!(c.reaction, Reaction::Accepted);
-    assert_eq!(c.delivery, Delivery::Partial);
     Ok(())
 }
 
@@ -253,9 +237,9 @@ fn state_cuts_the_front_of_a_long_turn_and_keeps_its_end() {
 
 #[test]
 fn questions_only_ask_for_the_next_message_when_one_exists() {
-    let with = questions::questions(Shape::TwoAxis { has_next: true });
-    let without = questions::questions(Shape::TwoAxis { has_next: false });
-    for key in questions::CORRECTION_SIGNALS {
+    let with = questions::questions(NEXT);
+    let without = questions::questions(NO_NEXT);
+    for key in [questions::REACTION, questions::FINDS_FAULT] {
         assert!(with.contains_key(key), "{key}");
         assert!(!without.contains_key(key), "{key}");
     }
@@ -299,50 +283,23 @@ fn a_turn_with_no_assistant_text_is_not_asked() {
 }
 
 #[test]
-fn the_accepted_question_no_longer_takes_a_next_step_and_the_others_carry_their_limits() {
-    let asked = questions::questions(Shape::TwoAxis { has_next: true });
-    let text = |key: &str| format!("{:?}", asked.get(key));
-    assert!(!text(questions::ACCEPTED).contains("next step"));
-    assert!(text(questions::NAMES_AN_ERROR).contains("assistant's own work"));
-    assert!(text(questions::SHIPPED).contains("offer"));
-    assert!(text(questions::ACCEPTED).contains("`operator_next_message`"));
-    assert!(text(questions::DELIVERED).contains("`operator_request`"));
-}
-
-#[test]
-fn compose_correction_signals_any_one_at_or_over_half_without_acceptance_is_corrected()
+fn every_option_the_model_can_choose_is_a_reaction_or_a_delivery_the_verdict_knows()
 -> anyhow::Result<()> {
-    let shape = Shape::TwoAxis { has_next: true };
-    for key in questions::CORRECTION_SIGNALS {
-        let c = composed(shape, &[(key, 0.5), (questions::ACCEPTED, 0.2)])?;
-        assert_eq!(c.reaction, Reaction::Corrected, "{key}");
-        assert_eq!(c.label, JudgeLabel::Corrected, "{key}");
-        assert!((c.confidence - 0.5).abs() < 1e-9, "{key}");
+    let asked = questions::questions(NEXT);
+    let options = |key: &str| match asked.get(key) {
+        Some(Question::Choice { criteria, .. }) => criteria.keys().cloned().collect(),
+        _ => Vec::new(),
+    };
+    for reaction in options(questions::REACTION) {
+        let c = composed(NEXT, (&reaction, 0.9), DONE, &[])?;
+        assert_eq!(c.reaction.code(), reaction);
     }
-    let strongest = composed(
-        shape,
-        &[
-            (questions::NAMES_AN_ERROR, 0.6),
-            (questions::SOUNDS_FRUSTRATED, 0.8),
-        ],
-    )?;
-    assert!((strongest.confidence - 0.8).abs() < 1e-9);
-    Ok(())
-}
-
-#[test]
-fn compose_correction_signals_all_under_half_fall_through() -> anyhow::Result<()> {
-    let shape = Shape::TwoAxis { has_next: true };
-    let signals: Vec<(&str, f64)> = questions::CORRECTION_SIGNALS
-        .iter()
-        .map(|key| (*key, 0.49))
-        .collect();
-    let mut accepted = signals.clone();
-    accepted.push((questions::ACCEPTED, 0.8));
-    assert_eq!(composed(shape, &accepted)?.reaction, Reaction::Accepted);
-    let unclear = composed(shape, &signals)?;
-    assert_eq!(unclear.reaction, Reaction::Unclear);
-    assert!((unclear.confidence - 0.51).abs() < 1e-9);
+    for delivery in options(questions::DELIVERY) {
+        let c = composed(NEXT, ACCEPTED, (&delivery, 0.9), &[])?;
+        assert_eq!(c.delivery.code(), delivery);
+    }
+    assert_eq!(options(questions::REACTION).len(), 4);
+    assert_eq!(options(questions::DELIVERY).len(), 4);
     Ok(())
 }
 
@@ -395,23 +352,12 @@ fn state_drops_a_machine_text_next_message_and_cleans_a_mixed_one() {
 }
 
 #[test]
-fn compose_no_real_work_does_not_stand_when_the_ask_was_delivered() -> anyhow::Result<()> {
-    let shape = Shape::TwoAxis { has_next: true };
-    let c = composed(
-        shape,
-        &[
-            (questions::ABANDONED, 0.6),
-            (questions::DELIVERED, 0.9),
-            (questions::LEFT_OPEN, 0.9),
-        ],
-    )?;
-    assert_eq!(c.delivery, Delivery::Partial);
-    let none = composed(
-        shape,
-        &[(questions::ABANDONED, 0.9), (questions::DELIVERED, 0.2)],
-    )?;
-    assert_eq!(none.delivery, Delivery::None);
-    Ok(())
+fn compose_answers_to_the_earlier_questions_give_no_verdict() {
+    let earlier = BTreeMap::from([
+        ("delivered_the_ask".to_owned(), noul(0.9)),
+        ("operator_accepted".to_owned(), noul(0.9)),
+    ]);
+    assert!(compose(&Asked::answered(earlier), NEXT).is_none());
 }
 
 fn program_facts<'a>(next_message: Option<&'a str>) -> TurnFacts<'a> {
@@ -448,7 +394,7 @@ fn launcher_turn_next_prompt_that_no_person_would_type_still_counts() {
 fn launcher_turn_is_asked_its_own_question_set_with_the_same_answers() {
     let program = program_facts(Some("TemeT: go on"));
     let person = facts("done", Some("thanks"));
-    assert_eq!(question_set(&program), "turn_judge_program_v1");
+    assert_eq!(question_set(&program), "turn_judge_program_v2");
     assert_eq!(question_set(&person), QUESTION_SET);
     for shape in [
         Shape::Legacy,

@@ -6,7 +6,7 @@ use chrono::{DateTime, TimeZone, Utc};
 use super::correction;
 use super::jev::{Jev, Reply};
 use super::turn_judge;
-use crate::llm::decisions::{Answer, DecisionRequest};
+use crate::llm::decisions::{Answer, DecisionRequest, Question};
 use crate::store::persistence::decisions_replay::{CorrectionItem, TurnJudgeItem};
 use crate::store::persistence::turn_verdicts::JudgeTurnContextRow;
 
@@ -52,15 +52,20 @@ fn answered(request: &DecisionRequest, noul: f64) -> Reply {
         model: "stub-jev-served".to_owned(),
         answers: request
             .questions
-            .keys()
-            .map(|q| {
-                (
-                    q.clone(),
-                    Answer::Noul {
+            .iter()
+            .map(|(key, question)| {
+                let answer = match question {
+                    Question::Choice { criteria, .. } => Answer::Choice {
+                        choice: criteria.keys().next().cloned().unwrap_or_default(),
+                        probabilities: BTreeMap::new(),
+                        confidence: None,
+                    },
+                    _ => Answer::Noul {
                         noul,
                         confidence: None,
                     },
-                )
+                };
+                (key.clone(), answer)
             })
             .collect::<BTreeMap<_, _>>(),
         cost_usd: Some(0.001),
@@ -97,7 +102,7 @@ pub(super) fn turn_judge_ready(outcome: &str, next: Option<&str>) -> turn_judge:
             closed_at: at(),
             outcome: outcome.to_owned(),
             gold_reaction: Some("corrected".to_owned()),
-            gold_delivery: Some("partial".to_owned()),
+            gold_delivery: Some("shipped".to_owned()),
             live_reaction: Some("accepted".to_owned()),
             live_delivery: Some("delivered".to_owned()),
             live_legacy_label: None,

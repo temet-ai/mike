@@ -12,7 +12,7 @@ use crate::store::persistence::PersistHandle;
 use crate::store::persistence::fleet::TreeCheckRow;
 use crate::store::persistence::fleet_repo::FleetPersist as _;
 
-pub const QUESTION_SET: &str = "fleet_triage_v1";
+pub const QUESTION_SET: &str = "fleet_triage_v2";
 pub const OUTPUT_TAIL_BYTES: usize = 4000;
 const NEXT_STEP: &str = "next_step";
 
@@ -20,19 +20,19 @@ pub fn questions() -> BTreeMap<String, Question> {
     BTreeMap::from([(
         NEXT_STEP.to_owned(),
         choice(
-            "What should the seat do about this failed check?",
+            "A check failed. What does its output show?",
             &[
                 (
                     "retry",
-                    "The failure looks transient: a flaky test, a network blip, a lock or a resource shortage. Running it again may pass without any change.",
+                    "Nothing is wrong with the code or the machine: a timeout, a lock or the network got in the way, and running it again may pass.",
                 ),
                 (
                     "fix_code",
-                    "The output shows a defect in the code under test: a failing assertion, a compile error, a type error.",
+                    "A test, a lint, a type check or a build failed because of the code: the seat has to change the code.",
                 ),
                 (
                     "fix_env",
-                    "The output shows a problem outside the code: a missing tool, module or file, a permissions problem, a full disk, a service that is down.",
+                    "The check could not run: a tool, module or file is missing, a permission is refused, the disk is full or a service is down.",
                 ),
             ],
         ),

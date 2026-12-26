@@ -118,36 +118,40 @@ WITH open_events AS MATERIALIZED (
       LEFT JOIN moments m ON m.id = e.id
      WHERE e.started IS NOT NULL
 ), recent_requests AS MATERIALIZED (
-    SELECT e.id, a.session_id, a.away, a.ran_before, r.id AS request_id, r.created_at
+    SELECT e.id, a.session_id, a.away, a.ran_before, r.id AS request_id, r.created_at, r.late
       FROM due e
       JOIN asking a ON a.id = e.id AND (a.ran_before OR a.ran_after)
       CROSS JOIN LATERAL (
-          SELECT r.id, r.created_at
+          SELECT r.id, r.created_at,
+                 GREATEST(r.created_at - e.created_at, interval '0') AS late
             FROM requests.requests r
            WHERE r.session_id = a.session_id
-             AND r.created_at BETWEEN e.created_at - make_interval(secs => $6::float8) AND e.created_at
+             AND r.created_at BETWEEN e.created_at - make_interval(secs => $6::float8)
+                                  AND e.created_at + make_interval(secs => $7::float8)
              AND GREATEST(r.created_at, r.completed_at) >= e.created_at - make_interval(secs => $4::float8)
              AND r.turn_origin_id = ANY (ARRAY(
                      SELECT o.id FROM requests.turn_origins o
                       WHERE o.code IN ('primary', 'primary_first', 'subagent', 'workflow_subagent')))
              AND r.params ->> 'max_tokens' IS DISTINCT FROM '1'
-           ORDER BY r.created_at DESC, r.id DESC
+           ORDER BY late, r.created_at DESC, r.id DESC
            LIMIT 1
       ) r
 ), newest_requests AS (
     SELECT DISTINCT ON (r.id) r.id, r.session_id, r.request_id
       FROM recent_requests r
-     ORDER BY r.id, r.away, r.created_at DESC, r.request_id DESC
+     ORDER BY r.id, r.away, r.late, r.created_at DESC, r.request_id DESC
 ), own_calls AS (
     SELECT DISTINCT ON (e.id) e.id, u.session_id, u.request_id
       FROM due e
       JOIN asking a ON a.id = e.id AND (a.ran_before OR a.ran_after)
       CROSS JOIN LATERAL (
-          SELECT u.session_id, u.request_id, u.created_at
+          SELECT u.session_id, u.request_id, u.created_at,
+                 GREATEST(u.created_at - e.created_at, interval '0') AS late
             FROM tools.uses u
             JOIN requests.requests r ON r.id = u.request_id
            WHERE u.session_id = a.session_id
-             AND u.created_at BETWEEN e.created_at - make_interval(secs => $6::float8) AND e.created_at
+             AND u.created_at BETWEEN e.created_at - make_interval(secs => $6::float8)
+                                  AND e.created_at + make_interval(secs => $7::float8)
              AND GREATEST(r.created_at, r.completed_at) >= e.created_at - make_interval(secs => $4::float8)
              AND u.tool_name ~ ('(^|__)' || e.tool || '$')
              AND COALESCE(u.input ->> 'query', u.input ->> 'q', u.input ->> 'needle', '') = e.query
@@ -157,15 +161,24 @@ WITH open_events AS MATERIALIZED (
                     AND earlier.created_at >= u.created_at
                     AND (earlier.created_at, earlier.id) < (e.created_at, e.id)
                     AND earlier.tool = e.tool AND earlier.query = e.query)
-           ORDER BY u.created_at DESC, u.id DESC
+             AND (u.created_at <= e.created_at
+                  OR NOT EXISTS (
+                      SELECT 1 FROM tools.uses before
+                       WHERE before.session_id = u.session_id
+                         AND before.created_at BETWEEN e.created_at - make_interval(secs => $4::float8)
+                                                   AND e.created_at
+                         AND before.tool_name = u.tool_name
+                         AND COALESCE(before.input ->> 'query', before.input ->> 'q',
+                                      before.input ->> 'needle', '') = e.query))
+           ORDER BY late, u.created_at DESC, u.id DESC
            LIMIT 1
       ) u
-     ORDER BY e.id, u.created_at DESC, u.request_id DESC
+     ORDER BY e.id, u.late, u.created_at DESC, u.request_id DESC
 ), calls_elsewhere AS (
     SELECT e.id, u.session_id, u.request_id
       FROM due e
       LEFT JOIN (
-          SELECT r.id, max(r.created_at) FILTER (WHERE r.ran_before) AS created_at
+          SELECT r.id, max(r.created_at) FILTER (WHERE r.ran_before AND r.late = interval '0') AS created_at
             FROM recent_requests r
            GROUP BY r.id
       ) n ON n.id = e.id
@@ -175,7 +188,9 @@ WITH open_events AS MATERIALIZED (
             JOIN requests.requests r ON r.id = u.request_id
             JOIN sessions.sessions s ON s.id = u.session_id
            WHERE u.created_at BETWEEN GREATEST(n.created_at, e.created_at - make_interval(secs => $6::float8))
-                                  AND e.created_at
+                                  AND e.created_at + CASE WHEN n.created_at IS NULL
+                                                              THEN make_interval(secs => $7::float8)
+                                                              ELSE interval '0' END
              AND GREATEST(r.created_at, r.completed_at) >= e.created_at - make_interval(secs => $4::float8)
              AND u.tool_name ~ ('(^|__)' || e.tool || '$')
              AND COALESCE(u.input ->> 'query', u.input ->> 'q', u.input ->> 'needle') = e.query
@@ -191,7 +206,7 @@ WITH open_events AS MATERIALIZED (
                                   OR other.caller_session_uuid IS NOT NULL
                                      AND (other.created_at, other.id) < (e.created_at, e.id)
                              END)
-           ORDER BY u.created_at DESC, u.id DESC
+           ORDER BY GREATEST(u.created_at - e.created_at, interval '0'), u.created_at DESC, u.id DESC
            LIMIT 1
       ) u
      WHERE e.caller IS NOT NULL AND e.query <> '' AND ($5::bigint IS NULL OR n.id IS NULL)
@@ -201,11 +216,12 @@ WITH open_events AS MATERIALIZED (
       CROSS JOIN LATERAL (
           SELECT u.session_id, u.request_id
             FROM tools.uses u
-           WHERE u.created_at BETWEEN e.created_at - make_interval(secs => $3::float8) AND e.created_at
+           WHERE u.created_at BETWEEN e.created_at - make_interval(secs => $3::float8)
+                                  AND e.created_at + make_interval(secs => $7::float8)
              AND u.tool_name LIKE '%' || e.tool
              AND u.input ->> 'query' = e.query
              AND u.session_id IS NOT NULL
-           ORDER BY u.created_at DESC, u.id DESC
+           ORDER BY GREATEST(u.created_at - e.created_at, interval '0'), u.created_at DESC, u.id DESC
            LIMIT 1
       ) u
      WHERE e.caller IS NULL AND $5::bigint IS NULL

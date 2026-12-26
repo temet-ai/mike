@@ -9,7 +9,7 @@ use serde_json::{Map, Value, json};
 use super::claim::Claim;
 use super::on_request::past_the_minutes_limit;
 use super::worker::{ROLE, TICK_INTERVAL};
-use crate::analysis::judge::jev::questions::ACCEPTED;
+use crate::analysis::judge::jev::questions::REACTION;
 use crate::analysis::judge::jev::{Shape, compose};
 use crate::analysis::judge::two_axis::{Delivery, Reaction};
 use crate::config::steerer::SteererConfig;
@@ -113,7 +113,10 @@ pub fn schema(questions: &Value) -> Option<Value> {
 }
 
 fn author(answers: &Answers, thresholds: &Value) -> Option<String> {
-    let writes = answers.get("writes")?.noul()? >= thresholds["writes_at"].as_f64()?;
+    let writes = match answers.get("writes") {
+        Some(answer) => answer.noul()? >= thresholds["writes_at"].as_f64()?,
+        None => true,
+    };
     let asked = Asked::answered(answers.clone());
     let (choice, probability) = asked.choice("who")?;
     let sure = probability >= thresholds["pick_at"].as_f64()?;
@@ -193,7 +196,7 @@ fn answered<'a>(questions: impl Iterator<Item = &'a String>, second: &Value) -> 
 }
 
 fn axes(answers: Answers) -> Option<(Reaction, Delivery)> {
-    let has_next = answers.contains_key(ACCEPTED);
+    let has_next = answers.contains_key(REACTION);
     let verdict = compose(&Asked::answered(answers), Shape::TwoAxis { has_next })?;
     Some((verdict.reaction, verdict.delivery))
 }

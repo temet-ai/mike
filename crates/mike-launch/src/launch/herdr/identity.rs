@@ -28,9 +28,8 @@ pub(super) async fn session(cli: &HerdrCli, agent: &Value) -> Result<Option<Uuid
     let Some(thread) = native_session(agent) else {
         return Ok(None);
     };
-    let client = mike_base::http_client::builder("herdr-codex-identity")
+    let client = mike_base::http_client::direct_builder("herdr-codex-identity")
         .timeout(Duration::from_secs(4))
-        .no_proxy()
         .build()
         .map_err(failed)?;
     let response = client

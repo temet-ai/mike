@@ -2,7 +2,7 @@
 title: Development
 status: active
 created: 2026-07-08
-updated: 2026-12-23
+updated: 2026-12-26
 summary: Scripts that exist, what the nightly job runs, and house rules for code in mike.
 ---
 
@@ -170,6 +170,31 @@ On Linux, Docker Desktop excepted, `up.sh` runs the container on the machine's o
 **Test executables are linked at a fixed address** on GitHub's Linux runners only (`crates/test_executable.rs`, called by the shared build script `crates/query_files.rs` for every crate without a `src/main.rs`). Every test is a process of its own, and a position-independent debug executable spends half of its start on 142,000 relocations. Shipped binaries are not affected. mbx keeps no saved work for a compile with a linker argument, so at a desk it made each edit of `mike-features` take 56 s instead of 33.
 
 The schema checksum test compares the migrations to `crates/mike/tests/schema/migration-baseline.json`, frozen at source `3cadea314`. Existing migration versions keep their checksum.
+
+### Migration numbers
+
+A migration's number is the digits before the first `_` of its file name. No two migrations may share one, because sqlx refuses to apply either. A new one must be higher than every number on main, because `mike serve` refuses a migration older than one already applied. Either mistake stops the deploy on every machine.
+
+`scripts/check-migration-order [MAIN] [COMMIT]` checks both (default: `origin/main` and `HEAD`). GitHub runs it on each pull request with Rust or SQL changes, and on main after each merge. `scripts/merge-check` runs it against main as it is at that moment. Two pull requests can each pass alone and still bring the same number, as #1071 and #1074 did on 26 December 2026. So when you merge a pull request with a migration by hand, run this just before:
+
+```sh
+git fetch origin && scripts/check-migration-order
+```
+
+When it fails:
+
+| It says | Do this |
+|---|---|
+| `two migrations have the version N` | If main has already renamed one of the two, merge main into your branch. Otherwise rename your own migration to a number above every other |
+| `N sorts below M, the newest migration on main` | Rename your migration to a number above M |
+
+Change the number wherever your change uses it: tests that read the file with `include_str!`, `docs/SCHEMA.md` and `docs/ARCHITECTURE.md`. If main itself holds two migrations with one number, stop the deploys, ask the database which of them is applied (`SELECT version, description FROM _sqlx_migrations ORDER BY version DESC LIMIT 5`), and rename one that is not, in a small pull request of its own. Never rename a migration that is applied anywhere.
+
+### Tests and the mike on this machine
+
+A test never asks the mike that runs on the machine, because its answer changes with that mike's settings and model. In test builds the HTTP clients refuse mike's default inspect address, `127.0.0.1:9989`, and the test fails with "a test asked http://127.0.0.1:9989/…, the default inspect address". Give the code under test the address of a stub. Where nothing should answer, `ProxyConfig::for_tests_without_a_mike()` names an address that nobody listens on. The refusal is in `mike-base/src/http_client.rs`, and `mike-mcp` and `proxy-forward` have their own. A test that calls `reqwest` directly is not covered.
+
+A test that compares a time from the database with one from the machine must take both from the database (`SELECT clock_timestamp()`), because the two clocks can differ by a fraction of a second (#1072).
 
 ## House rules
 

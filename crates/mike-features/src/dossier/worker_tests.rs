@@ -122,28 +122,53 @@ async fn the_pass_builds_one_session_and_stops_when_nobody_answers() -> anyhow::
     f.cleanup().await
 }
 
+async fn two_machines(f: &Fixture) -> anyhow::Result<Vec<BuilderLoop>> {
+    let mut machines = Vec::new();
+    for _ in 0..2 {
+        let machine = seed_machine(f.persist.pool(), Uuid::new_v4()).await?;
+        machines.push(worker(f, f.persist.clone().as_machine(machine), true).await?);
+    }
+    Ok(machines)
+}
+
 #[tokio::test]
 async fn one_machine_at_a_time_asks_again() -> anyhow::Result<()> {
     let Some(f) = Fixture::with_the_decider_down().await? else {
         return Ok(());
     };
     let probe = undecided_probes(&f, 1).await?[0];
-    let mut machines = Vec::new();
-    for _ in 0..2 {
-        let machine = seed_machine(f.persist.pool(), Uuid::new_v4()).await?;
-        machines.push(worker(&f, f.persist.clone().as_machine(machine), true).await?);
-    }
-    machines[0].run_due().await;
-    assert_eq!(f.calls().await, 1);
+    let mut machines = two_machines(&f).await?;
     f.comes_back();
+    machines[0].run_due().await;
+    assert_eq!(f.kind(probe).await?.1, "probe_rejected");
+    let asked = f.calls().await;
     machines[1].run_due().await;
-    assert_eq!(f.calls().await, 1, "the other machine holds the role");
+    assert_eq!(f.calls().await, asked, "the other machine holds the role");
     assert_eq!(
         machines[1].asking_record.last_skip().as_deref(),
         Some("lease_held_elsewhere")
     );
+    f.cleanup().await
+}
+
+#[tokio::test]
+async fn a_machine_that_cannot_reach_the_model_lets_another_one_ask() -> anyhow::Result<()> {
+    let Some(f) = Fixture::with_the_decider_down().await? else {
+        return Ok(());
+    };
+    let probe = undecided_probes(&f, 1).await?[0];
+    let mut machines = two_machines(&f).await?;
+    machines[0].run_due().await;
+    assert_eq!(f.calls().await, 1);
+    f.comes_back();
+    machines[1].run_due().await;
+    assert_eq!(f.kind(probe).await?.1, "probe_rejected");
     machines[0].asking_again = Hourly::first_at(Instant::now());
     machines[0].run_due().await;
-    assert_eq!(f.kind(probe).await?.1, "probe_rejected");
+    assert_eq!(
+        machines[0].asking_record.last_skip().as_deref(),
+        Some("lease_held_elsewhere"),
+        "the one that reaches it keeps the role"
+    );
     f.cleanup().await
 }

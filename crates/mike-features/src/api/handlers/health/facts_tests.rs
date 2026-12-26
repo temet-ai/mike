@@ -71,3 +71,22 @@ fn an_announced_outage_degrades_persistence_even_when_the_probe_answers() {
     let fact = persistence(&healthy(), Some("captures are not being saved"), Utc::now());
     assert_eq!(fact.map(|fact| fact.state), Some(CapabilityState::Degraded));
 }
+
+#[test]
+fn a_reranker_that_failed_every_search_for_ten_minutes_is_named_and_the_status_stays() {
+    let failing_for = |minutes: i64| Probes {
+        rerank_failing_since: Some(Utc::now() - chrono::Duration::minutes(minutes)),
+        ..healthy()
+    };
+    let state_of = |probes: &Probes| {
+        let local = local_of(probes);
+        assert_eq!(compute_health_status(&local), "ok");
+        local.facts["reranker"].clone()
+    };
+    assert_eq!(state_of(&healthy()).state, CapabilityState::Active);
+    assert_eq!(state_of(&failing_for(9)).state, CapabilityState::Active);
+    let named = state_of(&failing_for(25));
+    assert_eq!(named.state, CapabilityState::Degraded);
+    assert!(named.detail.contains("25 minutes"), "{}", named.detail);
+    assert!(named.fix.contains("mike setup rerank"), "{}", named.fix);
+}

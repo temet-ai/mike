@@ -58,6 +58,8 @@ through `release-alpha.yml`, `workflow_dispatch` and `workflow_call`.
 nothing is passed between jobs. All run against the test database of `scripts/test-db`, whose
 image builds while the crates compile. `lint` also compiles the programs without their
 test-only features, which no other job does.
+`lint` also refuses two migrations with one number, on a pull request and on `main`
+([what to do then](DEVELOPMENT.md#migration-numbers)).
 A failure in one job does not stop the others. Setup shared by the jobs is in
 `.github/actions/rust-setup`; only `main` saves its dependency cache, because pull requests'
 copies filled the 10 GB the repository has and pushed `main`'s out.

@@ -26,7 +26,7 @@ To change a mode, click the point's row in the Decision points table and use the
 
 ## Reading the Decision points table
 
-Each row is one decision point and each column is one of the last eight weeks, starting on the Monday it names. A cell shows how often the point was right that week, leaving out the labels written by Jev, the outside model that mike used until 26 December 2026.
+Each row is one decision point and each column is one of the last eight weeks, starting on the Monday it names. A cell shows how often the point was right that week, leaving out the labels written by mike's own model and by Jev, the outside model that mike used until 26 December 2026.
 
 - With 10 labels or more, the cell shows the share that was right and then the number of labels. From 30 labels on, the bar under it is coloured.
 - With fewer than 10 labels it shows the number right out of the total, such as **3/4**.

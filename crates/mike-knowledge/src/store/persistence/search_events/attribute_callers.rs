@@ -5,6 +5,7 @@ pub const ATTRIBUTE_WITHIN_SECS: f64 = 86_400.0;
 pub const TOOL_CALL_LEAD_SECS: f64 = 60.0;
 pub const ASKED_WITHIN_SECS: f64 = 600.0;
 pub const LONGEST_REQUEST_SECS: f64 = 3_600.0;
+pub const CLOCK_DRIFT_SECS: f64 = 2.0;
 
 impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
     pub async fn attribute_search_callers(self) -> Result<u64, PersistError> {
@@ -41,6 +42,7 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
             ASKED_WITHIN_SECS,
             event,
             LONGEST_REQUEST_SECS,
+            CLOCK_DRIFT_SECS,
         )
         .fetch_all(self.pool())
         .await?;

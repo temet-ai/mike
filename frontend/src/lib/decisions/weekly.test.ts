@@ -88,6 +88,7 @@ describe('detailLines', () => {
 			'Median time',
 			'Right, all labels',
 			'Labels by Claude',
+			"Own model's labels",
 			'Labels by several writers',
 			'Held lessons sent anyway',
 			'Holding was right'
@@ -116,6 +117,15 @@ describe('detailLines', () => {
 			['learned', '', '', '', '<1 ms', '<1 ms', '', '', '']
 		]);
 		expect(shown('verifier_precheck', 'calls')?.map((r) => r[0])).toEqual(['Jev', 'code_rule']);
+	});
+
+	it("counts the labels mike's own model wrote apart, and in no rate", () => {
+		const name = 'qwen3-4b-decisions-2';
+		expect(shown('lesson_supply', 'writer-our_model')).toEqual([
+			[name, '', '', '', '', '', '', '', '3']
+		]);
+		const own = shown('lesson_supply', 'all-labels')?.find((r) => r[0] === name);
+		expect(own?.at(-1)).toBe('3/4');
 	});
 
 	it('names the one answerer a line is about when the other has nothing on it', () => {
