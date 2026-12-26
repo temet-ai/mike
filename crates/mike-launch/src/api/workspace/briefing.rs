@@ -97,13 +97,13 @@ pub fn sends_through_tether(session: &str) -> bool {
 }
 
 pub fn protocol_text(fleet_seat: bool, tether_mail: bool) -> String {
-    let send = if tether_mail {
-        "send_mail"
+    let mail = if tether_mail {
+        ""
     } else {
-        "send_session_message"
+        "Reach peers with send_session_message. "
     };
     let fleet = if fleet_seat { FLEET_PROTOCOL } else { "" };
-    format!("{PEERS_PROTOCOL}\n\nReach peers with {send}. {NOTES_PROTOCOL}{fleet}")
+    format!("{PEERS_PROTOCOL}\n\n{mail}{NOTES_PROTOCOL}{fleet}")
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
