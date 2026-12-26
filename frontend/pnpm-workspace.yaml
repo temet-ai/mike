@@ -31,6 +31,10 @@ overrides:
   minimatch: '>=11.0.7 <12'
   # eslint holds cross-spawn below the 7.1.1 fix.
   cross-spawn: '>=7.1.1 <8'
+  # GHSA-mc5p-3gj7-h877, through @storybook/addon-svelte-csf.
+  es-toolkit: '>=1.53.1 <2'
+  # GHSA-67xj-gfww-g738, through eslint-plugin-svelte.
+  postcss-selector-parser: '>=7.1.8 <8'
 
 # bits-ui (latest 2.20) takes runed 0.35, which lists @sveltejs/kit ^2.21 as a
 # peer; only runed 0.38 declares kit 3 and bits-ui does not take it. The SPA
