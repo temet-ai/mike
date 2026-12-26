@@ -217,7 +217,7 @@ fn mods_that_tether_replaces_are_taken_out_once_tether_is_there() -> anyhow::Res
     let root = root.display();
     assert_eq!(
         doc["env"]["CLAUDE_CODE_PLUGIN_DIRS"],
-        format!("{root}/fleet-comms:{root}/mods:/h/.claude/mods/tether")
+        format!("{root}/fleet-comms:/h/.claude/mods/tether")
     );
     Ok(())
 }

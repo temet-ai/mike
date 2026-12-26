@@ -58,7 +58,7 @@ Three invariants hold everywhere:
 | Prompt assistant | `127.0.0.1:9985` | `services/prompt-assistant/` (Node) | Rewords captured system prompts with the Claude Agent SDK or Codex. The page reaches it through mike at `/api/assistant/*` (`crates/mike-features/src/api/prompt_assistant.rs`), from this machine only. Backend of `/settings/assistants`. |
 | Terminal UI | tty | bare `mike` on a terminal (`crates/mike-setup/src/tui/`) | Home, config, setup wizard, start/stop, sessions, requests. Bare `mike` off a tty runs `serve`. |
 | Database | `:6666` owned Docker, `:5440` dev capture DB, `:6667` test DB | PostgreSQL 19 with pgvector (`crates/mike-setup/resources/postgres19.Dockerfile`) | Primary store. Memory-only "trial" mode exists. |
-| Claude Code mods | in Claude Code | `mods/` | Panes, status line, chips and skills inside Claude Code (`mike`, `fleet-comms`, `mike-mail`, `mods`, `thread`). Where tether is installed, `mike`, `mike-mail` and `thread` are left out: tether does their work. |
+| Claude Code mods | in Claude Code | `mods/` | Panes, status line, chips and skills inside Claude Code (`mike`, `fleet-comms`, `mike-mail`, `mods`, `thread`). Where tether is installed, only `fleet-comms` is. |
 | Dev-only | `:6006` Storybook | `scripts/systemd/mike-stack-*.service.in` | Started with `systemctl --user start mike-stack-storybook`, never by `scripts/start-proxy.sh` or a release install. |
 
 Installed services: `mike service install` writes `mike.service` and
