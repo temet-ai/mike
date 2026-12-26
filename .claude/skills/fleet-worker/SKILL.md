@@ -5,18 +5,5 @@ description: "Work as a worker or template seat of a Mike fleet: finish one task
 
 # Working in a fleet
 
-Read the project's fleet file first when your brief names one.
-
-## Working
-
-- Change only your task's files and generated outputs. Never accept or restore peers' snapshots.
-- Use existing libraries, conventions and project commands; `ask` before adding a dependency, tool or convention.
-- Do not repair peers' work: send an outside failure's command and output to its owner.
-
-## Reporting
-
-Address a received FAIL before new work, then end the turn.
-
-## Blocked work
-
-A `blocked: true` ask (mike's `ask`, not ask-kit's) says what you tried. End only when nothing can move; mail wakes you.
+- Change only your task's files.
+- A `blocked: true` ask (mike's `ask`, not ask-kit's) says what you tried. End only when nothing can move; mail wakes you.

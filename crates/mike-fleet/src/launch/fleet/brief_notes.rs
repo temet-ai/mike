@@ -30,7 +30,7 @@ pub fn task_tags(fleet: &str, task: &str) -> Vec<String> {
 
 pub fn run_part(def: &FleetDefinition, facts: &FleetFacts) -> String {
     format!(
-        "The run's part of every brief, fleet {slug}. Every seat of the run works under it; each seat's own task is in its own brief.\n\n{facts}\n\nThe operator's ask, verbatim:\n{ask}\n\nAcceptance criteria, in the operator's words:\n{criteria}\n\nRules particular to this run:\n{rules}\n\n{project}Files shared with other tasks; agree by mail with the other task's seat before you change one:\n{shared}\n\n{working}",
+        "The run's part of every brief, fleet {slug}.\n\n{facts}\n\nThe operator's ask, verbatim:\n{ask}\n\nAcceptance criteria, in the operator's words:\n{criteria}\n\nRules particular to this run:\n{rules}\n\n{project}Files shared with other tasks; agree by mail with the other task's seat before you change one:\n{shared}\n\n{working}",
         slug = facts.slug,
         facts = facts_block_reading(def, facts, &read_the_fleet(facts)),
         ask = def.ask.trim(),
@@ -99,7 +99,7 @@ fn run_pointer(def: &FleetDefinition, facts: &FleetFacts, run_note: Option<Uuid>
         None => "the mike session note tagged part:run".to_string(),
     };
     format!(
-        "The run's part of every brief (the goal, the operator's ask, the criteria, the rules, how the project is built and checked, the shared files and how to report) is {named}, kind \"{BRIEF_KIND}\", tags {fleet} and {PART_RUN}, in the coordinator's notebook. It is already in your context from the template you were forked from; if you do not find it above, read it with list_session_notes (session_id={coordinator}, kind=\"{BRIEF_KIND}\", tag=\"{PART_RUN}\"). The other seats are not listed here: read them with get_fleet (fleet {fleet_id}, view \"seat\", your own session id). The one checkout is {repo}.",
+        "The run's part of every brief is {named}, kind \"{BRIEF_KIND}\", tags {fleet} and {PART_RUN}, in the coordinator's notebook. It is already in your context from the template you were forked from; if you do not find it above, read it with list_session_notes (session_id={coordinator}, kind=\"{BRIEF_KIND}\", tag=\"{PART_RUN}\"). The other seats are not listed here: read them with get_fleet (fleet {fleet_id}, view \"seat\", your own session id). The one checkout is {repo}.",
         fleet = fleet_tag(&facts.fleet),
         coordinator = facts
             .seats

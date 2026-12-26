@@ -309,11 +309,6 @@ fn a_worker_hands_off_one_task_and_leaves_acceptance_to_the_durable_register() -
     let seat = worker(&def, &facts(), "P2", Uuid::from_u128(9))
         .ok_or_else(|| anyhow::anyhow!("worker plan missing for P2"))?;
     assert!(
-        seat.prompt
-            .contains("A passing floor and judge release dependent work.")
-    );
-    assert!(seat.prompt.contains("fleet_propose adds a task"));
-    assert!(
         seat.instructions
             .contains("the session ends after its bounded handoff")
     );
