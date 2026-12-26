@@ -228,7 +228,7 @@ mod tests {
     }
 
     fn test_client() -> ApiClient {
-        ApiClient::new(&crate::config::ProxyConfig::for_tests_in_memory())
+        ApiClient::new(&crate::config::ProxyConfig::for_tests_without_a_mike())
     }
 
     fn session(id: &str, first_seen: &str, busy: bool, request_count: usize) -> SessionSummary {
@@ -391,7 +391,7 @@ mod tests {
             .mount(&server)
             .await;
 
-        let mut config = crate::config::ProxyConfig::for_tests_in_memory();
+        let mut config = crate::config::ProxyConfig::for_tests_without_a_mike();
         config.inspect_listen_addr = server.address().to_string();
         let client = ApiClient::new(&config);
 

@@ -8,7 +8,7 @@ fn key(code: KeyCode) -> KeyEvent {
 }
 
 fn test_client() -> ApiClient {
-    ApiClient::new(&crate::config::ProxyConfig::for_tests_in_memory())
+    ApiClient::new(&crate::config::ProxyConfig::for_tests_without_a_mike())
 }
 
 fn detail(human_prompt: &str) -> RequestDetail {

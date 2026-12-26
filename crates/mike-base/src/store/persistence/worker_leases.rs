@@ -111,6 +111,10 @@ impl LeaseMemo {
         self.decisions.insert(role, decision);
     }
 
+    fn forget(&self, role: &'static str) {
+        self.decisions.remove(role);
+    }
+
     #[cfg(test)]
     pub(super) fn forget_all(&self) {
         self.decisions.clear();
@@ -336,6 +340,7 @@ impl PersistHandle {
         {
             self.hand_back(spec.name, machine, HandBack::NoAnswers)
                 .await;
+            self.llm_leases.forget(spec.name);
         }
     }
 
